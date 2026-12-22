@@ -852,6 +852,7 @@ export const api = {
   /** 续签 (admin): extends that device's login to a full 180 days from now. */
   renewDevice: async (login: string, id: string) => write<DeviceRenewed>("POST", `${await personAt(login)}/devices/${enc(id)}/renew`),
   /** 签发 for a login there: a one-time link that logs in one more device of it. */
+  setInvite: (id: string, grant: MachineGrant) => write<MachineGrant>("PATCH", `/v1/internal/invites/${enc(id)}`, grant),
   issue: (login: string) => write<Invite>("POST", "/v1/internal/invites", { login } satisfies NewInvite),
   /** What a passkey is on: a device, or "" by the browser it is used in. */
   passkeyDevice: async (login: string, id: string, device: Device | "") =>

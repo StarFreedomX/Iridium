@@ -283,13 +283,14 @@ PUT internal/apps/{id}/logins/{login}/avatar {avatar} -> {ok}  give it one: a PN
 DELETE internal/apps/{id}/logins/{login}/avatar - -> {ok}  take it away; person only
 PUT internal/me/logins/{login}/avatar {avatar} -> {ok}  an app gives a login of its own a face (as above); the app's own TOKEN only
 PUT internal/me/logins/{login}/profile {name, avatar?} -> {ok}  an app names a login of its own and gives it a face (base64); the app's own TOKEN only (another Iridium: its agents and people, each a login of its app here, made as they first speak, approved at once)
-POST internal/invites {name?, bash?, guilds?, admin?, login?} -> Invite a one-time link for a new login, or login for another device of an existing one. It grants at most the caller's own rights. An agent asks for approval.
+POST internal/invites {name?, admin?, bash?, all?, guilds?, harness?, login?} -> Invite a one-time link for a new login, or login for another device of an existing one. What is not said is not given; it grants at most the caller's own rights. An agent asks for approval.
+PATCH internal/invites/{id} {admin?, all?, guilds?, harness?} -> MachineGrant  replace what a pending invite gives, till it is taken (GET internal/apps lists each with its grant)
 GET internal/apps/{app}/logins/{login}/devices - -> Devices  its devices' logins (180 days each) and issued links not used yet; it or an admin
 DELETE internal/apps/{app}/logins/{login}/devices/{device} - -> {ok}  删除: that device's login ends now (its row gone, no renewal), its open streams too; it or an admin
 POST internal/apps/{app}/logins/{login}/devices/{device}/renew - -> DeviceRenewed  续签: extend a device's login directly to a full 180 days (also restoring an expired one within KeepExpired); admin only
 GET internal/needs - -> Needs  waiting for a person; person only  view=pending.id,pending.kind,pending.name
 GET internal/needs/{id}?wait - -> NeedState  how a need went; wait up to 60 s
-POST internal/needs/{id} {allow, value?, forSession?, offered?, groups?, bash?, admin?, guilds?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
+POST internal/needs/{id} {allow, value?, forSession?, offered?, groups?, bash?, admin?, all?, guilds?, harness?, channels?} -> NeedReply  allow or deny; person only (a guest: a new computer's pairing, its own then)
 GET internal/link/confirm?code - -> LinkConfirmation review a private Link request as the receiving login
 POST internal/link/confirm {code, member?, deny?} -> {ok} accept a Link request (by an admin: what it asks of this Iridium is shared; member: who asked gets Member here), or deny it; person only
 POST internal/pair {name, type?, os?, arch?, program?, shell?, noShell?, agentShell?, home?, machineId?, joinCode?} -> {code, request}  ask to pair, by a name no app here has (taken: 409 name_taken at once, nothing asked: ask by another); joinCode (POST internal/computers/code): a computer, its maker's at once, no card (used, expired or wrong: 403 bad_code)

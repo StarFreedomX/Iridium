@@ -308,6 +308,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/quota":                                {who: "HMS"},
 	"GET internal/sessions/{id}/quota":                  {who: "HMSGALK", nf: true, agents: "GALK"},
 	"POST internal/invites":                             {who: "HMS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
+	"PATCH internal/invites/{id}":                       {who: "HMS", nf: true},
 	"GET internal/needs":                                {who: "HMSGNPLKR"},
 	"GET internal/needs/{id}":                           {who: "HMSA"},
 	"POST internal/needs/{id}":                          {who: "HMS", body: `{"allow":false}`},

@@ -86,7 +86,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力；不再保存 Li
 - `GET /v1/internal/machines/{m}/access` 读取名单。Master 和 `admin` 可读全部，其他成员只读自己的一行。
 - `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
 - `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer、凭据的 Master 本人转让给本机另一个登录，名单清空（对 `link:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
-- `POST internal/invites` 用 `{bash | guilds, admin}` 指定权限。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
+- 邀请和成员是同一行权限（`admin`、`all`、`guilds`、`harness`）：`POST internal/invites` 指定，没写的不给；接受前用 `PATCH internal/invites/{id}` 修改，接受时原样写入 `host` 名单，之后用 `PUT …/access/{who}` 修改。网页都用 `Rights` 组件，新邀请默认不设管理员、不选群组，Harness 为这台设备上次邀请所选。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
 - `GET /v1/internal/actors[?node=<节点>]` 严格只读列出已批准的 Bot、频道脚本和定时唤醒（不含令牌与脚本源码）；支持跨节点查看，不提供跨节点写操作。
 - `DELETE /v1/internal/sessions/{id}/turn/permission` 由本人（含已绑定登录；Agent 与 Bot 返回 403）从当前运行回合撤销**自己的**权限，不停止回合；仅剩 0 个持有方时标记 `turnRevoked=true`，后续 `ir` 机器调用立即 403。
 

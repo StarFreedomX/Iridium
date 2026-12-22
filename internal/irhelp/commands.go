@@ -3,16 +3,20 @@ package irhelp
 // Each admin command's -h / --help (kumo #76): how it is written, what it does step by step, and
 // a few examples. In the language of the command's own messages.
 var commands = map[string]string{
-	"invite": `用法：ir invite [名字] [--admin] [--bash] [--all] [--for <账号>]
+	"invite": `用法：ir invite [名字] [--admin] [--bash] [--all] [--harness <种类,…>] [--for <账号>]
   生成一次性邀请链接（10 分钟有效，用一次）。需要先开启外网访问（ir public）。
-  不带 --for 时签发新账号邀请；不传权限参数默认创建受限账号。
+  不带 --for 时签发新账号邀请；不传权限参数时账号没有任何权限；
+  对方接受前后都能在“设置 › 成员”修改。
   --admin        授予管理员（Member）权限（含本机终端与全部群组）
   --bash         授予本机终端权限
   --all          授予全部群组访问权限
+  --harness <种类,…>  可用的 Harness，如 claude,codex；all 为全部
   --for <账号>   为已有账号签发新设备一次性登录链接（不能与名字或权限参数同用）
 例子：
-  ir invite                     生成受限新账号邀请链接
+  ir invite                     生成没有权限的新账号邀请链接
   ir invite alice --all         邀请 alice 访问全部群组
+  ir invite alice --harness claude,codex
+                                邀请 alice 使用 Claude 和 Codex
   ir invite alice --admin       邀请 alice 并授予管理员权限
   ir invite --for kumo          为已有账号 kumo 生成新设备登录链接
 `,

@@ -10,6 +10,7 @@ import type { Login, Me } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { accessQ } from "../src/machineroster";
 import { LocalMembers } from "../src/members";
+import { useApps } from "../src/data";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,5 +93,33 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
   // Lit immediately while the PUT promise is still pending!
   expect(chip(groups, "proj").getAttribute("aria-checked")).toBe("true");
   await act(async () => resolveSlow({ who: "home/oc", admin: true, bash: true }));
+  act(() => root.unmount());
+});
+
+test("a login that joins shows the rights its invite gave, and none is written before they are read", async () => {
+  const set = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/oc", admin: false, bash: true });
+  vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [OC], invites: [] } as never);
+  let read!: (v: unknown) => void;
+  vi.spyOn(api, "access").mockImplementation(() => new Promise((r) => (read = r as never)));
+  queryClient.setQueryData(accessQ("host").queryKey, { master: "home/k1", users: [] });
+  setCarried("terminals", 1);
+  const Page = () => (useApps(), (<LocalMembers logins={[OC]} />));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><Tooltip.Provider><Page /></Tooltip.Provider></QueryClientProvider>));
+  const card = () => host.querySelector<HTMLElement>('[data-member="home/oc"]')!;
+  await act(async () => card().querySelector<HTMLElement>('[role="button"]')!.click());
+  const manage = () => card().querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`);
+
+  await act(async () => setCarried("terminals", 2)); // it joined
+  expect(api.access).toHaveBeenCalled();
+  await act(async () => manage()?.click());
+  expect(set).not.toHaveBeenCalled();
+
+  await act(async () => read({ master: "home/k1", users: [{ who: "home/oc", admin: false, bash: true, guilds: [2], harness: ["codex"] }] }));
+  expect([...card().querySelectorAll('[role="group"] button[aria-checked="true"]')].map((b) => b.textContent)).toEqual(["Codex", "side"]);
+  await act(async () => manage()!.click());
+  expect(set).toHaveBeenCalledWith("host", "home/oc", { admin: true, all: false, guilds: [2], harness: ["codex"], shareLink: true });
   act(() => root.unmount());
 });

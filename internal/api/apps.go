@@ -376,6 +376,9 @@ type PendingInvite struct {
 	Setup     bool   `json:"setup,omitempty"` // the first-run link in the state directory
 	CreatedAt int64  `json:"createdAt"`
 	ExpiresAt int64  `json:"expiresAt,omitempty"`
+	// Grant: what the login that takes it gets, the row it will have (PATCH internal/invites/{id}
+	// changes it till then).
+	Grant *MachineGrant `json:"grant,omitempty"`
 }
 
 // Apps is GET /v1/internal/apps (ir apps): the host first, this node's app (with a public origin),
@@ -433,7 +436,8 @@ type Me struct {
 	ViaPublic bool `json:"viaPublic,omitempty"`
 }
 
-// NewInvite grants a new login access, or issues another device for Login.
+// NewInvite grants a new login access, or issues another device for Login. What is not said is not
+// given (Admin or Bash alone: every Harness).
 type NewInvite struct {
 	Name    string   `json:"name,omitempty"`
 	Admin   bool     `json:"admin,omitempty"`
@@ -677,6 +681,7 @@ type NeedAnswer struct {
 	Admin    bool     `json:"admin,omitempty"`
 	Bash     bool     `json:"bash,omitempty"`
 	Guilds   []int64  `json:"guilds,omitempty"`
+	Harness  []string `json:"harness,omitempty"`
 	Channels []string `json:"channels,omitempty"`
 }
 

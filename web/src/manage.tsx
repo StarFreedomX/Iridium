@@ -1,7 +1,7 @@
 // Settings keeps the same navigation order on the wide sidebar and the
 // narrow rail. Each machine is a top-level destination with its own key.
 import { Dialog } from "@base-ui/react/dialog";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   BookOpen,
@@ -39,7 +39,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, peerLog
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
+import { type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -78,9 +78,9 @@ import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, LoginAccess, tierLabel, useShownGroups } from "./guest";
+import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
-import { FoldCard, KindChip, LinkMembers, LocalMembers, Rights, RunPill, type Row } from "./members";
+import { AccessRights, FoldCard, grantOfRow, inviteRow, keepInviteRow, KindChip, LinkMembers, LocalMembers, Rights, RunPill, type Row } from "./members";
 import { ComputerFace, LINK_COLOR } from "./machines";
 import { CacheTotal } from "./device/total";
 import { CacheRows } from "./device/page";
@@ -2068,25 +2068,13 @@ function Pending({ size = 24 }: { size?: number }) {
 export function NewInvite({ done }: { done: (id?: string) => void }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
-  const me = useMe().data;
-  const groups = useShownGroups();
-  const [row, setRow] = useState<Row>(() =>
-    isMaster(me) || !!me?.admin
-      ? { admin: true, all: true, guilds: [], harness: [AllHarness], shareLink: true }
-      : { admin: false, all: !!me?.all, guilds: [], harness: [], shareLink: false },
-  );
+  const [row, setRow] = useState<Row>(inviteRow);
   const [busy, setBusy] = useState(false);
-  const ok = row.admin || row.harness.length > 0 || row.all || row.guilds.length > 0 || (!me?.admin && !me?.bash && !me?.guilds?.length);
   const make = async () => {
-    if (!ok) return;
     setBusy(true);
     try {
-      const inv = await api.invite(name.trim(), {
-        admin: row.admin,
-        all: row.all,
-        guilds: row.all ? [] : row.guilds,
-        harness: row.harness,
-      });
+      const inv = await api.invite(name.trim(), grantOfRow(row));
+      keepInviteRow(row);
       showSecret({ invite: inv, at: HERE });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(inv.id);
@@ -2109,21 +2097,10 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
           <input autoFocus={fine()} value={name} maxLength={12} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm placeholder:text-ink-3" />
         </Field>
       </Block>
-      <Block>
-        <div className="px-2.5 pb-1">
-          <Rights
-            kind="person"
-            row={row}
-            put={(p) => setRow((prev) => ({ ...prev, ...p }))}
-            kinds={AGENTS}
-            groups={groups}
-            groupIds={groups.map((g) => g.id)}
-          />
-        </div>
-      </Block>
+      <InviteRights row={row} put={(p) => setRow((was) => ({ ...was, ...p }))} />
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
-        <MainKey type="submit" busy={busy} disabled={!ok}>
+        <MainKey type="submit" busy={busy}>
           {t("manage.makeLink")}
         </MainKey>
       </div>
@@ -2131,9 +2108,37 @@ export function NewInvite({ done }: { done: (id?: string) => void }) {
   );
 }
 
-function InviteDetail({ i, gone }: { i: PendingInvite; gone: () => void }) {
+function InviteRights({ row, put }: { row: Row; put: (p: Partial<Row>) => void }) {
+  const groups = useShownGroups();
+  return (
+    <Block>
+      <div className="px-2.5 pb-1">
+        <Rights kind="person" row={row} put={put} kinds={AGENTS} groups={groups} groupIds={groups.map((g) => g.id)} />
+      </div>
+    </Block>
+  );
+}
+
+/** An invite not taken yet: its link, and what its login gets, changed at once as a member's is. */
+export function InviteDetail({ i, gone }: { i: PendingInvite; gone: () => void }) {
   const qc = useQueryClient();
   const name = i.setup ? t("term.setup") : i.name || t("manage.unusedInvite");
+  // What was pressed, till the server has the last of it.
+  const [draft, setDraft] = useState<Row | null>(null);
+  const mutationKey = ["invite", i.id];
+  const save = useMutation({
+    mutationKey,
+    scope: { id: "invite:" + i.id },
+    mutationFn: (r: Row) => api.setInvite(i.id, grantOfRow(r)),
+    onError: (e) => toast(t("guest.failed"), { error: true, description: errText(e) }),
+    onSettled: async () => {
+      if (qc.isMutating({ mutationKey }) > 1) return;
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+      if (qc.isMutating({ mutationKey }) <= 1) setDraft(null);
+    },
+  });
+  const g = i.grant;
+  const row = draft ?? (g && { admin: !!g.admin, all: !!g.all, guilds: g.guilds ?? [], harness: g.harness ?? [], shareLink: false });
   return (
     <div className="flex flex-1 flex-col">
       <Head
@@ -2141,6 +2146,16 @@ function InviteDetail({ i, gone }: { i: PendingInvite; gone: () => void }) {
         figures={i.expiresAt ? <span>{t("term.until", { time: clock(i.expiresAt) })}</span> : undefined}
       />
       <InviteLink id={i.id} />
+      {row && (
+        <InviteRights
+          row={row}
+          put={(p) => {
+            const next = { ...row, ...p };
+            setDraft(next);
+            save.mutate(next);
+          }}
+        />
+      )}
       <SureFoot label={t("term.revoke")} sure={t("term.revokeSure")} run={() => void revoke(qc, i.id, name).then(gone)} />
     </div>
   );
@@ -2221,7 +2236,9 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
       {face.input}
       {editable && (
         <Block>
-          <LoginAccess login={l} />
+          <div className="px-2.5 pb-1">
+            <AccessRights machine="host" who={member} />
+          </div>
         </Block>
       )}
       <Block>

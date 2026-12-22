@@ -3,13 +3,14 @@
 // "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, ChevronRight } from "lucide-react";
+import { AtSign, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, api } from "../../api/client";
 import { t } from "../../i18n";
 import { isComputer, useApps, useMe } from "../../data";
-import type { ChannelMembers, MachineGrant, Me, MemberAccess } from "../../api/types.gen";
-import { AccessMenu, tierCaps, tierLabel, useAccessActions, useShownGroups } from "../../guest";
+import type { ChannelMembers, Me, MemberAccess } from "../../api/types.gen";
+import { tierCaps, tierLabel } from "../../guest";
+import { AccessRights } from "../../members";
 import { Crop } from "../../profile";
 import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
@@ -174,33 +175,20 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   );
 }
 
-/** In-place tier editor slid inside the 320px PersonCard popover for both host and Link users. */
+/** The person's rights, slid inside the card: the same row and keys as on the members page. */
 function PersonAccessEditor({ user, name, access, onClose }: { user: string; name: string; access: MemberAccess; onClose: () => void }) {
-  const allGroups = useShownGroups();
-  const isLink = access.machine.startsWith("link:");
-  const groups = isLink ? allGroups : undefined;
-  const [draft, setDraft] = useState<MachineGrant>(() => ({
-    admin: !!access.admin,
-    bash: !!access.bash,
-    all: !!access.all,
-    guilds: access.guilds ?? [],
-  }));
-  const { onPick, busy } = useAccessActions(access.machine, user);
   return (
-    <div className="g-slide flex flex-col p-2">
-      <AccessMenu
-        value={draft}
-        isLink={isLink}
-        groups={groups}
-        busy={busy}
-        title={name}
-        onBack={onClose}
-        onDone={onClose}
-        onPick={(next) => {
-          setDraft(next);
-          onPick(next);
-        }}
-      />
+    <div className="g-slide flex max-h-[min(70dvh,480px)] flex-col p-2">
+      <div className="flex shrink-0 items-center gap-1 pb-1">
+        <button type="button" onClick={onClose} className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink pointer-coarse:h-9">
+          <ChevronLeft size={14} />
+          {t("nav.back")}
+        </button>
+        <span className="min-w-0 flex-1 truncate pr-2 text-right text-xs text-ink-3">{name}</span>
+      </div>
+      <div className="no-bar min-h-0 overflow-y-auto px-1.5 pb-1">
+        <AccessRights machine={access.machine} who={user} />
+      </div>
     </div>
   );
 }

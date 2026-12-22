@@ -1844,7 +1844,6 @@ export const en: Dict = {
   "access.capLinkAdmin": "Shared agents, roles, name pool, terminal",
   "access.capLinkAll": "Shared agents, shared groups, read-only roles",
   "access.capLinkGroups": "Selected shared groups, read-only roles",
-  "access.bash": "Host access",
   "access.owner": "Master",
   "access.master": "Set as Master",
   "role.local": "Local",

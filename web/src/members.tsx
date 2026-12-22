@@ -15,7 +15,7 @@ import { AddItemRow } from "./itemrow";
 import { accessQ, isPersonLogin, peerLoginsQ } from "./machineroster";
 import { Unfold } from "./rows";
 import { colorVar } from "./tagcolor";
-import { AGENTS, agentName, Avatar, cn, Logo, PeerFace, ServerFace, Switch, useSure } from "./ui";
+import { AGENTS, agentName, Avatar, cn, keep, kept, Logo, PeerFace, ServerFace, Switch, useSure } from "./ui";
 import { useBinds } from "./who";
 
 const ALL = "*";
@@ -26,9 +26,9 @@ export type Row = { admin: boolean; all: boolean; guilds: number[]; harness: str
 export const rowOf = (m?: MachineMember): Row | undefined =>
   m && { admin: m.admin, all: !!m.all, guilds: m.guilds ?? [], harness: m.harness ?? [], shareLink: !!m.shareLink };
 
-/** Master has every right; an unconfigured login with no host row has no Harness or group grant. */
+/** Master has every right; a login with no host row has every Harness and no group (perms.go hostDefault). */
 const MASTER: Row = { admin: true, all: true, guilds: [], harness: [ALL], shareLink: true };
-const HOST_DEFAULT: Row = { admin: false, all: false, guilds: [], harness: [], shareLink: false };
+const HOST_DEFAULT: Row = { admin: false, all: false, guilds: [], harness: [ALL], shareLink: false };
 const EMPTY_LINK_DEFAULT: Row = { admin: false, all: false, guilds: [], harness: [], shareLink: false };
 
 const uses = (h: string[], k: string) => h.includes(ALL) || h.includes(k);
@@ -497,7 +497,7 @@ function applyPending(old: MachineAccess | undefined, edits: Map<string, Pending
 function useRows(machine: string) {
   const qc = useQueryClient();
   const key = accessQ(machine).queryKey;
-  const { data } = useQuery(accessQ(machine));
+  const { data, isFetching } = useQuery(accessQ(machine));
   const [, bump] = useState(0);
   const save = useAccessWrite(machine);
   const edits = pendingEdits.get(machine);
@@ -534,6 +534,8 @@ function useRows(machine: string) {
   return {
     all: merged,
     get: (who: string) => byWho.get(who),
+    // A row is written whole: not before it is known what it was (one that just joined, asked for).
+    known: (who: string) => byWho.has(who) || (!!data && !isFetching),
     put: (who: string, r: Row) => {
       const shareLink = machine === "host" && r.admin;
       return stage(
@@ -572,7 +574,7 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
     <div className="flex flex-col gap-1">
       {ordered.map((l) => {
         const who = `${l.app}/${l.id}`;
-        const editable = may(who, l.master);
+        const editable = may(who, l.master) && rows.known(who);
         return (
           <MemberCard
             key={who}
@@ -593,6 +595,30 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
     </div>
   );
 }
+
+/** who's rights on machine ("host" or "link:<id>"), in a page of its own or a person's card: the
+ *  row its member card has, by the same Rights. */
+export function AccessRights({ machine, who }: { machine: string; who: string }) {
+  const rows = useRows(machine);
+  const groups = useShownGroups();
+  const link = machine !== "host";
+  const row = rowOf(rows.get(who) ?? (link ? rows.get(`${who.slice(0, who.indexOf("/"))}/*`) : undefined)) ?? (link ? EMPTY_LINK_DEFAULT : HOST_DEFAULT);
+  return <Rights kind="person" row={row} {...(rows.known(who) ? { put: (p: Partial<Row>) => rows.put(who, { ...row, ...p }) } : {})} kinds={AGENTS} groups={groups} groupIds={groups.map((g) => g.id)} />;
+}
+
+const INVITE_HARNESS = "ir:invite-harness";
+/** What an invite gives at first: the Harness the last one made here gave, nothing else. */
+export function inviteRow(): Row {
+  let harness: string[] = [];
+  try {
+    const was: unknown = JSON.parse(kept(INVITE_HARNESS) ?? "[]");
+    if (Array.isArray(was)) harness = was.filter((k) => k === ALL || AGENTS.includes(k));
+  } catch {}
+  return { admin: false, all: false, guilds: [], harness, shareLink: false };
+}
+export const keepInviteRow = (r: Row) => keep(INVITE_HARNESS, JSON.stringify(r.harness));
+/** A row as an invite says it. */
+export const grantOfRow = (r: Row) => ({ admin: r.admin, all: r.all, guilds: r.all ? [] : r.guilds, harness: r.harness });
 
 /** A Link's member page: per-person cards with no Link-level ceiling; lists all peer logins
  *  (fetched live from the peer when online, merged with cached logins and explicit roster rows)
@@ -677,7 +703,7 @@ export function LinkMembers({
       ) : (
         people.map((p) => {
           const row = rowOf(rows.get(p.who)) ?? rawWild;
-          const editable = manage && may(p.who);
+          const editable = manage && may(p.who) && rows.known(p.who);
           return (
             <MemberCard
               key={p.who}

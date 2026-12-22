@@ -73,6 +73,7 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// Not s.manage: 签发 for itself is every login's in person (issueFor); a new login is who
 	// manages' (invite).
 	mux.HandleFunc("POST /v1/internal/invites", s.invite)
+	mux.HandleFunc("PATCH /v1/internal/invites/{id}", s.editInvite)
 	mux.HandleFunc("GET /v1/internal/needs", s.listNeeds) // needs_more.go
 	mux.HandleFunc("POST /v1/internal/needs/{id}", s.answerNeed)
 	mux.HandleFunc("GET /v1/internal/needs/{id}", s.needState)
@@ -546,8 +547,12 @@ func (s *Server) allApps() (api.Apps, error) {
 			LastSeenAt: ms(l.LastActive), ApprovedAt: ms(l.ApprovedAt), Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds})
 	}
 	for _, i := range s.web().Invites() {
-		out.Invites = append(out.Invites, api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup,
-			CreatedAt: ms(i.CreatedAt), ExpiresAt: ms(i.ExpiresAt)})
+		p := api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup, CreatedAt: ms(i.CreatedAt), ExpiresAt: ms(i.ExpiresAt)}
+		if !i.Setup {
+			g := api.MachineGrant(readSlot(i.Perms).Access)
+			p.Grant = &g
+		}
+		out.Invites = append(out.Invites, p)
 	}
 	// A bound pair's two logins by the name and face it chose (docs/link.md "账号绑定").
 	for i, l := range out.Logins {
@@ -830,7 +835,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errApprove)
 		return
 	}
-	slot, err := s.slotOf(c, store.Access{Admin: req.Admin, Bash: req.Bash, All: req.All, Guilds: req.Guilds, Harness: req.Harness}, nil)
+	slot, err := s.slotOf(c, inviteGrant(store.Access{Admin: req.Admin, Bash: req.Bash, All: req.All, Guilds: req.Guilds, Harness: req.Harness}), nil)
 	if err != nil {
 		s.fault(w, r, err)
 		return
@@ -841,6 +846,57 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, inv)
+}
+
+// inviteGrant is the row a new login gets of what was said: a Harness not said is none (its row
+// would else have every kind), but with admin or bash alone every one, as ir invite says them.
+func inviteGrant(a store.Access) store.Access {
+	if a.Harness != nil {
+		return a
+	}
+	a.Harness = []string{}
+	if a.Admin || a.Bash {
+		a.Harness = []string{api.AllHarness}
+		a.All = a.All || len(a.Guilds) == 0 && a.Admin
+	}
+	return a
+}
+
+// editInvite is PATCH internal/invites/{id}: what the login that takes it gets, by who may make
+// one. The channels an agent's invite names stay.
+func (s *Server) editInvite(w http.ResponseWriter, r *http.Request) {
+	var req api.MachineGrant
+	if !readJSON(w, r, &req) {
+		return
+	}
+	c := callerOf(r)
+	if !s.manager(c) {
+		s.forbid(w, r, errManageApps)
+		return
+	}
+	if !s.panel(c) {
+		s.forbid(w, r, errApprove)
+		return
+	}
+	slot, err := s.slotOf(c, inviteGrant(store.Access(req)), nil)
+	if err != nil {
+		s.fault(w, r, err)
+		return
+	}
+	err = s.web().SetInvitePerms(r.PathValue("id"), func(old []byte) ([]byte, error) {
+		slot.Channels = readSlot(old).Channels
+		return json.Marshal(slot)
+	})
+	if errors.Is(err, webapp.ErrNotFound) {
+		refuse(w, http.StatusNotFound, "no_such_invite", "the invite was taken, revoked or has expired")
+		return
+	}
+	if err != nil {
+		s.fault(w, r, err)
+		return
+	}
+	s.terminalsChanged()
+	reply(w, http.StatusOK, api.MachineGrant(slot.Access))
 }
 
 // ask turns an agent's request for a secret into a need for a person: 202 and no secret.
@@ -965,7 +1021,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 				chs = cf.Channels
 			}
 			var err error
-			slot, err = s.slotOf(c, store.Access{Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds}, chs)
+			slot, err = s.slotOf(c, inviteGrant(store.Access{Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds, Harness: a.Harness}), chs)
 			if err != nil {
 				s.fault(w, r, err)
 				return

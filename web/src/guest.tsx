@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
-import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
+import type { Color, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
 import { agentsQ, canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
@@ -13,7 +13,7 @@ import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
 import type { Machine } from "./machines";
 import { usePlaces } from "./reorder";
-import { Field, FIELD_LINE } from "./rows";
+import { FIELD_LINE } from "./rows";
 import { colorVar } from "./tagcolor";
 import { useList } from "./store";
 import { errText, toast } from "./toast";
@@ -38,10 +38,6 @@ export function offered(list: Session[], picked: readonly string[]): Session[] {
  *  people). */
 export type Given = { guilds: number[]; channels: string[] };
 
-
-/** Whether a form, a guest or not, and what it gives may be sent: not a guest, or a guest given
- *  something. */
-export const sendable = (guest: boolean, g: Given) => !guest || g.guilds.length + g.channels.length > 0;
 
 /** Unified access model (Master on host meta; three grantable options: Admin, User, User[Guild]). */
 export type AccessTier = "admin" | "user" | "guilds";
@@ -89,7 +85,7 @@ export function useAccessActions(machine: string, who: string, onSaved?: () => v
 }
 
 export function tierOf(g?: { admin?: boolean; bash?: boolean; all?: boolean }): AccessTier {
-  if (g?.admin || g?.bash) return "admin";
+  if (g?.admin) return "admin";
   if (g?.all) return "user";
   return "guilds";
 }
@@ -108,9 +104,10 @@ export function grantOfTier(tier: AccessTier, guilds?: number[]): MachineGrant {
 export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }): string {
   if (!g) return t("access.none");
   if (g.master) return t("access.owner");
-  if (g.admin || g.bash) return t("access.admin");
-  if (g.all) return t("access.user");
+  if (g.admin) return t("access.admin");
+  // bash alone: it has a Harness (roster.go checkGrant).
   if (g.guilds?.length) return `${t("access.user")} ${g.guilds.length}`;
+  if (g.all || g.bash) return t("access.user");
   return t("access.none");
 }
 
@@ -144,7 +141,7 @@ export function tierDesc(tier: AccessTier | "master", isLink = false): string {
 export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }, isLink = false): string {
   if (!g) return "";
   if (g.master) return tierDesc("master", isLink);
-  if (!hasGrant(g)) return "";
+  if (!g.admin && !g.all && !g.guilds?.length) return "";
   return tierDesc(tierOf(g), isLink);
 }
 
@@ -1047,20 +1044,5 @@ export function GrantPicker({ label, none, options, picked, set }: { label: stri
         </div>
       </PopSurface>
     </Popover.Root>
-  );
-}
-
-/** Host access row on LoginDetail using the shared immediate-apply AccessPopover. */
-export function LoginAccess({ login }: { login: Login }) {
-  const who = `${login.app}/${login.id}`;
-  const grant: MachineGrant = { admin: !!login.admin, bash: !!login.bash, all: !!login.all, guilds: login.guilds };
-  return (
-    <AccessPopover machine="host" who={who} value={grant}>
-      {({ open, triggerProps }) => (
-        <Field label={t("access.tier")} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
-          <span className="truncate">{tierLabel(login)}</span>
-        </Field>
-      )}
-    </AccessPopover>
   );
 }

@@ -1385,6 +1385,11 @@ export interface PendingInvite {
   setup?: boolean; // the first-run link in the state directory
   createdAt: number /* int64 */;
   expiresAt?: number /* int64 */;
+  /**
+   * Grant: what the login that takes it gets, the row it will have (PATCH internal/invites/{id}
+   * changes it till then).
+   */
+  grant?: MachineGrant;
 }
 /**
  * Apps is GET /v1/internal/apps (ir apps): the host first, this node's app (with a public origin),
@@ -1460,7 +1465,8 @@ export interface Me {
   viaPublic?: boolean;
 }
 /**
- * NewInvite grants a new login access, or issues another device for Login.
+ * NewInvite grants a new login access, or issues another device for Login. What is not said is not
+ * given (Admin or Bash alone: every Harness).
  */
 export interface NewInvite {
   name?: string;
@@ -1772,6 +1778,7 @@ export interface NeedAnswer {
   admin?: boolean;
   bash?: boolean;
   guilds?: number /* int64 */[];
+  harness?: string[];
   channels?: string[];
 }
 /**

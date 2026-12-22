@@ -280,7 +280,10 @@ export function useApps() {
     if (changed === undefined || changed === terminalsSeen) return;
     const first = terminalsSeen === undefined;
     terminalsSeen = changed; // once for all the hook's users
-    if (!first) void qc.invalidateQueries({ queryKey: ["apps"] });
+    if (first) return;
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+    // The rosters with them: a login that joined has its row there, else its card shows no rights.
+    void qc.invalidateQueries({ queryKey: ["machineAccess"] });
   }, [changed, qc]);
   const q = useQuery({ queryKey: ["apps"], staleTime: 60_000, enabled: may, ...keptQuery("apps", orNone(() => api.apps())) });
   // Notify opened(node) once when a linked node transitions from offline to online.

@@ -1844,7 +1844,6 @@ export const zh = {
   "access.capLinkAdmin": "共享 Agent、角色卡、名池、主机终端",
   "access.capLinkAll": "共享 Agent、共享组、角色卡只读",
   "access.capLinkGroups": "指定共享组协作、角色卡只读",
-  "access.bash": "主机使用权",
   "access.owner": "Master",
   "access.master": "设为 Master",
   "role.local": "本机",

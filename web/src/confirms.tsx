@@ -14,14 +14,14 @@ import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./c
 import { secretsQ, useWhoList } from "./data";
 import { linkAsks, MemberGrant, useOwnName } from "./linkgrant";
 import { Unfold } from "./rows";
-import { ChannelPicker, sendable } from "./guest";
+import { ChannelPicker, useShownGroups } from "./guest";
+import { grantOfRow, inviteRow, keepInviteRow, Rights, type Row } from "./members";
 import { t, useLang } from "./i18n";
 import { preapproveGrant, selfComputer, type SelfComputerInfo } from "./irapp";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { useList } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { isMaster, useMe } from "./data";
 import { AGENTS, agentName, Avatar, Logo, Switch, TerminalIcon, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
@@ -229,22 +229,22 @@ function BindNeedCard({ c }: { c: Need }) {
   );
 }
 
-/** An agent's ir invite (docs/api.md "身份"): the one allowing it says whether the login it makes
- *  is in 访客模式, on at first with the channel the agent was called in (Need.channels). The link
- *  goes to this page alone, where it was allowed. */
+/** An agent's ir invite (docs/api.md "身份"): the one allowing it says what the login it makes gets,
+ *  as New invite does, with the channel the agent was called in (Need.channels). The link goes to
+ *  this page alone, where it was allowed. */
 function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
   const { who, facts } = useAsked(c);
-  const me = useMe().data;
-  const [bash, setBash] = useState(false);
+  const groups = useShownGroups();
+  const [row, setRow] = useState<Row>(inviteRow);
   const [channels, setChannels] = useState<string[]>(() => c.channels ?? []);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const ok = sendable(!bash, { guilds: [], channels });
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow, allow ? { bash, ...(!bash ? { channels } : {}) } : undefined);
+      const r = await api.answerConfirm(c.id, allow, allow ? { ...grantOfRow(row), channels: row.all ? [] : channels } : undefined);
+      if (allow) keepInviteRow(row);
       setLeaving(true);
       if (r.invite) showSecret({ invite: r.invite, at: here });
       else if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
@@ -269,18 +269,15 @@ function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
             <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
               {t("ask.deny")}
             </SecondKey>
-            <MainKey busy={busy === "allow"} disabled={!!busy || !ok} onClick={() => void answer(true)}>
+            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
               {t("confirm.allow")}
             </MainKey>
           </>
         }
         extra={
           <div className="flex flex-col">
-            {(isMaster(me) || !!me?.admin) && <div className="flex min-h-8 items-center gap-2">
-                <span className="min-w-0 flex-1 text-sm">{t("access.bash")}</span>
-                <Switch label={t("access.bash")} on={bash} onChange={setBash} />
-              </div>}
-            <Unfold open={!bash} bleed>
+            <Rights kind="person" row={row} put={(p) => setRow((was) => ({ ...was, ...p }))} kinds={AGENTS} groups={groups} groupIds={groups.map((g) => g.id)} />
+            <Unfold open={!row.all} bleed>
               <ChannelPicker picked={channels} set={setChannels} />
             </Unfold>
           </div>
