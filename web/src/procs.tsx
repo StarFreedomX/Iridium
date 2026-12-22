@@ -31,6 +31,7 @@ import { Choose, type ChooseOption } from "./choose";
 import { t, useLang } from "./i18n";
 import { createAt } from "./places";
 import { closeProcs, consumeProcFocus, handProcToChat, procsQ, setProcDragging, useProcFocus, useProcsOpen } from "./procsopen";
+import { agentIdle, procDot, procLabel } from "./procstate";
 import { openChat, useRoute } from "./route";
 import { errText, toast } from "./toast";
 import { openTermAt } from "./tty/open";
@@ -142,27 +143,6 @@ function parseSecretsList(raw: string): string[] {
     .filter(Boolean);
 }
 
-function stateDot(state: string, health?: string): string {
-  if (state === "failed") return "bg-err";
-  if (state === "starting") return "bg-need";
-  if (state === "running") {
-    if (health === "unhealthy") return "bg-need";
-    return "bg-run";
-  }
-  return "bg-ink-4";
-}
-
-function stateLabel(state: string, health?: string): string {
-  if (state === "running") {
-    if (health === "healthy") return t("procs.healthy");
-    if (health === "unhealthy") return t("procs.unhealthy");
-    return t("procs.running");
-  }
-  if (state === "starting") return t("procs.starting");
-  if (state === "failed") return t("procs.failed");
-  return t("procs.stopped");
-}
-
 function restartLabel(policy?: string): string {
   if (policy === "on-failure") return t("procs.restart.onFailure");
   if (policy === "always") return t("procs.restart.always");
@@ -268,7 +248,10 @@ export default function ProcsWindow() {
   const services = useMemo(() => procs.filter((p) => p.kind === "service"), [procs]);
   const agents = useMemo(() => procs.filter((p) => p.kind === "agent"), [procs]);
   const system = useMemo(() => procs.filter((p) => p.kind === "self" || p.kind === "tunnel"), [procs]);
-  const idleAgents = useMemo(() => agents.filter((a) => !a.busy).length, [agents]);
+  const idleAgents = useMemo(() => agents.filter(agentIdle).length, [agents]);
+  // The count last shown, kept while the phone strip folds away.
+  const idleShown = useRef(0);
+  if (idleAgents > 0) idleShown.current = idleAgents;
 
   const visibleProcs = useMemo(() => {
     switch (filter) {
@@ -298,11 +281,11 @@ export default function ProcsWindow() {
     }
   };
 
-  const onClearAgents = async (all: boolean) => {
+  const onStopIdle = async () => {
     setBusyID("__clear__");
     try {
-      const res = await api.clearProcAgents(all);
-      toast(t("procs.clearedAgents", { n: res.stopped }));
+      const res = await api.stopIdleAgents();
+      toast(t("procs.stoppedAgents", { n: res.stopped }));
       await qc.invalidateQueries({ queryKey: ["procs"] });
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
@@ -349,7 +332,7 @@ export default function ProcsWindow() {
   const selectedProc = view.kind === "detail" ? procs.find((p) => p.id === view.id) : undefined;
   const total = data?.total;
   const runningCount = procs.filter((p) => p.state === "running" || p.state === "starting").length;
-  const showPhoneIdleStrip = phone && agents.length > 0 && (filter === "all" || filter === "agent");
+  const showPhoneIdleStrip = idleAgents > 0 && (filter === "all" || filter === "agent");
 
   return (
     <>
@@ -449,14 +432,14 @@ export default function ProcsWindow() {
                   </div>
                 )}
                 <div className="ml-auto flex shrink-0 items-center gap-1.5">
-                  {agents.length > 0 && (
+                  {idleAgents > 0 && (
                     <button
                       type="button"
                       disabled={busyID !== null}
-                      onClick={() => void onClearAgents(idleAgents === 0)}
+                      onClick={() => void onStopIdle()}
                       className="g-press h-7 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs text-ink-2 whitespace-nowrap hover:g-picked hover:text-ink disabled:opacity-45"
                     >
-                      {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+                      {`${t("procs.stopIdle")} (${idleAgents})`}
                     </button>
                   )}
                   <button
@@ -515,19 +498,28 @@ export default function ProcsWindow() {
             </div>
 
             {/* Phone contextual idle-agent banner (prevents colliding with + New in narrow header) */}
-            {showPhoneIdleStrip && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-fill/45 px-3.5 py-2 text-xs text-ink-2">
-                <span className="min-w-0 truncate tabular-nums">
-                  {idleAgents > 0 ? t("procs.idleAgentsCount", { n: idleAgents }) : t("procs.allAgentsCount", { n: agents.length })}
-                </span>
-                <button
-                  type="button"
-                  disabled={busyID !== null}
-                  onClick={() => void onClearAgents(idleAgents === 0)}
-                  className="g-press h-6.5 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs font-medium text-ink whitespace-nowrap hover:g-picked disabled:opacity-45"
-                >
-                  {idleAgents > 0 ? t("procs.clearIdleShort") : t("procs.clearAllShort")}
-                </button>
+            {phone && (
+              <div
+                aria-hidden={!showPhoneIdleStrip || undefined}
+                inert={!showPhoneIdleStrip || undefined}
+                className={cn(
+                  "grid shrink-0 transition-[grid-template-rows,opacity] duration-(--dur-3) ease-(--ease-out) motion-reduce:transition-none",
+                  showPhoneIdleStrip ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0",
+                )}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 border-b border-edge bg-fill/45 px-3.5 py-2 text-xs text-ink-2">
+                    <span className="min-w-0 truncate tabular-nums">{t("procs.idleAgentsCount", { n: idleShown.current })}</span>
+                    <button
+                      type="button"
+                      disabled={busyID !== null}
+                      onClick={() => void onStopIdle()}
+                      className="g-press h-6.5 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs font-medium text-ink whitespace-nowrap hover:g-picked disabled:opacity-45"
+                    >
+                      {t("procs.stopIdleShort")}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -599,7 +591,7 @@ function ProcCompactRow({
       : p.kind === "service"
         ? [p.mode === "console" ? t("procs.preset.console") : p.port ? t("procs.preset.web") : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
         : p.kind === "agent"
-          ? [p.busy ? t("procs.busy") : t("procs.running"), p.channels?.[0]?.name || (p.pid ? `#${p.pid}` : ""), uptime].filter(Boolean).join(" · ")
+          ? [procLabel(p), p.channels?.[0]?.name || (p.pid ? `#${p.pid}` : ""), uptime && t("procs.upFor", { d: uptime })].filter(Boolean).join(" · ")
           : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
 
   return (
@@ -621,7 +613,7 @@ function ProcCompactRow({
           )}
           <span
             aria-hidden
-            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", stateDot(p.state, p.healthState))}
+            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", procDot(p))}
           />
         </span>
 
@@ -633,13 +625,13 @@ function ProcCompactRow({
             {failed && <span className="shrink-0 text-[10.5px] font-medium text-err">{t("procs.failed")}</span>}
           </span>
           <span className="mt-0.5 block truncate text-[11px] text-ink-3 tabular-nums">
-            {subtitle || stateLabel(p.state, p.healthState)}
+            {subtitle || procLabel(p)}
           </span>
         </span>
 
         <span className="flex shrink-0 flex-col items-end gap-0.5 text-right tabular-nums">
           <span className="text-xs font-semibold text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
-          <span className="text-[11px] text-ink-3">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</span>
+          <span className="text-[11px] text-ink-3">{running ? formatBytes(p.latest.memBytes) : procLabel(p)}</span>
         </span>
       </button>
 
@@ -693,7 +685,7 @@ function ContainerCard({
       : p.kind === "service"
         ? [p.mode === "console" ? t("procs.preset.console") : p.port ? t("procs.preset.web") : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
         : p.kind === "agent"
-          ? [p.busy ? t("procs.busy") : t("procs.running"), p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
+          ? [procLabel(p), p.pid ? `#${p.pid}` : "", uptime && t("procs.upFor", { d: uptime })].filter(Boolean).join(" · ")
           : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
 
   const onDragStart = (e: DragEvent<HTMLDivElement>) => {
@@ -736,7 +728,7 @@ function ContainerCard({
           )}
           <span
             aria-hidden
-            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", stateDot(p.state, p.healthState))}
+            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", procDot(p))}
           />
         </span>
 
@@ -751,7 +743,7 @@ function ContainerCard({
             </span>
           </div>
           <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] text-ink-3 tabular-nums">
-            <span className="truncate">{subtitle || stateLabel(p.state, p.healthState)}</span>
+            <span className="truncate">{subtitle || procLabel(p)}</span>
             {failed && (
               <span className="shrink-0 font-medium text-err">
                 {p.exitCode !== undefined && p.exitCode !== null ? `exit ${p.exitCode}` : t("procs.failed")}
@@ -769,7 +761,7 @@ function ContainerCard({
             CPU <span className="font-semibold text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
           </span>
           <span className="text-ink-3">
-            <span className="font-semibold text-ink">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</span>
+            <span className="font-semibold text-ink">{running ? formatBytes(p.latest.memBytes) : procLabel(p)}</span>
           </span>
         </div>
         <MiniSparkline series={p.history} tone={sparkTone} width={52} height={18} />
@@ -1063,7 +1055,7 @@ function InstanceWorkbench({
           <ArrowLeft size={12} />
           <span>{t("procs.all")}</span>
         </button>
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", stateDot(p.state, p.healthState))} />
+        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", procDot(p))} />
         <span className="truncate text-sm font-semibold text-ink">{p.kind === "tunnel" ? t("procs.tunnel") : p.name}</span>
         {p.port ? <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-2">:{p.port}</span> : null}
         {p.version && <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">{p.version}</span>}
@@ -1200,9 +1192,9 @@ function InstanceWorkbench({
               <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">{running ? formatBytes(p.latest.memBytes) : "—"}</div>
             </div>
             <div className="rounded-lg border border-edge bg-fill/55 px-2.5 py-1.5">
-              <div className="text-[10px] text-ink-3">{t("procs.health")}</div>
-              <div className={cn("mt-0.5 text-sm font-semibold", p.state === "failed" ? "text-err" : running ? "text-run" : "text-ink-3")}>
-                {stateLabel(p.state, p.healthState)}
+              <div className="text-[10px] text-ink-3">{t(p.kind === "agent" ? "procs.state" : "procs.health")}</div>
+              <div className={cn("mt-0.5 text-sm font-semibold", p.state === "failed" ? "text-err" : running && !agentIdle(p) ? "text-run" : "text-ink-3")}>
+                {procLabel(p)}
               </div>
             </div>
             <div className="rounded-lg border border-edge bg-fill/55 px-2.5 py-1.5">

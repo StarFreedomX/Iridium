@@ -235,8 +235,23 @@ describe("ir:proc handover parsing & cards", () => {
     // Contextual idle agent banner is rendered separately from the header's + New button.
     const buttons = Array.from(box.querySelectorAll("button"));
     const newBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("新建") || b.textContent?.includes("New")));
-    const clearBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("清空空闲") || b.textContent?.includes("Clear idle")));
+    const clearBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("停止空闲") || b.textContent?.includes("Stop idle")));
     expect(newBtn).toBeDefined();
     expect(clearBtn).toBeDefined();
+    // An agent kept warm between turns is idle, not running, and its dot is not lit.
+    const row = () => buttons.find((b) => b.textContent?.includes("Mitsuko"));
+    expect(row()?.textContent).toMatch(/空闲|Idle/);
+    expect(row()?.textContent).not.toMatch(/运行中|Running/);
+    expect(row()?.querySelector(".bg-ink-4")).not.toBeNull();
+
+    // At work: said so, lit, and nothing offers to stop it along with the rest.
+    await act(async () => {
+      qc.setQueryData(procsQ.queryKey, { ...snap, procs: snap.procs.map((p) => (p.kind === "agent" ? { ...p, busy: true } : p)) });
+      await new Promise((r) => setTimeout(r, 0)); // the query cache tells its readers on the next tick
+    });
+    expect(row()?.textContent).toMatch(/工作中|Working/);
+    expect(row()?.querySelector(".bg-run")).not.toBeNull();
+    expect(clearBtn?.closest("[inert]")).not.toBeNull();
+    expect(box.textContent).not.toMatch(/停止全部|Stop all/);
   });
 });
