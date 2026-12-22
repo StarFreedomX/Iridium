@@ -87,6 +87,10 @@
   --chip-bg-a: 13%;
   --chip-ink-mix: var(--ink);
   --chip-ink-a: 74%;
+  --node-chip-bg: 12%;
+  --node-chip-edge: 24%;
+  --node-chip-ink: 58%;
+  --node-chip-ink-base: var(--ink);
   --cap-bg: color-mix(in oklch, var(--tag-orange) 12%, transparent);
   --cap-orange: color-mix(in oklch, var(--tag-orange) 82%, var(--ink));
   --picked-shadow: inset 0 -0.5px 0 oklch(0 0 0 / 0.03), 0 0 0 0.5px oklch(0 0 0 / 0.076), 0 0.5px 1px -0.5px oklch(0 0 0 / 0.16), 0 1.25px 2.5px -1.25px oklch(0 0 0 / 0.085), 0 2.5px 5px -2.5px oklch(0 0 0 / 0.048), 0 4px 8px -4px oklch(0 0 0 / 0.026);
@@ -192,6 +196,10 @@
   --chip-bg-a: 21%;
   --chip-ink-mix: white;
   --chip-ink-a: 68%;
+  --node-chip-bg: 20%;
+  --node-chip-edge: 34%;
+  --node-chip-ink: 46%;
+  --node-chip-ink-base: white;
   --cap-bg: color-mix(in oklch, var(--tag-orange) 16%, transparent);
   --cap-orange: color-mix(in oklch, var(--tag-orange) 86%, var(--ink));
   --picked-shadow: inset 0 0.5px 0 oklch(1 0 0 / 0.12), inset 0 -0.5px 0 oklch(0 0 0 / 0.22), 0 0 0 0.5px oklch(1 0 0 / 0.075), 0 0.5px 1px -0.5px oklch(0 0 0 / 0.65), 0 1.25px 2.25px -1.25px oklch(0 0 0 / 0.42), 0 2.25px 4px -2.25px oklch(0 0 0 / 0.22), 0 3.25px 5.5px -3.25px oklch(0 0 0 / 0.1);
@@ -1542,6 +1550,21 @@ html[data-slicing="1"] * {
 @utility g-chip-on {
   background-color: color-mix(in oklch, var(--hue, var(--tag-blue)) var(--chip-bg-a), transparent);
   color: color-mix(in oklch, var(--hue, var(--tag-blue)) var(--chip-ink-a), var(--chip-ink-mix));
+}
+/* Remote node pill tinted from its avatar's outer-ring OKLab hue (kumo, 2026-12-22):
+   mixed in oklab (not oklch) to avoid low-chroma hue drift toward magenta in Chromium. */
+@utility g-node-chip {
+  background-color: color-mix(in oklab, var(--node-tint) var(--node-chip-bg), var(--paper));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--node-tint) var(--node-chip-edge), transparent);
+  color: color-mix(in oklab, var(--node-tint) var(--node-chip-ink), var(--node-chip-ink-base));
+}
+@media (forced-colors: active) {
+  [data-node-chip] {
+    background-color: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
 }
 /* A member's card its bound one's tag pressed points at (members.tsx BindTag): a ring of the
    set's colour, gone in a second. */
