@@ -162,4 +162,46 @@ describe("a chat at its end", () => {
     expect(frames.length).toBeGreaterThan(0);
   });
 
+
+  // Where the last words begin in the column, set by the test (no layout here).
+  const run = <div data-row><div data-seq="1"><div data-said="a">before</div></div><div data-seq="2"><p>line</p><div data-said="a">last</div></div></div>;
+  const last = (el: HTMLElement, whole = false) => {
+    const at = { top: 0 };
+    const moved = [[...el.querySelectorAll<HTMLElement>("[data-said]")].at(-1)!, ...(whole ? [el.querySelector<HTMLElement>("[data-row]")!] : [])];
+    for (const x of moved) x.getBoundingClientRect = () => ({ top: at.top }) as DOMRect;
+    return at;
+  };
+
+  test("a line come late over the last words leaves them where they are, at once", () => {
+    const c = open(run);
+    const words = last(c.el);
+    c.draw(run, 2);
+    const from = c.el.scrollTop;
+    words.top += 20;
+    grew(20);
+    expect(c.el.scrollTop).toBe(from + 20);
+  });
+
+  test("shorter over the last words as more comes under them: nothing goes back down", () => {
+    const c = open(run);
+    const words = last(c.el, true);
+    c.draw(run, 2);
+    const from = c.el.scrollTop;
+    // One agent's "thinking" goes (23px) in the frame another message comes (65px).
+    words.top -= 23;
+    grew(42);
+    expect(c.el.scrollTop).toBe(from);
+    expect(frames.length).toBeGreaterThan(0);
+  });
+
+  test("the last row gone for one as tall: what comes over the new one next leaves it where it is", () => {
+    const c = open(<p key="inviting">inviting</p>);
+    c.draw(<p key="joined">joined</p>, 2);
+    let top = 0;
+    c.el.querySelector("p")!.getBoundingClientRect = () => ({ top }) as DOMRect;
+    const from = c.el.scrollTop;
+    top = 33;
+    grew(33);
+    expect(c.el.scrollTop).toBe(from + 33);
+  });
 });

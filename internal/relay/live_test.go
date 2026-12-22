@@ -89,11 +89,12 @@ func TestLiveWorkFirst(t *testing.T) {
 	n := g.ev.count()
 	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "Done."})
 	l := g.ev.since(n)
-	if len(l) != 2 || l[0].what != "message-updated" || l[0].m.Seq != 3 || l[0].m.D.Work.Running {
-		t.Fatalf("work done: %s", whats(l))
+	// The new words first: a page takes the old line away as they come, never before.
+	if len(l) != 2 || l[0].what != "message-created" || l[0].m.Seq != 4 || l[0].m.Text != "Done." {
+		t.Fatalf("words: %s %q", whats(l), l[0].m.Text)
 	}
-	if l[1].what != "message-created" || l[1].m.Seq != 4 || l[1].m.Text != "Done." {
-		t.Fatalf("words: %s %q", whats(l), l[1].m.Text)
+	if l[1].what != "message-updated" || l[1].m.Seq != 3 || l[1].m.D.Work.Running {
+		t.Fatalf("work done: %s", whats(l))
 	}
 }
 

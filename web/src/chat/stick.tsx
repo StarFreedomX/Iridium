@@ -148,20 +148,29 @@ const offNow = (m: Mark, col: Element) => {
   return el && el.getBoundingClientRect().top - col.getBoundingClientRect().top;
 };
 
-/** The conversation's last row (the column's last child: a run, a bubble) and where it begins in
- *  the column: what changes height over it is not at the end. */
-type Foot = { el: Element; at: number; top?: number };
+/** The conversation's last words (its last message's, copyable.tsx's box; the message, or the
+ *  column's last child, where there are none) and where they begin in the column: what changes
+ *  height over them is not at the end. The words, not their run or their message: a line read late
+ *  over them (its first thought), or steps under the message before in the same run, pushed them
+ *  down and the follow brought them back up. */
+type Foot = { el: Element; at: number };
 const offIn = (el: Element, col: Element) => el.getBoundingClientRect().top - col.getBoundingClientRect().top;
 const footOf = (col: Element | null): Foot | null => {
-  const el = col?.lastElementChild;
-  return el ? { el, at: offIn(el, col) } : null;
+  const row = col?.lastElementChild;
+  if (!col || !row) return null;
+  const line = [...row.querySelectorAll("[data-seq]")].at(-1) ?? row;
+  const el = line.querySelector("[data-said]") ?? line;
+  return { el, at: offIn(el, col) };
 };
-/** Following, how far a change over the row that was last moved it (at: where it begins now, null
- *  gone): that much the scroll goes at once, not eased, so the rows at the end stay where they are;
- *  eased, they went down with each line written over them and came back up, again and again (an
- *  agent streaming over others working under it, kumo, 2026-11-26). What came after it is left to
- *  the follow, eased as before. */
-export const overFoot = (was: Foot | null, at: number | null) => (was && at !== null && Math.abs(at - was.at) > 0.5 ? at - was.at : 0);
+/** Following, how far what came over the last words moved them (at: where they begin now, null
+ *  gone): that much the scroll goes at once, not eased, so they stay where they are; eased, they
+ *  went down with each line written over them and came back up, again and again (an agent streaming
+ *  over others working under it, kumo, 2026-11-26). What came after them is left to the follow,
+ *  eased as before. Shorter over them, nothing: the scroll put back by as much took all that is over
+ *  the change down, and the follow brought it up again (each time one of two agents at work began to
+ *  speak, its "thinking" gone: kumo, 2026-12-22); what is under the change goes up instead, the way
+ *  the follow goes. */
+export const overFoot = (was: Foot | null, at: number | null) => (was && at !== null && at - was.at > 0.5 ? at - was.at : 0);
 
 /** ahead: what is held ends short of the newest (a channel gone far back, channel/log.ts hold): it
  *  brings the page after, read near the end, which is not followed; latest goes back to the newest,
@@ -181,20 +190,17 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
   const maxOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
   const hands = () => s.drag || performance.now() - s.hand < HAND;
   const atFoot = (el: HTMLElement) => maxOf(el) - el.scrollTop < 2;
-  const put = (el: HTMLElement, top: number) => ((el.scrollTop = top), (s.ours = top), s.foot && (s.foot.top = el.scrollTop));
+  const put = (el: HTMLElement, top: number) => ((el.scrollTop = top), (s.ours = top));
   /** Px still to go to the end: from where this put it, unless something else moved it since. */
   const leftOf = (el: HTMLElement) => maxOf(el) - (Math.abs(el.scrollTop - s.ours) <= 1 ? s.ours : el.scrollTop);
-  /** Following: what changed height over the last row moved it by as much as the scroll, at once. */
+  /** Following: what came over the last words moves the scroll by as much, at once. */
   const under = (el: HTMLElement) => {
     const col = el.firstElementChild, was = s.foot;
-    const d = s.following && col && was?.el.parentElement === col ? overFoot(was, offIn(was.el, col)) : 0;
+    const d = s.following && col && was && col.contains(was.el) ? overFoot(was, offIn(was.el, col)) : 0;
     s.foot = footOf(col);
-    if (s.foot) s.foot.top = el.scrollTop;
     if (!d) return;
-    // Shorter over it at the very end, the browser has put the scroll back as far already.
-    const from = was!.top !== undefined && was!.top > el.scrollTop && maxOf(el) - el.scrollTop < 1 ? was!.top : el.scrollTop;
-    moveLog("stick.under", "over the last row", { dy: -Math.round(d) });
-    put(el, from + d);
+    moveLog("stick.under", "over the last words", { dy: -Math.round(d) });
+    put(el, el.scrollTop + d);
   };
   const mark = (el: HTMLElement) => void (s.mark = s.following || s.native || !el.firstElementChild ? null : topRow(el, el.firstElementChild));
   /** Without the browser's anchoring: what changed over the row at the top moves it nowhere. */
@@ -349,6 +355,9 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     if (space.current && !space.current.row.isConnected) clearSpace();
     const synced = s.snapshot !== snapshot;
     s.snapshot = snapshot;
+    // The last row gone for one as tall ("inviting" for "joined"): no change of height is told, and
+    // what came over the new one next pushed it down. Read only then, not at each draw.
+    if (s.foot && !s.foot.el.isConnected) s.foot = footOf(el.firstElementChild);
     if (!s.drawn || synced) {
       s.drawn = !!el.firstElementChild?.firstElementChild;
       if (place?.top != null && !s.following && !synced) {
@@ -358,10 +367,7 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
         s.live = false;
         pin(el, "open");
       } else if (!s.following && was !== tail && !atFoot(el)) setFresh(true);
-      if (s.drawn) {
-        s.foot = footOf(el.firstElementChild);
-        if (s.foot) s.foot.top = el.scrollTop;
-      }
+      if (s.drawn) s.foot = footOf(el.firstElementChild);
     } else if (was === tail || anchor.current?.row.isConnected) return;
     else {
       s.live = true;
