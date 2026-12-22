@@ -77,13 +77,16 @@ func (s *Server) wireSessions() {
 			if (kind == "session" || kind == "context") && s.far.Far(id) != rm.App {
 				return
 			}
-			s.hub.Set(key, v)
 			var st api.SessionState
 			if kind == "session" && json.Unmarshal(v, &st) == nil && st.ID == id && id != "" {
+				s.sayFar(&st)
 				s.farState(st)
+				return
 			}
+			s.hub.Set(key, v)
 		}
 		rm.OnDraft = s.hub.PushDraft
+		rm.OnGoesOn = s.farGoesOn
 	}
 	s.ss = s.far
 	s.feed = sessions.NewFeed(local)
@@ -98,6 +101,48 @@ func (s *Server) wireSessions() {
 			return nil, false
 		}
 		return provide(key)
+	}
+}
+
+// goesOn notes whether session id's agent's work goes on past its turn, as said in channel ch
+// (session.Manager.GoesOn), wherever it runs.
+func (s *Server) goesOn(id, ch string) {
+	if app := s.far.Far(id); app != "" {
+		s.far.Remote(app).GoesOn(id, ch)
+		return
+	}
+	s.m.GoesOn(id, ch)
+}
+
+// farGoesOn tells the pages session id's state and its channel's row, its work going on past its
+// turn or no more (sessions.Remote.GoesOn): the Iridium that runs it says nothing of it.
+func (s *Server) farGoesOn(id string) {
+	s.farPage.Lock()
+	st, _ := s.far.FarLast(id)
+	if st != nil {
+		s.farHere(st) // what is kept here may have changed since it was said
+		s.hub.Set("session:"+id, *st)
+		s.farListed.Delete(id) // what the list shows of it changed not by a state it said (farState)
+	}
+	s.farPage.Unlock()
+	if st != nil {
+		s.m.PublishList()
+	}
+}
+
+// sayFar tells the pages st, a far session's state. Whether its work goes on changes beside its
+// states (farGoesOn), since st was made too: st says it as it is now.
+func (s *Server) sayFar(st *api.SessionState) {
+	s.farPage.Lock()
+	defer s.farPage.Unlock()
+	s.goesOnNow(st)
+	s.hub.Set("session:"+st.ID, *st)
+}
+
+// goesOnNow has st say whether its work goes on as is kept now; farPage held.
+func (s *Server) goesOnNow(st *api.SessionState) {
+	if last, _ := s.far.FarLast(st.ID); last != nil {
+		st.Background, st.WorkChannel = last.Background, last.WorkChannel
 	}
 }
 
@@ -117,9 +162,14 @@ func (s *Server) farState(st api.SessionState) {
 	shown := struct {
 		api.ChannelAgent
 		Channel, Face string
-	}{Channel: st.WorkChannel, Face: st.Face}
+	}{Face: st.Face}
+	s.farPage.Lock()
+	s.goesOnNow(&st)
+	shown.Channel = st.WorkChannel
 	shown.ShowSession(st.Session, st.WorkChannel)
-	if was, ok := s.farListed.Swap(st.ID, shown); !ok || was != shown {
+	was, ok := s.farListed.Swap(st.ID, shown)
+	s.farPage.Unlock()
+	if !ok || was != shown {
 		s.m.PublishList()
 	}
 	name := st.AgentName
