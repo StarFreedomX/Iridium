@@ -75,6 +75,9 @@ export const useSteps = () => useSyncExternalStore(subscribe, () => steps);
 export const useChatSizes = () => useSyncExternalStore(subscribe, () => sizes);
 /** The words' line, px: 23 at their own size (styles.css --body-line, rounded alike). */
 export const chatBodyLine = (s: Sizes) => Math.round(23 * s.body);
+/** The conversation's column at its widest, px, where a face is on its name's line and the words
+ *  under both (styles.css, the `talk` container). */
+export const NARROW = 760;
 /** A sender's face, px: 28 at the conversation's own size; 24 on a phone, where it is on the name's
  *  line (styles.css .msg-row). */
 export const useChatFace = () => Math.round((usePhone() ? 24 : 28) * useChatSizes().chat);

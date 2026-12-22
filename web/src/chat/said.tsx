@@ -209,7 +209,7 @@ export function pressWhen(target: Element, touch: boolean): "none" | "line" | "r
 }
 
 /** A message's row as an element of its own (useWhenRow): its sender's face (face: its size), then
- *  its column (.msg-col); on a phone the face is on the name's line (styles.css .msg-row). */
+ *  its column (.msg-col); in a narrow column the face is on the name's line (styles.css .msg-row). */
 export function MsgRow({ face, children }: { face: number; children: ReactNode }) {
   const row = useWhenRow();
   return (
@@ -490,7 +490,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
         {w.forwards.length > 0 && <Forwards fs={w.forwards} right />}
       </YouBubble>
       {s.failed !== undefined && (
-        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5 phone:pr-0">
+        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5 @max-[760px]/talk:pr-4">
           <span className="min-w-0 max-w-110 text-xs whitespace-pre-wrap text-err [overflow-wrap:anywhere]">{s.failed || t("err.send")}</span>
           <IconKey label={t("msg.dropUnsent")} onClick={drop} className="size-7">
             <X size={14} />

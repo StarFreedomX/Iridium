@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 import { warmed, type Sent } from "../../chats";
 import { msgWords } from "../forward";
-import { useChatSizes, type Sizes } from "../size";
+import { NARROW, useChatSizes, type Sizes } from "../size";
 import { isPhone } from "../../ui";
 import type { Msg } from "./lib";
 import { heldLog, keptChannelIds, onChannelLog } from "./log";
@@ -29,7 +29,7 @@ export function preparedHeight(group: Group<Sent>, width: number, layout: Sizes)
   if (group.author?.kind !== "agent" || group.mark !== undefined) return;
   // The agent head and the gap between consecutive messages in one run.
   const gap = 6 * layout.chat;
-  let height = (group.bare ? 0 : Math.round((isPhone() ? 24 : 16) * layout.chat) + gap) + (group.lines.length - 1) * gap;
+  let height = (group.bare ? 0 : Math.round((isPhone() ? 24 : width <= NARROW ? 28 : 16) * layout.chat) + gap) + (group.lines.length - 1) * gap;
   for (const line of group.lines) {
     const row = line.m && measured.get(line.m);
     if (!row || row.width !== width || row.layout !== layout) return;
@@ -77,8 +77,9 @@ export function usePrepareRows(open: string, column: { current: HTMLElement | nu
             batch.push([msg, body]);
           }
           if (batch.length) {
-            // The face and its gap at each side (styles.css .msg-row); neither on a phone.
-            host.style.width = isPhone() ? `${width}px` : `calc(${width - 2 * Math.round(28 * layout.chat)}px - 20px)`;
+            // The face and its gap at each side; in a narrow column a step in from the face, 6px at
+            // the right (styles.css .msg-row).
+            host.style.width = width <= NARROW ? `${width - 22}px` : `calc(${width - 2 * Math.round(28 * layout.chat)}px - 20px)`;
             host.replaceChildren(...batch.map(([, body]) => body));
             document.body.append(host);
             for (const [msg, body] of batch) measured.set(msg, { width, layout, height: body.getBoundingClientRect().height });

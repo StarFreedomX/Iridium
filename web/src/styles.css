@@ -1642,19 +1642,24 @@ html[data-slicing="1"] * {
   padding-left: var(--msg-gutter);
 }
 
-/* A message in the phone's layout (kumo, 2026-12-22): its face on its name's line, its words under
-   both, from one edge of the column to the other; beside them, as on a computer, the face took a
-   column of its own from every line. .msg-row: the face first, then its column (its head, its
-   words). --msg-face: the face's size. */
-@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
+/* A message in a narrow column (kumo, 2026-12-22): a phone's, or a small window's; asked of the
+   column (`talk`, its @container), not of the device. Beside the words, the faces kept a blank from
+   the top to the bottom at both sides; here a face is on its name's line, its words under both,
+   a step in from the face (--msg-in) so they read as its own, yours the same from the right.
+   760px: size.ts NARROW. .msg-row: the face first, then its column (its head, its words).
+   --msg-face: the face's size. */
+@container talk (max-width: 760px) {
   .msg-row {
+    --msg-in: 16px;
     position: relative;
     display: block;
   }
   .msg-row:not([data-mine]) {
-    padding-right: 0;
+    padding-right: 6px;
+    padding-left: var(--msg-in);
   }
   .msg-row[data-mine] {
+    padding-right: var(--msg-in);
     padding-left: 24px;
   }
   .msg-row > :first-child:not(.msg-col) {
@@ -1671,10 +1676,10 @@ html[data-slicing="1"] * {
   }
   .msg-head {
     min-height: var(--msg-face);
-    padding-left: calc(var(--msg-face) + 8px);
+    padding-left: calc(var(--msg-face) + 8px - var(--msg-in));
   }
   [data-mine] > .msg-col > .msg-head {
-    padding-right: calc(var(--msg-face) + 8px);
+    padding-right: calc(var(--msg-face) + 8px - var(--msg-in));
     padding-left: 0;
   }
 }
