@@ -136,7 +136,7 @@ test("签发链接: the Master's key on another's card, its link shown with a co
       root.render(
         <QueryClientProvider client={queryClient}>
           <Tooltip.Provider>
-            <LocalMembers logins={[OC, own]} />
+            <LocalMembers logins={[OC, own]} own={() => <i data-mine />} />
           </Tooltip.Provider>
         </QueryClientProvider>,
       ),
@@ -152,6 +152,8 @@ test("签发链接: the Master's key on another's card, its link shown with a co
 
   const master = await draw(ME);
   expect(master.key("home/k1")).toBeUndefined();
+  expect(master.host.querySelectorAll("[data-mine]")).toHaveLength(1);
+  expect(master.host.querySelector('[data-member="home/k1"] [data-mine]')).not.toBeNull();
   expect(master.host.querySelector("[data-secret]")).toBeNull();
   await act(async () => master.key("home/oc")!.click());
   expect(issue).toHaveBeenCalledExactlyOnceWith("oc");

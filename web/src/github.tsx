@@ -7,16 +7,53 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, LoaderCircle, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
+import { FAR } from "./at";
 import { api, ApiError } from "./api/client";
-import type { GitHubDevice, GitHubList } from "./api/types.gen";
+import type { BindGitHub, GitHubDevice, GitHubList } from "./api/types.gen";
 import { useQuery } from "./api/query";
-import { keptQuery } from "./data";
+import { keptQuery, useMe } from "./data";
 import { MainKey, SecondKey } from "./card";
 import { t } from "./i18n";
+import { Pills } from "./pills";
 import { ago, Avatar, CopyKey, SureKey } from "./ui";
 
 /** Kept across reloads (data.ts keptQuery): the line drawn whole at once. */
 export const githubQ = { queryKey: ["github"], staleTime: 60_000, ...keptQuery("github", () => api.github()) };
+
+/** This page's person at the Iridium it is of, "<node>/<login>": in a linked one's settings (at.ts),
+ *  the login there bound to them, "" for none. */
+export function useOwn() {
+  const me = useMe().data;
+  const mine = useQuery<GitHubList>(githubQ).data?.mine;
+  return FAR ? (mine ?? "") : (me?.id ?? "");
+}
+
+/** The GitHub accounts of this login's pair with there (or of an ask to be it), as they are now. */
+export const bindGitHubsQ = (there: string) => ({ queryKey: ["bindgithub", there], queryFn: () => api.bindGitHubs(there), staleTime: 10_000 });
+
+export const githubsDiffer = (g?: BindGitHub) => !!g?.here && !!g.there && g.here.id !== g.there.id;
+
+/** Which of a pair's two GitHub accounts it acts by (kumo, 2026-12-22, #277): one is to be chosen.
+ *  flip: the one there first. */
+export function GitHubChoice({ gits, here, there, value, onChange, flip }: { flip?: boolean; gits?: BindGitHub; here: string; there: string; value: string; onChange: (node: string) => void }) {
+  if (!gits?.here || !gits.there) return null;
+  const a = { value: here, label: `@${gits.here.login}` };
+  const b = { value: there, label: `@${gits.there.login}` };
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2.5">
+      <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-2">
+        GitHub
+        {!value && <span className="text-need">{t("bind.choose")}</span>}
+      </span>
+      <Pills
+        label="GitHub"
+        value={value}
+        onChange={onChange}
+        options={flip ? [b, a] : [a, b]}
+      />
+    </div>
+  );
+}
 
 /** GitHub's mark (its octocat outline is not among the icons). */
 export function GitHubMark({ size = 15, className }: { size?: number; className?: string }) {

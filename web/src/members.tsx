@@ -8,6 +8,7 @@ import { ChevronRight, Link2, Plus, ShieldCheck } from "lucide-react";
 import { api } from "./api/client";
 import type { Agent, Invite, Login, MachineAccess, MachineMember, RunHolder, ServerLink } from "./api/types.gen";
 import { useApps, useMe, isMaster } from "./data";
+import { useOwn } from "./github";
 import { GroupChip, GroupMark, useShownGroups, useAccessWrite, type Shown } from "./guest";
 import { KIND_HUES } from "./hues";
 import { t, useLang } from "./i18n";
@@ -316,6 +317,7 @@ export function MemberCard({
   detailLabel,
   onRemove,
   issue,
+  own,
 }: {
   who: string;
   face: ReactNode;
@@ -333,6 +335,7 @@ export function MemberCard({
   detailLabel?: string;
   onRemove?: () => void;
   issue?: { run: () => void; link?: Invite };
+  own?: ReactNode;
 }) {
   const shown = master ? MASTER : (row ?? deflt);
   const set = master ? undefined : write;
@@ -357,6 +360,12 @@ export function MemberCard({
     >
       <Rights kind={kind} row={shown} put={set && put} kinds={kinds} groups={groups} groupIds={groupIds} />
       <BoundList who={who} />
+      {own && (
+        <>
+          <div className="mt-2.5 h-px bg-edge" />
+          <div data-own-login="" className="-mx-2.5 flex flex-col pt-1.5">{own}</div>
+        </>
+      )}
       {((reset && row) || detail || onRemove || issue) && (
         <div className="mt-2.5 flex items-center justify-between gap-1.5">
           <div className="flex gap-1.5">
@@ -615,8 +624,10 @@ function useEditor() {
   return (who: string, master?: boolean) => may && !master && who !== self;
 }
 
-/** 本机: pure human members of this node, collapsed by default, with inline removal (kumo #971, #994, #995). */
-export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?: (l: Login) => void }) {
+/** 本机: pure human members of this node, collapsed by default, with inline removal (kumo #971, #994, #995).
+ *  own: what one's own card has more (its passkeys, devices, GitHub). */
+export function LocalMembers({ logins, onRemove, own }: { logins: Login[]; onRemove?: (l: Login) => void; own?: (l: Login) => ReactNode }) {
+  const self = useOwn();
   const groups = useShownGroups();
   const rows = useRows("host");
   const may = useEditor();
@@ -642,6 +653,7 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
             {...(editable ? { write: (r: Row) => rows.put(who, r) } : {})}
             {...(editable && onRemove ? { onRemove: () => onRemove(l) } : {})}
             {...issue(l)}
+            {...(own && who === self ? { own: own(l) } : {})}
           />
         );
       })}

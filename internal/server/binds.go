@@ -42,6 +42,7 @@ func (s *Server) bindRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/binds", s.bindAsk)
 	mux.HandleFunc("DELETE /v1/internal/binds", s.bindDrop)
 	mux.HandleFunc("PUT /v1/internal/binds/looks", s.bindLooks)
+	mux.HandleFunc("GET /v1/internal/binds/github", s.bindGitHubs)
 	mux.HandleFunc("POST /v1/internal/link/binds", s.peerBind) // bindPath
 	s.linkAskRoutes(mux)
 }
@@ -235,7 +236,7 @@ func (s *Server) bindView(b store.Bind) api.Bind {
 	tp, _ := s.ownProfile(b.There)
 	name, avatar := s.bindShown(b)
 	return api.Bind{Here: b.Here, There: b.There, Peer: b.Peer, PeerName: s.nodeName(b.Peer), State: api.BindState(b.State),
-		NameNode: b.NameNode, FaceNode: b.FaceNode, Name: name, Avatar: avatar,
+		NameNode: b.NameNode, FaceNode: b.FaceNode, GitHubNode: b.GitHubNode, Name: name, Avatar: avatar,
 		HereName: s.loginName(b.Here), ThereName: s.loginName(b.There), HereAvatar: hp.Avatar, ThereAvatar: tp.Avatar}
 }
 
@@ -801,27 +802,75 @@ func (s *Server) bindLooks(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fault.NoSuchBind, "no such pair")
 		return
 	}
-	name, face := cmp.Or(req.NameNode, b.NameNode), cmp.Or(req.FaceNode, b.FaceNode)
-	for _, n := range []string{name, face} {
+	name, face, hub := cmp.Or(req.NameNode, b.NameNode), cmp.Or(req.FaceNode, b.FaceNode), cmp.Or(req.GitHubNode, b.GitHubNode)
+	for _, n := range []string{name, face, cmp.Or(hub, s.self)} {
 		if n != s.self && n != peer {
 			refuse(w, fault.BadNode, "a node of the pair only")
 			return
 		}
 	}
-	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face}); err != nil {
+	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face, GitHubNode: hub}); err != nil {
 		s.bindFault(w, r, err)
 		return
 	}
-	if _, err := s.st.SetBindLooks(b.Here, b.There, name, face); err != nil {
+	if _, err := s.st.SetBindLooks(b.Here, b.There, name, face, hub); err != nil {
 		s.error(w, r, err)
 		return
 	}
 	s.bindsChanged(b.Here, b.There)
-	reply(w, http.StatusOK, s.bindView(store.Bind{Here: b.Here, Peer: b.Peer, There: b.There, State: b.State, NameNode: name, FaceNode: face}))
+	reply(w, http.StatusOK, s.bindView(store.Bind{Here: b.Here, Peer: b.Peer, There: b.There, State: b.State, NameNode: name, FaceNode: face, GitHubNode: hub}))
+}
+
+// pairGitHubs are the GitHub accounts of b's two logins, the other's asked at its node. One of an
+// Iridium that does not tell it before they are bound (from before it could) is not known: none.
+func (s *Server) pairGitHubs(ctx context.Context, b store.Bind) (api.BindGitHub, error) {
+	var out api.BindGitHub
+	g, _, ok, err := s.st.GitHubToken(b.Here)
+	if err != nil {
+		return out, err
+	}
+	if ok {
+		out.Here = &api.GitHubBinding{Member: b.Here, Name: s.loginName(b.Here), Login: g.Login, ID: g.ID, Avatar: g.Avatar, At: g.At}
+	}
+	_, login, _ := ident.Login(b.There)
+	p, ok, err := s.peerGitHubLookup(ctx, b.Peer, login, false)
+	if errors.Is(err, errPeerNoGitHub) {
+		return out, nil
+	}
+	if err != nil {
+		return out, s.nodeDown(b.Peer)
+	}
+	if ok {
+		out.There = &api.GitHubBinding{Member: b.There, Name: s.loginName(b.There), Login: p.Login, ID: p.ID, Avatar: p.Avatar, At: p.At, Node: s.nodeName(b.Peer)}
+	}
+	return out, nil
+}
+
+// bindGitHubs is GET internal/binds/github?there=.
+func (s *Server) bindGitHubs(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !webPerson(c) {
+		s.forbid(w, r, &access.Denied{What: "reading a bound pair's GitHub accounts", Need: access.NeedPerson, Rule: "a person of this Iridium reads their own pair's"})
+		return
+	}
+	there := r.URL.Query().Get("there")
+	peer, _, _ := ident.Login(there)
+	b, ok := s.bindRow(c.ID(), peer)
+	if !ok || b.There != there || b.State != store.BindAsked && b.State != store.BindBound {
+		refuse(w, fault.NoSuchBind, "no such pair")
+		return
+	}
+	out, err := s.pairGitHubs(r.Context(), b)
+	if err != nil {
+		s.bindFault(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, out)
 }
 
 // answerBind answers the link_bind need id ("bind:<node>:<login>" of the login there) as c, the login asked.
-func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id string, allow bool) {
+func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id string, a api.NeedAnswer) {
+	allow := a.Allow
 	there := strings.Replace(strings.TrimPrefix(id, "bind:"), ":", "/", 1)
 	peer, login, _ := ident.Login(there)
 	b, ok := s.bindRow(c.ID(), peer)
@@ -833,8 +882,21 @@ func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id
 	op := "no"
 	if allow {
 		op = "yes"
+		if b.GitHubNode = a.GitHubNode; b.GitHubNode != "" && b.GitHubNode != s.self && b.GitHubNode != peer {
+			refuse(w, fault.BadNode, "a node of the pair only")
+			return
+		}
+		if b.GitHubNode == "" {
+			if g, err := s.pairGitHubs(r.Context(), b); err != nil {
+				s.bindFault(w, r, err)
+				return
+			} else if g.Here != nil && g.There != nil && g.Here.ID != g.There.ID {
+				refuse(w, fault.GitHubChoice, "@"+g.Here.Login+" here, @"+g.There.Login+" there: choose one (githubNode)")
+				return
+			}
+		}
 	}
-	err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: op, From: c.Login, To: login})
+	err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: op, From: c.Login, To: login, GitHubNode: b.GitHubNode})
 	switch {
 	case allow && err != nil:
 		st.State, st.Error = "failed", err.Error()
@@ -891,7 +953,11 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			refuse(w, fault.NoSuchBind, "not asked")
 			return
 		}
-		b.State, b.At = store.BindBound, 0
+		if m.GitHubNode != "" && m.GitHubNode != s.self && m.GitHubNode != peer {
+			refuse(w, fault.BadNode, "a node of the pair only")
+			return
+		}
+		b.State, b.At, b.GitHubNode = store.BindBound, 0, m.GitHubNode
 		err = s.st.PutBind(b)
 	case "no", "drop":
 		if had {
@@ -922,7 +988,7 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, struct{}{})
 		return
 	case "looks":
-		for _, n := range []string{m.NameNode, m.FaceNode} {
+		for _, n := range []string{m.NameNode, m.FaceNode, cmp.Or(m.GitHubNode, s.self)} {
 			if n != s.self && n != peer {
 				refuse(w, fault.BadNode, "a node of the pair only")
 				return
@@ -932,7 +998,7 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			refuse(w, fault.NoSuchBind, "not bound")
 			return
 		}
-		_, err = s.st.SetBindLooks(here, there, m.NameNode, m.FaceNode)
+		_, err = s.st.SetBindLooks(here, there, m.NameNode, m.FaceNode, cmp.Or(m.GitHubNode, b.GitHubNode))
 	default:
 		refuse(w, fault.BadOp, "bad op")
 		return

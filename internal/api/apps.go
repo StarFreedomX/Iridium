@@ -676,6 +676,8 @@ type NeedAnswer struct {
 	Back bool `json:"back,omitempty"`
 	// Member: allowing a Link request also gives who asked Member on this Iridium.
 	Member bool `json:"member,omitempty"`
+	// GitHubNode: a link_bind of two logins with different GitHub accounts: whose the pair acts by.
+	GitHubNode string `json:"githubNode,omitempty"`
 	// Value: secret_set's value, typed by the person; stored, never given back.
 	Value string `json:"value,omitempty"`
 	// ForSession: secret_use allowed for the rest of the session (till it stops).

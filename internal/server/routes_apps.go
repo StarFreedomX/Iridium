@@ -997,7 +997,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	c := callerOf(r)
 	if strings.HasPrefix(id, "bind:") {
-		s.answerBind(w, r, c, id, a.Allow) // binds.go
+		s.answerBind(w, r, c, id, a) // binds.go
 		return
 	}
 	if strings.HasPrefix(id, "link_access:") {

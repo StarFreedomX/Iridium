@@ -111,6 +111,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/link/updating":                    {},                       // peer connection only (gate.PeerApp); refused everywhere else
 	"POST internal/binds":                            {who: "HMSGN"},           // a person of this node
 	"DELETE internal/binds":                          {who: "HMSGN", nf: true}, // no pair: 404
+	"GET internal/binds/github":                      {who: "HMSGN", nf: true}, // no pair: 404
 	"PUT internal/binds/looks":                       {who: "HMSGN", nf: true}, // no pair: 404
 	"GET internal/channels/{id}/viewers":             {who: "LKR"},
 	"POST internal/link/continuation":                {},                                            // a bare Link token, tested by TestContinuationReturnsToChannelHost

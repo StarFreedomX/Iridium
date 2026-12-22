@@ -131,6 +131,8 @@ export const FAULTS = {
   fourth_hop_refused: { told: false },
   /** GitHub's own answer */
   github: { told: true },
+  /** the two logins have different GitHub accounts: one is to be chosen */
+  github_choice: { told: false },
   /** a linked Iridium did not say its GitHub accounts */
   github_lookup_failed: { told: true },
   /** this Iridium is older than the other one takes */

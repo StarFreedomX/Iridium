@@ -108,7 +108,7 @@ import type {
 } from "./types.gen";
 import type { BindPasskey, Device, DeviceRenewed, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
-import type { Bind, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
+import type { Bind, BindGitHub, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
@@ -815,6 +815,8 @@ export const api = {
   /** DELETE /v1/internal/binds: the caller's pair with there unbound (or its ask taken back). */
   dropBind: (there: string) => write<unknown>("DELETE", `/v1/internal/binds?there=${enc(there)}`),
   /** PUT /v1/internal/binds/looks: whose name and face the caller's pair shows. */
+  /** The GitHub accounts of this login's pair with there, or of its ask. */
+  bindGitHubs: (there: string) => get<BindGitHub>(`/v1/internal/binds/github?there=${enc(there)}`),
   bindLooks: (looks: BindLooks) => write<Bind>("PUT", "/v1/internal/binds/looks", looks),
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),

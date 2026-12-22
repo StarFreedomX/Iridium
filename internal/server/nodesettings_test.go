@@ -127,6 +127,12 @@ func TestLinkMemberSettingsTable(t *testing.T) {
 			want = "ok"
 		}
 		for _, k := range []byte("SE") {
+			if k == 'E' && method != "GET" && strings.Contains(p, "/passkeys/{") { // on its own page alone (kumo, 2026-12-22)
+				want = "no"
+			}
+			if k == 'E' && method != "GET" && (p == "internal/github" || p == "internal/github/device") { // no login here is bound to it (TestBindGitHubChoice)
+				want = "no"
+			}
 			tg := w.targets(k, p, row)[0]
 			body, ctype := w.body(k, row, tg)
 			if method == "GET" {

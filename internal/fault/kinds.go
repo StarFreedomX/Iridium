@@ -170,6 +170,7 @@ var (
 	AvatarTooLarge     = register(Kind{Code: "avatar_too_large", Status: http.StatusRequestEntityTooLarge, Means: "a face is at most 2 MB"})
 	GitHub             = register(Kind{Code: "github", Status: http.StatusBadGateway, Means: "GitHub's own answer", Told: true})
 	GitHubLookupFailed = register(Kind{Code: "github_lookup_failed", Status: http.StatusServiceUnavailable, Means: "a linked Iridium did not say its GitHub accounts", Told: true})
+	GitHubChoice       = register(Kind{Code: "github_choice", Status: http.StatusConflict, Means: "the two logins have different GitHub accounts: one is to be chosen"})
 	MultipleGitHub     = register(Kind{Code: "multiple_github", Status: http.StatusConflict, Means: "several GitHub accounts fit", Told: true})
 	NoGitHub           = register(Kind{Code: "no_github", Status: http.StatusUnprocessableEntity, Means: "no GitHub account bound", Told: true})
 	NoFlow             = register(Kind{Code: "no_flow", Status: http.StatusNotFound, Means: "no binding under way"})

@@ -779,6 +779,9 @@ var schema = []string{
 	// 111: index the inputs not sent yet: each session reads its queue as the daemon starts, and
 	// inputs_session took it through every input the session was ever sent (Queued).
 	`CREATE INDEX inputs_pending ON inputs(session, created_at) WHERE state != 'sent';`,
+	// 112: whose GitHub account a bound pair acts by (kumo, 2026-12-22): a node of the two, "" not
+	// chosen (each node's own first).
+	`ALTER TABLE binds ADD COLUMN github_node TEXT NOT NULL DEFAULT '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

@@ -54,7 +54,7 @@ import { TermRows } from "./tty/rows";
 import { DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
-import { GitHubFold, GitHubWho, githubQ } from "./github";
+import { bindGitHubsQ, GitHubChoice, GitHubFold, githubsDiffer, GitHubWho, githubQ, useOwn } from "./github";
 import { ConceptHint, GuidePage, GuideTopicPage } from "./guide";
 import type { GuideTopicId } from "./guidetopics";
 import { t, useLang } from "./i18n";
@@ -1728,7 +1728,7 @@ function MembersOverviewPage({
               </>
             }
           >
-            <LocalMembers logins={logins} onRemove={(l) => void revoke(qc, l.id, l.name)} />
+            <LocalMembers logins={logins} onRemove={(l) => void revoke(qc, l.id, l.name)} own={(l) => <LoginRows l={l} />} />
             {pending.map((p) => (
               <Fragment key={p.key}>{p.node}</Fragment>
             ))}
@@ -2250,6 +2250,57 @@ function InviteLink({ id }: { id: string }) {
   );
 }
 
+/** How a login gets in, each line unfolding under it: its passkeys, its devices, its GitHub. On its
+ *  own page, and on one's own card in 成员 (kumo, 2026-12-22, #275). */
+function LoginRows({ l }: { l: Login }) {
+  const me = useMe().data;
+  const full = managesApps(me);
+  const member = `${l.app}/${l.id}`;
+  const gh = useQuery(githubQ).data?.bindings?.find((b) => b.member === member);
+  const mine = useOwn() === member;
+  const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices">("");
+  const flip = (x: "passkeys" | "github" | "devices") => () => setOpen((o) => (o === x ? "" : x));
+  const is = (x: "passkeys" | "github" | "devices") => open === x;
+  useQuery({ ...passkeysQ(l.id), enabled: !!me?.public }); // asked ahead: it unfolds whole
+  useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
+  return (
+    <>
+      {/* A passkey is changed on its own Iridium's page alone (kumo, 2026-12-22, #277). */}
+      {me?.public && !FAR && (
+        <>
+          <Field label={t("manage.passkeys")} onClick={flip("passkeys")} open={is("passkeys")}>
+            {l.passkeys ? t("manage.count", { n: l.passkeys }) : <span className="text-ink-3">{t("manage.none")}</span>}
+          </Field>
+          <Unfold open={open === "passkeys"}>
+            <PasskeysFold login={l} />
+          </Unfold>
+        </>
+      )}
+      {/* Its devices: a browser's, and this machine's own window's and ir's (本机登录). */}
+      {(me?.public || me?.local) && (
+        <>
+          <Field label={t("devices.title")} onClick={flip("devices")} open={is("devices")}>
+            <DevicesCount login={l} />
+          </Field>
+          <Unfold open={open === "devices"}>
+            <DevicesFold login={l} />
+          </Unfold>
+        </>
+      )}
+      {(mine || (full && gh)) && (
+        <>
+          <Field label="GitHub" onClick={flip("github")} open={is("github")}>
+            {gh ? <GitHubWho login={gh.login} avatar={gh.avatar} /> : <span className="text-ink-3">{t("manage.unbound")}</span>}
+          </Field>
+          <Unfold open={open === "github"}>
+            <GitHubFold member={member} mine={mine} />
+          </Unfold>
+        </>
+      )}
+    </>
+  );
+}
+
 /** add: one's own, Lite Bash at the foot of its computers. */
 export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: App[]; add?: boolean }) {
   const qc = useQueryClient();
@@ -2262,13 +2313,6 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   // One of a bound pair is shown by the pair's look; its profile edits its own (docs/link.md "账号绑定").
   const ownName = l.ownName ?? l.name;
   const ownAvatar = l.ownName !== undefined ? l.ownAvatar : l.avatar;
-  const gh = bindings.find((b) => b.member === member);
-  // Lite Bash's line has a join code in it: asked for ahead of that page.
-  const [open, setOpen] = useState<"" | "passkeys" | "github" | "devices">("");
-  const flip = (x: "passkeys" | "github" | "devices") => () => setOpen((o) => (o === x ? "" : x));
-  const is = (x: "passkeys" | "github" | "devices") => open === x;
-  useQuery({ ...passkeysQ(l.id), enabled: !!me?.public }); // asked ahead: it unfolds whole
-  useQuery({ ...devicesQ(l.id), enabled: !!me?.public || !!me?.local });
   const mine = l.id === me?.login;
   const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
   const editable = canEditAccess(me, member, l);
@@ -2309,37 +2353,7 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
           <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{member}</span>
           <CopyKey text={member} />
         </Field>
-        {me?.public && (
-          <>
-            <Field label={t("manage.passkeys")} onClick={flip("passkeys")} open={is("passkeys")}>
-              {l.passkeys ? t("manage.count", { n: l.passkeys }) : <span className="text-ink-3">{t("manage.none")}</span>}
-            </Field>
-            <Unfold open={open === "passkeys"}>
-              <PasskeysFold login={l} />
-            </Unfold>
-          </>
-        )}
-        {/* Its devices: a browser's, and this machine's own window's and ir's (本机登录). */}
-        {(me?.public || me?.local) && (
-          <>
-            <Field label={t("devices.title")} onClick={flip("devices")} open={is("devices")}>
-              <DevicesCount login={l} />
-            </Field>
-            <Unfold open={open === "devices"}>
-              <DevicesFold login={l} />
-            </Unfold>
-          </>
-        )}
-        {(mine || (full && gh)) && (
-          <>
-            <Field label="GitHub" onClick={flip("github")} open={is("github")}>
-              {gh ? <GitHubWho login={gh.login} avatar={gh.avatar} /> : <span className="text-ink-3">{t("manage.unbound")}</span>}
-            </Field>
-            <Unfold open={open === "github"}>
-              <GitHubFold member={member} mine={mine} />
-            </Unfold>
-          </>
-        )}
+        <LoginRows l={l} />
       </Block>
       {mine &&
         me?.bash &&
@@ -3324,6 +3338,7 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
   const binds = useBinds().filter((x) => x.here === me?.id && x.peer === peer.id);
   const b = binds.find((x) => x.state === "bound");
   const sent = binds.find((x) => x.state === "sent");
+  const gits = useQuery({ ...bindGitHubsQ(b?.there ?? ""), enabled: !!b && !!peer.online }).data;
   const sure = useSure(() => b && void api.dropBind(b.there).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) })));
   if (!me) return null;
   const head = (end: ReactNode) => (
@@ -3365,7 +3380,7 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
     { value: me.node, label: own || me.node },
     { value: b.peer, label: b.peerName },
   ];
-  const set = (looks: { nameNode?: string; faceNode?: string }) => void api.bindLooks({ there: b.there, ...looks }).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) }));
+  const set = (looks: { nameNode?: string; faceNode?: string; githubNode?: string }) => void api.bindLooks({ there: b.there, ...looks }).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) }));
   return (
     <>
       {head(
@@ -3384,6 +3399,11 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
         <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{t("bind.face")}</span>
         <Pills label={t("bind.face")} value={b.faceNode || me.node} onChange={(faceNode) => set({ faceNode })} options={sides} />
       </div>
+      <Unfold open={githubsDiffer(gits)}>
+        <div className="flex min-h-8 pl-8">
+          <GitHubChoice gits={gits} here={me.node} there={b.peer} value={b.githubNode ?? ""} onChange={(githubNode) => set({ githubNode })} />
+        </div>
+      </Unfold>
     </>
   );
 }

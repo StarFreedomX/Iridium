@@ -9,9 +9,11 @@ import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api/client";
+import { useQuery } from "./api/query";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useWhoList } from "./data";
+import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
 import { linkAsks, MemberGrant, useOwnName } from "./linkgrant";
 import { Unfold } from "./rows";
 import { ChannelPicker, useShownGroups } from "./guest";
@@ -170,15 +172,20 @@ const tierWord = (tier: string) =>
 
 /** A login of a linked node asks to be bound to this one (docs/link.md "账号绑定"): the two faces,
  *  each its node and tier; a line for each machine whose tier changes; 拒绝, 确认. */
+const nodeOf = (id: string) => id.slice(0, id.indexOf("/"));
+
 function BindNeedCard({ c }: { c: Need }) {
   const b = c.bind;
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const gits = useQuery({ ...bindGitHubsQ(b?.there ?? ""), enabled: !!b });
+  const [git, setGit] = useState("");
   if (!b) return null;
+  const differ = githubsDiffer(gits.data);
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow);
+      const r = await api.answerConfirm(c.id, allow, allow && differ ? { githubNode: git } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("toast.allowed") : t("toast.denied"));
@@ -206,7 +213,7 @@ function BindNeedCard({ c }: { c: Need }) {
             <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
               {t("ask.deny")}
             </SecondKey>
-            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
+            <MainKey busy={busy === "allow"} disabled={!!busy || gits.isPending || (differ && !git)} onClick={() => void answer(true)}>
               {t("bind.confirm")}
             </MainKey>
           </>
@@ -217,6 +224,11 @@ function BindNeedCard({ c }: { c: Need }) {
               {side(b.name, `${b.node} · ${tierWord(b.tier)}`, b.there, b.avatar)}
               {side(b.hereName, `${t("bind.here")} · ${tierWord(b.hereTier)}`, b.here, b.hereAvatar)}
             </div>
+            <Unfold open={differ}>
+              <div className="flex max-w-80 py-1">
+                <GitHubChoice flip gits={gits.data} here={nodeOf(b.here)} there={nodeOf(b.there)} value={git} onChange={setGit} />
+              </div>
+            </Unfold>
             {b.changes.map((x, i) => (
               <p key={i} className="m-0 text-xs text-ink-2">
                 {t("bind.at", { node: x.node, who: x.who })} <span className="font-medium text-ink">{tierWord(x.from)}</span> → <span className="font-medium text-ink">{tierWord(x.to)}</span>

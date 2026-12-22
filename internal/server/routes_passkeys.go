@@ -7,6 +7,7 @@ package server
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -46,6 +47,9 @@ func (s *Server) selfApp(w http.ResponseWriter, r *http.Request) bool {
 
 var errPasskeys = &access.Denied{What: "handling this login's passkeys and devices", Need: access.NeedAdmin, Rule: "or being the person on that login"}
 
+// errPasskeysHere: a passkey is changed on the page of its own Iridium alone.
+var errPasskeysHere = &access.Denied{What: "changing a passkey", Need: access.NeedRule, Rule: "on this Iridium's own page, not through a linked one"}
+
 // passkeyLogin lets through a person (never an agent) on the login {login} names, or one who
 // manages, with that login of this node found: h gets it.
 func (s *Server) passkeyLogin(h func(w http.ResponseWriter, r *http.Request, login gate.EndpointInfo)) http.HandlerFunc {
@@ -57,6 +61,10 @@ func (s *Server) passkeyLogin(h func(w http.ResponseWriter, r *http.Request, log
 		}
 		if !s.inPerson(c) || !(s.manager(c) || (c.Web() && c.Login == info.ID)) {
 			s.forbid(w, r, errPasskeys)
+			return
+		}
+		if c.member && r.Method != http.MethodGet && strings.Contains(r.URL.Path, "/passkeys/") { // kumo, 2026-12-22
+			s.forbid(w, r, errPasskeysHere)
 			return
 		}
 		h(w, r, info)

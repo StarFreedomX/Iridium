@@ -170,7 +170,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 ## 管对方的设置（kumo，2026-12-22）
 
-设置左上角那一行右边的箭头切换服务器：本机和各 Link，已断开的、自己不是 Member 的灰掉不能选。选中后，Iridium、请求、Harness、角色卡、脚本与定时、成员、Bot、Link、轻量 Bash 连接、凭据、服务端存储都是那台的，看和改与在那台自己的网页上一样；外观、风味装饰、APP 设置、本地缓存、导览、个人仍是本机的，点了回到本机。侧栏的频道不变。
+设置左上角那一行右边的箭头切换服务器：本机和各 Link，已断开的、自己不是 Member 的灰掉不能选。选中后，Iridium、请求、Harness、角色卡、脚本与定时、成员、Bot、Link、轻量 Bash 连接、凭据、服务端存储都是那台的，看和改与在那台自己的网页上一样；外观、风味装饰、APP 设置、本地缓存、导览、个人仍是本机的，点了回到本机。侧栏的频道不变。通行密钥只在那台自己的网页上改，这里不显示。GitHub、登入可以改：自己的那张卡片是那台上与自己绑定的登录（「账号绑定」），没绑定时没有自己的卡片。
 
 - **权限**：“API 能做的我们都能做”（kumo #245）。Link 名单里是 Member（管理员加 Bash）的，在对方的设置里就当那边的 Member：改成员身份、邀请、建 Link 和 Bot、公网、更新都行。那边的 Member 也做不到的（定 Master、只认那台机器前的）一样做不到；凭据按各自名单，只有名字。
 - **怎么走**：`/v1/internal/nodes/{node}/settings/{path}`（GET、POST、PUT、PATCH、DELETE）经 Link 以本人的身份转成对方的 `/v1/internal/{path}`，带 `X-Iridium-Settings`。对方只对设置用到的路径（`settingsRoots`）、且 Link 行是 Member 的人，把请求当作 Member 的（`settingsMember`、`caller.member`，`server/nodesettings.go`）；频道、会话不在内，仍按 Link 的群组。
@@ -205,6 +205,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 发起：Link 名单里对方某人那行的设权限弹层，最后一项「这是我」（这个登录在那边还没有绑定时才有；不要求同名）。翻到下一页：两边的头像和节点名、「两边显示为同一人，权限各取高档」、发送（`POST internal/binds {there}`）。发出后那行写「待 {对方} 确认」，↗ 开对方设置的请求页。
 - 经 Link 连接发给对方（`POST internal/link/binds`，`op: ask`）。对方的请求里多一条 `link_bind`，只给被问的那个登录看、只由它回答（收件箱冒点）。卡片：「{节点} 的 {名字} 是你？」，两边头像、节点和档，每台档变化的机器一行（「在 Otae · kumo User → Admin」），拒绝 / 确认。
 - 确认后两边都记下这一对（`<A>/<登录>` ↔ `<B>/<登录>`）；一个登录对每个对方节点至多绑一个。确认、改名字头像要两边都在线。
+- GitHub（kumo，2026-12-22）：两个登录各绑了不同的 GitHub 账号时必须选一个。确认卡片上列出两边的 @账号，没选不能确认（`NeedAnswer.githubNode`；不带时 409 `github_choice`）；之后可在「我的账号」里换（`PUT internal/binds/looks {githubNode}`）。选的是节点（表 `binds.github_node`），两边同步，令牌不复制：每次用时向选中的那台要，那台不在线就报错，不改用另一个；选中的一方解绑了 GitHub 则用另一方的。两边账号相同或只有一边绑了，不用选。两边的账号经 `GET internal/binds/github?there=` 当场查，确认前只告诉账号，不给令牌；对方版本较旧查不到时不要求选。
 - 解绑：这边当即解开；对方在线时当即告诉它，不在线时记着（`drop`），连上后再告诉（`op: drop`）。删登录时它的绑定一起解开，照上面告诉对方；删 Link 时先告诉对方（Link 还在），没告诉到的随 Link 一起删；之后同名的新登录与旧绑定无关。
 - 权限：每台机器上这一对算一个人，取这台机器给两个登录中高的（`access.Higher`）。本机给对方 Link 名单上那个登录的档（含 `<对方>/*`）：到本机只算这条 Link 共享的组的 User[Guild]（共享整台即 User），不带 admin、bash（`access.ToHost`）。本机名单给这边登录的档：到 Link 名单时仅带管理角色（Master 算 `Admin[Bash]`，其余保留 `Admin`/`Bash`，不把本机全部群组或 Harness 泄露到 Link 上，`access.FromHost`）；共享哪些群组与 Harness 仍只由该 Link 名单上的成员行决定；Link 不产生 Master（名单由提供方本机 Master 与 `Member` 管理），Link 的开关与三节点跳数照旧限制。解绑后各回各的。
 - 电脑：对方的登录也算这边登录的个人电脑的主人；这边登录回合里可用的电脑也列出对方登录在对方的电脑（按（登录，对端节点）索引，写作 `<电脑>@<对方在这边的名字>`；Link 连接或绑定变化、对方那台电脑连上或断开（对方发 `op: places`）、回合开始时在后台重读，回合不等），`ir sh`、终端（`nodeTermSend`，保留会话归属）和文件（`nodeFiles`）经 Link 以这边调用方在对方的 `linkLogin` 发过去，由对方的 `watchdog`（`checkMachine`）实时判权。

@@ -79,8 +79,8 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errGitHubPanel)
 		return
 	}
-	if githubMember(c) == "" {
-		s.error(w, r, errLoginNeeded)
+	if s.githubMember(c) == "" {
+		s.noGitHubMember(w, r, c)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -106,7 +106,7 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	_, _ = rand.Read(b)
 	id := hex.EncodeToString(b)
 	now := time.Now()
-	f := &githubFlow{member: githubMember(c), device: got.Device, interval: time.Duration(max(got.Interval, 5)) * time.Second, expires: now.Add(time.Duration(cmp.Or(got.Expires, 900)) * time.Second)}
+	f := &githubFlow{member: s.githubMember(c), device: got.Device, interval: time.Duration(max(got.Interval, 5)) * time.Second, expires: now.Add(time.Duration(cmp.Or(got.Expires, 900)) * time.Second)}
 	f.next = now.Add(f.interval)
 	githubFlows.Lock()
 	for k, o := range githubFlows.m {
@@ -128,7 +128,7 @@ func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	githubFlows.Lock()
 	f, ok := githubFlows.m[id]
-	if ok && f.member != githubMember(c) {
+	if ok && f.member != s.githubMember(c) {
 		ok = false // another's
 	}
 	now := time.Now()
