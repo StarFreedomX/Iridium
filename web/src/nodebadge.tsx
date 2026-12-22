@@ -1,8 +1,8 @@
 // What is not on this Iridium carries its node's face at its own face's lower right (kumo,
 // 2026-12-08, docs/node.md "目标"): an agent or a person of another Iridium linked here, a session
 // that Iridium runs, its channels and groups. No "Link" in words: pointed at, the node's name; a
-// card, a line 节点：<name>. The node's face, none given its name's first letter on a disc of its
-// colour (PeerFace; kumo, 2026-12-08: not Iridium's mark); not connected, greyed. One badge (NodeBadge), one lookup (useNode: a row's node, node.ts nodeOf;
+// card, its NodeChip after the name. The node's face, none given its name's first letter on a disc of its
+// colour (PeerFace; kumo, 2026-12-08: not Iridium's mark); not connected, greyed. One badge (NodeBadge); a message's head has none, its node a NodeChip after the name (kumo, 2026-12-22). One lookup (useNode: a row's node, node.ts nodeOf;
 // an ID's, who.ts).
 import type { ReactNode } from "react";
 import type { NodeRows } from "./api/types.gen";
@@ -104,18 +104,6 @@ export function NodeChipOf({ of, compact, className }: { of?: Placed; compact?: 
 export function NodeOn({ of, size }: { of: Placed; size: number }) {
   const node = useNode(of);
   return node ? <NodeBadge node={node} size={badgeSize(size)} /> : null;
-}
-
-/** A card's node indicator: unified NodeChip, plus · 对方版本过旧 while it is refused as of another
- *  version (docs/link.md "版本"). Nothing for this Iridium's. */
-export function NodeLine({ node }: { node?: NodeInfo }) {
-  if (!node) return null;
-  return (
-    <span className="mt-1.5 inline-flex max-w-full flex-wrap items-center gap-1.5 text-xs leading-5 text-ink-3">
-      <NodeChip node={node} />
-      {node.old && <span className="text-err">{`· ${oldText(node.old)}`}</span>}
-    </span>
-  );
 }
 
 /** A node's connection refused as of another version (NodeInfo.old), in a word. */

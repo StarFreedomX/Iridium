@@ -326,7 +326,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
           ) : (
             <span className="chat-sender-name min-w-0 truncate px-0.5 text-ink-3">{"color" in who && who.color ? <Marked inline color={who.color}>{shownName}</Marked> : shownName}</span>
           )}
-          <NodeChip node={node} />
+          <NodeChip node={node} compact />
           {left && <When time={time} n={n} />}
         </div>
         {children}

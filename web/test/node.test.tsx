@@ -101,6 +101,8 @@ test("member faces omit corner node badges while sender headers, profile cards, 
   expect(card.querySelector("[data-node]")).toBeNull();
   expect(card.querySelector('[data-node-chip="otae"]')?.textContent).toContain("Otae-1");
   expect(card.textContent).not.toContain("Otae-1/kumo");
+  // On the name's own line, after it.
+  expect(card.querySelector('[data-node-chip="otae"]')?.previousElementSibling?.textContent).toBe("kumo");
 
   const offline = renderWithApps(<NodeChip node={{ id: "otae", name: "Otae-1", online: false }} />);
   expect(offline.querySelector('[data-node-chip="otae"]')?.className).toContain("grayscale");

@@ -24,7 +24,7 @@ import { namesOf, type Named } from "./nick";
 import { InlineName, ProfileCard, useCard, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, isLinkPerson, peopleOf } from "./setup";
 import { isFar, NODE_TYPE } from "../../node";
-import { NodeLine, stripNodePrefix, useNode } from "../../nodebadge";
+import { stripNodePrefix, useNode } from "../../nodebadge";
 
 const selfNameError = (e: unknown) => {
   if (e instanceof ApiError) {
@@ -117,6 +117,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
         face={<Avatar src={faceSrc} name={currentName} size={56} type={isBotUser ? "bot" : undefined} pattern={personPattern(user)} />}
         faceEdit={editable ? { label: t("profile.avatarChange"), onClick: () => file.current?.click() } : undefined}
         name={shown}
+        node={node}
         title={
           editable ? (
             <InlineName
@@ -139,7 +140,6 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
         }
         more={
           <>
-            <NodeLine node={node} />
             {access && (
               <div className="mt-2.5 flex flex-col gap-1 text-xs">
                 {access.manage ? (

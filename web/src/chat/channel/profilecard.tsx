@@ -11,6 +11,8 @@ import { useQuery } from "../../api/query";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { ahead, useAhead } from "../../prefetch";
+import type { NodeInfo } from "../../node";
+import { NodeChip, oldText } from "../../nodebadge";
 import { useCarried } from "../../store";
 import { errText, toast } from "../../toast";
 import { CardAvatar, cn, IconKey, Tip } from "../../ui";
@@ -152,9 +154,10 @@ export function InlineName({
  *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
  *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
  *  colour tag, the banner's colour (FaceGlow). sub: the line under the name (what an agent runs as, a person's
- *  app); state: the line after it (an agent's lamp and state). more: what else it shows, before
+ *  app); state: the line after it (an agent's lamp and state). node: the Iridium it is of, where not this one:
+ *  its chip after the name (kumo, 2026-12-22), and under it whether its version is refused. more: what else it shows, before
  *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
-export function ProfileCard({ channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after, back }: { channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode; back?: () => void }) {
+export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after, back }: { node?: NodeInfo; channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode; back?: () => void }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
@@ -195,11 +198,15 @@ export function ProfileCard({ channel, face, faceEdit, glow = true, name, title,
         ) : (
           <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
         )}
-        {title ? <span className="mt-2 flex min-w-0 px-2 text-md leading-6 font-semibold">{title}</span> : <span className="mt-2 px-2 text-md leading-6 font-semibold [overflow-wrap:anywhere]">{name}</span>}
-        {(sub || state) && (
+        <span className="mt-2 flex min-w-0 items-center gap-2.5 px-2 text-md leading-6 font-semibold">
+          {title ?? <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
+          <NodeChip node={node} />
+        </span>
+        {(sub || state || node?.old) && (
           <span className="flex min-w-0 flex-wrap items-center gap-x-2 px-2 text-xs leading-5 text-ink-3">
             {sub && <span className="min-w-0 truncate">{sub}</span>}
             {state && <span className="flex shrink-0 items-center gap-1.5">{state}</span>}
+            {node?.old && <span className="text-err">{oldText(node.old)}</span>}
           </span>
         )}
         {/* What comes after the card is shown (a person's signature) slides open, pushing nothing at once. */}
