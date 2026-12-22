@@ -2760,7 +2760,8 @@ export function CardKey({
       <CardQuotaBars
         agent={c.agent}
         using={[value, entry?.value, entry?.resolved, entry?.name]}
-        local={!c.node && !farChannel}
+        local={!farChannel}
+        node={c.node?.id}
         picked={on}
         phone={phone}
       />

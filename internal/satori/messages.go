@@ -486,15 +486,25 @@ func (s *Service) sendOne(ctx context.Context, c Caller, st *api.SessionState, e
 	// no one.
 	els = atsKept(els)
 	// A <quote id="…"/> answers the channel's message of that number: kept apart, not written
-	// as words (one with words in it is quoted as written).
+	// as words (one with words in it is quoted as written). A <choice of="…"/> marks a clicked
+	// quick-action <button> from that message.
 	els = slices.DeleteFunc(slices.Clone(els), func(e Element) bool {
-		if e.Type != "quote" || len(e.Children) > 0 {
+		if len(e.Children) > 0 {
 			return false
 		}
-		if n, err := strconv.ParseInt(e.Attr("id"), 10, 64); err == nil && n > 0 {
-			o.Quote = n
+		switch e.Type {
+		case "quote":
+			if n, err := strconv.ParseInt(e.Attr("id"), 10, 64); err == nil && n > 0 {
+				o.Quote = n
+			}
+			return true
+		case "choice":
+			if n, err := strconv.ParseInt(cmp.Or(e.Attr("of"), e.Attr("id")), 10, 64); err == nil && n > 0 {
+				o.Choice = n
+			}
+			return true
 		}
-		return true
+		return false
 	})
 	// A merged forward is kept as written: a page draws it as a card, an agent is given it as
 	// lines (ForwardWords).

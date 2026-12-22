@@ -268,7 +268,7 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 		user.IsBot = true
 		user.Avatar = s.loginAvatarURL(c.App, c.Login)
 	}
-	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote,
+	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote, Choice: o.Choice,
 		From: from,
 		User: user, Member: member, By: c.App,
 		Origin: origin,

@@ -42,7 +42,7 @@ import { useProcDragging, type DraggedProc } from "../../procsopen";
 import { shownAs } from "../files";
 import { Gallery } from "../gallery";
 import { shotsOf, type Said } from "../gallery-lib";
-import { Assistant, Attached, clock, Compaction, EditedMark, Letter, Line, markDay, MsgRow, Pending, QUOTE_LINE, QuoteLine, Run, RunLine, When, YouBubble } from "../said";
+import { Assistant, Attached, ChoiceLine, clock, Compaction, EditedMark, Letter, Line, markDay, MsgRow, Pending, QUOTE_LINE, QuoteLine, Run, RunLine, When, YouBubble } from "../said";
 import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { Stick, toEnd } from "../stick";
@@ -302,7 +302,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     log.resend(x);
     changed();
     try {
-      const r = await api.send(id, x.text, x.files.map((f) => f.ref), x.input, x.quote, x.content, x.members);
+      if (x.prepare) await x.prepare();
+      const r = await api.send(id, x.text, x.files.map((f) => f.ref), x.input, x.quote, x.content, x.members, x.choice);
       x.seq = r.seq;
     } catch (e) {
       x.failed = errText(e);
@@ -461,6 +462,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     if (at) composer.current?.atStart(at);
     else composer.current?.focus();
   };
+  const quoteChoice = (m: Msg) => {
+    setQuote(m);
+    setEditing(false);
+  };
   // One's own message changed (kumo, 2026-12-01): its words into the composer, over it the row
   // that says which; sent, they are its words for everyone, marked edited (docs/channels.md "编辑").
   const editingMsg = (m: Msg) => {
@@ -588,7 +593,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
           : undefined
       }
       words={<NickWords text={msgWords(x).words} />}
-      quote={x.quote !== undefined ? <Quoted n={x.quote} q={quoted(x.quote)} channel={id} jump={jump} /> : undefined}
+      quote={x.choice !== undefined ? <Chosen n={x.choice} q={quoted(x.choice)} channel={id} jump={jump} /> : x.quote !== undefined ? <Quoted n={x.quote} q={quoted(x.quote)} channel={id} jump={jump} /> : undefined}
       retry={() => retry(x)}
       drop={() => (log.unsend(x), changed())}
     />
@@ -721,8 +726,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     return set;
   }, [log.msgs, hasPendingSend]);
   const withdraw = (n: number) => api.takeBack(id, String(n));
-  const latest = useRef({ who, call, quoting, editingMsg, quoted, fold, old, jump, pending, withdraw });
-  latest.current = { who, call, quoting, editingMsg, quoted, fold, old, jump, pending, withdraw };
+  const latest = useRef({ who, call, quoting, quoteChoice, editingMsg, quoted, fold, old, jump, pending, withdraw, onSent, sentDone });
+  latest.current = { who, call, quoting, quoteChoice, editingMsg, quoted, fold, old, jump, pending, withdraw, onSent, sentDone };
   const fx = useMemo(() => {
     const l = () => latest.current;
     return {
@@ -733,6 +738,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
         composer.current?.insert(words);
       },
       quoting: (m: Msg) => l().quoting(m),
+      quoteChoice: (m: Msg) => l().quoteChoice(m),
       editing: (m: Msg) => l().editingMsg(m),
       quoted: (n: number) => l().quoted(n),
       fold: (m: Msg) => l().fold(m),
@@ -740,6 +746,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       jump: (n: number) => l().jump(n),
       pending: (x: Sent, bare: boolean) => l().pending(x, bare),
       withdraw: (n: number) => l().withdraw(n),
+      onSent: (x: Sent) => l().onSent(x),
+      sentDone: (x: Sent) => l().sentDone(x),
     };
   }, []);
   if (!s) {
@@ -792,7 +800,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
-                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} onFill={fx.fill} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} before={before} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
+                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} onFill={fx.fill} onQuoteChoice={may ? fx.quoteChoice : undefined} onSent={may ? fx.onSent : undefined} onSentDone={may ? fx.sentDone : undefined} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} before={before} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
                   {/* In the gap under it, over nothing: coming late, it moves nothing (docs/前端设计规范.md). */}
                   {SHOW_READS && marks.has(g.key) && <ReadMarks readers={marks.get(g.key)!} agents={agents} />}
                  </>
@@ -1077,7 +1085,7 @@ function blockFor(m: Msg): Block {
  *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
 export type QuotedPreview = { who: string; text: string; author?: Author; plainNicks?: boolean; n?: number };
-type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; onFill?: (words: string) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; before?: ReadonlyMap<number, Before>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; onFill?: (words: string) => void; onQuoteChoice?: (m: Msg) => void; onSent?: (x: Sent) => void; onSentDone?: (x: Sent) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; before?: ReadonlyMap<number, Before>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -1120,7 +1128,7 @@ function MessageBars({ a, remote, can }: { a: AgentRow; remote: string | null; c
 
 const arriving = new WeakSet<Sent>();
 
-export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, onFill, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, withdraw }: GroupProps) {
+export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, onFill, onQuoteChoice, onSent, onSentDone, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
   // Its own row of the list alone: not drawn again as any other session changes. An agent of
@@ -1250,7 +1258,11 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
                 <ReplyActions
                   channel={channel}
                   author={agentID(a)}
+                  seq={m.n}
                   onFill={onFill}
+                  onQuote={onQuoteChoice ? () => onQuoteChoice(m) : undefined}
+                  onSent={onSent}
+                  onSentDone={onSentDone}
                   wait={m.wait}
                   buttons={m.buttons}
                   active={!!activeActions?.has(m.n)}
@@ -1286,7 +1298,8 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
     ...(w.procs.length ? [<ProcCards key="procs" procs={w.procs} />] : []),
     ...(w.forwards.length ? [<Forwards key="forwards" fs={w.forwards} right={by.mine} at={{ session: channel, files: m.files }} />] : []),
   ];
-  const over = m.quote !== undefined ? <Quoted n={m.quote} q={quoted(m.quote)} channel={channel} jump={jump} /> : undefined;
+  const over = m.choice !== undefined ? <Chosen n={m.choice} q={quoted(m.choice)} channel={channel} jump={jump} /> : m.quote !== undefined ? <Quoted n={m.quote} q={quoted(m.quote)} channel={channel} jump={jump} /> : undefined;
+  const isChoice = m.choice !== undefined;
   // An agent's words of another Iridium (docs/link.md): drawn as an agent's, written as they come.
   const far = !!m.far && !by.mine;
   const wrote = useRef(false);
@@ -1320,6 +1333,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
                 flow={flow === undefined || flow === null ? flow : wrap(flow)}
                 foot={foot}
                 quote={over}
+                choice={isChoice}
                 menu={by.who.channel ? (at, close) => <PersonMenu name={a.name} call={may ? call : undefined} at={at} close={close} /> : undefined}
                 card={by.who.channel ? <PersonCard user={a.id} name={a.name} avatar={by.who.avatar} call={may ? call : undefined} /> : undefined}
               >
@@ -1342,6 +1356,7 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
                 flow={flow === undefined || flow === null ? flow : wrap(flow)}
                 foot={foot}
                 quote={over}
+                choice={isChoice}
                 withdraw={waited && withdraw ? { on: !!waits, press: () => withdraw(m.n) } : undefined}
                 menu={by.mine ? undefined : (at, close) => <PersonMenu name={a.name} call={may ? call : undefined} at={at} close={close} />}
                 card={<PersonCard user={a.id} name={a.name} avatar={by.who.avatar} call={may && !by.mine ? call : undefined} />}
@@ -1453,6 +1468,34 @@ function Quoted({ n, q, channel, jump }: { n: number; q?: QuotedPreview; channel
   if (!jump || gone) return <div className={cls}>{body}</div>;
   return (
     <button type="button" onClick={() => jump(n)} className={cn(cls, "g-press cursor-pointer hover:text-ink-2")}>
+      {body}
+    </button>
+  );
+}
+
+function Chosen({ n, q, channel, jump }: { n: number; q?: QuotedPreview; channel: string; jump?: (n: number) => void }) {
+  const gone = useRecalled(channel, n);
+  let body: ReactNode;
+  if (gone) {
+    body = <ChoiceLine>{t("channel.quoteGone", { n })}</ChoiceLine>;
+  } else if (q) {
+    const [before, after = ""] = t("reply.choice", { who: "\u0000", n }).split("\u0000");
+    body = (
+      <ChoiceLine>
+        {before}
+        <span className="font-medium text-ink-2">
+          <QuoteWho name={q.who} author={q.author} channel={channel} />
+        </span>
+        {after}
+      </ChoiceLine>
+    );
+  } else {
+    body = <ChoiceLine>{t("reply.choiceSeq", { n })}</ChoiceLine>;
+  }
+  const cls = cn(QUOTE_LINE, "max-w-[min(calc(560px*var(--s)),100%)]");
+  if (!jump || gone) return <div data-choice-of={n} className={cls}>{body}</div>;
+  return (
+    <button type="button" data-choice-of={n} onClick={() => jump(n)} className={cn(cls, "g-press cursor-pointer hover:text-ink-2")}>
       {body}
     </button>
   );

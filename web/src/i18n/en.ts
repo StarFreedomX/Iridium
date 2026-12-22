@@ -267,6 +267,8 @@ export const en: Dict = {
   "reply.notWoken": "Not woken",
   "reply.working": "Working in the background",
   "reply.edit": "Edit before sending",
+  "reply.choice": "Picked {who} #{n}'s option",
+  "reply.choiceSeq": "Picked #{n}'s option",
   "reply.done": "Done",
   "status.error": "Error",
   "status.starting": "Starting",

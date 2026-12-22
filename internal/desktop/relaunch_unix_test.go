@@ -21,7 +21,7 @@ func TestDarwinRelaunchHelperWaitsForOldPIDAndKillsWedged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Case 1: old PID exits gracefully after 120ms -> fake-open runs without -n only after old PID is gone.
+	// Case 1: old PID exits gracefully after 120ms -> fake-open runs only after old PID is gone.
 	oldPid, _ := sleeper(t)
 	t.Setenv("OLD_CHECK_PID", fmt.Sprint(oldPid))
 	bundle := "/Applications/Iridium Test.app"
@@ -36,8 +36,8 @@ func TestDarwinRelaunchHelperWaitsForOldPIDAndKillsWedged(t *testing.T) {
 		b, err := os.ReadFile(outFile)
 		return err == nil && len(b) > 0
 	})
-	if got := strings.TrimSpace(string(mustRead(t, outFile))); got != "EXITED "+bundle {
-		t.Fatalf("graceful relaunch output = %q, want %q", got, "EXITED "+bundle)
+	if got := strings.TrimSpace(string(mustRead(t, outFile))); got != "EXITED -n "+bundle {
+		t.Fatalf("graceful relaunch output = %q, want %q", got, "EXITED -n "+bundle)
 	}
 
 	// Case 2: wedged old PID refuses to exit -> helper force-kills at killAt and still launches bundle cleanly.
@@ -56,8 +56,8 @@ func TestDarwinRelaunchHelperWaitsForOldPIDAndKillsWedged(t *testing.T) {
 		b, err := os.ReadFile(outFile)
 		return err == nil && len(b) > 0
 	})
-	if got := strings.TrimSpace(string(mustRead(t, outFile))); got != "EXITED "+bundle {
-		t.Fatalf("wedged relaunch output = %q, want %q", got, "EXITED "+bundle)
+	if got := strings.TrimSpace(string(mustRead(t, outFile))); got != "EXITED -n "+bundle {
+		t.Fatalf("wedged relaunch output = %q, want %q", got, "EXITED -n "+bundle)
 	}
 }
 

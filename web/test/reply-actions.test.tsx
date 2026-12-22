@@ -7,8 +7,10 @@ import type { ChannelMembers } from "../src/api/types.gen";
 import { ReplyActions } from "../src/chat/channel/actions";
 import { msgOf } from "../src/chat/channel/lib";
 import { upsert } from "../src/chat/channel/rows";
+import { ChoiceLine, Pending } from "../src/chat/said";
+import type { Sent } from "../src/chats";
 import { setCarried } from "../src/store";
-import { t } from "../src/i18n";
+import { setLang, t } from "../src/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -183,5 +185,112 @@ describe("ReplyActions", () => {
     const old = mount(<ReplyActions author="home/agent:s1" channel="ch3" active={false} may agents={[]} wait={{ text: "", working: true }} />);
     expect(old.host.innerHTML).toBe("");
     old.unmount();
+  });
+
+  test("choice attribution: 0ms optimistic send, solid ChoiceMark, edit-as-quote, and Amend demotion", async () => {
+    const chosen = msgOf({
+      id: "92",
+      content: '<choice of="88"/>只做这次额度与记账索引修复',
+      user: { id: "home/kumo", name: "kumo" },
+      _data: { kind: "user", choice: 88 },
+    })!;
+    expect(chosen.choice).toBe(88);
+    expect(chosen.quote).toBeUndefined();
+    expect(chosen.text).toBe("只做这次额度与记账索引修复");
+
+    const demoted = msgOf({
+      id: "92",
+      content: '<quote id="88"/>只做额度修复',
+      user: { id: "home/kumo", name: "kumo" },
+      _data: { kind: "user", quote: 88, edited: 1700000000000 },
+    })!;
+    const updated = upsert([chosen], [demoted]);
+    expect(updated[0]!.choice).toBeUndefined();
+    expect(updated[0]!.quote).toBe(88);
+    expect(updated[0]!.edited).toBe(1700000000000);
+
+    let resolveSend!: (v: { input: string; seq: number }) => void;
+    const sendPromise = new Promise<{ input: string; seq: number }>((r) => {
+      resolveSend = r;
+    });
+    const sendSpy = vi.spyOn(api, "send").mockReturnValue(sendPromise);
+    const onSent = vi.fn<(s: Sent) => void>();
+    const onSentDone = vi.fn<(s: Sent) => void>();
+    const onQuote = vi.fn();
+    const onFill = vi.fn();
+
+    const { qc, host, unmount } = mount(
+      <ReplyActions
+        channel="ch-choice"
+        author="home/agent:s1"
+        seq={88}
+        active
+        may
+        agents={[]}
+        onFill={onFill}
+        onQuote={onQuote}
+        onSent={onSent}
+        onSentDone={onSentDone}
+        buttons={[{ type: "send", label: "只做这次额度与记账索引修复", text: "只做这次额度与记账索引修复" }]}
+      />,
+    );
+    qc.setQueryData<ChannelMembers>(["members", "ch-choice"], {
+      channel: "ch-choice",
+      joined: true,
+      apps: [],
+      logins: [],
+      me: "home/kumo",
+      members: [{ member: "home/agent:s1", name: "Haruhiko", nick: "Haruhiko", on: [{ message: { from: ["*"] } }] }],
+    });
+
+    // Pencil edit quotes #88 rather than sending <choice>.
+    act(() => {
+      host.querySelector<HTMLButtonElement>("[data-reply-edit]")!.click();
+    });
+    expect(onQuote).toHaveBeenCalledTimes(1);
+    expect(onFill).toHaveBeenCalledWith("只做这次额度与记账索引修复");
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    // Clicking the option pushes the optimistic choice bubble at 0ms before api.send resolves.
+    const btn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("只做这次额度与记账索引修复"))!;
+    act(() => {
+      btn.click();
+    });
+    expect(onSent).toHaveBeenCalledTimes(1);
+    const optimistic = onSent.mock.calls[0]![0]!;
+    expect(optimistic.choice).toBe(88);
+    expect(optimistic.text).toBe("只做这次额度与记账索引修复");
+    expect(onSentDone).not.toHaveBeenCalled();
+    expect(host.querySelector("[data-choice-mark]")).not.toBeNull();
+
+    await act(async () => {
+      resolveSend({ input: optimistic.input!, seq: 92 });
+      await sendPromise;
+    });
+    expect(sendSpy).toHaveBeenCalledWith("ch-choice", "只做这次额度与记账索引修复", undefined, optimistic.input, undefined, undefined, undefined, 88);
+    expect(onSentDone).toHaveBeenCalledTimes(1);
+    expect(optimistic.seq).toBe(92);
+
+    // Bubble renders top attribution line (without "AI拟文") + solid ChoiceMark in body.
+    setLang("en");
+    expect(t("reply.choice", { who: "Haruhiko", n: 88 })).toBe("Picked Haruhiko #88's option");
+    setLang("zh");
+    const label = t("reply.choice", { who: "Haruhiko", n: 88 });
+    expect(label).toBe("点选 Haruhiko #88 的选项");
+    expect(label).not.toContain("AI");
+    const bubble = mount(
+      <Pending
+        s={optimistic}
+        who={{ kind: "you", name: "kumo", device: "computer" }}
+        quote={<ChoiceLine>{label}</ChoiceLine>}
+        retry={async () => {}}
+        drop={() => {}}
+      />,
+    );
+    expect(bubble.host.textContent).toContain("点选 Haruhiko #88 的选项");
+    expect(bubble.host.textContent).not.toContain("拟文");
+    expect(bubble.host.querySelector("[data-choice-body] [data-choice-mark]")).not.toBeNull();
+    bubble.unmount();
+    unmount();
   });
 });

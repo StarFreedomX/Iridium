@@ -267,6 +267,8 @@ export const zh = {
   "reply.notWoken": "未唤醒",
   "reply.working": "后台进行中",
   "reply.edit": "填入编辑",
+  "reply.choice": "点选 {who} #{n} 的选项",
+  "reply.choiceSeq": "点选 #{n} 的选项",
   "reply.done": "完成",
   "status.error": "出错",
   "status.starting": "启动中",

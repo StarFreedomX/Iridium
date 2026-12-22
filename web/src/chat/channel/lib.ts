@@ -36,7 +36,7 @@ export type Src = { session: string; block?: string; from?: number; to?: number 
  *  that alone, no words. did: what it did before it, as older messages say (<iridium:activity>).
  *  far: a person's (an app's login's) that is an agent's words of another Iridium, written here
  *  live (docs/link.md): it may be writing and carry work as an agent's own, and is drawn so. */
-export type Msg = { n: number; text: string; files: FileRef[]; time?: number; author: Author; kind?: string; did?: Did; work?: Work; writing?: boolean; event?: ChEvent; src?: Src; quote?: number; input?: string; ask?: Ask; card?: string; answer?: AskAnswer; asked?: Asked; edited?: number; far?: boolean; askFor?: string; wait?: WaitNote; buttons?: ReplyButton[] };
+export type Msg = { n: number; text: string; files: FileRef[]; time?: number; author: Author; kind?: string; did?: Did; work?: Work; writing?: boolean; event?: ChEvent; src?: Src; quote?: number; choice?: number; input?: string; ask?: Ask; card?: string; answer?: AskAnswer; asked?: Asked; edited?: number; far?: boolean; askFor?: string; wait?: WaitNote; buttons?: ReplyButton[] };
 
 /** What an agent did after a message of its turn (<iridium:work>, internal/satori/live.go
  *  workElement): steps, its calls so far; running, while it goes on; tool, the latest call's name;
@@ -281,14 +281,17 @@ export function msgOf(m: ChannelMessage): Msg | undefined {
         : pair
           ? { kind: "person", id: pair.here, name: pair.name, ...(m._data?.device ? { device: m._data.device } : {}), ...(pair.avatar ? { avatar: pair.avatar } : {}) }
           : { kind: "person", id: u.id, name: u.name ?? "", ...(m._data?.device ? { device: m._data.device } : {}), ...(w.node ? { node: w.node, ...(u.avatar ? { avatar: u.avatar } : {}) } : {}) };
-  // The message it answers: Satori's <quote id/> at its start.
-  const q = /^<quote id="(\d+)"\s*\/>/.exec(m.content);
+  // The message it answers or the quick-reply option it picked: Satori's <quote id/> or <choice of/> at its start.
+  const c = /^<choice (?:of|id)="(\d+)"(?:\s+by="[^"]*")?\s*\/>/.exec(m.content);
+  const choice = c ? Number(c[1]) : m._data?.choice || undefined;
+  const q = choice ? null : /^<quote id="(\d+)"\s*\/>/.exec(m.content);
+  const quote = q ? Number(q[1]) : !choice ? m._data?.quote || undefined : undefined;
   const did = author.kind === "agent" ? didOf(m.content) : undefined;
   const far = author.kind === "person" && !!m._data?.far;
   // Where it is from in its agent's record: this Iridium's agents' alone (a node's is there).
   const local = author.kind === "agent" && !author.node;
   const work = author.kind === "agent" || far ? workIn(m.content) : undefined;
-  return { n, text: b.text ?? "", files: b.files ?? [], author, ...(q ? { quote: Number(q[1]) } : {}), ...(m.created_at ? { time: m.created_at } : {}), ...(kind ? { kind } : {}), ...(m._data?.input ? { input: m._data.input } : {}), ...(m._data?.ask ? { ask: m._data.ask as Ask } : {}), ...(m._data?.card ? { card: m._data.card } : {}), ...(m._data?.answer ? { answer: m._data.answer } : {}), ...(m._data?.asked ? { asked: m._data.asked } : {}), ...(did ? { did } : {}), ...(work ? { work } : {}), ...(m._data?.writing ? { writing: true } : {}), ...(far ? { far: true } : {}), ...(far && m._data?.for ? { askFor: m._data.for } : {}), ...(m._data?.edited ? { edited: m._data.edited } : {}), ...(m._data?.wait ? { wait: m._data.wait } : {}), ...(m._data?.buttons?.length ? { buttons: m._data.buttons } : {}), ...(m._data?.event && typeof m._data.event === "object" ? { event: m._data.event as ChEvent } : {}), ...(local && m._data?.session ? { src: { session: m._data.session, ...(m._data.block ? { block: m._data.block } : {}), ...(typeof m._data.from === "number" ? { from: m._data.from } : {}), ...(m._data.to ? { to: m._data.to } : {}) } } : {}) };
+  return { n, text: b.text ?? "", files: b.files ?? [], author, ...(quote ? { quote } : {}), ...(choice ? { choice } : {}), ...(m.created_at ? { time: m.created_at } : {}), ...(kind ? { kind } : {}), ...(m._data?.input ? { input: m._data.input } : {}), ...(m._data?.ask ? { ask: m._data.ask as Ask } : {}), ...(m._data?.card ? { card: m._data.card } : {}), ...(m._data?.answer ? { answer: m._data.answer } : {}), ...(m._data?.asked ? { asked: m._data.asked } : {}), ...(did ? { did } : {}), ...(work ? { work } : {}), ...(m._data?.writing ? { writing: true } : {}), ...(far ? { far: true } : {}), ...(far && m._data?.for ? { askFor: m._data.for } : {}), ...(m._data?.edited ? { edited: m._data.edited } : {}), ...(m._data?.wait ? { wait: m._data.wait } : {}), ...(m._data?.buttons?.length ? { buttons: m._data.buttons } : {}), ...(m._data?.event && typeof m._data.event === "object" ? { event: m._data.event as ChEvent } : {}), ...(local && m._data?.session ? { src: { session: m._data.session, ...(m._data.block ? { block: m._data.block } : {}), ...(typeof m._data.from === "number" ? { from: m._data.from } : {}), ...(m._data.to ? { to: m._data.to } : {}) } } : {}) };
 }
 
 const NICK_RUNE = /[\p{L}\p{N}_-]/u;
