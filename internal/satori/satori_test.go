@@ -928,7 +928,7 @@ func TestAskButtons(t *testing.T) {
 		t.Fatalf("interaction/button: %+v", ev)
 	}
 	w.want(OpEvent, nil)
-	r.s.AskOver("s1", "r1", []string{"c1"})
+	r.s.AskOver("s1", "r1")
 	w.want(OpEvent, &ev)
 	if ev.Type != "message-updated" || ev.Message.ID != card || strings.Contains(ev.Message.Content, "<button") || !strings.Contains(ev.Message.Content, "已结束") {
 		t.Fatalf("message-updated: %+v", ev.Message)

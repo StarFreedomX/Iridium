@@ -81,9 +81,9 @@ type Events interface {
 	Whole(m channel.Message, kind, origin string)
 	Gone(m channel.Message, origin string)
 	// Asked writes session's agent's ask in channel ch, a card answered from any channel it is
-	// told in; AskOver closes it in channels chs; Failed writes its error in channels chs.
+	// told in; AskOver closes it where it was told; Failed writes its error in channels chs.
 	Asked(ch, session string, a api.Ask, origin string) (seq int64, noted bool)
-	AskOver(session, request string, chs []string)
+	AskOver(session, request string)
 	Failed(chs []string, session, text, origin string)
 }
 
