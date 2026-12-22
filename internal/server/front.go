@@ -254,13 +254,8 @@ func isStartingNonDocPath(p string) bool {
 // WebViews never substitute a gateway 503 error page.
 func serveStarting(w http.ResponseWriter, r *http.Request) {
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
-	script, isScript := webapp.Planet(r.URL.Path)
 	switch {
-	case isScript && get:
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		_, _ = w.Write(script)
+	case get && webapp.Planet(w, r):
 	case r.URL.Path == "/_ir/health" && get:
 		w.Header().Set("Retry-After", "1")
 		reply(w, http.StatusServiceUnavailable, map[string]bool{"ok": false, "starting": true})
@@ -288,11 +283,13 @@ func startingJSON(w http.ResponseWriter) {
 
 // startingPage is the page a browser loading any path gets while the daemon starts: the mark and
 // Iridium at its top left (no name of this one: it is anyone's), the planet in the middle, a light
-// running round its belt, one word under it (kumo, 2026-12-22), and a wait on /_ir/health; its CSP
+// running round its electrons, one word under it (kumo, 2026-12-22), and a wait on /_ir/health; its CSP
 // allows its inline style and script and the planet's scripts (webapp.Planet).
 //
 //go:embed starting.html
-var startingPage []byte
+var startingHTML []byte
+
+var startingPage = webapp.Stamp(startingHTML)
 
 var startingCSP = func() string {
 	hash := func(open, close string) string {

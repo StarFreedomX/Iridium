@@ -878,7 +878,7 @@ function UpgradeCurtain() {
 
 function UpgradePage() {
   const root = useRef<HTMLDivElement>(null);
-  const planet = usePlanet(root, true, () => ({ layout: centred }));
+  const planet = usePlanet(root, true, () => ({ layout: centred, enter: false }));
   return (
     <div ref={root} data-upgrade-curtain="" className="g-fade fixed inset-0 isolate z-100 bg-paper text-ink select-none [&>.ir-planet]:-z-1">
       <div className="pointer-events-none fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">

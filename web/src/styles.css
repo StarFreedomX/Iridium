@@ -13,7 +13,7 @@
 /* Universal gradient chain (通用渐变, tint.ts + wavehue.ts): shared by the home curve, mobile dock,
    phone sheet handle, settings page heads, guide hero, and any future [data-tint-surface] block.
    Uses the exact same oklch stops and wall-clock waveHue phase as internal/desktop/tint.go. */
-:is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-h: 238;
   --wave-a: oklch(0.76 0.08 var(--wave-h));
   --wave-b: oklch(0.82 0.065 calc(var(--wave-h) + 28));
@@ -22,7 +22,7 @@
   --tint-grad: linear-gradient(135deg, var(--wave-a), var(--wave-deep));
   --tint-grad-x: linear-gradient(90deg, var(--wave-a), var(--wave-deep));
 }
-[data-theme="dark"] :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+[data-theme="dark"] :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.78 0.08 var(--wave-h));
   --wave-b: oklch(0.84 0.065 calc(var(--wave-h) + 28));
   --wave-deep: oklch(0.58 0.1 var(--wave-h));
@@ -30,19 +30,19 @@
 }
 /* 通用渐变 (tint.ts): 流动 by default, 黑白 ink on paper in either theme, or one fixed colour
    drawn as a slight gradient, a little see-through. */
-:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.3 0 0);
   --wave-b: oklch(0.5 0 0);
   --wave-deep: oklch(0.16 0 0);
   --wave-on: oklch(1 0 0);
 }
-:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.96 0 0);
   --wave-b: oklch(0.78 0 0);
   --wave-deep: oklch(0.84 0 0);
   --wave-on: oklch(0.16 0 0);
 }
-:root[data-tint="fixed"] :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root[data-tint="fixed"] :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   /* The chosen colour (a tag's: --tag-* already fitted to the theme), a shade lighter and darker,
      a tenth see-through. */
   --wave-a: color-mix(in oklch, color-mix(in oklch, var(--tint) 86%, white) 90%, transparent);

@@ -266,6 +266,7 @@ function view(name) {
   }
   title({ login: 'title', join: 'title', code: 'codeTitle', bind: 'passkey', bad: 'badLink' }[name]);
   status('');
+  if (name !== 'wait') formed();
 }
 
 /** What the page is for, at the form's top; none where the form says it itself. */
@@ -913,19 +914,26 @@ function showFace() {
   f.src = '/v1/internal/face';
 }
 
-/** The planet beside the form (planet.js), the dots that switch it at the top right. The form is
- *  drawn without waiting for it; not to be had, the page is as it is. */
+/** The form and the planet are seen together (kumo, 2026-12-23: not the form first and an empty left);
+ *  half a second at most, then what there is. */
+document.documentElement.classList.add('opening');
+let formed;
+const form = new Promise((r) => { formed = r; });
+
+/** The planet beside the form (planet.js), the dots that switch it at the top right; not to be had,
+ *  the page is as it is. Done when it is drawn. */
 async function showPlanet() {
   const { mount, dots, beside } = await import('/_ir/planet.js');
   const src = '/_ir/planet-engine.js';
   const url = window.trustedTypes ? window.trustedTypes.createPolicy('ir-planet', { createScriptURL: () => src }).createScriptURL(src) : src;
-  const planet = mount(document.body, { layout: (w, h) => beside(w, Math.min(h, innerHeight)), worker: () => new Worker(url, { type: 'module' }), engine: () => import(src) });
+  const planet = mount(document.body, { layout: (w, h) => beside(w, Math.min(h, innerHeight)), enter: false, worker: () => new Worker(url, { type: 'module' }), engine: () => import(src) });
   dots($('planets'), planet, ZH);
+  await planet.ready;
 }
 
 async function init() {
   showFace();
-  showPlanet().catch(() => {});
+  Promise.race([Promise.all([showPlanet().catch(() => {}), form]), new Promise((r) => { setTimeout(r, 500); })]).then(() => document.documentElement.classList.remove('opening'));
   document.documentElement.lang = ZH ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-ta]')) el.setAttribute('aria-label', t(el.dataset.ta));

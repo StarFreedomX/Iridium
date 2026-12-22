@@ -2,12 +2,16 @@ package webapp
 
 import (
 	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
@@ -33,13 +37,60 @@ var pages = map[string][2]string{ // path → file, content type
 const gateCSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'"
 
-// Planet is one of the planet's scripts by its path, for a page served before this Web is (the starting page).
-func Planet(path string) ([]byte, bool) {
-	if !strings.HasPrefix(path, "/_ir/planet") || pages[path][0] == "" {
-		return nil, false
+// planetV names what the planet's two scripts hold now.
+var planetV = func() string {
+	h := sha256.New()
+	for _, f := range []string{"web/planet.js", "web/planet-engine.js"} {
+		data, _ := webFS.ReadFile(f)
+		h.Write(data)
 	}
-	data, err := webFS.ReadFile(pages[path][0])
-	return data, err == nil
+	return hex.EncodeToString(h.Sum(nil)[:6])
+}()
+
+// Stamp names the planet's scripts in a page by what they hold, so a browser keeps them: the planet
+// is there with the form, not after it (kumo, 2026-12-23).
+func Stamp(page []byte) []byte {
+	for _, p := range []string{"/_ir/planet.js", "/_ir/planet-engine.js"} {
+		page = bytes.ReplaceAll(page, []byte(p), []byte(p+"?v="+planetV))
+	}
+	return page
+}
+
+// zipped is the planet's scripts by path, gzipped once.
+var zipped = sync.OnceValue(func() map[string][]byte {
+	m := map[string][]byte{}
+	for _, p := range []string{"/_ir/planet.js", "/_ir/planet-engine.js"} {
+		data, _ := webFS.ReadFile(pages[p][0])
+		var b bytes.Buffer
+		z, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
+		_, _ = z.Write(data)
+		_ = z.Close()
+		m[p] = b.Bytes()
+	}
+	return m
+})
+
+// Planet answers one of the planet's scripts, also before this Web is there (the starting page); false: not one.
+func Planet(rw http.ResponseWriter, r *http.Request) bool {
+	p := r.URL.Path
+	if !strings.HasPrefix(p, "/_ir/planet") || pages[p][0] == "" {
+		return false
+	}
+	data, _ := webFS.ReadFile(pages[p][0])
+	h := rw.Header()
+	h.Set("Content-Type", pages[p][1])
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	if r.URL.Query().Get("v") == planetV {
+		h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	}
+	h.Set("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		data = zipped()[p]
+	}
+	http.ServeContent(rw, r, "", time.Time{}, bytes.NewReader(data))
+	return true
 }
 
 const maxBody = 64 << 10
@@ -76,7 +127,11 @@ func (w *Web) serveGate(rw http.ResponseWriter, r *http.Request) {
 			http.Redirect(rw, r, "/", http.StatusFound) // nothing to log in to
 			return
 		}
+		if Planet(rw, r) {
+			return
+		}
 		data, _ := webFS.ReadFile(pages[p][0])
+		data = Stamp(data)
 		rw.Header().Set("Content-Type", pages[p][1])
 		http.ServeContent(rw, r, "", time.Time{}, bytes.NewReader(data))
 	case p == "/_ir/api/session" && get:
@@ -85,6 +140,7 @@ func (w *Web) serveGate(rw http.ResponseWriter, r *http.Request) {
 		// The desktop app's web view with its ticket: the page makes the device's key, then
 		// POSTs /_ir/api/app/finish.
 		data, _ := webFS.ReadFile("web/gate.html")
+		data = Stamp(data)
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 		http.ServeContent(rw, r, "", time.Time{}, bytes.NewReader(data))
 	case (p == "/_ir/api/app/start" || p == "/_ir/api/app/poll") && r.Method == http.MethodPost && w.public:

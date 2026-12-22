@@ -82,8 +82,8 @@ func TestFrontStarting(t *testing.T) {
 			t.Errorf("csp does not allow the page's %s: %s", tag, csp)
 		}
 	}
-	if strings.Count(body, "<script") != 1 || strings.Count(body, "<style") != 1 || strings.Contains(body, "src=") || strings.Contains(body, "href=") {
-		t.Error("the page loads or holds more than its one style and script")
+	if strings.Count(body, "<script") != 1 || strings.Count(body, "<style") != 1 || strings.Contains(body, "src=") || strings.Count(body, "href=") != strings.Count(body, `<link rel="modulepreload" href="/_ir/planet`) {
+		t.Error("the page loads or holds more than its one style and script and the planet's")
 	}
 
 	// Anything else: 503 {"code":"starting"}, including API/gate/asset paths even with Accept: text/html.

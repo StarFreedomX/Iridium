@@ -25,10 +25,13 @@ const surfaces = new Set<HTMLElement>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let offTint: (() => void) | undefined;
 
+// A degree and a half a step, less than an eye can tell: each works the styles out again of all that is in a
+// surface (a slow phone's whole home page, nine times a second: kumo, 2026-12-22 卡).
+const stepped = () => (Math.round(liveWaveHue() / 1.5) * 1.5).toFixed(1);
 let lastHue = "";
 
 function paint() {
-  const hue = liveWaveHue().toFixed(2);
+  const hue = stepped();
   if (hue === lastHue) return;
   lastHue = hue;
   for (const surface of surfaces) surface.style.setProperty("--wave-h", hue);
@@ -38,10 +41,10 @@ function visibility() {
   clearInterval(timer);
   if (document.hidden || !surfaces.size || tintNow() !== "wave") return;
   paint();
-  timer = setInterval(paint, 110);
+  timer = setInterval(paint, 300);
 }
 
-/** Attach the wave to the smallest container shared by its colored elements. */
+/** Attach the wave to the smallest container shared by its colored elements (a page is not one). */
 export function waveTint(surface: HTMLElement | null) {
   if (!surface) return;
   surfaces.add(surface);
@@ -50,7 +53,7 @@ export function waveTint(surface: HTMLElement | null) {
     offTint = onTint(visibility);
     visibility();
   } else {
-    surface.style.setProperty("--wave-h", liveWaveHue().toFixed(2));
+    surface.style.setProperty("--wave-h", stepped());
   }
   return () => {
     surfaces.delete(surface);
