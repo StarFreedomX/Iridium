@@ -42,10 +42,17 @@ export function PlanetDots({ planet, zh, className }: { planet: Planet | null; z
  *  dots, given the dots (the desktop app's own bar: its window's keys are there). */
 export function PlanetPage({ zh, children, bar }: { zh: boolean; children: ReactNode; bar?: (dots: ReactNode) => ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
-  const planet = usePlanet(root, true, () => ({ layout: beside }));
+  const planet = usePlanet(root, true, () => ({ layout: beside, enter: false }));
+  // The form and the planet are seen together, half a second at most (as gate.js; kumo, 2026-12-23).
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const late = setTimeout(() => setOpen(true), 500);
+    void planet?.ready.then(() => setOpen(true));
+    return () => clearTimeout(late);
+  }, [planet]);
   return (
-    <div ref={root} className="no-bar fixed inset-0 isolate overflow-x-hidden overflow-y-auto bg-paper text-ink select-none [&>.ir-planet]:-z-1">
-      <div className="pointer-events-none grid min-h-full content-start justify-items-center px-7 pt-[calc(62px+max(0px,(100dvh-640px)*.3)+2*min(31vw,17dvh)+44px)] pb-[max(24px,env(safe-area-inset-bottom))] min-[720px]:content-center min-[720px]:justify-items-start min-[720px]:py-18 min-[720px]:pr-6 min-[720px]:pl-[calc(76.5vw-160px)]">
+    <div ref={root} data-opening={open ? undefined : ""} className="no-bar fixed inset-0 isolate overflow-x-hidden overflow-y-auto bg-paper text-ink select-none [&>.ir-planet]:-z-1 [&[data-opening]>.ir-planet]:opacity-0! [&[data-opening]>.grid]:opacity-0">
+      <div className="pointer-events-none grid transition-opacity duration-280 min-h-full content-start justify-items-center px-7 pt-[calc(62px+max(0px,(100dvh-640px)*.3)+2*min(31vw,17dvh)+44px)] pb-[max(24px,env(safe-area-inset-bottom))] min-[720px]:content-center min-[720px]:justify-items-start min-[720px]:py-18 min-[720px]:pr-6 min-[720px]:pl-[calc(76.5vw-160px)]">
         <div className={"pointer-events-auto w-full max-w-80"}>{children}</div>
       </div>
       {bar ? (

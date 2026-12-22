@@ -1,6 +1,7 @@
 // The planet on the plain pages (login, pairing, first use, the update's) and behind the home page's
-// line: eight of them (kumo, 2026-12-22), each a sphere of our rounded cells with a belt of coloured tiles
-// round it, drawn on the graphics card. All of it runs in a worker of its own, on an OffscreenCanvas,
+// line: eight of them (kumo, 2026-12-22), each a sphere of our rounded cells, the
+// nucleus of an iridium atom: round it its 77 electrons, coloured tiles, on their shells (2 8 18 32 15 2;
+// planet.js SHELLS), no line drawn where they go. Drawn on the graphics card. All of it runs in a worker of its own, on an OffscreenCanvas,
 // so a page busy loading never holds it up; where there is none, in the page (planet.js). It spins
 // under a hand like a top, and a face held on it sticks to it.
 //
@@ -31,9 +32,9 @@ mars:{size:.87,g:[[.78,.1,50],[.66,.125,42],[.51,.115,35]],air:[.82,.07,45],nh:2
   const val=-8+4*Math.sin(lo*.13)+(m-.5)*5;if(lo>-98&&lo<-34&&Math.abs(la-val)<(lo>-72&&lo<-52?4.2:2.3))return[.43+.04*q,.085,30,1];
   for(const[a,b,s]of[[18.6,-134,8],[11,-104,4.6],[1,-113,4.6],[-9,-121,4.6]]){const d=dist(la,lo,a,b);if(d<s*.34)return[.52,.1,34,1];if(d<s)return[.83+.03*q,.085,56,.95]}
   const dark=n>.545&&la<38||dist(la,lo,8,70)<13+8*m;if(dark)return[.54+.06*q+.05*(m-.5),.075,36,.85];return m>.53?[.8+.05*q,.095,56,.45+.4*q]:q<.6?[.71+.05*q,.125,45,.35+.4*q]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,4,91,2.6);return v>.665?cl((v-.665)*6)*.6:0},cc:[.95,.03,60]},
-jupiter:{size:1.13,g:[[.91,.045,78],[.82,.065,68],[.65,.075,55]],air:[.88,.06,70],nh:45,roll:-.055,pitch:-.36,spin:3.6,lon:36,make(){const Z=[[90,.68,.045,60],[62,.75,.05,65],[47,.86,.045,76],[39,.7,.075,58],[31,.92,.035,82],[22,.63,.1,48],[12,.7,.09,54],[7,.95,.028,86],[-6,.9,.045,78],[-8,.6,.105,44],[-19,.68,.095,50],[-24,.93,.032,82],[-36,.75,.07,60],[-42,.87,.04,76],[-52,.73,.055,62],[-66,.66,.045,60]];
-  return(la,lo,q)=>{const n=fbm(la,lo,3.4,21,3.4),m=fbm(la,lo,9,45,2.2),dx=dl(lo,48)*Math.cos(la*rad)/14,dy=(la+22)/7.4,e=Math.hypot(dx,dy);if(e<.5)return[.6+.03*q,.15,33,1];if(e<.82)return[.67+.03*q,.13,38,1];if(e<1.18)return[.95,.03,80,1];
-  const y=la+(n-.5)*10+(m-.5)*6;let b=Z[0];for(const z of Z)if(y<z[0])b=z;const o=Math.abs(la+34)<2.6&&Math.abs((((lo+7)%24)+24)%24-12)<3.4;if(o)return[.97,.018,85,1];return[b[1]+.07*(m-.5)+.03*(q-.5),b[2]+.012*(q-.5),b[3],.9]}},wave:[.19,.5]},
+jupiter:{size:1.13,g:[[.91,.045,78],[.82,.065,68],[.65,.075,55]],air:[.88,.06,70],nh:45,roll:-.055,pitch:-.36,spin:3.6,lon:74,make(){const Z=[[90,.68,.045,60],[62,.75,.05,65],[47,.86,.045,76],[39,.7,.075,58],[31,.92,.035,82],[22,.63,.1,48],[12,.7,.09,54],[7,.95,.028,86],[-6,.9,.045,78],[-8,.6,.105,44],[-19,.68,.095,50],[-24,.93,.032,82],[-36,.75,.07,60],[-42,.87,.04,76],[-52,.73,.055,62],[-66,.66,.045,60]];
+  return(la,lo,q)=>{const n=fbm(la,lo,3.4,21,3.4),m=fbm(la,lo,9,45,2.2),dx=dl(lo,48)*Math.cos(la*rad)/18.5,dy=(la+22)/10,e=Math.hypot(dx,dy);if(e<.42)return[.5+.03*q,.17,30,1];if(e<.68)return[.57+.03*q,.175,32,1];if(e<.9)return[.66+.03*q,.15,37,1];if(e<1.22)return[.95,.03,80,1];
+  const y=la+(n-.5)*10+(m-.5)*6;let b=Z[0];for(const z of Z)if(y<z[0])b=z;const o=Math.abs(la+34)<2.6&&Math.abs((((lo+7)%24)+24)%24-12)<3.4;if(o)return[.97,.018,85,1];return[b[1]+.07*(m-.5)+.03*(q-.5),b[2]+.012*(q-.5),b[3],.9]}},whole:[-22,13.5],wave:[.19,.5]},
 saturn:{size:.86,g:[[.93,.06,90],[.86,.08,84],[.7,.085,74]],air:[.9,.07,85],nh:62,roll:-.34,pitch:.42,spin:3.4,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.6,8,3),y=la+(n-.5)*5,hex=78+1.4*Math.cos(lo*rad*6);if(la>hex)return[.66+.03*q,.07,78,.9];if(la>hex-3)return[.9,.05,90,.9];const b=.5+.3*Math.sin(y*.24)+.2*Math.sin(y*.57+1);return[...mix([.78,.095,76],[.95,.05,92],cl(b+.12*(q-.5))),.62+.2*q]}},wave:[.2,.35]},
 uranus:{size:1.03,g:[[.93,.045,200],[.86,.065,204],[.72,.075,212]],air:[.9,.06,200],nh:228,roll:-1.32,pitch:.5,spin:2.6,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.4,15,3);if(la>62)return[.965,.025,195,.35+.35*q];const b=.5+.5*Math.sin((la+(n-.5)*8)*.17);if(q<.5+.24*b)return[...mix([.82,.075,208],[.95,.04,196],b),.3+.35*q];return null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.4,66,5);return v>.66?cl((v-.66)*7)*.9:0},cc:[.99,.012,200]},
 neptune:{size:1.01,g:[[.7,.13,258],[.56,.16,264],[.41,.15,270]],air:[.72,.13,258],nh:276,roll:-.46,pitch:-.3,spin:3,lon:12,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.8,33,3.6),dx=dl(lo,20)*Math.cos(la*rad)/14.5,dy=(la+20)/7.6,e=Math.hypot(dx,dy);if(e<.92)return[.36+.03*q,.13,272,.95];if(e<1.2)return[.68,.13,256,.75];if(dy<-1.05&&dy>-1.75&&Math.abs(dx+.12)<.95)return[.97,.02,250,.95];const b=.5+.5*Math.sin((la+(n-.5)*14)*.2);return q<.62?[...mix([.49,.165,268],[.7,.125,250],b),.35+.4*q]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.1,83,7)+.05*(q-.5);return v>.65?cl((v-.65)*9):0},cc:[.985,.014,245]}};
@@ -107,12 +108,11 @@ void main(){o=vec4(0);vec3 C=c*dome.z;float b=dome.w;vec2 d=p-C.xy;float r2=dot(
 // A face worn: how much of the planet it covers (its half angle), how far its middle stands out.
 const WHOLE = 4, NOSE = 0.2;
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
-// Rows of a belt: [how far out, how full, how much of it gold].
-const BELT = [[1, 0.5], [1, 0.58], [1, 0.5]];
+// Rows of Saturn's own ring: [how far out, how full, how much of it gold].
 const SATURN = [[1.24, 0.7, 0.93], [1.36, 0.86, 0.9], [1.48, 0.92, 0.88], [1.6, 0.88, 0.86], [1.81, 0.86, 0.84], [1.93, 0.7, 0.8]];
 
 /** A planet's drawing on `canvas`: one draw for the sphere (each pixel finds its cell in a small table
- *  of colours), one for the belt's tiles before it and one for those behind, one a face stuck on.
+ *  of colours), one for the tiles before it and one for those behind, one a face stuck on.
  *  Null where there is no WebGL 2. `say` tells the page what it did. */
 export function planet(canvas, say = () => {}) {
   const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
@@ -149,10 +149,10 @@ export function planet(canvas, say = () => {}) {
   let held = null; // {what, x, y, t0, t, was, trail, moved}
   const stuck = []; // the faces planets wear, one each: {key, on, dir, up, tex, s, h, j, j2 and their speeds, at}
 
-  // --- the belt: where each tile lies along its ellipse, measured once a size ---
+  // --- the tiles round it: where each lies along its ellipse, measured once a size ---
   const paths = {};
-  const lay = (key, rx, ry, u, rows, off) => (paths[key] ??= rows.map(([d, full, gold], j) => {
-    const R = seed(77 + j * 13 + key.length), X = rx * d, Y = ry * d, N = 512, P = new Float32Array(N * 4 + 4);
+  const lay = (key, { rx, ry, u, n: count, hue: h, rows = [[1]] }) => (paths[key] ??= rows.map(([d, full, gold], j) => {
+    const R = seed(77 + j * 13 + (count ?? 0) * 7 + Math.round(rx)), X = rx * d, Y = ry * d, N = 512, P = new Float32Array(N * 4 + 4);
     let L = 0, qx = 0, qy = 0;
     for (let i = 0; i <= N; i++) {
       const b = (i / N) * TAU, x = Math.cos(b) * X, y = Math.sin(b) * Y;
@@ -160,28 +160,29 @@ export function planet(canvas, say = () => {}) {
       P.set([x, y, L, b], i * 4);
       ((qx = x), (qy = y));
     }
-    const n = Math.round(L / (u * 1.14)), T = [];
-    let last = -1;
-    for (let i = 0; i < n; i++) {
-      const w = 0.5 + 0.5 * Math.sin((i / n) * 25.133 + j * 0.9);
-      if (R() > full + 0.3 * (w - 0.5)) continue;
-      let h = Math.floor(R() * 5);
-      if (h === last) h = (h + 1 + Math.floor(R() * 4)) % 5;
-      last = h;
-      const q = R(), au = gold && R() < gold ? R() : -1, g = R() < 0.42 ? Math.floor(R() * GLYPHS.length) : -1;
-      T.push({ i: i / n, q, h, au, g: au >= 0 ? -1 : g, m: 0 });
-    }
-    return { P, L, T, X, Y, N, j: off ? j - 1 : 0 };
+    const T = [];
+    // A shell's electrons, evenly round it, one colour: that shows where it runs.
+    if (count) for (let i = 0; i < count; i++) T.push({ i: i / count, q: 0.7 + 0.3 * R(), h, au: -1, g: R() < 0.6 ? Math.floor(R() * GLYPHS.length) : -1, m: 0 });
+    else
+      for (let i = 0, n = Math.round(L / (u * 1.14)); i < n; i++) {
+        const w = 0.5 + 0.5 * Math.sin((i / n) * 25.133 + j * 0.9);
+        if (R() > full + 0.3 * (w - 0.5)) continue;
+        const h = Math.floor(R() * 5), q = R();
+        T.push({ i: i / n, q, h, au: R() < gold ? R() : -1, g: -1, m: 0 });
+      }
+    return { P, L, T, X, Y, N };
   }));
   const hues = {};
   const hue = (k, near) => (hues[`${k.h}:${k.au}:${near}:${dark}`] ??= k.au >= 0 ? rgb((dark ? 0.6 : 0.8) + 0.12 * k.au, 0.07 + 0.02 * k.q, 84 - 12 * k.au) : near ? rgb(dark ? 0.74 : 0.835, 0.105, HS[k.h]) : rgb(dark ? 0.62 : 0.8, 0.1, HS[k.h]));
-  const beltOf = (n, p) => (n === "saturn" ? { rx: p.r, ry: p.r * 0.41, off: false, u: Math.max(6.5, p.r * 0.068), rows: SATURN } : { rx: p.rx, ry: p.ry, off: true, u: p.u, rows: BELT });
+  // All that goes round it, the innermost first.
+  const ringsOf = (n, p) => (n === "saturn" ? [{ rx: p.r, ry: p.r * 0.41, tilt: p.tilt, u: Math.max(6.5, p.r * 0.068), rows: SATURN }, ...p.rings] : p.rings);
   const shadow = rgb(0.3, 0.05, 255);
   let data = new Float32Array(40 * 600);
   const tilesOf = (n, p, cx, cy, wall, sweep, speed) => {
-    const { rx, ry, u, rows, off } = beltOf(n, p), back = [], front = [], ct = Math.cos(p.tilt), st = Math.sin(p.tilt);
-    for (const { P, L, T, X, Y, N, j } of lay(`${n}${p.r}:${rx}`, rx, ry, u, rows, off)) {
-      const turn = wall * 0.011 * (off ? 1 : 1.5 / (X / rx)) + belt.a;
+    const back = [], front = [];
+    for (const g0 of ringsOf(n, p)) for (const { P, L, T, X, Y, N } of lay(`${n}:${g0.rx}:${g0.n}`, g0)) {
+      const { u, tilt, spin } = g0, ct = Math.cos(tilt), st = Math.sin(tilt);
+      const turn = spin ? (wall * 0.011 + belt.a) * spin : (wall * 0.0165 * g0.rx) / X + belt.a;
       // Spun fast, a tile is drawn out along its way.
       const long = 1 + Math.min(1.6, (Math.abs(speed) * L * 0.012) / u);
       for (const k of T) {
@@ -193,15 +194,13 @@ export function planet(canvas, say = () => {}) {
         k.m = m;
         const i = m * 4, f = (s - P[i + 2]) / (P[i + 6] - P[i + 2] || 1), dx = P[i + 4] - P[i], dy = P[i + 5] - P[i + 1];
         const x = P[i] + dx * f, y = P[i + 1] + dy * f, b = P[i + 3] + (P[i + 7] - P[i + 3]) * f, g = Math.atan2(dy, dx), near = Math.sin(b), z = 0.8 + 0.2 * near;
-        const ox = x + Math.sin(g) * j * u * 1.14 * z, oy = y - Math.cos(g) * j * u * 1.14 * z;
-        const px = cx + ox * ct - oy * st, py = cy + ox * st + oy * ct, over = near > 0 && (px - cx) ** 2 + (py - cy) ** 2 < p.r * p.r;
+        const px = cx + x * ct - y * st, py = cy + x * st + y * ct, over = near > 0 && (px - cx) ** 2 + (py - cy) ** 2 < p.r * p.r;
         let hot = 0;
         if (sweep) hot = Math.max(0, 1 - (TAU - ((((b - wall * 1.9) % TAU) + TAU) % TAU)) / 2.2);
-        const rho = (X * X * Math.sin(b) ** 2 + Y * Y * Math.cos(b) ** 2) ** 1.5 / (X * Y), e = Math.min(u * z * (1 + 0.1 * hot), j < 0 ? u * (1 - (u * 1.14 * z) / rho) : 1e9);
-        if (e < u * 0.3) continue;
+        const e = u * z * (1 + 0.1 * hot);
         const al = Math.min(1, ((over ? 0.88 + 0.12 * k.q : 0.62 + 0.36 * k.q) * (near > 0 ? 1 : 0.74) + hot * 0.5) / Math.sqrt(long)), c = hue(k, over), to = near > 0 ? front : back;
-        if (over) to.push(px + e * 0.07, py + e * 0.13, e, g + p.tilt, shadow[0], shadow[1], shadow[2], 0.24 * al, -1, long);
-        to.push(px, py, e, g + p.tilt, c[0], c[1], c[2], al, long < 1.25 && e > u * 0.7 && e > 8.5 ? k.g : -1, long);
+        if (over) to.push(px + e * 0.07, py + e * 0.13, e, g + tilt, shadow[0], shadow[1], shadow[2], 0.24 * al, -1, long);
+        to.push(px, py, e, g + tilt, c[0], c[1], c[2], al, long < 1.25 && e > u * 0.7 && e > 8.5 ? k.g : -1, long);
       }
     }
     return [back, front];
@@ -225,11 +224,15 @@ export function planet(canvas, say = () => {}) {
 
   // --- the sphere ---
   const lons = new Float32Array(72);
-  const turned = (P, wall) => P.lon - ((wall * P.spin) % 360) - ball.a; // the longitude facing us
+  const begun = {}; // since when each turns
+  const turned = (n, wall) => ((P) => P.lon - (still ? 0 : ((wall - (begun[n] ?? wall)) * P.spin) % 360) - ball.a)(GLOBE.spec(n)); // the longitude facing us
   const wrap = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
   const sphere = (n, p, cx, cy, wall, blur) => {
-    const m = make(n), P = m.P, f = (k, v) => gl.uniform3fv(A.u(k), v), lc = turned(P, wall), lean = P.pitch + nod.a;
-    for (let r = 0; r < 72; r++) lons[r] = wrap(lc - (P.wave ? (P.wave[1] * Math.sin((90 - 2.5 * (r + 0.5)) * P.wave[0]) * wall * 2) % 360 : 0));
+    const m = make(n), P = m.P, f = (k, v) => gl.uniform3fv(A.u(k), v), lc = turned(n, wall), lean = P.pitch + nod.a;
+    for (let r = 0; r < 72; r++) {
+      const la = 90 - 2.5 * (r + 0.5), calm = P.whole && Math.abs(la - P.whole[0]) < P.whole[1]; // Jupiter's spot: its rows go round together, or it is torn
+      lons[r] = wrap(lc - (P.wave && !calm ? (P.wave[1] * Math.sin(la * P.wave[0]) * wall * 2) % 360 : 0));
+    }
     gl.useProgram(A.P);
     gl.bindVertexArray(none);
     gl.uniform2f(A.u("view"), W, H);
@@ -273,7 +276,7 @@ export function planet(canvas, say = () => {}) {
   const faces = (n, p, cx, cy, wall) => {
     const k = stuck.find((k) => k.on === n);
     if (!k) return;
-    const P = GLOBE.spec(n), lc = turned(P, wall), d = dome(k);
+    const P = GLOBE.spec(n), lc = turned(n, wall), d = dome(k);
     gl.useProgram(F.P);
     gl.bindVertexArray(none);
     gl.uniform2f(F.u("view"), W, H);
@@ -302,9 +305,9 @@ export function planet(canvas, say = () => {}) {
     return [Math.asin(e) / RAD + ((a - e) / 0.34) / RAD, b];
   };
   const loop = (p, x, y, dx, dy) => {
-    const { rx, ry, rows } = beltOf(cur, p), k = rows === SATURN ? 1.55 : 1, ct = Math.cos(p.tilt), st = Math.sin(p.tilt), X = (x - p.cx) * ct + (y - p.cy) * st, Y = -(x - p.cx) * st + (y - p.cy) * ct, U = dx * ct + dy * st, V = -dx * st + dy * ct, a = Math.atan2(Y / ry, X / rx);
-    const tx = -Math.sin(a) * rx, ty = Math.cos(a) * ry, l = Math.hypot(tx, ty), s = rx * k, q = ry * k, L = Math.PI * (3 * (s + q) - Math.sqrt((3 * s + q) * (s + 3 * q)));
-    return (U * tx + V * ty) / l / L;
+    const { rx: x0, ry: y0, tilt, spin = 1, rows } = ringsOf(cur, p)[held.ring] ?? ringsOf(cur, p).at(-1), k = rows ? 1.55 : 1, rx = x0 * k, ry = y0 * k, ct = Math.cos(tilt), st = Math.sin(tilt), X = (x - p.cx) * ct + (y - p.cy) * st, Y = -(x - p.cx) * st + (y - p.cy) * ct, U = dx * ct + dy * st, V = -dx * st + dy * ct, a = Math.atan2(Y / ry, X / rx);
+    const tx = -Math.sin(a) * rx, ty = Math.cos(a) * ry, l = Math.hypot(tx, ty), L = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
+    return (U * tx + V * ty) / l / L / spin;
   };
   const speedOf = (h) => {
     const t = h.t, near = h.trail.filter((k) => t - k.t < 90);
@@ -314,9 +317,9 @@ export function planet(canvas, say = () => {}) {
   };
   let wallNow = 0, last = 0;
   const hand = {
-    grab: ({ what, x, y, t }) => {
+    grab: ({ what, ring, x, y, t }) => {
       const s = what === "belt" ? belt : ball;
-      held = { what, x, y, t, t0: t, from: last, was: s.v, trail: [], moved: 0, sent: false, face: what === "ball" ? stuck.find((k) => k.on === cur)?.key : undefined };
+      held = { what, ring, x, y, t, t0: t, from: last, was: s.v, trail: [], moved: 0, sent: false, face: what === "ball" ? stuck.find((k) => k.on === cur)?.key : undefined };
       s.v = 0;
     },
     drag: ({ x, y, t }) => {
@@ -352,7 +355,7 @@ export function planet(canvas, say = () => {}) {
     /** A picture put on the planet shown at (x, y), as large as `size` in the hand: it spreads over
      *  the whole of it, which goes round with it. The one worn before comes off. */
     stick: ({ key, pic, x, y, size }) => {
-      const p = places[cur], P = GLOBE.spec(cur), lc = turned(P, wallNow);
+      const p = places[cur], P = GLOBE.spec(cur), lc = turned(cur, wallNow);
       let X = (x - p.cx) / p.r, Y = -(y - p.cy) / p.r;
       const l = Math.hypot(X, Y);
       if (l > 0.9) ((X *= 0.9 / l), (Y *= 0.9 / l));
@@ -362,7 +365,7 @@ export function planet(canvas, say = () => {}) {
       };
       const was = stuck.find((k) => k.on === cur);
       if (was) (hand.peel(was), say({ off: was.key }));
-      stuck.push({ key, on: cur, ...face(X * 0.25, move.face ?? 0), from: face(X, Y), tex: tex(0, 0, pic, true), s: Math.asin(Math.min(0.9, size / 2 / p.r)), sv: 0, h: 0.01, hv: 0, j: 0, jv: 0, j2: 0, j2v: 0, at: last });
+      stuck.push({ key, on: cur, ...face(X * 0.25, 0), from: face(X, Y), tex: tex(0, 0, pic, true), s: Math.asin(Math.min(0.9, size / 2 / p.r)), sv: 0, h: 0.01, hv: 0, j: 0, jv: 0, j2: 0, j2v: 0, at: last });
       const k = stuck.at(-1);
       say({ stuck: { key, on: cur, dir: k.dir, up: k.up } });
     },
@@ -384,7 +387,8 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
     if (goal) {
       const p = places[cur], q = goal[cur], k = 1 - Math.exp(-dt / 0.16);
       let left = 0;
-      for (const i in q) ((left = Math.max(left, Math.abs(q[i] - p[i]))), (p[i] += (q[i] - p[i]) * k));
+      p.rings = q.rings;
+      for (const i in q) if (typeof q[i] === "number") ((left = Math.max(left, Math.abs(q[i] - p[i]))), (p[i] += (q[i] - p[i]) * k));
       if (left < 0.05) ((places = goal), (goal = null));
     }
     if (held && held.face && !held.sent && now - held.from > 900 && held.moved < 12) {
@@ -462,7 +466,7 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
       if (m.dark !== undefined) dark = m.dark;
       if (m.still !== undefined) still = m.still;
       if (m.on !== undefined) on = m.on;
-      if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (old = cur), (cur = m.name), (since = now), (held = null));
+      if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (old = cur), (cur = m.name), (since = now), (held = null), (begun[cur] = (m.since ?? 0) + ball.a / GLOBE.spec(cur).spin));
       for (const k of ["grab", "drag", "drop", "stick", "restore", "peel"]) if (m[k]) hand[k](m[k]);
     },
   };

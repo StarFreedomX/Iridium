@@ -212,9 +212,11 @@ func (e *fakeEvents) Asked(ch, session string, a api.Ask, origin string) (int64,
 	return m.Seq, isNew
 }
 
-func (e *fakeEvents) AskOver(session, request string, chs []string) {
-	for _, ch := range chs {
-		e.add("askover", request, channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch}})
+func (e *fakeEvents) AskOver(session, request string) {
+	for _, ch := range e.log.Of(session) {
+		if m, ok := e.log.ByRef(ch, "ask:"+session+":"+request); ok {
+			e.add("askover", request, m)
+		}
 	}
 }
 

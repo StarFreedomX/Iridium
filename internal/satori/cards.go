@@ -209,14 +209,14 @@ func (s *Service) press(ctx context.Context, c Caller, id, words string) error {
 		s.forget(card)
 		s.noteAnswer(st.ID, cd, c, *ans)
 	}
-	s.pressed(st.ID, Event{Type: "interaction/button", Button: &Button{ID: id}, User: s.callerUser(c)})
+	s.pressed(st.ID, card, Event{Type: "interaction/button", Button: &Button{ID: id}, User: s.callerUser(c)})
 	return nil
 }
 
-// pressed tells that a card of session's agent's ask was answered, where the ask is told
-// (askChannels): an app in a channel with the agent sees the ask there, not in the session's own.
-func (s *Service) pressed(session string, ev Event) {
-	for _, ch := range s.askChannels(session) {
+// pressed tells that a card of session's agent's ask was answered, where the ask was told
+// (askedIn): an app in a channel with the agent sees the ask there, not in the session's own.
+func (s *Service) pressed(session, card string, ev Event) {
+	for _, ch := range s.askedIn(session, card) {
 		s.emit(s.channelSession(ch), ev, nil, "")
 	}
 }
@@ -319,7 +319,7 @@ func (s *Service) AnswerAs(ctx context.Context, c Caller, ans api.CardAnswer) er
 	}
 	s.forget(ans.Card)
 	s.noteAnswer(st.ID, cd, c, ans)
-	s.pressed(st.ID, Event{Type: "interaction/button", Button: &Button{ID: ans.Card}, User: s.callerUser(c)})
+	s.pressed(st.ID, ans.Card, Event{Type: "interaction/button", Button: &Button{ID: ans.Card}, User: s.callerUser(c)})
 	return nil
 }
 

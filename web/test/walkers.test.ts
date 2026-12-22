@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { ACC, BLAST_NEAR, GROUND, SIZE, drag, grab, look, makeWorld, release, shock, tick, walls, type Scene, type Walker } from "../src/home/walk";
+import { ACC, ROOM, SIZE, STEP, drag, find, grab, letGo, makeWorld, release, step, unwear, walls, wear, type Ball, type Scene, type Who, type World } from "../src/home/balls";
+import { lineOf } from "../src/home/line";
+import { TAP, WHOLE, strength } from "../src/home/stage-engine";
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -11,157 +13,125 @@ function mulberry32(seed: number) {
   };
 }
 
-const POOL: Walker[] = Array.from({ length: 8 }, (_, i) => ({
-  key: `u:${i}`,
-  pic: `u:${i}`,
-  custom: true,
-  person: i < 4,
-  name: `W${i}`,
-}));
+const POOL: Who[] = Array.from({ length: 8 }, (_, i) => ({ key: `u:${i}`, pic: `u:${i}`, custom: true, person: i < 4 }));
 
-function hillyScene(pool = POOL, w = 1000): Scene {
-  const g = (x: number) => 170 - 32 * Math.sin((x / w) * Math.PI * 2.2) - 14 * Math.cos((x / w) * Math.PI * 4.1);
-  return {
-    pool,
-    g,
-    a: 110,
-    b: 890,
-    w,
-    sky: -260,
-    peaks: [230, 680],
-    valleys: [455],
-  };
+function hilly(pool = POOL, w = 1000): Scene {
+  const y = (x: number) => 170 - 32 * Math.sin((x / w) * Math.PI * 2.2) - 14 * Math.cos((x / w) * Math.PI * 4.1);
+  return { pool, y, a: w * 0.11, b: w * 0.89, w, sky: -260, peaks: [w * 0.23, w * 0.68], valleys: [w * 0.455] };
 }
+const go = (wd: World, sc: Scene, s: number, each?: () => void) => {
+  for (let i = 0; i < s / STEP; i++) (step(wd, sc), each?.());
+};
+/** Nothing out of its bounds, nothing further in a step than it may go. */
+const sound = (wd: World, sc: Scene) => {
+  const [lo, hi] = walls(sc.w);
+  for (const b of wd.balls) {
+    expect(Number.isFinite(b.x + b.y + b.q + b.rot)).toBe(true);
+    if (!b.way) expect(b.x >= lo - 1e-6 && b.x <= hi + 1e-6).toBe(true);
+    expect(b.y).toBeLessThanOrEqual(sc.y(b.x) + 1e-6);
+  }
+};
 
-describe("home walkers physics", () => {
-  test("fast mouse fling rebounds multiple rounds across the four boundaries and settles", () => {
-    const rnd = mulberry32(7);
-    const wd = makeWorld(rnd);
-    const sc = hillyScene(POOL.slice(0, 3), 900);
-    // Let initial 600 ms fade-in complete before grabbing.
-    for (let f = 0; f < 55; f++) tick(wd, sc, 1 / 60);
-    const target = wd.ws[1]!;
-    expect(grab(wd, target.w.key, target.x, target.y - 10, 100, sc)).toBe(true);
-    // Quick horizontal-upward mouse flick (~320 px in 36 ms).
-    drag(wd, target.w.key, target.x + 90, target.y - 32, 112, sc);
-    drag(wd, target.w.key, target.x + 210, target.y - 68, 124, sc);
-    drag(wd, target.w.key, target.x + 330, target.y - 96, 136, sc);
-    release(wd, target.w.key, 140, sc);
-
-    expect(target.act.k).toBe("thrown");
+describe("the faces on the home page's line", () => {
+  test("one thrown bounces off the walls and is walking again in a few seconds", () => {
+    const wd = makeWorld(mulberry32(7)), sc = hilly(POOL.slice(0, 3), 900);
+    go(wd, sc, 1);
+    const b = wd.balls[1]!;
+    expect(grab(wd, b.w.key, b.x, b.y - 10)).toBe(true);
+    drag(wd, b.w.key, b.x + 60, b.y - 120, 0, sc);
+    go(wd, sc, 0.2);
+    release(wd, b.w.key, 1900, -900);
+    let left = false, right = false, t = 0;
     const [lo, hi] = walls(sc.w);
-    let wallReversals = 0;
-    let touchedLeft = false, touchedRight = false, touchedSky = false;
-    let prevSign = Math.sign(target.vx);
-
-    for (let f = 0; f < 60 * 12; f++) {
-      tick(wd, sc, 1 / 60);
-      expect(target.y).toBeLessThanOrEqual(sc.g(target.x) + 1e-5);
-      expect(target.x).toBeGreaterThanOrEqual(lo - 1e-5);
-      expect(target.x).toBeLessThanOrEqual(hi + 1e-5);
-      if (target.x <= lo + 24) {
-        touchedLeft = true;
-        // Stays crisp and opaque right at the wall rather than fading out.
-        expect(look(target, sc.w, wd.t).op).toBeGreaterThan(0.9);
-      }
-      if (target.x >= hi - 24) {
-        touchedRight = true;
-        expect(look(target, sc.w, wd.t).op).toBeGreaterThan(0.9);
-      }
-      if (target.y <= sc.sky + 30) touchedSky = true;
-      if (!GROUND.has(target.act.k)) {
-        const sign = Math.sign(target.vx);
-        if (sign !== 0 && prevSign !== 0 && sign !== prevSign) wallReversals++;
-        if (sign !== 0) prevSign = sign;
-      } else {
-        break;
-      }
+    while (b.mode === "air" && t < 8) {
+      (step(wd, sc), (t += STEP), sound(wd, sc));
+      if (b.x <= lo + 1) left = true;
+      if (b.x >= hi - 1) right = true;
     }
-
-    expect(touchedLeft && touchedRight).toBe(true);
-    expect(touchedSky).toBe(true);
-    expect(wallReversals).toBeGreaterThanOrEqual(4);
-    expect(GROUND.has(target.act.k)).toBe(true);
+    expect(right).toBe(true);
+    expect(left).toBe(true);
+    expect(b.mode).toBe("line");
+    expect(t).toBeLessThan(5);
   });
 
-  test("tap shockwave blasts nearby balls airborne and scatters all distant balls outward", () => {
-    const rnd = mulberry32(19);
-    const wd = makeWorld(rnd);
-    const sc = { ...hillyScene(POOL, 1200), calm: true };
-    for (let f = 0; f < 55; f++) tick(wd, sc, 1 / 60);
-    expect(wd.ws.length).toBe(6);
-
-    // Place a tap near the middle-left walker.
-    const anchor = wd.ws[2]!;
-    const tapX = anchor.x + 12, tapY = anchor.y - 6;
-    const initialDist = new Map(wd.ws.map((s) => [s.w.key, Math.hypot(s.x - tapX, s.y - SIZE / 2 - tapY)]));
-
-    shock(wd, tapX, tapY, sc);
-    // Close ball is blasted high & fast on frame 0.
-    expect(anchor.act.k).toBe("thrown");
-    expect(Math.hypot(anchor.vx, anchor.vy)).toBeGreaterThan(600);
-    expect(anchor.vy).toBeLessThan(-250);
-
-    // Advance through the wave front sweep so distant balls across the line receive the wave.
-    const launchedOutward = new Set<string>();
-    for (let f = 0; f < 45; f++) {
-      tick(wd, sc, 1 / 60);
-      for (const s of wd.ws) {
-        const dx = s.x - tapX;
-        if (Math.abs(dx) > 10 && s.vx * dx > 0 && s.y < sc.g(s.x) - 1) launchedOutward.add(s.w.key);
-      }
-    }
-
-    for (const s of wd.ws) {
-      const d0 = initialDist.get(s.w.key)!;
-      if (d0 >= BLAST_NEAR) {
-        expect(launchedOutward.has(s.w.key)).toBe(true);
-      }
-    }
+  test("a wave held longer is stronger and goes further; a tap makes none", () => {
+    expect(strength(TAP / 2)).toBe(0);
+    expect(strength(0.5)).toBeLessThan(strength(1.2));
+    expect(strength(WHOLE)).toBe(1);
+    const lift = (s: number) => {
+      const wd = makeWorld(mulberry32(19)), sc = { ...hilly(POOL, 1200), calm: true };
+      go(wd, sc, 1);
+      const from = wd.balls[2]!, top = new Map<string, number>();
+      letGo(wd, from.x + 14, from.y - 40, strength(s));
+      go(wd, sc, 1.8, () => {
+        sound(wd, sc);
+        for (const b of wd.balls) if (b.mode === "air" && !b.hop) top.set(b.w.key, Math.max(top.get(b.w.key) ?? 0, sc.y(b.x) - b.y));
+      });
+      return { high: Math.max(0, ...top.values()), many: top.size };
+    };
+    const short = lift(0.4), long = lift(2);
+    expect(short.high).toBeGreaterThan(3);
+    expect(long.high).toBeGreaterThan(short.high * 2);
+    expect(long.many).toBeGreaterThan(short.many);
   });
 
-  test("crowd walks smoothly with at most one concurrent fight and no direction ping-pong", () => {
-    const rnd = mulberry32(42);
-    const wd = makeWorld(rnd);
-    const sc = hillyScene(POOL, 1000);
-    tick(wd, sc, 1 / 60);
-    // Bunch all 8 walkers into a tight cluster to stress crowd contention.
-    wd.ws.forEach((s, i) => {
-      s.x = 460 + (i - 3.5) * 8;
-      s.y = sc.g(s.x);
-      s.dir = i % 2 ? -1 : 1;
-      s.v = s.dir * 30;
+  test("a crowd walks on smoothly: never jumps, never stuck in each other, no turning to and fro", () => {
+    const wd = makeWorld(mulberry32(42)), sc = hilly();
+    step(wd, sc);
+    // All in one heap.
+    wd.balls.forEach((b, i) => Object.assign(b, { x: 460 + (i - 3.5) * 8, dir: i % 2 ? -1 : 1, v: i % 2 ? -30 : 30 }));
+    const turns = new Map<string, number>(), was = new Map<string, Pick<Ball, "mode" | "v" | "dir">>();
+    let together = 0, n = 0, fights = 0;
+    go(wd, sc, 60, () => {
+      sound(wd, sc);
+      if (wd.fight) fights++;
+      for (const b of wd.balls) {
+        const o = was.get(b.w.key);
+        if (b.mode !== "gone" && b.op > 0.05) expect(Math.hypot(b.x - b.px, b.y - b.py)).toBeLessThan(20);
+        if (o && o.dir !== b.dir) turns.set(b.w.key, (turns.get(b.w.key) ?? 0) + 1);
+        // At its pace, eased (a nudge by one in the air apart).
+        if (o?.mode === "line" && b.mode === "line" && wd.t - b.hitAt > 0.1) expect(Math.abs(b.v - o.v)).toBeLessThanOrEqual(ACC * STEP + 1e-6);
+        was.set(b.w.key, { mode: b.mode, v: b.v, dir: b.dir });
+      }
+      if (wd.t > 6) {
+        const on = wd.balls.filter((b) => b.mode === "line").sort((p, q) => p.x - q.x);
+        for (let i = 1; i < on.length; i++) (n++, on[i]!.x - on[i - 1]!.x < SIZE * 0.8 && together++);
+      }
     });
+    expect(fights).toBeGreaterThan(0);
+    expect(together / n).toBeLessThan(0.03);
+    for (const k of turns.values()) expect(k).toBeLessThanOrEqual(30);
+  });
 
-    const turns = new Map<string, number>();
-    let prevDir = new Map(wd.ws.map((s) => [s.w.key, s.dir]));
-    let maxFights = 0;
-    let worstStep = 0;
-    const prevV = new Map<string, { v: number; ground: boolean }>();
+  test("one taken off the line by the planet is not let on again till it is given back", () => {
+    const wd = makeWorld(mulberry32(3)), sc = hilly(POOL.slice(0, 4));
+    go(wd, sc, 1);
+    const key = wd.balls[0]!.w.key, who = wd.balls[0]!.w;
+    grab(wd, key, 200, 100);
+    wear(wd, key);
+    go(wd, sc, 20);
+    expect(find(wd, key)).toBeUndefined();
+    unwear(wd, who, 600, -60, false, sc);
+    expect(find(wd, key)?.mode).toBe("air");
+    go(wd, sc, 4);
+    const b = find(wd, key)!;
+    expect(b.mode === "line" || b.hop).toBe(true);
+  });
 
-    for (let f = 0; f < 60 * 25; f++) {
-      tick(wd, sc, 1 / 60);
-      maxFights = Math.max(maxFights, wd.fights.length);
-      expect(wd.fights.length).toBeLessThanOrEqual(1);
-      for (const s of wd.ws) {
-        expect(Number.isFinite(s.x) && Number.isFinite(s.y)).toBe(true);
-        expect(s.y).toBeLessThanOrEqual(sc.g(s.x) + 1e-5);
-        const lastD = prevDir.get(s.w.key);
-        if (lastD !== undefined && lastD !== s.dir) turns.set(s.w.key, (turns.get(s.w.key) ?? 0) + 1);
-        prevDir.set(s.w.key, s.dir);
+  test("the ground rising carries those on it, and moves none of them across", () => {
+    const wd = makeWorld(mulberry32(5)), low = hilly(POOL.slice(0, 3)), sc = { ...low, calm: true };
+    go(wd, sc, 1);
+    let up = 0;
+    const y = (x: number) => low.y(x) - up, x0 = wd.balls.map((b) => b.x);
+    for (let i = 0; i < 0.3 / STEP; i++) ((up += 40 * (STEP / 0.3)), step(wd, { ...sc, y }, () => -40 / 0.3));
+    for (const b of wd.balls) expect(b.y).toBeLessThanOrEqual(y(b.x) + 1e-6);
+    wd.balls.forEach((b, i) => expect(Math.abs(b.x - x0[i]!)).toBeLessThan(ROOM));
+  });
 
-        const onGround = s.act.k === "walk" || s.act.k === "hop";
-        const pv = prevV.get(s.w.key);
-        if (pv && pv.ground && onGround && wd.t - s.hit > 320) {
-          worstStep = Math.max(worstStep, Math.abs(s.v - pv.v));
-        }
-        prevV.set(s.w.key, { v: s.v, ground: onGround });
-      }
-    }
-
-    expect(maxFights).toBe(1);
-    expect(worstStep).toBeLessThanOrEqual(ACC * (1 / 50) + 0.05);
-    // After dispersing, no walker oscillates back and forth excessively.
-    for (const count of turns.values()) expect(count).toBeLessThanOrEqual(14);
+  test("the line goes through its days and never past one", () => {
+    const l = lineOf([3, 0, 0, 9, 4, 4, 7], 9, { w: 1000, h: 214, top: 40 });
+    for (const [x, y] of l.at) expect(l.y(x)).toBeCloseTo(y, 4);
+    for (let x = 0; x <= 1000; x += 3) expect(l.y(x) >= 40 - 1e-6 && l.y(x) <= 214 - 26 + 1e-6).toBe(true);
+    expect(l.peaks).toHaveLength(1);
   });
 });

@@ -10,6 +10,9 @@
 <meta name="theme-color" content="#fdfdfd" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
 <title>Iridium</title>
+<!-- The planet, asked for with the page: there with the form. -->
+<link rel="modulepreload" href="/_ir/planet.js">
+<link rel="modulepreload" href="/_ir/planet-engine.js">
 <style>
 :root { color-scheme: light; --bg: #fdfdfd; --fg: #18181b; --muted: #585858; --picked: #fff; --picked-shadow: 0 0 0 .5px rgb(0 0 0 / .1), 0 1px 2px rgb(0 0 0 / .06), 0 4px 10px -3px rgb(0 0 0 / .08); }
 @media (prefers-color-scheme: dark) {
@@ -25,7 +28,7 @@ header, main, #planets { z-index: 1; transition: opacity .36s ease; }
 header { position: fixed; top: max(20px, env(safe-area-inset-top)); left: max(24px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 header svg { width: 22px; height: 22px; }
 #planets { position: fixed; top: max(15px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); }
-/* Under the planet and its belt (planet.js centred). */
+/* Under the planet and its electrons (planet.js centred). */
 main { position: absolute; left: 0; right: 0; top: calc(45% + 1.66 * min(20dvh, 24vw)); text-align: center; font-size: 15px; font-weight: 550; color: var(--muted); }
 html:not([data-zh]) .zh, html[data-zh] .en { display: none; }
 </style>

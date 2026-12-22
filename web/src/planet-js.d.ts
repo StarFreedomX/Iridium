@@ -2,7 +2,8 @@
 // (internal/webapp/web/planet.js, planet-engine.js).
 declare module "*/planet.js" {
   export type Name = "mercury" | "venus" | "earth" | "mars" | "jupiter" | "saturn" | "uranus" | "neptune";
-  export type Place = { cx: number; cy: number; r: number; rx: number; ry: number; tilt: number; u: number };
+  export type Ring = { n: number; rx: number; ry: number; tilt: number; spin: number; hue: number; u: number };
+  export type Place = { cx: number; cy: number; r: number; tilt: number; rings: Ring[] };
   /** The canvas's box in its host, each planet's place in it, how one leaves as another comes. */
   export type Layout = {
     box: [x: number, y: number, w: number, h: number];
@@ -13,10 +14,13 @@ declare module "*/planet.js" {
   export type Stuck = { key: string; on: Name; dir: number[]; up: number[] };
   export type Planet = {
     readonly name: Name;
+    readonly ready: Promise<void>;
     set(name: Name): void;
     onName(f: () => void): () => void;
     layout(): void;
     pause(on: boolean): void;
+    hit(e: { clientX: number; clientY: number }): boolean;
+    spot(): { x: number; y: number; r: number } | null;
     over(clientX: number, clientY: number): boolean;
     stick(key: string, pic: ImageBitmap, clientX: number, clientY: number, size: number): void;
     peel(key: string): void;
@@ -36,7 +40,8 @@ declare module "*/planet.js" {
     stuck?: () => (Stuck & { pic: ImageBitmap })[];
   };
   export const PLANETS: Name[];
-  export function placed(name: Name, cx: number, cy: number, r: number, o?: { belt?: number; flat?: number; tilt?: number; tile?: number; least?: number }): Place;
+  export const REACH: number;
+  export function placed(name: Name, cx: number, cy: number, r: number, o?: { tilt?: number; tile?: number; least?: number }): Place;
   export function mount(host: HTMLElement, o: Options): Planet;
   export function dots(host: HTMLElement, planet: Planet, zh: boolean): () => void;
   export function beside(w: number, h: number): Layout;

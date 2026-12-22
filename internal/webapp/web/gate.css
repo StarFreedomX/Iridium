@@ -51,6 +51,8 @@
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; font-family: var(--font); line-height: 1.5; }
 body { position: relative; isolation: isolate; min-height: 100dvh; background: var(--bg); color: var(--fg); overflow: hidden auto; }
 body > .ir-planet { z-index: -1; }
+.shell, .planets { transition: opacity .28s ease; }
+.opening :is(.shell, .planets), .opening body > .ir-planet { opacity: 0 !important; }
 
 .shell {
   position: relative;

@@ -5,16 +5,16 @@
 // bars, as on an agent member's row, all at once), 文件 (the file browser), a terminal at
 // this computer, the version (its changelog). A segment pressed opens its panel (panel.tsx), 文件
 // the file browser's window. 进行中, 电脑 and 在线 are not drawn (kumo, 2026-12-07, 12-08); their
-// panels stay. Who is online walks the line (climbers.tsx).
+// panels stay. Who is online walks the line, a planet over it (stage.tsx, planet.tsx).
 //
 // It is never still, but moves only as it means something (kumo, 2026-12-07: 不要做那么多无意义的
 // 动向): one line, no shadows, no light running; it only breathes slowly, its colour turning
 // through soft hues (waveHue: held a while, then over to the next; never green), today's dot
 // breathing (quicker while an agent works). And it answers: opened, the line draws itself left to
 // right and the number counts up; as a turn ends the usage is asked again, the number and today's
-// point going over to the new value; pointed at, the line shows that day's tokens; lightly tapped
-// anywhere on the canvas, it emits a soft ripple wave that scatters all faces outward and blasts
-// nearby ones flying (kumo, 2026-12-22). The capsule itself keeps still: no segment turns or
+// point going over to the new value; pointed at, the line shows that day's tokens; pressed
+// and held anywhere, it gathers a wave, the longer the stronger, that lifts the line and the faces on
+// it as it goes out (kumo, 2026-12-22). The capsule itself keeps still: no segment turns or
 // changes its length (kumo, 2026-12-07).
 import { waveTint } from "../wavehue";
 import { useQuery } from "../api/query";
@@ -39,20 +39,20 @@ import { openTermAt, termAhead } from "../tty/open";
 import { PULL } from "../sheet";
 import { openGame } from "../game/open";
 import { useChoices, useFun } from "../fun";
-import { PLANETS, placed, type Layout } from "../../../internal/webapp/web/planet.js";
-import { PlanetDots, usePlanet, type Planet } from "../planet";
+import { PLANETS, REACH, placed, type Layout } from "../../../internal/webapp/web/planet.js";
+import { PlanetDots, usePlanet } from "../planet";
 import { useUpgrading } from "../upgrade";
 import { worn } from "./worn";
-import { Climbers, type Walker, type Wearing } from "./climbers";
+import { SIZE, type Walker, type Who } from "./balls";
+import { across, lineOf, type Box } from "./line";
+import { Wardrobe, mountStage, type Stage } from "./stage";
 import { homeQ, useRunning, type Running } from "./data";
 import { LogLines, VersionKey } from "./version";
 
 export { LogLines, pagesOf };
 
-/** The line's height, and how far its top and foot keep from the edge. */
-// The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
-// 2026-12-08: a zero day's line sat on the box's edge, half cut).
-const BOX_H = 214, TOP = 22, FOOT = 26;
+/** The line's height, and how far its highest keeps from the top (its foot: line.ts). */
+const BOX_H = 214, TOP = 40;
 
 /** Values that go over to new ones (ease-out, ms long) rather than jump; initial sets where each
  *  starts the first time (0 by default). Reduced motion: at once. */
@@ -84,113 +84,33 @@ function TodayNumber({ today, phone }: { today: number; phone: boolean }) {
   return <b className={cn("font-light tracking-[-0.04em] tabular-nums", phone ? "text-5xl" : "text-6xl")}>{tokens(Math.round(shown ?? 0))}</b>;
 }
 
-type Ripple = { id: number; x: number; y: number };
+/** The line's box, for the planet over it and the stage. */
+type Curve = Box & { el: HTMLElement };
 
-/** Delicate concentric dual-ring water wave with a translucent radial wash, running entirely on the
- *  compositor thread (transform + opacity) in the home curve's active hue. */
-function HomeRipples({ ripples, onDone }: { ripples: Ripple[]; onDone: (id: number) => void }) {
-  if (!ripples.length) return null;
-  return (
-    <div aria-hidden data-home-ripples className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
-      {ripples.map((r) => (
-        <svg
-          key={r.id}
-          viewBox="0 0 520 520"
-          className="pointer-events-none absolute -mt-[260px] -ml-[260px] size-[520px] overflow-visible"
-          style={{ left: r.x, top: r.y }}
-        >
-          <defs>
-            <radialGradient id={`hr-w-${r.id}`} cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="var(--wave-b)" stopOpacity="0" />
-              <stop offset="66%" stopColor="var(--wave-b)" stopOpacity="0" />
-              <stop offset="88%" stopColor="var(--wave-b)" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="var(--wave-a)" stopOpacity="0" />
-            </radialGradient>
-            <linearGradient id={`hr-s-${r.id}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="var(--wave-a)" />
-              <stop offset="100%" stopColor="var(--wave-b)" />
-            </linearGradient>
-          </defs>
-          <circle
-            cx="260"
-            cy="260"
-            r="238"
-            fill={`url(#hr-w-${r.id})`}
-            className="origin-center [transform-box:fill-box] animate-[home-ripple-wash_780ms_cubic-bezier(0.16,1,0.3,1)_forwards]"
-          />
-          <circle
-            cx="260"
-            cy="260"
-            r="238"
-            fill="none"
-            stroke={`url(#hr-s-${r.id})`}
-            strokeWidth="1.35"
-            vectorEffect="non-scaling-stroke"
-            onAnimationEnd={() => onDone(r.id)}
-            className="origin-center [transform-box:fill-box] animate-[home-ripple-ring_780ms_cubic-bezier(0.16,1,0.3,1)_forwards]"
-          />
-          <circle
-            cx="260"
-            cy="260"
-            r="238"
-            fill="none"
-            stroke="var(--wave-a)"
-            strokeWidth="0.9"
-            vectorEffect="non-scaling-stroke"
-            className="origin-center [transform-box:fill-box] animate-[home-ripple-echo_760ms_cubic-bezier(0.16,1,0.3,1)_70ms_both]"
-          />
-        </svg>
-      ))}
-    </div>
-  );
-}
-
-/** The slopes of a monotone cubic through pts (x growing): each the weighted mean of the slopes
- *  either side, none where the line turns, held to three times the lesser (Fritsch–Carlson). */
-export function monotone(pts: readonly (readonly [number, number])[]): number[] {
-  const n = pts.length;
-  if (n < 2) return pts.map(() => 0);
-  const h = (i: number) => pts[i + 1]![0] - pts[i]![0];
-  const s = (i: number) => (h(i) ? (pts[i + 1]![1] - pts[i]![1]) / h(i) : 0);
-  const out = pts.map((_, i) => {
-    if (i === 0 || i === n - 1) return 0;
-    const s0 = s(i - 1), s1 = s(i), h0 = h(i - 1), h1 = h(i);
-    if (s0 * s1 <= 0) return 0;
-    const p = (s0 * h1 + s1 * h0) / (h0 + h1);
-    return Math.sign(s0) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) * 2;
-  });
-  // The ends: as d3's, half way from the slope next to them to the chord's.
-  out[0] = h(0) ? (3 * s(0) - out[1]!) / 2 : 0;
-  out[n - 1] = h(n - 2) ? (3 * s(n - 2) - out[n - 2]!) / 2 : 0;
-  // Held so the ends turn no further than their chords.
-  if (out[0]! * s(0) < 0) out[0] = 0;
-  if (out[n - 1]! * s(n - 2) < 0) out[n - 1] = 0;
-  return out;
-}
-
-/** The line at rest, for the planet over it: its box, where the days are, how high it is at x. */
-type Curve = { el: HTMLElement; w: number; x0: number; span: number; y: (x: number) => number };
-
-/** Where the planet rises: from behind the line, where that is lowest toward the right, a good half
- *  of it over the line (kumo, 2026-12-22); it goes down behind the line as another comes. */
-function risen(root: HTMLElement, c: Curve): Layout {
-  const b = c.el.getBoundingClientRect(), r0 = root.getBoundingClientRect(), left = b.left - r0.left, top = b.top - r0.top;
-  const slim = c.w < 600, R = Math.min(142, c.w * 0.27);
-  const [from, to, best] = slim ? [0.5 * c.w, 0.7 * c.w, 0.66 * c.w] : [c.x0 + c.span * 0.62, c.x0 + c.span * 0.84, c.x0 + c.span * 0.8];
-  const base = (x: number, r: number) => (c.y(x - r * 0.6) + c.y(x) + c.y(x + r * 0.6)) / 3;
-  let cx = best;
-  for (let x = from; x <= to; x += (to - from) / 12) if (base(x, R) > base(cx, R) + 4) cx = x;
-  // Under the number on a slim page, under the page's top on a wide one.
-  const r = Math.max(64, Math.min(R, (base(cx, R) + (slim ? 0 : top - 40)) / (slim ? 1.75 : 1.58)));
-  const places = Object.fromEntries(
-    PLANETS.map((n) => {
-      const p = placed(n, 0, 0, r * (n === "saturn" ? 0.92 : 1), { flat: 0.36, tilt: -0.24, tile: 0, least: slim ? 10.5 : 15 });
-      return [n, { ...p, cx: left + cx, cy: top + base(cx, p.r) - p.r * 0.42 }];
-    }),
-  ) as Layout["places"];
-  const wide = r * 2.4, x = Math.max(0, left + cx - wide), y = Math.max(0, top + base(cx, r) - r * 2.1), w = Math.min(root.clientWidth, left + cx + wide) - x, h = top + base(cx, r) + r * 1.1 - y;
+/** Where the planet is: over the line, whole, wherever the line goes (kumo, 2026-12-22: 这个线我们控制不了的).
+ *  On a wide page beside the number, its foot no lower than the line's highest peak could be; on an upright
+ *  one over the number. A new one comes in from the right, where the old one goes. */
+function aloft(root: HTMLElement, c: Curve): Layout {
+  const b = c.el.getBoundingClientRect(), r0 = root.getBoundingClientRect(), left = b.left - r0.left, { x0, span } = across(c.w);
+  const head = root.querySelector("[data-today]")?.getBoundingClientRect(), bar = 40, upright = root.hasAttribute("data-upright") && head;
+  let cx: number, cy: number, r: number;
+  if (upright) {
+    const room = head.top - r0.top - bar;
+    r = Math.max(34, Math.min(c.w * 0.25, 128, room / 2.75));
+    cx = left + c.w * 0.56;
+    cy = bar + room / 2;
+  } else {
+    const peak = b.top - r0.top + c.top;
+    cx = left + x0 + span * 0.79;
+    r = Math.max(48, Math.min(142, (peak - bar) / 2.15, head ? (cx - (head.right - r0.left)) / 1.3 : 1e9));
+    cy = peak - r * 0.98;
+  }
+  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, cx, cy, r, { tilt: -0.26, least: upright ? 9 : 11 })])) as Layout["places"];
+  // The largest one's electrons whole, and the way in from the right.
+  const x = Math.max(0, cx - r * REACH * 1.13), y = Math.max(0, cy - r * REACH * 1.13), w = root.clientWidth - x, h = cy + r * REACH * 1.13 - y;
   for (const p of Object.values(places)) ((p.cx -= x), (p.cy -= y));
-  return { box: [x, y, w, h], places, move: { gone: [r * 0.25, r * 2.3], away: [r * 0.25, r * 2.3], seq: true, face: 0.3 } };
+  const off = root.clientWidth - cx + r * REACH * 1.15;
+  return { box: [x, y, w, h], places, move: { gone: [off, -r * 0.5], away: [off, r * 0.35], seq: true } };
 }
 
 /** A day's one letter (一 … 日; M … S), from its date (YYYY-MM-DD). */
@@ -199,54 +119,13 @@ const dayLetter = (day: string, lang: Lang) => {
   return lang === "en" ? "SMTWTFS"[d.getDay()]! : "日一二三四五六"[d.getDay()]!;
 };
 
-/** The last seven days as one smooth line (Catmull-Rom as cubic Béziers) the box's width: the
- *  days under the middle (at most 720 px), the line running on flat past both ends; today a dot. */
-function Wave({
-  days,
-  busy,
-  walkers,
-  faces,
-  tall,
-  shockRef,
-  onTap,
-  planet,
-  wearing,
-  onCurve,
-  turning,
-}: {
-  days: { day: string; n: number }[];
-  busy: boolean;
-  walkers?: Walker[];
-  faces?: boolean;
-  tall?: boolean;
-  shockRef?: React.MutableRefObject<((clientX: number, clientY: number) => void) | null>;
-  onTap?: (clientX: number, clientY: number) => void;
-  planet?: Planet | null;
-  wearing?: React.RefObject<Wearing | null>;
-  onCurve?: (c: Curve) => void;
-  turning?: boolean;
-}) {
-  // The walkers with 风味装饰 alone (kumo, 2026-12-08), faded in and out; gone a while after off.
-  const [walking, setWalking] = useState(!!faces);
-  useEffect(() => {
-    if (faces) return void setWalking(true);
-    const t = setTimeout(() => setWalking(false), 450);
-    return () => clearTimeout(t);
-  }, [faces]);
+/** The last seven days' line: its box, its days' letters and the number of the one pointed at. The line
+ *  itself is the stage's (stage-engine.ts); drawn here where that cannot be (plain). */
+function Wave({ days, tall, near, plain, onCurve }: { days: { day: string; n: number }[]; tall?: boolean; near?: boolean; plain?: boolean; onCurve?: (c: Curve) => void }) {
   // On a phone a touch taller (kumo, 2026-12-08: more room between the line and its days).
   const H = tall ? BOX_H + 26 : BOX_H;
   const lang = useLang();
-  const peakTarget = Math.max(1, ...days.map((d) => d.n));
-  // Single tween loop for all day points and the scale ceiling together (half the rAF / setState work).
-  const tweened = useTween(
-    [...days.map((d) => d.n), peakTarget],
-    900,
-    (val, idx) => (idx === days.length ? val : 0),
-  );
   const [hover, setHover] = useState<number | null>(null);
-  const hoverRef = useRef<number | null>(null);
-  const point = useRef<{ x: number; y: number } | null>(null);
-  const [near, setNear] = useState(false);
   const lastDay = useRef<number | null>(null);
   if (hover !== null) lastDay.current = hover;
   const day = lastDay.current;
@@ -260,165 +139,42 @@ function Wave({
     setW(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const span = Math.min(720, w * 0.8), x0 = (w - span) / 2;
-  const top = walkers ? TOP + 18 : TOP;
-  const curveKey = `${w}:${H}:${top}:${days.length}:${tweened.join(",")}`;
-  const { d, at, peaks, valleys, yAt } = useMemo(() => {
-    const most = Math.max(1, tweened[days.length] ?? peakTarget);
-    const v = (i: number) => tweened[i] ?? 0;
-    const y = (n: number) => H - FOOT - (n / most) * (H - top - FOOT);
-    const ptsAt = days.map((_, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(v(i))] as const);
-    type Seg4 = [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
-    const segs: Seg4[] = [];
-    const pts = ptsAt.length ? [[0, y(v(0) * 0.6)] as const, ...ptsAt, [w, ptsAt.at(-1)![1]] as const] : [];
-    let pathD = pts.length ? `M${pts[0]![0]},${pts[0]![1]}` : "";
-    const m = monotone(pts);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p1 = pts[i]!, p2 = pts[i + 1]!, h = (p2[0] - p1[0]) / 3;
-      const c1 = [p1[0] + h, p1[1] + m[i]! * h] as const, c2 = [p2[0] - h, p2[1] - m[i + 1]! * h] as const;
-      segs.push([p1, c1, c2, p2]);
-      pathD += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
-    }
-    const bz = (a: number, b: number, c: number, e: number, u: number) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u * u * c + u ** 3 * e;
-    const evalY = (x: number) => {
-      const sg = segs.find((g) => x >= g[0][0] && x <= g[3][0]) ?? (x < (segs[0]?.[0][0] ?? 0) ? segs[0] : segs.at(-1));
-      if (!sg) return H;
-      let lo = 0, hi = 1;
-      for (let n = 0; n < 12; n++) {
-        const mid = (lo + hi) / 2;
-        if (bz(sg[0][0], sg[1][0], sg[2][0], sg[3][0], mid) < x) lo = mid;
-        else hi = mid;
-      }
-      return bz(sg[0][1], sg[1][1], sg[2][1], sg[3][1], (lo + hi) / 2);
-    };
-    // Pre-sample a 2px lookup table so physics queries yAt(x) in O(1) without per-call binary search.
-    const step = 2;
-    const count = w > 0 && segs.length ? Math.ceil(w / step) + 1 : 0;
-    const table = new Float32Array(Math.max(1, count));
-    if (count > 0) {
-      for (let i = 0; i < count; i++) table[i] = evalY(Math.min(w, i * step));
-    } else {
-      table[0] = H;
-    }
-    const lastIdx = table.length - 1;
-    const fastY = (x: number) => {
-      if (lastIdx <= 0) return H;
-      if (x <= 0) return table[0]!;
-      if (x >= w) return table[lastIdx]!;
-      const f = x / step, idx = f | 0, frac = f - idx;
-      const a = table[idx]!, b = table[idx < lastIdx ? idx + 1 : lastIdx]!;
-      return a + (b - a) * frac;
-    };
-    const pks = ptsAt.filter((_, i) => i > 0 && i < ptsAt.length - 1 && v(i) > v(i - 1) && v(i) > v(i + 1)).map((p) => p[0]);
-    const vls = ptsAt.filter((_, i) => i > 0 && i < ptsAt.length - 1 && v(i) < v(i - 1) && v(i) < v(i + 1)).map((p) => p[0]);
-    return { d: pathD, at: ptsAt, peaks: pks, valleys: vls, yAt: fastY };
-  }, [curveKey]);
-  // Where the line comes to rest: the planet stands by that, not by the line as it grows.
-  const restKey = `${w}:${H}:${top}:${days.map((d) => d.n).join(",")}`;
+  const { span, x0 } = across(w), key = days.map((d) => d.n).join(",");
+  const line = useMemo(() => lineOf(days.map((d) => d.n), Math.max(1, ...days.map((d) => d.n)), { w, h: H, top: TOP }), [key, w, H]);
   useLayoutEffect(() => {
-    const el = box.current;
-    if (!el || !w || !days.length) return;
-    const y = (n: number) => H - FOOT - (n / peakTarget) * (H - top - FOOT);
-    const pts = [[0, y(days[0]!.n * 0.6)] as const, ...days.map((d, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(d.n)] as const), [w, y(days.at(-1)!.n)] as const];
-    const m = monotone(pts);
-    onCurve?.({
-      el,
-      w,
-      x0,
-      span,
-      y: (x) => {
-        let i = 0;
-        while (i < pts.length - 2 && x > pts[i + 1]![0]) i++;
-        const a = pts[i]!, b = pts[i + 1]!, h = Math.max(1, b[0] - a[0]), u = Math.min(1, Math.max(0, (x - a[0]) / h));
-        return (2 * u ** 3 - 3 * u * u + 1) * a[1] + (u ** 3 - 2 * u * u + u) * h * m[i]! + (3 * u * u - 2 * u ** 3) * b[1] + (u ** 3 - u * u) * h * m[i + 1]!;
-      },
-    });
-  }, [restKey]);
-  const now = at.at(-1);
-  const fade = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
+    if (box.current && w) onCurve?.({ el: box.current, w, h: H, top: TOP });
+  }, [w, H]);
+  const p = day !== null ? line.at[day] : undefined, n = day !== null ? days[day]?.n : undefined;
   return (
-    <div ref={box} className="w-full">
-      {w > 0 && now && (
-        <div
-          className="relative"
-          onPointerMove={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const x = e.clientX - r.left, y = e.clientY - r.top;
-            point.current = { x, y };
-            const i = Math.round(((x - x0) / Math.max(1, span)) * (days.length - 1));
-            const next = i >= 0 && i < days.length && Math.abs(x - (at[i]?.[0] ?? -999)) < span / days.length ? i : null;
-            if (next !== hoverRef.current) {
-              hoverRef.current = next;
-              setHover(next);
-            }
-          }}
-          onPointerLeave={() => {
-            point.current = null;
-            if (hoverRef.current !== null) {
-              hoverRef.current = null;
-              setHover(null);
-            }
-          }}
-        >
-        {/* The page's own paper under the line, whole to both sides and down past the days: the planet
-            behind it shows above the line alone, its edge a little soft. */}
-        {planet && (
-          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className="pointer-events-none absolute inset-0 -z-1 overflow-visible">
-            <defs>
-              <path id="home-u" d={`${d} L${w},${H + 200} L0,${H + 200} Z`} />
-            </defs>
-            <use href="#home-u" fill="var(--paper)" />
-            {[2, 4, 7].map((n) => <use key={n} href="#home-u" y={-n} fill="var(--paper)" fillOpacity={0.14} />)}
+    <div className="w-full">
+      <div
+        ref={box}
+        className="relative w-full"
+        style={{ height: H }}
+        onPointerMove={(e) => {
+          const x = e.clientX - e.currentTarget.getBoundingClientRect().left, i = Math.round(((x - x0) / Math.max(1, span)) * (days.length - 1));
+          const next = i >= 0 && i < days.length && Math.abs(x - (line.at[i]?.[0] ?? -999)) < span / days.length ? i : null;
+          if (next !== hover) setHover(next);
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
+        {plain && w > 0 && (
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className="absolute inset-0 overflow-visible">
+            <path d={line.path()} fill="none" stroke="var(--wave-a)" strokeWidth={2.5} strokeLinecap="round" />
           </svg>
-        )}
-        <svg
-          viewBox={`0 0 ${w} ${H}`}
-          width={w}
-          height={H}
-          aria-hidden
-          className="block"
-          style={{ maskImage: fade, WebkitMaskImage: fade }}
-        >
-          <defs>
-            <linearGradient id="home-s" x1="0" x2="1">
-              <stop offset=".15" stopColor="var(--wave-a)" />
-              <stop offset=".85" stopColor="var(--wave-b)" />
-            </linearGradient>
-            <linearGradient id="home-f" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--wave-b)" stopOpacity=".2" />
-              <stop offset="1" stopColor="var(--wave-b)" stopOpacity="0" />
-            </linearGradient>
-            <radialGradient id="home-g">
-              <stop offset="0" stopColor="var(--wave-b)" stopOpacity=".35" />
-              <stop offset="1" stopColor="var(--wave-b)" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          {/* One line, breathing slowly (its light alone; kumo, 2026-12-07: 不要做那么多无意义的动向). */}
-          <g className="motion-safe:animate-[home-glow_6s_ease-in-out_1.2s_infinite]">
-            <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" className="motion-safe:animate-[home-in_700ms_ease-out_300ms_backwards]" />
-            <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 0" className="motion-safe:animate-[home-draw_1100ms_cubic-bezier(.4,0,.2,1)_backwards]" />
-          </g>
-          <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_3s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_6s_ease-in-out_infinite]")} />
-          <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} className="motion-safe:animate-[home-in_400ms_ease-out_900ms_backwards]" />
-        </svg>
-        {walkers && walking && (
-          <div className={cn("pointer-events-none absolute inset-0 transition-opacity duration-400 ease-(--ease-out)", faces ? "opacity-100" : "opacity-0")}>
-            <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} point={point} onNear={setNear} shockRef={shockRef} onTap={onTap} planet={planet} wearing={wearing} />
-          </div>
         )}
         {/* The day pointed at: over the faces walking (kumo, 2026-12-08: one passing hid it), its
             number on a little paper. */}
-        {day !== null && at[day] && days[day] && (
-          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className={cn("pointer-events-none absolute inset-0 overflow-visible transition-opacity duration-150 ease-out", hover !== null && !near && !turning ? "opacity-100" : "opacity-0")}>
-            <line x1={at[day][0]} x2={at[day][0]} y1={at[day][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
-            <circle cx={at[day][0]} cy={at[day][1]} r={3.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={1.5} />
-            <rect x={at[day][0] - (tokens(days[day].n).length * 7.4 + 12) / 2} y={at[day][1] - 29} width={tokens(days[day].n).length * 7.4 + 12} height={19} rx={9.5} fill="var(--paper)" fillOpacity={0.92} />
-            <text x={at[day][0]} y={at[day][1] - 15.5} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(days[day].n)}</text>
+        {p && n !== undefined && (
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className={cn("pointer-events-none absolute inset-0 z-2 overflow-visible transition-opacity duration-150 ease-out", hover !== null && !near ? "opacity-100" : "opacity-0")}>
+            <line x1={p[0]} x2={p[0]} y1={p[1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
+            <circle cx={p[0]} cy={p[1]} r={3.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={1.5} />
+            <rect x={p[0] - (tokens(n).length * 7.4 + 12) / 2} y={p[1] - 29} width={tokens(n).length * 7.4 + 12} height={19} rx={9.5} fill="var(--paper)" fillOpacity={0.92} />
+            <text x={p[0]} y={p[1] - 15.5} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(n)}</text>
           </svg>
         )}
-        </div>
-      )}
-      <div className={cn("relative mx-auto h-5", tall ? "mt-3" : "mt-1.5")} style={{ width: span || undefined }}>
+      </div>
+      <div ref={waveTint} data-tint-surface="" className={cn("relative mx-auto h-5", tall ? "mt-3" : "mt-1.5")} style={{ width: span || undefined }}>
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
@@ -431,6 +187,9 @@ function Wave({
     </div>
   );
 }
+
+/** What of a walker the stage goes by. */
+const who = (w: Walker): Who => ({ key: w.key, pic: w.pic, custom: w.custom, person: w.person });
 
 /** A segment of the capsule: its picture, its number, its name; pressed, what it opens. On a
  *  phone its picture and number alone, its name in its label, so the capsule fits one row. bare:
@@ -534,7 +293,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
   // With 风味装饰 (kumo, 2026-12-08: off, none), the people online walk the line, then faces of
-  // agents and roles (climbers.tsx, walkersOf).
+  // agents and roles (balls.ts, walkersOf).
   const enabled = useFun();
   const fun = useChoices().walkers && enabled;
   const faces = useCarried<Record<string, string>>("faces");
@@ -548,58 +307,97 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const [curve, setCurve] = useState<Curve | null>(null);
   const curveNow = useRef(curve);
   curveNow.current = curve;
-  const wearing = useRef<Wearing | null>(null);
-  const [turning, setTurning] = useState(false);
+  const stage = useRef<Stage | null>(null);
+  const [turning, setTurning] = useState(false), [near, setNear] = useState(false), [plain, setPlain] = useState(false);
   const planet = usePlanet(root, waveShown && !!curve, () => ({
-    layout: () => risen(root.current!, curveNow.current!),
+    layout: () => aloft(root.current!, curveNow.current!),
     busy: setTurning,
-    // Under the line it is not seen: not to be had there.
-    blocked: (e) => {
-      const c = curveNow.current!, b = c.el.getBoundingClientRect();
-      return e.clientY - b.top > c.y(e.clientX - b.left);
-    },
+    blocked: (e) => !!stage.current?.hit(e),
     stuck: () => (fun ? [...worn.values()] : []),
     onStuck: (s) => {
       const of = worn.get(s.key);
       if (of) worn.set(s.key, { ...of, ...s });
     },
-    onOff: (key) => (wearing.current ? wearing.current.onOff(key) : void worn.delete(key)),
-    onLift: (key, x, y, id) => !!wearing.current?.onLift(key, x, y, id),
-  }));
-  useLayoutEffect(() => planet?.layout(), [planet, curve]);
-  const upgrading = useUpgrading();
-  useEffect(() => planet?.pause(upgrading), [planet, upgrading]);
-  useLayoutEffect(() => waveTint(root.current), []);
-
-  // Gentle click ripple waves + shockwave impulse into Climbers.
-  const shockRef = useRef<((clientX: number, clientY: number) => void) | null>(null);
-  const [ripples, setRipples] = useState<Ripple[]>([]);
-  const nextRipple = useRef(1);
-  const rippleTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
-  const removeRipple = useCallback((id: number) => {
-    const timer = rippleTimers.current.get(id);
-    if (timer) {
-      clearTimeout(timer);
-      rippleTimers.current.delete(id);
-    }
-    setRipples((prev) => (prev.some((r) => r.id === id) ? prev.filter((r) => r.id !== id) : prev));
-  }, []);
-  useEffect(() => () => {
-    for (const timer of rippleTimers.current.values()) clearTimeout(timer);
-    rippleTimers.current.clear();
-  }, []);
-  const emitWave = useCallback(
-    (clientX: number, clientY: number) => {
-      const el = root.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const id = nextRipple.current++;
-      setRipples((prev) => [...prev.slice(-5), { id, x: clientX - r.left, y: clientY - r.top }]);
-      rippleTimers.current.set(id, setTimeout(() => removeRipple(id), 900));
-      shockRef.current?.(clientX, clientY);
+    // Another put in its place: it falls from there.
+    onOff: (key) => {
+      const was = worn.get(key), p = over.current?.spot();
+      worn.delete(key);
+      if (was && p) stage.current?.tell({ unwear: { who: who(was.walker), x: p.x, y: p.y + p.r, held: false, touch: false } });
     },
-    [removeRipple],
-  );
+    onLift: (key, x, y, id) => {
+      const was = worn.get(key);
+      if (!was || !stage.current) return false;
+      worn.delete(key);
+      stage.current.take(was.walker, x, y, id);
+      return true;
+    },
+  }));
+  const over = useRef(planet);
+  over.current = planet;
+  // The line and the faces on it, in a worker of their own (stage-engine.ts).
+  const [asked, setAsked] = useState<string[]>([]);
+  const pics = useRef(new Map<string, ImageBitmap>()), all = useRef(walkers);
+  all.current = walkers;
+  useEffect(() => {
+    if (!waveShown || !root.current || typeof ResizeObserver === "undefined") return;
+    const s = mountStage(root.current, {
+      planet: () => over.current,
+      onNear: setNear,
+      onNone: () => setPlain(true),
+      onWant: (key) => setAsked((l) => (l.includes(key) ? l : [...l, key])),
+      onStick: (key, x, y) => {
+        const pl = over.current, pic = pics.current.get(key), walker = all.current.find((w) => w.key === key);
+        if (!pl || !pic || !walker) return;
+        // Kept before the planet says where on it: said then (onStuck).
+        worn.set(key, { key, on: pl.name, dir: [0, 0, 1], up: [0, 1, 0], walker, pic });
+        s.tell({ wear: key });
+        pl.stick(key, pic, x, y, SIZE * 1.7);
+        navigator.vibrate?.(15);
+      },
+    });
+    s.tell({ away: [...worn.keys()] });
+    stage.current = s;
+    return () => {
+      s.close();
+      stage.current = null;
+      setAsked([]);
+    };
+  }, [waveShown]);
+  const onPic = useCallback((w: Walker, pic: ImageBitmap, bare: boolean) => {
+    pics.current.set(w.key, pic);
+    void createImageBitmap(pic, { resizeWidth: 96, resizeHeight: 96, resizeQuality: "high" }).then((small) => stage.current?.tell({ face: { key: w.key, pic: small, bare } }));
+  }, []);
+  const drawn = days.map((d) => d.n).join(",");
+  useEffect(() => void (waveShown && stage.current?.tell({ days: days.map((d) => d.n) })), [drawn, waveShown]);
+  useEffect(() => void stage.current?.tell({ busy: busyN > 0 }), [busyN > 0, waveShown]);
+  useEffect(() => void stage.current?.tell({ pool: fun ? walkers.map(who) : [] }), [walkers, fun, waveShown]);
+  useLayoutEffect(() => {
+    // Where the line's box is in the page: it moves with what is round it.
+    const p = root.current;
+    if (!p || !curve || !waveShown) return;
+    let was = "";
+    const lay = () => {
+      const b = curve.el.getBoundingClientRect(), r = p.getBoundingClientRect(), box = { x: b.left - r.left, y: b.top - r.top, w: curve.w, h: curve.h, top: curve.top };
+      if (was === (was = JSON.stringify(box))) return;
+      stage.current?.tell({ box });
+      planet?.layout();
+      stage.current?.tell({ planet: planet?.spot() ?? null });
+    };
+    const ro = new ResizeObserver(lay);
+    ro.observe(p);
+    ro.observe(curve.el);
+    lay();
+    const off = planet?.onName(() => stage.current?.tell({ planet: planet.spot() }));
+    return () => {
+      ro.disconnect();
+      off?.();
+    };
+  }, [planet, curve, waveShown]);
+  const upgrading = useUpgrading();
+  useEffect(() => {
+    planet?.pause(upgrading);
+    stage.current?.tell({ on: !upgrading });
+  }, [planet, upgrading]);
 
   // The bar's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut it
   // at both ends): the full one when its keys fit the bar, else pictures and numbers alone, as on
@@ -623,6 +421,11 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     ro.observe(c);
     check();
     return () => ro.disconnect();
+  }, []);
+  // Its colours turn with the line's (its keys pointed at).
+  const bars = useCallback((el: HTMLDivElement | null) => {
+    cap.current = el;
+    return waveTint(el);
   }, []);
   const tight = phone || narrow;
   // A computer's capsule full, a size up.
@@ -649,7 +452,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   ) : (
     // A computer: a capsule floating under the line (kumo, 2026-12-08: the composer's place there
     // 完全不行).
-    <div ref={cap} data-home-bar className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
+    <div ref={bars} data-tint-surface="" data-home-bar className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
       <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
       {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<TerminalIcon size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />} />}
       {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} />}
@@ -666,8 +469,8 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
       {/* The number, larger than the two small lines at its right (今日 tokens over 近 7 天 …,
           left-aligned to each other, the lower on the number's baseline: an inline-block's
           baseline is its last line's; kumo, 2026-12-08). */}
-      <div className={cn("mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
-        <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
+      <div className={cn("relative z-2 mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
+        <button type="button" data-today="" onClick={() => openUsage()} className="g-press text-left outline-none">
           <TodayNumber today={today} phone={phone} />
           <span className="ml-3 inline-block align-baseline text-ink-4">
             <span className="block text-[13px] leading-[1.25]">{t("home.tokensToday")}</span>
@@ -675,30 +478,24 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
           </span>
         </button>
       </div>
-      <Wave days={days} busy={busyN > 0} walkers={walkers} faces={fun} tall={portrait} shockRef={shockRef} onTap={emitWave} planet={planet} wearing={wearing} onCurve={setCurve} turning={turning} />
+      <Wave days={days} tall={portrait} near={near || turning} plain={plain} onCurve={setCurve} />
     </div>
   );
 
   return (
-    // data-sky: the top of the room a face thrown may fly in (climbers.tsx).
+    // All of it is the stage: a face taken in hand, a wave gathered anywhere on it (stage.tsx).
     <div
       ref={root}
-      data-sky
-      onPointerDown={(e) => {
-        if ((e.pointerType === "mouse" && e.button !== 0) || e.defaultPrevented) return;
-        const target = e.target as Element | null;
-        if (target?.closest?.("button, a, input, textarea, select, [role='button'], [data-walker], [data-sheet-pull], [data-home-bar]")) return;
-        emitWave(e.clientX, e.clientY);
-      }}
-      className={cn("relative isolate flex h-full min-h-0 w-full flex-col items-center overflow-hidden [&>.ir-planet]:-z-1", !portrait && "justify-center gap-10")}
+      data-upright={portrait || undefined}
+      className={cn("relative isolate flex h-full min-h-0 w-full flex-col items-center touch-none overflow-hidden [-webkit-touch-callout:none] [&>.home-stage]:pointer-events-none [&>.home-stage]:absolute [&>.home-stage]:inset-0 [&>.home-stage]:size-full [&>.ir-planet]:-z-1", !portrait && "justify-center gap-10 pt-[7dvh]")}
     >
-      <HomeRipples ripples={ripples} onDone={removeRipple} />
-      {waveShown && <PlanetDots planet={planet} zh={lang === "zh"} className="absolute top-1 right-3 z-1" />}
+      <Wardrobe walkers={walkers.filter((w) => asked.includes(w.key))} onPic={onPic} />
+      {waveShown && <PlanetDots planet={planet} zh={lang === "zh"} className="absolute top-1 right-3 z-2" />}
       {portrait ? (
         <>
-          {/* The line and the number in the room above the foot, a little below its middle, nearer
-              the bar (kumo, 2026-12-08). */}
-          <div className="flex min-h-0 w-full flex-1 flex-col justify-center pt-[12dvh]">{top}</div>
+          {/* The line and the number low in the room above the foot (kumo, 2026-12-08), the planet's
+              over them. */}
+          <div className="flex min-h-0 w-full flex-1 flex-col justify-end pb-[clamp(12px,7dvh,72px)]">{top}</div>
           {/* The foot as a chat's composer stands (z-41 above Sheet z-40, below MobileCapsule z-45):
               a swipe up on it pulls Sheet up cleanly behind this dock without ever covering it. */}
           <div {...{ [PULL]: "" }} className="phone-dock-inset relative z-41 w-full shrink-0 px-2.5 sm:px-5">
@@ -709,7 +506,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
         <>
           {top}
           {/* Room round it for its shadow. */}
-          <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
+          <div className="relative z-2 -my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
         </>
       )}
     </div>
