@@ -34,6 +34,7 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// computer joined here by hand alone (kumo, 2026-12-08). Their names, order: the panels'. A
 	// session's place (Satori's channel.update), a folder's marks (channel.update of
 	// folder:<path>) are Satori's.
+	mux.HandleFunc("GET /v1/internal/guilds", s.admin(s.guildsGet))
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
 	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
 	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.admin(s.deleteGuild))

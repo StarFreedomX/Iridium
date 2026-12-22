@@ -87,6 +87,9 @@ func (s *Server) madeBy(w http.ResponseWriter, r *http.Request, c caller) (agent
 }
 
 func (s *Server) appOwnerLogin(c caller) string {
+	if c.member {
+		return s.loginFor(c)
+	}
 	if webPerson(c) && c.Login != "" {
 		return c.Login
 	}

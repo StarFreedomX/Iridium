@@ -2,6 +2,7 @@
 // here, typed by internal/api's generated types.
 import { QueryClient } from "@tanstack/react-query";
 import { blockOf, type SatoriMessage } from "../satori";
+import { atURL, FAR } from "../at";
 import { knowApps, ownNode, placeArg, placePath } from "../places";
 import type {
   CUHostInfo,
@@ -49,6 +50,7 @@ import type {
   NamePoolRemove,
   NamePoolRemoveResult,
   FolderReply,
+  Guilds,
   Folders,
   Invite,
   Me,
@@ -172,9 +174,10 @@ let toLogin = false;
 function login() {
   if (toLogin) return;
   toLogin = true;
-  const next = `/_ir/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
+  const at = (FAR ? window.parent : window).location;
+  const next = `/_ir/login?next=${encodeURIComponent(at.pathname + at.search + at.hash)}`;
   // What this device kept of the login is let go first (device/forget.ts).
-  void import("../device/forget").then((m) => m.forget()).finally(() => location.assign(next));
+  void import("../device/forget").then((m) => m.forget()).finally(() => (FAR ? window.parent : window).location.assign(next));
 }
 
 /** Who the page speaks as in Satori (docs/satori.md): this node's app (its node's ID) and one of
@@ -208,19 +211,27 @@ export function catalogScope(channel?: string) {
 export const speaker = () => ({ ...who });
 
 /** fetch, saying the request is the page's own (and, to /v1, which login speaks). Tests replace
- *  globalThis.fetch. */
-export async function request(url: string, init: RequestInit = {}): Promise<Response> {
+ *  globalThis.fetch. On a linked Iridium's settings page (at.ts) what it asks is asked of that one;
+ *  here: asked of this one all the same. */
+/** A linked Iridium's settings page: what it does once a change it asked for is made (servers/main.tsx;
+ *  no stream tells it). */
+let changed: (() => void) | undefined;
+export const onChanged = (f: () => void) => void (changed = f);
+
+export async function request(asked: string, init: RequestInit = {}, here = false): Promise<Response> {
+  const url = here ? asked : atURL(asked);
   const headers = new Headers(init.headers);
   headers.set("x-requested-with", "XMLHttpRequest");
   // Who this page is asked as no one in particular: the login it spoke as last (kept from before,
   // ME_KEY) may be another now (its local login gone: this machine's own way in, the host), and
   // asked as that, every request was refused, who it is too, and the page stayed no one, its 设置
   // empty (otae-c #551).
-  if (url.startsWith("/v1/") && who.platform && !isWhoAmI(url)) {
+  if (url.startsWith("/v1/") && who.platform && !isWhoAmI(asked)) {
     headers.set("satori-platform", who.platform);
     headers.set("satori-user-id", who.user);
   }
   const r = await fetch(url, { ...init, headers });
+  if (FAR && r.ok && init.method && init.method !== "GET") changed?.();
   if (r.status !== 401 || typeof window === "undefined" || url.startsWith("/_ir/")) return r;
   // The cookie lasts minutes: one more by this device's key (devicekey.ts), and again.
   const { renewCookieState } = await import("../devicekey");
@@ -249,6 +260,13 @@ async function fail(r: Response): Promise<never> {
  *  priority or its signal. */
 export async function get<T>(url: string, init?: RequestInit): Promise<T> {
   const r = await request(url, { cache: "no-store", ...init });
+  if (!r.ok) return fail(r);
+  return (await r.json()) as T;
+}
+
+/** get asked of this Iridium itself, whichever's settings page this is. */
+async function getHere<T>(url: string): Promise<T> {
+  const r = await request(url, { cache: "no-store" }, true);
   if (!r.ok) return fail(r);
   return (await r.json()) as T;
 }
@@ -629,8 +647,11 @@ export const api = {
   home: () => get<Home>(`/v1/internal/home?offset=${-new Date().getTimezoneOffset() * 60 || 0}`),
 
   // --- workspaces, folders, the session overlay ---
+  /** GET /v1/internal/guilds: the folder groups as the stream carries them. */
+  guilds: () => get<Guilds>("/v1/internal/guilds"),
   /** This Iridium's folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */
   workspaces: async (): Promise<Workspace[]> => {
+    if (FAR) return (await get<Guilds>("/v1/internal/guilds")).guilds;
     await whoKnown();
     const out: Workspace[] = [];
     let next: string | undefined;
@@ -734,6 +755,10 @@ export const api = {
   clearRules: (id: string) => write<{ ok: boolean }>("DELETE", `${S(id)}/rules`),
 
   // --- settings, update ---
+  /** This Iridium's own, on a linked one's settings page too (at.ts). */
+  meHere: () => getHere<Me>("/v1/internal/me"),
+  appsHere: () => getHere<Apps>("/v1/internal/apps"),
+  settingsHere: () => getHere<Settings>("/v1/internal/settings"),
   settings: () => get<Settings>("/v1/internal/settings"),
   putSettings: (p: SettingsPatch) => writeAgain<Settings>("PUT", "/v1/internal/settings", p),
   setSync: (app: string, on: boolean) => write<Settings>("PUT", `/v1/internal/apps/${enc(app)}/sync`, { on } satisfies SyncSet),

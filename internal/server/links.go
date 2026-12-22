@@ -50,7 +50,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		}
 		if len(l.Users) > 0 {
 			c := callerOf(r)
-			by := s.can(c.Identity, store.Host)
+			by := s.canHost(c)
 			master := s.isMasterCaller(c)
 			for i := range l.Users {
 				u := &l.Users[i]

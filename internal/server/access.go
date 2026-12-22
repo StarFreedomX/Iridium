@@ -63,7 +63,13 @@ type caller struct {
 	commandTerm   string
 	commandSocket bool // a host command whose terminal and opener were checked on the unix socket
 	linkCommand   *term.LinkCommand
+	// member: a linked Iridium's person its Link row makes a Member here, at this Iridium's settings
+	// (settingsMember): a Member of this one to the routes, by its own ID.
+	member bool
 }
+
+// Web is Identity.Web, and a Link's Member at the settings.
+func (c caller) Web() bool { return c.member || c.Identity.Web() }
 
 // person reports whether a person sent it, on a login of this node or at the host (ir, or the page
 // with no public origin), guest or not: what is its own (its GitHub). What one not a guest
@@ -141,6 +147,9 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 			}
 		}
 		if !ok || id.Session == "" {
+			if c, ok := s.settingsMember(r); ok {
+				r = r.WithContext(context.WithValue(r.Context(), callerKey{}, c))
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -551,7 +560,7 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		m.OwnName, m.OwnAvatar = m.Name, m.Avatar
 		m.Name, m.Avatar = s.bindShown(b)
 	}
-	a := s.can(c.Identity, store.Host)
+	a := s.canHost(c)
 	m.Master, m.Admin, m.Bash, m.All, m.Guilds = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, a.Guilds
 	m.Shell = !c.byAgent() && s.termsAt(c, "") == nil
 	return m

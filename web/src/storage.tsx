@@ -2,12 +2,11 @@ import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { get, write } from "./api/client";
 import { useQuery } from "./api/query";
-import type { Agent, Apps } from "./api/types.gen";
-import { useAgents, useApps } from "./data";
+import type { Agent } from "./api/types.gen";
+import { useAgents } from "./data";
 import { bytes } from "./device/state";
 import { t } from "./i18n";
 import type { Key } from "./i18n/zh";
-import { NODE_TYPE } from "./node";
 import { Field } from "./rows";
 import { agentName, cn, useSure } from "./ui";
 import { errText, toast } from "./toast";
@@ -75,21 +74,8 @@ export type Report = {
 };
 
 const path = "/v1/internal/storage";
-const storagePath = (node = "") => (node ? `${path}?node=${encodeURIComponent(node)}` : path);
-export const storageNodeQ = (node = "") => ({
-  queryKey: node ? (["disk-space", node] as const) : (["disk-space"] as const),
-  queryFn: () => get<Report>(storagePath(node)),
-  staleTime: 5000,
-  ...(node ? { meta: { inside: true } } : {}),
-});
-export const storageQ = storageNodeQ();
-export const storageAhead = (qc: QueryClient) => {
-  void qc.prefetchQuery(storageQ);
-  const apps = qc.getQueryData<Apps>(["apps"]);
-  apps?.apps.forEach((a) => {
-    if (a.type === NODE_TYPE && a.online) void qc.prefetchQuery(storageNodeQ(a.id));
-  });
-};
+export const storageQ = { queryKey: ["disk-space"] as const, queryFn: () => get<Report>(path), staleTime: 5000 };
+export const storageAhead = (qc: QueryClient) => void qc.prefetchQuery(storageQ);
 
 const key = "g-press min-h-8 rounded-md px-2 py-1.5 text-sm text-ink enabled:hover:g-picked disabled:opacity-40 pointer-coarse:min-h-10";
 const input = "w-24 rounded-md bg-transparent px-2 py-1 text-right tabular-nums focus:ring-1";
@@ -129,11 +115,8 @@ function Confirm({ label, run, disabled, danger }: { label: string; run: () => v
 
 export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNode; children: ReactNode }> }) {
   const qc = useQueryClient();
-  const appsData = useApps().data;
   const kinds = useAgents().data ?? [];
-  const [node, setNode] = useState("");
-  const activeQ = storageNodeQ(node);
-  const { data: d, error: loadErr } = useQuery({ ...activeQ, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) });
+  const { data: d, error: loadErr } = useQuery({ ...storageQ, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) });
   const [agent, choose] = useState<Agent | "">(d?.agent || "");
   const [days, age] = useState(String(d?.at ? d.days : 30));
   const [keep, retain] = useState(String(d?.keep || 3));
@@ -144,37 +127,14 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
   const [vacuumAfter, setVacuumAfter] = useState(false);
   const [draft, setDraft] = useState<Partial<Paths>>({});
 
-  const ownLabel = appsData?.ownName || "Iridium";
-  const peerNodes = (appsData?.apps ?? []).filter((a) => a.type === NODE_TYPE && (a.online || a.id === node));
-  const nodeOptions = [{ value: "", label: ownLabel }, ...peerNodes.map((a) => ({ value: a.id, label: a.name || a.id }))];
-
-  useEffect(() => {
-    peerNodes.forEach((a) => {
-      if (a.online) void qc.prefetchQuery(storageNodeQ(a.id));
-    });
-  }, [qc, peerNodes.map((a) => a.id).join(",")]);
-
-  const switchNode = (next: string) => {
-    if (next === node) return;
-    const cached = qc.getQueryData<Report>(storageNodeQ(next).queryKey);
-    setNode(next);
-    choose(cached?.agent || "");
-    age(String(cached?.at ? cached.days : 30));
-    retain(String(cached?.keep || 3));
-    setSelected([]);
-    setBatchConfirm(false);
-    setReview("");
-    setDraft({});
-  };
-
   const busy = !!d?.running || pending;
   const same = !!d && d.agent === agent && String(d.days) === days && String(d.keep) === keep;
   const allowed = same && !!d?.plan && !busy;
   const valid = /^\d+$/.test(days) && +days <= 36500 && /^\d+$/.test(keep) && +keep >= 1 && +keep <= 100;
 
   useEffect(() => {
-    if (!node && (d?.done === "purge" || d?.done === "repair")) void qc.invalidateQueries({ queryKey: ["managedAgents"] });
-  }, [qc, node, d?.done, d?.at]);
+    if (d?.done === "purge" || d?.done === "repair") void qc.invalidateQueries({ queryKey: ["managedAgents"] });
+  }, [qc, d?.done, d?.at]);
 
   useEffect(() => {
     setSelected((prev) => {
@@ -183,9 +143,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
       return next.length === prev.length ? prev : next;
     });
     setBatchConfirm(false);
-  }, [node, d?.plan, d?.at]);
-
-  const targetPath = storagePath(node);
+  }, [d?.plan, d?.at]);
 
   const run = async (action: Action, extra?: { itemIds?: string[]; vacuumAfter?: boolean }) => {
     if (busy || (action !== "scan" && !allowed)) return;
@@ -195,12 +153,12 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     try {
       await write(
         "POST",
-        targetPath,
+        path,
         action === "scan"
           ? { action, agent, days: +days, keep: +keep }
           : { action, plan: d?.plan, itemIds: extra?.itemIds, vacuumAfter: extra?.vacuumAfter },
       );
-      await qc.invalidateQueries({ queryKey: activeQ.queryKey });
+      await qc.invalidateQueries({ queryKey: storageQ.queryKey });
     } catch (e) {
       toast(t("space.title"), { error: true, description: errText(e) });
     } finally {
@@ -215,11 +173,11 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     setPending(true);
     try {
       const { scratch, cache, goCache } = { ...locations, ...draft };
-      const updated = await write<Report>("POST", targetPath, {
+      const updated = await write<Report>("POST", path, {
         action: "locations", scratch: scratch.trim(), cache: cache.trim(), goCache: goCache.trim(),
       });
-      await qc.cancelQueries({ queryKey: activeQ.queryKey });
-      qc.setQueryData(activeQ.queryKey, updated);
+      await qc.cancelQueries({ queryKey: storageQ.queryKey });
+      qc.setQueryData(storageQ.queryKey, updated);
       setDraft({});
       toast(t("manage.saved"));
     } catch (e) {
@@ -299,35 +257,6 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     : autoGcLabel;
 
   return <>
-    {nodeOptions.length > 1 && (
-      <div className="flex items-center px-2.5 pt-1 pb-2">
-        <div role="radiogroup" aria-label={t("space.node")} className="flex min-w-0 flex-wrap gap-1 rounded-full p-0.5">
-          {nodeOptions.map((o) => {
-            const warm = () => void qc.prefetchQuery(storageNodeQ(o.value));
-            const picked = o.value === node;
-            return (
-              <button
-                key={o.value || "local"}
-                type="button"
-                role="radio"
-                aria-checked={picked}
-                onPointerEnter={warm}
-                onPointerDown={warm}
-                onFocus={warm}
-                onClick={() => switchNode(o.value)}
-                className={cn(
-                  "g-press grid h-7 place-items-center rounded-full px-3 text-xs transition-colors duration-(--dur-2) pointer-coarse:h-8",
-                  picked ? "g-picked font-medium text-ink" : "text-ink-3 hover:text-ink",
-                )}
-              >
-                {o.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    )}
-
     {loadErr && <p className={note + " break-all text-err!"}>{errText(loadErr)}</p>}
 
     {!!d?.mounts?.length && (

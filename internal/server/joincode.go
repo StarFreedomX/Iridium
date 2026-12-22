@@ -85,7 +85,7 @@ func (s *Server) joinCodeMake(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, &access.Denied{What: "making a join code", Need: access.NeedPerson})
 		return
 	}
-	owner := pairerOf(c)
+	owner := s.pairerOf(c)
 	if owner == "" && c.Host() && s.st != nil {
 		if m, err := s.st.AccessList(store.Host); err == nil && m.Master != "" {
 			owner = strings.TrimPrefix(m.Master, s.self+"/")

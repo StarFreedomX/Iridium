@@ -38,6 +38,11 @@ func (s *Server) linkAskCaller(c caller) (login, name string, ok bool) {
 	if c.byAgent() || c.script != "" {
 		return "", "", false
 	}
+	if c.member {
+		id := s.loginFor(c)
+		info, _ := s.gate().Endpoint(id)
+		return id, cmp.Or(info.Name, id), true
+	}
 	if c.Web() && c.Login != "" {
 		return c.Login, cmp.Or(c.Name, c.Login), true
 	}

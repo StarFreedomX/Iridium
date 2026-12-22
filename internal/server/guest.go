@@ -283,7 +283,7 @@ func (s *Server) slotOf(c caller, a store.Access, channels []string) (inviteSlot
 	if (a.All || (!memberWrite && (a.Admin || a.Bash))) && (len(a.Guilds) > 0 || len(channels) > 0) {
 		return slot, fmt.Errorf("%w: give all-group access or specific groups", session.ErrBadRequest)
 	}
-	by := s.can(c.Identity, store.Host)
+	by := s.canHost(c)
 	if memberWrite {
 		if err := s.checkHarness(&a, nil); err != nil {
 			return slot, err

@@ -113,9 +113,9 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 // share (sessions.Peer Decline; kumo #440, 2026-12-16). One who reads that group here asks it.
 func (s *Server) nodeDecline(w http.ResponseWriter, r *http.Request) {
 	// Its share to this whole Iridium: one of this one's not a guest (hasAll), never another's
-	// passing by.
+	// passing by (a settingsMember is one of this one's to it).
 	c := callerOf(r)
-	if !s.hasAll(c) || s.isLinkCaller(c) || s.viaLink(c) || s.calledAt(c) != "" {
+	if !s.hasAll(c) || !c.member && (s.isLinkCaller(c) || s.viaLink(c) || s.calledAt(c) != "") {
 		s.forbid(w, r, errSharedGuest)
 		return
 	}
@@ -567,6 +567,9 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 	}
 	if cb := r.Header.Get(serverlink.CallbackHeader); cb != "" {
 		req.Header.Set(serverlink.CallbackHeader, cb)
+	}
+	if by := r.Header.Get(headerSettings); by != "" {
+		req.Header.Set(headerSettings, by)
 	}
 	if write {
 		s.notePeerAct(app, c, as)

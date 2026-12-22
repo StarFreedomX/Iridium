@@ -10,6 +10,7 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { Bot, Camera, Check, Copy, LoaderCircle, Monitor, Puzzle, ScrollText, UsersRound, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { currentMemberID } from "./api/client";
+import { AT, FAR } from "./at";
 import { InPopup } from "./api/inpopup";
 import type { Agent, ChannelNeed, Status } from "./api/types.gen";
 import { t } from "./i18n";
@@ -256,6 +257,7 @@ export function useSure(run: () => void, skip = false, resetKey?: unknown) {
  *  key was never red. */
 export function SureKey({ label, sure, run, className, children }: { label: string; sure: string; run: () => void; className?: string; children: ReactNode }) {
   const { armed, disarm, press } = useSure(run);
+  if (FAR) return null;
   return (
     <IconKey label={armed ? sure : label} onClick={press} onBlur={disarm} className={cn(className, armed && "g-picked text-err! hover:text-err!")}>
       {children}
@@ -732,9 +734,10 @@ export function IrMark({ size = 16, className, ground = "currentColor", round }:
  *  answer comes back (kumo, 2026-11-27). */
 const serverFaces = /* @__PURE__ */ new Map<string, boolean>();
 
-export function ServerFace({ size = 32, over, script, badge }: { size?: number; over?: ReactNode; script?: boolean; badge?: boolean }) {
+/** here: this Iridium's, on a linked one's settings page too (at.ts), where it is that one's. */
+export function ServerFace({ size = 32, over, script, badge, here }: { size?: number; over?: ReactNode; script?: boolean; badge?: boolean; here?: boolean }) {
   const v = useCarried<number>("avatars") ?? 0;
-  const src = `/v1/internal/face?v=${v}`;
+  const src = AT && !here ? `/v1/internal/nodes/${AT}/avatar?src=${encodeURIComponent("/v1/internal/face")}` : `/v1/internal/face?v=${v}`;
   const [, seen] = useState(0);
   const known = serverFaces.get(src);
   const mark = Math.max(12, Math.round(size * 0.4));
@@ -894,6 +897,7 @@ export function CardAvatar({ children, className, onClick, ...props }: Component
  *  camera on it; the type's mark stays on top (the user, 2026-11-12). */
 export function AvatarKey({ label, onClick, ...face }: { label: string; onClick: () => void } & Omit<ComponentProps<typeof Avatar>, "over" | "className">) {
   const size = face.size ?? 20;
+  if (FAR) return <Avatar {...face} />;
   return (
     <Tip label={label}>
       <button type="button" aria-label={label} onClick={onClick} className="group g-press grid shrink-0 rounded-face">

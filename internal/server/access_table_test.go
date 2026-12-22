@@ -163,7 +163,13 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMS", skip: true},
 	"DELETE internal/guilds/{id}":                    {who: "HMS", skip: true}, // TestLogicalGuild
 	"PATCH internal/guilds/{id}":                     {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest; Path stays bash-only
-	"PUT internal/guilds/order":                      {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
+	"GET internal/guilds":                            {who: "HMS"},
+	"GET internal/nodes/{node}/settings/{path}":      {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"POST internal/nodes/{node}/settings/{path}":     {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"PUT internal/nodes/{node}/settings/{path}":      {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"PATCH internal/nodes/{node}/settings/{path}":    {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"DELETE internal/nodes/{node}/settings/{path}":   {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"PUT internal/guilds/order":                      {who: "HMS", skip: true},  // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HMSGPLK", skip: true},
 	"GET internal/guilds/{id}/voice/members":         {who: "HMSGAPLK", skip: true},
 
@@ -287,35 +293,35 @@ var accessTable = map[string]accessRow{
 	"PUT internal/apps/{id}/owner":              {who: "HMS", body: `{"clear":true}`},
 	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Admin[Bash]).
 
-	"POST internal/apps":                                {who: "HMSA", body: `{"name":""}`}, // an agent: a need
-	"POST internal/apps/{id}/token":                     {who: "HMSA"},
-	"DELETE internal/apps/{id}":                         {who: "HMS"},
-	"DELETE internal/apps/{id}/logins/{login}":          {who: "HMS"},
-	"PUT internal/apps/{id}/managed-logins":             {who: "HMS", body: `{"on":true}`},
-	"PUT internal/apps/{id}/color":                      {who: "HMS", body: `{"color":"blue"}`},
-	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HMSGNAPLKR", nf: true},
-	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HMS"},
-	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HMS"},
-	"PUT internal/me/logins/{login}/avatar":             {who: "PLKR"},
-	"PUT internal/me/logins/{login}/profile":            {who: "PLKR"},
-	"POST internal/pair/back":                           {who: "LKR"},
-	"GET internal/apps":                                 {who: "HMSGNAPLKR"},
-	"GET internal/nodes":                                {who: "HMSGNAPLKR"},
-	"GET internal/usage":                                {who: "HMSGNAPLKR"},
-	"GET internal/home":                                 {who: "HMSGNAPLKR"},
-	"POST internal/quota/refresh":                       {who: "HMS", body: `{"agent":"pi"}`},
-	"POST internal/usage/reassign":                      {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
-	"GET internal/quota":                                {who: "HMS"},
-	"GET internal/sessions/{id}/quota":                  {who: "HMSGALK", nf: true, agents: "GALK"},
-	"POST internal/invites":                             {who: "HMS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
-	"PATCH internal/invites/{id}":                       {who: "HMS", nf: true},
-	"GET internal/needs":                                {who: "HMSGNPLKR"},
-	"GET internal/needs/{id}":                           {who: "HMSA"},
-	"POST internal/needs/{id}":                          {who: "HMS", body: `{"allow":false}`},
-	"POST internal/pair":                                {who: "HMSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
-	"GET internal/pair/{request}":                       {who: "HMSGNAPLKR"},
-	"GET internal/storage":                              {who: "HMSL"},
-	"POST internal/storage":                             {who: "HMSL"},
+	"POST internal/apps":                              {who: "HMSA", body: `{"name":""}`}, // an agent: a need
+	"POST internal/apps/{id}/token":                   {who: "HMSA"},
+	"DELETE internal/apps/{id}":                       {who: "HMS"},
+	"DELETE internal/apps/{id}/logins/{login}":        {who: "HMS"},
+	"PUT internal/apps/{id}/managed-logins":           {who: "HMS", body: `{"on":true}`},
+	"PUT internal/apps/{id}/color":                    {who: "HMS", body: `{"color":"blue"}`},
+	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HMSGNAPLKR", nf: true},
+	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HMS"},
+	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HMS"},
+	"PUT internal/me/logins/{login}/avatar":           {who: "PLKR"},
+	"PUT internal/me/logins/{login}/profile":          {who: "PLKR"},
+	"POST internal/pair/back":                         {who: "LKR"},
+	"GET internal/apps":                               {who: "HMSGNAPLKR"},
+	"GET internal/nodes":                              {who: "HMSGNAPLKR"},
+	"GET internal/usage":                              {who: "HMSGNAPLKR"},
+	"GET internal/home":                               {who: "HMSGNAPLKR"},
+	"POST internal/quota/refresh":                     {who: "HMS", body: `{"agent":"pi"}`},
+	"POST internal/usage/reassign":                    {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
+	"GET internal/quota":                              {who: "HMS"},
+	"GET internal/sessions/{id}/quota":                {who: "HMSGALK", nf: true, agents: "GALK"},
+	"POST internal/invites":                           {who: "HMS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
+	"PATCH internal/invites/{id}":                     {who: "HMS", nf: true},
+	"GET internal/needs":                              {who: "HMSGNPLKR"},
+	"GET internal/needs/{id}":                         {who: "HMSA"},
+	"POST internal/needs/{id}":                        {who: "HMS", body: `{"allow":false}`},
+	"POST internal/pair":                              {who: "HMSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
+	"GET internal/pair/{request}":                     {who: "HMSGNAPLKR"},
+	"GET internal/storage":                            {who: "HMSL"},
+	"POST internal/storage":                           {who: "HMSL"},
 
 	// Managed processes (prochost).
 	"GET internal/procs":                  {who: "HMSL"},
@@ -593,8 +599,11 @@ func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string)
 		req.Header.Set(satori.HeaderPlatform, w.bot.App.ID)
 	case 'C':
 		req.Header.Set("Authorization", "Bearer "+w.pc.Token)
-	case 'L', 'K', 'R':
+	case 'L', 'K', 'R', 'E':
 		peer, login := w.peer, "mio"
+		if k == 'E' { // L, by its page of these settings (nodesettings.go)
+			req.Header.Set(headerSettings, "person")
+		}
 		if k == 'K' {
 			login = "reader"
 		}
@@ -692,7 +701,7 @@ type target struct {
 // requested channel and a channel outside the grant, plus individual agents.
 func (w *accessWorld) targets(k byte, p string, r accessRow) []target {
 	session := strings.HasPrefix(p, "internal/sessions/{id}")
-	if strings.Contains("HMS", string(k)) {
+	if strings.Contains("HMSE", string(k)) {
 		t := target{id: w.c, ch: w.c, agent: w.helperC, name: "C"}
 		if session {
 			t.id = w.helperC
@@ -748,7 +757,7 @@ func (w *accessWorld) fill(k byte, method, p string, t target, r accessRow) stri
 			if strings.HasPrefix(p, "internal/github/") {
 				return w.l.s.personID(w.l.s.meID())
 			}
-			if strings.Contains("HMS", string(k)) && method != "PATCH" || method == "DELETE" {
+			if strings.Contains("HMSE", string(k)) && method != "PATCH" || method == "DELETE" {
 				return ident.AgentOf(w.l.s.self, "nobody") // not to take C's agent, or A's, out
 			}
 			return ident.AgentOf(w.l.s.self, t.agent)

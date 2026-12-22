@@ -38,7 +38,7 @@ func (s *Server) rightsAt(c caller) rightsOf {
 	at := rightsOf{node: s.ownName()}
 	if c.script != "" {
 		at.person = "script " + c.script
-		at.tier = tierName(s.can(c.Identity, store.Host), false)
+		at.tier = tierName(s.canHost(c), false)
 		return at
 	}
 	if l, p, ok := s.turnLink(c); ok {
@@ -87,7 +87,7 @@ func (s *Server) rightsAt(c caller) rightsOf {
 		}
 	case c.Web():
 		at.person = cmp.Or(c.Name, c.Login)
-		rights := s.can(c.Identity, store.Host)
+		rights := s.canHost(c)
 		admin := s.usesWhole(c, store.Host)
 		rights.Admin, rights.Bash = admin, admin
 		at.tier = tierName(rights, s.hostMaster(c.ID()))

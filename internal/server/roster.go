@@ -31,9 +31,12 @@ func accessMember(who string, a store.Access) api.MachineMember {
 func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
 	who := c.ID()
 	if strings.HasPrefix(machine, "link:") {
-		return s.isMasterCaller(c), s.can(c.Identity, store.Host)
+		return s.isMasterCaller(c), s.canHost(c)
 	}
-	host := machine == store.Host || strings.HasPrefix(machine, "secret:")
+	if machine == store.Host {
+		return c.Host() || list.Master != "" && who == list.Master, s.canHost(c)
+	}
+	host := strings.HasPrefix(machine, "secret:")
 	return c.Host() && host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
 }
 

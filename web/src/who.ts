@@ -7,6 +7,7 @@
 // one: index.html's <meta name="ir-node">. Channels, groups, sessions, files and apps (ChannelApp.id,
 // Login.app: bare) are not identities (node.ts).
 import { SystemID, type Bind, type Binds } from "./api/types.gen";
+import { AT } from "./at";
 import { NODE_TYPE, type Placed } from "./node";
 import { getCarried, onCarried, useCarried } from "./store";
 
@@ -26,8 +27,9 @@ const SCRIPT = "script:";
 const BOT = "bot:";
 
 // This Iridium's node ID: the page is told it in index.html (<meta name="ir-node">; internal/webui,
-// devserve, vite's dev server alike), before it draws, never once /me answers.
-const self = document.querySelector<HTMLMetaElement>('meta[name="ir-node"]')?.content ?? "";
+// devserve, vite's dev server alike), before it draws, never once /me answers. A linked one's
+// settings page (at.ts): that one, whose IDs it reads.
+const self = AT || (document.querySelector<HTMLMetaElement>('meta[name="ir-node"]')?.content ?? "");
 /** This Iridium's node ID. */
 export const selfNode = () => self;
 

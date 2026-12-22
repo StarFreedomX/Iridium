@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useEffect, useMemo, useRef } from "react";
 import { api, ApiError, catalogScope, knowMe, missing } from "./api/client";
+import { FAR } from "./at";
 import { type AgentInfo, type App, type Apps, type LastSaid, type Me, type Session, type Settings, SourceIridium, type UpdateState, type Workspace } from "./api/types.gen";
 import type { Machine } from "./machines";
 import { sourceOf, type Who } from "./chat/refs";
@@ -62,7 +63,8 @@ export const selfQ = { queryKey: ["self"], queryFn: () => api.self(), retry: fal
 export const useAgents = () => useQuery(agentsQ);
 export const useAgent = (a: string) => useAgents().data?.find((x: AgentInfo) => x.agent === a);
 /** Iridium's settings: a non-guest's (docs/api.md "身份"); none asked for a guest. */
-export const useSettings = () => useQuery({ queryKey: ["settings"], staleTime: 60_000, enabled: canUseHost(useMe().data), ...keptQuery("settings", orNone(api.settings)) });
+export const settingsQ = { queryKey: ["settings"], staleTime: 60_000, ...keptQuery("settings", orNone(api.settings)) };
+export const useSettings = () => useQuery({ ...settingsQ, enabled: canUseHost(useMe().data) });
 /** The update: as the stream carries it, else as asked for. */
 /** A version as the home shows it: no v, no build, no count past the tag; a beta as it is
  *  (v0.2.121-dev.4+g1a2b: 0.2.121; b.1a2b3c4). */
@@ -85,6 +87,7 @@ export const NO_ME: Me = { id: "", name: "", app: "", node: "", public: false, u
  *  these it was drawn as the host's, everyone's words on the left under a letter, till the two
  *  answered (kumo, 2026-11-25). No more than names and faces; asked for afresh at once. */
 function kept<T>(key: string): T | undefined {
+  if (FAR) return undefined; // another Iridium's (at.ts): neither read nor kept here
   try {
     const v = localStorage.getItem(key);
     return v ? (JSON.parse(v) as T) : undefined;
@@ -93,6 +96,7 @@ function kept<T>(key: string): T | undefined {
   }
 }
 function keep<T>(key: string, v: T): T {
+  if (FAR) return v;
   try {
     const raw = JSON.stringify(v);
     if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
@@ -155,6 +159,7 @@ export async function loadQueries() {
  *  as their answers came): drawn at once from the copy the page before kept, asked afresh at once
  *  all the same, the answer kept again (when it changed). name: its place in the store. */
 export function keepQuery<T>(name: string, v: T): T {
+  if (FAR) return v;
   let raw: string | undefined;
   try {
     raw = JSON.stringify(v);
@@ -187,34 +192,40 @@ const ME_KEY = "ir:me7";
 const WHO_KEY = "ir:who4";
 
 /** Who this page is: GET /v1/internal/me, else the gate's session (a person of this node), else no one. */
-export const useMe = () =>
-  useQuery({
-    queryKey: ["me"],
-    staleTime: 300_000,
-    initialData: () => {
-      const me = kept<Me>(ME_KEY);
-      if (me) knowMe(me);
-      return me;
-    },
-    initialDataUpdatedAt: 0,
-    queryFn: async (): Promise<Me> => {
-      // Refused or not there: what the gate says, else no one. The network or the daemon a moment
-      // away (no answer, a 5xx) is neither: asked again, not taken for five minutes as no one.
-      const away = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
-      const soft = <T,>(e: unknown): T | null => {
-        if (away(e)) throw e;
-        return null;
-      };
-      const me = await orNone(api.me)().catch((e) => soft<Me>(e));
-      if (me) {
-        knowMe(me);
-        return keep(ME_KEY, me);
-      }
-      const s = await orNone(api.gateSession)().catch((e) => soft<Awaited<ReturnType<typeof api.gateSession>>>(e));
-      if (s && !s.local) return { ...NO_ME, name: s.name ?? "", web: true, public: true };
-      return NO_ME;
-    },
-  });
+export const meQ = {
+  queryKey: ["me"],
+  staleTime: 300_000,
+  initialData: () => {
+    const me = kept<Me>(ME_KEY);
+    if (me) knowMe(me);
+    return me;
+  },
+  initialDataUpdatedAt: 0,
+  queryFn: async (): Promise<Me> => {
+    // On a linked Iridium's settings page: what this login is there, by its name and face here.
+    if (FAR) {
+      const [me, here] = await Promise.all([api.me(), api.meHere()]);
+      knowMe(me);
+      return { ...me, name: here.name, avatar: here.avatar };
+    }
+    // Refused or not there: what the gate says, else no one. The network or the daemon a moment
+    // away (no answer, a 5xx) is neither: asked again, not taken for five minutes as no one.
+    const away = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
+    const soft = <T,>(e: unknown): T | null => {
+      if (away(e)) throw e;
+      return null;
+    };
+    const me = await orNone(api.me)().catch((e) => soft<Me>(e));
+    if (me) {
+      knowMe(me);
+      return keep(ME_KEY, me);
+    }
+    const s = await orNone(api.gateSession)().catch((e) => soft<Awaited<ReturnType<typeof api.gateSession>>>(e));
+    if (s && !s.local) return { ...NO_ME, name: s.name ?? "", web: true, public: true };
+    return NO_ME;
+  },
+};
+export const useMe = () => useQuery(meQ);
 
 /** Admin: the Master, the local host or one granted Admin (docs/access.md; includes host access). */
 export const adminBash = (me?: Me | null) => !!(me?.admin || me?.bash);
@@ -260,6 +271,7 @@ export function useGuestFollow() {
   }, [full, me?.login, qc]);
 }
 
+export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone(() => api.apps())) };
 /** The last count of app changes acted on (useApps). */
 let terminalsSeen: number | undefined;
 /** Last known online state of each linked node (iridium app), to fire opened(node) on offline->online. */
@@ -285,7 +297,7 @@ export function useApps() {
     // The rosters with them: a login that joined has its row there, else its card shows no rights.
     void qc.invalidateQueries({ queryKey: ["machineAccess"] });
   }, [changed, qc]);
-  const q = useQuery({ queryKey: ["apps"], staleTime: 60_000, enabled: may, ...keptQuery("apps", orNone(() => api.apps())) });
+  const q = useQuery({ ...appsQ, enabled: may });
   // Notify opened(node) once when a linked node transitions from offline to online.
   useEffect(() => {
     if (!q.data?.apps) return;

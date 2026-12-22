@@ -95,7 +95,7 @@ export default defineConfig({
     manifest: true,
     chunkSizeWarningLimit: 1024, // scripts/sizes.mjs guards what is sent
     rolldownOptions: {
-      input: { index: `${import.meta.dirname}/index.html` },
+      input: { index: `${import.meta.dirname}/index.html`, server: `${import.meta.dirname}/server.html` },
       output: {
         // The libraries apart from our code, so an update that changes only ours keeps their files'
         // names: those of the first screen in one file, those two or more later parts share in

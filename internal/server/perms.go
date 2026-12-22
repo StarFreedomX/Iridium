@@ -252,10 +252,10 @@ func (s *Server) restricted(ch string) bool {
 // hasAll checks full group/agent scope (Master, admin[bash], admin, user).
 // manager checks host admin; canAdmin checks host admin or Link admin (config writes).
 func (s *Server) nonGuestID(id gate.Identity) bool { return s.can(id, store.Host).Bash }
-func (s *Server) nonGuest(c caller) bool           { return s.nonGuestID(c.Identity) }
+func (s *Server) nonGuest(c caller) bool           { return s.canHost(c).Bash }
 func (s *Server) hasAllID(id gate.Identity) bool   { return s.can(id, store.Host).All }
-func (s *Server) hasAll(c caller) bool             { return s.hasAllID(c.Identity) }
-func (s *Server) manager(c caller) bool            { return s.can(c.Identity, store.Host).Admin }
+func (s *Server) hasAll(c caller) bool             { return s.canHost(c).All }
+func (s *Server) manager(c caller) bool            { return s.canHost(c).Admin }
 func (s *Server) panel(c caller) bool              { return s.inPerson(c) && s.manager(c) }
 
 // inPerson: c may do what its identity may: a person, or an agent in a turn whose person is known,
@@ -263,7 +263,7 @@ func (s *Server) panel(c caller) bool              { return s.inPerson(c) && s.m
 // A script, or an agent whose turn is not known, is not. Answering asks and needs stays a
 // person's (mayHandleNeed, mayAnswerAsk).
 func (s *Server) inPerson(c caller) bool {
-	if !c.byAgent() {
+	if !c.byAgent() || c.member {
 		return true
 	}
 	if c.script != "" || c.session == "" {
@@ -323,7 +323,7 @@ func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 		return s.named(c, id) && s.botOwnerAllowsChannel(c, id, guild)
 	}
 	if c.Web() || ident.KindOf(c.ID()) == ident.Script {
-		a := s.can(c.Identity, store.Host)
+		a := s.canHost(c)
 		if a.All {
 			return s.grantable(id)
 		}
@@ -370,7 +370,7 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 	if s.hasAll(c) {
 		return true
 	}
-	if a := s.can(c.Identity, store.Host); c.Web() || a.Allows(w.ID) {
+	if a := s.canHost(c); c.Web() || a.Allows(w.ID) {
 		return a.Allows(w.ID)
 	}
 	l, err := s.publishedSessions(context.Background())

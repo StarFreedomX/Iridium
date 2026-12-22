@@ -32,7 +32,7 @@ import {
   Users,
   VenetianMask,
 } from "lucide-react";
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { WinKeys } from "./appkey";
 import { AppDownloadPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, peerLoginsQ, TIER_KEY } from "./machineroster";
@@ -95,6 +95,8 @@ import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { oldText } from "./nodebadge";
 import { waveTint } from "./wavehue";
 import { orderByLink, placeLink, saveLinkOrder } from "./linkorder";
+import { FAR } from "./at";
+import { ServerFrame, ServerPick } from "./serverswitch";
 import { useMoves } from "./motion";
 import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
@@ -110,6 +112,8 @@ const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
 const NEW_LINK = "new:link";
+/** The pages that are never another server's (at.ts): one's own, this device's, the guide. */
+const HERE_TABS: readonly string[] = ["me", "looks", "fun", "cache", "app", "guide"];
 
 /** Two halves from this width of the window on: the list a sidebar at the left, the page chosen at
  *  the right (macOS); narrower, the list alone, a page pushed over it (iOS). */
@@ -138,17 +142,20 @@ const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => voi
  *  mounted directly in the desktop app shell (sidebar + paper pane). On mobile, Settings lives
  *  inside the shared bottom FileWindow and flips between the overview list and subpages in place
  *  while the conversation stays live behind it. */
-export function SettingsWindow({
+export function SettingsView({
   tab,
   theme,
   setTheme,
   onClose,
+  onServer,
   fullPage = false,
 }: {
   tab?: SettingsTab;
   theme: ThemePref;
   setTheme: (v: ThemePref) => void;
   onClose?: () => void;
+  /** Another server's settings picked (serverswitch.tsx); tab: at which page. */
+  onServer?: (node: string, tab?: SettingsTab) => void;
   fullPage?: boolean;
 }) {
   useLang();
@@ -331,7 +338,7 @@ export function SettingsWindow({
   const asked = path ?? pathOf(tab);
   // Desktop shows a default page beside the sidebar; mobile starts at the overview list inside
   // the bottom panel and pushes/flips into the selected page in place.
-  const at = wide ? (asked.length ? asked : ["me"]) : asked;
+  const at = wide ? (asked.length ? asked : [FAR ? "ir" : "me"]) : asked;
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
@@ -367,6 +374,8 @@ export function SettingsWindow({
 
   const [back, setBack] = useState(false);
   const pick = (raw: string) => {
+    // On a linked server's settings, what is this one's and this device's goes back there.
+    if (FAR && HERE_TABS.includes(raw)) return onServer?.("", raw as SettingsTab);
     if (raw === "roles" || raw.startsWith("r:") || cur.startsWith("r:")) showRole("");
     const next = resolvePath(raw);
     if (!next.length) return;
@@ -449,6 +458,7 @@ export function SettingsWindow({
   // full-page browser mode the personal entry lives solely in the bottom-left return bar.
   const list = (
     <div className="flex flex-col pb-4">
+      {onServer && <div className="pt-0.5 pb-2 empty:hidden"><ServerPick onServer={onServer} /></div>}
       {hasTopGroup && (
         <Group first>
           {!hasFooterMe && (
@@ -767,6 +777,30 @@ type LinkRowEntry = {
   peer?: App;
   prefetch?: () => void;
 };
+
+/** The settings: this server's (SettingsView), or a linked one's in a frame over them, picked at the
+ *  list's top (serverswitch.tsx). */
+export function SettingsWindow(props: Omit<Parameters<typeof SettingsView>[0], "onServer">) {
+  const [far, setFar] = useState<{ node: string; tab?: SettingsTab } | null>(null);
+  // The page come back to, picked in the frame.
+  const [back, setBack] = useState<{ tab: SettingsTab; n: number } | null>(null);
+  const [was, setWas] = useState(props.tab);
+  if (props.tab !== was) {
+    setWas(props.tab);
+    setFar(null);
+    setBack(null);
+  }
+  const onServer = useCallback((node: string, tab?: SettingsTab) => {
+    setFar(node ? { node, ...(tab ? { tab } : {}) } : null);
+    if (!node && tab) setBack((b) => ({ tab, n: (b?.n ?? 0) + 1 }));
+  }, []);
+  return (
+    <>
+      <SettingsView key={back?.n ?? 0} {...props} tab={back?.tab ?? props.tab} onServer={onServer} />
+      {far && <ServerFrame node={far.node} tab={far.tab} onServer={onServer} onClose={props.onClose} />}
+    </>
+  );
+}
 
 /** A single-line settings sidebar row aligned with sidebar.tsx (30px height, 15px text-md, 18px icon). */
 function NavRow({
@@ -1940,6 +1974,7 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
                 <button
                   key={ch.id}
                   type="button"
+                  disabled={FAR}
                   onClick={() => go({ name: "chat", id: ch.id })}
                   className="g-press flex h-6 max-w-44 items-center gap-1 rounded-md px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
                 >
@@ -2409,7 +2444,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         <Field label={t("role.colour")}>
           <ColorDots value={color || undefined} onChange={setColor} />
         </Field>
-        {me && (
+        {me && !FAR && (
           <Field label={t("actors.creatorLabel")}>
             <span className="flex items-center gap-1.5 text-sm text-ink-2">
               <Avatar src={me.avatar} name={me.name} size={18} pattern={me.id} />
@@ -3628,7 +3663,7 @@ export function ComputerDetail({ a }: { a: App }) {
           </>
         )}
       </Block>
-      <TermRows computer={a.id} may={mayShell(a, me)} />
+      {!FAR && <TermRows computer={a.id} may={mayShell(a, me)} />}
       {/* Who may use it: the one roster (machineroster.tsx), this Iridium's or the computer's own. */}
       {(a.host ? !!me?.admin : !!m) && (
         <Block title={t("link.whoUses")}>

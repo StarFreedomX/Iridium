@@ -38,7 +38,8 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// Another's: who manages only (the gate checks, by Config.Manager).
 	// A computer's or Bot's: its owner's too (owncomputer.go).
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/profile", func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !s.manager(c) && (s.ownComputer(c, r.PathValue("id")) || s.ownBot(c, r.PathValue("id"))) {
+		// A Link's Member at the settings: the gate, by its own logins alone, does not know it.
+		if c := callerOf(r); c.member || !s.manager(c) && (s.ownComputer(c, r.PathValue("id")) || s.ownBot(c, r.PathValue("id"))) {
 			s.gate().ServeProfileOf(w, r, r.PathValue("id"))
 			return
 		}
@@ -50,8 +51,14 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// The list is public (draft 二「消息」); what manages them only to one that manages (apps).
 	mux.HandleFunc("GET /v1/internal/apps", s.apps)
 	mux.HandleFunc("GET /v1/internal/nodes", s.nodes)
-	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet)                // linknode.go
-	mux.HandleFunc("GET /v1/internal/nodes/{node}/logins", s.nodeLogins)                   // linkaccess.go
+	mux.HandleFunc("GET /v1/internal/nodes/{node}/avatar", s.nodeAvatarGet) // linknode.go
+	mux.HandleFunc("GET /v1/internal/nodes/{node}/logins", s.nodeLogins)    // linkaccess.go
+	// nodesettings.go
+	mux.HandleFunc("GET /v1/internal/nodes/{node}/settings/{path...}", s.nodeSettings)
+	mux.HandleFunc("POST /v1/internal/nodes/{node}/settings/{path...}", s.nodeSettings)
+	mux.HandleFunc("PUT /v1/internal/nodes/{node}/settings/{path...}", s.nodeSettings)
+	mux.HandleFunc("PATCH /v1/internal/nodes/{node}/settings/{path...}", s.nodeSettings)
+	mux.HandleFunc("DELETE /v1/internal/nodes/{node}/settings/{path...}", s.nodeSettings)
 	mux.HandleFunc("POST /v1/internal/nodes/{node}/guilds/{guild}/decline", s.nodeDecline) // linknode.go
 	s.passkeyRoutes(mux)
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.ownsApp("id"), s.revoke))
@@ -255,7 +262,7 @@ func (s *Server) localPanel(c caller) bool { return c.Host() && s.panel(c) }
 
 // publicAdmin: c is the host's Master or an Admin[Bash], an agent of a turn of one's too (reading).
 func (s *Server) publicAdmin(c caller) bool {
-	a := s.can(c.Identity, store.Host)
+	a := s.canHost(c)
 	return a.Admin && a.Bash
 }
 
@@ -336,7 +343,7 @@ var errAdminBashOnly = &access.Denied{Need: access.NeedBash}
 // adminBash: c has host Admin[Bash] in person (inPerson): the Master, the local host, or one
 // granted it, or an agent in a turn of theirs.
 func (s *Server) adminBash(c caller) bool {
-	a := s.can(c.Identity, store.Host)
+	a := s.canHost(c)
 	return s.inPerson(c) && a.Admin && a.Bash
 }
 
@@ -972,7 +979,10 @@ func (s *Server) joined(j webapp.Joined) {
 
 // pairerOf is the login of this node a person allowing a pairing is on (an owner is kept by its
 // login: gate.SetOwner), "" for any other caller.
-func pairerOf(c caller) string {
+func (s *Server) pairerOf(c caller) string {
+	if c.member {
+		return s.loginFor(c)
+	}
 	if c.Web() && !c.byAgent() {
 		return c.Login
 	}
@@ -1072,7 +1082,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	case cf.Kind == api.NeedAppJoin:
 		// The TOKEN goes to the asker alone, by its request; the person never sees it.
 		var tok *api.Token
-		if tok, err = s.pairAllowed(cf, pairerOf(c)); err == nil {
+		if tok, err = s.pairAllowed(cf, s.pairerOf(c)); err == nil {
 			s.pairBacked(cf, a, tok.App.ID, s.ownName())
 			s.pairToken(id, tok.Token, tok.Login)
 			st.Name = tok.App.Name
