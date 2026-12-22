@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -167,7 +168,7 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	g.r.backs.close()
 	g.r.ledger = g.st
 	g.r.GrantEvent = func(string, string, string) string { return "granted" }
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	g.r.EndGrants = func(string, string, string, int64) {}
 	g.r.GrantCanResume = func(id, turn, grant, outcome string) bool {
 		return id == "a" && turn == "t1" && grant == "allowed"
@@ -247,12 +248,12 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 			g.r.backs.close()
 			g.r.ledger = g.st
 			var told []string
-			g.r.TermEvent = func(terminal, _ string) string {
-				told = append(told, terminal)
+			g.r.TermEvent = func(terminal, _ string, gone bool) string {
+				told = append(told, fmt.Sprintf("%s %v", terminal, gone))
 				return "ended"
 			}
 			g.r.ReturnResult = func(_ context.Context, _ string, result ContinuationResult) bool {
-				told = append(told, result.Terminal)
+				told = append(told, fmt.Sprintf("%s %v", result.Terminal, result.Outcome == terminalGone))
 				return true
 			}
 			state := map[string]TerminalState{}
@@ -273,7 +274,7 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 				state[id] = TerminalExited
 			}
 			g.r.quotaBack("agent")
-			clear(state) // their screens are kept for a while only
+			delete(state, "t-0002") // its screen is kept for a while only
 			g.r.TerminalRead("agent", "t-0001", 123)
 			g.r.TerminalRead("agent", "t-0002", 1) // an earlier terminal of that ID
 			if len(told) != 0 {
@@ -283,8 +284,8 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 			for range 3 {
 				g.r.quotaBack("agent")
 			}
-			if !slices.Equal(told, []string{"t-0002", "t-0003"}) || len(g.st.Backs()) != 0 {
-				t.Fatalf("told of %v, want those it had not read", told)
+			if !slices.Equal(told, []string{"t-0002 true", "t-0003 false"}) || len(g.st.Backs()) != 0 {
+				t.Fatalf("told of %v, want those it had not read, t-0002 with its screen gone", told)
 			}
 		})
 	}
@@ -295,7 +296,7 @@ func TestTerminalContinuationWaitAcrossRestart(t *testing.T) {
 	g.channel("room", 1, "agent")
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string {
+	g.r.TermEvent = func(string, string, bool) string {
 		t.Fatal("a terminal with no exit result woke the agent")
 		return ""
 	}
@@ -412,7 +413,7 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	state := TerminalExited
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return state }
 	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
@@ -423,7 +424,7 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	var attempts []ContinuationResult
 	g.r.ReturnResult = func(_ context.Context, link string, result ContinuationResult) bool {
 		if link != c.Ir || result.Session != c.Session || result.Input != c.Input || result.Terminal != "t-1234" ||
-			result.Kind != TerminalContinuation || result.Outcome != "exited" {
+			result.Kind != TerminalContinuation {
 			t.Fatalf("wrong completion: %s %+v", link, result)
 		}
 		attempts = append(attempts, result)
@@ -443,8 +444,8 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	}
 	g.r.WaitBacks()
 	g.r.quotaBack(c.Session)
-	if len(attempts) != 2 || attempts[0] != attempts[1] || len(g.st.Backs()) != 0 {
-		t.Fatal("the same completion should be delivered after the screen is gone")
+	if len(attempts) != 2 || attempts[0].ID != attempts[1].ID || attempts[0].Outcome != "exited" || attempts[1].Outcome != terminalGone || len(g.st.Backs()) != 0 {
+		t.Fatalf("the same completion should be delivered, said to be gone, after the screen is: %+v", attempts)
 	}
 }
 
@@ -514,7 +515,7 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalUnreachable }
 	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
 	g.rt.Watch(session.Notice{Kind: session.NoticeTurnStart, Session: c.Session, Turn: c.Turn})

@@ -362,6 +362,18 @@ func TestTerminalContinuationAcrossLink(t *testing.T) {
 			t.Fatalf("a command whose end was read is still waited for: %+v", screen)
 		}
 	}
+	// Nor has one the agent was told is no longer there, here or at A.
+	for _, gone := range []string{"t-gone", node + "/t-gone"} {
+		led, _ := b.s.st.SessionLedger(id)
+		led.Back = &ledger.Back{Terminal: gone, GrantOutcome: "exited", ResumeInput: session.NewInputID(), Channel: ch, Input: l.Back.Input, Turn: l.Back.Turn, Seq: l.Back.Seq, Next: led.Back}
+		if err := b.s.st.PutSessionLedger(id, led); err != nil {
+			t.Fatal(err)
+		}
+		b.want(422, agent, "GET", "/v1/internal/terms/"+url.PathEscape(gone)+"/screen?now", nil, nil)
+		if waitingTerm(b, id, gone) {
+			t.Fatalf("%s, said to be gone, is still waited for", gone)
+		}
+	}
 	if code := b.answer("web", api.CardAnswer{Card: ask.Card.ID, Option: session.OptionAllow}); code != 200 {
 		t.Fatalf("answering the agent's ask: %d", code)
 	}

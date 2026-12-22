@@ -80,7 +80,7 @@ Access on {{.Computer}} was granted. Continue your task in channel {{.Channel}}.
 Credential {{body .Name}} was stored on {{body .Host}}. Continue your task in channel {{body .Channel}}. Use the credential with ir run on that host.
 {{- end}}
 {{define "event-terminal-ended" -}}
-Command in {{.Terminal}} ended. Run ir sh {{.Terminal}} to read its output and continue your task in channel {{.Channel}}.
+Command in {{.Terminal}} ended{{if .Gone}}, but its output can no longer be read. Check what it did another way before running it again, then{{else}}. Run ir sh {{.Terminal}} to read its output and{{end}} continue your task in channel {{.Channel}}.
 {{- end}}
 {{define "event-quota" -}}
 Your quota is back; go on with the work you were doing in channel {{.}}.

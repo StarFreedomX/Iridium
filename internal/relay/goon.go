@@ -548,6 +548,7 @@ func (r *Relay) quotaBack(id string) {
 				r.retryBack(id)
 				return
 			}
+			b = r.screenGone(id, b)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			result := ContinuationResult{Session: id, Input: b.Input, ID: b.ResumeInput,
@@ -582,7 +583,7 @@ func (r *Relay) quotaBack(id string) {
 				ev := assemble.QuotaBack(name)
 				switch {
 				case b.Terminal != "":
-					ev = r.TermEvent(b.Terminal, name)
+					ev = r.TermEvent(b.Terminal, name, r.screenGone(id, b).GrantOutcome == terminalGone)
 				case b.Grant != "" && !b.Received && (b.ApprovalKind == "" || b.ApprovalKind == string(api.NeedComputerGrant)):
 					ev = r.GrantEvent(b.Computer, name, cmp.Or(b.GrantOutcome, "allowed"))
 				case b.Credential != "" && r.CredentialEvent != nil:
@@ -656,6 +657,15 @@ func (r *Relay) checkTerminals(id string) {
 			r.deferBack(id, b.ResumeInput, state == TerminalUnreachable)
 		}
 	}
+}
+
+// screenGone is b as its agent is told of it now: a command seen to end whose last screen has
+// gone since is told so, not to be read (terminalGone).
+func (r *Relay) screenGone(id string, b ledger.Back) ledger.Back {
+	if b.Terminal != "" && b.GrantOutcome == "exited" && !b.Received && r.CheckTerminal(id, b) == TerminalGone {
+		b.GrantOutcome = terminalGone
+	}
+	return b
 }
 
 // dropBack: the continuation of input is no more.

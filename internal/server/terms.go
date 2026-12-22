@@ -386,7 +386,17 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		if app, id, ok := s.remoteID(r.PathValue("id")); ok {
-			s.nodeTerm(w, r, app, id)
+			if c.session == "" {
+				s.nodeTerm(w, r, app, id)
+				return
+			}
+			buf := &bufWriter{h: make(http.Header)}
+			s.nodeTerm(buf, r, app, id)
+			var e api.Error
+			if json.Unmarshal(buf.b.Bytes(), &e) == nil && e.Code == fault.NoSuchTerminal.Code {
+				s.endRead(reader(c), api.TermScreen{Term: r.PathValue("id")})
+			}
+			buf.to(w)
 			return
 		}
 		if !s.termUser(c) && !s.agentHere(c, nil) {
@@ -396,6 +406,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 		t := s.terms.Get(r.PathValue("id"))
 		if t == nil || s.termsAt(c, t.Computer) != nil {
 			// One of a computer not the caller's is not there for it.
+			s.endRead(reader(c), api.TermScreen{Term: r.PathValue("id")})
 			refuse(w, fault.NoSuchTerminal, "no such terminal for this login. Check GET internal/me and GET internal/terms. A restart or expiry can remove the screen. Check the command result before repeating it")
 			return
 		}
@@ -667,7 +678,8 @@ func (s *Server) screenOf(t *term.Terminal, rd string, all bool) api.TermScreen 
 	return out
 }
 
-// endRead: reader rd was given out: an agent told of its command's end so is not woken for it.
+// endRead: reader rd was given out: an agent told of its command's end so is not woken for it; nor
+// one told that the terminal is no longer there (out its ID alone).
 func (s *Server) endRead(rd string, out api.TermScreen) {
 	if id, ok := strings.CutPrefix(rd, "session:"); ok && !out.Running && s.relay != nil {
 		s.relay.TerminalRead(id, out.Term, out.Started)

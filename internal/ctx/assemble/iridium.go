@@ -193,9 +193,10 @@ func CredentialSaved(name, host, channel string) string {
 	return prompts.Must("event-credential-saved", map[string]string{"Name": name, "Host": host, "Channel": channel})
 }
 
-// TerminalEnded is delivered when the agent's command terminal has exited.
-func TerminalEnded(terminal, channel string) string {
-	return prompts.Must("event-terminal-ended", map[string]string{"Terminal": terminal, "Channel": channel})
+// TerminalEnded is delivered when the agent's command terminal has exited. gone: its last screen
+// is no longer there to read.
+func TerminalEnded(terminal, channel string, gone bool) string {
+	return prompts.Must("event-terminal-ended", map[string]any{"Terminal": terminal, "Channel": channel, "Gone": gone})
 }
 
 // QuotaBack is the event of the agent's quota come back, its work in channel to go on with.

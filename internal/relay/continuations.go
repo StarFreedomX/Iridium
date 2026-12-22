@@ -14,6 +14,9 @@ const maxTaskResumes = 8
 
 const TerminalContinuation = "terminal"
 
+// terminalGone is the outcome of a command that ended ("exited") whose last screen is gone.
+const terminalGone = "gone"
+
 var continuationID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 // ContinuationResult is a receipt from the node running a session. The
@@ -36,7 +39,7 @@ func (c ContinuationResult) Valid() bool {
 		return false
 	}
 	if c.Kind == TerminalContinuation {
-		return term.IsID(c.Terminal) && (c.Outcome == "exited" || c.Outcome == "timed_out")
+		return term.IsID(c.Terminal) && (c.Outcome == "exited" || c.Outcome == terminalGone || c.Outcome == "timed_out")
 	}
 	if c.Terminal != "" {
 		return false
@@ -59,6 +62,17 @@ func taskRoot(l ledger.Session, input string) string {
 		}
 	}
 	return input
+}
+
+// Older is c for a peer that refuses it, from before terminalGone or Credential; false: nothing
+// in c is newer.
+func (c ContinuationResult) Older() (ContinuationResult, bool) {
+	was := c
+	c.Credential = ""
+	if c.Outcome == terminalGone {
+		c.Outcome = "exited"
+	}
+	return c, c != was
 }
 
 // AcceptContinuation uses only the local call metadata. The server must
