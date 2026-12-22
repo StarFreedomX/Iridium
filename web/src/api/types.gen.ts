@@ -786,6 +786,11 @@ export interface Send {
    * one: the agents its words name are given it.
    */
   quote?: number /* int64 */;
+  /**
+   * Choice: the number of the channel's message whose quick-action <button> was clicked
+   * (Satori's <choice of/>). Like Quote, it calls no one on its own.
+   */
+  choice?: number /* int64 */;
 }
 export interface SendReply {
   input: string; // the message's id (Claude: its uuid)
