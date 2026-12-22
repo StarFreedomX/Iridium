@@ -21,7 +21,7 @@ export const liveWaveHue = (nowMs = Date.now(), offsetSec = 0): number => waveHu
 
 // Keep the same phase across surfaces, but never invalidate inherited styles
 // across the entire document. Desktop chats have no wave surface or timer.
-const surfaces = new Set<HTMLElement>();
+const surfaces = new Set<HTMLElement | SVGElement>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let offTint: (() => void) | undefined;
 
@@ -40,22 +40,20 @@ function paint() {
 function visibility() {
   clearInterval(timer);
   if (document.hidden || !surfaces.size || tintNow() !== "wave") return;
-  // Anew: the surface just come has none yet.
-  lastHue = "";
   paint();
   timer = setInterval(paint, 300);
 }
 
-/** Attach the wave to the smallest container shared by its colored elements (a page is not one). */
-export function waveTint(surface: HTMLElement | null) {
+/** Attach the wave to the smallest container shared by its colored elements (a page is not one: each
+ *  step works out the style of all that is in it again). */
+export function waveTint(surface: HTMLElement | SVGElement | null) {
   if (!surface) return;
   surfaces.add(surface);
+  surface.style.setProperty("--wave-h", stepped());
   if (surfaces.size === 1) {
     document.addEventListener("visibilitychange", visibility);
     offTint = onTint(visibility);
     visibility();
-  } else {
-    surface.style.setProperty("--wave-h", stepped());
   }
   return () => {
     surfaces.delete(surface);
@@ -66,3 +64,7 @@ export function waveTint(surface: HTMLElement | null) {
     }
   };
 }
+
+/** One coloured mark in a large page (a [data-tint-surface], its hue still): the wave on it alone. No
+ *  colour transition on it: each step would start one, and the page be drawn every frame. */
+export const waveLeaf = { ref: waveTint, "data-tint-surface": "" };

@@ -38,13 +38,13 @@ import { rolesBoardAhead } from "./roles";
 import { openRoles, roleShown, showRole } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";
-import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
+import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, useUnder, type SettingsTab } from "./route";
 import { glideSheet, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
 import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
-import { useConfirms, useList } from "./store";
+import { setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
 import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
@@ -265,17 +265,9 @@ export function App() {
   useEffect(() => onAppTheme((v) => (setTheme(v), keepThemeHere(v))), []);
   // Drawn: the desktop app's cover over the page loading goes (irapp.ts painted).
   useEffect(painted, []);
-  const r = useRoute();
-  // Under the settings' dialog, the page open before it.
-  const [under, setUnder] = useState<Route>(over(r) ? { name: "home" } : r);
-  if (!over(r) && r !== under) setUnder(r);
+  // The page under the windows (route.ts useUnder): the settings opening draws nothing here again.
+  const under = useUnder();
   const open = under.name === "chat" ? under.id : null;
-  // The settings window keeps the row it showed while it goes (its route already left).
-  const tabWas = useRef<SettingsTab | undefined>(undefined);
-  if (r.name === "settings") tabWas.current = r.tab;
-  // The small panel from the me key (a computer's): put away as the window comes.
-  const [panel, setPanel] = useState(false);
-  if (panel && (r.name === "settings" || phone)) setPanel(false);
   const sheetIsOut = sheetOut;
   const below = phone && sheetIsOut ? sheetH : 0;
   const list = useList();
@@ -458,7 +450,7 @@ export function App() {
 
   // The me key: on a computer the small panel rising from it; a phone has none, the window at once
   // (kumo, 2026-12-07).
-  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
+  const me = <PanelKey phone={phone} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} />;
   const session = open ? list?.find((s) => s.id === open) : undefined;
   // The dock and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.
@@ -634,106 +626,6 @@ export function App() {
     </main>
   );
 
-  // The small panel: a dialog as wide as the me popover, right above its key at the sidebar's
-  // foot, rising out of it (the user, 2026-11-06). As the me popover is: no shade over the page,
-  // which stays live; a press outside puts it away, but one on its own key, which does that itself.
-  const settingsAt = useSettingsAt(panel);
-  // As tall as what is in it, up to that room (the user, 2026-11-08: no empty foot).
-  const [setsBox, setSetsBox] = useState<HTMLDivElement | null>(null);
-  const fit = useFit(setsBox, panel);
-  const room = settingsAt?.height;
-  const settingsStyle: CSSProperties | undefined = settingsAt && fit.h !== undefined && room !== undefined ? { ...settingsAt, height: `min(${fit.h}px, ${typeof room === "number" ? `${room}px` : room})` } : settingsAt;
-  // The usage: the file browser's own window over the page (kumo, 2026-11-25), in a portrait
-  // layout as tall as it is there. One height whatever is chosen in it, room enough, more scrolling
-  // within (kumo, 2026-11-25: never taller or shorter for a choice). Closed, the step that opened it
-  // is gone back.
-  const [usageEver, setUsageEver] = useState(false);
-  if (r.name === "usage" && !usageEver) setUsageEver(true);
-  const usageWindow = (
-    <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
-      <FileWindow keepMounted={phone && usageEver} className="@container">
-        <Suspense fallback={<Waiting />}>
-          <UsagePage />
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  );
-  // Desktop uses the full-pane 2-column Settings workspace; mobile uses the exact same shared
-  // bottom FileWindow as Usage / Terminal / Files so the chat stays live behind it while pages
-  // flip between the Settings overview list and details in place.
-  const [settingsEver, setSettingsEver] = useState(false);
-  if (r.name === "settings" && !settingsEver) setSettingsEver(true);
-  const [settingsRound, setSettingsRound] = useState(0);
-  const [wasSettings, setWasSettings] = useState(r.name === "settings");
-  if ((r.name === "settings") !== wasSettings) {
-    setWasSettings(r.name === "settings");
-    if (r.name === "settings") setSettingsRound((n) => n + 1);
-  }
-  const closeSettings = useCallback(() => {
-    if (route().name === "settings") stepBack();
-  }, []);
-  const settingsWindow = phone ? (
-    <Dialog.Root
-      open={r.name === "settings"}
-      onOpenChange={(o, d) => {
-        if (o) return;
-        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
-        if (route().name === "settings") stepBack();
-      }}
-      onOpenChangeComplete={(o) => {
-        if (!o && route().name !== "settings") showRole("");
-      }}
-    >
-      <FileWindow keepMounted={settingsEver} className="@container">
-        <Suspense fallback={<Waiting />}>
-          <SettingsWindow key={settingsRound} tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} onClose={closeSettings} />
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  ) : (
-    <SettingsSurface
-      open={r.name === "settings"}
-      tab={r.name === "settings" ? r.tab : tabWas.current}
-      theme={theme}
-      setTheme={setThemeKept}
-      onClose={closeSettings}
-    />
-  );
-  const linkCode = r.name === "link" ? r.code : "";
-  const linkConfirm = useQuery({
-    queryKey: ["linkConfirm", linkCode] as const,
-    queryFn: () => api.linkConfirm(linkCode),
-    enabled: !!linkCode,
-    retry: false,
-    staleTime: 0,
-  });
-  const linkAgents = useQuery({ ...agentsQ, enabled: r.name === "link" });
-  useEffect(() => {
-    if (r.name === "link") void LinkConfirmDialog.load().catch(() => {});
-  }, [r.name]);
-  const linkNeedsAgents = !!linkConfirm.data?.admin && !!linkConfirm.data?.back;
-  const linkOpen =
-    r.name === "link" &&
-    (!linkCode || linkConfirm.isError || (linkConfirm.isSuccess && (!linkNeedsAgents || linkAgents.dataUpdatedAt > 0 || linkAgents.isError)));
-  const closeLinkConfirm = () => {
-    if (route().name === "link") go(over(under) ? { name: "home" } : under, true);
-  };
-  const linkConfirmWindow = (
-    <Dialog.Root open={linkOpen} onOpenChange={(o) => !o && closeLinkConfirm()}>
-      <FileWindow size="fit" className="min-[520px]:[--win-w:calc(520px*var(--s))]">
-        <Suspense fallback={<Waiting />}>
-          {r.name === "link" && (
-            <LinkConfirmDialog
-              code={linkCode}
-              request={linkConfirm.data}
-              error={linkConfirm.error}
-              onClose={closeLinkConfirm}
-            />
-          )}
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  );
   const canCreateGroup = full || (!!meNow?.login && machines.some((m) => m.owner?.id === meNow.login));
   const newGroupWindow = phone && canCreateGroup && (
     <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
@@ -752,36 +644,6 @@ export function App() {
       </FileWindow>
     </Dialog.Root>
   );
-  const settings = !phone && (
-    <Dialog.Root
-      open={panel}
-      modal={false}
-      onOpenChange={(o, d) => {
-        if (o) return;
-        const e = d.event as (Event & { relatedTarget?: EventTarget | null }) | undefined;
-        const key = (x?: EventTarget | null) => !!(x as Element | null)?.closest?.("[data-settings-key]");
-        if ((d.reason === "outside-press" || d.reason === "focus-out") && (key(e?.target) || key(e?.relatedTarget))) return d.cancel();
-        setPanel(false);
-      }}
-    >
-      <DialogPortal>
-        <Dialog.Popup
-          ref={setSetsBox}
-          data-settings-dialog
-          aria-label={t("nav.me")}
-          style={settingsStyle}
-          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(288px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
-        >
-          <Suspense fallback={<Waiting />}>
-            <div className="h-full">
-              <SettingsPanel theme={theme} setTheme={setThemeKept} done={() => setPanel(false)} />
-            </div>
-          </Suspense>
-        </Dialog.Popup>
-      </DialogPortal>
-    </Dialog.Root>
-  );
-
   return (
     <Toast.Provider toastManager={toasts}>
       <Tooltip.Provider delay={450} closeDelay={60}>
@@ -824,12 +686,12 @@ export function App() {
             </Sheet>
           )}
         </div>
-        {settings}
+        {!phone && <PanelWindow theme={theme} setTheme={setThemeKept} />}
         {filesWindow}
-        {usageWindow}
-        {settingsWindow}
+        <UsageWindow phone={phone} />
+        <SettingsHost phone={phone} theme={theme} setTheme={setThemeKept} />
         {newGroupWindow}
-        {linkConfirmWindow}
+        <LinkConfirmWindow />
         <ProcsMount />
         <MobileCapsule
           under={under}
@@ -879,6 +741,174 @@ function UpgradePage() {
         {t("top.updating")}
       </p>
     </div>
+  );
+}
+
+type ThemeProps = { theme: ThemePref; setTheme: (v: ThemePref) => void };
+
+// The windows over the page, each reading the route itself: one opened or closed in the app's own
+// draw drew the sidebar and the chat under it again, whole, several times a press.
+
+/** Whether the small panel from the me key (a computer's) is out (store.ts, in memory). */
+const usePanel = () => !!useCarried<boolean>("panel", true);
+const showPanel = (on: boolean) => setCarried("panel", on || null);
+
+/** The me key: on a computer the small panel rises from it; a phone's opens the settings. */
+function PanelKey({ phone, ...rest }: { phone: boolean; dot: boolean; code: () => void }) {
+  const open = usePanel();
+  return <MeKey {...rest} open={open} onOpen={phone ? () => openSettings() : () => showPanel(!open)} settings={phone ? undefined : () => openSettings()} />;
+}
+
+/** The small panel: put away as the settings come. */
+function PanelWindow({ theme, setTheme }: ThemeProps) {
+  const inSettings = useRoute().name === "settings";
+  const open = usePanel() && !inSettings;
+  useEffect(() => void (inSettings && showPanel(false)), [inSettings]);
+  useEffect(() => () => showPanel(false), []);
+  // A dialog as wide as the me popover, right above its key at the sidebar's
+  // foot, rising out of it (the user, 2026-11-06). As the me popover is: no shade over the page,
+  // which stays live; a press outside puts it away, but one on its own key, which does that itself.
+  const settingsAt = useSettingsAt(open);
+  // As tall as what is in it, up to that room (the user, 2026-11-08: no empty foot).
+  const [setsBox, setSetsBox] = useState<HTMLDivElement | null>(null);
+  const fit = useFit(setsBox, open);
+  const room = settingsAt?.height;
+  const settingsStyle: CSSProperties | undefined = settingsAt && fit.h !== undefined && room !== undefined ? { ...settingsAt, height: `min(${fit.h}px, ${typeof room === "number" ? `${room}px` : room})` } : settingsAt;
+  return (
+    <Dialog.Root
+      open={open}
+      modal={false}
+      onOpenChange={(o, d) => {
+        if (o) return;
+        const e = d.event as (Event & { relatedTarget?: EventTarget | null }) | undefined;
+        const key = (x?: EventTarget | null) => !!(x as Element | null)?.closest?.("[data-settings-key]");
+        if ((d.reason === "outside-press" || d.reason === "focus-out") && (key(e?.target) || key(e?.relatedTarget))) return d.cancel();
+        showPanel(false);
+      }}
+    >
+      <DialogPortal>
+        <Dialog.Popup
+          ref={setSetsBox}
+          data-settings-dialog
+          aria-label={t("nav.me")}
+          style={settingsStyle}
+          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(288px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
+        >
+          <Suspense fallback={<Waiting />}>
+            <div className="h-full">
+              <SettingsPanel theme={theme} setTheme={setTheme} done={() => showPanel(false)} />
+            </div>
+          </Suspense>
+        </Dialog.Popup>
+      </DialogPortal>
+    </Dialog.Root>
+  );
+}
+
+function UsageWindow({ phone }: { phone: boolean }) {
+  const r = useRoute();
+  // The usage: the file browser's own window over the page (kumo, 2026-11-25), in a portrait
+  // layout as tall as it is there. One height whatever is chosen in it, room enough, more scrolling
+  // within (kumo, 2026-11-25: never taller or shorter for a choice). Closed, the step that opened it
+  // is gone back.
+  const [usageEver, setUsageEver] = useState(false);
+  if (r.name === "usage" && !usageEver) setUsageEver(true);
+  return (
+    <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
+      <FileWindow keepMounted={phone && usageEver} className="@container">
+        <Suspense fallback={<Waiting />}>
+          <UsagePage />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
+}
+
+function SettingsHost({ phone, theme, setTheme }: { phone: boolean } & ThemeProps) {
+  const r = useRoute();
+  // It keeps the row it showed while it goes (its route already left).
+  const tabWas = useRef<SettingsTab | undefined>(undefined);
+  if (r.name === "settings") tabWas.current = r.tab;
+  // Desktop uses the full-pane 2-column Settings workspace; mobile uses the exact same shared
+  // bottom FileWindow as Usage / Terminal / Files so the chat stays live behind it while pages
+  // flip between the Settings overview list and details in place.
+  const [settingsEver, setSettingsEver] = useState(false);
+  if (r.name === "settings" && !settingsEver) setSettingsEver(true);
+  const [settingsRound, setSettingsRound] = useState(0);
+  const [wasSettings, setWasSettings] = useState(r.name === "settings");
+  if ((r.name === "settings") !== wasSettings) {
+    setWasSettings(r.name === "settings");
+    if (r.name === "settings") setSettingsRound((n) => n + 1);
+  }
+  const closeSettings = useCallback(() => {
+    if (route().name === "settings") stepBack();
+  }, []);
+  return phone ? (
+    <Dialog.Root
+      open={r.name === "settings"}
+      onOpenChange={(o, d) => {
+        if (o) return;
+        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
+        if (route().name === "settings") stepBack();
+      }}
+      onOpenChangeComplete={(o) => {
+        if (!o && route().name !== "settings") showRole("");
+      }}
+    >
+      <FileWindow keepMounted={settingsEver} className="@container">
+        <Suspense fallback={<Waiting />}>
+          <SettingsWindow key={settingsRound} tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setTheme} onClose={closeSettings} />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  ) : (
+    <SettingsSurface
+      open={r.name === "settings"}
+      tab={r.name === "settings" ? r.tab : tabWas.current}
+      theme={theme}
+      setTheme={setTheme}
+      onClose={closeSettings}
+    />
+  );
+}
+
+function LinkConfirmWindow() {
+  const r = useRoute();
+  const under = useUnder();
+  const linkCode = r.name === "link" ? r.code : "";
+  const linkConfirm = useQuery({
+    queryKey: ["linkConfirm", linkCode] as const,
+    queryFn: () => api.linkConfirm(linkCode),
+    enabled: !!linkCode,
+    retry: false,
+    staleTime: 0,
+  });
+  const linkAgents = useQuery({ ...agentsQ, enabled: r.name === "link" });
+  useEffect(() => {
+    if (r.name === "link") void LinkConfirmDialog.load().catch(() => {});
+  }, [r.name]);
+  const linkNeedsAgents = !!linkConfirm.data?.admin && !!linkConfirm.data?.back;
+  const linkOpen =
+    r.name === "link" &&
+    (!linkCode || linkConfirm.isError || (linkConfirm.isSuccess && (!linkNeedsAgents || linkAgents.dataUpdatedAt > 0 || linkAgents.isError)));
+  const closeLinkConfirm = () => {
+    if (route().name === "link") go(over(under) ? { name: "home" } : under, true);
+  };
+  return (
+    <Dialog.Root open={linkOpen} onOpenChange={(o) => !o && closeLinkConfirm()}>
+      <FileWindow size="fit" className="min-[520px]:[--win-w:calc(520px*var(--s))]">
+        <Suspense fallback={<Waiting />}>
+          {r.name === "link" && (
+            <LinkConfirmDialog
+              code={linkCode}
+              request={linkConfirm.data}
+              error={linkConfirm.error}
+              onClose={closeLinkConfirm}
+            />
+          )}
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
   );
 }
 

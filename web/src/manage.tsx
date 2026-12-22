@@ -94,7 +94,7 @@ import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { setCUScreenAuto, useCUScreenAuto } from "./chat/channel/custream";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { oldText } from "./nodebadge";
-import { waveTint } from "./wavehue";
+import { waveLeaf } from "./wavehue";
 import { orderByLink, placeLink, saveLinkOrder } from "./linkorder";
 import { useFar, useServer } from "./at";
 import { isServerReady, serverAhead, ServerScope } from "./server";
@@ -446,7 +446,7 @@ export function SettingsView({
   };
 
   const icon = (I: LucideIcon, active: boolean, size = 16) => (
-    <I size={size} strokeWidth={1.75} className={cn("shrink-0 transition-colors", active ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
+    <I {...(active ? waveLeaf : {})} size={size} strokeWidth={1.75} className={cn("shrink-0", active ? "g-tint-accent" : "text-ink-2 transition-colors group-hover:text-ink")} />
   );
 
   const servers = useServers();
@@ -678,16 +678,16 @@ export function SettingsView({
       {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
-          <div ref={waveTint} data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
+          <div data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
             <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
               <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 pr-2.5 pl-4">
                 <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
                 <IconKey
                   label={t("guide.title")}
                   onClick={() => pick("guide")}
-                  className={cn("size-7.5 shrink-0", lit === "guide" ? "g-picked-in g-tint-accent" : "text-ink-2 hover:text-ink")}
+                  className={cn("size-7.5 shrink-0", lit === "guide" ? "g-picked-in" : "text-ink-2 hover:text-ink")}
                 >
-                  <BookOpen size={15} strokeWidth={1.75} />
+                  <BookOpen {...(lit === "guide" ? waveLeaf : {})} size={15} strokeWidth={1.75} className={lit === "guide" ? "g-tint-accent" : undefined} />
                 </IconKey>
               </div>
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-0.5">{list}</div>
@@ -732,7 +732,7 @@ export function SettingsView({
             </div>
           </div>
         ) : (
-          <div ref={waveTint} data-tint-surface="" className="grid min-h-0 flex-1 grid-cols-[256px_minmax(0,1fr)]">
+          <div data-tint-surface="" className="grid min-h-0 flex-1 grid-cols-[256px_minmax(0,1fr)]">
             <div className="no-bar flex min-h-0 flex-col overflow-y-auto border-r border-rail-edge bg-rail px-2 pt-3 [--row-bg:var(--rail)]">{list}</div>
             {pane}
           </div>
@@ -740,7 +740,6 @@ export function SettingsView({
       ) : at.length === 0 ? (
         <div
           key="list"
-          ref={waveTint}
           data-tint-surface=""
           data-settings-mobile=""
           data-dir={back ? "back" : undefined}
@@ -759,7 +758,7 @@ export function SettingsView({
           <div className="win-reach win-foot no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
         </div>
       ) : (
-        <div ref={waveTint} data-tint-surface="" data-settings-mobile="" className="flex min-h-0 flex-1 flex-col bg-paper">
+        <div data-tint-surface="" data-settings-mobile="" className="flex min-h-0 flex-1 flex-col bg-paper">
           {pane}
         </div>
       )}
