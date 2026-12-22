@@ -2167,7 +2167,6 @@ export const en: Dict = {
   "procs.tunnel": "Public tunnel",
   "procs.count": "{n} procs",
   "procs.restartRequired": "Restart needed",
-  "procs.dragToChat": "Drag to chat for AI takeover",
   "procs.dropToChat": "Drop to hand \"{name}\" to this chat",
   "procs.sendToChat": "Hand to chat",
   "procs.sentToChat": "Added to handover bar",
