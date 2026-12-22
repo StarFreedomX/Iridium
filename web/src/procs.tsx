@@ -555,7 +555,7 @@ export default function ProcsWindow() {
               {visibleProcs.length === 0 ? (
                 <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
               ) : phone ? (
-                <div className="divide-y divide-edge">
+                <div>
                   {visibleProcs.map((p) => (
                     <ProcCompactRow
                       key={p.id}
@@ -627,7 +627,7 @@ function ProcCompactRow({
           : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
 
   return (
-    <div className="flex items-center gap-2.5 bg-paper px-3.5 py-2.5">
+    <div className="flex items-center gap-2.5 border-b border-edge bg-paper px-3.5 py-2.5 last:border-b-0">
       <button
         type="button"
         onClick={onInspect}

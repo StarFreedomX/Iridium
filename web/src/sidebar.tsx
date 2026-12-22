@@ -2299,7 +2299,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
   const slot = (when || lastBusy.current) && (
     <span className="g-swap items-center" data-on={busy ? "" : undefined}>
       {when || <span />}
-      <span className="grid justify-self-end">{lastBusy.current && <Lamp status={lastBusy.current} />}</span>
+      <span className="g-swap-on grid justify-self-end">{lastBusy.current && <Lamp status={lastBusy.current} />}</span>
     </span>
   );
   // At another machine, out of its group (in 归档, in 未归类): a cloud on

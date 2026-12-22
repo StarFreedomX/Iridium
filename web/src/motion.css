@@ -378,8 +378,10 @@
   animation: none;
 }
 
-/* --- swap: the first child shown, or with data-on the last; both stay drawn, one fading and
-   shrinking a little as the other grows in, so nothing is cut. --- */
+/* --- swap: the first child shown, or with data-on the other (.g-swap-on); both stay drawn, one
+   fading and shrinking a little as the other grows in, so nothing is cut. The other by its class,
+   not :last-child: that alone after the > is asked of every element there is, and the whole page is
+   then styled again as anything leaves #root (test/restyle.test.ts). --- */
 .g-swap {
   display: grid;
 }
@@ -389,12 +391,12 @@
     opacity var(--dur-2) var(--ease-out),
     transform var(--dur-2) var(--ease-spring);
 }
-.g-swap > :last-child,
-.g-swap[data-on] > :first-child {
+.g-swap > .g-swap-on,
+.g-swap[data-on] > * {
   opacity: 0;
   transform: scale(0.75);
 }
-.g-swap[data-on] > :last-child {
+.g-swap[data-on] > .g-swap-on {
   opacity: 1;
   transform: none;
 }
