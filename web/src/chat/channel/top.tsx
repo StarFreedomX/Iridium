@@ -49,8 +49,18 @@ import { PersonCard, PersonItems, usePersonActs } from "./person";
 
 const HEAD = "truncate px-2.5 pt-2 pb-0.5 text-xs text-ink-3 select-none first:pt-1";
 
+/** A row's name and its node's chip right after it (kumo, 2026-12-22); the room left is after both. */
+function RowName({ chip, children }: { chip?: ReactNode; children: ReactNode }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+      {typeof children === "string" ? <span className="min-w-0 truncate">{children}</span> : children}
+      {chip}
+    </span>
+  );
+}
+
 /** bare: no mark at the row's end (the + panel's rows: kumo, 2026-11-25). */
-function Sub({ icon, label, name, lead, now, trail, i, bare, children }: { icon: ReactNode; label: string; name?: ReactNode; lead?: ReactNode; now?: string; trail?: ReactNode; i: number; bare?: boolean; children: ReactNode }) {
+function Sub({ icon, label, name, lead, now, chip, i, bare, children }: { icon: ReactNode; label: string; name?: ReactNode; lead?: ReactNode; now?: string; chip?: ReactNode; i: number; bare?: boolean; children: ReactNode }) {
   return (
     <Deeper
       row={
@@ -58,8 +68,7 @@ function Sub({ icon, label, name, lead, now, trail, i, bare, children }: { icon:
           <span className="text-ink-2">{icon}</span>
           {lead}
           {/* name: the label as drawn (an agent's under its colour's stroke). */}
-          {name ? <span className="flex min-w-0 flex-1">{name}</span> : <span className="min-w-0 flex-1 truncate">{label}</span>}
-          {trail}
+          <RowName chip={chip}>{name ?? label}</RowName>
           {now && <span className="max-w-36 truncate text-xs text-ink-3">{now}</span>}
         </>
       }
@@ -84,12 +93,11 @@ function PersonSub({ of, name, face, call }: { of?: Placed; name: string; face: 
     return (
       <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
         <span className="grid">{face}</span>
-        <span className="min-w-0 flex-1 truncate">{shown}</span>
-        <NodeChip node={node} />
+        <RowName chip={<NodeChip node={node} compact />}>{shown}</RowName>
       </div>
     );
   return (
-    <Sub icon={face} label={shown} trail={<NodeChip node={node} />} i={0}>
+    <Sub icon={face} label={shown} chip={<NodeChip node={node} compact />} i={0}>
       <PersonItems name={name} call={call} />
     </Sub>
   );
@@ -379,8 +387,7 @@ function MemberList({ id, intend, viewers, joinedBots, ask, script, inviteFirst,
       row={
         <span className={cn("flex min-w-0 flex-1 items-center gap-2.5", !b.online && "opacity-50 grayscale")}>
           <MemberFace member={b.member} name={b.name} avatar={b.avatar} node={b.node} size={16} />
-          <span className="min-w-0 flex-1 truncate">{b.name}</span>
-          <NodeChipOf of={b.node ? { member: b.member, node: b.node } : b.member} />
+          <RowName chip={<NodeChipOf of={b.node ? { member: b.member, node: b.node } : b.member} compact />}>{b.name}</RowName>
           <span className="shrink-0 text-xs text-ink-3">{b.online ? t("bot.online") : t("bot.offline")}</span>
         </span>
       }
@@ -497,12 +504,11 @@ function AgentSub({ id, a, may, call, record, ask, done }: { id: string; a: Agen
       <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
         <span className="grid">{icon}</span>
         {lead}
-        <span className="flex min-w-0 flex-1">{name}</span>
-        <NodeChip node={node} />
+        <RowName chip={<NodeChip node={node} compact />}>{name}</RowName>
       </div>
     );
   return (
-    <Sub icon={icon} lead={lead} label={label} name={name} trail={<NodeChip node={node} />} i={0}>
+    <Sub icon={icon} lead={lead} label={label} name={name} chip={<NodeChip node={node} compact />} i={0}>
       <MemberItems channel={id} a={a} may={may} call={call} record={record} ask={(kind) => ask({ kind, a })} done={done} />
     </Sub>
   );
