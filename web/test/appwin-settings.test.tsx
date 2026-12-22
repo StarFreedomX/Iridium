@@ -145,6 +145,19 @@ describe("应用设置", () => {
     await p.close();
   });
 
+  test("a roster still to come says so, not that nobody has access; it fills as it comes", async () => {
+    const whole = roster();
+    const early = { ...whole, places: whole.places!.map((x) => ({ ...x, hasPc: false, editPc: false, waiting: true, members: [{ who: "b/ann", name: "Ann" }] })) };
+    const p = await open({ console: sample(), roster: early, focusServer: "https://beta.example" });
+    const main = p.host.querySelector("main")!;
+    expect(main.textContent).toContain("连接中");
+    expect(main.textContent).not.toContain("无权限");
+    await act(async () => tell({ roster: whole }));
+    expect(main.textContent).not.toContain("连接中");
+    expect(p.host.querySelector('[data-member="b/ann"]')?.textContent).toContain("无权限");
+    await p.close();
+  });
+
   test("over a Link, one member's rights changed: everyone's row goes, each of the others keeps it", async () => {
     const p = await open({ console: sample({ mod: { ...sample().mod, agent: { on: true } } }), roster: roster(true), focusServer: "https://beta.example" });
     const ann = p.host.querySelector<HTMLElement>('[data-member="b/ann"]')!;

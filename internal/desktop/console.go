@@ -162,6 +162,7 @@ type consoleMem struct {
 	rosterSeq   int
 	asks        []rosterAsk // rows waiting to be written, in order
 	granting    bool        // one of them is
+	rereading   bool        // rosterReread's read goes on
 	node        nodeState
 	noticeText  string
 	noticeUntil time.Time
@@ -199,6 +200,11 @@ func deriveShellSummary(c Config) (execOn, allRoots bool, roots []string) {
 		}
 	}
 	return execOn, allRoots, roots
+}
+
+// joined: this computer is connected to the Iridium at address.
+func (r Record) joined(address string) bool {
+	return r.Links[address].Up || strings.HasPrefix(r.Joins[address], "已连接") || strings.HasPrefix(r.Joins[address], "可访问")
 }
 
 // consoleState builds the current ConsoleState for #console (pre-injected on open and pushed on updates).
@@ -251,7 +257,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			continue
 		}
 		link := rec.Links[s.URL]
-		online := link.Up || strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
+		online := rec.joined(s.URL)
 		rtt := int(link.RTT)
 		if !online {
 			rtt = 0

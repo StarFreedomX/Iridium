@@ -230,6 +230,7 @@ const EN: Record<string, string> = {
   添加成员: "Add member",
   读取失败: "Can't read",
   未连接: "Not connected",
+  连接中: "Connecting",
 };
 
 type Lang = "zh" | "en";

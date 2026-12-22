@@ -131,6 +131,8 @@ export type RosterPlace = {
   hasPc?: boolean;
   hasNode?: boolean;
   invite?: boolean;
+  /** Not joined or linked yet: a roster is still to come. */
+  waiting?: boolean;
   error?: string;
   members: RosterMember[];
 };

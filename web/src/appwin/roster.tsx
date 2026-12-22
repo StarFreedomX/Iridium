@@ -118,7 +118,7 @@ function Member({ p, m, mods, groups, grant }: { p: RosterPlace; m: RosterMember
   const summary = node ? (
     <Summary row={m.master ? { ...HOST_DEFAULT, all: true } : (row ?? (here ? HOST_DEFAULT : EMPTY_LINK_DEFAULT))} kinds={AGENTS} groups={groups.length} lead={lead || undefined} />
   ) : (
-    <span className="flex h-[18px] items-center text-[11.5px] text-ink-3">{lead || w("无权限")}</span>
+    <span className="flex h-[18px] items-center text-[11.5px] text-ink-3">{lead || (p.hasPc && !p.waiting && w("无权限"))}</span>
   );
   const bound = m.bound ?? [];
   return (
@@ -176,7 +176,7 @@ function PlaceCard({ p, peer, st, groups, grant, open }: { p: RosterPlace | unde
             {peer ? <ServerCorner srv={{ title: peer.name, ...(peer.face ? { face: peer.face } : {}) }} size={36} /> : <span className="g-disc grid size-9 shrink-0 place-items-center rounded-full text-ink-2"><Laptop size={18} /></span>}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-sm leading-5 font-medium">{peer ? w("来自 {name} 的成员", { name }) : name}</span>
-              <span className={cn("h-[18px] truncate text-[11.5px] text-ink-3", p?.error && "text-err")}>{p ? (p.error ? w(p.error) : w("{n} 个", { n: members.length })) : ""}</span>
+              <span className={cn("h-[18px] truncate text-[11.5px] text-ink-3", p?.error && "text-err")}>{p ? (p.error ? w(p.error) : p.waiting ? w("连接中") : w("{n} 个", { n: members.length })) : ""}</span>
             </span>
             {peer && <Lamp tone={peer.online ? "on" : "off"} />}
           </>

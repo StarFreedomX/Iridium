@@ -121,6 +121,22 @@ func apiRequest(ctx context.Context, hc *http.Client, method, base, path string,
 	return nil
 }
 
+// readDesktopLinks are the automatic Links by address, as the runtime wrote them; no file: none.
+func readDesktopLinks(path string) (map[string]desktopLink, error) {
+	managed := map[string]desktopLink{}
+	data, err := readAppFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return managed, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if json.Unmarshal(data, &managed) != nil || managed == nil {
+		return nil, errors.New("invalid desktop Link record")
+	}
+	return managed, nil
+}
+
 func syncPeerLinks(ctx context.Context, cfgPath string, c Config, logf func(string, ...any)) error {
 	if c.effectiveServerMode() == "off" {
 		return nil
@@ -130,13 +146,8 @@ func syncPeerLinks(ctx context.Context, cfgPath string, c Config, logf func(stri
 		return err
 	}
 	path := filepath.Join(cfg.StatePath(), "desktop-links.json")
-	managed := map[string]desktopLink{}
-	data, err := readAppFile(path)
-	if err == nil {
-		if err = json.Unmarshal(data, &managed); err != nil || managed == nil {
-			return errors.New("invalid desktop Link record")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	managed, err := readDesktopLinks(path)
+	if err != nil {
 		return err
 	}
 	if len(managed) == 0 && !slices.ContainsFunc(c.Servers, c.offersAgents) {
@@ -495,6 +506,7 @@ func (u *ui) loopConsoleTelemetry(ctx context.Context) {
 					u.pushConsole(p, c)
 				}
 			}
+			u.rosterReread()
 		}
 	}
 }

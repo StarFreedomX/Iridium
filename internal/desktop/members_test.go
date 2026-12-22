@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
@@ -58,6 +59,7 @@ func TestRosterOfAnIridium(t *testing.T) {
 	const node = "bbbbbbbbbbbbbbbb"
 	rows := map[string]api.MachineMember{node + "/ann": {Who: node + "/ann", Bash: true}}
 	var sent []string
+	name := "" // this computer's there; "": not joined yet
 	mux := http.NewServeMux()
 	json200 := func(w http.ResponseWriter, v any) { json.NewEncoder(w).Encode(v) }
 	mux.HandleFunc("GET /v1/internal/me", func(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +71,7 @@ func TestRosterOfAnIridium(t *testing.T) {
 	})
 	mux.HandleFunc("GET /v1/internal/apps", func(w http.ResponseWriter, r *http.Request) {
 		json200(w, api.Apps{
-			Apps:   []api.App{{ID: "other", Name: "desk", Type: api.TypeComputer}, {ID: "pc", Name: "laptop", Type: api.TypeComputer}},
+			Apps:   []api.App{{ID: "other", Name: "desk", Type: api.TypeComputer}, {ID: "pc", Name: name, Type: api.TypeComputer}},
 			Logins: []api.Login{{App: node, ID: "ann", Name: "Ann", ApprovedAt: 1}, {App: node, ID: "kumo", Name: "kumo", ApprovedAt: 1, Master: true}, {App: node, ID: "late"}, {App: "elsewhere", ID: "x", ApprovedAt: 1}},
 		})
 	})
@@ -111,6 +113,26 @@ func TestRosterOfAnIridium(t *testing.T) {
 		}
 		return u.console.rosters[srv.URL]
 	}
+	// Read before the computer has joined: still to come, and read again by itself once it has.
+	if p := card(); !p.Waiting || p.HasPC || p.Error != "" || len(p.Members) != 2 {
+		t.Fatalf("not joined yet: %+v", p)
+	}
+	name = "laptop"
+	u.rosterReread()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		u.console.mu.Lock()
+		p, busy := u.console.rosters[srv.URL], u.console.rereading
+		u.console.mu.Unlock()
+		if !busy && p.HasPC && !p.Waiting {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("joined, not read again: %+v", p)
+		}
+	}
+	if u.rosterReread(); u.console.rereading {
+		t.Fatal("read again with nothing to come")
+	}
 	p := card()
 	if !p.HasPC || !p.EditPC || p.HasNode || len(p.Members) != 2 {
 		t.Fatalf("card: %+v", p)
@@ -138,6 +160,20 @@ func TestRosterOfAnIridium(t *testing.T) {
 	want := []string{node + `/ann {"bash":true,"icu":true}`, node + `/ann {"bash":true,"icu":false}`, node + `/ann {"bash":true}`, node + "/ann gone"}
 	if got, _ := json.Marshal(sent); string(got) != func() string { b, _ := json.Marshal(want); return string(b) }() {
 		t.Fatalf("written: %s", got)
+	}
+	// There, and its page's login is not shown it.
+	name = "another"
+	if p := u.readPlace(t.Context(), c, c.Servers[0], nil, ownLinks{}, true); p.Waiting || p.Error != "读取失败" {
+		t.Fatalf("not shown: %+v", p)
+	}
+	// Link on: its roster comes with the Link, unless that was deleted here.
+	name = "laptop"
+	c.AgentOn, c.Servers[0].Link = true, true
+	if p := u.readPlace(t.Context(), c, c.Servers[0], nil, ownLinks{}, true); !p.Waiting || !p.HasPC {
+		t.Fatalf("not linked yet: %+v", p)
+	}
+	if p := u.readPlace(t.Context(), c, c.Servers[0], nil, ownLinks{gone: map[string]bool{srv.URL: true}}, true); p.Waiting || !p.HasPC {
+		t.Fatalf("its Link deleted: %+v", p)
 	}
 	cookie = ""
 	if p := card(); p.Error != "未登录" {
