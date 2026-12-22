@@ -285,7 +285,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   // Only the one looking on the right; everyone else, a letter too, on the left with the agents
   // (kumo, 2026-11-16; before, every sender was on the right).
   return (
-    <div ref={ref} {...row} data-mine={left ? undefined : ""} style={{ "--msg-face": `${size}px` } as CSSProperties} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
+    <div ref={ref} {...row} data-mine={left ? undefined : ""} style={{ "--msg-face": `${size}px` } as CSSProperties} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", !left && "flex-row-reverse")}>
       {bare ? (
         <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : card ? (
@@ -638,7 +638,7 @@ export const Assistant = memo(function Assistant({ b, session, draft, plainNicks
   const under = b.files?.filter((f) => !isLink(f) && !inside?.has(f.ref)) ?? [];
   // data-at: where a quote of it is gone to on a session's page (channel/jump.ts).
   return (
-    <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-6 phone:pr-0">
+    <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-[var(--words-pr,1.5rem)]">
       {draft ? (
         <Streamed text={text} live={draft.live} className="chat-body-text w-full" session={session} files={b.files ?? undefined} />
       ) : (

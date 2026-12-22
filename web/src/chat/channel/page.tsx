@@ -784,7 +784,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
         <CUScreenOverlay id={id} />
         <StageOverlay id={id} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
-          <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-3">
+          <div data-column className="chat-scope relative isolate chat-column mx-auto flex flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-5">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (

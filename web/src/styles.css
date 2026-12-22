@@ -61,8 +61,8 @@
   /* Single source of truth for the phone bottom dock, chat composer, Sheet, and FileWindow
      alignment: exact same horizontal edges, bottom clearance, height, and concentric radius so the
      bottom bar never changes width, height, or position across home, chat, sheet, and windows. */
-  --phone-dock-x: max(10px, env(safe-area-inset-left));
-  --phone-dock-r-x: max(10px, env(safe-area-inset-right));
+  --phone-dock-x: max(14px, env(safe-area-inset-left));
+  --phone-dock-r-x: max(14px, env(safe-area-inset-right));
   --phone-dock-bottom: max(14px, calc(env(safe-area-inset-bottom) + 6px));
   --phone-dock-h: 48px;
   --phone-dock-gap: 8px;
@@ -1623,6 +1623,25 @@ html[data-slicing="1"] * {
   }
 }
 
+/* A message beside its sender's face, on a computer (kumo, 2026-12-22): the words as far from the
+   composer's right edge as from its left (the face's column at the left was given back nothing at
+   the right, and what an agent said stood off centre). The column is wider than the composer by a
+   face at each side, so in a wide window the faces stand out in the margins. --msg-gutter: a face
+   and its gap. */
+.chat-column {
+  max-width: calc(var(--chat-w) + 56px * var(--s) + 20px);
+}
+.msg-row {
+  --msg-gutter: calc(var(--msg-face) + 10px);
+  --words-pr: 0px;
+}
+.msg-row:not([data-mine]) {
+  padding-right: var(--msg-gutter);
+}
+.msg-row[data-mine] {
+  padding-left: var(--msg-gutter);
+}
+
 /* A message in the phone's layout (kumo, 2026-12-22): its face on its name's line, its words under
    both, from one edge of the column to the other; beside them, as on a computer, the face took a
    column of its own from every line. .msg-row: the face first, then its column (its head, its
@@ -1631,6 +1650,12 @@ html[data-slicing="1"] * {
   .msg-row {
     position: relative;
     display: block;
+  }
+  .msg-row:not([data-mine]) {
+    padding-right: 0;
+  }
+  .msg-row[data-mine] {
+    padding-left: 24px;
   }
   .msg-row > :first-child:not(.msg-col) {
     position: absolute;

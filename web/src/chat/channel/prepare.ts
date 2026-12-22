@@ -77,8 +77,8 @@ export function usePrepareRows(open: string, column: { current: HTMLElement | nu
             batch.push([msg, body]);
           }
           if (batch.length) {
-            // MsgRow face, gap-2.5 and Assistant pr-6; none of them beside the words on a phone.
-            host.style.width = isPhone() ? `${width}px` : `calc(${width - Math.round(28 * layout.chat)}px - 8.5 * var(--spacing))`;
+            // The face and its gap at each side (styles.css .msg-row); neither on a phone.
+            host.style.width = isPhone() ? `${width}px` : `calc(${width - 2 * Math.round(28 * layout.chat)}px - 20px)`;
             host.replaceChildren(...batch.map(([, body]) => body));
             document.body.append(host);
             for (const [msg, body] of batch) measured.set(msg, { width, layout, height: body.getBoundingClientRect().height });
