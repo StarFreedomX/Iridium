@@ -4,7 +4,6 @@
 // Desktop App Settings have moved into the web Settings surface (web/src/appsettings.tsx).
 import {
   ArrowRight,
-  ChevronLeft,
   CircleArrowUp,
   Globe,
   LoaderCircle,
@@ -16,9 +15,10 @@ import {
 import { Menu } from "@base-ui/react/menu";
 import { type ReactNode, useEffect, useState } from "react";
 import { Choice } from "../choice";
+import { PlanetHead, PlanetPage, PlanetWords } from "../planet";
 import { cn, MENU_ITEM, IconKey, IrMark, SureKey, Tip, usePointAnchor, MenuPortal } from "../ui";
 import { ask, clipboardKeys, followTheme, onAnswer, whenReady } from "./bridge";
-import { useWords, w } from "./words";
+import { appLang, useWords, w } from "./words";
 import { Fold, useFolding } from "./fold";
 import { WinKeyPair } from "../winkey";
 import { busyAfter, ranOut, waitFor, type Stage } from "./busy";
@@ -188,51 +188,39 @@ export function Login({ initialView }: { initialView?: Part }) {
 
   return (
     <div className="h-full bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
-      <header
-        data-app-drag
-        className="fixed inset-x-0 top-0 z-10 flex h-12 items-center gap-1.5 bg-paper pr-2 pl-4 text-sm font-semibold tracking-tight"
-      >
-        {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
-        {part === "who" && <IrMark size={15} className="text-ink" />}
-        <span className="flex-1">{part === "who" ? "Iridium" : part === "add" ? w("添加服务器") : ""}</span>
-        {st && <UpdateKey st={st} />}
-        {winKeys()}
-      </header>
-      <main
-        className={cn(
-          "no-bar flex h-full flex-col items-center overflow-y-auto",
-          part === "who" && "justify-center",
-          part === "add" && "w-full",
+      <PlanetPage
+        zh={appLang() === "zh"}
+        bar={(dots) => (
+          <header data-app-drag className="fixed inset-x-0 top-0 z-10 flex h-12 items-center gap-2 pr-2 pl-4 text-[15px] font-semibold tracking-tight">
+            {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
+            <IrMark size={20} className="text-ink" />
+            <span className="flex-1">Iridium</span>
+            {dots}
+            {st && <UpdateKey st={st} />}
+            {winKeys()}
+          </header>
         )}
       >
         {st && part && (
           <Swap id={part}>
             {part === "add" ? (
-              <AddPage
-                st={st}
-                busy={busy}
-                note={note}
-                login={login}
-                back={st.servers.length === 0 ? () => go("who") : undefined}
-              />
+              <AddPage st={st} busy={busy} note={note} login={login} back={st.servers.length === 0 ? () => go("who") : undefined} />
             ) : (
-              <div className="flex w-[min(calc(420px*var(--s)),calc(100vw-24px))] flex-col py-16">
-                <FirstLaunch
-                  entering={busy === "local" || st.servers.some((s) => s.local && s.status === "启动中")}
-                  note={note}
-                  enter={() => {
-                    setBusy("local");
-                    setStage("asked");
-                    setNote(null);
-                    ask("ir:enter-local");
-                  }}
-                  more={() => go("add")}
-                />
-              </div>
+              <FirstLaunch
+                entering={busy === "local" || st.servers.some((s) => s.local && s.status === "启动中")}
+                note={note}
+                enter={() => {
+                  setBusy("local");
+                  setStage("asked");
+                  setNote(null);
+                  ask("ir:enter-local");
+                }}
+                more={() => go("add")}
+              />
             )}
           </Swap>
         )}
-      </main>
+      </PlanetPage>
     </div>
   );
 }
@@ -251,7 +239,7 @@ function Swap({ id, children }: { id: string; children: ReactNode }) {
     <div
       key={shown.id}
       className={cn(
-        "flex w-full flex-col items-center transition-opacity ease-(--ease-out)",
+        "w-full transition-opacity ease-(--ease-out)",
         out ? "opacity-0" : "g-fade opacity-100",
       )}
       style={{ transitionDuration: `${FADE}ms` }}
@@ -274,19 +262,16 @@ function FirstLaunch({
   more: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-6 py-4 text-center">
-      <div className="g-picked grid size-16 place-items-center rounded-2xl text-ink">
-        <IrMark size={30} />
-      </div>
-      <h1 className="m-0 text-[20px] font-semibold tracking-tight text-ink">Iridium</h1>
-      <Choice
-        no={{ children: w("连接已有服务器"), onClick: more, disabled: entering }}
-        go={{ children: w("打开本机"), onClick: enter, busy: entering }}
-      />
+    <>
+      <PlanetHead title={w("开始使用 Iridium")} />
+      <Choice go={{ children: w("打开本机"), onClick: enter, busy: entering }} />
+      <PlanetWords onClick={more} disabled={entering}>
+        {w("连接已有服务器")}
+      </PlanetWords>
       <Fold state={note && !note.server ? "in" : "out"}>
-        <p className={cn("m-0 text-center text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
+        <p className={cn("m-0 pt-2.5 text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
       </Fold>
-    </div>
+    </>
   );
 }
 
@@ -515,30 +500,19 @@ function AddPage({
   back?: () => void;
 }) {
   return (
-    <div className="flex min-h-full w-full flex-col items-center px-6 pt-12 pb-8">
-      <div className="flex h-[clamp(120px,30vh,260px)] w-full shrink-0 items-end justify-center pb-10">
-        <IrMark size={44} className="text-ink" />
+    <>
+      <PlanetHead title={w("添加服务器")} />
+      <AddField st={st} busy={busy} login={login} />
+      <Fold state={note && !note.server ? "in" : "out"}>
+        <p className={cn("m-0 pt-2.5 text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
+      </Fold>
+      <div className="-mx-2.5 mt-5 flex flex-col">
+        <UnauthServers st={st} busy={busy} note={note} login={login} />
       </div>
-      <div className="flex w-full max-w-115 flex-col">
-        <AddField st={st} busy={busy} login={login} />
-        <Fold state={note && !note.server ? "in" : "out"}>
-          <p className={cn("m-0 px-4 pt-2 text-center text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
-        </Fold>
-        <div className="mt-6 flex flex-col">
-          <UnauthServers st={st} busy={busy} note={note} login={login} />
-        </div>
-        {back && (
-          <button
-            type="button"
-            onClick={back}
-            className="g-press mt-4 flex items-center gap-1 self-center rounded-md px-2 py-1 text-sm text-ink-3 hover:text-ink"
-          >
-            <ChevronLeft size={16} />
-            {w("返回")}
-          </button>
-        )}
-      </div>
-    </div>
+      {back && (
+        <PlanetWords onClick={back}>{w("返回")}</PlanetWords>
+      )}
+    </>
   );
 }
 
@@ -560,7 +534,7 @@ function AddField({
   const go = (to: string) => to && login(to, "+");
   return (
     <form
-      className="flex h-12 items-center gap-2 rounded-xl border border-edge bg-paper pr-1.5 pl-3.5 shadow-[0_1px_3px_rgb(0_0_0/0.05)] transition-[border-color] focus-within:border-ink-4"
+      className="flex h-11.5 items-center gap-2 rounded-[14px] pr-1.5 pl-3.5 shadow-[inset_0_0_0_1px_var(--edge)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--ink)_40%,transparent)]"
       onSubmit={(e) => (e.preventDefault(), go(v))}
     >
       <span className="grid size-5 shrink-0 place-items-center text-ink-3">{invite ? <Ticket size={16} /> : <Globe size={16} />}</span>

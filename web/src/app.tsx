@@ -12,7 +12,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { BarChart3, Ellipsis, Gamepad2, Settings, VenetianMask } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
@@ -55,7 +55,9 @@ import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { onChunkLoadFailure, shouldHoldChunkReload, useUpgrading } from "./upgrade";
-import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
+import { centred } from "../../internal/webapp/web/planet.js";
+import { PlanetDots, usePlanet } from "./planet";
+import { cn, IrMark, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { loadProcsWindow, procsAhead, registerProcsLoader, useProcsOpen } from "./procsopen";
@@ -864,52 +866,29 @@ export function App() {
   );
 }
 
-/** One layer of the curtain's mark, over the others. */
-const Ring = ({ className, children }: { className?: string; children: ReactNode }) => (
-  <svg viewBox="0 0 120 120" aria-hidden="true" className={cn("absolute inset-0 size-full overflow-visible fill-none stroke-ink [stroke-linecap:round] [stroke-linejoin:round]", className)}>
-    {children}
-  </svg>
-);
-
-/** Full-screen upgrade curtain matching starting.html's calm ring aesthetic while keeping the live
- *  React DOM mounted underneath until the new server build is verified ready to reload. */
+/** The page while a new version is put in place, over the live one kept mounted under it until the
+ *  new server is seen to be ready: the planet alone in the middle, as the server's own starting page
+ *  (internal/server/starting.html). */
 function UpgradeCurtain() {
   const upgrading = useUpgrading();
   // What moves in the page under it stands still meanwhile (styles.css).
   useLayoutEffect(() => void document.documentElement.toggleAttribute("data-upgrading", upgrading), [upgrading]);
-  if (!upgrading) return null;
+  return upgrading ? <UpgradePage /> : null;
+}
+
+function UpgradePage() {
+  const root = useRef<HTMLDivElement>(null);
+  const planet = usePlanet(root, true, () => ({ layout: centred }));
   return (
-    <div
-      data-upgrade-curtain=""
-      role="status"
-      aria-live="polite"
-      className="g-fade fixed inset-0 z-100 grid place-items-center bg-paper text-ink select-none"
-    >
-      <div className="fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">
-        <svg viewBox="0 0 64 64" aria-hidden="true" className="size-5.5">
-          <rect width="64" height="64" rx="14" fill="currentColor" />
-          <path d="M20 18h6v28h-6zM32 28h5.6v3.2c1.4-2.4 3.6-3.6 6.4-3.6v5.8c-3.8 0-6.2 1.6-6.2 6V46H32z" fill="var(--paper)" />
-        </svg>
+    <div ref={root} data-upgrade-curtain="" className="g-fade fixed inset-0 isolate z-100 bg-paper text-ink select-none [&>.ir-planet]:-z-1">
+      <div className="pointer-events-none fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">
+        <IrMark size={22} />
         <span>Iridium</span>
       </div>
-      <div className="flex flex-col items-center gap-4">
-        <div className="relative grid size-[min(76vw,64dvh,420px)] place-items-center">
-          {/* Each moving part its own <svg>: a box the compositor turns and fades by itself. A <g> or a
-              <path> moved is drawn again each frame, on the page's own thread (WebKit). */}
-          <Ring>
-            <circle cx="60" cy="60" r="50.5" className="stroke-edge [stroke-width:0.6]" />
-          </Ring>
-          <Ring className="will-change-transform animate-[spin_2.4s_cubic-bezier(0.55,0.1,0.35,0.9)_infinite] motion-reduce:animate-[spin_6s_linear_infinite]">
-            <circle cx="60" cy="60" r="50.5" className="stroke-(--run) opacity-90 [stroke-dasharray:57.1_260.2] [stroke-width:1.4]" />
-          </Ring>
-          {["M52 68l8-6 8 6", "M52 61l8-6 8 6", "M52 54l8-6 8 6"].map((d, i) => (
-            <Ring key={d} className={cn("will-change-[opacity] animate-pulse motion-reduce:animate-none", ["", "[animation-delay:220ms]", "[animation-delay:440ms]"][i])}>
-              <path d={d} className={cn("[stroke-width:1.3]", ["opacity-35", "opacity-55", "opacity-80"][i])} />
-            </Ring>
-          ))}
-        </div>
-        <p className="m-0 text-sm font-medium text-ink-3">{t("top.updating")}</p>
-      </div>
+      <PlanetDots planet={planet} zh={useLang() === "zh"} className="fixed top-[max(15px,env(safe-area-inset-top))] right-[max(16px,env(safe-area-inset-right))]" />
+      <p role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-[calc(45%+1.66*min(20dvh,24vw))] m-0 text-center text-[15px] font-[550] text-ink-3">
+        {t("top.updating")}
+      </p>
     </div>
   );
 }

@@ -10,6 +10,7 @@ try {
 const ZH = /^zh\b/i.test(navigator.language || '');
 const S = {
   wait: ['正在检查', 'Checking'],
+  title: ['登录 Iridium', 'Sign in to Iridium'],
   signIn: ['用通行密钥登录', 'Sign in with a passkey'],
   addTitle: ['用已登录的设备添加', 'Add from a signed-in device'],
   linkPh: ['邀请链接', 'Invite link'],
@@ -263,7 +264,16 @@ function view(name) {
     const el = $('v-' + v);
     if (el) el.hidden = v !== name;
   }
+  title({ login: 'title', join: 'title', code: 'codeTitle', bind: 'passkey', bad: 'badLink' }[name]);
   status('');
+}
+
+/** What the page is for, at the form's top; none where the form says it itself. */
+function title(k, text) {
+  const el = $('title');
+  if (!el) return;
+  el.textContent = text || (k ? t(k) : '');
+  el.hidden = !el.textContent;
 }
 
 function status(msg, isError = false) {
@@ -291,7 +301,7 @@ function ceremonyError(err, startedAt) {
 
 /** Disable the buttons while fn runs and spin the one that started it. */
 async function busy(btn, fn) {
-  const buttons = [...document.querySelectorAll('button')];
+  const buttons = [...document.querySelectorAll('.card button')];
   const was = buttons.map((b) => b.disabled);
   for (const b of buttons) b.disabled = true;
   btn.setAttribute('aria-busy', 'true');
@@ -418,11 +428,11 @@ async function initBind() {
     const v = await api('/_ir/api/bind/verify', { flow: r.data.flow, response });
     if (v.status !== 200) {
       view('bad');
-      document.querySelector('#v-bad .note').textContent = t(v.status === 403 ? 'badLink' : 'bindFailed');
+      title(v.status === 403 ? 'badLink' : 'bindFailed');
       return;
     }
     view('done');
-    document.querySelector('#v-done .done-title').textContent = t('boundKey');
+    title('boundKey');
   });
 }
 
@@ -473,7 +483,7 @@ async function initJoin() {
   // browser; not said in the desktop app's own window, whose login is the app's).
   const adds = $('adds');
   const lines = [];
-  if (add) lines.push(Object.assign(document.createElement('strong'), { textContent: t('addTo').replace('{name}', r.data.name) }));
+  if (add) title('', t('addTo').replace('{name}', r.data.name));
   if (!appJoin) lines.push(Object.assign(document.createElement('span'), { textContent: t('addsNote') }));
   adds.replaceChildren(...lines);
   adds.hidden = !lines.length;
@@ -680,6 +690,7 @@ function showLogin(s, then) {
   const canAdd = !!(window.crypto && crypto.subtle);
   const setup = !!s.setup;
   $('setup').hidden = !setup;
+  title(setup ? 'setupTitle' : 'title');
   $('pick').hidden = false;
   $('login').hidden = !s.passkey || setup || !window.PublicKeyCredential;
   $('add-open').hidden = !canAdd || setup;
@@ -771,6 +782,7 @@ async function initApp() {
     return;
   }
   $('setup').hidden = !s.setup;
+  if (s.setup) title('setupTitle');
   $('login').hidden = true;
   $('link-form').hidden = false;
   linkField(id);
@@ -836,11 +848,9 @@ async function showApp(id) {
     b.onclick = () => busy(b, answer(allow, pick));
     return b;
   };
-  // None offered: the pair (docs/前端设计规范.md "两个选择"): 拒绝 in words on the left, 允许 on a card.
   if (choices.length) $('app-choices').setAttribute('aria-label', t('pickLabel'));
   else $('app-choices').removeAttribute('aria-label');
-  $('app-choices').replaceChildren(...(choices.length ? choices.map((n) => key(String(n), '', true, n)) : [key(t('deny'), 'skip', false), key(t('allow'), 'one', true)]));
-  $('app-deny').hidden = !choices.length;
+  $('app-choices').replaceChildren(...(choices.length ? choices.map((n) => key(String(n), '', true, n)) : [key(t('allow'), 'one', true)]));
   $('app-deny').onclick = () => busy($('app-deny'), answer(false));
 }
 
@@ -849,7 +859,7 @@ async function showApp(id) {
  *  it is in. */
 function allowed(app) {
   view('done');
-  document.querySelector('#v-done .done-title').textContent = app ? t('appAllowed') : t('deviceAllowed');
+  title(app ? 'appAllowed' : 'deviceAllowed');
   document.querySelector('#v-done .note').textContent = app ? t('appBack') : '';
   $('done-back').hidden = app;
   if (app) setTimeout(() => window.close(), 600);
@@ -857,7 +867,7 @@ function allowed(app) {
 
 function done(msg) {
   view('bad');
-  document.querySelector('#v-bad .note').textContent = msg;
+  title('', msg);
   $('bad-back').hidden = location.pathname !== '/_ir/app'; // a signed-in device came here to let one in
 }
 
@@ -903,8 +913,19 @@ function showFace() {
   f.src = '/v1/internal/face';
 }
 
+/** The planet beside the form (planet.js), the dots that switch it at the top right. The form is
+ *  drawn without waiting for it; not to be had, the page is as it is. */
+async function showPlanet() {
+  const { mount, dots, beside } = await import('/_ir/planet.js');
+  const src = '/_ir/planet-engine.js';
+  const url = window.trustedTypes ? window.trustedTypes.createPolicy('ir-planet', { createScriptURL: () => src }).createScriptURL(src) : src;
+  const planet = mount(document.body, { layout: (w, h) => beside(w, Math.min(h, innerHeight)), worker: () => new Worker(url, { type: 'module' }), engine: () => import(src) });
+  dots($('planets'), planet, ZH);
+}
+
 async function init() {
   showFace();
+  showPlanet().catch(() => {});
   document.documentElement.lang = ZH ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-ta]')) el.setAttribute('aria-label', t(el.dataset.ta));
@@ -923,7 +944,7 @@ async function init() {
     else await initLogin();
   } catch {
     view('bad');
-    document.querySelector('#v-bad .note').textContent = t('offline');
+    title('offline');
   }
 }
 

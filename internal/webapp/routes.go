@@ -25,10 +25,22 @@ var pages = map[string][2]string{ // path → file, content type
 	"/_ir/join":     {"web/gate.html", "text/html; charset=utf-8"},
 	"/_ir/gate.js":  {"web/gate.js", "text/javascript; charset=utf-8"},
 	"/_ir/gate.css": {"web/gate.css", "text/css; charset=utf-8"},
+	// The planet beside the form; the starting page has it too (internal/server/front.go).
+	"/_ir/planet.js":        {"web/planet.js", "text/javascript; charset=utf-8"},
+	"/_ir/planet-engine.js": {"web/planet-engine.js", "text/javascript; charset=utf-8"},
 }
 
 const gateCSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; manifest-src 'self'; " +
 	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; require-trusted-types-for 'script'"
+
+// Planet is one of the planet's scripts by its path, for a page served before this Web is (the starting page).
+func Planet(path string) ([]byte, bool) {
+	if !strings.HasPrefix(path, "/_ir/planet") || pages[path][0] == "" {
+		return nil, false
+	}
+	data, err := webFS.ReadFile(pages[path][0])
+	return data, err == nil
+}
 
 const maxBody = 64 << 10
 

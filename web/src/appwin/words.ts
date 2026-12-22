@@ -27,6 +27,7 @@ const EN: Record<string, string> = {
   "无法连接应用": "Can't reach the app",
   添加服务器: "Add server",
   打开本机: "Open this computer",
+  "开始使用 Iridium": "Get started with Iridium",
   连接已有服务器: "Connect server",
   剪切: "Cut",
   复制: "Copy",

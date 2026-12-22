@@ -1,14 +1,14 @@
-/* The gate pages: the web app's paper and ink, the mark and name at the top left, the form alone in
-   the middle (no card, nothing behind it), as the desktop app's own page (web/src/appwin). */
+/* The gate pages: the web app's paper and ink, the mark and name at the top left, a planet at the left
+   (planet.js) and the form alone at the right, no card, as the app's own pages (web/src/planetpage.tsx).
+   On a phone the planet above, the form under it. */
 :root {
   color-scheme: light;
   --bg: #fdfdfd;
   --fg: #18181b;
   --muted: #71717a;
-  --card: rgb(255 255 255 / .55);
   --edge: rgb(0 0 0 / .07);
+  --line: rgb(0 0 0 / .11);
   --field: rgb(0 0 0 / .045);
-  --blob: #d4d4d8;
   --danger: #b91c1c;
   --ring: rgb(24 24 27 / .35);
   /* The sidebar's chosen row (web/src/styles.css --picked): the advised key, a code on its card. */
@@ -22,10 +22,9 @@
     --bg: #121212;
     --fg: #f4f4f5;
     --muted: #a1a1aa;
-    --card: rgb(32 32 36 / .5);
     --edge: rgb(255 255 255 / .08);
+    --line: rgb(255 255 255 / .14);
     --field: rgb(255 255 255 / .07);
-    --blob: #3f3f46;
     --danger: #f87171;
     --ring: rgb(244 244 245 / .4);
     --picked: #252525;
@@ -37,10 +36,9 @@
   --bg: #121212;
   --fg: #f4f4f5;
   --muted: #a1a1aa;
-  --card: rgb(32 32 36 / .5);
   --edge: rgb(255 255 255 / .08);
+  --line: rgb(255 255 255 / .14);
   --field: rgb(255 255 255 / .07);
-  --blob: #3f3f46;
   --danger: #f87171;
   --ring: rgb(244 244 245 / .4);
   --picked: #252525;
@@ -51,30 +49,33 @@
 [hidden] { display: none !important; }
 
 html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; font-family: var(--font); line-height: 1.5; }
-body { min-height: 100dvh; background: var(--bg); color: var(--fg); overflow: hidden; }
+body { position: relative; isolation: isolate; min-height: 100dvh; background: var(--bg); color: var(--fg); overflow: hidden auto; }
+body > .ir-planet { z-index: -1; }
 
 .shell {
   position: relative;
   z-index: 1;
+  pointer-events: none; /* the planet's round it: the form alone is pressed */
   min-height: 100dvh;
   display: grid;
-  place-items: center;
-  padding: max(1.5rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
-    max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  justify-items: center;
+  align-content: start;
+  /* Under the planet (planet.js beside). */
+  padding: calc(62px + max(0px, (100dvh - 640px) * .3) + 2 * min(31vw, 17dvh) + 2.75rem) max(1.75rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom)) max(1.75rem, env(safe-area-inset-left));
+}
+@media (min-width: 720px) {
+  .shell { align-content: center; justify-items: start; padding: max(4.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom)) calc(76.5vw - 10rem); }
 }
 
-.card { width: 100%; max-width: 20rem; }
-.face {
-  display: block;
-  width: 4.5rem;
-  height: 4.5rem;
-  margin: 0 auto 1.75rem;
-  border-radius: 50%;
-  object-fit: cover;
-  box-shadow: inset 0 0 0 .5px var(--line, rgba(0, 0, 0, .08));
-  animation: enter .2s cubic-bezier(0, 0, .2, 1);
-}
-.face[hidden] { display: none; }
+.card { width: 100%; max-width: 20rem; pointer-events: auto; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; margin-bottom: 1.625rem; }
+.head h1 { min-width: 0; font-size: 1.4375rem; font-weight: 650; line-height: 1.35; letter-spacing: -.015em; overflow-wrap: anywhere; }
+.head:not(:has(:not([hidden]))) { display: none; }
+.face { flex: none; width: 3.75rem; height: 3.75rem; border-radius: 50%; object-fit: cover; box-shadow: var(--picked-shadow); animation: enter .2s cubic-bezier(0, 0, .2, 1); }
+
+.planets { position: fixed; z-index: 2; top: max(.9375rem, env(safe-area-inset-top)); right: max(1.375rem, env(safe-area-inset-right)); }
+@media (max-width: 600px) { .planets { right: max(.875rem, env(safe-area-inset-right)); } }
 
 .brand {
   position: fixed;
@@ -96,44 +97,54 @@ body { min-height: 100dvh; background: var(--bg); color: var(--fg); overflow: hi
 form { display: flex; flex-direction: column; }
 
 input {
-  height: 2.5rem;
-  padding: 0 .75rem;
+  height: 2.875rem;
+  padding: 0 .875rem;
   font: inherit;
   font-size: 1rem; /* 16px keeps iOS Safari from zooming */
   color: inherit;
-  background: var(--field);
+  background: transparent;
   border: 0;
-  border-radius: .75rem;
+  border-radius: .875rem;
+  box-shadow: inset 0 0 0 1px var(--line);
   outline: none; /* no focus outline on the text input */
+  transition: box-shadow .15s;
 }
 /* A link that adds a passkey to a login: its name, in place of the field. */
 .adds { display: flex; flex-direction: column; gap: .25rem; margin-bottom: 1rem; }
-.adds strong { font-size: 1rem; font-weight: 500; }
-.adds span { font-size: .85rem; color: var(--muted); }
+.adds span { font-size: .8125rem; color: var(--muted); }
+input:focus { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--fg) 40%, transparent); }
 input::placeholder { color: var(--muted); }
 input[aria-invalid=true] { color: var(--danger); }
 
+/* The advised key a white card lifted as the sidebar's chosen row, the other its words alone
+   (docs/前端设计规范.md "两个选择"). */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: .5rem;
   width: 100%;
-  height: 2.5rem;
+  height: 2.875rem;
   font: inherit;
   font-size: .9375rem;
-  font-weight: 500;
-  color: var(--bg);
-  background: var(--fg);
+  font-weight: 600;
+  color: var(--fg);
+  background: var(--picked);
+  box-shadow: var(--picked-shadow);
   border: 0;
-  border-radius: .75rem;
+  border-radius: .875rem;
   cursor: pointer;
-  transition: opacity .15s;
+  transition: opacity .15s, translate .15s, color .15s;
 }
+.btn:not(:disabled):hover { translate: 0 -1px; }
+.btn:not(:disabled):active { translate: 0; }
 .btn:focus { outline: none; }
-.btn:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
-.btn:disabled { opacity: .4; cursor: default; }
-.btn:not(:disabled):hover { opacity: .88; }
+.btn:focus-visible { box-shadow: var(--picked-shadow), 0 0 0 3px var(--ring); }
+.btn:disabled { opacity: .45; cursor: default; }
+/* Words alone stand at the title's left edge, not in the middle of nothing (kumo, 2026-12-22). */
+.btn.ghost { align-self: flex-start; justify-content: flex-start; width: auto; height: 2.5rem; padding: 0 .5rem; margin-left: -.5rem; background: transparent; box-shadow: none; color: var(--muted); font-weight: 400; }
+.btn.ghost:not(:disabled):hover { translate: none; color: var(--fg); }
+.btn.ghost:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
 .btn[aria-busy=true]::before, .spinner {
   content: "";
   width: 1rem;
@@ -147,12 +158,12 @@ input[aria-invalid=true] { color: var(--danger); }
 .spinner { display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.note { font-size: .8125rem; color: var(--muted); text-align: center; }
-/* First sign-in setup (no external login yet): title, instruction, and a terminal command block
+.note { font-size: .8125rem; color: var(--muted); text-align: center; text-wrap: balance; }
+/* First sign-in setup (no external login yet): the instruction, and a terminal command block
    above the invite link field (copy key on the header bar, full-width single-line command). */
 .setup { display: flex; flex-direction: column; gap: .75rem; margin-bottom: .75rem; }
-.setup-head { display: flex; flex-direction: column; align-items: center; gap: .3125rem; text-align: center; }
-.setup-title { font-size: 1rem; font-weight: 600; letter-spacing: -.01em; color: var(--fg); }
+.setup .note { text-align: left; }
+.head:has(+ #v-wait[hidden] + #v-login:not([hidden]) > #setup:not([hidden])) { margin-bottom: .5rem; }
 .cmdbox { border-radius: .625rem; background: var(--field); box-shadow: inset 0 0 0 1px var(--edge); overflow: hidden; }
 .cmdhead { display: flex; align-items: center; justify-content: space-between; height: 1.875rem; padding: 0 .5rem 0 .6875rem; border-bottom: 1px solid var(--edge); font-size: .75rem; color: var(--muted); }
 .cmdhead-label { display: inline-flex; align-items: center; gap: .375rem; }
@@ -176,7 +187,7 @@ input[aria-invalid=true] { color: var(--danger); }
 
 /* A login asked for (/_ir/app): what asks at the top left, its face with a badge (Ir the desktop
    app, >_ ir at a terminal), then three numbers on lifted cards (the sidebar's chosen row: no grey,
-   no black, no outline), 拒绝 under them in muted words. This Iridium's own face is not shown. */
+   no black, no outline), or 允许 alone on one; 拒绝 under them in muted words. This Iridium's own face is not shown. */
 .card:has(#v-app:not([hidden])) .face { display: none; }
 .ask-head { display: flex; align-items: center; gap: .875rem; }
 .ask-face { position: relative; flex: none; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); }
@@ -187,24 +198,15 @@ input[aria-invalid=true] { color: var(--danger); }
 .choices { display: flex; gap: .75rem; margin-top: 2rem; }
 .choices > button { flex: 1; height: 4.75rem; border: 0; border-radius: 16px; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); font: 600 1.875rem/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; font-variant-numeric: tabular-nums; cursor: pointer; transition: transform .15s, opacity .15s; }
 .choices > button:not(:disabled):hover { transform: translateY(-1px); }
-.choices > button.one, .choices > button.skip { height: 3rem; border-radius: 14px; font: 600 1rem/1 var(--font); letter-spacing: normal; }
-.choices > button.skip { background: none; box-shadow: none; color: var(--muted); font-weight: 400; }
-.choices > button.skip:not(:disabled):hover { transform: none; color: var(--fg); }
-.deny[hidden] { display: none; }
+.choices > button.one { height: 2.875rem; border-radius: .875rem; font: 600 .9375rem/1 var(--font); letter-spacing: normal; }
 .choices > button:disabled { opacity: .5; cursor: default; }
 .choices > button[aria-busy=true] { opacity: 1; }
-.deny { align-self: center; margin-top: 1.25rem; padding: .625rem 1.25rem; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .9375rem; color: var(--muted); cursor: pointer; transition: color .15s; }
+.deny { align-self: flex-start; margin: .75rem 0 0 -.5rem; padding: .5rem; border: 0; border-radius: 12px; background: none; font: inherit; font-size: .9375rem; color: var(--muted); cursor: pointer; transition: color .15s; }
 .deny:not(:disabled):hover { color: var(--fg); }
 .deny:disabled { opacity: .5; cursor: default; }
 .choices > button:focus, .deny:focus { outline: none; }
 .choices > button:focus-visible, .deny:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .code { font: 600 1.5rem/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .12em; text-align: center; margin: .25rem 0 1.25rem; }
-.btn.ghost { background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line, color-mix(in oklch, var(--fg) 18%, transparent)); }
-
-/* The desktop app allowed (gate.js allowed). */
-.done { display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: .5rem 0 .25rem; color: var(--fg, currentColor); }
-.done[hidden] { display: none; }
-.done-title { margin: .25rem 0 0; font-size: 1.125rem; font-weight: 600; }
 
 /* 添加设备 on the login page, once pressed: the code a logged-in device types. */
 /* The two ways and 添加设备 in one cell: the taller's height, one fading into the other. */
@@ -212,10 +214,10 @@ input[aria-invalid=true] { color: var(--danger); }
 .pick[hidden] { display: none; }
 .pick > * { grid-area: 1 / 1; align-self: center; transition: opacity .18s cubic-bezier(0, 0, .2, 1), visibility .18s; }
 .pick > .off { opacity: 0; visibility: hidden; pointer-events: none; }
-.ways { display: flex; flex-direction: column; gap: .5rem; }
+.ways { display: flex; flex-direction: column; gap: .625rem; }
 .add { display: flex; flex-direction: column; gap: .5rem; }
 /* Its code large, one line under it, in a box as wide as the keys. */
-.add-box { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: 1rem .75rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px var(--edge); }
+.add-box { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: 1rem .75rem; border-radius: .875rem; box-shadow: inset 0 0 0 1px var(--line); }
 .add .code { margin: 0; font-size: 1.75rem; letter-spacing: .12em; }
 .add .code.number { font-size: 2.75rem; letter-spacing: .04em; }
 
@@ -223,7 +225,6 @@ input[aria-invalid=true] { color: var(--danger); }
 #code-form { gap: .5rem; }
 #dev-code { text-align: center; text-transform: uppercase; letter-spacing: .12em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 #dev-code:placeholder-shown { letter-spacing: normal; font-family: var(--font); text-transform: none; }
-#v-code .adds { text-align: center; }
 
 /* 续期: the code and its key; the other ways under it. */
 #renew-form { gap: .5rem; }
@@ -235,12 +236,18 @@ input[aria-invalid=true] { color: var(--danger); }
 
 /* The invite link's field on the login page, as the desktop app's 添加服务器 field: its ticket at the
    left, the field, a key at the right; as high and round as the keys above it. */
-.linkfield { flex-direction: row; align-items: center; gap: .5rem; height: 2.5rem; padding: 0 .25rem 0 .75rem; border-radius: .75rem; box-shadow: inset 0 0 0 1px var(--line, color-mix(in oklch, var(--fg) 18%, transparent)); color: var(--muted); transition: box-shadow .15s; }
+.linkfield { flex-direction: row; align-items: center; gap: .5rem; height: 2.875rem; padding: 0 .375rem 0 .875rem; border-radius: .875rem; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); transition: box-shadow .15s; }
 .linkfield:focus-within { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--fg) 40%, transparent); }
 .linkfield svg { flex: none; }
-.linkfield input { flex: 1; min-width: 0; height: 100%; padding: 0; background: transparent; border-radius: 0; color: var(--fg); font-size: .9375rem; }
+.linkfield input { flex: 1; min-width: 0; height: 100%; padding: 0; background: transparent; border-radius: 0; box-shadow: none; color: var(--fg); font-size: .9375rem; }
 @supports (-webkit-touch-callout: none) { .linkfield input { font-size: 1rem; } }
-#link-go { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border: 0; border-radius: .5rem; background: var(--fg); color: var(--bg); cursor: pointer; transition: opacity .15s; }
-#link-go:disabled { opacity: .25; cursor: default; }
+#link-go { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border: 0; border-radius: .625rem; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); cursor: pointer; transition: opacity .15s, box-shadow .15s; }
+#link-go:disabled { opacity: .35; box-shadow: none; background: none; cursor: default; }
 #link-go:focus { outline: none; }
 #link-go:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
+
+/* What is said, and the way back, at the title's left edge. */
+#v-done .note { text-align: left; }
+#v-bad .link, #v-code .link, #v-done .link { align-self: flex-start; margin-top: 0; }
+#v-code .link { margin-top: .875rem; }
+.msg > p { text-align: left; }

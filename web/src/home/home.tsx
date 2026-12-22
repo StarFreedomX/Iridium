@@ -39,7 +39,11 @@ import { openTermAt, termAhead } from "../tty/open";
 import { PULL } from "../sheet";
 import { openGame } from "../game/open";
 import { useChoices, useFun } from "../fun";
-import { Climbers, type Walker } from "./climbers";
+import { PLANETS, placed, type Layout } from "../../../internal/webapp/web/planet.js";
+import { PlanetDots, usePlanet, type Planet } from "../planet";
+import { useUpgrading } from "../upgrade";
+import { worn } from "./worn";
+import { Climbers, type Walker, type Wearing } from "./climbers";
 import { homeQ, useRunning, type Running } from "./data";
 import { LogLines, VersionKey } from "./version";
 
@@ -164,6 +168,31 @@ export function monotone(pts: readonly (readonly [number, number])[]): number[] 
   return out;
 }
 
+/** The line at rest, for the planet over it: its box, where the days are, how high it is at x. */
+type Curve = { el: HTMLElement; w: number; x0: number; span: number; y: (x: number) => number };
+
+/** Where the planet rises: from behind the line, where that is lowest toward the right, a good half
+ *  of it over the line (kumo, 2026-12-22); it goes down behind the line as another comes. */
+function risen(root: HTMLElement, c: Curve): Layout {
+  const b = c.el.getBoundingClientRect(), r0 = root.getBoundingClientRect(), left = b.left - r0.left, top = b.top - r0.top;
+  const slim = c.w < 600, R = Math.min(142, c.w * 0.27);
+  const [from, to, best] = slim ? [0.5 * c.w, 0.7 * c.w, 0.66 * c.w] : [c.x0 + c.span * 0.62, c.x0 + c.span * 0.84, c.x0 + c.span * 0.8];
+  const base = (x: number, r: number) => (c.y(x - r * 0.6) + c.y(x) + c.y(x + r * 0.6)) / 3;
+  let cx = best;
+  for (let x = from; x <= to; x += (to - from) / 12) if (base(x, R) > base(cx, R) + 4) cx = x;
+  // Under the number on a slim page, under the page's top on a wide one.
+  const r = Math.max(64, Math.min(R, (base(cx, R) + (slim ? 0 : top - 40)) / (slim ? 1.75 : 1.58)));
+  const places = Object.fromEntries(
+    PLANETS.map((n) => {
+      const p = placed(n, 0, 0, r * (n === "saturn" ? 0.92 : 1), { flat: 0.36, tilt: -0.24, tile: 0, least: slim ? 10.5 : 15 });
+      return [n, { ...p, cx: left + cx, cy: top + base(cx, p.r) - p.r * 0.42 }];
+    }),
+  ) as Layout["places"];
+  const wide = r * 2.4, x = Math.max(0, left + cx - wide), y = Math.max(0, top + base(cx, r) - r * 2.1), w = Math.min(root.clientWidth, left + cx + wide) - x, h = top + base(cx, r) + r * 1.1 - y;
+  for (const p of Object.values(places)) ((p.cx -= x), (p.cy -= y));
+  return { box: [x, y, w, h], places, move: { gone: [r * 0.25, r * 2.3], away: [r * 0.25, r * 2.3], seq: true, face: 0.3 } };
+}
+
 /** A day's one letter (一 … 日; M … S), from its date (YYYY-MM-DD). */
 const dayLetter = (day: string, lang: Lang) => {
   const d = new Date(`${day}T12:00:00`);
@@ -180,6 +209,10 @@ function Wave({
   tall,
   shockRef,
   onTap,
+  planet,
+  wearing,
+  onCurve,
+  turning,
 }: {
   days: { day: string; n: number }[];
   busy: boolean;
@@ -188,6 +221,10 @@ function Wave({
   tall?: boolean;
   shockRef?: React.MutableRefObject<((clientX: number, clientY: number) => void) | null>;
   onTap?: (clientX: number, clientY: number) => void;
+  planet?: Planet | null;
+  wearing?: React.RefObject<Wearing | null>;
+  onCurve?: (c: Curve) => void;
+  turning?: boolean;
 }) {
   // The walkers with 风味装饰 alone (kumo, 2026-12-08), faded in and out; gone a while after off.
   const [walking, setWalking] = useState(!!faces);
@@ -276,6 +313,27 @@ function Wave({
     const vls = ptsAt.filter((_, i) => i > 0 && i < ptsAt.length - 1 && v(i) < v(i - 1) && v(i) < v(i + 1)).map((p) => p[0]);
     return { d: pathD, at: ptsAt, peaks: pks, valleys: vls, yAt: fastY };
   }, [curveKey]);
+  // Where the line comes to rest: the planet stands by that, not by the line as it grows.
+  const restKey = `${w}:${H}:${top}:${days.map((d) => d.n).join(",")}`;
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !w || !days.length) return;
+    const y = (n: number) => H - FOOT - (n / peakTarget) * (H - top - FOOT);
+    const pts = [[0, y(days[0]!.n * 0.6)] as const, ...days.map((d, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(d.n)] as const), [w, y(days.at(-1)!.n)] as const];
+    const m = monotone(pts);
+    onCurve?.({
+      el,
+      w,
+      x0,
+      span,
+      y: (x) => {
+        let i = 0;
+        while (i < pts.length - 2 && x > pts[i + 1]![0]) i++;
+        const a = pts[i]!, b = pts[i + 1]!, h = Math.max(1, b[0] - a[0]), u = Math.min(1, Math.max(0, (x - a[0]) / h));
+        return (2 * u ** 3 - 3 * u * u + 1) * a[1] + (u ** 3 - 2 * u * u + u) * h * m[i]! + (3 * u * u - 2 * u ** 3) * b[1] + (u ** 3 - u * u) * h * m[i + 1]!;
+      },
+    });
+  }, [restKey]);
   const now = at.at(-1);
   const fade = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
   return (
@@ -302,6 +360,17 @@ function Wave({
             }
           }}
         >
+        {/* The page's own paper under the line, whole to both sides and down past the days: the planet
+            behind it shows above the line alone, its edge a little soft. */}
+        {planet && (
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className="pointer-events-none absolute inset-0 -z-1 overflow-visible">
+            <defs>
+              <path id="home-u" d={`${d} L${w},${H + 200} L0,${H + 200} Z`} />
+            </defs>
+            <use href="#home-u" fill="var(--paper)" />
+            {[2, 4, 7].map((n) => <use key={n} href="#home-u" y={-n} fill="var(--paper)" fillOpacity={0.14} />)}
+          </svg>
+        )}
         <svg
           viewBox={`0 0 ${w} ${H}`}
           width={w}
@@ -334,13 +403,13 @@ function Wave({
         </svg>
         {walkers && walking && (
           <div className={cn("pointer-events-none absolute inset-0 transition-opacity duration-400 ease-(--ease-out)", faces ? "opacity-100" : "opacity-0")}>
-            <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} point={point} onNear={setNear} shockRef={shockRef} onTap={onTap} />
+            <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} point={point} onNear={setNear} shockRef={shockRef} onTap={onTap} planet={planet} wearing={wearing} />
           </div>
         )}
         {/* The day pointed at: over the faces walking (kumo, 2026-12-08: one passing hid it), its
             number on a little paper. */}
         {day !== null && at[day] && days[day] && (
-          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className={cn("pointer-events-none absolute inset-0 overflow-visible transition-opacity duration-150 ease-out", hover !== null && !near ? "opacity-100" : "opacity-0")}>
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className={cn("pointer-events-none absolute inset-0 overflow-visible transition-opacity duration-150 ease-out", hover !== null && !near && !turning ? "opacity-100" : "opacity-0")}>
             <line x1={at[day][0]} x2={at[day][0]} y1={at[day][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
             <circle cx={at[day][0]} cy={at[day][1]} r={3.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={1.5} />
             <rect x={at[day][0] - (tokens(days[day].n).length * 7.4 + 12) / 2} y={at[day][1] - 29} width={tokens(days[day].n).length * 7.4 + 12} height={19} rx={9.5} fill="var(--paper)" fillOpacity={0.92} />
@@ -427,7 +496,7 @@ function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; sma
  *  by a key at the foot's left and a swipe up on the foot. */
 export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?: DockExtras } = {}) {
   const portrait = !!onList;
-  useLang();
+  const lang = useLang();
   const phone = useMedia(PHONE);
   const { full, shut, shell, sums, up, version, newer } = useHomeDock();
   const list = useList();
@@ -475,6 +544,31 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const online = sums?.online;
   const walkers = useMemo(() => walkersOf(list ?? [], faces, roles, online ?? [], seed), [list, faces, roles, online, seed]);
   const root = useRef<HTMLDivElement>(null);
+  // The planet rising from behind the line, the same as the login page's (planet.tsx).
+  const [curve, setCurve] = useState<Curve | null>(null);
+  const curveNow = useRef(curve);
+  curveNow.current = curve;
+  const wearing = useRef<Wearing | null>(null);
+  const [turning, setTurning] = useState(false);
+  const planet = usePlanet(root, waveShown && !!curve, () => ({
+    layout: () => risen(root.current!, curveNow.current!),
+    busy: setTurning,
+    // Under the line it is not seen: not to be had there.
+    blocked: (e) => {
+      const c = curveNow.current!, b = c.el.getBoundingClientRect();
+      return e.clientY - b.top > c.y(e.clientX - b.left);
+    },
+    stuck: () => (fun ? [...worn.values()] : []),
+    onStuck: (s) => {
+      const of = worn.get(s.key);
+      if (of) worn.set(s.key, { ...of, ...s });
+    },
+    onOff: (key) => (wearing.current ? wearing.current.onOff(key) : void worn.delete(key)),
+    onLift: (key, x, y, id) => !!wearing.current?.onLift(key, x, y, id),
+  }));
+  useLayoutEffect(() => planet?.layout(), [planet, curve]);
+  const upgrading = useUpgrading();
+  useEffect(() => planet?.pause(upgrading), [planet, upgrading]);
   useLayoutEffect(() => waveTint(root.current), []);
 
   // Gentle click ripple waves + shockwave impulse into Climbers.
@@ -582,7 +676,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
           </span>
         </button>
       </div>
-      <Wave days={days} busy={busyN > 0} walkers={walkers} faces={fun} tall={portrait} shockRef={shockRef} onTap={emitWave} />
+      <Wave days={days} busy={busyN > 0} walkers={walkers} faces={fun} tall={portrait} shockRef={shockRef} onTap={emitWave} planet={planet} wearing={wearing} onCurve={setCurve} turning={turning} />
     </div>
   );
 
@@ -597,9 +691,10 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
         if (target?.closest?.("button, a, input, textarea, select, [role='button'], [data-walker], [data-sheet-pull], [data-home-bar]")) return;
         emitWave(e.clientX, e.clientY);
       }}
-      className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden", !portrait && "justify-center gap-10")}
+      className={cn("relative isolate flex h-full min-h-0 w-full flex-col items-center overflow-hidden [&>.ir-planet]:-z-1", !portrait && "justify-center gap-10")}
     >
       <HomeRipples ripples={ripples} onDone={removeRipple} />
+      {waveShown && <PlanetDots planet={planet} zh={lang === "zh"} className="absolute top-1 right-3 z-1" />}
       {portrait ? (
         <>
           {/* The line and the number in the room above the foot, a little below its middle, nearer

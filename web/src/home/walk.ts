@@ -71,7 +71,7 @@ export type Act =
   /** Back: a soft drop from above onto the line. */
   | { k: "respawn"; t0: number }
   /** In a hand: following the pointer (the foot at the pointer and off), samples for the throw. */
-  | { k: "held"; t0: number; offX: number; offY: number; tx: number; ty: number; samples: Sample[] }
+  | { k: "held"; t0: number; offX: number; offY: number; tx: number; ty: number; samples: Sample[]; up?: number }
   /** Over one in its way (kumo, 2026-12-08: 一定要跳过对面的人): an arc h high over its head, from
    *  x0 on at its pace v0 and on to D past it, T s long, landing at its pace; then `then`. */
   | { k: "vault"; t0: number; T: number; x0: number; v0: number; D: number; h: number; then: "walk" | "in" | "out" }
@@ -145,7 +145,7 @@ export type Fight = { a: string; b: string; how: Guard; t0: number };
 export type WavePulse = { x: number; y: number; t0: number; hit: Set<string> };
 /** fights: one going on at most (less contention); waves: expanding tap ripples that scatter all
  *  balls outward and blast nearby ones airborne. */
-export type World = { t: number; ws: State[]; fights: Fight[]; waves: WavePulse[]; fightAt: number; goAt: number; comeAt: number; seen: Map<string, number>; rnd: () => number };
+export type World = { t: number; ws: State[]; fights: Fight[]; waves: WavePulse[]; fightAt: number; goAt: number; comeAt: number; seen: Map<string, number>; away: Set<string>; rnd: () => number };
 /** What the page gives each frame: who may walk, the line (g, and as it was the frame before),
  *  where they walk (a…b), the box's width, the highest a foot goes (sky, px; may be < 0, above
  *  the box), the line's turns; calm: no fights (less motion asked). */
@@ -188,8 +188,9 @@ export const pref = (w: Walker) => (w.person ? 0 : w.custom ? 1 : 2);
 const STAY = [24, 40] as const, GAP = [3, 7] as const, BETTER = [4, 7] as const;
 const FIRST = [5, 9] as const, FIGHTS = [11, 19] as const, AGAIN = [5, 9] as const;
 
-export function makeWorld(rnd: () => number = Math.random): World {
-  return { t: 0, ws: [], fights: [], waves: [], fightAt: span(FIRST, rnd) * 1000, goAt: span(STAY, rnd) * 1000, comeAt: 0, seen: new Map(), rnd };
+/** away: those worn by a planet (worn.ts), not on the line till they are brought back. */
+export function makeWorld(rnd: () => number = Math.random, away: Iterable<string> = []): World {
+  return { t: 0, ws: [], fights: [], waves: [], fightAt: span(FIRST, rnd) * 1000, goAt: span(STAY, rnd) * 1000, comeAt: 0, seen: new Map(), away: new Set(away), rnd };
 }
 
 function make(w: Walker, x: number, y: number, dir: 1 | -1, act: Act, rnd: () => number, born: number): State {
@@ -238,10 +239,33 @@ export function drag(wd: World, key: string, px: number, py: number, now: number
   const s = find(wd, key);
   if (s?.act.k !== "held") return;
   const h = s.act;
-  [h.tx, h.ty] = inBounds(px + h.offX, py + h.offY - 8, sc);
+  [h.tx, h.ty] = inBounds(px + h.offX, py + h.offY - 8 - (h.up ?? 0), sc);
   h.samples.push({ t: now, x: px, y: py });
   while (h.samples.length > 2 && now - h.samples[0]!.t > 130) h.samples.shift();
 }
+/** The held one, and how high over the hand it is drawn (a finger hides it). */
+export function heldOne(wd: World, key: string, up: number, sc: Scene): State | undefined {
+  const s = find(wd, key);
+  if (s?.act.k !== "held") return;
+  const h = s.act, p = h.samples.at(-1);
+  if (p && (h.up ?? 0) !== up) ((h.up = up), ([h.tx, h.ty] = inBounds(p.x + h.offX, p.y + h.offY - 8 - up, sc)));
+  return s;
+}
+/** Off the line: a planet wears it. */
+export function wear(wd: World, key: string) {
+  wd.away.add(key);
+  wd.ws = wd.ws.filter((s) => s.w.key !== key);
+}
+/** Back from the planet, its middle at (x, y) in the box: in hand, or dropped. */
+export function unwear(wd: World, w: Walker, x: number, y: number, held: boolean, sc: Scene) {
+  if (!wd.away.delete(w.key) || find(wd, w.key)) return;
+  const [bx, by] = inBounds(x, y + R, sc);
+  const s = make(w, bx, by, x < sc.w / 2 ? 1 : -1, held ? { k: "held", t0: wd.t, offX: 0, offY: R + 8, tx: bx, ty: by, samples: [{ t: 0, x, y }] } : { k: "thrown", t0: wd.t }, wd.rnd, -Infinity);
+  s.op = 1;
+  s.vx = s.vy = 0;
+  wd.ws.push(s);
+}
+
 /** Let go at now: thrown with the pointer's peak recent flick velocity (none if it had stopped). */
 export function release(wd: World, key: string, now: number, sc: Scene) {
   const s = find(wd, key);
@@ -380,7 +404,7 @@ function stepOnce(wd: World, sc: Scene, dt: number) {
 
 /** Who comes and goes; fights. */
 function direct(wd: World, sc: Scene) {
-  const { t, rnd } = wd, { a, b, g, pool: all } = sc;
+  const { t, rnd } = wd, { a, b, g } = sc, all = wd.away.size ? sc.pool.filter((w) => !wd.away.has(w.key)) : sc.pool;
   const now = wd.ws;
   const on = new Set(now.flatMap((s) => [s.w.key, s.w.pic]));
   const inPool = new Set(all.map((w) => w.key));
