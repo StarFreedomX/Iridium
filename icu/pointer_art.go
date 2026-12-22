@@ -11,18 +11,19 @@ import (
 const (
 	// pointerSizePt is the logical display size of the virtual pointer in points.
 	pointerSizePt = 32.0
-	// pointerArtPx is the backing pixel size: 4x, so a pixel of the gem is whole on Retina.
+	// pointerArtPx is the backing pixel size: 4x, crisp on Retina.
 	pointerArtPx = 128
 	// pointerHotX and pointerHotY locate the gem's tip inside the logical 32x32 canvas.
-	pointerHotX = 16.0
-	pointerHotY = 1.0
+	pointerHotX = 4.0
+	pointerHotY = 2.0
 
-	// The gem's top left on the canvas and the side of one of its pixels, in points.
-	gemX, gemY = 5.0, 1.0
-	gemCell    = 1.5
+	// gemCell is the side of one of the gem's pixels, in points.
+	gemCell = 1.5
+	// gemTilt turns the gem about its tip to point up and left, its left edge upright, as a mouse arrow does.
+	gemTilt = 28 * math.Pi / 180
 )
 
-// gem is the pointer: a pixel-art gem standing on its base, its tip at the top.
+// gem is the pointer: a pixel-art gem, drawn upright here, its tip at the top.
 // A letter is a color of gemColors, a dot is see-through.
 var gem = [...]string{
 	".......a.......",
@@ -87,45 +88,40 @@ func artSmoothstep(e0, e1, x float64) float64 {
 	return t * t * (3 - 2*t)
 }
 
-// renderPointerImage draws the pointer, in straight color. Where a pixel of the
-// picture lies over several of the gem's, it is their mean by area.
+// gemAt is the gem's color at a point of the canvas.
+func gemAt(x, y float64) (hex uint32, ok bool) {
+	sin, cos := math.Sincos(gemTilt)
+	dx, dy := (x-pointerHotX)/gemCell, (y-pointerHotY)/gemCell
+	col := int(math.Floor(dx*cos - dy*sin + float64(len(gem[0]))/2))
+	row := int(math.Floor(dx*sin + dy*cos))
+	if row < 0 || row >= len(gem) || col < 0 || col >= len(gem[0]) {
+		return 0, false
+	}
+	hex, ok = gemColors[gem[row][col]]
+	return hex, ok
+}
+
+// renderPointerImage draws the pointer, in straight color, each pixel the mean
+// of what lies under it.
 func renderPointerImage(pxSize int) *image.RGBA {
+	const ss = 8
 	img := image.NewRGBA(image.Rect(0, 0, pxSize, pxSize))
-	perPx := pointerSizePt / float64(pxSize) / gemCell
-	// spans is the gem's pixels under picture pixel i along one side, with how much of it each takes.
-	type span struct {
-		cell int
-		part float64
-	}
-	spans := func(i int, from float64, cells int) (out []span) {
-		a := float64(i)*perPx - from/gemCell
-		b := a + perPx
-		for c := max(0, int(math.Floor(a))); c < cells && float64(c) < b; c++ {
-			if part := (min(b, float64(c+1)) - max(a, float64(c))) / perPx; part > 1e-9 {
-				out = append(out, span{c, part})
-			}
-		}
-		return out
-	}
+	step := pointerSizePt / float64(pxSize) / ss
 	for y := range pxSize {
-		ys := spans(y, gemY, len(gem))
 		for x := range pxSize {
-			var r, g, b, a float64
-			for _, sx := range spans(x, gemX, len(gem[0])) {
-				for _, sy := range ys {
-					hex, ok := gemColors[gem[sy.cell][sx.cell]]
-					if !ok {
-						continue
-					}
-					w := sx.part * sy.part
-					r += w * float64(hex>>16&0xff)
-					g += w * float64(hex>>8&0xff)
-					b += w * float64(hex&0xff)
-					a += w
+			var r, g, b, n uint32
+			for i := range ss * ss {
+				hex, ok := gemAt((float64(x*ss+i%ss)+0.5)*step, (float64(y*ss+i/ss)+0.5)*step)
+				if !ok {
+					continue
 				}
+				r += hex >> 16 & 0xff
+				g += hex >> 8 & 0xff
+				b += hex & 0xff
+				n++
 			}
-			if a > 1e-6 {
-				img.SetRGBA(x, y, color.RGBA{uint8(math.Round(r / a)), uint8(math.Round(g / a)), uint8(math.Round(b / a)), uint8(math.Round(255 * min(a, 1)))})
+			if n > 0 {
+				img.SetRGBA(x, y, color.RGBA{uint8((r + n/2) / n), uint8((g + n/2) / n), uint8((b + n/2) / n), uint8(n * 255 / (ss * ss))})
 			}
 		}
 	}

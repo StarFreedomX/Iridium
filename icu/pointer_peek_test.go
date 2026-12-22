@@ -9,7 +9,7 @@ func TestOnPointer(t *testing.T) {
 	for _, c := range []struct {
 		dx, dy float64
 		want   bool
-	}{{0, 0, true}, {12, 14, true}, {-15.9, -0.9, true}, {-17, 0, false}, {0, -2, false}, {16, 10, false}, {10, 31, false}, {120, 90, false}} {
+	}{{0, 0, true}, {12, 14, true}, {-3.9, -1.9, true}, {-5, 0, false}, {0, -3, false}, {28, 10, false}, {10, 30, false}, {120, 90, false}} {
 		if got := onPointer(c.dx, c.dy); got != c.want {
 			t.Errorf("onPointer(%v, %v) = %v, want %v", c.dx, c.dy, got, c.want)
 		}

@@ -337,7 +337,7 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	in.Point(FloatPoint{X: 250, Y: 250}, false)
-	until("pointer", func() bool { return pixel(250, 260) != red })
+	until("pointer", func() bool { return pixel(254, 260) != red })
 
 	fake := func(kind byte, detail byte, px, py int16) {
 		xtest.FakeInput(c, kind, detail, 0, sc.Root, px, py, 0)
@@ -349,7 +349,7 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 		}
 		return r.Child
 	}
-	fake(x.MotionNotify, 0, 250, 260)
+	fake(x.MotionNotify, 0, 254, 260)
 	time.Sleep(300 * time.Millisecond)
 	if under() == b.overlay.win {
 		t.Fatal("the pointer took the mouse during an action")
@@ -372,7 +372,7 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	}
 	fake(x.MotionNotify, 0, 700, 550)
 	until("screen without the patch", func() bool { return pixel(250, 230) == red })
-	fake(x.MotionNotify, 0, 250, 260)
+	fake(x.MotionNotify, 0, 254, 260)
 	until("pointer taking the mouse again", func() bool { return under() == b.overlay.win })
 
 	fake(x.ButtonPress, 1, 0, 0)
