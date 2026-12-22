@@ -34,7 +34,7 @@ import { MemberFace } from "./face";
 import { mayAct, useFarAgents, useStates } from "./gate";
 import { heldLog } from "./log";
 import { seek } from "./seek";
-import { oneID, personPattern, recordOf, selfNode, useBinds } from "../../who";
+import { oneID, personPattern, recordOf, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
 import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
@@ -242,9 +242,8 @@ export function WorkFaces({ work, phone }: { work: ChannelWorkView; phone: boole
           >
             <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
             {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
-                after the count, not grey): its turn's status; only background, at work.
-                One of another Iridium's has its node's badge there: the lamp at its upper right. */}
-            <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
+                after the count, not grey): its turn's status; only background, at work. */}
+            <span className="absolute -right-0.5 -bottom-0.5 grid scale-75 rounded-full bg-paper p-px">
               <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
             </span>
           </span>

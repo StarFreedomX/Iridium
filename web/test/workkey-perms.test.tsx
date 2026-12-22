@@ -131,3 +131,15 @@ test("WorkKey hides revoke button and chip border when only one holder remains",
   expect(strip?.querySelector("button")).toBeNull();
   expect(strip?.querySelector(".g-tag")).toBeNull();
 });
+
+test("WorkKey's lamps are all at the faces' lower right, another Iridium's agent's too", async () => {
+  const far: AgentRow = { session: "k1", member: "otae/agent:k1", agent: "claude", nick: "Kaede", name: "Kaede", status: "running", on: [], node: "otae" };
+  lendWork(CH, { agents: [agent, far], stateAt: () => makeState(), msgs: [], jump: () => {}, may: true, solo: false });
+  const el = await draw(<WorkKey id={CH} />);
+  const lamps = [...el.querySelectorAll<HTMLElement>("span.scale-75")];
+  expect(lamps).toHaveLength(2);
+  for (const l of lamps) {
+    expect(l.className).toContain("-bottom-0.5");
+    expect(l.className).not.toContain("-top-");
+  }
+});

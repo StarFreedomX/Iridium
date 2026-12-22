@@ -719,11 +719,7 @@ func keepPrev(exe string) error {
 	prev := Prev(exe)
 	tmp := prev + ".tmp"
 	os.Remove(tmp)
-	isSymlink := false
-	if fi, err := os.Lstat(exe); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		isSymlink = true
-	}
-	if isSymlink || link(exe, tmp) != nil {
+	if err := link(exe, tmp); err != nil {
 		if err := copyFile(exe, tmp); err != nil {
 			os.Remove(tmp)
 			return err
@@ -759,7 +755,7 @@ func copyFile(from, to string) error {
 
 func (u *Updater) exe() (string, error) {
 	if u.o.Exe != "" {
-		return resolveExe(u.o.Exe)
+		return u.o.Exe, nil
 	}
 	return OwnExe()
 }
