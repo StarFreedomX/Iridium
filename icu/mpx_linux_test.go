@@ -10,15 +10,7 @@ import (
 )
 
 func TestX11MPXCreateAndCleanup(t *testing.T) {
-	env := desktopEnv()
-	if env["DISPLAY"] == "" {
-		t.Skip("no DISPLAY set")
-	}
-	c, err := dialX(env)
-	if err != nil {
-		t.Skipf("cannot open X11 display: %v", err)
-	}
-	defer c.Close()
+	c := startXvfb(t)
 	root := x.Setup(c).DefaultScreen(c).Root
 
 	coreBefore, err := x.QueryPointer(c, root).Reply()

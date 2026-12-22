@@ -3,12 +3,14 @@
 package icu
 
 import (
+	"bufio"
 	"context"
-	"fmt"
 	"image"
 	"image/color"
 	"os"
 	"os/exec"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -85,39 +87,33 @@ func startXvfb(t *testing.T) *xgb.Conn {
 	if err != nil {
 		t.Skip("Xvfb not installed")
 	}
-	slot := -1
-	for n := 61; n <= 97; n++ {
-		if _, err := os.Stat(fmt.Sprintf("/tmp/.X%d-lock", n)); os.IsNotExist(err) {
-			if _, err := os.Stat(fmt.Sprintf("/tmp/.X11-unix/X%d", n)); os.IsNotExist(err) {
-				slot = n
-				break
-			}
-		}
+	// The server picks a free display itself and tells it; ended by SIGTERM it
+	// takes its lock file away, so runs never use the numbers up.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if slot < 0 {
-		t.Skip("no free Xvfb display slot")
-	}
-	testDisp := fmt.Sprintf(":%d", slot)
-	cmd := exec.Command(xvfbPath, testDisp, "-screen", "0", "800x600x24", "-nolisten", "tcp", "+extension", "Composite")
-	if err := cmd.Start(); err != nil {
-		t.Skipf("start Xvfb: %v", err)
+	defer r.Close()
+	cmd := exec.Command(xvfbPath, "-displayfd", "3", "-screen", "0", "800x600x24", "-nolisten", "tcp", "+extension", "Composite")
+	cmd.ExtraFiles = []*os.File{w}
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		t.Fatalf("start Xvfb: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = cmd.Wait()
 	})
-
-	var clientConn *xgb.Conn
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if c, err := xgb.NewConnDisplay(testDisp); err == nil {
-			clientConn = c
-			break
-		}
-		time.Sleep(30 * time.Millisecond)
+	_ = r.SetReadDeadline(time.Now().Add(20 * time.Second))
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		t.Fatalf("Xvfb told no display: %v", err)
 	}
-	if clientConn == nil {
-		t.Skipf("Xvfb %s did not become ready", testDisp)
+	testDisp := ":" + strings.TrimSpace(line)
+	clientConn, err := xgb.NewConnDisplay(testDisp)
+	if err != nil {
+		t.Fatalf("connect to Xvfb %s: %v", testDisp, err)
 	}
 	t.Cleanup(clientConn.Close)
 
