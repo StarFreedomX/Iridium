@@ -63,36 +63,44 @@ function Bare({ session, f }: { session: string; f: FileRef }) {
   if ((f.kind === "video" || f.kind === "audio") && lost) return <Missing name={name} why={lost} />;
   if (f.kind === "video") {
     const mediaSrc = api.fileURL(session, f.ref, false, f.mtime, "media");
+    const href = api.fileURL(session, f.ref, true, f.mtime);
     const poster = f.thumb ? api.thumbURL(session, f.ref, 1024, f.mtime) : undefined;
     return (
-      <video
-        controls
-        playsInline
-        preload={poster ? "none" : "metadata"}
-        poster={poster}
-        width={f.w || 480}
-        height={f.h || 270}
-        src={mediaSrc}
-        onError={onLost}
-        style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }}
-        className="block w-full max-w-120 rounded-lg bg-fill shadow-[0_0_0_0.5px_var(--edge)]"
-        aria-label={name}
-        {...({ loading: "lazy" } as Record<string, string>)}
-      />
+      <div className="flex w-full max-w-120 flex-col overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]">
+        <video
+          controls
+          playsInline
+          preload={poster ? "none" : "metadata"}
+          poster={poster}
+          width={f.w || 480}
+          height={f.h || 270}
+          src={mediaSrc}
+          onError={onLost}
+          style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }}
+          className="block w-full bg-fill"
+          aria-label={name}
+          {...({ loading: "lazy" } as Record<string, string>)}
+        />
+        <MediaFoot name={name} detail={size(f.size)} href={href} />
+      </div>
     );
   }
   if (f.kind === "audio") {
     const mediaSrc = api.fileURL(session, f.ref, false, f.mtime, "media");
+    const href = api.fileURL(session, f.ref, true, f.mtime);
     return (
-      <audio
-        controls
-        preload="none"
-        src={mediaSrc}
-        onError={onLost}
-        className="w-full max-w-85"
-        aria-label={name}
-        {...({ loading: "lazy" } as Record<string, string>)}
-      />
+      <div className="flex w-full max-w-85 flex-col overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]">
+        <audio
+          controls
+          preload="none"
+          src={mediaSrc}
+          onError={onLost}
+          className="block w-full px-2 pt-2"
+          aria-label={name}
+          {...({ loading: "lazy" } as Record<string, string>)}
+        />
+        <MediaFoot name={name} detail={size(f.size)} href={href} />
+      </div>
     );
   }
   return <FileCard name={name} detail={size(f.size)} href={api.fileURL(session, f.ref, true, f.mtime)} view={url} mime={f.mime} code={CODE.test(f.name)} />;
@@ -349,6 +357,28 @@ export function SentFile({ name, bytes, href, view, mime }: { name: string; byte
   );
 }
 
+/** Download action shared by file cards, videos and audio (always original bytes). */
+function DownloadKey({ href, name }: { href: string; name: string }) {
+  return (
+    <Tip label={t("msg.download")}>
+      <a href={href} download={name} aria-label={t("msg.download")} className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
+        <Download size={16} />
+      </a>
+    </Tip>
+  );
+}
+
+/** Name, size and original-file download key below inline video/audio controls. */
+function MediaFoot({ name, detail, href }: { name: string; detail: string; href: string }) {
+  return (
+    <div data-nopick="" className="flex items-center gap-2 py-1 pr-1.5 pl-3">
+      <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{name}</span>
+      <span className="shrink-0 text-xs text-ink-3 tabular-nums">{detail}</span>
+      <DownloadKey href={href} name={name} />
+    </div>
+  );
+}
+
 /** A file to download: its name, its size, the download key. Spans, as it may stand in a paragraph
  *  (a reply's file link). view: the file served inline; one that previews (previewKind) shows
  *  pressed anywhere but its download key. */
@@ -367,13 +397,7 @@ export function FileCard({ name, detail, href, view, mime, code, onRemove, progr
         <span className="block truncate text-sm">{name}</span>
         <span className="block text-xs text-ink-3 tabular-nums">{detail}</span>
       </span>
-      {href && (
-        <Tip label={t("msg.download")}>
-          <a href={href} download={name} aria-label={t("msg.download")} className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
-            <Download size={16} />
-          </a>
-        </Tip>
-      )}
+      {href && <DownloadKey href={href} name={name} />}
       {onRemove && (
         <IconKey label={t("composer.remove")} onClick={onRemove}>
           <X size={15} />
