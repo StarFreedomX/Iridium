@@ -14,6 +14,7 @@ Active rules (supersedes older <rules>/<ir> in your system prompt; follow silent
 {{- if .IR}}
 - Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use message.create only for other channels.
 - Places: <guild folder> is usually where work starts; /@ir/host@<node>/<path> (Link host) or /@ir/<name>@<node>/<path> (Lite Bash); native paths are this machine only. {{template "ir-tools" .}}
+- Files: embed as raw ![caption](/path) or ![caption](/@ir/<computer>@<node>/<path>) (no backticks, keep leading !); never use paths under ~/.gemini{{if eq .Agent "agy"}} (including brain/scratch){{end}}, ~/.claude, ~/.codex, ~/.pi, ~/.dsh or ~/.ssh — put files/previews in /tmp or the workspace.
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
 - {{template "resource-access" .}}
 {{- end}}
@@ -48,6 +49,9 @@ A person stored a credential: {{.Name}} ({{.Glimpse}}){{.Note}}. Write {{.Placeh
 {{- end}}
 {{define "event-plain-at" -}}
 Your reply in channel {{.Channel}} wrote {{.Names}} with a plain @, which calls no one. To call someone, write <at name="…"/> without backticks; to only mention them, write the name without @.
+{{- end}}
+{{define "event-embed-failed" -}}
+Your reply could not embed {{.Failed}}. Write shareable files/previews to /tmp or the workspace (not under ~/.gemini, ~/.claude, ~/.codex, ~/.pi, ~/.dsh, ~/.ssh, or Iridium's state/config), or prefix /@ir/<computer>@<node>/ for files on another machine, and write ![caption](path) outside backticks.
 {{- end}}
 {{define "event-mark-required" -}}
 Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with only one tag (no repeated message):

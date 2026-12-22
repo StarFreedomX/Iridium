@@ -54,6 +54,20 @@ func (m *Manager) Visualizations(id string) (root, as string) {
 	return info.Visualizations(m.ShellEnv()), r.As
 }
 
+// EmbedDir is where session id's agent keeps its own session-scoped artifacts/scratch inside its
+// denied home, and the agent's own id for the session subdir (agents.Info.EmbedDir); "", "" if none.
+func (m *Manager) EmbedDir(id string) (root, as string) {
+	r, ok := m.ref(id)
+	if !ok || r.Machine != "" {
+		return "", ""
+	}
+	info, _ := agents.Get(r.Agent)
+	if info.EmbedDir == nil {
+		return "", ""
+	}
+	return info.EmbedDir(m.ShellEnv()), r.As
+}
+
 // ref is h as a channel sees it.
 func (h *Hosted) ref() harness.Ref {
 	h.mu.Lock()
