@@ -1,8 +1,8 @@
 // Binary dirty-tile preview stream decoder and per-channel mini-screen state.
 // Wire packet: [4-byte big-endian headerLen][UTF-8 JSON CUStreamHeader][raw JPEG patch bytes...].
 import { useSyncExternalStore } from "react";
-import type { CUStreamHeader } from "../../api/types.gen";
-import { keep, kept } from "../../ui";
+import type { CUInput, CUInputResult, CUStreamHeader } from "../../api/types.gen";
+import { keep, kept, MAC } from "../../ui";
 
 export interface CUPacket {
   header: CUStreamHeader;
@@ -350,14 +350,52 @@ const SPECIAL_KEY_MAP: Record<string, string> = {
 
 const DIRECT_PUNCT = new Set(["-", "=", "[", "]", "\\", ";", "'", ",", ".", "/", "`"]);
 
-/** Maps a browser KeyboardEvent into either a CU key combo, plain text to type, or null (for modifier-only / browser-handled paste). */
-export function mapKeyboardEventToCU(ev: {
-  key: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}): { kind: "key"; key: string } | { kind: "type"; text: string } | null {
+/** Sends live input one at a time, in the order made: what waits is joined where it may be
+    (a move by the next, typed text and wheel steps added up), so a slow link does not fall behind. */
+export function cuInputQueue(send: (req: CUInput) => Promise<CUInputResult | null>) {
+  type Item = { req: CUInput; done: Promise<CUInputResult | null>; settle: (r: CUInputResult | null) => void };
+  const waiting: Item[] = [];
+  let busy = false;
+  const join = (a: CUInput, b: CUInput): CUInput | null => {
+    if (a.kind !== b.kind || a.computer !== b.computer || a.windowId !== b.windowId || a.displayId !== b.displayId) return null;
+    if (b.kind === "move") return b;
+    if (b.kind === "type") return { ...b, text: (a.text ?? "") + (b.text ?? "") };
+    if (b.kind === "scroll") return { ...b, dx: (a.dx ?? 0) + (b.dx ?? 0), dy: (a.dy ?? 0) + (b.dy ?? 0) };
+    return null;
+  };
+  const run = async () => {
+    busy = true;
+    for (let it = waiting.shift(); it; it = waiting.shift()) it.settle(await send(it.req));
+    busy = false;
+  };
+  return (req: CUInput): Promise<CUInputResult | null> => {
+    const last = waiting.at(-1);
+    const joined = last && join(last.req, req);
+    if (last && joined) {
+      last.req = joined;
+      return last.done;
+    }
+    let settle: Item["settle"] = () => {};
+    const done = new Promise<CUInputResult | null>((r) => (settle = r));
+    waiting.push({ req, done, settle });
+    if (!busy) void run();
+    return done;
+  };
+}
+
+/** Maps a browser KeyboardEvent into either a CU key combo, plain text to type, or null (for modifier-only / browser-handled paste).
+    os is the screen's: a Mac's ⌘ is Ctrl on one that is not a Mac. */
+export function mapKeyboardEventToCU(
+  ev: {
+    key: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+  },
+  os?: string,
+  mac = MAC,
+): { kind: "key"; key: string } | { kind: "type"; text: string } | null {
   const k = ev.key;
   if (!k || k === "Shift" || k === "Control" || k === "Alt" || k === "Meta" || k === "CapsLock" || k === "Process" || k === "Unidentified") {
     return null;
@@ -369,10 +407,11 @@ export function mapKeyboardEventToCU(ev: {
   }
 
   const mods: string[] = [];
-  if (ev.ctrlKey) mods.push("ctrl");
+  const metaIsCtrl = ev.metaKey && mac && !!os && os !== "darwin";
+  if (ev.ctrlKey || metaIsCtrl) mods.push("ctrl");
   if (ev.altKey) mods.push("alt");
   if (ev.shiftKey) mods.push("shift");
-  if (ev.metaKey) mods.push("cmd");
+  if (ev.metaKey && !metaIsCtrl) mods.push("cmd");
 
   const special = SPECIAL_KEY_MAP[k];
   if (special) {

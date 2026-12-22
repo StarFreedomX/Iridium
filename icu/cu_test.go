@@ -677,6 +677,18 @@ func TestFovealROIDetectsSmallLocalChange(t *testing.T) {
 	}
 }
 
+// Two typed letters are a change, a caret's blink is not.
+func TestTypedLettersAreAChange(t *testing.T) {
+	bg := color.RGBA{245, 245, 245, 255}
+	blank := makeUIImage(1200, 800, bg, nil)
+	if !typedChange(blank, makeUIImage(1200, 800, bg, []image.Rectangle{image.Rect(100, 100, 106, 110), image.Rect(108, 100, 114, 110)})) {
+		t.Fatal("two letters not seen")
+	}
+	if typedChange(blank, makeUIImage(1200, 800, bg, []image.Rectangle{image.Rect(100, 100, 102, 116)})) {
+		t.Fatal("a caret taken for typing")
+	}
+}
+
 func TestActiveSpaceOverflowMenuScale(t *testing.T) {
 	// Simulates a 1710x1022 2x Retina window whose screencapture expanded vertically to 2284px
 	// because a context menu overflowed below the bottom edge.

@@ -44,8 +44,8 @@
 | 右键菜单 | 前台应用支持 `AXShowMenu` 时走 `ax_menu`；后台窗口跳过 `AXShowMenu`（防原生模态 `NSMenu` 抢夺 `keyThief` 焦点并触发 `SETFRONT` 抬窗），改走定向窗口 `CGEvent` | 后台右键 `PostMessage` | X11 未遮挡走免 root MPX，遮挡走 `XSendEvent`；Wayland wlroots 走独立 Seat |
 | 后台输入文本 | 后台窗口点击可编辑控件走 `AXFocused`（`ax_focus`），输入优先走 `AXSelectedText` / `AXValue` + `AXSelectedTextRange` UTF-16 拼接（`ax_value`）；回退 `CGEvent` 时携带真实 ANSI `CGKeyCode` + Unicode（修复 Gecko 忽略 `keycode=0` 全打成 `a`） | 现代框架（Chromium/Electron/UWP/WinUI3/WPF）走 **UIA3 `ValuePattern`**（`uia_value`）；经典 Win32 走 `WM_CHAR` / `WM_PASTE` | 优先 **AT-SPI2 `EditableText`**（`atspi_text`，解决 GTK/Wayland 打字）；否则 X11 键盘事件 |
 | 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗、不加 `(-1,-1)` 预点击）；真实鼠标靠近遮挡窗口上的 `_pointer` 浮标（`< 220pt`）时从光标尖端由内向外平滑张开 **X-Ray 破洞透视镜**（`CGWindowListCreateImage` 局部单窗直采 + `NSWindowSharingNone` + `ignoresMouseEvents` 全穿透） | 现代框架滚轮可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；真实鼠标靠近遮挡目标上的浮标时通过 `PrintWindow` + `UpdateLayeredWindow`（`WS_EX_TRANSPARENT` + `WDA_EXCLUDEFROMCAPTURE`）张开破洞透视镜 | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`，有合成器时靠近浮标走 `XCompositeNameWindowPixmap` + `32-bit` ARGB 空 `ShapeInput` 破洞透视（无合成器降级 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
-| 快捷键 | 后台可编辑控件 `cmd+v` / `cmd+a` 优先直走无障碍 `AXSelectedText` / `AXValue` / `AXSelectedTextRange`（`ax_value`）；其余走 `subtype 1/2` + 定向窗口 `CGEventPostToPid` | `PostMessage`（读实时 `GetAsyncKeyState` 的程序受限） | X11 键盘事件；Wayland Hyprland 走 `hyprctl dispatch sendshortcut`（`hyprland_shortcut`） |
-| 隔离画布（`display up`） | `CGVirtualDisplay`（右下对角 1px 顶点拼接防真鼠标误滑入；未传宽高默认匹配主屏模式与 HiDPI）+ 无边框圆角可缩放非抢焦 PiP 浮窗（`IRCuNonKeyPanel` 零 `keyThief` 抢焦点、拖拽边缘/滚轮捏合/双击三档缩放、内存直出渲染） | Win32 隔离桌面 `CreateDesktopW`（默认 `1600×1000`，配合 `LaunchOnIsolatedDesktop` 启动隔离进程） | 按优先级自动拉起 `gamescope` / `labwc` headless / `weston` headless / `Xvfb` / `xpra`（默认 `1600×1000`） |
+| 快捷键 | 后台可编辑控件 `cmd+v` / `cmd+a` 优先直走无障碍 `AXSelectedText` / `AXValue` / `AXSelectedTextRange`（`ax_value`）；其余走 `subtype 1/2` + 定向窗口 `CGEventPostToPid` | `PostMessage`；带修饰键时临时接入目标线程的输入队列（`AttachThreadInput` + `SetKeyboardState`），等它取走按键再放开（读实时 `GetAsyncKeyState` 的程序受限） | X11 键盘事件；Wayland Hyprland 走 `hyprctl dispatch sendshortcut`（`hyprland_shortcut`） |
+| 隔离画布（`display up`） | `CGVirtualDisplay`（右下对角 1px 顶点拼接防真鼠标误滑入；未传宽高默认匹配主屏模式与 HiDPI）+ 无边框圆角可缩放非抢焦 PiP 浮窗（`IRCuNonKeyPanel` 零 `keyThief` 抢焦点、拖拽边缘/滚轮捏合/双击三档缩放、内存直出渲染） | 停用（2026-12-22）：截图和操作都没有接到隔离桌面，落在用户的桌面上；修好前 `display up`、`shot --vdisplay` 直接报错 | 停用，同 Windows |
 | 跨平台浏览器特化（可选） | 目标进程自带 `--remote-debugging-port` 或显式设置 `ICU_CDP_PORT`/`ICU_CDP_URL`（仅限回环）时，透明走 **CDP**（支持后台 CSS `:hover`、自定义 DOM 菜单、遮挡截屏与快捷键） | 同左 | 同左 |
 
 ---
@@ -68,8 +68,8 @@
 ## 四、明确边界（不支持的场景）
 
 1. **Windows 管理员提权窗口（UAC/UIPI）**：普通权限进程向高完整性窗口投递消息会被系统拒绝，直接报错提示。
-2. **Windows 读取实时硬件键盘状态的后台组合键**：不做 DLL Hook（ProtoInput），需真实 `SendInput` 时在隔离桌面/本机 RDP 会话中运行。
-3. **GNOME / KDE 原生 Wayland 的非无障碍任意像素拖动**：不在非 headless 桌面下调用 `libei`（会抢占用户主 `seat0` 光标），遇到直接返回清晰错误，建议使用 AT-SPI2 可达控件或 `display up` 隔离画布。
+2. **Windows 读取实时硬件键盘状态的后台组合键**：不做 DLL Hook（ProtoInput），需真实 `SendInput` 时在本机 RDP 会话中运行。
+3. **GNOME / KDE 原生 Wayland 的非无障碍任意像素拖动**：不在非 headless 桌面下调用 `libei`（会抢占用户主 `seat0` 光标），遇到直接返回清晰错误，建议使用 AT-SPI2 可达控件。
 4. **纯后台 CSS `:hover` 与系统实时光标弹窗**（未开 CDP 时）：受单系统光标限制不强行模拟。
 
 ---

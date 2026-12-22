@@ -212,6 +212,12 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// cuSession is the caller's own session by that name: its last picture and marks, never another
+// caller's.
+func cuSession(c caller, name string) [sha256.Size]byte {
+	return sha256.Sum256([]byte(strings.Join([]string{c.ID(), c.linkFor, c.session, cmp.Or(name, "default")}, "\x00")))
+}
+
 func (s *Server) cuRemoteComputer(w http.ResponseWriter, r *http.Request, c caller, compID string, mc *remote.Machine, req api.CURun) {
 	if strings.TrimSpace(req.Script) == "" {
 		fail(w, http.StatusBadRequest, "empty cu script")
@@ -221,7 +227,9 @@ func (s *Server) cuRemoteComputer(w http.ResponseWriter, r *http.Request, c call
 		fail(w, http.StatusBadRequest, "maxWidth must be non-negative and quality must be 1..100 (0 for default)")
 		return
 	}
-	result, err := mc.RunCU(r.Context(), req)
+	run := req
+	run.Session = fmt.Sprintf("%x", cuSession(c, req.Session))
+	result, err := mc.RunCU(r.Context(), run)
 	switch {
 	case err == nil:
 	case errors.Is(err, wire.ErrOffline):
@@ -326,7 +334,7 @@ func (s *Server) cuLocal(w http.ResponseWriter, r *http.Request, c caller, req a
 		refuse(w, http.StatusNotImplemented, "cu_not_supported", msg)
 		return
 	}
-	key := sha256.Sum256([]byte(strings.Join([]string{c.ID(), c.linkFor, c.session, cmp.Or(req.Session, "default")}, "\x00")))
+	key := cuSession(c, req.Session)
 	dir := filepath.Join(s.listenConfig().StatePath(), "cu", fmt.Sprintf("%x", key))
 	result, err := s.cu.host.Run(r.Context(), key, dir, req)
 	if errors.Is(err, cuhost.ErrBusy) {

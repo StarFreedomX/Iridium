@@ -147,7 +147,7 @@ type CUInput struct {
 	X         float64  `json:"x,omitempty"`      // normalized 0..1 across target display/window
 	Y         float64  `json:"y,omitempty"`      // normalized 0..1 across target display/window
 	Button    string   `json:"button,omitempty"` // "left" (default), "right", "middle"
-	Count     int      `json:"count,omitempty"`  // 1 (default) or 2
+	Count     int      `json:"count,omitempty"`  // which press of a series this is: 1 (default), or 2, the second of a double click
 	DX        int      `json:"dx,omitempty"`     // horizontal wheel ticks
 	DY        int      `json:"dy,omitempty"`     // vertical wheel ticks (negative = down, positive = up)
 	Key       string   `json:"key,omitempty"`    // key name or combo (e.g. "enter", "backspace", "mod+c")

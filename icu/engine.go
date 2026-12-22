@@ -261,10 +261,22 @@ func (e *Engine) findWindow(query string) (Window, error) {
 	return resolveWindowQuery(wins, query)
 }
 
+// isolatedDisplayOff is why there is no isolated display here: on Linux and Windows nothing was
+// captured from it or sent to it, the person's own desktop was (2026-12-22).
+func isolatedDisplayOff() error {
+	if runtime.GOOS == "darwin" {
+		return nil
+	}
+	return fmt.Errorf("isolated display is disabled on %s; use shot --window <id|app> to work in one window", runtime.GOOS)
+}
+
 // DisplayUp starts (or returns) the session's isolated virtual display.
 // Non-positive width and height leave sizing to the platform backend (macOS matches the
-// current main display mode; Windows and Linux default to 1600x1000).
+// current main display mode).
 func (e *Engine) DisplayUp(width, height int, hiDPI, pip bool) (VirtualDisplayInfo, error) {
+	if err := isolatedDisplayOff(); err != nil {
+		return VirtualDisplayInfo{}, err
+	}
 	vb, ok := e.backend.(VirtualDisplayBackend)
 	if !ok {
 		return VirtualDisplayInfo{}, fmt.Errorf("virtual display is not supported on %s", runtime.GOOS)
@@ -426,6 +438,9 @@ func windowOnDisplay(w Window, d Display) bool {
 
 // ShotVirtualDisplay captures the session's active virtual display.
 func (e *Engine) ShotVirtualDisplay(ctx context.Context) (StepResult, error) {
+	if err := isolatedDisplayOff(); err != nil {
+		return StepResult{}, err
+	}
 	vd, err := e.DisplayStatus()
 	if err != nil {
 		return StepResult{}, err
@@ -654,7 +669,7 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 }
 
 func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
-	st, disp, win, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
+	st, disp, win, baseImg, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -675,12 +690,13 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 		method = act.Op
 	}
 	in.Done()
+	wait.typedOn = baseImg
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 
 // Wait observes the screen without injecting input until change+settle or fixed duration.
 func (e *Engine) Wait(ctx context.Context, wait WaitSpec) (StepResult, error) {
-	st, disp, win, baseThumb, _, err := e.prepareScreenAction(ctx, false)
+	st, disp, win, _, baseThumb, _, err := e.prepareScreenAction(ctx, false)
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -762,20 +778,20 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 	return st, res, disp, win, baseImg, baseThumb, track, nil, nil
 }
 
-func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*FrameState, Display, *Window, []byte, *StepResult, error) {
+func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*FrameState, Display, *Window, image.Image, []byte, *StepResult, error) {
 	st, err := e.loadState()
 	if err != nil {
-		return nil, Display{}, nil, nil, nil, err
+		return nil, Display{}, nil, nil, nil, nil, err
 	}
 	disp, win, err := e.resolveContextSpace(st)
 	if err != nil {
-		return nil, Display{}, nil, nil, nil, err
+		return nil, Display{}, nil, nil, nil, nil, err
 	}
-	_, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, nil, checkGuard)
+	baseImg, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, nil, checkGuard)
 	if err != nil {
-		return nil, Display{}, nil, nil, nil, err
+		return nil, Display{}, nil, nil, nil, nil, err
 	}
-	return st, disp, win, baseThumb, intercepted, nil
+	return st, disp, win, baseImg, baseThumb, intercepted, nil
 }
 
 // An unbound display capture can change owners before a click.
@@ -902,7 +918,22 @@ func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, b
 
 func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, bg bool, prev *FrameState, baseThumb, baseROI []byte, roiCenter *Point, act *ActionRecord, method string, wait WaitSpec, interrupted bool, interruptReason string) (StepResult, error) {
 	captureFn := func(c context.Context) (image.Image, error) {
-		return e.captureActive(c, disp, win, bg)
+		img, err := e.captureActive(c, disp, win, bg)
+		if err == nil || !bg || win == nil {
+			return img, err
+		}
+		// The action may have resized the window: its picture is taken again at the size it has now.
+		wins, werr := e.AllWindows()
+		if werr != nil {
+			return nil, err
+		}
+		for _, w := range wins {
+			if w.ID == win.ID && w.PID == win.PID && !sameFrame(w, *win) {
+				win = &w
+				return e.captureActive(c, disp, win, bg)
+			}
+		}
+		return nil, err
 	}
 	wres, err := WaitForScreenROI(ctx, captureFn, baseThumb, baseROI, roiCenter, wait)
 	if err != nil {

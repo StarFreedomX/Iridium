@@ -2994,7 +2994,7 @@ export interface CUInput {
   x?: number /* float64 */; // normalized 0..1 across target display/window
   y?: number /* float64 */; // normalized 0..1 across target display/window
   button?: string; // "left" (default), "right", "middle"
-  count?: number /* int */; // 1 (default) or 2
+  count?: number /* int */; // which press of a series this is: 1 (default), or 2, the second of a double click
   dx?: number /* int */; // horizontal wheel ticks
   dy?: number /* int */; // vertical wheel ticks (negative = down, positive = up)
   key?: string; // key name or combo (e.g. "enter", "backspace", "mod+c")

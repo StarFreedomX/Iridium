@@ -416,7 +416,6 @@ func (s *Server) openLinks() {
 	}
 	m.InstalledOffers = s.installedOffers
 	m.OnTokens = s.reloadSecrets
-	m.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.InitAccess = func(l serverlink.Link, who string) error {
 		confirmerListed := false
 		for _, u := range l.Users {

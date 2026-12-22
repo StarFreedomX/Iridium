@@ -447,7 +447,7 @@ func (in *xInput) TypeText(text string, paste bool) error {
 		}
 		k := m[s]
 		if k.code == 0 {
-			return fmt.Errorf("character %U unavailable in X11 keymap; use type --paste to replace the X11 clipboard", r)
+			return fmt.Errorf("character %U %w; use type --paste to replace the X11 clipboard", r, ErrNotOnKeyboard)
 		}
 		chars = append(chars, k)
 	}
@@ -494,6 +494,9 @@ func (in *xInput) paste(text string) error {
 	if err = in.PressKey([]Modifier{ModCtrl}, "v"); err != nil {
 		return err
 	}
+	// An application may ask more than once (a clipboard manager first, the formats, then the
+	// text): the owner stays a little after each answer.
+	served := false
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		ev, wireErr := in.c.PollForEvent()
@@ -532,8 +535,12 @@ func (in *xInput) paste(text string) error {
 			return err
 		}
 		if rq.Target == utf8 || rq.Target == plain {
-			return nil
+			served = true
+			deadline = time.Now().Add(400 * time.Millisecond)
 		}
+	}
+	if served {
+		return nil
 	}
 	return errors.New("X11 clipboard was not requested; check the focused field")
 }

@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { CUStreamHeader } from "../src/api/types.gen";
+import type { CUInput, CUStreamHeader } from "../src/api/types.gen";
 import {
   clientToCanvasNorm,
   CUFrameDecoder,
   cuScreenAutoOn,
   getCUScreenMode,
   isCUScreenShown,
+  cuInputQueue,
   mapKeyboardEventToCU,
   objectContainRect,
   resetCUScreenMemoryForTest,
@@ -140,5 +141,36 @@ describe("CU interactive coordinate & keyboard mapping", () => {
       kind: "type",
       text: "a",
     });
+    const cmdA = { key: "a", ctrlKey: false, metaKey: true, altKey: false, shiftKey: false };
+    expect(mapKeyboardEventToCU(cmdA, "windows", true)).toEqual({ kind: "key", key: "ctrl+a" });
+    expect(mapKeyboardEventToCU(cmdA, "darwin", true)).toEqual({ kind: "key", key: "cmd+a" });
+  });
+
+  test("live input goes one at a time in order, what waits joined", async () => {
+    const sent: CUInput[] = [];
+    let free = () => {};
+    const push = cuInputQueue((req) => {
+      sent.push(req);
+      return new Promise((r) => (free = () => r({ ok: true })));
+    });
+    const all = [
+      push({ kind: "down", x: 0.1 }),
+      push({ kind: "move", x: 0.2 }),
+      push({ kind: "move", x: 0.3 }),
+      push({ kind: "up", x: 0.4 }),
+      push({ kind: "type", text: "a" }),
+      push({ kind: "type", text: "b" }),
+    ];
+    expect(sent).toEqual([{ kind: "down", x: 0.1 }]);
+    for (let i = 0; i < 4; i++) {
+      free();
+      await new Promise((r) => setTimeout(r));
+    }
+    await Promise.all(all);
+    expect(sent.slice(1)).toEqual([
+      { kind: "move", x: 0.3 },
+      { kind: "up", x: 0.4 },
+      { kind: "type", text: "ab" },
+    ]);
   });
 });

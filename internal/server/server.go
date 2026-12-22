@@ -387,6 +387,9 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		s.initErr = err
 		return s
 	}
+	// What a link's change starts resolves identities: from here on, not while loadFar restores
+	// the peers that were updating.
+	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
 	// The calls, what the agents write, their turns' ends (internal/relay).

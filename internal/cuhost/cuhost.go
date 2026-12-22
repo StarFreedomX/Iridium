@@ -158,6 +158,7 @@ type Host struct {
 	IdleTimeout time.Duration
 
 	enabled  atomic.Bool
+	inputMu  sync.Mutex // people's live actions, one at a time (Input)
 	scriptMu sync.Mutex // serializes concurrent CU scripts (distinct from preview frame captures)
 	runMu    sync.Mutex // serializes backend script and direct input operations (preview producers capture concurrently with their own backend)
 

@@ -4,6 +4,7 @@ package icu
 
 import (
 	"context"
+	"errors"
 	"image"
 	"runtime"
 )
@@ -205,6 +206,10 @@ type ResolveResult struct {
 	Screen  FloatPoint `json:"screen"`
 	Display int        `json:"display"`
 }
+
+// ErrNotOnKeyboard is TypeText's error for text the keyboard layout has no keys for: it can be
+// pasted, which replaces the clipboard.
+var ErrNotOnKeyboard = errors.New("not on the keyboard layout")
 
 // Backend abstracts OS-specific capture and input injection.
 type Backend interface {

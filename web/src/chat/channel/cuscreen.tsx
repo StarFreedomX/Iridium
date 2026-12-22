@@ -35,6 +35,7 @@ import {
   dismissCUScreen,
   formatBytesCompact,
   isCUScreenShown,
+  cuInputQueue,
   mapKeyboardEventToCU,
   objectContainRect,
   onCUScreenResetForTest,
@@ -741,6 +742,8 @@ export function CUScreenOverlay({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
+  const deskInputRef = useRef<HTMLInputElement>(null);
+  const [composing, setComposing] = useState(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cursorRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const composingRef = useRef(false);
@@ -883,15 +886,10 @@ export function CUScreenOverlay({
     return () => ro.disconnect();
   }, [visible, expanded, controlling]);
 
-  const sendInput = useCallback(
-    async (payload: Omit<CUInput, "computer" | "windowId" | "displayId">) => {
+  const [queueInput] = useState(() =>
+    cuInputQueue(async (req) => {
       try {
-        const res = await api.cuInput({
-          computer: effectiveHost || undefined,
-          windowId: effectiveWindow || undefined,
-          displayId: effectiveDisplay || undefined,
-          ...payload,
-        });
+        const res = await api.cuInput(req);
         if (!res.ok && res.error) {
           flashNotice(res.error);
         }
@@ -904,9 +902,22 @@ export function CUScreenOverlay({
         }
         return null;
       }
-    },
-    [effectiveHost, effectiveWindow, effectiveDisplay, flashNotice],
+    }),
   );
+  const sendInput = useCallback(
+    (payload: Omit<CUInput, "computer" | "windowId" | "displayId">) =>
+      queueInput({
+        computer: effectiveHost || undefined,
+        windowId: effectiveWindow || undefined,
+        displayId: effectiveDisplay || undefined,
+        ...payload,
+      }),
+    [queueInput, effectiveHost, effectiveWindow, effectiveDisplay],
+  );
+
+  // The keyboard goes to a text field over the pointer (a phone has its own key): an input method
+  // composes only in one.
+  const focusStage = useCallback(() => (deskInputRef.current ?? stageRef.current)?.focus({ preventScroll: true }), []);
 
   const toggleControl = useCallback(
     (next?: boolean) => {
@@ -915,13 +926,13 @@ export function CUScreenOverlay({
       if (on) {
         setExpanded(true);
         setPaused(false);
-        requestAnimationFrame(() => stageRef.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(focusStage);
       } else {
         setZoom2x(false);
         setRightArmed(false);
       }
     },
-    [controlling],
+    [controlling, focusStage],
   );
 
   const normFromClient = useCallback(
@@ -1006,7 +1017,7 @@ export function CUScreenOverlay({
     }
 
     e.preventDefault();
-    stageRef.current?.focus({ preventScroll: true });
+    focusStage();
     safeCapture(e.currentTarget, e.pointerId);
     const norm = normFromClient(e.clientX, e.clientY);
     updateCursor(norm);
@@ -1105,7 +1116,7 @@ export function CUScreenOverlay({
       return;
     }
 
-    stageRef.current?.focus({ preventScroll: true });
+    focusStage();
     const g = {
       id: e.pointerId,
       startX: e.clientX,
@@ -1256,8 +1267,9 @@ export function CUScreenOverlay({
   };
 
   const onStageKeyDown = async (e: React.KeyboardEvent) => {
-    if (!controlling) return;
-    const mapped = mapKeyboardEventToCU(e);
+    // 229: a key the input method took.
+    if (!controlling || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const mapped = mapKeyboardEventToCU(e, stats.os);
     if (!mapped) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1270,6 +1282,30 @@ export function CUScreenOverlay({
         void navigator.clipboard.writeText(res.text).catch(() => {});
       }
     }
+  };
+
+  // Text an input method or a soft keyboard leaves in a field is typed there, and the field emptied.
+  const typeField = (el: HTMLInputElement) => {
+    const text = el.value;
+    if (!text) return;
+    el.value = "";
+    const pt = cursorRef.current;
+    void sendInput({ kind: "type", x: pt.x, y: pt.y, text });
+  };
+  const composeProps = {
+    onCompositionStart: () => {
+      composingRef.current = true;
+      setComposing(true);
+    },
+    onCompositionEnd: (e: React.CompositionEvent<HTMLInputElement>) => {
+      composingRef.current = false;
+      setComposing(false);
+      typeField(e.currentTarget);
+    },
+    onInput: (e: React.FormEvent<HTMLInputElement>) => {
+      if (composingRef.current || (e.nativeEvent as InputEvent).isComposing) return;
+      typeField(e.currentTarget);
+    },
   };
 
   const onStagePaste = (e: React.ClipboardEvent) => {
@@ -1557,6 +1593,25 @@ export function CUScreenOverlay({
               </svg>
             </span>
           )}
+
+          {/* Takes the desktop's keyboard; seen only while an input method composes in it. */}
+          {controlling && !phone && (
+            <input
+              ref={deskInputRef}
+              type="text"
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={t("cu.keyboard")}
+              style={{ left: `${(cursor.x * 100).toFixed(2)}%`, top: `${(cursor.y * 100).toFixed(2)}%` }}
+              className={cn(
+                "pointer-events-none absolute z-10 outline-none",
+                composing ? "h-6 w-40 rounded bg-paper px-1 text-xs text-ink" : "size-px opacity-0",
+              )}
+              {...composeProps}
+            />
+          )}
         </div>
 
         {!stats.hasFrame && (
@@ -1688,35 +1743,12 @@ export function CUScreenOverlay({
             autoComplete="off"
             aria-label={t("cu.keyboard")}
             className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={(e) => {
-              composingRef.current = false;
-              const val = e.currentTarget.value;
-              if (val) {
-                e.currentTarget.value = "";
-                const pt = cursorRef.current;
-                void sendInput({ kind: "type", x: pt.x, y: pt.y, text: val });
-              }
-            }}
-            onInput={(e) => {
-              if (composingRef.current) return;
-              const ne = e.nativeEvent as InputEvent | undefined;
-              if (ne?.isComposing) return;
-              const el = e.currentTarget;
-              const val = el.value;
-              if (val) {
-                el.value = "";
-                const pt = cursorRef.current;
-                void sendInput({ kind: "type", x: pt.x, y: pt.y, text: val });
-              }
-            }}
+            {...composeProps}
             onKeyDown={(e) => {
               if (composingRef.current || e.nativeEvent.isComposing) return;
               if (e.key === "Backspace" || e.key === "Enter" || e.key === "Escape" || e.key === "Tab") {
                 e.preventDefault();
-                const mapped = mapKeyboardEventToCU(e);
+                const mapped = mapKeyboardEventToCU(e, stats.os);
                 if (mapped && mapped.kind === "key") {
                   const pt = cursorRef.current;
                   void sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });

@@ -194,6 +194,34 @@ func TestDirectInputAndHighTier(t *testing.T) {
 	}
 }
 
+// A person's actions sent together are all done; the second press of a double click is one press,
+// its first sent before it.
+func TestLiveInputsWaitForEachOther(t *testing.T) {
+	mb := &mockBackend{}
+	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+	var wg sync.WaitGroup
+	for range 5 {
+		wg.Go(func() {
+			if r, err := h.Input(t.Context(), api.CUInput{Kind: "click", X: 0.5, Y: 0.5}); err != nil || !r.OK {
+				t.Errorf("click: %+v %v", r, err)
+			}
+		})
+	}
+	wg.Wait()
+	if r, err := h.Input(t.Context(), api.CUInput{Kind: "click", X: 0.5, Y: 0.5, Count: 2}); err != nil || !r.OK {
+		t.Fatalf("second press: %+v %v", r, err)
+	}
+	downs := 0
+	for _, e := range mb.events {
+		if e == "left_down" {
+			downs++
+		}
+	}
+	if downs != 6 {
+		t.Fatalf("%d presses, want 6: %v", downs, mb.events)
+	}
+}
+
 type mutableMockBackend struct {
 	mockBackend
 	img *image.RGBA
@@ -378,6 +406,11 @@ func TestResolveTargetFallbackAndDisplayRouting(t *testing.T) {
 	_, _, actualWin, actualDisp, err = captureLiveTarget(ctx, b, 999999, 2)
 	if err != nil || actualWin != 0 || actualDisp != 2 {
 		t.Fatalf("closed window + displayID=2 got win=%d disp=%d err=%v, want 0/2", actualWin, actualDisp, err)
+	}
+
+	// The preview may show the display then; a click there would land on what is under the window.
+	if r, err := h.Input(ctx, api.CUInput{Kind: "click", WindowID: 999999, DisplayID: 2, X: 0.5, Y: 0.5}); err != nil || r.OK {
+		t.Fatalf("click on a closed window: %+v %v, want refused", r, err)
 	}
 
 	// 4. Window on display 2 resolves its actual display (2) even when stale displayID=1 is passed.

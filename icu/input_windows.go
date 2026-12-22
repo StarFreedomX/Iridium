@@ -5,6 +5,7 @@ package icu
 import (
 	"fmt"
 	"math"
+	"runtime"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -17,6 +18,9 @@ var (
 	procScreenToClient         = user32.NewProc("ScreenToClient")
 	procChildWindowFromPointEx = user32.NewProc("ChildWindowFromPointEx")
 	procGetGUIThreadInfo       = user32.NewProc("GetGUIThreadInfo")
+	procAttachThreadInput      = user32.NewProc("AttachThreadInput")
+	procGetKeyboardState       = user32.NewProc("GetKeyboardState")
+	procSetKeyboardState       = user32.NewProc("SetKeyboardState")
 	procMapVirtualKeyW         = user32.NewProc("MapVirtualKeyW")
 	procOpenClipboard          = user32.NewProc("OpenClipboard")
 	procCloseClipboard         = user32.NewProc("CloseClipboard")
@@ -363,8 +367,9 @@ func vkOf(key KeyCode) (uint16, bool) {
 }
 
 // PressKey posts key-down and key-up messages to the focused control, with
-// the modifiers' own messages around them. The app sees the keys in order;
-// one that reads the live keyboard state for a modifier sees it up.
+// the modifiers' own messages around them. An app reads a modifier from its
+// thread's key state, not from the messages: with one, that state is held down
+// until the app has taken the keys (holdModifiers).
 func (in *winInput) PressKey(mods []Modifier, key KeyCode) error {
 	vk, ok := vkOf(key)
 	if !ok {
@@ -373,6 +378,13 @@ func (in *winInput) PressKey(mods []Modifier, key KeyCode) error {
 	h, err := in.focus()
 	if err != nil {
 		return err
+	}
+	if len(mods) > 0 {
+		release, err := holdModifiers(h, mods)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	alt := false
 	for _, m := range mods {
@@ -408,3 +420,48 @@ func (in *winInput) PressKey(mods []Modifier, key KeyCode) error {
 	}
 	return err
 }
+
+// keysTaken waits for h's thread to take the messages posted to it. An empty
+// message sent is answered when the thread next asks for one, so a busy app is
+// waited for (up to half a second each); a posted message goes with each answer.
+func keysTaken(h windows.HWND) {
+	const wmNull, abortIfHung = 0, 2
+	for range 5 {
+		var out uintptr
+		procSendMessageTimeout.Call(uintptr(h), wmNull, 0, 0, abortIfHung, 500, uintptr(unsafe.Pointer(&out)))
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// holdModifiers shows mods as down in the key state of h's thread, whose input queue this one
+// joins until release. The keyboard itself and other apps are not touched.
+func holdModifiers(h windows.HWND, mods []Modifier) (release func(), err error) {
+	runtime.LockOSThread()
+	var msg [64]byte
+	procPeekMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 0) // gives this thread a queue
+	self := uintptr(windows.GetCurrentThreadId())
+	tid, _, _ := procGetWindowThreadProcessId.Call(uintptr(h), 0)
+	if r, _, err := procAttachThreadInput.Call(self, tid, 1); r == 0 {
+		runtime.UnlockOSThread()
+		return nil, fmt.Errorf("key combination not sent: AttachThreadInput: %v", err)
+	}
+	var was, held [256]byte
+	procGetKeyboardState.Call(uintptr(unsafe.Pointer(&was)))
+	held = was
+	for _, m := range mods {
+		held[winModVK[m]] |= 0x80
+		if m != ModMeta {
+			held[winLeftVK[m]] |= 0x80
+		}
+	}
+	procSetKeyboardState.Call(uintptr(unsafe.Pointer(&held)))
+	return func() {
+		keysTaken(h)
+		procSetKeyboardState.Call(uintptr(unsafe.Pointer(&was)))
+		procAttachThreadInput.Call(self, tid, 0)
+		runtime.UnlockOSThread()
+	}, nil
+}
+
+// winLeftVK are the left keys, down with their modifier.
+var winLeftVK = map[Modifier]uint16{ModShift: 0xA0, ModCtrl: 0xA2, ModAlt: 0xA4}

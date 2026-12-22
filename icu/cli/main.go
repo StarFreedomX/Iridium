@@ -41,7 +41,7 @@ Commands:
   status                                  Check permissions, displays, session pointer and encoder
   windows [--all]                         Include offscreen windows with --all; select by ID
   shot [--display 0|--vdisplay|--window <id|app>]
-                                          Capture screen, virtual display, or window & mark
+                                          Capture screen, virtual display (macOS), or window & mark
   zoom <A..F|target> [--size 640]         1:1 hi-res crop of a zone (8% overlap) or target
   click <target> [--right|--middle|--double] [--mods cmd+shift] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]
   hover <target> [--until change|fixed] [--wait 0.5|2|5|10]
@@ -58,7 +58,7 @@ Commands:
   run <script.txt|-> [--stop-on-no-change] [--save-all]
                                           Execute a multi-step script in one session (stops on intercept/error)
   display up [--no-pip] [--hidpi] | status | move <app> | pull <app> | down
-                                          Opt-in isolated macOS virtual display + PiP monitor
+                                          Opt-in isolated virtual display + PiP monitor (macOS only)
   version                                 Print version
 
 Clicking, Scrolling & Input Guide:
@@ -97,7 +97,7 @@ Clicking, Scrolling & Input Guide:
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
   - Linux uses the host X11 display (including VNC). Some applications ignore window events.
-  - Opt-in Background Isolation (only when an isolated virtual screen is explicitly requested):
+  - Opt-in Background Isolation (macOS; only when an isolated virtual screen is explicitly requested):
       Covered windows already receive screenshots & input in place via 'shot --window <app>'
       without moving windows or hotplugging displays (which triggers a macOS WindowServer redraw).
       When explicit isolation is wanted: ir cu display up && ir cu display move <app>
@@ -799,9 +799,9 @@ func dispatchDisplay(eng *cu.Engine, args []string) (any, error) {
 	switch sub {
 	case "up":
 		fs := newFS("display up")
-		w := fs.Int("width", 0, "virtual display width (default: match main display on macOS, 1600 elsewhere)")
-		h := fs.Int("height", 0, "virtual display height (default: match main display on macOS, 1000 elsewhere)")
-		hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI scaling (default: match main display on macOS when size omitted)")
+		w := fs.Int("width", 0, "virtual display width (default: match main display)")
+		h := fs.Int("height", 0, "virtual display height (default: match main display)")
+		hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI scaling (default: match main display when size omitted)")
 		noPiP := fs.Bool("no-pip", false, "disable floating PiP preview window")
 		if err := fs.Parse(reorderFlags(rest, map[string]bool{"hidpi": true, "no-pip": true})); err != nil {
 			return nil, usageError{err.Error()}
