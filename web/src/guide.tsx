@@ -1,5 +1,6 @@
 // Concept hint popovers (classic circle-exclamation trigger, hover + click) and Settings › 导览:
 // a handbook for users (guidetopics.ts), built in the settings' pure-paper design language.
+import { waveLeaf } from "./wavehue";
 import { Popover } from "@base-ui/react/popover";
 import {
   ArrowRight,
@@ -165,9 +166,10 @@ function TopicRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) 
       className="group g-press relative flex w-full min-w-0 items-start gap-3 rounded-md px-2.5 py-2.5 text-left hover:g-picked-row"
     >
       <Icon
+        {...waveLeaf}
         size={15}
         aria-hidden
-        className="mt-[3px] shrink-0 text-ink-3 transition-colors group-hover:g-tint-accent"
+        className="mt-[3px] shrink-0 text-ink-3 group-hover:g-tint-accent"
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-medium leading-5 text-ink">{topic.title}</span>
@@ -194,6 +196,7 @@ function CalloutRow({ code, note }: { code: string; note: string }) {
   };
   return (
     <div
+      {...waveLeaf}
       className="group flex items-start gap-2.5 rounded-lg py-2 pr-2 pl-3 transition-colors hover:bg-fill/45"
       style={{ boxShadow: "inset 2px 0 0 color-mix(in oklch, var(--wave-deep) 55%, var(--edge))" }}
     >
@@ -371,7 +374,7 @@ export function GuideTopicPage({
                     <div key={pt.title} className="flex items-start gap-3">
                       {stepped ? (
                         <div className="flex flex-col items-center self-stretch pt-0.5">
-                          <span className="g-picked g-tint-accent grid size-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold tabular-nums">
+                          <span {...waveLeaf} className="g-picked g-tint-accent grid size-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold tabular-nums">
                             {i + 1}
                           </span>
                           {i < sec.points!.length - 1 && <span aria-hidden className="mt-1 w-px flex-1 bg-edge" />}
