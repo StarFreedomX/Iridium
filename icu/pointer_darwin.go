@@ -32,7 +32,7 @@ func showPointer(p FloatPoint, pressed bool, targetWID uint32) {
 	c.Lock()
 	defer c.Unlock()
 	if c.pipe == nil {
-		exe, err := os.Executable()
+		exe, err := helperExe()
 		if err != nil {
 			return
 		}
