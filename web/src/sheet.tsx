@@ -667,11 +667,13 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // user, 2026-11-07); grown past its height, it scrolls its words.
       const box = el.closest("textarea");
       // Nor from what takes a finger's moves itself (a slider, 选择文字's joystick: kumo,
-      // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in.
-      if ((mouse && box?.value) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest(`input, [role=listbox], [role=dialog], [role=menu], ${OWN_MOVES}`) || !now.current.zone(x)) return;
+      // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in: one in the foot, below;
+      // the home page round its foot takes its own too, and a swipe up on the foot is still the sheet's.
+      if ((mouse && box?.value) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest("input, [role=listbox], [role=dialog], [role=menu]") || !now.current.zone(x)) return;
       // From the composer's stack (and the empty pane's box) alone: not from the conversation,
       // where a finger moving up is reading on (kumo, 2026-11-25: it came up from anywhere).
-      if (!el.closest(`[${PULL}]`)) return;
+      const foot = el.closest(`[${PULL}]`);
+      if (!foot || foot.contains(el.closest(OWN_MOVES))) return;
       from = { x, y, t, h: height(), box: !!box };
       mine = false;
       last = { y, t, v: 0 };

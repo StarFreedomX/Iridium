@@ -31,6 +31,7 @@ import {
   type LucideIcon,
   Users,
   VenetianMask,
+  Paperclip,
 } from "lucide-react";
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { WinKeys } from "./appkey";
@@ -76,7 +77,7 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, usePhone, useSure } from "./ui";
+import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, usePhone, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
@@ -1015,7 +1016,15 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         {/* The composer's left key on a phone (menukey.tsx): the layout that has it alone. */}
         {phone && (
           <Field label={t("me.menuKey")}>
-            <Switch on={pull} onChange={setMenuKey} label={t("me.menuKey")} />
+            <Pills
+              label={t("me.menuKey")}
+              value={pull ? "menu" : "files"}
+              onChange={(v) => setMenuKey(v === "menu")}
+              options={[
+                { value: "files", label: t("composer.attach"), icon: <Paperclip size={15} /> },
+                { value: "menu", label: t("nav.sidebar"), icon: <Bars size={15} /> },
+              ]}
+            />
           </Field>
         )}
         {full && (

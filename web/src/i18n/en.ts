@@ -1178,7 +1178,7 @@ export const en: Dict = {
   "me.faceRound": "Round",
   "me.faceSquare": "Square",
   "me.quickQuote": "Quick quote",
-  "me.menuKey": "Menu key in the composer",
+  "me.menuKey": "Composer left key",
   "local.title": "Log in on this computer",
   "local.name": "Name",
   "local.enter": "Enter",

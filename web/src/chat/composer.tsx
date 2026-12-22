@@ -431,8 +431,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     pickedAt.current = Date.now();
     picker.current?.click();
   };
-  // On a phone the left key brings the sessions' sheet out, unless turned off (menukey.tsx); the
-  // files are chosen from the dock's +, there or not.
+  // On a phone the left key may be chosen to bring the sessions' sheet out (menukey.tsx); the files
+  // are chosen from the dock's + too.
   useOffer("attach", pickFiles);
   const toSheet = useOffered("sheet");
   const menuKey = useMenuKey();
@@ -980,7 +980,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         )}
         </div>
       </div>
-      {/* One row (kumo, 2026-11-16: no keys under it any more, the box smaller): attach (a phone's: 菜单键), the
+      {/* One row (kumo, 2026-11-16: no keys under it any more, the box smaller): attach (or 菜单键), the
           words, one line high and growing to their height, send at the far right; the keys at the
           words' last line. */}
       <div className="flex min-w-0 items-end gap-0.5 p-2">

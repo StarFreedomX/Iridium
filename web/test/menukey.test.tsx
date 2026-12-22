@@ -26,10 +26,11 @@ test("what is lent is had while its lender is on the page, the newest as it is d
   draw(a);
   draw(a, false);
   expect(had).toBeUndefined();
-  expect(on).toBe(true);
-  act(() => setMenuKey(false));
+  // 添加文件 unless 菜单键 is chosen (kumo, 2026-12-23).
   expect(on).toBe(false);
   act(() => setMenuKey(true));
   expect(on).toBe(true);
+  act(() => setMenuKey(false));
+  expect(on).toBe(false);
   act(() => root.unmount());
 });
