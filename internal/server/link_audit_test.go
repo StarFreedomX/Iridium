@@ -4,7 +4,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -139,6 +141,18 @@ type offlineLinkClient struct {
 }
 
 func (offlineLinkClient) Online(string) bool { return false }
+
+func (offlineLinkClient) Call(context.Context, string, serverlink.Login, string, []byte) (json.RawMessage, error) {
+	return nil, serverlink.ErrOffline
+}
+
+func (offlineLinkClient) Fetch(context.Context, string, string, http.Header, *serverlink.Login) (*http.Response, error) {
+	return nil, serverlink.ErrOffline
+}
+
+func (offlineLinkClient) Send(context.Context, string, *serverlink.Login, *http.Request) (*http.Response, error) {
+	return nil, serverlink.ErrOffline
+}
 
 // Genta #1229: if the peer running a remote terminal is offline when the
 // initiator self-revokes, the revoke stays dirty and stops the terminal on reconnect.
