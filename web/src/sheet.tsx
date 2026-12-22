@@ -177,9 +177,9 @@ export function PhoneDragHandle() {
           flip();
         } else lastTap.current = e.timeStamp;
       }}
-      className="relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
+      className="no-ring group/handle relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
-      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
+      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full opacity-75 group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-ink/30 group-focus-visible/handle:ring-offset-2 group-focus-visible/handle:ring-offset-paper transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
   );
 }

@@ -63,6 +63,12 @@ describe("mobile bottom panel maximize and restore", () => {
     };
     return { sheetEl, winEl, done };
   }
+  test("a window opened takes the focus itself, never its handle, whose ring was cut to a dark line (kumo, 2026-12-23)", async () => {
+    const { winEl, done } = draw();
+    await vi.waitFor(() => expect(document.activeElement).toBe(winEl));
+    done();
+  });
+
   const tap = (handle: HTMLElement) =>
     act(() => {
       handle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));

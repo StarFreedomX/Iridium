@@ -296,7 +296,9 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
           phone ? "bg-transparent" : "bg-paper/70 backdrop-blur-sm",
         )}
       />
-      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
+      {/* Opened on a phone, the focus is the window's own: on its first key, the handle, it drew the
+          handle's ring, cut to a dark line under it (kumo, 2026-12-23). */}
+      <Dialog.Popup ref={setPopup} initialFocus={phone ? popupEl : undefined} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
         <div
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
