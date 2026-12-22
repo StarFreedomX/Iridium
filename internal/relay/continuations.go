@@ -154,20 +154,22 @@ func (r *Relay) reserveBack(id string, b ledger.Back) (send, limitReached bool) 
 }
 
 // An observed exit remains deliverable after the terminal screen is gone.
-func (r *Relay) keepTerminalExit(id, input string) bool {
+func (r *Relay) keepTerminalExit(id, input string) {
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
 	l, _ := r.ledger.SessionLedger(id)
-	if l.Back == nil || l.Back.ResumeInput != input || r.stoppedBack(id, l, *l.Back) {
-		return false
+	for link := &l.Back; *link != nil; link = &(*link).Next {
+		b := **link
+		*link = &b
+		if b.ResumeInput != input {
+			continue
+		}
+		b.GrantOutcome = "exited"
+		if err := r.ledger.PutSessionLedger(id, l); err != nil {
+			r.logf("relay: recording terminal exit for %s: %v", id, err)
+		}
+		return
 	}
-	l.Back.GrantOutcome = "exited"
-	if err := r.ledger.PutSessionLedger(id, l); err != nil {
-		r.logf("relay: recording terminal exit for %s: %v", id, err)
-		r.retryBack(id)
-		return false
-	}
-	return true
 }
 
 // Once the store has retired every call of a chain, it can receive no more

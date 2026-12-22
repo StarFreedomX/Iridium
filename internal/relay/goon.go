@@ -391,6 +391,27 @@ func orderBack(head *ledger.Back) *ledger.Back {
 	return head
 }
 
+// bringBack puts the continuation of input first in l, where the steps below take it from; false:
+// it is there no more.
+func bringBack(l *ledger.Session, input string) bool {
+	var found *ledger.Back
+	link := &l.Back
+	for *link != nil {
+		b := **link
+		if b.ResumeInput == input {
+			found, *link = &b, b.Next
+			break
+		}
+		*link = &b
+		link = &b.Next
+	}
+	if found == nil {
+		return false
+	}
+	found.Next, l.Back = l.Back, found
+	return true
+}
+
 func (r *Relay) scheduleBack(id string, back *ledger.Back) {
 	if back == nil {
 		r.backs.stop(id)
@@ -461,6 +482,7 @@ func (r *Relay) retryBack(id string) {
 // Serialize retries with ordinary delivery. Never hold lmu across SendAs:
 // the agent may synchronously report new quota information.
 func (r *Relay) quotaBack(id string) {
+	r.checkTerminals(id)
 	r.lmu.Lock()
 	l, ok := r.ledger.SessionLedger(id)
 	if !ok || l.Back == nil {
@@ -489,14 +511,7 @@ func (r *Relay) quotaBack(id string) {
 		}
 	}
 	r.lmu.Unlock()
-	eligible := r.log.In(b.Channel, id)
-	if b.Ir != "" {
-		c, found := r.st.InputCall(id, b.Input)
-		eligible = found && c.Ir == b.Ir && r.ownsBackCall(c)
-	}
-	if eligible && b.Ir == "" && (b.Grant != "" || b.Terminal != "") {
-		_, eligible = r.log.Get(b.Channel, b.Seq)
-	}
+	eligible := r.mayGoOn(id, b)
 	sid, _, accepted := r.st.InputOf(b.ResumeInput)
 	if !b.Received && b.ApprovalKind == string(api.NeedSecretUse) && b.GrantOutcome == "allowed" &&
 		(r.GrantCanResume == nil || !r.GrantCanResume(id, b.Turn, b.Grant, "allowed")) {
@@ -514,14 +529,9 @@ func (r *Relay) quotaBack(id string) {
 					waiting = unreachable
 				}
 			}
-		case b.Terminal != "" && b.GrantOutcome != "exited":
-			eligible = r.CheckTerminal != nil && r.TermEvent != nil
-			if eligible {
-				state := r.CheckTerminal(id, b)
-				eligible = state == TerminalExited
-				unreachable = state == TerminalUnreachable
-				waiting = unreachable || state == TerminalRunning
-			}
+		case b.Terminal != "" && b.GrantOutcome == "":
+			r.retryBack(id) // due only since checkTerminals, or its end could not be kept
+			return
 		}
 		if waiting {
 			r.deferBack(id, b.ResumeInput, unreachable)
@@ -531,12 +541,6 @@ func (r *Relay) quotaBack(id string) {
 	defer r.Chain.lock(id)()
 	sid, _, accepted = r.st.InputOf(b.ResumeInput)
 	if !(accepted && sid == id) && eligible {
-		if b.Terminal != "" && b.GrantOutcome == "" {
-			if !r.keepTerminalExit(id, b.ResumeInput) {
-				return
-			}
-			b.GrantOutcome = "exited"
-		}
 		if b.Ir != "" {
 			// Kept here while its agent is at work: once given to the channel's host, the agent's
 			// reading of the screen here (TerminalRead) could not take it back.
@@ -606,6 +610,63 @@ func (r *Relay) quotaBack(id string) {
 	}
 }
 
+// mayGoOn: b is still session id's to go on with, where it was called.
+func (r *Relay) mayGoOn(id string, b ledger.Back) bool {
+	if b.Ir != "" {
+		c, found := r.st.InputCall(id, b.Input)
+		return found && c.Ir == b.Ir && r.ownsBackCall(c)
+	}
+	if !r.log.In(b.Channel, id) {
+		return false
+	}
+	if b.Grant == "" && b.Terminal == "" {
+		return true
+	}
+	_, ok := r.log.Get(b.Channel, b.Seq)
+	return ok
+}
+
+// checkTerminals looks at each command of session id left running that is due, whether or not
+// its agent can be told now: the last screen is kept for ten minutes (term.Keep), and an agent
+// may be at work for longer.
+func (r *Relay) checkTerminals(id string) {
+	r.lmu.Lock()
+	l, _ := r.ledger.SessionLedger(id)
+	var due []ledger.Back
+	for b := l.Back; b != nil; b = b.Next {
+		if b.Terminal != "" && b.GrantOutcome == "" && backDue(*b) <= time.Now().UnixMilli() && !r.stoppedBack(id, l, *b) {
+			due = append(due, *b)
+		}
+	}
+	r.lmu.Unlock()
+	for _, b := range due {
+		if !r.mayGoOn(id, b) {
+			continue // quotaBack drops it
+		}
+		state := TerminalGone
+		if r.CheckTerminal != nil && r.TermEvent != nil {
+			state = r.CheckTerminal(id, b)
+		}
+		switch state {
+		case TerminalExited:
+			r.keepTerminalExit(id, b.ResumeInput)
+		case TerminalGone:
+			r.dropBack(id, b.ResumeInput)
+		default:
+			r.deferBack(id, b.ResumeInput, state == TerminalUnreachable)
+		}
+	}
+}
+
+// dropBack: the continuation of input is no more.
+func (r *Relay) dropBack(id, input string) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	if l, _ := r.ledger.SessionLedger(id); bringBack(&l, input) {
+		r.advanceBack(id, l)
+	}
+}
+
 // Limit a continuous outage to the usual lifetime of an exited terminal's screen.
 const backOfflineLimit = 10 * time.Minute
 
@@ -613,7 +674,7 @@ const backOfflineLimit = 10 * time.Minute
 func (r *Relay) deferBack(id, input string, unreachable bool) {
 	r.lmu.Lock()
 	l, _ := r.ledger.SessionLedger(id)
-	if l.Back == nil || l.Back.ResumeInput != input {
+	if !bringBack(&l, input) {
 		r.lmu.Unlock()
 		return
 	}

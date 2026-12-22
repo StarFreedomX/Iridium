@@ -255,7 +255,8 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 				told = append(told, result.Terminal)
 				return true
 			}
-			g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
+			state := map[string]TerminalState{}
+			g.r.CheckTerminal = func(_ string, b ledger.Back) TerminalState { return state[b.Terminal] }
 			c := route.Call{Session: "agent", Channel: "room", Seq: 1, Ir: ir, Input: "first", Turn: "t1"}
 			g.rt.Watch(session.Notice{Session: "agent", Turn: "t1", Kind: session.NoticeTurnStart})
 			if _, err := g.rt.Add(c); err != nil {
@@ -267,10 +268,12 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 				g.ss.mu.Unlock()
 			}
 			at(api.StatusRunning)
-			for _, id := range []string{"t-0001", "t-0002"} {
+			for _, id := range []string{"t-0001", "t-0002", "t-0003"} {
 				g.r.WaitTerminal(c, id, 123)
-				g.r.quotaBack("agent")
+				state[id] = TerminalExited
 			}
+			g.r.quotaBack("agent")
+			clear(state) // their screens are kept for a while only
 			g.r.TerminalRead("agent", "t-0001", 123)
 			g.r.TerminalRead("agent", "t-0002", 1) // an earlier terminal of that ID
 			if len(told) != 0 {
@@ -280,8 +283,8 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 			for range 3 {
 				g.r.quotaBack("agent")
 			}
-			if !slices.Equal(told, []string{"t-0002"}) || len(g.st.Backs()) != 0 {
-				t.Fatalf("told of %v, want the one it had not read", told)
+			if !slices.Equal(told, []string{"t-0002", "t-0003"}) || len(g.st.Backs()) != 0 {
+				t.Fatalf("told of %v, want those it had not read", told)
 			}
 		})
 	}
@@ -543,13 +546,10 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 	makeDue()
 	g.r.quotaBack(c.Session)
 	l, _ = g.st.SessionLedger(c.Session)
-	if l.Back == nil || l.Back.GrantOutcome != "timed_out" || l.Back.OfflineSince != 0 || l.Back.Attempts != 0 || returns != 0 {
-		t.Fatal("executor timeout did not leave a receipt ready for its own delivery window")
+	if l.Back == nil || l.Back.GrantOutcome != "timed_out" || l.Back.OfflineSince != 0 {
+		t.Fatal("executor timeout did not leave a receipt with its own delivery window")
 	}
-
-	g.r.quotaBack(c.Session)
-	l, _ = g.st.SessionLedger(c.Session)
-	if l.Back == nil || l.Back.ReturnOfflineSince == 0 || l.Back.CheckAt <= l.Back.ReturnOfflineSince || returns != 1 {
+	if l.Back.ReturnOfflineSince == 0 || l.Back.CheckAt <= l.Back.ReturnOfflineSince || returns != 1 {
 		t.Fatal("the first failed return must schedule a retry with a fresh deadline")
 	}
 	l.Back.ReturnOfflineSince = time.Now().Add(-backOfflineLimit).UnixMilli()
