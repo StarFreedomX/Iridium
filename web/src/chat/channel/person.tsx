@@ -71,7 +71,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
     void qc.invalidateQueries({ queryKey: ["card"] });
   };
   const keys: CardKey[] = [];
-  if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => call(name) });
+  if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), solid: true, run: () => call(name) });
   const currentName = botEditable && localBot ? localBot.name : editable && me ? me.name : name;
   const shown = stripNodePrefix(currentName, node);
   const faceSrc = botEditable && localBot ? (localBot.avatar ?? avatar ?? card?.avatar) : editable && me ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);

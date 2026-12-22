@@ -265,7 +265,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const ctxMax = hasCtx ? formatTokens(ctxTotal) : "";
   const keys: CardKey[] = [];
   // No 发消息 (kumo, 2026-12-05: no private chat with an agent either).
-  if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => (done(), call(callOf(a))) });
+  if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), solid: true, run: () => (done(), call(callOf(a))) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
   // Uses the real context ring + used/max tokens (no extra "上下文" text once usage is known;

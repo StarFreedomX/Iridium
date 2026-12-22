@@ -223,8 +223,9 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
   );
 }
 
-/** A card's keys: the width of the card's column, sharing it equally; at rest no ground and no
- *  line between (kumo, 2026-12-08), pointed at, a key lit (g-picked). One row, however many (kumo, 2026-12-05); more than
+/** A card's keys: the width of the card's column, sharing it equally; the main one solid, ink on
+ *  paper turned round (kumo, 2026-12-22), the others at rest no ground and no line between (kumo,
+ *  2026-12-08), pointed at, lit (g-picked). One row, however many (kumo, 2026-12-05); more than
  *  three, their marks alone, named to a reader. */
 function Keys({ keys }: { keys: CardKey[] }) {
   return (

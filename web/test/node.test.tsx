@@ -97,7 +97,9 @@ test("member faces omit corner node badges while sender headers, profile cards, 
   expect(bubble.querySelector('[data-node-chip="otae"]')?.textContent).toContain("Otae-1");
   expect(bubble.textContent).not.toContain("Otae-1/kumo");
 
-  const card = renderWithApps(<PersonCard user="otae/kumo" name="kumo" />);
+  const card = renderWithApps(<PersonCard user="otae/kumo" name="kumo" call={() => {}} />);
+  // 提及, its main key, solid.
+  expect([...card.querySelectorAll("button")].at(-1)?.className).toContain("bg-ink text-paper");
   expect(card.querySelector("[data-node]")).toBeNull();
   expect(card.querySelector('[data-node-chip="otae"]')?.textContent).toContain("Otae-1");
   expect(card.textContent).not.toContain("Otae-1/kumo");
