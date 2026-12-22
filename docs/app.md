@@ -188,6 +188,8 @@ Mac 的 .app 必须整个签名（不用 Apple ID）：只有 Go 链接器给程
 
 release 用 Iridium 自己的自签名证书签（CI 的 Secret `MACOS_SIGN_PEM`，私钥加证书；`IRIDIUM_SIGN_PEM` 指向它时 `rcodesign --pem-file`）。这样应用的 designated requirement 是 `identifier "ltd.kumo.iridium.app" and certificate root = H"6d642f30…"`，每个版本都一样，系统给的辅助功能等权限更新后还在；临时签名时它是这次构建的 cdhash，每次更新都作废，系统设置里那条还在、开关也开着，但对不上（tccd：`Failed to match existing code requirement`，kumo #379，2026-12-15）。辅助功能窗口打开时没有权限，先 `tccutil reset Accessibility ltd.kumo.iridium.app` 清掉对不上的那条，拖入后 4 秒仍没生效就再清一次，并显示“未生效，请再拖入一次”。更新时旧的二进制和它签名覆盖的 `Info.plist`、`_CodeSignature`、`Resources` 一起留在 `~/Library/Caches/Iridium/update`（`iridium.prev`、`iridium.prev.app`），beta 试运行失败回滚时一起放回，签名仍然完整。证书 20 年，丢了就换一张，用户再拖一次。
 
+Mac 上应用和本机服务是一个程序：`~/.local/opt/iridium/iridium` 是指向 `Iridium.app` 里那个程序的链接（`install.Place`），更新只换 app，签名和系统权限（屏幕录制、辅助功能）因此一直有效。单独放一份裸程序是临时签名，每次更新后权限都作废（2026-12-22）。应用启动时发现服务用的是另一份程序，就用 `ir start` 把它换回链接（`internal/desktop/local.go` `takeOver`）；数据库已被那份程序升到更新的结构时先不动，等应用更新。
+
 `scripts/release.sh` 出各系统的 `iridium-<系统>-<arch>.tar.gz`，Linux、Windows 另出裸的 `iridium-app-*`；`scripts/app-bundle.sh <版本> <目录>` 把 macOS 的二进制包成 Iridium.app、签名、压缩，本地有 `SHA256SUMS` 时把它们的校验和加进去（CI 里 `SHA256SUMS` 在 publish 合起来时才算，含它们）。应用自己的页面先 `npm run build:app`。大小（去符号）：Linux 30MB，Mac 29MB（压缩 13MB），Windows 31MB。
 
 ## 还没做

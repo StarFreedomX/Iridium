@@ -223,18 +223,30 @@ func installLaunchd(o Options, cfg config.Config) error {
 	return nil
 }
 
-// Place keeps the binary at prefix/iridium (iridium.exe on Windows), copying exe there as a
-// standalone binary when it runs from elsewhere (including inside a macOS .app bundle, so daemon
-// self-updates never mutate a running /Applications/Iridium.app in place or trigger Gatekeeper
-// re-verification), and links bin/ir to it; bin "" links nothing. Any legacy symlink at
-// prefix/iridium is atomically replaced over the symlink path without writing through it.
+// Place keeps the binary at prefix/iridium (iridium.exe on Windows), copying exe there when it
+// runs from elsewhere (a release just unpacked), and links bin/ir to it; bin "" links nothing. It
+// gives where the binary is now. An ir that is a file of its own (not a link) is left alone. On
+// Windows bin gets ir.cmd and goes on the user's Path.
 func Place(exe, prefix, bin string) (string, error) {
 	dst := filepath.Join(prefix, exeName)
-	if sameRegular(exe, dst) {
+	if same(exe, dst) {
 		return dst, link(dst, bin)
 	}
 	if err := os.MkdirAll(prefix, 0o755); err != nil {
 		return "", err
+	}
+	// The macOS app's own binary is not copied out: prefix/iridium is a link to it, so the app and
+	// the service are one program, updated (and signed again) in one place.
+	if InBundle(exe) {
+		tmp := dst + ".new"
+		os.Remove(tmp)
+		if err := os.Symlink(exe, tmp); err != nil {
+			return "", err
+		}
+		if err := os.Rename(tmp, dst); err != nil {
+			return "", err
+		}
+		return exe, link(dst, bin)
 	}
 	in, err := os.Open(exe)
 	if err != nil {
@@ -262,27 +274,27 @@ func Place(exe, prefix, bin string) (string, error) {
 	return dst, link(dst, bin)
 }
 
+// appsHere: is this a system with app bundles (a Mac)? Tests change it.
+var appsHere = runtime.GOOS == "darwin"
+
 // InBundle: is exe the binary of a macOS app (…/X.app/Contents/MacOS/…)?
 func InBundle(exe string) bool {
-	return runtime.GOOS == "darwin" && strings.Contains(exe, ".app/Contents/MacOS/")
+	return appsHere && strings.Contains(exe, ".app/Contents/MacOS/")
 }
 
 // Bundle is the app exe is in ("" none).
 func Bundle(exe string) string {
-	if i := strings.Index(exe, ".app/Contents/MacOS/"); i >= 0 && runtime.GOOS == "darwin" {
+	if i := strings.Index(exe, ".app/Contents/MacOS/"); i >= 0 && appsHere {
 		return exe[:i+len(".app")]
 	}
 	return ""
 }
 
-func sameRegular(a, b string) bool {
-	lb, err := os.Lstat(b)
-	if err != nil || lb.Mode()&os.ModeSymlink != 0 {
-		return false
-	}
+func same(a, b string) bool {
 	fa, err := os.Stat(a)
 	if err != nil {
 		return false
 	}
-	return os.SameFile(fa, lb)
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
 }

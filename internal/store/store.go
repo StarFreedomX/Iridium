@@ -1023,6 +1023,21 @@ func (s *Store) Version() (int, error) {
 	return v, err
 }
 
+// VersionAt is the schema version the database at path is at, opened to read alone; 0 none there.
+func VersionAt(path string) (int, error) {
+	if _, err := os.Stat(path); err != nil {
+		return 0, err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(2000)")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var v int
+	err = db.QueryRow(`PRAGMA user_version`).Scan(&v)
+	return v, err
+}
+
 func (s *Store) migrate() error {
 	return s.Tx(func(tx *sql.Tx) error {
 		var v int
