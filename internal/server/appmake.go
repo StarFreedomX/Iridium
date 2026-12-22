@@ -364,10 +364,19 @@ func (s *Server) forgetBotFaces(app string) {
 }
 
 // botFace is login of app's face as its bot shows it (a data: URL): the login's own, else the
-// app's; "" none.
+// app's; "" none. Every event sent asks for one of each login: the image is read as its version
+// changes only.
 func (s *Server) botFace(app, login string) string {
-	img, v, ok, err := s.st.Avatar(s.loginAvatarKey(app, login))
-	key := botFaceKey{app, login}
+	key, at := botFaceKey{app, login}, s.loginAvatarKey(app, login)
+	f, err := s.st.Faces()
+	v, ok := f.Versions[at]
+	if u, had := s.botFaces.Load(key); ok && had && u.(botFaceData).version == v {
+		return u.(botFaceData).url
+	}
+	var img []byte
+	if err != nil || ok {
+		img, v, ok, err = s.st.Avatar(at)
+	}
 	if err != nil || !ok || len(img) == 0 {
 		s.botFaces.Delete(key)
 		img, v = s.gate().AvatarOf(app)

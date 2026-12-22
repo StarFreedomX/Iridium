@@ -186,6 +186,7 @@ func (g gateStore) Load() (gate.State, error) {
 func (g gateStore) Apply(c gate.Change) error {
 	self := g.s.Node()
 	defer g.s.accessChanged()
+	defer g.s.loginsChanged()
 	return g.s.Tx(func(tx *sql.Tx) error {
 		for _, id := range c.DeleteEndpoints {
 			for _, q := range []string{

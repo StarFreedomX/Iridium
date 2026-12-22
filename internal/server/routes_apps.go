@@ -1331,8 +1331,12 @@ func (s *Server) loginAvatarKey(app, login string) string { return "login:" + s.
 
 // loginAvatarURL is where the face of login of app is had, its version in it; "" none.
 func (s *Server) loginAvatarURL(app, login string) string {
-	_, v, ok, err := s.st.Avatar(s.loginAvatarKey(app, login))
-	if err != nil || !ok {
+	f, err := s.st.Faces()
+	if err != nil {
+		return ""
+	}
+	v, ok := f.Versions[s.loginAvatarKey(app, login)]
+	if !ok {
 		return ""
 	}
 	return "/v1/internal/apps/" + url.PathEscape(app) + "/logins/" + url.PathEscape(login) + "/avatar?v=" + v

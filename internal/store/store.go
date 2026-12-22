@@ -802,6 +802,8 @@ type Store struct {
 	unread unreadCache
 	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
 	faces faceCache
+	// logins: the logins of other apps as Logins read them at once, kept till one changes (logins.go).
+	logins loginCache
 	// Names can be assigned and released outside the channel service.
 	nameRevision  atomic.Uint64
 	usageRevision atomic.Uint64

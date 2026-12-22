@@ -1305,7 +1305,7 @@ func (m *Manager) readEnded() {
 				rest = append(rest, h)
 			}
 		}
-		m.readEach(called, "with a call open")
+		m.readEach(called, "with a call open", false)
 		select {
 		case <-m.o.Serving:
 		case <-m.ctx.Done():
@@ -1313,13 +1313,14 @@ func (m *Manager) readEnded() {
 		}
 		hs = rest
 	}
-	m.readEach(hs, "once serving")
+	m.readEach(hs, "once serving", m.o.Serving != nil)
 	m.publishList()
 }
 
 // readEach reads each of hs's records as readEnded does, till the daemon goes; which says in the
-// log which of them these are.
-func (m *Manager) readEach(hs []*Hosted, which string) {
+// log which of them these are. yield: after each, what is asked of the daemon meanwhile goes first
+// (yieldRead).
+func (m *Manager) readEach(hs []*Hosted, which string, yield bool) {
 	began, n := time.Now(), 0
 	for _, h := range hs {
 		if m.ctx.Err() != nil {
@@ -1328,14 +1329,40 @@ func (m *Manager) readEach(hs []*Hosted, which string) {
 		if m.o.beforeEndedRead != nil {
 			m.o.beforeEndedRead(h)
 		}
-		if h.readEndedBefore() {
+		at := time.Now()
+		read := h.readEndedBefore()
+		if read {
 			n++
 		}
 		h.caught.Store(true)
 		h.notifyCaught()
+		if read && yield {
+			m.yieldRead(time.Since(at))
+		}
 	}
 	if n > 0 {
 		m.o.Logf("session: read the records of %d ended sessions %s in %s", n, which, time.Since(began).Round(time.Millisecond))
+	}
+}
+
+// yieldRead waits after a record read in took, before the next: as long again, so that they take
+// half a processor at the most, then while the database's connections are in demand; half a second
+// in all at the most, so that they are all read in the end on a machine that stays busy.
+func (m *Manager) yieldRead(took time.Duration) {
+	const look, most = 25 * time.Millisecond, 500 * time.Millisecond
+	until := time.Now().Add(most)
+	waits := m.o.Store.Conns().Waits
+	for wait := min(took, most); ; wait = look {
+		select {
+		case <-time.After(wait):
+		case <-m.ctx.Done():
+			return
+		}
+		c := m.o.Store.Conns()
+		if c.InUse <= c.Max/4 && c.Waits == waits || !time.Now().Before(until) {
+			return
+		}
+		waits = c.Waits
 	}
 }
 
