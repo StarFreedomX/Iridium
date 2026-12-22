@@ -29,7 +29,7 @@
 - **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它。单向 Link 不设独立 Master，提供方 `Member` 可互相管理其名单。
 - **权限**分三种身份（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；界面统一用英文 **Master / Member / Restricted**，中文界面也不译（kumo #530），被动展示隐藏 Member 标签；单向 Link 受限于开关 `on`、对端拒绝群组 `declined` 与三节点路由规则）：
   - `Master`（仅本机）：最高权限，拥有完整 `Member` 能力，不能被其他成员移除、降级或修改。
-  - `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理其他 `Member`、`Restricted`、Bot、脚本与定时任务权限（仅不能修改或移除 `Master`；发起或批准出站/回程 Link 时，对端确认方默认获 `Member`）。
+  - `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理其他 `Member`、`Restricted`、Bot、脚本与定时任务权限（仅不能修改或移除 `Master`；建立 Link 时对端账号默认没有权限，可在卡片上给 `Member`）。
   - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
 
 > **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Member` 启动远端 Agent 的工作目录。

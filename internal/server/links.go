@@ -93,14 +93,22 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			l.As = appName(cmp.Or(l.As, s.ownName()))
 		}
 		if req.V == 2 {
-			c := callerOf(r)
-			if !webPerson(c) || req.Token != "" {
+			login, name, ok := s.linkAskCaller(callerOf(r))
+			if !ok || req.Token != "" {
 				s.forbid(w, r, errApprove)
 				return
 			}
-			l.By = &api.PairLogin{ID: c.ID(), Name: c.Name}
-			l.Requested = req.Back
-		} else if req.V > 1 || req.Back != nil {
+			if req.Back != nil && login == api.HostID {
+				refuse(w, http.StatusUnprocessableEntity, "no_login", "this Iridium has no login to use the other one as: share this Iridium instead")
+				return
+			}
+			if req.Back != nil && req.Back.Only && (req.Member || len(l.Users) > 0) {
+				fail(w, http.StatusBadRequest, "member, users: this Link shares nothing of this Iridium")
+				return
+			}
+			l.By = &api.PairLogin{ID: s.personID(login), Name: name}
+			l.Requested, l.Member = req.Back, req.Member
+		} else if req.V > 1 || req.Back != nil || req.Member {
 			fail(w, 400, "unsupported pairing version")
 			return
 		}
@@ -257,7 +265,7 @@ func (s *Server) linkViews(c caller) []serverlink.View {
 			vs[i].Via = s.links.PeerVia(v.App)
 		}
 		if v.Pairing != "" {
-			if l, ok := s.links.Get(v.ID); ok && l.By != nil && l.By.ID != c.ID() {
+			if l, ok := s.links.Get(v.ID); ok && l.By != nil && l.By.ID != c.ID() && !(c.Host() && c.person()) {
 				vs[i].Code, vs[i].Confirm = "", ""
 			}
 		}
@@ -448,9 +456,8 @@ func (s *Server) openLinks() {
 				return err
 			}
 		}
-		if who != "" && !confirmerListed {
-			grant := store.Access{Admin: true, Bash: true, All: true}
-			return s.st.ChangeAccess("link:"+l.ID, who, "", &grant)
+		if l.Member && who != "" && !confirmerListed {
+			return s.giveLinkMember(l.ID, who)
 		}
 		return nil
 	}
@@ -460,6 +467,11 @@ func (s *Server) openLinks() {
 		s.linkc = m
 	}
 	s.linkc.OnEvent(s.remoteEvent)
+}
+
+// giveLinkMember gives who, a login of the Iridium link id is to, Member here.
+func (s *Server) giveLinkMember(id, who string) error {
+	return s.st.ChangeAccess("link:"+id, who, "", &store.Access{Admin: true, Bash: true, All: true})
 }
 
 // linkLocal is the server as a link's Local.

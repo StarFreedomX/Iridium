@@ -11,16 +11,20 @@ import (
 
 func TestPrivateLinkPair(t *testing.T) {
 	for _, tc := range []struct {
-		name                             string
-		back, admin, inbox, share, later bool
+		name                                         string
+		back, only, admin, inbox, later, give, given bool // give: Member here to who confirms; given: there to who asked
 	}{
-		{name: "OneWay"},
-		{name: "Immediate", back: true, admin: true, inbox: true, share: true},
-		{name: "InboxDecline", back: true, admin: true, inbox: true},
-		{name: "Requested", back: true},
-		{name: "PrivateDecline", back: true, admin: true},
-		{name: "PrivateAccept", back: true, admin: true, share: true},
-		{name: "PrivateLater", back: true, admin: true, later: true},
+		{name: "Share"},
+		{name: "ShareMember", give: true},
+		{name: "Both", back: true, admin: true},
+		{name: "BothMembers", back: true, admin: true, give: true, given: true},
+		{name: "Inbox", back: true, admin: true, inbox: true},
+		{name: "InboxMember", back: true, admin: true, inbox: true, given: true},
+		{name: "Use", back: true, only: true, admin: true},
+		{name: "UseMember", back: true, only: true, admin: true, given: true},
+		{name: "Requested", back: true, only: true},
+		{name: "RequestedMember", back: true, only: true, given: true},
+		{name: "Later", back: true, admin: true, later: true, given: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, b := start(t), start(t)
@@ -38,9 +42,9 @@ func TestPrivateLinkPair(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			req := api.NewServerLink{V: 2, Name: "Destination", URL: b.base, As: "Source"}
+			req := api.NewServerLink{V: 2, Name: "Destination", URL: b.base, As: "Source", Member: tc.give}
 			if tc.back {
-				req.Back = &api.LinkScope{}
+				req.Back = &api.LinkScope{Only: tc.only}
 			}
 			var made api.ServerLink
 			if code := a.asLogin(a.s.webToken, source, "POST", "/v1/internal/serverlinks", req, &made); code != 200 {
@@ -76,26 +80,23 @@ func TestPrivateLinkPair(t *testing.T) {
 			}
 			var preview api.LinkConfirmation
 			path := "/v1/internal/link/confirm"
-			if code := b.asLogin(b.s.webToken, receiver, "GET", path+"?code="+made.Code, nil, &preview); code != 200 || preview.By.ID != a.s.personID(source) || preview.Admin != tc.admin {
+			if code := b.asLogin(b.s.webToken, receiver, "GET", path+"?code="+made.Code, nil, &preview); code != 200 || preview.By.ID != a.s.personID(source) || preview.Admin != tc.admin || (preview.Back != nil) != tc.back || tc.back && preview.Back.Only != tc.only {
 				t.Fatalf("preview: %d", code)
 			}
-			answer := api.ConfirmLink{Code: made.Code, Later: tc.later}
-			if tc.share && !tc.inbox {
-				answer.Back = &api.LinkScope{}
-			}
-			if !tc.back {
-				// The desktop supplies an origin when it has one. A receiving
-				// admin still cannot turn the pairing into a return grant.
-				admin := b.addPanel("admin")
-				if code := b.asLogin(b.s.webToken, admin, "POST", path, api.ConfirmLink{Code: made.Code, Back: &api.LinkScope{}}, nil); code != 403 {
-					t.Fatalf("unsolicited return share: %d", code)
+			pending := tc.back && (!tc.admin || tc.later)
+			answer := api.ConfirmLink{Code: made.Code, Later: tc.later, Member: tc.given && !pending}
+			if !tc.back || !tc.admin {
+				// Nothing asked of this Iridium, or a login that may not give it: no Member.
+				as := receiver
+				if !tc.back {
+					as = b.addPanel("admin")
+				}
+				if code := b.asLogin(b.s.webToken, as, "POST", path, api.ConfirmLink{Code: made.Code, Member: true}, nil); code != 403 {
+					t.Fatalf("Member not its to give: %d", code)
 				}
 			}
 			if tc.inbox {
-				approval := api.NeedAnswer{Allow: true}
-				if tc.share {
-					approval.Back = true
-				}
+				approval := api.NeedAnswer{Allow: true, Member: tc.given}
 				var result api.NeedReply
 				if code := b.asLogin(b.s.webToken, receiver, "POST", "/v1/internal/needs/"+inbox.Pending[0].ID, approval, &result); code != 200 || result.State != "allowed" {
 					t.Fatalf("inbox approval: %d %s", code, result.State)
@@ -113,13 +114,12 @@ func TestPrivateLinkPair(t *testing.T) {
 				l, ok := b.s.links.ByApp(a.s.self)
 				if ok {
 					fwd, err := a.s.st.AccessList("link:" + made.ID)
-					got := fwd.Users[b.s.personID(receiver)]
-					if err != nil || len(fwd.Users) != 1 || !got.All || !got.Admin || !got.Bash {
-						t.Fatalf("confirmer should receive Member: %+v err=%v", fwd, err)
+					got, had := fwd.Users[b.s.personID(receiver)]
+					if err != nil || had != tc.give || len(fwd.Users) > 1 || tc.give && (!got.All || !got.Admin || !got.Bash) {
+						t.Fatalf("confirmer's access, Member given %v: %+v err=%v", tc.give, fwd, err)
 					}
 					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
-					pending := tc.back && (!tc.admin || tc.later)
-					if !tc.share {
+					if !tc.back || pending {
 						if l.On || !l.ReceiveOnly {
 							t.Fatal("unapproved return")
 						}
@@ -144,17 +144,17 @@ func TestPrivateLinkPair(t *testing.T) {
 						if len(ns) != 1 || ns[0].ReturnLink != l.ID || ns[0].ReturnScope == nil {
 							t.Fatal("missing return request")
 						}
-						b.want(200, "socket", "POST", "/v1/internal/needs/"+ns[0].ID, api.NeedAnswer{Allow: true, Back: true}, nil)
+						b.want(200, "socket", "POST", "/v1/internal/needs/"+ns[0].ID, api.NeedAnswer{Allow: true, Member: tc.given}, nil)
 						l, _ = b.s.links.Get(l.ID)
 					}
-					if tc.share || pending {
+					if tc.back {
 						if !l.On {
 							t.Fatal("return Link not active")
 						}
 						ret, err := b.s.st.AccessList("link:" + l.ID)
-						rg := ret.Users[a.s.personID(source)]
-						if err != nil || !rg.All || !rg.Admin || !rg.Bash {
-							t.Fatalf("return Link grant = %+v, want Member err=%v", ret, err)
+						rg, had := ret.Users[a.s.personID(source)]
+						if err != nil || had != tc.given || tc.given && (!rg.All || !rg.Admin || !rg.Bash) {
+							t.Fatalf("initiator's access, Member given %v: %+v err=%v", tc.given, ret, err)
 						}
 					}
 					break
@@ -165,7 +165,7 @@ func TestPrivateLinkPair(t *testing.T) {
 				}
 				time.Sleep(25 * time.Millisecond)
 			}
-			if !tc.back {
+			if !tc.back && tc.give {
 				testReturnVisit(t, a, b, made.ID, source, receiver)
 			}
 		})
@@ -187,7 +187,7 @@ func TestPrivateLinkPairAutoNames(t *testing.T) {
 	}
 	receiver := b.addGuest("reader")
 	// Both name and as omitted: handshake synchronizes peer node names automatically.
-	req := api.NewServerLink{V: 2, URL: b.base}
+	req := api.NewServerLink{V: 2, URL: b.base, Member: true}
 	var made api.ServerLink
 	if code := a.asLogin(a.s.webToken, source, "POST", "/v1/internal/serverlinks", req, &made); code != 200 {
 		t.Fatalf("start: %d", code)
@@ -279,5 +279,115 @@ func TestLinkConfirmDuplicatePendingAndNameTaken(t *testing.T) {
 	var conflict api.Error
 	if code := b.asLogin(b.s.webToken, admin, "POST", "/v1/internal/needs/"+inbox.Pending[0].ID, api.NeedAnswer{Allow: true}, &conflict); code != 409 || conflict.Code != "name_taken" {
 		t.Fatalf("confirm with taken name: %d %+v, want 409 name_taken", code, conflict)
+	}
+}
+
+func namedPair(t *testing.T) (a, b *live) {
+	t.Helper()
+	a, b = start(t), start(t)
+	for name, l := range map[string]*live{"Alpha": a, "Beta": b} {
+		l.s.linkOrigin = l.base
+		if err := l.s.st.Keep(serverNameKey, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return a, b
+}
+
+// askLink asks b for a Link as the terminal of a's machine, till b gave its code.
+func askLink(t *testing.T, a, b *live, req api.NewServerLink) api.ServerLink {
+	t.Helper()
+	req.V, req.URL = 2, b.base
+	var made api.ServerLink
+	a.want(200, "bare", "POST", "/v1/internal/serverlinks", req, &made)
+	return waitLink(t, a, made.ID, func(l api.ServerLink) bool { return l.Code != "" })
+}
+
+func waitLink(t *testing.T, a *live, id string, ok func(api.ServerLink) bool) api.ServerLink {
+	t.Helper()
+	for until := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var list []api.ServerLink
+		a.want(200, "bare", "GET", "/v1/internal/serverlinks", nil, &list)
+		for _, l := range list {
+			if l.ID == id && ok(l) {
+				return l
+			}
+		}
+		if time.Now().After(until) {
+			t.Fatalf("link %s: %+v", id, list)
+		}
+	}
+}
+
+// A machine with no login (a container) shares itself from its terminal; the terminal at the
+// other answers as that one's Master. Linked again, the access given is kept.
+func TestTerminalLink(t *testing.T) {
+	a, b := namedPair(t)
+	kumo := b.addPanel("kumo")
+	if err := b.s.st.SetHostMaster(b.s.personID(kumo)); err != nil {
+		t.Fatal(err)
+	}
+	use := api.NewServerLink{V: 2, URL: b.base, Back: &api.LinkScope{Only: true}}
+	a.want(422, "bare", "POST", "/v1/internal/serverlinks", use, nil)
+
+	made := askLink(t, a, b, api.NewServerLink{As: "box", Member: true})
+	b.want(200, "bare", "POST", "/v1/internal/link/confirm", api.ConfirmLink{Code: made.Code}, nil)
+	paired := func(l api.ServerLink) bool { return l.Pairing == "" && l.App == b.s.self }
+	waitLink(t, a, made.ID, paired)
+	roster := func(want bool) {
+		t.Helper()
+		m, err := a.s.st.AccessList("link:" + made.ID)
+		if err != nil || m.Users[b.s.personID(kumo)].Admin != want {
+			t.Fatalf("kumo Member %v: %+v %v", want, m, err)
+		}
+	}
+	roster(true)
+
+	again := askLink(t, a, b, api.NewServerLink{As: "box"})
+	if again.ID != made.ID {
+		t.Fatalf("linked again as %s, was %s", again.ID, made.ID)
+	}
+	b.want(200, "bare", "POST", "/v1/internal/link/confirm", api.ConfirmLink{Code: again.Code}, nil)
+	waitLink(t, a, made.ID, paired)
+	roster(true)
+
+	denied := askLink(t, a, b, api.NewServerLink{As: "box"})
+	b.want(200, "bare", "POST", "/v1/internal/link/confirm", api.ConfirmLink{Code: denied.Code, Deny: true}, nil)
+	waitLink(t, a, made.ID, func(l api.ServerLink) bool { return l.Pairing == "expired" || l.Pairing == "denied" })
+}
+
+// The Link back is linked again, from another address of that Iridium's too: its roster kept.
+func TestReturnLinkKeepsAccess(t *testing.T) {
+	a, b := namedPair(t)
+	source := a.addPanel("sender")
+	if err := a.s.st.SetHostMaster(a.s.personID(source)); err != nil {
+		t.Fatal(err)
+	}
+	back := func(member bool) string {
+		made := askLink(t, a, b, api.NewServerLink{As: "Source", Back: &api.LinkScope{}})
+		b.want(200, "bare", "POST", "/v1/internal/link/confirm", api.ConfirmLink{Code: made.Code, Member: member}, nil)
+		waitLink(t, a, made.ID, func(l api.ServerLink) bool { return l.Pairing == "" })
+		for until := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			l, ok := b.s.links.ByApp(a.s.self)
+			if ok && !l.ReceiveOnly && l.On && l.URL == a.s.linkOrigin {
+				return l.ID
+			}
+			if time.Now().After(until) {
+				t.Fatalf("no Link back: %+v", l)
+			}
+		}
+	}
+	first := back(true)
+	a.s.linkOrigin = strings.Replace(a.base, "127.0.0.1", "localhost", 1)
+	if a.s.linkOrigin == a.base {
+		t.Fatal("no other address")
+	}
+	second := back(false)
+	m, err := b.s.st.AccessList("link:" + second)
+	if second != first || err != nil || !m.Users[a.s.personID(source)].Admin {
+		t.Fatalf("link %s then %s, roster %+v %v", first, second, m, err)
+	}
+	if n := len(b.s.links.List()); n != 1 {
+		t.Fatalf("%d links to one Iridium", n)
 	}
 }

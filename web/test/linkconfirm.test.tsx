@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe("LinkConfirmDialog", () => {
-  test("one-way confirmation omits back and hides share-back switch", async () => {
+  test("a request that shares with this Iridium has no Member to give", async () => {
     const confirmLink = vi.spyOn(api, "confirmLink").mockResolvedValue({ ok: true });
     const onClose = vi.fn();
     const req: LinkConfirmation = {
@@ -92,54 +92,41 @@ describe("LinkConfirmDialog", () => {
     await draw(<LinkConfirmDialog code="c1" request={req} onClose={onClose} />);
     expect(mount.textContent).toContain("FriendPC");
     expect(mount.textContent).toContain("Alex");
-    expect(mount.textContent).toContain(t("link.oneWay"));
+    expect(mount.textContent).toContain(t("link.asks.share", { peer: "FriendPC", own: "Kumo-2" }));
     expect(mount.querySelector('[role="switch"]')).toBeNull();
-    const btn = [...mount.querySelectorAll("button")].find((b) => b.textContent?.includes(t("link.confirmAction")))!;
+    const btn = [...mount.querySelectorAll("button")].find((b) => b.textContent?.includes(t("link.accept")))!;
     await click(btn);
     expect(confirmLink).toHaveBeenCalledWith({ code: "c1" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  test("two-way confirmation hides scope pickers and sends back: null when unchecked", async () => {
+  const press = (label: string) => click([...mount.querySelectorAll("button")].find((b) => b.textContent === label)!);
+
+  test("a request to use this Iridium says so, and gives Member only when switched on", async () => {
     const confirmLink = vi.spyOn(api, "confirmLink").mockResolvedValue({ ok: true });
-    const onClose = vi.fn();
-    const req: LinkConfirmation = {
-      name: "BobPC",
-      by: { id: "peer/b1", name: "Bob" },
-      login: "kumo",
-      admin: true,
-      back: {},
-    };
-    await draw(<LinkConfirmDialog code="c2" request={req} onClose={onClose} />);
-    expect(mount.querySelector('[data-link-groups-more]')).toBeNull();
-    expect(mount.querySelector('button[role="checkbox"]')).toBeNull();
+    const req: LinkConfirmation = { name: "BobPC", by: { id: "peer/b1", name: "Bob" }, login: "kumo", admin: true, back: { only: true } };
+    await draw(<LinkConfirmDialog code="c2" request={req} onClose={() => {}} />);
+    expect(mount.textContent).toContain(t("link.asks.use", { peer: "BobPC", own: "Kumo-2" }));
     const sw = mount.querySelector('[role="switch"]')!;
-    expect(sw.getAttribute("aria-checked")).toBe("true");
-    await click(sw);
     expect(sw.getAttribute("aria-checked")).toBe("false");
-    const btn = [...mount.querySelectorAll("button")].find((b) => b.textContent?.includes(t("link.confirmAction")))!;
-    await click(btn);
-    expect(confirmLink).toHaveBeenCalledWith({ code: "c2", back: null });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await press(t("link.accept"));
+    expect(confirmLink).toHaveBeenLastCalledWith({ code: "c2" });
+
+    await draw(<LinkConfirmDialog code="c3" request={{ ...req, back: {} }} onClose={() => {}} />);
+    expect(mount.textContent).toContain(t("link.asks.both", { peer: "BobPC", own: "Kumo-2" }));
+    await click(mount.querySelector('[role="switch"]')!);
+    await press(t("link.accept"));
+    expect(confirmLink).toHaveBeenLastCalledWith({ code: "c3", member: true });
   });
 
-  test("two-way confirmation sends empty back object when share-back switch stays on", async () => {
+  test("a login that is no admin gives no Member, and may deny", async () => {
     const confirmLink = vi.spyOn(api, "confirmLink").mockResolvedValue({ ok: true });
     const onClose = vi.fn();
-    const req: LinkConfirmation = {
-      name: "BobPC",
-      by: { id: "peer/b1", name: "Bob" },
-      login: "kumo",
-      admin: true,
-      back: {},
-    };
-    await draw(<LinkConfirmDialog code="c3" request={req} onClose={onClose} />);
-    const btn = [...mount.querySelectorAll("button")].find((b) => b.textContent?.includes(t("link.confirmAction")))!;
-    await click(btn);
-    expect(confirmLink).toHaveBeenCalledWith({
-      code: "c3",
-      back: {},
-    });
+    await draw(<LinkConfirmDialog code="c4" request={{ name: "BobPC", by: { id: "peer/b1", name: "Bob" }, login: "kumo", admin: false, back: { only: true } }} onClose={onClose} />);
+    expect(mount.querySelector('[role="switch"]')).toBeNull();
+    expect(mount.textContent).toContain(t("link.needsAdmin", { name: "Kumo-2" }));
+    await press(t("ask.deny"));
+    expect(confirmLink).toHaveBeenCalledWith({ code: "c4", deny: true });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -194,7 +181,7 @@ describe("LinkConfirmDialog", () => {
     expect(mount.textContent).toContain("peer/a1");
   });
 
-  test("incoming two-way PairCard sends back: true when on and undefined when toggled off", async () => {
+  test("a Link request card gives Member only when switched on", async () => {
     const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "n-2", kind: "link_confirm", name: "BobPC", state: "allowed" } as never);
     await draw(
       <ConfirmCard
@@ -213,12 +200,12 @@ describe("LinkConfirmDialog", () => {
     );
     expect(mount.querySelector('button[role="checkbox"]')).toBeNull();
     const sw = mount.querySelector('[role="switch"]')!;
-    expect(sw.getAttribute("aria-checked")).toBe("true");
-    await click(sw);
     expect(sw.getAttribute("aria-checked")).toBe("false");
-    const allow = [...mount.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("confirm.allow"))!;
-    await click(allow);
-    expect(answer).toHaveBeenCalledWith("n-2", true, undefined);
+    await press(t("link.accept"));
+    expect(answer).toHaveBeenLastCalledWith("n-2", true, undefined);
+    await click(sw);
+    await press(t("link.accept"));
+    expect(answer).toHaveBeenLastCalledWith("n-2", true, { member: true });
   });
 
   test("submit 403 shows server reason", async () => {
@@ -230,7 +217,7 @@ describe("LinkConfirmDialog", () => {
         onClose={() => {}}
       />,
     );
-    await click([...mount.querySelectorAll("button")].find((b) => b.textContent === t("link.confirmAction"))!);
+    await click([...mount.querySelectorAll("button")].find((b) => b.textContent === t("link.accept"))!);
     expect(mount.textContent).toContain("needs Link of claude on Kumo-2");
   });
 });

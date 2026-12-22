@@ -16,6 +16,25 @@ var commands = map[string]string{
   ir invite alice --admin       邀请 alice 并授予管理员权限
   ir invite --for kumo          为已有账号 kumo 生成新设备登录链接
 `,
+	"link": `用法：ir link <地址> [--share | --both] [--member]
+      ir link ls
+      ir link accept <码|ID> [--member]
+      ir link deny <码|ID>
+      ir link ask <节点>
+  与另一台 Iridium 建立 Link。默认使用对方；--share 共享本机；--both 双向。
+  发出申请后显示确认地址和码，等待对方接受、拒绝或过期（10 分钟）。
+  两边默认都是 0 权限。--member：对面的账号获得本机 Member。发起时给对方点确认的账号，
+  接受时给发起申请的账号。
+  以本机 Master 的账号操作；本机没有账号时只能用 --share。
+  ls        待接受的申请和已有的 Link
+  accept    接受申请，码由发起方提供，ID 见 ls
+  deny      拒绝申请
+  ask       向已连接的节点申请 Member，待对方批准
+例子：
+  ir link https://ir.example.com                    使用对方
+  ir link https://ir.example.com --share --member   共享本机，确认的账号获得本机 Member
+  ir link accept 3f9c…                              接受，对方为 0 权限
+`,
 	"master": `usage: ir master [<login>]
   The Master of this Iridium: full Member rights, and no other Member removes or changes it.
   No login: who it is now. A login (its name or <node>/<login>): that one from now on; only a

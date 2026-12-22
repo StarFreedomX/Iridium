@@ -139,7 +139,7 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 	case api.NeedComputerGrant:
 		return s.seesGrant(c, n)
 	case api.NeedLinkConfirm:
-		return webPerson(c) && s.panel(c)
+		return c.person() && s.panel(c)
 	case api.NeedAppJoin:
 		return s.panel(c) || webPerson(c) && computerJoin(n)
 	case api.NeedInvite:

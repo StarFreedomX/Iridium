@@ -26,7 +26,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Pairing (draft 二「接入」, decisions 6-11): the one way an app comes in, a computer (Lite Bash)
@@ -55,6 +54,8 @@ type pairs struct {
 // pairBack is what an allowed Iridium is owed a link back by: its address and pending state.
 type pairBack struct {
 	who     string
+	name    string // who's
+	member  bool // who gets Member here
 	receive bool
 	pending *api.LinkScope
 	url     string
@@ -415,34 +416,20 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 	}
 	l.App = info.ID
 	l.ReceiveOnly = b.receive
-	// One to the same address is replaced as it is added (its mirrors kept); one to another
-	// address for the same app (that Iridium moved) goes.
-	for _, old := range s.links.List() {
-		if old.App == info.ID && old.URL != l.URL && !b.receive {
-			if transport, ok := s.links.Get(old.ID); ok && transport.ReceiveOnly {
-				continue
-			}
-			if err := s.removeLink(old.ID); err != nil {
-				s.error(w, r, err)
-				return
-			}
-		}
-	}
 	added, err := s.links.Add(l)
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
-	if !b.receive && b.who != "" {
-		grant := store.Access{Admin: true, Bash: true, All: true}
-		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &grant); err != nil {
+	if b.member && !b.receive && b.who != "" {
+		if err := s.giveLinkMember(added.ID, b.who); err != nil {
 			s.error(w, r, err)
 			return
 		}
 		s.publishLinkAccess(added.ID)
 	}
 	if b.pending != nil && !added.On {
-		s.asks.addNeed(api.Need{Kind: api.NeedAppJoin, Name: info.Name, Asker: info.Name, ReturnLink: added.ID, ReturnScope: b.pending, ReturnWho: b.who, Pair: &api.PairRequest{Name: info.Name, Node: info.ID, Type: linkAppType, Back: b.url}})
+		s.asks.addNeed(api.Need{Kind: api.NeedAppJoin, Name: info.Name, Asker: info.Name, ReturnLink: added.ID, ReturnScope: b.pending, ReturnWho: b.who, Pair: &api.PairRequest{Name: info.Name, Node: info.ID, Type: linkAppType, Back: b.url, Login: &api.PairLogin{ID: b.who, Name: b.name}}})
 	}
 	s.logf("server: linked back to %s (%s) as %d logins", info.Name, l.URL, len(l.Offered))
 	reply(w, http.StatusOK, map[string]any{"ok": true})

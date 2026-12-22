@@ -15,7 +15,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 const (
@@ -41,7 +40,7 @@ func (s *Server) linkAskCaller(c caller) (login, name string, ok bool) {
 	if c.Web() && c.Login != "" {
 		return c.Login, cmp.Or(c.Name, c.Login), true
 	}
-	if c.Host() {
+	if c.person() {
 		id := c.Login
 		if id == "" || id == api.HostID {
 			id = cmp.Or(s.hostMasterLogin(), api.HostID)
@@ -305,6 +304,7 @@ func (s *Server) offerReverseLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.LinkOfferAsk{
+		Member:  req.Member,
 		Peer:    peer,
 		Node:    s.nodeName(peer),
 		Who:     s.self + "/" + login,
@@ -614,9 +614,8 @@ func (s *Server) activateReverseLink(offer api.LinkOfferAsk, approverWho string)
 		return err
 	}
 	machine := "link:" + l.ID
-	if approverWho != "" {
-		grant := store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}
-		if err := s.st.ChangeAccess(machine, approverWho, "", &grant); err != nil {
+	if offer.Member && approverWho != "" {
+		if err := s.giveLinkMember(l.ID, approverWho); err != nil {
 			return err
 		}
 		s.accessUpdated(machine, approverWho)

@@ -56,9 +56,11 @@ type Pair struct {
 // it asks B to pair as As (this Iridium's name there), Pair how that stands.
 // Offered is derived automatically from the host's installed Harnesses, never stored per-Link.
 type Link struct {
-	By          *api.PairLogin `json:"by,omitempty"`
-	Requested   *api.LinkScope `json:"requested,omitempty"`
-	ReceiveOnly bool           `json:"receiveOnly,omitempty"`
+	By        *api.PairLogin `json:"by,omitempty"`
+	Requested *api.LinkScope `json:"requested,omitempty"`
+	// Member: the login that confirms the pairing gets Member here.
+	Member      bool `json:"member,omitempty"`
+	ReceiveOnly bool `json:"receiveOnly,omitempty"`
 
 	On      bool    `json:"on"`
 	ID      string  `json:"id"`

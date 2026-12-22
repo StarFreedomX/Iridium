@@ -30,7 +30,7 @@ func TestDesktopLinkConfirmation(t *testing.T) {
 			return
 		}
 		var answer api.ConfirmLink
-		if err := json.NewDecoder(r.Body).Decode(&answer); err != nil || answer.Code != "private" || !answer.Later || answer.Back != nil {
+		if err := json.NewDecoder(r.Body).Decode(&answer); err != nil || answer.Code != "private" || !answer.Later || answer.Member || answer.Deny {
 			t.Errorf("unexpected confirmation: %v", err)
 		}
 		posted.Add(1)

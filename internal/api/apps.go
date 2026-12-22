@@ -71,8 +71,8 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string     `json:"users,omitempty"`
-	ManagedLogins bool         `json:"managedLogins,omitempty"`
+	Users         []string `json:"users,omitempty"`
+	ManagedLogins bool     `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
 	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
@@ -622,6 +622,8 @@ type LinkAccessAsk struct {
 
 // NewLinkOfferAsk is POST /v1/internal/nodes/{node}/offer-link.
 type NewLinkOfferAsk struct {
+	// Member: the login that accepts gets Member on this Iridium.
+	Member  bool     `json:"member,omitempty"`
 	Harness []string `json:"harness,omitempty"`
 	All     bool     `json:"all,omitempty"`
 	Groups  []int64  `json:"groups,omitempty"`
@@ -629,6 +631,7 @@ type NewLinkOfferAsk struct {
 
 // LinkOfferAsk describes an outbound share offer sent over an existing ReceiveOnly Link.
 type LinkOfferAsk struct {
+	Member  bool     `json:"member,omitempty"`
 	Peer    string   `json:"peer"`
 	Node    string   `json:"node,omitempty"`
 	Who     string   `json:"who"`
@@ -679,8 +682,10 @@ type ComputerGrant struct {
 type NeedAnswer struct {
 	All   bool `json:"all,omitempty"`
 	Allow bool `json:"allow"`
-	// Back: link_confirm allowed with return Link enabled (two-way).
+	// Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
 	Back bool `json:"back,omitempty"`
+	// Member: allowing a Link request also gives who asked Member on this Iridium.
+	Member bool `json:"member,omitempty"`
 	// Value: secret_set's value, typed by the person; stored, never given back.
 	Value string `json:"value,omitempty"`
 	// ForSession: secret_use allowed for the rest of the session (till it stops).

@@ -411,9 +411,9 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 单向配对
 
-- 登录后执行 `ir api POST internal/serverlinks url=https://B`，在 B 打开返回的确认地址。只有发起人能看到地址，确认时使用的 B 登录自动获得 `Admin`（单向 Link 不设独立 Master）。发起方可附带可选 `users`（`MachineMember[]`）在配对完成后写入初始名单；若含确认登录则以其条目为准。
-- 接口使用 `v: 2`。B 接收 `POST internal/pair` 后，用 `GET internal/link/confirm?code=…` 查看，登录后用 `POST internal/link/confirm {code}` 确认一次。旧版沿用请求审批。
-- 需要回程时带 `back {all | groups, offered}`。B 的管理员可在确认时调整，其他人确认后由管理员另批。替换已有节点凭据需要管理员权限。
+- 执行 `ir link https://B`，或 `ir api POST internal/serverlinks url=https://B`，在 B 打开返回的确认地址。只有发起方能看到地址。带 `member: true` 时确认的 B 账号获得 `Member`，不带就没有权限（单向 Link 不设独立 Master）。发起方可附带可选 `users`（`MachineMember[]`）在配对完成后写入初始名单；若含确认登录则以其条目为准。
+- 接口使用 `v: 2`。B 接收 `POST internal/pair` 后，用 `GET internal/link/confirm?code=…` 查看，用 `POST internal/link/confirm {code, member?, deny?}` 回答一次。旧版沿用请求审批。
+- `back: {}` 是双向，`back: {only: true}` 是只使用对方（`docs/link.md`“方向与 Member”）。B 的管理员接受即共享，`member: true` 时发起的账号获得 `Member`；其他账号确认后由管理员另批。替换已有节点凭据需要管理员权限。
 
 ## Link 范围
 

@@ -953,7 +953,7 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ok && cf.Kind == api.NeedLinkConfirm {
-		s.decideLink(w, r, api.ConfirmLink{}, id, a)
+		s.decideLink(w, r, api.ConfirmLink{Deny: !a.Allow, Member: a.Member}, id)
 		return
 	}
 	var slot inviteSlot

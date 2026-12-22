@@ -816,7 +816,7 @@ export const api = {
   /** GET /v1/internal/link/confirm?code: review a private Link v2 request as the receiving login. */
   linkConfirm: (code: string) => get<LinkConfirmation>(`/v1/internal/link/confirm?code=${enc(code)}`),
   /** POST /v1/internal/link/confirm: confirm a private Link v2 request (back: null declines return share). */
-  confirmLink: (p: Omit<ConfirmLink, "back"> & { back?: ConfirmLink["back"] | null }) => write<{ ok: boolean }>("POST", "/v1/internal/link/confirm", p),
+  confirmLink: (p: ConfirmLink) => write<{ ok: boolean }>("POST", "/v1/internal/link/confirm", p),
   /** POST /v1/internal/apps/{id}/token: a new TOKEN, once; the old one void. */
   renewAppToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),
   revoke: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(id)}`),

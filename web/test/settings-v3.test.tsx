@@ -212,7 +212,7 @@ describe("Settings v3 (S2)", () => {
     expect(document.body.textContent).toContain(t("bind.note"));
   });
 
-  test("New Link form opens from LinksPage header, drops both name inputs, uses one-way/two-way pills and single-row group picker", async () => {
+  test("New Link form opens from LinksPage header, drops both name inputs, picks one of three directions and gives Member only as asked", async () => {
     const newLink = vi.spyOn(api, "newLink").mockResolvedValue({ ...OUT_LINK, id: "lk2", pairing: "pending" });
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
@@ -220,17 +220,21 @@ describe("Settings v3 (S2)", () => {
     // Neither "名字" nor "在对方的名字" input exists in the simplified form.
     expect(el.querySelector(`input[aria-label="${t("term.name")}"]`)).toBeNull();
     expect(el.querySelector(`input[aria-label="${t("link.as")}"]`)).toBeNull();
-    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.oneWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
-    expect(el.textContent).toContain(t("link.twoWayDesc"));
-    expect(el.textContent).toContain(t("link.oneWayDesc"));
+    const way = (w: "use" | "share" | "both") => [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent === t(`link.way.${w}`))!;
+    const grant = () => el.querySelector<HTMLElement>("[data-member-grant] [role=switch]");
+    // Using the other, the default, gives nothing here: no Member to give.
+    expect(way("use").getAttribute("aria-checked")).toBe("true");
+    expect(grant()).toBeNull();
 
     const urlInput = el.querySelector<HTMLInputElement>(`input[aria-label="${t("manage.endpoint")}"]`)!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(urlInput, "peer.example");
       urlInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await click(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)!);
-    expect(el.querySelector<HTMLButtonElement>(`button[role="radio"][aria-label="${t("link.twoWay")}"]`)?.getAttribute("aria-checked")).toBe("true");
+    await click(way("both"));
+    expect(way("both").getAttribute("aria-checked")).toBe("true");
+    expect(grant()?.getAttribute("aria-checked")).toBe("false");
+    await click(grant()!);
     expect(el.querySelector(`[aria-label="${t("link.groups")}"]`)).toBeNull();
 
     const createBtn = [...el.querySelectorAll<HTMLButtonElement>("button[type='submit']")].find((b) => b.textContent?.trim() === t("manage.create"))!;
@@ -239,6 +243,7 @@ describe("Settings v3 (S2)", () => {
       v: 2,
       url: "https://peer.example",
       back: {},
+      member: true,
     });
   });
 

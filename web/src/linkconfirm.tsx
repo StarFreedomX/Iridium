@@ -5,13 +5,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { api, ApiError } from "./api/client";
-import type { LinkConfirmation, LinkScope } from "./api/types.gen";
+import type { LinkConfirmation } from "./api/types.gen";
 import { MainKey, SecondKey } from "./card";
 import { useMe } from "./data";
 import { t } from "./i18n";
+import { linkAsks, MemberGrant, NodeChip, useOwnName, WhoChip } from "./linkgrant";
 import { Field } from "./rows";
 import { nameError, toast } from "./toast";
-import { Avatar, IrMark, Switch } from "./ui";
+import { Avatar, IrMark } from "./ui";
 import { personPattern } from "./who";
 
 export function LinkConfirmDialog({
@@ -55,35 +56,30 @@ export function LinkConfirmDialog({
 function LinkConfirmBody({ code, request, onClose }: { code: string; request: LinkConfirmation; onClose: () => void }) {
   const qc = useQueryClient();
   const me = useMe().data;
-  const canShareBack = !!request.admin && !!request.back;
-  const [shareBack, setShareBack] = useState(canShareBack);
-  const [busy, setBusy] = useState(false);
+  const own = useOwnName();
+  const mayGive = !!request.admin && !!request.back;
+  const [member, setMember] = useState(false);
+  const [busy, setBusy] = useState<"accept" | "deny" | null>(null);
   const [errMsg, setErrMsg] = useState("");
 
-  const submit = async () => {
+  const submit = async (accept: boolean) => {
     if (busy) return;
-    setBusy(true);
+    setBusy(accept ? "accept" : "deny");
     setErrMsg("");
-    const payload: { code: string; back?: LinkScope | null } = {
-      code,
-      ...(canShareBack ? { back: shareBack ? {} : null } : {}),
-    };
     try {
-      await api.confirmLink(payload);
+      await api.confirmLink(accept ? { code, ...(mayGive && member ? { member } : {}) } : { code, deny: true });
       void qc.invalidateQueries({ queryKey: ["apps"] });
       void qc.invalidateQueries({ queryKey: ["confirms"] });
-      toast(request.back && !canShareBack ? t("link.confirmDonePendingBack") : t("link.confirmDone"));
+      toast(t(!accept ? "toast.denied" : request.back && !request.admin ? "link.confirmDonePendingBack" : "link.confirmDone"));
       onClose();
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
       setErrMsg(status === 422 ? t("link.confirmInvalid") : nameError(e) || t("link.confirmFailed"));
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const senderName = request.by.name || request.by.id;
-  const senderID = request.by.name && request.by.id !== request.by.name ? request.by.id : "";
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-3 px-5 pt-5 pb-4 pr-12">
@@ -94,42 +90,30 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
           </span>
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h2 className="m-0 truncate text-base font-semibold leading-5 text-ink">{t("link.confirmTitle")}</h2>
-            <span className="g-tag shrink-0 rounded-sm px-1.5 text-[11px] leading-4.5 font-medium text-ink-2">
-              {t(request.back ? "link.twoWay" : "link.oneWay")}
-            </span>
-          </div>
-          <p className="m-0 mt-0.5 truncate text-xs text-ink-3">{request.name}</p>
+          <h2 className="m-0 truncate text-base font-semibold leading-5 text-ink">{t("link.confirmTitle")}</h2>
+          <p className="m-0 mt-0.5 truncate text-xs text-ink-3">{linkAsks(request.back, request.name, own)}</p>
         </div>
       </div>
 
       <div className="no-bar min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col px-2.5 py-1.5 shadow-[inset_0_1px_0_var(--edge)]">
           <Field label={t("link.confirmFrom")}>
-            <span className="truncate text-sm text-ink">{senderName}</span>
-            {senderID && <span className="min-w-0 truncate font-mono text-[11.5px] text-ink-4">{senderID}</span>}
+            <NodeChip name={request.name} />
+            <WhoChip id={request.by.id} name={senderName} />
           </Field>
           <Field label={t("link.confirmAs")}>
-            <Avatar src={me?.avatar} name={request.login} size={18} pattern={personPattern(me?.id)} />
-            <span className="truncate text-sm text-ink">{request.login}</span>
+            <WhoChip id={me?.id} name={request.login} avatar={me?.avatar} />
           </Field>
         </div>
 
-        {canShareBack ? (
-          <div className="flex flex-col px-2.5 py-2 shadow-[inset_0_1px_0_var(--edge)]">
-            <div className="flex min-h-9 items-center justify-between gap-3 px-2.5">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-medium text-ink">{t("link.shareBackTo", { name: request.name })}</div>
-                <div className="text-xs text-ink-3">{shareBack ? t("link.shareBackOn", { name: request.name }) : t("link.shareBackOff")}</div>
-              </div>
-              <Switch label={t("link.shareBackTo", { name: request.name })} on={shareBack} onChange={setShareBack} />
-            </div>
+        {mayGive ? (
+          <div className="px-2.5 py-2 shadow-[inset_0_1px_0_var(--edge)]">
+            <MemberGrant who={{ id: request.by.id, name: senderName }} on={member} onChange={setMember} />
           </div>
         ) : (
           request.back && (
             <p role="status" className="m-0 px-5 py-2.5 text-xs leading-5 text-ink-3 shadow-[inset_0_1px_0_var(--edge)]">
-              {t("link.confirmPendingBack")}
+              {t("link.needsAdmin", { name: own })}
             </p>
           )
         )}
@@ -142,11 +126,11 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
       </div>
 
       <div className="flex shrink-0 items-center justify-end gap-2 px-5 py-3.5 shadow-[inset_0_1px_0_var(--edge)]">
-        <SecondKey disabled={busy} onClick={onClose}>
-          {t("me.cancel")}
+        <SecondKey disabled={!!busy} onClick={() => void submit(false)}>
+          {t("ask.deny")}
         </SecondKey>
-        <MainKey busy={busy} disabled={busy} onClick={() => void submit()}>
-          {t("link.confirmAction")}
+        <MainKey busy={busy === "accept"} disabled={!!busy} onClick={() => void submit(true)}>
+          {t("link.accept")}
         </MainKey>
       </div>
     </div>

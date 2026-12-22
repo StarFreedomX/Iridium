@@ -12,6 +12,7 @@ import { api } from "./api/client";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useWhoList } from "./data";
+import { linkAsks, MemberGrant, useOwnName } from "./linkgrant";
 import { Unfold } from "./rows";
 import { ChannelPicker, sendable } from "./guest";
 import { t, useLang } from "./i18n";
@@ -655,15 +656,16 @@ function PairCard({ c }: { c: Need }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
-  // Another Iridium requesting two-way connection: confirm connection and optionally enable return Link.
+  // Another Iridium asks for a Link, or to use this one over a Link confirmed already.
   const incoming = c.kind === "link_confirm";
-  const back = incoming ? !!c.returnScope : !!c.returnLink || (c.pair?.type === "iridium" && !!c.pair.back);
-  const [shareBack, setShareBack] = useState(true);
+  const link = incoming || !!c.returnLink;
+  const uses = !!c.returnLink || !!c.returnScope;
+  const own = useOwnName();
+  const [member, setMember] = useState(false);
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const sendBack = allow && incoming && back && shareBack;
-      const r = await api.answerConfirm(c.id, allow, sendBack ? { back: true } : undefined);
+      const r = await api.answerConfirm(c.id, allow, allow && uses && member ? { member } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
@@ -679,19 +681,17 @@ function PairCard({ c }: { c: Need }) {
       <CardHead
         icon={<ConfirmIcon c={c} size={16} />}
         title={confirmTitle(c)}
-        tag={incoming ? t(back ? "link.twoWay" : "link.oneWay") : computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
+        tag={link ? linkAsks(c.returnLink ? { only: true } : c.returnScope, c.name ?? "", own) : computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
         summary={
-          incoming ? (
+          link ? (
             m?.login?.name ? (
               <>
                 <span>{m.login.name}</span>{" "}
-                <span className="font-mono text-[11.5px] text-ink-4">{c.asker}</span>
+                <span className="font-mono text-[11.5px] text-ink-4">{m.login.id}</span>
               </>
             ) : (
-              c.asker
+              c.returnWho || c.asker
             )
-          ) : c.returnLink ? (
-            `${t("link.back")} · ${c.returnWho}`
           ) : (
             t("confirm.pairCode", { code: c.code ?? "" })
           )
@@ -704,22 +704,16 @@ function PairCard({ c }: { c: Need }) {
               {t("ask.deny")}
             </SecondKey>
             <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
-              {t("confirm.allow")}
+              {t(link ? "link.accept" : "confirm.allow")}
             </MainKey>
           </>
         }
         extra={
           <>
-            {!incoming && m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
-            {incoming && back && (
-              <div className="-mx-2.5 mt-2 flex flex-col pt-2 shadow-[inset_0_1px_0_var(--edge)]">
-                <div className="flex min-h-9 items-center justify-between gap-3 px-2.5">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-ink">{t("link.shareBackTo", { name: c.name ?? "" })}</div>
-                    <div className="text-xs text-ink-3">{shareBack ? t("link.shareBackOn", { name: c.name ?? "" }) : t("link.shareBackOff")}</div>
-                  </div>
-                  <Switch label={t("link.shareBackTo", { name: c.name ?? "" })} on={shareBack} onChange={setShareBack} />
-                </div>
+            {!link && m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
+            {uses && (
+              <div className="-mx-2.5 mt-2 pt-2 shadow-[inset_0_1px_0_var(--edge)]">
+                <MemberGrant who={{ id: m?.login?.id || c.returnWho || c.asker, name: m?.login?.name || c.returnWho || c.asker }} on={member} onChange={setMember} />
               </div>
             )}
           </>
@@ -735,7 +729,7 @@ function PairCard({ c }: { c: Need }) {
               ...facts.slice(-1),
             ]}
           />
-          <p className="m-0 text-xs text-ink-3">{incoming ? m?.back : computer ? t("confirm.pairHint") : t("confirm.pairBotHint")}</p>
+          <p className="m-0 text-xs text-ink-3">{link ? m?.back : computer ? t("confirm.pairHint") : t("confirm.pairBotHint")}</p>
         </CardDetails>
       )}
     </CardFrame>

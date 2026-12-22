@@ -31,6 +31,13 @@ import (
 // an agent.
 func daemonFor(t *testing.T) (person, agent adminEnv) {
 	t.Helper()
+	person, agent, _ = daemonAt(t)
+	return person, agent
+}
+
+// daemonAt is daemonFor, and its address.
+func daemonAt(t *testing.T) (person, agent adminEnv, base string) {
+	t.Helper()
 	// Not the session these tests run in (an agent's): ir api would say it runs there.
 	for _, k := range append(agents.SessionVars(), "CLAUDECODE") {
 		t.Setenv(k, "")
@@ -72,7 +79,7 @@ func daemonFor(t *testing.T) (person, agent adminEnv) {
 	person = adminEnv{cfg: cfg, tty: true, stdin: strings.NewReader(""), client: socketClient(cfg.SocketPath())}
 	agent = person
 	agent.agent, agent.tty, agent.session = true, false, "the-calling-session"
-	return person, agent
+	return person, agent, "http://" + tcp.Addr().String()
 }
 
 // apiAs runs ir api as e: a person, or an agent (X-Iridium-Agent).

@@ -105,22 +105,16 @@ export function StageKey({ id }: { id: string }) {
         {...ahead}
         onClick={() => toggleStage(id, stage.shown, defaultTab, stage.latestAt)}
         className={cn(
-          "g-press relative grid shrink-0 place-items-center rounded-md hover:g-picked hover:text-ink",
-          phone ? "h-9 w-8" : "size-8 pointer-coarse:size-10",
+          "g-press relative flex shrink-0 items-center justify-center gap-1 rounded-md hover:g-picked hover:text-ink",
+          phone ? "h-9 min-w-8" : "h-8 min-w-8 pointer-coarse:h-10 pointer-coarse:min-w-10",
+          stage.itemCount > 1 && "px-1.5",
           stage.hasOnlyGuildPages ? "text-ink-3" : "text-ink-2",
           stage.shown && "g-picked text-ink",
         )}
       >
         <MonitorCodeIcon size={16} />
         {stage.itemCount > 1 ? (
-          <span
-            aria-hidden
-            className={cn(
-              "absolute top-0.5 right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full px-0.5 text-[9px] leading-none font-semibold text-white tabular-nums",
-              stage.liveDot ? "bg-run" : "bg-ink-2",
-            )}
-            style={{ boxShadow: "0 0 0 1.5px var(--paper)" }}
-          >
+          <span aria-hidden className={cn("text-xs leading-none tabular-nums", stage.liveDot && "text-run")}>
             {stage.itemCount}
           </span>
         ) : stage.liveDot ? (

@@ -127,7 +127,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // knownCommands lists all top-level ir commands for typo suggestions.
 var knownCommands = []string{
 	"app", "start", "stop", "status", "server", "serve",
-	"public", "invite", "login", "logout", "master", "computer", "pair", "cli",
+	"public", "invite", "link", "login", "logout", "master", "computer", "pair", "cli",
 	"api", "sh", "cmd", "ps", "cp", "run", "icu", "cu", "see", "github", "utils",
 	"help",
 }

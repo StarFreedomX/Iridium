@@ -54,14 +54,18 @@ type ServerLinkOffer struct {
 // Token, the TOKEN of an app made at B by hand; none, it pairs at B: a person there allows it by
 // the code both sides show, named As there ("" this Iridium's own name).
 type NewServerLink struct {
-	V     int        `json:"v,omitempty"`
-	Back  *LinkScope `json:"back,omitempty"`
-	Name  string     `json:"name,omitempty"`
-	URL   string     `json:"url"`
-	Token string     `json:"token,omitempty"`
-	As    string     `json:"as,omitempty"`
+	V int `json:"v,omitempty"`
+	// Back asks B to share itself in turn: two-way, or with Only just that.
+	Back *LinkScope `json:"back,omitempty"`
+	// Member: the login that confirms at B gets Member on this Iridium. Not given, B's logins
+	// start with no access.
+	Member bool   `json:"member,omitempty"`
+	Name   string `json:"name,omitempty"`
+	URL    string `json:"url"`
+	Token  string `json:"token,omitempty"`
+	As     string `json:"as,omitempty"`
 	// Users: optional initial access grants for peer logins applied when pairing finishes (#186, #190).
-	// Coexists with the confirmer auto-getting Admin; if the confirmer is listed, their entry wins.
+	// If the confirmer is listed, their entry wins over Member.
 	Users []MachineMember `json:"users,omitempty"`
 }
 
@@ -92,16 +96,20 @@ func (a LinkAccess) Shares(g int64) bool {
 	return a.On && g != 0 && (a.All && !slices.Contains(a.Declined, g) || slices.Contains(a.Groups, g))
 }
 
-// LinkScope marks a two-way Link pairing request or confirmation (non-nil means share back).
-type LinkScope struct{}
+// LinkScope is a pairing's request that the confirming Iridium share itself (non-nil). Only: the
+// initiator shares nothing itself.
+type LinkScope struct {
+	Only bool `json:"only,omitempty"`
+}
 
-// ConfirmLink answers a private confirmation. An admin grants a return Link
-// only with an explicit Back ({}). Omitted or null means receive only.
-// Later and non-admin confirmations leave any proposed return for approval.
+// ConfirmLink answers a private confirmation. Accepted by an admin, what the request asks this
+// Iridium to share is shared; Later and non-admin confirmations leave that for approval.
 type ConfirmLink struct {
-	Later bool       `json:"later,omitempty"`
-	Code  string     `json:"code"`
-	Back  *LinkScope `json:"back,omitempty"`
+	Later bool   `json:"later,omitempty"`
+	Code  string `json:"code"`
+	Deny  bool   `json:"deny,omitempty"`
+	// Member: the initiator gets Member on this Iridium (an admin's to give, where it shares).
+	Member bool `json:"member,omitempty"`
 }
 
 // LinkGroup is a folder group as a Link shows it to the other node: its avatar (a path at the

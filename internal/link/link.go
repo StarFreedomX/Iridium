@@ -230,19 +230,18 @@ func (m *Manager) Add(l Link) (View, error) {
 	}
 	m.mu.Lock()
 	was := slices.Clone(m.links)
-	// The same address; for one with none (it dials in), the same Iridium.
+	// The same Iridium, or the same address (for one with none, it dials in: the same Iridium).
 	if i := slices.IndexFunc(m.links, func(o Link) bool {
-		return o.URL == l.URL && (l.URL != "" || o.App == l.App) || l.App != "" && o.App == l.App && (l.ReceiveOnly || o.ReceiveOnly)
+		return l.App != "" && o.App == l.App || o.URL == l.URL && (l.URL != "" || o.App == l.App)
 	}); i >= 0 {
 		old := m.links[i]
 		if l.App == "" {
 			l.App = old.App
 		}
 		if l.App == old.App {
-			l.SN = old.SN
-			if old.ReceiveOnly {
-				l.ID = old.ID
-			} else if l.ReceiveOnly {
+			// Its roster is kept by its ID: linked again, who had access here has it still.
+			l.SN, l.ID, l.Declined = old.SN, old.ID, old.Declined
+			if !old.ReceiveOnly && l.ReceiveOnly {
 				// A new incoming pairing renews the transport, not our independent offer.
 				old.Token, old.URL = l.Token, l.URL
 				l = old

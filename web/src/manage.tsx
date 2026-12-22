@@ -3,8 +3,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeftRight,
-  ArrowRight,
   ArrowUpRight,
   BookOpen,
   Bot,
@@ -33,7 +31,6 @@ import {
   type LucideIcon,
   Users,
   VenetianMask,
-  X,
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { WinKeys } from "./appkey";
@@ -42,7 +39,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, peerLog
 import { ask, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { api, write } from "./api/client";
-import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type MachineMember, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
+import { AllHarness, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -62,7 +59,9 @@ import { ConceptHint, GuidePage, GuideTopicPage } from "./guide";
 import type { GuideTopicId } from "./guidetopics";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess";
+import { MemberGrant } from "./linkgrant";
 import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
+import { SEG_ON } from "./segmented";
 import { ProgramRow, programNewer, programSource, usePrograms } from "./programrow";
 import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
@@ -2414,22 +2413,10 @@ function NewLinkPage({ done }: NewLinkProps) {
 
 function NewLink({ done }: NewLinkProps) {
   const qc = useQueryClient();
-  const me = useMe().data;
-  const canAdmin = isMaster(me) || !!me?.admin;
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"one" | "two">("one");
-  const [initUsers, setInitUsers] = useState<MachineMember[]>([]);
-  const [whoInput, setWhoInput] = useState("");
-  const [roleInput, setRoleInput] = useState<"admin" | "user">(() => (canAdmin ? "admin" : "user"));
-  const addInitUser = () => {
-    const who = whoInput.trim();
-    if (!who) return;
-    const isAdmin = canAdmin && roleInput === "admin";
-    const entry: MachineMember = { who, admin: isAdmin, bash: isAdmin, all: true };
-    setInitUsers((prev) => [...prev.filter((u) => u.who !== who), entry]);
-    setWhoInput("");
-  };
+  const [way, setWay] = useState<"use" | "share" | "both">("use");
+  const [member, setMember] = useState(false);
   const ready = !!hostOf(url);
   const make = async () => {
     if (!ready || busy) return;
@@ -2438,8 +2425,8 @@ function NewLink({ done }: NewLinkProps) {
       const l = await api.newLink({
         v: 2,
         url: address(url),
-        ...(mode === "two" ? { back: {} } : {}),
-        ...(initUsers.length ? { users: initUsers } : {}),
+        ...(way === "share" ? {} : { back: way === "use" ? { only: true } : {} }),
+        ...(way !== "use" && member ? { member } : {}),
       });
       await qc.invalidateQueries({ queryKey: ["apps"] });
       done(`k:${l.id}`);
@@ -2448,10 +2435,6 @@ function NewLink({ done }: NewLinkProps) {
       setBusy(false);
     }
   };
-  const modes: { value: "two" | "one"; label: string; desc: string; icon: LucideIcon; recommended?: boolean }[] = [
-    { value: "one", label: t("link.oneWay"), desc: t("link.oneWayDesc"), icon: ArrowRight, recommended: true },
-    { value: "two", label: t("link.twoWay"), desc: t("link.twoWayDesc"), icon: ArrowLeftRight },
-  ];
   return (
     <form
       className="flex flex-col"
@@ -2464,83 +2447,23 @@ function NewLink({ done }: NewLinkProps) {
         <Field label={t("manage.endpoint")}>
           <input autoFocus={fine()} value={url} onChange={(e) => setUrl(e.target.value)} aria-label={t("manage.endpoint")} placeholder="https://" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={FIELD_BOX} />
         </Field>
-        <div className="flex flex-col gap-2 px-2 py-2">
-          <span className="text-xs font-medium text-ink-2">{t("link.mode")}</span>
-          <div role="radiogroup" aria-label={t("link.mode")} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {modes.map((m) => {
-              const Icon = m.icon;
-              const on = mode === m.value;
-              return (
-                <button
-                  key={m.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  aria-label={m.label}
-                  onClick={() => setMode(m.value)}
-                  className={cn(
-                    "g-press flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
-                    on ? "g-picked border-transparent" : "border-transparent hover:g-picked",
-                  )}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <Icon size={14} aria-hidden className={on ? "text-ink" : "text-ink-3"} />
-                    <span className={cn("text-sm font-medium", on ? "text-ink" : "text-ink-2")}>{m.label}</span>
-                    {m.recommended && (
-                      <span className="g-tag ml-auto rounded-sm px-1.5 text-[11px] leading-4.5 font-medium text-ink-2">
-                        {t("link.recommended")}
-                      </span>
-                    )}
-                  </div>
-                  <p className="m-0 text-xs leading-5 text-ink-3">{m.desc}</p>
-                </button>
-              );
-            })}
-          </div>
+        <div role="radiogroup" aria-label={t("link.mode")} className="mx-2.5 my-1 grid grid-cols-3 gap-0.5 rounded-lg bg-fill p-0.5">
+          {(["use", "share", "both"] as const).map((w) => (
+            <button
+              key={w}
+              type="button"
+              role="radio"
+              aria-checked={way === w}
+              onClick={() => setWay(w)}
+              className={cn("g-press h-8 rounded-md text-sm pointer-coarse:h-10", way === w ? SEG_ON : "text-ink-2 hover:text-ink")}
+            >
+              {t(`link.way.${w}`)}
+            </button>
+          ))}
         </div>
-      </Block>
-      <Block title={t("link.initUsers")} note={t("groups.optional")}>
-        {initUsers.map((u) => (
-          <div key={u.who} className="flex min-h-9 items-center gap-2 px-2.5 text-sm">
-            <span className="min-w-0 flex-1 truncate text-ink">{u.who}</span>
-            <span className="shrink-0 text-xs text-ink-3">{tierLabel(u)}</span>
-            <IconKey label={t("grant.takeOff")} onClick={() => setInitUsers((prev) => prev.filter((x) => x.who !== u.who))} className="size-7">
-              <X size={14} />
-            </IconKey>
-          </div>
-        ))}
-        <div className="flex flex-wrap items-center gap-2 px-2.5 py-1">
-          <input
-            value={whoInput}
-            onChange={(e) => setWhoInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && whoInput.trim()) {
-                e.preventDefault();
-                addInitUser();
-              }
-            }}
-            placeholder={t("link.initUserHint")}
-            aria-label={t("link.initUsers")}
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            className={cn(FIELD_BOX, "flex-1")}
-          />
-          {canAdmin && (
-            <Pills
-              label={t("access.tier")}
-              value={roleInput}
-              onChange={setRoleInput}
-              options={[
-                { value: "admin", label: t("access.admin") },
-                { value: "user", label: t("access.user") },
-              ]}
-            />
-          )}
-          <SecondKey disabled={!whoInput.trim()} onClick={addInitUser}>
-            <Plus size={14} />
-          </SecondKey>
-        </div>
+        <Unfold open={way !== "use"}>
+          <MemberGrant on={member} onChange={setMember} />
+        </Unfold>
       </Block>
       <div className="flex justify-end gap-2 pt-3">
         <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
@@ -2845,11 +2768,12 @@ function LinkFoldCard({
 
   // Reverse outbound Link offer for inbound-only connections.
   const [offerBusy, setOfferBusy] = useState(false);
+  const [offerMember, setOfferMember] = useState(false);
   const sendOffer = async () => {
     if (!peer || offerBusy) return;
     setOfferBusy(true);
     try {
-      await api.offerReverseLink(peer.id, {});
+      await api.offerReverseLink(peer.id, offerMember ? { member: true } : {});
       await qc.invalidateQueries({ queryKey: ["apps"] });
     } catch (e) {
       toast(t("link.offerBack"), { error: true, description: errText(e) });
@@ -3014,7 +2938,8 @@ function LinkFoldCard({
       )}
 
       {isInboundUnshared && (
-        <Field label={t("link.back")}>
+        <>
+        <Field label={t("link.way.share")}>
           {peer?.pendingOffer ? (
             <>
               <span className="text-xs text-need">{t("link.offerPending")}</span>
@@ -3032,6 +2957,8 @@ function LinkFoldCard({
             <span className="text-xs text-ink-3">{t("link.notOpened")}</span>
           )}
         </Field>
+          {bash && !peer?.pendingOffer && <MemberGrant on={offerMember} onChange={setOfferMember} />}
+        </>
       )}
 
       {peer && bash && !!source && <SyncSwitch app={peer.id} />}

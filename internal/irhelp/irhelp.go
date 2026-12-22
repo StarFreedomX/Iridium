@@ -17,6 +17,7 @@ Service:
 Access & Accounts:
   ir public       Configure public access (Cloudflare, URL, or listen 0.0.0.0)
   ir invite       Create an invite or device login link
+  ir link         Link to another Iridium, or answer its request
   ir login        Sign this terminal in, or issue a device login link
   ir logout       Sign this terminal out
   ir master       Show or change this node's Master

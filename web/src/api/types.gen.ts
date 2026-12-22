@@ -1703,6 +1703,10 @@ export interface LinkAccessAsk {
  * NewLinkOfferAsk is POST /v1/internal/nodes/{node}/offer-link.
  */
 export interface NewLinkOfferAsk {
+  /**
+   * Member: the login that accepts gets Member on this Iridium.
+   */
+  member?: boolean;
   harness?: string[];
   all?: boolean;
   groups?: number /* int64 */[];
@@ -1711,6 +1715,7 @@ export interface NewLinkOfferAsk {
  * LinkOfferAsk describes an outbound share offer sent over an existing ReceiveOnly Link.
  */
 export interface LinkOfferAsk {
+  member?: boolean;
   peer: string;
   node?: string;
   who: string;
@@ -1768,9 +1773,13 @@ export interface NeedAnswer {
   all?: boolean;
   allow: boolean;
   /**
-   * Back: link_confirm allowed with return Link enabled (two-way).
+   * Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
    */
   back?: boolean;
+  /**
+   * Member: allowing a Link request also gives who asked Member on this Iridium.
+   */
+  member?: boolean;
   /**
    * Value: secret_set's value, typed by the person; stored, never given back.
    */
@@ -3588,14 +3597,22 @@ export interface ServerLinkOffer {
  */
 export interface NewServerLink {
   v?: number /* int */;
+  /**
+   * Back asks B to share itself in turn: two-way, or with Only just that.
+   */
   back?: LinkScope;
+  /**
+   * Member: the login that confirms at B gets Member on this Iridium. Not given, B's logins
+   * start with no access.
+   */
+  member?: boolean;
   name?: string;
   url: string;
   token?: string;
   as?: string;
   /**
    * Users: optional initial access grants for peer logins applied when pairing finishes (#186, #190).
-   * Coexists with the confirmer auto-getting Admin; if the confirmer is listed, their entry wins.
+   * If the confirmer is listed, their entry wins over Member.
    */
   users?: MachineMember[];
 }
@@ -3624,19 +3641,24 @@ export interface LinkAccess {
   users: MachineMember[];
 }
 /**
- * LinkScope marks a two-way Link pairing request or confirmation (non-nil means share back).
+ * LinkScope is a pairing's request that the confirming Iridium share itself (non-nil). Only: the
+ * initiator shares nothing itself.
  */
 export interface LinkScope {
+  only?: boolean;
 }
 /**
- * ConfirmLink answers a private confirmation. An admin grants a return Link
- * only with an explicit Back ({}). Omitted or null means receive only.
- * Later and non-admin confirmations leave any proposed return for approval.
+ * ConfirmLink answers a private confirmation. Accepted by an admin, what the request asks this
+ * Iridium to share is shared; Later and non-admin confirmations leave that for approval.
  */
 export interface ConfirmLink {
   later?: boolean;
   code: string;
-  back?: LinkScope;
+  deny?: boolean;
+  /**
+   * Member: the initiator gets Member on this Iridium (an admin's to give, where it shares).
+   */
+  member?: boolean;
 }
 /**
  * LinkGroup is a folder group as a Link shows it to the other node: its avatar (a path at the
