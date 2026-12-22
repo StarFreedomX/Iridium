@@ -56,8 +56,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   const topOpen = phone ? [...wins].reverse().find((w) => w.popup && w.host && !w.closing) : undefined;
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
   const onHome = under.name === "home";
-  // Over what uses its window's foot (a terminal, a file: useDockFold), the dock is folded to its
-  // round key, which spreads it and folds it again; folded anew each time one is opened.
+  // Over a terminal (useDockFold "key") the dock is folded to its menu key, which spreads it and
+  // folds it again; folded anew each time one is opened. Over a file ("away") there is none.
   const topId = topOpen?.id;
   const [spread, setSpread] = useState<number | undefined>(undefined);
   useEffect(() => {
@@ -305,7 +305,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   if (!phone || !presence.shown || !portalTarget) return null;
 
   const over = topOpen ?? (sheetOpen ? undefined : hostWin);
-  const foldable = !!over?.fold;
+  const away = over?.fold === "away";
+  const foldable = over?.fold === "key";
   const folded = foldable && spread !== over.id;
 
   const closeTop = () => winRef.current?.close();
@@ -511,8 +512,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
       {...presence.attrs}
       data-mobile-capsule=""
       data-dock-steady={steady ? "" : undefined}
-      data-fold={foldable ? (folded ? "shut" : "out") : undefined}
-      inert={!wantOpen || undefined}
+      data-fold={away ? "away" : foldable ? (folded ? "shut" : "out") : undefined}
+      inert={!wantOpen || away || undefined}
       onPointerDown={onPointerDown}
       onWheel={onWheel}
       className={cn(

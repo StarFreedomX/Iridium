@@ -701,7 +701,9 @@ function FilePreview({ file, dir, machine, title }: {
   title: RefObject<HTMLHeadingElement | null>;
 }) {
   const coarse = useMedia("(pointer: coarse)");
-  useDockFold(!!file);
+  // Beside the list (the head's back key hidden: as wide as that) the dock stays.
+  const beside = useMedia("(min-width: 620px)");
+  useDockFold(file && !beside ? "away" : undefined);
   if (!file) return <div className="grid flex-1 place-items-center text-sm text-ink-3">{t("browse.noSelection")}</div>;
 
   const filePath = join(dir, file.name);

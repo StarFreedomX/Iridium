@@ -629,14 +629,14 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(closedWin).toBe(2);
   });
 
-  test("over what uses its window's foot the dock is folded to its round key, which spreads and folds it; over a list it shuts (kumo, 2026-12-23)", () => {
+  test("over a terminal the dock is folded to its menu key, which spreads and folds it; over a file it is away whole; over a list it shuts (kumo, 2026-12-23)", () => {
     stubMedia({ phone: true });
     let shut = 0;
-    let setFile!: (on: boolean) => void;
+    let setFold!: (fold: "key" | "away" | undefined) => void;
     const Body = () => {
-      const [file, set] = useState(true);
-      setFile = set;
-      useDockFold(file);
+      const [fold, set] = useState<"key" | "away" | undefined>("key");
+      setFold = set;
+      useDockFold(fold);
       return <Dialog.Title>文件</Dialog.Title>;
     };
     function Harness() {
@@ -667,8 +667,14 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => round().click());
     expect(cap.dataset.fold).toBe("shut");
     expect(shut).toBe(0);
+    // A file: nothing of it left over the words, its foot given up.
+    act(() => setFold("away"));
+    expect(cap.dataset.fold).toBe("away");
+    expect(cap.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector<HTMLElement>("[data-dock-foot]")!.dataset.dockFoot).toBe("away");
     // Back to the list: spread, its round key shuts the window.
-    act(() => setFile(false));
+    act(() => setFold(undefined));
+    expect(cap.hasAttribute("inert")).toBe(false);
     expect(cap.dataset.fold).toBeUndefined();
     expect(round().dataset.dockKey).toBe("shut");
     act(() => round().click());

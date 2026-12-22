@@ -19,10 +19,14 @@ export type ActiveWindow = {
   popup: HTMLDivElement | null;
   backdrop: HTMLDivElement | null;
   closing: boolean;
-  /** What it shows uses its foot: the dock over it folds to its round key (useDockFold). */
-  fold?: boolean;
+  /** What it shows uses its foot (useDockFold). */
+  fold?: DockFold;
   close: () => void;
 };
+
+/** What the phone's dock does over a window that uses its foot: folds to its menu key (a terminal,
+ *  the key in its row of keys), or goes away whole (a file, read: nothing over its words). */
+export type DockFold = "key" | "away";
 
 let nextWinId = 1;
 let windows: ActiveWindow[] = [];
@@ -138,16 +142,16 @@ export function useFloatingWindow(active: boolean, onClose: () => void) {
   return { setHost, setPopup, setBackdrop };
 }
 
-const Fold = createContext<((on: boolean) => void) | null>(null);
-/** The phone's dock (mobilecapsule.tsx) folded to its round key over the window this is in, while
- *  on: what is shown there needs the window's foot (a terminal, a file). */
-export function useDockFold(on = true) {
+const Fold = createContext<((fold: DockFold | undefined) => void) | null>(null);
+/** The phone's dock (mobilecapsule.tsx) folded over the window this is in, while fold is given:
+ *  what is shown there needs the window's foot. */
+export function useDockFold(fold: DockFold | undefined) {
   const set = useContext(Fold);
   useLayoutEffect(() => {
-    if (!on || !set) return;
-    set(true);
-    return () => set(false);
-  }, [on, set]);
+    if (!fold || !set) return;
+    set(fold);
+    return () => set(undefined);
+  }, [fold, set]);
 }
 
 /** The foot a phone's window keeps for the dock, px; 0 on a computer. For what is padded by a
@@ -201,11 +205,11 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
     };
   }
   usePhonePanelDrag(popupEl, canMax, () => entryRef.current?.close());
-  const [fold, putFold] = useState(false);
-  const setFold = useCallback((on: boolean) => {
+  const [fold, putFold] = useState<DockFold>();
+  const setFold = useCallback((to: DockFold | undefined) => {
     const cur = entryRef.current!;
-    cur.fold = on;
-    putFold(on);
+    cur.fold = to;
+    putFold(to);
     if (windows.includes(cur)) bumpWindows();
   }, []);
 
@@ -306,7 +310,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
           {canMax && <PhoneDragHandle />}
           {/* A phone's keeps its foot for the dock; what scrolls goes on under it (styles.css
               .win-reach), fading out there. */}
-          <div data-dock-foot={phone ? "" : undefined} className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden", phone && "pb-(--phone-stage-foot)")}>
+          <div data-dock-foot={phone ? (fold ?? "") : undefined} className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden", phone && "pb-(--phone-stage-foot)")}>
             <Fold.Provider value={setFold}>{children}</Fold.Provider>
             {phone && !fold && <span aria-hidden className="sheet-veil" />}
             {/* Kept last inside the window so opening focus still lands on the content's own first control.

@@ -270,7 +270,7 @@ export function Zoom({ full, name, copy = true, children }: { full: string; name
   );
 }
 
-const DockFold = () => (useDockFold(), null);
+const DockAway = () => (useDockFold("away"), null);
 
 /** A file's preview key (previewKind): children inside, pressed it shows the file over the page,
  *  its download key beside; on touch/coarse devices a PDF opens in a tab of its own. view: the
@@ -317,7 +317,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
             </a>
           </Tip>
         </div>
-        {kind !== "video" && kind !== "audio" && <DockFold />}
+        {kind !== "video" && kind !== "audio" && <DockAway />}
         <div className={cn("no-bar min-h-0 flex-1", kind === "pdf" ? "win-reach overflow-hidden" : "overflow-auto overscroll-contain", kind !== "pdf" && kind !== "video" && kind !== "audio" && "win-reach win-foot")}>
           <Suspense fallback={<Spinner className="h-full min-h-40" />}>
             <PreviewBody url={previewURL(view, kind)} name={name} kind={kind} />

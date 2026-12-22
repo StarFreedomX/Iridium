@@ -6,7 +6,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
-import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronLeft, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
 import { NewChannelPop, type PickableGroups } from "./newchannel";
@@ -210,7 +210,7 @@ export type MobileDockProps = DockExtras & {
   /** The round key brings the sheet out; onShut in its place: it puts away what is out. */
   onList?: () => void;
   onShut?: () => void;
-  /** In place of both: it folds the dock into itself (folded) and spreads it again. */
+  /** In place of both: it folds the dock into itself (folded: a plain ≡) and spreads it again. */
   onFold?: () => void;
   folded?: boolean;
   onQuota: () => void;
@@ -342,7 +342,7 @@ function DockPager({ items }: { items: PagerItem[] }) {
 
 /** The dock's round key: the composer's 菜单键's size and place (menukey.tsx), the edge round it as
  *  wide as over and under it. */
-const ROUND = "g-press g-tint-grad my-auto ml-2 grid size-8 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30 pointer-coarse:size-10";
+const ROUND = "g-press my-auto ml-2 grid size-8 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30 pointer-coarse:size-10";
 
 /** Single-row permanent mobile bottom dock interior: the round key | [Settings] [+] [Inbox]
  *  [Terminal] [Quota] [Search] [Files] [Game] [Version]. */
@@ -596,7 +596,7 @@ export function MobileDockBar({
 
   const round = onFold ?? onShut ?? onList;
   const [key, name, icon] = onFold
-    ? (["fold", folded ? "nav.dockOut" : "nav.dockIn", folded ? <ChevronRight size={20} /> : <ChevronLeft size={20} />] as const)
+    ? (["fold", folded ? "nav.dockOut" : "nav.dockIn", folded ? <Bars size={18} /> : <ChevronLeft size={20} />] as const)
     : onShut
       ? (["shut", "nav.sheetDown", <ChevronDown size={20} />] as const)
       : (["sheet", "nav.sidebar", <Bars size={18} />] as const);
@@ -604,7 +604,7 @@ export function MobileDockBar({
   return (
     <div ref={waveTint} data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
       {round && (
-        <button type="button" data-dock-key={key} aria-label={t(name)} aria-expanded={onFold ? !folded : undefined} title={t(name)} onClick={round} className={ROUND}>
+        <button type="button" data-dock-key={key} aria-label={t(name)} aria-expanded={onFold ? !folded : undefined} title={t(name)} onClick={round} className={cn(ROUND, folded ? "text-ink-2 hover:text-ink" : "g-tint-grad")}>
           {icon}
         </button>
       )}
