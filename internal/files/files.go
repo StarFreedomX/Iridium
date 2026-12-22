@@ -270,7 +270,7 @@ func (s *Service) Annotate(session string, page *api.MessagePage) {
 func (s *Service) AnnotateBlocks(session, _ string, blocks []api.Block) {
 	for i := range blocks {
 		if blocks[i].Kind == api.BlockKindAssistant {
-			blocks[i].Text = s.VisualizationText(session, blocks[i].Text)
+			blocks[i].Text = s.EmbeddedText(session, s.VisualizationText(session, blocks[i].Text))
 		}
 		blocks[i].Files = s.files(session, blocks[i])
 	}

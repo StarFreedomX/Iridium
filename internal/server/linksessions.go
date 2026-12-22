@@ -486,6 +486,8 @@ func (p linkPeer) AskFor(id, request string) string {
 // (reportsOn), told to B with its start.
 func (p linkPeer) Reports(id, turn string) string { return p.s.reportsOn(id, turn) }
 
+func (p linkPeer) Embed(id, text string) string { return p.s.embedSaid(id, text) }
+
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
 

@@ -81,6 +81,7 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 		}
 		if s.sat != nil && (r.URL.Path == "/v1" || strings.HasPrefix(r.URL.Path, "/v1/")) {
 			// The node that owns the turn resolves its links (agentir.go).
+			s.embedBody(r)
 			if s.routeSatori(w, r) {
 				return
 			}
@@ -424,7 +425,7 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	s, cl := b.s, b.s.callerAs(c)
 	// Files by their path here: ir on the socket only, as POST …/attach is.
 	if len(o.Paths) > 0 && !cl.socket {
-		return satori.SendResult{}, fmt.Errorf("%w: _data.paths is for ir on the host's socket; a file elsewhere: POST internal/links path=<path>, then ![caption](ir:<id>) in the words", session.ErrBadRequest)
+		return satori.SendResult{}, fmt.Errorf("%w: _data.paths is for ir on the host's socket; an agent shows a file by its path in the words, ![caption](<path>)", session.ErrBadRequest)
 	}
 	for _, p := range o.Paths {
 		p, err := s.hostPath(cl, p)

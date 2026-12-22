@@ -104,7 +104,6 @@ ir api channel.create _data.agent=claude _data.cwd=. _data.text="…"     # 新�
 ir api message.create channel_id=<id> content="…"                       # 向指定频道发送消息
 ir api POST internal/channels/<频道 ID>/members agent=codex nick=codex  # 邀请多个 Agent 加入同一频道
 ir api internal/recall q="关键词"                                        # 检索频道历史记录
-ir api POST internal/links path=/@ir/<电脑>@<节点>/path/to/file          # 生成回复内联的文件或图片链接
 
 # 跨节点 / 跨电脑透传
 ir sh <电脑>@<节点> -- <命令>                                           # 远端 PTY 执行（Windows：ir cmd / ir ps）

@@ -314,7 +314,8 @@ export function placesIn(text: string): PlaceNamed[] {
   return out;
 }
 
-const LOCAL = (u: string) => !/^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith("file:");
+/** u is a path, not an address. */
+export const LOCAL = (u: string) => !/^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith("file:");
 const FILE_LINE = /^[ \t]*\[(文件|附件)\] `([^`\n]+)`[ \t]*$/gm;
 
 /** A message's text as the page shows it beside its files (docs/api.md "认文件"): each line

@@ -22,7 +22,7 @@ import { NamedLink } from "./mention";
 import { codeSeqParts, nickOfURL, seqOfURL } from "./channel/lib";
 import { PullLink, pullOfURL } from "./pull";
 import { NickLink, SeqLink, SeqRefs } from "./channel/nick";
-import { draftWords, fromSatori, refOf } from "./refs";
+import { draftWords, fromSatori, LOCAL, refOf } from "./refs";
 import { useTyped } from "./typed";
 
 const InLink = createContext(false);
@@ -110,7 +110,12 @@ export const MARKDOWN: Partial<StreamdownProps> = {
   ...BASE,
   components: {
     ...BASE.components,
-    img: (p) => (linkID(p.src) ? <Linked id={linkID(p.src)!} label={p.alt ?? ""} inline={false} /> : <defaultComponents.img {...p} />),
+    img: (p) => {
+      if (linkID(p.src)) return <Linked id={linkID(p.src)!} label={p.alt ?? ""} inline={false} />;
+      // A file by its path, in words still being written: its link once they are said (docs/api.md "文件链接").
+      if (typeof p.src === "string" && LOCAL(p.src)) return <span className="text-ink-3">{p.alt}</span>;
+      return <defaultComponents.img {...p} />;
+    },
     a: (p) => {
       if (linkID(p.href)) return <Linked id={linkID(p.href)!} label={textOf(p.children)} inline />;
       // An agent of the channel called by its nick (chat/channel: lib.ts linkNicks).

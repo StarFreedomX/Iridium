@@ -209,6 +209,7 @@ func (p peer) Greeted(h Hello) error {
 	return nil
 }
 func (p peer) Reports(id, turn string) string { return "" }
+func (p peer) Embed(_, text string) string    { return text }
 func (p peer) AskFor(id, request string) string {
 	if request == "r-theirs" {
 		return "otae"

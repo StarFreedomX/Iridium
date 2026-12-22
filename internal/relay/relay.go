@@ -186,6 +186,9 @@ type Host interface {
 	// GoesOn notes that session's agent's own work goes on past its turn, as it said in channel
 	// ch (<iridium:working/>): its lamp stays lit; "" not, or no more (session.Manager.GoesOn).
 	GoesOn(session, ch string)
+	// Embed is text, said by session's agent, with the files it shows by path
+	// (![caption](/path)) as file links, copied now (docs/api.md "文件链接").
+	Embed(session, text string) string
 }
 
 // Relay is the middle layer: New, then Notice each session's notice, Close at the end.

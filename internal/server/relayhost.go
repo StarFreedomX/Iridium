@@ -47,6 +47,8 @@ func (h relayHost) HandoffNeed(ch, session string, seq int64, previous, need str
 }
 func (h relayHost) GoesOn(session, ch string) { h.s.goesOn(session, ch) }
 
+func (h relayHost) Embed(session, text string) string { return h.s.embedSaid(session, text) }
+
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another
 // Iridium runs that sends its ir on here in the turns this one calls (sessions.TakesIr).
 func (h relayHost) HasIR(id string) bool {

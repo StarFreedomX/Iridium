@@ -707,7 +707,7 @@ func (r *Relay) rest(id, origin string) {
 		return
 	}
 	if st.seq != 0 {
-		clean, status := satori.ExtractStatus(st.text.String())
+		clean, status := satori.ExtractStatus(r.host.Embed(id, st.text.String()))
 		var waitNote *channel.WaitNote
 		if status.Has {
 			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, status)

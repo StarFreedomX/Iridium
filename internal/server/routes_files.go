@@ -353,6 +353,11 @@ func (s *Server) linkPlace(ctx context.Context, c caller, p string) (api.FileLin
 	if err != nil {
 		return api.FileLink{}, err
 	}
+	return s.linkAt(ctx, c, pa, path)
+}
+
+// linkAt links the file at path of place pa for c.
+func (s *Server) linkAt(ctx context.Context, c caller, pa placeAt, path string) (api.FileLink, error) {
 	if pa.Kind == placeHere {
 		// The host, as listing and copying use it (folderFor): its own place it uses already.
 		if s.ownPlace(c) != "" {
@@ -436,17 +441,21 @@ func (s *Server) linkFar(w http.ResponseWriter, r *http.Request, c caller, ref s
 		refuse(w, fault.BadRequest, "ref: a file link of the Iridium that runs this session; a path there is linked by its own ir")
 		return
 	}
-	f, src, err := sessions.ReadFile(r.Context(), s.ss, c.session, ref)
-	if err != nil {
-		s.fileError(w, r, err)
-		return
-	}
-	l, err := s.files.LinkFrom(c.session, s.far.Far(c.session)+":ir:"+ref, f.Name, src.Size(), time.UnixMilli(f.Mtime), src)
+	l, err := s.linkOfFar(r.Context(), c.session, ref)
 	if err != nil {
 		s.fileError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, l)
+}
+
+// linkOfFar links here the file of link ref of the Iridium that runs session, read from there.
+func (s *Server) linkOfFar(ctx context.Context, session, ref string) (api.FileLink, error) {
+	f, src, err := sessions.ReadFile(ctx, s.ss, session, ref)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	return s.files.LinkFrom(session, s.far.Far(session)+":ir:"+ref, f.Name, src.Size(), time.UnixMilli(f.Mtime), src)
 }
 
 // listDir is GET /v1/internal/files?path=: one level of a folder here or at a computer, path a

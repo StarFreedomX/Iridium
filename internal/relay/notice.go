@@ -144,6 +144,9 @@ func (r *Relay) handle(n session.Notice) {
 	held := r.held[n.Session]
 	origin := r.origin[n.Session]
 	r.mu.Unlock()
+	if n.Kind == session.NoticeMessage || n.Kind == session.NoticeTurnEnd {
+		n.Text = r.host.Embed(n.Session, n.Text)
+	}
 	switch n.Kind {
 	case session.NoticeTurnStart:
 		r.mu.Lock()
@@ -203,7 +206,7 @@ func (r *Relay) handle(n session.Notice) {
 			// Words its agent never told whole (their message lost on the way) are as written
 			// once it calls a tool: said, never left being written over the work that follows.
 			if st.seq != 0 {
-				draft := st.text.String()
+				draft := r.host.Embed(n.Session, st.text.String())
 				r.say(n.Session, st, draft, origin)
 				st.toolDraft = st.last == draft
 			}

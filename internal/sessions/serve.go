@@ -105,6 +105,9 @@ type Peer interface {
 	// (turn) reports on: told it with the turn's start (session.Notice.Reports), so that the turn
 	// is whose that one was there; "" none.
 	Reports(id, turn string) string
+	// Embed is text, said by session id's agent, with the files it shows by path as links of
+	// this Iridium: told it so, that it reads them from here (FileRead).
+	Embed(id, text string) string
 }
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
@@ -242,6 +245,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 			}
 			if n.Kind == session.NoticeTurnStart && n.Input == "" {
 				n.Reports = p.Reports(n.Session, n.Turn)
+			}
+			if n.Kind == session.NoticeMessage || n.Kind == session.NoticeTurnEnd {
+				n.Text = p.Embed(n.Session, n.Text)
 			}
 			if err := c.Write(ctx, Msg{S: n.Session, Notice: &n}); err != nil {
 				cancel()
