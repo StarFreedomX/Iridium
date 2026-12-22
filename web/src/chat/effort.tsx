@@ -9,7 +9,7 @@ import { Slider } from "@base-ui/react/slider";
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { t, useLang } from "../i18n";
 import { zh, type Key } from "../i18n/zh";
-import { buzz, cn } from "../ui";
+import { buzz, cn, focusRing } from "../ui";
 import { pull } from "./goo";
 import { flow } from "./liquid";
 
@@ -181,7 +181,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
           </span>
         </div>
         {aside && !bare && name}
-        <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} className="group/effort min-w-0">
+        <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} {...focusRing} className="group/effort min-w-0">
           <Slider.Control data-track-control className={cn("relative flex cursor-grab touch-none items-center data-dragging:cursor-grabbing", compact ? "h-6 pointer-coarse:h-9" : "h-7 pointer-coarse:h-10")}>
             <Slider.Track data-track className={cn("relative w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]", compact ? "h-5" : "h-6")}>
               <span aria-hidden className="absolute inset-0 overflow-hidden rounded-full">
@@ -203,7 +203,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
               ))}
               {/* The knob: the liquid frosted under it, and over that its white balls through the goo, so it
                   stretches and wobbles as it moves. */}
-              <span aria-hidden className="effort-frost pointer-events-none group-has-[:focus-visible]/effort:outline-2 group-has-[:focus-visible]/effort:outline-offset-1 group-has-[:focus-visible]/effort:outline-ink-3" />
+              <span aria-hidden className="effort-frost pointer-events-none group-data-in/effort:outline-2 group-data-in/effort:outline-offset-1 group-data-in/effort:outline-ink-3" />
               <span aria-hidden className="pointer-events-none absolute inset-0" style={{ filter: `url(#${goo}k)` }}>
                 {knob.map(([size, v]) => (
                   <span key={v} className="effort-blob effort-ball" style={{ "--b": `var(${v})`, "--s": `${size}px` } as CSSProperties} />

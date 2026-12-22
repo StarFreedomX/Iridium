@@ -51,7 +51,7 @@ export function FolderMark({ open, color, remote, m, off, size = 15, className, 
       aria-hidden
     >
       <Folder size={size} />
-      <FolderOpen size={size} />
+      <FolderOpen size={size} className="g-swap-on" />
     </span>
   );
   if (!remote) return mark;

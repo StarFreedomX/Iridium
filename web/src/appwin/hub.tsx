@@ -18,7 +18,7 @@ import type { SideRow } from "../api/types.gen";
 import { Marked } from "../marked";
 import { ServerCorner, SideFace } from "./sideface";
 import { PagedRow } from "../pagedrow";
-import { cn, IconKey, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
+import { cn, focusIn, IconKey, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
 import { useWords, w } from "./words";
@@ -136,6 +136,7 @@ function HubRow({
     <div
       data-hub-row={`${kind}:${srv.url}#${row.id}`}
       onContextMenu={onContextMenu}
+      {...focusIn}
       className="group relative flex min-h-13 items-center rounded-lg pr-1.5 hover:g-picked"
     >
       <button
@@ -174,8 +175,8 @@ function HubRow({
           <span
             className={cn(
               "truncate text-xs text-ink-3",
-              favorite && "group-hover:mr-7 group-focus-within:mr-7 pointer-coarse:mr-7",
-              done && "group-hover:pr-14 group-focus-within:pr-14 pointer-coarse:pr-14",
+              favorite && "group-hover:mr-7 group-data-in:mr-7 pointer-coarse:mr-7",
+              done && "group-hover:pr-14 group-data-in:pr-14 pointer-coarse:pr-14",
             )}
           >
             {row.needs ? (
@@ -190,7 +191,7 @@ function HubRow({
         </span>
       </button>
       {(done || favorite) && (
-        <span className="pointer-events-none absolute right-1.5 bottom-0.5 flex h-6 items-center gap-1 opacity-0 transition-opacity duration-(--dur-1) group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+        <span className="pointer-events-none absolute right-1.5 bottom-0.5 flex h-6 items-center gap-1 opacity-0 transition-opacity duration-(--dur-1) group-hover:pointer-events-auto group-hover:opacity-100 group-data-in:pointer-events-auto group-data-in:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
           {done && (
             <Tip label={w("标为已完成")}>
               <button

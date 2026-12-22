@@ -49,14 +49,26 @@ export const SHELL_LINE = "min-h-12 pointer-coarse:min-h-14";
 
 export const params = new URLSearchParams(location.search);
 
+/** One list a query, for the whole page: each matchMedia() makes another, and WebKit goes over every
+ *  one again each frame till it is collected. A press asked for 600 of them, one a draw of a row. */
+const medias = /* @__PURE__ */ new Map<string, MediaQueryList>();
+let asked: typeof matchMedia | undefined;
+function media(q: string): MediaQueryList {
+  // Another matchMedia put in its place (a test's): its answers, not the one's before.
+  if (asked !== matchMedia) (medias.clear(), (asked = matchMedia));
+  let m = medias.get(q);
+  if (!m) medias.set(q, (m = matchMedia(q)));
+  return m;
+}
+
 export function useMedia(q: string) {
   return useSyncExternalStore(
     (f) => {
-      const m = matchMedia(q);
+      const m = media(q);
       m.addEventListener("change", f);
       return () => m.removeEventListener("change", f);
     },
-    () => matchMedia(q).matches,
+    () => media(q).matches,
     () => false,
   );
 }
@@ -64,7 +76,7 @@ export function useMedia(q: string) {
  *  (the user, 2026-11-06). Under 520px wide always; under 768px only held tall, taller than 5:4,
  *  so an unfolded foldable, near square, has the computer's. */
 export const PHONE = "(max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5)";
-export const isPhone = () => matchMedia(PHONE).matches;
+export const isPhone = () => media(PHONE).matches;
 export const usePhone = () => useMedia(PHONE);
 /** A keyboard and a pointer, not a phone: Enter sends, the caret goes to the composer. Only a
  *  touch screen alone says no (a headless browser has no pointer at all). */
@@ -97,13 +109,24 @@ export function useMinute(): number {
 }
 let tick: number | undefined;
 
-export const fine = () => !matchMedia("(pointer: coarse)").matches;
+export const fine = () => !media("(pointer: coarse)").matches;
 
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Whether an event's target is in the element's own DOM, not in a portal of its children (a
  *  popover's, a menu's): React events bubble out of those too. */
 export const own = (e: React.SyntheticEvent) => e.currentTarget.contains(e.target as Node);
+
+/** The focus in an element, said on it (data-in): for what is under it to look otherwise by
+ *  (group-data-in), never group-focus-within or group-has-[:focus-visible]: at each move of the focus
+ *  WebKit goes over all there is in each element around it for those, the whole page many times. */
+export const focusIn = {
+  onFocus: (e: React.FocusEvent<HTMLElement>) => void (own(e) && e.currentTarget.setAttribute("data-in", "")),
+  onBlur: (e: React.FocusEvent<HTMLElement>) => void (!e.currentTarget.contains(e.relatedTarget) && e.currentTarget.removeAttribute("data-in")),
+};
+/** The same, only while the focus is one to be shown (:focus-visible): the keyboard's. */
+const ringed = (e: React.SyntheticEvent<HTMLElement>) => void (own(e) && e.currentTarget.toggleAttribute("data-in", (e.target as Element).matches(":focus-visible")));
+export const focusRing = { onFocus: ringed, onKeyUp: ringed, onBlur: focusIn.onBlur };
 
 /** A short tick of the phone's motor (Android; the web has none on iOS): the effort slider's steps. */
 export const buzz = (ms = 8) => void navigator.vibrate?.(ms);
