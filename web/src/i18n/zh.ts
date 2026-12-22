@@ -2170,6 +2170,7 @@ export const zh = {
   "procs.stderr": "标准错误",
   "procs.tunnel": "公网隧道",
   "procs.count": "{n} 进程",
+  "procs.host": "整机",
   "procs.restartRequired": "需重启生效",
   "procs.dropToChat": "松开以将「{name}」交给当前会话",
   "procs.sendToChat": "交给当前会话",

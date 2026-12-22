@@ -3815,7 +3815,7 @@ export interface NamePoolRemoveResult {
 // source: procs.go
 
 /**
- * ProcSample is one process-tree telemetry point (procmon.Sample).
+ * ProcSample is one telemetry point of a unit's cgroup or a process tree (procmon.Sample).
  */
 export interface ProcSample {
   at: number /* int64 */;
@@ -3826,6 +3826,15 @@ export interface ProcSample {
   physReadBps?: number /* uint64 */;
   physWriteBps?: number /* uint64 */;
   procs: number /* int */;
+}
+/**
+ * ProcHost is the whole machine's use (procmon.Host); one saturated CPU is 100%, as in ProcSample.
+ */
+export interface ProcHost {
+  cpuPercent: number /* float64 */;
+  cores: number /* int */;
+  memBytes: number /* uint64 */;
+  memTotal: number /* uint64 */;
 }
 /**
  * ProcChannel links a running agent process to one of its channels by reverse lookup.
@@ -3878,6 +3887,7 @@ export interface ManagedProc {
 export interface ProcsSnapshot {
   at: number /* int64 */;
   total: ProcSample;
+  host?: ProcHost;
   history?: ProcSample[];
   procs: ManagedProc[];
 }

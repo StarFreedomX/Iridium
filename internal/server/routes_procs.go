@@ -343,6 +343,7 @@ func (s *Server) procsList(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, api.ProcsSnapshot{
 		At:      snap.At,
 		Total:   convertProcSample(snap.Total),
+		Host:    (*api.ProcHost)(snap.Host),
 		History: convertProcHistory(snap.History),
 		Procs:   procs,
 	})

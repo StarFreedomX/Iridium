@@ -2170,6 +2170,7 @@ export const en: Dict = {
   "procs.stderr": "Stderr",
   "procs.tunnel": "Public tunnel",
   "procs.count": "{n} procs",
+  "procs.host": "Machine",
   "procs.restartRequired": "Restart needed",
   "procs.dropToChat": "Drop to hand \"{name}\" to this chat",
   "procs.sendToChat": "Hand to chat",

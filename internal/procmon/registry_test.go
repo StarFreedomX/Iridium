@@ -3,6 +3,8 @@ package procmon
 import (
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -75,9 +77,9 @@ func TestCgroupV2AndExtraMem(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(cgDir, "memory.current"), []byte(mem+"\n"), 0o600)
 		_ = os.WriteFile(filepath.Join(cgDir, "cpu.stat"), []byte("usage_usec "+usec+"\nuser_usec 10\n"), 0o600)
 		_ = os.WriteFile(filepath.Join(cgDir, "io.stat"), []byte("8:0 rbytes="+rbytes+" wbytes="+wbytes+" rios=1 wios=1\n"), 0o600)
-		_ = os.WriteFile(filepath.Join(cgDir, "pids.current"), []byte(pids+"\n"), 0o600)
+		_ = os.WriteFile(filepath.Join(cgDir, "cgroup.procs"), []byte(pids), 0o600)
 	}
-	writeCg("104857600", "1000000", "1000", "2000", "24")
+	writeCg("104857600", "1000000", "1000", "2000", strings.Repeat("7\n", 24))
 
 	resolved := ResolveContainerCgroup(root, cid[:12])
 	if resolved != cgDir {
@@ -106,7 +108,7 @@ func TestCgroupV2AndExtraMem(t *testing.T) {
 	now := time.Unix(300, 0)
 	r.collect(now, read)
 
-	writeCg("209715200", "2000000", "5000", "10000", "25")
+	writeCg("209715200", "2000000", "5000", "10000", strings.Repeat("7\n", 25))
 	r.collect(now.Add(2*time.Second), read)
 
 	snap := r.Snapshot()
@@ -130,5 +132,67 @@ func TestCgroupV2AndExtraMem(t *testing.T) {
 	}
 	if snap.Total.MemBytes != wantSvcMem || snap.Total.Procs != 26 {
 		t.Fatalf("unexpected total with cgroup + ExtraMem: %+v", snap.Total)
+	}
+}
+
+// A process that left the agent's tree, and one that lived only between two samples, are
+// still the agent's: they ran in its unit.
+func TestUnitCountsWhatLeftTheTree(t *testing.T) {
+	root := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unit := "cg/app.slice/iridium-test-a.service/"
+	state := func(usec, rchar int) {
+		write(unit+"cpu.stat", "usage_usec "+strconv.Itoa(usec)+"\n")
+		write("proc/20/io", "rchar: "+strconv.Itoa(rchar)+"\nwchar: 0\n")
+	}
+	write("proc/10/cgroup", "0::/app.slice/iridium-test-a.service\n")
+	write("proc/30/cgroup", "0::/app.slice/other.service\n")
+	write(unit+"cgroup.procs", "10\n20\n")
+	write(unit+"memory.current", "1000")
+	write(unit+"memory.stat", "anon 600\ninactive_file 300\n")
+	state(1_000_000, 100)
+
+	r := NewRegistry(Options{})
+	r.procRoot, r.cgroupRoot = filepath.Join(root, "proc"), filepath.Join(root, "cg")
+	r.SetTarget(TargetSpec{ID: "a", Unit: "iridium-test-a", PIDs: func() []int { return []int{10} }})
+	r.SetTarget(TargetSpec{ID: "b", Unit: "iridium-test-b", PIDs: func() []int { return []int{30} }})
+	// b runs in no unit of its own: its tree, not the unit it happens to be in.
+	read := func(pid int) (counters, bool) { return counters{start: 1, mem: 50}, pid == 30 }
+	now := time.Unix(400, 0)
+	r.collect(now, read)
+	state(7_000_000, 500)
+	r.collect(now.Add(2*time.Second), read)
+
+	s := r.Snapshot()
+	a, b := s.Targets[0].Latest, s.Targets[1].Latest
+	if a.CPUPercent != 300 || a.MemBytes != 700 || a.Procs != 2 || a.ReadBPS != 200 {
+		t.Fatalf("unit: %+v", a)
+	}
+	if b.MemBytes != 50 || b.Procs != 1 {
+		t.Fatalf("tree: %+v", b)
+	}
+	if s.Total.CPUPercent != 300 || s.Total.MemBytes != 750 || s.Total.Procs != 3 || s.Total.ReadBPS != 200 {
+		t.Fatalf("total: %+v", s.Total)
+	}
+}
+
+// Read from the real system on each OS: a wrong struct layout shows here.
+func TestReadHost(t *testing.T) {
+	a, ok := readHost()
+	if !ok || a.all == 0 || a.busy == 0 || a.busy > a.all || a.memTotal < 256<<20 || a.memUsed == 0 || a.memUsed > a.memTotal {
+		t.Fatalf("host: %+v %v", a, ok)
+	}
+	h := hostCounters{busy: a.busy + 3, all: a.all + 4}.since(a)
+	if want := float64(h.Cores) * 75; h.CPUPercent != want {
+		t.Fatalf("cpu %v, want %v", h.CPUPercent, want)
 	}
 }

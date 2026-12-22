@@ -1,6 +1,7 @@
 package procmon
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -13,11 +14,11 @@ type cgroupCounters struct {
 	cpuNS, mem          uint64
 	physRead, physWrite uint64
 	hasIO               bool
-	procs               int
+	pids                []int
 }
 
 func (s *Sample) addCgroup(c cgroupCounters, previous map[string]cgroupCounters, key string, seconds float64) {
-	s.Procs += c.procs
+	s.Procs += len(c.pids)
 	s.MemBytes += c.mem
 	prev, ok := previous[key]
 	if seconds <= 0 || !ok {
@@ -36,7 +37,8 @@ func (s *Sample) addCgroup(c cgroupCounters, previous map[string]cgroupCounters,
 	}
 }
 
-// readCgroupDir reads Linux cgroup v2 counters (memory.current, cpu.stat, io.stat, pids.current)
+// readCgroupDir reads Linux cgroup v2 counters (memory.current less its inactive file
+// cache, as docker stats has it, cpu.stat, io.stat, cgroup.procs)
 // from dir. Pure file I/O so tests can exercise it against fixture directories on any OS.
 func readCgroupDir(dir string) (c cgroupCounters, ok bool) {
 	if dir == "" {
@@ -46,6 +48,16 @@ func readCgroupDir(dir string) (c cgroupCounters, ok bool) {
 		if n, perr := strconv.ParseUint(strings.TrimSpace(string(raw)), 10, 64); perr == nil {
 			c.mem = n
 			ok = true
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, "memory.stat")); err == nil {
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if rest, cut := strings.CutPrefix(line, "inactive_file "); cut {
+				if n, perr := strconv.ParseUint(rest, 10, 64); perr == nil && n < c.mem {
+					c.mem -= n
+				}
+				break
+			}
 		}
 	}
 	if raw, err := os.ReadFile(filepath.Join(dir, "cpu.stat")); err == nil {
@@ -62,17 +74,7 @@ func readCgroupDir(dir string) (c cgroupCounters, ok bool) {
 	if !ok {
 		return cgroupCounters{}, false
 	}
-	if raw, err := os.ReadFile(filepath.Join(dir, "pids.current")); err == nil {
-		if n, perr := strconv.Atoi(strings.TrimSpace(string(raw))); perr == nil && n >= 0 {
-			c.procs = n
-		}
-	} else if raw, err := os.ReadFile(filepath.Join(dir, "cgroup.procs")); err == nil {
-		for line := range strings.SplitSeq(string(raw), "\n") {
-			if strings.TrimSpace(line) != "" {
-				c.procs++
-			}
-		}
-	}
+	c.pids = cgroupPIDs(dir)
 	if raw, err := os.ReadFile(filepath.Join(dir, "io.stat")); err == nil {
 		for line := range strings.SplitSeq(string(raw), "\n") {
 			for field := range strings.FieldsSeq(line) {
@@ -91,6 +93,69 @@ func readCgroupDir(dir string) (c cgroupCounters, ok bool) {
 		}
 	}
 	return c, true
+}
+
+// cgroupPIDs lists the processes in dir and the cgroups under it.
+func cgroupPIDs(dir string) (pids []int) {
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil
+		}
+		raw, _ := os.ReadFile(filepath.Join(path, "cgroup.procs"))
+		for field := range strings.FieldsSeq(string(raw)) {
+			if pid, err := strconv.Atoi(field); err == nil && pid > 0 {
+				pids = append(pids, pid)
+			}
+		}
+		return nil
+	})
+	return pids
+}
+
+// unitCgroup is the cgroup directory of the systemd unit, found through whichever of pids
+// runs in it, or "" where none does (no systemd, or started without a unit).
+func unitCgroup(procRoot, cgroupRoot, unit string, pids []int) string {
+	if unit == "" {
+		return ""
+	}
+	for _, pid := range pids {
+		if pid <= 0 {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(procRoot, strconv.Itoa(pid), "cgroup"))
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if path, cut := strings.CutPrefix(line, "0::"); cut && filepath.Base(path) == unit+".service" {
+				return filepath.Join(cgroupRoot, path)
+			}
+		}
+	}
+	return ""
+}
+
+// readIO fills c's IO counters from a Linux /proc/<pid> directory.
+func (c *counters) readIO(dir string) {
+	data, err := os.ReadFile(filepath.Join(dir, "io"))
+	if err != nil {
+		return
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		key, value, _ := strings.Cut(line, ": ")
+		n, _ := strconv.ParseUint(value, 10, 64)
+		switch key {
+		case "rchar":
+			c.read = n
+		case "wchar":
+			c.write = n
+		case "read_bytes":
+			c.physRead = n
+		case "write_bytes":
+			c.physWrite = n
+		}
+	}
+	c.hasIO = true
 }
 
 func isHexContainerID(s string) bool {

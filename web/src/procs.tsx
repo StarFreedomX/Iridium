@@ -23,7 +23,7 @@ import {
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
-import type { Agent, ManagedProc, ProcDetectedStart, ProcSample } from "./api/types.gen";
+import type { Agent, ManagedProc, ProcDetectedStart, ProcHost, ProcSample } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { openStage } from "./chat/channel/stagestate";
 import { PROC_DRAG, procLink } from "./chat/refs";
@@ -200,6 +200,21 @@ function MiniSparkline({
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0" aria-hidden="true">
       <polyline fill="none" stroke={tone} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" points={pts} />
     </svg>
+  );
+}
+
+// The whole machine's use, on the cards' own scale: one full CPU is 100%.
+function HostUse({ host, className }: { host: ProcHost; className?: string }) {
+  return (
+    <div className={cn("flex items-center gap-1.5 text-xs text-ink-3 tabular-nums whitespace-nowrap", className)}>
+      <span>
+        {t("procs.host")} CPU {formatCPU(host.cpuPercent)} / {host.cores * 100}%
+      </span>
+      <span>·</span>
+      <span>
+        {t("procs.memory")} {formatBytes(host.memBytes)} / {formatBytes(host.memTotal)}
+      </span>
+    </div>
   );
 }
 
@@ -477,10 +492,12 @@ export default function ProcsWindow() {
               </div>
             )}
 
+            {phone && data?.host && <HostUse host={data.host} className="shrink-0 px-3.5 pb-2" />}
+
             {/* Filter Strip */}
             <div
               className={cn(
-                "flex shrink-0 items-center justify-between gap-2 px-3.5",
+                "flex shrink-0 flex-wrap items-center justify-between gap-2 px-3.5",
                 phone ? "border-b border-edge pt-0.5 pb-2.5" : "pt-2.5 pb-1",
               )}
             >
@@ -512,6 +529,7 @@ export default function ProcsWindow() {
                   </button>
                 ))}
               </div>
+              {!phone && data?.host && <HostUse host={data.host} />}
             </div>
 
             {/* Phone contextual idle-agent banner (prevents colliding with + New in narrow header) */}

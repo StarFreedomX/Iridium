@@ -4,7 +4,10 @@ package procmon
 import (
 	"context"
 	"maps"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -25,6 +28,7 @@ type TargetSpec struct {
 	Cgroups   func() []string `json:"-"`
 	ExtraMem  func() uint64   `json:"-"`
 	SelfOnly  bool            `json:"-"`
+	Unit      string          `json:"-"` // systemd unit without .service: where a PID runs in it, the target is the unit's cgroup
 	State     string          `json:"state,omitempty"`
 	AutoStart bool            `json:"autoStart,omitempty"`
 	Restart   string          `json:"restart,omitempty"`
@@ -32,7 +36,8 @@ type TargetSpec struct {
 }
 
 // Sample uses Unix milliseconds and bytes per second. One saturated CPU is
-// 100%. A target includes all descendants. Total counts shared PIDs once.
+// 100%. A target is its unit's cgroup where it has one, else its PIDs and all
+// their descendants. Total counts shared PIDs once.
 type Sample struct {
 	At           int64   `json:"at"`
 	CPUPercent   float64 `json:"cpuPercent"`
@@ -59,8 +64,32 @@ type TargetSnapshot struct {
 type Snapshot struct {
 	At      int64            `json:"at"`
 	Total   Sample           `json:"total"`
+	Host    *Host            `json:"host,omitempty"`
 	History []Sample         `json:"history"`
 	Targets []TargetSnapshot `json:"targets"`
+}
+
+// Host is the whole machine's use, on the same scale as Sample: one saturated
+// CPU is 100%, so CPUPercent reaches Cores*100.
+type Host struct {
+	CPUPercent float64 `json:"cpuPercent"`
+	Cores      int     `json:"cores"`
+	MemBytes   uint64  `json:"memBytes"`
+	MemTotal   uint64  `json:"memTotal"`
+}
+
+// hostCounters are cumulative CPU times, in any one unit, over all CPUs.
+type hostCounters struct {
+	busy, all         uint64
+	memUsed, memTotal uint64
+}
+
+func (now hostCounters) since(prev hostCounters) *Host {
+	h := &Host{Cores: runtime.NumCPU(), MemBytes: now.memUsed, MemTotal: now.memTotal}
+	if prev.all > 0 && now.all > prev.all && now.busy > prev.busy {
+		h.CPUPercent = float64(now.busy-prev.busy) / float64(now.all-prev.all) * float64(h.Cores) * 100
+	}
+	return h
 }
 
 type Options struct {
@@ -100,6 +129,7 @@ type Registry struct {
 	mu                      sync.Mutex
 	targets                 map[string]*target
 	total                   history
+	host                    *Host
 	active, started, closed bool
 	wake                    chan struct{}
 	stop                    chan struct{}
@@ -107,7 +137,11 @@ type Registry struct {
 	// Owned by the sampling goroutine.
 	prev        map[int]counters
 	prevCgroups map[string]cgroupCounters
+	prevIO      map[int]counters
+	prevHost    hostCounters
 	last        time.Time
+	// Where /proc and the cgroup v2 tree are; tests point them at fixtures.
+	procRoot, cgroupRoot string
 }
 
 func NewRegistry(opts Options) *Registry {
@@ -120,7 +154,7 @@ func NewRegistry(opts Options) *Registry {
 	if opts.SlowInterval <= 0 {
 		opts.SlowInterval = 15 * time.Second
 	}
-	return &Registry{opts: opts, targets: make(map[string]*target), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	return &Registry{opts: opts, targets: make(map[string]*target), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), procRoot: "/proc", cgroupRoot: defaultCgroupRoot}
 }
 
 func (r *Registry) SetTarget(spec TargetSpec) {
@@ -190,6 +224,13 @@ func (r *Registry) Start(ctx context.Context) {
 		sample := func() {
 			reader := processReader{wantTree: r.needsTree()}
 			r.collect(time.Now(), reader.read)
+			if now, ok := readHost(); ok {
+				host := now.since(r.prevHost)
+				r.prevHost = now
+				r.mu.Lock()
+				r.host = host
+				r.mu.Unlock()
+			}
 		}
 		sample()
 		timer := time.NewTimer(r.interval())
@@ -242,7 +283,7 @@ func (r *Registry) Close() {
 func (r *Registry) Snapshot() Snapshot {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	s := Snapshot{History: r.total.copy(), Targets: make([]TargetSnapshot, 0, len(r.targets))}
+	s := Snapshot{Host: r.host, History: r.total.copy(), Targets: make([]TargetSnapshot, 0, len(r.targets))}
 	if n := len(s.History); n > 0 {
 		s.Total = s.History[n-1]
 		s.At = s.Total.At
@@ -289,7 +330,11 @@ func (s *Sample) add(c counters, previous map[int]counters, pid int, seconds flo
 	if c.cpuNS > prev.cpuNS {
 		s.CPUPercent += float64(c.cpuNS-prev.cpuNS) * 100 / (seconds * 1e9)
 	}
-	if c.hasIO && prev.hasIO {
+	s.addIO(c, prev, seconds)
+}
+
+func (s *Sample) addIO(c, prev counters, seconds float64) {
+	if seconds > 0 && c.hasIO && prev.hasIO {
 		s.ReadBPS += rate(c.read, prev.read, seconds)
 		s.WriteBPS += rate(c.write, prev.write, seconds)
 		s.PhysReadBPS += rate(c.physRead, prev.physRead, seconds)
@@ -320,12 +365,30 @@ func (r *Registry) collect(now time.Time, read func(int) (counters, bool)) {
 	samples := make(map[string]Sample, len(jobs))
 	current := make(map[int]counters)
 	currentCgroups := make(map[string]cgroupCounters)
+	currentIO := make(map[int]counters)
 	for id, j := range jobs {
 		spec := j.spec
 		s := Sample{At: total.At}
 		queue := []int{spec.RootPID}
 		if spec.PIDs != nil {
 			queue = append(queue, spec.PIDs()...)
+		}
+		if dir := unitCgroup(r.procRoot, r.cgroupRoot, spec.Unit, queue); dir != "" {
+			if cg, ok := readCgroupDir(dir); ok && cg.mem > 0 {
+				// A user manager is not delegated the io controller: IO is its processes'.
+				cg.hasIO = false
+				currentCgroups[dir] = cg
+				total.addCgroup(cg, r.prevCgroups, dir, elapsed)
+				s.addCgroup(cg, r.prevCgroups, dir, elapsed)
+				for _, pid := range cg.pids {
+					var c counters
+					c.readIO(filepath.Join(r.procRoot, strconv.Itoa(pid)))
+					currentIO[pid] = c
+					total.addIO(c, r.prevIO[pid], elapsed)
+					s.addIO(c, r.prevIO[pid], elapsed)
+				}
+				queue = nil
+			}
 		}
 		seen := make(map[int]bool)
 		for len(queue) > 0 {
@@ -374,7 +437,7 @@ func (r *Registry) collect(now time.Time, read func(int) (counters, bool)) {
 		}
 		samples[id] = s
 	}
-	r.prev, r.prevCgroups, r.last = current, currentCgroups, now
+	r.prev, r.prevCgroups, r.prevIO, r.last = current, currentCgroups, currentIO, now
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.total.push(total, r.opts.HistorySize)

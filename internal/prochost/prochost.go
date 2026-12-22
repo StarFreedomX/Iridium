@@ -203,6 +203,7 @@ type Entry struct {
 type Snapshot struct {
 	At      int64            `json:"at"`
 	Total   procmon.Sample   `json:"total"`
+	Host    *procmon.Host    `json:"host,omitempty"`
 	History []procmon.Sample `json:"history,omitempty"`
 	Procs   []Entry          `json:"procs"`
 }
@@ -370,6 +371,7 @@ func (m *Manager) SyncSources() {
 			Kind:     kind,
 			PIDs:     ext.PIDs,
 			SelfOnly: ext.SelfOnly,
+			Unit:     ext.Unit,
 		})
 	}
 }
@@ -835,6 +837,7 @@ func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
 	snap := Snapshot{
 		At:    cmp.Or(pm.At, time.Now().UnixMilli()),
 		Total: pm.Total,
+		Host:  pm.Host,
 		Procs: procs,
 	}
 	if withHistory {
@@ -939,7 +942,7 @@ func (m *Manager) loadPersisted() error {
 
 func (m *Manager) syncServiceTarget(ss *serviceState) {
 	m.mu.Lock()
-	id, name, dir, cwd, argv, restart := ss.meta.ID, ss.meta.Name, ss.dir, ss.meta.Cwd, slices.Clone(ss.meta.Argv), ss.meta.Restart
+	id, name, dir, unit, cwd, argv, restart := ss.meta.ID, ss.meta.Name, ss.dir, ss.unit, ss.meta.Cwd, slices.Clone(ss.meta.Argv), ss.meta.Restart
 	m.mu.Unlock()
 	cidFiles := serviceCIDCandidates(dir, cwd, id, argv)
 	m.reg.SetTarget(procmon.TargetSpec{
@@ -947,6 +950,7 @@ func (m *Manager) syncServiceTarget(ss *serviceState) {
 		Name:    name,
 		Kind:    procmon.KindService,
 		Restart: string(restart),
+		Unit:    unit,
 		PIDs: func() []int {
 			return hold.LivePIDs(dir)
 		},

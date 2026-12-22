@@ -123,23 +123,7 @@ func (r *processReader) read(pid int) (c counters, ok bool) {
 		c.mem = st.rssPages * pageSize
 	}
 
-	if data, err := os.ReadFile(dir + "/io"); err == nil {
-		for line := range strings.SplitSeq(string(data), "\n") {
-			key, value, _ := strings.Cut(line, ": ")
-			n, _ := strconv.ParseUint(value, 10, 64)
-			switch key {
-			case "rchar":
-				c.read = n
-			case "wchar":
-				c.write = n
-			case "read_bytes":
-				c.physRead = n
-			case "write_bytes":
-				c.physWrite = n
-			}
-		}
-		c.hasIO = true
-	}
+	c.readIO(dir)
 	if r.wantTree {
 		c.children = r.children[pid]
 	}
