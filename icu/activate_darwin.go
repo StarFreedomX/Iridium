@@ -18,6 +18,7 @@ func (b *darwinInput) postActivation(active bool) bool {
 	if _, err := loadVDispAPI(); err != nil { // loads AppKit
 		return false
 	}
+	stayOffDock() // NSEvent's CGEvent registers the process
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	sel := objc.RegisterName
@@ -83,6 +84,7 @@ func restoreFrontIfStolen(origFront, targetPID int32) {
 	if app == 0 {
 		return
 	}
+	stayOffDock()
 	// NSApplicationActivateIgnoringOtherApps (1 << 1).
 	objc.Send[bool](app, sel("activateWithOptions:"), uint64(1<<1))
 }

@@ -287,14 +287,21 @@ func RunVirtualDisplayDaemon(ctx context.Context, width, height int, hiDPI, pip 
 	return nil
 }
 
-// ensureAccessoryApp transforms helper subprocesses (_vdisplay, _pointer) into UIElement
-// processes via HIServices BEFORE instantiating NSApplication.sharedApplication so bundled
-// invocations out of Iridium.app never check into LaunchServices as foreground apps or show a Dock icon.
-func ensureAccessoryApp() objc.ID {
-	if api, err := loadVDispAPI(); err == nil && api != nil && api.transformProcessType != nil {
+// stayOffDock makes this process a UIElement one, once, before the first AppKit call that registers
+// it with LaunchServices: a program inside an app bundle (Iridium.app's service, its helpers) is
+// registered as a foreground app otherwise, its icon bouncing in the Dock for good. No process that
+// uses this package has a Dock icon of its own.
+var stayOffDock = sync.OnceFunc(func() {
+	if api, err := loadVDispAPI(); err == nil && api.transformProcessType != nil {
 		psn := processSerialNumber{High: 0, Low: kCurrentProcess}
 		_ = api.transformProcessType(&psn, kProcessTransformToUIElementApplication)
 	}
+})
+
+// ensureAccessoryApp is NSApplication for the helper subprocesses (_vdisplay, _pointer), kept off
+// the Dock.
+func ensureAccessoryApp() objc.ID {
+	stayOffDock()
 	clsApp := objc.GetClass("NSApplication")
 	if clsApp == 0 {
 		return 0
