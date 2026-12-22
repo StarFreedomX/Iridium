@@ -56,6 +56,15 @@ const face = (s: Server, size: number) => (s.id ? <PeerFace src={s.avatar} id={s
 export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?: SettingsTab) => void; page?: { selected: boolean; open: () => void; update?: boolean; extra?: Record<string, unknown> } }) {
   const servers = useServers();
   const row = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  // Opened again before the server picked is shown: its frame takes the focus then, and no press in
+  // the frame would shut a menu of this page.
+  useEffect(() => {
+    if (!open) return;
+    const shut = () => setOpen(false);
+    addEventListener("blur", shut);
+    return () => removeEventListener("blur", shut);
+  }, [open]);
   const now = servers.find((s) => s.current);
   const more = !!onServer && servers.length > 1;
   if (!now || (!page && !more)) return null;
@@ -69,7 +78,7 @@ export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?:
   const whole = "flex h-9.5 w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11";
   const arrows = <ChevronsUpDown size={14} className="shrink-0 text-ink-3" aria-hidden />;
   return (
-    <Menu.Root>
+    <Menu.Root open={open} onOpenChange={setOpen}>
       <div ref={row} className="relative mb-0.5">
         {page && (
           <button
@@ -138,9 +147,8 @@ export function ServerFrame({ node, tab, onServer, onClose }: { node: string; ta
     const show = () => (setShown(node), setWas(""), frame.current?.focus());
     const late = setTimeout(show, LATE);
     const on = (e: MessageEvent) => {
-      if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
       const w = e.data as FrameWord;
-      if (w?.ir !== "server") return;
+      if (e.origin !== location.origin || w?.ir !== "server" || w.from !== node) return;
       if (w.ready) (clearTimeout(late), show());
       if (w.close) onClose?.();
       if (w.pick) onServer(w.pick.node, SETTINGS_TABS.find((x) => x === w.pick!.tab));

@@ -116,11 +116,11 @@ func TestAutoMaintainAndIncrementalVacuum(t *testing.T) {
 	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox`).Scan(&outboxN); err != nil || outboxN != 1 {
 		t.Fatalf("outbox remaining = %d (%v), want 1", outboxN, err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM calls`).Scan(&callsN); err != nil || callsN != 2 {
-		t.Fatalf("calls remaining = %d (%v), want 2 (fresh closed + open)", callsN, err)
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM calls`).Scan(&callsN); err != nil || callsN != 3 {
+		t.Fatalf("calls remaining = %d (%v), want all 3", callsN, err)
 	}
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inputs`).Scan(&inputsN); err != nil || inputsN != 2 {
-		t.Fatalf("inputs remaining = %d (%v), want 2 (fresh sent + queued)", inputsN, err)
+	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inputs`).Scan(&inputsN); err != nil || inputsN != 3 {
+		t.Fatalf("inputs remaining = %d (%v), want all 3: who said each message", inputsN, err)
 	}
 
 	// Verify Store.Vacuum upgrades a legacy auto_vacuum=NONE DB permanently to INCREMENTAL.

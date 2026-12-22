@@ -1,6 +1,8 @@
 package session
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"time"
@@ -34,7 +36,7 @@ func (h *Hosted) trimRecord(now time.Time) {
 }
 
 // trimOutLog cleans stopped, caught-up cold holder files:
-//   - Always removes in.log, stale tmp/, and 0-byte err.log once cold (including own-record agents).
+//   - Always removes in.log and 0-byte err.log once cold (including own-record agents).
 //   - Removes out.log once a verified native transcript exists on disk (even while unarchived, since
 //     next spawn deletes out.log anyway). Own-record agents (Agy, OpenCode) keep out.log so
 //     cumulative byte-offset deduplication in record.jsonl remains intact.
@@ -76,8 +78,8 @@ func (h *Hosted) trimOutLog(now time.Time) {
 	cleanStoppedHoldFiles(h.dir, removeOut)
 }
 
-// TrimColdLogs runs a cold-session memory and holder-log sweep across all stopped local sessions
-// and removes stale hold/*/tmp directories left by dead holders.
+// TrimColdLogs runs a cold-session memory and holder-log sweep across all stopped local sessions,
+// and removes the temporary directories and shell runs left.
 func (m *Manager) TrimColdLogs() {
 	m.TrimColdLogsAt(time.Now())
 }
@@ -96,37 +98,49 @@ func (m *Manager) TrimColdLogsAt(now time.Time) {
 			h.trimOutLog(now)
 		}
 	}
-	m.SweepStaleHoldTmp()
+	m.sweepTmp(now)
+	m.sweepShellDirs()
 }
 
-// SweepStaleHoldTmp removes leftover hold/*/tmp directories belonging to dead holders.
-func (m *Manager) SweepStaleHoldTmp() {
-	holdRoot := m.holdRoot()
-	if holdRoot == "" {
-		return
-	}
-	ds, err := os.ReadDir(holdRoot)
+// tmpKeep is how long a stopped session's TMPDIR stays: resumed before, its agent finds its files.
+const tmpKeep = 3 * 24 * time.Hour
+
+func (m *Manager) tmpRoot() string { return filepath.Join(m.o.Config.StatePath(), "t") }
+
+// tmpName names session id's TMPDIR in tmpRoot. Short: a unix socket's whole path has 104 bytes
+// on a Mac (108 on Linux), and programs make theirs under TMPDIR.
+func tmpName(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:4])
+}
+
+// sweepTmp removes the TMPDIRs of the sessions gone, and of those stopped tmpKeep ago or longer.
+func (m *Manager) sweepTmp(now time.Time) {
+	ds, err := os.ReadDir(m.tmpRoot())
 	if err != nil {
 		return
 	}
-	for _, d := range ds {
-		if !d.IsDir() {
-			continue
-		}
-		dir := filepath.Join(holdRoot, d.Name())
-		if _, err := os.Lstat(filepath.Join(dir, hold.DirTmp)); err != nil {
-			continue
-		}
-		unlock, ok := tryHoldDirLock(dir)
-		if !ok {
-			continue
-		}
-		if root, rerr := os.OpenRoot(dir); rerr == nil {
-			_ = root.RemoveAll(hold.DirTmp)
-			_ = root.Close()
-		}
-		unlock()
+	m.mu.Lock()
+	by := make(map[string]*Hosted, len(m.hosted))
+	for id, h := range m.hosted {
+		by[tmpName(id)] = h
 	}
+	m.mu.Unlock()
+	for _, d := range ds {
+		if h := by[d.Name()]; h != nil && !h.dropsTmp(now) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(m.tmpRoot(), d.Name()))
+	}
+}
+
+// dropsTmp: h's agent ended tmpKeep ago or longer, and none starts now.
+func (h *Hosted) dropsTmp(now time.Time) bool {
+	h.mu.Lock()
+	busy := h.live || h.starting || h.restarting || !h.caught.Load() || len(h.queue) > 0
+	h.mu.Unlock()
+	st, err := os.Stat(filepath.Join(h.dir, hold.FileExit))
+	return !busy && err == nil && now.Sub(st.ModTime()) >= tmpKeep && !hold.Alive(h.dir)
 }
 
 // ActiveDirs returns all local session working directories (as worktree discovery seeds) and
@@ -175,10 +189,6 @@ func inspectColdHoldFiles(dir string) (hasOut, hasAux bool, latestMod time.Time)
 		hasAux = true
 		note(st)
 	}
-	if st, err := os.Lstat(filepath.Join(dir, hold.DirTmp)); err == nil && st.IsDir() {
-		hasAux = true
-		note(st)
-	}
 	if st, err := os.Lstat(filepath.Join(dir, hold.FileErrLog)); err == nil && st.Mode().IsRegular() && st.Size() == 0 {
 		hasAux = true
 		note(st)
@@ -199,7 +209,6 @@ func cleanStoppedHoldFiles(dir string, removeOut bool) {
 		_ = root.Remove(hold.FileOutLog)
 	}
 	_ = root.Remove(hold.FileInLog)
-	_ = root.RemoveAll(hold.DirTmp)
 	if st, err := root.Lstat(hold.FileErrLog); err == nil && st.Mode().IsRegular() && st.Size() == 0 {
 		_ = root.Remove(hold.FileErrLog)
 	}

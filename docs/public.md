@@ -103,7 +103,7 @@ cloudflared 由 Iridium 跑，不再装成单独的系统服务（以前 Mac 是
 
 重启前先正常收尾：停 Accept（不关端口）、关库和连接（以前只有 Linux 的 systemd 那条会收尾，Mac、Windows 的 exec/Exit 直接跳过）。然后：
 
-- **Linux、Mac**：原地 exec 新二进制，端口的描述符清掉“exec 时关闭”、编号放在环境变量里，新程序 `net.FileListener` 接过去。PID 不变，systemd、launchd 不算重启。Linux 以前是 `systemctl --user restart`，改成 exec；只有更新改了服务单元文件时才照旧 restart。守护进程的锁是 flock，exec 时随描述符关掉，新程序重新拿。
+- **Linux、Mac**：原地 exec 新二进制，端口的描述符清掉“exec 时关闭”、编号放在环境变量里，新程序 `net.FileListener` 接过去。PID 不变，systemd、launchd 不算重启。Mac 上用 `posix_spawn`（`POSIX_SPAWN_SETEXEC`）代替 exec，并让进程自己担责：普通 exec 之后，系统仍按最初启动的程序文件查隐私权限，那个文件更新时已被挪成 `iridium.prev`，录屏会以这个名字重新要授权（2026-12-22）。Linux 以前是 `systemctl --user restart`，改成 exec；只有更新改了服务单元文件时才照旧 restart。守护进程的锁是 flock，exec 时随描述符关掉，新程序重新拿。
 - **Windows**：起新进程（同以前），用 `WSADuplicateSocket` 把端口复制给它，新程序 `WSASocket` + `net.FileListener` 接过去，回一声后旧进程才关自己那份、退出。顺序要紧：先停 Accept（设过去的截止时间），`File()` 之后再调一次 `Fd()` 把它从旧进程的完成端口上摘下来（不然新进程报“参数错误”），等新进程回话再关（不然端口真没了）。
 
 实测（2026-11-30，新进程开库 3 秒，期间每 100 ms 一个请求）：

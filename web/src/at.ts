@@ -24,6 +24,7 @@ export function atURL(url: string, node = AT): string {
 }
 
 /** What the frame tells the page it is in: drawn, another server picked (node "": this one's own
- *  settings; tab: at which page), or shut. */
-export type FrameWord = { ir: "server"; ready?: true; close?: true; pick?: { node: string; tab?: string } };
-export const tellPage = (w: Omit<FrameWord, "ir">) => window.parent.postMessage({ ir: "server", ...w } satisfies FrameWord, location.origin);
+ *  settings; tab: at which page), or shut. from: its AT. By that the page knows it, not by the
+ *  message's source: in WebKit a postMessage made in tail position has the parent as its source. */
+export type FrameWord = { ir: "server"; from: string; ready?: true; close?: true; pick?: { node: string; tab?: string } };
+export const tellPage = (w: Omit<FrameWord, "ir" | "from">) => window.parent.postMessage({ ir: "server", from: AT, ...w } satisfies FrameWord, location.origin);

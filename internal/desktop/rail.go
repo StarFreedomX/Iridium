@@ -108,8 +108,8 @@ type railState struct {
 	hidden  bool    // put away (Config.RailHidden): a key at the window's top left brings it back
 	tilt    float32 // degrees for the selected server photo
 	items   []railItem
-	shown   string // the Iridium shown; "": the app's own page
-	view    string // the app's own page's part, shown
+	shown   string  // the Iridium shown; "": the app's own page
+	view    string  // the app's own page's part, shown
 	hubOpen bool    // the standalone Inbox & Favorites window is open
 	todo    int     // total pending todo items across all servers
 	upd     updView // app update state shown above Inbox (selfupdate.go)
@@ -389,7 +389,7 @@ const coverDelay = 150 * time.Millisecond
 func coverView(c *mui.Context, d mainDraw, g, o float32, p railPalette, tall bool, inset float32) {
 	it := d.cover
 	ground := p.paper.Alpha(g)
-	animate := !d.stuck && !d.unfocused && o >= 0.01
+	animate := !d.stuck && !d.unseen && o >= 0.01
 	if tall {
 		mui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ground).AlignItems(mui.Stretch).Children(func() {
 			coverBar(c, inset, o, p)
@@ -499,48 +499,99 @@ const (
 	bandRow      = float32(16.5)              // a row's height
 )
 
-type coverBandSeg struct {
-	x, w float32
-}
+// coverBandGlyphs are the home page's code band's (web/src/splash/engine.ts GLYPHS, WORDS).
+const coverBandGlyphs = "abcdefghijklmnopqrstuvwxyz0123456789{}[]()<>=+-*/&|!?:;.,_#$%@~^"
+
+var coverBandWords = []string{"mygo", "satori", "iridium"}
 
 type coverBandRow struct {
-	segs   []coverBandSeg
-	period float32
-	speed  float32 // DIPs per second
+	text  string  // ASCII, a cell each; it loops
+	speed float32 // cells a second, the sign its way
 }
 
-// coverBand precomputes lightweight vector token segments per row so coverMain draws with zero
-// CoreText / RichText calls on the AppKit main thread.
+// coverBand is the band's rows, made once.
 var coverBand = sync.OnceValue(func() (rows []coverBandRow) {
 	r := rand.New(rand.NewPCG(7, 11))
 	n := int(math.Ceil(float64(bandH / bandRow)))
 	for i := range n {
-		var segs []coverBandSeg
-		x := float32(0)
-		for x < bandW+96 {
-			w := float32(6 + r.IntN(22))
-			if r.IntN(5) == 0 {
-				w = float32(24 + r.IntN(18))
+		var t []byte
+		for len(t) < 72 {
+			if r.IntN(9) == 0 {
+				t = append(t, coverBandWords[r.IntN(len(coverBandWords))]...)
+				continue
 			}
-			segs = append(segs, coverBandSeg{x: x, w: w})
-			x += w + float32(6+r.IntN(7))
+			t = append(t, coverBandGlyphs[r.IntN(len(coverBandGlyphs))])
 		}
 		sign := float32(1)
 		if i%2 == 1 {
 			sign = -1
 		}
-		rows = append(rows, coverBandRow{
-			segs:   segs,
-			period: x,
-			speed:  sign * (10 + r.Float32()*20),
-		})
+		rows = append(rows, coverBandRow{string(t), sign * (0.9 + r.Float32()*2.1)})
 	}
 	return rows
 })
 
+// coverBandAlpha is how strong the band's ink is at x, y of its box, in steps of coverBandStep, so
+// that neighbours share one: a span for each glyph (1,500 a frame) held the Mac's main thread.
+func coverBandAlpha(x, y, cx, cy float32) float32 {
+	dx, dy := x-cx, (y-cy)*1.3
+	dist := float32(math.Hypot(float64(dx), float64(dy)))
+	a := 1 - (dist-bandHole)/(bandW/2-bandHole)
+	a = min(max(a, 0), 1)
+	a = a * a * 0.17
+	// Fainter under the words below the face, so they read: softly, out to an ellipse
+	// round them, no edge to it (otae-c #654: a box's edges looked a filter laid on).
+	ex, ey := dx/150, (y-(cy+bandHole+50))/62
+	if e := float32(math.Sqrt(float64(ex*ex + ey*ey))); e < 1 {
+		k := min(max((e-0.3)/0.7, 0), 1)
+		a *= 0.25 + 0.75*k*k*(3-2*k)
+	}
+	return float32(math.Round(float64(a/coverBandStep))) * coverBandStep
+}
+
+const coverBandStep = float32(0.012)
+
+// coverBandSpans is row's glyphs from cell start on, cols of them, the first's middle at x0 of the
+// box, a run of one alpha a span. skip is how many cells before the first seen.
+func coverBandSpans(row coverBandRow, start, cols int, x0, cell, y, cx, cy float32, ink mui.Color, o float32) (skip int, spans []mui.Span) {
+	n, last := len(row.text), -1
+	buf := make([]byte, 0, cols)
+	var at float32
+	flush := func() {
+		if len(buf) > 0 {
+			spans = append(spans, mui.Span{Text: string(buf), Font: "monospace", Size: 12, LetterSpacing: 3.6, Color: ink.Alpha(at * o)})
+			buf = buf[:0]
+		}
+	}
+	for k := range cols {
+		a := coverBandAlpha(x0+float32(k)*cell, y, cx, cy)
+		// A span whose color is clear is in the theme's text color: white at night (otae-c #647).
+		g := row.text[((start+k)%n+n)%n]
+		if ink.Alpha(a*o).A == 0 {
+			if last < 0 {
+				skip++
+				continue
+			}
+			g = ' '
+		} else {
+			last = k
+			if a != at {
+				flush()
+				at = a
+			}
+		}
+		buf = append(buf, g)
+	}
+	if last < 0 {
+		return 0, nil
+	}
+	flush()
+	return skip, spans
+}
+
 // coverMain is the rest of the cover: the face in the code band, the name, address, and the
-// light going along its line (连接中), or 重试. When stuck or unfocused, animations pause completely
-// so disconnected windows consume 0% idle CPU.
+// light going along its line (连接中), or 重试. Still where the page is stuck or the window is not
+// seen: nothing is drawn again and again while away.
 func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.Color, animate bool) {
 	it := d.cover
 	box := mui.Box(c).Size(bandW, bandH).Clip()
@@ -554,50 +605,23 @@ func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.
 		if o < 0.01 || r.W <= 0 {
 			return // the ground alone, so far
 		}
+		ten, _ := pt.MeasureText(0, mui.Span{Text: "0000000000", Font: "monospace", Size: 12, LetterSpacing: 3.6})
+		cell := ten / 10
+		if cell <= 0 {
+			return
+		}
 		if animate {
 			pt.AnimationFrameRate(30)
 		}
-		const pillH = float32(2.4)
+		cols := int(r.W/cell) + 2
 		for i, row := range coverBand() {
-			if row.period <= 0 {
-				continue
-			}
-			y := float32(i)*bandRow + (bandRow-pillH)*0.5
-			yc := y + pillH*0.5
-			dy := (yc - cy) * 1.3
-			ey := (yc - (cy + bandHole + 50)) / 62
-			shift := float32(math.Mod(float64(row.speed*t), float64(row.period)))
-			if shift < 0 {
-				shift += row.period
-			}
-			for base := -shift; base < r.W; base += row.period {
-				for _, seg := range row.segs {
-					x0 := max(base+seg.x, 0)
-					x1 := min(base+seg.x+seg.w, r.W)
-					if x1-x0 < 1.5 {
-						continue
-					}
-					mx := (x0 + x1) * 0.5
-					dx := mx - cx
-					dist := float32(math.Hypot(float64(dx), float64(dy)))
-					a := 1 - (dist-bandHole)/(bandW/2-bandHole)
-					a = min(max(a, 0), 1)
-					a = a * a * 0.17
-					if a <= 0.001 {
-						continue
-					}
-					// Fainter under the words below the face, so they read softly with no box edge.
-					ex := dx / 150
-					if e := float32(math.Sqrt(float64(ex*ex + ey*ey))); e < 1 {
-						k := min(max((e-0.3)/0.7, 0), 1)
-						a *= 0.25 + 0.75*k*k*(3-2*k)
-					}
-					col := ink.Alpha(a * o)
-					if col.A == 0 {
-						continue
-					}
-					pt.Fill(mui.Rect{X: r.X + x0, Y: r.Y + y, W: x1 - x0, H: pillH}, col, pillH*0.5)
-				}
+			y := float32(i)*bandRow + 2
+			off := row.speed * t
+			start := int(math.Floor(float64(off)))
+			x0 := -(off - float32(start)) * cell
+			skip, spans := coverBandSpans(row, start, cols, x0+cell/2, cell, y+bandRow/2, cx, cy, ink, o)
+			if len(spans) > 0 {
+				pt.RichText(r.X+x0+float32(skip)*cell, r.Y+y, 0, spans...)
 			}
 		}
 	})
@@ -669,7 +693,7 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 	{
 		d := m.draw
 		if m.win != nil {
-			d.unfocused = !m.win.IsFocused() || m.win.IsMinimized() || !m.win.IsVisible()
+			d.unseen = m.win.IsMinimized() || !m.win.IsVisible()
 		}
 		if d.rail != nil {
 			// The rail's menus and its popovers in the pages' look, not the theme's blue.

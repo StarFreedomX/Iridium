@@ -422,7 +422,12 @@ func (m *Manager) sweepShells() {
 	}
 }
 
-// sweepShellDirs stops and removes any sh-* runs left behind by an earlier daemon.
+// shellLeft is how long a run an earlier daemon left may go on: nothing reads it any more, but the
+// command (a build, a deploy) is let finish over an update.
+const shellLeft = 24 * time.Hour
+
+// sweepShellDirs removes the runs an earlier daemon left that have ended, and stops those left
+// running longer than shellLeft.
 func (m *Manager) sweepShellDirs() {
 	dirs, _ := filepath.Glob(filepath.Join(m.holdRoot(), "sh-*"))
 	for _, d := range dirs {
@@ -435,6 +440,13 @@ func (m *Manager) sweepShellDirs() {
 		}
 		if e, _ := hold.ReadExit(d); e != nil && !hold.Alive(d) {
 			_ = os.RemoveAll(d)
+			continue
+		}
+		st, err := os.Stat(filepath.Join(d, hold.FileSpec))
+		if err != nil {
+			st, err = os.Stat(d) // one being made
+		}
+		if err == nil && time.Since(st.ModTime()) < shellLeft {
 			continue
 		}
 		launcher := m.o.Launcher

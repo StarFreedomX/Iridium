@@ -65,7 +65,7 @@ function Page() {
   // Not let see it, or not reached. One the Link makes a Member that says it is none is of a version before this.
   const why = at && !at.online ? t("server.offline") : me.isPending ? "" : me.isError ? t("server.unread") : at?.member ? t("server.old") : t("server.noMember");
   return (
-    <div className="settings-scope flex h-full flex-col gap-3 bg-paper p-3">
+    <div className="settings-scope flex h-full min-w-0 flex-1 flex-col gap-3 bg-paper p-3">
       <div className="w-64 max-w-[calc(100%-3rem)]"><ServerPick onServer={pick} /></div>
       <p role="status" className="m-0 px-2.5 text-sm text-ink-3">{why}</p>
     </div>
