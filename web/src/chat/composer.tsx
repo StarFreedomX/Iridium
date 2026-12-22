@@ -16,7 +16,8 @@ import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
 import { SeasonalBackdrop } from "../frost";
-import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Copy, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, X, type LucideIcon } from "lucide-react";
+import { copyImage } from "./copyimage";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
@@ -886,10 +887,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             const part = a.ref ? 1 : a.file.size ? a.sent / a.file.size : 0;
             const going = !a.ref && !a.error;
             return (
-              <AttachmentItem key={a.key} remove={() => remove(a.key)}>
+              <AttachmentItem key={a.key} image={a.url} remove={() => remove(a.key)}>
                 <span data-marked={a.key === picked || undefined} className={cn("relative block overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)] outline-offset-1 transition-[outline-color] duration-(--dur-2)", a.key === picked ? "outline-2 outline-ink outline-solid" : "outline-2 outline-transparent outline-solid")}>
                   {a.url ? (
-                    <Zoom full={a.url} name={a.file.name}>
+                    <Zoom full={a.url} name={a.file.name} copy={false}>
                       <button type="button" aria-label={`${a.file.name} · ${t("msg.openImage")}`} className="block cursor-zoom-in">
                         <img
                           src={a.url}
@@ -937,7 +938,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                     2026-12-01: no "!"). */}
                 {a.error && (
                   <Tip label={t("msg.retry")}>
-                    <button type="button" onClick={() => begin(sid, a.key, true)} aria-label={`${t("composer.uploadFailed")} · ${t("msg.retry")}`} className={cn("g-press absolute inset-0 top-0.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-err", a.url && "bg-paper/70")}>
+                    <button type="button" onClick={() => begin(sid, a.key, true)} aria-label={`${t("composer.uploadFailed")} · ${t("msg.retry")}`} className={cn("g-press absolute inset-0 top-1.5 flex flex-col items-center justify-center gap-0.5 rounded-lg text-err", a.url && "right-1.5 bg-paper/70")}>
                       {a.url && (
                         <>
                           <RotateCw size={15} aria-hidden />
@@ -946,6 +947,18 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                       )}
                     </button>
                   </Tip>
+                )}
+                {a.url && (
+                  <button
+                    type="button"
+                    aria-label={`${a.file.name} · ${t("composer.remove")}`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onContextMenu={(e) => (e.preventDefault(), e.stopPropagation())}
+                    onClick={() => remove(a.key)}
+                    className="g-press glass thick float absolute top-0 right-0 z-10 grid size-5 place-items-center rounded-full text-ink-2 hover:text-ink before:absolute before:-inset-0.5 before:content-['']"
+                  >
+                    <X size={12} aria-hidden />
+                  </button>
                 )}
               </AttachmentItem>
             );
@@ -1299,29 +1312,34 @@ function Ring({ part }: { part: number }) {
   );
 }
 
-/** One attachment in the row: its menu, a right click or a long press away, takes it off (a
- *  picture's own press opens it). */
-function AttachmentItem({ remove, children }: { remove: () => void; children: ReactNode }) {
+/** One attachment in the row: its menu, a right click or a long press away, offers 复制图片
+ *  (for images) and 移除 in one popup (a picture's own press opens it, and its top-right ×
+ *  removes it directly). */
+function AttachmentItem({ image, remove, children }: { image?: string; remove: () => void; children: ReactNode }) {
   const [at, setAt] = useMenuAt();
   const lp = useLongPress(setAt, { suppressTouchClick: true });
   const anchor = usePointAnchor(at);
   const ever = useEver(at !== null);
+  const items = [
+    ...(image ? [{ icon: <Copy size={15} />, label: t("msg.copyImage"), run: () => void copyImage(image) }] : []),
+    { icon: <Trash2 size={15} />, label: t("composer.remove"), run: remove },
+  ];
   return (
     <li
       {...lp}
       onContextMenu={(e) => {
-        if (lp.onContextMenu(e) || !own(e)) return;
+        if (e.defaultPrevented || lp.onContextMenu(e) || !own(e)) return;
         e.preventDefault();
         setAt({ x: e.clientX, y: e.clientY });
       }}
-      className="g-pop relative shrink-0 pt-0.5 select-none [-webkit-touch-callout:none]"
+      className={cn("g-pop relative shrink-0 pt-1.5 select-none [-webkit-touch-callout:none]", image && "pr-1.5")}
     >
       {children}
       {ever && (
         <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
           <MenuPortal>
             <Menu.Positioner anchor={anchor} side="top" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-              <MenuItems items={[{ icon: <Trash2 size={15} />, label: t("composer.remove"), run: remove }]} />
+              <MenuItems items={items} />
             </Menu.Positioner>
           </MenuPortal>
         </Menu.Root>

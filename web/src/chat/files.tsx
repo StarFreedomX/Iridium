@@ -239,19 +239,25 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
 
 /** children (a button) opens full over the page, fit to the window, to look closer (zoom.tsx), shut
  *  by a press beside it, Esc, Space or its key, or download. One of a conversation's pictures opens
- *  in its viewer, among the others (gallery.tsx); any other alone. */
-export function Zoom({ full, name, children }: { full: string; name: string; children: ReactElement }) {
+ *  in its viewer, among the others (gallery.tsx); any other alone. copy=false lets an enclosing
+ *  menu own the thumbnail's right click and long press (e.g. composer attachments). */
+export function Zoom({ full, name, copy = true, children }: { full: string; name: string; copy?: boolean; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const gallery = useGallery();
   const change = (o: boolean) => {
     if (o && gallery?.open(full)) return;
     setOpen(o);
   };
+  const trigger = <Dialog.Trigger render={children} />;
   return (
     <LonePicture open={open} setOpen={change} full={full} name={name}>
-      <Copyable copy={{ image: full }} className="contents">
-        <Dialog.Trigger render={children} />
-      </Copyable>
+      {copy ? (
+        <Copyable copy={{ image: full }} className="contents">
+          {trigger}
+        </Copyable>
+      ) : (
+        trigger
+      )}
     </LonePicture>
   );
 }
