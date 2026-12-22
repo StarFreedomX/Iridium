@@ -6,13 +6,16 @@
 // while anything was typed or open, and sat on the old build). When an update is started or the
 // daemon restarts, an in-SPA upgrade curtain covers the live DOM immediately and waits until the
 // new server's health, HTML shell, and entry JS bundle are all ready before reloading atomically.
+// The page under the curtain stands still (stream.ts rest, styles.css data-upgrading), and the new
+// build's files are fetched before the load: a browser holds the old page's last frame until the new
+// one draws, the curtain frozen all the while they came (kumo, 2026-12-22: it lagged at the end).
 import { useSyncExternalStore } from "react";
 import { ApiError, posting, request } from "./api/client";
 import { FAR } from "./at";
 import type { UpdateState } from "./api/types.gen";
 import { saveOver } from "./keepover";
 import { getCarried, onCarried, type Link } from "./store";
-import { opened } from "./stream";
+import { opened, rest } from "./stream";
 
 /** Swappable reload sink for unit tests. */
 let reloadPage: () => void = () => location.reload();
@@ -137,6 +140,7 @@ export function cancelUpgrade() {
     sawDown = false;
     sawRestartPhase = false;
   }
+  if (!isUpgrading()) rest(false);
   if (was !== isUpgrading()) tell();
 }
 
@@ -159,6 +163,7 @@ export function onChunkLoadFailure(e?: Event) {
     const was = isUpgrading();
     curtainLatched = true;
     sawDown = true;
+    rest(true);
     if (!was) tell();
     void waitReadyAndReload();
     return;
@@ -185,11 +190,19 @@ async function probeNoStore(url: string, init?: RequestInit, timeoutMs = 4_000):
   }
 }
 
+/** The files a build's first screen loads, as its HTML names them (not those of <meta name="later">). */
+export const filesOf = (html: string) => [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]!);
+/** Fetches the new build's files into the browser's cache, AHEAD at most: what did not come, the
+ *  page fetches as it loads. */
+const AHEAD = 20_000;
+const fetchAhead = (files: string[]) =>
+  Promise.race([Promise.all(files.map((f) => fetch(f, { credentials: "same-origin" }).then((r) => r.blob()).catch(() => null))), wait(AHEAD)]);
+
 /** Verifies that the new daemon is stable and its HTML shell + entry JS bundle are servable:
  *  1) GET /_ir/health returns 200 twice ~gapMs apart;
  *  2) GET / returns 200 without X-Iridium-Starting (and not starting.html) and extracts nextEntry;
  *  3) If nextEntry is present, HEAD (or GET) nextEntry returns 200 with a JS content-type. */
-export async function checkServerReady(gapMs = 350): Promise<{ ready: boolean; nextEntry: string | null }> {
+export async function checkServerReady(gapMs = 350): Promise<{ ready: boolean; nextEntry: string | null; files?: string[] }> {
   try {
     const { res: h1 } = await probeNoStore("/_ir/health");
     if (h1.status !== 200) {
@@ -219,7 +232,7 @@ export async function checkServerReady(gapMs = 350): Promise<{ ready: boolean; n
         return { ready: false, nextEntry: null };
       }
     }
-    return { ready: true, nextEntry };
+    return { ready: true, nextEntry, files: filesOf(html) };
   } catch {
     sawDown = true;
     return { ready: false, nextEntry: null };
@@ -255,9 +268,11 @@ export function waitReadyAndReload(opts?: { pollMs?: number; gapMs?: number; doR
         const cur = waitingOpts!;
         const link = getCarried<Link>("link");
         if (link?.live === false || link?.starting) sawDown = true;
-        const { ready, nextEntry } = await checkServerReady(cur.gapMs);
+        const { ready, nextEntry, files } = await checkServerReady(cur.gapMs);
         if (!isUpgrading()) return false;
         if (ready && restartCyclePassed(nextEntry)) {
+          await fetchAhead(files ?? []);
+          if (!isUpgrading()) return false;
           await saveOver().catch(() => false);
           if (!isUpgrading()) return false;
           cur.doReload(nextEntry);
@@ -289,6 +304,7 @@ function syncCarriedUpgrade() {
   }
   if (isUpgrading() && link?.live === false) {
     sawDown = true;
+    rest(true);
   }
   // Failed with the daemon still up (the download, or putting it in place once "restarting" was
   // said): nothing restarts, the curtain lifts.

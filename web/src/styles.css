@@ -1367,6 +1367,13 @@ body {
   opacity: 0.4;
 }
 
+/* Under the update's curtain (app.tsx UpgradeCurtain) nothing of the page moves. */
+[data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *),
+[data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *)::before,
+[data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *)::after {
+  animation-play-state: paused !important;
+}
+
 /* Still screenshots (?still=1): the infinite animations frozen. */
 [data-still] .lamp > i,
 [data-still] .row-lamp,

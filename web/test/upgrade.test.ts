@@ -202,6 +202,42 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     expect(reloads).toBe(1);
   });
 
+  test("the new build's files come before the load, and the stream stays shut from the gap till then", async () => {
+    const socks: { onclose: (() => void) | null; close: () => void }[] = [];
+    vi.stubGlobal("WebSocket", class { static OPEN = 1; static CONNECTING = 0; static CLOSED = 3; readyState = 0; onclose = null; constructor() { socks.push(this); } close() {} });
+    let back = false;
+    let came: ((r: Response) => void) | undefined;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (!back) return new Response('{"code":"starting"}', { status: 503 });
+      if (url === "/") return new Response(page("/assets/index-new.js").replace("</head>", '<link rel="modulepreload" crossorigin href="/assets/lib-new.js"><meta name="later" content="/assets/chat-new.js"></head>'), { status: 200, headers: { "content-type": "text/html" } });
+      if (url === "/assets/lib-new.js") return new Promise<Response>((r) => (came = r));
+      return new Response("", { status: 200, headers: { "content-type": "application/javascript" } });
+    });
+    vi.resetModules();
+    const { beginUpgrade, setReloadForTest, waitReadyAndReload, watchUpgrade } = await import("../src/upgrade");
+    const { follow, beat } = await import("../src/stream");
+    let reloads = 0;
+    setReloadForTest(() => { reloads++; });
+    follow(null);
+    expect(socks.length).toBe(1);
+    watchUpgrade();
+    beginUpgrade();
+    const done = waitReadyAndReload({ pollMs: 5, gapMs: 1 });
+    socks[0]!.onclose!();
+    beat();
+    follow("c1");
+    await new Promise((r) => setTimeout(r, 100));
+    back = true;
+    await vi.waitFor(() => expect(came).toBeDefined(), 3_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reloads).toBe(0); // lib-new.js still on its way
+    came!(new Response("", { status: 200 }));
+    expect(await done).toBe(true);
+    expect(reloads).toBe(1);
+    expect(socks.length).toBe(1);
+    vi.resetModules();
+  });
+
   test("a page whose words stop halfway is given up in time, not waited for", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {

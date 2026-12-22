@@ -166,7 +166,27 @@ function arm(sock: WebSocket) {
   }, pongWait(synced, carry));
 }
 
+/** The daemon went for an update and this page loads again once it is back (upgrade.ts): the stream
+ *  stays shut till then. Opened again it brought every state and refetched all the page shows, in
+ *  the very second the curtain's animation had left (kumo, 2026-12-22). */
+let resting = false;
+export function rest(on: boolean) {
+  if (resting === on) return;
+  resting = on;
+  if (!on) return void (started && connect());
+  clearTimeout(retry);
+  clearTimeout(late);
+  clearTimeout(dark);
+  pingAt = null;
+  const sock = ws;
+  ws = null;
+  if (!sock) return;
+  sock.onclose = null;
+  sock.close();
+}
+
 function connect() {
+  if (resting) return;
   clearTimeout(retry);
   clearTimeout(late);
   pingAt = null;

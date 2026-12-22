@@ -12,7 +12,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { BarChart3, Ellipsis, Gamepad2, Settings, VenetianMask } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
@@ -862,10 +862,19 @@ export function App() {
   );
 }
 
+/** One layer of the curtain's mark, over the others. */
+const Ring = ({ className, children }: { className?: string; children: ReactNode }) => (
+  <svg viewBox="0 0 120 120" aria-hidden="true" className={cn("absolute inset-0 size-full overflow-visible fill-none stroke-ink [stroke-linecap:round] [stroke-linejoin:round]", className)}>
+    {children}
+  </svg>
+);
+
 /** Full-screen upgrade curtain matching starting.html's calm ring aesthetic while keeping the live
  *  React DOM mounted underneath until the new server build is verified ready to reload. */
 function UpgradeCurtain() {
   const upgrading = useUpgrading();
+  // What moves in the page under it stands still meanwhile (styles.css).
+  useLayoutEffect(() => void document.documentElement.toggleAttribute("data-upgrading", upgrading), [upgrading]);
   if (!upgrading) return null;
   return (
     <div
@@ -883,15 +892,19 @@ function UpgradeCurtain() {
       </div>
       <div className="flex flex-col items-center gap-4">
         <div className="relative grid size-[min(76vw,64dvh,420px)] place-items-center">
-          <svg viewBox="0 0 120 120" aria-hidden="true" className="size-full overflow-visible fill-none stroke-ink [stroke-linecap:round] [stroke-linejoin:round]">
+          {/* Each moving part its own <svg>: a box the compositor turns and fades by itself. A <g> or a
+              <path> moved is drawn again each frame, on the page's own thread (WebKit). */}
+          <Ring>
             <circle cx="60" cy="60" r="50.5" className="stroke-edge [stroke-width:0.6]" />
-            <g className="origin-[60px_60px] animate-[spin_2.4s_cubic-bezier(0.55,0.1,0.35,0.9)_infinite] motion-reduce:animate-[spin_6s_linear_infinite]">
-              <circle cx="60" cy="60" r="50.5" className="stroke-(--run) opacity-90 [stroke-dasharray:57.1_260.2] [stroke-width:1.4]" />
-            </g>
-            <path d="M52 68l8-6 8 6" className="opacity-35 [stroke-width:1.3] animate-pulse motion-reduce:animate-none" />
-            <path d="M52 61l8-6 8 6" className="opacity-55 [stroke-width:1.3] animate-pulse [animation-delay:220ms] motion-reduce:animate-none" />
-            <path d="M52 54l8-6 8 6" className="opacity-80 [stroke-width:1.3] animate-pulse [animation-delay:440ms] motion-reduce:animate-none" />
-          </svg>
+          </Ring>
+          <Ring className="will-change-transform animate-[spin_2.4s_cubic-bezier(0.55,0.1,0.35,0.9)_infinite] motion-reduce:animate-[spin_6s_linear_infinite]">
+            <circle cx="60" cy="60" r="50.5" className="stroke-(--run) opacity-90 [stroke-dasharray:57.1_260.2] [stroke-width:1.4]" />
+          </Ring>
+          {["M52 68l8-6 8 6", "M52 61l8-6 8 6", "M52 54l8-6 8 6"].map((d, i) => (
+            <Ring key={d} className={cn("will-change-[opacity] animate-pulse motion-reduce:animate-none", ["", "[animation-delay:220ms]", "[animation-delay:440ms]"][i])}>
+              <path d={d} className={cn("[stroke-width:1.3]", ["opacity-35", "opacity-55", "opacity-80"][i])} />
+            </Ring>
+          ))}
         </div>
         <p className="m-0 text-sm font-medium text-ink-3">{t("top.updating")}</p>
       </div>
