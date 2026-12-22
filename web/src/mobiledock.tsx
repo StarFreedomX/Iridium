@@ -6,7 +6,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
-import { BookOpen, ChevronDown, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronLeft, ChevronRight, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
 import { NewChannelPop, type PickableGroups } from "./newchannel";
@@ -210,6 +210,9 @@ export type MobileDockProps = DockExtras & {
   /** The round key brings the sheet out; onShut in its place: it puts away what is out. */
   onList?: () => void;
   onShut?: () => void;
+  /** In place of both: it folds the dock into itself (folded) and spreads it again. */
+  onFold?: () => void;
+  folded?: boolean;
   onQuota: () => void;
   onFiles?: () => void;
   onFilesAhead?: () => void;
@@ -359,6 +362,8 @@ export function MobileDockBar({
   onSettingsAhead,
   onList,
   onShut,
+  onFold,
+  folded = false,
   onQuota,
   onFiles,
   onFilesAhead,
@@ -589,16 +594,25 @@ export function MobileDockBar({
     ),
   });
 
-  const round = onShut ?? onList;
+  const round = onFold ?? onShut ?? onList;
+  const [key, name, icon] = onFold
+    ? (["fold", folded ? "nav.dockOut" : "nav.dockIn", folded ? <ChevronRight size={20} /> : <ChevronLeft size={20} />] as const)
+    : onShut
+      ? (["shut", "nav.sheetDown", <ChevronDown size={20} />] as const)
+      : (["sheet", "nav.sidebar", <Bars size={18} />] as const);
 
   return (
     <div ref={waveTint} data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
       {round && (
-        <button type="button" data-dock-key={onShut ? "shut" : "sheet"} aria-label={t(onShut ? "nav.sheetDown" : "nav.sidebar")} title={t(onShut ? "nav.sheetDown" : "nav.sidebar")} onClick={round} className={ROUND}>
-          {onShut ? <ChevronDown size={20} /> : <Bars size={18} />}
+        <button type="button" data-dock-key={key} aria-label={t(name)} aria-expanded={onFold ? !folded : undefined} title={t(name)} onClick={round} className={ROUND}>
+          {icon}
         </button>
       )}
-      <DockPager items={items} />
+      <div className="flex min-w-0 flex-1 overflow-hidden rounded-r-[inherit]">
+        <div inert={folded} className="dock-keys flex min-w-0 flex-1">
+          <DockPager items={items} />
+        </div>
+      </div>
       {canNewChannel && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
           <NewChannelPop

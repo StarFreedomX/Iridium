@@ -937,7 +937,7 @@ export function UsagePage() {
           <Harnesses on={(a) => !hidden.has(a)} onToggle={(a) => (capture(), toggleHarness(a))} onOnly={(a) => (capture(), onlyHarness(a))} />
         </div>
       )}
-      <div data-pane="" className={cn("no-bar relative min-h-0 flex-1 overflow-y-auto pb-4", wide ? "pt-2" : "pt-3")}>
+      <div data-pane="" className={cn("win-reach win-foot no-bar relative min-h-0 flex-1 overflow-y-auto pb-4", wide ? "pt-2" : "pt-3")}>
         <div className={cn("flex flex-col", wide ? "gap-5 px-5" : "gap-4 px-3")}>
           {q.isError && <p className="m-0 text-sm text-ink-3">{errText(q.error)}</p>}
           {wide ? (

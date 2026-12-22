@@ -201,6 +201,8 @@ export const zh = {
   "nav.me": "设置",
   "nav.shut": "收起侧边栏",
   "nav.sheetDown": "收起",
+  "nav.dockOut": "展开底栏",
+  "nav.dockIn": "收起底栏",
   "nav.unshut": "展开侧边栏",
   "nav.resize": "拖动调整会话列表宽度（双击复原）",
   "nav.sessions": "会话",

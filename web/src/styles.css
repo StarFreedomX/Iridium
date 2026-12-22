@@ -669,6 +669,15 @@ body {
 .sheet-foot {
   padding-bottom: calc(var(--phone-stage-foot) + 24px);
 }
+/* The same in a phone's large window (file-window.tsx), which keeps its foot for the dock.
+   win-reach: a box down to the window's foot, under the dock; win-foot: a scroller's last row
+   clear of it. */
+[data-dock-foot] .win-reach {
+  margin-bottom: calc(-1 * var(--phone-stage-foot));
+}
+[data-dock-foot] .win-foot {
+  padding-bottom: calc(var(--phone-stage-foot) + 24px);
+}
 .phone-sheet[data-maximized] {
   height: 100dvh;
   max-height: 100dvh;
@@ -722,6 +731,36 @@ body {
   .mobile-capsule:not([data-dock-steady]) > [data-capsule-state] {
     opacity: 0;
   }
+}
+/* Its ground apart from its keys: folded (data-fold="shut": over a terminal, a file), the ground
+   and the keys go left into the round key, which stays. Transform and opacity alone: nothing is
+   laid out or painted again as it folds. */
+.mobile-capsule > .dock-ground {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--paper);
+  transform-origin: calc(var(--phone-dock-h) / 2) 50%;
+}
+.mobile-capsule[data-fold] :is(.dock-ground, .dock-keys) {
+  transition:
+    transform var(--dur-3) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out);
+}
+.mobile-capsule[data-fold="shut"] {
+  pointer-events: none;
+}
+.mobile-capsule[data-fold="shut"] .dock-ground {
+  opacity: 0;
+  transform: scaleX(0.16);
+}
+.mobile-capsule[data-fold="shut"] .dock-keys {
+  opacity: 0;
+  transform: translateX(-40%);
+}
+.mobile-capsule[data-fold="shut"] [data-dock-key="fold"] {
+  pointer-events: auto;
+  box-shadow: var(--shadow-soft);
 }
 .mobile-capsule[data-ending-style] {
   pointer-events: none;

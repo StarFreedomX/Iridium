@@ -184,7 +184,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(listEl.scrollTop).toBe(240);
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       act(() => root.unmount());
       host.remove();
     }
@@ -218,7 +217,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(localStorage.getItem("sheetH.phone")).toBe("0.75");
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       done();
     }
   });
@@ -263,7 +261,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(winEl.style.getPropertyValue("--unfold-from")).toBe("");
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       done();
     }
   });

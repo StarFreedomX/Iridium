@@ -201,6 +201,8 @@ export const en: Dict = {
   "nav.me": "Settings",
   "nav.shut": "Collapse sidebar",
   "nav.sheetDown": "Close",
+  "nav.dockOut": "Show the bar",
+  "nav.dockIn": "Hide the bar",
   "nav.unshut": "Expand sidebar",
   "nav.resize": "Drag to resize the session list (double-click to reset)",
   "nav.sessions": "Sessions",

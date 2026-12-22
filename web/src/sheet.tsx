@@ -65,14 +65,31 @@ const FIRST = { half: "max(320px, 65dvh)", tall: "85dvh", full: "100dvh" } as co
 const firstPx = { half: () => Math.max(320, innerHeight * 0.65), tall: () => innerHeight * 0.85, full: () => innerHeight };
 const minPhonePx = () => Math.max(320, innerHeight * 0.5);
 
-/** Syncs a committed phone panel height ratio (0 = default 65dvh) across Sheet and --phone-panel-h. */
-export function commitPhonePanelHeight(ratio: number) {
-  told.get("phone")?.forEach((f) => f(ratio));
+// The windows' height, --phone-panel-h, on each window itself: on the root, every element of the
+// page was styled again as a panel was let go (kumo, 2026-12-23: 429 ms on a slow phone).
+const panelWins = new Set<HTMLElement>();
+let panelH: string = FIRST.half;
+function setPanelH(val: string) {
+  if (panelH === val) return;
+  panelH = val;
+  for (const el of panelWins) el.style.setProperty("--phone-panel-h", val);
+}
+/** Keeps a window's --phone-panel-h what the phone's panels are left at, till let go. */
+export function sizedAsPanel(el: HTMLElement): () => void {
+  panelWins.add(el);
+  el.style.setProperty("--phone-panel-h", panelH);
+  return () => void panelWins.delete(el);
+}
+
+/** Syncs a committed phone panel height ratio (0 = default 65dvh) across Sheet and the windows.
+ *  behind: let go of a window, over the sheet: the sheet is drawn again once the window has been
+ *  painted where it stays. */
+export function commitPhonePanelHeight(ratio: number, behind = false) {
+  setPanelH(ratio ? `max(50dvh, ${ratio * 100}dvh)` : FIRST.half);
+  const tell = () => told.get("phone")?.forEach((f) => f(ratio));
+  if (behind) painted(tell);
+  else tell();
   keep(KEPT + "phone", ratio ? String(ratio) : null);
-  if (typeof document !== "undefined") {
-    const val = ratio ? `max(50dvh, ${ratio * 100}dvh)` : FIRST.half;
-    document.documentElement.style.setProperty("--phone-panel-h", val);
-  }
 }
 
 /** Shared top ceiling (px) for every draggable mobile bottom panel (.phone-sheet and .win). */
@@ -412,7 +429,7 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
       },
       onCommit: (g, wasMaxed) => {
         if (wasMaxed) setPhonePanelMaximized(false);
-        commitPhonePanelHeight(g);
+        commitPhonePanelHeight(g, true);
       },
       canDismiss: () => !!closeRef.current,
       onDismiss: (_x, node, topOffset) => {
@@ -805,7 +822,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   const height = size === "full" || maximized ? FIRST.full : name === "phone" ? left : raised ? `max(${FIRST.tall}, ${left ?? "0px"})` : left;
   useLayoutEffect(() => {
     if (name !== "phone" || typeof document === "undefined") return;
-    document.documentElement.style.setProperty("--phone-panel-h", left ?? FIRST.half);
+    setPanelH(left ?? FIRST.half);
   }, [name, left]);
   const fixed = size !== "fit" || grown > 0 || maximized;
   return (

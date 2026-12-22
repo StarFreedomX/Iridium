@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { namePoolQ } from "../src/namepoolopen";
 import { queryClient } from "../src/api/client";
 import type { Me, Need } from "../src/api/types.gen";
-import { closeWindows, FileWindow, openWindows } from "../src/file-window";
+import { closeWindows, FileWindow, openWindows, useDockFold } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { Home } from "../src/home/home";
@@ -629,6 +629,52 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(closedWin).toBe(2);
   });
 
+  test("over what uses its window's foot the dock is folded to its round key, which spreads and folds it; over a list it shuts (kumo, 2026-12-23)", () => {
+    stubMedia({ phone: true });
+    let shut = 0;
+    let setFile!: (on: boolean) => void;
+    const Body = () => {
+      const [file, set] = useState(true);
+      setFile = set;
+      useDockFold(file);
+      return <Dialog.Title>文件</Dialog.Title>;
+    };
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) shut++; }}>
+            <FileWindow>
+              <Body />
+            </FileWindow>
+          </Dialog.Root>
+          <MobileCapsule under={{ name: "home" }} onConfirm={() => {}} />
+        </>
+      );
+    }
+    draw(<Harness />);
+    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    const round = () => cap.querySelector<HTMLButtonElement>("[data-dock-key]")!;
+    const keys = cap.querySelector<HTMLElement>(".dock-keys")!;
+    // Its height on the window itself, not the page's root.
+    expect(openWindows()[0]!.popup!.style.getPropertyValue("--phone-panel-h")).toContain("dvh");
+    expect(cap.dataset.fold).toBe("shut");
+    expect(round().getAttribute("aria-label")).toBe(t("nav.dockOut"));
+    expect(keys.hasAttribute("inert")).toBe(true);
+    act(() => round().click());
+    expect(cap.dataset.fold).toBe("out");
+    expect(keys.hasAttribute("inert")).toBe(false);
+    act(() => round().click());
+    expect(cap.dataset.fold).toBe("shut");
+    expect(shut).toBe(0);
+    // Back to the list: spread, its round key shuts the window.
+    act(() => setFile(false));
+    expect(cap.dataset.fold).toBeUndefined();
+    expect(round().dataset.dockKey).toBe("shut");
+    act(() => round().click());
+    expect(shut).toBe(1);
+  });
+
   test("on a computer, two fingers pushed up or pulled down over the dock while the sheet is out do what a finger's swipe does; not the gesture that brought it out (kumo #277)", () => {
     stubMedia({ phone: true });
     let t = 200_000;
@@ -796,11 +842,10 @@ describe("MobileCapsule States A, B, and C", () => {
       expect(popup.style.getPropertyValue("transition")).toBe("");
       expect(order[0]).toBe("flushWithTransitionNone");
       expect(order[1]).toBe("removeTransition:transform=none:sizing=false");
-      expect(document.documentElement.style.getPropertyValue("--phone-panel-h")).toContain("dvh");
+      expect(localStorage.getItem("sheetH.phone")).not.toBeNull();
     } finally {
       rafSpy.mockRestore();
       removeSpy.mockRestore();
-      document.documentElement.style.removeProperty("--phone-panel-h");
       localStorage.removeItem("sheetH.phone");
     }
   });

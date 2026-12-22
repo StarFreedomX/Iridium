@@ -11,7 +11,7 @@ import { api } from "../api/client";
 import { Copyable } from "./copyable";
 import { InQuote } from "./inquote";
 import type { FileRef } from "../api/types.gen";
-import { FileWindow } from "../file-window";
+import { FileWindow, useDockFold } from "../file-window";
 import { t } from "../i18n";
 import { cn, IconKey, MonitorCodeIcon, Spinner, Tip, useMedia } from "../ui";
 import { openInlineWebPage, StageHost } from "./channel/stagestate";
@@ -270,6 +270,8 @@ export function Zoom({ full, name, copy = true, children }: { full: string; name
   );
 }
 
+const DockFold = () => (useDockFold(), null);
+
 /** A file's preview key (previewKind): children inside, pressed it shows the file over the page,
  *  its download key beside; on touch/coarse devices a PDF opens in a tab of its own. view: the
  *  file served inline, href: to download. */
@@ -315,7 +317,8 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
             </a>
           </Tip>
         </div>
-        <div className={cn("no-bar min-h-0 flex-1", kind === "pdf" ? "overflow-hidden" : "overflow-auto overscroll-contain")}>
+        {kind !== "video" && kind !== "audio" && <DockFold />}
+        <div className={cn("no-bar min-h-0 flex-1", kind === "pdf" ? "win-reach overflow-hidden" : "overflow-auto overscroll-contain", kind !== "pdf" && kind !== "video" && kind !== "audio" && "win-reach win-foot")}>
           <Suspense fallback={<Spinner className="h-full min-h-40" />}>
             <PreviewBody url={previewURL(view, kind)} name={name} kind={kind} />
           </Suspense>

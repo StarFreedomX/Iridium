@@ -661,7 +661,7 @@ export function SettingsView({
         <div
           className={cn(
             "no-bar flex min-h-0 flex-1 flex-col",
-            fullHeight ? "overflow-hidden" : "overflow-y-auto",
+            fullHeight ? "overflow-x-clip" : "win-reach win-foot overflow-y-auto",
             !fullBleed && (wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6"),
           )}
         >
@@ -756,7 +756,7 @@ export function SettingsView({
               <BookOpen size={16} strokeWidth={1.75} />
             </IconKey>
           </div>
-          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
+          <div className="win-reach win-foot no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
         </div>
       ) : (
         <div ref={waveTint} data-tint-surface="" data-settings-mobile="" className="flex min-h-0 flex-1 flex-col bg-paper">

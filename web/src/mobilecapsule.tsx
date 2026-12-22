@@ -56,6 +56,13 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   const topOpen = phone ? [...wins].reverse().find((w) => w.popup && w.host && !w.closing) : undefined;
   const hostWin = topOpen ?? (phone ? [...wins].reverse().find((w) => w.host) : undefined);
   const onHome = under.name === "home";
+  // Over what uses its window's foot (a terminal, a file: useDockFold), the dock is folded to its
+  // round key, which spreads it and folds it again; folded anew each time one is opened.
+  const topId = topOpen?.id;
+  const [spread, setSpread] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    if (topId !== undefined) setSpread(undefined);
+  }, [topId]);
 
   // Hold wantOpen across direct dock-to-dock overlay swaps (Sheet <-> Usage <-> Terminal <-> Files)
   // so the dock never dips into data-ending-style or blinks across portal handoffs.
@@ -297,6 +304,10 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   const inWindow = !!hostWin?.host;
   if (!phone || !presence.shown || !portalTarget) return null;
 
+  const over = topOpen ?? (sheetOpen ? undefined : hostWin);
+  const foldable = !!over?.fold;
+  const folded = foldable && spread !== over.id;
+
   const closeTop = () => winRef.current?.close();
   const returnToList = (fallbackClose: () => void) => {
     if (!onSheet) {
@@ -323,7 +334,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
               : null;
 
   const dock = (
-    <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
+    <div key="dock" data-capsule-state="idle" className="relative flex min-w-0 flex-1 items-stretch overflow-hidden rounded-[inherit]">
       <MobileDockBar
         active={activeDock}
         quota={sums?.quota}
@@ -398,6 +409,8 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
             : undefined
         }
         onSettingsAhead={dockExtras?.onSettingsAhead}
+        folded={folded}
+        onFold={foldable ? () => setSpread(folded ? over.id : undefined) : undefined}
         onShut={() => {
           // All of what is out, a window and the sheet under it: back to the chat or the home page.
           const prev = openWindows();
@@ -464,7 +477,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
 
   const searchBar =
     sheetOpen && !topOpen && dockExtras?.searching && dockExtras.searchState ? (
-      <div key="search" data-capsule-state="search" data-dock-search="" className="flex min-w-0 flex-1 items-center gap-0.5 px-2 py-1">
+      <div key="search" data-capsule-state="search" data-dock-search="" className="relative flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden rounded-[inherit] px-2 py-1">
         <IconKey label={t("nav.back")} onClick={dockExtras.searchState.onBack}>
           <ArrowLeft size={17} />
         </IconKey>
@@ -498,14 +511,16 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
       {...presence.attrs}
       data-mobile-capsule=""
       data-dock-steady={steady ? "" : undefined}
+      data-fold={foldable ? (folded ? "shut" : "out") : undefined}
       inert={!wantOpen || undefined}
       onPointerDown={onPointerDown}
       onWheel={onWheel}
       className={cn(
-        "mobile-capsule float fixed flex items-stretch overflow-hidden bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
+        "mobile-capsule fixed flex items-stretch text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]",
         inWindow ? "z-55" : "z-45",
       )}
     >
+      <span aria-hidden className="dock-ground float" />
       {searchBar ?? dock}
     </div>,
     portalTarget,
