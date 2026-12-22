@@ -261,6 +261,7 @@ func (s *Store) DropArchive(agent string, ids map[string]int64, heldPrefix strin
 	if len(ids) == 0 {
 		return errors.New("missing archive")
 	}
+	defer s.shownChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		for id, at := range ids {
 			var marked int

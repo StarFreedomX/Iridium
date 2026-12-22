@@ -639,6 +639,7 @@ func (s *Store) MoveAgent(old, next string) error {
 // (server openPending).
 func (s *Store) RenameSession(old, next string) (map[string]int64, error) {
 	defer s.facesChanged()
+	defer s.shownChanged()
 	if old == next {
 		return nil, nil
 	}

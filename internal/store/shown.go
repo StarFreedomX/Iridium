@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"strconv"
+	"sync"
+	"sync/atomic"
 )
 
 // The shown marker (the user's decision, 2026-11-05): a session is in the list only while it
@@ -53,8 +55,45 @@ func (v Visibility) Shown(agent, session string) bool {
 	return ok && r.Shown
 }
 
-// Visibility reads every marker.
+// shownCache is Visibility as last read, and the count of changes it was read at (as faceCache):
+// every session's state asks for its own marker, a list or a page's stream for a thousand of them.
+type shownCache struct {
+	mu   sync.Mutex
+	gen  atomic.Uint64
+	read atomic.Pointer[shownAt]
+}
+
+type shownAt struct {
+	gen uint64
+	v   Visibility
+}
+
+// shownChanged: a marker was written; Visibility reads them again. After the write: a read begun
+// before it is never kept as the one after it.
+func (s *Store) shownChanged() { s.shown.gen.Add(1) }
+
+// Visibility is every marker as they are now: read once, kept till one changes (shownChanged).
+// It is not to be changed.
 func (s *Store) Visibility() (Visibility, error) {
+	c := &s.shown
+	if r := c.read.Load(); r != nil && r.gen == c.gen.Load() {
+		return r.v, nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	gen := c.gen.Load()
+	if r := c.read.Load(); r != nil && r.gen == gen {
+		return r.v, nil
+	}
+	v, err := s.readVisibility()
+	if err != nil {
+		return nil, err
+	}
+	c.read.Store(&shownAt{gen, v})
+	return v, nil
+}
+
+func (s *Store) readVisibility() (Visibility, error) {
 	rows, err := s.db.Query(`SELECT agent, session, shown, size, quiet_until, at FROM shown`)
 	if err != nil {
 		return nil, err
@@ -74,13 +113,12 @@ func (s *Store) Visibility() (Visibility, error) {
 
 // ShownRow is the marker of agent's session; ok false if it has none.
 func (s *Store) ShownRow(agent, session string) (Shown, bool, error) {
-	var r Shown
-	err := s.db.QueryRow(`SELECT shown, size, quiet_until, at FROM shown WHERE session = ? AND agent = ?`, session, agent).
-		Scan(&r.Shown, &r.Size, &r.QuietUntil, &r.At)
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, false, nil
+	v, err := s.Visibility()
+	if err != nil {
+		return Shown{}, false, err
 	}
-	return r, err == nil, err
+	r, ok := v.Row(agent, session)
+	return r, ok, nil
 }
 
 // Show sets the marker of agent's session; changed: it was not shown.
@@ -93,6 +131,7 @@ type ShowKey struct{ Agent, Session string }
 
 // ShowAll restores a tree and clears names that are now taken in one write.
 func (s *Store) ShowAll(keys []ShowKey) (bool, error) {
+	defer s.shownChanged()
 	var changed bool
 	err := s.clearingNames(func(tx *nameTx) error {
 		for _, key := range keys {
@@ -132,6 +171,7 @@ func (s *Store) HideAll(items []HideItem) error {
 	if len(items) == 0 {
 		return nil
 	}
+	defer s.shownChanged()
 	at := now()
 	return s.Tx(func(tx *sql.Tx) error {
 		stmt, err := tx.Prepare(`INSERT INTO shown (agent, session, shown, size, quiet_until, at) VALUES (?, ?, 0, ?, ?, ?)

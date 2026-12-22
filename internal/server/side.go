@@ -156,7 +156,7 @@ type sideInput struct {
 }
 
 func (s *Server) sideInput() sideInput {
-	in := sideInput{nodeName: s.ownName(), list: s.oneNeedsFor(s.m.Listed()), faces: s.facesNow(), ws: map[int64]string{}}
+	in := sideInput{nodeName: s.ownName(), list: s.oneNeedsFor(s.m.Listed()), faces: s.facesSaid(), ws: map[int64]string{}}
 	in.byID = mapOf(in.list)
 	if s.far != nil {
 		in.far = s.far.FarStates()

@@ -65,6 +65,23 @@ func (s *Server) facesOnList(l []api.Session) {
 	}
 }
 
+// facesSaid is the state "faces" as last told the pages; worked out once where none is yet (as
+// the daemon starts, the pages' streams come back at once and each asks for it).
+func (s *Server) facesSaid() map[string]string {
+	var m map[string]string
+	if json.Unmarshal(s.hub.Get(facesKey), &m) == nil && m != nil {
+		return m
+	}
+	s.facesSetMu.Lock()
+	defer s.facesSetMu.Unlock()
+	if json.Unmarshal(s.hub.Get(facesKey), &m) == nil && m != nil {
+		return m
+	}
+	m = s.facesNow()
+	s.hub.Set(facesKey, m)
+	return m
+}
+
 // facesNow is the state "faces" as it is now: every hosted session or channel in the list, plus
 // every local agent member of any channel (which may not have entered the throttled list yet).
 func (s *Server) facesNow() map[string]string {
@@ -118,13 +135,19 @@ func (s *Server) facesFor(c caller, v []byte) []byte {
 	if json.Unmarshal(v, &m) != nil {
 		return v
 	}
+	// Where each is as the list says it, one not in it as asked: never its whole state, made for
+	// every one of them for every stream.
+	rows := mapOf(s.m.Listed())
 	seen := map[string]bool{}
 	for k := range m {
 		id := strings.TrimPrefix(k, "c:")
 		ok, known := seen[id]
 		if !known {
-			st, err := s.ss.State(id)
-			ok = err == nil && s.seenBy(c, st.Session)
+			row, is := rows[id]
+			if !is {
+				row, is = s.ss.Where(id)
+			}
+			ok = is && s.seenBy(c, row)
 			seen[id] = ok
 		}
 		if !ok {

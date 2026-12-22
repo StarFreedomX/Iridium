@@ -93,6 +93,15 @@ func TestFacesKeptForGood(t *testing.T) {
 	if got := string(l.s.streamFilter(u1)(facesKey, l.s.hub.Get(facesKey))); got != "{}" {
 		t.Errorf("a login that sees nothing: %s", got)
 	}
+	// One in a channel sees its face alone, though another was made since the list was built.
+	u2 := l.addGuest("u2")
+	l.nameLogin(a, u2)
+	c := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	var mine map[string]string
+	_ = json.Unmarshal(l.s.facesFor(caller{Identity: l.s.webWho(u2, "")}, []byte(`{"`+a+`":"1","c:`+a+`":"1","`+c+`":"2","c:`+c+`":"2"}`)), &mine)
+	if len(mine) != 2 || mine[a] != "1" || mine["c:"+a] != "1" {
+		t.Errorf("a login in one channel sees the faces %v", mine)
+	}
 	if got := string(l.s.streamFilter(caller{Identity: localIdentity})(facesKey, l.s.hub.Get(facesKey))); got == "{}" {
 		t.Errorf("the host sees no faces")
 	}
