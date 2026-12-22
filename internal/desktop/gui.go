@@ -142,6 +142,21 @@ func gui(o Options) int {
 		u.quitting = false
 		u.mu.Unlock()
 	})
+	// MyGo does not remove tray icons itself on quit. Without NIM_DELETE the shell keeps a
+	// ghost icon until the pointer passes over it, so repeated launches fill the tray.
+	// Close and Relaunch both pass through OnWillQuit, before the event loop stops.
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		u.mu.Lock()
+		t := u.tray
+		u.tray = nil
+		u.mu.Unlock()
+		if t != nil {
+			t.Destroy()
+		}
+		trayFly.Lock()
+		trayFly.win = nil
+		trayFly.Unlock()
+	})
 	offNetwork := mygo.Network.OnChanged(func(status mygo.NetworkStatus) {
 		if status.Online {
 			go u.wakePanes("")
