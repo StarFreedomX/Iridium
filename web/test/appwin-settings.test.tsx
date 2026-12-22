@@ -1,6 +1,5 @@
-// Phase 2: All desktop App Settings live in local mygo://localhost (#console + #prefs);
-// server web SettingsWindow (manage.tsx) strips all injected desktop settings and shows the
-// download page only in regular browsers (!appState).
+// Desktop settings live in the local console. The server page offers downloads in browsers
+// and an upgrade path to desktop clients that still send the old settings request.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -13,7 +12,7 @@ import type { ConsoleState } from "../src/appwin/console";
 import { HomeRoot } from "../src/appwin/main";
 import { setLang, t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
-import { go } from "../src/route";
+import { go, route, useRoute } from "../src/route";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -131,18 +130,21 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
   test("local #console opens per-server detail via focusServer and dispatches server actions", async () => {
     const calls: string[] = [];
     (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = {
-      invoke: (m) => calls.push(m),
+      invoke: (m) => {
+        calls.push(m);
+        if (m === "ir:hello") {
+          tell({ view: "console", console: sampleConsoleState(), focusServer: "https://beta.example" });
+        }
+      },
     };
-    window.location.hash = "#console";
+    window.history.replaceState(null, "", "#add");
 
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
     await act(async () => root.render(<HomeRoot />));
-    await act(async () => {
-      tell({ view: "console", console: sampleConsoleState(), focusServer: "https://beta.example" });
-    });
 
+    expect(window.location.hash).toBe("#console");
     // Console header & capsule rendered
     expect(host.textContent).toContain("workstation");
     expect(host.textContent).toContain("终端与文件");
@@ -172,7 +174,8 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     expect(calls).toContain('ir:set:{"url":"https://beta.example","all":true}');
 
     // Clicking the peer chevron trigger closes the open popover instead of reopening it.
-    const peerChevron = host.querySelector<HTMLButtonElement>('button[aria-label="服务器详情"]')!;
+    const peerButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="服务器详情"]')!;
+    const peerChevron = peerButton();
     expect(peerChevron).toBeTruthy();
     expect(peerChevron.getAttribute("aria-expanded")).toBe("true");
     await act(async () => {
@@ -181,12 +184,20 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     });
     expect(peerChevron.getAttribute("aria-expanded")).toBe("false");
 
+    // A consumed focus request must not reopen the dismissed detail when the console remounts.
+    const prefs = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("应用偏好"))!;
+    await act(async () => prefs.click());
+    const back = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("本机控制台"))!;
+    await act(async () => back.click());
+    const returnedPeer = peerButton();
+    expect(returnedPeer.getAttribute("aria-expanded")).toBe("false");
+
     // Reopen peer detail, then verify two-step server removal
     await act(async () => {
-      peerChevron.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      peerChevron.click();
+      returnedPeer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+      returnedPeer.click();
     });
-    expect(peerChevron.getAttribute("aria-expanded")).toBe("true");
+    expect(returnedPeer.getAttribute("aria-expanded")).toBe("true");
     const rmBtn = Array.from(document.body.querySelectorAll("button")).find((b) =>
       b.textContent?.includes("移除服务器"),
     )!;
@@ -240,6 +251,11 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     expect(prefsBtn).toBeTruthy();
     await act(async () => prefsBtn.click());
 
+    expect(window.location.hash).toBe("#prefs");
+    await act(async () => root.render(<HomeRoot key="reload" />));
+    expect(calls.at(-1)).toBe("ir:console:hello");
+    await act(async () => tell({ console: sampleConsoleState() }));
+
     // Three flat sections in #prefs
     expect(host.textContent).toContain("外观与窗口栏");
     expect(host.textContent).toContain("系统栏、勿扰与更新");
@@ -279,6 +295,7 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     // Back button returns 0ms to #console
     const backBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("本机控制台"))!;
     await act(async () => backBtn.click());
+    expect(window.location.hash).toBe("#console");
     expect(host.textContent).toContain("终端与文件");
 
     await act(async () => root.unmount());
@@ -377,6 +394,51 @@ describe("local #console + #prefs & web Settings desktop injection removal", () 
     await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:ir"]')!.click());
     expect(host.textContent).not.toContain(t("app.localServer"));
 
+    await act(async () => root.unmount());
+  });
+
+  test("legacy desktop settings opens the upgrade page and uses the desktop updater", async () => {
+    const invoke = vi.fn();
+    Object.assign(window, { _wails: { invoke } });
+    const app = { app: "ir-app", version: "b.76cfc7b", os: "windows", servers: [], update: "" };
+    const press = () => tell({ openSettings: { tab: "app", toggle: true } });
+    function Settings() {
+      const r = useRoute();
+      return r.name === "settings" ? (
+        <SettingsWindow fullPage tab={r.tab} theme="light" setTheme={() => {}} onClose={() => {}} />
+      ) : null;
+    }
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      tell({ ...app, updateError: "context deadline exceeded" });
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <Settings />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      );
+    });
+    await act(async () => press());
+    expect(host.textContent).toContain(app.version);
+    expect(host.textContent).toContain("context deadline exceeded");
+    expect(host.textContent).toContain(`irm ${INSTALL_PS1} | iex`);
+    expect(host.querySelector('[data-flip="settings:app"]')).toBeNull();
+    const button = (label: string) => Array.from(host.querySelectorAll("button")).find((b) => b.textContent === label)!;
+    await act(async () => button(t("app.check")).click());
+    expect(invoke).toHaveBeenLastCalledWith("ir:update");
+    await act(async () => tell({ ...app, updatePct: 37 }));
+    expect(host.textContent).toContain(t("app.downloadingPct", { n: 37 }));
+
+    await act(async () => tell({ ...app, update: "b.219b88d" }));
+    await act(async () => button(t("app.restartTo", { v: "b.219b88d" })).click());
+    expect(invoke).toHaveBeenLastCalledWith("ir:update:restart");
+    await act(async () => press());
+    expect(route().name).toBe("home");
+    expect(host.textContent).toBe("");
     await act(async () => root.unmount());
   });
 });

@@ -7,7 +7,7 @@ import { aheadDone } from "./chats";
 import { seek } from "./chat/channel/seek";
 import { funOn, setFun } from "./fun";
 import { langNow, setLang, t } from "./i18n";
-import { openChat, openHome, openSettings, type SettingsTab } from "./route";
+import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
 import { isTint, setTint, tintNow } from "./tint";
 import { frameNow, setFrame } from "./frame";
 import { railTintNow, setRailTint } from "./railtint";
@@ -84,6 +84,11 @@ export type PreapproveGrantReq = {
 };
 
 let state: AppState | null = null;
+// Only pre-console clients request this tab. A WebView keeps the same client for its lifetime.
+// Set this before openSettings so the route change renders the upgrade page. A URL alone
+// must not label a current client as outdated.
+let legacySettings = false;
+export const needsAppUpgrade = () => legacySettings;
 const told = new Set<() => void>();
 const bridge = () => (window as unknown as { _wails?: Bridge })._wails;
 const appCall = () => (window as unknown as { _irAppCall?: IrAppCall })._irAppCall;
@@ -181,17 +186,19 @@ window.addEventListener("ir-app", (e) => {
     look?: Look;
     goto?: string;
     seq?: number;
-    openSettings?: { tab?: string };
+    openSettings?: { tab?: string; toggle?: boolean };
     goHome?: boolean;
     shortcuts?: AppShortcuts;
   };
   if (d.download) return showDownload(d.download);
   if (d.goHome) return openHome();
-  // Desktop may still route server-side tabs (e.g. Hub requests row -> "requests") to this server's
-  // web Settings. Desktop App Settings itself now lives exclusively in local mygo://localhost (#console / #prefs).
-  if (d.openSettings && typeof d.openSettings === "object" && typeof d.openSettings.tab === "string" && d.openSettings.tab !== "app") {
-    openSettings(d.openSettings.tab as SettingsTab);
-    return;
+  if (typeof d.openSettings?.tab === "string") {
+    if (d.openSettings.tab === "app") {
+      const current = route();
+      if (d.openSettings.toggle && current.name === "settings" && current.tab === "app") return openHome();
+      legacySettings = true;
+    }
+    return openSettings(d.openSettings.tab as SettingsTab);
   }
   if (!d.app && d.shortcuts) {
     if (state) {
