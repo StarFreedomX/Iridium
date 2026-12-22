@@ -163,7 +163,7 @@ func TestShellNoStdinEOFAndOrphanSweep(t *testing.T) {
 		t.Fatalf("RunLine(head) = %q %+v", out, end)
 	}
 
-	// 2. An orphaned running sh-* holder left behind by a prior daemon must be stopped and cleaned up by sweepShellDirs.
+	// 2. An orphaned running sh-* holder left behind by a prior daemon goes on for shellLeft, then sweepShellDirs stops it and removes its directory.
 	orphanRun := "sh-deadbeef0123"
 	orphanUnit := r.m.o.UnitPrefix + orphanRun
 	orphanDir := r.m.HoldDir(orphanUnit)
@@ -190,6 +190,14 @@ func TestShellNoStdinEOFAndOrphanSweep(t *testing.T) {
 	})
 	waitFor(t, "orphan holder alive", func() bool { return hold.Alive(orphanDir) })
 
+	r.m.sweepShellDirs()
+	if !hold.Alive(orphanDir) {
+		t.Fatal("a command still running was stopped by the daemon's start")
+	}
+	long := time.Now().Add(-shellLeft - time.Minute)
+	if err := os.Chtimes(filepath.Join(orphanDir, hold.FileSpec), long, long); err != nil {
+		t.Fatal(err)
+	}
 	r.m.sweepShellDirs()
 	waitFor(t, "orphan sh-* stopped and directory removed", func() bool {
 		_, err := os.Stat(filepath.Join(orphanDir, hold.FileSpec))

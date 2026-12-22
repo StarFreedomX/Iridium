@@ -87,6 +87,8 @@ rm -r ~/.local/opt/iridium ~/.local/bin/ir ~/.config/systemd/user/iridium.servic
 
 配置和状态目录留着，要彻底删再手动删 `~/.config/iridium` 和 `~/.local/state/iridium`。agent 自己的对话记录不动。
 
+每个会话的 agent 有自己的临时目录（`TMPDIR`）：状态目录下的 `t/<8 位>`，停止再启动仍是同一个，停止满 3 天或会话删除后清掉。说过的每句话是谁发的（`inputs`）不按时间清理；更新或重启时还在跑的 `ir sh` 命令继续跑完，超过 24 小时才停。
+
 ## macOS
 
 同一个二进制（`iridium-darwin-arm64.tar.gz`，Intel 用 `-amd64`），位置同上，只是服务换成 launchd：

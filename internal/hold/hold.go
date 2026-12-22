@@ -28,16 +28,15 @@ import (
 
 // Files of a hold directory.
 const (
-	FileSpec   = "spec.json" // what to run, written by the daemon before the holder starts (0600)
-	FileIn     = "in"        // named pipe: lines for the agent's stdin (on Windows a pipe of its own, pipeName)
-	FileInLog  = "in.log"    // each line written to stdin, after the size of out.log at the time and a space
-	FileOutLog = "out.log"   // the agent's stdout, byte for byte; appended to by every agent process
-	FileErrLog = "err.log"   // the agent's stderr, and the holder's own complaints
+	FileSpec      = "spec.json"  // what to run, written by the daemon before the holder starts (0600)
+	FileIn        = "in"         // named pipe: lines for the agent's stdin (on Windows a pipe of its own, pipeName)
+	FileInLog     = "in.log"     // each line written to stdin, after the size of out.log at the time and a space
+	FileOutLog    = "out.log"    // the agent's stdout, byte for byte; appended to by every agent process
+	FileErrLog    = "err.log"    // the agent's stderr, and the holder's own complaints
 	FileExit      = "exit"       // one JSON line: how the agent (or the holder) ended
 	FilePID       = "pid"        // the agent's pid, once it runs
 	FileHolderPID = "holder.pid" // the holder supervisor's own pid, while it holds FileLock
 	FileLock      = "lock"       // flocked while a holder runs here
-	DirTmp        = "tmp"        // private per-holder TMPDIR, removed on holder exit
 )
 
 // Spec is what the holder runs. Env is the agent's whole environment: none of the holder's own
@@ -60,6 +59,9 @@ type Spec struct {
 	// NoStdin binds the child's stdin to /dev/null and skips opening the input pipe
 	// (for one-shot shell commands that expect immediate EOF on stdin).
 	NoStdin bool `json:"noStdin,omitempty"`
+	// Tmp is the child's TMPDIR, made where it is not ("" the environment's own). It stays past the
+	// child's end, for the next one: whoever gave it removes it.
+	Tmp string `json:"tmp,omitempty"`
 }
 
 // DefaultStopGrace leaves Claude time to finish its transcript after stdin closes (Rhodium §6.2).
@@ -190,17 +192,18 @@ func Run(dir string) int {
 	if err != nil {
 		return cannot("cannot start %s: %v", spec.Argv[0], err)
 	}
-	tmpDir := filepath.Join(dir, DirTmp)
-	_ = os.RemoveAll(tmpDir)
-	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		return cannot("creating private tmp: %v", err)
+	env := spec.Env
+	if spec.Tmp != "" {
+		if err := os.MkdirAll(spec.Tmp, 0o700); err != nil {
+			return cannot("making its TMPDIR: %v", err)
+		}
+		env = withTmp(env, spec.Tmp)
 	}
-	defer os.RemoveAll(tmpDir)
 
 	// Stdout and stderr are the files themselves: byte for byte, nothing to drain, and an agent
 	// that writes while no one reads (pi) never stalls.
 	cmd := &exec.Cmd{
-		Path: path, Args: spec.Argv, Env: withPrivateTmp(spec.Env, tmpDir), Dir: spec.Cwd,
+		Path: path, Args: spec.Argv, Env: env, Dir: spec.Cwd,
 		Stdout: stdoutW, Stderr: stderrW,
 		SysProcAttr: groupAttr(spec.Argv),
 	}
@@ -248,7 +251,6 @@ func Run(dir string) int {
 	for {
 		select {
 		case <-done:
-			_ = os.RemoveAll(tmpDir)
 			if err := writeExit(dir, exitOf(cmd.ProcessState), true); err != nil {
 				logf("writing the exit file: %v", err)
 				return 1
@@ -419,7 +421,8 @@ func writeFile(path string, data []byte) error {
 
 func ptr[T any](v T) *T { return &v }
 
-func withPrivateTmp(env []string, tmpDir string) []string {
+// withTmp is env with tmpDir as its temporary directory.
+func withTmp(env []string, tmpDir string) []string {
 	out := make([]string, 0, len(env)+3)
 	for _, kv := range env {
 		k, _, ok := strings.Cut(kv, "=")

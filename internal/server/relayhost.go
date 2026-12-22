@@ -91,10 +91,11 @@ func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) {
 	if o, ok := h.s.saidOrigin(id); ok {
 		return o, true
 	}
-	if o, ok := h.s.selfBegun(id); ok {
-		return o, true
+	o, ok := h.s.selfBegun(id)
+	if ok || o.Host() {
+		return o, true // no opener recorded: the host, as before openers were (kumo #80)
 	}
-	return h.s.noOne(), true
+	return h.s.noOne(), true // its opener's app is gone
 }
 func (h relayHost) OriginOfInput(id, input, turn string) (gate.Identity, bool) {
 	if turn != "" {

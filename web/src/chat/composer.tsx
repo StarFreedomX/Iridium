@@ -16,7 +16,7 @@ import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
 import { SeasonalBackdrop } from "../frost";
-import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, type LucideIcon } from "lucide-react";
+import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
@@ -33,7 +33,9 @@ import { stopTurn } from "./live";
 import { getCarried, useList } from "../store";
 import { foldersQ, useHome, useMachines, useHostAccess, useWorkspaces } from "../data";
 import { nodeRowOf } from "../noderows";
-import { ago, agentName, cn, fine, IconKey, keep, kept, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useMinute } from "../ui";
+import { ago, agentName, cn, fine, IconKey, keep, kept, own, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useEver, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal } from "../ui";
+import { MenuItems } from "../sidebar";
+import { Menu } from "@base-ui/react/menu";
 import { MentionMarks, mentionOf, PlaceIcon, ProcHandoverCard, SessionFace } from "./mention";
 import { atWord, procLink, type ProcRefItem } from "./refs";
 import { boxAt, boxed, edited, outOf, wordsAt, type Name } from "./boxed";
@@ -759,14 +761,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             const part = a.ref ? 1 : a.file.size ? a.sent / a.file.size : 0;
             const going = !a.ref && !a.error;
             return (
-              <li
-                key={a.key}
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  remove(a.key);
-                }}
-                className="g-pop relative shrink-0 pt-0.5"
-              >
+              <AttachmentItem key={a.key} remove={() => remove(a.key)}>
                 <span data-marked={a.key === picked || undefined} className={cn("relative block overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)] outline-offset-1 transition-[outline-color] duration-(--dur-2)", a.key === picked ? "outline-2 outline-ink outline-solid" : "outline-2 outline-transparent outline-solid")}>
                   {a.url ? (
                     <Zoom full={a.url} name={a.file.name}>
@@ -812,7 +807,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                     </button>
                   </Tip>
                 )}
-              </li>
+              </AttachmentItem>
             );
           })}
         </ul>
@@ -1161,5 +1156,36 @@ function Ring({ part }: { part: number }) {
       <circle cx="12" cy="12" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.5" />
       <circle cx="12" cy="12" r={r} fill="none" stroke="var(--ink)" strokeWidth="2.5" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.04, part))} transform="rotate(-90 12 12)" className="transition-[stroke-dashoffset] duration-(--dur-2) ease-(--ease-out)" />
     </svg>
+  );
+}
+
+/** One attachment in the row: its menu, a right click or a long press away, takes it off (a
+ *  picture's own press opens it). */
+function AttachmentItem({ remove, children }: { remove: () => void; children: ReactNode }) {
+  const [at, setAt] = useMenuAt();
+  const lp = useLongPress(setAt, { suppressTouchClick: true });
+  const anchor = usePointAnchor(at);
+  const ever = useEver(at !== null);
+  return (
+    <li
+      {...lp}
+      onContextMenu={(e) => {
+        if (lp.onContextMenu(e) || !own(e)) return;
+        e.preventDefault();
+        setAt({ x: e.clientX, y: e.clientY });
+      }}
+      className="g-pop relative shrink-0 pt-0.5 select-none [-webkit-touch-callout:none]"
+    >
+      {children}
+      {ever && (
+        <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
+          <MenuPortal>
+            <Menu.Positioner anchor={anchor} side="top" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+              <MenuItems items={[{ icon: <Trash2 size={15} />, label: t("composer.remove"), run: remove }]} />
+            </Menu.Positioner>
+          </MenuPortal>
+        </Menu.Root>
+      )}
+    </li>
   );
 }

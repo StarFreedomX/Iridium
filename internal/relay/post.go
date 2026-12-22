@@ -659,7 +659,7 @@ func (r *Relay) passOnWith(m channel.Message, sender string, overrideOrigin *gat
 	r.notePassedOn(sender, m.Channel)
 	from := session.From(api.SystemID, "@"+by[sender].Shown())
 	// A resumed handoff runs under the caller who chose Continue; an automatic handoff continues
-	// under the sender turn's recorded origin, never escalating to HostIdentity when unknown.
+	// under the sender turn's origin (the host falls back where none is recorded: SaidOrigin).
 	var o gate.Identity
 	if overrideOrigin != nil {
 		o = *overrideOrigin

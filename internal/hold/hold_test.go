@@ -477,22 +477,21 @@ func TestNoStdinAndHolderPID(t *testing.T) {
 	}
 }
 
-func TestPrivateTmpDirCleanedOnExit(t *testing.T) {
-	dir := t.TempDir()
-	cmd, in := startDirect(t, dir, spec("echo"))
+// A session's TMPDIR outlives its process: an agent stopped and resumed finds its files there.
+func TestTmpIsTheSpecsAndStays(t *testing.T) {
+	dir, tmp := t.TempDir(), filepath.Join(t.TempDir(), "t")
+	sp := spec("echo")
+	sp.Tmp = tmp
+	cmd, in := startDirect(t, dir, sp)
 	if err := in.WriteLine([]byte("tmpdir")); err != nil {
 		t.Fatal(err)
 	}
-	wantTmp := filepath.Join(dir, hold.DirTmp)
 	tail := hold.NewTail(filepath.Join(dir, hold.FileOutLog), 0, 0)
 	defer tail.Close()
 	waitFor(t, "child TMPDIR report", func() bool {
 		lines, _ := tail.Read()
-		return len(lines) > 0 && string(lines[0].Data) == wantTmp
+		return len(lines) > 0 && string(lines[0].Data) == tmp
 	})
-	if _, err := os.Stat(filepath.Join(wantTmp, "scratch.tmp")); err != nil {
-		t.Fatalf("expected scratch file inside private TMPDIR while running: %v", err)
-	}
 	if err := in.WriteLine([]byte("exit 0")); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +499,7 @@ func TestPrivateTmpDirCleanedOnExit(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(wantTmp); !os.IsNotExist(err) {
-		t.Fatalf("private TMPDIR %s was not removed on holder exit: %v", wantTmp, err)
+	if _, err := os.Stat(filepath.Join(tmp, "scratch.tmp")); err != nil {
+		t.Fatalf("its file went with its process: %v", err)
 	}
 }
