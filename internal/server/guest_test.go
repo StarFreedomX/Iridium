@@ -992,3 +992,13 @@ func (w *accessWorld) wakeNone(t *testing.T, chs ...string) {
 		}
 	}
 }
+
+// A Member naming a computer that is not there (or has not said what it is yet) is refused.
+func TestRightsNoSuchComputer(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	id := l.addPanel("mem")
+	if _, err := l.s.rights(caller{Identity: l.s.webWho(id, "")}, "gone"); err == nil {
+		t.Fatal("rights at no computer")
+	}
+}

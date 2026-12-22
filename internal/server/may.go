@@ -463,6 +463,9 @@ func (s *Server) rights(h caller, at string) (store.Access, *access.Denied) {
 		if d, is := err.(*access.Denied); is {
 			return store.Access{}, d.Doing("using " + at + " on " + own)
 		}
+		if err == nil { // a Member may, were it there
+			err = errNoComputer
+		}
 		return store.Access{}, &access.Denied{What: "using " + at + " on " + own, Rule: err.Error()}
 	}
 	comp := cmp.Or(info.Name, info.ID) + " on " + own
