@@ -553,7 +553,10 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     <>
       {/* A scrollbar that takes room has its width kept on the left too: the conversation stays
           centred, in line with the composer and the top bar (the user, 2026-11-06). */}
-      <div ref={list} role="log" aria-label={t("chat.log")} onScroll={scrolled} className="gapless absolute inset-0 overflow-y-auto [scrollbar-gutter:stable_both-edges]" style={style}>
+      {/* No bounce at its ends with a trackpad: fingers resting on it send scrolls of 1px, and at the
+          newest macOS stretched all of it by that and back, several times a second (kumo,
+          2026-12-22). A touch screen keeps its own. */}
+      <div ref={list} role="log" aria-label={t("chat.log")} onScroll={scrolled} className="gapless absolute inset-0 overflow-y-auto pointer-fine:overscroll-y-none [scrollbar-gutter:stable_both-edges]" style={style}>
         {children}
       </div>
       {(fresh || away || !!latest) && !quiet && (
