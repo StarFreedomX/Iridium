@@ -78,6 +78,15 @@ describe("ServerPick", () => {
     expect(onServer).toHaveBeenCalledExactlyOnceWith("a");
     expect(open).toHaveBeenCalledOnce();
   });
+  test("the focus gone to a server's frame: the servers' menu shuts", async () => {
+    give([peer("a", "Alpha", { linkGrant: MEMBER })]);
+    const host = await draw(<ServerPick onServer={() => {}} />);
+    const key = host.querySelector<HTMLElement>("[data-server-pick]")!;
+    await act(async () => key.click());
+    expect(key.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => void dispatchEvent(new Event("blur")));
+    expect(key.getAttribute("aria-expanded")).toBe("false");
+  });
   test("one not connected, and one where this login is no Member, cannot be picked", async () => {
     give([peer("a", "Alpha", { linkGrant: MEMBER }), peer("b", "Beta", { linkGrant: MEMBER, online: false }), peer("c", "Gamma", { linkGrant: { bash: true } as App["linkGrant"] })]);
     const onServer = vi.fn();
@@ -98,8 +107,9 @@ describe("ServerPick", () => {
 });
 
 describe("ServerFrame", () => {
-  const say = (frame: HTMLIFrameElement, data: unknown, origin = location.origin) =>
-    act(async () => void dispatchEvent(new MessageEvent("message", { data, origin, source: frame.contentWindow })));
+  // The source WebKit gives a word said in tail position: this page itself.
+  const say = (word: object, { from = NODE, origin = location.origin } = {}) =>
+    act(async () => void dispatchEvent(new MessageEvent("message", { data: { ir: "server", from, ...word }, origin, source: window })));
   test("shown once its page says it is drawn; its picks and its shut are this page's", async () => {
     const onServer = vi.fn();
     const onClose = vi.fn();
@@ -108,15 +118,16 @@ describe("ServerFrame", () => {
     const frame = host.querySelector("iframe")!;
     expect(frame.getAttribute("src")).toBe(`/server.html?node=${NODE}#/settings`);
     expect(box.className).toContain("opacity-0");
-    await say(frame, { ir: "server", ready: true }, "https://elsewhere.example");
+    await say({ ready: true }, { origin: "https://elsewhere.example" });
+    await say({ ready: true }, { from: "another" });
     expect(box.className).toContain("pointer-events-none");
-    await say(frame, { ir: "server", ready: true });
+    await say({ ready: true });
     expect(box.className).not.toContain("pointer-events-none");
-    await say(frame, { ir: "server", pick: { node: "", tab: "looks" } });
+    await say({ pick: { node: "", tab: "looks" } });
     expect(onServer).toHaveBeenLastCalledWith("", "looks");
-    await say(frame, { ir: "server", pick: { node: "x", tab: "nonsense" } });
+    await say({ pick: { node: "x", tab: "nonsense" } });
     expect(onServer).toHaveBeenLastCalledWith("x", undefined);
-    await say(frame, { ir: "server", close: true });
+    await say({ close: true });
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
