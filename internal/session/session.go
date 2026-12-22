@@ -9,7 +9,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
 	"os"
@@ -308,22 +310,49 @@ func (m *Manager) Load() {
 	if done {
 		return
 	}
-	metas, _ := filepath.Glob(filepath.Join(m.holdRoot(), "*", fileMeta))
-	for _, p := range metas {
-		var mt meta
-		b, err := os.ReadFile(p)
-		if err == nil {
-			err = json.Unmarshal(b, &mt)
-		}
-		if err != nil || mt.ID != filepath.Base(filepath.Dir(p)) {
-			m.o.Logf("session: skipping %s: %v", p, err)
-			continue
-		}
-		h := m.newHosted(mt)
-		m.mu.Lock()
-		m.hosted[mt.ID] = h
-		m.mu.Unlock()
+	dirs, _ := os.ReadDir(m.holdRoot())
+	names := make(chan string)
+	var wg sync.WaitGroup
+	for range min(loadAt, len(dirs)) {
+		wg.Go(func() {
+			for name := range names {
+				m.load(name)
+			}
+		})
 	}
+	for _, d := range dirs {
+		if !d.Type().IsRegular() {
+			names <- d.Name()
+		}
+	}
+	close(names)
+	wg.Wait()
+}
+
+// loadAt is how many sessions Load reads at once: each has small files of its own on the disk, and
+// one session after another they were 13 s of a start of 22 (445 sessions, 2026-12-22).
+const loadAt = 16
+
+// load makes known the session whose directory in holdRoot is name; one with no meta is none (a
+// shell's, a probe's).
+func (m *Manager) load(name string) {
+	p := filepath.Join(m.holdRoot(), name, fileMeta)
+	var mt meta
+	b, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return
+	}
+	if err == nil {
+		err = json.Unmarshal(b, &mt)
+	}
+	if err != nil || mt.ID != name {
+		m.o.Logf("session: skipping %s: %v", p, err)
+		return
+	}
+	h := m.newHosted(mt)
+	m.mu.Lock()
+	m.hosted[mt.ID] = h
+	m.mu.Unlock()
 }
 
 // Start takes up the sessions an earlier daemon hosted, whose holders may still run, and starts
