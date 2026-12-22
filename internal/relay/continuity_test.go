@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -232,6 +233,57 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	g.r.quotaBack("a")
 	if len(g.ss.given("a")) != 2 || len(g.st.Backs()) != 0 {
 		t.Fatal("canceled task still scheduled")
+	}
+}
+
+// Commands left running end while their agent is at work: it is told once it is not, of those it
+// has not read the end of itself, in a channel here (local) or another Iridium's.
+func TestTerminalsEndWhileAtWork(t *testing.T) {
+	for _, ir := range []string{"", "link"} {
+		t.Run(cmp.Or(ir, "local"), func(t *testing.T) {
+			g := newRig(t)
+			g.channel("room", 1, "agent")
+			g.withFacts("agent")
+			g.r.backs.close()
+			g.r.ledger = g.st
+			var told []string
+			g.r.TermEvent = func(terminal, _ string) string {
+				told = append(told, terminal)
+				return "ended"
+			}
+			g.r.ReturnResult = func(_ context.Context, _ string, result ContinuationResult) bool {
+				told = append(told, result.Terminal)
+				return true
+			}
+			g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
+			c := route.Call{Session: "agent", Channel: "room", Seq: 1, Ir: ir, Input: "first", Turn: "t1"}
+			g.rt.Watch(session.Notice{Session: "agent", Turn: "t1", Kind: session.NoticeTurnStart})
+			if _, err := g.rt.Add(c); err != nil {
+				t.Fatal(err)
+			}
+			at := func(s api.Status) {
+				g.ss.mu.Lock()
+				g.ss.states["agent"].Status = s
+				g.ss.mu.Unlock()
+			}
+			at(api.StatusRunning)
+			for _, id := range []string{"t-0001", "t-0002"} {
+				g.r.WaitTerminal(c, id, 123)
+				g.r.quotaBack("agent")
+			}
+			g.r.TerminalRead("agent", "t-0001", 123)
+			g.r.TerminalRead("agent", "t-0002", 1) // an earlier terminal of that ID
+			if len(told) != 0 {
+				t.Fatalf("told of %v while at work", told)
+			}
+			at(api.StatusIdle)
+			for range 3 {
+				g.r.quotaBack("agent")
+			}
+			if !slices.Equal(told, []string{"t-0002"}) || len(g.st.Backs()) != 0 {
+				t.Fatalf("told of %v, want the one it had not read", told)
+			}
+		})
 	}
 }
 

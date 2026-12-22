@@ -342,6 +342,26 @@ func TestTerminalContinuationAcrossLink(t *testing.T) {
 	}
 	var screen api.TermScreen
 	input := l.Back.ResumeInput
+	// One whose end the agent reads itself has no notice left; one read as it ran has.
+	for _, stop := range []bool{false, true} {
+		screen = api.TermScreen{}
+		b.want(200, agent, "POST", "/v1/internal/terms/run", api.TermRun{Computer: "host@" + b.s.nodeName(node), Line: "read answer", Wait: 1}, &screen)
+		path := "/v1/internal/terms/" + url.PathEscape(screen.Term)
+		screen = api.TermScreen{}
+		b.want(200, agent, "GET", path+"/screen?now", nil, &screen)
+		if !screen.Running || !waitingTerm(b, id, screen.Term) {
+			t.Fatal("reading a command that runs took its notice away")
+		}
+		screen = api.TermScreen{}
+		if stop {
+			b.want(200, agent, "DELETE", path, nil, &screen)
+		} else {
+			b.want(200, agent, "POST", path+"/input", api.TermType{Wait: 5}, &screen)
+		}
+		if screen.Running || waitingTerm(b, id, screen.Term) {
+			t.Fatalf("a command whose end was read is still waited for: %+v", screen)
+		}
+	}
 	if code := b.answer("web", api.CardAnswer{Card: ask.Card.ID, Option: session.OptionAllow}); code != 200 {
 		t.Fatalf("answering the agent's ask: %d", code)
 	}
@@ -351,11 +371,24 @@ func TestTerminalContinuationAcrossLink(t *testing.T) {
 	}
 	path := "/v1/internal/terms/" + url.PathEscape(l.Back.Terminal)
 	b.want(200, agent, "GET", path+"/screen?now", nil, &screen)
-	b.want(200, agent, "POST", path+"/input", api.TermType{Text: "finished", Wait: 1}, &screen)
+	// Typed at A: its end read by the agent itself, it would not be woken for it.
+	_, there, _ := strings.Cut(l.Back.Terminal, "/")
+	a.want(200, "socket", "GET", "/v1/internal/terms/"+there+"/screen?now", nil, &screen)
+	a.want(200, "socket", "POST", "/v1/internal/terms/"+there+"/input", api.TermType{Text: "finished", Wait: 1}, &screen)
 	waitFor("the original task to resume", func() bool {
 		sessionID, state, accepted := b.s.st.InputOf(input)
 		return accepted && sessionID == id && state == "sent"
 	})
+}
+
+// waitingTerm: session is to be told of the end of terminal.
+func waitingTerm(l *live, session, terminal string) bool {
+	for b := continuationHead(l, session); b != nil; b = b.Next {
+		if b.Terminal == terminal {
+			return true
+		}
+	}
+	return false
 }
 
 // A runs the agent and command while B owns the channel and caller. A later

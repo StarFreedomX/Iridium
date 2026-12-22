@@ -181,6 +181,7 @@ func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path 
 		out := termHere(n, raw)
 		var sc api.TermScreen
 		if json.Unmarshal(out, &sc) == nil && sc.Term != "" {
+			s.endRead(reader(callerOf(r)), sc)
 			if tok != "" {
 				settled = true
 				s.finishLinkRunCallback(tok, sc.Term, sc.Exit == nil)
@@ -662,7 +663,15 @@ func (s *Server) screenOf(t *term.Terminal, rd string, all bool) api.TermScreen 
 	if !running {
 		out.Exit, out.Signal, out.Error = x.Code, x.Signal, x.Error
 	}
+	s.endRead(rd, out)
 	return out
+}
+
+// endRead: reader rd was given out: an agent told of its command's end so is not woken for it.
+func (s *Server) endRead(rd string, out api.TermScreen) {
+	if id, ok := strings.CutPrefix(rd, "session:"); ok && !out.Running && s.relay != nil {
+		s.relay.TerminalRead(id, out.Term, out.Started)
+	}
 }
 
 // openBy is how many terminals reader rd's session opened and still run; 0 for a person.
@@ -702,14 +711,16 @@ func (s *Server) termScreen(w http.ResponseWriter, r *http.Request, t *term.Term
 		tail = n
 	}
 	if q.Has("full") || tail > 0 {
-		lines, dropped, running, x := t.Screen(reader(callerOf(r)), tail)
+		rd := reader(callerOf(r))
+		lines, dropped, running, x := t.Screen(rd, tail)
 		if tail > 0 {
 			dropped = 0 // it asked for the last lines
 		}
-		out := api.TermScreen{Term: t.ID, Text: term.Text(lines, dropped, 0, ""), Running: running, Open: s.openBy(reader(callerOf(r)))}
+		out := api.TermScreen{Term: t.ID, Started: t.Started.UnixMilli(), Text: term.Text(lines, dropped, 0, ""), Running: running, Open: s.openBy(rd)}
 		if !running {
 			out.Exit, out.Signal, out.Error = x.Code, x.Signal, x.Error
 		}
+		s.endRead(rd, out)
 		reply(w, http.StatusOK, out)
 		return
 	}

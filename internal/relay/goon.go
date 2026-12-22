@@ -220,6 +220,31 @@ func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64) {
 	})
 }
 
+// TerminalRead: session id's agent was given the last screen of terminal, a command that has
+// ended: it needs no notice of that end. started is the terminal's own (0: not said), as an ID is
+// used again.
+func (r *Relay) TerminalRead(id, terminal string, started int64) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, _ := r.ledger.SessionLedger(id)
+	read := false
+	for link := &l.Back; *link != nil; {
+		b := **link
+		if b.Terminal == terminal && !b.Received && (started == 0 || b.TermStarted == 0 || b.TermStarted == started) {
+			*link, read = b.Next, true
+			continue
+		}
+		*link = &b
+		link = &b.Next
+	}
+	if !read {
+		return
+	}
+	r.putLedger(id, l)
+	r.scheduleBack(id, l.Back)
+	r.afterTerminal(id, l.Back)
+}
+
 func (r *Relay) waitingContinuation(id, turn string) bool {
 	if turn == "" {
 		return false
@@ -513,6 +538,12 @@ func (r *Relay) quotaBack(id string) {
 			b.GrantOutcome = "exited"
 		}
 		if b.Ir != "" {
+			// Kept here while its agent is at work: once given to the channel's host, the agent's
+			// reading of the screen here (TerminalRead) could not take it back.
+			if st, err := r.ss.State(id); b.Terminal != "" && b.GrantOutcome == "exited" && err == nil && (busy(st.Status) || len(st.Asks) > 0) {
+				r.retryBack(id)
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
 			result := ContinuationResult{Session: id, Input: b.Input, ID: b.ResumeInput,
