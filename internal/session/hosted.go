@@ -1613,11 +1613,12 @@ func (h *Hosted) endedRead(list bool) {
 
 // readEndedBefore is endedRead for a session found ended as this daemon began (readEnded),
 // unless it was started since: a live one's record is its own to read, and what an ended one
-// notes (hidden, said.json) is not so of it. Its start waits for the read.
-func (h *Hosted) readEndedBefore() {
+// notes (hidden, said.json) is not so of it. Its start waits for the read. False: not read here,
+// started since or read as it was opened (readOpened).
+func (h *Hosted) readEndedBefore() bool {
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
-	h.readUnreadLocked()
+	return h.readUnreadLocked()
 }
 
 // readOpened is readEndedBefore for a session whose record is opened before readEnded comes to
@@ -1631,11 +1632,13 @@ func (h *Hosted) readOpened() {
 	}
 }
 
-// readUnreadLocked reads h's record as an ended one's, once; startMu held.
-func (h *Hosted) readUnreadLocked() {
-	if h.unread.Swap(false) && !h.isLive() {
-		h.endedRead(false)
+// readUnreadLocked reads h's record as an ended one's, once, and says whether it did; startMu held.
+func (h *Hosted) readUnreadLocked() bool {
+	if !h.unread.Swap(false) || h.isLive() {
+		return false
 	}
+	h.endedRead(false)
+	return true
 }
 
 // saidMeta: a session's title and last words as its record said them, its record's size then;

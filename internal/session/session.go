@@ -1303,10 +1303,9 @@ func (m *Manager) readEach(hs []*Hosted, which string) {
 		if m.o.beforeEndedRead != nil {
 			m.o.beforeEndedRead(h)
 		}
-		if h.unread.Load() { // else opened, and so read, before
+		if h.readEndedBefore() {
 			n++
 		}
-		h.readEndedBefore()
 		h.caught.Store(true)
 		h.notifyCaught()
 	}
