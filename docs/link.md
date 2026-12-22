@@ -170,7 +170,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 ## 管对方的设置（kumo，2026-12-22）
 
-设置左上角切换服务器：本机和各 Link，已断开的、自己不是 Member 的灰掉不能选。选中后，Iridium、请求、Harness、角色卡、脚本与定时、成员、Bot、Link、轻量 Bash 连接、凭据、服务端存储都是那台的，看和改与在那台自己的网页上一样；外观、风味装饰、APP 设置、本地缓存、导览、个人仍是本机的，点了回到本机。侧栏的频道不变。
+设置左上角那一行右边的箭头切换服务器：本机和各 Link，已断开的、自己不是 Member 的灰掉不能选。选中后，Iridium、请求、Harness、角色卡、脚本与定时、成员、Bot、Link、轻量 Bash 连接、凭据、服务端存储都是那台的，看和改与在那台自己的网页上一样；外观、风味装饰、APP 设置、本地缓存、导览、个人仍是本机的，点了回到本机。侧栏的频道不变。
 
 - **权限**：“API 能做的我们都能做”（kumo #245）。Link 名单里是 Member（管理员加 Bash）的，在对方的设置里就当那边的 Member：改成员身份、邀请、建 Link 和 Bot、公网、更新都行。那边的 Member 也做不到的（定 Master、只认那台机器前的）一样做不到；凭据按各自名单，只有名字。
 - **怎么走**：`/v1/internal/nodes/{node}/settings/{path}`（GET、POST、PUT、PATCH、DELETE）经 Link 以本人的身份转成对方的 `/v1/internal/{path}`，带 `X-Iridium-Settings`。对方只对设置用到的路径（`settingsRoots`）、且 Link 行是 Member 的人，把请求当作 Member 的（`settingsMember`、`caller.member`，`server/nodesettings.go`）；频道、会话不在内，仍按 Link 的群组。

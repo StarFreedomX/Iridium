@@ -6,16 +6,18 @@ import { useQuery } from "./api/query";
 import { useId, useState, type ReactNode } from "react";
 import { ChevronRight, Link2, Plus, ShieldCheck } from "lucide-react";
 import { api } from "./api/client";
-import type { Agent, Login, MachineAccess, MachineMember, RunHolder, ServerLink } from "./api/types.gen";
+import type { Agent, Invite, Login, MachineAccess, MachineMember, RunHolder, ServerLink } from "./api/types.gen";
 import { useApps, useMe, isMaster } from "./data";
 import { GroupChip, GroupMark, useShownGroups, useAccessWrite, type Shown } from "./guest";
 import { KIND_HUES } from "./hues";
-import { t } from "./i18n";
+import { t, useLang } from "./i18n";
 import { AddItemRow } from "./itemrow";
 import { accessQ, isPersonLogin, peerLoginsQ } from "./machineroster";
 import { Unfold } from "./rows";
+import { showSecret, useSecret } from "./secrets";
 import { colorVar } from "./tagcolor";
-import { AGENTS, agentName, Avatar, cn, keep, kept, Logo, PeerFace, ServerFace, Switch, useSure } from "./ui";
+import { errText, toast } from "./toast";
+import { AGENTS, agentName, Avatar, cn, CopyKey, keep, kept, Logo, PeerFace, ServerFace, Switch, useSure } from "./ui";
 import { useBinds } from "./who";
 
 const ALL = "*";
@@ -313,6 +315,7 @@ export function MemberCard({
   detail,
   detailLabel,
   onRemove,
+  issue,
 }: {
   who: string;
   face: ReactNode;
@@ -329,6 +332,7 @@ export function MemberCard({
   detail?: () => void;
   detailLabel?: string;
   onRemove?: () => void;
+  issue?: { run: () => void; link?: Invite };
 }) {
   const shown = master ? MASTER : (row ?? deflt);
   const set = master ? undefined : write;
@@ -353,9 +357,14 @@ export function MemberCard({
     >
       <Rights kind={kind} row={shown} put={set && put} kinds={kinds} groups={groups} groupIds={groupIds} />
       <BoundList who={who} />
-      {((reset && row) || detail || onRemove) && (
+      {((reset && row) || detail || onRemove || issue) && (
         <div className="mt-2.5 flex items-center justify-between gap-1.5">
           <div className="flex gap-1.5">
+            {issue && (
+              <button type="button" onClick={issue.run} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
+                {t("devices.issue")}
+              </button>
+            )}
             {reset && row && (
               <button type="button" onClick={reset} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
                 {t("members.reset")}
@@ -375,8 +384,50 @@ export function MemberCard({
           )}
         </div>
       )}
+      {issue && <IssuedLink link={issue.link} />}
     </FoldCard>
   );
+}
+
+/** The link just issued for a member, under its card's keys: shown once, with its copy key. */
+function IssuedLink({ link }: { link?: Invite }) {
+  const lang = useLang();
+  return (
+    <Unfold open={!!link}>
+      {link && (
+        <div className="flex flex-col gap-1 pt-2">
+          <div className="flex h-8 items-center gap-1 rounded-md pr-0.5 pl-2.5 shadow-[inset_0_0_0_1px_var(--edge)]">
+            <code data-secret className="no-bar min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap text-ink select-all">
+              {link.url}
+            </code>
+            <CopyKey text={link.url} />
+          </div>
+          <p className="m-0 text-xs text-ink-3">
+            {t("secret.issuedHint", { time: new Date(link.expiresAt).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" }) })}
+          </p>
+        </div>
+      )}
+    </Unfold>
+  );
+}
+
+/** 签发链接 for a person here who lost their account: the Master's alone, never for itself (kumo,
+ *  2026-12-22). */
+function useIssue() {
+  const me = useMe().data;
+  const qc = useQueryClient();
+  const secret = useSecret();
+  return (l: Login) => {
+    if (!isMaster(me) || !me?.public || l.master || l.id === me.login) return {};
+    const at = `member:${l.id}`;
+    const link = secret && "invite" in secret && secret.at === at ? secret.invite : undefined;
+    const run = () =>
+      void api.issue(l.id).then(
+        (invite) => (showSecret({ invite, at }), qc.invalidateQueries({ queryKey: ["devices", l.id] })),
+        (e: unknown) => toast(t("devices.issue"), { error: true, description: errText(e) }),
+      );
+    return { issue: { run, ...(link ? { link } : {}) } };
+  };
 }
 
 /** The accounts bound to who (kumo #862). */
@@ -569,6 +620,7 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
   const groups = useShownGroups();
   const rows = useRows("host");
   const may = useEditor();
+  const issue = useIssue();
   const ordered = [...logins.filter((l) => l.master), ...logins.filter((l) => !l.master)];
   return (
     <div className="flex flex-col gap-1">
@@ -589,6 +641,7 @@ export function LocalMembers({ logins, onRemove }: { logins: Login[]; onRemove?:
             groups={groups}
             {...(editable ? { write: (r: Row) => rows.put(who, r) } : {})}
             {...(editable && onRemove ? { onRemove: () => onRemove(l) } : {})}
+            {...issue(l)}
           />
         );
       })}

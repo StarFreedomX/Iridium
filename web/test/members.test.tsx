@@ -123,3 +123,38 @@ test("a login that joins shows the rights its invite gave, and none is written b
   expect(set).toHaveBeenCalledWith("host", "home/oc", { admin: true, all: false, guilds: [2], harness: ["codex"], shareLink: true });
   act(() => root.unmount());
 });
+
+test("签发链接: the Master's key on another's card, its link shown with a copy key; no other admin's, not on the Master's own", async () => {
+  const issue = vi.spyOn(api, "issue").mockResolvedValue({ id: "i1", name: "OC", url: "https://ir.example.com/_ir/join#tok", expiresAt: 1 });
+  const own: Login = { id: "k1", app: "home", name: "kumo", online: true, approvedAt: 1, master: true } as Login;
+  const draw = async (me: Me) => {
+    queryClient.setQueryData(["me"], me);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <LocalMembers logins={[OC, own]} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    for (const c of host.querySelectorAll<HTMLElement>("[data-member]")) await act(async () => c.querySelector<HTMLElement>('[role="button"]')!.click());
+    const key = (who: string) => [...host.querySelectorAll<HTMLButtonElement>(`[data-member="${who}"] button`)].find((b) => b.textContent === t("devices.issue"));
+    return { host, key, root };
+  };
+  const admin = await draw({ ...ME, id: "home/a1", login: "a1", master: false });
+  expect(admin.key("home/oc")).toBeUndefined();
+  expect(admin.key("home/k1")).toBeUndefined();
+  await act(async () => admin.root.unmount());
+
+  const master = await draw(ME);
+  expect(master.key("home/k1")).toBeUndefined();
+  expect(master.host.querySelector("[data-secret]")).toBeNull();
+  await act(async () => master.key("home/oc")!.click());
+  expect(issue).toHaveBeenCalledExactlyOnceWith("oc");
+  expect(master.host.querySelector('[data-member="home/oc"] [data-secret]')!.textContent).toBe("https://ir.example.com/_ir/join#tok");
+  await act(async () => master.root.unmount());
+});

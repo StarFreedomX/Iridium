@@ -96,7 +96,7 @@ import { oldText } from "./nodebadge";
 import { waveTint } from "./wavehue";
 import { orderByLink, placeLink, saveLinkOrder } from "./linkorder";
 import { FAR } from "./at";
-import { ServerFrame, ServerPick } from "./serverswitch";
+import { ServerFrame, ServerPick, useServers } from "./serverswitch";
 import { useMoves } from "./motion";
 import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
@@ -445,9 +445,10 @@ export function SettingsView({
     <I size={size} strokeWidth={1.75} className={cn("shrink-0 transition-colors", active ? "g-tint-accent" : "text-ink-2 group-hover:text-ink")} />
   );
 
+  const servers = useServers();
   const hasFooterMe = wide && fullPage && !!onClose && !appState;
   const hasHeaderGuide = (wide && fullPage) || !wide;
-  const hasTopGroup = !hasFooterMe || seesIr || ((bash || manages) && (needs.length > 0 || held));
+  const hasTopGroup = !hasFooterMe || seesIr || (!!onServer && servers.length > 1) || ((bash || manages) && (needs.length > 0 || held));
   const hasWorkGroup = bash || seesRoles || manages;
   const hasCollabGroup = manages || bash || showLinks || !!me;
   const hasNodeGroup = seesSecrets || bash;
@@ -458,9 +459,21 @@ export function SettingsView({
   // full-page browser mode the personal entry lives solely in the bottom-left return bar.
   const list = (
     <div className="flex flex-col pb-4">
-      {onServer && <div className="pt-0.5 pb-2 empty:hidden"><ServerPick onServer={onServer} /></div>}
       {hasTopGroup && (
         <Group first>
+          <ServerPick
+            {...(onServer ? { onServer } : {})}
+            {...(seesIr
+              ? {
+                  page: {
+                    selected: lit === "ir",
+                    open: () => pick("ir"),
+                    update: bash && !!update?.available,
+                    ...(seesPublic(me) ? { extra: ahead(() => void qc.prefetchQuery(publicQ)) } : {}),
+                  },
+                }
+              : {})}
+          />
           {!hasFooterMe && (
             <button
               type="button"
@@ -478,19 +491,6 @@ export function SettingsView({
               <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
             </button>
           )}
-          {seesIr &&
-            row(
-              "ir",
-              <ServerFace size={16} />,
-              t("settings.nodeRow"),
-              (ownName || (bash && update?.available)) && (
-                <>
-                  {ownName && <span className="max-w-24 truncate font-normal">{ownName}</span>}
-                  {bash && update?.available && <span className="size-1.5 shrink-0 rounded-full bg-err" aria-label={t("settings.updateReady")} />}
-                </>
-              ),
-              seesPublic(me) ? () => void qc.prefetchQuery(publicQ) : undefined,
-            )}
           {(bash || manages) &&
             (needs.length > 0 || held) &&
             row(

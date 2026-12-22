@@ -349,8 +349,6 @@ export const FAULTS = {
   too_large: { told: true },
   /** too many tries */
   too_many: { told: false },
-  /** too many links wait unused */
-  too_many_links: { told: false },
   /** too many wait to be let in */
   too_many_pending: { told: false },
   /** not logged in */

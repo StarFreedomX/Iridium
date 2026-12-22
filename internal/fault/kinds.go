@@ -149,7 +149,6 @@ var (
 	LastPasskey        = register(Kind{Code: "last_passkey", Status: http.StatusConflict, Means: "the last login with a passkey stays"})
 	AlreadyRegistered  = register(Kind{Code: "already_registered", Status: http.StatusConflict, Means: "the passkey is bound already"})
 	AddedDevice        = register(Kind{Code: "added_device", Status: http.StatusForbidden, Means: "a device added by another lets none in"})
-	TooManyLinks       = register(Kind{Code: "too_many_links", Status: http.StatusTooManyRequests, Means: "too many links wait unused"})
 	FlowExpired        = register(Kind{Code: "flow_expired", Status: http.StatusConflict, Means: "the passkey's ceremony ran out"})
 	BadCode            = register(Kind{Code: "bad_code", Status: http.StatusUnprocessableEntity, Means: "a wrong code"})
 	AuthFailed         = register(Kind{Code: "auth_failed", Status: http.StatusForbidden, Means: "the passkey is not right"})

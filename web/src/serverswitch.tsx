@@ -50,29 +50,63 @@ export function useServers(): Server[] {
 
 const face = (s: Server, size: number) => (s.id ? <PeerFace src={s.avatar} id={s.id} name={s.name} size={size} /> : <ServerFace here size={size} />);
 
-/** The key at the list's top: whose settings these are; pressed, the servers. None with no Link. */
-export function ServerPick({ onServer }: { onServer: (node: string, tab?: SettingsTab) => void }) {
+/** The settings' first row (kumo, 2026-12-22: the server switched to and its own page are one row):
+ *  the server they are of, its name opening its page (page), the arrows at its right the servers.
+ *  With no page (one not let see it), the whole row is the servers' key. No Link: no arrows. */
+export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?: SettingsTab) => void; page?: { selected: boolean; open: () => void; update?: boolean; extra?: Record<string, unknown> } }) {
   const servers = useServers();
+  const row = useRef<HTMLDivElement>(null);
   const now = servers.find((s) => s.current);
-  if (servers.length < 2 || !now) return null;
+  const more = !!onServer && servers.length > 1;
+  if (!now || (!page && !more)) return null;
+  const who = (
+    <>
+      {face(now, 24)}
+      <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{now.name}</span>
+      {page?.update && <span className="size-1.5 shrink-0 rounded-full bg-err" aria-label={t("settings.updateReady")} />}
+    </>
+  );
+  const whole = "flex h-9.5 w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11";
+  const arrows = <ChevronsUpDown size={14} className="shrink-0 text-ink-3" aria-hidden />;
   return (
     <Menu.Root>
-      <Menu.Trigger
-        aria-label={t("server.pick")}
-        data-server-pick=""
-        className="g-press g-field flex h-10 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left hover:g-picked data-popup-open:g-picked pointer-coarse:h-11"
-      >
-        {face(now, 24)}
-        <span className="min-w-0 flex-1 truncate text-md font-medium text-ink">{now.name}</span>
-        <ChevronsUpDown size={14} className="shrink-0 text-ink-3" aria-hidden />
-      </Menu.Trigger>
+      <div ref={row} className="relative mb-0.5">
+        {page && (
+          <button
+            type="button"
+            role="treeitem"
+            data-flip="settings:ir"
+            aria-selected={page.selected}
+            aria-label={now.name}
+            onClick={page.open}
+            className={cn(whole, more && "pr-10", page.selected ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]")}
+            {...page.extra}
+          >
+            {who}
+          </button>
+        )}
+        {more && (
+          <Menu.Trigger
+            aria-label={t("server.pick")}
+            data-server-pick=""
+            className={
+              page
+                ? "g-press absolute top-1/2 right-1 grid size-7.5 -translate-y-1/2 place-items-center rounded-md hover:bg-fill data-popup-open:bg-fill pointer-coarse:size-9"
+                : cn(whole, "hover:g-picked-row hover:[--row-bg:var(--picked)] data-popup-open:g-picked-row data-popup-open:[--row-bg:var(--picked)]")
+            }
+          >
+            {!page && who}
+            {arrows}
+          </Menu.Trigger>
+        )}
+      </div>
       <MenuPortal>
-        <Menu.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+        <Menu.Positioner anchor={row} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
           <Menu.Popup className="g-unfold glass thick float no-bar max-h-(--available-height) w-[max(14rem,var(--anchor-width))] overflow-y-auto rounded-lg p-1.5 text-ink outline-none">
             {servers.map((s) => {
               const off = !s.online ? t("server.offline") : !s.member ? t("server.noMember") : "";
               return (
-                <Menu.Item key={s.id} disabled={!!off} aria-current={s.current || undefined} onClick={() => !s.current && onServer(s.id)} className={cn(MENU_ITEM, "h-10 gap-2")}>
+                <Menu.Item key={s.id} disabled={!!off} aria-current={s.current || undefined} onClick={() => !s.current && onServer?.(s.id)} className={cn(MENU_ITEM, "h-10 gap-2")}>
                   <span className={cn("inline-flex shrink-0", off && "opacity-50 grayscale")}>{face(s, 22)}</span>
                   <span className={cn("min-w-0 flex-1 truncate", off && "text-ink-3")}>{s.name}</span>
                   {off ? <span className="shrink-0 text-xs text-ink-3">{off}</span> : s.current && <Check size={14} className="shrink-0" aria-hidden />}

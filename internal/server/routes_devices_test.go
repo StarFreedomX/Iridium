@@ -99,7 +99,7 @@ func TestDevicesAndBind(t *testing.T) {
 	if code := kumo.do("POST", "/v1/internal/apps/"+l.s.self+"/logins/pad/passkeys/options", nil, nil); code != 403 {
 		t.Fatalf("passkeys/options, for another: %d", code)
 	}
-	// It issues for itself (kumo, 2026-12-07), not for another (TestIssueOwnLink).
+	// It issues for none (TestIssueForLogin).
 	if code := pad.do("POST", "/v1/internal/invites", api.NewInvite{Login: "kumo"}, nil); code != 403 {
 		t.Fatalf("issued by a guest for another: %d", code)
 	}

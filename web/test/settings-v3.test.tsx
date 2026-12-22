@@ -380,7 +380,6 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector("[data-app-drag] [data-settings-return]")).toBeNull();
     const treeItems = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')];
     expect(treeItems[0]?.getAttribute("data-flip")).toBe("settings:ir");
-    expect(treeItems[0]?.textContent).toContain(t("settings.nodeRow"));
     expect(treeItems[0]?.textContent).toContain("Kumo-2");
     expect(el.textContent).toContain(t("settings.group.node"));
 
