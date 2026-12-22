@@ -25,8 +25,12 @@ const surfaces = new Set<HTMLElement>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let offTint: (() => void) | undefined;
 
+let lastHue = "";
+
 function paint() {
   const hue = liveWaveHue().toFixed(2);
+  if (hue === lastHue) return;
+  lastHue = hue;
   for (const surface of surfaces) surface.style.setProperty("--wave-h", hue);
 }
 
