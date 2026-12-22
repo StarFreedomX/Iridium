@@ -34,7 +34,7 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /v1/internal/cu/cap", s.nonGuestOr(allowed, s.cuCap))
 	mux.HandleFunc("GET /v1/internal/cu/hosts", s.nonGuestOr(allowed, s.cuHosts))
-	// Each handler checks the target machine with termsAt or mayReachNode.
+	// Each handler checks the target machine with cuAt or mayReachNode.
 	target := func(c caller, r *http.Request) bool {
 		return s.agentHere(c, r) || s.isLinkCaller(c)
 	}
@@ -189,7 +189,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(w, resp.Body)
 		}
 	case placeComputer:
-		if err := s.termsAt(c, at.ID); err != nil {
+		if err := s.cuAt(c, at.ID); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
@@ -203,7 +203,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 		}
 		s.cuRemoteComputer(w, r, c, at.ID, mc, req)
 	case placeHere:
-		if err := s.termsAt(c, ""); err != nil {
+		if err := s.cuAt(c, ""); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
@@ -269,7 +269,7 @@ func (s *Server) cuAvailableHosts(c caller) []string {
 			if mc == nil || !mc.Has(wire.CapCU) {
 				continue
 			}
-			if s.termsAt(c, id) != nil {
+			if s.cuAt(c, id) != nil {
 				continue
 			}
 			if name := s.placeName(id); name != "" {
@@ -409,7 +409,7 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.Copy(w, resp.Body)
 	case placeComputer:
-		if err := s.termsAt(c, at.ID); err != nil {
+		if err := s.cuAt(c, at.ID); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
@@ -446,7 +446,7 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 		result.Error = s.MaskText(result.Error)
 		reply(w, http.StatusOK, result)
 	case placeHere:
-		if err := s.termsAt(c, ""); err != nil {
+		if err := s.cuAt(c, ""); err != nil {
 			s.forbid(w, r, err)
 			return
 		}

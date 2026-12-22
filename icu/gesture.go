@@ -308,7 +308,7 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 	defer in.Done()
 	var path []ResolvedTarget
 	for _, t := range targets[1:] {
-		r, err := ResolveTarget(st, t, &from.Screen)
+		r, err := e.resolve(st, t, &from.Screen)
 		if err != nil {
 			return StepResult{}, err
 		}

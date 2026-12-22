@@ -175,7 +175,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - **权限**：“API 能做的我们都能做”（kumo #245）。Link 名单里是 Member（管理员加 Bash）的，在对方的设置里就当那边的 Member：改成员身份、邀请、建 Link 和 Bot、公网、更新都行。那边的 Member 也做不到的（定 Master、只认那台机器前的）一样做不到；凭据按各自名单，只有名字。
 - **怎么走**：`/v1/internal/nodes/{node}/settings/{path}`（GET、POST、PUT、PATCH、DELETE）经 Link 以本人的身份转成对方的 `/v1/internal/{path}`，带 `X-Iridium-Settings`。对方只对设置用到的路径（`settingsRoots`）、且 Link 行是 Member 的人，把请求当作 Member 的（`settingsMember`、`caller.member`，`server/nodesettings.go`）；频道、会话不在内，仍按 Link 的群组。
 - **记在谁名下**：操作人是他自己的 `<节点>/<登录>`。要归在本机登录名下的（Bot 和电脑的拥有者、Link 的发起人），归与他绑定的那个账号，没有绑定的归 Master（`loginFor`）。
-- **网页**：那一页是单独的入口 `server.html?node=<id>`，放在框里，和本机的页面不共用缓存和状态，每个请求都改写到上面的路径（`web/src/at.ts`），不会误改到本机。没有推送，改完即重读，另每 15 秒读一次。
+- **网页**：同一个设置页，切换只换数据，停在同一页（`web/src/server.tsx`）。每台各有一份查询缓存（`clientAt`），页面在哪台的 `ServerScope` 里，读的缓存、状态和发出的请求（`useApi`、`apiOf`）就是哪台的，另一台的写不进来。可选的各台的基本数据（身份、应用、设置、Harness、群组、请求、更新）在设置打开前备好，也存在本设备上，切换时先画备好的，再读新的，只有变了的地方重画。没有推送，改完即重读，另每 15 秒读一次。
 - 两边都要是有这个接口的版本，对方较旧时写明。
 
 ## 名字

@@ -4,10 +4,10 @@
 // list, one's face, its line ("DeepSeek · Flash · 高"), its card, and what a start as one sends.
 // Shown on the "+" (create.tsx), first in a channel's 邀请 (chat/channel/invite.tsx), the empty
 // channel's hand (chat/channel/hand.tsx), kept on their own page (roleboard.tsx).
-import { keepPreviousData } from "@tanstack/react-query";
+import { keepPreviousData, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { useState } from "react";
-import { api, catalogScope, missing, queryClient } from "./api/client";
+import { api, type Api, catalogScope, missing, queryClient } from "./api/client";
 import type { Agent, AgentInfo, App, KindUse, Me, Model, Role } from "./api/types.gen";
 import { choicesQ, HERE, type At } from "./chat/choices";
 import { t } from "./i18n";
@@ -78,7 +78,7 @@ function latestRoleCache<T>(predicate: (q: { queryKey: readonly unknown[] }) => 
 /** As keptQuery, but prefers an already-loaded in-memory version of the same query family over
  *  the persisted snapshot when the carried "roles" count advances (preventing optimistic or
  *  just-saved deletes/edits from briefly flashing the stale pre-change snapshot). */
-function keptRoleQuery<T>(name: string, live: () => T | undefined, fn: () => Promise<T>) {
+function keptRoleQuery<T>(name: string, live: () => T | undefined, fn: (api: Api) => Promise<T>) {
   const k = keptQuery(name, fn);
   return {
     queryFn: k.queryFn,
@@ -94,7 +94,7 @@ const rolesQ = (v: number) => ({
   ...keptRoleQuery(
     "roles",
     () => latestRoleCache<Role[]>(localRoleLists.predicate, (k) => k[1] as number),
-    () => api.roles().catch((e) => (missing(e) ? [] : Promise.reject(e))),
+    (api) => api.roles().catch((e) => (missing(e) ? [] : Promise.reject(e))),
   ),
 });
 /** The same target can offer different roles to each channel host. */
@@ -109,7 +109,7 @@ export const farRolesQ = (node: string, channel?: string, v = 0) => {
     ...keptRoleQuery(
       `roles:at:${node}${channel ? `:${scope}` : ""}`,
       () => latestRoleCache<Role[]>(predicate, (k) => (channel ? k[4] : k[1]) as number),
-      () => (channel ? api.roles(node, channel) : api.roles(node)).catch((e) => (missing(e) ? [] : Promise.reject(e))),
+      (api) => (channel ? api.roles(node, channel) : api.roles(node)).catch((e) => (missing(e) ? [] : Promise.reject(e))),
     ),
   };
 };
@@ -126,7 +126,7 @@ export const farKindsUsedQ = (v: number, channel?: string) => {
     ...keptRoleQuery(
       `roles:used:kinds${channel ? `:${scope}` : ""}`,
       () => latestRoleCache<Record<string, number>>(predicate, (k) => k[1] as number),
-      () => api.farKindsUsed(channel).catch((e) => (missing(e) ? {} : Promise.reject(e))),
+      (api) => api.farKindsUsed(channel).catch((e) => (missing(e) ? {} : Promise.reject(e))),
     ),
   };
 };
@@ -142,7 +142,7 @@ export const recentKindsQ = (v: number, channel?: string) => {
     ...keptRoleQuery(
       `roles:used:recent${channel ? `:${scope}` : ""}`,
       () => latestRoleCache<KindUse[]>(predicate, (k) => k[1] as number),
-      () => api.recentKindsUsed(channel).catch((e) => (missing(e) ? [] : Promise.reject(e))),
+      (api) => api.recentKindsUsed(channel).catch((e) => (missing(e) ? [] : Promise.reject(e))),
     ),
   };
 };
@@ -221,17 +221,24 @@ export const sameRole = (roles: Role[], agent: string, name: string | undefined)
 export function rolesBoardAhead() {
   void import("./manage").catch(() => {});
   void import("./roleboard").catch(() => {});
-  const me = queryClient.getQueryData<Me>(["me"]);
+  rolesAheadAt(queryClient);
+}
+
+/** The roles' page's answers of the server qc is of, asked ahead. */
+export function rolesAheadAt(qc: QueryClient) {
+  // A linked Iridium's roles have no count here: no stream tells of them.
+  const v = (qc === queryClient && getCarried<number>("roles")) || 0;
+  const me = qc.getQueryData<Me>(["me"]);
   // The linked Iridiums' blocks of the settings' 角色, stacked under this one's.
-  for (const p of rolePeers(queryClient.getQueryData<{ apps?: App[] }>(["apps"])?.apps ?? [])) void queryClient.prefetchQuery(farRolesQ(p.id, undefined, getCarried<number>("roles") ?? 0));
+  for (const p of rolePeers(qc.getQueryData<{ apps?: App[] }>(["apps"])?.apps ?? [])) void qc.prefetchQuery(farRolesQ(p.id, undefined, v));
   if (!canUseAll(me) && !(me?.guilds?.length)) return;
-  prefetchRoles();
-  void queryClient.prefetchQuery(hostPersonasQ);
-  void queryClient.fetchQuery(agentsQ).then(
+  void qc.prefetchQuery(rolesQ(v));
+  void qc.prefetchQuery(hostPersonasQ);
+  void qc.fetchQuery(agentsQ).then(
     (infos) => {
-      const roles = queryClient.getQueryData<Role[]>(["roles", getCarried<number>("roles") ?? 0]) ?? [];
+      const roles = qc.getQueryData<Role[]>(["roles", v]) ?? [];
       const kinds = new Set([...((infos as AgentInfo[] | null) ?? []).filter((a) => !a.missing).map((a) => a.agent), ...roles.map((r) => r.agent).filter(Boolean)]);
-      for (const k of kinds) void queryClient.prefetchQuery(choicesQ(k, HERE));
+      for (const k of kinds) void qc.prefetchQuery(choicesQ(k, HERE));
     },
     () => {},
   );

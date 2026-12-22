@@ -712,6 +712,9 @@ type Send struct {
 	// Quote: the number of the channel's message it answers (Satori's <quote id/>). It calls no
 	// one: the agents its words name are given it.
 	Quote int64 `json:"quote,omitempty"`
+	// Choice: the number of the channel's message whose quick-action <button> was clicked
+	// (Satori's <choice of/>). Like Quote, it calls no one on its own.
+	Choice int64 `json:"choice,omitempty"`
 }
 
 type SendReply struct {

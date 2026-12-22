@@ -8,7 +8,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Palette, Pencil, Trash2, UsersRound } from "lucide-react";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
 import { MainKey } from "./card";
@@ -520,6 +520,7 @@ function RoleCard({
  *  once, put back if it was not taken. Its press is a key over the whole card, under its words, so
  *  the chip, a slider of its own, is not inside a button. */
 function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: number; small?: boolean; node?: string; readOnly?: boolean }) {
+  const api = useApi();
   const qc = useQueryClient();
   const runs = useRuns({ ...role, node });
   const [menuAt, setMenuAt] = useMenuAt();
@@ -912,6 +913,7 @@ function ColourPick({ value, set }: { value: string; set: (color: string) => voi
 /** One role whole: each change saved as it is made, or static read-only when viewing a peer without
  *  admin. Its agent: one of the kinds, or none (不绑定: a generic card, no model nor effort). */
 function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean; folders: string[] }) {
+  const api = useApi();
   const qc = useQueryClient();
   const now = useMinute();
   const runs = useRuns({ ...role, node });
@@ -1085,6 +1087,7 @@ function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent
  *  host's taken (its name the label where none is typed), and its label (职位) once there is one;
  *  创建 makes it and opens it whole. */
 function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders }: { decor?: boolean; first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string; folder: string; folders: string[] }) {
+  const api = useApi();
   const qc = useQueryClient();
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);

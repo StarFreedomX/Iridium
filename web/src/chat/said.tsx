@@ -9,7 +9,7 @@ import { LongWords } from "./longwords";
 import { Forwards } from "./forwardcard";
 import { fwdFileRefs, msgWords, splitForwards } from "./forward";
 import { linesOf } from "./channel/folds";
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, Check, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
 import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
@@ -410,6 +410,34 @@ export function QuoteLine({ who, words, icon: Icon = Reply }: { who?: ReactNode;
   );
 }
 
+/** Canonical solid rounded-square check mark (matching askcard.tsx Mark and sidebar.tsx pickBox)
+ *  shared by clicked quick-reply options and their resulting choice bubbles (kumo #60, #67, #73). */
+export function ChoiceMark({ small, className }: { small?: boolean; className?: string }) {
+  return (
+    <span
+      data-choice-mark=""
+      aria-hidden
+      className={cn(
+        "inline-grid shrink-0 place-items-center bg-ink text-on-ink",
+        small ? "size-4 rounded-[4.5px]" : "size-4.5 rounded-[5.5px]",
+        className,
+      )}
+    >
+      <Check size={small ? 10.5 : 11.5} strokeWidth={3} />
+    </span>
+  );
+}
+
+/** Top attribution line inside a bubble sent by clicking an agent's quick-reply <button>
+ *  (kumo #58, #73: "点选 <who> #<n> 的选项"). */
+export function ChoiceLine({ children }: { children: ReactNode }) {
+  return (
+    <InQuote.Provider value={true}>
+      <span className="min-w-0 truncate">{children}</span>
+    </InQuote.Provider>
+  );
+}
+
 /** Whether there is anything to draw among children: Children.count counts a false or a null as
  *  one (`cond && <X />` with nothing), and the files' column (Sent, 340px) was then drawn empty
  *  under a bubble with no files: on a phone, wider than the row. */
@@ -417,7 +445,7 @@ const any = (children: ReactNode) => Children.toArray(children).length > 0;
 
 /** words: the text drawn another way than Worded's (a channel's, its nicks too: chat/channel). */
 /** withdraw: a message of yours still waiting for its agents, taken back by a key at its mark's place (WithdrawKey). */
-export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; failed?: boolean; children?: ReactNode; time?: number; n?: number; going?: Going; withdraw?: Withdraw; words?: ReactNode; left?: boolean; card?: ReactNode; menu?: FaceMenu; quote?: ReactNode; under?: ReactNode; bare?: boolean; flow?: ReactNode; foot?: ReactNode }>(function YouBubble({ text, who, failed, children, time, n, going, withdraw, words, left, card, menu, quote, under, bare, flow, foot }, ref) {
+export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; failed?: boolean; children?: ReactNode; time?: number; n?: number; going?: Going; withdraw?: Withdraw; words?: ReactNode; left?: boolean; card?: ReactNode; menu?: FaceMenu; quote?: ReactNode; choice?: boolean; under?: ReactNode; bare?: boolean; flow?: ReactNode; foot?: ReactNode }>(function YouBubble({ text, who, failed, children, time, n, going, withdraw, words, left, card, menu, quote, choice, under, bare, flow, foot }, ref) {
   // What the words name, where they name it (Worded); the files under the bubble, a picture as
   // large as an agent's (kumo, 2026-11-17: one small in the bubble could not be made out).
   const files = any(children);
@@ -435,9 +463,16 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
           <span data-bubble-bg className={cn("absolute inset-0 rounded-xl bg-fill", left ? "rounded-tl-sm" : "rounded-tr-sm", failed && "shadow-[inset_0_0_0_1px_var(--err)]")} aria-hidden />
           {quote && <span data-nopick className="relative mb-1 block">{quote}</span>}
           {text && (
-            <span className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {words ?? <Worded text={text} />}
-            </span>
+            choice ? (
+              <span data-choice-body="" className="chat-body-text relative flex items-start gap-2">
+                <ChoiceMark className="mt-[2px]" />
+                <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{words ?? <Worded text={text} />}</span>
+              </span>
+            ) : (
+              <span className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {words ?? <Worded text={text} />}
+              </span>
+            )
           )}
         </div>
       )}
@@ -482,7 +517,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
   // window till its message came, and jerked narrower then (kumo, 2026-12-05).
   return (
     <div className="flex flex-col gap-0.5">
-      <YouBubble text={w.words} who={who} words={words} bare={bare} quote={quote} failed={s.failed !== undefined} going={s.failed !== undefined ? undefined : s.queued ? (withdraw ? undefined : "queued") : s.at !== undefined || s.left !== undefined ? undefined : "sending"} withdraw={s.failed === undefined ? withdraw : undefined}>
+      <YouBubble text={w.words} who={who} words={words} bare={bare} quote={quote} choice={s.choice !== undefined} failed={s.failed !== undefined} going={s.failed !== undefined ? undefined : s.queued ? (withdraw ? undefined : "queued") : s.at !== undefined || s.left !== undefined ? undefined : "sending"} withdraw={s.failed === undefined ? withdraw : undefined}>
         {s.files.map((f) =>
           f.url ? <Picture key={f.ref} src={f.url} full={f.url} name={f.name} w={f.w} h={f.h} /> : <SentFile key={f.ref} name={f.name} bytes={f.size} />,
         )}
@@ -509,7 +544,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
 /** flow: its words drawn as an agent's are, no bubble round them (an agent's of another Iridium,
  *  docs/link.md), in place of the bubble; foot: under them (the work it carries). With either,
  *  one of no words has no bubble. */
-export function Letter({ src, text, time, n, onJump, words, quote, card, menu, bare, flow, foot, children }: { src: From; text: string; time?: number; n?: number; onJump: (id: string) => void; words?: ReactNode; quote?: ReactNode; card?: ReactNode; menu?: FaceMenu; bare?: boolean; flow?: ReactNode; foot?: ReactNode; children?: ReactNode }) {
+export function Letter({ src, text, time, n, onJump, words, quote, choice, card, menu, bare, flow, foot, children }: { src: From; text: string; time?: number; n?: number; onJump: (id: string) => void; words?: ReactNode; quote?: ReactNode; choice?: boolean; card?: ReactNode; menu?: FaceMenu; bare?: boolean; flow?: ReactNode; foot?: ReactNode; children?: ReactNode }) {
   // Its files as in your bubble (ir send -a); what it names, where it names it.
   const files = any(children);
   const far = flow !== undefined || foot !== undefined;
@@ -520,9 +555,16 @@ export function Letter({ src, text, time, n, onJump, words, quote, card, menu, b
       {!far && (text || !files) && (
         <div className="max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
           {quote && <span data-nopick className="mb-1 block">{quote}</span>}
-          <p className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {words ?? <Worded text={text} />}
-          </p>
+          {choice ? (
+            <p data-choice-body="" className="chat-body-text m-0 flex items-start gap-2">
+              <ChoiceMark className="mt-[2px]" />
+              <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{words ?? <Worded text={text} />}</span>
+            </p>
+          ) : (
+            <p className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {words ?? <Worded text={text} />}
+            </p>
+          )}
         </div>
       )}
       {files && <Sent left>{children}</Sent>}

@@ -49,8 +49,11 @@ func TestFit(t *testing.T) {
 func TestMessagesBack(t *testing.T) {
 	t.Parallel()
 	in := Of(IridiumPart(Iridium{Events: []string{"e"}}), ChannelPart(Channel{ID: "c&1", Name: "x", Members: []Member{{Name: "kumo", ID: "kumo"}},
-		Msgs: []Msg{{Seq: 4, Author: "Ha\"ku", Body: "a &lt; b"}, {Seq: 5, Author: "kumo", Quote: 4, Body: `<at name="Mio"/> go &amp; see`}}}))
+		Msgs: []Msg{{Seq: 4, Author: "Ha\"ku", Body: "a &lt; b"}, {Seq: 5, Author: "kumo", Choice: 4, ChoiceBy: "Ha\"ku", Body: `<at name="Mio"/> go &amp; see`}}}))
 	text := in.String()
+	if !strings.Contains(text, `<choice of="4" by="Ha&quot;ku"/>`) {
+		t.Fatalf("missing choice tag in:\n%s", text)
+	}
 	if ChannelOf(text) != "c&1" {
 		t.Fatalf("channel: %q", ChannelOf(text))
 	}

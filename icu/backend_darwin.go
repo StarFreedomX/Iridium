@@ -80,6 +80,8 @@ type darwinCG struct {
 	windowLocal              bool
 	setWindowLocation        func(event uintptr, x, y float64)
 	eventSetLocation         func(event uintptr, pt cgPoint)
+	eventCreate              func(source uintptr) uintptr
+	eventSetType             func(event uintptr, kind uint32)
 	eventCreateMouseEvent    func(source uintptr, mouseType uint32, pt cgPoint, mouseButton uint32) uintptr
 	eventSetIntField         func(event uintptr, field uint32, value int64)
 	eventCreateScrollWheel2  func(source uintptr, units uint32, wheelCount uint32, wheel1, wheel2, wheel3 int32) uintptr
@@ -143,6 +145,8 @@ func loadCG() (*darwinCG, error) {
 			purego.RegisterFunc(&api.setWindowLocation, sym)
 		}
 		purego.RegisterLibFunc(&api.eventSetLocation, cg, "CGEventSetLocation")
+		purego.RegisterLibFunc(&api.eventCreate, cg, "CGEventCreate")
+		purego.RegisterLibFunc(&api.eventSetType, cg, "CGEventSetType")
 		purego.RegisterLibFunc(&api.eventCreateMouseEvent, cg, "CGEventCreateMouseEvent")
 		purego.RegisterLibFunc(&api.eventSetIntField, cg, "CGEventSetIntegerValueField")
 		purego.RegisterLibFunc(&api.eventCreateScrollWheel2, cg, "CGEventCreateScrollWheelEvent2")

@@ -194,11 +194,12 @@ jobs:
         if: github.ref_type == 'branch'
         env:
           GH_TOKEN: ${{ github.token }}
-        # The newest 10 betas kept; the older go, their tags too.
+        # The newest 10 betas kept; the older go, their tags too. A draft, left by a run cancelled
+        # as it published, goes as well: it has no tag yet, and asking for one to go is an error.
         run: |
-          gh release list --limit 200 --json tagName,isPrerelease,publishedAt \
-            --jq '[.[] | select(.isPrerelease and (.tagName | test("^b\\.[0-9a-f]{7}$")))] | sort_by(.publishedAt) | reverse | .[10:] | .[].tagName' |
-            while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done
+          gh release list --limit 200 --json tagName,isDraft,isPrerelease,publishedAt \
+            --jq '[.[] | select(.isPrerelease and (.tagName | test("^b\\.[0-9a-f]{7}$")))] | sort_by(.publishedAt) | reverse | .[10:] | .[] | .tagName + (if .isDraft then "" else " --cleanup-tag" end)' |
+            while read -r tag cleanup; do gh release delete "$tag" --yes $cleanup; done
 
   # Windows setup executables: built and uploaded after publish so a slow or failing Windows
   # runner never delays or blocks a release. Inno Setup is installed once for both architectures.

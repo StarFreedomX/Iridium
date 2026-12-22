@@ -42,7 +42,7 @@ func TestDesktopAgentLinkUpgrade(t *testing.T) {
 			Node    string
 			Offered []string
 		}
-		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Node != node || len(req.Offered) != 1 || req.Offered[0] != "codex" {
+		if json.NewDecoder(r.Body).Decode(&req) != nil || req.Node != node || len(req.Offered) != len(api.Agents) {
 			t.Error("wrong upgrade request")
 			return
 		}
@@ -81,8 +81,8 @@ func TestDesktopAgentLinkUpgrade(t *testing.T) {
 			return
 		}
 		u := link.Users[0]
-		if u.Admin || u.Bash || u.All || u.ShareLink || len(u.Guilds) > 0 || !slices.Equal(u.Harness, []string{"codex"}) {
-			t.Error("expected only the selected Agent")
+		if !u.Admin || !u.Bash || !u.All || u.ShareLink || !slices.Equal(u.Harness, []string{api.AllHarness}) {
+			t.Error("expected the pairing login as a Member")
 		}
 		creates.Add(1)
 		json.NewEncoder(w).Encode(created)
@@ -98,6 +98,10 @@ func TestDesktopAgentLinkUpgrade(t *testing.T) {
 			if patch.On == nil || *patch.On {
 				t.Error("expected revocation")
 			}
+		case 2:
+			if patch.On == nil || !*patch.On {
+				t.Error("expected it on again")
+			}
 		default:
 			t.Error("repeated update")
 		}
@@ -107,7 +111,7 @@ func TestDesktopAgentLinkUpgrade(t *testing.T) {
 	})
 	mux.HandleFunc("PUT /v1/internal/machines/link:auto/access/{who}", func(w http.ResponseWriter, r *http.Request) {
 		var grant api.MachineGrant
-		if json.NewDecoder(r.Body).Decode(&grant) != nil || r.PathValue("who") != owner || !slices.Equal(grant.Harness, []string{"claude"}) || grant.Admin || grant.Bash || grant.All {
+		if json.NewDecoder(r.Body).Decode(&grant) != nil || r.PathValue("who") != owner || !slices.Equal(grant.Harness, []string{api.AllHarness}) || !grant.Admin || !grant.Bash || !grant.All {
 			t.Error("bad grant update")
 		}
 		updates.Add(1)
@@ -121,7 +125,7 @@ func TestDesktopAgentLinkUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Server{URL: peer.URL, Link: true, Off: true, Computer: "fixture"}
-	c := Config{AgentOn: true, PickedAgents: []string{"codex"}, Servers: []Server{s, {URL: "https://manual.example", Link: true}, {URL: "http://localhost", Local: true}}}
+	c := Config{AgentOn: true, Servers: []Server{s, {URL: "https://manual.example", Link: true}, {URL: "http://localhost", Local: true}}}
 	if !c.wantsCode(s) {
 		t.Fatal("Agent-only join did not request a code")
 	}
@@ -142,14 +146,23 @@ func TestDesktopAgentLinkUpgrade(t *testing.T) {
 	}
 	syncLinks()
 	syncLinks()
-	c.PickedAgents = []string{"claude"}
-	syncLinks()
-	c.PickedAgents = []string{}
-	if c.joinWanted(s) {
-		t.Fatal("an empty selection should stop the Agent-only join")
+	c.setModule(modLink, false)
+	if len(c.Servers) != 3 || c.Servers[0].Link || c.offersAgents(c.Servers[0]) {
+		t.Fatal("Link off should stop the Agent-only join")
 	}
+	c.ServerMode = "link" // the node still runs to take the Link back
 	syncLinks()
-	if upgrades.Load() != 1 || creates.Load() != 1 || patches.Load() != 1 || updates.Load() != 1 {
+	// One made by a version whose Link gave its owner the picked kinds alone: on again, a Member's.
+	record := filepath.Join(dir, "desktop-links.json")
+	old, _ := json.Marshal(map[string]desktopLink{peer.URL: {ID: "auto", Owner: owner, Kinds: []string{"codex"}}})
+	if err := os.WriteFile(record, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	c.Servers[0].Link = true
+	c.setModule(modLink, true)
+	syncLinks()
+	syncLinks()
+	if upgrades.Load() != 1 || creates.Load() != 1 || patches.Load() != 2 || updates.Load() != 1 {
 		t.Fatalf("upgrade=%d create=%d patches=%d grants=%d", upgrades.Load(), creates.Load(), patches.Load(), updates.Load())
 	}
 }

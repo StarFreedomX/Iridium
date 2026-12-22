@@ -55,13 +55,14 @@ func SetServerMode(mode string) error {
 		_, err := updateConfig(func(c *Config) {
 			c.NoServer = true
 			c.ServerMode = "link"
-			c.AgentOn = true
+			c.setModule(modLink, true)
 		})
 		return err
 	case "off":
 		_, err := updateConfig(func(c *Config) {
 			c.NoServer = true
 			c.ServerMode = "off"
+			c.setModule(modLink, false)
 		})
 		return err
 	default:
@@ -75,39 +76,109 @@ func ServerMode() string {
 	return c.effectiveServerMode()
 }
 
+// The parts of this computer it lends out, each with a switch in 应用设置.
+const (
+	modShell = "shell" // terminals and files
+	modICU   = "icu"   // Computer Use
+	modLink  = "agent" // Link: the whole computer, its agents too
+)
+
+// heldBy is the part that keeps mod on ("": none): Link lends everything, Computer Use a terminal
+// with it (kumo, 2026-12-22).
+func (c *Config) heldBy(mod string) string {
+	switch {
+	case mod != modLink && c.linkWanted():
+		return "Link"
+	case mod == modShell && c.icuEnabled():
+		return "Computer Use"
+	}
+	return ""
+}
+
+// setModule turns a part on or off, for every Iridium this computer is given to; one held on by
+// another stays (false).
+func (c *Config) setModule(mod string, on bool) bool {
+	if !on && c.heldBy(mod) != "" {
+		return false
+	}
+	switch mod {
+	case modShell:
+		c.ShellModOff = !on
+	case modICU:
+		c.ICUOn = &on
+		if on {
+			c.ShellModOff = false
+		}
+	case modLink:
+		c.AgentOn = on
+		if on {
+			c.setModule(modICU, true)
+		} else if c.ServerMode == "link" {
+			c.ServerMode = "off"
+		}
+	}
+	for i := range c.Servers {
+		if s := &c.Servers[i]; s.given() {
+			switch {
+			case mod == modLink && !on:
+				s.Link = false
+			case on:
+				c.give(s)
+			}
+		}
+	}
+	return true
+}
+
+// given: this computer is given to s, in part or whole.
+func (s Server) given() bool { return !s.Local && (!s.Off || s.CU || s.Link) }
+
+// give gives s every part that is on.
+func (c *Config) give(s *Server) {
+	s.Off = c.ShellModOff
+	if c.icuEnabled() {
+		s.CU, s.NoShell = true, false
+	}
+	if c.AgentOn {
+		s.Link, s.Roots = true, nil
+	}
+}
+
+// takeBack gives s nothing more; it stays in the window's list.
+func (s *Server) takeBack() { s.Off, s.CU, s.Link = true, false, false }
+
 // SetICU turns the Computer Use module on or off in app.json.
 func SetICU(on bool) error {
-	_, err := updateConfig(func(c *Config) {
-		v := on
-		c.ICUOn = &v
-	})
+	held := false
+	_, err := updateConfig(func(c *Config) { held = !c.setModule(modICU, on) })
+	if err == nil && held {
+		return errors.New("Computer Use stays on while Link is on (ir server off)")
+	}
 	return err
 }
 
-// ICUOn reports whether the Computer Use module is enabled in app.json (default true).
+// ICUOn reports whether the Computer Use module is enabled in app.json.
 func ICUOn() bool {
 	c, _ := loadConfig()
 	return c.icuEnabled()
 }
 
+// icuEnabled: never chosen, it is on where some Iridium was given it.
 func (c Config) icuEnabled() bool {
 	if c.ICUOn != nil {
 		return *c.ICUOn
 	}
-	return true
+	return slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && s.CU })
 }
 
-func (c Config) linkWanted() bool {
-	if c.ServerMode == "link" {
-		return true
-	}
-	return slices.ContainsFunc(c.Servers, c.offersAgents)
-}
+// linkWanted: Link is on, this computer a node as one with its web page is, that page apart
+// (kumo, 2026-12-22).
+func (c Config) linkWanted() bool { return c.AgentOn || c.ServerMode == "link" }
 
 // Agent-only joins need the computer handshake too. effectiveJoinServer
 // keeps shell, files and screen off unless separately enabled.
 func (c Config) offersAgents(s Server) bool {
-	return c.AgentOn && !s.Local && s.Link && (c.PickedAgents == nil || len(c.PickedAgents) > 0)
+	return c.AgentOn && !s.Local && s.Link
 }
 
 func (c Config) effectiveServerMode() string {
@@ -240,8 +311,9 @@ func Leave(address string) error {
 	}
 	found := false
 	_, err = updateConfig(func(c *Config) {
-		if s := c.server(a); s != nil && !s.Local && !s.Off {
-			s.Off, found = true, true
+		if s := c.server(a); s != nil && s.given() {
+			s.takeBack()
+			found = true
 		}
 	})
 	if err == nil && !found {

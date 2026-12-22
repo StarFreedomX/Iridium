@@ -38,6 +38,7 @@ type sideState struct {
 	// failed: when a face's fetch last failed: asked again after faceRetry, not at every side.
 	failed  map[string]time.Time
 	cookies map[string]*http.Cookie // native renewals, scoped to one server
+	binds   map[string][]api.Bind   // each Iridium's bound accounts, as its page has them
 	denied  map[string]bool         // wait for a fresh login before using a rejected key
 }
 
@@ -54,6 +55,7 @@ func (s *sideState) init() {
 		s.failed = map[string]time.Time{}
 		s.cookies = make(map[string]*http.Cookie)
 		s.denied = make(map[string]bool)
+		s.binds = map[string][]api.Bind{}
 	}
 }
 
@@ -86,6 +88,7 @@ func (u *ui) sideSync() {
 			delete(u.side.sides, addr)
 			delete(u.side.cookies, addr)
 			delete(u.side.denied, addr)
+			delete(u.side.binds, addr)
 			removed = append(removed, addr)
 		}
 	}
@@ -350,7 +353,7 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		defer cancel()
 		return ws.Write(wctx, websocket.MessageText, b)
 	}
-	if err := send(satori.OpIdentify, satori.Identify{Watch: []string{"side"}}); err != nil {
+	if err := send(satori.OpIdentify, satori.Identify{Watch: []string{"side", "binds"}}); err != nil {
 		return err
 	}
 	go u.syncFacesSoon() // up: its face too (one added, or changed there while it was down)
@@ -387,13 +390,27 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 			continue
 		}
 		var st struct {
-			Key   string   `json:"key"`
-			Value api.Side `json:"value"`
+			Key   string          `json:"key"`
+			Value json.RawMessage `json:"value"`
 		}
-		if json.Unmarshal(sig.Body.Data, &st) != nil || st.Key != "side" {
+		if json.Unmarshal(sig.Body.Data, &st) != nil {
 			continue
 		}
-		appLog()("side %s: %d favs, %d needs, %d done, %d running", address, len(st.Value.Favs), len(st.Value.Needs), len(st.Value.Done), len(st.Value.Running))
+		if st.Key == "binds" {
+			var v api.Binds
+			if json.Unmarshal(st.Value, &v) == nil {
+				u.side.Lock()
+				u.side.init()
+				u.side.binds[address] = v.Binds
+				u.side.Unlock()
+			}
+			continue
+		}
+		var side api.Side
+		if st.Key != "side" || json.Unmarshal(st.Value, &side) != nil {
+			continue
+		}
+		appLog()("side %s: %d favs, %d needs, %d done, %d running", address, len(side.Favs), len(side.Needs), len(side.Done), len(side.Running))
 		u.side.Lock()
 		u.side.init()
 		if ctx.Err() != nil {
@@ -401,13 +418,13 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 			return ctx.Err()
 		}
 		connected := !u.side.sides[address].Up
-		u.side.sides[address] = sideAt{Side: st.Value, Up: true}
+		u.side.sides[address] = sideAt{Side: side, Up: true}
 		u.side.Unlock()
 		if connected {
 			go u.wakePanes(address)
 		}
-		u.sideFaces(address, st.Value)
-		u.sideAlerts(address, st.Value)
+		u.sideFaces(address, side)
+		u.sideAlerts(address, side)
 		u.hubRefresh()
 		u.todoTell()
 		u.railRefresh()
@@ -453,7 +470,7 @@ func (u *ui) sideFaces(address string, s api.Side) {
 	go func() {
 		ck := u.cookies(address)
 		for _, x := range todo {
-			data := fetchFace(x, ck)
+			data := fetchFace(faceClient, x, ck)
 			u.side.Lock()
 			if data != "" {
 				u.side.faces[x] = data
@@ -480,7 +497,7 @@ var faceClient = &http.Client{Timeout: 15 * time.Second}
 const faceRetry = time.Minute
 
 // fetchFace is the face at raw, small, as a data: URL; "" none.
-func fetchFace(raw, cookie string) string {
+func fetchFace(hc *http.Client, raw, cookie string) string {
 	req, err := http.NewRequest(http.MethodGet, raw, nil)
 	if err != nil {
 		return ""
@@ -488,7 +505,7 @@ func fetchFace(raw, cookie string) string {
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}
-	res, err := faceClient.Do(req)
+	res, err := hc.Do(req)
 	if err != nil {
 		return ""
 	}

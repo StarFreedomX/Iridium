@@ -545,3 +545,38 @@
     opacity: 0.45;
   }
 }
+
+/* A light ripple where the home page is tapped (home/home.tsx): compositor-only scale and opacity. */
+@keyframes home-ripple-ring {
+  from {
+    transform: scale(0.05);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}
+@keyframes home-ripple-echo {
+  0% {
+    transform: scale(0.05);
+    opacity: 0;
+  }
+  16% {
+    opacity: 0.34;
+  }
+  100% {
+    transform: scale(0.76);
+    opacity: 0;
+  }
+}
+@keyframes home-ripple-wash {
+  from {
+    transform: scale(0.08);
+    opacity: 0.72;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}

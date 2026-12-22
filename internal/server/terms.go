@@ -67,7 +67,17 @@ var errNoTerm = fault.New(fault.NoTerminal, "no terminals at that computer")
 // of another Iridium's (its person's, or its own: what its people may, its agents' turns may; the
 // computers its agent is told list this host for it, #1164).
 func (s *Server) termsAt(c caller, computer string) error {
-	if err := s.checkMachine(c, cmp.Or(computer, store.Host)); err != nil {
+	return s.opensAt(c, computer, access.NeedBash)
+}
+
+// cuAt: c may use Computer Use at computer ("" Iridium's own): a computer's roster says it apart
+// from its terminals (docs/access.md "数据").
+func (s *Server) cuAt(c caller, computer string) error {
+	return s.opensAt(c, computer, access.NeedICU)
+}
+
+func (s *Server) opensAt(c caller, computer string, need access.Need) error {
+	if err := s.may(c, cmp.Or(computer, store.Host), need); err != nil {
 		if computer == "" {
 			var d *access.Denied
 			if errors.As(err, &d) && d.What == "" {

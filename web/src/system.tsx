@@ -4,7 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api/client";
+import { useApi } from "./api/useapi";
 import type { UpdateState } from "./api/types.gen";
 import { adminBash, useMe, useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
@@ -27,6 +27,7 @@ import { UpdateAsk } from "./updateask";
 // With no source to look at, one who manages sees the version alone (the small panel, the
 // settings' Iridium: kumo 2026-12-07, a row always there for one who manages).
 export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolean }) {
+  const api = useApi();
   const lang = useLang();
   const me = useMe().data;
   const u = useUpdate().data;
@@ -126,6 +127,7 @@ export const isBeta = (v?: string) => !!v && /^b\.[0-9a-f]{7,40}$/.test(v);
  *  offered the next release. Turned, the daemon looks again, and the update row follows. Where
  *  there is a source; always while this Iridium runs a beta, so it can be turned off. */
 export function BetaSwitch() {
+  const api = useApi();
   const qc = useQueryClient();
   const s = useSettings().data;
   const u = useUpdate().data;
@@ -151,6 +153,7 @@ export function BetaSwitch() {
  *  Turned, the other is asked first; not reached, on is refused (节点离线) and off is this side's
  *  half. Where there is a source. */
 export function SyncSwitch({ app }: { app: string }) {
+  const api = useApi();
   const qc = useQueryClient();
   const s = useSettings().data;
   const u = useUpdate().data;
@@ -175,6 +178,7 @@ export function SyncSwitch({ app }: { app: string }) {
  *  own page, logged in as a person (本机登录): its login ends, and the page asks who again. */
 // row: a line of its own in the error's colour (the settings' foot, kumo 2026-12-07), not a quiet key.
 export function SignOut({ local, row }: { local?: boolean; row?: boolean }) {
+  const api = useApi();
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;

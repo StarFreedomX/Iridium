@@ -73,6 +73,12 @@ func (s *Service) Amend(channel string, seq int64, text string) (Message, error)
 	}
 	s.rmu.Lock()
 	m.D.Edited = time.Now().UnixMilli()
+	if m.D.Choice > 0 {
+		if m.D.Quote == 0 {
+			m.D.Quote = m.D.Choice
+		}
+		m.D.Choice = 0
+	}
 	err := s.st.EditChannelMessage(channel, seq, text)
 	if err == nil {
 		err = s.st.SetChannelMessageData(channel, seq, m.D.encode())

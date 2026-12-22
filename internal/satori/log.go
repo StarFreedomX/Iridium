@@ -238,7 +238,9 @@ func (s *Service) logContent(m channel.Message) string {
 	// Its words escaped; an <at> written in them (kept as it was sent: docs/inputs.md "@") an
 	// element again.
 	out := escapeWords(s.b.Mask(m.Text))
-	if m.D.Quote > 0 {
+	if m.D.Choice > 0 {
+		out = `<choice of="` + strconv.FormatInt(m.D.Choice, 10) + `"/>` + out
+	} else if m.D.Quote > 0 {
 		// The message it answers, as Satori has it.
 		out = `<quote id="` + strconv.FormatInt(m.D.Quote, 10) + `"/>` + out
 	}
@@ -376,6 +378,8 @@ type LogData struct {
 	Event *channel.Event `json:"event,omitempty"`
 	// Quote: the number of the message it answers (its content's <quote id/>).
 	Quote int64 `json:"quote,omitempty"`
+	// Choice: the number of the message whose quick-action <button> was clicked (<choice of/>).
+	Choice int64 `json:"choice,omitempty"`
 	// Device: a person's, the device their browser sent it from (api.Device).
 	Device string `json:"device,omitempty"`
 	// Script: a script of the channel's IR said it (its user "script:<name>").
@@ -403,7 +407,7 @@ type LogData struct {
 }
 
 func logData(m channel.Message) LogData {
-	d := LogData{Writing: m.D.Writing, Far: m.D.Far, Kind: m.Kind, Session: m.D.Session, Block: m.D.Block, From: m.D.From, To: m.D.To, Card: m.D.Card, Event: m.D.Event, Quote: m.D.Quote, Device: m.D.Device, Script: m.D.Script, Answer: m.D.Answer, Asked: m.D.Asked, Edited: m.D.Edited, Wait: m.D.Wait, Buttons: m.D.Buttons}
+	d := LogData{Writing: m.D.Writing, Far: m.D.Far, Kind: m.Kind, Session: m.D.Session, Block: m.D.Block, From: m.D.From, To: m.D.To, Card: m.D.Card, Event: m.D.Event, Quote: m.D.Quote, Choice: m.D.Choice, Device: m.D.Device, Script: m.D.Script, Answer: m.D.Answer, Asked: m.D.Asked, Edited: m.D.Edited, Wait: m.D.Wait, Buttons: m.D.Buttons}
 	switch m.Kind {
 	case channel.KindUser:
 		if !strings.HasPrefix(m.Ref, "b:") {

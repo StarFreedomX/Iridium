@@ -3,8 +3,7 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Apps } from "../src/api/types.gen";
-import * as client from "../src/api/client";
-import { queryClient } from "../src/api/client";
+import { api, queryClient } from "../src/api/client";
 import { setLang, t } from "../src/i18n";
 import { StorageRows, type Report } from "../src/storage";
 
@@ -93,7 +92,7 @@ function mount(apps: Apps) {
 }
 
 test("renders mount warning indicators and new queue items", async () => {
-  vi.spyOn(client, "get").mockImplementation(async (p: string) => {
+  vi.spyOn(api, "get").mockImplementation(async (p: string) => {
     if (p === "/v1/internal/storage") return makeReport("local") as never;
     throw new Error("unexpected GET " + p);
   });

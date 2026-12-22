@@ -1,7 +1,7 @@
 // The invite menu's models at once (kumo, 2026-11-15): what was asked last kept in this browser,
 // answered with before the server is; a fresh answer kept over it.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api } from "../src/api/client";
+import { api, queryClient } from "../src/api/client";
 import { QueryClient } from "@tanstack/react-query";
 import type { AgentChoices } from "../src/api/types.gen";
 import { draftEffort, draftName, notePicked, notePickedModel, pickedEffort, rememberedModel } from "../src/chat/choices";
@@ -15,7 +15,7 @@ describe("an agent kind's choices", () => {
     expect(q.initialData()).toBeUndefined();
     const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: ["low"] };
     vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
-    expect(await q.queryFn()).toEqual(got);
+    expect(await q.queryFn({ client: queryClient })).toEqual(got);
     expect(choicesQ("claude", { channel: "c1" }).initialData()).toEqual(got);
     // Another place, another kind: their own.
     expect(choicesQ("claude", { channel: "c2" }).initialData()).toBeUndefined();
@@ -26,7 +26,7 @@ describe("an agent kind's choices", () => {
     const asked = vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
     const q = choicesQ("claude", { node: "ir1", login: "claude" });
     expect(q.queryKey).toEqual(["agent-choices", "claude", "", "ir1", "claude"]);
-    await q.queryFn();
+    await q.queryFn({ client: queryClient });
     expect(asked).toHaveBeenCalledWith("claude", { channel: undefined, node: "ir1" }, false);
     expect(choicesQ("claude", {}).initialData()).toBeUndefined();
     expect(choicesQ("codex", { node: "ir1", login: "claude" }).initialData()).toEqual(got);
@@ -34,10 +34,10 @@ describe("an agent kind's choices", () => {
   test("only the latest 12 places are kept (kumo, 2026-12-18: they had filled the browser's store)", async () => {
     const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
     vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
-    for (let i = 0; i < 14; i++) await choicesQ("claude", { channel: `c${i}` }).queryFn();
+    for (let i = 0; i < 14; i++) await choicesQ("claude", { channel: `c${i}` }).queryFn({ client: queryClient });
     // c2 asked again: the latest; c0, c1 let go.
-    await choicesQ("claude", { channel: "c2" }).queryFn();
-    await choicesQ("claude", { channel: "c14" }).queryFn();
+    await choicesQ("claude", { channel: "c2" }).queryFn({ client: queryClient });
+    await choicesQ("claude", { channel: "c14" }).queryFn({ client: queryClient });
     const kept = (i: number) => choicesQ("claude", { channel: `c${i}` }).initialData() !== undefined;
     expect([0, 1, 2, 3, 4, 14].map(kept)).toEqual([false, false, true, false, true, true]);
     expect(Object.keys(localStorage).filter((k) => k.startsWith("ir:choices3:"))).toHaveLength(12);
@@ -177,7 +177,7 @@ describe("choices asked on intent", () => {
     });
 
     const qc = new QueryClient();
-    await choicesQ("claude", {}).queryFn();
+    await choicesQ("claude", {}).queryFn({ client: queryClient });
     autoIntendChoices(qc, "agy", {});
     await new Promise((r) => setTimeout(r, 10));
     expect(qc.getQueryData<AgentChoices>(["agent-choices", "agy", ""])?.models[0]?.value).toBe("old-model");

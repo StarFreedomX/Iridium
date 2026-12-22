@@ -3,13 +3,15 @@
 // faint line and its tier on the same key; a Link's first row is the other node's default access
 // (<node>/*), and its logins with no row of their own inherit its tier. The first rows shown, the
 // rest under the sidebar's "还有 N 个"; at its foot, adding one.
+import { useServer } from "./at";
 import { useQueries, useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
 import { ArrowRightLeft, ArrowUpRight, ChevronDown, UsersRound } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { errText, toast } from "./toast";
 import { useState, type ReactNode } from "react";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import type { Agent, ComputerNode, Login, MachineGrant, ServerLink } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
@@ -28,7 +30,7 @@ import { AGENTS, Avatar, cn, IrMark, MENU_ITEM, MenuPortal } from "./ui";
 /** A machine's roster (GET machines/{m}/access); written by useAccessWrite, which drops it. */
 export const accessQ = (machine: string) => ({
   queryKey: ["machineAccess", machine] as const,
-  queryFn: () => api.access(machine),
+  queryFn: ({ client }: { client: QueryClient }) => apiOf(client).access(machine),
   staleTime: 10_000,
   // A page of the settings' window: asked for as its key is pointed at (its row's ahead).
   meta: { inside: true },
@@ -36,7 +38,7 @@ export const accessQ = (machine: string) => ({
 export const linkAccessQ = (id: string) => accessQ("link:" + id);
 export const peerLoginsQ = (node: string) => ({
   queryKey: ["nodeLogins", node] as const,
-  queryFn: () => api.nodeLogins(node),
+  queryFn: ({ client }: { client: QueryClient }) => apiOf(client).nodeLogins(node),
   staleTime: 15_000,
   meta: { inside: true },
 });
@@ -217,6 +219,7 @@ function RosterRows({
 
 /** An Iridium its owner allowed on a computer_node card, of all their computers; 移除 takes it back. */
 function NodeRow({ machine, n }: { machine: string; n: ComputerNode }) {
+  const api = useApi();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const drop = () => {
@@ -251,6 +254,7 @@ function NodeRow({ machine, n }: { machine: string; n: ComputerNode }) {
 /** A computer's or a credential's Master's key on its own row: given to another login of this
  *  node (PUT machines/{m}/master), pressed twice, its roster cleared. */
 function GiveKey({ machine, label, to }: { machine: string; label: string; to: Choice[] }) {
+  const api = useApi();
   const qc = useQueryClient();
   const give = (who: string, name: string) =>
     void api.setMaster(machine, who).then(
@@ -327,8 +331,9 @@ function AddMember({ machine, node, isLink, use, groups, known, taken }: { machi
 /** This Iridium's roster (host): every login here, its Master first; pressed, a member's page.
  *  extra: rows after them (invites); add: the foot (邀请). */
 export function HostRoster({ open, extra = [], add }: { open?: (login: string) => void; extra?: { key: string; node: ReactNode }[]; add?: ReactNode }) {
+  const server = useServer();
   const me = useMe().data;
-  const people = (useApps().data?.logins ?? []).filter(ofWeb);
+  const people = (useApps().data?.logins ?? []).filter((l) => ofWeb(l, server));
   if (!me) return null;
   const ordered = [...people.filter((l) => l.master), ...people.filter((l) => !l.master)];
   const rows: Member[] = ordered.map((l) => {
@@ -356,10 +361,11 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
  *  login given it, 使用 or 管理 (an agent kind's: 使用 or Link, Link the Master's to give and take);
  *  manage: the caller may change it. */
 export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
-  const use: UseRoster = machine.startsWith("agent:") ? "agent" : true;
+  const server = useServer();
+  const use: UseRoster = machine.startsWith("agent:") ? "agent" : machine.startsWith("secret:") ? true : "computer";
   const me = useMe().data;
   const apps = useApps().data;
-  const people = (apps?.logins ?? []).filter(ofWeb);
+  const people = (apps?.logins ?? []).filter((l) => ofWeb(l, server));
   const { data } = useQuery(accessQ(machine));
   if (!me) return null;
   const wildcard = me.node + "/*";
@@ -385,7 +391,7 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
     }
   }
   const remote = [...remoteByWho.values()];
-  const names = [...people, ...remote].map((l) => ({ ...l, name: ofWeb(l) ? l.name : `${l.name || l.id} @ ${peers.get(l.app)}` }));
+  const names = [...people, ...remote].map((l) => ({ ...l, name: ofWeb(l, server) ? l.name : `${l.name || l.id} @ ${peers.get(l.app)}` }));
   const byWho = (id: string) => names.find((l) => `${l.app}/${l.id}` === id);
   const member = (id: string, grant: Member["grant"]): Member => {
     const l = byWho(id);
@@ -424,7 +430,7 @@ export function MachineRoster({ machine, manage }: { machine: string; manage: bo
       wild={wild}
       rows={[...master, ...users, ...(data?.nodes ?? []).map((n) => ({ key: "node:" + n.id, node: <NodeRow machine={machine} n={n} /> }))]}
       inherit={t("access.none")}
-      foot={manage && <AddMember machine={machine} node={me.node} use={use} known={names.map((l) => ({ id: ofWeb(l) ? l.id : `${l.app}/${l.id}`, name: l.name }))} taken={taken} />}
+      foot={manage && <AddMember machine={machine} node={me.node} use={use} known={names.map((l) => ({ id: ofWeb(l, server) ? l.id : `${l.app}/${l.id}`, name: l.name }))} taken={taken} />}
     />
   );
 }

@@ -6,7 +6,7 @@
 import { type FaultCode, faultIn, faultText } from "../faults";
 import { Dialog } from "@base-ui/react/dialog";
 import { Download, ExternalLink, FileCode2, FileText, FileX2, Film, Music, X } from "lucide-react";
-import { createContext, lazy, Suspense, useCallback, useContext, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
+import { createContext, Suspense, useCallback, useContext, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { api } from "../api/client";
 import { Copyable } from "./copyable";
 import { InQuote } from "./inquote";
@@ -17,11 +17,14 @@ import { cn, IconKey, MonitorCodeIcon, Spinner, Tip, useMedia } from "../ui";
 import { openInlineWebPage, StageHost } from "./channel/stagestate";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import { wantDiagrams } from "./diagram";
-import { ahead } from "../prefetch";
+import { ahead, lazyAhead } from "../prefetch";
 import { knownPicDims, rememberPicDims } from "./picdims";
 import { previewKind, previewURL, type PreviewKind } from "./preview-lib";
 
-const PreviewBody = lazy(() => import("./preview"));
+const PreviewBody = lazyAhead(() => import("./preview").then((m) => m.default));
+
+/** The kinds drawn from the file's text (preview.tsx TextPreview). */
+const TEXTS = new Set<PreviewKind>(["markdown", "mermaid", "csv", "tsv", "code", "text"]);
 
 export const size = (n: number) => (n < 1024 ? `${n} B` : n < 1 << 20 ? `${(n / 1024).toFixed(1)} KB` : n < 1 << 30 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${(n / (1 << 30)).toFixed(2)} GB`);
 
@@ -60,36 +63,44 @@ function Bare({ session, f }: { session: string; f: FileRef }) {
   if ((f.kind === "video" || f.kind === "audio") && lost) return <Missing name={name} why={lost} />;
   if (f.kind === "video") {
     const mediaSrc = api.fileURL(session, f.ref, false, f.mtime, "media");
+    const href = api.fileURL(session, f.ref, true, f.mtime);
     const poster = f.thumb ? api.thumbURL(session, f.ref, 1024, f.mtime) : undefined;
     return (
-      <video
-        controls
-        playsInline
-        preload={poster ? "none" : "metadata"}
-        poster={poster}
-        width={f.w || 480}
-        height={f.h || 270}
-        src={mediaSrc}
-        onError={onLost}
-        style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }}
-        className="block w-full max-w-120 rounded-lg bg-fill shadow-[0_0_0_0.5px_var(--edge)]"
-        aria-label={name}
-        {...({ loading: "lazy" } as Record<string, string>)}
-      />
+      <div className="flex w-full max-w-120 flex-col overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]">
+        <video
+          controls
+          playsInline
+          preload={poster ? "none" : "metadata"}
+          poster={poster}
+          width={f.w || 480}
+          height={f.h || 270}
+          src={mediaSrc}
+          onError={onLost}
+          style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }}
+          className="block w-full bg-fill"
+          aria-label={name}
+          {...({ loading: "lazy" } as Record<string, string>)}
+        />
+        <MediaFoot name={name} detail={size(f.size)} href={href} />
+      </div>
     );
   }
   if (f.kind === "audio") {
     const mediaSrc = api.fileURL(session, f.ref, false, f.mtime, "media");
+    const href = api.fileURL(session, f.ref, true, f.mtime);
     return (
-      <audio
-        controls
-        preload="none"
-        src={mediaSrc}
-        onError={onLost}
-        className="w-full max-w-85"
-        aria-label={name}
-        {...({ loading: "lazy" } as Record<string, string>)}
-      />
+      <div className="flex w-full max-w-85 flex-col overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]">
+        <audio
+          controls
+          preload="none"
+          src={mediaSrc}
+          onError={onLost}
+          className="block w-full px-2 pt-2"
+          aria-label={name}
+          {...({ loading: "lazy" } as Record<string, string>)}
+        />
+        <MediaFoot name={name} detail={size(f.size)} href={href} />
+      </div>
     );
   }
   return <FileCard name={name} detail={size(f.size)} href={api.fileURL(session, f.ref, true, f.mtime)} view={url} mime={f.mime} code={CODE.test(f.name)} />;
@@ -236,19 +247,25 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
 
 /** children (a button) opens full over the page, fit to the window, to look closer (zoom.tsx), shut
  *  by a press beside it, Esc, Space or its key, or download. One of a conversation's pictures opens
- *  in its viewer, among the others (gallery.tsx); any other alone. */
-export function Zoom({ full, name, children }: { full: string; name: string; children: ReactElement }) {
+ *  in its viewer, among the others (gallery.tsx); any other alone. copy=false lets an enclosing
+ *  menu own the thumbnail's right click and long press (e.g. composer attachments). */
+export function Zoom({ full, name, copy = true, children }: { full: string; name: string; copy?: boolean; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const gallery = useGallery();
   const change = (o: boolean) => {
     if (o && gallery?.open(full)) return;
     setOpen(o);
   };
+  const trigger = <Dialog.Trigger render={children} />;
   return (
     <LonePicture open={open} setOpen={change} full={full} name={name}>
-      <Copyable copy={{ image: full }} className="contents">
-        <Dialog.Trigger render={children} />
-      </Copyable>
+      {copy ? (
+        <Copyable copy={{ image: full }} className="contents">
+          {trigger}
+        </Copyable>
+      ) : (
+        trigger
+      )}
     </LonePicture>
   );
 }
@@ -266,14 +283,23 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
         {children}
       </a>,
     );
+  // What it draws, fetched as its key is pointed at or pressed.
+  const want = () => {
+    PreviewBody.ahead();
+    if (kind === "mermaid") wantDiagrams();
+    if (TEXTS.has(kind)) void import("./preview-text").then((m) => m.getText(view));
+  };
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {tipped(
-        <Dialog.Trigger aria-label={label} className={className} {...(kind === "mermaid" ? ahead(wantDiagrams) : {})}>
+        <Dialog.Trigger aria-label={label} className={className} {...ahead(want)}>
           {children}
         </Dialog.Trigger>,
       )}
-      <FileWindow size={kind === "pdf" ? "m" : "fit"} onKeyDown={spaceShuts(() => setOpen(false))}>
+      {/* One size from its first frame, whatever the file's length: fit to its content, the window
+          jumped from the spinner's height to the screen's as the text came (kumo, 2026-12-22). A
+          video or a sound has its height at once. */}
+      <FileWindow size={kind === "video" || kind === "audio" ? "fit" : "m"} onKeyDown={spaceShuts(() => setOpen(false))}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-edge pr-12 pl-4 pointer-coarse:h-13 pointer-coarse:pr-13">
           <Dialog.Title className="min-w-0 flex-1 truncate text-sm font-medium">{name}</Dialog.Title>
           {kind === "pdf" && (
@@ -290,7 +316,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
           </Tip>
         </div>
         <div className={cn("no-bar min-h-0 flex-1", kind === "pdf" ? "overflow-hidden" : "overflow-auto overscroll-contain")}>
-          <Suspense fallback={<Spinner className="min-h-40" />}>
+          <Suspense fallback={<Spinner className="h-full min-h-40" />}>
             <PreviewBody url={previewURL(view, kind)} name={name} kind={kind} />
           </Suspense>
         </div>
@@ -331,6 +357,28 @@ export function SentFile({ name, bytes, href, view, mime }: { name: string; byte
   );
 }
 
+/** Download action shared by file cards, videos and audio (always original bytes). */
+function DownloadKey({ href, name }: { href: string; name: string }) {
+  return (
+    <Tip label={t("msg.download")}>
+      <a href={href} download={name} aria-label={t("msg.download")} className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
+        <Download size={16} />
+      </a>
+    </Tip>
+  );
+}
+
+/** Name, size and original-file download key below inline video/audio controls. */
+function MediaFoot({ name, detail, href }: { name: string; detail: string; href: string }) {
+  return (
+    <div data-nopick="" className="flex items-center gap-2 py-1 pr-1.5 pl-3">
+      <span className="min-w-0 flex-1 truncate text-xs text-ink-3">{name}</span>
+      <span className="shrink-0 text-xs text-ink-3 tabular-nums">{detail}</span>
+      <DownloadKey href={href} name={name} />
+    </div>
+  );
+}
+
 /** A file to download: its name, its size, the download key. Spans, as it may stand in a paragraph
  *  (a reply's file link). view: the file served inline; one that previews (previewKind) shows
  *  pressed anywhere but its download key. */
@@ -349,13 +397,7 @@ export function FileCard({ name, detail, href, view, mime, code, onRemove, progr
         <span className="block truncate text-sm">{name}</span>
         <span className="block text-xs text-ink-3 tabular-nums">{detail}</span>
       </span>
-      {href && (
-        <Tip label={t("msg.download")}>
-          <a href={href} download={name} aria-label={t("msg.download")} className="g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10">
-            <Download size={16} />
-          </a>
-        </Tip>
-      )}
+      {href && <DownloadKey href={href} name={name} />}
       {onRemove && (
         <IconKey label={t("composer.remove")} onClick={onRemove}>
           <X size={15} />

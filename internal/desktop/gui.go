@@ -898,7 +898,7 @@ func (u *ui) renameComputer(arg string) {
 	u.tellAppState(c)
 }
 
-// local answers the app's own pages (web/src/appwin: who, add, console, prefs, ask, hub, notice, detail).
+// local answers the app's own pages (web/src/appwin: who, add, console, ask, hub, notice, detail).
 func (u *ui) local(p *mygo.Page, verb, arg string) {
 	state := u.pageState
 	switch verb {
@@ -926,12 +926,6 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 			}
 		} else {
 			u.consoleAction(p, arg)
-		}
-	case "prefs":
-		if m := u.mainOf(p.Window()); m != nil {
-			go u.showHomeIn(m, "prefs")
-		} else {
-			go u.showHome("prefs")
 		}
 	case "add":
 		if m := u.mainOf(p.Window()); m != nil {
@@ -1349,7 +1343,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 	return out
 }
 
-// tellAppState pushes the latest desktop state to open server pages and local #console/#prefs views.
+// tellAppState pushes the latest desktop state to open server pages and local 应用设置 pages.
 func (u *ui) tellAppState(c Config) {
 	u.mu.Lock()
 	type target struct {
@@ -1419,7 +1413,7 @@ func (u *ui) settingsTargetServer(c Config, preferred string) string {
 	return ""
 }
 
-// openAppSettings opens the local desktop console (#console), optionally focusing targetServer's detail sheet.
+// openAppSettings opens 应用设置 (#console), at targetServer's card of 权限配置 when one is named.
 func (u *ui) openAppSettings(targetServer string) {
 	u.openConsoleServer(targetServer)
 }
@@ -1769,7 +1763,7 @@ func (u *ui) drawMenu(c Config) {
 	m = append(m,
 		&item{Label: say("打开 Iridium"), Click: click(func() { go u.show() })},
 		&item{Label: say("收件箱与收藏…"), Click: click(func() { go u.openHub("") })},
-		&item{Label: say("本机控制台…"), Click: click(func() { go u.openAppSettings("") })},
+		&item{Label: say("应用设置…"), Click: click(func() { go u.openAppSettings("") })},
 	)
 	switch v := u.upd.view(); v.Phase {
 	case "ready":
@@ -1778,6 +1772,8 @@ func (u *ui) drawMenu(c Config) {
 		m = append(m, &item{Label: fmt.Sprintf(say("下载中 %d%%"), v.Pct), Disabled: true})
 	case "failed":
 		m = append(m, &item{Label: say("更新失败"), Click: click(func() { go u.upd.check(true) })})
+	default:
+		m = append(m, &item{Label: say("检查更新…"), Click: click(func() { go u.openUpdates() })})
 	}
 	m = append(m, mygo.Separator(), &item{Label: say("退出"), Click: click(mygo.App.Quit)})
 	t.SetMenu(mygo.NewMenu(m))

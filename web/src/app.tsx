@@ -16,7 +16,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
-import type { Need, Workspace } from "./api/types.gen";
+import type { Apps, Need, Workspace } from "./api/types.gen";
 import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
@@ -56,7 +56,9 @@ import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { onChunkLoadFailure, shouldHoldChunkReload, useUpgrading } from "./upgrade";
 import { useOffer, useOffered } from "./menukey";
-import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
+import { centred } from "../../internal/webapp/web/planet.js";
+import { PlanetDots, usePlanet } from "./planet";
+import { cn, IrMark, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { loadProcsWindow, procsAhead, registerProcsLoader, useProcsOpen } from "./procsopen";
@@ -165,6 +167,8 @@ const loadPanels = () => {
     void import("./storage").then(({ storageQ }) => queryClient.prefetchQuery(storageQ));
   }
   if (me?.local && me?.admin) void queryClient.prefetchQuery(publicQ);
+  // The linked Iridiums' settings, switched to from these (server.tsx).
+  void import("./server").then((m) => m.serversAhead(queryClient.getQueryData<Apps>(["apps"])));
   // The cache's figures, which the window's 这个浏览器 shows.
   void import("./device/state").then((m) => m.ahead());
   void queryClient.prefetchQuery(agentsQ);
@@ -851,39 +855,29 @@ export function App() {
   );
 }
 
-/** Full-screen upgrade curtain matching starting.html's calm ring aesthetic while keeping the live
- *  React DOM mounted underneath until the new server build is verified ready to reload. */
+/** The page while a new version is put in place, over the live one kept mounted under it until the
+ *  new server is seen to be ready: the planet alone in the middle, as the server's own starting page
+ *  (internal/server/starting.html). */
 function UpgradeCurtain() {
   const upgrading = useUpgrading();
-  if (!upgrading) return null;
+  // What moves in the page under it stands still meanwhile (styles.css).
+  useLayoutEffect(() => void document.documentElement.toggleAttribute("data-upgrading", upgrading), [upgrading]);
+  return upgrading ? <UpgradePage /> : null;
+}
+
+function UpgradePage() {
+  const root = useRef<HTMLDivElement>(null);
+  const planet = usePlanet(root, true, () => ({ layout: centred }));
   return (
-    <div
-      data-upgrade-curtain=""
-      role="status"
-      aria-live="polite"
-      className="g-fade fixed inset-0 z-100 grid place-items-center bg-paper text-ink select-none"
-    >
-      <div className="fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">
-        <svg viewBox="0 0 64 64" aria-hidden="true" className="size-5.5">
-          <rect width="64" height="64" rx="14" fill="currentColor" />
-          <path d="M20 18h6v28h-6zM32 28h5.6v3.2c1.4-2.4 3.6-3.6 6.4-3.6v5.8c-3.8 0-6.2 1.6-6.2 6V46H32z" fill="var(--paper)" />
-        </svg>
+    <div ref={root} data-upgrade-curtain="" className="g-fade fixed inset-0 isolate z-100 bg-paper text-ink select-none [&>.ir-planet]:-z-1">
+      <div className="pointer-events-none fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">
+        <IrMark size={22} />
         <span>Iridium</span>
       </div>
-      <div className="flex flex-col items-center gap-4">
-        <div className="relative grid size-[min(76vw,64dvh,420px)] place-items-center">
-          <svg viewBox="0 0 120 120" aria-hidden="true" className="size-full overflow-visible fill-none stroke-ink [stroke-linecap:round] [stroke-linejoin:round]">
-            <circle cx="60" cy="60" r="50.5" className="stroke-edge [stroke-width:0.6]" />
-            <g className="origin-[60px_60px] animate-[spin_2.4s_cubic-bezier(0.55,0.1,0.35,0.9)_infinite] motion-reduce:animate-[spin_6s_linear_infinite]">
-              <circle cx="60" cy="60" r="50.5" className="stroke-(--run) opacity-90 [stroke-dasharray:57.1_260.2] [stroke-width:1.4]" />
-            </g>
-            <path d="M52 68l8-6 8 6" className="opacity-35 [stroke-width:1.3] animate-pulse motion-reduce:animate-none" />
-            <path d="M52 61l8-6 8 6" className="opacity-55 [stroke-width:1.3] animate-pulse [animation-delay:220ms] motion-reduce:animate-none" />
-            <path d="M52 54l8-6 8 6" className="opacity-80 [stroke-width:1.3] animate-pulse [animation-delay:440ms] motion-reduce:animate-none" />
-          </svg>
-        </div>
-        <p className="m-0 text-sm font-medium text-ink-3">{t("top.updating")}</p>
-      </div>
+      <PlanetDots planet={planet} zh={useLang() === "zh"} className="fixed top-[max(15px,env(safe-area-inset-top))] right-[max(16px,env(safe-area-inset-right))]" />
+      <p role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-[calc(45%+1.66*min(20dvh,24vw))] m-0 text-center text-[15px] font-[550] text-ink-3">
+        {t("top.updating")}
+      </p>
     </div>
   );
 }

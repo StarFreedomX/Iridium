@@ -112,7 +112,9 @@ type Config struct {
 	ShellModOff  bool     `json:"shellModOff,omitempty"`
 	ICUOn        *bool    `json:"icuOn,omitempty"`
 	AgentOn      bool     `json:"agentOn,omitempty"`
-	PickedAgents []string `json:"pickedAgents"`
+	// PickedAgents: the kinds a Link offered, before each member's row said it (access.harness):
+	// read once (migratePicked), then gone.
+	PickedAgents []string `json:"pickedAgents,omitempty"`
 	DoNotDisturb    bool      `json:"doNotDisturb,omitempty"`
 	HideDock        bool      `json:"hideDock,omitempty"`
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`
@@ -173,6 +175,7 @@ func loadConfig() (Config, error) {
 	c.migrateRail()
 	c.migrateJoinGrants()
 	c.migrateFrame()
+	c.migratePicked()
 	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
 		c.RailAt = ""
 	}
@@ -206,6 +209,15 @@ func (c *Config) migrateFrame() {
 		c.Windows = []WinPlace{{Frame: c.Frame, Server: c.Current}}
 	}
 	c.Frame = Frame{}
+}
+
+// migratePicked: a Link with no kind picked offered nothing: off; else what each member may use is
+// its own row's, and the list is gone.
+func (c *Config) migratePicked() {
+	if c.PickedAgents != nil && len(c.PickedAgents) == 0 {
+		c.AgentOn = false
+	}
+	c.PickedAgents = nil
 }
 
 // WinPlace is a window with a rail as it was left: where, how large, showing which Iridium ("":
@@ -321,7 +333,12 @@ func (c *Config) add(address string) {
 	if !slices.ContainsFunc(c.Servers, func(s Server) bool { return s.URL == address }) {
 		// Shown, not joined: joining is its own switch (kumo, 2026-11-22: only looking at others
 		// runs nothing here).
-		c.Servers = append(c.Servers, Server{URL: address, Off: true})
+		s := Server{URL: address, Off: true}
+		// Set once for them all (应用设置 通知).
+		if i := slices.IndexFunc(c.Servers, func(s Server) bool { return !s.Local }); i >= 0 {
+			s.ApprovalReminder, s.MentionReminder = c.Servers[i].ApprovalReminder, c.Servers[i].MentionReminder
+		}
+		c.Servers = append(c.Servers, s)
 	}
 	c.Current = address
 }

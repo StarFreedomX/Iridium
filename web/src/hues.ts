@@ -85,6 +85,119 @@ export function mainHue(px: Uint8ClampedArray): number | null {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
 
+/** Ambient outer-ring hue for a circular avatar (NodeChip, kumo, 2026-12-22): samples only inside
+ *  the inscribed circle, lowers the chroma floor so pastel backgrounds count, and weights outer-ring
+ *  pixels that touch the pill surface more strongly than the centre. null: monochrome/greyscale.
+ *  Exported for its test. */
+export function ringHue(px: Uint8ClampedArray, size = 32): number | null {
+  const BINS = 36;
+  const bins = new Float64Array(BINS);
+  const hues: [number, number][] = [];
+  const half = size / 2;
+  let n = 0;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = (y * size + x) * 4;
+      if (i + 3 >= px.length || px[i + 3]! < 128) continue;
+      const dist = Math.hypot((x + 0.5 - half) / half, (y + 0.5 - half) / half);
+      if (dist > 0.96) continue;
+      n++;
+      const [L, a, b] = oklab(px[i]!, px[i + 1]!, px[i + 2]!);
+      const c = Math.hypot(a, b);
+      if (c < 0.025 || L < 0.18 || L > 0.975) continue;
+      const h = ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+      const lWeight = L > 0.72 ? 0.92 : 0.7 + 0.3 * Math.min(1, L / 0.65);
+      const w = c ** 1.15 * lWeight * (dist > 0.55 ? 2.1 : 0.55);
+      bins[Math.floor(h / (360 / BINS)) % BINS]! += w;
+      hues.push([h, w]);
+    }
+  }
+  if (!n || hues.length < n * 0.04) return null;
+  let best = 0;
+  let top = -1;
+  for (let i = 0; i < BINS; i++) {
+    const v = bins[(i + BINS - 1) % BINS]! + 2 * bins[i]! + bins[(i + 1) % BINS]!;
+    if (v > top) (top = v), (best = i);
+  }
+  const at = (best + 0.5) * (360 / BINS);
+  let x = 0, y = 0;
+  for (const [h, w] of hues) {
+    if (apart(h, at) > 20) continue;
+    x += w * Math.cos((h * Math.PI) / 180);
+    y += w * Math.sin((h * Math.PI) / 180);
+  }
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+const RING_KEPT = "nodechip.hues";
+let ringFound: Map<string, number | null> | null = null;
+const ringKnown = () => {
+  if (ringFound) return ringFound;
+  ringFound = new Map();
+  try {
+    for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(RING_KEPT) ?? "{}") as Record<string, number | null>)) ringFound.set(k, v);
+  } catch {
+    // none kept, or not readable: read again
+  }
+  return ringFound;
+};
+const saveRing = () => {
+  try {
+    localStorage.setItem(RING_KEPT, JSON.stringify(Object.fromEntries([...ringKnown()].slice(-64))));
+  } catch {
+    // full or off: read again next time
+  }
+};
+const ringAsking = new Map<string, Promise<number | null>>();
+
+function avatarRingHue(src: string): Promise<number | null> {
+  const k = ringKnown();
+  if (k.has(src)) return Promise.resolve(k.get(src)!);
+  let p = ringAsking.get(src);
+  if (p) return p;
+  p = (async () => {
+    let h: number | null = null;
+    try {
+      const img = new Image();
+      if (new URL(src, location.href).origin !== location.origin) img.crossOrigin = "anonymous";
+      img.src = src;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = c.height = 32;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (g) {
+        g.drawImage(img, 0, 0, 32, 32);
+        h = ringHue(g.getImageData(0, 0, 32, 32).data, 32);
+      }
+    } catch {
+      h = null;
+    }
+    k.set(src, h);
+    saveRing();
+    ringAsking.delete(src);
+    return h;
+  })();
+  ringAsking.set(src, p);
+  return p;
+}
+
+/** A remote node pill's OKLCH hue: its avatar's outer-ring colour when it has one (null for a
+ *  monochrome avatar, staying neutral), or seedHue(id) when it has no custom avatar (matching
+ *  PeerFace). */
+export function useNodeHue(id: string, face?: string): number | null {
+  const [, setRead] = useState(0);
+  useEffect(() => {
+    if (!face || ringKnown().has(face)) return;
+    let live = true;
+    void avatarRingHue(face).then(() => live && setRead((n) => n + 1));
+    return () => {
+      live = false;
+    };
+  }, [face]);
+  if (!face) return seedHue(id);
+  return ringKnown().get(face) ?? null;
+}
+
 /** An avatar's hue: its pixels read small off a canvas. null: no colour, or not readable (another
  *  site's image without CORS, a broken one). */
 function avatarHue(src: string): Promise<number | null> {

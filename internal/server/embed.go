@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
@@ -63,12 +67,66 @@ func (s *Server) embedFor(ctx context.Context, c caller, text string) string {
 		}
 		return text
 	}
-	return s.files.Embed(c.session, text, func(p string) (api.FileLink, error) {
+	out, failed := s.files.EmbedWith(c.session, text, func(p string) (api.FileLink, error) {
 		if _, _, whole := place.Split(p); whole {
 			return s.linkPlace(ctx, c, p)
 		}
-		return s.linkAt(ctx, c, localAt(s.ownPlace(c)), p)
+		pa := localAt(s.ownPlace(c))
+		if pa.Kind == placeHere {
+			return s.linkEmbedHere(c, p)
+		}
+		return s.linkAt(ctx, c, pa, p)
 	})
+	if len(failed) > 0 && c.session != "" && s.relay != nil {
+		s.noteEmbedFailed(c.session, failed)
+	}
+	return out
+}
+
+func (s *Server) linkEmbedHere(c caller, path string) (api.FileLink, error) {
+	if s.ownPlace(c) != "" {
+		if err := s.usesComputer(c, gate.HostID); err != nil {
+			return api.FileLink{}, err
+		}
+	}
+	hp, err := s.hostPath(c, path)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	return s.files.LinkEmbed(c.session, hp)
+}
+
+func (s *Server) noteEmbedFailed(session string, failed []files.EmbedFailure) {
+	seen := make(map[string]bool, len(failed))
+	var parts []string
+	for _, f := range failed {
+		if seen[f.Path] {
+			continue
+		}
+		seen[f.Path] = true
+		parts = append(parts, f.Path+" ("+embedErrReason(f.Err)+")")
+		if len(parts) == 4 {
+			break
+		}
+	}
+	if len(parts) > 0 {
+		s.relay.Note(session, assemble.EmbedFailed(parts))
+	}
+}
+
+func embedErrReason(err error) string {
+	switch {
+	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside):
+		return "path blocked"
+	case errors.Is(err, os.ErrNotExist):
+		return "file not found"
+	case errors.Is(err, files.ErrTooLarge):
+		return "file too large"
+	case errors.Is(err, files.ErrNotFile):
+		return "not a regular file"
+	default:
+		return "unavailable"
+	}
 }
 
 // embedBody has the words r sends, an agent's ir's message.create or message.update, with their

@@ -138,6 +138,12 @@ func PlainAt(channel string, names []string) string {
 	return prompts.Must("event-plain-at", map[string]string{"Channel": channel, "Names": strings.Join(names, ", ")})
 }
 
+// EmbedFailed is the event told an agent when one or more ![caption](path) embeds in its reply
+// could not be linked.
+func EmbedFailed(failed []string) string {
+	return prompts.Must("event-embed-failed", map[string]string{"Failed": strings.Join(failed, "; ")})
+}
+
 // MarkRequired is the event sent back to an agent whose turn in a work channel ended without
 // explicitly marking the channel status via <iridium:done/>, <iridium:working/> or <at ... wait="..."/>.
 func MarkRequired(channelID, channelName string) string {

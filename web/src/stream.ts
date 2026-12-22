@@ -14,7 +14,7 @@ export const drafts = new Set<(d: DraftEvent) => void>();
  *  (message-updated: the whole of it again), taken back (what it was from in _data), an emoji put
  *  on one or taken off (user, emoji). An agent's message is told as it begins to be written
  *  (_data.writing) and again as it grows and as its work goes on (docs/next/ui.md). */
-export type SatoriEvent = { type: string; channel?: { id: string }; guild?: { id: string; name?: string }; message?: { id: string; content: string; created_at?: number; updated_at?: number; user?: SatoriUser; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; writing?: boolean; wait?: WaitNote; buttons?: ReplyButton[] } }; user?: { id: string; name?: string; _data?: { node?: string } }; emoji?: { id: string; name?: string }; _data?: { kind?: string } };
+export type SatoriEvent = { type: string; channel?: { id: string }; guild?: { id: string; name?: string }; message?: { id: string; content: string; created_at?: number; updated_at?: number; user?: SatoriUser; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; writing?: boolean; quote?: number; choice?: number; wait?: WaitNote; buttons?: ReplyButton[] } }; user?: { id: string; name?: string; _data?: { node?: string } }; emoji?: { id: string; name?: string }; _data?: { kind?: string } };
 /** Told each Satori event: what was said in the channels this login sees (chat/channel). */
 export const events = new Set<(e: SatoriEvent) => void>();
 /** Told each time the stream opens (node undefined) or a linked node comes back online (node ID):
@@ -166,7 +166,27 @@ function arm(sock: WebSocket) {
   }, pongWait(synced, carry));
 }
 
+/** The daemon went for an update and this page loads again once it is back (upgrade.ts): the stream
+ *  stays shut till then. Opened again it brought every state and refetched all the page shows, in
+ *  the very second the curtain's animation had left (kumo, 2026-12-22). */
+let resting = false;
+export function rest(on: boolean) {
+  if (resting === on) return;
+  resting = on;
+  if (!on) return void (started && connect());
+  clearTimeout(retry);
+  clearTimeout(late);
+  clearTimeout(dark);
+  pingAt = null;
+  const sock = ws;
+  ws = null;
+  if (!sock) return;
+  sock.onclose = null;
+  sock.close();
+}
+
 function connect() {
+  if (resting) return;
   clearTimeout(retry);
   clearTimeout(late);
   pingAt = null;

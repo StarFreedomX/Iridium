@@ -31,7 +31,7 @@ import (
 //   - not logged in to: faded, grey, a dashed ring;
 //   - bottom right: the number of pending requests or a green dot while something runs.
 // Pressed, it is shown in this window; dragged, it moves in the list (app.json); dragged out and
-// let go outside the window, another window shows it (kumo #185); its menu: 授权操作, 改名,
+// let go outside the window, another window shows it (kumo #185); its menu: 权限配置, 改名,
 // 重新载入, 移除.
 
 const (
@@ -883,8 +883,8 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) (press
 			m.railUpdateKey(c.Key("update"), u, r)
 		}
 		m.railHubKey(c.Key("hub"), u, r)
-		onConsole := r.shown == "" && (r.view == "console" || r.view == "prefs")
-		m.railActionKey(c.Key("console"), r, iconSettings, say("本机控制台"), onConsole, func() {
+		onConsole := r.shown == "" && r.view == "console"
+		m.railActionKey(c.Key("console"), r, iconSettings, say("应用设置"), onConsole, func() {
 			go u.toggleConsoleIn(m)
 		})
 	})
@@ -1052,7 +1052,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) boo
 	url := it.url
 	// Drawn in the window as the pages' menus (otae-c, 2026-12-03: the system's on Windows).
 	slot.PopoverMenu(func(menu *mui.Menu) {
-		if menu.Item(say("授权操作")).Disabled(it.local).Chosen() {
+		if menu.Item(say("权限配置")).Disabled(it.local).Chosen() {
 			go u.openAppSettings(url)
 		}
 		if menu.Item(say("改名")).Chosen() {

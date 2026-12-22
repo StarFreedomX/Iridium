@@ -8,7 +8,7 @@ import { Link2, LockKeyhole, ShieldQuestion } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
@@ -47,6 +47,7 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
 }
 
 function LinkAccessNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const ask = c.linkAccess;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -109,6 +110,7 @@ function LinkAccessNeedCard({ c }: { c: Need }) {
 /** A linked Iridium uses the reader's computer for a third node's person: whether its word is
  *  taken there (docs/may.md "谁替人说话"). */
 function ComputerNodeCard({ c }: { c: Need }) {
+  const api = useApi();
   const ask = c.computerNode;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -163,6 +165,7 @@ function ComputerNodeCard({ c }: { c: Need }) {
 }
 
 function LinkOfferNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const offer = c.linkOffer;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -232,6 +235,7 @@ const tierWord = (tier: string) =>
 const nodeOf = (id: string) => id.slice(0, id.indexOf("/"));
 
 function BindNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const b = c.bind;
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -302,6 +306,7 @@ function BindNeedCard({ c }: { c: Need }) {
  *  as New invite does, with the channel the agent was called in (Need.channels). The link goes to
  *  this page alone, where it was allowed. */
 function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const groups = useShownGroups();
   const [row, setRow] = useState<Row>(inviteRow);
@@ -380,6 +385,7 @@ function useAsked(c: Need) {
 /** An agent's ir secret set: the value is typed here, goes to the daemon, and is never shown again;
  *  the agent learns only that it is stored. Enter stores it. */
 function SecretSetCard({ c }: { c: Need }) {
+  const api = useApi();
   const qc = useQueryClient();
   const { facts } = useAsked(c);
   const [value, setValue] = useState("");
@@ -463,6 +469,7 @@ function SecretSetCard({ c }: { c: Need }) {
  *  (POST, DELETE /v1/internal/joined): that Iridium's host, who asked. Allowed, the join pairs
  *  there by a card of its own (管理 › Iridium › 已接入 says its code). */
 function JoinedNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -510,6 +517,7 @@ function JoinedNeedCard({ c }: { c: Need }) {
 }
 
 function ComputerGrantCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -593,6 +601,7 @@ function ComputerGrantCard({ c }: { c: Need }) {
 /** ir run in a session whose opener is gone (or of a secret confirmed every time): allow it once,
  *  for the rest of the session, or not. */
 function SecretUseCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "session" | "deny" | null>(null);
@@ -650,6 +659,7 @@ function SecretUseCard({ c }: { c: Need }) {
 /** An agent's app made by hand, or its new TOKEN (kumo, 2026-12-02): allowed, the TOKEN is stored
  *  as the credential it names, never shown to the agent. */
 function AppTokenCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -717,6 +727,7 @@ export const machineLine = (c: Need) =>
  *  TOKEN goes to it, never to this page. The name is the one it asked by (a name taken there is
  *  refused before any card, kumo 2026-12-06). */
 function PairCard({ c }: { c: Need }) {
+  const api = useApi();
   const computer = !!c.pair?.os;
   const { facts } = useAsked(c);
   const [open, setOpen] = useState(false);
@@ -804,6 +815,7 @@ function PairCard({ c }: { c: Need }) {
 
 /** A login of an app spoke the first time (login_join): allow or deny. */
 function AppNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const { facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -854,6 +866,7 @@ function AppNeedCard({ c }: { c: Need }) {
  *  card as the session's own panel does, when its keys fit a row (two, short); one of more choices
  *  (several questions, many or long options) opens the session. */
 function AskNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const list = useList();
   const who = useWhoName(c.origin);
   const card = c.card;

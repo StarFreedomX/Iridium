@@ -53,7 +53,7 @@ import { channelFaces, Face, FaceStack, type StackMember } from "./chat/channel/
 import { LINK_COLOR, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { ChannelFaceKey } from "./channelrowcard";
-import { NewChannelPick, usePickableGroups } from "./newchannel";
+import { NewChannelPop, usePickableGroups } from "./newchannel";
 import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
@@ -1322,9 +1322,7 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
       </Menu.Root>
       {pickable.count > 0 && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
-          </PopSurface>
+          <NewChannelPop anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} positionerClassName={p.dock ? "z-60" : undefined} groups={pickable} done={() => setPickingChannel(false)} />
         </Popover.Root>
       )}
       {canCreate && (
@@ -2791,7 +2789,7 @@ export function MenuItems({ lead = [], items, tags, children, foot, label, final
 }
 
 /** The list empty: offline notice when disconnected before the list loads, or direct actions to
- *  create a group or channel once loaded (reusing PlusKey's GroupEdit and NewChannelPick). */
+ *  create a group or channel once loaded (reusing PlusKey's GroupEdit and NewChannelPop). */
 function Empty({ tree }: { tree: Tree }) {
   const listed = useList() !== undefined;
   const down = useLink().live === false;
@@ -2858,9 +2856,7 @@ function Empty({ tree }: { tree: Tree }) {
       )}
       {pickable.count > 0 && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={chanKey.current} side="bottom" align="start" className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
-          </PopSurface>
+          <NewChannelPop anchor={chanKey.current} side="bottom" align="start" groups={pickable} done={() => setPickingChannel(false)} />
         </Popover.Root>
       )}
     </div>

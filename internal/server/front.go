@@ -17,6 +17,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/handoff"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 // Front serves the daemon's two sockets from the moment they are open, before the store is opened
@@ -253,7 +254,13 @@ func isStartingNonDocPath(p string) bool {
 // WebViews never substitute a gateway 503 error page.
 func serveStarting(w http.ResponseWriter, r *http.Request) {
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
+	script, isScript := webapp.Planet(r.URL.Path)
 	switch {
+	case isScript && get:
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(script)
 	case r.URL.Path == "/_ir/health" && get:
 		w.Header().Set("Retry-After", "1")
 		reply(w, http.StatusServiceUnavailable, map[string]bool{"ok": false, "starting": true})
@@ -280,10 +287,9 @@ func startingJSON(w http.ResponseWriter) {
 }
 
 // startingPage is the page a browser loading any path gets while the daemon starts: the mark and
-// Iridium at its top left (no name of this one: it is anyone's), a large ring, its green arc
-// turning, three chevrons lit from the bottom up in it, its one word for screen readers alone
-// (kumo, 2026-12-07: a big animation, less text), and a wait on /_ir/health; its inline style
-// and script are the only things its CSP allows.
+// Iridium at its top left (no name of this one: it is anyone's), the planet in the middle, a light
+// running round its belt, one word under it (kumo, 2026-12-22), and a wait on /_ir/health; its CSP
+// allows its inline style and script and the planet's scripts (webapp.Planet).
 //
 //go:embed starting.html
 var startingPage []byte
@@ -299,7 +305,7 @@ var startingCSP = func() string {
 		sum := sha256.Sum256([]byte(s[a+len(open) : b]))
 		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
-	return fmt.Sprintf("default-src 'none'; style-src %s; script-src %s; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+	return fmt.Sprintf("default-src 'none'; style-src %s; script-src %s 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		hash("<style>", "</style>"), hash("<script>", "</script>"))
 }()
 

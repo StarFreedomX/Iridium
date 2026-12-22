@@ -786,6 +786,11 @@ export interface Send {
    * one: the agents its words name are given it.
    */
   quote?: number /* int64 */;
+  /**
+   * Choice: the number of the channel's message whose quick-action <button> was clicked
+   * (Satori's <choice of/>). Like Quote, it calls no one on its own.
+   */
+  choice?: number /* int64 */;
 }
 export interface SendReply {
   input: string; // the message's id (Claude: its uuid)
@@ -1115,6 +1120,11 @@ export interface SetOwner {
 export interface MachineGrant {
   admin?: boolean;
   bash?: boolean;
+  /**
+   * ICU: a computer's row alone (its files and terminal, Bash, with it); at the host and over a
+   * Link, Computer Use is Bash's.
+   */
+  icu?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
   harness?: string[];
@@ -1128,6 +1138,7 @@ export interface MachineMember {
   who: string;
   admin: boolean;
   bash: boolean;
+  icu?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
   harness?: string[];

@@ -28,7 +28,7 @@ func (s *Server) recheckLeases()
 ```
 
 - `at`：`host` 或电脑 ID。
-- `need`：`access.NeedBash`（用）、`NeedAdmin`（管）、`NeedUser`（全部群组）。
+- `need`：`access.NeedBash`（用）、`NeedICU`（用 Computer Use，本机按 `NeedBash`）、`NeedAdmin`（管）、`NeedUser`（全部群组）。
 - 例：`s.may(c, store.Host, access.NeedBash)`。`checkMachine`、`usesWhole` 是它的一行转发。
 
 ## 名单从哪来

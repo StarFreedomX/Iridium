@@ -8,6 +8,7 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,6 +115,81 @@ type Engine struct {
 	skipEncode    bool
 	reuseFresh    bool
 	held          *held
+
+	// While a script runs, a mark in it means the one in the picture its author
+	// saw: the last before the script, or of a shot or zoom in it. Later steps
+	// number the marks anew.
+	script   bool
+	shown    *FrameState
+	shownImg image.Image
+	touched  []Point // where the script has acted, in raw pixels
+}
+
+// BeginScript binds the marks named in a script to the picture last returned.
+func (e *Engine) BeginScript() {
+	e.script, e.shown, e.shownImg, e.touched = true, nil, nil, nil
+	st, err := e.loadState()
+	if err != nil || st == nil || e.lastFullImg == nil && st.FullRawPath == "" {
+		return
+	}
+	if img, err := e.loadFullImage(st.FullRawPath); err == nil {
+		e.shown, e.shownImg = st, img
+	}
+}
+
+func (e *Engine) EndScript() { e.script, e.shown, e.shownImg, e.touched = false, nil, nil, nil }
+
+// markShown is where target, a mark, was in the picture the script's author
+// saw. ok is false when target is no mark, or that picture is of another window.
+func (e *Engine) markShown(st *FrameState, target string) (px Point, ok bool, err error) {
+	if e.shown == nil || st == nil || !isMarkTarget(target) {
+		return Point{}, false, nil
+	}
+	a, b := e.shown.Window, st.Window
+	if (a == nil) != (b == nil) || a != nil && (a.ID != b.ID || a.PID != b.PID) || a == nil && e.shown.Display.ID != st.Display.ID {
+		return Point{}, false, nil
+	}
+	r, err := ResolveTarget(e.shown, target, nil)
+	return r.PixelPt, true, err
+}
+
+// follow finds in cur what was at px in the picture the script's author saw.
+func (e *Engine) follow(st *FrameState, px Point, cur image.Image) TrackResult {
+	tr := TrackTarget(e.shownImg, cur, px)
+	if tr.Found {
+		return tr
+	}
+	// What the script itself changed (a field typed in, a box ticked) looks
+	// different and is still the same control.
+	in := func(b Rect, p Point) bool { return p.X >= b.X1 && p.X < b.X2 && p.Y >= b.Y1 && p.Y < b.Y2 }
+	for _, was := range e.shown.Marks {
+		if !in(was.RawBox, px) || !slices.ContainsFunc(e.touched, func(p Point) bool { return in(was.RawBox, p) }) {
+			continue
+		}
+		for _, now := range st.Marks {
+			if in(now.RawBox, px) && absInt(now.RawBox.height()-was.RawBox.height())*3 <= was.RawBox.height() {
+				return TrackResult{Found: true, NewPx: px}
+			}
+		}
+	}
+	return tr
+}
+
+// resolve is ResolveTarget for the current frame, with a script's marks taken
+// from the picture its author saw.
+func (e *Engine) resolve(st *FrameState, target string, cursor *FloatPoint) (ResolvedTarget, error) {
+	px, ok, err := e.markShown(st, target)
+	if err != nil || !ok {
+		if err != nil {
+			return ResolvedTarget{}, err
+		}
+		return ResolveTarget(st, target, cursor)
+	}
+	tr := e.follow(st, px, e.lastFullImg)
+	if !tr.Found && !e.opts.Force {
+		return ResolvedTarget{}, fmt.Errorf("%s is no longer where the last picture shows it; take a fresh shot", target)
+	}
+	return fromPixelPoint(st, tr.NewPx), nil
 }
 
 // SetScriptFastMode configures fast chained-script execution: skips intermediate disk encoding
@@ -503,7 +579,7 @@ func (e *Engine) Zoom(target string, size int) (StepResult, error) {
 		return e.commitFrame(st.Display, st.Window, st.Background, fullImg, r, z.Name, st, act, "", nil, "zoom", false, "", time.Since(start).Milliseconds())
 	}
 
-	res, err := ResolveTarget(st, target, e.pointer(st))
+	res, err := e.resolve(st, target, e.pointer(st))
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -537,7 +613,7 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 	if err != nil {
 		return ResolveResult{}, err
 	}
-	res, err := ResolveTarget(st, target, e.pointer(st))
+	res, err := e.resolve(st, target, e.pointer(st))
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -712,6 +788,9 @@ func isMarkTarget(raw string) bool {
 	if t == "" || strings.EqualFold(t, "here") || strings.HasPrefix(t, "@") || strings.HasPrefix(t, "%") {
 		return false
 	}
+	if _, _, err := parsePairInt(t); err == nil {
+		return false
+	}
 	if _, isZone := ParseZoneName(t); isZone {
 		return false
 	}
@@ -733,7 +812,13 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 		copyState.Window = win
 		st = &copyState
 	}
-	res, err := ResolveTarget(st, target, e.pointer(st))
+	var res ResolvedTarget
+	px, shown, err := e.markShown(st, target)
+	if err == nil && shown {
+		res = fromPixelPoint(st, px)
+	} else if err == nil {
+		res, err = ResolveTarget(st, target, e.pointer(st))
+	}
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
@@ -748,11 +833,16 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 
 	// Visual scroll-drift retargeting: compare cached raw patch around res.PixelPt against live baseImg.
 	var track *TrackResult
-	if trackDrift && isMarkTarget(target) && baseImg != nil && st != nil && (e.lastFullImg != nil || st.FullRawPath != "") {
+	if (trackDrift || shown) && isMarkTarget(target) && baseImg != nil && st != nil && (e.lastFullImg != nil || st.FullRawPath != "") {
 		if prevImg, err := e.loadFullImage(st.FullRawPath); err == nil {
-			tr := TrackTarget(prevImg, baseImg, res.PixelPt)
+			var tr TrackResult
+			if shown {
+				tr = e.follow(st, px, baseImg)
+			} else {
+				tr = TrackTarget(prevImg, baseImg, res.PixelPt)
+			}
 			track = &tr
-			if !tr.Found && !e.opts.Force && checkGuard {
+			if !tr.Found && !e.opts.Force && checkGuard && trackDrift {
 				bg := st.Background && win != nil
 				changed := true
 				ic, err := e.commitFrame(disp, win, bg, baseImg, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, "target_scrolled_away", 0)
@@ -765,6 +855,12 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 				res = fromPixelPoint(st, tr.NewPx)
 			}
 		}
+	}
+	if e.script && !shown {
+		px = res.PixelPt
+	}
+	if e.script {
+		e.touched = append(e.touched, px)
 	}
 
 	return st, res, disp, win, baseImg, baseThumb, track, nil, nil
@@ -1173,6 +1269,9 @@ func (e *Engine) commitFrame(
 	}
 	e.lastState = st
 	e.pending = !render
+	if e.script && (act == nil || act.Op == "zoom") {
+		e.shown, e.shownImg, e.touched = st, fullImg, nil
+	}
 
 	return StepResult{
 		Seq:             seq,

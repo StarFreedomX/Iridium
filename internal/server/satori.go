@@ -457,7 +457,7 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	if l, ok := s.linkOf(cl); ok {
 		return s.linkPost(ctx, cl, l, id, text, refs, o, beforeWake)
 	}
-	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
+	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote, Choice: o.Choice}
 	if _, ok := c.Self.(caller); ok {
 		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req, beforeWake)
 	}

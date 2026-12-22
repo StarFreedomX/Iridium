@@ -10,6 +10,7 @@ import type { App, Session, Workspace } from "../src/api/types.gen";
 import { MemberFace } from "../src/chat/channel/face";
 import { PersonCard } from "../src/chat/channel/person";
 import { YouBubble } from "../src/chat/said";
+import { seedHue } from "../src/hues";
 import { NodeChip, nodeName, stripNodePrefix, useNode, useNodeName } from "../src/nodebadge";
 import type { Placed } from "../src/node";
 import { buildTree } from "../src/tree";
@@ -107,8 +108,12 @@ test("member faces omit corner node badges while sender headers, profile cards, 
   expect(card.querySelector('[data-node-chip="otae"]')?.previousElementSibling?.textContent).toBe("kumo");
 
   const offline = renderWithApps(<NodeChip node={{ id: "otae", name: "Otae-1", online: false }} />);
-  expect(offline.querySelector('[data-node-chip="otae"]')?.className).toContain("grayscale");
-  expect(offline.querySelector('[data-node-chip="otae"]')?.className).toContain("opacity-50");
+  const offlineEl = offline.querySelector<HTMLElement>('[data-node-chip="otae"]');
+  expect(offlineEl?.className).toContain("grayscale");
+  expect(offlineEl?.className).toContain("opacity-50");
+  // Without a custom avatar, NodeChip derives its soft tint from seedHue(id) to match PeerFace.
+  expect(offlineEl?.className).toContain("g-node-chip");
+  expect(offlineEl?.style.getPropertyValue("--node-tint")).toBe(`oklch(0.62 0.14 ${seedHue("otae")})`);
 
   const local = renderWithApps(<NodeChip node={undefined} />);
   expect(local.querySelector("[data-node-chip]")).toBeNull();
