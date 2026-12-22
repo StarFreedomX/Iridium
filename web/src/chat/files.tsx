@@ -19,7 +19,7 @@ import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import { wantDiagrams } from "./diagram";
 import { ahead } from "../prefetch";
 import { knownPicDims, rememberPicDims } from "./picdims";
-import { mediaPreviewURL, previewKind, type PreviewKind } from "./preview-lib";
+import { previewKind, previewURL, type PreviewKind } from "./preview-lib";
 
 const PreviewBody = lazy(() => import("./preview"));
 
@@ -268,7 +268,6 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
         {children}
       </a>,
     );
-  const previewSrc = kind === "video" || kind === "audio" ? mediaPreviewURL(view) : view;
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {tipped(
@@ -294,7 +293,7 @@ export function Preview({ kind, name, view, href, className, label, tip, childre
         </div>
         <div className={cn("no-bar min-h-0 flex-1", kind === "pdf" ? "overflow-hidden" : "overflow-auto overscroll-contain")}>
           <Suspense fallback={<Spinner className="min-h-40" />}>
-            <PreviewBody url={previewSrc} name={name} kind={kind} />
+            <PreviewBody url={previewURL(view, kind)} name={name} kind={kind} />
           </Suspense>
         </div>
       </FileWindow>

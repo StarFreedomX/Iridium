@@ -273,6 +273,8 @@ export const FAULTS = {
   node_unanswered: { told: false },
   /** another Iridium restarts for an update */
   node_updating: { told: false },
+  /** not a Word, Excel or PowerPoint file that can be read (an older format, broken, or under a password) */
+  not_document: { told: false },
   /** not a file */
   not_file: { told: false },
   /** nothing there */

@@ -3245,6 +3245,53 @@ export interface ActorInfo {
 }
 
 //////////
+// source: document.go
+
+/**
+ * DocumentKind is how a Document is laid out.
+ */
+export const DocumentKindText = "text"; // a Word document: Parts
+export const DocumentKindSheets = "sheets"; // an Excel workbook: Sheets
+export const DocumentKindSlides = "slides"; // a PowerPoint deck: Slides
+export type DocumentKind = typeof DocumentKindText | typeof DocumentKindSheets | typeof DocumentKindSlides;
+/**
+ * Document is what an Office file says (?preview=document): its words, tables and pictures, not
+ * its layout.
+ */
+export interface Document {
+  kind: DocumentKind;
+  parts?: DocPart[];
+  sheets?: DocSheet[];
+  slides?: DocSlide[];
+  /**
+   * Cut: the file has more than is given (its size, or its pictures').
+   */
+  cut?: boolean;
+}
+/**
+ * DocPart is a run of Markdown or one picture, in the file's order.
+ */
+export interface DocPart {
+  text?: string;
+  image?: string; // a data: URL
+}
+/**
+ * DocSheet is one sheet's cells as shown, its rows from the first; Cut: there are more.
+ */
+export interface DocSheet {
+  name: string;
+  rows: string[][];
+  cut?: boolean;
+}
+/**
+ * DocSlide is one slide, and its speaker notes.
+ */
+export interface DocSlide {
+  parts: DocPart[];
+  notes?: string;
+}
+
+//////////
 // source: files.go
 
 /**

@@ -1,9 +1,10 @@
 // A file's preview, inside the overlay files.tsx opens (plan "网页", 2026-11-12): its first MB
 // fetched by a Range, as Markdown drawn, a table, code in its language's colours, plain text,
 // sandboxed SVG image/source toggle, embedded PDF viewer, or compressed video/audio playback.
-// HTML runs in a sandboxed frame. Text previews fetch their first bytes separately.
+// An Office file is read by the server. HTML runs in a sandboxed frame. Text previews fetch their first bytes separately.
 import { cn, Spinner } from "../ui";
 import { useEffect, useState } from "react";
+import type { DocPart, DocSheet, Document } from "../api/types.gen";
 import { t } from "../i18n";
 import { Diagram } from "./diagram";
 import { Code } from "./hl";
@@ -17,6 +18,7 @@ type Got = { text: string; cut: boolean; encoding: TextEncoding } | "binary" | {
 /** The preview of the file at url (served inline), of kind. */
 export default function PreviewBody({ url, name, kind }: { url: string; name: string; kind: PreviewKind }) {
   if (kind === "html") return <HTMLPreview url={url} name={name} />;
+  if (kind === "office") return <OfficePreview url={url} />;
   if (kind === "pdf") return <PDFPreview url={url} name={name} />;
   if (kind === "video" || kind === "audio") return <MediaPreview url={url} name={name} kind={kind} />;
   if (kind === "svg") return <SvgPreview url={url} name={name} />;
@@ -95,6 +97,88 @@ function SvgPreview({ url, name }: { url: string; name: string }) {
   );
 }
 
+/** An Office file as the server reads it (?preview=document): a document's words and pictures, a
+ *  workbook's sheets, a deck's slides one under another. */
+function OfficePreview({ url }: { url: string }) {
+  const [got, setGot] = useState<Document | { lost: Lost } | undefined>();
+  useEffect(() => {
+    const stop = new AbortController();
+    setGot(undefined);
+    fetch(url, { credentials: "same-origin", signal: stop.signal })
+      .then(async (r) => {
+        setGot(r.ok ? ((await r.json()) as Document) : { lost: await lostWhy(r) });
+      })
+      .catch(() => stop.signal.aborted || setGot({ lost: "unreadable" }));
+    return () => stop.abort();
+  }, [url]);
+
+  if (got === undefined) return <Spinner className="min-h-40" />;
+  if ("lost" in got) return <div className="grid min-h-40 place-items-center text-sm text-ink-3">{lostText(got.lost)}</div>;
+  const cut = got.cut && <div className="px-5 pt-1 pb-4 text-xs text-ink-3">{t("msg.previewPart")}</div>;
+  if (got.kind === "sheets") return <Sheets sheets={got.sheets ?? []} />;
+  if (got.kind === "slides")
+    return (
+      <>
+        {got.slides?.map((s, i) => (
+          <section key={i} className="border-b border-edge px-5 py-4 last:border-b-0">
+            <div className="mb-1 text-xs text-ink-3 tabular-nums">{i + 1}</div>
+            <Parts parts={s.parts} />
+            {s.notes && (
+              <div className="mt-3 text-ink-3">
+                <div className="text-xs">{t("msg.slideNotes")}</div>
+                <Markdown text={s.notes} />
+              </div>
+            )}
+          </section>
+        ))}
+        {cut}
+      </>
+    );
+  return (
+    <>
+      <div className="px-5 py-4">
+        <Parts parts={got.parts ?? []} />
+      </div>
+      {cut}
+    </>
+  );
+}
+
+function Parts({ parts }: { parts: DocPart[] }) {
+  return parts.map((p, i) => (p.image ? <img key={i} src={p.image} alt="" className="my-3 block max-h-[72vh] max-w-full object-contain" /> : <Markdown key={i} text={p.text ?? ""} />));
+}
+
+/** A workbook: the sheet picked, the names of them all kept at the bottom. */
+function Sheets({ sheets }: { sheets: DocSheet[] }) {
+  const [at, setAt] = useState(0);
+  const sheet = sheets[at];
+  if (!sheet) return <div className="grid min-h-40 place-items-center text-sm text-ink-3">{t("msg.noPreview")}</div>;
+  return (
+    <div className="flex min-h-full flex-col">
+      <div className="flex-1">
+        {sheet.rows.length ? <Table key={at} rows={sheet.rows} more={false} /> : <div className="grid min-h-40 place-items-center text-sm text-ink-3">{t("msg.emptySheet")}</div>}
+        {sheet.cut && <div className="px-5 pt-2 pb-1 text-xs text-ink-3">{t("msg.previewPart")}</div>}
+      </div>
+      {sheets.length > 1 && (
+        <div role="tablist" className="no-bar sticky bottom-0 left-0 flex w-full shrink-0 gap-0.5 overflow-x-auto border-t border-edge bg-paper px-3 py-1.5">
+          {sheets.map((s, i) => (
+            <button
+              key={i}
+              type="button"
+              role="tab"
+              aria-selected={i === at}
+              onClick={() => setAt(i)}
+              className={cn("g-press shrink-0 rounded-md px-2.5 py-1 text-xs whitespace-nowrap", i === at ? "bg-fill font-medium text-ink" : "text-ink-3 hover:text-ink")}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TextPreview({ url, name, kind }: { url: string; name: string; kind: PreviewKind }) {
   const [got, setGot] = useState<Got | undefined>();
   useEffect(() => {
@@ -128,7 +212,7 @@ function TextPreview({ url, name, kind }: { url: string; name: string; kind: Pre
 
 function Shown({ text, name, kind, cut }: { text: string; name: string; kind: PreviewKind; cut: boolean }) {
   if (kind === "markdown") return <Markdown text={text} className="px-5 py-4" />;
-  if (kind === "csv" || kind === "tsv") return <Table text={text} sep={kind === "csv" ? "," : "\t"} cut={cut} />;
+  if (kind === "csv" || kind === "tsv") return <Table {...parseTable(text, kind === "csv" ? "," : "\t", PREVIEW_ROWS, cut)} />;
   const source = (
     <pre className="px-4 py-3 font-mono text-sm leading-[1.55] break-words whitespace-pre-wrap">
       <code>{kind === "code" ? <Code text={text} lang={name} /> : text}</code>
@@ -138,11 +222,10 @@ function Shown({ text, name, kind, cut }: { text: string; name: string; kind: Pr
 }
 
 /** A table: its first row the head, kept at the top as the rest scrolls under it. */
-function Table({ text, sep, cut }: { text: string; sep: string; cut: boolean }) {
-  const { rows, more } = parseTable(text, sep, PREVIEW_ROWS, cut);
+function Table({ rows, more }: { rows: string[][]; more: boolean }) {
   const [head, ...body] = rows;
   if (!head) return <div className="grid min-h-40 place-items-center text-sm text-ink-3">{t("msg.noPreview")}</div>;
-  const cols = Math.max(...rows.map((r) => r.length));
+  const cols = rows.reduce((n, r) => Math.max(n, r.length), 0);
   const cell = "max-w-90 border-b border-edge px-2.5 py-1.5 text-left align-top break-words whitespace-pre-wrap";
   return (
     <>

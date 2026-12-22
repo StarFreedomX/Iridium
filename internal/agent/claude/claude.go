@@ -93,7 +93,7 @@ func titleRule(id string) string { return "Bash(ir api channel.update channel_id
 // in the inherited environment, never in the process arguments.
 func mcpConfig() string {
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", passthrough.ToolICU}},
+		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", strings.Join(passthrough.NativeTools, ",")}},
 	}})
 	return string(config)
 }

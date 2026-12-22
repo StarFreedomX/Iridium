@@ -40,6 +40,7 @@ type Request struct {
 	All      bool    `json:"replace_all,omitempty"`
 	Offset   int     `json:"offset,omitempty"`
 	Limit    int     `json:"limit,omitempty"`
+	Pages    string  `json:"pages,omitempty"`
 	Computer string  `json:"computer,omitempty"`
 	Script   string  `json:"script,omitempty"`
 	Session  string  `json:"session,omitempty"`
@@ -306,7 +307,7 @@ func render(data []byte, offset, limit int) (Result, error) {
 		return Result{MIME: mime, Image: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return Result{}, errors.New("binary file; use ir cp")
+		return Result{}, errors.New("binary file; use ir cp, or read_document for an Office file or PDF")
 	}
 	for ; offset > 1; offset-- {
 		_, rest, ok := bytes.Cut(data, []byte("\n"))

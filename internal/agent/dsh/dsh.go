@@ -46,7 +46,7 @@ const DefaultMode = "danger-full-access"
 //go:embed passthrough.mjs
 var pluginSource string
 
-var passthroughSource = passthrough.Extension(pluginSource, passthrough.ToolICU)
+var passthroughSource = passthrough.Extension(pluginSource, passthrough.NativeTools...)
 
 const (
 	// A hold inside DSH Desktop has no sdk child process or patch files.

@@ -261,7 +261,7 @@ func (s *Service) thumbFileInfo(path string, st os.FileInfo, side int) (string, 
 }
 
 // Check dimensions before allocating storage for file bytes or decoded pixels.
-func checkedImage(f *os.File) (image.Config, string, bool) {
+func checkedImage(f io.Reader) (image.Config, string, bool) {
 	cfg, format, err := image.DecodeConfig(f)
 	ok := err == nil && (format == "png" || format == "jpeg" || format == "gif" || format == "webp") &&
 		cfg.Width > 0 && cfg.Height > 0 && cfg.Width <= maxPixels/cfg.Height
@@ -270,7 +270,7 @@ func checkedImage(f *os.File) (image.Config, string, bool) {
 
 // scaled decodes the first frame directly from the file, turns it upright by
 // its EXIF orientation and scales it to fit side (never up).
-func scaled(f *os.File, format string, side int) (*image.RGBA, error) {
+func scaled(f imageSource, format string, side int) (*image.RGBA, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
@@ -292,6 +292,11 @@ func scaled(f *os.File, format string, side int) (*image.RGBA, error) {
 	return dst, nil
 }
 
+type imageSource interface {
+	io.ReadSeeker
+	io.ReaderAt
+}
+
 // ForAgent returns the original image if it fits the shared limits, scaling it
 // down otherwise. Unsupported or undecodable files go by path only.
 func ForAgent(path string) (agent.Image, bool) {
@@ -300,16 +305,26 @@ func ForAgent(path string) (agent.Image, bool) {
 		return agent.Image{}, false
 	}
 	defer f.Close()
-	cfg, format, ok := checkedImage(f)
-	if !ok {
-		return agent.Image{}, false
-	}
 	st, err := f.Stat()
 	if err != nil {
 		return agent.Image{}, false
 	}
-	if st.Size() <= claudeMaxBytes && max(cfg.Width, cfg.Height) <= claudeMaxSide {
-		data := make([]byte, st.Size())
+	return fitImage(f, st.Size())
+}
+
+// FitImage is ForAgent of an image's bytes (office.Fit).
+func FitImage(data []byte) (string, []byte, bool) {
+	img, ok := fitImage(bytes.NewReader(data), int64(len(data)))
+	return img.MediaType, img.Data, ok
+}
+
+func fitImage(f imageSource, size int64) (agent.Image, bool) {
+	cfg, format, ok := checkedImage(f)
+	if !ok {
+		return agent.Image{}, false
+	}
+	if size <= claudeMaxBytes && max(cfg.Width, cfg.Height) <= claudeMaxSide {
+		data := make([]byte, size)
 		if _, err := f.ReadAt(data, 0); err != nil {
 			return agent.Image{}, false
 		}

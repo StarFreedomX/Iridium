@@ -1285,6 +1285,9 @@ func toolTagForInject(text string) string {
 }
 
 func isSteeredRemoteRead(t tool, text string) bool {
+	if t.name == passthrough.ToolDocument {
+		return strings.HasSuffix(strings.TrimSpace(text), "attached to this turn]")
+	}
 	if t.name != "read" || strings.TrimSpace(text) != "[1 image attached to this turn]" {
 		return false
 	}

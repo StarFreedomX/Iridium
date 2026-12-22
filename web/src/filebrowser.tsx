@@ -16,7 +16,7 @@ import { newChannelAt } from "./create";
 import type { BrowsePick } from "./places";
 import { openChat } from "./route";
 import { size } from "./chat/files";
-import { previewKind } from "./chat/preview-lib";
+import { madeFor, previewKind } from "./chat/preview-lib";
 import { Choose, type ChooseOption } from "./choose";
 import { systems } from "./apps";
 import { canUseHost, useApps, useMachines, useMe } from "./data";
@@ -706,7 +706,7 @@ function FilePreview({ file, dir, machine, title }: {
   // Version the preview URL by mtime-size so a rewritten file fetches fresh bytes and remounts.
   const version = `${file.mtime}-${file.size}`;
   const kind = previewKind(file.name) ?? "text";
-  const url = api.browseFileURL(filePath, machine, false, version, kind === "video" || kind === "audio" ? "media" : undefined);
+  const url = api.browseFileURL(filePath, machine, false, version, madeFor(kind));
   const rawUrl = kind === "pdf" ? api.browseFileURL(filePath, machine, false, version) : url;
   const image = /\.(?:avif|bmp|gif|jpe?g|png|webp)$/i.test(file.name);
   return (

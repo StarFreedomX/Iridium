@@ -697,7 +697,7 @@ export const api = {
     return { ...l, path: placePath(l.path) };
   },
   /** A file's content URL for the file browser; v (mtime-size) busts the browser cache on rewrite. */
-  browseFileURL: (path: string, machine: string, download = false, v?: string, preview?: "media") => {
+  browseFileURL: (path: string, machine: string, download = false, v?: string, preview?: "media" | "document") => {
     const q = new URLSearchParams({ path: placeArg(machine, path) });
     if (download) q.set("download", "1");
     else if (preview) q.set("preview", preview);
@@ -710,7 +710,7 @@ export const api = {
   // the picture the browser has of it (the user, 2026-11-09: a shot redone showed the old one).
   // id: the session or channel whose messages' files are read there (a node's channel,
   // <node>/<ID>, with a file ref <node>/<id>: the server reads it through the link).
-  fileURL: (id: string, ref: string, download = false, v?: number, preview?: "media") => {
+  fileURL: (id: string, ref: string, download = false, v?: number, preview?: "media" | "document") => {
     const q = [download ? "download" : preview ? `preview=${preview}` : "", v ? `v=${v}` : ""].filter(Boolean).join("&");
     return `${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
   },

@@ -44,7 +44,7 @@ describe("channel agent file URLs", () => {
       content:
         "这是代码：\n\n- [完整代码 TXT](ir:evkvzmxq66)\n- [Word 实验报告](ir:g7bu67pktw)" +
         `<file src="internal:home/oc/files/${channel}/evkvzmxq66" title="实验四_代码.txt" path="ir:evkvzmxq66" size="${txtBytes.length}" mime="text/plain; charset=utf-8" mtime="1797304154017"/>` +
-        `<file src="internal:home/oc/files/${channel}/g7bu67pktw" title="实验四.docx" path="ir:g7bu67pktw" size="294944" mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document" mtime="1797304153105"/>`,
+        `<file src="internal:home/oc/files/${channel}/g7bu67pktw" title="实验四.zip" path="ir:g7bu67pktw" size="294944" mime="application/zip" mtime="1797304153105"/>`,
       user: { id: `home/agent:${agentSession}`, name: "Minato", is_bot: true, _data: { agent: "codex", runs: "Codex" } },
       member: { nick: "Minato" },
       created_at: 1797304154017,
@@ -79,9 +79,9 @@ describe("channel agent file URLs", () => {
       );
     });
 
-    // Non-previewable download link (.docx) must target the channel ID, not agentSession.
-    const docxLink = [...host.querySelectorAll("a")].find((a) => a.textContent?.includes("Word 实验报告"));
-    expect(docxLink?.getAttribute("href")).toBe(`/v1/internal/sessions/${channel}/files/g7bu67pktw?download&v=1797304153105`);
+    // Non-previewable download link (.zip) must target the channel ID, not agentSession.
+    const zipLink = [...host.querySelectorAll("a")].find((a) => a.textContent?.includes("Word 实验报告"));
+    expect(zipLink?.getAttribute("href")).toBe(`/v1/internal/sessions/${channel}/files/g7bu67pktw?download&v=1797304153105`);
 
     // Clicking the .txt link opens the preview dialog and fetches via the channel ID.
     const txtBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("完整代码 TXT"));

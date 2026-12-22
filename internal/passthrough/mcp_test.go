@@ -77,7 +77,7 @@ func TestMCPServeListsAndCallsRemoteFilesAndICU(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("decode tools/list: %v", err)
 	}
-	wantNames := []string{"read", "edit", "write", ToolICU}
+	wantNames := []string{"read", "edit", "write", ToolDocument, ToolICU}
 	if len(listResp.Result.Tools) != len(wantNames) {
 		t.Fatalf("tools/list = %+v, want %v", listResp.Result.Tools, wantNames)
 	}

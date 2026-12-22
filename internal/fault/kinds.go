@@ -114,6 +114,7 @@ var (
 	UploadState  = register(Kind{Code: "upload_state", Status: http.StatusConflict, Means: "the upload is not where the chunk says"})
 	Checksum     = register(Kind{Code: "checksum", Status: http.StatusUnprocessableEntity, Means: "the bytes came damaged"})
 	NotImage     = register(Kind{Code: "not_image", Status: http.StatusUnsupportedMediaType, Means: "not a picture that can be shown small"})
+	NotDocument  = register(Kind{Code: "not_document", Status: http.StatusUnsupportedMediaType, Means: "not a Word, Excel or PowerPoint file that can be read (an older format, broken, or under a password)"})
 	BadPath      = register(Kind{Code: "bad_path", Status: http.StatusUnprocessableEntity, Means: "not a path"})
 	BadPlace     = register(Kind{Code: "bad_place", Status: http.StatusUnprocessableEntity, Means: "not a place (/@ir/<computer>@<node>/<path>)", Told: true})
 

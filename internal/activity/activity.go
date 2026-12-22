@@ -76,7 +76,7 @@ type Call struct {
 // differently (Claude Code: Bash, Edit; Codex: shell, apply_patch; pi and dsh: bash, edit).
 var kinds = map[string]string{
 	"bash": "bash", "shell": "bash", "exec_command": "bash", "local_shell": "bash", "shell_command": "bash", "exec": "bash", "container.exec": "bash", "bashoutput": "bash", "unified_exec": "bash",
-	"read": "read", "grep": "read", "glob": "read", "ls": "read", "find": "read", "read_file": "read", "list_dir": "read", "grep_files": "read", "view_image": "read", "notebookread": "read",
+	"read": "read", "grep": "read", "glob": "read", "ls": "read", "find": "read", "read_file": "read", "list_dir": "read", "grep_files": "read", "view_image": "read", "notebookread": "read", "read_document": "read",
 	"edit": "edit", "multiedit": "edit", "write": "write", "notebookedit": "edit", "str_replace": "edit", "write_file": "write", "create": "write",
 	"apply_patch": "patch",
 	"websearch":   "search", "web_search": "search", "search": "search",
