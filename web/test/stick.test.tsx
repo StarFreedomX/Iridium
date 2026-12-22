@@ -207,17 +207,23 @@ describe("a chat at its end", () => {
 
   test("fingers resting at the end move nothing and let nothing go; a real scroll does", () => {
     const c = open(<p>one</p>);
-    const wheel = (deltaY: number) => {
-      const e = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+    let now = 1000;
+    const wheel = (deltaY: number, deltaX = 0, after = 16) => {
+      const e = new WheelEvent("wheel", { deltaY, deltaX, bubbles: true, cancelable: true });
+      Object.defineProperty(e, "timeStamp", { value: (now += after) });
       act(() => void c.el.dispatchEvent(e));
       return e.defaultPrevented;
     };
     for (const d of [-1, 1, -1, -1, 1, 2, -1]) expect(wheel(d)).toBe(true);
+    // Sideways first, slanting, and drifting one way for long: resting still.
+    expect(wheel(0, 1, 400)).toBe(true);
+    expect(wheel(-1, 1)).toBe(true);
+    for (let i = 0; i < 12; i++) expect(wheel(-1, 0, 100)).toBe(true);
     // Followed still.
     grew(60);
     expect(c.el.scrollTop).toBe(c.max());
     // One gesture of small steps gone far enough is a scroll.
-    expect([-1, -1, -1, -1, -1].map(wheel)).toContain(false);
+    expect([-1, -1, -1, -1, -1].map((d) => wheel(d))).toContain(false);
     c.el.scrollTop = c.max() - 40;
     const read = c.el.scrollTop;
     grew(60);

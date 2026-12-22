@@ -12,7 +12,7 @@ import { t } from "../i18n";
 import { motion, reduced } from "../motion";
 import { moveLog } from "../motionlog";
 import { cn } from "../ui";
-import { fingersUp, WHEEL_PAUSE } from "../wheelway";
+import { fingersLeft, fingersUp, WHEEL_PAUSE } from "../wheelway";
 
 /** More than the pane's own height left to the end is not a line written: a page come at once (a
  *  tab back in front with all that was said while it was behind, a first screen filled late, a
@@ -23,7 +23,7 @@ export const far = (left: number, pane: number) => pane > 0 && left > pane;
  *  long after each of its moves: the follow writes no place meanwhile, so a trackpad's glide and
  *  bounce at the end are not cut each frame (kumo, 2026-11-25). */
 const HAND = 160;
-/** Following, a wheel gesture that has gone less than this, px, is fingers resting on a trackpad or
+/** Following, a wheel that has lately gone less than this, px, either way, is fingers resting on a trackpad or
  *  a mouse that is one: it moves nothing and lets nothing go. Taken for a scroll, all of it went up
  *  and down by 1px for as long as they lay there (kumo, 2026-12-22). */
 const RESTING = 4;
@@ -478,13 +478,17 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
       down: (by) => (leave(), put(el, Math.max(0, el.scrollTop - by)), syncAway(el)),
     });
     // The reader's way up, seen before the scroll comes; down at the very end, where none comes.
-    let went = 0, wentAt = -Infinity;
+    // How far the fingers went lately, px: what is older than WHEEL_PAUSE counts for nothing, so
+    // fingers that lie there for long never add up to a scroll. Both ways and from the first step: a
+    // gesture whose first step is let through, sideways too, can no longer be held back on a Mac.
+    let went = { x: 0, y: 0, at: -Infinity };
     const wheel = (e: WheelEvent) => {
+      if (s.following && !e.ctrlKey) {
+        const left = Math.max(0, 1 - (e.timeStamp - went.at) / WHEEL_PAUSE);
+        went = { x: went.x * left + fingersLeft(e), y: went.y * left + fingersUp(e), at: e.timeStamp };
+        if (Math.hypot(went.x, went.y) < RESTING) return void (e.cancelable && e.preventDefault());
+      }
       if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-      if (e.timeStamp - wentAt > WHEEL_PAUSE) went = 0;
-      wentAt = e.timeStamp;
-      went += fingersUp(e);
-      if (s.following && !e.ctrlKey && Math.abs(went) < RESTING) return void (e.cancelable && e.preventDefault());
       release();
       s.hand = performance.now();
       s.expanded = false;
