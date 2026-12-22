@@ -165,12 +165,9 @@ type SavedWindowPos struct {
 	LogicalH float64 `json:"logical_h"`
 }
 
-// VirtualDisplayInfo describes an active ir-cu virtual display or isolated workspace.
+// VirtualDisplayInfo describes an active ir-cu virtual display.
 type VirtualDisplayInfo struct {
 	Active       bool                      `json:"active"`
-	Backend      string                    `json:"backend,omitempty"`
-	DesktopName  string                    `json:"desktop_name,omitempty"`
-	Env          map[string]string         `json:"env,omitempty"`
 	PID          int                       `json:"pid,omitempty"`
 	DisplayID    uint32                    `json:"display_id,omitempty"`
 	DisplayIndex int                       `json:"display_index,omitempty"`

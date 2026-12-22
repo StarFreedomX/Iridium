@@ -289,8 +289,8 @@ type WindowBackend interface {
 	CaptureWindow(ctx context.Context, win Window) (image.Image, error)
 }
 
-// VirtualDisplayBackend is optionally implemented by OS backends that can create an
-// isolated software display (e.g. macOS CGVirtualDisplay) and move windows onto it.
+// VirtualDisplayBackend is implemented by the macOS backend: a virtual display of its own
+// (CGVirtualDisplay) that windows can be moved onto.
 type VirtualDisplayBackend interface {
 	StartVirtualDisplay(sessionDir string, width, height int, hiDPI, pip bool) (VirtualDisplayInfo, error)
 	VirtualDisplayStatus(sessionDir string) (VirtualDisplayInfo, error)

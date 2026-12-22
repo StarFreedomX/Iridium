@@ -261,22 +261,10 @@ func (e *Engine) findWindow(query string) (Window, error) {
 	return resolveWindowQuery(wins, query)
 }
 
-// isolatedDisplayOff is why there is no isolated display here: on Linux and Windows nothing was
-// captured from it or sent to it, the person's own desktop was (2026-12-22).
-func isolatedDisplayOff() error {
-	if runtime.GOOS == "darwin" {
-		return nil
-	}
-	return fmt.Errorf("isolated display is disabled on %s; use shot --window <id|app> to work in one window", runtime.GOOS)
-}
-
 // DisplayUp starts (or returns) the session's isolated virtual display.
 // Non-positive width and height leave sizing to the platform backend (macOS matches the
 // current main display mode).
 func (e *Engine) DisplayUp(width, height int, hiDPI, pip bool) (VirtualDisplayInfo, error) {
-	if err := isolatedDisplayOff(); err != nil {
-		return VirtualDisplayInfo{}, err
-	}
 	vb, ok := e.backend.(VirtualDisplayBackend)
 	if !ok {
 		return VirtualDisplayInfo{}, fmt.Errorf("virtual display is not supported on %s", runtime.GOOS)
@@ -438,9 +426,6 @@ func windowOnDisplay(w Window, d Display) bool {
 
 // ShotVirtualDisplay captures the session's active virtual display.
 func (e *Engine) ShotVirtualDisplay(ctx context.Context) (StepResult, error) {
-	if err := isolatedDisplayOff(); err != nil {
-		return StepResult{}, err
-	}
 	vd, err := e.DisplayStatus()
 	if err != nil {
 		return StepResult{}, err
