@@ -1,0 +1,146 @@
+package desktop
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+)
+
+// The parts of this computer and who gets them: Link has Computer Use with it, Computer Use a
+// terminal, each held while the other is on; an Iridium of the rail this computer was not given to
+// gets nothing by a switch.
+func TestModules(t *testing.T) {
+	c := Config{ShellModOff: true, NoServer: true, Servers: []Server{{URL: "http://here", Local: true}, {URL: "https://given", NoShell: true, Roots: []string{"/work"}}, {URL: "https://seen", Off: true}}}
+	given, seen := &c.Servers[1], &c.Servers[2]
+	c.setModule(modICU, true)
+	if c.ShellModOff || !c.icuEnabled() || !given.CU || given.NoShell || given.Link || len(given.Roots) != 1 {
+		t.Fatalf("Computer Use on: %+v %+v", c, given)
+	}
+	if c.setModule(modShell, false) || c.ShellModOff {
+		t.Fatal("a terminal goes off while Computer Use is on")
+	}
+	c.setModule(modLink, true)
+	if !given.Link || given.Roots != nil || c.setModule(modICU, false) || c.effectiveServerMode() != "link" {
+		t.Fatalf("Link on: %+v", given)
+	}
+	if seen.given() || c.joinWanted(*seen) {
+		t.Fatalf("a switch gave this computer to one only looked at: %+v", seen)
+	}
+	c.give(seen)
+	if !seen.CU || !seen.Link || seen.Off {
+		t.Fatalf("given: %+v", seen)
+	}
+	seen.takeBack()
+	if seen.given() || c.joinWanted(*seen) {
+		t.Fatalf("taken back: %+v", seen)
+	}
+	c.setModule(modLink, false)
+	if given.Link || !given.CU || c.effectiveServerMode() != "off" || !c.setModule(modICU, false) || !c.setModule(modShell, false) {
+		t.Fatalf("all off: %+v %+v", c, given)
+	}
+	if c.joinWanted(*given) {
+		t.Fatal("joined with every part off")
+	}
+}
+
+// A card of 权限配置: the Iridium's people with their rows at this computer there, and a row
+// written, as the login its page has.
+func TestRosterOfAnIridium(t *testing.T) {
+	home := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_STATE_HOME", "LOCALAPPDATA"} {
+		t.Setenv(k, home)
+	}
+	t.Setenv("IR_APP_CONFIG", filepath.Join(home, "app.json"))
+	const node = "bbbbbbbbbbbbbbbb"
+	rows := map[string]api.MachineMember{node + "/ann": {Who: node + "/ann", Bash: true}}
+	var sent []string
+	mux := http.NewServeMux()
+	json200 := func(w http.ResponseWriter, v any) { json.NewEncoder(w).Encode(v) }
+	mux.HandleFunc("GET /v1/internal/me", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Cookie") != "in=1" {
+			w.WriteHeader(401)
+			return
+		}
+		json200(w, api.Me{ID: node + "/kumo", Node: node, Admin: true})
+	})
+	mux.HandleFunc("GET /v1/internal/apps", func(w http.ResponseWriter, r *http.Request) {
+		json200(w, api.Apps{
+			Apps:   []api.App{{ID: "other", Name: "desk", Type: api.TypeComputer}, {ID: "pc", Name: "laptop", Type: api.TypeComputer}},
+			Logins: []api.Login{{App: node, ID: "ann", Name: "Ann", ApprovedAt: 1}, {App: node, ID: "kumo", Name: "kumo", ApprovedAt: 1, Master: true}, {App: node, ID: "late"}, {App: "elsewhere", ID: "x", ApprovedAt: 1}},
+		})
+	})
+	mux.HandleFunc("GET /v1/internal/machines/pc/access", func(w http.ResponseWriter, r *http.Request) {
+		out := api.MachineAccess{Master: node + "/kumo"}
+		for _, x := range rows {
+			out.Users = append(out.Users, x)
+		}
+		json200(w, out)
+	})
+	mux.HandleFunc("PUT /v1/internal/machines/pc/access/{who}", func(w http.ResponseWriter, r *http.Request) {
+		var g map[string]any
+		json.NewDecoder(r.Body).Decode(&g)
+		b, _ := json.Marshal(g)
+		sent = append(sent, r.PathValue("who")+" "+string(b))
+		icu, _ := g["icu"].(bool)
+		rows[r.PathValue("who")] = api.MachineMember{Who: r.PathValue("who"), Bash: true, ICU: icu}
+		json200(w, rows[r.PathValue("who")])
+	})
+	mux.HandleFunc("DELETE /v1/internal/machines/pc/access/{who}", func(w http.ResponseWriter, r *http.Request) {
+		sent = append(sent, r.PathValue("who")+" gone")
+		delete(rows, r.PathValue("who"))
+		json200(w, map[string]bool{"ok": true})
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	on := true
+	c := Config{ICUOn: &on, Servers: []Server{{URL: srv.URL, CU: true, Computer: "laptop"}, {URL: "https://seen", Off: true}}}
+	if err := saveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	cookie := "in=1"
+	u := &ui{pageCookies: func(string) string { return cookie }}
+	card := func() RosterPlace {
+		t.Helper()
+		u.rosterRefresh()
+		if len(u.console.rosters) != 1 {
+			t.Fatalf("cards: %v", u.console.rosters)
+		}
+		return u.console.rosters[srv.URL]
+	}
+	p := card()
+	if !p.HasPC || !p.EditPC || p.HasNode || len(p.Members) != 2 {
+		t.Fatalf("card: %+v", p)
+	}
+	if m := p.Members[0]; m.Name != "kumo" || !m.Owner || m.PC != nil {
+		t.Fatalf("its owner: %+v", m)
+	}
+	if m := p.Members[1]; m.Name != "Ann" || m.PC == nil || m.PC.ICU {
+		t.Fatalf("a member: %+v", m)
+	}
+	// Pressed one after another: written in that order, each knowing what the one before wrote.
+	give := func(to ...[2]bool) {
+		u.console.granting = true
+		for _, x := range to {
+			b, _ := json.Marshal(map[string]any{"url": srv.URL, "pc": true, "rows": []map[string]any{{"who": node + "/ann", "shell": x[0], "icu": x[1]}}})
+			u.rosterGrant(nil, string(b))
+		}
+		u.rosterGrants()
+	}
+	give([2]bool{true, true})
+	if m := card().Members[1]; !m.PC.ICU {
+		t.Fatalf("Computer Use given: %+v", m)
+	}
+	give([2]bool{true, false}, [2]bool{true, false}, [2]bool{}) // one with no Computer Use: an Iridium of before is not told of it
+	want := []string{node + `/ann {"bash":true,"icu":true}`, node + `/ann {"bash":true,"icu":false}`, node + `/ann {"bash":true}`, node + "/ann gone"}
+	if got, _ := json.Marshal(sent); string(got) != func() string { b, _ := json.Marshal(want); return string(b) }() {
+		t.Fatalf("written: %s", got)
+	}
+	cookie = ""
+	if p := card(); p.Error != "未登录" {
+		t.Fatalf("logged out: %+v", p)
+	}
+}

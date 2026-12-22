@@ -1,18 +1,18 @@
 // The desktop app's own page (app/, docs/app.md "登录"): built apart (vite.app.config.ts) into
 // app/assets/ui, with the web app's own parts and look.
-import { StrictMode, useEffect, useLayoutEffect, useState } from "react";
+import { StrictMode, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { textPaste } from "../editmenu";
 import { FieldMenu } from "../fieldmenu";
 import "../styles.css";
 import { AskPanel } from "./ask";
-import { ask, followTheme, onAnswer, whenReady } from "./bridge";
-import { ConsolePage, defaultPrefs, emptyConsoleState, type ConsolePrefs, type ConsoleState } from "./console";
+import { followTheme, onAnswer } from "./bridge";
 import Detail from "./detail";
 import { Hub } from "./hub";
 import { Login } from "./login";
 import { Notice } from "./notice";
-import { PrefsPage } from "./prefs";
+import { SettingsPage } from "./settings";
+import { emptyConsoleState, type ConsoleState, type Roster } from "./state";
 import { takeAppLang, useWords, w } from "./words";
 
 addEventListener("contextmenu", (e) => {
@@ -30,28 +30,28 @@ function AppEditMenu() {
   );
 }
 
-type HomeMode = "console" | "prefs" | "add" | "who";
+type HomeMode = "console" | "add" | "who";
 
 function initialHomeMode(): HomeMode {
   const h = location.hash.replace(/^#/, "");
   if (h === "console") return "console";
-  if (h === "prefs") return "prefs";
   if (h === "who") return "who";
   return "add";
 }
 
-/** Switches cleanly at 0ms between Login (who/add), ConsolePage (#console), and PrefsPage (#prefs)
- *  inside the main window's home pane, keeping pre-injected first-frame ConsoleState and chrome. */
+/** The main window's home pane: Login (who/add) or 应用设置 (#console), which keep what the app has
+ *  told them from one to the other. */
 export function HomeRoot({ initialMode }: { initialMode?: HomeMode } = {}) {
   const [mode, setMode] = useState<HomeMode>(() => initialMode ?? initialHomeMode());
   const [consoleData, setConsoleData] = useState<ConsoleState | null>(null);
-  const [focusServer, setFocusServer] = useState<string>("");
-  const [focusSeq, setFocusSeq] = useState<number>(0);
+  const [roster, setRoster] = useState<Roster>({ places: null, node: { groups: null, procs: null } });
+  const [rosterError, setRosterError] = useState("");
+  const [focus, setFocus] = useState({ at: "", seq: 0 });
   const [shortcutError, setShortcutError] = useState<boolean>(false);
   const [chrome, setChrome] = useState<{ keys: string; inset: number } | null>(null);
   const [full, setFull] = useState(false);
 
-  // Subscribe before Login or ConsolePage sends its greeting from a passive effect.
+  // Subscribe before Login or SettingsPage sends its greeting from a passive effect.
   useLayoutEffect(() => {
     const onHash = () => setMode(initialHomeMode());
     window.addEventListener("hashchange", onHash);
@@ -72,14 +72,16 @@ export function HomeRoot({ initialMode }: { initialMode?: HomeMode } = {}) {
         if (next.theme) followTheme({ theme: next.theme });
         if (typeof next.lang === "string") takeAppLang(next.lang);
       }
+      if (d.roster && typeof d.roster === "object") setRoster(d.roster as Roster);
+      if (typeof d.rosterError === "string") setRosterError(d.rosterError);
       if (d.shortcutError) {
         setShortcutError(true);
       }
       if (typeof d.focusServer === "string" && d.focusServer) {
-        setFocusServer(d.focusServer);
-        setFocusSeq((n) => n + 1);
+        const at = d.focusServer;
+        setFocus((x) => ({ at, seq: x.seq + 1 }));
       }
-      if (d.view === "console" || d.view === "prefs" || d.view === "who" || d.view === "add") {
+      if (d.view === "console" || d.view === "who" || d.view === "add") {
         setMode(d.view);
       }
     });
@@ -93,52 +95,24 @@ export function HomeRoot({ initialMode }: { initialMode?: HomeMode } = {}) {
     if (location.hash !== "#" + mode) history.replaceState(null, "", "#" + mode);
   }, [mode]);
 
-  useEffect(() => {
-    if (mode === "prefs" && !consoleData) {
-      whenReady(() => ask("ir:console:hello"));
-    }
-  }, [mode, consoleData]);
-
-  const patchPrefs = (patch: Partial<ConsolePrefs>) => {
-    setConsoleData((cur) => {
-      const base = cur ?? emptyConsoleState();
-      const nextPrefs = { ...(base.prefs ?? defaultPrefs(base)), ...patch };
-      return {
-        ...base,
-        theme: patch.theme ?? base.theme,
-        lang: patch.lang ?? base.lang,
-        prefs: nextPrefs,
-      };
-    });
-  };
-
-  if (mode !== "console" && focusServer) setFocusServer("");
-  if (mode === "prefs") {
+  // Asked for once: not again as the page is come back to.
+  if (mode !== "console" && focus.at) setFocus({ at: "", seq: 0 });
+  if (mode === "console")
     return (
-      <PrefsPage
-        state={consoleData ?? emptyConsoleState()}
-        onBack={() => setMode("console")}
-        onPatchPrefs={patchPrefs}
-        chrome={chrome}
-        full={full}
+      <SettingsPage
+        st={consoleData}
+        setSt={(f) => setConsoleData((x) => f(x ?? emptyConsoleState()))}
+        roster={roster}
+        setRoster={setRoster}
+        rosterError={rosterError}
         shortcutError={shortcutError}
-        onClearShortcutError={() => setShortcutError(false)}
-      />
-    );
-  }
-  if (mode === "console") {
-    return (
-      <ConsolePage
-        initial={consoleData}
+        clearErrors={() => (setRosterError(""), setShortcutError(false))}
+        focus={focus.at}
+        focusSeq={focus.seq}
         chrome={chrome}
         full={full}
-        focusServer={focusServer}
-        focusSeq={focusSeq}
-        onOpenPrefs={() => setMode("prefs")}
-        onStateChange={setConsoleData}
       />
     );
-  }
   return <Login initialView={mode} />;
 }
 

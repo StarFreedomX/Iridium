@@ -52,6 +52,7 @@
 | `machine` | 上表的机器键 |
 | `who` | `<节点>/<登录>`。`host` 名单同时接纳 Bot（`<本机>/<应用>/<登录>`）、频道脚本（`<本机>/script:<频道>:<名>`）和定时唤醒（`<本机>/script:cron:<频道>:<会话>:<短哈希>`）。Link 还可以选 `<对面节点>/*`（通配行仅限 `受限`，不可授予 `成员`），并可直接填入三节点远端 `<节点>/<登录>`（无须账号绑定，不享通配行）。Computer 和凭据（`secret:*`）均可直接填入远端 `<节点>/<登录>`（不享 `<本机>/*` 通配行）。Computer 和凭据的 `<本机>/*` 仅覆盖本机全部成员登录（不含 Bot、应用与未绑定远端登录），只能使用 |
 | `admin`、`bash`、`all_groups` | 0 或 1（迁移 91 引入 `all_groups`；迁移 104 合并 `Admin[Bash]` 后，本机和 Link 上 `admin=1` 与 `bash=1` 等价，统一写入 `admin=1, bash=1, all_groups=1`）。Computer 和凭据的每行都是使用（写入 `bash=1`），`admin=1` 还能管理名单 |
+| `icu` | 仅 Computer 的行：可用 Computer Use，同时有终端与文件；0 时只有终端与文件。本机和 Link 上 Computer Use 随 `bash`，不看这一列（kumo，2026-12-22；迁移 113，原有的行两样都保留） |
 | `guilds` | 组 ID 的 JSON 数组。写入 `all_groups=1` 时清空 |
 
 Link 的 `on` 关闭时保留记录，停止提供全部能力；不再保存 Link 级总范围（`all`、`groups`、`offered`）。收回某个成员的权限直接修改或删除其成员行即可。
@@ -70,7 +71,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力；不再保存 Li
 - 无主 Computer 认领后才能用。单向 Link 不设 Master，按提供方维护的 `link:<ID>` 名单提供服务。
 - Link 的“对面所有人”只包含对面有 `bash` 的登录。只有组权限的登录须单独点名。
 - 本机入口、Master 和本机 `admin` 能在连接列表里查看、断开连接或认领无主 Computer。电脑只能由它的 Master 本人转让给本机另一个登录（`PUT machines/{m}/master`），转让后清空名单，不能清空归属。删除登录时一并撤销它是 Master 的电脑。其他登录只看得见自己能用的电脑。
-- Agent 回合的可用电脑、终端、文件和文件夹统一查目标 Computer 的名单。只有该机 Master、名单上的登录和 `<本机>/*` 覆盖的登录能用。其余登录看不到私人目录，直接访问返回 403。同设备的 Link 不自动获得使用权。
+- Agent 回合的可用电脑、终端、文件和文件夹统一查目标 Computer 的名单。只有该机 Master、名单上的登录和 `<本机>/*` 覆盖的登录能用；Computer Use 另看 `icu`。其余登录看不到私人目录，直接访问返回 403。同设备的 Link 不自动获得使用权。
 - 在 Computer 上新建文件夹组、批准开放 shell 或目录仍由 Master 本人操作。名单上的登录可以在已开放目录内操作文件和文件夹，名单上的 `admin` 还能管理名单。
 - 凭据：谁存了新名字，谁就是它的 Master（网页、聊天里的“存凭据”、输入框的“存”、回答 `secret_set` 的人、批准 Bot TOKEN 入库的人；本机入口存的，Master 是本机 Master）。本机的任一登录本人（访客也是；不是 Bot、应用或 agent）都能存新名字。名单上的行可以看见和使用；Master、`admin` 行和本机入口还能替换值、改说明与范围、改名单和删除。凭据的 Master 同电脑的一样，只能由它本人转让给本机另一个登录（`PUT machines/secret:<名>/master`），转让后清空名单；Master 的登录删除后凭据没有 Master。Master 回合里的 `ir run` 同名单上的行（访客回合和 `always` 的确认照旧）。
 - Harness 拦本机新建会话和人唤醒这种 agent（@ 点名被拒，默认触发的不唤醒；agent 之间的唤醒不拦）；ShareLink 只拦新建 Link、改 Link 新勾的种类和配对时回给的种类，已勾的照旧。
@@ -84,7 +85,7 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力；不再保存 Li
 ## 接口
 
 - `GET /v1/internal/machines/{m}/access` 读取名单。Master 和 `admin` 可读全部，其他成员只读自己的一行。
-- `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, guilds?}` 修改权限，`DELETE …/{who}` 撤权。
+- `PUT /v1/internal/machines/{m}/access/{who} {admin?, bash?, icu?, guilds?}` 修改权限（`icu` 不写则保持原值），`DELETE …/{who}` 撤权。
 - `PUT /v1/internal/machines/{m}/master {who}` 指定 `host` 的 Master，或由 Computer、凭据的 Master 本人转让给本机另一个登录，名单清空（对 `link:*` 返回 400）。Computer 沿用原主人身份，原 `PUT internal/apps/{id}/users` 的共享操作改走机器名单。
 - 邀请和成员是同一行权限（`admin`、`all`、`guilds`、`harness`）：`POST internal/invites` 指定，没写的不给；接受前用 `PATCH internal/invites/{id}` 修改，接受时原样写入 `host` 名单，之后用 `PUT …/access/{who}` 修改。网页都用 `Rights` 组件，新邀请默认不设管理员、不选群组，Harness 为这台设备上次邀请所选。移除 `PUT …/logins/{login}/guest`。`GET internal/me` 的 `guest` 换成 `admin`、`bash`。
 - `GET /v1/internal/actors[?node=<节点>]` 严格只读列出已批准的 Bot、频道脚本和定时唤醒（不含令牌与脚本源码）；支持跨节点查看，不提供跨节点写操作。

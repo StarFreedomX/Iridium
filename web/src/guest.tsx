@@ -1,7 +1,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { api } from "./api/client";
 import type { Color, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
@@ -9,6 +9,7 @@ import { useFolderColors } from "./colors";
 import { agentsQ, canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
 import { MainKey } from "./card";
 import { FolderMark } from "./groupcard";
+import { GroupChip } from "./groupchip";
 import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
 import type { Machine } from "./machines";
@@ -113,19 +114,24 @@ export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolea
 }
 
 /** A use roster: a computer's, a credential's (true), an agent kind's ("agent", agent:<kind>). */
-export type UseRoster = boolean | "agent";
+export type UseRoster = boolean | "computer" | "agent";
 
-/** A use roster's two tiers (docs/access.md): each row uses it; 管理 manages its roster too (an
- *  agent kind's: Link, offered to another Iridium, given by the Master alone). Its wildcard row
+/** A use roster's tiers (docs/access.md): each row uses it (a computer's: its files and terminals,
+ *  or Computer Use with them); 管理 manages its roster too (an agent kind's: Link, offered to another Iridium, given by the Master alone). Its wildcard row
  *  (<本机>/*) uses it alone. */
 export const useTiers = (wildcard?: boolean, use?: UseRoster, master?: boolean) => [
-  { label: t("access.use"), cap: t("access.useCap"), admin: false },
-  ...(wildcard || (use === "agent" && !master) ? [] : [use === "agent" ? { label: t("access.link"), cap: t("access.linkCap"), admin: true } : { label: t("access.manage"), cap: t("access.manageCap"), admin: true }]),
+  ...(use === "computer"
+    ? [
+        { label: t("access.shell"), cap: t("access.shellCap"), admin: false, icu: false },
+        { label: "Computer Use", cap: t("access.icuCap"), admin: false, icu: true },
+      ]
+    : [{ label: t("access.use"), cap: t("access.useCap"), admin: false, icu: false }]),
+  ...(wildcard || (use === "agent" && !master) ? [] : [use === "agent" ? { label: t("access.link"), cap: t("access.linkCap"), admin: true, icu: false } : { label: t("access.manage"), cap: t("access.manageCap"), admin: true, icu: use === "computer" }]),
 ];
 
 /** A row of such a roster, in a word: Master, 管理 (Link) or 使用. */
-export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean }, use?: UseRoster) =>
-  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t(use === "agent" ? "access.link" : "access.manage") : g.bash ? t("access.use") : t("access.none");
+export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean; icu?: boolean }, use?: UseRoster) =>
+  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t(use === "agent" ? "access.link" : "access.manage") : g.bash ? (use === "computer" ? (g.icu ? "Computer Use" : t("access.shell")) : t("access.use")) : t("access.none");
 
 export function tierDesc(tier: AccessTier | "master", isLink = false): string {
   switch (tier) {
@@ -292,7 +298,7 @@ export function AccessMenu({
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
         {tiers && use && useTiers(wildcard, use, isMaster(me)).map((opt) => {
-          const selected = granted && !!value?.admin === opt.admin;
+          const selected = granted && !!value?.admin === opt.admin && (opt.admin || !!value?.icu === opt.icu);
           return (
             <button
               key={opt.label}
@@ -300,7 +306,7 @@ export function AccessMenu({
               role="menuitemradio"
               aria-checked={selected}
               disabled={busy}
-              onClick={() => (onPick({ admin: opt.admin, bash: true }), onDone?.())}
+              onClick={() => (onPick({ admin: opt.admin, bash: true, ...(use === "computer" ? { icu: opt.icu } : {}) }), onDone?.())}
               className={cn(MENU_PICK_ROW, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
             >
               <span className="flex min-w-0 flex-1 flex-col">
@@ -563,6 +569,8 @@ export function folderGrants(groups: Shown[], list: Session[], given: Given): Gr
 }
 
 /** A folder group as the sidebar draws it: its id, name, avatar, folder colour and remote computer badge. */
+export { GroupChip };
+
 export type Shown = { id: number; name: string; avatar?: string; color?: Color; remote?: boolean; m?: Machine; off?: boolean };
 
 /** Map a group (sidebar WsNode or carried Workspace) into the picker's Shown shape. */
@@ -654,73 +662,6 @@ function useOverflowCount(ref: RefObject<HTMLDivElement | null>, count: number):
     };
   }, [ref, count]);
   return hidden;
-}
-
-/** A chip of a group or Harness kind (γ · borderless hue wash, selection-redesign-v2):
- *  unselected is transparent with dimmed desaturated icon; selected washes lightly with its hue
- *  and shows a bare check. Constant font-medium keeps chip widths stable when toggled. */
-export function GroupChip({
-  face,
-  name,
-  hue,
-  on,
-  onClick,
-  disabled,
-  kind = "toggle",
-  title,
-  className,
-}: {
-  face?: ReactNode;
-  name: ReactNode;
-  hue?: string;
-  on: boolean;
-  onClick?: () => void;
-  disabled?: boolean;
-  kind?: "toggle" | "action";
-  title?: string;
-  className?: string;
-}) {
-  const interactive = !!(onClick || disabled);
-  const look = cn(
-    "flex h-[27px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow,opacity] duration-(--dur-2)",
-    on ? "g-chip-on pr-[8.5px]" : "bg-transparent text-ink-3",
-    className,
-  );
-  const icon = face && (
-    <span className={cn("grid shrink-0 transition-[filter,opacity] duration-(--dur-2)", !on && "opacity-44 grayscale group-enabled:group-hover:opacity-90 group-enabled:group-hover:grayscale-0")}>
-      {face}
-    </span>
-  );
-  const chk = interactive && on && kind === "toggle" && <Check size={11} strokeWidth={2.5} aria-hidden className="shrink-0 opacity-90" />;
-  const style = hue ? ({ "--hue": hue } as CSSProperties) : undefined;
-  if (!interactive)
-    return (
-      <span title={title} style={style} className={look}>
-        {icon}
-        {name}
-      </span>
-    );
-  return (
-    <button
-      type="button"
-      title={title}
-      role={kind === "toggle" ? "checkbox" : undefined}
-      aria-checked={kind === "toggle" ? on : undefined}
-      disabled={disabled}
-      onClick={onClick}
-      style={style}
-      className={cn(
-        "group g-press enabled:cursor-pointer",
-        look,
-        on ? "enabled:hover:brightness-[0.97]" : "enabled:hover:bg-(--fill) enabled:hover:text-ink-2",
-        "disabled:opacity-45",
-      )}
-    >
-      {icon}
-      {name}
-      {chk}
-    </button>
-  );
 }
 
 /** The folder groups a Link shares: single ordered row of chips (no wrap, no scrollbar) with a

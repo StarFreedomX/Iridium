@@ -26,6 +26,7 @@ const (
 	NeedUser               // User: every folder group
 	NeedAdmin              // Admin
 	NeedBash               // Member
+	NeedICU                // Computer Use: of a computer, its roster's own; of the host, NeedBash
 	NeedShared             // the channel's folder group shared with the caller's Link
 	NeedOwner              // the computer's owner
 )
@@ -144,7 +145,7 @@ type Grant = api.MachineGrant
 // Higher is one person's grant of the two a machine gives it: each right either gives, the
 // groups of both.
 func Higher(a, b Grant) Grant {
-	out := Grant{Admin: a.Admin || b.Admin, Bash: a.Bash || b.Bash, All: a.All || b.All, ShareLink: a.ShareLink || b.ShareLink}
+	out := Grant{Admin: a.Admin || b.Admin, Bash: a.Bash || b.Bash, ICU: a.ICU || b.ICU, All: a.All || b.All, ShareLink: a.ShareLink || b.ShareLink}
 	switch {
 	case slices.Contains(a.Harness, api.AllHarness) || slices.Contains(b.Harness, api.AllHarness):
 		out.Harness = []string{api.AllHarness}

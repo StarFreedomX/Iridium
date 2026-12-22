@@ -33,10 +33,10 @@ type mainWin struct {
 	home  *pane            // the app's own page
 	panes map[string]*pane // each Iridium's page here, by address
 	shown string           // the Iridium shown; "": the home
-	// lastShown is the server shown before opening the home pane (#console/#prefs), so clicking
+	// lastShown is the server shown before opening the home pane (#console), so clicking
 	// the rail button again returns straight to it.
 	lastShown   string
-	view        string // the home's part: who, add, console, prefs
+	view        string // the home's part: who, add, console
 	focusServer string // server detail requested before the home page's first hello
 	// hiddenAt, lastURL, evictTimer: background server WebView LRU eviction (u.mu's).
 	hiddenAt   map[string]time.Time
@@ -473,22 +473,23 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	u.redraw()
 }
 
-// openConsole opens the local console (#console) in the window used last.
+// openConsole opens 应用设置 (#console) in the window used last.
 func (u *ui) openConsole() {
 	u.openConsoleServer("")
 }
 
-// openConsoleServer opens #console in the window used last and optionally focuses targetServer's detail sheet.
+// openConsoleServer is openConsole at targetServer's card of 权限配置 ("": as it opens).
 func (u *ui) openConsoleServer(targetServer string) {
 	if m := u.mainWindow(); m != nil {
 		u.showHomeWith(m, "console", targetServer)
 	}
 }
 
-// openPrefs opens the local app preferences (#prefs) in the window used last.
-func (u *ui) openPrefs() {
+// openUpdates opens 应用设置 at its 更新, and looks for one.
+func (u *ui) openUpdates() {
 	if m := u.mainWindow(); m != nil {
-		u.showHomeWith(m, "prefs", "")
+		u.showHomeWith(m, "console", "update")
+		go u.upd.check(true)
 	}
 }
 
@@ -497,11 +498,11 @@ func (u *ui) openConsoleIn(m *mainWin) {
 	u.showHomeWith(m, "console", "")
 }
 
-// toggleConsoleIn toggles #console/#prefs in m: if already there, returns to the server shown
+// toggleConsoleIn toggles #console in m: if already there, returns to the server shown
 // before (or the current/first logged-in server in the rail).
 func (u *ui) toggleConsoleIn(m *mainWin) {
 	u.mu.Lock()
-	inConsole := m.shown == "" && (m.view == "console" || m.view == "prefs")
+	inConsole := m.shown == "" && m.view == "console"
 	prev := m.lastShown
 	u.mu.Unlock()
 	if !inConsole {
@@ -532,7 +533,7 @@ func (u *ui) consoleBackTarget(c Config, prev string) string {
 	}
 }
 
-// showHome shows the app's own page in the window used last, at part view (who, add, console, prefs).
+// showHome shows the app's own page in the window used last, at part view (who, add, console).
 func (u *ui) showHome(view string) {
 	if m := u.mainWindow(); m != nil {
 		u.showHomeIn(m, view)
@@ -589,12 +590,12 @@ func (u *ui) homeHello(w *mygo.Window, c Config) map[string]any {
 }
 
 func (u *ui) homeView(c Config, view, focusServer string) map[string]any {
-	if view != "console" && view != "prefs" {
+	if view != "console" {
 		msg := u.pageState(c)
 		msg["view"] = view
 		return msg
 	}
-	msg := map[string]any{"view": view, "theme": c.Theme, "lang": c.Lang, "console": u.consoleState(c)}
+	msg := map[string]any{"view": view, "theme": c.Theme, "lang": c.Lang, "console": u.consoleState(c), "roster": u.rosterView()}
 	if focusServer != "" {
 		msg["focusServer"] = focusServer
 	}

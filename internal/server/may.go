@@ -508,6 +508,8 @@ func satisfiesNeed(a store.Access, need access.Need) bool {
 	switch need {
 	case access.NeedBash:
 		return a.Bash
+	case access.NeedICU:
+		return a.ICU
 	case access.NeedAdmin:
 		return a.Admin
 	case access.NeedUser:
@@ -525,11 +527,17 @@ func (s *Server) mayLive(c caller, at string, need access.Need) error {
 	if len(hs) == 0 {
 		return errNonGuestOnly.Doing("using " + s.machineLabel(at))
 	}
+	if need == access.NeedICU && (at == "" || at == store.Host) {
+		need = access.NeedBash // this Iridium's own machine is given whole
+	}
 	var first error
 	for _, h := range hs {
 		a, denied := s.rights(h, at)
 		if satisfiesNeed(a, need) {
 			return nil
+		}
+		if need == access.NeedICU && a.Bash {
+			denied = errNotOwner.Doing("Computer Use on " + s.machineLabel(at)).Because("it is shared for files and terminals, not for Computer Use")
 		}
 		if first == nil || denied.Asks != "" && !asksOwner(first) {
 			first = denied

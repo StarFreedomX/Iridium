@@ -356,7 +356,7 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
  *  login given it, 使用 or 管理 (an agent kind's: 使用 or Link, Link the Master's to give and take);
  *  manage: the caller may change it. */
 export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
-  const use: UseRoster = machine.startsWith("agent:") ? "agent" : true;
+  const use: UseRoster = machine.startsWith("agent:") ? "agent" : machine.startsWith("secret:") ? true : "computer";
   const me = useMe().data;
   const apps = useApps().data;
   const people = (apps?.logins ?? []).filter(ofWeb);

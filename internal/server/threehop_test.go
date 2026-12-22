@@ -649,7 +649,7 @@ func TestLinkedMemberComputerThroughChannel(t *testing.T) {
 	if err = b.s.st.Assign(r.ch, group, true); err != nil {
 		t.Fatal(err)
 	}
-	c.want(200, "socket", "PUT", grantPath(pc.id, src), api.MachineGrant{Bash: true}, nil)
+	c.want(200, "socket", "PUT", grantPath(pc.id, src), api.MachineGrant{Bash: true, ICU: true}, nil)
 	on := true
 	c.want(200, "socket", "POST", "/v1/internal/computers/Bella/grant", api.ComputerGrant{Shell: &on}, nil)
 	d.wantSat(200, "web", "message.create", map[string]string{"channel_id": b.s.self + "/" + r.ch, "content": "@" + r.nick + " keep working BUSY"}, nil)
@@ -718,7 +718,7 @@ func TestLinkedComputerTurnUnion(t *testing.T) {
 		c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(u)), api.MachineGrant{Admin: true}, nil)
 		waitLinkGrant(t, b, u, c.s.self)
 	}
-	c.want(200, "socket", "PUT", grantPath(pc.id, b.s.personID(bob)), api.MachineGrant{Bash: true}, nil)
+	c.want(200, "socket", "PUT", grantPath(pc.id, b.s.personID(bob)), api.MachineGrant{Bash: true, ICU: true}, nil)
 	on := true
 	c.want(200, "socket", "POST", "/v1/internal/computers/desk/grant", api.ComputerGrant{Shell: &on}, nil)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
@@ -804,7 +804,7 @@ func TestExecutorDirectPeerDeviceOnly(t *testing.T) {
 	c := pc.l
 	pairNamed(t, c, a, "agent", "work")
 	usr := b.s.personID(r.kumo)
-	c.want(200, "socket", "PUT", grantPath(pc.id, usr), api.MachineGrant{Bash: true}, nil)
+	c.want(200, "socket", "PUT", grantPath(pc.id, usr), api.MachineGrant{Bash: true, ICU: true}, nil)
 	yes := true
 	c.want(200, "socket", "POST", "/v1/internal/computers/tablet/grant", api.ComputerGrant{Shell: &yes}, nil)
 	r.call(r.kumo)

@@ -123,8 +123,11 @@ type SetOwner struct {
 // or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
 // may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
 type MachineGrant struct {
-	Admin     bool     `json:"admin,omitempty"`
-	Bash      bool     `json:"bash,omitempty"`
+	Admin bool `json:"admin,omitempty"`
+	Bash  bool `json:"bash,omitempty"`
+	// ICU: a computer's row alone (its files and terminal, Bash, with it); at the host and over a
+	// Link, Computer Use is Bash's.
+	ICU       bool     `json:"icu,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
 	Harness   []string `json:"harness,omitempty"`
@@ -143,6 +146,7 @@ type MachineMember struct {
 	Who       string   `json:"who"`
 	Admin     bool     `json:"admin"`
 	Bash      bool     `json:"bash"`
+	ICU       bool     `json:"icu,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
 	Harness   []string `json:"harness,omitempty"`

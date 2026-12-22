@@ -1,4 +1,4 @@
-// Desktop settings live in the local console. The server page offers downloads in browsers
+// Desktop settings live in 应用设置. The server page offers downloads in browsers
 // and an upgrade path to desktop clients that still send the old settings request.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { INSTALL_PS1, INSTALL_SH, RELEASES_URL } from "../src/appdownload";
 import { api, queryClient } from "../src/api/client";
 import type { Me } from "../src/api/types.gen";
-import type { ConsoleState } from "../src/appwin/console";
+import { defaultPrefs, type ConsoleState, type Roster } from "../src/appwin/state";
 import { HomeRoot } from "../src/appwin/main";
 import { setLang, t } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
@@ -41,64 +41,54 @@ function installMatchMedia(wide = true) {
 
 const tell = (detail: unknown) => window.dispatchEvent(new CustomEvent("ir-app", { detail }));
 
-function sampleConsoleState(overrides?: Partial<ConsoleState>): ConsoleState {
+function sample(overrides?: Partial<ConsoleState>): ConsoleState {
   return {
     host: "workstation",
     version: "v0.3.2",
     os: "darwin",
     theme: "light",
     lang: "zh",
-    mod: {
-      shell: { on: true, exec: true, allRoots: false, roots: ["/data/repo"] },
-      icu: { on: true, tccOk: true },
-      agent: { on: true, picked: ["claude", "codex"], activeTurns: 0 },
-      web: { on: true, addr: "127.0.0.1:7810", publicOn: false },
-    },
-    agents: [
-      { id: "claude", name: "Claude", color: "#d97757", ready: true },
-      { id: "codex", name: "Codex", color: "#10a37f", ready: true },
-    ],
+    mod: { shell: { on: true, exec: true, allRoots: true, roots: [] }, icu: { on: true, tccOk: true }, agent: { on: false }, web: { on: false } },
     peers: [
-      {
-        url: "https://beta.example",
-        name: "Beta",
-        title: "Beta",
-        host: "beta.example",
-        rtt: 42,
-        online: true,
-        loggedIn: true,
-        userName: "kumo",
-        computer: "workstation",
-        nameNote: "",
-        alwaysAllow: false,
-        roots: ["/data/repo"],
-        approvalReminder: "popup",
-        mentionReminder: "notification",
-        shell: true,
-        exec: true,
-        icu: true,
-        agent: false,
-      },
+      { url: "https://beta.example", name: "Beta", host: "beta.example", rtt: 42, online: true, given: true },
+      { url: "https://seen.example", name: "Seen", host: "seen.example" },
     ],
-    prefs: {
-      theme: "light",
-      fun: false,
-      lang: "zh",
-      tint: "ink",
-      railTint: "wave",
-      faceRim: "",
-      zoom: 1,
-      railAt: "left",
-      railTilt: "right",
-      dnd: false,
-      hideDock: false,
-      menuBarIcon: true,
-      menuBarBadge: "number",
-      shortcuts: { previous: "Ctrl+Shift+Tab", next: "Ctrl+Tab", digits: "primary" },
-      update: { canRestart: true, beta: false },
-    },
+    prefs: { ...defaultPrefs(), theme: "light", lang: "zh", update: { canRestart: true, beta: false } },
     ...overrides,
   };
+}
+
+const roster = (link = false): Roster => ({
+  places: [
+    {
+      url: "https://beta.example",
+      editPc: true,
+      hasPc: true,
+      hasNode: link,
+      members: [
+        { who: "b/kumo", name: "kumo", owner: true },
+        { who: "b/ann", name: "Ann" },
+        { who: "b/*", name: "*", every: true, ...(link ? { node: { harness: ["claude"] } } : {}) },
+      ],
+    },
+  ],
+  node: { groups: [{ id: 3, name: "日常" }], procs: [] },
+});
+
+/** The page as the app shows it: what it asks of the app in calls. */
+async function open(view: Record<string, unknown>) {
+  const calls: string[] = [];
+  (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = { invoke: (m) => void calls.push(m) };
+  window.history.replaceState(null, "", "#console");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<HomeRoot />));
+  await act(async () => tell({ view: "console", ...view }));
+  const key = (name: string, at: ParentNode = document.body) => Array.from(at.querySelectorAll<HTMLButtonElement>("button,[role=button]")).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+  const press = async (name: string, at?: ParentNode) => act(async () => key(name, at).click());
+  const sent = (what: string) => calls.filter((c) => c.startsWith(`ir:console:${what}:`)).map((c) => JSON.parse(c.slice(what.length + 12)));
+  return { host, calls, key, press, sent, close: () => act(async () => root.unmount()) };
 }
 
 beforeEach(() => {
@@ -126,181 +116,77 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("local #console + #prefs & web Settings desktop injection removal", () => {
-  test("local #console opens per-server detail via focusServer and dispatches server actions", async () => {
-    const calls: string[] = [];
-    (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = {
-      invoke: (m) => {
-        calls.push(m);
-        if (m === "ir:hello") {
-          tell({ view: "console", console: sampleConsoleState(), focusServer: "https://beta.example" });
-        }
-      },
-    };
-    window.history.replaceState(null, "", "#add");
+describe("应用设置", () => {
+  test("Link holds the terminal and Computer Use on; a member gets each of the two by itself", async () => {
+    const p = await open({ console: sample(), roster: roster(), focusServer: "https://beta.example" });
+    // Asked for by the rail's menu: its card is open.
+    expect(p.host.querySelector("main h1")?.textContent).toBe("权限配置");
+    const ann = p.host.querySelector<HTMLElement>('[data-member="b/ann"]')!;
+    await act(async () => ann.querySelector<HTMLElement>("[role=button]")!.click());
+    await p.press("Computer Use", ann);
+    await p.press("Computer Use", ann);
+    await p.press("终端与文件", ann);
+    expect(p.sent("grant").map((g) => g.rows[0])).toEqual([
+      { who: "b/ann", shell: true, icu: true },
+      { who: "b/ann", shell: true, icu: false },
+      { who: "b/ann", shell: false, icu: false },
+    ]);
+    // Refused: said, and drawn as the app reads it again.
+    await act(async () => tell({ rosterError: "未登录" }));
+    expect(p.host.querySelector("[role=alert]")?.textContent).toBe("未登录");
 
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    await act(async () => root.render(<HomeRoot />));
-
-    expect(window.location.hash).toBe("#console");
-    // Console header & capsule rendered
-    expect(host.textContent).toContain("workstation");
-    expect(host.textContent).toContain("终端与文件");
-    expect(host.textContent).toContain("Computer Use");
-    expect(host.textContent).toContain("Agent 驱动");
-    expect(host.textContent).toContain("网页服务");
-    expect(host.textContent).toContain("应用偏好");
-
-    // Per-server detail PopSurface opened immediately by focusServer (in portal on document.body)
-    expect(document.body.textContent).toContain("beta.example");
-    expect(document.body.textContent).toContain("/data/repo");
-    expect(document.body.textContent).toContain("提醒方式");
-    expect(document.body.textContent).toContain("登录账号");
-
-    const addFolder = Array.from(document.body.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("添加文件夹"),
-    )!;
-    expect(addFolder).toBeTruthy();
-    await act(async () => addFolder.click());
-    expect(calls).toContain("ir:pickroot:https://beta.example");
-
-    const allowAll = Array.from(document.body.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("开放全部文件夹"),
-    )!;
-    expect(allowAll).toBeTruthy();
-    await act(async () => allowAll.click());
-    expect(calls).toContain('ir:set:{"url":"https://beta.example","all":true}');
-
-    // Clicking the peer chevron trigger closes the open popover instead of reopening it.
-    const peerButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="服务器详情"]')!;
-    const peerChevron = peerButton();
-    expect(peerChevron).toBeTruthy();
-    expect(peerChevron.getAttribute("aria-expanded")).toBe("true");
-    await act(async () => {
-      peerChevron.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      peerChevron.click();
-    });
-    expect(peerChevron.getAttribute("aria-expanded")).toBe("false");
-
-    // A consumed focus request must not reopen the dismissed detail when the console remounts.
-    const prefs = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("应用偏好"))!;
-    await act(async () => prefs.click());
-    const back = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("本机控制台"))!;
-    await act(async () => back.click());
-    const returnedPeer = peerButton();
-    expect(returnedPeer.getAttribute("aria-expanded")).toBe("false");
-
-    // Reopen peer detail, then verify two-step server removal
-    await act(async () => {
-      returnedPeer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      returnedPeer.click();
-    });
-    expect(returnedPeer.getAttribute("aria-expanded")).toBe("true");
-    const rmBtn = Array.from(document.body.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("移除服务器"),
-    )!;
-    const beforeRm = calls.length;
-    await act(async () => rmBtn.click());
-    expect(calls.slice(beforeRm)).toEqual([]);
-    await act(async () => rmBtn.click());
-    expect(calls.slice(beforeRm)).toContain("ir:remove:https://beta.example");
-
-    // Top bar DND quick toggle dispatches ir:dnd:on
-    const dndBtn = host.querySelector<HTMLButtonElement>('button[aria-label="勿扰模式"]')!;
-    expect(dndBtn).toBeTruthy();
-    await act(async () => dndBtn.click());
-    expect(calls).toContain("ir:dnd:on");
-
-    // Clicking a capsule chevron trigger opens then cleanly closes its popover.
-    const shellTrigger = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(
-      (b) => b.textContent?.includes("1 处") && b.hasAttribute("aria-expanded"),
-    )!;
-    expect(shellTrigger).toBeTruthy();
-    await act(async () => {
-      shellTrigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      shellTrigger.click();
-    });
-    expect(shellTrigger.getAttribute("aria-expanded")).toBe("true");
-    await act(async () => {
-      shellTrigger.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      shellTrigger.click();
-    });
-    expect(shellTrigger.getAttribute("aria-expanded")).toBe("false");
-
-    await act(async () => root.unmount());
+    await p.press("计算节点");
+    const sw = (name: string) => p.host.querySelector<HTMLButtonElement>(`[role=switch][aria-label="${name}"]`)!;
+    expect(sw("终端与文件").disabled).toBe(true);
+    expect(sw("Computer Use").disabled).toBe(false);
+    await act(async () => sw("Link").click());
+    expect(p.sent("mod")).toEqual([{ mod: "agent", on: true }]);
+    expect(sw("Computer Use").disabled && sw("Computer Use").getAttribute("aria-checked") === "true").toBe(true);
+    await p.close();
   });
 
-  test("local #console switches 0ms to #prefs and covers appearance, system/updates, and shortcuts", async () => {
-    const calls: string[] = [];
-    (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = {
-      invoke: (m) => calls.push(m),
-    };
-    window.location.hash = "#console";
+  test("over a Link, one member's rights changed: everyone's row goes, each of the others keeps it", async () => {
+    const p = await open({ console: sample({ mod: { ...sample().mod, agent: { on: true } } }), roster: roster(true), focusServer: "https://beta.example" });
+    const ann = p.host.querySelector<HTMLElement>('[data-member="b/ann"]')!;
+    await act(async () => ann.querySelector<HTMLElement>("[role=button]")!.click());
+    await p.press("日常", ann);
+    expect(p.sent("grant")).toEqual([
+      { url: "https://beta.example", pc: false, rows: [{ who: "b/*" }, { who: "b/kumo", harness: ["claude"] }, { who: "b/ann", admin: false, all: false, guilds: [3], harness: ["claude"] }] },
+    ]);
+    await p.close();
+  });
 
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    await act(async () => root.render(<HomeRoot />));
+  test("a setting is found by another word for it; the update is one press from the foot", async () => {
+    const p = await open({ console: sample() });
+    const find = p.host.querySelector<HTMLInputElement>('input[aria-label="搜索设置"]')!;
     await act(async () => {
-      tell({ view: "console", console: sampleConsoleState() });
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(find, "夜间");
+      find.dispatchEvent(new Event("input", { bubbles: true }));
     });
-
-    const prefsBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("应用偏好"))!;
-    expect(prefsBtn).toBeTruthy();
-    await act(async () => prefsBtn.click());
-
-    expect(window.location.hash).toBe("#prefs");
-    await act(async () => root.render(<HomeRoot key="reload" />));
-    expect(calls.at(-1)).toBe("ir:console:hello");
-    await act(async () => tell({ console: sampleConsoleState() }));
-
-    // Three flat sections in #prefs
-    expect(host.textContent).toContain("外观与窗口栏");
-    expect(host.textContent).toContain("系统栏、勿扰与更新");
-    expect(host.textContent).toContain("快捷键");
-    expect(host.textContent).toContain("隐藏程序坞图标");
-
-    // Zoom in -> ir:zoom:in
-    const zoomIn = host.querySelector<HTMLButtonElement>('button[aria-label="放大"]')!;
-    await act(async () => zoomIn.click());
-    expect(calls).toContain("ir:zoom:in");
-
-    // Beta toggle -> ir:beta:on
-    const betaSwitch = host.querySelector<HTMLButtonElement>('button[aria-label="Beta 更新"]')!;
-    await act(async () => betaSwitch.click());
-    expect(calls).toContain("ir:beta:on");
-
-    // Plain restart requires two presses
-    const restart = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "重启应用")!;
-    const beforeRestart = calls.length;
-    await act(async () => restart.click());
-    expect(calls.slice(beforeRestart)).toEqual([]);
-    await act(async () => restart.click());
-    expect(calls.slice(beforeRestart)).toEqual(["ir:restart"]);
-
-    // Ready update button dispatches ir:update:restart
-    const withUpdate = sampleConsoleState();
-    withUpdate.prefs!.update = { available: "b.1234567", canRestart: true, beta: false };
-    await act(async () => tell({ console: withUpdate }));
-    const apply = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === "更新并重启")!;
-    await act(async () => apply.click());
-    expect(calls.at(-1)).toBe("ir:update:restart");
-
-    // Shortcut conflict error alert
+    await act(async () => p.host.querySelector<HTMLButtonElement>('[role=radio][aria-label="深色"]')!.click());
+    expect(p.calls).toContain("ir:theme:dark");
+    await p.press("版本与更新");
+    await p.press("重启");
+    expect(p.calls).not.toContain("ir:restart");
+    await p.press("确认重启");
+    expect(p.calls).toContain("ir:restart");
+    await act(async () => tell({ console: sample({ prefs: { ...defaultPrefs(), update: { available: "b.1234567" } } }) }));
+    await p.press("更新并重启");
+    expect(p.calls.at(-1)).toBe("ir:update:restart");
+    await p.press("快捷键");
     await act(async () => tell({ shortcutError: true }));
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("快捷键");
-
-    // Back button returns 0ms to #console
-    const backBtn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("本机控制台"))!;
-    await act(async () => backBtn.click());
-    expect(window.location.hash).toBe("#console");
-    expect(host.textContent).toContain("终端与文件");
-
-    await act(async () => root.unmount());
+    expect(p.host.querySelector("[role=alert]")?.textContent).toContain("快捷键");
+    // Asked for once: come back to, the page is at its first.
+    await act(async () => tell({ focusServer: "update" }));
+    expect(p.host.querySelector("main h1")?.textContent).toBe("更新");
+    await act(async () => tell({ view: "add" }));
+    await act(async () => tell({ view: "console" }));
+    expect(p.host.querySelector("main h1")?.textContent).toBe("计算节点");
+    await p.close();
   });
+});
 
+describe("the web page's Settings", () => {
   test("SettingsWindow keeps App Download page outside desktop app (!appState)", async () => {
     const host = document.createElement("div");
     document.body.append(host);

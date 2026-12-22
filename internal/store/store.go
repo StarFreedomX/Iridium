@@ -782,6 +782,10 @@ var schema = []string{
 	// 112: whose GitHub account a bound pair acts by (kumo, 2026-12-22): a node of the two, "" not
 	// chosen (each node's own first).
 	`ALTER TABLE binds ADD COLUMN github_node TEXT NOT NULL DEFAULT '';`,
+	// 113: a computer's roster gives Computer Use apart from files and terminals (kumo,
+	// 2026-12-22); a row had both, and keeps both.
+	`ALTER TABLE access ADD COLUMN icu INTEGER NOT NULL DEFAULT 0;
+    UPDATE access SET icu = 1 WHERE bash = 1 AND machine <> 'host' AND machine NOT GLOB 'link:*' AND machine NOT GLOB 'secret:*';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

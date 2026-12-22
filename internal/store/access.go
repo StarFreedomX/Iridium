@@ -69,10 +69,10 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 	if m, ok := s.access.byMachine[machine]; ok {
 		return m, nil
 	}
-	rows, err := s.db.Query(`SELECT who,admin,bash,all_groups,guilds,harness,share_link FROM access WHERE machine=?1
- UNION ALL SELECT value,0,0,0,NULL,'[]',0 FROM meta WHERE ?1='host' AND key='master' AND value<>''
- UNION ALL SELECT ?2 || '/' || owner,0,0,0,NULL,'[]',0 FROM apps WHERE id=?1 AND (type='computer' OR (type='' AND EXISTS(SELECT 1 FROM machines WHERE terminal=?1))) AND owner<>''
- UNION ALL SELECT master,0,0,0,NULL,'[]',0 FROM secrets WHERE 'secret:' || name=?1 AND master<>''`, machine, s.Node())
+	rows, err := s.db.Query(`SELECT who,admin,bash,icu,all_groups,guilds,harness,share_link FROM access WHERE machine=?1
+ UNION ALL SELECT value,0,0,0,0,NULL,'[]',0 FROM meta WHERE ?1='host' AND key='master' AND value<>''
+ UNION ALL SELECT ?2 || '/' || owner,0,0,0,0,NULL,'[]',0 FROM apps WHERE id=?1 AND (type='computer' OR (type='' AND EXISTS(SELECT 1 FROM machines WHERE terminal=?1))) AND owner<>''
+ UNION ALL SELECT master,0,0,0,0,NULL,'[]',0 FROM secrets WHERE 'secret:' || name=?1 AND master<>''`, machine, s.Node())
 	if err != nil {
 		return MachineAccess{}, err
 	}
@@ -83,7 +83,7 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 		var a Access
 		var guilds sql.NullString
 		var harness string
-		if err := rows.Scan(&who, &a.Admin, &a.Bash, &a.All, &guilds, &harness, &a.ShareLink); err != nil {
+		if err := rows.Scan(&who, &a.Admin, &a.Bash, &a.ICU, &a.All, &guilds, &harness, &a.ShareLink); err != nil {
 			return MachineAccess{}, err
 		}
 		if !guilds.Valid {
@@ -176,6 +176,7 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			}
 		}
 		hostOrLink := machine == Host || strings.HasPrefix(machine, "link:")
+		a.ICU = a.ICU && !hostOrLink && !secret
 		if a.Harness != nil && hostOrLink {
 			if machine == Host {
 				a.Bash = a.Admin || len(a.Harness) > 0
@@ -221,7 +222,7 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			}
 			harness = string(b)
 		}
-		_, err = tx.Exec(`INSERT OR REPLACE INTO access(machine,who,admin,bash,all_groups,guilds,harness,share_link) VALUES(?,?,?,?,?,?,?,?)`, machine, who, a.Admin, a.Bash, a.All, string(data), harness, shareLink)
+		_, err = tx.Exec(`INSERT OR REPLACE INTO access(machine,who,admin,bash,icu,all_groups,guilds,harness,share_link) VALUES(?,?,?,?,?,?,?,?,?)`, machine, who, a.Admin, a.Bash, a.ICU, a.All, string(data), harness, shareLink)
 		return err
 	})
 }

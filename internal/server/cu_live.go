@@ -321,7 +321,7 @@ func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 		var comps []api.CUHostInfo
 		for _, id := range s.Remote.Online() {
 			mc := s.Remote.Find(id)
-			if mc == nil || !mc.Has(wire.CapCU) || s.termsAt(c, id) != nil {
+			if mc == nil || !mc.Has(wire.CapCU) || s.cuAt(c, id) != nil {
 				continue
 			}
 			hi, _ := mc.Hello()
@@ -505,7 +505,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 	case placeComputer:
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		release, err := s.admit(c, at.ID, access.NeedBash, cancel)
+		release, err := s.admit(c, at.ID, access.NeedICU, cancel)
 		if err != nil {
 			s.forbid(w, r, err)
 			return
