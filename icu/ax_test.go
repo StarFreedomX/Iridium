@@ -20,6 +20,22 @@ func TestPickAXPressIndex(t *testing.T) {
 			want: 1,
 		},
 		{
+			name: "a picture in a cell, not the cell",
+			chain: []axAncestorNode{
+				{Role: "AXGroup", HasBounds: true, X: 193, Y: 293, W: 14, H: 14, CanPress: true},
+				{Role: "AXCell", HasBounds: true, X: 180, Y: 280, W: 40, H: 40, CanPress: true},
+			},
+			want: 0,
+		},
+		{
+			name: "a cell with nothing pressable at the point",
+			chain: []axAncestorNode{
+				{Role: "AXStaticText", HasBounds: true, X: 193, Y: 293, W: 14, H: 14},
+				{Role: "AXCell", HasBounds: true, X: 180, Y: 280, W: 40, H: 40, CanPress: true},
+			},
+			want: 1,
+		},
+		{
 			name: "skips geometry-less leaf to reach bounded AXButton parent",
 			chain: []axAncestorNode{
 				{Role: "AXStaticText", HasBounds: false, CanPress: false},

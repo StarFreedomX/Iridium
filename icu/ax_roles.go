@@ -28,6 +28,10 @@ var axControlRoles = map[string]bool{
 	"AXTab": true, "AXCell": true, "AXRow": true,
 }
 
+// A cell or row is pressed only when nothing in it at the point can be: a page
+// hears a press of what is in it as the cell's too, not the other way round.
+var axCellRoles = map[string]bool{"AXCell": true, "AXRow": true}
+
 type axAncestorNode struct {
 	Role      string
 	HasBounds bool
@@ -55,6 +59,9 @@ func pickAXPressIndex(chain []axAncestorNode, pt FloatPoint, areaLimit float64) 
 		}
 		if !n.CanPress || !n.HasBounds {
 			continue
+		}
+		if axCellRoles[n.Role] && first >= 0 {
+			return first
 		}
 		if axControlRoles[n.Role] {
 			return i
