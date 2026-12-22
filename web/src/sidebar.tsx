@@ -218,12 +218,9 @@ export function Sidebar(p: Props) {
   // A session in a channel (tree.ts member) is not a row either: theirs light the channel's.
   const me = useMe().data;
   const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
-  const hungAt = new Map([...[...p.tree.hung].flatMap(([at, ss]) => ss.map((s) => [s.id, at] as const)), ...p.tree.member]);
-  const listed = new Set([...p.tree.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
+  const { hungAt, listed } = useMemo(() => rowsOf(p.tree), [p.tree]);
   const asked = new Set(p.confirms.flatMap((c) => (c.session && listed.has(c.session) ? [hungAt.get(c.session) ?? c.session] : [])));
   for (const [at, ss] of p.tree.hung) if (ss.some((s) => lampOf(s, viewer) === "waiting")) asked.add(at);
-  const loose = p.confirms.filter((c) => !c.session || !listed.has(c.session));
-  useEffect(() => setLoose(loose));
   // The groups I hid (kumo #428): out of the list, under 已隐藏 at its end, mine alone; others'
   // lists unchanged.
   const hiddenKeys = useHiddenGroups();
@@ -1347,8 +1344,21 @@ export function HeadKeys(p: Pick<Props, "searching" | "onSearch" | "panelsCode" 
   );
 }
 
-/** The confirmations of no row listed here (Sidebar works them out), 待办's first: its key is on a
- *  phone's sheet too, not in the sidebar. */
+/** The sessions tree has a row for: hungAt, those with no row of their own, by the row they are
+ *  under (a launcher's, a channel's); listed, they and those of a row. */
+function rowsOf(tree: Tree) {
+  const hungAt = new Map([...[...tree.hung].flatMap(([at, ss]) => ss.map((s) => [s.id, at] as const)), ...tree.member]);
+  const listed = new Set([...tree.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
+  return { hungAt, listed };
+}
+
+/** The confirmations of no row listed here, 待办's first. The page keeps them (app.tsx), not the
+ *  sidebar: a phone has the sidebar only while its sheet shows it, the inbox without it. */
+export function useKeepLoose(confirms: Need[], tree: Tree) {
+  const { listed } = useMemo(() => rowsOf(tree), [tree]);
+  // Before it is drawn: the inbox is whole as it opens.
+  useLayoutEffect(() => setLoose(confirms.filter((c) => !c.session || !listed.has(c.session))), [confirms, listed]);
+}
 let looseNow: Need[] = [];
 const looseSubs = new Set<() => void>();
 const looseSub = (f: () => void) => (looseSubs.add(f), () => void looseSubs.delete(f));

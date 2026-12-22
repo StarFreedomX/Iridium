@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -421,6 +422,44 @@ func TestLinkRemotePeopleApps(t *testing.T) {
 	if _, ok := app(got, other); ok {
 		t.Fatalf("the other Bot leaked under everyone '*': %+v", got.Apps)
 	}
+	// guild.member.list of it names the same members: B's people, in by the group its Link shares and
+	// named in no list, not the logins its agents and their kinds have at A.
+	for _, id := range []string{"codex", ident.AgentPrefix + "elsewhere"} {
+		if _, err := a.s.st.AddApprovedLogin(whose, id, id, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	same := func(people ...string) {
+		t.Helper()
+		a.want(200, "web", "PUT", "/v1/internal/channels/"+room+"/people", api.People{People: people}, nil)
+		var ms api.ChannelMembers
+		b.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &ms)
+		want := map[string]bool{}
+		for _, m := range ms.Members {
+			if m.Session != "" {
+				want[m.Member] = true
+			}
+		}
+		for _, l := range ms.Logins {
+			if l.App == whose {
+				want[l.Member] = true
+			}
+		}
+		if len(want) < 2 {
+			t.Fatalf("no agent and person to compare: %+v", ms)
+		}
+		var gm satori.List[satori.GuildMember]
+		b.wantSat(200, "web", "guild.member.list", map[string]any{"_data": map[string]any{"channel_id": node + "/" + room}}, &gm)
+		have := map[string]bool{}
+		for _, m := range gm.Data {
+			have[m.User.ID] = true
+		}
+		if len(gm.Data) != len(want) || !maps.Equal(have, want) {
+			t.Fatalf("people %v: guild.member.list %v, members %v", people, have, want)
+		}
+	}
+	same("*")
+	same(a.s.self + "/*")
 
 	// People chosen: the Bot's one login and B. The Bot by that login alone; the other app, not
 	// among them, is not told.

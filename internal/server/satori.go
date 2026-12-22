@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -208,6 +209,13 @@ func (b satoriBackend) Logins(app string) []satori.LoginInfo {
 		return out
 	}
 	return b.appLogins(app, "")
+}
+
+func (b satoriBackend) LoginsIn(app, ch string) []satori.LoginInfo {
+	link := b.s.isNodeApp(app)
+	g, _ := b.s.guildOf(ch)
+	among := b.s.amongPeople(ch, app, link, !link && b.s.isBotApp(app), link && b.s.linkShares(app, g))
+	return slices.DeleteFunc(b.Logins(app), func(l satori.LoginInfo) bool { return !among(l.ID) })
 }
 
 func (b satoriBackend) appLogins(app, only string) []satori.LoginInfo {

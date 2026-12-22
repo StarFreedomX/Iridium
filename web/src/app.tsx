@@ -42,7 +42,7 @@ import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsag
 import { atLeft, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
-import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
+import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar, useKeepLoose } from "./sidebar";
 import { keepShut, shutKept } from "./sideshut";
 import { useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
@@ -327,6 +327,7 @@ export function App() {
   // The list reorders at most once a beat as sessions work (motion.ts usePaced); what you did
   // yourself (a row dragged, a session made) is drawn at once.
   const tree = usePaced(treeNow, orderOf(treeNow, recent).map((s) => s.id).join());
+  useKeepLoose(confirms, tree);
 
   useEffect(() => follow(open), [open]);
   // Unread.

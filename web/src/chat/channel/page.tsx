@@ -1191,7 +1191,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           <span className="min-w-0 truncate text-xs text-ink-4">{/* What it runs as now; that not known just now (its kind's name alone: its state between
               two turns, a limit hit), what its message says it ran as, not the bare kind: the
               line shortened and the row jumped (kumo, 2026-11-25). */}
-            {now?.name && !(a.name && a.name.length > now.name.length && now.name === agentName(now.agent)) ? now.name : a.name}</span>
+            {now?.name && !(a.name && a.name !== now.name && now.name === agentName(now.agent)) ? now.name : a.name}</span>
           {now && bars ? bars(now.session) : row && (now || (remote && can.lamp)) && <MessageBars a={row} remote={remote} can={can} />}
           <When time={msgs[0]?.time} n={msgs[0]?.n} lead />
         </div>

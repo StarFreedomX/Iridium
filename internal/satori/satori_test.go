@@ -140,6 +140,8 @@ func (f *fake) Logins(app string) []LoginInfo {
 	return append([]LoginInfo(nil), f.logins[app]...)
 }
 
+func (f *fake) LoginsIn(app, _ string) []LoginInfo { return f.Logins(app) }
+
 func (f *fake) Track(r *http.Request, app string, closeFn func()) func() { return func() {} }
 
 func (f *fake) User(id string) (User, bool) {

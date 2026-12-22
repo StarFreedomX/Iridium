@@ -349,6 +349,33 @@ func (s *Server) botJoinedChannels(c caller, appID string) []api.BotChannel {
 	return out
 }
 
+// linkShares: app is another Iridium's, and its link shares folder group g (0: none): its people
+// enter the group's channels (perms.go enters), named among a channel's people or not.
+func (s *Server) linkShares(app string, g int64) bool {
+	if g == 0 {
+		return false
+	}
+	l, ok := s.linkOfWhose(app)
+	return ok && s.linkHasGroup(l, g)
+}
+
+// amongPeople tells which logins of app are among channel ch's people: one rule for the page's
+// members (peopleOf) and Satori's guild.member.list of a channel (satoriBackend.LoginsIn). link:
+// app is another Iridium's; bot: a Bot's; shared: linkShares of the channel's group.
+func (s *Server) amongPeople(ch, app string, link, bot, shared bool) func(login string) bool {
+	return func(login string) bool {
+		if bot || link && strings.HasPrefix(login, ident.BotLinkPrefix) {
+			return s.botExplicitlyIn(ch, app, login) // a Bot is in by name alone, never by Everyone
+		}
+		// A Link app's logins are also the agent kinds it is offered and its agents' sessions, no
+		// people: an agent in the channel is a member of its own.
+		if link && (strings.HasPrefix(login, ident.AgentPrefix) || strings.HasPrefix(login, "script:") || api.Agent(login).Known()) {
+			return false
+		}
+		return shared || s.has(ch, app, login)
+	}
+}
+
 // peopleOf are the apps, logins and Bots among channel ch's people (api.ChannelMembers' Apps,
 // Logins, Bots), named and faced as the apps' list has them (publicApps): an app with a login of
 // the people, or all of whose logins are; no computer. Local Bots never match Everyone ("*") or
@@ -360,57 +387,38 @@ func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []ap
 		return nil, nil, nil, err
 	}
 	all = publicApps(all, s.self)
-	g, hasGuild := s.guildOf(ch)
+	g, _ := s.guildOf(ch)
 	seenBot := map[string]bool{}
 	for _, a := range all.Apps {
 		if a.Host || a.Computer != nil || a.Type == api.TypeComputer {
 			continue
 		}
 		isBot := !a.Web && a.Type != linkAppType && s.isBotApp(a.ID)
-		// Links sharing this channel's folder group enter it (perms.go enters), even when not
-		// listed explicitly in the channel's people table.
-		shared := false
-		if a.Type == linkAppType && hasGuild {
-			if lk, ok := s.linkOfWhose(a.ID); ok && s.linkHasGroup(lk, g) {
-				shared = true
-			}
-		}
+		link := a.Type == linkAppType
+		shared := link && s.linkShares(a.ID, g)
+		among := s.amongPeople(ch, a.ID, link, isBot, shared)
 		whole, n := (isBot && s.botExplicitlyIn(ch, a.ID, "")) || (!isBot && (s.has(ch, a.ID, "") || shared)), len(logins)
 		for _, l := range all.Logins {
-			if l.App != a.ID {
+			if l.App != a.ID || !among(l.ID) {
 				continue
 			}
-			if a.Type == linkAppType && strings.HasPrefix(l.ID, ident.BotLinkPrefix) {
-				if s.botExplicitlyIn(ch, a.ID, l.ID) {
-					member := s.loginID(a.ID, l.ID)
-					seenBot[member] = true
-					bots = append(bots, api.ChannelBot{
-						App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar,
-						Member: member, Node: a.ID, Online: a.Online, CreatedAt: l.CreatedAt,
-					})
-				}
+			member := s.loginID(a.ID, l.ID)
+			switch {
+			case link && strings.HasPrefix(l.ID, ident.BotLinkPrefix):
+				seenBot[member] = true
+				bots = append(bots, api.ChannelBot{
+					App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar,
+					Member: member, Node: a.ID, Online: a.Online, CreatedAt: l.CreatedAt,
+				})
 				continue
+			case isBot:
+				seenBot[member] = true
+				bots = append(bots, api.ChannelBot{
+					App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar,
+					Member: member, Online: a.Online, CreatedAt: a.CreatedAt,
+				})
 			}
-			if isBot {
-				if s.botExplicitlyIn(ch, a.ID, l.ID) {
-					member := s.loginID(a.ID, l.ID)
-					seenBot[member] = true
-					bots = append(bots, api.ChannelBot{
-						App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar,
-						Member: member, Online: a.Online, CreatedAt: a.CreatedAt,
-					})
-					logins = append(logins, api.ChannelLogin{App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Member: member})
-				}
-				continue
-			}
-			if shared || s.has(ch, a.ID, l.ID) {
-				// Under a Link app, logins also include shared agent kinds and peer agent sessions;
-				// keep only peer people so Wake/Approve sub-lists target real Link users.
-				if a.Type == linkAppType && (strings.HasPrefix(l.ID, "agent:") || strings.HasPrefix(l.ID, "script:") || api.Agent(l.ID).Known()) {
-					continue
-				}
-				logins = append(logins, api.ChannelLogin{App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Member: s.loginID(a.ID, l.ID)})
-			}
+			logins = append(logins, api.ChannelLogin{App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar, Member: member})
 		}
 		if a.Type == linkAppType {
 			for _, p := range s.ch.People(ch) {

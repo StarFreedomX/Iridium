@@ -13,11 +13,12 @@ import (
 // A guild's members (guild.member.list, guild.member.get): the agents of its sessions, each the
 // user "<node>/agent:<session>", and the logins of the app that asks. With _data.channel_id (Iridium's
 // own): the members of that channel alone, its agents with when each joined it and the name each
-// goes by there (nick; docs/channels.md "称呼").
+// goes by there (nick; docs/channels.md "称呼"), and the asking app's logins among its people.
 
 // members are guild's members as c sees them; channel: of that channel only.
 func (s *Service) members(ctx context.Context, c Caller, guild, channel string) ([]GuildMember, error) {
 	out := []GuildMember{}
+	var logins []LoginInfo
 	if channel != "" {
 		st, err := s.channel(c, channel)
 		if err != nil {
@@ -35,6 +36,7 @@ func (s *Service) members(ctx context.Context, c Caller, guild, channel string) 
 				}
 			}
 		}
+		logins = s.b.LoginsIn(c.App, st.ID)
 	} else {
 		l, err := s.b.Sessions(ctx, c)
 		if err != nil {
@@ -47,8 +49,9 @@ func (s *Service) members(ctx context.Context, c Caller, guild, channel string) 
 			u := s.agentOf(ss.ID)
 			out = append(out, GuildMember{User: u, JoinedAt: ss.CreatedAt})
 		}
+		logins = s.b.Logins(c.App)
 	}
-	for _, lg := range s.b.Logins(c.App) {
+	for _, lg := range logins {
 		if id := s.userID(c.App, lg.ID); s.seesUser(c, id) {
 			out = append(out, GuildMember{User: s.ownUser(c.App, &User{ID: id, Name: lg.Name})})
 		}
