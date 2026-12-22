@@ -10,7 +10,7 @@ import { keepOver, takeOver } from "../../keepover";
 import { msgOf, type Msg } from "./lib";
 import { bubbleKey, bubbleMsg, grouped, ordered, upsert, type Group, type Person, type Placed } from "./rows";
 
-type Get = (id: string, q: { before?: number; after?: number }) => Promise<ChannelPage>;
+type Get = (id: string, q: { before?: number; after?: number; limit?: number }) => Promise<ChannelPage>;
 
 const read = (ms: ChannelMessage[]) => ms.map(msgOf).filter((m): m is Msg => !!m);
 
@@ -180,12 +180,13 @@ export class ChannelLog {
     this.behind = false;
   }
 
-  /** The page after those held, while the newer are left out. Says whether it brought any. */
-  async ahead(): Promise<boolean> {
+  /** The page after those held (limit: at most so many), while the newer are left out. Says
+   *  whether it brought any. */
+  async ahead(limit?: number): Promise<boolean> {
     const last = this.end;
     if (!this.behind) return false;
     const since = this.told;
-    const p = await this.get(this.id, { after: last });
+    const p = await this.get(this.id, { after: last, ...(limit ? { limit } : {}) });
     if (!this.behind || this.end !== last) return true;
     const added = read(p.data).filter((m) => m.n > last);
     this.behind = !!p.later && added.length > 0;
