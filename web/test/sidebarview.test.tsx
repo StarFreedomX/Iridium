@@ -329,6 +329,32 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => root.unmount());
   });
 
+  test("another Iridium's group in the picker has that server's chip after its name, one here none", async () => {
+    const node = "aaaaaaaaaaaaaaaa";
+    queryClient.setQueryData(["apps"], { apps: [{ id: node, name: "otae", type: "iridium", online: true }] });
+    const all = [
+      { key: "w1", id: 1, name: "kumo", root: "/w", rows: [], count: 0 },
+      { key: `${node}/w1`, id: 1, name: "kumo", root: "/w", rows: [], count: 0, node },
+    ];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <NewChannelPick groups={{ top: all, subsOf: new Map(), all, count: 2 }} done={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-pick-list] button")];
+    expect(rows.map((r) => r.querySelector("[data-node-chip]")?.getAttribute("aria-label"))).toEqual([undefined, "otae"]);
+    expect(host.querySelector("[data-node]")).toBeNull();
+    await act(async () => root.unmount());
+    queryClient.removeQueries({ queryKey: ["apps"] });
+  });
+
   test("MeKey footer toggle and MobileDockBar toggle switch sidebar mode in one click", async () => {
     const host = document.createElement("div");
     document.body.append(host);

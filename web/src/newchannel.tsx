@@ -11,13 +11,13 @@ import { FolderMark } from "./groupcard";
 import { t, useLang } from "./i18n";
 import { isRootFolder, MachineFace, useAway, type Machine } from "./machines";
 import { nodeIn } from "./node";
-import { NodeGroupMark, NodeGroupState } from "./nodebadge";
+import { NodeChip, NodeGroupState } from "./nodebadge";
 import { PickList, PickPop, PickRow } from "./pickpop";
 import { placeFromKey } from "./places";
 import { openChat } from "./route";
 import { useCarried } from "./store";
 import { folderSessions, machineOf, parentKey, type Tree, type WsNode } from "./tree";
-import { Avatar, cn, Tip } from "./ui";
+import { cn, Tip } from "./ui";
 
 export type PickableGroups = {
   top: WsNode[];
@@ -97,29 +97,18 @@ const GroupPickRow = memo(function GroupPickRow({ w, machine, allMachines, apps,
   }, [w.node, w.root, allMachines]);
   const disabled = off || folderGone || atRoot;
   const color = w.color || folderColor;
-  const mark = (
-    <FolderMark
-      server={!!w.node}
-      avatar={w.node ? undefined : w.avatar}
-      name={w.name}
-      open={false}
-      remote={!!w.machine}
-      m={machine}
-      color={color}
-      off={away}
-      className="text-ink-2"
-    />
-  );
-  const groupAvatar = w.node && w.avatar ? <Avatar src={w.avatar} name={w.name} size={18} className="face-c" /> : undefined;
 
   return (
     <PickRow disabled={disabled} onPick={() => onPick(w)}>
-      <span className="grid shrink-0 place-items-center">
-        <NodeGroupMark node={node} after={groupAvatar}>
-          {mark}
-        </NodeGroupMark>
+      <span className="grid size-4.5 shrink-0 place-items-center">
+        <FolderMark avatar={w.avatar} name={w.name} open={false} remote={!!w.machine} m={machine} color={color} off={away} className="text-ink-2" />
       </span>
-      <span className={cn("min-w-0 flex-1 truncate", jeb(w.name))}>{w.name}</span>
+      {/* Another Iridium's: its chip right after the name, as a member's (kumo, 2026-12-22), no
+          badge on the mark. Not greyed of its own: the whole row is while it is away. */}
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className={cn("min-w-0 truncate", jeb(w.name))}>{w.name}</span>
+        <NodeChip node={known && { ...known, online: true }} compact />
+      </span>
       <NodeGroupState node={known} off={away} syncing={syncing} />
       {folderGone && <span className="shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
       {machine && (
