@@ -55,7 +55,7 @@ import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { onChunkLoadFailure, shouldHoldChunkReload, useUpgrading } from "./upgrade";
-import { useOffer, useOffered } from "./pullkey";
+import { useOffer, useOffered } from "./menukey";
 import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
@@ -534,7 +534,7 @@ export function App() {
       setJumping(true);
     }
   }, []);
-  // The composer's 上滑键 and the dock's 选择文件 (pullkey.tsx).
+  // The composer's 菜单键 and the dock's 选择文件 (menukey.tsx).
   useOffer("sheet", phone ? onSheet : undefined);
   const attach = useOffered("attach");
   const pickable = usePickableGroups(tree);

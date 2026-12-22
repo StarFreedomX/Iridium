@@ -6,8 +6,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
-import { PullIcon } from "./pullkey";
-import { BookOpen, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, ChevronDown, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
 import { NewChannelPick, type PickableGroups } from "./newchannel";
@@ -338,7 +337,7 @@ function DockPager({ items }: { items: PagerItem[] }) {
   );
 }
 
-/** The dock's round key: the composer's 上滑键's size and place (pullkey.tsx), the edge round it as
+/** The dock's round key: the composer's 菜单键's size and place (menukey.tsx), the edge round it as
  *  wide as over and under it. */
 const ROUND = "g-press g-tint-grad my-auto ml-2 grid size-8 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30 pointer-coarse:size-10";
 
@@ -596,7 +595,7 @@ export function MobileDockBar({
     <div ref={waveTint} data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
       {round && (
         <button type="button" data-dock-key={onShut ? "shut" : "sheet"} aria-label={t(onShut ? "nav.sheetDown" : "nav.sidebar")} title={t(onShut ? "nav.sheetDown" : "nav.sidebar")} onClick={round} className={ROUND}>
-          {onShut ? <PullIcon down /> : <Bars size={18} />}
+          {onShut ? <ChevronDown size={20} /> : <Bars size={18} />}
         </button>
       )}
       <DockPager items={items} />

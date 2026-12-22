@@ -16,7 +16,7 @@ import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
 import { SeasonalBackdrop } from "../frost";
-import { PullKey, useOffer, useOffered, usePullKey } from "../pullkey";
+import { MenuKey, useOffer, useOffered, useMenuKey } from "../menukey";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
@@ -340,11 +340,11 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     pickedAt.current = Date.now();
     picker.current?.click();
   };
-  // On a phone the left key brings the sessions' sheet out, unless turned off (pullkey.tsx); the
+  // On a phone the left key brings the sessions' sheet out, unless turned off (menukey.tsx); the
   // files are chosen from the dock's +, there or not.
   useOffer("attach", pickFiles);
   const toSheet = useOffered("sheet");
-  const pullKey = usePullKey();
+  const menuKey = useMenuKey();
   // What @ may name: each is one piece in the box, as a session named is (kumo, 2026-11-21).
   // One called by its id (<at id/>) is shown by its name, never as the tag (atNamesKey).
   const nameKey = atNamesKey(nicks ?? [], people ?? []);
@@ -827,7 +827,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         )}
         </div>
       </div>
-      {/* One row (kumo, 2026-11-16: no keys under it any more, the box smaller): attach (a phone's: 上滑键), the
+      {/* One row (kumo, 2026-11-16: no keys under it any more, the box smaller): attach (a phone's: 菜单键), the
           words, one line high and growing to their height, send at the far right; the keys at the
           words' last line. */}
       <div className="flex min-w-0 items-end gap-0.5 p-2">
@@ -842,8 +842,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             e.target.value = "";
           }}
         />
-        {pullKey && toSheet ? (
-          <PullKey onPress={toSheet} />
+        {menuKey && toSheet ? (
+          <MenuKey onPress={toSheet} />
         ) : (
           <IconKey label={t("composer.attach")} onClick={pickFiles}>
             <Paperclip size={17} />

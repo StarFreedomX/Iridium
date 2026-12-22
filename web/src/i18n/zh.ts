@@ -1174,7 +1174,7 @@ export const zh = {
   "me.faceRound": "圆形",
   "me.faceSquare": "方形",
   "me.quickQuote": "快捷引用",
-  "me.pullKey": "输入框上滑键",
+  "me.menuKey": "输入框菜单键",
   "local.title": "本机登录",
   "local.name": "名字",
   "local.enter": "进入",

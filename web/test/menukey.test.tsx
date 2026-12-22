@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-// 上滑键 (pullkey.tsx): what one part of the page lends another, and the switch that keeps it.
+// 菜单键 (menukey.tsx): what one part of the page lends another, and the switch that keeps it.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
-import { setPullKey, useOffer, useOffered, usePullKey } from "../src/pullkey";
+import { setMenuKey, useOffer, useOffered, useMenuKey } from "../src/menukey";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -14,7 +14,7 @@ test("what is lent is had while its lender is on the page, the newest as it is d
   const Lend = ({ f }: { f?: () => void }) => (useOffer("attach", f), null);
   let had: (() => void) | undefined;
   let on = false;
-  const Take = () => ((had = useOffered("attach")), (on = usePullKey()), null);
+  const Take = () => ((had = useOffered("attach")), (on = useMenuKey()), null);
   const draw = (f?: () => void, there = true) => act(() => root.render(<>{there && <Lend f={f} />}<Take /></>));
   draw(a);
   had!();
@@ -27,9 +27,9 @@ test("what is lent is had while its lender is on the page, the newest as it is d
   draw(a, false);
   expect(had).toBeUndefined();
   expect(on).toBe(true);
-  act(() => setPullKey(false));
+  act(() => setMenuKey(false));
   expect(on).toBe(false);
-  act(() => setPullKey(true));
+  act(() => setMenuKey(true));
   expect(on).toBe(true);
   act(() => root.unmount());
 });

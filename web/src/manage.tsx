@@ -89,7 +89,7 @@ import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
-import { setPullKey, usePullKey } from "./pullkey";
+import { setMenuKey, useMenuKey } from "./menukey";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { setCUScreenAuto, useCUScreenAuto } from "./chat/channel/custream";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
@@ -963,7 +963,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   const lang = useLang();
   const quick = useQuickQuote();
   const phone = usePhone();
-  const pull = usePullKey();
+  const pull = useMenuKey();
   const full = useHostAccess();
   const cuAuto = useCUScreenAuto();
   return (
@@ -996,10 +996,10 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         <Field label={t("me.quickQuote")}>
           <Switch on={quick} onChange={setQuickQuote} label={t("me.quickQuote")} />
         </Field>
-        {/* The composer's left key on a phone (pullkey.tsx): the layout that has it alone. */}
+        {/* The composer's left key on a phone (menukey.tsx): the layout that has it alone. */}
         {phone && (
-          <Field label={t("me.pullKey")}>
-            <Switch on={pull} onChange={setPullKey} label={t("me.pullKey")} />
+          <Field label={t("me.menuKey")}>
+            <Switch on={pull} onChange={setMenuKey} label={t("me.menuKey")} />
           </Field>
         )}
         {full && (
