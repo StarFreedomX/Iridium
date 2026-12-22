@@ -1392,20 +1392,28 @@ body {
   }
 }
 
-/* A light sweeping across a tool call still running. */
+/* A light sweeping across a tool call still running: the words in ink under a veil of the page's
+   own colour, a gap in it going across, moved by transform alone, on the compositor. The words'
+   own gradient moving (background-position) was a style and a paint of the page each frame for as
+   long as a tool ran: a fifth of a core in WebKit, measured on a Mac. Stands on paper only. */
 .shine {
-  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%) 0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  position: relative;
+  overflow: hidden;
+  color: var(--ink);
+}
+.shine::after {
+  --veil: color-mix(in srgb, var(--paper) 48%, transparent);
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -200%;
+  width: 300%;
+  background: linear-gradient(90deg, var(--veil) 40%, transparent 50%, var(--veil) 60%);
+  pointer-events: none;
   animation: shine 2.2s linear infinite;
 }
 @keyframes shine {
-  from {
-    background-position: 100% 0;
-  }
   to {
-    background-position: 0 0;
+    transform: translateX(66.667%);
   }
 }
 
@@ -1459,7 +1467,7 @@ body {
 [data-still] .row-lamp::after,
 [data-still] .wait-dot,
 [data-still] .send-ring,
-[data-still] .shine {
+[data-still] .shine::after {
   animation-play-state: paused;
   animation-delay: -0.2s;
 }

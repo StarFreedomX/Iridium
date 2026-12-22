@@ -257,10 +257,16 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
   // The device's database, in memory: what was put, and each write.
   let kept: string | undefined;
   const puts: string[] = [];
+  let keptArchived: string | undefined;
+  const archivedPuts: string[] = [];
   setShelf({
     get: async () => kept,
     put: async (raw) => void (puts.push(raw), (kept = raw)),
     drop: async () => void (kept = undefined),
+  }, {
+    get: async () => keptArchived,
+    put: async (raw) => void (archivedPuts.push(raw), (keptArchived = raw)),
+    drop: async () => void (keptArchived = undefined),
   });
   const reset = () => {
     localStorage.clear();
@@ -305,6 +311,27 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     reset();
   });
 
+  test("the archived kept apart: not written again as the others change, put back with them", async () => {
+    reset();
+    const old = { id: "old", archived: true };
+    setCarried("list", [{ id: "a", updatedAt: 1 }, old]);
+    flushFirst();
+    expect(archivedPuts).toEqual([JSON.stringify([old])]);
+    setCarried("list", [{ id: "a", updatedAt: 2 }, old]);
+    flushFirst();
+    expect(archivedPuts.length).toBe(1);
+    expect(kept).not.toContain("old");
+
+    setCarried("list", undefined);
+    await restore();
+    expect(getCarried("list")).toEqual([{ id: "a", updatedAt: 2 }, old]);
+    // One brought back: it leaves the archived's copy.
+    setCarried("list", [{ id: "a", updatedAt: 2 }, { id: "old" }]);
+    flushFirst();
+    expect(keptArchived).toBe("[]");
+    reset();
+  });
+
   // Last: once let go nothing is written again till the page loads anew.
   test("let go with the login, from the database and from localStorage", async () => {
     reset();
@@ -313,6 +340,7 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     forgetFirst();
     await Promise.resolve();
     expect(kept).toBeUndefined();
+    expect(keptArchived).toBeUndefined();
     expect(localStorage.getItem("ir-first")).toBeNull();
     setCarried("faces", { s1: "w" });
     flushFirst();
