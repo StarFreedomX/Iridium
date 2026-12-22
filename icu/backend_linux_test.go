@@ -7,6 +7,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"os/exec"
 	"strings"
@@ -249,7 +250,32 @@ func TestFindARGB32Visual(t *testing.T) {
 	}
 }
 
-// Holding the pointer shows its covered window; letting go shows what was there.
+// shot keeps the screen as a PNG at the path in env, for a person to look at.
+func shot(t *testing.T, c *xgb.Conn, env string) {
+	path := os.Getenv(env)
+	if path == "" {
+		return
+	}
+	sc := x.Setup(c).DefaultScreen(c)
+	r, err := x.GetImage(c, x.ImageFormatZPixmap, x.Drawable(sc.Root), 0, 0, sc.WidthInPixels, sc.HeightInPixels, ^uint32(0)).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, int(sc.WidthInPixels), int(sc.HeightInPixels)))
+	for i := 0; i+3 < len(r.Data); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = r.Data[i+2], r.Data[i+1], r.Data[i], 255
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Pointing at the pointer shows a patch of its covered window; holding it shows the window; letting go shows what was there.
 func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	if _, err := exec.LookPath("xfwm4"); err != nil {
 		t.Skip("xfwm4 not installed")
@@ -330,6 +356,24 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	}
 	in.Done()
 	until("pointer taking the mouse", func() bool { return under() == b.overlay.win })
+
+	// The mouse on it shows a patch around the tip, thinning out to nothing.
+	until("patch of the covered window", func() bool { return pixel(250, 230) == green })
+	shot(t, c, "ICU_SHOT_PATCH")
+	for px, last := 250, uint32(0); px < 440; px += 10 {
+		r := pixel(px, 220) >> 16
+		if r+3 < last || r > last+40 {
+			t.Fatalf("red goes from %d to %d at x=%d: an edge", last, r, px)
+		}
+		last = r
+	}
+	if pixel(440, 220) != red || pixel(550, 450) != red {
+		t.Fatal("the patch reaches past its radius")
+	}
+	fake(x.MotionNotify, 0, 700, 550)
+	until("screen without the patch", func() bool { return pixel(250, 230) == red })
+	fake(x.MotionNotify, 0, 256, 260)
+	until("pointer taking the mouse again", func() bool { return under() == b.overlay.win })
 
 	fake(x.ButtonPress, 1, 0, 0)
 	until("picture of the covered window", func() bool { return pixel(400, 300) == green })

@@ -29,7 +29,7 @@ func RunPointer() {}
 
 // ownWindow reports whether id is one of the pointer's own windows.
 func (b *xDesktop) ownWindow(id x.Window) bool {
-	return id == b.marker || b.overlay != nil && (id == b.overlay.win || id == b.overlay.peek)
+	return id == b.marker || b.overlay != nil && (b.overlay.own(id))
 }
 
 // act keeps the pointer's window out of the mouse's way until the returned
@@ -129,8 +129,8 @@ type xPointerMove struct {
 }
 
 // xPointer is the pointer on a composited screen: an ARGB window of its own
-// connection, and the picture shown while the person holds it down
-// (pointer_peek.go).
+// connection, and the pictures shown while the person points at it or holds it
+// down (pointer_peek.go).
 type xPointer struct {
 	mu      sync.Mutex
 	c       *xgb.Conn
@@ -148,16 +148,34 @@ type xPointer struct {
 	stop    chan struct{}
 	done    chan struct{}
 
-	peek     x.Window // 0: no way to draw it
-	peekPix  x.Pixmap
-	peekPic  render.Picture
-	peekAt   image.Rectangle
-	peekOn   bool
+	peek     xPeek // the screen; no window: no way to draw it
+	patch    xPeek // around the tip
+	soft     xSoft
 	screens  []image.Rectangle
 	formats  map[x.Visualid]render.Pictformat
 	rootPmap x.Atom
 	winType  x.Atom
 	typeDock x.Atom
+}
+
+// xPeek is a window with a picture of an area of the screen.
+type xPeek struct {
+	win x.Window
+	pix x.Pixmap
+	pic render.Picture
+	at  image.Rectangle
+	on  bool
+}
+
+// xSoft is the patch as its window shows it: its picture thinned out by the mask.
+type xSoft struct {
+	pix       x.Pixmap
+	pic, mask render.Picture
+	opacity   fader
+}
+
+func (p *xPointer) own(id x.Window) bool {
+	return id == p.win || id != 0 && (id == p.peek.win || id == p.patch.win)
 }
 
 const xPointerPx = int(pointerSizePt)
@@ -181,7 +199,7 @@ func openXPointer(env map[string]string, vis x.VisualInfo, screens []image.Recta
 		c.Close() // and with it all it made
 		return nil
 	}
-	p.openPeek()
+	p.openPeek(vis)
 	go p.loop()
 	return p
 }
@@ -214,8 +232,8 @@ func (p *xPointer) open(vis x.VisualInfo) bool {
 	return x.ChangeWindowAttributesChecked(p.c, p.win, x.CwBackPixmap, []uint32{uint32(p.pix)}).Check() == nil
 }
 
-// openPeek makes the window for the held pointer's picture. It never takes the mouse.
-func (p *xPointer) openPeek() {
+// openPeek makes the windows for the pictures. They never take the mouse.
+func (p *xPointer) openPeek(argb x.VisualInfo) {
 	if render.Init(p.c) != nil {
 		return
 	}
@@ -244,15 +262,67 @@ func (p *xPointer) openPeek() {
 		}
 		*a = r.Atom
 	}
-	win, err := x.NewWindowId(p.c)
-	if err != nil || x.CreateWindowChecked(p.c, p.screen.RootDepth, win, p.root, 0, 0, 1, 1, 0, x.WindowClassInputOutput, p.screen.RootVisual, x.CwBackPixel|x.CwOverrideRedirect, []uint32{0, 1}).Check() != nil {
+	patch := p.pictureWindow(32, argb.VisualId, 2*xPatchR)
+	if patch == 0 || !p.openSoft(patch, p.formats[argb.VisualId]) {
 		return
+	}
+	p.patch.win = patch
+	p.peek.win = p.pictureWindow(p.screen.RootDepth, p.screen.RootVisual, 1)
+}
+
+const xPatchR = int(patchRadiusPt)
+
+func (p *xPointer) pictureWindow(depth byte, vis x.Visualid, side int) x.Window {
+	win, err := x.NewWindowId(p.c)
+	if err != nil {
+		return 0
+	}
+	mask, vals := uint32(x.CwBackPixel|x.CwBorderPixel|x.CwOverrideRedirect), []uint32{0, 0, 1}
+	if depth == 32 {
+		mask, vals = mask|x.CwColormap, append(vals, uint32(p.cmap))
+	}
+	if x.CreateWindowChecked(p.c, depth, win, p.root, 0, 0, uint16(side), uint16(side), 0, x.WindowClassInputOutput, vis, mask, vals).Check() != nil {
+		return 0
 	}
 	if shape.RectanglesChecked(p.c, shape.SoSet, shape.SkInput, x.ClipOrderingUnsorted, win, 0, 0, nil).Check() != nil {
 		x.DestroyWindow(p.c, win)
-		return
+		return 0
 	}
-	p.peek = win
+	return win
+}
+
+// openSoft makes what the patch's window shows and the mask that thins it out.
+func (p *xPointer) openSoft(win x.Window, format render.Pictformat) bool {
+	const n = 2 * xPatchR
+	picture := func() (x.Pixmap, render.Picture) {
+		pix, err := x.NewPixmapId(p.c)
+		if err != nil || x.CreatePixmapChecked(p.c, 32, pix, x.Drawable(win), uint16(n), uint16(n)).Check() != nil {
+			return 0, 0
+		}
+		pic, err := render.NewPictureId(p.c)
+		if err != nil || render.CreatePictureChecked(p.c, pic, x.Drawable(pix), format, 0, nil).Check() != nil {
+			return 0, 0
+		}
+		return pix, pic
+	}
+	var mask x.Pixmap
+	p.soft.pix, p.soft.pic = picture()
+	mask, p.soft.mask = picture()
+	if p.soft.pix == 0 || mask == 0 {
+		return false
+	}
+	px := make([]byte, n*n*4)
+	for i, a := range patchMask(n).Pix {
+		px[4*i+3] = a
+	}
+	const rows = 32 // a request holds 256 KB
+	for y := 0; y < n; y += rows {
+		h := min(rows, n-y)
+		if x.PutImageChecked(p.c, x.ImageFormatZPixmap, x.Drawable(mask), p.gc, uint16(n), uint16(h), 0, int16(y), 0, 32, px[y*n*4:(y+h)*n*4]).Check() != nil {
+			return false
+		}
+	}
+	return x.ChangeWindowAttributesChecked(p.c, win, x.CwBackPixmap, []uint32{uint32(p.soft.pix)}).Check() == nil
 }
 
 func (p *xPointer) send(rx, ry int16, pressed bool, target x.Window) {
@@ -291,8 +361,10 @@ func (p *xPointer) hideForCapture() (restore func()) {
 	p.capHide = true
 	if p.mapped {
 		x.UnmapWindow(p.c, p.win)
-		if p.peekOn {
-			x.UnmapWindow(p.c, p.peek)
+		for _, k := range []xPeek{p.patch, p.peek} {
+			if k.on {
+				x.UnmapWindow(p.c, k.win)
+			}
 		}
 		p.sync()
 	}
@@ -301,8 +373,10 @@ func (p *xPointer) hideForCapture() (restore func()) {
 		defer p.mu.Unlock()
 		p.capHide = false
 		if p.mapped {
-			if p.peekOn {
-				x.MapWindow(p.c, p.peek)
+			for _, k := range []xPeek{p.patch, p.peek} {
+				if k.on {
+					x.MapWindow(p.c, k.win)
+				}
 			}
 			x.MapWindow(p.c, p.win)
 			p.sync()
@@ -343,7 +417,7 @@ func (p *xPointer) layers(target x.Window) (out []xLayer, at int) {
 		top = t.Parent
 	}
 	for _, w := range tree.Children {
-		if w == p.win || w == p.peek {
+		if p.own(w) {
 			continue
 		}
 		a, ae := x.GetWindowAttributes(p.c, w).Reply()
@@ -382,58 +456,108 @@ func (p *xPointer) covered(target x.Window) bool {
 // show draws the screen at pt as it would look with nothing above target but
 // the panels, and brings it up the first time.
 func (p *xPointer) show(target x.Window, pt image.Point) bool {
-	all, at := p.layers(target)
-	if p.peek == 0 || at < 0 {
-		return p.peekOn
-	}
 	area := image.Rect(0, 0, int(p.screen.WidthInPixels), int(p.screen.HeightInPixels))
 	for _, s := range p.screens {
 		if pt.In(s) {
 			area = s
 		}
 	}
-	fresh := area != p.peekAt
-	if fresh && !p.sizePeek(area) {
-		return p.peekOn
+	k := &p.peek
+	if k.win == 0 {
+		return false
 	}
-	full := x.Rectangle{Width: uint16(area.Dx()), Height: uint16(area.Dy())}
-	render.FillRectangles(p.c, render.PictOpSrc, p.peekPic, render.Color{Alpha: 0xffff}, []x.Rectangle{full})
+	if area != k.at {
+		if !p.sizePeek(k, area) {
+			return k.on
+		}
+		x.ConfigureWindow(p.c, k.win, x.ConfigWindowWidth|x.ConfigWindowHeight, []uint32{uint32(area.Dx()), uint32(area.Dy())})
+		x.ChangeWindowAttributes(p.c, k.win, x.CwBackPixmap, []uint32{uint32(k.pix)})
+	}
+	if !p.draw(k, target) {
+		return k.on
+	}
+	x.ClearArea(p.c, false, k.win, 0, 0, 0, 0)
+	p.raise(k)
+	p.sync()
+	return true
+}
+
+// showPatch draws the same around tip.
+func (p *xPointer) showPatch(target x.Window, tip image.Point) bool {
+	k := &p.patch
+	if k.win == 0 {
+		return false
+	}
+	r := image.Pt(xPatchR, xPatchR)
+	if area := (image.Rectangle{Min: tip.Sub(r), Max: tip.Add(r)}); area != k.at {
+		p.hidePatch()
+		if !p.sizePeek(k, area) {
+			return false
+		}
+	}
+	return p.draw(k, target)
+}
+
+// fadePatch puts the patch's last picture on screen at the given opacity.
+func (p *xPointer) fadePatch(opacity float64) {
+	n := uint16(2 * xPatchR)
+	render.Composite(p.c, render.PictOpSrc, p.patch.pic, p.soft.mask, p.soft.pic, 0, 0, 0, 0, 0, 0, n, n)
+	if opacity < 1 {
+		render.FillRectangles(p.c, render.PictOpInReverse, p.soft.pic, render.Color{Alpha: uint16(opacity * 0xffff)}, []x.Rectangle{{Width: n, Height: n}})
+	}
+	x.ClearArea(p.c, false, p.patch.win, 0, 0, 0, 0)
+	p.raise(&p.patch)
+}
+
+func (p *xPointer) hidePatch() {
+	p.hidePeek(&p.patch)
+	p.soft.opacity.v = 0
+}
+
+// raise brings k up, right under the pointer.
+func (p *xPointer) raise(k *xPeek) {
+	if k.on {
+		return
+	}
+	k.on = true
+	for _, w := range []x.Window{k.win, p.win} {
+		x.ConfigureWindow(p.c, w, x.ConfigWindowStackMode, []uint32{x.StackModeAbove})
+	}
+	if !p.capHide {
+		x.MapWindow(p.c, k.win)
+	}
+}
+
+// draw makes k's picture of its area; false when target is not in it.
+func (p *xPointer) draw(k *xPeek, target x.Window) bool {
+	all, at := p.layers(target)
+	if at < 0 {
+		return false
+	}
+	full := x.Rectangle{Width: uint16(k.at.Dx()), Height: uint16(k.at.Dy())}
+	render.FillRectangles(p.c, render.PictOpSrc, k.pic, render.Color{Alpha: 0xffff}, []x.Rectangle{full})
 	if r, err := x.GetProperty(p.c, false, p.root, p.rootPmap, x.AtomPixmap, 0, 1).Reply(); err == nil && len(r.Value) == 4 {
-		p.paste(x.Pixmap(xgb.Get32(r.Value)), p.screen.RootVisual, image.Rect(0, 0, int(p.screen.WidthInPixels), int(p.screen.HeightInPixels)))
+		p.paste(k, x.Pixmap(xgb.Get32(r.Value)), p.screen.RootVisual, image.Rect(0, 0, int(p.screen.WidthInPixels), int(p.screen.HeightInPixels)))
 	}
 	drawn := false
 	for i, l := range all {
-		if i > at && !l.dock || !l.area.Overlaps(area) {
+		if i > at && !l.dock || !l.area.Overlaps(k.at) {
 			continue
 		}
 		pix, err := x.NewPixmapId(p.c)
 		if err != nil || composite.NameWindowPixmapChecked(p.c, l.win, pix).Check() != nil {
 			continue
 		}
-		ok := p.paste(pix, l.vis, l.area)
+		ok := p.paste(k, pix, l.vis, l.area)
 		drawn = drawn || ok && i == at
 		x.FreePixmap(p.c, pix)
 	}
-	if !drawn {
-		return p.peekOn
-	}
-	x.ClearArea(p.c, false, p.peek, 0, 0, 0, 0)
-	if !p.peekOn {
-		p.peekOn = true
-		for _, w := range []x.Window{p.peek, p.win} {
-			x.ConfigureWindow(p.c, w, x.ConfigWindowStackMode, []uint32{x.StackModeAbove})
-		}
-		if !p.capHide {
-			x.MapWindow(p.c, p.peek)
-		}
-	}
-	p.sync()
-	return true
+	return drawn
 }
 
-// sizePeek gives the picture its place and the pixmap it is drawn in.
-func (p *xPointer) sizePeek(area image.Rectangle) bool {
-	p.freePeek()
+// sizePeek gives k its place and the pixmap its picture is drawn in.
+func (p *xPointer) sizePeek(k *xPeek, area image.Rectangle) bool {
+	p.freePeek(k)
 	pix, err := x.NewPixmapId(p.c)
 	if err != nil || x.CreatePixmapChecked(p.c, p.screen.RootDepth, pix, x.Drawable(p.root), uint16(area.Dx()), uint16(area.Dy())).Check() != nil {
 		return false
@@ -443,39 +567,37 @@ func (p *xPointer) sizePeek(area image.Rectangle) bool {
 		x.FreePixmap(p.c, pix)
 		return false
 	}
-	p.peekPix, p.peekPic, p.peekAt = pix, pic, area
-	x.ConfigureWindow(p.c, p.peek, x.ConfigWindowX|x.ConfigWindowY|x.ConfigWindowWidth|x.ConfigWindowHeight,
-		[]uint32{uint32(int32(area.Min.X)), uint32(int32(area.Min.Y)), uint32(area.Dx()), uint32(area.Dy())})
-	x.ChangeWindowAttributes(p.c, p.peek, x.CwBackPixmap, []uint32{uint32(pix)})
+	k.pix, k.pic, k.at = pix, pic, area
+	x.ConfigureWindow(p.c, k.win, x.ConfigWindowX|x.ConfigWindowY, []uint32{uint32(int32(area.Min.X)), uint32(int32(area.Min.Y))})
 	return true
 }
 
-func (p *xPointer) freePeek() {
-	if p.peekPix != 0 {
-		render.FreePicture(p.c, p.peekPic)
-		x.FreePixmap(p.c, p.peekPix)
-		p.peekPix, p.peekPic, p.peekAt = 0, 0, image.Rectangle{}
+func (p *xPointer) freePeek(k *xPeek) {
+	if k.pix != 0 {
+		render.FreePicture(p.c, k.pic)
+		x.FreePixmap(p.c, k.pix)
+		k.pix, k.pic, k.at = 0, 0, image.Rectangle{}
 	}
 }
 
-// paste draws a pixmap of the given visual, which lies at area on the root, into the picture.
-func (p *xPointer) paste(pix x.Pixmap, vis x.Visualid, area image.Rectangle) bool {
+// paste draws a pixmap of the given visual, which lies at area on the root, into k's picture.
+func (p *xPointer) paste(k *xPeek, pix x.Pixmap, vis x.Visualid, area image.Rectangle) bool {
 	pic, err := render.NewPictureId(p.c)
 	if err != nil || p.formats[vis] == 0 || render.CreatePictureChecked(p.c, pic, x.Drawable(pix), p.formats[vis], 0, nil).Check() != nil {
 		return false
 	}
-	at := area.Min.Sub(p.peekAt.Min)
-	err = render.CompositeChecked(p.c, render.PictOpOver, pic, 0, p.peekPic, 0, 0, 0, 0, int16(at.X), int16(at.Y), uint16(area.Dx()), uint16(area.Dy())).Check()
+	at := area.Min.Sub(k.at.Min)
+	err = render.CompositeChecked(p.c, render.PictOpOver, pic, 0, k.pic, 0, 0, 0, 0, int16(at.X), int16(at.Y), uint16(area.Dx()), uint16(area.Dy())).Check()
 	render.FreePicture(p.c, pic)
 	return err == nil
 }
 
-func (p *xPointer) hidePeek() {
-	if p.peekOn {
-		x.UnmapWindow(p.c, p.peek)
-		p.peekOn = false
+func (p *xPointer) hidePeek(k *xPeek) {
+	if k.on {
+		x.UnmapWindow(p.c, k.win)
+		k.on = false
 	}
-	p.freePeek()
+	p.freePeek(k)
 }
 
 func (p *xPointer) loop() {
@@ -487,7 +609,7 @@ func (p *xPointer) loop() {
 		target       x.Window
 		down         bool
 		downAt, last time.Time
-		drawnAt      time.Time // the held picture
+		drawnAt      time.Time // the picture shown
 		covered      bool      // the pointed-at pointer's window is, as of checked
 		checked      time.Time
 		held         bool
@@ -524,7 +646,7 @@ func (p *xPointer) loop() {
 			last = now
 			if m.Mask&x.ButtonMask1 == 0 {
 				held = false
-				p.hidePeek()
+				p.hidePeek(&p.peek)
 			} else if now.Sub(drawnAt) >= peekRefresh {
 				p.show(target, at)
 				drawnAt = now
@@ -535,14 +657,28 @@ func (p *xPointer) loop() {
 			if !over {
 				covered, checked = false, time.Time{}
 			} else if now.Sub(checked) >= peekRecheck {
-				covered, checked = p.peek != 0 && p.covered(target), now
+				covered, checked = p.peek.win != 0 && p.covered(target), now
 			}
 			p.takeMouse(over && covered)
+			on, fresh := over && covered, false
+			if on {
+				last = now
+				if !p.patch.on || now.Sub(drawnAt) >= peekRefresh {
+					on = p.showPatch(target, at)
+					drawnAt, fresh = now, on
+				}
+			}
+			if was := p.soft.opacity.v; p.soft.opacity.step(on, now) == 0 {
+				p.hidePatch()
+			} else if fresh || p.soft.opacity.v != was {
+				p.fadePatch(p.soft.opacity.v)
+			}
 		}
 		age := now.Sub(last)
 		switch {
 		case age >= pointerStay+pointerFade:
 			p.takeMouse(false)
+			p.hidePatch()
 			x.UnmapWindow(p.c, p.win)
 			p.mapped = false
 		case age > pointerStay:

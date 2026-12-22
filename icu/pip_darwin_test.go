@@ -198,7 +198,12 @@ func TestBuildPointerPanelsOffscreen(t *testing.T) {
 			failMsg = "buildPeek failed"
 			return
 		}
-		for _, p := range []objc.ID{panel, peek.panel} {
+		patch := buildPatch(cg)
+		if patch == nil || objc.Send[objc.ID](patch.layer, sel("mask")) == 0 {
+			failMsg = "buildPatch failed"
+			return
+		}
+		for _, p := range []objc.ID{panel, peek.panel, patch.panel} {
 			defer func() {
 				p.Send(sel("close"))
 				p.Send(sel("release"))
