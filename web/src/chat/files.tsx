@@ -247,9 +247,7 @@ export function Zoom({ full, name, children }: { full: string; name: string; chi
   return (
     <LonePicture open={open} setOpen={change} full={full} name={name}>
       <Copyable copy={{ image: full }} className="contents">
-        <Tip label={t("msg.openImage")}>
-          <Dialog.Trigger render={children} />
-        </Tip>
+        <Dialog.Trigger render={children} />
       </Copyable>
     </LonePicture>
   );
