@@ -86,6 +86,22 @@ func spliceUTF16Range(cur string, loc, length int64, insert string) (next string
 	return string(utf16.Decode(out)), loc + int64(len(insUnits)), true
 }
 
+// nextFieldText is the whole text of a field once insert is typed into it, and
+// where the caret goes (-1 when left to the app). known says the selection
+// [loc, loc+length) was read from the field; without it the text goes at the
+// end, or replaces everything after a select-all.
+func nextFieldText(cur string, loc, length int64, known, all bool, insert string) (next string, caret int64) {
+	if all {
+		return insert, -1
+	}
+	if known {
+		if next, caret, ok := spliceUTF16Range(cur, loc, length, insert); ok {
+			return next, caret
+		}
+	}
+	return cur + insert, -1
+}
+
 type darwinANSIKey struct {
 	vk    uint16
 	shift bool

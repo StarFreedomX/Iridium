@@ -152,7 +152,7 @@ func TestBackgroundContextMenuSkipsModalAXShowMenu(t *testing.T) {
 	}
 }
 
-func TestBuildPointerPeepholeOffscreen(t *testing.T) {
+func TestBuildPointerPanelsOffscreen(t *testing.T) {
 	var skipMsg, failMsg string
 	runOnDarwinMain(func() {
 		if _, err := loadVDispAPI(); err != nil {
@@ -183,41 +183,51 @@ func TestBuildPointerPeepholeOffscreen(t *testing.T) {
 		defer arrow.Send(sel("release"))
 		arrow.Send(sel("setSize:"), cgSize{W: pointerSizePt, H: pointerSizePt})
 
-		ui, ok := buildPointerPanel(arrow)
-		if !ok || ui.panel == 0 || ui.holeView == 0 || ui.holeLayer == 0 || ui.arrowView == 0 {
+		panel, arrowView := buildPointerPanel(arrow)
+		if panel == 0 || arrowView == 0 {
 			failMsg = "buildPointerPanel failed"
 			return
 		}
-		defer func() {
-			ui.panel.Send(sel("close"))
-			ui.panel.Send(sel("release"))
-		}()
-
-		if objc.Send[bool](ui.panel, sel("canBecomeKeyWindow")) || objc.Send[bool](ui.panel, sel("canBecomeMainWindow")) {
-			failMsg = "pointer peephole panel must never become key or main window"
+		cg, err := loadCG()
+		if err != nil {
+			failMsg = err.Error()
 			return
 		}
-		if !objc.Send[bool](ui.panel, sel("ignoresMouseEvents")) {
-			failMsg = "pointer peephole panel must be 100% mouse-event click-through"
+		peek := buildPeek(cg)
+		if peek == nil || peek.layer == 0 {
+			failMsg = "buildPeek failed"
 			return
 		}
-		if objc.Send[uint64](ui.panel, sel("sharingType")) != 0 {
-			failMsg = "pointer peephole panel must use NSWindowSharingNone (0) to stay invisible to icu screenshots"
+		for _, p := range []objc.ID{panel, peek.panel} {
+			defer func() {
+				p.Send(sel("close"))
+				p.Send(sel("release"))
+			}()
+			if objc.Send[bool](p, sel("canBecomeKeyWindow")) || objc.Send[bool](p, sel("canBecomeMainWindow")) {
+				failMsg = "a panel must never become key or main window"
+				return
+			}
+			if !objc.Send[bool](p, sel("ignoresMouseEvents")) {
+				failMsg = "a panel must start out letting the mouse through"
+				return
+			}
+			if objc.Send[uint64](p, sel("sharingType")) != 0 {
+				failMsg = "a panel must stay out of icu's screenshots (NSWindowSharingNone)"
+				return
+			}
+		}
+		if lvl := objc.Send[int64](peek.panel, sel("level")); lvl >= 20 || lvl <= 8 {
+			failMsg = fmt.Sprintf("the held-pointer picture at level %d, want above the apps and below the Dock and the menu bar", lvl)
 			return
 		}
-		if !objc.Send[bool](ui.holeView, sel("isHidden")) {
-			failMsg = "peephole layer view must start hidden when mouse is not approaching"
-			return
-		}
-		afr := objc.Send[cgRect](ui.arrowView, sel("frame"))
-		tipX := afr.X + pointerHotX
-		tipY := afr.Y + (pointerSizePt - pointerHotY)
-		if math.Abs(tipX-peepholeCanvasHalfPt) > 0.05 || math.Abs(tipY-peepholeCanvasHalfPt) > 0.05 {
-			failMsg = fmt.Sprintf("pointer tip (%.2f, %.2f) not centered on peephole origin (%.1f, %.1f)", tipX, tipY, peepholeCanvasHalfPt, peepholeCanvasHalfPt)
+		afr := objc.Send[cgRect](arrowView, sel("frame"))
+		tipX, tipY := afr.X+pointerHotX, afr.Y+(pointerSizePt-pointerHotY)
+		if math.Abs(tipX-pointerPadPt-pointerHotX) > 0.05 || math.Abs(tipY-pointerPadPt-pointerSizePt+pointerHotY) > 0.05 {
+			failMsg = fmt.Sprintf("pointer tip at (%.2f, %.2f) of its panel", tipX, tipY)
 			return
 		}
 		if after := frontPID(); before > 0 && after != before {
-			failMsg = "frontPID changed while constructing pointer peephole panel"
+			failMsg = "frontPID changed while constructing the pointer's panels"
 			return
 		}
 	})

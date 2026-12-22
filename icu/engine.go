@@ -667,9 +667,16 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 	}
 	defer in.Done()
 	pt := st.cursorFor(disp, win)
+	keeper, keeps := in.(SelectAllKeeper)
+	if keeps {
+		keeper.SetAllSelected(st.AllSelected)
+	}
 	method, err := send(in, pt)
 	if err != nil {
 		return StepResult{}, err
+	}
+	if keeps {
+		act.AllSelected = keeper.AllSelected()
 	}
 	if method == "" {
 		method = act.Op
@@ -1117,6 +1124,11 @@ func (e *Engine) commitFrame(
 		Limit:      e.opts.Limit,
 		MaxWidth:   e.opts.MaxWidth,
 		LastAction: act,
+	}
+	if act == nil || act.Op == "wait" || act.Op == "zoom" {
+		st.AllSelected = prev != nil && prev.AllSelected && prev.Window != nil && winCopy != nil && prev.Window.ID == winCopy.ID
+	} else {
+		st.AllSelected = act.AllSelected
 	}
 	if wb, ok := e.backend.(WindowBackend); ok {
 		if wins, err := wb.Windows(); err == nil {

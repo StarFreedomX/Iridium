@@ -117,6 +117,7 @@ type ActionRecord struct {
 	Retargeted    bool       `json:"retargeted,omitempty"`
 	RetargetDelta *Point     `json:"retarget_delta,omitempty"`
 	RetargetScore float64    `json:"retarget_score,omitempty"`
+	AllSelected   bool       `json:"all_selected,omitempty"` // a select-all whose selection could not be read back
 }
 
 // Window describes one application window for background targeting.
@@ -157,6 +158,7 @@ type FrameState struct {
 	Cursor      *Point        `json:"cursor,omitempty"`
 	CursorScr   *FloatPoint   `json:"virtual_cursor,omitempty"`
 	LastAction  *ActionRecord `json:"last_action,omitempty"`
+	AllSelected bool          `json:"all_selected,omitempty"` // ActionRecord.AllSelected, kept until the next input
 	PrevThumb   []byte        `json:"prev_thumb,omitempty"`
 	PrevThumbW  int           `json:"prev_thumb_w,omitempty"`
 	PrevThumbH  int           `json:"prev_thumb_h,omitempty"`
@@ -268,6 +270,14 @@ type DirectTyper interface {
 // on an accessibility text control without raising or relying on inactive menus.
 type DirectKeyer interface {
 	KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (method string, ok bool, err error)
+}
+
+// SelectAllKeeper is optionally implemented by inputs that act on a text control
+// which takes a select-all without telling its selection back (Gecko in the
+// background). The session hands the select-all on to its next keyboard action.
+type SelectAllKeeper interface {
+	SetAllSelected(bool)
+	AllSelected() bool
 }
 
 // DirectScroller is optionally implemented by inputs that can scroll through

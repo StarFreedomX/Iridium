@@ -3,9 +3,10 @@
 package icu
 
 import (
-	"image"
+	"encoding/binary"
 	"math"
 	"runtime"
+	"slices"
 	"sync"
 	"time"
 	"unsafe"
@@ -14,19 +15,28 @@ import (
 )
 
 var (
-	procRegisterClassExW         = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW          = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW           = user32.NewProc("DefWindowProcW")
-	procUpdateLayeredWindow      = user32.NewProc("UpdateLayeredWindow")
-	procSetWindowPos             = user32.NewProc("SetWindowPos")
-	procShowWindow               = user32.NewProc("ShowWindow")
-	procPeekMessageW             = user32.NewProc("PeekMessageW")
-	procTranslateMessage         = user32.NewProc("TranslateMessage")
-	procDispatchMessageW         = user32.NewProc("DispatchMessageW")
-	procSetWindowDisplayAffinity = user32.NewProc("SetWindowDisplayAffinity")
-	procGetDpiForSystem          = user32.NewProc("GetDpiForSystem")
-	procGetCursorPos             = user32.NewProc("GetCursorPos")
-	procWindowFromPoint          = user32.NewProc("WindowFromPoint")
+	procRegisterClassExW           = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW            = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW             = user32.NewProc("DefWindowProcW")
+	procUpdateLayeredWindow        = user32.NewProc("UpdateLayeredWindow")
+	procSetLayeredWindowAttributes = user32.NewProc("SetLayeredWindowAttributes")
+	procSetWindowLongPtrW          = user32.NewProc("SetWindowLongPtrW")
+	procSetWindowPos               = user32.NewProc("SetWindowPos")
+	procShowWindow                 = user32.NewProc("ShowWindow")
+	procPeekMessageW               = user32.NewProc("PeekMessageW")
+	procTranslateMessage           = user32.NewProc("TranslateMessage")
+	procDispatchMessageW           = user32.NewProc("DispatchMessageW")
+	procSetWindowDisplayAffinity   = user32.NewProc("SetWindowDisplayAffinity")
+	procGetDpiForSystem            = user32.NewProc("GetDpiForSystem")
+	procGetCursorPos               = user32.NewProc("GetCursorPos")
+	procGetAsyncKeyState           = user32.NewProc("GetAsyncKeyState")
+	procSetCapture                 = user32.NewProc("SetCapture")
+	procReleaseCapture             = user32.NewProc("ReleaseCapture")
+
+	procDwmRegisterThumbnail         = dwmapi.NewProc("DwmRegisterThumbnail")
+	procDwmUnregisterThumbnail       = dwmapi.NewProc("DwmUnregisterThumbnail")
+	procDwmUpdateThumbnailProperties = dwmapi.NewProc("DwmUpdateThumbnailProperties")
+	procDwmQueryThumbnailSourceSize  = dwmapi.NewProc("DwmQueryThumbnailSourceSize")
 )
 
 // How long the pointer stays after its last move: through the pause while a
@@ -36,6 +46,17 @@ const (
 	pointerFade     = 250 * time.Millisecond
 	pointerPressMin = 140 * time.Millisecond
 	pointerPressed  = 0.82
+
+	wsExTransparent = 0x20
+	wsExLayered     = 0x80000
+	// LAYERED, TRANSPARENT, TOPMOST, TOOLWINDOW, NOACTIVATE
+	overlayExStyle = wsExLayered | wsExTransparent | 0x8 | wsExToolWindow | wsExNoActivate
+
+	gwHwndNext = 2
+	gwHwndPrev = 3
+
+	wmMouseActivate  = 0x0021
+	wmCaptureChanged = 0x0215
 )
 
 type pointerMove struct {
@@ -44,13 +65,20 @@ type pointerMove struct {
 	target  uintptr
 }
 
+// pointerWin is the pointer's window, shared by the actions that move it and
+// the thread that owns it.
 var pointerWin struct {
 	once  sync.Once
 	moves chan pointerMove
+
+	mu     sync.Mutex
+	hwnd   uintptr
+	acting int  // actions under way
+	takes  bool // the window takes the mouse
 }
 
-// showPointer moves the virtual pointer and tracks its bound target HWND so
-// moving the real cursor near it opens an X-Ray peephole. Never blocks.
+// showPointer moves the virtual pointer, which works in window target. It
+// never blocks an action.
 func showPointer(p FloatPoint, pressed bool, target uintptr) {
 	w := &pointerWin
 	w.once.Do(func() {
@@ -58,42 +86,213 @@ func showPointer(p FloatPoint, pressed bool, target uintptr) {
 		go runPointerWindow(w.moves)
 	})
 	select {
-	case w.moves <- pointerMove{p: p, pressed: pressed, target: target}:
+	case w.moves <- pointerMove{p, pressed, target}:
 	default:
 	}
 }
 
-func isWinTargetOccludedAt(target uintptr, px, py int32) bool {
-	if target == 0 {
-		return false
+// pointerActing keeps the pointer's window out of the mouse's way until the
+// returned func is called: UI Automation finds controls by what is on screen.
+func pointerActing() (done func()) {
+	w := &pointerWin
+	w.mu.Lock()
+	w.acting++
+	took := w.takes
+	w.takes = false
+	w.mu.Unlock()
+	if took {
+		// Not under mu: this waits for the window's thread, which may want it.
+		procSetWindowLongPtrW.Call(w.hwnd, gwlExStyle, overlayExStyle)
 	}
-	if v, _, _ := procIsWindowVisible.Call(target); v == 0 {
-		return false
-	}
-	if ic, _, _ := procIsIconic.Call(target); ic != 0 {
-		return false
-	}
-	var wr winRect
-	procGetWindowRect.Call(target, uintptr(unsafe.Pointer(&wr)))
-	if px < wr.Left || py < wr.Top || px >= wr.Right || py >= wr.Bottom {
-		return false
-	}
-	packedPt := uintptr(uint32(px)) | uintptr(uint32(py))<<32
-	hit, _, _ := procWindowFromPoint.Call(packedPt)
-	if hit == 0 {
-		return false
-	}
-	topRoot, _, _ := procGetAncestor.Call(hit, 2) // GA_ROOT
-	if topRoot == 0 {
-		topRoot = hit
-	}
-	return topRoot != target
+	return sync.OnceFunc(func() {
+		w.mu.Lock()
+		w.acting--
+		w.mu.Unlock()
+	})
 }
 
-// runPointerWindow owns one click-through layered window above every other
-// window: it takes no click, no focus, no taskbar button, stays out of
-// screenshots via WDA_EXCLUDEFROMCAPTURE, and expands a radially feathered
-// peephole revealing an occluded target HWND when the real cursor approaches.
+// pointerTakesMouse is for the window's own thread.
+func pointerTakesMouse(take bool) {
+	w := &pointerWin
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	take = take && w.acting == 0
+	if w.hwnd == 0 || take == w.takes {
+		return
+	}
+	w.takes = take
+	ex := uintptr(overlayExStyle)
+	if take {
+		ex &^= wsExTransparent
+	}
+	procSetWindowLongPtrW.Call(w.hwnd, gwlExStyle, ex)
+}
+
+func newOverlayWindow(class *uint16, w, h int) uintptr {
+	hwnd, _, _ := procCreateWindowExW.Call(overlayExStyle, uintptr(unsafe.Pointer(class)), 0, 0x80000000, 0, 0, uintptr(w), uintptr(h), 0, 0, 0, 0)
+	if hwnd != 0 {
+		procSetWindowDisplayAffinity.Call(hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
+	}
+	return hwnd
+}
+
+func raiseOverlay(hwnd uintptr) {
+	procSetWindowPos.Call(hwnd, ^uintptr(0), 0, 0, 0, 0, 0x0001|0x0002|0x0010|0x0040) // HWND_TOPMOST; NOSIZE, NOMOVE, NOACTIVATE, SHOWWINDOW
+}
+
+// onScreen is the visible bounds of a top-level window that draws something.
+func onScreen(h uintptr) (winRect, bool) {
+	if v, _, _ := procIsWindowVisible.Call(h); v == 0 {
+		return winRect{}, false
+	}
+	if v, _, _ := procIsIconic.Call(h); v != 0 {
+		return winRect{}, false
+	}
+	var cloaked uint32
+	procDwmGetWindowAttribute.Call(h, dwmCloaked, uintptr(unsafe.Pointer(&cloaked)), 4)
+	r, ok := frame(windows.HWND(h))
+	return r, ok && cloaked == 0 && r.w() > 0 && r.h() > 0
+}
+
+func (r winRect) overlaps(o winRect) bool {
+	return r.Left < o.Right && o.Left < r.Right && r.Top < o.Bottom && o.Top < r.Bottom
+}
+
+// winCovered reports whether any window lies over part of target. The
+// taskbar and overlays that let the mouse through do not count.
+func winCovered(target uintptr) bool {
+	r, ok := onScreen(target)
+	if !ok {
+		return false
+	}
+	h := target
+	for range 500 {
+		if h, _, _ = procGetWindow.Call(h, gwHwndPrev); h == 0 {
+			return false
+		}
+		o, ok := onScreen(h)
+		if !ok || !o.overlaps(r) || o.w() < 24 || o.h() < 24 {
+			continue
+		}
+		if ex, _, _ := procGetWindowLongPtrW.Call(h, gwlExStyle); ex&wsExTransparent != 0 {
+			continue
+		}
+		switch winClassName(windows.HWND(h)) {
+		case winPointerClsName, "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
+			continue
+		}
+		return true
+	}
+	return false
+}
+
+// winPeek is what is shown while the pointer is held down: the monitor's work
+// area from the pointer's window down to the desktop, as thumbnails the
+// desktop's compositor keeps live.
+type winPeek struct {
+	hwnd   uintptr
+	shown  bool
+	area   winRect
+	stack  []thumbWindow
+	thumbs []uintptr
+	at     time.Time
+}
+
+type thumbWindow struct {
+	hwnd uintptr
+	rect winRect
+}
+
+// below lists the windows on area from target down, the lowest first.
+func (p *winPeek) below(target uintptr) (area winRect, out []thumbWindow) {
+	mon, _, _ := procMonitorFromWindow.Call(target, monitorNearest)
+	mi := monitorInfo{Size: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if r, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); r == 0 {
+		return winRect{}, nil
+	}
+	if _, ok := onScreen(target); !ok {
+		return winRect{}, nil
+	}
+	for h, n := target, 0; h != 0 && n < 500; n++ {
+		if r, ok := onScreen(h); ok && r.overlaps(mi.Work) {
+			out = append([]thumbWindow{{h, r}}, out...)
+		}
+		h, _, _ = procGetWindow.Call(h, gwHwndNext)
+	}
+	return mi.Work, out
+}
+
+func (p *winPeek) show(target uintptr) bool {
+	if p.shown && time.Since(p.at) < peekRecheck {
+		return true
+	}
+	p.at = time.Now()
+	area, stack := p.below(target)
+	if len(stack) == 0 {
+		return p.shown
+	}
+	if p.shown && area == p.area && slices.Equal(stack, p.stack) {
+		return true
+	}
+	old := p.thumbs
+	p.thumbs = nil
+	ok := false
+	for _, w := range stack {
+		var t uintptr
+		if hr, _, _ := procDwmRegisterThumbnail.Call(p.hwnd, w.hwnd, uintptr(unsafe.Pointer(&t))); hr != 0 {
+			continue
+		}
+		p.thumbs = append(p.thumbs, t)
+		// The picture is of the visible frame or, with a window that draws its
+		// own, of the whole window rectangle.
+		r := w.rect
+		var size [2]int32
+		procDwmQueryThumbnailSourceSize.Call(t, uintptr(unsafe.Pointer(&size)))
+		var full winRect
+		procGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&full)))
+		if size != [2]int32{r.w(), r.h()} && size == [2]int32{full.w(), full.h()} {
+			r = full
+		}
+		props := thumbnailProps(winRect{r.Left - area.Left, r.Top - area.Top, r.Right - area.Left, r.Bottom - area.Top})
+		hr, _, _ := procDwmUpdateThumbnailProperties.Call(t, uintptr(unsafe.Pointer(&props)))
+		ok = hr == 0 && w.hwnd == target
+	}
+	for _, t := range old {
+		procDwmUnregisterThumbnail.Call(t)
+	}
+	if !ok {
+		p.hide()
+		return false
+	}
+	p.area, p.stack = area, stack
+	procSetWindowPos.Call(p.hwnd, ^uintptr(0), uintptr(area.Left), uintptr(area.Top), uintptr(area.w()), uintptr(area.h()), 0x0010|0x0040) // HWND_TOPMOST; NOACTIVATE, SHOWWINDOW
+	p.shown = true
+	return true
+}
+
+func (p *winPeek) hide() {
+	procShowWindow.Call(p.hwnd, 0)
+	for _, t := range p.thumbs {
+		procDwmUnregisterThumbnail.Call(t)
+	}
+	p.thumbs, p.stack, p.shown = nil, nil, false
+}
+
+// thumbnailProps is a DWM_THUMBNAIL_PROPERTIES, a packed struct, placing an
+// opaque visible thumbnail at dst.
+func thumbnailProps(dst winRect) (b [45]byte) {
+	binary.LittleEndian.PutUint32(b[0:], 0x1|0x4|0x8) // RECTDESTINATION, OPACITY, VISIBLE
+	for i, v := range []int32{dst.Left, dst.Top, dst.Right, dst.Bottom} {
+		binary.LittleEndian.PutUint32(b[4+4*i:], uint32(v))
+	}
+	b[36] = 255
+	binary.LittleEndian.PutUint32(b[37:], 1)
+	return b
+}
+
+// runPointerWindow owns one layered window above every other window: it takes
+// no focus, no taskbar button, stays out of screenshots, and lets the mouse
+// through except for the person's own press on it (pointer_peek.go).
 func runPointerWindow(moves <-chan pointerMove) {
 	runtime.LockOSThread()
 	if procSetThreadDpiAwarenessContext.Find() == nil {
@@ -105,24 +304,25 @@ func runPointerWindow(moves <-chan pointerMove) {
 			scale = float64(d) / 96
 		}
 	}
-
-	canvasPx := max(64, int(math.Round(peepholeCanvasSizePt*scale)))
-	halfPx := canvasPx / 2
-	arrowPx := max(16, int(math.Round(pointerSizePt*scale)))
-	pressedPx := max(14, int(math.Round(float64(arrowPx)*pointerPressed)))
-	normalArt := renderPointerImage(arrowPx)
-	pressedArt := renderPointerImage(pressedPx)
-
-	bmi := bitmapInfo{Size: 40, Width: int32(canvasPx), Height: -int32(canvasPx), Planes: 1, BitCount: 32}
-	var bitsPtr unsafe.Pointer
-	canvasBmp, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bmi)), 0, uintptr(unsafe.Pointer(&bitsPtr)), 0, 0)
-	if canvasBmp == 0 || bitsPtr == nil {
+	n := int(math.Round(pointerSizePt * scale))
+	normal, pressed := pointerBitmap(n, 1), pointerBitmap(n, pointerPressed)
+	if normal == 0 || pressed == 0 {
 		return
 	}
-	dstBGRA := unsafe.Slice((*byte)(bitsPtr), canvasPx*canvasPx*4)
-	srcBGRA := make([]byte, canvasPx*canvasPx*4)
 
-	class, _ := windows.UTF16PtrFromString("IridiumICUPointer")
+	var (
+		hwnd   uintptr
+		target uintptr
+		held   bool
+		peek   winPeek
+	)
+	release := func() {
+		if held {
+			held = false
+			peek.hide()
+		}
+	}
+	class, _ := windows.UTF16PtrFromString(winPointerClsName)
 	wc := struct {
 		Size, Style                uint32
 		WndProc                    uintptr
@@ -131,117 +331,89 @@ func runPointerWindow(moves <-chan pointerMove) {
 		MenuName, ClassName        *uint16
 		IconSm                     uintptr
 	}{WndProc: windows.NewCallback(func(h, msg, w, l uintptr) uintptr {
+		if h == hwnd {
+			switch msg {
+			case wmMouseActivate:
+				return 3 // MA_NOACTIVATE
+			case wmLButtonDown:
+				if !held && peek.show(target) {
+					held = true
+					procSetCapture.Call(h)
+					raiseOverlay(h)
+				}
+				return 0
+			case wmLButtonUp:
+				release()
+				procReleaseCapture.Call()
+				return 0
+			case wmCaptureChanged:
+				release()
+				return 0
+			}
+		}
 		r, _, _ := procDefWindowProcW.Call(h, msg, w, l)
 		return r
 	}), ClassName: class}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
-	const ex = 0x00080000 | 0x00000020 | 0x00000008 | 0x00000080 | 0x08000000 // LAYERED, TRANSPARENT, TOPMOST, TOOLWINDOW, NOACTIVATE
-	hwnd, _, _ := procCreateWindowExW.Call(ex, uintptr(unsafe.Pointer(class)), 0, 0x80000000, 0, 0, uintptr(canvasPx), uintptr(canvasPx), 0, 0, 0, 0)
-	if hwnd == 0 {
+	peek.hwnd = newOverlayWindow(class, 64, 64)
+	hwnd = newOverlayWindow(class, n, n)
+	if hwnd == 0 || peek.hwnd == 0 {
 		return
 	}
-	procSetWindowDisplayAffinity.Call(hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
+	procSetLayeredWindowAttributes.Call(peek.hwnd, 0, 255, 2) // LWA_ALPHA
+	pointerWin.mu.Lock()
+	pointerWin.hwnd = hwnd
+	pointerWin.mu.Unlock()
 	screen, _, _ := procGetDC.Call(0)
 	mem, _, _ := procCreateCompatibleDC.Call(screen)
-
+	hotX, hotY := int32(math.Round(pointerHotX*scale)), int32(math.Round(pointerHotY*scale))
 	var (
-		at            [2]int32
-		curPx         [2]int32
-		curTarget     uintptr
+		at, tip       [2]int32
 		visible, down bool
-		occluded      bool
-		hasCrop       bool
-		dirtyHole     [4]int
-		dirtyArrow    [4]int
-		curRadiusPt   float64
-		shownRadiusPt float64
-		lastOccCheck  time.Time
-		lastCapAt     time.Time
 		downAt, last  time.Time
-		prevTick      = time.Now()
-		alpha         = byte(255)
+		covered       bool // the pointed-at pointer's window is, as of checked
+		checked       time.Time
 	)
-
+	alpha := byte(255)
 	paint := func() {
-		clearBGRABox(dstBGRA, canvasPx, dirtyHole[0], dirtyHole[1], dirtyHole[2], dirtyHole[3])
-		clearBGRABox(dstBGRA, canvasPx, dirtyArrow[0], dirtyArrow[1], dirtyArrow[2], dirtyArrow[3])
-		dirtyHole = [4]int{}
-
-		if curRadiusPt >= 1.0 && hasCrop {
-			c := float64(halfPx)
-			x0, y0, x1, y1 := compositePeepholeBGRA(dstBGRA, srcBGRA, canvasPx, c, c, curRadiusPt*scale, scale, 1.0)
-			dirtyHole = [4]int{x0, y0, x1, y1}
+		bmp := normal
+		if down || time.Since(downAt) < pointerPressMin {
+			bmp = pressed
 		}
-
-		isDown := down || time.Since(downAt) < pointerPressMin
-		art := normalArt
-		k := 1.0
-		if isDown {
-			art = pressedArt
-			k = pointerPressed
-		}
-		ox := halfPx - int(math.Round(pointerHotX*scale*k))
-		oy := halfPx - int(math.Round(pointerHotY*scale*k))
-		overlayRGBAOntoBGRA(dstBGRA, canvasPx, art, ox, oy, 1.0)
-		ab := art.Bounds()
-		dirtyArrow = [4]int{ox, oy, ox + ab.Dx(), oy + ab.Dy()}
-
-		old, _, _ := procSelectObject.Call(mem, canvasBmp)
-		size := [2]int32{int32(canvasPx), int32(canvasPx)}
+		old, _, _ := procSelectObject.Call(mem, bmp)
+		size := [2]int32{int32(n), int32(n)}
 		src := [2]int32{}
 		blend := uint32(0) | uint32(alpha)<<16 | 1<<24 // AC_SRC_OVER, alpha, AC_SRC_ALPHA
 		procUpdateLayeredWindow.Call(hwnd, screen, uintptr(unsafe.Pointer(&at)), uintptr(unsafe.Pointer(&size)), mem, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), 2)
 		procSelectObject.Call(mem, old)
-		shownRadiusPt = curRadiusPt
 	}
-
-	captureTargetCrop := func() bool {
-		if curTarget == 0 {
-			return false
-		}
-		img, vis, err := captureHWNDPrintWindow(windows.HWND(curTarget))
-		if err != nil || img == nil {
-			return false
-		}
-		rgbaToPremulBGRA(srcBGRA, canvasPx, img, int(vis.Left)-int(at[0]), int(vis.Top)-int(at[1]))
-		hasCrop = true
-		lastCapAt = time.Now()
-		return true
+	keyDown := func(vk uintptr) bool {
+		s, _, _ := procGetAsyncKeyState.Call(vk)
+		return s&0x8000 != 0
 	}
-
-	// Ensure image import is referenced cleanly alongside captureHWNDPrintWindow.
-	var _ *image.RGBA
-
 	var msg [48]byte
 	tick := time.NewTicker(16 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
 		case m := <-moves:
-			px, py := int32(math.Round(m.p.X)), int32(math.Round(m.p.Y))
-			if px != curPx[0] || py != curPx[1] || m.target != curTarget {
-				hasCrop = false
-				lastOccCheck = time.Time{}
+			tip = [2]int32{int32(math.Round(m.p.X)), int32(math.Round(m.p.Y))}
+			at = [2]int32{tip[0] - hotX, tip[1] - hotY}
+			if m.target != target {
+				covered, checked = false, time.Time{}
 			}
-			curPx = [2]int32{px, py}
-			curTarget = m.target
-			at = [2]int32{px - int32(halfPx), py - int32(halfPx)}
+			target = m.target
 			if m.pressed && !down {
 				downAt = time.Now()
 			}
 			down, alpha, last = m.pressed, 255, time.Now()
-			if curRadiusPt >= 1.0 {
-				captureTargetCrop()
-			}
 			paint()
 			if !visible {
-				procSetWindowPos.Call(hwnd, ^uintptr(0), 0, 0, 0, 0, 0x0001|0x0002|0x0010|0x0040) // HWND_TOPMOST; NOSIZE, NOMOVE, NOACTIVATE, SHOWWINDOW
+				raiseOverlay(hwnd)
 				visible = true
 			}
-		case now := <-tick.C:
-			dt := now.Sub(prevTick).Seconds()
-			prevTick = now
+		case <-tick.C:
 			for {
 				if r, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0, 1); r == 0 {
 					break
@@ -252,52 +424,69 @@ func runPointerWindow(moves <-chan pointerMove) {
 			if !visible {
 				continue
 			}
-
-			needPaint := false
-			if curTarget != 0 {
-				var cur [2]int32
-				if r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&cur[0]))); r != 0 {
-					distPt := math.Hypot(float64(cur[0]-curPx[0]), float64(cur[1]-curPx[1])) / scale
-					if distPt < peepholeOuterDistPt+24 || curRadiusPt > 0 {
-						if now.Sub(lastOccCheck) >= 150*time.Millisecond {
-							occluded = isWinTargetOccludedAt(curTarget, curPx[0], curPx[1])
-							lastOccCheck = now
-						}
-						targetR := peepholeTargetRadius(distPt, occluded)
-						curRadiusPt = peepholeStepRadius(curRadiusPt, targetR, dt)
-						if curRadiusPt >= 1.0 {
-							if !hasCrop || now.Sub(lastCapAt) >= 40*time.Millisecond {
-								if captureTargetCrop() {
-									needPaint = true
-								}
-							}
-							if math.Abs(curRadiusPt-shownRadiusPt) >= 0.25 {
-								needPaint = true
-							}
-						} else if shownRadiusPt > 0 {
-							hasCrop = false
-							needPaint = true
-						}
-					}
+			if held {
+				last = time.Now()
+				// The press can end without a message to this window (a secure desktop).
+				if !keyDown(1) && !keyDown(2) {
+					procReleaseCapture.Call()
+					release()
+				} else {
+					peek.show(target)
 				}
 			}
-
-			age := now.Sub(last)
+			if !held {
+				var c [2]int32
+				ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&c)))
+				over := ok != 0 && target != 0 && onPointer(float64(c[0]-tip[0])/scale, float64(c[1]-tip[1])/scale)
+				if !over {
+					covered, checked = false, time.Time{}
+				} else if time.Since(checked) >= peekRecheck {
+					covered, checked = winCovered(target), time.Now()
+				}
+				pointerTakesMouse(over && covered)
+			}
+			age := time.Since(last)
 			switch {
 			case age >= pointerStay+pointerFade:
-				curRadiusPt, shownRadiusPt, hasCrop = 0, 0, false
+				pointerTakesMouse(false)
 				procShowWindow.Call(hwnd, 0)
 				visible = false
-				continue
 			case age > pointerStay:
 				alpha = byte(255 * (1 - float64(age-pointerStay)/float64(pointerFade)))
-				needPaint = true
-			case !down && now.Sub(downAt) < pointerPressMin+20*time.Millisecond:
-				needPaint = true
-			}
-			if needPaint {
+				paint()
+			case !down && time.Since(downAt) < pointerPressMin+20*time.Millisecond:
 				paint()
 			}
 		}
 	}
+}
+
+// pointerBitmap is the pointer art at k of n x n pixels, its tip kept in
+// place, as a premultiplied 32-bit DIB for UpdateLayeredWindow.
+func pointerBitmap(n int, k float64) uintptr {
+	art := renderPointerImage(int(math.Round(float64(n) * k)))
+	ox := int(math.Round(pointerHotX * float64(n) / pointerSizePt * (1 - k)))
+	oy := int(math.Round(pointerHotY * float64(n) / pointerSizePt * (1 - k)))
+	bmi := bitmapInfo{Size: 40, Width: int32(n), Height: -int32(n), Planes: 1, BitCount: 32}
+	var bits unsafe.Pointer
+	bmp, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bmi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bmp == 0 || bits == nil {
+		return 0
+	}
+	dst := unsafe.Slice((*byte)(bits), n*n*4)
+	b := art.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			dx, dy := x+ox, y+oy
+			if dx < 0 || dy < 0 || dx >= n || dy >= n {
+				continue
+			}
+			// The art keeps straight color; the window wants it premultiplied.
+			c := art.RGBAAt(x, y)
+			i := (dy*n + dx) * 4
+			a := uint32(c.A)
+			dst[i], dst[i+1], dst[i+2], dst[i+3] = byte(uint32(c.B)*a/255), byte(uint32(c.G)*a/255), byte(uint32(c.R)*a/255), c.A
+		}
+	}
+	return bmp
 }

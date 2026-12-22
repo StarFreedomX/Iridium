@@ -21,6 +21,7 @@ type xInput struct {
 	pressed    x.Window
 	pressedMPX bool
 	lastMethod string
+	done       func() // act's
 }
 
 func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
@@ -29,7 +30,7 @@ func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
 		return nil, fmt.Errorf("X11 window %d changed or is unmapped; refresh the screenshot", w.ID)
 	}
 	live.App, live.Title = w.App, w.Title
-	return &xInput{xDesktop: b, window: x.Window(w.ID), meta: live, feedback: feedback && b.shape}, nil
+	return &xInput{xDesktop: b, window: x.Window(w.ID), meta: live, feedback: feedback && b.shape, done: b.act()}, nil
 }
 
 func (in *xInput) LastInputMethod() string { return in.lastMethod }
@@ -118,7 +119,7 @@ func (in *xInput) Point(pt FloatPoint, pressed bool) {
 	}
 }
 
-func (in *xInput) Done() {}
+func (in *xInput) Done() { in.done() }
 
 func (in *xInput) Hold(mods []Modifier) {
 	in.mods = 0

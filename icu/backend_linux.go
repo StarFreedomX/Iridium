@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jezek/xgb"
 	"github.com/jezek/xgb/composite"
@@ -35,8 +36,9 @@ type xDesktop struct {
 	hasRandr                   bool
 	env                        map[string]string
 	marker                     x.Window
-	peep                       *xPeepholeOverlay
-	peepTried                  bool
+	overlay                    *xPointer
+	overlayTried               bool
+	acting                     atomic.Int32 // inputs under way
 	mpx                        *xMPX
 	mpxTried                   bool
 }
@@ -106,9 +108,9 @@ func (b *xDesktop) ensureMPX() *xMPX {
 }
 
 func (b *xDesktop) Close() error {
-	if b.peep != nil {
-		b.peep.Close()
-		b.peep = nil
+	if b.overlay != nil {
+		b.overlay.Close()
+		b.overlay = nil
 	}
 	if b.mpx != nil {
 		b.mpx.Close()
@@ -255,9 +257,8 @@ func (b *xDesktop) list(all bool) ([]Window, error) {
 	}
 	slices.Reverse(ids)
 	var out []Window
-	peepID := b.peepWinID()
 	for _, id := range ids {
-		if id == b.marker || (peepID != 0 && id == peepID) {
+		if b.ownWindow(id) {
 			continue
 		}
 		w, err := b.window(id)
@@ -298,7 +299,7 @@ func (b *xDesktop) clientPopups(w Window) []xPopup {
 	}
 	reqs := make([]attrReq, 0, len(tree.Children))
 	for _, cid := range tree.Children {
-		if cid == 0 || cid == b.marker || uint32(cid) == w.ID {
+		if cid == 0 || b.ownWindow(cid) || uint32(cid) == w.ID {
 			continue
 		}
 		reqs = append(reqs, attrReq{id: cid, cookie: x.GetWindowAttributes(b.c, cid)})
@@ -428,16 +429,16 @@ func (b *xDesktop) captureRegion(ctx context.Context, src x.Drawable, ox, oy int
 	if width < 1 || height < 1 || int64(width)*int64(height) > 64<<20 {
 		return nil, fmt.Errorf("invalid X11 image size %dx%d", width, height)
 	}
-	restorePeep := func() {}
+	restore := func() {}
 	if src == x.Drawable(b.root) {
 		if b.marker != 0 {
 			x.UnmapWindow(b.c, b.marker)
 		}
-		if b.peep != nil {
-			restorePeep = b.peep.hideForCapture()
+		if b.overlay != nil {
+			restore = b.overlay.hideForCapture()
 		}
 	}
-	defer restorePeep()
+	defer restore()
 	reply, err := x.GetImage(b.c, x.ImageFormatZPixmap, src, ox, oy, uint16(width), uint16(height), ^uint32(0)).Reply()
 	if err != nil {
 		return nil, fmt.Errorf("capture X11 drawable: %w", err)

@@ -35,6 +35,7 @@ var (
 const (
 	wmMouseMove   = 0x0200
 	wmLButtonDown = 0x0201
+	wmLButtonUp   = 0x0202
 	wmLButtonDbl  = 0x0203
 	wmRButtonDown = 0x0204
 	wmRButtonDbl  = 0x0206
@@ -70,6 +71,7 @@ type winInput struct {
 	mods       []Modifier
 	buttons    uintptr      // MK_*BUTTON held by this gesture
 	captured   windows.HWND // the child that took the press, as a mouse capture would
+	done       func()       // pointerActing's
 }
 
 func (b *winBackend) Input(w Window, showCursor bool) (Input, error) {
@@ -84,7 +86,7 @@ func (b *winBackend) Input(w Window, showCursor bool) (Input, error) {
 	if !ok || !sameFrame(live, w) {
 		return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
 	}
-	return &winInput{window: live, hwnd: windows.HWND(uintptr(w.ID)), showCursor: showCursor && !live.Offscreen}, nil
+	return &winInput{window: live, hwnd: windows.HWND(uintptr(w.ID)), showCursor: showCursor && !live.Offscreen, done: pointerActing()}, nil
 }
 
 func (in *winInput) Point(pt FloatPoint, pressed bool) {
@@ -95,7 +97,7 @@ func (in *winInput) Point(pt FloatPoint, pressed bool) {
 
 func (in *winInput) Hold(mods []Modifier) { in.mods = mods }
 
-func (in *winInput) Done() {}
+func (in *winInput) Done() { in.done() }
 
 func (in *winInput) LastInputMethod() string { return "post_message" }
 

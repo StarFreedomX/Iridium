@@ -64,7 +64,6 @@ type darwinCG struct {
 	imageHeight              func(uintptr) uintptr
 	createRGB                func() uintptr
 	bitmapContext            func(*byte, uintptr, uintptr, uintptr, uintptr, uintptr, uint32) uintptr
-	bitmapContextCreateImage func(uintptr) uintptr
 	drawImage                func(uintptr, cgRect, uintptr)
 	imageRelease             func(uintptr)
 	colorSpaceRelease        func(uintptr)
@@ -122,7 +121,6 @@ func loadCG() (*darwinCG, error) {
 			purego.RegisterLibFunc(&api.imageHeight, cg, "CGImageGetHeight")
 			purego.RegisterLibFunc(&api.createRGB, cg, "CGColorSpaceCreateDeviceRGB")
 			purego.RegisterLibFunc(&api.bitmapContext, cg, "CGBitmapContextCreate")
-			purego.RegisterLibFunc(&api.bitmapContextCreateImage, cg, "CGBitmapContextCreateImage")
 			purego.RegisterLibFunc(&api.drawImage, cg, "CGContextDrawImage")
 			purego.RegisterLibFunc(&api.imageRelease, cg, "CGImageRelease")
 			purego.RegisterLibFunc(&api.colorSpaceRelease, cg, "CGColorSpaceRelease")
@@ -349,6 +347,9 @@ type darwinInput struct {
 	primed     bool // the gesture's activation primer is out
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
+
+	allSelected  bool // the session's last action selected all, unread (SelectAllKeeper)
+	leftSelected bool // this one did
 }
 
 func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
@@ -594,8 +595,8 @@ func (b *darwinInput) TypeText(text string, paste bool) error {
 	if text == "" {
 		return nil
 	}
-	if b.axWriteFocused(text) {
-		b.lastMethod = "ax_value"
+	if method, ok := b.axWriteFocused(text); ok {
+		b.lastMethod = method
 		return nil
 	}
 	if err := b.checkKeyboard(); err != nil {
