@@ -1280,7 +1280,7 @@ func (m *Manager) readEnded() {
 				rest = append(rest, h)
 			}
 		}
-		m.readEach(called)
+		m.readEach(called, "with a call open")
 		select {
 		case <-m.o.Serving:
 		case <-m.ctx.Done():
@@ -1288,12 +1288,14 @@ func (m *Manager) readEnded() {
 		}
 		hs = rest
 	}
-	m.readEach(hs)
+	m.readEach(hs, "once serving")
 	m.publishList()
 }
 
-// readEach reads each of hs's records as readEnded does, till the daemon goes.
-func (m *Manager) readEach(hs []*Hosted) {
+// readEach reads each of hs's records as readEnded does, till the daemon goes; which says in the
+// log which of them these are.
+func (m *Manager) readEach(hs []*Hosted, which string) {
+	began, n := time.Now(), 0
 	for _, h := range hs {
 		if m.ctx.Err() != nil {
 			return
@@ -1301,9 +1303,15 @@ func (m *Manager) readEach(hs []*Hosted) {
 		if m.o.beforeEndedRead != nil {
 			m.o.beforeEndedRead(h)
 		}
+		if h.unread.Load() { // else opened, and so read, before
+			n++
+		}
 		h.readEndedBefore()
 		h.caught.Store(true)
 		h.notifyCaught()
+	}
+	if n > 0 {
+		m.o.Logf("session: read the records of %d ended sessions %s in %s", n, which, time.Since(began).Round(time.Millisecond))
 	}
 }
 
