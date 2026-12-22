@@ -129,12 +129,8 @@ function HubRow({
   const favorite = kind === "favorites";
   const myNeed = row.needsMe ?? (favorite && row.lamp === "waiting");
   const fresh = unread > 0 && (!row.quiet || !!row.at) && row.lamp === "idle";
-  const last = row.last?.role === "assistant" && row.last.nick ? (
-    <>
-      <Marked inline color={row.last.color} className="text-ink-2">{row.last.nick}</Marked>
-      {`: ${row.last.text}`}
-    </>
-  ) : row.last?.text;
+  const lastText = row.last?.text.trim() ?? "";
+  const last = !lastText ? undefined : row.last?.role === "assistant" && row.last.nick ? `${row.last.nick}: ${lastText}` : lastText;
 
   return (
     <div
