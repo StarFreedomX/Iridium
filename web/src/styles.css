@@ -1623,32 +1623,12 @@ html[data-slicing="1"] * {
   }
 }
 
-/* A message beside its sender's face, on a computer (kumo, 2026-12-22): the words as far from the
-   composer's right edge as from its left (the face's column at the left was given back nothing at
-   the right, and what an agent said stood off centre). The column is wider than the composer by a
-   face at each side, so in a wide window the faces stand out in the margins. --msg-gutter: a face
-   and its gap. */
-.chat-column {
-  max-width: calc(var(--chat-w) + 56px * var(--s) + 20px);
-}
-.msg-row {
-  --msg-gutter: calc(var(--msg-face) + 10px);
-  --words-pr: 0px;
-}
-.msg-row:not([data-mine]) {
-  padding-right: var(--msg-gutter);
-}
-.msg-row[data-mine] {
-  padding-left: var(--msg-gutter);
-}
-
-/* A message in a narrow column (kumo, 2026-12-22): a phone's, or a small window's; asked of the
-   column (`talk`, its @container), not of the device. Beside the words, the faces kept a blank from
-   the top to the bottom at both sides; here a face is on its name's line, its words under both,
-   a step in from the face (--msg-in) so they read as its own, yours the same from the right.
-   760px: size.ts NARROW. .msg-row: the face first, then its column (its head, its words).
+/* A message in the phone's layout (kumo, 2026-12-22): a small page with much to read, so its words
+   get the room. Its face is on its name's line, its words under both, a step in from the face
+   (--msg-in) so they read as its own; yours the same from the right. A computer has the room: its
+   faces stay beside the words. .msg-row: the face first, then its column (its head, its words).
    --msg-face: the face's size. */
-@container talk (max-width: 760px) {
+@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
   .msg-row {
     --msg-in: 16px;
     position: relative;

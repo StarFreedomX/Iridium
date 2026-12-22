@@ -16,7 +16,7 @@ export function Activity({ calls, running, thought, cwd, quiet, grew, under }: {
   const writing = calls.at(-1);
   const run = running.at(-1);
   return (
-    <div className={cn("flex h-7 min-w-0 items-center pointer-coarse:h-9", under ? "-mt-1" : "-mt-3 pl-9.5 @max-[760px]/talk:pl-4")}>
+    <div className={cn("flex h-7 min-w-0 items-center pointer-coarse:h-9", under ? "-mt-1" : "-mt-3 pl-9.5 phone:pl-4")}>
       {/* One box for a call, written then running, under its id: it fades in once, not again
           as the call written begins to run. */}
       {writing?.tool ? (
