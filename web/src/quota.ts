@@ -20,10 +20,10 @@ export const usageQuotaQ = (scope: UsageScope) => {
   const offset = -new Date().getTimezoneOffset() * 60 || 0;
   return { ...quotaQ, queryKey: scope === "used" ? ["quota", "used", offset] : quotaQ.queryKey, queryFn: () => api.quota(scope, offset) };
 };
-export const useUsageQuota = (scope: UsageScope) => {
+export const useUsageQuota = (scope: UsageScope, enabled = true) => {
   const full = useHostAccess();
-  const q = useQuery({ ...usageQuotaQ(scope), enabled: full }).data;
-  return full ? q : undefined;
+  const q = useQuery({ ...usageQuotaQ(scope), enabled: full && enabled }).data;
+  return full && enabled ? q : undefined;
 };
 const quotaAt = (session?: string, model?: string) => (session ? sessionQuotaQ(session, model) : quotaQ);
 
@@ -154,8 +154,8 @@ export const quotaKey = (q: Pick<AgentQuota, "agent" | "provider" | "account">, 
  *  agents (pi, dsh, opencode — or whenever entries carry a provider), only matches when the model's
  *  "provider/" prefix equals q.provider (so dsh official balance only appears for
  *  deepseek-official/*, and plugin quotas match their exact provider). */
-export function quotaFor(list: readonly AgentQuota[], agent: Agent, using: readonly (string | undefined)[]): AgentQuota | undefined {
-  const candidates = list.filter((a) => a.agent === agent);
+export function quotaFor(list: readonly AgentQuota[], agent: Agent, using: readonly (string | undefined)[], node?: string): AgentQuota | undefined {
+  const candidates = list.filter((a) => a.agent === agent && (node === undefined || (a.node ?? "") === node));
   if (!candidates.length) return undefined;
   const scoped = agent === "pi" || agent === "dsh" || agent === "opencode" || candidates.some((a) => !!a.provider);
   if (!scoped) return candidates.find((a) => !a.provider);

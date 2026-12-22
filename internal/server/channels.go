@@ -2533,14 +2533,14 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 	}
 	origin := s.originFor(c, c.session)
 	var endBotCall func()
-	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, req.Quote); hasBotHolder {
+	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, cmp.Or(req.Quote, req.Choice)); hasBotHolder {
 		// Track the triggering holder for Settings › Bot's RunPill while keeping the turn's
 		// origin as the Bot itself so a Bot never escalates into its creator's admin/bash rights.
 		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
 		defer endBotCall()
 	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
-		ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
+		ID: req.ID, Quote: req.Quote, Choice: req.Choice, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
 		Origin: origin, Device: s.deviceOfCaller(c), May: func(t string) error {
 			err := s.wakeCheck(c, ch, t)
 			if err == nil && endBotCall != nil {

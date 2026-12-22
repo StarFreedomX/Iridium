@@ -577,10 +577,13 @@ function useRows(machine: string) {
     bump((n) => n + 1);
     save.mutate(op, {
       onSuccess: () => {
-        if (map!.get(who)?.seq === seq) {
-          map!.delete(who);
-          bump((n) => n + 1);
-        }
+        if (map!.get(who)?.seq !== seq) return;
+        void qc.invalidateQueries({ queryKey: key }).finally(() => {
+          if (map!.get(who)?.seq === seq) {
+            map!.delete(who);
+            bump((n) => n + 1);
+          }
+        });
       },
       onError: () => {
         if (map!.get(who)?.seq === seq) {

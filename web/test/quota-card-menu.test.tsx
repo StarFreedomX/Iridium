@@ -15,7 +15,7 @@ import { CardQuotaBars } from "../src/chat/meters";
 import { sessionQuotaQ } from "../src/chats";
 import { t } from "../src/i18n";
 import { setOwnNode } from "../src/places";
-import { quotaFor, quotaQ, shortWindowTag } from "../src/quota";
+import { quotaFor, quotaQ, shortWindowTag, usageQuotaQ } from "../src/quota";
 import { setCarried } from "../src/store";
 import { MenuPortal } from "../src/ui";
 
@@ -312,7 +312,34 @@ describe("CardQuotaBars beside hand card avatar", () => {
     const piUnknown = await draw(<CardQuotaBars agent="pi" using={["anthropic/claude-sonnet-4"]} local picked={false} phone={false} />);
     expect(piUnknown.querySelector("[data-card-quota]")).toBeNull();
 
-    // Remote card and guest: render nothing.
+    // Linked-node card in a local channel hand (e.g. Hiroe on starfx): reads PeerQuota from usageQuotaQ("used") by node ID.
+    queryClient.setQueryData(usageQuotaQ("used").queryKey, {
+      agents: [
+        CLAUDE_QUOTA,
+        {
+          agent: "agy",
+          node: "starfx",
+          at: Date.now(),
+          live: true,
+          windows: [
+            { group: "session", model: "Gemini", percent: 18 },
+            { group: "weekly", model: "Gemini", percent: 36 },
+            { group: "session", model: "Claude · GPT-OSS", percent: 90 },
+          ],
+        },
+      ],
+    });
+    const hiroe = await draw(<CardQuotaBars agent="agy" using={["Gemini Carbon"]} local node="starfx" picked={false} phone={false} />);
+    const hiroeBars = hiroe.querySelector("[data-card-quota]");
+    expect(hiroeBars).not.toBeNull();
+    expect(hiroeBars!.children.length).toBe(2);
+    expect(hiroeBars!.getAttribute("aria-label")).toContain("18%");
+    expect(hiroeBars!.getAttribute("aria-label")).toContain("36%");
+    // Does not leak local claude quota onto a linked node that has no claude quota.
+    const starfxClaude = await draw(<CardQuotaBars agent="claude" using={["claude-sonnet-4"]} local node="starfx" picked={false} phone={false} />);
+    expect(starfxClaude.querySelector("[data-card-quota]")).toBeNull();
+
+    // Far-channel card and guest: render nothing.
     const remote = await draw(<CardQuotaBars agent="claude" using={[]} local={false} picked={false} phone={false} />);
     expect(remote.querySelector("[data-card-quota]")).toBeNull();
     queryClient.setQueryData(["me"], GUEST);

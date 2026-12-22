@@ -3,16 +3,97 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api } from "../../api/client";
-import type { ChannelMembers, Profile, SessionState } from "../../api/types.gen";
+import { api, farPeopleOf, setFarPeople } from "../../api/client";
+import type { ChannelMembers, MemberPatch, Profile, SessionState, Trigger } from "../../api/types.gen";
 import { firstPending } from "../../chats";
+import { t } from "../../i18n";
 import { hostPersonasQ } from "../../persona";
 import { prefetchRoles } from "../../roles";
 import { getCarried, onCarried, useCarried } from "../../store";
+import { errText, toast } from "../../toast";
 import { useMe } from "../../data";
 import { farAgentRow, userOf, type AgentRow } from "./lib";
 import { isFar } from "../../node";
 import { agentOfRecord, isAgent, recordOf, selfNode, who as whoIs } from "../../who";
+
+type PendingMemberPatch = { seq: number; on?: Trigger[]; approvers?: string[]; until?: number };
+const pendingMemberPatches = new Map<string, Map<string, PendingMemberPatch>>();
+let memberPatchSeq = 0;
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function applyPendingMembers(channel: string, data: ChannelMembers | undefined): ChannelMembers | undefined {
+  if (!data) return data;
+  const map = pendingMemberPatches.get(channel);
+  if (!map?.size) return data;
+  const now = Date.now();
+  let changed = false;
+  const members = data.members.map((m) => {
+    const p = map.get(m.member);
+    if (!p) return m;
+    const matches =
+      (p.on === undefined || sameJson(m.on ?? [], p.on)) &&
+      (p.approvers === undefined || sameJson(m.approvers ?? [], p.approvers));
+    if (p.until !== undefined && (matches || now > p.until)) {
+      map.delete(m.member);
+      return m;
+    }
+    if (matches) return m;
+    changed = true;
+    return {
+      ...m,
+      ...(p.on !== undefined ? { on: p.on } : {}),
+      ...(p.approvers !== undefined ? { approvers: p.approvers } : {}),
+    };
+  });
+  if (!map.size) pendingMemberPatches.delete(channel);
+  if (!changed) return data;
+  const next: ChannelMembers = { ...data, members };
+  const fp = farPeopleOf(data);
+  return fp ? setFarPeople(next, fp) : next;
+}
+
+/** Updates a channel agent's wake triggers or approvers at 0ms, cancelling stale in-flight
+ *  member refetches and holding a short optimistic overlay across concurrent / far-channel
+ *  invalidations so switches never flicker back before the server state settles. */
+export function patchChannelMember(qc: QueryClient, channel: string, member: string, patch: Pick<MemberPatch, "on" | "approvers">) {
+  const key = ["members", channel] as const;
+  const was = qc.getQueryData<ChannelMembers>(key);
+  let map = pendingMemberPatches.get(channel);
+  if (!map) {
+    map = new Map();
+    pendingMemberPatches.set(channel, map);
+  }
+  const prevEntry = map.get(member);
+  const seq = ++memberPatchSeq;
+  const entry: PendingMemberPatch = {
+    seq,
+    on: patch.on !== undefined ? patch.on : prevEntry?.on,
+    approvers: patch.approvers !== undefined ? patch.approvers : prevEntry?.approvers,
+  };
+  map.set(member, entry);
+  void qc.cancelQueries({ queryKey: key }, { revert: false, silent: true });
+  if (was) qc.setQueryData<ChannelMembers>(key, (old) => applyPendingMembers(channel, old ?? was));
+  void api.patchMember(channel, member, patch).then(
+    (ms) => {
+      if (map!.get(member)?.seq !== seq) return;
+      entry.until = Date.now() + 2500;
+      if (isFar(channel)) void qc.invalidateQueries({ queryKey: key });
+      else qc.setQueryData<ChannelMembers>(key, applyPendingMembers(channel, ms));
+      if (ms.warn?.length) toast(t("on.loop"), { description: ms.warn.join("\n") });
+    },
+    (e) => {
+      if (map!.get(member)?.seq === seq) {
+        map!.delete(member);
+        if (!map!.size) pendingMemberPatches.delete(channel);
+        if (was) qc.setQueryData<ChannelMembers>(key, applyPendingMembers(channel, was));
+      }
+      toast(t("err.action"), { error: true, description: errText(e) });
+    },
+  );
+}
 
 /** A member's card as the daemon has it (GET members/{who}), the one query of it for whoever
  *  reads it or asks it ahead: who, its ID (an agent's "<node>/agent:<session>", a person's
@@ -82,7 +163,7 @@ export function useMembers(id: string, sig = "", enabled = true) {
   // face of what is said from here): a card pressed open at a face is drawn whole, its intro,
   // background and keys not come a moment after, the card grown (docs/前端设计规范.md "弹窗、页面
   // 打开时就是完整的").
-  const data = q.data as ChannelMembers | undefined;
+  const data = applyPendingMembers(id, q.data as ChannelMembers | undefined);
   const self = useMe().data?.id;
   // A node's channel: its members' cards are the node's, none asked here.
   const who = data ? [...(self ? [self] : []), ...(isFar(id) ? [] : data.members.map((m) => (m.session ? m.member : userOf(m.member))))].join(" ") : "";
@@ -92,7 +173,7 @@ export function useMembers(id: string, sig = "", enabled = true) {
       if (w !== "*" && w !== selfNode()) cardAhead(qc, w);
     }
   }, [who, qc]);
-  return q.data as ChannelMembers | undefined;
+  return data;
 }
 
 /** Whether the one looking may speak, answer and change the members: not while the members say it

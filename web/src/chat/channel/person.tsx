@@ -11,7 +11,9 @@ import { t } from "../../i18n";
 import { isComputer, useApps, useMe } from "../../data";
 import type { ChannelMembers, Me, MemberAccess } from "../../api/types.gen";
 import { tierCaps, tierLabel } from "../../guest";
+import { accessQ } from "../../machineroster";
 import { AccessRights } from "../../members";
+import { useAhead } from "../../prefetch";
 import { Crop } from "../../profile";
 import { errText, toast } from "../../toast";
 import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
@@ -78,6 +80,13 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const access = card?.access;
   const isLink = !!access && access.machine.startsWith("link:");
   const caps = access ? tierCaps(access, isLink) : "";
+  const accessAhead = useAhead(
+    access?.manage ? () => void qc.prefetchQuery(accessQ(access.machine)) : undefined,
+    [qc, access?.manage, access?.machine],
+  );
+  useEffect(() => {
+    if (access?.manage) void qc.prefetchQuery(accessQ(access.machine));
+  }, [qc, access?.manage, access?.machine]);
 
   if (editable && picture) {
     return (
@@ -145,6 +154,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
                 {access.manage ? (
                   <button
                     type="button"
+                    {...accessAhead}
                     onClick={() => setEditingAccess(true)}
                     className="g-press -mx-2 flex min-h-7 items-center justify-between gap-3 rounded-md px-2 text-left hover:g-picked"
                   >

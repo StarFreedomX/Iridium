@@ -26,7 +26,7 @@ import { farNode, isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
 import { openUsage, type UsageAt } from "../route";
-import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, windowFor, windowName } from "../quota";
+import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, useUsageQuota, windowFor, windowName } from "../quota";
 
 export const formatTokens = (n: number) => (n >= 100_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 const k = formatTokens;
@@ -548,10 +548,12 @@ export function QuotaBars({ agent, machine, session, usageAt, live, using, open,
  *  kumo, 2026-12-20): positioned clear of the avatar, picked checkmark, band edge, and adjacent
  *  overlapping fan card (fanOf minPitch 0.86). One thin bar per window in message-header order;
  *  balance text for accounts without windows (dsh). */
-export function CardQuotaBars({ agent, using, local, picked, phone }: { agent: Agent; using: (string | undefined)[]; local: boolean; picked: boolean; phone: boolean }) {
+export function CardQuotaBars({ agent, using, local, node, picked, phone }: { agent: Agent; using: (string | undefined)[]; local: boolean; node?: string; picked: boolean; phone: boolean }) {
   const lang = useLang();
   useMinute();
-  const q = quotaFor(quotaRead(useQuota(undefined, undefined, local)), agent, using);
+  const localQuota = useQuota(undefined, undefined, local && !node);
+  const peerQuota = useUsageQuota("used", local && !!node);
+  const q = quotaFor(quotaRead(node ? peerQuota : localQuota), agent, using, node ?? "");
   if (!local || !q) return null;
   const windows = q.windows.filter((w) => windowFor(w, using, q.windows));
   const balance = q.balance ?? [];
@@ -1018,17 +1020,22 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
 // Share the pending selection across the composer and member menus, even
 // when the menu that submitted it closes before the new session state arrives.
 const switchKey = (id: string) => "model-switch:" + id;
+const effortKey = (id: string) => "effort-switch:" + id;
 type PendingModel = { model: string };
 // One writer per session. Its entry is the latest selection, even when
 // another menu made that selection while the current PUT was in flight.
 const modelWrites = new Map<string, PendingModel>();
+const effortSeq = new Map<string, number>();
 onCarried((key) => {
   if (!key.startsWith("session:")) return;
-  const k = switchKey(key.slice(8));
-  const target = getCarried<PendingModel>(k)?.model;
-  if (target === undefined) return;
+  const id = key.slice(8);
   const s = getCarried<LiveSession>(key);
-  if (!s || (s.pick ?? "") === target || s.model === target) setCarried(k, null);
+  const k = switchKey(id);
+  const target = getCarried<PendingModel>(k)?.model;
+  if (target !== undefined && (!s || (s.pick ?? "") === target || s.model === target)) setCarried(k, null);
+  const ek = effortKey(id);
+  const wantEffort = getCarried<string>(ek);
+  if (wantEffort && (!s || s.effort === wantEffort || s.effortNow === wantEffort)) setCarried(ek, null);
 });
 
 /** A pending selection never moves the check off the active model. */
@@ -1047,6 +1054,7 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
   const lang = useLang();
   const qc = useQueryClient();
   const pending = useCarried<PendingModel>(switchKey(s.id));
+  const pendingEffort = useCarried<string>(effortKey(s.id));
   // A key pressed shows at once, till the session says it is so (or the press failed).
   const [pressWant, setPressWant] = useState<Record<string, boolean>>({});
   // Its agent has not said its models yet (not started): those a session of its kind there said
@@ -1079,7 +1087,8 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     }) : catalog.models;
     v = modelView({ ...s, models: available, efforts: s.efforts?.length ? s.efforts : catalog.efforts, ran: catalog.ran });
   }
-  const { models, levels, level } = v;
+  const { models, levels, level: liveLevel } = v;
+  const level = (pendingEffort && (!levels.length || levels.includes(pendingEffort)) ? pendingEffort : "") || liveLevel;
   // Not known yet: the agent's name alone, till it says its model.
   const label = v.name || agentName(s.agent);
   const wait = pending !== undefined ? "switching" : s.modelWait;
@@ -1127,14 +1136,24 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     }
   };
   const setEffort = async (effort: string) => {
+    const ek = effortKey(s.id);
+    const seq = (effortSeq.get(s.id) ?? 0) + 1;
+    effortSeq.set(s.id, seq);
+    setCarried(ek, effort);
     try {
       await api.effort(s.id, effort);
-      again();
-      // The next of its model started with it too (kumo, 2026-11-27: set high here, a new Claude
-      // came at medium): not only one picked as it was added; its model's alone (otae, 2026-11-30).
       notePicked(qc, s.agent, v.cur?.resolved || v.value || s.model || s.pick || "", effort);
+      if (isFar(s.id)) {
+        await refreshNodeState(s.id);
+        if (effortSeq.get(s.id) === seq) setCarried(ek, null);
+      } else {
+        setTimeout(() => {
+          if (effortSeq.get(s.id) === seq && getCarried(ek) === effort) setCarried(ek, null);
+        }, 5000);
+      }
       return true;
     } catch (e) {
+      if (effortSeq.get(s.id) === seq) setCarried(ek, null);
       toast(t("err.effort"), { error: true, description: errText(e) });
       return false;
     }

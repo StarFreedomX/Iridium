@@ -13,7 +13,7 @@ export function contentKey(m: Msg) {
   let key = signatures.get(m);
   if (key !== undefined) return key;
   let h = 2166136261;
-  const text = m.text + JSON.stringify([m.kind, m.quote, m.files.map((f) => f.ref), m.did, m.author.kind]);
+  const text = m.text + JSON.stringify([m.kind, m.quote, m.choice, m.files.map((f) => f.ref), m.did, m.author.kind]);
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   key = (h >>> 0).toString(36);
   signatures.set(m, key);

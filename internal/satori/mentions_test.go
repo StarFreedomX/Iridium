@@ -14,6 +14,7 @@ func TestWithAts(t *testing.T) {
 		"```\n@bot\n```\n@bot":     "```\n@bot\n```\n" + `<at id="bot" name="bot"/>`,
 		"&gt; @bot said\n@a&amp;b": "&gt; @bot said\n" + `<at id="ab" name="A&amp;B"/>`,
 		`<quote id="3"/>@bot`:      `<quote id="3"/><at id="bot" name="bot"/>`,
+		`<choice of="3"/>@bot`:     `<choice of="3"/><at id="bot" name="bot"/>`,
 		`<img src="x@bot"/>`:       `<img src="x@bot"/>`,
 		"no one":                   "no one",
 	} {

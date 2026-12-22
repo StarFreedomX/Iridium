@@ -85,6 +85,8 @@ type SendOpts struct {
 	ID string `json:"id,omitempty"`
 	// Quote: the message it answers, from its <quote id="…"/> (api.Send's).
 	Quote int64 `json:"-"`
+	// Choice: the message whose quick-action <button> was clicked, from <choice of="…"/> or _data.choice.
+	Choice int64 `json:"choice,omitempty"`
 	// Members: who to bring into the channel before the words are said there (kumo, 2026-12-07:
 	// the empty channel's cards, invited with the words sent): channel.create's own _data.members,
 	// its agents each joining as POST …/members has them, each told as guild-member-added; then

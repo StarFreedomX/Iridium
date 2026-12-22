@@ -448,7 +448,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 				*o.Files = append(*o.Files, m.D.Files...)
 			}
 		}
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Body: agentWords(body, person, t)})
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Choice: m.D.Choice, ChoiceBy: r.choiceAuthor(ch, m.D.Choice, by), Body: agentWords(body, person, t)})
 		if m.At < me.Joined {
 			continue
 		}
@@ -571,6 +571,22 @@ func (r *Relay) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had b
 			c.Guild, cl.Guild = &g, k
 		}
 	}
+}
+
+// choiceAuthor returns the display name of the author of message seq in ch, for <choice of by/>.
+func (r *Relay) choiceAuthor(ch string, seq int64, by map[string]channel.Member) string {
+	if seq <= 0 {
+		return ""
+	}
+	cm, ok := r.log.Get(ch, seq)
+	if !ok {
+		return ""
+	}
+	who := WhoOf(cm, by)
+	if _, name, ok := r.host.Same(cm.Author); ok && name != "" {
+		who = name
+	}
+	return who
 }
 
 // hashMembers names a members table as given.

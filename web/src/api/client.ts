@@ -130,7 +130,7 @@ export type WaitNote = { text: string; targets?: WaitWho[]; working?: boolean };
 /** Quick-action button attached below an agent's reply (<button type="send|secret">). */
 export type ReplyButton = { type: "send" | "secret" | string; label: string; text?: string; name?: string; note?: string };
 /** A message of a channel's log (Satori's message.list): id its number there. */
-export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number; wait?: WaitNote; buttons?: ReplyButton[] } };
+export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number; quote?: number; choice?: number; wait?: WaitNote; buttons?: ReplyButton[] } };
 /** How an ask was answered (channel.Answer): who, the option's id, what was chosen in words. */
 export type AskAnswer = { by?: string; name?: string; option?: string; label?: string; at: number };
 /** What an ask asked, kept past its close (channel.Asked). */
@@ -575,7 +575,8 @@ export const api = {
   },
   /** A command (/compact) to one agent of channel ch, member its member ("<node>/agent:<session>"):
    *  "@nick /compact" said there, its alone (docs/channels.md "叫起谁"). */
-  command: (ch: string, member: string, command: string): Promise<SendReply> => api.send(ch, command, undefined, undefined, undefined, `<at id="${escapeSatori(member)}"/> ${escapeSatori(command)}`),
+  command: (ch: string, member: string, command: string, input?: string, choice?: number): Promise<SendReply> =>
+    api.send(ch, command, undefined, input, undefined, `<at id="${escapeSatori(member)}"/> ${escapeSatori(command)}`, undefined, choice),
   /** Takes back what was said in channel ch while it waits for its agents (Satori's message.delete):
    *  a message by its number (recalled for everyone), a command by the id its send gave. */
   takeBack: (ch: string, id: string) => sat<object>("message.delete", { channel_id: ch, message_id: id }),
@@ -586,14 +587,14 @@ export const api = {
    *  sendForm), in place of text escaped.
    *  members: agents brought into the channel before the words are said (docs/satori.md
    *  "_data.members"; the empty channel's cards, chat/channel/hand.tsx). */
-  send: async (id: string, text: string, attachments?: string[], input?: string, quote?: number, content?: string, members?: NewMember[]): Promise<SendReply> => {
+  send: async (id: string, text: string, attachments?: string[], input?: string, quote?: number, content?: string, members?: NewMember[], choice?: number): Promise<SendReply> => {
     // Satori's message.create (docs/satori.md), as every app sends; Iridium's _data says which uploads go
     // with it, and answers what the send did.
     await whoKnown();
     const body = {
       channel_id: id,
-      content: (quote ? `<quote id="${quote}"/>` : "") + (content ?? escapeSatori(text)),
-      _data: { ...(attachments?.length ? { attachments } : {}), ...(input ? { id: input } : {}), ...(members?.length ? { members: { agents: members } } : {}) },
+      content: (choice ? `<choice of="${choice}"/>` : quote ? `<quote id="${quote}"/>` : "") + (content ?? escapeSatori(text)),
+      _data: { ...(attachments?.length ? { attachments } : {}), ...(input ? { id: input } : {}), ...(choice ? { choice } : {}), ...(members?.length ? { members: { agents: members } } : {}) },
     };
     for (let tries = 1; ; tries++) {
       try {

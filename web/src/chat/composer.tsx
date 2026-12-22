@@ -133,10 +133,23 @@ export function commandsOf(s: LiveSession): Command[] {
   return COMMON.filter((n) => n !== "effort" && (n !== "usage" || usage)).map((name) => describe({ name }));
 }
 
+type AttOutcome = { ref: string; path?: string } | { error: string } | { aborted: true };
+type AttCtrl = {
+  orig: File;
+  small?: File | null;
+  squeezeDone: Promise<File | null>;
+  whole: boolean;
+  file: File;
+  stop?: AbortController;
+  task?: Promise<AttOutcome>;
+  done?: { ref: string; path?: string };
+  aborted?: boolean;
+};
+
 /** A file attached. file: what goes (orig, or small where it is sent smaller); small: undefined
  *  while it is being made smaller, null where it goes as it is (squeeze.ts); stop: its upload's,
  *  none till it has begun. */
-type Att = { key: string; orig: File; small?: File | null; file: File; sent: number; ref?: string; path?: string; error?: string; url?: string; stop?: AbortController; w?: number; h?: number };
+type Att = { key: string; orig: File; small?: File | null; file: File; sent: number; ref?: string; path?: string; error?: string; url?: string; stop?: AbortController; w?: number; h?: number; ctrl: AttCtrl };
 
 /** Each chat's files not yet sent, kept on this page while another chat is open (kumo,
  *  2026-11-17: a picture attached was gone on coming back); an upload under way goes on into it. */
@@ -192,8 +205,41 @@ const whole = new Set<string>();
 const setWhole = (id: string, on: boolean) => {
   if (on) whole.add(id);
   else whole.delete(id);
+  const list = unsent.get(id);
+  if (list) for (const a of list) a.ctrl.whole = on;
   for (const x of unsentSubs) x();
 };
+
+function startCtrlUpload(id: string, key: string, ctrl: AttCtrl, again = false): Promise<AttOutcome> | undefined {
+  if (ctrl.aborted) return undefined;
+  const file = ctrl.whole || ctrl.small === null ? ctrl.orig : ctrl.small;
+  if (!file) return undefined;
+  if (ctrl.done && ctrl.file === file && !again) return Promise.resolve(ctrl.done);
+  if (ctrl.task && ctrl.file === file && !again) return ctrl.task;
+  ctrl.stop?.abort();
+  const stop = new AbortController();
+  ctrl.file = file;
+  ctrl.stop = stop;
+  ctrl.done = undefined;
+  const set = (p: Partial<Att>) => setUnsent(id, (all) => all.map((x) => (x.key === key && x.stop === stop ? { ...x, ...p } : x)));
+  setUnsent(id, (all) => all.map((x) => (x.key === key ? { ...x, file, stop, sent: 0, ref: undefined, path: undefined, error: undefined } : x)));
+  const task: Promise<AttOutcome> = upload(id, file, (sent) => set({ sent }), stop.signal).then(
+    (d) => {
+      if (ctrl.stop === stop) ctrl.done = { ref: d.ref, path: d.path };
+      set({ ref: d.ref, path: d.path, sent: file.size });
+      return { ref: d.ref, path: d.path };
+    },
+    (e): AttOutcome => {
+      if (stop.signal.aborted) return { aborted: true };
+      const msg = missing(e) ? t("err.notYet") : errText(e);
+      if (ctrl.task === task) ctrl.task = undefined;
+      set({ error: msg });
+      return { error: msg };
+    },
+  );
+  ctrl.task = task;
+  return task;
+}
 
 /** Starts att key's upload in chat id with what it is to send now (its original under 原图, else
  *  its smaller copy once made), unless that is what goes already (again: it failed, and is
@@ -202,29 +248,73 @@ const setWhole = (id: string, on: boolean) => {
 function begin(id: string, key: string, again = false) {
   const a = unsent.get(id)?.find((x) => x.key === key);
   if (!a) return;
-  const file = whole.has(id) || a.small === null ? a.orig : a.small;
-  if (!file || (a.stop && a.file === file && !(again && a.error))) return;
-  a.stop?.abort();
-  const stop = new AbortController();
-  const set = (p: Partial<Att>) => setUnsent(id, (all) => all.map((x) => (x.key === key && x.stop === stop ? { ...x, ...p } : x)));
-  setUnsent(id, (all) => all.map((x) => (x.key === key ? { ...x, file, stop, sent: 0, ref: undefined, path: undefined, error: undefined } : x)));
-  upload(id, file, (sent) => set({ sent }), stop.signal).then(
-    (d) => set({ ref: d.ref, path: d.path, sent: file.size }),
-    (e) => stop.signal.aborted || set({ error: missing(e) ? t("err.notYet") : errText(e) }),
-  );
+  a.ctrl.whole = whole.has(id);
+  void startCtrlUpload(id, key, a.ctrl, again);
 }
 
-/** Files attached to chat id: each its upload begun, a still picture made smaller first. */
+async function waitForAtt(id: string, key: string, ctrl: AttCtrl, retryFailed = false): Promise<{ ref: string; path?: string }> {
+  if (!ctrl.whole && ctrl.small === undefined) await ctrl.squeezeDone;
+  const task = startCtrlUpload(id, key, ctrl, retryFailed);
+  if (!task) throw new Error(t("err.upload"));
+  const out = await task;
+  if ("ref" in out) return out;
+  if ("error" in out) throw new Error(out.error || t("err.upload"));
+  return waitForAtt(id, key, ctrl, retryFailed);
+}
+
+const nextFrame = () =>
+  typeof requestAnimationFrame === "function"
+    ? new Promise<void>((r) => requestAnimationFrame(() => r()))
+    : Promise.resolve();
+
+/** Files attached to chat id: each its upload begun, a still picture measured off-thread and made smaller after paint. */
 function attachTo(id: string, files: File[]) {
-  const add = files.map((file): Att => ({ key: crypto.randomUUID(), orig: file, file, small: squeezable(file) ? undefined : null, sent: 0, url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined }));
+  const isWhole = whole.has(id);
+  const add = files.map((file): Att => {
+    const key = crypto.randomUUID();
+    const canSqueeze = squeezable(file);
+    const ctrl: AttCtrl = {
+      orig: file,
+      small: canSqueeze ? undefined : null,
+      squeezeDone: Promise.resolve(null),
+      whole: isWhole,
+      file,
+    };
+    if (file.type.startsWith("image/") && typeof createImageBitmap === "function") {
+      void createImageBitmap(file).then(
+        (bmp) => {
+          const w = bmp.width;
+          const h = bmp.height;
+          bmp.close();
+          if (w && h) setUnsent(id, (all) => all.map((x) => (x.key === key ? { ...x, w, h } : x)));
+        },
+        () => {},
+      );
+    }
+    if (canSqueeze) {
+      ctrl.squeezeDone = nextFrame()
+        .then(() => (ctrl.aborted ? null : squeeze(file)))
+        .catch(() => null)
+        .then((small) => {
+          ctrl.small = small;
+          setUnsent(id, (all) => all.map((x) => (x.key === key ? { ...x, small } : x)));
+          if (!ctrl.aborted && !ctrl.whole) void startCtrlUpload(id, key, ctrl);
+          return small;
+        });
+    }
+    return {
+      key,
+      orig: file,
+      file,
+      small: ctrl.small,
+      sent: 0,
+      url: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
+      ctrl,
+    };
+  });
   setUnsent(id, (a) => [...a, ...add]);
   for (const a of add) {
-    begin(id, a.key);
-    if (a.small === null) continue;
-    squeeze(a.orig).catch(() => null).then((small) => {
-      setUnsent(id, (all) => all.map((x) => (x.key === a.key ? { ...x, small } : x)));
-      begin(id, a.key);
-    });
+    startCtrlUpload(id, a.key, a.ctrl);
   }
 }
 
@@ -432,8 +522,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     setAtts((all) =>
       all.filter((a) => {
         if (a.key !== key) return true;
+        a.ctrl.aborted = true;
+        a.ctrl.stop?.abort();
         a.stop?.abort();
-        if (!a.ref) giveUp(s.id, a.file);
+        if (!a.ref) giveUp(s.id, a.ctrl.file);
         other(a);
         // After the row has shut: the last one is drawn as it does.
         if (a.url) setTimeout(() => URL.revokeObjectURL(a.url!), 1000);
@@ -583,7 +675,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   // non-guest's, as the server stores one (docs/api.md "凭据").
   const [notSecret, setNotSecret] = useState<ReadonlySet<string>>(new Set());
   const secretish = shown || atOpen || !full ? null : findSecretish(text, notSecret);
-  const uploading = atts.some((a) => !a.ref && !a.error);
+  const uploadFailed = atts.some((a) => !!a.error);
   // The empty channel's cards picked (channel/hand.tsx): sent with the words, or alone.
   const hand = usePicks(s.id);
   const empty = !text.trim() && !atts.length && !hand.length && !handed.length;
@@ -634,8 +726,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       unquote?.();
       return void onEdit?.(quote.n, words);
     }
-    if (busy || uploading || empty) return;
-    if (atts.some((a) => a.error)) return toast(t("err.upload"), { error: true });
+    if (busy || empty) return;
+    if (uploadFailed) return toast(t("err.upload"), { error: true });
     // $ and a command line: run at the channel's machine, not sent to an agent (shell.tsx).
     const line = shellable && !atts.length && !handed.length ? shellLine(text) : null;
     if (line) {
@@ -661,15 +753,40 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         setBusy(false);
       }
     }
+    const sendingAtts = [...atts];
     // A picture's copy here stays: the bubble shows it while sending, and once landed till the
     // server's thumbnail has come (chat/files.tsx previews).
-    for (const a of atts) if (a.url && a.path) previews.set(a.path, a.url);
+    for (const a of sendingAtts) if (a.url && a.path) previews.set(a.path, a.url);
     // A picture's size goes with it: its bubble keeps its place before it is drawn.
-    const files = atts.map((a) => ({ ref: a.ref!, name: a.file.name, type: a.file.type, size: a.file.size, url: a.url, ...(a.w && a.h ? { w: a.w, h: a.h } : {}) }));
+    const files = sendingAtts.map((a) => ({ ref: a.ref ?? a.key, name: a.file.name, type: a.file.type, size: a.file.size, url: a.url, ...(a.w && a.h ? { w: a.w, h: a.h } : {}) }));
+    const needsUpload = sendingAtts.some((a) => !a.ref);
+    const prepareUploads = async (retryFailed = false) => {
+      await Promise.all(
+        sendingAtts.map(async (a, i) => {
+          const d = a.ref && !retryFailed ? { ref: a.ref, path: a.path } : await waitForAtt(s.id, a.key, a.ctrl, retryFailed);
+          a.ref = d.ref;
+          a.path = d.path;
+          files[i]!.ref = d.ref;
+          if (a.url && d.path) previews.set(d.path, a.url);
+          other({ ...a, file: a.ctrl.file, small: a.ctrl.small });
+        }),
+      );
+    };
     // Its id chosen here: the transcript's block is found by it as it comes, whenever the answer does.
     const cards = takePicks(s.id);
-    const sent: Sent = { key: crypto.randomUUID(), made: Date.now(), text: words, ...(content ? { content } : {}), files, from: 0, input: crypto.randomUUID(), ...(quote ? { quote: quote.n } : {}), ...(cards.length ? { members: cards.map((c) => c.body) } : {}) };
-    for (const a of atts) other(a);
+    const sent: Sent = {
+      key: crypto.randomUUID(),
+      made: Date.now(),
+      text: words,
+      ...(content ? { content } : {}),
+      files,
+      from: 0,
+      input: crypto.randomUUID(),
+      ...(quote ? { quote: quote.n } : {}),
+      ...(cards.length ? { members: cards.map((c) => c.body) } : {}),
+      ...(needsUpload ? { prepare: () => prepareUploads(true) } : {}),
+    };
+    for (const a of sendingAtts) if (a.ref) other(a);
     // The rows over the box (the answered, the attachments) shut at once as it goes, with the
     // bubble's coming: one move of the conversation, not the bubble's up and theirs down after.
     setSnap(true);
@@ -678,11 +795,19 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     setHanded(sid, () => []);
     setWhole(sid, false);
     unquote?.();
+    // Preserve each outgoing attachment's chosen original/compressed mode after setWhole(sid, false) resets the composer tray.
+    for (const a of sendingAtts) a.ctrl.whole = original;
     // In a turn it joins the turn. What the server keeps for the turn's end (a command) or for the
     // quota stays your bubble, a clock by it (chats.ts waiting).
     onSent(sent);
     try {
-      const sendMsg = () => api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
+      const sendMsg = async () => {
+        if (needsUpload) {
+          await prepareUploads(false);
+          sent.prepare = undefined;
+        }
+        return api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
+      };
       // SessionState (GET /sessions/{id}) does not carry channel needs; read from the live list / remote row.
       const hasNeed = !!(s.needs || getCarried<Session[]>("list")?.find((x) => x.id === s.id)?.needs || nodeRowOf(s.id)?.needs);
       const going = s.channel && hasNeed && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
@@ -766,7 +891,22 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
                   {a.url ? (
                     <Zoom full={a.url} name={a.file.name}>
                       <button type="button" aria-label={`${a.file.name} · ${t("msg.openImage")}`} className="block cursor-zoom-in">
-                        <img src={a.url} alt={a.file.name} onLoad={(e) => ((a.w = e.currentTarget.naturalWidth), (a.h = e.currentTarget.naturalHeight))} className={cn("block h-14 w-auto max-w-40 min-w-10 object-cover", a.error && "opacity-50")} />
+                        <img
+                          src={a.url}
+                          alt={a.file.name}
+                          decoding="async"
+                          width={a.w ?? 56}
+                          height={a.h ?? 56}
+                          onLoad={(e) => {
+                            const nw = e.currentTarget.naturalWidth;
+                            const nh = e.currentTarget.naturalHeight;
+                            if (nw && nh) {
+                              a.w = nw;
+                              a.h = nh;
+                            }
+                          }}
+                          className={cn("block h-14 w-auto max-w-40 min-w-10 object-cover", a.error && "opacity-50")}
+                        />
                       </button>
                     </Zoom>
                   ) : (
@@ -995,14 +1135,14 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           <button
             type="button"
             aria-label={label}
-            disabled={empty || busy || uploading}
+            disabled={empty || busy || uploadFailed}
             onClick={() => void go()}
             className="group/send g-press grid size-8 shrink-0 place-items-center pointer-coarse:size-10"
           >
             {/* A rounded square the size of the attach key's glyph area, not a large disc; the
                 whole key still takes the press (the user, 2026-11-08). */}
             <span className="grid size-7 place-items-center rounded-[calc(9px*var(--s))] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[calc(10px*var(--s))]">
-              {busy || uploading ? <LoaderCircle size={14} className="animate-spin" /> : <span className="grid">{icon}</span>}
+              {busy ? <LoaderCircle size={14} className="animate-spin" /> : <span className="grid">{icon}</span>}
             </span>
           </button>
         </Tip>
