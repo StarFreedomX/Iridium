@@ -9,7 +9,7 @@ import { LongWords } from "./longwords";
 import { Forwards } from "./forwardcard";
 import { fwdFileRefs, msgWords, splitForwards } from "./forward";
 import { linesOf } from "./channel/folds";
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, Check, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, Check, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, CornerDownRight, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
 import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
@@ -409,29 +409,25 @@ export function QuoteLine({ who, words, icon: Icon = Reply }: { who?: ReactNode;
   );
 }
 
-/** Canonical solid rounded-square check mark (matching askcard.tsx Mark and sidebar.tsx pickBox)
- *  shared by clicked quick-reply options and their resulting choice bubbles (kumo #60, #67, #73). */
+/** Quiet stroke check mark on a picked quick-reply option (actions.tsx; kumo, 2026-12-22: no solid black square). */
 export function ChoiceMark({ small, className }: { small?: boolean; className?: string }) {
   return (
-    <span
+    <Check
       data-choice-mark=""
+      size={small ? 13 : 14}
+      strokeWidth={2.25}
       aria-hidden
-      className={cn(
-        "inline-grid shrink-0 place-items-center bg-ink text-on-ink",
-        small ? "size-4 rounded-[4.5px]" : "size-4.5 rounded-[5.5px]",
-        className,
-      )}
-    >
-      <Check size={small ? 10.5 : 11.5} strokeWidth={3} />
-    </span>
+      className={cn("shrink-0 text-ink-2", className)}
+    />
   );
 }
 
 /** Top attribution line inside a bubble sent by clicking an agent's quick-reply <button>
- *  (kumo #58, #73: "点选 <who> #<n> 的选项"). */
+ *  (kumo #58, #73, 2026-12-22: quiet ↳ icon + "点选 <who> #<n> 的选项", matching QuoteLine). */
 export function ChoiceLine({ children }: { children: ReactNode }) {
   return (
     <InQuote.Provider value={true}>
+      <CornerDownRight size={13} className="shrink-0" aria-hidden />
       <span className="min-w-0 truncate">{children}</span>
     </InQuote.Provider>
   );
@@ -462,16 +458,9 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
           <span data-bubble-bg className={cn("absolute inset-0 rounded-xl bg-fill", left ? "rounded-tl-sm" : "rounded-tr-sm", failed && "shadow-[inset_0_0_0_1px_var(--err)]")} aria-hidden />
           {quote && <span data-nopick className="relative mb-1 block">{quote}</span>}
           {text && (
-            choice ? (
-              <span data-choice-body="" className="chat-body-text relative flex items-start gap-2">
-                <ChoiceMark className="mt-[2px]" />
-                <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{words ?? <Worded text={text} />}</span>
-              </span>
-            ) : (
-              <span className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {words ?? <Worded text={text} />}
-              </span>
-            )
+            <span data-choice-body={choice ? "" : undefined} className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {words ?? <Worded text={text} />}
+            </span>
           )}
         </div>
       )}
@@ -554,16 +543,9 @@ export function Letter({ src, text, time, n, onJump, words, quote, choice, card,
       {!far && (text || !files) && (
         <div className="max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
           {quote && <span data-nopick className="mb-1 block">{quote}</span>}
-          {choice ? (
-            <p data-choice-body="" className="chat-body-text m-0 flex items-start gap-2">
-              <ChoiceMark className="mt-[2px]" />
-              <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{words ?? <Worded text={text} />}</span>
-            </p>
-          ) : (
-            <p className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {words ?? <Worded text={text} />}
-            </p>
-          )}
+          <p data-choice-body={choice ? "" : undefined} className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {words ?? <Worded text={text} />}
+          </p>
         </div>
       )}
       {files && <Sent left>{children}</Sent>}

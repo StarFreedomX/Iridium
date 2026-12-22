@@ -187,7 +187,7 @@ describe("ReplyActions", () => {
     old.unmount();
   });
 
-  test("choice attribution: 0ms optimistic send, solid ChoiceMark, edit-as-quote, and Amend demotion", async () => {
+  test("choice attribution: 0ms optimistic send, quiet ChoiceMark, edit-as-quote, and Amend demotion", async () => {
     const chosen = msgOf({
       id: "92",
       content: '<choice of="88"/>只做这次额度与记账索引修复',
@@ -261,7 +261,9 @@ describe("ReplyActions", () => {
     expect(optimistic.choice).toBe(88);
     expect(optimistic.text).toBe("只做这次额度与记账索引修复");
     expect(onSentDone).not.toHaveBeenCalled();
-    expect(host.querySelector("[data-choice-mark]")).not.toBeNull();
+    const pickedMark = host.querySelector("[data-choice-mark]");
+    expect(pickedMark).not.toBeNull();
+    expect(pickedMark?.getAttribute("class") ?? "").not.toContain("bg-ink");
 
     await act(async () => {
       resolveSend({ input: optimistic.input!, seq: 92 });
@@ -271,7 +273,7 @@ describe("ReplyActions", () => {
     expect(onSentDone).toHaveBeenCalledTimes(1);
     expect(optimistic.seq).toBe(92);
 
-    // Bubble renders top attribution line (without "AI拟文") + solid ChoiceMark in body.
+    // Bubble renders quiet top attribution line (with leading ↳ icon, without "AI拟文") and plain body text (no ChoiceMark box).
     setLang("en");
     expect(t("reply.choice", { who: "Haruhiko", n: 88 })).toBe("Picked Haruhiko #88's option");
     setLang("zh");
@@ -289,7 +291,9 @@ describe("ReplyActions", () => {
     );
     expect(bubble.host.textContent).toContain("点选 Haruhiko #88 的选项");
     expect(bubble.host.textContent).not.toContain("拟文");
-    expect(bubble.host.querySelector("[data-choice-body] [data-choice-mark]")).not.toBeNull();
+    expect(bubble.host.querySelector("[data-nopick] svg")).not.toBeNull();
+    expect(bubble.host.querySelector("[data-choice-body]")).not.toBeNull();
+    expect(bubble.host.querySelector("[data-choice-body] [data-choice-mark]")).toBeNull();
     bubble.unmount();
     unmount();
   });
