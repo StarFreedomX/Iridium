@@ -1,11 +1,13 @@
 // Shared mobile permanent bottom dock controls and home-dock data hook used by both Home and
 // MobileCapsule so Home, Sheet, and FileWindow overlays keep identical geometry, icons, and
-// behavior (pinned [≡], horizontally scrollable priority strip: Inbox, Search, Plus, compact
-// Quota/Usage, Terminal, File Manager, Settings, and low-priority Game + VersionKey at the tail).
+// behavior: a round key pinned at the left ([≡] brings the sheet out, [⌄] puts away what is out;
+// kumo, 2026-12-22), then a horizontally scrollable strip: Settings first, Plus, Inbox, Terminal,
+// compact Quota/Usage, Search, File Manager, and low-priority Game + VersionKey at the tail.
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
-import { BookOpen, Clock, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { PullIcon } from "./pullkey";
+import { BookOpen, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
 import { NewChannelPick, type PickableGroups } from "./newchannel";
@@ -188,6 +190,8 @@ export type DockSearch = {
 /** Sheet/header tools unified into the horizontally scrollable mobile bottom dock. */
 export type DockExtras = {
   inbox?: ReactNode;
+  /** The open chat's file chooser (chat/composer.tsx): 选择文件 in the +. */
+  onAttach?: () => void;
   pickable?: PickableGroups;
   onPickedChannel?: (id: string) => void;
   newGroupOpen?: boolean;
@@ -203,9 +207,10 @@ export type DockExtras = {
 
 export type MobileDockProps = DockExtras & {
   active?: DockActive;
-  homeTint?: boolean;
   quota?: readonly HomeWindow[];
+  /** The round key brings the sheet out; onShut in its place: it puts away what is out. */
   onList?: () => void;
+  onShut?: () => void;
   onQuota: () => void;
   onFiles?: () => void;
   onFilesAhead?: () => void;
@@ -242,16 +247,18 @@ export function pagesOf(widths: number[], last: number, room: number, later: rea
   return out.filter((p) => p.length);
 }
 
-const MIN_GAP = 6;
+// Between keys at least, px: fewer than this fits, one goes on to the next page.
+const MIN_GAP = 10;
 const dockScroll = new Map<string, number>();
 
 /** Horizontal snap-paginated rail for the portrait bottom dock (restored from home.tsx Pager):
- *  page one spreads evenly across the bar, subsequent pages reuse the same gap left-aligned,
+ *  page one spreads evenly across the bar, those after it left-aligned with the same gap, or the
+ *  less that lets all of theirs in (kumo, 2026-12-22: with page one's, the last page ran over),
  *  and a thin progress track along the foot tracks scroll position 1:1 with the finger. */
 function DockPager({ items }: { items: PagerItem[] }) {
   const box = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<number[][]>(() => [items.map((_, i) => i)]);
-  const [gap, setGap] = useState(8);
+  const [gaps, setGaps] = useState<number[]>([8]);
   const thumb = useRef<HTMLElement>(null);
   const names = items.map((x) => x.k).join();
   const restored = useRef<string | null>(null);
@@ -283,8 +290,9 @@ function DockPager({ items }: { items: PagerItem[] }) {
       const list = itemsNow.current;
       const ws = list.map((x) => width.get(x.k) ?? 40);
       const out = pagesOf(ws.map((w) => w + MIN_GAP), list.findIndex((x) => x.last), room - MIN_GAP, list.flatMap((x, i) => (x.later ? [i] : [])));
-      const one = out[0] ?? [];
-      setGap(Math.max(MIN_GAP, Math.floor((room - one.reduce((n, i) => n + ws[i]!, 0)) / (one.length + 1))));
+      const even = out.map((pg) => Math.floor((room - pg.reduce((n, i) => n + ws[i]!, 0)) / (pg.length + 1)));
+      const next = even.map((g) => Math.max(MIN_GAP, Math.min(even[0]!, g)));
+      setGaps((was) => (was.join() === next.join() ? was : next));
       setPages((was) => (JSON.stringify(was) === JSON.stringify(out) ? was : out));
       follow();
     };
@@ -309,10 +317,10 @@ function DockPager({ items }: { items: PagerItem[] }) {
           follow();
         }}
         onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (e.currentTarget.scrollLeft += e.deltaY)}
-        className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
+        className="no-bar flex min-w-0 flex-1 touch-pan-x snap-x snap-mandatory overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,transparent,#000_10px,#000_calc(100%-10px),transparent)]"
       >
         {shown.map((pg, p) => (
-          <div key={p} data-dock-page={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap, paddingLeft: gap }}>
+          <div key={p} data-dock-page={p} className="flex w-full shrink-0 snap-start items-center" style={{ gap: gaps[p] ?? gaps[0], paddingLeft: gaps[p] ?? gaps[0] }}>
             {pg.map((i) => (
               <span key={items[i]!.k} data-key={items[i]!.k} className="flex shrink-0 items-center [&>button]:before:hidden!">
                 {items[i]!.el}
@@ -322,7 +330,7 @@ function DockPager({ items }: { items: PagerItem[] }) {
         ))}
       </div>
       {shown.length > 1 && (
-        <span aria-hidden data-dock-pager-track="" className="pointer-events-none absolute right-[calc(22px*var(--s))] bottom-1 left-2 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
+        <span aria-hidden data-dock-pager-track="" className="pointer-events-none absolute right-[calc(22px*var(--s))] bottom-1 left-2.5 h-0.5 rounded-full bg-[color-mix(in_srgb,var(--ink)_6%,transparent)]">
           <i ref={thumb} className="absolute inset-y-0 rounded-full bg-(--wave-a,var(--ink-4))" />
         </span>
       )}
@@ -330,17 +338,17 @@ function DockPager({ items }: { items: PagerItem[] }) {
   );
 }
 
-const PINNED_GRADIENT =
-  "g-press g-tint-grad relative grid w-13 shrink-0 place-items-center rounded-l-(--phone-dock-radius) outline-none transition-[filter,opacity] duration-(--dur-1) focus-visible:ring-2 focus-visible:ring-ink/30 focus-visible:ring-inset";
+/** The dock's round key: the composer's 上滑键's size and place (pullkey.tsx), the edge round it as
+ *  wide as over and under it. */
+const ROUND = "g-press g-tint-grad my-auto ml-2 grid size-8 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ink/30 pointer-coarse:size-10";
 
-/** Single-row permanent mobile bottom dock interior:
- *  - Home (`homeTint`): Pinned gradient [≡ Sessions] | [+ New Group] [Inbox] [Terminal] [Settings] [Quota] [Search] [Files] [Game] [Version]
- *  - Pulled up from Chat (`!homeTint`): Pinned gradient [⚙ Settings] | [+ New Group] [Inbox] [Terminal] [Quota] [Search] [Files] [Game] [Version] */
+/** Single-row permanent mobile bottom dock interior: the round key | [Settings] [+] [Inbox]
+ *  [Terminal] [Quota] [Search] [Files] [Game] [Version]. */
 export function MobileDockBar({
   active = null,
-  homeTint = false,
   quota,
   inbox,
+  onAttach,
   pickable,
   onPickedChannel,
   onNewGroup,
@@ -351,6 +359,7 @@ export function MobileDockBar({
   onSettings,
   onSettingsAhead,
   onList,
+  onShut,
   onQuota,
   onFiles,
   onFilesAhead,
@@ -362,24 +371,42 @@ export function MobileDockBar({
 }: MobileDockProps) {
   useLang();
   const recent = sidebarMode.use() === "recent";
-  const listActive = active === "sheet";
-  const pinSettings = !homeTint && !!onSettings;
   const items: PagerItem[] = [];
+  if (onSettings) {
+    items.push({
+      k: "settings",
+      el: (
+        <button
+          type="button"
+          data-dock-key="settings"
+          aria-label={t("nav.me")}
+          aria-pressed={active === "settings"}
+          title={t("nav.me")}
+          onClick={onSettings}
+          onPointerEnter={onSettingsAhead}
+          onPointerDown={onSettingsAhead}
+          onFocus={onSettingsAhead}
+          className={cn(DOCK_KEY, active === "settings" && "g-picked text-ink")}
+        >
+          <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
+        </button>
+      ),
+    });
+  }
   const plusBtn = useRef<HTMLButtonElement>(null);
   const [pickingChannel, setPickingChannel] = useState(false);
   const canNewChannel = !!pickable && pickable.count > 0;
   const plusActive = active === "newGroup" || pickingChannel;
-  if (onNewGroup || canNewChannel) {
-    const both = !!onNewGroup && canNewChannel;
+  if (onNewGroup || canNewChannel || onAttach) {
     const openNewChannel = () => setPickingChannel(true);
-    const direct = plusActive
-      ? pickingChannel
-        ? () => setPickingChannel(false)
-        : onNewGroup
-      : !both
-        ? (onNewGroup ?? openNewChannel)
-        : undefined;
-    const label = both ? t("nav.new") : onNewGroup ? t("group.new") : t("channel.new");
+    // One thing to do: the key does it; more, a menu of them.
+    const makes = [
+      ...(onAttach ? [{ icon: FileUp, label: t("composer.pick"), run: onAttach }] : []),
+      ...(canNewChannel ? [{ icon: MessageSquarePlus, label: t("channel.new"), run: openNewChannel }] : []),
+      ...(onNewGroup ? [{ icon: FolderPlus, label: t("group.new"), run: onNewGroup }] : []),
+    ];
+    const direct = plusActive ? (pickingChannel ? () => setPickingChannel(false) : onNewGroup) : makes.length === 1 ? makes[0]!.run : undefined;
+    const label = makes.length > 1 ? t("nav.new") : makes[0]!.label;
     items.push({
       k: "new-group",
       el: direct ? (
@@ -421,14 +448,12 @@ export function MobileDockBar({
           <MenuPortal>
             <Menu.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} className="z-60">
               <Menu.Popup className="g-unfold glass thick float min-w-40 rounded-lg p-1.5 text-ink outline-none">
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={openNewChannel}>
-                  <MessageSquarePlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("channel.new")}</span>
-                </Menu.Item>
-                <Menu.Item nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={onNewGroup}>
-                  <FolderPlus size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
-                  <span>{t("group.new")}</span>
-                </Menu.Item>
+                {makes.map(({ icon: Icon, label, run }) => (
+                  <Menu.Item key={label} nativeButton render={<button type="button" />} className={cn(MENU_ITEM, "w-full text-left")} onClick={run}>
+                    <Icon size={15} aria-hidden="true" className="shrink-0 text-ink-3" />
+                    <span>{label}</span>
+                  </Menu.Item>
+                ))}
               </Menu.Popup>
             </Menu.Positioner>
           </MenuPortal>
@@ -454,27 +479,6 @@ export function MobileDockBar({
           className={cn(DOCK_KEY, active === "term" && "g-picked text-ink")}
         >
           <TerminalIcon size={18} strokeWidth={1.6} />
-        </button>
-      ),
-    });
-  }
-  if (!pinSettings && onSettings) {
-    items.push({
-      k: "settings",
-      el: (
-        <button
-          type="button"
-          data-dock-key="settings"
-          aria-label={t("nav.me")}
-          aria-pressed={active === "settings"}
-          title={t("nav.me")}
-          onClick={onSettings}
-          onPointerEnter={onSettingsAhead}
-          onPointerDown={onSettingsAhead}
-          onFocus={onSettingsAhead}
-          className={cn(DOCK_KEY, active === "settings" && "g-picked text-ink")}
-        >
-          <Settings size={17} strokeWidth={1.7} aria-hidden="true" />
         </button>
       ),
     });
@@ -586,46 +590,14 @@ export function MobileDockBar({
     ),
   });
 
-  const hasPinned = pinSettings || !!onList;
+  const round = onShut ?? onList;
 
   return (
     <div ref={waveTint} data-mobile-dock="" className="flex min-w-0 flex-1 items-stretch">
-      {pinSettings ? (
-        <button
-          type="button"
-          data-dock-key="settings"
-          aria-label={t("nav.me")}
-          aria-pressed={active === "settings"}
-          title={t("nav.me")}
-          onClick={onSettings}
-          onPointerEnter={onSettingsAhead}
-          onPointerDown={onSettingsAhead}
-          onFocus={onSettingsAhead}
-          className={cn(PINNED_GRADIENT, active === "settings" && "brightness-95")}
-        >
-          <Settings size={19} strokeWidth={1.8} aria-hidden="true" />
+      {round && (
+        <button type="button" data-dock-key={onShut ? "shut" : "sheet"} aria-label={t(onShut ? "nav.sheetDown" : "nav.sidebar")} title={t(onShut ? "nav.sheetDown" : "nav.sidebar")} onClick={round} className={ROUND}>
+          {onShut ? <PullIcon down /> : <Bars size={18} />}
         </button>
-      ) : (
-        onList && (
-          <button
-            type="button"
-            data-dock-key="sheet"
-            aria-label={t("nav.sidebar")}
-            aria-pressed={listActive}
-            title={t("nav.sidebar")}
-            onClick={onList}
-            className={cn(PINNED_GRADIENT, listActive && "brightness-95")}
-          >
-            <Bars size={20} />
-          </button>
-        )
-      )}
-      {hasPinned && (
-        <span
-          aria-hidden
-          data-dock-seam=""
-          className="pointer-events-none relative w-1.5 shrink-0 bg-[linear-gradient(to_right,color-mix(in_srgb,var(--wave-deep)_16%,transparent),transparent)]"
-        />
       )}
       <DockPager items={items} />
       {canNewChannel && (

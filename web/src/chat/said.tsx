@@ -208,11 +208,12 @@ export function pressWhen(target: Element, touch: boolean): "none" | "line" | "r
   return "line";
 }
 
-/** A message's row as an element of its own (useWhenRow), where a hook is not to hand. */
-export function MsgRow({ className, children }: { className?: string; children: ReactNode }) {
+/** A message's row as an element of its own (useWhenRow): its sender's face (face: its size), then
+ *  its column (.msg-col); on a phone the face is on the name's line (styles.css .msg-row). */
+export function MsgRow({ face, children }: { face: number; children: ReactNode }) {
   const row = useWhenRow();
   return (
-    <div {...row} data-row="" className={cn(row.className, className)}>
+    <div {...row} data-row="" style={{ "--msg-face": `${face}px` } as CSSProperties} className={cn(row.className, "msg-row flex min-w-0 items-start gap-2.5")}>
       {children}
     </div>
   );
@@ -284,9 +285,9 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   // Only the one looking on the right; everyone else, a letter too, on the left with the agents
   // (kumo, 2026-11-16; before, every sender was on the right).
   return (
-    <div ref={ref} {...row} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "flex items-start gap-2.5", left ? "pr-6 sm:pr-10" : "flex-row-reverse pl-6 sm:pl-10")}>
+    <div ref={ref} {...row} data-mine={left ? undefined : ""} style={{ "--msg-face": `${size}px` } as CSSProperties} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
       {bare ? (
-        <span className="shrink-0" style={{ width: size }} />
+        <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : card ? (
         <>
           <button type="button" aria-label={tip} aria-haspopup="dialog" aria-expanded={pop.card !== null} {...pop.keys} className="g-press grid shrink-0 rounded-face select-none [-webkit-touch-callout:none]">
@@ -314,8 +315,8 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
       </Tip>
       )}
       {/* wide: its column as wide as the row lets it (an agent's words of another Iridium, drawn as an agent's). */}
-      <div className={cn("flex min-w-0 flex-col gap-1", left ? "items-start" : "items-end", wide && "flex-1")}>
-        <div data-nopick className={cn("flex max-w-full min-w-0 items-center gap-1.5", bare && "hidden")}>
+      <div className={cn("msg-col flex min-w-0 flex-col gap-1", left ? "items-start" : "items-end", wide && "flex-1")}>
+        <div data-nopick className={cn("msg-head flex max-w-full min-w-0 items-center gap-1.5", bare && "hidden")}>
           {/* The time on the inner side: after the name on the left, before it on the right. */}
           {!left && <When time={time} n={n} />}
           {jump ? (
@@ -489,7 +490,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
         {w.forwards.length > 0 && <Forwards fs={w.forwards} right />}
       </YouBubble>
       {s.failed !== undefined && (
-        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5">
+        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5 phone:pr-0">
           <span className="min-w-0 max-w-110 text-xs whitespace-pre-wrap text-err [overflow-wrap:anywhere]">{s.failed || t("err.send")}</span>
           <IconKey label={t("msg.dropUnsent")} onClick={drop} className="size-7">
             <X size={14} />
@@ -637,7 +638,7 @@ export const Assistant = memo(function Assistant({ b, session, draft, plainNicks
   const under = b.files?.filter((f) => !isLink(f) && !inside?.has(f.ref)) ?? [];
   // data-at: where a quote of it is gone to on a session's page (channel/jump.ts).
   return (
-    <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-6">
+    <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-6 phone:pr-0">
       {draft ? (
         <Streamed text={text} live={draft.live} className="chat-body-text w-full" session={session} files={b.files ?? undefined} />
       ) : (

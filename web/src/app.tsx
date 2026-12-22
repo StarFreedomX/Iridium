@@ -39,7 +39,7 @@ import { openRoles, roleShown, showRole } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";
 import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
-import { atLeft, GRIP, Sheet } from "./sheet";
+import { glideSheet, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
 import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
@@ -55,6 +55,7 @@ import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
 import { onChunkLoadFailure, shouldHoldChunkReload, useUpgrading } from "./upgrade";
+import { useOffer, useOffered } from "./pullkey";
 import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
@@ -273,12 +274,6 @@ export function App() {
   if (panel && (r.name === "settings" || phone)) setPanel(false);
   const sheetIsOut = sheetOut;
   const below = phone && sheetIsOut ? sheetH : 0;
-  // The panel's page drawn once the sheet has been out: the finger may drag it into sight.
-  const [seen, setSeen] = useState(false);
-  if (phone && sheetIsOut && !seen) setSeen(true);
-  // And once the page is idle, before it is ever pulled: drawn first at the finger's first move,
-  // that move stuttered (kumo, 2026-11-25).
-  useEffect(() => void (phone && settled().then(() => setSeen(true))), [phone]);
   const list = useList();
   const ws = useWorkspaces();
   const update = useUpdate();
@@ -355,18 +350,11 @@ export function App() {
     // at the first screen (kumo, 2026-11-25).
     if (phone) setSheetOut(false);
   }
-  // Out by a swipe up from the left quarter (x), on the 终端 page; else on the sessions' (the user,
-  // 2026-11-06). Put away, or brought to the sessions, the panel's route is left.
-  // A swipe up from the left shows the 终端 page from its first px, not the sessions' turning to it
-  // as it is let go (the user, 2026-11-08).
-  const [pulled, setPulled] = useState<"me" | "sessions" | null>(null);
-  // Drawn as it is first pulled too: dragged up before it had ever been out, it came up empty.
-  if (phone && pulled && !seen) setSeen(true);
-  const setSheet = (o: boolean) => {
-    setPulled(null);
-    setSheetOut(o);
-    if (!o) setJumping(false);
-  };
+  const setSheet = (o: boolean) =>
+    glideSheet("phone", o, () => {
+      setSheetOut(o);
+      if (!o) setJumping(false);
+    });
 
   const onPhone = useRef(phone);
   onPhone.current = phone;
@@ -461,7 +449,7 @@ export function App() {
   // The rows' own, the same each draw: a row is drawn again only as it changes (sidebar.tsx).
   const phoneNow = useRef(phone);
   phoneNow.current = phone;
-  const onSelect = useCallback((id: string) => (openChat(id), phoneNow.current && setSheetOut(false)), []);
+  const onSelect = useCallback((id: string) => (phoneNow.current ? glideSheet("phone", false, () => (openChat(id), setSheetOut(false))) : openChat(id)), []);
   const chatCode = useCallback(() => void loadChat().catch(() => {}), []);
 
   // The me key: on a computer the small panel rising from it; a phone has none, the window at once
@@ -546,6 +534,9 @@ export function App() {
       setJumping(true);
     }
   }, []);
+  // The composer's 上滑键 and the dock's 选择文件 (pullkey.tsx).
+  useOffer("sheet", phone ? onSheet : undefined);
+  const attach = useOffered("attach");
   const pickable = usePickableGroups(tree);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupRound, setNewGroupRound] = useState(0);
@@ -559,6 +550,7 @@ export function App() {
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
+        onAttach: open ? attach : undefined,
         pickable: pickable.count > 0 ? pickable : undefined,
         onPickedChannel: (id) => openChat(id),
         newGroupOpen,
@@ -804,10 +796,7 @@ export function App() {
               name="phone"
               head={GRIP + SHEET_HEAD}
               from={() => true}
-              onPull={(x) => {
-                setSheetView("sessions");
-                setPulled(atLeft(x) ? "me" : "sessions");
-              }}
+              onPull={() => setSheetView("sessions")}
               label={sheetView === "inbox" ? t("nav.inbox") : t("nav.sessions")}
               onHeight={setSheetH}
             >

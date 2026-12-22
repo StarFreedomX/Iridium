@@ -784,7 +784,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
         <CUScreenOverlay id={id} />
         <StageOverlay id={id} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
-          <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6">
+          <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-3">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
@@ -1171,10 +1171,10 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const own = far ? channel : a.session;
   const active = msgs.some((m) => m.writing || m.work?.running);
   return (
-    <MsgRow className="flex min-w-0 items-start gap-2.5">
+    <MsgRow face={size}>
       {g.bare ? (
         // Its run going on past an event's line: under no head again, where its words were.
-        <span className="shrink-0" style={{ width: size }} />
+        <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : row ? (
         <AgentFace channel={channel} active={active} a={row} can={can} call={may ? call : undefined} record={record} may={may} size={size} />
       ) : (
@@ -1182,8 +1182,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           {agent ? <ChannelFace id={a.session} agent={agent} size={size} logo={chatLogoSize(size)} /> : <ChannelFace id={a.session} agent={"claude"} size={size} none={<span />} />}
         </span>
       )}
-      <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div data-lead="" className={cn("relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
+      <Run className="msg-col flex min-w-0 flex-1 flex-col gap-1.5">
+        <div data-lead="" className={cn("msg-head relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
           {/* Its colour, its session's tag, a stroke over its name (colors.tsx Marked): agents of one model told apart (kumo, 2026-12-08). */}
           <Marked color={color} className="chat-sender-name max-w-[40%] shrink-0 font-medium text-ink-2">{now?.nick || a.nick}</Marked>
           {/* Clear of the stroke, which reaches past the name. */}
@@ -1375,9 +1375,9 @@ function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: 
   const seen = useAhead(known ? () => runsAhead(qc, channel, name) : undefined, [known, channel, name]);
   const pop = useFacePop<ScriptPage>({ open: { k: "card", name }, ahead: seen });
   return (
-    <MsgRow className="flex min-w-0 items-start gap-2.5">
+    <MsgRow face={size}>
       {bare ? (
-        <span className="shrink-0" style={{ width: size }} />
+        <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : known ? (
         <>
           <button type="button" aria-label={name} {...pop.keys} className="g-press shrink-0 cursor-pointer rounded-full select-none [-webkit-touch-callout:none]">
@@ -1389,8 +1389,8 @@ function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: 
       ) : (
         <ServerFace size={size} script />
       )}
-      <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div data-lead="" className={cn("relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", bare && "hidden")}>
+      <Run className="msg-col flex min-w-0 flex-1 flex-col gap-1.5">
+        <div data-lead="" className={cn("msg-head relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", bare && "hidden")}>
           {/* Its colour a stroke over its name, as an agent's (colors.tsx). */}
           <Marked color={script?.color} className="chat-sender-name font-medium text-ink-2">
             {scriptName(msgs[0])}

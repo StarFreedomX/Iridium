@@ -76,7 +76,7 @@ import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useConfirms } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, useSure } from "./ui";
+import { AGENTS, agentName, ago, Avatar, AvatarKey, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, usePhone, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
@@ -89,6 +89,7 @@ import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
+import { setPullKey, usePullKey } from "./pullkey";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { setCUScreenAuto, useCUScreenAuto } from "./chat/channel/custream";
 import { sidebarMode, type SidebarMode } from "./sidebarmode";
@@ -961,6 +962,8 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   const tint = useTint();
   const lang = useLang();
   const quick = useQuickQuote();
+  const phone = usePhone();
+  const pull = usePullKey();
   const full = useHostAccess();
   const cuAuto = useCUScreenAuto();
   return (
@@ -993,6 +996,12 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
         <Field label={t("me.quickQuote")}>
           <Switch on={quick} onChange={setQuickQuote} label={t("me.quickQuote")} />
         </Field>
+        {/* The composer's left key on a phone (pullkey.tsx): the layout that has it alone. */}
+        {phone && (
+          <Field label={t("me.pullKey")}>
+            <Switch on={pull} onChange={setPullKey} label={t("me.pullKey")} />
+          </Field>
+        )}
         {full && (
           <Field label={t("cu.autoShow")}>
             <Switch on={cuAuto} onChange={setCUScreenAuto} label={t("cu.autoShow")} />

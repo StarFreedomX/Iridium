@@ -25,14 +25,22 @@ const surfaces = new Set<HTMLElement>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let offTint: (() => void) | undefined;
 
+// The hue as last painted: held, it drifts too little to see between two ticks, and is not painted
+// again (each time restyled every surface, the phone's sheet among them, nine times a second).
+let shown = "";
+const hueNow = () => (Math.round(liveWaveHue() * 2) / 2).toFixed(1);
+
 function paint() {
-  const hue = liveWaveHue().toFixed(2);
+  const hue = hueNow();
+  if (hue === shown) return;
+  shown = hue;
   for (const surface of surfaces) surface.style.setProperty("--wave-h", hue);
 }
 
 function visibility() {
   clearInterval(timer);
   if (document.hidden || !surfaces.size || tintNow() !== "wave") return;
+  shown = "";
   paint();
   timer = setInterval(paint, 110);
 }
@@ -46,7 +54,7 @@ export function waveTint(surface: HTMLElement | null) {
     offTint = onTint(visibility);
     visibility();
   } else {
-    surface.style.setProperty("--wave-h", liveWaveHue().toFixed(2));
+    surface.style.setProperty("--wave-h", hueNow());
   }
   return () => {
     surfaces.delete(surface);

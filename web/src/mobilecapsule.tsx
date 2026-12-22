@@ -326,9 +326,19 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
     <div key="dock" data-capsule-state="idle" className="flex min-w-0 flex-1 items-stretch">
       <MobileDockBar
         active={activeDock}
-        homeTint={onHome}
         quota={sums?.quota}
         inbox={dockExtras?.inbox}
+        onAttach={
+          dockExtras?.onAttach
+            ? () => {
+                // The chooser in the press itself (a browser opens none after it), then the chat it is for.
+                dockExtras.onAttach?.();
+                const prev = openWindows();
+                if (sheetOpen) (onCloseSheet ?? onSheet)?.();
+                closeWindows(prev);
+              }
+            : undefined
+        }
         pickable={dockExtras?.pickable}
         onPickedChannel={
           dockExtras?.pickable
@@ -388,20 +398,12 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
             : undefined
         }
         onSettingsAhead={dockExtras?.onSettingsAhead}
-        onList={
-          onSheet
-            ? () => {
-                if (topOpen) {
-                  const prev = openWindows();
-                  startSwap();
-                  onSheet();
-                  closeWindows(prev);
-                  return;
-                }
-                onSheet();
-              }
-            : undefined
-        }
+        onShut={() => {
+          // All of what is out, a window and the sheet under it: back to the chat or the home page.
+          const prev = openWindows();
+          if (sheetOpen) (onCloseSheet ?? onSheet)?.();
+          closeWindows(prev);
+        }}
         onQuota={() => {
           if (r.name === "usage") {
             returnToList(closeTop);

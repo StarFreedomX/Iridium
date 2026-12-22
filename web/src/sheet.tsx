@@ -257,7 +257,8 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
       const raw = from.h - dy;
       tall = Math.max(floor, Math.min(most, raw));
       sunk = !maxed && canDismiss() ? Math.max(0, floor - raw) : 0;
-      noSelect(true);
+      // A mouse's drag alone chooses words; a finger's does not, once its moves are taken.
+      if (pressed) noSelect(true);
       getSelection()?.removeAllRanges();
       beginPhonePanelSizing(node, most, from.h, tall - sunk);
       return true;
@@ -436,14 +437,28 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
   }, [popupRef, enabled]);
 }
 
-/** Whether a swipe up from x brings the foot's sheet: it began in the window's left quarter. */
-export const atLeft = (x: number) => x < innerWidth / 4;
 
 /** size: half the window, most of it, all of it (no chat open: not to be sized), or as tall as what
  *  it holds; made taller or shorter, as the user left it, kept by name. raised: at least most of
  *  the window (searching, for the keyboard). from: where across the window a swipe up may begin to
  *  bring it, told to setOpen as it comes out; onPull: told as a swipe up begins to bring it, where. head: px from its top that are its head, where a swipe
  *  down or a hold may begin, if not HEAD (its grip and the tabs' line, pager.tsx). */
+/** Its place, out by part 0..1: shut, past its own height. */
+const outBy = (part: number) => `translateY(calc(${(1 - part) * 100}% + ${(1 - part) * 20}px))`;
+/** f once the frame under way has been painted. */
+const painted = (f: () => void) => requestAnimationFrame(() => setTimeout(f, 0));
+const sheets = new Map<string, HTMLElement>();
+/** Sheet name's glide out or away begun at once, then told: what the page draws again for it (the
+ *  dock, the chat under it, the chat opened from it) comes once the compositor has the glide, and
+ *  holds none of it up (kumo, 2026-12-22). */
+export function glideSheet(name: string, out: boolean, tell: () => void) {
+  const el = sheets.get(name);
+  if (!el) return tell();
+  el.style.transition = "";
+  el.style.transform = outBy(out ? 1 : 0);
+  painted(tell);
+}
+
 export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -456,8 +471,6 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     const t = setTimeout(() => setSize(want), motion.dur(3) + 40);
     return () => clearTimeout(t);
   }, [open, want, size]);
-  // While a finger drags it: how far it is out, 0..1; null when it is not dragged.
-  const [drag, setDrag] = useState<number | null>(null);
   // As tall as it was left, a share of the window (0: its first height), and its px while sized.
   const [grown, setGrown] = useState(() => Math.min(1, Number(kept(KEPT + name)) || 0));
   const skipGlide = useRef(false);
@@ -488,6 +501,13 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   }, [open]);
   const now = useRef({ open, setOpen, zone, size, name, head, onPull, maximized, grown });
   now.current = { open, setOpen, zone, size, name, head, onPull, maximized, grown };
+
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    sheets.set(name, el);
+    return () => void (sheets.get(name) === el && sheets.delete(name));
+  }, [name]);
 
   // Its height, for the chat to keep its newest above it: once it is still, not each frame of it
   // growing or of the keyboard moving the window's foot, each a redraw of the whole page.
@@ -603,6 +623,16 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       onDismiss: (x) => now.current.setOpen(false, x),
     });
 
+    // Dragged, it is moved by hand, a frame at a time, nothing drawn again by React: neither here
+    // nor in the page (kumo, 2026-12-22: 上滑 stuttered as it began and as it was let go).
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const el = panel.current;
+      if (!el || !mine) return;
+      el.style.transition = "none";
+      el.style.transform = outBy(at);
+    };
     let from: { x: number; y: number; t: number; h: number; box: boolean } | null = null;
     let mine = false;
     let at = 0;
@@ -655,7 +685,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       }
       at = Math.min(1, Math.max(0, -dy / from.h));
       last = { y, t, v: (y - last.y) / Math.max(1, t - last.t) };
-      setDrag(at);
+      if (!raf) raf = requestAnimationFrame(paint);
       return true;
     };
     const move = (e: TouchEvent) => {
@@ -666,8 +696,10 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       if (from && mine) {
         // A flick decides by its way; a slow drag by where it was let go: out once half of it is up.
         const out = Math.abs(last.v) > 0.4 ? last.v < 0 : at > 0.5;
-        now.current.setOpen(out, from.x);
-        setDrag(null);
+        const x = from.x;
+        cancelAnimationFrame(raf);
+        raf = 0;
+        glideSheet(now.current.name, out, () => out && now.current.setOpen(true, x));
       }
       from = null;
       mine = false;
@@ -750,6 +782,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     addEventListener("pointerup", mup);
     addEventListener("pointercancel", mup);
     return () => {
+      cancelAnimationFrame(raf);
       resize.destroy();
       removeEventListener("touchstart", start);
       removeEventListener("touchmove", move);
@@ -766,7 +799,6 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     };
   }, []);
 
-  const out = drag ?? (open ? 1 : 0);
   // As tall as it was left (at least half-screen on the main phone sheet), else its first height;
   // keep one steady height across Sessions / Inbox / Search / Settings / Usage / Terminal / Files.
   const left = grown ? `max(50dvh, ${grown * 100}dvh)` : size === "fit" ? undefined : FIRST[size];
@@ -782,21 +814,23 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       role="region"
       aria-label={label}
       data-maximized={maximized || undefined}
-      inert={!open && drag === null}
+      inert={!open}
       className={cn(
-        "phone-sheet g-sheet group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper pb-(--phone-stage-foot) [-webkit-touch-callout:none]",
+        "phone-sheet g-sheet group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper [-webkit-touch-callout:none]",
         // Up to the window's top: under the status bar, its corners square and top hairline dropped.
         (size === "full" || maximized || grown >= 0.99) && "rounded-t-none border-t-0 pt-[env(safe-area-inset-top)]",
-        drag !== null && "[transition:none]",
       )}
       // Shut, past its own height.
-      style={{ transform: `translateY(calc(${(1 - out) * 100}% + ${(1 - out) * 20}px))`, height }}
+      style={{ transform: outBy(open ? 1 : 0), height }}
     >
       {name === "phone" && size !== "full" && <PhoneDragHandle />}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
       <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}
       </div>
+      {/* What it holds goes on under the dock, fading out over it (kumo, 2026-12-22: it was cut off
+          in a line at the dock's top); its scrollers end above it (sheet-foot). */}
+      <span aria-hidden className="sheet-veil" />
     </div>
   );
 }

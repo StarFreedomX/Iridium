@@ -294,7 +294,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(closed).toBe(1);
   });
 
-  test("renders permanent useful dock controls while Sheet is open and supports swipe-down dismissal", () => {
+  test("renders permanent useful dock controls while Sheet is open and supports swipe-down dismissal", async () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -315,8 +315,8 @@ describe("MobileCapsule States A, B, and C", () => {
     // Flush Sheet owns a full paper floor to bottom:0, so no stage veil may paint over Home's dock.
     expect(document.querySelector(".phone-stage-veil")).toBeNull();
     expect(cap.hasAttribute("data-dock-steady")).toBe(true);
-    const sheetBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='sheet']")!;
-    expect(sheetBtn.getAttribute("aria-pressed")).toBe("true");
+    const shutBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='shut']")!;
+    expect(shutBtn.getAttribute("aria-label")).toBe(t("nav.sheetDown"));
     expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
     expect(cap.querySelector("[data-dock-key='term']")).not.toBeNull();
     expect(cap.querySelector("[data-dock-key='game']")).not.toBeNull();
@@ -333,6 +333,11 @@ describe("MobileCapsule States A, B, and C", () => {
     pointer(window, "pointermove", 180, 804);
     pointer(window, "pointerup", 180, 804);
     expect(sheetCloses).toBe(2);
+
+    // The round key puts the sheet away too (kumo, 2026-12-22), once the drag's own click is past.
+    await new Promise((r) => setTimeout(r, 100));
+    act(() => shutBtn.click());
+    expect(sheetCloses).toBe(3);
   });
 
   test("FileWindow keepMounted preserves panel DOM while hidden and excludes it from active dock host", async () => {
@@ -419,7 +424,7 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => closeChangelog());
   });
 
-  test("horizontally scrollable bottom dock prioritizes Inbox, Terminal, Settings, Quota ahead of Search, Files, Game, Version without Plus", () => {
+  test("horizontally scrollable bottom dock puts Settings first, then Inbox, Terminal, Quota ahead of Search, Files, Game, Version without Plus", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -446,17 +451,16 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(rail).not.toBeNull();
     expect(rail.className).toContain("snap-x");
     expect(rail.className).toContain("overflow-x-auto");
-    // [≡] stays pinned outside the horizontal snap pager.
-    expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
-    expect(cap.querySelector("[data-dock-key='sheet']")).not.toBeNull();
+    // The round key stays pinned outside the horizontal snap pager.
+    expect(rail.querySelector("[data-dock-key='shut']")).toBeNull();
+    expect(cap.querySelector("[data-dock-key='shut']")).not.toBeNull();
     expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7]]);
     // 导览 (later) never on page one, even with room there (kumo #560).
     expect(pagesOf([46, 46, 46], -1, 300, [1])).toEqual([[0, 2], [1]]);
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version", "guide"]);
-    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("g-tint-grad");
-    expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
+    expect(keys).toEqual(["settings", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
+    expect(cap.querySelector<HTMLElement>("[data-dock-key='shut']")?.className).toContain("rounded-full");
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
     expect(searched).toBe(1);
@@ -466,7 +470,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(sheetCloses).toBe(1);
   });
 
-  test("pulled up from a Chat, bottom dock pins gradient Settings on the left, drops sheet bars, and puts + new group first", () => {
+  test("pulled up from a Chat, the dock is the same: the round key at the left puts the sheet away, Settings first in the strip", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -490,24 +494,29 @@ describe("MobileCapsule States A, B, and C", () => {
 
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
-    // Settings is pinned outside the rail with the same wave gradient as Home.
-    expect(rail.querySelector("[data-dock-key='settings']")).toBeNull();
-    expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
-    const pinnedSettings = cap.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
-    expect(pinnedSettings).not.toBeNull();
-    expect(pinnedSettings.className).toContain("g-tint-grad");
-    expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
+    const settings = rail.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["new-group", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
+    expect(keys).toEqual(["settings", "new-group", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
     expect(openedNewGroup).toBe(1);
     expect(sheetCloses).toBe(1);
 
-    act(() => pinnedSettings.click());
+    act(() => settings.click());
     expect(openedSettings).toBe(1);
     expect(sheetCloses).toBe(2);
+  });
+
+  test("in a chat the + has 选择文件: the chat's file chooser, the sheet put away", () => {
+    stubMedia({ phone: true });
+    let picked = 0;
+    let sheetCloses = 0;
+    draw(<MobileCapsule under={{ name: "chat", id: "ch1" }} onConfirm={() => {}} sheetOpen onSheet={() => {}} onCloseSheet={() => { sheetCloses++; }} dockExtras={{ onAttach: () => { picked++; } }} />);
+    const plus = document.querySelector<HTMLButtonElement>("[data-mobile-capsule] [data-dock-key='new-group']")!;
+    expect(plus.getAttribute("aria-label")).toBe(t("composer.pick"));
+    act(() => plus.click());
+    expect([picked, sheetCloses]).toEqual([1, 1]);
   });
 
   test("renders folder icon (never a fallback character) as default group avatar on desktop and mobile", () => {

@@ -224,7 +224,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
                     <button ref={more} type="button" aria-label={mark ? `${t("top.more")}, ${t("nav.inbox")} ${badge(mark)}` : t("top.more")} className={cn("g-press relative grid place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked", onSheet ? "h-9 w-8" : "size-8 pointer-coarse:size-10", late)}>
                       <Ellipsis size={17} />
                       {mark > 0 && (
-                        <span className={cn("g-pop absolute top-0.5 right-0 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[length:calc(10px*var(--s))] leading-none font-semibold tabular-nums", needN ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: needN ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
+                        <span className={cn("g-pop absolute top-0 right-0 grid h-3.5 min-w-3.5 place-items-center rounded-full px-0.75 text-[length:calc(9px*var(--s))] leading-none font-semibold tabular-nums", needN ? "bg-need" : "bg-ink-2 text-on-ink")} style={{ color: needN ? "rgb(255 255 255 / 0.92)" : undefined, boxShadow: "0 0 0 1.5px var(--row-bg, var(--paper))" }}>
                           {badge(mark)}
                         </span>
                       )}

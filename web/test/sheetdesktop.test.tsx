@@ -42,6 +42,9 @@ const wheel = (el: Element, dy: number) =>
     el.dispatchEvent(e);
   });
 
+/** A drag let go: the sheet glides first, and the page is told once that frame is painted. */
+const told = (f: () => void) => vi.waitFor(f);
+
 const drag = (el: Element) =>
   act(() => {
     const at = (type: string, y: number) => {
@@ -82,21 +85,21 @@ test("a push the other way (natural scrolling off) brings it too", () => {
   done();
 });
 
-test("a mouse dragged up from the stack brings it; from the box it chooses words", () => {
+test("a mouse dragged up from the stack brings it; from the box it chooses words", async () => {
   const { box, setOpen, done } = mount();
   drag(box.querySelector(".words")!);
   expect(setOpen).not.toHaveBeenCalled();
   drag(box.querySelector(".rim")!);
-  expect(setOpen).toHaveBeenCalledWith(true, 300);
+  await told(() => expect(setOpen).toHaveBeenCalledWith(true, 300));
   done();
 });
 
-test("from the box while it is empty, a mouse dragged up brings it: no words to choose there", () => {
+test("from the box while it is empty, a mouse dragged up brings it: no words to choose there", async () => {
   const { box, setOpen, done } = mount();
   const words = box.querySelector<HTMLTextAreaElement>(".words")!;
   words.value = "";
   drag(words);
-  expect(setOpen).toHaveBeenCalledWith(true, 300);
+  await told(() => expect(setOpen).toHaveBeenCalledWith(true, 300));
   done();
 });
 

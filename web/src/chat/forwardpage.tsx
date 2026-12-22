@@ -83,7 +83,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
   }
   // An agent's (Iridium's, a command's: Iridium's face): its face, its nick over its words.
   return (
-    <MsgRow className="flex min-w-0 items-start gap-2.5">
+    <MsgRow face={size}>
       {agent ? (
         <span className="grid shrink-0 place-items-center rounded-face g-disc" style={{ width: size, height: size }}>
           {listed && session ? <ChannelFace id={session} agent={listed.agent} size={size} logo={chatLogoSize(size)} /> : <MemberFace member={m.user} name={m.who} size={size} />}
@@ -91,8 +91,8 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
       ) : (
         <ServerFace size={size} script />
       )}
-      <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex min-h-(--text-xs--line-height) min-w-0 items-center">
+      <Run className="msg-col flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="msg-head flex min-h-(--text-xs--line-height) min-w-0 items-center">
           <span className="chat-sender-name truncate font-medium text-ink-2">{m.who || "?"}</span>
         </div>
         {m.text && <Markdown text={m.text} className="chat-body-text w-full" session={linked.length ? at?.session : undefined} files={linked} />}

@@ -404,7 +404,6 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     <div ref={cap} className="float relative flex min-h-(--phone-dock-h) w-full max-w-full items-stretch overflow-hidden rounded-(--phone-dock-radius) bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]">
       <MobileDockBar
         {...dockExtras}
-        homeTint
         quota={sums?.quota}
         onList={onList}
         onQuota={toUsage}

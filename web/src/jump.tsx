@@ -417,7 +417,7 @@ export function Jump({
     <div ref={root} role="search" onMouseDown={(e) => e.target instanceof HTMLInputElement || e.preventDefault()} className="flex min-h-0 flex-1 flex-col text-ink">
       {!phone && searchBox}
       {/* Empty till something is typed: nothing drawn under the box, nothing asked. */}
-      <div ref={box} id="jump-list" role="listbox" aria-label={t("nav.search")} className={cn("no-bar relative min-h-0 flex-1 overflow-y-auto px-2 [overflow-anchor:none]", phone ? "pt-1 pb-2" : "mt-1.5 pb-3")}>
+      <div ref={box} id="jump-list" role="listbox" aria-label={t("nav.search")} className={cn("no-bar relative min-h-0 flex-1 overflow-y-auto px-2 [overflow-anchor:none]", phone ? "sheet-foot pt-1" : "mt-1.5 pb-3")}>
         <div role="none" className="relative" style={{ minHeight: results.height }}>
           {results.rows.map(({ item: x, leaving }) => {
             const option = "at" in x;

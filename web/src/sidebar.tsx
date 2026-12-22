@@ -1104,7 +1104,7 @@ export function Sidebar(p: Props) {
             : undefined
         }
         hidden={p.searching}
-        className="relative min-h-0 flex-1 no-bar overflow-y-auto px-2 pb-3 [overflow-anchor:none]"
+        className={cn("relative min-h-0 flex-1 no-bar overflow-y-auto px-2 [overflow-anchor:none]", p.phone && !picking ? "sheet-foot" : "pb-3")}
         role="tree"
         aria-label={t("nav.sessions")}
       >
@@ -1158,7 +1158,7 @@ export function Sidebar(p: Props) {
         )}
       </div>
       {picking ? (
-        <div data-sidebar-pick="" className="flex h-14 shrink-0 items-center gap-1 border-t border-edge px-2 pointer-coarse:h-16">
+        <div data-sidebar-pick="" className={cn("flex h-14 shrink-0 items-center gap-1 border-t border-edge px-2 pointer-coarse:h-16", p.phone && "relative z-1 mb-(--phone-stage-foot) bg-paper")}>
           <span className="min-w-0 flex-1 truncate px-1.5 text-sm text-ink-2 tabular-nums">{t("managed.picked", { n: pickedIds.length })}</span>
           <button
             type="button"
@@ -1394,7 +1394,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
     <div
       role="tree"
       aria-label={t("nav.inbox")}
-      className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
+      className={cn("flex flex-col", p.sheet && "sheet-foot no-bar h-full overflow-y-auto px-2")}
       onClickCapture={(e) => {
         const el = e.target as Element;
         if (el.closest("[data-swipe-actions], [data-swipe-open]")) return;
