@@ -143,7 +143,7 @@ export function RecordBody({ id, r, asGiven, plain, left, top, bottom, onJump }:
   };
   const grew = `${log.blocks.at(-1)?.at} ${log.drafts.length} ${log.drafts.at(-1)?.text.length}`;
   return (
-    <Stick scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={chat.place} bottom={bottom} style={{ paddingTop: top, paddingBottom: bottom + 20 }}>
+    <Stick scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={chat.place} busy={busy} bottom={bottom} style={{ paddingTop: top, paddingBottom: bottom + 20 }}>
       <div data-column className="chat-scope mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 sm:px-6">
         {/* Its system prompt: expanded at the record's start, or collapsible at the top while earlier
             pages have not been loaded yet so the user does not have to scroll all the way up. */}

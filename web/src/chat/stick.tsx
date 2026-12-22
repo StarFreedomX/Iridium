@@ -5,8 +5,10 @@
 // what comes below shows a key to go down. Whether it follows is the reader's alone: going up by
 // wheel, finger, key or scrollbar lets go, coming back to the end takes it again; nothing this
 // page scrolls by itself changes it. No row is moved, no height animated, nothing waited for.
+// While an agent works what is seen never goes down: what goes at the end leaves its room empty
+// under the last row (rest), filled by what comes next, given up once the turn is over.
 import { ArrowDown } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { t } from "../i18n";
 import { motion, reduced } from "../motion";
@@ -27,6 +29,12 @@ const HAND = 160;
  *  a mouse that is one: it moves nothing and lets nothing go. Taken for a scroll, all of it went up
  *  and down by 1px for as long as they lay there (kumo, 2026-12-22). */
 const RESTING = 4;
+/** The turn over, the room left under the last row stays this long before it is given up: its last
+ *  words, its keys and its thinking gone come one after another. */
+const SETTLE = 600;
+/** What gets shorter this soon after a press is the reader's own doing (a picture put away, an ask
+ *  answered): it goes down at once and leaves no room. */
+const PRESSED = 500;
 /** The key to go down, from far up: put this short of the end, the rest eased. */
 const NEAR = 96;
 /** How far above the end before the scroll-to-bottom button appears without new messages. */
@@ -171,16 +179,14 @@ const footOf = (col: Element | null): Foot | null => {
  *  gone): that much the scroll goes at once, not eased, so they stay where they are; eased, they
  *  went down with each line written over them and came back up, again and again (an agent streaming
  *  over others working under it, kumo, 2026-11-26). What came after them is left to the follow,
- *  eased as before. Shorter over them, nothing: the scroll put back by as much took all that is over
- *  the change down, and the follow brought it up again (each time one of two agents at work began to
- *  speak, its "thinking" gone: kumo, 2026-12-22); what is under the change goes up instead, the way
- *  the follow goes. */
+ *  eased as before. Shorter over them, nothing: what is under
+ *  the change goes up, the way the follow goes, and leaves its room at the end (Stick rest). */
 export const overFoot = (was: Foot | null, at: number | null) => (was && at !== null && at - was.at > 0.5 ? at - was.at : 0);
 
 /** ahead: what is held ends short of the newest (a channel gone far back, channel/log.ts hold): it
  *  brings the page after, read near the end, which is not followed; latest goes back to the newest,
- *  its key always shown meanwhile. */
-export function Stick({ tail, older, ahead, latest, draw, place, style, children, scroller, bottom, quiet, snapshot, onFollow }: { tail: unknown; older: () => Promise<boolean>; ahead?: () => Promise<boolean>; latest?: () => void; draw: () => void; place?: Place; snapshot?: number; onFollow?: (on: boolean) => void; style?: CSSProperties; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; bottom: number; quiet?: boolean }) {
+ *  its key always shown meanwhile. busy: an agent works in it (rest). */
+export function Stick({ tail, older, ahead, latest, draw, place, style, children, scroller, bottom, quiet, snapshot, busy = false, onFollow }: { tail: unknown; older: () => Promise<boolean>; ahead?: () => Promise<boolean>; latest?: () => void; draw: () => void; place?: Place; snapshot?: number; busy?: boolean; onFollow?: (on: boolean) => void; style?: CSSProperties; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; bottom: number; quiet?: boolean }) {
   const own = useRef<HTMLDivElement>(null);
   const after = useRef(ahead);
   after.current = ahead;
@@ -189,8 +195,9 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
   const [away, setAway] = useState(false);
   const [, redraw] = useState(0);
   // following: the reader's; left: px to the end as this last put it; ours: where this put the
-  // scroll (to the part of a px); mark: without the browser's anchoring, the top row and its place.
-  const s = useRef({ following: place?.top == null, expanded: false, frame: 0, last: 0, remaining: 0, ours: -1, left: 0, pane: 0, drawn: false, live: false, tail: undefined as unknown, paging: false, forth: false, drag: false, native: true, mark: null as Mark | null, foot: null as Foot | null, hand: -Infinity, snapshot }).current;
+  // scroll (to the part of a px); mark: without the browser's anchoring, the top row and its place;
+  // rest: px of room under the last row for what went there while an agent worked (busy).
+  const s = useRef({ following: place?.top == null, expanded: false, frame: 0, last: 0, remaining: 0, ours: -1, left: 0, pane: 0, drawn: false, live: false, tail: undefined as unknown, paging: false, forth: false, drag: false, native: true, mark: null as Mark | null, foot: null as Foot | null, hand: -Infinity, snapshot, busy, rest: 0, fall: 0, pressed: -Infinity }).current;
 
   const maxOf = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
   const hands = () => s.drag || performance.now() - s.hand < HAND;
@@ -198,14 +205,55 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
   const put = (el: HTMLElement, top: number) => ((el.scrollTop = top), (s.ours = top));
   /** Px still to go to the end: from where this put it, unless something else moved it since. */
   const leftOf = (el: HTMLElement) => maxOf(el) - (Math.abs(el.scrollTop - s.ours) <= 1 ? s.ours : el.scrollTop);
-  /** Following: what came over the last words moves the scroll by as much, at once. */
+  const setRest = (el: HTMLElement, px: number) => {
+    s.rest = px < 0.5 ? 0 : px;
+    if (s.rest) el.style.setProperty("--rest", s.rest + "px");
+    else el.style.removeProperty("--rest");
+  };
+  /** The end got shorter than where this last put the scroll: the browser has brought it down to
+   *  the new end, or will. */
+  const cut = (el: HTMLElement) => s.following && s.ours > maxOf(el) + 0.5;
+  /** Room under the last row for the scroll to stay at top: as much as is missing, no more, so what
+   *  comes fills it. New room only while an agent works and not for the reader's own press. */
+  const room = (el: HTMLElement, top: number) => {
+    const most = s.busy && performance.now() - s.pressed > PRESSED ? Infinity : s.rest;
+    if (!most) return;
+    // What does not fill the pane tells no height of its own: read with a pane's room under it.
+    if (maxOf(el) <= 0) setRest(el, s.rest + el.clientHeight);
+    const was = s.rest;
+    setRest(el, Math.min(most, Math.max(0, top - (maxOf(el) - was))));
+    if (s.rest > was + 0.5) moveLog("stick.rest", "shorter", { dy: 0, note: `${Math.round(s.rest)}px under` });
+    if (s.following && Math.abs(el.scrollTop - top) > 0.5) put(el, Math.min(top, maxOf(el)));
+  };
+  /** The turn over: the room left is given up, eased, once. */
+  const fall = () => {
+    if (s.fall) return;
+    let last = performance.now(), remaining = motion.move();
+    const go = () => {
+      s.fall = 0;
+      const el = list.current;
+      if (!el || s.busy || !s.rest || !s.following) return;
+      const now = performance.now();
+      const dt = Math.min(32, Math.max(1, now - last));
+      last = now;
+      if (!hands()) {
+        const before = remaining;
+        remaining = reduced() || document.hidden ? 0 : Math.max(0, before - dt);
+        setRest(el, remaining ? s.rest * (remaining / before) ** 2 : 0);
+        put(el, maxOf(el));
+      }
+      if (s.rest) s.fall = requestAnimationFrame(go);
+    };
+    if (document.hidden) go();
+    else s.fall = requestAnimationFrame(go);
+  };
+  /** Following: how far what came over the last words moved them, for the scroll to go with. */
   const under = (el: HTMLElement) => {
     const col = el.firstElementChild, was = s.foot;
     const d = s.following && col && was && col.contains(was.el) ? overFoot(was, offIn(was.el, col)) : 0;
     s.foot = footOf(col);
-    if (!d) return;
-    moveLog("stick.under", "over the last words", { dy: -Math.round(d) });
-    put(el, el.scrollTop + d);
+    if (d) moveLog("stick.under", "over the last words", { dy: -Math.round(d) });
+    return d;
   };
   const mark = (el: HTMLElement) => void (s.mark = s.following || s.native || !el.firstElementChild ? null : topRow(el, el.firstElementChild));
   /** Without the browser's anchoring: what changed over the row at the top moves it nowhere. */
@@ -295,11 +343,14 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     // Short of the newest: its end is no end to follow.
     if (after.current) return;
     if (list.current) list.current.style.overflowAnchor = "none";
+    // Where it was put before the reader left is no place to keep.
+    if (list.current && !s.following) s.ours = Math.min(s.ours, maxOf(list.current));
     s.expanded = false;
     s.following = true;
     setFresh(false);
     setAway(false);
     told.current?.(true);
+    if (s.rest && !s.busy) fall();
   };
   /** To the end, eased from no farther than NEAR (the key pressed, a message sent). */
   const goDown = (why: string) => {
@@ -401,6 +452,7 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
       if (Math.abs(delta) >= 0.5) put(el, el.scrollTop + delta);
       if (!done) return;
       release();
+      s.ours = el.scrollTop;
       s.foot = footOf(el.firstElementChild);
       mark(el);
       // A fold owns its edge until the last frame. Never schedule a
@@ -415,8 +467,14 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
       const lock = anchor.current;
       if (lock && lock.row.isConnected && !paneChanged) return;
       release();
+      if (paneChanged) setRest(el, 0);
+      const own = !!folds.get(el)?.size;
+      const top = cut(el) && !own && !paneChanged ? s.ours : el.scrollTop;
       keep(el);
-      under(el);
+      const by = under(el);
+      if (!s.following) room(el, el.scrollTop);
+      else if (!own && !paneChanged && (s.rest || cut(el))) room(el, top + by);
+      else if (by) put(el, el.scrollTop + by);
       // A live count may change before its row arrives. Spend the gap
       // only on actual growth at the foot, after accounting for changes
       // above it. The normal follow handles any distance left over.
@@ -442,7 +500,7 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
         if (s.expanded && atFoot(el)) follow();
         else syncAway(el);
       } else if (pane) pin(el, "pane");
-      else if (folds.get(el)?.size) pin(el, "own");
+      else if (own) pin(el, "own");
       else if (!s.live && !hands()) pin(el, "open");
       else if (far(leftOf(el), el.clientHeight) && !hands()) pin(el, "far");
       else run();
@@ -520,10 +578,14 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     // meanwhile was followed by nothing, and all of it eased through as the tab came back. In front
     // again (or taken out of the browser's keep of pages left), following: at the end before the
     // first frame.
+    const pressed = () => void (s.pressed = performance.now());
+    window.addEventListener("click", pressed, true);
     const shown = () => void (s.following && !document.hidden && ((s.last = performance.now()), pin(el, "shown")));
     window.addEventListener("pageshow", shown);
     document.addEventListener("visibilitychange", shown);
     return () => {
+      cancelAnimationFrame(s.fall);
+      window.removeEventListener("click", pressed, true);
       window.removeEventListener("pageshow", shown);
       document.removeEventListener("visibilitychange", shown);
       release();
@@ -536,6 +598,14 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     };
   }, []);
 
+  // A turn begun keeps the room there is; over, it is given up a moment later.
+  useEffect(() => {
+    if (busy) return void (s.busy = true);
+    if (!s.busy) return;
+    const id = setTimeout(() => ((s.busy = false), fall()), SETTLE);
+    return () => clearTimeout(id);
+  }, [busy]);
+
   const scrolled = () => {
     if (anchor.current) {
       if (anchor.current.row.isConnected) return;
@@ -543,6 +613,11 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
     }
     const el = list.current!;
     keep(el);
+    // Cut short before its change of height is told: kept where it was, not taken for the reader.
+    if (s.busy && cut(el) && !folds.get(el)?.size) room(el, s.ours);
+    else if (!s.following && s.rest) room(el, el.scrollTop);
+    // Gone down by hand while it follows: that is where it is kept.
+    if (s.following && el.scrollTop > s.ours + 1) s.ours = el.scrollTop;
     // A preview's wheel stays in its document. Only when scrolling chains
     // out of it does the log move. Treat that move like a scrollbar drag,
     // before the opening correction can pull the reader back to the end.

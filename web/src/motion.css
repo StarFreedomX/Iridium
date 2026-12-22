@@ -226,7 +226,7 @@
 [role="log"]::after {
   content: "";
   display: block;
-  height: var(--work-space, 0px);
+  height: calc(var(--work-space, 0px) + var(--rest, 0px));
 }
 .step-reveal {
   --step-height: calc(7 * var(--spacing));

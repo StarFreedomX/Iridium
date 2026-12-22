@@ -229,4 +229,107 @@ describe("a chat at its end", () => {
     grew(60);
     expect(c.el.scrollTop).toBe(read);
   });
+
+  describe("while an agent works", () => {
+    // A browser's own: the room under the last row is height too, and a place past the end is brought back to it.
+    const rest = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--rest")) || 0;
+    const busy = () => {
+      const host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      const proto = HTMLElement.prototype;
+      Object.defineProperty(proto, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? Math.max(PANE, high + rest(this)) : 0; } });
+      Object.defineProperty(proto, "clientHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? PANE : 0; } });
+      const draw = (on: boolean, tail = 1) => act(() => root!.render(<Stick tail={tail} busy={on} older={async () => false} draw={() => {}} bottom={0}><div data-column><p>one</p></div></Stick>));
+      draw(true);
+      const el = host.querySelector<HTMLElement>('[role="log"]')!;
+      const by = (px: number, told = true) => {
+        high += px;
+        el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - PANE);
+        if (told) act(() => resized.forEach((f) => f()));
+      };
+      return { el, draw, by, rest: () => rest(el) };
+    };
+    const play = () => { for (let i = 0; i < 200 && frames.length; i++) act(() => frames.splice(0).forEach((f) => f(performance.now()))); };
+
+    test("a line gone at the end leaves its room; what comes fills it before anything moves", () => {
+      const c = busy(), at = c.el.scrollTop;
+      c.by(-29);
+      expect([c.el.scrollTop, c.rest()]).toEqual([at, 29]);
+      c.by(20);
+      expect([c.el.scrollTop, c.rest()]).toEqual([at, 9]);
+      c.by(-20);
+      c.by(60);
+      expect(c.rest()).toBe(0);
+      expect(c.el.scrollTop).toBe(at + 31);
+    });
+
+    test("cut short before its change of height is told: kept, and still following", () => {
+      const c = busy(), at = c.el.scrollTop;
+      c.by(-29, false);
+      act(() => void c.el.dispatchEvent(new Event("scroll")));
+      expect([c.el.scrollTop, c.rest()]).toEqual([at, 29]);
+      c.by(40);
+      expect(c.el.scrollTop).toBe(at + 11);
+    });
+
+    test("shorter than the pane: what was seen stays too", () => {
+      high = PANE + 20;
+      const c = busy();
+      expect(c.el.scrollTop).toBe(20);
+      c.by(-50);
+      expect([c.el.scrollTop, c.rest()]).toEqual([20, 50]);
+    });
+
+    test("the turn over, the room is given up once, only down to the end", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      try {
+        const c = busy(), at = c.el.scrollTop;
+        vi.advanceTimersByTime(1000);
+        c.by(-29);
+        c.draw(false);
+        c.by(-10);
+        expect([c.el.scrollTop, c.rest()]).toEqual([at, 39]);
+        act(() => void vi.advanceTimersByTime(700));
+        const seen = [c.el.scrollTop];
+        for (let i = 0; i < 200 && frames.length; i++) {
+          vi.advanceTimersByTime(16);
+          act(() => frames.splice(0).forEach((f) => f(performance.now())));
+          seen.push(c.el.scrollTop);
+        }
+        expect(seen.at(-1)).toBe(at - 39);
+        expect(seen.length).toBeGreaterThan(4);
+        expect([...seen].sort((a, b) => b - a)).toEqual(seen);
+        expect(c.rest()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test("the reader's own press, and no agent at work: down at once, no room", () => {
+      const c = busy(), at = c.el.scrollTop;
+      act(() => void c.el.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+      c.by(-200);
+      expect([c.el.scrollTop, c.rest()]).toEqual([at - 200, 0]);
+      play();
+      act(() => root!.unmount());
+      const idle = busy();
+      idle.draw(false);
+      act(() => root!.unmount());
+      root = null;
+      const d = open(<p>one</p>);
+      grew(-30);
+      expect(d.el.style.getPropertyValue("--rest")).toBe("");
+    });
+
+    test("scrolled up, the room goes unseen", () => {
+      const c = busy();
+      c.by(-29);
+      act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -200 })));
+      c.el.scrollTop -= 200;
+      const at = c.el.scrollTop;
+      act(() => void c.el.dispatchEvent(new Event("scroll")));
+      expect([c.el.scrollTop, c.rest()]).toEqual([at, 0]);
+    });
+  });
 });
