@@ -2,10 +2,11 @@
 // one card a member, collapsed by default and unfolding downward on press: 设为管理员, then
 // Harness and groups as chips. Access is configured directly per person with no Link-level ceiling.
 import { useQueryClient } from "@tanstack/react-query";
+import { useServer } from "./at";
 import { useQuery } from "./api/query";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { api } from "./api/client";
+import { useApi } from "./api/useapi";
 import type { Invite, Login, MachineAccess, MachineMember, RunHolder, ServerLink } from "./api/types.gen";
 import { useApps, useMe, isMaster } from "./data";
 import { useOwn } from "./github";
@@ -106,6 +107,7 @@ function IssuedLink({ link }: { link?: Invite }) {
 /** 签发链接 for a person here who lost their account: the Master's alone, never for itself (kumo,
  *  2026-12-22). */
 function useIssue() {
+  const api = useApi();
   const me = useMe().data;
   const qc = useQueryClient();
   const secret = useSecret();
@@ -176,20 +178,23 @@ function applyPending(old: MachineAccess | undefined, edits: Map<string, Pending
 /** Writes rows of machine: overlays pending writes synchronously on click (0ms) and updates the
  *  shared query cache optimistically without waiting for the round-trip (kumo #950). */
 function useRows(machine: string) {
+  const api = useApi();
   const qc = useQueryClient();
   const key = accessQ(machine).queryKey;
   const { data, isFetching } = useQuery(accessQ(machine));
   const [, bump] = useState(0);
   const save = useAccessWrite(machine);
-  const edits = pendingEdits.get(machine);
+  // By server too: each has a "host" (at.ts).
+  const place = `${useServer()}/${machine}`;
+  const edits = pendingEdits.get(place);
   const merged = edits?.size ? applyPending(data, edits).users : (data?.users ?? []);
   const byWho = new Map(merged.map((u) => [u.who, u]));
   const stage = (who: string, member: MachineMember | null, op: () => Promise<unknown>) => {
     const prev = qc.getQueryData<MachineAccess>(key);
-    let map = pendingEdits.get(machine);
+    let map = pendingEdits.get(place);
     if (!map) {
       map = new Map();
-      pendingEdits.set(machine, map);
+      pendingEdits.set(place, map);
     }
     const seq = ++editSeq;
     map.set(who, { seq, member });

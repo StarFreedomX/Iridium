@@ -2,7 +2,8 @@ import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
-import { api } from "./api/client";
+import { type Api } from "./api/client";
+import { useApi } from "./api/useapi";
 import type { Color, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
@@ -48,7 +49,7 @@ export const hasGrant = (g?: { admin?: boolean; bash?: boolean; all?: boolean; g
   !!(g?.admin || g?.bash || g?.all || g?.guilds?.length);
 
 /** Shared write path for every access editor: an empty grant revokes access. */
-export async function writeAccess(machine: string, who: string, grant: MachineGrant) {
+export async function writeAccess(api: Api, machine: string, who: string, grant: MachineGrant) {
   if (hasGrant(grant)) await api.setAccess(machine, who, grant);
   else await api.revokeAccess(machine, who);
 }
@@ -81,8 +82,9 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
 
 /** A member's tier never transfers ownership. */
 export function useAccessActions(machine: string, who: string, onSaved?: () => void) {
+  const api = useApi();
   const save = useAccessWrite(machine, onSaved);
-  const onPick = (grant: MachineGrant) => save.mutate(() => writeAccess(machine, who, grant));
+  const onPick = (grant: MachineGrant) => save.mutate(() => writeAccess(api, machine, who, grant));
   return { onPick, busy: save.isPending };
 }
 
@@ -375,6 +377,7 @@ export type BindTo = { there: string; name: string; avatar?: string; node: strin
 /** 这是我's page (the menu's next page, as 仅限组 is): the two faces, this login's and that one's,
  *  each its node's name under it; one line of what it does; 发送 asks that login there. */
 function BindPage({ to, onBack, onDone }: { to: BindTo; onBack: () => void; onDone?: () => void }) {
+  const api = useApi();
   const me = useMe().data;
   const own = useApps().data?.ownName ?? "";
   const [busy, setBusy] = useState(false);

@@ -46,12 +46,6 @@ func Built() fs.FS {
 // Pictures from here, and a bound GitHub account's avatar from GitHub's.
 const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://avatars.githubusercontent.com; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-// serverPage is a linked Iridium's settings, drawn in a frame of the page itself (web/src/at.ts):
-// serverCSP is CSP, framed by this Iridium's own page alone.
-const serverPage = "/server.html"
-
-var serverCSP = strings.Replace(CSP, "frame-ancestors 'none'", "frame-ancestors 'self'", 1)
-
 type file struct {
 	raw, br, gz []byte
 	hash, ctype string
@@ -181,7 +175,7 @@ func (a *App) load() {
 		idx.gz = nil
 	}
 	for k, f := range a.files {
-		f.canGzip = f.gz != nil || f.br != nil || k == "/index.html" || k == serverPage
+		f.canGzip = f.gz != nil || f.br != nil || k == "/index.html"
 		src := f.raw
 		if src == nil {
 			src = f.br
@@ -249,10 +243,6 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Cache-Control", "max-age=0, stale-while-revalidate=2592000")
 	} else {
 		h.Set("Cache-Control", "no-cache")
-	}
-	if p == serverPage {
-		h.Set("Content-Security-Policy", serverCSP)
-		h.Set("Referrer-Policy", "same-origin")
 	}
 	if p == "/index.html" {
 		h.Set("Content-Security-Policy", CSP)

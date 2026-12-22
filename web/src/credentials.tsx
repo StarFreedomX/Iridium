@@ -7,7 +7,8 @@ import { useQuery } from "./api/query";
 import { Menu } from "@base-ui/react/menu";
 import { LockKeyhole, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import type { SecretInfo, SecretScope } from "./api/types.gen";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
@@ -65,7 +66,7 @@ export function useMasterOf(master?: string): { name: string; avatar?: string } 
 /** Deletes a credential for good (its row's menu, its page's foot). */
 export async function deleteSecret(qc: QueryClient, name: string) {
   try {
-    await api.deleteSecret(name);
+    await apiOf(qc).deleteSecret(name);
     toast(t("secrets.deleted", { name }));
   } catch (e) {
     toast(t("err.secret"), { error: true, description: errText(e) });
@@ -78,6 +79,7 @@ export const secretLine = (s: SecretInfo) => [s.note, scopeLabel(s.scope || "all
 
 /** Stores a value under a new name (or replaces one by that name). */
 function NewSecret({ done }: { done: () => void }) {
+  const api = useApi();
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [value, setValue] = useState("");

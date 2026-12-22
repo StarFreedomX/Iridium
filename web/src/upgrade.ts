@@ -11,7 +11,6 @@
 // one draws, the curtain frozen all the while they came (kumo, 2026-12-22: it lagged at the end).
 import { useSyncExternalStore } from "react";
 import { ApiError, posting, request } from "./api/client";
-import { FAR } from "./at";
 import type { UpdateState } from "./api/types.gen";
 import { saveOver } from "./keepover";
 import { getCarried, onCarried, type Link } from "./store";
@@ -118,10 +117,8 @@ export function shouldHoldChunkReload(): boolean {
 }
 
 /** Called right as the user triggers POST /v1/internal/update so the upgrade curtain shows at once.
- *  Not in a linked Iridium's settings (at.ts): what would be probed there is this Iridium, up all
- *  along, and the frame loaded again under the update's own request. */
+ *  This Iridium's alone: a linked one's update leaves this one up. */
 export function beginUpgrade() {
-  if (FAR) return;
   const was = isUpgrading();
   manualUpgrading = true;
   startedVersion = getCarried<UpdateState>("update")?.current ?? null;

@@ -1,14 +1,18 @@
-// The settings of a linked Iridium (at.ts, serverswitch.tsx): what its page may ask, which servers
-// may be picked, and the frame over this one's settings.
+// The settings of a linked Iridium (server.tsx, serverswitch.tsx): what they may ask, which servers
+// may be picked, and that no answer or change of one server is another's.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { queryClient } from "../src/api/client";
+import { useApi } from "../src/api/useapi";
+import { clientAt, queryClient } from "../src/api/client";
 import type { App, Apps, Settings } from "../src/api/types.gen";
 import { atURL } from "../src/at";
 import { setLang } from "../src/i18n";
-import { ServerFrame, ServerPick } from "../src/serverswitch";
+import { keepQuery, useApps } from "../src/data";
+import { ServerScope } from "../src/server";
+import { ServerPick } from "../src/serverswitch";
+import { setCarried, useCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -78,15 +82,6 @@ describe("ServerPick", () => {
     expect(onServer).toHaveBeenCalledExactlyOnceWith("a");
     expect(open).toHaveBeenCalledOnce();
   });
-  test("the focus gone to a server's frame: the servers' menu shuts", async () => {
-    give([peer("a", "Alpha", { linkGrant: MEMBER })]);
-    const host = await draw(<ServerPick onServer={() => {}} />);
-    const key = host.querySelector<HTMLElement>("[data-server-pick]")!;
-    await act(async () => key.click());
-    expect(key.getAttribute("aria-expanded")).toBe("true");
-    await act(async () => void dispatchEvent(new Event("blur")));
-    expect(key.getAttribute("aria-expanded")).toBe("false");
-  });
   test("one not connected, and one where this login is no Member, cannot be picked", async () => {
     give([peer("a", "Alpha", { linkGrant: MEMBER }), peer("b", "Beta", { linkGrant: MEMBER, online: false }), peer("c", "Gamma", { linkGrant: { bash: true } as App["linkGrant"] })]);
     const onServer = vi.fn();
@@ -106,28 +101,45 @@ describe("ServerPick", () => {
   });
 });
 
-describe("ServerFrame", () => {
-  // The source WebKit gives a word said in tail position: this page itself.
-  const say = (word: object, { from = NODE, origin = location.origin } = {}) =>
-    act(async () => void dispatchEvent(new MessageEvent("message", { data: { ir: "server", from, ...word }, origin, source: window })));
-  test("shown once its page says it is drawn; its picks and its shut are this page's", async () => {
-    const onServer = vi.fn();
-    const onClose = vi.fn();
-    const host = await draw(<ServerFrame node={NODE} onServer={onServer} onClose={onClose} />);
-    const box = host.querySelector<HTMLElement>("[data-server-frame]")!;
-    const frame = host.querySelector("iframe")!;
-    expect(frame.getAttribute("src")).toBe(`/server.html?node=${NODE}#/settings`);
-    expect(box.className).toContain("opacity-0");
-    await say({ ready: true }, { origin: "https://elsewhere.example" });
-    await say({ ready: true }, { from: "another" });
-    expect(box.className).toContain("pointer-events-none");
-    await say({ ready: true });
-    expect(box.className).not.toContain("pointer-events-none");
-    await say({ pick: { node: "", tab: "looks" } });
-    expect(onServer).toHaveBeenLastCalledWith("", "looks");
-    await say({ pick: { node: "x", tab: "nonsense" } });
-    expect(onServer).toHaveBeenLastCalledWith("x", undefined);
-    await say({ close: true });
-    expect(onClose).toHaveBeenCalledOnce();
+describe("ServerScope", () => {
+  test("what is in it reads and writes that server's alone, none of this one's copies", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      asked.push(`${init?.method ?? "GET"} ${url}`);
+      return new Response(JSON.stringify(url.endsWith("/apps") ? { apps: [], logins: [], invites: [], ownName: "There" } : url.endsWith("/me") ? { id: "x/kumo", name: "kumo", admin: true, bash: true } : url.endsWith("/settings/settings") ? {} : []), { status: 200 });
+    });
+    give([]);
+    // This one's as this device kept it, and its stream's: neither is the other's first draw.
+    keepQuery("apps", { apps: [], ownName: "Home" });
+    setCarried("needs", { pending: [] });
+    const drawn: (string | undefined)[] = [];
+    let put: (() => Promise<unknown>) | undefined;
+    function Name() {
+      const api = useApi();
+      put = () => api.putSettings({ beta: true });
+      drawn.push(useApps().data?.ownName, useCarried("needs") ? "Home's needs" : undefined);
+      return null;
+    }
+    await draw(<ServerScope node={NODE}><Name /></ServerScope>);
+    await act(async () => void (await vi.waitFor(() => expect(drawn).toContain("There"))));
+    expect(drawn).not.toContain("Home");
+    expect(drawn[1]).toBeUndefined();
+    await act(async () => void (await put!()));
+    expect(asked.filter((x) => x.startsWith("PUT"))).toEqual([`PUT /v1/internal/nodes/${NODE}/settings/settings`]);
+    // Who one is there goes by this one's name and face: the one thing asked here.
+    expect(asked.filter((x) => !x.includes(`/nodes/${NODE}/settings/`))).toEqual(["GET /v1/internal/me"]);
+    expect(queryClient.getQueryData<Apps>(["apps"])?.ownName).toBe("Home");
+    expect(clientAt(NODE).getQueryData<Apps>(["apps"])?.ownName).toBe("There");
+    vi.unstubAllGlobals();
+  });
+
+  // One of these asking by the page's own api would read, or change, this Iridium from another's settings.
+  test("the settings' own files ask by their scope's server, never this one's api or client", () => {
+    const files = import.meta.glob("../src/{actors,apps,confirms,credentials,devices,github,guest,linkorder,machineroster,manage,members,persona,programrow,programs,publicaccess,roleboard,storage,system,updateask}.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+    expect(Object.keys(files)).toHaveLength(19);
+    for (const [f, text] of Object.entries(files)) {
+      const names = /import \{([^}]*)\} from "\.\/api\/client"/.exec(text)?.[1]?.split(",").map((x) => x.trim()) ?? [];
+      expect(names.filter((n) => ["api", "queryClient", "request", "get", "write", "writeAgain", "sat"].includes(n)), f).toEqual([]);
+    }
   });
 });

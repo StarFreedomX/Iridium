@@ -16,7 +16,7 @@ import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo,
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
-import type { Need, Workspace } from "./api/types.gen";
+import type { Apps, Need, Workspace } from "./api/types.gen";
 import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
@@ -164,6 +164,8 @@ const loadPanels = () => {
     void import("./storage").then(({ storageQ }) => queryClient.prefetchQuery(storageQ));
   }
   if (me?.local && me?.admin) void queryClient.prefetchQuery(publicQ);
+  // The linked Iridiums' settings, switched to from these (server.tsx).
+  void import("./server").then((m) => m.serversAhead(queryClient.getQueryData<Apps>(["apps"])));
   // The cache's figures, which the window's 这个浏览器 shows.
   void import("./device/state").then((m) => m.ahead());
   void queryClient.prefetchQuery(agentsQ);

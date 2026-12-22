@@ -3,6 +3,7 @@
 // round trip). Components read them with useCarried; nothing is a patch.
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { useRef, useSyncExternalStore } from "react";
+import { carriedAt, useServer } from "./at";
 import type { Needs, Context, Session, SessionState, UpdateState } from "./api/types.gen";
 
 export type LiveLamps = ReadonlyMap<string, Pick<Session, "status" | "workChannel" | "offline" | "needs" | "background">>;
@@ -52,7 +53,10 @@ function listen(key: string) {
   return l;
 }
 
-export function useCarried<T>(key: string | null): T | undefined {
+/** here: this Iridium's, in a linked one's settings (at.ts) too, where it is that one's. */
+export function useCarried<T>(name: string | null, here = false): T | undefined {
+  const server = useServer();
+  const key = name && carriedAt(here ? "" : server, name);
   return useSyncExternalStore(
     key ? listen(key) : noop,
     () => (key ? (states.get(key) as T | undefined) : undefined),
@@ -100,7 +104,9 @@ export function useRowField<T extends string | number | boolean | undefined>(id:
 }
 /** pick of key's state (a string, a number, a boolean): drawn again as that changes, not as
  *  anything else of the state does. */
-export function useCarriedPick<T, V extends string | number | boolean | undefined>(key: string | null, pick: (v: T | undefined) => V): V {
+export function useCarriedPick<T, V extends string | number | boolean | undefined>(name: string | null, pick: (v: T | undefined) => V): V {
+  const server = useServer();
+  const key = name && carriedAt(server, name);
   return useSyncExternalStore(
     key ? listen(key) : noop,
     () => pick(key ? (states.get(key) as T | undefined) : undefined),

@@ -250,17 +250,4 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     expect(got).toEqual({ ready: false, nextEntry: null });
   });
-
-  test("an update of a linked Iridium from its settings does not take this one, up all along, for it", async () => {
-    vi.resetModules();
-    vi.doMock("../src/at", async (real) => ({ ...(await real<typeof import("../src/at")>()), FAR: true }));
-    const asked = vi.fn(up("/assets/index-new.js"));
-    vi.stubGlobal("fetch", asked);
-    const far = await import("../src/upgrade");
-    far.beginUpgrade();
-    expect(far.isUpgrading()).toBe(false);
-    expect(asked).not.toHaveBeenCalled();
-    vi.doUnmock("../src/at");
-    vi.resetModules();
-  });
 });

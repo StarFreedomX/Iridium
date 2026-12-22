@@ -7,7 +7,6 @@
 // one: index.html's <meta name="ir-node">. Channels, groups, sessions, files and apps (ChannelApp.id,
 // Login.app: bare) are not identities (node.ts).
 import { SystemID, type Bind, type Binds } from "./api/types.gen";
-import { AT } from "./at";
 import { NODE_TYPE, type Placed } from "./node";
 import { getCarried, onCarried, useCarried } from "./store";
 
@@ -27,9 +26,8 @@ const SCRIPT = "script:";
 const BOT = "bot:";
 
 // This Iridium's node ID: the page is told it in index.html (<meta name="ir-node">; internal/webui,
-// devserve, vite's dev server alike), before it draws, never once /me answers. A linked one's
-// settings page (at.ts): that one, whose IDs it reads.
-const self = AT || (document.querySelector<HTMLMetaElement>('meta[name="ir-node"]')?.content ?? "");
+// devserve, vite's dev server alike), before it draws, never once /me answers.
+const self = document.querySelector<HTMLMetaElement>('meta[name="ir-node"]')?.content ?? "";
 /** This Iridium's node ID. */
 export const selfNode = () => self;
 
@@ -65,20 +63,21 @@ export const useBinds = () => useCarried<Binds>("binds")?.binds ?? NO_BINDS;
 const NO_BINDS: Bind[] = [];
 
 /** Who x is: an id, or a row with its id (a Satori user, a channel's member). A login of a bound
- *  pair's other node is the login here (its kind, app and login; no node), its id as it is. */
-export function who(x: Placed): Who {
+ *  pair's other node is the login here (its kind, app and login; no node), its id as it is. at: the server it is
+ *  read at, this one unless given (another's settings, at.ts). */
+export function who(x: Placed, at = self): Who {
   const id = idOf(x);
-  return { ...read(oneID(id)), id };
+  return { ...read(oneID(id), at), id };
 }
 
-function read(id: string): Omit<Who, "id"> {
+function read(id: string, at = self): Omit<Who, "id"> {
   if (!id || id === SystemID || id === "iridium") return { kind: "system" };
   const i = id.indexOf("/");
   // A word: "local" (this machine's way in as no one), "*" (every person).
   if (i <= 0) return { kind: "person", login: id };
   const node = id.slice(0, i);
   const rest = id.slice(i + 1);
-  const far = node === self ? {} : { node };
+  const far = node === at ? {} : { node };
   if (rest.startsWith(AGENT)) return { kind: "agent", session: rest.slice(AGENT.length), ...far };
   if (rest.startsWith(SCRIPT)) return { kind: "script", script: rest.slice(SCRIPT.length), ...far };
   // A cross-Link Bot login ("<node>/bot:<app>.<login>"): single segment after node.
@@ -111,8 +110,8 @@ export function personPattern(x: Placed): string | undefined {
 /** The session of this Iridium's that x names: an agent's of this node (one a node runs for this
  *  one too: its ID is this one's); none for anyone else, an agent of another node's among them
  *  ("<node>/agent:<session>": its session is there, no route here takes it by its session). */
-export function localSession(x: Placed): string | undefined {
-  const w = who(x);
+export function localSession(x: Placed, at = self): string | undefined {
+  const w = who(x, at);
   return w.kind === "agent" && !w.node ? w.session : undefined;
 }
 
@@ -183,7 +182,7 @@ export const appPrefix = (a: ListedApp) => appPrefixAt(a);
 
 /** A login of the apps list (its app bare) as an ID: a person "<node>/<login>", a bot's login
  *  "<self>/<app>/<login>". apps: the list, which says which app is a node. */
-export const loginID = (l: { app: string; id: string }, apps: readonly ListedApp[] = []) => {
+export const loginID = (l: { app: string; id: string }, apps: readonly ListedApp[] = [], node = self) => {
   const a = apps.find((x) => x.id === l.app);
-  return `${a ? appPrefix(a) : l.app === self ? self : `${self}/${l.app}`}/${l.id}`;
+  return `${a ? appPrefixAt(a, node) : l.app === node ? node : `${node}/${l.app}`}/${l.id}`;
 };
