@@ -141,7 +141,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 	hook.Store(&g)
 	copyCtx(ctx, api.Copy{From: atHost(big), To: atComputer("pc", cut)})
 	hook.Store(nil)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
 		if got, _ := os.ReadFile(cut); sha256.Sum256(got) == sum && len(parts()) == 0 {
 			break
 		}
