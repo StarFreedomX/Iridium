@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -53,28 +52,6 @@ func (s *Server) quota(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, out)
-}
-
-// quotaPeers are the linked Iridiums to ask for their agents' quota on c's account, and what each
-// answers by (as): two callers with the same as are answered the same. One known to give c no
-// agent is not asked: it refuses, and Home, open, asks every few seconds (14,564 refusals in the
-// log of 2026-12-23).
-func (s *Server) quotaPeers(c caller) (apps []string, as string) {
-	var b strings.Builder
-	apps = s.linkedNodes(func(app string) bool {
-		if c.Web() || c.Host() {
-			if grant, known := s.receivedGrant(c, app); known {
-				shares := s.receivedSharesAt(grant, app)
-				if len(shares) > 0 {
-					fmt.Fprintf(&b, "|%s:%s", app, strings.Join(shares, ","))
-				}
-				return len(shares) > 0
-			}
-		}
-		fmt.Fprintf(&b, "|%s?%s", app, c.ID())
-		return true
-	})
-	return apps, b.String()
 }
 
 // quotaStart is the start of the quota window's active span. When w.ResetsAt is in the future,
