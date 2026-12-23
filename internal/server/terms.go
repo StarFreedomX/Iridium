@@ -26,7 +26,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pty"
@@ -398,6 +397,10 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 			refuse(w, fault.NoSuchTerminal, "no such terminal for this login. Check GET internal/me and GET internal/terms. A restart or expiry can remove the screen. Check the command result before repeating it")
 			return
 		}
+		if ended, _, _ := t.Ended(); !ended && t.Computer != "" && t.Backend() == nil && r.Method != http.MethodDelete {
+			s.termError(w, r, t.Computer, session.ErrOffline)
+			return
+		}
 		h(w, r, t)
 	}
 }
@@ -620,7 +623,11 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		t.Stop()
 		return
 	}
-	reply(w, http.StatusOK, s.screenOf(t, reader(c), true))
+	sc := s.screenOf(t, reader(c), true)
+	if req.Line != "" && sc.Running {
+		t.KeepAcrossRestart()
+	}
+	reply(w, http.StatusOK, sc)
 }
 
 // continuationTerminalState reads status through the same terminal entry point
@@ -641,7 +648,11 @@ func (s *Server) continuationTerminalState(id string, b ledger.Back) relay.Termi
 		if ended, _, _ := t.Ended(); ended {
 			return relay.TerminalExited
 		}
-		if far, ok := t.Backend().(*farTerm); ok {
+		if t.Computer != "" {
+			far, ok := t.Backend().(*farTerm)
+			if !ok || far == nil || far.mc == nil {
+				return relay.TerminalUnreachable
+			}
 			if _, err := far.mc.Conn(); err != nil {
 				return relay.TerminalUnreachable
 			}
@@ -817,8 +828,12 @@ func (s *Server) termPin(w http.ResponseWriter, r *http.Request, t *term.Termina
 
 // termStop returns the final screen once, then forgets the terminal for everyone.
 func (s *Server) termStop(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
-	t.Stop()
-	t.WaitEnd(r.Context(), 5*time.Second)
+	if t.Backend() == nil {
+		t.End(term.Exit{Error: "it could not be ended there: " + wire.ErrOffline.Error()})
+	} else {
+		t.Stop()
+		t.WaitEnd(r.Context(), 5*time.Second)
+	}
 	screen := s.screenOf(t, reader(callerOf(r)), false)
 	s.dropTerm(t)
 	reply(w, http.StatusOK, screen)
@@ -1109,7 +1124,7 @@ func (s *Server) termOpened(t *term.Terminal, c caller) {
 // termMeta is what a terminal's executor keeps of it for this side (wire.TermOpen.Meta): who
 // opened it, so that an Iridium started again takes it up as it was. One kept by an executor
 // before 2026-12-06 may have a "channel" too: terminals are of no channel now, it is not read.
-// Pinned as it was opened: one pinned or unpinned later is taken up as it opened.
+// Pinned as it was opened: when adopted from the executor alone (not saved in terms_restart), one pinned or unpinned later is taken up as it opened.
 type termMeta struct {
 	Limited     bool              `json:"limited,omitempty"`
 	By          string            `json:"by,omitempty"`
@@ -1254,58 +1269,43 @@ func (s *Server) termsSync(id string) {
 				if err := mc.TermAttach(ctx, st.Term, t.Offset(), far); wire.IsCode(err, wire.CodeNotFound) {
 					delete(there, st.Term) // the shell exited between list and attach
 				}
+				continue
 			}
+			far := newFarTerm(s, mc, t, st.End)
+			t.Start(far)
+			if err := mc.TermAttach(ctx, st.Term, t.Offset(), far); err != nil {
+				far.close()
+				t.Start(nil)
+				if wire.IsCode(err, wire.CodeNotFound) {
+					delete(there, st.Term)
+				}
+				continue
+			}
+			s.logf("term: took up %s at %s again", st.Term, id)
+			s.termsChanged()
 		case t == nil && st.Exit == nil:
 			var meta termMeta
 			_ = json.Unmarshal(st.Meta, &meta)
-			var adoptCaller caller
-			hasAdoptCaller := false
-			if lc := meta.LinkCommand; lc != nil {
-				s.seedFarTurn(lc.App, lc.Agent, lc.Holders, lc.HoldersSet)
-				adoptCaller = caller{Identity: s.identity(lc.App, lc.Agent, meta.By), linkFor: lc.For, linkHolders: lc.Holders, linkHoldersSet: lc.HoldersSet, hops: lc.Hops, linkCommand: lc}
-				adoptCaller.Limited = meta.Limited || lc.Limited
-				hasAdoptCaller = true
-			} else if meta.Opener != "" {
-				if node, login, ok := ident.Login(meta.Opener); ok {
-					adoptCaller = caller{Identity: s.identity(node, login, meta.By)}
-					adoptCaller.Limited = meta.Limited
-					hasAdoptCaller = true
-				}
+			in := term.Info{
+				ID:          st.Term,
+				Computer:    id,
+				Line:        st.Line,
+				Cwd:         st.Cwd,
+				By:          meta.By,
+				Opener:      meta.Opener,
+				Limited:     meta.Limited,
+				Session:     meta.Session,
+				LinkCommand: meta.LinkCommand,
+				Agent:       st.Agent,
+				Started:     time.UnixMilli(st.Started),
 			}
-			var release func()
-			var once sync.Once
-			done := func() {
-				once.Do(func() {
-					if release != nil {
-						release()
-					}
-				})
+			changed, done, ok := s.admitAdoptedTerm(st.Term, id, in)
+			if !ok {
+				mc.TermForget(st.Term)
+				continue
 			}
-			if hasAdoptCaller {
-				var err error
-				release, err = s.admit(adoptCaller, id, access.NeedBash, func() {
-					if cur := s.terms.Get(st.Term); cur != nil {
-						s.terms.Drop(cur.ID)
-						cur.Stop()
-					}
-				})
-				if err != nil {
-					mc.TermForget(st.Term)
-					continue
-				}
-			}
-			changed := func() {
-				s.termsChanged()
-				cur := s.terms.Get(st.Term)
-				if cur == nil {
-					done()
-					return
-				}
-				if ended, _, _ := cur.Ended(); ended {
-					done()
-				}
-			}
-			t = s.terms.Add(term.Info{ID: st.Term, Computer: id, Line: st.Line, Cwd: st.Cwd, By: meta.By, Opener: meta.Opener, Limited: meta.Limited, Session: meta.Session, LinkCommand: meta.LinkCommand, Agent: st.Agent, Changed: changed, Started: time.UnixMilli(st.Started)}, max(st.Cols, 2), max(st.Rows, 1))
+			in.Changed = changed
+			t = s.terms.Add(in, max(st.Cols, 2), max(st.Rows, 1))
 			t.Pin(meta.Pinned)
 			far := newFarTerm(s, mc, t, st.End)
 			t.Start(far)
