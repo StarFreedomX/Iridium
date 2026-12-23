@@ -1,14 +1,12 @@
 // The thinking effort as a slider of stops (Codex's), in the model key's panel: dragged, tapped on
 // the track or moved with the keys, it snaps to a level; only a level let go of is sent. The fill is
-// 通用渐变's colours drifting along it to the knob (chat/liquid.ts, drawn by chat/liquidpaint.ts; kumo,
-// 2026-12-23).
+// a jelly in 通用渐变's hues (chat/liquid.ts, drawn by chat/liquidpaint.ts; kumo, 2026-12-23).
 import { effortAt } from "../splash/figure";
 import { Slider } from "@base-ui/react/slider";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { t, useLang } from "../i18n";
 import { zh, type Key } from "../i18n/zh";
 import { buzz, cn, focusRing } from "../ui";
-import { waveTint } from "../wavehue";
 import { flowIn, type Flowing } from "./liquid";
 
 /** The agents' own names of levels the page has no name for (dsh: a provider's Ultra), by id. */
@@ -59,7 +57,6 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
   useEffect(() => void (known && !page && effortAt(levels[i] ?? "", frac)), [i, known]);
   const track = useRef<HTMLDivElement>(null);
   const tube = useRef<HTMLSpanElement>(null);
-  const knob = useRef<HTMLSpanElement>(null);
   const liquid = useRef<Flowing>(null);
   // Where the finger is along the track as it drags the knob (0..1), else null: the knob is drawn
   // there, not at the stop the slider has it at.
@@ -67,7 +64,7 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
   const fracNow = useRef(frac);
   fracNow.current = frac;
   useLayoutEffect(() => {
-    liquid.current = flowIn(tube.current!, knob.current!, fracNow.current, !!document.querySelector("[data-still]"));
+    liquid.current = flowIn(tube.current!, fracNow.current, n, !!document.querySelector("[data-still]"));
     return () => {
       liquid.current?.stop();
       liquid.current = null; // a drag may outlast it
@@ -78,9 +75,10 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
   const down = (e: ReactPointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
     const { left, width, height } = track.current!.getBoundingClientRect(), from = e.clientX, id = e.pointerId;
+    liquid.current?.poke(from - left);
     const move = (m: PointerEvent) => {
       if (m.pointerId !== id || (held.current === null && Math.abs(m.clientX - from) < 2)) return;
-      held.current = Math.min(1, Math.max(0, (m.clientX - left - height / 2) / Math.max(1, width - height)));
+      held.current = (m.clientX - left - height / 2) / Math.max(1, width - height);
       liquid.current?.aim(fracNow.current, held.current);
     };
     const over = new AbortController();
@@ -128,13 +126,13 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
         <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} {...focusRing} className="group/effort min-w-0">
           <Slider.Control onPointerDownCapture={down} className={cn("relative flex cursor-grab touch-none items-center data-dragging:cursor-grabbing", compact ? "h-6 pointer-coarse:h-9" : "h-7 pointer-coarse:h-10")}>
             <Slider.Track ref={track} data-track className="relative h-(--eh) w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]">
-              <span ref={waveTint} aria-hidden data-tint-surface="" className="pointer-events-none absolute inset-0">
-                <span ref={tube} className="effort-tube absolute inset-0 overflow-hidden rounded-full" style={{ "--frac": frac } as CSSProperties} />
+              <span aria-hidden data-tint-surface="" className="pointer-events-none absolute inset-0" style={{ "--frac": frac } as CSSProperties}>
                 {/* The stops: notches on the line the knob's middle runs along. */}
                 {levels.map((l, k) => (
-                  <span key={l} className={cn("absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-(--dur-2)", k === i ? "bg-white/0" : k < i ? "bg-white/70" : "bg-ink-4")} style={{ left: `calc(var(--eh) / 2 + (100% - var(--eh)) * ${n > 1 ? k / (n - 1) : 0})` }} />
+                  <span key={l} className={cn("absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-(--dur-2)", k === i ? "bg-transparent" : "bg-ink-4")} style={{ left: `calc(var(--eh) / 2 + (100% - var(--eh)) * ${n > 1 ? k / (n - 1) : 0})` }} />
                 ))}
-                <span ref={knob} className="effort-knob group-data-in/effort:outline-2 group-data-in/effort:outline-offset-1 group-data-in/effort:outline-ink-3" />
+                <span ref={tube} className="effort-tube absolute inset-0 rounded-full" />
+                <span className="effort-knob group-data-in/effort:outline-2 group-data-in/effort:outline-offset-1 group-data-in/effort:outline-ink-3" />
               </span>
               {/* What the keys and a screen reader take; drawn by the knob above, which glides. */}
               <Slider.Thumb getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")} aria-label={t("composer.effort")} className="size-(--eh) opacity-0 outline-none" />

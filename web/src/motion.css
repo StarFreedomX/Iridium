@@ -490,28 +490,29 @@
 }
 
 /* Reduced motion: no movement anywhere, only short fades. */
-/* --- snap: the effort slider's fill and knob. chat/liquid.ts moves both, the knob by its transform
-   alone; no transitions here. The tube's two colours are what the fill is painted from, read off
-   it as they drift; with no WebGL2 (data-flat) their gradient is the fill. The knob is a little larger
-   than the track (--eh). --- */
+/* --- snap: the effort slider's fill and knob, both drawn by chat/liquid.ts: the tube's two colours are what it
+   takes them from where they do not drift (黑白, one colour). The knob here is only the ring the keys' focus
+   has; with no WebGL2, or its shader not worked out yet (data-flat), the tube's own background is the fill and
+   this the knob. It is a little larger than the track (--eh). --- */
 .effort-tube {
   color: var(--wave-a);
   border-color: var(--wave-b);
 }
 .effort-tube[data-flat] {
-  background: var(--tint-grad-x);
   clip-path: inset(0 calc((1 - var(--frac)) * (100% - var(--eh))) 0 0 round 999px);
   transition: clip-path var(--move) var(--ease-out);
 }
 .effort-knob {
   position: absolute;
-  left: -2px;
+  left: calc(var(--frac) * (100% - var(--eh)) - 2px);
   top: -2px;
   width: calc(var(--eh) + 4px);
   height: calc(var(--eh) + 4px);
   border-radius: 50%;
-  will-change: transform;
-  background: radial-gradient(circle at 50% 34%, #fff 40%, oklch(1 0 0 / 0.86) 72%, oklch(1 0 0 / 0.7));
-  box-shadow: 0 0 0 0.5px oklch(0 0 0 / 0.07), 0 1px 3px oklch(0 0 0 / 0.2), 0 2px 8px color-mix(in oklab, var(--wave-deep) 34%, transparent), inset 0 -1px 2px color-mix(in oklab, var(--wave-a) 30%, transparent);
+}
+.effort-tube[data-flat] + .effort-knob {
+  background: #fff;
+  box-shadow: 0 1px 4px oklch(0 0 0 / 0.25);
+  transition: left var(--move) var(--ease-out);
 }
 

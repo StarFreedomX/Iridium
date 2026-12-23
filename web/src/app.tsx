@@ -209,7 +209,7 @@ void import("./devicekey").then((m) => m.keepFresh());
 void settled().then(() => import("./device/boot"));
 void prefetch().then((all) => {
   if (!all) return;
-  void loadChat().catch(() => {});
+  void loadChat().then(() => import("./chat/liquidpaint")).then((m) => m.painterAhead()).catch(() => {});
   loadPanels();
 });
 
