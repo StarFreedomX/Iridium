@@ -420,7 +420,7 @@ func (s *Server) usedToday(id string) int64 {
 // agent's session it sees only as one beside it in a channel (fellow) not, but its own and a
 // channel (api.Session.Channel) yes. No agent is kept from anyone (docs/api.md "身份").
 func (s *Server) using(c caller, id string) (*api.SessionState, error) {
-	st, err := s.ss.State(id)
+	st, err := s.usingState(id)
 	if err != nil {
 		return nil, err
 	}

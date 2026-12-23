@@ -93,7 +93,7 @@ type Server struct {
 	farPage         sync.Mutex // what the pages are told of a far session, with whether its work goes on as it is then (sayFar)
 	farListed       sync.Map   // a far session's id → what the list showed of it last (linksessions.go)
 	embeds          sync.Map   // a session's id → its agent's last words with their files linked (embed.go)
-	farNamed        sync.Map   // a far session's id → its name as last said (linksessions.go)
+	farNamed        sync.Map   // a far session's id → its member fields (agent, name, model, effort, cwd) as last said (linksessions.go)
 	farFaced        sync.Map   // a far session's id → its face's version as last said (linksessions.go)
 	farSaid         sync.Map   // another Iridium's app → how its sessions connection here last failed, as logged (linksessions.go)
 	linkStood       sync.Map   // another Iridium's app → how its sessions connections with this one stand (linkStand, linksessions.go)
@@ -230,6 +230,7 @@ type Server struct {
 	faceIDs  string // the hosted channels in the list, as last seen (faces.go facesOnList)
 	// cardsSeq: the state "cards", up by one at each change of a card (its name, face).
 	cardsSeq atomic.Int64
+	farWarm  sync.Map // far session id -> struct{} while warming missing state
 	// listMu guards listTimer and listNotifying for listSoon/listPending.
 	listMu        sync.Mutex
 	listTimer     *time.Timer
