@@ -43,7 +43,7 @@ import { glideSheet, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
 import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
-import { keepShut, shutKept } from "./sideshut";
+import { keepShut, settingsFold, shutKept } from "./sideshut";
 import { setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
@@ -370,7 +370,7 @@ export function App() {
   const shutNow = useRef(shut);
   shutNow.current = shut;
   const setShut = useCallback((v: boolean) => (setShutOn(v), keepShut(v)), []);
-  const onShut = useCallback(() => setShut(true), [setShut]);
+  const onShut = useCallback(() => (route().name === "settings" ? settingsFold.set(true) : setShut(true)), [setShut]);
   const onUnshut = useCallback(() => setShut(false), [setShut]);
 
   // The jump box, in the sidebar (the user, 2026-11-06); on a phone ⌘K brings the sheet out too, and
@@ -387,7 +387,8 @@ export function App() {
         const to = !jumpingNow.current;
         setJumping(to);
         if (to && onPhone.current) setSheet(true);
-        if (to && shutNow.current) setShut(false);
+        if (to && route().name === "settings") settingsFold.set(false);
+        else if (to && shutNow.current) setShut(false);
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\" && onPhone.current) {
         e.preventDefault();
         setSheet(!sheetNow.current);
@@ -653,7 +654,14 @@ export function App() {
         <PageMenu />
         <div className="flex h-full overflow-hidden" data-still={params.get("still") === "1" || undefined}>
           {!phone && sidebar}
-          {main}
+          {phone ? (
+            main
+          ) : (
+            <div className="relative flex min-w-0 flex-1">
+              {main}
+              <SettingsHost phone={false} theme={theme} setTheme={setThemeKept} />
+            </div>
+          )}
           {phone && (
             <Sheet
               open={sheetIsOut}
@@ -690,7 +698,7 @@ export function App() {
         {!phone && <PanelWindow theme={theme} setTheme={setThemeKept} />}
         {filesWindow}
         <UsageWindow phone={phone} />
-        <SettingsHost phone={phone} theme={theme} setTheme={setThemeKept} />
+        {phone && <SettingsHost phone theme={theme} setTheme={setThemeKept} />}
         {newGroupWindow}
         <LinkConfirmWindow />
         <ProcsMount />
@@ -828,7 +836,7 @@ function SettingsHost({ phone, theme, setTheme }: { phone: boolean } & ThemeProp
   // It keeps the row it showed while it goes (its route already left).
   const tabWas = useRef<SettingsTab | undefined>(undefined);
   if (r.name === "settings") tabWas.current = r.tab;
-  // Desktop uses the full-pane 2-column Settings workspace; mobile uses the exact same shared
+  // Desktop has them in the main pane, their list in the sidebar (SettingsSurface); mobile uses the exact same shared
   // bottom FileWindow as Usage / Terminal / Files so the chat stays live behind it while pages
   // flip between the Settings overview list and details in place.
   const [settingsEver, setSettingsEver] = useState(false);
@@ -911,7 +919,9 @@ function LinkConfirmWindow() {
   );
 }
 
-/** Full-pane Settings surface for desktop: shares the sidebar + paper workspace shell. */
+/** The settings on a computer: over the main pane alone, their bar where a chat has its own, their
+ *  list in the sidebar under its head (sideshut.ts settingsSlot). The page's top row is there
+ *  throughout (kumo, 2026-12-23: "顶上的都不变"). */
 function SettingsSurface({
   open,
   tab,
@@ -926,6 +936,8 @@ function SettingsSurface({
   onClose: () => void;
 }) {
   const presence = usePresence(open);
+  const folded = settingsFold.use();
+  useEffect(() => () => settingsFold.set(false), [open]);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [round, setRound] = useState(0);
@@ -962,7 +974,7 @@ function SettingsSurface({
       {...presence.attrs}
       data-settings-surface=""
       inert={!open || undefined}
-      className="settings-backdrop fixed inset-0 z-46 flex h-full bg-paper text-ink outline-none"
+      className="settings-backdrop absolute inset-0 z-46 flex bg-paper text-ink outline-none"
     >
       <Suspense fallback={<Waiting />}>
         <SettingsWindow
@@ -972,17 +984,30 @@ function SettingsSurface({
           theme={theme}
           setTheme={setTheme}
           onClose={onClose}
+          lead={
+            folded && (
+              <>
+                <AppLead />
+                <SideKey label={t("nav.unshut")} onClick={() => settingsFold.set(false)} />
+              </>
+            )
+          }
+          end={
+            <>
+              <HomeMenu />
+              <AppKey />
+              <WinKeys />
+            </>
+          }
         />
       </Suspense>
     </div>
   );
 }
 
-/** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
- *  band, no box), under the bar a chat has. */
-function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
-  // What ⋯ has on desktop with no chat open: settings (when sidebar is shut), usage (its 额度 too),
-  // agents, roles (a non-guest's), mark all read, and the game.
+/** ⋯ on a computer with no chat open, and in the settings: the settings (onMe: the sidebar shut),
+ *  the usage, the roles (a non-guest's), mark all read, the game. */
+function HomeMenu({ onMe }: { onMe?: () => void }) {
   const full = useHostAccess();
   const lead = [
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
@@ -991,6 +1016,30 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
   ];
+  return (
+    <Menu.Root>
+      <Tip label={t("top.more")} side="bottom">
+        <Menu.Trigger
+          render={
+            <button type="button" aria-label={t("top.more")} className="g-press grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10">
+              <Ellipsis size={17} />
+            </button>
+          }
+        />
+      </Tip>
+      <MenuPortal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
+          <MenuItems lead={lead} items={[]} className="min-w-56" />
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
+  );
+}
+
+/** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
+ *  band, no box), under the bar a chat has. */
+function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
+  const full = useHostAccess();
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).
@@ -1034,24 +1083,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
             <HomeCUScreenKey />
           </Suspense>
         )}
-        {!onSheet && (
-          <Menu.Root>
-            <Tip label={t("top.more")} side="bottom">
-              <Menu.Trigger
-                render={
-                  <button type="button" aria-label={t("top.more")} className="g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10">
-                    <Ellipsis size={17} />
-                  </button>
-                }
-              />
-            </Tip>
-            <MenuPortal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-                <MenuItems lead={lead} items={[]} className="min-w-56" />
-              </Menu.Positioner>
-            </MenuPortal>
-          </Menu.Root>
-        )}
+        {!onSheet && <HomeMenu onMe={onMe} />}
         <AppKey />
         <WinKeys />
       </header>

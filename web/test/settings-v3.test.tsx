@@ -212,14 +212,13 @@ describe("Settings v3 (S2)", () => {
     expect(document.body.textContent).toContain(t("bind.note"));
   });
 
-  test("New Link form opens from LinksPage AddItemRow, drops both name inputs, picks one of three directions and gives Member only as asked", async () => {
+  test("New Link form opens from the Link page's + in its head, drops both name inputs, picks one of three directions and gives Member only as asked", async () => {
     const newLink = vi.spyOn(api, "newLink").mockResolvedValue({ ...OUT_LINK, id: "lk2", pairing: "pending" });
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
-    // Add entry lives inside the Link list section rather than the top-right header.
-    const addRow = el.querySelector<HTMLElement>(`section[aria-label="Link"] [aria-label="${t("link.add")}"]`);
-    expect(addRow).not.toBeNull();
-    await click(addRow!);
+    const add = el.querySelector<HTMLElement>(`button[aria-label="${t("link.add")}"]`);
+    expect(add).not.toBeNull();
+    await click(add!);
     // Neither "名字" nor "在对方的名字" input exists in the simplified form.
     expect(el.querySelector(`input[aria-label="${t("term.name")}"]`)).toBeNull();
     expect(el.querySelector(`input[aria-label="${t("link.as")}"]`)).toBeNull();

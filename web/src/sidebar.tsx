@@ -15,7 +15,8 @@ import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
 import { api } from "./api/client";
-import { openChat } from "./route";
+import { openChat, useRoute } from "./route";
+import { settingsFold, settingsSlot } from "./sideshut";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, Color, Guilds, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
@@ -107,7 +108,7 @@ type Props = {
 };
 
 /** How wide the sidebar may be dragged, and at first: freely, to 640px or 60% of the window (the
- *  user, 2026-11-06). The width is --sidebar-w on the page too: the settings dialog sizes by it. */
+ *  user, 2026-11-06). */
 /** Kept "0": 收藏 not held over the list, scrolling with it (otae-c #882). */
 const FAV_PIN = "ir.favPinned";
 /** How much of the list 收藏, pinned, leaves under it at least (some three rows), or it lets go. */
@@ -210,7 +211,6 @@ export function Sidebar(p: Props) {
     window.addEventListener("ir-side-width", h);
     return () => window.removeEventListener("ir-side-width", h);
   }, []);
-  useLayoutEffect(() => void document.documentElement.style.setProperty("--sidebar-w", `${p.phone || p.shut ? 0 : width}px`), [width, p.phone, p.shut]);
   const [plusOpen, setPlusOpen] = useState<string | null>(null);
   // A confirmation an agent's ir asked for lights its session's lamp; one of no session listed
   // here is a row of its own at the top (no 需要你 group: the user, 2026-11-08). The sessions a
@@ -1060,10 +1060,8 @@ export function Sidebar(p: Props) {
   );
 
   const searchShown = useGoing(p.searching) || p.searching;
-  const aside = (
-    <aside className={cn("relative flex h-full flex-col select-none [-webkit-touch-callout:none]", p.phone ? "w-full" : "shrink-0 bg-rail [--row-bg:var(--rail)]")} style={p.phone ? undefined : { width }}>
-      {!p.phone && <Divider width={width} setWidth={setWidth} />}
-      {head}
+  const below = (
+    <>
       {/* While searching, the jump box in the tree's place; the tree stays mounted, hidden, and
           comes back scrolled as it was. Put away, the box fades out over the tree come back, where
           it stood (its words and hits as they were), and comes back from where its fading is if
@@ -1178,19 +1176,47 @@ export function Sidebar(p: Props) {
       ) : (
         !p.noFoot && <Foot me={p.me} />
       )}
+    </>
+  );
+  const aside = (
+    <aside className={cn("relative flex h-full flex-col select-none [-webkit-touch-callout:none]", p.phone ? "w-full" : "shrink-0 bg-rail [--row-bg:var(--rail)]")} style={p.phone ? undefined : { width }}>
+      {!p.phone && <Divider width={width} setWidth={setWidth} />}
+      {head}
+      {p.phone ? below : <UnderHead searching={p.searching}>{below}</UnderHead>}
     </aside>
   );
   if (p.phone) return aside;
   // Shut or opened at once, no slide (kumo, 2026-11-26: two [Ir] Iridium side by side as it slid,
   // the rows cut in half); the box kept, the list in it keeping its own width.
   return (
-    <div
-      data-ir-side=""
-      inert={p.shut || undefined}
-      className={cn("relative h-full shrink-0", p.shut && "overflow-hidden")}
-      style={{ width: p.shut ? 0 : width }}
-    >
+    <SideBox shut={!!p.shut} width={width}>
       {aside}
+    </SideBox>
+  );
+}
+
+function SideBox({ shut, width, children }: { shut: boolean; width: number; children: ReactNode }) {
+  const inSettings = useRoute().name === "settings";
+  const folded = settingsFold.use();
+  const off = inSettings ? folded : shut;
+  return (
+    <div data-ir-side="" inert={off || undefined} className={cn("relative h-full shrink-0", off && "overflow-hidden")} style={{ width: off ? 0 : width }}>
+      {children}
+    </div>
+  );
+}
+
+/** What is under the head: the sessions and the foot; in the settings their list lies over it
+ *  (manage.tsx, by settingsSlot), but while the jump box is out. The settings coming and going draw
+ *  this alone, not the list again. */
+function UnderHead({ searching, children }: { searching: boolean; children: ReactNode }) {
+  const covered = useRoute().name === "settings" && !searching;
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div inert={covered || undefined} className="flex min-h-0 flex-1 flex-col">
+        {children}
+      </div>
+      <div ref={settingsSlot.set} hidden={searching} />
     </div>
   );
 }

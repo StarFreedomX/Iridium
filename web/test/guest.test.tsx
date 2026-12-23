@@ -262,7 +262,7 @@ test("settings sidebar omits the Connected Computers section; personal computers
     );
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
     expect(el.querySelector('[data-flip="settings:computers"]')).not.toBeNull();
-    expect(el.querySelector('[data-flip="item:computer-add:me"]')).not.toBeNull();
+    expect(el.querySelector(`button[aria-label="${t("manage.addComputer")}"]`)).not.toBeNull();
   }
 });
 

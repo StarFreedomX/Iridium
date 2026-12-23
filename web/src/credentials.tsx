@@ -44,7 +44,7 @@ export function SecretsPane({ adding, done, open }: { adding: boolean; done: () 
       )}
       {adding && <NewSecret done={done} />}
       {q.isError && <p className="m-0 text-sm text-ink-3">{errText(q.error)}</p>}
-      {q.data && !list.length && !adding && <p className="m-0 text-sm text-ink-3">{t("secrets.none")}</p>}
+      {q.data && !list.length && !adding && <p className="m-0 px-2.5 text-sm text-ink-3">{t("secrets.none")}</p>}
       <section className="flex flex-col" aria-label={t("secrets.title")}>
         {list.map((s) => (
           <SecretRow key={s.name} s={s} open={() => open(s.name)} />

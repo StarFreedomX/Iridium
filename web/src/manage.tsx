@@ -29,12 +29,13 @@ import {
   ShieldCheck,
   Trash2,
   type LucideIcon,
+  UserPlus,
   Users,
   VenetianMask,
   Paperclip,
 } from "lucide-react";
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { WinKeys } from "./appkey";
+import { createPortal } from "react-dom";
 import { AppDownloadPage } from "./appsettings";
 import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, peerLoginsQ, TIER_KEY } from "./machineroster";
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
@@ -104,6 +105,8 @@ import { ServerPick, useServers } from "./serverswitch";
 import { useMoves } from "./motion";
 import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
+import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "./setnav";
+import { settingsSlot } from "./sideshut";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
@@ -116,6 +119,24 @@ const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
 const NEW_APP = "new:app";
 const NEW_LINK = "new:link";
+/** The parts of the list by name and mark; 你 and the server are their faces. */
+const parts = (): Record<string, [LucideIcon, string]> => ({
+  requests: [Inbox, t("manage.requests")],
+  harness: [Cpu, "Harness"],
+  roles: [VenetianMask, t("settings.roles")],
+  scripts: [FileCode2, t("settings.scripts")],
+  members: [Users, t("settings.members")],
+  bots: [Bot, t("settings.bots")],
+  links: [Link2, "Link"],
+  computers: [Monitor, t("manage.computers")],
+  secrets: [KeyRound, t("manage.secrets")],
+  storage: [Database, t("settings.serverStorage")],
+  looks: [Palette, t("settings.looks")],
+  fun: [Leaf, t("me.fun")],
+  app: [MonitorSmartphone, t("app.settings")],
+  cache: [HardDrive, t("settings.localCache")],
+  guide: [BookOpen, t("guide.title")],
+});
 /** The pages that are never another server's (at.ts): one's own, this device's, the guide. */
 const HERE_TABS: readonly string[] = ["me", "looks", "fun", "cache", "app", "guide"];
 
@@ -139,11 +160,21 @@ function useWide() {
 }
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
- *  none on a page the desktop sidebar shows at its first level. */
-const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; appDrag?: boolean }>({ open: () => {} });
+ *  none on a page the desktop sidebar shows at its first level. bar: where in the
+ *  settings' top bar (setnav.tsx) a page's name and keys go, none of its own head but its face. */
+const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; bar?: BarAt }>({ open: () => {} });
+type BarAt = { title: HTMLElement | null; keys: HTMLElement | null };
+
+/** The settings' list, in the sidebar under its head (sideshut.ts); beside the page without one. */
+function InSide({ children }: { children: ReactNode }) {
+  const slot = settingsSlot.use();
+  if (!slot) return <aside className="relative w-73 shrink-0">{children}</aside>;
+  return createPortal(children, slot);
+}
 
 /** tab: the page the route asks for (none: 你 on desktop, overview list on mobile). fullPage:
- *  mounted directly in the desktop app shell (sidebar + paper pane). On mobile, Settings lives
+ *  over the main pane of the page (app.tsx SettingsSurface), its list in the sidebar; lead, end:
+ *  what of the page's own is in its bar. On mobile, Settings lives
  *  inside the shared bottom FileWindow and flips between the overview list and subpages in place
  *  while the conversation stays live behind it. */
 export function SettingsView({
@@ -153,6 +184,8 @@ export function SettingsView({
   onClose,
   onServer,
   fullPage = false,
+  lead,
+  end,
 }: {
   tab?: SettingsTab;
   theme: ThemePref;
@@ -161,6 +194,8 @@ export function SettingsView({
   /** Another server's settings picked (serverswitch.tsx); tab: at which page. */
   onServer?: (node: string, tab?: SettingsTab) => void | Promise<void>;
   fullPage?: boolean;
+  lead?: ReactNode;
+  end?: ReactNode;
 }) {
   useLang();
   const server = useServer();
@@ -424,13 +459,18 @@ export function SettingsView({
   const remoteComputers = computers.filter((a) => !a.host);
   const n = (v: number) => (v ? String(v) : undefined);
 
-  const row = (x: string, iconEl: ReactNode, label: string, end?: ReactNode, more?: () => void) => {
+  const icon = (I: LucideIcon, active: boolean, size = 16) => (
+    <I {...(active ? waveLeaf : {})} size={size} strokeWidth={1.75} className={cn("shrink-0", active ? "g-tint-accent" : "text-ink-2 transition-colors group-hover:text-ink")} />
+  );
+  const PARTS = parts();
+  const row = (x: string, end?: ReactNode, more?: () => void) => {
     const selected = lit === x;
+    const [mark, label] = PARTS[x]!;
     return (
       <NavRow
         key={x}
         flip={`settings:${x}`}
-        icon={iconEl}
+        icon={icon(mark, selected)}
         label={label}
         aria={label}
         end={
@@ -447,13 +487,9 @@ export function SettingsView({
     );
   };
 
-  const icon = (I: LucideIcon, active: boolean, size = 16) => (
-    <I {...(active ? waveLeaf : {})} size={size} strokeWidth={1.75} className={cn("shrink-0", active ? "g-tint-accent" : "text-ink-2 transition-colors group-hover:text-ink")} />
-  );
-
   const servers = useServers();
   const hasFooterMe = wide && fullPage && !!onClose && !appState;
-  const hasHeaderGuide = (wide && fullPage) || !wide;
+  const hasHeaderGuide = fullPage || !wide;
   const hasTopGroup = !hasFooterMe || seesIr || (!!onServer && servers.length > 1) || ((bash || manages) && (needs.length > 0 || held));
   const hasWorkGroup = bash || seesRoles || manages;
   const hasCollabGroup = manages || bash || showLinks || !!me;
@@ -466,7 +502,7 @@ export function SettingsView({
   const list = (
     <div className="flex flex-col pb-4">
       {hasTopGroup && (
-        <Group first>
+        <NavGroup first>
           <ServerPick
             {...(onServer ? { onServer: (node: string) => onServer(node, (HERE_TABS.includes(lit) ? "ir" : lit) as SettingsTab) } : {})}
             {...(seesIr
@@ -501,57 +537,51 @@ export function SettingsView({
             (needs.length > 0 || held) &&
             row(
               "requests",
-              icon(Inbox, lit === "requests"),
-              t("manage.requests"),
               needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
             )}
-        </Group>
+        </NavGroup>
       )}
       {hasWorkGroup && (
-        <Group first={!hasTopGroup} title={t("settings.group.work")}>
-          {bash && row("harness", icon(Cpu, lit === "harness"), "Harness", n(installedKinds.length))}
-          {seesRoles && row("roles", icon(VenetianMask, lit === "roles"), t("settings.roles"), n(roles.length), () => rolesAheadAt(qc))}
-          {manages && row("scripts", icon(FileCode2, lit === "scripts"), t("settings.scripts"), n(scriptsCount), () => void qc.prefetchQuery(actorsQ()))}
-        </Group>
+        <NavGroup first={!hasTopGroup} title={t("settings.group.work")}>
+          {bash && row("harness", n(installedKinds.length))}
+          {seesRoles && row("roles", n(roles.length), () => rolesAheadAt(qc))}
+          {manages && row("scripts", n(scriptsCount), () => void qc.prefetchQuery(actorsQ()))}
+        </NavGroup>
       )}
       {hasCollabGroup && (
-        <Group title={t("settings.group.collab")}>
+        <NavGroup title={t("settings.group.collab")}>
           {manages &&
             row(
               "members",
-              icon(Users, lit === "members"),
-              t("settings.members"),
               n(1 + pairedLinks.length),
               () => {
                 void qc.prefetchQuery(accessQ("host"));
                 links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id)));
               },
             )}
-          {(manages || bash) && row("bots", icon(Bot, lit === "bots"), t("settings.bots"), n(apps.length))}
+          {(manages || bash) && row("bots", n(apps.length))}
           {showLinks &&
             row(
               "links",
-              icon(Link2, lit === "links"),
-              "Link",
               n(linkRows.length),
               () => linkRows.forEach((m) => m.prefetch?.()),
             )}
-          {me && row("computers", icon(Monitor, lit === "computers"), t("manage.computers"), n(remoteComputers.length), () => joinCodeAhead(qc))}
-        </Group>
+          {me && row("computers", n(remoteComputers.length), () => joinCodeAhead(qc))}
+        </NavGroup>
       )}
       {hasNodeGroup && (
-        <Group title={t("settings.group.node")}>
-          {seesSecrets && row("secrets", icon(KeyRound, lit === "secrets"), t("manage.secrets"), n(secrets?.length ?? 0))}
-          {bash && row("storage", icon(Database, lit === "storage"), t("settings.serverStorage"), undefined, () => storageAhead(qc))}
-        </Group>
+        <NavGroup title={t("settings.group.node")}>
+          {seesSecrets && row("secrets", n(secrets?.length ?? 0))}
+          {bash && row("storage", undefined, () => storageAhead(qc))}
+        </NavGroup>
       )}
-      <Group title={t("settings.group.device")}>
-        {row("looks", icon(Palette, lit === "looks"), t("settings.looks"))}
-        {row("fun", icon(Leaf, lit === "fun"), t("me.fun"))}
-        {!appState && row("app", icon(MonitorSmartphone, lit === "app"), t("app.settings"))}
-        {row("cache", icon(HardDrive, lit === "cache"), t("settings.localCache"), <CacheTotal />, cacheAhead)}
-      </Group>
-      {!hasHeaderGuide && <Group>{row("guide", icon(BookOpen, lit === "guide"), t("guide.title"))}</Group>}
+      <NavGroup title={t("settings.group.device")}>
+        {row("looks")}
+        {row("fun")}
+        {!appState && row("app")}
+        {row("cache", <CacheTotal />, cacheAhead)}
+      </NavGroup>
+      {!hasHeaderGuide && <NavGroup>{row("guide")}</NavGroup>}
     </div>
   );
 
@@ -645,15 +675,19 @@ export function SettingsView({
   useEffect(() => void (k !== "roles" && roleShown() && showRole("")), [k]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
 
+  const part = PARTS[lit];
+  const partMark = lit === "me" ? <Avatar src={me?.avatar} name={me?.name ?? ""} size={18} pattern={me?.id} /> : lit === "ir" ? <ServerFace size={18} /> : part && icon(part[0], false, 17);
+  const partName = lit === "me" ? t("manage.accounts") : lit === "ir" ? t("app.servers") : part?.[1];
   const canBack = wide ? at.length > 1 : at.length > 0;
-  const appHead = !!(wide && fullPage && appState?.os);
+  const [barTitle, setBarTitle] = useState<HTMLElement | null>(null);
+  const [barKeys, setBarKeys] = useState<HTMLElement | null>(null);
   const nav = {
     open,
     jump: pick,
     guide: (topic?: GuideTopicId) => (topic ? openGuideTopic(topic) : pick("guide")),
     back: canBack ? goBack : undefined,
     compact: !wide,
-    appDrag: appHead,
+    ...(fullPage ? { bar: { title: barTitle, keys: barKeys } } : {}),
   };
   const fullBleed = k === "r";
   const fullHeight = fullBleed;
@@ -664,7 +698,9 @@ export function SettingsView({
           className={cn(
             "no-bar flex min-h-0 flex-1 flex-col",
             fullHeight ? "overflow-x-clip" : "win-reach win-foot overflow-y-auto",
-            !fullBleed && (wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6"),
+            fullPage
+              ? UNDER_BAR
+              : !fullBleed && (wide ? (fullHeight ? "px-6 pb-4" : "px-6 pb-10") : fullHeight ? "px-4 pb-2" : "px-4 pb-6"),
           )}
         >
           <div className={cn("flex w-full flex-1 flex-col", fullHeight && "min-h-0", fullBleed && "@container")}>{page}</div>
@@ -672,27 +708,18 @@ export function SettingsView({
       </Nav.Provider>
     </div>
   );
-  // min-w-0: the full page is a flex row's item (app.tsx's settings-backdrop); without it a page's
+  // min-w-0: the full page is a flex row's item (app.tsx SettingsSurface); without it a page's
   // widest unbreakable line (a Link's address, a row of group chips) set the whole window's width
   // and cut its right side off.
   return (
     <div ref={root} className="settings-scope relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
-      {fullPage ? <h1 className="sr-only">{t("nav.me")}</h1> : <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
+      {!fullPage && <Dialog.Title className="sr-only">{t("nav.me")}</Dialog.Title>}
       {wide ? (
         fullPage ? (
           <div data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
-            <aside className="relative flex w-[max(220px,var(--sidebar-w,292px))] shrink-0 flex-col border-r border-rail-edge bg-rail select-none [--row-bg:var(--rail)]">
-              <div data-app-drag className="flex h-12 shrink-0 items-center gap-1.5 pr-2.5 pl-4">
-                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t("nav.me")}</span>
-                <IconKey
-                  label={t("guide.title")}
-                  onClick={() => pick("guide")}
-                  className={cn("size-7.5 shrink-0", lit === "guide" ? "g-picked-in" : "text-ink-2 hover:text-ink")}
-                >
-                  <BookOpen {...(lit === "guide" ? waveLeaf : {})} size={15} strokeWidth={1.75} className={lit === "guide" ? "g-tint-accent" : undefined} />
-                </IconKey>
-              </div>
-              <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-0.5">{list}</div>
+            <InSide>
+              <div data-settings-list="" data-tint-surface="" className="settings-backdrop absolute inset-0 z-10 flex flex-col bg-rail select-none [--row-bg:var(--rail)]">
+              <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1.5">{list}</div>
               {/* Never remove this bottom-left avatar/return bar (kumo #1420; restored twice after 3da031ee and 1642130c).
                   It matches the main sidebar's bottom-left account button so clicking enters Settings and clicking again
                   returns home. Keep browser mode free of a duplicate top profile row and keep no top-left back arrow. */}
@@ -728,9 +755,17 @@ export function SettingsView({
                   </div>
                 </div>
               )}
-            </aside>
+              </div>
+            </InSide>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
               {pane}
+              <SettingsBar lead={lead} mark={partMark} root={t("nav.me")} part={partName} back={canBack ? goBack : undefined} backLabel={t("nav.back")} titleRef={setBarTitle}>
+                <span ref={setBarKeys} className="contents" />
+                <IconKey label={t("guide.title")} tipSide="bottom" onClick={() => pick("guide")} className={lit === "guide" ? "g-picked text-ink" : undefined}>
+                  <BookOpen {...(lit === "guide" ? waveLeaf : {})} size={16} strokeWidth={1.75} className={lit === "guide" ? "g-tint-accent" : undefined} />
+                </IconKey>
+                {end}
+              </SettingsBar>
             </div>
           </div>
         ) : (
@@ -813,55 +848,25 @@ function FarSettings(props: Parameters<typeof SettingsView>[0]) {
   if (adminBash(me.data) && me.data?.admin) return <SettingsView {...props} />;
   // One the Link makes a Member that says it is none is of a version before this.
   const why = at && !at.online ? t("server.offline") : me.isPending ? "" : me.isError ? t("server.unread") : at?.member ? t("server.old") : t("server.noMember");
+  if (props.fullPage) {
+    return (
+      <div className="settings-scope relative flex min-w-0 flex-1 bg-paper">
+        <InSide>
+          <div data-settings-list="" className="absolute inset-0 z-10 bg-rail px-2 pt-1.5"><ServerPick {...(props.onServer ? { onServer: props.onServer } : {})} /></div>
+        </InSide>
+        <header data-app-drag className="absolute inset-x-0 top-0 z-20 flex h-12 items-center gap-1 pr-2 pl-4 shadow-[0_0.5px_0_var(--edge)] pointer-coarse:h-13">
+          {props.lead}
+          <h1 className="m-0 min-w-0 flex-1 truncate text-base font-normal">{t("nav.me")}</h1>
+          {props.end}
+        </header>
+        <p role="status" className="m-0 px-11 pt-17.5 text-sm text-ink-3">{why}</p>
+      </div>
+    );
+  }
   return (
     <div className="settings-scope flex h-full min-w-0 flex-1 flex-col gap-3 bg-paper p-3">
       <div className="w-64 max-w-[calc(100%-3rem)]"><ServerPick {...(props.onServer ? { onServer: props.onServer } : {})} /></div>
       <p role="status" className="m-0 px-2.5 text-sm text-ink-3">{why}</p>
-    </div>
-  );
-}
-
-/** A single-line settings sidebar row aligned with sidebar.tsx (30px height, 15px text-md, 18px icon). */
-function NavRow({
-  flip,
-  icon,
-  label,
-  end,
-  selected,
-  onClick,
-  aria,
-  extra,
-}: {
-  flip: string;
-  icon: ReactNode;
-  label: string;
-  end?: ReactNode;
-  selected: boolean;
-  onClick: () => void;
-  aria: string;
-  extra?: Record<string, unknown>;
-}) {
-  return (
-    <div
-      data-flip={flip}
-      role="treeitem"
-      aria-selected={selected}
-      aria-label={aria}
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.target !== e.currentTarget) return;
-        if (e.key === "Enter" || e.key === " ") (e.preventDefault(), onClick());
-      }}
-      className={cn(
-        "group relative flex h-7.5 cursor-default items-center gap-2 rounded-md pr-1.5 pl-2 text-ink transition-colors select-none pointer-coarse:h-10",
-        selected ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
-      )}
-      {...extra}
-    >
-      <span className="grid size-4.5 shrink-0 place-items-center">{icon}</span>
-      <span className="min-w-0 flex-1 truncate text-md leading-[23px] text-ink">{label}</span>
-      {end}
     </div>
   );
 }
@@ -944,21 +949,6 @@ function LinkPeerAvatar({ id, avatar, name, dir, online, size = FACE }: { id: st
   );
 }
 
-/** A group in the settings sidebar: separated purely by whitespace rhythm (no hairline dividers),
- *  with a quiet non-collapsible micro title. */
-function Group({ first, title, extra, children }: { first?: boolean; title?: string; extra?: ReactNode; children: ReactNode }) {
-  return (
-    <section aria-label={title} className={cn("flex flex-col", !first && "mt-3")}>
-      {title && (
-        <div className="mb-0.5 flex h-5.5 items-center justify-between pr-1 pl-2">
-          <span className="text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">{title}</span>
-          {extra}
-        </div>
-      )}
-      {children}
-    </section>
-  );
-}
 
 /** 颜色's own two before the colours (kumo #551: in the row, not above it): 黑白, half ink half
  *  paper; 流动, the soft hues it drifts through (wavehue.ts). */
@@ -1412,17 +1402,18 @@ function IrPage({ host }: { host?: App }) {
   return (
     <div className="flex flex-col">
       <Head
-        avatar={
+        avatar={(size) =>
           me?.admin ? (
             <Tip label={t("apps.serverFace")}>
               <button type="button" aria-label={t("apps.serverFace")} onClick={irFace.open} className="face-o group g-press grid shrink-0 rounded-full">
-                <ServerFace size={40} over={<FaceChangeOver size={40} />} />
+                <ServerFace size={size} over={<FaceChangeOver size={size} />} />
               </button>
             </Tip>
           ) : (
-            <ServerFace size={40} />
+            <ServerFace size={size} />
           )
         }
+        title={t("app.servers")}
         name={own ? <Name id="" name={own} fixed={!me?.admin} save={(n) => api.setOwnName(n)} /> : "Iridium"}
       />
       {irFace.crop}
@@ -1434,7 +1425,7 @@ function IrPage({ host }: { host?: App }) {
               <Pills wrap label={t("manage.idle")} value={idle} onChange={setIdle} options={[...new Set([...IDLE, idle])].map((v) => ({ value: v, label: idleName(v) }))} />
             </Field>
           )}
-          <div className="flex flex-col px-2">
+          <div className="flex flex-col px-2.5">
             <UpdateItem manages shown />
           </div>
           <BetaSwitch />
@@ -1458,16 +1449,40 @@ function IrPage({ host }: { host?: App }) {
 /** A row's face here: as tall as its two lines, as a session's in the sidebar. */
 const FACE = 36;
 
-/** A page's head: its back key where there is a way back (Nav) and its name large (with its
- *  rename key where it is renamed here), its figures and keys after it; no face at its right (kumo,
- *  2026-12-08). It stays at the pane's top, the page scrolling under it, its foot fading the page
- *  out (kumo, 2026-12-08: no line; styles.css .page-head). avatar: a face changed here (a key:
- *  pressed, a picture chosen), a line of its own under the head, scrolled with the page. */
-function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode; bleed?: boolean }) {
+/** A page's name, figures and keys. On a computer they are in the settings' bar (setnav.tsx; kumo,
+ *  2026-12-23), and in the page only one's face: avatar at size, its name (renamed there: name an
+ *  element, title its words for the bar) and its figures. On a phone a head of its own: its back
+ *  key and all of these, kept at the pane's top, the page scrolling under it, its foot fading the
+ *  page out (kumo, 2026-12-08: no line; styles.css .page-head). */
+function Head({ name, title, figures, keys, avatar, bleed }: { name: ReactNode; title?: string; figures?: ReactNode; keys?: ReactNode; avatar?: (size: number) => ReactNode; bleed?: boolean }) {
   const nav = useContext(Nav);
+  if (nav.bar) {
+    const plain = !avatar && typeof name === "string";
+    return (
+      <>
+        {nav.bar.title &&
+          createPortal(
+            <>
+              <span className="min-w-0 truncate">{title ?? name}</span>
+              {plain && figures && <span className="flex shrink-0 items-center gap-x-3 text-xs font-normal text-ink-3 tabular-nums">{figures}</span>}
+            </>,
+            nav.bar.title,
+          )}
+        {keys && nav.bar.keys && createPortal(keys, nav.bar.keys)}
+        {!plain && (
+          <div className="flex items-center gap-4 px-2.5 pt-1 pb-3">
+            {avatar && <span className="grid shrink-0 place-items-center">{avatar(56)}</span>}
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="min-w-0 text-[20px] leading-tight font-semibold break-words">{name}</span>
+              {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
   return (
     <div
-      {...(nav.appDrag ? { "data-app-drag": "" } : undefined)}
       className={cn(
         "page-head sticky top-0 z-10 flex items-center gap-2.5",
         nav.compact
@@ -1480,7 +1495,7 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
           <ChevronLeft size={17} />
         </IconKey>
       )}
-      {avatar && <span className="grid shrink-0 place-items-center">{avatar}</span>}
+      {avatar && <span className="grid shrink-0 place-items-center">{avatar(40)}</span>}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-2">
           <span
@@ -1495,8 +1510,17 @@ function Head({ name, figures, keys, avatar, bleed }: { name: ReactNode; figures
         </div>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
-      {nav.appDrag && <WinKeys className="-mr-4 self-start" />}
     </div>
+  );
+}
+
+/** A page's key making one more of what it lists: a + in its head, its name in the tip (kumo,
+ *  2026-11-13). */
+function NewKey({ label, onClick, icon: I = Plus, extra }: { label: string; onClick: () => void; icon?: LucideIcon; extra?: Record<string, unknown> }) {
+  return (
+    <IconKey label={label} tipSide="bottom" onClick={onClick} {...extra}>
+      <I size={17} strokeWidth={1.75} />
+    </IconKey>
   );
 }
 
@@ -1509,7 +1533,7 @@ function MeDetail({ own, boundPeers }: { own?: Login; boundPeers: { peer: App; u
   const me = got ?? NO_ME;
   return (
     <div className="flex flex-col">
-      {own ? <LoginDetail key={own.id} l={own} /> : <Head name={me.name} />}
+      {own ? <LoginDetail key={own.id} l={own} /> : <Head name={me.name} title={t("manage.accounts")} />}
       <MyAccounts peers={boundPeers} />
       {/* Keep SignOut out of the bottom-right foot danger zone so rapid clicks never hit it by accident. */}
       {got && (!got.local || !!got.login) && (
@@ -1524,11 +1548,18 @@ function MeDetail({ own, boundPeers }: { own?: Login; boundPeers: { peer: App; u
 /** The script connections visible to this login. The host lives under Iridium. */
 function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; canAdd: boolean }) {
   const nav = useContext(Nav);
+  const qc = useQueryClient();
+  const codeAhead = useAhead(() => joinCodeAhead(qc), [qc]);
   return (
     <div className="flex flex-col">
       <Head
         name={t("manage.computers")}
-        keys={<ConceptHint compact={nav.compact} title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
+        keys={
+          <>
+            <ConceptHint compact={nav.compact} title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />
+            {canAdd && <NewKey label={t("manage.addComputer")} onClick={() => nav.open(NEW_COMPUTER)} extra={codeAhead} />}
+          </>
+        }
       />
       <Block title={t("computers.mine")}>
         {own.length > 0 ? (
@@ -1536,7 +1567,6 @@ function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; can
         ) : (
           <p className="m-0 px-2.5 py-2 text-xs leading-5 text-ink-3">{t("computers.empty")}</p>
         )}
-        {canAdd && <AddComputerRow id="computer-add:me" />}
       </Block>
       {shared.length > 0 && (
         <Block title={t("computers.shared")}>
@@ -1601,16 +1631,15 @@ function SecretsList() {
     <div className="flex flex-col">
       <Head
         name={t("manage.secrets")}
-        keys={<ConceptHint title={t("concept.secretsAsk")} body={t("concept.secretsDesc")} onOpenGuide={() => nav.guide?.("secrets")} />}
+        keys={
+          <>
+            <ConceptHint title={t("concept.secretsAsk")} body={t("concept.secretsDesc")} onOpenGuide={() => nav.guide?.("secrets")} />
+            <NewKey label={t("manage.newSecret")} onClick={() => setAdding(true)} />
+          </>
+        }
       />
       <div className="flex flex-col gap-2 py-2">
         <SecretsPane adding={adding} done={() => setAdding(false)} open={(name) => nav.open(`s:${name}`)} />
-        {!adding && (
-          <button type="button" onClick={() => setAdding(true)} className="g-press flex min-h-10 items-center gap-2 rounded-md px-2 text-left text-sm text-ink-2 hover:g-picked">
-            <Plus size={15} className="text-ink-3" />
-            {t("manage.newSecret")}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -1624,7 +1653,8 @@ function SecretDetail({ s }: { s: SecretInfo }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        avatar={master ? <Avatar src={master.avatar} name={master.name} size={40} pattern={personPattern(s.master)} /> : undefined}
+        title={s.name}
+        avatar={master ? (size) => <Avatar src={master.avatar} name={master.name} size={size} pattern={personPattern(s.master)} /> : undefined}
         name={<span className="font-mono">{s.name}</span>}
         figures={
           <>
@@ -1749,7 +1779,12 @@ function MembersOverviewPage({
     <div className="flex flex-col">
       <Head
         name={t("settings.members")}
-        keys={<ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />}
+        keys={
+          <>
+            <ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />
+            {invite && <NewKey label={t("manage.newInvite")} icon={UserPlus} onClick={() => nav.open(NEW_INVITE)} />}
+          </>
+        }
       />
       <Block>
         <div className="flex flex-col gap-1">
@@ -1773,7 +1808,6 @@ function MembersOverviewPage({
             {pending.map((p) => (
               <Fragment key={p.key}>{p.node}</Fragment>
             ))}
-            {invite && <AddItemRow id="invite-new" label={t("manage.invite")} onClick={() => nav.open(NEW_INVITE)} />}
           </FoldCard>
           {pairedLinks.map((l) => (
             <LinkMemberFoldCard
@@ -1860,12 +1894,7 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
       <Head
         name={t("settings.bots")}
         keys={
-          manages && (
-            <button type="button" aria-label={t("manage.new")} onClick={() => nav.open(NEW_APP)} className={cn(KEY, "h-7 gap-1 px-2.5 text-xs")}>
-              <Plus size={13} />
-              <span>{t("manage.new")}</span>
-            </button>
-          )
+          manages && <NewKey label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />
         }
       />
       <Block>
@@ -2369,17 +2398,18 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        avatar={
+        avatar={(size) =>
           mine ? (
             // One's own: on its corner the device this page runs on, its messages' badge (profile.tsx).
             <span className="relative grid">
-              <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={40} pattern={personPattern(me?.id) ?? personPattern(member)} />
+              <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={size} pattern={personPattern(me?.id) ?? personPattern(member)} />
               <DeviceKey />
             </span>
           ) : (
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={40} pattern={personPattern(member)} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={size} pattern={personPattern(member)} />
           )
         }
+        title={mine ? t("manage.accounts") : ownName}
         name={<Name id={l.id} name={ownName} fixed={!full && !mine} self={mine && !full} />}
         figures={
           <>
@@ -2489,7 +2519,7 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head avatar={<AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={40} type="bot" />} name={t("bot.newTitle")} />
+      <Head avatar={(size) => <AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={size} type="bot" />} name={t("bot.newTitle")} />
       {pick.crop}
       {pick.input}
       <Block>
@@ -2835,14 +2865,14 @@ function LinksPage({
     <div className="flex flex-col">
       <Head
         name="Link"
-        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />}
+        keys={
+          <>
+            <ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />
+            {bash && <NewKey label={t("link.add")} onClick={() => nav.open(NEW_LINK)} />}
+          </>
+        }
       />
       <section aria-label="Link">
-        {bash && (
-          <div className="pb-1">
-            <AddItemRow id="link-add" label={t("link.add")} onClick={() => nav.open(NEW_LINK)} extra={{ "aria-label": t("link.add") }} />
-          </div>
-        )}
         {linkRows.length === 0 ? (
           <Block>
             <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
@@ -3242,19 +3272,20 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        avatar={
+        avatar={(size) =>
           peer ? (
             <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !connected && "opacity-50 grayscale")}>
               {me?.admin ? (
-                <AvatarKey label={t("term.avatar")} onClick={face.open} src={peer.avatar} name={peer.name} size={40} />
+                <AvatarKey label={t("term.avatar")} onClick={face.open} src={peer.avatar} name={peer.name} size={size} />
               ) : (
-                <Avatar src={peer.avatar} name={peer.name} size={40} />
+                <Avatar src={peer.avatar} name={peer.name} size={size} />
               )}
             </span>
           ) : (
-            <Pending size={40} />
+            <Pending size={size} />
           )
         }
+        title={peer?.name ?? l?.name}
         name={peer ? <Name id={peer.id} name={peer.name} fixed={!me?.admin} /> : l?.name ?? ""}
         figures={
           <>
@@ -3538,11 +3569,12 @@ export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        avatar={
+        avatar={(size) =>
           <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
-            {me?.admin ? <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} /> : <Avatar src={a.avatar} name={a.name} size={40} />}
+            {me?.admin ? <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} />}
           </span>
         }
+        title={a.name}
         name={<Name id={a.id} name={a.name} fixed={!me?.admin} />}
         figures={a.type === "iridium" ? undefined : <PeerSeen a={a} />}
       />
@@ -3687,23 +3719,24 @@ export function ComputerDetail({ a }: { a: App }) {
   return (
     <div className="flex flex-1 flex-col">
       <Head
-        avatar={
+        avatar={(size) =>
           a.host ? (
             <Tip label={t("apps.serverFace")}>
               <button type="button" aria-label={t("apps.serverFace")} onClick={hostFace.open} className="face-o group g-press grid shrink-0 rounded-full">
-                <ServerFace size={40} over={<FaceChangeOver size={40} />} />
+                <ServerFace size={size} over={<FaceChangeOver size={size} />} />
               </button>
             </Tip>
           ) : (
             <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
               {may ? (
-                <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={40} icon={Monitor} />
+                <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={size} icon={Monitor} />
               ) : (
-                <Avatar src={a.avatar} name={a.name} size={40} icon={Monitor} />
+                <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />
               )}
             </span>
           )
         }
+        title={a.host ? "Iridium" : a.name}
         name={a.host ? "Iridium" : <Name id={a.id} name={a.name} fixed={!may} />}
         figures={
           <>
