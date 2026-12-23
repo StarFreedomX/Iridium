@@ -274,6 +274,40 @@ func (s *Server) warmFarState(app, id string) {
 	}()
 }
 
+// farCounts reports whether remote session id should receive channel messages without waiting on
+// its node. A session confirmed absent stays excluded until a push, reconnect, call, or expired
+// background recheck finds it again.
+func (s *Server) farCounts(id string) (counts, far bool) {
+	if s.far == nil {
+		return false, false
+	}
+	app := s.far.Far(id)
+	if app == "" {
+		return false, false
+	}
+	if s.far.Remote(app).Absent(id) {
+		return false, true
+	}
+	var kind string
+	var gone bool
+	if st, _ := s.far.FarLast(id); st != nil {
+		kind, gone = string(st.Agent), st.Gone
+	} else {
+		s.warmFarState(app, id)
+	}
+	if kind == "" {
+		if r, ok := s.farOf(id); ok {
+			kind = cmp.Or(string(r.Kind), r.Login)
+		}
+	}
+	if kind != "" {
+		if row, kept, _ := s.st.ShownRow(kind, id); kept && !row.Shown {
+			return gone, true
+		}
+	}
+	return true, true
+}
+
 // warmMissingFarStates warms remote channel members owned by app that have no cached state yet.
 func (s *Server) warmMissingFarStates(app string) {
 	if s.closed.Load() || s.far == nil || s.ch == nil || app == "" {

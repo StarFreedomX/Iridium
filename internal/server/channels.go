@@ -2232,8 +2232,12 @@ func (s *Server) readsOf(ch string) api.ChannelReads {
 			continue
 		}
 		rd := api.Reader{Member: m.Member, Nick: s.ch.ShownIn(ch, m.Session), Seq: m.Seen}
-		if st, err := s.ss.State(m.Session); err == nil {
+		if st, ok := s.knownState(m.Session); ok {
 			rd.Agent, rd.Name = st.Agent, s.sessionName(st)
+		} else if s.far != nil {
+			if r, ok := s.farOf(m.Session); ok && r.Kind != "" {
+				rd.Agent = r.Kind
+			}
 		}
 		out.Readers = append(out.Readers, rd)
 	}

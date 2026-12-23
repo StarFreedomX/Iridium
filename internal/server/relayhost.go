@@ -71,6 +71,8 @@ func (h relayHost) Far(id string) (string, bool) {
 	return app, app != ""
 }
 
+func (h relayHost) FarCounts(id string) (bool, bool) { return h.s.farCounts(id) }
+
 func (h relayHost) InputState(ctx context.Context, id, input string) (string, error) {
 	if h.s.far == nil {
 		return "unknown", nil

@@ -1203,15 +1203,17 @@ func TestFarRecordByChannel(t *testing.T) {
 }
 
 type hangingStateConn struct {
-	ctx        context.Context
-	hello      *sessions.Hello
-	in         chan sessions.Msg
-	ready      chan struct{}
-	readyOnce  sync.Once
-	release    chan struct{}
-	stateAsked chan string
-	replies    map[string]api.SessionState
-	wg         sync.WaitGroup
+	ctx           context.Context
+	hello         *sessions.Hello
+	in            chan sessions.Msg
+	ready         chan struct{}
+	readyOnce     sync.Once
+	release       chan struct{}
+	stateAsked    chan string
+	sendAs        chan string
+	sendAsMissing map[string]bool
+	replies       map[string]api.SessionState
+	wg            sync.WaitGroup
 }
 
 func (c *hangingStateConn) Read(ctx context.Context) (sessions.Msg, error) {
@@ -1263,6 +1265,44 @@ func (c *hangingStateConn) Write(_ context.Context, m sessions.Msg) error {
 			case <-c.ctx.Done():
 			}
 		}()
+	}
+	if m.M == "End" {
+		select {
+		case c.in <- sessions.Msg{ID: m.ID, R: []json.RawMessage{json.RawMessage("0")}}:
+		case <-c.ctx.Done():
+		}
+		return nil
+	}
+	if m.M == "InTurn" {
+		inTurn, _ := json.Marshal(false)
+		known, _ := json.Marshal(true)
+		select {
+		case c.in <- sessions.Msg{ID: m.ID, R: []json.RawMessage{inTurn, known}}:
+		case <-c.ctx.Done():
+		}
+		return nil
+	}
+	if m.M == "SendAs" {
+		var id string
+		if len(m.A) > 0 {
+			_ = json.Unmarshal(m.A[0], &id)
+		}
+		select {
+		case c.sendAs <- id:
+		default:
+		}
+		reply := sessions.Msg{ID: m.ID}
+		if c.sendAsMissing[id] {
+			reply.E = &sessions.Err{Code: "not_found", Text: session.ErrNotFound.Error()}
+		} else {
+			inID, _ := json.Marshal(session.NewInputID())
+			queued, _ := json.Marshal(false)
+			reply.R = []json.RawMessage{inID, queued}
+		}
+		select {
+		case c.in <- reply:
+		case <-c.ctx.Done():
+		}
 	}
 	return nil
 }
@@ -1319,6 +1359,33 @@ func waitUntil(t *testing.T, timeout time.Duration, what string, fn func() bool)
 	}
 }
 
+func sendMessageTimeout(t *testing.T, l *live, timeout time.Duration, ch, text string) (int, error) {
+	t.Helper()
+	var m satori.Meta
+	l.do("web", "POST", "/v1/meta", map[string]any{}, &m)
+	if len(m.Logins) == 0 || m.Logins[0].User == nil {
+		return 0, fmt.Errorf("missing web login meta: %+v", m)
+	}
+	lg := m.Logins[0]
+	b, _ := json.Marshal(map[string]any{"channel_id": ch, "_data": map[string]any{"text": text}})
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.base+"/v1/message.create", bytes.NewReader(b))
+	if err != nil {
+		return 0, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(satori.HeaderPlatform, lg.Platform)
+	req.Header.Set(satori.HeaderUser, lg.User.ID)
+	resp, err := l.web.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	_, _ = io.ReadAll(resp.Body)
+	return resp.StatusCode, nil
+}
+
 func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1333,6 +1400,10 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 
 	farKnown := session.NewInputID()
 	farBlank := session.NewInputID()
+	farHidden := session.NewInputID()
+	farFresh := session.NewInputID()
+	farHiddenSub := session.NewInputID()
+	farMissing := session.NewInputID()
 	if err := l.s.keepFar(farKnown, farRow{App: peer.ID, Login: "claude"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1356,15 +1427,19 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	conn := &hangingStateConn{
-		ctx:        ctx,
-		hello:      &sessions.Hello{Node: peer.ID, Methods: sessions.Methods(), OwnIDs: true, Wire: sessions.WireNow},
-		in:         make(chan sessions.Msg, 8),
-		ready:      make(chan struct{}),
-		release:    make(chan struct{}),
-		stateAsked: make(chan string, 8),
+		ctx:           ctx,
+		hello:         &sessions.Hello{Node: peer.ID, Methods: sessions.Methods(), OwnIDs: true, Wire: sessions.WireNow},
+		in:            make(chan sessions.Msg, 8),
+		ready:         make(chan struct{}),
+		release:       make(chan struct{}),
+		stateAsked:    make(chan string, 8),
+		sendAs:        make(chan string, 32),
+		sendAsMissing: map[string]bool{farMissing: true},
 		replies: map[string]api.SessionState{
-			farKnown: knownState,
-			farBlank: blankState,
+			farKnown:   knownState,
+			farBlank:   blankState,
+			farFresh:   {Session: api.Session{ID: farFresh, Agent: api.AgentClaude}, AgentName: "Fresh"},
+			farMissing: {Session: api.Session{ID: farMissing, Agent: api.AgentClaude}, AgentName: "Missing"},
 		},
 	}
 	attachDone := make(chan error, 1)
@@ -1389,9 +1464,13 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// While remote State hangs, inviting into either channel must finish well within 2s.
+	// While remote State hangs, inviting with Text and sending an ordinary message must finish within 2s.
 	var ms api.ChannelMembers
-	code, err := postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chWithFar+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	code, err := postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chWithFar+"/members", api.NewMember{
+		Agent: api.AgentClaude,
+		Text:  "please check in",
+		On:    []api.Trigger{{Message: &api.MessageTrigger{}}},
+	}, &ms)
 	if err != nil || code != http.StatusOK {
 		t.Errorf("invite into chWithFar while remote State hangs: code=%d err=%v", code, err)
 	} else {
@@ -1419,6 +1498,31 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Errorf("expected background State warm request for farBlank")
 	}
+
+	if err := l.s.keepFar(farHidden, farRow{App: peer.ID, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.st.Hide("claude", farHidden, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.s.ch.Join(chWithFar, farHidden, nil, "", false); err != nil {
+		t.Fatal(err)
+	}
+	agentsList, _ := l.s.relay.Agents(chWithFar)
+	var gotIDs []string
+	for _, a := range agentsList {
+		gotIDs = append(gotIDs, a.Session)
+	}
+	if !slices.Contains(gotIDs, farKnown) || !slices.Contains(gotIDs, farBlank) || slices.Contains(gotIDs, farHidden) {
+		t.Fatalf("relay.Agents(chWithFar) = %v, want +%s +%s -%s", gotIDs, farKnown, farBlank, farHidden)
+	}
+
+	l.waitSaid("web", chWithFar, "ok: #", "please check in")
+	code, err = sendMessageTimeout(t, l, 2*time.Second, chWithFar, "ordinary hello")
+	if err != nil || code != http.StatusOK {
+		t.Errorf("send message into chWithFar while remote State hangs: code=%d err=%v", code, err)
+	}
+	l.waitSaid("web", chWithFar, "ok: #", "ordinary hello")
 
 	var msLocal api.ChannelMembers
 	code, err = postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chLocalOnly+"/members", api.NewMember{Agent: api.AgentClaude}, &msLocal)
@@ -1461,4 +1565,75 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 		m, ok := memberBySession(cur.Members, farKnown)
 		return ok && m.Shown == "RenamedFar" && m.Nick == "RenamedFar" && strings.Contains(m.Avatar, "v=vknown2")
 	})
+
+	// With State normal: uncached farFresh receives SendAs; locally hidden farHiddenSub does not;
+	// farMissing is excluded by Counts after its first ErrNotFound without another undelivered notice.
+	msgOn := []api.Trigger{{Message: &api.MessageTrigger{}}}
+	for _, id := range []string{farFresh, farHiddenSub, farMissing} {
+		if err := l.s.keepFar(id, farRow{App: peer.ID, Login: "claude"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.s.st.Hide("claude", farHiddenSub, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{farFresh, farHiddenSub, farMissing} {
+		if _, err := l.s.ch.Join(chWithFar, id, msgOn, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drainSendAs := func(wantFresh, wantMissing int, what string) {
+		t.Helper()
+		var freshN, missingN int
+		waitUntil(t, 5*time.Second, what, func() bool {
+			for {
+				select {
+				case id := <-conn.sendAs:
+					switch id {
+					case farFresh:
+						freshN++
+					case farMissing:
+						missingN++
+					case farHiddenSub:
+						t.Errorf("locally archived %s must not receive SendAs", farHiddenSub)
+					}
+				default:
+					return freshN >= wantFresh && missingN >= wantMissing
+				}
+			}
+		})
+		if freshN != wantFresh || missingN != wantMissing {
+			t.Fatalf("%s: SendAs counts fresh=%d missing=%d, want %d/%d", what, freshN, missingN, wantFresh, wantMissing)
+		}
+	}
+	code, err = sendMessageTimeout(t, l, 2*time.Second, chWithFar, "first normal")
+	if err != nil || code != http.StatusOK {
+		t.Fatalf("first normal send: code=%d err=%v", code, err)
+	}
+	drainSendAs(1, 1, "first normal SendAs")
+	l.waitSaid("web", chWithFar, "未送达")
+	waitUntil(t, 3*time.Second, "farMissing marked absent", func() bool {
+		return rm.Absent(farMissing)
+	})
+	undeliveredBefore := 0
+	for _, m := range l.said("web", chWithFar) {
+		if strings.Contains(m, "未送达") {
+			undeliveredBefore++
+		}
+	}
+	code, err = sendMessageTimeout(t, l, 2*time.Second, chWithFar, "second normal")
+	if err != nil || code != http.StatusOK {
+		t.Fatalf("second normal send: code=%d err=%v", code, err)
+	}
+	l.waitSaid("web", chWithFar, "ok: #", "second normal")
+	drainSendAs(1, 0, "second normal SendAs")
+	undeliveredAfter := 0
+	for _, m := range l.said("web", chWithFar) {
+		if strings.Contains(m, "未送达") {
+			undeliveredAfter++
+		}
+	}
+	if undeliveredAfter != undeliveredBefore {
+		t.Fatalf("unexpected undelivered notice after farMissing excluded: before=%d after=%d", undeliveredBefore, undeliveredAfter)
+	}
 }

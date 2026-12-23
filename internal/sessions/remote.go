@@ -105,16 +105,18 @@ type Remote struct {
 	conn Conn
 	// said is closed and cleared once this Iridium's hello is written on conn. A call that
 	// already has conn waits for said or for its reply channel to be closed on disconnect.
-	said      chan struct{}
-	reconnect *reconnectWait
-	ping      chan struct{} // a ping of conn at once (keepAlive)
-	hello     Hello
-	next      int64
-	waiting   map[int64]chan Msg
-	watched   []string
-	last      map[string]*api.SessionState // immutable snapshots, including seeds for offline use
-	reads     map[string]*stateRead        // confirmations on this connection, never seeded
-	goesOn    map[string]goingOn           // sessions whose work goes on past their turn (goeson.go); put on what last says as it is given
+	said       chan struct{}
+	reconnect  *reconnectWait
+	ping       chan struct{} // a ping of conn at once (keepAlive)
+	hello      Hello
+	next       int64
+	waiting    map[int64]chan Msg
+	watched    []string
+	last       map[string]*api.SessionState // immutable snapshots, including seeds for offline use
+	reads      map[string]*stateRead        // confirmations on this connection, never seeded
+	absent     map[string]bool              // peer confirmed not found; sticky until push, reconnect, call, or recheck
+	rechecking map[string]*byte             // single-flight background recheck token per absent session
+	goesOn     map[string]goingOn           // sessions whose work goes on past their turn (goeson.go); put on what last says as it is given
 	// from: where each input given here came from (SendAs); turnFrom, the turn's going on in
 	// each session: its notices say them, not where that Iridium has them from (Peer.From).
 	from     map[string]string
@@ -140,7 +142,7 @@ func (r *Remote) Has(method string) bool {
 
 // NewRemote is the sessions app's Iridium runs for this one.
 func NewRemote(app string) *Remote {
-	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, reads: map[string]*stateRead{}, goesOn: map[string]goingOn{}, from: map[string]string{}, turnFrom: map[string]string{}}
+	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, reads: map[string]*stateRead{}, absent: map[string]bool{}, rechecking: map[string]*byte{}, goesOn: map[string]goingOn{}, from: map[string]string{}, turnFrom: map[string]string{}}
 }
 
 // Attach serves connection c, dialed by that Iridium, till it or ctx ends: its first message is
@@ -180,6 +182,8 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 	r.startReconnect()
 	r.dropCalls()
 	clear(r.reads)
+	clear(r.absent)
+	clear(r.rechecking)
 	r.cutLocked()
 	r.conn, r.hello, r.said, r.ping, r.refused = c, *m.Hello, said, ping, nil
 	watched := slices.Clone(r.watched)
@@ -268,6 +272,9 @@ func keepAlive(ctx context.Context, gone context.CancelCauseFunc, c Conn, ping <
 func (r *Remote) ours(n session.Notice) session.Notice {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if n.Session != "" && (r.reads[n.Session] == nil || !r.reads[n.Session].closed) {
+		delete(r.absent, n.Session)
+	}
 	switch n.Kind {
 	case session.NoticeTurnStart:
 		delete(r.turnFrom, n.Session)
@@ -311,6 +318,8 @@ func (r *Remote) forget(id string) {
 	defer r.mu.Unlock()
 	delete(r.last, id)
 	delete(r.reads, id)
+	delete(r.absent, id)
+	delete(r.rechecking, id)
 	delete(r.goesOn, id)
 	delete(r.turnFrom, id)
 }
@@ -354,6 +363,7 @@ func (r *Remote) state(c Conn, raw json.RawMessage) {
 			}
 			r.last[id] = &st
 			r.reads[id] = &stateRead{until: time.Now().Add(stateTTL)}
+			delete(r.absent, id)
 			r.heardLocked(&st)
 			said := st
 			r.goesOnLocked(&said.Session, said.Proc)
@@ -604,10 +614,26 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 
 // Open asks that Iridium for a session, as o says: its ID.
 func (r *Remote) Open(ctx context.Context, o Open) (string, error) {
+	var c Conn
+	var read *stateRead
+	if o.Only && o.Resume != "" {
+		r.mu.Lock()
+		c, read = r.conn, r.reads[o.Resume]
+		r.mu.Unlock()
+	}
 	var id string
 	err := r.call(ctx, "Open", []any{&id}, o)
 	if err == nil {
 		r.invalidate(id)
+		if o.Resume != "" && o.Resume != id {
+			r.invalidate(o.Resume)
+		}
+	} else if o.Only && o.Resume != "" && errors.Is(err, session.ErrNotFound) {
+		r.mu.Lock()
+		if r.conn == c && r.reads[o.Resume] == read && (read == nil || !read.closed) {
+			r.readLocked(o.Resume, session.ErrNotFound)
+		}
+		r.mu.Unlock()
 	}
 	return id, err
 }
@@ -622,6 +648,7 @@ func (r *Remote) Close(ctx context.Context, id string) error {
 		r.mu.Lock()
 		if r.conn == c {
 			r.reads[id] = &stateRead{err: session.ErrNotFound, closed: true}
+			r.absent[id] = true
 		}
 		r.mu.Unlock()
 	}
@@ -698,6 +725,7 @@ func (r *Remote) told(id string) {
 func (r *Remote) invalidate(id string) {
 	r.mu.Lock()
 	delete(r.reads, id)
+	delete(r.absent, id)
 	r.mu.Unlock()
 }
 
@@ -775,6 +803,54 @@ func (r *Remote) readState(id string, refresh bool) (*api.SessionState, error) {
 // readLocked keeps what the peer answered of id (err: nil, or session.ErrNotFound) for stateTTL.
 func (r *Remote) readLocked(id string, err error) {
 	r.reads[id] = &stateRead{until: time.Now().Add(stateTTL), err: err}
+	if errors.Is(err, session.ErrNotFound) {
+		r.absent[id] = true
+	} else if err == nil {
+		delete(r.absent, id)
+	}
+}
+
+// Absent reports whether the peer confirmed session id does not exist (sticky across stateTTL).
+// Once the cached absence expires, it triggers a single-flight background recheck without blocking.
+func (r *Remote) Absent(id string) bool {
+	r.mu.Lock()
+	if !r.absent[id] {
+		r.mu.Unlock()
+		return false
+	}
+	read := r.reads[id]
+	var tok *byte
+	if r.conn != nil && r.rechecking[id] == nil &&
+		(read == nil || (!read.closed && read.done == nil && !time.Now().Before(read.until))) {
+		tok = new(byte)
+		r.rechecking[id] = tok
+	}
+	r.mu.Unlock()
+	if tok != nil {
+		go r.recheckAbsent(id, tok)
+	}
+	return true
+}
+
+func (r *Remote) recheckAbsent(id string, tok *byte) {
+	defer func() {
+		r.mu.Lock()
+		if r.rechecking[id] == tok {
+			delete(r.rechecking, id)
+		}
+		r.mu.Unlock()
+	}()
+	last, err := r.readState(id, false)
+	if err != nil {
+		return
+	}
+	st, err := r.localState(last, nil)
+	if err != nil || st == nil || r.OnState == nil {
+		return
+	}
+	if b, err := json.Marshal(st); err == nil {
+		r.OnState("session:"+id, b)
+	}
 }
 
 func (r *Remote) State(id string) (*api.SessionState, error) {
@@ -991,9 +1067,18 @@ func (r *Remote) SendIfRunning(ctx context.Context, id, want string, line assemb
 	return
 }
 func (r *Remote) change(ctx context.Context, id, method string, out []any, args ...any) error {
+	r.mu.Lock()
+	c, read := r.conn, r.reads[id]
+	r.mu.Unlock()
 	err := r.call(ctx, method, out, args...)
 	if err == nil {
 		r.invalidate(id)
+	} else if method == "SendAs" && errors.Is(err, session.ErrNotFound) {
+		r.mu.Lock()
+		if r.conn == c && r.reads[id] == read && (read == nil || !read.closed) {
+			r.readLocked(id, session.ErrNotFound)
+		}
+		r.mu.Unlock()
 	}
 	return err
 }

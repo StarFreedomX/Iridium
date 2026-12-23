@@ -546,6 +546,9 @@ func imagesOf(fs []api.FileRef, have []agent.Image) []agent.Image {
 // session is in the archive (it is passed over until it is shown again) or gone. One archived
 // for its folder gone counts: woken, the channel says why it is not (Deliver).
 func (r *Relay) Counts(session string) bool {
+	if counts, far := r.host.FarCounts(session); far {
+		return counts
+	}
 	st, err := r.ss.State(session)
 	return err == nil && (!st.Archived || st.Gone)
 }

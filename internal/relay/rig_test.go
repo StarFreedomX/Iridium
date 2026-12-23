@@ -278,6 +278,7 @@ func (h *fakeHost) Far(id string) (string, bool) {
 	}
 	return "", false
 }
+func (h *fakeHost) FarCounts(string) (bool, bool)      { return false, false }
 func (h *fakeHost) OwnName() string                    { return "here" }
 func (h *fakeHost) Same(string) (string, string, bool) { return "", "", false }
 func (h *fakeHost) Pairs() map[string]string           { return h.pairs }

@@ -128,6 +128,7 @@ type Host interface {
 	// Drives, the Iridium session is run here for, as a call's Ir ("" none: this one's own).
 	EndpointName(id string) string
 	Far(session string) (app string, ok bool)
+	FarCounts(session string) (counts, far bool)
 	OwnName() string
 	IrNode(ir string) string
 	Drives(session string) string
