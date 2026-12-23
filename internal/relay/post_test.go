@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/deliver"
 
@@ -612,131 +612,80 @@ func TestPostChoiceAndAmendDemotesToQuote(t *testing.T) {
 	}
 }
 
-func TestPostAndPassOnDeliverParallel(t *testing.T) {
-	// 1. Dual-target Post where both SendAs fail retracts the message and clears OpenCalls.
+// A message none of the called could be given is taken back, and no call of it is left open.
+func TestPostNoneDelivered(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b")
 	g.ss.fail["a"] = errors.New("boom a")
 	g.ss.fail["b"] = errors.New("boom b")
 	if _, err := g.r.Post(context.Background(), person("c1", "@a @b ping")); err == nil {
-		t.Fatal("expected Post error when all parallel deliveries fail")
+		t.Fatal("no error, with neither given it")
 	}
 	if _, ok := g.log.Get("c1", 2); ok {
-		t.Fatal("expected failed message #2 to be retracted")
+		t.Fatal("the message is left in the channel")
 	}
 	if calls, _ := g.st.OpenCalls(); len(calls) != 0 {
-		t.Fatalf("expected OpenCalls empty after total failure, got %+v", calls)
+		t.Fatalf("calls left open: %+v", calls)
 	}
+}
 
-	// 2. passOn delivers to @c immediately even while @b's SendAs is blocked.
-	g2 := newRig(t)
-	g2.channel("c1", 1, "a", "b", "c")
-	bStarted := make(chan struct{}, 1)
-	holdB := make(chan struct{})
-	bReleased := false
-	defer func() {
-		if !bReleased {
-			close(holdB)
+// passedOn has a say words calling b and c and passes them on: b's is being sent as it returns, and
+// held till release.
+func passedOn(t *testing.T, g *rig) (release func()) {
+	t.Helper()
+	asked, held := make(chan struct{}), make(chan struct{})
+	var ask, open sync.Once
+	release = func() { open.Do(func() { close(held) }) }
+	t.Cleanup(release)
+	g.ss.sendHook = func(ctx context.Context, to string) error {
+		if to != "b" {
+			return nil
 		}
-	}()
-	g2.ss.sendHook = func(_ context.Context, id string) error {
-		if id == "b" {
-			select {
-			case bStarted <- struct{}{}:
-			default:
-			}
-			<-holdB
+		ask.Do(func() { close(asked) })
+		select {
+		case <-held:
+		case <-ctx.Done():
 		}
-		return nil
+		return ctx.Err()
 	}
-	m := channel.Message{Channel: "c1", Author: ident.AgentOf(g2.st.Node(), "a"), Text: `<at name="b"/> <at name="c"/> parallel check`}
-	m, _, err := g2.log.Say(m)
+	g.channel("c1", 1, "a", "b", "c")
+	m, _, err := g.log.Say(channel.Message{Channel: "c1", Author: ident.AgentOf(g.st.Node(), "a"), Text: `<at name="b"/> <at name="c"/> both`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g2.log.Final(m)
-	g2.r.passOn(m, "a")
-	select {
-	case <-bStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for @b SendAs to start")
-	}
-	g2.wait("c delivered while b blocked", func() bool {
-		return len(g2.ss.given("c")) == 1
-	})
-	bReleased = true
-	close(holdB)
-	g2.wait("b delivered after release", func() bool {
-		return len(g2.ss.given("b")) == 1
-	})
+	g.log.Final(m)
+	g.r.passOn(m, "a")
+	<-asked
+	return release
+}
 
-	// 3. Relay.Close waits for in-flight passOn deliveries so @b completes and @c reports 未送达.
-	g3 := newRig(t)
-	g3.channel("c1", 1, "a", "b", "c")
-	g3.ss.fail["c"] = errors.New("boom c")
-	bStarted3 := make(chan struct{}, 1)
-	holdB3 := make(chan struct{})
-	bReleased3 := false
-	defer func() {
-		if !bReleased3 {
-			close(holdB3)
-		}
-	}()
-	g3.ss.sendHook = func(ctx context.Context, id string) error {
-		if id == "b" {
-			select {
-			case bStarted3 <- struct{}{}:
-			default:
-			}
-			select {
-			case <-holdB3:
-				return ctx.Err()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
-		return nil
-	}
-	m3 := channel.Message{Channel: "c1", Author: ident.AgentOf(g3.st.Node(), "a"), Text: `<at name="b"/> <at name="c"/> shutdown drain`}
-	m3, _, err = g3.log.Say(m3)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g3.log.Final(m3)
-	g3.r.passOn(m3, "a")
-	select {
-	case <-bStarted3:
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for @b SendAs to start before Close")
-	}
-	closeDone := make(chan struct{})
-	go func() {
-		g3.r.Close()
-		close(closeDone)
-	}()
-	g3.wait("passes.close entered", func() bool {
-		g3.r.passes.mu.Lock()
-		defer g3.r.passes.mu.Unlock()
-		return g3.r.passes.closed
+// An agent's words that call two reach the second while the first does not answer.
+func TestPassOnBesideAHeldOne(t *testing.T) {
+	g := newRig(t)
+	release := passedOn(t, g)
+	g.wait("c given it while b is held", func() bool { return len(g.ss.given("c")) == 1 })
+	release()
+	g.wait("b given it", func() bool { return len(g.ss.given("b")) == 1 })
+}
+
+// A relay closing lets what is on its way arrive, and what could not be given is told.
+func TestCloseWaitsForPassOn(t *testing.T) {
+	g := newRig(t)
+	g.ss.fail["c"] = errors.New("boom c")
+	release := passedOn(t, g)
+	closed := make(chan struct{})
+	go func() { g.r.Close(); close(closed) }()
+	g.wait("closing", func() bool {
+		g.r.passes.mu.Lock()
+		defer g.r.passes.mu.Unlock()
+		return g.r.passes.closed
 	})
-	bReleased3 = true
-	close(holdB3)
-	select {
-	case <-closeDone:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Relay.Close did not return after releasing @b")
+	release()
+	<-closed
+	if n := len(g.ss.given("b")); n != 1 {
+		t.Fatalf("b was given it %d times", n)
 	}
-	if got := len(g3.ss.given("b")); got != 1 {
-		t.Fatalf("expected @b delivered during Close, got %d", got)
-	}
-	foundUndelivered := false
-	for _, x := range g3.ev.since(0) {
-		if strings.Contains(x.m.Text, "未送达") {
-			foundUndelivered = true
-			break
-		}
-	}
-	if !foundUndelivered {
-		t.Fatal("expected 未送达 event for failed @c during Close")
+	if !slices.ContainsFunc(g.ev.since(0), func(x told) bool { return strings.Contains(x.m.Text, "未送达") }) {
+		t.Fatal("c not given it, and no one told")
 	}
 }
