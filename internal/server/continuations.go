@@ -64,11 +64,11 @@ func (s *Server) returnContinuation(ctx context.Context, ir string, result relay
 		return false
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode == http.StatusBadRequest && result.Credential != "" {
-		// Older peers reject the optional credential name before accepting
-		// the result. They can still deliver the original approval outcome.
-		result.Credential = ""
-		return s.returnContinuation(ctx, ir, result)
+	if resp.StatusCode == http.StatusBadRequest {
+		// Older peers can still deliver the original outcome.
+		if older, ok := result.Older(); ok {
+			return s.returnContinuation(ctx, ir, older)
+		}
 	}
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:

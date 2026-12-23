@@ -233,7 +233,7 @@ type Relay struct {
 	CredentialEvent func(name, executor, channel string) string
 	CanContinue     func(id string, back ledger.Back) bool
 	ReturnResult    func(ctx context.Context, ir string, result ContinuationResult) bool
-	TermEvent       func(terminal, channel string) string
+	TermEvent       func(terminal, channel string, gone bool) string
 	CheckTerminal   func(id string, back ledger.Back) TerminalState
 	EndGrants       func(id, turn, channel string, seq int64)
 	MayResumeGrant  func(id string, back ledger.Back) (ready, waiting bool)

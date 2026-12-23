@@ -402,8 +402,9 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 	}
 }
 
-// seesEnd tells the relay of an answer of h's (a screen) that showed the calling agent its command's
-// end (relay.TerminalSeen). A command's own ir, in a terminal, shows the agent nothing.
+// seesEnd tells the relay of an answer of h's that showed the calling agent its command's end, on
+// a screen or as a terminal no longer there (relay.TerminalSeen). A command's own ir, in a
+// terminal, shows the agent nothing.
 func (s *Server) seesEnd(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
@@ -414,8 +415,15 @@ func (s *Server) seesEnd(h http.HandlerFunc) http.HandlerFunc {
 		buf := &bufWriter{h: make(http.Header)}
 		h(buf, r)
 		var sc api.TermScreen
-		if r.Context().Err() == nil && buf.code == http.StatusOK && json.Unmarshal(buf.b.Bytes(), &sc) == nil && sc.Term != "" && !sc.Running {
-			s.relay.TerminalSeen(c.session, sc.Term)
+		var e api.Error
+		switch {
+		case r.Context().Err() != nil:
+		case buf.code == http.StatusOK:
+			if json.Unmarshal(buf.b.Bytes(), &sc) == nil && sc.Term != "" && !sc.Running {
+				s.relay.TerminalSeen(c.session, sc.Term)
+			}
+		case json.Unmarshal(buf.b.Bytes(), &e) == nil && e.Code == fault.NoSuchTerminal.Code:
+			s.relay.TerminalSeen(c.session, r.PathValue("id"))
 		}
 		buf.to(w)
 	}

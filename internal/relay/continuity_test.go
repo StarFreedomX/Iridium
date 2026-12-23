@@ -1,8 +1,10 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -166,7 +168,7 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	g.r.backs.close()
 	g.r.ledger = g.st
 	g.r.GrantEvent = func(string, string, string) string { return "granted" }
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	g.r.EndGrants = func(string, string, string, int64) {}
 	g.r.GrantCanResume = func(id, turn, grant, outcome string) bool {
 		return id == "a" && turn == "t1" && grant == "allowed"
@@ -235,12 +237,65 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	}
 }
 
+// Commands left running end while their agent is at work: it is told of each once it is not, in a
+// channel here (local) or another Iridium's.
+func TestTerminalsEndWhileAtWork(t *testing.T) {
+	for _, ir := range []string{"", "link"} {
+		t.Run(cmp.Or(ir, "local"), func(t *testing.T) {
+			g := newRig(t)
+			g.channel("room", 1, "agent")
+			g.withFacts("agent")
+			g.r.backs.close()
+			g.r.ledger = g.st
+			var told []string
+			g.r.TermEvent = func(terminal, _ string, gone bool) string {
+				told = append(told, fmt.Sprintf("%s %v", terminal, gone))
+				return "ended"
+			}
+			g.r.ReturnResult = func(_ context.Context, _ string, result ContinuationResult) bool {
+				told = append(told, fmt.Sprintf("%s %v", result.Terminal, result.Outcome == terminalGone))
+				return true
+			}
+			state := map[string]TerminalState{}
+			g.r.CheckTerminal = func(_ string, b ledger.Back) TerminalState { return state[b.Terminal] }
+			c := route.Call{Session: "agent", Channel: "room", Seq: 1, Ir: ir, Input: "first", Turn: "t1"}
+			g.rt.Watch(session.Notice{Session: "agent", Turn: "t1", Kind: session.NoticeTurnStart})
+			if _, err := g.rt.Add(c); err != nil {
+				t.Fatal(err)
+			}
+			at := func(s api.Status) {
+				g.ss.mu.Lock()
+				g.ss.states["agent"].Status = s
+				g.ss.mu.Unlock()
+			}
+			at(api.StatusRunning)
+			for _, id := range []string{"t-0001", "t-0002"} {
+				g.r.WaitTerminal(c, id, 123)
+				state[id] = TerminalExited
+			}
+			g.r.quotaBack("agent")
+			delete(state, "t-0002") // its screen is kept for a while only
+			if len(told) != 0 {
+				t.Fatalf("told of %v while at work", told)
+			}
+			at(api.StatusIdle)
+			g.rt.Watch(session.Notice{Session: "agent", Turn: "t1", Kind: session.NoticeTurnEnd})
+			for range 3 {
+				g.r.quotaBack("agent")
+			}
+			if !slices.Equal(told, []string{"t-0001 false", "t-0002 true"}) || len(g.st.Backs()) != 0 {
+				t.Fatalf("told of %v, want each once, t-0002 with its screen gone", told)
+			}
+		})
+	}
+}
+
 func TestTerminalContinuationWaitAcrossRestart(t *testing.T) {
 	g := newRig(t)
 	g.channel("room", 1, "agent")
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string {
+	g.r.TermEvent = func(string, string, bool) string {
 		t.Fatal("a terminal with no exit result woke the agent")
 		return ""
 	}
@@ -357,7 +412,7 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	state := TerminalExited
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return state }
 	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
@@ -368,7 +423,7 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	var attempts []ContinuationResult
 	g.r.ReturnResult = func(_ context.Context, link string, result ContinuationResult) bool {
 		if link != c.Ir || result.Session != c.Session || result.Input != c.Input || result.Terminal != "t-1234" ||
-			result.Kind != TerminalContinuation || result.Outcome != "exited" {
+			result.Kind != TerminalContinuation {
 			t.Fatalf("wrong completion: %s %+v", link, result)
 		}
 		attempts = append(attempts, result)
@@ -393,8 +448,8 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	}
 	g.r.WaitBacks()
 	g.r.quotaBack(c.Session)
-	if len(attempts) != 2 || attempts[0] != attempts[1] || len(g.st.Backs()) != 0 {
-		t.Fatal("the same completion should be delivered after the screen is gone")
+	if len(attempts) != 2 || attempts[0].ID != attempts[1].ID || attempts[0].Outcome != "exited" || attempts[1].Outcome != terminalGone || len(g.st.Backs()) != 0 {
+		t.Fatalf("the same completion should be delivered, said to be gone, after the screen is: %+v", attempts)
 	}
 }
 
@@ -405,7 +460,7 @@ func TestTerminalSeenIsNotTold(t *testing.T) {
 	g.channel("c1", 1, "a")
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
 	waiting := func() (out []string) {
 		l, _ := g.st.SessionLedger("a")
@@ -513,7 +568,7 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string) string { return "ended" }
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalUnreachable }
 	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
 	g.rt.Watch(session.Notice{Kind: session.NoticeTurnStart, Session: c.Session, Turn: c.Turn})
@@ -545,13 +600,10 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 	makeDue()
 	g.r.quotaBack(c.Session)
 	l, _ = g.st.SessionLedger(c.Session)
-	if l.Back == nil || l.Back.GrantOutcome != "timed_out" || l.Back.OfflineSince != 0 || l.Back.Attempts != 0 || returns != 0 {
-		t.Fatal("executor timeout did not leave a receipt ready for its own delivery window")
+	if l.Back == nil || l.Back.GrantOutcome != "timed_out" || l.Back.OfflineSince != 0 {
+		t.Fatal("executor timeout did not leave a receipt with its own delivery window")
 	}
-
-	g.r.quotaBack(c.Session)
-	l, _ = g.st.SessionLedger(c.Session)
-	if l.Back == nil || l.Back.ReturnOfflineSince == 0 || l.Back.CheckAt <= l.Back.ReturnOfflineSince || returns != 1 {
+	if l.Back.ReturnOfflineSince == 0 || l.Back.CheckAt <= l.Back.ReturnOfflineSince || returns != 1 {
 		t.Fatal("the first failed return must schedule a retry with a fresh deadline")
 	}
 	l.Back.ReturnOfflineSince = time.Now().Add(-backOfflineLimit).UnixMilli()
