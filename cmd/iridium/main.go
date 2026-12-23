@@ -33,6 +33,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/install"
+	"github.com/kumoSleeping/iridium/internal/laps"
 	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/netproxy"
 	"github.com/kumoSleeping/iridium/internal/platform"
@@ -260,7 +261,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 	}
 
-	parts := newLaps()
+	parts := laps.New()
 	st, err := store.Open(filepath.Join(state, "iridium.db"))
 	if err != nil {
 		log.Print(err)
@@ -269,7 +270,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	defer st.Close()
 	// The upgrade steps of what an older Iridium left on disk, before anything reads it.
 	server.BeforeLoad(cfg, st, launcher(state), log.Printf)
-	parts.end("store")
+	parts.End("store")
 	h := hub.New()
 	var srv *server.Server // names terminals in source tags, once it is there
 	tag := func(id string) string { return srv.Tag(id) }
@@ -298,13 +299,13 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	// none taken up, before anything is served.
 	m.Load()
 	server.AfterLoad(cfg, m, log.Printf)
-	parts.end("load")
+	parts.End("load")
 	if err := m.Start(); err != nil {
 		log.Print(err)
 		return 1, nil
 	}
 	defer m.Close()
-	parts.end("sessions")
+	parts.End("sessions")
 	go func() {
 		if err := m.LimitWork(context.Background()); err != nil {
 			log.Printf("session: limiting all work together: %v", err)
@@ -312,7 +313,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	}()
 	srv = server.New(cfg, m, h, nil)
 	close(wired)
-	parts.end("server")
+	parts.End("server")
 	defer srv.Close()
 	srv.Remote = executors
 	srv.WatchMachines()
@@ -377,7 +378,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 			srv.PublishPublic()
 		}
 	}
-	parts.end("rest")
+	parts.End("rest")
 	log.Printf("started in %s", parts)
 	if err := srv.ServeOn(ctx, front); err != nil {
 		log.Print(err)
@@ -390,29 +391,6 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		return 0, []handoff.Socket{{Name: "unix", L: ku}}
 	}
 	return 0, nil
-}
-
-// laps are how long the parts of a start took, one after another, for the log: which of them a
-// slow one was slow in.
-type laps struct {
-	began, last time.Time
-	parts       []string
-}
-
-func newLaps() *laps {
-	now := time.Now()
-	return &laps{began: now, last: now}
-}
-
-// end: the part called name, begun as the one before it ended, is over.
-func (l *laps) end(name string) {
-	now := time.Now()
-	l.parts = append(l.parts, name+" "+now.Sub(l.last).Round(time.Millisecond).String())
-	l.last = now
-}
-
-func (l *laps) String() string {
-	return l.last.Sub(l.began).Round(time.Millisecond).String() + ": " + strings.Join(l.parts, ", ")
 }
 
 // newTunnel runs the tunnel ir public set up, as a unit of its own (docs/public.md "隧道"); an
