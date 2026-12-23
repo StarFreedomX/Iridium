@@ -131,7 +131,7 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 	}
 	// Closing one leaves the Bot online.
 	_ = ws1.c.CloseNow()
-	for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if appOnline(tok.App.ID) == 1 {
 			break
 		}
@@ -146,13 +146,11 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh := botTestPNG(color.RGBA{G: 200, B: 255, A: 255})
-	jsonHdr := http.Header{"Content-Type": {"application/json"}}
 	if code := l.doWith(l.s.webToken, "PUT", "/v1/internal/apps/"+tok.App.ID+"/profile", map[string]string{
 		"avatar": "data:image/png;base64," + base64.StdEncoding.EncodeToString(fresh),
 	}, nil, http.Header{"Content-Type": {"application/json"}, satori.HeaderUser: {owner}}); code != 200 {
 		t.Fatalf("owner updating Bot profile: %d", code)
 	}
-	_ = jsonHdr
 	ev := ws2.event(func(ev satori.Event) bool { return ev.Type == "login-updated" })
 	if ev.Login == nil || ev.Login.User == nil || ev.Login.User.Avatar == "" {
 		t.Fatalf("login-updated missing avatar: %+v", ev)

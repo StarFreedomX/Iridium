@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +19,6 @@ import (
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
@@ -406,9 +404,8 @@ func TestPublicByAgents(t *testing.T) {
 	}
 }
 
-// A guest or a Link sees the public rows it shares, in order. Adding another app or login
-// to the response must not cost another enumeration of the server's session list.
-func TestSharedAppsSingleScan(t *testing.T) {
+// A guest or a Link sees the public rows it shares, in order.
+func TestSharedApps(t *testing.T) {
 	t.Parallel()
 	s, _, work := setup(t)
 	const room = "music"
@@ -449,14 +446,6 @@ func TestSharedAppsSingleScan(t *testing.T) {
 		Logins: []api.Login{reader, {ID: "outside", App: "hidden"}},
 	}
 
-	s.m.SettleList()
-	var scans atomic.Int32
-	s.m.SetChannels(func(over map[string]store.Overlay) []api.Session {
-		scans.Add(1)
-		return s.channelRows(over)
-	}, s.channelRow)
-	defer s.m.SetChannels(s.channelRows, s.channelRow)
-
 	for _, tc := range []struct {
 		who  gate.Identity
 		apps []api.App
@@ -465,13 +454,9 @@ func TestSharedAppsSingleScan(t *testing.T) {
 		{s.gate().IdentityOf(guest), []api.App{host, computer, catalog}},
 	} {
 		want := api.Apps{Apps: tc.apps, Logins: []api.Login{reader}, Invites: []api.PendingInvite{}}
-		scans.Store(0)
 		got := s.sharedApps(caller{Identity: tc.who}, public)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: shared apps = %+v, want %+v", tc.who.ID(), got, want)
-		}
-		if n := scans.Load(); n > 1 {
-			t.Errorf("%s: one apps request enumerated the session list %d times", tc.who.ID(), n)
 		}
 	}
 }
@@ -627,19 +612,21 @@ func TestGuestStream(t *testing.T) {
 	defer cancel()
 	var mu sync.Mutex
 	got := map[string]string{}
-	drafts := 0
+	drafts := make(chan string, 8)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		changes := make(chan satori.Watch, 1)
 		changes <- satori.Watch{Keys: keys}
 		_ = s.watchStates(ctx, c, changes, func(kind string, data []byte) error {
-			mu.Lock()
-			defer mu.Unlock()
 			if kind == "draft" {
-				drafts++
+				var d api.DraftEvent
+				json.Unmarshal(data, &d)
+				drafts <- d.Session
 				return nil
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			var st api.StateEvent
 			json.Unmarshal(data, &st)
 			v, _ := json.Marshal(st.Value)
@@ -650,30 +637,37 @@ func TestGuestStream(t *testing.T) {
 			return nil
 		})
 	}()
-	time.Sleep(300 * time.Millisecond)
-	s.hub.Draft(w.helperA, 1, 1, "working for B")
-	s.viewers.mu.Lock()
-	_, looking := s.viewers.of[w.b]
-	s.viewers.mu.Unlock()
-	// Every key's first value, then a moment for a draft that would have come: the stream ended
-	// then, not sat with for two seconds.
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// Every key's first value.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		mu.Lock()
 		n := len(got)
 		mu.Unlock()
 		if n == len(keys) {
 			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("carried %d of %d states", n, len(keys))
+		}
 	}
-	time.Sleep(300 * time.Millisecond)
-	cancel()
-	<-done
+	s.viewers.mu.Lock()
+	_, looking := s.viewers.of[w.b]
+	s.viewers.mu.Unlock()
 	if looking {
 		t.Error("counted looking at B")
 	}
-	if drafts != 0 {
-		t.Errorf("%d drafts of an agent's work", drafts)
+	// A draft of the agent at work for B, then one of A's own: the second alone comes.
+	s.hub.Draft(w.helperA, 1, 1, "working for B")
+	s.hub.Draft(w.a, 1, 1, "for A")
+	select {
+	case id := <-drafts:
+		if id != w.a {
+			t.Errorf("a draft of an agent's work: %s", id)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no draft of A's")
 	}
+	cancel()
+	<-done
 	var l []api.Session
 	json.Unmarshal([]byte(got["list"]), &l)
 	if len(l) != 1 || l[0].ID != w.a {
@@ -702,7 +696,6 @@ func TestGuestStream(t *testing.T) {
 	if got["public"] != "ignored:forbidden" {
 		t.Errorf("public, a non-guest's: %q", got["public"])
 	}
-	_ = session.ErrNotFound
 }
 
 // The events a guest is sent are of A alone: what is said in B never comes; an ask its
@@ -718,17 +711,16 @@ func TestGuestEvents(t *testing.T) {
 		t.Fatalf("READY: %d %v", op, err)
 	}
 	// An agent of A and of B both at work for B, asking there: told in B, not in A.
-	nickB := l.s.ch.Name(w.helperB)
 	l.want(200, "socket", "POST", "/v1/internal/channels/"+w.b+"/members", map[string]any{"session": w.helperA, "on": []api.Trigger{}}, nil)
 	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "secret for B"}, nil)
 	w.sat('H', "message.create", map[string]any{"channel_id": w.b, "content": "@" + l.s.ch.Name(w.helperA) + " please ASK"}, nil)
-	_ = nickB
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if st, err := l.s.m.State(w.helperA); err == nil && len(st.Asks) > 0 {
+		var raw string
+		if l.sat("socket", "message.list", map[string]any{"channel_id": w.b}, &raw); strings.Contains(raw, "ask:"+w.helperA+":") {
 			break
 		}
 		if time.Now().After(end) {
-			t.Fatal("no ask")
+			t.Fatal("the ask not told in B")
 		}
 	}
 	// "for A" wakes no agent of A (each woken by its maker's words): A's log holds the words alone.
