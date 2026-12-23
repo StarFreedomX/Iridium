@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/route"
 )
 
@@ -44,7 +45,11 @@ func TestMissedReplySaid(t *testing.T) {
 	l.reopenCalls()
 	l.s.relay.SettleMissed()
 	l.noCalls(second)
-	time.Sleep(200 * time.Millisecond)
+	// What it is called for after that is answered: the missed one was not said a second time first.
+	if code, _ := l.send("web", ch, api.Send{Text: "@claude2 go on"}); code != 200 {
+		t.Fatalf("called again: %d", code)
+	}
+	l.waitSaid("web", ch, "ok: #", "go on")
 	if n := count(); n != 1 {
 		t.Fatalf("said %d times: %v", n, l.said("web", ch))
 	}
