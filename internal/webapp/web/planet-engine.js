@@ -166,26 +166,39 @@ export function planet(canvas, say = () => {}) {
     const T = [];
     for (let i = 0, n = Math.round(L / (u * 1.14)); i < n; i++) {
       const w = 0.5 + 0.5 * Math.sin((i / n) * 25.133 + j * 0.9);
-      if (R() <= full + 0.3 * (w - 0.5)) T.push({ i: i / n, q: R(), au: R(), m: 0 });
+      if (R() <= full + 0.3 * (w - 0.5)) T.push({ i: i / n, q: R(), au: R(), m: 0, c: [] });
     }
     return { P, L, T, X, N };
   }));
-  const hues = {};
-  const gold = (k) => (hues[`${k.au}:${dark}`] ??= rgb((dark ? 0.6 : 0.8) + 0.12 * k.au, 0.07 + 0.02 * k.q, 84 - 12 * k.au));
+  // Asked of each tile at each frame: found by numbers, no words made for it.
+  const gold = (k) => (k.c[+dark] ??= rgb((dark ? 0.6 : 0.8) + 0.12 * k.au, 0.07 + 0.02 * k.q, 84 - 12 * k.au));
   // A planet's electrons: its one colour, over the ball a little lighter, or they are lost on it.
-  const hue = (n, over, hot) => (hues[`${n}:${over}:${dark}:${Math.round(hot * 8)}`] ??= (([l, c, h]) => rgb(l + (dark ? 0.02 : -0.02) + (over ? 0.1 : 0) + 0.12 * hot, c, h))(GLOBE.spec(n).e));
+  const hues = {};
+  const hue = (n, over, hot) => ((hues[n] ??= [])[Math.round(hot * 8) * 4 + (over ? 2 : 0) + (dark ? 1 : 0)] ??= (([l, c, h]) => rgb(l + (dark ? 0.02 : -0.02) + (over ? 0.1 : 0) + 0.12 * hot, c, h))(GLOBE.spec(n).e));
   // All that goes round it, the innermost first.
   const ringsOf = (n, p) => (n === "saturn" ? [{ rx: p.r, ry: p.r * 0.41, tilt: p.tilt, u: Math.max(5, p.r * 0.056), rows: true }, ...p.rings] : p.rings);
   const shadow = rgb(0.3, 0.05, 255);
-  let data = new Float32Array(40 * 600);
+  // Those behind it and those before it, ten numbers each, written where the last frame's were: in lists made
+  // anew each frame they were 6 MB a second for the page to clear up (measured, 2026-12-23).
+  const back = { at: new Float32Array(10 * 600), n: 0 }, front = { at: new Float32Array(10 * 600), n: 0 };
+  const tile = (to, x, y, ux, uy, r, g, b, al, vx, vy) => {
+    if (to.n + 10 > to.at.length) {
+      const more = new Float32Array(to.at.length * 2);
+      more.set(to.at);
+      to.at = more;
+    }
+    const a = to.at, i = to.n;
+    ((a[i] = x), (a[i + 1] = y), (a[i + 2] = ux), (a[i + 3] = uy), (a[i + 4] = r), (a[i + 5] = g), (a[i + 6] = b), (a[i + 7] = al), (a[i + 8] = vx), (a[i + 9] = vy));
+    to.n = i + 10;
+  };
+  const put = (to, over, x, y, ux, uy, vx, vy, c, al) => {
+    if (over) tile(to, x + vx * 0.2 + ux * 0.1, y + Math.abs(vy) * 0.55 + 0.5, ux, uy, shadow[0], shadow[1], shadow[2], 0.22 * al, vx, vy);
+    tile(to, x, y, ux, uy, c[0], c[1], c[2], al, vx, vy);
+  };
   // Loops a second they go by themselves.
   const PACE = 0.051;
   const tilesOf = (n, p, cx, cy, wall, sweep, speed) => {
-    const back = [], front = [];
-    const put = (to, over, x, y, ux, uy, vx, vy, c, al) => {
-      if (over) to.push(x + vx * 0.2 + ux * 0.1, y + Math.abs(vy) * 0.55 + 0.5, ux, uy, shadow[0], shadow[1], shadow[2], 0.22 * al, vx, vy);
-      to.push(x, y, ux, uy, c[0], c[1], c[2], al, vx, vy);
-    };
+    back.n = front.n = 0;
     for (const g of ringsOf(n, p)) {
       const { rx, u, tilt } = g, ct = Math.cos(tilt), st = Math.sin(tilt);
       // The light going round (the update's page).
@@ -221,30 +234,27 @@ export function planet(canvas, say = () => {}) {
           const X = ca * rx, Y = sa * open * rx, hot = lit(a), size = (u / 2) * (count < 3 ? 1.25 : 1) * (0.98 + 0.16 * near) * (j ? 0.8 * (1 - w) ** 0.85 + 0.06 : 1) * (1 + 0.2 * hot);
           // The way it faces (out, and a little to us), the way it goes, and across.
           let nx = sg * 0.9 * ca, ny = sg * 0.9 * sa * open, nz = sg * 0.9 * near + 0.42;
-          const nl = Math.hypot(nx, ny, nz);
+          const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
           ((nx /= nl), (ny /= nl), (nz /= nl));
           const k = -sa * nx + ca * open * ny + ca * deep * nz;
           let ux = -sa - k * nx, uy = ca * open - k * ny, uz = ca * deep - k * nz;
-          const ul = Math.hypot(ux, uy, uz);
+          const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
           ((ux /= ul), (uy /= ul), (uz /= ul));
           const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, x = X * ct - Y * st, y = X * st + Y * ct, over = near > 0 && x * x + y * y < p.r * p.r;
           put(near > 0 ? front : back, over, cx + x, cy + y, (ux * ct - uy * st) * size, (ux * st + uy * ct) * size, (vx * ct - vy * st) * size, (vx * st + vy * ct) * size, hue(n, over, hot), (near > 0 ? 1 : 0.72) * (j ? 0.95 * (1 - w) ** 1.2 : 1));
         }
       }
     }
-    return [back, front];
   };
-  const tiles = (a) => {
-    if (!a.length) return;
+  const tiles = ({ at, n }) => {
+    if (!n) return;
     gl.useProgram(B.P);
     gl.bindVertexArray(va);
     gl.uniform2f(B.u("view"), W, H);
     gl.uniform1f(B.u("dpr"), dpr);
-    if (a.length > data.length) data = new Float32Array(a.length * 2);
-    data.set(a);
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, a.length), gl.DYNAMIC_DRAW);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, a.length / 10);
+    gl.bufferData(gl.ARRAY_BUFFER, at, gl.DYNAMIC_DRAW, 0, n);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n / 10);
   };
 
   // --- the sphere ---
@@ -457,7 +467,8 @@ export function planet(canvas, say = () => {}) {
   const lively = () => !!held || !!goal || wheel.at !== wheel.to || Math.abs(ball.v) > 6 || Math.abs(belt.v) > 0.01 || Math.abs(nod.a) + Math.abs(nod.v) > 0.004 || soft();
 
   const show = (n, p, dx, dy, wall, dt) => {
-    const cx = p.cx + dx, cy = p.cy + dy, [back, front] = tilesOf(n, p, cx, cy, wall, move.sweep, held?.what === "belt" ? 0 : belt.v);
+    const cx = p.cx + dx, cy = p.cy + dy;
+    tilesOf(n, p, cx, cy, wall, move.sweep, held?.what === "belt" ? 0 : belt.v);
     tiles(back);
     sphere(n, p, cx, cy, wall, held?.what === "ball" ? 0 : ball.v * dt);
     faces(n, p, cx, cy, wall);

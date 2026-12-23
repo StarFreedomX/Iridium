@@ -233,8 +233,12 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
     if (n < 2) return;
     if (verts.length !== n * 8) verts = new Float32Array(n * 8);
     for (let i = 0; i < n; i++) {
-      const m = ((is[Math.min(n, i + 1)]! - is[Math.max(0, i - 1)]!) / 4), l = Math.hypot(1, m), x = box.x + i * 2, yy = box.y + is[i]!;
-      for (let k = 0; k < 2; k++) verts.set([x, yy, -m / l, 1 / l], i * 8 + k * 4);
+      const m = ((is[Math.min(n, i + 1)]! - is[Math.max(0, i - 1)]!) / 4), l = Math.sqrt(1 + m * m), j = i * 8;
+      // By numbers: a list for each point, each frame, was a megabyte a second to clear up.
+      verts[j] = verts[j + 4] = box.x + i * 2;
+      verts[j + 1] = verts[j + 5] = box.y + is[i]!;
+      verts[j + 2] = verts[j + 6] = -m / l;
+      verts[j + 3] = verts[j + 7] = 1 / l;
     }
     gl.useProgram(stroke.P);
     gl.bindVertexArray(va);
