@@ -564,20 +564,23 @@ const nodeAgentsAhead = (members: { member: string; node?: string }[]) =>
 
 /** Fetches session id's newest page ahead of its visit, as the mouse rests on its row (plan "弱网"),
  *  unless kept already or coming. One at a time: the one before, still coming, stops. pressed: the
- *  row is pressed, or the turn ended; it is not stopped till it came. */
+ *  row is pressed, or the turn ended; it is not stopped till it came. background: keep low fetch
+ *  priority and prefetch gating even when press is true (e.g. turnEnded). */
 let pressed: Promise<void> | undefined;
-export function ahead(id: string, press = false): void {
-  if (!mayPrefetch()) return;
+export function ahead(id: string, press = false, background = false): void {
+  const low = !press || background;
+  if (low && !mayPrefetch()) return;
   if (!pressed && !kept.has(id) && early?.id !== id && !warm.has(id)) {
     behind();
     // The one read ahead before is let go: its page is not whole any more.
     if (early && !kept.has(early.id)) whole.delete(early.id);
     const stop = new AbortController();
     let signal: AbortSignal | undefined = stop.signal;
-    const it = newChat(id, (sid, q) => api.messages(sid, q, { signal, priority: "low" } as RequestInit));
+    const prio = low ? ({ priority: "low" } as RequestInit) : undefined;
+    const it = newChat(id, (sid, q) => api.messages(sid, q, { signal, ...prio } as RequestInit));
     early = { id, it, stop };
     // Its first screen whole (its state too), not the record alone.
-    it.coming = firstScreen(id, it, { signal, priority: "low" } as RequestInit).finally(() => ((it.coming = undefined), (signal = undefined)));
+    it.coming = firstScreen(id, it, { signal, ...prio } as RequestInit).finally(() => ((it.coming = undefined), (signal = undefined)));
   }
   if (!getCarried(`session:${id}`)) void stateAhead(id);
   if (pressed) return;
@@ -601,7 +604,7 @@ export function behind(): void {
 export function turnEnded(id: string, open: string | null): void {
   if (id === open || !mayWarm()) return;
   const it = peekChat(id);
-  if (!it) return void (early?.it.coming || ahead(id, true));
+  if (!it) return void (early?.it.coming || ahead(id, true, true));
   since(it);
 }
 

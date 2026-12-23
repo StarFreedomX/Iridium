@@ -174,17 +174,24 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const farSolo = farAgents.length === 1 ? farStates[0] : undefined;
   const soloState = solo ? states[0] : farSolo;
   // Agents configured to automatically wake when the current user speaks (shown as quiet visual
-  // hint inside the empty composer: `→ [avatar] Name, ...`).
+  // hint inside the empty composer: `→ [avatar] Name, ...`). Before its members come, by
+  // the list row's wakeFrom and this login: there on the first frame.
+  const listenerMe = members?.me || self.id || undefined;
   const listeners = useMemo(() => {
     const seen = new Set<string>();
     const out: AgentRow[] = [];
-    for (const a of [...agents, ...farAgents]) {
+    // A node's channel has its agents from its members alone (seedAgents): till they come, its row's.
+    const source =
+      !members && isFar(id)
+        ? (row?.agents ?? []).map((a) => ({ ...agentRow(a.session, undefined, undefined, undefined, a), member: agentID({ session: a.session, node: farNode(id) }) }))
+        : [...agents, ...farAgents];
+    for (const a of source) {
       if (seen.has(a.member)) continue;
       seen.add(a.member);
-      if (wakesFor(fromOf(a.on), members?.me)) out.push(a);
+      if (wakesFor(fromOf(a.on), listenerMe)) out.push(a);
     }
     return out;
-  }, [agents, farAgents, members?.me]);
+  }, [agents, farAgents, id, listenerMe, members, row]);
 
   // The stream carries the agents' states too, as far as it has room; the rest are asked for as
   // the list says they changed.

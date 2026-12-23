@@ -84,6 +84,18 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	s.profileRoutes(mux)
 }
 
+// plainWakeFrom are the senders whose every message wakes an agent (on: its wake-ups), as its
+// plain message one names them: of no words in particular, with no text of its own (the page's
+// scripts.ts fromOf).
+func plainWakeFrom(on []api.Trigger) []string {
+	for _, tr := range on {
+		if tr.Message != nil && len(tr.Message.Words) == 0 && tr.Text == "" && len(tr.Message.From) > 0 {
+			return slices.Clone(tr.Message.From)
+		}
+	}
+	return nil
+}
+
 // channelOf is what the list of sessions marks id with: a channel's agents, and the channels a
 // session is in. Each agent's kind (ChannelAgent.Agent) the list fills in, which knows it
 // (markChannels).
@@ -92,7 +104,7 @@ func (s *Server) channelOf(id string) (agents []api.ChannelAgent, in []string) {
 		ms, _ := s.ch.Named(id)
 		for _, m := range ms {
 			if m.Agent() {
-				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown()}
+				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown(), WakeFrom: plainWakeFrom(m.On())}
 				// One another Iridium runs (no row in the list): its lamp and face as it last said.
 				if st, _ := s.far.FarLast(m.Session); st != nil {
 					a.ShowSession(st.Session, id)
@@ -355,7 +367,7 @@ func (s *Server) botJoinedChannels(c caller, appID string) []api.BotChannel {
 // shared-group wildcards; cross-Link Bots ("bot:") appear in Bots, not Logins.
 func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []api.ChannelBot, error) {
 	apps, logins, bots := []api.ChannelApp{}, []api.ChannelLogin{}, []api.ChannelBot{}
-	all, err := s.allApps()
+	all, err := s.appList(false)
 	if err != nil {
 		return nil, nil, nil, err
 	}

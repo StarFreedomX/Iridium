@@ -461,20 +461,31 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 
 // allApps is the whole list apps answers one that manages: the host, this node's app, the apps with
 // their computers, every login and the invites.
-func (s *Server) allApps() (api.Apps, error) {
+func (s *Server) allApps() (api.Apps, error) { return s.appList(true) }
+
+// appList is allApps, or (not full) who they are alone, as a channel's people are drawn
+// (peopleOf): names, faces, kinds, whether online; no usage, device, rights, shares or invites,
+// which are reads for each of them.
+func (s *Server) appList(full bool) (api.Apps, error) {
 	a := s.gate().Access()
-	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}, Full: true}
+	out := api.Apps{Apps: []api.App{}, Logins: []api.Login{}, Invites: []api.PendingInvite{}, Full: full}
 	computers := s.computers()
 	host, _ := s.gate().Endpoint(gate.HostID)
-	h := s.appOf(host)
-	h.Computer = s.hostComputer()
+	appOf, loginOf := appFace, s.loginFace
+	if full {
+		appOf, loginOf = s.appOf, s.loginOf
+	}
+	h := appOf(host)
+	if full {
+		h.Computer = s.hostComputer()
+	}
 	out.Apps = append(out.Apps, h)
 	// Ir-Web wears the host's face (kumo, 2026-11-26): the same Iridium, through a browser.
 	web := api.App{ID: s.self, Name: s.ownName(), Web: true, Avatar: h.Avatar}
 	var apps []api.App
 	for _, e := range a.Endpoints {
 		if e.Kind == gate.KindPanel {
-			l := s.loginOf(e)
+			l := loginOf(e)
 			out.Logins = append(out.Logins, l)
 			web.Logins++
 			web.Online = web.Online || l.Online
@@ -483,32 +494,13 @@ func (s *Server) allApps() (api.Apps, error) {
 			web.LastSeenAt = max(web.LastSeenAt, l.LastSeenAt)
 			continue
 		}
-		app := s.appOf(e)
+		app := appOf(e)
 		if m := computers[e.ID]; m != nil {
 			app.Computer, app.Online = m, m.Online
 			// One paired before its type was said is a computer all the same: one word for it.
 			if app.Type == "" {
 				app.Type = api.TypeComputer
 			}
-		}
-		// Whose computer or Bot it is, and whom a computer's roster shares it with.
-		if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && (app.Type == api.TypeComputer || s.appMayManageLogins(e)) {
-			app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
-			if app.Type == api.TypeComputer {
-				grants, err := s.st.AccessList(e.ID)
-				if err != nil {
-					return api.Apps{}, err
-				}
-				for who := range grants.Users {
-					if login, ok := strings.CutPrefix(who, s.self+"/"); ok {
-						app.Users = append(app.Users, login)
-					}
-				}
-				slices.Sort(app.Users)
-			}
-		}
-		if s.appMayManageLogins(e) {
-			app.RunAs = s.botRunAsOf(e.ID)
 		}
 		if app.Type == linkAppType {
 			// Reached as the links say (nodeOnline: their connection, whichever side dialed it), not by
@@ -518,15 +510,11 @@ func (s *Server) allApps() (api.Apps, error) {
 			} else {
 				app.Online = app.Online || s.nodeOnline(e.ID)
 			}
-			if up, path, lat, _ := s.links.PeerInfo(e.ID); up {
-				app.Path, app.Latency = path, lat
+		}
+		if full {
+			if err := s.fillApp(&app, e); err != nil {
+				return api.Apps{}, err
 			}
-			app.Far, app.Shares = s.far.Remote(e.ID).Online(), s.sharesOf(e.ID)
-			if !app.Far {
-				app.Why = fault.Of(s.nodeDown(e.ID)).Code
-			}
-			st := s.standOf(e.ID)
-			app.Version, app.Old = st.Version, st.Old
 		}
 		apps = append(apps, app)
 	}
@@ -553,17 +541,23 @@ func (s *Server) allApps() (api.Apps, error) {
 				face = info.Avatar
 			}
 		}
-		a := s.can(s.identity(l.App, l.ID, name), store.Host)
-		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: name, Avatar: face, CreatedAt: ms(l.CreatedAt),
-			LastSeenAt: ms(l.LastActive), ApprovedAt: ms(l.ApprovedAt), Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds})
-	}
-	for _, i := range s.web().Invites() {
-		p := api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup, CreatedAt: ms(i.CreatedAt), ExpiresAt: ms(i.ExpiresAt)}
-		if !i.Setup {
-			g := api.MachineGrant(readSlot(i.Perms).Access)
-			p.Grant = &g
+		row := api.Login{App: l.App, ID: l.ID, Name: name, Avatar: face, CreatedAt: ms(l.CreatedAt),
+			LastSeenAt: ms(l.LastActive), ApprovedAt: ms(l.ApprovedAt)}
+		if full {
+			a := s.can(s.identity(l.App, l.ID, name), store.Host)
+			row.Admin, row.Bash, row.All, row.Guilds = a.Admin, a.Bash, a.All, a.Guilds
 		}
-		out.Invites = append(out.Invites, p)
+		out.Logins = append(out.Logins, row)
+	}
+	if full {
+		for _, i := range s.web().Invites() {
+			p := api.PendingInvite{ID: i.ID, Name: i.Name, Setup: i.Setup, CreatedAt: ms(i.CreatedAt), ExpiresAt: ms(i.ExpiresAt)}
+			if !i.Setup {
+				g := api.MachineGrant(readSlot(i.Perms).Access)
+				p.Grant = &g
+			}
+			out.Invites = append(out.Invites, p)
+		}
 	}
 	// A bound pair's two logins by the name and face it chose (docs/link.md "账号绑定").
 	for i, l := range out.Logins {
@@ -573,6 +567,42 @@ func (s *Server) allApps() (api.Apps, error) {
 		}
 	}
 	return out, nil
+}
+
+// fillApp puts on app (e at the gate) what only the whole list says of it: whose it is, whom it is
+// shared with, whom a Bot runs as, how a linked Iridium is reached and what it runs.
+func (s *Server) fillApp(app *api.App, e gate.EndpointInfo) error {
+	// Whose computer or Bot it is, and whom a computer's roster shares it with.
+	if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && (app.Type == api.TypeComputer || s.appMayManageLogins(e)) {
+		app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
+		if app.Type == api.TypeComputer {
+			grants, err := s.st.AccessList(e.ID)
+			if err != nil {
+				return err
+			}
+			for who := range grants.Users {
+				if login, ok := strings.CutPrefix(who, s.self+"/"); ok {
+					app.Users = append(app.Users, login)
+				}
+			}
+			slices.Sort(app.Users)
+		}
+	}
+	if s.appMayManageLogins(e) {
+		app.RunAs = s.botRunAsOf(e.ID)
+	}
+	if app.Type == linkAppType {
+		if up, path, lat, _ := s.links.PeerInfo(e.ID); up {
+			app.Path, app.Latency = path, lat
+		}
+		app.Far, app.Shares = s.far.Remote(e.ID).Online(), s.sharesOf(e.ID)
+		if !app.Far {
+			app.Why = fault.Of(s.nodeDown(e.ID)).Code
+		}
+		st := s.standOf(e.ID)
+		app.Version, app.Old = st.Version, st.Old
+	}
+	return nil
 }
 
 // sortLinkApps reorders only the linked-Iridium entries in apps according to order,

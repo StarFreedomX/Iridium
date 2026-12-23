@@ -159,14 +159,17 @@ func (s *Server) farState(st api.SessionState) {
 	s.keepFarState(st)
 	// What the list shows of it (channelOf): built again as that changes, not at each state it
 	// says in a turn.
-	shown := struct {
-		api.ChannelAgent
-		Channel, Face string
-	}{Face: st.Face}
+	var ca api.ChannelAgent
 	s.farPage.Lock()
 	s.goesOnNow(&st)
-	shown.Channel = st.WorkChannel
-	shown.ShowSession(st.Session, st.WorkChannel)
+	ca.ShowSession(st.Session, st.WorkChannel)
+	shown := struct {
+		Agent         api.Agent
+		Node          string
+		Status        api.Status
+		Color         api.Color
+		Channel, Face string
+	}{Agent: ca.Agent, Node: ca.Node, Status: ca.Status, Color: ca.Color, Channel: st.WorkChannel, Face: st.Face}
 	was, ok := s.farListed.Swap(st.ID, shown)
 	s.farPage.Unlock()
 	if !ok || was != shown {

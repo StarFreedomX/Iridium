@@ -2477,8 +2477,10 @@ export interface Injection {
 /**
  * ChannelAgent is an agent of a channel as the list of sessions has it: its session, its
  * harness, what it is shown as (Nick: its nick, else its name; docs/channels.md "称呼"), its lamp
- * in this channel (ShowSession; another node's channel's are drawn by it), and for one another
- * Iridium runs (no row of its own in the list) its face as its state says it.
+ * in this channel (ShowSession; another node's channel's are drawn by it), whose every
+ * message wakes it (WakeFrom: the senders its plain message trigger names; the composer says so
+ * before the members come), and for one another Iridium runs (no row of its own in the list) its
+ * face as its state says it.
  */
 export interface ChannelAgent {
   archiveWith?: boolean;
@@ -2489,6 +2491,7 @@ export interface ChannelAgent {
   status?: Status; // empty at rest
   avatar?: string;
   color?: Color;
+  wakeFrom?: string[];
 }
 /**
  * Spawned is where a session was started for a channel: Channel, the channel; By, the session

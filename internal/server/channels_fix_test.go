@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -632,5 +633,78 @@ func TestRemoteEventPreservesLastOnEmptyStatusMessage(t *testing.T) {
 	})
 	if got := lastOf(); got == nil || got.Text != "等确认" {
 		t.Fatalf("wait-text remote event preview: got %+v, want %q", got, "等确认")
+	}
+}
+
+func TestChannelAgentWakeFrom(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	ag := l.agentOf(ch)
+	member := ident.AgentOf(l.s.self, ag)
+
+	// Default first agent wakes on creator's plain messages.
+	agents, _ := l.s.channelOf(ch)
+	if len(agents) != 1 || len(agents[0].WakeFrom) == 0 {
+		t.Fatalf("initial channelOf WakeFrom: got %+v", agents)
+	}
+
+	// Word-filtered and script triggers must not be treated as plain-message WakeFrom;
+	// plain message trigger with "*" populates WakeFrom.
+	on := []api.Trigger{
+		{Message: &api.MessageTrigger{From: []string{"*"}, Words: []string{"ping"}}},
+		{Message: &api.MessageTrigger{From: []string{"*"}}, Text: "run"},
+		{Message: &api.MessageTrigger{From: []string{"*"}}},
+	}
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+member, api.MemberPatch{On: &on}, nil)
+	agents, _ = l.s.channelOf(ch)
+	if len(agents) != 1 || !slices.Equal(agents[0].WakeFrom, []string{"*"}) {
+		t.Fatalf("patched channelOf WakeFrom: got %+v, want [*]", agents)
+	}
+
+	// Clearing plain triggers clears WakeFrom.
+	empty := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"*"}, Words: []string{"only-word"}}}}
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+member, api.MemberPatch{On: &empty}, nil)
+	agents, _ = l.s.channelOf(ch)
+	if len(agents) != 1 || len(agents[0].WakeFrom) != 0 {
+		t.Fatalf("cleared channelOf WakeFrom: got %+v, want empty", agents)
+	}
+}
+
+// A channel's people are read from the brief list: who they are there is as in the whole one.
+func TestAppListBriefSaysTheSamePeople(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	now := time.Now()
+	bot := l.newApp("BotA")
+	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "u-ok", "Alice", now); err != nil || !ok {
+		t.Fatalf("AddApprovedLogin: ok=%v err=%v", ok, err)
+	}
+	if err := l.s.st.TouchLogin(bot.App.ID, "u-wait", now); err != nil {
+		t.Fatal(err)
+	}
+	pc := l.newApp("CompA")
+	if err := l.s.st.SetMachine(pc.App.ID, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	who := func(full bool) (apps []api.App, logins []api.Login) {
+		t.Helper()
+		all, err := l.s.appList(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range all.Apps {
+			apps = append(apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Host: a.Host, Web: a.Web, Online: a.Online, CreatedAt: a.CreatedAt})
+		}
+		for _, x := range all.Logins {
+			logins = append(logins, api.Login{App: x.App, ID: x.ID, Name: x.Name, Avatar: x.Avatar, CreatedAt: x.CreatedAt, ApprovedAt: x.ApprovedAt})
+		}
+		return apps, logins
+	}
+	apps, logins := who(false)
+	wantApps, wantLogins := who(true)
+	if !reflect.DeepEqual(apps, wantApps) || !reflect.DeepEqual(logins, wantLogins) {
+		t.Fatalf("brief list:\n apps %+v\n want %+v\n logins %+v\n want %+v", apps, wantApps, logins, wantLogins)
 	}
 }

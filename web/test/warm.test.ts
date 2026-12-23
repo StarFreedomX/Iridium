@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Session } from "../src/api/types.gen";
 import { api, knowMe } from "../src/api/client";
-import { chatOf, peekChat, stateAhead, warmed, warmTo } from "../src/chats";
+import { ahead, aheadDone, behind, chatOf, peekChat, stateAhead, warmed, warmTo } from "../src/chats";
 import { getCarried, setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
 import { PER_WORKSPACE, pick, warmUp } from "../src/warm";
@@ -120,5 +120,37 @@ describe("warmTo", () => {
     expect(peekChat("v1")).toBe(it);
     await it!.log.older();
     expect(asked.at(-1)).toBe("/v1/internal/block.list v1 before 10");
+  });
+});
+
+describe("ahead priority", () => {
+  afterEach(() => {
+    behind();
+    vi.unstubAllGlobals();
+    for (const id of ["p-hover", "p-click", "p-bg"]) setCarried(`session:${id}`, null);
+  });
+
+  test("active click fetches first screen without low priority, while hover and background stay low", async () => {
+    knowMe({ id: "home/u1", app: "home", login: "u1" });
+    const prios = new Map<string, string | undefined>();
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+      const m = /\/sessions\/([^/]+)\/first/.exec(url);
+      if (m) prios.set(m[1]!, (init as RequestInit & { priority?: string }).priority);
+      return new Response(JSON.stringify({ session: { id: m?.[1] ?? "", status: "idle" }, page: { data: [], _data: { start: 0, end: 0, more: false } } }), {
+        headers: { "content-type": "application/json" },
+      });
+    });
+
+    ahead("p-hover");
+    await aheadDone("p-hover");
+    expect(prios.get("p-hover")).toBe("low");
+
+    ahead("p-click", true);
+    await aheadDone("p-click");
+    expect(prios.get("p-click")).toBeUndefined();
+
+    ahead("p-bg", true, true);
+    await aheadDone("p-bg");
+    expect(prios.get("p-bg")).toBe("low");
   });
 });
