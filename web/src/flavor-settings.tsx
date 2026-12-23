@@ -11,7 +11,7 @@ import { cn, SHELL, SHELL_LINE, Switch } from "./ui";
 // Keep the drifting cycle slow, but let the preview follow consecutive picks promptly.
 const PREVIEW_FLOW: FlowTiming = { hold: 6, fade: 9, manualFade: 0.3 };
 
-export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode; keys: ReactNode }> }) {
+export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode }> }) {
   const on = useFun();
   const choices = useChoices();
   const { season } = choices;
@@ -30,7 +30,12 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
 
   return (
     <div className="flex flex-col">
-      <Head name={t("me.fun")} keys={<Switch on={on} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />} />
+      <Head name={t("me.fun")} />
+      <Block>
+        <Field label={t("me.fun")}>
+          <Switch on={on} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
+        </Field>
+      </Block>
       <Block
         title={t("flavor.preview")}
         note={

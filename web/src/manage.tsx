@@ -23,13 +23,11 @@ import {
   MonitorSmartphone,
   Palette,
   PencilLine,
-  Plus,
   RefreshCw,
   Server,
   ShieldCheck,
   Trash2,
   type LucideIcon,
-  UserPlus,
   Users,
   VenetianMask,
   Paperclip,
@@ -57,7 +55,7 @@ import { DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { bindGitHubsQ, GitHubChoice, GitHubFold, githubsDiffer, GitHubWho, githubQ, useOwn } from "./github";
-import { ConceptHint, GuidePage, GuideTopicPage } from "./guide";
+import { GuidePage, GuideTopicPage } from "./guide";
 import type { GuideTopicId } from "./guidetopics";
 import { t, useLang } from "./i18n";
 import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess";
@@ -168,11 +166,11 @@ function useWide() {
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the desktop sidebar shows at its first level. bar: where in the
- *  settings' top bar (setnav.tsx) a page's name and keys go, none of its own head but its face. */
-const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; bar?: BarAt }>({ open: () => {} });
+ *  settings' top bar (setnav.tsx) a page's name goes, none of its own head but its face. */
+const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; back?: () => void; close?: () => void; compact?: boolean; bar?: BarAt }>({ open: () => {} });
 /** The bar is drawn after the page: as it comes the page's head alone is told (BarHead), the page
  *  not drawn again for it. */
-const barAt = () => ({ title: cell<HTMLElement | null>(null), keys: cell<HTMLElement | null>(null) });
+const barAt = () => cell<HTMLElement | null>(null);
 type BarAt = ReturnType<typeof barAt>;
 
 /** The settings' list, in the sidebar under its head (sideshut.ts); beside the page without one. */
@@ -481,10 +479,7 @@ export function SettingsView({
     );
   };
 
-  const servers = useServers();
   const hasFooterMe = wide && fullPage && !!onClose && !appState;
-  const hasHeaderGuide = fullPage || !wide;
-  const hasTopGroup = !hasFooterMe || seesIr || (!!onServer && servers.length > 1) || ((bash || manages) && (needs.length > 0 || held));
   const hasWorkGroup = bash || seesRoles || manages;
   const hasCollabGroup = manages || bash || showLinks || !!me;
   const hasNodeGroup = seesSecrets || bash;
@@ -495,48 +490,47 @@ export function SettingsView({
   // full-page browser mode the personal entry lives solely in the bottom-left return bar.
   const list = (
     <div className="flex flex-col pb-4">
-      {hasTopGroup && (
-        <NavGroup first>
-          <ServerPick
-            {...(onServer ? { onServer: (node: string) => onServer(node, (HERE_TABS.includes(lit) ? "ir" : lit) as SettingsTab) } : {})}
-            {...(seesIr
-              ? {
-                  page: {
-                    selected: lit === "ir",
-                    open: () => pick("ir"),
-                    update: bash && !!update?.available,
-                    ...(seesPublic(me) ? { extra: ahead(() => void qc.prefetchQuery(publicQ)) } : {}),
-                  },
-                }
-              : {})}
-          />
-          {!hasFooterMe && (
-            <button
-              type="button"
-              role="treeitem"
-              data-flip="settings:me"
-              aria-selected={lit === "me"}
-              aria-label={me?.name || t("nav.me")}
-              onClick={() => pick("me")}
-              className={cn(
-                "group relative mb-0.5 flex h-9.5 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
-                lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
-              )}
-            >
-              <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
-              <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
-            </button>
-          )}
-          {(bash || manages) &&
-            (needs.length > 0 || held) &&
-            row(
-              "requests",
-              needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
+      <NavGroup first>
+        <ServerPick
+          {...(onServer ? { onServer: (node: string) => onServer(node, (HERE_TABS.includes(lit) ? "ir" : lit) as SettingsTab) } : {})}
+          {...(seesIr
+            ? {
+                page: {
+                  selected: lit === "ir",
+                  open: () => pick("ir"),
+                  update: bash && !!update?.available,
+                  ...(seesPublic(me) ? { extra: ahead(() => void qc.prefetchQuery(publicQ)) } : {}),
+                },
+              }
+            : {})}
+        />
+        {!hasFooterMe && (
+          <button
+            type="button"
+            role="treeitem"
+            data-flip="settings:me"
+            aria-selected={lit === "me"}
+            aria-label={me?.name || t("nav.me")}
+            onClick={() => pick("me")}
+            className={cn(
+              "group relative mb-0.5 flex h-9.5 w-full cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11",
+              lit === "me" ? "g-picked-row [--row-bg:var(--picked)]" : "hover:g-picked-row hover:[--row-bg:var(--picked)]",
             )}
-        </NavGroup>
-      )}
+          >
+            <Avatar src={me?.avatar} name={me?.name ?? ""} size={24} pattern={me?.id} />
+            <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
+          </button>
+        )}
+        {row("guide")}
+        {(bash || manages) &&
+          (needs.length > 0 || held) &&
+          row(
+            "requests",
+            needs.length > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10.5px] font-medium text-on-ink">{needs.length}</span>,
+          )}
+      </NavGroup>
       {hasWorkGroup && (
-        <NavGroup first={!hasTopGroup} title={t("settings.group.work")}>
+        <NavGroup title={t("settings.group.work")}>
           {bash && row("harness", n(installedKinds.length))}
           {seesRoles && row("roles", n(roles.length), () => rolesAheadAt(qc))}
           {manages && row("scripts", n(scriptsCount), () => void qc.prefetchQuery(actorsQ()))}
@@ -572,7 +566,6 @@ export function SettingsView({
         {!appState && row("app")}
         {row("cache", <CacheTotal />, cacheAhead)}
       </NavGroup>
-      {!hasHeaderGuide && <NavGroup>{row("guide")}</NavGroup>}
     </div>
   );
 
@@ -673,7 +666,6 @@ export function SettingsView({
   const nav = {
     open,
     jump: pick,
-    guide: (topic?: GuideTopicId) => (topic ? openGuideTopic(topic) : pick("guide")),
     back: canBack ? goBack : undefined,
     compact: !wide,
     ...(fullPage ? { bar } : {}),
@@ -748,11 +740,7 @@ export function SettingsView({
             </InSide>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
               {pane}
-              <SettingsBar lead={lead} mark={partMark} root={t("nav.me")} part={partName} back={canBack ? goBack : undefined} backLabel={t("nav.back")} titleRef={bar.title.set}>
-                <span ref={bar.keys.set} className="contents" />
-                <IconKey label={t("guide.title")} tipSide="bottom" onClick={() => pick("guide")} className={lit === "guide" ? "g-picked text-ink" : undefined}>
-                  <BookOpen {...(lit === "guide" ? waveLeaf : {})} size={16} strokeWidth={1.75} className={lit === "guide" ? "g-tint-accent" : undefined} />
-                </IconKey>
+              <SettingsBar lead={lead} mark={partMark} root={t("nav.me")} part={partName} back={canBack ? goBack : undefined} backLabel={t("nav.back")} titleRef={bar.set}>
                 {end}
               </SettingsBar>
             </div>
@@ -773,13 +761,6 @@ export function SettingsView({
         >
           <div className="page-head sticky top-0 z-10 flex min-h-12 shrink-0 items-center gap-2 px-4 pr-12 pointer-coarse:min-h-13 pointer-coarse:pr-13">
             <span className="min-w-0 flex-1 text-base font-semibold text-ink">{t("nav.me")}</span>
-            <IconKey
-              label={t("guide.title")}
-              onClick={() => pick("guide")}
-              className="size-8 shrink-0 text-ink-2 hover:text-ink pointer-coarse:size-9"
-            >
-              <BookOpen size={16} strokeWidth={1.75} />
-            </IconKey>
           </div>
           <div className="win-reach win-foot no-bar min-h-0 flex-1 overflow-y-auto px-2 pb-4">{list}</div>
         </div>
@@ -1438,16 +1419,18 @@ function IrPage({ host }: { host?: App }) {
 /** A row's face here: as tall as its two lines, as a session's in the sidebar. */
 const FACE = 36;
 
-type HeadOf = { name: ReactNode; title?: string; figures?: ReactNode; keys?: ReactNode; avatar?: (size: number) => ReactNode; bleed?: boolean };
+type HeadOf = { name: ReactNode; title?: string; figures?: ReactNode; avatar?: (size: number) => ReactNode; bleed?: boolean };
 
-/** A page's name, figures and keys. On a computer they are in the settings' bar (setnav.tsx; kumo,
- *  2026-12-23), and in the page only one's face: avatar at size, its name (renamed there: name an
- *  element, title its words for the bar) and its figures. On a phone a head of its own: its back
- *  key and all of these, kept at the pane's top, the page scrolling under it, its foot fading the
- *  page out (kumo, 2026-12-08: no line; styles.css .page-head). */
-function Head({ name, title, figures, keys, avatar, bleed }: HeadOf) {
+/** A page's name and figures; its keys are in the page, a new one's a row at the list's foot
+ *  (itemrow.tsx AddItemRow), none at the top right (kumo, 2026-12-23). On a computer they are in
+ *  the settings' bar (setnav.tsx; kumo, 2026-12-23), and in the page only one's face: avatar at
+ *  size, its name (renamed there: name an element, title its words for the bar) and its figures.
+ *  On a phone a head of its own: its back key and all of these, kept at the pane's top, the page
+ *  scrolling under it, its foot fading the page out (kumo, 2026-12-08: no line; styles.css
+ *  .page-head). */
+function Head({ name, title, figures, avatar, bleed }: HeadOf) {
   const nav = useContext(Nav);
-  if (nav.bar) return <BarHead bar={nav.bar} {...{ name, title, figures, keys, avatar }} />;
+  if (nav.bar) return <BarHead bar={nav.bar} {...{ name, title, figures, avatar }} />;
   return (
     <div
       className={cn(
@@ -1464,26 +1447,15 @@ function Head({ name, title, figures, keys, avatar, bleed }: HeadOf) {
       )}
       {avatar && <span className="grid shrink-0 place-items-center">{avatar(40)}</span>}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              "min-w-0 flex-1 leading-tight font-semibold break-words",
-              nav.compact ? "text-base" : "text-[18px]",
-            )}
-          >
-            {name}
-          </span>
-          {keys}
-        </div>
+        <span className={cn("min-w-0 leading-tight font-semibold break-words", nav.compact ? "text-base" : "text-[18px]")}>{name}</span>
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
     </div>
   );
 }
 
-function BarHead({ bar, name, title, figures, keys, avatar }: HeadOf & { bar: BarAt }) {
-  const inTitle = bar.title.useNow();
-  const inKeys = bar.keys.useNow();
+function BarHead({ bar, name, title, figures, avatar }: HeadOf & { bar: BarAt }) {
+  const inTitle = bar.useNow();
   const plain = !avatar && typeof name === "string";
   return (
     <>
@@ -1495,7 +1467,6 @@ function BarHead({ bar, name, title, figures, keys, avatar }: HeadOf & { bar: Ba
           </>,
           inTitle,
         )}
-      {keys && inKeys && createPortal(keys, inKeys)}
       {!plain && (
         <div className="flex items-center gap-4 px-2.5 pt-1 pb-3">
           {avatar && <span className="grid shrink-0 place-items-center">{avatar(56)}</span>}
@@ -1506,16 +1477,6 @@ function BarHead({ bar, name, title, figures, keys, avatar }: HeadOf & { bar: Ba
         </div>
       )}
     </>
-  );
-}
-
-/** A page's key making one more of what it lists: a + in its head, its name in the tip (kumo,
- *  2026-11-13). */
-function NewKey({ label, onClick, icon: I = Plus, extra }: { label: string; onClick: () => void; icon?: LucideIcon; extra?: Record<string, unknown> }) {
-  return (
-    <IconKey label={label} tipSide="bottom" onClick={onClick} {...extra}>
-      <I size={17} strokeWidth={1.75} />
-    </IconKey>
   );
 }
 
@@ -1542,26 +1503,16 @@ function MeDetail({ own, boundPeers }: { own?: Login; boundPeers: { peer: App; u
 
 /** The script connections visible to this login. The host lives under Iridium. */
 function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; canAdd: boolean }) {
-  const nav = useContext(Nav);
-  const qc = useQueryClient();
-  const codeAhead = useAhead(() => joinCodeAhead(qc), [qc]);
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("manage.computers")}
-        keys={
-          <>
-            <ConceptHint compact={nav.compact} title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />
-            {canAdd && <NewKey label={t("manage.addComputer")} onClick={() => nav.open(NEW_COMPUTER)} extra={codeAhead} />}
-          </>
-        }
-      />
+      <Head name={t("manage.computers")} />
       <Block title={t("computers.mine")}>
         {own.length > 0 ? (
           <ComputerRows computers={own} />
         ) : (
           <p className="m-0 px-2.5 py-2 text-xs leading-5 text-ink-3">{t("computers.empty")}</p>
         )}
+        {canAdd && <AddComputerRow id="computer-add" />}
       </Block>
       {shared.length > 0 && (
         <Block title={t("computers.shared")}>
@@ -1605,13 +1556,9 @@ function AddComputerRow({ id }: { id: string }) {
 
 /** Lite Bash's page: options and all OS connect commands on one page. */
 function AddComputerPage() {
-  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("manage.addComputer")}
-        keys={<ConceptHint compact={nav.compact} title={t("concept.computerAsk")} body={t("concept.computerDesc")} onOpenGuide={() => nav.guide?.("computer")} />}
-      />
+      <Head name={t("manage.addComputer")} />
       <AddComputer />
     </div>
   );
@@ -1620,21 +1567,12 @@ function AddComputerPage() {
 /** 凭据 (docs/api.md "身份": this machine's own way in alone): what waits on top, then each, a
  *  line making a new one. */
 function SecretsList() {
-  const [adding, setAdding] = useState(false);
   const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("manage.secrets")}
-        keys={
-          <>
-            <ConceptHint title={t("concept.secretsAsk")} body={t("concept.secretsDesc")} onOpenGuide={() => nav.guide?.("secrets")} />
-            <NewKey label={t("manage.newSecret")} onClick={() => setAdding(true)} />
-          </>
-        }
-      />
+      <Head name={t("manage.secrets")} />
       <div className="flex flex-col gap-2 py-2">
-        <SecretsPane adding={adding} done={() => setAdding(false)} open={(name) => nav.open(`s:${name}`)} />
+        <SecretsPane open={(name) => nav.open(`s:${name}`)} />
       </div>
     </div>
   );
@@ -1770,15 +1708,7 @@ function MembersOverviewPage({
   }));
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("settings.members")}
-        keys={
-          <>
-            <ConceptHint title={t("concept.accessAsk")} body={t("concept.accessDesc")} onOpenGuide={() => nav.guide?.("access")} />
-            {invite && <NewKey label={t("manage.newInvite")} icon={UserPlus} onClick={() => nav.open(NEW_INVITE)} />}
-          </>
-        }
-      />
+      <Head name={t("settings.members")} />
       <Block>
         <div className="flex flex-col gap-1">
           <FoldCard
@@ -1800,6 +1730,7 @@ function MembersOverviewPage({
             {pending.map((p) => (
               <Fragment key={p.key}>{p.node}</Fragment>
             ))}
+            {invite && <AddItemRow id="invite-add" label={t("manage.newInvite")} onClick={() => nav.open(NEW_INVITE)} />}
           </FoldCard>
           {pairedLinks.map((l) => (
             <LinkMemberFoldCard
@@ -1878,12 +1809,7 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
   const sorted = [...apps].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("settings.bots")}
-        keys={
-          manages && <NewKey label={t("manage.new")} onClick={() => nav.open(NEW_APP)} />
-        }
-      />
+      <Head name={t("settings.bots")} />
       <Block>
         {sorted.length === 0 ? (
           <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
@@ -1894,6 +1820,7 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
             ))}
           </div>
         )}
+        {manages && <AddItemRow id="bot-add" label={t("bot.newTitle")} onClick={() => nav.open(NEW_APP)} />}
       </Block>
     </div>
   );
@@ -2551,13 +2478,9 @@ const FIELD_BOX = "no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm 
 type NewLinkProps = { done: (row?: string) => void };
 
 function NewLinkPage({ done }: NewLinkProps) {
-  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
-      <Head
-        name={t("link.add")}
-        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />}
-      />
+      <Head name={t("link.add")} />
       <NewLink done={done} />
     </div>
   );
@@ -2850,15 +2773,7 @@ function LinksPage({
   };
   return (
     <div className="flex flex-col">
-      <Head
-        name="Link"
-        keys={
-          <>
-            <ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={() => nav.guide?.("link")} />
-            {bash && <NewKey label={t("link.add")} onClick={() => nav.open(NEW_LINK)} />}
-          </>
-        }
-      />
+      <Head name="Link" />
       <section aria-label="Link">
         {linkRows.length === 0 ? (
           <Block>
@@ -2872,6 +2787,7 @@ function LinksPage({
             ))}
           </div>
         )}
+        {bash && <AddItemRow id="link-add" label={t("link.add")} onClick={() => nav.open(NEW_LINK)} />}
       </section>
       {bash && ld && <LinkDirectBlock ld={ld} />}
     </div>
@@ -3230,7 +3146,6 @@ function LinkFoldCard({
 /** Standalone LinkDetail component preserved for direct embed/test rendering. */
 export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins?: Login[] }) {
   const api = useApi();
-  const nav = useContext(Nav);
   const me = useMe().data;
   const bash = adminBash(me);
   const qc = useQueryClient();
@@ -3284,7 +3199,6 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
             {peer?.version && <span>{peer.version}</span>}
           </>
         }
-        keys={<ConceptHint title={t("concept.linkAsk")} body={t("concept.linkDesc")} onOpenGuide={nav.guide ? () => nav.guide?.("link") : undefined} />}
       />
       {face.crop}
       {face.input}

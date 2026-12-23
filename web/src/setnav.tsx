@@ -6,7 +6,7 @@ import { cn, IconKey } from "./ui";
 
 /** The top bar over the settings' pages, as high and as far in as a chat's (chat/chat.tsx Bar): the
  *  part's mark and name after root, or the way back to it from a page within (part: what it is
- *  within); at the right, the page's keys. No word of it bold (kumo, 2026-12-23). */
+ *  within); at the right, the app's own ⋯. No word of it bold (kumo, 2026-12-23). */
 export function SettingsBar({ lead, mark, root, part, back, backLabel, title, titleRef, children }: { lead?: ReactNode; mark: ReactNode; root: string; part?: string; back?: () => void; backLabel: string; title?: ReactNode; titleRef?: Ref<HTMLHeadingElement>; children?: ReactNode }) {
   const slash = <span aria-hidden className="shrink-0 text-ink-4">/</span>;
   return (

@@ -1,13 +1,10 @@
 // Concept hint popovers (classic circle-exclamation trigger, hover + click) and Settings › 导览:
 // a handbook for users (guidetopics.ts), built in the settings' pure-paper design language.
 import { waveLeaf } from "./wavehue";
-import { Popover } from "@base-ui/react/popover";
 import {
-  ArrowRight,
   BookOpen,
   Check,
   ChevronRight,
-  CircleAlert,
   Copy,
   Database,
   Globe,
@@ -28,7 +25,7 @@ import { t, useLang } from "./i18n";
 import { Block, Field, KEY } from "./rows";
 import { failed, toast } from "./toast";
 import { writeText } from "./clipboard";
-import { cn, PopoverPortal } from "./ui";
+import { cn } from "./ui";
 
 const TOPIC_ICON: Record<GuideTopicId, LucideIcon> = {
   home: BookOpen,
@@ -72,67 +69,6 @@ function DefinitionText({ text }: { text: string }) {
         </span>
       ))}
     </>
-  );
-}
-
-/** Classic circle-exclamation concept hint: opens on hover or click (desktop & touch), shows a
- *  concise formal definition, and optionally jumps straight to its Settings › Guide chapter. */
-export function ConceptHint({
-  title,
-  body,
-  compact = false,
-  onOpenGuide,
-  className,
-}: {
-  title: string;
-  body: string;
-  compact?: boolean;
-  onOpenGuide?: () => void;
-  className?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        openOnHover
-        delay={180}
-        closeDelay={140}
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          "g-press inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full text-ink-3 transition-colors hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink",
-          compact ? "size-5 justify-center" : "h-6 px-2 text-xs font-normal",
-          className,
-        )}
-      >
-        <CircleAlert size={compact ? 12 : 13} aria-hidden className="shrink-0" />
-        {!compact && <span>{title}</span>}
-      </Popover.Trigger>
-      <PopoverPortal>
-        <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={10} className="z-60">
-          <Popover.Popup className="g-unfold glass thick float flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-xl p-3.5 text-left text-ink outline-none">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-              <CircleAlert size={13} aria-hidden className="shrink-0 text-ink-2" />
-              <span>{title}</span>
-            </div>
-            <p className="m-0 text-xs leading-5 text-ink-2">{body}</p>
-            {onOpenGuide && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenGuide();
-                }}
-                className="g-press mt-0.5 inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 -ml-1.5 text-xs font-medium text-ink hover:g-picked"
-              >
-                <span>{t("concept.openGuide")}</span>
-                <ArrowRight size={12} aria-hidden />
-              </button>
-            )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </PopoverPortal>
-    </Popover.Root>
   );
 }
 

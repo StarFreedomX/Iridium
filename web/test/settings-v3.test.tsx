@@ -211,11 +211,11 @@ describe("Settings v3 (S2)", () => {
     expect(document.body.textContent).toContain(t("bind.note"));
   });
 
-  test("New Link form opens from the Link page's + in its head, drops both name inputs, picks one of three directions and gives Member only as asked", async () => {
+  test("New Link form opens from the + at the Link list's foot, drops both name inputs, picks one of three directions and gives Member only as asked", async () => {
     const newLink = vi.spyOn(api, "newLink").mockResolvedValue({ ...OUT_LINK, id: "lk2", pairing: "pending" });
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
-    const add = el.querySelector<HTMLElement>(`button[aria-label="${t("link.add")}"]`);
+    const add = el.querySelector<HTMLElement>('[data-flip="item:link-add"]');
     expect(add).not.toBeNull();
     await click(add!);
     // Neither "名字" nor "在对方的名字" input exists in the simplified form.
@@ -399,7 +399,7 @@ describe("Settings v3 (S2)", () => {
     const ret = footer?.querySelector<HTMLButtonElement>("[data-settings-return]");
     expect(ret).toBeTruthy();
 
-    const guideBtn = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("guide.title")}"]`);
+    const guideBtn = el.querySelector<HTMLElement>('[data-flip="settings:guide"]');
     expect(guideBtn).toBeTruthy();
     await click(guideBtn);
     expect(el.querySelector(".guide-hero-wash")).toBeNull();
