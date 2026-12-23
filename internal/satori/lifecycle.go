@@ -44,39 +44,62 @@ type kept struct {
 	Login   string        `json:"login,omitempty"`
 }
 
-// Keep loads what k kept within Keep and stores each event from now on. Call it once, at the
-// start.
+// Keep has k store each event from now on, and loads what it kept within Keep. Call it once, at the
+// start. The numbers go on from the newest one kept; the rest, thousands of rows, is read beside
+// the start, and waited for by who asks for one of them (outbox.lockWith).
 func (s *Service) Keep(k Keeper) {
 	o := s.out
 	if err := k.Drop(time.Now().Add(-Keep)); err != nil {
 		s.logf("satori: kept events: %v", err)
 	}
-	var es []entry
+	var old int64
+	s.eachKept(k, func(x kept) bool { old = x.SN; return false })
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.keep = k
+	if old == 0 {
+		return
+	}
+	o.seq, o.old, o.loaded = max(o.seq, old), old, make(chan struct{})
+	go s.loadKept(k, old)
+}
+
+// eachKept visits what k kept within Keep, the newest first, till visit says no.
+func (s *Service) eachKept(k Keeper, visit func(kept) bool) {
 	err := k.Kept(time.Now().Add(-Keep), func(b []byte) bool {
 		var x kept
 		if json.Unmarshal(b, &x) != nil || x.SN == 0 {
 			return true
 		}
-		e := entry{sn: x.SN, at: time.UnixMilli(x.At), session: x.Session, of: x.Of, ev: clearAvatarDigest(x.Ev), files: x.Files, app: x.App, login: x.Login}
-		e.shareAvatar()
-		es = append(es, e)
-		return len(es) < KeepMax
+		return visit(x)
 	})
 	if err != nil {
 		s.logf("satori: kept events: %v", err)
 	}
+}
+
+// loadKept puts what k kept up to number old before what has come since.
+func (s *Service) loadKept(k Keeper, old int64) {
+	o := s.out
+	defer close(o.loaded)
+	var es []entry
+	s.eachKept(k, func(x kept) bool {
+		if x.SN > old { // come since: in the list already
+			return true
+		}
+		e := entry{sn: x.SN, at: time.UnixMilli(x.At), session: x.Session, of: x.Of, ev: clearAvatarDigest(x.Ev), files: x.Files, app: x.App, login: x.Login}
+		e.shareAvatar()
+		es = append(es, e)
+		return len(es) < KeepMax && !o.closed.Load()
+	})
 	slices.Reverse(es)
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	q := eventQueue{slots: es, n: len(es)}
-	if len(es) > 0 {
-		o.seq = max(o.seq, es[len(es)-1].sn)
-	}
-	for i := 0; i < o.list.n; i++ {
+	for i := range o.list.n {
 		q.push(*o.list.at(i))
 	}
 	o.list = q
-	o.keep = k
 }
 
 func dataAvatarDigest(avatar string) string {

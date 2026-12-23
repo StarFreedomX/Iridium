@@ -1412,14 +1412,17 @@ func (s *Store) KeepFirst(key, value string) (bool, error) {
 	return n > 0, err
 }
 
-// SettleLiveMessages unmarks every message marked as being written or as carrying work that
-// runs (channel.Data): after a restart nothing is.
+// liveMessage says a message is marked as being written or as carrying work that runs
+// (channel.Data). It is channel_messages_live's own condition: SQLite takes a partial index only
+// where the query says the same.
+const liveMessage = `data LIKE '%"writing":true%' OR data LIKE '%"running":true%'`
+
+const settleLive = `UPDATE channel_messages SET data = json_remove(data, '$.writing', '$.work.running') WHERE ` + liveMessage
+
+// SettleLiveMessages unmarks every message that is live (liveMessage): after a restart nothing is.
 func (s *Store) SettleLiveMessages() error {
 	defer s.msgs.changedAll()
-	if _, err := s.db.Exec(`UPDATE channel_messages SET data = json_remove(data, '$.writing') WHERE data LIKE '%"writing":true%'`); err != nil {
-		return err
-	}
-	_, err := s.db.Exec(`UPDATE channel_messages SET data = json_remove(data, '$.work.running') WHERE data LIKE '%"running":true%'`)
+	_, err := s.db.Exec(settleLive)
 	return err
 }
 

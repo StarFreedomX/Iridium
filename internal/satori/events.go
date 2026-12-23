@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unique"
 
@@ -70,7 +71,12 @@ type outbox struct {
 	// ones were last dropped there.
 	keep    Keeper
 	dropped time.Time
-	logf    func(string, ...any)
+	// loaded: closed once the events of before the start, numbered up to old, are in list
+	// (Service.Keep); nil: there were none. closed ends reading them.
+	loaded chan struct{}
+	old    int64
+	closed atomic.Bool
+	logf   func(string, ...any)
 }
 
 func newOutbox(logf func(string, ...any)) *outbox {
@@ -102,9 +108,20 @@ func (o *outbox) add(e entry) entry {
 	return e
 }
 
+// lockWith locks o with the events of before the start in its list, where what is asked for,
+// after sn, is among them.
+func (o *outbox) lockWith(sn int64) {
+	o.mu.Lock()
+	if o.loaded != nil && sn < o.old {
+		o.mu.Unlock()
+		<-o.loaded
+		o.mu.Lock()
+	}
+}
+
 // after is what came after sn, and a channel closed when more comes.
 func (o *outbox) after(sn int64) ([]entry, <-chan struct{}) {
-	o.mu.Lock()
+	o.lockWith(sn)
 	defer o.mu.Unlock()
 	i := o.list.n
 	for i > 0 {
@@ -132,7 +149,7 @@ func (o *outbox) last() int64 {
 
 // message is the latest message kept with id in session id.
 func (o *outbox) message(session, id string) (entry, bool) {
-	o.mu.Lock()
+	o.lockWith(0)
 	defer o.mu.Unlock()
 	for i := o.list.n - 1; i >= 0; i-- {
 		e := *o.list.at(i)

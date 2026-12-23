@@ -800,6 +800,9 @@ var schema = []string{
 	// 117: agent avatars in three layers (own, role card, model default) and 512px large images.
 	`ALTER TABLE profiles ADD COLUMN face_role TEXT NOT NULL DEFAULT '';
 	ALTER TABLE avatars ADD COLUMN large BLOB;`,
+	// 118: the messages marked as being written or as carrying work that runs, a few at any time,
+	// found at a start without reading every message there is (SettleLiveMessages).
+	`CREATE INDEX channel_messages_live ON channel_messages(channel, seq) WHERE ` + liveMessage + `;`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
