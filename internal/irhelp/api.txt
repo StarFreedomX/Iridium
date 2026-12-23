@@ -328,7 +328,7 @@ POST internal/storage?node? {action, agent?, days?, keep?, plan?, itemIds?, vacu
   Legacy single-group actions (thumbs, links, backups, logs) remain accepted.
   Agent rule: default to scan + report + clickable <button> confirmation; never run apply or purge without explicit user instruction.
 GET internal/harness - -> object[]  local CLIs, usage addons, sessions and job progress; Host Member or their turn's agent
-POST internal/harness {agent, action, stopIdle?, addon?} -> object  check, install, upgrade, reinstall or uninstall a CLI; addon-install or addon-remove with addon="usage" for pi or dsh (sdk); Host Member or their turn's agent
+POST internal/harness {agent, action, stopIdle?, addon?} -> object  check (also checks npm addons), install, upgrade, reinstall or uninstall a CLI; addon-check (200 with row, no job slot, 409 busy while running), addon-install, addon-upgrade or addon-remove with addon="usage" for pi or dsh (sdk); Host Member or their turn's agent
 GET internal/settings - -> Settings  idle reaping, default modes, language; host or web
 PUT internal/settings {idleReap?, modes?, lang?} -> Settings  person only
 GET internal/public - -> PublicState  where it listens (listen, listenAll), the public address, whether others log in (gated: an address set or listening past loopback), how it is had (method), the tunnel, the steps to it (flow); the host's Master and Members, from anywhere, their turns too

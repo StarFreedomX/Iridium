@@ -3,6 +3,7 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowUp,
   ArrowUpRight,
   BookOpen,
   Bot,
@@ -62,7 +63,7 @@ import { PublicAccessView, publicQ, seesPublic, usePublic } from "./publicaccess
 import { MemberGrant } from "./linkgrant";
 import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
 import { SEG_ON } from "./segmented";
-import { ProgramRow, programNewer, programSource, usePrograms } from "./programrow";
+import { ProgramRow, programNewer, programSource, useAddonCheck, usePrograms } from "./programrow";
 import type { Program } from "./programs";
 import { planName, useQuota } from "./quota";
 import { StorageRows, storageAhead } from "./storage";
@@ -1099,6 +1100,7 @@ function HarnessOverviewPage({ kinds, computers, focusKey = "" }: { kinds: { age
   const s = useSettings().data;
   const host = computers.find((a) => a.host)?.computer?.agents;
   const programs = usePrograms(bash);
+  useAddonCheck(programs);
   const quota = useQuota();
   const idle = s?.idleReap ?? "1h";
   const setIdle = (v: string) =>
@@ -1125,6 +1127,7 @@ function HarnessOverviewPage({ kinds, computers, focusKey = "" }: { kinds: { age
             const installed = kind.agent !== "dsh" && program?.source ? !!program.path : !kind.missing;
             const version = kind.agent !== "dsh" && program?.source ? program.version || "" : at?.version || program?.version || "";
             const plan = planName(read);
+            const addonNewer = !!program?.addons?.some((a) => a.newer);
             return (
               <FoldCard
                 key={`${kind.agent}:${focusKey === kind.agent}`}
@@ -1139,7 +1142,18 @@ function HarnessOverviewPage({ kinds, computers, focusKey = "" }: { kinds: { age
                       <Logo agent={kind.agent} size={20} />
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col">
-                      <span className={cn("truncate text-md font-medium", installed ? "text-ink" : "text-ink-3")}>{agentName(kind.agent)}</span>
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className={cn("min-w-0 truncate text-md font-medium", installed ? "text-ink" : "text-ink-3")}>{agentName(kind.agent)}</span>
+                        {addonNewer && (
+                          <span
+                            aria-label={`${t("pkg.usageAddon")} ${t("pkg.available")}`}
+                            className="g-tag ml-auto inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 text-[11px] leading-4.5 text-ink-2"
+                          >
+                            <ArrowUp aria-hidden size={11} strokeWidth={2.4} className="shrink-0 text-[oklch(0.58_0.12_255)] dark:text-[oklch(0.74_0.1_255)]" />
+                            {t("pkg.usageAddon")}
+                          </span>
+                        )}
+                      </span>
                       <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-ink-3">
                         {plan && <span>{plan}</span>}
                         {!!program?.busy && <span className="text-need">{t("pkg.busy", { n: program.busy })}</span>}

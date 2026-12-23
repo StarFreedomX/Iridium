@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/installer"
+	"github.com/kumoSleeping/iridium/internal/update"
 )
 
 // Host package installation and permanent storage cleanup belong to a Member (or the local
@@ -28,10 +30,16 @@ func (s *Server) maintenance(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+type addonKey struct {
+	agent api.Agent
+	id    string
+}
+
 type programJobs struct {
-	mu     sync.Mutex
-	engine *installer.Engine
-	rows   map[api.Agent]programState
+	mu          sync.Mutex
+	engine      *installer.Engine
+	rows        map[api.Agent]programState
+	addonLatest map[addonKey]string
 }
 type programState struct {
 	installer.Info
@@ -50,6 +58,44 @@ type programRequest struct {
 	StopIdle bool      `json:"stopIdle"`
 }
 
+func (p *programJobs) decorateLocked(row programState) programState {
+	if len(row.Addons) == 0 {
+		return row
+	}
+	addons := slices.Clone(row.Addons)
+	for i := range addons {
+		a := &addons[i]
+		a.Newer = ""
+		if a.Installed && a.Other == "" && a.Version != "" {
+			if latest := p.addonLatest[addonKey{row.Agent, a.ID}]; update.Newer(latest, a.Version) {
+				a.Newer = latest
+			}
+		}
+	}
+	row.Addons = addons
+	return row
+}
+
+func (s *Server) ensureProgramLocked() {
+	p := &s.programs
+	if p.engine == nil {
+		home, _ := s.hostHome()
+		p.engine = installer.New(home, s.m.ShellEnv())
+	}
+	if p.rows == nil {
+		p.rows = map[api.Agent]programState{}
+	}
+}
+
+func (p *programJobs) setAddonLatest(a api.Agent, id, latest string) {
+	p.mu.Lock()
+	if p.addonLatest == nil {
+		p.addonLatest = map[addonKey]string{}
+	}
+	p.addonLatest[addonKey{a, id}] = latest
+	p.mu.Unlock()
+}
+
 func (s *Server) programList(w http.ResponseWriter, r *http.Request) {
 	var rows []programState
 	for _, info := range agents.All() {
@@ -60,6 +106,7 @@ func (s *Server) programList(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			row = s.startProgramLocked(programRequest{Agent: a, Action: "detect"})
 		}
+		row = p.decorateLocked(row)
 		p.mu.Unlock()
 		busy, idle := s.m.ProgramUse(a)
 		row.Busy, row.Idle = busy, len(idle)
@@ -73,7 +120,46 @@ func (s *Server) programAction(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	addonAction := req.Action == "addon-install" || req.Action == "addon-remove"
+	if req.Action == "addon-check" {
+		if !installer.SupportsAddon(req.Agent, req.Addon) {
+			refuse(w, fault.BadRequest, "unknown addon")
+			return
+		}
+		p := &s.programs
+		p.mu.Lock()
+		s.ensureProgramLocked()
+		row, ok := p.rows[req.Agent]
+		if !ok {
+			s.startProgramLocked(programRequest{Agent: req.Agent, Action: "detect"})
+			p.mu.Unlock()
+			refuse(w, fault.Busy, "operation in progress")
+			return
+		}
+		if row.Running != "" {
+			p.mu.Unlock()
+			refuse(w, fault.Busy, "operation in progress")
+			return
+		}
+		engine := p.engine
+		p.mu.Unlock()
+
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		latest, err := engine.LatestAddon(ctx, req.Agent, req.Addon)
+		cancel()
+		if err != nil {
+			refuse(w, fault.UpdateFailed, err.Error())
+			return
+		}
+		p.setAddonLatest(req.Agent, req.Addon, latest)
+		p.mu.Lock()
+		out := p.decorateLocked(p.rows[req.Agent])
+		p.mu.Unlock()
+		busy, idle := s.m.ProgramUse(req.Agent)
+		out.Busy, out.Idle = busy, len(idle)
+		reply(w, http.StatusOK, out)
+		return
+	}
+	addonAction := req.Action == "addon-install" || req.Action == "addon-remove" || req.Action == "addon-upgrade"
 	if addonAction {
 		if !installer.SupportsAddon(req.Agent, req.Addon) {
 			refuse(w, fault.BadRequest, "unknown addon")
@@ -90,20 +176,14 @@ func (s *Server) programAction(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fault.Busy, "operation in progress")
 		return
 	}
-	row := s.startProgramLocked(req)
+	row := p.decorateLocked(s.startProgramLocked(req))
 	p.mu.Unlock()
 	reply(w, 202, row)
 }
 
 func (s *Server) startProgramLocked(req programRequest) programState {
 	p := &s.programs
-	if p.engine == nil {
-		home, _ := s.hostHome()
-		p.engine = installer.New(home, s.m.ShellEnv())
-	}
-	if p.rows == nil {
-		p.rows = map[api.Agent]programState{}
-	}
+	s.ensureProgramLocked()
 	row := p.rows[req.Agent]
 	row.Agent = req.Agent
 	row.Running = req.Action
@@ -139,8 +219,38 @@ func (s *Server) runProgram(req programRequest, row programState) {
 	case "check":
 		publish("registry")
 		check, done := context.WithTimeout(ctx, 15*time.Second)
-		row.Latest, err = p.engine.Latest(check, row.Info)
+		var (
+			wg       sync.WaitGroup
+			cliLat   string
+			cliErr   error
+			addonMu  sync.Mutex
+			addonErr error
+		)
+		wg.Go(func() {
+			cliLat, cliErr = p.engine.Latest(check, row.Info)
+		})
+		for _, ad := range row.Addons {
+			if !ad.Installed || ad.Other != "" {
+				continue
+			}
+			id := ad.ID
+			wg.Go(func() {
+				lat, e := p.engine.LatestAddon(check, a, id)
+				if e != nil {
+					addonMu.Lock()
+					addonErr = errors.Join(addonErr, e)
+					addonMu.Unlock()
+					return
+				}
+				p.setAddonLatest(a, id, lat)
+			})
+		}
+		wg.Wait()
 		done()
+		if cliErr == nil {
+			row.Latest = cliLat
+		}
+		err = errors.Join(cliErr, addonErr)
 		if err == nil {
 			row.Checked = time.Now().UnixMilli()
 		}
@@ -148,6 +258,30 @@ func (s *Server) runProgram(req programRequest, row programState) {
 		publish("preflight")
 		previous := row.Changed
 		var run func() error
+		var target string
+		if req.Action == "addon-upgrade" {
+			addon := row.Addon(req.Addon)
+			if row.Path == "" || addon == nil || addon.Other != "" {
+				err = errors.New("unavailable or externally managed addon")
+				break
+			}
+			if !addon.Installed || addon.Version == "" {
+				err = errors.New("unsupported addon action or installation state")
+				break
+			}
+			publish("registry")
+			check, done := context.WithTimeout(ctx, 15*time.Second)
+			target, err = p.engine.LatestAddon(check, a, req.Addon)
+			done()
+			if err != nil {
+				break
+			}
+			p.setAddonLatest(a, req.Addon, target)
+			if !update.Newer(target, addon.Version) {
+				break
+			}
+			addon.Newer = target
+		}
 		run, err = p.engine.Plan(ctx, row.Info, req.Action, req.Addon)
 		if err != nil {
 			break
@@ -164,10 +298,20 @@ func (s *Server) runProgram(req programRequest, row programState) {
 			publish("verify")
 			inspect()
 			addon := row.Addon(req.Addon)
-			if err == nil && (addon == nil || addon.Installed != (req.Action == "addon-install")) {
-				err = fmt.Errorf("unexpected addon state after %s", req.Action)
+			if err == nil {
+				if req.Action == "addon-upgrade" {
+					if addon == nil || !addon.Installed || addon.Version == "" || update.Newer(target, addon.Version) {
+						got := ""
+						if addon != nil {
+							got = addon.Version
+						}
+						err = fmt.Errorf("addon version after upgrade is %q, want %s", got, target)
+					}
+				} else if addon == nil || addon.Installed != (req.Action == "addon-install") {
+					err = fmt.Errorf("unexpected addon state after %s", req.Action)
+				}
 			}
-			if err == nil && req.Action == "addon-install" {
+			if err == nil && (req.Action == "addon-install" || req.Action == "addon-upgrade") {
 				s.warmChoices(a)
 			}
 			break
