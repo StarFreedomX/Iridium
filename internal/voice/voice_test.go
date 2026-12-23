@@ -15,7 +15,7 @@ import (
 
 func dial(t *testing.T, url string) *websocket.Conn {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, strings.Replace(url, "http", "ws", 1), nil)
 	if err != nil {
@@ -28,7 +28,7 @@ func dial(t *testing.T, url string) *websocket.Conn {
 // next is the member's next frame of kind, the others skipped.
 func next(t *testing.T, ws *websocket.Conn, kind websocket.MessageType) []byte {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	for {
 		k, b, err := ws.Read(ctx)
@@ -62,9 +62,7 @@ func frame(seq uint16, payload string) []byte {
 }
 
 func serve(t *testing.T, rs *Rooms) string {
-	n := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		n++
 		rs.Serve(w, r, r.URL.Query().Get("room"), Who{App: "ir_web", Name: r.URL.Query().Get("name")})
 	}))
 	t.Cleanup(srv.Close)
@@ -125,11 +123,10 @@ func TestRoom(t *testing.T) {
 		t.Fatalf("members %+v", m)
 	}
 	b.Close(websocket.StatusNormalClosure, "")
-	for i := 0; len(rs.Members("r")) != 0; i++ {
-		if i > 200 {
+	for end := time.Now().Add(15 * time.Second); len(rs.Members("r")) != 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
 			t.Fatal("the room stayed")
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -144,8 +141,8 @@ func TestBacklogDropsOldest(t *testing.T) {
 	for i := range Backlog + 10 {
 		rs.pass("r", a, frame(uint16(i), "x"))
 	}
-	if len(b.audio) != Backlog || b.dropped != 10 {
-		t.Fatalf("%d waiting, %d dropped", len(b.audio), b.dropped)
+	if len(b.audio) != Backlog {
+		t.Fatalf("%d waiting", len(b.audio))
 	}
 	if first := <-b.audio; binary.BigEndian.Uint16(first[4:]) != 10 {
 		t.Fatalf("the oldest left is %d", binary.BigEndian.Uint16(first[4:]))

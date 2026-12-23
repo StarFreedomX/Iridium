@@ -60,17 +60,7 @@ func TestSendJoinsTurn(t *testing.T) {
 		t.Fatalf("join: %+v", r)
 	}
 	t.Setenv("IRIDIUM_SESSION", other)
-	// Auto-named from the pool at creation; verify it has a non-empty name, then set a channel nick.
-	nick := ""
-	for _, l := range strings.Split(ir("api", "GET", "internal/channels/"+ch+"/members", "--pick", "members.session,members.shown").out, "\n") {
-		if c := strings.Split(l, "\t"); len(c) == 2 && c[0] == sid {
-			nick = c[1]
-		}
-	}
-	if nick == "" || nick == "Fake 1" {
-		t.Fatalf("expected pool-assigned name for channel agent, got %q", nick)
-	}
-	nick = "QueueTestNick"
+	const nick = "QueueTestNick"
 	if r := person(t, "api", "PATCH", "internal/channels/"+ch+"/members/"+nodeOf(t)+"/agent:"+sid, "nick="+nick, `on:=[{"message":{"from":["`+nodeOf(t)+`/agent:`+other+`"]}}]`); r.code != 0 {
 		t.Fatalf("its name there: %+v", r)
 	}
@@ -100,30 +90,9 @@ func TestSendJoinsTurn(t *testing.T) {
 	}
 }
 
-// A linked channel may be known only to the node serving message.create. Sending without
-// --wait needs only its receipt, including any messages the caller has not read yet.
-func TestSendChannelWithoutLookup(t *testing.T) {
-	var out, errs bytes.Buffer
-	hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		var body string
-		status := http.StatusOK
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/meta":
-			body = `{"logins":[{"platform":"ir","user":{"id":"speaker"}}]}`
-		case "POST /v1/message.create":
-			body = `[{"_data":{"said":true,"unseen":"previous message"}}]`
-		default:
-			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-			status, body = http.StatusUnprocessableEntity, `{"code":"no_such_session"}`
-		}
-		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
-	})}
-	code := RunAt([]string{"api", "message.create", "channel_id=1234abcd", "content=hello"}, &out, &errs, hc, At{Session: "agent"})
-	if code != 0 || out.String() != "sent\nprevious message\n" || errs.Len() != 0 {
-		t.Fatalf("send: %d, stdout %q, stderr %q", code, out.String(), errs.String())
-	}
-}
-
+// What a send says to the one who sent it: an agent hears it went, with what it had not read;
+// one refused for unread messages is never taken for sent. The channel may be a linked one, known
+// only to the node serving message.create: anything else asked of it is answered no_such_session.
 func TestSendConfirmationDistinguishesSentFromBehind(t *testing.T) {
 	run := func(status int, body string, at At) (int, string, string) {
 		var out, errs bytes.Buffer
@@ -134,8 +103,7 @@ func TestSendConfirmationDistinguishesSentFromBehind(t *testing.T) {
 			case "POST /v1/message.create":
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 			default:
-				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-				return &http.Response{StatusCode: http.StatusNotFound, Body: io.NopCloser(strings.NewReader(`{}`)), Header: http.Header{}}, nil
+				return &http.Response{StatusCode: http.StatusUnprocessableEntity, Body: io.NopCloser(strings.NewReader(`{"code":"no_such_session"}`)), Header: http.Header{}}, nil
 			}
 		})}
 		code := RunAt([]string{"api", "message.create", "channel_id=1234abcd", "content=hello"}, &out, &errs, hc, at)

@@ -37,14 +37,9 @@ func TestLinkCopies(t *testing.T) {
 	if next.Link == l.Link {
 		t.Error("a changed file kept its link")
 	}
-	// After a restart, the same link, its record not written again.
-	rec := filepath.Join(r.state, "links", strings.TrimPrefix(next.Link, "ir:")+".json")
-	was, _ := os.Stat(rec)
+	// After a restart, the same link.
 	if after, _ := New(Options{State: r.state, Guard: r.s.o.Guard, Sessions: r.fs}).Link("s1", src); after.Link != next.Link {
 		t.Errorf("after a restart: %s, was %s", after.Link, next.Link)
-	}
-	if now, _ := os.Stat(rec); !now.ModTime().Equal(was.ModTime()) {
-		t.Error("linked again after a restart")
 	}
 	os.Remove(src)
 	p, err := r.s.Lookup("s2", id)

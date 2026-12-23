@@ -61,8 +61,8 @@ func TestWritePart(t *testing.T) {
 	if err := e.writeDrop(p, up); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ := filepath.Glob(filepath.Join(root, "sub", ".*.part")); len(m) != 0 {
-		t.Errorf("parts left: %v", m)
+	if left, err := os.ReadDir(filepath.Dir(p)); err != nil || len(left) != 1 {
+		t.Errorf("left beside the file: %v %v", left, err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 // The reference has every route the server registers under /v1/internal and every Satori method,
@@ -87,27 +88,29 @@ func TestHiddenRoute(t *testing.T) {
 	}
 }
 
+// ir api help guide is the whole guide; with a section's words it is that section alone, and with
+// words no section has, the sections there are.
 func TestGuideTopic(t *testing.T) {
-	got := Find([]string{"guide"})
-	for _, want := range []string{"Iridium Node", "Lite Bash", "Link", "Credentials", "/@ir/", "Member", "ShareLink", "GitHub", "Scenarios"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("Find([guide]) missing %q", want)
+	if got := Find([]string{"guide"}); got != Guide {
+		t.Errorf("Find([guide]) = %q", got)
+	}
+	heads := regexp.MustCompile(`(?m)^## (.+)$`).FindAllStringSubmatch(Guide, -1)
+	if len(heads) < 2 {
+		t.Fatalf("the guide's sections: %q", heads)
+	}
+	miss := Find([]string{"guide", "nonexistentxyz"})
+	for i, h := range heads {
+		words := strings.FieldsFunc(h[1], func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		sec := Find(append([]string{"guide"}, words...))
+		if !strings.HasPrefix(sec, h[0]+"\n") || !strings.Contains(Guide, strings.TrimSpace(sec)) {
+			t.Errorf("the guide on %q:\n%s", h[1], sec)
 		}
-	}
-	if !strings.Contains(Overview(), "ir api help guide") {
-		t.Error("Overview() does not advertise ir api help guide")
-	}
-	if sec := Find([]string{"guide", "access"}); !strings.Contains(sec, "Member") || strings.Contains(sec, "Admin[Bash]") || strings.Contains(sec, "## 6. Link") {
-		t.Errorf("Find([guide access]) unexpected:\n%s", sec)
-	}
-	if sec := Find([]string{"guide", "link"}); !strings.Contains(sec, "v2 Pairing") || strings.Contains(sec, "## 2. Access") {
-		t.Errorf("Find([guide link]) unexpected:\n%s", sec)
-	}
-	if sec := Find([]string{"guide", "storage"}); !strings.Contains(sec, "Cleanup Queue") || !strings.Contains(sec, "freelist") {
-		t.Errorf("Find([guide storage]) unexpected:\n%s", sec)
-	}
-	if miss := Find([]string{"guide", "nonexistentxyz"}); !strings.Contains(miss, "sections:") {
-		t.Errorf("Find([guide nonexistentxyz]) missing fallback: %q", miss)
+		if next := heads[(i+1)%len(heads)][0]; strings.Contains(sec, next) {
+			t.Errorf("the guide on %q has %q too", h[1], next)
+		}
+		if !strings.Contains(miss, h[1]) {
+			t.Errorf("an unknown section: %q is not named in %q", h[1], miss)
+		}
 	}
 }
 

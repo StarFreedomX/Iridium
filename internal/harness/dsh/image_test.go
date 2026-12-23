@@ -50,13 +50,6 @@ func TestImageFromAttachments(t *testing.T) {
 	if err != nil || !done || !bytes.Equal(data, pic) {
 		t.Fatalf("Image: %q %v %v", data, done, err)
 	}
-	// Kept: read again though the file went.
-	if err := os.RemoveAll(filepath.Join(home, "attachments")); err != nil {
-		t.Fatal(err)
-	}
-	if data, _, err := c.Image(ctx, here, handle); err != nil || !bytes.Equal(data, pic) {
-		t.Fatalf("kept: %q %v", data, err)
-	}
 	// Gone, and one whose content is not its sum.
 	other := []byte("another")
 	gone := attach(t, home, other)

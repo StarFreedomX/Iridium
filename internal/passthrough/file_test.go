@@ -174,8 +174,8 @@ func TestConcurrentCommit(t *testing.T) {
 	if wins != 1 {
 		t.Fatalf("successful writes: %d", wins)
 	}
-	if paths, _ := filepath.Glob(filepath.Join(filepath.Dir(file), ".ir-tool-*")); len(paths) > 0 {
-		t.Fatalf("temporary files: %v", paths)
+	if left, err := os.ReadDir(filepath.Dir(file)); err != nil || len(left) != 1 {
+		t.Fatalf("left beside the file: %v %v", left, err)
 	}
 }
 

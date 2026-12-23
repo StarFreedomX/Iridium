@@ -41,13 +41,21 @@ func closedPortAddr(t *testing.T) string {
 	return addr
 }
 
-type trackBody struct {
-	*strings.Reader
-	closes atomic.Int32
+// onceBody is a body with nothing more to read once closed, as a file is.
+type onceBody struct {
+	r      io.Reader
+	closed atomic.Bool
 }
 
-func (b *trackBody) Close() error {
-	b.closes.Add(1)
+func (b *onceBody) Read(p []byte) (int, error) {
+	if b.closed.Load() {
+		return 0, http.ErrBodyReadAfterClose
+	}
+	return b.r.Read(p)
+}
+
+func (b *onceBody) Close() error {
+	b.closed.Store(true)
 	return nil
 }
 
@@ -87,7 +95,7 @@ func TestFallbackDirectOnDeadProxy(t *testing.T) {
 	client := &http.Client{Transport: Wrap(deadBase)}
 
 	// POST with streaming body (GetBody == nil) must survive proxyconnect failure intact.
-	tb := &trackBody{Reader: strings.NewReader("payload")}
+	tb := &onceBody{r: strings.NewReader("payload")}
 	req, _ := http.NewRequest(http.MethodPost, "http://remote.example/echo", tb)
 	req.GetBody = nil
 	resp, err := client.Do(req)
@@ -99,8 +107,8 @@ func TestFallbackDirectOnDeadProxy(t *testing.T) {
 	if string(got) != "payload" {
 		t.Fatalf("POST body = %q, want payload", got)
 	}
-	if tb.closes.Load() != 1 {
-		t.Fatalf("request body closed %d times, want 1", tb.closes.Load())
+	if !tb.closed.Load() {
+		t.Fatal("request body left open")
 	}
 
 	// WebSocket dial must also fall back direct cleanly.

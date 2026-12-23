@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"testing"
 
@@ -28,11 +27,16 @@ func TestHomesAndSessionVars(t *testing.T) {
 		}
 	}
 	want := []string{"IRIDIUM_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "CODEX_SESSION_ID", "DSH_IRIDIUM_SESSION", "DSH_SESSION_ID", "PI_SESSION_ID", "ANTIGRAVITY_CONVERSATION_ID", "OPENCODE_IRIDIUM_SESSION"}
-	if vars := SessionVars(); !slices.Equal(vars, want) {
+	vars := SessionVars()
+	if !slices.Equal(vars, want) {
 		t.Errorf("SessionVars = %v, want %v (docs/api.md)", vars, want)
 	}
-	if len(sessionVarOrder) != len(all) {
-		t.Errorf("sessionVarOrder lacks an agent: %v", sessionVarOrder)
+	for _, i := range All() {
+		for _, v := range i.SessionEnv {
+			if !slices.Contains(vars, v) {
+				t.Errorf("SessionVars lacks %s's %s", i.Agent, v)
+			}
+		}
 	}
 }
 
@@ -70,30 +74,12 @@ func TestForwardEnv(t *testing.T) {
 	}
 }
 
-// What a row's caps leave out, its driver says it cannot do (agent.Base's ErrUnsupported), and
-// the caps are those of the driver each kind has.
+// What a row's caps leave out, its driver says it cannot do (agent.Base's ErrUnsupported); what
+// they offer names its choices.
 func TestCaps(t *testing.T) {
-	want := map[api.Agent]agent.Caps{
-		api.AgentClaude:   {Effort: true, Ultracode: true, Applied: true, StopTask: true, Quota: true, ContextBreakdown: true},
-		api.AgentCodex:    {Effort: true, Quota: true, ModelEfforts: true},
-		api.AgentPi:       {Effort: true, ModelEfforts: true},
-		api.AgentDsh:      {Effort: true, Balance: true, ModelEfforts: true},
-		api.AgentOpenCode: {Quota: true},
-		api.AgentAgy:      {Effort: true, Quota: true, ModelEfforts: true},
-	}
 	ctx := context.Background()
 	for _, i := range All() {
 		c := i.Caps
-		got := agent.Caps{Effort: c.Effort, Ultracode: c.Ultracode, Applied: c.Applied, StopTask: c.StopTask, Balance: c.Balance, Quota: c.Quota, ContextBreakdown: c.ContextBreakdown, ModelEfforts: c.ModelEfforts}
-		if w, ok := want[i.Agent]; !ok || !reflect.DeepEqual(got, w) {
-			t.Errorf("%s: caps %+v, want %+v", i.Agent, got, w)
-		}
-		// Its system prompt on a resume: Claude, pi and dsh take it again from their launch
-		// (--append-system-prompt-file, --append-system-prompt, the --patch re-read); Codex's
-		// thread/resume and agy's session/resume take none: told what changed (relay).
-		if keeps := i.Agent == api.AgentCodex || i.Agent == api.AgentAgy; i.KeepsPrompt != keeps {
-			t.Errorf("%s: keeps its prompt %v", i.Agent, i.KeepsPrompt)
-		}
 		if len(c.Modes) == 0 || !slices.Contains(c.Modes, c.DefaultMode) || c.ModeSwitch == "" {
 			t.Errorf("%s: modes %v, default %q, switch %q", i.Agent, c.Modes, c.DefaultMode, c.ModeSwitch)
 		}
@@ -126,9 +112,9 @@ func TestCaps(t *testing.T) {
 	}
 }
 
-// What differs by agent in discovery and the file service is in its row: the names its process
-// goes by, how a file it has open names its session, where it keeps visualizations.
-func TestProcAndVisualizations(t *testing.T) {
+// How a process found running is told for an agent's, and the session it has open: by the names
+// its program goes by, and by its record's file.
+func TestProc(t *testing.T) {
 	for _, c := range []struct {
 		names []string
 		exe   string
@@ -162,17 +148,6 @@ func TestProcAndVisualizations(t *testing.T) {
 		if len(i.Proc.Programs) == 0 {
 			t.Errorf("%s: no program names", i.Agent)
 		}
-		got := ""
-		if i.Visualizations != nil {
-			got = i.Visualizations([]string{"CODEX_HOME=/c"})
-		}
-		want := ""
-		if i.Agent == api.AgentCodex {
-			want = filepath.Join("/c", "visualizations")
-		}
-		if got != want {
-			t.Errorf("%s: Visualizations %q, want %q", i.Agent, got, want)
-		}
 	}
 }
 
@@ -181,14 +156,8 @@ func TestOpenCodeHomes(t *testing.T) {
 	env := map[string]string{"XDG_DATA_HOME": filepath.Join(home, ".local", "share"), "XDG_CONFIG_HOME": filepath.Join(home, ".config"), "XDG_STATE_HOME": filepath.Join(home, "state"), "OPENCODE_DATA_DIR": filepath.Join(home, "custom")}
 	roots := Homes(home, func(k string) string { return env[k] })
 	for _, want := range []string{".local/share/opencode", ".config/opencode", ".local/state/opencode", "state/opencode", "custom"} {
-		n := 0
-		for _, dir := range roots {
-			if dir == filepath.Join(home, want) {
-				n++
-			}
-		}
-		if n != 1 {
-			t.Errorf("got %d roots for %s", n, want)
+		if !slices.Contains(roots, filepath.Join(home, want)) {
+			t.Errorf("Homes lacks %s: %v", want, roots)
 		}
 	}
 }

@@ -14,8 +14,8 @@ import (
 )
 
 // far shares /g, holding big (farPiece and a bit more of 'x') and .env; what it is written, kept.
+// It refuses a read of more than farPiece, as the other Iridium does.
 type far struct {
-	reads int
 	wrote map[string]string
 }
 
@@ -43,7 +43,9 @@ func (f *far) FolderStat(ctx context.Context, path string) (api.DirEntry, error)
 	return api.DirEntry{Name: "big", Type: "file", Size: bigSize}, nil
 }
 func (f *far) FolderRead(ctx context.Context, path string, offset, length int64) ([]byte, error) {
-	f.reads++
+	if length > farPiece {
+		return nil, errors.New("too much at once")
+	}
 	return []byte(strings.Repeat("x", int(min(length, bigSize-offset)))), nil
 }
 
@@ -80,11 +82,11 @@ func TestNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// In its pieces (as the server copies it, piecesWriter): a call each.
+	// In its pieces (as the server copies it, piecesWriter).
 	var got strings.Builder
 	n2, err := io.CopyBuffer(struct{ io.Writer }{&got}, file, make([]byte, Pieces(file)))
-	if err != nil || n2 != bigSize || f.reads != 2 || Pieces(file) != farPiece {
-		t.Fatalf("read: %d %v, %d calls", n2, err, f.reads)
+	if err != nil || n2 != bigSize || got.String() != strings.Repeat("x", bigSize) {
+		t.Fatalf("read: %d %v", n2, err)
 	}
 	if _, err := n.Stat(ctx, "/g/none"); !IsNotExist(err) {
 		t.Fatalf("none: %v", err)

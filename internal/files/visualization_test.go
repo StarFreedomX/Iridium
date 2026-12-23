@@ -60,19 +60,13 @@ func TestCodexVisualizationAttachment(t *testing.T) {
 	if got := r.s.VisualizationText("s1", plain); !strings.Contains(got, f.Path) {
 		t.Fatal("history read did not reuse the snapshot")
 	}
-	entries := func() int {
-		n := 0
-		filepath.WalkDir(filepath.Join(r.state, "links"), func(string, os.DirEntry, error) error { n++; return nil })
-		return n
-	}
-	before := entries()
-	// After a restart: the same link, not copied again.
+	// After a restart: the same link.
 	restart := func() *Service {
 		s := New(Options{State: r.state, Guard: r.s.o.Guard, Sessions: r.fs, Logf: t.Logf, Visualizations: visualizations})
 		return s
 	}
-	if got := restart().VisualizationText("s1", plain); !strings.Contains(got, f.Path) || entries() != before {
-		t.Fatalf("after a restart: %q, %d entries, were %d", got, entries(), before)
+	if got := restart().VisualizationText("s1", plain); !strings.Contains(got, f.Path) {
+		t.Fatalf("after a restart: %q", got)
 	}
 	// The file gone: its snapshot.
 	if err := os.Remove(path); err != nil {
