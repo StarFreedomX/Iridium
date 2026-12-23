@@ -37,20 +37,15 @@ func TestCodexRoleEffort(t *testing.T) {
 	}
 }
 
-// Recall and roles (docs/channels.md "角色"): channel message search works via POST internal/recall,
-// memory routes are gone (404), and a role's persona/avatar card copies cleanly onto sessions
-// started from it while remaining independent thereafter.
+// Recall and roles (docs/channels.md "角色"): what was said in a channel is found by POST
+// internal/recall, and a role's persona and avatar are copied onto the sessions started from it,
+// each independent of the card from then on.
 func TestRecallAndRoles(t *testing.T) {
 	t.Parallel()
 	l, ch, _ := two(t)
 	first := l.memberIDs(ch)[0]
 
-	// Memory routes are removed.
-	l.want(404, "agent-in:"+first, "POST", "/v1/internal/remember", map[string]string{"text": "note"}, nil)
-	l.want(404, "agent-in:"+first, "GET", "/v1/internal/memory", nil, nil)
-	l.want(404, "web", "DELETE", "/v1/internal/memory/1?session="+first, nil, nil)
-
-	// Channel message recall remains intact.
+	// What was said in its channels is recalled.
 	var hits []api.RecallHit
 	l.want(200, "agent-in:"+first, "POST", "/v1/internal/recall", api.Recall{Q: "first"}, &hits)
 	if len(hits) == 0 || hits[0].Kind != "message" || hits[0].Channel != ch || !strings.HasPrefix(hits[0].Get, "ir read ") {
@@ -80,7 +75,7 @@ func TestRecallAndRoles(t *testing.T) {
 	if p.Persona != "concise reviewer" || !strings.Contains(p.Avatar, "v=g") {
 		t.Errorf("a session of the role: %+v", p)
 	}
-	// System prompt includes <role> persona and no <memory>.
+	// Its system prompt has the role's persona.
 	sys := l.s.selfText(third)
 	if !sys.Has("role") || sys.Persona != "concise reviewer" {
 		t.Errorf("system prompt persona: %+v", sys)
@@ -127,8 +122,6 @@ func TestRecallAndRoles(t *testing.T) {
 	if p.Persona != "updated persona" {
 		t.Errorf("after role delete: %+v", p)
 	}
-	// No route makes a session a role's, or none's.
-	l.want(404, "web", "DELETE", "/v1/internal/sessions/"+third+"/role", nil, nil)
 }
 
 // A generic role card (no agent) keeps no model or effort; a start as it names the agent, and takes

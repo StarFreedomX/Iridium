@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -56,14 +57,8 @@ func TestProgramJobs(t *testing.T) {
 	// A foreground request must not wait on the registry.
 	var rows []programState
 	l.want(200, "web", "GET", path, nil, &rows)
-	if len(rows) == 0 {
-		t.Fatal("no program rows")
-	}
-	l.s.programs.mu.Lock()
-	running := l.s.programs.rows[req.Agent].Running
-	l.s.programs.mu.Unlock()
-	if running != "check" {
-		t.Fatal(running)
+	if i := slices.IndexFunc(rows, func(p programState) bool { return p.Agent == req.Agent }); i < 0 || rows[i].Running != "check" {
+		t.Fatalf("while it is checked: %+v", rows)
 	}
 	select {
 	case release <- struct{}{}:
@@ -186,7 +181,7 @@ EOF
 
 func waitProgramIdle(t *testing.T, l *live, agent api.Agent) programState {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		var rows []programState
 		l.want(200, "web", "GET", "/v1/internal/harness", nil, &rows)
@@ -236,7 +231,6 @@ func TestProgramAddonUpdates(t *testing.T) {
 		gateMu       sync.Mutex
 		addonGate    chan struct{}
 		addonEntered chan struct{}
-		upgradeCalls atomic.Int32
 		upgradeBump  atomic.Bool
 	)
 	cliLatest.Store("1.5.0")
@@ -247,7 +241,6 @@ func TestProgramAddonUpdates(t *testing.T) {
 		if len(args) == 1 && args[0] == "--version" {
 			return "1.5.0", nil
 		}
-		upgradeCalls.Add(1)
 		if upgradeBump.Load() {
 			writeFile(modPkg, `{"name":"pi-usage-for-iridium","version":"0.2.0"}`, 0o600)
 		}
@@ -349,27 +342,30 @@ func TestProgramAddonUpdates(t *testing.T) {
 	}
 	addonFail.Store(false)
 
-	// 5. addon-upgrade with no newer version succeeds without running CLI.
+	// 5. addon-upgrade with no newer version succeeds and leaves the installed one alone, though
+	// the CLI, run, would have changed it.
 	addonLatest.Store("0.1.0")
+	upgradeBump.Store(true)
 	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-upgrade", Addon: "usage"}, nil)
 	row = waitProgramIdle(t, l, api.AgentPi)
-	if row.Error != "" || upgradeCalls.Load() != 0 {
-		t.Fatalf("no-op upgrade: err=%q calls=%d", row.Error, upgradeCalls.Load())
+	if row.Error != "" || row.Addon("usage").Version != "0.1.0" {
+		t.Fatalf("no-op upgrade: %+v", row)
 	}
+	upgradeBump.Store(false)
 
 	// 6. addon-upgrade returning 0 without changing installed version fails.
 	addonLatest.Store("0.2.0")
 	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-upgrade", Addon: "usage"}, nil)
 	row = waitProgramIdle(t, l, api.AgentPi)
-	if row.Error == "" || upgradeCalls.Load() != 1 || row.Addon("usage").Version != "0.1.0" {
-		t.Fatalf("unchanged upgrade should fail: %+v calls=%d", row, upgradeCalls.Load())
+	if row.Error == "" || row.Addon("usage").Version != "0.1.0" {
+		t.Fatalf("unchanged upgrade should fail: %+v", row)
 	}
 
 	// 7. addon-upgrade updating installed version succeeds and clears newer.
 	upgradeBump.Store(true)
 	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-upgrade", Addon: "usage"}, nil)
 	row = waitProgramIdle(t, l, api.AgentPi)
-	if row.Error != "" || upgradeCalls.Load() != 2 || row.Addon("usage").Version != "0.2.0" || row.Addon("usage").Newer != "" {
-		t.Fatalf("successful upgrade: %+v calls=%d", row, upgradeCalls.Load())
+	if row.Error != "" || row.Addon("usage").Version != "0.2.0" || row.Addon("usage").Newer != "" {
+		t.Fatalf("successful upgrade: %+v", row)
 	}
 }

@@ -120,8 +120,7 @@ func TestSpokenToSession(t *testing.T) {
 		t.Fatalf("joined: %d", code)
 	}
 	if code, r := sendAt(t, c, d.base, ch, api.Send{Text: "@old hello again"}); code != 200 {
-		t.Logf("DEBUG %d %+v", code, r)
-		t.Fatalf("said in its channel: %d", code)
+		t.Fatalf("said in its channel: %d %+v", code, r)
 	}
 	said(ch, found, "ok: #", "hello again")
 
