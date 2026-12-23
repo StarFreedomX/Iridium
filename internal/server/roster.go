@@ -435,11 +435,7 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 	s.accessUpdated(t.machine, "")
 	if !secret {
 		s.placesChanged(t.machine)
-		if t.Master != who {
-			// gateStore.Apply cleared SQLite access rows on owner change (store/apps.go:229),
-			// so placesChanged only notified the new owner; notify the old owner and former roster once.
-			s.notifyPlacesOf(t.Master, t.Users)
-		}
+		s.rosterPlacesChanged(t.MachineAccess) // its last owner's, cleared with the owner
 	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
@@ -476,9 +472,7 @@ func (s *Server) accessUpdated(machine, who string) {
 		s.asks.poke()
 	}
 	s.terminalsChanged()
-	if machine != store.Host && !strings.HasPrefix(machine, "secret:") && !strings.HasPrefix(machine, "link:") {
-		if peer, login, ok := ident.Login(who); ok && peer != s.self && s.isNodeApp(peer) {
-			s.tellPlacesAsync(peer, s.computerOwner(machine), login)
-		}
+	if info, ok := s.gate().Endpoint(machine); ok && s.isComputer(info) {
+		s.tellPlaces(who)
 	}
 }

@@ -348,9 +348,7 @@ func (s *Server) revoked(id string) {
 			}
 		}
 	}
-	if !strings.HasPrefix(id, "link:") && id != store.Host {
-		s.placesChanged(id)
-	}
+	s.placesChanged(id) // a computer: by its roster, dropped next
 	if err := s.st.DropAccess(id); err != nil {
 		s.logf("server: dropping %s's access: %v", id, err)
 	}
@@ -360,7 +358,7 @@ func (s *Server) revoked(id string) {
 	if err := s.st.ForgetMachine(id); err != nil {
 		s.logf("server: forgetting %s's machine: %v", id, err)
 	}
-	s.sharedPlacesSoon()
+	s.pairPlacesSoon()
 }
 
 type logWriter struct{ logf func(string, ...any) }

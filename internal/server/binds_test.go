@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/url"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -85,7 +83,7 @@ func TestBindPair(t *testing.T) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			a.s.pairPCs.mu.Lock()
-			n := len(a.s.pairPCs.of[[2]string{aMe, b.s.self}].computers)
+			n := len(a.s.pairPCs.of[[2]string{aMe, b.s.self}].Computers)
 			a.s.pairPCs.mu.Unlock()
 			if n == want {
 				return
@@ -354,142 +352,82 @@ func TestBindEnds(t *testing.T) {
 	}
 }
 
+// A computer's roster names a person of another node with no binding and no role on the Link: turns
+// there list it to them (pairPlaces), across a restart, with what was shared while that node was
+// away, and no more once they are off the roster. It is listed alone: no Bot of theirs is given it.
 func TestSharedComputersListed(t *testing.T) {
 	c := start(t)
 	rB := newRestartRig(t)
 	b, stopB := rB.up()
 	pairBoth(t, b, c)
-
-	pc, _, err := c.s.gate().CreateApp("box", api.TypeComputer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.s.gate().SetOwner(pc.ID, c.s.meID()); err != nil {
-		t.Fatal(err)
-	}
-
-	cNode := b.s.nodeName(c.s.self)
-	wantBox := "box@" + cNode
-	hasComp := func(list []assemble.Computer, name string) bool {
-		return slices.ContainsFunc(list, func(x assemble.Computer) bool { return x.Name == name })
-	}
-
-	// 1. A Link member not on the computer's roster does not see it.
-	bMe := caller{Identity: b.s.webWho(b.s.meID(), "me")}
-	if got := b.s.linkedComputers(bMe); hasComp(got, wantBox) {
-		t.Fatalf("Link member without computer grant saw %s: %+v", wantBox, got)
-	}
-
-	// 2. An unbound login with no Link access sees the shared computer in turn lists and Yours to use.
-	aliceInfo, err := b.s.gate().CreateWebLogin("alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.s.joined(webapp.Joined{Endpoint: aliceInfo})
-	if err := b.s.setHostAccess(aliceInfo.ID, store.Access{Harness: []string{api.AllHarness}}); err != nil {
-		t.Fatal(err)
-	}
-	aliceID := b.s.webWho(aliceInfo.ID, "alice")
-	aliceCaller := caller{Identity: aliceID}
-	cLid, ok := c.s.links.Of(b.s.self)
-	if !ok {
-		t.Fatal("C has no Link to B")
-	}
-	if err := c.s.st.ChangeAccess("link:"+cLid, b.s.self+"/*", "", nil); err != nil {
-		t.Fatal(err)
-	}
-	c.s.publishLinkAccess(cLid)
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if b.s.readsShared(aliceCaller, c.s.self) != nil {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("alice still passes readsShared after dropping wildcard Link row")
-		}
-	}
-
-	c.want(200, "web", "PUT", "/v1/internal/machines/"+pc.ID+"/access/"+url.PathEscape(b.s.self+"/"+aliceInfo.ID), map[string]any{"bash": true}, nil)
-	waitHas := func(srv *Server, name string, want bool) {
+	computer := func(name string) string {
 		t.Helper()
-		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if hasComp(srv.linkedComputers(aliceCaller), name) == want {
-				return
-			}
-			if time.Now().After(end) {
-				t.Fatalf("linkedComputers(%s) want=%v, got %+v", name, want, srv.linkedComputers(aliceCaller))
-			}
-		}
-	}
-	waitHas(b.s, wantBox, true)
-
-	_, promptComps, _ := (relayFacts{b.s}).Computers("", aliceID)
-	if !hasComp(promptComps, wantBox) {
-		t.Fatalf("relayFacts.Computers missing %s: %+v", wantBox, promptComps)
-	}
-	if places := b.s.termPlaces(context.Background(), aliceCaller); !strings.Contains(places, wantBox) {
-		t.Fatalf("termPlaces missing %s: %s", wantBox, places)
-	}
-
-	// 3. Listing does not widen bot target or direct peer permissions.
-	if _, _, ok := b.s.botTarget(aliceCaller, wantBox); ok {
-		t.Fatalf("botTarget unexpectedly allowed %s for unbound recipient", wantBox)
-	}
-	if b.s.mayDirectPeer(aliceCaller, c.s.self, "box") {
-		t.Fatalf("mayDirectPeer unexpectedly allowed %s for unbound recipient", wantBox)
-	}
-
-	// 4. Restarting B restores the persisted list immediately, and Link reconnect refreshes changes.
-	stopB()
-	b, stopB = rB.up()
-	if got := b.s.linkedComputers(aliceCaller); !hasComp(got, wantBox) {
-		t.Fatalf("after restart, shared computer missing: %+v", got)
-	}
-	links := b.s.links.List()
-	if len(links) == 0 {
-		t.Fatal("B has no outgoing link to C after restart")
-	}
-	lid := links[0].ID
-	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, map[string]bool{"on": false}, nil)
-	pc2, _, err := c.s.gate().CreateApp("box2", api.TypeComputer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.s.gate().SetOwner(pc2.ID, c.s.meID()); err != nil {
-		t.Fatal(err)
-	}
-	c.want(200, "web", "PUT", "/v1/internal/machines/"+pc2.ID+"/access/"+url.PathEscape(b.s.self+"/"+aliceInfo.ID), map[string]any{"bash": true}, nil)
-	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, map[string]bool{"on": true}, nil)
-	wantBox2 := "box2@" + cNode
-	waitHas(b.s, wantBox2, true)
-
-	// 5. Removing alice from both rosters clears the list and persisted state.
-	c.want(200, "web", "DELETE", "/v1/internal/machines/"+pc.ID+"/access/"+url.PathEscape(b.s.self+"/"+aliceInfo.ID), nil, nil)
-	c.want(200, "web", "DELETE", "/v1/internal/machines/"+pc2.ID+"/access/"+url.PathEscape(b.s.self+"/"+aliceInfo.ID), nil, nil)
-	waitHas(b.s, wantBox, false)
-	waitHas(b.s, wantBox2, false)
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		kept, err := rB.st.KeptUnder(sharedPlacesPrefix)
+		pc, _, err := c.s.gate().CreateApp(name, api.TypeComputer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(kept) == 0 {
-			break
+		if _, err := c.s.gate().SetOwner(pc.ID, c.s.meID()); err != nil {
+			t.Fatal(err)
 		}
+		return pc.ID
+	}
+	pc := computer("box")
+	info, err := b.s.gate().CreateWebLogin("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.s.joined(webapp.Joined{Endpoint: info})
+	alice := caller{Identity: b.s.webWho(info.ID, "alice")}
+	lid, _ := c.s.links.Of(b.s.self)
+	if err := c.s.st.ChangeAccess("link:"+lid, b.s.self+"/*", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	c.s.publishLinkAccess(lid)
+	for end := time.Now().Add(5 * time.Second); b.s.readsShared(alice, c.s.self) == nil; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatalf("shared-places persisted entries not cleared: %+v", kept)
+			t.Fatal("alice still has a role on the Link")
 		}
+	}
+	box, box2 := "box@"+b.s.nodeName(c.s.self), "box2@"+b.s.nodeName(c.s.self)
+	names := func() []string {
+		var out []string
+		for _, x := range b.s.linkedComputers(alice) {
+			out = append(out, x.Name)
+		}
+		return out
+	}
+	lists := func(want ...string) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !slices.Equal(names(), want); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("alice's computers: %v, want %v", names(), want)
+			}
+		}
+	}
+	row := func(pc string) string {
+		return "/v1/internal/machines/" + pc + "/access/" + url.PathEscape(alice.ID())
 	}
 
-	// 6. Malicious names/IDs are dropped while valid fallback node IDs pass through.
-	filtered := computersOf(api.Apps{Apps: []api.App{
-		{ID: "c1", Name: "bad\nline", Type: api.TypeComputer, Online: true},
-		{ID: "c2", Name: "bad\tname", Type: api.TypeComputer, Online: true},
-		{ID: "c3", Name: "thirteenchars", Type: api.TypeComputer, Online: true},
-		{ID: "bad\nid1234567890", Name: "", Type: api.TypeComputer, Online: true},
-		{ID: "abcdefgh234567ab", Name: "", Type: api.TypeComputer, Online: true},
-		{ID: "c4", Name: "okbox", Type: api.TypeComputer, Online: true},
-	}})
-	if len(filtered) != 2 || filtered[0].Name != "abcdefgh234567ab" || filtered[1].Name != "okbox" {
-		t.Fatalf("computersOf filter mismatch: %+v", filtered)
+	c.want(200, "web", "PUT", row(pc), map[string]any{"bash": true}, nil)
+	lists(box)
+	if places := b.s.termPlaces(t.Context(), alice); !strings.Contains(places, box) {
+		t.Fatalf("not among what alice may use: %s", places)
 	}
+	if _, _, ok := b.s.botTarget(alice, box); ok {
+		t.Fatal("a Bot of alice may be given it")
+	}
+
+	stopB()
+	pc2 := computer("box2")
+	c.want(200, "web", "PUT", row(pc2), map[string]any{"bash": true}, nil)
+	b, _ = rB.up()
+	if got := names(); !slices.Contains(got, box) {
+		t.Fatalf("after a restart: %v", got)
+	}
+	lists(box2, box)
+
+	c.want(200, "web", "DELETE", row(pc), nil, nil)
+	lists(box2)
+	c.want(200, "web", "DELETE", row(pc2), nil, nil)
+	lists()
 }

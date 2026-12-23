@@ -45,7 +45,7 @@ func (s *Server) WatchMachines() {
 		}
 		s.m.PublishGuilds()
 		s.machineSeen(id)
-		s.placesChanged(id) // its owner's pair at another node reads it again (binds.go)
+		s.placesChanged(id) // its people at other nodes read it again (binds.go)
 	}
 	s.watchDenials()
 	s.terminalsChanged()
