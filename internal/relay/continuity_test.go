@@ -502,6 +502,90 @@ func TestTerminalSeenIsNotTold(t *testing.T) {
 	}
 }
 
+// Told a command ended whose result it has: its status tag alone leaves the channel as it was, no
+// line, no message, what it waited for kept; a tag that says otherwise is told.
+func TestCommandEndedTagAlone(t *testing.T) {
+	const asked = "Shall I add it?\n<button>Add</button>\n<at name=\"kumo\" wait=\"add it or not\"/>"
+	const wait = "<at name=\"kumo\" wait=\"add it or not\"/>"
+	for _, tc := range []struct {
+		name, before, answer string
+		tool, person         bool
+		says                 string // the channel's new line: "wait", "silent"; "" none
+		statuses             int    // how many times the channel's need was set, the first turn's 1
+	}{
+		{name: "the same wait", before: asked, answer: wait, statuses: 1},
+		{name: "in other words", before: asked, answer: "<at name=\"kumo\" wait=\"whether to add it\"/>", statuses: 1},
+		{name: "done, while it waits", before: asked, answer: "<iridium:done/>", statuses: 1},
+		{name: "done again", before: "All done.\n<iridium:done/>", answer: "<iridium:done/>", statuses: 2},
+		{name: "another waited for", before: asked, answer: "<at name=\"eito\" wait=\"add it or not\"/>", says: "wait", statuses: 2},
+		{name: "after a look", before: asked, answer: "<at name=\"kumo\" wait=\"two tests failed\"/>", tool: true, says: "wait", statuses: 2},
+		{name: "a person wrote since", before: asked, answer: wait, person: true, says: "wait", statuses: 2},
+		{name: "nothing said", before: asked, says: "silent", statuses: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := newRig(t)
+			g.channel("c1", 0, "a")
+			g.r.backs.close()
+			g.r.ledger = g.st
+			g.r.TermEvent = func(string, string, bool) string { return "ended" }
+			g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
+			turn := func(id, text string, tool bool) {
+				gs := g.ss.given("a")
+				in := gs[len(gs)-1].input
+				g.notice("a", id, session.Notice{Kind: session.NoticeTurnStart})
+				g.notice("a", id, session.Notice{Kind: session.NoticeTaken, Text: in})
+				if id == "t1" {
+					c, _ := g.st.InputCall("a", in)
+					g.r.WaitTerminal(c, "t-0001", 1)
+				}
+				if tool {
+					g.notice("a", id, session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+				}
+				if text != "" {
+					g.notice("a", id, session.Notice{Kind: session.NoticeMessage, Text: text})
+				}
+				g.notice("a", id, session.Notice{Kind: session.NoticeTurnEnd})
+			}
+			g.call("c1", "a", "work")
+			turn("t1", tc.before, false)
+			if tc.name == "done again" { // done drops what the turn waits for: one of another task's
+				c := g.st
+				l, _ := c.SessionLedger("a")
+				l.Back = &ledger.Back{Channel: "c1", Seq: 1, Terminal: "t-0001", ResumeInput: session.NewInputID()}
+				if err := c.PutSessionLedger("a", l); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, _ := g.log.List("c1", 0, -1, 50)
+			g.r.quotaBack("a")
+			if n := len(g.ss.given("a")); n != 2 {
+				t.Fatalf("given %d inputs, want the call and the end", n)
+			}
+			if tc.person {
+				g.r.ClearChannelNudge("c1") // as a person's words do (server channelAdded)
+			}
+			turn("t2", tc.answer, tc.tool)
+			after, _ := g.log.List("c1", 0, -1, 50)
+			says := ""
+			for _, m := range after[len(before):] {
+				switch {
+				case m.D.Wait != nil:
+					says += "wait"
+				case m.D.Event != nil:
+					says += m.D.Event.Type
+				}
+			}
+			if says != tc.says {
+				t.Errorf("the channel got %q, want %q: %+v", says, tc.says, after[len(before):])
+			}
+			if g.h.mu.Lock(); len(g.h.statuses) != tc.statuses {
+				t.Errorf("statuses %v, want %d", g.h.statuses, tc.statuses)
+			}
+			g.h.mu.Unlock()
+		})
+	}
+}
+
 // Finishing a streamed reply, replaying a missed one, and posting a
 // controls-only reply must all deliver the same native credential request.
 func TestCredentialRequestsSurviveReplyDelivery(t *testing.T) {

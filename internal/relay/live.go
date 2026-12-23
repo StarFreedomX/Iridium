@@ -483,12 +483,12 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	clean, status := satori.ExtractStatus(text)
 	resumed := st.resumed != 0 && st.resumed == st.carrier &&
 		(strings.TrimSpace(st.last) == strings.TrimSpace(text) || (clean != "" && strings.TrimSpace(st.last) == strings.TrimSpace(clean)))
+	buttons := replyButtons(status.Buttons)
 	var waitNote *channel.WaitNote
 	if status.Has {
-		waitNote = r.applyStatus(ch, id, st.turn, st.seq, status)
+		waitNote = r.applyStatus(ch, id, st.turn, st.seq, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
 	}
 	r.requestSecrets(id, st.turn, ch, status)
-	buttons := replyButtons(status.Buttons)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 		if st.seq != 0 {
 			seq := st.seq
@@ -733,12 +733,12 @@ func (r *Relay) rest(id, origin string) {
 	}
 	if st.seq != 0 {
 		clean, status := satori.ExtractStatus(r.host.Embed(id, st.text.String()))
+		buttons := replyButtons(status.Buttons)
 		var waitNote *channel.WaitNote
 		if status.Has {
-			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, status)
+			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
 		}
 		r.requestSecrets(id, st.turn, st.ch, status)
-		buttons := replyButtons(status.Buttons)
 		if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
 			r.gone(st.ch, st.seq, origin)
 		} else if m, ok := r.log.Wrote(st.ch, st.seq, clean); ok {

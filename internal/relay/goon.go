@@ -595,7 +595,11 @@ func (r *Relay) quotaBack(id string) {
 				ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				defer cancel()
 				c := route.Call{Channel: b.Channel, Seq: b.Seq, Input: b.ResumeInput}
+				if b.Terminal != "" {
+					r.awaitTag(id, b.Channel, r.waitSaid(b.Channel, id))
+				}
 				if err := r.tellLocked(ctx, id, &c, b.Input, b.Turn, false, ev); err != nil {
+					r.takeMarkAwaiting(id, b.Channel)
 					r.logf("relay: channel %s: resuming %s: %v", b.Channel, id, err)
 					r.retryBack(id)
 					return
