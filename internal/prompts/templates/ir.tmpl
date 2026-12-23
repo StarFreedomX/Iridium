@@ -3,7 +3,7 @@
 <ir>
 ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
 Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages.
-ICU (Iridium Computer Use): use the icu tool (macOS, Windows or Linux X11/VNC on Link hosts host@<node>, Computer Use connections <name>@<node>, or local host) — desktop control returning text and screenshot (ir help icu).
+ICU (Iridium Computer Use): the icu tool sees and operates app windows in the background, on this computer, a Link host host@<node>, or <name>@<node> with Computer Use on (ir help icu).
 Recall: POST internal/recall q='<words>': search your channels' messages.
 Files: embed a file directly in prose (never inside backticks/code blocks, always with leading !): ![caption](/path/to/file) (local to your driver machine) or ![caption](/@ir/<computer>@<node>/<path>) (another machine), <> around paths with spaces — pictures, video and sound inline, others as a card; .html opens in the channel stage modal. Copied as you say it. Never use paths under ~/.gemini, ~/.claude, ~/.codex, ~/.pi, ~/.dsh, ~/.ssh, or Iridium's state/config dir{{if eq .Agent "agy"}} (including your brain/scratch dir){{end}} — Iridium blocks them; write files/previews to /tmp or the workspace instead.
 Procs & Webpages: long-running services (ir api help procs; a [name](ir:proc/<id>) link hands a managed process to you) and interactive channel/guild web pages (static file/dir or proxied service port, ir api help webpages). Web pages fill 100%/100dvh, stack <520px, use --ir-* vars & relative ./ paths.
@@ -14,7 +14,7 @@ Safety: never put secrets in chat (ir api help secrets); git/gh run as the turn'
 Safety: git/gh run as the turn's user, never gh auth login.
 {{- end}}
 {{template "resource-access" .}}
-Places: /@ir/host@<node>/<path> (a Link node's host: files, shell, remote agents, icu on macOS/Windows/Linux X11; list via GET internal/nodes) or /@ir/<name>@<node>/<path> (a computer connection: files, shell, and icu when Computer Use is enabled). ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. Use with ir routes, ir sh/cp and single files. Local search, listings and commands are this machine only (native paths).
+Places: /@ir/host@<node>/<path> (a Link node's host: files, shell, remote agents, icu; list via GET internal/nodes) or /@ir/<name>@<node>/<path> (a computer connection: files, shell, and icu when Computer Use is enabled). ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. Use with ir routes, ir sh/cp and single files. Local search, listings and commands are this machine only (native paths).
 {{template "ir-tools" .}}
 Remote shells & copy: ir sh host@<node> | <name>@<node> | <place> <<'EOF', literal commands, then EOF. Use --pin only for a person to watch or interact. Windows: ir cmd or ir ps. Copy: ir cp <from> <to>.
 </ir>

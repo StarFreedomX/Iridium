@@ -50,7 +50,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
   - Use a public server from a machine behind NAT: ask from that machine, default direction.
   - Reach a container with no login: in it, `ir link <address> --share --member`; accept at the other. Mount its state directory: rebuilt without it, it is a new Iridium.
   - Answer from a terminal: `ir link ls`, then `ir link accept <code|ID> [--member]` or `deny`. A person runs these, never an agent.
-- **Screen control**: Use icu on macOS, Windows or a Linux X11/VNC desktop locally or via a Link (host@<node>). A Lite Bash script cannot control the screen.
+- **Screen control**: Use icu on macOS, Windows or Linux: this computer, a Link node's host (host@<node>), or a computer connection with Computer Use on (<name>@<node>).
 - **v2 Pairing**: Provider `Member`/`Master` creates Link -> peer returns code + confirm URL (`<peer>/_ir/link?code=…`, opening the peer's in-app confirm dialog; peer admins also see a codeless pending entry in `Settings › Requests / 请求`). Initiator or peer member signs in at peer and confirms (auto-completed if desktop app holds both logins). If confirming user lacks peer admin rights, only the return half waits in peer's `Settings › Requests / 请求`.
 - **Boundaries & extras**: Single direct Link hop only (no transitive forwarding). Same user on both nodes can bind accounts on the Link page; optional **Sync updates** keeps linked nodes on the same release.
 

@@ -161,9 +161,11 @@ func (e *Engine) approach(ctx context.Context, target string, checkGuard, trackD
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
 	if err = e.glide(ctx, in, e.pointer(st), res.Screen); err != nil {
+		in.Done()
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
 	if err = in.Move(res.Screen); err != nil {
+		in.Done()
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
 	return st, res, disp, win, in, baseThumb, ROIThumbnail(baseImg, &res.PixelPt), track, nil, nil

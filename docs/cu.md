@@ -15,7 +15,7 @@
   - 窗口级优先（`windows` → `shot --window <id|app>`），辅以整屏/虚拟屏 `shot`；每次调用只回 1 张最新压缩图（WebP/JPEG，默认宽 ≤1600，支持 `image: false`）。
   - 纯 Go 轻量视觉色标 `icu/uimark`（6 分区 `A–F` 或 `--no-zones` 平铺编号）+ 缓存原图 1:1 局部放大 `zoom`。
   - 默认 `--until change` 等画面变化稳定后再回图；多行 `script` 连续执行完只回终态一帧。
-  - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因。窗口不在屏幕上（别的 Space、最小化、隐藏）时返回 `onscreen=false`：画面可能是旧的。
+  - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因。窗口不在屏幕上（别的 Space、最小化、隐藏）时返回 `onscreen=false`，被别的窗口完全盖住时返回 `covered=true`：画面都可能是旧的，此时 `changed=false` 不等于操作没有生效。
 - **不做**：
   - 不向模型倾倒全量 AX / UIA / AT-SPI / DOM 节点树（无障碍树仅在后端按坐标反查使用）。
   - 不依赖外部视觉检测/OCR 模型（YOLO / OmniParser / PaddleOCR）。
@@ -44,7 +44,7 @@
 | 语义无障碍点击 | `AXPress`（先 `AXScrollToVisible`，同时唤醒 `AXManualAccessibility` + `AXEnhancedUserInterface`） | **原生 UIA3（`IUIAutomation`）优先**（`Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse` + `ScrollIntoView`，遮挡时自动回退 `ElementFromHandle` 子树几何命中，`WM_GETOBJECT` 唤醒树），MSAA 兜底 | **AT-SPI2 over D-Bus**（`Action.DoAction`，X11 与 Wayland 共用，自动唤醒树） |
 | 右键菜单 | 前台应用支持 `AXShowMenu` 时走 `ax_menu`；后台窗口跳过 `AXShowMenu`（防原生模态 `NSMenu` 抢夺 `keyThief` 焦点并触发 `SETFRONT` 抬窗），改走定向窗口 `CGEvent` | 后台右键 `PostMessage` | X11 未遮挡走免 root MPX，遮挡走 `XSendEvent`；Wayland wlroots 走独立 Seat |
 | 后台输入文本 | 后台窗口点击可编辑控件走 `AXFocused`（`ax_focus`），应用报告选区时写 `AXSelectedText`，不报告时（后台 Gecko）把新文本接在末尾、整段写 `AXValue`，写后读回（`ax_value`；读回未变为 `ax_unverified`，如只读控件）；回退 `CGEvent` 时携带真实 ANSI `CGKeyCode` + Unicode（修复 Gecko 忽略 `keycode=0` 全打成 `a`） | 现代框架（Chromium/Electron/UWP/WinUI3/WPF）走 **UIA3 `ValuePattern`**（`uia_value`）；经典 Win32 走 `WM_CHAR` / `WM_PASTE` | 优先 **AT-SPI2 `EditableText`**（`atspi_text`，解决 GTK/Wayland 打字）；否则 X11 键盘事件 |
-| 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗、不加 `(-1,-1)` 预点击）；悬停与按住 `_pointer` 浮标的画面取自 `CGWindowListCreateImage`（`OnScreenBelowWindow` + `IncludingWindow`） | 现代框架滚轮可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；悬停浮标的局部画面取自 `PrintWindow`，按住的整屏画面为 DWM 缩略图（`DwmRegisterThumbnail`） | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`；悬停与按住浮标的画面由 `XCompositeNameWindowPixmap` + XRender 合成（需合成器，无合成器时只有 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
+| 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗、不加 `(-1,-1)` 预点击），`CGEventSetWindowLocation` 一律写窗口内坐标（写屏幕坐标时，macOS 26.5 与 27.2 都偏移一个窗口原点，实测 2026-12-23）；悬停与按住 `_pointer` 浮标的画面取自 `CGWindowListCreateImage`（`OnScreenBelowWindow` + `IncludingWindow`） | 现代框架滚轮可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；悬停浮标的局部画面取自 `PrintWindow`，按住的整屏画面为 DWM 缩略图（`DwmRegisterThumbnail`） | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`；悬停与按住浮标的画面由 `XCompositeNameWindowPixmap` + XRender 合成（需合成器，无合成器时只有 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
 | 快捷键 | 后台可编辑控件 `cmd+v` / `cmd+a` 优先直走无障碍 `AXSelectedText` / `AXValue` / `AXSelectedTextRange`（`ax_value`；读不回选区的全选由会话记住，下一次输入、粘贴或退格按全选处理）；其余走 `subtype 1/2` + 定向窗口 `CGEventPostToPid` | `PostMessage`；带修饰键时临时接入目标线程的输入队列（`AttachThreadInput` + `SetKeyboardState`），等它取走按键再放开（读实时 `GetAsyncKeyState` 的程序受限） | X11 键盘事件；Wayland Hyprland 走 `hyprctl dispatch sendshortcut`（`hyprland_shortcut`） |
 | 虚拟屏（`display up`） | `CGVirtualDisplay`（右下对角 1px 顶点拼接防真鼠标误滑入；未传宽高默认匹配主屏模式与 HiDPI）+ 无边框圆角可缩放非抢焦 PiP 浮窗（`IRCuNonKeyPanel` 零 `keyThief` 抢焦点、拖拽边缘/滚轮捏合/双击三档缩放、内存直出渲染） | 无 | 无 |
 | 跨平台浏览器特化（可选） | 目标进程自带 `--remote-debugging-port` 或显式设置 `ICU_CDP_PORT`/`ICU_CDP_URL`（仅限回环）时，透明走 **CDP**（支持后台 CSS `:hover`、自定义 DOM 菜单、遮挡截屏与快捷键） | 同左 | 同左 |
@@ -54,6 +54,10 @@
 ## 三、主流应用框架特化说明
 
 - **AppKit / SwiftUI（macOS）**：优先 `AXPress` / `AXShowMenu` / `AXSelectedText`，拖动与光标落点走 `CGEventPostToPid`。
+- **Flutter（macOS）**：按应用包内有无 `FlutterMacOS.framework` 识别（`icu/flutter_darwin.go`）。
+  - 窗口全被盖住后引擎停止出帧，收到激活才恢复；所以点击、滚动、悬停、键入之前都先发后台激活，不只是按下鼠标时。
+  - 输入框由引擎自绘，无障碍里的输入框只是替身：写入能读回，应用收不到。文字与 `cmd+a`、`cmd+v` 一律走按键。
+  - 引擎只认修饰键的左右设备位，按键事件都带左键位；撤销激活前等 100 ms，让最后一个键处理完。
 - **Chromium / Edge / Electron（三端）**：
   - macOS：设 `AXManualAccessibility` + `AXEnhancedUserInterface`；被遮挡节流时挪进 `CGVirtualDisplay`。
   - Windows：利用 Chromium 138+ 原生 Windows UIA3，点击/填字/滚动绕开 `PostMessage` 限制；截图由 WGC 处理 GPU 合成帧。
@@ -71,7 +75,8 @@
 1. **Windows 管理员提权窗口（UAC/UIPI）**：普通权限进程向高完整性窗口投递消息会被系统拒绝，直接报错提示。
 2. **Windows 读取实时硬件键盘状态的后台组合键**：不做 DLL Hook（ProtoInput），需真实 `SendInput` 时在本机 RDP 会话中运行。
 3. **GNOME / KDE 原生 Wayland 的非无障碍任意像素拖动**：不在非 headless 桌面下调用 `libei`（会抢占用户主 `seat0` 光标），遇到直接返回清晰错误，建议使用 AT-SPI2 可达控件。
-4. **纯后台 CSS `:hover` 与系统实时光标弹窗**（未开 CDP 时）：受单系统光标限制不强行模拟。
+4. **早于 2026-08 的 Flutter 引擎（macOS）**：被完全盖住时，后台激活不能让它恢复出帧（flutter/flutter#188772 之前）。操作会送达，画面不更新，回报 `covered=true`；要看到画面，需露出窗口或移到虚拟屏。
+5. **纯后台 CSS `:hover` 与系统实时光标弹窗**（未开 CDP 时）：受单系统光标限制不强行模拟。
 
 ### 隔离
 
@@ -89,6 +94,7 @@ ICU 只操作给它的屏幕，不负责造隔离环境（2026-12-22）。
 
 - `icu/`：核心纯 Go 引擎与三端原生后端，单测 `TestModuleIsolation` 强制保证零依赖 `internal/*`。
 - `internal/cuhost/`：按需加载与自动休眠宿主（`Server` 与轻量执行器 `CapCU` 共用；10 分钟无调用自动释放 128 MB 帧缓存，支持仅开启 `Computer Use` 的零 SQLite 轻量连接 `<name>@<node>`；提供 `mini`/`large`/`high` 脏块增量预览流与绕过视觉打标的低延迟真人直控/剪贴板快车道 `Host.Input`）。
+- `icu/prompt.go`：工具说明的唯一文本，独立 MCP 与 Iridium 的 `icu` 工具共用；完整命令表在 `icu/cli` 的 `usage`（脚本里写 `help` 或 `ir cu --help`）。
 - `icu/uimark/`：纯 Go 视觉色标检测库，可单独引用。
 - `icu/cli/`：命令行与多步脚本运行器（`ir cu` 与独立 `icu` 共用）。
 - `icu/mcp/`：零外部依赖的 stdio MCP Server。

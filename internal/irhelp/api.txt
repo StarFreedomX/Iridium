@@ -374,7 +374,7 @@ POST internal/utils/names {names} -> NamePoolAddResult  add names to the pool (p
 DELETE internal/utils/names {names} -> NamePoolRemoveResult  remove added names; built-in names stay (listed in builtin) (prefer `ir utils names remove`)
 
 # icu
-  Use `ir icu [host@<node>] [--no-image] <script|stdin>` for visual control on macOS or Linux X11/VNC (injects screenshot by default). Details: ir help icu.
+  The icu tool sees and operates app windows; ir icu runs the same script from a shell. Details: ir help icu; every command: ir cu --help.
 
 # procs
 GET internal/procs?history&node - -> ProcsSnapshot  list Iridium self, managed services, running agents, and tunnel with live CPU/mem/IO telemetry (a systemd unit by its cgroup, else its process tree), and host: the whole machine's CPU and memory (one saturated CPU is 100%) (history=1 adds 60-point history; node=<name|id> queries a linked node); Host Bash  view=id,name,kind,state,pid,port,latest.cpuPercent,latest.memBytes

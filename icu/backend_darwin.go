@@ -17,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -53,10 +52,12 @@ const (
 	cgMouseEventClickState = 1
 	cgScrollEventUnitLine  = 1
 
-	cgFlagMaskShift     uint64 = 0x00020000
-	cgFlagMaskControl   uint64 = 0x00040000
-	cgFlagMaskAlternate uint64 = 0x00080000
-	cgFlagMaskCommand   uint64 = 0x00100000
+	// Each with the bit of the left key (NX_DEVICELSHIFTKEYMASK and the like), as a
+	// keyboard sends it: Flutter reads that bit alone.
+	cgFlagMaskShift     uint64 = 0x00020000 | 0x02
+	cgFlagMaskControl   uint64 = 0x00040000 | 0x01
+	cgFlagMaskAlternate uint64 = 0x00080000 | 0x20
+	cgFlagMaskCommand   uint64 = 0x00100000 | 0x08
 )
 
 type darwinCG struct {
@@ -78,7 +79,6 @@ type darwinCG struct {
 	displayModeRelease       func(mode uintptr)
 	preflightScreenCapture   func() bool
 	axIsProcessTrusted       func() bool
-	windowLocal              bool
 	setWindowLocation        func(event uintptr, x, y float64)
 	eventSetLocation         func(event uintptr, pt cgPoint)
 	eventCreate              func(source uintptr) uintptr
@@ -138,11 +138,7 @@ func loadCG() (*darwinCG, error) {
 		purego.RegisterLibFunc(&api.displayModeRelease, cg, "CGDisplayModeRelease")
 		purego.RegisterLibFunc(&api.preflightScreenCapture, cg, "CGPreflightScreenCaptureAccess")
 		purego.RegisterLibFunc(&api.axIsProcessTrusted, as, "AXIsProcessTrusted")
-		version, _ := syscall.Sysctl("kern.osproductversion")
-		major, _, _ := strings.Cut(version, ".")
-		n, _ := strconv.Atoi(major)
-		api.windowLocal = n >= 27
-		if sym, err := purego.Dlsym(cg, "CGEventSetWindowLocation"); err == nil && n > 0 {
+		if sym, err := purego.Dlsym(cg, "CGEventSetWindowLocation"); err == nil && sym != 0 {
 			purego.RegisterFunc(&api.setWindowLocation, sym)
 		}
 		purego.RegisterLibFunc(&api.eventSetLocation, cg, "CGEventSetLocation")
@@ -364,6 +360,7 @@ type darwinInput struct {
 	primed     bool // the gesture's activation primer is out
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
+	flutter    bool // see flutterApp
 
 	allSelected  bool // the session's last action selected all, unread (SelectAllKeeper)
 	leftSelected bool // this one did
@@ -386,7 +383,7 @@ func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 	for _, live := range wins {
 		if sameFrame(live, w) {
 			show := showCursor && !live.Offscreen && !b.isVirtualDisplayWindow(live)
-			return &darwinInput{darwinBackend: b, window: live, showCursor: show, group: time.Now().UnixNano(), origFront: frontPID()}, nil
+			return &darwinInput{darwinBackend: b, window: live, showCursor: show, group: time.Now().UnixNano(), origFront: frontPID(), flutter: flutterApp(live.PID)}, nil
 		}
 	}
 	return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
@@ -433,6 +430,11 @@ func (b *darwinBackend) isVirtualDisplayWindow(w Window) bool {
 func (b *darwinInput) Done() {
 	if b.keyed {
 		b.keyed = false
+		if b.flutter {
+			// It hands each key to Dart and back; one still on its way as the app is
+			// deactivated is lost.
+			time.Sleep(100 * time.Millisecond)
+		}
 		b.postActivation(false)
 	}
 	restoreFrontIfStolen(b.origFront, b.window.PID)
@@ -468,7 +470,8 @@ func (b *darwinInput) checkKeyboard() error {
 }
 
 // WindowServer needs both the global event location and a separate location
-// stamp. macOS 27 changed the latter to window-local coordinates (trycua/cua#5492).
+// stamp, in the window's own coordinates: a screen point there arrives moved by
+// the window's origin (measured on macOS 26.5 and 27.2).
 func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 	w := b.window
 	if !(pt.X >= w.OriginX && pt.Y >= w.OriginY && pt.X < w.OriginX+w.LogicalW && pt.Y < w.OriginY+w.LogicalH) {
@@ -478,14 +481,9 @@ func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 			return fmt.Errorf("target outside window %d", w.ID)
 		}
 	}
-	loc := cgPoint{X: pt.X, Y: pt.Y}
 	b.cg.eventSetFlags(ev, b.flags)
-	b.cg.eventSetLocation(ev, loc)
-	if b.cg.windowLocal {
-		loc.X -= w.OriginX
-		loc.Y -= w.OriginY
-	}
-	b.cg.setWindowLocation(ev, loc.X, loc.Y)
+	b.cg.eventSetLocation(ev, cgPoint{X: pt.X, Y: pt.Y})
+	b.cg.setWindowLocation(ev, pt.X-w.OriginX, pt.Y-w.OriginY)
 	// Window number and the two window-under-pointer fields must agree.
 	for _, field := range []uint32{51, 91, 92} {
 		b.cg.eventSetIntField(ev, field, int64(w.ID))
@@ -551,6 +549,9 @@ func (b *darwinInput) mouse(pt FloatPoint, kind, button uint32, clickState int) 
 }
 
 func (b *darwinInput) Move(pt FloatPoint) error {
+	if b.flutter {
+		b.prime()
+	}
 	return b.mouse(pt, cgEventMouseMoved, cgMouseButtonLeft, 0)
 }
 

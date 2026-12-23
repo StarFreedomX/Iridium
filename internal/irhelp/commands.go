@@ -146,16 +146,15 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
-	"icu": `usage: ir icu [on|off] | ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
-  Iridium Computer Use — toggle local Computer Use module (ir icu on|off) or run desktop control on macOS, Windows or Linux X11/VNC (local, host@<node>, or <name>@<node> with Computer Use enabled).
-  Agents should call the icu tool to receive screenshots directly; this CLI prints text and saves screenshots with --save.
-  Input goes to the target window alone, never to the person's mouse and keyboard. Click directly when clear (skip zoom); verify after each action; never force-activate apps.
-  Commands: status, windows [--all], shot [--window ID], zoom A..F, click/hover/drag/down/move/up/scroll/type/key/wait/sleep (ir cu --help).
-  A multi-line script runs its steps in one go: click then scroll, a drag through several points, down/move/up.
+	"icu": `usage: ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
+       ir icu on|off
+  Iridium Computer Use: see and operate app windows on macOS, Windows or Linux, on this computer, a Link node's host or a computer connection with Computer Use on. on|off: this computer's own.
+  Runs the script the icu tool takes and prints its text; --save writes the picture. An agent calls the icu tool, which gives it the picture.
+  Script, one command a line: windows [--all], shot [--window ID], zoom A..F, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display. All with their options: ir cu --help.
+  Input goes to the window alone, in the background. Click what is clear without a zoom, and judge each action by the picture.
 examples:
-  ir icu on
   ir icu host@mac "windows"
-  ir icu macbook@ir "--save" /tmp/shot.webp "shot --window 123"
+  ir icu macbook@ir --save /tmp/shot.webp "shot --window 123"
   ir icu host@mac --no-image "click A2"
   ir icu host@mac "drag E3 C4 F9"
 `,
