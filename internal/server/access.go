@@ -279,7 +279,7 @@ func (s *Server) openGate() error {
 		return err
 	}
 	s.g = g
-	s.webToken, err = webapp.AppToken(g, s.cfg.StatePath())
+	s.webToken, err = webapp.AppToken(g)
 	return err
 }
 

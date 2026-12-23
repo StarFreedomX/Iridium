@@ -71,7 +71,6 @@ const (
 	HeaderUser     = "Satori-User-ID"
 
 	setupFile  = "setup-token"
-	tokenFile  = "web-token" // the web layer's own TOKEN (0600)
 	touchEvery = time.Minute
 	sweepEvery = 30 * time.Second
 )
@@ -201,7 +200,7 @@ func New(cfg Config) (*Web, error) {
 	w := &Web{
 		cfg: cfg, core: cfg.Core, store: cfg.Store, log: cfg.Logger, now: cfg.Now, ipHeader: cfg.ClientIPHeader,
 		flows: newFlows(), apps: appLogins{m: map[string]*appLogin{}}, reqs: map[*inFlight]struct{}{},
-		tries: limiter{m: map[string]*tries{}},
+		tries:       limiter{m: map[string]*tries{}},
 		prevCookies: map[string]prevCookie{}, challenges: map[string]challenge{},
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
@@ -280,19 +279,10 @@ func New(cfg Config) (*Web, error) {
 	return w, nil
 }
 
-// AppToken is the web layer's own TOKEN, made anew at each start (the web and the core are one process:
-// nothing holds the old one) and kept in stateDir (file "web-token", 0600) for a web run on its
-// own; core takes it as this node's app's. With no stateDir it lives in memory only.
-func AppToken(core *gate.Gate, stateDir string) (string, error) {
+// AppToken is the web layer's own TOKEN, made anew at each start and held in memory only (the web
+// and the core are one process); core takes it as this node's app's.
+func AppToken(core *gate.Gate) (string, error) {
 	tok := "ir_" + gate.NewSecret()
-	if stateDir != "" {
-		if err := os.MkdirAll(stateDir, 0o700); err != nil {
-			return "", err
-		}
-		if err := gate.WriteFileAtomic(filepath.Join(stateDir, tokenFile), []byte(tok+"\n")); err != nil {
-			return "", err
-		}
-	}
 	if err := core.SetAppToken(core.Self(), tok); err != nil {
 		return "", err
 	}

@@ -512,7 +512,7 @@ func TestAppStartRequestOrigin(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { g.Close() })
-	tok, err := AppToken(g, dir)
+	tok, err := AppToken(g)
 	if err != nil {
 		t.Fatal(err)
 	}
