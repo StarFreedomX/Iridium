@@ -52,7 +52,8 @@ func (s *Server) wireSessions() {
 			s.unreadSoon()
 			s.terminalsChanged()
 		}
-		rm.Caller = s.farCaller // usagewho.go
+		rm.OnPacks = func(p api.Packs) { s.receivePacks(rm.App, p) } // packs.go
+		rm.Caller = s.farCaller                                      // usagewho.go
 		rm.UsageHere = func(u *api.Usage) { s.farUsage(rm.App, u) }
 		rm.Login = func(id string) string { r, _ := s.farOf(id); return r.Login }
 		rm.SetArchived = s.farArchived

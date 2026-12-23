@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -34,6 +35,7 @@ func (s *Server) packRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/packs", s.packsGet)
 	mux.HandleFunc("POST /v1/internal/packs/folder", s.packsFolder)
 	mux.HandleFunc("GET /v1/internal/packs/{id}/{file}", s.packFile)
+	mux.HandleFunc("GET /v1/internal/packs/{node}/{id}/{file}", s.farPackFile)
 	mux.HandleFunc("PUT /v1/internal/packs/{id}", s.packPut)
 	mux.HandleFunc("DELETE /v1/internal/packs/{id}", s.packDelete)
 }
@@ -68,10 +70,89 @@ func (s *Server) packsChanged() {
 		s.logf("packs: %v", err)
 		return
 	}
-	s.hub.Set(packsKey, api.Packs{Packs: s.packList(), Worn: worn})
+	out := api.Packs{Packs: s.packList(), Worn: worn}
+	s.linkFeed.Set(packsKey, s.ownPacks(out))
+	s.addFarPacks(&out)
+	s.hub.Set(packsKey, out)
 }
 
-// packsFor is the state "packs" as c sees it: of those it may know of alone (userFilter).
+// farPacks is what is kept of the packs a linked Iridium's own have on, by its node: as it last
+// said, shown while it is not connected too.
+const farPacks = "farpacks:"
+
+// ownPacks is what linked Iridiums are told of p (linkPeer.WatchAccess): what this one's own
+// people and agents have on. No one else's: each Iridium says its own.
+func (s *Server) ownPacks(p api.Packs) api.Packs {
+	out := api.Packs{Packs: []api.Pack{}, Worn: map[string][]string{}}
+	on := map[string]bool{}
+	for who, ids := range p.Worn {
+		if ident.Node(who) == s.self {
+			out.Worn[who] = ids
+			for _, id := range ids {
+				on[id] = true
+			}
+		}
+	}
+	for _, x := range p.Packs {
+		if x.By = ""; on[x.ID] {
+			out.Packs = append(out.Packs, x)
+		}
+	}
+	return out
+}
+
+// receivePacks keeps what linked Iridium app says its own have on.
+func (s *Server) receivePacks(app string, p api.Packs) {
+	p.Packs = slices.DeleteFunc(p.Packs, func(x api.Pack) bool { return !packs.Sound(x) })
+	maps.DeleteFunc(p.Worn, func(who string, _ []string) bool { return ident.Node(who) != app })
+	b, _ := json.Marshal(p)
+	if s.st.Kept(farPacks+app) == string(b) {
+		return
+	}
+	if err := s.st.Keep(farPacks+app, string(b)); err != nil {
+		s.logf("packs of %s: %v", app, err)
+		return
+	}
+	s.packsChanged()
+}
+
+// addFarPacks adds to p what the linked Iridiums' own have on: a pack built in here too is this
+// one's, any other "<node>/<id>".
+func (s *Server) addFarPacks(p *api.Packs) {
+	kept, err := s.st.KeptUnder(farPacks)
+	if err != nil {
+		s.logf("packs of linked Iridiums: %v", err)
+	}
+	for _, key := range slices.Sorted(maps.Keys(kept)) {
+		var far api.Packs
+		if json.Unmarshal([]byte(kept[key]), &far) != nil {
+			continue
+		}
+		as := map[string]string{}
+		for _, x := range far.Packs {
+			at := x.ID
+			if !x.Builtin || !s.packs.Own(at) {
+				at = strings.TrimPrefix(key, farPacks) + "/" + x.ID
+			}
+			if as[x.ID] = at; at != x.ID {
+				x.ID = at
+				p.Far = append(p.Far, x)
+			}
+		}
+		for who, ids := range far.Worn {
+			var on []string
+			for _, id := range ids {
+				if at := as[id]; at != "" {
+					on = append(on, at)
+				}
+			}
+			p.Worn[who] = on
+		}
+	}
+}
+
+// packsFor is the state "packs" as c sees it: of those it may know of alone (userFilter; of a
+// linked Iridium's, whoever reads what that one shares, as their faces).
 func (s *Server) packsFor(c caller, v []byte) []byte {
 	if s.hasAll(c) {
 		return v
@@ -81,7 +162,23 @@ func (s *Server) packsFor(c caller, v []byte) []byte {
 		return v
 	}
 	sees := s.userFilter(c)
-	maps.DeleteFunc(p.Worn, func(who string, _ []string) bool { return !sees(who) })
+	reads := map[string]bool{}
+	on := map[string]bool{}
+	maps.DeleteFunc(p.Worn, func(who string, ids []string) bool {
+		if node := ident.Node(who); !sees(who) {
+			if _, asked := reads[node]; !asked {
+				reads[node] = node != s.self && s.readsShared(c, node) == nil
+			}
+			if !reads[node] {
+				return true
+			}
+		}
+		for _, id := range ids {
+			on[id] = true
+		}
+		return false
+	})
+	p.Far = slices.DeleteFunc(p.Far, func(x api.Pack) bool { return !on[x.ID] })
 	for i := range p.Packs {
 		if by := p.Packs[i].By; by != "" && !sees(by) {
 			p.Packs[i].By = ""
@@ -135,6 +232,24 @@ func (s *Server) packFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("ETag", `"`+f.Version+`"`)
 	h.Set("Cache-Control", cacheFor(r, f.Version))
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(f.Data))
+}
+
+// farPackFile is an image of a pack one of linked Iridium {node}'s own has on, read there and kept
+// here as a face is (nodeAvatar).
+func (s *Server) farPackFile(w http.ResponseWriter, r *http.Request) {
+	node, id, file := r.PathValue("node"), r.PathValue("id"), r.PathValue("file")
+	var p api.Packs
+	_ = json.Unmarshal(s.hub.Get(packsKey), &p)
+	i := slices.IndexFunc(p.Far, func(x api.Pack) bool { return x.ID == node+"/"+id })
+	if i >= 0 {
+		for _, f := range p.Far[i].Files {
+			if name, _, _ := strings.Cut(f, "?"); name == file {
+				s.nodeAvatar(w, r, node, "/v1/internal/packs/"+id+"/"+f)
+				return
+			}
+		}
+	}
+	refuse(w, fault.NotFound, "no such image of a pack")
 }
 
 // packOwner is who a pack c imports is of: its person, an agent's turn's person.

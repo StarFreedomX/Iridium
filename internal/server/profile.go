@@ -241,7 +241,7 @@ func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, vers
 func serveFace(w http.ResponseWriter, r *http.Request, img []byte, v string) {
 	h := w.Header()
 	ct := http.DetectContentType(img)
-	if bytes.HasPrefix(img, []byte("<svg")) {
+	if isSVG(img) {
 		ct = "image/svg+xml"
 	}
 	ext := "jpg"
@@ -255,7 +255,7 @@ func serveFace(w http.ResponseWriter, r *http.Request, img []byte, v string) {
 	}
 	h.Set("Content-Type", ct)
 	h.Set("Content-Disposition", `inline; filename="avatar.`+ext+`"`)
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox")
 	h.Set("ETag", `"`+v+`"`)
 	h.Set("Cache-Control", cacheFor(r, v))
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(img))

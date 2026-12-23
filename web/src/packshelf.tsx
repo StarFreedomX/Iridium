@@ -113,7 +113,7 @@ export function PackShelf() {
               p={p}
               on={on.includes(p.id)}
               movable={on.length > 1 && on.includes(p.id)}
-              users={Object.keys(state!.worn).filter((w) => state!.worn[w]!.includes(p.id))}
+              users={Object.keys(state!.worn).filter((w) => !who(w).node && state!.worn[w]!.includes(p.id))}
               put={(v) => void wear(v ? [p.id, ...on] : on.filter((id) => id !== p.id))}
               land={(from, to, edge) => void wear(placed(on, from, to, edge))}
               drop={!p.builtin && me && (me.admin || p.by === me.id) ? () => void api.deletePack(p.id).catch(fail(nameOf(p))) : undefined}

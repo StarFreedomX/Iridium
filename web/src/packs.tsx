@@ -1,5 +1,5 @@
 // Appearance packs (docs/packs.md): the packs of this Iridium and who has which on are carried
-// (the state "packs"); here, what each place is drawn with. A place takes the first pack that has
+// (the state "packs"; those of linked Iridiums' people too, "<node>/<id>"); here, what each place is drawn with. A place takes the first pack that has
 // something for it, the topmost first; its picture and its colour each their own. Others' packs
 // are seen on them (frame, bubble, brow), the rest is one's own screen's. A place turned off on this
 // device is drawn as without packs, others' too.
@@ -71,7 +71,7 @@ function lookFor(s: Packs, who: string, place: Place): Look | undefined {
   let at = looks.get(s);
   if (!at) looks.set(s, (at = new Map()));
   const key = `${place} ${who}`;
-  if (!at.has(key)) at.set(key, lookOf(worn.flatMap((id) => s.packs.find((p) => p.id === id) ?? []), place));
+  if (!at.has(key)) at.set(key, lookOf(worn.flatMap((id) => [...s.packs, ...(s.far ?? [])].find((p) => p.id === id) ?? []), place));
   return at.get(key);
 }
 

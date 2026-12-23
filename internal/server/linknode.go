@@ -40,9 +40,10 @@ import (
 
 // nodeFacePath is a face another Iridium names by a path of its own: a person's (gate.AvatarPrefix),
 // a channel's or an agent's, an app's login's, a role's, its own; nothing else of it is asked.
+// An image of a pack one of its own has on (packs.go) is read as one.
 // One of an Iridium linked there, as it names it (nodes/{node}/avatar?src=: nodeAsk read through
 // it, A to B to C) too.
-var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
+var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/packs/[^/]+/[^/]+|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
 
 // nodeFaceURL is face src, a path at Iridium app, as an address here (GET internal/nodes/{app}/
 // avatar?src=…, nodeAvatarGet), src's version (v) its own; any other face (none, a data: URL, a
@@ -224,8 +225,10 @@ func (s *Server) forgetNodeFaces(apps ...string) {
 		})
 		if s.st != nil {
 			_ = s.st.DeleteAvatarsPrefix(prefix)
+			_ = s.st.ForgetKept(farPacks + app)
 		}
 	}
+	s.packsChanged()
 }
 
 func faceETagMatches(inm, v string) bool {
@@ -375,7 +378,13 @@ func (s *Server) nodeFaceFor(ctx context.Context, app, src, clientINM string) (i
 
 // isFace: img is a picture (an SVG one too).
 func isFace(img []byte) bool {
-	return strings.HasPrefix(http.DetectContentType(img), "image/") || bytes.HasPrefix(bytes.TrimSpace(img), []byte("<svg"))
+	return strings.HasPrefix(http.DetectContentType(img), "image/") || isSVG(img)
+}
+
+// isSVG: img is an SVG one, whatever is before its <svg (an XML line, a comment).
+func isSVG(img []byte) bool {
+	t := bytes.TrimSpace(img)
+	return bytes.HasPrefix(t, []byte("<svg")) || (bytes.HasPrefix(t, []byte("<?xml")) || bytes.HasPrefix(t, []byte("<!--"))) && bytes.Contains(t[:min(len(t), 2048)], []byte("<svg"))
 }
 
 // ---- files ----

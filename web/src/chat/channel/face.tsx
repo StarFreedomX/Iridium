@@ -10,7 +10,7 @@ import { hasPicCame, keepPicBitmap, keptPicAny, KeptBitmap, notePicCame, picToke
 import { useCarried } from "../../store";
 import { AGAIN_AFTER, opened } from "../../stream";
 import { PackFrame } from "../../packs";
-import { agentID, appPrefix, loginID, personPattern, recordID, who } from "../../who";
+import { agentOfRecord, appPrefix, loginID, personPattern, recordID, who } from "../../who";
 import { Avatar, cn, Logo } from "../../ui";
 
 const DRAWN = 400;
@@ -109,7 +109,7 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
     const prev = lastShown.get(faceKey);
     return prev ? { key: faceKey, src: prev } : null;
   });
-  const frame = channel ? null : <PackFrame who={id.includes("/") ? undefined : agentID({ session: id })} size={size} />;
+  const frame = channel ? null : <PackFrame who={agentOfRecord(id)} size={size} />;
   const bare = () =>
     instead ? (
       <span className={cn("grid", className)}>{instead}</span>

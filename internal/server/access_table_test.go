@@ -156,6 +156,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/packs":                             {who: "HMSGNAPLKR"},
 	"POST internal/packs/folder":                     {who: "H", nf: true},
 	"GET internal/packs/{id}/{file}":                 {who: "HMSGNAPLKR", nf: true},
+	"GET internal/packs/{node}/{id}/{file}":          {who: "HMSGNAPLKR", nf: true},
 	"PUT internal/packs/{id}":                        {who: "HMSGNA"},           // any person here: past the guard, not a zip
 	"DELETE internal/packs/{id}":                     {who: "HMSGNA", nf: true}, // whose it is: TestPacks
 	"GET internal/roles":                             {who: "HMSGNALK"},

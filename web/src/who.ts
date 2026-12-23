@@ -158,8 +158,9 @@ export const recordOf = (a: { member: string; session?: string }) => {
 export const agentID = (a: { session: string; node?: string }) => `${a.node || self}/${AGENT}${a.session}`;
 
 /** The ID of the agent whose record is rec (recordID): a session of this one's
- *  "<self>/agent:<session>", a node's "<node>/agent:<session>". */
+ *  "<self>/agent:<session>", a node's "<node>/agent:<session>". An agent's ID: itself. */
 export const agentOfRecord = (rec: string) => {
+  if (isAgent(rec)) return rec;
   const i = rec.lastIndexOf("/");
   return agentID(i < 0 ? { session: rec } : { session: rec.slice(i + 1), node: rec.slice(0, i) });
 };

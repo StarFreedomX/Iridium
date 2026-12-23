@@ -58,6 +58,7 @@ var bg = context.Background()
 // Iridium: where they are, and not here.
 type Remote struct {
 	OnAccess func(api.LinkAccess)
+	OnPacks  func(api.Packs)
 	Linked   func() bool // the link with that Iridium is up (offErr)
 	Actor    func(context.Context) (string, bool)
 	App      string // that Iridium, as an app here
@@ -230,6 +231,11 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 			var a api.LinkAccess
 			if r.OnAccess != nil && json.Unmarshal(m.Access, &a) == nil {
 				r.OnAccess(a)
+			}
+		case m.Packs != nil:
+			var p api.Packs
+			if r.OnPacks != nil && json.Unmarshal(m.Packs, &p) == nil {
+				r.OnPacks(p)
 			}
 		case m.Notice != nil:
 			n := r.ours(*m.Notice)
