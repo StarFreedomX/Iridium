@@ -56,7 +56,7 @@ import { LINK_COLOR, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useM
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { ChannelFaceKey } from "./channelrowcard";
 import { NewChannelPop, usePickableGroups } from "./newchannel";
-import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
+import { getCarried, rowIn, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, AWAY, dropMark, dropTarget, groupHeadTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
@@ -271,7 +271,7 @@ export function Sidebar(p: Props) {
   const liveLocal = everyone !== undefined && !listFromDevice();
   const liveFar = nodeRowsRead();
   const favs = favIds.flatMap((id) => {
-    const live = isFar(id) ? farRows.find((x) => x.id === id) : everyone?.find((x) => x.id === id);
+    const live = isFar(id) ? farRows.find((x) => x.id === id) : rowIn(everyone, id);
     const s = live ?? ((isFar(id) ? !liveFar : !liveLocal) ? keptFavoriteRow(id) : undefined);
     return s && !s.archived && !s.subagent ? [s] : [];
   });
@@ -281,7 +281,7 @@ export function Sidebar(p: Props) {
       return;
     }
     const snap = favIds.flatMap((id) => {
-      const live = isFar(id) ? farRows.find((x) => x.id === id) : everyone?.find((x) => x.id === id);
+      const live = isFar(id) ? farRows.find((x) => x.id === id) : rowIn(everyone, id);
       const s = live ?? ((isFar(id) ? !liveFar : !liveLocal) ? keptFavoriteRow(id) : undefined);
       return s && !s.archived && !s.subagent ? [s] : [];
     });
@@ -1414,8 +1414,7 @@ export function useInboxData() {
     loose = loose.filter((c) => c.kind !== "ask" || reqIDs.has(c.id));
   }
   const everyone = useList();
-  const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
-  const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
+  const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => rowIn(everyone, r.id) ?? []);
   const needs = here(own?.needs?.filter((r) => r.asked || r.needs || !isReadLocally(r.id)));
   // In 需要你 for an @ alone (otae-c #1042): its lamp its own, not lit amber.
   const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));

@@ -9,7 +9,7 @@ import type { Device, Session, SessionState as LiveSession } from "../api/types.
 import { firstScreen, fresh, nodeStateAhead, stateAhead, type Chat, type Draft as Drafted } from "../chats";
 import { NO_ME, useMe, useWhoList, useWorkspaces } from "../data";
 import { t } from "../i18n";
-import { useList, useSession } from "../store";
+import { rowIn, useList, useSession } from "../store";
 import { farNode, isFar } from "../node";
 import { drafts, opened } from "../stream";
 import { selfNode } from "../who";
@@ -35,7 +35,7 @@ const renamesDraft = (d: Drafted) => !!d.tool && renameOnly({ name: d.tool.name,
  *  what it was given, where it is drawn as given (asGiven: the 上下文 window). */
 export function useRecord(id: string, chat: Chat, asGiven = false) {
   const list = useList();
-  const row = list?.find((x) => x.id === id);
+  const row = rowIn(list, id);
   const real = useSession(id);
   const ghost = useMemo(() => row && ghostOf(row), [row]);
   const s = real ?? ghost;

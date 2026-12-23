@@ -20,7 +20,7 @@ import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData }
 import { badge } from "../unread";
 import { sessionTags } from "../colors";
 import { PhoneIrKey } from "../irkey";
-import { useList, useSession } from "../store";
+import { rowIn, useList, useSession } from "../store";
 import { isFar } from "../node";
 import { useNodeRow } from "../noderows";
 import { jeb } from "../fun";
@@ -46,7 +46,7 @@ import { usePx } from "./size";
 export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, onInbox }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onInbox?: () => void }) {
   const list = useList();
   const farRow = useNodeRow(id);
-  const row = list?.find((x) => x.id === id) ?? farRow;
+  const row = rowIn(list, id) ?? farRow;
   const real = useSession(id);
   const s = real ?? row;
   // Only a channel is a chat (kumo, 2026-12-06): a session's address (one kept from before,
@@ -120,11 +120,11 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   const list = useList();
   const far = !!s && isFar(s.id);
   // A node's channel: its agents' faces come from its row (ChannelAgent.avatar), never local list IDs.
-  const of = s ? (far ? s : (list?.find((x) => x.id === s.id) ?? s)) : undefined;
+  const of = s ? (far ? s : (rowIn(list, s.id) ?? s)) : undefined;
   const faceOf = (a: NonNullable<Session["agents"]>[number]): StackMember & { nick?: string } => ({
     id: a.session,
     nick: a.nick,
-    agent: (far ? undefined : list?.find((x) => x.id === a.session)?.agent) ?? a.agent ?? s!.agent,
+    agent: (far ? undefined : rowIn(list, a.session)?.agent) ?? a.agent ?? s!.agent,
     ...(far || a.avatar ? { src: a.avatar ?? "" } : {}),
   });
   const stack = s && of && isMulti(of) ? of.agents!.map(faceOf) : undefined;

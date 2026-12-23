@@ -14,7 +14,7 @@ import { agentsAt, appsAt, canUseAll, isComputer, useApps, useAppsAt, useMe, use
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
 import { rolesNowQ } from "../../roles";
-import { getCarried, useCarried, useList, useSession } from "../../store";
+import { getCarried, rowIn, useCarried, useList, useSession } from "../../store";
 import type { SessionState as LiveSession } from "../../api/types.gen";
 import { choicesQ, HERE, type At } from "../choices";
 import { isAway } from "../../stream";
@@ -421,7 +421,7 @@ function MemberList({ id, intend, viewers, joinedBots, ask, script, inviteFirst,
       {/* No agents, no head for them (kumo, 2026-11-25). */}
       {agents.length > 0 && head(t("channel.agents"))}
       {agents.map((m, i) => {
-        const a = agentRow(m.session!, m, states[i], list?.find((x) => x.id === m.session));
+        const a = agentRow(m.session!, m, states[i], rowIn(list, m.session));
         return <AgentSub key={m.member} id={id} a={a} may={may} call={lent.call} record={full && !members?.limited ? lent.record : undefined} ask={ask} done={done} />;
       })}
         </>

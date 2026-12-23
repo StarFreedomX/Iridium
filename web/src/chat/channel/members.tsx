@@ -21,7 +21,7 @@ import { asDataURL } from "../../facepick";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
 import { Crop } from "../../profile";
-import { getCarried, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, rowIn, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
@@ -824,7 +824,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const [busy, setBusy] = useState<"" | "out" | "archive">("");
   const done = () => onOpenChange(false);
   const id = localSession(member) ?? "";
-  const s = id ? list?.find((x) => x.id === id) : undefined;
+  const s = id ? rowIn(list, id) : undefined;
   // One another Iridium runs for this one: no row in the list, its state (the channel's agents',
   // carried) says where it was started.
   const st = useSession(id && !s ? id : null);
@@ -833,7 +833,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const inOtherChannel = (() => {
     if (!id) return false;
     const channels = s?.in ?? st?.in ?? [];
-    if (channels.some((c) => c !== channel && !(list?.find((x) => x.id === c)?.archived))) return true;
+    if (channels.some((c) => c !== channel && !(rowIn(list, c)?.archived))) return true;
     return !!list?.some((c) => c.channel && !c.archived && c.id !== channel && c.agents?.some((a) => a.session === id));
   })();
   // Channel-owned agents cannot survive outside channels (kumo #871, #881):

@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { CULiveState, WebPage, WebPageSignal } from "../../api/types.gen";
-import { useCarried, useList } from "../../store";
+import { rowIn, useCarried, useList } from "../../store";
 import { farNode, isFar } from "../../node";
 import { useStates } from "./gate";
 import { phaseOf } from "./workstate";
@@ -240,7 +240,7 @@ export function useCUAgentRunning(id: string, live?: CULiveState): boolean {
       if (phaseOf(st) !== "idle") return true;
       continue;
     }
-    const row = list?.find((x) => x.id === sessionKeys[i]);
+    const row = rowIn(list, sessionKeys[i]);
     if (row && (row.status === "running" || row.status === "waiting" || row.status === "compacting")) return true;
   }
   return false;

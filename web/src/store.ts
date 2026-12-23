@@ -67,14 +67,20 @@ const noop = () => () => {};
 
 export const useList = () => useCarried<Session[]>("list");
 
-const byId = /* @__PURE__ */ new WeakMap<Session[], Map<string, Session>>();
-function listedByID() {
-  const all = getCarried<Session[]>("list");
-  if (!all) return;
-  let at = byId.get(all);
-  if (!at) byId.set(all, (at = new Map(all.map((s) => [s.id, s]))));
+const byIds = /* @__PURE__ */ new WeakMap<readonly Session[], ReadonlyMap<string, Session>>();
+/** The rows of list by id, worked out once for each list that comes: what looks one up for each
+ *  agent of a channel at each word an agent writes must not go through the list's 2000 rows. */
+export function byIdOf(list: readonly Session[]): ReadonlyMap<string, Session> {
+  let at = byIds.get(list);
+  if (!at) byIds.set(list, (at = new Map(list.map((s) => [s.id, s]))));
   return at;
 }
+/** Session id's row in list (none: not in it). */
+export const rowIn = (list: readonly Session[] | undefined, id: string | null | undefined): Session | undefined => (list && id ? byIdOf(list).get(id) : undefined);
+const listedByID = () => {
+  const all = getCarried<Session[]>("list");
+  return all && byIdOf(all);
+};
 const rowOf = (id: string) => listedByID()?.get(id);
 
 /** A list arrives whole even if only one session changed. Match by id, so rows that

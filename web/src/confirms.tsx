@@ -22,7 +22,7 @@ import { t, useLang } from "./i18n";
 import { preapproveGrant, selfComputer, type SelfComputerInfo } from "./irapp";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
-import { useList } from "./store";
+import { rowIn, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { AGENTS, agentName, Avatar, Logo, Switch, TerminalIcon, titleOf } from "./ui";
 
@@ -371,7 +371,7 @@ function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
 function useAsked(c: Need) {
   const lang = useLang();
   const list = useList();
-  const from = list?.find((s) => s.id === c.session);
+  const from = rowIn(list, c.session);
   const who = from ? titleOf(from) : c.asker;
   const until = new Date(c.expiresAt).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" });
   const facts: [string, ReactNode][] = [
@@ -873,7 +873,7 @@ function AskNeedCard({ c }: { c: Need }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const from = list?.find((s) => s.id === c.session);
+  const from = rowIn(list, c.session);
   const fits = !!card && card.options.length <= 2 && card.options.every((o) => [...o.text].length <= 8);
   const simple = !!card && fits && (card.kind !== "question" || (card.summary.length <= 1 && !card.multi?.length));
   const answer = async (option: string) => {

@@ -29,7 +29,7 @@ import { t } from "./i18n";
 import { Disc } from "./itemrow";
 import { useJumpWindow, type Item } from "./jump-window";
 import { openChat } from "./route";
-import { useList } from "./store";
+import { byIdOf, useList } from "./store";
 import { errText, toast } from "./toast";
 import { Row, SessionRow } from "./sidebar";
 import { flat, flatRecent, type Tree } from "./tree";
@@ -261,7 +261,7 @@ export function Jump({
   const recent = sidebarMode.use() === "recent";
   const order = useMemo(() => (tree ? (recent ? flatRecent(tree) : flat(tree)) : []), [tree, recent]);
   const list = useMemo(() => jumpList((all ?? []).filter((s) => !tree?.unlisted.has(s.id)), order, typed), [all, tree, order, typed, t("session.new")]);
-  const byId = useMemo(() => new Map((all ?? []).map((s) => [s.id, s])), [all]);
+  const byId = useMemo(() => byIdOf(all ?? []), [all]);
   const ext = useMemo(() => (asked ? (extQ.data ?? []).filter((s) => !byId.has(s.id)) : []), [asked, extQ.data, byId]);
 
   // The same each draw: a row is drawn again only as it changes (sidebar.tsx SessionRow), not at

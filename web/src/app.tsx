@@ -46,7 +46,7 @@ import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
 import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
 import { keepShut, settingsFold, shutKept } from "./sideshut";
-import { setCarried, useCarried, useConfirms, useList } from "./store";
+import { rowIn, setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
 import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
@@ -464,7 +464,7 @@ export function App() {
   // The me key: on a computer the small panel rising from it; a phone has none, the window at once
   // (kumo, 2026-12-07).
   const me = <PanelKey phone={phone} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} />;
-  const session = open ? list?.find((s) => s.id === open) : undefined;
+  const session = open ? rowIn(list, open) : undefined;
   // The dock and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.
   const [filesHandle] = useState(() => Dialog.createHandle<BrowseAt>());

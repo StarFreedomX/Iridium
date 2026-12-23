@@ -32,7 +32,7 @@ import type { Sent } from "../chats";
 import { t } from "../i18n";
 import { errText, toast } from "../toast";
 import { stopTurn } from "./live";
-import { getCarried, useList } from "../store";
+import { getCarried, rowIn, useList } from "../store";
 import { foldersQ, useHome, useMachines, useHostAccess, useWorkspaces } from "../data";
 import { nodeRowOf } from "../noderows";
 import { ago, agentName, cn, fine, IconKey, keep, kept, own, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useEver, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal } from "../ui";
@@ -568,7 +568,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   /** How words name session or channel id: its link; none for this one or one not listed (here,
    *  or another Iridium's channel as its node shares it). */
   const sessionWords = (id: string) => {
-    const to = id !== s.id ? (sessions?.find((x) => x.id === id) ?? nodeRowOf(id)) : undefined;
+    const to = id !== s.id ? (rowIn(sessions, id) ?? nodeRowOf(id)) : undefined;
     return to ? mentionOf(to, sessions ?? []) : "";
   };
   useImperativeHandle(ref, () => ({
@@ -817,7 +817,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         return api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
       };
       // SessionState (GET /sessions/{id}) does not carry channel needs; read from the live list / remote row.
-      const hasNeed = !!(s.needs || getCarried<Session[]>("list")?.find((x) => x.id === s.id)?.needs || nodeRowOf(s.id)?.needs);
+      const hasNeed = !!(s.needs || rowIn(getCarried<Session[]>("list"), s.id)?.needs || nodeRowOf(s.id)?.needs);
       const going = s.channel && hasNeed && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
       sentWith(s.id, cards, going);
       const r = await going;

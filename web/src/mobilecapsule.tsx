@@ -13,7 +13,7 @@ import { t, useLang } from "./i18n";
 import { MobileDockBar, useHomeDock, type DockActive, type DockExtras } from "./mobiledock";
 import { createAt } from "./places";
 import { openUsage, useRoute, type Route } from "./route";
-import { useList } from "./store";
+import { rowIn, useList } from "./store";
 import { hideTerm, openTermAt, useTermOpen } from "./tty/open";
 import { cn, IconKey, PHONE, useMedia, usePresence } from "./ui";
 import { fingersUp, wheelBegan } from "./wheelway";
@@ -90,7 +90,7 @@ export function MobileCapsule({ under, onConfirm: _onConfirm, sheetOpen = false,
   const termOpen = useTermOpen();
 
   const openId = under.name === "chat" ? under.id : null;
-  const session = openId ? list?.find((s) => s.id === openId) : undefined;
+  const session = openId ? rowIn(list, openId) : undefined;
 
   const capsuleEl = useRef<HTMLDivElement | null>(null);
   const setRefs = useCallback(

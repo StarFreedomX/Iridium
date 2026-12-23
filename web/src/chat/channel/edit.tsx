@@ -18,7 +18,7 @@ import { FaceGlow } from "../../glow";
 import { PersonaEditor, PersonaRow } from "../../persona";
 import { t, useLang } from "../../i18n";
 import { Crop } from "../../profile";
-import { useCarried, useList } from "../../store";
+import { rowIn, useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
 import { isDecor, saveAsDecor, saveAsRole, useRoles } from "../../roles";
 import { cn, FaceChangeOver, MENU_ITEM, MenuPortal, Tip } from "../../ui";
@@ -55,7 +55,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
   const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(cardQ(agentOfRecord(agent)).queryKey) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(agentOfRecord(agent)).queryKey)?.dataUpdatedAt : undefined });
   useAgain("cards", key);
   const p = q.data;
-  const row = useList()?.find((x) => x.id === (agent ?? channel));
+  const row = rowIn(useList(), agent ?? channel);
   const kind = (p?.agent ?? row?.agent ?? "") as Agent;
   // The session whose card this is: the agent's.
   const session = agent ?? p?.session;

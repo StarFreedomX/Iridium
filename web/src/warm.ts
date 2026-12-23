@@ -9,6 +9,7 @@ import { coolExcept, mayWarm, warmTo, watchTurns } from "./chats";
 import { listFromDevice } from "./device/first";
 import { settled } from "./prefetch";
 import { family, folderSessions, working, type Tree } from "./tree";
+import { byIdOf } from "./store";
 import { keep, kept } from "./ui";
 
 /** How many sessions a workspace warms. */
@@ -21,7 +22,7 @@ export const WARM_MAX = 30;
 
 /** Whether an agent made s and it works now: a subagent at work, or a session another started,
  *  in its turn. */
-export function made(s: Session, byId: Map<string, Session>, now: number): boolean {
+export function made(s: Session, byId: ReadonlyMap<string, Session>, now: number): boolean {
   if (s.archived) return false;
   if (s.subagent) return !!s.parent && working(s, byId.get(s.parent), now);
   return !!s.launcher && (s.status === "starting" || s.status === "running" || s.status === "compacting");
@@ -30,7 +31,7 @@ export function made(s: Session, byId: Map<string, Session>, now: number): boole
 /** The last workspace, active sessions agents made, then the other workspaces by activity.
  *  Filter before counting neighbors or filling any of the limits. */
 export function pick(all: Session[], tree: Tree, open: string | null, lastWs: number | null, visible: ReadonlySet<string>, now = Date.now()): Map<string, number> {
-  const byId = new Map(all.map((s) => [s.id, s]));
+  const byId = byIdOf(all);
   const places = tree.workspaces.map((w) => {
     // As the sidebar lists them, the folders in a folder with it, those hung under one
     // (dispatched, tree.ts) with it; not its subagents.

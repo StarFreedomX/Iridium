@@ -11,11 +11,11 @@ import type { Block, ChannelMembers, ChannelReads, Session, SessionState } from 
 import { heldChats, lineOf, peekChat, type Chat } from "../chats";
 import type { Msg } from "../chat/channel/lib";
 import { channelLog, heldLog, keptChannelIds, onChannelLog } from "../chat/channel/log";
-import { collectSpans, onSpans, restoreSpans, type KeptSpan } from "../chat/spans";
+import { collectSpans, onSpans, restoreSpans, spansMark, type KeptSpan } from "../chat/spans";
 import { putReactions, reactionsIn } from "../chat/reactions";
 import type { ReactionSum } from "../api/client";
 import { farNode, isFar } from "../node";
-import { getCarried, onCarried, setCarried } from "../store";
+import { byIdOf, getCarried, rowIn, onCarried, setCarried } from "../store";
 import { recordID, who } from "../who";
 import { listFromDevice, nodeRowsFromDevice } from "./first";
 import { asked, db, done, drop, entries, getConf } from "./store";
@@ -154,8 +154,7 @@ async function used(key: string) {
 const written = new Map<string, string>();
 const versionOf = (id: string, it?: Chat) => {
   const ch = heldLog(id);
-  const sp = ch ? collectSpans(ch.msgs.slice(-CHANNEL_MESSAGES)).reduce((n, s) => n + s.blocks.length + (s.whole ? 1 : 0), 0) : 0;
-  return `${it?.log.version ?? 0}.${ch?.version ?? 0}.${sp}`;
+  return `${it?.log.version ?? 0}.${ch?.version ?? 0}.${ch ? spansMark(ch.msgs.slice(-CHANNEL_MESSAGES)) : ""}`;
 };
 
 /** Writes the copies of these chats (those kept in memory, by default) that changed. */
@@ -216,7 +215,7 @@ export function shouldUnload(
 /** The chats this device keeps whose sessions are archived or gone from the list: let go. */
 export async function unload(list: Session[]) {
   if (!list.length) return;
-  const live = new Map(list.map((s) => [s.id, s]));
+  const live = byIdOf(list);
   const carriedNr = !nodeRowsFromDevice()
     ? getCarried<{ guilds: { node?: string; offline?: boolean }[]; channels: Session[] }>("noderows")
     : undefined;
@@ -264,6 +263,10 @@ const BUSY = new Set(["running", "compacting"]);
 export function watch() {
   const was = new Map<string, string>();
   let unloading = 0;
+  // The rows unload last went by. Nothing it lets go of comes of a row that only changed, and it
+  // reads all this device keeps to find what to.
+  let swept: { live: Set<string>; far: unknown } | undefined;
+  const gone = (s: Session | undefined) => !s || !!s.archived;
   const soon = (ids: string[]) => {
     const go = () => void save(ids).catch(() => {});
     if (typeof requestIdleCallback === "function") requestIdleCallback(go, { timeout: 5_000 });
@@ -279,8 +282,10 @@ export function watch() {
       if (before && BUSY.has(before) && !BUSY.has(s.status) && (heldLog(s.id) || peekChat(s.id))) ended.push(s.id);
     }
     if (ended.length) soon(ended);
-    if (Date.now() - unloading > 10_000) {
+    const far = getCarried("noderows");
+    if (Date.now() - unloading > 10_000 && (!swept || swept.far !== far || [...swept.live].some((id) => gone(rowIn(list, id))))) {
       unloading = Date.now();
+      swept = { live: new Set(list.flatMap((s) => (s.archived ? [] : [s.id]))), far };
       void unload(list).catch(() => {});
     }
   });

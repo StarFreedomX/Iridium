@@ -22,7 +22,7 @@ import { setCapsulePulse } from "../../mobilecapsule";
 import { isFar } from "../../node";
 import { NodeChip, stripNodePrefix, useNode } from "../../nodebadge";
 import { useNodeRow } from "../../noderows";
-import { useList } from "../../store";
+import { rowIn, useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
 import { useAhead } from "../../prefetch";
@@ -89,7 +89,7 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   // In a chat of one, show only background tasks. agy reports its background
   // subagents through discovery alone, without a separate task event.
   const includeLoose = l && (!l.solo || agents[0]?.agent === "agy");
-  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, list?.find((x) => x.id === s.parent), at), subName) : new Map();
+  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, rowIn(list, s.parent), at), subName) : new Map();
   const tasksOf = (a: AgentRow) => {
     const rec = recordOf(a);
     const now = [...own(rec), ...(loose.get(rec) ?? [])];
@@ -99,7 +99,7 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   };
   // One at work for another channel shows here by its background tasks alone (worksFor).
   const here = (a: AgentRow) => {
-    const r = list?.find((x) => x.id === recordOf(a));
+    const r = rowIn(list, recordOf(a));
     return !r || worksFor(r, id);
   };
   const ws = l ? workers(agents, (a) => phaseOf(here(a) ? stateAt(recordOf(a)) : idleHere(stateAt(recordOf(a)))), tasksOf) : [];
@@ -134,7 +134,7 @@ export function useChannelWork(id: string, members: ChannelMembers | undefined, 
   // its live view: keeps WorkKey and its green lamp stable across switches without unmounting.
   const far = isFar(id);
   const farRow = useNodeRow(far ? id : undefined);
-  const row = list?.find((x) => x.id === id) ?? farRow;
+  const row = rowIn(list, id) ?? farRow;
   const seedAgents = useMemo(() => {
     if (lentDirect) return [];
     const fromMembers = (members?.members ?? []).flatMap((m) => (m.session ? [{ session: m.session, agent: m.agent, nick: m.shown || m.nick }] : []));
@@ -148,7 +148,7 @@ export function useChannelWork(id: string, members: ChannelMembers | undefined, 
     if (lentDirect) return undefined;
     const agents = far
       ? farAgents
-      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], list?.find((x) => x.id === a.session), a));
+      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], rowIn(list, a.session), a));
     if (!agents.length) return undefined;
     const stateAt = (rec: string) => {
       const i = sessions.indexOf(rec);

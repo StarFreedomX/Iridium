@@ -23,7 +23,7 @@ import { useAhead } from "../../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
 import { recordAhead, showRecord } from "../recordopen";
 import { PULL } from "../../sheet";
-import { getCarried, setCarried, useCarried, useConfirms, useList, useListRow, useSession, useCarriedPick } from "../../store";
+import { getCarried, rowIn, setCarried, useCarried, useConfirms, useList, useListRow, useSession, useCarriedPick } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
@@ -116,7 +116,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const list = useList();
   // A node's channel: its row as the node shares it (noderows.ts), not in this one's list.
   const farRow = useNodeRow(id);
-  const row = list?.find((x) => x.id === id) ?? farRow;
+  const row = rowIn(list, id) ?? farRow;
   const real = useSession(id);
   const ghost = useMemo(() => row && ghostOf(row), [row]);
   const s = real ?? ghost;
@@ -161,7 +161,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       a.session,
       members?.members.find((x) => x.session === a.session),
       states[i],
-      list?.find((x) => x.id === a.session),
+      rowIn(list, a.session),
       a,
     ),
   );
@@ -202,7 +202,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     return () => also([]);
   }, [id, key]);
   const moved = sessions.map((x) => {
-    const r = list?.find((y) => y.id === x);
+    const r = rowIn(list, x);
     return `${r?.status}:${r?.updatedAt}`;
   });
   const opening = useRef(true);
@@ -384,7 +384,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // SESSION_DROP): named in the composer, the same link either way; another Iridium's channel as a
   // channel here is (its ID "<node>/<id>"); whether it was. This one's own: nothing.
   const named = (sid: string) => {
-    const to = list?.find((x) => x.id === sid) ?? nodeRowOf(sid);
+    const to = rowIn(list, sid) ?? nodeRowOf(sid);
     if (!to || to.id === id) return false;
     composer.current?.name(to.id);
     return true;

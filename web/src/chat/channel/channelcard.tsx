@@ -22,7 +22,7 @@ import { farNode, isFar, nodeIn } from "../../node";
 import { NodeGroupMark, NodeGroupState } from "../../nodebadge";
 import { useNodeRow, useNodeRows } from "../../noderows";
 import { Crop } from "../../profile";
-import { useList } from "../../store";
+import { rowIn, useList } from "../../store";
 import { errText, toast } from "../../toast";
 import { folderSessions, machineOf, type WsNode } from "../../tree";
 import { agentName, ago, Avatar, cn, Lamp, lampOf, sessionStatusText, tilde, titleOf, untitled, useMinute } from "../../ui";
@@ -127,7 +127,7 @@ export function ChannelCard({
 }) {
   useLang();
   const farRow = useNodeRow(id);
-  const row = useList()?.find((x) => x.id === id) ?? farRow ?? session;
+  const row = rowIn(useList(), id) ?? farRow ?? session;
   const isChannel = row ? !!row.channel : true;
   const members = useMembers(id, "", isChannel);
   // Inline edits (name, face, local cwd): one of its people's, a guest of it too (docs/api.md "身份"),

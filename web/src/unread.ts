@@ -26,7 +26,7 @@ import { api } from "./api/client";
 import type { ChannelAt, ChannelAts, ChannelUnreads, LastSaid, Me, Session } from "./api/types.gen";
 import { onMove, route } from "./route";
 import { confShelf, takeLegacy, type Shelf } from "./device/store";
-import { getCarried, onCarried } from "./store";
+import { byIdOf, getCarried, onCarried } from "./store";
 import { keep, kept, lampOf } from "./ui";
 
 export type Here = { chat: string; visible: boolean; focused: boolean };
@@ -213,7 +213,7 @@ export function setQuiet(id: string, on: boolean) {
 /** Whether s is another's: an app or login that is not me opened it, or the session it was
  *  started by (its launcher, a subagent's parent) is another's. One nobody opened through Iridium
  *  is not. */
-export function anothers(s: Session, me: Pick<Me, "id">, by: Map<string, Session>): boolean {
+export function anothers(s: Session, me: Pick<Me, "id">, by: ReadonlyMap<string, Session>): boolean {
   let x = s;
   for (let i = 0; i < 16; i++) {
     const up = by.get(x.launcher || x.parent || "");
@@ -378,7 +378,7 @@ export function watchUnread(here: () => Here = page, read: (id: string, seq: num
     // page was loaded again, spoke since this browser last saw it, and was counted one here.
     if (getCarried("unread") === undefined) return void (early = [list, me]);
     const h = here();
-    const by = new Map(list.map((s) => [s.id, s]));
+    const by = byIdOf(list);
     const byHand = hand();
     let moved = false;
     inOf = new Map(list.flatMap((s) => (s.in?.length ? [[s.id, s.in] as [string, string[]]] : [])));
