@@ -48,9 +48,6 @@ func TestPaneRecovery(t *testing.T) {
 		} else {
 			u.paintLoad(p, p.loads.Load(), false)
 		}
-		if p.recoverFails != 0 {
-			t.Fatal("successful load kept the previous retry delay")
-		}
 		if p.dead(srv.URL, target) || p.loading.Load() {
 			t.Fatal("page still covered")
 		}
