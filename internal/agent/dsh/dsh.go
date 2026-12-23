@@ -1568,6 +1568,12 @@ func (d *Driver) usage(raw json.RawMessage, own bool) {
 		if own {
 			d.context = u.Input + u.CacheRead + u.CacheWrite
 		}
+		if part, ok := buildTurnUsage(d.run, d.runModels, d.model, d.context); ok && d.state != agent.Idle {
+			part.Part = true
+			d.EmitLocked(part)
+			d.run = agent.Tokens{}
+			clear(d.runModels)
+		}
 	}
 	if !own {
 		return

@@ -7,7 +7,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
 import { BookOpen, ChevronDown, ChevronLeft, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings, UserRound } from "lucide-react";
-import { onlyMine, toggleMine } from "./onlymine";
+import { toggleMine, useOnlyMine } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
 import { NewChannelPop, type PickableGroups } from "./newchannel";
@@ -376,7 +376,7 @@ export function MobileDockBar({
 }: MobileDockProps) {
   useLang();
   const recent = sidebarMode.use() === "recent";
-  const mine = onlyMine.use() === "1";
+  const mine = useOnlyMine();
   const items: PagerItem[] = [];
   if (onSettings) {
     items.push({
@@ -489,7 +489,7 @@ export function MobileDockBar({
       ),
     });
   }
-  if (onSidebarMode) {
+  if (onSidebarMode && mine.can) {
     items.push({
       k: "only-mine",
       el: (
@@ -497,10 +497,10 @@ export function MobileDockBar({
           type="button"
           data-dock-key="only-mine"
           aria-label={t("menu.onlyMine")}
-          aria-pressed={mine}
+          aria-pressed={mine.on}
           title={t("menu.onlyMine")}
           onClick={toggleMine}
-          className={cn(DOCK_KEY, mine && "g-picked text-ink")}
+          className={cn(DOCK_KEY, mine.on && "g-picked text-ink")}
         >
           <UserRound size={17} strokeWidth={1.8} aria-hidden="true" />
         </button>

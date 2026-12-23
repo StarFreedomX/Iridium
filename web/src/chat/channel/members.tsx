@@ -323,6 +323,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
         />
       )}
       <ProfileCard
+        who={a.member}
         face={
           <span className="g-disc grid size-14 place-items-center rounded-face">
             <Pic a={a} size={56} logo={30} />

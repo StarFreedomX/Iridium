@@ -143,7 +143,7 @@ function Form({ s, phone, first, way: was, face, title, said, failed, sent, back
           <div className="flex items-center justify-between gap-3 pt-3.5 shadow-[inset_0_0.5px_0_var(--edge)]">
             <span className="flex min-w-0 flex-col text-md leading-[1.4]">
               {w("给予批准者管理权限")}
-              <span className="text-ink-3">{w("文件、终端、Agent、成员")}</span>
+              <span className="text-ink-3">{w("文件、终端、成员")}</span>
             </span>
             <Switch label={w("给予批准者管理权限")} on={member} onChange={setMember} />
           </div>

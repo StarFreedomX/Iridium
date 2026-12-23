@@ -43,6 +43,8 @@ func (s *Server) facesSoon() {
 		s.facesSetMu.Lock()
 		defer s.facesSetMu.Unlock()
 		s.hub.Set(facesKey, s.facesNow())
+		// An agent that goes on as another session has its packs on there (store.MoveAgent).
+		s.packsChanged()
 	})
 }
 

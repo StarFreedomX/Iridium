@@ -53,13 +53,13 @@ func pairBoth(t *testing.T, a, b *live) (rm *sessions.Remote, node string) {
 		if bOk && b.s.linkc.Online(bToA) && aOk && a.s.linkc.Online(aToB) && a.s.far.Remote(b.s.self).Online() {
 			// Grant each peer's primary web login admin[bash] (matching v2 Link confirmation)
 			// while keeping the wildcard <peer>/* at user (All) tier.
-			grant := store.Access{Admin: true, Bash: true, All: true}
+			grant := store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}
 			grantPeer := func(provider, peer *live) {
 				lid, ok := provider.s.links.Of(peer.s.self)
 				if !ok {
 					return
 				}
-				if err := provider.s.st.ChangeAccess("link:"+lid, peer.s.self+"/*", "", &store.Access{All: true}); err != nil {
+				if err := provider.s.st.ChangeAccess("link:"+lid, peer.s.self+"/*", "", &store.Access{All: true, Harness: []string{"*"}}); err != nil {
 					t.Fatal(err)
 				}
 				for _, login := range []string{gate.HostID, peer.s.meID()} {

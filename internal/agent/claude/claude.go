@@ -69,7 +69,7 @@ type Driver struct {
 	// resulted: a result came since the last message started: the next to start runs on its own
 	// (Taken.Runs), not taken in between two tool calls.
 	resulted bool
-	base     *agent.Usage // totals before the first turn or at the last result
+	base     *agent.Usage // totals before the first turn, or as last told (result, response)
 	model    string
 	session  string
 	caps     map[string]bool
@@ -686,9 +686,13 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 func (d *Driver) response(r ctlResponse) {
 	// The first get_usage before a turn includes any history carried by --resume.
 	// Read it in log order, even on replay when its request belonged to another
-	// daemon. A quota read during a turn already includes part of that turn.
-	if d.base == nil && d.state == agent.Idle && bytes.Contains(r.raw(), []byte(`"model_usage"`)) {
+	// daemon. A quota read during a turn already includes part of that turn: with the totals
+	// before it known, that part is told, and the turn's result tells the rest.
+	if (d.base != nil || d.state == agent.Idle) && bytes.Contains(r.raw(), []byte(`"model_usage"`)) {
 		if u, err := parseUsage(r.raw()); err == nil && u.Models != nil {
+			if d.base != nil && len(u.Since(d.base)) > 0 {
+				d.EmitLocked(agent.TurnUsage{Context: d.context, Before: d.base, Total: u, Part: true})
+			}
 			d.base = u
 		}
 	}

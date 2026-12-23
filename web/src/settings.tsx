@@ -125,7 +125,7 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
       )}
     </div>
   );
-  const card = { face: <Avatar src={me.avatar} name={me.name} size={56} pattern={me.id} />, name: me.name, more, keys: [] };
+  const card = { who: me.id, face: <Avatar src={me.avatar} name={me.name} size={56} pattern={me.id} />, name: me.name, more, keys: [] };
   return (
     // The scroller inside a box as tall as the dialog: the dialog is as tall as what it holds
     // (app.tsx useFit).

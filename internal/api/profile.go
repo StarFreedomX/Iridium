@@ -50,6 +50,9 @@ type ProfilePatch struct {
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`
 	Color   *Color  `json:"color,omitempty"`
+	// Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
+	// or an agent's alone.
+	Packs *[]string `json:"packs,omitempty"`
 }
 
 // ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.
@@ -122,6 +125,7 @@ const FavoritesNameMax = 40
 // before the last hit's Key.
 type Recall struct {
 	Q      string `json:"q"`
+	By     string `json:"by,omitempty"`
 	All    bool   `json:"all,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
 	Before int64  `json:"before,omitempty"`

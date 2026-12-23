@@ -36,27 +36,31 @@ function drew(now) {
 // Its few styles go with it, so the gate pages, the starting page and the app have the same.
 const CSS = `
 .ir-planet { position: absolute; display: block; pointer-events: none; user-select: none; -webkit-user-select: none; transition: opacity .28s ease; }
-.ir-planets { display: flex; align-items: center; }
-.ir-planets button { display: grid; place-items: center; width: 24px; height: 30px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; outline: none; opacity: .6; transition: width .32s cubic-bezier(.3, 1.2, .5, 1), opacity .18s; }
+.ir-planets { --row: 24px; --more: 10px; display: flex; align-items: center; touch-action: none; }
+.ir-planets button { display: grid; place-items: center; --k: 0; flex: none; width: calc(var(--row) + var(--more) * var(--k)); height: 30px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; outline: none; opacity: calc(.6 + .4 * var(--k)); transition: width .32s cubic-bezier(.3, 1.2, .5, 1), opacity .18s; }
 .ir-planets button:hover { opacity: 1; }
-.ir-planets button[aria-pressed=true] { opacity: 1; width: 34px; }
-.ir-planets button[aria-pressed=true] > i { transform: scale(var(--big)); }
+.ir-planets button[aria-pressed=true] { --k: 1; }
+.ir-planets button > i { transform: scale(calc(1 + (var(--big) - 1) * var(--k))); }
+/* Under a hand each is as large as it is near to it, at once. */
+.ir-planets.drawn button { opacity: calc(.6 + .4 * var(--k)); cursor: grabbing; }
+.ir-planets.drawn button, .ir-planets.drawn button > i { transition: none; }
 .ir-planets button:focus-visible { box-shadow: 0 0 0 2px color-mix(in oklch, currentColor 35%, transparent); }
 .ir-planets i { position: relative; display: block; border-radius: 50%; }
 .ir-planets button > i { transition: transform .32s cubic-bezier(.3, 1.5, .5, 1); }
 @media (prefers-reduced-motion: reduce) { .ir-planets button, .ir-planets button > i { transition: none; } }
 .ir-planets i > i { position: absolute; left: -28%; right: -28%; top: 32%; height: 36%; border: 1.3px solid; transform: rotate(-20deg); }
 .ir-wait { display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; }
-.ir-wait > i { display: block; width: calc(11px * var(--size)); height: calc(11px * var(--size)); border-radius: 32%; background: linear-gradient(135deg, var(--light), currentColor); animation: ir-wait 1.9s linear infinite; }
+.ir-wait > i { display: block; width: calc(11px * var(--size)); height: calc(11px * var(--size)); border-radius: 32%; background: linear-gradient(135deg, var(--light), currentColor); opacity: .32; animation: 1.9s ease-in-out infinite; animation-name: ir-wait, ir-wait-turn; }
 @keyframes ir-wait {
-  0%, 62%, 100% { transform: none; opacity: .32; animation-timing-function: cubic-bezier(.35, 0, .3, 1); }
-  20% { transform: translateY(-13px) rotate(100deg) scale(1.28); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .4, 1); }
-  44% { transform: translateY(2.5px) rotate(180deg) scale(.96); opacity: .6; animation-timing-function: ease-out; }
-  61.99% { transform: rotate(180deg); opacity: .32; animation-timing-function: step-end; }
+  0%, 64%, 100% { translate: 0 0; scale: 1; opacity: .32; }
+  21% { translate: 0 -13px; scale: 1.28; opacity: 1; }
+  46% { translate: 0 2px; scale: .97; opacity: .5; }
 }
+/* Once right round, its light where it was: nothing to set back as it lies again. */
+@keyframes ir-wait-turn { 0% { rotate: 0deg; } 50%, 100% { rotate: 360deg; } }
 @media (prefers-reduced-motion: reduce) { .ir-wait > i { animation-name: ir-wait-still; } @keyframes ir-wait-still { 0%, 62%, 100% { opacity: .32; } 20% { opacity: 1; } } }
-@media (max-width: 600px) { .ir-planets button { width: 22px; height: 36px; } .ir-planets button[aria-pressed=true] { width: 32px; } }
-@media (pointer: coarse) and (min-width: 601px) { .ir-planets button { width: 30px; height: 40px; } .ir-planets button[aria-pressed=true] { width: 38px; } }`;
+@media (max-width: 600px) { .ir-planets { --row: 22px; } .ir-planets button { height: 44px; } }
+@media (pointer: coarse) and (min-width: 601px) { .ir-planets { --row: 30px; --more: 8px; } .ir-planets button { height: 44px; } }`;
 function style() {
   if (document.adoptedStyleSheets.some((s) => s.irPlanet)) return;
   const s = new CSSStyleSheet();
@@ -401,6 +405,16 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
       ground();
       subs.forEach((f) => f());
     },
+    /** The dots under a hand: how far along the eight it is (1.4: Venus going, Earth coming), back as well as on;
+     *  let go, the one it stops at and how many a second it was going by. */
+    scrub(at) { tell({ scrub: { at } }); },
+    settle(to, v) {
+      tell({ settle: { to, v } });
+      if (PLANETS[to] === name) return;
+      name = keep(PLANETS[to]);
+      ground();
+      subs.forEach((f) => f());
+    },
     onName(f) { return subs.add(f), () => subs.delete(f); },
     layout() { fit(); },
     /** Stands still while something covers it. */
@@ -451,9 +465,11 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
   };
 }
 
-/** The eight dots, the one it is the largest (kumo, 2026-12-22: no frame round it); pressed, the planet changes. */
+/** The eight dots, the one it is the largest (kumo, 2026-12-22: no frame round it); pressed, the planet changes;
+ *  drawn along, by a finger or the mouse, the planets go by with the hand, and the nearest stays (kumo, 2026-12-23). */
 export function dots(host, planet, zh) {
-  const names = NAMES[zh ? "zh" : "en"];
+  const names = NAMES[zh ? "zh" : "en"], last = PLANETS.length - 1;
+  let held = null, moved = false;
   host.classList.add("ir-planets");
   host.setAttribute("role", "group");
   host.setAttribute("aria-label", zh ? "星球" : "Planet");
@@ -466,13 +482,61 @@ export function dots(host, planet, zh) {
     d.style.setProperty("--big", String(Math.max(1.3, 22 / s)));
     if (n === "saturn") d.append(document.createElement("i")), (d.firstChild.style.borderColor = z);
     b.append(d);
-    b.addEventListener("click", () => planet.set(n));
+    b.addEventListener("click", (e) => (moved && e.detail) || planet.set(n));
     return b;
   });
   const draw = () => keys.forEach((b, i) => b.setAttribute("aria-pressed", String(PLANETS[i] === planet.name)));
   host.replaceChildren(...keys);
   draw();
-  return planet.onName(draw);
+  // The largest's middle is where the hand is: all but one are `row` wide, and what is more goes over with it.
+  const where = (x) => {
+    const at = (x - held.left - held.big / 2) / held.row, past = at < 0 ? at : Math.max(0, at - last);
+    return at - past + 0.35 * Math.tanh(past);
+  };
+  const down = (e) => {
+    if (held || (e.pointerType === "mouse" && e.button !== 0)) return;
+    moved = false;
+    // Their widths as they are at rest: pressed while they still go over, they are in between.
+    const b = host.getBoundingClientRect(), s = getComputedStyle(host), [row, more] = ["--row", "--more"].map((k) => parseFloat(s.getPropertyValue(k))), k = b.width / (row * keys.length + more);
+    held = { id: e.pointerId, x: e.clientX, left: b.left, row: row * k, big: (row + more) * k, trail: [] };
+  };
+  const over = (e) => {
+    if (e.pointerId !== held?.id) return;
+    if (!moved) {
+      if (Math.abs(e.clientX - held.x) < 4) return;
+      moved = true;
+      host.classList.add("drawn");
+      try { host.setPointerCapture(e.pointerId); } catch { /* gone already */ }
+    }
+    const at = where(e.clientX);
+    held.trail.push({ t: e.timeStamp, at });
+    if (held.trail.length > 24) held.trail.shift();
+    keys.forEach((b, i) => b.style.setProperty("--k", String(Math.max(0, 1 - Math.abs(Math.max(0, Math.min(last, at)) - i)))));
+    planet.scrub(at);
+  };
+  const up = (e) => {
+    if (e.pointerId !== held?.id) return;
+    const { trail } = held;
+    held = null;
+    if (!moved) return;
+    const near = trail.filter((k) => e.timeStamp - k.t < 90), end = trail.at(-1), v = near.length > 1 ? (end.at - near[0].at) / (Math.max(12, end.t - near[0].t) / 1000) : 0;
+    host.classList.remove("drawn");
+    for (const b of keys) b.style.removeProperty("--k");
+    planet.settle(Math.max(0, Math.min(last, Math.round(end.at + Math.max(-0.6, Math.min(0.6, v * 0.12))))), v);
+  };
+  // A finger on them draws them, never the page.
+  const touch = (e) => { if (held && e.cancelable) (e.preventDefault(), e.stopPropagation()); };
+  // The pointer taken away by the system. A dot's own, a finger's first, goes as the row takes it: not that.
+  const lost = (e) => { if (e.target === host) up(e); };
+  const hears = { pointerdown: down, pointermove: over, pointerup: up, pointercancel: up, lostpointercapture: lost, touchmove: touch };
+  for (const [k, f] of Object.entries(hears)) host.addEventListener(k, f, { passive: false });
+  const off = planet.onName(draw);
+  return () => {
+    off();
+    for (const [k, f] of Object.entries(hears)) host.removeEventListener(k, f);
+    // Taken away under the hand: the wheel is not left where it was drawn to.
+    if (held && moved) up({ pointerId: held.id, timeStamp: Infinity });
+  };
 }
 
 /** What is waited for, in no words (kumo, 2026-12-23): a row of the planet's tiles a wave runs along, each turning

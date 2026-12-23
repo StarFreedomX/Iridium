@@ -74,8 +74,14 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string `json:"users,omitempty"`
-	ManagedLogins bool     `json:"managedLogins,omitempty"`
+	Users []string `json:"users,omitempty"`
+	// Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+	// own ID each said (internal/machineid); "" none, or several say so.
+	Node string `json:"node,omitempty"`
+	// InOnly: an Iridium linked from its side alone: nothing is asked of it from
+	// here, so its settings cannot be shown.
+	InOnly        bool `json:"inOnly,omitempty"`
+	ManagedLogins bool `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
 	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
@@ -120,8 +126,9 @@ type SetOwner struct {
 // Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
 //
 // On the host and a Link (docs/access.md "成员"), a row also says the Harness it uses (Harness: kinds,
-// or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
-// may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
+// or "*" every kind; nil in a write keeps what the row has, a new row every kind, a Link's none)
+// and whether it may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash with it;
+// at the host, given with no Harness and no groups said, every group too.
 type MachineGrant struct {
 	Admin bool `json:"admin,omitempty"`
 	Bash  bool `json:"bash,omitempty"`
@@ -539,7 +546,8 @@ const (
 	// (Need.ComputerNode): its owner alone sees and answers whether that one may say so.
 	NeedComputerNode NeedKind = "computer_node"
 	// NeedConnect: the desktop app of one with no login here applies for one, or to share its
-	// computer (Need.Connect; docs/app.md "申请连接"). It waits till it is answered or taken back.
+	// computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
+	// "申请账号"). It waits till it is answered or taken back.
 	NeedConnect NeedKind = "connect"
 )
 
@@ -606,12 +614,16 @@ type Need struct {
 
 // ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
 // here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
-// node ID, where it is shared.
+// node ID, where it is shared. Page: made on a login page here, which says no computer: Browser it
+// is ("Android · Chrome"), Place its country ("JP"), each if known.
 type ConnectAsk struct {
 	Way      string `json:"way"`
 	Computer string `json:"computer"`
 	OS       string `json:"os,omitempty"`
 	Node     string `json:"node,omitempty"`
+	Page     bool   `json:"page,omitempty"`
+	Browser  string `json:"browser,omitempty"`
+	Place    string `json:"place,omitempty"`
 }
 
 // ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of

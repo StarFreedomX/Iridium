@@ -121,7 +121,7 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
   probe.hidden = true;
   probe.dataset.tintSurface = "";
   const offWave = waveTint(probe);
-  for (const c of ["--wave-a", "--wave-b", "--paper"]) probe.appendChild(document.createElement("i")).style.color = `var(${c})`;
+  for (const c of ["--wave-a", "--wave-b", "--ground,var(--paper)"]) probe.appendChild(document.createElement("i")).style.color = `var(${c})`;
   host.append(probe);
   const root = document.documentElement, night = matchMedia("(prefers-color-scheme: dark)"), quiet = matchMedia("(prefers-reduced-motion: reduce)");
   let inks = "", turning: ReturnType<typeof setInterval> | undefined;
@@ -147,6 +147,9 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
   const offTint = onTint(() => requestAnimationFrame(seen));
   const mo = new MutationObserver(ink);
   mo.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-tint"] });
+  // The pane's own ground, a pack's (packs.tsx useGround).
+  const pane = host.closest("main");
+  if (pane) mo.observe(pane, { attributes: true, attributeFilter: ["style", "class"] });
   (calm(), seen());
 
   // --- the hand ---

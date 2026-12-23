@@ -113,6 +113,7 @@ import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
+import type { PackImport, PackList } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
 import type { NewScript, Script, ScriptPatch, ScriptRun } from "./types.gen";
 import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubList, GitHubPull, SetGitHub } from "./types.gen";
@@ -577,6 +578,13 @@ function makeApi(node: string) {
   channelProfile: (id: string) => get<Card>(`/v1/internal/channels/${enc(id)}/profile`),
   patchChannel: (id: string, p: ChannelPatch) => write<Card>("PATCH", `/v1/internal/channels/${enc(id)}`, p),
   self: () => get<Self>("/v1/internal/self"),
+  // --- appearance packs (docs/packs.md); the packs and who has which on are the carried "packs" ---
+  packs: () => get<PackList>("/v1/internal/packs"),
+  importPack: (id: string, zip: Blob) => write<PackImport>("PUT", "/v1/internal/packs/" + enc(id), zip),
+  deletePack: (id: string) => write<{ ok: boolean }>("DELETE", "/v1/internal/packs/" + enc(id)),
+  showPacks: () => write<{ ok: boolean }>("POST", "/v1/internal/packs/folder"),
+  /** One's own packs, the topmost first. */
+  wearPacks: (packs: string[]) => write<object>("PATCH", "/v1/internal/self", { packs } satisfies ProfilePatch),
   /** The channels this login favoured, in its order; put: the whole list. */
   favorites: () => get<Favorites>("/v1/internal/favorites"),
   putFavorites: (channels: string[]) => write<Favorites>("PUT", "/v1/internal/favorites", { channels }),

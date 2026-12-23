@@ -189,6 +189,7 @@ export function AccessMenu({
   tiers = true,
   bind,
   use,
+  dropOnly,
 }: {
   value?: MachineGrant;
   onPick: (g: MachineGrant) => void;
@@ -206,6 +207,8 @@ export function AccessMenu({
   /** A computer's or a credential's roster (docs/access.md): 使用, or 管理 its roster too; its
    *  wildcard row, 使用 alone. */
   use?: UseRoster;
+  /** A row that may only be taken off: another node's everyone, which is no longer given. */
+  dropOnly?: boolean;
 }) {
   const me = useMe().data;
   const list = useList() ?? [];
@@ -299,7 +302,7 @@ export function AccessMenu({
         </div>
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
-        {tiers && use && useTiers(wildcard, use, isMaster(me)).map((opt) => {
+        {tiers && use && !dropOnly && useTiers(wildcard, use, isMaster(me)).map((opt) => {
           const selected = granted && !!value?.admin === opt.admin && (opt.admin || !!value?.icu === opt.icu);
           return (
             <button
@@ -474,12 +477,14 @@ export function AccessPopover({
   tiers,
   bind,
   use,
+  dropOnly,
   children,
 }: {
   machine: string;
   who: string;
   tiers?: boolean;
   use?: UseRoster;
+  dropOnly?: boolean;
   bind?: BindTo;
   value?: MachineGrant;
   wildcard?: boolean;
@@ -522,6 +527,7 @@ export function AccessPopover({
               {...(tiers !== undefined ? { tiers } : {})}
               {...(bind ? { bind } : {})}
               {...(use ? { use } : {})}
+              {...(dropOnly ? { dropOnly } : {})}
             />
           )}
         </div>

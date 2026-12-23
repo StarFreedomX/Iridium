@@ -20,6 +20,8 @@ import { reactionLine } from "./react";
 import { nickBy, Nicks, NickWords, SeqRefs } from "./channel/nick";
 import { InQuote } from "./inquote";
 import { Face as ChannelFace } from "./channel/face";
+import { PackBubble } from "../packs";
+import { agentID } from "../who";
 import { CARD_POP } from "./channel/profilecard";
 import { Popover } from "@base-ui/react/popover";
 import { api } from "../api/client";
@@ -224,6 +226,9 @@ const BADGE = 12;
 const DEVICES: Record<Exclude<You["device"], "none">, [LucideIcon, Parameters<typeof t>[0]]> = { computer: [Monitor, "device.computer"], laptop: [Laptop, "device.laptop"], phone: [Smartphone, "device.phone"] };
 /** A sender's device mark and its name; none for a terminal that shows none. */
 const deviceOf = (who: You) => (who.device === "none" ? undefined : (DEVICES[who.device] ?? DEVICES.computer));
+
+/** Whose packs a sender's bubble is drawn with (packs.tsx): a person's ID, an agent's. */
+const wearer = (who: You | From) => (who.kind === "letter" && who.session ? agentID({ session: who.session }) : who.pattern);
 
 /** A sender's face: a terminal's avatar with its device on the corner (a relay of Iridium's: its
  *  mark alone); a session's agent logo alone, no disc, no badge (the user, 2026-11-06); a plugin's
@@ -458,6 +463,7 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
           {going && <SendState state={going} />}
           {withdraw && <WithdrawKey {...withdraw} />}
           <span data-bubble-bg className={cn("absolute inset-0 rounded-xl bg-fill", left ? "rounded-tl-sm" : "rounded-tr-sm", failed && "shadow-[inset_0_0_0_1px_var(--err)]")} aria-hidden />
+          {!failed && <PackBubble who={wearer(who)} left={left} still={!!going || !!withdraw?.on} className={cn("rounded-xl", left ? "rounded-tl-sm" : "rounded-tr-sm")} />}
           {quote && <span data-nopick className="relative mb-1 block">{quote}</span>}
           {text && (
             <span data-choice-body={choice ? "" : undefined} className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -543,9 +549,10 @@ export function Letter({ src, text, time, n, onJump, words, quote, choice, card,
       {(far || !(text || !files)) && quote}
       {far && flow && <div className="max-w-full min-w-0 self-stretch">{flow}</div>}
       {!far && (text || !files) && (
-        <div className="max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
-          {quote && <span data-nopick className="mb-1 block">{quote}</span>}
-          <p data-choice-body={choice ? "" : undefined} className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <div className="relative max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
+          <PackBubble who={wearer(src)} left className="rounded-xl rounded-tl-sm" />
+          {quote && <span data-nopick className="relative mb-1 block">{quote}</span>}
+          <p data-choice-body={choice ? "" : undefined} className="chat-body-text relative m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {words ?? <Worded text={text} />}
           </p>
         </div>
@@ -1076,7 +1083,7 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
           {ever && (
             <div className="mt-0.5 ml-1.75 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
               <div className="relative min-w-0">
-                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-[linear-gradient(to_bottom,var(--paper),transparent)] transition-opacity duration-(--dur-1)", edges.top ? "opacity-100" : "opacity-0")} />
+                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-[linear-gradient(to_bottom,var(--ground,var(--paper)),transparent)] transition-opacity duration-(--dur-1)", edges.top ? "opacity-100" : "opacity-0")} />
                 <div ref={listRef} onScroll={(e) => syncEdges(e.currentTarget)} className="steps-scroll flex max-h-[min(48dvh,calc(380px*var(--s)))] min-w-0 flex-col overflow-y-auto pr-1">
                   {steps.map((s, index) => {
                     if (s.kind === "tool" && toldOf(s)) return <Dispatch key={s.at} call={s as Tool} session={session} />;
@@ -1103,7 +1110,7 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
                     );
                   })}
                 </div>
-                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10 h-5 bg-[linear-gradient(to_top,var(--paper),transparent)] transition-opacity duration-(--dur-1)", edges.bottom ? "opacity-100" : "opacity-0")} />
+                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10 h-5 bg-[linear-gradient(to_top,var(--ground,var(--paper)),transparent)] transition-opacity duration-(--dur-1)", edges.bottom ? "opacity-100" : "opacity-0")} />
               </div>
             </div>
           )}

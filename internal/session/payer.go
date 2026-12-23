@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -357,7 +358,16 @@ func (m *Manager) whenWired(f func()) {
 	f()
 }
 
-// recordUsage writes the turn's usage rows, one per model: its share of the session's running
+// endUsage: the turn whose use was counted as it went ended, or its process did.
+func (h *Hosted) endUsage() {
+	h.m.whenWired(func() {
+		if err := h.m.o.Store.EndTurnUsage(h.id); err != nil {
+			h.logf("usage: %v", err)
+		}
+	})
+}
+
+// recordUsage counts what the turn used (e: all of it, or a part), a row per model: its share of the session's running
 // totals where the totals before it are known, else the result's tokens, without a cost. from,
 // login: whose the turn is (turnBegunLocked); input: the one that began it, for the channel it
 // is for (Options.For).
@@ -406,6 +416,9 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, from, login, model, input string
 		rows = append(rows, row{model, e.Tokens, e.CostUSD})
 	}
 	if len(rows) == 0 {
+		if !e.Part {
+			h.endUsage()
+		}
 		h.publish()
 		return
 	}
@@ -415,9 +428,10 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, from, login, model, input string
 		if h.m.o.For != nil {
 			channel = h.m.o.For(h.id, input)
 		}
+		at := time.Now().UnixMilli()
 		for _, r := range rows {
 			t := r.tokens
-			err := h.m.o.Store.AddUsage(store.Usage{Terminal: who, Via: via, Session: h.id, Machine: h.meta.Machine, Channel: channel, Agent: string(h.meta.Agent), Model: r.model, Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite, CostUSD: r.cost})
+			err := h.m.o.Store.AddTurnUsage(store.Usage{At: at, Terminal: who, Via: via, Session: h.id, Machine: h.meta.Machine, Channel: channel, Agent: string(h.meta.Agent), Model: r.model, Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite, CostUSD: r.cost})
 			if err != nil {
 				h.logf("usage: %v", err)
 				continue
@@ -427,6 +441,11 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, from, login, model, input string
 			h.tokens.CacheRead += int64(t.CacheRead)
 			h.tokens.CacheWrite += int64(t.CacheWrite)
 			h.mu.Unlock()
+		}
+		if !e.Part {
+			if err := h.m.o.Store.EndTurnUsage(h.id); err != nil {
+				h.logf("usage: %v", err)
+			}
 		}
 		h.publish()
 	})

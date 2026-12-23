@@ -6,15 +6,15 @@
 package ledger
 
 // Session is a session's ledger: the system-prompt hash its process started with (BaseSystem),
-// the <update> digest hash currently live in its uncompacted context (ToldUpdate), the persona
+// that of the instructions told it since, still in its context (ToldUpdate), the persona
 // hash in its system prompt (BasePersona), what it was last told of itself, and how often it was
 // asked for a name and a colour.
 type Session struct {
 	Dir string `json:"cwd,omitempty"`
 	// BaseSystem is the hash of the instruction sections in the session's process system prompt
 	// (refreshed on non-KeepsPrompt restarts; pinned for KeepsPrompt drivers).
-	// ToldUpdate is the hash of the <update> digest live in the uncompacted context (cleared on
-	// compaction so the next turn re-injects <update>).
+	// ToldUpdate is the hash of the instructions an <update> gave it since, in place of those; ""
+	// none, or a compaction took them.
 	// BasePersona is the persona hash in the process system prompt, so KeepsPrompt sessions whose
 	// role changed later get <role> re-injected after compaction.
 	BaseSystem  string `json:"baseSystem,omitempty"`

@@ -17,6 +17,33 @@ type Unit struct {
 	StopPost []string
 	// How long a stop may take before everything left in the unit is killed.
 	StopTimeout time.Duration
+	// Work is what it runs, where that is work people start and not Iridium's own (the tunnel).
+	Work Work
+}
+
+// Work is the kind of work a unit runs. Under systemd all of it runs in one slice (WorkSlice)
+// that leaves the machine a reserve (package reserve), and where memory runs out an agent's
+// processes are killed before a service's, a service's before the daemon and the tunnel.
+type Work int
+
+const (
+	WorkNone    Work = iota // Iridium's own: outside the slice
+	WorkAgent               // an agent, a command line, a probe
+	WorkService             // a managed process (package prochost)
+)
+
+// Limits are the most all work together may use, 0 for no limit; or a machine's size.
+type Limits struct {
+	Memory int64 // bytes
+	CPU    int   // cores
+}
+
+// Limiter is a Launcher that holds all work together to Limits.
+type Limiter interface {
+	// Limit sets l for what runs now and what starts later.
+	Limit(ctx context.Context, l Limits) error
+	// Machine is the machine's size, 0 for what work here cannot be limited in.
+	Machine() Limits
 }
 
 // State is what the platform knows of a unit. Exists is false once it is gone.

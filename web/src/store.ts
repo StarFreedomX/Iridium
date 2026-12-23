@@ -1,6 +1,6 @@
 // The carried states (docs/api.md "事件流"): each the whole of a small thing, by key, as the event
 // stream last brought it, and what else the page keeps live in memory (the stream's own state, the
-// round trip). Components read them with useCarried; nothing is a patch.
+// round trip). Components read them with useCarried; each is held whole.
 import { replaceEqualDeep } from "@tanstack/react-query";
 import { useRef, useSyncExternalStore } from "react";
 import { carriedAt, useServer } from "./at";
@@ -100,8 +100,8 @@ function alike(a: unknown, b: unknown): boolean {
   return true;
 }
 
-/** A list arrives whole even if only one session changed. Match by id, so rows that
- *  only moved keep their references and their subscribers do not redraw. */
+/** The list as it is now, each row that is as it was the object it was: matched by id, so rows
+ *  that only moved keep their references and their subscribers do not redraw. */
 export function sharedRows(next: Session[]): Session[] {
   const was = listedByID();
   if (!was) return next;

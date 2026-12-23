@@ -122,6 +122,16 @@ func (s *Service) EmbedWith(session, text string, link func(path string) (api.Fi
 	return out, failed
 }
 
+// ShowsPath: text shows a file by its path, outside code.
+func ShowsPath(text string) bool {
+	found := false
+	embeds(text, func(string, bool) string {
+		found = true
+		return ""
+	})
+	return found
+}
+
 // EmbeddedText is text of session's record with the paths Embed linked as their links.
 func (s *Service) EmbeddedText(session, text string) string {
 	return embeds(text, func(path string, _ bool) string { return s.embedded(session, path) })

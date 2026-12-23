@@ -19,9 +19,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
-// 申请连接 (docs/app.md "申请连接"): what a desktop app with no login here applies for
-// (webapp/ask.go), kept in the store till a person here answers it and the app has received what
-// it asked for, or takes it back. One waiting is a connect need.
+// 申请连接 (docs/app.md "申请连接"), 申请账号 (docs/web.md): what a desktop app or a login page with
+// no login here applies for (webapp/ask.go), kept in the store till a person here answers it and
+// the applicant has received what it asked for, or takes it back. One waiting is a connect need.
 
 const (
 	connectPrefix = "connect-ask:"
@@ -34,11 +34,12 @@ const (
 // TOKEN made anew for each poll.
 type connectAsk struct {
 	webapp.Ask
-	Computer string `json:"computer"`
-	Client   string `json:"client"`
-	Verifier []byte `json:"verifier"`
-	Code     string `json:"code"`
-	At       int64  `json:"at"`
+	Computer string         `json:"computer"`
+	Page     webapp.AskPage `json:"page,omitzero"`
+	Client   string         `json:"client"`
+	Verifier []byte         `json:"verifier"`
+	Code     string         `json:"code"`
+	At       int64          `json:"at"`
 
 	State  string           `json:"state"`
 	Ended  int64            `json:"ended,omitempty"`
@@ -137,7 +138,7 @@ func (x *connects) Ask(a webapp.Ask) (string, string, error) {
 		return "", "", webapp.ErrTooManyAsks
 	}
 	id := gate.NewID(10)
-	k := connectAsk{Ask: a, Computer: a.Computer, Client: a.Client, Verifier: a.Verifier, Code: pairCode(), At: now.UnixMilli(), State: "pending"}
+	k := connectAsk{Ask: a, Computer: a.Computer, Page: a.Page, Client: a.Client, Verifier: a.Verifier, Code: pairCode(), At: now.UnixMilli(), State: "pending"}
 	if err := x.keep(id, k); err != nil {
 		return "", "", err
 	}
@@ -160,7 +161,7 @@ func (x *connects) Asked(id string, sum []byte) (webapp.AskState, bool) {
 	if !ok {
 		return webapp.AskState{}, false
 	}
-	st := webapp.AskState{State: a.State, Login: a.Login, Member: a.Member, By: a.By}
+	st := webapp.AskState{State: a.State, Login: a.Login, Member: a.Member, By: a.By, Page: a.Page.On}
 	if a.Login != "" {
 		st.Who = x.s.personID(a.Login)
 	}
@@ -207,7 +208,7 @@ func (s *Server) connectNeeds() []api.Need {
 
 func connectNeedOf(id string, a connectAsk) api.Need {
 	return api.Need{ID: connectNeed + id, Kind: api.NeedConnect, Name: a.Name, Asker: a.Name, Code: a.Code, CreatedAt: a.At,
-		Connect: &api.ConnectAsk{Way: a.Way, Computer: a.Computer, OS: a.OS, Node: a.Node}}
+		Connect: &api.ConnectAsk{Way: a.Way, Computer: a.Computer, OS: a.OS, Node: a.Node, Page: a.Page.On, Browser: a.Page.Browser, Place: a.Page.Place}}
 }
 
 func (s *Server) answerConnect(w http.ResponseWriter, r *http.Request, c caller, need string, ans api.NeedAnswer) {
@@ -225,10 +226,7 @@ func (s *Server) answerConnect(w http.ResponseWriter, r *http.Request, c caller,
 	}
 	st := api.NeedState{ID: need, Kind: api.NeedConnect, Name: a.Name, State: "denied"}
 	if ans.Allow {
-		row := store.Access{Harness: []string{}}
-		if ans.Member {
-			row = store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}
-		}
+		row := store.Access{Admin: ans.Member, Bash: ans.Member, Harness: []string{}}
 		slot, err := s.slotOf(c, row, nil)
 		if err != nil {
 			s.error(w, r, err)

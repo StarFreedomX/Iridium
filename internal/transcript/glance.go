@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 )
@@ -165,17 +164,13 @@ func stopped(content json.RawMessage) bool {
 	return blocks[0].Type == "text" && interrupted.MatchString(blocks[0].Text)
 }
 
-// Said is a LastSaid of text: on one line, Markdown's marks for headings, bold, code and links
-// taken off, cut to LastLen.
+// Said is a LastSaid of text: on one line (Line), cut to LastLen.
 func Said(user bool, text, from string, at int64) *api.LastSaid {
-	text = heading.ReplaceAllString(FilesAsWords(WithoutNameLines(text)), "")
-	text = strings.NewReplacer("**", "", "`", "").Replace(text)
-	text = link.ReplaceAllString(text, "$1")
 	role := "assistant"
 	if user {
 		role = "user"
 	}
-	return &api.LastSaid{Role: role, Text: cut(oneLine(text), LastLen), From: from, At: at}
+	return &api.LastSaid{Role: role, Text: cut(Line(WithoutNameLines(text)), LastLen), From: from, At: at}
 }
 
 // Lines calls f with each line of r, without its newline, until f says stop. Lines longer than

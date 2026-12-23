@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -207,8 +208,16 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(64 << 20)
 	// Revive: once for each Iridium linked, the first time it connects past 0.2.107 (upgrade.go).
-	if machine := r.Header.Get(revive.MachineHeader); machine != "" && s.st.Kept(reviveDone(c.App)) == "" {
-		go s.reviveAt(c.App, machine)
+	if machine := r.Header.Get(revive.MachineHeader); machine != "" && len(machine) <= 128 {
+		if s.st.Kept(reviveDone(c.App)) == "" {
+			go s.reviveAt(c.App, machine)
+		}
+		if s.st.Kept(machineOf+c.App) != machine {
+			if err := s.st.Keep(machineOf+c.App, machine); err != nil {
+				s.logf("server: the machine of app %s: %v", c.App, err)
+			}
+			s.terminalsChanged()
+		}
 	}
 	// A failure logged once, till it is another (one refused as of another version dials again
 	// and again: link's driveSessions).
@@ -489,7 +498,27 @@ func (p linkPeer) AskFor(id, request string) string {
 // (reportsOn), told to B with its start.
 func (p linkPeer) Reports(id, turn string) string { return p.s.reportsOn(id, turn) }
 
-func (p linkPeer) Embed(id, text string) string { return p.s.embedSaid(id, text) }
+func (p linkPeer) Embed(id, text string) string { return p.s.embedSaid(id, p.l.ID, text) }
+
+// EmbedSaid links the files of words of session id's record alone: a peer names no file of this
+// computer the agent has not shown itself.
+func (p linkPeer) EmbedSaid(_ context.Context, id, text string) (string, error) {
+	if !p.Drives(id) {
+		return "", session.ErrNotFound
+	}
+	last, err := p.s.ss.Messages(id, -1, -1, api.RecordView{})
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(last.Blocks, func(b api.Block) bool { return b.Kind == api.BlockKindAssistant && b.Text == text }) {
+		return text, nil
+	}
+	// One not linked before (nobody knew whose turn it was) is no answer now.
+	if last, ok := p.s.embeds.Load(id); ok && files.ShowsPath(last.(embedded).out) {
+		p.s.embeds.CompareAndDelete(id, last)
+	}
+	return p.Embed(id, text), nil
+}
 
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }

@@ -4,7 +4,7 @@
 // secret goes to this panel alone, in a card where this one was (secret.tsx); the agent only learns how it went.
 // A credential's (plan "凭据"): secret-set has a password box, whose value goes to the daemon and
 // nowhere else; secret-use is allow, this session, or deny.
-import { Link2, LockKeyhole, ShieldQuestion } from "lucide-react";
+import { Laptop, Link2, LockKeyhole, ShieldQuestion, Smartphone } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { useQuery } from "./api/query";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useWhoList } from "./data";
+import { region } from "./devices";
 import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
 import { Choice } from "./choice";
 import { ComputerChip, linkAsks, MemberGrant, useOwnName } from "./linkgrant";
@@ -48,8 +49,8 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   return null;
 }
 
-/** One with no login here applies from the desktop app (docs/app.md "申请连接"): who, by which
- *  computer, for what, the code it shows; whether the login made is a Member. */
+/** One with no login here applies, from the desktop app (docs/app.md "申请连接") or the login page
+ *  (docs/web.md "申请账号"): who, by which computer or browser, for what, the code it shows; whether the login made is a Member. */
 function ConnectCard({ c }: { c: Need }) {
   const api = useApi();
   const qc = useQueryClient();
@@ -80,14 +81,20 @@ function ConnectCard({ c }: { c: Need }) {
           <Avatar name={name} size={44} pattern={c.id} />
         </div>
         <p className="m-0 flex justify-between gap-3 text-ink-3">
-          <span>{t(`connect.${a.way as "use" | "share" | "both"}`)}</span>
+          <span>{t(a.page ? "connect.page" : `connect.${a.way as "use" | "share" | "both"}`)}</span>
           <span className="shrink-0">
             {t("connect.code")} <b className="font-semibold text-ink tabular-nums">{c.code}</b>
           </span>
         </p>
         <p className="m-0 mt-2 flex items-center gap-2 text-ink-3">
-          <ComputerChip id={a.node || a.computer} name={a.computer} os={a.os} />
-          {systems[a.os ?? ""]}
+          {a.page ? (
+            <PageOf browser={a.browser} place={a.place} />
+          ) : (
+            <>
+              <ComputerChip id={a.node || a.computer} name={a.computer} os={a.os} />
+              {systems[a.os ?? ""]}
+            </>
+          )}
         </p>
         {a.way !== "share" && <MemberGrant name={name} on={member} onChange={setMember} className="mt-4 pt-3 text-md shadow-[inset_0_0.5px_0_var(--edge)]" />}
         <Choice
@@ -97,6 +104,18 @@ function ConnectCard({ c }: { c: Need }) {
         />
       </div>
     </CardFrame>
+  );
+}
+
+/** The browser an application came from, and its country. */
+function PageOf({ browser, place }: { browser?: string; place?: string }) {
+  const lang = useLang();
+  const I = /^(iPhone|iPad|Android)/.test(browser ?? "") ? Smartphone : Laptop;
+  return (
+    <>
+      <I size={15} aria-hidden className="shrink-0" />
+      {[browser || t("connect.browser"), place && region(place, lang)].filter(Boolean).join(" · ")}
+    </>
   );
 }
 

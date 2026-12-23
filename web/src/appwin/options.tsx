@@ -414,7 +414,7 @@ export const OPTIONS: Option[] = [
   choice("look", "外观主题", "theme", "theme", [["auto", "跟随系统"], ["light", "浅色"], ["dark", "深色"]], (v) => followTheme({ theme: v })),
   tint("强调色", "tint", "tint"),
   tint("侧栏底色", "railTint", "railtint", "rail"),
-  tint("头像框", "faceRim", "frame", "frame"),
+  tint("图标边框", "faceRim", "frame", "frame"),
   onComputer({
     page: "look",
     name: "缩放",

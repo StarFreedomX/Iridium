@@ -16,6 +16,9 @@ declare module "*/planet.js" {
     readonly name: Name;
     readonly ready: Promise<void>;
     set(name: Name): void;
+    /** The dots drawn along by a hand: how far along the eight (0 to 7); let go, the one it stops at, how many a second. */
+    scrub(at: number): void;
+    settle(to: number, v: number): void;
     onName(f: () => void): () => void;
     layout(): void;
     pause(on: boolean): void;
@@ -57,4 +60,5 @@ declare module "*/planet.js" {
 }
 declare module "*/planet-engine.js" {
   export const run: unknown;
+  export const planet: unknown;
 }

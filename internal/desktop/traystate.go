@@ -25,21 +25,26 @@ type trayRequest struct {
 	address, server string
 }
 
+// requestKinds is what each request with no words of its own asks.
+var requestKinds = map[api.NeedKind]string{
+	api.NeedLoginJoin:     "登录请求",
+	api.NeedComputerLeave: "断开此电脑",
+	api.NeedAppJoin:       "请求接入",
+	api.NeedConnect:       "申请接入",
+	api.NeedLinkConfirm:   "Link 申请",
+	api.NeedLinkBind:      "账号绑定",
+	api.NeedLinkAccess:    "权限申请",
+	api.NeedLinkOffer:     "开放连接请求",
+	api.NeedComputerNode:  "请求使用电脑",
+}
+
 // description combines the request kind with its summary for native notifications and tray cards.
 func (r trayRequest) description() string {
-	var kind string
-	switch r.Kind {
-	case api.NeedLoginJoin:
-		kind = say("登录请求")
-	case api.NeedComputerLeave:
-		kind = say("断开此电脑")
-	default:
-		return r.Summary
+	kind := requestKinds[r.Kind]
+	if kind == "" || r.Summary == "" {
+		return cmp.Or(r.Summary, say(kind))
 	}
-	if r.Summary == "" {
-		return kind
-	}
-	return kind + apart + r.Summary
+	return say(kind) + apart + r.Summary
 }
 
 func serverName(s Server) string {

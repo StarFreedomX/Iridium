@@ -4,6 +4,7 @@ import { chooseFun, setFun, useChoices, useFun } from "./fun";
 import { t } from "./i18n";
 import { tellFun } from "./irapp";
 import { Snow, useFrost, type FlowTiming } from "./frost";
+import { PackShelf } from "./packshelf";
 import { Block, Field } from "./rows";
 import { SEASONS, type Frost } from "./season";
 import { cn, SHELL, SHELL_LINE, Switch } from "./ui";
@@ -30,7 +31,7 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
 
   return (
     <div className="flex flex-col">
-      <Head name={t("me.fun")} />
+      <Head name={t("packs.title")} />
       <Block>
         <Field label={t("me.fun")}>
           <Switch on={on} onChange={(v) => (setFun(v), tellFun(v))} label={t("me.fun")} />
@@ -131,6 +132,7 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
           </Field>
         ))}
       </Block>
+      <PackShelf />
     </div>
   );
 }

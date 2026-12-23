@@ -34,6 +34,7 @@ import { onAppTheme, painted } from "./irapp";
 import { PageMenu } from "./pagemenu";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
 import { movesAhead, pageTurn, usePaced } from "./motion";
+import { MyScene, PackAccent, useGround } from "./packs";
 import { Pane } from "./pane";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
@@ -49,7 +50,7 @@ import { keepShut, settingsFold, shutKept } from "./sideshut";
 import { rowIn, setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
-import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
+import { buildTree, flat, flatRecent, guestTree, keptTree, FOLD_STEP, scratchKeys, withNodes, type Tree } from "./tree";
 import { useMineTree } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { useFavorites } from "./favorites";
@@ -310,9 +311,10 @@ export function App() {
   }, [full]);
   // The groups the Iridiums linked here share, after this one's (noderows.ts): none for a guest.
   const far = useNodeRows();
+  const lastTree = useRef<Tree>(undefined);
   const treeNow = useMemo(() => {
     const tree = buildTree(list ?? [], ws.data ?? [], t("nav.unsorted"), Math.max(minute, Date.now()), undefined, places);
-    return full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree);
+    return (lastTree.current = keptTree(lastTree.current, full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree)));
   }, [list, ws.data, t("nav.unsorted"), minute, places, full, far]);
   const recent = sidebarMode.use() === "recent";
   const favIds = useFavorites();
@@ -633,10 +635,13 @@ export function App() {
   );
 
   const serversOut = useServersOut();
+  const ground = useGround("channel");
   const main = (
     // On a phone a tap on the chat/home puts the sheet away (the user, 2026-11-06);
     // not one on its top bar.
-    <main className={cn("relative min-w-0 flex-1 bg-paper", phone ? "min-h-0" : "h-full", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+    <main style={ground.style} className={cn("relative isolate min-w-0 flex-1 bg-paper", ground.className, phone ? "min-h-0" : "h-full", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+      <MyScene at="channel" />
+      <PackAccent />
       <Suspense fallback={<Waiting />}>
         <Pane under={under} phone={phone}>
           {(at) =>

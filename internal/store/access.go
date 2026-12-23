@@ -185,7 +185,7 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			}
 		} else if hostOrLink && a.Admin {
 			a.Bash = true
-			if len(a.Guilds) == 0 {
+			if machine == Host && len(a.Guilds) == 0 {
 				a.All = true
 			}
 		}
@@ -204,8 +204,12 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			return err
 		}
 		// Harness nil: the row's own, kept with its ShareLink (a write that does not say them: a
-		// tier, an invite, a pairing); a new row every kind.
+		// tier, an invite, a pairing); a new row every kind, a Link's none: what is not said of
+		// another Iridium's person is not given.
 		harness, shareLink := `["*"]`, a.ShareLink
+		if strings.HasPrefix(machine, "link:") {
+			harness = `[]`
+		}
 		if a.Harness == nil {
 			var had string
 			var shared bool

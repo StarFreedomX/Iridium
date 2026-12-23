@@ -25,7 +25,7 @@ const day = (ms: number) => {
   return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-const region = (code: string, lang: string) => {
+export const region = (code: string, lang: string) => {
   try {
     return new Intl.DisplayNames([lang === "zh" ? "zh-CN" : "en"], { type: "region" }).of(code) ?? code;
   } catch {

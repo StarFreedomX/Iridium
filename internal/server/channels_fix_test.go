@@ -636,6 +636,38 @@ func TestRemoteEventPreservesLastOnEmptyStatusMessage(t *testing.T) {
 	}
 }
 
+// Who speaks in a linked node's channel is one of its row's voices at once, before the node's list
+// is read again: a person alone, each once, the row read before not written in.
+func TestRemoteEventAddsVoice(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const app = "peer"
+	first := &api.Session{ID: "peer/c1", Channel: true, Voices: []string{"peer/ann"}}
+	l.s.remotes.update(l.s, app, func(n *remoteNode) {
+		n.Channels = []satori.Channel{{ID: "peer/c1", Data: first}, {ID: "peer/c2", Data: &api.Session{ID: "peer/c2", Channel: true}}}
+	})
+	say := func(id, who, kind string) {
+		l.s.remoteEvent(app, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: "c1"}, Message: &satori.Message{
+			ID: id, Content: "hi", CreatedAt: 1000, User: &satori.User{ID: who, Name: "x"}, Data: map[string]any{"kind": kind},
+		}})
+	}
+	me := ident.PersonOf(l.s.self, "kumo")
+	say("1", me, "user")
+	say("2", me, "user")
+	say("3", "peer/agent:s1", "reply")
+	l.s.remotes.read(l.s, app, func(n *remoteNode) {
+		if got := n.Channels[0].Data.Voices; !slices.Equal(got, []string{"peer/ann", me}) {
+			t.Errorf("voices: %v", got)
+		}
+		if got := n.Channels[1].Data.Voices; len(got) != 0 {
+			t.Errorf("another channel's voices: %v", got)
+		}
+	})
+	if len(first.Voices) != 1 {
+		t.Errorf("the row read before was written in: %v", first.Voices)
+	}
+}
+
 func TestChannelAgentWakeFrom(t *testing.T) {
 	t.Parallel()
 	l := start(t)

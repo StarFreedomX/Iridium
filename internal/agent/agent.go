@@ -275,7 +275,10 @@ type (
 		// Account, Plan: the login the agent runs under (Claude: e-mail, subscriptionType).
 		Account, Plan string
 	}
-	// TurnUsage is one turn's tokens and, where known, the session totals before and after it.
+	// TurnUsage is what a turn used that was not told before, and, where known, the session totals
+	// before and after it. Part: the turn goes on, and more comes (each answer's, or what a read
+	// of the totals adds); told where the agent's output says it, so output fed again tells the
+	// same parts.
 	// Models optionally breaks down multi-model turns or subagent calls by their actual model.
 	// CostUSD: the turn's own cost, where the agent prices each answer but keeps no totals by
 	// model (pi); nil if not known.
@@ -286,6 +289,7 @@ type (
 		Before  *Usage
 		Total   *Usage
 		CostUSD *float64
+		Part    bool
 	}
 	// ProviderQuotas reports the providers whose quota the agent just read.
 	ProviderQuotas struct {

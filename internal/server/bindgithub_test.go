@@ -81,7 +81,7 @@ func TestBindGitHubChoice(t *testing.T) {
 
 	// The page of B's settings at A: the GitHub of the login bound there is one's own to change.
 	back, _ := b.s.links.ByApp(a.s.self)
-	if err := b.s.st.ChangeAccess("link:"+back.ID, aMe, "", &store.Access{Admin: true, Bash: true}); err != nil {
+	if err := b.s.st.ChangeAccess("link:"+back.ID, aMe, "", &store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	at := "/v1/internal/nodes/" + b.s.self + "/settings/github"

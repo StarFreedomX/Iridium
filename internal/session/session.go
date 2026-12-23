@@ -157,6 +157,7 @@ type Manager struct {
 	probeNow func() time.Time
 
 	tune          atomic.Pointer[Tunables] // tune.go
+	limiting      sync.Mutex               // one LimitWork at a time
 	annotate      atomic.Pointer[Annotate] // carry.go
 	uploads       atomic.Pointer[func(string, int64) string]
 	chanOf        atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
@@ -831,6 +832,7 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	h.mu.Lock()
 	proc, ends := h.proc, h.turnEnds
 	h.mu.Unlock()
+	h.logf("interrupt asked (process %d)", proc)
 	if err := h.drv.Interrupt(ctx); err != nil && ctx.Err() == nil {
 		return err
 	}

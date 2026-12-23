@@ -607,8 +607,12 @@ func (m *Manager) QuotaOf(id string) (*api.AgentQuota, error) {
 	return q, nil
 }
 
+// useEvery: a running turn whose agent tells its use only when asked (Caps.Totals) is asked at
+// least every so many QuotaEvery, for its use to be counted as it goes.
+const useEvery = 5
+
 // quotaLoop reads the windows again every QuotaEvery, through one running process of each agent
-// and account.
+// and account: of those with a turn going on, the one asked longest ago; and every useEvery, each.
 func (m *Manager) quotaLoop() {
 	defer m.wg.Done()
 	t := time.NewTicker(m.o.QuotaEvery)
@@ -619,17 +623,51 @@ func (m *Manager) quotaLoop() {
 			return
 		case <-t.C:
 		}
-		seen := map[string]bool{}
-		for _, h := range m.all() {
-			h.mu.Lock()
-			k, ok := h.quotaKeyLocked(), h.live && !h.starting
-			h.mu.Unlock()
-			if ok && !seen[k] {
-				seen[k] = true
-				m.goTrack(h.refreshQuota)
-			}
+		for _, h := range quotaDue(m.all(), time.Now(), m.o.QuotaEvery) {
+			m.goTrack(h.refreshQuota)
 		}
 	}
+}
+
+// quotaDue are the processes of hs quotaLoop asks now.
+func quotaDue(hs []*Hosted, now time.Time, every time.Duration) []*Hosted {
+	type live struct {
+		h     *Hosted
+		key   string
+		busy  bool // its use is told only when asked, and grows
+		asked time.Time
+	}
+	var ls []live
+	for _, h := range hs {
+		info, _ := agents.Get(h.meta.Agent)
+		h.mu.Lock()
+		if h.live && !h.starting {
+			ls = append(ls, live{h, h.quotaKeyLocked(), info.Caps.Totals && (h.turn != agent.Idle || len(h.tasks) > 0), h.useAsked})
+		}
+		h.mu.Unlock()
+	}
+	slices.SortStableFunc(ls, func(a, b live) int {
+		if a.busy != b.busy {
+			if a.busy {
+				return -1
+			}
+			return 1
+		}
+		return a.asked.Compare(b.asked)
+	})
+	seen := map[string]bool{}
+	var due []*Hosted
+	for _, l := range ls {
+		if seen[l.key] && !(l.busy && now.Sub(l.asked) >= useEvery*every) {
+			continue
+		}
+		seen[l.key] = true
+		l.h.mu.Lock()
+		l.h.useAsked = now
+		l.h.mu.Unlock()
+		due = append(due, l.h)
+	}
+	return due
 }
 
 func (m *Manager) all() []*Hosted {

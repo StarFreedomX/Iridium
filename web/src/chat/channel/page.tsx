@@ -24,7 +24,7 @@ import { useAhead } from "../../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
 import { recordAhead, showRecord } from "../recordopen";
 import { PULL } from "../../sheet";
-import { getCarried, rowIn, setCarried, useCarried, useConfirms, useList, useListRow, useSession, useCarriedPick, useItems } from "../../store";
+import { getCarried, rowIn, setCarried, useCarried, useConfirms, useList, useListed, useRowField, useSession, useCarriedPick, useItems } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
@@ -59,6 +59,7 @@ import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
+import { overheard } from "./overhear";
 import { doneBefore, openAsks, readMarks, wordsBefore, workRuns, type Before, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
 import { appsNamed, useRecvLabel } from "./recv";
@@ -160,9 +161,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const may = mayAct(members);
   // The same rows till one of what they are made of changes: the page is drawn at each piece of a
   // message, and its composer and its bar are not (ChannelComposer, lendWork).
+  const agentRows = useListed(sessions);
   const agents = useMemo<AgentRow[]>(
-    () => seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], rowIn(list, a.session), a)),
-    [seedAgents, members, states, list],
+    () => seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], agentRows?.[i], a)),
+    [seedAgents, members, states, agentRows],
   );
   // When the channel has exactly one agent, keyboard shortcuts and /commands target it directly.
   const solo = agents.length === 1 ? agents[0] : undefined;
@@ -200,10 +202,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     for (const x of sessions) if (!getCarried(`session:${x}`)) void stateAhead(x);
     return () => also([]);
   }, [id, key]);
-  const moved = sessions.map((x) => {
-    const r = rowIn(list, x);
-    return `${r?.status}:${r?.updatedAt}`;
-  });
+  const moved = sessions.map((_, i) => `${agentRows?.[i]?.status}:${agentRows?.[i]?.updatedAt}`);
   const opening = useRef(true);
   useEffect(() => {
     const now = opening.current;
@@ -226,6 +225,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // once it is back, the messages still being written then with it.
   useEffect(() => {
     let live = true;
+    const drawn = log.version;
+    overheard(id);
+    log.shown++;
+    if (log.version !== drawn) changed();
     const back = (node?: string) => {
       if (node && node !== farNode(id)) return;
       if (node) {
@@ -263,6 +266,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     opened.add(back);
     return () => {
       live = false;
+      log.shown--;
       events.delete(hear);
       opened.delete(back);
       // Left while far back (log.ts hold): opened again at its newest.
@@ -853,7 +857,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
           />
         )}
         <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-sink phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--ground,var(--paper))_14px)]" />
           {/* data-pick-host: its rows give way to 选择文字's bar while words are picked (chat/picktext.tsx). */}
           <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
             <ShellRuns s={s} />
@@ -1159,12 +1163,13 @@ const arriving = new WeakSet<Sent>();
 export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, onFill, onQuoteChoice, onSent, onSentDone, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
-  // Its own row of the list alone: not drawn again as any other session changes. An agent of
+  // Its harness and folder alone, of its row of the list: not drawn again as it works. An agent of
   // another Iridium's (who.ts) has none here: its session is there.
   const here = a?.kind === "agent" ? localSession(agentID(a)) : undefined;
   const far = a?.kind === "agent" && here === undefined;
   const now = !far && a?.kind === "agent" ? agents.find((x) => x.session === a.session) : undefined;
-  const listed = useListRow(now ? undefined : here);
+  const listedAgent = useRowField(now ? undefined : here, (r) => r?.agent);
+  const listedCwd = useRowField(now ? undefined : here, (r) => r?.cwd);
   // Another Iridium's: its state as its node gives it (chats.ts nodeStateAhead, asked with the
   // channel's first screen), carried as this one's are.
   const remote = far && a.node ? recordID(a.session, a.node) : null;
@@ -1199,7 +1204,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), node: runningNode || a.runningNode || a.node } : undefined);
   const can = far && grant && !grant.bash ? CAN_NODE_SHUT : canOf({ member: agentID(a), node: a.node });
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
-  const agent = now?.agent ?? listed?.agent;
+  const agent = now?.agent ?? listedAgent;
   // Where its asks are answered: its session's, here; another Iridium's, the channel's.
   // Files in a channel's messages are always served through the channel.
   const work = workRuns(msgs);
@@ -1243,7 +1248,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               own={own}
               author={agentID(a)}
               name={now?.nick || a.nick || a.name}
-              cwd={listed?.cwd ?? ""}
+              cwd={listedCwd ?? ""}
               agents={agents}
               can={can}
               may={may}

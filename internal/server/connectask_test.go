@@ -114,6 +114,36 @@ func TestConnectAsk(t *testing.T) {
 		t.Fatalf("poll once received: %d", code)
 	}
 
+	// By a login page: its browser on the card in a computer's place; the login a browser's.
+	page := func(way string) (*applied, int) {
+		sum := sha256.Sum256([]byte("lan's"))
+		a := &applied{l: l, secret: "lan's"}
+		var out struct{ ID, Code string }
+		code := l.public("POST", "/_ir/api/app/start", "", map[string]any{"device": true, "verifier": base64.RawURLEncoding.EncodeToString(sum[:]), "ask": webapp.Ask{Name: "lan", Way: way, OS: "darwin", Node: gate.NewID(10)}}, &out)
+		a.id, a.code = out.ID, out.Code
+		return a, code
+	}
+	if _, code := page("both"); code != 400 {
+		t.Fatalf("a page shares a computer: %d", code)
+	}
+	a, _ = page("use")
+	if n = l.pending(); n.Name != "lan" || n.Code != a.code || n.Connect == nil || *n.Connect != (api.ConnectAsk{Way: "use", Page: true}) {
+		t.Fatalf("the page's card: %+v %+v", n, n.Connect)
+	}
+	if code := kumo.do("POST", "/v1/internal/needs/"+n.ID, api.NeedAnswer{Allow: true}, nil); code != 200 {
+		t.Fatalf("allow: %d", code)
+	}
+	st, _ = a.poll("lan's")
+	lan := l.logIn(st.Ticket)
+	if lan.do("GET", "/v1/internal/me", nil, &me); me.Name != "lan" || me.Admin || me.Bash {
+		t.Fatalf("lan: %+v", me)
+	}
+	for _, s := range l.s.web().Devices(me.Login, "") {
+		if s.App {
+			t.Fatalf("lan's browser is told as the app: %+v", s)
+		}
+	}
+
 	// Both, a Member: its login, and its Iridium an app here.
 	node := gate.NewID(10)
 	a, _ = l.apply("chen's", webapp.Ask{Name: "chen", Way: "both", Node: node})
@@ -128,7 +158,7 @@ func TestConnectAsk(t *testing.T) {
 	if info, ok := l.s.gate().Endpoint(node); !ok || !isNode(info) || info.Owner == "" || l.s.personID(info.Owner) != st.By.ID {
 		t.Fatalf("its Iridium: %+v", info)
 	}
-	if l.logIn(st.Ticket).do("GET", "/v1/internal/me", nil, &me); me.Name != "chen" || !me.Admin || !me.Bash {
+	if l.logIn(st.Ticket).do("GET", "/v1/internal/me", nil, &me); me.Name != "chen" || !me.Admin || !me.Bash || me.All {
 		t.Fatalf("chen: %+v", me)
 	}
 

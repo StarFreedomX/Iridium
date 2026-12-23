@@ -33,9 +33,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/install"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/netproxy"
 	"github.com/kumoSleeping/iridium/internal/platform"
-	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/pricing"
 	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/public"
@@ -304,6 +304,11 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	}
 	defer m.Close()
 	parts.end("sessions")
+	go func() {
+		if err := m.LimitWork(context.Background()); err != nil {
+			log.Printf("session: limiting all work together: %v", err)
+		}
+	}()
 	srv = server.New(cfg, m, h, nil)
 	close(wired)
 	parts.end("server")
@@ -314,6 +319,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		srv.PrefetchBinaries()
 	}
 	srv.ConfigPath = *path
+	srv.OpenPacks(filepath.Join(filepath.Dir(*path), "packs"))
 	srv.CLI = func(args []string, stdout, stderr io.Writer, hc *http.Client, machine, session, cwd string) int {
 		return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
 	}

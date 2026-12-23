@@ -153,7 +153,7 @@ func TestCULink(t *testing.T) {
 	if unsup.Code != "cu_not_supported" || !strings.Contains(unsup.Message, wantHost) || !strings.Contains(unsup.Message, "Lite Bash") {
 		t.Fatalf("expected 501 with available Link host %q, got %+v", wantHost, unsup)
 	}
-	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	if code := client.do(as, "POST", cuEndpoint, req, nil); code != http.StatusForbidden {
 		t.Fatalf("after revoking Bash: %d", code)
 	}
@@ -440,7 +440,7 @@ func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
 	var made serverlink.View
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
 		Name: linkName, URL: b.base, As: asName,
-		Users: []api.MachineMember{{Who: b.s.self + "/*", All: true}},
+		Users: []api.MachineMember{{Who: b.s.self + "/*", All: true, Harness: []string{"*"}}},
 	}, &made)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -460,7 +460,7 @@ func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
 		bToA, bOk := b.s.linkc.Of(a.s.self)
 		aToB, aOk := a.s.linkc.Of(b.s.self)
 		if bOk && b.s.linkc.Online(bToA) && aOk && a.s.linkc.Online(aToB) && a.s.far.Remote(b.s.self).Online() {
-			grant := store.Access{Admin: true, Bash: true, All: true}
+			grant := store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}
 			grantPeer := func(provider, peer *live) {
 				lid, ok := provider.s.links.Of(peer.s.self)
 				if !ok {
