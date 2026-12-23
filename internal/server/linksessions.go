@@ -366,6 +366,18 @@ func (s *Server) usingState(id string) (*api.SessionState, error) {
 	}, nil
 }
 
+// saidState is session id's state to show, or to judge who sees it by: one another Iridium runs, as
+// that one said it last (it says each change), so a channel with its agents is read while it does
+// not answer. One it has said nothing of is asked for.
+func (s *Server) saidState(id string) (*api.SessionState, error) {
+	if s.far != nil {
+		if st, _ := s.far.FarLast(id); st != nil {
+			return s.usingState(id)
+		}
+	}
+	return s.ss.State(id)
+}
+
 // farGone returns session id's last-known folder-gone status without waiting on its node.
 func (s *Server) farGone(id string) (cwd string, gone, far bool) {
 	if s.far == nil || s.far.Far(id) == "" {

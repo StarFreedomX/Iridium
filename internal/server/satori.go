@@ -276,7 +276,7 @@ func (b satoriBackend) Sessions(ctx context.Context, c satori.Caller) ([]api.Ses
 	return b.s.sessionRows(ctx, b.s.callerAs(c))
 }
 
-func (b satoriBackend) Session(id string) (*api.SessionState, error) { return b.s.ss.State(id) }
+func (b satoriBackend) Session(id string) (*api.SessionState, error) { return b.s.saidState(id) }
 
 // KnownModels are the models kept for agent a at machine, for a session that says none.
 func (b satoriBackend) KnownModels(a api.Agent, machine string) []api.Model {

@@ -279,7 +279,7 @@ func (s *Server) seeingChannel(c caller, ch string) (string, *api.SessionState, 
 	if err != nil {
 		return "", nil, err
 	}
-	st, err := s.ss.State(ch)
+	st, err := s.saidState(ch)
 	if err != nil {
 		return "", nil, err
 	}
@@ -1859,7 +1859,7 @@ func (s *Server) memberRow(ch, member string) (channel.Member, bool) {
 
 // agentName is what session id's agent runs as now.
 func (s *Server) agentName(id string) string {
-	st, err := s.ss.State(id)
+	st, err := s.saidState(id)
 	if err != nil {
 		return ""
 	}
@@ -2125,7 +2125,7 @@ func (s *Server) channelFaceIn(src faceSrc, ch string) (image []byte, version st
 // AgentAvatar is where the face of session id's agent is fetched, by its version where it runs
 // (its state's Face); "" if it has none.
 func (s *Server) AgentAvatar(id string) string {
-	st, err := s.ss.State(id)
+	st, err := s.saidState(id)
 	if err != nil {
 		return ""
 	}
@@ -2170,7 +2170,7 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errNoSession) {
 		// An agent of a channel a guest enters: its face alone, not its session (guest.go).
 		if id := r.PathValue("id"); s.seesAgentFace(c, id) {
-			if x, e := s.ss.State(id); e == nil {
+			if x, e := s.saidState(id); e == nil {
 				ch, st, err = id, x, nil
 			}
 		}

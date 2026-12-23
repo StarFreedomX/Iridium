@@ -23,6 +23,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -1928,5 +1929,63 @@ checkedUnknown:
 	openSendB()
 	if res := <-sendBDone; res.err != nil || res.code != http.StatusOK {
 		t.Fatalf("scenario B send: code=%d err=%v", res.code, res.err)
+	}
+}
+
+// A channel is read while the Iridium of one of its agents does not answer: that agent's messages
+// are under the name it said last, asked for of no one.
+func TestChannelReadWhileRemoteStateHangs(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	peer, _, err := l.s.gate().CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	far := session.NewInputID()
+	if err := l.s.keepFar(far, farRow{App: peer.ID, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	st := api.SessionState{Session: api.Session{ID: far, Agent: api.AgentClaude, Node: peer.ID}, AgentName: "KnownFar"}
+	rm := l.s.far.Remote(peer.ID)
+	rm.Seed(st)
+	l.s.seedFarShown(st)
+	if _, err := l.s.ch.Join(ch, far, nil, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := l.s.ch.Say(channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch, Author: ident.AgentOf(l.s.self, far), Kind: channel.KindSaid, Text: "from afar"}, D: channel.Data{Session: far}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	conn := &hangingStateConn{
+		ctx:        ctx,
+		hello:      &sessions.Hello{Node: peer.ID, Methods: sessions.Methods(), OwnIDs: true, Wire: sessions.WireNow},
+		in:         make(chan sessions.Msg, 8),
+		ready:      make(chan struct{}),
+		release:    make(chan struct{}),
+		stateAsked: make(chan string, 8),
+		sendAs:     make(chan string, 8),
+	}
+	attachDone := make(chan error, 1)
+	go func() { attachDone <- rm.Attach(ctx, conn) }()
+	t.Cleanup(func() {
+		cancel()
+		<-attachDone
+		conn.closeWait()
+	})
+	select {
+	case <-conn.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("remote stub failed to connect")
+	}
+	read := make(chan []string, 1)
+	go func() { read <- l.said("web", ch) }()
+	select {
+	case all := <-read:
+		if !slices.ContainsFunc(all, func(m string) bool { return strings.Contains(m, "KnownFar") && strings.Contains(m, "from afar") }) {
+			t.Fatalf("the far agent's message: %q", all)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the channel is not read while the far agent's Iridium does not answer")
 	}
 }
