@@ -1223,7 +1223,7 @@ func TestMigrateAgentAvatarLayers(t *testing.T) {
 	// s3: matches rPersona by role+persona, own avatar equals model default (NOT role's) -> keep own!
 	_ = st.SetProfile("c:s3", store.Profile{Role: "Dev", Persona: "you code"})
 	_ = st.PutAvatar("c:s3", []byte("md"), "vmd")
-	// s4: no role match, own avatar equals model default -> delete own, follow model.
+	// s4: no role match, own avatar equals model default (given to it, kept for the model too) -> keep own.
 	_ = st.PutAvatar("c:s4", []byte("md"), "vmd")
 	// s5: matches rImg by unique avatar (rOther is codex so excluded) -> delete own, follow rImg.
 	_ = st.PutAvatar("c:s5", []byte("ri"), "vri")
@@ -1233,20 +1233,15 @@ func TestMigrateAgentAvatarLayers(t *testing.T) {
 	_ = st.SetProfile("c:s7", store.Profile{Role: "Same", Persona: "same"})
 	_ = st.PutAvatar("c:s7", []byte("rd"), "vrd")
 
-	rows := []avatarMigRow{
-		{ID: "s1", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
-		{ID: "s2", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
-		{ID: "s3", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
-		{ID: "s4", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
-		{ID: "s5", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
-		{ID: "s6", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
-		{ID: "s7", Agent: api.AgentClaude, Model: "claude-opus-4-6"},
+	var rows []api.Session
+	for _, id := range []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7"} {
+		rows = append(rows, api.Session{ID: id, Agent: api.AgentClaude})
 	}
 	stats, _, err := migrateAgentAvatarLayers(st, rows)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stats.NoOwn != 1 || stats.ChangedToRole != 1 || stats.FollowedRole != 2 || stats.FollowedModel != 1 || stats.KeptOwn != 3 {
+	if stats.NoOwn != 1 || stats.ChangedToRole != 1 || stats.FollowedRole != 2 || stats.KeptOwn != 4 {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
 	if _, _, ok, _ := st.Avatar("c:s1"); ok || st.Profile("c:s1").FaceRole != "rPersona" {
@@ -1258,8 +1253,8 @@ func TestMigrateAgentAvatarLayers(t *testing.T) {
 	if _, _, ok, _ := st.Avatar("c:s3"); !ok || st.Profile("c:s3").FaceRole != "rPersona" {
 		t.Fatalf("s3 should keep own avatar (differs from role) and set face_role=rPersona: ok=%v prof=%+v", ok, st.Profile("c:s3"))
 	}
-	if _, _, ok, _ := st.Avatar("c:s4"); ok || st.Profile("c:s4").FaceRole != "" {
-		t.Fatalf("s4 should drop own avatar and follow model: ok=%v prof=%+v", ok, st.Profile("c:s4"))
+	if _, _, ok, _ := st.Avatar("c:s4"); !ok || st.Profile("c:s4").FaceRole != "" {
+		t.Fatalf("s4 should keep its own avatar: ok=%v prof=%+v", ok, st.Profile("c:s4"))
 	}
 	if _, _, ok, _ := st.Avatar("c:s5"); ok || st.Profile("c:s5").FaceRole != "rImg" {
 		t.Fatalf("s5 should drop own avatar and follow rImg: ok=%v prof=%+v", ok, st.Profile("c:s5"))

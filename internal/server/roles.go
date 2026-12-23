@@ -529,12 +529,12 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		if decor {
 			far.persona = ""
 		}
-		if err := s.keepNodeCard(key, *far, was != nil, decor); err != nil {
+		if err := s.keepNodeCard(role, *far, was != nil); err != nil {
 			s.error(w, r, err)
 			return
 		}
 	} else if id != "" {
-		if err := s.keepCard(r.Context(), id, key, was != nil, decor); err != nil {
+		if err := s.keepCard(r.Context(), id, role, was != nil); err != nil {
 			s.error(w, r, err)
 			return
 		}
@@ -567,29 +567,42 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.roleOut(role))
 }
 
-// keepNodeCard keeps card, of an agent of another Iridium's channel (roleFromNode), under key (a
-// role's): its persona and its face; over a role, what the card has none of stays the role's.
-func (s *Server) keepNodeCard(key string, card nodeCard, over, decor bool) error {
+// keepNodeCard keeps card, of an agent of another Iridium's channel (roleFromNode), as role's: its
+// persona and the face it is drawn with (leavesModelFace); over a role, what the card has none of
+// stays the role's.
+func (s *Server) keepNodeCard(role store.Role, card nodeCard, over bool) error {
+	key := store.RoleProfileKey(role.ID)
 	prof := s.st.Profile(key)
 	if card.persona != "" || !over {
 		prof.Persona = card.persona
 	}
-	skipModel := !decor && card.faceInfo != nil && (card.faceInfo.From == api.FaceFromModel || card.faceInfo.From == api.FaceFromNone)
-	if !skipModel {
-		switch {
-		case len(card.img) > 0:
-			if err := s.st.PutAvatarLarge(key, card.img, card.large, card.v); err != nil {
-				return err
-			}
-			prof.Avatar = ""
-		case card.avatar != "":
-			if err := s.st.DeleteAvatar(key); err != nil {
-				return err
-			}
-			prof.Avatar = card.avatar
+	_, had, _ := faceIn(s.knownFaces(), key, "")
+	switch {
+	case s.leavesModelFace(role, card.faceInfo, card.v, over && had != ""):
+	case len(card.img) > 0:
+		if err := s.st.PutAvatarLarge(key, card.img, card.large, card.v); err != nil {
+			return err
 		}
+		prof.Avatar = ""
+	case card.avatar != "":
+		if err := s.st.DeleteAvatar(key); err != nil {
+			return err
+		}
+		prof.Avatar = card.avatar
 	}
 	return s.st.SetProfile(key, prof)
+}
+
+// leavesModelFace: role, kept of an agent drawn with its model's default (its face fi, version v),
+// is given no copy of it: it had a face, which stays, or shows that very picture by its own model.
+// A card of a family of models ("opus") or of none shows no model's, and one of another Iridium's
+// agent shows this one's: they keep the picture the agent shows (kumo, 2026-11-17).
+func (s *Server) leavesModelFace(role store.Role, fi *api.FaceInfo, v string, had bool) bool {
+	if fi == nil || fi.From != api.FaceFromModel || role.Kind == store.RoleKindDecor {
+		return false
+	}
+	_, by, _ := faceIn(s.knownFaces(), "", roleModelKey(role))
+	return had || by == v
 }
 
 // roleName is name as a role may go by (deliver.ValidNick), "" where it may not.
@@ -644,13 +657,12 @@ func roleFolder(folder string) (string, bool) {
 	return strings.Join(segs, "/"), true
 }
 
-// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), the one
-// kept under key (a role's or decor card's): its persona and displayed face. For role cards, a
-// model default avatar is not copied (a new card stays empty; overwriting keeps the card's own
-// avatar). Decor cards and replies from older peers without FaceInfo keep the displayed avatar.
-// over: kept over a role, whose persona and face stay where the session has none of its own
-// (kumo, 2026-12-08).
-func (s *Server) keepCard(ctx context.Context, id, key string, over, decor bool) error {
+// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), role's: its
+// persona and the face it is drawn with (leavesModelFace: not always its model's default). over:
+// kept over a role, whose persona and face stay where the session has none of its own (kumo,
+// 2026-12-08).
+func (s *Server) keepCard(ctx context.Context, id string, role store.Role, over bool) error {
+	key := store.RoleProfileKey(role.ID)
 	card, err := s.ss.Card(ctx, id)
 	if err != nil {
 		return err
@@ -667,61 +679,38 @@ func (s *Server) keepCard(ctx context.Context, id, key string, over, decor bool)
 	if over && prof.Persona == "" {
 		prof.Persona = was.Persona
 	}
-	restoreWas := func() error {
-		if !over || (!wasFace && was.Avatar == "") {
-			return nil
+	had := over && (wasFace || was.Avatar != "")
+	// None of its own to keep (an older Iridium's says no layer: its own or none).
+	none := card.Face == "" && card.FaceInfo == nil
+	glyph := card.Glyph
+	if fi := card.FaceInfo; fi != nil {
+		none = fi.From == api.FaceFromNone
+		if fi.From == api.FaceFromRole {
+			glyph = card.FaceGlyph
 		}
-		prof.Avatar = was.Avatar
-		if wasFace {
-			return s.st.PutAvatarLarge(key, wasImg, wasLarge, wasV)
-		}
-		return nil
 	}
-	saveFace := func() error {
-		img, v, err := s.ss.Face(ctx, id)
-		if err != nil {
-			return nil
+	img, v, err := s.ss.Face(ctx, id)
+	if err != nil {
+		img, v = nil, "" // none drawn
+	}
+	switch {
+	case had && none || s.leavesModelFace(role, card.FaceInfo, v, had):
+		if had {
+			prof.Avatar = was.Avatar
 		}
-		large, _, lerr := s.ss.Face(ctx, id, "large")
-		if lerr != nil {
+		if had && wasFace {
+			if err := s.st.PutAvatarLarge(key, wasImg, wasLarge, wasV); err != nil {
+				return err
+			}
+		}
+	case glyph != "":
+		prof.Avatar = glyph
+	case img != nil:
+		large, _, err := s.ss.Face(ctx, id, "large")
+		if err != nil {
 			large = nil
 		}
-		return s.st.PutAvatarLarge(key, img, large, v)
-	}
-	if card.FaceInfo != nil {
-		// New peer reports which layer is currently displayed.
-		from := card.FaceInfo.From
-		switch {
-		case !decor && (from == api.FaceFromModel || from == api.FaceFromNone):
-			// Role cards never copy a model default; preserve the existing card's avatar on overwrite.
-			if err := restoreWas(); err != nil {
-				return err
-			}
-		case decor && from == api.FaceFromNone:
-			if err := restoreWas(); err != nil {
-				return err
-			}
-		case from == api.FaceFromOwn && card.Glyph != "":
-			prof.Avatar = card.Glyph
-		case from == api.FaceFromRole && card.FaceGlyph != "":
-			prof.Avatar = card.FaceGlyph
-		default:
-			if err := saveFace(); err != nil {
-				return err
-			}
-		}
-		return s.st.SetProfile(key, prof)
-	}
-	// Older peer without FaceInfo: keep previous behaviour (cannot tell model default apart).
-	prof.Avatar = card.Glyph
-	switch {
-	case card.Glyph != "":
-	case card.Face == "" && over && (wasFace || was.Avatar != ""):
-		if err := restoreWas(); err != nil {
-			return err
-		}
-	default:
-		if err := saveFace(); err != nil {
+		if err := s.st.PutAvatarLarge(key, img, large, v); err != nil {
 			return err
 		}
 	}

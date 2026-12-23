@@ -154,8 +154,8 @@ POST internal/roles {session, over?, kind? | kind?, name?, agent?, agentName?, m
   Before giving a card an agentName (reserved: no other card or draw takes it) or an agent (the card then shows in every empty channel's hand), say so to the person and have their consent.
 PATCH internal/roles/{id} {kind?, name?, agentName?, agent?, model?, effort?, preset?, attach?, color?, folder?, persona?, avatar?, sort?} -> Role  edit a role or decor card by id, agentName or a name one card has. Changing kind to "decor" clears agent, model, effort, preset, attach, name and persona. Changing agent clears the old model, effort, preset and start key; agent "" makes it generic. Supply "" to clear name, agentName, color or folder; name (one line, at most 32 characters) only with a persona (400), and persona "" clears name too. Admin access required.
 DELETE internal/roles - -> {ok}  hide a non-role or linked-node role card from the caller's empty-channel hand (query: node?, agent?, model?, role? (the card's id))
-DELETE internal/roles/{id} - -> {ok}  delete a template. Existing sessions retain their cards. Admin access required.
-GET internal/roles/{id}/avatar - -> image  a role or decor card's face; 404 none
+DELETE internal/roles/{id} - -> {ok}  delete a template. Existing sessions retain their persona; those showing its face show their own model's, or none. Admin access required.
+GET internal/roles/{id}/avatar?size - -> image  a role or decor card's face (size=large: 512px, else 128px fallback); 404 none
 GET internal/roles - -> Role[]  the role cards and decor cards (kind="decor") kept to start sessions as (channel.create _data.role=<id> _data.decor=<id>; POST internal/channels/{id}/members role=<id> decor=<id>)  view=kind,name,agentName,agent,model,effort,color,folder
 GET internal/personas - -> HostPersona[]  the personas the agents' hosts give where they run (dsh's persona plugin), each whole: one to take as a persona (persona=<its text>); none: empty  view=name,from,machineName,description
 

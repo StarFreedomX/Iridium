@@ -256,6 +256,17 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 		t.Fatalf("save decor from model default should store small+large image: ok=%v small=%d large=%d", ok, len(small), len(large))
 	}
 
+	// Of an agent of a family of models, a card says the family, which has no default of its own:
+	// it keeps the picture the agent shows.
+	l.want(200, "web", "PUT", "/v1/internal/agents/claude/avatar?model=fake-haiku", map[string]string{"avatar": picModel}, nil)
+	famCh := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Model: "haiku", Cwd: atHost(l.work), Text: "hi"})
+	l.waitReply("web", famCh, "ok: hi")
+	var savedFam api.Role
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: agentOf(famCh)}, &savedFam)
+	if savedFam.Model != "haiku" || savedFam.Avatar == "" {
+		t.Fatalf("role of a haiku agent = model %q avatar %q, want haiku with the picture it shows", savedFam.Model, savedFam.Avatar)
+	}
+
 	// Agent started with role1 follows role1 (face_role set, no own avatar copied).
 	sessCh := l.create(200, "web", api.NewSession{Role: role1.ID, Cwd: atHost(l.work), Text: "hi"})
 	l.waitReply("web", sessCh, "ok: hi")
