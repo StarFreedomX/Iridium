@@ -8,6 +8,7 @@
 // in it: its height is the same from its first frame to its last (kumo, 2026-12-08); a line with a
 // page in the window opens the window there. A computer's alone: a phone's me key opens the window
 // itself. A line a setting, no line explaining it; changed is saved at once.
+import { useQueryClient } from "@tanstack/react-query";
 import { CheckCheck, ChevronRight, CircleArrowUp, Compass, Database, Download, KeyRound, Languages, Link2, Monitor, MonitorSmartphone, Sparkles, SunMoon, Users, VenetianMask } from "lucide-react";
 import type { ReactNode } from "react";
 import { appDownload, RELEASES_URL } from "./appdownload";
@@ -20,6 +21,7 @@ import { SizeRows } from "./looks";
 import { NO_ME, useApps, useMe } from "./data";
 import { t, useLang } from "./i18n";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
+import { membersAhead } from "./machineroster";
 import { NODE_TYPE } from "./node";
 import { NodeChip, useNodeByID } from "./nodebadge";
 import { openRoles } from "./rolesopen";
@@ -35,6 +37,7 @@ import { Item, LINE_KEY, LineMark } from "./rows";
 /** done: the panel put away (a page of the window opened in its place). */
 export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; setTheme: (v: ThemePref) => void; done: () => void }) {
   const lang = useLang();
+  const qc = useQueryClient();
   const got = useMe().data;
   const me = got ?? NO_ME;
   const fun = useFun();
@@ -51,7 +54,7 @@ export function SettingsPanel({ theme, setTheme, done }: { theme: ThemePref; set
     <div className="flex flex-col">
       <Rule />
       {sight.seesRoles && <Go icon={<VenetianMask size={16} />} label={t("settings.roles")} value={count(sight.roles.length)} go={() => (done(), openRoles())} />}
-      {sight.manages && <Go icon={<Users size={16} />} label={t("settings.members")} value={count(sight.logins.length)} go={to("members")} />}
+      {sight.manages && <Go icon={<Users size={16} />} label={t("settings.members")} value={count(sight.logins.length)} go={to("members")} ahead={() => membersAhead(qc)} />}
       {got && <Go icon={<Monitor size={16} />} label={t("manage.computers")} value={count(sight.remoteComputers.length)} go={to("computers")} />}
       {sight.seesSecrets && <Go icon={<KeyRound size={16} />} label={t("manage.secrets")} value={count(sight.secrets?.length)} go={to("secrets")} />}
       {linked && (me.web || binds.length > 0) && (

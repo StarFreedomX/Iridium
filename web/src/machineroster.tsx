@@ -12,25 +12,30 @@ import { errText, toast } from "./toast";
 import { useState, type ReactNode } from "react";
 import { apiOf } from "./api/client";
 import { useApi } from "./api/useapi";
-import type { Agent, ComputerNode, Login, MachineGrant, ServerLink } from "./api/types.gen";
+import type { Agent, Apps, ComputerNode, Login, MachineGrant, ServerLink } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { isSeat } from "./chat/channel/setup";
 import { CHOOSE_KEY } from "./choose";
 import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
-import { canUseAll, isMaster, useApps, useMachines, useMe } from "./data";
+import { canUseAll, isMaster, keptQuery, useApps, useMachines, useMe } from "./data";
 import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, useLabel, type BindTo, type Shown, type UseRoster } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
 import { Unfold } from "./rows";
+import { lately } from "./prefetch";
 import { MenuItems, MoreRow } from "./sidebar";
 import { AGENTS, Avatar, cn, IrMark, MENU_ITEM, MenuPortal } from "./ui";
 
-/** A machine's roster (GET machines/{m}/access); written by useAccessWrite, which drops it. */
+/** A machine's roster (GET machines/{m}/access); written by useAccessWrite, which drops it. This
+ *  Iridium's and a Link's, which 成员 draws, kept on this device: drawn at once, written only once
+ *  asked afresh (members.tsx useRows). */
 export const accessQ = (machine: string) => ({
   queryKey: ["machineAccess", machine] as const,
-  queryFn: ({ client }: { client: QueryClient }) => apiOf(client).access(machine),
+  ...(machine === "host" || machine.startsWith("link:")
+    ? keptQuery(`access:${machine}`, (api) => api.access(machine))
+    : { queryFn: ({ client }: { client: QueryClient }) => apiOf(client).access(machine) }),
   staleTime: 10_000,
   // A page of the settings' window: asked for as its key is pointed at (its row's ahead).
   meta: { inside: true },
@@ -38,10 +43,21 @@ export const accessQ = (machine: string) => ({
 export const linkAccessQ = (id: string) => accessQ("link:" + id);
 export const peerLoginsQ = (node: string) => ({
   queryKey: ["nodeLogins", node] as const,
-  queryFn: ({ client }: { client: QueryClient }) => apiOf(client).nodeLogins(node),
+  ...keptQuery(`logins:${node}`, (api) => api.nodeLogins(node)),
   staleTime: 15_000,
   meta: { inside: true },
 });
+/** What 成员 draws, asked ahead (one who manages). idle: no key to it pointed at, so another
+ *  Iridium is asked only when it was not lately. */
+export function membersAhead(qc: QueryClient, idle = false) {
+  void qc.prefetchQuery(accessQ("host"));
+  for (const l of qc.getQueryData<Apps>(["apps"])?.links ?? []) {
+    if (!l.app || l.pairing) continue;
+    void qc.prefetchQuery(linkAccessQ(l.id));
+    const people = peerLoginsQ(l.app);
+    if (!idle || !lately(qc, people.queryKey)) void qc.prefetchQuery(people);
+  }
+}
 
 /** The rows shown before "还有 N 个" (the wildcard row apart). */
 const SHOWN = 4;

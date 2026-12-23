@@ -37,7 +37,7 @@ import {
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AppDownloadPage } from "./appsettings";
-import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, peerLoginsQ, TIER_KEY } from "./machineroster";
+import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ, TIER_KEY } from "./machineroster";
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
@@ -107,7 +107,7 @@ import { useMoves } from "./motion";
 import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
 import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "./setnav";
-import { settingsSlot } from "./sideshut";
+import { cell, settingsSlot } from "./sideshut";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
@@ -147,24 +147,33 @@ const WIDE = 640;
 
 function useWide() {
   const phone = useMedia(PHONE);
-  const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const [measured, setMeasured] = useState<boolean | undefined>(undefined);
-  useLayoutEffect(() => {
-    if (!el) return;
-    const read = () => setMeasured(el.clientWidth > 0 ? el.clientWidth >= WIDE : undefined);
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [el]);
-  return [setEl, measured ?? !phone] as const;
+  // Only where the pane is not as the screen says: most often it is, and nothing is drawn twice.
+  const [other, setOther] = useState<boolean>();
+  const root = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el) return;
+      const read = () => {
+        const wide = el.clientWidth > 0 ? el.clientWidth >= WIDE : !phone;
+        setOther(wide === !phone ? undefined : wide);
+      };
+      read();
+      const ro = new ResizeObserver(read);
+      ro.observe(el);
+      return () => ro.disconnect();
+    },
+    [phone],
+  );
+  return [root, other ?? !phone] as const;
 }
 
 /** How a page opens another (a list's item, a form) and goes back: its back key in its head (Head);
  *  none on a page the desktop sidebar shows at its first level. bar: where in the
  *  settings' top bar (setnav.tsx) a page's name and keys go, none of its own head but its face. */
 const Nav = createContext<{ open: (x: string) => void; jump?: (x: string) => void; guide?: (topic?: GuideTopicId) => void; back?: () => void; close?: () => void; compact?: boolean; bar?: BarAt }>({ open: () => {} });
-type BarAt = { title: HTMLElement | null; keys: HTMLElement | null };
+/** The bar is drawn after the page: as it comes the page's head alone is told (BarHead), the page
+ *  not drawn again for it. */
+const barAt = () => ({ title: cell<HTMLElement | null>(null), keys: cell<HTMLElement | null>(null) });
+type BarAt = ReturnType<typeof barAt>;
 
 /** The settings' list, in the sidebar under its head (sideshut.ts); beside the page without one. */
 function InSide({ children }: { children: ReactNode }) {
@@ -343,7 +352,6 @@ export function SettingsView({
   const [path, setPath] = useState<string[] | null>(null);
   const [focusLink, setFocusLink] = useState("");
   const [focusBot, setFocusBot] = useState("");
-  const [focusMember, setFocusMember] = useState("");
   const [focusRole, setFocusRole] = useState(() => (roleShown() ? "r:local" : ""));
   const [focusHarness, setFocusHarness] = useState("");
   const [roleReset, setRoleReset] = useState(0);
@@ -353,7 +361,6 @@ export function SettingsView({
     setPath(null);
     setFocusLink("");
     setFocusBot("");
-    setFocusMember("");
     setFocusRole(roleShown() ? "r:local" : "");
     setFocusHarness("");
   }
@@ -412,10 +419,8 @@ export function SettingsView({
     if (!next.length) return;
     setFocusLink("");
     setFocusBot("");
-    setFocusMember("");
     setFocusHarness("");
     if (raw.startsWith("k:")) setFocusLink(raw);
-    else if (raw.startsWith("m:")) setFocusMember(raw);
     else if (raw.startsWith("r:")) setFocusRole(raw);
     else if (raw === "roles") {
       setFocusRole("");
@@ -543,10 +548,7 @@ export function SettingsView({
             row(
               "members",
               n(1 + pairedLinks.length),
-              () => {
-                void qc.prefetchQuery(accessQ("host"));
-                links.forEach((l) => l.app && !l.pairing && void qc.prefetchQuery(linkAccessQ(l.id)));
-              },
+              () => membersAhead(qc),
             )}
           {(manages || bash) && row("bots", n(apps.length))}
           {showLinks &&
@@ -626,7 +628,6 @@ export function SettingsView({
         pairedLinks={pairedLinks}
         apps={allApps}
         appLogins={appLogins}
-        focusKey={focusMember}
       />
     ) : cur === "bots" ? (
       <BotsPage apps={apps} appLogins={appLogins} focusBot={focusBot} />
@@ -668,15 +669,14 @@ export function SettingsView({
   const partMark = lit === "me" ? <Avatar src={me?.avatar} name={me?.name ?? ""} size={18} pattern={me?.id} /> : lit === "ir" ? <ServerFace size={18} /> : part && icon(part[0], false, 17);
   const partName = lit === "me" ? t("manage.accounts") : lit === "ir" ? t("app.servers") : part?.[1];
   const canBack = wide ? at.length > 1 : at.length > 0;
-  const [barTitle, setBarTitle] = useState<HTMLElement | null>(null);
-  const [barKeys, setBarKeys] = useState<HTMLElement | null>(null);
+  const [bar] = useState(barAt);
   const nav = {
     open,
     jump: pick,
     guide: (topic?: GuideTopicId) => (topic ? openGuideTopic(topic) : pick("guide")),
     back: canBack ? goBack : undefined,
     compact: !wide,
-    ...(fullPage ? { bar: { title: barTitle, keys: barKeys } } : {}),
+    ...(fullPage ? { bar } : {}),
   };
   const fullBleed = k === "r";
   const fullHeight = fullBleed;
@@ -748,8 +748,8 @@ export function SettingsView({
             </InSide>
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
               {pane}
-              <SettingsBar lead={lead} mark={partMark} root={t("nav.me")} part={partName} back={canBack ? goBack : undefined} backLabel={t("nav.back")} titleRef={setBarTitle}>
-                <span ref={setBarKeys} className="contents" />
+              <SettingsBar lead={lead} mark={partMark} root={t("nav.me")} part={partName} back={canBack ? goBack : undefined} backLabel={t("nav.back")} titleRef={bar.title.set}>
+                <span ref={bar.keys.set} className="contents" />
                 <IconKey label={t("guide.title")} tipSide="bottom" onClick={() => pick("guide")} className={lit === "guide" ? "g-picked text-ink" : undefined}>
                   <BookOpen {...(lit === "guide" ? waveLeaf : {})} size={16} strokeWidth={1.75} className={lit === "guide" ? "g-tint-accent" : undefined} />
                 </IconKey>
@@ -1438,38 +1438,16 @@ function IrPage({ host }: { host?: App }) {
 /** A row's face here: as tall as its two lines, as a session's in the sidebar. */
 const FACE = 36;
 
+type HeadOf = { name: ReactNode; title?: string; figures?: ReactNode; keys?: ReactNode; avatar?: (size: number) => ReactNode; bleed?: boolean };
+
 /** A page's name, figures and keys. On a computer they are in the settings' bar (setnav.tsx; kumo,
  *  2026-12-23), and in the page only one's face: avatar at size, its name (renamed there: name an
  *  element, title its words for the bar) and its figures. On a phone a head of its own: its back
  *  key and all of these, kept at the pane's top, the page scrolling under it, its foot fading the
  *  page out (kumo, 2026-12-08: no line; styles.css .page-head). */
-function Head({ name, title, figures, keys, avatar, bleed }: { name: ReactNode; title?: string; figures?: ReactNode; keys?: ReactNode; avatar?: (size: number) => ReactNode; bleed?: boolean }) {
+function Head({ name, title, figures, keys, avatar, bleed }: HeadOf) {
   const nav = useContext(Nav);
-  if (nav.bar) {
-    const plain = !avatar && typeof name === "string";
-    return (
-      <>
-        {nav.bar.title &&
-          createPortal(
-            <>
-              <span className="min-w-0 truncate">{title ?? name}</span>
-              {plain && figures && <span className="flex shrink-0 items-center gap-x-3 text-xs font-normal text-ink-3 tabular-nums">{figures}</span>}
-            </>,
-            nav.bar.title,
-          )}
-        {keys && nav.bar.keys && createPortal(keys, nav.bar.keys)}
-        {!plain && (
-          <div className="flex items-center gap-4 px-2.5 pt-1 pb-3">
-            {avatar && <span className="grid shrink-0 place-items-center">{avatar(56)}</span>}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="min-w-0 text-[20px] leading-tight font-semibold break-words">{name}</span>
-              {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
-            </div>
-          </div>
-        )}
-      </>
-    );
-  }
+  if (nav.bar) return <BarHead bar={nav.bar} {...{ name, title, figures, keys, avatar }} />;
   return (
     <div
       className={cn(
@@ -1500,6 +1478,34 @@ function Head({ name, title, figures, keys, avatar, bleed }: { name: ReactNode; 
         {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
       </div>
     </div>
+  );
+}
+
+function BarHead({ bar, name, title, figures, keys, avatar }: HeadOf & { bar: BarAt }) {
+  const inTitle = bar.title.useNow();
+  const inKeys = bar.keys.useNow();
+  const plain = !avatar && typeof name === "string";
+  return (
+    <>
+      {inTitle &&
+        createPortal(
+          <>
+            <span className="min-w-0 truncate">{title ?? name}</span>
+            {plain && figures && <span className="flex shrink-0 items-center gap-x-3 text-xs font-normal text-ink-3 tabular-nums">{figures}</span>}
+          </>,
+          inTitle,
+        )}
+      {keys && inKeys && createPortal(keys, inKeys)}
+      {!plain && (
+        <div className="flex items-center gap-4 px-2.5 pt-1 pb-3">
+          {avatar && <span className="grid shrink-0 place-items-center">{avatar(56)}</span>}
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="min-w-0 text-[20px] leading-tight font-semibold break-words">{name}</span>
+            {figures && <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-3 tabular-nums">{figures}</div>}
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -1729,7 +1735,7 @@ function ScriptActorRow({ a, kind }: { a: ActorInfo; kind: "script" | "cron" }) 
   );
 }
 
-/** 成员页：本机与已配对的出站 Link 对端默认全折叠，点击原地展开（kumo #1435–#1440），不再跳二级页。 */
+/** 成员页：本机默认展开（kumo，2026-12-23），已配对的出站 Link 对端收起，点击原地展开（kumo #1435–#1440），不再跳二级页。 */
 function MembersOverviewPage({
   logins,
   invites,
@@ -1737,7 +1743,6 @@ function MembersOverviewPage({
   pairedLinks,
   apps,
   appLogins,
-  focusKey = "",
 }: {
   logins: Login[];
   invites: PendingInvite[];
@@ -1745,7 +1750,6 @@ function MembersOverviewPage({
   pairedLinks: ServerLink[];
   apps: App[];
   appLogins: (id: string) => Login[];
-  focusKey?: string;
 }) {
   const me = useMe().data;
   const manage = isMaster(me) || !!me?.admin;
@@ -1778,9 +1782,8 @@ function MembersOverviewPage({
       <Block>
         <div className="flex flex-col gap-1">
           <FoldCard
-            key={`m:local:${focusKey === "m:local"}`}
             who="m:local"
-            defaultOpen={focusKey === "m:local"}
+            defaultOpen
             bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
             extra={{ "data-flip": "item:m:local", ...ahead(() => void qc.prefetchQuery(accessQ("host"))) }}
             head={
@@ -1805,7 +1808,6 @@ function MembersOverviewPage({
               peer={peerOf(l, apps)}
               peerLogins={l.app ? appLogins(l.app) : []}
               manage={manage}
-              focus={focusKey === `m:${l.id}`}
             />
           ))}
         </div>
@@ -1821,13 +1823,11 @@ function LinkMemberFoldCard({
   peer: p,
   peerLogins,
   manage,
-  focus,
 }: {
   l: ServerLink;
   peer?: App;
   peerLogins: Login[];
   manage: boolean;
-  focus: boolean;
 }) {
   const qc = useQueryClient();
   const name = p?.name || l.name;
@@ -1837,9 +1837,7 @@ function LinkMemberFoldCard({
   const { people } = useLinkPeople(l, peerLogins, connected);
   return (
     <FoldCard
-      key={`${key}:${focus}`}
       who={key}
-      defaultOpen={focus}
       faint={!connected}
       bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
       extra={{

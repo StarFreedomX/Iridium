@@ -164,6 +164,7 @@ const loadPanels = () => {
   if (canUseHost(me)) procsAhead();
   if (me?.admin) {
     void import("./actors").then((m) => void queryClient.prefetchQuery(m.actorsQ()));
+    void import("./machineroster").then((m) => m.membersAhead(queryClient, true));
   }
   if (adminBash(me)) {
     void queryClient.prefetchQuery(programsQ);

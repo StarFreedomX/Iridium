@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { App, Login, Me, ServerLink } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
-import { linkAccessQ, peerLoginsQ } from "../src/machineroster";
+import { linkAccessQ, membersAhead, peerLoginsQ } from "../src/machineroster";
 import { LinkDetail, SettingsWindow } from "../src/manage";
 import { setCarried } from "../src/store";
 import { PHONE } from "../src/ui";
@@ -156,12 +156,11 @@ describe("Settings v3 (S2)", () => {
     const backBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     expect(backBtn()).not.toBeNull();
 
-    // Back returns to overview list -> open 成员 -> expand 本机 inline (no second-level jump) -> back once to list.
+    // Back returns to overview list -> open 成员, 本机 unfolded as it opens (no second-level jump) -> back once to list.
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
     await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
     expect(backBtn()).not.toBeNull();
-    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!);
     expect(el.querySelector('[data-member$="/k1"]')).not.toBeNull();
     await click(backBtn());
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
@@ -262,7 +261,6 @@ describe("Settings v3 (S2)", () => {
     expect(peerHead.textContent).not.toContain(t("members.groupCount", { n: 1 }));
     expect(peerHead.textContent).not.toContain(t("members.allGroups"));
     expect(peerHead.textContent).not.toContain(t("members.noGroups"));
-    await click(el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!);
     expect(el.querySelector('[data-member$="/k1"] linearGradient')).toBeTruthy();
 
     const soraCard = el.querySelector<HTMLElement>('[data-member="home/g1"]')!;
@@ -491,5 +489,31 @@ describe("Settings v3 (S2)", () => {
 
     await click(card.querySelector<HTMLElement>('[role="button"]'));
     expect(card.querySelectorAll('[data-member^="ir_starfx/"]')).toHaveLength(3);
+  });
+
+  test("成员 opens with 本机 unfolded, whole as it opens; pressed, it folds; a Link's stay folded", async () => {
+    await draw(<SettingsWindow tab="looks" theme="auto" setTheme={() => {}} fullPage />);
+    act(() => document.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
+    const head = (key: string) => document.querySelector<HTMLElement>(`[data-flip="item:${key}"] > [role="button"]`)!;
+    expect(head("m:local").getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector('[data-flip="item:m:local"] [data-member="home/k1"]')).toBeTruthy();
+    expect(document.querySelector("header h1")!.textContent).toBe(t("settings.members"));
+    expect(head("m:lk1").getAttribute("aria-expanded")).toBe("false");
+    await click(head("m:local"));
+    expect(head("m:local").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("成员 asked ahead: this Iridium's and each Link's, the people of another Iridium not again when idle", async () => {
+    const people = vi.spyOn(api, "nodeLogins").mockResolvedValue([]);
+    vi.mocked(api.access).mockClear();
+    queryClient.removeQueries({ queryKey: ["machineAccess"] });
+    await act(async () => membersAhead(queryClient, true));
+    expect(vi.mocked(api.access).mock.calls.map(([m]) => m)).toEqual(["host", "link:lk1"]);
+    expect(people).toHaveBeenCalledTimes(1);
+    queryClient.setQueryData(peerLoginsQ("ir_starfx").queryKey, [], { updatedAt: Date.now() - 60_000 });
+    await act(async () => membersAhead(queryClient, true));
+    expect(people).toHaveBeenCalledTimes(1);
+    await act(async () => membersAhead(queryClient));
+    expect(people).toHaveBeenCalledTimes(2);
   });
 });
