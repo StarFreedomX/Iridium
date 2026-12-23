@@ -232,6 +232,9 @@ func TestMentions(t *testing.T) {
 		_, err := g.r.Post(context.Background(), p)
 		return err
 	}
+	if err := send(`<at name="b" platform="west"/> report`); !errors.Is(err, ErrNoMention) || !strings.Contains(err.Error(), `<at name="b" platform=""/>`) || len(g.ss.given("b")) != 0 {
+		t.Fatalf("wrong platform should suggest the local member without waking it: %v", err)
+	}
 	// An <at id> is kept with the name its member goes by (Satori's <at id name>): every reader
 	// shows the name without knowing the id.
 	g.h.known = map[string]string{"n1/agent:b": "b"}

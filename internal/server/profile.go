@@ -934,6 +934,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 	inChMentions := append(slices.Clone(agentMentions), inChPersonMentions...)
 	allMentions := append(slices.Clone(agentMentions), allPersonMentions...)
 
+	var unsure []string // those missing as people are told of them
 	for _, wt := range st.Waits {
 		if wt.ID != "" {
 			matched := false
@@ -956,7 +957,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				}
 			}
 			if !matched {
-				plan.Missing = append(plan.Missing, wt.ID)
+				plan.Missing, unsure = append(plan.Missing, wt.ID), append(unsure, wt.ID)
 			}
 			continue
 		}
@@ -990,12 +991,25 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				continue
 			}
 		}
-		plan.Missing = append(plan.Missing, wt.Name)
+		who := wt.Name
+		if wt.HasPlatform && len(found) == 0 {
+			// Told where the channel has that name, never handed on there by guess.
+			who += "（平台 " + cmp.Or(wt.Platform, "本机") + " 无此成员"
+			var at []string
+			for _, m := range deliver.Matches(inChMentions, wt.Name, "", false) {
+				at = append(at, cmp.Or(m.Platform, "本机"))
+			}
+			if len(at) > 0 {
+				who += "，频道内同名成员：" + strings.Join(at, "、")
+			}
+			who += "）"
+		}
+		plan.Missing, unsure = append(plan.Missing, wt.Name), append(unsure, who)
 	}
 	// The final reply has no sender to retry a misspelled handoff. Tell
 	// the people following the turn and make the intended target explicit.
 	if len(plan.Missing) > 0 {
-		need = head("未能确定交接对象 "+strings.Join(plan.Missing, "、")+"。"+need, 200)
+		need = head("未能确定交接对象 "+strings.Join(unsure, "、")+"。"+need, 200)
 	}
 	if len(targets) == 0 || len(plan.Missing) > 0 {
 		for _, m := range s.autoNeedRecipients(c, ch) {

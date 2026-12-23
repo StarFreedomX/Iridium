@@ -1087,6 +1087,32 @@ func TestMissingWaitTarget(t *testing.T) {
 	}
 }
 
+// A handoff to a member's name on a platform it is not of is made to no one, and told with where
+// that member is: refused to an ir, on the need where the reply was a turn's last.
+func TestQualifiedWaitRetry(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Alpha"})
+	id := l.agentOf(ch)
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Beta",
+	}, &ms)
+	beta := ms.Members[len(ms.Members)-1].Session
+	text := `report
+<at name="Beta" platform="east" wait="review"/>`
+	var refusal string
+	l.wantSat(422, "agent-in:"+id, "message.create", map[string]any{"channel_id": ch, "_data": map[string]any{"text": text}}, &refusal)
+	if !strings.Contains(refusal, ident.AgentOf(l.s.self, beta)) {
+		t.Fatalf("retry missing channel member: %s", refusal)
+	}
+	_, st := satori.ExtractStatus(text)
+	p := l.s.planStatus(ch, id, st)
+	if len(p.Agents) != 0 || len(p.Missing) != 1 || p.Wait == nil || !strings.Contains(p.Wait.Text, "east") || !strings.Contains(p.Wait.Text, "本机") {
+		t.Fatalf("wrong platform: %+v, wait %+v", p.Missing, p.Wait)
+	}
+}
+
 // A channel keeps one "needs you" mark per agent (kumo #254: B's turn replaced or cleared A's
 // wait on kumo and kumo's desktop card flashed away): each viewer sees the newest one on it;
 // a turn's end clears its own alone; a person's words clear them all.

@@ -202,27 +202,38 @@ func (t *table) checkAts(text string, strict bool) error {
 				continue
 			}
 			if len(found) > 1 {
-				var choices []string
-				for _, m := range found {
-					choices = append(choices, fmt.Sprintf("%s (%s)", assemble.At(m.Name, m.Platform, true), m.ID))
-				}
-				return fmt.Errorf("%w: ambiguous mention, choose one of %s", ErrNoMention, strings.Join(choices, ", "))
+				return fmt.Errorf("%w: ambiguous mention, choose one of %s", ErrNoMention, t.choices(e.Attr("name")))
 			}
 		} else {
 			continue
 		}
-		return fmt.Errorf("%w: %s names no member of the channel, members: %s", ErrNoMention, satori.String([]satori.Element{e}), strings.Join(t.names(), ", "))
+		return fmt.Errorf("%w: %s names no member of the channel, members: %s", ErrNoMention, satori.String([]satori.Element{e}), t.choices(e.Attr("name")))
 	}
 	return nil
 }
 
-// names are the table's names, for a refusal that lists them.
+// names are the table's names.
 func (t *table) names() []string {
 	var out []string
 	for _, m := range t.rows {
 		out = append(out, m.Name)
 	}
 	return out
+}
+
+// choices are, for a refusal, the members who go by one of names, each as it is addressed and its
+// ID; where none does, the names of all.
+func (t *table) choices(names ...string) string {
+	var out []string
+	for _, m := range t.rows {
+		if m.Name != "" && slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, m.Name) }) {
+			out = append(out, fmt.Sprintf("%s (%s)", assemble.At(m.Name, m.Platform, true), m.ID))
+		}
+	}
+	if len(out) == 0 {
+		out = t.names()
+	}
+	return strings.Join(out, ", ")
 }
 
 func (r *Relay) tableOfCh(ch string) *table {
