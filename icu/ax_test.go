@@ -20,6 +20,30 @@ func TestPickAXPressIndex(t *testing.T) {
 			want: 1,
 		},
 		{
+			name: "the tile that fills a nameless Flutter button",
+			chain: []axAncestorNode{
+				{Role: "AXStaticText", HasBounds: true, X: 96, Y: 276, W: 568, H: 56, CanPress: true},
+				{Role: "AXButton", HasBounds: true, X: 96, Y: 276, W: 568, H: 56, CanPress: true, Nameless: true},
+			},
+			want: 0,
+		},
+		{
+			name: "a nameless Flutter button larger than the text in it",
+			chain: []axAncestorNode{
+				{Role: "AXStaticText", HasBounds: true, X: 112, Y: 292, W: 120, H: 24, CanPress: true},
+				{Role: "AXButton", HasBounds: true, X: 96, Y: 276, W: 568, H: 56, CanPress: true, Nameless: true},
+			},
+			want: 1,
+		},
+		{
+			name: "a link its text fills",
+			chain: []axAncestorNode{
+				{Role: "AXStaticText", HasBounds: true, X: 185, Y: 288, W: 90, H: 24, CanPress: true},
+				{Role: "AXLink", HasBounds: true, X: 185, Y: 288, W: 90, H: 24, CanPress: true},
+			},
+			want: 1,
+		},
+		{
 			name: "a picture in a cell, not the cell",
 			chain: []axAncestorNode{
 				{Role: "AXGroup", HasBounds: true, X: 193, Y: 293, W: 14, H: 14, CanPress: true},
