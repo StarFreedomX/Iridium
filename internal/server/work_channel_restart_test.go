@@ -46,6 +46,7 @@ func TestWorkChannelAcrossRestarts(t *testing.T) {
 	if c, ok := l.s.route.WorkChannel(id); !ok || c.Channel != work {
 		t.Errorf("works for %+v %v, want channel %s", c, ok, work)
 	}
+	l.inRecord(id, "and here") // read by its agent: else the turn may end first, and it begins the next
 	if err := os.WriteFile(goOn, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +54,22 @@ func TestWorkChannelAcrossRestarts(t *testing.T) {
 	l.noCalls(id)
 	if said := strings.Join(l.said("web", other), "\n"); strings.Contains(said, "ok: ") {
 		t.Errorf("said in the channel that joined it:\n%s", said)
+	}
+}
+
+// inRecord waits until session id's record has words.
+func (l *live) inRecord(id, words string) {
+	l.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		files, _ := filepath.Glob(filepath.Join(l.s.cfg.ClaudeHome, "projects", "*", id+".jsonl"))
+		for _, f := range files {
+			if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), words) {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			l.t.Fatalf("no %q in the record of %s: %v", words, id, files)
+		}
 	}
 }
 
