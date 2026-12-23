@@ -7,8 +7,9 @@
 // its row, and nothing else in the conversation has one.
 //
 // Places. One thing is held at any time, and all the rest follows from it (settle):
-//   end   the last words, at the newest. What comes under them raises the goal, and the scroll goes
-//         there on a spring; what comes over them moves the scroll at once, so they stay.
+//   end   the last words, at the newest. What comes under them raises the goal: the scroll is there
+//         at once, and what is seen is drawn on its way up to it (slide.ts); what comes over them
+//         moves the scroll at once, so they stay.
 //   row   the row at the top of what is seen, read further up. Nothing seen moves.
 //   fold  the edge that was pressed, while its fold runs.
 // Whether it follows is the reader's alone: up by wheel, finger, key or scrollbar lets go, the end
@@ -20,7 +21,7 @@
 import { motion, reduced } from "../../motion";
 import { moveLog } from "../../motionlog";
 import { fingersLeft, fingersUp, WHEEL_PAUSE } from "../../wheelway";
-import { Slide } from "./slide";
+import { rising, sending, Slide } from "./slide";
 
 /** More than the pane's own height left to the end is not a line written: a page come at once (a
  *  tab back in front with all that was said while it was behind, a first screen filled late, a
@@ -46,6 +47,8 @@ const AWAY = 48;
 const nearTop = (el: HTMLElement) => Math.max(600, el.clientHeight * 2);
 /** Less than this is no move. */
 const PX = 0.5;
+/** How soon at the least what could not be done is looked at again (ms). */
+const FRAME = 16;
 
 /** A message on its way from the composer to its place (send.ts): the conversation goes up with it. */
 export interface Flight {
@@ -89,11 +92,10 @@ export class Engine {
   private fold: Fold | null = null;
   /** Let go by a fold opened, not by the reader: the end reached by itself takes it again. */
   private folded = false;
-  /** px a ms; the frame under way. */
-  private v = 0;
-  private frame = 0;
-  private last = 0;
+  /** The room left is to be given up. */
   private giving = false;
+  /** What could not be done with the reader's hand on it, looked at again. */
+  private later: ReturnType<typeof setTimeout> | undefined;
   /** A message whose row is drawn, on its way at the next toEnd. */
   sent: Flight | null = null;
   /** The scroll put at its end at once, what is seen on its way there (slide.ts). */
@@ -253,6 +255,7 @@ export class Engine {
     else this.toRow(resized);
     this.slide?.cover();
     this.slide?.aim();
+    if (this.following && (this.giving || (!this.fold && this.goal - this.pos > PX))) this.soon();
     for (const f of this.watching) f();
   }
 
@@ -283,34 +286,39 @@ export class Engine {
     // A height that draws its own change (words folding, a list opening): the end stays where it is
     // each frame, so what is under the change does not move and what is over it does, both ways
     // alike (kumo, 2026-11-24). While a message is on its way it is eased with it instead.
-    const hands = this.hands(), joins = !hands && !!this.slide?.joins, own = this.running.size > 0 && !joins;
+    const hands = this.hands(), sent = !hands && !!this.slide?.sending, own = this.running.size > 0 && !sent, giving = this.giving && !hands && !own;
     const was = this.goal + up;
     let top = this.at() + up;
     if (resized) this.setRoom(0);
     const end = this.end(was);
-    if (!own) this.setRoom(resized || end >= was - PX ? 0 : Math.min(at ? this.room : this.limit(), was - end));
+    if (!own) this.setRoom(resized || giving || end >= was - PX ? 0 : Math.min(at ? this.room : this.limit(), was - end));
+    if (!this.room) this.giving = false;
     this.goal = Math.max(0, end + this.room);
-    // A message on its way: its end nearer than it was is come to as the rest is, not jumped to.
-    if (!joins) top = Math.min(top, this.goal);
-    const pin = at || (resized ? "pane" : own ? "own" : document.hidden || reduced() ? "reduced" : !this.live && !hands ? "open" : far(this.goal - top, this.tall) && !hands ? "far" : "");
+    const left = this.slide?.left ?? 0;
+    const pin = at || (resized ? "pane" : own ? "own" : document.hidden || reduced() ? "reduced" : !this.live && !hands && !giving ? "open" : far(this.goal - top + (sent ? 0 : left), this.tall) && !hands ? "far" : "");
+    const down = top - this.goal;
     if (pin) {
-      if (this.goal - top > PX) moveLog("scroll.pin", pin, { dy: -Math.round(this.goal - top) });
-      this.stop();
+      if (-down > PX) moveLog("scroll.pin", pin, { dy: Math.round(down) });
       if (pin !== "own") this.land();
       top = this.goal;
-    } else if (joins && Math.abs(this.goal - top) > PX) {
-      // The scroll goes all the way now; what is seen is drawn where it was and comes after it.
-      this.stop();
-      this.put(this.goal);
-      this.slide!.add(this.goal - top);
-      moveLog("scroll.slide", why, { dy: -Math.round(this.goal - top) });
-      top = this.goal;
-    }
+    } else if (down > 0 || (!hands && -down > PX)) top = this.goal;
     // Written only when it is not there: a reader's own glide goes on.
     if (Math.abs(this.pane.scrollTop - top) > PX) this.put(top);
     else this.pos = top;
-    if (this.goal - this.pos > PX || this.giving) this.run();
+    // The scroll is there; what is seen is drawn where it was, and comes after it. The end nearer
+    // than it was: what was still on its way up goes less far, the rest is there at once; eased all
+    // the way by a message on its way, or by room given up.
+    if (!pin && top === this.goal) {
+      if (down < -PX || ((sent || giving) && down > PX)) this.go(-down, why);
+      else if (down > 0 && left > 0) this.slide!.less(Math.min(down, left));
+    }
     this.keep();
+  }
+  /** What is seen, the scroll gone by px at once, goes after it. */
+  private go(px: number, why: string) {
+    (this.slide ??= new Slide(this.pane, this.column as HTMLElement, () => (this.slide = null))).add(px, rising(motion.move()));
+    moveLog("scroll.slide", why, { dy: -Math.round(px) });
+    if (this.slide.empty) this.land();
   }
 
   /** A fold under way: the edge that was pressed stays under the pointer. */
@@ -323,51 +331,16 @@ export class Engine {
     this.pos = this.pane.scrollTop;
   }
 
-  // ---- frames
-
-  private run() {
-    if (this.frame) return;
-    this.last = performance.now();
-    this.frame = requestAnimationFrame(this.step);
-  }
-  private stop() {
-    cancelAnimationFrame(this.frame);
-    this.frame = this.v = 0;
+  /** Looked at again once the reader's hand is off it. */
+  private soon() {
+    this.later ??= setTimeout(() => {
+      this.later = undefined;
+      if (this.following && this.pane.isConnected) this.settle("hand");
+    }, Math.max(FRAME, this.hand + HAND - performance.now()));
   }
   /** What is on its way is at its place, now. */
   private land() {
     this.slide?.stop();
-  }
-  private step = (now = performance.now()) => {
-    this.frame = 0;
-    if (!this.pane) return;
-    // By the time it is drawn at, at most two frames' worth after the page was busy: the way left
-    // is gone on with, not jumped.
-    const dt = Math.min(32, Math.max(1, now - this.last));
-    this.last = now;
-    if (!this.following) return;
-    if (this.hands()) return void ((this.v = 0), (this.frame = requestAnimationFrame(this.step)));
-    if (this.giving) {
-      // The room left, given up: the end comes down with it.
-      const was = this.room;
-      this.setRoom(reduced() || document.hidden ? 0 : this.spring(was, dt));
-      this.goal -= was - this.room;
-      if (this.pos > this.goal) this.put(this.goal);
-      if (this.room) return void (this.frame = requestAnimationFrame(this.step));
-      this.giving = false;
-      this.v = 0;
-    }
-    const left = this.spring(this.goal - this.pos, dt);
-    this.put(this.goal - left);
-    if (left) this.frame = requestAnimationFrame(this.step);
-    else this.v = 0;
-  };
-  /** px left after dt more of a spring that never swings over; its speed goes on into what comes next. */
-  private spring(left: number, dt: number) {
-    const w = 6.2 / motion.move(), b = this.v + w * left, e = Math.exp(-w * dt);
-    const next = (left + b * dt) * e;
-    this.v = (this.v - w * b * dt) * e;
-    return next < PX ? ((this.v = 0), 0) : next;
   }
 
   // ---- following, or not
@@ -381,7 +354,6 @@ export class Engine {
     if (!this.following) {
       this.pos = Math.min(this.pane.scrollTop, this.max);
       this.goal = Math.max(0, this.max);
-      this.v = 0;
     }
     this.folded = false;
     this.following = true;
@@ -399,22 +371,21 @@ export class Engine {
     moveLog("scroll.leave", fold ? "fold" : "reader");
     this.following = this.giving = false;
     // What is on its way goes on to its place: the scroll is there already.
-    this.stop();
     this.told.follow(false);
     this.measure();
     this.keep();
     this.tell();
   }
   private give() {
-    if (!this.room || this.spare || this.giving) return;
+    if (!this.room || this.spare) return;
     this.giving = true;
-    if (document.hidden) this.step();
-    else this.run();
+    this.settle("give");
   }
   /** An agent works here, or no longer: what room there is is given up, eased, once. */
   work(on: boolean) {
     this.busy = on;
-    if (!on && this.following) this.give();
+    if (on) this.giving = false;
+    else if (this.following) this.give();
   }
   /** To the end, eased from no farther than NEAR (the key pressed, a message sent). */
   toEnd(why: string) {
@@ -430,7 +401,7 @@ export class Engine {
       moveLog("scroll.jump", why, { dy: -Math.round(this.max - NEAR - this.pane.scrollTop) });
       this.put(this.max - NEAR);
     }
-    if (f && this.column) (this.slide ??= new Slide(this.pane, this.column as HTMLElement, motion.send(), () => (this.slide = null))).open();
+    if (f && this.column) (this.slide ??= new Slide(this.pane, this.column as HTMLElement, () => (this.slide = null))).open(sending(motion.send()));
     this.follow();
     this.settle(why);
     if (!f) return;
@@ -473,7 +444,6 @@ export class Engine {
     }
     const up = row.hasAttribute("data-up");
     if (!up && opening) this.leave(true);
-    this.stop();
     if (up && free > PX && !this.spare) this.spare = { row, px: free };
     const edge = up ? "bottom" : "top";
     if (this.fold?.row !== row || this.fold.edge !== edge) this.fold = { row, edge, at: row.getBoundingClientRect()[edge] };
@@ -584,7 +554,7 @@ export class Engine {
     // On a revisit, replacing a placeholder can briefly shorten the column and
     // clamp scrollTop. If its height recovers within the same frame there is no
     // resize to pin it again. Restore only the end placed on opening.
-    else if (up && !this.live && !this.frame && !this.hands() && Math.abs(this.pos - this.max) < 1 && document.getSelection()?.isCollapsed !== false) this.put(this.max);
+    else if (up && !this.live && !this.slide && !this.hands() && Math.abs(this.pos - this.max) < 1 && document.getSelection()?.isCollapsed !== false) this.put(this.max);
     else if (!this.following && this.atEnd()) this.follow();
     else this.tell();
     // Following, it is at its end (gone up, it lets go first): nothing read for the page before.
@@ -656,7 +626,7 @@ export class Engine {
     for (const [at, k, f] of on) at.addEventListener(k, f as EventListener, { passive: k !== "wheel", capture: at === window });
     return () => {
       for (const [at, k, f] of on) at.removeEventListener(k, f as EventListener, { capture: at === window });
-      this.stop();
+      clearTimeout(this.later);
       this.land();
       this.ro?.disconnect();
       engines.delete(el);
