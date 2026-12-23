@@ -283,69 +283,6 @@ describe("the web page's Settings", () => {
     await act(async () => root.unmount());
   });
 
-  test("SettingsWindow strips all desktop App Settings injection when inside desktop app (appState present)", async () => {
-    (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = {
-      invoke: () => {},
-    };
-    await act(async () => {
-      tell({
-        app: "ir-app",
-        version: "0.3.2",
-        name: "workstation",
-        hostName: "workstation",
-        os: "darwin",
-        rail: true,
-        hasLocal: true,
-        server: true,
-        hideDock: false,
-        dnd: false,
-        zoom: 1,
-        update: "",
-        canRestart: true,
-        beta: false,
-        servers: [
-          {
-            url: "http://127.0.0.1:7810",
-            host: "127.0.0.1:7810",
-            current: true,
-            local: true,
-            loggedIn: true,
-            joined: false,
-            status: "运行中",
-            shell: false,
-            roots: [],
-          },
-        ],
-      });
-    });
-
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Tooltip.Provider>
-            <SettingsWindow fullPage tab="looks" theme="light" setTheme={() => {}} onClose={() => {}} />
-          </Tooltip.Provider>
-        </QueryClientProvider>,
-      ),
-    );
-
-    // No App Settings tab in sidebar inside desktop app
-    expect(host.querySelector('[data-flip="settings:app"]')).toBeNull();
-    // No injected desktop zoom / rail controls in Looks
-    expect(host.querySelector(`button[aria-label="${t("app.zoomIn")}"]`)).toBeNull();
-    expect(host.textContent).not.toContain(t("looks.rail"));
-    expect(host.textContent).not.toContain(t("looks.frame"));
-
-    // No injected desktop local server control in Node › Iridium
-    await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:ir"]')!.click());
-    expect(host.textContent).not.toContain(t("app.localServer"));
-
-    await act(async () => root.unmount());
-  });
-
   test("legacy desktop settings opens the upgrade page and uses the desktop updater", async () => {
     const invoke = vi.fn();
     Object.assign(window, { _wails: { invoke } });

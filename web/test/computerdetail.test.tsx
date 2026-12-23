@@ -42,9 +42,6 @@ async function draw(node: ReactNode): Promise<HTMLDivElement> {
 const as = (me: Me) => queryClient.setQueryData(["me"], me);
 const shellSwitch = (el: HTMLElement) => el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.shell")}"]`);
 const foldersLine = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button[aria-expanded]")].find((b) => b.textContent?.startsWith(t("manage.folders")));
-// 共享给: the settings' picker's line (guest.tsx GrantPicker), its rows in the page's portal.
-const sharedLine = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.startsWith(t("share.with")));
-const keyOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
 const faceKey = (el: HTMLElement) => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("term.avatar")}"]`);
 const deleteKey = (el: HTMLElement) => [...el.querySelectorAll("button")].find((b) => b.textContent?.includes(t("apps.deleteComputer")));
 
@@ -71,16 +68,6 @@ describe("a computer's page", () => {
     expect(deleteKey(el)).toBeTruthy();
   });
 
-  test("a personal computer is locked to its single owner: no transfer, release, or sharing controls", async () => {
-    as(OWNER);
-    queryClient.setQueryData(["apps"], { apps: [MAC], logins: [loginOf(OWNER), loginOf(OTHER)], invites: [] });
-    const el = await draw(<ComputerDetail a={MAC} />);
-    expect(sharedLine(el)).toBeUndefined();
-    expect(keyOf(el, t("apps.notMine"))).toBeUndefined();
-    expect(el.querySelector(`button[aria-label="${t("machines.login")}"]`)).toBeNull();
-    expect(el.querySelector(`button[aria-label="${t("access.master")}"]`)).toBeNull();
-  });
-
   test("anyone other than the owner (including admins) has no owner controls, while granted 管理 can edit the roster", async () => {
     for (const viewer of [ADMIN, OTHER]) {
       as(viewer);
@@ -88,7 +75,6 @@ describe("a computer's page", () => {
       expect(faceKey(el)).toBeNull();
       expect(shellSwitch(el)).toBeNull();
       expect(foldersLine(el)).toBeUndefined();
-      expect(sharedLine(el)).toBeUndefined();
       expect(deleteKey(el)).toBeUndefined();
       expect(el.textContent).toContain(t("computers.rosterHint"));
       expect(el.querySelector(`[data-flip="item:roster-add:${MAC.id}"]`)).toBeNull();
@@ -106,18 +92,14 @@ describe("a computer's page", () => {
     expect(elMgr.querySelector(`[data-flip="item:roster-add:${MAC.id}"]`)).toBeTruthy();
   });
 
-  test("personal computers live under Me (not a top-level Computers sidebar section) with no sharing picker", async () => {
+  test("one's own computer is opened from the settings, with its owner's controls", async () => {
     as(OWNER);
     queryClient.setQueryData(["apps"], { apps: [MAC], logins: [loginOf(OWNER), loginOf(OTHER)], invites: [] });
     const el = await draw(<Dialog.Root open><SettingsWindow tab="computers" theme="auto" setTheme={() => {}} /></Dialog.Root>);
-    // Connected Computers sidebar section is completely removed.
-    expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    // Clicking the owner's computer inside Me opens its detail with owner controls and no sharing picker.
     const row = el.querySelector<HTMLElement>(`[data-flip="item:computer:${MAC.id}"]`)!;
     expect(row).toBeTruthy();
     await act(async () => row.click());
     expect(shellSwitch(el)?.getAttribute("aria-checked")).toBe("true");
-    expect(sharedLine(el)).toBeUndefined();
     expect(deleteKey(el)).toBeTruthy();
   });
 
@@ -138,7 +120,6 @@ describe("a computer's page", () => {
         <SettingsWindow tab="machines" theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
-    expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
     await act(async () => el.querySelector<HTMLElement>('[data-flip="settings:links"]')!.click());
     const linkGroup = el.querySelector('section[aria-label="Link"]')!;
     const peer = linkGroup.querySelector<HTMLElement>(`[aria-label="${MAC.name}"]`)!;

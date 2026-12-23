@@ -2,7 +2,7 @@
 // 返回 goes to the one used last.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Login } from "../src/appwin/login";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,7 +39,9 @@ test("a phone: all the servers, one pressed opened, 返回 to the one used last"
   said = [];
   act(() => button("返回")!.click());
   expect(said).toEqual(["ir:open:https://b"]);
-  await act(async () => (button("c")!.click(), await new Promise((r) => setTimeout(r, 400))));
+  act(() => button("c")!.click());
+  // Its page comes once the list has faded out.
+  await vi.waitFor(() => expect(button("申请连接")).toBeDefined(), 10_000);
   act(() => button("登录")!.click());
   expect(said).toContain("ir:login:https://c");
   act(() => button("申请连接")!.click());
