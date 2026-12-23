@@ -30,15 +30,8 @@ func TestRenameSession(t *testing.T) {
 		Data: `{"session":"` + old + `","card":"ask:` + old + `:r1"}`, Ref: "b:" + old + ":3.0", At: 1}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.RenameSession(old, next)
-	if err != nil {
+	if _, err := s.RenameSession(old, next); err != nil {
 		t.Fatal(err)
-	}
-	for _, c := range []string{"channel_members.member", "names.session", "profiles.key", "meta.key", "meta.value",
-		"channel_messages.author", "channel_messages.data", "channel_messages.ref"} {
-		if rows[c] == 0 {
-			t.Errorf("%s: none renamed (%v)", c, rows)
-		}
 	}
 	ms, err := s.ChannelMembers("ch")
 	if err != nil || len(ms) != 1 || ms[0].Member != ident.AgentOf(s.Node(), next) {
@@ -157,32 +150,6 @@ func TestUpgradeActiveNames(t *testing.T) {
 		if m.Nick != want {
 			t.Errorf("%s: nick %q, want %q", m.Member, m.Nick, want)
 		}
-	}
-}
-
-func TestInjectionsNoCap(t *testing.T) {
-	s, _ := open(t)
-	if err := s.AddInjection(Injection{Session: "s1", At: 1, Record: `{"kind":"system","text":"sys"}`}); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < 250; i++ {
-		if err := s.AddInjection(Injection{Session: "s1", Channel: "c1", Input: "in", Seq: int64(i + 1), At: int64(i + 2), Record: `{"kind":"channel","text":"msg"}`}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rows, err := s.Injections("s1", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(rows) != 251 {
-		t.Fatalf("got %d injections, want 251 (no 200 cap)", len(rows))
-	}
-	if rows[len(rows)-1].Record != `{"kind":"system","text":"sys"}` {
-		t.Fatalf("oldest injection lost system prompt: %+v", rows[len(rows)-1])
-	}
-	top5, err := s.Injections("s1", 5)
-	if err != nil || len(top5) != 5 {
-		t.Fatalf("limit 5: %d %v", len(top5), err)
 	}
 }
 

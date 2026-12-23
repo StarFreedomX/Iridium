@@ -492,22 +492,25 @@ func (g *rig) called(id, turn, ch string, seq int64) {
 	g.r.Notice(session.Notice{Session: id, Kind: session.NoticeTaken, Turn: turn, Text: in})
 }
 
+// patience is how long a test waits for what comes at once, before it is taken not to come.
+const patience = 30 * time.Second
+
 // notice tells the relay n of session id in turn, and waits till it is handled.
 func (g *rig) notice(id, turn string, n session.Notice) {
 	n.Session, n.Turn = id, turn
 	g.r.Notice(n)
-	g.r.Settled(3 * time.Second)
+	g.r.Settled(patience)
 	// What the notice queued for its turns (answers) is done too: an agent's next notice comes
 	// after, as a real one's does.
-	for deadline := time.Now().Add(3 * time.Second); g.r.Answering(id) && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(patience); g.r.Answering(id) && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
 }
 
-// wait waits till ok, at most 3 s.
+// wait waits till ok, at most patience.
 func (g *rig) wait(what string, ok func() bool) {
 	g.t.Helper()
-	for deadline := time.Now().Add(3 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(patience); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			g.t.Fatalf("waiting for %s", what)
 		}

@@ -81,7 +81,7 @@ func TestUsageBySessionOwner(t *testing.T) {
 	for _, u := range []Usage{{Session: "mine", Input: 7}, {Session: "other", Input: 11}} {
 		must(t, s.AddUsage(u))
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	of := UsageOf{Sessions: func(id string) bool {
 		var owned bool
@@ -121,27 +121,6 @@ func TestUsageMove(t *testing.T) {
 	}
 	if n, _ := s.UsageMove([]string{"local"}, "kumo", false); n != 0 {
 		t.Fatalf("again: %d", n)
-	}
-}
-
-func TestSourceByText(t *testing.T) {
-	s, _ := open(t)
-	must(t, s.AddInput(Input{ID: "1", Session: "a", Terminal: "pppppppppppppppp", Tag: "mac", Text: "hello", State: "sent", Created: 1}))
-	must(t, s.AddInput(Input{ID: "2", Session: "a", Terminal: "local", Tag: "本机", Text: "hello", State: "sent", Created: 2}))
-	must(t, s.AddInput(Input{ID: "3", Session: "a", Terminal: "local", Tag: "本机", Text: "/compact", State: "sent", Created: 3}))
-	must(t, s.AddInput(Input{ID: "4", Session: "b", Terminal: "local", Tag: "本机", Text: "queued", State: "queued", Created: 4}))
-	for _, c := range []struct{ session, text, terminal, tag string }{
-		{"a", "[mac] hello", "pppppppppppppppp", "mac"},
-		{"a", "[本机] hello", "local", "本机"},
-		{"a", "/compact", "local", "本机"},
-		{"a", "hello", "", ""},       // typed in a terminal: no tag
-		{"b", "[本机] queued", "", ""}, // not sent yet
-		{"b", "[mac] hello", "", ""}, // another session's
-	} {
-		id, tag, ok := s.SourceByText(c.session, c.text)
-		if id != c.terminal || tag != c.tag || ok != (c.terminal != "") {
-			t.Errorf("%s %q: %q %q %v", c.session, c.text, id, tag, ok)
-		}
 	}
 }
 

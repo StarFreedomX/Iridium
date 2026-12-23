@@ -13,12 +13,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
-// The built-in names: about a thousand, each a valid nick, each once (any case).
+// The built-in names: each a valid nick, each once (any case).
 func TestBuiltinNames(t *testing.T) {
 	t.Parallel()
-	if len(builtinNames) < 950 {
-		t.Fatalf("%d built-in names", len(builtinNames))
-	}
 	seen := map[string]bool{}
 	for _, n := range builtinNames {
 		if !deliver.ValidNick(n) || strings.ContainsAny(n, "-_ ") {

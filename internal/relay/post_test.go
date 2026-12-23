@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -207,7 +208,7 @@ func TestStoppedCall(t *testing.T) {
 	g.wait("the line", func() bool {
 		ms, _ := g.log.List("c1", 0, -1, 10)
 		for _, m := range ms {
-			if m.Kind == channel.KindEvent && m.Text == fmt.Sprintf("@a 已被 kumo 停止（#%d）", 1) {
+			if ev := m.D.Event; ev != nil && ev.Type == "silent" && ev.Nick == "a" && ev.Seq == 1 && ev.Reason == "stopped" && m.Author == "kumo" {
 				return true
 			}
 		}
@@ -430,26 +431,30 @@ func TestProgressMentionLimits(t *testing.T) {
 	}
 }
 
-func TestResumedMentionWithStatusTagDoesNotDoubleWake(t *testing.T) {
+// An agent named in a turn that outlasts a relay is woken once: the message told again after the
+// restart, its status tag with it, wakes no one anew.
+func TestMentionAcrossRestart(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 1, "a", "b")
-	g.withFacts("a", "b")
-	g.called("a", "t1", "c1", 1)
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	// Simulate a mid-turn restart recovery where st.last holds the persisted
-	// clean text (status tag stripped) while the replayed notice still carries it.
-	g.r.mu.Lock()
-	st := g.r.live["a"]
-	g.r.mu.Unlock()
-	m, err := g.log.Begin("c1", "a", `Check <at name="b"/>`, false, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.ch, st.carrier, st.resumed, st.last = "c1", m.Seq, m.Seq, m.Text
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Check <at name=\"b\"/>\n<iridium:working/>"})
-	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-	if got := g.ss.given("b"); len(got) != 0 {
-		t.Fatalf("resumed replay with status tag woke b: %+v", got)
+	facts := g.withFacts("a", "b")
+	g.called("a", "before", "c1", 1)
+	const text = "Check <at name=\"b\"/>\n<iridium:working/>"
+	g.notice("a", "before", session.Notice{Kind: session.NoticeTurnStart})
+	g.notice("a", "before", session.Notice{Kind: session.NoticeMessage, Text: text})
+	g.notice("a", "before", session.Notice{Kind: session.NoticeTool, Tool: "Read"})
+	g.wait("b woken", func() bool { return len(g.ss.given("b")) == 1 })
+	g.r.Close()
+	g.rt = route.New(g.st)
+	g.r = New(Deps{Log: g.log, Sessions: g.ss, Route: g.rt, Store: g.st, Events: g.ev, Host: g.h, Facts: facts, Logf: t.Logf})
+	g.notice("a", "after", session.Notice{Kind: session.NoticeMessage, Text: text})
+	g.notice("a", "after", session.Notice{Kind: session.NoticeMessage, Text: "Now <at name=\"b\"/> the rest"})
+	g.notice("a", "after", session.Notice{Kind: session.NoticeTurnEnd})
+	g.wait("b given what is new", func() bool {
+		got := g.ss.given("b")
+		return strings.Contains(got[len(got)-1].text, "the rest")
+	})
+	if got := g.ss.given("b"); len(got) != 2 {
+		t.Fatalf("b woken %d times, want for each message once: %+v", len(got), got)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -113,7 +114,11 @@ func TestLiveNothing(t *testing.T) {
 	}
 	g.wait("its silence told", func() bool {
 		ms, _ := g.log.List("c1", 0, -1, 10)
-		return len(ms) == 3 && ms[2].Kind == channel.KindEvent && strings.Contains(ms[2].Text, "@s1 无回复（#2）")
+		if len(ms) != 3 || ms[2].D.Event == nil {
+			return false
+		}
+		ev := ms[2].D.Event
+		return ev.Type == "silent" && ev.Nick == "s1" && ev.Seq == 2 && ev.Reason == ""
 	})
 }
 
@@ -264,70 +269,74 @@ func TestLiveOpenWorkEndsAtNextInput(t *testing.T) {
 // start of the last of what it thinks, at most once a second; before its first step and between
 // its steps; a step, its words or the turn's end ends it.
 func TestLiveThinking(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 2, "s1")
-	g.called("s1", "t1", "c1", 2)
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
-	work := func() *channel.Work {
-		m, _ := g.log.Get("c1", 3)
-		return m.D.Work
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking, Text: "Planning it.\n\n**Reading** the "})
-	if w := work(); w == nil || w.Thinking == 0 || w.Thought != "Reading the" || !w.Running {
-		t.Fatalf("thinking: %+v", w)
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking, Text: "files."})
-	if w := work(); w.Thought != "Reading the" {
-		t.Fatalf("told again within a second: %+v", w)
-	}
-	g.wait("told a second after", func() bool { return work().Thought == "Reading the files." })
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
-	if w := work(); w.Steps != 1 || w.Thinking != 0 || w.Thought != "" {
-		t.Fatalf("a step ends it: %+v", w)
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking, Text: "Then the config."})
-	if w := work(); w.Steps != 1 || w.Thinking == 0 || w.Thought != "Then the config." {
-		t.Fatalf("thinking after a step: %+v", w)
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "Done."})
-	if w := work(); w.Thinking != 0 || w.Thought != "" {
-		t.Fatalf("still thinking as it writes: %+v", w)
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking})
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
-	if w := work(); w.Running || w.Thinking != 0 {
-		t.Fatalf("its turn's end: %+v", w)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		g := newRig(t)
+		g.channel("c1", 2, "s1")
+		g.called("s1", "t1", "c1", 2)
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+		work := func() *channel.Work {
+			m, _ := g.log.Get("c1", 3)
+			return m.D.Work
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking, Text: "Planning it.\n\n**Reading** the "})
+		if w := work(); w == nil || w.Thinking == 0 || w.Thought != "Reading the" || !w.Running {
+			t.Fatalf("thinking: %+v", w)
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking, Text: "files."})
+		if w := work(); w.Thought != "Reading the" {
+			t.Fatalf("told again within a second: %+v", w)
+		}
+		g.wait("told a second after", func() bool { return work().Thought == "Reading the files." })
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+		if w := work(); w.Steps != 1 || w.Thinking != 0 || w.Thought != "" {
+			t.Fatalf("a step ends it: %+v", w)
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking, Text: "Then the config."})
+		if w := work(); w.Steps != 1 || w.Thinking == 0 || w.Thought != "Then the config." {
+			t.Fatalf("thinking after a step: %+v", w)
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "Done."})
+		if w := work(); w.Thinking != 0 || w.Thought != "" {
+			t.Fatalf("still thinking as it writes: %+v", w)
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeThinking})
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
+		if w := work(); w.Running || w.Thinking != 0 {
+			t.Fatalf("its turn's end: %+v", w)
+		}
+	})
 }
 
 // Words said and the turn not over, nothing told since (its agent writes a long call): a moment
 // after, the message says it is at work; the call is its first step. A turn over in that moment
 // leaves its reply without work.
 func TestLiveGoesOnAfterWords(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 2, "s1")
-	g.called("s1", "t1", "c1", 2)
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
-	work := func(seq int64) *channel.Work {
-		m, _ := g.log.Get("c1", seq)
-		return m.D.Work
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "I will draw six."})
-	if w := work(3); w != nil {
-		t.Fatalf("at work as it said it: %+v", w)
-	}
-	g.wait("at work a moment after", func() bool { w := work(3); return w != nil && w.Running && w.Thinking != 0 && w.Steps == 0 })
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
-	if w := work(3); !w.Running || w.Steps != 1 || w.Tool != "Bash" || w.Thinking != 0 {
-		t.Fatalf("its call: %+v", w)
-	}
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Done."})
-	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
-	time.Sleep(goesOnAfter + 200*time.Millisecond)
-	g.r.Settled(3 * time.Second)
-	if w := work(4); w != nil {
-		t.Fatalf("its reply, the turn over: %+v", w)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		g := newRig(t)
+		g.channel("c1", 2, "s1")
+		g.called("s1", "t1", "c1", 2)
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+		work := func(seq int64) *channel.Work {
+			m, _ := g.log.Get("c1", seq)
+			return m.D.Work
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "I will draw six."})
+		if w := work(3); w != nil {
+			t.Fatalf("at work as it said it: %+v", w)
+		}
+		g.wait("at work a moment after", func() bool { w := work(3); return w != nil && w.Running && w.Thinking != 0 && w.Steps == 0 })
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+		if w := work(3); !w.Running || w.Steps != 1 || w.Tool != "Bash" || w.Thinking != 0 {
+			t.Fatalf("its call: %+v", w)
+		}
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Done."})
+		g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if w := work(4); w != nil {
+			t.Fatalf("its reply, the turn over: %+v", w)
+		}
+	})
 }
 
 func TestThoughtLine(t *testing.T) {

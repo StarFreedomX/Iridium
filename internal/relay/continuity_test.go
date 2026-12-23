@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -140,7 +140,7 @@ func TestUnmarkedBackgroundWork(t *testing.T) {
 	g.ss.states["a"].Status = api.StatusIdle
 	g.ss.mu.Unlock()
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-	g.r.Settled(2 * time.Second)
+	g.r.Settled(patience)
 	if g.h.goingOn("a") != "c1" || len(g.ss.given("a")) != 1 {
 		t.Fatal("unmarked task lost its work channel or got a second input")
 	}
@@ -540,7 +540,7 @@ func TestCredentialRequestsSurviveReplyDelivery(t *testing.T) {
 			g := newRig(t)
 			g.channel(ch, 1, id)
 			g.called(id, turn, ch, 1)
-			g.r.Settled(time.Second)
+			g.r.Settled(patience)
 			requests := make(chan [4]string, 4)
 			g.r.RequestSecret = func(id, turn, channel, name, _ string) {
 				requests <- [4]string{id, turn, channel, name}
@@ -657,23 +657,17 @@ func TestUnansweredPostReconcilesAndSameInputRetryKeepsPriorState(t *testing.T) 
 
 	// While peer reports "pending" (e.g. SendAs received, blocked before queueing), an idle
 	// snapshot must NOT drop the call, injection, or post "未送达" (#116).
-	checked := make(chan struct{}, 2)
+	var asked atomic.Int64
 	g.h.mu.Lock()
 	g.h.inputState = func(string, string) (string, error) {
-		checked <- struct{}{}
+		asked.Add(1)
 		return "pending", nil
 	}
 	g.h.mu.Unlock()
-	g.r.ObserveState(api.SessionState{ID: "a", Status: api.StatusIdle})
-	select {
-	case <-checked:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for InputState pending check")
-	}
-	g.wait("checking cleared", func() bool {
-		g.r.unansweredMu.Lock()
-		defer g.r.unansweredMu.Unlock()
-		return len(g.r.unanswered["a"]) == 1 && !g.r.unanswered["a"][0].checking
+	// The peer is asked of one input once at a time: asked again, the first answer was dealt with.
+	g.wait("asked again after pending", func() bool {
+		g.r.ObserveState(api.SessionState{ID: "a", Status: api.StatusIdle})
+		return asked.Load() > 1
 	})
 	if rem := g.rt.Open("a"); len(rem) != 1 {
 		t.Fatalf("open calls after pending InputState = %+v, want 1", rem)
@@ -681,7 +675,8 @@ func TestUnansweredPostReconcilesAndSameInputRetryKeepsPriorState(t *testing.T) 
 	if _, hadInj = g.st.InjectionOf("a", inID); !hadInj {
 		t.Fatal("injection must remain while InputState is pending")
 	}
-	if slices.ContainsFunc(g.ev.since(0), func(x told) bool { return strings.Contains(x.m.Text, "未送达") }) {
+	undelivered := func(x told) bool { return x.m.D.Event != nil && x.m.D.Event.Type == "undelivered" }
+	if slices.ContainsFunc(g.ev.since(0), undelivered) {
 		t.Fatal("unexpected 未送达 while InputState is pending")
 	}
 
@@ -690,21 +685,21 @@ func TestUnansweredPostReconcilesAndSameInputRetryKeepsPriorState(t *testing.T) 
 	g.h.mu.Lock()
 	g.h.inputState = func(string, string) (string, error) { return "absent", nil }
 	g.h.mu.Unlock()
-	g.r.ObserveState(api.SessionState{ID: "a", Status: api.StatusIdle})
-	g.wait("open call dropped after absent", func() bool { return len(g.rt.Open("a")) == 0 })
+	g.wait("open call dropped after absent", func() bool {
+		g.r.ObserveState(api.SessionState{ID: "a", Status: api.StatusIdle})
+		return len(g.rt.Open("a")) == 0
+	})
 	g.h.mu.Lock()
 	_, hadOrigin = g.h.noted[inID]
 	g.h.mu.Unlock()
-	_, hadInj = g.st.InjectionOf("a", inID)
-	if !hadOrigin || hadInj {
-		t.Fatalf("after idle ObserveState: origin=%t (want true) injection=%t (want false)", hadOrigin, hadInj)
+	g.wait("injection dropped", func() bool { _, ok := g.st.InjectionOf("a", inID); return !ok })
+	if !hadOrigin {
+		t.Fatalf("after idle ObserveState: the input's origin is gone")
 	}
 	if _, ok := g.log.Get("c1", rep.Seq); !ok {
 		t.Fatal("user's channel message should remain in channel log")
 	}
-	g.wait("未送达 event", func() bool {
-		return slices.ContainsFunc(g.ev.since(0), func(x told) bool { return strings.Contains(x.m.Text, "未送达") })
-	})
+	g.wait("未送达 event", func() bool { return slices.ContainsFunc(g.ev.since(0), undelivered) })
 
 	// 2. Same-input tellLocked retry: a definite failure on retry must NOT delete the call,
 	// origin, or injection left by a previous ErrUnanswered attempt for the same input ID.

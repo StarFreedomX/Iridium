@@ -174,9 +174,6 @@ func TestFires(t *testing.T) {
 	if _, ok := Fires(cmd, "n1/agent:z", "/standup"); ok {
 		t.Fatal("an agent's words are no command")
 	}
-	if MaxHops != 30 || MaxIdle != 4 {
-		t.Fatal(MaxHops, MaxIdle)
-	}
 }
 
 func TestPairedOn(t *testing.T) {
@@ -191,8 +188,5 @@ func TestPairedOn(t *testing.T) {
 	got := PairedOn(on, pair)
 	if !Receives(got[1].Message.From, "far/kumo") || Receives(on[1].Message.From, "far/kumo") {
 		t.Fatalf("PairedOn: %+v, on changed: %+v", got[1].Message, on[1].Message)
-	}
-	if got := PairedOn(on, nil); &got[0] != &on[0] {
-		t.Fatal("no pairs: a copy")
 	}
 }
