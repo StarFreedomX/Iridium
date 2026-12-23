@@ -14,15 +14,16 @@ import (
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 // Errors.
 var (
-	ErrNoDevice      = errors.New("webapp: no such device")
-	ErrUnboundDevice = errors.New("webapp: unbound device cannot be renewed")
-	ErrNoFlow        = errors.New("webapp: the passkey's ceremony is over; begin again")
-	ErrTaken         = errors.New("webapp: that passkey is bound already")
+	ErrNoDevice      = fault.New(fault.NoSuchDevice, "webapp: no such device")
+	ErrUnboundDevice = fault.New(fault.UnboundDevice, "webapp: unbound device cannot be renewed")
+	ErrNoFlow        = fault.New(fault.FlowExpired, "webapp: the passkey's ceremony is over; begin again")
+	ErrTaken         = fault.New(fault.AlreadyRegistered, "webapp: that passkey is bound already")
 )
 
 // DeviceInfo is a device's login as listed: no cookie, no key.
@@ -122,29 +123,7 @@ func (w *Web) RenewDevice(login, id string) (time.Time, error) {
 
 // IssueLink issues (签发) a one-time link (valid InviteTTL) for login: opened, it logs in that one
 // device as login. For one whose devices are lost, or expired with nothing bound.
-func (w *Web) IssueLink(login string) (InviteLink, error) { return w.issue(login, "") }
-
-// MaxOwnLinks is how many links a login issued for itself may wait unused at once.
-const MaxOwnLinks = 5
-
-var (
-	// ErrAddedDevice: a device that came in by another's allowing (添加设备) lets no more in.
-	ErrAddedDevice = errors.New("webapp: a device added by another's allowing lets no device in")
-	// ErrTooManyLinks: MaxOwnLinks links issued for itself wait unused already.
-	ErrTooManyLinks = errors.New("webapp: too many issued links wait unused")
-)
-
-// IssueOwnLink is 签发 by login for itself, from its device (its device's login's ID): as
-// IssueLink, but not from a device that came in by 添加设备 or the terminal (as it allows none,
-// approves), and at most MaxOwnLinks unused at once.
-func (w *Web) IssueOwnLink(login, device string) (InviteLink, error) {
-	if device == "" {
-		return InviteLink{}, ErrNoDevice
-	}
-	return w.issue(login, device)
-}
-
-func (w *Web) issue(login, device string) (InviteLink, error) {
+func (w *Web) IssueLink(login string) (InviteLink, error) {
 	if !w.public {
 		return InviteLink{}, ErrNotPublic
 	}
@@ -154,24 +133,6 @@ func (w *Web) issue(login, device string) (InviteLink, error) {
 	now := w.now()
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if device != "" {
-		s, ok := w.st.sessions[device]
-		if !ok || s.Login != login {
-			return InviteLink{}, ErrNoDevice
-		}
-		if !s.approves() {
-			return InviteLink{}, ErrAddedDevice
-		}
-		n := 0
-		for _, inv := range w.st.invites {
-			if inv.Login == login && now.Before(inv.ExpiresAt) {
-				n++
-			}
-		}
-		if n >= MaxOwnLinks {
-			return InviteLink{}, ErrTooManyLinks
-		}
-	}
 	token := gate.NewSecret()
 	id := gate.NewID(5)
 	for w.st.invites[id].ID != "" {
@@ -181,7 +142,7 @@ func (w *Web) issue(login, device string) (InviteLink, error) {
 	if err := w.commitLocked(Change{Invites: []Invite{inv}}); err != nil {
 		return InviteLink{}, err
 	}
-	w.log.Info("webapp: link issued for a login", "invite", inv.ID, "endpoint", login, "own", device != "")
+	w.log.Info("webapp: link issued for a login", "invite", inv.ID, "endpoint", login)
 	return InviteLink{ID: inv.ID, URL: w.joinURL(token), ExpiresAt: inv.ExpiresAt}, nil
 }
 

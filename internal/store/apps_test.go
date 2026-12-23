@@ -265,7 +265,7 @@ func TestMigrateToApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	tok, err := webapp.AppToken(g, t.TempDir())
+	tok, err := webapp.AppToken(g)
 	if err != nil {
 		t.Fatal(err)
 	}

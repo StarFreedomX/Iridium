@@ -2,8 +2,9 @@ package store
 
 import (
 	"database/sql"
-	"errors"
 	"sync"
+
+	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
 // A login of this node bound to a login of a linked node (docs/link.md "账号绑定"): both kept by
@@ -35,12 +36,13 @@ const (
 type Bind struct {
 	Here, Peer, There, State string
 	NameNode, FaceNode       string
+	GitHubNode               string
 	Ask                      string
 	At                       int64
 }
 
 // ErrBound: the login here, or the one there, is bound already to another of that node.
-var ErrBound = errors.New("bound already")
+var ErrBound = fault.New(fault.Bound, "bound already")
 
 type bindCache struct {
 	mu   sync.Mutex
@@ -62,7 +64,7 @@ func (s *Store) Binds() ([]Bind, error) {
 	if s.binds.read {
 		return s.binds.rows, nil
 	}
-	rows, err := s.db.Query(`SELECT here, peer, there, state, name_node, face_node, ask, at FROM binds ORDER BY at`)
+	rows, err := s.db.Query(`SELECT here, peer, there, state, name_node, face_node, github_node, ask, at FROM binds ORDER BY at`)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +72,7 @@ func (s *Store) Binds() ([]Bind, error) {
 	var out []Bind
 	for rows.Next() {
 		var b Bind
-		if err := rows.Scan(&b.Here, &b.Peer, &b.There, &b.State, &b.NameNode, &b.FaceNode, &b.Ask, &b.At); err != nil {
+		if err := rows.Scan(&b.Here, &b.Peer, &b.There, &b.State, &b.NameNode, &b.FaceNode, &b.GitHubNode, &b.Ask, &b.At); err != nil {
 			return nil, err
 		}
 		out = append(out, b)
@@ -112,8 +114,8 @@ func (s *Store) PutBind(b Bind) error {
 		if _, err := tx.Exec(`DELETE FROM binds WHERE (here = ? AND peer = ?) OR there = ?`, b.Here, b.Peer, b.There); err != nil {
 			return err
 		}
-		_, err = tx.Exec(`INSERT INTO binds(here, peer, there, state, name_node, face_node, ask, at) VALUES(?,?,?,?,?,?,?,?)`,
-			b.Here, b.Peer, b.There, b.State, b.NameNode, b.FaceNode, b.Ask, b.At)
+		_, err = tx.Exec(`INSERT INTO binds(here, peer, there, state, name_node, face_node, github_node, ask, at) VALUES(?,?,?,?,?,?,?,?,?)`,
+			b.Here, b.Peer, b.There, b.State, b.NameNode, b.FaceNode, b.GitHubNode, b.Ask, b.At)
 		return err
 	})
 }
@@ -137,10 +139,11 @@ func (s *Store) EndBind(here, there string) error {
 	return err
 }
 
-// SetBindLooks sets whose name and face a bound pair shows: whether it is bound.
-func (s *Store) SetBindLooks(here, there, nameNode, faceNode string) (bool, error) {
+// SetBindLooks sets whose name and face a bound pair shows and whose GitHub it acts by: whether
+// it is bound.
+func (s *Store) SetBindLooks(here, there, nameNode, faceNode, githubNode string) (bool, error) {
 	defer s.bindsChanged()
-	r, err := s.db.Exec(`UPDATE binds SET name_node = ?, face_node = ? WHERE here = ? AND there = ? AND state = ?`, nameNode, faceNode, here, there, BindBound)
+	r, err := s.db.Exec(`UPDATE binds SET name_node = ?, face_node = ?, github_node = ? WHERE here = ? AND there = ? AND state = ?`, nameNode, faceNode, githubNode, here, there, BindBound)
 	if err != nil {
 		return false, err
 	}

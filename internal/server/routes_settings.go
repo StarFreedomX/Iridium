@@ -14,7 +14,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/platform"
+	"github.com/kumoSleeping/iridium/internal/reserve"
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
@@ -27,7 +30,7 @@ func (s *Server) settingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/settings", s.bashPerson(s.putSettings))
 }
 
-// settingsFor returns the live settings scoped to c; LinkDirect details require host Admin[Bash].
+// settingsFor returns the live settings scoped to c; LinkDirect details require host Member.
 func (s *Server) settingsFor(c caller) api.Settings {
 	t := s.m.Tuned()
 	s.cmu.Lock()
@@ -53,7 +56,28 @@ func (s *Server) settingsFor(c caller) api.Settings {
 		}
 		direct = api.LinkDirectSettings{On: ld.On, Port: ld.Port, Nets: nets, AnyNet: ld.AnyNet, Current: s.links.CurrentNets()}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct}
+	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct, Reserve: s.reserveNow(t.Reserve)}
+}
+
+// reserveNow is c on this machine; nil where work cannot be limited.
+func (s *Server) reserveNow(c reserve.Config) *api.ReserveSettings {
+	m := s.m.Machine()
+	if m == (platform.Limits{}) {
+		return nil
+	}
+	now, auto, most := c.Of(m), reserve.Auto(m), reserve.Max(m)
+	return &api.ReserveSettings{
+		Memory: api.ReserveAmount{Now: now.MemoryMB, Auto: auto.MemoryMB, Max: most.MemoryMB, Total: int(m.Memory >> 20), Set: c.MemoryMB != nil},
+		CPU:    api.ReserveAmount{Now: now.CPUCores, Auto: auto.CPUCores, Max: most.CPUCores, Total: m.CPU, Set: c.CPUCores != nil},
+	}
+}
+
+// reserveOf is v as the config keeps it: -1 is none set.
+func reserveOf(v int) *int {
+	if v < 0 {
+		return nil
+	}
+	return &v
 }
 
 // linkOrder returns a copy of the configured Link display order.
@@ -86,13 +110,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if p.IdleReap != nil {
 		d, err := parseDuration(*p.IdleReap)
 		if err != nil {
-			fail(w, http.StatusBadRequest, "idleReap: "+err.Error())
+			refuse(w, fault.BadRequest, "idleReap: "+err.Error())
 			return
 		}
 		reap = d
 	}
 	if p.Lang != nil && *p.Lang != "zh" && *p.Lang != "en" {
-		fail(w, http.StatusBadRequest, `lang: "zh" or "en"`)
+		refuse(w, fault.BadRequest, `lang: "zh" or "en"`)
 		return
 	}
 	if p.LinkDirect != nil {
@@ -104,20 +128,31 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			for _, n := range *p.LinkDirect.Nets {
 				gw := strings.ToLower(strings.TrimSpace(n.GW))
 				if gw != "" && !isValidDirectGW(gw) {
-					fail(w, http.StatusBadRequest, fmt.Sprintf("linkDirect.nets: invalid gateway id %q", n.GW))
+					refuse(w, fault.BadRequest, fmt.Sprintf("linkDirect.nets: invalid gateway id %q", n.GW))
 					return
 				}
 			}
 		}
 	}
+	if p.Reserve != nil {
+		most := reserve.Max(s.m.Machine())
+		if v := p.Reserve.MemoryMB; v != nil && (*v < -1 || *v > most.MemoryMB) {
+			refuse(w, fault.BadRequest, fmt.Sprintf("reserve.memoryMB: 0 to %d, or -1 for automatic", most.MemoryMB))
+			return
+		}
+		if v := p.Reserve.CPUCores; v != nil && (*v < -1 || *v > most.CPUCores) {
+			refuse(w, fault.BadRequest, fmt.Sprintf("reserve.cpuCores: 0 to %d, or -1 for automatic", most.CPUCores))
+			return
+		}
+	}
 	for a, mode := range p.Modes {
 		info, ok := agents.Get(api.Agent(a))
 		if !ok {
-			fail(w, http.StatusBadRequest, "modes: no agent "+a)
+			refuse(w, fault.BadRequest, "modes: no agent "+a)
 			return
 		}
 		if mode != "" && !slices.Contains(info.Caps.Modes, mode) {
-			fail(w, http.StatusBadRequest, fmt.Sprintf("modes: %s has no approval mode %q (%s)", info.Name, mode, strings.Join(info.Caps.Modes, ", ")))
+			refuse(w, fault.BadRequest, fmt.Sprintf("modes: %s has no approval mode %q (%s)", info.Name, mode, strings.Join(info.Caps.Modes, ", ")))
 			return
 		}
 	}
@@ -148,6 +183,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if p.LinkOrder != nil {
 			c.LinkOrder = cleanLinkOrder(*p.LinkOrder)
 		}
+		if p.Reserve != nil {
+			if v := p.Reserve.MemoryMB; v != nil {
+				c.Reserve.MemoryMB = reserveOf(*v)
+			}
+			if v := p.Reserve.CPUCores; v != nil {
+				c.Reserve.CPUCores = reserveOf(*v)
+			}
+		}
 		if p.LinkDirect != nil {
 			if p.LinkDirect.On != nil {
 				c.LinkDirect.On = *p.LinkDirect.On
@@ -163,6 +206,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.error(w, r, err)
 		return
+	}
+	if p.Reserve != nil {
+		if err := s.m.LimitWork(context.WithoutCancel(r.Context())); err != nil {
+			s.error(w, r, err)
+			return
+		}
 	}
 	if p.LinkOrder != nil {
 		s.terminalsChanged()

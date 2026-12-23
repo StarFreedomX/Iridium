@@ -50,12 +50,38 @@ describe("batch 1 previews (media, PDF, SVG, GBK)", () => {
     expect(video.getAttribute("preload")).toBe("none");
     expect(video.getAttribute("width")).toBe("1280");
     expect(video.getAttribute("height")).toBe("720");
+    const videoDl = host.querySelector('a[download="demo.mp4"]')!;
+    expect(videoDl).not.toBeNull();
+    expect(videoDl.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/v1?download&v=42");
 
     const audio = host.querySelector("audio")!;
     expect(audio).not.toBeNull();
     expect(audio.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/a1?preview=media&v=43");
     expect(audio.getAttribute("loading")).toBe("lazy");
     expect(audio.hasAttribute("controls")).toBe(true);
+    const audioDl = host.querySelector('a[download="voice.wav"]')!;
+    expect(audioDl).not.toBeNull();
+    expect(audioDl.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/a1?download&v=43");
+  });
+
+  test("Files removes download link when video or audio fails and enters Missing state", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ code: "no_such_file" }), { status: 404 }));
+    const { host, render } = mount(
+      <Files
+        session="ch-1"
+        files={[{ ref: "v2", name: "gone.mp4", path: "/w/gone.mp4", size: 1_000_000, mime: "video/mp4", kind: "video", mtime: 44 }]}
+      />,
+    );
+    await render();
+    expect(host.querySelector('a[download="gone.mp4"]')).not.toBeNull();
+    await act(async () => {
+      host.querySelector("video")!.dispatchEvent(new Event("error"));
+    });
+    await vi.waitFor(() => {
+      expect(host.querySelector("video")).toBeNull();
+      expect(host.querySelector('a[download="gone.mp4"]')).toBeNull();
+      expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("gone.mp4");
+    });
   });
 
   test("inline video and PDF links open inside FileWindow with compressed preview / embedded iframe and original download", async () => {

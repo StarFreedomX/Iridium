@@ -1,13 +1,19 @@
 package webapp
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
 type appStartReply struct {
@@ -488,5 +494,122 @@ func TestAppLoginOneKey(t *testing.T) {
 	}
 	if code := answer(id, 0, ""); code != http.StatusForbidden {
 		t.Fatalf("cli allowed with no number: %d", code)
+	}
+}
+
+func TestAppStartRequestOrigin(t *testing.T) {
+	dir := t.TempDir()
+	coreStore, err := gate.OpenJSONStore(filepath.Join(dir, "gate.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := OpenJSONStore(filepath.Join(dir, "web.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := gate.New(gate.Config{Self: testSelf, Store: coreStore})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { g.Close() })
+	tok, err := AppToken(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(Config{Public: true, Core: g, Token: tok, Store: store, StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { w.Close() })
+	handler := w.Handler(http.NotFoundHandler(), http.NotFoundHandler())
+
+	sum := sha256.Sum256([]byte("secret"))
+	body, _ := json.Marshal(appStartRequest{Name: "pc", Verifier: base64.RawURLEncoding.EncodeToString(sum[:])})
+	cases := []struct {
+		name   string
+		host   string
+		header map[string]string
+		want   string
+	}{
+		{"plain http host", "192.168.1.5:7810", nil, "http://192.168.1.5:7810/_ir/app?id="},
+		{"http default port stripped", "192.168.1.5:80", nil, "http://192.168.1.5/_ir/app?id="},
+		{"https host header", "iridium.taildf15d9.ts.net", map[string]string{"X-Forwarded-Proto": "https"}, "https://iridium.taildf15d9.ts.net/_ir/app?id="},
+		{"forwarded host and default https port", "127.0.0.1:7810", map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "iridium.taildf15d9.ts.net:443, proxy"}, "https://iridium.taildf15d9.ts.net/_ir/app?id="},
+		{"invalid forwarded host", "127.0.0.1:7810", map[string]string{"X-Forwarded-Host": "evil.example/path"}, "/_ir/app?id="},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/_ir/api/app/start", bytes.NewReader(body))
+			r.Host = tc.host
+			r.RemoteAddr = "203.0.113.9:50000"
+			r.Header.Set("Content-Type", "application/json")
+			for k, v := range tc.header {
+				r.Header.Set(k, v)
+			}
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, r)
+			wantStatus(t, rec, http.StatusOK)
+			got := decode[appStartReply](t, rec)
+			if !strings.HasPrefix(got.URL, tc.want) || got.ID == "" {
+				t.Fatalf("url %q, want prefix %q", got.URL, tc.want)
+			}
+		})
+	}
+
+	// A configured public.origin wins over Host and X-Forwarded-Host.
+	h := newHarness(t, testOrigin)
+	r := httptest.NewRequest(http.MethodPost, "/_ir/api/app/start", bytes.NewReader(body))
+	r.Host = "127.0.0.1:7810"
+	r.RemoteAddr = "203.0.113.9:50000"
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-Forwarded-Host", "other.example")
+	rec := httptest.NewRecorder()
+	h.h.ServeHTTP(rec, r)
+	wantStatus(t, rec, http.StatusOK)
+	if got := decode[appStartReply](t, rec); !strings.HasPrefix(got.URL, testOrigin+"/_ir/app?id=") {
+		t.Fatalf("configured origin url %q, want prefix %q", got.URL, testOrigin+"/_ir/app?id=")
+	}
+
+	// When a passkey is bound to testOrigin (ir.example.com), /_ir/api/session reports
+	// passkey=true on ir.example.com (directly or via X-Forwarded-Host) and passkey=false
+	// when visited over a Tailscale IP or .ts.net hostname where that RP ID cannot work.
+	wantStatus(t, h.join(&authenticator{t: t, origin: testOrigin}, h.setupToken(), ptr("mac")), http.StatusOK)
+	h.bindPasskey(&authenticator{t: t, origin: testOrigin})
+	checkPasskey := func(host, xfh string, want bool) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/_ir/api/session", nil)
+		req.Host = host
+		req.RemoteAddr = "100.64.1.9:50000"
+		if xfh != "" {
+			req.Header.Set("X-Forwarded-Host", xfh)
+		}
+		rw := httptest.NewRecorder()
+		h.h.ServeHTTP(rw, req)
+		wantStatus(t, rw, http.StatusOK)
+		if got := decode[sessionReply](t, rw); got.Passkey != want {
+			t.Fatalf("host=%q xfh=%q: Passkey=%v, want %v", host, xfh, got.Passkey, want)
+		}
+	}
+	checkPasskey("ir.example.com", "", true)
+	checkPasskey("127.0.0.1:7810", "ir.example.com", true)
+	checkPasskey("100.64.1.2:7810", "", false)
+	checkPasskey("iridium.taildf15d9.ts.net", "", false)
+}
+
+// The Android app's request is told as a phone's: its browser leads back to the app (gate.js).
+func TestAppLoginPhone(t *testing.T) {
+	h := newHarness(t, testOrigin)
+	a := &authenticator{t: t, origin: testOrigin}
+	wantStatus(t, h.join(a, h.setupToken(), ptr("Kumo")), http.StatusOK)
+	for ua, phone := range map[string]bool{"Iridium (Android)": true, "Go-http-client/2.0": false} {
+		v := sha256.Sum256([]byte(ua))
+		s := decode[map[string]any](t, h.do(req{method: "POST", path: "/_ir/api/app/start", noCookie: true, header: map[string]string{"Origin": "", "Sec-Fetch-Site": "", "User-Agent": ua},
+			body: appStartRequest{Name: "V2545A", Verifier: base64.RawURLEncoding.EncodeToString(v[:])}}))
+		id := s["id"].(string)
+		h.secrets = append(h.secrets, id)
+		i := decode[map[string]any](t, h.do(req{method: "POST", path: "/_ir/api/app/info", body: appIDRequest{ID: id}}))
+		if i["phone"] != phone || i["app"] != true {
+			t.Errorf("%s: info %v", ua, i)
+		}
 	}
 }

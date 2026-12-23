@@ -3,8 +3,9 @@
 // are; a table's rows.
 
 /** How a file previews: Markdown drawn, a table, code in colours, plain text, SVG image/source,
- *  PDF embedded, or native video/audio playback; none, it downloads. */
-export type PreviewKind = "markdown" | "mermaid" | "html" | "svg" | "csv" | "tsv" | "code" | "text" | "pdf" | "video" | "audio";
+ *  PDF embedded, an Office file's words, tables and pictures as the server reads them, or native
+ *  video/audio playback; none, it downloads. */
+export type PreviewKind = "markdown" | "mermaid" | "html" | "svg" | "csv" | "tsv" | "code" | "text" | "pdf" | "office" | "video" | "audio";
 
 export type TextEncoding = "utf-8" | "gb18030" | "utf-16le" | "utf-16be";
 
@@ -16,6 +17,8 @@ export const PREVIEW_ROWS = 5000;
 const TEXT = new Set(["txt", "text", "log", "out", "err"]);
 const VIDEO = new Set(["mp4", "m4v", "webm", "ogv", "mov", "mkv", "avi", "3gp"]);
 const AUDIO = new Set(["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac", "aif", "aiff", "weba"]);
+// The names internal/office reads (office.Is).
+const OFFICE = new Set(["docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "pptx", "pptm", "ppsx", "ppsm", "potx", "potm"]);
 // Code and config, coloured where hl.tsx knows the language.
 const CODE = new Set(
   (
@@ -39,6 +42,7 @@ export function previewKind(name: string, mime?: string): PreviewKind | undefine
   if (ext === "csv") return "csv";
   if (ext === "tsv" || ext === "tab") return "tsv";
   if (ext === "pdf") return "pdf";
+  if (ext && OFFICE.has(ext)) return "office";
   if (ext && VIDEO.has(ext)) return "video";
   if (ext && AUDIO.has(ext)) return "audio";
   if (ext && TEXT.has(ext)) return "text";
@@ -57,13 +61,19 @@ export function previewKind(name: string, mime?: string): PreviewKind | undefine
   return undefined;
 }
 
-/** Adds preview=media to a file URL unless download or preview is already set. */
-export function mediaPreviewURL(url: string): string {
+/** What the server makes of a file of kind to preview it (?preview=); undefined: the file as it is. */
+export function madeFor(kind: PreviewKind): "media" | "document" | undefined {
+  return kind === "video" || kind === "audio" ? "media" : kind === "office" ? "document" : undefined;
+}
+
+/** url asking for that preview, unless it asks for a download or a preview already. */
+export function previewURL(url: string, kind: PreviewKind): string {
+  const made = madeFor(kind);
+  if (!made) return url;
   const [base, query = ""] = url.split("?");
   const params = new URLSearchParams(query);
-  if (!params.has("download") && !params.has("preview")) params.set("preview", "media");
-  const qs = params.toString();
-  return qs ? `${base}?${qs}` : base!;
+  if (!params.has("download") && !params.has("preview")) params.set("preview", made);
+  return `${base}?${params}`;
 }
 
 /** The total size a response's Content-Range gives ("bytes 0-1048575/5242880"); undefined: not

@@ -109,6 +109,16 @@ func (b *darwinInput) openAXSession() *axSession {
 			}
 		}
 	}
+	// AXWindows leaves out a window on another Space; the app still tells its main and focused ones.
+	for _, name := range []string{"AXMainWindow", "AXFocusedWindow"} {
+		if s.targetWin != 0 {
+			break
+		}
+		var id uint32
+		if w := s.attr(app, name); w != 0 && vapi.axGetWindow(w, &id) == 0 && id == b.window.ID {
+			s.targetWin = w
+		}
+	}
 	return s
 }
 
@@ -425,8 +435,9 @@ func (s *axSession) selectAll(field uintptr) (ok, unread bool) {
 // cannot target an occluded same-process window directly.
 func (b *darwinInput) axHitTestSubtree(ax *darwinAXAPI, wapi *darwinWinAPI, attr func(uintptr, string) uintptr, root uintptr, pt FloatPoint) uintptr {
 	const (
-		maxVisited = 400
-		maxDepth   = 18
+		// A web page's controls lie 20 and more levels down; what does not hold pt is left out.
+		maxVisited = 3000
+		maxDepth   = 60
 	)
 	visited := 0
 	var (
@@ -482,6 +493,41 @@ func (b *darwinInput) axHitTestSubtree(ax *darwinAXAPI, wapi *darwinWinAPI, attr
 	}
 	walk(root, 0)
 	return best
+}
+
+// toggleAt is the checkbox or radio button drawn at pt by one of chain, the
+// elements from the one under pt up. A page often hides the control itself, of
+// no size or beside its picture, so that the point falls on the picture.
+func (s *axSession) toggleAt(chain []uintptr, pt FloatPoint) uintptr {
+	const side = 48
+	for i, el := range chain {
+		_, size, ok := s.bounds(el)
+		if i > 3 || !ok || size.W > side || size.H > side {
+			return 0
+		}
+		var found uintptr
+		var walk func(el uintptr, depth int)
+		walk = func(el uintptr, depth int) {
+			if found != 0 || depth > 3 {
+				return
+			}
+			if role := s.role(el); (role == "AXCheckBox" || role == "AXRadioButton") && s.can(el, "AXPress") {
+				found = el
+				return
+			}
+			kids := s.attr(el, "AXChildren")
+			if kids == 0 {
+				return
+			}
+			for i := range min(s.wapi.cfArrayGetCount(kids), 8) {
+				walk(s.wapi.cfArrayGetValueAtIndex(kids, i), depth+1)
+			}
+		}
+		if walk(el, 0); found != 0 {
+			return found
+		}
+	}
+	return 0
 }
 
 // Press performs AXPress on the control under pt in the bound window.
@@ -540,6 +586,11 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 	idx := pickAXPressIndex(nodes, pt, limit)
 	if idx >= 0 && idx < len(elems) {
 		first := elems[idx]
+		if !axControlRoles[nodes[idx].Role] || axCellRoles[nodes[idx].Role] {
+			if el := s.toggleAt(elems, pt); el != 0 {
+				first = el
+			}
+		}
 		if s.can(first, "AXScrollToVisible") {
 			s.perform(first, "AXScrollToVisible")
 		}
@@ -611,7 +662,7 @@ func (b *darwinInput) ContextMenu(pt FloatPoint) (string, bool, error) {
 // current selection / insert at the caret, falling back to AXValue with
 // AXSelectedTextRange splicing.
 func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, error) {
-	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false, nil
 	}
 	s := b.openAXSession()
@@ -627,7 +678,7 @@ func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, 
 // axWriteFocused writes text into an already-focused editable AX element inside
 // the bound background window when no pointer location is available.
 func (b *darwinInput) axWriteFocused(text string) (string, bool) {
-	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false
 	}
 	s := b.openAXSession()
@@ -648,7 +699,7 @@ func (b *darwinInput) AllSelected() bool       { return b.leftSelected }
 func (b *darwinInput) KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (string, bool, error) {
 	cmd := len(mods) == 1 && mods[0] == ModMeta
 	erase := len(mods) == 0 && b.allSelected && (key == "backspace" || key == "delete")
-	if !erase && !(cmd && (key == "v" || key == "a")) {
+	if b.flutter || !erase && !(cmd && (key == "v" || key == "a")) {
 		return "", false, nil
 	}
 	if frontPID() == b.window.PID && b.checkKeyboard() == nil {

@@ -242,7 +242,7 @@ func (o *Options) Run(ctx context.Context) error {
 		var restarting atomic.Bool
 		var ex *executor.Executor
 		ex, err = executor.New(executor.Options{
-			URL: wsURL(o.URL), Token: tok, State: o.stateDir(), Roots: o.Roots, Deny: []string{o.tokenDir()},
+			URL: wsURL(o.URL), At: o.URL, Token: tok, State: o.stateDir(), Roots: o.Roots, Deny: []string{o.tokenDir()},
 			Shell: o.Shell, CU: o.CU, CUHost: o.CUHost, Program: o.program(), HTTPClient: o.HTTP, Logf: o.logf, IR: selfExe(),
 			Connected: func(name string) {
 				up = true

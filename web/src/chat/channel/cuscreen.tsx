@@ -1,6 +1,9 @@
 // Top-of-pane live ICU preview and low-bandwidth interactive remote control (desktop + mobile RDP-style).
 // Renders binary dirty-tile JPEG frames onto one persistent <canvas> inside ChannelPage (never portaled
 // into the phone bottom dock and never covering the desktop left sidebar).
+import { faultOf } from "../../faults";
+import { errText } from "../../toast";
+import { writeText } from "../../clipboard";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -18,7 +21,7 @@ import {
   ZoomIn,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, api } from "../../api/client";
+import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
 import { Choose, type ChooseOption } from "../../choose";
@@ -89,8 +92,20 @@ function useDocVisible(): boolean {
 
 /** How long an unsubscribed session stream stays connected across channel switches before closing. */
 export const CU_STREAM_KEEP_WARM_MS = 60_000;
+/** Shortened warm stream retention while the browser tab is hidden. */
+export const CU_STREAM_HIDDEN_WARM_MS = 3_000;
 const MAX_WARM_STREAMS = 4;
 const MAX_CACHED_SLOTS = 12;
+
+function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function warmKeepMs(docVisible?: boolean): number {
+  const visible = docVisible ?? (typeof document === "undefined" || document.visibilityState !== "hidden");
+  return visible ? CU_STREAM_KEEP_WARM_MS : CU_STREAM_HIDDEN_WARM_MS;
+}
 
 interface StreamOpts {
   visible: boolean;
@@ -105,15 +120,6 @@ interface StreamOpts {
 interface SlotSubscriber {
   getCanvas: () => HTMLCanvasElement | null;
   onStats: (next: StreamStats) => void;
-}
-
-interface TargetSnapshot {
-  buffer: HTMLCanvasElement;
-  frameW: number;
-  frameH: number;
-  host: string;
-  os: string;
-  target: string;
 }
 
 interface StreamSlot {
@@ -132,7 +138,6 @@ interface StreamSlot {
 }
 
 const slotPool = new Map<string, StreamSlot>();
-const targetFrames = new Map<string, TargetSnapshot>();
 
 function makeSlotKey(opts: { channel?: string; computer?: string }): string {
   return `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
@@ -192,45 +197,39 @@ function trimSlotCaches() {
     }
   }
 
-  // Bound total cached offscreen canvases in LRU insertion order.
+  // Bound total cached offscreen canvases in LRU insertion order and zero evicted backing stores immediately.
   if (slotPool.size > MAX_CACHED_SLOTS) {
     for (const [k, sl] of slotPool) {
       if (slotPool.size <= MAX_CACHED_SLOTS) break;
       if (sl.subs.size === 0 && sl.ac === null && sl.retryTimer === undefined) {
         stopSlotStream(sl);
+        releaseCanvas(sl.buffer);
         slotPool.delete(k);
       }
     }
   }
-  while (targetFrames.size > MAX_CACHED_SLOTS) {
-    const oldest = targetFrames.keys().next().value;
-    if (oldest === undefined) break;
-    targetFrames.delete(oldest);
-  }
 }
 
-function saveTargetSnapshot(tKey: string, slot: StreamSlot) {
-  if (!tKey || slot.buffer.width <= 0 || slot.buffer.height <= 0 || typeof document === "undefined") return;
-  let snap = targetFrames.get(tKey);
-  if (snap) {
-    targetFrames.delete(tKey);
-  } else {
-    snap = {
-      buffer: document.createElement("canvas"),
-      frameW: slot.stats.frameW,
-      frameH: slot.stats.frameH,
-      host: slot.stats.host,
-      os: slot.stats.os,
-      target: slot.stats.target,
-    };
+function findTargetDonor(tKey: string, skip: StreamSlot): StreamSlot | undefined {
+  let donor: StreamSlot | undefined;
+  for (const sl of slotPool.values()) {
+    if (sl === skip || sl.targetKey !== tKey || !sl.stats.hasFrame) continue;
+    if (sl.buffer.width > 0 && sl.buffer.height > 0 && sl.stats.frameW > 0 && sl.stats.frameH > 0) {
+      donor = sl;
+    }
   }
-  if (blitCanvas(slot.buffer, snap.buffer)) {
-    snap.frameW = slot.stats.frameW;
-    snap.frameH = slot.stats.frameH;
-    snap.host = slot.stats.host;
-    snap.os = slot.stats.os;
-    snap.target = slot.stats.target;
-    targetFrames.set(tKey, snap);
+  return donor;
+}
+
+function tightenHiddenWarmTimers() {
+  const now = Date.now();
+  for (const sl of slotPool.values()) {
+    if (sl.subs.size === 0 && (sl.ac !== null || sl.retryTimer !== undefined)) {
+      const elapsed = sl.lastDetachedAt > 0 ? Math.max(0, now - sl.lastDetachedAt) : 0;
+      const delay = Math.max(0, CU_STREAM_HIDDEN_WARM_MS - elapsed);
+      clearTimeout(sl.warmTimer);
+      sl.warmTimer = setTimeout(() => stopSlotStream(sl, "idle"), delay);
+    }
   }
 }
 
@@ -262,20 +261,20 @@ function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarg
     slotPool.set(key, slot);
   }
 
-  // Seed a fresh session slot immediately from a cached frame of the exact same (computer, window, display)
-  // so switching to another channel on the same host shows its last image on frame 0 without "连接中".
+  // Seed a fresh session slot directly from an existing warm slotPool entry matching (computer, window, display)
+  // so switching to another channel on the same host shows its last image on frame 0 without duplicating 12 canvases.
   if (!slot.stats.hasFrame && tKey) {
-    const snap = targetFrames.get(tKey);
-    if (snap && snap.frameW > 0 && snap.frameH > 0 && blitCanvas(snap.buffer, slot.buffer)) {
+    const donor = findTargetDonor(tKey, slot);
+    if (donor && blitCanvas(donor.buffer, slot.buffer)) {
       slot.stats = {
         ...slot.stats,
         status: opts.paused ? "paused" : "idle",
         hasFrame: true,
-        frameW: snap.frameW,
-        frameH: snap.frameH,
-        host: snap.host || opts.computer || "",
-        os: snap.os,
-        target: snap.target,
+        frameW: donor.stats.frameW,
+        frameH: donor.stats.frameH,
+        host: donor.stats.host || opts.computer || "",
+        os: donor.stats.os,
+        target: donor.stats.target,
         error: "",
       };
     }
@@ -369,7 +368,6 @@ function startSlotStream(slot: StreamSlot, url: string) {
               frameH: h.h && h.h > 0 ? h.h : slot.buffer.height || slot.stats.frameH,
             };
             publishSlotStats(slot, nextStats);
-            saveTargetSnapshot(slot.targetKey, slot);
           }
         }
       }
@@ -390,10 +388,10 @@ function startSlotStream(slot: StreamSlot, url: string) {
 onCUScreenResetForTest(() => {
   for (const sl of slotPool.values()) {
     stopSlotStream(sl);
+    releaseCanvas(sl.buffer);
     sl.subs.clear();
   }
   slotPool.clear();
-  targetFrames.clear();
 });
 
 function useCUStream(
@@ -462,8 +460,11 @@ function useCUStream(
       // Hidden due to session toggle or background tab: keep warm if already connected, schedule idle close.
       if ((slot.ac !== null || slot.retryTimer !== undefined) && slot.subs.size === 0 && !slot.warmTimer) {
         slot.lastDetachedAt = Date.now();
-        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), CU_STREAM_KEEP_WARM_MS);
+        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible));
         trimSlotCaches();
+      }
+      if (!docVisible) {
+        tightenHiddenWarmTimers();
       }
       setStats((prev) => ({ ...prev, status: prev.hasFrame ? "idle" : "paused", fps: 0 }));
       return;
@@ -501,11 +502,11 @@ function useCUStream(
       if (slot.subs.size === 0 && (slot.ac !== null || slot.retryTimer !== undefined)) {
         slot.lastDetachedAt = Date.now();
         clearTimeout(slot.warmTimer);
-        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), CU_STREAM_KEEP_WARM_MS);
+        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs());
         trimSlotCaches();
       }
     };
-  }, [active, hasTarget, slotKey, opts.visible, opts.paused, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -895,10 +896,10 @@ export function CUScreenOverlay({
         }
         return res;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
+        if (faultOf(err) === "cu_busy") {
           flashNotice(t("cu.busy"));
         } else if (err instanceof Error) {
-          flashNotice(err.message);
+          flashNotice(errText(err));
         }
         return null;
       }
@@ -1278,9 +1279,7 @@ export function CUScreenOverlay({
       await sendInput({ kind: "type", x: pt.x, y: pt.y, text: mapped.text });
     } else {
       const res = await sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });
-      if (res?.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(res.text).catch(() => {});
-      }
+      if (res?.text) void writeText(res.text).catch(() => {});
     }
   };
 
@@ -1345,10 +1344,8 @@ export function CUScreenOverlay({
   const handleCopyRemote = async () => {
     const res = await sendInput({ kind: "copy" });
     if (res?.ok) {
-      if (res.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(res.text).catch(() => {});
-      }
-      flashNotice(t("cu.copied"));
+      const copied = !res.text || (await writeText(res.text).then(() => true, () => false));
+      flashNotice(t(copied ? "cu.copied" : "err.action"));
     }
   };
 
@@ -1423,10 +1420,10 @@ export function CUScreenOverlay({
         !expanded
           ? phone
             ? "inset-x-2 top-11.5 z-20"
-            : "top-13 right-3 z-20 w-56"
+            : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
           : phone
             ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
-            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
+            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
         controlling && "overscroll-none",
       )}
     >

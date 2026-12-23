@@ -99,6 +99,15 @@ func runTool(parent context.Context, req passthrough.Request) (passthrough.Resul
 			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
 		}
 		return res, nil
+	case passthrough.ToolDocument:
+		res, err := readDocument(ctx, req, e.exchangeFile)
+		if err != nil {
+			return res, err
+		}
+		if os.Getenv("IRIDIUM_AGENT") == "agy" {
+			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
+		}
+		return res, nil
 	default:
 		engine := passthrough.Engine{Session: session, Exchange: e.exchangeFile}
 		res, err := engine.Run(req)

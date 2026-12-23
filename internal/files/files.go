@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/hex"
-	"errors"
 	"io"
 	"log"
 	"mime"
@@ -23,23 +22,24 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
 var (
-	ErrNoRef      = errors.New("no such file reference")
-	ErrNotFile    = errors.New("not a regular file")
-	ErrExists     = errors.New("the target exists; files are never overwritten")
-	ErrNoUpload   = errors.New("no such upload")
-	ErrOffset     = errors.New("the chunk's offset is not where the upload is")
-	ErrBusy       = errors.New("another chunk of this upload is being written")
-	ErrIncomplete = errors.New("the upload has not received every byte")
-	ErrChecksum   = errors.New("sha256 mismatch; the upload was discarded, start it again")
-	ErrTooLarge   = errors.New("file too large")
-	ErrTooLong    = errors.New("the chunk goes past the upload's size")
-	ErrDone       = errors.New("the upload is complete")
-	ErrNotImage   = errors.New("not an image that can be thumbnailed")
-	ErrBad        = errors.New("bad request")
+	ErrNoRef      = fault.New(fault.NoSuchFile, "no such file reference")
+	ErrNotFile    = fault.New(fault.NotFile, "not a regular file")
+	ErrExists     = fault.New(fault.Exists, "the target exists; files are never overwritten")
+	ErrNoUpload   = fault.New(fault.NoSuchFile, "no such upload")
+	ErrOffset     = fault.New(fault.UploadState, "the chunk's offset is not where the upload is")
+	ErrBusy       = fault.New(fault.UploadState, "another chunk of this upload is being written")
+	ErrIncomplete = fault.New(fault.UploadState, "the upload has not received every byte")
+	ErrChecksum   = fault.New(fault.Checksum, "sha256 mismatch; the upload was discarded, start it again")
+	ErrTooLarge   = fault.New(fault.TooLarge, "file too large")
+	ErrTooLong    = fault.New(fault.TooLarge, "the chunk goes past the upload's size")
+	ErrDone       = fault.New(fault.UploadState, "the upload is complete")
+	ErrNotImage   = fault.New(fault.NotImage, "not an image that can be thumbnailed")
+	ErrBad        = fault.New(fault.BadRequest, "bad request")
 )
 
 // Sessions is what the service needs of the session manager.
@@ -59,6 +59,9 @@ type Options struct {
 	// Visualizations is where session's agent keeps its visualizations on this computer, and the
 	// agent's own id of the session they go by (agents.Info.Visualizations); "" none.
 	Visualizations func(session string) (root, as string)
+	// EmbedDir is where session's agent keeps its own session-scoped artifacts/scratch inside its
+	// denied home, and the session subdir name (agents.Info.EmbedDir); "", "" none.
+	EmbedDir func(session string) (root, as string)
 	Keep           time.Duration // uploads older are removed; 0 keeps them
 	MaxFile        int64         // the largest upload; 0 is 2 GB
 	Logf           func(string, ...any)
@@ -78,9 +81,10 @@ type Service struct {
 	loaded    bool
 	linkWrite sync.Mutex                   // serialize publication with orphan copy cleanup
 	links     map[string]link              // id → record, as read (links.go)
-	seenViz   map[string]seenVisualization // session NUL path → what its marker gave (visualization.go)
-	snapshots map[string]*snapshotJob      // link id → its snapshot being taken
-	mediaJobs map[string]*mediaJob         // cache key → ffmpeg transcode/thumb in flight
+	seenViz     map[string]seenVisualization // session NUL path → what its marker gave (visualization.go)
+	snapshots   map[string]*snapshotJob      // link id → its snapshot being taken
+	mediaJobs   map[string]*mediaJob         // cache key → ffmpeg transcode/thumb in flight
+	thumbFlight thumbSingleflight
 }
 
 type sumKey struct {
@@ -269,7 +273,7 @@ func (s *Service) Annotate(session string, page *api.MessagePage) {
 func (s *Service) AnnotateBlocks(session, _ string, blocks []api.Block) {
 	for i := range blocks {
 		if blocks[i].Kind == api.BlockKindAssistant {
-			blocks[i].Text = s.VisualizationText(session, blocks[i].Text)
+			blocks[i].Text = s.EmbeddedText(session, s.VisualizationText(session, blocks[i].Text))
 		}
 		blocks[i].Files = s.files(session, blocks[i])
 	}
@@ -422,7 +426,10 @@ var extTypes = map[string]string{
 	".svg": "image/svg+xml", ".avif": "image/avif", ".bmp": "image/bmp", ".ico": "image/x-icon",
 	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg", ".mov": "video/quicktime", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".3gp": "video/3gpp",
 	".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac", ".opus": "audio/ogg", ".weba": "audio/webm", ".aiff": "audio/aiff", ".aif": "audio/aiff",
-	".pdf": "application/pdf", ".zip": "application/zip", ".gz": "application/gzip", ".tar": "application/x-tar",
+	".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+	".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+	".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+	".pdf":  "application/pdf", ".zip": "application/zip", ".gz": "application/gzip", ".tar": "application/x-tar",
 }
 
 func baseType(t string) string {

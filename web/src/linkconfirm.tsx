@@ -4,14 +4,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
-import { api, ApiError } from "./api/client";
+import { api } from "./api/client";
 import type { LinkConfirmation } from "./api/types.gen";
 import { MainKey, SecondKey } from "./card";
 import { useMe } from "./data";
+import { faultOf } from "./faults";
 import { t } from "./i18n";
-import { linkAsks, MemberGrant, NodeChip, useOwnName, WhoChip } from "./linkgrant";
+import { linkAsks, MemberGrant, ComputerChip, useOwnName, WhoChip } from "./linkgrant";
 import { Field } from "./rows";
-import { nameError, toast } from "./toast";
+import { errText, nameError, toast } from "./toast";
 import { Avatar, IrMark } from "./ui";
 import { personPattern } from "./who";
 
@@ -27,12 +28,13 @@ export function LinkConfirmDialog({
   onClose: () => void;
 }) {
   if (!code || error || !request) {
-    const status = error instanceof ApiError ? error.status : 0;
     const message = !code
       ? t("link.confirmMissing")
-      : status === 403
-        ? t("link.confirmAuth")
-        : t("link.confirmInvalid");
+      : error === undefined || faultOf(error) === "no_such_request"
+        ? t("link.confirmInvalid")
+        : faultOf(error) === "no_permission"
+          ? t("link.confirmAuth")
+          : errText(error);
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex items-center gap-3 px-5 pt-5 pb-4 pr-12">
@@ -73,8 +75,7 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
       toast(t(!accept ? "toast.denied" : request.back && !request.admin ? "link.confirmDonePendingBack" : "link.confirmDone"));
       onClose();
     } catch (e) {
-      const status = e instanceof ApiError ? e.status : 0;
-      setErrMsg(status === 422 ? t("link.confirmInvalid") : nameError(e) || t("link.confirmFailed"));
+      setErrMsg(faultOf(e) === "no_such_request" ? t("link.confirmInvalid") : nameError(e) || errText(e));
       setBusy(null);
     }
   };
@@ -98,7 +99,7 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
       <div className="no-bar min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col px-2.5 py-1.5 shadow-[inset_0_1px_0_var(--edge)]">
           <Field label={t("link.confirmFrom")}>
-            <NodeChip name={request.name} />
+            <ComputerChip id={request.by.id.split("/")[0]!} name={request.name} />
             <WhoChip id={request.by.id} name={senderName} />
           </Field>
           <Field label={t("link.confirmAs")}>
@@ -108,7 +109,7 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
 
         {mayGive ? (
           <div className="px-2.5 py-2 shadow-[inset_0_1px_0_var(--edge)]">
-            <MemberGrant who={{ id: request.by.id, name: senderName }} on={member} onChange={setMember} />
+            <MemberGrant name={senderName} on={member} onChange={setMember} />
           </div>
         ) : (
           request.back && (

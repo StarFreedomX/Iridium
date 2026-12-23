@@ -9,6 +9,7 @@ import {
   beginUpgrade,
   cancelUpgradeIfLive,
   checkServerReady,
+  filesOf,
   isUpgrading,
   onChunkLoadFailure,
   resetUpgradeForTest,
@@ -167,5 +168,93 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     expect(ok).toBe(true);
     expect(reloadedFor).toEqual(["/assets/index-new.js"]);
     expect(sessionStorage.getItem("ir:over")).toContain("in-flight draft");
+  });
+
+  const page = (entry: string) => `<!doctype html><html><head><script type="module" src="${entry}"></script></head><body><div id="root"></div></body></html>`;
+  const up = (entry: string) => async (url: string) => {
+    if (url === "/_ir/health") return new Response("{}", { status: 200 });
+    if (url === "/") return new Response(page(entry), { status: 200, headers: { "content-type": "text/html" } });
+    return new Response("", { status: 200, headers: { "content-type": "application/javascript" } });
+  };
+
+  test("an install that fails after \"restarting\" was said lifts the curtain", () => {
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    watchUpgrade();
+    setCarried("link", { live: true, rtt: 12 });
+    setCarried("update", { current: "v1.0.0", phase: "restarting", available: false, source: true } satisfies UpdateState);
+    expect(isUpgrading()).toBe(true);
+    setCarried("update", { current: "v1.0.0", phase: "failed", error: "disk full", available: true, source: true } satisfies UpdateState);
+    expect(isUpgrading()).toBe(false);
+  });
+
+  test("a page that saw neither the restart nor the gap loads once the daemon says a newer version, its scripts the same", async () => {
+    vi.stubGlobal("fetch", up("/assets/index-old.js"));
+    let reloads = 0;
+    setReloadForTest(() => { reloads++; });
+    watchUpgrade();
+    setCarried("link", { live: true, rtt: 12 });
+    setCarried("update", { current: "v1.0.0", phase: "idle", available: true, source: true } satisfies UpdateState);
+    beginUpgrade();
+    const done = waitReadyAndReload({ pollMs: 5, gapMs: 1 });
+    await new Promise((r) => setTimeout(r, 600));
+    expect(reloads).toBe(0); // not begun yet: the old daemon is as ready
+    setCarried("update", { current: "v1.1.0", phase: "idle", available: false, source: true } satisfies UpdateState);
+    expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("stuck"), 2_000))])).toBe(true);
+    expect(reloads).toBe(1);
+  });
+
+  test("the files fetched before the load: the first screen's and the home page's, not the later parts'", () => {
+    const html = '<head><meta name="home" content="/assets/home-1.js /assets/planet-engine-1.js"><script type="module" src="/assets/index-1.js"></script><meta name="later" content="/assets/chat-1.js"></head>';
+    expect(filesOf(html)).toEqual(["/assets/index-1.js", "/assets/home-1.js", "/assets/planet-engine-1.js"]);
+    expect(filesOf('<script type="module" src="/assets/index-1.js"></script>')).toEqual(["/assets/index-1.js"]);
+  });
+
+  test("the new build's files come before the load, and the stream stays shut from the gap till then", async () => {
+    const socks: { onclose: (() => void) | null; close: () => void }[] = [];
+    vi.stubGlobal("WebSocket", class { static OPEN = 1; static CONNECTING = 0; static CLOSED = 3; readyState = 0; onclose = null; constructor() { socks.push(this); } close() {} });
+    let back = false;
+    let came: ((r: Response) => void) | undefined;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (!back) return new Response('{"code":"starting"}', { status: 503 });
+      if (url === "/") return new Response(page("/assets/index-new.js").replace("</head>", '<link rel="modulepreload" crossorigin href="/assets/lib-new.js"><meta name="later" content="/assets/chat-new.js"></head>'), { status: 200, headers: { "content-type": "text/html" } });
+      if (url === "/assets/lib-new.js") return new Promise<Response>((r) => (came = r));
+      return new Response("", { status: 200, headers: { "content-type": "application/javascript" } });
+    });
+    vi.resetModules();
+    const { beginUpgrade, setReloadForTest, waitReadyAndReload, watchUpgrade } = await import("../src/upgrade");
+    const { follow, beat } = await import("../src/stream");
+    let reloads = 0;
+    setReloadForTest(() => { reloads++; });
+    follow(null);
+    expect(socks.length).toBe(1);
+    watchUpgrade();
+    beginUpgrade();
+    const done = waitReadyAndReload({ pollMs: 5, gapMs: 1 });
+    socks[0]!.onclose!();
+    beat();
+    follow("c1");
+    await new Promise((r) => setTimeout(r, 100));
+    back = true;
+    await vi.waitFor(() => expect(came).toBeDefined(), 3_000);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(reloads).toBe(0); // lib-new.js still on its way
+    came!(new Response("", { status: 200 }));
+    expect(await done).toBe(true);
+    expect(reloads).toBe(1);
+    expect(socks.length).toBe(1);
+    vi.resetModules();
+  });
+
+  test("a page whose words stop halfway is given up in time, not waited for", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/_ir/health") return new Response("{}", { status: 200 });
+      const body = new ReadableStream({ start: (c) => init?.signal?.addEventListener("abort", () => c.error(new Error("aborted"))) });
+      return new Response(body, { status: 200, headers: { "content-type": "text/html" } });
+    });
+    let got: unknown = "stuck";
+    void checkServerReady(1).then((r) => (got = r));
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(got).toEqual({ ready: false, nextEntry: null });
   });
 });

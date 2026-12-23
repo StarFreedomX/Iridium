@@ -4,9 +4,12 @@
 //    top-right WorkKey never tear down or drop out on frame 0.
 // 2. pageTurn draws already-loaded channels synchronously on both single and rapid back-and-forth
 //    switches without invoking document.startViewTransition or setting html[data-turn].
+// 3. On a computer the page pressed for is drawn after the press, not in it (pane.tsx), and moved in
+//    once it is there; on a phone, in the same draw.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
+import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
@@ -15,7 +18,9 @@ import { ChatPage } from "../src/chat/chat";
 import { channelLog } from "../src/chat/channel/log";
 import { unlendWork } from "../src/chat/channel/workkey";
 import { isWhole } from "../src/chats";
-import { pageTurn } from "../src/motion";
+import { pageTurn, turned } from "../src/motion";
+import { Pane } from "../src/pane";
+import type { Route } from "../src/route";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 
@@ -167,4 +172,50 @@ test("pageTurn draws cached channels synchronously without startViewTransition o
     if (prevVt) Object.defineProperty(document, "startViewTransition", prevVt);
     else Reflect.deleteProperty(document, "startViewTransition");
   }
+});
+
+test("a chat is moved in as it comes, not as it is asked for; one gone on from, not at all", () => {
+  for (const id of ["sw-a", "sw-b"]) {
+    channelLog(id).log.take({ data: [], start: 0, end: 0, more: false });
+    setCarried(`session:${id}`, stateOf(id, id, true));
+  }
+  host.innerHTML = '<main class="g-turn"><div role="log"></div></main>';
+  const animate = vi.fn(() => ({ cancel() {}, finished: Promise.resolve() }));
+  Object.assign(host.querySelector('[role="log"]')!, { animate });
+  const turn = pageTurn(() => true);
+  const draw = vi.fn();
+  turn({ name: "chat", id: "sw-a" }, { name: "chat", id: "sw-b" }, draw);
+  expect(draw).toHaveBeenCalledTimes(1);
+  expect(animate).not.toHaveBeenCalled();
+  turned();
+  expect(animate).toHaveBeenCalledTimes(1);
+  turned();
+  expect(animate).toHaveBeenCalledTimes(1);
+  turn({ name: "chat", id: "sw-b" }, { name: "chat", id: "sw-a" }, draw);
+  pageTurn(() => false)({ name: "chat", id: "sw-a" }, { name: "chat", id: "sw-b" }, draw);
+  turned();
+  expect(animate).toHaveBeenCalledTimes(1);
+});
+
+test("on a computer the press draws the old page once more at most, the new one whole after; on a phone at once", async () => {
+  const seen: string[] = [];
+  const Page = ({ id }: { id: string }) => (seen.push(id), <p>{id}</p>);
+  const at = (id: string): Route => ({ name: "chat", id });
+  const draw = (under: Route, phone: boolean) =>
+    root.render(
+      <Pane under={under} phone={phone}>
+        {(r) => <Page id={r.name === "chat" ? r.id : ""} />}
+      </Pane>,
+    );
+  await act(async () => draw(at("a"), false));
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = false;
+  flushSync(() => draw(at("b"), false));
+  expect(host.textContent).toBe("a");
+  flushSync(() => draw(at("c"), false));
+  expect(host.textContent).toBe("a");
+  await vi.waitFor(() => expect(host.textContent).toBe("c"));
+  expect(seen).not.toContain("b");
+  flushSync(() => draw(at("d"), true));
+  expect(host.textContent).toBe("d");
+  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
 });

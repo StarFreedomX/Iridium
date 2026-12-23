@@ -21,7 +21,7 @@ import { asDataURL } from "../../facepick";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
 import { Crop } from "../../profile";
-import { getCarried, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, rowIn, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
@@ -30,15 +30,14 @@ import { agentName, cn, Lamp, lampOf, PopSurface, sessionStatusText, Switch, Tip
 import { levelName } from "../effort";
 import { EffortFoot, formatTokens, MODEL_POPUP, modelView, QuotaDetail, QuotaSummary, Ring, SessionModels, SessionQuotaRow, useModelMenu, useMode, useSessionQuota } from "../meters";
 import { Frame } from "./edit";
-import { badgeSize, isFar } from "../../node";
+import { isFar } from "../../node";
 import { HERE, prefetchChoices, type At as ChoicesAt } from "../choices";
-import { NodeBadge, NodeLine, useNode } from "../../nodebadge";
+import { useNode } from "../../nodebadge";
 import { AgentPic, Face } from "./face";
 import { useFacePop } from "../facepop";
-import { cardAhead, cardQ, prefetchEdit, profileQ, useMembers } from "./gate";
+import { cardAhead, cardQ, patchChannelMember, prefetchEdit, profileQ, useMembers } from "./gate";
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
-import { memberError } from "./key";
 import { callOf, validNick, type AgentRow } from "./lib";
 import { agentOfRecord, canOf, isAgent, localSession, otherOf, recordOf, who, type Can } from "../../who";
 import { nodeStateAhead, sessionQuotaQ } from "../../chats";
@@ -57,29 +56,10 @@ const BUSY = new Set(["running", "compacting", "starting", "waiting"]);
 /** A member's state before the stream brings it, from its row. */
 const ghostOf = (row: Session): LiveSession => ({ ...row, asks: [], tasks: [], queue: [], end: 0, proc: -1 });
 
-const wakeSeq = new Map<string, number>();
-
 /** Updates a channel agent's wake triggers optimistically, then reconciles with the server
- *  (shared by AgentCard's self-wake switch and the member menu's WakePick). Ignores stale
- *  responses when toggled again before an earlier PATCH settles. */
+ *  (shared by AgentCard's self-wake switch and the member menu's WakePick). */
 function setMemberOn(qc: QueryClient, channel: string, member: string, on: Trigger[]) {
-  const key = `${channel}\0${member}`;
-  const seq = (wakeSeq.get(key) ?? 0) + 1;
-  wakeSeq.set(key, seq);
-  const was = qc.getQueryData<ChannelMembers>(["members", channel]);
-  if (was) qc.setQueryData<ChannelMembers>(["members", channel], { ...was, members: was.members.map((m) => (m.member === member ? { ...m, on } : m)) });
-  void api.patchMember(channel, member, { on }).then(
-    (ms) => {
-      if (wakeSeq.get(key) !== seq) return;
-      if (isFar(channel)) void qc.invalidateQueries({ queryKey: ["members", channel] });
-      else qc.setQueryData<ChannelMembers>(["members", channel], ms);
-      if (ms.warn?.length) toast(t("on.loop"), { description: ms.warn.join("\n") });
-    },
-    (e) => {
-      if (wakeSeq.get(key) === seq && was) qc.setQueryData<ChannelMembers>(["members", channel], was);
-      toast(t("err.action"), { error: true, description: memberError(e) });
-    },
-  );
+  patchChannelMember(qc, channel, member, { on });
 }
 
 /** Something that floats at a member's face: the app's one popover (ui.tsx PopSurface) unfolding
@@ -119,20 +99,22 @@ function useStatus(a: AgentRow): AgentRow["status"] | undefined {
 /** An agent's face beside what it said (the user, 2026-11-13): its harness's logo on a disc, its
  *  lamp on the corner. A press opens its card; the right button, or a finger held down, its menu.
  *  One of another Iridium's (who.ts; docs/link.md "谁") is drawn by the same face, can (what may be
- *  done with it here, CAN_NODE) as its node gives it: its own picture and its node's badge, its
- *  lamp as its state there says, its card, its menu (what is done to it done there). Its state
+ *  done with it here, CAN_NODE) as its node gives it: its own picture (its node, the
+ *  NodeChip after its name), its lamp as its state there says, its card, its menu (what is done to it done there). Its state
  *  asked again as it is pointed at: its card and its menu whole as they open. */
 export function AgentFace({ channel, a, can = canOf(a), call, record, may, size = 28, active = true }: { active?: boolean; channel: string; a: AgentRow; can?: Can; call?: (nick: string) => void; record?: (session: string, name?: string) => void; may: boolean; size?: number }) {
   const qc = useQueryClient();
   const full = useHostAccess();
   const [asked, setAsked] = useState<Ask | null>(null);
-  const node = useNode(a);
   const current = useStatus(a) ?? a.status;
   const status = active ? current : "idle";
   const rec = nodeRec(a);
   const seen = useAhead(
     () => {
       cardAhead(qc, a.member);
+      if (may && channel) {
+        void qc.prefetchQuery({ queryKey: ["members", channel], queryFn: () => api.members(channel), staleTime: 5_000 });
+      }
       if (rec) void nodeStateAhead(rec);
       if (a.agent && can.model) {
         const at = rec ? (isFar(channel) ? { channel } : { node: who(a.member).node, login: a.agent }) : isFar(channel) ? { channel } : HERE;
@@ -163,11 +145,10 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
             smaller than the face); compacting, face and lamp dance together (g-wine). */}
         <span className={cn("relative grid size-full place-items-center", status === "compacting" && "g-wine")}>
           <Pic a={a} size={size} logo={Math.round(size * 0.57)} />
-          {node && <NodeBadge node={node} size={badgeSize(size)} />}
           {/* At work or waiting only: no red for a process that ended badly (its message says so,
               and the next one starts it again; kumo, 2026-12-03). */}
           {can.lamp && status !== "idle" && status !== "error" && (
-            <span className={cn("absolute bottom-0 grid rounded-full bg-paper p-px", node ? "left-0" : "right-0")}>
+            <span className="absolute right-0 bottom-0 grid rounded-full bg-paper p-px">
               <Lamp status={status} />
             </span>
           )}
@@ -251,7 +232,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
       await save({ avatar: v });
       setPicture(undefined);
     } catch (e) {
-      toast(t("me.avatar"), { error: true, description: memberError(e) });
+      toast(t("me.avatar"), { error: true, description: errText(e) });
     } finally {
       setSavingAvatar(false);
     }
@@ -265,7 +246,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const ctxMax = hasCtx ? formatTokens(ctxTotal) : "";
   const keys: CardKey[] = [];
   // No 发消息 (kumo, 2026-12-05: no private chat with an agent either).
-  if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), run: () => (done(), call(callOf(a))) });
+  if (call && a.nick) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), solid: true, run: () => (done(), call(callOf(a))) });
   // Its record, what it was given and did, in a window over the page (recordopen.ts): every
   // agent's, a member's of a channel of several too (docs/route.md).
   // Uses the real context ring + used/max tokens (no extra "上下文" text once usage is known;
@@ -315,7 +296,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   if (editable && picture) {
     return (
       <div className="g-slide p-3.5">
-        <Crop src={picture} onCancel={() => setPicture(undefined)} onDone={(blob) => void asDataURL(blob).then(saveAvatar, (e) => toast(t("me.avatar"), { error: true, description: memberError(e) }))} />
+        <Crop src={picture} onCancel={() => setPicture(undefined)} onDone={(blob) => void asDataURL(blob).then(saveAvatar, (e) => toast(t("me.avatar"), { error: true, description: errText(e) }))} />
       </div>
     );
   }
@@ -342,6 +323,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
         />
       )}
       <ProfileCard
+        who={a.member}
         face={
           <span className="g-disc grid size-14 place-items-center rounded-face">
             <Pic a={a} size={56} logo={30} />
@@ -356,6 +338,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
             : undefined
         }
         name={name}
+        node={node}
         color={color}
         title={
           editable ? (
@@ -372,7 +355,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
               allowEmpty
               validate={(v) => (v && !validNick(v) ? t("channel.nickBad") : "")}
               save={(next) => save({ name: next })}
-              explain={memberError}
+              explain={errText}
             />
           ) : (
             <Marked color={color} wrap>
@@ -392,7 +375,6 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
         more={
           <>
             <div className="flex min-w-0 flex-col px-2">
-              <NodeLine node={node} />
               {editable && !isFar(channel) && <WorkingDirectory id={rec} agent />}
               {full && rec && (
                 <SessionQuotaRow
@@ -686,21 +668,9 @@ function Items({ channel, a, s, may, call, record, ask, done }: Parameters<typeo
   const mode = useMode(s);
   // A node's agent's models, where it has said none, as its node says (its channel's).
   const m = useModelMenu(s, far && (isFar(channel) || !full) ? { channel } : undefined);
-  // The members as the answer has them; a node's channel's asked again (api.ts farMembers: its
-  // rows are its node's, drawn from Satori's).
-  const membersNow = (ms: ChannelMembers) => (isFar(channel) ? void qc.invalidateQueries({ queryKey: ["members", channel] }) : qc.setQueryData<ChannelMembers>(["members", channel], ms));
-  const act = (f: () => Promise<unknown>, err: string) => () => void f().catch((e) => toast(err, { error: true, description: errText(e) }));
-  // Whose words wake it, as each is pressed: shown at once, then as the server has it; a ring
-  // it makes told.
   const setOn = (on: Trigger[]) => setMemberOn(qc, channel, a.member, on);
-  const setApprovers = (approvers: string[]) => {
-    const was = qc.getQueryData<ChannelMembers>(["members", channel]);
-    if (was) qc.setQueryData<ChannelMembers>(["members", channel], { ...was, members: was.members.map((m) => (m.member === a.member ? { ...m, approvers } : m)) });
-    void api.patchMember(channel, a.member, { approvers }).then(
-      (ms) => membersNow(ms),
-      (e) => (was && qc.setQueryData<ChannelMembers>(["members", channel], was), toast(t("err.action"), { error: true, description: memberError(e) })),
-    );
-  };
+  const setApprovers = (approvers: string[]) => patchChannelMember(qc, channel, a.member, { approvers });
+  const act = (f: () => Promise<unknown>, err: string) => () => void f().catch((e) => toast(err, { error: true, description: errText(e) }));
   // Each after a frame: the menu shuts first, and what opens is not shut with it.
   const later = (f: () => void) => () => requestAnimationFrame(f);
   // Its record: by the page's own way there; with none, its window all the same (recordopen.ts).
@@ -852,7 +822,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const [busy, setBusy] = useState<"" | "out" | "archive">("");
   const done = () => onOpenChange(false);
   const id = localSession(member) ?? "";
-  const s = id ? list?.find((x) => x.id === id) : undefined;
+  const s = id ? rowIn(list, id) : undefined;
   // One another Iridium runs for this one: no row in the list, its state (the channel's agents',
   // carried) says where it was started.
   const st = useSession(id && !s ? id : null);
@@ -861,7 +831,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const inOtherChannel = (() => {
     if (!id) return false;
     const channels = s?.in ?? st?.in ?? [];
-    if (channels.some((c) => c !== channel && !(list?.find((x) => x.id === c)?.archived))) return true;
+    if (channels.some((c) => c !== channel && !(rowIn(list, c)?.archived))) return true;
     return !!list?.some((c) => c.channel && !c.archived && c.id !== channel && c.agents?.some((a) => a.session === id));
   })();
   // Channel-owned agents cannot survive outside channels (kumo #871, #881):
@@ -880,7 +850,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
       else qc.setQueryData<ChannelMembers>(["members", channel], ms);
       done();
     } catch (e) {
-      toast(t("err.action"), { error: true, description: memberError(e) });
+      toast(t("err.action"), { error: true, description: errText(e) });
     } finally {
       setBusy("");
     }

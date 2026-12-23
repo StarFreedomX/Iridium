@@ -15,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/install"
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -185,7 +186,7 @@ func (l *localState) takeOver(ctx context.Context, address string, logf func(str
 		return
 	}
 	v := localVersion()
-	if v == "" || v == version.Version {
+	if v == "" {
 		return
 	}
 	self, err := selfExe()
@@ -197,10 +198,22 @@ func (l *localState) takeOver(ctx context.Context, address string, logf func(str
 		// A runtime of before, which says no binary: where ir start puts it.
 		service = defaultServiceExe()
 	}
-	if service == "" || install.InBundle(service) {
-		// None there, or a legacy runtime still pointing inside an .app bundle: run ir start so
-		// the binary is copied standalone into ~/.local/opt/iridium and the LaunchAgent updated.
-		logf("local: this computer's Iridium runs %s, the app %s: ir start from %s", v, version.Version, self)
+	// The app and the service are one program: a service with a binary of its own beside the app
+	// (split off on 2026-12-22) goes back to the app's, the same version or not. That binary is
+	// signed ad hoc, and macOS drops the access given to it at each update.
+	apart := service != "" && !sameFile(self, service) && (inBundle(self) || inBundle(service))
+	if v == version.Version && !apart {
+		return
+	}
+	// A database the service's binary has migrated past this one: this one would not open it, and
+	// the service would not start. The app's own update brings it there first.
+	if at, own := localSchema(), store.Schema(); at > own {
+		logf("local: this computer's Iridium runs %s, its database at %d, the app's %s at %d: left as it is", v, at, version.Version, own)
+		return
+	}
+	if service == "" || apart {
+		// ir start points the service at the app (install.Place) and starts it again there.
+		logf("local: this computer's Iridium runs %s from %s, the app %s: ir start from %s", v, service, version.Version, self)
 		cmd := exec.CommandContext(ctx, self, "start", "--headless", "--as-is", "-config", localPath())
 		quiet(cmd)
 		out, err := cmd.CombinedOutput()
@@ -230,20 +243,40 @@ func (l *localState) takeOver(ctx context.Context, address string, logf func(str
 // defaultServiceExe is the service's binary where ir start puts it (cmd/iridium placeFlags), if it
 // is there; "" not. Tests change it.
 var defaultServiceExe = func() string {
+	if runtime.GOOS == "windows" {
+		return install.ProgramPath()
+	}
 	name := "iridium"
 	home, _ := os.UserHomeDir()
 	prefix := filepath.Join(home, ".local", "opt", "iridium")
-	if runtime.GOOS == "windows" {
-		name = "iridium.exe"
-		if d := os.Getenv("LOCALAPPDATA"); d != "" {
-			prefix = filepath.Join(d, "Iridium")
-		}
-	}
 	p := filepath.Join(prefix, name)
 	if fi, err := os.Stat(p); err != nil || fi.IsDir() {
 		return ""
 	}
 	return p
+}
+
+// inBundle: is exe a macOS app's? Tests change it.
+var inBundle = install.InBundle
+
+// sameFile: are a and b one file, links followed?
+func sameFile(a, b string) bool {
+	fa, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	fb, err := os.Stat(b)
+	return err == nil && os.SameFile(fa, fb)
+}
+
+// localSchema is the version this computer's Iridium's database is at (0 not known). Tests change it.
+var localSchema = func() int {
+	cfg, err := config.Load(localPath())
+	if err != nil {
+		return 0
+	}
+	v, _ := store.VersionAt(filepath.Join(cfg.StatePath(), "iridium.db"))
+	return v
 }
 
 // placeExe puts exe in the service's place (prefix). Tests change it.

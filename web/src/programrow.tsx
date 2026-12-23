@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { write } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import { forgetAgentChoices } from "./chat/choices";
 import { t } from "./i18n";
@@ -54,13 +54,14 @@ export const programNewer = (row: Program) => !!row.latest && !!row.version && r
 /** A kind's keys at the foot of its block (检查更新, 升级, 重装, 卸载), greyed while it runs or asks
  *  (all but 检查更新); while a job runs, its stage instead; a failure under them. */
 export function ProgramRow({ row }: { row: Program }) {
+  const api = useApi();
   const [pending, setPending] = useState<Action>();
   const qc = useQueryClient();
   const run = async (action: Action, addon?: string) => {
     setPending(action);
     try {
       const options = addon ? { addon } : { stopIdle: action !== "check" && row.idle > 0 };
-      const job = await write<Program>("POST", programsPath, { agent: row.agent, action, ...options });
+      const job = await api.write<Program>("POST", programsPath, { agent: row.agent, action, ...options });
       // An older poll must not overwrite the accepted job. Counts come from GET only.
       await qc.cancelQueries({ queryKey: programsQ.queryKey });
       qc.setQueryData<Program[]>(programsQ.queryKey, (rows) =>

@@ -4,6 +4,7 @@ package icu
 
 import (
 	"encoding/binary"
+	"image"
 	"math"
 	"runtime"
 	"slices"
@@ -278,6 +279,143 @@ func (p *winPeek) hide() {
 	p.thumbs, p.stack, p.shown = nil, nil, false
 }
 
+// winPatch is the picture around the pointer's tip while the mouse is on it.
+// The compositor's thumbnails have no soft edge, so it is drawn from pictures
+// of the window, taken by a thread of its own: a busy app answers late.
+type winPatch struct {
+	hwnd uintptr
+	n    int32 // its side
+	bmp  uintptr
+	bits []byte
+	mask *image.Alpha
+
+	shoot  chan uintptr
+	shots  chan winShot
+	busy   bool
+	shotAt time.Time
+
+	target  uintptr
+	at      [2]int32
+	drawn   bool // bits hold target's picture at at
+	shown   bool
+	opacity fader
+}
+
+type winShot struct {
+	target uintptr
+	img    *image.RGBA // nil: none could be taken
+	at     winRect
+}
+
+func newWinPatch(class *uint16, scale float64) *winPatch {
+	n := int(math.Round(2 * patchRadiusPt * scale))
+	p := &winPatch{n: int32(n), mask: patchMask(n), shoot: make(chan uintptr, 1), shots: make(chan winShot, 1)}
+	if p.bmp, p.bits = newDIB(n); p.bmp == 0 {
+		return nil
+	}
+	if p.hwnd = newOverlayWindow(class, n, n); p.hwnd == 0 {
+		return nil
+	}
+	go func() {
+		runtime.LockOSThread()
+		if procSetThreadDpiAwarenessContext.Find() == nil {
+			procSetThreadDpiAwarenessContext.Call(dpiPerMonitorAware)
+		}
+		for h := range p.shoot {
+			s := winShot{target: h}
+			if _, ok := onScreen(h); ok {
+				if img, at, err := captureHWNDPrintWindow(windows.HWND(h)); err == nil {
+					s.img, s.at = img, at
+				}
+			}
+			p.shots <- s
+		}
+	}()
+	return p
+}
+
+// step shows target's picture around tip while on, and fades it out where it
+// was when not. It reports whether the patch has just come up.
+func (p *winPatch) step(on bool, target uintptr, tip [2]int32, now time.Time, screen, mem uintptr) (up bool) {
+	if at := [2]int32{tip[0] - p.n/2, tip[1] - p.n/2}; on && (target != p.target || at != p.at) {
+		p.hide()
+		p.target, p.at, p.drawn, p.shotAt = target, at, false, time.Time{}
+	}
+	fresh := false
+	select {
+	case s := <-p.shots:
+		p.busy = false
+		if on && s.target == p.target && s.img != nil {
+			p.draw(s)
+			p.drawn, fresh = true, true
+		}
+	default:
+	}
+	if on && !p.busy && now.Sub(p.shotAt) >= 2*peekRefresh {
+		p.busy, p.shotAt = true, now
+		p.shoot <- target
+	}
+	was := p.opacity.v
+	if p.opacity.step(on && p.drawn, now) == 0 {
+		p.hide()
+		return false
+	}
+	if !fresh && p.opacity.v == was {
+		return false
+	}
+	paintLayered(p.hwnd, screen, mem, p.bmp, p.at, p.n, byte(255*p.opacity.v))
+	if up = !p.shown; up {
+		raiseOverlay(p.hwnd)
+		p.shown = true
+	}
+	return up
+}
+
+// draw puts the picture, thinned out by the mask, into the patch.
+func (p *winPatch) draw(s winShot) {
+	clear(p.bits)
+	n := int(p.n)
+	off := image.Pt(int(s.at.Left-p.at[0]), int(s.at.Top-p.at[1]))
+	r := s.img.Rect.Sub(s.img.Rect.Min).Add(off).Intersect(p.mask.Rect)
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		from := s.img.Pix[(y-off.Y)*s.img.Stride+(r.Min.X-off.X)*4:]
+		to := p.bits[(y*n+r.Min.X)*4:]
+		for x, a := range p.mask.Pix[y*n+r.Min.X : y*n+r.Max.X] {
+			a := uint32(a)
+			px, d := from[4*x:4*x+4], to[4*x:4*x+4]
+			d[0], d[1], d[2], d[3] = byte(uint32(px[2])*a/255), byte(uint32(px[1])*a/255), byte(uint32(px[0])*a/255), byte(uint32(px[3])*a/255)
+		}
+	}
+}
+
+func (p *winPatch) hide() {
+	if p.shown {
+		procShowWindow.Call(p.hwnd, 0)
+	}
+	p.shown, p.opacity.v = false, 0
+}
+
+// paintLayered puts an n x n premultiplied bitmap at at on the screen.
+func paintLayered(hwnd, screen, mem, bmp uintptr, at [2]int32, n int32, alpha byte) {
+	old, _, _ := procSelectObject.Call(mem, bmp)
+	size := [2]int32{n, n}
+	src := [2]int32{}
+	blend := uint32(0) | uint32(alpha)<<16 | 1<<24 // AC_SRC_OVER, alpha, AC_SRC_ALPHA
+	procUpdateLayeredWindow.Call(hwnd, screen, uintptr(unsafe.Pointer(&at)), uintptr(unsafe.Pointer(&size)), mem, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), 2)
+	procSelectObject.Call(mem, old)
+}
+
+// newDIB is an n x n 32-bit top-down bitmap and its pixels.
+func newDIB(n int) (uintptr, []byte) {
+	bmi := bitmapInfo{Size: 40, Width: int32(n), Height: -int32(n), Planes: 1, BitCount: 32}
+	var bits unsafe.Pointer
+	bmp, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bmi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	if bmp == 0 || bits == nil {
+		return 0, nil
+	}
+	return bmp, unsafe.Slice((*byte)(bits), n*n*4)
+}
+
 // thumbnailProps is a DWM_THUMBNAIL_PROPERTIES, a packed struct, placing an
 // opaque visible thumbnail at dst.
 func thumbnailProps(dst winRect) (b [45]byte) {
@@ -292,7 +430,7 @@ func thumbnailProps(dst winRect) (b [45]byte) {
 
 // runPointerWindow owns one layered window above every other window: it takes
 // no focus, no taskbar button, stays out of screenshots, and lets the mouse
-// through except for the person's own press on it (pointer_peek.go).
+// through except where the person points at it (pointer_peek.go).
 func runPointerWindow(moves <-chan pointerMove) {
 	runtime.LockOSThread()
 	if procSetThreadDpiAwarenessContext.Find() == nil {
@@ -357,8 +495,9 @@ func runPointerWindow(moves <-chan pointerMove) {
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	peek.hwnd = newOverlayWindow(class, 64, 64)
+	patch := newWinPatch(class, scale)
 	hwnd = newOverlayWindow(class, n, n)
-	if hwnd == 0 || peek.hwnd == 0 {
+	if hwnd == 0 || peek.hwnd == 0 || patch == nil {
 		return
 	}
 	procSetLayeredWindowAttributes.Call(peek.hwnd, 0, 255, 2) // LWA_ALPHA
@@ -381,12 +520,7 @@ func runPointerWindow(moves <-chan pointerMove) {
 		if down || time.Since(downAt) < pointerPressMin {
 			bmp = pressed
 		}
-		old, _, _ := procSelectObject.Call(mem, bmp)
-		size := [2]int32{int32(n), int32(n)}
-		src := [2]int32{}
-		blend := uint32(0) | uint32(alpha)<<16 | 1<<24 // AC_SRC_OVER, alpha, AC_SRC_ALPHA
-		procUpdateLayeredWindow.Call(hwnd, screen, uintptr(unsafe.Pointer(&at)), uintptr(unsafe.Pointer(&size)), mem, uintptr(unsafe.Pointer(&src)), 0, uintptr(unsafe.Pointer(&blend)), 2)
-		procSelectObject.Call(mem, old)
+		paintLayered(hwnd, screen, mem, bmp, at, int32(n), alpha)
 	}
 	keyDown := func(vk uintptr) bool {
 		s, _, _ := procGetAsyncKeyState.Call(vk)
@@ -444,11 +578,18 @@ func runPointerWindow(moves <-chan pointerMove) {
 					covered, checked = winCovered(target), time.Now()
 				}
 				pointerTakesMouse(over && covered)
+				if over && covered {
+					last = time.Now()
+				}
+				if patch.step(over && covered, target, tip, time.Now(), screen, mem) {
+					raiseOverlay(hwnd)
+				}
 			}
 			age := time.Since(last)
 			switch {
 			case age >= pointerStay+pointerFade:
 				pointerTakesMouse(false)
+				patch.hide()
 				procShowWindow.Call(hwnd, 0)
 				visible = false
 			case age > pointerStay:
@@ -467,13 +608,10 @@ func pointerBitmap(n int, k float64) uintptr {
 	art := renderPointerImage(int(math.Round(float64(n) * k)))
 	ox := int(math.Round(pointerHotX * float64(n) / pointerSizePt * (1 - k)))
 	oy := int(math.Round(pointerHotY * float64(n) / pointerSizePt * (1 - k)))
-	bmi := bitmapInfo{Size: 40, Width: int32(n), Height: -int32(n), Planes: 1, BitCount: 32}
-	var bits unsafe.Pointer
-	bmp, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bmi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
-	if bmp == 0 || bits == nil {
+	bmp, dst := newDIB(n)
+	if bmp == 0 {
 		return 0
 	}
-	dst := unsafe.Slice((*byte)(bits), n*n*4)
 	b := art.Bounds()
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {

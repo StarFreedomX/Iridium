@@ -131,20 +131,28 @@ func sessionHeaders(h http.Header, session string) {
 
 // request is a request to the daemon; hdr, headers' names and values in turn.
 func (e *env) request(method, path string, body any, hdr ...string) (*http.Response, error) {
+	if body == nil {
+		return e.sendRaw(method, path, "", nil, hdr...)
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return e.sendRaw(method, path, "application/json", b, hdr...)
+}
+
+// sendRaw is request, its body data as it is, of type ct ("": none).
+func (e *env) sendRaw(method, path, ct string, data []byte, hdr ...string) (*http.Response, error) {
 	var r io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		r = bytes.NewReader(b)
+	if ct != "" {
+		r = bytes.NewReader(data)
 	}
 	req, err := http.NewRequest(method, "http://ir"+path, r)
 	if err != nil {
 		return nil, err
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if ct != "" {
+		req.Header.Set("Content-Type", ct)
 	}
 	for i := 0; i+1 < len(hdr); i += 2 {
 		req.Header.Set(hdr[i], hdr[i+1])
@@ -152,6 +160,10 @@ func (e *env) request(method, path string, body any, hdr ...string) (*http.Respo
 	// The session ir runs in: what an agent does through it counts to that session's terminal.
 	if c := e.caller(); c != "" && e.at == nil && !e.person {
 		sessionHeaders(req.Header, c)
+	} else if e.at == nil && !e.person {
+		if turn, ok := strings.CutPrefix(os.Getenv("IRIDIUM_TURN"), "/"); ok && turn != "" {
+			req.Header.Set(headerTurn, turn)
+		}
 	}
 	if e.agent && e.at == nil && !e.person {
 		req.Header.Set(headerAgent, "1")

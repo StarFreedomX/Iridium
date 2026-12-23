@@ -84,6 +84,43 @@ func agyRecord(t *testing.T) {
 	}
 }
 
+// Live 2026-12-23: the daemon was updated in the second agy was started; agy's answer to session/new
+// came to no one, and every message after failed with "agy: no session open". A process taken up
+// before its session opened is started again, in the model, level and mode asked.
+func TestAgyTakenUpOpening(t *testing.T) {
+	t.Setenv(testagent.AgySlowOpen, "1s")
+	r := newRig(t, nil)
+	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentAgy, Cwd: r.cwd, Mode: "default"}, "网页")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(r.cfg.StatePath(), "hold", id)
+	asked := func() int {
+		in, _ := os.ReadFile(filepath.Join(dir, hold.FileInLog))
+		return strings.Count(string(in), `"method":"session/new"`)
+	}
+	waitFor(t, "session/new asked", func() bool { return asked() == 1 })
+	r.again()
+	if _, err := r.m.Send(context.Background(), id, "hello", "网页"); err != nil {
+		t.Fatal(err)
+	}
+	s := r.waitState(id, "the reply", func(s *api.SessionState) bool {
+		return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok"
+	})
+	if s.Mode != "default" || asked() != 2 {
+		t.Errorf("mode %q, session/new %d times", s.Mode, asked())
+	}
+	// Opened: the next daemon takes the same process up, and leaves it be.
+	r.again()
+	if _, err := r.m.Send(context.Background(), id, "two", "网页"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the second reply", func() bool { return len(r.messages(id)) >= 4 })
+	if s, _ := r.m.State(id); s.Proc != 2 {
+		t.Errorf("process %d after the second restart, want 2", s.Proc)
+	}
+}
+
 // Live 2026-11-26: a message sent while agy writes a code block has the running prompt answered
 // at once, the block still being written. The record keeps the message whole (not cut inside a
 // word and its fence) and has the new one after it, where the model's next step begins; the

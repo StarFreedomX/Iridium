@@ -5,8 +5,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, CornerDownRight, LoaderCircle, Pencil } from "lucide-react";
 import { useState } from "react";
-import { api, type ReplyButton, type WaitNote, type WaitWho } from "../../api/client";
+import { api, escapeSatori, type ReplyButton, type WaitNote, type WaitWho } from "../../api/client";
 import type { ChannelMembers, Color } from "../../api/types.gen";
+import type { Sent } from "../../chats";
 import { Marked, useAgentColor } from "../../colors";
 import { useMe } from "../../data";
 import { t } from "../../i18n";
@@ -14,8 +15,10 @@ import { clearChannelNeed, optimisticClearNeed } from "../../pending";
 import { useListRow } from "../../store";
 import { isColor } from "../../tagcolor";
 import { errText, toast } from "../../toast";
-import { cn, needForMe, Tip } from "../../ui";
+import { cn, focusIn, needForMe, Tip } from "../../ui";
+import { uuid } from "../../uuid";
 import { who } from "../../who";
+import { ChoiceMark } from "../said";
 import { MemberFace } from "./face";
 import { atWords, nickSpans, type AgentRow } from "./lib";
 import { fromOf, wakesFor } from "./scripts";
@@ -74,21 +77,29 @@ function WaitTargetTag({ target, agents, asleep }: { target: WaitWho; agents: Ag
 export function ReplyActions({
   channel,
   author,
+  seq,
   wait,
   buttons,
   active,
   may,
   agents,
   onFill,
+  onQuote,
+  onSent,
+  onSentDone,
 }: {
   channel: string;
   author: string;
+  seq?: number;
   wait?: WaitNote;
   buttons?: ReplyButton[];
   active: boolean;
   may: boolean;
   agents: AgentRow[];
   onFill?: (words: string) => void;
+  onQuote?: () => void;
+  onSent?: (sent: Sent) => void;
+  onSentDone?: (sent: Sent) => void;
 }) {
   const qc = useQueryClient();
   const me = useMe();
@@ -118,17 +129,61 @@ export function ReplyActions({
 
   // Read the current subscription at click time. A linked agent may have
   // no local session row, so address the button's author by full member ID.
-  const post = async (text: string) => {
+  const post = async (text: string, input?: string) => {
     const members = await qc.ensureQueryData<ChannelMembers>({ queryKey: ["members", channel], queryFn: () => api.members(channel) });
     const mention = needsMention(members, author, text, viewer);
-    const go = () => mention ? api.command(channel, author, text) : api.send(channel, text);
-    await (row?.needs ? optimisticClearNeed(channel, go) : go());
+    const go = () =>
+      seq !== undefined
+        ? mention
+          ? api.command(channel, author, text, input, seq)
+          : api.send(channel, text, undefined, input, undefined, undefined, undefined, seq)
+        : mention
+          ? api.command(channel, author, text)
+          : api.send(channel, text);
+    return row?.needs ? optimisticClearNeed(channel, go) : go();
   };
 
   const sendReply = async (idx: number, b: ReplyButton) => {
     if (!may || !active || sendingIdx !== null || sentIdx !== null) return;
     const text = replyText(b);
     if (!text) return;
+    if (onSent) {
+      const cached = qc.getQueryData<ChannelMembers>(["members", channel]);
+      const mention = needsMention(cached, author, text, viewer);
+      const sent: Sent = {
+        key: uuid(),
+        made: Date.now(),
+        text: mention ? `${atWords(author)} ${text}` : text,
+        ...(mention ? { content: `<at id="${escapeSatori(author)}"/> ${escapeSatori(text)}` } : {}),
+        files: [],
+        from: 0,
+        input: uuid(),
+        ...(seq !== undefined ? { choice: seq } : {}),
+      };
+      setSentIdx(idx);
+      onSent(sent);
+      try {
+        const ms = cached ?? (await qc.ensureQueryData<ChannelMembers>({ queryKey: ["members", channel], queryFn: () => api.members(channel) }));
+        const needAt = cached ? mention : needsMention(ms, author, text, viewer);
+        if (needAt && !mention) {
+          sent.text = `${atWords(author)} ${text}`;
+          sent.content = `<at id="${escapeSatori(author)}"/> ${escapeSatori(text)}`;
+        }
+        const go = () =>
+          needAt
+            ? api.command(channel, author, text, sent.input, seq)
+            : api.send(channel, text, undefined, sent.input, undefined, undefined, undefined, seq);
+        const r = await (row?.needs ? optimisticClearNeed(channel, go) : go());
+        sent.input = r.input || sent.input;
+        sent.queued = r.queued;
+        sent.seq = r.seq;
+      } catch (e) {
+        setSentIdx(null);
+        sent.failed = errText(e);
+      }
+      onSentDone?.(sent);
+      return;
+    }
     setSendingIdx(idx);
     try {
       await post(text);
@@ -161,11 +216,11 @@ export function ReplyActions({
                   : "cursor-default text-ink-3 opacity-45",
             )}
           >
-            <span className="mt-[3px] grid size-[15px] shrink-0 place-items-center">
+            <span className="mt-[2.5px] grid size-4 shrink-0 place-items-center">
               {busy ? (
                 <LoaderCircle size={13} className="animate-spin text-ink-3" aria-hidden />
               ) : picked ? (
-                <Check size={13} className="text-ink-2" aria-hidden />
+                <ChoiceMark small />
               ) : (
                 <CornerDownRight
                   size={13}
@@ -183,6 +238,7 @@ export function ReplyActions({
         return (
           <div
             key={`send-${i}-${b.label}`}
+            {...focusIn}
             className={cn(
               "group/cb -mx-1.5 flex w-fit max-w-full rounded-md transition-colors duration-(--dur-1)",
               enabled && "hover:g-picked",
@@ -201,9 +257,10 @@ export function ReplyActions({
                     // Keep focus in the tap that opens the keyboard. The channel already has its members.
                     const members = qc.getQueryData<ChannelMembers>(["members", channel]);
                     const mention = needsMention(members, author, text, viewer);
+                    onQuote?.();
                     onFill(mention ? `${atWords(author)} ${text}` : text);
                   }}
-                  className="g-press inline-flex w-6 shrink-0 items-start justify-center rounded-r-sm pt-[7px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover/cb:opacity-100 group-focus-within/cb:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
+                  className="g-press inline-flex w-6 shrink-0 items-start justify-center rounded-r-sm pt-[7px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover/cb:opacity-100 group-data-in/cb:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
                 >
                   <Pencil size={12} aria-hidden />
                 </button>

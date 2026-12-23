@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -185,6 +186,7 @@ func (g gateStore) Load() (gate.State, error) {
 func (g gateStore) Apply(c gate.Change) error {
 	self := g.s.Node()
 	defer g.s.accessChanged()
+	defer g.s.loginsChanged()
 	return g.s.Tx(func(tx *sql.Tx) error {
 		for _, id := range c.DeleteEndpoints {
 			for _, q := range []string{
@@ -414,7 +416,7 @@ func (s *Store) Device(id string) (string, error) {
 }
 
 // ErrNoOne: no app, login of the node or host by that ID.
-var ErrNoOne = errors.New("no such app or login")
+var ErrNoOne = fault.New(fault.NoSuchLogin, "no such app or login")
 
 // SetDevice stores the device id (an app, a login of the node, or the host) is on.
 func (s *Store) SetDevice(id, device string) error {

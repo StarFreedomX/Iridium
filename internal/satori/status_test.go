@@ -284,6 +284,44 @@ func TestExtractStatus(t *testing.T) {
 				`<button id="omd.ultra" type="action" theme="primary">Ultra</button>`,
 			want: TurnStatus{Has: true},
 		},
+		{
+			name:      "done in backticks alone on the last line",
+			in:        "All fixed.\n\n`<iridium:done/>`\n",
+			wantClean: "All fixed.",
+			want:      TurnStatus{Has: true},
+		},
+		{
+			name:      "at wait in backticks alone on the last line",
+			in:        "Pick one.\n`<at name=\"kumo\" wait=\"A or B\"/>`",
+			wantClean: "Pick one.",
+			want:      TurnStatus{Has: true, Need: "A or B", Waits: []WaitTarget{{Name: "kumo", Wait: "A or B"}}},
+		},
+		{
+			name:      "tag in backticks ending a sentence stays code",
+			in:        "End with `<iridium:done/>`",
+			wantClean: "End with `<iridium:done/>`",
+		},
+		{
+			name:      "tag in backticks on a line before the last stays code",
+			in:        "Write:\n`<iridium:done/>`\nthen stop.",
+			wantClean: "Write:\n`<iridium:done/>`\nthen stop.",
+		},
+		{
+			name:      "tag in backticks before a real tag stays code",
+			in:        "Write:\n`<at name=\"kumo\" wait=\"x\"/>`\n<iridium:done/>",
+			wantClean: "Write:\n`<at name=\"kumo\" wait=\"x\"/>`",
+			want:      TurnStatus{Has: true},
+		},
+		{
+			name:      "plain at in backticks on the last line stays code",
+			in:        "Call it with\n`<at name=\"Beta\"/>`",
+			wantClean: "Call it with\n`<at name=\"Beta\"/>`",
+		},
+		{
+			name:      "tag in a fence at the end stays code",
+			in:        "Write:\n```\n`<iridium:done/>`\n```",
+			wantClean: "Write:\n```\n`<iridium:done/>`\n```",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

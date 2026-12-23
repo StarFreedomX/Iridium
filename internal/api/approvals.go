@@ -1,8 +1,7 @@
 package api
 
 // Approval is one thing waiting on a person's yes or no (GET /v1/internal/approvals; kumo,
-// 2026-12-01): what the desktop app pops up, one at a time, in the corner where the system's
-// notifications are, and a page lists. Kind says what it is and how it is answered:
+// 2026-12-01): what the desktop app has the system notify of, and a page lists. Kind says what it is and how it is answered:
 //
 //   - "step": a session's agent asks to run a step (Ask, kind permission: in manual mode, or the
 //     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description). Answered

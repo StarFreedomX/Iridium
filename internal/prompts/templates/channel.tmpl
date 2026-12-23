@@ -17,7 +17,7 @@
 <more count="{{.}}"/>
 {{- end}}
 {{define "message" -}}
-<message{{if .Seq}} id="{{.Seq}}"{{end}}><author name="{{attr .Author}}"{{if .Platform}} platform="{{attr .Platform}}"{{end}}{{if .AuthorID}} id="{{attr .AuthorID}}"{{end}}/>{{if .Quote}}<quote id="{{.Quote}}"/>{{end}}{{.Body}}</message>
+<message{{if .Seq}} id="{{.Seq}}"{{end}}><author name="{{attr .Author}}"{{if .Platform}} platform="{{attr .Platform}}"{{end}}{{if .AuthorID}} id="{{attr .AuthorID}}"{{end}}/>{{if .Choice}}<choice of="{{.Choice}}"{{if .ChoiceBy}} by="{{attr .ChoiceBy}}"{{end}}/>{{else if .Quote}}<quote id="{{.Quote}}"/>{{end}}{{.Body}}</message>
 {{- end}}
 {{- /* An event among the messages (docs/inputs.md "事件"): join, leave, rename; By: who did it. */ -}}
 {{define "event" -}}
@@ -33,7 +33,7 @@
 {{body .From}} is now <at name="{{attr .Nick}}"{{if .Platform}} platform="{{attr .Platform}}"{{end}}/>
 {{- end}}
 {{define "cut" -}}
-[{{.Left}} more characters{{if .Pull}}: ir api message.get channel_id={{.Channel}} message_id={{.Seq}}{{end}}]
+[{{.Left}} more characters{{if .Pull}}: ir read {{.Channel}} {{.Seq}}{{end}}]
 {{- end}}
 {{define "behind" -}}
 Not sent: {{.Count}} messages (people's words, agents' replies) were said in the channel since you last read it{{if .Named}}, and one mentions you{{end}}. Read them, then send again if it still holds.

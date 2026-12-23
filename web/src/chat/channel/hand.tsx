@@ -29,7 +29,7 @@ import { api } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Color, KindUse, Model, NamePool, NamePoolEntry, NewMember, Role, Session } from "../../api/types.gen";
 import { queryClient } from "../../api/client";
 import { colorVar } from "../../colors";
-import { agentsAt, canUseAll, canUseHost, manages, useApps, useAppsAt, useHostAccess, useMe } from "../../data";
+import { agentsAt, canUseAll, canUseHost, manages, useApps, useAppsAt, useHostAccess, useMe, readsNames } from "../../data";
 import { asDataURL, shrink } from "../../facepick";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { farNode, isFar, nodeIn } from "../../node";
@@ -56,7 +56,6 @@ import { farAt, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
 import { joining } from "./joining";
 import { repick, setFocusPick, toggle, undeal, useDealt, useFocusPick, usePicks } from "./picks";
-import { memberError } from "./key";
 
 /** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
  *  set, with that one: its name). decor: a decoration card applied onto a picked card (appearance
@@ -95,7 +94,7 @@ export function inviteOnly(ch: string, cards: Card[]) {
     const p = chain.then(() =>
       api.addMember(ch, { ...c.body, on: ons[i], greet: true }).then(
         (ms) => (queryClient.setQueryData<ChannelMembers>(["members", ch], ms), void queryClient.invalidateQueries({ queryKey: ["roles"] }), ""),
-        (e) => (toast(memberError(e), { error: true, description: errText(e) }), null),
+        (e) => (toast(errText(e), { error: true }), null),
       ),
     );
     chain = p;
@@ -1056,7 +1055,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const phone = useMedia(PHONE);
   const far = isFar(channel);
   const me = useMe().data;
-  const canReadPool = canUseAll(me);
+  // This Iridium's names; a linked one's, that one decides.
+  const canReadPool = readsNames(me), canReadFarPool = canUseAll(me);
   const where: At = far ? { channel } : HERE;
   const [drill, setDrill] = useState<HandDrill>({ level: "recommended" });
   const [drillPreset, setDrillPreset] = useState("");
@@ -1114,7 +1114,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const localPool = useQuery({ ...namePoolQ(basePoolNode), enabled: there && (far || canReadPool), placeholderData: keepPreviousData }).data;
   const activeFarPoolNode = naming?.node || (drill.level !== "recommended" && drill.node ? drill.node : undefined);
   const farPoolNodes = [...new Set([activeFarPoolNode, ...cards.map((c) => c.node?.id)])].filter((n): n is string => !!n && n !== basePoolNode);
-  const farPools = useQueries({ queries: farPoolNodes.map((n) => ({ ...namePoolQ(n), enabled: there && canReadPool, placeholderData: keepPreviousData })) });
+  const farPools = useQueries({ queries: farPoolNodes.map((n) => ({ ...namePoolQ(n), enabled: there && canReadFarPool, placeholderData: keepPreviousData })) });
   const ownPoolFor = (node?: string): NamePool | undefined => (!node || node === basePoolNode ? localPool : (farPools[farPoolNodes.indexOf(node)]?.data as NamePool | undefined));
   // One-way Links (inbound-only peers like codex-a) have no outbound linkc route for GET /utils/names?node=…,
   // and remote pools may still be loading: fall back to the channel node's own pool when drawing/choosing names
@@ -1928,7 +1928,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       ? Array.from({ length: idx + 1 }, (_, i) => stage.leftSlot(i, sl))
       : Array.from({ length: idx + 1 }, (_, i) => fan.slot(i, sl));
     const node = c.node?.id ?? basePoolNode;
-    if (node && canReadPool) void qc.prefetchQuery(namePoolQ(node));
+    if (node && canReadFarPool) void qc.prefetchQuery(namePoolQ(node));
     setNaming({
       cardKey: c.key,
       targetIdx: idx,
@@ -2761,7 +2761,8 @@ export function CardKey({
       <CardQuotaBars
         agent={c.agent}
         using={[value, entry?.value, entry?.resolved, entry?.name]}
-        local={!c.node && !farChannel}
+        local={!farChannel}
+        node={c.node?.id}
         picked={on}
         phone={phone}
       />
@@ -2902,7 +2903,7 @@ export function CardKey({
                     if (on) retune(withState(effort, pickedDir?.place, dataUrl));
                     closeCrop();
                   },
-                  (e) => toast(t("me.avatar"), { error: true, description: memberError(e) }),
+                  (e) => toast(t("me.avatar"), { error: true, description: errText(e) }),
                 )
               }
             />

@@ -1,6 +1,6 @@
 package api
 
-// ProcSample is one process-tree telemetry point (procmon.Sample).
+// ProcSample is one telemetry point of a unit's cgroup or a process tree (procmon.Sample).
 type ProcSample struct {
 	At           int64   `json:"at"`
 	CPUPercent   float64 `json:"cpuPercent"`
@@ -10,6 +10,14 @@ type ProcSample struct {
 	PhysReadBPS  uint64  `json:"physReadBps,omitempty"`
 	PhysWriteBPS uint64  `json:"physWriteBps,omitempty"`
 	Procs        int     `json:"procs"`
+}
+
+// ProcHost is the whole machine's use (procmon.Host); one saturated CPU is 100%, as in ProcSample.
+type ProcHost struct {
+	CPUPercent float64 `json:"cpuPercent"`
+	Cores      int     `json:"cores"`
+	MemBytes   uint64  `json:"memBytes"`
+	MemTotal   uint64  `json:"memTotal"`
 }
 
 // ProcChannel links a running agent process to one of its channels by reverse lookup.
@@ -23,6 +31,9 @@ type ProcChannel struct {
 type ManagedProc struct {
 	ID        string        `json:"id"`
 	Name      string        `json:"name"`
+	Owner     string        `json:"owner,omitempty"`
+	OwnerName string        `json:"ownerName,omitempty"`
+	CanManage bool          `json:"canManage"`
 	Kind      string        `json:"kind"`  // "self" | "service" | "agent" | "tunnel"
 	State     string        `json:"state"` // "running" | "starting" | "stopped" | "failed"
 	Unit      string        `json:"unit,omitempty"`
@@ -38,6 +49,7 @@ type ManagedProc struct {
 	StopCmd         string            `json:"stopCmd,omitempty"`
 	Restart         string            `json:"restart,omitempty"` // "no" | "on-failure" | "always"
 	Port            int               `json:"port,omitempty"`
+	Web             bool              `json:"web,omitempty"` // the port answers / with a page
 	RestartRequired bool              `json:"restartRequired,omitempty"`
 	Ready           *bool             `json:"ready,omitempty"`
 	StartupLogs     string            `json:"startupLogs,omitempty"`
@@ -58,6 +70,7 @@ type ManagedProc struct {
 type ProcsSnapshot struct {
 	At      int64         `json:"at"`
 	Total   ProcSample    `json:"total"`
+	Host    *ProcHost     `json:"host,omitempty"`
 	History []ProcSample  `json:"history,omitempty"`
 	Procs   []ManagedProc `json:"procs"`
 }

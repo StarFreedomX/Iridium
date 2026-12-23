@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -59,19 +61,23 @@ type ConsoleShellMod struct {
 type ConsoleICUMod struct {
 	On           bool   `json:"on"`
 	ActiveWindow string `json:"activeWindow,omitempty"`
-	TCCOk        bool   `json:"tccOk"`
+	// Rights are macOS's, each had or not; none elsewhere.
+	Rights []ConsoleRight `json:"rights,omitempty"`
+}
+
+type ConsoleRight struct {
+	Key  macright.Key `json:"key"`
+	Name string       `json:"name"` // as System Settings calls it
+	OK   bool         `json:"ok"`
 }
 
 type ConsoleAgentMod struct {
-	On          bool     `json:"on"`
-	Picked      []string `json:"picked"`
-	ActiveTurns int      `json:"activeTurns,omitempty"`
+	On bool `json:"on"`
 }
 
 type ConsoleWebMod struct {
 	On        bool   `json:"on"`
 	Addr      string `json:"addr,omitempty"`
-	PublicOn  bool   `json:"publicOn"`
 	PublicURL string `json:"publicUrl,omitempty"`
 }
 
@@ -80,13 +86,6 @@ type ConsoleMods struct {
 	ICU   ConsoleICUMod   `json:"icu"`
 	Agent ConsoleAgentMod `json:"agent"`
 	Web   ConsoleWebMod   `json:"web"`
-}
-
-type ConsoleAgent struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Color string `json:"color,omitempty"`
-	Ready bool   `json:"ready"`
 }
 
 type ConsoleShortcuts struct {
@@ -107,21 +106,21 @@ type ConsoleUpdate struct {
 }
 
 type ConsolePrefs struct {
-	Theme           string           `json:"theme"`
-	Fun             bool             `json:"fun"`
-	Lang            string           `json:"lang"`
-	Tint            string           `json:"tint"`
-	RailTint        string           `json:"railTint"`
-	FaceRim         string           `json:"faceRim"`
-	Zoom            float64          `json:"zoom"`
+	Theme        string           `json:"theme"`
+	Fun          bool             `json:"fun"`
+	Lang         string           `json:"lang"`
+	Tint         string           `json:"tint"`
+	RailTint     string           `json:"railTint"`
+	FaceRim      string           `json:"faceRim"`
+	Zoom         float64          `json:"zoom"`
 	RailAt       string           `json:"railAt"`
 	RailTilt     string           `json:"railTilt"`
 	DND          bool             `json:"dnd"`
-	HideDock        bool             `json:"hideDock"`
-	MenuBarIcon     bool             `json:"menuBarIcon"`
-	MenuBarBadge    string           `json:"menuBarBadge"`
-	Shortcuts       ConsoleShortcuts `json:"shortcuts"`
-	Update          ConsoleUpdate    `json:"update"`
+	HideDock     bool             `json:"hideDock"`
+	MenuBarIcon  bool             `json:"menuBarIcon"`
+	MenuBarBadge string           `json:"menuBarBadge"`
+	Shortcuts    ConsoleShortcuts `json:"shortcuts"`
+	Update       ConsoleUpdate    `json:"update"`
 }
 
 type ConsolePeer struct {
@@ -141,13 +140,15 @@ type ConsolePeer struct {
 	Roots            []string `json:"roots"`
 	ApprovalReminder string   `json:"approvalReminder,omitempty"`
 	MentionReminder  string   `json:"mentionReminder,omitempty"`
-	Shell            bool     `json:"shell"`
-	Exec             bool     `json:"exec"`
-	ICU              bool     `json:"icu"`
-	Agent            bool     `json:"agent"`
+	// Given: this computer is given to it, by its parts that are on (Shell, ICU, Agent).
+	Given bool `json:"given,omitempty"`
+	Shell bool `json:"shell"`
+	Exec  bool `json:"exec"`
+	ICU   bool `json:"icu"`
+	Agent bool `json:"agent"`
 }
 
-// ConsoleState is the payload pushed to mygo://localhost (#console and #prefs).
+// ConsoleState is the payload pushed to mygo://localhost (#console).
 type ConsoleState struct {
 	Host    string               `json:"host"`
 	Version string               `json:"version"`
@@ -155,10 +156,11 @@ type ConsoleState struct {
 	Theme   string               `json:"theme,omitempty"`
 	Lang    string               `json:"lang,omitempty"`
 	Mod     ConsoleMods          `json:"mod"`
-	Agents  []ConsoleAgent       `json:"agents"`
 	Peers   []ConsolePeer        `json:"peers"`
 	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
 	Prefs   *ConsolePrefs        `json:"prefs,omitempty"`
+	// Notices: may the app show notifications ("on", "off")? "": the system does not say.
+	Notices string `json:"notices,omitempty"`
 }
 
 // consoleMem holds transient console UI state and the procmon telemetry provider.
@@ -166,21 +168,15 @@ type ConsoleState struct {
 // service and future starts follow them identically.
 type consoleMem struct {
 	mu          sync.Mutex
-	publicOn    bool
+	rosters     map[string]RosterPlace // 权限配置's cards, by address (members.go)
+	rosterSeq   int
+	asks        []rosterAsk // rows waiting to be written, in order
+	granting    bool        // one of them is
+	rereading   bool        // rosterReread's read goes on
+	node        nodeState
 	noticeText  string
 	noticeUntil time.Time
 	procFn      func() *ConsoleProcSnapshot
-}
-
-func defaultConsoleAgents() []ConsoleAgent {
-	return []ConsoleAgent{
-		{ID: "claude", Name: "Claude", Color: "#d97757", Ready: true},
-		{ID: "codex", Name: "Codex", Color: "#10a37f", Ready: true},
-		{ID: "pi", Name: "pi", Color: "#6366f1", Ready: true},
-		{ID: "dsh", Name: "DSH", Color: "#3b82f6", Ready: true},
-		{ID: "agy", Name: "Antigravity", Color: "#8b5cf6", Ready: true},
-		{ID: "opencode", Name: "OpenCode", Color: "#0e7490", Ready: true},
-	}
 }
 
 func localAddrHost(c Config) string {
@@ -196,8 +192,9 @@ func deriveShellSummary(c Config) (execOn, allRoots bool, roots []string) {
 	execOn = true
 	allRoots = true
 	roots = []string{}
+	all := !slices.ContainsFunc(c.Servers, Server.given)
 	for _, s := range c.Servers {
-		if s.Local {
+		if s.Local || !all && !s.given() {
 			continue
 		}
 		if s.NoShell {
@@ -215,10 +212,15 @@ func deriveShellSummary(c Config) (execOn, allRoots bool, roots []string) {
 	return execOn, allRoots, roots
 }
 
-// consoleState builds the current ConsoleState for #console and #prefs (pre-injected on open and pushed on updates).
+// joined: this computer is connected to the Iridium at address.
+func (r Record) joined(address string) bool {
+	return r.Links[address].Up || strings.HasPrefix(r.Joins[address], "已连接") || strings.HasPrefix(r.Joins[address], "可访问")
+}
+
+// consoleState builds the current ConsoleState for #console (pre-injected on open and pushed on updates).
 func (u *ui) consoleState(c Config) ConsoleState {
 	u.console.mu.Lock()
-	publicOn := u.console.publicOn
+	publicURL := u.console.node.PublicURL
 	procFn := u.console.procFn
 	notice := ""
 	if time.Now().Before(u.console.noticeUntil) {
@@ -247,16 +249,15 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		ICU: ConsoleICUMod{
 			On:           c.icuEnabled(),
 			ActiveWindow: icuWin,
-			TCCOk:        tccGranted(),
+			Rights:       consoleRights(),
 		},
 		Agent: ConsoleAgentMod{
-			On:     c.AgentOn || c.ServerMode == "link",
-			Picked: c.pickedAgents(),
+			On: c.linkWanted(),
 		},
 		Web: ConsoleWebMod{
-			On:       c.serverOn(),
-			Addr:     localAddrHost(c),
-			PublicOn: publicOn,
+			On:        c.serverOn(),
+			Addr:      localAddrHost(c),
+			PublicURL: publicURL,
 		},
 	}
 
@@ -266,7 +267,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			continue
 		}
 		link := rec.Links[s.URL]
-		online := link.Up || strings.HasPrefix(rec.Joins[s.URL], "已连接") || strings.HasPrefix(rec.Joins[s.URL], "可访问")
+		online := rec.joined(s.URL)
 		rtt := int(link.RTT)
 		if !online {
 			rtt = 0
@@ -292,8 +293,9 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			NameNote:         notes[s.URL],
 			AlwaysAllow:      s.AlwaysAllow,
 			Roots:            peerRoots,
-			ApprovalReminder: cmp.Or(s.ApprovalReminder, "popup"),
+			ApprovalReminder: cmp.Or(s.ApprovalReminder, "notification"),
 			MentionReminder:  cmp.Or(s.MentionReminder, "notification"),
+			Given:            s.given(),
 			Shell:            !s.Off && !c.ShellModOff,
 			Exec:             !s.NoShell,
 			ICU:              c.icuEnabled() && s.CU,
@@ -311,7 +313,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		theme = "auto"
 	}
 	sc := c.Shortcuts.effective()
-	upd := ConsoleUpdate{CanRestart: true}
+	upd := ConsoleUpdate{CanRestart: !isPhone}
 	if version.Tagged() {
 		beta := c.betaOn()
 		upd.Beta = &beta
@@ -340,19 +342,19 @@ func (u *ui) consoleState(c Config) ConsoleState {
 	}
 
 	prefs := &ConsolePrefs{
-		Theme:           theme,
-		Fun:             c.Fun,
-		Lang:            c.Lang,
-		Tint:            c.Tint,
-		RailTint:        c.railTint(),
-		FaceRim:         c.FaceRim,
-		Zoom:            zoomOf(c),
+		Theme:        theme,
+		Fun:          c.Fun,
+		Lang:         c.Lang,
+		Tint:         c.Tint,
+		RailTint:     c.railTint(),
+		FaceRim:      c.FaceRim,
+		Zoom:         zoomOf(c),
 		RailAt:       c.railAt(),
 		RailTilt:     c.railTilt(),
 		DND:          c.DoNotDisturb,
-		HideDock:        c.HideDock,
-		MenuBarIcon:     !c.HideMenuBarIcon,
-		MenuBarBadge:    cmp.Or(c.MenuBarBadge, "number"),
+		HideDock:     c.HideDock,
+		MenuBarIcon:  !c.HideMenuBarIcon,
+		MenuBarBadge: cmp.Or(c.MenuBarBadge, "number"),
 		Shortcuts: ConsoleShortcuts{
 			Global:   sc.Global,
 			Previous: sc.Previous,
@@ -362,6 +364,11 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Update: upd,
 	}
 
+	notices := ""
+	if ok, there := u.notices.allowed(); there {
+		notices = map[bool]string{true: "on", false: "off"}[ok]
+	}
+
 	return ConsoleState{
 		Host:    join.MachineName(),
 		Version: version.Short(version.Version),
@@ -369,10 +376,10 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Theme:   theme,
 		Lang:    c.Lang,
 		Mod:     mod,
-		Agents:  defaultConsoleAgents(),
 		Peers:   peers,
 		Proc:    proc,
 		Prefs:   prefs,
+		Notices: notices,
 	}
 }
 
@@ -409,15 +416,29 @@ func (u *ui) consoleAction(p *mygo.Page, arg string) {
 	case "hello":
 		c, _ := loadConfig()
 		u.pushConsole(p, c)
+		reply(p, map[string]any{"roster": u.rosterView()})
 		u.tellChrome(p)
-	case "tcc":
-		showAccessibility()
+		go u.rosterRefresh()
+	case "right":
+		u.giveRight(macright.Key(body))
 	case "pickfolder":
 		go u.consolePickFolder(p)
 	case "mod":
 		go u.consoleSetMod(p, body)
-	case "peer":
-		go u.consoleSetPeer(p, body)
+	case "every":
+		go u.consoleEvery(body)
+	case "give":
+		go u.consoleGive(p, body)
+	case "roster":
+		go u.rosterRefresh()
+	case "grant":
+		u.rosterGrant(p, body)
+	case "people":
+		go u.rosterPeople(body)
+	case "public":
+		go u.openPublic()
+	case "proc":
+		go u.consoleProc(p, body)
 	}
 }
 
@@ -443,6 +464,8 @@ func (u *ui) consolePickFolder(p *mygo.Page) {
 	u.pushConsole(p, c)
 }
 
+// consoleSetMod changes one of the parts (setModule), or how far 终端与文件 goes: held by Link, all
+// of it; by Computer Use, command lines.
 func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 	var req struct {
 		Mod      string   `json:"mod"`
@@ -450,85 +473,66 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 		Exec     *bool    `json:"exec"`
 		AllRoots *bool    `json:"allRoots"`
 		Roots    []string `json:"roots"`
-		Picked   []string `json:"picked"`
-		PublicOn *bool    `json:"publicOn"`
 	}
 	if json.Unmarshal([]byte(body), &req) != nil {
 		return
 	}
 	c, _ := loadConfig()
 	switch req.Mod {
-	case "shell":
-		if c2, err := updateConfig(func(cfg *Config) {
+	case modShell, modICU, modLink:
+		c2, err := updateConfig(func(cfg *Config) {
 			if req.On != nil {
-				cfg.ShellModOff = !*req.On
+				cfg.setModule(req.Mod, *req.On)
 			}
+			if req.Mod != modShell {
+				return
+			}
+			held := cfg.heldBy(modShell)
 			for i := range cfg.Servers {
-				if cfg.Servers[i].Local {
+				s := &cfg.Servers[i]
+				if s.Local {
 					continue
 				}
-				if req.Exec != nil {
-					cfg.Servers[i].NoShell = !*req.Exec
+				if req.Exec != nil && held == "" {
+					s.NoShell = !*req.Exec
+				}
+				if held == "Link" {
+					continue
 				}
 				if req.AllRoots != nil && *req.AllRoots {
-					cfg.Servers[i].Roots = nil
+					s.Roots = nil
 				} else if req.Roots != nil {
-					cfg.Servers[i].Roots = slices.Clone(req.Roots)
+					s.Roots = slices.Clone(req.Roots)
 				}
 			}
-		}); err == nil {
-			u.joins.Sync(c2)
-			c = c2
+		})
+		if err != nil {
+			break
 		}
-	case "icu":
-		if c2, err := updateConfig(func(cfg *Config) {
-			if req.On != nil {
-				v := *req.On
-				cfg.ICUOn = &v
-			}
-		}); err == nil {
-			u.joins.Sync(c2)
-			c = c2
-		}
-	case "agent":
-		if c2, err := updateConfig(func(cfg *Config) {
-			if req.On != nil {
-				cfg.AgentOn = *req.On
-				if !*req.On && cfg.ServerMode == "link" {
-					cfg.ServerMode = "off"
-				}
-			}
-			if req.Picked != nil {
-				cfg.PickedAgents = slices.Clone(req.Picked)
-			}
-		}); err == nil {
-			c = c2
-		}
+		u.joins.Sync(c2)
+		c = c2
+		go u.rosterRefresh()
 	case "web":
-		if req.PublicOn != nil {
-			u.console.mu.Lock()
-			u.console.publicOn = *req.PublicOn
-			u.console.mu.Unlock()
+		if req.On == nil {
+			return
 		}
-		if req.On != nil {
-			if *req.On {
-				if err := SetServer(true); err == nil {
-					if c2, _ := loadConfig(); c2.local() != nil {
-						if st, _ := u.here.get(); st != localRunning {
-							u.here.set(localStarting, nil)
-						}
-						go u.startLocal(c2.local().URL, appLog())
+		if *req.On {
+			if err := SetServer(true); err == nil {
+				if c2, _ := loadConfig(); c2.local() != nil {
+					if st, _ := u.here.get(); st != localRunning {
+						u.here.set(localStarting, nil)
 					}
+					go u.startLocal(c2.local().URL, appLog())
 				}
-			} else {
-				mode := "off"
-				if c.AgentOn && slices.ContainsFunc(c.Servers, func(s Server) bool { return !s.Local && s.Link }) {
-					mode = "link"
-				}
-				if err := SetServerMode(mode); err == nil {
-					if l := c.local(); l != nil {
-						u.leave(l.URL)
-					}
+			}
+		} else {
+			mode := "off"
+			if c.linkWanted() {
+				mode = "link"
+			}
+			if err := SetServerMode(mode); err == nil {
+				if l := c.local(); l != nil {
+					u.leave(l.URL)
 				}
 			}
 		}
@@ -537,59 +541,89 @@ func (u *ui) consoleSetMod(p *mygo.Page, body string) {
 		return
 	}
 	u.redraw()
-	u.pushConsole(p, c)
+	u.tellAppState(c)
 }
 
-func (u *ui) consoleSetPeer(p *mygo.Page, body string) {
+// consoleEvery sets what the page has once for every Iridium of the rail: this computer's name,
+// 以后都允许 (allowed here first), how a request and a mention are told.
+func (u *ui) consoleEvery(body string) {
 	var req struct {
-		URL string `json:"url"`
-		Cap string `json:"cap"`
-		On  bool   `json:"on"`
+		Computer    *string `json:"computer"`
+		AlwaysAllow *bool   `json:"alwaysAllow"`
+		Approval    string  `json:"approval"`
+		Mention     string  `json:"mention"`
 	}
-	if json.Unmarshal([]byte(body), &req) != nil || req.URL == "" {
+	if json.Unmarshal([]byte(body), &req) != nil {
 		return
 	}
 	c, _ := loadConfig()
-	switch req.Cap {
-	case "shell":
-		if c2, err := updateConfig(func(cfg *Config) {
-			if req.On {
-				cfg.ShellModOff = false
+	if req.Computer != nil {
+		for _, s := range c.Servers {
+			if !s.Local {
+				b, _ := json.Marshal(map[string]string{"url": s.URL, "name": *req.Computer})
+				u.renameComputer(string(b))
 			}
-			if s := cfg.server(req.URL); s != nil && !s.Local {
-				s.Off = !req.On
-			}
-		}); err == nil {
-			u.joins.Sync(c2)
-			c = c2
 		}
-	case "icu":
-		if c2, err := updateConfig(func(cfg *Config) {
-			if req.On {
-				v := true
-				cfg.ICUOn = &v
-			}
-			if s := cfg.server(req.URL); s != nil && !s.Local {
-				s.CU = req.On
-			}
-		}); err == nil {
-			u.joins.Sync(c2)
-			c = c2
-		}
-	case "agent":
-		if c2, err := updateConfig(func(cfg *Config) {
-			if req.On {
-				cfg.AgentOn = true
-			}
-			if s := cfg.server(req.URL); s != nil && !s.Local {
-				s.Link = req.On
-			}
-		}); err == nil {
-			c = c2
-		}
-	default:
 		return
 	}
+	if req.AlwaysAllow != nil && *req.AlwaysAllow {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		ok := u.confirm(ctx, say("以后自动允许所有服务器的全部请求"))
+		cancel()
+		if !ok {
+			u.tellAppState(c)
+			return
+		}
+	}
+	c, err := updateConfig(func(c *Config) {
+		for i := range c.Servers {
+			s := &c.Servers[i]
+			if s.Local {
+				continue
+			}
+			if req.AlwaysAllow != nil {
+				s.AlwaysAllow = *req.AlwaysAllow
+			}
+			if slices.Contains([]string{"notification", "badge", "silent"}, req.Approval) {
+				s.ApprovalReminder = req.Approval
+			}
+			if slices.Contains([]string{"notification", "badge", "silent"}, req.Mention) {
+				s.MentionReminder = req.Mention
+			}
+		}
+	})
+	if err != nil {
+		return
+	}
+	u.everySideAlerts(c)
 	u.redraw()
-	u.pushConsole(p, c)
+	u.tellAppState(c)
+}
+
+// consoleGive gives this computer to an Iridium of the rail, by the parts that are on, or takes
+// it back.
+func (u *ui) consoleGive(p *mygo.Page, body string) {
+	var req struct {
+		URL string `json:"url"`
+		On  bool   `json:"on"`
+	}
+	if json.Unmarshal([]byte(body), &req) != nil {
+		return
+	}
+	c, err := updateConfig(func(c *Config) {
+		if s := c.server(req.URL); s != nil && !s.Local {
+			if req.On {
+				c.give(s)
+			} else {
+				s.takeBack()
+			}
+		}
+	})
+	if err != nil {
+		return
+	}
+	u.joins.Sync(c)
+	u.redraw()
+	u.tellAppState(c)
+	u.rosterRefresh()
 }

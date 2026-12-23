@@ -504,6 +504,9 @@ func (m *Manager) Quota() api.Quota {
 		}
 		// A window kept from an earlier read, its reset time passed since, as it stands now.
 		a.Windows = agent.SettleQuota(a.Windows, a.PlanType != "" || a.Plan != "", now)
+		if agent.StaleDeadQuota(a, now) {
+			continue
+		}
 		if a.Windows == nil {
 			a.Windows = []api.QuotaWindow{} // a balance alone (dsh): none, not null
 		}
@@ -544,26 +547,72 @@ func (m *Manager) QuotaFor(a api.Agent, model string) *api.AgentQuota {
 	return nil
 }
 
-// QuotaOf is the windows of the session's agent and account, nil if none were read or another
-// account of its agent's is the one shown (Quota).
+// QuotaOf is the windows of the session's agent and account, nil if it ran at another computer,
+// none were read, or an idle session belongs to another account of its agent.
 func (m *Manager) QuotaOf(id string) (*api.AgentQuota, error) {
 	h, err := m.get(id)
 	if err != nil {
+		if m.o.Store != nil {
+			if st, ferr := m.foreignState(id, nil); ferr == nil {
+				if st.Computer != "" {
+					return nil, nil
+				}
+				return m.QuotaFor(st.Agent, st.Model), nil
+			}
+		} else if s, _, ok := m.found(id); ok {
+			if s.Computer != "" {
+				return nil, nil
+			}
+			return m.QuotaFor(s.Agent, ""), nil
+		}
 		return nil, err
 	}
 	h.mu.Lock()
-	k := h.quotaKeyLocked()
-	a, model := h.meta.Agent, h.model
+	machine := h.meta.Machine
+	a, model := h.meta.Agent, cmp.Or(h.model, h.meta.Model)
+	account, live := h.account, h.live
 	h.mu.Unlock()
+	if machine != "" {
+		return nil, nil
+	}
+	provider := ""
+	if info, _ := agents.Get(a); info.QuotaByProvider {
+		var ok bool
+		provider, _, ok = strings.Cut(model, "/")
+		if !ok || provider == "" {
+			return nil, nil
+		}
+	}
+	if live && account != "" {
+		m.quotaMu.Lock()
+		kept, ok := m.quota[quotaKey(a, provider, account)]
+		m.quotaMu.Unlock()
+		if ok {
+			out := kept.AgentQuota
+			out.Live = true
+			out.Windows = agent.SettleQuota(out.Windows, out.PlanType != "" || out.Plan != "", time.Now())
+			if out.Windows == nil {
+				out.Windows = []api.QuotaWindow{}
+			}
+			return &out, nil
+		}
+	}
 	q := m.QuotaFor(a, model)
-	if q == nil || quotaKey(q.Agent, "", q.Account) != k {
+	if q == nil {
+		return nil, nil
+	}
+	if account != "" && q.Account != "" && q.Account != account {
 		return nil, nil
 	}
 	return q, nil
 }
 
+// useEvery: a running turn whose agent tells its use only when asked (Caps.Totals) is asked at
+// least every so many QuotaEvery, for its use to be counted as it goes.
+const useEvery = 5
+
 // quotaLoop reads the windows again every QuotaEvery, through one running process of each agent
-// and account.
+// and account: of those with a turn going on, the one asked longest ago; and every useEvery, each.
 func (m *Manager) quotaLoop() {
 	defer m.wg.Done()
 	t := time.NewTicker(m.o.QuotaEvery)
@@ -574,17 +623,51 @@ func (m *Manager) quotaLoop() {
 			return
 		case <-t.C:
 		}
-		seen := map[string]bool{}
-		for _, h := range m.all() {
-			h.mu.Lock()
-			k, ok := h.quotaKeyLocked(), h.live && !h.starting
-			h.mu.Unlock()
-			if ok && !seen[k] {
-				seen[k] = true
-				m.wg.Go(h.refreshQuota)
-			}
+		for _, h := range quotaDue(m.all(), time.Now(), m.o.QuotaEvery) {
+			m.goTrack(h.refreshQuota)
 		}
 	}
+}
+
+// quotaDue are the processes of hs quotaLoop asks now.
+func quotaDue(hs []*Hosted, now time.Time, every time.Duration) []*Hosted {
+	type live struct {
+		h     *Hosted
+		key   string
+		busy  bool // its use is told only when asked, and grows
+		asked time.Time
+	}
+	var ls []live
+	for _, h := range hs {
+		info, _ := agents.Get(h.meta.Agent)
+		h.mu.Lock()
+		if h.live && !h.starting {
+			ls = append(ls, live{h, h.quotaKeyLocked(), info.Caps.Totals && (h.turn != agent.Idle || len(h.tasks) > 0), h.useAsked})
+		}
+		h.mu.Unlock()
+	}
+	slices.SortStableFunc(ls, func(a, b live) int {
+		if a.busy != b.busy {
+			if a.busy {
+				return -1
+			}
+			return 1
+		}
+		return a.asked.Compare(b.asked)
+	})
+	seen := map[string]bool{}
+	var due []*Hosted
+	for _, l := range ls {
+		if seen[l.key] && !(l.busy && now.Sub(l.asked) >= useEvery*every) {
+			continue
+		}
+		seen[l.key] = true
+		l.h.mu.Lock()
+		l.h.useAsked = now
+		l.h.mu.Unlock()
+		due = append(due, l.h)
+	}
+	return due
 }
 
 func (m *Manager) all() []*Hosted {

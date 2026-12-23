@@ -169,6 +169,17 @@ export const useRoute = () =>
     () => shown,
   );
 
+/** The page under the windows over it (the settings, the usage, a Link's): the one open before them;
+ *  home where the page was loaded at one. A window coming or going is no change of it: what draws
+ *  the page reads this, not useRoute, and is not drawn again as one opens. */
+let under: Route = { name: "home" };
+const underNow = () => (over(shown) ? under : (under = shown));
+export const useUnder = () =>
+  useSyncExternalStore(
+    (f) => (subs.add(f), () => void subs.delete(f)),
+    underNow,
+  );
+
 /** Goes to r, a step of its own unless replace. The step's state marks it as the page's own, so the
  *  phone's back key knows it may go back rather than leave. */
 export function go(r: Route, replace = false) {

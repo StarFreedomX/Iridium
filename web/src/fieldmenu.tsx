@@ -1,13 +1,14 @@
-// The edit menu shared by server pages and the app's own forms. Only server pages offer reload.
+// The edit menu shared by server pages and the app's own forms. Only server pages offer reload. On
+// Android the system has its own, over the text itself.
 import { Menu } from "@base-ui/react/menu";
 import { ClipboardPaste, Copy, RotateCw, Scan, Scissors } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { editorAt } from "./editmenu";
-import { MENU_ITEM, MenuPortal, useMenuAt, usePointAnchor } from "./ui";
+import { android, MENU_ITEM, MenuPortal, useMenuAt, usePointAnchor } from "./ui";
 
 type Props = {
   labels: { cut: string; copy: string; paste: string; selectAll: string };
-  onError: () => void;
+  onError: (e: unknown) => void;
   readClipboard: (target: HTMLElement) => Promise<DataTransfer>;
   enabled?: () => boolean;
   reload?: string;
@@ -18,6 +19,7 @@ export function FieldMenu({ labels, onError, readClipboard, enabled, reload }: P
   const [editor, setEditor] = useState<ReturnType<typeof editorAt>>(null);
   const anchor = usePointAnchor(at);
   useEffect(() => {
+    if (android) return;
     const open = (e: MouseEvent, edit: ReturnType<typeof editorAt>) => {
       e.preventDefault();
       setEditor(edit);

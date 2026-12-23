@@ -742,7 +742,7 @@ test("a Link agent keeps its face, node and lamp from the channel row through me
   for (const host of [face, member]) expect(host.querySelector("img")?.getAttribute("src")).toBe(held.avatar);
 });
 
-test("the members menu shows a remote agent's node name at row end and omits it for local agents", async () => {
+test("the members menu shows a remote agent's node right after its name and omits it for local agents", async () => {
   client.setQueryData(["members", "c1"], {
     channel: "c1",
     joined: true,
@@ -764,6 +764,7 @@ test("the members menu shows a remote agent's node name at row end and omits it 
   expect(localRow).toBeTruthy();
   expect(remoteRow).toBeTruthy();
   expect(remoteRow!.textContent).toContain("otae");
+  expect(remoteRow!.querySelector("[data-node-chip]")?.previousElementSibling?.textContent).toBe("Kaede");
   expect(localRow!.textContent).not.toContain("home");
   expect(localRow!.textContent).not.toContain("otae");
 });

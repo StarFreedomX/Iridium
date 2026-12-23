@@ -22,6 +22,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -84,6 +85,8 @@ type SendOpts struct {
 	ID string `json:"id,omitempty"`
 	// Quote: the message it answers, from its <quote id="…"/> (api.Send's).
 	Quote int64 `json:"-"`
+	// Choice: the message whose quick-action <button> was clicked, from <choice of="…"/> or _data.choice.
+	Choice int64 `json:"choice,omitempty"`
 	// Members: who to bring into the channel before the words are said there (kumo, 2026-12-07:
 	// the empty channel's cards, invited with the words sent): channel.create's own _data.members,
 	// its agents each joining as POST …/members has them, each told as guild-member-added; then
@@ -203,7 +206,7 @@ type Backend interface {
 	// LinkFiles is the files text links (ir:<id>) that are still given.
 	LinkFiles(text string) []api.FileRef
 	// Fault is how an error from the above goes out: its status and code.
-	Fault(err error) (status int, code string)
+	Fault(err error) *fault.Kind
 	// Tell is err, of c's call of method, as it goes out: a refusal told for c (why, and who
 	// can grant it); another error as it is.
 	Tell(c Caller, method string, err error) error
@@ -289,14 +292,22 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Message }
 
-func refuse(status int, code, msg string) error {
-	return &Error{Status: status, Code: code, Message: msg}
+// Fault: its cause as registered; one another Iridium sent that is not, by its status.
+func (e *Error) Fault() *fault.Kind {
+	if k := fault.Find(e.Code); k != nil {
+		return k.At(e.Status)
+	}
+	return fault.OfStatus(e.Status)
 }
 
-func bad(msg string) error { return refuse(http.StatusBadRequest, "bad_request", msg) }
+func refuse(k *fault.Kind, msg string) error {
+	return &Error{Status: k.Status, Code: k.Code, Message: msg}
+}
+
+func bad(msg string) error { return refuse(fault.BadRequest, msg) }
 
 // ErrNoSession is a channel not there (or not to be seen).
-var errNoSession = refuse(http.StatusUnprocessableEntity, "no_such_session", "no such session")
+var errNoSession = refuse(fault.NoSuchSession, "no such session")
 
 type errorBody struct {
 	Code    string `json:"code,omitempty"`
@@ -313,9 +324,9 @@ func reply(w http.ResponseWriter, status int, v any) {
 func (s *Service) fail(w http.ResponseWriter, err error) {
 	var e *Error
 	if !errors.As(err, &e) {
-		status, code := s.b.Fault(err)
-		e = &Error{Status: status, Code: code, Message: err.Error()}
-		if status >= 500 {
+		k := s.b.Fault(err)
+		e = &Error{Status: k.Status, Code: k.Code, Message: err.Error()}
+		if k.Is(fault.Internal) {
 			s.logf("satori: %v", err)
 		}
 	}
@@ -364,7 +375,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case path == "meta":
 		if r.Method != http.MethodPost {
-			s.fail(w, refuse(http.StatusMethodNotAllowed, "method", "use POST"))
+			s.fail(w, refuse(fault.Method, "use POST"))
 			return
 		}
 		c, ok := s.b.Who(r)
@@ -391,11 +402,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	m, known := methods[path]
 	if !known {
-		s.fail(w, refuse(http.StatusNotFound, "no_such_api", "no API "+path))
+		s.fail(w, refuse(fault.NoSuchAPI, "no API "+path))
 		return
 	}
 	if r.Method != http.MethodPost {
-		s.fail(w, refuse(http.StatusMethodNotAllowed, "method", "use POST"))
+		s.fail(w, refuse(fault.Method, "use POST"))
 		return
 	}
 	c, err := s.speaker(r)
@@ -441,7 +452,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, out)
 }
 
-var notApp = refuse(http.StatusForbidden, "no_login", "an app's TOKEN, or a person's login")
+var notApp = refuse(fault.NoLogin, "an app's TOKEN, or a person's login")
 
 // speaker is the login a request speaks as: Satori-Platform the app's ID, Satori-User-ID one of
 // its logins (approved: the server refused it before, if not).
@@ -452,14 +463,14 @@ func (s *Service) speaker(r *http.Request) (Caller, error) {
 	}
 	if !c.Direct {
 		if p := r.Header.Get(HeaderPlatform); !samePlatform(p, c.App) {
-			return c, refuse(http.StatusForbidden, "no_such_login", fmt.Sprintf("%s is %s or this app's ID (%s)", HeaderPlatform, Platform, c.App))
+			return c, refuse(fault.LoginMismatch, fmt.Sprintf("%s is %s or this app's ID (%s)", HeaderPlatform, Platform, c.App))
 		}
 		if r.Header.Get(HeaderUser) != c.Login {
-			return c, refuse(http.StatusForbidden, "no_such_login", HeaderUser+" names the login")
+			return c, refuse(fault.LoginMismatch, HeaderUser+" names the login")
 		}
 	}
 	if c.Login == "" {
-		return c, refuse(http.StatusForbidden, "no_such_login", HeaderUser+" names the login")
+		return c, refuse(fault.LoginMismatch, HeaderUser+" names the login")
 	}
 	if c.LoginName == "" {
 		c.LoginName = c.Login
@@ -630,12 +641,12 @@ func (s *Service) userGet(_ context.Context, c Caller, body []byte) (any, error)
 	// An agent as a channel's member: its session, if c sees it.
 	if id, ok := s.sessionOf(req.UserID); ok {
 		if _, err := s.channel(c, id); err != nil && !s.seesUser(c, req.UserID) {
-			return nil, refuse(http.StatusUnprocessableEntity, "no_such_user", "no user "+req.UserID)
+			return nil, refuse(fault.NoSuchUser, "no user "+req.UserID)
 		}
 		return *s.agentOf(id), nil
 	}
 	if !s.seesUser(c, req.UserID) {
-		return nil, refuse(http.StatusUnprocessableEntity, "no_such_user", "no user "+req.UserID)
+		return nil, refuse(fault.NoSuchUser, "no user "+req.UserID)
 	}
 	for _, l := range s.b.Logins(c.App) {
 		if l.ID == req.UserID || s.loginID(c.App, l.ID) == req.UserID {
@@ -645,5 +656,5 @@ func (s *Service) userGet(_ context.Context, c Caller, body []byte) (any, error)
 	if u, ok := s.b.User(req.UserID); ok {
 		return u, nil
 	}
-	return nil, refuse(http.StatusUnprocessableEntity, "no_such_user", "no user "+req.UserID)
+	return nil, refuse(fault.NoSuchUser, "no user "+req.UserID)
 }

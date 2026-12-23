@@ -33,6 +33,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/kumoSleeping/iridium/internal/connectscript"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 )
@@ -70,16 +71,15 @@ const (
 	HeaderUser     = "Satori-User-ID"
 
 	setupFile  = "setup-token"
-	tokenFile  = "web-token" // the web layer's own TOKEN (0600)
 	touchEvery = time.Minute
 	sweepEvery = 30 * time.Second
 )
 
 // Errors.
 var (
-	ErrNotFound    = errors.New("webapp: no such invite")
-	ErrLastPasskey = errors.New("webapp: cannot remove the last login of this node with a passkey")
-	ErrNotPublic   = errors.New("webapp: no public origin configured")
+	ErrNotFound    = fault.New(fault.NoSuchInvite, "webapp: no such invite")
+	ErrLastPasskey = fault.New(fault.LastPasskey, "webapp: cannot remove the last login of this node with a passkey")
+	ErrNotPublic   = fault.New(fault.NotPublic, "webapp: no public origin configured")
 )
 
 // Config configures a Web.
@@ -119,6 +119,9 @@ type Config struct {
 	// OnPasskey runs after a passkey or an authenticator was bound to a login, or its devices
 	// changed (one locked, one's renewal locked).
 	OnPasskey func(login string)
+
+	// Asks keeps what those with no login here apply for (ask.go); nil: none is taken.
+	Asks Asks
 
 	// Open says which requests pass with no login, as no one (gate.Config.Open's).
 	Open func(*http.Request) bool
@@ -197,7 +200,7 @@ func New(cfg Config) (*Web, error) {
 	w := &Web{
 		cfg: cfg, core: cfg.Core, store: cfg.Store, log: cfg.Logger, now: cfg.Now, ipHeader: cfg.ClientIPHeader,
 		flows: newFlows(), apps: appLogins{m: map[string]*appLogin{}}, reqs: map[*inFlight]struct{}{},
-		tries: limiter{m: map[string]*tries{}},
+		tries:       limiter{m: map[string]*tries{}},
 		prevCookies: map[string]prevCookie{}, challenges: map[string]challenge{},
 		stop: make(chan struct{}), done: make(chan struct{}),
 	}
@@ -276,19 +279,10 @@ func New(cfg Config) (*Web, error) {
 	return w, nil
 }
 
-// AppToken is the web layer's own TOKEN, made anew at each start (the web and the core are one process:
-// nothing holds the old one) and kept in stateDir (file "web-token", 0600) for a web run on its
-// own; core takes it as this node's app's. With no stateDir it lives in memory only.
-func AppToken(core *gate.Gate, stateDir string) (string, error) {
+// AppToken is the web layer's own TOKEN, made anew at each start and held in memory only (the web
+// and the core are one process); core takes it as this node's app's.
+func AppToken(core *gate.Gate) (string, error) {
 	tok := "ir_" + gate.NewSecret()
-	if stateDir != "" {
-		if err := os.MkdirAll(stateDir, 0o700); err != nil {
-			return "", err
-		}
-		if err := gate.WriteFileAtomic(filepath.Join(stateDir, tokenFile), []byte(tok+"\n")); err != nil {
-			return "", err
-		}
-	}
 	if err := core.SetAppToken(core.Self(), tok); err != nil {
 		return "", err
 	}
@@ -392,13 +386,67 @@ func (w *Web) writeBadHost(rw http.ResponseWriter, r *http.Request) {
 	if get && strings.Contains(r.Header.Get("Accept"), "text/html") {
 		rw.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		rw.WriteHeader(http.StatusMisdirectedRequest)
-		_, _ = rw.Write([]byte("只有本机能用。在设置 › Iridium 填公网地址或监听 0.0.0.0，或在这台主机运行 ir public。\nThis machine only. Set a public address or listen on 0.0.0.0 under Settings › Iridium, or run ir public on this machine.\n"))
+		_, _ = rw.Write([]byte("只有本机能用。在设置 › Iridium 填公网地址或监听 0.0.0.0，或在本机运行 ir public。\nThis machine only. Set a public address or listen on 0.0.0.0 under Settings › Iridium, or run ir public on this machine.\n"))
 		return
 	}
 	writeJSON(rw, http.StatusMisdirectedRequest, map[string]string{
 		"error":   "bad_host",
 		"message": "this machine only: set a public address or listen on 0.0.0.0 (ir public)",
 	})
+}
+
+// forwardedHost is the first host listed in X-Forwarded-Host, trimmed.
+func forwardedHost(r *http.Request) string {
+	return strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0])
+}
+
+// passkeyUsable reports whether WebAuthn passkey login can succeed on r's host:
+// an active WebAuthn RP exists and r's effective host matches the configured RP host.
+// Accessing via a Tailscale IP, .ts.net hostname, or LAN IP that differs from w.host
+// cannot assert a passkey bound to w.host's RP ID, so the gate hides the passkey button.
+func (w *Web) passkeyUsable(r *http.Request) bool {
+	if w.wa == nil || w.host == "" {
+		return false
+	}
+	want := hostOnly(w.host)
+	if want == "" {
+		return false
+	}
+	if strings.EqualFold(hostOnly(r.Host), want) {
+		return true
+	}
+	if xfh := forwardedHost(r); xfh != "" && strings.EqualFold(hostOnly(xfh), want) {
+		return true
+	}
+	return false
+}
+
+// requestOrigin returns the configured public origin, or derives scheme://host from r
+// (preferring X-Forwarded-Host and stripping default ports) when public.origin is empty.
+func (w *Web) requestOrigin(r *http.Request) string {
+	if w.origin != "" {
+		return w.origin
+	}
+	host := forwardedHost(r)
+	if host == "" {
+		host = r.Host
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || strings.ContainsAny(host, "/\\?# \t\r\n@") {
+		return ""
+	}
+	scheme := "http"
+	if w.isHTTPS(r) {
+		scheme = "https"
+		host = strings.TrimSuffix(host, ":443")
+	} else {
+		host = strings.TrimSuffix(host, ":80")
+	}
+	u, err := url.Parse(scheme + "://" + host)
+	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 // originOK checks that an unsafe request or WebSocket upgrade comes from our own page.
@@ -425,7 +473,7 @@ func (w *Web) originOK(r *http.Request) bool {
 		if strings.EqualFold(u.Host, r.Host) {
 			return true
 		}
-		if xfh := strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-Host"), ",")[0]); xfh != "" && strings.EqualFold(u.Host, xfh) {
+		if xfh := forwardedHost(r); xfh != "" && strings.EqualFold(u.Host, xfh) {
 			return true
 		}
 		return false

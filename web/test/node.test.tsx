@@ -1,5 +1,6 @@
-// Non-local members use "<node>/<name>" text prefixing (instead of a corner server badge on
-// member avatars); remote folder groups keep NodeGroupMark in the sidebar/file browser.
+// Non-local members and agents render a unified NodeChip (PeerFace + server name) instead of
+// plain "<node>/<name>" prefixes or cramped corner badges on small member rows; remote folder
+// groups keep NodeGroupMark in the sidebar/file browser.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -9,7 +10,8 @@ import type { App, Session, Workspace } from "../src/api/types.gen";
 import { MemberFace } from "../src/chat/channel/face";
 import { PersonCard } from "../src/chat/channel/person";
 import { YouBubble } from "../src/chat/said";
-import { nodeName, useNode, useNodeName } from "../src/nodebadge";
+import { seedHue } from "../src/hues";
+import { NodeChip, nodeName, stripNodePrefix, useNode, useNodeName } from "../src/nodebadge";
 import type { Placed } from "../src/node";
 import { buildTree } from "../src/tree";
 
@@ -78,7 +80,10 @@ test("nodeName and useNodeName prefix linked people once and leave agent nicknam
   expect(bare.textContent).toBe("Otae-1/kumo");
 });
 
-test("member faces omit corner node badges while sender headers and profile cards show platform/name", () => {
+test("member faces omit corner node badges while sender headers, profile cards, and NodeChip render unified node pills", () => {
+  expect(stripNodePrefix("Otae-1/kumo", { name: "Otae-1" })).toBe("kumo");
+  expect(stripNodePrefix("kumo", { name: "Otae-1" })).toBe("kumo");
+
   const mf = renderWithApps(<MemberFace member="otae/agent:s3" name="Mio" agent="claude" node="otae" size={18} />);
   expect(mf.querySelector("[data-node]")).toBeNull();
 
@@ -90,9 +95,26 @@ test("member faces omit corner node badges while sender headers and profile card
     />,
   );
   expect(bubble.querySelector("[data-node]")).toBeNull();
-  expect(bubble.textContent).toContain("Otae-1/kumo");
+  expect(bubble.querySelector('[data-node-chip="otae"]')?.textContent).toContain("Otae-1");
+  expect(bubble.textContent).not.toContain("Otae-1/kumo");
 
-  const card = renderWithApps(<PersonCard user="otae/kumo" name="kumo" />);
+  const card = renderWithApps(<PersonCard user="otae/kumo" name="kumo" call={() => {}} />);
+  // 提及, its main key, solid.
+  expect([...card.querySelectorAll("button")].at(-1)?.className).toContain("bg-ink text-paper");
   expect(card.querySelector("[data-node]")).toBeNull();
-  expect(card.textContent).toContain("Otae-1/kumo");
+  expect(card.querySelector('[data-node-chip="otae"]')?.textContent).toContain("Otae-1");
+  expect(card.textContent).not.toContain("Otae-1/kumo");
+  // On the name's own line, after it.
+  expect(card.querySelector('[data-node-chip="otae"]')?.previousElementSibling?.textContent).toBe("kumo");
+
+  const offline = renderWithApps(<NodeChip node={{ id: "otae", name: "Otae-1", online: false }} />);
+  const offlineEl = offline.querySelector<HTMLElement>('[data-node-chip="otae"]');
+  expect(offlineEl?.className).toContain("grayscale");
+  expect(offlineEl?.className).toContain("opacity-50");
+  // Without a custom avatar, NodeChip derives its soft tint from seedHue(id) to match PeerFace.
+  expect(offlineEl?.className).toContain("g-node-chip");
+  expect(offlineEl?.style.getPropertyValue("--node-tint")).toBe(`oklch(0.62 0.14 ${seedHue("otae")})`);
+
+  const local = renderWithApps(<NodeChip node={undefined} />);
+  expect(local.querySelector("[data-node-chip]")).toBeNull();
 });

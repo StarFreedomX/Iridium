@@ -1,9 +1,10 @@
 // 公网访问 (docs/public.md): external access (login by issued links, an optional address that also
 // allows passkeys), where the daemon listens (127.0.0.1 or 0.0.0.0), and a Cloudflare tunnel.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { AlertCircle, Check, ExternalLink, LoaderCircle } from "lucide-react";
 import { useState } from "react";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { Me, PublicState, PublicStep } from "./api/types.gen";
 import { useMe } from "./data";
@@ -16,7 +17,7 @@ import { useCarried } from "./store";
 import { errText } from "./toast";
 import { cn, CopyKey } from "./ui";
 
-export const publicQ = { queryKey: ["public"] as const, queryFn: api.publicState, staleTime: 60_000 };
+export const publicQ = { queryKey: ["public"] as const, queryFn: ({ client }: { client: QueryClient }) => apiOf(client).publicState(), staleTime: 60_000 };
 
 /** Who sees 公网访问: the host's Master or any Admin (docs/access.md), by any way in. */
 export const seesPublic = (me?: Me | null) => !!me && (!!me.master || !!me.admin || !!me.bash);
@@ -111,6 +112,7 @@ function StepRow({ step }: { step: PublicStep }) {
 
 /** Interactive 公网访问 configuration view inside 设置 › Iridium › 公网访问. */
 export function PublicAccessView() {
+  const api = useApi();
   useLang();
   const qc = useQueryClient();
   const me = useMe().data;

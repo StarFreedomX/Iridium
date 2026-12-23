@@ -18,7 +18,7 @@ import { Field } from "./rows";
 import { Segmented } from "./segmented";
 import { CopyKey } from "./ui";
 
-export type SettingsHeadProps = { name: ReactNode; figures?: ReactNode; keys?: ReactNode; avatar?: ReactNode };
+export type SettingsHeadProps = { name: ReactNode; figures?: ReactNode; keys?: ReactNode };
 export type SettingsBlockProps = { title?: ReactNode; children: ReactNode };
 
 function FieldLabel({ title, sub }: { title: ReactNode; sub?: ReactNode }) {

@@ -18,6 +18,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
@@ -116,18 +117,23 @@ func (s *Server) deviceDone(w http.ResponseWriter, r *http.Request, err error) b
 	case err == nil:
 		return true
 	case errors.Is(err, webapp.ErrNoDevice):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_device", err.Error())
+		refuse(w, fault.NoSuchDevice, err.Error())
 	case errors.Is(err, webapp.ErrUnboundDevice):
-		refuse(w, http.StatusUnprocessableEntity, "unbound_device", err.Error())
+		refuse(w, fault.UnboundDevice, err.Error())
 	default:
 		s.error(w, r, err)
 	}
 	return false
 }
 
-// issueFor is POST internal/invites {login}: 签发 again for a login there, by one not a guest in
-// person or the host; or by a person on that login for itself (kumo, 2026-12-07: a guest too),
-// from a device that may let others in (not one by 添加设备), a few unused at once.
+// errIssue: a link that logs its opener in as a login already here is the Master's to give, to
+// another person (kumo, 2026-12-22: one that issues for itself, or an admin for anyone, would
+// spread a login by hand).
+var errIssue = &access.Denied{What: "issuing a link for a login", Need: access.NeedRule,
+	Rule: "the Master alone, for another person; for the Master's own, ir login link in a terminal of this machine"}
+
+// issueFor is POST internal/invites {login}: 签发 again for a login there, one that lost its
+// devices: by the Master in person for another, or by this machine's own ir for any.
 func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInvite) {
 	c := callerOf(r)
 	if !s.inPerson(c) {
@@ -138,40 +144,25 @@ func (s *Server) issueFor(w http.ResponseWriter, r *http.Request, req api.NewInv
 		s.forbid(w, r, &access.Denied{What: "issuing a device link", Need: access.NeedRule, Rule: ownTermRule})
 		return
 	}
+	if !s.isMasterCaller(c) {
+		s.forbid(w, r, errIssue)
+		return
+	}
 	info, ok := s.gate().Find(req.Login)
-	own := ok && info.Kind == gate.KindPanel && c.Web() && c.Login == info.ID
-	if !own && !s.managesLogin(c, info.ID) {
-		s.forbid(w, r, errApprove)
-		return
-	}
 	if !ok || info.Kind != gate.KindPanel {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such person here")
+		refuse(w, fault.NoSuchLogin, "no such person here")
 		return
 	}
-	if own {
-		s.issued(w, r, c, info, func() (webapp.InviteLink, error) { return s.web().IssueOwnLink(info.ID, c.web) })
+	if c.Web() && c.Login == info.ID {
+		s.forbid(w, r, errIssue)
 		return
 	}
-	s.issued(w, r, c, info, func() (webapp.InviteLink, error) { return s.web().IssueLink(info.ID) })
-}
-
-// issued answers a link issue makes for login.
-func (s *Server) issued(w http.ResponseWriter, r *http.Request, c caller, info gate.EndpointInfo, issue func() (webapp.InviteLink, error)) {
-	link, err := issue()
-	switch {
-	case errors.Is(err, webapp.ErrAddedDevice), errors.Is(err, webapp.ErrNoDevice):
-		refuse(w, http.StatusForbidden, "added_device", err.Error())
-		return
-	case errors.Is(err, webapp.ErrTooManyLinks):
-		refuse(w, http.StatusTooManyRequests, "too_many_links", err.Error())
-		return
-	}
+	link, err := s.web().IssueLink(info.ID)
 	if err != nil {
 		s.gateDone(w, r, err)
 		return
 	}
-	out := api.Invite{ID: link.ID, Name: info.Name, URL: link.URL, ExpiresAt: ms(link.ExpiresAt)}
 	s.logf("server: %s issued a link for %s", c.Name, info.Name)
 	s.terminalsChanged()
-	reply(w, http.StatusOK, out)
+	reply(w, http.StatusOK, api.Invite{ID: link.ID, Name: info.Name, URL: link.URL, ExpiresAt: ms(link.ExpiresAt)})
 }

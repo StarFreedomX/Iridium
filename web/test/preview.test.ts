@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeText, mediaPreviewURL, parseTable, previewKind, textOf } from "../src/chat/preview-lib";
+import { decodeText,  parseTable, previewKind, previewURL, textOf } from "../src/chat/preview-lib";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 
@@ -41,8 +41,8 @@ describe("preview", () => {
     expect(previewKind("logo.svg")).toBe("svg");
     expect(previewKind("raw", "image/svg+xml")).toBe("svg");
     expect(previewKind("report.pdf")).toBe("pdf");
-    expect(mediaPreviewURL("/v1/internal/sessions/c1/files/r1?v=123")).toBe("/v1/internal/sessions/c1/files/r1?v=123&preview=media");
-    expect(mediaPreviewURL("/v1/internal/sessions/c1/files/r1?download&v=123")).toBe("/v1/internal/sessions/c1/files/r1?download=&v=123");
+    expect(previewURL("/v1/internal/sessions/c1/files/r1?v=123", "video")).toBe("/v1/internal/sessions/c1/files/r1?v=123&preview=media");
+    expect(previewURL("/v1/internal/sessions/c1/files/r1?download&v=123", "video")).toBe("/v1/internal/sessions/c1/files/r1?download=&v=123");
   });
 
   it("splits a table, quotes and all", () => {

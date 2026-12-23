@@ -25,14 +25,14 @@ func TestDeniedWords(t *testing.T) {
 		c            caller
 		lacks, gives string
 	}{
-		{access.NeedAdmin, here, caller{}, "Member on otae", "a Member of otae can give natsu Member in Settings › 成员"},
-		{access.NeedBash, here, caller{}, "Member on otae", "a Member of otae can give natsu Member in Settings › 成员"},
-		{access.NeedBash, link, caller{}, "Member on otae's Link for Kumo-2", "a Member of otae can give kumo Member in Settings › Link › Kumo-2"},
-		{access.NeedAdmin, pair, caller{}, "Member on otae's Link for Kumo-2", "a Member of otae can give kumo Member in Settings › Link › Kumo-2, or give natsu (the same person here) Member in Settings › 成员"},
-		{access.NeedShared, link, caller{}, "the channel's folder group shared on otae's Link for Kumo-2", "the Master or a Member of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
+		{access.NeedAdmin, here, caller{}, "Admin on otae", "an Admin of otae can give natsu Admin in Settings › 成员"},
+		{access.NeedBash, here, caller{}, "Member on otae", "an Admin of otae can give natsu Member in Settings › 成员"},
+		{access.NeedBash, link, caller{}, "Member on otae's Link for Kumo-2", "an Admin of otae can give kumo Member in Settings › Link › Kumo-2"},
+		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › Link › Kumo-2, or give natsu (the same person here) Admin in Settings › 成员"},
+		{access.NeedShared, link, caller{}, "the channel's folder group shared on otae's Link for Kumo-2", "an Admin of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
 		{access.NeedBash, back, caller{}, "Member on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},
-		{access.NeedAdmin, app, caller{}, "Member on otae", ""},
+		{access.NeedAdmin, app, caller{}, "Admin on otae", ""},
 		{access.NeedRule, here, caller{}, "", ""},
 	} {
 		if got := lacking(tc.need, tc.at); got != tc.lacks {
@@ -42,7 +42,7 @@ func TestDeniedWords(t *testing.T) {
 			t.Errorf("granting %d: %q, want %q", tc.need, got, tc.gives)
 		}
 	}
-	if !has("Member", access.NeedAdmin) || !has("Member", access.NeedBash) || has("Restricted", access.NeedAdmin) || has("Restricted (selected groups)", access.NeedUser) || has("Master", access.NeedGroups) || has("", access.NeedUser) {
+	if has("Member", access.NeedAdmin) || !has("Admin", access.NeedAdmin) || !has("Member", access.NeedBash) || has("Restricted", access.NeedAdmin) || has("Restricted (selected groups)", access.NeedUser) || has("Master", access.NeedGroups) || has("", access.NeedUser) {
 		t.Fatal("has")
 	}
 }
@@ -65,8 +65,8 @@ func TestLinkAgentJoinRefusalSaysWhy(t *testing.T) {
 	if !ok {
 		t.Fatal("no link of A at B")
 	}
-	// A's person: User on B's Link, not Admin[Bash].
-	if err := b.s.st.ChangeAccess("link:"+lid, a.s.personID(a.s.meID()), "", &store.Access{All: true}); err != nil {
+	// A's person: User on B's Link, not Member.
+	if err := b.s.st.ChangeAccess("link:"+lid, a.s.personID(a.s.meID()), "", &store.Access{All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	b.s.publishLinkAccess(lid)

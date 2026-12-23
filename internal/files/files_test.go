@@ -661,3 +661,69 @@ func TestThumbnailCacheLocation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestThumbCacheHitSkipsSourceDecode(t *testing.T) {
+	r := newRig(t)
+	big := filepath.Join(r.work, "cached.png")
+	writePNG(t, big, 2000, 1200)
+	st, err := os.Stat(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Prime thumbnail cache.
+	w := httptest.NewRecorder()
+	r.s.Thumb(w, httptest.NewRequest(http.MethodGet, "/x", nil), big, ThumbSide)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("initial thumb: HTTP %d %v", w.Code, w.Header())
+	}
+
+	// Overwrite source file with non-image bytes of the exact same size and restore its ModTime:
+	// a cache hit must serve the cached thumbnail via os.Stat + os.Lstat without opening or decoding big.
+	junk := bytes.Repeat([]byte("X"), int(st.Size()))
+	if err := os.WriteFile(big, junk, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(big, st.ModTime(), st.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	w2 := httptest.NewRecorder()
+	r.s.Thumb(w2, httptest.NewRequest(http.MethodGet, "/x", nil), big, ThumbSide)
+	if w2.Code != http.StatusOK || w2.Header().Get("Content-Type") != "image/jpeg" {
+		t.Fatalf("cached thumb hit failed (source was decoded): HTTP %d %s", w2.Code, w2.Body.String())
+	}
+	if !bytes.Equal(w.Body.Bytes(), w2.Body.Bytes()) {
+		t.Fatal("cached thumb bytes differed from primed thumbnail")
+	}
+}
+
+func TestThumbOf(t *testing.T) {
+	r := newRig(t)
+	big := filepath.Join(r.work, "shot.png")
+	writePNG(t, big, 2560, 1704)
+	data, err := os.ReadFile(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	for range 2 { // made, then the one kept
+		out, typ, ok := r.s.ThumbOf(data, sum[:], 1024)
+		if !ok || typ != "image/jpeg" {
+			t.Fatal(typ, ok)
+		}
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(out)); err != nil || cfg.Width != 1024 || cfg.Height != 681 {
+			t.Fatalf("%+v %v", cfg, err)
+		}
+	}
+	if kept, _ := os.ReadDir(filepath.Join(r.state, "thumbs")); len(kept) != 1 {
+		t.Fatalf("%d kept", len(kept))
+	}
+	// Within the side already, or no picture: served as it is.
+	if _, _, ok := r.s.ThumbOf(data, sum[:], 2560); ok {
+		t.Fatal("one no larger than asked for was scaled")
+	}
+	if _, _, ok := r.s.ThumbOf([]byte("words"), sum[:], 100); ok {
+		t.Fatal("words scaled")
+	}
+}

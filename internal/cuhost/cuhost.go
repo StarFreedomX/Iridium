@@ -25,6 +25,8 @@ import (
 	cu "github.com/kumoSleeping/iridium/icu"
 	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/macright"
 )
 
 const (
@@ -34,10 +36,10 @@ const (
 )
 
 // ErrBusy reports that another cu script is currently controlling this host.
-var ErrBusy = errors.New("another cu script is controlling this host")
+var ErrBusy = fault.New(fault.CUBusy, "another cu script is controlling this host")
 
 // ErrDisabled reports that Computer Use is turned off on this host.
-var ErrDisabled = errors.New("computer use is turned off on this host")
+var ErrDisabled = fault.New(fault.CUDenied, "computer use is turned off on this host")
 
 // TierSpec configures live preview dimensions, JPEG quality, and frame intervals.
 type TierSpec struct {
@@ -140,15 +142,17 @@ func (sub *StreamSub) Take() *EncodedPacket {
 }
 
 type streamProducer struct {
-	key     streamKey
-	spec    TierSpec
-	host    string
-	mu      sync.Mutex
-	subs    map[*StreamSub]struct{}
-	wake    chan struct{}
-	stop    chan struct{}
-	stopped bool
-	last    *EncodedPacket
+	key        streamKey
+	spec       TierSpec
+	host       string
+	by         *api.CUBy // who opened it
+	mu         sync.Mutex
+	subs       map[*StreamSub]struct{}
+	wake       chan struct{}
+	stop       chan struct{}
+	stopped    bool
+	last       *EncodedPacket
+	frameBytes atomic.Uint64
 }
 
 // Host manages on-demand ICU execution and live preview streaming on one machine.
@@ -157,18 +161,25 @@ type Host struct {
 	ready       func() bool
 	IdleTimeout time.Duration
 
+	// Missing are the rights macOS has not given Iridium here; Ask asks this computer's person for
+	// rights, for by, and reports whether one was there to be asked. Both set before use.
+	Missing func() []macright.Key
+	Ask     func(by *api.CUBy, rights []macright.Key) bool
+	asked   asked
+
 	enabled  atomic.Bool
 	inputMu  sync.Mutex // people's live actions, one at a time (Input)
 	scriptMu sync.Mutex // serializes concurrent CU scripts (distinct from preview frame captures)
 	runMu    sync.Mutex // serializes backend script and direct input operations (preview producers capture concurrently with their own backend)
 
-	stateMu    sync.Mutex
-	recent     []sessionEntry
-	producers  map[streamKey]*streamProducer
-	winPixels  map[uint32]cu.Size
-	running    bool
-	lastTarget string
-	idleTimer  *time.Timer
+	stateMu     sync.Mutex
+	recent      []sessionEntry
+	activeBytes uint64
+	producers   map[streamKey]*streamProducer
+	winPixels   map[uint32]cu.Size
+	running     bool
+	lastTarget  string
+	idleTimer   *time.Timer
 
 	direct     *directHeld
 	lastDirect directFocus
@@ -190,6 +201,7 @@ func NewWith(open func() (cu.Backend, error), ready func() bool) *Host {
 		open:        open,
 		ready:       ready,
 		IdleTimeout: DefaultIdleTimeout,
+		Missing:     macright.Missing,
 	}
 	h.enabled.Store(true)
 	return h
@@ -271,6 +283,31 @@ func (h *Host) ProducerCount() int {
 	return len(h.producers)
 }
 
+// MemoryBytes reports the in-memory frame buffer bytes currently retained by this Host
+// (cached screenshot sessions, any active script session, and live preview stream buffers).
+func (h *Host) MemoryBytes() uint64 {
+	if h == nil || !h.enabled.Load() {
+		return 0
+	}
+	h.stateMu.Lock()
+	defer h.stateMu.Unlock()
+	total := h.activeBytes
+	for i := range h.recent {
+		if b := h.recent[i].mem.ImageBytes(); b > 0 {
+			total += uint64(b)
+		}
+	}
+	for _, p := range h.producers {
+		total += p.frameBytes.Load()
+		p.mu.Lock()
+		if p.last != nil {
+			total += uint64(len(p.last.Wire))
+		}
+		p.mu.Unlock()
+	}
+	return total
+}
+
 func (h *Host) armIdleLocked() {
 	if h.idleTimer != nil {
 		h.idleTimer.Stop()
@@ -310,6 +347,9 @@ func (h *Host) takeSession(key [sha256.Size]byte) sessionEntry {
 			break
 		}
 	}
+	if b := s.mem.ImageBytes(); b > 0 {
+		h.activeBytes = uint64(b)
+	}
 	return s
 }
 
@@ -319,6 +359,7 @@ func (h *Host) finishSession(session sessionEntry, target string) {
 	h.stateMu.Lock()
 	defer h.stateMu.Unlock()
 	h.running = false
+	h.activeBytes = 0
 	if target != "" {
 		h.lastTarget = target
 	}
@@ -403,7 +444,7 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 
 	backend, err := h.open()
 	if err != nil {
-		return api.CUResult{Error: err.Error()}, nil
+		return api.CUResult{Error: h.reason(req.By, err.Error())}, nil
 	}
 	if closer, ok := backend.(io.Closer); ok {
 		defer closer.Close()
@@ -430,7 +471,7 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 	out := api.CUResult{OK: run.StoppedReason == "", Text: run.Text(), Error: run.StoppedReason, HostOS: runtime.GOOS}
 	for _, step := range run.Steps {
 		if step.Error != "" {
-			out.Error = step.Error
+			out.Error = h.reason(req.By, step.Error)
 		}
 		if step.Changed != nil && (out.Changed == nil || *step.Changed) {
 			out.Changed = step.Changed
@@ -501,7 +542,7 @@ func EncodePacket(hdr api.CUStreamHeader, patches ...cu.DeltaPatch) ([]byte, err
 }
 
 // Subscribe attaches a live preview viewer to windowID and/or displayID (0 = primary display).
-func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierSpec) (*StreamSub, func()) {
+func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierSpec, by *api.CUBy) (*StreamSub, func()) {
 	sub := &StreamSub{
 		needFull: true,
 		notify:   make(chan struct{}, 1),
@@ -522,6 +563,7 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 			key:  key,
 			spec: spec,
 			host: hostName,
+			by:   by,
 			subs: map[*StreamSub]struct{}{},
 			wake: make(chan struct{}, 1),
 			stop: make(chan struct{}),
@@ -567,6 +609,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 	if open == nil {
 		return
 	}
+	defer prod.frameBytes.Store(0)
 	var backend cu.Backend
 	closeBackend := func() {
 		if closer, ok := backend.(io.Closer); ok {
@@ -605,7 +648,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 		if backend == nil {
 			b, err := open()
 			if err != nil {
-				h.broadcastError(prod, &seq, err.Error())
+				h.broadcastError(prod, &seq, h.reason(prod.by, err.Error()))
 				timer.Reset(2 * time.Second)
 				continue
 			}
@@ -618,7 +661,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 		if capErr != nil {
 			closeBackend()
-			h.broadcastError(prod, &seq, capErr.Error())
+			h.broadcastError(prod, &seq, h.reason(prod.by, capErr.Error()))
 			timer.Reset(2 * time.Second)
 			continue
 		}
@@ -695,6 +738,9 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 		prod.broadcast(deltaPkt, fullPkt)
 		prevRGBA = currRGBA
+		if currRGBA != nil {
+			prod.frameBytes.Store(uint64(len(currRGBA.Pix)))
+		}
 		prevWinID = actualWinID
 		prevDispID = actualDispID
 		timer.Reset(interval)

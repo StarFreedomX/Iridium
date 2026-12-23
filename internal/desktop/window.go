@@ -50,7 +50,9 @@ func (u *ui) updateChanged() {
 
 // darwinRelaunchScript waits for the old GUI PID ($1) to exit completely (force-killing it at
 // tick $4 if wedged, up to $5 ticks of $6 seconds each) so singleInstance.lock is released before
-// launching the new bundle/binary ($2) via $7 (default /usr/bin/open, without -n).
+// launching the new bundle/binary ($2) via $7 (default /usr/bin/open). With -n: a window always
+// comes, whatever else of the bundle LaunchServices has registered. Without it, a service that was
+// registered was brought to the front instead, "not responding" (kumo, 2026-12-22).
 const darwinRelaunchScript = `
 pid="$1"
 target="$2"
@@ -71,7 +73,7 @@ while kill -0 "$pid" 2>/dev/null; do
   sleep "$tick_s"
 done
 if [ "$mode" = "app" ]; then
-  exec "$open_bin" "$target"
+  exec "$open_bin" -n "$target"
 else
   exec "$target" window
 fi
@@ -98,7 +100,7 @@ func spawnDarwinRelaunchHelper(pid int, target, mode string, killAt, maxTicks in
 // another process and runs on. On macOS, mygo.App.Relaunch runs `open -n` before the old PID exits
 // and releases singleInstance.lock, causing the new instance to exit or leaving a zombie process;
 // instead we spawn a detached helper that waits for our PID to exit (force-killing past 4s if
-// wedged) and then opens the bundle without -n.
+// wedged) and then opens the bundle.
 func (u *ui) restartApp() {
 	if runtime.GOOS == "darwin" {
 		if exe, err := ownExe(); err == nil && exe != "" {

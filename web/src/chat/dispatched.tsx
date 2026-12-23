@@ -72,9 +72,9 @@ export function Sent({ call, session, live }: { call: Pick<Tool, "name" | "input
   const line = (
     <>
       <ArrowRight size={14} aria-hidden className="shrink-0" />
-      <span className={cn("flex max-w-[55%] min-w-0 shrink-0 items-center gap-1.5 text-ink-2", live && "shine")}>
+      <span className="flex max-w-[55%] min-w-0 shrink-0 items-center gap-1.5 text-ink-2">
         <SubFace agent={sub.agent} size={px(16)} />
-        <span className="min-w-0 truncate">{sub.name}</span>
+        <span className={cn("min-w-0 truncate", live && "shine")}>{sub.name}</span>
       </span>
       <span className="min-w-0 flex-1 truncate text-xs">{firstWords(said.text)}</span>
       {failed && <CircleX size={13} className="shrink-0 text-err" aria-label={t("msg.failed")} />}

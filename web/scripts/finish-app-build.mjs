@@ -7,9 +7,9 @@ copyFileSync(new URL("../public/theme.js", import.meta.url), new URL("theme.js",
 writeFileSync(new URL(".gitkeep", output), "");
 
 // Guard appwin against re-coupling to main-app i18n dictionaries, store, or @tanstack/query-core:
-// one file, none of their marks in it.
+// one file (and the drawing of the planet and the home's stage, workers of their own), none of their marks in it.
 const assets = new URL("assets/", output);
-const jsFiles = readdirSync(assets).filter((f) => f.endsWith(".js.br"));
+const jsFiles = readdirSync(assets).filter((f) => f.endsWith(".js.br") && !/^(planet|stage)-engine-/.test(f));
 if (jsFiles.length !== 1) {
   throw new Error(`appwin expected 1 JS bundle, got ${jsFiles.length}: ${jsFiles.join(", ")}`);
 }

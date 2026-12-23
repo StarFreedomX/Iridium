@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -63,6 +64,9 @@ func (s *Server) isLinkCaller(c caller) bool {
 // and inChannel still treat a local agent as one here.
 func (s *Server) turnLink(c caller) (serverlink.Link, caller, bool) {
 	p := caller{Identity: c.Identity, linkFor: c.linkFor}
+	if c.linkCommand != nil && c.linkCommand.App != "" {
+		p.App = c.linkCommand.App
+	}
 	if c.byAgent() && !ident.IsPerson(p.ID()) {
 		p.Login = gate.HostID
 	}
@@ -98,7 +102,7 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
 	if err != nil {
-		refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
+		refuse(w, fault.BadRequest, "the body: "+err.Error())
 		return r, false
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
@@ -128,7 +132,7 @@ func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method 
 	if r.Body != nil {
 		var err error
 		if body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody)); err != nil {
-			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
+			refuse(w, fault.BadRequest, "the body: "+err.Error())
 			return r, false
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -138,7 +142,7 @@ func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method 
 	}
 	_ = json.Unmarshal(body, &req)
 	if s.may(callerOf(r), store.Host, access.NeedBash) != nil || !s.linkRecord(l, req.ChannelID) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_session", "no such session")
+		refuse(w, fault.NoSuchSession, "no such session")
 		return r, false
 	}
 	return r.WithContext(context.WithValue(r.Context(), linkRecordKey{}, req.ChannelID)), true
@@ -264,7 +268,7 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 		user.IsBot = true
 		user.Avatar = s.loginAvatarURL(c.App, c.Login)
 	}
-	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote,
+	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote, Choice: o.Choice,
 		From: from,
 		User: user, Member: member, By: c.App,
 		Origin: origin,
@@ -291,7 +295,7 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.error(w, r, err)
 		} else {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_login", "no such login: "+login)
+			refuse(w, fault.NoSuchLogin, "no such login: "+login)
 		}
 		return
 	}
@@ -314,7 +318,7 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.Avatar) > 0 {
 		if len(req.Avatar) > 4<<20 {
-			refuse(w, http.StatusRequestEntityTooLarge, "too_large", "avatar: at most 4 MB")
+			refuse(w, fault.TooLarge, "avatar: at most 4 MB")
 			return
 		}
 		sum := sha256.Sum256(req.Avatar)
@@ -386,9 +390,12 @@ func (s *Server) readsShared(c caller, app string) error {
 		if app != "" && app == s.callerApp(ir) {
 			return nil
 		}
-		if peer, ok := s.resolvePeerCaller(c); ok {
+		for _, peer := range s.resolvePeerCallers(c) {
 			if peer.Web() {
-				return s.readsShared(peer, app)
+				if err := s.readsShared(peer, app); err == nil {
+					return nil
+				}
+				continue
 			}
 			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app)) {
 				return nil
@@ -397,9 +404,12 @@ func (s *Server) readsShared(c caller, app string) error {
 		return s.thirdHopErr(app, s.effectiveHops(c))
 	}
 	if s.isLinkCaller(c) || s.viaLink(c) {
-		if peer, ok := s.resolvePeerCaller(c); ok {
+		for _, peer := range s.resolvePeerCallers(c) {
 			if peer.Web() {
-				return s.readsShared(peer, app)
+				if err := s.readsShared(peer, app); err == nil {
+					return nil
+				}
+				continue
 			}
 			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app)) {
 				return nil
@@ -556,7 +566,7 @@ func (s *Server) forwardTo(ctx context.Context, c caller, app, method string, bo
 	n := s.nodeIDs(app)
 	raw, err := s.linkc.Call(ctx, id, as, method, body)
 	if errors.Is(err, serverlink.ErrOffline) {
-		return nil, s.offlineErr(app)
+		return nil, s.nodeDown(app)
 	}
 	if c.session != "" {
 		var e *satori.Error
@@ -688,10 +698,13 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 	}
 	// An app's login (another Iridium's person, whose words here woke an agent): that login, not
 	// its app, which c.ID() is of every login of it — unless linkPerson already mapped it to a
-	// bound local login of this node.
+	// bound local login of this node (or, for a forwarded Link terminal hopping to a third node,
+	// fell back to <self>/host where as.Limited=true carries no host grant).
 	if !allRev && !c.Web() && !c.Host() && c.Login != "" {
 		if !strings.HasPrefix(full, s.self+"/") {
 			as.For, as.ForName = s.loginID(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
+		} else if c.linkCommand != nil && full == s.personID(gate.HostID) && c.Node && ident.ValidNode(c.App) && c.App != app {
+			as.For, as.ForName = ident.PersonOf(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
 		}
 	}
 	if !allRev && full != gate.HostID {
@@ -716,15 +729,15 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 		as.ID = ident.AgentPrefix + c.session
 		// Carry every active holder verbatim (plus the original remote ID when
 		// bound on this relay) so the destination decides live in one pass.
-		if !linkedCommand && !allRev && len(hs) > 0 {
+		if !allRev && len(hs) > 0 {
 			if list := s.formatLinkHolders(hs, app); len(list) > 0 {
 				as.Holders = list
 			}
 		}
-		if as.Holders != nil {
-			s.noteFarSent(c.session, app)
-			as.HoldersSeq = farSeq
-		} else if !linkedCommand {
+		if !linkedCommand {
+			if as.Holders != nil {
+				s.noteFarSent(c.session, app)
+			}
 			as.HoldersSeq = farSeq
 		}
 		as.Name = s.linkAgentName(c.session)
@@ -740,6 +753,16 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 					img, _, _ := s.ss.Face(context.Background(), id)
 					return img
 				}
+			}
+		}
+	} else if linkedCommand && c.session == "" {
+		// A human Link terminal forwarding onward (A -> B -> C): carry an agent-prefixed
+		// terminal login ID (no '/') so C unwraps as.For / as.Holders to <A>/<login>.
+		as.ID = ident.AgentPrefix + cmp.Or(c.commandTerm, "term")
+		as.Name = cmp.Or(as.ForName, name)
+		if !allRev && len(hs) > 0 {
+			if list := s.formatLinkHolders(hs, app); len(list) > 0 {
+				as.Holders = list
 			}
 		}
 	}
@@ -1055,13 +1078,26 @@ func (s *Server) nodeUpdating(app string) bool {
 	return s.links != nil && !s.nodeOnline(app) && s.links.PeerUpdating(app)
 }
 
-// offlineErr returns errUpdating while app is within its update-restart window, else errOffline.
-func (s *Server) offlineErr(app string) error {
-	if s.nodeUpdating(app) {
-		return fmt.Errorf("%w: %s", errUpdating, s.Tag(app))
+// nodeDown is why Iridium app does not answer now, the one place that says it: restarting for an
+// update, refused as of another version, its link down, or its link up and its sessions connection
+// down. Asked with all of them up: the connection went as it was used.
+func (s *Server) nodeDown(app string) error {
+	why := errNodeOffline
+	switch old := s.standOf(app).Old; {
+	case s.nodeUpdating(app):
+		why = errUpdating
+	case old == "peer":
+		why = errPeerOld
+	case old == "here":
+		why = errHereOld
+	case s.nodeOnline(app) && s.far != nil && !s.far.Remote(app).Online():
+		why = errSessionsDown
 	}
-	return fmt.Errorf("%w: %s", errOffline, s.Tag(app))
+	return fmt.Errorf("%w: %s", why, s.Tag(app))
 }
+
+// notReached: err is a linked Iridium not answering now (nodeDown), for what goes on without it.
+func notReached(err error) bool { return errors.Is(err, errOffline) || errors.Is(err, errUpdating) }
 
 const (
 	remoteRefreshWait = 15 * time.Second
@@ -2018,6 +2054,16 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			l = append(l, remoteWords{Seq: seq, Author: author})
 			n.Said[ch] = l[max(0, len(l)-maxRemoteSaid):]
 			words = true
+			// Who spoke is one of its row's voices at once, as this node's own rows have it (voicesOf).
+			if kind == channel.KindUser && ident.IsPerson(author) {
+				for i, c := range n.Channels {
+					if c.ID == ch && c.Data != nil && !slices.Contains(c.Data.Voices, author) {
+						d := *c.Data
+						d.Voices = append(slices.Clone(d.Voices), author)
+						n.Channels[i].Data = &d
+					}
+				}
+			}
 		}
 		if slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq > seq }) {
 			return
@@ -2244,11 +2290,11 @@ func (s *Server) remoteReadPost(w http.ResponseWriter, r *http.Request, app, id 
 		seq = min(seq, end.End)
 	}
 	if seq < 1 {
-		refuse(w, http.StatusBadRequest, "bad_request", "seq: the number of a message of the channel")
+		refuse(w, fault.BadRequest, "seq: the number of a message of the channel")
 		return
 	}
 	if moved, err := s.st.SetChannelRead(id, s.memberOf(c), s.satoriUser(c).Name, seq); err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	} else if moved {
 		s.unreadSoon(id)

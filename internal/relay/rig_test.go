@@ -212,9 +212,11 @@ func (e *fakeEvents) Asked(ch, session string, a api.Ask, origin string) (int64,
 	return m.Seq, isNew
 }
 
-func (e *fakeEvents) AskOver(session, request string, chs []string) {
-	for _, ch := range chs {
-		e.add("askover", request, channel.Message{ChannelMessage: store.ChannelMessage{Channel: ch}})
+func (e *fakeEvents) AskOver(session, request string) {
+	for _, ch := range e.log.Of(session) {
+		if m, ok := e.log.ByRef(ch, "ask:"+session+":"+request); ok {
+			e.add("askover", request, m)
+		}
 	}
 }
 
@@ -385,6 +387,7 @@ func (h *fakeHost) HandoffNeed(ch, sess string, seq int64, previous, need string
 	h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|fallback", ch, sess, need))
 	h.mu.Unlock()
 }
+func (h *fakeHost) Embed(_, text string) string { return text }
 func (h *fakeHost) GoesOn(sess, ch string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

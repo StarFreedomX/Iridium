@@ -6,7 +6,7 @@
 import { type Query, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "../api/query";
 import { useSyncExternalStore, type ReactElement } from "react";
-import { api, catalogScope } from "../api/client";
+import { apiOf, catalogScope, serverOf } from "../api/client";
 import type { Agent, AgentChoices, Model } from "../api/types.gen";
 import { agentName } from "../ui";
 
@@ -158,9 +158,10 @@ function stored(agent: Agent, at: At): AgentChoices | undefined {
  *  probe: its fetch asks the agent there when nothing is known (intendChoices alone). */
 export const choicesQ = (agent: Agent, at: At, probe = false) => ({
   queryKey: ["agent-choices", askOf(agent, at), catalogScope(at.channel), ...(at.node ? [at.node, at.login ?? ""] : [])],
-  queryFn: async () => {
-    const got = named(await api.agentChoices(askOf(agent, at), { channel: at.channel, node: at.node }, probe));
-    if (got.models.length) keepChoices(keyOf(agent, at), got);
+  queryFn: async ({ client }: { client: QueryClient }) => {
+    const got = named(await apiOf(client).agentChoices(askOf(agent, at), { channel: at.channel, node: at.node }, probe));
+    // A linked Iridium's, in its settings (at.ts): not kept as this one's.
+    if (got.models.length && !serverOf(client)) keepChoices(keyOf(agent, at), got);
     return got;
   },
   initialData: () => stored(agent, at),
@@ -233,8 +234,8 @@ export function intendChoices(qc: QueryClient, kinds: Agent[], at: At) {
         const q = choicesQ(k, at);
         const read = await qc.fetchQuery(q).catch(() => undefined);
         if (!read?.models.length || (read.stale && !read.refreshing)) {
-          const got = named(await api.agentChoices(askOf(k, at), { channel: at.channel, node: at.node }, true));
-          if (got.models.length) keepChoices(key, got);
+          const got = named(await apiOf(qc).agentChoices(askOf(k, at), { channel: at.channel, node: at.node }, true));
+          if (got.models.length && !serverOf(qc)) keepChoices(key, got);
           await qc.cancelQueries({ queryKey: q.queryKey });
           qc.setQueryData<AgentChoices>(q.queryKey, got);
           return got;
@@ -263,7 +264,7 @@ export function autoIntendChoices(qc: QueryClient, agent: Agent, at: At) {
 /** Drop cached browser choices and cooldowns for agent after CLI install, upgrade or removal. */
 export async function forgetAgentChoices(qc: QueryClient, agent: Agent) {
   const prefix = `${PREFIX}${agent}::`;
-  try {
+  if (!serverOf(qc)) try {
     for (const k of Object.keys(localStorage)) {
       if (k.startsWith(prefix)) localStorage.removeItem(k);
     }

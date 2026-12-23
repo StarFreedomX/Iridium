@@ -1,3 +1,5 @@
+//go:build !windows
+
 package install
 
 import (
@@ -84,40 +86,33 @@ func TestPlace(t *testing.T) {
 	}
 }
 
-func TestPlaceBreaksLegacyAppSymlink(t *testing.T) {
+// A Mac app's binary is never copied out: the service's is a link to it, one program with one
+// signature, so the access macOS gave the app is the service's too, and stays through updates. A
+// binary of its own there (2026-12-22's split) goes back to the link.
+func TestPlaceAppIsLinked(t *testing.T) {
+	was := appsHere
+	appsHere = true
+	t.Cleanup(func() { appsHere = was })
 	dir := t.TempDir()
-	appExe := filepath.Join(dir, "Iridium.app", "Contents", "MacOS", exeName)
-	if err := os.MkdirAll(filepath.Dir(appExe), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(appExe, []byte("bundle-binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	app := filepath.Join(dir, "Iridium.app", "Contents", "MacOS", exeName)
 	prefix, bin := filepath.Join(dir, "opt"), filepath.Join(dir, "bin")
-	if err := os.MkdirAll(prefix, 0o755); err != nil {
-		t.Fatal(err)
+	for p, b := range map[string]string{app: "app", filepath.Join(prefix, exeName): "apart"} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(b), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	dst := filepath.Join(prefix, exeName)
-	// Simulate a legacy symlink ~/.local/opt/iridium/iridium -> /Applications/Iridium.app/Contents/MacOS/iridium.
-	if err := os.Symlink(appExe, dst); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
+	for range 2 { // again changes nothing
+		if _, err := Place(app, prefix, bin); err != nil {
+			t.Fatal(err)
+		}
+		if to, _ := os.Readlink(filepath.Join(prefix, exeName)); to != app {
+			t.Fatalf("the service's binary -> %q, not the app's", to)
+		}
 	}
-	got, err := Place(appExe, prefix, bin)
-	if err != nil || got != dst {
-		t.Fatalf("Place(%q) = %q, %v; want %q", appExe, got, err, dst)
-	}
-	fi, err := os.Lstat(dst)
-	if err != nil || fi.Mode()&os.ModeSymlink != 0 {
-		t.Fatalf("expected standalone regular file at %s, got mode %v err %v", dst, fi.Mode(), err)
-	}
-	if b, _ := os.ReadFile(dst); string(b) != "bundle-binary" {
-		t.Fatalf("standalone binary content = %q", b)
-	}
-	// Mutating dst must never touch appExe inside Iridium.app.
-	if err := os.WriteFile(dst, []byte("daemon-updated"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(appExe); string(b) != "bundle-binary" {
-		t.Fatalf("app bundle binary was mutated through symlink: %q", b)
+	if b, _ := os.ReadFile(app); string(b) != "app" {
+		t.Fatalf("the app's binary: %q", b)
 	}
 }

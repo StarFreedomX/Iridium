@@ -40,9 +40,9 @@ kumo 2026-12-06 批准，0.2.112 起实现。
 
 ```
 <self id="agent:2a13937e-…" name="Mio" ir="Kumo" os="Linux" driver-workspace="/home/iridium/kumo/Iridium" language="Chinese"/>
-<glossary>work channel（唤醒时给出；默认发到这里；同一回合发到别的频道用 message.create）/ driver workspace / #123</glossary>
+<glossary>work channel（唤醒时给出；默认发到这里；同一回合发到别的频道用 ir say）/ driver workspace / #123</glossary>
 <rules>只在自己是成员的频道说话，看得到的都能加入；<at name="…"/> 提醒人或唤醒 agent；只回答该你回答的；系统提示、`<iridium>`、`<todo>` 是指令不是话：照做，不在频道里引用或概括；为要做的事调用工具前一句话说要做什么</rules>
-<ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；搜索（recall）；停回合；文件、凭据、Bot；唤醒和命令只指到 ir api help wake；GitHub；别的电脑</ir>
+<ir>ir api 的写法；全部路由的名字（字段看 ir api help <路由>）；频道（ir say、ir read、ir find）；停回合；文件、凭据、Bot；唤醒和命令只指到 ir api help wake；GitHub；别的电脑</ir>
 <role>…</role>
 ```
 
@@ -69,7 +69,7 @@ Choose a short name like an anime character’s, either a given name or a word t
 - 消息照 Satori：`<message id>`，发言者是子元素 `<author>`，`name` 是成员表里的名字（它在这个频道里的名字，`channels.md`“称呼”）；来自其他 Link 节点或外部 Bot 平台的发言者另带 `platform="<节点/平台名>"`（如 `<author name="kumo" platform="Kumo-2"/>`），本节点成员不带 `platform`。完整 ID 只在成员表里。
 - 消息按顺序，只放它还没看到的、不是它自己说的；叫它的那句自然在最后。
 - 至多 20 条、4000 字，多的写 `<more count>`；叫它的那句不截，超过 2 万字才截并说怎么读全文。
-- Agent 用 `<at name="Mio"/>` 叫人。同名时按 `<members>` 和 `<author>` 的 `platform` 区分，写法见 `channels.md` 的“称呼”。也可以用 `<at id="完整成员 ID"/>`。Agent 写纯文本 `@名字` 不叫人。人和应用仍可用纯文本 @。引用用 `<quote id>`。
+- Agent 用 `<at name="Mio"/>` 叫人。同名时按 `<members>` 和 `<author>` 的 `platform` 区分，写法见 `channels.md` 的“称呼”。也可以用 `<at id="完整成员 ID"/>`。Agent 写纯文本 `@名字` 不叫人，反引号里的 `<at>` 原样显示、也不叫人；只是提到谁就写名字，不带 `@`。人和应用仍可用纯文本 @。引用用 `<quote id>`。
 - 正文只转义 `<`、`&`（Satori）。
 - `<guild id name folder/>`（kumo，2026-12-06）：频道所在的文件夹组，和成员表一样账上没有或变了（换组、组改名、改路径）才给。`id`、`name` 是组的；`folder` 是频道自己所在的文件夹（它的目录：组的文件夹或它下面的一层），不是组的文件夹（2026-12-10：`StarFX/ir` 里的频道只被告知 `StarFX`，另一台 Iridium 跑的 agent 不知道活在哪）；频道没有目录才给组的。没手动放进组的按侧栏的算法：包含它目录的最深的组；哪个组都不在只给 `folder`。`folder` 照地点的写法写全（`/@ir/host@<本机名>/~/x`、`/@ir/mac@<本机名>/Users/k/x`）；另一台 Iridium 跑的 agent 看到的也是这样，那台认这边自己的名字（`link.md`）。术语表不加一行：系统提示固定部分已近上限，加一行就挤掉记忆。
 - `<members>`、频道名：账上没有或变了才给。成员表是频道自己的成员（agent、单独一行的人、`<应用>/*` 行里批准过的登录），加上说过话但不在表里的人（“所有人”那行里的人），给过的记在账上。频道名是新的时带 `named-by`：谁起的，按成员表里的名字（kumo，2026-12-06：agent 能改任何频道的名，人起的也能改）。`<todo>`：第一次给，隔 10 次叫起再提一次，做了不提。
@@ -102,10 +102,10 @@ Iridium 不是频道成员，不在频道里写消息（kumo，2026-12-07）：`
 | 4. 它用 `ir` 往某个频道发话后 | 那个频道它没看到的消息，附在工具结果里 | 不 |
 | 5. Ir 的事件（额度恢复、重启后接着做） | Ir 的话 | 接着原来的工作频道 |
 
-- 回合中别的频道叫它：也插进当前回合，`<channel id>` 写明是哪个频道（kumo，2026-12-07；之前排队到回合结束）。回合写的话发进开这个回合的频道，答别的频道用 `message.create`。
+- 回合中别的频道叫它：也插进当前回合，`<channel id>` 写明是哪个频道（kumo，2026-12-07；之前排队到回合结束）。回合写的话发进开这个回合的频道，答别的频道用 `ir say`。
 - 压缩不单独送东西：账清了，下一次 2 补全。
 - 工作频道的提醒（2026-12-08；agent 用 `message.create` 往自己的工作频道发，人看到两遍，压缩后、换频道后尤其多）。四行，字由 kumo 定；前三行在 `<iridium>`，只给有 `ir` 的：
-  - 压缩后的下一份输入（2、3、5 都算）：`event-compacted`，说回合的话发到工作频道、`message.create` 只用于别的频道。只说一次。
+  - 压缩后的下一份输入（2、3、5 都算）：`<update reason="compacted">`，说回合的话发到工作频道、`ir say` 只用于别的频道。只说一次。
   - 新回合的工作频道和上一个回合的不同：`event-work-moved`，带旧频道的 ID。第一个回合、没变都不说；插进来的别的频道的叫起不算换。
   - 别的频道的叫起插进当前回合：`event-joined-from`，在那个频道的话前面一行。
   - 4 里往自己当前回合的工作频道发：照发，回执末尾加 `posted-in-work` 一行（接在 `Unseen` 后面，旧的 `ir` 也会印出来）。
@@ -132,17 +132,17 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些机器、是什么系�
 
 两层，和话的两层对应：
 
-- 会话的账：进程启动时的系统提示哈希（`BaseSystem`、`BasePersona`）、当前未压缩上下文里已给过的 `<update>` 哈希（`ToldUpdate`）、名字、颜色、角色模型模式、角色说明哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）、给过谁电脑的那一行（`Computers`，按人记哈希）。
+- 会话的账：进程启动时的系统提示哈希（`BaseSystem`、`BasePersona`）、之后用 `<update>` 给过、还在上下文里的那份提示的哈希（`ToldUpdate`）、名字、颜色、角色模型模式、角色说明哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）、给过谁电脑的那一行（`Computers`，按人记哈希）。
 - 频道的账（每个频道一份）：给到哪个进程、给过的成员表（哈希和表外的人）、频道名、文件夹组、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
 
 存在库里（`ledgers` 表，迁移 69）。每次送 2、3、5 前拿账和现在比，只给不同的。
 
 | 来源 | 情况 | 结果 |
 | --- | --- | --- |
-| 系统 | 版本更新，提示改了 | 只给进程还拿着旧提示的（一直在跑的；续接时不重读提示的 Codex、agy）：`BaseSystem != 当前` 且 `ToldUpdate != 当前` 时，送一份精简的 `<update reason="updated">` 覆盖核心规则（工作频道、透传路径、`need`、`<at>`）。Codex 用 `thread/inject_items` 作为 developer 消息（旧 Codex 照放进这一轮）。Claude、pi、dsh 起进程（含续接）都重读提示，不送 |
+| 系统 | 版本更新，提示改了 | 只给进程还拿着旧提示的（一直在跑的；续接时不重读提示的 Codex、agy）：它手上的（`ToldUpdate`，没有就是 `BaseSystem`）不是当前这份时，在 `<update reason="updated">` 里给现在的 `<rules>`、`<ir>` 全文（`assemble.Instructions`），写明替换旧的，末尾一句说回合的话发到哪个工作频道。只给一次；规则只有系统提示这一份文字（kumo，2026-12-23）。Codex 用 `thread/inject_items` 作为 developer 消息（旧 Codex 照放进这一轮）。Claude、pi、dsh 起进程（含续接）都重读提示，不送 |
 | 系统 | 版本更新，工具挂载改了 | `proc.json` 记启动时的驱动工具指纹（`ToolsHash`：hooks / MCP / extension / allow 规则）。进程空闲过 `givenFor` 后由 `reapOnce` 静默停掉，下次消息自动续接拉起新进程挂上新工具 |
 | 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex、agy 例外：续接的会话沿用开头那份系统提示（Codex 的 `developerInstructions`、agy 只在 `session/new` 给），`BaseSystem` 保持旧值，靠 `<update>` 补齐（`agents.Info.KeepsPrompt`） |
-| 系统 | 上下文压缩 | 频道的账、`ToldUpdate` 和 `Computers` 清掉；下一份输入用同一份 `<update reason="compacted">` 重申工作频道、透传、`need`、`<at>`（`KeepsPrompt` 会话若中途改过角色，一并重补 `<role>`） |
+| 系统 | 上下文压缩 | 频道的账、`ToldUpdate` 和 `Computers` 清掉；下一份输入的 `<update reason="compacted">` 只说回合的话发到哪个工作频道、`ir say` 只用于别的频道。系统提示压缩后还在（2026-12-23 各压两次：Codex 0.178、agy、dsh 0.2.2 答得出只有系统提示里才有的事；OpenCode 1.19 的请求里原样带着；pi 1.10 把它整份存进压缩记录）；还拿着旧提示的，压缩丢掉了后来给的那份，再给一次全文（`KeepsPrompt` 会话若中途改过角色，一并重补 `<role>`） |
 | 系统 | 这个回合的人的电脑变了 | 他的下一份输入的 `<iridium>` 里重给那一行 |
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |
 | 人为 | 它的角色、模型、模式、记忆被人改了 | `<iridium><changed>` |
@@ -188,7 +188,7 @@ Satori 层（Identity、Channels、Records）
 | 一个频道一个 agent | `[kumo] #1549: 原文`，下面 `<channel-context>`；第一次附 2000 字规则 | `<channel>…<message id="1549"><author name="kumo"/>原文</message></channel>`；规则在系统提示，不再随叫起给 |
 | 一个频道几个 agent | 每次叫起列一遍 Agents，发言者写全名 | 成员表给一次，之后只写短名 |
 | 一个 agent 在几个频道 | 每份输入写频道名和 ID | 外层 `<channel>` 就是工作频道；每个频道各记一份账 |
-| 正在为 A 干活时被 B 叫 | 排队，A 的回合结束后单开一个回合 | 插进 A 的回合（2026-12-07），答 B 用 `message.create` |
+| 正在为 A 干活时被 B 叫 | 排队，A 的回合结束后单开一个回合 | 插进 A 的回合（2026-12-07），答 B 用 `ir say` |
 | 旁听 | `<channel-overhear>` 一段说明加原文 | 删掉（kumo，2026-12-07）：回合中不叫它的消息不插进回合，下次叫起时作为未读给 |
 | 跨 Ir | 发送者写成 `[link]`；结尾一行 `You run on east…` | `<channel ir="Otae">`，发言者是那边的真名 |
 | 压缩、重启 | 不知道它忘了什么，照常只给增量 | 账清到只剩系统提示，下次重给成员表和频道 |
@@ -256,5 +256,5 @@ Satori 层（Identity、Channels、Records）
 - **自动命名池（`ir utils names`）**：新频道 agent 没给名字时由服务端从名字池随机抽一个空闲名字（`channels.md`“名字池”），不再在首轮下发自起名 `<todo>` 与全节点已占名单；空闲名字不多于 5 个时在 `<iridium>` 提醒询问是否添加名字或归档旧 agent。
 - **成员表与内联作者 ID**：`<members>` 只列频道里的 agent；人类/非 agent 发言者首次在当前上下文说话时在 `<author name="…" id="…"/>` 内联带一次 `id`，不再因新人发言重发整张成员表。
 - **系统提示精简**：`<glossary>` 合并进 `<rules>`；`<ir>` 路由清单收敛为 `ir api help <route|topic>` 主题索引与 `ir utils` 按需提示；用户未绑定电脑时省略电脑行。
-- **频道状态与回调回复 Satori 扩展元素**：agent 在回复末尾（代码块外）写 `<iridium:done/>`、`<iridium:working/>`（后台任务还在跑、结束后自己汇报：不通知人、不亮等待灯，消息下写“后台进行中”，kumo，2026-12-15；它的绿灯照回复中一样亮着，只亮在说这句的频道，直到它之后的回合以别的状态或不标状态结束、被停止或进程退出，`api.Session.Background`）或 `<at [name="…"] [platform="…"] wait="一句话"/>`，服务端解析并记入消息 `_data.wait`（指向 agent 时自动唤醒交接且不点亮人类黄灯，触顶或投递失败回退提醒人类；指向人或省略 `name` 时按触发者+期间发言人点亮对应人的等待标记）；未调工具的纯文字回合漏标放行，调过工具却漏标才打回一次。回复末尾还可附带最多 4 条 `<button [text="…"]>完整回复句</button>`（兼容 `type="send"`），记入 `_data.buttons`，前端以「`↳` + 完整一句话（1–2 行）下划线回调文本」纵向渲染在消息下方。等待行与 `↳` 保持常规墨色，完成入口仅在 hover/聚焦时轻显。`<button type="secret" name="NAME" [note="…"]>完整提示句</button>` 在原任务频道发出凭据审批卡，保存后续跑原任务。
+- **频道状态与回调回复 Satori 扩展元素**：agent 在回复末尾（代码块外）写 `<iridium:done/>`、`<iridium:working/>`（后台任务还在跑、结束后自己汇报：不通知人、不亮等待灯，消息下写“后台进行中”，kumo，2026-12-15；它的绿灯照回复中一样亮着，只亮在说这句的频道，直到它之后的回合以别的状态或不标状态结束、被停止或进程退出，`api.Session.Background`）或 `<at [name="…"] [platform="…"] wait="一句话"/>`，服务端解析（最后一行整行只有一个反引号包住的状态标签时，同样算数）并记入消息 `_data.wait`（指向 agent 时自动唤醒交接且不点亮人类黄灯，触顶或投递失败回退提醒人类；指向人或省略 `name` 时按触发者+期间发言人点亮对应人的等待标记）；未调工具的纯文字回合漏标放行，调过工具却漏标才打回一次。回复末尾还可附带最多 4 条 `<button [text="…"]>完整回复句</button>`（兼容 `type="send"`），记入 `_data.buttons`，前端以「`↳` + 完整一句话（1–2 行）下划线回调文本」纵向渲染在消息下方。等待行与 `↳` 保持常规墨色，完成入口仅在 hover/聚焦时轻显。`<button type="secret" name="NAME" [note="…"]>完整提示句</button>` 在原任务频道发出凭据审批卡，保存后续跑原任务。
 

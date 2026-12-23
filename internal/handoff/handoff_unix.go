@@ -12,6 +12,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/kumoSleeping/iridium/internal/platform"
 )
 
 var once sync.Once
@@ -67,7 +69,7 @@ func Exec(socks []Socket, argv, env []string) error {
 		names = append(names, socks[i].Name+"="+strconv.Itoa(fd))
 	}
 	env = append(without(WithNext(env), Env), Env+"="+strings.Join(names, ","))
-	err = syscall.Exec(argv[0], argv, env)
+	err = platform.Exec(argv, env)
 	closeAll(fs)
 	return err
 }

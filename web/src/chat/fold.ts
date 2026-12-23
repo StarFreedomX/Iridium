@@ -72,6 +72,7 @@ export type Kind = "code" | "computer" | "read" | "image" | "search" | "web" | "
 const NAMES: Record<string, Kind> = {
   read: "read",
   notebookread: "read",
+  read_document: "read",
   view_image: "image",
   read_image: "image",
   edit: "edit",

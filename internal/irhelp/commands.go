@@ -27,16 +27,16 @@ var commands = map[string]string{
       ir link ask <节点>
   与另一台 Iridium 建立 Link。默认使用对方；--share 共享本机；--both 双向。
   发出申请后显示确认地址和码，等待对方接受、拒绝或过期（10 分钟）。
-  两边默认都是 0 权限。--member：对面的账号获得本机 Member。发起时给对方点确认的账号，
-  接受时给发起申请的账号。
+  两边默认都是 0 权限。--member：给予对面的账号本机管理权限（文件、终端、成员），
+  不含群组和 Harness。发起时给对方点确认的账号，接受时给发起申请的账号。
   以本机 Master 的账号操作；本机没有账号时只能用 --share。
   ls        待接受的申请和已有的 Link
   accept    接受申请，码由发起方提供，ID 见 ls
   deny      拒绝申请
-  ask       向已连接的节点申请 Member，待对方批准
+  ask       向已连接的节点申请管理权限，待对方批准
 例子：
   ir link https://ir.example.com                    使用对方
-  ir link https://ir.example.com --share --member   共享本机，确认的账号获得本机 Member
+  ir link https://ir.example.com --share --member   共享本机，给予确认的账号管理权限
   ir link accept 3f9c…                              接受，对方为 0 权限
 `,
 	"master": `usage: ir master [<login>]
@@ -50,7 +50,7 @@ examples:
 	"public": `用法：ir public [cloudflare [--host <地址>] | url <地址> | listen <local|all> | off]
   本机的公网访问。开着：地址、方式、状态和一次性本机链接。关着：先问方式，再按步骤开通
   （cloudflared、授权、子域名、隧道、外网检查），每步一行；出错停在那一步，再跑一次接着做。
-  开、关、换方式由本机 Master 或 Member 本人在终端里做；这台 Iridium 自己网页里的终端只能看。
+  开、关、换方式由本机 Master 或 Member 在终端里执行；这台 Iridium 自己网页里的终端只能看。
 例子：
   ir public                                    看状态；关着时按步骤开通
   ir public cloudflare --host ir.example.com   经 Cloudflare 隧道，用这个地址
@@ -146,16 +146,15 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
-	"icu": `usage: ir icu [on|off] | ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
-  Iridium Computer Use — toggle local Computer Use module (ir icu on|off) or run desktop control on macOS, Windows or Linux X11/VNC (local, host@<node>, or <name>@<node> with Computer Use enabled).
-  Agents should call the icu tool to receive screenshots directly; this CLI prints text and saves screenshots with --save.
-  Input goes to the target window alone, never to the person's mouse and keyboard. Click directly when clear (skip zoom); verify after each action; never force-activate apps.
-  Commands: status, windows [--all], shot [--window ID], zoom A..F, click/hover/drag/down/move/up/scroll/type/key/wait/sleep (ir cu --help).
-  A multi-line script runs its steps in one go: click then scroll, a drag through several points, down/move/up.
+	"icu": `usage: ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
+       ir icu on|off
+  Iridium Computer Use: see and operate app windows on macOS, Windows or Linux, on this computer, a Link node's host or a computer connection with Computer Use on. on|off: this computer's own.
+  Runs the script the icu tool takes and prints its text; --save writes the picture. An agent calls the icu tool, which gives it the picture.
+  Script, one command a line: windows [--all], shot [--window ID], zoom A..F, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display. All with their options: ir cu --help.
+  Input goes to the window alone, in the background. Click what is clear without a zoom, and judge each action by the picture.
 examples:
-  ir icu on
   ir icu host@mac "windows"
-  ir icu macbook@ir "--save" /tmp/shot.webp "shot --window 123"
+  ir icu macbook@ir --save /tmp/shot.webp "shot --window 123"
   ir icu host@mac --no-image "click A2"
   ir icu host@mac "drag E3 C4 F9"
 `,

@@ -14,6 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/version"
@@ -40,7 +41,7 @@ const stateTTL = 15 * time.Second
 // till it connects again. A peer slow to answer but still ponging is waited for (callTimeout).
 const (
 	PingEvery = 30 * time.Second
-	PongWait  = 5 * time.Second
+	PongWait  = 15 * time.Second
 )
 
 type stateRead struct {
@@ -57,6 +58,7 @@ var bg = context.Background()
 // Iridium: where they are, and not here.
 type Remote struct {
 	OnAccess func(api.LinkAccess)
+	Linked   func() bool // the link with that Iridium is up (offErr)
 	Actor    func(context.Context) (string, bool)
 	App      string // that Iridium, as an app here
 	// Notify is told each notice of its sessions; OnState, each state of one ({key, value}, the
@@ -95,6 +97,9 @@ type Remote struct {
 	// SetArchived keeps session id archived here (on) or not, where this Iridium keeps its own
 	// sessions' (Archive); its states say it (Here).
 	SetArchived func(id string, on bool) error
+	// OnGoesOn is told that whether session id's work goes on past its turn changed (GoesOn): what
+	// its last state says did, with none said by that Iridium.
+	OnGoesOn func(id string)
 
 	mu   sync.Mutex
 	conn Conn
@@ -109,6 +114,7 @@ type Remote struct {
 	watched   []string
 	last      map[string]*api.SessionState // immutable snapshots, including seeds for offline use
 	reads     map[string]*stateRead        // confirmations on this connection, never seeded
+	goesOn    map[string]goingOn           // sessions whose work goes on past their turn (goeson.go); put on what last says as it is given
 	// from: where each input given here came from (SendAs); turnFrom, the turn's going on in
 	// each session: its notices say them, not where that Iridium has them from (Peer.From).
 	from     map[string]string
@@ -134,7 +140,7 @@ func (r *Remote) Has(method string) bool {
 
 // NewRemote is the sessions app's Iridium runs for this one.
 func NewRemote(app string) *Remote {
-	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, reads: map[string]*stateRead{}, from: map[string]string{}, turnFrom: map[string]string{}}
+	return &Remote{App: app, waiting: map[int64]chan Msg{}, last: map[string]*api.SessionState{}, reads: map[string]*stateRead{}, goesOn: map[string]goingOn{}, from: map[string]string{}, turnFrom: map[string]string{}}
 }
 
 // Attach serves connection c, dialed by that Iridium, till it or ctx ends: its first message is
@@ -174,6 +180,7 @@ func (r *Remote) Attach(ctx context.Context, c Conn) (err error) {
 	r.startReconnect()
 	r.dropCalls()
 	clear(r.reads)
+	r.cutLocked()
 	r.conn, r.hello, r.said, r.ping, r.refused = c, *m.Hello, said, ping, nil
 	watched := slices.Clone(r.watched)
 	r.mu.Unlock()
@@ -304,6 +311,7 @@ func (r *Remote) forget(id string) {
 	defer r.mu.Unlock()
 	delete(r.last, id)
 	delete(r.reads, id)
+	delete(r.goesOn, id)
 	delete(r.turnFrom, id)
 }
 
@@ -346,8 +354,11 @@ func (r *Remote) state(c Conn, raw json.RawMessage) {
 			}
 			r.last[id] = &st
 			r.reads[id] = &stateRead{until: time.Now().Add(stateTTL)}
+			r.heardLocked(&st)
+			said := st
+			r.goesOnLocked(&said.Session, said.Proc)
 			r.mu.Unlock()
-			v, _ = json.Marshal(st)
+			v, _ = json.Marshal(said)
 		}
 	}
 	if r.OnState != nil {
@@ -369,6 +380,10 @@ func (r *Remote) Seed(st api.SessionState) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.last[st.ID] == nil {
+		// Work going on is not kept across a restart: the relay finds what still does.
+		if st.Background {
+			st.Background, st.WorkChannel = false, ""
+		}
 		r.last[st.ID] = &st
 	}
 }
@@ -379,6 +394,7 @@ func (r *Remote) Last(id string) *api.SessionState {
 	defer r.mu.Unlock()
 	if st := r.last[id]; st != nil {
 		cp := *st
+		r.goesOnLocked(&cp.Session, cp.Proc)
 		return &cp
 	}
 	return nil
@@ -392,11 +408,17 @@ func (r *Remote) dropCalls() {
 	}
 }
 
-// offErr is ErrOffline, with why where that Iridium and this one refused each other (refused).
-// r.mu held.
+// offErr is why that Iridium is not connected: refused as of another version, or its link up and
+// this connection alone down, else ErrOffline. r.mu not held (Linked).
 func (r *Remote) offErr() error {
-	if r.refused != nil {
-		return fmt.Errorf("%w (%w)", ErrOffline, r.refused)
+	r.mu.Lock()
+	refused := r.refused
+	r.mu.Unlock()
+	switch {
+	case refused != nil:
+		return fault.Under(fmt.Errorf("%w (%w)", ErrOffline, refused), fault.Of(refused), fmt.Sprintf("%v (%v)", ErrOffline, refused))
+	case r.Linked != nil && r.Linked():
+		return ErrSessionsDown
 	}
 	return ErrOffline
 }
@@ -438,6 +460,7 @@ func (r *Remote) offline(c Conn, err error) {
 	r.conn = nil
 	r.dropCalls()
 	clear(r.reads)
+	r.cutLocked()
 	var out []api.SessionState
 	for id, st := range r.last {
 		cp := *st
@@ -495,7 +518,7 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		}
 		if !time.Now().Before(reconnectBy) {
 			r.mu.Unlock()
-			return ErrOffline
+			return r.offErr()
 		}
 		r.mu.Unlock()
 		timer := time.NewTimer(time.Until(reconnectBy))
@@ -506,14 +529,13 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 			timer.Stop()
 			return ctx.Err()
 		case <-timer.C:
-			return cmp.Or(ctx.Err(), ErrOffline)
+			return cmp.Or(ctx.Err(), r.offErr())
 		}
 	}
 	c := r.conn
 	if c == nil {
-		err := r.offErr()
 		r.mu.Unlock()
-		return err
+		return r.offErr()
 	}
 	if !slices.Contains(r.hello.Methods, method) {
 		r.mu.Unlock()
@@ -686,9 +708,8 @@ func (r *Remote) readState(id string, refresh bool) (*api.SessionState, error) {
 		r.mu.Lock()
 		c, read, last := r.conn, r.reads[id], r.last[id]
 		if c == nil {
-			err := r.offErr()
 			r.mu.Unlock()
-			return last, err
+			return last, r.offErr()
 		}
 		if read != nil && !refresh {
 			if done := read.done; done != nil {
@@ -739,6 +760,7 @@ func (r *Remote) readState(id string, refresh bool) (*api.SessionState, error) {
 		if err == nil {
 			last = &st
 			r.last[id] = last
+			r.heardLocked(last)
 		}
 		if err == nil || errors.Is(err, session.ErrNotFound) {
 			r.readLocked(id, err)
@@ -767,6 +789,9 @@ func (r *Remote) localState(last *api.SessionState, err error) (*api.SessionStat
 	cp := *last
 	r.here(&cp)
 	cp.Offline = offline
+	r.mu.Lock()
+	r.goesOnLocked(&cp.Session, cp.Proc)
+	r.mu.Unlock()
 	if err != nil && !offline && !cp.Archived {
 		return nil, err
 	}
@@ -780,6 +805,9 @@ func (r *Remote) Where(id string) (api.Session, bool) {
 	if last != nil && (err == nil || errors.Is(err, ErrOffline)) {
 		row := last.Session
 		row.Offline = err != nil
+		r.mu.Lock()
+		r.goesOnLocked(&row, last.Proc)
+		r.mu.Unlock()
 		return row, true
 	}
 	st, err := r.localState(last, err)
@@ -898,6 +926,13 @@ func (r *Remote) PeerGitHub(ctx context.Context, login string, withToken bool) (
 	return
 }
 
+// EmbedSaid is text, read in the record of session id there, with the files it shows by path as
+// links of that Iridium (Peer.EmbedSaid).
+func (r *Remote) EmbedSaid(ctx context.Context, id, text string) (out string, err error) {
+	err = r.call(ctx, "EmbedSaid", []any{&out}, id, text)
+	return
+}
+
 // PeerQuota reads the quota this peer shares, using the same clock as its usage buckets.
 func (r *Remote) PeerQuota(ctx context.Context, offset int) (q api.Quota, err error) {
 	err = r.call(ctx, "PeerQuota", []any{&q}, offset)
@@ -916,6 +951,7 @@ func (r *Remote) UploadPart(ctx context.Context, id, upload, name string, size, 
 	err = r.call(ctx, "UploadPart", []any{&u}, id, upload, name, size, offset, data, sum)
 	return
 }
+
 // InputState asks the peer for the delivery state of input ("pending", "accepted", "absent", or "unknown").
 func (r *Remote) InputState(ctx context.Context, id, input string) (string, error) {
 	var state string
@@ -978,6 +1014,7 @@ func (r *Remote) Steer(ctx context.Context, id, input string) error {
 	return r.change(ctx, id, "Steer", nil, id, input)
 }
 func (r *Remote) Interrupt(ctx context.Context, id string) error {
+	r.GoesOn(id, "") // as Manager.Interrupt
 	return r.change(ctx, id, "Interrupt", nil, id)
 }
 func (r *Remote) Stop(ctx context.Context, id string) error {

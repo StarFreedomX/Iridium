@@ -6,9 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/kumoSleeping/iridium/internal/deliver"
 	"strings"
 	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/deliver"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
@@ -565,3 +566,43 @@ func TestGoOnUsesCallerOriginEnforcesMayAndRejectsUnpaused(t *testing.T) {
 		t.Fatalf("second GoOn = %v, want ErrGoneOn", err)
 	}
 }
+
+func TestPostChoiceAndAmendDemotesToQuote(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a", "b")
+	agentMsg, err := g.log.Begin("c1", "a", "Pick one option", false, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.log.Final(agentMsg)
+
+	p := person("c1", "@b 只做这次额度与记账索引修复")
+	p.Choice = agentMsg.Seq
+	out, err := g.r.Post(context.Background(), p)
+	if err != nil || !out.Said {
+		t.Fatalf("post choice: %+v %v", out, err)
+	}
+	got := g.ss.given("b")
+	wantSuffix := fmt.Sprintf(`<message id="%d"><author name="u1"/><choice of="%d" by="a"/><at name="b"/> 只做这次额度与记账索引修复</message>`+"\n</channel>", out.Seq, agentMsg.Seq)
+	if len(got) != 1 || !strings.HasSuffix(got[0].text, wantSuffix) {
+		t.Fatalf("given to b:\n got %s\nwant suffix %s", got[0].text, wantSuffix)
+	}
+	saved, ok := g.log.Get("c1", out.Seq)
+	if !ok || saved.D.Choice != agentMsg.Seq || saved.D.Quote != 0 {
+		t.Fatalf("saved choice message = %+v", saved)
+	}
+
+	// Editing a queued or stored choice message demotes Choice -> Quote so modified text is no longer marked as an untouched AI option.
+	editedQueue := givenWith(got[0].text, out.Seq, "@b 只做这次额度与记账索引修复", "@b 只做额度修复")
+	if strings.Contains(editedQueue, "<choice ") || !strings.Contains(editedQueue, fmt.Sprintf(`<quote id="%d"/>`, agentMsg.Seq)) {
+		t.Fatalf("givenWith did not demote choice to quote:\n%s", editedQueue)
+	}
+	amended, err := g.log.Amend("c1", out.Seq, "@b 只做额度修复")
+	if err != nil {
+		t.Fatalf("Amend: %v", err)
+	}
+	if amended.D.Choice != 0 || amended.D.Quote != agentMsg.Seq || amended.D.Edited == 0 {
+		t.Fatalf("amended message data = %+v, want Choice=0 Quote=%d", amended.D, agentMsg.Seq)
+	}
+}
+

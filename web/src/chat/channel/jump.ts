@@ -4,7 +4,7 @@
 import { flushSync } from "react-dom";
 import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import { motion, reduced } from "../../motion";
-import { far, letGo } from "../stick";
+import { far, letGo } from "../scroll/engine";
 import { drawAllRows } from "./lazyrows";
 import type { ChannelLog } from "./log";
 
@@ -81,7 +81,7 @@ export async function goTo(scroller: HTMLElement | null, find: () => HTMLElement
   }
   if (!el || !scroller) return;
   letGo(scroller);
-  // More than a screen away, put there at once, as the chat's own far moves are (stick.ts far):
+  // More than a screen away, put there at once, as the chat's own far moves are (scroll/engine.ts far):
   // eased from its end, the first step is still at the end and the chat followed it again, back
   // down (StarFreedomX, 2026-12-15: a message pressed to was never gone to).
   const box = el.getBoundingClientRect(), pane = scroller.getBoundingClientRect();

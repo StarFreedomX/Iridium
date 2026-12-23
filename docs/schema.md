@@ -40,7 +40,7 @@ Iridium 的持久化元数据保存在单个 SQLite 数据库中。对话原文�
 - **`shown`**（主键 `(agent, session)`）：显示/归档标记与静默时间。
 - **`session_settings`** / **`names`** / **`agent_names`** / **`allow_rules`** / **`openers`** / **`session_at`** / **`session_before`** / **`ungrouped`** / **`gone_folders`**：单会话覆盖配置（空闲回收、模型、模式、思考深度、预设）、会话改名、工具放行规则、打开者与消失目录追踪。
 - **`inputs`** / **`calls`** / **`injections`** / **`ledgers`** / **`cli_cursor`**：发往 Agent 的输入队列与扣费方（`payer`）、回合调用状态、上下文注入与提示词账本、命令行读取位点。
-- **`usage`**（主键 `id`）：按回合与模型记录 token、费用、发起终端（`terminal`）、经由应用（`via`）、执行机器（`machine`）与所属频道（`channel`）。
+- **`usage`**（主键 `id`）：按回合与模型记录 token、费用、发起终端（`terminal`）、经由应用（`via`）、执行机器（`machine`）与所属频道（`channel`），进行中就记：`open` 是还没结束的回合的行，`turns` 是这行算几个回合。
 
 ### 4. 资料、角色、偏好与系统键值
 

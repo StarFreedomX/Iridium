@@ -13,6 +13,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -514,9 +515,10 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 		return nil, &access.Denied{What: what, Rule: "the Link is off"}
 	}
 	// What that Iridium's people do to an agent this one runs for it (sessions.PeerMay, Drives
-	// checked in answer before any runs): that Iridium judges by its own rules, this one does it
-	// (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls carry no one.
-	if sessions.PeerMay[m.M] {
+	// checked in answer before any runs; in EmbedSaid itself): that Iridium judges by its own rules,
+	// this one does it (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls
+	// carry no one.
+	if sessions.PeerMay[m.M] || m.M == "EmbedSaid" {
 		return p, nil
 	}
 	if m.Who == "" {
@@ -664,7 +666,9 @@ func (s *Server) receivedView(c caller, a *api.App) {
 	a.LinkGrant = &g
 	shares := receivedShares(grant, access.Offered)
 	if len(shares) == 0 {
-		a.Far = false
+		if a.Far {
+			a.Far, a.Why = false, fault.NotShared.Code
+		}
 		a.Shares = nil
 	} else {
 		a.Shares = shares

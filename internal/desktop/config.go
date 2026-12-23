@@ -54,12 +54,14 @@ type Server struct {
 	// by a card a person there allows (an agent here asked to join it).
 	Code string `json:"code,omitempty"`
 	Card bool   `json:"card,omitempty"`
+	// Ask: the application of one with no login there (connectask.go).
+	Ask *ConnectAsk `json:"ask,omitempty"`
 	// Asked: when a join to it was last asked for (Join, Rejoin; Unix ms): one that stopped
 	// (declined, its name refused) is tried again for it, the rest unchanged.
 	Asked int64 `json:"asked,omitempty"`
 	// Local desktop reminder policies for this server:
-	// ApprovalReminder: "" / "popup" (corner popup + badge), "badge", "silent"
-	// MentionReminder: "" / "notification" (native OS notification + badge), "badge", "silent"
+	// ApprovalReminder, MentionReminder: "" / "notification" (the system's notification and the
+	// badge), "badge", "silent"
 	ApprovalReminder string `json:"approvalReminder,omitempty"`
 	MentionReminder  string `json:"mentionReminder,omitempty"`
 }
@@ -112,7 +114,9 @@ type Config struct {
 	ShellModOff  bool     `json:"shellModOff,omitempty"`
 	ICUOn        *bool    `json:"icuOn,omitempty"`
 	AgentOn      bool     `json:"agentOn,omitempty"`
-	PickedAgents []string `json:"pickedAgents"`
+	// PickedAgents: the kinds a Link offered, before each member's row said it (access.harness):
+	// read once (migratePicked), then gone.
+	PickedAgents []string `json:"pickedAgents,omitempty"`
 	DoNotDisturb    bool      `json:"doNotDisturb,omitempty"`
 	HideDock        bool      `json:"hideDock,omitempty"`
 	HideMenuBarIcon bool      `json:"hideMenuBarIcon,omitempty"`
@@ -173,6 +177,8 @@ func loadConfig() (Config, error) {
 	c.migrateRail()
 	c.migrateJoinGrants()
 	c.migrateFrame()
+	c.migratePicked()
+	c.migrateReminders()
 	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
 		c.RailAt = ""
 	}
@@ -206,6 +212,25 @@ func (c *Config) migrateFrame() {
 		c.Windows = []WinPlace{{Frame: c.Frame, Server: c.Current}}
 	}
 	c.Frame = Frame{}
+}
+
+// migratePicked: a Link with no kind picked offered nothing: off; else what each member may use is
+// its own row's, and the list is gone.
+func (c *Config) migratePicked() {
+	if c.PickedAgents != nil && len(c.PickedAgents) == 0 {
+		c.AgentOn = false
+	}
+	c.PickedAgents = nil
+}
+
+// migrateReminders: requests popped up in a window of the app's own before; the system's
+// notifications tell of them.
+func (c *Config) migrateReminders() {
+	for i := range c.Servers {
+		if c.Servers[i].ApprovalReminder == "popup" {
+			c.Servers[i].ApprovalReminder = ""
+		}
+	}
 }
 
 // WinPlace is a window with a rail as it was left: where, how large, showing which Iridium ("":
@@ -243,7 +268,7 @@ func (c *Config) migrateName() {
 }
 
 // computerName is this computer's name at s: its own, else the host name.
-func (s Server) computerName() string { return cmp.Or(s.Computer, join.MachineName()) }
+func (s Server) computerName() string { return cmp.Or(s.Computer, machineName()) }
 
 func saveConfig(c Config) error {
 	p, err := configPath()
@@ -321,7 +346,12 @@ func (c *Config) add(address string) {
 	if !slices.ContainsFunc(c.Servers, func(s Server) bool { return s.URL == address }) {
 		// Shown, not joined: joining is its own switch (kumo, 2026-11-22: only looking at others
 		// runs nothing here).
-		c.Servers = append(c.Servers, Server{URL: address, Off: true})
+		s := Server{URL: address, Off: true}
+		// Set once for them all (应用设置 通知).
+		if i := slices.IndexFunc(c.Servers, func(s Server) bool { return !s.Local }); i >= 0 {
+			s.ApprovalReminder, s.MentionReminder = c.Servers[i].ApprovalReminder, c.Servers[i].MentionReminder
+		}
+		c.Servers = append(c.Servers, s)
 	}
 	c.Current = address
 }

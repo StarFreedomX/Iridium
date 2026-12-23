@@ -9,12 +9,22 @@ import (
 // An account's quota windows kept across reads. Claude's get_usage now and then answers with only
 // some of the windows: when Anthropic's usage endpoint fails, the CLI answers from the rate-limit
 // headers of its last reply (the 5-hour and 7-day windows those carried, the per-model one not
-// always) or from a snapshot it kept, without its list of limits (Usage.Partial). A window such a
-// read lacks is kept as last read, marked Cached; a read with the list is the whole set.
+// always) or, before its first reply, from a snapshot it kept, without its list of limits
+// (Usage.Partial). A window such a read lacks is kept as last read, marked Cached; a read with the
+// list is the whole set. Such an answer is as old as that reply: a process idle for an hour says
+// what was so an hour ago, and Anthropic may have cleared the use since, the reset time unchanged
+// (2026-12-23: 98% to 0, idle processes at 98% still). So by age, never by which is higher.
+
+// AgeUnknown is a read window's At where the driver cannot tell when it was so.
+const AgeUnknown int64 = -1
 
 // QuotaKeep is how long a window the reads lack is kept when the plan is not told (no plan to
 // compare) or the window has no reset time.
 const QuotaKeep = 6 * time.Hour
+
+// StaleQuotaAge is how long an offline, fully-reset 0% quota entry is kept before it is omitted
+// from summary views as a stale ghost.
+const StaleQuotaAge = 24 * time.Hour
 
 // sameWindow: two reads of a window whose reset times are this close read the same span of it.
 const sameWindow = 10 * time.Minute
@@ -25,24 +35,31 @@ const sameWindow = 10 * time.Minute
 //
 //   - The plan told by both (PlanType, else Plan) and changed: the read alone, nothing kept.
 //   - A whole read: as read; a window not in it is not there any more.
-//   - A partial read: each window in it as read, but one whose span is the same as kept with a
-//     lower percent (older: a window's use only grows in its span) stays as kept; a window it
-//     lacks stays as kept, Cached. Then SettleQuota.
+//   - A partial read: each window in it as read, but one older than the kept (by At; one of an
+//     unknown age is older than any) stays as kept, Cached, as does a window it lacks. Then
+//     SettleQuota.
+//
+// A window's At is when it was so: now, unless a partial read's says otherwise; 0 not known.
 func MergeQuota(was *api.AgentQuota, read api.AgentQuota, partial bool, now time.Time) (q api.AgentQuota, note string) {
 	t := now.UnixMilli()
 	read.At = t
 	if read.Windows != nil {
 		ws := make([]api.QuotaWindow, len(read.Windows))
 		for i, w := range read.Windows {
-			w.At, w.Cached = t, false
+			if !partial || w.At == 0 {
+				w.At = t
+			}
+			w.At, w.Cached = max(w.At, 0), false
 			ws[i] = w
 		}
 		read.Windows = ws
 	}
 	if was == nil {
+		read.Windows = SettleQuota(read.Windows, read.PlanType != "" || read.Plan != "", now)
 		return read, ""
 	}
 	if changed, from, to := planChanged(*was, read); changed {
+		read.Windows = SettleQuota(read.Windows, read.PlanType != "" || read.Plan != "", now)
 		return read, "plan " + from + " → " + to + ": the windows kept are dropped"
 	}
 	if read.PlanType == "" {
@@ -52,6 +69,7 @@ func MergeQuota(was *api.AgentQuota, read api.AgentQuota, partial bool, now time
 		read.Plan = was.Plan
 	}
 	if !partial {
+		read.Windows = SettleQuota(read.Windows, read.PlanType != "" || read.Plan != "", now)
 		return read, ""
 	}
 	if read.Credits == nil {
@@ -68,7 +86,12 @@ func MergeQuota(was *api.AgentQuota, read api.AgentQuota, partial bool, now time
 		k := key(w)
 		kept[k] = true
 		r, ok := got[k]
-		if ok && !(abs(r.ResetsAt-w.ResetsAt) <= sameWindow.Milliseconds() && r.Percent < w.Percent) {
+		if ok && r.At >= w.At {
+			// The headers' percent is rounded to the nearest, the list's up: a point lower is the
+			// same use.
+			if abs(r.ResetsAt-w.ResetsAt) <= sameWindow.Milliseconds() && w.Percent-r.Percent <= 1 {
+				r.Percent = max(r.Percent, w.Percent)
+			}
 			out = append(out, r)
 			continue
 		}
@@ -106,6 +129,25 @@ func SettleQuota(windows []api.QuotaWindow, planKnown bool, now time.Time) []api
 		out = append(out, w)
 	}
 	return out
+}
+
+// StaleDeadQuota reports whether an idle quota entry is a dead ghost: not live, older than
+// StaleQuotaAge, carrying no monetary balance or remaining credits, and every window is at 0%
+// with no future reset.
+func StaleDeadQuota(q api.AgentQuota, now time.Time) bool {
+	if q.Live || len(q.Balance) > 0 || (q.Credits != nil && q.Credits.Remaining > 0) {
+		return false
+	}
+	t := now.UnixMilli()
+	if q.At <= 0 || t-q.At <= StaleQuotaAge.Milliseconds() {
+		return false
+	}
+	for _, w := range q.Windows {
+		if w.Percent > 0 || w.ResetsAt > t {
+			return false
+		}
+	}
+	return true
 }
 
 // planChanged says whether the plan of a read differs from the one kept: by PlanType where both

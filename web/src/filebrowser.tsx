@@ -9,14 +9,14 @@ import { ArrowLeft, Check, ChevronRight, Copy, Download, ExternalLink, Eye, File
 import { lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { FileBrowserHandle } from "./filebrowser-trigger";
 import { makeGroup } from "./guilds";
-import { api, ApiError, queryClient } from "./api/client";
+import { api, queryClient } from "./api/client";
 import type { DirEntry, DirListing } from "./api/types.gen";
 import { nativeAt, placeMention } from "./chat/at";
 import { newChannelAt } from "./create";
 import type { BrowsePick } from "./places";
 import { openChat } from "./route";
 import { size } from "./chat/files";
-import { previewKind } from "./chat/preview-lib";
+import { madeFor, previewKind } from "./chat/preview-lib";
 import { Choose, type ChooseOption } from "./choose";
 import { systems } from "./apps";
 import { canUseHost, useApps, useMachines, useMe } from "./data";
@@ -26,9 +26,11 @@ import { nodeStateText } from "./nodebadge";
 import { NODE_TYPE, nodeIn } from "./node";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { opened } from "./stream";
-import { errText, toast } from "./toast";
+import { errText, failed, toast } from "./toast";
+import { writeText } from "./clipboard";
 import { mayShell, openShell, termAhead } from "./tty/open";
 import { cn, IconKey, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { useDockFold } from "./file-window";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -52,10 +54,10 @@ const fileDownload = (machine: string, path: string, name: string) => ({
 
 async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeText(text);
     toast(t("toast.copied"));
   } catch (e) {
-    toast(t("err.action"), { error: true, description: errText(e) });
+    failed(e);
   }
 }
 
@@ -67,14 +69,6 @@ function parent(dir: string) {
   if (!path || /^\/\/[^/]+\/[^/]+$/.test(path)) return "";
   const up = path.slice(0, path.lastIndexOf("/")) || "/";
   return /^[A-Za-z]:$/.test(up) ? up + "/" : up;
-}
-
-/** Why a folder was not made, in a few words: the usual ones by the server's code, else its words. */
-function mkdirWhy(e: unknown): string {
-  const code = e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
-  if (e instanceof ApiError && e.status === 403) return errText(e);
-  if (code === "exists" || (e instanceof ApiError && e.status === 409)) return t("err.exists");
-  return errText(e);
 }
 
 /** Ancestor paths from root to dir for the breadcrumb buttons, stopping at parent()'s root. */
@@ -198,7 +192,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
       .mkdir({ path: dir, name }, machine || undefined)
       .then(
         () => (void queryClient.invalidateQueries({ queryKey: ["browse-files", machine] }), visit(join(dir, name))),
-        (e) => toast(t("err.mkdir"), { error: true, description: mkdirWhy(e) }),
+        (e) => toast(t("err.mkdir"), { error: true, description: errText(e) }),
       )
       .finally(() => setMaking(false));
   };
@@ -328,7 +322,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
             for one who may open a shell there (kumo, 2026-12-06), a shell in that folder, shown in
             the terminal's window (tty/open.ts openShell, as the computer's 终端 + does). */}
         {!file && (
-          <div className="absolute right-3 bottom-3 flex items-center gap-2">
+          <div className="absolute right-3 bottom-3 z-1 flex items-center gap-2">
             {pick ? (
               <Close
                 type="button"
@@ -484,13 +478,7 @@ type FolderContentsProps = {
 function FolderStatus({ folders }: { folders: UseQueryResult<DirListing> }) {
   if (folders.isPending) return <Loading />;
   if (folders.isError) {
-    let error = t("msg.unreadable");
-    if (folders.error instanceof ApiError) {
-      const code = (folders.error.body as { code?: string } | undefined)?.code;
-      if (folders.error.status === 403) error = errText(folders.error);
-      else if (code === "scoped_files_unsupported") error = t("browse.updateComputer");
-    }
-    return <p role="status" className="mx-2.5 my-3 text-sm text-ink-2">{error}</p>;
+    return <p role="status" className="mx-2.5 my-3 text-sm text-ink-2">{errText(folders.error)}</p>;
   }
   if (!folders.data?.entries.length) return <p className="mx-2.5 my-3 text-sm text-ink-3">{t("browse.empty")}</p>;
   return null;
@@ -588,7 +576,7 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
   return (
     <>
       {/* overflow-anchor:none stops scroll anchoring from jumping as virtual rows mount/unmount. */}
-      <div ref={scroll} onScroll={at ? () => setAt(null) : undefined} className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
+      <div ref={scroll} onScroll={at ? () => setAt(null) : undefined} className="win-reach win-foot no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
         {/* New folder takes up room before the list, outside the virtual rows. */}
         <div ref={naming} className={cn("grid transition-[grid-template-rows] duration-(--dur-3) ease-(--ease-out) motion-reduce:transition-none", children ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
           <div className="min-h-0 overflow-hidden">{children}</div>
@@ -714,13 +702,16 @@ function FilePreview({ file, dir, machine, title }: {
   title: RefObject<HTMLHeadingElement | null>;
 }) {
   const coarse = useMedia("(pointer: coarse)");
+  // Beside the list (the head's back key hidden: as wide as that) the dock stays.
+  const beside = useMedia("(min-width: 620px)");
+  useDockFold(file && !beside ? "away" : undefined);
   if (!file) return <div className="grid flex-1 place-items-center text-sm text-ink-3">{t("browse.noSelection")}</div>;
 
   const filePath = join(dir, file.name);
   // Version the preview URL by mtime-size so a rewritten file fetches fresh bytes and remounts.
   const version = `${file.mtime}-${file.size}`;
   const kind = previewKind(file.name) ?? "text";
-  const url = api.browseFileURL(filePath, machine, false, version, kind === "video" || kind === "audio" ? "media" : undefined);
+  const url = api.browseFileURL(filePath, machine, false, version, madeFor(kind));
   const rawUrl = kind === "pdf" ? api.browseFileURL(filePath, machine, false, version) : url;
   const image = /\.(?:avif|bmp|gif|jpe?g|png|webp)$/i.test(file.name);
   return (
@@ -751,7 +742,7 @@ function FilePreview({ file, dir, machine, title }: {
           </a>
         </Tip>
       </div>
-      <div className={cn("no-bar relative min-h-0 flex-1", kind === "pdf" && !coarse ? "overflow-hidden" : "overflow-auto overscroll-contain")} key={url}>
+      <div className={cn("win-reach no-bar relative min-h-0 flex-1", kind === "pdf" && !coarse ? "overflow-hidden" : "win-foot overflow-auto overscroll-contain")} key={url}>
         {image ? <ImagePreview url={url} name={file.name} /> : kind === "pdf" && coarse ? (
           <div className="grid h-full place-items-center">
             <a href={rawUrl} target="_blank" rel="noopener noreferrer" className="g-press inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:g-picked">

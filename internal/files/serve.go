@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -13,6 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/office"
 )
 
 // Files whose bytes are hashed for the sha256 header on first serving; larger ones get it once
@@ -60,6 +65,16 @@ func (s *Service) ServeFile(w http.ResponseWriter, r *http.Request, path string)
 			tag = ETag(st)
 		}
 		ServeHTMLPreview(w, r, filepath.Base(path), tag, f)
+		return
+	}
+	if DocumentPreview(r) {
+		f, err := os.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		ServeDocument(w, f)
 		return
 	}
 	if MediaPreview(r) {
@@ -239,6 +254,56 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, path, typ string
 	serveContent(w, r, st.Name(), typ, st.ModTime(), f, download || !inline(typ))
 }
 
+// DocumentPreview: r asks for what an Office file says (api.Document), not for its bytes.
+func DocumentPreview(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Get("preview") == "document" && !q.Has("download")
+}
+
+// readingDocuments bounds the files unpacked at once: each may take some hundred MB.
+var readingDocuments = make(chan struct{}, 2)
+
+// ServeDocument answers the Office file src, from here or another computer, as an api.Document, or
+// why it cannot (api.Error).
+func ServeDocument(w http.ResponseWriter, src io.ReadSeeker) {
+	d, err := readDocument(src)
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	if err != nil {
+		k := fault.Of(err)
+		if k == nil {
+			k = fault.Internal
+		}
+		w.WriteHeader(k.Status)
+		_ = json.NewEncoder(w).Encode(api.Error{Code: k.Code, Message: err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(d)
+}
+
+func readDocument(src io.ReadSeeker) (api.Document, error) {
+	size, err := src.Seek(0, io.SeekEnd)
+	if err != nil {
+		return api.Document{}, err
+	}
+	if size > office.MaxFile {
+		return api.Document{}, ErrTooLarge
+	}
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return api.Document{}, err
+	}
+	// Whole at first: a zip is read in small pieces all over, each a call to another computer.
+	data := make([]byte, size)
+	if _, err := io.ReadFull(src, data); err != nil {
+		return api.Document{}, err
+	}
+	readingDocuments <- struct{}{}
+	defer func() { <-readingDocuments }()
+	return office.Read(bytes.NewReader(data), size, FitImage)
+}
+
 // ServePathContent serves a regular file read by path (checked by the caller, local or remote):
 // Range via http.ServeContent, no-store, same-origin CORP and a strict sandbox CSP. Only raster
 // images and PDF show inline; everything else, and any with ?download, downloads as
@@ -254,6 +319,10 @@ func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime
 			return
 		}
 		ServeHTMLPreview(w, r, name, tag, src)
+		return
+	}
+	if DocumentPreview(r) {
+		ServeDocument(w, src)
 		return
 	}
 	h := w.Header()
@@ -284,6 +353,10 @@ func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime
 // other says), the sandbox CSP and nosniff; inline only what shows inline here, sandboxed
 // (an SVG's scripts do not run); the rest, HTML and XML among it, downloads.
 func ServeGiven(w http.ResponseWriter, r *http.Request, name string, mtime time.Time, src io.ReadSeeker) {
+	if DocumentPreview(r) {
+		ServeDocument(w, src)
+		return
+	}
 	typ := typeByName(name)
 	if typ == "" {
 		head := make([]byte, 512)

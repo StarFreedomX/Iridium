@@ -15,7 +15,8 @@ import { ConfirmIcon, confirmName, confirmTitle } from "./confirmname";
 import { Fragment, lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
 import { tellSidebarW } from "./irapp";
 import { api } from "./api/client";
-import { openChat } from "./route";
+import { openChat, useRoute } from "./route";
+import { settingsFold, settingsSlot } from "./sideshut";
 import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, Color, Guilds, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
@@ -36,9 +37,10 @@ import { listKept } from "./chat/channel/adding";
 import { Paged } from "./chat/channel/pages";
 import { LinkDot } from "./link";
 import { useLastSaid } from "./livepreview";
-import { errText, toast } from "./toast";
+import { errText, failed, toast } from "./toast";
+import { writeText } from "./clipboard";
 import { saveAsRole } from "./roles";
-import { canUseAll, canUseHost, manages, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
+import { canUseAll, canUseHost, manages, ownsComputer, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_LABEL, MENU_PICK, MENU_ROW, PopSurface } from "./ui";
 import { AppLead, AppName } from "./appkey";
@@ -52,8 +54,9 @@ import { channelFaces, Face, FaceStack, type StackMember } from "./chat/channel/
 import { LINK_COLOR, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { ChannelFaceKey } from "./channelrowcard";
-import { NewChannelPick, usePickableGroups } from "./newchannel";
-import { getCarried, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
+import { MyScene, useGround } from "./packs";
+import { NewChannelPop, usePickableGroups } from "./newchannel";
+import { getCarried, rowIn, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
 import { useVoiceItem, VoiceDock, VoiceMark } from "./voice/dock";
 import { ANY, AWAY, dropMark, dropTarget, groupHeadTarget, endDrag, listDrop, pinFolder, placeFolder, placeGroup as placeGroupKey, placeSession, startDrag, touchDrag, useDragged, useOver, type Dragged, type Edge, type Over } from "./reorder";
@@ -73,6 +76,8 @@ export const RECENT_STEP = 25;
 
 type Props = {
   tree: Tree;
+  /** tree with every row, given when 只看自己 may have cut it (onlymine.ts). */
+  whole?: Tree;
   expanded: (key: string) => boolean;
   toggle: (key: string) => void;
   /** How many of a folder's folded sessions were opened beyond the first few (app.tsx useExpanded). */
@@ -105,8 +110,8 @@ type Props = {
 };
 
 /** How wide the sidebar may be dragged, and at first: freely, to 640px or 60% of the window (the
- *  user, 2026-11-06). The width is --sidebar-w on the page too: the settings dialog sizes by it. */
-/** Kept "0": 收藏 not held over the list, scrolling with it (otae-c #882). */
+ *  user, 2026-11-06). */
+/** Kept "1": 收藏 held over the list, not scrolling with it. Never on a phone (kumo, 2026-12-23). */
 const FAV_PIN = "ir.favPinned";
 /** How much of the list 收藏, pinned, leaves under it at least (some three rows), or it lets go. */
 const FAV_ROOM = 150;
@@ -177,6 +182,7 @@ const FAV_HEAD = "fav-head";
 const HIDDEN = "hidden";
 
 export function Sidebar(p: Props) {
+  const whole = p.whole ?? p.tree;
   const machines = useMachines();
   // A guest's list is its groups and folders as a non-guest's, its channels given one by one flat
   // (app.tsx, tree.ts guestTree); nothing dragged into a new place (docs/api.md "身份"). Its
@@ -208,7 +214,6 @@ export function Sidebar(p: Props) {
     window.addEventListener("ir-side-width", h);
     return () => window.removeEventListener("ir-side-width", h);
   }, []);
-  useLayoutEffect(() => void document.documentElement.style.setProperty("--sidebar-w", `${p.phone || p.shut ? 0 : width}px`), [width, p.phone, p.shut]);
   const [plusOpen, setPlusOpen] = useState<string | null>(null);
   // A confirmation an agent's ir asked for lights its session's lamp; one of no session listed
   // here is a row of its own at the top (no 需要你 group: the user, 2026-11-08). The sessions a
@@ -218,7 +223,7 @@ export function Sidebar(p: Props) {
   const me = useMe().data;
   const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
   const hungAt = new Map([...[...p.tree.hung].flatMap(([at, ss]) => ss.map((s) => [s.id, at] as const)), ...p.tree.member]);
-  const listed = new Set([...p.tree.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
+  const listed = new Set([...whole.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
   const asked = new Set(p.confirms.flatMap((c) => (c.session && listed.has(c.session) ? [hungAt.get(c.session) ?? c.session] : [])));
   for (const [at, ss] of p.tree.hung) if (ss.some((s) => lampOf(s, viewer) === "waiting")) asked.add(at);
   const loose = p.confirms.filter((c) => !c.session || !listed.has(c.session));
@@ -269,7 +274,7 @@ export function Sidebar(p: Props) {
   const liveLocal = everyone !== undefined && !listFromDevice();
   const liveFar = nodeRowsRead();
   const favs = favIds.flatMap((id) => {
-    const live = isFar(id) ? farRows.find((x) => x.id === id) : everyone?.find((x) => x.id === id);
+    const live = isFar(id) ? farRows.find((x) => x.id === id) : rowIn(everyone, id);
     const s = live ?? ((isFar(id) ? !liveFar : !liveLocal) ? keptFavoriteRow(id) : undefined);
     return s && !s.archived && !s.subagent ? [s] : [];
   });
@@ -279,7 +284,7 @@ export function Sidebar(p: Props) {
       return;
     }
     const snap = favIds.flatMap((id) => {
-      const live = isFar(id) ? farRows.find((x) => x.id === id) : everyone?.find((x) => x.id === id);
+      const live = isFar(id) ? farRows.find((x) => x.id === id) : rowIn(everyone, id);
       const s = live ?? ((isFar(id) ? !liveFar : !liveLocal) ? keptFavoriteRow(id) : undefined);
       return s && !s.archived && !s.subagent ? [s] : [];
     });
@@ -342,10 +347,11 @@ export function Sidebar(p: Props) {
   const peeksFav = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && explicitSlot !== "group" && s.id === p.selected);
   const peeks = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && explicitSlot !== "fav" && s.id === p.selected);
   const stays = (s: Session) => !!s.pinned || peeks(s);
-  // 收藏 held over the list (pinned, as at first) or scrolling with it: its head's pin, on hover
-  // where a folder's "+" is (otae-c #882), kept on this device.
-  const [favPinned, setFavPinned] = useState(() => kept(FAV_PIN) !== "0");
-  const pinFavs = useCallback(() => setFavPinned((v) => (keep(FAV_PIN, v ? "0" : null), !v)), []);
+  // 收藏 scrolling with the list (as at first) or held over it (pinned): its head's pin, on hover
+  // where a folder's "+" is (otae-c #882), kept on this device. A phone has no room to hold it, nor the pin.
+  const [favKept, setFavKept] = useState(() => kept(FAV_PIN) === "1");
+  const favPinned = favKept && !p.phone;
+  const pinFavs = useCallback(() => setFavKept((v) => (keep(FAV_PIN, v ? null : "1"), !v)), []);
   // Pinned, it is held only while the list keeps FAV_ROOM under it: opened so far that it would
   // leave less, it scrolls with the list till folded back, its pin as it was; the list at its top
   // as it lets go, 收藏 just opened not gone from under the pointer (Neon-ir #902, otae-c #899:
@@ -734,20 +740,24 @@ export function Sidebar(p: Props) {
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
-  const wsByKey = useMemo(() => new Map(p.tree.workspaces.map((w) => [`${w.node ?? ""}#${w.id}`, w] as const)), [p.tree.workspaces]);
-  const groupFor = (s: Session) => wsByKey.get(`${s.node ?? ""}#${s.workspace ?? 0}`);
+  // rowGroup: a row's group as last drawn, for its card alone: given as it is, each row of a group
+  // was drawn again as any channel in it changed.
+  const groups = useRef(whole.workspaces);
+  groups.current = whole.workspaces;
+  const rowGroup = useCallback((s: Session) => groups.current.find((w) => w.id === (s.workspace ?? 0) && (w.node ?? "") === (s.node ?? "")), []);
+  const kidsAt = (s: Session) => !!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length;
   const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false, acceptOther?: boolean | ((d: Dragged) => boolean), reorder = true) => (
     <Fragment key={wasFlip(flip) ?? flip}>
       <SessionRow
         s={s}
-        group={groupFor(s)}
+        groupOf={rowGroup}
         where={p.tree.where.get(s.id)}
         depth={depth}
         flip={flip}
         selected={p.selected === s.id && explicitSlot !== "fav"}
         onSelect={selectGroup}
         chatCode={p.chatCode}
-        kidsAt={!!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length}
+        kidsAt={kidsAt(s)}
         asked={asked.has(s.id)}
         machineShown={shown}
         lane={lane}
@@ -806,10 +816,11 @@ export function Sidebar(p: Props) {
   // Groups dragged among groups (kumo #428, #477): a group of this Iridium's, not 临时, goes in
   // one at the top (a subgroup), one level: it holding none itself; another Iridium's not.
   const movesHere = (w: WsNode) => full && w.id !== 0 && !w.scratch;
-  const groupOf = (key: string) => p.tree.top.find((x) => x.key === key);
+  // By the tree as last drawn, not as this group was.
+  const groupOf = (key: string) => now.current.tree.top.find((x) => x.key === key);
   const nests = (key: string, into: WsNode) => {
     const g = groupOf(key);
-    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.scratch && !p.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.scratch && !isSub(into);
+    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.scratch && !now.current.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.scratch && !isSub(into);
   };
   // Put in group parent (0: at the top), drawn so at once, back as it was if refused.
   const nestGroup = (key: string, parent: number) => {
@@ -959,6 +970,28 @@ export function Sidebar(p: Props) {
       </>
     );
   };
+  // What a group is drawn by, but for its rows and which of them is open here (rowsOf), itself and
+  // the groups in it (tree.ts keptTree: the same till something in it changes) and what hangs under
+  // its rows: another channel opened draws again the group it is in and the one left, and one that
+  // changed its own, not each of them with its menu, its card and its "+" (kumo, 2026-12-23: a
+  // third of what a press on a row took).
+  const lang = useLang();
+  const askedNow = [...asked].sort().join(" ");
+  const groupsBy = [lang, p.expanded, p.toggle, p.more, p.showMore, p.foldBack, p.wsPlus, p.chatCode, p.phone, selectGroup, machines, full, apps, nodeRows, hiddenKeys, mode, plusOpen, picked, pickArchived, askedNow];
+  const rowsOf = (w: WsNode): string => {
+    const keys = [...groupKeysOf(w), ...(subsOf.get(w.key) ?? []).flatMap(groupKeysOf)];
+    return keys.map((k) => {
+      const f = sections.get(k);
+      const at = explicitSlot !== "fav" && f?.shown.some((s) => s.id === p.selected) ? p.selected : "";
+      return f ? `${k}:${f.shown.map((s) => (kidsAt(s) ? `${s.id}*` : s.id))}:${f.rest}:${f.less}:${at}` : k;
+    }).join("|");
+  };
+  const groupAt = (w: WsNode, i: number, ws: WsNode[]) => {
+    const prev = ws[i - 1];
+    const subs = subsOf.get(w.key) ?? [];
+    const under = [w, ...subs].flatMap((g) => hungOf(g.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f)))));
+    return <Same key={w.key} draw={() => group(w, i, ws)} of={[...groupsBy, w, rowsOf(w), prev ? shown(prev) : false, ...subs, ...under]} />;
+  };
   const group = (w: WsNode, i: number, ws: WsNode[], sub = false) => {
     // A gap after what is open above; folded groups one under another stay close (the user,
     // 2026-11-08).
@@ -976,6 +1009,7 @@ export function Sidebar(p: Props) {
 
 
   // On a phone no head of its own: its keys stand by the sheet's tabs (app.tsx, pager.tsx).
+  const ground = useGround("side", !p.phone);
   const head = !p.phone && (
     <div data-app-drag className="flex h-12 shrink-0 items-center gap-0.5 px-2">
       {/* In the app, what of the window stands over its left end (appkey.tsx AppLead). */}
@@ -989,7 +1023,7 @@ export function Sidebar(p: Props) {
         {/* The link's dot and latency, by the name (the user, 2026-11-08). */}
         <LinkDot className="shrink-0" />
       </div>
-      <HeadKeys {...p} />
+      <HeadKeys {...p} tree={whole} />
     </div>
   );
 
@@ -997,13 +1031,13 @@ export function Sidebar(p: Props) {
     <SessionRow
       key={x.k}
       s={x.s}
-      group={groupFor(x.s)}
+      groupOf={rowGroup}
       depth={0}
       flip={x.k}
       selected={p.selected === x.s.id && (recent || explicitSlot !== "group")}
       onSelect={selectFav}
       chatCode={p.chatCode}
-      kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
+      kidsAt={kidsAt(x.s)}
       asked={asked.has(x.s.id)}
       lane={FAV}
       anyLane
@@ -1020,13 +1054,13 @@ export function Sidebar(p: Props) {
   );
   const favMoreShown = favRest > 0 || (favShownOpen && favFold.less);
   // 收藏's part: hidden completely when empty (no favorites on this server); otherwise shown at
-  // the top of the list (pinned or scrolling with it). In recent view, the 收藏 header row is
+  // the top of the list (scrolling with it, or pinned). In recent view, the 收藏 header row is
   // omitted and each favorite row carries a bookmark mark after its title above the divider.
   const favPart = favs.length > 0 && (
       <div ref={favBlock} data-held={(favPinned && favFits) || undefined} className={cn("-mx-2 flex flex-col px-2", favPinned && favFits && "sticky top-0 z-[5] bg-[var(--row-bg,var(--paper))]")}>
         {!recent && (
           <div className="shrink-0 pt-1">
-            <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={pinFavs} />
+            <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={p.phone ? undefined : pinFavs} />
           </div>
         )}
         {(shownFavs.length > 0 || favMoreShown) && (
@@ -1058,10 +1092,8 @@ export function Sidebar(p: Props) {
   );
 
   const searchShown = useGoing(p.searching) || p.searching;
-  const aside = (
-    <aside className={cn("relative flex h-full flex-col select-none [-webkit-touch-callout:none]", p.phone ? "w-full" : "shrink-0 bg-rail [--row-bg:var(--rail)]")} style={p.phone ? undefined : { width }}>
-      {!p.phone && <Divider width={width} setWidth={setWidth} />}
-      {head}
+  const below = (
+    <>
       {/* While searching, the jump box in the tree's place; the tree stays mounted, hidden, and
           comes back scrolled as it was. Put away, the box fades out over the tree come back, where
           it stood (its words and hits as they were), and comes back from where its fading is if
@@ -1103,7 +1135,7 @@ export function Sidebar(p: Props) {
             : undefined
         }
         hidden={p.searching}
-        className="relative min-h-0 flex-1 no-bar overflow-y-auto px-2 pb-3 [overflow-anchor:none]"
+        className={cn("relative min-h-0 flex-1 no-bar overflow-y-auto px-2 [overflow-anchor:none]", p.phone && !picking ? "sheet-foot" : "pb-3")}
         role="tree"
         aria-label={t("nav.sessions")}
       >
@@ -1119,11 +1151,11 @@ export function Sidebar(p: Props) {
             )
           ) : (
             <>
-              {mainTop.map(group)}
+              {mainTop.map(groupAt)}
               {hiddenTop.length > 0 && (
                 <div className={mainTop.length && shown(mainTop.at(-1)!) ? "pt-4" : "pt-1"} role="group" aria-label={t("nav.hidden")}>
                   <Row depth={0} flip={HIDDEN} head expanded={hiddenOpen} onClick={() => p.toggle(HIDDEN)} icon={<Mine><EyeOff size={15} className="text-ink-2" /></Mine>} label={<span className="text-ink-2">{t("nav.hidden")}</span>} end={<Count n={hiddenTop.length} faint />} />
-                  {hiddenOpen && hiddenTop.map(group)}
+                  {hiddenOpen && hiddenTop.map(groupAt)}
                 </div>
               )}
             </>
@@ -1145,7 +1177,7 @@ export function Sidebar(p: Props) {
             )}
           </div>
         )}
-        {!(recent ? recentAll.length : p.tree.top.length) && !favs.length && <Empty tree={p.tree} />}
+        {!(recent ? recentAll.length : p.tree.top.length) && !favs.length && <Empty tree={whole} />}
         {listMenuEver && (
           <Menu.Root open={listMenuAt !== null} onOpenChange={(o) => !o && setListMenuAt(null)}>
             <MenuPortal>
@@ -1157,7 +1189,7 @@ export function Sidebar(p: Props) {
         )}
       </div>
       {picking ? (
-        <div data-sidebar-pick="" className="flex h-14 shrink-0 items-center gap-1 border-t border-edge px-2 pointer-coarse:h-16">
+        <div data-sidebar-pick="" className={cn("flex h-14 shrink-0 items-center gap-1 border-t border-edge px-2 pointer-coarse:h-16", p.phone && "relative z-1 mb-(--phone-stage-foot) bg-paper")}>
           <span className="min-w-0 flex-1 truncate px-1.5 text-sm text-ink-2 tabular-nums">{t("managed.picked", { n: pickedIds.length })}</span>
           <button
             type="button"
@@ -1176,19 +1208,48 @@ export function Sidebar(p: Props) {
       ) : (
         !p.noFoot && <Foot me={p.me} />
       )}
+    </>
+  );
+  const aside = (
+    <aside className={cn("relative isolate flex h-full flex-col select-none [-webkit-touch-callout:none]", p.phone ? "w-full" : "shrink-0 bg-rail [--row-bg:var(--rail)]", ground.className)} style={p.phone ? undefined : { ...ground.style, width }}>
+      <MyScene at="side" />
+      {!p.phone && <Divider width={width} setWidth={setWidth} />}
+      {head}
+      {p.phone ? below : <UnderHead searching={p.searching}>{below}</UnderHead>}
     </aside>
   );
   if (p.phone) return aside;
   // Shut or opened at once, no slide (kumo, 2026-11-26: two [Ir] Iridium side by side as it slid,
   // the rows cut in half); the box kept, the list in it keeping its own width.
   return (
-    <div
-      data-ir-side=""
-      inert={p.shut || undefined}
-      className={cn("relative h-full shrink-0", p.shut && "overflow-hidden")}
-      style={{ width: p.shut ? 0 : width }}
-    >
+    <SideBox shut={!!p.shut} width={width}>
       {aside}
+    </SideBox>
+  );
+}
+
+function SideBox({ shut, width, children }: { shut: boolean; width: number; children: ReactNode }) {
+  const inSettings = useRoute().name === "settings";
+  const folded = settingsFold.use();
+  const off = inSettings ? folded : shut;
+  return (
+    <div data-ir-side="" inert={off || undefined} className={cn("relative h-full shrink-0", off && "overflow-hidden")} style={{ width: off ? 0 : width }}>
+      {children}
+    </div>
+  );
+}
+
+/** What is under the head: the sessions and the foot; in the settings their list lies over it
+ *  (manage.tsx, by settingsSlot), but while the jump box is out. The settings coming and going draw
+ *  this alone, not the list again. */
+function UnderHead({ searching, children }: { searching: boolean; children: ReactNode }) {
+  const covered = useRoute().name === "settings" && !searching;
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div inert={covered || undefined} className="flex min-h-0 flex-1 flex-col">
+        {children}
+      </div>
+      <div ref={settingsSlot.set} hidden={searching} />
     </div>
   );
 }
@@ -1321,9 +1382,7 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
       </Menu.Root>
       {pickable.count > 0 && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} positionerClassName={p.dock ? "z-60" : undefined} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
-          </PopSurface>
+          <NewChannelPop anchor={plus.current} side={p.dock ? "top" : "bottom"} align={p.dock ? "center" : "start"} positionerClassName={p.dock ? "z-60" : undefined} groups={pickable} done={() => setPickingChannel(false)} />
         </Popover.Root>
       )}
       {canCreate && (
@@ -1370,8 +1429,7 @@ export function useInboxData() {
     loose = loose.filter((c) => c.kind !== "ask" || reqIDs.has(c.id));
   }
   const everyone = useList();
-  const byId = new Map((everyone ?? []).map((s) => [s.id, s] as const));
-  const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => byId.get(r.id) ?? []);
+  const here = (rows?: SideRow[] | null) => (rows ?? []).flatMap((r) => rowIn(everyone, r.id) ?? []);
   const needs = here(own?.needs?.filter((r) => r.asked || r.needs || !isReadLocally(r.id)));
   // In 需要你 for an @ alone (otae-c #1042): its lamp its own, not lit amber.
   const askedNow = new Set((own?.needs ?? []).flatMap((r) => (r.asked ? [r.id] : [])));
@@ -1393,7 +1451,7 @@ export function InboxList(p: Pick<Props, "selected" | "onSelect" | "onConfirm" |
     <div
       role="tree"
       aria-label={t("nav.inbox")}
-      className={cn("flex flex-col", p.sheet && "no-bar h-full overflow-y-auto px-2 pb-2")}
+      className={cn("flex flex-col", p.sheet && "sheet-foot no-bar h-full overflow-y-auto px-2")}
       onClickCapture={(e) => {
         const el = e.target as Element;
         if (el.closest("[data-swipe-actions], [data-swipe-open]")) return;
@@ -1709,8 +1767,6 @@ export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label
  *  bare: in a settings list (its rows' faces' column: the dots where the faces are). */
 export function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, label, end, bare }: { depth: number; flip: string; expanded?: boolean; prepare?: () => void; onClick: () => void; onExpandAll?: () => void; label: ReactNode; end?: ReactNode; bare?: boolean }) {
   const [at, setAt] = useMenuAt();
-  const menuEver = useEver(at !== null);
-  const anchor = usePointAnchor(at);
   const lp = useLongPress((p) => onExpandAll && setAt({ x: p.x, y: p.y }));
   const extra = onExpandAll
     ? {
@@ -1738,14 +1794,10 @@ export function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, 
         bare={bare}
         face={bare}
       />
-      {menuEver && onExpandAll && (
-        <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-          <MenuPortal>
-            <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-              <MenuItems items={[{ icon: <UnfoldVertical size={15} />, label: t("menu.expandAll"), run: onExpandAll }]} />
-            </Menu.Positioner>
-          </MenuPortal>
-        </Menu.Root>
+      {onExpandAll && (
+        <RowMenu at={at} close={() => setAt(null)}>
+          <MenuItems items={[{ icon: <UnfoldVertical size={15} />, label: t("menu.expandAll"), run: onExpandAll }]} />
+        </RowMenu>
       )}
     </>
   );
@@ -1824,8 +1876,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   const me = useMe().data;
   // A guest: no change to the group or its sessions (docs/api.md "身份").
   const full = canUseHost(me);
-  // A node's group (docs/node.md "目标"): its own there, nothing changed here.
-  const real = id !== 0 && full && !node;
+  // The group itself changed: by who manages here, or its computer's owner (docs/access.md). A
+  // node's group (docs/node.md "目标"): its own there, nothing changed here.
+  const real = id !== 0 && !node && (manages(me) || ownsComputer(me, machine));
   // Where it is not connected: its node, or its computer (away).
   const off = node ? !node.online : !!away;
   const [at, setAt] = useMenuAt();
@@ -1834,19 +1887,17 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   // name given and selected (kumo + Mio, 2026-12-08); Enter keeps what is typed, Esc the name.
   const fresh = useFresh();
   useEffect(() => {
-    if (fresh !== id || !real) return;
+    if (fresh !== id || node) return;
     freshTaken();
     document.querySelector(`[data-flip="${CSS.escape(flip)}"]`)?.scrollIntoView({ block: "nearest" });
-    setRenaming(true);
-  }, [fresh, id, real, flip]);
+    if (real) setRenaming(true);
+  }, [fresh, id, node, real, flip]);
   // Held and moved: dragged among all groups' rows, as with a mouse (reorder.ts touchDrag). A
   // scratch folder's (临时) stays last, its name the page's: neither dragged nor renamed.
   const movable = id !== 0 && full && !renaming && !scratch;
   // Its menu opened only with something in it (a node's group may have nothing).
   const menu = useRef(false);
   const lp = useLongPress((p) => menu.current && setAt({ x: p.x, y: p.y }), { onHeldMove: movable ? (row, from, pid) => (setAt(null), touchDrag({ kind: "ws", id: wkey, lane }, row, from, pid)) : undefined });
-  const anchor = usePointAnchor(at);
-  const failed = (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) });
   // The group's voice, its way in (kumo, 2026-11-16).
   const voice = useVoiceItem(id);
   const hk = hiddenKey(id, node?.id);
@@ -1867,10 +1918,11 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
     // What was opened of its folded sessions, folded again (the user, 2026-11-22).
     ...(foldBack ? [{ icon: <ListCollapse size={15} />, label: t("menu.foldSessions"), run: foldBack }] : []),
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
-    ...(real && root
-      ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }]
+    ...(real && !scratch ? [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) }] : []),
+    ...(id !== 0 && !node && (full || real) && root
+      ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }]
       : []),
-    ...(id > 0 && !node && !scratch && manages(me)
+    ...(id > 0 && real && !scratch
       ? [{ icon: <Trash2 size={15} />, label: t("group.delete"), sure: t("group.deleteSure"), run: () => void api.deleteGuild(id).catch(failed) }]
       : []),
     // Hidden from my own list, or shown again (kumo #428): mine alone.
@@ -1963,13 +2015,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
         dim={dim}
         extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), menu.current && setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
       />
-      <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems items={items} foot={<ViewPick mode={mode} hasAbove={items.length > 0} index={items.length} />} tags={tags} />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      <RowMenu at={at} close={() => setAt(null)}>
+        <MenuItems items={items} foot={<ViewPick mode={mode} hasAbove={items.length > 0} index={items.length} />} tags={tags} />
+      </RowMenu>
     </>
   );
 }
@@ -1984,6 +2032,15 @@ function FolderLabel({ path }: { path: string }) {
   return <span className={jeb(path)}>{sp.m ? sp.label : tilde(path)}</span>;
 }
 
+/** A part of the list drawn again only as one of `of` is another: everything draw takes from the
+ *  draw it is made in that can change must be in it. */
+const Same = memo(
+  function Same({ draw }: { draw: () => ReactNode; of: readonly unknown[] }) {
+    return draw();
+  },
+  (a, b) => a.of.length === b.of.length && a.of.every((x, i) => Object.is(x, b.of[i])),
+);
+
 /** A group at another computer, away while that computer is not connected (its group's offline, or
  *  the computer's own; machines.tsx useAway: at once as the page opens, else once it stays gone):
  *  greyed whole, as a node's group not connected; back as soon as it is. */
@@ -1996,14 +2053,13 @@ function GroupAway({ w, children }: { w: WsNode; children: (away: boolean) => Re
 /** My favorites' row (favorites.ts): open or folded; a session dropped on it goes first among
  *  them; its menu (right click, long-press) its colour tag, mine alone (kumo, 2026-11-26), the
  *  bookmark tinted as a folder is. */
-function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: boolean; prepare: () => void; onToggle: () => void; first: string; pinned: boolean; onPin: () => void }) {
+function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: boolean; prepare: () => void; onToggle: () => void; first: string; pinned: boolean; onPin?: () => void }) {
   const color = useFavoritesColor();
   // Its name, mine alone (kumo, 2026-11-26): 改名 in its menu, in place; none given: 收藏.
   const name = useFavoritesName() ?? t("nav.favorites");
   const [renaming, setRenaming] = useState(false);
   const [at, setAt] = useMenuAt();
   const lp = useLongPress((p) => setAt({ x: p.x, y: p.y }));
-  const anchor = usePointAnchor(at);
   return (
     <>
       <Row
@@ -2025,13 +2081,13 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
           </span>
         }
         label={renaming ? <FavRename name={name} done={() => setRenaming(false)} /> : name}
-        end={
+        end={onPin && (
           <Tip label={pinned ? t("nav.favUnpin") : t("nav.favPin")}>
             <button type="button" aria-label={pinned ? t("nav.favUnpin") : t("nav.favPin")} aria-pressed={pinned} onClick={(e) => (e.stopPropagation(), onPin())} className={cn(plusKey(pinned), "focus-visible:visible pointer-coarse:visible")}>
               <Pin size={15} className={cn(pinned && "[fill:currentColor]")} />
             </button>
           </Tip>
-        }
+        )}
         extra={{
           ...lp,
           onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })),
@@ -2039,21 +2095,17 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
           ...dropTarget("ws", FAV, FAV_HEAD, () => {}, { kind: "s", lane: ANY, line: dropMark({ kind: "ws", id: FAV, lane: FAV_HEAD }), edge: "bottom", drop: (d) => void placeFavorite(d.id, first, "top") }),
         }}
       />
-      <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems
-              items={[
-                { icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) },
-                { icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, label: pinned ? t("nav.favUnpin") : t("nav.favPin"), run: onPin },
-                // Asked again in place (docs/前端设计规范.md "确认在原处").
-                { icon: <BookmarkX size={15} />, label: t("menu.unfavoriteAll"), sure: t("menu.unfavoriteAllSure"), run: clearFavorites },
-              ]}
-              tags={{ value: color, set: setFavoritesColor }}
-            />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      <RowMenu at={at} close={() => setAt(null)}>
+        <MenuItems
+          items={[
+            { icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) },
+            ...(onPin ? [{ icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, label: pinned ? t("nav.favUnpin") : t("nav.favPin"), run: onPin }] : []),
+            // Asked again in place (docs/前端设计规范.md "确认在原处").
+            { icon: <BookmarkX size={15} />, label: t("menu.unfavoriteAll"), sure: t("menu.unfavoriteAllSure"), run: clearFavorites },
+          ]}
+          tags={{ value: color, set: setFavoritesColor }}
+        />
+      </RowMenu>
     </>
   );
 }
@@ -2171,7 +2223,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe, viewPick, favMark }: { s: Session; group?: WsNode; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean; viewPick?: SidebarMode; favMark?: boolean }) {
+export const SessionRow = memo(function SessionRow({ s, groupOf, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe, viewPick, favMark }: { s: Session; groupOf?: (s: Session) => WsNode | undefined; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean; viewPick?: SidebarMode; favMark?: boolean }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -2296,7 +2348,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
   const slot = (when || lastBusy.current) && (
     <span className="g-swap items-center" data-on={busy ? "" : undefined}>
       {when || <span />}
-      <span className="grid justify-self-end">{lastBusy.current && <Lamp status={lastBusy.current} />}</span>
+      <span className="g-swap-on grid justify-self-end">{lastBusy.current && <Lamp status={lastBusy.current} />}</span>
     </span>
   );
   // At another machine, out of its group (in 归档, in 未归类): a cloud on
@@ -2358,7 +2410,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
       icon={
         <ChannelFaceKey
           s={s}
-          group={wsGroup}
+          groupOf={groupOf}
           status={status}
           statusLabel={told}
           away={away}
@@ -2511,7 +2563,7 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
       { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
       { icon: <Pencil size={15} />, label: t("menu.rename"), run: rename },
-      { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
+      { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ];
   // A guest, of a channel it is in (docs/api.md "身份"): its own 收藏, 标为已读 and 免打扰, the
   // channel's pin and name, the ID; not its archiving (one not a guest may be in it).
@@ -2523,7 +2575,7 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
       { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
       ...(s.archived ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }]),
-      { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
+      { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ];
   const following = s.agents?.filter((a) => a.archiveWith);
   const detail = following?.length ? (
@@ -2558,7 +2610,7 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
     // 存为角色 (roles.tsx saveAsRole; kumo, 2026-12-08: in every agent's menu): an agent's own
     // session, a new role; one kept over a role from 编辑资料 or a channel's agent menu.
     ...(!s.channel && !s.subagent ? [{ icon: <Contact size={15} />, label: t("profile.roleSave"), run: () => void saveAsRole(s.id) }] : []),
-    { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => navigator.clipboard.writeText(s.id), t("toast.copied")) },
+    { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ...(s.live && WORKING.has(s.status) ? [{ icon: <Square size={14} />, label: t("menu.stop"), run: run(() => api.stop(s.id), t("toast.stopped")) }] : []),
   ];
 }
@@ -2647,9 +2699,8 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
   // Held and moved: dragged among the folders of its group, as with a mouse (reorder.ts touchDrag).
   const lp = useLongPress((p) => setAt({ x: p.x, y: p.y }), { onHeldMove: real ? (row, from, pid) => (setAt(null), touchDrag({ kind: "f", id: f.path, lane }, row, from, pid)) : undefined });
   const done = (what: string) => () => toast(what);
-  const failed = (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) });
   const color = useFolderColors()[f.path];
-  const tags: Tags | undefined = real ? { value: color, set: (c) => void api.markFolder(f.path, { color: c as Color }).catch(failed) } : undefined;
+  const tags: Tags | undefined = real && !remotePath(f.path) ? { value: color, set: (c) => void api.markFolder(f.path, { color: c as Color }).catch(failed) } : undefined;
   // Archive first, as in a session's menu (the user, 2026-11-06); those of the folders in it too
   // (the user, 2026-11-10).
   const all = folderSessions(f);
@@ -2659,11 +2710,10 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
       : []),
     ...(foldBack ? [{ icon: <ListCollapse size={15} />, label: t("menu.foldSessions"), run: foldBack }] : []),
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
-    ...(real ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void navigator.clipboard.writeText(shownPath(f.path, machines).real).then(done(t("toast.copied")), failed) }] : []),
+    ...(real ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void writeText(shownPath(f.path, machines).real).then(done(t("toast.copied")), failed) }] : []),
     // Pinned: above the sessions at its group's root (reorder.ts).
     ...(real ? [f.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: () => pin(f.path, false) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: () => pin(f.path, true) }] : []),
   ];
-  const anchor = usePointAnchor(at);
   return (
     <>
       <Row
@@ -2690,29 +2740,35 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
         dim={dim}
         extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
       />
-      <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems items={items} tags={tags} />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      <RowMenu at={at} close={() => setAt(null)}>
+        <MenuItems items={items} tags={tags} />
+      </RowMenu>
     </>
+  );
+}
+
+/** A row's menu where the row was pressed (useMenuAt): made as it is first opened, not with every row
+ *  that has one, each drawn again with its group. */
+function RowMenu({ at, close, children }: { at: { x: number; y: number } | null; close: () => void; children: ReactNode }) {
+  const anchor = usePointAnchor(at);
+  return useEver(at !== null) && (
+    <Menu.Root open={at !== null} onOpenChange={(o) => !o && close()}>
+      <MenuPortal>
+        <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+          {children}
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
   );
 }
 
 function SessionMenu({ s, at, close, rename, onPick, viewPick }: { s: Session; at: { x: number; y: number } | null; close: () => void; rename: () => void; onPick?: () => void; viewPick?: SidebarMode }) {
   const full = useHostAccess();
   const items = sessionActions(s, rename, full, onPick);
-  const anchor = usePointAnchor(at);
   return (
-    <Menu.Root open={at !== null} onOpenChange={(o) => !o && close()}>
-      <MenuPortal>
-        <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-          <MenuItems items={items} foot={viewPick ? <ViewPick mode={viewPick} hasAbove={items.length > 0} index={items.length} /> : undefined} tags={sessionTags(s, full)} />
-        </Menu.Positioner>
-      </MenuPortal>
-    </Menu.Root>
+    <RowMenu at={at} close={close}>
+      <MenuItems items={items} foot={viewPick ? <ViewPick mode={viewPick} hasAbove={items.length > 0} index={items.length} /> : undefined} tags={sessionTags(s, full)} />
+    </RowMenu>
   );
 }
 
@@ -2783,7 +2839,7 @@ export function MenuItems({ lead = [], items, tags, children, foot, label, final
 }
 
 /** The list empty: offline notice when disconnected before the list loads, or direct actions to
- *  create a group or channel once loaded (reusing PlusKey's GroupEdit and NewChannelPick). */
+ *  create a group or channel once loaded (reusing PlusKey's GroupEdit and NewChannelPop). */
 function Empty({ tree }: { tree: Tree }) {
   const listed = useList() !== undefined;
   const down = useLink().live === false;
@@ -2850,9 +2906,7 @@ function Empty({ tree }: { tree: Tree }) {
       )}
       {pickable.count > 0 && (
         <Popover.Root open={pickingChannel} onOpenChange={setPickingChannel}>
-          <PopSurface anchor={chanKey.current} side="bottom" align="start" className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <NewChannelPick groups={pickable} done={() => setPickingChannel(false)} />
-          </PopSurface>
+          <NewChannelPop anchor={chanKey.current} side="bottom" align="start" groups={pickable} done={() => setPickingChannel(false)} />
         </Popover.Root>
       )}
     </div>

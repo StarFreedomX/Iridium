@@ -167,3 +167,41 @@ func TestMediaPreviewCompressionAndVideoThumb(t *testing.T) {
 		t.Fatalf("expected strong audio compression (<25%% of %d), got %d bytes", ast.Size(), wa.Body.Len())
 	}
 }
+
+// The page reads an Office file as JSON wherever it is served from; a download is the file itself.
+func TestServeDocument(t *testing.T) {
+	t.Parallel()
+	const path = "../office/testdata/t.docx"
+	s := New(Options{State: t.TempDir()})
+	get := func(q string, serve func(http.ResponseWriter, *http.Request)) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		serve(w, httptest.NewRequest(http.MethodGet, "/f"+q, nil))
+		return w
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, serve := range map[string]func(http.ResponseWriter, *http.Request){
+		"here": func(w http.ResponseWriter, r *http.Request) { s.ServeFile(w, r, path) },
+		"browser": func(w http.ResponseWriter, r *http.Request) {
+			ServePathContent(w, r, "t.docx", time.Now(), bytes.NewReader(b))
+		},
+		"given": func(w http.ResponseWriter, r *http.Request) {
+			ServeGiven(w, r, "t.docx", time.Now(), bytes.NewReader(b))
+		},
+	} {
+		if w := get("?preview=document", serve); w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), `{"kind":"text"`) {
+			t.Errorf("%s: %d %.80s", name, w.Code, w.Body)
+		}
+		if w := get("?preview=document&download", serve); !bytes.Equal(w.Body.Bytes(), b) {
+			t.Errorf("%s: a download is not the file", name)
+		}
+	}
+	w := get("?preview=document", func(w http.ResponseWriter, r *http.Request) {
+		ServeGiven(w, r, "t.docx", time.Now(), strings.NewReader("no zip"))
+	})
+	if w.Code != http.StatusUnsupportedMediaType || !strings.Contains(w.Body.String(), `"not_document"`) {
+		t.Errorf("not one: %d %s", w.Code, w.Body)
+	}
+}

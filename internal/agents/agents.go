@@ -91,6 +91,10 @@ type Info struct {
 	// (Codex's <home>/visualizations/<date>/<its thread>/<name>.html, named in a reply by a
 	// marker: files.VisualizationText); nil: it makes none.
 	Visualizations func(env []string) string
+	// EmbedDir is where an agent writes its own session's artifacts/scratch inside its denied home
+	// (Antigravity's ~/.gemini/antigravity-cli/brain/<conversation-id>/): reply embeds may snapshot
+	// regular, non-dot files under <root>/<own-session-id>/ without opening the agent's home.
+	EmbedDir func(env []string) string
 }
 
 var all = []Info{
@@ -101,7 +105,7 @@ var all = []Info{
 		Caps: agent.Caps{
 			MidTurnInput: true,
 			Modes:        []string{"manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"},
-			DefaultMode:  "auto", ModeSwitch: "now", ContextBreakdown: true, Quota: true,
+			DefaultMode:  "auto", ModeSwitch: "now", ContextBreakdown: true, Quota: true, Totals: true,
 			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 			Effort:  true, Ultracode: true, Applied: true, StopTask: true,
 		},
@@ -191,7 +195,8 @@ var all = []Info{
 		Find:      ownRecord,
 		Format:    transcript.Own, OpenSubagent: agy.Subagent,
 		HomeDir: ".gemini", SessionEnv: []string{"ANTIGRAVITY_CONVERSATION_ID"},
-		Proc: Proc{Programs: []string{"agy"}, Open: agyOpen, Flags: []string{"--conversation"}},
+		Proc:     Proc{Programs: []string{"agy"}, Open: agyOpen, Flags: []string{"--conversation"}},
+		EmbedDir: agyBrainDir,
 	},
 	{
 		Agent: api.AgentOpenCode, Name: "OpenCode", ProbeModels: true, DirectQuota: agy.OpenCodeQuota,
@@ -364,4 +369,17 @@ func ModelName(st api.SessionState) string {
 		return harness
 	}
 	return "Agent"
+}
+
+func agyBrainDir(env []string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok && v != "" {
+			return filepath.Join(v, ".gemini", "antigravity-cli", "brain")
+		}
+	}
+	h, err := os.UserHomeDir()
+	if err != nil || h == "" {
+		return ""
+	}
+	return filepath.Join(h, ".gemini", "antigravity-cli", "brain")
 }

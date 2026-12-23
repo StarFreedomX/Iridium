@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,6 +39,7 @@ type sideState struct {
 	// failed: when a face's fetch last failed: asked again after faceRetry, not at every side.
 	failed  map[string]time.Time
 	cookies map[string]*http.Cookie // native renewals, scoped to one server
+	binds   map[string][]api.Bind   // each Iridium's bound accounts, as its page has them
 	denied  map[string]bool         // wait for a fresh login before using a rejected key
 }
 
@@ -54,6 +56,7 @@ func (s *sideState) init() {
 		s.failed = map[string]time.Time{}
 		s.cookies = make(map[string]*http.Cookie)
 		s.denied = make(map[string]bool)
+		s.binds = map[string][]api.Bind{}
 	}
 }
 
@@ -86,6 +89,7 @@ func (u *ui) sideSync() {
 			delete(u.side.sides, addr)
 			delete(u.side.cookies, addr)
 			delete(u.side.denied, addr)
+			delete(u.side.binds, addr)
 			removed = append(removed, addr)
 		}
 	}
@@ -102,11 +106,11 @@ func (u *ui) sideSync() {
 	}
 	for _, addr := range removed {
 		invalidatePageCookies(addr)
-		u.mentions.forget(addr)
-		u.dropNotices(addr, true)
+		u.notices.forget(addr)
 	}
 	u.hubRefresh()
 	u.todoTell()
+	go u.keepUp()
 }
 
 // sideRestart opens address's stream again at once (its cookies changed: it read as another).
@@ -121,7 +125,6 @@ func (u *ui) sideRestart(address string) {
 		delete(u.side.runs, address)
 	}
 	u.side.Unlock()
-	u.dropNotices(address, false)
 	u.sideSync()
 }
 
@@ -146,7 +149,6 @@ func (u *ui) sideRun(ctx context.Context, address string) {
 			u.side.sides[address] = at
 		}
 		u.side.Unlock()
-		u.dropNotices(address, false)
 		u.hubRefresh()
 		if changed {
 			u.railRefresh()
@@ -179,7 +181,7 @@ var pageCookieCache = struct {
 	list    func(mygo.CookieFilter) ([]mygo.Cookie, error)
 	now     func() time.Time
 }{
-	list: func(f mygo.CookieFilter) ([]mygo.Cookie, error) { return mygo.Cookies.List(f) },
+	list: listCookies,
 	now:  time.Now,
 }
 
@@ -289,7 +291,7 @@ func (u *ui) renewSideCookie(ctx context.Context, address string) bool {
 			return false
 		}
 		header, err = postJSON(ctx, trayClient, origin, origin+"/_ir/api/device/renew", map[string]string{"device": id, "nonce": challenge.Nonce, "signature": sig}, &result)
-		if err != statusError(http.StatusForbidden) {
+		if !errors.Is(err, statusError(http.StatusForbidden)) {
 			break
 		}
 	}
@@ -298,7 +300,7 @@ func (u *ui) renewSideCookie(ctx context.Context, address string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if err == statusError(http.StatusBadRequest) || err == statusError(http.StatusUnauthorized) || err == statusError(http.StatusForbidden) {
+	if errors.Is(err, statusError(http.StatusBadRequest)) || errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
 		u.side.denied[address] = true
 	}
 	if err != nil || !result.OK {
@@ -350,10 +352,13 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		defer cancel()
 		return ws.Write(wctx, websocket.MessageText, b)
 	}
-	if err := send(satori.OpIdentify, satori.Identify{Watch: []string{"side"}}); err != nil {
+	if err := send(satori.OpIdentify, satori.Identify{Watch: []string{"side", "binds"}}); err != nil {
 		return err
 	}
 	go u.syncFacesSoon() // up: its face too (one added, or changed there while it was down)
+	if u.upd != nil {
+		go u.upd.serverBack()
+	}
 	go func() {
 		t := time.NewTicker(25 * time.Second)
 		defer t.Stop()
@@ -387,13 +392,27 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 			continue
 		}
 		var st struct {
-			Key   string   `json:"key"`
-			Value api.Side `json:"value"`
+			Key   string          `json:"key"`
+			Value json.RawMessage `json:"value"`
 		}
-		if json.Unmarshal(sig.Body.Data, &st) != nil || st.Key != "side" {
+		if json.Unmarshal(sig.Body.Data, &st) != nil {
 			continue
 		}
-		appLog()("side %s: %d favs, %d needs, %d done, %d running", address, len(st.Value.Favs), len(st.Value.Needs), len(st.Value.Done), len(st.Value.Running))
+		if st.Key == "binds" {
+			var v api.Binds
+			if json.Unmarshal(st.Value, &v) == nil {
+				u.side.Lock()
+				u.side.init()
+				u.side.binds[address] = v.Binds
+				u.side.Unlock()
+			}
+			continue
+		}
+		var side api.Side
+		if st.Key != "side" || json.Unmarshal(st.Value, &side) != nil {
+			continue
+		}
+		appLog()("side %s: %d favs, %d needs, %d done, %d running", address, len(side.Favs), len(side.Needs), len(side.Done), len(side.Running))
 		u.side.Lock()
 		u.side.init()
 		if ctx.Err() != nil {
@@ -401,13 +420,13 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 			return ctx.Err()
 		}
 		connected := !u.side.sides[address].Up
-		u.side.sides[address] = sideAt{Side: st.Value, Up: true}
+		u.side.sides[address] = sideAt{Side: side, Up: true}
 		u.side.Unlock()
 		if connected {
 			go u.wakePanes(address)
 		}
-		u.sideFaces(address, st.Value)
-		u.sideAlerts(address, st.Value)
+		u.sideFaces(address, side)
+		u.sideAlerts(address)
 		u.hubRefresh()
 		u.todoTell()
 		u.railRefresh()
@@ -453,7 +472,7 @@ func (u *ui) sideFaces(address string, s api.Side) {
 	go func() {
 		ck := u.cookies(address)
 		for _, x := range todo {
-			data := fetchFace(x, ck)
+			data := fetchFace(faceClient, x, ck)
 			u.side.Lock()
 			if data != "" {
 				u.side.faces[x] = data
@@ -463,12 +482,6 @@ func (u *ui) sideFaces(address string, s api.Side) {
 			}
 			delete(u.side.asked, x)
 			u.side.Unlock()
-			if card, n := u.approving.front(); n > 0 && data != "" && card.key.server == address {
-				path := strings.TrimPrefix(x, address)
-				if card.Row.Face == path || slices.Contains(card.Row.Faces, path) {
-					mygo.RunOnMain(u.refreshApprovalWindow)
-				}
-			}
 		}
 		u.hubRefresh()
 	}()
@@ -480,7 +493,7 @@ var faceClient = &http.Client{Timeout: 15 * time.Second}
 const faceRetry = time.Minute
 
 // fetchFace is the face at raw, small, as a data: URL; "" none.
-func fetchFace(raw, cookie string) string {
+func fetchFace(hc *http.Client, raw, cookie string) string {
 	req, err := http.NewRequest(http.MethodGet, raw, nil)
 	if err != nil {
 		return ""
@@ -488,7 +501,7 @@ func fetchFace(raw, cookie string) string {
 	if cookie != "" {
 		req.Header.Set("Cookie", cookie)
 	}
-	res, err := faceClient.Do(req)
+	res, err := hc.Do(req)
 	if err != nil {
 		return ""
 	}

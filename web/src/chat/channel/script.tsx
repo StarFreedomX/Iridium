@@ -4,6 +4,7 @@
 // 停用/启用, 编辑, 删除 asked again in place; what a run gave; its latest runs, sliding open); the
 // editor (名称, 介绍, 头像, 命令, 触发), a new one from a template first (唤醒词, 定时提醒, 空白).
 // Opened from a script's face beside what it said, and from the members' list (top.tsx).
+import { faultOf } from "../../faults";
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -16,7 +17,7 @@ import { t, useLang } from "../../i18n";
 import { Segmented } from "../../me";
 import { openChat } from "../../route";
 import { useHostAccess } from "../../data";
-import { useCarried, useList } from "../../store";
+import { rowIn, useCarried, useList } from "../../store";
 import { Marked, TagDots } from "../../colors";
 import { errText, toast } from "../../toast";
 import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, TerminalIcon, useMinute, usePointAnchor } from "../../ui";
@@ -165,7 +166,7 @@ function ScriptPages({ channel, start, done }: { channel: string; start: ScriptP
 /** A refusal of the server's in the page's words. */
 function why(e: unknown): string {
   if (e instanceof ApiError) {
-    const k = scriptRefusal(e.status, e.message);
+    const k = scriptRefusal(faultOf(e), e.message);
     if (k) return t(`script.why.${k}` as Parameters<typeof t>[0]);
   }
   return errText(e);
@@ -288,7 +289,7 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
   const list = useList();
   const members = useMembers(channel);
   const by = x.changed;
-  const row = by.session ? list?.find((s) => s.id === by.session) : undefined;
+  const row = by.session ? rowIn(list, by.session) : undefined;
   const kind = (row?.agent ?? members?.members.find((m) => m.session === by.session)?.agent ?? "") as Agent;
   const face = by.session ? (
     <span className="grid size-5 shrink-0 place-items-center rounded-face g-disc">

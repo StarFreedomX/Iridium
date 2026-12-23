@@ -1,6 +1,7 @@
 package server
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -112,10 +113,18 @@ func TestPrivateLinkPair(t *testing.T) {
 			}
 			for {
 				l, ok := b.s.links.ByApp(a.s.self)
+				// The Link is there before what is written after it: its request, or its Member.
+				if ok && pending {
+					ok = len(b.s.asks.pending().Pending) > 0
+				} else if ok && tc.back && tc.given {
+					ret, err := b.s.st.AccessList("link:" + l.ID)
+					_, had := ret.Users[a.s.personID(source)]
+					ok = err == nil && had
+				}
 				if ok {
 					fwd, err := a.s.st.AccessList("link:" + made.ID)
 					got, had := fwd.Users[b.s.personID(receiver)]
-					if err != nil || had != tc.give || len(fwd.Users) > 1 || tc.give && (!got.All || !got.Admin || !got.Bash) {
+					if err != nil || had != tc.give || len(fwd.Users) > 1 || tc.give && (got.All || len(got.Guilds) > 0 || len(got.Harness) > 0 || !got.Admin || !got.Bash) {
 						t.Fatalf("confirmer's access, Member given %v: %+v err=%v", tc.give, fwd, err)
 					}
 					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
@@ -153,7 +162,7 @@ func TestPrivateLinkPair(t *testing.T) {
 						}
 						ret, err := b.s.st.AccessList("link:" + l.ID)
 						rg, had := ret.Users[a.s.personID(source)]
-						if err != nil || had != tc.given || tc.given && (!rg.All || !rg.Admin || !rg.Bash) {
+						if err != nil || had != tc.given || tc.given && (rg.All || len(rg.Guilds) > 0 || len(rg.Harness) > 0 || !rg.Admin || !rg.Bash) {
 							t.Fatalf("initiator's access, Member given %v: %+v err=%v", tc.given, ret, err)
 						}
 					}
@@ -377,14 +386,25 @@ func TestReturnLinkKeepsAccess(t *testing.T) {
 			}
 		}
 	}
-	first := back(true)
+	first, who := back(true), a.s.personID(source)
+	// What its card gave since is kept by Member given again.
+	group, err := b.s.st.AddWorkspace("own", b.work+"/own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.s.st.ChangeAccess("link:"+first, who, "", &store.Access{Admin: true, Bash: true, Guilds: []int64{group}, Harness: []string{"claude"}}); err != nil {
+		t.Fatal(err)
+	}
+	if again := back(true); again != first {
+		t.Fatalf("link %s then %s", first, again)
+	}
 	a.s.linkOrigin = strings.Replace(a.base, "127.0.0.1", "localhost", 1)
 	if a.s.linkOrigin == a.base {
 		t.Fatal("no other address")
 	}
 	second := back(false)
 	m, err := b.s.st.AccessList("link:" + second)
-	if second != first || err != nil || !m.Users[a.s.personID(source)].Admin {
+	if second != first || err != nil || !m.Users[who].Admin || m.Users[who].All || !slices.Equal(m.Users[who].Guilds, []int64{group}) || !slices.Equal(m.Users[who].Harness, []string{"claude"}) {
 		t.Fatalf("link %s then %s, roster %+v %v", first, second, m, err)
 	}
 	if n := len(b.s.links.List()); n != 1 {

@@ -43,8 +43,8 @@ func (m *Machine) InputCU(ctx context.Context, req api.CUInput) (api.CUInputResu
 	return out, nil
 }
 
-// StreamCU subscribes to a dirty-tile live preview stream on an executor advertising wire.CapCU.
-func (m *Machine) StreamCU(ctx context.Context, windowID, displayID uint32, tier string, writePacket func([]byte) error) error {
+// StreamCU subscribes, for by, to a dirty-tile live preview stream on an executor advertising wire.CapCU.
+func (m *Machine) StreamCU(ctx context.Context, windowID, displayID uint32, tier string, by *api.CUBy, writePacket func([]byte) error) error {
 	if !m.Has(wire.CapCU) {
 		return &wire.Error{Code: wire.CodeUnsupported, Message: "computer does not have Computer Use enabled"}
 	}
@@ -78,6 +78,7 @@ func (m *Machine) StreamCU(ctx context.Context, windowID, displayID uint32, tier
 		WindowID:  windowID,
 		DisplayID: displayID,
 		Tier:      tier,
+		By:        by,
 	}, nil); err != nil {
 		return err
 	}

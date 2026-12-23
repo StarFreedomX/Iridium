@@ -1,31 +1,31 @@
 // A login's devices (设备登录), on its identity page (manage.tsx LoginDetail): docs/web.md "设备".
 // Each device a row as the sidebar's: what it is (with an App mark for the desktop app), how it
 // came, when, where, and days remaining; 续签 (admin) resets expiry directly to 180 days; 锁定
-// ends it at once. 签发链接 logs in one more: the login itself (a guest too), or one not a guest
-// for another.
-import { useQueryClient } from "@tanstack/react-query";
+// ends it at once. A link that logs in one more is the Master's to issue, on the person's card
+// (members.tsx).
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, Link2, RotateCw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { DeviceLogin, Login } from "./api/types.gen";
 import { clock, DEVICE_MARKS, revoke } from "./apps";
 import { manages, useMe } from "./data";
 import { t, useLang } from "./i18n";
-import { showSecret, useSecret } from "./secrets";
 import { errText, toast } from "./toast";
-import { ago, cn, CopyKey, IconKey, IrMark, SureKey } from "./ui";
-import { AddItemRow, Disc, ItemRow } from "./itemrow";
+import { ago, cn, IconKey, IrMark, SureKey } from "./ui";
+import { Disc, ItemRow } from "./itemrow";
 
 /** A login's devices, asked for ahead by whatever shows their count (its identity page). */
-export const devicesQ = (id: string) => ({ queryKey: ["devices", id], queryFn: () => api.devices(id) });
+export const devicesQ = (id: string) => ({ queryKey: ["devices", id], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).devices(id) });
 
 const day = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-const region = (code: string, lang: string) => {
+export const region = (code: string, lang: string) => {
   try {
     return new Intl.DisplayNames([lang === "zh" ? "zh-CN" : "en"], { type: "region" }).of(code) ?? code;
   } catch {
@@ -60,7 +60,7 @@ export function DevicesCount({ login }: { login: Login }) {
   return <>{t("devices.count", { n })}</>;
 }
 
-/** Its devices, newest first; the links issued for it not used yet; 签发链接 (mayIssue). */
+/** Its devices, newest first; the links issued for it not used yet. */
 export function DevicesFold({ login }: { login: Login }) {
   useLang();
   const me = useMe().data;
@@ -69,19 +69,6 @@ export function DevicesFold({ login }: { login: Login }) {
   const q = useQuery(devicesQ(login.id));
   const changed = useChanged(login.id);
   const qc = useQueryClient();
-  const at = `devices:${login.id}`;
-  const issues = mayIssue(login.id === me?.login, full, q.data?.devices);
-  // The link just issued, kept in this page alone (the server keeps none): its row's copy key.
-  const secret = useSecret();
-  const just = secret && "invite" in secret && secret.at === at ? secret.invite : null;
-  const issue = async () => {
-    try {
-      showSecret({ invite: await api.issue(login.id), passkey: true, at });
-      changed();
-    } catch (e) {
-      toast(t("devices.issue"), { error: true, description: errText(e) });
-    }
-  };
   return (
     <div className="flex flex-col">
       {q.isError && <p className="m-0 text-sm text-ink-3">{errText(q.error)}</p>}
@@ -94,34 +81,19 @@ export function DevicesFold({ login }: { login: Login }) {
           name={<span className="truncate text-ink-2">{t("devices.waiting")}</span>}
           line={t("term.until", { time: clock(l.expiresAt) })}
           end={
-            // An issued link is a row of the list, its copy key at the right while this page has
-            // it, not a card over the list (kumo, 2026-12-02).
-            <span className="flex items-center gap-0.5">
-              {just?.id === l.id && <CopyKey text={just.url} />}
-              <SureKey label={t("term.revoke")} sure={t("term.revokeSure")} run={() => void revoke(qc, l.id, "").then(changed)}>
-                <Trash2 size={14} />
-              </SureKey>
-            </span>
+            <SureKey label={t("term.revoke")} sure={t("term.revokeSure")} run={() => void revoke(qc, l.id, "").then(changed)}>
+              <Trash2 size={14} />
+            </SureKey>
           }
         />
       ))}
-      {/* No 添加设备 here (kumo, 2026-12-07): a new device comes in by a link issued here or a
-          passkey; one that shows a code says where to type it (/_ir/app). */}
-      {issues && <AddItemRow id={`issue:${login.id}`} label={t("devices.issue")} onClick={() => void issue()} />}
+      {/* No 添加设备 here (kumo, 2026-12-07): one that shows a code says where to type it (/_ir/app). */}
     </div>
   );
 }
 
-/** 签发链接 is offered: for its own login (a guest too; kumo, 2026-12-07) from this device when it
- *  may let others in (not one let in by 添加设备 or the terminal, nor the app's from before: the
- *  server says added_device); for another login, to one that manages. */
-export function mayIssue(mine: boolean, full: boolean, devices?: DeviceLogin[]) {
-  if (!mine) return full;
-  const cur = devices?.find((d) => d.current);
-  return !!cur && cur.via !== "device" && cur.via !== "cli" && !(!cur.via && cur.app);
-}
-
 function DeviceRow({ login, d, canRenew, changed }: { login: string; d: DeviceLogin; canRenew: boolean; changed: () => void }) {
+  const api = useApi();
   const lang = useLang();
   const [renewing, setRenewing] = useState(false);
   const Mark = DEVICE_MARKS[d.device ?? "computer"] ?? DEVICE_MARKS.computer;

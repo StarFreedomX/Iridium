@@ -114,7 +114,7 @@ func TestUpgradeUsageMachine(t *testing.T) {
 	if err := s.st.AddUsage(store.Usage{Terminal: "x", Session: "far", Machine: "m1", Agent: "claude", Model: "m", Input: 7}); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.StateDir, "iridium.db"))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.StateDir, "iridium.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -717,7 +717,7 @@ func TestUpgradeHeldSessions(t *testing.T) {
 func TestUpgradeDropMemories(t *testing.T) {
 	t.Parallel()
 	s, cfg, _ := setup(t)
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.StateDir, "iridium.db"))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(cfg.StateDir, "iridium.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		t.Fatal(err)
 	}

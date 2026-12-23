@@ -66,6 +66,59 @@ func TestMergeQuotaWhole(t *testing.T) {
 	}
 }
 
+// Anthropic cleared the use in the middle of its span, the reset time unchanged (2026-12-23):
+// partial reads go by their age, not by which is higher.
+func TestMergeQuotaCleared(t *testing.T) {
+	week := ms(t0.Add(27 * time.Hour))
+	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
+	var kept *api.AgentQuota
+	read := func(m int, percent float64, of int64, partial bool) api.QuotaWindow {
+		t.Helper()
+		ws := []api.QuotaWindow{{Group: "weekly", Percent: percent, ResetsAt: week, At: of}}
+		if !partial {
+			ws = append(ws, api.QuotaWindow{Group: "weekly", Model: "Fable", ResetsAt: week})
+		}
+		q, _ := MergeQuota(kept, api.AgentQuota{PlanType: "max", Windows: ws}, partial, at(m))
+		kept = &q
+		if len(q.Windows) != 2 {
+			t.Fatalf("windows: %+v", q.Windows)
+		}
+		return q.Windows[0]
+	}
+	read(0, 99, 0, false)
+	// The headers' 98 is the list's 99, rounded the other way.
+	if w := read(1, 98, ms(at(1)), true); w.Percent != 99 || w.Cached || w.At != ms(at(1)) {
+		t.Errorf("rounded: %+v", w)
+	}
+	// Cleared: a reply after it says 0.
+	if w := read(8, 0, ms(at(7)), true); w.Percent != 0 || w.Cached || w.At != ms(at(7)) {
+		t.Errorf("cleared: %+v", w)
+	}
+	// A process idle since before it, then one that has yet to reply: older, not taken.
+	if w := read(9, 98, ms(at(1)), true); w.Percent != 0 || !w.Cached || w.At != ms(at(7)) {
+		t.Errorf("an idle process's: %+v", w)
+	}
+	if w := read(10, 99, AgeUnknown, true); w.Percent != 0 || !w.Cached {
+		t.Errorf("a snapshot's: %+v", w)
+	}
+	if w := read(27, 1, 0, false); w.Percent != 1 || w.Cached || w.At != ms(at(27)) {
+		t.Errorf("whole: %+v", w)
+	}
+	if w := read(28, 98, ms(at(1)), true); w.Percent != 1 || !w.Cached || w.At != ms(at(27)) {
+		t.Errorf("an idle process's after the whole: %+v", w)
+	}
+
+	// Nothing kept: the snapshot is what there is, its age not told, until any other read.
+	q, _ := MergeQuota(nil, api.AgentQuota{PlanType: "max", Windows: []api.QuotaWindow{{Group: "weekly", Percent: 98, ResetsAt: week, At: AgeUnknown}}}, true, at(10))
+	if w := q.Windows[0]; w.Percent != 98 || w.At != 0 || w.Cached {
+		t.Errorf("first, a snapshot: %+v", w)
+	}
+	q, _ = MergeQuota(&q, api.AgentQuota{PlanType: "max", Windows: []api.QuotaWindow{{Group: "weekly", Percent: 0, ResetsAt: week, At: ms(at(7))}}}, true, at(11))
+	if w := q.Windows[0]; w.Percent != 0 || w.At != ms(at(7)) {
+		t.Errorf("a reply's over a snapshot: %+v", w)
+	}
+}
+
 // No plan told by either read: a window a read lacks is kept until its reset time or QuotaKeep
 // after it was read, whichever is first, then dropped.
 func TestMergeQuotaPlanUnknown(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 // A dense table can use up the entire budget on small numeric cells.
 // Treat repeated aligned text columns as one target per row. Framed controls
 // are handled separately.
-func compactRows(boxes []candidate) []candidate {
+func compactRows(boxes []candidate, m mask) []candidate {
 	var cells []candidate
 	out := boxes[:0]
 	for _, b := range boxes {
@@ -83,6 +83,14 @@ func compactRows(boxes []candidate) []candidate {
 		if !combine {
 			out = append(out, row...)
 			continue
+		}
+		// A checkbox at the head of a row is a target apart from the row.
+		if c := row[0]; m.checkbox(c.Rectangle) {
+			out = append(out, c)
+			if row = row[1:]; len(row) == 1 {
+				out = append(out, row[0])
+				continue
+			}
 		}
 		r := row[0].Rectangle
 		for _, c := range row[1:] {

@@ -45,7 +45,9 @@ func (h relayHost) HandoffNeed(ch, session string, seq int64, previous, need str
 		h.s.publishNeedNow()
 	}
 }
-func (h relayHost) GoesOn(session, ch string) { h.s.m.GoesOn(session, ch) }
+func (h relayHost) GoesOn(session, ch string) { h.s.goesOn(session, ch) }
+
+func (h relayHost) Embed(session, text string) string { return h.s.embedSaid(session, "", text) }
 
 // HasIR: session id's agent has an ir that reaches this Iridium: one hosted here, or one another
 // Iridium runs that sends its ir on here in the turns this one calls (sessions.TakesIr).
@@ -89,10 +91,11 @@ func (h relayHost) SaidOrigin(id string) (gate.Identity, bool) {
 	if o, ok := h.s.saidOrigin(id); ok {
 		return o, true
 	}
-	if o, ok := h.s.selfBegun(id); ok {
-		return o, true
+	o, ok := h.s.selfBegun(id)
+	if ok || o.Host() {
+		return o, true // no opener recorded: the host, as before openers were (kumo #80)
 	}
-	return h.s.noOne(), true
+	return h.s.noOne(), true // its opener's app is gone
 }
 func (h relayHost) OriginOfInput(id, input, turn string) (gate.Identity, bool) {
 	if turn != "" {

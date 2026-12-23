@@ -144,6 +144,9 @@ func (r *Relay) handle(n session.Notice) {
 	held := r.held[n.Session]
 	origin := r.origin[n.Session]
 	r.mu.Unlock()
+	if n.Kind == session.NoticeMessage || n.Kind == session.NoticeTurnEnd {
+		n.Text = r.host.Embed(n.Session, n.Text)
+	}
 	switch n.Kind {
 	case session.NoticeTurnStart:
 		r.mu.Lock()
@@ -186,6 +189,8 @@ func (r *Relay) handle(n session.Notice) {
 		r.written(n.Session, origin)
 	case session.NoticeThinking:
 		r.thinking(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, origin)
+	case noticeSaid:
+		r.stillAt(n.Session, origin)
 	case noticeThought:
 		r.thought(n.Session, origin)
 	case session.NoticeMessage:
@@ -203,7 +208,7 @@ func (r *Relay) handle(n session.Notice) {
 			// Words its agent never told whole (their message lost on the way) are as written
 			// once it calls a tool: said, never left being written over the work that follows.
 			if st.seq != 0 {
-				draft := st.text.String()
+				draft := r.host.Embed(n.Session, st.text.String())
 				r.say(n.Session, st, draft, origin)
 				st.toolDraft = st.last == draft
 			}
@@ -251,7 +256,7 @@ func (r *Relay) handle(n session.Notice) {
 	case session.NoticeQuota:
 		r.home(n.Session).quota(n)
 	case session.NoticeAskDone:
-		r.out.AskOver(n.Session, n.RequestID, r.askChannels(n.Session))
+		r.out.AskOver(n.Session, n.RequestID)
 	case session.NoticeError:
 		// Told where its asks are (kumo, 2026-11-15): each channel it is in, so those who called
 		// it see why it stopped.

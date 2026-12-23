@@ -2,6 +2,7 @@
 // here, typed by internal/api's generated types.
 import { QueryClient } from "@tanstack/react-query";
 import { blockOf, type SatoriMessage } from "../satori";
+import { atURL } from "../at";
 import { knowApps, ownNode, placeArg, placePath } from "../places";
 import type {
   CUHostInfo,
@@ -49,6 +50,7 @@ import type {
   NamePoolRemove,
   NamePoolRemoveResult,
   FolderReply,
+  Guilds,
   Folders,
   Invite,
   Me,
@@ -106,11 +108,12 @@ import type {
 } from "./types.gen";
 import type { BindPasskey, Device, DeviceRenewed, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
 import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
-import type { Bind, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
+import type { Bind, BindGitHub, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
+import type { PackImport, PackList } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
 import type { NewScript, Script, ScriptPatch, ScriptRun } from "./types.gen";
 import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubList, GitHubPull, SetGitHub } from "./types.gen";
@@ -128,7 +131,7 @@ export type WaitNote = { text: string; targets?: WaitWho[]; working?: boolean };
 /** Quick-action button attached below an agent's reply (<button type="send|secret">). */
 export type ReplyButton = { type: "send" | "secret" | string; label: string; text?: string; name?: string; note?: string };
 /** A message of a channel's log (Satori's message.list): id its number there. */
-export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number; wait?: WaitNote; buttons?: ReplyButton[] } };
+export type ChannelMessage = { id: string; content: string; created_at?: number; user?: SatoriUser; member?: { nick?: string }; _data?: { kind?: string; ask?: unknown; card?: string; event?: unknown; session?: string; block?: string; from?: number; to?: number; input?: string; device?: Device; script?: string; reactions?: ReactionSum[]; writing?: boolean; far?: boolean; for?: string; answer?: AskAnswer; asked?: Asked; edited?: number; quote?: number; choice?: number; wait?: WaitNote; buttons?: ReplyButton[] } };
 /** How an ask was answered (channel.Answer): who, the option's id, what was chosen in words. */
 export type AskAnswer = { by?: string; name?: string; option?: string; label?: string; at: number };
 /** What an ask asked, kept past its close (channel.Asked). */
@@ -149,7 +152,36 @@ export type GateSession = { authenticated: boolean; name?: string; local?: boole
 export type Profile = { id: string; name: string; kind: string; avatar?: string };
 
 /** The answers shown. A failed one is not retried: the next state or the clock asks again. */
-export const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000, refetchOnWindowFocus: false } } });
+const QUERIES = { retry: false, staleTime: 5_000, refetchOnWindowFocus: false } as const;
+export const queryClient = new QueryClient({ defaultOptions: { queries: QUERIES } });
+
+// A linked Iridium's answers (docs/link.md "管对方的设置") are a client of their own, by its node ID:
+// no answer of one is ever read as another's. What a query asks, it asks of its client's server
+// (apiOf(client)).
+/** A query's first copy is this Iridium's, as this device kept it (data.ts keptQuery): a linked
+ *  one's starts from none of it (what is kept of that one is put in by server.tsx). */
+class FarClient extends QueryClient {
+  constructor() {
+    super({ defaultOptions: { queries: { ...QUERIES, gcTime: Infinity } } });
+  }
+  override defaultQueryOptions = ((o: Parameters<QueryClient["defaultQueryOptions"]>[0]) => {
+    const { initialData: _d, initialDataUpdatedAt: _u, ...rest } = super.defaultQueryOptions(o);
+    return rest;
+  }) as QueryClient["defaultQueryOptions"];
+}
+const clients = new Map<string, QueryClient>([["", queryClient]]);
+const servers = new WeakMap<QueryClient, string>([[queryClient, ""]]);
+/** The answers of server node ("" this one). */
+export function clientAt(node: string): QueryClient {
+  let c = clients.get(node);
+  if (!c) {
+    clients.set(node, (c = new FarClient()));
+    servers.set(c, node);
+  }
+  return c;
+}
+/** Whose answers client has: a linked Iridium's node ID, "" this one. */
+export const serverOf = (client?: QueryClient) => (client && servers.get(client)) || "";
 
 /** How many writes are out, as a send with files going up a slow link: what loading the page again
  *  would cut off (src/upgrade.ts). */
@@ -172,7 +204,8 @@ let toLogin = false;
 function login() {
   if (toLogin) return;
   toLogin = true;
-  const next = `/_ir/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`;
+  const at = location;
+  const next = `/_ir/login?next=${encodeURIComponent(at.pathname + at.search + at.hash)}`;
   // What this device kept of the login is let go first (device/forget.ts).
   void import("../device/forget").then((m) => m.forget()).finally(() => location.assign(next));
 }
@@ -200,10 +233,10 @@ export function knowMe(me: Pick<Me, "id" | "app" | "login">) {
 export const currentMemberID = () => meMemberID;
 
 /** Invitations use a real channel for authorization. Only the catalog cache
- *  is shared between channels of the same node and login. */
+ *  is shared between channels of the same node and login: this Iridium's, one ("") for them all. */
 export function catalogScope(channel?: string) {
   const node = farNode(channel);
-  return node ? `via:${node}:${meMemberID}` : channel ?? "";
+  return node ? `via:${node}:${meMemberID}` : "";
 }
 export const speaker = () => ({ ...who });
 
@@ -300,8 +333,6 @@ const namesPath = (node?: string, suffix = "") => `/v1/internal/utils/names${suf
 export const escapeSatori = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 let whoAsked: Promise<void> | undefined;
-/** Where a login of this Iridium's people is: its app is this node (Me.node; docs/node.md "身份"). */
-const personAt = (login: string) => `/v1/internal/apps/${enc(selfNode())}/logins/${enc(login)}`;
 /** Satori's standard methods need the login: from /me, once. */
 function whoKnown(): Promise<void> {
   if (who.platform) return Promise.resolve();
@@ -399,7 +430,38 @@ async function knowOwnNode(): Promise<void> {
   if (!ownNode()) knowApps(await get<Apps>("/v1/internal/apps"));
 }
 
-export const api = {
+const later = new Map<string, ReturnType<typeof setTimeout>>();
+/** A change made at server node: no stream tells of a linked one's, so what is shown of it is asked
+ *  again (what differs alone is drawn again). */
+function changed<T>(node: string, v: T): T {
+  if (!node) return v;
+  clearTimeout(later.get(node));
+  later.set(node, setTimeout(() => void clientAt(node).invalidateQueries({ refetchType: "active" }), 150));
+  return v;
+}
+
+/** The routes above as asked of server node ("" this one). */
+const askOf = (node: string) => {
+  const url = (u: string) => atURL(u, node);
+  return {
+    request: (u: string, init?: RequestInit) => request(url(u), init),
+    get: <T>(u: string, init?: RequestInit) => get<T>(url(u), init),
+    write: async <T>(method: string, u: string, body?: unknown, init?: RequestInit) => changed(node, await write<T>(method, url(u), body, init)),
+    writeAgain: async <T>(method: string, u: string, body?: unknown) => changed(node, await writeAgain<T>(method, url(u), body)),
+    sat: <T>(method: string, body?: unknown, again?: boolean) => (url(`/v1/${method}`), sat<T>(method, body, again)),
+    /** Where a login of its people is: its app is that node (Me.node; docs/node.md "身份"). */
+    personAt: (login: string) => `/v1/internal/apps/${enc(node || selfNode())}/logins/${enc(login)}`,
+  };
+};
+
+/** What the page asks of server node: each route of it, by one name, whichever the server. */
+function makeApi(node: string) {
+  const { request, get, write, writeAgain, sat, personAt } = askOf(node);
+  const self = {
+  node,
+  /** A route with no name here (the storage's, the programs'), asked of it. */
+  get,
+  write,
   // --- served (docs/api.md) ---
   session: (id: string, init?: RequestInit) => get<SessionState>(S(id), init),
   /** record: true asks for the session's raw transcript alone (TranscriptView). */
@@ -516,6 +578,13 @@ export const api = {
   channelProfile: (id: string) => get<Card>(`/v1/internal/channels/${enc(id)}/profile`),
   patchChannel: (id: string, p: ChannelPatch) => write<Card>("PATCH", `/v1/internal/channels/${enc(id)}`, p),
   self: () => get<Self>("/v1/internal/self"),
+  // --- appearance packs (docs/packs.md); the packs and who has which on are the carried "packs" ---
+  packs: () => get<PackList>("/v1/internal/packs"),
+  importPack: (id: string, zip: Blob) => write<PackImport>("PUT", "/v1/internal/packs/" + enc(id), zip),
+  deletePack: (id: string) => write<{ ok: boolean }>("DELETE", "/v1/internal/packs/" + enc(id)),
+  showPacks: () => write<{ ok: boolean }>("POST", "/v1/internal/packs/folder"),
+  /** One's own packs, the topmost first. */
+  wearPacks: (packs: string[]) => write<object>("PATCH", "/v1/internal/self", { packs } satisfies ProfilePatch),
   /** The channels this login favoured, in its order; put: the whole list. */
   favorites: () => get<Favorites>("/v1/internal/favorites"),
   putFavorites: (channels: string[]) => write<Favorites>("PUT", "/v1/internal/favorites", { channels }),
@@ -557,7 +626,8 @@ export const api = {
   },
   /** A command (/compact) to one agent of channel ch, member its member ("<node>/agent:<session>"):
    *  "@nick /compact" said there, its alone (docs/channels.md "叫起谁"). */
-  command: (ch: string, member: string, command: string): Promise<SendReply> => api.send(ch, command, undefined, undefined, undefined, `<at id="${escapeSatori(member)}"/> ${escapeSatori(command)}`),
+  command: (ch: string, member: string, command: string, input?: string, choice?: number): Promise<SendReply> =>
+    self.send(ch, command, undefined, input, undefined, `<at id="${escapeSatori(member)}"/> ${escapeSatori(command)}`, undefined, choice),
   /** Takes back what was said in channel ch while it waits for its agents (Satori's message.delete):
    *  a message by its number (recalled for everyone), a command by the id its send gave. */
   takeBack: (ch: string, id: string) => sat<object>("message.delete", { channel_id: ch, message_id: id }),
@@ -568,14 +638,14 @@ export const api = {
    *  sendForm), in place of text escaped.
    *  members: agents brought into the channel before the words are said (docs/satori.md
    *  "_data.members"; the empty channel's cards, chat/channel/hand.tsx). */
-  send: async (id: string, text: string, attachments?: string[], input?: string, quote?: number, content?: string, members?: NewMember[]): Promise<SendReply> => {
+  send: async (id: string, text: string, attachments?: string[], input?: string, quote?: number, content?: string, members?: NewMember[], choice?: number): Promise<SendReply> => {
     // Satori's message.create (docs/satori.md), as every app sends; Iridium's _data says which uploads go
     // with it, and answers what the send did.
     await whoKnown();
     const body = {
       channel_id: id,
-      content: (quote ? `<quote id="${quote}"/>` : "") + (content ?? escapeSatori(text)),
-      _data: { ...(attachments?.length ? { attachments } : {}), ...(input ? { id: input } : {}), ...(members?.length ? { members: { agents: members } } : {}) },
+      content: (choice ? `<choice of="${choice}"/>` : quote ? `<quote id="${quote}"/>` : "") + (content ?? escapeSatori(text)),
+      _data: { ...(attachments?.length ? { attachments } : {}), ...(input ? { id: input } : {}), ...(choice ? { choice } : {}), ...(members?.length ? { members: { agents: members } } : {}) },
     };
     for (let tries = 1; ; tries++) {
       try {
@@ -629,8 +699,11 @@ export const api = {
   home: () => get<Home>(`/v1/internal/home?offset=${-new Date().getTimezoneOffset() * 60 || 0}`),
 
   // --- workspaces, folders, the session overlay ---
+  /** GET /v1/internal/guilds: the folder groups as the stream carries them. */
+  guilds: () => get<Guilds>("/v1/internal/guilds"),
   /** This Iridium's folder groups: Satori's guild.list, each guild's own in its _data (Loose has none). */
   workspaces: async (): Promise<Workspace[]> => {
+    if (node) return (await get<Guilds>("/v1/internal/guilds")).guilds;
     await whoKnown();
     const out: Workspace[] = [];
     let next: string | undefined;
@@ -697,7 +770,7 @@ export const api = {
     return { ...l, path: placePath(l.path) };
   },
   /** A file's content URL for the file browser; v (mtime-size) busts the browser cache on rewrite. */
-  browseFileURL: (path: string, machine: string, download = false, v?: string, preview?: "media") => {
+  browseFileURL: (path: string, machine: string, download = false, v?: string, preview?: "media" | "document") => {
     const q = new URLSearchParams({ path: placeArg(machine, path) });
     if (download) q.set("download", "1");
     else if (preview) q.set("preview", preview);
@@ -710,13 +783,14 @@ export const api = {
   // the picture the browser has of it (the user, 2026-11-09: a shot redone showed the old one).
   // id: the session or channel whose messages' files are read there (a node's channel,
   // <node>/<ID>, with a file ref <node>/<id>: the server reads it through the link).
-  fileURL: (id: string, ref: string, download = false, v?: number, preview?: "media") => {
+  fileURL: (id: string, ref: string, download = false, v?: number, preview?: "media" | "document") => {
     const q = [download ? "download" : preview ? `preview=${preview}` : "", v ? `v=${v}` : ""].filter(Boolean).join("&");
     return `${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
   },
   thumbURL: (id: string, ref: string, size = 1024, v?: number) => `${S(id)}/files/${enc(ref)}/thumb?size=${size}${v ? `&v=${v}` : ""}`,
-  /** Picture n of the tool result at (Result.images), as the model was given it. */
-  imageURL: (id: string, at: string, n: number) => `${S(id)}/image?at=${enc(at)}&n=${n}`,
+  /** Picture n of the tool result at (Result.images), as the model was given it; size: its longest
+   *  side at most so many px. */
+  imageURL: (id: string, at: string, n: number, size?: number) => `${S(id)}/image?at=${enc(at)}&n=${n}${size ? `&size=${size}` : ""}`,
   upload: (id: string, u: NewUpload) => write<Upload>("POST", `${S(id)}/uploads`, u),
   uploadAt: (up: string) => get<Upload>(`/v1/internal/uploads/${enc(up)}`),
   uploadChunk: (up: string, offset: number, chunk: Blob, signal?: AbortSignal) =>
@@ -771,7 +845,7 @@ export const api = {
   /** channel: another Iridium's channel ("<node>/<ch>"): that node's public apps & logins for its + panel. */
   apps: async (channel?: string) => {
     const a = await get<Apps>(`/v1/internal/apps${channel ? `?channel=${enc(channel)}` : ""}`);
-    if (!channel) knowApps(a);
+    if (!channel && !node) knowApps(a);
     return a;
   },
   /** A path at computer (its ID; none: the host) as an argument is written (places.ts placeArg),
@@ -782,6 +856,8 @@ export const api = {
   access: (machine: string) => get<MachineAccess>(`/v1/internal/machines/${enc(machine)}/access`),
   setAccess: (machine: string, who: string, grant: MachineGrant) =>
     write<MachineMember>("PUT", `/v1/internal/machines/${enc(machine)}/access/${enc(who)}`, grant),
+  /** DELETE /v1/internal/computers/nodes/{node}: the caller's computers take its word no more. */
+  dropComputerNode: (node: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/computers/nodes/${enc(node)}`),
   revokeAccess: (machine: string, who: string) =>
     write<{ ok: boolean }>("DELETE", `/v1/internal/machines/${enc(machine)}/access/${enc(who)}`),
   /** POST /v1/internal/binds: the caller asks there, a person of a linked node, to be it there
@@ -790,6 +866,8 @@ export const api = {
   /** DELETE /v1/internal/binds: the caller's pair with there unbound (or its ask taken back). */
   dropBind: (there: string) => write<unknown>("DELETE", `/v1/internal/binds?there=${enc(there)}`),
   /** PUT /v1/internal/binds/looks: whose name and face the caller's pair shows. */
+  /** The GitHub accounts of this login's pair with there, or of its ask. */
+  bindGitHubs: (there: string) => get<BindGitHub>(`/v1/internal/binds/github?there=${enc(there)}`),
   bindLooks: (looks: BindLooks) => write<Bind>("PUT", "/v1/internal/binds/looks", looks),
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),
@@ -839,28 +917,28 @@ export const api = {
   /** DELETE /v1/internal/local/login: this machine's own page logs out (its device's login removed). */
   localLogout: () => write<{ ok: boolean }>("DELETE", "/v1/internal/local/login"),
   /** A login of 网页's passkeys, one per device (docs/web.md "通行密钥"). */
-  passkeys: async (login: string) => get<Passkeys>(`${await personAt(login)}/passkeys`),
+  passkeys: async (login: string) => get<Passkeys>(`${personAt(login)}/passkeys`),
   /** One-time browser passkey enrollment link on the public origin (used from desktop WebView or local HTTP). */
-  passkeyLink: async (login: string) => write<{ url: string }>("POST", `${await personAt(login)}/passkeys/link`),
+  passkeyLink: async (login: string) => write<{ url: string }>("POST", `${personAt(login)}/passkeys/link`),
   /** Binding a passkey on this device: navigator.credentials.create's options, then its answer. */
-  passkeyOptions: async (login: string) => write<PasskeyCeremony>("POST", `${await personAt(login)}/passkeys/options`),
-  bindPasskey: async (login: string, b: BindPasskey) => write<{ ok: boolean }>("POST", `${await personAt(login)}/passkeys`, b),
+  passkeyOptions: async (login: string) => write<PasskeyCeremony>("POST", `${personAt(login)}/passkeys/options`),
+  bindPasskey: async (login: string, b: BindPasskey) => write<{ ok: boolean }>("POST", `${personAt(login)}/passkeys`, b),
   /** A login's devices' logins (设备登录) and the links issued for it. */
-  devices: async (login: string) => get<Devices>(`${await personAt(login)}/devices`),
+  devices: async (login: string) => get<Devices>(`${personAt(login)}/devices`),
   /** 锁定: that device's login ends now. */
-  lockDevice: async (login: string, id: string) => write<{ ok: boolean }>("DELETE", `${await personAt(login)}/devices/${enc(id)}`),
+  lockDevice: async (login: string, id: string) => write<{ ok: boolean }>("DELETE", `${personAt(login)}/devices/${enc(id)}`),
   /** 续签 (admin): extends that device's login to a full 180 days from now. */
-  renewDevice: async (login: string, id: string) => write<DeviceRenewed>("POST", `${await personAt(login)}/devices/${enc(id)}/renew`),
+  renewDevice: async (login: string, id: string) => write<DeviceRenewed>("POST", `${personAt(login)}/devices/${enc(id)}/renew`),
   /** 签发 for a login there: a one-time link that logs in one more device of it. */
   setInvite: (id: string, grant: MachineGrant) => write<MachineGrant>("PATCH", `/v1/internal/invites/${enc(id)}`, grant),
   issue: (login: string) => write<Invite>("POST", "/v1/internal/invites", { login } satisfies NewInvite),
   /** What a passkey is on: a device, or "" by the browser it is used in. */
   passkeyDevice: async (login: string, id: string, device: Device | "") =>
-    write<{ ok: boolean }>("PUT", `${await personAt(login)}/passkeys/${enc(id)}/device`, { device: device as Device } satisfies PasskeyDevice),
-  removePasskey: async (login: string, id: string) => write<{ ok: boolean }>("DELETE", `${await personAt(login)}/passkeys/${enc(id)}`),
+    write<{ ok: boolean }>("PUT", `${personAt(login)}/passkeys/${enc(id)}/device`, { device: device as Device } satisfies PasskeyDevice),
+  removePasskey: async (login: string, id: string) => write<{ ok: boolean }>("DELETE", `${personAt(login)}/passkeys/${enc(id)}`),
 
   /** GET /v1/internal/usage: the last days' tokens by day, app, agent and model; terminal: one app only; by hour: the last 24 hours'; its days and hours by this computer's clock (offset; otae #1260); by weekhour: by weekday and hour; node: only the turns run at that Iridium (its ID); session: where that session runs (another Iridium's, asked of it); peer: this node's usage at that linked Iridium; scope used: this node's own wherever it ran. */
-  usage: (days: number, terminal?: string, by?: "hour" | "weekhour", node?: string, session?: string, scope?: "agents" | "used", peer?: string) => get<Usage>(`/v1/internal/usage?days=${days}&offset=${-new Date().getTimezoneOffset() * 60 || 0}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}${peer ? `&peer=${enc(peer)}` : ""}${scope === "used" ? "&scope=used" : ""}`),
+  usage: (days: number, terminal?: string, by?: "hour" | "weekhour" | "channel", node?: string, session?: string, scope?: "agents" | "used", peer?: string) => get<Usage>(`/v1/internal/usage?days=${days}&offset=${-new Date().getTimezoneOffset() * 60 || 0}${terminal ? `&app=${enc(terminal)}` : ""}${by ? `&by=${by}` : ""}${node ? `&node=${enc(node)}` : ""}${session ? `&session=${enc(session)}` : ""}${peer ? `&peer=${enc(peer)}` : ""}${scope === "used" ? "&scope=used" : ""}`),
   /** GET /v1/internal/quota: each agent's account as last read, its quota windows or its balance. */
   quota: (scope: "agents" | "used" = "agents", offset = -new Date().getTimezoneOffset() * 60 || 0) =>
     get<Quota>(scope === "used" ? `/v1/internal/quota?scope=used&offset=${offset}` : "/v1/internal/quota"),
@@ -944,10 +1022,22 @@ export const api = {
   upsertWebPage: (body: WebPageUpsert) => write<WebPage>("POST", "/v1/internal/webpages", body),
   patchWebPage: (id: string, body: WebPagePatch) => write<WebPage>("PATCH", `/v1/internal/webpages/${enc(id)}`, body),
   deleteWebPage: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/webpages/${enc(id)}`),
-};
+  };
+  return self;
+}
+export type Api = ReturnType<typeof makeApi>;
+/** This Iridium's. */
+export const api: Api = makeApi("");
+const apis = new Map<string, Api>([["", api]]);
+/** Server node's ("" this one). */
+export function apiAt(node: string): Api {
+  let a = apis.get(node);
+  if (!a) apis.set(node, (a = makeApi(node)));
+  return a;
+}
+/** The one a query's client is of: what a queryFn asks (queryFn: ({ client }) => apiOf(client)…). */
+export const apiOf = (client: QueryClient) => apiAt(serverOf(client));
 
 /** Whether an error is the route not being there (an older daemon, a part turned off): the page
  *  then shows what it can without it. */
 export const missing = (e: unknown) => e instanceof ApiError && (e.status === 404 || e.status === 405 || e.status === 501);
-/** The thing asked about is not there (422 with a no_such_ code; 404 from an Iridium before 0.2). */
-export const notThere = (e: unknown) => e instanceof ApiError && (e.status === 422 || e.status === 404);

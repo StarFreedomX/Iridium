@@ -518,6 +518,10 @@ func TestSpeaksOnly(t *testing.T) {
 		`ir api message.create content=x`:                                                false,
 		`ir api channel.create channel_id=c1 content=x`:                                  false,
 		"ir api message.create channel_id=c1 content=a\nrm -rf ~":                        false,
+		"ir say c1 <<'EOF'\n$(x) `y`\nEOF":                                               true,
+		"ir say c1 <<'EOF'\nx\nEOF\nrm -rf ~\nEOF":                                       false,
+		"ir say c1 <<EOF\n$(rm -rf ~)\nEOF":                                              false, // the shell reads it
+		"ir say c2 <<'EOF'\nx\nEOF":                                                      false,
 	} {
 		if got := speaksOnly(api.Ask{Kind: "permission", Tool: "Bash", Input: map[string]any{"command": cmd}}, in); got != want {
 			t.Errorf("%q: %v", cmd, got)

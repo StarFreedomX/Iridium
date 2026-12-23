@@ -476,10 +476,10 @@ test("recent uses are reused across channels on one linked node", async () => {
   const ch = "nb/ch-kept";
   vi.spyOn(api, "recentKindsUsed").mockImplementation(async (channel?: string) => (channel ? [{ node: "nc", agent: "codex", used: 9 }] : [{ agent: "pi", used: 1 }]) as never);
   vi.spyOn(api, "farKindsUsed").mockImplementation(async (channel?: string) => (channel ? { "nc/codex": 9 } : { "nb/claude": 1 }) as never);
-  await recentKindsQ(0, ch).queryFn();
-  await farKindsUsedQ(0, ch).queryFn();
-  await recentKindsQ(0).queryFn();
-  await farKindsUsedQ(0).queryFn();
+  await recentKindsQ(0, ch).queryFn({ client: queryClient });
+  await farKindsUsedQ(0, ch).queryFn({ client: queryClient });
+  await recentKindsQ(0).queryFn({ client: queryClient });
+  await farKindsUsedQ(0).queryFn({ client: queryClient });
   expect(recentKindsQ(0, ch).initialData()).toEqual([{ node: "nc", agent: "codex", used: 9 }]);
   expect(farKindsUsedQ(0, ch).initialData()).toEqual({ "nc/codex": 9 });
   expect(recentKindsQ(0).initialData()).toEqual([{ agent: "pi", used: 1 }]);

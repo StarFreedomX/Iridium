@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { sat } from "../api/client";
 import { useApps, useMe } from "../data";
 import { t } from "../i18n";
-import { useList } from "../store";
+import { rowIn, useList } from "../store";
 import { errText, toast } from "../toast";
 import { Avatar, cn, own, PopSurface, useLongPress, MenuPortal, MENU_ITEM, MENU_KEY, MENU_LABEL } from "../ui";
 import { AgentPic, Face } from "./channel/face";
@@ -203,7 +203,7 @@ function ReactorFace({ u }: { u: Reactor }) {
   const d = useApps().data;
   const w = who(u);
   if (w.kind === "agent") {
-    const s = w.node ? undefined : list?.find((x) => x.id === w.session);
+    const s = w.node ? undefined : rowIn(list, w.session);
     return (
       <span className="grid size-5 shrink-0 place-items-center rounded-face g-disc">
         {w.node ? <AgentPic member={w.id} size={20} logo={13} /> : <Face id={w.session!} agent={s?.agent ?? "claude"} size={20} logo={13} />}

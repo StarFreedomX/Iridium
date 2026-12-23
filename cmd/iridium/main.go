@@ -22,6 +22,7 @@ import (
 
 	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/apppath"
 	"github.com/kumoSleeping/iridium/internal/cli"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -32,6 +33,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/install"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/netproxy"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/pricing"
@@ -50,7 +52,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 ` + runtimeUsage + `
   iridium                          the window (from the app's icon), ir started under it
   iridium install [options] [-public <host>], iridium uninstall
-  Windows: iridium install --place, iridium uninstall --app [--quiet] [--purge]
+  Windows: iridium install --place [--all-users], iridium uninstall --app [--quiet] [--purge] [--all-users]
                                    the daemon alone as the user's service (a server), as before ir
                                    start; -public: on the internet through Cloudflare
   iridium push [-i <key>] [-listen <addr>] <user@host>
@@ -61,7 +63,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 
 // daemonOwn are the commands the daemon runs its own binary with (os.Executable), never a
 // person's: they stay the daemon's whatever name the binary goes by.
-var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true}
+var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true, macright.CheckCommand: true}
 
 var programName = strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 
@@ -80,7 +82,11 @@ func init() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == macright.CheckCommand {
+		os.Exit(macright.CheckMain(os.Args[2:]))
+	}
 	netproxy.Install()
+	apppath.AdoptLegacy()
 	cucli.Version = version.Version
 	switch programName {
 	case "ir-cu":
@@ -97,8 +103,9 @@ func main() {
 		os.Exit(irMain(append([]string{"github", "gh"}, os.Args[1:]...)))
 	}
 	args := os.Args[1:]
-	// Opened from the Finder, an older macOS adds -psn_<process serial number>.
-	if len(args) == 1 && strings.HasPrefix(args[0], "-psn_") {
+	// Opened from the Finder, an older macOS adds -psn_<process serial number>; Windows adds
+	// -Embedding as it starts the app for a notification pressed (osnotice).
+	if len(args) == 1 && (strings.HasPrefix(args[0], "-psn_") || args[0] == "-Embedding") {
 		args = nil
 	}
 	if runtime.GOOS == "windows" && version.Version != "dev" && (len(args) == 0 || args[0] == "window") {
@@ -120,6 +127,8 @@ func main() {
 		os.Exit(startCmd(args)) // iridium [options]: ir start [options]
 	}
 	switch args[0] {
+	case "replace-install":
+		os.Exit(update.ReplaceMain(args[1:]))
 	case "run":
 		os.Exit(runtimeMain(args[1:]))
 	case "window":
@@ -251,6 +260,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		log.Printf("iridium %s: starting on http://%s and %s", version.Version, tcp.Addr(), cfg.SocketPath())
 	}
 
+	parts := newLaps()
 	st, err := store.Open(filepath.Join(state, "iridium.db"))
 	if err != nil {
 		log.Print(err)
@@ -259,6 +269,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	defer st.Close()
 	// The upgrade steps of what an older Iridium left on disk, before anything reads it.
 	server.BeforeLoad(cfg, st, launcher(state), log.Printf)
+	parts.end("store")
 	h := hub.New()
 	var srv *server.Server // names terminals in source tags, once it is there
 	tag := func(id string) string { return srv.Tag(id) }
@@ -277,7 +288,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}
 	loginHome, _ := os.UserHomeDir() // the agents' logins (session.LoginMark)
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Serving: front.Ready(), Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
 	if err != nil {
 		log.Print(err)
 		return 1, nil
@@ -286,13 +297,21 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	// none taken up, before anything is served.
 	m.Load()
 	server.AfterLoad(cfg, m, log.Printf)
+	parts.end("load")
 	if err := m.Start(); err != nil {
 		log.Print(err)
 		return 1, nil
 	}
 	defer m.Close()
+	parts.end("sessions")
+	go func() {
+		if err := m.LimitWork(context.Background()); err != nil {
+			log.Printf("session: limiting all work together: %v", err)
+		}
+	}()
 	srv = server.New(cfg, m, h, nil)
 	close(wired)
+	parts.end("server")
 	defer srv.Close()
 	srv.Remote = executors
 	srv.WatchMachines()
@@ -300,12 +319,14 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		srv.PrefetchBinaries()
 	}
 	srv.ConfigPath = *path
+	srv.OpenPacks(filepath.Join(filepath.Dir(*path), "packs"))
 	srv.CLI = func(args []string, stdout, stderr io.Writer, hc *http.Client, machine, session, cwd string) int {
 		return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
 	}
 	srv.Joins = joins{}
 	srv.Updater = newUpdater(cfg, h, srv.Beta, srv.Follow, srv.UpdateGitHubTokens)
 	h.Set("update", srv.Updater.State())
+	srv.CUHost().Ask = desktop.AskRights
 	srv.Prices = pricing.Open(state)
 	srv.FolderRoots = cfg.FolderRoots
 	var restarting atomic.Bool
@@ -355,6 +376,8 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 			srv.PublishPublic()
 		}
 	}
+	parts.end("rest")
+	log.Printf("started in %s", parts)
 	if err := srv.ServeOn(ctx, front); err != nil {
 		log.Print(err)
 		return 1, nil
@@ -366,6 +389,29 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		return 0, []handoff.Socket{{Name: "unix", L: ku}}
 	}
 	return 0, nil
+}
+
+// laps are how long the parts of a start took, one after another, for the log: which of them a
+// slow one was slow in.
+type laps struct {
+	began, last time.Time
+	parts       []string
+}
+
+func newLaps() *laps {
+	now := time.Now()
+	return &laps{began: now, last: now}
+}
+
+// end: the part called name, begun as the one before it ended, is over.
+func (l *laps) end(name string) {
+	now := time.Now()
+	l.parts = append(l.parts, name+" "+now.Sub(l.last).Round(time.Millisecond).String())
+	l.last = now
+}
+
+func (l *laps) String() string {
+	return l.last.Sub(l.began).Round(time.Millisecond).String() + ": " + strings.Join(l.parts, ", ")
 }
 
 // newTunnel runs the tunnel ir public set up, as a unit of its own (docs/public.md "隧道"); an

@@ -8,7 +8,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronRight, Clock, LoaderCircle, ScrollText, Workflow } from "lucide-react";
 import { useQuery } from "../api/query";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { SessionState as LiveSession } from "../api/types.gen";
 import { api } from "../api/client";
 import type { Agent, AgentQuota, Attached, Context, ContextCategory, InputTokens, Model, Preset, QuotaCredits, QuotaWindow } from "../api/types.gen";
@@ -17,7 +17,7 @@ import { useAgent, useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
 import { getCarried, onCarried, setCarried, useCarried, useCarriedPick, useContextState } from "../store";
 import { errText, toast } from "../toast";
-import { agentName, ago, buzz, cn, Logo, PHONE, PopSurface, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
+import { agentName, ago, buzz, cn, Logo, PHONE, PopSurface, Scrolled, Tip, tokens as tok, useLongPress, useMedia, useMinute, MenuPortal, MENU_LABEL, MENU_PICK, MENU_PICK_ROW } from "../ui";
 import { choicesQ, HERE, notePicked, rememberedLevel, type At } from "./choices";
 import { sessionQuotaQ } from "../chats";
 import { recordAhead, showRecord } from "./recordopen";
@@ -25,8 +25,9 @@ import { refreshNodeState } from "../chats";
 import { farNode, isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
+import { waveLeaf } from "../wavehue";
 import { openUsage, type UsageAt } from "../route";
-import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, windowFor, windowName } from "../quota";
+import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, useUsageQuota, windowFor, windowName } from "../quota";
 
 export const formatTokens = (n: number) => (n >= 100_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 const k = formatTokens;
@@ -103,27 +104,39 @@ export function Ring({ pct, size = 16, compacting }: { pct: number; size?: numbe
   const circ = 2 * Math.PI * r;
   // The comet's tail and head: a third of the ring from three o'clock (twelve, turned), clear to bright.
   const a = 0.34 * 2 * Math.PI;
-  const svg = (
-    <svg width={size} height={size} viewBox="0 0 18 18" className="shrink-0 -rotate-90 overflow-visible" aria-hidden>
-      {compacting && (
-        <defs>
-          <linearGradient id="ring-comet" gradientUnits="userSpaceOnUse" x1={9 + r} y1={9} x2={9 + r * Math.cos(a)} y2={9 + r * Math.sin(a)}>
-            <stop offset="0" stopColor="var(--compact)" stopOpacity="0" />
-            <stop offset="1" stopColor="var(--compact)" />
-          </linearGradient>
-        </defs>
-      )}
-      <circle cx="9" cy="9" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.25" />
-      <circle cx="9" cy="9" r={r} fill="none" stroke={pct >= 90 ? "var(--need)" : "var(--ink-2)"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * pct) / 100} ${circ}`} className={compacting ? "ring-ebb" : undefined} />
-      {compacting && (
-        <>
-          <circle cx="9" cy="9" r={r} fill="none" stroke="url(#ring-comet)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * a) / (2 * Math.PI)} ${circ}`} className="ring-orbit" />
-          <circle cx="9" cy="9" r={r + 2.6} fill="none" stroke="var(--compact)" strokeWidth="0.9" strokeLinecap="round" strokeDasharray="0.01 3.1" className="ring-dust" />
-        </>
-      )}
+  const layer = (children: ReactNode, cls?: string) => (
+    <svg width={size} height={size} viewBox="0 0 18 18" className={cn("shrink-0 -rotate-90 overflow-visible", cls)} aria-hidden>
+      {children}
     </svg>
   );
-  return compacting ? <span className="ring-spell grid shrink-0">{svg}</span> : svg;
+  const track = <circle cx="9" cy="9" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.25" />;
+  const used = <circle cx="9" cy="9" r={r} fill="none" stroke={pct >= 90 ? "var(--need)" : "var(--ink-2)"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * pct) / 100} ${circ}`} />;
+  if (!compacting)
+    return layer(
+      <>
+        {track}
+        {used}
+      </>,
+    );
+  return (
+    <span className="ring-spell grid shrink-0">
+      {layer(track)}
+      {layer(used, "ring-ebb")}
+      {layer(
+        <>
+          <defs>
+            <linearGradient id="ring-comet" gradientUnits="userSpaceOnUse" x1={9 + r} y1={9} x2={9 + r * Math.cos(a)} y2={9 + r * Math.sin(a)}>
+              <stop offset="0" stopColor="var(--compact)" stopOpacity="0" />
+              <stop offset="1" stopColor="var(--compact)" />
+            </linearGradient>
+          </defs>
+          <circle cx="9" cy="9" r={r} fill="none" stroke="url(#ring-comet)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * a) / (2 * Math.PI)} ${circ}`} />
+        </>,
+        "ring-orbit",
+      )}
+      {layer(<circle cx="9" cy="9" r={r + 2.6} fill="none" stroke="var(--compact)" strokeWidth="0.9" strokeLinecap="round" strokeDasharray="0.01 3.1" />, "ring-dust")}
+    </span>
+  );
 }
 
 /** Whether a session is compacting its context now. */
@@ -309,27 +322,17 @@ export const quotaTone = (pct: number) => (pct >= 95 ? ["bg-err", "text-err"] : 
 /** using: what the session names the model it uses (chat.tsx): a window of one model shows only
  *  where that model is in use. machine: one that ran at another computer (before 2026-12-04):
  *  no account's bars are its own. */
-/** The small bars' rows: always two, so every agent's picture is as high (kumo, 2026-12-08: as
- *  Claude's); a row of several windows splits its width into shorter bars side by side. The
- *  agent's own windows (no model) a row, each model's windows a row (Claude's 5 小时 and 7 天,
- *  then its Fable week; Antigravity's two families, each its 5 小时 and week); more than two such,
- *  the first a row and the rest the other; one only, its windows halved. Every window shown. */
-export function barRows<W extends { group: string; model?: string }>(windows: W[]): W[][] {
-  // Keep the short window separate even if only part of a monthly plan was reported.
-  if (windows.some((w) => w.group === "monthly")) {
-    return [windows.filter((w) => w.group === "session"), windows.filter((w) => w.group !== "session")];
-  }
-  if (windows.length === 1) return windows[0]!.group === "session" ? [windows, []] : [[], windows];
-  if (windows.length <= 2) return [windows.slice(0, 1), windows.slice(1, 2)];
-  const by = new Map<string, W[]>();
-  for (const w of windows) by.set(w.model ?? "", [...(by.get(w.model ?? "") ?? []), w]);
-  // The agent's own first, then the models in their order.
-  const groups = [...by.entries()].sort(([a], [b]) => Number(a !== "") - Number(b !== "")).map(([, ws]) => ws);
-  if (groups.length === 1) {
-    const half = Math.ceil(windows.length / 2);
-    return [windows.slice(0, half), windows.slice(half)];
-  }
-  return [groups[0]!, groups.slice(1).flat()];
+const SHORT_QUOTA_GROUPS = new Set(["session", "daily", "five_hour", "5h", "1d"]);
+
+/** The small bars' rows (docs/前端设计规范.md:14): at most two stacked full-width bars — row 0 for
+ *  short windows (5-hour / daily) and row 1 for long windows (weekly / monthly), each taking the
+ *  most-used window of its duration across model families (never a split 2×2 grid). */
+export function barRows<W extends { group: string; model?: string; percent?: number }>(windows: readonly W[]): [W[], W[]] {
+  const short: W[] = [];
+  const long: W[] = [];
+  for (const w of windows) (SHORT_QUOTA_GROUPS.has(w.group) ? short : long).push(w);
+  const peak = (ws: W[]): W[] => (ws.length ? [ws.reduce((best, w) => ((w.percent ?? 0) > (best.percent ?? 0) ? w : best))] : []);
+  return [peak(short), peak(long)];
 }
 
 /** The small bars of windows (the phone's row under the composer, a computer's row in the usage,
@@ -491,8 +494,9 @@ export function QuotaBars({ agent, machine, session, usageAt, live, using, open,
   // Pressed (a hold or the right button begins so): the usage it opens asked for ahead.
   const usageAhead = () => void (quota && usage && import("../usage").then((m) => m.usageAhead(usageAt)).catch(() => {}));
   const hold = { ...lp, onPointerDown: (e: PointerEvent) => (refresh(), usageAhead(), lp.onPointerDown(e)), onPointerEnter: refresh, onFocus: refresh, onContextMenu: (e: MouseEvent) => (e.preventDefault(), toUsage()) };
-  const q = machine ? undefined : quota?.agents[0];
-  const windows = (q ? currentWindows(q) : []).filter((w) => windowFor(w, using)); // all shown: no setting hides one (the user, 2026-11-06)
+  const q = machine || !quota ? undefined : quotaFor(quota.agents, agent, using);
+  const allWindows = q ? currentWindows(q) : [];
+  const windows = allWindows.filter((w) => windowFor(w, using, allWindows)); // all shown: no setting hides one (the user, 2026-11-06)
   // dsh has no windows but money: its balance where the bars would be (the user, 2026-11-08).
   const balance = q?.balance ?? [];
   const credits = q?.credits && q.credits.remaining > 0 ? q.credits : undefined;
@@ -557,12 +561,14 @@ export function QuotaBars({ agent, machine, session, usageAt, live, using, open,
  *  kumo, 2026-12-20): positioned clear of the avatar, picked checkmark, band edge, and adjacent
  *  overlapping fan card (fanOf minPitch 0.86). One thin bar per window in message-header order;
  *  balance text for accounts without windows (dsh). */
-export function CardQuotaBars({ agent, using, local, picked, phone }: { agent: Agent; using: (string | undefined)[]; local: boolean; picked: boolean; phone: boolean }) {
+export function CardQuotaBars({ agent, using, local, node, picked, phone }: { agent: Agent; using: (string | undefined)[]; local: boolean; node?: string; picked: boolean; phone: boolean }) {
   const lang = useLang();
   useMinute();
-  const q = quotaFor(quotaRead(useQuota(undefined, undefined, local)), agent, using);
+  const localQuota = useQuota(undefined, undefined, local && !node);
+  const peerQuota = useUsageQuota("used", local && !!node);
+  const q = quotaFor(quotaRead(node ? peerQuota : localQuota), agent, using, node ?? "");
   if (!local || !q) return null;
-  const windows = q.windows.filter((w) => windowFor(w, using));
+  const windows = q.windows.filter((w) => windowFor(w, using, q.windows));
   const balance = q.balance ?? [];
   if (!windows.length && !balance.length) return null;
   const { stale } = quotaAge(q, false);
@@ -633,11 +639,12 @@ export function useSessionQuota(agent: Agent, machine: string | undefined, sessi
   const qc = useQueryClient();
   // Only subscribe when already cached or in flight (same pattern as AgentCard's self-wake row:
   // never fetch fresh from inside a popup).
-  const entry = qc.getQueryCache().find({ queryKey: sessionQuotaQ(session, model).queryKey, exact: true });
+  const entry = qc.getQueryCache().find({ queryKey: sessionQuotaQ(session).queryKey, exact: true });
   const ready = !!entry && (entry.state.data !== undefined || entry.state.fetchStatus === "fetching");
   const quota = useQuota(session, model, !machine && ready);
   const q = machine || !quota ? undefined : quotaFor(quota.agents, agent, using);
-  const windows = (q ? currentWindows(q) : []).filter((w) => windowFor(w, using));
+  const allWindows = q ? currentWindows(q) : [];
+  const windows = allWindows.filter((w) => windowFor(w, using, allWindows));
   const balance = q?.balance ?? [];
   const credits = q?.credits && q.credits.remaining > 0 ? q.credits : undefined;
   if (!q || (!windows.length && !balance.length && !credits)) return undefined;
@@ -752,7 +759,7 @@ export function AccountsQuota({ className, agent }: { className?: string; agent?
 }
 
 /** An amount in its currency: ¥9.83, $1.20. */
-const money = (currency: string, n: number) => {
+export const money = (currency: string, n: number) => {
   try {
     return n.toLocaleString(document.documentElement.lang || undefined, { style: "currency", currency, currencyDisplay: "narrowSymbol" });
   } catch {
@@ -852,38 +859,6 @@ const MODELS: Partial<Record<Agent, Model[]>> = {
     { value: "haiku", name: "Haiku" },
   ],
 };
-
-/** A list that scrolls inside a popup: its edges fade where there is more to see; opened, the
- *  checked item is brought into view. */
-/** bar: its scrollbar seen, thin (the phone's layout: what may be scrolled said so, kumo
- *  2026-11-25). */
-function Scrolled({ className, bar, children }: { className?: string; bar?: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [edge, setEdge] = useState({ top: false, bottom: false });
-  const look = () => {
-    const el = ref.current;
-    if (!el) return;
-    const top = el.scrollTop > 1;
-    const bottom = el.scrollTop + el.clientHeight < el.scrollHeight - 1;
-    setEdge((e) => (e.top === top && e.bottom === bottom ? e : { top, bottom }));
-  };
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const on = el.querySelector<HTMLElement>("[data-checked]");
-    if (on) el.scrollTop = Math.max(0, on.offsetTop - (el.clientHeight - on.offsetHeight) / 2);
-    look();
-    const ro = new ResizeObserver(look);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const mask = `linear-gradient(to bottom, ${edge.top ? "transparent" : "#000"}, #000 24px, #000 calc(100% - 24px), ${edge.bottom ? "transparent" : "#000"})`;
-  return (
-    <div ref={ref} onScroll={look} className={cn("relative overflow-y-auto overscroll-contain", bar ? "thin-bar" : "no-bar", className)} style={{ maskImage: mask, WebkitMaskImage: mask }}>
-      {children}
-    </div>
-  );
-}
 
 /** ran: the model its kind last ran there, for an agent that names no default. */
 type ModelOf = Pick<LiveSession, "agent" | "model" | "pick" | "modelWait" | "models" | "efforts" | "effort" | "effortNow"> & { ran?: string };
@@ -1028,8 +1003,8 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
   const cur = cycle?.cur;
   const name = feat && [feat.label, cur?.label].filter(Boolean).join(" · ");
   const tip = feat && [name, feat.title].filter(Boolean).join(" · ");
-  // One key, its mark, pressed or not (the user, 2026-11-06); lit warm when on. A plugin's the
-  // same (the user, 2026-11-09).
+  // One key, its mark, pressed or not (the user, 2026-11-06); lit in the liquid's colour when on. A
+  // plugin's the same (the user, 2026-11-09).
   const featKey = feat && (
     <Tip label={tip}>
       <button
@@ -1038,9 +1013,9 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
         aria-label={name}
         disabled={feat.disabled}
         onClick={() => cycle && press(cycle.next, cycle.want)}
-        className={cn("g-press grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-(--dur-2) disabled:opacity-40 pointer-coarse:size-10", feat.pressed ? "g-picked text-[#ff4a17] hover:g-picked" : "text-ink-4 hover:g-picked hover:text-ink-2")}
+        className={cn("g-press grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-(--dur-2) disabled:opacity-40 pointer-coarse:size-10", feat.pressed ? "g-picked hover:g-picked" : "text-ink-4 hover:g-picked hover:text-ink-2")}
       >
-        <span key={cur?.press ?? ""} className="g-pop grid place-items-center">
+        <span key={cur?.press ?? ""} {...(feat.pressed ? waveLeaf : {})} className={cn("g-pop grid place-items-center", feat.pressed && "g-tint-accent")}>
           <KeyMark icon={cur?.icon ?? feat.icon} size={16} className={cn("transition-transform duration-(--dur-2) ease-(--ease-spring)", feat.pressed && "scale-110")} />
         </span>
       </button>
@@ -1048,7 +1023,7 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
   );
   // On: said in words beside the level too (the user, 2026-11-06).
   const featTag = feat?.pressed && (
-    <span key={name} className="g-fade text-xs font-medium text-[#ff4a17]">
+    <span key={name} {...waveLeaf} className="g-fade g-tint-accent text-xs font-medium">
       {name}
     </span>
   );
@@ -1058,17 +1033,22 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
 // Share the pending selection across the composer and member menus, even
 // when the menu that submitted it closes before the new session state arrives.
 const switchKey = (id: string) => "model-switch:" + id;
+const effortKey = (id: string) => "effort-switch:" + id;
 type PendingModel = { model: string };
 // One writer per session. Its entry is the latest selection, even when
 // another menu made that selection while the current PUT was in flight.
 const modelWrites = new Map<string, PendingModel>();
+const effortSeq = new Map<string, number>();
 onCarried((key) => {
   if (!key.startsWith("session:")) return;
-  const k = switchKey(key.slice(8));
-  const target = getCarried<PendingModel>(k)?.model;
-  if (target === undefined) return;
+  const id = key.slice(8);
   const s = getCarried<LiveSession>(key);
-  if (!s || (s.pick ?? "") === target || s.model === target) setCarried(k, null);
+  const k = switchKey(id);
+  const target = getCarried<PendingModel>(k)?.model;
+  if (target !== undefined && (!s || (s.pick ?? "") === target || s.model === target)) setCarried(k, null);
+  const ek = effortKey(id);
+  const wantEffort = getCarried<string>(ek);
+  if (wantEffort && (!s || s.effort === wantEffort || s.effortNow === wantEffort)) setCarried(ek, null);
 });
 
 /** A pending selection never moves the check off the active model. */
@@ -1087,6 +1067,7 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
   const lang = useLang();
   const qc = useQueryClient();
   const pending = useCarried<PendingModel>(switchKey(s.id));
+  const pendingEffort = useCarried<string>(effortKey(s.id));
   // A key pressed shows at once, till the session says it is so (or the press failed).
   const [pressWant, setPressWant] = useState<Record<string, boolean>>({});
   // Its agent has not said its models yet (not started): those a session of its kind there said
@@ -1119,7 +1100,8 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     }) : catalog.models;
     v = modelView({ ...s, models: available, efforts: s.efforts?.length ? s.efforts : catalog.efforts, ran: catalog.ran });
   }
-  const { models, levels, level } = v;
+  const { models, levels, level: liveLevel } = v;
+  const level = (pendingEffort && (!levels.length || levels.includes(pendingEffort)) ? pendingEffort : "") || liveLevel;
   // Not known yet: the agent's name alone, till it says its model.
   const label = v.name || agentName(s.agent);
   const wait = pending !== undefined ? "switching" : s.modelWait;
@@ -1167,14 +1149,24 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     }
   };
   const setEffort = async (effort: string) => {
+    const ek = effortKey(s.id);
+    const seq = (effortSeq.get(s.id) ?? 0) + 1;
+    effortSeq.set(s.id, seq);
+    setCarried(ek, effort);
     try {
       await api.effort(s.id, effort);
-      again();
-      // The next of its model started with it too (kumo, 2026-11-27: set high here, a new Claude
-      // came at medium): not only one picked as it was added; its model's alone (otae, 2026-11-30).
       notePicked(qc, s.agent, v.cur?.resolved || v.value || s.model || s.pick || "", effort);
+      if (isFar(s.id)) {
+        await refreshNodeState(s.id);
+        if (effortSeq.get(s.id) === seq) setCarried(ek, null);
+      } else {
+        setTimeout(() => {
+          if (effortSeq.get(s.id) === seq && getCarried(ek) === effort) setCarried(ek, null);
+        }, 5000);
+      }
       return true;
     } catch (e) {
+      if (effortSeq.get(s.id) === seq) setCarried(ek, null);
       toast(t("err.effort"), { error: true, description: errText(e) });
       return false;
     }
@@ -1341,7 +1333,7 @@ export function CardRunsLine({ text, more, mark, lead, className }: { text: stri
       {text && <span className="min-w-0 truncate">{text}</span>}
       {more && <span className="min-w-0 truncate text-ink-4">{more}</span>}
       {mark && (
-        <span title={mark.name} className="flex shrink-0 items-center text-[#ff4a17]">
+        <span title={mark.name} {...waveLeaf} className="g-tint-accent flex shrink-0 items-center">
           <KeyMark icon={mark.icon} size={11} />
           <span className="sr-only">{mark.name}</span>
         </span>
@@ -1380,7 +1372,7 @@ export function EffortBars({ level, levels, set, live, name = levelName, small }
       {/* The liquid: a window over it slid back from the front, the liquid slid as far the other
           way, so it stays where it is and only its front moves. */}
       <span className={cn("absolute inset-0 overflow-hidden rounded-full", glide, !on && "opacity-0")} style={{ transform: `translateX(${-(1 - f) * run}px)` }}>
-        <span className={cn("absolute inset-0", glide)} style={{ background: "var(--liquid)", transform: `translateX(${(1 - f) * run}px)` }} />
+        <span {...waveLeaf} className={cn("g-tint-grad-x absolute inset-0", glide)} style={{ transform: `translateX(${(1 - f) * run}px)` }} />
       </span>
       <span className={cn("absolute left-0 rounded-full bg-[#fff] shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]", glide)} style={{ width: k, height: k, top: (h - k) / 2, transform: `translateX(${(h - k) / 2 + f * run}px)` }} />
     </span>

@@ -8,8 +8,9 @@ import { stackShadow, stackSlots, type StackSlot } from "../../facestack";
 import { farNode } from "../../node";
 import { hasPicCame, keepPicBitmap, keptPicAny, KeptBitmap, notePicCame, picToken } from "../../piccache";
 import { useCarried } from "../../store";
-import { opened } from "../../stream";
-import { appPrefix, loginID, personPattern, recordID, who } from "../../who";
+import { AGAIN_AFTER, opened } from "../../stream";
+import { PackFrame } from "../../packs";
+import { agentID, appPrefix, loginID, personPattern, recordID, who } from "../../who";
 import { Avatar, cn, Logo } from "../../ui";
 
 const DRAWN = 400;
@@ -47,7 +48,6 @@ opened.add((node) => {
   if (node) return;
   askAgain();
 });
-const AGAIN_AFTER = [2_000, 10_000, 60_000];
 const tries = new Map<string, number>();
 function failed(src: string) {
   const n = (tries.get(src) ?? 0) + 1;
@@ -108,10 +108,20 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
     const prev = lastShown.get(faceKey);
     return prev ? { key: faceKey, src: prev } : null;
   });
+  const frame = channel ? null : <PackFrame who={id.includes("/") ? undefined : agentID({ session: id })} size={size} />;
+  const bare = () =>
+    instead ? (
+      <span className={cn("grid", className)}>{instead}</span>
+    ) : (
+      <span className={cn("relative grid place-items-center", className)}>
+        <Logo agent={agent} size={logo ?? size} />
+        {frame && <span className="absolute" style={{ width: size, height: size }}>{frame}</span>}
+      </span>
+    );
   if (!src) {
     if (imgReady !== null) setImgReady(null);
     if (given === undefined && own === "") lastShown.delete(faceKey);
-    return instead ? <span className={cn("grid", className)}>{instead}</span> : <Logo agent={agent} size={logo ?? size} className={className} />;
+    return bare();
   }
   const ready = imgReady === src && none?.src !== src;
   const prevSrc = shown?.key === faceKey ? shown.src : (lastShown.get(faceKey) ?? null);
@@ -123,7 +133,7 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
       ? <KeptBitmap key={`kept:${prevSrc ?? src}`} b={fallbackBitmap} onBroken={() => setBrokenBmp(fallbackBitmap)} />
       : <img key={`prev:${prevSrc!}`} src={prevSrc!} alt="" draggable={false} className="absolute inset-0 size-full rounded-face object-cover" />
     : null;
-  if (gaveUp && !was) return instead ? <span className={cn("grid", className)}>{instead}</span> : <Logo agent={agent} size={logo ?? size} className={className} />;
+  if (gaveUp && !was) return bare();
   const here = (e: SyntheticEvent<HTMLImageElement>) => (
     notePicCame(src),
     remember(faceKey, src),
@@ -162,6 +172,7 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
       {!instead && !was && hideNext && <Logo agent={agent} size={logo ?? size} />}
       {was}
       {!gaveUp && next}
+      {frame}
     </span>
   );
 }

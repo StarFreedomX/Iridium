@@ -353,9 +353,19 @@ func find[T agent.Event](h *harness) []T {
 	return out
 }
 
+// total is what the parts of a turn's use come to, as of the last.
+func total(us []agent.TurnUsage) agent.TurnUsage {
+	var t agent.TurnUsage
+	for _, u := range us {
+		u.Tokens = agent.Tokens{Input: t.Tokens.Input + u.Tokens.Input, Output: t.Tokens.Output + u.Tokens.Output, CacheRead: t.Tokens.CacheRead + u.Tokens.CacheRead, CacheWrite: t.Tokens.CacheWrite + u.Tokens.CacheWrite}
+		t = u
+	}
+	return t
+}
+
 func TestTurn(t *testing.T) {
 	h := replay(t, "turn", opts{mode: "auto", model: "gpt-6-luna:low"})
-	want := []string{"Started", "Hello", "TurnStart", "StateChange:running", "ToolStart", "ToolDone", "ToolStart", "ToolDone", "TextDelta", "MessageDone", "TurnUsage", "StateChange:idle", "TurnEnd"}
+	want := []string{"Started", "Hello", "TurnStart", "StateChange:running", "ToolStart", "ToolDone", "TurnUsage", "ToolStart", "ToolDone", "TurnUsage", "TextDelta", "MessageDone", "TurnUsage", "StateChange:idle", "TurnEnd"}
 	if got := h.kinds(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events\n  %v\nwant\n  %v", got, want)
 	}
@@ -379,7 +389,7 @@ func TestTurn(t *testing.T) {
 	if ts0["model"] != "gpt-6-luna" || ts0["effort"] != "low" || h.frames["thread/start"][0]["params"].(map[string]any)["model"] != "gpt-6-luna" {
 		t.Errorf("turn/start %v", ts0)
 	}
-	u := find[agent.TurnUsage](h)[0]
+	u := total(find[agent.TurnUsage](h))
 	if u.Tokens != (agent.Tokens{Input: (14851 - 11520) + (14958 - 11520) + (15031 - 14720), Output: 48 + 49 + 5, CacheRead: 11520 + 11520 + 14720}) || u.Context != 15036 || u.Total != nil {
 		t.Errorf("usage %+v", u)
 	}
@@ -487,7 +497,8 @@ func TestSubagent(t *testing.T) {
 func TestUltraAgentsUsage(t *testing.T) {
 	h := replay(t, "ultra-agents", opts{mode: "never", model: "gpt-5.6-terra:ultra"})
 	want := []agent.TurnUsage{
-		{Tokens: agent.Tokens{Input: 3724 + 876, Output: 207, CacheRead: 25088}, Context: 14961},
+		{Tokens: agent.Tokens{Input: 3724, Output: 202, CacheRead: 11008}, Context: 14934, Part: true},
+		{Tokens: agent.Tokens{Input: 876, Output: 5, CacheRead: 14080}, Context: 14961, Part: true},
 		{Tokens: agent.Tokens{Input: 11334 + 324, Output: 117, CacheRead: 26752}, Context: 14961},
 	}
 	if got := find[agent.TurnUsage](h); !reflect.DeepEqual(got, want) {
@@ -533,7 +544,8 @@ func TestSubagentTokens(t *testing.T) {
 		d.Feed([]byte(l), false)
 	}
 	want := []agent.TurnUsage{
-		{Tokens: agent.Tokens{Input: 60 + 50, Output: 15, CacheRead: 40}, Context: 55},
+		{Tokens: agent.Tokens{Input: 60, Output: 10, CacheRead: 40}, Part: true},
+		{Tokens: agent.Tokens{Input: 50, Output: 5}, Context: 55, Part: true},
 		{Tokens: agent.Tokens{Input: 20, Output: 2}, Context: 55},
 	}
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
@@ -816,5 +828,90 @@ func TestSendImages(t *testing.T) {
 			in[2].Type != "image" || in[2].URL != "data:image/webp;base64,UklGRg==" {
 			t.Fatalf("%s: %s", id, line)
 		}
+	}
+}
+
+func TestProbeSkipsThreadStartAndDetachFlushesInFlightUsage(t *testing.T) {
+	var mu sync.Mutex
+	var events []agent.Event
+	writes := make(chan map[string]any, 16)
+	d := New(Options{
+		Emit:     func(e agent.Event) { mu.Lock(); events = append(events, e); mu.Unlock() },
+		IDPrefix: "probe-",
+		Logf:     t.Logf,
+	})
+	bin := t.TempDir()
+	os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"), 0o755)
+	if _, err := d.Spawn(agent.SpawnOptions{Session: "p1", Cwd: "/w", Env: []string{"PATH=" + bin, "CODEX_HOME=" + bin}, Program: "codex", Probe: true}); err != nil {
+		t.Fatal(err)
+	}
+	var methods []string
+	d.Attach(func(b []byte) error {
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		if s, _ := m["method"].(string); s != "" {
+			mu.Lock()
+			methods = append(methods, s)
+			mu.Unlock()
+		}
+		writes <- m
+		return nil
+	}, 1)
+
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case <-done:
+				return
+			case req := <-writes:
+				method, _ := req["method"].(string)
+				id, _ := req["id"].(string)
+				switch method {
+				case "initialize":
+					d.Feed([]byte(`{"id":"`+id+`","result":{}}`), false)
+				case "model/list":
+					d.Feed([]byte(`{"id":"`+id+`","result":{"data":[{"id":"gpt-5.3-codex","displayName":"GPT-5.3-Codex","isDefault":true}]}}`), false)
+				case "account/rateLimits/read":
+					d.Feed([]byte(`{"id":"`+id+`","result":{"rateLimits":{"planType":"pro","primary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1890000000}}}}`), false)
+				}
+			}
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	u, err := d.Quota(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Answer Quota's fresh account/rateLimits/read call if issued.
+	mu.Lock()
+	sawThreadStart := slices.Contains(methods, "thread/start")
+	mu.Unlock()
+	if sawThreadStart {
+		t.Fatalf("probe unexpectedly called thread/start: methods=%v", methods)
+	}
+	if u.Plan != "pro" || len(u.Windows) != 1 || u.Windows[0].Percent != 42 {
+		t.Fatalf("probe quota = %+v", u)
+	}
+
+	// Simulate in-flight turn usage before Detach(): must flush non-zero TurnUsage.
+	d.mu.Lock()
+	d.run = agent.Tokens{Input: 900, Output: 150, CacheRead: 300}
+	d.runByModel = map[string]agent.Tokens{"gpt-5.3-codex-spark": {Input: 900, Output: 150, CacheRead: 300}}
+	d.mu.Unlock()
+	d.Detach()
+	mu.Lock()
+	defer mu.Unlock()
+	var flushed []agent.TurnUsage
+	for _, ev := range events {
+		if tu, ok := ev.(agent.TurnUsage); ok {
+			flushed = append(flushed, tu)
+		}
+	}
+	if len(flushed) != 1 || flushed[0].Tokens.Input != 900 || flushed[0].Models["gpt-5.3-codex-spark"].Tokens.Output != 150 {
+		t.Fatalf("detach flushed TurnUsage = %+v", flushed)
 	}
 }

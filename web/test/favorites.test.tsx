@@ -55,6 +55,48 @@ describe("favorites", () => {
     expect(favoriteAt(["a", "b"], "x", "gone", "top")).toEqual(["a", "b", "x"]);
   });
 
+  // kumo, 2026-12-23: held, it left a phone's list no room; on a computer it is held only once pinned.
+  test("scrolls with the list; a computer's may be pinned, a phone's never", async () => {
+    const s = { id: "c1", title: "chat", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
+    setCarried("list", [s]);
+    queryClient.setQueryData(["me"], LOCAL_ME);
+    queryClient.setQueryData(["favorites"], { channels: ["c1"] });
+    vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["c1"] });
+    vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
+    vi.spyOn(api, "workspaces").mockResolvedValue([]);
+    vi.spyOn(api, "settings").mockResolvedValue({} as never);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    const tree = buildTree([s], [{ id: 1, name: "proj", path: "/w" }], "未归类", 0);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const render = async (phone: boolean) =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Tooltip.Provider>
+              <Sidebar tree={tree} expanded={() => true} toggle={() => {}} more={() => 0} showMore={() => {}} foldBack={() => {}} selected="" onSelect={() => {}} phone={phone} searching={false} search={null} onSearch={() => {}} confirms={[]} onConfirm={() => {}} wsPlus={(_w, el) => el} me={null} chatCode={() => {}} panelsCode={() => {}} />
+            </Tooltip.Provider>
+          </QueryClientProvider>,
+        ),
+      );
+    const held = () => host.querySelector("[data-held]") !== null;
+    const pin = () => host.querySelector<HTMLElement>(`[aria-label="${t("nav.favPin")}"]`);
+
+    await render(false);
+    expect(held()).toBe(false);
+    await act(async () => pin()!.click());
+    expect(held()).toBe(true);
+    await render(true);
+    expect(host.querySelector(`[data-flip="fav"]`)).not.toBeNull();
+    expect(held()).toBe(false);
+    expect(host.querySelector(`[aria-label="${t("nav.favUnpin")}"]`)).toBeNull();
+    expect(pin()).toBeNull();
+
+    await act(async () => root.unmount());
+    host.remove();
+  });
+
   test("empty local and cross-server favorites omit FavHead; folded with no visible rows omits empty group", async () => {
     const s = { id: "c1", title: "chat", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
     setCarried("list", [s]);

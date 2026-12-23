@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -360,7 +361,7 @@ func (s *Server) receiveFarHolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(push.Agent, ident.AgentPrefix) || push.Holders == nil {
-		fail(w, http.StatusBadRequest, "invalid holders update")
+		refuse(w, fault.BadRequest, "invalid holders update")
 		return
 	}
 	if s.setFarTurn(c.App, push.Agent, strings.Join(push.Holders, " "), true, push.Seq) {
@@ -477,6 +478,12 @@ func (s *Server) rights(h caller, at string) (store.Access, *access.Denied) {
 	if valid {
 		got = s.can(id, info.ID)
 	}
+	if by := s.speaker(h); by != "" && got.Bash && info.Owner != "" && !s.answersFor(by, id) && !s.takesWord(info.Owner, by) {
+		// Only named by that Iridium, a third node's: its owner's to take (computernodes.go).
+		peer := cmp.Or(s.nodeName(by), by)
+		return store.Access{}, &access.Denied{What: "using " + comp, Need: access.NeedRule, Asks: info.ID, AsksFor: id.ID(),
+			Rule: "its owner has not let " + peer + " act there for other nodes' people (" + id.ID() + "). The owner is asked on a card in " + own + ": tell your person, and try again once it is allowed"}
+	}
 	if h.bare() {
 		return got, errComputerPerson.Doing("using " + comp)
 	}
@@ -501,6 +508,8 @@ func satisfiesNeed(a store.Access, need access.Need) bool {
 	switch need {
 	case access.NeedBash:
 		return a.Bash
+	case access.NeedICU:
+		return a.ICU
 	case access.NeedAdmin:
 		return a.Admin
 	case access.NeedUser:
@@ -518,13 +527,19 @@ func (s *Server) mayLive(c caller, at string, need access.Need) error {
 	if len(hs) == 0 {
 		return errNonGuestOnly.Doing("using " + s.machineLabel(at))
 	}
+	if need == access.NeedICU && (at == "" || at == store.Host) {
+		need = access.NeedBash // this Iridium's own machine is given whole
+	}
 	var first error
 	for _, h := range hs {
 		a, denied := s.rights(h, at)
 		if satisfiesNeed(a, need) {
 			return nil
 		}
-		if first == nil {
+		if need == access.NeedICU && a.Bash {
+			denied = errNotOwner.Doing("Computer Use on " + s.machineLabel(at)).Because("it is shared for files and terminals, not for Computer Use")
+		}
+		if first == nil || denied.Asks != "" && !asksOwner(first) {
 			first = denied
 		}
 	}

@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -28,6 +27,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ghenv"
 	"github.com/kumoSleeping/iridium/internal/harness"
 	"github.com/kumoSleeping/iridium/internal/hub"
@@ -83,6 +83,10 @@ type Options struct {
 	// after the sessions are taken up and their turns go on): a turn's usage is written after it,
 	// never counted to no one for having ended before (kumo, 2026-12-06). nil: they can at once.
 	Wired <-chan struct{}
+	// Serving, if set, is closed once the daemon serves (cmd/iridium: server.Front.Ready): the
+	// records of the sessions found ended are read after it (readEnded), not beside what the start
+	// itself reads, but for those a call is still open of. nil: at once.
+	Serving <-chan struct{}
 	// QuotaEvery: how often running agents' quota windows are read, on their own, not with a turn
 	// (the user, 2026-11-06); 0 is a minute.
 	QuotaEvery time.Duration
@@ -91,8 +95,8 @@ type Options struct {
 }
 
 var (
-	ErrNotFound = errors.New("no such session")
-	ErrNotLive  = errors.New("the session's agent is not running")
+	ErrNotFound = fault.New(fault.NoSuchSession, "no such session")
+	ErrNotLive  = fault.New(fault.NotLive, "the session's agent is not running")
 )
 
 type Manager struct {
@@ -152,27 +156,29 @@ type Manager struct {
 	// probeNow: the probes' clock (tests); nil: time.Now.
 	probeNow func() time.Time
 
-	tune     atomic.Pointer[Tunables] // tune.go
-	annotate atomic.Pointer[Annotate] // carry.go
-	uploads  atomic.Pointer[func(string, int64) string]
-	chanOf   atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
-	spawned  atomic.Pointer[func([]api.Session)]
-	named    atomic.Pointer[func(string) string]                    // SetNamed
-	faced    atomic.Pointer[func(string, *api.SessionState) string] // SetFaced
-	working     atomic.Pointer[func(string) string]                    // SetWorking
-	turnHolders atomic.Pointer[func(string) ([]api.TurnHolder, bool)]  // SetTurnHolders
-	cleared  atomic.Pointer[func(old, next string)]
-	created  atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) (func(), error)]
-	selfOf   atomic.Pointer[func(id string) assemble.Self]
-	chans    atomic.Pointer[channelRows]
-	chanLast atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
+	tune          atomic.Pointer[Tunables] // tune.go
+	limiting      sync.Mutex               // one LimitWork at a time
+	annotate      atomic.Pointer[Annotate] // carry.go
+	uploads       atomic.Pointer[func(string, int64) string]
+	chanOf        atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
+	spawned       atomic.Pointer[func([]api.Session)]
+	named         atomic.Pointer[func(string) string]                    // SetNamed
+	faced         atomic.Pointer[func(string, *api.SessionState) string] // SetFaced
+	working       atomic.Pointer[func(string) string]                    // SetWorking
+	turnHolders   atomic.Pointer[func(string) ([]api.TurnHolder, bool)]  // SetTurnHolders
+	cleared       atomic.Pointer[func(old, next string)]
+	created       atomic.Pointer[func(ctx context.Context, id string, req api.NewSession) (func(), error)]
+	selfOf        atomic.Pointer[func(id string) assemble.Self]
+	chans         atomic.Pointer[channelRows]
+	chanLast      atomic.Pointer[func(string, *api.LastSaid) (*api.LastSaid, bool)]
 	memberOf      atomic.Pointer[func(session, channel string) bool]
 	titled        atomic.Pointer[func(string) (string, bool)] // SetMemberTitle
 	remote        atomic.Pointer[remote.Hub]
 	computerNames atomic.Pointer[func(id string) string]
 	nodeOnline    atomic.Pointer[func(id string) bool]
 
-	gone goneState // the folders found gone (gone.go)
+	wgMu sync.Mutex // leaf mutex guarding m.cancel() vs m.wg.Add()
+	gone goneState  // the folders found gone (gone.go)
 }
 
 func New(o Options) (*Manager, error) {
@@ -210,6 +216,18 @@ func New(o Options) (*Manager, error) {
 	var locations StorageLocations
 	if o.Store != nil && json.Unmarshal([]byte(o.Store.Kept(locationsKey)), &locations) == nil {
 		m.locations.Store(&locations)
+	}
+	if o.Store != nil {
+		calls, err := o.Store.OpenCalls()
+		if err != nil {
+			o.Logf("session: the turns going on: %v", err)
+		}
+		for _, c := range calls {
+			// One held for its background tasks is of a turn that is over.
+			if c.Turn != "" && !c.Held {
+				m.turns.Before(c.Session, c.Turn)
+			}
+		}
 	}
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
@@ -343,22 +361,47 @@ func (m *Manager) Start() error {
 	}
 	m.releaseList()
 	m.PublishGuilds()
-	m.wg.Add(3)
-	go m.reap()
-	go m.quotaLoop()
-	go m.readEnded()
+	if m.addWG(3) {
+		go m.reap()
+		go m.quotaLoop()
+		go m.readEnded()
+	}
 	m.SettleList() // the list is there before anything is served
 	return nil
 }
 
 // Close stops reading the agents' output. The holders and their agents keep running.
 func (m *Manager) Close() {
-	// Under listMu: a list build starting (publishList's wg.Add) comes before it or not at all,
-	// never beside the Wait.
+	// Under listMu + leaf wgMu: any wg.Add comes strictly before cancel or not at all,
+	// never beside wg.Wait, and wgMu is a pure leaf lock so it can never invert with g.mu/probeMu/h.mu.
 	m.listMu.Lock()
+	m.wgMu.Lock()
 	m.cancel()
+	m.wgMu.Unlock()
 	m.listMu.Unlock()
 	m.wg.Wait()
+}
+
+func (m *Manager) addWG(n int) bool {
+	m.wgMu.Lock()
+	defer m.wgMu.Unlock()
+	if m.ctx.Err() != nil {
+		return false
+	}
+	m.wg.Add(n)
+	return true
+}
+
+// goTrack starts fn tracked by m.wg unless Close has already cancelled m.ctx.
+func (m *Manager) goTrack(fn func()) bool {
+	if !m.addWG(1) {
+		return false
+	}
+	go func() {
+		defer m.wg.Done()
+		fn()
+	}()
+	return true
 }
 
 func (m *Manager) get(id string) (*Hosted, error) {
@@ -789,6 +832,7 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	h.mu.Lock()
 	proc, ends := h.proc, h.turnEnds
 	h.mu.Unlock()
+	h.logf("interrupt asked (process %d)", proc)
 	if err := h.drv.Interrupt(ctx); err != nil && ctx.Err() == nil {
 		return err
 	}
@@ -1038,6 +1082,9 @@ func (m *Manager) Messages(id string, before, after int64) (api.MessagePage, err
 
 // Raw is Messages without the files the blocks name: what the files service reads to find them.
 func (m *Manager) Raw(id string, before, after int64) (api.MessagePage, error) {
+	if h, err := m.get(id); err == nil {
+		h.readOpened()
+	}
 	f, err := m.readable(id)
 	if err != nil {
 		return api.MessagePage{}, err
@@ -1129,12 +1176,11 @@ func (m *Manager) PublishListNow() {
 		default:
 		}
 	}
-	if m.listRunning || m.listHeld || m.ctx.Err() != nil {
+	if m.listRunning || m.listHeld || !m.addWG(1) {
 		m.listMu.Unlock()
 		return
 	}
 	m.listRunning = true
-	m.wg.Add(1)
 	m.listMu.Unlock()
 	go m.buildLists()
 }
@@ -1163,11 +1209,10 @@ func (m *Manager) publishList() {
 	m.listMu.Lock()
 	defer m.listMu.Unlock()
 	m.listAsked++
-	if m.listRunning || m.listHeld || m.ctx.Err() != nil {
+	if m.listRunning || m.listHeld || !m.addWG(1) {
 		return
 	}
 	m.listRunning = true
-	m.wg.Add(1)
 	go m.buildLists()
 }
 
@@ -1239,22 +1284,57 @@ func (m *Manager) releaseList() {
 	m.publishList()
 }
 
-// endedBefore: h, taken up, had ended before this daemon: read after it serves.
+// endedBefore: h, taken up, had ended before this daemon: read after it serves, or as its record
+// is opened (readOpened).
 func (m *Manager) endedBefore(h *Hosted) {
+	h.unread.Store(true)
 	m.mu.Lock()
 	m.ended0 = append(m.ended0, h)
 	m.mu.Unlock()
 }
 
 // readEnded reads the records of the sessions that had ended before this daemon (endedBefore),
-// the list built once after them all: 600 records read, and the list built after each, were
-// most of a minute before the daemon served (2026-12-05).
+// once it serves (Options.Serving), the list built once after them all: 600 records read, and the
+// list built after each, were most of a minute before the daemon served (2026-12-05). Those a call
+// is still open of come first, not waiting for that: a reply cut short (the computer restarted) is
+// said, and gone on with, once its record is read (NoticeCaught), and a message sent to it before
+// that would have it at work, its reply missed.
 func (m *Manager) readEnded() {
 	defer m.wg.Done()
 	m.mu.Lock()
 	hs := m.ended0
 	m.ended0 = nil
 	m.mu.Unlock()
+	if m.o.Serving != nil {
+		calls, err := m.o.Store.OpenCalls()
+		if err != nil {
+			m.o.Logf("session: the open calls: %v", err)
+		}
+		var called, rest []*Hosted
+		for _, h := range hs {
+			if slices.ContainsFunc(calls, func(c store.Call) bool { return c.Session == h.id }) {
+				called = append(called, h)
+			} else {
+				rest = append(rest, h)
+			}
+		}
+		m.readEach(called, "with a call open", false)
+		select {
+		case <-m.o.Serving:
+		case <-m.ctx.Done():
+			return
+		}
+		hs = rest
+	}
+	m.readEach(hs, "once serving", m.o.Serving != nil)
+	m.publishList()
+}
+
+// readEach reads each of hs's records as readEnded does, till the daemon goes; which says in the
+// log which of them these are. yield: after each, what is asked of the daemon meanwhile goes first
+// (yieldRead).
+func (m *Manager) readEach(hs []*Hosted, which string, yield bool) {
+	began, n := time.Now(), 0
 	for _, h := range hs {
 		if m.ctx.Err() != nil {
 			return
@@ -1262,11 +1342,41 @@ func (m *Manager) readEnded() {
 		if m.o.beforeEndedRead != nil {
 			m.o.beforeEndedRead(h)
 		}
-		h.readEndedBefore()
+		at := time.Now()
+		read := h.readEndedBefore()
+		if read {
+			n++
+		}
 		h.caught.Store(true)
 		h.notifyCaught()
+		if read && yield {
+			m.yieldRead(time.Since(at))
+		}
 	}
-	m.publishList()
+	if n > 0 {
+		m.o.Logf("session: read the records of %d ended sessions %s in %s", n, which, time.Since(began).Round(time.Millisecond))
+	}
+}
+
+// yieldRead waits after a record read in took, before the next: as long again, so that they take
+// half a processor at the most, then while the database's connections are in demand; half a second
+// in all at the most, so that they are all read in the end on a machine that stays busy.
+func (m *Manager) yieldRead(took time.Duration) {
+	const look, most = 25 * time.Millisecond, 500 * time.Millisecond
+	until := time.Now().Add(most)
+	waits := m.o.Store.Conns().Waits
+	for wait := min(took, most); ; wait = look {
+		select {
+		case <-time.After(wait):
+		case <-m.ctx.Done():
+			return
+		}
+		c := m.o.Store.Conns()
+		if c.InUse <= c.Max/4 && c.Waits == waits || !time.Now().Before(until) {
+			return
+		}
+		waits = c.Waits
+	}
 }
 
 // SettleList waits till the list published answers every ask made before it was called (or the

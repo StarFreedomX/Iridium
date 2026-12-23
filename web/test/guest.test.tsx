@@ -231,7 +231,7 @@ const ENTRIES: Entry[] = [
           <SettingsWindow theme="auto" setTheme={() => {}} />
         </Dialog.Root>,
       ),
-    present: label(t("settings.nodeRow")),
+    present: (el) => !!el.querySelector('[data-flip="settings:ir"]'),
   },
   {
     name: "设置's 成员 and Bot",
@@ -262,7 +262,7 @@ test("settings sidebar omits the Connected Computers section; personal computers
     );
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
     expect(el.querySelector('[data-flip="settings:computers"]')).not.toBeNull();
-    expect(el.querySelector('[data-flip="item:computer-add:me"]')).not.toBeNull();
+    expect(el.querySelector('[data-flip="item:computer-add"]')).not.toBeNull();
   }
 });
 

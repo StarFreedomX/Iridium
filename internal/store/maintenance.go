@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/ident"
 )
@@ -18,6 +19,7 @@ type DBStats struct {
 	FreelistCount int64
 	TotalBytes    int64
 	FreelistBytes int64
+	AutoVacuum    int
 }
 
 // MaintenanceScan summarizes reclaimable database rows by cleanup category.
@@ -50,6 +52,7 @@ func (s *Store) DBStats(ctx context.Context) (DBStats, error) {
 	if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&st.FreelistCount); err != nil {
 		return st, err
 	}
+	_ = s.db.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&st.AutoVacuum)
 	st.TotalBytes = st.PageCount * st.PageSize
 	st.FreelistBytes = st.FreelistCount * st.PageSize
 	return st, nil
@@ -258,6 +261,7 @@ func (s *Store) DropArchive(agent string, ids map[string]int64, heldPrefix strin
 	if len(ids) == 0 {
 		return errors.New("missing archive")
 	}
+	defer s.shownChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		for id, at := range ids {
 			var marked int
@@ -300,6 +304,31 @@ func (s *Store) Vacuum(ctx context.Context) error {
 	if free < uint64(st.Size())*2+(64<<20) {
 		return fmt.Errorf("insufficient disk space: %d bytes free", free)
 	}
+	if _, err := s.db.ExecContext(ctx, "PRAGMA auto_vacuum = INCREMENTAL"); err != nil {
+		return err
+	}
 	_, err = s.db.ExecContext(ctx, "VACUUM")
 	return err
+}
+
+// AutoMaintain prunes the outbox (inputs stay: they are who said each message), runs a passive WAL checkpoint, and reclaims up to
+// 4096 freelist pages (~16 MiB) via non-blocking incremental_vacuum when incremental mode is active.
+func (s *Store) AutoMaintain(ctx context.Context) error {
+	return s.AutoMaintainAt(ctx, time.Now())
+}
+
+// AutoMaintainAt runs AutoMaintain relative to now.
+func (s *Store) AutoMaintainAt(ctx context.Context, nowRef time.Time) error {
+	outboxBefore := nowRef.Add(-24 * time.Hour).UnixMilli()
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM outbox WHERE at < ?`, outboxBefore); err != nil {
+		return err
+	}
+	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)
+	var mode int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA auto_vacuum`).Scan(&mode); err == nil && mode == 2 {
+		if _, err := s.db.ExecContext(ctx, `PRAGMA incremental_vacuum(4096)`); err != nil {
+			return err
+		}
+	}
+	return nil
 }

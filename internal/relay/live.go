@@ -36,6 +36,13 @@ const thinkEvery = time.Second
 // told now.
 const noticeThought session.NoticeKind = "relay:thought"
 
+// noticeSaid: the relay's own, to itself: what an agent said has been whole for goesOnAfter.
+const noticeSaid session.NoticeKind = "relay:said"
+
+// goesOnAfter: a turn still going this long after its agent's last words is at work again, though
+// nothing is told of it yet (a long call is told only once it is written whole).
+const goesOnAfter = time.Second
+
 // thoughtMax: how much of what an agent thinks is told, in runes.
 const thoughtMax = 160
 
@@ -54,8 +61,9 @@ type saying struct {
 	// no words), 0 none yet.
 	carrier int64
 	resumed int64 // carrier whose steps may have continued during a restart
-	// last: the words of the last message it said in this turn.
-	last string
+	// last: the words of the last message it said in this turn; saidAt, when it was whole.
+	last   string
+	saidAt time.Time
 	// A tool can close the draft before its whole-message notice arrives.
 	toolDraft bool
 	// TurnEnd is a fallback. Codex may report an earlier final answer after
@@ -397,7 +405,7 @@ func (r *Relay) writing(id string, st *saying, piece, origin string) {
 			return // nothing to show yet
 		}
 		st.from, st.hasFrom = r.endOf(id), true
-		r.unthink(st, origin)
+		st.thinking = false
 		pre := st.pre
 		m, err := r.log.Begin(ch, id, shown, true, pre)
 		if err != nil || m.Seq == 0 {
@@ -405,10 +413,12 @@ func (r *Relay) writing(id string, st *saying, piece, origin string) {
 			st.text.Reset()
 			return
 		}
-		// It speaks again: what it did since it last spoke is done.
+		// It speaks again: what it did since it last spoke is done. Told after the new words: a
+		// page takes the old line's "thinking" away as they come, never before, or it is shorter
+		// for a moment and all of it drops and comes back up.
+		r.begun(st, pre, m, origin)
 		r.settle(id, st, st.carrier, origin)
 		st.seq, st.carrier, st.told = m.Seq, m.Seq, time.Now()
-		r.begun(st, pre, m, origin)
 		return
 	}
 	if time.Since(st.told) >= writeEvery {
@@ -513,7 +523,7 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 		r.out.Live("message-updated", m, false, origin)
 	default:
 		st.from, st.hasFrom = r.endOf(id), true
-		r.unthink(st, origin)
+		st.thinking = false
 		pre := st.pre
 		got, err := r.log.Begin(ch, id, clean, false, pre)
 		if err != nil || got.Seq == 0 {
@@ -529,8 +539,8 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 				m = rev
 			}
 		}
+		r.begun(st, pre, m, origin) // before the old line's end, as in writing
 		r.settle(id, st, st.carrier, origin)
-		r.begun(st, pre, m, origin)
 	}
 	if st.said == nil {
 		st.said = make(map[[32]byte]bool)
@@ -538,8 +548,9 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	key := sha256.Sum256([]byte(strings.TrimSpace(text)))
 	repeated := st.said[key] || resumed
 	st.said[key] = true
-	st.seq, st.carrier, st.last = 0, m.Seq, text
+	st.seq, st.carrier, st.last, st.saidAt = 0, m.Seq, text, time.Now()
 	st.text.Reset()
+	time.AfterFunc(goesOnAfter, func() { r.queue(session.Notice{Session: id, Kind: noticeSaid}) })
 	r.flush(id, "progress", origin)
 	r.mu.Lock()
 	r.held[id] = held{m, st.turn}
@@ -636,6 +647,22 @@ func (r *Relay) thinking(id string, st *saying, piece, origin string) {
 	}
 }
 
+// stillAt: id's agent said its last words a while ago and its turn is not over: the message says it
+// is at work (thinking, as nothing else is known), so its line and stop key are there while it
+// writes a long call (kumo, 2026-12-22: no stop key for 37 seconds).
+func (r *Relay) stillAt(id, origin string) {
+	r.mu.Lock()
+	st := r.live[id]
+	r.mu.Unlock()
+	if st == nil || r.log == nil || st.seq != 0 || st.carrier == 0 || st.thinking || time.Since(st.saidAt) < goesOnAfter {
+		return
+	}
+	if m, ok := r.log.Get(st.ch, st.carrier); !ok || m.D.Work != nil {
+		return
+	}
+	r.thinking(id, st, "", origin)
+}
+
 // thought tells what id's agent is thinking now, on the message that carries its work.
 func (r *Relay) thought(id, origin string) {
 	r.mu.Lock()
@@ -665,22 +692,6 @@ func (r *Relay) thought(id, origin string) {
 	})
 	if ok {
 		r.out.Live("message-updated", m, true, origin)
-	}
-}
-
-// unthink: st's agent thinks no more (it writes now): its work says so.
-func (r *Relay) unthink(st *saying, origin string) {
-	if !st.thinking {
-		return
-	}
-	st.thinking = false
-	for _, seq := range []int64{st.carrier, st.pre} {
-		if seq == 0 || st.ch == "" {
-			continue
-		}
-		if m, ok := r.log.SetWork(st.ch, seq, func(w *channel.Work) { w.Thinking, w.Thought = 0, "" }); ok {
-			r.out.Live("message-updated", m, true, origin)
-		}
 	}
 }
 
@@ -721,7 +732,7 @@ func (r *Relay) rest(id, origin string) {
 		return
 	}
 	if st.seq != 0 {
-		clean, status := satori.ExtractStatus(st.text.String())
+		clean, status := satori.ExtractStatus(r.host.Embed(id, st.text.String()))
 		var waitNote *channel.WaitNote
 		if status.Has {
 			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, status)

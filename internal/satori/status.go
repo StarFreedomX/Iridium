@@ -55,6 +55,7 @@ var reIridiumTag = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*<
 //   - <button ...>Label</button> reply/secret tags (up to MaxReplyButtons) are extracted and
 //     stripped from the displayed body; Satori action/attach buttons (id="..." or non-send/secret
 //     type="...") are left untouched.
+//   - A status tag alone in an inline code span on the text's last line is read as the bare tag.
 func ExtractStatus(text string) (string, TurnStatus) {
 	if !strings.Contains(text, "<iridium:") && !strings.Contains(text, "<at") && !strings.Contains(text, "<button") {
 		return text, TurnStatus{}
@@ -110,6 +111,12 @@ func ExtractStatus(text string) (string, TurnStatus) {
 				k++
 			}
 			if end := findClosingBackticks(text, k, k-i); end >= 0 {
+				if inner := strings.TrimSpace(text[k : end-(k-i)]); onlySpacesSinceNewline(out.String()) &&
+					strings.TrimSpace(text[end:]) == "" && isStatusTag(inner) {
+					text = text[:i] + inner
+					n = len(text)
+					continue
+				}
 				out.WriteString(text[i:end])
 				i = end
 			} else {
@@ -182,6 +189,16 @@ func ExtractStatus(text string) (string, TurnStatus) {
 		return text, TurnStatus{}
 	}
 	return strings.TrimRight(out.String(), " \t\r\n"), st
+}
+
+// isStatusTag reports whether s is exactly one <iridium:done/>, <iridium:working/> or
+// <at ... wait="..."/> tag.
+func isStatusTag(s string) bool {
+	if m := reIridiumTag.FindStringIndex(s); m != nil {
+		return m[1] == len(s)
+	}
+	_, _, end, ok := scanStatusAtTag(s)
+	return ok && end == len(s)
 }
 
 // parseFenceOpen checks whether line start i in s opens a Markdown fenced code block (``` or ~~~).

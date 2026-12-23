@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Job is one LaunchAgent.
@@ -135,8 +136,24 @@ func Write(dir string, j Job) (string, error) {
 // before is unloaded first.
 func Load(ctx context.Context, run Launchctl, domain, label, path string) error {
 	_ = run(ctx, "bootout", domain+"/"+label)
-	return run(ctx, "bootstrap", domain, path)
+	// bootout returns before launchd is done with the job, and bootstrap fails till then ("5:
+	// Input/output error"): left at that, the service was gone, unloaded and not loaded again
+	// (kumo, 2026-12-22). launchd ends a job that does not end itself after 20 seconds.
+	for end := time.Now().Add(loadWait); ; {
+		err := run(ctx, "bootstrap", domain, path)
+		if err == nil || time.Now().After(end) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(loadEvery):
+		}
+	}
 }
+
+// How long Load tries, and how often. Tests change them.
+var loadWait, loadEvery = 25 * time.Second, 250 * time.Millisecond
 
 // Unload stops the job and unloads it; one not loaded is no error.
 func Unload(ctx context.Context, run Launchctl, domain, label string) {

@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"time"
 
+	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/config"
-	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/irhelp"
@@ -56,7 +56,7 @@ func byAgent() bool {
 
 func refuseAgent(cmd string) bool {
 	if byAgent() {
-		fmt.Fprintf(os.Stderr, "ir %s 改的是这台电脑的开机自启和接入，要人在终端里运行；agent 不能替你运行（接入别的 Iridium：ir api help joined）。\n", cmd)
+		fmt.Fprintf(os.Stderr, "ir %s 改的是这台电脑的开机自启和接入，需在终端里手动运行；agent 不能代为运行（接入别的 Iridium：ir api help joined）。\n", cmd)
 		return true
 	}
 	return false
@@ -287,8 +287,12 @@ func ensureRuntime(cfg string) error {
 	home, _ := os.UserHomeDir()
 	prefix := filepath.Join(home, ".local", "opt", "iridium")
 	bin := filepath.Join(home, ".local", "bin")
-	if d := os.Getenv("LOCALAPPDATA"); d != "" && filepath.Separator == '\\' {
-		prefix, bin = filepath.Join(d, "Iridium"), filepath.Join(d, "Iridium")
+	if runtime.GOOS == "windows" {
+		prefix = install.ProgramDir()
+		if exe := install.ProgramPath(); exe != "" {
+			prefix = filepath.Dir(exe)
+		}
+		bin = prefix
 	}
 	return startRuntime(cfg, "iridium", prefix, bin)
 }

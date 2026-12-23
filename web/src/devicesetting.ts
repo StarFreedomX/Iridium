@@ -1,4 +1,4 @@
-// A look kept on this device (外观's 颜色, 头像框): its value as kept (parse: what was kept, or
+// A look kept on this device (外观's 颜色, 图标边框): its value as kept (parse: what was kept, or
 // nothing, to one it can be), set and kept (its default kept as nothing), and listened to.
 import { useSyncExternalStore } from "react";
 import { keep, kept } from "./ui";
