@@ -570,6 +570,12 @@ func TestSpawn(t *testing.T) {
 	if spec.Argv[0] != filepath.Join(bin, "claude") || slices.Contains(spec.Argv, "--bare") {
 		t.Errorf("argv %s", argv)
 	}
+	// Allowed unasked: naming itself, nothing else. Its file tools' hooks take the places of other
+	// computers to Iridium.
+	given := launchSettings(t, spec.Argv)
+	if want := map[string]any{"allow": []any{"Bash(ir api channel.update channel_id=s1:*)"}}; !reflect.DeepEqual(given["permissions"], want) || given["hooks"] == nil {
+		t.Errorf("settings %v", given)
+	}
 	// What a parent session's process hands down is dropped, the user's own kept.
 	for k, want := range map[string]string{"CLAUDECODE": "", "CLAUDE_CODE_SESSION_ID": "", "CLAUDE_CODE_ENTRYPOINT": "", "HERDR_PANE": "", "CLAUDE_JOB_DIR": "", "IRIDIUM_SESSION": "s1", "HOME": "/home/x", "ANTHROPIC_MODEL": "x"} {
 		if got := agent.GetEnv(spec.Env, k); got != want {
