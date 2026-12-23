@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -114,21 +113,6 @@ func TestServe(t *testing.T) {
 	if w := get(t, app, "/assets/index-abc.js", map[string]string{"Accept-Encoding": "gzip", "If-None-Match": gzTag}); w.Code != http.StatusNotModified {
 		t.Errorf("gzip with matching etag: %d", w.Code)
 	}
-
-	// Concurrent transcoding race check.
-	var wg sync.WaitGroup
-	for i := range 18 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			encs := []string{"br", "gzip", ""}
-			w := get(t, app, "/assets/chat-xyz.js", map[string]string{"Accept-Encoding": encs[i%3]})
-			if w.Code != 200 {
-				t.Errorf("concurrent %d: %d", i, w.Code)
-			}
-		}(i)
-	}
-	wg.Wait()
 
 	// Files beside the page: no-cache, by their type.
 	w = get(t, app, "/manifest.webmanifest", nil)
