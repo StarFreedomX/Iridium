@@ -513,9 +513,6 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	if err != nil {
 		return err
 	}
-	if st.Computer != "" {
-		return errRemoteManaged
-	}
 	// A person or an app must have the right to use the session too (an agent of a channel it
 	// is in need not).
 	if c.session == "" {
@@ -579,6 +576,11 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	}
 	if err := s.colorAgent(ctx, c, id, p.Color); err != nil {
 		return err
+	}
+	if p.Packs != nil {
+		if err := s.wearPacks(ident.AgentOf(s.self, id), *p.Packs); err != nil {
+			return err
+		}
 	}
 	if len(what) == 0 {
 		return nil
@@ -648,9 +650,6 @@ func (s *Server) noteChannels(c caller, id, in string) []string {
 func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.ChannelPatch) error {
 	if err := s.inChannel(c, ch); err != nil {
 		return err
-	}
-	if s.remoteChannel(ch) && (p.Name != nil || p.Cwd != nil || p.Avatar != nil || p.Need == nil) {
-		return errRemoteManaged
 	}
 	var what []string
 	change := api.SessionPatch{Cwd: p.Cwd}
@@ -966,6 +965,9 @@ func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	if p.Color != nil {
 		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
 	}
+	if p.Packs != nil {
+		return s.wearPacks(s.memberOf(c), *p.Packs)
+	}
 	return nil
 }
 
@@ -1020,9 +1022,11 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			return nil
 		}
 		isMaster := m.Master != "" && person == m.Master
-		a := m.Users[person]
+		a, row := m.Users[person]
 		if isMaster {
 			a = fullAccess
+		} else if !row {
+			a = hostDefault
 		}
 		return &api.MemberAccess{
 			Machine: store.Host,
@@ -1031,6 +1035,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			Bash:    a.Bash,
 			All:     a.All,
 			Guilds:  a.Guilds,
+			Harness: a.Harness,
 			Manage:  s.canManageAccess(c, store.Host, person, m),
 		}
 	}
@@ -1053,6 +1058,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 		Bash:    a.Bash,
 		All:     a.All,
 		Guilds:  a.Guilds,
+		Harness: a.Harness,
 		Manage:  s.canManageAccess(c, machine, person, m),
 	}
 }
@@ -1293,7 +1299,7 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 	}
 	limit = min(limit, api.RecallMax)
 	out := []api.RecallHit{}
-	found, err := s.ch.Find(s.recallChannels(c, c.session, req.All), q, req.Before, limit)
+	found, err := s.findBy(s.recallChannels(c, c.session, req.All), q, req.By, req.Before, limit)
 	if err != nil {
 		s.error(w, r, err)
 		return
@@ -1312,9 +1318,35 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 			chans[m.Channel] = a
 		}
 		out = append(out, api.RecallHit{Kind: "message", Channel: m.Channel, Name: a.name, Seq: m.Seq, Who: relay.WhoOf(m.Message, a.by), At: m.At, Head: excerpt(s.MaskText(m.Text), q, 120),
-			Get: fmt.Sprintf("ir api message.get channel_id=%s message_id=%d", m.Channel, m.Seq), Key: m.Key})
+			Get: fmt.Sprintf("ir read %s %d", m.Channel, m.Seq), Key: m.Key})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// findBy is channel.Find of the messages said by by (satori.Service.SaidBy; "" anyone).
+func (s *Server) findBy(channels []string, q, by string, before int64, limit int) ([]channel.Found, error) {
+	if by = strings.TrimSpace(by); by == "" {
+		return s.ch.Find(channels, q, before, limit)
+	}
+	const page = 200
+	is, out := s.sat.SaidBy(by), []channel.Found{}
+	for {
+		found, err := s.ch.Find(channels, q, before, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range found {
+			if is(m.Message) {
+				if out = append(out, m); len(out) == limit {
+					return out, nil
+				}
+			}
+		}
+		if len(found) < page {
+			return out, nil
+		}
+		before = found[len(found)-1].Key
+	}
 }
 
 // excerpt is text in one line, at most n characters of it, around the first of the words of q

@@ -1,7 +1,6 @@
-// The composer's left key on a phone (kumo, 2026-12-22): 菜单键, it brings the sessions' sheet out,
-// as a swipe up there does, which few find by themselves. Out, the dock's round key stands where it
-// was and puts the sheet away. What the key was before, 添加文件, is in the
-// dock's + (选择文件). Turned off in 设置 › 外观, the composer's key adds files again.
+// The composer's left key on a phone: 添加文件, always unless 菜单键 is chosen in 设置 › 外观 (kumo,
+// 2026-12-23), which brings the sessions' sheet out, as a swipe up there does. Out, the dock's round
+// key stands where it was and puts the sheet away. The files are in the dock's + too (选择文件).
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { Bars, IconKey, keep, kept } from "./ui";
 import { t } from "./i18n";
@@ -11,13 +10,13 @@ const subs = new Set<() => void>();
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 const tell = () => subs.forEach((f) => f());
 
-const menuKeyOn = () => kept(KEY) !== "0";
-/** Turns 菜单键 on or off on this device (on: nothing kept). */
+const menuKeyOn = () => kept(KEY) === "1";
+/** Turns 菜单键 on or off on this device (off: nothing kept). */
 export function setMenuKey(on: boolean) {
-  keep(KEY, on ? null : "0");
+  keep(KEY, on ? "1" : null);
   tell();
 }
-export const useMenuKey = () => useSyncExternalStore(subscribe, menuKeyOn, () => true);
+export const useMenuKey = () => useSyncExternalStore(subscribe, menuKeyOn, () => false);
 
 // What a key somewhere else on the page does: the sheet's (app.tsx), pressed in the composer; the
 // open chat's file chooser (chat/composer.tsx), pressed in the dock.
@@ -40,8 +39,8 @@ export function useOffer(act: Act, f: (() => void) | undefined) {
     };
   }, [act, on]);
 }
-/** What is lent as act, if anything is. */
-export const useOffered = (act: Act) => useSyncExternalStore(subscribe, () => acts[act], () => undefined);
+/** What is lent as act, if anything is; none asked for, nothing drawn again as one is lent. */
+export const useOffered = (act: Act | undefined) => useSyncExternalStore(subscribe, () => (act ? acts[act] : undefined), () => undefined);
 
 /** 菜单键 in the composer: ≡, the home dock's own (mobiledock.tsx), a key as 添加文件 is. */
 export const MenuKey = ({ onPress }: { onPress: () => void }) => (

@@ -40,6 +40,7 @@ import (
 // Options configure an executor.
 type Options struct {
 	URL   string // ws(s)://…/v1/internal/exec
+	At    string // the Iridium's address as this computer's settings have it (api.CUBy.At)
 	Token string
 	State string // its own directory: holders' files, scratch
 	// Home is the home it says in its hello ("": the user's); tests give one of theirs, where the

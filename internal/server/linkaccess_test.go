@@ -88,7 +88,7 @@ func TestLinkScopeChanges(t *testing.T) {
 	if err := a.s.st.DropAccess("link:" + id); err != nil {
 		t.Fatal(err)
 	}
-	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Admin: true, Bash: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+id, who), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	cli := gate.HostIdentity
 	cli.Login = b.s.meID()
 	if _, err := rm.Choices(gate.NewContext(t.Context(), cli), "codex"); err != nil {
@@ -143,6 +143,11 @@ func testReturnVisit(t *testing.T, a, b *live, id, source, receiver string) {
 	denied(source)
 	path := "/v1/internal/channels/" + ch + "/members"
 	var members api.ChannelMembers
+	// Member alone has no Harness: its card gives one.
+	if code := b.asLogin(b.s.webToken, receiver, "POST", path, api.NewMember{Node: a.s.self, Agent: "claude", Nick: "helper"}, nil); code != 403 {
+		t.Fatalf("add an agent with no Harness: %d", code)
+	}
+	a.want(200, "socket", "PUT", grantPath("link:"+id, b.s.personID(receiver)), api.MachineGrant{Admin: true, Harness: []string{"claude"}}, nil)
 	if code := b.asLogin(b.s.webToken, receiver, "POST", path, api.NewMember{Node: a.s.self, Agent: "claude", Nick: "helper"}, &members); code != 200 {
 		t.Fatalf("add offered agent: %d", code)
 	}

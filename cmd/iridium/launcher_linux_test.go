@@ -31,7 +31,7 @@ func TestLauncher(t *testing.T) {
 		t.Fatalf("systemd, no user manager: %#v", l)
 	}
 	os.WriteFile(sock, nil, 0o600)
-	if l := launcher(state); l != (platform.Systemd{}) {
+	if l := launcher(state); l != (platform.Systemd{Slice: platform.WorkSlice(state)}) {
 		t.Fatalf("systemd and its user manager: %#v", l)
 	}
 }

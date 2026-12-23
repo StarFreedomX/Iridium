@@ -941,6 +941,10 @@ func (d *Driver) message(m *record) {
 		cur.Tokens = agent.Tokens{Input: cur.Input + u.Input, Output: cur.Output + u.Output, CacheRead: cur.CacheRead + u.CacheRead, CacheWrite: cur.CacheWrite + u.CacheWrite}
 		cur.CostUSD += stepCost
 		d.runModels[stepModel] = cur
+		if part, ok := d.takeTurnUsageLocked(); ok {
+			part.Part = d.state != agent.Idle
+			d.EmitLocked(part)
+		}
 	}
 	var items []struct {
 		Type string `json:"type"`

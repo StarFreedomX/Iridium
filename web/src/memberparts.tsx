@@ -1,7 +1,7 @@
 // A member's card and its parts, drawn from what they are given: the members' pages (members.tsx)
 // and the desktop app's 权限配置 (appwin/roster.tsx), each giving its own words (memberKit).
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRight, Link2, ShieldCheck } from "lucide-react";
+import { ChevronRight, Link2, LoaderCircle, ShieldCheck } from "lucide-react";
 import type { Agent, MachineMember } from "./api/types.gen";
 import { GroupChip } from "./groupchip";
 import type { Shown } from "./guest";
@@ -203,7 +203,9 @@ export function Summary({
   );
 }
 
-/** A card that folds open where its head is pressed (collapsed by default). */
+/** A card that folds open where its head is pressed (collapsed by default). busy: what is in it is
+ *  being read, a ring in the arrow's place. bare: nothing in it, no arrow. Either way its owner
+ *  keeps it shut. */
 export function FoldCard({
   who,
   head,
@@ -213,6 +215,8 @@ export function FoldCard({
   onOpenChange,
   ariaLabel,
   faint,
+  busy,
+  bare,
   bodyClass,
   extra,
 }: {
@@ -224,6 +228,8 @@ export function FoldCard({
   onOpenChange?: (open: boolean) => void;
   ariaLabel?: string;
   faint?: boolean;
+  busy?: boolean;
+  bare?: boolean;
   bodyClass?: string;
   extra?: Record<string, unknown>;
 }) {
@@ -238,11 +244,17 @@ export function FoldCard({
   };
   return (
     <div data-member={who} aria-label={ariaLabel} className={cn("rounded-xl transition-[background-color,box-shadow,opacity] duration-(--dur-2) hover:g-picked", open && "g-picked", faint && "opacity-60")} {...extra}>
-      <div role="button" tabIndex={0} aria-expanded={open} onClick={toggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())} className="flex min-h-[52px] cursor-pointer items-center gap-2.5 px-2.5 py-[7px] select-none">
+      <div role="button" tabIndex={0} aria-expanded={open} aria-busy={busy || undefined} onClick={toggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())} className="flex min-h-[52px] cursor-pointer items-center gap-2.5 px-2.5 py-[7px] select-none">
         {head}
-        <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", open && "rotate-90")}>
-          <path d="m9 6 6 6-6 6" />
-        </svg>
+        {busy ? (
+          <LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin text-ink-3" />
+        ) : bare ? (
+          <span className="w-3.5 shrink-0" />
+        ) : (
+          <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", open && "rotate-90")}>
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        )}
       </div>
       <div
         onTransitionEnd={(e) => e.target === e.currentTarget && !open && setShown(false)}

@@ -17,7 +17,7 @@ import { t, useLang } from "../../i18n";
 import { Segmented } from "../../me";
 import { openChat } from "../../route";
 import { useHostAccess } from "../../data";
-import { useCarried, useList } from "../../store";
+import { rowIn, useCarried, useList } from "../../store";
 import { Marked, TagDots } from "../../colors";
 import { errText, toast } from "../../toast";
 import { ago, cn, CopyKey, IconKey, MENU_ITEM, MenuPortal, PopSurface, ROOM_SIDE, TerminalIcon, useMinute, usePointAnchor } from "../../ui";
@@ -289,7 +289,7 @@ function Meta({ channel, x, lang, done }: { channel: string; x: Script; lang: st
   const list = useList();
   const members = useMembers(channel);
   const by = x.changed;
-  const row = by.session ? list?.find((s) => s.id === by.session) : undefined;
+  const row = by.session ? rowIn(list, by.session) : undefined;
   const kind = (row?.agent ?? members?.members.find((m) => m.session === by.session)?.agent ?? "") as Agent;
   const face = by.session ? (
     <span className="grid size-5 shrink-0 place-items-center rounded-face g-disc">

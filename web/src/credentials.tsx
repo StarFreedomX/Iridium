@@ -13,7 +13,7 @@ import type { SecretInfo, SecretScope } from "./api/types.gen";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { secretsQ, useApps } from "./data";
-import { Disc, ItemRow } from "./itemrow";
+import { AddItemRow, Disc, ItemRow } from "./itemrow";
 import { accessQ } from "./machineroster";
 import { ahead } from "./prefetch";
 import { personPattern } from "./who";
@@ -26,10 +26,11 @@ import { ago, Avatar, cn, own, useLongPress, useMenuAt, usePointAnchor, MenuPort
 const NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const BOX = "h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm outline-none placeholder:text-ink-3 pointer-coarse:h-11";
 
-/** The credentials, the settings' 凭据 (manage.tsx): what waits on top, a new one being stored (its 新建),
- *  then each by name; pressed, its page (open). */
-export function SecretsPane({ adding, done, open }: { adding: boolean; done: () => void; open: (name: string) => void }) {
+/** The credentials, the settings' 凭据 (manage.tsx): what waits on top, then each by name (pressed,
+ *  its page: open), a new one at their foot. */
+export function SecretsPane({ open }: { open: (name: string) => void }) {
   useLang();
+  const [adding, setAdding] = useState(false);
   const q = useQuery(secretsQ);
   const confirms = useConfirms().filter((c) => c.kind === "secret_set" || c.kind === "secret_use");
   const list = q.data?.secrets ?? [];
@@ -42,13 +43,13 @@ export function SecretsPane({ adding, done, open }: { adding: boolean; done: () 
           ))}
         </div>
       )}
-      {adding && <NewSecret done={done} />}
       {q.isError && <p className="m-0 text-sm text-ink-3">{errText(q.error)}</p>}
-      {q.data && !list.length && !adding && <p className="m-0 text-sm text-ink-3">{t("secrets.none")}</p>}
+      {q.data && !list.length && !adding && <p className="m-0 px-2.5 text-sm text-ink-3">{t("secrets.none")}</p>}
       <section className="flex flex-col" aria-label={t("secrets.title")}>
         {list.map((s) => (
           <SecretRow key={s.name} s={s} open={() => open(s.name)} />
         ))}
+        {adding ? <NewSecret done={() => setAdding(false)} /> : <AddItemRow id="secret-add" label={t("manage.newSecret")} onClick={() => setAdding(true)} />}
       </section>
     </div>
   );
@@ -103,7 +104,7 @@ function NewSecret({ done }: { done: () => void }) {
   };
   return (
     <form
-      className="g-pop flex flex-col gap-3 rounded-xl border border-edge/70 bg-fill/35 p-3.5"
+      className="g-pop mt-2 flex flex-col gap-3 rounded-xl border border-edge/70 bg-fill/35 p-3.5"
       onSubmit={(e) => {
         e.preventDefault();
         void store();

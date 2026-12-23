@@ -119,6 +119,12 @@ func (h *Host) wakeProducersSoon() {
 
 // Input executes one low-latency interactive control or clipboard action on this host.
 func (h *Host) Input(ctx context.Context, req api.CUInput) (api.CUInputResult, error) {
+	res, err := h.input(ctx, req)
+	res.Error = h.reason(req.By, res.Error)
+	return res, err
+}
+
+func (h *Host) input(ctx context.Context, req api.CUInput) (api.CUInputResult, error) {
 	if !h.Enabled() {
 		return api.CUInputResult{}, ErrDisabled
 	}

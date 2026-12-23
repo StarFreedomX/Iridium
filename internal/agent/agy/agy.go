@@ -211,7 +211,8 @@ type Driver struct {
 	title   string
 	context int
 	window  int
-	run     agent.Tokens     // cumulative turn tokens from usage_update for cancelled/crashed turns
+	run     agent.Tokens     // cumulative turn tokens from usage_update
+	told    agent.Tokens     // what of them was told (TurnUsage)
 	subIdx  map[string]int64 // subagent conversationId -> next gen_metadata idx already accounted
 	// compacting: the /compact sent (its id), from when and the context then: agy says nothing
 	// of a compaction but the prompt's answer (agy 1.5.10), so the turn is one until that.
@@ -267,7 +268,7 @@ func (d *Driver) reset() {
 	d.text.Reset()
 	d.thought.Reset()
 	d.reply = ""
-	d.run = agent.Tokens{}
+	d.run, d.told = agent.Tokens{}, agent.Tokens{}
 	d.subIdx = map[string]int64{}
 }
 
@@ -625,10 +626,7 @@ func (d *Driver) Detach() {
 	d.mu.Lock()
 	if !d.loading {
 		d.flushSubagentsLocked(true)
-		if d.run != (agent.Tokens{}) {
-			d.EmitLocked(agent.TurnUsage{Tokens: d.run, Context: d.context})
-			d.run = agent.Tokens{}
-		}
+		d.tellRunLocked(d.run, false)
 	}
 	d.resetLocked()
 	d.w = nil
@@ -1402,10 +1400,7 @@ func (d *Driver) response(f *frame, replay bool) {
 			if !replay && len(d.outstanding) == 0 && d.state != agent.Idle {
 				d.sealLocked()
 				d.flushSubagentsLocked(!d.loading)
-				if d.run != (agent.Tokens{}) {
-					d.EmitLocked(agent.TurnUsage{Tokens: d.run, Context: d.context})
-					d.run = agent.Tokens{}
-				}
+				d.tellRunLocked(d.run, false)
 				d.EmitLocked(agent.TurnFailed{Why: f.Error.Message})
 				d.settled()
 			}
@@ -1439,13 +1434,9 @@ func (d *Driver) response(f *frame, replay bool) {
 		last = len(d.outstanding) == 0 && (s.Usage != nil || s.StopReason != "end_turn")
 	}
 	if u := s.Usage; u != nil {
-		if tok := normalizeTokens(u, d.openCode); tok != (agent.Tokens{}) {
-			d.EmitLocked(agent.TurnUsage{Tokens: tok, Context: d.context})
-		}
-		d.run = agent.Tokens{}
-	} else if last && d.run != (agent.Tokens{}) {
-		d.EmitLocked(agent.TurnUsage{Tokens: d.run, Context: d.context})
-		d.run = agent.Tokens{}
+		d.tellRunLocked(cmp.Or(normalizeTokens(u, d.openCode), d.told), false)
+	} else if last {
+		d.tellRunLocked(d.run, false)
 	}
 	if last {
 		d.flushSubagentsLocked(!replay && !d.loading)
@@ -1745,6 +1736,9 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			}
 			if tok := normalizeTokens(tu, d.openCode); tok != (agent.Tokens{}) {
 				d.run = tok
+				if d.state != agent.Idle {
+					d.tellRunLocked(tok, true)
+				}
 			}
 		}
 		if live && d.compacting.id == "" && prev >= autoCompactMin && u.Used > 0 && u.Used*10 <= prev*6 {
@@ -1905,6 +1899,18 @@ func subagentIDOfResult(u *update, text string) string {
 	return ""
 }
 
+// tellRunLocked tells what of the prompt's use, total so far, was not told yet; part: it goes on.
+func (d *Driver) tellRunLocked(total agent.Tokens, part bool) {
+	if tok := total.Sub(d.told); tok != (agent.Tokens{}) {
+		d.EmitLocked(agent.TurnUsage{Tokens: tok, Context: d.context, Part: part})
+	}
+	if part {
+		d.told = total
+	} else {
+		d.run, d.told = agent.Tokens{}, agent.Tokens{}
+	}
+}
+
 func (d *Driver) noteSubagentLocked(cid string) {
 	if d.openCode || d.home == "" || !isSubagentID(cid) || cid == d.session {
 		return
@@ -1944,7 +1950,7 @@ func (d *Driver) readSubagentUsageLocked(cid string, emit bool) {
 		models[name] = agent.ModelUsage{Tokens: tok}
 	}
 	if sum != (agent.Tokens{}) {
-		d.EmitLocked(agent.TurnUsage{Tokens: sum, Models: models, Context: d.context})
+		d.EmitLocked(agent.TurnUsage{Tokens: sum, Models: models, Context: d.context, Part: d.state != agent.Idle})
 	}
 }
 

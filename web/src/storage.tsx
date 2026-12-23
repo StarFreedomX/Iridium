@@ -410,7 +410,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
           {batchConfirm && selItems.length > 0 && (
             <div className="mt-2 rounded-lg border border-ink/12 p-2.5 text-xs">
               <div className="font-medium text-ink">{t("space.applyConfirm", { n: selItems.length })}</div>
-              <ul className="mt-1 space-y-0.5 text-ink-2">
+              <ul className="mt-1 flex flex-col gap-0.5 text-ink-2">
                 {selItems.map((it) => (
                   <li key={it.id} className="flex justify-between gap-2 tabular-nums">
                     <span>{itemTitle(it.id)}</span>

@@ -63,6 +63,9 @@ type caller struct {
 	commandTerm   string
 	commandSocket bool // a host command whose terminal and opener were checked on the unix socket
 	linkCommand   *term.LinkCommand
+	// calledBy: the Iridium (a link's ID) the agent's turn these words are of was called from,
+	// known where the turn may be over (embedSaid; calledAt).
+	calledBy string
 	// member: a linked Iridium's person its Link row makes a Member here, at this Iridium's settings
 	// (settingsMember): a Member of this one to the routes, by its own ID.
 	member bool
@@ -279,7 +282,7 @@ func (s *Server) openGate() error {
 		return err
 	}
 	s.g = g
-	s.webToken, err = webapp.AppToken(g, s.cfg.StatePath())
+	s.webToken, err = webapp.AppToken(g)
 	return err
 }
 
@@ -295,6 +298,7 @@ func (s *Server) newWeb(enabled bool, origin string) (*webapp.Web, error) {
 		Hosts:        s.cfg.Hosts,
 		Probe:        s.probing,
 		OnJoin:       s.joined,
+		Asks:         &s.connects,
 		OnPasskey:    func(string) { s.terminalsChanged() },
 		Open:         openPath,
 		Chat:         chatRoute,
@@ -504,13 +508,10 @@ func (s *Server) deviceOfCaller(c caller) string {
 
 // appOf is an app (or the host) as the API lists it, with today's use.
 func (s *Server) appOf(info gate.EndpointInfo) api.App {
-	a := api.App{
-		ID: info.ID, Name: info.Name, Type: info.Type, Avatar: info.Avatar,
-		Online: info.Online > 0 || info.Host(), Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
-		UsedToday: s.usedToday(info.ID), ManagedLogins: s.appManagedLogins(info),
-	}
-	if info.Host() {
-		a.Host, a.Device = true, s.deviceOf(info.ID)
+	a := appFace(info)
+	a.UsedToday, a.ManagedLogins = s.usedToday(info.ID), s.appManagedLogins(info)
+	if a.Host {
+		a.Device = s.deviceOf(info.ID)
 	}
 	if s.appMayManageLogins(info) {
 		a.Color = s.appColor(info.ID)
@@ -522,11 +523,26 @@ func (s *Server) appOf(info gate.EndpointInfo) api.App {
 func (s *Server) loginOf(info gate.EndpointInfo) api.Login {
 	a := s.can(s.webWho(info.ID, info.Name), store.Host)
 	passkeys, sessions := s.web().Counts(info.ID)
+	l := s.loginFace(info)
+	l.Passkeys, l.Sessions = passkeys, sessions
+	l.UsedToday, l.Device = s.usedToday(s.personID(info.ID)), s.deviceOf(info.ID)
+	l.Admin, l.Bash, l.All, l.Master, l.Guilds = a.Admin, a.Bash, a.All, s.hostMaster(s.personID(info.ID)), a.Guilds
+	return l
+}
+
+// appFace and loginFace are who an app or a login of this node is, as the gate has it: nothing of
+// it read from the store.
+func appFace(info gate.EndpointInfo) api.App {
+	return api.App{
+		ID: info.ID, Name: info.Name, Type: info.Type, Avatar: info.Avatar, Host: info.Host(),
+		Online: info.Online > 0 || info.Host(), Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
+	}
+}
+
+func (s *Server) loginFace(info gate.EndpointInfo) api.Login {
 	return api.Login{
-		App: s.self, ID: info.ID, Name: info.Name, Avatar: info.Avatar, Passkeys: passkeys,
-		Sessions: sessions, Online: info.Online > 0, Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
-		ApprovedAt: ms(info.ApprovedAt), UsedToday: s.usedToday(s.personID(info.ID)), Device: s.deviceOf(info.ID),
-		Admin: a.Admin, Bash: a.Bash, All: a.All, Master: s.hostMaster(s.personID(info.ID)), Guilds: a.Guilds,
+		App: s.self, ID: info.ID, Name: info.Name, Avatar: info.Avatar, Online: info.Online > 0, Connections: info.Online,
+		CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt), ApprovedAt: ms(info.ApprovedAt),
 	}
 }
 

@@ -14,7 +14,7 @@ import { channelLamp } from "./chat/channel/lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./chat/channel/profilecard";
 import { colorVar } from "./colors";
 import { useNewHere } from "./create";
-import { useApps } from "./data";
+import { manages, useApps, useMe } from "./data";
 import { splitDirKey } from "./directory";
 import { openWindows } from "./file-window";
 import { FileBrowserHandle, warmFileBrowser } from "./filebrowser-trigger";
@@ -26,7 +26,8 @@ import { NodeBadge, nodeStateText, oldText } from "./nodebadge";
 import { atNode, createAt, formatPlace, nodeArg } from "./places";
 import { Crop } from "./profile";
 import { openChat } from "./route";
-import { errText, toast } from "./toast";
+import { failed, toast } from "./toast";
+import { writeText } from "./clipboard";
 import { lazyAhead } from "./prefetch";
 import { Avatar, cn, lampOf, PeerFace, PopSurface, Tip } from "./ui";
 
@@ -51,7 +52,7 @@ export function FolderMark({ open, color, remote, m, off, size = 15, className, 
       aria-hidden
     >
       <Folder size={size} />
-      <FolderOpen size={size} />
+      <FolderOpen size={size} className="g-swap-on" />
     </span>
   );
   if (!remote) return mark;
@@ -127,6 +128,8 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
   const filesHandle = useContext(FileBrowserHandle);
   const apps = useApps().data?.apps ?? [];
   const editable = !!g.editable && !g.node;
+  // Bound to another folder: by who manages here alone, not its computer's owner.
+  const rebinds = manages(useMe().data) && editable;
   const [picture, setPicture] = useState<string>();
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -209,7 +212,7 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
   // The path as a place is written (places.ts formatPlace): "/@ir/<computer>@<node>/<path>".
   const sp = shownPath(g.root, g.m ? [g.m] : []);
   const path = formatPlace({ machine: g.m?.id, path: sp.real }, (id) => (id && g.m?.name ? atNode(g.m.name) : undefined));
-  const copy = () => void navigator.clipboard.writeText(path).then(() => toast(t("toast.copied")), (e: unknown) => toast(t("err.action"), { error: true, description: errText(e) }));
+  const copy = () => void writeText(path).then(() => toast(t("toast.copied")), failed);
   const keys: CardKey[] = [
     // The file browser at its folder (not kept in it, as 新建子文件夹 is); a channel made there in it.
     ...(g.browses && g.root && !g.node ? [{ key: "open", icon: <FolderOpen size={15} />, label: t("group.openFolder"), run: () => (done(), createAt({ ...place(), within: undefined })), ahead: () => warmFileBrowser(place()) }] : []),
@@ -359,7 +362,7 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
                       <Copy size={12} />
                     </button>
                   </Tip>
-                  {editable && (
+                  {rebinds && (
                     <Tip label={t("group.rebind")}>
                       <button
                         type="button"
@@ -378,7 +381,7 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
                 </span>
               </div>
             )}
-            {editable && (g.root ? (!filesHandle && editingDir) : true) && (
+            {rebinds && (g.root ? (!filesHandle && editingDir) : true) && (
               <Suspense fallback={null}>
                 <DirectoryRow
                   key={g.root || "unbound"}

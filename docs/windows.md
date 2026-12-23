@@ -4,7 +4,7 @@ Windows 优先用发布页的 `Iridium-Setup-<版本>-<架构>.exe`。安装器�
 
 ## 依赖
 
-- 构建：Go 1.27.3、Node 24 / npm；Windows 安装器另需 Inno Setup 6.7+（`ISCC.exe`，只在构建时用）。Go 构建不需要 cgo。
+- 构建：Go 1.27.5、Node 24 / npm；Windows 安装器另需 Inno Setup 6.7+（`ISCC.exe`，只在构建时用）。Go 构建不需要 cgo。
 - 运行：Windows 10 或更高版本；桌面窗口使用 WebView2 Runtime（Windows 11 自带，旧 Windows 10 若没有需安装 Evergreen Runtime）。
 - Agent 是外部程序：Claude Code、Codex、pi、DeepSeek Harness、Antigravity、OpenCode 各自安装并登录。视频缩略图可用 `ffmpeg`；公网访问可用 `cloudflared`。它们不随安装器捆绑，也不由卸载器删除。
 

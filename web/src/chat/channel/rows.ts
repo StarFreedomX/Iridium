@@ -122,6 +122,26 @@ export function grouped<S>(lines: readonly Line<S>[], mine: (a: Person) => boole
   return out;
 }
 
+/** The groups of msgs made from those of was (grouped of ordered, with no bubble among them) where
+ *  the same messages only say more: the one written on in its group, every other group the object it
+ *  was. A piece of a message comes many times a second, and each went over the whole conversation.
+ *  None (undefined) where a message came or went, or is another's or of another time now. */
+export function regrown<S>(groups: Group<S>[], was: readonly Msg[], msgs: readonly Msg[], mine: (a: Person) => boolean): Group<S>[] | undefined {
+  if (was.length !== msgs.length) return undefined;
+  let out = groups;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const old = was[i]!, m = msgs[i]!;
+    if (old === m) continue;
+    if (old.n !== m.n || old.time !== m.time || senderOf(old, mine) !== senderOf(m, mine)) return undefined;
+    const at = out.findLastIndex((g) => g.lines.some((l) => l.m === old));
+    if (at < 0) return undefined;
+    const g = out[at]!;
+    if (out === groups) out = groups.slice();
+    out[at] = { ...g, ...(g.lines[0]!.m === old ? { author: m.author } : {}), lines: g.lines.map((l) => (l.m === old ? { ...l, m } : l)) };
+  }
+  return out;
+}
+
 /** Earlier relays could leave an interrupted span on a progress message
  *  and put its continuation on the next, work-only message. Keep both
  *  sequence numbers for jumps, but draw the full span on the last one. */

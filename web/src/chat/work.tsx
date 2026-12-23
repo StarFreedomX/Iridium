@@ -18,7 +18,8 @@ import { faultOf } from "../faults";
 import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
-import { useCarried, useCarriedPick, useListRow } from "../store";
+import { useCarried, useCarriedPick, useRowField } from "../store";
+import { AGAIN_AFTER, opened } from "../stream";
 import { t, useLang } from "../i18n";
 import { cn, isPhone, keep, kept, PopSurface } from "../ui";
 import { useAway, Where } from "./away";
@@ -32,7 +33,7 @@ import { Pictures, PictureToggle } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
-import { alignWork, anchorWork, workBottom } from "./stick";
+import { engineOf } from "./scroll/engine";
 
 export { allStepsOf, readSteps, stepsOf };
 
@@ -182,7 +183,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   // Its session where its record is here; none else (nothing read or kept by it).
   const full = useHostAccess();
   const rec = can.open && full ? session : null;
-  const cwd = useListRow(channel)?.cwd;
+  const cwd = useRowField(channel, (r) => r?.cwd);
   const listedAway = useAway(channel, rec);
   const away = givenAway ?? listedAway;
   const from = work ? work.from : span?.from;
@@ -218,10 +219,12 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     return () => clearTimeout(id);
   }, [reached, began, work?.running, work?.steps]);
   const reveal = useRef<HTMLDivElement>(null);
-  // A failed record request must leave the channel summary usable and retryable.
-  const [unread, setUnread] = useState(false);
+  // How many reads of its record failed in a row. It is read again by itself (below); from the
+  // second on that is said, over the channel's own summary, still usable.
+  const [misses, setMisses] = useState(0);
   // Refused (403): not to be had by trying again; the line says so instead of offering a retry.
   const [refused, setRefused] = useState(false);
+  const unread = refused || misses > 1;
   const [attempt, retry] = useState(0);
   const limit = work && end === undefined ? Math.max(steps, 1) : undefined;
   // The line and its expanded list read the same summaries. Opening or filtering the list
@@ -231,13 +234,23 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     if (whole && !running) return;
     let active = true;
     void readSteps(session, from, end, work && end === undefined ? steps : undefined)
-      .then(() => { if (active) setUnread(false); }, (e: unknown) => {
+      .then(() => { if (active) (setMisses(0), setRefused(false)); }, (e: unknown) => {
         if (!active) return;
-        setUnread(true);
+        setMisses((n) => n + 1);
         setRefused(faultOf(e) === "no_permission");
       });
     return () => { active = false; };
   }, [opens, open, session, from, steps, running, end, thinking, whole, attempt]);
+  useEffect(() => {
+    if (!misses || refused) return;
+    const again = () => retry((x) => x + 1);
+    const at = farNode(session);
+    const back = (node?: string) => { if (!node || node === at) again(); };
+    opened.add(back);
+    const after = AGAIN_AFTER[misses - 1];
+    const id = after === undefined ? undefined : setTimeout(again, after);
+    return () => { opened.delete(back); clearTimeout(id); };
+  }, [misses, refused, session]);
   const after = span?.after;
   const recorded = useMemo(() => (end === undefined && after === undefined ? blocks : blocks?.filter((b) => (end === undefined || parseInt(b.at) < end) && (after === undefined || parseInt(b.at) >= after))), [blocks, end, after]);
   const all = useMemo(() => (recorded ? allStepsOf(recorded, running, limit) : undefined), [recorded, running, limit]);
@@ -392,7 +405,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
-    if (!stays && reveal.current) anchorWork(reveal.current, !open);
+    if (!stays && reveal.current) engineOf(reveal.current)?.startFold(reveal.current, !open);
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, key, !open);
@@ -407,7 +420,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   const reverse = (event: MouseEvent<HTMLDivElement>) => {
     const row = reveal.current;
     if (open || !row || !event.detail || !row.hasAttribute("data-folding")) return;
-    const bottom = workBottom(row);
+    const bottom = engineOf(row)?.edgeOf(row);
     const height = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
     if (bottom === undefined || event.clientY < bottom - height || event.clientY > bottom) return;
     event.preventDefault();
@@ -660,7 +673,7 @@ function useStepWindow(reveal: RefObject<HTMLDivElement | null>, count: number, 
       const height = footer?.getBoundingClientRect().height || 28;
       const size = pane?.clientHeight || window.innerHeight || 800;
       const rows = Math.ceil(size / height) + 1;
-      const bottom = workBottom(root);
+      const bottom = engineOf(root)?.edgeOf(root);
       const top = pane?.getBoundingClientRect().top ?? 0;
       // A scroll event can precede ResizeObserver on the final frame, when
       // the full height replaces the clipped height. Use the pinned edge.
@@ -715,7 +728,7 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
       frame.current = 0;
       el.removeAttribute("data-folding");
       el.style.removeProperty("height");
-      alignWork(el, true);
+      engineOf(el)?.endFold(el);
       retain(open);
     };
     const duration = motion.fold(open);
@@ -730,7 +743,6 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
       // pointer even when the final list is taller than the pane.
       const end = open ? Math.min(extent, content!.getBoundingClientRect().height) : 0;
       el.style.height = Math.round(end + (start - end) * (1 - t) ** 3) + "px";
-      alignWork(el, false);
       frame.current = requestAnimationFrame(step);
     };
     step(began);
@@ -830,7 +842,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
     if (!open || !event.detail || !box.hasAttribute("data-up")) return;
     const footer = box.querySelector<HTMLElement>("[data-collapse]");
     if (!footer || footer.contains(event.target as Node)) return;
-    const bottom = workBottom(box) ?? footer.getBoundingClientRect().bottom;
+    const bottom = engineOf(box)?.edgeOf(box) ?? footer.getBoundingClientRect().bottom;
     if (event.clientY < bottom - footer.offsetHeight || event.clientY > bottom) return;
     event.stopPropagation();
     event.preventDefault();

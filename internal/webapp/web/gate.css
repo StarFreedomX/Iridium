@@ -45,6 +45,11 @@
   --picked-shadow: inset 0 .5px 0 rgb(255 255 255 / .11), 0 0 0 .5px rgb(255 255 255 / .08), 0 2px 6px rgb(0 0 0 / .35);
 }
 
+/* From one of our pages to the next: the one before over it till it is whole, then faded (gate.js). */
+@view-transition { navigation: auto; }
+:root[data-arriving]::view-transition-old(root) { z-index: 1; animation: none; mix-blend-mode: normal; }
+:root[data-arriving]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 [hidden] { display: none !important; }
 
@@ -73,7 +78,14 @@ body > .ir-planet { z-index: -1; }
 .card { width: 100%; max-width: 20rem; pointer-events: auto; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; margin-bottom: 1.625rem; }
 .head h1 { min-width: 0; font-size: 1.4375rem; font-weight: 650; line-height: 1.35; letter-spacing: -.015em; overflow-wrap: anywhere; }
-.head:not(:has(:not([hidden]))) { display: none; }
+/* The title as a choice of two: the one shown in ink. */
+.tabs { display: flex; gap: 1.125rem; }
+.tabs button { padding: 0; border: 0; border-radius: .375rem; background: none; font: inherit; font-size: 1.4375rem; font-weight: 650; line-height: 1.35; letter-spacing: -.015em; white-space: nowrap; color: var(--muted); opacity: .6; cursor: pointer; transition: color .18s, opacity .18s; }
+.tabs button:hover { opacity: 1; }
+.tabs button[aria-selected=true] { color: var(--fg); opacity: 1; }
+.tabs button:focus { outline: none; }
+.tabs button:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
+.head:not(:has(> :not([hidden]))) { display: none; }
 .face { flex: none; width: 3.75rem; height: 3.75rem; border-radius: 50%; object-fit: cover; box-shadow: var(--picked-shadow); animation: enter .2s cubic-bezier(0, 0, .2, 1); }
 
 .planets { position: fixed; z-index: 2; top: max(.9375rem, env(safe-area-inset-top)); right: max(1.375rem, env(safe-area-inset-right)); }
@@ -96,6 +108,7 @@ body > .ir-planet { z-index: -1; }
 .view { display: flex; flex-direction: column; animation: enter .2s cubic-bezier(0, 0, .2, 1); }
 @keyframes enter { from { opacity: 0; transform: translateY(4px); } }
 #v-wait { align-items: center; padding: .5rem 0; color: var(--muted); }
+.head:has(+ #v-wait:not([hidden])) { display: none; }
 form { display: flex; flex-direction: column; }
 
 input {
@@ -147,7 +160,7 @@ input[aria-invalid=true] { color: var(--danger); }
 .btn.ghost { align-self: flex-start; justify-content: flex-start; width: auto; height: 2.5rem; padding: 0 .5rem; margin-left: -.5rem; background: transparent; box-shadow: none; color: var(--muted); font-weight: 400; }
 .btn.ghost:not(:disabled):hover { translate: none; color: var(--fg); }
 .btn.ghost:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
-.btn[aria-busy=true]::before, .spinner {
+.btn[aria-busy=true]::before, .spinner:not(.ir-wait) {
   content: "";
   width: 1rem;
   height: 1rem;
@@ -157,7 +170,7 @@ input[aria-invalid=true] { color: var(--danger); }
   animation: spin .7s linear infinite;
   flex: none;
 }
-.spinner { display: inline-block; }
+.spinner:not(.ir-wait) { display: inline-block; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .note { font-size: .8125rem; color: var(--muted); text-align: center; text-wrap: balance; }
@@ -217,6 +230,12 @@ input[aria-invalid=true] { color: var(--danger); }
 .pick > * { grid-area: 1 / 1; align-self: center; transition: opacity .18s cubic-bezier(0, 0, .2, 1), visibility .18s; }
 .pick > .off { opacity: 0; visibility: hidden; pointer-events: none; }
 .ways { display: flex; flex-direction: column; gap: .625rem; }
+/* 登录 and 申请账号: from the same line down, the page still as one is changed for the other. */
+.card:has(#tabs:not([hidden])) { min-height: 17rem; }
+.card:has(#tabs:not([hidden])) .pick > * { align-self: start; }
+.ways.turned { animation: enter .2s cubic-bezier(0, 0, .2, 1); }
+.asked { display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: 2.875rem; font-size: .9375rem; color: var(--muted); }
+.asked b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg); }
 .add { display: flex; flex-direction: column; gap: .5rem; }
 /* Its code large, one line under it, in a box as wide as the keys. */
 .add-box { display: flex; flex-direction: column; align-items: center; gap: .25rem; padding: 1rem .75rem; border-radius: .875rem; box-shadow: inset 0 0 0 1px var(--line); }
@@ -245,6 +264,11 @@ input[aria-invalid=true] { color: var(--danger); }
 @supports (-webkit-touch-callout: none) { .linkfield input { font-size: 1rem; } }
 #link-go { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border: 0; border-radius: .625rem; background: var(--picked); box-shadow: var(--picked-shadow); color: var(--fg); cursor: pointer; transition: opacity .15s, box-shadow .15s; }
 #link-go:disabled { opacity: .35; box-shadow: none; background: none; cursor: default; }
+/* A name in it: the key says what it does. */
+#link-go span { display: none; }
+#link-go.ask { width: auto; padding: 0 .75rem; font: 600 .875rem/1 var(--font); white-space: nowrap; }
+#link-go.ask svg { display: none; }
+#link-go.ask span { display: inline; }
 #link-go:focus { outline: none; }
 #link-go:focus-visible { box-shadow: 0 0 0 3px var(--ring); }
 

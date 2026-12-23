@@ -13,6 +13,7 @@
 import { waveTint } from "./wavehue";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
+import { inHand } from "./inhand";
 import { motion } from "./motion";
 import { cn, keep, kept } from "./ui";
 import { fingersUp, wheelBegan } from "./wheelway";
@@ -179,7 +180,7 @@ export function PhoneDragHandle() {
       }}
       className="no-ring group/handle relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
-      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full opacity-75 group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-ink/30 group-focus-visible/handle:ring-offset-2 group-focus-visible/handle:ring-offset-paper transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
+      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full in-data-crown:bg-(--wave-on,#fff) in-data-crown:bg-none opacity-75 group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-ink/30 group-focus-visible/handle:ring-offset-2 group-focus-visible/handle:ring-offset-paper transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
   );
 }
@@ -196,6 +197,24 @@ const noClick = (e: MouseEvent) => (e.stopPropagation(), e.preventDefault());
 function swallowClick(ms: number) {
   addEventListener("click", noClick, { capture: true, once: true });
   setTimeout(() => removeEventListener("click", noClick, true), ms);
+}
+
+/** A finger's moves and its end go to what it went down on. That taken from the page meanwhile (a row
+ *  of the composer's stack answered, the chat turned), they no longer reach the window: heard there,
+ *  or the sheet stood half out for good. */
+function stayWith(down: TouchEvent, move: (e: TouchEvent) => void, end: () => void) {
+  const el = down.target;
+  if (!(el instanceof Node)) return;
+  const moved = (e: Event) => void (el.isConnected || move(e as TouchEvent));
+  const over = () => {
+    el.removeEventListener("touchmove", moved);
+    el.removeEventListener("touchend", over);
+    el.removeEventListener("touchcancel", over);
+    if (!el.isConnected) end();
+  };
+  el.addEventListener("touchmove", moved, { passive: false });
+  el.addEventListener("touchend", over);
+  el.addEventListener("touchcancel", over);
 }
 
 type PanelResizeOpts = {
@@ -269,6 +288,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
       const node = opts.getEl();
       if (!node) return false;
       mine = true;
+      inHand(true);
       prevHeight = node.style.height;
       ({ most, floor } = opts.bounds(node, first, from.h, maxed));
       const raw = from.h - dy;
@@ -293,6 +313,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
       raf = 0;
     }
     if (from && mine) {
+      inHand(false);
       // Let go near its first height it goes back to it, near the window's top up to it; else
       // it stays as tall as it was made, on this device.
       const node = opts.getEl();
@@ -344,6 +365,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
     const p = e.touches[0];
     if (e.touches.length !== 1 || !p) return;
     begin(p.clientX, p.clientY, e.target as Element | null);
+    if (from) stayWith(e, move, end);
   };
   const move = (e: TouchEvent) => {
     const p = e.touches[0];
@@ -377,6 +399,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
   return {
     active: () => !!from,
     destroy: () => {
+      if (mine) inHand(false);
       if (raf) cancelAnimationFrame(raf);
       removeEventListener("touchstart", start);
       removeEventListener("touchmove", move);
@@ -465,18 +488,26 @@ const outBy = (part: number) => `translateY(calc(${(1 - part) * 100}% + ${(1 - p
 /** f once the frame under way has been painted. */
 const painted = (f: () => void) => requestAnimationFrame(() => setTimeout(f, 0));
 const sheets = new Map<string, HTMLElement>();
+let glides = 0; // the latest glide begun, or the latest time the sheet was taken in hand
 /** Sheet name's glide out or away begun at once, then told: what the page draws again for it (the
  *  dock, the chat under it, the chat opened from it) comes once the compositor has the glide, and
- *  holds none of it up (kumo, 2026-12-22). */
+ *  holds none of it up (kumo, 2026-12-22). Told, and the page has it otherwise (a chat opened in the
+ *  same draw put it away): it goes where the page has it. */
 export function glideSheet(name: string, out: boolean, tell: () => void) {
   const el = sheets.get(name);
   if (!el) return tell();
   el.style.transition = "";
   el.style.transform = outBy(out ? 1 : 0);
-  painted(tell);
+  const mine = ++glides;
+  painted(() => {
+    tell();
+    painted(() => painted(() => {
+      if (mine === glides && el.inert === out) el.style.transform = outBy(out ? 0 : 1);
+    }));
+  });
 }
 
-export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
+export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; crown?: ReactNode; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // Going down, it keeps its size till it is down: a chat picked from the whole window's sheet put
@@ -667,11 +698,13 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // user, 2026-11-07); grown past its height, it scrolls its words.
       const box = el.closest("textarea");
       // Nor from what takes a finger's moves itself (a slider, 选择文字's joystick: kumo,
-      // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in.
-      if ((mouse && box?.value) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest(`input, [role=listbox], [role=dialog], [role=menu], ${OWN_MOVES}`) || !now.current.zone(x)) return;
+      // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in: one in the foot, below;
+      // the home page round its foot takes its own too, and a swipe up on the foot is still the sheet's.
+      if ((mouse && box?.value) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest("input, [role=listbox], [role=dialog], [role=menu]") || !now.current.zone(x)) return;
       // From the composer's stack (and the empty pane's box) alone: not from the conversation,
       // where a finger moving up is reading on (kumo, 2026-11-25: it came up from anywhere).
-      if (!el.closest(`[${PULL}]`)) return;
+      const foot = el.closest(`[${PULL}]`);
+      if (!foot || foot.contains(el.closest(OWN_MOVES))) return;
       from = { x, y, t, h: height(), box: !!box };
       mine = false;
       last = { y, t, v: 0 };
@@ -680,6 +713,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       const p = e.touches[0];
       if (e.touches.length !== 1 || !p) return;
       begin(p.clientX, p.clientY, e.timeStamp, e.target as Element | null, false);
+      if (from) stayWith(e, move, end);
     };
     // Whether it went the sheet's way: then the event is its own (no scroll, no words chosen).
     const step = (x: number, y: number, t: number) => {
@@ -697,6 +731,8 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
           return false;
         }
         mine = true;
+        glides++;
+        inHand(true);
         // Coming out: what it will show, told before it is seen.
         now.current.onPull?.(from.x);
       }
@@ -711,6 +747,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     };
     const end = () => {
       if (from && mine) {
+        inHand(false);
         // A flick decides by its way; a slow drag by where it was let go: out once half of it is up.
         const out = Math.abs(last.v) > 0.4 ? last.v < 0 : at > 0.5;
         const x = from.x;
@@ -799,6 +836,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     addEventListener("pointerup", mup);
     addEventListener("pointercancel", mup);
     return () => {
+      if (mine) inHand(false);
       cancelAnimationFrame(raf);
       resize.destroy();
       removeEventListener("touchstart", start);
@@ -840,9 +878,18 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // Shut, past its own height.
       style={{ transform: outBy(open ? 1 : 0), height }}
     >
-      {name === "phone" && size !== "full" && <PhoneDragHandle />}
+      {/* The crown (serverrail.tsx): its ground goes up behind the grip to the sheet's own
+          corners, and what the sheet holds lies over its foot as a page of its own. */}
+      {crown ? (
+        <div ref={waveTint} data-tint-surface="" data-crown="" className="relative shrink-0 pb-4 [background:linear-gradient(90deg,var(--wave-a),var(--wave-deep))]">
+          <PhoneDragHandle />
+          {crown}
+        </div>
+      ) : (
+        name === "phone" && size !== "full" && <PhoneDragHandle />
+      )}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
-      <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
+      <div ref={body} className={cn("relative min-h-0", !!crown && "-mt-4 rounded-t-xl bg-paper pt-2", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}
       </div>
       {/* What it holds goes on under the dock, fading out over it (kumo, 2026-12-22: it was cut off

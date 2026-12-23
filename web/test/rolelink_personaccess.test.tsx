@@ -88,9 +88,10 @@ test("PersonCard edits the person's row with the members page's own keys", async
   const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/otae", admin: false, bash: false });
 
   const el = await draw(<PersonCard user="peer/otae" name="otae" />);
-  expect(el.textContent).toContain(`${t("access.user")} 1`);
+  expect(el.textContent).toContain("Alpha");
+  expect(el.textContent).not.toContain(t("access.user"));
   expect(el.textContent).not.toContain("·");
-  await act(async () => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")))!.click());
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("access.edit"))!.click());
   const chip = (name: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent === name)!;
   expect(chip("Claude").getAttribute("aria-checked")).toBe("true");
   expect(chip("Alpha").getAttribute("aria-checked")).toBe("true");

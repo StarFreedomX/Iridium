@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -129,10 +131,10 @@ func (f *Front) RebindTCP(addr string) error {
 	if rel, ok := old.(releasable); ok {
 		_ = rel.Release()
 	}
-	l, err := net.Listen("tcp", addr)
+	l, err := listenAgain(addr)
 	if err != nil {
 		// Restore the previous listener so the daemon never loses TCP access.
-		if back, berr := net.Listen("tcp", oldAddr); berr == nil {
+		if back, berr := listenAgain(oldAddr); berr == nil {
 			if wasKept {
 				back = handoff.Keep(back)
 			}
@@ -147,6 +149,17 @@ func (f *Front) RebindTCP(addr string) error {
 	f.tcp = l
 	f.serveTCP(l, nextGen)
 	return nil
+}
+
+// listenAgain listens on addr, its port just let go. A child process that is being started holds a
+// copy of the old listener till its exec, some milliseconds: a port in use is tried for a second.
+func listenAgain(addr string) (net.Listener, error) {
+	for end := time.Now().Add(time.Second); ; time.Sleep(2 * time.Millisecond) {
+		l, err := net.Listen("tcp", addr)
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(end) {
+			return l, err
+		}
+	}
 }
 
 // Use puts the server's handlers in place of starting's, at once for every request after.

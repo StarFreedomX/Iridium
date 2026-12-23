@@ -201,7 +201,7 @@ describe("Overlay outside-click dismiss, ICU running guard, and inline HTML stag
 
       // Clicking outside collapses the inline HTML stage overlay.
       await act(async () => firePointerDown(host.querySelector("[data-outside]")!));
-      expect(host.querySelector('iframe[title="交互原型"]')).toBeNull();
+      expect(host.querySelector('aside:not([inert]) iframe[title="交互原型"]')).toBeNull();
     } finally {
       await act(async () => root.unmount());
       host.remove();

@@ -177,15 +177,17 @@ export function unwear(wd: World, w: Who, x: number, y: number, held: boolean, s
 
 // --- the wave ---
 
-/** How long a wave goes on (s), how far it reaches, where its front is (px). */
-export const lasts = (c: number) => 1 + 0.75 * c;
-export const reaches = (c: number) => 130 + 520 * c;
+/** How long a wave goes on (s), how far it reaches, its wavelength and height scale, and where its front is (px). */
+export const lasts = (c: number) => 1.05 + 0.52 * c;
+export const reaches = (c: number) => 140 + 480 * c;
+export const waveLen = (c: number) => 46 + 38 * c;
+export const waveAmp = (c: number) => 0.42 + 0.58 * c ** 0.85;
 export const front = (s: Swell) => reaches(s.c) * (1 - (1 - Math.min(1, s.age / lasts(s.c))) ** 2.2);
 /** How high it stands l px from its middle, and how that leans: a few soft swells behind its front, dying. */
 export function swell(s: Swell, l: number, out: [number, number] = [0, 0]): [number, number] {
-  const L = 46 + 44 * s.c, q = (front(s) - l) / L, u = s.age / lasts(s.c);
+  const L = waveLen(s.c), q = (front(s) - l) / L, u = s.age / lasts(s.c);
   if (q < -1 || q > 2.6 || u >= 1) return ((out[0] = out[1] = 0), out);
-  const e = q < 0 ? (1 + q) ** 2 * (1 - 2 * q) : (1 - q / 2.6) ** 2, k = e * (1 - u) ** 1.3 * Math.min(1, s.age / 0.12) * (0.45 + 0.55 * s.c), p = Math.PI * 1.7 * (q + 0.25);
+  const e = q < 0 ? (1 + q) ** 2 * (1 - 2 * q) : (1 - q / 2.6) ** 2, k = e * (1 - u) ** 1.3 * Math.min(1, s.age / 0.12) * waveAmp(s.c), p = Math.PI * 1.7 * (q + 0.25);
   return ((out[0] = Math.sin(p) * k), (out[1] = -Math.cos(p) * k), out);
 }
 /** Lets one go at (x, y), c strong. */
@@ -193,7 +195,7 @@ export function letGo(wd: World, x: number, y: number, c: number) {
   wd.swells.push({ x, y, c, age: 0, had: new Set() });
   if (wd.swells.length > 6) wd.swells.shift();
 }
-/** Its front comes to a ball: lifted and pushed away from its middle, the farther the less. */
+/** Its front comes to a ball: lifted and pushed away from its middle, stronger through each charge tier. */
 function swept(wd: World) {
   for (const s of wd.swells) {
     const at = front(s) + R, all = reaches(s.c);
@@ -202,11 +204,12 @@ function swept(wd: World) {
       const dx = b.x - s.x, dy = b.y - R - s.y, l = Math.hypot(dx, dy);
       if (l > at) continue;
       s.had.add(b.w.key);
-      const f = Math.max(0, 1 - l / all) * (0.35 + 0.65 * s.c), side = Math.abs(dx) > 4 ? Math.sign(dx) : b.dir;
+      const f = Math.max(0, 1 - l / all) * (0.35 + 0.68 * s.c), side = Math.abs(dx) > 4 ? Math.sign(dx) : b.dir;
       if (f < 0.02) continue;
-      const vx = (b.mode === "line" ? b.v : b.vx) + side * (30 + 330 * f), vy = Math.min(0, b.mode === "line" ? 0 : b.vy * 0.4) - (110 + 540 * f);
+      const vx = (b.mode === "line" ? b.v : b.vx) + side * (35 + 340 * f), vy = Math.min(0, b.mode === "line" ? 0 : b.vy * 0.4) - (115 + 545 * f);
       if (b.way !== "out") b.dir = side as 1 | -1;
       b.mate = undefined;
+      struck(wd, b, Math.min(520, 150 * f));
       launch(b, vx, vy);
     }
   }
@@ -282,6 +285,11 @@ function walk(wd: World, b: Ball, sc: Scene, rise: (x: number) => number) {
   const was = b.x;
   b.v += clamp(b.dir * want + push - b.v, -ACC * STEP, ACC * STEP);
   b.x += b.v * STEP;
+  if (!b.way) {
+    const [lo, hi] = walls(sc.w);
+    if (b.x < lo) ((b.x = lo), b.v < 0 && (b.v = 0));
+    if (b.x > hi) ((b.x = hi), b.v > 0 && (b.v = 0));
+  }
   // Carried by the line as it moves; thrown up a little as it stops rising under it.
   const y = sc.y(b.x), lift = rise(b.x);
   b.y = y;

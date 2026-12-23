@@ -17,8 +17,8 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
-	// Update: compact active-rules <update> digest (UpdateBlock), "" none: sent when the process
-	// holds an older system prompt or right after compaction.
+	// Update: what it is told of its system prompt again (UpdateBlock), "" none: when it holds an
+	// older one, and right after a compaction.
 	Update string
 	// Computers: the line of the computers the person this turn is for may use (ComputersLine;
 	// "" none to tell).
@@ -27,13 +27,15 @@ type Iridium struct {
 	Events []string
 }
 
-// Update is the data for the compact <update> digest template (iridium.tmpl update).
+// Update is the data of the <update> block (iridium.tmpl). Reason: "updated" or "compacted".
+// Prompt: the system prompt's instructions as they are now (Instructions), for one that holds older
+// ones; "" its own hold. IR: it has ir, so it is told where its words go: Channel, its turn's work
+// channel by name.
 type Update struct {
-	Reason    string
-	Agent     string
-	IR        bool
-	Channel   string
-	ChannelID string
+	Reason  string
+	Prompt  string
+	IR      bool
+	Channel string
 }
 
 // Changed is a change told: why (one formal line), and what it is now ("" none).
@@ -213,13 +215,8 @@ type Approval struct {
 // ApproveRequest is the concise event sent to an agent designated as a permission approver.
 func ApproveRequest(a Approval) string { return prompts.Must("event-approve", a) }
 
-// UpdateBlock renders the compact <update> digest for reason ("updated" or "compacted").
+// UpdateBlock is the <update> block of u.
 func UpdateBlock(u Update) string { return prompts.Must("update", u) }
-
-// UpdateHash names the active-rules <update> digest for s, independent of reason and channel.
-func UpdateHash(s Self) string {
-	return prompts.Hash(UpdateBlock(Update{Agent: s.Agent, IR: s.IR}))
-}
 
 const updateOpen, updateClose = "<update ", "</update>"
 
@@ -286,8 +283,8 @@ type ProcRef struct {
 }
 
 var (
-	procLinkRe  = regexp.MustCompile(`\]\((?:<|&lt;)?ir:proc/([0-9A-Za-z_.:-]{1,128})(?:>|&gt;)?\)`)
-	codeSpanRe  = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
+	procLinkRe = regexp.MustCompile(`\]\((?:<|&lt;)?ir:proc/([0-9A-Za-z_.:-]{1,128})(?:>|&gt;)?\)`)
+	codeSpanRe = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
 )
 
 // ProcRefIDs extracts unique managed process IDs referenced via [name](ir:proc/<id>) links in text,

@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -61,6 +62,7 @@ type RosterPlace struct {
 	HasPC   bool           `json:"hasPc,omitempty"`   // the computer's roster there is read
 	HasNode bool           `json:"hasNode,omitempty"` // the Link's (本机: the host's) is read
 	Invite  bool           `json:"invite,omitempty"`  // its own page adds members
+	Waiting bool           `json:"waiting,omitempty"` // not joined or linked yet: a roster is still to come
 	Error   string         `json:"error,omitempty"`
 	Members []RosterMember `json:"members"`
 
@@ -210,8 +212,50 @@ func (p *RosterPlace) member(who string) *RosterMember {
 	return &p.Members[len(p.Members)-1]
 }
 
-// readPlace reads s's card: its people, the computer's roster there, the Link's here.
-func (u *ui) readPlace(ctx context.Context, c Config, s Server, own *apiSite, links map[string]api.ServerLink) RosterPlace {
+// ownLinks are the Links of this computer's own Iridium, by address. Gone: those deleted there,
+// which stay so while the switch is on (syncPeerLinks).
+type ownLinks struct {
+	at   map[string]api.ServerLink
+	gone map[string]bool
+}
+
+func readOwnLinks(ctx context.Context, own apiSite) (ownLinks, error) {
+	ls := ownLinks{at: map[string]api.ServerLink{}, gone: map[string]bool{}}
+	var all []api.ServerLink
+	if err := own.do(ctx, "GET", "serverlinks", nil, &all); err != nil {
+		return ls, err
+	}
+	for _, l := range all {
+		if a, err := normalize(l.URL); err == nil {
+			ls.at[a] = l
+		}
+	}
+	cfg, err := config.Load(localPath())
+	if err != nil {
+		return ls, err
+	}
+	managed, err := readDesktopLinks(filepath.Join(cfg.StatePath(), "desktop-links.json"))
+	for a := range managed {
+		if _, ok := ls.at[a]; !ok {
+			ls.gone[a] = true
+		}
+	}
+	return ls, err
+}
+
+// fault is why a roster of p was not read: with no answer, it is still to come.
+func (p *RosterPlace) fault(err error) {
+	var re *requestError
+	if errors.As(err, &re) {
+		p.Error = rosterFault(err)
+	} else {
+		p.Waiting = true
+	}
+}
+
+// readPlace reads s's card: its people, the computer's roster there, the Link's here. joined: this
+// computer was connected there before the reading.
+func (u *ui) readPlace(ctx context.Context, c Config, s Server, own *apiSite, links ownLinks, joined bool) RosterPlace {
 	p := RosterPlace{URL: s.URL, Members: []RosterMember{}}
 	there := apiSite{hc: rosterClient, base: s.URL, cookie: u.cookies(s.URL)}
 	var me api.Me
@@ -221,7 +265,7 @@ func (u *ui) readPlace(ctx context.Context, c Config, s Server, own *apiSite, li
 		err = there.do(ctx, "GET", "apps", nil, &apps)
 	}
 	if err != nil {
-		p.Error = rosterFault(err)
+		p.fault(err)
 	} else {
 		p.Invite = me.Admin
 		p.Members = u.people(there, s.URL, me.Node, apps)
@@ -231,9 +275,12 @@ func (u *ui) readPlace(ctx context.Context, c Config, s Server, own *apiSite, li
 				p.computer = a.ID
 			}
 		}
-		if p.computer != "" {
+		switch {
+		case p.computer != "":
 			var list api.MachineAccess
-			if err := there.do(ctx, "GET", machinePath(p.computer), nil, &list); err == nil {
+			if err := there.do(ctx, "GET", machinePath(p.computer), nil, &list); err != nil {
+				p.fault(err)
+			} else {
 				p.HasPC, p.EditPC = true, list.Master == me.ID
 				for _, x := range list.Users {
 					p.member(x.Who).PC = rosterRow(x)
@@ -243,12 +290,23 @@ func (u *ui) readPlace(ctx context.Context, c Config, s Server, own *apiSite, li
 					p.member(list.Master).Owner = true
 				}
 			}
+		case joined:
+			p.Error = "读取失败" // there, and not shown to the login of its page
+		default:
+			p.Waiting = true
 		}
 	}
-	if l, ok := links[s.URL]; ok && own != nil && c.offersAgents(s) {
+	l, linked := links.at[s.URL]
+	switch {
+	case !c.offersAgents(s) || links.gone[s.URL]:
+	case own == nil || !linked:
+		p.Waiting = true
+	default:
 		p.link = "link:" + l.ID
 		var list api.MachineAccess
-		if err := own.do(ctx, "GET", machinePath(p.link), nil, &list); err == nil {
+		if err := own.do(ctx, "GET", machinePath(p.link), nil, &list); err != nil {
+			p.fault(err)
+		} else {
 			p.HasNode = true
 			for _, x := range list.Users {
 				p.member(x.Who).Node = rosterRow(x)
@@ -270,7 +328,7 @@ func (u *ui) readHere(ctx context.Context, c Config, own apiSite, me api.Me) Ros
 		err = own.do(ctx, "GET", machinePath("host"), nil, &list)
 	}
 	if err != nil {
-		p.Error = rosterFault(err)
+		p.fault(err)
 		return p
 	}
 	p.HasNode = true
@@ -317,6 +375,28 @@ func rosterFault(err error) string {
 	return "未连接"
 }
 
+// rosterReread reads the cards again while one has a roster still to come (this computer just given
+// to an Iridium joins it a few seconds later), one reading at a time.
+func (u *ui) rosterReread() {
+	u.console.mu.Lock()
+	defer u.console.mu.Unlock()
+	if u.console.rereading {
+		return
+	}
+	for _, p := range u.console.rosters {
+		if p.Waiting {
+			u.console.rereading = true
+			go func() {
+				u.rosterRefresh()
+				u.console.mu.Lock()
+				u.console.rereading = false
+				u.console.mu.Unlock()
+			}()
+			return
+		}
+	}
+}
+
 // rosterRefresh reads every card again and tells the open pages, each as it comes. One asked for
 // while another reads takes its place.
 func (u *ui) rosterRefresh() {
@@ -350,7 +430,8 @@ func (u *ui) rosterRefresh() {
 	defer cancel()
 
 	var own *apiSite
-	links := map[string]api.ServerLink{}
+	var links ownLinks
+	rec, _ := RuntimeRecord()
 	node := nodeState{Groups: []RosterGroup{}, Procs: []NodeProc{}}
 	want := map[string]bool{}
 	var wg sync.WaitGroup
@@ -358,14 +439,9 @@ func (u *ui) rosterRefresh() {
 		defer done()
 		var me api.Me
 		if s.do(ctx, "GET", "me", nil, &me) == nil {
-			own = &s
 			want[""] = true
-			var ls []api.ServerLink
-			_ = s.do(ctx, "GET", "serverlinks", nil, &ls)
-			for _, l := range ls {
-				if a, err := normalize(l.URL); err == nil {
-					links[a] = l
-				}
+			if ls, err := readOwnLinks(ctx, s); err == nil {
+				own, links = &s, ls
 			}
 			node = u.readNode(ctx, s)
 			wg.Go(func() { put(u.readHere(ctx, c, s, me)) })
@@ -389,7 +465,7 @@ func (u *ui) rosterRefresh() {
 	u.tellRosters()
 	for _, s := range c.Servers {
 		if want[s.URL] {
-			wg.Go(func() { put(u.readPlace(ctx, c, s, own, links)) })
+			wg.Go(func() { put(u.readPlace(ctx, c, s, own, links, rec.joined(s.URL))) })
 		}
 	}
 	wg.Wait()

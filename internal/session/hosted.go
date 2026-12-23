@@ -90,6 +90,9 @@ type seenMeta struct {
 	Proc       int   `json:"proc"`
 	Offset     int64 `json:"offset"`
 	LastActive int64 `json:"lastActive,omitempty"`
+	// Parts: that daemon counted a turn's use as it went (agent.TurnUsage.Part), not at its end
+	// alone: what the running turn used up to Offset is counted.
+	Parts bool `json:"parts,omitempty"`
 }
 
 // procMeta: proc goes up by one each start; outStart is where its output begins in out.log.
@@ -102,6 +105,10 @@ type procMeta struct {
 	Started  int64  `json:"started"`
 	Via      string `json:"via,omitempty"`
 	Tools    string `json:"tools,omitempty"`
+	// Opening: an agent that makes its session's id (agents.Info.OwnID) has not opened the session
+	// yet (its Hello). A daemon taking the process up cannot go on with the handshake: it starts
+	// the agent again (adopt).
+	Opening bool `json:"opening,omitempty"`
 }
 
 // Hosted is one session Iridium hosts.
@@ -139,6 +146,11 @@ type Hosted struct {
 	via      atomic.Value // string: local executor machine ID for the active proc ("" = local OS launcher); read under h.mu too
 	recorded *int64
 
+	// keepParts: the daemon before counted no parts of a turn (seenMeta.Parts); parts: those of
+	// the running turn, replayed, counted once caught up. Only the read loop touches them.
+	keepParts bool
+	parts     []agent.TurnUsage
+
 	mu         sync.Mutex
 	newSession bool // never started: its usage so far is nothing
 	// unborn: its agent has no session of it yet (none on record at its last launch, no turn
@@ -155,6 +167,7 @@ type Hosted struct {
 	stopStep   int
 	turn       agent.State // where the agent's turn is
 	turnSince  time.Time   // when turn became what it is
+	useAsked   time.Time   // when quotaLoop last asked it for its totals
 	turnEnds   int         // turns this process ended (not replayed): an interrupt's watch tells its turn from the next
 	asks       []api.Ask
 	tasks      []api.Task
@@ -259,10 +272,14 @@ type Hosted struct {
 	// endUntold: the agent went idle, the end of its turn not yet told (its TurnEnd is the next
 	// event). heldTaken: inputs given meanwhile, which that turn never took: told taken
 	// (NoticeTaken) after its end, as the turn they begin is the next (a channel's message given
-	// then had its call closed by the end before, its answer said nowhere). noteMu: an input told
-	// taken and the events' notices, one at a time, in the order they are made.
+	// then had its call closed by the end before, its answer said nowhere). untaken: inputs given
+	// since the last turn's end that the agent has not said it took (Taken, or the turn it began):
+	// as a turn ends, the next turn's too. The driver's own list (TurnEnd.Queued) is of when the
+	// turn ended, not of when that is heard here: one given in between is on neither. noteMu: an
+	// input told taken and the events' notices, one at a time, in the order they are made.
 	endUntold bool
 	heldTaken []string
+	untaken   []string
 	noteMu    sync.Mutex
 
 	ctxSum   *api.ContextSummary
@@ -562,6 +579,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		}
 	}
 	tools := agents.ToolsHash(h.meta.Agent)
+	info, _ := agents.Get(h.meta.Agent)
 	var pm procMeta
 	in, err := hold.Launch(ctx, hold.LaunchOptions{
 		Launcher:    h.launcher(),
@@ -569,12 +587,13 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		Exe:         m.o.Exe,
 		Dir:         h.dir,
 		Spec:        spec,
+		Work:        platform.WorkAgent,
 		StopTimeout: 2*m.o.Config.StopGrace.D() + 10*time.Second,
 		Wait:        holderWait,
 		WaitInput:   true,
 		BeforeStart: func() error {
 			_ = os.Remove(filepath.Join(h.dir, fileStop))
-			pm = procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools}
+			pm = procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools, Opening: info.OwnID}
 			return writeJSON(filepath.Join(h.dir, fileProc), pm)
 		},
 	})
@@ -597,7 +616,6 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	// Its context begins again from the system prompt (docs/inputs.md "账"): the channels' ledgers
 	// of it are cleared; one that resumed keeping the system prompt it began with (Kept) is told
 	// what changed since in Iridium's words.
-	info, _ := agents.Get(h.meta.Agent)
 	m.notify(Notice{Session: h.id, Kind: NoticeStarted, Kept: o.Resume && info.KeepsPrompt})
 	return nil
 }
@@ -646,6 +664,7 @@ func (h *Hosted) adopt() error {
 	if b, err := os.ReadFile(filepath.Join(h.dir, fileSeen)); err == nil && json.Unmarshal(b, &seen) == nil &&
 		seen.Proc == pm.Proc && seen.Offset >= pm.OutStart && seen.Offset <= replay {
 		replay = seen.Offset
+		h.keepParts = !seen.Parts
 		if seen.LastActive > 0 {
 			active = time.UnixMilli(seen.LastActive)
 		}
@@ -671,7 +690,28 @@ func (h *Hosted) adopt() error {
 	}
 	go h.loop(pm.Proc, pm.OutStart, replay, inRep, ready)
 	h.logf("taken up (process %d)", pm.Proc)
+	if pm.Opening {
+		h.logf("its session was not open yet: starting its agent again")
+		go h.restart()
+	}
 	return nil
+}
+
+// openedLocked: the running process opened its session (procMeta.Opening); with h.mu held.
+func (h *Hosted) openedLocked() {
+	path := filepath.Join(h.dir, fileProc)
+	var pm procMeta
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &pm)
+	}
+	if err == nil && pm.Opening && pm.Proc == h.proc {
+		pm.Opening = false
+		err = writeJSON(path, pm)
+	}
+	if err != nil {
+		h.logf("saving that its session is open: %v", err)
+	}
 }
 
 // Wait for the initial quota read before the first input. Claude also learns the
@@ -764,7 +804,7 @@ func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay, re
 		h.mu.Lock()
 		active := h.lastActive.UnixMilli()
 		h.mu.Unlock()
-		if err := writeJSON(filepath.Join(h.dir, fileSeen), seenMeta{Proc: proc, Offset: off, LastActive: active}); err != nil {
+		if err := writeJSON(filepath.Join(h.dir, fileSeen), seenMeta{Proc: proc, Offset: off, LastActive: active, Parts: true}); err != nil {
 			h.logf("saving how far out.log was read: %v", err)
 		}
 		saved, savedAt = time.Now(), off
@@ -778,6 +818,17 @@ func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay, re
 		n, readOK := feed()
 		if !caught && readOK && tail.Offset() >= replay {
 			caught = true
+			h.mu.Lock()
+			inTurn := h.hadTurn
+			from, login, model, input := h.turnFrom, h.turnLogin, cmp.Or(h.model, h.meta.Model), h.turnInput
+			h.mu.Unlock()
+			for _, u := range h.parts {
+				h.recordUsage(u, from, login, model, input)
+			}
+			h.keepParts, h.parts = false, nil
+			if inTurn {
+				h.m.goesOn(h.id)
+			}
 			h.caught.Store(true)
 			if inRep != nil {
 				go h.attached(ready)
@@ -860,6 +911,7 @@ func (h *Hosted) exited(proc int, e *hold.Exit) {
 		in.Close()
 	}
 	h.drv.Detach()
+	h.endUsage()
 	h.ended(e, false)
 	h.logf("agent process %d ended: %s", proc, describe(e))
 }
@@ -898,6 +950,7 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	h.hadTurn = false
 	var taken []Notice
 	h.takenLocked(func(n Notice) { n.Session = h.id; taken = append(taken, n) })
+	h.untaken = nil
 	if e != nil && !asked && (e.From == "holder" || e.Signal != nil || (e.Code != nil && *e.Code != 0)) {
 		h.errText = describe(e) + errTail(h.dir)
 	}
@@ -940,6 +993,11 @@ func (h *Hosted) takenLocked(note func(Notice)) {
 	h.heldTaken, h.endUntold = nil, false
 }
 
+// tookLocked: the agent says it took input id (untaken); with h.mu held.
+func (h *Hosted) tookLocked(id string) {
+	h.untaken = slices.DeleteFunc(h.untaken, func(x string) bool { return x == id })
+}
+
 func (h *Hosted) stop(ctx context.Context) error {
 	return h.requestStop(ctx, false)
 }
@@ -969,7 +1027,17 @@ func (h *Hosted) requestStop(ctx context.Context, idleOnly bool) error {
 	if h.stopAt.IsZero() {
 		h.stopAt = time.Now()
 	}
+	busy := h.turn != agent.Idle || len(h.tasks) > 0
 	h.mu.Unlock()
+	h.logf("stop asked (process %d, %s)", proc, map[bool]string{true: "at work", false: "idle"}[busy])
+	if info, _ := agents.Get(h.meta.Agent); busy && info.Caps.Totals {
+		// What it used goes with the process: told first, as its answer is read (TurnUsage.Part).
+		uctx, cancel := context.WithTimeout(ctx, stopUseWait)
+		if _, err := h.drv.Quota(uctx); err != nil {
+			h.logf("reading its use before the stop: %v", err)
+		}
+		cancel()
+	}
 	err := os.WriteFile(filepath.Join(h.dir, fileStop), nil, 0o600)
 	if err == nil {
 		err = h.launcher().Stop(ctx, h.unit)
@@ -984,6 +1052,9 @@ func (h *Hosted) requestStop(ctx context.Context, idleOnly bool) error {
 	}
 	return err
 }
+
+// stopUseWait: how long a stop waits for what the running turn used.
+const stopUseWait = 3 * time.Second
 
 // stopped waits till a process asked to stop has ended, or ctx does. Written to meanwhile, it
 // took the input with it: a far agent archived and brought back at once lost its first message.
@@ -1247,6 +1318,12 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.m.notify(notes...)
 		return
 	case agent.TurnStart:
+		h.tookLocked(e.Input)
+		// At work before its start is told: who hears of it may send at once (a command, which
+		// waits for the turn's end), and its StateChange comes only once all have heard.
+		if h.turn == agent.Idle {
+			h.turn, h.turnSince = agent.Running, time.Now()
+		}
 		h.turnBegunLocked(e.Input, replay) // whose it is (payer.go)
 		h.draftN++
 		h.toolDraft = ""
@@ -1287,6 +1364,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			}
 		})
 	case agent.Taken:
+		h.tookLocked(e.InputID)
 		h.hadTurn = true
 		// A message that runs on its own in the turn: its use is counted to who sent it.
 		if e.Runs {
@@ -1328,6 +1406,10 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.hadTurn = false
 		h.internalIDs, h.internalTexts = nil, nil
 		h.turnOverLocked(replay) // payer.go
+		if replay {
+			h.parts = nil
+		}
+		later(h.endUsage)
 		list = true
 		h.ctxAsked = time.Now()
 		later(h.refreshContext)
@@ -1362,8 +1444,15 @@ func (h *Hosted) onEvent(e agent.Event) {
 		// Sent to its agent, which has yet to take them (an interrupt ends the turn with a message
 		// in Claude's queue, which begins the next with no idle between): not this turn's, told
 		// taken again after its end, as the next one's.
-		note(Notice{Kind: NoticeTurnEnd, Text: transcript.WithoutNameLines(e.Reply), Background: e.Background, Waiting: append(h.waitingLocked(), e.Queued...), Failed: failed})
-		h.heldTaken = append(h.heldTaken, e.Queued...)
+		left := h.untaken
+		h.untaken = nil // named once: one its agent dropped is over with the next turn
+		for _, id := range e.Queued {
+			if !slices.Contains(left, id) {
+				left = append(left, id)
+			}
+		}
+		note(Notice{Kind: NoticeTurnEnd, Text: transcript.WithoutNameLines(e.Reply), Background: e.Background, Waiting: append(h.waitingLocked(), left...), Failed: failed})
+		h.heldTaken = left
 		h.takenLocked(note) // given after its last words: the next turn's
 	case agent.TurnFailed:
 		h.logf("turn failed: %s", e.Why)
@@ -1439,6 +1528,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.dropRelLocked() // the hello the process is taken up with says where it is
 		} else {
 			h.helloReleaseLocked(proc, e.Mode) // a new process: in the session's own mode
+			h.openedLocked()
 		}
 		h.models, h.commands = e.Models, e.Commands
 		h.modelsAt, h.modelsMark = time.Time{}, ""
@@ -1464,8 +1554,13 @@ func (h *Hosted) onEvent(e agent.Event) {
 		}
 		h.newSession = false
 		h.mu.Unlock()
-		if !replay {
+		switch {
+		case !replay:
 			h.recordUsage(e, from, login, model, input)
+		case h.keepParts && e.Part:
+			h.parts = append(h.parts, e)
+		default:
+			h.parts = nil // counted with the turn's end
 		}
 		return
 	case agent.ProviderQuotas:

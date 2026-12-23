@@ -1,10 +1,11 @@
 // The page's one event stream: Satori's /v1/events (docs/satori.md), as every app's. It names what it
 // carries (WATCH: the list, the quota, and the open session with its context) and gets each whole
-// at once (STATE), then whole again as it changes. Opening another session says so on the same
+// at once (STATE), then whole again as it changes; the list, hundreds of kilobytes of which a row
+// or two change at a time, by those rows (RowsChange). Opening another session says so on the same
 // stream; one dropped comes back, and its first states bring the page up to date. Drafts, the
 // agent's words as it writes them, go to the open chat alone.
 import { api, type ReplyButton, type SatoriUser, type WaitNote } from "./api/client";
-import { MaxWatch, type DraftEvent, type NodeRows, type Session, type Side, type StateEvent } from "./api/types.gen";
+import { MaxWatch, type DraftEvent, type NodeRows, type RowsChange, type Session, type Side, type StateEvent } from "./api/types.gen";
 import { fromServer, fromServerNodeRows, fromServerSide } from "./pending";
 import { getCarried, setCarried, sharedRows, type Link, type LiveLamps } from "./store";
 
@@ -20,6 +21,9 @@ export const events = new Set<(e: SatoriEvent) => void>();
 /** Told each time the stream opens (node undefined) or a linked node comes back online (node ID):
  *  drafts go, new blocks and views are fetched. */
 export const opened = new Set<(node?: string) => void>();
+/** A small thing read and not come (a face, a line's steps) is asked for again by itself: as the
+ *  stream opens again, and this long after each failure in turn. */
+export const AGAIN_AFTER = [2_000, 10_000, 60_000];
 /** Notifies opened listeners that linked node id transitioned back to online. */
 export const notifyNodeOpened = (node: string) => opened.forEach((f) => f(node));
 
@@ -54,7 +58,7 @@ const link = (l: Partial<Link>) => setCarried("link", { ...(getCarried<Link>("li
 // "live" and "archived" (the server's session.LiveKey): the archived, most of it, are not sent
 // again at each change of the others; carried here as "list", whole. "side": this
 // Iridium's 待办 as the server works it out (sidebar.tsx InboxKey).
-const ALWAYS = ["faces", "live", "archived", "guilds", "noderows", "update", "needs", "terminals", "channels", "avatars", "cards", "voice", "ats", "unread", "roles", "scripts", "favorites", "public", "terms", "side", "binds"];
+const ALWAYS = ["faces", "live", "archived", "guilds", "noderows", "update", "needs", "terminals", "channels", "avatars", "cards", "voice", "ats", "unread", "roles", "scripts", "favorites", "packs", "public", "terms", "side", "binds"];
 /** How many states a stream carries at most, the server's (api.MaxWatch): 40 here once, a
  *  channel of many agents had some of their states never carried. */
 export const MAX_KEYS = MaxWatch;
@@ -109,8 +113,17 @@ function updateLamp(e: StateEvent) {
   }
 }
 
-/** The list's two parts as they last came: the sessions not archived, those archived. */
+/** The list's two parts as the server has them now: the sessions not archived, those archived. */
 const parts: { live?: Session[] | null; archived?: Session[] | null } = {};
+
+/** was made what the server has now: the rows gone and changed taken out, those changed put in at
+ *  their places. */
+function changed(was: Session[], { set = [], gone = [] }: RowsChange): Session[] {
+  const out = new Set([...gone, ...set.map((s) => s.row.id)]);
+  const rows = was.filter((r) => !out.has(r.id));
+  for (const { at, row } of set) rows.splice(at, 0, row);
+  return rows;
+}
 
 function onState(e: StateEvent, raw: string) {
   if (e.key.startsWith("session:")) updateLamp(e);
@@ -126,9 +139,15 @@ function onState(e: StateEvent, raw: string) {
   // The list and remote node rows: changes made here and not in them yet drawn over them (pending.ts).
   // List rows that are as they were stay the objects they were (store.ts sharedRows).
   if (e.key === "live" || e.key === "archived") {
-    parts[e.key] = e.ignored || !Array.isArray(e.value) ? null : (e.value as Session[]);
-    const live = parts.live;
-    setCarried("list", live ? fromServer(sharedRows(parts.archived?.length ? [...live, ...parts.archived] : live)) : live === null ? null : getCarried("list"));
+    parts[e.key] = e.rows ? changed(parts[e.key] ?? [], e.rows) : e.ignored || !Array.isArray(e.value) ? null : (e.value as Session[]);
+    const { live, archived } = parts;
+    if (live) {
+      const rows = sharedRows(archived?.length ? [...live, ...archived] : live);
+      // Kept as shared: at the next change the rows that did not are told by reference alone.
+      parts.live = rows.slice(0, live.length);
+      if (archived) parts.archived = rows.slice(live.length);
+      setCarried("list", fromServer(rows));
+    } else if (live === null) setCarried("list", null);
     return;
   }
   setCarried(
@@ -201,8 +220,9 @@ function connect() {
   synced = false;
   sock.onopen = () => {
     if (ws !== sock) return;
-    // _live: an agent's message as it is written, its work in it (docs/next/ui.md).
-    sock.send(JSON.stringify({ op: OP.identify, body: { _watch: keysFor(session, extra), _live: true } }));
+    // _live: an agent's message as it is written, its work in it (docs/next/ui.md). _rows: the
+    // list whole once, then by the rows that changed.
+    sock.send(JSON.stringify({ op: OP.identify, body: { _watch: keysFor(session, extra), _live: true, _rows: true } }));
   };
   sock.onmessage = (m) => {
     if (ws !== sock) return;

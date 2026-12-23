@@ -652,7 +652,6 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 		l.BasePersona = l.Persona
 	}
 	sysHash := assemble.SystemHash(f.Self)
-	updHash := assemble.UpdateHash(f.Self)
 	personaHash := f.Self.RoleHash()
 	personaChanged := false
 	if had && !fresh {
@@ -688,26 +687,27 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	if compacted > 0 && !fresh && !personaChanged && l.BasePersona != personaHash {
 		w.Changed = append(w.Changed, assemble.ChangedPersona(f.Self))
 	}
-	// Unified <update> digest: injected after compaction, or once when the process's base system
-	// prompt differs from the current release and this digest is not yet live in its context.
-	chName, chID := "", ""
+	chName := ""
 	if work.Channel != "" {
 		chName = r.channelName(work.Channel)
-		chID = r.idAt(work.Channel, work.Node)
 	}
 	ir := f.Self.IR && r.host.HasIR(to)
-	switch {
-	case compacted > 0:
-		w.Update = assemble.UpdateBlock(assemble.Update{Reason: "compacted", Agent: f.Self.Agent, IR: ir, Channel: chName, ChannelID: chID})
-		l.ToldUpdate = updHash
-	case !fresh && l.BaseSystem != sysHash && l.ToldUpdate != updHash:
-		w.Update = assemble.UpdateBlock(assemble.Update{Reason: "updated", Agent: f.Self.Agent, IR: ir, Channel: chName, ChannelID: chID})
-		l.ToldUpdate = updHash
-	}
 	if fresh {
-		l.BaseSystem = sysHash
-		l.BasePersona = personaHash
-		l.ToldUpdate = updHash
+		l.BaseSystem, l.BasePersona, l.ToldUpdate = sysHash, personaHash, ""
+	}
+	// Its system prompt outlives a compaction, whichever agent it is (docs/inputs.md "账"): told
+	// where its words go alone. One that holds older instructions is given them whole as they are
+	// now: once, and again when a compaction took them.
+	u := assemble.Update{Reason: "updated", IR: ir, Channel: chName}
+	if compacted > 0 {
+		u.Reason = "compacted"
+	}
+	if cmp.Or(l.ToldUpdate, l.BaseSystem) != sysHash {
+		u.Prompt = assemble.Instructions(f.Self)
+		l.ToldUpdate = sysHash
+	}
+	if u.Prompt != "" || compacted > 0 && ir {
+		w.Update = assemble.UpdateBlock(u)
 	}
 	l = snapshot(f, l)
 	if call {
@@ -887,9 +887,7 @@ func (r *Relay) started(n session.Notice) {
 	if n.Kept {
 		return // its first system prompt holds: told what changed since, at its next call
 	}
-	l.BaseSystem = assemble.SystemHash(f.Self)
-	l.BasePersona = f.Self.RoleHash()
-	l.ToldUpdate = assemble.UpdateHash(f.Self)
+	l.BaseSystem, l.BasePersona, l.ToldUpdate = assemble.SystemHash(f.Self), f.Self.RoleHash(), ""
 	if err := r.ledger.PutSessionLedger(n.Session, snapshot(f, l)); err != nil {
 		r.logf("relay: keeping the ledger of %s: %v", n.Session, err)
 	}

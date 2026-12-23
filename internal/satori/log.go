@@ -543,9 +543,101 @@ const (
 	ListMax   = 500
 )
 
+// lister is the channels' log's List (channel, before, after, limit) of the messages that have
+// the words q and are said by by (SaidBy); "" any.
+func (s *Service) lister(q, by string) func(ch string, before, after int64, limit int) ([]channel.Message, error) {
+	list := s.log.List
+	if q != "" {
+		list = func(ch string, before, after int64, limit int) ([]channel.Message, error) {
+			return s.log.Search(ch, q, before, after, limit)
+		}
+	}
+	if by == "" {
+		return list
+	}
+	is := s.SaidBy(by)
+	return func(ch string, before, after int64, limit int) ([]channel.Message, error) {
+		out := []channel.Message{}
+		for {
+			page, err := list(ch, before, after, ListMax)
+			if err != nil {
+				return nil, err
+			}
+			kept := slices.DeleteFunc(slices.Clone(page), func(m channel.Message) bool { return !is(m) })
+			if after >= 0 {
+				out = append(out, kept...)
+				out = out[:min(len(out), limit)]
+			} else {
+				out = append(kept, out...)
+				out = out[max(0, len(out)-limit):]
+			}
+			if len(out) == limit || len(page) < ListMax {
+				return out, nil
+			}
+			if after >= 0 {
+				after = page[len(page)-1].Seq
+			} else {
+				before = page[0].Seq
+			}
+		}
+	}
+}
+
+// SaidBy tells whether a message is by's own words: by a member's name (an @ before it or not)
+// or its whole ID. An agent's by the name it has in the channel, or its own.
+func (s *Service) SaidBy(by string) func(channel.Message) bool {
+	by = strings.TrimPrefix(strings.TrimSpace(by), "@")
+	type author struct{ ch, id, name, script string }
+	known := map[author]bool{}
+	return func(m channel.Message) bool {
+		if isEvent(m) {
+			return false
+		}
+		k := author{m.Channel, m.Author, m.Name, m.D.Script}
+		is, ok := known[k]
+		if !ok {
+			names := []string{m.Name, m.Author}
+			if u := s.authorOf(m, nil); u != nil {
+				names = append(names, u.Name, u.ID)
+			}
+			if x := s.memberOf(m); x != nil {
+				names = append(names, x.Nick)
+			}
+			is = slices.ContainsFunc(names, func(n string) bool { return n != "" && strings.EqualFold(n, by) })
+			known[k] = is
+		}
+		return is
+	}
+}
+
+// ReadTo is a Backend told that an agent read its channel ch up to message seq (message.list).
+type ReadTo interface {
+	ReadTo(ch, session string, seq int64)
+}
+
+// readTo tells the Backend how far the newest page of ch goes that c, an agent's ir, read: to
+// before what another is writing now.
+func (s *Service) readTo(c Caller, ch string, page []channel.Message) {
+	b, ok := s.b.(ReadTo)
+	if !ok || c.AgentSession == "" {
+		return
+	}
+	var seq int64
+	for _, m := range page {
+		if m.D.Writing && m.D.Session != c.AgentSession {
+			break
+		}
+		seq = m.Seq
+	}
+	if seq > 0 {
+		b.ReadTo(ch, c.AgentSession, seq)
+	}
+}
+
 // messageList pages a channel's log: BidiList, tokens the numbers of messages. Iridium's own
-// _data: start and end, the numbers of the page's first and last; more, whether there are
-// earlier ones.
+// _data: asked, q the words they have and by who said them (lister); answered, start and end, the
+// numbers of the page's first and last; more, whether there are earlier ones. An agent that reads
+// the newest page has read the channel (readTo).
 func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, error) {
 	var req struct {
 		ChannelID string `json:"channel_id"`
@@ -554,7 +646,8 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 		Limit     Num    `json:"limit"`
 		Order     string `json:"order"`
 		Data      struct {
-			Q string `json:"q"`
+			Q  string `json:"q"`
+			By string `json:"by"`
 		} `json:"_data"`
 	}
 	if err := decode(body, &req); err != nil {
@@ -565,26 +658,7 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 		return nil, err
 	}
 	s.settled()
-	if q := strings.TrimSpace(req.Data.Q); q != "" {
-		// Iridium's own: the messages that have these words, the latest of them; not paged.
-		found, err := s.log.Search(st.ID, q, min(max(int(req.Limit), 0), ListMax))
-		if err != nil {
-			return nil, err
-		}
-		out := BidiList[Message]{Data: []Message{}, XData: &PageData{}}
-		ch, guild := s.channelMasked(st.Session), s.guildOf(st.Session)
-		seen, own := map[string]*User{}, s.own(c)
-		for _, m := range found {
-			if own || !isEvent(m) {
-				out.Data = append(out.Data, s.logMessage(c, m, ch, guild, seen))
-			}
-		}
-		if req.Order == "desc" {
-			slices.Reverse(out.Data)
-		}
-		s.withReactions(c, st.ID, out.Data)
-		return out, nil
-	}
+	q, by := strings.TrimSpace(req.Data.Q), strings.TrimSpace(req.Data.By)
 	dir := cmp.Or(req.Direction, "before")
 	if !slices.Contains([]string{"before", "after", "around"}, dir) {
 		return nil, bad("direction: before, after or around")
@@ -609,7 +683,7 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 	limit = min(limit, ListMax)
 	var before, after []channel.Message
 	moreBefore, moreAfter := false, false
-	list := s.log.List
+	list := s.lister(q, by)
 	if dir == "before" || dir == "around" {
 		// One more than asked: whether there are earlier ones.
 		before, err = list(st.ID, max(at, 0), -1, limit+1)
@@ -637,6 +711,9 @@ func (s *Service) messageList(_ context.Context, c Caller, body []byte) (any, er
 	ch, guild := s.channelMasked(st.Session), s.guildOf(st.Session)
 	seen, own := map[string]*User{}, s.own(c)
 	all := append(before, after...)
+	if at < 0 && q == "" && by == "" {
+		s.readTo(c, st.ID, all)
+	}
 	for _, m := range all {
 		// An app not Iridium's own: the channel's words alone, no events (own).
 		if own || !isEvent(m) {

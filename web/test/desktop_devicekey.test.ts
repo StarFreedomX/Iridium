@@ -418,7 +418,7 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
       if (method === "IRApp.DeviceKeySign") return `signed:${args.join(":")}`;
       throw new Error(`unexpected ${method}`);
     });
-    sandbox.mygo = { call: mygoCall };
+    sandbox.mygo = { call: mygoCall, on: () => {} };
     while (timers.length) timers.shift()!();
 
     expect(await p1).toBe("dev-1");

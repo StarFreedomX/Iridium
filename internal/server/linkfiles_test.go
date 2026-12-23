@@ -156,7 +156,7 @@ func TestLinkFolders(t *testing.T) {
 
 	// Grant Admin on the Link: full host file access (both g and unshared h) and explicit cwd work.
 	for _, who := range []string{b.s.personID(b.s.meID()), b.s.personID(gate.HostID)} {
-		a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, who), api.MachineGrant{Admin: true}, nil)
+		a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, who), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	}
 
 	// Listed, by its name, as a folder here is: names with a dot first too, written to, the path
@@ -277,7 +277,7 @@ func TestLinkComputerFolders(t *testing.T) {
 	if err := a.s.st.ChangeAccess(g.id, "", a.s.personID(a.s.meID()), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.s.st.ChangeAccess("link:"+links[0].ID, b.s.personID(b.s.meID()), "", &store.Access{Admin: true}); err != nil {
+	if err := a.s.st.ChangeAccess("link:"+links[0].ID, b.s.personID(b.s.meID()), "", &store.Access{Admin: true, All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(a.s.meID()), There: b.s.personID(b.s.meID()), Peer: b.s.self, State: store.BindBound}); err != nil {
@@ -440,9 +440,9 @@ func TestLinkBoundComputerAndMultiPeerFiles(t *testing.T) {
 	// Downgrade Link grants on A and C to User (All:true, no Bash, zero shared workspace groups)
 	// so bound computer access relies strictly on account binding + Server.uses.
 	linkAB, _ := a.s.links.Of(b.s.self)
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	linkCB, _ := cNode.s.links.Of(b.s.self)
-	cNode.want(200, "socket", "PUT", grantPath("link:"+linkCB, b.s.personID(ownerB)), api.MachineGrant{All: true}, nil)
+	cNode.want(200, "socket", "PUT", grantPath("link:"+linkCB, b.s.personID(ownerB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 
 	bindLogins(t, a, ownerA, b, ownerB)
 	bindLogins(t, cNode, ownerC, b, ownerB)
@@ -558,8 +558,8 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 	guestBashB := b.addGuest("guest-bash")
 	guestFilesB := b.addGuest("guest-files")
 	guestNoneB := b.addGuest("guest-none")
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestBashB)), api.MachineGrant{Admin: true, Bash: true, All: true}, nil)
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestFilesB)), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestBashB)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestFilesB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 
 	asBashAgent := startAgentTurnFor(t, b, "sid-g-bash", guestBashB)
 	asFilesAgent := startAgentTurnFor(t, b, "sid-g-files", guestFilesB)
@@ -608,7 +608,7 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 	}
 
 	// Revoke ownerB's Bash on A's Link mid-transfer (downgrade to User: privateDir is outside sharedDir).
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	unpause()
 
 	var streamRaw string

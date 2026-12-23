@@ -141,7 +141,7 @@ func TestBridgeDeviceKeyOriginIsolationAndGuard(t *testing.T) {
 	ctx := context.Background()
 
 	// Untrusted origins (empty, invalid, app's own pages) must be rejected on every RPC method.
-	for _, bad := range []string{"", "not-a-url", "mygo://localhost/index.html", "http://mygo.localhost/settings"} {
+	for _, bad := range []string{"", "not-a-url", "mygo://localhost/index.html", "http://mygo.localhost/settings", "https://mygo.localhost/"} {
 		callerURL = bad
 		if _, err := b.DeviceKeyNew(ctx); !errors.Is(err, errUntrustedOrigin) {
 			t.Errorf("DeviceKeyNew(%q): err=%v, want errUntrustedOrigin", bad, err)

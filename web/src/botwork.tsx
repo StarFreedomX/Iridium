@@ -3,7 +3,7 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Monitor, ShieldCheck } from "lucide-react";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { get, queryClient, write } from "./api/client";
 import { useQuery } from "./api/query";
 import { Choice } from "./choice";
@@ -153,10 +153,9 @@ export function ChannelWork({ channel, children }: { channel: string; children: 
   const [seq, set] = useState<number>();
   const enabled = !!channel && adminBash(me);
   const { data, error, refetch } = useQuery({ ...panelQ(me?.id ?? "", channel), enabled, refetchInterval: (q) => enabled && (seq || q.state.data?.grants.some(active)) ? 15000 : false });
-  if (!enabled) return children;
   const grants = data?.grants.filter(active) ?? [];
-  const close = () => set(undefined);
-  const open = (n: number) => {
+  const openNow = useRef<(n: number) => void>(() => {});
+  openNow.current = (n) => {
     if (data && !error) {
       set(n);
       return;
@@ -166,10 +165,17 @@ export function ChannelWork({ channel, children }: { channel: string; children: 
       else if (data) set(n);
     });
   };
+  // The messages granted, as words: each message of the channel reads this (BotBadge), drawn again
+  // as these change, not with the page.
+  const granted = grants.map((g) => g.message_id).join(" ");
+  const work = useMemo(() => ({ open: (n: number) => openNow.current(n), granted: new Set(granted.split(" ").filter(Boolean).map(Number)) }), [granted]);
+  const close = () => set(undefined);
   return (
-    <Work.Provider value={{ open, granted: new Set(grants.map((g) => Number(g.message_id))) }}>
+    <Work.Provider value={enabled ? work : null}>
+      {/* One tree, whoever it is: who one is may come after the conversation is on the page, and it
+          is not to be taken down and drawn anew for it. */}
       {children}
-      <Dialog.Root open={!!seq} onOpenChange={(o) => !o && close()}>
+      <Dialog.Root open={enabled && !!seq} onOpenChange={(o) => !o && close()}>
         <FileWindow size="fit">
           <div className="min-h-0 overflow-y-auto p-5">
             <Dialog.Title className="mx-2.5 mt-0 mb-3 text-lg font-semibold">{t("bot.authorize")} <span className="text-ink-3">#{seq}</span></Dialog.Title>

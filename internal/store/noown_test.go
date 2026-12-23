@@ -136,7 +136,7 @@ func TestNoOwn(t *testing.T) {
 	if c := count(`SELECT COUNT(*) FROM channel_fts WHERE rowid NOT IN (SELECT rowid FROM channel_messages)`); c != 0 {
 		t.Errorf("%d rows of the index of no message", c)
 	}
-	if got, err := s.SearchChannelMessages("c1", "hello", 10); err != nil || len(got) != 1 {
+	if got, err := s.SearchChannelMessages("c1", "hello", 0, -1, 10); err != nil || len(got) != 1 {
 		t.Errorf("c1 searched after the column dropped: %v %v", got, err)
 	}
 	for q, want := range map[string]int{

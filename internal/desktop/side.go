@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -105,11 +106,11 @@ func (u *ui) sideSync() {
 	}
 	for _, addr := range removed {
 		invalidatePageCookies(addr)
-		u.mentions.forget(addr)
-		u.dropNotices(addr, true)
+		u.notices.forget(addr)
 	}
 	u.hubRefresh()
 	u.todoTell()
+	go u.keepUp()
 }
 
 // sideRestart opens address's stream again at once (its cookies changed: it read as another).
@@ -124,7 +125,6 @@ func (u *ui) sideRestart(address string) {
 		delete(u.side.runs, address)
 	}
 	u.side.Unlock()
-	u.dropNotices(address, false)
 	u.sideSync()
 }
 
@@ -149,7 +149,6 @@ func (u *ui) sideRun(ctx context.Context, address string) {
 			u.side.sides[address] = at
 		}
 		u.side.Unlock()
-		u.dropNotices(address, false)
 		u.hubRefresh()
 		if changed {
 			u.railRefresh()
@@ -182,7 +181,7 @@ var pageCookieCache = struct {
 	list    func(mygo.CookieFilter) ([]mygo.Cookie, error)
 	now     func() time.Time
 }{
-	list: func(f mygo.CookieFilter) ([]mygo.Cookie, error) { return mygo.Cookies.List(f) },
+	list: listCookies,
 	now:  time.Now,
 }
 
@@ -292,7 +291,7 @@ func (u *ui) renewSideCookie(ctx context.Context, address string) bool {
 			return false
 		}
 		header, err = postJSON(ctx, trayClient, origin, origin+"/_ir/api/device/renew", map[string]string{"device": id, "nonce": challenge.Nonce, "signature": sig}, &result)
-		if err != statusError(http.StatusForbidden) {
+		if !errors.Is(err, statusError(http.StatusForbidden)) {
 			break
 		}
 	}
@@ -301,7 +300,7 @@ func (u *ui) renewSideCookie(ctx context.Context, address string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if err == statusError(http.StatusBadRequest) || err == statusError(http.StatusUnauthorized) || err == statusError(http.StatusForbidden) {
+	if errors.Is(err, statusError(http.StatusBadRequest)) || errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
 		u.side.denied[address] = true
 	}
 	if err != nil || !result.OK {
@@ -357,6 +356,9 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		return err
 	}
 	go u.syncFacesSoon() // up: its face too (one added, or changed there while it was down)
+	if u.upd != nil {
+		go u.upd.serverBack()
+	}
 	go func() {
 		t := time.NewTicker(25 * time.Second)
 		defer t.Stop()
@@ -424,7 +426,7 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 			go u.wakePanes(address)
 		}
 		u.sideFaces(address, side)
-		u.sideAlerts(address, side)
+		u.sideAlerts(address)
 		u.hubRefresh()
 		u.todoTell()
 		u.railRefresh()
@@ -480,12 +482,6 @@ func (u *ui) sideFaces(address string, s api.Side) {
 			}
 			delete(u.side.asked, x)
 			u.side.Unlock()
-			if card, n := u.approving.front(); n > 0 && data != "" && card.key.server == address {
-				path := strings.TrimPrefix(x, address)
-				if card.Row.Face == path || slices.Contains(card.Row.Faces, path) {
-					mygo.RunOnMain(u.refreshApprovalWindow)
-				}
-			}
 		}
 		u.hubRefresh()
 	}()

@@ -14,3 +14,5 @@ node_modules/
 !internal/agent/dsh/testdata/pkg/node_modules/
 .dsh-remote-iridium/
 __pycache__/
+# MyGo's build work.
+.mygo/

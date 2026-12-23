@@ -1,9 +1,12 @@
 package webapp
 
 import (
+	"bytes"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -44,16 +47,22 @@ func TestForwardsBrowserAsWebLogin(t *testing.T) {
 	if !got.id.Web() || got.id.Login != me.ID || got.id.Name != "mac" {
 		t.Fatalf("identity: %+v", got.id)
 	}
-	b, _ := os.ReadFile(h.dir + "/state/web-token")
-	tok := strings.TrimSpace(string(b))
+	tok := h.w.cfg.Token
 	if got.header.Get("Authorization") != "Bearer "+tok || got.header.Get(HeaderPlatform) != testSelf || got.header.Get(HeaderUser) != me.ID {
 		t.Fatalf("headers: platform %q user %q", got.header.Get(HeaderPlatform), got.header.Get(HeaderUser))
 	}
-	// A start makes it anew, kept in the file.
-	if again, err := AppToken(h.g, h.dir+"/state"); err != nil || again == tok {
+	// A start makes it anew, in memory only: nothing on the disk holds it.
+	if again, err := AppToken(h.g); err != nil || again == tok {
 		t.Fatalf("made anew: %v", err)
-	} else if b, _ := os.ReadFile(h.dir + "/state/web-token"); strings.TrimSpace(string(b)) != again {
-		t.Fatal("the file holds another")
+	} else {
+		_ = filepath.WalkDir(h.dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && d.Type().IsRegular() {
+				if b, _ := os.ReadFile(p); bytes.Contains(b, []byte(tok)) || bytes.Contains(b, []byte(again)) {
+					t.Errorf("%s holds the web layer's TOKEN", p)
+				}
+			}
+			return nil
+		})
 	}
 	if c := got.header.Get("Cookie"); strings.Contains(c, CookieName) || !strings.Contains(c, "theme=dark") {
 		t.Fatalf("cookie forwarded: %q", c)

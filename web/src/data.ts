@@ -3,7 +3,7 @@
 // empty rather than failing the page. The workspaces and the update are carried on the stream,
 // asked for once at first.
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useQuery } from "./api/query";
+import { useQuery, useShared } from "./api/query";
 import { useEffect, useMemo, useRef } from "react";
 import { api, type Api, ApiError, apiOf, catalogScope, knowMe, missing, serverOf } from "./api/client";
 import { carriedAt, useFar, useServer } from "./at";
@@ -39,9 +39,10 @@ const asked =
   ({ client }: { client: QueryClient }) => f(apiOf(client));
 
 /** The workspaces (folder groups), in their order: as the stream carries them, else as asked for. */
+const workspacesQ = { queryKey: ["workspaces"], queryFn: asked((api) => api.workspaces()), staleTime: Infinity };
 export function useWorkspaces(): { data: Workspace[] | null | undefined } {
   const carried = useGuilds()?.guilds;
-  const q = useQuery({ queryKey: ["workspaces"], queryFn: asked((api) => api.workspaces()), staleTime: Infinity, enabled: carried === undefined });
+  const q = useShared<Workspace[]>({ ...workspacesQ, enabled: carried === undefined });
   // The scratch folders' groups named 临时 (· the computer) wherever groups are named (tree.ts).
   const raw = carried ?? q.data;
   const machines = useMachines();
@@ -231,14 +232,21 @@ export const meQ = {
     return NO_ME;
   },
 };
-export const useMe = () => useQuery(meQ);
+export const useMe = () => useShared<Me>(meQ);
+/** useMe with how the asking goes. */
+export const useMeQuery = () => useQuery(meQ);
 
-/** Admin: the Master, the local host or one granted Admin (docs/access.md; includes host access). */
-export const adminBash = (me?: Me | null) => !!(me?.admin || me?.bash);
+/** What the server's adminBash lets through (routes_apps.go): an admin alone. A member given a
+ *  Harness has the host's shell and files (canUseHost), not what manages this Iridium. */
+export const adminBash = (me?: Me | null) => !!(me?.admin && me?.bash);
 export const isMaster = (me?: Me | null) => !!(me?.master || me?.local);
 export const manages = (me?: Me | null) => !!me?.admin;
+/** m is a computer of my own: its groups' names, colours and pictures are mine to change. */
+export const ownsComputer = (me?: Pick<Me, "login"> | null, m?: Pick<Machine, "owner"> | null) => !!me?.login && m?.owner?.id === me.login;
 export const canUseHost = (me?: Me | null) => !!(me?.admin || me?.bash);
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
+/** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */
+export const readsNames = (me?: Pick<Me, "all"> | null) => !!me?.all;
 export const useHostAccess = () => canUseHost(useMe().data);
 export const useAllAccess = () => canUseAll(useMe().data);
 
@@ -278,6 +286,7 @@ export function useGuestFollow() {
 }
 
 export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone((api) => api.apps())) };
+const appsOff = { ...appsQ, enabled: false };
 /** A linked Iridium's folder groups and what waits on a person there, as its stream would carry
  *  them (store.ts useCarried in its settings). */
 export const farGuildsQ = {
@@ -301,8 +310,15 @@ const lastNodeOnline = new Map<string, boolean>();
  *  (machines.tsx) and the settings' apps page. Every caller gets the public part; one that manages,
  *  all (full). */
 export function useApps() {
-  const me = useMe().data;
-  const may = !!me;
+  const may = !!useMe().data;
+  return useAppsFollowed(useShared<Apps | null>(may ? appsQ : appsOff));
+}
+/** useApps with how the asking goes. */
+export function useAppsQuery() {
+  const may = !!useMe().data;
+  return useAppsFollowed(useQuery(may ? appsQ : appsOff));
+}
+function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
   const far = useFar();
   // The stream's count of terminal changes (a Bot's avatar came, one renamed): each new one fetches
   // them again (the user, 2026-11-08: a Bot's avatar did not show till a reload).
@@ -317,7 +333,6 @@ export function useApps() {
     // The rosters with them: a login that joined has its row there, else its card shows no rights.
     void qc.invalidateQueries({ queryKey: ["machineAccess"] });
   }, [changed, qc]);
-  const q = useQuery({ ...appsQ, enabled: may });
   // Notify opened(node) once when a linked node transitions from offline to online.
   useEffect(() => {
     if (far || !q.data?.apps) return;
@@ -347,7 +362,7 @@ export function useAppsAt(id: string) {
   const grant = local.data?.apps.find((a) => a.id === farNode(id))?.linkGrant;
   const enabled = far && (grant === undefined ? host : !!grant.bash);
   const remote = useQuery({ ...appsAt(id), enabled });
-  return far ? { ...remote, data: enabled ? remote.data : undefined } : local;
+  return far ? { data: enabled ? remote.data : undefined, isLoading: remote.isLoading } : { ...local, isLoading: false };
 }
 
 /** A computer (k_glossary "电脑"): the host, or an app that paired as one or has said its system.

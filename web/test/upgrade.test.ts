@@ -9,6 +9,7 @@ import {
   beginUpgrade,
   cancelUpgradeIfLive,
   checkServerReady,
+  filesOf,
   isUpgrading,
   onChunkLoadFailure,
   resetUpgradeForTest,
@@ -200,6 +201,12 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     setCarried("update", { current: "v1.1.0", phase: "idle", available: false, source: true } satisfies UpdateState);
     expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("stuck"), 2_000))])).toBe(true);
     expect(reloads).toBe(1);
+  });
+
+  test("the files fetched before the load: the first screen's and the home page's, not the later parts'", () => {
+    const html = '<head><meta name="home" content="/assets/home-1.js /assets/planet-engine-1.js"><script type="module" src="/assets/index-1.js"></script><meta name="later" content="/assets/chat-1.js"></head>';
+    expect(filesOf(html)).toEqual(["/assets/index-1.js", "/assets/home-1.js", "/assets/planet-engine-1.js"]);
+    expect(filesOf('<script type="module" src="/assets/index-1.js"></script>')).toEqual(["/assets/index-1.js"]);
   });
 
   test("the new build's files come before the load, and the stream stays shut from the gap till then", async () => {

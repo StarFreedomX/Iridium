@@ -23,17 +23,20 @@
 html { font-family: system-ui, -apple-system, "PingFang SC", "Noto Sans CJK SC", sans-serif; -webkit-text-size-adjust: 100%; }
 body { position: relative; height: 100dvh; background: var(--bg); color: var(--fg); overflow: hidden; }
 header, main, #planets { z-index: 1; transition: opacity .36s ease; }
+/* The words are for where the planet cannot be had: not seen before the tiles take their place. */
+.opening main { opacity: 0; }
 .out header, .out main, .out #planets, .out .ir-planet { opacity: 0; }
 .ir-planet { transition: opacity .36s ease; }
 header { position: fixed; top: max(20px, env(safe-area-inset-top)); left: max(24px, env(safe-area-inset-left)); display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
 header svg { width: 22px; height: 22px; }
 #planets { position: fixed; top: max(15px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); }
 /* Under the planet and its electrons (planet.js centred). */
-main { position: absolute; left: 0; right: 0; top: calc(45% + 1.66 * min(20dvh, 24vw)); text-align: center; font-size: 15px; font-weight: 550; color: var(--muted); }
+main { position: absolute; left: 0; right: 0; top: calc(45% + 1.66 * min(20dvh, 24vw) - 12px); text-align: center; font-size: 15px; font-weight: 550; color: var(--muted); }
 html:not([data-zh]) .zh, html[data-zh] .en { display: none; }
 </style>
 <script>
 'use strict';
+document.documentElement.classList.add('opening');
 // The theme the web app saved wins over the system's, as on the gate pages (gate.js).
 try {
   const t = localStorage.getItem('theme');
@@ -66,7 +69,8 @@ async function ready() {
   if (doc.status !== 200 || doc.headers.get('X-Iridium-Starting')) return false;
   // The app's first files, before the load: the browser holds this page's last frame until the app draws.
   const html = await Promise.race([doc.text(), wait(4000).then(() => '')]);
-  const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  const home = (/<meta name="home" content="([^"]*)"/.exec(html) || ['', ''])[1].split(' ').filter(Boolean);
+  const files = [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]).concat(home);
   await Promise.race([Promise.all(files.map((f) => fetch(f).then((r) => r.blob()).catch(() => null))), wait(20000)]);
   return true;
 }
@@ -84,11 +88,14 @@ setTimeout(poll, 500);
 // The planet, alone in the middle: drawn in a worker of its own, so what comes at the end never holds it.
 addEventListener('DOMContentLoaded', async () => {
   try {
-    const { mount, dots, centred } = await import('/_ir/planet.js');
+    const { mount, dots, centred, waiting } = await import('/_ir/planet.js');
     const src = '/_ir/planet-engine.js';
-    const planet = mount(document.body, { layout: centred, enter: false, worker: () => new Worker(src, { type: 'module' }), engine: () => import(src) });
-    dots(document.getElementById('planets'), planet, 'zh' in document.documentElement.dataset);
+    const planet = mount(document.body, { layout: centred, worker: () => new Worker(src, { type: 'module' }), engine: () => import(src) });
+    const zh = 'zh' in document.documentElement.dataset;
+    dots(document.getElementById('planets'), planet, zh);
+    waiting(document.querySelector('main'), zh ? '更新中' : 'Updating', planet);
   } catch { /* the words alone */ }
+  document.documentElement.classList.remove('opening');
 });
 </script>
 </head>

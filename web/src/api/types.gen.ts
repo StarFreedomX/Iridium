@@ -185,6 +185,11 @@ export interface Session {
    */
   grantable?: boolean;
   /**
+   * Voices: of a channel, the people who made it or have spoken in it ("<node>/<login>"): the
+   * page's 只看自己 tells one's own channels by it.
+   */
+  voices?: string[];
+  /**
    * Agents: of a channel, the agents in it (docs/channels.md), in the order they joined. In: of
    * a session, the channels it is in. Spawned: where it was started, if for a channel.
    */
@@ -539,13 +544,13 @@ export interface QuotaWindow {
    */
   otherTokens?: number /* int64 */;
   /**
-   * At: when this window was read (ms).
+   * At: when this window was so (ms): as it was read, or Claude's reply that told it; 0 not known.
    */
   at?: number /* int64 */;
   /**
    * Cached: not as the last read says it, which lacked it (Claude's reads now and then carry
-   * only some of the windows) or had an older value of the same span: it is as read at At, kept
-   * (agent.MergeQuota). Its reset time passed, Percent is 0.
+   * only some of the windows) or had an older value: it is as of At, kept (agent.MergeQuota).
+   * Its reset time passed, Percent is 0.
    */
   cached?: boolean;
 }
@@ -875,8 +880,8 @@ export interface Error {
  */
 export const MaxWatch = 512;
 /**
- * StateEvent is the event stream's "state" event: a carried state, whole. Value is null for one
- * that does not exist (a session gone).
+ * StateEvent is the event stream's "state" event: a carried state, whole (or Rows). Value is null
+ * for one that does not exist (a session gone).
  */
 export interface StateEvent {
   key: string;
@@ -886,6 +891,26 @@ export interface StateEvent {
    * state) or "forbidden" (not for this terminal). The rest of the stream goes on.
    */
   ignored?: string;
+  /**
+   * Rows, in Value's place: "live" or "archived" as it changed since this stream last sent it
+   * (IDENTIFY's _rows).
+   */
+  rows?: RowsChange;
+}
+/**
+ * RowsChange makes a list of sessions what it is now: the rows named in Gone and in Set taken out,
+ * then each of Set put in at its place, in order.
+ */
+export interface RowsChange {
+  set?: RowAt[];
+  gone?: string[];
+}
+/**
+ * RowAt is a row that is new or changed, and where it is in the list now.
+ */
+export interface RowAt {
+  at: number /* int */;
+  row: Session;
 }
 /**
  * DraftEvent is the event stream's "draft" event: text the agent is writing, appended to draft N
@@ -929,8 +954,7 @@ export interface DraftTool {
 
 /**
  * Approval is one thing waiting on a person's yes or no (GET /v1/internal/approvals; kumo,
- * 2026-12-01): what the desktop app pops up, one at a time, in the corner where the system's
- * notifications are, and a page lists. Kind says what it is and how it is answered:
+ * 2026-12-01): what the desktop app has the system notify of, and a page lists. Kind says what it is and how it is answered:
  *   - "step": a session's agent asks to run a step (Ask, kind permission: in manual mode, or the
  *     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description). Answered
  *     as the session's ask is, by its card (POST internal/button {id: Ask.Card.id, option}).
@@ -1061,6 +1085,16 @@ export interface App {
    * through the machine roster ("*": every login with host bash). The owner can see all shares.
    */
   users?: string[];
+  /**
+   * Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+   * own ID each said (internal/machineid); "" none, or several say so.
+   */
+  node?: string;
+  /**
+   * InOnly: an Iridium linked from its side alone: nothing is asked of it from
+   * here, so its settings cannot be shown.
+   */
+  inOnly?: boolean;
   managedLogins?: boolean;
   /**
    * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
@@ -1114,8 +1148,9 @@ export interface SetOwner {
  * MachineGrant replaces one entry. Five unified tiers across host and Link (Links have no Master):
  * Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
  * On the host and a Link (docs/access.md "成员"), a row also says the Harness it uses (Harness: kinds,
- * or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
- * may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
+ * or "*" every kind; nil in a write keeps what the row has, a new row every kind, a Link's none)
+ * and whether it may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash with it;
+ * at the host, given with no Harness and no groups said, every group too.
  */
 export interface MachineGrant {
   admin?: boolean;
@@ -1608,6 +1643,12 @@ export const NeedLinkOffer: NeedKind = "link_offer";
  */
 export const NeedComputerNode: NeedKind = "computer_node";
 /**
+ * NeedConnect: the desktop app of one with no login here applies for one, or to share its
+ * computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
+ * "申请账号"). It waits till it is answered or taken back.
+ */
+export const NeedConnect: NeedKind = "connect";
+/**
  * Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1687,6 +1728,25 @@ export interface Need {
    * ComputerNode: computer_node, the linked Iridium asking and whom it names.
    */
   computerNode?: ComputerNodeAsk;
+  /**
+   * Connect: connect, what is applied for (Name: who applies; Code: both sides show).
+   */
+  connect?: ConnectAsk;
+}
+/**
+ * ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
+ * here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
+ * node ID, where it is shared. Page: made on a login page here, which says no computer: Browser it
+ * is ("Android · Chrome"), Place its country ("JP"), each if known.
+ */
+export interface ConnectAsk {
+  way: string;
+  computer: string;
+  os?: string;
+  node?: string;
+  page?: boolean;
+  browser?: string;
+  place?: string;
 }
 /**
  * ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of
@@ -1809,7 +1869,8 @@ export interface NeedAnswer {
    */
   back?: boolean;
   /**
-   * Member: allowing a Link request also gives who asked Member on this Iridium.
+   * Member: allowing a Link request, or an application for a login, also gives who asked Member
+   * on this Iridium.
    */
   member?: boolean;
   /**
@@ -2477,8 +2538,10 @@ export interface Injection {
 /**
  * ChannelAgent is an agent of a channel as the list of sessions has it: its session, its
  * harness, what it is shown as (Nick: its nick, else its name; docs/channels.md "称呼"), its lamp
- * in this channel (ShowSession; another node's channel's are drawn by it), and for one another
- * Iridium runs (no row of its own in the list) its face as its state says it.
+ * in this channel (ShowSession; another node's channel's are drawn by it), whose every
+ * message wakes it (WakeFrom: the senders its plain message trigger names; the composer says so
+ * before the members come), and for one another Iridium runs (no row of its own in the list) its
+ * face as its state says it.
  */
 export interface ChannelAgent {
   archiveWith?: boolean;
@@ -2489,6 +2552,7 @@ export interface ChannelAgent {
   status?: Status; // empty at rest
   avatar?: string;
   color?: Color;
+  wakeFrom?: string[];
 }
 /**
  * Spawned is where a session was started for a channel: Channel, the channel; By, the session
@@ -2922,6 +2986,19 @@ export interface CURun {
   noZones?: boolean;
   noOverlay?: boolean;
   force?: boolean;
+  by?: CUBy; // set by the server, whatever the caller sent
+}
+/**
+ * CUBy is who uses a host's Computer Use: named on its screen where macOS has not given Iridium a
+ * right the call needs.
+ */
+export interface CUBy {
+  name?: string;
+  agent?: Agent;
+  color?: Color;
+  face?: string; // where its face is had
+  node?: string; // its Iridium's name
+  at?: string; // the address Face is had at; "": this computer's own Iridium
 }
 /**
  * CUResult includes the last frame even if an action was intercepted.
@@ -3061,6 +3138,7 @@ export interface CUInput {
   key?: string; // key name or combo (e.g. "enter", "backspace", "mod+c")
   mods?: string[]; // optional modifiers ("shift", "ctrl", "alt", "cmd", "mod")
   text?: string; // text payload for "type" or "paste"
+  by?: CUBy; // as CURun.By
 }
 /**
  * CUInputResult reports the outcome of a direct CUInput action.
@@ -3701,8 +3779,8 @@ export interface NewServerLink {
    */
   back?: LinkScope;
   /**
-   * Member: the login that confirms at B gets Member on this Iridium. Not given, B's logins
-   * start with no access.
+   * Member: the login that confirms at B gets Member on this Iridium, no group and no
+   * Harness. Not given, B's logins start with no access.
    */
   member?: boolean;
   name?: string;
@@ -3755,7 +3833,8 @@ export interface ConfirmLink {
   code: string;
   deny?: boolean;
   /**
-   * Member: the initiator gets Member on this Iridium (an admin's to give, where it shares).
+   * Member: the initiator gets Member on this Iridium, no group and no Harness (an
+   * admin's to give, where it shares).
    */
   member?: boolean;
 }
@@ -3852,6 +3931,58 @@ export interface NamePoolRemoveResult {
   builtin?: string[];
   total: number /* int */;
   free: number /* int */;
+}
+
+//////////
+// source: packs.go
+
+/**
+ * Pack is an appearance pack of this Iridium (GET internal/packs): a folder of a pack.json and
+ * images named by the place each is drawn at. Slots: the places it changes (PackSlots). Files: its
+ * images by name ("frame", "scene-dark"), each as it is fetched (GET internal/packs/{id}/{file}),
+ * its version in it. Colors: a colour by place, whose hue alone is taken. Drift: which way "fall"
+ * goes. By: who imported it (a person's or an agent's ID), "" for one put in the folder by hand.
+ * Builtin: one of Iridium's own, which is not deleted.
+ */
+export interface Pack {
+  id: string;
+  name: string;
+  slots: string[];
+  files: { [key: string]: string};
+  colors?: { [key: string]: string};
+  drift?: string;
+  by?: string;
+  builtin?: boolean;
+}
+/**
+ * Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the
+ * topmost first), by its ID.
+ */
+export interface Packs {
+  packs: Pack[];
+  worn: { [key: string]: string[]};
+}
+/**
+ * PackList is GET internal/packs: the packs, and the folder they are in at this Iridium's machine.
+ * Here: the caller is at that machine, which can show the folder (POST internal/packs/folder).
+ */
+export interface PackList {
+  packs: Pack[];
+  dir?: string;
+  here?: boolean;
+}
+/**
+ * PackImport is what an import read: the pack, and the files not taken, each with why.
+ */
+export interface PackImport extends Pack {
+  ignored: PackIgnored[];
+}
+/**
+ * PackIgnored is a file of a pack that was not taken.
+ */
+export interface PackIgnored {
+  file: string;
+  reason: string;
 }
 
 //////////
@@ -4091,6 +4222,11 @@ export interface ProfilePatch {
   persona?: string;
   avatar?: string;
   color?: Color;
+  /**
+   * Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
+   * or an agent's alone.
+   */
+  packs?: string[];
 }
 /**
  * ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.
@@ -4176,6 +4312,7 @@ export const FavoritesNameMax = 40;
  */
 export interface Recall {
   q: string;
+  by?: string;
   all?: boolean;
   limit?: number /* int */;
   before?: number /* int64 */;
@@ -4211,6 +4348,10 @@ export interface MemberAccess {
   bash?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  /**
+   * Harness: the agent kinds the person may start and wake here (AllHarness: every kind).
+   */
+  harness?: string[];
   manage?: boolean;
 }
 /**
@@ -4552,6 +4693,35 @@ export interface Settings {
    * LinkDirect: optional LAN/loopback direct-connection settings and current network snapshot.
    */
   linkDirect: LinkDirectSettings;
+  /**
+   * Reserve: what of this machine all agents and services together leave free; none where they
+   * cannot be limited (no systemd user manager, macOS, Windows).
+   */
+  reserve?: ReserveSettings;
+}
+/**
+ * ReserveSettings is the reserve in force, what it is of itself, and what may be set.
+ */
+export interface ReserveSettings {
+  memory: ReserveAmount; // MB; total 0: cannot be limited here
+  cpu: ReserveAmount; // cores; total 0: cannot be limited here
+}
+export interface ReserveAmount {
+  now: number /* int */; // in force
+  auto: number /* int */; // of the machine's size, where none is set
+  max: number /* int */; // the most that may be set
+  total: number /* int */; // the machine's
+  /**
+   * Set: one is set, now is not auto's by itself.
+   */
+  set: boolean;
+}
+/**
+ * ReservePatch sets one (0: nothing kept), or with -1 has it of the machine's size again.
+ */
+export interface ReservePatch {
+  memoryMB?: number /* int */;
+  cpuCores?: number /* int */;
 }
 /**
  * DirectNet identifies a network by default gateway MAC (lowercase aa:bb:cc:dd:ee:ff)
@@ -4602,6 +4772,7 @@ export interface SettingsPatch {
   beta?: boolean;
   linkOrder?: string[];
   linkDirect?: LinkDirectPatch;
+  reserve?: ReservePatch;
 }
 
 //////////

@@ -9,13 +9,13 @@ import { Folder, LoaderCircle, Mail, Plus } from "lucide-react";
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Role, Trigger } from "../../api/types.gen";
-import { agentsAt, canUseAll, useApps, useHostAccess, useMachines, useMe } from "../../data";
+import { agentsAt, canUseAll, readsNames, useApps, useHostAccess, useMachines, useMe } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
 import { MachineFace, type Machine } from "../../machines";
 import { isDecor, picked, roleCalled, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
-import { useList, useSession } from "../../store";
+import { rowIn, useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { agentName, Avatar, cn, Logo, MenuPortal, tilde, useLongPress, MENU_ITEM } from "../../ui";
 import { joining } from "./joining";
@@ -169,7 +169,7 @@ export type AddTab = { id: string; face: ReactNode; name: string; body: ReactNod
 /** One tab per node. Show its roles above the available harnesses. */
 export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: string; wake: Wake; setWake: (w: Wake) => void; done?: () => void; tabs?: AddTab[]; footer?: ReactNode }) {
   useLang();
-  const row = useList()?.find((x) => x.id === id);
+  const row = rowIn(useList(), id);
   const own = (useSession(id) ?? row)?.computer ?? "";
   const machines = useMachines(true);
   const qc = useQueryClient();
@@ -461,7 +461,7 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
   const allGroups = canUseAll(useMe().data);
   const full = useHostAccess();
   const filesHandle = useContext(FileBrowserHandle);
-  const row = useList()?.find((x) => x.id === channel);
+  const row = rowIn(useList(), channel);
   const session = useSession(channel) ?? row;
   const nodeId = app?.id ?? "";
   const override = useInviteDir(channel, nodeId);
@@ -589,7 +589,7 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
  *  node, read as the hand reads it). */
 function usePoolFor(node: string | undefined, own: boolean, generics: readonly Role[]) {
   const me = useMe().data;
-  return useQuery({ ...namePoolQ(node), enabled: (own || canUseAll(me)) && generics.some((g) => g.agentName) }).data;
+  return useQuery({ ...namePoolQ(node), enabled: (node ? own || canUseAll(me) : readsNames(me)) && generics.some((g) => g.agentName) }).data;
 }
 
 /** Where a shared login's models are asked: of its Iridium (choicesQ), through channel when the

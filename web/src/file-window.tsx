@@ -155,7 +155,7 @@ export function useDockFold(fold: DockFold | undefined) {
 }
 
 /** The foot a phone's window keeps for the dock, px; 0 on a computer. For what is padded by a
- *  number (chat/stick.tsx); the rest by styles.css .win-foot. */
+ *  number (chat/scroll/scroll.tsx); the rest by styles.css .win-foot. */
 export function useDockFoot(): number {
   const phone = useMedia(PHONE);
   return useMemo(() => {
@@ -199,6 +199,10 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
         const cur = entryRef.current;
         if (!cur || cur.closing) return;
         cur.closing = true;
+        // Under the page's own foot at once, as it is while it goes (data-closed:z-39): a page of the
+        // route goes a moment later, once the browser is back a step, and with its dock gone before
+        // it, it lay over the foot till then (kumo, 2026-12-23).
+        cur.popup?.style.setProperty("z-index", "39");
         bumpWindows();
         closeBtn.current?.click();
       },
@@ -235,7 +239,10 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
       const sync = () => {
         const hidden = el.hidden;
         const shut = el.hasAttribute("data-closed") || el.hasAttribute("data-ending-style");
-        if (hidden || !shut) el.style.removeProperty("--unfold-from");
+        if (hidden || !shut) {
+          el.style.removeProperty("--unfold-from");
+          el.style.removeProperty("z-index");
+        }
         if (hidden) {
           cur.closing = false;
           if (windows.includes(cur)) {

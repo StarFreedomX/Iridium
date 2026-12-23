@@ -250,6 +250,7 @@ func (m *Manager) startShell(ctx context.Context, computer string, launcher plat
 		Argv:        []string{m.o.Exe, "hold", dir},
 		StopPost:    []string{m.o.Exe, "hold", "--stop-post", dir},
 		StopTimeout: 10 * time.Second,
+		Work:        platform.WorkAgent,
 	}
 	if err := launcher.Start(ctx, u); err != nil {
 		_ = os.RemoveAll(dir)

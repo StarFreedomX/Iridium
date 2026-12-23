@@ -5,7 +5,7 @@
 export type Move = {
   /** performance.now() */
   t: number;
-  /** Which of the page's movers did it (stick.glide, stick.pin, moves.play, …). */
+  /** Which of the page's movers did it (scroll.pin, scroll.keep, moves.play, …). */
   who: string;
   /** Why: what changed (tail, send, pad, pane, fold, floor, page, reorder, leave, …); "?" when
    *  the mover only saw a height change and was told nothing. */

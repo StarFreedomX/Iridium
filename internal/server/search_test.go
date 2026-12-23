@@ -74,7 +74,7 @@ func TestRecallSearch(t *testing.T) {
 		t.Fatalf("the next page: %+v", more)
 	}
 	l.want(200, "web", "POST", "/v1/internal/recall", api.Recall{Q: "余额", All: true}, &hits)
-	if len(hits) != 1 || hits[0].Channel != b || !strings.Contains(hits[0].Get, "message.get") {
+	if len(hits) != 1 || hits[0].Channel != b || hits[0].Get != fmt.Sprintf("ir read %s %d", b, hits[0].Seq) {
 		t.Errorf("CJK: %+v", hits)
 	}
 	// Typed so far: the last word a prefix.

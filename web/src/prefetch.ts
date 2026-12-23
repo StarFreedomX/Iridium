@@ -1,8 +1,9 @@
 // Fetching ahead (plan "弱网"): once the page is idle, the files of the later parts (the chat, the
 // settings, the jump box…) the first screen did not load, one at a time at low priority, as the HTML's
 // <meta name="later"> lists them (vite.config.ts); then their code runs from the cache (app.tsx). Nothing while the browser saves data.
+import type { QueryClient } from "@tanstack/react-query";
 import { lazy, useEffect, useRef, type ComponentType } from "react";
-import { queryClient, request } from "./api/client";
+import { ApiError, queryClient, request } from "./api/client";
 import { mayPrefetch } from "./chats";
 
 let idle: Promise<void> | undefined;
@@ -37,6 +38,18 @@ export async function prefetch(): Promise<boolean> {
     all &&= came;
   }
   return all;
+}
+
+/** Whether key was answered so lately that a page merely open need not ask it again (kumo,
+ *  2026-12-23: each channel opened asked every linked Iridium for all it shares anew); a refusal is
+ *  an answer, a computer away (409) or a failure is none. A key pointed at or pressed goes by the
+ *  query's own time instead. */
+export function lately(qc: QueryClient, key: readonly unknown[]): boolean {
+  const s = qc.getQueryState(key);
+  if (!s) return false;
+  const refused = s.error instanceof ApiError && [403, 404, 422].includes(s.error.status);
+  const at = s.status === "error" ? (refused ? s.errorUpdatedAt : 0) : s.isInvalidated ? 0 : s.dataUpdatedAt;
+  return Date.now() - at < 10 * 60_000;
 }
 
 /** The props of a key that opens a popup or a page: what it will draw fetched ahead

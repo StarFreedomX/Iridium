@@ -15,7 +15,8 @@ import { clearChannelNeed, optimisticClearNeed } from "../../pending";
 import { useListRow } from "../../store";
 import { isColor } from "../../tagcolor";
 import { errText, toast } from "../../toast";
-import { cn, needForMe, Tip } from "../../ui";
+import { cn, focusIn, needForMe, Tip } from "../../ui";
+import { uuid } from "../../uuid";
 import { who } from "../../who";
 import { ChoiceMark } from "../said";
 import { MemberFace } from "./face";
@@ -150,13 +151,13 @@ export function ReplyActions({
       const cached = qc.getQueryData<ChannelMembers>(["members", channel]);
       const mention = needsMention(cached, author, text, viewer);
       const sent: Sent = {
-        key: crypto.randomUUID(),
+        key: uuid(),
         made: Date.now(),
         text: mention ? `${atWords(author)} ${text}` : text,
         ...(mention ? { content: `<at id="${escapeSatori(author)}"/> ${escapeSatori(text)}` } : {}),
         files: [],
         from: 0,
-        input: crypto.randomUUID(),
+        input: uuid(),
         ...(seq !== undefined ? { choice: seq } : {}),
       };
       setSentIdx(idx);
@@ -237,6 +238,7 @@ export function ReplyActions({
         return (
           <div
             key={`send-${i}-${b.label}`}
+            {...focusIn}
             className={cn(
               "group/cb -mx-1.5 flex w-fit max-w-full rounded-md transition-colors duration-(--dur-1)",
               enabled && "hover:g-picked",
@@ -258,7 +260,7 @@ export function ReplyActions({
                     onQuote?.();
                     onFill(mention ? `${atWords(author)} ${text}` : text);
                   }}
-                  className="g-press inline-flex w-6 shrink-0 items-start justify-center rounded-r-sm pt-[7px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover/cb:opacity-100 group-focus-within/cb:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
+                  className="g-press inline-flex w-6 shrink-0 items-start justify-center rounded-r-sm pt-[7px] text-ink-3 opacity-0 transition-[opacity,background-color,color] duration-(--dur-1) outline-none group-hover/cb:opacity-100 group-data-in/cb:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:opacity-100"
                 >
                   <Pencil size={12} aria-hidden />
                 </button>

@@ -5,6 +5,7 @@
 // sent no one to yet.
 import type { Session, Workspace } from "../api/types.gen";
 import type { Place } from "../places";
+import { byIdOf } from "../store";
 import { groupPath, machineOf, standing } from "../tree";
 import { baseName, type NamedPlace } from "./at";
 
@@ -16,7 +17,7 @@ export type Spot = { kind: "own" | "sent" | "named"; key: string; place: Place; 
 /** Those id started, and those they started, all the way down, as they hang in the list (not
  *  subagents, not taken out by hand), in its order; a cycle stops. workspaces: as the list has. */
 export function dispatchedFrom(id: string, list: Session[], workspaces?: Workspace[]): Session[] {
-  const byId = new Map(list.map((s) => [s.id, s]));
+  const byId = byIdOf(list);
   const st = standing(list, workspaces);
   // Up its launchers to id, through dispatched ones only: one taken out by hand (own, as the list
   // has it) or a subagent between ends the chain, as it does in the list.

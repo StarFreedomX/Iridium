@@ -17,6 +17,11 @@ test("a swipe up from the joystick is its own, not the sheet's", () => {
   act(() =>
     root.render(
       <>
+        {/* The home page takes a finger's moves on all of it: not its foot's (kumo, 2026-12-23). */}
+        <div className="touch-none">
+          <p className="page">home</p>
+          <div {...{ [PULL]: "" }} className="foot" />
+        </div>
         <div {...{ [PULL]: "" }}>
           <div className="composer">box</div>
           <div {...{ [LAYER]: "" }}>
@@ -47,6 +52,10 @@ test("a swipe up from the joystick is its own, not the sheet's", () => {
   expect(onPull).not.toHaveBeenCalled();
   swipe(box.querySelector(".composer")!);
   expect(onPull).toHaveBeenCalledTimes(1);
+  swipe(box.querySelector(".page")!);
+  expect(onPull).toHaveBeenCalledTimes(1);
+  swipe(box.querySelector(".foot")!);
+  expect(onPull).toHaveBeenCalledTimes(2);
   act(() => root.unmount());
   box.remove();
 });

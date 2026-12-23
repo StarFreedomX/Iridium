@@ -786,6 +786,17 @@ var schema = []string{
 	// 2026-12-22); a row had both, and keeps both.
 	`ALTER TABLE access ADD COLUMN icu INTEGER NOT NULL DEFAULT 0;
     UPDATE access SET icu = 1 WHERE bash = 1 AND machine <> 'host' AND machine NOT GLOB 'link:*' AND machine NOT GLOB 'secret:*';`,
+	// 114: who has spoken in each channel, read off the index alone (Voices).
+	`CREATE INDEX channel_voices ON channel_messages(channel, author) WHERE kind = 'user' AND author <> '';`,
+	// 115: a turn's use is counted as it goes (kumo, 2026-12-23): its rows are open till it ends;
+	// turns: how many turns a row counts for (0: a part of one counted by another row).
+	`ALTER TABLE usage ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE usage ADD COLUMN turns INTEGER NOT NULL DEFAULT 1;
+	CREATE INDEX usage_open ON usage(session) WHERE open = 1;`,
+	// 116: appearance packs (docs/packs.md): who imported each, and the ones each person or agent
+	// has on (who: its ID; packs: their IDs, the topmost first, by spaces).
+	`CREATE TABLE packs (id TEXT PRIMARY KEY, by_who TEXT NOT NULL);
+	CREATE TABLE packs_worn (who TEXT PRIMARY KEY, packs TEXT NOT NULL);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -805,6 +816,8 @@ type Store struct {
 	key     []byte
 	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
 	msgs msgCache
+	// voices: who has spoken in each channel, read at once and added to as they speak (voices.go).
+	voices voiceCache
 	// unread: per-reader read positions and per-channel message summaries for UnreadOf (unread.go).
 	unread unreadCache
 	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
@@ -1458,6 +1471,51 @@ type Usage struct {
 	Term   string
 }
 
+// AddTurnUsage counts more of session's running turn: onto its open row of the same hour, model
+// and payer, else in a new one. Its rows count as a turn once it ends (EndTurnUsage).
+func (s *Store) AddTurnUsage(u Usage) error {
+	if u.At == 0 {
+		u.At = now()
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	r, err := tx.Exec(`UPDATE usage SET at = ?, input = input + ?, output = output + ?, cache_read = cache_read + ?, cache_write = cache_write + ?, cost_usd = cost_usd + ?
+		WHERE id = (SELECT MAX(id) FROM usage WHERE session = ? AND open = 1 AND at / 3600000 = ? / 3600000 AND terminal = ? AND via = ? AND machine = ? AND channel = ? AND agent = ? AND model = ? AND (cost_usd IS NULL) = (? IS NULL))`,
+		u.At, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CostUSD,
+		u.Session, u.At, u.Terminal, u.Via, u.Machine, u.Channel, u.Agent, u.Model, u.CostUSD)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		if _, err := tx.Exec(`INSERT INTO usage (at, terminal, via, session, machine, channel, agent, model, input, output, cache_read, cache_write, cost_usd, open, turns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0)`,
+			u.At, u.Terminal, u.Via, u.Session, u.Machine, u.Channel, u.Agent, u.Model, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CostUSD); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.usageRevision.Add(1)
+	return nil
+}
+
+// EndTurnUsage: session's turn ended: the last of its open rows of each model counts as a turn.
+func (s *Store) EndTurnUsage(session string) error {
+	r, err := s.db.Exec(`UPDATE usage SET open = 0, turns = id IN (SELECT MAX(id) FROM usage WHERE session = ? AND open = 1 GROUP BY model) WHERE session = ? AND open = 1`, session, session)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err == nil && n > 0 {
+		s.usageRevision.Add(1)
+	}
+	return nil
+}
+
 func (s *Store) AddUsage(u Usage) error {
 	if u.At == 0 {
 		u.At = now()
@@ -1524,7 +1582,7 @@ type UsageDay struct {
 	Source     string // Usage.Source: "" through Iridium, SourceCLI
 	Agent      string
 	Model      string
-	Turns      int // rows: one per turn and model
+	Turns      int // turns ended, one per model of each
 	Input      int64
 	Output     int64
 	CacheRead  int64
@@ -1752,7 +1810,7 @@ func (s *Store) UsageByDay(at int64, terminals ...string) ([]UsageDay, error) {
 // each row without a cost of its own priced by price (nil: none), row by row, before they are
 // summed; of narrows and groups them (UsageOf).
 func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of UsageOf, terminals ...string) ([]UsageDay, error) {
-	q := `SELECT at, terminal, via, IFNULL(machine, ''), session, channel, agent, model, input, output, cache_read, cache_write, cost_usd, source FROM usage WHERE at >= ?`
+	q := `SELECT at, terminal, via, IFNULL(machine, ''), session, channel, agent, model, input, output, cache_read, cache_write, cost_usd, source, turns FROM usage WHERE at >= ?`
 	args := []any{at}
 	if len(terminals) > 0 {
 		in := `(?` + strings.Repeat(`, ?`, len(terminals)-1) + `)`
@@ -1777,6 +1835,7 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 		session, channel                         string
 		at, input, output, cacheRead, cacheWrite int64
 		cost                                     sql.NullFloat64
+		turns                                    int
 	}
 	// Filters and pricing may query this store. Release the connection before
 	// calling any of them, including when the pool has only one connection.
@@ -1784,7 +1843,7 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 	for rows.Next() {
 		var r usageRow
 		if err := rows.Scan(&r.at, &r.terminal, &r.via, &r.machine, &r.session, &r.channel, &r.agent, &r.model,
-			&r.input, &r.output, &r.cacheRead, &r.cacheWrite, &r.cost, &r.source); err != nil {
+			&r.input, &r.output, &r.cacheRead, &r.cacheWrite, &r.cost, &r.source, &r.turns); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1815,7 +1874,7 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 			out = append(out, UsageDay{Day: k.day, Terminal: k.terminal, Via: k.via, Machine: k.machine, Source: k.source, Agent: k.agent, Model: k.model})
 		}
 		d := &out[i]
-		d.Turns++
+		d.Turns += r.turns
 		d.Input += r.input
 		d.Output += r.output
 		d.CacheRead += r.cacheRead

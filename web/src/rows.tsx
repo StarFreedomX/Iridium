@@ -31,8 +31,23 @@ export function Group({ title, children, fold, action }: { title: string; childr
   );
 }
 
-/** below: its control under the words, the whole width (a select whose options are long). */
-export function Item({ label, hint, children, below }: { label: ReactNode; hint?: ReactNode; children: ReactNode; below?: boolean }) {
+/** A line of the small panel (settings.tsx): its mark, its name, its control or value at the right;
+ *  its ground lifted where it is pressed (LINE_KEY). */
+const LINE = "flex min-h-8.5 w-full min-w-0 items-center gap-2.5 rounded-md px-2 text-left text-sm";
+export const LINE_KEY = cn(LINE, "g-press hover:g-picked focus-visible:g-picked");
+export const LineMark = ({ children }: { children: ReactNode }) => <span className="grid size-4 shrink-0 place-items-center text-ink-3">{children}</span>;
+
+/** below: its control under the words, the whole width (a select whose options are long). icon: a
+ *  line of the small panel. */
+export function Item({ label, hint, icon, children, below }: { label: ReactNode; hint?: ReactNode; icon?: ReactNode; children: ReactNode; below?: boolean }) {
+  if (icon)
+    return (
+      <div className={LINE}>
+        <LineMark>{icon}</LineMark>
+        <div className="min-w-0 flex-1 truncate">{label}</div>
+        <div className="flex shrink-0 items-center">{children}</div>
+      </div>
+    );
   if (below)
     return (
       <div className="flex flex-col gap-1.5 py-1.5">

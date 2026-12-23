@@ -143,6 +143,17 @@ func TestLinkAccessAskAndReverseOffer(t *testing.T) {
 	if !granted.Admin || !granted.Bash || !slices.Contains(granted.Harness, "claude") || !slices.Contains(granted.Harness, "pi") {
 		t.Fatalf("spokeMember grant after approval: %+v", granted)
 	}
+	if granted.All || !slices.Equal(granted.Guilds, []int64{g1}) {
+		t.Fatalf("admin approved changed its groups: %+v", granted)
+	}
+	// One with no row gets what it asked for, and nothing else.
+	newcomer := spoke.s.personID("newcomer")
+	if err := hub.s.applyLinkAccessAsk(caller{}, api.LinkAccessAsk{Peer: spoke.s.self, Who: newcomer, Admin: true}); err != nil {
+		t.Fatal(err)
+	}
+	if row := hub.s.linkRow(hubLink, newcomer, false); !row.Admin || !row.Bash || row.All || len(row.Guilds) != 0 || len(row.Harness) != 0 {
+		t.Fatalf("admin approved alone: %+v", row)
+	}
 	if !slices.Contains(offerKinds(hubLink.Offered), api.AgentClaude) {
 		t.Fatalf("approving claude ask should auto-union claude into Link offers, got %v", offerKinds(hubLink.Offered))
 	}

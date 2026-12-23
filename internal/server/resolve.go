@@ -156,6 +156,13 @@ func (b satoriBackend) Resolve(ctx context.Context, c satori.Caller, id string) 
 	return b.s.sessionArg(ctx, b.s.callerAs(c), id)
 }
 
+// ReadTo: satori.ReadTo, where session's agent is a member of ch.
+func (b satoriBackend) ReadTo(ch, session string, seq int64) {
+	if b.s.ch.In(ch, session) {
+		b.s.seen(ch, session, seq)
+	}
+}
+
 // peerByNick is the session of the agent called nick (an @ before it or not: what calls it in
 // a channel: its name there, channel.Member.Shown) in a channel the caller's agent is a member
 // of; "" if none is.

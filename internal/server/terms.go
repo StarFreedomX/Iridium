@@ -50,10 +50,10 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/terms/{id}", s.termOf(func(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
 		reply(w, http.StatusOK, termInfo(t))
 	}))
-	mux.HandleFunc("GET /v1/internal/terms/{id}/screen", s.termOf(s.termScreen))
-	mux.HandleFunc("POST /v1/internal/terms/{id}/input", s.termOf(s.termInput))
+	mux.HandleFunc("GET /v1/internal/terms/{id}/screen", s.seesEnd(s.termOf(s.termScreen)))
+	mux.HandleFunc("POST /v1/internal/terms/{id}/input", s.seesEnd(s.termOf(s.termInput)))
 	mux.HandleFunc("POST /v1/internal/terms/{id}/pin", s.termOf(s.termPin))
-	mux.HandleFunc("DELETE /v1/internal/terms/{id}", s.termOf(s.termStop))
+	mux.HandleFunc("DELETE /v1/internal/terms/{id}", s.seesEnd(s.termOf(s.termStop)))
 	mux.HandleFunc("GET /v1/internal/terms/{id}/ws", s.termOf(s.termSocket))
 }
 
@@ -181,7 +181,6 @@ func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path 
 		out := termHere(n, raw)
 		var sc api.TermScreen
 		if json.Unmarshal(out, &sc) == nil && sc.Term != "" {
-			s.endRead(reader(callerOf(r)), sc)
 			if tok != "" {
 				settled = true
 				s.finishLinkRunCallback(tok, sc.Term, sc.Exit == nil)
@@ -386,17 +385,7 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 	return func(w http.ResponseWriter, r *http.Request) {
 		c := callerOf(r)
 		if app, id, ok := s.remoteID(r.PathValue("id")); ok {
-			if c.session == "" {
-				s.nodeTerm(w, r, app, id)
-				return
-			}
-			buf := &bufWriter{h: make(http.Header)}
-			s.nodeTerm(buf, r, app, id)
-			var e api.Error
-			if json.Unmarshal(buf.b.Bytes(), &e) == nil && e.Code == fault.NoSuchTerminal.Code {
-				s.endRead(reader(c), api.TermScreen{Term: r.PathValue("id")})
-			}
-			buf.to(w)
+			s.nodeTerm(w, r, app, id)
 			return
 		}
 		if !s.termUser(c) && !s.agentHere(c, nil) {
@@ -406,11 +395,37 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 		t := s.terms.Get(r.PathValue("id"))
 		if t == nil || s.termsAt(c, t.Computer) != nil {
 			// One of a computer not the caller's is not there for it.
-			s.endRead(reader(c), api.TermScreen{Term: r.PathValue("id")})
 			refuse(w, fault.NoSuchTerminal, "no such terminal for this login. Check GET internal/me and GET internal/terms. A restart or expiry can remove the screen. Check the command result before repeating it")
 			return
 		}
 		h(w, r, t)
+	}
+}
+
+// seesEnd tells the relay of an answer of h's that showed the calling agent its command's end, on
+// a screen or as a terminal no longer there (relay.TerminalSeen). A command's own ir, in a
+// terminal, shows the agent nothing.
+func (s *Server) seesEnd(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := callerOf(r)
+		if c.session == "" || c.commandTerm != "" || s.relay == nil {
+			h(w, r)
+			return
+		}
+		buf := &bufWriter{h: make(http.Header)}
+		h(buf, r)
+		var sc api.TermScreen
+		var e api.Error
+		switch {
+		case r.Context().Err() != nil:
+		case buf.code == http.StatusOK:
+			if json.Unmarshal(buf.b.Bytes(), &sc) == nil && sc.Term != "" && !sc.Running {
+				s.relay.TerminalSeen(c.session, sc.Term)
+			}
+		case json.Unmarshal(buf.b.Bytes(), &e) == nil && e.Code == fault.NoSuchTerminal.Code:
+			s.relay.TerminalSeen(c.session, r.PathValue("id"))
+		}
+		buf.to(w)
 	}
 }
 
@@ -674,16 +689,7 @@ func (s *Server) screenOf(t *term.Terminal, rd string, all bool) api.TermScreen 
 	if !running {
 		out.Exit, out.Signal, out.Error = x.Code, x.Signal, x.Error
 	}
-	s.endRead(rd, out)
 	return out
-}
-
-// endRead: reader rd was given out: an agent told of its command's end so is not woken for it; nor
-// one told that the terminal is no longer there (out its ID alone).
-func (s *Server) endRead(rd string, out api.TermScreen) {
-	if id, ok := strings.CutPrefix(rd, "session:"); ok && !out.Running && s.relay != nil {
-		s.relay.TerminalRead(id, out.Term, out.Started)
-	}
 }
 
 // openBy is how many terminals reader rd's session opened and still run; 0 for a person.
@@ -723,16 +729,14 @@ func (s *Server) termScreen(w http.ResponseWriter, r *http.Request, t *term.Term
 		tail = n
 	}
 	if q.Has("full") || tail > 0 {
-		rd := reader(callerOf(r))
-		lines, dropped, running, x := t.Screen(rd, tail)
+		lines, dropped, running, x := t.Screen(reader(callerOf(r)), tail)
 		if tail > 0 {
 			dropped = 0 // it asked for the last lines
 		}
-		out := api.TermScreen{Term: t.ID, Started: t.Started.UnixMilli(), Text: term.Text(lines, dropped, 0, ""), Running: running, Open: s.openBy(rd)}
+		out := api.TermScreen{Term: t.ID, Text: term.Text(lines, dropped, 0, ""), Running: running, Open: s.openBy(reader(callerOf(r)))}
 		if !running {
 			out.Exit, out.Signal, out.Error = x.Code, x.Signal, x.Error
 		}
-		s.endRead(rd, out)
 		reply(w, http.StatusOK, out)
 		return
 	}

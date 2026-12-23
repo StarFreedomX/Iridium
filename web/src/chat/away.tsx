@@ -8,18 +8,28 @@ import { t } from "../i18n";
 import { LINK_COLOR, MachineFace, shownPath, useLink, type Machine } from "../machines";
 import { nodeIn, type NodeInfo } from "../node";
 import { nodeStateText } from "../nodebadge";
-import { useCarried, useListRow } from "../store";
+import { useCarried, useRowField } from "../store";
 import { cn, PeerFace, tilde } from "../ui";
-import { awayOf, folderName, type AwayPlace } from "./awayof";
+import { awayOf, folderName, type At, type AwayPlace } from "./awayof";
 import { usePx } from "./size";
+
+/** Where a session or a channel of the list is (none: not listed): drawn again as that changes, not
+ *  as it says something, which a working one does all the time. */
+function useRowPlace(id: string | null | undefined): At | undefined {
+  const listed = useRowField(id, (r) => !!r);
+  const cwd = useRowField(id, (r) => r?.cwd);
+  const computer = useRowField(id, (r) => r?.computer);
+  const node = useRowField(id, (r) => r?.node);
+  return listed ? { cwd, computer, node } : undefined;
+}
 
 /** Where session works when that is not channel's folder: both as the list has them. */
 export function useAway(channel: string, session: string | null): AwayPlace | undefined {
-  // Its two rows alone: a message's line is not drawn again as any other session changes. No
+  // Where the two are alone: a message's line is not drawn again as either works. No
   // session (its record not here: work.tsx WorkLine): nowhere told.
   const own = !session || channel === session;
-  const home = useListRow(own ? undefined : channel);
-  const at = useListRow(own ? undefined : session);
+  const home = useRowPlace(own ? undefined : channel);
+  const at = useRowPlace(own ? undefined : session);
   if (own) return undefined;
   // Known only while both rows are listed. As last known meanwhile (the list not come yet, a row
   // gone from it while its computer's link is down): what was in the box stays in it, not out of

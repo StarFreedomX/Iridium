@@ -6,7 +6,8 @@
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { waveTint } from "./wavehue";
-import { BookOpen, ChevronDown, ChevronLeft, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings } from "lucide-react";
+import { BookOpen, ChevronDown, ChevronLeft, Clock, FileUp, FolderPlus, FolderTree, Gauge, MessageSquarePlus, Plus, Search, Settings, UserRound } from "lucide-react";
+import { toggleMine, useOnlyMine } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { openChat, openSettings } from "./route";
 import { NewChannelPop, type PickableGroups } from "./newchannel";
@@ -375,6 +376,7 @@ export function MobileDockBar({
 }: MobileDockProps) {
   useLang();
   const recent = sidebarMode.use() === "recent";
+  const mine = useOnlyMine();
   const items: PagerItem[] = [];
   if (onSettings) {
     items.push({
@@ -487,6 +489,24 @@ export function MobileDockBar({
       ),
     });
   }
+  if (onSidebarMode && mine.can) {
+    items.push({
+      k: "only-mine",
+      el: (
+        <button
+          type="button"
+          data-dock-key="only-mine"
+          aria-label={t("menu.onlyMine")}
+          aria-pressed={mine.on}
+          title={t("menu.onlyMine")}
+          onClick={toggleMine}
+          className={cn(DOCK_KEY, mine.on && "g-picked text-ink")}
+        >
+          <UserRound size={17} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      ),
+    });
+  }
   items.push({
     k: "quota",
     el: (
@@ -509,6 +529,9 @@ export function MobileDockBar({
   if (onSidebarMode) {
     items.push({
       k: "sidebar-mode",
+      // Page one's right end always, however narrow the phone: the quota goes on to the next page
+      // before it does (kumo, 2026-12-23).
+      last: true,
       el: (
         <button
           type="button"

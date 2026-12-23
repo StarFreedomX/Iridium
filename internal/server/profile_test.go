@@ -53,7 +53,7 @@ func TestRecallAndRoles(t *testing.T) {
 	// Channel message recall remains intact.
 	var hits []api.RecallHit
 	l.want(200, "agent-in:"+first, "POST", "/v1/internal/recall", api.Recall{Q: "first"}, &hits)
-	if len(hits) == 0 || hits[0].Kind != "message" || hits[0].Channel != ch || !strings.Contains(hits[0].Get, "message.get") {
+	if len(hits) == 0 || hits[0].Kind != "message" || hits[0].Channel != ch || !strings.HasPrefix(hits[0].Get, "ir read ") {
 		t.Errorf("recalled of the channel: %+v", hits)
 	}
 

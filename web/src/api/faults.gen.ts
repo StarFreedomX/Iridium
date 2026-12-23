@@ -13,6 +13,8 @@ export const FAULTS = {
   agent_signed_out: { told: true },
   /** the message has been gone on with already */
   already_gone_on: { told: false },
+  /** that Iridium is linked here already */
+  already_linked: { told: false },
   /** it is shared to that Iridium already */
   already_offered: { told: false },
   /** the passkey is bound already */
@@ -53,6 +55,8 @@ export const FAULTS = {
   bad_op: { told: true },
   /** the page is not at this Iridium's own address */
   bad_origin: { told: false },
+  /** an appearance pack that cannot be read */
+  bad_pack: { told: true },
   /** not a path */
   bad_path: { told: false },
   /** not a place (/@ir/<computer>@<node>/<path>) */
@@ -91,6 +95,8 @@ export const FAULTS = {
   checksum: { told: false },
   /** a computer is shared by its owner */
   computer_owner: { told: true },
+  /** another Iridium linked here has the computer's name */
+  computer_taken: { told: false },
   /** it was changed otherwise meanwhile */
   conflict: { told: false },
   /** another script controls that computer */
@@ -235,6 +241,8 @@ export const FAULTS = {
   no_such_need: { told: false },
   /** no Iridium of that name */
   no_such_node: { told: false },
+  /** no such appearance pack */
+  no_such_pack: { told: false },
   /** no such passkey */
   no_such_passkey: { told: false },
   /** no such path */
@@ -313,6 +321,8 @@ export const FAULTS = {
   outside: { told: false },
   /** a web page cannot show this Iridium itself */
   own_port: { told: true },
+  /** the pack is Iridium's own, or another member's */
+  pack_taken: { told: false },
   /** another Iridium is older than what was asked takes */
   peer_old: { told: false },
   /** the scan is out of date */

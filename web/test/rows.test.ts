@@ -6,7 +6,7 @@ import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Sent } from "../src/chats";
 import { msgOf } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
-import { doneBefore, grouped, ordered, wordsBefore, workRuns } from "../src/chat/channel/rows";
+import { doneBefore, grouped, ordered, regrown, wordsBefore, workRuns } from "../src/chat/channel/rows";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
 
@@ -92,6 +92,33 @@ describe("events", () => {
     expect(m.writing).toBeUndefined();
     expect(log.wrote.has(2)).toBe(true);
     expect(log.groups(mine).at(-1)!.key).toBe(key);
+  });
+
+  test("a message written on: its group alone is another, and all as grouped anew", async () => {
+    const all = [person(1), agent(2, "a", "one"), agent(3, "a", "tw", { writing: true }), agent(4, "b", "x", { writing: true }), person(5), agent(6, "a", "again")];
+    const { log } = server(all);
+    await log.newer();
+    const anew = () => grouped(ordered(log.msgs, log.placed, log.sent), mine, !log.more);
+    let was = log.groups(mine);
+    expect(was).toEqual(anew());
+    for (const [m, at] of [[agent(3, "a", "two", { writing: true }), 1], [agent(4, "b", "xy", { writing: true }), 2], [agent(3, "a", "two."), 1], [agent(4, "b", "xyz", { quote: 1 }), 2]] as [ChannelMessage, number][]) {
+      log.heard(m, "message-updated");
+      const now = log.groups(mine);
+      expect(now).toEqual(anew());
+      expect(now.map((g, i) => g === was[i])).toEqual(now.map((_, i) => i !== at));
+      was = now;
+    }
+    // One come, one taken back, one with a bubble: grouped anew.
+    log.heard(agent(7, "a", "more"));
+    expect(log.groups(mine)).toEqual(anew());
+    log.heard(agent(2, "a"), "message-deleted");
+    expect(log.groups(mine)).toEqual(anew());
+    log.send(sent("z"));
+    log.heard(agent(7, "a", "more of it"), "message-updated");
+    expect(log.groups(mine)).toEqual(anew());
+    log.heard(person(8, "hi", "in-z"));
+    expect(log.groups(mine)).toEqual(anew());
+    expect(regrown(was, log.msgs, log.msgs.map((m) => (m.n === 5 ? { ...m, time: 9 } : m)), mine)).toBeUndefined();
   });
 
   test("an ask's card (no number of the log): its line is read in its place; its closing changes nothing", async () => {

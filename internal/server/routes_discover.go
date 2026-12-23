@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/folder"
@@ -36,11 +35,11 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// folder:<path>) are Satori's.
 	mux.HandleFunc("GET /v1/internal/guilds", s.admin(s.guildsGet))
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
-	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
-	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.admin(s.deleteGuild))
+	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.approverOr(s.ownsGuild, s.patchGuild))
+	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.approverOr(s.ownsGuild, s.deleteGuild))
 	mux.HandleFunc("GET /v1/internal/guilds/{id}/avatar", s.guildAvatar)
-	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
-	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
+	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.approverOr(s.ownsGuild, s.guildAvatar))
+	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.approverOr(s.ownsGuild, s.guildAvatar))
 	mux.HandleFunc("PUT /v1/internal/guilds/order", s.admin(s.putGuildOrder))
 }
 
@@ -50,7 +49,7 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	path, isComputer, ok := s.guildPath(w, r, req.Path)
+	path, ok := s.guildPath(w, r, req.Path)
 	if !ok {
 		return
 	}
@@ -59,7 +58,8 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 		s.discoverError(w, r, err)
 		return
 	}
-	if c := callerOf(r); isComputer && c.Web() && !s.hasAll(c) {
+	// One not given every group is given the one it made, or would not see it.
+	if c := callerOf(r); c.Web() && !s.hasAll(c) {
 		if err := s.grantOwnGuild(c.ID(), g.ID); err != nil {
 			s.error(w, r, err)
 			return
@@ -109,69 +109,67 @@ func (s *Server) grantOwnGuild(who string, gid int64) error {
 // guildPath validates the same place on creation and rebinding. A group on this
 // Iridium may be unbound (""), or bound to a folder on this host, a connected
 // computer the caller may use, or a linked Iridium sharing that folder (kumo, 2026-12-14).
-func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool, bool) {
+func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool) {
 	c := callerOf(r)
 	if path == "" {
 		if err := s.needNonGuest(c); err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
-		return "", false, true
+		return "", true
 	}
 	if strings.TrimSpace(path) == "" {
 		refuse(w, fault.BadRequest, "no folder path")
-		return "", false, false
+		return "", false
 	}
 	at, _, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, r, err)
-		return "", false, false
+		return "", false
 	}
 	var targetApp string
-	var isComputer bool
 	switch at.Kind {
 	case placeHere:
 		if err := s.needNonGuest(c); err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		at = localAt("")
 	case placeComputer:
 		computer, err := s.computerRef(at.ID)
 		if err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		if err := s.usesComputer(c, computer); err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		if !s.ownComputer(c, computer) {
 			s.forbid(w, r, errNotOwner)
-			return "", false, false
+			return "", false
 		}
 		targetApp = computer
-		isComputer = true
 		at = localAt(computer)
 	case placeNode:
 		if err := s.readsShared(c, at.ID); err != nil {
 			s.forbid(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		targetApp = at.ID
 	default:
 		refuse(w, fault.Outside, "another Iridium's folders are grouped on that Iridium, not on "+s.ownName())
-		return "", false, false
+		return "", false
 	}
 	fold, err := s.folder(r.Context(), c, at)
 	if err != nil {
 		s.folderFault(w, r, err)
-		return "", false, false
+		return "", false
 	}
 	p, err := s.pathAt(c, fold, path)
 	if err != nil {
 		s.error(w, r, err)
-		return "", false, false
+		return "", false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
@@ -179,18 +177,18 @@ func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) 
 	switch {
 	case err != nil && folder.IsComputer(err):
 		s.error(w, r, err)
-		return "", false, false
+		return "", false
 	case errors.Is(err, fs.ErrNotExist):
 		refuse(w, fault.NoSuchPath, err.Error())
-		return "", false, false
+		return "", false
 	case err != nil:
 		s.folderError(w, r, err)
-		return "", false, false
+		return "", false
 	case st.Type != "dir":
 		refuse(w, fault.BadRequest, "not a folder: "+p)
-		return "", false, false
+		return "", false
 	}
-	return place.Key(place.Place{App: targetApp, Path: p}), isComputer, true
+	return place.Key(place.Place{App: targetApp, Path: p}), true
 }
 
 // adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
@@ -229,28 +227,16 @@ func workspaceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// errRemoteManaged refuses management changes on remote-executor groups, folders, sessions and
-// channels. Ordering groups and archiving/restoring remote sessions stay allowed (docs/plan.md).
-var errRemoteManaged = &access.Denied{What: "modifying remote groups, folders or channels", Rule: "remote groups, folders and channels cannot be modified here"}
-
-func isRemotePath(path string) bool { return place.FromKey(path).App != "" }
-
-func (s *Server) remoteChannel(id string) bool {
-	if s.ss != nil {
-		if st, ok := s.ss.Where(id); ok {
-			return st.Computer != ""
-		}
+// ownsGuild: folder group {id} is at a computer the caller owns: its name, colour and picture are
+// the owner's to change, and it the owner's to remove (kumo, 2026-12-23). Where it is and what
+// it is in stay an admin's.
+func (s *Server) ownsGuild(c caller, r *http.Request) bool {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || s.st == nil {
+		return false
 	}
-	if s.m != nil {
-		if st, ok := s.m.Where(id); ok {
-			return st.Computer != ""
-		}
-	}
-	return false
-}
-
-func remoteManagedPatch(p api.SessionPatch) bool {
-	return p.Name != nil || p.Color != nil || p.Pinned != nil || p.Order != nil || p.Workspace != nil || p.Cwd != nil || (p.Detach != nil && *p.Detach)
+	g, err := s.st.Workspace(id)
+	return err == nil && s.ownComputer(c, place.FromKey(g.Path).App)
 }
 
 // Removing a group leaves its channels ungrouped and the folder on disk.
@@ -259,11 +245,36 @@ func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.seesGuild(callerOf(r), id) {
+	c := callerOf(r)
+	if !s.seesGuild(c, id) {
 		refuse(w, fault.NoSuchGuild, "no such group")
 		return
 	}
+	// One not given every group saw its channels by the group alone: named in them, it still does.
+	if c.Web() && !s.hasAll(c) {
+		if err := s.nameInGuild(c, id); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
 	s.discoverDone(w, r, s.m.DeleteWorkspace(id))
+}
+
+// nameInGuild names c in each channel of group id it is not named in.
+func (s *Server) nameInGuild(c caller, id int64) error {
+	assigned, err := s.st.Assignments()
+	if err != nil {
+		return err
+	}
+	for ch, a := range assigned {
+		if a.Workspace != id || !s.grantable(ch) || s.named(c, ch) {
+			continue
+		}
+		if err := s.ch.SetPeople(ch, append(s.ch.People(ch), s.memberOf(c))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // patchGuild edits a group without moving the channels assigned to it.
@@ -281,11 +292,9 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if (req.Name != nil || req.Path != nil || req.Color != nil || req.Parent != nil) && s.st != nil {
-		if ws, err := s.st.Workspace(id); err == nil && isRemotePath(ws.Path) {
-			s.error(w, r, errRemoteManaged)
-			return
-		}
+	if (req.Path != nil || req.Position != nil || req.Parent != nil) && !s.panel(c) {
+		s.forbid(w, r, errManageApps)
+		return
 	}
 	if req.Parent != nil && *req.Parent > 0 && !s.seesGuild(c, *req.Parent) {
 		refuse(w, fault.NoSuchGuild, "no such group")
@@ -301,7 +310,7 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 			s.discoverError(w, r, e)
 			return
 		}
-		path, _, ok := s.guildPath(w, r, *req.Path)
+		path, ok := s.guildPath(w, r, *req.Path)
 		if !ok {
 			return
 		}
@@ -333,12 +342,6 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 	if !s.seesGuild(callerOf(r), id) {
 		refuse(w, fault.NoSuchGuild, "no such group")
 		return
-	}
-	if (r.Method == http.MethodPut || r.Method == http.MethodDelete) && s.st != nil {
-		if ws, err := s.st.Workspace(id); err == nil && isRemotePath(ws.Path) {
-			s.error(w, r, errRemoteManaged)
-			return
-		}
 	}
 	key := store.GuildAvatarKey(id)
 	var err error
@@ -414,9 +417,6 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
 	if err := s.managesChannel(cl, id); err != nil {
 		return err
-	}
-	if remoteManagedPatch(p) && s.remoteChannel(id) {
-		return errRemoteManaged
 	}
 	if p.Cwd != nil {
 		if err := s.needNonGuest(cl); err != nil {

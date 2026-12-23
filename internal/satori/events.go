@@ -522,6 +522,7 @@ func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
 	// One watch per connection. A replacement does not cancel a frame in flight.
 	var changes chan Watch
 	watch := func(w Watch) {
+		w.Rows = id.Rows
 		if !c.Only {
 			return
 		}

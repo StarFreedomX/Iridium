@@ -825,8 +825,8 @@ func hasPreview(m Message) bool {
 }
 
 // Search are channel's messages that have all of words, the latest limit of them, in order.
-func (s *Service) Search(channel, words string, limit int) ([]Message, error) {
-	rows, err := s.st.SearchChannelMessages(channel, words, limit)
+func (s *Service) Search(channel, words string, before, after int64, limit int) ([]Message, error) {
+	rows, err := s.st.SearchChannelMessages(channel, words, before, after, limit)
 	if err != nil {
 		return nil, err
 	}

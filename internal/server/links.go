@@ -476,9 +476,16 @@ func (s *Server) openLinks() {
 	s.linkc.OnEvent(s.remoteEvent)
 }
 
-// giveLinkMember gives who, a login of the Iridium link id is to, Member here.
+// giveLinkMember gives who, a login of the Iridium link id is to, Member here and
+// nothing else: its groups and Harness are given on its own card, and one linked again keeps them.
 func (s *Server) giveLinkMember(id, who string) error {
-	return s.st.ChangeAccess("link:"+id, who, "", &store.Access{Admin: true, Bash: true, All: true})
+	list, err := s.st.AccessList("link:" + id)
+	if err != nil {
+		return err
+	}
+	row := list.Users[who]
+	row.Admin, row.Bash = true, true
+	return s.st.ChangeAccess("link:"+id, who, "", &row)
 }
 
 // linkLocal is the server as a link's Local.

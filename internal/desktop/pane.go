@@ -33,6 +33,7 @@ type pane struct {
 	failed, empty atomic.Bool
 	recoverFails  int // protected by u.mu, as is recoverTimer
 	recoverTimer  *time.Timer
+	back          func() // a phone's back key; nil: the window's own content has it
 }
 
 func (p *pane) page() *mygo.Page { return p.view.Load().Page() }
@@ -40,6 +41,9 @@ func (p *pane) page() *mygo.Page { return p.view.Load().Page() }
 // content is the window's UI: the pane's page, the whole of it.
 func (p *pane) content() mygo.Content {
 	return mui.View(func(c *mui.Context) {
+		if isPhone && p.back != nil {
+			c.OnShortcut(0, mui.KeyBack, func() { go p.back() })
+		}
 		if v := p.view.Load(); v != nil { // none in a frame drawn before it is made
 			mui.WebView(c, v).Fill()
 		}

@@ -12,13 +12,14 @@ import {
   Inbox,
   Pin,
   ShieldAlert,
+  ChevronLeft,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { SideRow } from "../api/types.gen";
 import { Marked } from "../marked";
 import { ServerCorner, SideFace } from "./sideface";
 import { PagedRow } from "../pagedrow";
-import { cn, IconKey, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
+import { cn, focusIn, IconKey, MENU_ITEM, MenuPortal, SureKey, Tip, usePointAnchor } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, followTheme, onAnswer, whenReady } from "./bridge";
 import { useWords, w } from "./words";
@@ -136,6 +137,7 @@ function HubRow({
     <div
       data-hub-row={`${kind}:${srv.url}#${row.id}`}
       onContextMenu={onContextMenu}
+      {...focusIn}
       className="group relative flex min-h-13 items-center rounded-lg pr-1.5 hover:g-picked"
     >
       <button
@@ -174,8 +176,8 @@ function HubRow({
           <span
             className={cn(
               "truncate text-xs text-ink-3",
-              favorite && "group-hover:mr-7 group-focus-within:mr-7 pointer-coarse:mr-7",
-              done && "group-hover:pr-14 group-focus-within:pr-14 pointer-coarse:pr-14",
+              favorite && "group-hover:mr-7 group-data-in:mr-7 pointer-coarse:mr-7",
+              done && "group-hover:pr-14 group-data-in:pr-14 pointer-coarse:pr-14",
             )}
           >
             {row.needs ? (
@@ -190,7 +192,7 @@ function HubRow({
         </span>
       </button>
       {(done || favorite) && (
-        <span className="pointer-events-none absolute right-1.5 bottom-0.5 flex h-6 items-center gap-1 opacity-0 transition-opacity duration-(--dur-1) group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
+        <span className="pointer-events-none absolute right-1.5 bottom-0.5 flex h-6 items-center gap-1 opacity-0 transition-opacity duration-(--dur-1) group-hover:pointer-events-auto group-hover:opacity-100 group-data-in:pointer-events-auto group-data-in:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
           {done && (
             <Tip label={w("标为已完成")}>
               <button
@@ -337,12 +339,19 @@ export function Hub() {
     hubAsk({ op: "done", server: srv.url, id: row.id });
   };
 
+  // A page over the app's own there, not a window: no keys of one, a way back.
+  const phoneApp = st.os === "android";
   return (
     <div className="flex h-full flex-col bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
       <header
         data-app-drag
         className="flex h-12 shrink-0 items-center gap-0.5 border-b border-edge bg-paper pr-2 pl-3"
       >
+        {phoneApp && (
+          <IconKey label={w("返回")} onClick={() => ask("ir:win:close")} className="-ml-1.5">
+            <ChevronLeft size={19} />
+          </IconKey>
+        )}
         <div role="tablist" aria-label={w("收件箱与收藏")} className="@container flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
           <button
             type="button"
@@ -360,7 +369,7 @@ export function Hub() {
               <span
                 className={cn(
                   "grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums",
-                  allTodo > 0 ? "bg-need text-white" : "bg-ink-2 text-on-ink",
+                  allTodo > 0 ? "bg-need text-[#fff]" : "bg-ink-2 text-on-ink",
                 )}
               >
                 {badgeText(allTodo || allDoneUnread)}
@@ -382,28 +391,32 @@ export function Hub() {
             {allFavs > 0 && <span className="text-xs text-ink-3 tabular-nums">{badgeText(allFavs)}</span>}
           </button>
         </div>
-        <IconKey
-          label={pinned ? w("取消置顶") : w("窗口置顶")}
-          tipSide="bottom"
-          aria-pressed={pinned}
-          className={pinned ? "g-picked text-ink" : undefined}
-          onClick={() => hubAsk({ op: "pin", pinned: !pinned })}
-        >
-          <Pin size={15} fill={pinned ? "currentColor" : "none"} />
-        </IconKey>
-        <WinKeyPair
-          mac={st.os === "darwin"}
-          full={full}
-          ask={(v) => ask("ir:win:" + v)}
-          labels={{
-            min: w("最小化"),
-            max: w("最大化"),
-            restore: w("还原"),
-            full: w("全屏"),
-            unfull: w("退出全屏"),
-            close: w("关闭"),
-          }}
-        />
+        {!phoneApp && (
+          <>
+            <IconKey
+              label={pinned ? w("取消置顶") : w("窗口置顶")}
+              tipSide="bottom"
+              aria-pressed={pinned}
+              className={pinned ? "g-picked text-ink" : undefined}
+              onClick={() => hubAsk({ op: "pin", pinned: !pinned })}
+            >
+              <Pin size={15} fill={pinned ? "currentColor" : "none"} />
+            </IconKey>
+            <WinKeyPair
+              mac={st.os === "darwin"}
+              full={full}
+              ask={(v) => ask("ir:win:" + v)}
+              labels={{
+                min: w("最小化"),
+                max: w("最大化"),
+                restore: w("还原"),
+                full: w("全屏"),
+                unfull: w("退出全屏"),
+                close: w("关闭"),
+              }}
+            />
+          </>
+        )}
       </header>
 
       {servers.length > 1 && (

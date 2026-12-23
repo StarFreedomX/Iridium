@@ -237,8 +237,8 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	}
 }
 
-// Commands left running end while their agent is at work: it is told once it is not, of those it
-// has not read the end of itself, in a channel here (local) or another Iridium's.
+// Commands left running end while their agent is at work: it is told of each once it is not, in a
+// channel here (local) or another Iridium's.
 func TestTerminalsEndWhileAtWork(t *testing.T) {
 	for _, ir := range []string{"", "link"} {
 		t.Run(cmp.Or(ir, "local"), func(t *testing.T) {
@@ -269,23 +269,22 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 				g.ss.mu.Unlock()
 			}
 			at(api.StatusRunning)
-			for _, id := range []string{"t-0001", "t-0002", "t-0003"} {
+			for _, id := range []string{"t-0001", "t-0002"} {
 				g.r.WaitTerminal(c, id, 123)
 				state[id] = TerminalExited
 			}
 			g.r.quotaBack("agent")
 			delete(state, "t-0002") // its screen is kept for a while only
-			g.r.TerminalRead("agent", "t-0001", 123)
-			g.r.TerminalRead("agent", "t-0002", 1) // an earlier terminal of that ID
 			if len(told) != 0 {
 				t.Fatalf("told of %v while at work", told)
 			}
 			at(api.StatusIdle)
+			g.rt.Watch(session.Notice{Session: "agent", Turn: "t1", Kind: session.NoticeTurnEnd})
 			for range 3 {
 				g.r.quotaBack("agent")
 			}
-			if !slices.Equal(told, []string{"t-0002 true", "t-0003 false"}) || len(g.st.Backs()) != 0 {
-				t.Fatalf("told of %v, want those it had not read, t-0002 with its screen gone", told)
+			if !slices.Equal(told, []string{"t-0001 false", "t-0002 true"}) || len(g.st.Backs()) != 0 {
+				t.Fatalf("told of %v, want each once, t-0002 with its screen gone", told)
 			}
 		})
 	}
@@ -432,6 +431,11 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	}
 	g.r.WaitTerminal(c, "t-1234", 123)
 	g.r.quotaBack(c.Session)
+	if len(attempts) != 0 || len(g.st.Backs()) != 1 {
+		t.Fatal("the end was returned while its turn, which may read it yet, goes on")
+	}
+	g.rt.Watch(session.Notice{Kind: session.NoticeTurnEnd, Session: c.Session, Turn: c.Turn})
+	g.r.quotaBack(c.Session)
 	l, _ := g.st.SessionLedger(c.Session)
 	if l.Back == nil || l.Back.GrantOutcome != "exited" || len(attempts) != 1 {
 		t.Fatal("an undelivered exit result was not kept")
@@ -446,6 +450,55 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	g.r.quotaBack(c.Session)
 	if len(attempts) != 2 || attempts[0].ID != attempts[1].ID || attempts[0].Outcome != "exited" || attempts[1].Outcome != terminalGone || len(g.st.Backs()) != 0 {
 		t.Fatalf("the same completion should be delivered, said to be gone, after the screen is: %+v", attempts)
+	}
+}
+
+// The end of a command read in the turn that ran it is not told again; read in another turn, or
+// another command's, it is.
+func TestTerminalSeenIsNotTold(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.TermEvent = func(string, string, bool) string { return "ended" }
+	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
+	waiting := func() (out []string) {
+		l, _ := g.st.SessionLedger("a")
+		for b := l.Back; b != nil; b = b.Next {
+			out = append(out, b.Terminal)
+		}
+		return out
+	}
+	turn := func(id string, seq int64) route.Call {
+		t.Helper()
+		c := route.Call{Session: "a", Turn: id, Input: "in-" + id, Channel: "c1", Seq: seq}
+		g.rt.Watch(session.Notice{Session: "a", Turn: id, Kind: session.NoticeTurnStart})
+		if _, err := g.rt.Add(c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := turn("t1", 1)
+	g.r.WaitTerminal(c, "t-0001", 1)
+	g.r.WaitTerminal(c, "peer/t-0002", 2)
+	g.r.WaitTerminal(c, "t-0003", 3)
+	g.r.TerminalSeen("a", "peer/t-0002")
+	g.r.TerminalSeen("a", "t-0004")
+	if got := waiting(); !slices.Equal(got, []string{"t-0001", "t-0003"}) {
+		t.Fatalf("one of three ends read: %v wait", got)
+	}
+	g.r.TerminalSeen("a", "t-0001")
+	g.rt.Watch(session.Notice{Session: "a", Turn: "t1", Kind: session.NoticeTurnEnd})
+	g.r.TerminalSeen("a", "t-0003") // by a task of its own, after the turn
+	turn("t2", 1)
+	g.r.TerminalSeen("a", "t-0003")
+	g.rt.Watch(session.Notice{Session: "a", Turn: "t2", Kind: session.NoticeTurnEnd})
+	if got := waiting(); !slices.Equal(got, []string{"t-0003"}) {
+		t.Fatalf("the end the first turn did not read: %v wait", got)
+	}
+	g.r.quotaBack("a")
+	if got := g.ss.given("a"); len(got) != 1 || len(waiting()) != 0 {
+		t.Fatalf("told %d times, %v wait", len(got), waiting())
 	}
 }
 

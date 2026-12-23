@@ -59,6 +59,10 @@ curl -fsSL https://github.com/kumoSleeping/Iridium/releases/latest/download/inst
 irm https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1 | iex
 ```
 
+**安卓**
+
+下载发布页的 `iridium-app-android-arm64.apk`（Android 8 起，64 位），安装后填服务器地址登录。应用只连接服务器，不在手机上运行 agent。
+
 也可直接从 [Releases](https://github.com/kumoSleeping/Iridium/releases/latest) 获取各平台安装包或归档。
 
 目前我们还无法兼顾每一位用户在实际使用中遇到的问题，因此推荐有 AI 编程经验的用户[从源码构建并使用 Iridium](#从源码构建)~~(Self Evolution)~~。

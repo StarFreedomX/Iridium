@@ -521,7 +521,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		s.serveRemoteCUStream(w, r, mc, windowID, displayID, tier.Name)
+		s.serveRemoteCUStream(w, r, mc, windowID, displayID, tier.Name, s.cuBy(c, nil))
 
 	case placeHere:
 		ctx, cancel := context.WithCancel(r.Context())
@@ -539,7 +539,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, displayID, tier)
+		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, displayID, tier, s.cuBy(c, nil))
 
 	default:
 		s.cuUnsupportedComputer(w, c)
@@ -556,8 +556,8 @@ func (s *Server) beginCUStreamHeaders(w http.ResponseWriter) {
 	}
 }
 
-func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID, displayID uint32, spec cuhost.TierSpec) {
-	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec)
+func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID, displayID uint32, spec cuhost.TierSpec, by *api.CUBy) {
+	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec, by)
 	defer unsub()
 
 	fl, _ := w.(http.Flusher)
@@ -596,7 +596,7 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, host
 	}
 }
 
-func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc *remote.Machine, windowID, displayID uint32, tier string) {
+func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc *remote.Machine, windowID, displayID uint32, tier string, by *api.CUBy) {
 	fl, _ := w.(http.Flusher)
 	var writeMu sync.Mutex
 	writePacket := func(pkt []byte) error {
@@ -631,5 +631,5 @@ func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc 
 		}
 	}()
 
-	_ = mc.StreamCU(r.Context(), windowID, displayID, tier, writePacket)
+	_ = mc.StreamCU(r.Context(), windowID, displayID, tier, by, writePacket)
 }

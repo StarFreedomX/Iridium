@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -235,8 +237,8 @@ func TestPayerRejectsAgentTerminalAndUnwrapsMultiHop(t *testing.T) {
 	h.recordUsage(agent.TurnUsage{
 		Tokens: agent.Tokens{Input: 1100, Output: 250},
 		Models: map[string]agent.ModelUsage{
-			"claude-opus-4-6":   {Tokens: agent.Tokens{Input: 1000, Output: 200}},
-			"claude-haiku-4-5":  {Tokens: agent.Tokens{Input: 100, Output: 50}},
+			"claude-opus-4-6":  {Tokens: agent.Tokens{Input: 1000, Output: 200}},
+			"claude-haiku-4-5": {Tokens: agent.Tokens{Input: 100, Output: 50}},
 		},
 	}, "kumo", "", "", "")
 	rows := r.usageOf(2)
@@ -246,5 +248,113 @@ func TestPayerRejectsAgentTerminalAndUnwrapsMultiHop(t *testing.T) {
 	}
 	if gotModels["claude-opus-4-6"] != 1200 || gotModels["claude-haiku-4-5"] != 150 {
 		t.Fatalf("per-model usage rows = %+v", gotModels)
+	}
+}
+
+// What a long turn used is counted as it goes (kumo, 2026-12-23: two turns three hours long, $48
+// of them shown nowhere), once, across a restart and one from a daemon that counted at the turn's
+// end alone, and what it used last as it is stopped.
+func TestUsageAsATurnGoes(t *testing.T) {
+	t.Parallel()
+	often := func(_ *config.Config, o *Options) { o.QuotaEvery = 20 * time.Millisecond }
+	for _, c := range []string{"restart", "upgrade", "stop"} {
+		t.Run(c, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, map[bool]func(*config.Config, *Options){true: often}[c == "restart"])
+			spent := func() (cost float64, turns int) {
+				by, err := r.store.UsageBy(0, func(time.Time) string { return "" }, nil, store.UsageOf{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, d := range by {
+					cost, turns = cost+d.CostUSD, turns+d.Turns
+				}
+				return
+			}
+			is := func(what string, want float64, n int) {
+				t.Helper()
+				waitFor(t, what, func() bool { cost, turns := spent(); return math.Abs(cost-want) < 1e-6 && turns == n })
+			}
+			id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "alice")
+			is("the first turn", 0.01, 1)
+			if _, err := r.m.Send(context.Background(), id, "SPENDING BUSY", "bob"); err != nil {
+				t.Fatal(err)
+			}
+			r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
+			if c == "stop" {
+				if err := r.m.Stop(context.Background(), id); err != nil {
+					t.Fatal(err)
+				}
+				is("what the stopped turn used", 0.51, 2)
+				return
+			}
+			o := r.options()
+			if c == "restart" {
+				often(nil, &o)
+				is("the turn's use as it goes", 0.51, 1)
+			} else {
+				h, _ := r.m.get(id)
+				if _, err := h.drv.Quota(context.Background()); err != nil {
+					t.Fatal(err)
+				}
+				is("the turn's use as it goes", 0.51, 1)
+			}
+			r.m.Close()
+			if c == "upgrade" {
+				// As the daemon before left it: nothing of the turn counted, and none said so.
+				path := filepath.Join(r.cfg.StatePath(), "hold", id, fileSeen)
+				b, _ := os.ReadFile(path)
+				old := strings.Replace(string(b), `,"parts":true`, "", 1)
+				if old == string(b) {
+					t.Fatalf("seen.json: %s", b)
+				}
+				os.WriteFile(path, []byte(old), 0o600)
+				r.dropOpenUsage(id)
+				is("before the upgrade", 0.01, 1)
+			}
+			r.start(o)
+			is("after the restart", 0.51, 1)
+			r.waitState(id, "the turn going on", func(s *api.SessionState) bool { return s.Status == api.StatusRunning && s.Live })
+			if err := r.m.Interrupt(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			is("the whole turn", 0.52, 2)
+			u, _ := r.store.UsageSince(0)
+			if last := u[len(u)-1]; last.Terminal != "bob" {
+				t.Errorf("counted to %q", last.Terminal)
+			}
+		})
+	}
+}
+
+// dropOpenUsage takes the rows of session's running turn away.
+func (r *rig) dropOpenUsage(session string) {
+	r.t.Helper()
+	db, err := sql.Open("sqlite", filepath.Join(r.cfg.StatePath(), "iridium.db"))
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DELETE FROM usage WHERE session = ? AND open = 1`, session); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+// Each minute one process an account, of those at work the one asked longest ago; one at work
+// not asked for useEvery minutes too.
+func TestQuotaDue(t *testing.T) {
+	now := time.Now()
+	h := func(id string, turn agent.State, ago time.Duration) *Hosted {
+		return &Hosted{id: id, meta: meta{ID: id, Agent: api.AgentClaude}, live: true, turn: turn, useAsked: now.Add(-ago)}
+	}
+	hs := []*Hosted{h("idle", agent.Idle, time.Hour), h("late", agent.Running, 6*time.Minute), h("later", agent.Running, 7*time.Minute), h("just", agent.Running, time.Minute)}
+	for i, want := range []string{"later late", "just", "late"} {
+		var got []string
+		for _, x := range quotaDue(hs, now.Add(time.Duration(i)*time.Minute), time.Minute) {
+			got = append(got, x.id)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("minute %d: %v, want %s", i, got, want)
+		}
 	}
 }

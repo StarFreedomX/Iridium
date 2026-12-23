@@ -17,7 +17,7 @@ import { createPortal } from "react-dom";
 import { t } from "../i18n";
 import { cn } from "../ui";
 import { intoPane, keyOf, pushRate, REACH, repeat, stepsDue, TAP } from "./picktext-lib";
-import { moveDown } from "./stick";
+import { moveDown } from "./scroll/engine";
 
 export type End = "start" | "end";
 
@@ -35,7 +35,7 @@ export const LAYER = "data-pick-layer";
 const MARK = { start: "pick.startMark", end: "pick.endMark" } as const;
 
 export type JoystickProps = {
-  /** The conversation's scroller (a Stick's: scrolled through it, stick.tsx moveDown). */
+  /** The conversation's scroller (scrolled through its engine: scroll/engine.ts moveDown). */
   scroller: HTMLElement;
   /** The pane, in the window's coordinates (paneOf). */
   pane: () => { top: number; bottom: number };

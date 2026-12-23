@@ -7,7 +7,7 @@ import { api } from "./api/client";
 import { useMe } from "./data";
 import { t } from "./i18n";
 import { ask, useApp, useChrome, useWinMax } from "./irapp";
-import { go, over, route } from "./route";
+import { go, openHome, over, route } from "./route";
 import { IconKey } from "./ui";
 import { WinKeyPair } from "./winkey";
 
@@ -142,7 +142,7 @@ export function AppName() {
   return (
     <button
       type="button"
-      onClick={() => go({ name: "home" })}
+      onClick={openHome}
       onContextMenu={
         named
           ? (e) => {

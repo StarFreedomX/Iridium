@@ -76,7 +76,7 @@ export type ConsolePeer = {
   computer?: string;
   nameNote?: string;
   alwaysAllow?: boolean;
-  approvalReminder?: string; // "popup" | "badge" | "silent"
+  approvalReminder?: string; // "notification" | "badge" | "silent"
   mentionReminder?: string; // "notification" | "badge" | "silent"
   /** This computer is given to it, by its parts that are on. */
   given?: boolean;
@@ -84,9 +84,12 @@ export type ConsolePeer = {
 
 export type ModKey = "shell" | "icu" | "agent" | "web";
 
+/** What macOS must give for Computer Use, by the name its own settings have (rights_darwin.go). */
+export type Right = { key: "screen" | "access"; name: string; ok: boolean };
+
 export type ConsoleMods = {
   shell: { on: boolean; exec: boolean; allRoots: boolean; roots: string[] };
-  icu: { on: boolean; activeWindow?: string; tccOk: boolean };
+  icu: { on: boolean; activeWindow?: string; rights?: Right[] };
   /** Link. */
   agent: { on: boolean };
   web: { on: boolean; addr?: string; publicUrl?: string };
@@ -102,6 +105,8 @@ export type ConsoleState = {
   peers: ConsolePeer[];
   proc?: ProcSnapshot;
   prefs?: ConsolePrefs;
+  /** May the app show notifications? Not there: the system does not say. */
+  notices?: "on" | "off";
 };
 
 /** 权限配置 (internal/desktop/members.go): a member's row of a roster. */
@@ -131,6 +136,8 @@ export type RosterPlace = {
   hasPc?: boolean;
   hasNode?: boolean;
   invite?: boolean;
+  /** Not joined or linked yet: a roster is still to come. */
+  waiting?: boolean;
   error?: string;
   members: RosterMember[];
 };
@@ -166,7 +173,7 @@ export function emptyConsoleState(): ConsoleState {
   return {
     host: "",
     version: "",
-    mod: { shell: { on: false, exec: true, allRoots: true, roots: [] }, icu: { on: false, tccOk: true }, agent: { on: false }, web: { on: false } },
+    mod: { shell: { on: false, exec: true, allRoots: true, roots: [] }, icu: { on: false }, agent: { on: false }, web: { on: false } },
     peers: [],
   };
 }
@@ -174,6 +181,9 @@ export function emptyConsoleState(): ConsoleState {
 /** What keeps a part on ("": nothing): Link lends everything, Computer Use a terminal with it
  *  (settings.go heldBy). */
 export const heldBy = (m: ConsoleMods, k: ModKey): string => (k === "shell" || k === "icu") && m.agent.on ? "Link" : k === "shell" && m.icu.on ? "Computer Use" : "";
+
+/** How many of the rights Computer Use needs macOS has not given. */
+export const missing = (icu: ConsoleMods["icu"]): number => (icu.rights ?? []).filter((r) => !r.ok).length;
 
 /** The parts as they are once k is on or off (settings.go setModule). */
 export function withMod(m: ConsoleMods, k: ModKey, on: boolean): ConsoleMods {

@@ -187,8 +187,9 @@ async function probeNoStore(url: string, init?: RequestInit, timeoutMs = 4_000):
   }
 }
 
-/** The files a build's first screen loads, as its HTML names them (not those of <meta name="later">). */
-export const filesOf = (html: string) => [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]!);
+/** The files a build's first screen loads, as its HTML names them, the home page's with them (not those of
+ *  <meta name="later">). */
+export const filesOf = (html: string) => [...[...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]!), ...(/<meta name="home" content="([^"]*)"/.exec(html)?.[1] ?? "").split(" ").filter(Boolean)];
 /** Fetches the new build's files into the browser's cache, AHEAD at most: what did not come, the
  *  page fetches as it loads. */
 const AHEAD = 20_000;
@@ -247,6 +248,14 @@ function restartCyclePassed(nextEntry: string | null): boolean {
   return false;
 }
 
+/** The update's page fades to the paper the new page begins on, as the server's own does (starting.html). */
+function leave(then: () => void) {
+  const page = typeof document === "undefined" ? null : document.querySelector("[data-upgrade-curtain]");
+  if (!page) return then();
+  page.setAttribute("data-leaving", "");
+  setTimeout(then, 300);
+}
+
 let waitingOpts: { pollMs: number; gapMs: number; doReload: (build: string | null) => void } | null = null;
 
 /** Polls until the upgraded daemon passes checkServerReady, saves page state, and reloads atomically. */
@@ -255,7 +264,7 @@ export function waitReadyAndReload(opts?: { pollMs?: number; gapMs?: number; doR
     waitingOpts = {
       pollMs: opts?.pollMs ?? waitingOpts?.pollMs ?? 450,
       gapMs: opts?.gapMs ?? waitingOpts?.gapMs ?? 350,
-      doReload: opts?.doReload ?? waitingOpts?.doReload ?? ((build: string | null) => reload(build, true)),
+      doReload: opts?.doReload ?? waitingOpts?.doReload ?? ((build: string | null) => leave(() => reload(build, true))),
     };
   }
   if (waitingPromise) return waitingPromise;

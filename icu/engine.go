@@ -1229,6 +1229,10 @@ func (e *Engine) commitFrame(
 	if wb, ok := e.backend.(WindowBackend); ok {
 		if wins, err := wb.Windows(); err == nil {
 			st.WindowsSnap = wins
+			if winCopy != nil && !winCopy.Offscreen {
+				displays, _ := e.backend.Displays()
+				winCopy.Covered = covered(wins, *winCopy, displays)
+			}
 		}
 	}
 

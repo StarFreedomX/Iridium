@@ -147,7 +147,6 @@ func (r *Relay) continuationLedger(id string) ledger.Session {
 		if f, ok := r.facts.Session(id); ok {
 			l = snapshot(f, ledger.Session{
 				BaseSystem: assemble.SystemHash(f.Self), BasePersona: f.Self.RoleHash(),
-				ToldUpdate: assemble.UpdateHash(f.Self),
 			})
 		}
 	}
@@ -220,31 +219,6 @@ func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64) {
 	})
 }
 
-// TerminalRead: session id's agent was given the last screen of terminal, a command that has
-// ended: it needs no notice of that end. started is the terminal's own (0: not said), as an ID is
-// used again.
-func (r *Relay) TerminalRead(id, terminal string, started int64) {
-	r.lmu.Lock()
-	defer r.lmu.Unlock()
-	l, _ := r.ledger.SessionLedger(id)
-	read := false
-	for link := &l.Back; *link != nil; {
-		b := **link
-		if b.Terminal == terminal && !b.Received && (started == 0 || b.TermStarted == 0 || b.TermStarted == started) {
-			*link, read = b.Next, true
-			continue
-		}
-		*link = &b
-		link = &b.Next
-	}
-	if !read {
-		return
-	}
-	r.putLedger(id, l)
-	r.scheduleBack(id, l.Back)
-	r.afterTerminal(id, l.Back)
-}
-
 func (r *Relay) waitingContinuation(id, turn string) bool {
 	if turn == "" {
 		return false
@@ -299,19 +273,10 @@ func (r *Relay) CancelContinuations(id, turn string) {
 	if r.EndGrants != nil {
 		r.EndGrants(id, turn, ch, seq)
 	}
-	link := &l.Back
-	terminal := false
-	for *link != nil {
-		b := **link
-		if turn == "" || b.Turn == turn || root != "" && b.Task == root || seq > 0 && b.Seq == seq && b.Channel == ch {
-			changed = true
-			terminal = terminal || b.Terminal != ""
-			*link = b.Next
-			continue
-		}
-		*link = &b
-		link = &b.Next
-	}
+	dropped, terminal := dropBacks(&l, func(b ledger.Back) bool {
+		return turn == "" || b.Turn == turn || root != "" && b.Task == root || seq > 0 && b.Seq == seq && b.Channel == ch
+	})
+	changed = changed || dropped
 	if changed {
 		r.pruneTaskLedger(id, l)
 		r.putLedger(id, l)
@@ -320,6 +285,41 @@ func (r *Relay) CancelContinuations(id, turn string) {
 			r.afterTerminal(id, l.Back)
 		}
 	}
+}
+
+// dropBacks takes out of l what drop says; terminal: a command's end was among them.
+func dropBacks(l *ledger.Session, drop func(ledger.Back) bool) (dropped, terminal bool) {
+	link := &l.Back
+	for *link != nil {
+		b := **link
+		if drop(b) {
+			dropped, terminal = true, terminal || b.Terminal != ""
+			*link = b.Next
+			continue
+		}
+		*link = &b
+		link = &b.Next
+	}
+	return dropped, terminal
+}
+
+// TerminalSeen: session id's agent has read here that the command in terminal ended. In the turn
+// that ran it, it goes on by itself: it is not woken for that end as well (kumo, 2026-12-23).
+// Another turn's reading leaves the notice, the work it is for being the first one's.
+func (r *Relay) TerminalSeen(id, terminal string) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	turn := r.route.Now(id)
+	if turn == "" {
+		return
+	}
+	l, _ := r.ledger.SessionLedger(id)
+	if dropped, _ := dropBacks(&l, func(b ledger.Back) bool { return b.Terminal == terminal && b.Turn == turn }); !dropped {
+		return
+	}
+	r.putLedger(id, l)
+	r.scheduleBack(id, l.Back)
+	r.afterTerminal(id, l.Back)
 }
 
 func (r *Relay) showWaitingTerminal(id string, back *ledger.Back) bool {
@@ -538,16 +538,15 @@ func (r *Relay) quotaBack(id string) {
 			return
 		}
 	}
+	if b.Terminal != "" && b.GrantOutcome == "exited" && b.Ir != "" && r.route.Now(id) == b.Turn {
+		// Told to its channel's Iridium after the turn, which may read it yet (TerminalSeen).
+		r.retryBack(id)
+		return
+	}
 	defer r.Chain.lock(id)()
 	sid, _, accepted = r.st.InputOf(b.ResumeInput)
 	if !(accepted && sid == id) && eligible {
 		if b.Ir != "" {
-			// Kept here while its agent is at work: once given to the channel's host, the agent's
-			// reading of the screen here (TerminalRead) could not take it back.
-			if st, err := r.ss.State(id); b.Terminal != "" && b.GrantOutcome == "exited" && err == nil && (busy(st.Status) || len(st.Asks) > 0) {
-				r.retryBack(id)
-				return
-			}
 			b = r.screenGone(id, b)
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()

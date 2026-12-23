@@ -16,9 +16,10 @@ import { t } from "../i18n";
 import { cn, IconKey, MonitorCodeIcon, Spinner, Tip, useMedia } from "../ui";
 import { openInlineWebPage, StageHost } from "./channel/stagestate";
 import { LonePicture, spaceShuts, useGallery } from "./gallery";
+import type { Shot } from "./gallery-lib";
 import { wantDiagrams } from "./diagram";
 import { ahead, lazyAhead } from "../prefetch";
-import { knownPicDims, rememberPicDims } from "./picdims";
+import { knownPicDims, pictureBox, rememberPicDims, thumbSide } from "./picdims";
 import { previewKind, previewURL, type PreviewKind } from "./preview-lib";
 
 const PreviewBody = lazyAhead(() => import("./preview").then((m) => m.default));
@@ -51,9 +52,9 @@ function One({ session, f }: { session: string; f: FileRef }) {
   );
 }
 
-/** What a picture shows as: its thumbnail, but a GIF's own self, as the thumbnail keeps one frame
- *  (kumo, 2026-11-22: a GIF sent moves). */
-export const shownAs = (session: string, f: FileRef, url: string) => (f.thumb && f.mime.split(";")[0] !== "image/gif" ? api.thumbURL(session, f.ref, 1024, f.mtime) : url);
+/** What a picture shows as: its thumbnail, as large as it is drawn, but a GIF's own self, as the
+ *  thumbnail keeps one frame (kumo, 2026-11-22: a GIF sent moves). */
+export const shownAs = (session: string, f: FileRef, url: string) => (f.thumb && f.mime.split(";")[0] !== "image/gif" ? api.thumbURL(session, f.ref, thumbSide(f.w, f.h), f.mtime) : url);
 
 function Bare({ session, f }: { session: string; f: FileRef }) {
   const url = api.fileURL(session, f.ref, false, f.mtime);
@@ -198,23 +199,6 @@ function Shown({ src, under, alt, width, height, className, style, onReady, onDi
   );
 }
 
-/** Display dimensions and crop mode for an inline image preview. Normal aspect ratios keep their
- *  exact proportion up to maxW × maxH without upscaling; extreme tall/wide strips clamp to a
- *  readable box and crop the extreme ends (top for tall strips, centered for wide strips). */
-export function pictureBox(w?: number, h?: number, maxW = 340, maxH = 420, minW = 140, minH = 84): { w: number; h: number; crop: "none" | "top" | "center" } | undefined {
-  if (!w || !h || w <= 0 || h <= 0) return undefined;
-  const k = Math.min(1, maxW / w, maxH / h);
-  const fitW = Math.max(1, Math.round(w * k));
-  const fitH = Math.max(1, Math.round(h * k));
-  if (h / w > 2.8) {
-    return { w: Math.min(maxW, Math.max(minW, fitW)), h: Math.min(maxH, Math.max(fitH, Math.min(h, maxH))), crop: "top" };
-  }
-  if (w / h > 3.2) {
-    return { w: Math.min(maxW, Math.max(fitW, Math.min(w, maxW))), h: Math.min(maxH, Math.max(minH, fitH)), crop: "center" };
-  }
-  return { w: fitW, h: fitH, crop: "none" };
-}
-
 /** A picture: its thumbnail, opening the original over the page; small, in a row of files, as high
  *  as the composer's and its own shape, as it was there. under: what shows till it has come.
  *  w, h: its size as the server read it: its place is kept as it loads, the conversation does not
@@ -238,7 +222,7 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
   if (lost) return <Missing name={name} why={lost} />;
   return (
     <Zoom full={full} name={name}>
-      <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={boxStyle} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !box && "w-fit")}>
+      <button type="button" data-picture="" aria-label={`${name} · ${t("msg.openImage")}`} style={boxStyle} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", !box && "w-fit")}>
         <Shown key={`${src}:${again}`} src={src} under={under} alt={name} width={box?.w} height={box?.h} onDims={onDims} onError={onLost} className={cn("block max-w-full object-cover", pos, box ? "size-full" : "max-h-105 max-w-85 min-h-14 min-w-20 h-auto w-auto")} />
       </button>
     </Zoom>
@@ -249,7 +233,7 @@ export function Picture({ src, full, name, under, w, h }: { src: string; full: s
  *  by a press beside it, Esc, Space or its key, or download. One of a conversation's pictures opens
  *  in its viewer, among the others (gallery.tsx); any other alone. copy=false lets an enclosing
  *  menu own the thumbnail's right click and long press (e.g. composer attachments). */
-export function Zoom({ full, name, copy = true, children }: { full: string; name: string; copy?: boolean; children: ReactElement }) {
+export function Zoom({ full, name, copy = true, shown, children }: { full: string; name: string; copy?: boolean; shown?: Pick<Shot, "under" | "w" | "h">; children: ReactElement }) {
   const [open, setOpen] = useState(false);
   const gallery = useGallery();
   const change = (o: boolean) => {
@@ -258,7 +242,7 @@ export function Zoom({ full, name, copy = true, children }: { full: string; name
   };
   const trigger = <Dialog.Trigger render={children} />;
   return (
-    <LonePicture open={open} setOpen={change} full={full} name={name}>
+    <LonePicture open={open} setOpen={change} full={full} name={name} shown={shown}>
       {copy ? (
         <Copyable copy={{ image: full }} className="contents">
           {trigger}

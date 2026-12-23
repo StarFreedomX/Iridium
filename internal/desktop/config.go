@@ -54,12 +54,14 @@ type Server struct {
 	// by a card a person there allows (an agent here asked to join it).
 	Code string `json:"code,omitempty"`
 	Card bool   `json:"card,omitempty"`
+	// Ask: the application of one with no login there (connectask.go).
+	Ask *ConnectAsk `json:"ask,omitempty"`
 	// Asked: when a join to it was last asked for (Join, Rejoin; Unix ms): one that stopped
 	// (declined, its name refused) is tried again for it, the rest unchanged.
 	Asked int64 `json:"asked,omitempty"`
 	// Local desktop reminder policies for this server:
-	// ApprovalReminder: "" / "popup" (corner popup + badge), "badge", "silent"
-	// MentionReminder: "" / "notification" (native OS notification + badge), "badge", "silent"
+	// ApprovalReminder, MentionReminder: "" / "notification" (the system's notification and the
+	// badge), "badge", "silent"
 	ApprovalReminder string `json:"approvalReminder,omitempty"`
 	MentionReminder  string `json:"mentionReminder,omitempty"`
 }
@@ -176,6 +178,7 @@ func loadConfig() (Config, error) {
 	c.migrateJoinGrants()
 	c.migrateFrame()
 	c.migratePicked()
+	c.migrateReminders()
 	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
 		c.RailAt = ""
 	}
@@ -220,6 +223,16 @@ func (c *Config) migratePicked() {
 	c.PickedAgents = nil
 }
 
+// migrateReminders: requests popped up in a window of the app's own before; the system's
+// notifications tell of them.
+func (c *Config) migrateReminders() {
+	for i := range c.Servers {
+		if c.Servers[i].ApprovalReminder == "popup" {
+			c.Servers[i].ApprovalReminder = ""
+		}
+	}
+}
+
 // WinPlace is a window with a rail as it was left: where, how large, showing which Iridium ("":
 // the app's own page).
 type WinPlace struct {
@@ -255,7 +268,7 @@ func (c *Config) migrateName() {
 }
 
 // computerName is this computer's name at s: its own, else the host name.
-func (s Server) computerName() string { return cmp.Or(s.Computer, join.MachineName()) }
+func (s Server) computerName() string { return cmp.Or(s.Computer, machineName()) }
 
 func saveConfig(c Config) error {
 	p, err := configPath()

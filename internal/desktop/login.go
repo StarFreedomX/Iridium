@@ -16,6 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/kumoSleeping/iridium/internal/phone"
 )
 
 // The app's login (docs/app.md "登录", internal/webapp/applogin.go): its web view has no passkey,
@@ -89,10 +92,22 @@ func browserLogin(server, name string, open func(string) error, said func(map[st
 		case err != nil:
 			said(map[string]string{"error": err.Error()})
 		default:
-			done(server+"/_ir/app/finish?ticket="+ticket, who)
+			done(finishLink(server, ticket), who)
 		}
 	}()
 }
+
+// openLogin opens a login's page in the person's browser; a phone's over the app, which puts it
+// away once it is allowed (login).
+func openLogin(page string) error {
+	if isPhone {
+		return phone.Browse(page)
+	}
+	return mygo.Shell.OpenExternal(page)
+}
+
+// finishLink is where the window logs in to server with ticket.
+func finishLink(server, ticket string) string { return server + "/_ir/app/finish?ticket=" + ticket }
 
 // startLogin asks server for the app's login (app/start) as the computer name: the request, and
 // the secret only the app holds.
@@ -198,6 +213,16 @@ type statusError int
 
 func (e statusError) Error() string { return http.StatusText(int(e)) }
 
+// gateError is an Iridium's login gate refusing (webapp apiError, joinReply): a statusError too.
+type gateError struct {
+	Status    statusError `json:"-"`
+	Code      string      `json:"code"`
+	NameError string      `json:"nameError"`
+}
+
+func (e *gateError) Error() string { return e.Status.Error() }
+func (e *gateError) Unwrap() error { return e.Status }
+
 func post(ctx context.Context, url string, body, into any) error {
 	_, err := postJSON(ctx, httpc, "", url, body, into)
 	return err
@@ -211,6 +236,9 @@ func postJSON(ctx context.Context, client *http.Client, origin, url string, body
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if isPhone {
+		req.Header.Set("User-Agent", "Iridium (Android)") // the login's page then leads back to the app (gate.js)
+	}
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}
@@ -220,7 +248,12 @@ func postJSON(ctx context.Context, client *http.Client, origin, url string, body
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, statusError(res.StatusCode)
+		e := &gateError{Status: statusError(res.StatusCode)}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(e)
+		return nil, e
+	}
+	if into == nil {
+		return res.Header, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if err != nil {

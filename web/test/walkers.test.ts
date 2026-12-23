@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { dwell } from "../../internal/webapp/web/planet.js";
 import { ACC, ROOM, SIZE, STEP, drag, find, grab, letGo, makeWorld, release, step, unwear, walls, wear, type Ball, type Scene, type Who, type World } from "../src/home/balls";
 import { lineOf } from "../src/home/line";
-import { TAP, WHOLE, strength } from "../src/home/stage-engine";
+import { STICK_MS, TAP, TIER, TIERS, WHOLE, charge, strength } from "../src/home/stage-engine";
 
 function mulberry32(seed: number) {
   let a = seed >>> 0;
@@ -54,25 +55,42 @@ describe("the faces on the home page's line", () => {
     expect(t).toBeLessThan(5);
   });
 
-  test("a wave held longer is stronger and goes further; a tap makes none", () => {
+  test("a wave charges in 1/3 time per tier up to triple charge, growing stronger and reaching further; a tap makes none", () => {
     expect(strength(TAP / 2)).toBe(0);
-    expect(strength(0.5)).toBeLessThan(strength(1.2));
-    expect(strength(WHOLE)).toBe(1);
+    expect(charge(TAP / 2)).toBe(0);
+    expect(TIER).toBeCloseTo(0.6, 5);
+    expect(charge(TAP + TIER)).toBeCloseTo(1, 5);
+    expect(charge(TAP + 2 * TIER)).toBeCloseTo(2, 5);
+    expect(charge(WHOLE)).toBe(TIERS);
+    expect(charge(WHOLE + 2)).toBe(TIERS);
+    expect(strength(TAP + TIER)).toBeCloseTo(1, 5);
+    expect(strength(TAP + 2 * TIER)).toBeCloseTo(2, 5);
+    expect(strength(WHOLE)).toBe(TIERS);
+    expect(strength(WHOLE + 2)).toBe(TIERS);
     const lift = (s: number) => {
-      const wd = makeWorld(mulberry32(19)), sc = { ...hilly(POOL, 1200), calm: true };
+      const wd = makeWorld(mulberry32(19)), sc = { ...hilly(POOL, 1400), calm: true };
       go(wd, sc, 1);
       const from = wd.balls[2]!, top = new Map<string, number>();
       letGo(wd, from.x + 14, from.y - 40, strength(s));
-      go(wd, sc, 1.8, () => {
+      go(wd, sc, 2.8, () => {
         sound(wd, sc);
         for (const b of wd.balls) if (b.mode === "air" && !b.hop) top.set(b.w.key, Math.max(top.get(b.w.key) ?? 0, sc.y(b.x) - b.y));
       });
       return { high: Math.max(0, ...top.values()), many: top.size };
     };
-    const short = lift(0.4), long = lift(2);
-    expect(short.high).toBeGreaterThan(3);
-    expect(long.high).toBeGreaterThan(short.high * 2);
-    expect(long.many).toBeGreaterThan(short.many);
+    const tier1 = lift(TAP + TIER), tier2 = lift(TAP + 2 * TIER), tier3 = lift(WHOLE);
+    expect(tier1.high).toBeGreaterThan(20);
+    expect(tier2.high).toBeGreaterThan(tier1.high * 1.25);
+    expect(tier3.high).toBeGreaterThan(tier2.high * 1.2);
+    expect(tier3.many).toBeGreaterThanOrEqual(tier1.many);
+  });
+
+  test("holding a face still over the planet sticks in 1.5 s (half of the previous 3 s)", () => {
+    expect(STICK_MS).toBe(1500);
+    const d = dwell(16);
+    expect(d.at(100, 100, 0, true)).toBe(0);
+    expect(d.at(104, 102, 750, true)).toBeCloseTo(0.5, 5);
+    expect(d.at(106, 101, 1500, true)).toBe(1);
   });
 
   test("a crowd walks on smoothly: never jumps, never stuck in each other, no turning to and fro", () => {
