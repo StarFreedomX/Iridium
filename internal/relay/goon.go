@@ -147,7 +147,6 @@ func (r *Relay) continuationLedger(id string) ledger.Session {
 		if f, ok := r.facts.Session(id); ok {
 			l = snapshot(f, ledger.Session{
 				BaseSystem: assemble.SystemHash(f.Self), BasePersona: f.Self.RoleHash(),
-				ToldUpdate: assemble.UpdateHash(f.Self),
 			})
 		}
 	}
