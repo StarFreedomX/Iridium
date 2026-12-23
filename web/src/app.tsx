@@ -49,7 +49,7 @@ import { keepShut, settingsFold, shutKept } from "./sideshut";
 import { rowIn, setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
-import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
+import { buildTree, flat, flatRecent, guestTree, keptTree, FOLD_STEP, scratchKeys, withNodes, type Tree } from "./tree";
 import { useMineTree } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { useFavorites } from "./favorites";
@@ -310,9 +310,10 @@ export function App() {
   }, [full]);
   // The groups the Iridiums linked here share, after this one's (noderows.ts): none for a guest.
   const far = useNodeRows();
+  const lastTree = useRef<Tree>(undefined);
   const treeNow = useMemo(() => {
     const tree = buildTree(list ?? [], ws.data ?? [], t("nav.unsorted"), Math.max(minute, Date.now()), undefined, places);
-    return full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree);
+    return (lastTree.current = keptTree(lastTree.current, full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree)));
   }, [list, ws.data, t("nav.unsorted"), minute, places, full, far]);
   const recent = sidebarMode.use() === "recent";
   const favIds = useFavorites();

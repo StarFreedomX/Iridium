@@ -739,20 +739,24 @@ export function Sidebar(p: Props) {
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
-  const wsByKey = useMemo(() => new Map(whole.workspaces.map((w) => [`${w.node ?? ""}#${w.id}`, w] as const)), [whole.workspaces]);
-  const groupFor = (s: Session) => wsByKey.get(`${s.node ?? ""}#${s.workspace ?? 0}`);
+  // rowGroup: a row's group as last drawn, for its card alone: given as it is, each row of a group
+  // was drawn again as any channel in it changed.
+  const groups = useRef(whole.workspaces);
+  groups.current = whole.workspaces;
+  const rowGroup = useCallback((s: Session) => groups.current.find((w) => w.id === (s.workspace ?? 0) && (w.node ?? "") === (s.node ?? "")), []);
+  const kidsAt = (s: Session) => !!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length;
   const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false, acceptOther?: boolean | ((d: Dragged) => boolean), reorder = true) => (
     <Fragment key={wasFlip(flip) ?? flip}>
       <SessionRow
         s={s}
-        group={groupFor(s)}
+        groupOf={rowGroup}
         where={p.tree.where.get(s.id)}
         depth={depth}
         flip={flip}
         selected={p.selected === s.id && explicitSlot !== "fav"}
         onSelect={selectGroup}
         chatCode={p.chatCode}
-        kidsAt={!!p.tree.kids.get(s.id)?.length || !!p.tree.runs.get(s.id)?.length}
+        kidsAt={kidsAt(s)}
         asked={asked.has(s.id)}
         machineShown={shown}
         lane={lane}
@@ -811,10 +815,11 @@ export function Sidebar(p: Props) {
   // Groups dragged among groups (kumo #428, #477): a group of this Iridium's, not 临时, goes in
   // one at the top (a subgroup), one level: it holding none itself; another Iridium's not.
   const movesHere = (w: WsNode) => full && w.id !== 0 && !w.scratch;
-  const groupOf = (key: string) => p.tree.top.find((x) => x.key === key);
+  // By the tree as last drawn, not as this group was.
+  const groupOf = (key: string) => now.current.tree.top.find((x) => x.key === key);
   const nests = (key: string, into: WsNode) => {
     const g = groupOf(key);
-    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.scratch && !p.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.scratch && !isSub(into);
+    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.scratch && !now.current.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.scratch && !isSub(into);
   };
   // Put in group parent (0: at the top), drawn so at once, back as it was if refused.
   const nestGroup = (key: string, parent: number) => {
@@ -964,23 +969,27 @@ export function Sidebar(p: Props) {
       </>
     );
   };
-  // What a group is drawn by, but for its rows and which of them is open here (rowsOf): another
-  // channel opened draws again the group it is in and the one left, not each of them with its menu,
-  // its card and its "+" (kumo, 2026-12-23: a third of what a press on a row took).
+  // What a group is drawn by, but for its rows and which of them is open here (rowsOf), itself and
+  // the groups in it (tree.ts keptTree: the same till something in it changes) and what hangs under
+  // its rows: another channel opened draws again the group it is in and the one left, and one that
+  // changed its own, not each of them with its menu, its card and its "+" (kumo, 2026-12-23: a
+  // third of what a press on a row took).
   const lang = useLang();
   const askedNow = [...asked].sort().join(" ");
-  const groupsBy = [lang, p.tree, p.expanded, p.toggle, p.more, p.showMore, p.foldBack, p.wsPlus, p.chatCode, p.phone, selectGroup, machines, full, apps, nodeRows, hiddenKeys, mode, plusOpen, picked, pickArchived, askedNow];
+  const groupsBy = [lang, p.expanded, p.toggle, p.more, p.showMore, p.foldBack, p.wsPlus, p.chatCode, p.phone, selectGroup, machines, full, apps, nodeRows, hiddenKeys, mode, plusOpen, picked, pickArchived, askedNow];
   const rowsOf = (w: WsNode): string => {
     const keys = [...groupKeysOf(w), ...(subsOf.get(w.key) ?? []).flatMap(groupKeysOf)];
     return keys.map((k) => {
       const f = sections.get(k);
       const at = explicitSlot !== "fav" && f?.shown.some((s) => s.id === p.selected) ? p.selected : "";
-      return f ? `${k}:${f.shown.map((s) => s.id)}:${f.rest}:${f.less}:${at}` : k;
+      return f ? `${k}:${f.shown.map((s) => (kidsAt(s) ? `${s.id}*` : s.id))}:${f.rest}:${f.less}:${at}` : k;
     }).join("|");
   };
   const groupAt = (w: WsNode, i: number, ws: WsNode[]) => {
     const prev = ws[i - 1];
-    return <Same key={w.key} draw={() => group(w, i, ws)} of={[...groupsBy, w, rowsOf(w), prev ? shown(prev) : false]} />;
+    const subs = subsOf.get(w.key) ?? [];
+    const under = [w, ...subs].flatMap((g) => hungOf(g.rows.flatMap((r) => (r.kind === "session" ? [r.s] : folderSessions(r.f)))));
+    return <Same key={w.key} draw={() => group(w, i, ws)} of={[...groupsBy, w, rowsOf(w), prev ? shown(prev) : false, ...subs, ...under]} />;
   };
   const group = (w: WsNode, i: number, ws: WsNode[], sub = false) => {
     // A gap after what is open above; folded groups one under another stay close (the user,
@@ -1020,13 +1029,13 @@ export function Sidebar(p: Props) {
     <SessionRow
       key={x.k}
       s={x.s}
-      group={groupFor(x.s)}
+      groupOf={rowGroup}
       depth={0}
       flip={x.k}
       selected={p.selected === x.s.id && (recent || explicitSlot !== "group")}
       onSelect={selectFav}
       chatCode={p.chatCode}
-      kidsAt={!!p.tree.kids.get(x.s.id)?.length || !!p.tree.runs.get(x.s.id)?.length}
+      kidsAt={kidsAt(x.s)}
       asked={asked.has(x.s.id)}
       lane={FAV}
       anyLane
@@ -2211,7 +2220,7 @@ function RowFace({ s, group, one, unread, quiet, wine }: { s: Session; group?: S
  *  sheet turned drew every row, its menu and its tip, again (the user, 2026-11-08). */
 /** said: a message of it the search found (jump.tsx), under its name and at its time in place
  *  of the last said. */
-export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe, viewPick, favMark }: { s: Session; group?: WsNode; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean; viewPick?: SidebarMode; favMark?: boolean }) {
+export const SessionRow = memo(function SessionRow({ s, groupOf, where, depth, flip, selected, onSelect, chatCode, kidsAt, asked, machineShown, lane, anyLane, place, pinLine, pinFolder, option, said, groupOff, picking, picked, pickDisabled, onTogglePick, onStartPick, swipe, viewPick, favMark }: { s: Session; groupOf?: (s: Session) => WsNode | undefined; where?: string; depth: number; flip: string; selected: boolean; onSelect: (id: string) => void; chatCode: () => void; kidsAt?: boolean; asked?: boolean; machineShown?: boolean; lane?: string; anyLane?: boolean | ((d: Dragged) => boolean); place?: (id: string, target: Session, edge: Edge, lane: string) => void; pinLine?: string; pinFolder?: (path: string, lane: string) => void; option?: string; said?: { line: ReactNode; at: number }; groupOff?: boolean; picking?: boolean; picked?: boolean; pickDisabled?: boolean; onTogglePick?: (id: string, shift: boolean) => void; onStartPick?: (s: Session) => void; swipe?: boolean; viewPick?: SidebarMode; favMark?: boolean }) {
   useLang();
   const machines = useMachines();
   const unread = useUnread(s.id);
@@ -2398,7 +2407,7 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
       icon={
         <ChannelFaceKey
           s={s}
-          group={wsGroup}
+          groupOf={groupOf}
           status={status}
           statusLabel={told}
           away={away}

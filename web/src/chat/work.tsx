@@ -18,7 +18,7 @@ import { faultOf } from "../faults";
 import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
-import { useCarried, useCarriedPick, useListRow } from "../store";
+import { useCarried, useCarriedPick, useRowField } from "../store";
 import { AGAIN_AFTER, opened } from "../stream";
 import { t, useLang } from "../i18n";
 import { cn, isPhone, keep, kept, PopSurface } from "../ui";
@@ -183,7 +183,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   // Its session where its record is here; none else (nothing read or kept by it).
   const full = useHostAccess();
   const rec = can.open && full ? session : null;
-  const cwd = useListRow(channel)?.cwd;
+  const cwd = useRowField(channel, (r) => r?.cwd);
   const listedAway = useAway(channel, rec);
   const away = givenAway ?? listedAway;
   const from = work ? work.from : span?.from;

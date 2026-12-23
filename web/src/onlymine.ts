@@ -1,13 +1,13 @@
 // 只看自己 (kumo, 2026-12-23): the sidebar's rows cut to one's own, by its key beside the 群组 / 最近
 // one, kept on this device alone. Only what is drawn: the whole list is still what the search, the
 // unread and the inbox go by, and what one may see is the server's (docs/access.md).
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { needForMe } from "./ui";
 import type { Session } from "./api/types.gen";
 import { ownsComputer, useMachines, useMe } from "./data";
 import { deviceSetting } from "./devicesetting";
 import { useConfirms } from "./store";
-import { madeByHand, mineTree, type Tree, type WsNode } from "./tree";
+import { keptTree, madeByHand, mineTree, type Tree, type WsNode } from "./tree";
 import { useNamedIn } from "./unread";
 import { oneID, useBinds } from "./who";
 
@@ -25,6 +25,7 @@ export function useMineTree(t: Tree, open: string | null): Tree {
   const confirms = useConfirms();
   const named = useNamedIn();
   const binds = useBinds();
+  const last = useRef<Tree>(undefined);
   return useMemo(() => {
     if (!on || !me) return t;
     const self = oneID(me.id);
@@ -35,6 +36,6 @@ export function useMineTree(t: Tree, open: string | null): Tree {
     const mine = (s: Session) =>
       s.id === open || !!s.voices?.some((v) => oneID(v) === self) || asked.has(s.id) || named.includes(s.id) || (!!s.needs && needForMe(s, me.id));
     const own = (w: WsNode) => madeByHand.has(w.id) || (!!w.machine && ownsComputer(me, machines.find((m) => m.id === w.machine)));
-    return mineTree(t, mine, own);
+    return (last.current = keptTree(last.current, mineTree(t, mine, own)));
   }, [on, t, open, me, machines, confirms, named, binds]);
 }

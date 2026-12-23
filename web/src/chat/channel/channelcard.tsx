@@ -110,7 +110,7 @@ export function ChannelCard({
   id,
   agent,
   session,
-  group,
+  groupOf,
   selected = true,
   onOpen,
   done,
@@ -119,8 +119,8 @@ export function ChannelCard({
   agent: Agent;
   /** Sidebar row fallback so first-frame draw has the session immediately even when archived. */
   session?: Session;
-  /** Sidebar group node when already known; otherwise resolved from carried guilds/lists. */
-  group?: WsNode;
+  /** Its group as the sidebar has it now; otherwise resolved from carried guilds/lists. */
+  groupOf?: (s: Session) => WsNode | undefined;
   selected?: boolean;
   onOpen?: () => void;
   done?: () => void;
@@ -148,7 +148,7 @@ export function ChannelCard({
   const unread = useUnread(id);
   const quiet = useQuiet(id);
   const at = useAt(id);
-  const resolvedGroup = useChannelGroup(row, group);
+  const resolvedGroup = useChannelGroup(row, row && groupOf?.(row));
 
   const [picture, setPicture] = useState<string>();
   const [savingAvatar, setSavingAvatar] = useState(false);

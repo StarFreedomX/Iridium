@@ -24,7 +24,7 @@ import { useAhead } from "../../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
 import { recordAhead, showRecord } from "../recordopen";
 import { PULL } from "../../sheet";
-import { getCarried, rowIn, setCarried, useCarried, useConfirms, useList, useListRow, useSession, useCarriedPick, useItems } from "../../store";
+import { getCarried, rowIn, setCarried, useCarried, useConfirms, useList, useListed, useRowField, useSession, useCarriedPick, useItems } from "../../store";
 import { also, carries, events, opened, type SatoriEvent } from "../../stream";
 import { errText, toast } from "../../toast";
 import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
@@ -160,9 +160,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const may = mayAct(members);
   // The same rows till one of what they are made of changes: the page is drawn at each piece of a
   // message, and its composer and its bar are not (ChannelComposer, lendWork).
+  const agentRows = useListed(sessions);
   const agents = useMemo<AgentRow[]>(
-    () => seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], rowIn(list, a.session), a)),
-    [seedAgents, members, states, list],
+    () => seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], agentRows?.[i], a)),
+    [seedAgents, members, states, agentRows],
   );
   // When the channel has exactly one agent, keyboard shortcuts and /commands target it directly.
   const solo = agents.length === 1 ? agents[0] : undefined;
@@ -200,10 +201,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     for (const x of sessions) if (!getCarried(`session:${x}`)) void stateAhead(x);
     return () => also([]);
   }, [id, key]);
-  const moved = sessions.map((x) => {
-    const r = rowIn(list, x);
-    return `${r?.status}:${r?.updatedAt}`;
-  });
+  const moved = sessions.map((_, i) => `${agentRows?.[i]?.status}:${agentRows?.[i]?.updatedAt}`);
   const opening = useRef(true);
   useEffect(() => {
     const now = opening.current;
@@ -1159,12 +1157,13 @@ const arriving = new WeakSet<Sent>();
 export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, onFill, onQuoteChoice, onSent, onSentDone, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
-  // Its own row of the list alone: not drawn again as any other session changes. An agent of
+  // Its harness and folder alone, of its row of the list: not drawn again as it works. An agent of
   // another Iridium's (who.ts) has none here: its session is there.
   const here = a?.kind === "agent" ? localSession(agentID(a)) : undefined;
   const far = a?.kind === "agent" && here === undefined;
   const now = !far && a?.kind === "agent" ? agents.find((x) => x.session === a.session) : undefined;
-  const listed = useListRow(now ? undefined : here);
+  const listedAgent = useRowField(now ? undefined : here, (r) => r?.agent);
+  const listedCwd = useRowField(now ? undefined : here, (r) => r?.cwd);
   // Another Iridium's: its state as its node gives it (chats.ts nodeStateAhead, asked with the
   // channel's first screen), carried as this one's are.
   const remote = far && a.node ? recordID(a.session, a.node) : null;
@@ -1199,7 +1198,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), node: runningNode || a.runningNode || a.node } : undefined);
   const can = far && grant && !grant.bash ? CAN_NODE_SHUT : canOf({ member: agentID(a), node: a.node });
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
-  const agent = now?.agent ?? listed?.agent;
+  const agent = now?.agent ?? listedAgent;
   // Where its asks are answered: its session's, here; another Iridium's, the channel's.
   // Files in a channel's messages are always served through the channel.
   const work = workRuns(msgs);
@@ -1243,7 +1242,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               own={own}
               author={agentID(a)}
               name={now?.nick || a.nick || a.name}
-              cwd={listed?.cwd ?? ""}
+              cwd={listedCwd ?? ""}
               agents={agents}
               can={can}
               may={may}

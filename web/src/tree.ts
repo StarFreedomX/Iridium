@@ -363,6 +363,37 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
   return { workspaces: nodes, top: nodes, archived, where, kids, runs, hung, unlisted, member };
 }
 
+const sameItems = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+const itemOf = (r: Row) => (r.kind === "session" ? r.s : r.f);
+
+function keptFolder(was: Folder | undefined, now: Folder): Folder {
+  if (!was) return now;
+  const old = new Map(was.children.map((f) => [f.key, f]));
+  const children = now.children.map((f) => keptFolder(old.get(f.key), f));
+  return was.name === now.name && was.path === now.path && was.pinned === now.pinned && sameItems(was.sessions, now.sessions) && sameItems(was.children, children) ? was : { ...now, children };
+}
+
+function keptGroup(was: WsNode | undefined, now: WsNode): WsNode {
+  if (!was) return now;
+  const old = new Map(was.rows.flatMap((r) => (r.kind === "folder" ? [[r.f.key, r.f] as const] : [])));
+  const rows = now.rows.map((r): Row => (r.kind === "folder" ? { kind: "folder", f: keptFolder(old.get(r.f.key), r.f) } : r));
+  const of = ({ rows: _, ...w }: WsNode) => Object.entries(w).flat();
+  return sameItems(was.rows.map(itemOf), rows.map(itemOf)) && sameItems(of(was), of(now)) ? was : { ...now, rows };
+}
+
+/** now, each group and folder in it that is as it was in was the very object it was, its sessions
+ *  told by reference (one that did not change stays the object it was: store.ts sharedRows): what is
+ *  drawn of a group is not drawn again as a session of another changes. */
+export function keptTree(was: Tree | undefined, now: Tree): Tree {
+  if (!was) return now;
+  const keep = (old: WsNode[], ws: WsNode[]) => {
+    const at = new Map(old.map((w) => [w.key, w]));
+    return ws.map((w) => keptGroup(at.get(w.key), w));
+  };
+  const workspaces = keep(was.workspaces, now.workspaces);
+  return { ...now, workspaces, top: now.top === now.workspaces ? workspaces : keep(was.top, now.top) };
+}
+
 /** The group listed that holds path (a group path, "<machine>:…" at another machine), as the server
  *  groups: the one of that folder, else the deepest whose folder it is in and that holds more than
  *  its own (not /, a home, a drive's root, one split: Workspace.only). None: no group listed does. */
