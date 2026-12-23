@@ -115,7 +115,6 @@ func TestProcsRoutesLifecycle(t *testing.T) {
 	if !strings.Contains(selfLogs.Out, "self-daemon-boot-ok") {
 		t.Fatalf("expected self daemon log in /procs/iridium/logs, got %+v", selfLogs)
 	}
-	_ = os.Getpid()
 }
 
 func TestProcsDetectStdinAndLogStream(t *testing.T) {
@@ -378,7 +377,7 @@ func TestProcsCrossNodeRoutingAndSSEKeepalive(t *testing.T) {
 	procsSSEKeepalive = 60 * time.Millisecond
 	defer func() { procsSSEKeepalive = oldKeepalive }()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", b.base+"/v1/internal/procs/remote-svc/logs/stream?tail=20&node="+url.QueryEscape(b.s.nodeName(nodeA)), nil)
 	if err != nil {

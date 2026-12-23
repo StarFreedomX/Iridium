@@ -686,61 +686,47 @@ func TestChannelTurnMarkEnforcement(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.s.relay.RequireTurnMark = true
-	// 1) Pure text turn without tools passes unmarked without nudging.
+	// 1) Pure text turn without tools: none, seen by the count at the end.
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "plain chat"})
 	l.waitReply("web", ch, "ok: plain chat")
-	time.Sleep(150 * time.Millisecond)
-	if ms, err := l.s.ch.List(ch, 0, 0, 50); err != nil {
-		t.Fatal(err)
-	} else {
-		for _, m := range ms {
-			if m.Kind == "said" && containsStr(m.Text, "stopped without marking its status") {
-				t.Fatalf("no-tool turn should not be nudged: %q", m.Text)
-			}
-		}
-	}
 
 	// 2) Tool-using turn without status tag triggers one mark-required nudge.
 	ag := l.agentOf(ch)
-	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "unmarked tool turn ASK"}, nil)
-	var ask api.Need
-	for end := time.Now().Add(10 * time.Second); ask.ID == "" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		var ns api.Needs
-		l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
-		for _, n := range ns.Pending {
-			if n.Kind == api.NeedAsk && n.Session == ag {
-				ask = n
+	usesTool := func(text string) string {
+		t.Helper()
+		l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": text}, nil)
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			var ns api.Needs
+			l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+			for _, n := range ns.Pending {
+				if n.Kind == api.NeedAsk && n.Session == ag {
+					return n.ID
+				}
 			}
 		}
+		t.Fatalf("no pending ask of %q", text)
+		return ""
 	}
-	if ask.ID == "" {
-		t.Fatal("expected pending ask for unmarked tool turn")
-	}
-	l.answer("socket", api.CardAnswer{Card: ask.ID, Option: "allow"})
+	l.answer("socket", api.CardAnswer{Card: usesTool("unmarked tool turn ASK"), Option: "allow"})
 	l.waitReply("web", ch, "ok: unmarked tool turn ASK")
 	l.waitReply("web", ch, "stopped without marking its status")
 
-	// 3) Next message: hold the agent mid-turn, explicitly mark during the turn, then let it finish.
-	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "marked turn HOLD"}, nil)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if st, err := l.s.ss.State(ag); err == nil && st.Status == api.StatusRunning {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	l.s.relay.Settled(time.Second)
+	// 3) Another, marked while its tool waits to be allowed: none.
+	ask := usesTool("marked tool turn ASK")
 	l.want(200, "agent-in:"+ag, "PATCH", "/v1/internal/channels/"+ch, map[string]string{"need": ""}, nil)
-	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "release"}, nil)
-	l.waitReply("web", ch, "ok: marked turn HOLD")
-	time.Sleep(150 * time.Millisecond)
+	l.answer("socket", api.CardAnswer{Card: ask, Option: "allow"})
+	l.waitReply("web", ch, "ok: marked tool turn ASK")
+
+	// 4) One more plain turn, after whatever the marked one was told.
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "plain again"}, nil)
+	l.waitReply("web", ch, "ok: plain again")
 	ms, err := l.s.ch.List(ch, 0, 0, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nudges := 0
 	for _, m := range ms {
-		if m.Kind == "said" && len(m.Text) > 0 && containsStr(m.Text, "stopped without marking its status") {
+		if m.Kind == "said" && strings.Contains(m.Text, "stopped without marking its status") {
 			nudges++
 		}
 	}

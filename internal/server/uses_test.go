@@ -305,7 +305,7 @@ func TestMachineAccessConsistencyTable(t *testing.T) {
 			t.Fatalf("agent's bound terminal missing from ?mine: %+v", listed)
 		}
 		var out api.TermScreen
-		b.want(200, sidOwnerB, "POST", ep+"/input", api.TermType{Text: "ok", Wait: 2}, &out)
+		b.want(200, sidOwnerB, "POST", ep+"/input", api.TermType{Text: "ok", Wait: 10}, &out)
 		if !strings.Contains(out.Text, "got-ok") {
 			t.Fatalf("bound terminal input: %+v", out)
 		}

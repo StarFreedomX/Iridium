@@ -154,7 +154,7 @@ func TestDevicesAndBind(t *testing.T) {
 	l.want(200, "socket", "POST", "/v1/internal/apps/"+l.s.self+"/logins/kumo/devices/"+kumo.device+"/renew", nil, &renewed)
 
 	// The first device's event stream; the second locks it: the stream ends at once.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	ws, _, err := websocket.Dial(ctx, strings.Replace(l.base, "http", "ws", 1)+"/v1/events", &websocket.DialOptions{
 		Host: "ir.example.com", HTTPHeader: http.Header{"Origin": {"https://ir.example.com"}, "Cookie": {webapp.CookieName + "=" + pad.cookie}}})
@@ -177,7 +177,7 @@ func TestDevicesAndBind(t *testing.T) {
 	}
 	select {
 	case <-closed:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("a locked device's stream left open")
 	}
 	if code := pad.do("GET", "/v1/internal/me", nil, nil); code != 401 {

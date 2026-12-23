@@ -137,8 +137,8 @@ func TestSettings(t *testing.T) {
 	}
 }
 
-// LinkOrder persists via PUT /v1/internal/settings, bumps the terminals stream key,
-// and orders both linked-Iridium apps and outgoing links in GET /v1/internal/apps.
+// LinkOrder persists via PUT /v1/internal/settings, tells the pages to fetch the list again
+// (the stream's "terminals"), and orders both linked-Iridium apps and outgoing links in GET /v1/internal/apps.
 func TestLinkOrderSettingsAndApps(t *testing.T) {
 	t.Parallel()
 	b, a1, a2 := start(t), start(t), start(t)
@@ -151,7 +151,8 @@ func TestLinkOrderSettingsAndApps(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.s.ConfigPath = path
-	seqBefore := b.s.terminalsSeq.Load()
+	told := watchStates(t, b.base, nil, "terminals")
+	firstState(t, told)
 
 	// Set order to [n2, n1] with duplicates and blanks to verify normalization.
 	wantOrder := []string{n2, n1}
@@ -161,9 +162,7 @@ func TestLinkOrderSettingsAndApps(t *testing.T) {
 	if !slices.Equal(st.LinkOrder, wantOrder) {
 		t.Fatalf("settings linkOrder: got %v, want %v", st.LinkOrder, wantOrder)
 	}
-	if b.s.terminalsSeq.Load() <= seqBefore {
-		t.Fatal("terminals sequence did not advance after LinkOrder change")
-	}
+	firstState(t, told) // the change
 	if saved, err := config.Load(path); err != nil || !slices.Equal(saved.LinkOrder, wantOrder) {
 		t.Fatalf("saved config linkOrder: %v (%v)", saved.LinkOrder, err)
 	}

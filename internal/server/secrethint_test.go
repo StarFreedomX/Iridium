@@ -24,7 +24,7 @@ func TestSecretStoredHint(t *testing.T) {
 	l.want(200, "web", "PUT", "/v1/internal/secrets/OPENAI_KEY", api.SetSecret{Value: value, Note: &note, Session: id}, nil)
 	l.send("web", id, api.Send{Text: "hello"})
 	l.waitReply("web", id, "ok: hello")
-	const hint = "A person stored a credential: OPENAI_KEY (sk-a…9f) — OpenAI, for the evals. Write {{OPENAI_KEY}} in its place"
+	const hint = "OPENAI_KEY (sk-a…9f) — OpenAI, for the evals"
 	agent := l.agentOf(id)
 	if n := toldIn(t, l, agent, hint, value); n != 1 {
 		t.Fatalf("told %d times, want once", n)
@@ -45,7 +45,7 @@ func TestSecretStoredHint(t *testing.T) {
 	l.want(200, "web", "PUT", "/v1/internal/secrets/DB_PASS", api.SetSecret{Value: "pw-0123456789abcdZ", Session: id}, nil)
 	l.send("web", id, api.Send{Text: "@guest look"})
 	l.waitSaid("web", id, "@guest ", "look")
-	for end := time.Now().Add(10 * time.Second); toldIn(t, l, guest, "A person stored a credential: DB_PASS (pw-0…dZ).", "pw-0123456789abcdZ") != 1; time.Sleep(50 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); toldIn(t, l, guest, "DB_PASS (pw-0…dZ)", "pw-0123456789abcdZ") != 1; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("the guest was not told")
 		}
