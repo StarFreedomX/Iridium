@@ -274,6 +274,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	var srv *server.Server // names terminals in source tags, once it is there
 	tag := func(id string) string { return srv.Tag(id) }
 	owner := func(id string) (string, string) { return srv.Owner(id) }
+	person := func(who string) string { return srv.Person(who) }
 	turnFor := func(id, input string) string { return srv.TurnFor(id, input) }
 	// Closed once srv is made: the sessions are taken up first (m.Start), their turns going on
 	// meanwhile; a turn's usage waits for it (session.Options.Wired).
@@ -288,7 +289,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	defer dshChannel.Close()
 	channels := harness.Set{api.AgentDsh: dshChannel}
 	loginHome, _ := os.UserHomeDir() // the agents' logins (session.LoginMark)
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, For: turnFor, Wired: wired, Serving: front.Ready(), Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: launcher(state), UnitPrefix: cfg.UnitPrefix, Tag: tag, Owner: owner, Person: person, For: turnFor, Wired: wired, Serving: front.Ready(), Remote: executors, Channels: channels, LoginHome: loginHome, LoginEnv: true})
 	if err != nil {
 		log.Print(err)
 		return 1, nil

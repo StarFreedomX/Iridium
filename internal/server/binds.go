@@ -74,6 +74,24 @@ func (s *Server) boundOf(id string) (store.Bind, bool) {
 	return store.Bind{}, false
 }
 
+// Person is who (session.Options.Person): the login here of a person bound to one, the Master's for
+// the host itself, a login here without its node, as callerOwnerID gives them.
+func (s *Server) Person(who string) string {
+	if s == nil {
+		return who
+	}
+	if b, ok := s.boundOf(who); ok && b.Here != "" {
+		who = b.Here
+	}
+	if who == gate.HostID {
+		return s.hostMasterLogin()
+	}
+	if node, login, ok := ident.Login(who); ok && node == s.self {
+		return login
+	}
+	return who
+}
+
 // boundPairs are the bound pairs' logins, each to the other of its pair, both ways: a set of people
 // (a wake list, approvers) naming one names the other too (deliver.Paired).
 func (s *Server) boundPairs() map[string]string {

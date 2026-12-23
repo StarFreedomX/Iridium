@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 // allPIDs lists the processes, from /proc.
@@ -39,4 +40,13 @@ func ProcessStart(pid int) (uint64, error) {
 		return 0, os.ErrNotExist
 	}
 	return strconv.ParseUint(f[19], 10, 64)
+}
+
+// totalMemory is this machine's memory in bytes, 0 unknown.
+func totalMemory() int64 {
+	var info syscall.Sysinfo_t
+	if syscall.Sysinfo(&info) != nil {
+		return 0
+	}
+	return int64(info.Totalram) * int64(info.Unit)
 }

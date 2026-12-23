@@ -190,6 +190,13 @@ func TestBindGrants(t *testing.T) {
 	if err := a.s.st.PutBind(bind); err != nil {
 		t.Fatal(err)
 	}
+	// Work here is one person's, by either name.
+	if here, far := a.s.Person(a.s.personID(g)), a.s.Person(there); here != g || far != g {
+		t.Errorf("person: %q and %q, want %q", here, far, g)
+	}
+	if got := a.s.Person(gate.HostID); got != a.s.hostMasterLogin() {
+		t.Errorf("the host: %q", got)
+	}
 	// Bound to one the Link gives User: on the host, the Link's shared groups more, nothing else.
 	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin || got.Bash || !slices.Equal(got.Guilds, []int64{own, shared}) {
 		t.Fatalf("bound User[Guild] on the host: %+v", got)

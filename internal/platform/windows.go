@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -151,6 +152,43 @@ func OpenJob(name string) (*Job, error) {
 		return nil, err
 	}
 	return &Job{h: windows.Handle(r)}, nil
+}
+
+// Weigh gives the job an equal part of the CPU with the others in the same job round it: what one
+// leaves idle the others have.
+func (j *Job) Weigh() error {
+	return j.set(windows.JobObjectCpuRateControlInformation, cpuRate{flags: cpuRateEnable | cpuRateWeight, value: 5})
+}
+
+// Limit is the most all of the job may use, 0 for no limit: memory given to it (no process in it
+// is given more), and cores.
+func (j *Job) Limit(l Limits) error {
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if l.Memory > 0 {
+		info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_JOB_MEMORY
+		info.JobMemoryLimit = uintptr(l.Memory)
+	}
+	// Of 10000 for all the machine's: which is no limit (Windows takes no rate of 0).
+	rate := cpuRate{flags: cpuRateEnable | cpuRateHardCap, value: 10000}
+	if l.CPU > 0 {
+		rate.value = uint32(min(max(l.CPU*10000/runtime.NumCPU(), 1), 10000))
+	}
+	_, err := windows.SetInformationJobObject(j.h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return errors.Join(err, j.set(windows.JobObjectCpuRateControlInformation, rate))
+}
+
+// cpuRate is JOBOBJECT_CPU_RATE_CONTROL_INFORMATION.
+type cpuRate struct{ flags, value uint32 }
+
+const (
+	cpuRateEnable  = 1
+	cpuRateWeight  = 2
+	cpuRateHardCap = 4
+)
+
+func (j *Job) set(class uint32, rate cpuRate) error {
+	_, err := windows.SetInformationJobObject(j.h, class, uintptr(unsafe.Pointer(&rate)), uint32(unsafe.Sizeof(rate)))
+	return err
 }
 
 // Add puts process pid in the job. Its children started after this are in it too.

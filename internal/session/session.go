@@ -77,6 +77,9 @@ type Options struct {
 	// 2026-11-26). via: the app that person came by, where not Iridium's own (a computer's ir
 	// speaking as its owner, an app's login; kumo, 2026-12-03), "" else. nil: none.
 	Owner func(session string) (who, via string)
+	// Person is who (an ID, as Opener has it) as a managed service's owner is written
+	// (prochost.Spec.Owner), so that one person's agents and services are known as one's. nil: as it is.
+	Person func(who string) string
 	// For is the channel a session's turn is for, by the input that began it ("" none): where its
 	// agent was called, "" for a turn that answers no call; the turn's usage says it (kumo,
 	// 2026-12-04: what a channel cost). nil: none said.
@@ -713,6 +716,11 @@ func (m *Manager) create(ctx context.Context, req api.NewSession, from, name str
 	}
 	if err := writeJSON(filepath.Join(h.dir, fileMeta), mt); err != nil {
 		return "", err
+	}
+	if req.Opener != "" {
+		if err := m.o.Store.SetOpener(mt.ID, req.Opener); err != nil {
+			h.logf("its opener: %v", err)
+		}
 	}
 	if err := h.firstStart(ctx); err != nil {
 		// Load discovers hosted sessions by this file, including archived ones.

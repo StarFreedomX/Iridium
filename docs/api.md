@@ -290,7 +290,7 @@ agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（
 - `PUT /v1/internal/settings` 带 `SettingsPatch`，只改给了的项；`modes` 里给 `""` 是去掉那个 agent 的。时长不对、agent 没有这个模式回 400。
 - 先读配置文件，只改这几项再写回（文件里别的照旧），同时改内存：空闲回收下次判断时就用新的，审批模式从下一次拉起起。
 - 会话自己的设置（库里的）照样盖过这里的。
-- `reserve`（为系统预留）：`memory`（MB）和 `cpu`（核）各有 `now` 生效的、`auto` 按机器算的、`max` 最多能设的（一半）、`total` 机器的、`set` 是否手动设过；不能限制的那项全是 0，两项都不能限制（没有 systemd 用户管理器、macOS、Windows）时没有 `reserve`。`PUT` 带 `{"reserve": {"memoryMB": 4096, "cpuCores": 2}}`，给哪项改哪项，`0` 不预留，`-1` 恢复自动，超出范围 400；马上生效。见 `docs/plan.md`“为系统预留”。
+- `reserve`（为系统预留）：`memory`（MB）和 `cpu`（核）各有 `now` 生效的、`auto` 按机器算的、`max` 最多能设的（一半）、`total` 机器的、`set` 是否手动设过；不能限制的那项全是 0（macOS 的 `cpu`），两项都不能限制（没有 systemd 用户管理器的 Linux）时没有 `reserve`。`PUT` 带 `{"reserve": {"memoryMB": 4096, "cpuCores": 2}}`，给哪项改哪项，`0` 不预留，`-1` 恢复自动，超出范围 400；马上生效。见 `docs/plan.md`“为系统预留”。
 
 ## 崩溃和额度用完
 

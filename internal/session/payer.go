@@ -450,3 +450,26 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, from, login, model, input string
 		h.publish()
 	})
 }
+
+// person is whose agent session id is, as work is shared out among people (platform.Unit.For): who
+// opened it, down the chain of agents to a person; one nobody is known to have opened (found here,
+// not started here), who spoke to it last; "" none known. By the store alone: an agent may start
+// before Owner can answer (Options.Wired).
+func (m *Manager) person(id string) string {
+	who := ""
+	for range 8 {
+		if who = m.o.Store.Opener(id); who == "" {
+			if from, login, _, ok := m.o.Store.LastSource(id); ok && from != api.SourceIridium {
+				who = api.Sender(from, login)
+			}
+		}
+		if !isAgentIdentity(who) {
+			break
+		}
+		id, who = agentSessionID(m.o.Store.Node(), who), ""
+	}
+	if m.o.Person != nil {
+		who = m.o.Person(who)
+	}
+	return who
+}

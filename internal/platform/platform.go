@@ -5,6 +5,8 @@ package platform
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"time"
 )
 
@@ -19,11 +21,23 @@ type Unit struct {
 	StopTimeout time.Duration
 	// Work is what it runs, where that is work people start and not Iridium's own (the tunnel).
 	Work Work
+	// For is whose work it is, any name that is the same for all of a person's: all work here is
+	// shared out among people first, then among one person's units.
+	For string
 }
 
-// Work is the kind of work a unit runs. Under systemd all of it runs in one slice (WorkSlice)
-// that leaves the machine a reserve (package reserve), and where memory runs out an agent's
-// processes are killed before a service's, a service's before the daemon and the tunnel.
+// Work is the kind of work a unit runs. All of it runs in one group that leaves the machine a
+// reserve (package reserve), and where the CPU does not suffice each person with work has an equal
+// part of what the group has, each of their units an equal part of theirs; what one leaves idle
+// the others have. The group, a person's and a unit's are, by system:
+//
+//   - Linux: systemd slices and the unit's cgroup (Systemd). Memory out, the kernel kills an
+//     agent's processes before a service's, a service's before the daemon and the tunnel.
+//   - Windows: job objects one in another (Detached). Memory out, a process in them is given no
+//     more, and mostly ends by it.
+//   - macOS has no such group: work runs at a lower priority than the rest, and Iridium ends the
+//     largest of its processes where all of it has too much memory (Detached). Linux without
+//     systemd: the priority alone.
 type Work int
 
 const (
@@ -31,6 +45,12 @@ const (
 	WorkAgent               // an agent, a command line, a probe
 	WorkService             // a managed process (package prochost)
 )
+
+// groupKey is name as part of a unit's, a slice's or a job's name.
+func groupKey(name string) string {
+	h := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(h[:4])
+}
 
 // Limits are the most all work together may use, 0 for no limit; or a machine's size.
 type Limits struct {

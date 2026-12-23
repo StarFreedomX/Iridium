@@ -133,7 +133,7 @@ func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellSta
 		}
 		return api.ShellStarted{Cwd: dir}, nil
 	}
-	return m.startShell(ctx, st.Session.Computer, p.launcher, p.env, shellArgv(p.os, "", line, false), cwd)
+	return m.startShell(ctx, st.Session.Computer, p.launcher, p.env, shellArgv(p.os, "", line, false), cwd, m.person(id))
 }
 
 // Run is a command line running, read to its end: what it writes as it writes it, then how it
@@ -176,7 +176,7 @@ func (m *Manager) RunLine(ctx context.Context, machine, with, line, cwd string) 
 		m.o.Logf("shell: running a command line at %s (%s)", machine, r.ID())
 		return r, nil
 	}
-	st, err := m.startShell(ctx, machine, p.launcher, p.env, shellArgv(p.os, with, line, p.mc == nil), cwd)
+	st, err := m.startShell(ctx, machine, p.launcher, p.env, shellArgv(p.os, with, line, p.mc == nil), cwd, "")
 	if err != nil {
 		return nil, err
 	}
@@ -230,8 +230,9 @@ func (r *heldRun) Next(ctx context.Context) (remote.RunEvent, error) {
 
 func (r *heldRun) Stop(ctx context.Context) error { return r.m.ShellStop(ctx, r.id) }
 
-// startShell starts argv in cwd with launcher (at computer, "" this one): a holder of its own.
-func (m *Manager) startShell(ctx context.Context, computer string, launcher platform.Launcher, env []string, argv []string, cwd string) (api.ShellStarted, error) {
+// startShell starts argv in cwd with launcher (at computer, "" this one): a holder of its own, who's
+// ("" no one known).
+func (m *Manager) startShell(ctx context.Context, computer string, launcher platform.Launcher, env []string, argv []string, cwd, who string) (api.ShellStarted, error) {
 	m.sweepShells()
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -251,6 +252,7 @@ func (m *Manager) startShell(ctx context.Context, computer string, launcher plat
 		StopPost:    []string{m.o.Exe, "hold", "--stop-post", dir},
 		StopTimeout: 10 * time.Second,
 		Work:        platform.WorkAgent,
+		For:         who,
 	}
 	if err := launcher.Start(ctx, u); err != nil {
 		_ = os.RemoveAll(dir)

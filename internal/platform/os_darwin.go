@@ -34,3 +34,9 @@ func ProcessStart(pid int) (uint64, error) {
 	tv := k.Proc.P_starttime
 	return uint64(tv.Sec)*1_000_000 + uint64(tv.Usec), nil
 }
+
+// totalMemory is this machine's memory in bytes, 0 unknown.
+func totalMemory() int64 {
+	n, _ := unix.SysctlUint64("hw.memsize")
+	return int64(n)
+}

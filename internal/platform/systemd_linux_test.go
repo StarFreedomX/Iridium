@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,14 +19,14 @@ import (
 func TestStartArgs(t *testing.T) {
 	s := Systemd{Slice: "iridium-work-x.slice"}
 	args := func(s Systemd, w Work) string {
-		return strings.Join(s.startArgs(Unit{Name: "u", Argv: []string{"/bin/true"}, Work: w}), " ")
+		return strings.Join(s.startArgs(Unit{Name: "u", Argv: []string{"/bin/true"}, Work: w, For: "kumo"}), " ")
 	}
 	for _, c := range []struct {
 		got        string
 		slice, oom string
 	}{
-		{args(s, WorkAgent), "--slice=iridium-work-x.slice", "OOMScoreAdjust=600"},
-		{args(s, WorkService), "--slice=iridium-work-x.slice", "OOMScoreAdjust=400"},
+		{args(s, WorkAgent), "--slice=iridium-work-x-" + groupKey("kumo") + ".slice", "OOMScoreAdjust=600"},
+		{args(s, WorkService), "--slice=iridium-work-x-" + groupKey("kumo") + ".slice", "OOMScoreAdjust=400"},
 	} {
 		if !strings.Contains(c.got, c.slice) || !strings.Contains(c.got, c.oom) || !strings.HasSuffix(c.got, `-- /bin/true`) {
 			t.Errorf("%s", c.got)
@@ -96,5 +97,61 @@ func TestLimitHolds(t *testing.T) {
 	}
 	if st, err := s.State(ctx, id+"-out"); err != nil || st.Active != "active" {
 		t.Errorf("the unit outside: %+v, %v", st, err)
+	}
+}
+
+// With this machine's systemd: of two people the CPU is shared out in halves, whatever each runs,
+// and a person's half among their units. All on one CPU, so that it does not suffice.
+func TestSharesCPU(t *testing.T) {
+	if os.Getenv("XDG_RUNTIME_DIR") == "" || exec.Command("systemctl", "--user", "show", "-p", "Version").Run() != nil {
+		t.Skip("no systemd user manager")
+	}
+	id := fmt.Sprintf("iridium-test-share-%d", time.Now().UnixNano())
+	s := Systemd{Slice: id + ".slice"}
+	if s.Machine().CPU == 0 {
+		t.Skip("the CPU cannot be shared out here")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	units := []struct {
+		name, who string
+		procs     int
+		want      float64
+	}{{"-a", "one", 1, 0.25}, {"-b", "one", 4, 0.25}, {"-c", "two", 1, 0.5}}
+	t.Cleanup(func() {
+		args := []string{"--user", "stop"}
+		for _, u := range units {
+			args = append(args, id+u.name+".service")
+		}
+		_ = exec.Command("systemctl", append(args, id+".slice")...).Run()
+	})
+	for _, u := range units {
+		loop := fmt.Sprintf(`for i in $(seq %d); do (while :; do :; done) & done; wait`, u.procs)
+		if err := s.Start(ctx, Unit{Name: id + u.name, Work: WorkAgent, For: u.who, Argv: []string{"/usr/bin/taskset", "-c", "0", "/bin/sh", "-c", loop}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	used := func() (out []float64) {
+		for _, u := range units {
+			b, err := exec.Command("systemctl", "--user", "show", "--value", "-p", "CPUUsageNSec", id+u.name+".service").Output()
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, _ := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
+			out = append(out, n)
+		}
+		return out
+	}
+	before := used()
+	time.Sleep(3 * time.Second)
+	all, got := 0.0, used()
+	for i := range got {
+		got[i] -= before[i]
+		all += got[i]
+	}
+	for i, u := range units {
+		if part := got[i] / all; part < u.want-0.1 || part > u.want+0.1 {
+			t.Errorf("%s of %q with %d processes: %.2f of the CPU, want %.2f", u.name, u.who, u.procs, part, u.want)
+		}
 	}
 }
