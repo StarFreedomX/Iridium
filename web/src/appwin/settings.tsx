@@ -2,7 +2,8 @@
 // parts, whom it is given to (roster.tsx), and every setting of the app (options.tsx). Wide, laid out
 // as the web page's settings are (setnav.tsx; kumo, 2026-12-23): a list of pages at the side, a top
 // bar, the page under it; narrow or tall (ui.tsx PHONE), the pages one over another. Its foot is the
-// web page's own (sidebar.tsx Foot), with this computer in it.
+// web page's own (sidebar.tsx Foot), with this computer in it; it and the [Ir] at the head go back to
+// the Iridium shown before (kumo, 2026-12-24).
 import { Popover } from "@base-ui/react/popover";
 import { Activity, Bell, BellOff, Boxes, ChevronLeft, ChevronRight, CircleArrowUp, FolderPlus, Globe, Keyboard, Laptop, Link2, LoaderCircle, Monitor, Palette, RefreshCw, ScreenShare, ShieldCheck, Smartphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -493,6 +494,9 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
     setNav((x) => ({ stack: x.stack.length > 1 ? x.stack.slice(0, -1) : ["home"], dir: "back" }));
   };
 
+  /** Out of the settings, to the Iridium shown before them, as it was left (phone.go back). */
+  const leave = () => ask("ir:back");
+
   const [seen, setSeen] = useState(0);
   if (focusSeq !== seen) {
     setSeen(focusSeq);
@@ -553,9 +557,10 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
   const title = titleOf(r, mac);
   const foot = (
     <div className="flex h-14 shrink-0 items-center gap-1.5 px-2">
-      <button type="button" aria-label={w("版本与更新")} onClick={() => go("upd")} className="g-press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full pr-3 pl-2.5 text-left hover:g-picked">
+      <button type="button" aria-label={w("返回")} onClick={leave} className="g-press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full pr-3.5 pl-2.5 text-left hover:g-picked">
         {phoneApp ? <Smartphone size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" /> : <Laptop size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" />}
-        <span className="truncate text-md">{st.host || "Iridium"}</span>
+        <span className="min-w-0 flex-1 truncate text-md">{st.host || "Iridium"}</span>
+        <ChevronLeft size={17} aria-hidden className="shrink-0 text-ink-3" />
       </button>
       <UpdateKey a={a} />
     </div>
@@ -581,7 +586,7 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
           ) : (
             <>
               {phoneApp && (
-                <IconKey label={w("返回")} onClick={() => ask("ir:back")} className="-ml-1.5">
+                <IconKey label={w("返回")} onClick={leave} className="-ml-1.5">
                   <ChevronLeft size={19} />
                 </IconKey>
               )}
@@ -605,10 +610,13 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
       <aside className="flex w-[292px] shrink-0 flex-col bg-rail shadow-[0.5px_0_0_var(--edge)] [--row-bg:var(--rail)] max-[860px]:w-56">
         <header data-app-drag className="flex h-12 shrink-0 items-center gap-0.5 px-2">
           {inset}
-          <span className="flex min-w-0 flex-1 items-center gap-2 pl-2">
-            <IrMark size={18} className="text-ink" />
-            <span className="truncate text-base font-semibold tracking-[-0.01em]">Iridium</span>
-          </span>
+          <Tip label={w("返回")} side="bottom">
+            <button type="button" aria-label={w("返回")} onClick={leave} className="g-press flex h-9 min-w-0 items-center gap-2 rounded-md px-2 hover:g-picked">
+              <IrMark size={18} className="text-ink" />
+              <span className="truncate text-base font-semibold tracking-[-0.01em]">Iridium</span>
+            </button>
+          </Tip>
+          <span className="flex-1" />
           {dnd}
         </header>
         <nav className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1.5 pb-4">
