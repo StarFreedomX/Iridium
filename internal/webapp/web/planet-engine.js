@@ -38,8 +38,9 @@ jupiter:{size:1.13,e:[.7,.115,55],g:[[.91,.045,78],[.82,.065,68],[.65,.075,55]],
 saturn:{size:.86,e:[.79,.12,84],g:[[.93,.06,90],[.86,.08,84],[.7,.085,74]],air:[.9,.07,85],nh:62,roll:-.34,pitch:.42,spin:3.4,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.6,8,3),y=la+(n-.5)*5,hex=78+1.4*Math.cos(lo*rad*6);if(la>hex)return[.66+.03*q,.07,78,.9];if(la>hex-3)return[.9,.05,90,.9];const b=.5+.3*Math.sin(y*.24)+.2*Math.sin(y*.57+1);return[...mix([.78,.095,76],[.95,.05,92],cl(b+.12*(q-.5))),.62+.2*q]}},wave:[.2,.35]},
 uranus:{size:1.03,e:[.74,.1,198],g:[[.93,.045,200],[.86,.065,204],[.72,.075,212]],air:[.9,.06,200],nh:228,roll:-1.32,pitch:.5,spin:2.6,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.4,15,3);if(la>62)return[.965,.025,195,.35+.35*q];const b=.5+.5*Math.sin((la+(n-.5)*8)*.17);if(q<.5+.24*b)return[...mix([.82,.075,208],[.95,.04,196],b),.3+.35*q];return null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.4,66,5);return v>.66?cl((v-.66)*7)*.9:0},cc:[.99,.012,200]},
 neptune:{size:1.01,e:[.63,.17,262],g:[[.7,.13,258],[.56,.16,264],[.41,.15,270]],air:[.72,.13,258],nh:276,roll:-.46,pitch:-.3,spin:3,lon:12,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.8,33,3.6),dx=dl(lo,20)*Math.cos(la*rad)/14.5,dy=(la+20)/7.6,e=Math.hypot(dx,dy);if(e<.92)return[.36+.03*q,.13,272,.95];if(e<1.2)return[.68,.13,256,.75];if(dy<-1.05&&dy>-1.75&&Math.abs(dx+.12)<.95)return[.97,.02,250,.95];const b=.5+.5*Math.sin((la+(n-.5)*14)*.2);return q<.62?[...mix([.49,.165,268],[.7,.125,250],b),.35+.4*q]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.1,83,7)+.05*(q-.5);return v>.65?cl((v-.65)*9):0},cc:[.985,.014,245]}};
-const built={},GR=LAND.map(r=>r.length);
-const build=(n)=>built[n]??=(()=>{const w=W[n],R=mk(4242),f=w.make(R),cells=[],clouds=[];GR.forEach((m,r)=>{const la=90-S*(r+.5),d=360/m;for(let c=0;c<m;c++){const lo=-180+d*(c+.5),q=R(),k=f(la,lo,q,d,R);if(k)cells.push({la,lo,w:d,q,f:k,city:k.city});const v=w.cloud?.(la,lo,q);if(v)clouds.push({la,lo,w:d,q,v})}});return{...w,cells,clouds}})();
+const GR=LAND.map(r=>r.length);
+// A planet's cells and clouds, handed over one at a time; stopped at after each few rows, so it can be made in slices.
+const build=function*(n,cell,cloud){const w=W[n],R=mk(4242),f=w.make(R);for(let r=0;r<GR.length;r++){const m=GR[r],la=90-S*(r+.5),d=360/m;for(let c=0;c<m;c++){const lo=-180+d*(c+.5),q=R(),k=f(la,lo,q,d,R),i=r*144+c;if(k)cell(i,k,q);const v=w.cloud?.(la,lo,q);if(v)cloud(i,v)}if(r%6===5)yield}};
 return{spec:(n)=>W[n],build,rows:GR,size:(n)=>W[n].size,names:Object.keys(W)}})();
 const clamp=(v)=>v<0?0:v>1?1:v;
 const rgb=(L,C,h)=>{const a=C*Math.cos(h*Math.PI/180),b=C*Math.sin(h*Math.PI/180),l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,s=(L-.0894841775*a-1.291485548*b)**3,g=(v)=>clamp(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055);
@@ -77,10 +78,41 @@ void main(){float r=length(p);o=vec4(0);float in_=clamp(.5+(1.-r)/px,0.,1.);
  if(night>0.){vec4 y=texelFetch(sky,k.i,0);float d=q.x*L.x+q.y*L.y+z*.61;if(y.g>.5&&d<.3)c=over(c,nc,min(1.,(.3-d)*3.)*(.55+.45*y.b)*box(k,.27-.05*y.b,dx,dy)*fr);}
  c=over(c,vec3(1),.22*(1.-clamp(length(q-L*.6)/.75,0.,1.)));if(air>0.)c=over(c,ac,.42*clamp((r-.9)*10.,0.,1.));
  o=c*in_+o*(1.-in_);}`;
-const VT=`#version 300 es
-precision highp float;uniform vec2 view;layout(location=0)in vec4 a;layout(location=1)in vec4 c;layout(location=2)in vec2 b;out vec2 p;out vec4 col;flat out vec2 px;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;px=vec2(length(a.zw),length(b));p=q*(1.+1./max(px,vec2(.5)));vec2 x=a.xy+a.zw*p.x+b*p.y;col=c;gl_Position=vec4(x/view*vec2(2,-2)+vec2(-1,1),0,1);}`;
+// The tiles round it, placed by the card itself: told only how far each shell has turned, so a frame costs the page
+// nothing to speak of. What changes along a way does so over a stretch of it, never from one frame to the next: a tile
+// turns its face as it rounds an end, and lights up as it comes before the ball.
+const VT=(way)=>`#version 300 es
+precision highp float;precision highp int;
+uniform vec2 view,tilt;uniform vec3 at,hue;uniform float u,dark,sweep;uniform int pass;out vec2 p;out vec4 col;flat out vec2 px;
+const float TAU=6.28318531;
+vec3 lch(vec3 c){float a=c.y*cos(radians(c.z)),b=c.y*sin(radians(c.z));vec3 k=c.x+vec3(.3963377774*a+.2158037573*b,-.1055613458*a-.0638541728*b,-.0894841775*a-1.291485548*b);k*=k*k;
+ vec3 v=clamp(vec3(4.0767416621*k.x-3.3077115913*k.y+.2309699292*k.z,-1.2684380046*k.x+2.6097574011*k.y-.3413193965*k.z,-.0041960863*k.x-.7034186147*k.y+1.707614701*k.z),0.,1.);return mix(1.055*pow(v,vec3(1./2.4))-.055,12.92*v,step(v,vec3(.0031308)));}
+// The light going round (the update's page): bright at its head, fading behind it, a short glow before it.
+float lit(float b){if(sweep<0.)return 0.;float e=mod(b-sweep,TAU);return max(max(0.,1.-(TAU-e)/2.2),smoothstep(.4,0.,e));}
+vec2 lean(vec2 v){return vec2(v.x*tilt.x-v.y*tilt.y,v.x*tilt.y+v.y*tilt.x);}
+// How far a tile at x (from the ball's middle) is over the ball, its size e.
+float over(vec2 x,float e){return smoothstep(at.z+e*.6,at.z-e*1.4,length(x));}
+void lay(vec2 x,vec2 a,vec2 b,vec3 c,float al,float on,float near){bool front=near>0.;if(front!=(pass>0)||(pass==1&&on<=0.)){gl_Position=vec4(2,2,2,1);return;}
+ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;x+=at.xy;col=vec4(c,al);if(pass==1){x+=vec2(b.x*.2+a.x*.1,abs(b.y)*.55+.5);col=vec4(.11,.183,.276,.22*al*on);}
+ px=vec2(length(a),length(b));p=q*(1.+1./max(px,vec2(.5)));x+=a*p.x+b*p.y;gl_Position=vec4(x/view*vec2(2,-2)+vec2(-1,1),0,1);}
+${way}`;
+// A shell: a circle leant to us (its open: the sine of how far), the tiles on it facing out from the planet as its
+// own do, each electron before its tail. The tail lies where an electron has been: the other way as it is spun back.
+const SHELL=VT(`uniform vec4 shell;uniform vec3 tail;
+void main(){int each=int(tail.x)+1;float count=shell.x,rx=shell.y,open=shell.z,deep=sqrt(1.-open*open),j=float(gl_InstanceID%each),w=j/float(each);
+ float a=(float(gl_InstanceID/each)/count+shell.w)*TAU-(j>0.?(j+.2)*tail.y*tail.z:0.),ca=cos(a),sa=sin(a),near=sa*deep,side=smoothstep(-.4,.4,near),sg=(side*2.-1.)*.9,hot=lit(a);
+ float size=u*.5*(count<3.?1.25:1.)*(.98+.16*near)*(j>0.?.8*pow(1.-w,.85)+.06:1.)*(1.+.2*hot);
+ vec3 n=normalize(vec3(sg*ca,sg*sa*open,sg*near+.42)),t=vec3(-sa,ca*open,ca*deep);t=normalize(t-n*dot(n,t));vec3 v=cross(n,t);
+ vec2 x=lean(vec2(ca,sa*open)*rx);float on=near>0.?over(x,size):0.;
+ lay(x,lean(t.xy)*size,lean(v.xy)*size,lch(vec3(hue.x+(dark>0.?.02:-.02)+.1*on+.12*hot,hue.yz)),mix(.72,1.,side)*(j>0.?.95*pow(1.-w,1.2):1.),on,near);}`);
+// Saturn's own ring: its tiles evenly along their ellipse, whose angle there is a sum of a few waves (bend).
+const ROWS=VT(`layout(location=0)in vec4 k;uniform vec3 row[5];uniform vec4 bend[2];
+void main(){vec3 r=row[int(k.w)];float s=(k.x+r.y)*TAU,b=s;for(int i=0;i<8;i++)b+=bend[i>>2][i&3]*sin(float(i+1)*2.*s);
+ vec2 y=vec2(at.z*r.x,at.z*r.x*.41);float near=sin(b),side=smoothstep(-.3,.3,near),hot=lit(b),e=u*.5*(.8+.2*near)*(1.+.1*hot);
+ vec2 x=lean(vec2(cos(b),near)*y),d=lean(normalize(vec2(-near,cos(b))*y))*e;float on=near>0.?over(x,e):0.;
+ lay(x,d*r.z,vec2(-d.y,d.x),lch(vec3((dark>0.?.6:.8)+.12*k.z,.07+.02*k.y,84.-12.*k.z)),min(1.,((.6+.3*k.y)*mix(.7,1.,side)+hot*.4)/sqrt(r.z)),on,near);}`);
 const FT=`#version 300 es
-precision highp float;in vec2 p;in vec4 col;flat in vec2 px;out vec4 o;uniform float dpr;void main(){float r=.52*min(px.x,px.y);vec2 q=abs(p)*px-px+r;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r,a=clamp(.5-d*dpr,0.,1.)*col.a;vec3 c=mix(col.rgb,vec3(1),.16*smoothstep(-2.2,-.4,d)*step(3.,px.y));o=vec4(c*a,a);}`;
+precision highp float;in vec2 p;in vec4 col;flat in vec2 px;out vec4 o;uniform float dpr;void main(){float r=.52*min(px.x,px.y);vec2 q=abs(p)*px-px+r;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r,a=clamp(.5-d*dpr,0.,1.)*col.a;vec3 c=mix(col.rgb,vec3(1),.16*smoothstep(-2.2,-.4,d)*smoothstep(2.6,3.4,px.y));o=vec4(c*a,a);}`;
 const VD=`#version 300 es
 precision highp float;uniform vec2 view;uniform vec3 at,c;uniform vec4 dome;out vec2 p;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;p=c.xy*dome.z+q*(dome.w+.08);vec2 s=at.xy+p*vec2(1,-1)*at.z;gl_Position=vec4(s/view*vec2(2,-2)+vec2(-1,1),0,1);}`;
 // The face a planet wears: a skin of its own over it (dome: the half angle it covers, how far it stands
@@ -117,144 +149,116 @@ export function planet(canvas, say = () => {}) {
   const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
   if (!gl) return null;
   const prog=(v,f)=>{const P=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);gl.attachShader(P,h)}gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(P)+[...gl.getAttachedShaders(P)].map(h=>gl.getShaderInfoLog(h)));const u={};return{P,u:(n)=>u[n]??=gl.getUniformLocation(P,n)}};
- const A=prog(VS,FS),B=prog(VT,FT),F=prog(VD,FD),none=gl.createVertexArray(),va=gl.createVertexArray(),buf=gl.createBuffer();gl.bindVertexArray(va);gl.bindBuffer(gl.ARRAY_BUFFER,buf);[[0,4,0],[1,4,16],[2,2,32]].forEach(([i,n,o])=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,40,o);gl.vertexAttribDivisor(i,1)});
+ const A=prog(VS,FS),B=prog(SHELL,FT),R=prog(ROWS,FT),F=prog(VD,FD),none=gl.createVertexArray(),va=gl.createVertexArray(),buf=gl.createBuffer();gl.bindVertexArray(va);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(0,1);
  const tex=(w,h,d,lin)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);d instanceof Uint8Array?gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,d):gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,d);const f=lin?gl.LINEAR:gl.NEAREST;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,lin?gl.LINEAR_MIPMAP_LINEAR:f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);if(lin)gl.generateMipmap(gl.TEXTURE_2D);return t};
 
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-  // --- a planet's tables, made once ---
-  const made = {};
+  // --- a planet's tables, made once: the first as it is asked for, the rest in slices while there is nothing to do ---
+  const made = {}, making = {};
+  const begin = (n) => (making[n] ??= (() => {
+    const a = new Uint8Array(144 * 72 * 4), b = new Uint8Array(144 * 72 * 4);
+    const cell = (i, k, q) => {
+      const c = rgb(k[0], k[1], k[2]);
+      a.set([c[0] * 255, c[1] * 255, c[2] * 255, clamp(k[3]) * 255], i * 4);
+      b[i * 4 + 1] = k.city ? 255 : 0;
+      b[i * 4 + 2] = q * 255;
+    };
+    return { a, b, rows: GLOBE.build(n, cell, (i, v) => (b[i * 4] = Math.max(1, v * 255))) };
+  })());
   const make = (n) => (made[n] ??= (() => {
-    const P = GLOBE.build(n), a = new Uint8Array(144 * 72 * 4), b = new Uint8Array(144 * 72 * 4);
-    const at = (k) => (Math.round((90 - k.la) / 2.5 - 0.5) * 144 + Math.round((k.lo + 180) / k.w - 0.5)) * 4;
-    for (const k of P.cells) {
-      const i = at(k), c = rgb(k.f[0], k.f[1], k.f[2]);
-      a.set([c[0] * 255, c[1] * 255, c[2] * 255, clamp(k.f[3]) * 255], i);
-      b[i + 1] = k.city ? 255 : 0;
-      b[i + 2] = k.q * 255;
-    }
-    for (const k of P.clouds) b[at(k)] = Math.max(1, k.v * 255);
+    const P = GLOBE.spec(n), { a, b, rows } = begin(n);
+    while (!rows.next().done);
+    delete making[n];
     const night = (l, c) => rgb(l, c, P.nh);
     return { P, a: tex(144, 72, a), b: tex(144, 72, b), g: P.g.map((c) => rgb(...c)), air: P.air && rgb(...P.air), cc: P.cc ? rgb(...P.cc) : [1, 1, 1], n: [night(0.3, 0.06), night(0.25, 0.06), night(0.19, 0.05)], city: P.night ? rgb(...P.night) : null };
   })());
+  /** Works a slice of what is not made yet; false once all is. */
+  const ahead = () => {
+    const n = GLOBE.names.find((n) => !made[n]);
+    if (n && begin(n).rows.next().done) make(n);
+    return !!n;
+  };
 
   // --- how it stands ---
   let W = 1, H = 1, dpr = 1, dark = false, still = false, places = {}, goal = null, move = { rx: 0, ry: 0 };
   let cur = "", on = true;
   // The planets ride a wheel that turns one way, against the clock (kumo, 2026-12-23): the one there goes over to the
   // left and down, the next comes up at the right, a quarter of it apart. Where it is, how fast, who sits where on it.
-  const wheel = { at: 0, v: 0, to: 0, seats: new Map() };
+  // Under a hand on the dots it goes with it, back too: `hand`, the place on the wheel it is drawn to, the planets
+  // seated in their order from `base`.
+  const wheel = { at: 0, v: 0, to: 0, seats: new Map(), hand: null, base: 0 };
   // The hand's: how far each is turned past its own pace (degrees; loops of the belt), its speed; nod, the
   // planet's lean under a hand, sprung back.
+  // The update's page spins all of it up from where it was, and lets it down after: how much of RUSH is on, which way.
+  const rush = { v: 0, way: 1 };
   const ball = { a: 0, v: 0 }, belt = { a: 0, v: 0 }, nod = { a: 0, v: 0 };
   let held = null; // {what, x, y, t0, t, was, trail, moved}
   const stuck = []; // the faces planets wear, one each: {key, on, dir, up, tex, s, h, j, j2 and their speeds, at}
 
   // --- the tiles round it ---
-  // Saturn's own ring: where each lies along its ellipse, measured once a size.
-  const paths = {};
-  const lay = ({ rx, ry, u }) => (paths[rx] ??= SATURN.map(([d, full], j) => {
-    const R = seed(77 + j * 13 + Math.round(rx)), X = rx * d, Y = ry * d, N = 512, P = new Float32Array(N * 4 + 4);
-    let L = 0, qx = 0, qy = 0;
-    for (let i = 0; i <= N; i++) {
-      const b = (i / N) * TAU, x = Math.cos(b) * X, y = Math.sin(b) * Y;
-      if (i) L += Math.hypot(x - qx, y - qy);
-      P.set([x, y, L, b], i * 4);
-      ((qx = x), (qy = y));
-    }
+  // Saturn's own ring, laid for a tile's size in the planet's: the same however large it is drawn, so the planet
+  // going from page to page lays nothing anew. Its circumference (in its own rx) and bend, for ry 0.41 rx.
+  const ROUND = 4.62577, BEND = [0.19019, 0.04445, 0.01597, 0.00688, 0.00328, 0.00166, 0.00088, 0.00048];
+  let laid = 0, count = 0;
+  const lay = (u) => {
+    const key = Math.round(u * 500);
+    if (key === laid) return;
+    laid = key;
     const T = [];
-    for (let i = 0, n = Math.round(L / (u * 1.14)); i < n; i++) {
-      const w = 0.5 + 0.5 * Math.sin((i / n) * 25.133 + j * 0.9);
-      if (R() <= full + 0.3 * (w - 0.5)) T.push({ i: i / n, q: R(), au: R(), m: 0, c: [] });
-    }
-    return { P, L, T, X, N };
-  }));
-  // Asked of each tile at each frame: found by numbers, no words made for it.
-  const gold = (k) => (k.c[+dark] ??= rgb((dark ? 0.6 : 0.8) + 0.12 * k.au, 0.07 + 0.02 * k.q, 84 - 12 * k.au));
-  // A planet's electrons: its one colour, over the ball a little lighter, or they are lost on it.
-  const hues = {};
-  const hue = (n, over, hot) => ((hues[n] ??= [])[Math.round(hot * 8) * 4 + (over ? 2 : 0) + (dark ? 1 : 0)] ??= (([l, c, h]) => rgb(l + (dark ? 0.02 : -0.02) + (over ? 0.1 : 0) + 0.12 * hot, c, h))(GLOBE.spec(n).e));
+    SATURN.forEach(([d, full], j) => {
+      const R = seed(77 + j * 13);
+      for (let i = 0, n = Math.round((ROUND * d) / (u * 1.14)); i < n; i++) {
+        const w = 0.5 + 0.5 * Math.sin((i / n) * 25.133 + j * 0.9);
+        if (R() <= full + 0.3 * (w - 0.5)) T.push(i / n, R(), R(), j);
+      }
+    });
+    count = T.length / 4;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(T), gl.STATIC_DRAW);
+  };
   // All that goes round it, the innermost first.
   const ringsOf = (n, p) => (n === "saturn" ? [{ rx: p.r, ry: p.r * 0.41, tilt: p.tilt, u: Math.max(5, p.r * 0.056), rows: true }, ...p.rings] : p.rings);
-  const shadow = rgb(0.3, 0.05, 255);
-  // Those behind it and those before it, ten numbers each, written where the last frame's were: in lists made
-  // anew each frame they were 6 MB a second for the page to clear up (measured, 2026-12-23).
-  const back = { at: new Float32Array(10 * 600), n: 0 }, front = { at: new Float32Array(10 * 600), n: 0 };
-  const tile = (to, x, y, ux, uy, r, g, b, al, vx, vy) => {
-    if (to.n + 10 > to.at.length) {
-      const more = new Float32Array(to.at.length * 2);
-      more.set(to.at);
-      to.at = more;
-    }
-    const a = to.at, i = to.n;
-    ((a[i] = x), (a[i + 1] = y), (a[i + 2] = ux), (a[i + 3] = uy), (a[i + 4] = r), (a[i + 5] = g), (a[i + 6] = b), (a[i + 7] = al), (a[i + 8] = vx), (a[i + 9] = vy));
-    to.n = i + 10;
-  };
-  const put = (to, over, x, y, ux, uy, vx, vy, c, al) => {
-    if (over) tile(to, x + vx * 0.2 + ux * 0.1, y + Math.abs(vy) * 0.55 + 0.5, ux, uy, shadow[0], shadow[1], shadow[2], 0.22 * al, vx, vy);
-    tile(to, x, y, ux, uy, c[0], c[1], c[2], al, vx, vy);
-  };
-  // Loops a second they go by themselves.
-  const PACE = 0.051;
-  const tilesOf = (n, p, cx, cy, wall, sweep, speed) => {
-    back.n = front.n = 0;
+  // Loops a second they go by themselves; of what the update's page adds: degrees a second of the planet, loops of these.
+  const PACE = 0.051, RUSH = [34, 0.055];
+  const frac = (v) => v - Math.floor(v), rows = new Float32Array(15);
+  /** Those behind it (pass 0), or before it: their shade on it (1), themselves (2). */
+  const tiles = (n, p, cx, cy, wall, speed, front) => {
+    const e = GLOBE.spec(n).e, sweep = move.sweep ? (wall * 1.9) % TAU : -1;
     for (const g of ringsOf(n, p)) {
-      const { rx, u, tilt } = g, ct = Math.cos(tilt), st = Math.sin(tilt);
-      // The light going round (the update's page).
-      const lit = (b) => (sweep ? Math.max(0, 1 - (TAU - ((((b - wall * 1.9) % TAU) + TAU) % TAU)) / 2.2) : 0);
+      const Q = g.rows ? R : B;
+      gl.useProgram(Q.P);
+      gl.uniform2f(Q.u("view"), W, H);
+      gl.uniform1f(Q.u("dpr"), dpr);
+      gl.uniform3f(Q.u("at"), cx, cy, p.r);
+      gl.uniform2f(Q.u("tilt"), Math.cos(g.tilt), Math.sin(g.tilt));
+      gl.uniform1f(Q.u("u"), g.u);
+      gl.uniform1f(Q.u("dark"), +dark);
+      gl.uniform1f(Q.u("sweep"), sweep);
+      let all;
       if (g.rows) {
-        for (const { P, L, T, X, N } of lay(g)) {
-          // Spun fast, a tile is drawn out along its way.
-          const turn = (wall * 0.0165 * rx) / X + belt.a, long = 1 + Math.min(1.6, (Math.abs(speed) * L * 0.012) / u);
-          for (const k of T) {
-            const s = ((((k.i + turn) % 1) + 1) % 1) * L;
-            let m = k.m;
-            if (Math.abs(P[m * 4 + 2] - s) > L * 0.05) m = Math.min(N - 1, Math.floor((s / L) * N));
-            while (m < N - 1 && P[m * 4 + 6] < s) m++;
-            while (m > 0 && P[m * 4 + 2] > s) m--;
-            k.m = m;
-            const i = m * 4, f = (s - P[i + 2]) / (P[i + 6] - P[i + 2] || 1), dx = P[i + 4] - P[i], dy = P[i + 5] - P[i + 1];
-            const x = P[i] + dx * f, y = P[i + 1] + dy * f, b = P[i + 3] + (P[i + 7] - P[i + 3]) * f, a = Math.atan2(dy, dx) + tilt, near = Math.sin(b), hot = lit(b);
-            const X_ = x * ct - y * st, Y_ = x * st + y * ct, over = near > 0 && X_ * X_ + Y_ * Y_ < p.r * p.r, e = (u / 2) * (0.8 + 0.2 * near) * (1 + 0.1 * hot), c = Math.cos(a) * e, d = Math.sin(a) * e;
-            put(near > 0 ? front : back, over, cx + X_, cy + Y_, c * long, d * long, -d, c, gold(k), Math.min(1, ((0.6 + 0.3 * k.q) * (near > 0 ? 1 : 0.7) + hot * 0.4) / Math.sqrt(long)));
-          }
-        }
-        continue;
+        lay(Math.max(0.056, 5 / (goal?.[n] ?? p).r));
+        // Spun fast, a tile is drawn out along its way.
+        SATURN.forEach(([d], j) => rows.set([d, frac((wall * 0.0165) / d + belt.a), 1 + Math.min(1.6, (Math.abs(speed) * ROUND * p.r * d * 0.012) / g.u)], j * 3));
+        gl.bindVertexArray(va);
+        gl.uniform3fv(Q.u("row"), rows);
+        gl.uniform4fv(Q.u("bend"), BEND);
+        all = count;
+      } else {
+        // The tail: longer the faster.
+        const step = (g.u * 1.07) / g.rx, tail = Math.min(g.n < 3 ? 12 : 8, Math.floor(((TAU / g.n) * 0.74) / step)), pace = PACE + speed + rush.v * RUSH[1];
+        gl.bindVertexArray(none);
+        gl.uniform3f(Q.u("hue"), e[0], e[1], e[2]);
+        gl.uniform4f(Q.u("shell"), g.n, g.rx, g.open, frac((wall * PACE + belt.a) * g.spin));
+        gl.uniform3f(Q.u("tail"), tail, step, Math.max(-1, Math.min(1, pace / 0.03)) * (1 + Math.min(1, Math.abs(speed) * 0.5 + rush.v * 0.3)));
+        all = g.n * (tail + 1);
       }
-      // A shell: a circle leant to us (`open`: the sine of how far), the tiles on it facing out from the
-      // planet as its own do. The tail lies where an electron has been: the other way as it is spun back,
-      // longer the faster.
-      const { n: count, open, spin } = g, deep = Math.sqrt(1 - open * open), step = (u * 1.07) / rx, tail = Math.min(count < 3 ? 12 : 8, Math.floor(((TAU / count) * 0.74) / step));
-      const turn = (wall * PACE + belt.a) * spin, pace = PACE + speed, trail = Math.max(-1, Math.min(1, pace / 0.03)) * (1 + Math.min(1, Math.abs(speed) * 0.5));
-      for (let i = 0; i < count; i++) {
-        const a0 = ((((i / count + turn) % 1) + 1) % 1) * TAU;
-        for (let j = 0; j <= tail; j++) {
-          const w = j / (tail + 1), a = a0 - (j ? (j * step + step * 0.2) * trail : 0), ca = Math.cos(a), sa = Math.sin(a), near = sa * deep, sg = near > 0 ? 1 : -1;
-          const X = ca * rx, Y = sa * open * rx, hot = lit(a), size = (u / 2) * (count < 3 ? 1.25 : 1) * (0.98 + 0.16 * near) * (j ? 0.8 * (1 - w) ** 0.85 + 0.06 : 1) * (1 + 0.2 * hot);
-          // The way it faces (out, and a little to us), the way it goes, and across.
-          let nx = sg * 0.9 * ca, ny = sg * 0.9 * sa * open, nz = sg * 0.9 * near + 0.42;
-          const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
-          ((nx /= nl), (ny /= nl), (nz /= nl));
-          const k = -sa * nx + ca * open * ny + ca * deep * nz;
-          let ux = -sa - k * nx, uy = ca * open - k * ny, uz = ca * deep - k * nz;
-          const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
-          ((ux /= ul), (uy /= ul), (uz /= ul));
-          const vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, x = X * ct - Y * st, y = X * st + Y * ct, over = near > 0 && x * x + y * y < p.r * p.r;
-          put(near > 0 ? front : back, over, cx + x, cy + y, (ux * ct - uy * st) * size, (ux * st + uy * ct) * size, (vx * ct - vy * st) * size, (vx * st + vy * ct) * size, hue(n, over, hot), (near > 0 ? 1 : 0.72) * (j ? 0.95 * (1 - w) ** 1.2 : 1));
-        }
+      for (const pass of front ? [1, 2] : [0]) {
+        gl.uniform1i(Q.u("pass"), pass);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, all);
       }
     }
-  };
-  const tiles = ({ at, n }) => {
-    if (!n) return;
-    gl.useProgram(B.P);
-    gl.bindVertexArray(va);
-    gl.uniform2f(B.u("view"), W, H);
-    gl.uniform1f(B.u("dpr"), dpr);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, at, gl.DYNAMIC_DRAW, 0, n);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n / 10);
   };
 
   // --- the sphere ---
@@ -430,8 +434,11 @@ export function planet(canvas, say = () => {}) {
       q.rings.forEach((g, i) => go(p.rings[i], g));
       if (left < 0.05) ((places = goal), (goal = null));
     }
-    if (still) ((wheel.at = wheel.to), (wheel.v = 0));
-    if (wheel.at !== wheel.to) {
+    if (still) ((wheel.at = wheel.hand === null ? wheel.to : Math.round(wheel.hand)), (wheel.v = 0));
+    else if (wheel.hand !== null) {
+      const go = (wheel.hand - wheel.at) * (1 - Math.exp(-dt / 0.045));
+      ((wheel.at += go), dt && (wheel.v = go / dt));
+    } else if (wheel.at !== wheel.to) {
       ((wheel.v += (30 * (wheel.to - wheel.at) - 10.5 * wheel.v) * dt), (wheel.at += wheel.v * dt));
       if (Math.abs(wheel.to - wheel.at) + Math.abs(wheel.v) < 0.001) ((wheel.at = wheel.to), (wheel.v = 0));
     }
@@ -447,8 +454,15 @@ export function planet(canvas, say = () => {}) {
       s.v *= Math.exp(-f * dt);
       s.v = Math.abs(s.v) < k * dt ? 0 : s.v - Math.sign(s.v) * k * dt;
     }
+    const way = Math.sign(GLOBE.spec(cur).spin);
+    rush.v += ((move.sweep && !still ? 1 : 0) - rush.v) * (1 - Math.exp(-dt / 0.7));
+    rush.way += (way - rush.way) * (1 - Math.exp(-dt / 0.4));
+    if (rush.v < 0.002 && !move.sweep) rush.v = 0;
+    if (held?.what !== "ball") ball.a += rush.v * rush.way * RUSH[0] * dt;
+    if (held?.what !== "belt") belt.a += rush.v * RUSH[1] * dt;
     ball.a %= 360;
-    belt.a %= 1;
+    // The shells go at paces of two decimals: after a hundred loops each is where it was, after one it is not.
+    belt.a %= 100;
     if (!(held?.what === "ball")) ((nod.v += (-70 * nod.a - 6.5 * nod.v) * dt), (nod.a += nod.v * dt));
     // A face is soft: it spreads past its size and back, its nose lags behind a turn and wobbles after;
     // once on, the planet is off with it.
@@ -463,19 +477,28 @@ export function planet(canvas, say = () => {}) {
     }
   };
   const soft = () => stuck.some((k) => Math.abs(k.sv) + Math.abs(k.hv) + Math.abs(k.jv) + Math.abs(k.j2v) > 0.02);
-  /** Whether it moves as a hand would see: then every frame, else 30 a second. */
-  const lively = () => !!held || !!goal || wheel.at !== wheel.to || Math.abs(ball.v) > 6 || Math.abs(belt.v) > 0.01 || Math.abs(nod.a) + Math.abs(nod.v) > 0.004 || soft();
+  /** Whether it moves as a hand would see: then every frame, else 60 a second at the most. */
+  const lively = () => !!held || !!goal || wheel.hand !== null || wheel.at !== wheel.to || rush.v > 0 || Math.abs(ball.v) > 6 || Math.abs(belt.v) > 0.01 || Math.abs(nod.a) + Math.abs(nod.v) > 0.004 || soft();
 
   const show = (n, p, dx, dy, wall, dt) => {
     const cx = p.cx + dx, cy = p.cy + dy;
-    tilesOf(n, p, cx, cy, wall, move.sweep, held?.what === "belt" ? 0 : belt.v);
-    tiles(back);
+    const speed = held?.what === "belt" ? 0 : belt.v;
+    tiles(n, p, cx, cy, wall, speed, false);
     sphere(n, p, cx, cy, wall, held?.what === "ball" ? 0 : ball.v * dt);
     faces(n, p, cx, cy, wall);
-    tiles(front);
+    tiles(n, p, cx, cy, wall, speed, true);
+  };
+  /** Under a hand: the planets on either side of where the wheel is have their seats. */
+  const seat = (wall) => {
+    for (const s of [Math.floor(wheel.at), Math.ceil(wheel.at)]) {
+      const n = GLOBE.names[s - wheel.base];
+      if (!n || wheel.seats.has(s)) continue;
+      wheel.seats.set(s, n);
+      begun[n] = wall + ball.a / GLOBE.spec(n).spin;
+    }
   };
   return {
-    make,
+    ahead,
     /** One frame: `now` in ms, `wall` in seconds (the clock on the wall, so the next page goes on where this one was). */
     frame(now, wall) {
       if (!cur || !places[cur]) return;
@@ -485,9 +508,10 @@ export function planet(canvas, say = () => {}) {
       for (let i = 0, n = Math.max(1, Math.ceil(dt / 0.009)); i < n; i++) live(dt / n, now);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      if (wheel.hand !== null) seat(wallNow);
       for (const [seat, n] of wheel.seats) {
         const turn = (wheel.at - seat) * (Math.PI / 2);
-        if (seat !== wheel.to && Math.abs(turn) > 1.56) seat < wheel.at && wheel.seats.delete(seat);
+        if ((seat !== wheel.to || wheel.hand !== null) && Math.abs(turn) > 1.56) (seat < wheel.at || wheel.hand !== null) && wheel.seats.delete(seat);
         else if (places[n]) show(n, places[n], -move.rx * Math.sin(turn), move.ry * (1 - Math.cos(turn)), wallNow, dt);
       }
     },
@@ -496,7 +520,7 @@ export function planet(canvas, say = () => {}) {
     tell(m) {
       // Another page has it: at once as it is told, nothing gone over to.
       if (m.anew) {
-        ((goal = null), (places = {}), (held = null), wheel.seats.clear(), wheel.seats.set((wheel.at = wheel.to), m.name), (wheel.v = 0), (nod.a = nod.v = 0));
+        ((goal = null), (places = {}), (held = null), (wheel.hand = null), wheel.seats.clear(), wheel.seats.set((wheel.at = wheel.to), m.name), (wheel.v = 0), (nod.a = nod.v = 0));
         for (const k of [...stuck]) hand.peel(k);
       }
       if (m.places) m = { ...m, places: structuredClone(m.places) };
@@ -513,6 +537,20 @@ export function planet(canvas, say = () => {}) {
       if (m.dark !== undefined) dark = m.dark;
       if (m.still !== undefined) still = m.still;
       if (m.on !== undefined) on = m.on;
+      // The dots under a hand: {at} how far along the eight it is (1.4: Venus going, Earth coming); let go, {to} the
+      // one it stops at, {v} how many a second it was going by.
+      if (m.scrub) {
+        if (wheel.hand === null) ((wheel.base = wheel.to - GLOBE.names.indexOf(cur)), (held = null));
+        wheel.hand = wheel.base + m.scrub.at;
+      }
+      if (m.settle && wheel.hand !== null) {
+        wheel.to = wheel.base + m.settle.to;
+        ((wheel.hand = null), (wheel.v = Math.max(-6, Math.min(6, m.settle.v))));
+        cur = GLOBE.names[m.settle.to];
+        if (wheel.seats.get(wheel.to) !== cur) (wheel.seats.set(wheel.to, cur), (begun[cur] = wallNow + ball.a / GLOBE.spec(cur).spin));
+        if (goal) ((places = goal), (goal = null));
+      }
+      if (m.name) wheel.hand = null;
       if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (cur = m.name), m.anew || wheel.seats.set(++wheel.to, cur), (held = null), (begun[cur] = (m.since ?? 0) + ball.a / GLOBE.spec(cur).spin));
       for (const k of ["grab", "drag", "drop", "stick", "restore", "peel"]) if (m[k]) hand[k](m[k]);
     },
@@ -524,16 +562,25 @@ export function run(canvas, say) {
   const p = planet(canvas, say);
   if (!p) return null;
   canvas.addEventListener("webglcontextlost", () => say({ lost: true }));
-  let raf = 0, at = -1e9;
+  // The clock on the wall by the frames' own time: read as each is drawn, it came a little early or late, and all shook by it.
+  let raf = 0, at = -1e9, off = 0, idle = 0;
+  const wall = (now) => {
+    const d = Date.now() - now - off;
+    off += Math.abs(d) > 250 ? d : d * 0.01;
+    return (now + off) / 1000;
+  };
   const step = (now) => {
     raf = p.on ? requestAnimationFrame(step) : 0;
-    if (!p.lively() && now - at < 30) return;
+    if (!p.lively() && now - at < 15) return;
     at = now;
-    p.frame(now, Date.now() / 1000);
+    p.frame(now, wall(now));
   };
+  // The other planets, a slice at a time once the first is there.
+  const ahead = () => { idle = p.ahead() ? setTimeout(ahead, 24) : -1; };
   return (m) => {
     p.tell(m);
-    if (m.again || (m.name && m.size)) (p.frame(performance.now(), Date.now() / 1000), m.turn && say({ drawn: m.turn }));
+    if (m.again || (m.name && m.size)) (p.frame(performance.now(), wall(performance.now())), m.turn && say({ drawn: m.turn }));
+    if (!idle && m.name) idle = setTimeout(ahead, 1200);
     if (p.on && !raf) raf = requestAnimationFrame(step);
     if (!p.on && raf) ((raf = cancelAnimationFrame(raf) ?? 0));
   };
