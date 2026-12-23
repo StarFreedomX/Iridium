@@ -259,10 +259,14 @@ type Hosted struct {
 	// endUntold: the agent went idle, the end of its turn not yet told (its TurnEnd is the next
 	// event). heldTaken: inputs given meanwhile, which that turn never took: told taken
 	// (NoticeTaken) after its end, as the turn they begin is the next (a channel's message given
-	// then had its call closed by the end before, its answer said nowhere). noteMu: an input told
-	// taken and the events' notices, one at a time, in the order they are made.
+	// then had its call closed by the end before, its answer said nowhere). untaken: inputs given
+	// since the last turn's end that the agent has not said it took (Taken, or the turn it began):
+	// as a turn ends, the next turn's too. The driver's own list (TurnEnd.Queued) is of when the
+	// turn ended, not of when that is heard here: one given in between is on neither. noteMu: an
+	// input told taken and the events' notices, one at a time, in the order they are made.
 	endUntold bool
 	heldTaken []string
+	untaken   []string
 	noteMu    sync.Mutex
 
 	ctxSum   *api.ContextSummary
@@ -904,6 +908,7 @@ func (h *Hosted) ended(e *hold.Exit, boot bool) {
 	h.hadTurn = false
 	var taken []Notice
 	h.takenLocked(func(n Notice) { n.Session = h.id; taken = append(taken, n) })
+	h.untaken = nil
 	if e != nil && !asked && (e.From == "holder" || e.Signal != nil || (e.Code != nil && *e.Code != 0)) {
 		h.errText = describe(e) + errTail(h.dir)
 	}
@@ -944,6 +949,11 @@ func (h *Hosted) takenLocked(note func(Notice)) {
 		note(Notice{Kind: NoticeTaken, Text: id})
 	}
 	h.heldTaken, h.endUntold = nil, false
+}
+
+// tookLocked: the agent says it took input id (untaken); with h.mu held.
+func (h *Hosted) tookLocked(id string) {
+	h.untaken = slices.DeleteFunc(h.untaken, func(x string) bool { return x == id })
 }
 
 func (h *Hosted) stop(ctx context.Context) error {
@@ -1253,6 +1263,12 @@ func (h *Hosted) onEvent(e agent.Event) {
 		h.m.notify(notes...)
 		return
 	case agent.TurnStart:
+		h.tookLocked(e.Input)
+		// At work before its start is told: who hears of it may send at once (a command, which
+		// waits for the turn's end), and its StateChange comes only once all have heard.
+		if h.turn == agent.Idle {
+			h.turn, h.turnSince = agent.Running, time.Now()
+		}
 		h.turnBegunLocked(e.Input, replay) // whose it is (payer.go)
 		h.draftN++
 		h.toolDraft = ""
@@ -1293,6 +1309,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			}
 		})
 	case agent.Taken:
+		h.tookLocked(e.InputID)
 		h.hadTurn = true
 		// A message that runs on its own in the turn: its use is counted to who sent it.
 		if e.Runs {
@@ -1368,8 +1385,15 @@ func (h *Hosted) onEvent(e agent.Event) {
 		// Sent to its agent, which has yet to take them (an interrupt ends the turn with a message
 		// in Claude's queue, which begins the next with no idle between): not this turn's, told
 		// taken again after its end, as the next one's.
-		note(Notice{Kind: NoticeTurnEnd, Text: transcript.WithoutNameLines(e.Reply), Background: e.Background, Waiting: append(h.waitingLocked(), e.Queued...), Failed: failed})
-		h.heldTaken = append(h.heldTaken, e.Queued...)
+		left := h.untaken
+		h.untaken = nil // named once: one its agent dropped is over with the next turn
+		for _, id := range e.Queued {
+			if !slices.Contains(left, id) {
+				left = append(left, id)
+			}
+		}
+		note(Notice{Kind: NoticeTurnEnd, Text: transcript.WithoutNameLines(e.Reply), Background: e.Background, Waiting: append(h.waitingLocked(), left...), Failed: failed})
+		h.heldTaken = left
 		h.takenLocked(note) // given after its last words: the next turn's
 	case agent.TurnFailed:
 		h.logf("turn failed: %s", e.Why)

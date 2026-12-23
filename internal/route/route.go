@@ -49,6 +49,9 @@ type Router struct {
 	begun map[string][]string
 	// old: the calls read from the Store as this process began, their input given by then (by ID).
 	old map[int64]bool
+	// left: calls whose input the last turn's end named as waiting still (Notice.Waiting), till a
+	// turn takes it (by ID).
+	left map[int64]bool
 	// idle: held calls observed in this process (by ID). False while tasks run, true while
 	// waiting for their report. An absent entry is eligible for restart settlement.
 	idle map[int64]bool
@@ -86,7 +89,7 @@ func (r *Router) Reopen() {
 	defer r.mu.Unlock()
 	r.open, r.took, r.pending = map[string][]Call{}, map[string][]string{}, map[string]string{}
 	r.begun, r.old, r.idle, r.now = map[string][]string{}, map[int64]bool{}, map[int64]bool{}, map[string]string{}
-	r.running, r.reports = map[string][]string{}, map[string]reporting{}
+	r.running, r.reports, r.left = map[string][]string{}, map[string]reporting{}, map[int64]bool{}
 	cs, err := r.st.OpenCalls()
 	if err != nil {
 		r.logf("route: the calls: %v", err)
@@ -133,9 +136,15 @@ func (r *Router) Watch(n session.Notice) {
 		// next takes it, so this one's end leaves its call open.
 		cs := r.open[n.Session]
 		for i := range cs {
-			if cs[i].Turn == n.Turn && cs[i].Input != "" && slices.Contains(n.Waiting, cs[i].Input) {
+			waits := cs[i].Input != "" && slices.Contains(n.Waiting, cs[i].Input)
+			if waits && cs[i].Turn == n.Turn {
 				cs[i].Turn = ""
 				r.save(cs[i])
+			}
+			if waits && cs[i].Turn == "" {
+				r.left[cs[i].ID] = true
+			} else {
+				delete(r.left, cs[i].ID)
 			}
 		}
 		r.mu.Unlock()
@@ -228,6 +237,7 @@ func (r *Router) Take(session, turn, input string) {
 	for i := range cs {
 		if cs[i].Input == input && input != "" {
 			cs[i].Turn = turn
+			delete(r.left, cs[i].ID)
 			r.save(cs[i])
 			return
 		}
@@ -290,6 +300,7 @@ func (r *Router) Drop(c Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.open[c.Session] = slices.DeleteFunc(r.open[c.Session], func(x Call) bool { return x.ID == c.ID })
+	delete(r.left, c.ID)
 	if err := r.st.DropCall(c.ID); err != nil {
 		r.logf("route: call %d: %v", c.ID, err)
 	}
@@ -317,10 +328,14 @@ func (r *Router) waits(c Call, waiting []string) bool {
 
 // given: call c's input was given to its agent: a turn took it, or it is from before this
 // process (old), held for its tasks, from before calls had an input, or its input is no longer
-// kept (not waiting either).
+// kept (not waiting either). One the last turn left waiting is not, wherever its input is kept:
+// that of an agent another Iridium runs is kept there.
 func (r *Router) given(c Call) bool {
 	if c.Turn != "" || r.old[c.ID] || c.Held || c.Input == "" {
 		return true
+	}
+	if r.left[c.ID] {
+		return false
 	}
 	_, _, ok := r.st.InputOf(c.Input)
 	return !ok
@@ -552,6 +567,7 @@ func (r *Router) closed(over []Call) {
 		over[i].Open = false
 		delete(r.old, over[i].ID)
 		delete(r.idle, over[i].ID)
+		delete(r.left, over[i].ID)
 		r.save(over[i])
 	}
 }

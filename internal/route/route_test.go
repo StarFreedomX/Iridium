@@ -377,11 +377,18 @@ func TestStale(t *testing.T) {
 
 // Two messages wait in the agent as its turn is interrupted, and one still as the next is
 // interrupted too: each end lets go of what its turn did not take, the turn that begins next
-// takes it, and what that turn took is over with it.
+// takes it, and what that turn took is over with it. The same for an agent another Iridium runs,
+// whose inputs are kept there, not here.
 func TestInterruptedTwice(t *testing.T) {
-	f := newFake()
-	f.inputs["x"], f.inputs["y"] = "sent", "sent"
-	r := New(f)
+	t.Run("here", func(t *testing.T) {
+		f := newFake()
+		f.inputs["x"], f.inputs["y"] = "sent", "sent"
+		interruptedTwice(t, New(f))
+	})
+	t.Run("far", func(t *testing.T) { interruptedTwice(t, New(newFake())) })
+}
+
+func interruptedTwice(t *testing.T, r *Router) {
 	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1"})
 	begin(r, "T1", "i1")
 	add(t, r, Call{Channel: "a", Seq: 2, Input: "x"})

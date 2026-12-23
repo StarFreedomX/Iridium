@@ -267,6 +267,7 @@ func (h *Hosted) writeLine(ctx context.Context, in store.Input, line assemble.In
 	// turn it begins being the next.
 	h.noteMu.Lock()
 	h.mu.Lock()
+	h.untaken = append(h.untaken, in.ID)
 	after := h.endUntold
 	if after {
 		h.heldTaken = append(h.heldTaken, in.ID)
@@ -288,11 +289,12 @@ func (h *Hosted) writeLine(ctx context.Context, in store.Input, line assemble.In
 	h.tellIdle()
 	time.AfterFunc(givenFor, h.tellIdle)
 	if err := h.drv.Send(ctx, agent.Message{ID: in.ID, Text: line, Human: true, Images: images}); err != nil {
+		h.mu.Lock()
+		h.tookLocked(in.ID) // it never will
 		if setAwaiting {
-			h.mu.Lock()
 			h.awaitingTurn = false
-			h.mu.Unlock()
 		}
+		h.mu.Unlock()
 		return err
 	}
 	h.m.given(h.id, in.ID, line)

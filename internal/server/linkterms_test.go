@@ -387,8 +387,9 @@ func TestContinuationReturnsToChannelHost(t *testing.T) {
 		if o, ok := (relayHost{a.s}).OriginOfInput(r.far, input, ""); !ok || o.App != r.b.s.self || o.Login != r.kumo {
 			t.Fatalf("resumed as %+v, want the original caller from B", o)
 		}
+		// Its turn over at both: given, it may not have begun yet, and no turn is seen then either.
 		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if r.seen(false) && a.s.route.Now(r.far) == "" {
+			if c, ok := r.b.s.st.InputCall(r.far, input); ok && c.Turn != "" && !c.Open && r.seen(false) && a.s.route.Now(r.far) == "" {
 				return
 			}
 			if time.Now().After(deadline) {
