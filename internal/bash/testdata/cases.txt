@@ -1535,7 +1535,7 @@ $$ sleep 0.2 & wait $!; echo $?
 0
 [0]
 
-$$ (sleep 0.1; echo late) & echo first; wait; echo last
+$$ (until [ -e go ]; do sleep 0.1; done; echo late) & echo first; touch go; wait; echo last
 --
 first
 late
@@ -1547,11 +1547,9 @@ $$ p=; sleep 5 & p=$!; kill $p; wait $p 2>/dev/null; echo ended
 ended
 [0]
 
-$$ for i in 1 2 3; do (sleep 0.$i; echo $i) & done; wait
+$$ for i in 1 2 3; do (sleep 0.1; touch n$i) & done; wait; echo n?
 --
-1
-2
-3
+n1 n2 n3
 [0]
 
 $$ false & wait $! || echo failed; { exit 3; } & wait $!; echo $?
