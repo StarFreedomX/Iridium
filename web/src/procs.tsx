@@ -26,7 +26,7 @@ import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import type { Agent, ManagedProc, ProcDetectedStart, ProcHost, ProcSample } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
-import { openStage } from "./chat/channel/stagestate";
+import { openStage, webpagesQ } from "./chat/channel/stagestate";
 import { PROC_DRAG, procLink } from "./chat/refs";
 import { Choose, type ChooseOption } from "./choose";
 import { t, useLang } from "./i18n";
@@ -326,18 +326,22 @@ export default function ProcsWindow() {
       return;
     }
     setBusyID(p.id);
+    const id = `wp-${p.id.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
     try {
-      const wp = await api.upsertWebPage({
-        id: `wp-${p.id.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`,
-        channel: currentChannel,
-        title: p.name || p.id,
-        kind: "service",
-        proc_id: p.id,
-        port: p.port,
-      });
-      await qc.invalidateQueries({ queryKey: ["webpages", currentChannel] });
+      // Put up once: again, it would be a new page to everyone who has it open.
+      if (!(await qc.fetchQuery(webpagesQ(currentChannel))).pages.some((x) => x.id === id)) {
+        await api.upsertWebPage({
+          id,
+          channel: currentChannel,
+          title: p.name || p.id,
+          kind: "service",
+          proc_id: p.id,
+          port: p.port,
+        });
+        await qc.invalidateQueries({ queryKey: ["webpages", currentChannel] });
+      }
       closeProcs();
-      openStage(currentChannel, wp.id);
+      openStage(currentChannel, id);
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     } finally {

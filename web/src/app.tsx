@@ -105,6 +105,7 @@ function part<P extends object>(get: () => Promise<ComponentType<P>>) {
   return Object.assign(Part, { load });
 }
 const ChatPage = part(() => import("./chat/chat").then((m) => m.ChatPage));
+const StageLayer = part(() => import("./chat/chat").then((m) => m.StageLayer));
 // A session's record in a window over the page (上下文), whatever page
 // is under it: its code comes with the chat's (chat/recordopen.ts).
 const RecordWindow = part(() => import("./chat/recordwindow").then((m) => m.RecordWindow));
@@ -643,6 +644,9 @@ export function App() {
           }
         </Pane>
       </Suspense>
+      <Suspense fallback={null}>
+        <StageLayer />
+      </Suspense>
       <GameMount />
       <TermMount />
       <ChangelogMount />
@@ -678,14 +682,11 @@ export function App() {
         <PageMenu />
         <div className={cn("flex h-full overflow-hidden", phone && "flex-col pt-[env(safe-area-inset-top)]")} data-still={params.get("still") === "1" || undefined}>
           {!phone && sidebar}
-          {phone ? (
-            main
-          ) : (
-            <div className="relative flex min-w-0 flex-1">
-              {main}
-              <SettingsHost phone={false} theme={theme} setTheme={setThemeKept} />
-            </div>
-          )}
+          {/* One box at both sizes: a phone turned or a window narrowed makes nothing in it anew. */}
+          <div className={phone ? "contents" : "relative flex min-w-0 flex-1"}>
+            {main}
+            {!phone && <SettingsHost phone={false} theme={theme} setTheme={setThemeKept} />}
+          </div>
           {phone && (
             <Sheet
               open={sheetIsOut}

@@ -396,3 +396,4 @@ POST internal/webpages {id?, channel?, guild?, title, kind?, path?, entry?, proc
 PATCH internal/webpages/{id} {title?, path?, entry?, proc_id?, port?, access?, allow_users?} -> WebPage  update a mounted web page's title, target, or visibility scope; Host Bash
 DELETE internal/webpages/{id} - -> {ok}  unmount a web page and revoke its active serve tokens; Host Bash
   Layout & runtime rules: pages run in an isolated sandbox iframe (no Iridium cookies); fill viewport (100% / 100dvh, no outer chrome), single-column below 520px (touch targets >=36px, no horizontal scroll), use relative ./ paths for assets and backend APIs, and read host-injected --ir-* theme variables + data-theme (light|dark) + data-layout (desktop|phone).
+  A page opened stays loaded, out of sight too (for the idleReap setting): it is loaded again only when its entry file changes or it is mounted or re-targeted again. After changing its other files, POST it again.

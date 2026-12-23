@@ -38,6 +38,7 @@ import { CARD_POP } from "./channel/profilecard";
 import { TopRight } from "./channel/top";
 import { RecordBody, useRecord } from "./record";
 import { showRecord } from "./recordopen";
+export { StageLayer } from "./channel/stage";
 import { usePx } from "./size";
 
 /** sheet: on a phone, the sidebar's sheet is out this tall (sheet.tsx): the bottom stack sinks out

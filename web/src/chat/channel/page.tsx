@@ -51,7 +51,7 @@ import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
 import { CUScreenOverlay } from "./cuscreen";
-import { StageOverlay } from "./stage";
+import { StageSeat } from "./stage";
 import { StageHost } from "./stagestate";
 import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
@@ -702,7 +702,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   );
   const padTop = 64; // the bar's 48px, a gap
   // Each draws itself again by what it reads, not with the page at each piece of a message.
-  const overlays = useMemo(() => <><CUScreenOverlay id={id} /><StageOverlay id={id} /></>, [id]);
+  const overlays = useMemo(() => <><CUScreenOverlay id={id} /><StageSeat id={id} /></>, [id]);
   // What the rows call, the latest of it behind functions that stay the same, and the agents and
   // their strips as what they say: a group is drawn again for its own change alone, not for each
   // piece of another's draft (GroupView; a long channel streamed at a few frames a second).

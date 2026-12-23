@@ -209,6 +209,56 @@ export function collapseStageOutside(id: string, latestWebPageAt = 0) {
   });
 }
 
+/** A page's frame, kept with all it holds (its place, what was typed, its connection) from its
+ *  first opening until it has been out of sight as long as 空闲停止 says, as an idle agent is. */
+export interface StageFrame {
+  channel: string;
+  tab: string;
+  /** When it went out of sight (its tab, its panel or its channel left); 0 while in sight. */
+  leftAt: number;
+}
+
+/** In the order opened, and only ever added to or taken from: a frame moved in the document loads
+ *  again. */
+let frames: StageFrame[] = [];
+/** The channel whose page is on screen; "" for none (home, a record). */
+let channelAt = "";
+
+const watch = (cb: () => void) => {
+  subs.add(cb);
+  return () => void subs.delete(cb);
+};
+export const useStageFrames = () => useSyncExternalStore(watch, () => frames);
+export const useStageChannel = () => useSyncExternalStore(watch, () => channelAt);
+
+/** The frame is in sight, till the function returned is called. */
+export function seeFrame(channel: string, tab: string): () => void {
+  const mark = (leftAt: number) => {
+    frames = frames.map((f) => (f.channel === channel && f.tab === tab ? { ...f, leftAt } : f));
+    emit();
+  };
+  if (!frames.some((f) => f.channel === channel && f.tab === tab)) frames = [...frames, { channel, tab, leftAt: 0 }];
+  mark(0);
+  return () => mark(Date.now());
+}
+
+/** Lets go of the frames out of sight since before then. */
+export function dropFrames(before: number) {
+  frames = frames.filter((f) => !f.leftAt || f.leftAt > before);
+  emit();
+}
+
+/** The channel's page is on screen, till the function returned is called. */
+export function seeChannel(id: string): () => void {
+  channelAt = id;
+  emit();
+  return () => {
+    if (channelAt !== id) return;
+    channelAt = "";
+    emit();
+  };
+}
+
 /** Whether any agent session that drove ICU in this channel is currently active (turn or background task). */
 export function useCUAgentRunning(id: string, live?: CULiveState): boolean {
   const list = useList();
@@ -262,6 +312,7 @@ export function reloadStageStateForTest() {
 
 export function resetStageStateForTest() {
   states.clear();
+  frames = [];
   try {
     const keys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
