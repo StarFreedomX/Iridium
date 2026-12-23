@@ -29,8 +29,9 @@ function remember(faceKey: string, src: string) {
 // A face whose picture did not come though the server has one (its version from the state
 // "faces"): a link that dropped, a request turned away as the stream opened again (otae-c,
 // 2026-12-06: the agents' faces stayed their logos till the page was loaded anew). Asked for
-// again as the stream opens again, and a while after each failure (2 s, 10 s, a minute); one
-// under no version of its own (a session Iridium does not host, which may have none) is not.
+// again as the stream opens again or a linked node is back online, and a while after each failure
+// since (2 s, 10 s, a minute); one under no version of its own (a session Iridium does not host,
+// which may have none) is not.
 let again = 0;
 const againSubs = new Set<() => void>();
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -44,11 +45,11 @@ function askAgain() {
   again++;
   againSubs.forEach((f) => f());
 }
-opened.add((node) => {
-  if (node) return;
+const tries = new Map<string, number>();
+opened.add(() => {
+  tries.clear();
   askAgain();
 });
-const tries = new Map<string, number>();
 function failed(src: string) {
   const n = (tries.get(src) ?? 0) + 1;
   tries.set(src, n);
