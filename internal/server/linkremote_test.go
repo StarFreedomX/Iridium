@@ -608,6 +608,13 @@ func checkReadImage(t *testing.T, viewer *live, id string) {
 		if status := viewer.do("web", "GET", path, nil, &got); status != 200 || base64.StdEncoding.EncodeToString([]byte(got)) != testagent.TinyPNG {
 			t.Fatalf("wrong picture from %s: HTTP %d, %d bytes", id, status, len(got))
 		}
+		// Asked for smaller than it is not: the same picture; a size out of bounds is refused.
+		if status := viewer.do("web", "GET", path+"&size=1024", nil, &got); status != 200 || base64.StdEncoding.EncodeToString([]byte(got)) != testagent.TinyPNG {
+			t.Fatalf("within the size asked for, %s: HTTP %d, %d bytes", id, status, len(got))
+		}
+		if status := viewer.do("web", "GET", path+"&size=8", nil, &got); status != 400 {
+			t.Fatalf("size 8, %s: HTTP %d", id, status)
+		}
 		code := viewer.doWith("web", "GET", path, nil, &got, http.Header{"Range": {"bytes=1-3"}})
 		if code != http.StatusPartialContent || got != "PNG" {
 			t.Fatalf("image range %s: HTTP %d, %d bytes", id, code, len(got))

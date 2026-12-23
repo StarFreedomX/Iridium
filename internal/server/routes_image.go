@@ -13,10 +13,15 @@ import (
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
-// image is a picture a tool's result gave the model: GET /v1/internal/sessions/{id}/image?at=&n=. Its
-// ETag is its content's, so a page shown again asks only whether it changed. 425: not in the
-// record yet, to ask again.
+// image is a picture a tool's result gave the model: GET /v1/internal/sessions/{id}/image?at=&n=
+// (size: its longest side at most so many px, 32 to 4096: a screenshot of a whole screen is 17 MB
+// in the page once decoded, drawn there 420 px wide). Its ETag is its content's, so a page shown
+// again asks only whether it changed. 425: not in the record yet, to ask again.
 func (s *Server) image(w http.ResponseWriter, r *http.Request) {
+	side, ok := sizeOf(w, r)
+	if !ok {
+		return
+	}
 	if s.nodeFile(w, r, "image") {
 		return
 	}
@@ -46,9 +51,15 @@ func (s *Server) image(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := sha256.Sum256(data)
+	tag := hex.EncodeToString(sum[:16])
+	if side > 0 {
+		if out, typ, ok := s.files.ThumbOf(data, sum[:], side); ok {
+			data, mime, tag = out, typ, tag+"-"+strconv.Itoa(side)
+		}
+	}
 	h := w.Header()
 	h.Set("Content-Type", mime)
-	h.Set("ETag", `"`+hex.EncodeToString(sum[:16])+`"`)
+	h.Set("ETag", `"`+tag+`"`)
 	h.Set("Cache-Control", "private, no-cache")
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("X-Content-Type-Options", "nosniff")

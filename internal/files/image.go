@@ -223,41 +223,76 @@ func (s *Service) thumbFileInfo(path string, st os.FileInfo, side int) (string, 
 		if err != nil {
 			return thumbResult{}, err
 		}
-		var buf bytes.Buffer
-		ext, typ := ".png", "image/png"
-		if img.Opaque() {
-			ext, typ = ".jpg", "image/jpeg"
-			err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 82})
-		} else {
-			err = png.Encode(&buf, img)
-		}
-		if err != nil {
-			return thumbResult{}, err
-		}
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return thumbResult{}, err
-		}
-		tmp, err := os.CreateTemp(dir, ".thumb-*")
-		if err != nil {
-			return thumbResult{}, err
-		}
-		_, err = tmp.Write(buf.Bytes())
-		if cerr := tmp.Close(); err == nil {
-			err = cerr
-		}
-		if err == nil {
-			err = os.Rename(tmp.Name(), base+ext)
-		}
-		if err != nil {
-			os.Remove(tmp.Name())
-			return thumbResult{}, err
-		}
-		return thumbResult{base + ext, typ}, nil
+		return writeThumb(dir, base, img)
 	})
 	if err != nil {
 		return "", "", err
 	}
 	return res.path, res.typ, nil
+}
+
+// writeThumb keeps the scaled picture img at base in dir, a JPEG or, one seen through, a PNG.
+func writeThumb(dir, base string, img *image.RGBA) (thumbResult, error) {
+	var buf bytes.Buffer
+	var err error
+	ext, typ := ".png", "image/png"
+	if img.Opaque() {
+		ext, typ = ".jpg", "image/jpeg"
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 82})
+	} else {
+		err = png.Encode(&buf, img)
+	}
+	if err != nil {
+		return thumbResult{}, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return thumbResult{}, err
+	}
+	tmp, err := os.CreateTemp(dir, ".thumb-*")
+	if err != nil {
+		return thumbResult{}, err
+	}
+	_, err = tmp.Write(buf.Bytes())
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), base+ext)
+	}
+	if err != nil {
+		os.Remove(tmp.Name())
+		return thumbResult{}, err
+	}
+	return thumbResult{base + ext, typ}, nil
+}
+
+// ThumbOf is the picture data with its longest side at most side, and its type: made once, kept by
+// what it is (sum, its SHA-256) and side. ok false: nothing to make (it is within the side already,
+// or it cannot be read as a picture), data is to be served as it is.
+func (s *Service) ThumbOf(data, sum []byte, side int) (out []byte, typ string, ok bool) {
+	cfg, format, isImage := checkedImage(bytes.NewReader(data))
+	dir := s.thumbsDir()
+	if !isImage || max(cfg.Width, cfg.Height) <= side || dir == "" {
+		return nil, "", false
+	}
+	base := filepath.Join(dir, fmt.Sprintf("%x-%d", sum[:16], side))
+	res, err := s.thumbFlight.Do(base, func() (thumbResult, error) {
+		if out, typ, ok := cachedThumbAt(base); ok {
+			return thumbResult{out, typ}, nil
+		}
+		img, err := scaled(bytes.NewReader(data), format, side)
+		if err != nil {
+			return thumbResult{}, err
+		}
+		return writeThumb(dir, base, img)
+	})
+	if err != nil {
+		return nil, "", false
+	}
+	if out, err = os.ReadFile(res.path); err != nil {
+		return nil, "", false
+	}
+	return out, res.typ, true
 }
 
 // Check dimensions before allocating storage for file bytes or decoded pixels.
