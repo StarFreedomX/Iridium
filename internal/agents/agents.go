@@ -105,7 +105,7 @@ var all = []Info{
 		Caps: agent.Caps{
 			MidTurnInput: true,
 			Modes:        []string{"manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"},
-			DefaultMode:  "auto", ModeSwitch: "now", ContextBreakdown: true, Quota: true,
+			DefaultMode:  "auto", ModeSwitch: "now", ContextBreakdown: true, Quota: true, Totals: true,
 			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 			Effort:  true, Ultracode: true, Applied: true, StopTask: true,
 		},

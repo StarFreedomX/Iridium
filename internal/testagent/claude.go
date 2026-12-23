@@ -113,6 +113,7 @@ func Main() (code int, ok bool) {
 //     join it, each answered "ok: <text>" in the same turn. LONGWAIT is WAIT for five seconds.
 //     HOLD is WAIT until the first message joins it (ten seconds at most), however slow the
 //     machine. BUSY is WAIT till interrupted (a minute at most): what joins it does not end it.
+//     One with SPENDING in it costs $0.50 as it begins, told in the totals (get_usage) at once.
 //     "<file> UNTIL" is WAIT till that file is there (a minute at most): the test ends the turn
 //     once it has seen what it looks for, not after a time guessed long enough. One that comes
 //     meanwhile ending in LATER waits in the agent instead, as Claude's queue does while a call
@@ -277,6 +278,10 @@ func Claude(markDone func(channel, reply string)) int {
 			say(map[string]any{"type": "command_lifecycle", "command_uuid": f["uuid"], "state": "started"})
 		}
 		say(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": resolved()})
+		if f != nil && strings.Contains(textOf(f), "SPENDING") {
+			cost += 0.5
+			os.WriteFile(filepath.Join(dir, session+".cost"), []byte(fmt.Sprint(cost)), 0o600)
+		}
 		if f != nil {
 			note(map[string]any{"type": "user", "uuid": f["uuid"], "timestamp": stamp(), "message": map[string]any{"role": "user", "content": textOf(f)}})
 		}

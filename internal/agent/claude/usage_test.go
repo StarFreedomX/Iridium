@@ -223,7 +223,8 @@ func TestQuotaAge(t *testing.T) {
 }
 
 // A resumed process may be taken up in its first turn. Its log starts with
-// the previous process's spend, and subsequent quota reads include work in flight.
+// the previous process's spend, and subsequent quota reads include work in flight: told as parts
+// of the turn, its result telling the rest.
 func TestFirstTurnAcrossRestart(t *testing.T) {
 	for _, initial := range []bool{true, false} {
 		h := &harness{t: t}
@@ -236,18 +237,20 @@ func TestFirstTurnAcrossRestart(t *testing.T) {
 		d.Feed([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"new-2","response":{"session":{"model_usage":{"opus":{"inputTokens":125,"costUSD":1.25}}}}}}`), false)
 		d.Feed([]byte(`{"type":"result","usage":{"input_tokens":50},"modelUsage":{"opus":{"inputTokens":150,"costUSD":1.5},"haiku":{"outputTokens":5,"costUSD":0.01}}}`), false)
 		turns := find[agent.TurnUsage](h)
-		if len(turns) != 1 || turns[0].Total == nil {
-			t.Fatalf("turns: %+v", turns)
-		}
-		u := turns[0]
 		if !initial {
-			if u.Before != nil || u.Tokens.Input != 50 {
-				t.Errorf("no initial reading: %+v", u)
+			if len(turns) != 1 || turns[0].Before != nil || turns[0].Tokens.Input != 50 {
+				t.Errorf("no initial reading: %+v", turns)
 			}
 			continue
 		}
-		delta := u.Total.Since(u.Before)
-		if delta["opus"].Input != 50 || delta["opus"].CostUSD != 0.5 || delta["haiku"].Output != 5 || delta["haiku"].CostUSD != 0.01 {
+		if len(turns) != 2 || !turns[0].Part || turns[1].Part {
+			t.Fatalf("turns: %+v", turns)
+		}
+		if part := turns[0].Total.Since(turns[0].Before); len(part) != 1 || part["opus"].Input != 25 || part["opus"].CostUSD != 0.25 {
+			t.Errorf("the part: %+v", part)
+		}
+		delta := turns[1].Total.Since(turns[1].Before)
+		if delta["opus"].Input != 25 || delta["opus"].CostUSD != 0.25 || delta["haiku"].Output != 5 || delta["haiku"].CostUSD != 0.01 {
 			t.Errorf("first turn: %+v", delta)
 		}
 	}

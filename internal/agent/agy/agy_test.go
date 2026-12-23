@@ -1527,6 +1527,24 @@ func TestCancelledTurnAndDetachFlushTurnUsage(t *testing.T) {
 		t.Fatalf("detach turn usage: %+v", usages)
 	}
 
+	// The turn's running totals told as they grow, each time what is new; its answer has the rest.
+	r = newRig(t)
+	r.open("")
+	send(t, r.d, "in-parts", "long")
+	p2 := r.next("session/prompt")
+	r.take()
+	for _, in := range []int{100, 250, 250} {
+		r.feed(upd(fmt.Sprintf(`{"sessionUpdate":"usage_update","used":9000,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":%d,"outputTokens":10}}}}`, in)))
+	}
+	r.answer(p2, `{"stopReason":"end_turn","usage":{"inputTokens":300,"outputTokens":12}}`)
+	var parts []string
+	for _, u := range find[agent.TurnUsage](r.take()) {
+		parts = append(parts, fmt.Sprintf("%d/%d %v", u.Tokens.Input, u.Tokens.Output, u.Part))
+	}
+	if got := strings.Join(parts, ", "); got != "100/10 true, 150/0 true, 50/2 false" {
+		t.Fatalf("parts: %s", got)
+	}
+
 	// 3. OpenCode guard: inputTokens that already includes cachedReadTokens is de-duplicated.
 	tok := normalizeTokens(&turnUsage{Input: 1000, Output: 200, CacheRead: 700, Total: 1200}, true)
 	if tok.Input != 300 || tok.Output != 200 || tok.CacheRead != 700 {

@@ -831,6 +831,7 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	h.mu.Lock()
 	proc, ends := h.proc, h.turnEnds
 	h.mu.Unlock()
+	h.logf("interrupt asked (process %d)", proc)
 	if err := h.drv.Interrupt(ctx); err != nil && ctx.Err() == nil {
 		return err
 	}
