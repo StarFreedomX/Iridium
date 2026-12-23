@@ -87,6 +87,7 @@ func TestPythonAgentLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, py, agentFile, "run", cfgFile)
+	cmd.Env = append(os.Environ(), "HOME="+dir, "XDG_DATA_HOME=") // it keeps a folder there
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

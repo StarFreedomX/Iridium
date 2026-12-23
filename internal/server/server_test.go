@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -40,7 +41,31 @@ func TestMain(m *testing.M) {
 	if code, ok := testagent.Main(); ok {
 		os.Exit(code)
 	}
-	os.Exit(m.Run())
+	removed := ownHome()
+	code := m.Run()
+	removed()
+	os.Exit(code)
+}
+
+// ownHome gives the tests a home folder of their own: the shells they start read no settings of
+// whoever runs them, and a folder made in it is not made in theirs. This binary started by a test
+// keeps the home it is given (ownHomeMark). removed: takes it away again.
+func ownHome() (removed func()) {
+	const ownHomeMark = "SERVER_TEST_HOME"
+	if runtime.GOOS == "windows" || os.Getenv(ownHomeMark) != "" {
+		return func() {}
+	}
+	dir, err := os.MkdirTemp("", "irhome")
+	if err == nil {
+		// With none, zsh asks what it should have in it before anything else.
+		err = os.WriteFile(filepath.Join(dir, ".zshrc"), nil, 0o600)
+	}
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv(ownHomeMark, "1")
+	os.Setenv("HOME", dir)
+	return func() { os.RemoveAll(dir) }
 }
 
 func setup(t *testing.T) (*Server, config.Config, string) {

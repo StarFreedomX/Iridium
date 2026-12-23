@@ -14,8 +14,10 @@ import (
 // entry each, joined (one shown in the window, not joined, too); started again, each is left as
 // the settings have it then (renamed, left); written into a service again, only --no-server is.
 func TestLegacyJoinsImported(t *testing.T) {
-	cfg := filepath.Join(t.TempDir(), "app.json")
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "app.json")
 	t.Setenv("IR_APP_CONFIG", cfg)
+	t.Setenv("IRIDIUM_CONFIG", filepath.Join(dir, "config.json"))
 	// b.example in the window's list, not joined.
 	if err := os.WriteFile(cfg, []byte(`{"servers":[{"url":"https://b.example","off":true,"loggedIn":true}]}`), 0o600); err != nil {
 		t.Fatal(err)

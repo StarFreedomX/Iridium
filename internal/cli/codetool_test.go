@@ -77,6 +77,7 @@ func TestICUToolImageAndNoImage(t *testing.T) {
 
 // MCP server forwards session credentials cleanly for remote read and icu calls, and rejects local read paths.
 func TestMCPAtComputer(t *testing.T) {
+	loginHome(t)
 	toolWorkspace(t)
 	const credential = "irs_test"
 	raw := testPNGBytes(t)

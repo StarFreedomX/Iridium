@@ -116,6 +116,7 @@ func TestChatServer(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("IRIDIUM_SOCKET", filepath.Join(tmp, "none.sock"))
 	t.Setenv("XDG_STATE_HOME", filepath.Join(tmp, "state"))
+	t.Setenv("IRIDIUM_CONFIG", filepath.Join(tmp, "config.json"))
 	was := loginPoll
 	loginPoll = 10 * time.Millisecond
 	t.Cleanup(func() { loginPoll = was })
