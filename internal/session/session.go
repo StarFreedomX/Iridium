@@ -327,27 +327,35 @@ func (m *Manager) Load() {
 		return
 	}
 	dirs, _ := os.ReadDir(m.holdRoot())
-	names := make(chan string)
+	readAtOnce(dirs, func(d fs.DirEntry) {
+		if !d.Type().IsRegular() {
+			m.load(d.Name())
+		}
+	})
+}
+
+// readAt is how many sessions a start reads at once: each has small files of its own, and from a
+// disk whose cache no longer holds them they were 31 s of a start of 40 read one session after
+// another (486 sessions, 2026-12-24).
+const readAt = 16
+
+// readAtOnce calls f with each of xs, readAt of them at once, and returns once all are done.
+func readAtOnce[T any](xs []T, f func(T)) {
+	next := make(chan T)
 	var wg sync.WaitGroup
-	for range min(loadAt, len(dirs)) {
+	for range min(readAt, len(xs)) {
 		wg.Go(func() {
-			for name := range names {
-				m.load(name)
+			for x := range next {
+				f(x)
 			}
 		})
 	}
-	for _, d := range dirs {
-		if !d.Type().IsRegular() {
-			names <- d.Name()
-		}
+	for _, x := range xs {
+		next <- x
 	}
-	close(names)
+	close(next)
 	wg.Wait()
 }
-
-// loadAt is how many sessions Load reads at once: each has small files of its own on the disk, and
-// one session after another they were 13 s of a start of 22 (445 sessions, 2026-12-22).
-const loadAt = 16
 
 // load makes known the session whose directory in holdRoot is name; one with no meta is none (a
 // shell's, a probe's).
@@ -382,15 +390,13 @@ func (m *Manager) Start() error {
 	m.leftProbes()
 	m.Load()
 	vis := m.visibility()
-	hs := m.all()
-	slices.SortFunc(hs, func(a, b *Hosted) int { return strings.Compare(a.id, b.id) })
 	m.holdList() // built once, after them all
-	for _, h := range hs {
+	readAtOnce(m.all(), func(h *Hosted) {
 		h.adoptShown(vis)
 		if err := h.adopt(); err != nil {
 			m.o.Logf("session %s: %v", h.id, err)
 		}
-	}
+	})
 	m.releaseList()
 	m.PublishGuilds()
 	if m.addWG(3) {
