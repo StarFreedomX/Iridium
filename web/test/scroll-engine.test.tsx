@@ -337,4 +337,96 @@ describe("a chat at its end", () => {
     grew(60);
     expect(c.el.scrollTop).toBe(c.max());
   });
+
+  // What is seen goes to its place by animations of the browser's (docs/动画.md "走到位"): each is
+  // kept here as it was made, on a clock of its own, and read as the browser would draw it.
+  describe("on the way to its place", () => {
+    type Play = { el: Element; frames: { offset: number; transform: string }[]; ms: number; startTime: number | null; over: boolean; end?: () => void };
+    let plays: Play[] = [];
+    const px = (t: string) => (t === "none" ? 0 : parseFloat(t.slice("translateY(".length)));
+    /** How far off its place el is drawn now. */
+    const off = (el: Element) => {
+      const a = plays.findLast((a) => a.el === el && !a.over);
+      if (!a) return 0;
+      const at = a.startTime === null ? 0 : Math.min(1, (performance.now() - a.startTime) / a.ms), j = Math.max(1, a.frames.findIndex((f) => f.offset >= at));
+      const [f, g] = [a.frames[j - 1]!, a.frames[j]!];
+      return px(f.transform) + ((px(g.transform) - px(f.transform)) * (at - f.offset)) / (g.offset - f.offset || 1);
+    };
+    const proto = HTMLElement.prototype, rect = proto.getBoundingClientRect;
+    beforeEach(() => {
+      plays = [];
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      vi.stubGlobal("DOMMatrixReadOnly", class { m42 = 0; });
+      proto.getBoundingClientRect = function () { return (this.matches("[data-box]") ? { top: 500, bottom: 540, width: 300, height: 40 } : this.getAttribute("role") === "log" ? { top: 0, bottom: PANE, width: 300, height: PANE } : { top: 0, bottom: 0, width: 0, height: 0 }) as DOMRect; };
+      proto.animate = function (frames: Keyframe[], o: KeyframeAnimationOptions) {
+        const a: Play = { el: this, frames: frames as Play["frames"], ms: o.duration as number, startTime: null, over: false };
+        plays.push(a);
+        return Object.assign(a, { cancel: () => void (a.over = true), addEventListener: (_: string, f: () => void) => void (a.end = f) }) as unknown as Animation;
+      };
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      proto.getBoundingClientRect = rect;
+      delete (proto as { animate?: unknown }).animate;
+    });
+
+    /** The chat at its end, its row followed on the screen: seen() is where it is, from where it stood. */
+    const watched = () => {
+      const c = open(<Row><p>one</p></Row>), from = c.el.scrollTop, row = c.el.querySelector("[data-box]")!;
+      const seen = () => off(row) - (c.el.scrollTop - from);
+      /** Drawn on, a frame each 16 ms, till nothing is on its way: where it was seen in each. */
+      const drawn = (frames = 1_000) => {
+        const at = [seen()];
+        for (let i = 0; i < frames && plays.some((a) => !a.over); i++) {
+          for (const a of plays) a.startTime ??= performance.now();
+          vi.advanceTimersByTime(16);
+          for (const a of plays) if (!a.over && performance.now() - a.startTime! >= a.ms) act(() => a.end?.());
+          at.push(seen());
+        }
+        return at;
+      };
+      return { ...c, row, seen, drawn };
+    };
+    const onlyUp = (at: number[]) => expect(at).toEqual([...at].sort((a, b) => b - a));
+
+    test("lines written: up from where it stood, one come midway joining with no jump", () => {
+      const c = watched();
+      c.draw(<Row><p>one, and</p></Row>, 2);
+      grew(23);
+      expect([c.el.scrollTop, c.seen()]).toEqual([c.max(), 0]);
+      const at = c.drawn(5), was = c.seen();
+      expect(was).toBeLessThan(0);
+      grew(23);
+      expect(c.el.scrollTop).toBe(c.max());
+      expect(c.seen()).toBeCloseTo(was, 0);
+      at.push(...c.drawn());
+      onlyUp(at);
+      expect(at.at(-1)).toBe(-46);
+    });
+
+    test("shorter midway: it goes less far, never back down", () => {
+      const c = watched();
+      c.draw(<Row><p>one, and</p></Row>, 2);
+      grew(60);
+      const at = c.drawn(2), was = c.seen();
+      grew(-20);
+      expect(c.seen()).toBeCloseTo(was, 0);
+      at.push(...c.drawn().slice(1));
+      onlyUp(at);
+      expect(at.at(-1)).toBe(-40);
+    });
+
+    test("a message sent: up from where it stood, the composer a line again on the way joining with no jump", () => {
+      const c = watched();
+      high += 100;
+      act(() => toEnd(c.el));
+      expect([c.el.scrollTop, c.seen()]).toEqual([c.max(), 0]);
+      const at = c.drawn(3), was = c.seen();
+      grew(-60);
+      expect(c.seen()).toBeCloseTo(was, 0);
+      at.push(...c.drawn().slice(1));
+      onlyUp(at);
+      expect(at.at(-1)).toBe(-40);
+    });
+  });
 });
