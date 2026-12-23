@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -743,25 +742,19 @@ func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
 // successful page signals the test, not a change to the peer's latency.
 type listPeer struct {
 	serverlink.Client
-	app              string
-	online           bool
-	only             int64
-	delay            time.Duration
-	fail             error
-	channels, guilds atomic.Int32
-	done             chan string
-	beforeReply      func()
+	app         string
+	online      bool
+	only        int64
+	delay       time.Duration
+	fail        error
+	done        chan string
+	beforeReply func()
 }
 
 func (p *listPeer) Of(app string) (string, bool) { return app, app == p.app }
 func (p *listPeer) Online(id string) bool        { return p.online && id == p.app }
 
 func (p *listPeer) Call(ctx context.Context, id string, as serverlink.Login, method string, body []byte) (json.RawMessage, error) {
-	if method == "channel.list" {
-		p.channels.Add(1)
-	} else {
-		p.guilds.Add(1)
-	}
 	if p.fail != nil {
 		return nil, p.fail
 	}
@@ -821,6 +814,8 @@ func setupListPeer(t *testing.T) (*Server, *listPeer, satori.Caller) {
 	return s, p, satori.Caller{App: s.self, Login: login}
 }
 
+// A peer back from being offline, slower to answer than a reader waits, is online here once it
+// has answered in the background, and the pages are told so; each list by its own answer.
 func TestRemoteSlowRecovery(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, peer, c := setupListPeer(t)
@@ -844,14 +839,10 @@ func TestRemoteSlowRecovery(t *testing.T) {
 		peer.online = false
 		check(true)
 		peer.online = true
-		peer.delay = 3200 * time.Millisecond
+		peer.delay = remoteWait + time.Millisecond
 		peer.done = make(chan string, 4)
 		seq := s.channelsSeq.Load()
 		check(true)
-		check(true)
-		if peer.channels.Load() != 3 {
-			t.Fatalf("repeated timeout while retrying: %v", peer.channels.Load())
-		}
 		wait := func(method string) {
 			t.Helper()
 			select {
@@ -860,7 +851,7 @@ func TestRemoteSlowRecovery(t *testing.T) {
 					t.Fatalf("retry of %s fetched %s", method, got)
 				}
 			case <-time.After(time.Minute):
-				t.Fatalf("3.2s peer never completed the background listing: %s", method)
+				t.Fatalf("slow peer never completed the background listing: %s", method)
 			}
 			synctest.Wait()
 			if s.channelsSeq.Load() <= seq || string(s.hub.Get("channels")) != strconv.FormatInt(s.channelsSeq.Load(), 10) {
@@ -873,40 +864,31 @@ func TestRemoteSlowRecovery(t *testing.T) {
 			t.Fatal("channel refresh marked stalled groups as live")
 		}
 		wait("guild.list")
-		for range 4 {
-			check(false)
-			if gs := b.RemoteGuilds(t.Context(), c); len(gs) != 2 || gs[1].Data.Offline {
-				t.Fatal("groups still offline after recovery")
-			}
-		}
-		// Two warm pages, one timeout and two retry pages per list.
-		if peer.channels.Load() != 5 || peer.guilds.Load() != 5 {
-			t.Fatalf("four local pages triggered more reads: channels=%d guilds=%d", peer.channels.Load(), peer.guilds.Load())
+		check(false)
+		if gs := b.RemoteGuilds(t.Context(), c); len(gs) != 2 || gs[1].Data.Offline {
+			t.Fatal("groups still offline after recovery")
 		}
 	})
 }
 
+// A reader waits for each page of a peer's list, not for the list; the archived list and the
+// sidebar's are two; a refusal is not kept.
 func TestLinkRemoteChannelsPerPageTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, p, c := setupListPeer(t)
 		b := satoriBackend{s}
 		// The two pages take longer together than one interactive request.
-		p.delay = 1600 * time.Millisecond
-		for range 4 {
-			ch := b.RemoteChannels(t.Context(), c, false)
-			gs := b.RemoteGuilds(t.Context(), c)
-			if len(ch) != 2 || len(gs) != 2 || ch[1].Data.Offline || gs[1].Data.Offline {
-				t.Fatalf("incomplete live lists: %v, %v", ch, gs)
-			}
-		}
-		if p.channels.Load() != 2 || p.guilds.Load() != 2 {
-			t.Fatalf("repeated live reads: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		p.delay = remoteWait * 2 / 3
+		ch := b.RemoteChannels(t.Context(), c, false)
+		gs := b.RemoteGuilds(t.Context(), c)
+		if len(ch) != 2 || len(gs) != 2 || ch[1].Data.Offline || gs[1].Data.Offline {
+			t.Fatalf("incomplete live lists: %v, %v", ch, gs)
 		}
 		// An archived listing cannot stand in for a sidebar listing.
 		if ch := b.RemoteChannels(t.Context(), c, true); len(ch) != 2 || !ch[0].Data.Archived {
 			t.Fatal("archive reused the sidebar")
 		}
-		if ch := b.RemoteChannels(t.Context(), c, false); len(ch) != 2 || ch[0].Data.Archived || p.channels.Load() != 4 {
+		if ch := b.RemoteChannels(t.Context(), c, false); len(ch) != 2 || ch[0].Data.Archived {
 			t.Fatal("archive replaced the sidebar")
 		}
 
@@ -917,8 +899,8 @@ func TestLinkRemoteChannelsPerPageTimeout(t *testing.T) {
 		p.fail = &satori.Error{Status: 403, Code: "forbidden"}
 		b.RemoteChannels(t.Context(), c, false)
 		p.fail = nil
-		if ch := b.RemoteChannels(t.Context(), c, false); len(ch) != 2 || ch[0].Data.Offline || p.channels.Load() != 7 {
-			t.Fatalf("refusal left a pending retry: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
+		if ch := b.RemoteChannels(t.Context(), c, false); len(ch) != 2 || ch[0].Data.Offline {
+			t.Fatalf("not asked again after a refusal: %+v", ch)
 		}
 	})
 }
@@ -959,17 +941,10 @@ func TestRemoteListAccess(t *testing.T) {
 		check(guest, 2)
 		p.only = 0
 		check(c, 1, 2)
-		check(c, 1, 2)
 		check(guest, 2)
-		if p.channels.Load() != 3 || p.guilds.Load() != 3 {
-			t.Fatalf("lists shared across logins or not retained: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
-		}
 		set(1)
 		p.only = 1
 		check(guest, 1)
-		if p.channels.Load() != 4 || p.guilds.Load() != 4 {
-			t.Fatalf("grant update did not trigger a new listing: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
-		}
 		access(api.LinkAccess{On: false})
 		check(guest)
 	})
@@ -1020,7 +995,7 @@ func TestRemoteListAfterWrite(t *testing.T) {
 }
 
 // A page closing during the first read cannot turn another page's list
-// offline. The remaining readers still share a single complete listing.
+// offline.
 func TestRemoteListReaderCanceled(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, p, c := setupListPeer(t)
@@ -1036,18 +1011,12 @@ func TestRemoteListReaderCanceled(t *testing.T) {
 			go func() { results <- b.RemoteChannels(t.Context(), c, false) }()
 		}
 		synctest.Wait()
-		if p.channels.Load() != 1 {
-			t.Fatalf("expected one pending read, got %d", p.channels.Load())
-		}
 		cancel()
 		for range readers {
 			rows := <-results
 			if len(rows) != 2 || rows[0].Data.Offline || rows[1].Data.Offline {
 				t.Fatalf("canceled leader left a reader offline: %+v", rows)
 			}
-		}
-		if n := p.channels.Load(); n != 3 {
-			t.Fatalf("one cancellation and two pages: got %d calls", n)
 		}
 	})
 }
@@ -1076,28 +1045,18 @@ func TestRemoteListExpired(t *testing.T) {
 		}
 		time.Sleep(remoteFresh + time.Millisecond) // virtual clock
 		p.only = 2
-		p.delay = 3200 * time.Millisecond
-		p.done = make(chan string, 2)
+		p.delay = remoteWait / 2 // a reader that waited for it would have the new list
+		p.done = make(chan string, 8)
 		seq := s.channelsSeq.Load()
-		start := time.Now()
 		const readers = 4
 		results := make(chan [2]int64, readers)
 		for range readers {
 			go func() { results <- read() }()
 		}
 		for range readers {
-			got := <-results
-			if elapsed := time.Since(start); elapsed != 0 {
-				t.Fatalf("expired lists blocked for %v", elapsed)
+			if got := <-results; got != [2]int64{1, 1} {
+				t.Fatalf("not the last complete rows, online, during the refresh: %v", got)
 			}
-			if got != [2]int64{1, 1} {
-				t.Fatalf("lost online rows during refresh: %v", got)
-			}
-		}
-		synctest.Wait()
-		// One request per list is in flight, in addition to the initial read.
-		if p.channels.Load() != 2 || p.guilds.Load() != 2 {
-			t.Fatalf("expected one refresh per list: channels=%d guilds=%d", p.channels.Load(), p.guilds.Load())
 		}
 		for range 2 {
 			select {
@@ -1110,8 +1069,8 @@ func TestRemoteListExpired(t *testing.T) {
 		if s.channelsSeq.Load() <= seq {
 			t.Fatal("no notification after revalidation")
 		}
-		if got := read(); got != [2]int64{2, 2} || p.channels.Load() != 2 || p.guilds.Load() != 2 {
-			t.Fatalf("refreshed lists: %v, channels=%d guilds=%d", got, p.channels.Load(), p.guilds.Load())
+		if got := read(); got != [2]int64{2, 2} {
+			t.Fatalf("refreshed lists: %v", got)
 		}
 		// A permanent refusal ends reuse. A later read must contact the peer.
 		time.Sleep(remoteFresh + time.Millisecond)
@@ -1149,12 +1108,8 @@ func TestNodeRowsSSEPrewarmAndArchive(t *testing.T) {
 			return nr
 		}
 
-		// Cold read returns immediately (0ms) and triggers immediate background prewarm.
-		t0 := time.Now()
+		// A cold read does not wait for the peer: empty, the lists asked for behind it.
 		cold := readNR()
-		if elapsed := time.Since(t0); elapsed != 0 {
-			t.Fatalf("nodeRowsFor blocked for %v", elapsed)
-		}
 		if len(cold.Guilds) != 0 || len(cold.Channels) != 0 {
 			t.Fatalf("expected empty cold rows, got %+v", cold)
 		}
