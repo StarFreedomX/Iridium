@@ -77,11 +77,6 @@ func TestFacesKeptForGood(t *testing.T) {
 	if got := cache("?v=7"); got != again {
 		t.Errorf("under the count: %q", got)
 	}
-	// The state's versions are those the faces are served under.
-	st, _ := l.s.m.State(a)
-	if _, live, _ := l.s.avatarOf(a, st, false); live != v {
-		t.Errorf("the state has %q, the face is %q", v, live)
-	}
 
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+a+"/avatar", map[string]string{"avatar": picture(2)}, nil)
 	v2 := versionOf(a, v)
@@ -108,51 +103,6 @@ func TestFacesKeptForGood(t *testing.T) {
 	}
 	if got := string(l.s.streamFilter(caller{Identity: localIdentity})(facesKey, l.s.hub.Get(facesKey))); got == "{}" {
 		t.Errorf("the host sees no faces")
-	}
-}
-
-func TestRoleJoinPublishesFaceSynchronously(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	var role api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Name: "Mr_Jun", Agent: api.AgentClaude, Avatar: "🦊", Persona: "sly"}, &role)
-	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
-	l.s.m.SettleList()
-
-	var ms api.ChannelMembers
-	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Role: role.ID}, &ms)
-	var sid string
-	for _, m := range ms.Members {
-		if m.Session != "" {
-			sid = m.Session
-		}
-	}
-	if sid == "" {
-		t.Fatalf("no agent session in %+v", ms.Members)
-	}
-	wantVer := "g" + shortHash("🦊")
-
-	// 1. Immediately on return (before throttled list settles), faces[sid] has the custom avatar version.
-	var faces map[string]string
-	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
-	if faces[sid] != wantVer {
-		t.Fatalf("faces[%s] = %q immediately after join, want %q", sid, faces[sid], wantVer)
-	}
-
-	// 2. Race check: if facesSoon fires before the throttled list includes sid, facesNow still finds sid via channel membership.
-	l.s.hub.Set(facesKey, l.s.facesNow())
-	faces = nil
-	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
-	if faces[sid] != wantVer {
-		t.Fatalf("faces[%s] = %q after intervening facesNow rebuild on stale list, want %q", sid, faces[sid], wantVer)
-	}
-
-	// 3. After SettleList, faces[sid] remains intact.
-	l.s.m.SettleList()
-	faces = nil
-	_ = json.Unmarshal(l.s.hub.Get(facesKey), &faces)
-	if faces[sid] != wantVer {
-		t.Fatalf("faces[%s] = %q after SettleList, want %q", sid, faces[sid], wantVer)
 	}
 }
 

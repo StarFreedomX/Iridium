@@ -386,44 +386,30 @@ func TestChannelOfSeveral(t *testing.T) {
 	l.wantSat(422, "web", "guild.member.get", map[string]any{"guild_id": guildID, "user_id": ident.AgentOf(l.s.self, "nobody")}, nil)
 	l.wantSat(400, "web", "guild.member.list", map[string]any{}, nil)
 
-	// Its record in outline: a turn a line, the channel's message by its words alone. Once its
-	// turns have settled (what it said with ir woke the first, whose echo may call it back):
-	// the outline's end is then the record's.
-	// Settled: no turn after the outline's end, three times in a row (an echo may wake one more
-	// after idle, its words said a moment after its turn: again).
+	// Its record in outline: a turn a line, the channel's message by its words alone.
 	var outline api.Outline
-	for k, quiet, last := 0, 0, int64(-1); quiet < 3 && k < 100; k++ {
-		l.idle(first)
-		l.idle(second)
-		l.wantSat(200, "agent-in:"+first, "internal/block.outline", map[string]any{"channel_id": second}, &outline)
-		var after api.Outline
-		l.wantSat(200, "web", "internal/block.outline", map[string]any{"channel_id": second, "from": fmt.Sprint(outline.End)}, &after)
-		if quiet = quiet + 1; len(after.Turns) > 0 || outline.End != last {
-			quiet = 0
-		}
-		last = outline.End
-		time.Sleep(150 * time.Millisecond)
-	}
+	l.wantSat(200, "agent-in:"+first, "internal/block.outline", map[string]any{"channel_id": second}, &outline)
 	if len(outline.Turns) < 1 || outline.Turns[0].Asked != "now @claude2 look" ||
 		!strings.HasPrefix(outline.Turns[0].Said, "ok: #") || outline.Turns[0].Words != 1 || outline.Turns[0].At == "" || outline.End == 0 {
 		t.Errorf("outline: %+v", outline)
 	}
 	l.wantSat(400, "web", "internal/block.outline", map[string]any{"channel_id": second, "from": "x"}, nil)
-	// Nothing after its end. Read again with the end as it is now: an echo may still wake one more
-	// turn after the loop above saw it quiet (on a loaded box, -race).
-	for k := 0; ; k++ {
+	// Nothing after its end. What it said with ir woke the first, whose echo may call it back:
+	// read again once those turns are over, with the end as it is then.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		for _, id := range []string{first, second} {
+			l.idle(id)
+			l.settled(id)
+		}
 		var now, after api.Outline
 		l.wantSat(200, "web", "internal/block.outline", map[string]any{"channel_id": second}, &now)
 		if l.wantSat(200, "web", "internal/block.outline", map[string]any{"channel_id": second, "from": fmt.Sprint(now.End)}, &after); len(after.Turns) == 0 {
 			break
 		}
-		if k == 20 {
+		if time.Now().After(deadline) {
 			t.Errorf("outline after the end: %+v", after)
 			break
 		}
-		l.idle(first)
-		l.idle(second)
-		time.Sleep(150 * time.Millisecond)
 	}
 
 	// The fake agents echo what they get, handing it on to whom it names ("(hand on)"); the two
@@ -757,26 +743,38 @@ func TestChannelSendCheckAndRecv(t *testing.T) {
 	// not given (nor would they be while it works: no overhearing).
 	l.idle(guest)
 	l.noCalls(guest)
+	// quiet checks that neither message seq nor an answer to it woke the guest: called by name
+	// after them, it was given nothing for any of those before.
+	quiet := func(seq int64) {
+		t.Helper()
+		_, next := l.send("web", ch, api.Send{Text: "@guest your turn"})
+		l.waitSaid("web", ch, "@guest ", fmt.Sprintf(`ok: #%d: <at name="guest"/> your turn`, next.Seq))
+		var ins []api.Injection
+		l.want(200, "web", "GET", "/v1/internal/sessions/"+guest+"/injections", nil, &ins)
+		called := false
+		for _, in := range turnsOf(ins) {
+			called = called || in.Seq == next.Seq
+			if in.Channel == ch && in.Seq >= seq && in.Seq < next.Seq {
+				t.Errorf("woken by #%d: %s", in.Seq, in.Record)
+			}
+		}
+		if !called {
+			t.Errorf("what it was called with is not among what it was given: %+v", ins)
+		}
+		l.idle(guest)
+		l.noCalls(guest)
+	}
 	_, sr = l.send("web", ch, api.Send{Text: "not for the guest"})
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: not for the guest", sr.Seq))
-	time.Sleep(300 * time.Millisecond)
-	for _, m := range l.said("web", guest) {
-		if strings.Contains(m, "not for the guest") {
-			t.Errorf("given with an empty set: %s", m)
-		}
-	}
+	quiet(sr.Seq)
 
 	// Without a mention or handoff, an agent's last words do not wake subscribers.
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": onFrom(ident.AgentOf(l.s.self, first))}, nil)
 	_, sr = l.send("web", ch, api.Send{Text: "for the first"})
 	l.waitSaid("web", ch, "@claude ", fmt.Sprintf("ok: #%d: for the first", sr.Seq))
 	l.idle(first)
-	time.Sleep(300 * time.Millisecond)
-	for _, m := range l.said("web", guest) {
-		if strings.Contains(m, "for the first") {
-			t.Errorf("woken by the last words of an agent it lists: %s", m)
-		}
-	}
+	l.settled(first)
+	quiet(sr.Seq)
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), map[string]any{"on": onFrom("*", ident.AgentOf(l.s.self, guest))}, nil)
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, guest), map[string]any{"on": []api.Trigger{}}, nil)
 

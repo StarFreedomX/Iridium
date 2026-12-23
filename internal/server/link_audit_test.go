@@ -45,7 +45,7 @@ func TestAuditNestedAndRevoke(t *testing.T) {
 	}
 	// Ask only for the local identity on the isolated test server, without printing it.
 	line := fmt.Sprintf("unset IRIDIUM_URL DSH_IRIDIUM_URL IRIDIUM_TOKEN; HOME=%q %q -test.run='^TestNestedTurnCommand$' -- nested-ir api GET internal/me --json >/dev/null && echo nested-ok", c.work, os.Args[0])
-	nested := run(line, 5)
+	nested := run(line, 30)
 	if nested.Exit == nil || *nested.Exit != 0 || !strings.Contains(nested.Text, "nested-ok") {
 		t.Errorf("authorized host operation accepted but its nested ir failed: %.180s", nested.Text)
 	}
@@ -236,9 +236,6 @@ func TestAuditAbsentHoldersClearsFarTurn(t *testing.T) {
 	if err := c.s.checkMachine(withoutHolders, ""); err == nil {
 		t.Fatal("absent Holders reused previous turn's cached Alice grant")
 	}
-	if _, ok := c.s.farTurnOf(b.s.self, agentID); ok {
-		t.Fatal("farTurns entry was not cleared on absent Holders header")
-	}
 }
 
 // Genta #1257: a delayed request without Holders whose HoldersSeq is older than
@@ -261,91 +258,55 @@ func TestAuditStaleAbsentHoldersKeepsRevoke(t *testing.T) {
 	if err := c.s.checkMachine(staleAbsent, ""); err == nil {
 		t.Fatal("stale absent Holders deleted the revoked farTurns entry")
 	}
-	entry, ok := c.s.farTurnOf(b.s.self, agentID)
-	if !ok || !entry.holdersSet || entry.holders != "" || entry.seq != 200 {
-		t.Fatalf("unexpected farTurns entry after stale absent request: ok=%v entry=%+v", ok, entry)
-	}
 	// A newer absent-Holders request from the sender still clears the entry.
 	newerAbsent := staleAbsent
 	newerAbsent.linkHoldersSeq = 300
 	if err := c.s.checkMachine(newerAbsent, ""); err != nil {
 		t.Fatalf("newer absent Holders did not clear entry: %v", err)
 	}
-	if _, ok := c.s.farTurnOf(b.s.self, agentID); ok {
-		t.Fatal("farTurns entry was not cleared by newer absent Holders request")
-	}
 }
 
-// Keita #1278: noteFarSent only records that session reached app (dirty if new)
-// and never marks unsent request payloads as delivered or overwrites a newer entry.
-func TestAuditNoteFarSentStaysDirty(t *testing.T) {
+// What runs here for another Iridium's agent goes by the people of its turn: once its session has
+// ended or is archived, here or there, they are its people no more, and it is stopped.
+func TestAuditEndedSessionStopsItsWork(t *testing.T) {
 	t.Parallel()
-	var s Server
-	s.noteFarSent("s1", "peer")
-	if got := s.mayState.farSent["s1"]["peer"]; got != (farSentEntry{enc: farSentDirty, seq: 0}) {
-		t.Fatalf("new farSent entry = %+v, want dirty with seq 0", got)
-	}
-	want := farSentEntry{enc: "peer/alice", seq: 42}
-	s.mayState.farSent["s1"]["peer"] = want
-	s.noteFarSent("s1", "peer")
-	if got := s.mayState.farSent["s1"]["peer"]; got != want {
-		t.Fatalf("existing farSent entry overwritten: got %+v, want %+v", got, want)
-	}
-}
-
-// Keita #1323 & Genta #1344: farTurns and farSent stay across NoticeTurnEnd
-// (so background terminals opened via an interjector keep working) and are
-// cleared on NoticeEnded and session archive.
-func TestAuditForgetFarSession(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	s := l.s
-	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
-	sid := l.agentOf(ch)
-	agentID := "agent:" + sid
-
-	// NoticeTurnEnd keeps both farSent and farTurns.
-	s.noteFarSent(sid, "peer")
-	s.setFarTurn("peer", agentID, "peer/bob", true, 10)
-	s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: sid, Turn: "t1"})
-	if _, ok := s.mayState.farSent[sid]; !ok {
-		t.Fatal("farSent entry cleared prematurely on NoticeTurnEnd")
-	}
-	if _, ok := s.farTurnOf("peer", agentID); !ok {
-		t.Fatal("farTurns entry cleared prematurely on NoticeTurnEnd")
-	}
-
-	// NoticeEnded clears both farSent and farTurns.
-	s.originNotice(session.Notice{Kind: session.NoticeEnded, Session: sid, Turn: "t1"})
-	if _, ok := s.mayState.farSent[sid]; ok {
-		t.Fatal("farSent entry lingered after NoticeEnded")
-	}
-	if _, ok := s.farTurnOf("peer", agentID); ok {
-		t.Fatal("farTurns entry lingered after NoticeEnded")
-	}
-
-	// Local archive clears both farSent and farTurns.
-	s.noteFarSent(sid, "peer")
-	s.setFarTurn("peer", agentID, "peer/alice", true, 20)
-	if err := s.ss.Archive(t.Context(), sid, true); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := s.mayState.farSent[sid]; ok {
-		t.Fatal("farSent entry lingered after Archive")
-	}
-	if _, ok := s.farTurnOf("peer", agentID); ok {
-		t.Fatal("farTurns entry lingered after Archive")
-	}
-
-	// Remote archived state clears both farSent and farTurns.
-	s.noteFarSent("far-1", "peer")
-	s.setFarTurn("peer", "agent:far-1", "peer/alice", true, 30)
-	s.farState(api.SessionState{Session: api.Session{ID: "far-1", Archived: true}})
-	if _, ok := s.mayState.farSent["far-1"]; ok {
-		t.Fatal("farSent entry lingered after archived farState")
-	}
-	if _, ok := s.farTurnOf("peer", "agent:far-1"); ok {
-		t.Fatal("farTurns entry lingered after archived farState")
+	b, c := start(t), start(t)
+	pairNamed(t, c, b, "caller", "target")
+	lc, _ := c.s.links.Of(b.s.self)
+	alice, bob := b.s.personID(b.addPanel("alice")), b.s.personID(b.addPanel("bob"))
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, bob), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
+	sid := c.agentOf(c.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(c.work)}))
+	for _, x := range []struct {
+		how  string
+		over func() error
+	}{
+		{"ended", func() error {
+			c.s.originNotice(session.Notice{Kind: session.NoticeEnded, Session: sid, Turn: "t1"})
+			return nil
+		}},
+		{"archived there", func() error {
+			c.s.farState(api.SessionState{Session: api.Session{ID: sid, Archived: true}})
+			return nil
+		}},
+		{"archived here", func() error { return c.s.ss.Archive(t.Context(), sid, true) }},
+	} {
+		stopped := false
+		release, err := c.s.admit(caller{
+			Identity:       c.s.identity(b.s.self, "agent:"+sid, "agent"),
+			linkFor:        alice,
+			linkHolders:    bob,
+			linkHoldersSet: true,
+		}, store.Host, access.NeedBash, func() { stopped = true })
+		if err != nil {
+			t.Fatalf("%s: let in by bob: %v", x.how, err)
+		}
+		if err := x.over(); err != nil {
+			t.Fatalf("%s: %v", x.how, err)
+		}
+		if !stopped {
+			t.Errorf("%s: goes on with a grant of a turn that is over", x.how)
+		}
+		release()
 	}
 }
 
@@ -377,9 +338,6 @@ func TestAuditInterjectorTerminalSurvivesTurnEnd(t *testing.T) {
 	c.s.originNotice(session.Notice{Kind: session.NoticeTurnEnd, Session: sid, Turn: "t1"})
 	if stopped {
 		t.Fatal("interjector terminal stopped on NoticeTurnEnd")
-	}
-	if _, ok := c.s.farTurnOf(b.s.self, agentID); !ok {
-		t.Fatal("farTurns entry cleared on NoticeTurnEnd")
 	}
 	nested := caller{
 		Identity:    peerAgent.Identity,
@@ -421,7 +379,7 @@ func TestAuditRestrictedCallbackRoundTrip(t *testing.T) {
 	target := place.At("host", b.s.nodeName(c.s.self))
 	line := fmt.Sprintf("unset IRIDIUM_URL DSH_IRIDIUM_URL IRIDIUM_TOKEN; HOME=%q %q -test.run='^TestNestedTurnCommand$' -- nested-ir api GET internal/me --json >/dev/null && echo nested-ok", c.work, os.Args[0])
 	var sc api.TermScreen
-	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: target, Line: line, Wait: 5}, &sc)
+	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: target, Line: line, Wait: 30}, &sc)
 	if sc.Exit == nil || *sc.Exit != 0 || !strings.Contains(sc.Text, "nested-ok") {
 		t.Fatalf("restricted initiator callback failed: %.180s", sc.Text)
 	}

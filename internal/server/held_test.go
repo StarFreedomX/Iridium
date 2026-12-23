@@ -77,7 +77,7 @@ func TestBackgroundReportSaidWhereCalled(t *testing.T) {
 	l.waitSaid("web", ch, "report: brep1")
 	l.noCalls(second)
 	l.idle(second)
-	time.Sleep(300 * time.Millisecond)
+	l.settled(second)
 	if n := l.count(ch, "report: brep1"); n != 1 {
 		t.Errorf("the report said %d times:\n%s", n, strings.Join(l.said("web", ch), "\n"))
 	}
@@ -112,7 +112,7 @@ func TestHeldCallAcrossRestart(t *testing.T) {
 	}
 	task := l.waitHeld(second, 1)
 	l.s.relay.SettleMissed()
-	time.Sleep(300 * time.Millisecond)
+	l.settled(second)
 	if got := l.waitHeld(second, 1); got != task {
 		t.Fatalf("held for %q, want %q", got, task)
 	}

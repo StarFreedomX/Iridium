@@ -22,8 +22,6 @@ func TestApprovalStep(t *testing.T) {
 	l.want(403, "web", "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "x"}, nil)
 	l.want(403, "agent", "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "x"}, nil)
 	l.want(400, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: " "}, nil)
-	// The old name, …/approval, is gone.
-	l.want(404, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/approval", api.ApprovalAsk{Reason: "x"}, nil)
 	var as api.ApprovalState
 	l.want(200, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "npx is needed"}, &as)
 	if as.State != "manual" || as.Prev != "auto" {

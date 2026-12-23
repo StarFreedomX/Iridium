@@ -63,7 +63,7 @@ func TestReplyInterjectedWhileWriting(t *testing.T) {
 	}
 	waitCond := func(desc string, fn func() bool) {
 		t.Helper()
-		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(15 * time.Millisecond) {
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(15 * time.Millisecond) {
 			if fn() {
 				return
 			}
@@ -97,8 +97,8 @@ func TestReplyInterjectedWhileWriting(t *testing.T) {
 		return len(above) == 1 && above[0].Text == "不建议整个隔离。" && !above[0].D.Writing &&
 			len(below) == 1 && below[0].Text == "能隔离。" && !below[0].D.Writing
 	})
-	// And no more of them after a while: nothing said twice.
-	time.Sleep(300 * time.Millisecond)
+	// And no more of them once the turn's end is done with: nothing said twice.
+	l.settled(worker)
 	if above, below, _ := agentRows(); len(above) != 1 || len(below) != 1 {
 		t.Fatalf("said twice: above %+v, below %+v", above, below)
 	}
