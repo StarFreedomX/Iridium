@@ -581,7 +581,9 @@ export function run(canvas, say) {
   const ahead = () => { idle = p.ahead() ? setTimeout(ahead, 24) : -1; };
   return (m) => {
     p.tell(m);
-    if (m.again || (m.name && m.size)) (p.frame(performance.now(), wall(performance.now())), m.turn && say({ drawn: m.turn }));
+    // A canvas given a size is empty: drawn again at once, or a window being drawn larger or smaller shows none of it
+    // (in the page a size is told after the frame's own drawing).
+    if (m.again || m.size) (p.frame(performance.now(), wall(performance.now())), m.turn && say({ drawn: m.turn }));
     if (!idle && m.name) idle = setTimeout(ahead, 1200);
     if (p.on && !raf) raf = requestAnimationFrame(step);
     if (!p.on && raf) ((raf = cancelAnimationFrame(raf) ?? 0));
