@@ -283,6 +283,8 @@ func TestUsageAsATurnGoes(t *testing.T) {
 			}
 			id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "alice")
 			is("the first turn", 0.01, 1)
+			// Counted, it may still be at work: over, or it is taken for the next one.
+			r.waitState(id, "the first turn's end", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
 			if _, err := r.m.Send(context.Background(), id, "SPENDING BUSY", "bob"); err != nil {
 				t.Fatal(err)
 			}
@@ -336,7 +338,7 @@ func TestUsageAsATurnGoes(t *testing.T) {
 // dropOpenUsage takes the rows of session's running turn away.
 func (r *rig) dropOpenUsage(session string) {
 	r.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(r.cfg.StatePath(), "iridium.db"))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(r.cfg.StatePath(), "iridium.db")+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		r.t.Fatal(err)
 	}
