@@ -52,6 +52,7 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 	c, _ := loadConfig()
 	cuh := cuhost.New()
 	cuh.SetEnabled(c.icuEnabled())
+	cuh.Ask = AskRights
 	j := &Joins{Logf: logf, CUHost: cuh, Record: &Record{Kind: "runtime"}, Update: c.NoServer && !CanShow(), Settings: true}
 	j.Ask = func(ctx context.Context, server, q string) bool {
 		return askWindow(ctx, server, "", []executor.Item{{Kind: "text", Value: q}})[0]

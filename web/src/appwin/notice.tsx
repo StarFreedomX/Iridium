@@ -22,6 +22,8 @@ export type NoticeCard = {
   text: string;
   quick?: boolean;
   waiting?: boolean;
+  /** macOS's rights that are missing, by name: the card asks for them. */
+  rights?: string[];
 };
 
 type NoticeState = {
@@ -76,7 +78,7 @@ export function Notice() {
     if (!serial || !cardRef.current) return;
     const height = Math.ceil(cardRef.current.getBoundingClientRect().height);
     ask("ir:notice:" + JSON.stringify({ op: "ready", serial, height }));
-  }, [serial, st?.notice.text]);
+  }, [serial, st?.notice.text, st?.notice.rights?.length]);
   useLayoutEffect(() => {
     const root = cardRef.current;
     if (!root || !serial || !st?.notice.waiting || st.detail) return;
@@ -122,7 +124,43 @@ export function Notice() {
 }
 
 // Keep the hover target mounted, but replace the action buttons when the card changes.
-function NoticeCard({ serial, notice: card, more, busy, failed }: NoticeState) {
+function NoticeCard(st: NoticeState) {
+  return st.notice.rights ? <RightsCard {...st} rights={st.notice.rights} /> : <AskCard {...st} />;
+}
+
+function RightsCard({ serial, notice: card, more, rights }: NoticeState & { rights: string[] }) {
+  return (
+    <>
+      <IconKey className="absolute top-2 right-2 z-10" label={w("关闭")} onClick={() => send("dismiss", serial)}>
+        <X size={15} />
+      </IconKey>
+      <div className="flex flex-col gap-2.5 px-1 pt-0.5">
+        <NoticeHead card={card} right />
+        <p className="text-sm leading-5 text-ink-2">{card.text}</p>
+        <ul>
+          {rights.map((name) => (
+            <li key={name} className="flex h-7 items-center gap-2.5 text-sm">
+              <span className="size-1.5 shrink-0 rounded-full bg-need" />
+              {name}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="flex shrink-0 items-center gap-1">
+        <span className="min-w-0 flex-1 truncate px-1.5 text-xs text-ink-3" role="status">
+          {more > 0 && w("还有 {n} 项", { n: more })}
+        </span>
+        <Choice
+          className="max-w-[48%] gap-1 [&>button]:h-9 [&>button]:rounded-lg [&>button]:px-2 [&>button]:text-sm"
+          no={{ children: w("以后"), onClick: () => send("later", serial) }}
+          go={{ children: w("授权"), onClick: () => send("grant", serial) }}
+        />
+      </div>
+    </>
+  );
+}
+
+function AskCard({ serial, notice: card, more, busy, failed }: NoticeState) {
   const open = () => send("open", serial);
   const detail = () => send("detail", serial);
   // Its detail fetched again as the card is pointed at or pressed (docs/前端设计规范.md "完整").

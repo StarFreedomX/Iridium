@@ -28,6 +28,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -847,5 +848,48 @@ func TestCUStreamInheritsChannelDisplayID(t *testing.T) {
 	rgb := decodePatchRGB(t, patches[0])
 	if rgb.G < 160 || rgb.R > 80 {
 		t.Fatalf("expected virtual display green frame, got %+v", rgb)
+	}
+}
+
+// A call macOS turns down names the right that is missing, and the person at that computer is
+// asked for it by the name of who called: an agent of a linked Iridium as that one names it, its
+// face read through this one, whatever the call itself says; a person by theirs.
+func TestCUMissingRight(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var by []api.CUBy
+	provider, client := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return nil, errors.New(cu.NoScreenRight) }, nil)
+		n := 0
+		s.cu.host.Missing = func() []macright.Key { n++; return macright.Keys[n%2:] } // another each time: asked anew
+		s.cu.host.Ask = func(b *api.CUBy, _ []macright.Key) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			by = append(by, *b)
+			return true
+		}
+	}), start(t)
+	_, node := pairBoth(t, provider, client)
+	ch := client.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(client.work), Text: "first"})
+	client.waitReply("web", ch, "ok: first")
+	agent := client.agentOf(ch)
+	var out api.CUResult
+	req := api.CURun{Computer: place.At("", client.s.nodeName(node)), Script: "shot", By: &api.CUBy{Name: "someone else"}}
+	client.want(200, "agent-in:"+agent, "POST", cuEndpoint, req, &out)
+	if out.OK || !strings.Contains(out.Error, "Screen Recording") || !strings.Contains(out.Error, "now asks") {
+		t.Fatalf("the error: %+v", out)
+	}
+	provider.want(200, "web", "POST", cuEndpoint, api.CURun{Script: "shot"}, &out)
+	if len(by) != 2 {
+		t.Fatalf("asked %d times: %+v", len(by), by)
+	}
+	if want := client.s.ch.Shown(agent); by[0].Name != want || by[0].Agent != api.AgentClaude || by[0].Node != client.s.ownName() {
+		t.Errorf("a linked agent: %+v, not %q at %q", by[0], want, client.s.ownName())
+	}
+	if f := by[0].Face; f != "" && !strings.HasPrefix(f, "/v1/internal/nodes/") {
+		t.Errorf("a linked agent's face is not had here: %q", f)
+	}
+	if by[1].Name == "" || by[1].Name == by[0].Name || by[1].Agent != "" {
+		t.Errorf("a person: %+v", by[1])
 	}
 }

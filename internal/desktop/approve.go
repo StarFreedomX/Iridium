@@ -28,6 +28,8 @@ type cornerCard struct {
 	Text     string      `json:"text"`
 	Quick    bool        `json:"quick,omitempty"`
 	Waiting  bool        `json:"waiting,omitempty"`
+	// Rights are macOS's that are missing, by name (rights.go): the card asks for them.
+	Rights []string `json:"rights,omitempty"`
 }
 
 // cards takes a complete snapshot, including the empty one when the last request is gone.
@@ -87,6 +89,7 @@ type approvalQueue struct {
 	shown        requestKey
 	serial       int
 	busy, failed bool
+	putOff       time.Time // the card of the rights put off last
 	replies      replyQueue
 	detail       detailPane // the card's whole, beside it (noticedetail.go)
 }
@@ -231,7 +234,9 @@ func (u *ui) refreshApprovalWindow() {
 		u.closeDetail()
 	}
 	// Its detail fetched as it comes up, so that pressed it opens whole.
-	u.detailAhead(card)
+	if card.Rights == nil {
+		u.detailAhead(card)
+	}
 	if q.win == nil {
 		x, y := approveCorner(approveW, approveH)
 		win := mygo.NewWindow(approveWindowOpts(x, y))
@@ -258,7 +263,9 @@ func (u *ui) refreshApprovalWindow() {
 		return
 	}
 	u.side.Lock()
-	card.Row = u.side.withFace(card.key.server, card.Row)
+	if card.Rights == nil {
+		card.Row = u.side.withFace(card.key.server, card.Row)
+	}
 	u.side.Unlock()
 	c, _ := loadConfig()
 	q.replies.send(q.win.Page(), map[string]any{
@@ -294,11 +301,26 @@ func (u *ui) noticeAction(p *mygo.Page, raw string) {
 		}
 		switch a.Op {
 		case "ready":
-			h := min(approveH, max(136, a.Height))
+			most := approveH
+			if card.Rights != nil {
+				most = 280 // its list whole, whatever the language
+			}
+			h := min(most, max(136, a.Height))
 			x, y := approveCorner(approveW, h)
 			q.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: approveW, Height: h})
 			if !q.win.IsVisible() {
 				q.win.ShowInactive()
+			}
+		case "grant", "later":
+			if card.Rights == nil {
+				return
+			}
+			q.dismiss(card.key)
+			u.refreshApprovalWindow()
+			if a.Op == "grant" {
+				giveRight("")
+			} else {
+				q.putOff = time.Now()
 			}
 		case "ahead":
 			u.detailAhead(card)
@@ -314,6 +336,9 @@ func (u *ui) noticeAction(p *mygo.Page, raw string) {
 			q.dismiss(card.key)
 			u.refreshApprovalWindow()
 		case "dismiss":
+			if card.Rights != nil {
+				q.putOff = time.Now()
+			}
 			q.dismiss(card.key)
 			u.refreshApprovalWindow()
 		case "allow", "deny":

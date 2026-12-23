@@ -1,5 +1,5 @@
-// Every setting of 应用设置, in one list: its page, its name, the words it is found by and its
-// control. The pages, both layouts and the search read it (settings.tsx).
+// Every setting of 应用设置, in one list: its page, its name and its control. The pages of both
+// layouts read it (settings.tsx).
 import { Check, LoaderCircle, Minus, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Segmented } from "../segmented";
@@ -313,18 +313,15 @@ export type OptionPage = "look" | "note" | "keys" | "upd";
 export type Option = {
   page: OptionPage;
   name: string;
-  /** Other words it is looked for by. */
-  words: string;
   sub?: (c: OptionCtx) => string | undefined;
   shown?: (c: OptionCtx) => boolean;
   control: (c: OptionCtx) => ReactNode;
 };
 
 /** A choice of the app's own: pref its name in ConsolePrefs, verb the app's (ir:<verb>:<value>). */
-const choice = (page: OptionPage, name: string, words: string, pref: "theme" | "railAt" | "railTilt" | "lang" | "menuBarBadge", verb: string, items: Pick[], also?: (v: string) => void): Option => ({
+const choice = (page: OptionPage, name: string, pref: "theme" | "railAt" | "railTilt" | "lang" | "menuBarBadge", verb: string, items: Pick[], also?: (v: string) => void): Option => ({
   page,
   name,
-  words,
   control: (c) => (
     <Choice
       label={name}
@@ -339,17 +336,15 @@ const choice = (page: OptionPage, name: string, words: string, pref: "theme" | "
   ),
 });
 
-const flip = (page: OptionPage, name: string, words: string, pref: "fun" | "dnd" | "menuBarIcon", tell: (on: boolean) => string): Option => ({
+const flip = (page: OptionPage, name: string, pref: "fun" | "dnd" | "menuBarIcon", tell: (on: boolean) => string): Option => ({
   page,
   name,
-  words,
   control: (c) => <Switch label={w(name)} on={!!c.prefs[pref]} onChange={(on) => (c.patch({ [pref]: on }), ask(tell(on)))} />,
 });
 
-const tint = (name: string, words: string, pref: "tint" | "railTint" | "faceRim", verb: string, preview?: string): Option => ({
+const tint = (name: string, pref: "tint" | "railTint" | "faceRim", verb: string, preview?: string): Option => ({
   page: "look",
   name,
-  words,
   control: (c) => (
     <ColorDotRow
       label={w(name)}
@@ -369,12 +364,11 @@ const tint = (name: string, words: string, pref: "tint" | "railTint" | "faceRim"
 });
 
 /** One for every server of the rail (console.go consoleEvery). */
-const remind = (name: string, words: string, key: "approval" | "mention", items: Pick[]): Option => {
+const remind = (name: string, key: "approval" | "mention", items: Pick[]): Option => {
   const field = key === "approval" ? "approvalReminder" : "mentionReminder";
   return {
     page: "note",
     name,
-    words,
     shown: (c) => c.st.peers.length > 0,
     control: (c) => (
       <Choice
@@ -390,18 +384,17 @@ const remind = (name: string, words: string, key: "approval" | "mention", items:
   };
 };
 
-const chord = (name: keyof typeof CHORD): Option => ({ page: "keys", name: CHORD[name], words: "快捷键 热键 切换 shortcut hotkey", control: (c) => <ChordKey name={name} c={c} /> });
+const chord = (name: keyof typeof CHORD): Option => ({ page: "keys", name: CHORD[name], control: (c) => <ChordKey name={name} c={c} /> });
 const onMac = (o: Option): Option => ({ ...o, shown: (c) => c.mac });
 
 export const OPTIONS: Option[] = [
-  choice("look", "外观主题", "深色 浅色 夜间 dark light", "theme", "theme", [["auto", "跟随系统"], ["light", "浅色"], ["dark", "深色"]], (v) => followTheme({ theme: v })),
-  tint("强调色", "颜色 主题色 color", "tint", "tint"),
-  tint("侧栏底色", "颜色 服务器栏 背景 color", "railTint", "railtint", "rail"),
-  tint("头像框", "颜色 头像 边框 color", "faceRim", "frame", "frame"),
+  choice("look", "外观主题", "theme", "theme", [["auto", "跟随系统"], ["light", "浅色"], ["dark", "深色"]], (v) => followTheme({ theme: v })),
+  tint("强调色", "tint", "tint"),
+  tint("侧栏底色", "railTint", "railtint", "rail"),
+  tint("头像框", "faceRim", "frame", "frame"),
   {
     page: "look",
     name: "缩放",
-    words: "字体 字号 大小 放大 缩小 font size",
     control: (c) => (
       <span className="flex items-center gap-1">
         <IconKey label={w("缩小")} onClick={() => ask("ir:zoom:out")}>
@@ -416,20 +409,19 @@ export const OPTIONS: Option[] = [
       </span>
     ),
   },
-  choice("look", "服务器栏位置", "侧栏 rail", "railAt", "railat", [["left", "左侧"], ["top", "顶部"]]),
-  choice("look", "侧栏图标倾角", "服务器栏 倾斜 rail", "railTilt", "railtilt", [["left", "左倾"], ["straight", "端正"], ["right", "右倾"]]),
-  flip("look", "风味装饰", "彩蛋 fun", "fun", (on) => "ir:fun:" + (on ? "1" : "0")),
-  choice("look", "语言", "中文 英文 language english", "lang", "lang", [["", "跟随系统"], ["zh", "中文"], ["en", "English"]], takeAppLang),
+  choice("look", "服务器栏位置", "railAt", "railat", [["left", "左侧"], ["top", "顶部"]]),
+  choice("look", "侧栏图标倾角", "railTilt", "railtilt", [["left", "左倾"], ["straight", "端正"], ["right", "右倾"]]),
+  flip("look", "风味装饰", "fun", (on) => "ir:fun:" + (on ? "1" : "0")),
+  choice("look", "语言", "lang", "lang", [["", "跟随系统"], ["zh", "中文"], ["en", "English"]], takeAppLang),
 
-  flip("note", "勿扰模式", "通知 免打扰 静音 dnd mute", "dnd", (on) => "ir:dnd:" + (on ? "on" : "off")),
-  remind("审批提醒", "通知 弹窗 角标 静默 approval notification", "approval", [["popup", "角落弹窗"], ["badge", "仅角标"], ["silent", "静默"]]),
-  remind("提及提醒", "通知 角标 静默 mention notification", "mention", [["notification", "系统通知"], ["badge", "仅角标"], ["silent", "静默"]]),
-  onMac(flip("note", "显示菜单栏图标", "托盘 状态栏 tray", "menuBarIcon", (on) => "ir:menubar:" + (on ? "show" : "hide"))),
-  { ...choice("note", "菜单栏角标", "红点 数字 未读 托盘 tray badge", "menuBarBadge", "menubar", [["number", "数字"], ["dot", "圆点"], ["off", "关"]]), shown: (c) => c.mac && c.prefs.menuBarIcon },
+  flip("note", "勿扰模式", "dnd", (on) => "ir:dnd:" + (on ? "on" : "off")),
+  remind("审批提醒", "approval", [["popup", "角落弹窗"], ["badge", "仅角标"], ["silent", "静默"]]),
+  remind("提及提醒", "mention", [["notification", "系统通知"], ["badge", "仅角标"], ["silent", "静默"]]),
+  onMac(flip("note", "显示菜单栏图标", "menuBarIcon", (on) => "ir:menubar:" + (on ? "show" : "hide"))),
+  { ...choice("note", "菜单栏角标", "menuBarBadge", "menubar", [["number", "数字"], ["dot", "圆点"], ["off", "关"]]), shown: (c) => c.mac && c.prefs.menuBarIcon },
   onMac({
     page: "note",
     name: "隐藏程序坞图标",
-    words: "dock",
     control: (c) => <Switch label={w("隐藏程序坞图标")} on={c.prefs.hideDock && c.prefs.menuBarIcon} disabled={!c.prefs.menuBarIcon} onChange={(on) => (c.patch({ hideDock: on }), ask("ir:hidedock:" + (on ? "on" : "off")))} />,
   }),
 
@@ -439,17 +431,15 @@ export const OPTIONS: Option[] = [
   {
     page: "keys",
     name: "数字键切服",
-    words: "快捷键 切换 服务器 shortcut",
     control: (c) => <Choice label="数字键切服" value={c.prefs.shortcuts.digits || "primary"} set={(v) => saveShortcut(c, "digits", v)} items={[["primary", c.mac ? "⌘ 1–9" : "Ctrl+1–9"], ["alt", c.mac ? "⌥ 1–9" : "Alt+1–9"], ["off", "关"]]} />,
   },
 
-  { page: "upd", name: "版本与更新", words: "升级 检查更新 新版本 update upgrade version", sub: (c) => c.st.version || undefined, control: (c) => <UpdateControl c={c} /> },
+  { page: "upd", name: "版本与更新", sub: (c) => c.st.version || undefined, control: (c) => <UpdateControl c={c} /> },
   {
     page: "upd",
     name: "Beta 更新",
-    words: "测试版 升级 channel update",
     shown: (c) => typeof c.prefs.update.beta === "boolean",
     control: (c) => <Switch label={w("Beta 更新")} on={!!c.prefs.update.beta} onChange={(on) => (c.patch({ update: { ...c.prefs.update, beta: on } }), ask("ir:beta:" + (on ? "on" : "off")))} />,
   },
-  { page: "upd", name: "重启应用", words: "重新启动 restart", shown: (c) => !!c.prefs.update.canRestart, control: () => <WordKey label={w("重启")} sure={w("确认重启")} run={() => ask("ir:restart")} /> },
+  { page: "upd", name: "重启应用", shown: (c) => !!c.prefs.update.canRestart, control: () => <WordKey label={w("重启")} sure={w("确认重启")} run={() => ask("ir:restart")} /> },
 ];

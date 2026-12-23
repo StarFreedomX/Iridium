@@ -26,6 +26,7 @@ import (
 	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/macright"
 )
 
 const (
@@ -144,6 +145,7 @@ type streamProducer struct {
 	key        streamKey
 	spec       TierSpec
 	host       string
+	by         *api.CUBy // who opened it
 	mu         sync.Mutex
 	subs       map[*StreamSub]struct{}
 	wake       chan struct{}
@@ -159,6 +161,12 @@ type Host struct {
 	ready       func() bool
 	IdleTimeout time.Duration
 
+	// Missing are the rights macOS has not given Iridium here; Ask asks this computer's person for
+	// rights, for by, and reports whether one was there to be asked. Both set before use.
+	Missing func() []macright.Key
+	Ask     func(by *api.CUBy, rights []macright.Key) bool
+	asked   asked
+
 	enabled  atomic.Bool
 	inputMu  sync.Mutex // people's live actions, one at a time (Input)
 	scriptMu sync.Mutex // serializes concurrent CU scripts (distinct from preview frame captures)
@@ -168,10 +176,10 @@ type Host struct {
 	recent      []sessionEntry
 	activeBytes uint64
 	producers   map[streamKey]*streamProducer
-	winPixels  map[uint32]cu.Size
-	running    bool
-	lastTarget string
-	idleTimer  *time.Timer
+	winPixels   map[uint32]cu.Size
+	running     bool
+	lastTarget  string
+	idleTimer   *time.Timer
 
 	direct     *directHeld
 	lastDirect directFocus
@@ -193,6 +201,7 @@ func NewWith(open func() (cu.Backend, error), ready func() bool) *Host {
 		open:        open,
 		ready:       ready,
 		IdleTimeout: DefaultIdleTimeout,
+		Missing:     macright.Missing,
 	}
 	h.enabled.Store(true)
 	return h
@@ -435,7 +444,7 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 
 	backend, err := h.open()
 	if err != nil {
-		return api.CUResult{Error: err.Error()}, nil
+		return api.CUResult{Error: h.reason(req.By, err.Error())}, nil
 	}
 	if closer, ok := backend.(io.Closer); ok {
 		defer closer.Close()
@@ -462,7 +471,7 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 	out := api.CUResult{OK: run.StoppedReason == "", Text: run.Text(), Error: run.StoppedReason, HostOS: runtime.GOOS}
 	for _, step := range run.Steps {
 		if step.Error != "" {
-			out.Error = step.Error
+			out.Error = h.reason(req.By, step.Error)
 		}
 		if step.Changed != nil && (out.Changed == nil || *step.Changed) {
 			out.Changed = step.Changed
@@ -533,7 +542,7 @@ func EncodePacket(hdr api.CUStreamHeader, patches ...cu.DeltaPatch) ([]byte, err
 }
 
 // Subscribe attaches a live preview viewer to windowID and/or displayID (0 = primary display).
-func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierSpec) (*StreamSub, func()) {
+func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierSpec, by *api.CUBy) (*StreamSub, func()) {
 	sub := &StreamSub{
 		needFull: true,
 		notify:   make(chan struct{}, 1),
@@ -554,6 +563,7 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 			key:  key,
 			spec: spec,
 			host: hostName,
+			by:   by,
 			subs: map[*StreamSub]struct{}{},
 			wake: make(chan struct{}, 1),
 			stop: make(chan struct{}),
@@ -638,7 +648,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 		if backend == nil {
 			b, err := open()
 			if err != nil {
-				h.broadcastError(prod, &seq, err.Error())
+				h.broadcastError(prod, &seq, h.reason(prod.by, err.Error()))
 				timer.Reset(2 * time.Second)
 				continue
 			}
@@ -651,7 +661,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 		if capErr != nil {
 			closeBackend()
-			h.broadcastError(prod, &seq, capErr.Error())
+			h.broadcastError(prod, &seq, h.reason(prod.by, capErr.Error()))
 			timer.Reset(2 * time.Second)
 			continue
 		}

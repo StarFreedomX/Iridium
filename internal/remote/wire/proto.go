@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
@@ -493,6 +494,8 @@ type CUStreamOpen struct {
 	WindowID  uint32 `json:"windowId,omitempty"`
 	DisplayID uint32 `json:"displayId,omitempty"`
 	Tier      string `json:"tier,omitempty"`
+	// By: who looks (api.CURun.By).
+	By *api.CUBy `json:"by,omitempty"`
 }
 
 // CUStreamClose is cu.stream.close: end live preview Stream.

@@ -35,6 +35,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/netproxy"
 	"github.com/kumoSleeping/iridium/internal/platform"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/pricing"
 	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/public"
@@ -62,7 +63,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 
 // daemonOwn are the commands the daemon runs its own binary with (os.Executable), never a
 // person's: they stay the daemon's whatever name the binary goes by.
-var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true}
+var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true, macright.CheckCommand: true}
 
 var programName = strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 
@@ -81,6 +82,9 @@ func init() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == macright.CheckCommand {
+		os.Exit(macright.CheckMain(os.Args[2:]))
+	}
 	netproxy.Install()
 	apppath.AdoptLegacy()
 	cucli.Version = version.Version
@@ -315,6 +319,7 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	srv.Joins = joins{}
 	srv.Updater = newUpdater(cfg, h, srv.Beta, srv.Follow, srv.UpdateGitHubTokens)
 	h.Set("update", srv.Updater.State())
+	srv.CUHost().Ask = desktop.AskRights
 	srv.Prices = pricing.Open(state)
 	srv.FolderRoots = cfg.FolderRoots
 	var restarting atomic.Bool

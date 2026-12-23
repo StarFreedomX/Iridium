@@ -240,8 +240,7 @@ func gui(o Options) int {
 		}
 	}()
 	go u.sideSync()
-	stopWatching := watchAccessibility()
-	defer stopWatching()
+	defer u.watchRights()()
 	if c, err := loadConfig(); err == nil {
 		mygo.Theme.SetSource(themeSource(c.Theme))
 	}
@@ -834,8 +833,6 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			c, _ := loadConfig()
 			u.tellAppState(c)
 		}()
-	case "accessibility":
-		showAccessibility()
 	case "hidedock":
 		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
 			go u.syncDock()
@@ -1004,8 +1001,6 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 			u.tellAppState(c)
 			u.pushConsole(p, c)
 		}()
-	case "accessibility":
-		showAccessibility()
 	case "hidedock":
 		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
 			go u.syncDock()

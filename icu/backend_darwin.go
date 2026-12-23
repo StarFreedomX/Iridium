@@ -5,6 +5,7 @@ package icu
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/png"
@@ -174,7 +175,7 @@ func NewNativeBackend() (Backend, error) {
 }
 
 func (b *darwinBackend) Permissions() Permissions {
-	sr := b.cg.preflightScreenCapture()
+	sr := b.cg.preflightScreenCapture() || screenGivenSince()
 	ax := b.cg.axIsProcessTrusted()
 	var missing []string
 	if !sr {
@@ -237,8 +238,26 @@ func (b *darwinBackend) Displays() ([]Display, error) {
 	return out, nil
 }
 
+func screenGivenSince() bool { return ScreenGivenSince != nil && ScreenGivenSince() }
+
+// captureHere: may this process take a picture itself? Screen recording given while it runs, it
+// goes on seeing the desktop alone: screencapture, a new process, takes the picture then.
+func (b *darwinBackend) captureHere() (bool, error) {
+	if b.cg.preflightScreenCapture() {
+		return b.cg.windowImage != nil, nil
+	}
+	if screenGivenSince() {
+		return false, nil
+	}
+	return false, errors.New(NoScreenRight + "; allow this terminal/app in System Settings -> Privacy & Security -> Screen Recording")
+}
+
 func (b *darwinBackend) Capture(ctx context.Context, display Display) (image.Image, error) {
-	if b.cg.windowImage == nil {
+	here, err := b.captureHere()
+	if err != nil {
+		return nil, err
+	}
+	if !here {
 		return b.captureCommand(ctx, "-D", strconv.Itoa(display.Index+1))
 	}
 	bounds := b.cg.displayBounds(display.ID)
@@ -255,9 +274,6 @@ func (b *darwinBackend) captureImage(ctx context.Context, bounds cgRect, options
 	cg := b.cg
 	img := cg.windowImage(bounds, options, id, flags)
 	if img == 0 {
-		if !cg.preflightScreenCapture() {
-			return nil, fmt.Errorf("Screen Recording permission missing")
-		}
 		return nil, fmt.Errorf("CGWindowListCreateImage failed (window %d)", id)
 	}
 	defer cg.imageRelease(img)
@@ -293,7 +309,7 @@ func (b *darwinBackend) captureImage(ctx context.Context, bounds cgRect, options
 	return dst, nil
 }
 
-// Only used on systems without CGWindowListCreateImage.
+// Used on systems without CGWindowListCreateImage, and where captureHere says a new process must.
 func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (image.Image, error) {
 	dir, err := os.MkdirTemp("", "ir-cu-cap-")
 	if err != nil {
@@ -308,9 +324,6 @@ func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (ima
 		if out, err = cmd.CombinedOutput(); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
-			}
-			if !b.cg.preflightScreenCapture() {
-				return nil, fmt.Errorf("Screen Recording permission missing")
 			}
 			err = fmt.Errorf("screencapture failed: %w (%s)", err, strings.TrimSpace(string(out)))
 			continue
@@ -332,7 +345,7 @@ func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (ima
 
 func (b *darwinBackend) requireAccessibility() error {
 	if !b.cg.axIsProcessTrusted() {
-		return fmt.Errorf("accessibility permission not granted; allow this terminal/app in System Settings -> Privacy & Security -> Accessibility")
+		return errors.New(NoAccessRight + "; allow this terminal/app in System Settings -> Privacy & Security -> Accessibility")
 	}
 	return nil
 }

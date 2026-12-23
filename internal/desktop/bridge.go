@@ -311,7 +311,7 @@ func (u *ui) menuBar() *mygo.Menu {
 			{Role: mygo.RoleAbout},
 			{Label: say("检查更新…"), Click: click(func() { go u.openUpdates() })}, mygo.Separator(),
 			{Label: say("应用设置"), Accelerator: "CmdOrCtrl+,", Click: click(func() { go u.openConsole() })},
-			{Label: say("辅助功能授权…"), Click: click(showAccessibility)}, mygo.Separator(),
+			{Label: say("系统授权…"), Click: click(func() { giveRight("") })}, mygo.Separator(),
 			{Role: mygo.RoleHide}, {Role: mygo.RoleHideOthers}, {Role: mygo.RoleUnhide}, mygo.Separator(),
 			{Role: mygo.RoleQuit},
 		}},

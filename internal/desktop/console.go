@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -60,7 +61,14 @@ type ConsoleShellMod struct {
 type ConsoleICUMod struct {
 	On           bool   `json:"on"`
 	ActiveWindow string `json:"activeWindow,omitempty"`
-	TCCOk        bool   `json:"tccOk"`
+	// Rights are macOS's, each had or not; none elsewhere.
+	Rights []ConsoleRight `json:"rights,omitempty"`
+}
+
+type ConsoleRight struct {
+	Key  macright.Key `json:"key"`
+	Name string       `json:"name"` // as System Settings calls it
+	OK   bool         `json:"ok"`
 }
 
 type ConsoleAgentMod struct {
@@ -239,7 +247,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		ICU: ConsoleICUMod{
 			On:           c.icuEnabled(),
 			ActiveWindow: icuWin,
-			TCCOk:        tccGranted(),
+			Rights:       consoleRights(),
 		},
 		Agent: ConsoleAgentMod{
 			On: c.linkWanted(),
@@ -403,8 +411,8 @@ func (u *ui) consoleAction(p *mygo.Page, arg string) {
 		reply(p, map[string]any{"roster": u.rosterView()})
 		u.tellChrome(p)
 		go u.rosterRefresh()
-	case "tcc":
-		showAccessibility()
+	case "right":
+		giveRight(macright.Key(body))
 	case "pickfolder":
 		go u.consolePickFolder(p)
 	case "mod":

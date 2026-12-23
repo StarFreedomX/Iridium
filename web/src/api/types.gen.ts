@@ -2925,6 +2925,19 @@ export interface CURun {
   noZones?: boolean;
   noOverlay?: boolean;
   force?: boolean;
+  by?: CUBy; // set by the server, whatever the caller sent
+}
+/**
+ * CUBy is who uses a host's Computer Use: named on its screen where macOS has not given Iridium a
+ * right the call needs.
+ */
+export interface CUBy {
+  name?: string;
+  agent?: Agent;
+  color?: Color;
+  face?: string; // where its face is had
+  node?: string; // its Iridium's name
+  at?: string; // the address Face is had at; "": this computer's own Iridium
 }
 /**
  * CUResult includes the last frame even if an action was intercepted.
@@ -3064,6 +3077,7 @@ export interface CUInput {
   key?: string; // key name or combo (e.g. "enter", "backspace", "mod+c")
   mods?: string[]; // optional modifiers ("shift", "ctrl", "alt", "cmd", "mod")
   text?: string; // text payload for "type" or "paste"
+  by?: CUBy; // as CURun.By
 }
 /**
  * CUInputResult reports the outcome of a direct CUInput action.

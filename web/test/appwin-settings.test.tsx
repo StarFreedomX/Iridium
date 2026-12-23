@@ -48,7 +48,7 @@ function sample(overrides?: Partial<ConsoleState>): ConsoleState {
     os: "darwin",
     theme: "light",
     lang: "zh",
-    mod: { shell: { on: true, exec: true, allRoots: true, roots: [] }, icu: { on: true, tccOk: true }, agent: { on: false }, web: { on: false } },
+    mod: { shell: { on: true, exec: true, allRoots: true, roots: [] }, icu: { on: true }, agent: { on: false }, web: { on: false } },
     peers: [
       { url: "https://beta.example", name: "Beta", host: "beta.example", rtt: 42, online: true, given: true },
       { url: "https://seen.example", name: "Seen", host: "seen.example" },
@@ -85,7 +85,7 @@ async function open(view: Record<string, unknown>) {
   const root = createRoot(host);
   await act(async () => root.render(<HomeRoot />));
   await act(async () => tell({ view: "console", ...view }));
-  const key = (name: string, at: ParentNode = document.body) => Array.from(at.querySelectorAll<HTMLButtonElement>("button,[role=button]")).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
+  const key = (name: string, at: ParentNode = document.body) => Array.from(at.querySelectorAll<HTMLElement>("button,[role=button],[role=treeitem]")).find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!;
   const press = async (name: string, at?: ParentNode) => act(async () => key(name, at).click());
   const sent = (what: string) => calls.filter((c) => c.startsWith(`ir:console:${what}:`)).map((c) => JSON.parse(c.slice(what.length + 12)));
   return { host, calls, key, press, sent, close: () => act(async () => root.unmount()) };
@@ -135,7 +135,7 @@ describe("应用设置", () => {
     await act(async () => tell({ rosterError: "未登录" }));
     expect(p.host.querySelector("[role=alert]")?.textContent).toBe("未登录");
 
-    await p.press("计算节点");
+    await p.press("概览");
     const sw = (name: string) => p.host.querySelector<HTMLButtonElement>(`[role=switch][aria-label="${name}"]`)!;
     expect(sw("终端与文件").disabled).toBe(true);
     expect(sw("Computer Use").disabled).toBe(false);
@@ -169,13 +169,22 @@ describe("应用设置", () => {
     await p.close();
   });
 
-  test("a setting is found by another word for it; the update is one press from the foot", async () => {
+  test("what macOS has not given is told in the list and on the part's card, and asked for from its page", async () => {
+    const rights = [{ key: "screen", name: "录屏与系统录音", ok: true }, { key: "access", name: "设备控制和数据访问", ok: false }] as const;
+    const p = await open({ console: sample({ mod: { ...sample().mod, icu: { on: true, rights: [...rights] } } }) });
+    expect(p.key("Computer Use", p.host.querySelector("nav")!).textContent).toContain("缺 1 项");
+    expect(p.host.querySelector("main")!.textContent).toContain("缺 1 项授权");
+    await p.press("Computer Use", p.host.querySelector("nav")!);
+    expect(p.host.querySelector("main h1")?.textContent).toBe("Computer Use");
+    await p.press("授权");
+    await p.press("打开");
+    expect(p.calls.filter((c) => c.startsWith("ir:console:right:"))).toEqual(["ir:console:right:access", "ir:console:right:screen"]);
+    await p.close();
+  });
+
+  test("a setting changed is told to the app; the update is one press from the foot", async () => {
     const p = await open({ console: sample() });
-    const find = p.host.querySelector<HTMLInputElement>('input[aria-label="搜索设置"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(find, "夜间");
-      find.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await p.press("外观");
     await act(async () => p.host.querySelector<HTMLButtonElement>('[role=radio][aria-label="深色"]')!.click());
     expect(p.calls).toContain("ir:theme:dark");
     await p.press("版本与更新");
@@ -194,7 +203,7 @@ describe("应用设置", () => {
     expect(p.host.querySelector("main h1")?.textContent).toBe("更新");
     await act(async () => tell({ view: "add" }));
     await act(async () => tell({ view: "console" }));
-    expect(p.host.querySelector("main h1")?.textContent).toBe("计算节点");
+    expect(p.host.querySelector("main h1")?.textContent).toBe("概览");
     await p.close();
   });
 });
