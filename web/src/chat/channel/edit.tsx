@@ -116,15 +116,13 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
         <>
           {/* As its card shows it: the banner its face's colours, the face on its lower edge; the
               face is the key that changes it. */}
-          <div className={cn("relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]", !agent && "face-c")}>
+          <div data-glow="" className={cn("relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]", !agent && "face-c")}>
             <span className="absolute inset-0 overflow-hidden rounded-lg">
-              <FaceGlow seed={face}>
-                <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
-              </FaceGlow>
+              <FaceGlow seed={face} />
             </span>
             <Tip label={t("profile.avatarChange")}>
               <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-face bg-paper">
-                <span className="relative grid size-14 place-items-center overflow-hidden rounded-face g-disc">
+                <span data-glow-face="" className="relative grid size-14 place-items-center overflow-hidden rounded-face g-disc">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
                 </span>

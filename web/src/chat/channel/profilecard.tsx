@@ -152,9 +152,8 @@ export function InlineName({
 
 /** channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
  *  across, round; faceEdit: a press on the face opens the picker, with an optional action
- *  beside it; glow: its colours blurred
- *  over the banner (false: a face of none, as a
- *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
+ *  beside it; glow: the banner in its main
+ *  colour (false: a face of none, as a command's: its name's, FaceGlow). title: the name
  *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
  *  colour tag, the banner's colour (FaceGlow). sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). node: the Iridium it is of, where not this one:
@@ -164,11 +163,9 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
-    <div className={cn("flex flex-col", channel && "face-c")}>
+    <div data-glow="" className={cn("flex flex-col", channel && "face-c")}>
       <div className="relative h-19 shrink-0 overflow-hidden border-b border-edge">
-        <FaceGlow seed={name} color={color}>
-          {glow ? face : null}
-        </FaceGlow>
+        <FaceGlow seed={name} color={color} />
         {back && (
           <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="absolute top-2 left-2 z-10 size-7 pointer-coarse:size-9">
             <ChevronLeft size={16} />
@@ -185,7 +182,7 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
                 onClick={faceEdit.onClick}
                 className="g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
               >
-                <span className="relative grid size-14 place-items-center overflow-hidden rounded-face">
+                <span data-glow-face={glow ? "" : undefined} className="relative grid size-14 place-items-center overflow-hidden rounded-face">
                   {face}
                 </span>
                 <span
@@ -199,7 +196,7 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
             {faceEdit.extra}
           </div>
         ) : (
-          <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
+          <span data-glow-face={glow ? "" : undefined} className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
         )}
         <span className="mt-2 flex min-w-0 items-center gap-2.5 px-2 text-md leading-6 font-semibold">
           {title ?? <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
