@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -31,8 +33,83 @@ import (
 // Dir holds, for a unit name: name.json (the unit, written by Start), name.lock (flocked while
 // its supervisor runs: the unit exists exactly then), name.pid ("<supervisor> <holder>") and
 // name.log (what the supervisor and the holder write to stderr).
+//
+// A unit of work (Unit.Work) runs at a lower priority, which what it starts has too: where the CPU
+// does not suffice, Iridium, the system and a person's own programs go before it. Neither system
+// here has a group to limit; where Tree is set, all work's memory is watched instead (Limit).
 type Detached struct {
 	Dir string
+	// Tree is the memory of each process under roots, them included (procmon.Tree); nil: no limit
+	// can be kept here.
+	Tree func(roots []int) map[int]uint64
+
+	most  atomic.Int64 // bytes all work may have, 0 no limit
+	watch sync.Once
+}
+
+// workNice is how much lower a priority work runs at.
+const workNice = 10
+
+// watchEvery is how often the memory of all work is looked at.
+const watchEvery = 3 * time.Second
+
+// Limit keeps all work's memory under l's from now on, while this process runs: over it, the
+// largest process of the agents' ends, one each time it is looked at; a service's only where no
+// agent runs. The cores are the priority's to share (workNice).
+func (d *Detached) Limit(_ context.Context, l Limits) error {
+	d.most.Store(l.Memory)
+	if d.Tree != nil && l.Memory > 0 {
+		d.watch.Do(func() {
+			go func() {
+				for range time.Tick(watchEvery) {
+					if pid, mem, over := d.over(); over {
+						fmt.Fprintf(os.Stderr, "iridium: all work has %d MB of memory, more than %d: process %d (%d MB) is ended\n", mem[0]>>20, d.most.Load()>>20, pid, mem[1]>>20)
+						_ = unix.Kill(pid, unix.SIGKILL)
+					}
+				}
+			}()
+		})
+	}
+	return nil
+}
+
+// Machine is what work can be limited in: memory, where it can be watched.
+func (d *Detached) Machine() Limits {
+	if d.Tree == nil {
+		return Limits{}
+	}
+	return Limits{Memory: totalMemory()}
+}
+
+// over is the process to end where all work has more memory than it may, with what all of it and
+// that process have.
+func (d *Detached) over() (pid int, mem [2]uint64, over bool) {
+	most := d.most.Load()
+	if most <= 0 {
+		return 0, mem, false
+	}
+	files, _ := filepath.Glob(filepath.Join(d.Dir, "*.json"))
+	roots := map[Work][]int{}
+	for _, f := range files {
+		var u unitFile
+		b, err := os.ReadFile(f)
+		if err != nil || json.Unmarshal(b, &u) != nil || u.Work == WorkNone {
+			continue
+		}
+		if _, main, err := d.pids(u.Name); err == nil && main > 0 {
+			roots[u.Work] = append(roots[u.Work], main)
+		}
+	}
+	for _, w := range []Work{WorkAgent, WorkService} {
+		chosen := pid > 0
+		for p, m := range d.Tree(roots[w]) {
+			mem[0] += m
+			if !chosen && m > mem[1] {
+				pid, mem[1] = p, m
+			}
+		}
+	}
+	return pid, mem, pid > 0 && mem[0] > uint64(most)
 }
 
 // The arguments of `hold` that run a supervisor: the first stage, which Start runs and which
@@ -47,6 +124,7 @@ type unitFile struct {
 	Argv          []string `json:"argv"`
 	StopPost      []string `json:"stopPost,omitempty"`
 	StopTimeoutMS int64    `json:"stopTimeoutMs"`
+	Work          Work     `json:"work,omitempty"`
 }
 
 func (d *Detached) path(name, ext string) string { return filepath.Join(d.Dir, name+ext) }
@@ -77,7 +155,7 @@ func (d *Detached) Start(ctx context.Context, u Unit) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	b, err := json.Marshal(unitFile{Name: u.Name, Argv: u.Argv, StopPost: u.StopPost, StopTimeoutMS: timeout.Milliseconds()})
+	b, err := json.Marshal(unitFile{Name: u.Name, Argv: u.Argv, StopPost: u.StopPost, StopTimeoutMS: timeout.Milliseconds(), Work: u.Work})
 	if err != nil {
 		return err
 	}
@@ -291,6 +369,11 @@ func superRun(file string) int {
 	bw, err := NewBoundedWriter(base+".log", MaxUnitLogBytes)
 	if err != nil {
 		return fail(err)
+	}
+	if u.Work != WorkNone {
+		if err := unix.Setpriority(unix.PRIO_PROCESS, 0, workNice); err != nil {
+			fmt.Fprintf(bw, "iridium unit %s: its priority: %v\n", u.Name, err)
+		}
 	}
 	holder := exec.Command(u.Argv[0], u.Argv[1:]...)
 	holder.Stderr = bw

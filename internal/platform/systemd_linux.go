@@ -5,8 +5,6 @@ package platform
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -33,8 +30,12 @@ type Systemd struct {
 // WorkSlice names the slice of the Iridium whose state directory is state: two Iridiums of one
 // account (a test instance) have two.
 func WorkSlice(state string) string {
-	h := sha256.Sum256([]byte(filepath.Clean(state)))
-	return "iridium-work-" + hex.EncodeToString(h[:4]) + ".slice"
+	return "iridium-work-" + groupKey(filepath.Clean(state)) + ".slice"
+}
+
+// personSlice is the slice in s's of the work that is who's.
+func (s Systemd) personSlice(who string) string {
+	return strings.TrimSuffix(s.Slice, ".slice") + "-" + groupKey(who) + ".slice"
 }
 
 // oomScore is how much sooner than others the kernel's OOM killer takes a kind of work's
@@ -56,7 +57,9 @@ func (s Systemd) startArgs(u Unit) []string {
 		"-p", fmt.Sprintf("TimeoutStopSec=%dms", timeout.Milliseconds()),
 	}
 	if s.Slice != "" && u.Work != WorkNone {
-		args = append(args, "--slice="+s.Slice, "-p", fmt.Sprintf("OOMScoreAdjust=%d", oomScore[u.Work]))
+		// A weight of its own, the default one: without it systemd does not share the CPU out by
+		// unit, in this slice or those above, and who runs more threads has more.
+		args = append(args, "--slice="+s.personSlice(u.For), "-p", "CPUWeight=100", "-p", fmt.Sprintf("OOMScoreAdjust=%d", oomScore[u.Work]))
 	}
 	if len(u.StopPost) > 0 {
 		args = append(args, "-p", "ExecStopPost="+quote(u.StopPost))
@@ -96,9 +99,8 @@ func (s Systemd) Machine() Limits {
 		return m
 	}
 	has := strings.Fields(string(b))
-	var info syscall.Sysinfo_t
-	if slices.Contains(has, "memory") && syscall.Sysinfo(&info) == nil {
-		m.Memory = int64(info.Totalram) * int64(info.Unit)
+	if slices.Contains(has, "memory") {
+		m.Memory = totalMemory()
 	}
 	if slices.Contains(has, "cpu") {
 		m.CPU = runtime.NumCPU()

@@ -11,10 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -29,9 +32,52 @@ import (
 //
 // Dir holds, for a unit name: name.json (the unit), name.lock (locked while its supervisor runs:
 // the unit exists exactly then), name.pid ("<supervisor> <holder>") and name.log.
+//
+// A unit of work (Unit.Work) is in two more jobs, one in another: its person's, in the group's
+// (workJobs). A job's name lasts as long as someone has it open, so each supervisor keeps both.
 type Detached struct {
 	Dir string
+
+	mu   sync.Mutex
+	work *Job // the group's, open once limited
 }
+
+// workJobs names the jobs who's work is in, the outer one first.
+func (d *Detached) workJobs(who string) []string {
+	all := "work-" + groupKey(filepath.Clean(d.Dir))
+	return []string{all, all + "-" + groupKey(who)}
+}
+
+// Limit sets the group's job's limits. What is over a lower one already stays, given no more.
+func (d *Detached) Limit(_ context.Context, l Limits) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.work == nil {
+		j, err := NewJob(d.workJobs("")[0], false)
+		if err != nil {
+			return err
+		}
+		d.work = j
+	}
+	return d.work.Limit(l)
+}
+
+func (d *Detached) Machine() Limits {
+	// MEMORYSTATUSEX
+	var m struct {
+		size, load       uint32
+		total, available uint64
+		_                [5]uint64
+	}
+	m.size = uint32(unsafe.Sizeof(m))
+	l := Limits{CPU: runtime.NumCPU()}
+	if r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m))); r != 0 {
+		l.Memory = int64(m.total)
+	}
+	return l
+}
+
+var procGlobalMemoryStatusEx = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
 
 const (
 	unitStart = "--unit"
@@ -43,6 +89,7 @@ type unitFile struct {
 	Argv          []string `json:"argv"`
 	StopPost      []string `json:"stopPost,omitempty"`
 	StopTimeoutMS int64    `json:"stopTimeoutMs"`
+	Jobs          []string `json:"jobs,omitempty"` // the jobs round its own, the outer one first
 }
 
 // CREATE_NO_WINDOW: a console of its own that is never shown, which the holder and the agents
@@ -77,7 +124,11 @@ func (d *Detached) Start(ctx context.Context, u Unit) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	b, err := json.Marshal(unitFile{Name: u.Name, Argv: u.Argv, StopPost: u.StopPost, StopTimeoutMS: timeout.Milliseconds()})
+	f := unitFile{Name: u.Name, Argv: u.Argv, StopPost: u.StopPost, StopTimeoutMS: timeout.Milliseconds()}
+	if u.Work != WorkNone {
+		f.Jobs = d.workJobs(u.For)
+	}
+	b, err := json.Marshal(f)
 	if err != nil {
 		return err
 	}
@@ -336,9 +387,31 @@ func superRun(file string) int {
 		os.Remove(base + ".lock")
 		return fail(err)
 	}
-	if err := job.Add(holder.Process.Pid); err != nil {
-		fmt.Fprintf(bw, "iridium unit %s: its job: %v\n", u.Name, err)
+	add := func(j *Job, what string) {
+		if err := j.Add(holder.Process.Pid); err != nil {
+			fmt.Fprintf(bw, "iridium unit %s: %s: %v\n", u.Name, what, err)
+		}
 	}
+	for i, name := range u.Jobs {
+		j, err := NewJob(name, false)
+		if err != nil {
+			fmt.Fprintf(bw, "iridium unit %s: job %s: %v\n", u.Name, name, err)
+			continue
+		}
+		defer j.Close()
+		if i > 0 { // the outer one is limited, not weighed (Limit)
+			if err := j.Weigh(); err != nil {
+				fmt.Fprintf(bw, "iridium unit %s: job %s: %v\n", u.Name, name, err)
+			}
+		}
+		add(j, "job "+name)
+	}
+	if len(u.Jobs) > 0 {
+		if err := job.Weigh(); err != nil {
+			fmt.Fprintf(bw, "iridium unit %s: its job: %v\n", u.Name, err)
+		}
+	}
+	add(job, "its job")
 	if err := writeAtomic(base+".pid", []byte(fmt.Sprintf("%d %d\n", os.Getpid(), holder.Process.Pid))); err != nil {
 		fmt.Fprintf(bw, "iridium unit %s: %v\n", u.Name, err)
 	}

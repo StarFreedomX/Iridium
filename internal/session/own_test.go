@@ -1,14 +1,20 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/platform"
 )
 
 func groupRig(t *testing.T) *rig {
@@ -188,5 +194,56 @@ func TestStanding(t *testing.T) {
 				t.Errorf("%s: %s listed %v, want %v", c.Name, s.ID, got, want)
 			}
 		}
+	}
+}
+
+// Whose an agent is, as work is shared out: who opened it, down the chain of agents; written as
+// Options.Person has it.
+func TestPerson(t *testing.T) {
+	t.Parallel()
+	r := groupRig(t)
+	opened, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd}, "")
+	child, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Caller: opened}, "ir:"+opened)
+	none, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd}, "")
+	const kumo = "mtpequv7ss2tfzzv/rfyqxjtgnatuqqrh"
+	_ = r.store.SetOpener(opened, kumo)
+	_ = r.store.SetOpener(child, ident.AgentPrefix+opened)
+	for id, want := range map[string]string{opened: kumo, child: kumo, none: ""} {
+		if got := r.m.person(id); got != want {
+			t.Errorf("person %q, want %q", got, want)
+		}
+	}
+	r.m.o.Person = func(who string) string { return strings.TrimPrefix(who, "mtpequv7ss2tfzzv/") }
+	if got := r.m.person(child); got != "rfyqxjtgnatuqqrh" {
+		t.Errorf("person %q", got)
+	}
+}
+
+// whoLauncher notes whose each unit is as it starts.
+type whoLauncher struct {
+	platform.Launcher
+	who chan string
+}
+
+func (l whoLauncher) Start(ctx context.Context, u platform.Unit) error {
+	l.who <- u.For
+	return l.Launcher.Start(ctx, u)
+}
+
+// An agent is its opener's from its first start on.
+func TestStartedFor(t *testing.T) {
+	t.Parallel()
+	who := make(chan string, 8)
+	r := newRig(t, func(_ *config.Config, o *Options) { o.Launcher = whoLauncher{o.Launcher, who} })
+	if _, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "hello", Opener: "n/kumo"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-who:
+		if got != "n/kumo" {
+			t.Errorf("started for %q", got)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("not started")
 	}
 }

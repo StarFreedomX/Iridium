@@ -857,6 +857,7 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 		req.Input = session.NewInputID()
 		s.noteInput("", req.Input, by)
 	}
+	req.Opener = c.ID()
 	id, err := s.m.Create(ctx, req, s.fromOf(c, req.Caller))
 	if id != "" && err == nil {
 		// Who sees its record: the people any new channel has (defaultPeople).
@@ -866,9 +867,6 @@ func (s *Server) create(ctx context.Context, c caller, req api.NewSession) (stri
 	}
 	if id != "" {
 		s.noteInput(id, "", by)
-		if err := s.st.SetOpener(id, c.ID()); err != nil {
-			s.logf("server: opener of %s: %v", id, err)
-		}
 		if err == nil && req.Role == "" && req.Agent != "" {
 			if who, ok := s.userOf(c, req.Caller); ok && who != "" {
 				avatar := ""
