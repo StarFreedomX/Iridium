@@ -54,6 +54,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const faceSrc = botEditable ? (localBot.avatar ?? avatar ?? card?.avatar) : self ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
   const access = card?.access;
   const shown = {
+    who: id,
     face: <Avatar src={faceSrc} name={currentName} size={56} type={isBotUser ? "bot" : undefined} pattern={personPattern(user)} />,
     name: stripNodePrefix(currentName, node),
     node,

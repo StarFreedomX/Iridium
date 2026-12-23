@@ -211,6 +211,9 @@ export function useNodeHue(id: string, face?: string): number | null {
   return ring.known().get(face) ?? null;
 }
 
+/** The hue of #rrggbb; null: a grey, or not one. */
+export const hexHue = (hex: string): number | null => (/^#[0-9a-f]{6}$/i.test(hex) ? mainHue(new Uint8ClampedArray([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(255))) : null);
+
 /** The two hues of the face drawn in el (a card's banner, glow.tsx): its picture's, else its mark's
  *  or pattern's first colour; null: it has none. At once where they are kept or the picture is in
  *  memory, so a card opens in its colours; else a promise. */
@@ -219,7 +222,7 @@ export function huesOfFace(el: HTMLElement): Two | null | Promise<Two | null> {
   if (src) return src === AGY_DATA_URI ? beside(BRAND.agy!) : card.now(src);
   for (const p of el.querySelectorAll('svg [fill^="#"]')) {
     const hex = p.getAttribute("fill")!;
-    const h = /^#[0-9a-f]{6}$/i.test(hex) ? mainHue(new Uint8ClampedArray([1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).concat(255))) : null;
+    const h = hexHue(hex);
     if (h !== null) return beside(h);
   }
   return null;

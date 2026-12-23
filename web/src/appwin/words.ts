@@ -150,7 +150,7 @@ const EN: Record<string, string> = {
   跟随系统: "System",
   强调色: "Accent color",
   侧栏底色: "Sidebar tint",
-  头像框: "Avatar rim",
+  图标边框: "Icon rim",
   黑白: "Monochrome",
   流动: "Flow",
   默认: "Default",

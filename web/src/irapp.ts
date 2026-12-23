@@ -8,7 +8,7 @@ import { seek } from "./chat/channel/seek";
 import { funOn, setFun } from "./fun";
 import { langNow, setLang, t } from "./i18n";
 import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
-import { isTint, setTint, tintNow } from "./tint";
+import { chosenTint, isTint, setTint } from "./tint";
 import { frameNow, setFrame } from "./frame";
 import { railTintNow, setRailTint } from "./railtint";
 import { isColor } from "./tagcolor";
@@ -311,7 +311,7 @@ function takeRailTint(v: string) {
   if (t !== railTintNow()) setRailTint(t);
 }
 
-/** 头像框 as the app has it: "" the theme's, or a colour. */
+/** 图标边框 as the app has it: "" the theme's, or a colour. */
 function takeFrame(v: string) {
   const c = isColor(v) ? v : "";
   if (c !== frameNow()) setFrame(c);
@@ -319,7 +319,7 @@ function takeFrame(v: string) {
 
 /** 颜色 as the app has it (gui.go setLook): chosen on another Iridium's page, this one the same. */
 function takeTint(v: string) {
-  if (isTint(v) && v !== tintNow()) setTint(v);
+  if (isTint(v) && v !== chosenTint()) setTint(v);
 }
 
 function takeLang(l: "zh" | "en") {
@@ -398,7 +398,7 @@ export function tellRailTint(v: string) {
   if (greeted) ask("railtint", v);
 }
 
-/** 头像框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */
+/** 图标边框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */
 export function tellFrame(v: string) {
   if (greeted) ask("frame", v);
 }

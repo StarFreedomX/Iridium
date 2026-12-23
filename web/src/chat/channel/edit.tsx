@@ -118,11 +118,11 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
               face is the key that changes it. */}
           <div data-glow="" className={cn("relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]", !agent && "face-c")}>
             <span className="absolute inset-0 overflow-hidden rounded-lg">
-              <FaceGlow seed={face} />
+              <FaceGlow seed={face} who={agent && agentOfRecord(agent)} />
             </span>
             <Tip label={t("profile.avatarChange")}>
               <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-face bg-paper">
-                <span data-glow-face="" className="relative grid size-14 place-items-center overflow-hidden rounded-face g-disc">
+                <span data-glow-face="" className="relative grid size-14 place-items-center rounded-face g-disc">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
                 </span>

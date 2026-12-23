@@ -2,7 +2,7 @@
 {{define "ir" -}}
 <ir>
 ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k@=- (stdin) | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
-Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages.
+Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages, packs (appearance).
 Computers: <computer>@<node> is one: host@<node> a Link node's host (files, shell, remote agents, icu; list: GET internal/nodes), or <name>@<node> one joined by Lite Bash (files, shell, and icu where Computer Use is on).
 Places: /@ir/<computer>@<node>/<path> is a path there: ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. For ir routes, ir sh/cp and single files. Native paths, local search, listings and commands are this machine only.
 ICU (Iridium Computer Use): the icu tool sees and operates app windows in the background, on this computer or <computer>@<node> (ir help icu).

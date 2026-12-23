@@ -58,7 +58,7 @@ const link = (l: Partial<Link>) => setCarried("link", { ...(getCarried<Link>("li
 // "live" and "archived" (the server's session.LiveKey): the archived, most of it, are not sent
 // again at each change of the others; carried here as "list", whole. "side": this
 // Iridium's 待办 as the server works it out (sidebar.tsx InboxKey).
-const ALWAYS = ["faces", "live", "archived", "guilds", "noderows", "update", "needs", "terminals", "channels", "avatars", "cards", "voice", "ats", "unread", "roles", "scripts", "favorites", "public", "terms", "side", "binds"];
+const ALWAYS = ["faces", "live", "archived", "guilds", "noderows", "update", "needs", "terminals", "channels", "avatars", "cards", "voice", "ats", "unread", "roles", "scripts", "favorites", "packs", "public", "terms", "side", "binds"];
 /** How many states a stream carries at most, the server's (api.MaxWatch): 40 here once, a
  *  channel of many agents had some of their states never carried. */
 export const MAX_KEYS = MaxWatch;

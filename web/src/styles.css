@@ -341,7 +341,7 @@
 /* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {
-  background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
+  background: linear-gradient(var(--ground, var(--paper)) calc(100% - 1.25rem), transparent);
 }
 /* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
    capsule bar, animating only transform and opacity on the compositor. */
@@ -1750,7 +1750,7 @@ html[data-slicing="1"] * {
     display: flex;
     align-items: center;
     padding-left: 0.875rem;
-    background: linear-gradient(to right, transparent, var(--paper) 12px);
+    background: linear-gradient(to right, transparent, var(--ground, var(--paper)) 12px);
   }
 }
 

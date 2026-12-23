@@ -82,6 +82,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/avatar", s.nonGuestOr(s.readsChoices, s.agentModelFace))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
+	s.packRoutes(mux)
 }
 
 // plainWakeFrom are the senders whose every message wakes an agent (on: its wake-ups), as its

@@ -793,6 +793,10 @@ var schema = []string{
 	`ALTER TABLE usage ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE usage ADD COLUMN turns INTEGER NOT NULL DEFAULT 1;
 	CREATE INDEX usage_open ON usage(session) WHERE open = 1;`,
+	// 116: appearance packs (docs/packs.md): who imported each, and the ones each person or agent
+	// has on (who: its ID; packs: their IDs, the topmost first, by spaces).
+	`CREATE TABLE packs (id TEXT PRIMARY KEY, by_who TEXT NOT NULL);
+	CREATE TABLE packs_worn (who TEXT PRIMARY KEY, packs TEXT NOT NULL);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
