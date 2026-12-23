@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -223,19 +224,23 @@ func TestRailHiddenAndChrome(t *testing.T) {
 	if !ok || key.X > 20 || key.Y > 20 {
 		t.Fatalf("hidden: its key %+v %v", key, ok)
 	}
-	if m.told != (pageChrome{Keys: "right", Inset: 48}) {
+	keys := "right"
+	if runtime.GOOS == "darwin" {
+		keys = "" // the window's own buttons
+	}
+	if m.told != (pageChrome{Keys: keys, Inset: 48}) {
 		t.Fatalf("hidden: told %+v", m.told)
 	}
 	m, tt = draw("left", false, 1000, 700)
 	if _, ok := tt.Find(say("展开服务器栏")); ok {
 		t.Fatal("shown: the key to bring it back")
 	}
-	if m.told != (pageChrome{Keys: "right"}) {
+	if m.told != (pageChrome{Keys: keys}) {
 		t.Fatalf("shown: told %+v", m.told)
 	}
 	// Narrow, the rail at the left: the page's keys at its right (Windows, Linux).
 	m, _ = draw("left", false, 420, 800)
-	if m.told != (pageChrome{Keys: "right"}) {
+	if m.told != (pageChrome{Keys: keys}) {
 		t.Fatalf("portrait, rail left: told %+v", m.told)
 	}
 }

@@ -12,8 +12,9 @@ import (
 	"testing"
 )
 
-// fakes are an ssh that runs the command here with HOME the test's, and a systemctl in that
-// HOME's ~/.local/bin that only writes what it was asked (the real services are never touched).
+// fakes are an ssh that runs the command here with HOME the test's, and a systemctl
+// and a launchctl in that HOME's ~/.local/bin that only write what they were asked (the real
+// services are never touched).
 func fakes(t *testing.T) (ssh, home string) {
 	dir := t.TempDir()
 	home = filepath.Join(dir, "home")
@@ -25,14 +26,20 @@ while [ $# -gt 0 ]; do
 done
 shift # the destination
 case "$1" in "uname -sm") echo "$FAKE_UNAME"; exit 0 ;; esac
-HOME=$FAKE_HOME exec sh -c "$1"
+HOME=$FAKE_HOME PATH=$FAKE_HOME/.local/bin:$PATH exec sh -c "$1"
 `), 0o755)
 	os.WriteFile(filepath.Join(home, ".local", "bin", "systemctl"), []byte(`#!/bin/sh
 echo "$*" >>"$HOME/systemctl.log"
 case "$*" in *is-enabled*) [ -f "$HOME/enabled" ] ;; *) exit 0 ;; esac
 `), 0o755)
+	os.WriteFile(filepath.Join(home, ".local", "bin", "launchctl"), []byte(`#!/bin/sh
+echo "$*" >>"$HOME/launchctl.log"
+case "$*" in print*/iridium) [ -f "$HOME/enabled" ] && echo "state = running" ;; esac
+`), 0o755)
 	t.Setenv("FAKE_HOME", home)
-	t.Setenv("FAKE_UNAME", map[string]string{"amd64": "Linux x86_64", "arm64": "Linux aarch64"}[runtime.GOARCH])
+	t.Setenv("FAKE_UNAME", map[string]string{
+		"linux/amd64": "Linux x86_64", "linux/arm64": "Linux aarch64", "darwin/amd64": "Darwin x86_64", "darwin/arm64": "Darwin arm64",
+	}[runtime.GOOS+"/"+runtime.GOARCH])
 	return ssh, home
 }
 
@@ -69,14 +76,18 @@ func TestPush(t *testing.T) {
 	if err := Push(ctx, o); err != nil {
 		t.Fatal(err)
 	}
-	if log := read(filepath.Join(home, "systemctl.log")); !strings.Contains(log, "--user restart iridium.service") {
-		t.Fatalf("systemctl %q", log)
+	ctl, restart := "systemctl", "--user restart iridium.service"
+	if runtime.GOOS == "darwin" {
+		ctl, restart = "launchctl", "kickstart -k "
+	}
+	if log := read(filepath.Join(home, ctl+".log")); !strings.Contains(log, restart) {
+		t.Fatalf("%s %q", ctl, log)
 	}
 	if _, err := os.Stat(filepath.Join(home, ".local", "opt", "iridium", ".iridium-push")); err == nil {
 		t.Error("left the pushed file")
 	}
 	// Another platform: nothing sent.
-	t.Setenv("FAKE_UNAME", "Darwin arm64")
+	t.Setenv("FAKE_UNAME", "FreeBSD amd64")
 	if err := Push(ctx, o); err == nil || !strings.Contains(err.Error(), "this binary is for") {
 		t.Fatalf("other platform: %v", err)
 	}
@@ -86,6 +97,9 @@ func TestPush(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("node new is Linux only")
+	}
 	key := filepath.Join(t.TempDir(), "key")
 	os.WriteFile(key+".pub", []byte("ssh-ed25519 AAAA test\n"), 0o600)
 	var ran [][]string

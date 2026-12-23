@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -276,8 +277,12 @@ func TestAdmin(t *testing.T) {
 		}
 	}
 	// What the daemon's steps work with: Iridium's own directories.
+	units := filepath.Join("systemd", "user")
+	if runtime.GOOS == "darwin" {
+		units = "LaunchAgents"
+	}
 	o, err := publicOptions(person.cfg)
-	if err != nil || o.Dir != filepath.Join(person.cfg.StatePath(), "cloudflared") || !strings.HasSuffix(o.UnitDir, filepath.Join("systemd", "user")) {
+	if err != nil || o.Dir != filepath.Join(person.cfg.StatePath(), "cloudflared") || !strings.HasSuffix(o.UnitDir, units) {
 		t.Fatalf("public options: %+v %v", o, err)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: ""}, nil); err != nil {
