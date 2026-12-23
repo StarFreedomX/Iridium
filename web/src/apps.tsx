@@ -296,21 +296,6 @@ export async function setOwner(qc: QueryClient, id: string, o: SetOwner) {
   }
 }
 
-/** Change only the grants edited here. Other logins may be outside this viewer's list. */
-export async function shareComputer(qc: QueryClient, app: App, node: string, picked: string[]) {
-  const api = apiOf(qc);
-  const before = new Set(app.users);
-  const after = new Set(picked);
-  const changes = [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id));
-  const results = await Promise.allSettled(changes.map((id) => {
-    const who = `${node}/${id}`;
-    return after.has(id) ? api.setAccess(app.id, who, { bash: true }) : api.revokeAccess(app.id, who);
-  }));
-  const failed = results.find((r) => r.status === "rejected");
-  if (failed) toast(t("err.action"), { error: true, description: errText(failed.reason) });
-  void qc.invalidateQueries({ queryKey: ["apps"] });
-}
-
 /** Asks computer a's for g (api.grantMachine): anything more is confirmed at its terminal, which
  *  the toast says while it waits; true once given. */
 export function useGrant(a: App) {
