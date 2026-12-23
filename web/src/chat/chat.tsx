@@ -199,7 +199,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
                   <Rename s={s} done={() => setRenamingId(null)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={!s.computer ? () => setRenamingId(s.id) : undefined}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenamingId(s.id)}>
                   {titleOf(s)}
                 </h1>
               )}

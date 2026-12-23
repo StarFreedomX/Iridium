@@ -21,7 +21,6 @@ import { recordAhead, showRecord } from "./chat/recordopen";
 import type { Agent, Color, Guilds, Need, Session, Side, Status } from "./api/types.gen";
 import { freshTaken, NO_GUILDS, placesOf, useFresh, withGroupOrder, withMark, type Places } from "./guilds";
 import { colorName, colorVar, Marked, sessionTags, TagDots, useFolderColors, type Tags } from "./colors";
-export { sessionTags };
 import { ahead, behind, mayWarm } from "./chats";
 import { ahead as prefetch, useAhead } from "./prefetch";
 import { warmUp } from "./warm";
@@ -497,7 +496,7 @@ export function Sidebar(p: Props) {
   groupKeys.current = p.tree.workspaces.flatMap((w) => (w.id !== 0 && !w.scratch ? [w.key] : []));
   const canMoveChannel = useCallback((d: Dragged) => {
     const s = allById.current.get(d.id);
-    return !!s && !!s.channel && !s.node && !s.computer;
+    return !!s && !!s.channel && !s.node;
   }, []);
   const place = useCallback((id: string, target: Session, edge: Edge, lane: string) => {
     const sibs = lanes.current.get(lane) ?? [];
@@ -2282,10 +2281,9 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
   const menuEver = useEver(menuAt !== null);
   const [renaming, setRenaming] = useState(false);
   const rest = useRef<number | undefined>(undefined);
-  const reorder = !renaming && !picking && (!s.computer || lane === FAV);
   // Held and moved: dragged among those beside it, as with a mouse (reorder.ts touchDrag); one out
-  // of its place (a search's, another Iridium's channel, a remote computer's) only to a chat, to be named there.
-  const lp = useLongPress((p) => !picking && (closeAnySwipe(), setMenuAt({ x: p.x, y: p.y })), { onHeldMove: !renaming && !picking ? (row, from, pid) => (closeAnySwipe(true), setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: reorder && lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
+  // of its place (a search's, another Iridium's channel) only to a chat, to be named there.
+  const lp = useLongPress((p) => !picking && (closeAnySwipe(), setMenuAt({ x: p.x, y: p.y })), { onHeldMove: !renaming && !picking ? (row, from, pid) => (closeAnySwipe(true), setMenuAt(null), touchDrag({ kind: "s", id: s.id, lane: lane && place && !far ? lane : AWAY }, row, from, pid)) : undefined });
   // A session is no chat (kumo, 2026-12-06): pressed, its record in the window over the page
   // (上下文, recordopen.ts), fetched ahead as a channel's chat is.
   const record = !s.channel && !s.subagent;
@@ -2326,10 +2324,10 @@ export const SessionRow = memo(function SessionRow({ s, group: wsGroup, where, d
           e.dataTransfer.setData(SESSION_DRAG, s.id);
           e.dataTransfer.setData("text/plain", s.id);
           e.dataTransfer.effectAllowed = "all";
-          if (reorder && lane) startDrag({ kind: "s", id: s.id, lane }, e.currentTarget as HTMLElement);
+          if (lane) startDrag({ kind: "s", id: s.id, lane }, e.currentTarget as HTMLElement);
         },
         onDragEnd: endDrag,
-        ...(reorder && lane && place
+        ...(lane && place
           ? dropTarget("s", s.id, lane, (d: Dragged, edge) => place(d.id, s, edge, lane), pinLine && pinFolder ? { kind: "f", lane, line: pinLine, drop: (d) => pinFolder(d.id, lane) } : undefined, anyLane)
           : {}),
       }
@@ -2570,16 +2568,15 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
       { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ];
   // A guest, of a channel it is in (docs/api.md "身份"): its own 收藏, 标为已读 and 免打扰, the
-  // channel's pin and name (local only), the ID; not its archiving (one not a guest may be in it).
-  const remote = !!s.computer;
+  // channel's pin and name, the ID; not its archiving (one not a guest may be in it).
   if (!full)
     return [
       ...markDone,
       ...(!s.archived || isFavorite(s.id) ? [isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) }] : []),
-      ...(s.archived || remote ? [] : [s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) }]),
+      ...(s.archived ? [] : [s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) }]),
       ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
       { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
-      ...(s.archived || remote ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }]),
+      ...(s.archived ? [] : [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }]),
       { icon: <Copy size={15} />, label: t("menu.copyId"), run: run(() => writeText(s.id), t("toast.copied")) },
     ];
   const following = s.agents?.filter((a) => a.archiveWith);
@@ -2605,11 +2602,11 @@ export function sessionActions(s: Session, rename: () => void, full = true, onPi
     ...pickItem,
     // 收藏 (favorites.ts): one not archived, or one favoured to take it off.
     ...(!s.archived || isFavorite(s.id) ? [isFavorite(s.id) ? { icon: <BookmarkMinus size={15} />, label: t("menu.unfavorite"), run: () => setFavorite(s.id, false) } : { icon: <Bookmark size={15} />, label: t("menu.favorite"), run: () => setFavorite(s.id, true) }] : []),
-    ...(!remote ? [s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) }] : []),
+    s.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: run(() => patchSessions(s.id, { pinned: false })) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: run(() => patchSessions(s.id, { pinned: true })) },
     // 标为已读 (otae, 2026-11-30): what is unread in it, or names me there, read on every device.
     ...(unreadOf(s.id) > 0 || atOf(s.id) ? [{ icon: <CheckCheck size={15} />, label: t("menu.markRead"), run: run(() => markRead(s.id)) }] : []),
     { icon: <Moon size={15} />, label: t(isQuiet(s.id) ? "menu.unquiet" : "menu.quiet"), run: () => setQuiet(s.id, !isQuiet(s.id)) },
-    ...(!remote ? [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: rename }] : []),
+    { icon: <Pencil size={15} />, label: t("menu.rename"), run: rename },
     // A session is no chat (kumo, 2026-12-06): to talk to it, a channel made with it in it.
     ...(!s.channel && !s.subagent && !s.archived ? [{ icon: <MessageSquarePlus size={15} />, label: t("menu.continueInChannel"), run: run(() => continueInChannel(s)) }] : []),
     // 存为角色 (roles.tsx saveAsRole; kumo, 2026-12-08: in every agent's menu): an agent's own
@@ -2635,7 +2632,7 @@ export function sessionSwipeActions(s: Session, opts: { full: boolean; unread: n
       acts.push({ key: "done", icon: <Check size={16} strokeWidth={2.25} />, label: t("menu.markDone"), tone: "done", run: run(() => clearChannelNeed(s.id)) });
     } else if (opts.unread > 0 || opts.at) {
       acts.push({ key: "read", icon: <CheckCheck size={16} strokeWidth={2.2} />, label: t("menu.markRead"), tone: "read", run: run(() => markRead(s.id)) });
-    } else if (!s.computer) {
+    } else {
       acts.push(
         s.pinned
           ? { key: "unpin", icon: <PinOff size={16} />, label: t("menu.unpin"), tone: "pin", run: run(() => patchSessions(s.id, { pinned: false })) }

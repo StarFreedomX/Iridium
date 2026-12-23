@@ -130,11 +130,10 @@ export function ChannelCard({
   const row = rowIn(useList(), id) ?? farRow ?? session;
   const isChannel = row ? !!row.channel : true;
   const members = useMembers(id, "", isChannel);
-  // Inline edits (name, face, local cwd): one of its people's, a guest of it too (docs/api.md "身份"),
-  // local or linked-node only (remote-computer channels cannot be modified here).
+  // Inline edits (name, face, local cwd): one of its people's, a guest of it too (docs/api.md "身份").
   // A node's channel: its row as the node shares it; its card and edits asked of the node,
   // done there (docs/link.md "对方 agent 的操作").
-  const may = isChannel && mayAct(members) && !row?.computer;
+  const may = isChannel && mayAct(members);
   const pq = profileQ(id);
   const q = useQuery({ ...pq, staleTime: 5_000, enabled: isChannel });
   const qc = useQueryClient();

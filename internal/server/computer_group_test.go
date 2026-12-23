@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
-func TestRemoteLockdown(t *testing.T) {
+// The groups and folders of a connected computer are not modified here, but for their order.
+func TestComputerGroupLocked(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, withStartedDiscover(t))
 
@@ -36,14 +36,8 @@ func TestRemoteLockdown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var remoteMade satori.Channel
-	l.wantSat(http.StatusOK, "web", "channel.create", createBody(api.NewSession{Cwd: atComputer("remote-pc", remoteDir)}), &remoteMade)
-	remoteCh := remoteMade.ID
-	var remoteSubMade satori.Channel
-	l.wantSat(http.StatusOK, "web", "channel.create", createBody(api.NewSession{Cwd: atComputer("remote-pc", remoteDir+"/sub")}), &remoteSubMade)
-
-	localCh := l.create(http.StatusOK, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
-	localAgent := l.agentOf(localCh)
+	l.atPC("remote-pc", remoteDir)
+	l.atPC("remote-pc", remoteDir+"/sub")
 
 	// Remote guild: rename, colour, path, parent and avatar changes are forbidden; cross-machine order stays allowed.
 	l.want(http.StatusForbidden, "web", "PATCH", fmt.Sprintf("/v1/internal/guilds/%d", remoteWS.ID), api.GuildPatch{Name: new("nope")}, nil)
@@ -73,27 +67,4 @@ func TestRemoteLockdown(t *testing.T) {
 		"channel_id": satori.FolderPrefix + remoteGroupPath + "/sub",
 		"_data":      map[string]any{"color": "blue"},
 	}, nil)
-
-	// Remote channel.update: name, color, pinned, order and workspace are forbidden.
-	for _, body := range []map[string]any{
-		{"channel_id": remoteCh, "data": map[string]any{"name": "nope"}},
-		{"channel_id": remoteCh, "_data": map[string]any{"color": "red"}},
-		{"channel_id": remoteCh, "_data": map[string]any{"pinned": true}},
-		{"channel_id": remoteCh, "_data": map[string]any{"order": 5}},
-		{"channel_id": remoteCh, "_data": map[string]any{"workspace": localWS.ID}},
-	} {
-		l.wantSat(http.StatusForbidden, "web", "channel.update", body, nil)
-	}
-	// Archiving and restoring a remote channel stay allowed (docs/plan.md).
-	l.wantSat(http.StatusOK, "web", "channel.update", map[string]any{"channel_id": remoteCh, "_data": map[string]any{"archived": true}}, nil)
-	l.wantSat(http.StatusOK, "web", "channel.update", map[string]any{"channel_id": remoteCh, "_data": map[string]any{"archived": false}}, nil)
-
-	// Remote channel profile and avatar endpoints are forbidden.
-	l.want(http.StatusForbidden, "web", "PATCH", "/v1/internal/channels/"+remoteCh, api.ChannelPatch{Name: new("nope")}, nil)
-	l.want(http.StatusForbidden, "web", "PUT", "/v1/internal/channels/"+remoteCh+"/avatar", bytes.NewReader(nil), nil)
-	l.want(http.StatusForbidden, "web", "DELETE", "/v1/internal/channels/"+remoteCh+"/avatar", nil, nil)
-	l.want(http.StatusForbidden, "web", "PATCH", "/v1/internal/channels/"+remoteCh+"/members/"+ident.AgentOf(l.s.self, localAgent), api.MemberPatch{Nick: new("nope")}, nil)
-
-	// Local channel profile rename stays allowed.
-	l.want(http.StatusOK, "web", "PATCH", "/v1/internal/channels/"+localCh, api.ChannelPatch{Name: new("ok-local")}, nil)
 }

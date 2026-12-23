@@ -229,29 +229,11 @@ func workspaceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// errRemoteManaged refuses management changes on remote-executor groups, folders, sessions and
-// channels. Ordering groups and archiving/restoring remote sessions stay allowed (docs/plan.md).
-var errRemoteManaged = &access.Denied{What: "modifying remote groups, folders or channels", Rule: "remote groups, folders and channels cannot be modified here"}
+// errRemoteManaged refuses management changes on the groups and folders of a connected computer.
+// Ordering groups stays allowed (docs/plan.md).
+var errRemoteManaged = &access.Denied{What: "modifying a computer's groups or folders", Rule: "a connected computer's groups and folders cannot be modified here"}
 
 func isRemotePath(path string) bool { return place.FromKey(path).App != "" }
-
-func (s *Server) remoteChannel(id string) bool {
-	if s.ss != nil {
-		if st, ok := s.ss.Where(id); ok {
-			return st.Computer != ""
-		}
-	}
-	if s.m != nil {
-		if st, ok := s.m.Where(id); ok {
-			return st.Computer != ""
-		}
-	}
-	return false
-}
-
-func remoteManagedPatch(p api.SessionPatch) bool {
-	return p.Name != nil || p.Color != nil || p.Pinned != nil || p.Order != nil || p.Workspace != nil || p.Cwd != nil || (p.Detach != nil && *p.Detach)
-}
 
 // Removing a group leaves its channels ungrouped and the folder on disk.
 func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
@@ -414,9 +396,6 @@ func (s *Server) patchAs(ctx context.Context, cl caller, id string, p api.Sessio
 	// A channel: whoever manages it, an agent not in it too (managesChannel); a session: inChannel.
 	if err := s.managesChannel(cl, id); err != nil {
 		return err
-	}
-	if remoteManagedPatch(p) && s.remoteChannel(id) {
-		return errRemoteManaged
 	}
 	if p.Cwd != nil {
 		if err := s.needNonGuest(cl); err != nil {

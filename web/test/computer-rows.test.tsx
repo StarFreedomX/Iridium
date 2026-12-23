@@ -1,6 +1,5 @@
-// Remote executor groups, folders and sessions/channels have management controls locked down in
-// the sidebar menus, group/channel/agent cards and swipe actions (docs/plan.md keeps group order
-// and archiving/restoring), while local groups expose right-click rename.
+// A channel on a connected computer is this Iridium's: its menu, swipe actions and colour tags are
+// those of a local one. A computer's groups and folders are not modified here.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -9,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
 import { t } from "../src/i18n";
-import { sessionActions, sessionSwipeActions, sessionTags, Sidebar } from "../src/sidebar";
+import { sessionTags } from "../src/colors";
+import { sessionActions, sessionSwipeActions, Sidebar } from "../src/sidebar";
 import { setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
 
@@ -31,30 +31,22 @@ const S = (id: string, cwd: string, workspace: number, more: Partial<Session> = 
   ...more,
 });
 
-describe("remote session actions, swipe actions and tags", () => {
-  test("remote session omits pin, rename and color tags; keeps archive, favorite, copy ID and stop", () => {
-    const remote = S("r1", "C:/work", 1, { computer: "pc-1", status: "running" });
-    const labels = sessionActions(remote, () => {}, true).map((x) => x.label);
-    expect(labels).not.toContain(t("menu.rename"));
-    expect(labels).not.toContain(t("menu.pin"));
-    expect(labels).not.toContain(t("menu.unpin"));
-    expect(labels).toContain(t("menu.archive"));
-    expect(labels).toContain(t("menu.favorite"));
-    expect(labels).toContain(t("menu.copyId"));
-    expect(labels).toContain(t("menu.stop"));
-    expect(sessionTags(remote, true)).toBeUndefined();
-    expect(sessionSwipeActions(remote, { full: true, unread: 0, at: false }).map((x) => x.key)).toEqual(["archive"]);
-
-    const local = S("l1", "/work", 2);
-    const localLabels = sessionActions(local, () => {}, true).map((x) => x.label);
-    expect(localLabels).toContain(t("menu.rename"));
-    expect(localLabels).toContain(t("menu.pin"));
-    expect(sessionTags(local, true)).toBeDefined();
-    expect(sessionSwipeActions(local, { full: true, unread: 0, at: false }).map((x) => x.key)).toEqual(["pin", "archive"]);
-  });
+describe("a computer's channel", () => {
+  for (const full of [true, false])
+    test(`has a local one's actions, swipe actions and tags (${full ? "Member" : "Restricted"})`, () => {
+      const local = S("c1", "/work", 1);
+      const there = S("c1", "C:/work", 1, { computer: "pc-1" });
+      const labels = (s: Session) => sessionActions(s, () => {}, full).map((x) => x.label);
+      expect(labels(there)).toEqual(labels(local));
+      expect(labels(there)).toContain(t("menu.rename"));
+      expect(labels(there)).toContain(t("menu.pin"));
+      expect(sessionTags(there, full)).toBeDefined();
+      const swipes = (s: Session) => sessionSwipeActions(s, { full, unread: 0, at: false }).map((x) => x.key);
+      expect(swipes(there)).toEqual(swipes(local));
+    });
 });
 
-describe("remote and local group/folder menus and group card", () => {
+describe("a computer's and a local group's and folder's menus and card", () => {
   beforeEach(() => {
     setCarried("side", undefined);
     vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
