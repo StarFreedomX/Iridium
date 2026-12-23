@@ -155,11 +155,15 @@ func (s *Server) botTarget(c caller, target string) (node, computer string, ok b
 		if at.Computer == "" {
 			return at.ID, "", c.Web() && s.receivedNodeAdmin(c, at.ID) == nil
 		}
+		// Their own there: a pair's, not one shared with them.
+		if !s.boundAt(c.ID(), at.ID) {
+			return "", "", false
+		}
 		s.pairPCs.mu.Lock()
 		defer s.pairPCs.mu.Unlock()
 		pair, ok := s.pairPCs.of[[2]string{c.ID(), at.ID}]
 		if ok {
-			for _, pc := range pair.computers {
+			for _, pc := range pair.Computers {
 				if pc.ID != "" && gate.NameKey(pc.Name) == gate.NameKey(at.Computer) {
 					return at.ID, pc.ID, true
 				}
@@ -360,8 +364,8 @@ func (s *Server) botOptions(c caller, ch string, grants []botGrant) (botPanel, e
 	}
 	s.pairPCs.mu.Unlock()
 	for _, pair := range pairs {
-		for _, pc := range pair.computers {
-			add(place.At(pc.Name, s.nodeName(pair.peer)))
+		for _, pc := range pair.Computers {
+			add(place.At(pc.Name, s.nodeName(pair.Peer)))
 		}
 	}
 	slices.Sort(out.Targets[1:])

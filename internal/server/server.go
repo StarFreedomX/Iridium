@@ -66,7 +66,7 @@ type Server struct {
 	connects       connects   // applications for a connection (connectask.go)
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
-	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
+	pairPCs        pairPlaces // the people's computers at the other nodes (binds.go)
 	linkCbMu       sync.Mutex
 	linkCallbacks  map[string]linkCallback // per-terminal callback secret -> origin (term_link_command.go)
 	// personas: the agents' hosts' personas, kept a while (personas.go).
@@ -374,6 +374,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		s.initErr = err
 		return s
 	}
+	s.loadPairPlaces()
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)

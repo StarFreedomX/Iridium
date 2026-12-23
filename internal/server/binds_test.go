@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 // A person of A asks B's to be bound (docs/link.md "账号绑定"): B's login alone has the ask in its
@@ -81,7 +83,7 @@ func TestBindPair(t *testing.T) {
 		t.Helper()
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			a.s.pairPCs.mu.Lock()
-			n := len(a.s.pairPCs.of[[2]string{aMe, b.s.self}].computers)
+			n := len(a.s.pairPCs.of[[2]string{aMe, b.s.self}].Computers)
 			a.s.pairPCs.mu.Unlock()
 			if n == want {
 				return
@@ -348,4 +350,84 @@ func TestBindEnds(t *testing.T) {
 	if r, ok := a.s.bindRow(aMe, b.s.self); !ok || r.State != store.BindDrop {
 		t.Fatalf("not kept to be told: %+v", r)
 	}
+}
+
+// A computer's roster names a person of another node with no binding and no role on the Link: turns
+// there list it to them (pairPlaces), across a restart, with what was shared while that node was
+// away, and no more once they are off the roster. It is listed alone: no Bot of theirs is given it.
+func TestSharedComputersListed(t *testing.T) {
+	c := start(t)
+	rB := newRestartRig(t)
+	b, stopB := rB.up()
+	pairBoth(t, b, c)
+	computer := func(name string) string {
+		t.Helper()
+		pc, _, err := c.s.gate().CreateApp(name, api.TypeComputer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.s.gate().SetOwner(pc.ID, c.s.meID()); err != nil {
+			t.Fatal(err)
+		}
+		return pc.ID
+	}
+	pc := computer("box")
+	info, err := b.s.gate().CreateWebLogin("alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.s.joined(webapp.Joined{Endpoint: info})
+	alice := caller{Identity: b.s.webWho(info.ID, "alice")}
+	lid, _ := c.s.links.Of(b.s.self)
+	if err := c.s.st.ChangeAccess("link:"+lid, b.s.self+"/*", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	c.s.publishLinkAccess(lid)
+	for end := time.Now().Add(5 * time.Second); b.s.readsShared(alice, c.s.self) == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("alice still has a role on the Link")
+		}
+	}
+	box, box2 := "box@"+b.s.nodeName(c.s.self), "box2@"+b.s.nodeName(c.s.self)
+	names := func() []string {
+		var out []string
+		for _, x := range b.s.linkedComputers(alice) {
+			out = append(out, x.Name)
+		}
+		return out
+	}
+	lists := func(want ...string) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); !slices.Equal(names(), want); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("alice's computers: %v, want %v", names(), want)
+			}
+		}
+	}
+	row := func(pc string) string {
+		return "/v1/internal/machines/" + pc + "/access/" + url.PathEscape(alice.ID())
+	}
+
+	c.want(200, "web", "PUT", row(pc), map[string]any{"bash": true}, nil)
+	lists(box)
+	if places := b.s.termPlaces(t.Context(), alice); !strings.Contains(places, box) {
+		t.Fatalf("not among what alice may use: %s", places)
+	}
+	if _, _, ok := b.s.botTarget(alice, box); ok {
+		t.Fatal("a Bot of alice may be given it")
+	}
+
+	stopB()
+	pc2 := computer("box2")
+	c.want(200, "web", "PUT", row(pc2), map[string]any{"bash": true}, nil)
+	b, _ = rB.up()
+	if got := names(); !slices.Contains(got, box) {
+		t.Fatalf("after a restart: %v", got)
+	}
+	lists(box2, box)
+
+	c.want(200, "web", "DELETE", row(pc), nil, nil)
+	lists(box2)
+	c.want(200, "web", "DELETE", row(pc2), nil, nil)
+	lists()
 }

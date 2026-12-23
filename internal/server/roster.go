@@ -420,8 +420,9 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 		refuse(w, fault.NoSuchLogin, "name one login of this node")
 		return
 	}
+	name, secret := strings.CutPrefix(t.machine, "secret:")
 	var err error
-	if name, secret := strings.CutPrefix(t.machine, "secret:"); secret {
+	if secret {
 		err = s.st.TransferSecret(name, t.Master, who)
 	} else {
 		_, err = s.gate().SetManualOwner(t.machine, strings.TrimPrefix(t.Master, s.self+"/"), strings.TrimPrefix(who, s.self+"/"))
@@ -432,6 +433,10 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 	}
 	s.logf("server: %s gave %s to %s", c.Name, t.machine, who)
 	s.accessUpdated(t.machine, "")
+	if !secret {
+		s.placesChanged(t.machine)
+		s.rosterPlacesChanged(t.MachineAccess) // its last owner's, cleared with the owner
+	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
@@ -467,4 +472,7 @@ func (s *Server) accessUpdated(machine, who string) {
 		s.asks.poke()
 	}
 	s.terminalsChanged()
+	if info, ok := s.gate().Endpoint(machine); ok && s.isComputer(info) {
+		s.tellPlaces(who)
+	}
 }

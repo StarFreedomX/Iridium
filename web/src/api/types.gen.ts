@@ -2308,7 +2308,8 @@ export interface BindNeed {
  * calling node (its login there): Op ask (From asks To, a login here, to be bound: Name, Tier at
  * its node, Changes the tier changes there), yes, no (To answered From's ask), drop (unbound),
  * looks (NameNode, FaceNode set; GitHubNode, with yes too, where one was chosen); at (a message Seq of Channel, as the receiver keys it, names the
- * pair: Everyone, by @全体成员), read (the pair read Channel up to Seq).
+ * pair: Everyone, by @全体成员), read (the pair read Channel up to Seq), places (the computers at
+ * From's node that are To's to use changed: From its pair there, or that node where it has none).
  */
 export interface PeerBind {
   channel?: string;

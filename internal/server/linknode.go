@@ -1221,6 +1221,12 @@ func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out an
 	if err := s.readsShared(c, app); err != nil {
 		return err
 	}
+	return s.nodeGetSent(ctx, c, app, path, out)
+}
+
+// nodeGetSent is nodeGet of what that one gives c whether or not its Link gives them a role
+// (a computer's roster names people the Link's does not).
+func (s *Server) nodeGetSent(ctx context.Context, c caller, app, path string, out any) error {
 	if s.linkc == nil {
 		return errNoNode
 	}

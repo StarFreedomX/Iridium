@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -599,33 +600,80 @@ func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 	}
 }
 
-// placesChanged: computer id here connected, went or said itself anew (WatchMachines): each pair
-// of its owner reads its computers here again at the other node (op places), off the caller's way,
-// so that a turn there lists them as they are (pairComputers).
+// placesChanged: computer id here came, went, was renamed, given to another login or removed: its
+// owner's pairs and the people of other Iridiums on its roster are told (tellPlaces), so that a turn
+// there lists it as it is (pairComputers).
 func (s *Server) placesChanged(id string) {
-	info, ok := s.gate().Endpoint(id)
-	if !ok || info.Owner == "" {
+	a, err := s.st.AccessList(id)
+	if err != nil {
+		s.logf("server: %s's roster: %v", id, err)
 		return
 	}
-	owner := s.personID(info.Owner)
+	s.rosterPlacesChanged(a)
+}
+
+// rosterPlacesChanged is placesChanged of the computer whose roster is, or was, a.
+func (s *Server) rosterPlacesChanged(a store.MachineAccess) {
+	who := map[string]bool{}
+	for u := range a.Users {
+		who[u] = true
+	}
 	for _, b := range s.bindRows() {
-		if b.State != store.BindBound || b.Here != owner {
-			continue
+		if b.State == store.BindBound && b.Here == a.Master {
+			who[b.There] = true
 		}
-		m := api.PeerBind{Op: "places"}
-		_, m.From, _ = ident.Login(b.Here)
-		_, m.To, _ = ident.Login(b.There)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !notReached(err) {
-				s.logf("server: places of %s to %s: %v", b.Here, b.There, err)
-			}
-		}()
+	}
+	for u := range who {
+		s.tellPlaces(u)
 	}
 }
 
-// linkedComputers combines bound peer computers of the active holders without
+// tellPlacesAt tells the people of Iridium app on the rosters of the computers here, as it connects:
+// what changed while it was away.
+func (s *Server) tellPlacesAt(app string) {
+	who := map[string]bool{}
+	for _, e := range s.gate().Access().Endpoints {
+		if !s.isComputer(e) {
+			continue
+		}
+		a, err := s.st.AccessList(e.ID)
+		if err != nil {
+			s.logf("server: %s's roster: %v", e.ID, err)
+			return
+		}
+		for u := range a.Users {
+			if ident.Node(u) == app {
+				who[u] = true
+			}
+		}
+	}
+	for u := range who {
+		s.tellPlaces(u)
+	}
+}
+
+// tellPlaces tells the Iridium of who, a person of another one, to read again the computers here that
+// are theirs to use (op places), off the caller's way. Not one of this node's: nothing. One not
+// connected is told as it connects (tellPlacesAt).
+func (s *Server) tellPlaces(who string) {
+	peer, to, ok := ident.Login(who)
+	if !ok || peer == s.self || !s.isNodeApp(peer) {
+		return
+	}
+	m := api.PeerBind{Op: "places", From: s.self, To: to}
+	if b, ok := s.boundOf(who); ok {
+		_, m.From, _ = ident.Login(b.Here)
+	}
+	go func() {
+		err := s.tellPeer(context.Background(), caller{}, peer, m)
+		var no *nodeAnswer // an older one takes it of a pair alone, or the login is gone there
+		if err != nil && !notReached(err) && !errors.As(err, &no) && !s.closed.Load() {
+			s.logf("server: places of %s: %v", who, err)
+		}
+	}()
+}
+
+// linkedComputers combines the active holders' computers at other Iridiums (pairComputers) without
 // a network request at the start of a turn.
 func (s *Server) linkedComputers(c caller) []assemble.Computer {
 	hs, _ := s.holders(c)
@@ -647,9 +695,10 @@ func (s *Server) linkedComputers(c caller) []assemble.Computer {
 	return slices.CompactFunc(out, func(a, b assemble.Computer) bool { return a.Name == b.Name })
 }
 
-// pairComputers are the computers of o's pair at the other node (o a person here), each by its
-// place there, as last read (pairPlaces): no network at a turn's start. ir sh, files and
-// terminals at them go there as o (linkLogin), whose they are there (can).
+// pairComputers are the computers at other nodes o, a person here, may use as their pair there or as
+// one on a computer's roster, each by its place there, as last read (pairPlaces): no network at a
+// turn's start. ir sh, files and terminals at them go there as o (linkLogin), whose they are there
+// (can).
 func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
 	who := o.ID()
 	s.pairPCs.mu.Lock()
@@ -666,34 +715,58 @@ func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
 	s.pairPlacesSoon() // read again for the next turn, not waited on
 	var out []assemble.Computer
 	for _, k := range groups {
-		for _, x := range k.computers {
+		online := s.nodeOnline(k.Peer)
+		for _, x := range k.Computers {
 			// By the name the other node has here: a place in this node's own turns (placeRef).
-			out = append(out, assemble.Computer{Name: place.At(x.Name, s.nodeName(k.peer)), OS: x.OS, Offline: x.Offline})
+			out = append(out, assemble.Computer{Name: place.At(x.Name, s.nodeName(k.Peer)), OS: x.OS, Offline: x.Offline || !online})
 		}
 	}
 	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	return out
 }
 
-// pairPlaces keeps, by (login here, peer node app ID) of each bound pair, its pair's computers at
-// the other node (pairComputers): read there as that node lists them to the login here
+// pairPlaces keeps, by (person here, peer node app ID), the computers at the other node that are the
+// person's to use: of each bound pair, and of each one the other node told of (op places: they are on
+// a computer's roster there, bound or not). Read there as that node lists them to the login here
 // (GET internal/apps, as callerComputers does; computersOf), in the background as a Link's
-// connection or a pair changes. One read at a time; asked meanwhile, once more.
+// connection, a pair or a computer there changes. One read at a time; asked meanwhile, once more.
+// Kept across a restart (pairPlacesKey). One in it is no right by that: that node decides each use,
+// and a Bot is given a pair's alone (botTarget).
 type pairPlaces struct {
 	mu          sync.Mutex
 	of          map[[2]string]pairPlacesOf
+	told        map[[2]string]bool // told of (op places), not read yet
 	busy, again bool
 }
 
 type pairPlacesOf struct {
-	peer      string // the other node's app ID here
-	node      string // the other node's own name, a place there is written with
-	computers []api.CallComputer
+	Here      string // the person here
+	Peer      string // the other node's app ID here
+	Node      string // the other node's own name, a place there is written with
+	Computers []api.CallComputer
 }
 
-// pairPlace is computer comp of the pair of c's person at Iridium node (its app ID here) as that
-// one writes it, <comp>@<its own name> (as last read: pairPlaces); false: c's person is bound to
-// no login there, or that login has no such computer.
+const pairPlacesKey = "pair-places"
+
+// loadPairPlaces takes up what was last read before a restart.
+func (s *Server) loadPairPlaces() {
+	raw := s.st.Kept(pairPlacesKey)
+	if raw == "" {
+		return
+	}
+	var kept []pairPlacesOf
+	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
+		s.logf("server: %s: %v", pairPlacesKey, err)
+		return
+	}
+	s.pairPCs.of = map[[2]string]pairPlacesOf{}
+	for _, k := range kept {
+		s.pairPCs.of[[2]string{k.Here, k.Peer}] = k
+	}
+}
+
+// pairPlace is computer comp of c's person at Iridium node (its app ID here) as that one writes
+// it, <comp>@<its own name> (as last read: pairPlaces); false: that one lists them no such computer.
 func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
 	who := c.ID()
 	if !c.Web() || c.Login == "" {
@@ -713,9 +786,9 @@ func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	for _, x := range k.computers {
+	for _, x := range k.Computers {
 		if gate.NameKey(x.Name) == gate.NameKey(comp) {
-			return place.At(x.Name, k.node), true
+			return place.At(x.Name, k.Node), true
 		}
 	}
 	return "", false
@@ -723,7 +796,7 @@ func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
 
 func (s *Server) pairPlacesSoon() {
 	s.pairPCs.mu.Lock()
-	if len(s.pairPCs.of) == 0 && !slices.ContainsFunc(s.bindRows(), func(b store.Bind) bool { return b.State == store.BindBound }) {
+	if len(s.pairPCs.of) == 0 && len(s.pairPCs.told) == 0 && !slices.ContainsFunc(s.bindRows(), func(b store.Bind) bool { return b.State == store.BindBound }) {
 		s.pairPCs.mu.Unlock()
 		return
 	}
@@ -749,34 +822,67 @@ func (s *Server) pairPlacesSoon() {
 	}()
 }
 
-// readPairPlaces reads each bound pair's computers there; one not reached keeps what was read.
+// readPairPlaces reads each one's computers there (pairPlaces); one not reached keeps what was read,
+// one refused has none, both read again by the next. One that is no pair is forgotten where nothing
+// there is theirs.
 func (s *Server) readPairPlaces() {
-	next := map[[2]string]pairPlacesOf{}
 	s.pairPCs.mu.Lock()
-	was := s.pairPCs.of
+	was, keys := s.pairPCs.of, s.pairPCs.told
+	s.pairPCs.told = nil
 	s.pairPCs.mu.Unlock()
+	if keys == nil {
+		keys = map[[2]string]bool{}
+	}
+	for key := range was {
+		keys[key] = true
+	}
+	bound := map[[2]string]bool{}
 	for _, b := range s.bindRows() {
-		if b.State != store.BindBound {
-			continue
+		if b.State == store.BindBound {
+			key := [2]string{b.Here, b.Peer}
+			keys[key], bound[key] = true, true
 		}
-		key := [2]string{b.Here, b.Peer}
-		_, here, _ := ident.Login(b.Here)
-		o := s.webWho(here, s.loginName(b.Here))
+	}
+	next := map[[2]string]pairPlacesOf{}
+	for key := range keys {
+		_, login, _ := ident.Login(key[0])
+		k := pairPlacesOf{Here: key[0], Peer: key[1]}
+		if e, ok := s.gate().Endpoint(login); !ok || e.Kind != gate.KindPanel || !s.isNodeApp(k.Peer) {
+			continue // the login or the Link is gone
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		var apps api.Apps
-		err := s.nodeGet(ctx, caller{Identity: o}, b.Peer, "/v1/internal/apps", &apps)
+		err := s.nodeGetSent(ctx, caller{Identity: s.webWho(login, s.loginName(k.Here))}, k.Peer, "/v1/internal/apps", &apps)
 		cancel()
 		if err != nil {
-			if k, ok := was[key]; ok {
-				next[key] = k
+			var no *nodeAnswer
+			if !errors.As(err, &no) || no.status != http.StatusUnauthorized && no.status != http.StatusForbidden {
+				k.Node, k.Computers = was[key].Node, was[key].Computers
 			}
+			next[key] = k
 			continue
 		}
-		next[key] = pairPlacesOf{peer: b.Peer, node: cmp.Or(apps.OwnName, s.nodeName(b.Peer)), computers: computersOf(apps)}
+		k.Node, k.Computers = cmp.Or(apps.OwnName, s.nodeName(k.Peer)), computersOf(apps)
+		if bound[key] || len(k.Computers) > 0 {
+			next[key] = k
+		}
 	}
 	s.pairPCs.mu.Lock()
 	s.pairPCs.of = next
 	s.pairPCs.mu.Unlock()
+	kept := slices.SortedFunc(maps.Values(next), func(a, b pairPlacesOf) int {
+		return cmp.Or(cmp.Compare(a.Here, b.Here), cmp.Compare(a.Peer, b.Peer))
+	})
+	raw, err := json.Marshal(kept)
+	if s.closed.Load() {
+		return
+	}
+	if err == nil && s.st.Kept(pairPlacesKey) != string(raw) {
+		err = s.st.Keep(pairPlacesKey, string(raw))
+	}
+	if err != nil {
+		s.logf("server: keeping %s: %v", pairPlacesKey, err)
+	}
 }
 
 // bindDrops: what tells the pairs ended here (dropsSoon) runs one at a time.
@@ -979,11 +1085,17 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "places":
-		// The pair's computers there came or went: read them again (pairPlaces), not waited on.
-		if !had || b.State != store.BindBound {
-			refuse(w, fault.NoSuchBind, "not bound")
+		// The computers there that are To's to use changed: read again (pairPlaces), not waited on.
+		if e, found := s.gate().Endpoint(m.To); !found || e.Kind != gate.KindPanel {
+			refuse(w, fault.NoSuchLogin.At(http.StatusNotFound), "no such person here")
 			return
 		}
+		s.pairPCs.mu.Lock()
+		if s.pairPCs.told == nil {
+			s.pairPCs.told = map[[2]string]bool{}
+		}
+		s.pairPCs.told[[2]string{here, peer}] = true
+		s.pairPCs.mu.Unlock()
 		s.pairPlacesSoon()
 		reply(w, http.StatusOK, struct{}{})
 		return

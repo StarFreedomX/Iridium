@@ -70,6 +70,7 @@ func (s *Server) wireSessions() {
 			s.publishNodeRows()
 			s.warmRemoteWatchers(rm.App)
 			go s.pushFarHoldersFor(rm.App)
+			s.tellPlacesAt(rm.App)
 		}
 		rm.OnState = func(key string, v json.RawMessage) {
 			kind, id, _ := strings.Cut(key, ":")
