@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,6 +39,16 @@ func TestWorkChannelAcrossRestarts(t *testing.T) {
 	}
 	l.speakTo(me, other, id, "and here")
 	l.waitCalls(id, 4)
+	// A call is of the turn as it is written to the agent; read by it, its words are in the record.
+	// Left till later, the turn may be over by then, and they begin one of their own.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if b, _ := json.Marshal(l.page("web", id)); strings.Contains(string(b), "and here") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the last message was not read by the agent")
+		}
+	}
 	for _, c := range l.s.route.Open(id) {
 		if c.Turn != turn {
 			t.Errorf("taken by turn %q, the turn is %q: %+v", c.Turn, turn, c)
