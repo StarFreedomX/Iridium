@@ -233,7 +233,8 @@ describe("a chat at its end", () => {
   describe("while an agent works", () => {
     // A browser's own: the room under the last row is height too, and a place past the end is brought back to it.
     const rest = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--rest")) || 0;
-    const busy = () => {
+    // ago: opened how long since (ms), its rows settled or not.
+    const busy = (ago = 1000) => {
       const host = document.createElement("div");
       document.body.append(host);
       root = createRoot(host);
@@ -241,7 +242,9 @@ describe("a chat at its end", () => {
       Object.defineProperty(proto, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? Math.max(PANE, high + rest(this)) : 0; } });
       Object.defineProperty(proto, "clientHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? PANE : 0; } });
       const draw = (on: boolean, tail = 1) => act(() => root!.render(<Stick tail={tail} busy={on} older={async () => false} draw={() => {}} bottom={0}><div data-column><p>one</p></div></Stick>));
+      const then = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
       draw(true);
+      then.mockRestore();
       const el = host.querySelector<HTMLElement>('[role="log"]')!;
       const by = (px: number, told = true) => {
         high += px;
@@ -320,6 +323,12 @@ describe("a chat at its end", () => {
       const d = open(<p>one</p>);
       grew(-30);
       expect(d.el.style.getPropertyValue("--rest")).toBe("");
+    });
+
+    test("just opened: its rows settling shorter leave no room under them", () => {
+      const c = busy(100), at = c.el.scrollTop;
+      c.by(-200);
+      expect([c.el.scrollTop, c.rest()]).toEqual([at - 200, 0]);
     });
 
     test("scrolled up, the room goes unseen", () => {

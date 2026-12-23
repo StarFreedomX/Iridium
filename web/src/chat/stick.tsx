@@ -421,6 +421,9 @@ export function Stick({ tail, older, ahead, latest, draw, place, style, children
         syncAway(el);
       } else if (s.following && !anchor.current) {
         s.live = false;
+        // Opened is as pressed: rows settling to their heights leave no room under them (a chat an
+        // agent works in, opened by a reload, was empty to its top: 1118px of it).
+        s.pressed = performance.now();
         pin(el, "open");
       } else if (!s.following && was !== tail && !atFoot(el)) setFresh(true);
       if (s.drawn) s.foot = footOf(el.firstElementChild);
