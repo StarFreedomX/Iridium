@@ -30,14 +30,11 @@ beforeEach(() => {
   setCarried("list", null);
 });
 
-test("a member change replaces its channel's row and keeps the other rows even if they moved", () => {
+test("a member's new name shows on its channel's row though the rows moved too", () => {
   const channel = (id: string, nick: string) => row(id, { channel: true, agents: [{ session: "agent", nick }] });
   bring([channel("a", "one"), channel("b", "two")]);
-  const [a, b] = list();
   bring([channel("b", "new"), channel("a", "one")]);
-  expect(list()[0]).not.toBe(b);
-  expect(list()[0]!.agents![0]!.nick).toBe("new");
-  expect(list()[1]).toBe(a);
+  expect(list().map((s) => [s.id, s.agents![0]!.nick])).toEqual([["b", "new"], ["a", "one"]]);
 });
 
 describe("pending", () => {

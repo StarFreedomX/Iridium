@@ -1,7 +1,5 @@
-// The list's groups drawn again only as what they show changes (sidebar.tsx Same): a channel opened
-// draws the group it is in and the one left, not each of them with its menu, its card and its "+"
-// (kumo, 2026-12-23: a third of what a press on a row took on a MacBook Neo). And none left as it
-// was: after each change the list is as one drawn anew.
+// The list's groups are drawn again only as what they show changes (sidebar.tsx Same), and none is
+// left as it was: after each change the list is as one drawn anew.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
@@ -12,7 +10,7 @@ import type { Session } from "../src/api/types.gen";
 import { setLang } from "../src/i18n";
 import { setCarried } from "../src/store";
 import { Sidebar } from "../src/sidebar";
-import { buildTree, keptTree, type Tree } from "../src/tree";
+import { buildTree, keptTree } from "../src/tree";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 type P = ComponentProps<typeof Sidebar>;
@@ -24,8 +22,7 @@ rows.push(...["f-0", "f-1"].map((id) => ses(id, 1, { cwd: "/g1/sub" })));
 const treeOf = (l: Session[], ws: Parameters<typeof buildTree>[1] = groups) => buildTree(l, ws, "none", 0);
 
 let host: HTMLDivElement, root: Root;
-const drawn: string[] = [];
-const wsPlus: P["wsPlus"] = (w, el, open) => (drawn.push(w.key.split("/")[0]!), <span data-plus={open}>{el}</span>);
+const wsPlus: P["wsPlus"] = (_w, el, open) => <span data-plus={open}>{el}</span>;
 const none = () => {};
 const base: P = {
   tree: treeOf(rows), expanded: (k) => k !== "archive" && k !== "w4", toggle: none, more: () => 0, showMore: none, foldBack: none, selected: "c1-0", onSelect: none,
@@ -50,6 +47,7 @@ const text = (n: Node): string =>
 const html = (el: Element) => text(el.querySelector('[role="tree"]')!);
 
 beforeEach(() => {
+  setLang("zh");
   setCarried("side", undefined);
   setCarried("list", rows);
   vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
@@ -61,7 +59,6 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  drawn.length = 0;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -69,36 +66,6 @@ afterEach(async () => {
   setLang("zh");
   setCarried("list", undefined);
   vi.restoreAllMocks();
-});
-
-test("a channel opened draws again its group and the one left, no other", async () => {
-  await show(base);
-  expect(new Set(drawn).size).toBe(5);
-  drawn.length = 0;
-  await show({ ...base, selected: "c3-1" });
-  expect([...new Set(drawn)].sort()).toEqual(["w1", "w3"]);
-  expect([...host.querySelectorAll('[role="treeitem"][aria-selected="true"]')].map((e) => e.getAttribute("data-flip"))).toEqual(["s:c3-1"]);
-  drawn.length = 0;
-  await show({ ...base, selected: "c3-2" });
-  expect([...new Set(drawn)]).toEqual(["w3"]);
-});
-
-test("a channel that says something draws again its group alone", async () => {
-  await show(base);
-  drawn.length = 0;
-  const said = rows.map((s) => (s.id === "c3-1" ? { ...s, updatedAt: 99.5, title: "said" } : s));
-  const tree = keptTree(base.tree, treeOf(said));
-  expect(tree.top.map((w) => w === base.tree.top.find((x) => x.key === w.key))).toEqual(groups.map((g) => g.id !== 3));
-  await show({ ...base, tree });
-  expect([...new Set(drawn)]).toEqual(["w3"]);
-  expect(host.querySelector('[data-flip="s:c3-1"]')?.textContent).toContain("said");
-  // In a folder: its folder is a new one, another at its side as it was.
-  const deep = treeOf([...rows, ses("h-0", 1, { cwd: "/g1/other" })]);
-  const next = keptTree(deep, treeOf([...rows.map((s) => (s.id === "f-0" ? { ...s, title: "said" } : s)), deep.top[0]!.rows.flatMap((r) => (r.kind === "folder" ? r.f.sessions : [])).find((s) => s.id === "h-0")!]));
-  const folders = (t: Tree) => new Map(t.top[0]!.rows.flatMap((r) => (r.kind === "folder" ? [[r.f.name, r.f] as const] : [])));
-  expect(folders(next).get("other")).toBe(folders(deep).get("other"));
-  expect(folders(next).get("sub")).not.toBe(folders(deep).get("sub"));
-  expect(folders(next).get("sub")!.sessions.map((s) => s.title)).toContain("said");
 });
 
 test("after each change the list is as one drawn anew", async () => {

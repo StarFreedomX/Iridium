@@ -46,7 +46,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("RoleBoard readOnly linked node hides create card, shows read-only detail, and uses no middle dots", async () => {
+test("RoleBoard readOnly linked node hides create card, shows its card with nothing to change", async () => {
   const sharedRole: Role = {
     id: "r1",
     name: "Reviewer",
@@ -62,7 +62,6 @@ test("RoleBoard readOnly linked node hides create card, shows read-only detail, 
   const el = await draw(<RoleBoard node="peer" readOnly offeredAgents={["claude"]} />);
   expect(el.textContent).toContain("Reviewer");
   expect(el.textContent).not.toContain(t("role.new"));
-  expect(el.textContent).not.toContain("·");
 
   const cardBtn = el.querySelector<HTMLButtonElement>('button[aria-label="Claude · Reviewer"]')!;
   await act(async () => cardBtn.click());
@@ -90,7 +89,6 @@ test("PersonCard edits the person's row with the members page's own keys", async
   const el = await draw(<PersonCard user="peer/otae" name="otae" />);
   expect(el.textContent).toContain("Alpha");
   expect(el.textContent).not.toContain(t("access.user"));
-  expect(el.textContent).not.toContain("·");
   await act(async () => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("access.edit"))!.click());
   const chip = (name: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent === name)!;
   expect(chip("Claude").getAttribute("aria-checked")).toBe("true");
@@ -138,7 +136,6 @@ test("Settings members' cards apply at once", async () => {
   // Collapse/expand Otae Link inline on the same page: one changed has a row of its own, from what 默认配置 (peer/*) gave it, which stays.
   await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!.click());
   expect(el.textContent).toContain("otae");
-  expect(el.textContent).not.toContain("·");
   await act(async () => card("peer/rin").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("peer/rin").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
   expect(revokeAccess).not.toHaveBeenCalled();

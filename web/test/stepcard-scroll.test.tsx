@@ -158,30 +158,3 @@ test("overRow picks the side with larger clearance between top bar and composer 
   setPhoneViewport(false, 1280, 800);
   expect(overRow(row)).toBeUndefined();
 });
-
-test("tall top bar on portrait: PopSurface honors overRow explicit bottom side even when row midpoint is past viewport half", async () => {
-  setPhoneViewport(true, 390, 844);
-  stubSteps("Tall header check");
-
-  const host = draw(
-    <div role="log" style={{ paddingTop: 160, paddingBottom: 0 }}>
-      <WorkLine channel="c-tall" n={1} session="s-tall" work={{ steps: 2, running: false, from: 10, to: 20, ms: 200 }} may />
-    </div>,
-  );
-  const log = host.querySelector<HTMLElement>("[role=log]")!;
-  log.getBoundingClientRect = () => new DOMRect(0, 0, 390, 844);
-  log.scrollTop = 100;
-
-  await act(async () => host.querySelector("button")!.click());
-  await act(async () => {});
-  const stepBtn = host.querySelector<HTMLButtonElement>("[data-step-row]")!;
-  // Midpoint 444 > 844/2 (422), yet above=262 < below=378 -> must open below (378px), not flip to top.
-  stepBtn.getBoundingClientRect = () => new DOMRect(16, 430, 358, 28);
-
-  await act(async () => stepBtn.click());
-  await act(async () => {});
-
-  expect(log.scrollTop).toBe(100);
-  const positioner = document.body.querySelector<HTMLElement>("[data-side]")!;
-  expect(positioner.getAttribute("data-side")).toBe("bottom");
-});

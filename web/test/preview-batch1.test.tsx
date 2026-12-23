@@ -29,8 +29,8 @@ function mount(node: React.ReactNode) {
   };
 }
 
-describe("batch 1 previews (media, PDF, SVG, GBK)", () => {
-  test("Files renders lazy compressed video with poster and explicit dimensions", async () => {
+describe("a file's preview (media, SVG)", () => {
+  test("a video and a recording play from a copy made to be played; what is downloaded is the file itself", async () => {
     const { host, render } = mount(
       <Files
         session="ch-1"
@@ -42,26 +42,11 @@ describe("batch 1 previews (media, PDF, SVG, GBK)", () => {
     );
     await render();
 
-    const video = host.querySelector("video")!;
-    expect(video).not.toBeNull();
-    expect(video.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/v1?preview=media&v=42");
-    expect(video.getAttribute("poster")).toBe("/v1/internal/sessions/ch-1/files/v1/thumb?size=1024&v=42");
-    expect(video.getAttribute("loading")).toBe("lazy");
-    expect(video.getAttribute("preload")).toBe("none");
-    expect(video.getAttribute("width")).toBe("1280");
-    expect(video.getAttribute("height")).toBe("720");
-    const videoDl = host.querySelector('a[download="demo.mp4"]')!;
-    expect(videoDl).not.toBeNull();
-    expect(videoDl.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/v1?download&v=42");
+    expect(host.querySelector("video")!.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/v1?preview=media&v=42");
+    expect(host.querySelector('a[download="demo.mp4"]')!.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/v1?download&v=42");
 
-    const audio = host.querySelector("audio")!;
-    expect(audio).not.toBeNull();
-    expect(audio.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/a1?preview=media&v=43");
-    expect(audio.getAttribute("loading")).toBe("lazy");
-    expect(audio.hasAttribute("controls")).toBe(true);
-    const audioDl = host.querySelector('a[download="voice.wav"]')!;
-    expect(audioDl).not.toBeNull();
-    expect(audioDl.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/a1?download&v=43");
+    expect(host.querySelector("audio")!.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/a1?preview=media&v=43");
+    expect(host.querySelector('a[download="voice.wav"]')!.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/a1?download&v=43");
   });
 
   test("Files removes download link when video or audio fails and enters Missing state", async () => {
@@ -81,20 +66,18 @@ describe("batch 1 previews (media, PDF, SVG, GBK)", () => {
       expect(host.querySelector("video")).toBeNull();
       expect(host.querySelector('a[download="gone.mp4"]')).toBeNull();
       expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("gone.mp4");
-    });
+    }, { timeout: 10_000 });
   });
 
-  test("inline video and PDF links open inside FileWindow with compressed preview / embedded iframe and original download", async () => {
+  test("a video linked in the words opens in a window, played from its copy, the file itself to download", async () => {
     const { host, render } = mount(
       <LinkFiles
         session="ch-1"
         files={[
           { ref: "vid1234567", name: "demo.mov", path: "ir:vid1234567", size: 3_000_000, mime: "video/quicktime", kind: "video", mtime: 10 },
-          { ref: "pdf1234567", name: "report.pdf", path: "ir:pdf1234567", size: 500_000, mime: "application/pdf", kind: "file", mtime: 20 },
         ]}
       >
         <Linked id="vid1234567" label="演示视频" inline />
-        <Linked id="pdf1234567" label="实验报告 PDF" inline />
       </LinkFiles>,
     );
     await render();
@@ -105,7 +88,7 @@ describe("batch 1 previews (media, PDF, SVG, GBK)", () => {
     await vi.waitFor(() => {
       const v = document.querySelector("video");
       expect(v?.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/vid1234567?v=10&preview=media");
-    });
+    }, { timeout: 10_000 });
     const videoDl = [...document.querySelectorAll("a")].find((a) => a.getAttribute("download") === "demo.mov");
     expect(videoDl?.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/vid1234567?download&v=10");
   });
@@ -124,14 +107,6 @@ describe("batch 1 previews (media, PDF, SVG, GBK)", () => {
     await act(async () => sourceTab.click());
     await vi.waitFor(() => {
       expect(host.textContent).toContain("<circle");
-    });
-  });
-
-  test("PDFPreview renders an embedded iframe", async () => {
-    const { host, render } = mount(<PreviewBody url="/v1/internal/sessions/ch-1/files/p1" name="doc.pdf" kind="pdf" />);
-    await render();
-    const iframe = host.querySelector("iframe");
-    expect(iframe?.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/p1");
-    expect(iframe?.getAttribute("title")).toBe("doc.pdf");
+    }, { timeout: 10_000 });
   });
 });

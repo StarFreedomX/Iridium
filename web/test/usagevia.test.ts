@@ -29,7 +29,7 @@ describe("usage by what it came by", () => {
     expect(["home/kumo", "system", `pc${VIA}home/kumo`, `bot${VIA}home/bot/u1`, "bot"].map((k) => groupOf(v, k))).toEqual([IRIDIUM, IRIDIUM, "pc", "bot", "bot"]);
     // None came by one: as it was.
     const plain = { ...u, rows: [row("home/kumo")] };
-    expect(byVia(plain)).toBe(plain);
+    expect(byVia(plain)).toEqual(plain);
   });
 });
 

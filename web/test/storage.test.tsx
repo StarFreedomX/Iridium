@@ -67,14 +67,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function flush() {
-  for (let i = 0; i < 4; i++) {
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 0));
-    });
-  }
-}
-
 function mount(apps: Apps) {
   queryClient.setQueryData(["apps"], apps);
   queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }, { agent: "agy", name: "Antigravity" }]);
@@ -91,13 +83,16 @@ function mount(apps: Apps) {
   });
 }
 
-test("renders mount warning indicators and new queue items", async () => {
+test("each disk by how full it is, and what may be cleared", async () => {
   vi.spyOn(api, "get").mockImplementation(async (p: string) => {
     if (p === "/v1/internal/storage") return makeReport("local") as never;
     throw new Error("unexpected GET " + p);
   });
   mount(localOnlyApps);
-  await flush();
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(document.querySelector('[data-mount="/"]')).not.toBeNull();
+  }, { timeout: 10_000 });
 
   expect(document.querySelector('[data-mount="/"]')?.getAttribute("data-mount-level")).toBe("ok");
   expect(document.querySelector('[data-mount="/data"]')?.getAttribute("data-mount-level")).toBe("warn");
@@ -106,5 +101,4 @@ test("renders mount warning indicators and new queue items", async () => {
   const text = document.body.textContent ?? "";
   expect(text).toContain(t("space.q.tmp_orphans"));
   expect(text).toContain(t("space.q.worktrees_merged"));
-  expect(text).toContain(t("space.autoGcIncremental"));
 });

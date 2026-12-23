@@ -23,28 +23,38 @@ test("shown again in the app: asks the app's look and takes it", () => {
 
 // Sent to a row of its own from another's page (side.ts goto): it says it is drawn once that chat
 // has come (read ahead as the row there was rested on), not before and then filled in (otae-c #558);
-// 300 ms at most.
+// what never comes is not waited for for ever.
 test("coming in: drawn once what it is to show has come", async () => {
   vi.useFakeTimers();
   const invoke = vi.fn();
   (window as unknown as { _wails: unknown })._wails = { invoke };
   window.dispatchEvent(new Event("wails:runtime-config-ready"));
   const { settleAfter } = await import("../src/irapp");
+  const said = () => invoke.mock.calls.some(([x]) => x === "ir:settled");
+  const comeIn = () => {
+    invoke.mockClear();
+    window.dispatchEvent(new CustomEvent("ir-app", { detail: { settle: true } }));
+  };
+  /** How long it is till it says so. */
+  const drawn = async () => {
+    const from = Date.now();
+    for (let i = 0; i < 1000 && !said(); i++) await vi.advanceTimersToNextTimerAsync();
+    expect(said()).toBe(true);
+    return Date.now() - from;
+  };
+  comeIn();
+  const quick = await drawn();
+
   let came!: () => void;
   settleAfter(new Promise<void>((r) => (came = r)));
-  invoke.mockClear();
-  window.dispatchEvent(new CustomEvent("ir-app", { detail: { settle: true } }));
-  await vi.advanceTimersByTimeAsync(200);
-  expect(invoke).not.toHaveBeenCalledWith("ir:settled");
+  comeIn();
+  // As long as it takes with nothing to wait for.
+  await vi.advanceTimersByTimeAsync(quick);
+  expect(said()).toBe(false);
   came();
-  await vi.advanceTimersByTimeAsync(80);
-  expect(invoke).toHaveBeenCalledWith("ir:settled");
-  // Nothing to wait for: drawn at once; something never coming: 300 ms.
-  invoke.mockClear();
+  await drawn();
+
   settleAfter(new Promise(() => {}));
-  window.dispatchEvent(new CustomEvent("ir-app", { detail: { settle: true } }));
-  await vi.advanceTimersByTimeAsync(250);
-  expect(invoke).not.toHaveBeenCalledWith("ir:settled");
-  await vi.advanceTimersByTimeAsync(150);
-  expect(invoke).toHaveBeenCalledWith("ir:settled");
+  comeIn();
+  await drawn();
 });

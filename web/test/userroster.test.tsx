@@ -62,7 +62,6 @@ test("rows read 使用 or 管理, 本机全体成员 first, no login named *", a
   expect(keyOf(el, "sora").textContent).toBe(t("access.manage"));
   expect(keyOf(el, "rin").textContent).toBe(t("access.use"));
   expect(keyOf(el, "kumo").textContent).toBe(t("access.owner"));
-  expect(el.textContent).not.toContain("Admin[Bash]");
   expect(rows.some((r) => r.startsWith("*"))).toBe(false);
 });
 

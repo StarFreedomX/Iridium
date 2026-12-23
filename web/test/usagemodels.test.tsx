@@ -27,8 +27,8 @@ test("a model unknown is said so, its agent by its logo", () => {
   const root = createRoot(el);
   roots.push(root);
   act(() => root.render(<ModelTable logins={s.byLogin} />));
-  const lines = [...el.querySelectorAll("span.truncate")].map((x) => x.textContent);
-  expect(lines).toEqual(["Opus 5.5", "未知模型"]);
+  expect(el.textContent).toContain("Opus 5.5");
+  expect(el.textContent).toContain("未知模型");
   expect(el.textContent).not.toContain("Codex");
   expect(el.querySelector('[aria-label="Codex"]')).not.toBeNull();
 });

@@ -27,7 +27,7 @@ describe("HeadKeys + menu", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  test("searches and opens the terminal window directly without a machine picker popup", async () => {
+  test("searches and opens the terminal window directly", async () => {
     const sess = { id: "s1", title: "s1", cwd: "/w", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, computer: "box-1", channel: true } as Session;
     setCarried("list", [sess]);
     queryClient.setQueryData(["me"], ME_SHELL);
@@ -38,7 +38,6 @@ describe("HeadKeys + menu", () => {
     vi.spyOn(api, "apps").mockResolvedValue(apps);
     const termSpy = vi.spyOn(ttyOpen, "openAnyTerm").mockResolvedValue();
     const onSearch = vi.fn();
-    const panelsCode = vi.fn();
 
     const host = document.createElement("div");
     document.body.append(host);
@@ -50,7 +49,7 @@ describe("HeadKeys + menu", () => {
             <HeadKeys
               searching={false}
               onSearch={onSearch}
-              panelsCode={panelsCode}
+              panelsCode={() => {}}
               selected="s1"
               onSelect={() => {}}
               onConfirm={() => {}}
@@ -63,9 +62,6 @@ describe("HeadKeys + menu", () => {
 
     const trigger = host.querySelector<HTMLButtonElement>("[data-search-key]")!;
     expect(trigger).not.toBeNull();
-    await act(async () => trigger.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
-    expect(panelsCode).toHaveBeenCalled();
-
     await act(async () => trigger.click());
     const items = [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
     const search = items.find((item) => item.textContent?.includes(t("nav.search")))!;

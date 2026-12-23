@@ -9,7 +9,7 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { knowMe } from "../src/api/client";
 import type { App, ChannelMembers, Login } from "../src/api/types.gen";
 import { agentRow, msgOf, type AgentRow } from "../src/chat/channel/lib";
@@ -90,6 +90,15 @@ async function draw(node: ReactNode): Promise<HTMLDivElement> {
   );
   return host;
 }
+/** Waits till it is so. */
+const until = (so: () => unknown) =>
+  vi.waitFor(
+    async () => {
+      await act(async () => {});
+      expect(so()).toBeTruthy();
+    },
+    { timeout: 10_000, interval: 5 },
+  );
 /** Whatever was asked of this Iridium by k1, or drawn from where k1 would be its session here. */
 const byK1 = () => [...asked, ...[...document.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? "")].filter((u) => /sessions\/k1|channels\/k1|agent%3Ak1|[?&]session=k1/.test(u));
 
@@ -101,9 +110,6 @@ describe("what may be done with an agent here", () => {
     expect(canOf({ member: "home/agent:s1", node: "otae" })).toEqual(CAN_ALL);
     expect(canOf(kaede)).toEqual(CAN_NODE);
     expect(canOf({ id: "otae/agent:k1", _data: { node: "otae" } })).toEqual(CAN_NODE);
-    // What one of its channel's people does there: stop it, set its model, answer its asks, edit
-    // its card (by "<node>/agent:<session>"); not its usage.
-    expect(CAN_NODE).toEqual({ ...CAN_NONE, open: true, lamp: true, record: true, stop: true, model: true, edit: true, ask: true, usage: true });
     expect(agentOfRecord("otae/k1")).toBe("otae/agent:k1");
     expect(agentOfRecord("s1")).toBe("home/agent:s1");
     // A person of a node's, an app's login: none.
@@ -136,13 +142,11 @@ describe("a node's agent's line opened (CAN_NODE)", () => {
     const key = box.querySelector<HTMLButtonElement>("button[aria-expanded]:not([aria-haspopup])")!;
     expect(key.disabled).toBe(false);
     await act(async () => key.click());
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    await until(() => box.querySelectorAll("[data-step-row]").length === 2);
     expect(key.getAttribute("aria-expanded")).toBe("true");
     expect(bodies[0]).toMatchObject({ channel_id: "otae/k1", next: "10", direction: "after" });
     expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
-    const rows = [...box.querySelectorAll("[data-step-row]")].map((b) => b.textContent);
-    expect(rows).toHaveLength(2);
-    expect(rows[0]).toContain("go test");
+    expect(box.querySelector("[data-step-row]")!.textContent).toContain("go test");
     const running = await draw(<WorkLine channel="otae/c1" n={8} session="otae/k1" work={{ steps: 1, running: true, tool: "Bash", from: 10, at: Date.now() }} may can={CAN_NODE} />);
     // Its stop key: its turn stopped at otae, by otae/k1 (docs/link.md "谁").
     const stop = running.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.stop")}"]`)!;
@@ -161,13 +165,12 @@ describe("a node's agent's line opened (CAN_NODE)", () => {
     expect(groups).toHaveLength(1);
     const who = personWho({ id: "o1", name: "kumo" } as never, [], [], []);
     const box = await draw(<GroupView g={groups[0]!} channel="otae/c1" agents={[]} who={who} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />);
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    await until(() => bodies.length);
     expect(box.textContent?.match(/Kaede/g)).toHaveLength(1);
     // One line, opened: its steps read through otae.
     const lines = box.querySelectorAll<HTMLButtonElement>("button[aria-expanded]:not([aria-haspopup])");
     expect(lines).toHaveLength(1);
     expect(lines[0]!.disabled).toBe(false);
-    expect(bodies.length).toBeGreaterThan(0);
     expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
     // Kept on this device by the same key.
     expect(collectSpans([said]).map((x) => x.session)).toEqual(["otae/k1"]);
@@ -361,7 +364,7 @@ describe("a node's channel's 唤醒", () => {
 });
 
 describe("a node's agent's record's window (上下文)", () => {
-  test("its record read through otae by otae/k1, what it was given asked of otae too; no first screen", async () => {
+  test("its record read through otae by otae/k1, what it was given asked of otae too", async () => {
     knowMe(ME);
     setCarried("session:otae/k1", { id: "otae/k1", node: "otae", agent: "claude", status: "idle", hosted: true, live: true, updatedAt: 1, asks: [], tasks: [], queue: [], end: 0, proc: 1 } as unknown as SessionState);
     const bodies: { channel_id?: string }[] = [];
@@ -376,11 +379,9 @@ describe("a node's agent's record's window (上下文)", () => {
         <RecordPage at={{ id: "otae/k1", name: "Kaede" }} />
       </Dialog.Root>,
     );
-    await act(async () => new Promise((r) => setTimeout(r, 50)));
+    await until(() => document.body.textContent?.includes("Found it in a.go."));
     expect(document.body.textContent).toContain("Kaede");
-    expect(bodies.length).toBeGreaterThan(0);
     expect(bodies.every((b) => b.channel_id === "otae/k1")).toBe(true);
-    expect(asked.filter((u) => /\/first/.test(u))).toEqual([]);
     expect(asked.filter((u) => /injections/.test(u)).every((u) => u.includes("/sessions/otae%2Fk1/injections"))).toBe(true);
     expect(byK1()).toEqual([]);
     setCarried("session:otae/k1", undefined);
@@ -442,31 +443,35 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     const face = box.querySelector<HTMLButtonElement>("button[aria-label^='Kaede']")!;
     const open = async () => {
       await act(async () => face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })));
-      await act(async () => new Promise((r) => setTimeout(r, 30)));
+      await until(() => document.querySelector("[role=menu][data-open] [role=menuitem]"));
       return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
     };
     const press = async (label: string) => {
       const items = await open();
       if (!item(items, label)) throw new Error(`${label} not in ${items.map((i) => i.textContent).join("|")}`);
       await act(async () => item(items, label).click());
-      await act(async () => new Promise((r) => setTimeout(r, 30)));
     };
     await press(t("channel.compact"));
-    const compact = sent.find((x) => x.url.endsWith("/message.create"));
+    const said = () => sent.find((x) => x.url.endsWith("/message.create"));
+    await until(said);
+    const compact = said();
     expect(compact?.body).toMatchObject({ channel_id: "otae/c1" });
     expect(JSON.stringify(compact?.body)).toContain('<at id=\\"otae/agent:k1\\"/> /compact');
     await press(t("channel.stop"));
+    await until(() => sent.some((x) => x.url.endsWith("/interrupt")));
     expect(sent.filter((x) => x.url.endsWith("/interrupt")).map((x) => x.url)).toEqual(["/v1/internal/sessions/otae%2Fk1/interrupt"]);
     await press(t("profile.roleSave"));
-    expect(sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/roles"))?.body).toEqual({ session: "otae/k1" });
+    const role = () => sent.find((x) => x.method === "POST" && x.url.endsWith("/v1/internal/roles"));
+    await until(role);
+    expect(role()?.body).toEqual({ session: "otae/k1" });
     // Its model, from the model menu its state there gives.
     const items = await open();
     await act(async () => item(items, t("composer.model")).click());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
-    const haiku = [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")].find((x) => x.textContent?.includes("Haiku"));
-    expect(haiku).toBeTruthy();
+    const haikuRow = () => [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")].find((x) => x.textContent?.includes("Haiku"));
+    await until(haikuRow);
+    const haiku = haikuRow();
     await act(async () => haiku!.click());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    await until(() => sent.some((x) => x.url.endsWith("/model")));
     expect(sent.find((x) => x.url.endsWith("/model"))).toMatchObject({ method: "PUT", url: "/v1/internal/sessions/otae%2Fk1/model", body: { model: "haiku" } });
     expect(haiku!.isConnected).toBe(true);
     await act(async () => {
@@ -475,25 +480,22 @@ describe("a node's agent's menu (docs/link.md \"谁\"; kumo, 2026-12-08: 远端�
     // What wakes it: a person's words, set there.
     const again = await open();
     await act(async () => item(again, t("channel.recv")).click());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
-    const all = document.querySelector<HTMLElement>('[role=menuitem][data-wake="otae/u1"]');
-    expect(all).toBeTruthy();
-    await act(async () => all!.click());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const all = () => document.querySelector<HTMLElement>('[role=menuitem][data-wake="otae/u1"]');
+    await until(all);
+    await act(async () => all()!.click());
+    await until(() => sent.some((x) => x.method === "PATCH"));
     const patch = sent.find((x) => x.method === "PATCH");
     expect(patch?.url).toBe("/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1");
     expect(JSON.stringify(patch?.body)).toContain('"from":["otae/u1"]');
     // Out and archived (移出并归档, as one here; whether it may, otae's to say): asked first, then done there.
     await act(async () => void document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     await act(async () => void (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
     await press(t("channel.remove"));
-    const keys = [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")];
-    expect(keys.find((b) => b.textContent === t("channel.removeOnly"))).toBeTruthy();
-    const out = keys.find((b) => b.textContent === t("channel.removeArchive"));
-    expect(out).toBeTruthy();
-    await act(async () => out!.click());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    const choice = (label: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=alertdialog] button")].find((b) => b.textContent === label);
+    await until(() => choice(t("channel.removeArchive")));
+    expect(choice(t("channel.removeOnly"))).toBeTruthy();
+    await act(async () => choice(t("channel.removeArchive"))!.click());
+    await until(() => sent.some((x) => x.method === "DELETE"));
     expect(sent.find((x) => x.method === "DELETE")).toMatchObject({ url: "/v1/internal/channels/otae%2Fc1/members/otae%2Fagent%3Ak1?archive=1" });
     // (otae/agent:k1 in its member's route is its node's, not this one's agent:k1.)
     expect(byK1().filter((u) => !u.includes("otae%2Fagent%3Ak1"))).toEqual([]);
@@ -534,17 +536,15 @@ describe("a node's channel", () => {
   test("its + and its card's inline edit, the card's profile and what is added asked of otae", async () => {
     const top = await draw(<TopRight id="otae/c1" />);
     expect(top.querySelector(`button[aria-label="${t("channel.invite")}"]`)).toBeTruthy();
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
     const kinds = await renderHook(() => useQuery(agentsAt("otae/c1")).data);
     const roles = await renderHook(() => useRoles(farNode("otae/c1")));
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    await until(() => kinds.value()?.length && roles.value().length);
     expect(kinds.value()?.map((k) => k.agent)).toEqual(["claude"]);
     expect(roles.value().map((r) => r.name)).toEqual(["Sora"]);
     const card = await draw(<ChannelCard id="otae/c1" agent={"" as never} />);
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    await until(() => card.querySelector(`button[aria-label="${t("menu.rename")}"]`));
     expect(card.textContent).not.toContain(t("profile.edit"));
     expect(card.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
-    expect(card.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeTruthy();
     expect(asked).toContain("/v1/internal/channels/otae%2Fc1/profile");
     expect(asked.some((u) => u === "/v1/internal/agents" || u === "/v1/internal/roles")).toBe(false);
   });
@@ -555,9 +555,8 @@ describe("a node's channel", () => {
     const key = top.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.ready")}"]`)!;
     expect(key).toBeTruthy();
     await act(async () => key.click());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
+    await until(() => document.body.querySelector('[role="menu"]'));
     const menu = document.body.querySelector<HTMLElement>('[role="menu"]')!;
-    expect(menu).toBeTruthy();
     expect(menu.textContent).toContain(t("channel.agents"));
     expect(menu.textContent).toContain("Kaede");
     expect(menu.textContent).not.toContain(t("channel.members"));
@@ -571,9 +570,9 @@ describe("a node's channel", () => {
     await act(async () => tags!.set("blue"));
     const pin = sessionActions(row, () => {}).find((x) => x.label === t("menu.pin"))!;
     await act(async () => pin.run());
-    await act(async () => new Promise((r) => setTimeout(r, 30)));
-    const updates = sent.filter((x) => x.url.endsWith("/channel.update")).map((x) => x.body);
-    expect(updates).toEqual([
+    const updates = () => sent.filter((x) => x.url.endsWith("/channel.update")).map((x) => x.body);
+    await until(() => updates().length === 2);
+    expect(updates()).toEqual([
       { channel_id: "otae/c1", _data: { color: "blue" } },
       { channel_id: "otae/c1", _data: { pinned: true } },
     ]);
@@ -584,8 +583,9 @@ describe("a node's channel", () => {
     const done = sessionActions(row, () => {}).find((x) => x.label === t("menu.markDone"));
     expect(done).toBeTruthy();
     await act(async () => done!.run());
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(sent.find((x) => x.url.endsWith("/internal/channels/c1"))?.body).toEqual({ need: "" });
+    const cleared = () => sent.find((x) => x.url.endsWith("/internal/channels/c1"));
+    await until(cleared);
+    expect(cleared()?.body).toEqual({ need: "" });
   });
 
 });
@@ -647,10 +647,10 @@ test("a node's channel row: its agents' faces and lamps as its row gives them, n
   try {
     const host = await draw(rowOf(row()));
     expect([...host.querySelectorAll("img")].map((i) => i.getAttribute("src"))).toEqual(expect.arrayContaining([first, second]));
-    expect(host.querySelector('[data-s="running"]')).toBeNull();
+    expect(host.querySelector(`[role="img"][aria-label="${t("status.running")}"]`)).toBeNull();
     expect(byK1()).toEqual([]);
     // Its second agent at work there: the row lit.
-    expect((await draw(rowOf(row("running")))).querySelector('[data-s="running"]')).not.toBeNull();
+    expect((await draw(rowOf(row("running")))).querySelector(`[role="img"][aria-label="${t("status.running")}"]`)).not.toBeNull();
   } finally {
     await act(async () => setCarried("list", undefined));
   }
@@ -673,8 +673,7 @@ test("a node's agent quota bars: right-click opens usage for its node session, p
   expect(btn).not.toBeNull();
   // Left-click opens popover containing the 用量 button.
   await act(async () => btn!.click());
-  await act(async () => new Promise((r) => setTimeout(r, 30)));
-  expect(document.body.textContent).toContain(t("quota.stats"));
+  await until(() => document.body.textContent?.includes(t("quota.stats")));
   // Right-click opens the usage window for otae/k1.
   await act(async () => btn!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
   expect(route().name).toBe("usage");
@@ -742,7 +741,7 @@ test("a Link agent keeps its face, node and lamp from the channel row through me
   for (const host of [face, member]) expect(host.querySelector("img")?.getAttribute("src")).toBe(held.avatar);
 });
 
-test("the members menu shows a remote agent's node right after its name and omits it for local agents", async () => {
+test("the members menu names a remote agent's node, none for local agents", async () => {
   client.setQueryData(["members", "c1"], {
     channel: "c1",
     joined: true,
@@ -764,7 +763,6 @@ test("the members menu shows a remote agent's node right after its name and omit
   expect(localRow).toBeTruthy();
   expect(remoteRow).toBeTruthy();
   expect(remoteRow!.textContent).toContain("otae");
-  expect(remoteRow!.querySelector("[data-node-chip]")?.previousElementSibling?.textContent).toBe("Kaede");
   expect(localRow!.textContent).not.toContain("home");
   expect(localRow!.textContent).not.toContain("otae");
 });

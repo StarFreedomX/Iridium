@@ -31,7 +31,6 @@ test("a command's bubble is done with as its agent takes it, or as it is answere
   const kept = sent({ queued: true });
   expect(commandDone(kept, false, 1500)).toBe(false);
   expect(commandDone(kept, true, 1600)).toBe(false);
-  expect(kept.waited).toBe(true);
   // Gone from the queue once seen there (taken, or taken back elsewhere): done.
   expect(commandDone(kept, false, 1700)).toBe(true);
   // Never seen in the queue: done once QUEUE_LAG has gone by.

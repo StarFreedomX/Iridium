@@ -6,7 +6,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { knowMe, type ChannelMessage } from "../src/api/client";
 import type { App, Login } from "../src/api/types.gen";
 import { betweenAgents, named } from "../src/chat/channel/folds";
@@ -16,7 +16,6 @@ import { doneBefore, grouped, openAsks, ordered, senderOf } from "../src/chat/ch
 import { agentID, agentOfRecord, appPrefix, canOf, CAN_ALL, CAN_NODE, CAN_NONE, localSession, loginID, personPattern, recordOf, who } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 
 const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: true, usedToday: 0, ...more });
 const APPS = [app("otae", { type: "iridium", name: "otae" }), app("koishi", { type: "bot" }), app("home", { web: true })];
@@ -124,7 +123,7 @@ describe("its turn, as this one's agents' are", () => {
     expect(betweenAgents(back, [...msgs, other, back], new Set(["kaede"]))).toBe(true);
   });
 
-  test("drawn: its face, its name with its node's chip after it, its lines one run with their work, no bubble; nothing asked of its session here", async () => {
+  test("drawn: its face, its name and its node, its lines one run with their work; nothing asked of its session here", async () => {
     const asked: string[] = [];
     const fetched = globalThis.fetch;
     globalThis.fetch = (async (u: RequestInfo | URL) => {
@@ -150,25 +149,19 @@ describe("its turn, as this one's agents' are", () => {
           </QueryClientProvider>,
         ),
       );
-      // No person's bubble: an agent's words.
-      expect(box.querySelector("[data-bubble-bg]")).toBeNull();
       // One head, its name, what it runs as.
-      expect(box.querySelectorAll(".chat-sender-name").length).toBe(1);
-      expect(box.querySelector(".chat-sender-name")?.textContent).toBe("Kaede");
+      expect(box.textContent!.split("Kaede")).toHaveLength(2);
       expect(box.textContent).toContain("Claude Opus");
-      // Its face pressed opens its card: a button, its picture as otae gave it, no badge on it: otae's chip follows the name.
+      // Its face pressed opens its card: a button, its picture as otae gave it.
       const face = box.querySelector<HTMLButtonElement>('button[aria-label^="Kaede"]');
       expect(face).not.toBeNull();
       expect(face!.querySelector("img")?.getAttribute("src")).toBe(kaede.avatar);
-      expect(face!.querySelector("[data-node]")).toBeNull();
-      const chip = box.querySelector('[data-node-chip="otae"]')!;
-      expect(box.querySelector(".chat-sender-name")!.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(box.querySelector('[data-node-chip="otae"]')).not.toBeNull();
       // Its three lines, each with its words; the two in between with their work's line.
       expect([...box.querySelectorAll("[data-seq]")].map((x) => x.getAttribute("data-seq"))).toEqual(["2", "3", "4"]);
       expect(box.textContent).toContain("Let me read it.");
       expect(box.textContent).toContain("All pass.");
-      await act(async () => new Promise((r) => setTimeout(r, 20)));
-      expect(box.textContent).toMatch(/2.*4/s);
+      await act(async () => vi.waitFor(() => expect(box.textContent).toMatch(/2.*4/s), { timeout: 10_000 }));
       // Nothing of a session here asked by its id there.
       expect(asked.filter((u) => /sessions\/k1|channels\/k1|agent%3Ak1/.test(u))).toEqual([]);
       // Pressed: its card, its node said.

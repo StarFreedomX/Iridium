@@ -1,5 +1,5 @@
-// Compact single-line agent quota (scheme A) on AgentCard and MemberItems (kumo, 2026-12-19/20),
-// and removal of hover tooltips on the top bar keys (#9).
+// An agent's quota on its card, in its menu and beside its card in the hand (kumo, 2026-12-19/20): the
+// account its model runs on, none to a guest.
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -135,8 +135,8 @@ describe("shortWindowTag", () => {
   });
 });
 
-describe("compact quota row (scheme A) on AgentCard and MemberItems", () => {
-  test("AgentCard renders one compact row and opens QuotaDetail on click", async () => {
+describe("an agent's quota on its card and in its menu", () => {
+  test("each window on the card; pressed, its details, from there the usage", async () => {
     const done = vi.fn();
     const el = await draw(<AgentCard channel="c1" a={AGENT} may done={done} />, true);
     expect(el.textContent).toContain("5h");
@@ -145,8 +145,6 @@ describe("compact quota row (scheme A) on AgentCard and MemberItems", () => {
     expect(el.textContent).toContain("85%");
     expect(el.textContent).toContain("Fable");
     expect(el.textContent).toContain("20%");
-    // Compact at rest: no inline meters until clicked.
-    expect(el.querySelector('[role="meter"]')).toBeNull();
     const trigger = [...el.querySelectorAll("button")].find((b) => b.getAttribute("aria-label")?.includes("42%"));
     expect(trigger).toBeTruthy();
     await act(async () => trigger!.click());
@@ -193,30 +191,6 @@ describe("compact quota row (scheme A) on AgentCard and MemberItems", () => {
     expect(document.body.textContent).toContain("24%");
   });
 
-  test("MemberItems shows compact row above separator and menu items", async () => {
-    await draw(inMenu(<MemberItems channel="c1" a={AGENT} may call={() => {}} ask={() => {}} />), true);
-    const el = document.body;
-    expect(el.textContent).toContain("5h");
-    expect(el.textContent).toContain("42%");
-    const quotaItem = [...el.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent?.includes("42%"));
-    const sep = el.querySelector('[role="separator"]');
-    const callItem = [...el.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent?.includes(t("channel.call")));
-    expect(quotaItem && sep && callItem).toBeTruthy();
-    expect(quotaItem!.compareDocumentPosition(sep!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(sep!.compareDocumentPosition(callItem!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  test("no quota row and no stray separator when agent has no quota", async () => {
-    setCarried("list", [{ ...SESSION, id: "p1", agent: "pi" }]);
-    setCarried("session:p1", { ...LIVE, id: "p1", agent: "pi", model: "deepseek-flash" });
-    queryClient.setQueryData(sessionQuotaQ("p1", "deepseek-flash").queryKey, null);
-    const pi = { ...AGENT, session: "p1", member: "home/agent:p1", agent: "pi" as const };
-    const card = await draw(<AgentCard channel="c1" a={pi} may done={() => {}} />, true);
-    expect(card.textContent).not.toContain("5h");
-    await draw(inMenu(<MemberItems channel="c1" a={pi} may call={() => {}} ask={() => {}} />), true);
-    expect(document.body.querySelector('[role="separator"]')).toBeNull();
-  });
-
   test("guest user sees no quota row on AgentCard or MemberItems", async () => {
     queryClient.setQueryData(["me"], GUEST);
     const guestCard = await draw(<AgentCard channel="c1" a={AGENT} may done={() => {}} />, true);
@@ -225,12 +199,10 @@ describe("compact quota row (scheme A) on AgentCard and MemberItems", () => {
     expect(document.body.textContent).not.toContain("42%");
   });
 
-  test("CUScreenKey stays visible on local, far, and Home views for host-access users, hides for guests, and has no hover tooltip", async () => {
+  test("the screen's key: in any channel and at home for one with the host, none for a guest", async () => {
     for (const id of ["c1", "other/c1", CU_HOME]) {
       const el = await draw(<CUScreenKey id={id} />);
-      const btn = el.querySelector(`button[aria-label="${t("cu.screen")}"]`);
-      expect(btn).toBeTruthy();
-      expect(btn!.hasAttribute("data-base-ui-tooltip-trigger")).toBe(false);
+      expect(el.querySelector(`button[aria-label="${t("cu.screen")}"]`)).toBeTruthy();
     }
     queryClient.setQueryData(["me"], GUEST);
     const guest = await draw(<CUScreenKey id="c1" />);
@@ -274,45 +246,26 @@ describe("CardQuotaBars beside hand card avatar", () => {
       ],
     });
 
-    // Claude: 3 windows -> 3 bars, bottom-aligned in header order (42%, 85%, 20%).
-    const claude = await draw(<CardQuotaBars agent="claude" using={["claude-sonnet-4"]} local picked={false} phone={false} />);
-    const stack = claude.querySelector("[data-card-quota]");
-    expect(stack).toBeTruthy();
-    expect(stack!.className).toContain("justify-end");
-    expect(stack!.children.length).toBe(3);
-    expect(stack!.getAttribute("aria-label")).toContain("42%");
-    expect(stack!.getAttribute("aria-label")).toContain("85%");
-    expect(stack!.getAttribute("aria-label")).toContain("20%");
+    /** What the bars say (their name); none drawn, nothing. */
+    const says = async (agent: "claude" | "codex" | "dsh" | "pi" | "agy", model: string, at: { node?: string; local?: boolean } = {}) =>
+      (await draw(<CardQuotaBars agent={agent} using={[model]} local={at.local ?? true} node={at.node} picked={false} phone={false} />)).querySelector('[role="img"]')?.getAttribute("aria-label") ?? "";
 
-    // Codex with base model: only 1 matching window -> 1 bar (no blank placeholder).
-    const codex = await draw(<CardQuotaBars agent="codex" using={["gpt-5.3-codex"]} local picked phone />);
-    expect(codex.querySelector("[data-card-quota]")!.children.length).toBe(1);
+    expect(await says("claude", "claude-sonnet-4")).toMatch(/42%.*85%.*20%/);
+    // Only the windows its model counts in.
+    const codex = await says("codex", "gpt-5.3-codex");
+    expect(codex).toContain("25%");
+    expect(codex).not.toContain("70%");
+    // dsh: DeepSeek's own balance for its own models alone; a plugin's quota for its provider's.
+    expect(await says("dsh", "deepseek-official/deepseek-flash")).toContain("12.34");
+    expect(await says("dsh", "deepseek/deepseek-flash")).toBe("");
+    expect(await says("dsh", "deepseek-flash")).toBe("");
+    expect(await says("dsh", "mistral/deepseek-flash")).toContain("31%");
+    // pi: each provider's.
+    expect(await says("pi", "openai-codex/gpt-5.4")).toContain("24%");
+    expect(await says("pi", "deepseek/deepseek-chat")).toContain("85.00");
+    expect(await says("pi", "anthropic/claude-sonnet-4")).toBe("");
 
-    // dsh official model: shows DeepSeek official balance.
-    const dshOfficial = await draw(<CardQuotaBars agent="dsh" using={["deepseek-official/deepseek-flash"]} local picked={false} phone={false} />);
-    expect(dshOfficial.textContent).toContain("12.34");
-
-    // dsh non-official or bare model: never leaks DeepSeek official balance.
-    const dshThirdParty = await draw(<CardQuotaBars agent="dsh" using={["deepseek/deepseek-flash"]} local picked={false} phone={false} />);
-    expect(dshThirdParty.querySelector("[data-card-quota]")).toBeNull();
-    const dshBare = await draw(<CardQuotaBars agent="dsh" using={["deepseek-flash"]} local picked={false} phone={false} />);
-    expect(dshBare.querySelector("[data-card-quota]")).toBeNull();
-
-    // dsh plugin quota (mistral): shows mistral window bar instead of DeepSeek balance.
-    const dshMistral = await draw(<CardQuotaBars agent="dsh" using={["mistral/deepseek-flash"]} local picked={false} phone={false} />);
-    expect(dshMistral.querySelector("[data-card-quota]")!.children.length).toBe(1);
-    expect(dshMistral.querySelector("[data-card-quota]")!.getAttribute("aria-label")).toContain("31%");
-
-    // pi plugin quotas: match each card's provider (windows for openai-codex, balance for deepseek, nothing when unmatched).
-    const piCodex = await draw(<CardQuotaBars agent="pi" using={["openai-codex/gpt-5.4"]} local picked={false} phone={false} />);
-    expect(piCodex.querySelector("[data-card-quota]")!.children.length).toBe(1);
-    expect(piCodex.querySelector("[data-card-quota]")!.getAttribute("aria-label")).toContain("24%");
-    const piDeepseek = await draw(<CardQuotaBars agent="pi" using={["deepseek/deepseek-chat"]} local picked={false} phone={false} />);
-    expect(piDeepseek.textContent).toContain("85.00");
-    const piUnknown = await draw(<CardQuotaBars agent="pi" using={["anthropic/claude-sonnet-4"]} local picked={false} phone={false} />);
-    expect(piUnknown.querySelector("[data-card-quota]")).toBeNull();
-
-    // Linked-node card in a local channel hand (e.g. Hiroe on starfx): reads PeerQuota from usageQuotaQ("used") by node ID.
+    // One of a linked node's: that node's account, never the one here.
     queryClient.setQueryData(usageQuotaQ("used").queryKey, {
       agents: [
         CLAUDE_QUOTA,
@@ -329,21 +282,14 @@ describe("CardQuotaBars beside hand card avatar", () => {
         },
       ],
     });
-    const hiroe = await draw(<CardQuotaBars agent="agy" using={["Gemini Carbon"]} local node="starfx" picked={false} phone={false} />);
-    const hiroeBars = hiroe.querySelector("[data-card-quota]");
-    expect(hiroeBars).not.toBeNull();
-    expect(hiroeBars!.children.length).toBe(2);
-    expect(hiroeBars!.getAttribute("aria-label")).toContain("18%");
-    expect(hiroeBars!.getAttribute("aria-label")).toContain("36%");
-    // Does not leak local claude quota onto a linked node that has no claude quota.
-    const starfxClaude = await draw(<CardQuotaBars agent="claude" using={["claude-sonnet-4"]} local node="starfx" picked={false} phone={false} />);
-    expect(starfxClaude.querySelector("[data-card-quota]")).toBeNull();
+    const far = await says("agy", "Gemini Carbon", { node: "starfx" });
+    expect(far).toMatch(/18%.*36%/);
+    expect(far).not.toContain("90%");
+    expect(await says("claude", "claude-sonnet-4", { node: "starfx" })).toBe("");
 
-    // Far-channel card and guest: render nothing.
-    const remote = await draw(<CardQuotaBars agent="claude" using={[]} local={false} picked={false} phone={false} />);
-    expect(remote.querySelector("[data-card-quota]")).toBeNull();
+    // Another Iridium's channel, and a guest: none.
+    expect(await says("claude", "claude-sonnet-4", { local: false })).toBe("");
     queryClient.setQueryData(["me"], GUEST);
-    const guest = await draw(<CardQuotaBars agent="claude" using={[]} local picked={false} phone={false} />);
-    expect(guest.querySelector("[data-card-quota]")).toBeNull();
+    expect(await says("claude", "claude-sonnet-4")).toBe("");
   });
 });

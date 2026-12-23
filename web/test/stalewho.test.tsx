@@ -35,7 +35,8 @@ test("a who kept from before, refused as another: who it is now, and the rest ag
   const el = document.createElement("div");
   await act(async () => createRoot(el).render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>));
   queryClient.setQueryData(["apps"], { refused: true });
-  await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
-  expect(queryClient.getQueryData<Me>(["me"])).toMatchObject({ app: "local", name: "otae" });
-  expect(queryClient.getQueryState(["apps"])?.isInvalidated).toBe(true);
+  await act(async () => vi.waitFor(() => {
+    expect(queryClient.getQueryData<Me>(["me"])).toMatchObject({ app: "local", name: "otae" });
+    expect(queryClient.getQueryState(["apps"])?.isInvalidated).toBe(true);
+  }, { timeout: 10_000 }));
 });

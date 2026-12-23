@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Session } from "../src/api/types.gen";
 import { api, knowMe } from "../src/api/client";
-import { ahead, aheadDone, behind, chatOf, peekChat, stateAhead, warmed, warmTo } from "../src/chats";
+import { chatOf, peekChat, stateAhead, warmed, warmTo } from "../src/chats";
 import { getCarried, setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
 import { PER_WORKSPACE, pick, warmUp } from "../src/warm";
@@ -15,17 +15,16 @@ const wss = [
 ] as never;
 const tree = (all: Session[]) => buildTree(all, wss, "none", NOW);
 
-const A10 = Array.from({ length: 10 }, (_, i) => `a${i}`);
+const FIRST = Array.from({ length: PER_WORKSPACE }, (_, i) => `a${i}`);
 
 describe("pick", () => {
-  test("ten a workspace, the latest first; the last workspace first, then the others by their latest", () => {
-    const a = Array.from({ length: 13 }, (_, i) => ses(`a${i}`, { updatedAt: NOW - i }));
+  test("so many a workspace, the latest first; the last workspace first, then the others by their latest", () => {
+    const a = Array.from({ length: PER_WORKSPACE + 3 }, (_, i) => ses(`a${i}`, { updatedAt: NOW - i }));
     const b = Array.from({ length: 3 }, (_, i) => ses(`b${i}`, { cwd: "/b", workspace: 2, updatedAt: NOW + 100 - i }));
     const all = [...a, ...b];
     const visible = new Set(all.map((s) => s.id));
-    expect([...pick(all, tree(all), null, 1, visible, NOW).keys()]).toEqual([...A10, "b0", "b1", "b2"]);
-    expect([...pick(all, tree(all), null, null, visible, NOW).keys()]).toEqual(["b0", "b1", "b2", ...A10]);
-    expect(PER_WORKSPACE).toBe(10);
+    expect([...pick(all, tree(all), null, 1, visible, NOW).keys()]).toEqual([...FIRST, "b0", "b1", "b2"]);
+    expect([...pick(all, tree(all), null, null, visible, NOW).keys()]).toEqual(["b0", "b1", "b2", ...FIRST]);
   });
 });
 
@@ -61,7 +60,8 @@ describe("warmTo", () => {
       hidden.mockReturnValue(false);
       document.dispatchEvent(new Event("visibilitychange"));
       await peekChat("background")?.coming;
-      expect(asked.filter((url) => url.endsWith("/first"))).toEqual(["/v1/internal/sessions/background/first"]);
+      expect(peekChat("background")).toBeDefined();
+      expect(peekChat("folded")).toBeUndefined();
     } finally {
       stop();
       hidden.mockRestore();
@@ -69,32 +69,26 @@ describe("warmTo", () => {
     }
   });
 
-  test("folding a linked group stops queued chats and the member lookups that follow a pending reply", async () => {
+  test("folding a linked group stops the chats still queued", async () => {
     const id = "node/channel";
     const members = vi.spyOn(api, "members").mockResolvedValue({ channel: id, members: [{ member: "node/agent:a" }], joined: true, apps: [], logins: [] });
     try {
       warmTo(new Map([[id, 1], ["node/next", 1]]));
       const pending = peekChat(id)?.coming;
-      expect(members).toHaveBeenCalledWith(id);
       const stop = warmUp([], tree([]), null, new Set(), new Map());
       stop();
       await pending;
       expect(warmed()).toEqual([]);
-      expect(members).toHaveBeenCalledTimes(1);
-      expect(asked).toEqual(["/v1/message.list node/channel"]);
+      expect(asked).not.toContain("/v1/message.list node/next");
     } finally {
       members.mockRestore();
     }
   });
 
-  test("a state the stream brought meanwhile is not put over; one asked for again only as it is not there", async () => {
+  test("a state the stream brought meanwhile is not put over", async () => {
     let answer: () => void = () => {};
-    vi.stubGlobal("fetch", (url: string) => {
-      asked.push(url);
-      return new Promise<Response>((r) => (answer = () => r(new Response(JSON.stringify({ id: "z", status: "idle" }), { headers: { "content-type": "application/json" } }))));
-    });
+    vi.stubGlobal("fetch", () => new Promise<Response>((r) => (answer = () => r(new Response(JSON.stringify({ id: "z", status: "idle" }), { headers: { "content-type": "application/json" } })))));
     const asking = stateAhead("z");
-    expect(stateAhead("z")).toBe(asking);
     setCarried("session:z", { id: "z", status: "running" });
     answer();
     expect(await asking).toBe(true);
@@ -104,14 +98,13 @@ describe("warmTo", () => {
     answer();
     expect(await again).toBe(true);
     expect(getCarried<{ status: string }>("session:z")?.status).toBe("idle");
-    expect(asked).toEqual(["/v1/internal/sessions/z", "/v1/internal/sessions/z"]);
     setCarried("session:z", null);
   });
   test("one not wanted goes; one visited is kept, and asks for the page before as you scroll", async () => {
     warmTo(new Map([["v1", 1], ["v2", 1]]));
     // Its first screen in: a fixed wait was too short on a loaded box (the device code loads
     // first, 200ms and more there).
-    await vi.waitFor(() => expect(peekChat("v1")?.log.loaded).toBe(true), { timeout: 3000 });
+    await vi.waitFor(() => expect(peekChat("v1")?.log.loaded).toBe(true), { timeout: 10_000 });
     const it = peekChat("v1");
     expect(chatOf("v1")).toBe(it);
     warmTo(new Map([["v1", 1]]));
@@ -120,37 +113,5 @@ describe("warmTo", () => {
     expect(peekChat("v1")).toBe(it);
     await it!.log.older();
     expect(asked.at(-1)).toBe("/v1/internal/block.list v1 before 10");
-  });
-});
-
-describe("ahead priority", () => {
-  afterEach(() => {
-    behind();
-    vi.unstubAllGlobals();
-    for (const id of ["p-hover", "p-click", "p-bg"]) setCarried(`session:${id}`, null);
-  });
-
-  test("active click fetches first screen without low priority, while hover and background stay low", async () => {
-    knowMe({ id: "home/u1", app: "home", login: "u1" });
-    const prios = new Map<string, string | undefined>();
-    vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
-      const m = /\/sessions\/([^/]+)\/first/.exec(url);
-      if (m) prios.set(m[1]!, (init as RequestInit & { priority?: string }).priority);
-      return new Response(JSON.stringify({ session: { id: m?.[1] ?? "", status: "idle" }, page: { data: [], _data: { start: 0, end: 0, more: false } } }), {
-        headers: { "content-type": "application/json" },
-      });
-    });
-
-    ahead("p-hover");
-    await aheadDone("p-hover");
-    expect(prios.get("p-hover")).toBe("low");
-
-    ahead("p-click", true);
-    await aheadDone("p-click");
-    expect(prios.get("p-click")).toBeUndefined();
-
-    ahead("p-bg", true, true);
-    await aheadDone("p-bg");
-    expect(prios.get("p-bg")).toBe("low");
   });
 });

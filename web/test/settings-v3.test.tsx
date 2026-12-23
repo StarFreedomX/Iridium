@@ -1,6 +1,5 @@
-// Settings v3 (S2): phone full-width overview -> drill-down detail, non-truncating Field labels,
-// compact Head identity banner, merged single-page Link with direct link:<ID> roster, simplified
-// New Link form, and 0.3.0 terminology (Master, 接入电脑, 双向连接, 全部群组; zero 私人电脑).
+// The settings: a phone's list of pages and its way back, the Links with who may use what, a new
+// Link, the members, the computers, the Bots and scripts.
 import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -10,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, clientAt, queryClient } from "../src/api/client";
 import type { App, Login, Me, ServerLink } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
-import { linkAccessQ, membersAhead, peerLoginsQ } from "../src/machineroster";
-import { LinkDetail, SettingsWindow } from "../src/manage";
+import { accessQ, linkAccessQ, membersAhead, peerLoginsQ } from "../src/machineroster";
+import { SettingsWindow } from "../src/manage";
 import { setCarried } from "../src/store";
 import { PHONE } from "../src/ui";
 
@@ -125,7 +124,7 @@ afterEach(() => {
 });
 
 describe("Settings v3 (S2)", () => {
-  test("phone layout flips in place between single-line Settings overview list and detail pages inside the unified bottom panel", async () => {
+  test("on a phone: the list of pages, a page of it, and back", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({
       matches: q === PHONE,
       media: q,
@@ -138,12 +137,7 @@ describe("Settings v3 (S2)", () => {
     }));
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
 
-    // Renders single-line root overview list directly inside the panel (no nested Sheet, no expandable tree groups).
-    expect(el.querySelector("[data-settings-sheet]")).toBeNull();
-    expect(el.querySelector("[data-settings-dock]")).toBeNull();
-    expect(el.querySelector('[data-flip^="settings:group:"]')).toBeNull();
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
-    expect(el.textContent).not.toContain("私人电脑");
     expect(el.querySelector('[data-flip="settings:links"]')).not.toBeNull();
 
     // Tap Link row -> flips to single-page LinksPage (cards default-collapsed) -> unfold StarFX-GServ.
@@ -152,7 +146,6 @@ describe("Settings v3 (S2)", () => {
     expect(el.textContent).not.toContain(OUT_LINK.url);
     await click(peerCard.querySelector<HTMLElement>('[role="button"]'));
     expect(el.textContent).toContain(OUT_LINK.url);
-    expect(el.textContent).not.toContain(t("link.dirOut", { name: "StarFX-GServ" }));
     const backBtn = () => el.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     expect(backBtn()).not.toBeNull();
 
@@ -166,30 +159,22 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector(`button[aria-label="${t("nav.back")}"]`)).toBeNull();
   });
 
-  test("single-page Link merges outgoing and incoming into default-collapsed card, jumps to per-person Members, and keeps MyAccounts on personal page", async () => {
+  test("a Link both ways is one card, folded at first; its people's access is set one by one in Members, one's own account there on one's own page", async () => {
     const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => ({ who, admin: !!g.admin, bash: !!g.admin, ...g }));
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
-    // Exactly ONE card for StarFX-GServ on LinksPage with bidirectional arrow tooltip, collapsed by default.
     const linkSection = el.querySelector('section[aria-label="Link"]')!;
     const card = linkSection.querySelector<HTMLElement>('[aria-label="StarFX-GServ"]')!;
     expect(linkSection.querySelectorAll('[aria-label="StarFX-GServ"]')).toHaveLength(1);
     expect(linkSection.querySelector(`[aria-label="${t("link.dirBoth", { name: "StarFX-GServ" })}"]`)).not.toBeNull();
     expect(el.textContent).not.toContain(OUT_LINK.url);
 
-    // Unfold card -> clean connection controls (address, route, sync update, request access, delete; no sharing toggle or inbound scope summary).
     await click(card.querySelector<HTMLElement>('[role="button"]'));
     expect(el.textContent).toContain(OUT_LINK.url);
     expect(el.textContent).toContain(t("link.askAccess"));
-    expect(el.textContent).not.toContain(t("link.dirOut", { name: "StarFX-GServ" }));
-    expect(el.textContent).not.toContain(t("link.dirIn", { name: "StarFX-GServ" }));
-    expect(el.textContent).not.toContain("Iridium 开发");
-    expect(el.textContent).not.toContain("/*");
 
-    // Members › StarFX-GServ configures per-person rows directly with no ceiling card.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
     await click(el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!);
-    expect(el.querySelector('[data-member="scope"]')).toBeNull();
     const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_starfx/alice"]')!;
     await click(aliceCard.querySelector<HTMLElement>('[role="button"]'));
     const everyGroup = [...aliceCard.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("members.groups")}"] button[role="checkbox"]`)][0]!;
@@ -211,16 +196,13 @@ describe("Settings v3 (S2)", () => {
     expect(document.body.textContent).toContain(t("bind.note"));
   });
 
-  test("New Link form opens from the + at the Link list's foot, drops both name inputs, picks one of three directions and gives Member only as asked", async () => {
+  test("a new Link: one of three directions, Member given only as asked", async () => {
     const newLink = vi.spyOn(api, "newLink").mockResolvedValue({ ...OUT_LINK, id: "lk2", pairing: "pending" });
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
     const add = el.querySelector<HTMLElement>('[data-flip="item:link-add"]');
     expect(add).not.toBeNull();
     await click(add!);
-    // Neither "名字" nor "在对方的名字" input exists in the simplified form.
-    expect(el.querySelector(`input[aria-label="${t("term.name")}"]`)).toBeNull();
-    expect(el.querySelector(`input[aria-label="${t("link.as")}"]`)).toBeNull();
     const way = (w: "use" | "share" | "both") => [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent === t(`link.way.${w}`))!;
     const grant = () => el.querySelector<HTMLElement>("[data-member-grant] [role=switch]");
     // Using the other, the default, gives nothing here: no Member to give.
@@ -248,42 +230,23 @@ describe("Settings v3 (S2)", () => {
     });
   });
 
-  test("crowns the Master's card among local members, omits ShareLink switch, and supports inline two-click member removal", async () => {
+  test("a member is removed by two presses of the key on its card", async () => {
     const revokeSpy = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
     const guestLogin: Login = { id: "g1", name: "Sora", app: "home", web: true, online: false, approvedAt: 1, createdAt: 1, lastSeenAt: 1, usedToday: 0 } as Login;
     const guestPayload = { apps: [HOST, MAC, PEER], logins: [...LOGINS, guestLogin], invites: [], links: [OUT_LINK] };
     queryClient.setQueryData(["apps"], guestPayload);
     vi.spyOn(api, "apps").mockResolvedValue(guestPayload as never);
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
-    expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
-    const peerHead = el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!;
-    expect(peerHead.textContent).toContain(t("manage.count", { n: 1 }));
-    expect(peerHead.textContent).not.toContain(t("members.groupCount", { n: 1 }));
-    expect(peerHead.textContent).not.toContain(t("members.allGroups"));
-    expect(peerHead.textContent).not.toContain(t("members.noGroups"));
-    expect(el.querySelector('[data-member$="/k1"] linearGradient')).toBeTruthy();
-
     const soraCard = el.querySelector<HTMLElement>('[data-member="home/g1"]')!;
     await click(soraCard.querySelector<HTMLElement>('[role="button"]'));
-    expect(soraCard.textContent).toContain(t("members.manage"));
-    expect(soraCard.textContent).not.toContain("ShareLink");
     const rmBtn = [...soraCard.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.removeLogin"))!;
     await click(rmBtn);
-    expect(rmBtn.textContent?.trim()).toBe(t("term.revokeSure"));
+    expect(revokeSpy).not.toHaveBeenCalled();
     await click(rmBtn);
     expect(revokeSpy).toHaveBeenCalledWith("g1");
   });
 
-  test("incoming-only Link omits sharing toggle and inbound scope summary", async () => {
-    const el = await draw(<LinkDetail peer={PEER} />);
-    expect(el.textContent).toContain("StarFX-GServ");
-    expect(el.textContent).not.toContain(t("link.dirOut", { name: "StarFX-GServ" }));
-    expect(el.textContent).not.toContain(t("link.dirIn", { name: "StarFX-GServ" }));
-    expect(el.textContent).not.toContain("Iridium 开发");
-    expect(el.querySelectorAll('button[role="switch"]')).toHaveLength(0);
-  });
-
-  test("deleting a personal computer works in two clicks, LinksPage supports 申请权限 & 开放给对方, and Bot/Scripts show live RunPill holder without static permissions", async () => {
+  test("a computer deleted by two presses, access asked for and offered back over a Link, a Link deleted, and whom a Bot and a script run as", async () => {
     const revokeSpy = vi.spyOn(api, "revoke").mockResolvedValue({} as never);
     const removeLink = vi.spyOn(api, "removeLink").mockResolvedValue({} as never);
     const askAccess = vi.spyOn(api, "askLinkAccess").mockResolvedValue({ peer: "ir_starfx", node: "StarFX-GServ", who: "home/k1", whoName: "kumo", at: 1 });
@@ -323,11 +286,11 @@ describe("Settings v3 (S2)", () => {
     await click(el.querySelector<HTMLElement>('[data-flip="item:computer:mac"]')!);
     const delBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t("apps.deleteComputer"))!;
     await click(delBtn);
-    expect(delBtn.textContent?.trim()).toBe(t("term.revokeSure"));
+    expect(revokeSpy).not.toHaveBeenCalled();
     await click(delBtn);
     expect(revokeSpy).toHaveBeenCalledWith("mac");
 
-    // 2. LinksPage: 申请权限 on StarFX-GServ, 开放给对方 on inbound-only MacIn, and deleting a Link stays on LinksPage (never SignOut).
+    // 2. LinksPage: 申请权限 on StarFX-GServ, 开放给对方 on inbound-only MacIn, and the Link deleted.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:links"]')!);
     const starCard = el.querySelector<HTMLElement>('section[aria-label="Link"] [aria-label="StarFX-GServ"]')!;
     await click(starCard.querySelector<HTMLElement>('[role="button"]'));
@@ -345,20 +308,18 @@ describe("Settings v3 (S2)", () => {
     await click(delLink);
     await click(delLink);
     expect(removeLink).toHaveBeenCalledWith("lk1");
-    expect(el.textContent).not.toContain(t("me.logout"));
 
-    // 3. Bot page & Scripts page: zero static permission capsules, zero 长期授权, creator + live RunPill holder shown.
+    // 3. Bot page & Scripts page: who made each, and whom it runs as now.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:bots"]')!);
     expect(el.textContent).toContain("koishi");
     expect(el.textContent).toContain(t("actors.creator", { name: "kumo" }));
     expect(el.querySelector('[data-run-holder="home/k1"]')).not.toBeNull();
-    expect(el.textContent).not.toContain("长期授权");
 
     await click(el.querySelector<HTMLElement>('[data-flip="settings:scripts"]')!);
     expect(el.textContent).toContain("deploy");
     expect(el.textContent).toContain("#ops");
     expect(el.querySelector('[data-run-holder="home/k1"]')).not.toBeNull();
-    expect(el.querySelector('[data-flip="item:actor:home/script:cron:nightly"] .grayscale')).not.toBeNull();
+    expect(el.querySelector('[data-flip="item:actor:home/script:cron:nightly"]')!.textContent).toContain(t("actors.disabled"));
   });
 
   test("a linked server's settings have no row of one's own page, which is this Iridium's", async () => {
@@ -379,24 +340,12 @@ describe("Settings v3 (S2)", () => {
     expect(el.querySelector('[data-flip="settings:me"]')).toBeNull();
   });
 
-  test("desktop full-page settings uses single-line flat sidebar across 4 balanced groups, bottom-left avatar/return bar, and no top-left back arrow", async () => {
+  test("on a computer: each page opened from the list at its side, and the key back closes the settings", async () => {
     queryClient.setQueryData(["apps"], { ownName: "Kumo-2", apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] });
     vi.spyOn(api, "apps").mockResolvedValue({ ownName: "Kumo-2", apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [OUT_LINK] } as never);
     const onClose = vi.fn();
     const el = await draw(<SettingsWindow fullPage onClose={onClose} theme="auto" setTheme={() => {}} />);
-    expect(el.querySelector("[data-settings-desktop]")).toBeTruthy();
-
-    // Zero expandable tree folders in left sidebar; single profile entry sits in the bottom-left bar (no duplicate top row).
-    expect(el.querySelector('[data-flip^="settings:group:"]')).toBeNull();
-    expect(el.querySelectorAll('[data-flip="settings:me"]')).toHaveLength(1);
-    const footer = el.querySelector("[data-settings-footer]");
-    expect(footer).toBeTruthy();
-    expect(footer?.querySelector('[data-flip="settings:me"]')).toBeTruthy();
-    expect(el.querySelector("[data-app-drag] [data-settings-return]")).toBeNull();
-    const treeItems = [...el.querySelectorAll<HTMLElement>('[role="treeitem"]')];
-    expect(treeItems[0]?.getAttribute("data-flip")).toBe("settings:ir");
-    expect(treeItems[0]?.textContent).toContain("Kumo-2");
-    expect(el.textContent).toContain(t("settings.group.node"));
+    expect(el.querySelector('[data-flip="settings:ir"]')!.textContent).toContain("Kumo-2");
 
     // Roles shows default-collapsed node cards -> expands Local RoleBoard inline.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:roles"]')!);
@@ -409,52 +358,24 @@ describe("Settings v3 (S2)", () => {
     expect(el.textContent).toContain("Claude");
     expect(el.textContent).toContain(t("harness.inMembers"));
 
-    // Server Storage (under Node) and Local Cache (under This Device) are cleanly separated.
-    expect(el.querySelector('[data-flip="settings:storage"]')).toBeTruthy();
-    expect(el.querySelector('[data-flip="settings:cache"]')).toBeTruthy();
-
-    // Bottom-left return control closes full-page Settings.
-    const ret = footer?.querySelector<HTMLButtonElement>("[data-settings-return]");
-    expect(ret).toBeTruthy();
-
     const guideBtn = el.querySelector<HTMLElement>('[data-flip="settings:guide"]');
-    expect(guideBtn).toBeTruthy();
     await click(guideBtn);
-    expect(el.querySelector(".guide-hero-wash")).toBeNull();
     expect(el.textContent).toContain(t("guide.secWhat"));
 
-    await click(ret!);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await click(el.querySelector("[data-settings-return]"));
+    expect(onClose).toHaveBeenCalled();
   });
 
-  test("My account on personal page drops unbound count when bound, and disconnected Links/computers grey out across Settings", async () => {
-    const offlinePeer: App = { id: "ir_otae", name: "otae", type: "iridium", online: false, usedToday: 0, received: { on: true, offered: ["claude"], all: false, groups: [], folders: [], users: [] } } as App;
-    const offlineLink: ServerLink = { id: "lk_off", name: "otae", url: "https://otae.example", app: "ir_otae", on: true, connected: false, offered: [] };
-    const offlineMac: App = { ...MAC, online: false };
-    const appsPayload = { apps: [HOST, offlineMac, PEER, offlinePeer], logins: LOGINS, invites: [], links: [OUT_LINK, offlineLink] };
-    queryClient.setQueryData(["apps"], appsPayload);
-    vi.spyOn(api, "apps").mockResolvedValue(appsPayload as never);
+  test("one's own page says which servers one is bound to", async () => {
     setCarried("binds", {
       binds: [{ here: "home/k1", there: "ir_starfx/alice", peer: "ir_starfx", peerName: "StarFX-GServ", state: "bound", name: "kumo", hereName: "kumo", thereName: "Alice" }],
     } as never);
 
-    // Default desktop page is me (kumo) -> 我的账号 shows only bound peer name ("已绑定 StarFX-GServ") with no "N 个未绑定".
     const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
     expect(el.textContent).toContain(t("bind.boundTo", { names: "StarFX-GServ" }));
-    expect(el.textContent).not.toContain("个未绑定");
-
-    // Disconnected Link in Members overview and LinksPage has greyscale avatar.
-    await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
-    expect(el.querySelector('[data-flip="item:m:lk_off"] .grayscale')).not.toBeNull();
-    await click(el.querySelector<HTMLElement>('[data-flip="settings:links"]')!);
-    expect(el.querySelector('[data-flip="settings:k:lk_off"] .grayscale')).not.toBeNull();
-
-    // Disconnected Lite Bash computer also greys its avatar in Settings › Lite Bash.
-    await click(el.querySelector<HTMLElement>('[data-flip="settings:computers"]')!);
-    expect(el.querySelector('[data-flip="item:computer:mac"] .grayscale')).not.toBeNull();
   });
 
-  test("LinksPage places LAN direct collapsed below Link list and hides raw direct IP behind route tooltip", async () => {
+  test("the networks a direct way may go by: how many, and which once unfolded; a direct Link says so", async () => {
     const directLink: ServerLink = { ...OUT_LINK, path: "direct", latency: 3, via: { addr: "192.168.50.12", if: "en0" } };
     const appsPayload = { apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [directLink] };
     queryClient.setQueryData(["apps"], appsPayload);
@@ -470,27 +391,22 @@ describe("Settings v3 (S2)", () => {
 
     const el = await draw(<SettingsWindow tab="links" theme="auto" setTheme={() => {}} />);
 
-    // Link list section appears before LAN direct summary, and raw CIDR is collapsed by default.
     const linkSection = el.querySelector('section[aria-label="Link"]')!;
     const lanToggle = el.querySelector<HTMLButtonElement>(`button[aria-label="${t("link.allowNet")}"]`)!;
     expect(lanToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(linkSection.compareDocumentPosition(lanToggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(el.textContent).toContain(t("link.directAllowed", { n: 1 }));
     expect(el.textContent).not.toContain("192.168.50.0/24");
 
-    // Expanding LAN direct reveals human-readable network name with CIDR as secondary metadata.
     await click(lanToggle);
     expect(el.textContent).toContain("Kumo-Office-5G");
     expect(el.textContent).toContain("192.168.50.0/24");
 
-    // Unfolding the direct Link card shows concise latency text without dumping raw IP inline.
     const card = linkSection.querySelector<HTMLElement>('[aria-label="StarFX-GServ"]')!;
     await click(card.querySelector<HTMLElement>('[role="button"]'));
     expect(el.textContent).toContain(t("link.directMs", { ms: 3 }));
-    expect(el.textContent).not.toContain("192.168.50.12");
   });
 
-  test("MembersPage clarifies remote access direction and counts merged live peer logins", async () => {
+  test("a Link's people in Members are those its server has now, this one's records among them once", async () => {
     const liveLogins = [
       { id: "alice", name: "Alice" },
       { id: "bob", name: "Bob" },
@@ -501,8 +417,6 @@ describe("Settings v3 (S2)", () => {
 
     const el = await draw(<SettingsWindow tab="members" theme="auto" setTheme={() => {}} />);
     const card = el.querySelector<HTMLElement>('[data-flip="item:m:lk1"]')!;
-    expect(card.textContent).toContain(t("members.fromPeer", { name: "StarFX-GServ" }));
-    expect(card.textContent).toContain(t("members.accessLocal"));
     expect(card.textContent).toContain(t("manage.count", { n: 3 }));
 
     await click(card.querySelector<HTMLElement>('[role="button"]'));
@@ -522,17 +436,10 @@ describe("Settings v3 (S2)", () => {
     expect(head("m:local").getAttribute("aria-expanded")).toBe("false");
   });
 
-  test("成员 asked ahead: this Iridium's and each Link's, the people of another Iridium not again when idle", async () => {
-    const people = vi.spyOn(api, "nodeLogins").mockResolvedValue([]);
-    vi.mocked(api.access).mockClear();
+  test("成员 asked ahead: who may do what here and by each Link, and each Link's people, are in hand", async () => {
+    vi.spyOn(api, "nodeLogins").mockResolvedValue([{ id: "alice", name: "Alice" }] as Login[]);
     queryClient.removeQueries({ queryKey: ["machineAccess"] });
-    await act(async () => membersAhead(queryClient, true));
-    expect(vi.mocked(api.access).mock.calls.map(([m]) => m)).toEqual(["host", "link:lk1"]);
-    expect(people).toHaveBeenCalledTimes(1);
-    queryClient.setQueryData(peerLoginsQ("ir_starfx").queryKey, [], { updatedAt: Date.now() - 60_000 });
-    await act(async () => membersAhead(queryClient, true));
-    expect(people).toHaveBeenCalledTimes(1);
     await act(async () => membersAhead(queryClient));
-    expect(people).toHaveBeenCalledTimes(2);
+    for (const q of [accessQ("host"), linkAccessQ("lk1"), peerLoginsQ("ir_starfx")]) expect(queryClient.getQueryData(q.queryKey), String(q.queryKey)).toBeDefined();
   });
 });

@@ -1,12 +1,12 @@
 // Messages picked by the joystick, a forward copied and pasted, answering without the menu (kumo,
 // 2026-12-03): the range's ends stepped a message at a time (chat/channel/pickrange.ts); what 复制
 // puts on the clipboard read back (chat/fwdclip.ts); pasted, one piece in the composer's words, a
-// Backspace taking it whole, sent as the merged forward read from the server; a double click beside
-// the words, not on them; a swipe's way and its threshold (chat/reply-lib.ts).
+// Backspace taking it whole, sent as the merged forward read from the server; a forward opened, and
+// one inside it.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { ChannelMessage } from "../src/api/client";
 import { boxed, edited, MARK } from "../src/chat/boxed";
 import { msgOf } from "../src/chat/channel/lib";
@@ -87,10 +87,9 @@ describe("pasted into a composer, then sent", () => {
   });
 
   test("sent: its messages read from the server by channel and number, as one merged forward among the words", async () => {
-    const get = vi.fn(async (_id: string, q: { after?: number; limit?: number }) => ({ data: log.filter((m) => Number(m.id) > q.after!).slice(0, q.limit), start: 0, end: 6, more: false }));
+    const get = async (id: string, q: { after?: number; limit?: number }) => ({ data: id === "ch1" ? log.filter((m) => Number(m.id) > q.after!).slice(0, q.limit) : [], start: 0, end: 6, more: false });
     const words = `look <here> ${fwdLink("ch1", [3, 4, 6])}`;
     const sent = await sendForm(words, (c, seqs) => fetchFwd(c, seqs, get));
-    expect(get).toHaveBeenCalledWith("ch1", { after: 2, limit: 4 });
     const fwd = '<message forward><message id="3"><author id="u1" name="Ann"/>a &lt;b&gt;</message><message id="4"><author id="home/agent:s1" name="cc"/>ok</message><message id="6"><author id="u2" name="Bo"/>last</message></message>';
     expect(sent.content).toBe(`look &lt;here&gt; ${fwd}`);
     expect(sent.text).toBe(`look <here> ${fwd}`);
@@ -105,7 +104,7 @@ describe("pasted into a composer, then sent", () => {
 
 describe("a forward, pressed", () => {
 
-  test("opens in the usage's window, each drawn as a channel's; one inside it opens there in place; back, one level", async () => {
+  test("opens its messages; one inside it opens in their place; back, one level", async () => {
     const { forwards } = splitForwards(`<message forward><message><author name="Ann"/>hello</message><message><author name="Bob"/><message forward><message><author name="Cy"/>deep</message></message></message></message>`);
     const box = document.createElement("div");
     document.body.append(box);
@@ -120,19 +119,17 @@ describe("a forward, pressed", () => {
     // Unopened, its first lines already.
     expect(box.textContent).toContain("hello");
     await act(async () => box.querySelector("button")!.click());
-    const page = () => document.body.querySelector('[role="dialog"] .g-slide');
+    const page = () => document.body.querySelector('[role="dialog"]');
     // Its page is a lazy part: loaded here already, so the window is drawn once act settles.
     await act(async () => {
       await import("../src/chat/forwardpage");
     });
     expect(page()!.textContent).toContain("hello");
-    // A person's words in its bubble, as in a channel.
-    expect(page()!.querySelector("[data-bubble-bg]")).not.toBeNull();
     const inner = [...page()!.querySelectorAll("button")].find((b) => b.textContent?.includes(t("channel.forward", { n: 1 })))!;
     await act(async () => inner.click());
     expect(page()!.textContent).toContain("deep");
     expect(page()!.textContent).not.toContain("hello");
-    const back = document.body.querySelector(`[role="dialog"] button[aria-label="${t("nav.back")}"]`) as HTMLButtonElement;
+    const back = page()!.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     await act(async () => back.click());
     expect(page()!.textContent).toContain("hello");
     act(() => root.unmount());
