@@ -3,14 +3,13 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
 
-func TestClaudeHookLifecycle(t *testing.T) {
+func TestClaudeHook(t *testing.T) {
 	t.Parallel()
 	virt := "/@ir/host@Kumo-2/home/iridium/a.go"
 	shadow := "/tmp/ir-shadow/" + passthrough.Hash([]byte("s1")) + "/" + passthrough.Hash([]byte(virt)) + virt
@@ -18,19 +17,12 @@ func TestClaudeHookLifecycle(t *testing.T) {
 	var gotReqs []passthrough.Request
 	fake := func(req passthrough.Request) (passthrough.Result, error) {
 		gotReqs = append(gotReqs, req)
-		switch req.Op {
-		case "prepare":
-			return passthrough.Result{Shadow: shadow}, nil
-		case "commit", "discard":
-			return passthrough.Result{Text: "Saved"}, nil
-		default:
-			return passthrough.Result{}, errors.New("unexpected")
-		}
+		return passthrough.Result{Shadow: shadow}, nil
 	}
 
 	// 1. PreToolUse Read rewrites file_path to shadow without setting permissionDecision.
 	var out, errBuf bytes.Buffer
-	code := runClaudeHook([]string{"pre"}, strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"`+virt+`","limit":50}}`), &out, &errBuf, fake)
+	code := runClaudeHook(strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"`+virt+`","limit":50}}`), &out, &errBuf, fake)
 	if code != 0 {
 		t.Fatalf("pre read exit %d stderr=%s", code, errBuf.String())
 	}
@@ -51,24 +43,24 @@ func TestClaudeHookLifecycle(t *testing.T) {
 		t.Fatalf("unexpected reqs: %+v", gotReqs)
 	}
 
-	// 2. PreToolUse NotebookEdit rewrites notebook_path with mode=edit.
+	// 2. A Write there is refused, naming ir's tools, and prepares nothing.
 	out.Reset()
-	runClaudeHook([]string{"pre"}, strings.NewReader(`{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"`+virt+`"}}`), &out, &errBuf, fake)
-	if !strings.Contains(out.String(), shadow) || gotReqs[len(gotReqs)-1].Mode != "edit" {
-		t.Fatalf("notebook edit: out=%s req=%+v", out.String(), gotReqs[len(gotReqs)-1])
+	runClaudeHook(strings.NewReader(`{"tool_name":"Write","tool_input":{"file_path":"`+virt+`","content":"x"}}`), &out, &errBuf, fake)
+	if !strings.Contains(out.String(), `"permissionDecision":"deny"`) || !strings.Contains(out.String(), "mcp__ir__write") || len(gotReqs) != 1 {
+		t.Fatalf("write: out=%s reqs=%+v", out.String(), gotReqs)
 	}
 
 	// 3. Local paths pass through with zero _file calls.
 	before := len(gotReqs)
 	out.Reset()
-	runClaudeHook([]string{"pre"}, strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"/etc/hosts"}}`), &out, &errBuf, fake)
+	runClaudeHook(strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"/etc/hosts"}}`), &out, &errBuf, fake)
 	if out.Len() != 0 || len(gotReqs) != before {
 		t.Fatalf("local path should pass through: out=%q reqs=%d", out.String(), len(gotReqs)-before)
 	}
 
 	// 4. PreToolUse conflict/error returns permissionDecision=deny.
 	out.Reset()
-	runClaudeHook([]string{"pre"}, strings.NewReader(`{"tool_name":"Edit","tool_input":{"file_path":"`+virt+`"}}`), &out, &errBuf, func(passthrough.Request) (passthrough.Result, error) {
+	runClaudeHook(strings.NewReader(`{"tool_name":"Read","tool_input":{"file_path":"`+virt+`"}}`), &out, &errBuf, func(passthrough.Request) (passthrough.Result, error) {
 		return passthrough.Result{}, passthrough.ErrChanged
 	})
 	if !strings.Contains(out.String(), `"permissionDecision":"deny"`) || !strings.Contains(out.String(), passthrough.ErrChanged.Error()) {
@@ -83,7 +75,7 @@ func TestClaudeHookLifecycle(t *testing.T) {
 		`{"tool_name":"Bash","tool_input":{"command":"rg foo \"` + virt + `\""}}`,
 	} {
 		out.Reset()
-		runClaudeHook([]string{"pre"}, strings.NewReader(payload), &out, &errBuf, fake)
+		runClaudeHook(strings.NewReader(payload), &out, &errBuf, fake)
 		if !strings.Contains(out.String(), `"permissionDecision":"deny"`) || !strings.Contains(out.String(), passthrough.Unsupported) {
 			t.Fatalf("expected deny for %s, got %s", payload, out.String())
 		}
@@ -96,26 +88,5 @@ func TestClaudeHookLifecycle(t *testing.T) {
 		if BashUsesVirtualPath(cmd) {
 			t.Fatalf("false positive for Bash command: %s", cmd)
 		}
-	}
-
-	// 6. PostToolUse commits shadow; commit failure blocks with clear error.
-	out.Reset()
-	runClaudeHook([]string{"post"}, strings.NewReader(`{"tool_name":"Edit","tool_input":{"file_path":"`+shadow+`"}}`), &out, &errBuf, fake)
-	if out.Len() != 0 || gotReqs[len(gotReqs)-1].Op != "commit" || gotReqs[len(gotReqs)-1].Shadow != shadow {
-		t.Fatalf("post commit ok: out=%q req=%+v", out.String(), gotReqs[len(gotReqs)-1])
-	}
-	out.Reset()
-	runClaudeHook([]string{"post"}, strings.NewReader(`{"tool_name":"Write","tool_input":{"file_path":"`+shadow+`"}}`), &out, &errBuf, func(passthrough.Request) (passthrough.Result, error) {
-		return passthrough.Result{}, errors.New("conflict")
-	})
-	if !strings.Contains(out.String(), `"decision":"block"`) || !strings.Contains(out.String(), "conflict") {
-		t.Fatalf("post commit failure should block: %s", out.String())
-	}
-
-	// 7. PostToolUseFailure discards shadow.
-	out.Reset()
-	runClaudeHook([]string{"fail"}, strings.NewReader(`{"tool_name":"Edit","tool_input":{"file_path":"`+shadow+`"}}`), &out, &errBuf, fake)
-	if gotReqs[len(gotReqs)-1].Op != "discard" || gotReqs[len(gotReqs)-1].Shadow != shadow {
-		t.Fatalf("fail discard: req=%+v", gotReqs[len(gotReqs)-1])
 	}
 }

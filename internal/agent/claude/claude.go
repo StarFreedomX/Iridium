@@ -92,11 +92,15 @@ func New(o Options) *Driver {
 // titleRule lets hosted session id name itself, and nothing else of the channel.
 func titleRule(id string) string { return "Bash(ir api channel.update channel_id=" + id + ":*)" }
 
-// Claude's own file tools keep their hooks. Session credentials stay
-// in the inherited environment, never in the process arguments.
+// tools are ir's for Claude. Its own Read takes a /@ir/ path through the hook below; its Edit does
+// not (it looks for the file before any hook runs), and auto mode refuses a Write whose path a
+// hook changed. So those two are ir's.
+var tools = append([]string{"edit", "write"}, passthrough.NativeTools...)
+
+// Session credentials stay in the inherited environment, never in the process arguments.
 func mcpConfig() string {
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", strings.Join(passthrough.NativeTools, ",")}},
+		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", strings.Join(tools, ",")}},
 	}})
 	return string(config)
 }
@@ -108,20 +112,13 @@ func ToolsHash() string {
 	return agent.HashBytes(b, []byte(mcpConfig()), []byte(passthrough.ToolsFingerprint()))
 }
 
-// passthroughHooks maps /@ir/<place> single-file Read/Edit/Write/NotebookEdit calls through
-// ir _claude-hook and rejects /@ir/... misuse in Bash/Grep/Glob.
+// passthroughHooks maps a Read of a /@ir/<place> file through ir _claude-hook, which also refuses
+// /@ir/... where it does not work (Write, Bash, Grep, Glob) and names what does.
 func passthroughHooks() map[string]any {
-	entry := func(matcher, phase string) []map[string]any {
-		return []map[string]any{{
-			"matcher": matcher,
-			"hooks":   []map[string]any{{"type": "command", "command": "ir _claude-hook " + phase}},
-		}}
-	}
-	return map[string]any{
-		"PreToolUse":         entry("Read|Edit|Write|NotebookEdit|Bash|Grep|Glob", "pre"),
-		"PostToolUse":        entry("Edit|Write|NotebookEdit", "post"),
-		"PostToolUseFailure": entry("Edit|Write|NotebookEdit", "fail"),
-	}
+	return map[string]any{"PreToolUse": []map[string]any{{
+		"matcher": "Read|Write|Bash|Grep|Glob",
+		"hooks":   []map[string]any{{"type": "command", "command": "ir _claude-hook"}},
+	}}}
 }
 
 // Spawn gives the holder's spec. Never --bare: it skips the subscription login. No

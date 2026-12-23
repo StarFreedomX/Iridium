@@ -13,22 +13,15 @@ import (
 )
 
 func init() {
-	localTools["_claude-hook"] = func(args []string) int {
-		return runClaudeHook(args, os.Stdin, os.Stdout, os.Stderr, fileCommand)
+	localTools["_claude-hook"] = func([]string) int {
+		return runClaudeHook(os.Stdin, os.Stdout, os.Stderr, fileCommand)
 	}
 }
 
-type claudeHookInput struct {
-	ToolName  string         `json:"tool_name"`
-	ToolInput map[string]any `json:"tool_input"`
-}
+const claudeWrite = "Use ir's edit or write tool (mcp__ir__edit, mcp__ir__write) to change a /@ir/ file."
 
-func runClaudeHook(args []string, stdin io.Reader, stdout, stderr io.Writer, call func(passthrough.Request) (passthrough.Result, error)) int {
-	if len(args) == 0 {
-		fmt.Fprintln(stderr, "ir _claude-hook: expected pre, post, or fail")
-		return exitError
-	}
-	phase := args[0]
+// runClaudeHook is Claude's PreToolUse hook.
+func runClaudeHook(stdin io.Reader, stdout, stderr io.Writer, call func(passthrough.Request) (passthrough.Result, error)) int {
 	raw, err := io.ReadAll(io.LimitReader(stdin, 8<<20))
 	if err != nil {
 		fmt.Fprintf(stderr, "ir _claude-hook: read stdin: %v\n", err)
@@ -37,64 +30,36 @@ func runClaudeHook(args []string, stdin io.Reader, stdout, stderr io.Writer, cal
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return exitDone
 	}
-	var in claudeHookInput
+	var in struct {
+		ToolName  string         `json:"tool_name"`
+		ToolInput map[string]any `json:"tool_input"`
+	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		fmt.Fprintf(stderr, "ir _claude-hook: parse stdin: %v\n", err)
 		return exitError
 	}
-	switch phase {
-	case "pre":
-		return claudeHookPre(in, stdout, call)
-	case "post":
-		return claudeHookPost(in, stdout, call)
-	case "fail":
-		return claudeHookFail(in, call)
-	default:
-		fmt.Fprintf(stderr, "ir _claude-hook: unknown phase %q\n", phase)
-		return exitError
-	}
-}
-
-func claudeFileKey(tool string) (key, mode string, ok bool) {
-	switch tool {
+	switch in.ToolName {
 	case "Read":
-		return "file_path", "read", true
-	case "Edit":
-		return "file_path", "edit", true
-	case "Write":
-		return "file_path", "write", true
-	case "NotebookEdit":
-		return "notebook_path", "edit", true
-	default:
-		return "", "", false
-	}
-}
-
-func claudeHookPre(in claudeHookInput, stdout io.Writer, call func(passthrough.Request) (passthrough.Result, error)) int {
-	if key, mode, ok := claudeFileKey(in.ToolName); ok {
-		p, _ := in.ToolInput[key].(string)
+		p, _ := in.ToolInput["file_path"].(string)
 		if !passthrough.IsVirtual(p) {
-			return exitDone
+			break
 		}
-		res, err := call(passthrough.Request{Op: "prepare", Mode: mode, Path: p})
+		res, err := call(passthrough.Request{Op: "prepare", Mode: "read", Path: p})
 		if err != nil {
 			writeClaudePreDeny(stdout, err.Error())
-			return exitDone
+			break
 		}
-		updated := make(map[string]any, len(in.ToolInput))
-		for k, v := range in.ToolInput {
-			updated[k] = v
-		}
-		updated[key] = res.Shadow
+		in.ToolInput["file_path"] = res.Shadow
 		writeJSONNoEscape(stdout, map[string]any{
 			"hookSpecificOutput": map[string]any{
 				"hookEventName": "PreToolUse",
-				"updatedInput":  updated,
+				"updatedInput":  in.ToolInput,
 			},
 		})
-		return exitDone
-	}
-	switch in.ToolName {
+	case "Write":
+		if p, _ := in.ToolInput["file_path"].(string); passthrough.IsVirtual(p) {
+			writeClaudePreDeny(stdout, claudeWrite)
+		}
 	case "Grep", "Glob":
 		if p, _ := in.ToolInput["path"].(string); passthrough.IsVirtual(p) {
 			writeClaudePreDeny(stdout, passthrough.Unsupported)
@@ -104,42 +69,6 @@ func claudeHookPre(in claudeHookInput, stdout io.Writer, call func(passthrough.R
 			writeClaudePreDeny(stdout, passthrough.Unsupported)
 		}
 	}
-	return exitDone
-}
-
-func claudeHookPost(in claudeHookInput, stdout io.Writer, call func(passthrough.Request) (passthrough.Result, error)) int {
-	key, mode, ok := claudeFileKey(in.ToolName)
-	if !ok || mode == "read" {
-		return exitDone
-	}
-	p, _ := in.ToolInput[key].(string)
-	if _, ok := passthrough.Virtual(p); !ok {
-		return exitDone
-	}
-	if _, err := call(passthrough.Request{Op: "commit", Shadow: p}); err != nil {
-		msg := "Remote write-back failed (remote file was NOT updated): " + err.Error()
-		writeJSONNoEscape(stdout, map[string]any{
-			"decision": "block",
-			"reason":   msg,
-			"hookSpecificOutput": map[string]any{
-				"hookEventName":     "PostToolUse",
-				"additionalContext": msg,
-			},
-		})
-	}
-	return exitDone
-}
-
-func claudeHookFail(in claudeHookInput, call func(passthrough.Request) (passthrough.Result, error)) int {
-	key, mode, ok := claudeFileKey(in.ToolName)
-	if !ok || mode == "read" {
-		return exitDone
-	}
-	p, _ := in.ToolInput[key].(string)
-	if _, ok := passthrough.Virtual(p); !ok {
-		return exitDone
-	}
-	_, _ = call(passthrough.Request{Op: "discard", Shadow: p})
 	return exitDone
 }
 

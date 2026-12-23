@@ -150,11 +150,8 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	t.Parallel()
 	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
-	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
+	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "Read (text & images), then mcp__ir__edit / mcp__ir__write") {
 		t.Errorf("claude prompt:\n%s", claude)
-	}
-	if strings.Contains(strings.ToLower(claude), "mcp") {
-		t.Errorf("claude prompt unexpectedly contains mcp:\n%s", claude)
 	}
 	dsh := System(Self{Session: "s1", Name: "agent", Agent: "dsh", IR: true}).String()
 	if !strings.Contains(dsh, "single-file read/edit/write/read_image") || !strings.Contains(dsh, "Images: read_image") {
