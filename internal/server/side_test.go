@@ -1045,8 +1045,13 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	}
 	listRes.Data = nil
 	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
-	if m := listRes.Data[len(listRes.Data)-1]; m.Content != "子代理在跑。" || m.Data.Wait == nil || !m.Data.Wait.Working {
-		t.Fatalf("working message: %q %+v", m.Content, m.Data.Wait)
+	// Not always the last one: the agent woken in 1) may answer meanwhile.
+	working := false
+	for _, m := range listRes.Data {
+		working = working || m.Content == "子代理在跑。" && m.Data.Wait != nil && m.Data.Wait.Working
+	}
+	if !working {
+		t.Fatalf("working message: %+v", listRes.Data)
 	}
 }
 
