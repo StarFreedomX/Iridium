@@ -42,7 +42,7 @@ func newRestartRig(t *testing.T) *restartRig {
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Socket = filepath.Join(root, "run", "ir.sock")
+	cfg.Socket = testagent.Socket(t)
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.Public.Origin = "https://ir.example.com"

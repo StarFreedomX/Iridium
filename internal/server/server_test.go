@@ -51,13 +51,13 @@ func setup(t *testing.T) (*Server, config.Config, string) {
 // setupWith is setup with the session manager's options changed by edit first.
 func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Config, string) {
 	t.Helper()
-	root := t.TempDir()
+	root, _ := filepath.EvalSymlinks(t.TempDir()) // as a shell in it says it
 	bin := filepath.Join(root, "bin")
 	os.MkdirAll(bin, 0o700)
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Socket = filepath.Join(root, "run", "ir.sock")
+	cfg.Socket = testagent.Socket(t)
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)

@@ -9,11 +9,12 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/testagent"
 )
 
 func frontFor(t *testing.T) (f *Front, base string, unix *http.Client) {
@@ -22,7 +23,7 @@ func frontFor(t *testing.T) (f *Front, base string, unix *http.Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sock := filepath.Join(t.TempDir(), "ir.sock")
+	sock := testagent.Socket(t)
 	ul, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
