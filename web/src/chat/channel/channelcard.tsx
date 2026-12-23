@@ -229,7 +229,7 @@ export function ChannelCard({
       name: resolvedGroup.name,
       root: resolvedGroup.root,
       avatar: resolvedGroup.avatar,
-      editable: full && !resolvedGroup.node && !resolvedGroup.machine && !resolvedGroup.scratch,
+      editable: full && !resolvedGroup.node && !resolvedGroup.scratch,
       m: groupMachine,
       host: hostMachine,
       node: groupNode,

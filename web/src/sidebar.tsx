@@ -811,7 +811,7 @@ export function Sidebar(p: Props) {
   const groupOf = (key: string) => p.tree.top.find((x) => x.key === key);
   const nests = (key: string, into: WsNode) => {
     const g = groupOf(key);
-    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.machine && !g.scratch && !p.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.machine && !into.scratch && !isSub(into);
+    return !!g && g.key !== into.key && g.id > 0 && !g.node && !g.scratch && !p.tree.top.some((x) => parentKey(x) === g.key) && into.id > 0 && !into.node && !into.scratch && !isSub(into);
   };
   // Put in group parent (0: at the top), drawn so at once, back as it was if refused.
   const nestGroup = (key: string, parent: number) => {
@@ -898,7 +898,7 @@ export function Sidebar(p: Props) {
             lane={lane}
             place={placeFolderAt}
             pin={pinFolderOn}
-            newSub={!full || remotePath(f.path) || gone(f.path) || off ? undefined : () => setPlusOpen(f.key)}
+            newSub={!full || gone(f.path) || off ? undefined : () => setPlusOpen(f.key)}
             off={away}
             // As a workspace's: not its count, the "+" that opens a session in the folder
             // (the user, 2026-11-06).
@@ -933,7 +933,7 @@ export function Sidebar(p: Props) {
           prepare={() => prepare(nextRow(w))}
           onToggle={() => (open && p.foldBack(wKeys), p.toggle(w.key))}
           foldBack={foldBackOf(wKeys)}
-          newSub={full && w.root && w.id !== 0 && !w.node && !w.machine && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
+          newSub={full && w.root && w.id !== 0 && !w.node && !gone(w.root) && !off ? () => setPlusOpen(w.key) : undefined}
           wkey={w.key}
           depth={base}
           mode={mode}
@@ -1877,11 +1877,11 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   // name given and selected (kumo + Mio, 2026-12-08); Enter keeps what is typed, Esc the name.
   const fresh = useFresh();
   useEffect(() => {
-    if (fresh !== id || !real || remote) return;
+    if (fresh !== id || !real) return;
     freshTaken();
     document.querySelector(`[data-flip="${CSS.escape(flip)}"]`)?.scrollIntoView({ block: "nearest" });
     setRenaming(true);
-  }, [fresh, id, real, remote, flip]);
+  }, [fresh, id, real, flip]);
   // Held and moved: dragged among all groups' rows, as with a mouse (reorder.ts touchDrag). A
   // scratch folder's (临时) stays last, its name the page's: neither dragged nor renamed.
   const movable = id !== 0 && full && !renaming && !scratch;
@@ -1909,9 +1909,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
     // What was opened of its folded sessions, folded again (the user, 2026-11-22).
     ...(foldBack ? [{ icon: <ListCollapse size={15} />, label: t("menu.foldSessions"), run: foldBack }] : []),
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
-    ...(real && !remote && !scratch
-      ? [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) }]
-      : []),
+    ...(real && !scratch ? [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) }] : []),
     ...(real && root
       ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }]
       : []),
@@ -1966,7 +1964,7 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
         // own, its card popping out of it (groupcard.tsx; kumo, 2026-12-08 & 2026-12-13).
         icon={
           id !== 0 ? (
-            <GroupKey g={{ id, name, root, avatar, editable: real && !remote && !scratch, m: machine, host, node, sessions, gone: folderGone, color, makes, browses: full }}>
+            <GroupKey g={{ id, name, root, avatar, editable: real && !scratch, m: machine, host, node, sessions, gone: folderGone, color, makes, browses: full }}>
               <NodeGroupMark node={node} after={groupAvatar}>{mark}</NodeGroupMark>
             </GroupKey>
           ) : (
@@ -2684,9 +2682,7 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
   // Dragged among the folders of its group (reorder.ts): the panels' and 本机's, as a group.
   const dim = useDragged("f", f.path);
   const real = canUseHost(me);
-  const remote = remotePath(f.path);
-  const movable = real && !remote;
-  const dragging = movable
+  const dragging = real
     ? {
         draggable: fine(),
         onDragStart: (e: React.DragEvent) => {
@@ -2701,10 +2697,10 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
     : {};
   const [at, setAt] = useMenuAt();
   // Held and moved: dragged among the folders of its group, as with a mouse (reorder.ts touchDrag).
-  const lp = useLongPress((p) => setAt({ x: p.x, y: p.y }), { onHeldMove: movable ? (row, from, pid) => (setAt(null), touchDrag({ kind: "f", id: f.path, lane }, row, from, pid)) : undefined });
+  const lp = useLongPress((p) => setAt({ x: p.x, y: p.y }), { onHeldMove: real ? (row, from, pid) => (setAt(null), touchDrag({ kind: "f", id: f.path, lane }, row, from, pid)) : undefined });
   const done = (what: string) => () => toast(what);
   const color = useFolderColors()[f.path];
-  const tags: Tags | undefined = movable ? { value: color, set: (c) => void api.markFolder(f.path, { color: c as Color }).catch(failed) } : undefined;
+  const tags: Tags | undefined = real && !remotePath(f.path) ? { value: color, set: (c) => void api.markFolder(f.path, { color: c as Color }).catch(failed) } : undefined;
   // Archive first, as in a session's menu (the user, 2026-11-06); those of the folders in it too
   // (the user, 2026-11-10).
   const all = folderSessions(f);
@@ -2716,7 +2712,7 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
     ...(real ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void writeText(shownPath(f.path, machines).real).then(done(t("toast.copied")), failed) }] : []),
     // Pinned: above the sessions at its group's root (reorder.ts).
-    ...(movable ? [f.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: () => pin(f.path, false) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: () => pin(f.path, true) }] : []),
+    ...(real ? [f.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: () => pin(f.path, false) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: () => pin(f.path, true) }] : []),
   ];
   const anchor = usePointAnchor(at);
   return (

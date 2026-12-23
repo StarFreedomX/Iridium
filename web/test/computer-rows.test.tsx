@@ -1,5 +1,5 @@
-// A channel on a connected computer is this Iridium's: its menu, swipe actions and colour tags are
-// those of a local one. A computer's groups and folders are not modified here.
+// A channel, group or folder on a connected computer is this Iridium's: its menus, swipe actions,
+// colour tags and card are those of a local one. A computer's folder alone takes no colour tag.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -106,32 +106,28 @@ describe("a computer's and a local group's and folder's menus and card", () => {
     return info;
   }
 
-  test("remote group omits rename, new subfolder, colour tags and group-card inline rename; keeps archive and copy path", async () => {
+  test("a computer's group: rename, new subfolder, archive, copy path, its card's inline rename", async () => {
     const ws = [{ id: 1, name: "remote-proj", path: "pc-1:C:/work" }];
     const list = [S("r1", "C:/work", 1, { computer: "pc-1", own: true }), S("r2", "C:/work/sub", 1, { computer: "pc-1", own: true })];
     const got = await openMenu(list, ws, "remote-proj");
-    expect(got.items).not.toContain(t("menu.rename"));
-    expect(got.items).not.toContain(t("new.subFolder"));
+    expect(got.items).toContain(t("menu.rename"));
+    expect(got.items).toContain(t("new.subFolder"));
     expect(got.items).toContain(t("menu.copyPath"));
     expect(got.items).toContain(t("menu.archiveHere", { n: 2 }));
-    expect(got.colorLabels).toEqual([]);
 
     const { host, root } = await renderSidebar(list, ws);
     const infoBtn = host.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: "remote-proj" })}"]`)!;
-    expect(infoBtn).toBeTruthy();
     await act(async () => infoBtn.click());
-    expect(document.body.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeNull();
-    expect(document.body.querySelector(`button[aria-label="${t("group.rebind")}"]`)).toBeNull();
+    expect(document.body.querySelector(`button[aria-label="${t("menu.rename")}"]`)).not.toBeNull();
     await act(async () => root.unmount());
   });
 
-  test("remote folder omits pin, new subfolder and colour tags; keeps archive and copy path", async () => {
+  test("a computer's folder: pin, new subfolder, archive, copy path; no colour tag", async () => {
     const ws = [{ id: 1, name: "remote-proj", path: "pc-1:C:/work" }];
     const list = [S("r1", "C:/work", 1, { computer: "pc-1", own: true }), S("r2", "C:/work/sub", 1, { computer: "pc-1", own: true })];
     const got = await openMenu(list, ws, "sub");
-    expect(got.items).not.toContain(t("menu.pin"));
-    expect(got.items).not.toContain(t("menu.unpin"));
-    expect(got.items).not.toContain(t("new.subFolder"));
+    expect(got.items).toContain(t("menu.pin"));
+    expect(got.items).toContain(t("new.subFolder"));
     expect(got.items).toContain(t("menu.copyPath"));
     expect(got.items).toContain(t("menu.archiveHere", { n: 1 }));
     expect(got.colorLabels).toEqual([]);

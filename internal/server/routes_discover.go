@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/folder"
@@ -229,12 +228,6 @@ func workspaceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-// errRemoteManaged refuses management changes on the groups and folders of a connected computer.
-// Ordering groups stays allowed (docs/plan.md).
-var errRemoteManaged = &access.Denied{What: "modifying a computer's groups or folders", Rule: "a connected computer's groups and folders cannot be modified here"}
-
-func isRemotePath(path string) bool { return place.FromKey(path).App != "" }
-
 // Removing a group leaves its channels ungrouped and the folder on disk.
 func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
 	id, ok := workspaceID(w, r)
@@ -262,12 +255,6 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	var req api.GuildPatch
 	if !readJSON(w, r, &req) {
 		return
-	}
-	if (req.Name != nil || req.Path != nil || req.Color != nil || req.Parent != nil) && s.st != nil {
-		if ws, err := s.st.Workspace(id); err == nil && isRemotePath(ws.Path) {
-			s.error(w, r, errRemoteManaged)
-			return
-		}
 	}
 	if req.Parent != nil && *req.Parent > 0 && !s.seesGuild(c, *req.Parent) {
 		refuse(w, fault.NoSuchGuild, "no such group")
@@ -315,12 +302,6 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 	if !s.seesGuild(callerOf(r), id) {
 		refuse(w, fault.NoSuchGuild, "no such group")
 		return
-	}
-	if (r.Method == http.MethodPut || r.Method == http.MethodDelete) && s.st != nil {
-		if ws, err := s.st.Workspace(id); err == nil && isRemotePath(ws.Path) {
-			s.error(w, r, errRemoteManaged)
-			return
-		}
 	}
 	key := store.GuildAvatarKey(id)
 	var err error
