@@ -15,6 +15,7 @@ import { InPopup } from "./api/inpopup";
 import type { Agent, ChannelNeed, Status } from "./api/types.gen";
 import { writeText } from "./clipboard";
 import { t } from "./i18n";
+import { breathing } from "./lamp";
 import { useCarried } from "./store";
 import { failed } from "./toast";
 import { oneID } from "./who";
@@ -738,7 +739,7 @@ const LAMP: Record<Status, string> = { running: "running", compacting: "compacti
  *  it works; idle has none. still: skip the mount pop (used inside persistent top-bar controls). */
 export function Lamp({ status, still }: { status: Status; still?: boolean }) {
   if (status === "idle") return null;
-  return <span key={status} className={cn("row-lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)} />;
+  return <span key={status} ref={breathing} className={cn("row-lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)} />;
 }
 
 /** Iridium's own mark: "Ir" on a rounded square, in ink (or the colour given). */
@@ -800,7 +801,7 @@ export function LogoLamp({ agent, status, size = 16, ir, mark, still }: { agent:
       {mark ?? (ir ? <IrMark size={size} className="text-ink" /> : <Logo agent={agent} size={size} />)}
       {status !== "idle" && (
         <span key={status} className={cn("lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)}>
-          <i />
+          <i ref={breathing} />
         </span>
       )}
     </span>

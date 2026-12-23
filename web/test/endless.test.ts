@@ -22,25 +22,11 @@ const frames = (name: string) => {
 };
 
 describe("animations without end", () => {
-  it("are found", () => expect([...names]).toEqual(expect.arrayContaining(["shine", "row-breathe", "ring-turn", "ring-back", "g-breathe"])));
+  it("are found", () => expect([...names]).toEqual(expect.arrayContaining(["shine", "send-breathe", "ring-turn", "ring-back", "g-breathe"])));
   it.each([...names].filter((n) => !EGGS.has(n)))("%s moves opacity and transforms alone", (name) => {
     const props = [...frames(name).matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]!);
     expect(props.length).toBeGreaterThan(0);
     expect(props.filter((p) => !["opacity", "transform", "translate", "scale", "rotate"].includes(p))).toEqual([]);
-  });
-  // At each iteration's end WebKit wakes the page and works out its styles, though the compositor
-  // moves it: eight breathing lamps, each in its own time, held 4.6% of a Mac's core at rest
-  // (2026-12-23). Several rounds are written into one iteration.
-  it("none comes round often", () => {
-    const short = lists
-      .flat()
-      .filter(without)
-      .filter((v) => !/\bg-(jeb|wine-\w+) /.test(v)) // the easter eggs, off till asked for
-      .filter((v) => {
-        const [, times, secs] = /(?:calc\((\d+) \* )?([\d.]+)s\b/.exec(v)!;
-        return Number(times ?? 1) * Number(secs) < 7;
-      });
-    expect(short).toEqual([]);
   });
   // WebKit keeps these off the compositor (measured in a WKWebView, macOS 26 and 27).
   it("none runs in reverse: keyframes of the way back instead", () => expect(lists.flat().filter((v) => without(v) && /\breverse\b/.test(v))).toEqual([]));

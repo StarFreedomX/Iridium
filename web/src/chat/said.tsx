@@ -29,6 +29,7 @@ import type { Sent } from "../chats";
 import { errText, toast } from "../toast";
 import { showTerm, termAhead, termNamed, termState, useTerms } from "../tty/open";
 import { t } from "../i18n";
+import { breathing } from "../lamp";
 import type { Key } from "../i18n/zh";
 import { agentName, Avatar, Badge, cn, IconKey, Logo, PHONE, PopSurface, TerminalIcon, tilde, Tip, titleOf, useEver, useMedia } from "../ui";
 import { useHome, useMachines } from "../data";
@@ -616,7 +617,7 @@ export function Compaction({ b, since }: { b?: Block; since?: number }) {
       <div className="flex items-center gap-3" onClick={sum ? () => setOpen(!open) : undefined}>
         <span aria-hidden className="h-px flex-1 bg-edge" />
         <span className="flex min-w-0 items-center gap-2">
-          {b ? <FoldVertical size={13} className="shrink-0 text-ink-4" /> : <span aria-hidden className="row-lamp shrink-0" data-s="compacting" />}
+          {b ? <FoldVertical size={13} className="shrink-0 text-ink-4" /> : <span ref={breathing} aria-hidden className="row-lamp shrink-0" data-s="compacting" />}
           <span className="truncate tabular-nums">{parts.join(" · ")}</span>
         </span>
         <span aria-hidden className="h-px flex-1 bg-edge" />
