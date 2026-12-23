@@ -1420,10 +1420,10 @@ export function CUScreenOverlay({
         !expanded
           ? phone
             ? "inset-x-2 top-11.5 z-20"
-            : "top-13 right-3 z-20 w-56"
+            : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
           : phone
             ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
-            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
+            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
         controlling && "overscroll-none",
       )}
     >

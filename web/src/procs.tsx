@@ -1,7 +1,7 @@
 // Non-modal top-anchored Managed Containers panel (prochost + procmon), mirroring CUScreenOverlay's
 // non-blocking geometry so users can keep switching channels and chatting.
-// Layout: Container Card Grid (overview) -> click any card to slide into MCSM-style Instance Workbench
-// (SSE live console + stdin bar, startup/env/secrets config, File Browser / Terminal / Channel WebPage links).
+// One panel and one card on every screen: the machine once at the top, then the containers; a card
+// opens its workbench (SSE live console + stdin bar, startup/env/secrets config, files, terminal).
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import type { Agent, ManagedProc, ProcDetectedStart, ProcHost, ProcSample } from "./api/types.gen";
@@ -35,7 +35,7 @@ import { closeProcs, consumeProcFocus, handProcToChat, procsQ, setProcDragging, 
 import { openChat, useRoute } from "./route";
 import { errText, toast } from "./toast";
 import { openTermAt } from "./tty/open";
-import { cn, IconKey, IrMark, MonitorCodeIcon, PHONE, TerminalIcon, Tip, useMedia } from "./ui";
+import { agentName, cn, IconKey, IrMark, MonitorCodeIcon, PHONE, TerminalIcon, Tip, useMedia } from "./ui";
 
 function formatBytes(n?: number): string {
   if (!n || n <= 0) return "0 B";
@@ -143,16 +143,6 @@ function parseSecretsList(raw: string): string[] {
     .filter(Boolean);
 }
 
-function stateDot(state: string, health?: string): string {
-  if (state === "failed") return "bg-err";
-  if (state === "starting") return "bg-need";
-  if (state === "running") {
-    if (health === "unhealthy") return "bg-need";
-    return "bg-run";
-  }
-  return "bg-ink-4";
-}
-
 function stateLabel(state: string, health?: string): string {
   if (state === "running") {
     if (health === "healthy") return t("procs.healthy");
@@ -170,54 +160,56 @@ function restartLabel(policy?: string): string {
   return "";
 }
 
-function MiniSparkline({
-  series,
-  tone = "var(--run)",
-  width = 64,
-  height = 20,
-}: {
-  series?: ProcSample[];
-  tone?: string;
-  width?: number;
-  height?: number;
-}) {
-  if (!series || series.length < 2) {
-    return (
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0 opacity-35" aria-hidden="true">
-        <line x1={2} y1={height - 4} x2={width - 2} y2={height - 4} stroke="var(--ink-4)" strokeWidth="1.2" strokeDasharray="2 2" />
-      </svg>
-    );
-  }
-  const vals = series.map((s) => s.cpuPercent);
-  const max = Math.max(10, ...vals);
-  const pts = vals
-    .map((v, i) => {
-      const x = 2 + (i / (vals.length - 1)) * (width - 4);
-      const y = height - 2 - (Math.min(v, max) / max) * (height - 4);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(" ");
+/** One measure of the machine: all in use, and within it what Iridium runs, on one bar. */
+function Meter({ name, all, of, ours, part, most }: { name: string; all: string; of: string; ours: string; part: number; most: number }) {
+  const pc = (v: number) => `${Math.min(100, Math.max(0, v * 100)).toFixed(1)}%`;
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0" aria-hidden="true">
-      <polyline fill="none" stroke={tone} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" points={pts} />
-    </svg>
-  );
-}
-
-// The whole machine's use, on the cards' own scale: one full CPU is 100%.
-function HostUse({ host, className }: { host: ProcHost; className?: string }) {
-  return (
-    <div className={cn("flex items-center gap-1.5 text-xs text-ink-3 tabular-nums whitespace-nowrap", className)}>
-      <span>
-        {t("procs.host")} CPU {formatCPU(host.cpuPercent)} / {host.cores * 100}%
-      </span>
-      <span>·</span>
-      <span>
-        {t("procs.memory")} {formatBytes(host.memBytes)} / {formatBytes(host.memTotal)}
-      </span>
+    <div className="flex min-w-0 flex-col gap-1.5 text-[11px] whitespace-nowrap text-ink-3 tabular-nums">
+      <div className="flex items-baseline gap-2">
+        <span>{name}</span>
+        <span className="text-[13px] font-medium text-ink">{all}</span>
+        <span className="-ml-1">/ {of}</span>
+      </div>
+      <div className="relative h-1.5 overflow-hidden rounded-full bg-[var(--edge)]">
+        <span className="absolute inset-y-0 left-0 rounded-full bg-ink-4" style={{ width: pc(most) }} />
+        <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--wave-a)]" style={{ width: pc(Math.min(part, most)) }} />
+      </div>
+      <div className="flex items-center gap-1.5">
+        <span aria-hidden className="size-1.5 rounded-full bg-[var(--wave-a)]" />
+        <span>Iridium {ours}</span>
+      </div>
     </div>
   );
 }
+
+/** The machine, said once: Iridium's share is a part of it, never a second total beside it. */
+function Summary({ host, total, running, count, history, className }: { host: ProcHost; total: ProcSample; running: number; count: number; history?: ProcSample[]; className?: string }) {
+  const cpu = host.cores * 100;
+  return (
+    <div className={cn("grid shrink-0 gap-x-3", className)}>
+      <Meter name="CPU" all={formatCPU(host.cpuPercent)} of={`${cpu}%`} ours={formatCPU(total.cpuPercent)} part={total.cpuPercent / cpu} most={host.cpuPercent / cpu} />
+      <Meter name={t("procs.memory")} all={formatBytes(host.memBytes)} of={formatBytes(host.memTotal)} ours={formatBytes(total.memBytes)} part={total.memBytes / host.memTotal} most={host.memBytes / host.memTotal} />
+      <div className="flex min-w-0 items-end justify-between gap-3 text-[11px] phone:col-span-2 whitespace-nowrap text-ink-3 tabular-nums">
+        <div className="flex h-full flex-col justify-between">
+          <div className="flex items-baseline gap-2">
+            <span>{t("procs.running")}</span>
+            <span className="text-[13px] font-medium text-ink">{running}</span>
+            <span className="-ml-1">/ {count}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span aria-hidden className="size-1.5 rounded-full bg-[var(--wave-a)]" />
+            <span>Iridium CPU</span>
+          </div>
+        </div>
+        <Curve series={history} width={150} height={40} />
+      </div>
+    </div>
+  );
+}
+
+/** A key with a word, bare until pointed at. */
+const TEXT_KEY =
+  "g-press inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-ink-2 whitespace-nowrap hover:g-picked hover:text-ink disabled:opacity-45";
 
 type FilterKind = "all" | "service" | "agent" | "system";
 type PanelView = { kind: "grid" } | { kind: "create" } | { kind: "detail"; id: string; tab: "console" | "config" };
@@ -365,7 +357,6 @@ export default function ProcsWindow() {
   const selectedProc = view.kind === "detail" ? procs.find((p) => p.id === view.id) : undefined;
   const total = data?.total;
   const runningCount = procs.filter((p) => p.state === "running" || p.state === "starting").length;
-  const showPhoneIdleStrip = phone && agents.length > 0 && (filter === "all" || filter === "agent");
 
   return (
     <>
@@ -373,24 +364,20 @@ export default function ProcsWindow() {
         <div
           aria-hidden
           onClick={closeProcs}
-          className="fixed inset-0 z-44 bg-black/25 dark:bg-black/50"
+          className="fixed inset-0 z-44 bg-[oklch(0_0_0/0.25)] dark:bg-[oklch(0_0_0/0.5)]"
         />
       )}
       <aside
         ref={panelRef}
+        data-tint-surface=""
         aria-label={t("procs.title")}
         className={cn(
           "g-fade fixed z-45 flex flex-col overflow-hidden bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",
           phone
-            ? "inset-x-0 bottom-0 h-[86dvh] rounded-t-2xl border-t border-edge"
-            : "top-12 left-3 h-[50dvh] min-h-72 max-h-[58dvh] w-[min(46rem,62vw)] min-w-80 max-w-[calc(100vw-24px)] rounded-xl",
+            ? "inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] rounded-2xl"
+            : "top-12 left-3 h-[74dvh] min-h-72 w-[min(68rem,80vw)] min-w-80 max-w-[calc(100vw-24px)] rounded-2xl",
         )}
       >
-        {phone && (
-          <div aria-hidden className="flex shrink-0 justify-center pt-2 pb-0.5">
-            <span className="h-1 w-9 rounded-full bg-fill-2" />
-          </div>
-        )}
         {view.kind === "detail" && selectedProc ? (
           <InstanceWorkbench
             key={selectedProc.id}
@@ -424,64 +411,18 @@ export default function ProcsWindow() {
         ) : (
           <>
             {/* Overview Header */}
-            {phone ? (
-              <div className="flex h-11 shrink-0 items-center gap-2 px-3.5">
-                <span className="shrink-0 text-[15px] font-semibold text-ink whitespace-nowrap">{t("procs.title")}</span>
-                {total && (
-                  <div className="flex min-w-0 items-center gap-1.5 truncate text-xs text-ink-3 tabular-nums whitespace-nowrap">
-                    <span>{formatCPU(total.cpuPercent)}</span>
-                    <span>·</span>
-                    <span>{formatBytes(total.memBytes)}</span>
-                  </div>
-                )}
-                <div className="ml-auto flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setView({ kind: "create" })}
-                    className="g-press inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-ink px-2.5 text-xs font-medium text-on-ink whitespace-nowrap hover:opacity-92"
-                  >
-                    <Plus size={13} aria-hidden="true" />
-                    <span>{t("procs.newShort")}</span>
-                  </button>
-                  <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
-                    <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
-                  </IconKey>
-                  <IconKey label={t("nav.close")} onClick={closeProcs} className="size-7">
-                    <X size={14} />
-                  </IconKey>
-                </div>
-              </div>
-            ) : (
-              <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3.5 py-2.5">
+              <div className="flex shrink-0 items-center gap-3 px-4 pt-3 pb-1">
                 <span className="shrink-0 text-sm font-semibold text-ink whitespace-nowrap">{t("procs.title")}</span>
-                {total && (
-                  <div className="flex items-center gap-2 text-xs text-ink-3 tabular-nums whitespace-nowrap">
-                    <span>CPU {formatCPU(total.cpuPercent)}</span>
-                    <span>·</span>
-                    <span>{formatBytes(total.memBytes)}</span>
-                    <span>·</span>
-                    <span>{t("procs.count", { n: runningCount })}</span>
-                    <MiniSparkline series={data?.history} width={56} height={18} />
-                  </div>
-                )}
-                <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                <div className="ml-auto flex shrink-0 items-center gap-1">
                   {agents.length > 0 && (
-                    <button
-                      type="button"
-                      disabled={busyID !== null}
-                      onClick={() => void onClearAgents(idleAgents === 0)}
-                      className="g-press h-7 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs text-ink-2 whitespace-nowrap hover:g-picked hover:text-ink disabled:opacity-45"
-                    >
-                      {idleAgents > 0 ? `${t("procs.clearAgents")} (${idleAgents})` : `${t("procs.clearAllAgents")} (${agents.length})`}
+                    <button type="button" disabled={busyID !== null} onClick={() => void onClearAgents(idleAgents === 0)} className={TEXT_KEY}>
+                      <span>{phone ? (idleAgents > 0 ? t("procs.clearIdleShort") : t("procs.clearAllShort")) : idleAgents > 0 ? t("procs.clearAgents") : t("procs.clearAllAgents")}</span>
+                      <span className="text-ink-3 tabular-nums">{idleAgents || agents.length}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setView({ kind: "create" })}
-                    className="g-press inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-ink px-2.5 text-xs font-medium text-on-ink whitespace-nowrap hover:opacity-92"
-                  >
-                    <Plus size={13} aria-hidden="true" />
-                    <span>{t("procs.new")}</span>
+                  <button type="button" onClick={() => setView({ kind: "create" })} className={TEXT_KEY}>
+                    <Plus size={14} aria-hidden="true" />
+                    <span>{phone ? t("procs.newShort") : t("procs.new")}</span>
                   </button>
                   <IconKey label={t("procs.refresh")} onClick={refresh} className="size-7">
                     <RefreshCw size={13} className={cn(isFetching && "animate-spin")} />
@@ -491,22 +432,27 @@ export default function ProcsWindow() {
                   </IconKey>
                 </div>
               </div>
-            )}
 
-            {phone && data?.host && <HostUse host={data.host} className="shrink-0 px-3.5 pb-2" />}
+            {data?.host && total && (
+              <Summary
+                host={data.host}
+                total={total}
+                running={runningCount}
+                count={procs.length}
+                history={data.history}
+                className={cn("px-3.5 pt-2 pb-3 [&>*]:px-4", phone ? "grid-cols-2 gap-y-4" : "grid-cols-3")}
+              />
+            )}
 
             {/* Filter Strip */}
             <div
               className={cn(
                 "flex shrink-0 flex-wrap items-center justify-between gap-2 px-3.5",
-                phone ? "border-b border-edge pt-0.5 pb-2.5" : "pt-2.5 pb-1",
+                phone ? "pt-0.5 pb-2" : "pt-1 pb-1",
               )}
             >
               <div
-                className={cn(
-                  "no-bar flex items-center gap-1 overflow-x-auto",
-                  phone && "rounded-lg bg-fill/75 p-0.5",
-                )}
+                className="no-bar -m-1 flex items-center gap-1 overflow-x-auto p-1"
               >
                 {(
                   [
@@ -530,44 +476,14 @@ export default function ProcsWindow() {
                   </button>
                 ))}
               </div>
-              {!phone && data?.host && <HostUse host={data.host} />}
             </div>
 
-            {/* Phone contextual idle-agent banner (prevents colliding with + New in narrow header) */}
-            {showPhoneIdleStrip && (
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-edge bg-fill/45 px-3.5 py-2 text-xs text-ink-2">
-                <span className="min-w-0 truncate tabular-nums">
-                  {idleAgents > 0 ? t("procs.idleAgentsCount", { n: idleAgents }) : t("procs.allAgentsCount", { n: agents.length })}
-                </span>
-                <button
-                  type="button"
-                  disabled={busyID !== null}
-                  onClick={() => void onClearAgents(idleAgents === 0)}
-                  className="g-press h-6.5 shrink-0 rounded-md border border-edge bg-paper px-2.5 text-xs font-medium text-ink whitespace-nowrap hover:g-picked disabled:opacity-45"
-                >
-                  {idleAgents > 0 ? t("procs.clearIdleShort") : t("procs.clearAllShort")}
-                </button>
-              </div>
-            )}
-
             {/* Container List / Card Grid */}
-            <div className={cn("no-bar min-h-0 flex-1 overflow-y-auto overscroll-contain", phone ? "" : "px-3 py-2")}>
+            <div className={"no-bar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pt-1.5 pb-3.5"}>
               {visibleProcs.length === 0 ? (
                 <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
-              ) : phone ? (
-                <div>
-                  {visibleProcs.map((p) => (
-                    <ProcCompactRow
-                      key={p.id}
-                      p={p}
-                      busy={busyID === p.id}
-                      onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
-                      onOpenWeb={p.kind === "service" && p.canManage && p.web ? () => void openServiceWeb(p) : undefined}
-                    />
-                  ))}
-                </div>
               ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))]">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))]">
                   {visibleProcs.map((p) => {
                     const canManage = p.kind !== "service" || p.canManage;
                     return (
@@ -598,90 +514,90 @@ export default function ProcsWindow() {
   );
 }
 
-function ProcCompactRow({
-  p,
-  busy,
-  onInspect,
-  onOpenWeb,
-}: {
-  p: ManagedProc;
-  busy: boolean;
-  onInspect: () => void;
-  onOpenWeb?: () => void;
-}) {
-  const running = p.state === "running" || p.state === "starting";
-  const failed = p.state === "failed";
-  const uptime = running ? formatUptime(p.startedAt) : "";
-  const rLabel = restartLabel(p.restart);
-  const displayName = p.kind === "tunnel" ? t("procs.tunnel") : p.name;
-  const ownerLabel = p.ownerName || p.owner;
-  const readOnlyService = p.kind === "service" && !p.canManage;
-
-  const subtitle =
-    p.kind === "self"
-      ? [p.version, p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
-      : p.kind === "service"
-        ? [readOnlyService && ownerLabel ? t("procs.ownerTag", { owner: ownerLabel }) : "", p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
-        : p.kind === "agent"
-          ? [p.busy ? t("procs.busy") : t("procs.running"), p.channels?.[0]?.name || (p.pid ? `#${p.pid}` : ""), uptime].filter(Boolean).join(" · ")
-          : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
-
+/** What a process is, bare on the card. */
+function ProcIcon({ p }: { p: ManagedProc }) {
   return (
-    <div className="flex items-center gap-2.5 border-b border-edge bg-paper px-3.5 py-2.5 last:border-b-0">
-      <button
-        type="button"
-        onClick={onInspect}
-        className="flex min-w-0 flex-1 items-center gap-2.5 text-left outline-none"
-      >
-        <span className="relative grid size-8 shrink-0 place-items-center rounded-lg bg-fill/75 text-ink">
-          {p.kind === "self" ? (
-            <IrMark size={16} className="text-ink" />
-          ) : p.kind === "agent" && p.session ? (
-            <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={24} />
-          ) : p.web ? (
-            <MonitorCodeIcon size={15} />
-          ) : (
-            <TerminalIcon size={15} />
-          )}
-          <span
-            aria-hidden
-            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", stateDot(p.state, p.healthState))}
-          />
-        </span>
-
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
-            <span className="truncate text-[13px] font-semibold text-ink">{displayName}</span>
-            {p.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
-            {p.kind === "self" && <span className="shrink-0 text-[10.5px] font-medium text-run">{t("procs.healthy")}</span>}
-            {failed && <span className="shrink-0 text-[10.5px] font-medium text-err">{t("procs.failed")}</span>}
-          </span>
-          <span className="mt-0.5 block truncate text-[11px] text-ink-3 tabular-nums">
-            {subtitle || stateLabel(p.state, p.healthState)}
-          </span>
-        </span>
-
-        <span className="flex shrink-0 flex-col items-end gap-0.5 text-right tabular-nums">
-          <span className="text-xs font-semibold text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
-          <span className="text-[11px] text-ink-3">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</span>
-        </span>
-      </button>
-
-      {p.kind === "service" && running && onOpenWeb && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={onOpenWeb}
-          className="g-press inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md border border-edge bg-paper px-2 text-[11px] font-medium text-ink whitespace-nowrap hover:g-picked disabled:opacity-45"
-        >
-          <span>{t("procs.openWeb")}</span>
-          <ArrowUpRight size={11} />
-        </button>
+    <span className="grid size-7 shrink-0 place-items-center text-ink-2">
+      {p.kind === "self" ? (
+        <IrMark size={22} className="text-ink" />
+      ) : p.kind === "agent" && p.session ? (
+        <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={28} />
+      ) : p.web ? (
+        <MonitorCodeIcon size={19} />
+      ) : (
+        <TerminalIcon size={19} />
       )}
-    </div>
+    </span>
   );
 }
 
+const procName = (p: ManagedProc) => (p.kind === "tunnel" ? t("procs.tunnel") : p.name);
+
+/** The state in a word, its lamp before it. */
+function ProcState({ p }: { p: ManagedProc }) {
+  const bad = p.state === "failed";
+  const wait = p.state === "starting" || p.healthState === "unhealthy";
+  return (
+    <span className={cn("flex shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap", bad ? "text-err" : wait ? "text-need" : "text-ink-3")}>
+      <span aria-hidden className={cn("size-1.5 rounded-full", bad ? "bg-err" : wait ? "bg-need" : p.state === "running" ? "bg-run" : "bg-ink-4")} />
+      {bad && p.exitCode != null ? `exit ${p.exitCode}` : p.busy ? t("procs.busy") : p.kind === "self" ? t("procs.healthy") : stateLabel(p.state, p.healthState)}
+    </span>
+  );
+}
+
+/** What it is and how long it has run, a gap between each. */
+function ProcFacts({ p }: { p: ManagedProc }) {
+  const running = p.state === "running" || p.state === "starting";
+  const owner = p.kind === "service" && !p.canManage ? p.ownerName || p.owner : "";
+  const facts =
+    p.kind === "service"
+      ? [
+          owner && t("procs.ownerTag", { owner }),
+          p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"),
+          restartLabel(p.restart),
+        ]
+      : [p.version, p.agent && agentName(p.agent as Agent), p.pid && `#${p.pid}`];
+  return (
+    <span className="no-bar flex h-4 min-w-0 items-center gap-2.5 overflow-x-auto text-[11px] whitespace-nowrap text-ink-3 tabular-nums">
+      {[...facts, running && formatUptime(p.startedAt)].filter(Boolean).map((x, i) => (
+        <span key={i} className="shrink-0">
+          {x}
+        </span>
+      ))}
+      {p.restartRequired && <span className="shrink-0 text-need">{t("procs.restartRequired")}</span>}
+    </span>
+  );
+}
+
+/** A process's CPU as the home page draws its line: the device's own colour, fading out under it. */
+function Curve({ series, tone = "var(--wave-a)", width, height }: { series?: ProcSample[]; tone?: string; width: number; height: number }) {
+  const id = useId();
+  const vals = series && series.length > 1 ? series.map((x) => x.cpuPercent) : [0, 0];
+  const max = Math.max(10, ...vals);
+  const pts = vals.map((v, i) => [2 + (i / (vals.length - 1)) * (width - 4), height - 2 - (v / max) * (height - 5)] as const);
+  let line = `M${pts[0]![0]},${pts[0]![1].toFixed(1)}`;
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1]!;
+    const [x, y] = pts[i]!;
+    const mid = ((x0 + x) / 2).toFixed(1);
+    line += `C${mid},${y0.toFixed(1)} ${mid},${y.toFixed(1)} ${x.toFixed(1)},${y.toFixed(1)}`;
+  }
+  return (
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="shrink-0" aria-hidden="true">
+      <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor={tone} stopOpacity="0.28" />
+        <stop offset="1" stopColor={tone} stopOpacity="0" />
+      </linearGradient>
+      <path d={`${line}V${height}H2Z`} fill={`url(#${id})`} />
+      <path d={line} fill="none" stroke={tone} strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const CARD_KEY = "size-7 text-ink-3 pointer-coarse:size-9";
+const CARD_TEXT = "g-press inline-flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-xs whitespace-nowrap hover:g-picked hover:text-ink disabled:opacity-45";
+
+/** A container, in three parts set apart by space alone: what it is, its use, its keys. */
 function ContainerCard({
   p,
   busy,
@@ -704,213 +620,101 @@ function ContainerCard({
   onOpenChannel: (id: string) => void;
 }) {
   const running = p.state === "running" || p.state === "starting";
-  const failed = p.state === "failed";
-  const uptime = running ? formatUptime(p.startedAt) : "";
-  const rLabel = restartLabel(p.restart);
-  const displayName = p.kind === "tunnel" ? t("procs.tunnel") : p.name;
-
+  const name = procName(p);
   const canManage = p.kind !== "service" || p.canManage;
-  const ownerLabel = p.ownerName || p.owner;
-  const sparkTone = failed ? "var(--err)" : p.kind === "agent" ? "var(--ink-2)" : "var(--run)";
-
-  const subtitle =
-    p.kind === "self"
-      ? [p.version, p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
-      : p.kind === "service"
-        ? [!canManage && ownerLabel ? t("procs.ownerTag", { owner: ownerLabel }) : "", p.mode === "console" ? t("procs.preset.console") : p.web ? t("procs.preset.web") : p.port ? "" : t("procs.preset.script"), rLabel, uptime].filter(Boolean).join(" · ")
-        : p.kind === "agent"
-          ? [p.busy ? t("procs.busy") : t("procs.running"), p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ")
-          : [p.pid ? `#${p.pid}` : "", uptime].filter(Boolean).join(" · ");
+  const ch = p.channels?.[0];
 
   const onDragStart = (e: DragEvent<HTMLDivElement>) => {
     if (!canManage) {
       e.preventDefault();
       return;
     }
-    e.dataTransfer.setData(PROC_DRAG, JSON.stringify({ id: p.id, name: displayName }));
-    e.dataTransfer.setData("text/plain", procLink(displayName, p.id));
+    e.dataTransfer.setData(PROC_DRAG, JSON.stringify({ id: p.id, name }));
+    e.dataTransfer.setData("text/plain", procLink(name, p.id));
     e.dataTransfer.effectAllowed = "copy";
-    setProcDragging({ id: p.id, name: displayName });
-  };
-
-  const onDragEnd = () => {
-    setProcDragging(null);
+    setProcDragging({ id: p.id, name });
   };
 
   return (
     <div
       draggable={canManage}
       onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
-      className={cn(
-        "group/card flex flex-col gap-2 rounded-xl bg-paper px-2.5 py-2.5 shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_oklch(0_0_0/0.03)] transition-shadow hover:shadow-[0_0_0_0.5px_oklch(0_0_0/0.14),0_4px_12px_oklch(0_0_0/0.06)]",
-        canManage && "cursor-grab active:cursor-grabbing",
-        failed && "shadow-[0_0_0_1px_color-mix(in_oklch,var(--err)_35%,transparent),0_2px_8px_color-mix(in_oklch,var(--err)_8%,transparent)]",
-      )}
+      onDragEnd={() => setProcDragging(null)}
+      className={cn("group/card flex flex-col rounded-2xl bg-[var(--picked)] p-2 shadow-[var(--lift-soft)]", canManage && "cursor-grab active:cursor-grabbing")}
     >
-      {/* Top identity row (clickable to open workbench) */}
-      <button
-        type="button"
-        onClick={onInspect}
-        className="group flex w-full items-start gap-2 text-left outline-none"
-      >
-        <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-fill/75 text-ink">
-          {p.kind === "self" ? (
-            <IrMark size={16} className="text-ink" />
-          ) : p.kind === "agent" && p.session ? (
-            <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={22} />
-          ) : p.web ? (
-            <MonitorCodeIcon size={15} />
-          ) : (
-            <TerminalIcon size={15} />
-          )}
-          <span
-            aria-hidden
-            className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", stateDot(p.state, p.healthState))}
-          />
-        </span>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1">
-            <span className="truncate text-[13px] font-semibold text-ink">{displayName}</span>
-            {p.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{p.port}</span> : null}
-            {p.agent && <span className="shrink-0 text-[10px] text-ink-3">{p.agent}</span>}
-            <span className="ml-auto flex shrink-0 items-center text-ink-4">
-              {canManage ? (
-                <GripVertical size={11} className="opacity-0 transition-opacity group-hover/card:opacity-65" aria-hidden="true" />
-              ) : (
-                <Lock size={11} className="mr-0.5 text-ink-3" aria-hidden="true" />
-              )}
-              <ChevronRight size={12} className="transition-transform group-hover:translate-x-0.5 group-hover:text-ink-2" />
-            </span>
-          </div>
-          <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] text-ink-3 tabular-nums">
-            <span className="truncate">{subtitle || stateLabel(p.state, p.healthState)}</span>
-            {failed && (
-              <span className="shrink-0 font-medium text-err">
-                {p.exitCode !== undefined && p.exitCode !== null ? `exit ${p.exitCode}` : t("procs.failed")}
+      <button type="button" onClick={onInspect} className="flex w-full flex-col gap-2.5 px-2 pt-1.5 text-left outline-none">
+        <span className="flex w-full items-center gap-2.5">
+          <ProcIcon p={p} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <span className="truncate text-[13px] leading-5 font-semibold text-ink">{name}</span>
+              {p.port ? <span className="shrink-0 text-[11px] text-ink-3 tabular-nums">:{p.port}</span> : null}
+              <span className="ml-auto flex shrink-0 items-center gap-1 pl-1 text-ink-4">
+                {canManage ? (
+                  <GripVertical size={11} className="opacity-0 transition-opacity group-hover/card:opacity-65" aria-hidden="true" />
+                ) : (
+                  <Lock size={11} className="text-ink-3" aria-hidden="true" />
+                )}
+                <ProcState p={p} />
+                <ChevronRight size={12} aria-hidden="true" />
               </span>
-            )}
-            {p.restartRequired && <span className="shrink-0 font-medium text-need">{t("procs.restartRequired")}</span>}
-          </div>
-        </div>
+            </span>
+            <ProcFacts p={p} />
+          </span>
+        </span>
+        <span className="flex w-full items-end gap-5 pl-9.5 tabular-nums">
+          <span className="flex min-w-11 flex-col">
+            <span className="text-[10.5px] text-ink-3">CPU</span>
+            <span className="text-[15px] leading-5 font-medium text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
+          </span>
+          <span className="flex flex-col whitespace-nowrap">
+            <span className="text-[10.5px] text-ink-3">{t("procs.memory")}</span>
+            <span className="text-[15px] leading-5 font-medium text-ink">{running ? formatBytes(p.latest.memBytes) : "—"}</span>
+          </span>
+          <span className="ml-auto">
+            <Curve series={p.history} tone={p.state === "failed" ? "var(--err)" : running ? undefined : "var(--ink-4)"} width={104} height={34} />
+          </span>
+        </span>
       </button>
 
-      {/* Clean inline telemetry directly on card surface (no gray block) */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-baseline gap-2.5 text-[11px] tabular-nums">
-          <span className="text-ink-3">
-            CPU <span className="font-semibold text-ink">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
-          </span>
-          <span className="text-ink-3">
-            <span className="font-semibold text-ink">{running ? formatBytes(p.latest.memBytes) : stateLabel(p.state, p.healthState)}</span>
-          </span>
-        </div>
-        <MiniSparkline series={p.history} tone={sparkTone} width={52} height={18} />
-      </div>
-
-      {/* Footer actions */}
-      <div className="flex items-center gap-1 border-t border-edge/60 pt-1.5">
-        {p.kind === "self" && (
-          <span className="truncate text-[10.5px] font-medium text-run">{t("procs.healthy")}</span>
-        )}
-
-        {p.kind === "service" && !canManage && (
-          <span className="inline-flex min-w-0 items-center gap-1 truncate text-[10.5px] text-ink-3">
-            <Lock size={10} className="shrink-0" aria-hidden="true" />
-            <span className="truncate">{ownerLabel ? t("procs.ownerTag", { owner: ownerLabel }) : t("procs.readOnly")}</span>
-          </span>
-        )}
-
-        {p.kind === "agent" && p.channels && p.channels.length > 0 && (
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-            {p.channels.slice(0, 1).map((ch) => (
-              <button
-                key={ch.id}
-                type="button"
-                onClick={() => onOpenChannel(ch.id)}
-                className={cn(
-                  "g-press max-w-28 truncate rounded px-1.5 py-0.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink",
-                  ch.archived && "text-ink-4",
-                )}
-              >
-                {ch.name}
-              </button>
-            ))}
-          </div>
-        )}
-
+      <div className="mt-1.5 flex h-7 items-center pl-9.5">
         {p.kind === "service" && running && onOpenWeb && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onOpenWeb}
-            className="g-press inline-flex h-6 items-center gap-0.5 rounded-md border border-edge bg-paper px-1.5 text-[10.5px] font-medium text-ink hover:g-picked disabled:opacity-45"
-          >
+          <button type="button" disabled={busy} onClick={onOpenWeb} className={cn(CARD_TEXT, "font-medium text-ink")}>
             <span>{t("procs.openWeb")}</span>
-            <ArrowUpRight size={10} />
+            <ArrowUpRight size={12} />
           </button>
         )}
-
         {p.kind === "service" && !running && onStart && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onStart}
-            className="g-press inline-flex h-6 items-center gap-1 rounded-md bg-ink px-2 text-[10.5px] font-medium text-on-ink hover:opacity-92 disabled:opacity-45"
-          >
-            <Play size={9} fill="currentColor" />
+          <button type="button" disabled={busy} onClick={onStart} className={cn(CARD_TEXT, "font-medium text-ink")}>
+            <Play size={10} fill="currentColor" />
             <span>{t("procs.start")}</span>
           </button>
         )}
-
-        <div className="ml-auto flex shrink-0 items-center gap-1">
-          {onHandToChat && (
-            <Tip label={t("procs.sendToChat")} side="bottom">
-              <button
-                type="button"
-                aria-label={t("procs.sendToChat")}
-                onClick={onHandToChat}
-                className="g-press grid size-6 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink"
-              >
-                <SendHorizontal size={11} />
-              </button>
-            </Tip>
-          )}
-          <button
-            type="button"
-            onClick={onInspect}
-            className="g-press h-6 rounded-md px-1.5 text-[10.5px] text-ink-2 hover:g-picked hover:text-ink"
-          >
+        {ch && (
+          <button type="button" onClick={() => onOpenChannel(ch.id)} className={cn(CARD_TEXT, ch.archived ? "text-ink-4" : "text-ink-2")}>
+            <span className="truncate">{ch.name}</span>
+          </button>
+        )}
+        <span className="ml-auto flex shrink-0 items-center">
+          <button type="button" onClick={onInspect} className={cn(CARD_TEXT, "text-ink-2")}>
             {p.kind === "service" ? (canManage ? t("procs.console") : t("procs.readOnly")) : t("procs.logs")}
           </button>
-          {p.kind === "service" && running && onRestart && (
-            <Tip label={t("procs.restart")} side="bottom">
-              <button
-                type="button"
-                aria-label={t("procs.restart")}
-                disabled={busy}
-                onClick={onRestart}
-                className="g-press grid size-6 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink disabled:opacity-45"
-              >
-                <RotateCw size={11} />
-              </button>
-            </Tip>
+          {onHandToChat && (
+            <IconKey label={t("procs.sendToChat")} onClick={onHandToChat} className={CARD_KEY}>
+              <SendHorizontal size={12} />
+            </IconKey>
+          )}
+          {running && onRestart && (
+            <IconKey label={t("procs.restart")} disabled={busy} onClick={onRestart} className={CARD_KEY}>
+              <RotateCw size={12} />
+            </IconKey>
           )}
           {running && onStop && (
-            <Tip label={t("procs.stop")} side="bottom">
-              <button
-                type="button"
-                aria-label={t("procs.stop")}
-                disabled={busy}
-                onClick={onStop}
-                className="g-press grid size-6 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-err disabled:opacity-45"
-              >
-                <Square size={9} fill="currentColor" />
-              </button>
-            </Tip>
+            <IconKey label={t("procs.stop")} disabled={busy} onClick={onStop} className={CARD_KEY}>
+              <Square size={9} fill="currentColor" />
+            </IconKey>
           )}
-        </div>
+        </span>
       </div>
     </div>
   );
@@ -1106,21 +910,20 @@ function InstanceWorkbench({
   return (
     <div className="g-slide flex min-h-0 flex-1 flex-col">
       {/* Detail Top Bar */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-edge px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-3 pt-2 pb-1">
         <button
           type="button"
           onClick={onBack}
-          className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+          className={TEXT_KEY}
         >
           <ArrowLeft size={12} />
           <span>{t("procs.all")}</span>
         </button>
-        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", stateDot(p.state, p.healthState))} />
-        <span className="truncate text-sm font-semibold text-ink">{p.kind === "tunnel" ? t("procs.tunnel") : p.name}</span>
-        {p.port ? <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-2">:{p.port}</span> : null}
-        {p.version && <span className="rounded bg-fill px-1.5 py-0.5 font-mono text-[11px] text-ink-3">{p.version}</span>}
+        <span className="truncate text-sm font-semibold text-ink">{procName(p)}</span>
+        {p.port ? <span className="shrink-0 text-xs text-ink-3 tabular-nums">:{p.port}</span> : null}
+        {p.version && <span className="shrink-0 text-xs text-ink-3 tabular-nums">{p.version}</span>}
         {isService && ownerLabel && (
-          <span className="rounded bg-fill px-1.5 py-0.5 text-[11px] text-ink-3">{t("procs.ownerTag", { owner: ownerLabel })}</span>
+          <span className="shrink-0 text-xs text-ink-3 tabular-nums">{t("procs.ownerTag", { owner: ownerLabel })}</span>
         )}
 
         <div className="ml-auto flex items-center gap-1.5">
@@ -1129,7 +932,7 @@ function InstanceWorkbench({
               <button
                 type="button"
                 onClick={onHandToChat}
-                className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+                className={TEXT_KEY}
               >
                 <SendHorizontal size={11} />
                 <span className="hidden sm:inline">{t("procs.sendToChat")}</span>
@@ -1140,7 +943,7 @@ function InstanceWorkbench({
             <button
               type="button"
               onClick={onOpenWeb}
-              className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-paper px-2.5 text-xs font-medium text-ink hover:g-picked"
+              className={TEXT_KEY}
             >
               <span>{t("procs.openWeb")}</span>
               <ArrowUpRight size={12} />
@@ -1151,7 +954,7 @@ function InstanceWorkbench({
               type="button"
               disabled={busy}
               onClick={onStart}
-              className="g-press inline-flex h-7 items-center gap-1 rounded-md bg-ink px-2.5 text-xs font-medium text-on-ink hover:opacity-92 disabled:opacity-45"
+              className={TEXT_KEY}
             >
               <Play size={11} fill="currentColor" />
               <span>{t("procs.start")}</span>
@@ -1162,7 +965,7 @@ function InstanceWorkbench({
               type="button"
               disabled={busy}
               onClick={onRestart}
-              className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-paper px-2.5 text-xs text-ink-2 hover:g-picked hover:text-ink disabled:opacity-45"
+              className={TEXT_KEY}
             >
               <RotateCw size={11} />
               <span>{t("procs.restart")}</span>
@@ -1173,7 +976,7 @@ function InstanceWorkbench({
               type="button"
               disabled={busy}
               onClick={onStop}
-              className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-err/30 bg-err/8 px-2.5 text-xs font-medium text-err hover:bg-err/15 disabled:opacity-45"
+              className={TEXT_KEY}
             >
               <Square size={10} fill="currentColor" />
               <span>{t("procs.stop")}</span>
@@ -1186,14 +989,11 @@ function InstanceWorkbench({
       </div>
 
       {/* Tabs + Quick Dir/Terminal Shortcuts */}
-      <div className="flex shrink-0 items-center gap-3 border-b border-edge px-3.5">
+      <div className="flex shrink-0 items-center gap-1 px-3 py-1">
         <button
           type="button"
           onClick={() => onTab("console")}
-          className={cn(
-            "border-b-2 py-2 text-xs transition-colors",
-            tab === "console" ? "border-ink font-semibold text-ink" : "border-transparent text-ink-3 hover:text-ink",
-          )}
+          className={cn(TEXT_KEY, tab === "console" && "g-picked font-medium text-ink")}
         >
           {t("procs.console")}
         </button>
@@ -1201,15 +1001,12 @@ function InstanceWorkbench({
           <button
             type="button"
             onClick={() => onTab("config")}
-            className={cn(
-              "border-b-2 py-2 text-xs transition-colors",
-              tab === "config" ? "border-ink font-semibold text-ink" : "border-transparent text-ink-3 hover:text-ink",
-            )}
+            className={cn(TEXT_KEY, tab === "config" && "g-picked font-medium text-ink")}
           >
             {t("procs.config")}
           </button>
         )}
-        <div className="ml-auto flex items-center gap-1.5 py-1.5">
+        <div className="ml-auto flex items-center gap-1">
           {canManage && p.cwd && (
             <>
               <button
@@ -1218,7 +1015,7 @@ function InstanceWorkbench({
                   closeProcs();
                   createAt({ path: p.cwd! });
                 }}
-                className="g-press inline-flex h-6.5 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-[11px] text-ink-2 hover:g-picked hover:text-ink"
+                className={TEXT_KEY}
               >
                 <FolderOpen size={11} />
                 <span>{t("procs.openDir")}</span>
@@ -1229,7 +1026,7 @@ function InstanceWorkbench({
                   closeProcs();
                   void openTermAt(p.cwd!);
                 }}
-                className="g-press inline-flex h-6.5 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-[11px] text-ink-2 hover:g-picked hover:text-ink"
+                className={TEXT_KEY}
               >
                 <TerminalIcon size={11} />
                 <span>{t("procs.openTerm")}</span>
@@ -1241,51 +1038,52 @@ function InstanceWorkbench({
 
       {tab === "console" || !canManage ? (
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3.5">
-          {/* 4-card KPI strip */}
-          <div className="grid shrink-0 grid-cols-2 gap-2 sm:grid-cols-4">
-            <div className="rounded-lg border border-edge bg-fill/55 px-2.5 py-1.5">
-              <div className="text-[10px] text-ink-3">CPU · {t("procs.count", { n: p.latest.procs || (running ? 1 : 0) })}</div>
-              <div className="mt-0.5 flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-ink tabular-nums">{running ? formatCPU(p.latest.cpuPercent) : "—"}</span>
-                <MiniSparkline series={p.history} width={48} height={16} />
-              </div>
-            </div>
-            <div className="rounded-lg border border-edge bg-fill/55 px-2.5 py-1.5">
-              <div className="text-[10px] text-ink-3">{t("procs.memory")}</div>
-              <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">{running ? formatBytes(p.latest.memBytes) : "—"}</div>
-            </div>
-            <div className="rounded-lg border border-edge bg-fill/55 px-2.5 py-1.5">
-              <div className="text-[10px] text-ink-3">{t("procs.health")}</div>
-              <div className={cn("mt-0.5 text-sm font-semibold", p.state === "failed" ? "text-err" : running ? "text-run" : "text-ink-3")}>
-                {stateLabel(p.state, p.healthState)}
-              </div>
-            </div>
-            <div className="rounded-lg border border-edge bg-fill/55 px-2.5 py-1.5">
-              <div className="text-[10px] text-ink-3">{t("procs.uptime")}</div>
-              <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">{uptime || (p.pid ? `#${p.pid}` : "—")}</div>
-            </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 px-1 text-xs text-ink-3 tabular-nums">
+            <span className={cn(p.state === "failed" ? "text-err" : p.healthState === "unhealthy" && running && "text-need")}>
+              {stateLabel(p.state, p.healthState)}
+            </span>
+            {running && (
+              <>
+                <span>
+                  CPU <span className="text-ink">{formatCPU(p.latest.cpuPercent)}</span>
+                </span>
+                <span>
+                  {t("procs.memory")} <span className="text-ink">{formatBytes(p.latest.memBytes)}</span>
+                </span>
+                <span>{t("procs.count", { n: p.latest.procs || 1 })}</span>
+              </>
+            )}
+            {uptime && (
+              <span>
+                {t("procs.uptime")} <span className="text-ink">{uptime}</span>
+              </span>
+            )}
+            {restartLabel(p.restart) && <span>{restartLabel(p.restart)}</span>}
+            {p.agent && <span>{agentName(p.agent as Agent)}</span>}
+            {p.pid ? <span>PID {p.pid}</span> : null}
+            {running && <Curve series={p.history} width={72} height={20} />}
           </div>
 
           {/* Live Console */}
           {canStream ? (
             <div className="flex min-h-56 flex-1 flex-col overflow-hidden rounded-lg border border-edge bg-[#16171b] text-[#d8dce6]">
-              <div className="flex h-8 shrink-0 items-center gap-2 border-b border-white/10 px-2.5 text-[11px] text-white/65">
+              <div className="flex h-8 shrink-0 items-center gap-2 border-b border-[oklch(1_0_0/0.1)] px-2.5 text-[11px] text-[oklch(1_0_0/0.65)]">
                 <span className="flex items-center gap-1.5">
-                  <span aria-hidden className={cn("size-1.5 rounded-full", sseLive ? "bg-run" : "bg-white/35")} />
+                  <span aria-hidden className={cn("size-1.5 rounded-full", sseLive ? "bg-run" : "bg-[oklch(1_0_0/0.35)]")} />
                   <span>{t("procs.liveStream")}</span>
                 </span>
                 <div className="ml-2 flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setStreamFilter("all")}
-                    className={cn("rounded px-1.5 py-0.5 text-[10.5px]", streamFilter === "all" ? "bg-white/14 text-white" : "hover:text-white")}
+                    className={cn("rounded px-1.5 py-0.5 text-[10.5px]", streamFilter === "all" ? "bg-[oklch(1_0_0/0.14)] text-[oklch(1_0_0)]" : "hover:text-[oklch(1_0_0)]")}
                   >
                     {t("procs.all")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setStreamFilter("err")}
-                    className={cn("rounded px-1.5 py-0.5 text-[10.5px]", streamFilter === "err" ? "bg-white/14 text-white" : "hover:text-white")}
+                    className={cn("rounded px-1.5 py-0.5 text-[10.5px]", streamFilter === "err" ? "bg-[oklch(1_0_0/0.14)] text-[oklch(1_0_0)]" : "hover:text-[oklch(1_0_0)]")}
                   >
                     stderr
                   </button>
@@ -1293,7 +1091,7 @@ function InstanceWorkbench({
                 <button
                   type="button"
                   onClick={() => setLogLines([])}
-                  className="ml-auto rounded px-1.5 py-0.5 text-[10.5px] hover:bg-white/10 hover:text-white"
+                  className="ml-auto rounded px-1.5 py-0.5 text-[10.5px] hover:bg-[oklch(1_0_0/0.1)] hover:text-[oklch(1_0_0)]"
                 >
                   {t("procs.clearConsole")}
                 </button>
@@ -1303,7 +1101,7 @@ function InstanceWorkbench({
                 className="no-bar m-0 min-h-0 flex-1 overflow-auto px-3 py-2 font-mono text-[11.5px] leading-[1.6] break-all whitespace-pre-wrap select-text"
               >
                 {renderedLogs.length === 0 ? (
-                  <span className="text-white/40">{t("procs.noLogs")}</span>
+                  <span className="text-[oklch(1_0_0/0.4)]">{t("procs.noLogs")}</span>
                 ) : (
                   renderedLogs.map((l, i) => (
                     <span key={i} className={l.stream === "err" ? "text-[#ff8f85]" : undefined}>
@@ -1315,7 +1113,7 @@ function InstanceWorkbench({
               {isService && (
                 <form
                   onSubmit={(e) => void sendStdin(e)}
-                  className="flex h-9 shrink-0 items-center gap-2 border-t border-white/10 bg-white/4 px-2.5"
+                  className="flex h-9 shrink-0 items-center gap-2 border-t border-[oklch(1_0_0/0.1)] bg-[oklch(1_0_0/0.04)] px-2.5"
                 >
                   <span className="font-mono text-xs font-bold text-run">&gt;</span>
                   <input
@@ -1324,13 +1122,13 @@ function InstanceWorkbench({
                     value={stdinText}
                     onChange={(e) => setStdinText(e.target.value)}
                     placeholder={p.mode === "console" ? t("procs.stdinPlaceholder") : t("procs.stdinReadOnly")}
-                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-white placeholder:text-white/35 outline-none disabled:opacity-50"
+                    className="min-w-0 flex-1 bg-transparent font-mono text-xs text-[oklch(1_0_0)] placeholder:text-[oklch(1_0_0/0.35)] outline-none disabled:opacity-50"
                   />
                   {p.mode === "console" && running && (
                     <button
                       type="submit"
                       disabled={sendingStdin || !stdinText.trim()}
-                      className="g-press inline-flex h-6 items-center gap-1 rounded bg-white/14 px-2 text-[11px] text-white hover:bg-white/22 disabled:opacity-40"
+                      className="g-press inline-flex h-6 items-center gap-1 rounded bg-[oklch(1_0_0/0.14)] px-2 text-[11px] text-[oklch(1_0_0)] hover:bg-[oklch(1_0_0/0.22)] disabled:opacity-40"
                     >
                       <span>{t("procs.stdinSend")}</span>
                       <CornerDownLeft size={10} />
@@ -1340,13 +1138,13 @@ function InstanceWorkbench({
               )}
             </div>
           ) : isService && !canManage ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border border-edge bg-fill/40 p-6 text-xs text-ink-3">
+            <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-6 text-xs text-ink-3">
               <Lock size={20} className="text-ink-2" />
               <span>{t("procs.ownerOnly", { owner: ownerLabel || "Master" })}</span>
               {p.pid ? <span className="font-mono">PID #{p.pid}</span> : null}
             </div>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-1.5 rounded-lg border border-edge bg-fill/40 p-6 text-xs text-ink-3">
+            <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-6 text-xs text-ink-3">
               <IrMark size={24} className="text-ink-2" />
               <span>{t("procs.selfNote")}</span>
               {p.pid ? <span className="font-mono">PID #{p.pid}</span> : null}
@@ -1441,7 +1239,7 @@ function InstanceWorkbench({
             />
           </label>
 
-          <div className="mt-auto flex items-center justify-between border-t border-edge pt-2.5">
+          <div className="mt-auto flex items-center justify-between pt-2.5">
             <button
               type="button"
               onClick={() => {
@@ -1451,7 +1249,7 @@ function InstanceWorkbench({
               }}
               className={cn(
                 "g-press inline-flex h-7.5 items-center gap-1 rounded-md px-2.5 text-xs",
-                armedDelete ? "bg-err text-white" : "text-err hover:bg-err/10",
+                armedDelete ? "bg-err text-[oklch(1_0_0)]" : "text-err hover:bg-err/10",
               )}
             >
               <Trash2 size={12} />
@@ -1590,11 +1388,11 @@ function CreateContainerView({
 
   return (
     <div className="g-slide flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center gap-2 border-b border-edge px-3 py-2">
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-2 pb-1">
         <button
           type="button"
           onClick={onBack}
-          className="g-press inline-flex h-7 items-center gap-1 rounded-md border border-edge bg-paper px-2 text-xs text-ink-2 hover:g-picked hover:text-ink"
+          className={TEXT_KEY}
         >
           <ArrowLeft size={12} />
           <span>{t("procs.all")}</span>
@@ -1622,8 +1420,8 @@ function CreateContainerView({
               type="button"
               onClick={() => applyPreset(item.id)}
               className={cn(
-                "g-press inline-flex h-7.5 items-center gap-1.5 rounded-lg border border-edge px-2.5 text-xs",
-                preset === item.id ? "g-picked border-ink/25 font-semibold text-ink" : "bg-paper text-ink-2 hover:text-ink",
+                "g-press inline-flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-xs",
+                preset === item.id ? "g-picked font-medium text-ink" : "text-ink-2 hover:text-ink",
               )}
             >
               {item.icon}
@@ -1662,7 +1460,7 @@ function CreateContainerView({
                     key={`${it.source}-${idx}`}
                     type="button"
                     onClick={() => pickDetected(it)}
-                    className="g-press inline-flex items-center gap-1.5 rounded-md border border-edge bg-fill/70 px-2 py-1 text-[11px] text-ink hover:g-picked"
+                    className="g-press inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-ink hover:g-picked"
                   >
                     <span className="font-mono font-medium">{it.label}</span>
                     {it.port ? <span className="font-mono text-ink-3">:{it.port}</span> : null}
@@ -1729,7 +1527,7 @@ function CreateContainerView({
           </label>
         )}
 
-        <div className="mt-auto flex items-center justify-end gap-1.5 border-t border-edge pt-2.5">
+        <div className="mt-auto flex items-center justify-end gap-1.5 pt-2.5">
           <button type="button" onClick={onBack} className="g-press h-7.5 rounded-md px-3 text-xs text-ink-3 hover:text-ink">
             {t("procs.cancel")}
           </button>

@@ -212,7 +212,7 @@ describe("ir:proc handover parsing & cards", () => {
     expect(btn?.textContent).toContain(":5173");
   });
 
-  test("ProcsWindow phone layout renders full-height bottom sheet with non-wrapping header, idle agent banner, and compact rows", async () => {
+  test("ProcsWindow phone layout is the same panel clear of the edges, with its keys in the header and the same cards", async () => {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: (query: string) => ({
@@ -254,12 +254,11 @@ describe("ir:proc handover parsing & cards", () => {
 
     const aside = box.querySelector("aside");
     expect(aside).not.toBeNull();
-    expect(aside?.className).toContain("h-[86dvh]");
-    expect(aside?.className).toContain("rounded-t-2xl");
+    expect(aside?.className).toContain("inset-x-3");
+    expect(box.querySelectorAll("[draggable='true']")).toHaveLength(3);
     expect(box.textContent).toContain("Kumo-2");
     expect(box.textContent).toContain("Demo Web");
     expect(box.textContent).toContain("Mitsuko");
-    // Contextual idle agent banner is rendered separately from the header's + New button.
     const buttons = Array.from(box.querySelectorAll("button"));
     const newBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("新建") || b.textContent?.includes("New")));
     const clearBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("清空空闲") || b.textContent?.includes("Clear idle")));
