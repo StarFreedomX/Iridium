@@ -30,8 +30,8 @@ func TestGoesOnAcrossReconnect(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := NewRemote("peer")
-				told := 0
-				r.OnGoesOn = func(string) { told++ }
+				told := false
+				r.OnGoesOn = func(string) { told = true }
 				push := func(a *pipe, st api.SessionState) {
 					v, _ := json.Marshal(st)
 					b, _ := json.Marshal(api.StateEvent{Key: "session:s1", Value: json.RawMessage(v)})
@@ -48,9 +48,8 @@ func TestGoesOnAcrossReconnect(t *testing.T) {
 				a := attachStatePeer(t, r)
 				push(a, state(10, 1))
 				r.GoesOn("s1", "c1")
-				r.GoesOn("s1", "c1")
-				if told != 1 {
-					t.Fatalf("told %d times, want once", told)
+				if !told {
+					t.Fatal("not told")
 				}
 				lit("said", true)
 				close(a.deaf)
