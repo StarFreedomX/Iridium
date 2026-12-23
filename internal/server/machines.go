@@ -55,40 +55,47 @@ func (s *Server) WatchMachines() {
 // SlowRTT: a round trip above it is a slow connection (the page's yellow lamp).
 const SlowRTT = 300 * time.Millisecond
 
-// watchLatency tells the pages again when a machine's round trip has moved enough to show: its
-// first one on a connection, crossing SlowRTT, or by a quarter and LatencyStep at once. The
-// heartbeat measures it every wire.PingEvery; the page shows it by the group's lamp.
+// seenRTT is a machine's round trip as the pages were last told it, on that connection.
+type seenRTT struct {
+	c   *wire.Conn
+	rtt time.Duration
+}
+
+// watchLatency tells the pages again when a machine's round trip has moved enough to show (tellRTT).
+// The heartbeat measures it every wire.PingEvery; the page shows it by the group's lamp.
 func (s *Server) watchLatency() {
-	type seen struct {
-		c   *wire.Conn
-		rtt time.Duration
-	}
-	last := map[string]seen{}
+	told, at := map[string]seenRTT{}, time.Time{}
 	for range time.Tick(10 * time.Second) {
-		changed := false
-		online := s.Remote.Online()
-		for id := range last {
-			if !slices.Contains(online, id) {
-				delete(last, id)
+		now := map[string]seenRTT{}
+		for _, id := range s.Remote.Online() {
+			if mc := s.Remote.Machine(id); mc != nil {
+				if c, err := mc.Conn(); err == nil && c.RTT() != 0 {
+					now[id] = seenRTT{c, c.RTT()}
+				}
 			}
 		}
-		for _, id := range online {
-			mc := s.Remote.Machine(id)
-			if mc == nil {
-				continue
-			}
-			c, err := mc.Conn()
-			if err != nil || c.RTT() == 0 {
-				continue
-			}
-			if was, now := last[id], c.RTT(); was.c != c || latencyMoved(was.rtt, now) {
-				last[id], changed = seen{c, now}, true
-			}
-		}
-		if changed {
+		if tellRTT(told, now, time.Since(at)) {
+			told, at = now, time.Now()
 			s.terminalsChanged()
 		}
 	}
+}
+
+// LatencyTold: a round trip that only moved is told no sooner after the last telling. Each has
+// every page read all the apps again, and a Mac on Wi-Fi moves three times a minute (2026-12-23).
+const LatencyTold = time.Minute
+
+// tellRTT: whether the pages are told the round trips now, since after the last telling: a
+// connection's first and one crossing SlowRTT (the lamp's colour) at once, one that moved by a
+// quarter and LatencyStep in its time.
+func tellRTT(told, now map[string]seenRTT, since time.Duration) bool {
+	for id, n := range now {
+		was := told[id]
+		if was.c != n.c || (was.rtt > SlowRTT) != (n.rtt > SlowRTT) || since >= LatencyTold && latencyMoved(was.rtt, n.rtt) {
+			return true
+		}
+	}
+	return false
 }
 
 // LatencyStep: a round trip changed by less is not told again.
