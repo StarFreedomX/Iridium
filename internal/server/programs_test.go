@@ -104,7 +104,7 @@ func TestProgramUpgradeWarmsChoices(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script fake agy CLI")
 	}
-	home := t.TempDir()
+	home, _ := filepath.EvalSymlinks(t.TempDir()) // or the program in it is taken for one put there by hand
 	bin := filepath.Join(home, ".local", "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -172,6 +172,7 @@ EOF
 	deadline := time.Now().Add(10 * time.Second)
 	var post api.AgentChoices
 	for time.Now().Before(deadline) {
+		post = api.AgentChoices{} // refreshing is left out once false
 		l.want(200, "web", "GET", "/v1/internal/agents/agy/choices", nil, &post)
 		if len(post.Models) == 2 && !post.Stale && !post.Refreshing {
 			break
