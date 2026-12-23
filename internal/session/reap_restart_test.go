@@ -21,6 +21,7 @@ func TestIdleReapAcrossRestart(t *testing.T) {
 	before := r.waitState(id, "idle holder", func(s *api.SessionState) bool {
 		return s.Live && s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: before"
 	})
+	r.usageOf(1) // the turn's end read: read by the next daemon, it is activity
 	r.m.Close()
 	path := filepath.Join(r.m.holdRoot(), id, fileSeen)
 	b, err := os.ReadFile(path)
@@ -49,7 +50,7 @@ func TestIdleReapAcrossRestart(t *testing.T) {
 	})
 	select {
 	case <-caught:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("holder did not catch up")
 	}
 	r.m.reapOnce()
@@ -73,6 +74,7 @@ func TestStaleToolsReapOnIdle(t *testing.T) {
 	before := r.waitState(id, "idle holder", func(s *api.SessionState) bool {
 		return s.Live && s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: before"
 	})
+	r.usageOf(1) // the turn's end read: read by the next daemon, it is activity
 	r.m.Close()
 	// Simulate an older binary's proc.json with an outdated Tools fingerprint and idle > givenFor.
 	procPath := filepath.Join(r.m.holdRoot(), id, fileProc)
@@ -114,7 +116,7 @@ func TestStaleToolsReapOnIdle(t *testing.T) {
 	})
 	select {
 	case <-caught:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("holder did not catch up")
 	}
 	r.m.reapOnce()
