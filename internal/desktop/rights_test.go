@@ -110,7 +110,7 @@ func TestGrantView(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[macright.Key]string{macright.Access: "设备控制和数据访问", macright.Screen: "录屏"}
+	names := map[macright.Key]string{macright.Access: "设备控制和数据访问", macright.Screen: "录屏", noticeRight: "系统通知"}
 	for _, c := range []struct {
 		name   string
 		at     macright.Key
@@ -123,12 +123,18 @@ func TestGrantView(t *testing.T) {
 		{"given", macright.Access, []macright.Key{macright.Access}, false, "已授权"},
 		{"second", macright.Screen, []macright.Key{macright.Access}, false, "将 Iridium 拖入上方列表"},
 		{"done", macright.Screen, macright.Keys, false, "授权完成"},
+		{"notices", noticeRight, nil, false, "打开“允许通知”"},
+		{"notices-done", noticeRight, []macright.Key{noticeRight}, false, "授权完成"},
 	} {
 		for _, pal := range []railPalette{railDay, railNight} {
 			var pressed macright.Key
+			steps, last := macright.Keys, macright.Screen
+			if c.at == noticeRight {
+				steps, last = []macright.Key{noticeRight}, noticeRight
+			}
 			g := &grantView{
 				icon: mui.NewBitmap(scaleIcon(icon, 2*grantIcon)), preview: scaleIcon(icon, grantIcon), pal: pal,
-				at: c.at, has: map[macright.Key]bool{}, failed: c.failed,
+				steps: steps, at: c.at, has: map[macright.Key]bool{}, failed: c.failed,
 				name: func(k macright.Key) string { return names[k] }, press: func(k macright.Key) { pressed = k },
 				drop: func() {}, changed: func() {}, close: func() {},
 			}
@@ -141,7 +147,7 @@ func TestGrantView(t *testing.T) {
 			if !tt.HasText(c.want) {
 				t.Errorf("%s: %v, not %q", c.name, tt.Texts(), c.want)
 			}
-			if err := tt.Click(names[macright.Screen]); err != nil || pressed != macright.Screen {
+			if err := tt.Click(names[last]); err != nil || pressed != last {
 				t.Errorf("%s: the step pressed: %q %v", c.name, pressed, err)
 			}
 			if dir := os.Getenv("IR_SHOTS"); dir != "" {

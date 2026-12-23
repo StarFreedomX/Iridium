@@ -101,6 +101,18 @@ func (w *noticeWorld) want(what string, texts ...string) {
 	}
 }
 
+// Not allowed by the person yet, what is to be up waits, and is shown once it is.
+func TestNoticesWaitForTheRight(t *testing.T) {
+	var b noticeBoard
+	b.side("https://a.example", []alert{{to: noticeTarget{Server: "https://a.example", ID: "r1"}, backlog: true}}, nil, nil)
+	if _, a := b.next(false); a != nil {
+		t.Fatal("shown with notifications off")
+	}
+	if _, a := b.next(true); a == nil || a.to.ID != "r1" {
+		t.Fatal("not shown once they are on")
+	}
+}
+
 func request(id string) api.SideRequest {
 	return api.SideRequest{ID: id, Kind: api.NeedAsk, Channel: "ch", Name: "修登录", Agent: "千早", Summary: id, Allow: "allow", Deny: "deny"}
 }

@@ -34,7 +34,7 @@ type Center struct {
 
 // Open connects to the desktop's notifications; press is told each one pressed: key "" the
 // notification itself, else its button.
-func Open(app App, press func(id, key string)) (*Center, error) {
+func Open(app App, press func(id, key string), _ func()) (*Center, error) {
 	bus, err := dbus.ConnectSessionBus()
 	if err != nil {
 		return nil, err

@@ -17,8 +17,7 @@ const (
 	askAlertAndSound = 1<<1 | 1<<2
 	showAll          = 1<<1 | 1<<3 | 1<<4 // sound, list, banner
 	keyForeground    = 1 << 2
-	statusDenied     = 1
-	errNotAllowed    = 1
+	statusAuthorized = 2
 )
 
 // Center is the Mac's notification center.
@@ -62,9 +61,9 @@ func callBlock(b objc.Block, args ...uintptr) {
 }
 
 // Open makes the app the one told of its notifications' buttons and, the first time, has the
-// system ask the person whether it may show any: it returns once that is answered. press is told
+// system ask the person whether it may show any: answered is called once that is. press is told
 // each one pressed: key "" the notification itself, else its button.
-func Open(_ App, press func(id, key string)) (*Center, error) {
+func Open(_ App, press func(id, key string), answered func()) (*Center, error) {
 	if _, err := purego.Dlopen("/System/Library/Frameworks/UserNotifications.framework/UserNotifications", purego.RTLD_NOW|purego.RTLD_GLOBAL); err != nil {
 		return nil, err
 	}
@@ -76,14 +75,12 @@ func Open(_ App, press func(id, key string)) (*Center, error) {
 		return nil, err
 	}
 	c := &Center{press: press, sets: map[string]objc.ID{}, hand: hand}
-	answered := make(chan struct{})
 	pooled(func() {
 		center().Send(sel("setDelegate:"), c.hand)
-		done := objc.NewBlock(func(_ objc.Block, _ bool, _ objc.ID) { close(answered) })
+		done := objc.NewBlock(func(_ objc.Block, _ bool, _ objc.ID) { go answered() })
 		center().Send(sel("requestAuthorizationWithOptions:completionHandler:"), uintptr(askAlertAndSound), done)
 		done.Release()
 	})
-	<-answered
 	return c, nil
 }
 
@@ -124,7 +121,7 @@ func (c *Center) Allowed() bool {
 		center().Send(sel("getNotificationSettingsWithCompletionHandler:"), done)
 		done.Release()
 	})
-	return <-got != statusDenied
+	return <-got >= statusAuthorized
 }
 
 // Show shows n.
@@ -209,9 +206,6 @@ func (c *Center) Remove(id string) error {
 func errorOf(err objc.ID) error {
 	if err == 0 {
 		return nil
-	}
-	if goString(err.Send(sel("domain"))) == "UNErrorDomain" && objc.Send[int](err, sel("code")) == errNotAllowed {
-		return ErrOff
 	}
 	return errors.New(goString(err.Send(sel("localizedDescription"))))
 }

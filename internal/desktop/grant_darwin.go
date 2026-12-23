@@ -3,6 +3,7 @@ package desktop
 import (
 	"bytes"
 	"image/png"
+	"maps"
 	"os"
 	"sync"
 	"time"
@@ -25,7 +26,28 @@ func rightsLang() string {
 	return "zh_CN"
 }
 
-func rightShort(k macright.Key) string { return macright.Short(k, rightsLang()) }
+func rightShort(k macright.Key) string {
+	if k == noticeRight {
+		return say("系统通知")
+	}
+	return macright.Short(k, rightsLang())
+}
+
+func (u *ui) hasRight(k macright.Key) bool {
+	if k == noticeRight {
+		ok, _ := u.notices.allowed()
+		return ok
+	}
+	return macright.Has(k)
+}
+
+// stepsOf are the rights given one after the other with k.
+func stepsOf(k macright.Key) []macright.Key {
+	if k == noticeRight {
+		return []macright.Key{k}
+	}
+	return macright.Keys
+}
 
 func consoleRights() []ConsoleRight {
 	out := make([]ConsoleRight, 0, len(macright.Keys))
@@ -45,14 +67,13 @@ func granting() bool {
 }
 
 // giveRight opens the page of System Settings right k is given on, with the grant bar where
-// Iridium does not have it; k "": the first one missing, the first of all where none is.
-func giveRight(k macright.Key) {
+// Iridium does not have it; k "": the first one missing for Computer Use, the first where none is.
+func (u *ui) giveRight(k macright.Key) {
 	go func() {
-		miss := macright.Missing()
 		if k == "" {
-			k = append(miss, macright.Keys...)[0]
+			k = append(macright.Missing(), macright.Keys...)[0]
 		}
-		has := macright.Has(k)
+		has := u.hasRight(k)
 		mygo.RunOnMain(func() {
 			switch {
 			case has:
@@ -60,26 +81,31 @@ func giveRight(k macright.Key) {
 			case grant != nil:
 				grant.turn(k)
 			default:
-				openGrant(k)
+				u.openGrant(k)
 			}
 		})
 	}()
 }
 
 func openRightPage(k macright.Key) {
-	if err := mygo.Shell.OpenExternal(macright.Page(k)); err != nil {
-		mygo.Dialog.Message(mygo.MessageOptions{Title: say("系统授权"), Message: macright.Name(k, rightsLang())})
+	page, name := noticePage(), rightShort(k)
+	if k != noticeRight {
+		page, name = macright.Page(k), macright.Name(k, rightsLang())
+	}
+	if err := mygo.Shell.OpenExternal(page); err != nil {
+		mygo.Dialog.Message(mygo.MessageOptions{Title: say("系统授权"), Message: name})
 	}
 }
 
-// grantBar is one bar for both rights. It stays on System Settings' window and goes with it.
+// grantBar is one bar for every right. It stays on System Settings' window and goes with it.
 type grantBar struct {
 	grantView
+	u    *ui
 	win  *mygo.Window
 	done chan struct{}
 }
 
-func openGrant(k macright.Key) {
+func (u *ui) openGrant(k macright.Key) {
 	exe, _ := os.Executable()
 	app := macapp.Of(exe)
 	files, err := transfer.FileData(app)
@@ -97,7 +123,7 @@ func openGrant(k macright.Key) {
 	if railDark(cfg) {
 		pal = railNight
 	}
-	g := &grantBar{done: make(chan struct{}), grantView: grantView{
+	g := &grantBar{u: u, done: make(chan struct{}), grantView: grantView{
 		files: files, icon: mui.NewBitmap(scaleIcon(icon, 2*grantIcon)), preview: scaleIcon(icon, grantIcon),
 		pal: pal, at: k, has: map[macright.Key]bool{}, name: rightShort,
 	}}
@@ -122,10 +148,10 @@ func openGrant(k macright.Key) {
 
 // turn shows right k's page, what the system kept of it from another build dropped first.
 func (g *grantBar) turn(k macright.Key) {
-	g.at, g.failed = k, false
+	g.steps, g.at, g.failed = stepsOf(k), k, false
 	g.win.Invalidate()
 	go func() {
-		if !macright.Has(k) {
+		if k != noticeRight && !macright.Has(k) {
 			macright.Forget(k, macapp.ID)
 		}
 		mygo.RunOnMain(func() { openRightPage(k) })
@@ -137,24 +163,27 @@ func (g *grantBar) turn(k macright.Key) {
 func (g *grantBar) watch() {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
-	had := map[macright.Key]bool{}
+	var had map[macright.Key]bool
 	for {
-		now := map[macright.Key]bool{}
-		for _, k := range macright.Keys {
-			now[k] = macright.Has(k)
+		now, given, left := map[macright.Key]bool{}, 0, 0
+		for _, k := range onMainGet(func() []macright.Key { return g.steps }) {
+			if now[k] = g.u.hasRight(k); now[k] {
+				given++
+			} else {
+				left++
+			}
 		}
-		changed := false
-		for k, ok := range now {
-			changed = changed || ok != had[k]
-		}
-		if changed {
+		if !maps.Equal(now, had) {
 			had = now
 			g.win.Update(func() {
 				g.has = now
 				g.failed = g.failed && !now[g.at]
 			})
-			if left := missingOf(now); len(left) < len(now) {
-				go g.next(left)
+			if now[noticeRight] {
+				g.u.notices.again()
+			}
+			if given > 0 {
+				go g.next(left == 0)
 			}
 		}
 		select {
@@ -165,10 +194,10 @@ func (g *grantBar) watch() {
 	}
 }
 
-// next leaves the check to be seen, then goes on to the first of left; none: the bar closes.
-func (g *grantBar) next(left []macright.Key) {
+// next leaves the check to be seen, then goes on to the first step left; none: the bar closes.
+func (g *grantBar) next(last bool) {
 	wait := 1100 * time.Millisecond
-	if len(left) == 0 {
+	if last {
 		wait = 2 * time.Second
 	}
 	select {
@@ -177,6 +206,7 @@ func (g *grantBar) next(left []macright.Key) {
 	case <-time.After(wait):
 	}
 	mygo.RunOnMain(func() {
+		left := g.left()
 		switch {
 		case grant != g:
 		case len(left) == 0:

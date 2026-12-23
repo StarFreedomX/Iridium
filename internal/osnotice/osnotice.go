@@ -6,8 +6,6 @@
 // may wait on the system: not for the UI thread, and one at a time.
 package osnotice
 
-import "errors"
-
 // App is who the notifications are from.
 type App struct {
 	ID   string // letters, digits and dots, the same in every run (a Mac's is its bundle's own)
@@ -37,6 +35,3 @@ type Key struct {
 	ID, Label string
 	Quiet     bool
 }
-
-// ErrOff: the person has the app's notifications off in the system's settings.
-var ErrOff = errors.New("notifications are off in the system's settings") // internal: the app logs it, its settings page says it

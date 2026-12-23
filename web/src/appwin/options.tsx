@@ -434,7 +434,7 @@ export const OPTIONS: Option[] = [
   flip("look", "风味装饰", "fun", (on) => "ir:fun:" + (on ? "1" : "0")),
   choice("look", "语言", "lang", "lang", [["", "跟随系统"], ["zh", "中文"], ["en", "English"]], takeAppLang),
 
-  { page: "note", name: "系统通知", shown: (c) => !!c.st.noticesOff, control: () => <Granted ok={false} run={() => ask("ir:console:notices")} /> },
+  { page: "note", name: "系统通知", shown: (c) => !!c.st.notices, control: (c) => <Granted ok={c.st.notices === "on"} run={() => ask("ir:console:right:notice")} /> },
   flip("note", "勿扰模式", "dnd", (on) => "ir:dnd:" + (on ? "on" : "off")),
   remind("审批提醒", "approval", [["notification", "系统通知"], ["badge", "仅角标"], ["silent", "静默"]]),
   remind("提及提醒", "mention", [["notification", "系统通知"], ["badge", "仅角标"], ["silent", "静默"]]),

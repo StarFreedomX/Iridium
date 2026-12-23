@@ -13,12 +13,13 @@ import (
 )
 
 // grantView is what the grant bar (grant_darwin.go) shows: Iridium's icon, dragged into the list
-// over it, and the steps, the page shown being at's.
+// over it (notifications: a switch is turned on there), and the steps, the page shown being at's.
 type grantView struct {
 	files    transfer.Data
 	icon     *mui.Bitmap
 	preview  image.Image
 	pal      railPalette
+	steps    []macright.Key
 	at       macright.Key
 	has      map[macright.Key]bool
 	failed   bool // dropped, and still not had
@@ -31,10 +32,11 @@ type grantView struct {
 	close   func()
 }
 
-func missingOf(has map[macright.Key]bool) []macright.Key {
+// left are the steps not given yet.
+func (g *grantView) left() []macright.Key {
 	var out []macright.Key
-	for _, k := range macright.Keys {
-		if !has[k] {
+	for _, k := range g.steps {
+		if !g.has[k] {
 			out = append(out, k)
 		}
 	}
@@ -53,7 +55,7 @@ const grantIcon = 80
 func (g *grantView) draw(c *mui.Context) {
 	p := g.pal
 	c.SetTheme(p.theme())
-	left := missingOf(g.has)
+	left := g.left()
 	had := g.has[g.at]
 
 	root := mui.Row(c).Fill().Background(p.paper).Padding(0, 14, 0, 10).AlignItems(mui.Center).TextColor(p.ink)
@@ -65,6 +67,9 @@ func (g *grantView) draw(c *mui.Context) {
 		g.drawTrail(c, p, had)
 		mui.Column(c).Grow(1).Gap(8).Margin(0, 0, 0, 10).Children(func() {
 			title, col := say("将 Iridium 拖入上方列表"), p.ink
+			if g.at == noticeRight {
+				title = say("打开“允许通知”")
+			}
 			switch {
 			case len(left) == 0:
 				title = say("授权完成")
@@ -75,7 +80,7 @@ func (g *grantView) draw(c *mui.Context) {
 			}
 			mui.Text(c, title).Margin(0, 0, 0, 9).FontSize(15).Bold().TextColor(col).SingleLine()
 			mui.Row(c).Gap(2).Children(func() {
-				for _, k := range macright.Keys {
+				for _, k := range g.steps {
 					g.drawStep(c.Key(string(k)), p, k)
 				}
 			})
@@ -96,10 +101,10 @@ func (g *grantView) draw(c *mui.Context) {
 
 var iconGrantClose = mui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>`))
 
-// drawTile is Iridium.app itself, to be dragged; given, its check.
+// drawTile is Iridium.app itself, to be dragged where it is; given, its check.
 func (g *grantView) drawTile(c *mui.Context, p railPalette, had bool) {
 	tile := mui.Column(c.Key("tile")).Size(grantIcon, grantIcon).AlignItems(mui.Center).Justify(mui.Center)
-	if !had {
+	if !had && g.at != noticeRight {
 		tile.Cursor(mui.CursorGrab)
 		lift := float32(0)
 		if tile.Hovered() && !g.dragging {

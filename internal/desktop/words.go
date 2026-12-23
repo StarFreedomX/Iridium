@@ -17,6 +17,8 @@ var enWords = map[string]string{
 	"系统授权":             "System Access",
 	"将 Iridium 拖入上方列表": "Drag Iridium into the list above",
 	"未生效，请再拖入一次":       "Not taken. Drag it in again.",
+	"打开“允许通知”":         "Turn on “Allow notifications”",
+	"系统通知":             "Notifications",
 	"已授权":              "Granted",
 	"授权完成":             "All granted",
 	"请求使用本机的 Computer Use，缺少系统授权：": "Asks to use Computer Use on this computer. System access missing:",

@@ -132,7 +132,7 @@ type Center struct {
 
 // Open makes the app known to Windows as one with notifications; press is told each one pressed:
 // key "" the notification itself, else its button.
-func Open(app App, press func(id, key string)) (*Center, error) {
+func Open(app App, press func(id, key string), _ func()) (*Center, error) {
 	c := &Center{app: app, work: make(chan func())}
 	if err := c.register(); err != nil {
 		return nil, err
@@ -233,27 +233,18 @@ func (c *Center) do(f func() error) error {
 	return <-done
 }
 
-// Allowed: does the person let the app show notifications?
+// Allowed: does the person let the app show notifications? Windows knows an app's setting from its
+// first toast on; before, it has none to tell.
 func (c *Center) Allowed() bool {
-	return c.do(func() error { return c.allowed() }) == nil
-}
-
-// allowed: Windows knows an app's setting from its first toast on; before, it has none to tell.
-func (c *Center) allowed() error {
 	var setting int32
-	if c.notifier.call(notifierSetting, uintptr(unsafe.Pointer(&setting))) == nil && setting != 0 {
-		return ErrOff
-	}
-	return nil
+	err := c.do(func() error { return c.notifier.call(notifierSetting, uintptr(unsafe.Pointer(&setting))) })
+	return err != nil || setting == 0
 }
 
 // Show shows n.
 func (c *Center) Show(n Notice) error {
 	words := toastXML(n, c.picture(n.Face))
 	return c.do(func() error {
-		if err := c.allowed(); err != nil {
-			return err
-		}
 		name, drop := text("Windows.Data.Xml.Dom.XmlDocument")
 		defer drop()
 		var made *object

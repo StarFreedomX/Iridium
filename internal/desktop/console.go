@@ -159,8 +159,8 @@ type ConsoleState struct {
 	Peers   []ConsolePeer        `json:"peers"`
 	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
 	Prefs   *ConsolePrefs        `json:"prefs,omitempty"`
-	// NoticesOff: the app's notifications are off in the system's settings.
-	NoticesOff bool `json:"noticesOff,omitempty"`
+	// Notices: may the app show notifications ("on", "off")? "": the system does not say.
+	Notices string `json:"notices,omitempty"`
 }
 
 // consoleMem holds transient console UI state and the procmon telemetry provider.
@@ -364,6 +364,11 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Update: upd,
 	}
 
+	notices := ""
+	if ok, there := u.notices.allowed(); there {
+		notices = map[bool]string{true: "on", false: "off"}[ok]
+	}
+
 	return ConsoleState{
 		Host:    join.MachineName(),
 		Version: version.Short(version.Version),
@@ -374,8 +379,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Peers:   peers,
 		Proc:    proc,
 		Prefs:   prefs,
-
-		NoticesOff: u.notices.off(),
+		Notices: notices,
 	}
 }
 
@@ -416,9 +420,7 @@ func (u *ui) consoleAction(p *mygo.Page, arg string) {
 		u.tellChrome(p)
 		go u.rosterRefresh()
 	case "right":
-		giveRight(macright.Key(body))
-	case "notices":
-		openNoticeSettings()
+		u.giveRight(macright.Key(body))
 	case "pickfolder":
 		go u.consolePickFolder(p)
 	case "mod":

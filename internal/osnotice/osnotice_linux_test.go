@@ -96,7 +96,7 @@ func got[T any](t *testing.T, what string, from chan T) (v T) {
 func TestLinuxNotifications(t *testing.T) {
 	f := newFakeServer(t)
 	pressed := make(chan [2]string, 4)
-	c, err := Open(App{ID: "test", Name: "Iridium"}, func(id, key string) { pressed <- [2]string{id, key} })
+	c, err := Open(App{ID: "test", Name: "Iridium"}, func(id, key string) { pressed <- [2]string{id, key} }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

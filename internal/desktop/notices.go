@@ -18,8 +18,8 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/macapp"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/osnotice"
-	"github.com/kumoSleeping/iridium/internal/phone"
 )
 
 // What waits on this person, told by the system's own notifications (docs/app.md "系统通知"): a
@@ -271,9 +271,16 @@ func (b *noticeBoard) set(to noticeTarget, f func(*alert)) {
 	}
 }
 
+// again has run look again: the person may have let the app show notifications.
+func (b *noticeBoard) again() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.stir()
+}
+
 // next is what the system is to do now: take the notification gone away, or show a; neither:
-// nothing.
-func (b *noticeBoard) next() (gone string, a *alert) {
+// nothing. Not allowed, what is to be up waits till it is.
+func (b *noticeBoard) next(allowed bool) (gone string, a *alert) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if len(b.gone) > 0 {
@@ -281,7 +288,7 @@ func (b *noticeBoard) next() (gone string, a *alert) {
 		return gone, nil
 	}
 	for i := range b.want {
-		if !b.want[i].up && !b.want[i].acting {
+		if allowed && !b.want[i].up && !b.want[i].acting {
 			b.want[i].up = true
 			w := b.want[i]
 			return "", &w
@@ -299,8 +306,9 @@ func (b *noticeBoard) run(center noticeCenter, face func(alert) []byte) {
 	b.stir()
 	b.mu.Unlock()
 	for range wake {
+		allowed := center.Allowed()
 		for {
-			gone, a := b.next()
+			gone, a := b.next(allowed)
 			var err error
 			switch {
 			case a != nil:
@@ -335,12 +343,16 @@ func (b *noticeBoard) quit() {
 	}
 }
 
-// off: the person has the app's notifications off in the system's settings.
-func (b *noticeBoard) off() bool {
+// allowed: does the person let the app show notifications? there: the system has them, and a page
+// of its settings for that.
+func (b *noticeBoard) allowed() (ok, there bool) {
 	b.mu.Lock()
 	center := b.center
 	b.mu.Unlock()
-	return center != nil && !center.Allowed()
+	if center == nil || noticePage() == "" && !isPhone {
+		return false, false
+	}
+	return center.Allowed(), true
 }
 
 // startNotices has the system show what is to be told of, once it may: the first time, macOS asks
@@ -356,7 +368,7 @@ func (u *ui) startNotices() {
 		app.Icon, _ = assets.ReadFile("assets/tray.png")
 		app.Asks, app.Told, app.Kept, app.KeptText = say("审批"), say("提醒"), say("后台运行"), say("后台运行中，接收通知")
 	}
-	center, err := osnotice.Open(app, u.noticePressed)
+	center, err := osnotice.Open(app, u.noticePressed, u.notices.again)
 	if err != nil {
 		appLog()("notifications: %v", err)
 		return
@@ -394,7 +406,7 @@ func (u *ui) noticePressed(id, key string) {
 	}
 	if to == rightsNotice {
 		u.notices.done(to)
-		giveRight("")
+		u.giveRight("")
 		return
 	}
 	if c, _ := loadConfig(); c.server(to.Server) == nil {
@@ -497,23 +509,15 @@ func (u *ui) focusedChannel(server, channel string) bool {
 	return err == nil && strings.HasPrefix(route, "/s/") && id == channel
 }
 
-// openNoticeSettings opens the page of the system's settings where the app's notifications are on
-// or off.
-func openNoticeSettings() {
-	if isPhone {
-		if err := phone.NoticeSettings(); err != nil {
-			appLog()("notification settings: %v", err)
-		}
-		return
-	}
-	at := map[string]string{
+// noticeRight is the right to show notifications, given as those macOS has for Computer Use are
+// (grant_darwin.go) and not one of them.
+const noticeRight macright.Key = "notice"
+
+// noticePage is the address of the page of the system's settings where the app's notifications are
+// on or off; "": it has none (Android's is opened by phone.NoticeSettings).
+func noticePage() string {
+	return map[string]string{
 		"darwin":  "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + macapp.ID,
 		"windows": "ms-settings:notifications",
 	}[runtime.GOOS]
-	if at == "" {
-		return
-	}
-	if err := mygo.Shell.OpenExternal(at); err != nil {
-		appLog()("notification settings: %v", err)
-	}
 }

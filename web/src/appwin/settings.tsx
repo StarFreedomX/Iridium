@@ -82,6 +82,15 @@ function modState(m: ConsoleMods, k: ModKey, st: ConsoleState): [LampTone, strin
 function navEnd(a: App, k: Page): ReactNode {
   if (k === "upd") return <UpdateLamp a={a} />;
   if (k === "proc") return (a.roster.node.procs ?? []).filter((p) => p.state === "running").length || null;
+  if (k === "note")
+    return (
+      a.st.notices === "off" && (
+        <>
+          <Lamp tone="need" />
+          {w("未授权")}
+        </>
+      )
+    );
   const mod = MODS.find((m) => k === `mod:${m.k}`)?.k;
   if (!mod) return null;
   const { icu } = a.st.mod;

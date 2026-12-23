@@ -105,8 +105,8 @@ export type ConsoleState = {
   peers: ConsolePeer[];
   proc?: ProcSnapshot;
   prefs?: ConsolePrefs;
-  /** The app's notifications are off in the system's settings. */
-  noticesOff?: boolean;
+  /** May the app show notifications? Not there: the system does not say. */
+  notices?: "on" | "off";
 };
 
 /** 权限配置 (internal/desktop/members.go): a member's row of a roster. */
