@@ -56,15 +56,23 @@ func SessionName(st api.SessionState) string {
 	if info.ModelNamed && st.Model != "" {
 		harness = ""
 	}
-	// A model that is its harness's own (Claude Code running a Claude model): the model alone,
-	// "Opus 5.5 High", not "Claude Opus 5.5 High" (kumo, 2026-12-03: room); another's keeps the
-	// harness before it ("Claude deepseek-flash").
-	if id := strings.ToLower(ModelID(st)); harness != "" && id != "" && strings.HasPrefix(id, strings.ToLower(string(st.Agent))+"-") {
+	// A model that is its harness's own (Claude Code running a Claude model, dsh a DeepSeek one): the
+	// model alone, "Opus 5.5 High", not "Claude Opus 5.5 High" (kumo, 2026-12-03: room); another's
+	// keeps the harness before it ("Claude deepseek-flash").
+	if harness != "" && ownModel(info, st) {
 		if name := strings.TrimPrefix(AgentName(harness, st), harness+" "); name != "" {
 			return name
 		}
 	}
 	return AgentName(harness, st)
+}
+
+// ownModel: the model st runs is its harness's own maker's, by its ID: Claude's by the kind's name;
+// dsh's (agents.Info.OwnModels) after the provider it comes by, if any is said.
+func ownModel(info agents.Info, st api.SessionState) bool {
+	id := strings.ToLower(ModelID(st))
+	return strings.HasPrefix(id, strings.ToLower(string(st.Agent))+"-") ||
+		info.OwnModels != "" && strings.HasPrefix(id[strings.LastIndex(id, "/")+1:], info.OwnModels)
 }
 
 // ModelID is the model session st runs by its own id, as its harness names it (Claude's resolved

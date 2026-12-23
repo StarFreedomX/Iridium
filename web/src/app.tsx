@@ -45,7 +45,7 @@ import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsag
 import { glideSheet, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
-import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
+import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar, useKeepLoose } from "./sidebar";
 import { keepShut, settingsFold, shutKept } from "./sideshut";
 import { rowIn, setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
@@ -338,6 +338,7 @@ export function App() {
   const tree = usePaced(treeNow, order);
   // What the sidebar draws, and Alt+↑↓ goes by: one's own rows alone, if so chosen (onlymine.ts).
   const drawn = useMineTree(tree, open);
+  useKeepLoose(confirms, tree);
 
   useEffect(() => follow(open), [open]);
   // Unread.

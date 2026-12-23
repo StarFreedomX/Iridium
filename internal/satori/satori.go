@@ -119,6 +119,8 @@ type Identity interface {
 	AppByToken(r *http.Request, tok string) (c Caller, ok bool)
 	// Logins are app's approved logins, oldest first.
 	Logins(app string) []LoginInfo
+	// LoginsIn are those of them among channel ch's people.
+	LoginsIn(app, ch string) []LoginInfo
 	// Track ends a connection of app (closeFn) when the app is removed or its TOKEN replaced.
 	Track(r *http.Request, app string, closeFn func()) (untrack func())
 	// User is someone by ID: an app, a person, the host.

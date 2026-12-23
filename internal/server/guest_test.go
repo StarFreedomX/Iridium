@@ -507,6 +507,35 @@ func TestGuestLists(t *testing.T) {
 			t.Errorf("a login sharing no channel listed: %+v", m)
 		}
 	}
+	// To one that knows every login, too: the channel's people alone, the group's list every login.
+	ids := func(data map[string]any) []string {
+		t.Helper()
+		var ms satori.List[satori.GuildMember]
+		l.wantSat(200, "web", "guild.member.list", data, &ms)
+		var out []string
+		for _, m := range ms.Data {
+			if !m.User.IsBot {
+				out = append(out, m.User.ID)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	var people api.ChannelMembers
+	l.want(200, "web", "GET", "/v1/internal/channels/"+w.a+"/members", nil, &people)
+	var want []string
+	for _, lg := range people.Logins {
+		if lg.App == l.s.self {
+			want = append(want, lg.Member)
+		}
+	}
+	slices.Sort(want)
+	if got := ids(map[string]any{"_data": map[string]any{"channel_id": w.a}}); !slices.Contains(got, l.s.personID(w.guest)) || slices.Contains(got, l.s.personID(other.ID)) || !slices.Equal(got, want) {
+		t.Errorf("A's people: %v, want %v", got, want)
+	}
+	if got := ids(map[string]any{"guild_id": satori.Loose}); !slices.Contains(got, l.s.personID(other.ID)) {
+		t.Errorf("the group's list lost a login: %v", got)
+	}
 	if code := w.sat('B', "user.get", map[string]any{"user_id": w.l.s.personID(other.ID)}, nil); code != 422 {
 		t.Errorf("user.get of one sharing no channel: %d", code)
 	}

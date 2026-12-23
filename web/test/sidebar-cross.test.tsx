@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Need, Session, Side, SideRow } from "../src/api/types.gen";
 import { setFavorite } from "../src/favorites";
-import { Sidebar } from "../src/sidebar";
+import { Sidebar, useKeepLoose } from "../src/sidebar";
 import { setCarried } from "../src/store";
 import { buildTree } from "../src/tree";
 
@@ -43,10 +43,13 @@ const mount = async (confirms: Need[] = [], sessions: Session[] = [ses("mine", 9
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
+  // The inbox's requests of no row are the page's (app.tsx).
+  const Page = () => (useKeepLoose(confirms, tree), null);
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
         <Tooltip.Provider>
+          <Page />
           <Sidebar
             tree={tree}
             expanded={() => true}

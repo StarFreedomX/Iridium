@@ -68,6 +68,9 @@ type Info struct {
 	// ModelNamed: its models' names say whose they are (agy's Gemini, Claude, GPT-OSS), so a
 	// session goes by its model's name alone, not after the agent's (satori.SessionName).
 	ModelNamed bool
+	// OwnModels begins the IDs of the models that are the agent's own maker's, where that is not
+	// the kind's name ("claude-"): a session on one goes by its model's name alone too.
+	OwnModels string
 	// New creates the driver for this agent.
 	New func(session string, emit func(agent.Event), logf func(string, ...any)) agent.Driver
 	// ToolsHash fingerprints the launch-time hooks/MCP/extensions contract so idle holders
@@ -161,7 +164,7 @@ var all = []Info{
 	{
 		// dsh --profile sdk (0.2.2-rc.1): mode at once (/permission, /plan); model, effort and
 		// preset only at launch (the driver says agent.ErrRestart, the host restarts it).
-		Agent: api.AgentDsh, Name: "DeepSeek Harness",
+		Agent: api.AgentDsh, Name: "DeepSeek Harness", OwnModels: "deepseek-",
 		QuotaByProvider: true, BalanceProvider: dsh.DefaultProvider,
 		Caps: agent.Caps{
 			MidTurnInput: true,
