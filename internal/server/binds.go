@@ -259,6 +259,13 @@ func (s *Server) publishBinds() {
 func (s *Server) bindsChanged(here, there string) {
 	s.publishBinds()
 	s.pairPlacesSoon()
+	if peer := ident.Node(there); peer != "" && peer != s.self {
+		if s.boundAt(here, peer) {
+			s.sharedPlacesSoon()
+		} else {
+			s.noteSharedPlace(here, peer)
+		}
+	}
 	if s.links != nil {
 		if l, ok := s.linkOfWhose(ident.Node(there)); ok {
 			s.accessUpdated("link:"+l.ID, there)
@@ -599,29 +606,128 @@ func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 	}
 }
 
-// placesChanged: computer id here connected, went or said itself anew (WatchMachines): each pair
-// of its owner reads its computers here again at the other node (op places), off the caller's way,
-// so that a turn there lists them as they are (pairComputers).
-func (s *Server) placesChanged(id string) {
-	info, ok := s.gate().Endpoint(id)
-	if !ok || info.Owner == "" {
+const sharedPlacesPrefix = "shared-places:"
+
+func quietPlacesErr(err error) bool {
+	if err == nil || notReached(err) {
+		return true
+	}
+	var na *nodeAnswer
+	if !errors.As(err, &na) {
+		return false
+	}
+	var e api.Error
+	if json.Unmarshal(na.body, &e) != nil {
+		return false
+	}
+	return e.Code == fault.NoSuchBind.Code || e.Code == fault.NoSuchLogin.Code
+}
+
+func (s *Server) tellPlacesAsync(peer, from, to string) {
+	if s.closed.Load() || peer == "" || peer == s.self || to == "" || !s.isNodeApp(peer) {
 		return
 	}
-	owner := s.personID(info.Owner)
-	for _, b := range s.bindRows() {
-		if b.State != store.BindBound || b.Here != owner {
+	m := api.PeerBind{Op: "places", From: cmp.Or(from, s.self), To: to}
+	go func() {
+		if s.closed.Load() {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := s.tellPeer(ctx, caller{}, peer, m); err != nil && !s.closed.Load() && !quietPlacesErr(err) {
+			s.logf("server: places of %s to %s/%s: %v", m.From, peer, to, err)
+		}
+	}()
+}
+
+func (s *Server) notifyPlacesOf(ownerPerson string, users map[string]store.Access) {
+	if s.closed.Load() {
+		return
+	}
+	ownerLogin := ""
+	if strings.HasPrefix(ownerPerson, s.self+"/") {
+		ownerLogin = strings.TrimPrefix(ownerPerson, s.self+"/")
+	}
+	targets := map[[2]string]string{}
+	if ownerLogin != "" {
+		owner := s.personID(ownerLogin)
+		for _, b := range s.bindRows() {
+			if b.State != store.BindBound || b.Here != owner {
+				continue
+			}
+			_, to, _ := ident.Login(b.There)
+			if to != "" {
+				targets[[2]string{b.Peer, to}] = ownerLogin
+			}
+		}
+	}
+	for who := range users {
+		peer, login, ok := ident.Login(who)
+		if !ok || peer == s.self || !s.isNodeApp(peer) {
 			continue
 		}
-		m := api.PeerBind{Op: "places"}
-		_, m.From, _ = ident.Login(b.Here)
-		_, m.To, _ = ident.Login(b.There)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-			defer cancel()
-			if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !notReached(err) {
-				s.logf("server: places of %s to %s: %v", b.Here, b.There, err)
+		k := [2]string{peer, login}
+		if _, exists := targets[k]; !exists {
+			targets[k] = ownerLogin
+		}
+	}
+	for k, from := range targets {
+		s.tellPlacesAsync(k[0], from, k[1])
+	}
+}
+
+// placesChanged: computer id here changed (connectivity, rename, roster, owner, or removal):
+// notify each bound pair of its owner and each remote login on its roster (op places), off the
+// caller's way, so turns there refresh their cached computer lists.
+func (s *Server) placesChanged(id string) {
+	if s.closed.Load() {
+		return
+	}
+	ownerPerson := ""
+	if info, ok := s.gate().Endpoint(id); ok && info.Owner != "" {
+		ownerPerson = s.personID(info.Owner)
+	}
+	var users map[string]store.Access
+	if s.st != nil {
+		if al, err := s.st.AccessList(id); err == nil {
+			users = al.Users
+			if ownerPerson == "" && strings.HasPrefix(al.Master, s.self+"/") {
+				ownerPerson = al.Master
 			}
-		}()
+		}
+	}
+	s.notifyPlacesOf(ownerPerson, users)
+}
+
+func (s *Server) pushSharedPlacesAll() {
+	if s.st == nil || s.closed.Load() {
+		return
+	}
+	targets := map[[2]string]string{}
+	for _, e := range s.gate().Access().Endpoints {
+		if s.closed.Load() {
+			return
+		}
+		if !s.isComputer(e) {
+			continue
+		}
+		al, err := s.st.AccessList(e.ID)
+		if err != nil {
+			continue
+		}
+		for who := range al.Users {
+			peer, login, ok := ident.Login(who)
+			if !ok || peer == s.self || !s.nodeOnline(peer) {
+				continue
+			}
+			k := [2]string{peer, login}
+			if _, exists := targets[k]; !exists {
+				targets[k] = e.Owner
+			}
+		}
+	}
+	for k, from := range targets {
+		s.tellPlacesAsync(k[0], from, k[1])
 	}
 }
 
@@ -642,6 +748,7 @@ func (s *Server) linkedComputers(c caller) []assemble.Computer {
 			continue
 		}
 		out = append(out, s.pairComputers(id)...)
+		out = append(out, s.sharedComputers(id)...)
 	}
 	slices.SortFunc(out, func(a, b assemble.Computer) int { return cmp.Compare(a.Name, b.Name) })
 	return slices.CompactFunc(out, func(a, b assemble.Computer) bool { return a.Name == b.Name })
@@ -777,6 +884,202 @@ func (s *Server) readPairPlaces() {
 	s.pairPCs.mu.Lock()
 	s.pairPCs.of = next
 	s.pairPCs.mu.Unlock()
+}
+
+// sharedPlaces keeps computers explicitly shared by linked nodes with unbound local logins,
+// separate from pairPCs so botTarget and mayDirectPeer keep their existing permission rules.
+type sharedPlaces struct {
+	mu          sync.Mutex
+	of          map[[2]string]pairPlacesOf
+	pending     map[[2]string]bool
+	busy, again bool
+}
+
+func (s *Server) loadSharedPlaces() {
+	if s.st == nil || s.closed.Load() {
+		return
+	}
+	kept, err := s.st.KeptUnder(sharedPlacesPrefix)
+	if err != nil {
+		s.logf("server: shared places: %v", err)
+		return
+	}
+	of := map[[2]string]pairPlacesOf{}
+	for k, raw := range kept {
+		peer, login, ok := ident.Login(strings.TrimPrefix(k, sharedPlacesPrefix))
+		if !ok || peer == s.self || !ident.IsPerson(s.personID(login)) {
+			continue
+		}
+		var pcs []api.CallComputer
+		if json.Unmarshal([]byte(raw), &pcs) != nil || len(pcs) == 0 {
+			continue
+		}
+		of[[2]string{s.personID(login), peer}] = pairPlacesOf{peer: peer, computers: pcs}
+	}
+	if len(of) > 0 {
+		s.sharedPCs.mu.Lock()
+		s.sharedPCs.of = of
+		s.sharedPCs.mu.Unlock()
+	}
+}
+
+func (s *Server) noteSharedPlace(here, peer string) {
+	if s.closed.Load() || here == "" || peer == "" || peer == s.self {
+		return
+	}
+	s.sharedPCs.mu.Lock()
+	if s.sharedPCs.pending == nil {
+		s.sharedPCs.pending = map[[2]string]bool{}
+	}
+	s.sharedPCs.pending[[2]string{here, peer}] = true
+	s.sharedPCs.mu.Unlock()
+	s.sharedPlacesSoon()
+}
+
+func (s *Server) sharedComputers(o gate.Identity) []assemble.Computer {
+	if o.Limited {
+		return nil
+	}
+	who := o.ID()
+	s.sharedPCs.mu.Lock()
+	var groups []pairPlacesOf
+	for k, v := range s.sharedPCs.of {
+		if k[0] == who {
+			groups = append(groups, v)
+		}
+	}
+	s.sharedPCs.mu.Unlock()
+	if len(groups) == 0 {
+		return nil
+	}
+	s.sharedPlacesSoon()
+	var out []assemble.Computer
+	for _, k := range groups {
+		online := s.nodeOnline(k.peer)
+		for _, x := range k.computers {
+			out = append(out, assemble.Computer{Name: place.At(x.Name, s.nodeName(k.peer)), OS: x.OS, Offline: x.Offline || !online})
+		}
+	}
+	return out
+}
+
+func (s *Server) sharedPlacesSoon() {
+	if s.closed.Load() {
+		return
+	}
+	s.sharedPCs.mu.Lock()
+	if len(s.sharedPCs.of) == 0 && len(s.sharedPCs.pending) == 0 {
+		s.sharedPCs.mu.Unlock()
+		return
+	}
+	if s.sharedPCs.busy {
+		s.sharedPCs.again = true
+		s.sharedPCs.mu.Unlock()
+		return
+	}
+	s.sharedPCs.busy = true
+	s.sharedPCs.mu.Unlock()
+	go func() {
+		for {
+			if s.closed.Load() {
+				s.sharedPCs.mu.Lock()
+				s.sharedPCs.busy = false
+				s.sharedPCs.mu.Unlock()
+				return
+			}
+			s.readSharedPlaces()
+			s.sharedPCs.mu.Lock()
+			if !s.sharedPCs.again && len(s.sharedPCs.pending) == 0 {
+				s.sharedPCs.busy = false
+				s.sharedPCs.mu.Unlock()
+				return
+			}
+			s.sharedPCs.again = false
+			s.sharedPCs.mu.Unlock()
+		}
+	}()
+}
+
+func (s *Server) readSharedPlaces() {
+	if s.closed.Load() {
+		return
+	}
+	s.sharedPCs.mu.Lock()
+	was := make(map[[2]string]pairPlacesOf, len(s.sharedPCs.of))
+	keys := make(map[[2]string]bool, len(s.sharedPCs.of)+len(s.sharedPCs.pending))
+	for k, v := range s.sharedPCs.of {
+		was[k] = v
+		keys[k] = true
+	}
+	for k := range s.sharedPCs.pending {
+		keys[k] = true
+	}
+	clear(s.sharedPCs.pending)
+	s.sharedPCs.mu.Unlock()
+
+	forget := func(kstr string) {
+		if s.st != nil && !s.closed.Load() {
+			_ = s.st.ForgetKept(kstr)
+		}
+	}
+	next := map[[2]string]pairPlacesOf{}
+	for key := range keys {
+		if s.closed.Load() {
+			return
+		}
+		here, peer := key[0], key[1]
+		_, login, ok := ident.Login(here)
+		kstr := sharedPlacesPrefix + peer + "/" + login
+		e, exists := s.gate().Endpoint(login)
+		if !ok || !exists || e.Kind != gate.KindPanel || !s.isNodeApp(peer) || s.boundAt(here, peer) {
+			forget(kstr)
+			continue
+		}
+		o := s.webWho(login, e.Name)
+		c := caller{Identity: o}
+		if s.mayReachNode(c, peer) != nil {
+			if prev, had := was[key]; had {
+				next[key] = prev
+			}
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		var apps api.Apps
+		err := s.nodeGetSent(ctx, c, peer, "/v1/internal/apps", &apps)
+		cancel()
+		if s.closed.Load() {
+			return
+		}
+		if err != nil {
+			var na *nodeAnswer
+			if errors.As(err, &na) && (na.status == http.StatusUnauthorized || na.status == http.StatusForbidden) {
+				forget(kstr)
+				continue
+			}
+			if prev, had := was[key]; had {
+				next[key] = prev
+			}
+			continue
+		}
+		pcs := computersOf(apps)
+		if len(pcs) == 0 {
+			forget(kstr)
+			continue
+		}
+		prev, had := was[key]
+		same := had && slices.EqualFunc(prev.computers, pcs, func(a, b api.CallComputer) bool {
+			return a.Name == b.Name && a.OS == b.OS && a.Offline == b.Offline
+		})
+		if !same && s.st != nil && !s.closed.Load() {
+			if raw, merr := json.Marshal(pcs); merr == nil {
+				_ = s.st.Keep(kstr, string(raw))
+			}
+		}
+		next[key] = pairPlacesOf{peer: peer, computers: pcs}
+	}
+	s.sharedPCs.mu.Lock()
+	s.sharedPCs.of = next
+	s.sharedPCs.mu.Unlock()
 }
 
 // bindDrops: what tells the pairs ended here (dropsSoon) runs one at a time.
@@ -979,12 +1282,16 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "places":
-		// The pair's computers there came or went: read them again (pairPlaces), not waited on.
-		if !had || b.State != store.BindBound {
-			refuse(w, fault.NoSuchBind, "not bound")
+		// Peer computers changed: refresh bound pairs (pairPlaces) or unbound shares (sharedPlaces).
+		if e, found := s.gate().Endpoint(m.To); !found || e.Kind != gate.KindPanel {
+			refuse(w, fault.NoSuchLogin.At(http.StatusNotFound), "no such person here")
 			return
 		}
-		s.pairPlacesSoon()
+		if s.boundAt(here, peer) {
+			s.pairPlacesSoon()
+		} else {
+			s.noteSharedPlace(here, peer)
+		}
 		reply(w, http.StatusOK, struct{}{})
 		return
 	case "looks":

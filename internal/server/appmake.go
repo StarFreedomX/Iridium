@@ -436,6 +436,7 @@ func (s *Server) tellLogins(id, only string) {
 	// A computer renamed: its folder groups say its name (api.Workspace.ComputerName).
 	if ok && s.isComputer(info) {
 		s.m.PublishGuilds()
+		s.placesChanged(id)
 	}
 	if !ok || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) || s.sat == nil {
 		return

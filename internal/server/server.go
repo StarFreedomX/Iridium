@@ -65,6 +65,7 @@ type Server struct {
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
+	sharedPCs      sharedPlaces // shared peer computers for unbound logins (binds.go)
 	linkCbMu       sync.Mutex
 	linkCallbacks  map[string]linkCallback // per-terminal callback secret -> origin (term_link_command.go)
 	// personas: the agents' hosts' personas, kept a while (personas.go).
@@ -365,6 +366,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		s.initErr = err
 		return s
 	}
+	s.loadSharedPlaces()
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)
@@ -396,7 +398,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.sat.Keep(satoriKeeper{s.st})
 	// What a link's change starts resolves identities: from here on, not while loadFar restores
 	// the peers that were updating.
-	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
+	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); s.sharedPlacesSoon(); go s.pushFarHoldersAll(); go s.pushSharedPlacesAll() }
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
 	// The calls, what the agents write, their turns' ends (internal/relay).

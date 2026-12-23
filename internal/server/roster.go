@@ -420,8 +420,9 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 		refuse(w, fault.NoSuchLogin, "name one login of this node")
 		return
 	}
+	name, secret := strings.CutPrefix(t.machine, "secret:")
 	var err error
-	if name, secret := strings.CutPrefix(t.machine, "secret:"); secret {
+	if secret {
 		err = s.st.TransferSecret(name, t.Master, who)
 	} else {
 		_, err = s.gate().SetManualOwner(t.machine, strings.TrimPrefix(t.Master, s.self+"/"), strings.TrimPrefix(who, s.self+"/"))
@@ -432,6 +433,14 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 	}
 	s.logf("server: %s gave %s to %s", c.Name, t.machine, who)
 	s.accessUpdated(t.machine, "")
+	if !secret {
+		s.placesChanged(t.machine)
+		if t.Master != who {
+			// gateStore.Apply cleared SQLite access rows on owner change (store/apps.go:229),
+			// so placesChanged only notified the new owner; notify the old owner and former roster once.
+			s.notifyPlacesOf(t.Master, t.Users)
+		}
+	}
 	reply(w, 200, map[string]bool{"ok": true})
 }
 
@@ -467,4 +476,9 @@ func (s *Server) accessUpdated(machine, who string) {
 		s.asks.poke()
 	}
 	s.terminalsChanged()
+	if machine != store.Host && !strings.HasPrefix(machine, "secret:") && !strings.HasPrefix(machine, "link:") {
+		if peer, login, ok := ident.Login(who); ok && peer != s.self && s.isNodeApp(peer) {
+			s.tellPlacesAsync(peer, s.computerOwner(machine), login)
+		}
+	}
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
@@ -184,13 +185,31 @@ func computersOf(apps api.Apps) []api.CallComputer {
 		if a.Host || a.Web || a.Computer == nil && a.Type != api.TypeComputer {
 			continue
 		}
-		c := api.CallComputer{ID: a.ID, Name: cmp.Or(a.Name, a.ID), Offline: !a.Online}
+		name, ok := validPeerComputerName(a.Name, a.ID)
+		if !ok {
+			continue
+		}
+		c := api.CallComputer{ID: a.ID, Name: name, Offline: !a.Online}
 		if a.Computer != nil {
 			c.OS = a.Computer.OS
 		}
 		out = append(out, c)
 	}
 	return out
+}
+
+func validPeerComputerName(name, id string) (string, bool) {
+	raw := cmp.Or(name, id)
+	if raw == "" || strings.ContainsFunc(raw, unicode.IsControl) {
+		return "", false
+	}
+	if n, err := gate.NormalizeName(raw); err == nil {
+		return n, true
+	}
+	if name == "" && ident.ValidNode(id) {
+		return id, true
+	}
+	return "", false
 }
 
 // callerDo is route at the Iridium link ir is to, as session's agent asks it: its answer's body,

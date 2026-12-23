@@ -1211,6 +1211,12 @@ func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out an
 	if err := s.readsShared(c, app); err != nil {
 		return err
 	}
+	return s.nodeGetSent(ctx, c, app, path, out)
+}
+
+// nodeGetSent reads path of Iridium app as the login there of c without requiring readsShared;
+// callers authorize reachability themselves (for example mayReachNode for shared peer computers).
+func (s *Server) nodeGetSent(ctx context.Context, c caller, app, path string, out any) error {
 	if s.linkc == nil {
 		return errNoNode
 	}
