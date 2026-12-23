@@ -78,6 +78,9 @@ type Driver struct {
 	// told whole; streamed: words told whole from the stream alone, their frame not come (yet).
 	drafted  strings.Builder
 	streamed string
+	// replied: when the API last answered this process (0: not yet), whose rate-limit headers a
+	// partial get_usage tells.
+	replied int64
 }
 
 func New(o Options) *Driver {
@@ -218,7 +221,7 @@ func (d *Driver) reset() {
 	d.state = agent.Idle
 	d.asks, d.tasks, d.agents, d.told = nil, nil, false, nil
 	d.reply, d.sent, d.waiting, d.resulted = "", "", nil, false
-	d.model, d.session, d.context = "", "", 0
+	d.model, d.session, d.context, d.replied = "", "", 0, 0
 	d.caps = map[string]bool{}
 }
 
@@ -447,8 +450,12 @@ func (d *Driver) Context(ctx context.Context) (*api.Context, error) {
 }
 
 // Quota asks get_usage (experimental; costs no quota): the quota windows and the session's use so
-// far. A CLI without it reads as an empty answer.
+// far. A CLI without it reads as an empty answer. A partial answer's windows are as of the
+// process's last reply, or, before its first, a snapshot's of an unknown age.
 func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
+	d.mu.Lock()
+	at := cmp.Or(d.replied, agent.AgeUnknown)
+	d.mu.Unlock()
 	r, err := d.request(ctx, "get_usage", map[string]any{"skip_behaviors": true}, true)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "Unsupported control request subtype") {
@@ -456,7 +463,13 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 		}
 		return nil, err
 	}
-	return parseUsage(r.raw())
+	u, err := parseUsage(r.raw())
+	if err == nil && u.Partial {
+		for i := range u.Windows {
+			u.Windows[i].At = at
+		}
+	}
+	return u, err
 }
 
 // ---- control requests ----
@@ -900,9 +913,6 @@ func (d *Driver) StopTask(ctx context.Context, id string) error {
 }
 
 func (d *Driver) assistant(f *frame) {
-	if f.ParentToolUseID != nil {
-		return
-	}
 	var m struct {
 		Model   string `json:"model"`
 		Usage   *usage `json:"usage"`
@@ -915,6 +925,13 @@ func (d *Driver) assistant(f *frame) {
 		} `json:"content"`
 	}
 	if json.Unmarshal(f.Message, &m) != nil {
+		return
+	}
+	// The API's reply, a subagent's too; not the CLI's own words.
+	if at, err := time.Parse(time.RFC3339Nano, f.Timestamp); err == nil && m.Model != "<synthetic>" {
+		d.replied = max(d.replied, at.UnixMilli())
+	}
+	if f.ParentToolUseID != nil {
 		return
 	}
 	// The CLI's own words where a turn ended with none ("No response requested.", model
@@ -1256,6 +1273,7 @@ type frame struct {
 		PreTokens  int `json:"pre_tokens"`
 		PostTokens int `json:"post_tokens"`
 	} `json:"compact_metadata"`
+	Timestamp    string   `json:"timestamp"`
 	Model        string   `json:"model"`
 	SessionID    string   `json:"session_id"`
 	Capabilities []string `json:"capabilities"`

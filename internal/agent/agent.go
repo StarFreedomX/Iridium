@@ -406,7 +406,8 @@ type Usage struct {
 	Credits       *api.QuotaCredits     `json:"credits,omitempty"`
 	// Partial: Windows may be fewer than the account has (Claude: get_usage answered from its
 	// last reply's rate-limit headers or a snapshot, without its list of limits); one missing is
-	// kept as last read (MergeQuota). Else one missing is not there.
+	// kept as last read (MergeQuota). Else one missing is not there. A window of a partial read
+	// that was not so just now says since when in its At: a time, or AgeUnknown.
 	Partial bool `json:"partial,omitempty"`
 	// Plan: the plan as the read says it (Claude: subscription_type); "" not said.
 	Plan string `json:"plan,omitempty"`

@@ -468,11 +468,11 @@ type QuotaWindow struct {
 	ResetsAt int64   `json:"resetsAt,omitempty"`
 	// OtherTokens: tokens in this window outside the requesting node's share of the usage.
 	OtherTokens int64 `json:"otherTokens,omitempty"`
-	// At: when this window was read (ms).
+	// At: when this window was so (ms): as it was read, or Claude's reply that told it; 0 not known.
 	At int64 `json:"at,omitempty"`
 	// Cached: not as the last read says it, which lacked it (Claude's reads now and then carry
-	// only some of the windows) or had an older value of the same span: it is as read at At, kept
-	// (agent.MergeQuota). Its reset time passed, Percent is 0.
+	// only some of the windows) or had an older value: it is as of At, kept (agent.MergeQuota).
+	// Its reset time passed, Percent is 0.
 	Cached bool `json:"cached,omitempty"`
 }
 
