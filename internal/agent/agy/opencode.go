@@ -7,11 +7,46 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
+	"github.com/kumoSleeping/iridium/internal/markdown"
 )
+
+// reportEnd is a reply's last line that ends in its status tag. Not a wait: its buttons may come
+// after it.
+var reportEnd = regexp.MustCompile("^(.*?)(`*)<iridium:(?:done|working)\\s*/>(`*)$")
+
+// finishBackgroundReport ends the turn OpenCode began by itself (a background task of its woke it)
+// at its reply's status tag: no request is open whose answer would end it, and ACP says nothing at
+// its end. A tag counts where satori.ExtractStatus has it: outside code, or alone in backticks on
+// the last line.
+func (d *Driver) finishBackgroundReport() {
+	if !d.openCode || d.state != agent.Running || d.loading || d.starting ||
+		len(d.outstanding) != 0 || len(d.tools) != 0 || len(d.asks) != 0 {
+		return
+	}
+	text := strings.TrimRight(d.text.String(), " \t\r\n")
+	at := strings.LastIndexByte(text, '\n') + 1
+	m := reportEnd.FindStringSubmatch(text[at:])
+	switch {
+	case m == nil:
+		return
+	case m[2] == "" && m[3] == "":
+		at += len(m[1])
+	case m[2] != m[3] || strings.TrimSpace(m[1]) != "":
+		return
+	}
+	if markdown.InCode(text[:at]) {
+		return
+	}
+	d.sealLocked()
+	d.tellRunLocked(d.run, false)
+	d.settled()
+}
 
 func supportsSteering(raw json.RawMessage) bool {
 	var init struct {

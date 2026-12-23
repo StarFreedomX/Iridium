@@ -1651,11 +1651,16 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 		if c.Type != "text" || c.Text == "" {
 			return
 		}
+		// What is left after a report's status tag (finishBackgroundReport) begins no turn.
+		if d.openCode && d.state == agent.Idle && !d.loading && strings.TrimSpace(c.Text) == "" {
+			return
+		}
 		d.started()
 		d.text.WriteString(c.Text)
 		if live {
 			d.EmitLocked(agent.TextDelta{Text: c.Text})
 		}
+		d.finishBackgroundReport()
 	case "agent_thought_chunk":
 		if d.text.Len() > 0 {
 			d.sealLocked()

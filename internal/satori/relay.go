@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/markdown"
 )
 
 // A channel's message as an agent of it was given it, in that agent's own record (docs/channels.md
@@ -240,7 +241,7 @@ func outsideCode(text string, f func(string) string) string {
 	for i < n {
 		if atLineStart {
 			if fenceLen == 0 {
-				if ch, rLen, indent, lineEnd, ok := parseFenceOpen(text, i, false); ok {
+				if ch, rLen, indent, lineEnd, ok := markdown.FenceOpen(text, i, false); ok {
 					flushPlain(i)
 					fenceChar, fenceLen, fenceIndent = ch, rLen, indent
 					b.WriteString(text[i:lineEnd])
@@ -249,7 +250,7 @@ func outsideCode(text string, f func(string) string) string {
 					atLineStart = true
 					continue
 				}
-			} else if lineEnd, ok := parseFenceClose(text, i, fenceChar, fenceLen, fenceIndent); ok {
+			} else if lineEnd, ok := markdown.FenceClose(text, i, fenceChar, fenceLen, fenceIndent); ok {
 				fenceChar, fenceLen, fenceIndent = 0, 0, 0
 				b.WriteString(text[i:lineEnd])
 				i = lineEnd
@@ -276,7 +277,7 @@ func outsideCode(text string, f func(string) string) string {
 			for k < n && text[k] == '`' {
 				k++
 			}
-			if end := findClosingBackticks(text, k, k-i); end >= 0 {
+			if end := markdown.SpanEnd(text, k, k-i); end >= 0 {
 				flushPlain(i)
 				b.WriteString(text[i:end])
 				i = end

@@ -3,6 +3,8 @@ package satori
 import (
 	"regexp"
 	"strings"
+
+	"github.com/kumoSleeping/iridium/internal/markdown"
 )
 
 // MaxReplyButtons is the maximum number of quick-action <button> tags extracted from one reply.
@@ -74,14 +76,14 @@ func ExtractStatus(text string) (string, TurnStatus) {
 		// Track fenced code blocks at line starts (``` or ~~~).
 		if atLineStart {
 			if fenceLen == 0 {
-				if ch, rLen, indent, lineEnd, ok := parseFenceOpen(text, i, false); ok {
+				if ch, rLen, indent, lineEnd, ok := markdown.FenceOpen(text, i, false); ok {
 					fenceChar, fenceLen, fenceIndent = ch, rLen, indent
 					out.WriteString(text[i:lineEnd])
 					i = lineEnd
 					atLineStart = true
 					continue
 				}
-			} else if lineEnd, ok := parseFenceClose(text, i, fenceChar, fenceLen, fenceIndent); ok {
+			} else if lineEnd, ok := markdown.FenceClose(text, i, fenceChar, fenceLen, fenceIndent); ok {
 				fenceChar, fenceLen, fenceIndent = 0, 0, 0
 				out.WriteString(text[i:lineEnd])
 				i = lineEnd
@@ -110,7 +112,7 @@ func ExtractStatus(text string) (string, TurnStatus) {
 			for k < n && text[k] == '`' {
 				k++
 			}
-			if end := findClosingBackticks(text, k, k-i); end >= 0 {
+			if end := markdown.SpanEnd(text, k, k-i); end >= 0 {
 				if inner := strings.TrimSpace(text[k : end-(k-i)]); onlySpacesSinceNewline(out.String()) &&
 					strings.TrimSpace(text[end:]) == "" && isStatusTag(inner) {
 					text = text[:i] + inner
@@ -201,144 +203,9 @@ func isStatusTag(s string) bool {
 	return ok && end == len(s)
 }
 
-// parseFenceOpen checks whether line start i in s opens a Markdown fenced code block (``` or ~~~).
-// Top-level fences have 0..3 leading spaces; list-indented fences (>3 leading spaces) are accepted
-// when closed by a matching fence (or still open at EOF while streaming). Per CommonMark §4.5, a
-// backtick fence's info string cannot contain backticks.
-func parseFenceOpen(s string, i int, streaming bool) (ch byte, fenceLen, indent, lineEnd int, ok bool) {
-	n := len(s)
-	j := i
-	for j < n && s[j] == ' ' {
-		j++
-	}
-	indent = j - i
-	if j >= n || (s[j] != '`' && s[j] != '~') {
-		return 0, 0, 0, 0, false
-	}
-	ch = s[j]
-	k := j
-	for k < n && s[k] == ch {
-		k++
-	}
-	runLen := k - j
-	if runLen < 3 {
-		return 0, 0, 0, 0, false
-	}
-	nl := strings.IndexByte(s[k:], '\n')
-	info := s[k:]
-	lineEnd = n
-	if nl >= 0 {
-		info = s[k : k+nl]
-		lineEnd = k + nl + 1
-	}
-	if ch == '`' && strings.IndexByte(info, '`') >= 0 {
-		return 0, 0, 0, 0, false
-	}
-	if indent > 3 && !hasIndentedFenceClose(s, lineEnd, ch, runLen, indent, streaming) {
-		return 0, 0, 0, 0, false
-	}
-	return ch, runLen, indent, lineEnd, true
-}
-
-func hasIndentedFenceClose(s string, from int, fenceChar byte, fenceLen, openIndent int, streaming bool) bool {
-	n := len(s)
-	for i := from; i < n; {
-		if _, ok := parseFenceClose(s, i, fenceChar, fenceLen, openIndent); ok {
-			return true
-		}
-		nl := strings.IndexByte(s[i:], '\n')
-		line := s[i:]
-		next := n
-		if nl >= 0 {
-			line = s[i : i+nl]
-			next = i + nl + 1
-		}
-		if streaming && strings.TrimSpace(line) != "" {
-			sp := 0
-			for sp < len(line) && line[sp] == ' ' {
-				sp++
-			}
-			if sp < 4 {
-				return false
-			}
-		}
-		i = next
-	}
-	return streaming
-}
-
-func parseFenceClose(s string, i int, fenceChar byte, fenceLen, openIndent int) (lineEnd int, ok bool) {
-	n := len(s)
-	maxIndent := max(3, openIndent)
-	j := i
-	for j < n && j-i < maxIndent && s[j] == ' ' {
-		j++
-	}
-	if j >= n || s[j] != fenceChar {
-		return 0, false
-	}
-	k := j
-	for k < n && s[k] == fenceChar {
-		k++
-	}
-	if k-j < fenceLen {
-		return 0, false
-	}
-	nl := strings.IndexByte(s[k:], '\n')
-	tail := s[k:]
-	lineEnd = n
-	if nl >= 0 {
-		tail = s[k : k+nl]
-		lineEnd = k + nl + 1
-	}
-	if strings.TrimSpace(tail) != "" {
-		return 0, false
-	}
-	return lineEnd, true
-}
-
-// findClosingBackticks scans forward from index from within the current paragraph (stopping at a
-// blank line or fenced code block opening line) for the next maximal backtick run of exact length
-// runLen, returning the index immediately after that closing run, or -1 if none exists.
-func findClosingBackticks(s string, from, runLen int) int {
-	n := len(s)
-	for p := from; p < n; {
-		switch s[p] {
-		case '\n':
-			lineStart := p + 1
-			if isBlankLine(s, lineStart) {
-				return -1
-			}
-			if _, _, _, _, ok := parseFenceOpen(s, lineStart, false); ok {
-				return -1
-			}
-			p = lineStart
-		case '`':
-			q := p
-			for q < n && s[q] == '`' {
-				q++
-			}
-			if q-p == runLen {
-				return q
-			}
-			p = q
-		default:
-			p++
-		}
-	}
-	return -1
-}
-
-func isBlankLine(s string, i int) bool {
-	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r') {
-		i++
-	}
-	return i < len(s) && s[i] == '\n'
-}
-
 func hasBlankLine(s string) bool {
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' && isBlankLine(s, i+1) {
+		if s[i] == '\n' && markdown.BlankLine(s, i+1) {
 			return true
 		}
 	}
@@ -508,7 +375,7 @@ func findButtonClose(s string, from int) (bodyEnd, closeEnd int, ok bool) {
 	n := len(s)
 	for p := from; p < n; p++ {
 		if s[p] == '\n' {
-			if isBlankLine(s, p+1) || lineStartsWithButtonTag(s, p+1) {
+			if markdown.BlankLine(s, p+1) || lineStartsWithButtonTag(s, p+1) {
 				return 0, 0, false
 			}
 			continue
@@ -687,68 +554,20 @@ func StripPendingStatusTail(text string) string {
 	return clean
 }
 
-// findPendingStatusTail scans s outside fenced code blocks and CommonMark inline code spans for the
-// start of an unclosed trailing status or button tag.
+// findPendingStatusTail is where in s, outside code, an unclosed trailing status or button tag
+// starts; -1 none.
 func findPendingStatusTail(s string) int {
+	at := -1
 	if !strings.Contains(s, "<") {
-		return -1
+		return at
 	}
-	n := len(s)
-	atLineStart := true
-	var fenceChar byte
-	fenceLen := 0
-	fenceIndent := 0
-	for i := 0; i < n; {
-		if atLineStart {
-			if fenceLen == 0 {
-				if ch, rLen, indent, lineEnd, ok := parseFenceOpen(s, i, true); ok {
-					fenceChar, fenceLen, fenceIndent = ch, rLen, indent
-					i = lineEnd
-					atLineStart = true
-					continue
-				}
-			} else if lineEnd, ok := parseFenceClose(s, i, fenceChar, fenceLen, fenceIndent); ok {
-				fenceChar, fenceLen, fenceIndent = 0, 0, 0
-				i = lineEnd
-				atLineStart = true
-				continue
-			}
-		}
-		if fenceLen > 0 {
-			nl := strings.IndexByte(s[i:], '\n')
-			if nl < 0 {
-				return -1
-			}
-			i += nl + 1
-			atLineStart = true
-			continue
-		}
-		if s[i] == '`' {
-			k := i
-			for k < n && s[k] == '`' {
-				k++
-			}
-			if end := findClosingBackticks(s, k, k-i); end >= 0 {
-				i = end
-				atLineStart = false
-				continue
-			}
-			// On the final streaming line, an unmatched backtick run (other than a trailing
-			// escaped \` closing a code span) means inline code is currently open to EOF.
-			if strings.IndexByte(s[k:], '\n') < 0 && !(i > 0 && s[i-1] == '\\' && k-i >= 2) {
-				return -1
-			}
-			i = k
-			atLineStart = false
-			continue
-		}
+	markdown.OutsideCode(s, func(i int) bool {
 		if s[i] == '<' && isPendingStatusTail(s[i:]) {
-			return i
+			at = i
 		}
-		atLineStart = s[i] == '\n'
-		i++
-	}
-	return -1
+		return at < 0
+	})
+	return at
 }
 
 func isPendingStatusTail(tail string) bool {

@@ -13,6 +13,61 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 )
 
+func TestOpenCodeBackgroundReport(t *testing.T) {
+	r, _ := startOpenCode(t, agent.SpawnOptions{})
+	r.answer(r.next("session/new"), `{"sessionId":"bg"}`)
+	r.opened()
+	chunk := func(text string) {
+		encoded, _ := json.Marshal(text)
+		r.feed(upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":` + string(encoded) + `}}`))
+	}
+	send(t, r.d, "first", "start")
+	p := r.next("session/prompt")
+	chunk("waiting\n<iridium:working/>")
+	if len(find[agent.TurnEnd](r.take())) != 0 {
+		t.Fatal("closed before ACP response")
+	}
+	r.answer(p, `{"stopReason":"end_turn"}`)
+	r.take()
+	for _, part := range []string{
+		"example\n~~~\n<iridium:done/>",             // in a fence
+		"\n~~~\n- so\n    ```\n    <iridium:done/>", // in a list's
+		"\n    ```\nit ends in `<iridium:done/>",    // a span still open
+		"`", "\nreport\n<irid",
+	} {
+		if chunk(part); len(find[agent.TurnEnd](r.take())) != 0 {
+			t.Fatalf("closed at %q", part)
+		}
+	}
+	chunk("ium:done/>")
+	chunk("\n")
+	ev := r.take()
+	if ends := find[agent.TurnEnd](ev); len(ends) != 1 || !strings.HasSuffix(ends[0].Reply, "report\n<iridium:done/>") || len(find[agent.MessageDone](ev)) != 1 || r.d.State() != agent.Idle {
+		t.Fatalf("report not delivered exactly once: %+v", ev)
+	}
+	for _, text := range []string{"more work\n<iridium:working/>\r\n", "more. <iridium:working/>", "more\n`<iridium:done/>`"} {
+		if chunk(text); len(find[agent.TurnEnd](r.take())) != 1 {
+			t.Fatalf("%q did not get its own turn", text)
+		}
+	}
+	send(t, r.d, "second", "next")
+	r.answer(r.next("session/prompt"), `{"stopReason":"end_turn"}`)
+	if len(find[agent.TurnEnd](r.take())) != 1 {
+		t.Fatal("next request did not finish")
+	}
+}
+
+func TestOpenCodeBackgroundToolStillRunning(t *testing.T) {
+	r, _ := startOpenCode(t, agent.SpawnOptions{})
+	r.answer(r.next("session/new"), `{"sessionId":"bg"}`)
+	r.opened()
+	r.feed(upd(`{"sessionUpdate":"tool_call","toolCallId":"busy","title":"shell","status":"in_progress"}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"waiting\n<iridium:working/>"}}`))
+	if r.d.State() != agent.Running || len(find[agent.TurnEnd](r.take())) != 0 {
+		t.Fatal("active tool interrupted")
+	}
+}
+
 func TestOpenCodeSteering(t *testing.T) {
 	r := newRig(t)
 	r.d = New(Options{OpenCode: true, Emit: r.emit, Logf: t.Logf})
