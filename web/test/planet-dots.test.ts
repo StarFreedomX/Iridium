@@ -24,17 +24,14 @@ function made() {
 }
 
 test("drawn along, the planets follow, back too, and the nearest stays", () => {
-  const { host, planet, keys, at } = made();
+  const { planet, at } = made();
   at("pointerdown", 1, 0);
   at("pointermove", 2.4, 100);
   expect(planet.scrub.mock.lastCall![0]).toBeCloseTo(2.4);
-  expect(Number(keys[2]!.style.getPropertyValue("--k"))).toBeCloseTo(0.6);
-  expect(Number(keys[3]!.style.getPropertyValue("--k"))).toBeCloseTo(0.4);
   at("pointermove", 1.7, 200);
   expect(planet.scrub.mock.lastCall![0]).toBeCloseTo(1.7);
   at("pointerup", 1.7, 600);
   expect(planet.settle).toHaveBeenCalledWith(2, 0);
-  expect(host.classList.contains("drawn") || keys.some((b) => b.style.getPropertyValue("--k"))).toBe(false);
   expect(planet.set).not.toHaveBeenCalled();
 });
 

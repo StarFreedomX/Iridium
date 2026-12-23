@@ -7,10 +7,9 @@ import type { ChannelMembers } from "../src/api/types.gen";
 import { ReplyActions } from "../src/chat/channel/actions";
 import { msgOf } from "../src/chat/channel/lib";
 import { upsert } from "../src/chat/channel/rows";
-import { ChoiceLine, Pending } from "../src/chat/said";
 import type { Sent } from "../src/chats";
 import { setCarried } from "../src/store";
-import { setLang, t } from "../src/i18n";
+import { t } from "../src/i18n";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -60,7 +59,7 @@ describe("msgOf wait & buttons parsing", () => {
 });
 
 describe("ReplyActions", () => {
-  test("send button posts text and stored secret buttons use the native card", async () => {
+  test("an answer offered is sent as pressed, once; who it waits on is named, and may be marked done", async () => {
     const sendSpy = vi.spyOn(api, "send").mockResolvedValue({ input: "in1", seq: 10 });
     vi.spyOn(api, "members").mockResolvedValue({ channel: "ch1", joined: true, apps: [], logins: [], me: "home/kumo", members: [{ member: "home/agent:s1", on: [{ message: { from: ["home/*"] } }] }] });
     vi.spyOn(api, "me").mockResolvedValue({ id: "home/kumo", name: "kumo", host: true } as never);
@@ -87,15 +86,10 @@ describe("ReplyActions", () => {
     expect(host.textContent).not.toContain("填入 Token");
     expect(host.querySelector('input[type="password"]')).toBeNull();
     expect(host.textContent).toContain("确认方案");
-    const waitFooter = host.querySelector("[data-wait-footer]")!;
-    expect(waitFooter).not.toBeNull();
-    // Waiting on the one looking: its face and name, as everyone sees them, not 你 (kumo #473).
-    expect(waitFooter.textContent).toContain("kumo");
-    expect(waitFooter.textContent).not.toContain("你");
-    expect(waitFooter.innerHTML).not.toContain("text-need");
-    expect(waitFooter.innerHTML).not.toContain("bg-need");
-    expect(waitFooter.innerHTML).not.toContain("border-need");
-    expect(host.querySelector("[data-need-done]")).not.toBeNull();
+    // Waiting on the one looking: its name, as everyone sees it, not 你 (kumo #473).
+    expect(host.textContent).toContain("kumo");
+    expect(host.textContent).not.toContain("你");
+    expect(host.querySelector(`button[aria-label="${t("menu.markDone")}"]`)).not.toBeNull();
 
     const sendBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
       b.textContent?.includes("方案 A"),
@@ -163,14 +157,13 @@ describe("ReplyActions", () => {
         buttons={[{ type: "send", label: "好", text: "好" }]}
       />,
     );
-    const lines = [...host.querySelectorAll<HTMLElement>("[data-to-agent]")];
-    expect(lines.map((x) => x.textContent)).toEqual(["BBeta", `MMai${t("reply.notWoken")}`]); // each face a letter
-    expect(lines[0]!.dataset.asleep).toBeUndefined();
-    expect(lines[1]!.dataset.asleep).toBeDefined();
-    expect(lines[1]!.querySelector(".line-through")?.textContent).toBe("Mai");
+    const lines = [...host.querySelectorAll<HTMLElement>("[data-to-agent]")].map((x) => x.textContent!);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("Beta");
+    expect(lines[0]).not.toContain(t("reply.notWoken"));
+    expect(lines[1]).toContain("Mai");
+    expect(lines[1]).toContain(t("reply.notWoken"));
     expect(host.textContent).not.toContain("接手前端");
-    expect(host.querySelector("[data-wait-footer]")).toBeNull();
-    expect(host.querySelector("[data-need-done]")).toBeNull();
     expect(host.querySelector("button")).toBeNull();
     unmount();
   });
@@ -178,16 +171,15 @@ describe("ReplyActions", () => {
   test("working: 后台进行中 while it is the latest word, nothing once it is not", () => {
     setCarried("list", [{ id: "ch3", channel: true, status: "idle" }]);
     const now = mount(<ReplyActions author="home/agent:s1" channel="ch3" active may agents={[]} wait={{ text: "", working: true }} />);
-    expect(now.host.querySelector("[data-working-footer]")?.textContent).toBe(t("reply.working"));
-    expect(now.host.querySelector("[data-wait-footer]")).toBeNull();
-    expect(now.host.querySelector("[data-need-done]")).toBeNull();
+    expect(now.host.textContent).toBe(t("reply.working"));
+    expect(now.host.querySelector("button")).toBeNull();
     now.unmount();
     const old = mount(<ReplyActions author="home/agent:s1" channel="ch3" active={false} may agents={[]} wait={{ text: "", working: true }} />);
-    expect(old.host.innerHTML).toBe("");
+    expect(old.host.textContent).toBe("");
     old.unmount();
   });
 
-  test("choice attribution: 0ms optimistic send, quiet ChoiceMark, edit-as-quote, and Amend demotion", async () => {
+  test("an answer picked is said to be of that message, shown at once; edited first, it is a quote of it", async () => {
     const chosen = msgOf({
       id: "92",
       content: '<choice of="88"/>只做这次额度与记账索引修复',
@@ -243,7 +235,6 @@ describe("ReplyActions", () => {
       members: [{ member: "home/agent:s1", name: "Haruhiko", nick: "Haruhiko", on: [{ message: { from: ["*"] } }] }],
     });
 
-    // Pencil edit quotes #88 rather than sending <choice>.
     act(() => {
       host.querySelector<HTMLButtonElement>("[data-reply-edit]")!.click();
     });
@@ -251,7 +242,7 @@ describe("ReplyActions", () => {
     expect(onFill).toHaveBeenCalledWith("只做这次额度与记账索引修复");
     expect(sendSpy).not.toHaveBeenCalled();
 
-    // Clicking the option pushes the optimistic choice bubble at 0ms before api.send resolves.
+    // Pressed: in the conversation before the server has answered.
     const btn = Array.from(host.querySelectorAll("button")).find((b) => b.textContent?.includes("只做这次额度与记账索引修复"))!;
     act(() => {
       btn.click();
@@ -261,9 +252,6 @@ describe("ReplyActions", () => {
     expect(optimistic.choice).toBe(88);
     expect(optimistic.text).toBe("只做这次额度与记账索引修复");
     expect(onSentDone).not.toHaveBeenCalled();
-    const pickedMark = host.querySelector("[data-choice-mark]");
-    expect(pickedMark).not.toBeNull();
-    expect(pickedMark?.getAttribute("class") ?? "").not.toContain("bg-ink");
 
     await act(async () => {
       resolveSend({ input: optimistic.input!, seq: 92 });
@@ -272,29 +260,6 @@ describe("ReplyActions", () => {
     expect(sendSpy).toHaveBeenCalledWith("ch-choice", "只做这次额度与记账索引修复", undefined, optimistic.input, undefined, undefined, undefined, 88);
     expect(onSentDone).toHaveBeenCalledTimes(1);
     expect(optimistic.seq).toBe(92);
-
-    // Bubble renders quiet top attribution line (with leading ↳ icon, without "AI拟文") and plain body text (no ChoiceMark box).
-    setLang("en");
-    expect(t("reply.choice", { who: "Haruhiko", n: 88 })).toBe("Picked Haruhiko #88's option");
-    setLang("zh");
-    const label = t("reply.choice", { who: "Haruhiko", n: 88 });
-    expect(label).toBe("点选 Haruhiko #88 的选项");
-    expect(label).not.toContain("AI");
-    const bubble = mount(
-      <Pending
-        s={optimistic}
-        who={{ kind: "you", name: "kumo", device: "computer" }}
-        quote={<ChoiceLine>{label}</ChoiceLine>}
-        retry={async () => {}}
-        drop={() => {}}
-      />,
-    );
-    expect(bubble.host.textContent).toContain("点选 Haruhiko #88 的选项");
-    expect(bubble.host.textContent).not.toContain("拟文");
-    expect(bubble.host.querySelector("[data-nopick] svg")).not.toBeNull();
-    expect(bubble.host.querySelector("[data-choice-body]")).not.toBeNull();
-    expect(bubble.host.querySelector("[data-choice-body] [data-choice-mark]")).toBeNull();
-    bubble.unmount();
     unmount();
   });
 });

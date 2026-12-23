@@ -1,8 +1,4 @@
-// Window close rule (docs/前端设计规范.md "不放 ×"): on a computer, the centered windows
-// (file-window.tsx: the usage, the settings, a file's preview, a forward, a record, a terminal)
-// have no × close key and shut by a press beside them or Esc; in the phone's layout (PHONE),
-// large windows render an explicit top-right × close key while subpages step back with their own
-// top-left ‹ back key, and anchored popovers / picture viewers keep zero × keys.
+// What a request answered in the settings gives once, an invite's link: shown till its page is left.
 import { Dialog } from "@base-ui/react/dialog";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -73,7 +69,7 @@ const HAD: [unknown[], unknown][] = [
   [["joincode"], { code: "ABCD", expiresAt: Date.now() + 600_000 }],
 ];
 
-describe("设置 in the phone's layout (floating side rail + floating center card)", () => {
+describe("设置 in the phone's layout", () => {
   beforeEach(() => (layout(true), had()));
 
   const row = (name: string) => document.querySelector<HTMLElement>(`[aria-label="${name}"]`);
@@ -94,11 +90,11 @@ describe("设置 in the phone's layout (floating side rail + floating center car
     await flush();
     expect(popup()!.textContent ?? "").toContain("https://ir.example/_ir/join/abc");
     expect(popup()!.querySelector(`[aria-label="${t("msg.copy")}"]`)).not.toBeNull();
-    // Stepping back to the Settings overview list and switching away clears the one-shot secret and hides 请求.
-    await press(document.querySelector<HTMLElement>(`.page-head button[aria-label="${t("nav.back")}"]`));
+    // Its page left: the link gone, 请求 with it.
+    await press(document.querySelector<HTMLElement>(`[role="dialog"] button[aria-label="${t("nav.back")}"]`));
     await press(row(t("settings.looks")));
     expect(secretNow()).toBeNull();
-    await press(document.querySelector<HTMLElement>(`.page-head button[aria-label="${t("nav.back")}"]`));
+    await press(document.querySelector<HTMLElement>(`[role="dialog"] button[aria-label="${t("nav.back")}"]`));
     expect(row(t("manage.requests"))).toBeNull();
   });
 

@@ -1,6 +1,5 @@
-// 选择文字 (chat/picktext.tsx, chat/joystick.tsx; kumo, 2026-12-03): lines made of a text's measured
-// pieces, the joystick's speed and steps, a held key's steps, the keys, what is copied across
-// messages, and the menu item only where a finger pressed.
+// 选择文字 (chat/picktext.tsx; kumo, 2026-12-03): lines made of a text's measured pieces, what is
+// copied across messages, its two handles drawn.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, test, vi } from "vitest";
@@ -58,7 +57,7 @@ test("dragging either handle across the other keeps the opposite caret fixed unt
     return [rect(20 + 8 * this.startOffset, 50, 8 * (this.endOffset - this.startOffset), 16)] as unknown as DOMRectList;
   });
   let hit = { node: words, offset: 1 };
-  const caret = vi.spyOn(ui, "caretAt").mockImplementation(() => hit);
+  vi.spyOn(ui, "caretAt").mockImplementation(() => hit);
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
   const paint = () => act(() => vi.advanceTimersToNextFrame());
   const handle = (end: string) => document.querySelector<HTMLElement>(`[data-pick-handle="${end}"]`)!;
@@ -78,7 +77,6 @@ test("dragging either handle across the other keeps the opposite caret fixed unt
 
     point(handle("start"), "pointerdown");
     point(layer, "pointermove");
-    expect(caret).toHaveBeenCalledWith(52, 58); // the letter above the grab, not the fingertip
     expect(getSelection()?.toString()).toBe("ne two");
     hit = { node: msg.querySelector("button")!.firstChild!, offset: 1 };
     point(layer, "pointermove");

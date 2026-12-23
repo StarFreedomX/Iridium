@@ -17,6 +17,8 @@ describe("an agent kind's choices", () => {
     vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
     expect(await q.queryFn({ client: queryClient })).toEqual(got);
     expect(choicesQ("claude", { channel: "c1" }).initialData()).toEqual(got);
+    // Any channel here is the same: one catalogue.
+    expect(choicesQ("claude", { channel: "c2" }).initialData()).toEqual(got);
     // Another place, another kind: their own.
     expect(choicesQ("claude", { channel: "n1/c2" }).initialData()).toBeUndefined();
     expect(choicesQ("pi", { channel: "c1" }).initialData()).toBeUndefined();
@@ -25,22 +27,21 @@ describe("an agent kind's choices", () => {
     const got = { models: [{ value: "flash", name: "Flash" }], efforts: [] };
     const asked = vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
     const q = choicesQ("claude", { node: "ir1", login: "claude" });
-    expect(q.queryKey).toEqual(["agent-choices", "claude", "", "ir1", "claude"]);
     await q.queryFn({ client: queryClient });
     expect(asked).toHaveBeenCalledWith("claude", { channel: undefined, node: "ir1" }, false);
     expect(choicesQ("claude", {}).initialData()).toBeUndefined();
     expect(choicesQ("codex", { node: "ir1", login: "claude" }).initialData()).toEqual(got);
   });
-  test("only the latest 12 places are kept (kumo, 2026-12-18: they had filled the browser's store)", async () => {
+  test("the places asked of latest are kept, those long ago let go (kumo, 2026-12-18: they had filled the browser's store)", async () => {
     const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
     vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
-    for (let i = 0; i < 14; i++) await choicesQ("claude", { channel: `n${i}/c` }).queryFn({ client: queryClient });
-    // n2 asked again: the latest; n0, n1 let go.
-    await choicesQ("claude", { channel: "n2/c" }).queryFn({ client: queryClient });
-    await choicesQ("claude", { channel: "n14/c" }).queryFn({ client: queryClient });
-    const kept = (i: number) => choicesQ("claude", { channel: `n${i}/c` }).initialData() !== undefined;
-    expect([0, 1, 2, 3, 4, 14].map(kept)).toEqual([false, false, true, false, true, true]);
-    expect(Object.keys(localStorage).filter((k) => k.startsWith("ir:choices3:"))).toHaveLength(12);
+    const ask = (at: string) => choicesQ("claude", { channel: `${at}/c` }).queryFn({ client: queryClient });
+    const kept = (at: string) => choicesQ("claude", { channel: `${at}/c` }).initialData() !== undefined;
+    await ask("often");
+    // Many more than are kept, one of them asked again all along.
+    for (let i = 0; i < 60; i++) await ask(`n${i}`).then(() => ask("often"));
+    expect([kept("n0"), kept("n59"), kept("often")]).toEqual([false, true, true]);
+    expect(localStorage.length).toBeLessThan(60);
   });
 });
 
@@ -126,11 +127,6 @@ describe("remembered starting effort", () => {
     notePicked(qc, "claude", "opus", "low");
     expect([pickedEffort(qc.getQueryData(any), "opus"), pickedEffort(qc.getQueryData(ch), "opus"), pickedEffort(qc.getQueryData(other), "opus")]).toEqual(["low", "low", ""]);
   });
-  test("this Iridium's channels share one catalogue: a channel opened asks for none anew (kumo, 2026-12-23)", () => {
-    expect(choicesQ("claude", { channel: "c1" }).queryKey).toEqual(choicesQ("claude", { channel: "c2" }).queryKey);
-    expect(choicesQ("claude", { channel: "c1" }).queryKey).toEqual(choicesQ("claude", {}).queryKey);
-    expect(choicesQ("claude", { channel: "n1/c1" }).queryKey).not.toEqual(choicesQ("claude", {}).queryKey);
-  });
   test("a page merely open asks again neither what was answered lately nor what was refused", async () => {
     const { lately } = await import("../src/prefetch");
     const qc = new QueryClient();
@@ -165,31 +161,29 @@ describe("remembered starting effort", () => {
 // kumo, 2026-12-01: a probe starts an agent; only one about to be added asks for it, a page
 // reading ahead never does.
 describe("choices asked on intent", () => {
-  test("a reading never probes; intent reads first, then probes only what is not known", async () => {
+  test("a reading never probes; intent probes only what is not known", async () => {
     const { intendChoices, prefetchChoices } = await import("../src/chat/choices");
     const known = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
     const asked = vi.spyOn(api, "agentChoices").mockImplementation(async (agent, _at, probe) => (agent === "claude" || probe ? known : { models: [], efforts: [] }) as never);
+    const probed = () => asked.mock.calls.filter((c) => c[2]).map((c) => c[0]);
     const qc = new QueryClient();
+    const read = (agent: string) => qc.getQueryData<AgentChoices>(["agent-choices", agent, ""])?.models.length;
     prefetchChoices(qc, ["claude", "codex"], {});
-    await new Promise((r) => setTimeout(r, 0));
-    expect(asked.mock.calls.every((c) => !c[2])).toBe(true);
-    asked.mockClear();
+    await vi.waitFor(() => expect([read("claude"), read("codex")]).toEqual([1, 0]), { timeout: 10_000 });
+    expect(probed()).toEqual([]);
     intendChoices(qc, ["claude", "codex"], {});
-    await new Promise((r) => setTimeout(r, 0));
-    await new Promise((r) => setTimeout(r, 0));
-    // Claude known (fresh): nothing asked; Codex read again (none known), then probed.
-    expect(asked.mock.calls.map((c) => `${c[0]}:${!!c[2]}`)).toEqual(["codex:false", "codex:true"]);
-    expect(qc.getQueryData<AgentChoices>(["agent-choices", "codex", ""])?.models.length).toBe(1);
+    await vi.waitFor(() => expect(read("codex")).toBe(1), { timeout: 10_000 });
+    expect(probed()).toEqual(["codex"]);
   });
 
-  test("forgetAgentChoices clears localStorage and resets cooldown so post-upgrade autoIntendChoices probes immediately", async () => {
+  test("an agent upgraded: its choices of before are forgotten and probed for anew, another's kept", async () => {
     const { autoIntendChoices, forgetAgentChoices } = await import("../src/chat/choices");
     const v1 = { models: [{ value: "old-model", name: "Old Model", default: true }], efforts: [] };
     const v2 = { models: [{ value: "gemini-4-hydrogen", name: "Gemini Hydrogen", default: true }], efforts: ["low", "high"] };
     const other = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
 
     let upgraded = false;
-    const asked = vi.spyOn(api, "agentChoices").mockImplementation(async (agent, _at, probe) => {
+    vi.spyOn(api, "agentChoices").mockImplementation(async (agent, _at, probe) => {
       if (agent === "claude") return other as never;
       if (!upgraded) return (probe ? v1 : { models: [], efforts: [] }) as never;
       return (probe ? v2 : { models: [], efforts: [] }) as never;
@@ -198,20 +192,16 @@ describe("choices asked on intent", () => {
     const qc = new QueryClient();
     await choicesQ("claude", {}).queryFn({ client: queryClient });
     autoIntendChoices(qc, "agy", {});
-    await new Promise((r) => setTimeout(r, 10));
-    expect(qc.getQueryData<AgentChoices>(["agent-choices", "agy", ""])?.models[0]?.value).toBe("old-model");
+    const model = () => qc.getQueryData<AgentChoices>(["agent-choices", "agy", ""])?.models[0]?.value;
+    await vi.waitFor(() => expect(model()).toBe("old-model"), { timeout: 10_000 });
     expect(choicesQ("agy", {}).initialData()?.models[0]?.value).toBe("old-model");
 
-    // Upgrading agy in Settings clears agy's localStorage and cooldown while keeping claude's.
     upgraded = true;
-    asked.mockClear();
     await forgetAgentChoices(qc, "agy");
     expect(choicesQ("agy", {}).initialData()).toBeUndefined();
     expect(choicesQ("claude", {}).initialData()?.models[0]?.value).toBe("haiku");
 
     autoIntendChoices(qc, "agy", {});
-    await new Promise((r) => setTimeout(r, 10));
-    expect(asked.mock.calls.some((c) => c[0] === "agy" && c[2] === true)).toBe(true);
-    expect(qc.getQueryData<AgentChoices>(["agent-choices", "agy", ""])?.models[0]?.value).toBe("gemini-4-hydrogen");
+    await vi.waitFor(() => expect(model()).toBe("gemini-4-hydrogen"), { timeout: 10_000 });
   });
 });

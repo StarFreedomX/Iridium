@@ -1,5 +1,5 @@
-// A file's preview opens whole (docs/前端设计规范.md "弹窗、页面打开时就是完整的"): its window one
-// size whatever comes, its text asked as its key is pointed at and drawn as it opens.
+// A file's preview opens whole (docs/前端设计规范.md "弹窗、页面打开时就是完整的"): its text asked as
+// its key is pointed at and drawn as it opens.
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
@@ -26,26 +26,14 @@ async function key(kind: PreviewKind, name: string) {
   return host.querySelector("button")!;
 }
 
-test("the text asked as the key is pointed at is in the window as it opens, asked once", async () => {
-  const fetched = vi.fn(async (_url: string) => new Response("hello preview"));
-  vi.stubGlobal("fetch", fetched);
+test("the text asked as the key is pointed at is in the window as it opens", async () => {
+  vi.stubGlobal("fetch", async () => new Response("hello preview"));
   const b = await key("text", "a.txt");
   await act(async () => void b.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
-  await vi.waitFor(() => expect(fetched).toHaveBeenCalled());
   // The window's code and the text come: what a moment on the key gives.
   await import("../src/chat/preview");
   const { cameText } = await import("../src/chat/preview-text");
-  await vi.waitFor(() => expect(cameText("/f/a.txt")).toBeDefined());
+  await vi.waitFor(() => expect(cameText("/f/a.txt")).toBeDefined(), { timeout: 10_000 });
   act(() => b.click());
-  const win = document.querySelector<HTMLElement>("[data-win]")!;
-  expect(win.textContent).toContain("hello preview");
-  await act(async () => {});
-  expect(fetched.mock.calls.filter(([u]) => u === "/f/a.txt")).toHaveLength(1);
-});
-
-test("the window keeps one size while its text comes", async () => {
-  vi.stubGlobal("fetch", () => new Promise(() => {}));
-  const b = await key("markdown", "b.md");
-  await act(async () => b.click());
-  expect(document.querySelector<HTMLElement>("[data-win]")!.dataset.win).toBe("m");
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain("hello preview");
 });

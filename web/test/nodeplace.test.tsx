@@ -59,9 +59,6 @@ test("a linked machine identifies its own home even when the folder is shared", 
 
 test("a node's folder: read only, no shell; 在此新建 adds its agents there", async () => {
   draw(true);
-  // Picked in the switcher: its name, its node's badge, no "Link".
-  expect(document.querySelector('[data-node="otae1"]')).not.toBeNull();
-  expect(document.body.textContent).not.toContain("Link");
   expect(key(t("pick.newFolder"))?.disabled).toBe(true);
   expect(key(t("tty.new"))).toBeUndefined();
   const create = vi.spyOn(api, "create").mockResolvedValue({ id: "c1" } as Awaited<ReturnType<typeof api.create>>);

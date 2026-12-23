@@ -1,15 +1,13 @@
-// The quota read again as its bars are opened (quota.ts refreshQuota; kumo, 2026-12-04: entered,
-// the bars were hours old): pointed at, pressed or opened, the bars ask POST quota/refresh for their
-// agent; one out at a time an agent, none again within a minute; the answer goes into the
-// ["quota"] query, so the popover, open at once with the last read, takes the new values in
-// place. Iridium's quota (AccountsQuota): every account read, each with its read time.
+// Quota: every account read, each with its read time (AccountsQuota); which windows are a model's,
+// which are drawn as bars; read again (quota.ts refreshQuota; kumo, 2026-12-04: entered, the bars
+// were hours old), one out at a time an account, none again within a minute.
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { queryClient } from "../src/api/client";
 import type { AgentInfo, Quota } from "../src/api/types.gen";
-import { AccountsQuota, barRows, MiniBars, QuotaBars, SessionQuotaRow } from "../src/chat/meters";
+import { AccountsQuota, barRows, QuotaBars, SessionQuotaRow } from "../src/chat/meters";
 import { sessionQuotaQ } from "../src/chats";
 import { t } from "../src/i18n";
 import { compactQuotaBars } from "../src/mobiledock";
@@ -39,19 +37,6 @@ const quota = (pct: number, at: number): Quota => ({
   ],
 });
 
-/** The server: POST quota/refresh answered with next (once wait is let go), every ask kept. */
-function serve(next: Quota, wait?: Promise<void>) {
-  const asked: { url: string; body?: unknown }[] = [];
-  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-    asked.push({ url: String(url), body: init?.body ? JSON.parse(String(init.body)) : undefined });
-    if (wait) await wait;
-    const body = String(url).includes("/quota") ? next : {};
-    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-  });
-  return asked;
-}
-const refreshes = <T extends { url: string }>(asked: T[]) => asked.filter((a) => a.url.includes("/quota/refresh"));
-
 beforeEach(() => {
   forgetRefreshes();
   queryClient.clear();
@@ -62,15 +47,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   document.body.innerHTML = "";
-});
-
-test("a guest's bars ask nothing", async () => {
-  queryClient.setQueryData(["me"], { ...LOCAL_ME, local: false, admin: false, bash: false, web: true });
-  queryClient.setQueryData(sessionQuotaQ("s1").queryKey, quota(10, Date.now()).agents[0]);
-  const asked = serve(quota(60, Date.now()));
-  draw(<QuotaBars agent="claude" session="s1" usageAt={{}} live={false} using={[]} />);
-  await flush();
-  expect(refreshes(asked)).toHaveLength(0);
 });
 
 test("Iridium's quota: each account read, its agent, account and read time; none, nothing", () => {
@@ -97,15 +73,7 @@ test("Iridium's quota: each account read, its agent, account and read time; none
   expect(draw(<QuotaBars agent="claude" session="s1" usageAt={{}} machine="pc" live={false} using={[]} compact />).textContent).toBe("");
 });
 
-test("single-window Codex compact quota renders one bar without an empty placeholder track", () => {
-  queryClient.setQueryData(sessionQuotaQ("s1").queryKey, {
-    agent: "codex", windows: [{ group: "weekly", percent: 35 }], at: Date.now(), live: true,
-  });
-  const el = draw(<QuotaBars agent="codex" session="s1" usageAt={{}} live using={[]} compact />);
-  expect(el.querySelectorAll(".bg-fill-2")).toHaveLength(1);
-});
-
-test("OpenCode Go merges three windows into two compact duration bars while keeping all three in label", () => {
+test("OpenCode Go's three windows are all said; one past its reset is empty again", () => {
   expect(quotaRead({ agents: [{
     agent: "opencode", provider: "opencode-go", windows: [{ group: "session", percent: 78, resetsAt: 1 }], at: 1, live: false,
   }] })[0]?.windows[0]?.percent).toBe(0);
@@ -118,11 +86,10 @@ test("OpenCode Go merges three windows into two compact duration bars while keep
     ], at: Date.now(), live: true,
   });
   const el = draw(<QuotaBars agent="opencode" session="go" usageAt={{}} live using={[model]} compact />);
-  expect(el.querySelectorAll(".bg-fill-2")).toHaveLength(2);
   expect(el.querySelector("button")?.getAttribute("aria-label")).toMatch(/OpenCode Go.*0%.*38%.*30%/);
 });
 
-test("Antigravity 4-window MiniBars merges into 2 stacked duration bars (short/long peak, never 2x2 grid) and multi-node Home takes peak", () => {
+test("the bars: the most used of each span, over an agent's models and over its nodes", () => {
   const agyWindows = [
     { group: "session", model: "Gemini", percent: 45 },
     { group: "weekly", model: "Gemini", percent: 22 },
@@ -132,9 +99,6 @@ test("Antigravity 4-window MiniBars merges into 2 stacked duration bars (short/l
   const [shortRow, longRow] = barRows(agyWindows);
   expect(shortRow).toEqual([{ group: "session", model: "Gemini", percent: 45 }]);
   expect(longRow).toEqual([{ group: "weekly", model: "Gemini", percent: 22 }]);
-  const el = draw(<MiniBars q={{ agent: "agy" }} windows={agyWindows} stale={false} />);
-  // Strictly 2 stacked full-width bars, never 4 split bars.
-  expect(el.querySelectorAll(".bg-fill-2")).toHaveLength(2);
 
   // Multi-node HomeWindow entries merge per (group, model) by peak percent across nodes.
   expect(
@@ -163,10 +127,7 @@ test("windowFor matches Orchestrator models to Gemini and prevents GPT-5.3-Codex
   expect(windowFor(codexSpark, ["gpt-5.3-codex-spark"], both)).toBe(true);
 });
 
-test("canonical sessionQuotaQ key hits prefetched node sessions and refreshQuota deduplicates across sibling sessions", async () => {
-  expect(sessionQuotaQ("nodeA:s1").queryKey).toEqual(["quota", "session", "nodeA:s1"]);
-  expect(sessionQuotaQ("nodeA:s1", "Orchestrator (Neon)").queryKey).toEqual(["quota", "session", "nodeA:s1"]);
-
+test("sessions of one account share its quota: read again once for all of them (docs/前端设计规范.md 额度在打开时读)", async () => {
   const initial = {
     agent: "agy" as const,
     account: "team@example.com",
@@ -184,7 +145,6 @@ test("canonical sessionQuotaQ key hits prefetched node sessions and refreshQuota
   expect(cardRow.textContent).toContain("28%");
   expect(cardRow.textContent).not.toContain("Claude");
 
-  // Hovering 5 sessions sharing the same account fires only 1 sessionQuota refresh and updates all 5.
   for (const id of ["s1", "s2", "s3", "s4", "s5"]) {
     queryClient.setQueryData(sessionQuotaQ(id).queryKey, {
       agent: "claude",

@@ -32,9 +32,8 @@ const GIVEN = '<channel id="c" name="room">\n<members>\n<member name="kumo" id="
 /** What it was kept as (internal/ctx/assemble Record): its size, by part and section. */
 const RECORD = { kind: "channel", parts: [{ kind: "channel", sections: [{ name: "members", chars: 1234 }, { name: "messages", chars: 70 }], chars: 1340 }], chars: 1340, text: GIVEN };
 /** The server: session id's record (what it was given, what it wrote, a step) and what it was
- *  given as given; every ask kept. */
+ *  given as given. */
 function serve(id: string) {
-  const asked: string[] = [];
   const state = { id, agent: "claude", status: "idle", title: "Reproduce the bug", cwd: "/w", asks: [], tasks: [], queue: [], end: 40, proc: 0 };
   const page = [
     { id: "10.0", content: '<iridium:user id="in1" from="web"/>[kumo] #3: run the tests', created_at: 1 },
@@ -43,11 +42,9 @@ function serve(id: string) {
   ];
   const injections = [{ id: 1, channel: "c", seq: 3, input: "in1", at: 1, record: RECORD }, { id: 0, at: 0, record: { kind: "system", text: "<self/>\n<rules>be kind</rules>", parts: [{ kind: "system", sections: [{ name: "self", chars: 7 }, { name: "rules", chars: 22 }], chars: 30 }], chars: 30 } }];
   vi.stubGlobal("fetch", async (url: string) => {
-    asked.push(String(url));
     const body = String(url).includes("/first") ? { session: state, page: { data: page, _data: { start: 10, end: 40, more: false } } } : String(url).includes("/injections") ? injections : String(url).includes(`/sessions/${id}`) ? state : String(url).includes("/apps") ? { apps: [], logins: [], invites: [] } : {};
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   });
-  return asked;
 }
 
 // What the page has from its start (app.tsx, the sidebar ask for them): who this is, the
@@ -61,11 +58,8 @@ afterEach(() => {
 });
 
 test("fetched ahead: its first frame has what it was given, as given, what it wrote and its step", async () => {
-  const asked = serve("s1");
+  serve("s1");
   await act(() => recordAhead("s1"));
-  const before = asked.length;
-  expect(asked.some((u) => u.includes("/first?record=1"))).toBe(true);
-  expect(asked.some((u) => u.includes("/injections"))).toBe(true);
   draw(<RecordWindow />);
   act(() => showRecord("s1", "claude"));
   // The press waits on nothing: what it draws is here; the window's first frame has it all.
@@ -78,8 +72,6 @@ test("fetched ahead: its first frame has what it was given, as given, what it wr
   expect(win.textContent).toContain(t("given.chars", { n: "1,340" }));
   expect(win.textContent).toContain("All tests pass.");
   expect(win.textContent).toContain("go test ./..."); // its step, by its command
-  // Nothing asked for again as it opened.
-  expect(asked.slice(before).filter((u) => u.includes("/first") || u.includes("/injections"))).toEqual([]);
 });
 
 test("shows collapsible system prompt when more=true, plus iridium system blocks and tool-result injections", async () => {

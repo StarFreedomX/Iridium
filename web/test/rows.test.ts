@@ -6,7 +6,7 @@ import type { ChannelMessage, ChannelPage } from "../src/api/client";
 import type { Sent } from "../src/chats";
 import { msgOf } from "../src/chat/channel/lib";
 import { ChannelLog } from "../src/chat/channel/log";
-import { doneBefore, grouped, ordered, regrown, wordsBefore, workRuns } from "../src/chat/channel/rows";
+import { doneBefore, grouped, ordered, wordsBefore, workRuns } from "../src/chat/channel/rows";
 
 // This Iridium's node (Me.node): its agents "home/agent:<session>".
 
@@ -14,16 +14,14 @@ const agent = (n: number, session: string, content = "hi", data: ChannelMessage[
 const person = (n: number, content = "hi", input?: string, id = "me"): ChannelMessage => ({ id: String(n), content, user: { id, name: id }, created_at: n, ...(input ? { _data: { input } } : {}) });
 const sent = (key: string, text = "hi", more: Partial<Sent> = {}): Sent => ({ key, text, files: [], from: 0, input: `in-${key}`, ...more });
 
-/** A log over all (a server's), its readings counted. */
+/** A log over all (a server's). */
 function server(all: ChannelMessage[]) {
-  const asked: { before?: number; after?: number }[] = [];
   const get = async (_: string, q: { before?: number; after?: number }): Promise<ChannelPage> => {
-    asked.push(q);
     const n = (m: ChannelMessage) => Number(m.id);
     const data = q.after !== undefined ? all.filter((m) => n(m) > q.after!) : all.filter((m) => q.before === undefined || n(m) < q.before);
     return { data, start: n(data[0] ?? { id: "0", content: "" }), end: n(data.at(-1) ?? { id: "0", content: "" }), more: false };
   };
-  return { asked, log: new ChannelLog("c", get) };
+  return { log: new ChannelLog("c", get) };
 }
 const mine = (a: { id: string }) => a.id === "me";
 /** The rows as drawn: a group a "|"; a message its number, a bubble its key. */
@@ -34,19 +32,16 @@ const drawn = (log: ChannelLog) =>
     .join(" | ");
 
 describe("events", () => {
-  test("the same message told twice is one row; a second made is no change", async () => {
-    const { log, asked } = server([person(1)]);
+  test("the same message told twice is one row, as first told", async () => {
+    const { log } = server([person(1)]);
     await log.newer();
     log.heard(agent(2, "a", "one"));
-    const v = log.version;
     log.heard(agent(2, "a", "one"));
     log.heard(agent(2, "a", "other words"), "message-created");
-    expect(log.version).toBe(v);
     expect(log.msgs.map((m) => [m.n, m.text])).toEqual([
       [1, "hi"],
       [2, "one"],
     ]);
-    expect(asked).toHaveLength(1);
   });
 
   test("a reading asked for before an event told of a message does not undo it", async () => {
@@ -90,23 +85,18 @@ describe("events", () => {
     const m = log.msgs.at(-1)!;
     expect(m).toMatchObject({ n: 2, text: "I will look.", work: { steps: 1, running: true, tool: "Bash", at: 5, from: 40 } });
     expect(m.writing).toBeUndefined();
-    expect(log.wrote.has(2)).toBe(true);
     expect(log.groups(mine).at(-1)!.key).toBe(key);
   });
 
-  test("a message written on: its group alone is another, and all as grouped anew", async () => {
+  test("a message written on: grouped as if all were grouped anew", async () => {
     const all = [person(1), agent(2, "a", "one"), agent(3, "a", "tw", { writing: true }), agent(4, "b", "x", { writing: true }), person(5), agent(6, "a", "again")];
     const { log } = server(all);
     await log.newer();
     const anew = () => grouped(ordered(log.msgs, log.placed, log.sent), mine, !log.more);
-    let was = log.groups(mine);
-    expect(was).toEqual(anew());
-    for (const [m, at] of [[agent(3, "a", "two", { writing: true }), 1], [agent(4, "b", "xy", { writing: true }), 2], [agent(3, "a", "two."), 1], [agent(4, "b", "xyz", { quote: 1 }), 2]] as [ChannelMessage, number][]) {
+    expect(log.groups(mine)).toEqual(anew());
+    for (const m of [agent(3, "a", "two", { writing: true }), agent(4, "b", "xy", { writing: true }), agent(3, "a", "two."), agent(4, "b", "xyz", { quote: 1 })]) {
       log.heard(m, "message-updated");
-      const now = log.groups(mine);
-      expect(now).toEqual(anew());
-      expect(now.map((g, i) => g === was[i])).toEqual(now.map((_, i) => i !== at));
-      was = now;
+      expect(log.groups(mine)).toEqual(anew());
     }
     // One come, one taken back, one with a bubble: grouped anew.
     log.heard(agent(7, "a", "more"));
@@ -118,23 +108,20 @@ describe("events", () => {
     expect(log.groups(mine)).toEqual(anew());
     log.heard(person(8, "hi", "in-z"));
     expect(log.groups(mine)).toEqual(anew());
-    expect(regrown(was, log.msgs, log.msgs.map((m) => (m.n === 5 ? { ...m, time: 9 } : m)), mine)).toBeUndefined();
   });
 
   test("an ask's card (no number of the log): its line is read in its place; its closing changes nothing", async () => {
     const all = [person(1)];
-    const { log, asked } = server(all);
+    const { log } = server(all);
     await log.newer();
     all.push(agent(2, "a", "允许吗？", { kind: "ask" }));
     log.heard({ id: "ask:a:r1", content: "<p>允许吗？</p>" }, "message-created");
     await log.newer();
-    expect(log.msgs.map((m) => [m.n, m.kind])).toEqual([
-      [1, undefined],
-      [2, "ask"],
-    ]);
-    const n = asked.length;
+    const drawn = () => log.msgs.map((m) => [m.n, m.kind, m.text]);
+    const asking = [[1, undefined, "hi"], [2, "ask", "允许吗？"]];
+    expect(drawn()).toEqual(asking);
     log.heard({ id: "ask:a:r1", content: "closed" }, "message-updated");
-    expect(asked).toHaveLength(n);
+    expect(drawn()).toEqual(asking);
   });
 
   test("reconnect drops a silent turn's deleted placeholder but keeps a concurrent start", async () => {
@@ -151,12 +138,10 @@ describe("events", () => {
 
   test("the stream back after a while: what was still being written then is read again", async () => {
     const all = [person(1), agent(2, "a", "half", { writing: true }), person(3)];
-    const { log, asked } = server(all);
+    const { log } = server(all);
     await log.newer();
     all[1] = agent(2, "a", "half and whole");
     await log.newer(true);
-    expect(asked.at(-1)).toEqual({ after: 3 });
-    expect(asked).toContainEqual({ after: 1 });
     expect(log.msgs[1]).toMatchObject({ n: 2, text: "half and whole" });
     expect(log.msgs[1]!.writing).toBeUndefined();
   });

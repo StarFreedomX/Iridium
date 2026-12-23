@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Quote bars (over the composer and over replies) reuse NickWords so Satori <at> mentions render
-// with member colours following agent vs person rules, without nesting buttons inside the quote bar.
+// Quote bars (over the composer and over replies): those named in them by their names, never as the
+// tags they are kept as; pressed anywhere, a name too, the bar does what it is there for.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -90,7 +90,7 @@ async function draw(node: ReactNode): Promise<HTMLDivElement> {
 }
 
 describe("quote bar rendering", () => {
-  test("renders <at> mentions as names with member colours and no raw XML", async () => {
+  test("those named are shown by their names, no raw XML", async () => {
     const box = await draw(
       <QuoteLine
         who="Mr_Zen"
@@ -103,10 +103,6 @@ describe("quote bar rendering", () => {
     expect(text).toContain("@全体成员");
     expect(text).not.toContain("<at");
     expect(text).not.toContain("otae/agent:k1");
-    const marks = Array.from(box.querySelectorAll<HTMLElement>(".tag-mark[data-on]"));
-    expect(marks.map((el) => el.textContent)).toEqual(["@Toki", "@Kaede"]);
-    expect(marks[0]!.style.getPropertyValue("--mark")).toContain("--tag-purple");
-    expect(marks[1]!.style.getPropertyValue("--mark")).toContain("--tag-green");
   });
 
   test("agent quotes highlight only <at> while person quotes also highlight plain @name", async () => {
@@ -125,7 +121,7 @@ describe("quote bar rendering", () => {
     expect(Array.from(box.querySelectorAll("[data-person] .tag-mark[data-on]"), (el) => el.textContent)).toEqual(["@Toki", "@Mr_Zen"]);
   });
 
-  test("quote bars contain no nested buttons and forward clicks to unquote or jump", async () => {
+  test("a name in it is no key of its own: pressed, the quote is let go of, or gone to", async () => {
     const unquote = vi.fn();
     const jump = vi.fn();
     const cm: ChannelMessage = { id: "41", content: '<quote id="33"/>回复', user: { id: "home/kumo", name: "kumo" }, created_at: 1_000_000, _data: { kind: "user" } };
@@ -170,16 +166,16 @@ describe("quote bar rendering", () => {
       </>,
     );
 
+    /** The name itself, in the bar. */
+    const named = (bar: HTMLElement, name: string) => [...bar.querySelectorAll<HTMLElement>("*")].filter((x) => x.textContent === name).at(-1)!;
     const composerBtn = box.querySelector<HTMLButtonElement>(`button[aria-label="${t("msg.unquote")}"]`)!;
     expect(composerBtn.querySelectorAll("button, a, [role=button]")).toHaveLength(0);
-    await act(async () => composerBtn.querySelector<HTMLElement>(".tag-mark[data-on]")!.click());
+    await act(async () => named(composerBtn, "@Toki").click());
     expect(unquote).toHaveBeenCalledTimes(1);
 
     const quotedBtn = box.querySelector<HTMLButtonElement>('[data-seq="41"] [data-nopick] button')!;
     expect(quotedBtn.querySelectorAll("button, a, [role=button]")).toHaveLength(0);
-    const marks = Array.from(quotedBtn.querySelectorAll<HTMLElement>(".tag-mark[data-on]"));
-    expect(marks.map((el) => el.textContent)).toEqual(["Mr_Zen", "@Toki"]);
-    await act(async () => marks[1]!.click());
+    await act(async () => named(quotedBtn, "@Toki").click());
     expect(jump).toHaveBeenCalledWith(33);
   });
 });

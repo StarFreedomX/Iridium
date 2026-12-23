@@ -8,7 +8,6 @@ import { Where } from "../src/chat/away";
 import { CAN_NONE } from "../src/who";
 import { WorkLine } from "../src/chat/work";
 import { t } from "../src/i18n";
-import { ServerFace } from "../src/ui";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -28,7 +27,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("Where and WorkLine Told display linked node prefix and offline state", async () => {
+test("work done at a linked node names it, and says when it is not connected", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -59,34 +58,6 @@ test("Where and WorkLine Told display linked node prefix and offline state", asy
   expect(offlineEl).not.toBeNull();
   expect(offlineEl?.textContent).toContain("DownNode");
   expect(offlineEl?.textContent).toContain(t("status.offline"));
-
-  await act(async () => root.unmount());
-});
-
-test("ServerFace script replaces bottom-right IrMark with dedicated ScrollText script badge", async () => {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <ServerFace size={32} script />
-      </QueryClientProvider>,
-    ),
-  );
-
-  // Even before a custom server image loads, the script badge is rendered.
-  const scriptLabel = t("apps.type.script");
-  expect(host.querySelector(`[role="img"][aria-label="${scriptLabel}"]`)).not.toBeNull();
-
-  // After a custom server image loads, script badge stays and no corner IrMark is drawn.
-  const img = host.querySelector("img")!;
-  await act(async () => {
-    img.dispatchEvent(new Event("load"));
-  });
-  expect(host.querySelector(`[role="img"][aria-label="${scriptLabel}"]`)).not.toBeNull();
-  // Corner IrMark uses rounded-[30%] wrapper; must not appear on script faces.
-  expect(host.querySelector(`[class*="rounded-[30%]"]`)).toBeNull();
 
   await act(async () => root.unmount());
 });

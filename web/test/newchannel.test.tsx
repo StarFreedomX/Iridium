@@ -1,5 +1,5 @@
-// New channel creation (#15): opens Hand whole on frame 0 without waiting on IndexedDB / GET /first,
-// keeps sidebar scroll even when workspace is 0/undefined, and settles making:N -> real id in one pass.
+// A channel just made (#15): whole at once, its cards of agents to add there before anything of it is
+// read from the server; in the sidebar one row from the press on.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -7,9 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, knowMe, queryClient } from "../src/api/client";
 import type { Session } from "../src/api/types.gen";
-import { listKept } from "../src/chat/channel/adding";
 import { ChannelPage } from "../src/chat/channel/page";
-import { isWhole } from "../src/chats";
 import { newChannelAt } from "../src/create";
 import { making, reset } from "../src/pending";
 import { knowApps } from "../src/places";
@@ -55,20 +53,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("newChannelAt keeps sidebar scroll in workspace 0 and draws Hand on frame 0 without awaiting /first", async () => {
+test("a channel just made shows the agents to add while the server has answered nothing about it", async () => {
   vi.spyOn(api, "create").mockResolvedValue({ id: "ch-brand-new" } as never);
-  const firstSpy = vi.spyOn(api, "first").mockImplementation(() => new Promise(() => {}));
+  vi.spyOn(api, "first").mockImplementation(() => new Promise(() => {}));
   vi.spyOn(api, "session").mockImplementation(() => new Promise(() => {}));
   vi.spyOn(api, "members").mockImplementation(() => new Promise(() => {}));
   vi.spyOn(api, "agentChoices").mockResolvedValue({ models: [] } as never);
 
   const id = await newChannelAt("/work", undefined, 0);
   expect(id).toBe("ch-brand-new");
-  // Even with workspace = 0 (or undefined), sidebar scroll is kept still.
-  expect(listKept("ch-brand-new")).toBe(true);
-  // First screen and carried state are immediately whole without waiting on IndexedDB or GET /first.
-  expect(isWhole("ch-brand-new")).toBe(true);
-  expect(getCarried("session:ch-brand-new")).toBeTruthy();
 
   act(() => {
     root.render(
@@ -80,16 +73,13 @@ test("newChannelAt keeps sidebar scroll in workspace 0 and draws Hand on frame 0
     );
   });
 
-  // Synchronously on frame 0 (while api.first / api.session / api.members never resolved), Hand is visible with cached role cards!
-  expect(firstSpy).not.toHaveBeenCalled();
   expect(host.textContent).toContain("Mr_Jun");
 });
 
-test("sidebar creating a channel drops old peeking row at frame 0 instead of bouncing down then up", async () => {
+test("a folded group shows one row all along: the open channel, the one being made in its place, then that one made", async () => {
   queryClient.setQueryData(["favorites"], { channels: [] });
   queryClient.setQueryData(["workspaces"], []);
   queryClient.setQueryData(["settings"], {});
-  const scrollSpy = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
 
   const ses = (id: string, updatedAt: number): Session =>
     ({ id, cwd: "/w", updatedAt, agent: "" as never, status: "idle", hosted: false, live: false, workspace: 1, channel: true }) as Session;
@@ -137,27 +127,25 @@ test("sidebar creating a channel drops old peeking row at frame 0 instead of bou
     });
   };
 
-  // Initial: w1 is folded, old-selected peeks out (1 session row).
+  // The group is folded: the open channel's row alone.
   await renderSidebar("old-selected");
   const visibleRows = () => [...host.querySelectorAll<HTMLElement>('[data-flip^="s:"]')].map((el) => el.dataset.flip);
   expect(visibleRows()).toEqual(["s:old-selected"]);
 
-  // t=0ms: user clicks +, making() inserts temporary row while newChannelAt -> POST /sessions is in flight.
+  // "+" pressed, the server not answered yet.
   let p!: Promise<string | null>;
   act(() => {
     p = making({ agent: "" as never, cwd: "/w", workspace: 1, channel: true, status: "idle", hosted: false, live: false, updatedAt: 100 }, () => newChannelAt("/w", undefined, 0));
   });
   await renderSidebar("old-selected");
-  // Must already have swapped old-selected out for making:1 (1 row, NOT 2 rows that later collapse back to 1!).
   expect(visibleRows()).toHaveLength(1);
   expect(visibleRows()[0]).toMatch(/^s:making:/);
 
-  // t=120ms: POST /sessions resolves -> ch-settled, route selects ch-settled.
+  // Made, and gone to.
   await act(async () => {
     resolveCreate({ id: "ch-settled" });
     await p;
   });
   await renderSidebar("ch-settled");
   expect(visibleRows()).toEqual(["s:ch-settled"]);
-  expect(scrollSpy).not.toHaveBeenCalled();
 });

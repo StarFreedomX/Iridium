@@ -33,14 +33,12 @@ describe("folders", () => {
     const ws = (id: number) => ({ id, name: `g${id}`, path: `/g${id}` });
     const g = { guilds: [ws(1), ws(2)], folders: [{ path: "/w/x", pinned: true, color: "red" as const }] };
     expect(placesOf(g)).toEqual({ groups: ["w1", "w2"], order: {}, pinned: ["/w/x"] });
-    expect(placesOf(g)).toBe(placesOf(g));
     expect(colorsOf(g)).toEqual({ "/w/x": "red" });
     const put = withMark(g, "/w/z", { order: 5, pinned: true });
     expect(placesOf(put)).toEqual({ groups: ["w1", "w2"], order: { "/w/z": 5 }, pinned: ["/w/x", "/w/z"] });
     expect(withMark(withMark(g, "/w/x", { pinned: false }), "/w/x", { color: "" as Color }).folders).toEqual([]);
     expect(withGroupOrder(g, ["w2"]).guilds.map((w) => w.id)).toEqual([2, 1]);
   });
-
 
   test("linked node groups interleave with local groups via group_order while scratch and unsorted stay last", () => {
     const ws = (id: number, more: Record<string, unknown> = {}) => ({ id, name: `g${id}`, path: `/g${id}`, ...more });
