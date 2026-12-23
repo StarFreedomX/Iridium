@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,7 +19,9 @@ import (
 	"github.com/coder/websocket"
 )
 
-func TestCDPTransparentCaptureAndInput(t *testing.T) {
+// A Chromium window with DevTools open is seen and driven through it: points are the window's own,
+// text goes whole, a shortcut with its modifier.
+func TestCDPCaptureAndInput(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 100, 60))
 	img.Set(10, 10, color.RGBA{R: 200, G: 50, B: 80, A: 255})
 	var pngBuf bytes.Buffer
@@ -27,7 +31,7 @@ func TestCDPTransparentCaptureAndInput(t *testing.T) {
 	pngB64 := base64.StdEncoding.EncodeToString(pngBuf.Bytes())
 
 	var mu sync.Mutex
-	var methods []string
+	var got []string // the input it was sent
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -50,13 +54,21 @@ func TestCDPTransparentCaptureAndInput(t *testing.T) {
 				var req struct {
 					ID     int    `json:"id"`
 					Method string `json:"method"`
+					Params struct {
+						Type, Button, Text, Key string
+						X, Y                    float64
+						Modifiers               int
+					} `json:"params"`
 				}
 				if err := json.Unmarshal(data, &req); err != nil {
 					return
 				}
-				mu.Lock()
-				methods = append(methods, req.Method)
-				mu.Unlock()
+				if name, ok := strings.CutPrefix(req.Method, "Input."); ok {
+					p := req.Params
+					mu.Lock()
+					got = append(got, strings.Join(strings.Fields(fmt.Sprint(name, " ", p.Type, " ", p.Button, " ", p.X, ",", p.Y, " ", p.Key, p.Text, " ", p.Modifiers)), " "))
+					mu.Unlock()
+				}
 				var res any = map[string]any{}
 				if req.Method == "Page.captureScreenshot" {
 					res = map[string]any{"data": pngB64}
@@ -73,9 +85,9 @@ func TestCDPTransparentCaptureAndInput(t *testing.T) {
 	t.Setenv("ICU_CDP_URL", srv.URL)
 	win := Window{ID: 42, PID: 999, App: "Electron", Title: "Demo Electron App", OriginX: 100, OriginY: 50, LogicalW: 100, LogicalH: 60}
 
-	got, ok, err := cdpCaptureWindow(context.Background(), win)
-	if err != nil || !ok || got.Bounds().Dx() != 100 {
-		t.Fatalf("cdpCaptureWindow: ok=%v err=%v img=%v", ok, err, got)
+	seen, ok, err := cdpCaptureWindow(context.Background(), win)
+	if err != nil || !ok || seen.Bounds().Dx() != 100 {
+		t.Fatalf("cdpCaptureWindow: ok=%v err=%v img=%v", ok, err, seen)
 	}
 
 	in, ok := openCDPInput(context.Background(), win, nil)
@@ -104,7 +116,15 @@ func TestCDPTransparentCaptureAndInput(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(methods) < 6 {
-		t.Fatalf("expected >=6 CDP calls, got %v", methods)
+	want := []string{
+		"dispatchMouseEvent mouseMoved 20,20 0",
+		"dispatchMouseEvent mousePressed left 20,20 0",
+		"dispatchMouseEvent mouseReleased left 20,20 0",
+		"insertText 0,0 hello 世界 0",
+		"dispatchKeyEvent rawKeyDown 0,0 l 2",
+		"dispatchKeyEvent keyUp 0,0 l 2",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sent %q, want %q", got, want)
 	}
 }

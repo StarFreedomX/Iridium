@@ -32,7 +32,7 @@ func gestureEngine(t *testing.T, presser bool) (*Engine, *fakeWindowBackend) {
 	return eng, fb
 }
 
-var quick = WaitSpec{Until: WaitFixed, Seconds: 0.5}
+var quick = WaitSpec{Until: WaitFixed}
 
 func near(a, b FloatPoint) bool { return math.Hypot(a.X-b.X, a.Y-b.Y) < 1 }
 
@@ -43,11 +43,11 @@ func TestClickPressesThroughAccessibility(t *testing.T) {
 	if err != nil || res.InputMethod != "ax_press" || !slices.Equal(fb.events, []string{"move", "ax_press"}) {
 		t.Fatalf("plain click: method=%q events=%v err=%v", res.InputMethod, fb.events, err)
 	}
-	// A press the tree cannot give goes as mouse events, and the pointer glides there.
-	fb.events, fb.points = nil, 0
+	// A press the tree cannot give goes as mouse events.
+	fb.events = nil
 	res, err = eng.Click(ctx, "%800,800", Press{Button: ButtonRight}, quick)
-	if err != nil || res.InputMethod != "mouse" || !slices.Equal(fb.events, []string{"move", "right", "right"}) || fb.points == 0 {
-		t.Fatalf("right click: method=%q events=%v points=%d err=%v", res.InputMethod, fb.events, fb.points, err)
+	if err != nil || res.InputMethod != "mouse" || !slices.Equal(fb.events, []string{"move", "right", "right"}) {
+		t.Fatalf("right click: method=%q events=%v err=%v", res.InputMethod, fb.events, err)
 	}
 	fb.events = nil
 	if _, err = eng.Click(ctx, "%200,200", Press{Mods: []Modifier{ModMeta}}, quick); err != nil || !slices.Equal(fb.mods, []Modifier{ModMeta}) || slices.Contains(fb.events, "ax_press") {
@@ -91,7 +91,7 @@ func TestDownMoveUpAndRelease(t *testing.T) {
 	if _, err := eng.Up(ctx, "", quick); err != nil || fb.events[len(fb.events)-1] != "left" || !near(fb.cursor, FloatPoint{X: 400, Y: 250}) {
 		t.Fatalf("up: cursor=%v events=%v err=%v", fb.cursor, fb.events, err)
 	}
-	if eng.held != nil {
+	if _, err := eng.Up(ctx, "", quick); err == nil {
 		t.Fatal("button still held after up")
 	}
 	// A script that ends with the button down lets it go.
@@ -100,8 +100,11 @@ func TestDownMoveUpAndRelease(t *testing.T) {
 	}
 	fb.events = nil
 	eng.Release()
-	if eng.held != nil || !slices.Equal(fb.events, []string{"left"}) {
+	if !slices.Equal(fb.events, []string{"left"}) {
 		t.Fatalf("release: events=%v", fb.events)
+	}
+	if _, err := eng.Up(ctx, "", quick); err == nil {
+		t.Fatal("button still held after release")
 	}
 }
 

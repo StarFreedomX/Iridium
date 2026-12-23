@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -10,86 +11,70 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func TestReplyQueuePerPageIsolationAndBoundedBackpressure(t *testing.T) {
-	slowPage := &mygo.Page{}
-	fastPage := &mygo.Page{}
-
-	blockSlow := make(chan struct{})
-	slowStarted := make(chan struct{}, 1)
-	fastDone := make(chan []string, 1)
-
-	var (
-		mu      sync.Mutex
-		fastGot []string
-		slowGot []string
-	)
-
+// A page that hangs holds up neither who replies to it nor another page's replies, which come in
+// order; running again, it gets what was said last, not all that was said meanwhile.
+func TestReplyQueueOfAHungPage(t *testing.T) {
+	hung, well := &mygo.Page{}, &mygo.Page{}
+	started, goOn := make(chan struct{}), make(chan struct{})
+	var start sync.Once
+	wellGot, hungGot := make(chan string, 8), make(chan string, 1000)
 	var q replyQueue
 	q.evalFn = func(p *mygo.Page, js string) {
-		if p == slowPage {
-			select {
-			case slowStarted <- struct{}{}:
-			default:
-			}
-			<-blockSlow
-			mu.Lock()
-			slowGot = append(slowGot, js)
-			mu.Unlock()
+		if p == well {
+			wellGot <- js
 			return
 		}
-		mu.Lock()
-		fastGot = append(fastGot, js)
-		if len(fastGot) == 3 {
-			fastDone <- slices.Clone(fastGot)
+		start.Do(func() { close(started) })
+		<-goOn
+		hungGot <- js
+	}
+	within := func(what string, c <-chan struct{}) {
+		t.Helper()
+		select {
+		case <-c:
+		case <-time.After(10 * time.Second):
+			t.Fatal(what)
 		}
-		mu.Unlock()
 	}
-
-	// Start slowPage and wait until its worker is blocked inside evalFn.
-	q.send(slowPage, map[string]int{"n": 0})
-	select {
-	case <-slowStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("slowPage worker did not start")
-	}
-
-	// Flood slowPage way past perPageReplyCap (64): must never block the caller!
-	t0 := time.Now()
-	for i := 1; i <= 200; i++ {
-		q.send(slowPage, map[string]int{"n": i})
-	}
-	if d := time.Since(t0); d > 200*time.Millisecond {
-		t.Fatalf("flooding wedged page blocked caller for %v", d)
-	}
-
-	// Meanwhile fastPage (#console, #hub, #tray, healthy server) receives all replies in FIFO order immediately.
-	q.send(fastPage, map[string]string{"step": "one"})
-	q.send(fastPage, map[string]string{"step": "two"})
-	q.send(fastPage, map[string]string{"step": "three"})
-
-	select {
-	case got := <-fastDone:
-		if !strings.Contains(got[0], `"one"`) || !strings.Contains(got[1], `"two"`) || !strings.Contains(got[2], `"three"`) {
-			t.Fatalf("fastPage FIFO mismatch: %v", got)
+	next := func(c <-chan string) string {
+		t.Helper()
+		select {
+		case js := <-c:
+			return js
+		case <-time.After(10 * time.Second):
+			t.Fatal("no reply came")
+			return ""
 		}
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("fastPage was head-of-line blocked by slowPage")
 	}
 
-	// Unblock slowPage: it should drain at most 1 (in-flight) + perPageReplyCap (newest 64) items and clean up its worker.
-	close(blockSlow)
-	wait(t, func() bool {
-		q.mu.Lock()
-		defer q.mu.Unlock()
-		return len(q.pages) == 0
-	})
+	q.send(hung, map[string]int{"n": 0})
+	within("the hung page was never replied to", started)
+	const sent = 4 * perPageReplyCap
+	flooded := make(chan struct{})
+	go func() {
+		defer close(flooded)
+		for i := range sent {
+			q.send(hung, map[string]int{"n": i + 1})
+		}
+	}()
+	within("a hung page holds up who replies to it", flooded)
 
-	mu.Lock()
-	defer mu.Unlock()
-	if len(slowGot) != 1+perPageReplyCap {
-		t.Fatalf("slowPage drained %d replies, want %d", len(slowGot), 1+perPageReplyCap)
+	steps := []string{"one", "two", "three"}
+	for _, s := range steps {
+		q.send(well, map[string]string{"step": s})
 	}
-	if !strings.Contains(slowGot[len(slowGot)-1], `"n":200`) {
-		t.Fatalf("expected freshest state n=200 at tail, got %s", slowGot[len(slowGot)-1])
+	for _, s := range steps {
+		if js := next(wellGot); !strings.Contains(js, `"`+s+`"`) {
+			t.Fatalf("the other page got %s, not %s", js, s)
+		}
+	}
+
+	close(goOn)
+	var got []string
+	for last := fmt.Sprintf(`"n":%d}`, sent); !slices.ContainsFunc(got, func(js string) bool { return strings.Contains(js, last) }); {
+		got = append(got, next(hungGot))
+	}
+	if len(got) >= sent {
+		t.Fatalf("all %d kept for a hung page", len(got))
 	}
 }

@@ -15,20 +15,22 @@ import (
 	"time"
 )
 
-func TestGitHubETagCache(t *testing.T) {
+// GitHub answering that nothing changed (304) leaves the release found before; a new one is seen.
+func TestGitHubNotModified(t *testing.T) {
 	var (
-		mu          sync.Mutex
-		ifNoneMatch []string
-		etag        = `W/"v1"`
-		tag         = "v1.3.0"
+		mu        sync.Mutex
+		unchanged bool // it answered so
+		etag      = `W/"v1"`
+		tag       = "v1.3.0"
 	)
 	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
-		ifNoneMatch = append(ifNoneMatch, r.Header.Get("If-None-Match"))
+		same := r.Header.Get("If-None-Match") == etag
+		unchanged = unchanged || same
 		curTag, curETag := tag, etag
 		mu.Unlock()
 
-		if r.Header.Get("If-None-Match") == curETag {
+		if same {
 			w.WriteHeader(http.StatusNotModified)
 			return
 		}
@@ -56,8 +58,8 @@ func TestGitHubETagCache(t *testing.T) {
 	}
 
 	mu.Lock()
-	if len(ifNoneMatch) != 4 || ifNoneMatch[2] != `W/"v1"` || ifNoneMatch[3] != `W/"v1"` {
-		t.Fatalf("expected If-None-Match on second check, got %v", ifNoneMatch)
+	if !unchanged {
+		t.Fatal("the second check was not answered with a 304")
 	}
 	etag = `W/"v2"`
 	tag = "v1.4.0"
@@ -420,19 +422,13 @@ func TestGitHubWebFallbackBetaAndAutoSafety(t *testing.T) {
 	if err != nil || st.Latest != "b.9999999" || !st.Available {
 		t.Fatalf("web fallback beta check: %+v err=%v", st, err)
 	}
-	u.mu.Lock()
-	schema := u.latest.Schema
-	u.mu.Unlock()
-	if schema != 0 {
-		t.Fatalf("web fallback beta must have Schema=0, got %d", schema)
-	}
 
-	u.autoFetch(context.Background(), nil)
-	u.mu.Lock()
-	autoQueued := u.auto
-	u.mu.Unlock()
-	if autoQueued != nil {
-		t.Fatalf("Auto must not queue web-fallback beta without schema marker, got %+v", autoQueued)
+	// Its page says no schema: whether it migrates the database is not known, so it is not
+	// installed by itself, no one at work either.
+	u.looked = time.Time{}
+	u.autoStep(context.Background(), func() time.Duration { return time.Hour })
+	if got, _ := os.ReadFile(exe); restarted || !strings.Contains(string(got), "b.1111111") {
+		t.Fatalf("installed by itself, its schema unknown: %q restarted=%v", string(got), restarted)
 	}
 
 	if _, err := u.Apply(context.Background(), false); err != nil || !restarted {

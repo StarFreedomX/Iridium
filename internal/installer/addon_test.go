@@ -53,12 +53,12 @@ func TestUsageAddons(t *testing.T) {
 			ctx := t.Context()
 			change := func(action string, expected []string) {
 				t.Helper()
-				calls = nil
 				info := e.Inspect(ctx, tc.agent, exe)
 				a := info.Addon("usage")
 				if a == nil || a.Package != tc.pkg || a.Installed != (action == "addon-remove") || a.Installed && a.Version != "0.1.0" {
 					t.Fatalf("before %s: %+v", action, a)
 				}
+				calls = nil
 				run, err := e.Plan(ctx, info, action, "usage")
 				if err != nil {
 					t.Fatal(err)
@@ -66,7 +66,7 @@ func TestUsageAddons(t *testing.T) {
 				if err := run(); err != nil {
 					t.Fatal(err)
 				}
-				if len(calls) != 2 || !slices.Equal(calls[0], []string{"--version"}) || !slices.Equal(calls[1], expected) {
+				if len(calls) != 1 || !slices.Equal(calls[0], expected) {
 					t.Fatalf("CLI calls: %v", calls)
 				}
 			}

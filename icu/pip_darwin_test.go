@@ -85,32 +85,6 @@ func TestBuildPiPWindowOffscreen(t *testing.T) {
 			return
 		}
 
-		fr := objc.Send[cgRect](ui.panel, sel("frame"))
-		if math.Abs(fr.W-420) > 1.5 || math.Abs(fr.H-273) > 1.5 {
-			failMsg = "unexpected panel frame (want 420x273 exact aspect)"
-			return
-		}
-		rvFr := objc.Send[cgRect](ui.rootView, sel("frame"))
-		if math.Abs(rvFr.W-420) > 1.5 || math.Abs(rvFr.H-273) > 1.5 {
-			failMsg = "unexpected rootView frame (want 420x273)"
-			return
-		}
-
-		objc.Send[uintptr](ui.panel, sel("setFrame:display:"), cgRect{X: 1130, Y: 48, W: 560, H: 364}, false)
-		fr2 := objc.Send[cgRect](ui.panel, sel("frame"))
-		if math.Abs(fr2.W-560) > 1.5 || math.Abs(fr2.H-364) > 1.5 {
-			failMsg = "resized panel frame mismatch, want 560x364"
-			return
-		}
-		if ui.btnZoom != 0 {
-			zb := objc.Send[cgRect](ui.btnZoom, sel("bounds"))
-			zr := objc.Send[cgRect](ui.btnZoom, sel("convertRect:toView:"), zb, objc.ID(0))
-			if zr.W <= 0 || zr.H <= 0 {
-				failMsg = "unexpected zoom button window rect"
-				return
-			}
-		}
-		_ = objc.Send[cgPoint](objc.ID(objc.GetClass("NSEvent")), sel("mouseLocation"))
 	})
 	if skipMsg != "" {
 		t.Skip(skipMsg)

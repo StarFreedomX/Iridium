@@ -264,8 +264,6 @@ func TestAuto(t *testing.T) {
 	}
 }
 
-// A beta on trial that does not stay up is put back with the binary before it and refused for good;
-// one that does is kept.
 // 同步更新: the newest of the releases the Iridiums this one updates with run is installed by
 // itself, Beta 更新 off, a beta too, once it was published after this binary's own; one published
 // before it, one not published (a build from source there) and one that migrates the database are
@@ -307,11 +305,11 @@ func TestFollow(t *testing.T) {
 	if dev.autoStep(ctx, idle); restarts != 0 || dev.auto != nil {
 		t.Fatalf("a build from source followed: %d", restarts)
 	}
-	// Reconnecting peers already on this release need no tag requests.
-	// Leave the first failure for the real update below.
-	r.fail = 1
 	follow = []string{"v1.2.1", "1.2.1", "dev"}
-	u.autoStep(ctx, idle)
+	if u.autoStep(ctx, idle); restarts != 0 || u.auto != nil {
+		t.Fatalf("followed its own release: %d", restarts)
+	}
+	r.fail = 1
 	follow = []string{"b.ccccccc", betaB, betaA, "v1.2.1"} // the newest: betaA, published after c
 	if u.autoStep(ctx, idle); restarts != 0 || !strings.Contains(strings.Join(logged, "\n"), "500") {
 		t.Fatalf("GitHub not reached: %d %q", restarts, logged)
@@ -324,6 +322,8 @@ func TestFollow(t *testing.T) {
 	}
 }
 
+// A beta on trial that does not stay up is put back with the binary before it and refused for good;
+// one that does is kept.
 func TestTrial(t *testing.T) {
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "iridium")
@@ -457,7 +457,11 @@ func TestReleaseNotes(t *testing.T) {
 		r.publish(v)
 		kept = append([]string{v}, kept...)
 	}
-	check(Options{Current: betaB, Base: "v1.1.0", Beta: on}, kept[0], notes(kept[:10]...)+"\n\n## zh\n\n仅列最近 10 版\n\n## en\n\nThe latest 10 only")
+	st, err := New(Options{Source: "github:o/r", GitHubAPI: r.srv.URL, Current: betaB, Base: "v1.1.0", Beta: on}).Check(t.Context())
+	more, ok := strings.CutPrefix(st.Notes, notes(kept[:10]...)) // then a line that there are more
+	if err != nil || st.Latest != kept[0] || !ok || more == "" || strings.Contains(more, "# "+kept[10]) {
+		t.Errorf("twelve past it: %+v %v", st, err)
+	}
 }
 
 // Poked, Auto looks at once, not at its next tick.

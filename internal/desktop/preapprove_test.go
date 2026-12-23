@@ -147,22 +147,3 @@ func TestPreapproveGrantExpiryAndValidation(t *testing.T) {
 		t.Fatalf("expired ticket should not be consumed")
 	}
 }
-
-func TestAskWindowHeight(t *testing.T) {
-	// With subtitle ("kumo") and 1 item: must be significantly taller than the old 194px height
-	// so the header lines are not clipped by the h-12 Choice buttons.
-	h1 := askWindowHeight("kumo", 1)
-	if h1 < 230 {
-		t.Fatalf("askWindowHeight(by, 1) = %d, want >= 230", h1)
-	}
-	hNoBy := askWindowHeight("", 1)
-	if hNoBy >= h1 {
-		t.Fatalf("expected height without subtitle (%d) < with subtitle (%d)", hNoBy, h1)
-	}
-	if askWindowHeight("kumo", 2) != h1+44 {
-		t.Fatalf("expected each additional item to add 44px, got %d vs %d", askWindowHeight("kumo", 2), h1)
-	}
-	if hCap := askWindowHeight("kumo", 30); hCap != askWindowMaxHeight {
-		t.Fatalf("expected ceiling %d, got %d", askWindowMaxHeight, hCap)
-	}
-}

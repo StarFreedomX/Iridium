@@ -46,27 +46,17 @@ func adopted(t *testing.T, pid int) *child {
 // place and signed, the server starting again on it): it is not stopped as one of another
 // version, which brought the gap back and could end the new one just started.
 func TestTakenOverNotStoppedWhileUpdating(t *testing.T) {
-	pid, ended := sleeper(t)
+	pid, _ := sleeper(t)
 	c := adopted(t, pid)
-	old := version.Version + "-before"
-	answers := []api.UpdateState{{Current: old, Phase: "idle"}} // asked as the update begins
-	for range 20 {
-		answers = append(answers, api.UpdateState{Current: old, Phase: "restarting"})
-	}
-	answers = append(answers, api.UpdateState{Current: version.Version, Phase: "idle"})
-	n := 0
+	left := 20 // asked so often, its update still goes on
 	c.checkVersion(func() (api.UpdateState, error) {
-		st := answers[min(n, len(answers)-1)]
-		n++
-		return st, nil
-	}, nil, nil, 5*time.Millisecond, 50*time.Millisecond)
-	select {
-	case <-ended:
-		t.Fatal("the server taken over was stopped while its update went on")
-	case <-time.After(100 * time.Millisecond):
-	}
-	if n != len(answers) {
-		t.Fatalf("asked %d times, not till it said this version (%d)", n, len(answers))
+		if left--; left > 0 {
+			return api.UpdateState{Current: version.Version + "-before", Phase: "restarting"}, nil
+		}
+		return api.UpdateState{Current: version.Version, Phase: "idle"}, nil
+	}, nil, nil, time.Millisecond, 0) // of another version and not updating, it would be stopped at once
+	if left > 0 || !alive(pid) {
+		t.Fatalf("stopped while its update went on: %d answers left, alive %v", left, alive(pid))
 	}
 }
 

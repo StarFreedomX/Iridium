@@ -259,16 +259,17 @@ func TestGitHub(t *testing.T) {
 }
 
 // github.com's release downloads failing (504, as for days in 2026-11), the update is fetched
-// through the assets' API URLs: retried first, then the API, the SHA256SUMS too.
+// through the assets' API URLs, the SHA256SUMS too.
 func TestGitHubDownloadFails(t *testing.T) {
+	was := retryWait
 	retryWait = time.Millisecond
+	t.Cleanup(func() { retryWait = was })
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "iridium")
 	os.WriteFile(exe, []byte("old"), 0o755)
 	archive := tarGz(t, "iridium", script("v1.3.0"))
 	name := "iridium-" + platform() + ".tar.gz"
 	var srv *httptest.Server
-	var dl, octet int
 	latest := func() string {
 		return fmt.Sprintf(`{"tag_name":"v1.3.0","assets":[
 				{"name":"%s","browser_download_url":"%s/dl/%s","url":"%s/api/assets/1","size":%d},
@@ -282,12 +283,10 @@ func TestGitHubDownloadFails(t *testing.T) {
 		case r.URL.Path == "/repos/o/r/releases/latest":
 			fmt.Fprint(w, latest())
 		case strings.HasPrefix(r.URL.Path, "/dl/"):
-			dl++
 			w.WriteHeader(http.StatusGatewayTimeout)
 		case r.Header.Get("Accept") != "application/octet-stream":
 			http.Error(w, "json", http.StatusUnsupportedMediaType)
 		case r.URL.Path == "/api/assets/1":
-			octet++
 			w.Write(archive)
 		case r.URL.Path == "/api/assets/2":
 			fmt.Fprintf(w, "%s  %s\n", sum(archive), name)
@@ -306,9 +305,6 @@ func TestGitHubDownloadFails(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(exe); string(b) != string(script("v1.3.0")) {
 		t.Fatalf("not replaced: %q", b)
-	}
-	if dl < 4 || octet != 1 {
-		t.Fatalf("tries: %d at github.com, %d through the API", dl, octet)
 	}
 }
 

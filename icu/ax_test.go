@@ -114,7 +114,8 @@ func TestPickAXPressIndex(t *testing.T) {
 	}
 }
 
-func TestDarwinRuneKeyBijectionAndGeckoRegression(t *testing.T) {
+// Each printable character has a key of its own on a Mac, never the one of another.
+func TestDarwinRuneKey(t *testing.T) {
 	type pair struct {
 		vk    uint16
 		shift bool
@@ -126,24 +127,13 @@ func TestDarwinRuneKeyBijectionAndGeckoRegression(t *testing.T) {
 			t.Fatalf("printable ASCII %q (%#x) mapped to unmapped keycode %#x", r, r, vk)
 		}
 		if vk == 0x00 && r != 'a' && r != 'A' {
-			t.Fatalf("rune %q mapped to kVK_ANSI_A (0x00), which causes Gecko to type 'a'", r)
+			t.Fatalf("%q mapped to the key of 'a', which Gecko types whatever the character sent with it", r)
 		}
 		p := pair{vk: vk, shift: shift}
 		if prev, dup := seen[p]; dup {
 			t.Fatalf("duplicate (vk=%#x, shift=%v) for %q and %q", vk, shift, prev, r)
 		}
 		seen[p] = r
-	}
-	if len(seen) != 95 {
-		t.Fatalf("expected 95 distinct printable ASCII mappings, got %d", len(seen))
-	}
-
-	// Verify representative URL runes from Makino's Zen address-bar report.
-	for _, r := range "https://codeup.aliyun.com/repo?tab=keys&id=42#top" {
-		vk, _ := darwinRuneKey(r)
-		if vk == 0x00 && r != 'a' {
-			t.Fatalf("URL rune %q unexpectedly mapped to 0x00 ('a')", r)
-		}
 	}
 	if vk, shift := darwinRuneKey(':'); vk != 0x29 || !shift {
 		t.Fatalf("':' mapped to (vk=%#x, shift=%v), want (0x29, true)", vk, shift)

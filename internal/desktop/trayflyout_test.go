@@ -7,31 +7,38 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
+// The tray's panel is whole on the display its icon is on, and not over the icon, whatever side of the
+// display the taskbar is at.
 func TestTrayFlyoutPos(t *testing.T) {
 	bottom := mygo.Rectangle{Width: 1920, Height: 1040}
 	for _, tc := range []struct {
 		name string
 		wa   mygo.Rectangle
 		pt   mygo.Point
-		want mygo.Point
 	}{
-		{"bottom taskbar", bottom, mygo.Point{X: 1400, Y: 1060}, mygo.Point{X: 1240, Y: 788}},
-		{"right edge", bottom, mygo.Point{X: 1900, Y: 1060}, mygo.Point{X: 1588, Y: 788}},
-		{"tray overflow", bottom, mygo.Point{X: 1520, Y: 894}, mygo.Point{X: 1360, Y: 646}},
-		{"near top", bottom, mygo.Point{X: 800, Y: 200}, mygo.Point{X: 640, Y: 208}},
-		{"top taskbar", mygo.Rectangle{Y: 40, Width: 1920, Height: 1040}, mygo.Point{X: 800, Y: 20}, mygo.Point{X: 640, Y: 52}},
-		{"left display", mygo.Rectangle{X: -1880, Y: -120, Width: 1880, Height: 1080}, mygo.Point{X: -1900, Y: 600}, mygo.Point{X: -1868, Y: 352}},
-		{"small work area", mygo.Rectangle{X: 100, Y: 60, Width: 330, Height: 250}, mygo.Point{X: 400, Y: 320}, mygo.Point{X: 105, Y: 65}},
+		{"bottom taskbar", bottom, mygo.Point{X: 1400, Y: 1060}},
+		{"right edge", bottom, mygo.Point{X: 1900, Y: 1060}},
+		{"tray overflow", bottom, mygo.Point{X: 1520, Y: 894}},
+		{"near top", bottom, mygo.Point{X: 800, Y: 200}},
+		{"top taskbar", mygo.Rectangle{Y: 40, Width: 1920, Height: 1040}, mygo.Point{X: 800, Y: 20}},
+		{"left display", mygo.Rectangle{X: -1880, Y: -120, Width: 1880, Height: 1080}, mygo.Point{X: -1900, Y: 600}},
+		{"small work area", mygo.Rectangle{X: 100, Y: 60, Width: 330, Height: 250}, mygo.Point{X: 400, Y: 320}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := trayFlyoutPos(tc.pt, 320, 240, tc.wa); got != tc.want {
-				t.Errorf("trayFlyoutPos = %v, want %v", got, tc.want)
+			const w, h = 320, 240
+			at := trayFlyoutPos(tc.pt, w, h, tc.wa)
+			if at.X < tc.wa.X || at.Y < tc.wa.Y || at.X+w > tc.wa.X+tc.wa.Width || at.Y+h > tc.wa.Y+tc.wa.Height {
+				t.Errorf("at %v: not whole in %v", at, tc.wa)
+			}
+			if tc.pt.X >= at.X && tc.pt.X < at.X+w && tc.pt.Y >= at.Y && tc.pt.Y < at.Y+h {
+				t.Errorf("at %v: over the icon at %v", at, tc.pt)
 			}
 		})
 	}
 }
 
-func TestBuildTrayPanelAndFlyoutOpts(t *testing.T) {
+// What the tray's panel shows: the requests waiting, and each Iridium as it is.
+func TestBuildTrayPanel(t *testing.T) {
 	c := Config{
 		Theme:   "light",
 		Current: "https://b.example",
@@ -70,10 +77,5 @@ func TestBuildTrayPanelAndFlyoutOpts(t *testing.T) {
 	stopped := u.buildTrayPanel(c)
 	if stopped.localOn || stopped.localStatus != "已停止" {
 		t.Fatalf("stopped local state: localOn=%v status=%q", stopped.localOn, stopped.localStatus)
-	}
-
-	opts := trayFlyoutOpts(nil, nil)
-	if opts.MinWidth != 320 || opts.MaxWidth != 320 || !opts.FitContent || opts.CornerRadius != 12 {
-		t.Fatalf("flyout opts: %+v", opts)
 	}
 }

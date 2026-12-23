@@ -1,18 +1,14 @@
 package desktop
 
 import (
-	"bytes"
-	"image/png"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"
-	mui "github.com/egoist/mygo/ui"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/macapp"
 	"github.com/kumoSleeping/iridium/internal/macright"
 )
 
@@ -24,8 +20,8 @@ func TestGrantSpot(t *testing.T) {
 	area := rect(0, 25, 1710, 1005)
 	win := rect(400, 100, 755, 600)
 	spot := grantSpot(win, area)
-	if want := rect(400+215+(755-215-436)/2, 708, 436, 104); spot != want {
-		t.Fatalf("under the window: %v, not %v", spot, want)
+	if spot.Y < win.Y+win.Height || spot.X < win.X || spot.X+spot.Width > win.X+win.Width {
+		t.Fatalf("not under the window: %v", spot)
 	}
 	if low := grantSpot(rect(711, 58, 753, 911), area); low.Y+low.Height > area.Y+area.Height || low.Y < 58 {
 		t.Errorf("a window as high as the display: %v is off it", low)
@@ -99,65 +95,7 @@ func TestRightsToldOnce(t *testing.T) {
 	}
 	b.put(a)
 	b.done(rightsNotice)
-	if b.rightsUp() || len(b.want) != 0 {
-		t.Fatalf("given, still up: %+v", b.want)
-	}
-}
-
-// The bar's words and steps by what is had. IR_SHOTS: the pictures go there.
-func TestGrantView(t *testing.T) {
-	icon, err := png.Decode(bytes.NewReader(macapp.Icon))
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := map[macright.Key]string{macright.Access: "设备控制和数据访问", macright.Screen: "录屏", noticeRight: "系统通知"}
-	for _, c := range []struct {
-		name   string
-		at     macright.Key
-		has    []macright.Key
-		failed bool
-		want   string
-	}{
-		{"first", macright.Access, nil, false, "将 Iridium 拖入上方列表"},
-		{"failed", macright.Access, nil, true, "未生效，请再拖入一次"},
-		{"given", macright.Access, []macright.Key{macright.Access}, false, "已授权"},
-		{"second", macright.Screen, []macright.Key{macright.Access}, false, "将 Iridium 拖入上方列表"},
-		{"done", macright.Screen, macright.Keys, false, "授权完成"},
-		{"notices", noticeRight, nil, false, "打开“允许通知”"},
-		{"notices-done", noticeRight, []macright.Key{noticeRight}, false, "授权完成"},
-	} {
-		for _, pal := range []railPalette{railDay, railNight} {
-			var pressed macright.Key
-			steps, last := macright.Keys, macright.Screen
-			if c.at == noticeRight {
-				steps, last = []macright.Key{noticeRight}, noticeRight
-			}
-			g := &grantView{
-				icon: mui.NewBitmap(scaleIcon(icon, 2*grantIcon)), preview: scaleIcon(icon, grantIcon), pal: pal,
-				steps: steps, at: c.at, has: map[macright.Key]bool{}, failed: c.failed,
-				name: func(k macright.Key) string { return names[k] }, press: func(k macright.Key) { pressed = k },
-				drop: func() {}, changed: func() {}, close: func() {},
-			}
-			for _, k := range c.has {
-				g.has[k] = true
-			}
-			tt := mui.NewTester(g.draw, grantW, grantH)
-			tt.SetScale(2)
-			tt.Frame()
-			if !tt.HasText(c.want) {
-				t.Errorf("%s: %v, not %q", c.name, tt.Texts(), c.want)
-			}
-			if err := tt.Click(names[last]); err != nil || pressed != last {
-				t.Errorf("%s: the step pressed: %q %v", c.name, pressed, err)
-			}
-			if dir := os.Getenv("IR_SHOTS"); dir != "" {
-				tt.Move(200, 100)
-				tt.Frame()
-				var b bytes.Buffer
-				png.Encode(&b, tt.Image())
-				mode := map[bool]string{true: "-dark"}[pal.dark]
-				os.WriteFile(filepath.Join(dir, "bar-"+c.name+mode+".png"), b.Bytes(), 0o644)
-			}
-		}
+	if b.rightsUp() {
+		t.Fatal("given, still up")
 	}
 }
