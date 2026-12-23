@@ -1,7 +1,6 @@
 package store
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,95 +53,74 @@ func TestReferencedLinkIDsScansMessagesInputsProfilesAndMemories(t *testing.T) {
 	}
 }
 
-func TestAutoMaintainAndIncrementalVacuum(t *testing.T) {
+// The daemon's own upkeep drops what a stream was sent more than a day ago and gives its room back
+// to the disk; the calls and the inputs stay, however old (they are who said each message). A
+// database from before it could give room back does so once it was vacuumed (Settings › storage).
+func TestAutoMaintain(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "iridium.db")
-	st, err := Open(dbPath)
+	st, err := Open(filepath.Join(dir, "iridium.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-
 	ctx := t.Context()
-	stats0, err := st.DBStats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if stats0.AutoVacuum != 2 {
-		t.Fatalf("new DB auto_vacuum = %d, want 2 (INCREMENTAL)", stats0.AutoVacuum)
-	}
-
-	nowRef := time.Now()
-	oldOutbox := nowRef.Add(-48 * time.Hour).UnixMilli()
-	freshOutbox := nowRef.Add(-1 * time.Hour).UnixMilli()
-	oldCall := nowRef.Add(-10 * 24 * time.Hour).UnixMilli()
-	freshCall := nowRef.Add(-2 * 24 * time.Hour).UnixMilli()
-	oldInput := nowRef.Add(-45 * 24 * time.Hour).UnixMilli()
-	freshInput := nowRef.Add(-5 * 24 * time.Hour).UnixMilli()
-
+	now := time.Now()
+	ago := func(d time.Duration) int64 { return now.Add(-d).UnixMilli() }
+	const day = 24 * time.Hour
 	big := strings.Repeat("x", 64<<10)
-	for i := range 16 {
-		if _, err := st.db.ExecContext(ctx, `INSERT INTO outbox (plugin, chat, type, data, at) VALUES ('satori', 'c', 'ev', ?, ?)`, big, oldOutbox+int64(i)); err != nil {
-			t.Fatal(err)
+	exec := func(st *Store, q string, args ...any) {
+		t.Helper()
+		if _, err := st.db.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO outbox (plugin, chat, type, data, at) VALUES ('satori', 'c', 'ev', 'keep', ?)`, freshOutbox); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO calls (session, channel, open, at) VALUES ('s1', 'c1', 0, ?), ('s1', 'c1', 0, ?), ('s1', 'c1', 1, ?)`, oldCall, freshCall, oldCall); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.db.ExecContext(ctx, `INSERT INTO inputs (id, session, terminal, text, state, created_at) VALUES ('in-old', 's1', 'web', ?, 'sent', ?), ('in-fresh', 's1', 'web', 'ok', 'sent', ?), ('in-queued', 's1', 'web', 'wait', 'queued', ?)`, big, oldInput, freshInput, oldInput); err != nil {
-		t.Fatal(err)
+	// smaller: the database takes less room after the upkeep, with a megabyte of old rows to drop.
+	smaller := func(st *Store) bool {
+		t.Helper()
+		for range 16 {
+			exec(st, `INSERT INTO outbox (plugin, chat, type, data, at) VALUES ('satori', 'c', 'ev', ?, ?)`, big, ago(2*day))
+		}
+		before, err := st.DBStats(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.AutoMaintainAt(ctx, now); err != nil {
+			t.Fatal(err)
+		}
+		after, err := st.DBStats(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return after.TotalBytes < before.TotalBytes
 	}
 
-	beforeStats, err := st.DBStats(ctx)
+	exec(st, `INSERT INTO outbox (plugin, chat, type, data, at) VALUES ('satori', 'c', 'ev', 'keep', ?)`, ago(time.Hour))
+	exec(st, `INSERT INTO calls (session, channel, open, at) VALUES ('s1', 'c1', 0, ?), ('s1', 'c1', 0, ?), ('s1', 'c1', 1, ?)`, ago(10*day), ago(2*day), ago(10*day))
+	exec(st, `INSERT INTO inputs (id, session, terminal, text, state, created_at) VALUES ('in-old', 's1', 'web', 'old', 'sent', ?), ('in-fresh', 's1', 'web', 'ok', 'sent', ?), ('in-queued', 's1', 'web', 'wait', 'queued', ?)`, ago(45*day), ago(5*day), ago(45*day))
+	if !smaller(st) {
+		t.Error("the room of the rows dropped not given back")
+	}
+	for table, want := range map[string]int{"outbox": 1, "calls": 3, "inputs": 3} {
+		var n int
+		if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n); err != nil || n != want {
+			t.Errorf("%s: %d rows left (%v), want %d", table, n, err, want)
+		}
+	}
+
+	old, err := Open(filepath.Join(dir, "old.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.AutoMaintainAt(ctx, nowRef); err != nil {
+	defer old.Close()
+	exec(old, `PRAGMA auto_vacuum = NONE; VACUUM;`)
+	if smaller(old) {
+		t.Fatal("the old database is none: it gives room back already")
+	}
+	if err := old.Vacuum(ctx); err != nil {
 		t.Fatal(err)
 	}
-	afterStats, err := st.DBStats(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if afterStats.PageCount >= beforeStats.PageCount {
-		t.Fatalf("incremental vacuum did not shrink pages: before=%d after=%d freelist=%d", beforeStats.PageCount, afterStats.PageCount, afterStats.FreelistCount)
-	}
-
-	var outboxN, callsN, inputsN int
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM outbox`).Scan(&outboxN); err != nil || outboxN != 1 {
-		t.Fatalf("outbox remaining = %d (%v), want 1", outboxN, err)
-	}
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM calls`).Scan(&callsN); err != nil || callsN != 3 {
-		t.Fatalf("calls remaining = %d (%v), want all 3", callsN, err)
-	}
-	if err := st.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM inputs`).Scan(&inputsN); err != nil || inputsN != 3 {
-		t.Fatalf("inputs remaining = %d (%v), want all 3: who said each message", inputsN, err)
-	}
-
-	// Verify Store.Vacuum upgrades a legacy auto_vacuum=NONE DB permanently to INCREMENTAL.
-	legacyPath := filepath.Join(dir, "legacy.db")
-	if err := os.WriteFile(legacyPath, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	legacySt, err := Open(legacyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer legacySt.Close()
-	if _, err := legacySt.db.ExecContext(ctx, `PRAGMA auto_vacuum = NONE; VACUUM;`); err != nil {
-		t.Fatal(err)
-	}
-	if s1, err := legacySt.DBStats(ctx); err != nil || s1.AutoVacuum != 0 {
-		t.Fatalf("expected legacy auto_vacuum=0, got %+v (%v)", s1, err)
-	}
-	if err := legacySt.Vacuum(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if s2, err := legacySt.DBStats(ctx); err != nil || s2.AutoVacuum != 2 {
-		t.Fatalf("Vacuum did not enable auto_vacuum=INCREMENTAL: got %+v (%v)", s2, err)
+	if !smaller(old) {
+		t.Error("vacuumed, the old database gives no room back")
 	}
 }

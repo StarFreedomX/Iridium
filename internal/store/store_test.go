@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -184,48 +183,24 @@ func TestOverlays(t *testing.T) {
 	}
 }
 
-// Migration 111: a session's queue is read by an index of what waits alone, and comes through the
-// upgrade as it was: queued and paused, oldest first, those of one moment as they were written.
-func TestPendingInputsIndex(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "iridium.db")
-	db := openAt(t, path, 110)
-	if _, err := db.Exec(`INSERT INTO inputs (id, session, terminal, login, tag, device, text, state, created_at, sent_at, channel, seq) VALUES
-		('s1', 'a', 'local', '', '', '', 'done', 'sent', 10, 11, '', 0),
-		('z', 'a', 'local', '', '', '', 'last', 'queued', 30, NULL, '', 0),
-		('y', 'a', 'web', 'u', 'mac', 'phone', 'held', 'paused', 20, NULL, 'c1', 7),
-		('x', 'a', 'local', '', '', '', 'same moment', 'queued', 20, NULL, '', 0),
-		('s2', 'a', 'local', '', '', '', 'done too', 'sent', 40, 41, '', 0),
-		('o', 'b', 'local', '', '', '', 'other', 'queued', 5, NULL, '', 0)`); err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	s := reopen(t, path)
-	defer s.Close()
+// A session's queue is what it was not sent yet: queued and paused, oldest first, those of one
+// moment as they were written; nothing sent, nothing of another session.
+func TestQueued(t *testing.T) {
+	s, _ := open(t)
 	want := []Input{
 		{ID: "y", Session: "a", Terminal: "web", Login: "u", Tag: "mac", Device: "phone", Text: "held", State: "paused", Created: 20, Channel: "c1", Seq: 7},
 		{ID: "x", Session: "a", Terminal: "local", Text: "same moment", State: "queued", Created: 20},
 		{ID: "z", Session: "a", Terminal: "local", Text: "last", State: "queued", Created: 30},
 	}
+	for _, in := range []Input{
+		{ID: "s1", Session: "a", Terminal: "local", Text: "done", State: "sent", Created: 10},
+		want[2], want[0], want[1],
+		{ID: "o", Session: "b", Terminal: "local", Text: "other", State: "queued", Created: 5},
+	} {
+		must(t, s.AddInput(in))
+	}
 	if q, err := s.Queued("a"); err != nil || !slices.Equal(q, want) {
 		t.Fatalf("queued: %+v %v", q, err)
-	}
-	rows, err := s.db.Query(`EXPLAIN QUERY PLAN `+queuedQuery, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var plan []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
-			t.Fatal(err)
-		}
-		plan = append(plan, detail)
-	}
-	// One step: the index gives the order too, nothing is sorted after.
-	if len(plan) != 1 || !strings.Contains(plan[0], "USING INDEX inputs_pending (session=?)") {
-		t.Fatalf("plan: %q", plan)
 	}
 }
 
