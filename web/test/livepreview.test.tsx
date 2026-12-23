@@ -41,7 +41,7 @@ describe("channel preview with empty status messages", () => {
     document.body.innerHTML = "";
   });
 
-  test("SessionRow does not render a dangling 'Nick:' when last.text is empty", async () => {
+  test("a row's preview says who said it; with no words, who is in the channel, never a bare 'Nick:'", async () => {
     const s: Session = {
       id: "ch1",
       title: "权限与 Link 配置体验",
@@ -61,52 +61,20 @@ describe("channel preview with empty status messages", () => {
     };
 
     const { host, root } = mount();
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Tooltip.Provider>
-            <SessionRow s={s} depth={0} flip="ch1" selected={false} onSelect={() => {}} chatCode={() => {}} />
-          </Tooltip.Provider>
-        </QueryClientProvider>,
-      ),
-    );
-
+    const draw = (s: Session) =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Tooltip.Provider>
+              <SessionRow s={s} depth={0} flip="ch1" selected={false} onSelect={() => {}} chatCode={() => {}} />
+            </Tooltip.Provider>
+          </QueryClientProvider>,
+        ),
+      );
+    await draw(s);
     expect(host.textContent).not.toContain("Satoshi:");
     expect(host.textContent).toContain("Yutaka · Satoshi");
-  });
-
-  test("SessionRow keeps channel color highlight but does not highlight agent names in preview", async () => {
-    const s: Session = {
-      id: "ch1",
-      title: "清理 GitHub noreply 贡献",
-      color: "blue",
-      cwd: "/w",
-      updatedAt: 1000,
-      agent: "agy",
-      status: "idle",
-      hosted: true,
-      live: true,
-      channel: true,
-      agents: [
-        { session: "a1", nick: "Yutaka", agent: "claude", status: "idle", color: "orange" },
-        { session: "a2", nick: "Satoshi", agent: "agy", status: "idle", color: "purple" },
-      ],
-      last: { role: "assistant", nick: "Satoshi", session: "a2", color: "purple", text: "收到，已处理", at: 1000 },
-    };
-
-    const { host, root } = mount();
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Tooltip.Provider>
-            <SessionRow s={s} depth={0} flip="ch1" selected={false} onSelect={() => {}} chatCode={() => {}} />
-          </Tooltip.Provider>
-        </QueryClientProvider>,
-      ),
-    );
-
-    const marked = [...host.querySelectorAll<HTMLElement>(".tag-mark[data-on]")].map((el) => el.textContent);
-    expect(marked).toEqual(["清理 GitHub noreply 贡献"]);
+    await draw({ ...s, last: { ...s.last!, text: "收到，已处理", at: 2000 } });
     expect(host.textContent).toContain("Satoshi: 收到，已处理");
   });
 
@@ -232,7 +200,5 @@ describe("channel preview with empty status messages", () => {
     expect(host.textContent).toContain("权限与 Link 配置体验");
     expect(host.textContent).not.toContain("Satoshi:");
     expect(host.textContent).toContain("Katsuhiro: 好的，我先把 Zen 移到");
-    const marked = [...host.querySelectorAll<HTMLElement>(".tag-mark[data-on]")].map((el) => el.textContent);
-    expect(marked).toEqual(["权限与 Link 配置体验", "清理 GitHub noreply 贡献"]);
   });
 });

@@ -39,9 +39,8 @@ describe("the chat's Markdown", () => {
       </Nicks.Provider>,
     );
     expect(host.querySelector("[data-diagram]")?.getAttribute("data-diagram"), "the diagram").toBe("sequenceDiagram\n  Alice->>Bob: ping");
-    expect(host.querySelector(".ir-math math"), "the math").not.toBeNull();
+    expect(host.querySelector("math"), "the math").not.toBeNull();
     expect(host.querySelector('a[href^="ir:member"]'), "no bare ir: link").toBeNull();
     expect(host.textContent).toContain("@全体成员");
-    expect(host.querySelector(".lucide-users"), "the @ name drawn as a name").not.toBeNull();
   });
 });

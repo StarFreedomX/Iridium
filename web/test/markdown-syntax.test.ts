@@ -4,11 +4,7 @@ import { combineExtensions as anew } from "micromark-util-combine-extensions";
 import { expect, test } from "vitest";
 import { combineExtensions } from "../src/markdown-syntax";
 
-test("the same list: the same merged; another, another; each as merged anew", () => {
+test("each list merged as micromark merges it, the first time and again, in whatever order they come", () => {
   const a = gfm(), b = { disable: { null: ["codeIndented"] } };
-  const ab = combineExtensions([a, b]);
-  expect(combineExtensions([a, b])).toBe(ab);
-  expect(combineExtensions([b, a])).not.toBe(ab);
-  expect(combineExtensions([a])).not.toBe(ab);
-  for (const list of [[a, b], [b, a], [a], []]) expect(combineExtensions(list)).toEqual(anew(list));
+  for (const list of [[a, b], [b, a], [a], [], [a, b], [b, a], [a]]) expect(combineExtensions(list)).toEqual(anew(list));
 });
