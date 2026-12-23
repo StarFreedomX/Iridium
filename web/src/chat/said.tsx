@@ -475,7 +475,7 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
  *  a picture, on the sender's side. going: where it is, when there are no words to mark. */
 function Sent({ left, going, withdraw, children }: { left?: boolean; going?: Going; withdraw?: Withdraw; children: ReactNode }) {
   return (
-    <div className={cn("relative flex w-85 max-w-full flex-col gap-2", left ? "items-start" : "items-end")}>
+    <div data-sent="" className={cn("relative flex w-85 max-w-full flex-col gap-2", left ? "items-start" : "items-end")}>
       {going && <SendState state={going} />}
       {withdraw && <WithdrawKey {...withdraw} />}
       {children}

@@ -119,7 +119,7 @@ export async function restore(id: string, it: Chat, accept: (copy: Copy) => bool
   // messages arrived in the channel since c.at.
   if (c.spans?.length) restoreSpans(c.spans);
   // Always draw the cached copy on frame 0 even if newer messages arrived since c.at: firstScreen
-  // refreshes in the background and ChannelLog.take (bump late, stick.tsx) / Messages.retake merge
+  // refreshes in the background and ChannelLog.take (bump late, scroll/scroll.tsx) / Messages.retake merge
   // server updates in place without blanking the pane or jumping the scroll position.
   const key = `session:${id}`;
   if (c.session && !getCarried(key)) setCarried(key, c.session);

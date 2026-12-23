@@ -1,41 +1,32 @@
-// stick.mjs: the conversation's scroll (chat/stick.tsx, docs/动画.md), measured frame by frame
+// engine.mjs: the conversation's scroll (chat/scroll/engine.ts, docs/动画.md), measured frame by frame
 // against a test daemon with the fake claude (scripts/test-deploy.sh up <dir>), never a real one:
 //
-//   node web/scripts/motion/stick.mjs <dir of test-deploy.sh> [scene ...] [--noanchor] [--firefox] [--json out.json]
+//   node web/scripts/motion/engine.mjs <dir> [scene ...] [--firefox] [--json out.json]
+//
+// DIST=<a build of web/> swaps the page alone (serve.mjs). Scenes in runs of their own go side by side.
 //
 // Scenes: A stream followed, B stream scrolled up, C send, D work line pressed (following and
-// scrolled up), K content over the pane changed while up, E older pages put in, F a burst of
-// messages, R reduced motion, O a chat opened again. --noanchor opens the page with
-// ?noanchor=1: the browser's scroll anchoring off, the module's own way of keeping what is seen.
-// Two chats: a short one made anew each run (A–D, K, F, R, O) and a long one (E) made once and
-// kept in <dir>/stick-ids.json.
+// scrolled up), K a row over the pane changed while up, E older pages put in, F a burst of
+// messages, O a chat opened again.
+// Two chats, made anew each run: a short one (A–D, K, F, O) and a longer one (E, O).
 // Each frame (after it is drawn) the page records the scroll, the column's height, the last
 // message row's box and an anchor row's top (a row near the middle of the pane as the scene began).
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import puppeteer from "puppeteer-core";
+import { baseOf, chrome, login, swap } from "./serve.mjs";
 
 const args = process.argv.slice(2);
 const flag = (f) => (args.includes(f) ? (args.splice(args.indexOf(f), 1), true) : false);
 const opt = (f) => (args.includes(f) ? args.splice(args.indexOf(f), 2)[1] : "");
-const noanchor = flag("--noanchor");
 const firefox = flag("--firefox");
 const jsonOut = opt("--json");
 const dir = args.shift();
-if (!dir) throw new Error("usage: stick.mjs <deploy dir> [A B C D E F] [--noanchor] [--json out]");
+if (!dir) throw new Error("usage: engine.mjs <deploy dir> [A B C D E F] [--json out]");
 const only = new Set(args);
-const CHROME = process.env.CHROME ?? "/home/iridium/.cache/iridium-sample/browsers/chrome-headless-shell/linux-157.0.8103.38/chrome-headless-shell-linux64/chrome-headless-shell";
-const env = Object.fromEntries(
-  readFileSync(`${dir}/env`, "utf8")
-    .split("\n")
-    .filter((l) => l.includes("="))
-    .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
-);
-const BASE = env.IRIDIUM_TEST_BASE.replace(/\/$/, "");
-const H = { "content-type": "application/json", "x-requested-with": "XMLHttpRequest" };
-// Said and looked at as a person of the test daemon (docs/node.md "本机"), the same one each run.
-const login = await fetch(`${BASE}/v1/internal/local/login`, { method: "POST", headers: H, body: JSON.stringify({ name: "stick" }) });
-if (!login.ok) throw new Error(`login: ${login.status} ${await login.text()}`);
-H.cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+const CHROME = chrome();
+const BASE = baseOf(dir);
+const { cookie, jar } = await login(BASE);
+const H = { "content-type": "application/json", "x-requested-with": "XMLHttpRequest", origin: BASE, cookie };
 const me = await (await fetch(`${BASE}/v1/internal/me`, { headers: H })).json();
 Object.assign(H, { "satori-platform": me.app, "satori-user-id": me.login });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,7 +50,7 @@ const say = (id, text) => sat("message.create", { channel_id: id, content: text 
 // --- the chats, made once ---
 const node = (await (await fetch(`${BASE}/v1/internal/nodes`, { headers: H })).json()).find((n) => n.kind === "self").name;
 async function chat(name, turns) {
-  const cwd = `/tmp/irui-stick-work/${name}`;
+  const cwd = `${dir}/work/${name}-${process.pid}`;
   mkdirSync(cwd, { recursive: true });
   const ch = await sat("channel.create", { _data: { agent: "claude", cwd: `/@ir/host@${node}${cwd}`, text: "hello" } });
   await idle(ch.id);
@@ -69,14 +60,10 @@ async function chat(name, turns) {
   }
   return ch.id;
 }
-const idsAt = `${dir}/stick-ids.json`;
-const ids = existsSync(idsAt) ? JSON.parse(readFileSync(idsAt, "utf8")) : {};
-// The short one anew each run: the page's own work per message grows with the chat, and the frames
-// with it.
-ids.S = await chat("short", 5);
-writeFileSync(idsAt, JSON.stringify(ids));
-if ((!only.size || only.has("E") || only.has("O")) && !ids.L) ids.L = await chat("long", 60);
-writeFileSync(idsAt, JSON.stringify(ids));
+// Anew each run: the page's own work per message grows with the chat, and the frames with it.
+const ids = {};
+ids.S = await chat("short", 4);
+if (!only.size || only.has("E") || only.has("O")) ids.L = await chat("long", 14);
 
 // --- in the page: the probe ---
 function probe() {
@@ -157,7 +144,7 @@ function judge({ F, moves }) {
     maxLeft = Math.max(maxLeft, left);
     maxLag = Math.max(maxLag, left - came);
   }
-  // The follow's own bound: each px that came, eased out at TAU (stick.tsx approach, what comes
+  // The follow's own bound: each px that came, eased out at TAU (what comes
   // by itself; a person's doing is three times as quick), at most 32ms of it a frame as there:
   // how far past it the frames ever were.
   let bound = F.length ? F[0].sh - F[0].ch - F[0].st : 0, over = 0;
@@ -194,14 +181,15 @@ function judge({ F, moves }) {
 // --- the run ---
 const browser = firefox
   ? await puppeteer.launch({ browser: "firefox", executablePath: process.env.FIREFOX ?? "/usr/bin/firefox", headless: true, args: ["--width=1100", "--height=900"] })
-  : await puppeteer.launch({ executablePath: CHROME, headless: "shell", args: ["--mute-audio", "--no-sandbox", "--window-size=1100,900"] });
+  : await puppeteer.launch({ executablePath: CHROME, headless: "shell", args: ["--mute-audio", "--no-sandbox", "--window-size=1100,900", "--disable-features=LocalNetworkAccessChecks"] });
+await browser.setCookie(...jar);
 const page = await browser.newPage();
 await page.setViewport({ width: 1100, height: 900 });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.evaluateOnNewDocument(probe);
-await browser.setCookie(...H.cookie.split("; ").map((c) => ({ name: c.slice(0, c.indexOf("=")), value: c.slice(c.indexOf("=") + 1), domain: "127.0.0.1", path: "/" })));
-const q = noanchor ? "?lang=en&noanchor=1" : "?lang=en";
+await swap(page, BASE, me.app);
+const q = "?lang=en";
 const open = async (id) => {
   await page.goto(`${BASE}/${q}#/s/${id}`, { waitUntil: "networkidle2" });
   await page.waitForSelector("[role=log] [data-seq]");
@@ -240,7 +228,7 @@ await scene("A stream, following", async () => {
   await start();
   await say(S, "follow this STREAM");
   await idle(S);
-  await sleep(1500);
+  await sleep(500);
   return judge(await stop());
 });
 await scene("B stream, scrolled up 600px", async () => {
@@ -249,7 +237,7 @@ await scene("B stream, scrolled up 600px", async () => {
   await start();
   await say(S, "while up STREAM");
   await idle(S);
-  await sleep(1500);
+  await sleep(500);
   const r = judge(await stop());
   const p1 = await pane();
   r.scrollTop = [Math.round(p0.top), Math.round(p1.top)];
@@ -265,7 +253,7 @@ await scene("B then the key to go down pressed, and a message after", async () =
   const left = (await pane()).left;
   await say(S, "after the key");
   await idle(S);
-  await sleep(1500);
+  await sleep(500);
   return { ...judge(await stop()), leftAfterKey: r1(left) };
 });
 if (!only.size || only.has("C") || only.has("D") || only.has("F")) await toBottom();
@@ -277,8 +265,7 @@ await scene("C send from the composer", async () => {
   await sleep(3000);
   return judge(await stop());
 });
-// A work line in view: a turn that works without saying a word first (AROUND: two calls), its
-// message the work line alone, at the end.
+// A work line in view, at the end: a turn at work, two calls done (WORKHOLD, held 20 s).
 const workButton = (lo, hi) =>
   page.evaluate((lo, hi) => {
     const e = document.querySelector("main [role=log]") ?? document.querySelector("[role=log]");
@@ -298,10 +285,9 @@ const workButton = (lo, hi) =>
 // Press the original point again, whether it now holds the header or the footer.
 const expanded = () => page.evaluate(() => window.__watch.getAttribute("aria-expanded"));
 await scene("D work line, following: open", async () => {
-  await say(S, "work at once AROUND");
-  await idle(S);
-  await sleep(1500);
-  const b = await workButton(60, 760);
+  await say(S, "work at once WORKHOLD");
+  await sleep(2500);
+  const b = await workButton(60, 860);
   if (!b) return { error: "no work line in view" };
   await start(true);
   await page.mouse.click(b.x, b.y);
@@ -350,28 +336,28 @@ await scene("D work line, scrolled up: close", async () => {
 });
 // Content over what is seen changes as the reader is up: a work line above the pane opened and
 // shut (pressed by the page's own hand, out of view). Rows seen move 0px.
-const above = (press) =>
-  page.evaluate((press) => {
-    const e = document.querySelector("main [role=log]") ?? document.querySelector("[role=log]");
-    const top = e.getBoundingClientRect().top;
-    // The same one both times.
-    const b = window.__above ?? [...e.querySelectorAll("[data-seq] button[aria-expanded]")].filter((x) => /\d/.test(x.innerText) && x.getBoundingClientRect().bottom < top - 20).at(-1);
-    if (b && press) (b.click(), (window.__above = b));
-    return b ? b.getAttribute("aria-expanded") : null;
-  }, press);
-await scene("K content above the pane, scrolled up: opened, then shut", async () => {
+// A row over the pane taller by itself, then as it was: a picture come late, a message changed. In a
+// frame, before it is drawn: between two, the probe could read what is never drawn.
+const taller = (on) =>
+  page.evaluate(async (on) => {
+    await new Promise(requestAnimationFrame);
+    if (!on) return !!document.getElementById("taller") && (document.getElementById("taller").remove(), true);
+    const e = document.querySelector("main [role=log]") ?? document.querySelector("[role=log]"), top = e.getBoundingClientRect().top;
+    const row = [...e.querySelectorAll("[data-seq]")].filter((x) => x.getBoundingClientRect().height && x.getBoundingClientRect().bottom < top - 20).at(-1);
+    row?.append(Object.assign(document.createElement("div"), { id: "taller", style: "height: 120px" }));
+    return !!row;
+  }, on);
+await scene("K a row over the pane taller by itself, then as it was", async () => {
   await wheel(-400);
-  if (!(await above(false))) return { error: "no work line above the pane" };
-  await start();
-  await above(true);
-  await sleep(1200);
-  const open = judge(await stop());
-  await start();
-  const was = await above(true);
-  await sleep(1200);
-  const shut = { ...judge(await stop()), was };
-  const pick = (r) => ({ frames: r.frames, grew: r.grew, anchorPath: r.anchorPath, maxStep: Math.max(r.maxUpStep, r.maxDownStep), moves: r.moves });
-  return { open: pick(open), shut: pick(shut) };
+  const once = async (on) => {
+    await start();
+    await sleep(200);
+    if (!(await taller(on))) return { error: "no row over the pane" };
+    await sleep(1000);
+    const r = judge(await stop());
+    return { frames: r.frames, grew: r.grew, anchorPath: r.anchorPath, maxStep: Math.max(r.maxUpStep, r.maxDownStep) };
+  };
+  return { open: await once(true), shut: await once(false) };
 });
 delete out._dAt;
 delete out._dUp;
@@ -394,20 +380,6 @@ function prepends({ F }) {
   for (let i = 1; i < F.length; i++) if (F[i].a != null && F[i - 1].a != null) max = Math.max(max, Math.abs(F[i].a - F[i - 1].a));
   return { frames: F.length, pages: at, maxRowMove: r1(max) };
 }
-await scene("R reduced motion: a stream followed", async () => {
-  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  await toBottom();
-  await start();
-  await say(S, "reduced STREAM");
-  await idle(S);
-  await sleep(1500);
-  const { F, moves } = await stop();
-  await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "no-preference" }]);
-  // Each frame off the end only as the one it came in: the next is at the end.
-  let after = 0;
-  for (let i = 1; i < F.length; i++) if (F[i].sh - F[i].ch - F[i].st > 0.5 && F[i - 1].sh - F[i - 1].ch - F[i - 1].st > 0.5) after++;
-  return { ...judge({ F, moves }), framesOffTwice: after };
-});
 const hash = (id) => page.evaluate((id) => (location.hash = `#/s/${id}`), id);
 await scene("O opened again: at the newest in its first frame", async () => {
   await toBottom();

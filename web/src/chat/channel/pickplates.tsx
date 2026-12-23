@@ -6,6 +6,7 @@
 // words, no mark of its own on each (kumo, 2026-12-03: 删掉打钩). Where they are is read from
 // the page as drawn, again as the column changes size.
 import { useLayoutEffect, useRef, useState } from "react";
+import { useScrollEngine } from "../scroll/scroll";
 import { PICK_SEQ } from "./pickblank";
 
 /** A pickable message as drawn: its number, its own top and foot, and its row's (its sender's
@@ -76,16 +77,15 @@ function rowOf(el: HTMLElement, column: HTMLElement): HTMLElement | null {
  *  rows, the column isolated); nothing while not picking. */
 export function PickPlates({ picked }: { picked: ReadonlySet<number> | null }) {
   const box = useRef<HTMLDivElement>(null);
+  const engine = useScrollEngine();
   const [shown, setShown] = useState<{ top: number; bottom: number }[]>([]);
   useLayoutEffect(() => {
     const column = box.current?.parentElement;
     if (!column || !picked) return setShown([]);
     const measure = () => setShown(plates(drawnIn(column), (n) => picked.has(n)));
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(column);
-    return () => ro.disconnect();
-  }, [picked]);
+    return engine?.watch(measure);
+  }, [picked, engine]);
   return (
     <div ref={box} aria-hidden className="pointer-events-none absolute inset-x-1 inset-y-0 -z-10 sm:inset-x-3">
       {shown.map((p, i) => (

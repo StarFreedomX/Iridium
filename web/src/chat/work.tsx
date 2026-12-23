@@ -32,7 +32,7 @@ import { Pictures, PictureToggle } from "./pictures";
 import { DiffStat, KindIcon, lasted, overIt, overRow, ROW, STEP_POP, STEP_POP_MAX, StepCard, StepLine, ThinkingLine, tok, took, tookOf, type Over } from "./said";
 export { overRow, STEP_POP, type Over };
 import { allStepsOf, readSteps, spanBlocks, spanBrief, spanSub, spanWhole, stepsOf } from "./spans";
-import { alignWork, anchorWork, workBottom } from "./stick";
+import { engineOf } from "./scroll/engine";
 
 export { allStepsOf, readSteps, stepsOf };
 
@@ -392,7 +392,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     intent.current++;
     setCard((c) => c && { ...c, open: false });
     const stays = open && to && !sameOnly(to, only);
-    if (!stays && reveal.current) anchorWork(reveal.current, !open);
+    if (!stays && reveal.current) engineOf(reveal.current)?.startFold(reveal.current, !open);
     // Keep the same rows until the fold has closed.
     if (!open || stays) setOnly(to);
     if (!stays) setOpen(channel, key, !open);
@@ -407,7 +407,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   const reverse = (event: MouseEvent<HTMLDivElement>) => {
     const row = reveal.current;
     if (open || !row || !event.detail || !row.hasAttribute("data-folding")) return;
-    const bottom = workBottom(row);
+    const bottom = engineOf(row)?.edgeOf(row);
     const height = row.previousElementSibling?.getBoundingClientRect().height ?? 0;
     if (bottom === undefined || event.clientY < bottom - height || event.clientY > bottom) return;
     event.preventDefault();
@@ -660,7 +660,7 @@ function useStepWindow(reveal: RefObject<HTMLDivElement | null>, count: number, 
       const height = footer?.getBoundingClientRect().height || 28;
       const size = pane?.clientHeight || window.innerHeight || 800;
       const rows = Math.ceil(size / height) + 1;
-      const bottom = workBottom(root);
+      const bottom = engineOf(root)?.edgeOf(root);
       const top = pane?.getBoundingClientRect().top ?? 0;
       // A scroll event can precede ResizeObserver on the final frame, when
       // the full height replaces the clipped height. Use the pinned edge.
@@ -715,7 +715,7 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
       frame.current = 0;
       el.removeAttribute("data-folding");
       el.style.removeProperty("height");
-      alignWork(el, true);
+      engineOf(el)?.endFold(el);
       retain(open);
     };
     const duration = motion.fold(open);
@@ -730,7 +730,6 @@ function useStepReveal(ref: RefObject<HTMLDivElement | null>, open: boolean) {
       // pointer even when the final list is taller than the pane.
       const end = open ? Math.min(extent, content!.getBoundingClientRect().height) : 0;
       el.style.height = Math.round(end + (start - end) * (1 - t) ** 3) + "px";
-      alignWork(el, false);
       frame.current = requestAnimationFrame(step);
     };
     step(began);
@@ -830,7 +829,7 @@ function StepList({ reveal, session, cwd, steps, live, held, only, open, reserve
     if (!open || !event.detail || !box.hasAttribute("data-up")) return;
     const footer = box.querySelector<HTMLElement>("[data-collapse]");
     if (!footer || footer.contains(event.target as Node)) return;
-    const bottom = workBottom(box) ?? footer.getBoundingClientRect().bottom;
+    const bottom = engineOf(box)?.edgeOf(box) ?? footer.getBoundingClientRect().bottom;
     if (event.clientY < bottom - footer.offsetHeight || event.clientY > bottom) return;
     event.stopPropagation();
     event.preventDefault();

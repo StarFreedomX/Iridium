@@ -155,7 +155,7 @@ export function useDockFold(fold: DockFold | undefined) {
 }
 
 /** The foot a phone's window keeps for the dock, px; 0 on a computer. For what is padded by a
- *  number (chat/stick.tsx); the rest by styles.css .win-foot. */
+ *  number (chat/scroll/scroll.tsx); the rest by styles.css .win-foot. */
 export function useDockFoot(): number {
   const phone = useMedia(PHONE);
   return useMemo(() => {

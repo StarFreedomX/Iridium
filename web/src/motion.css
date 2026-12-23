@@ -12,7 +12,7 @@
      g-dialog   the settings rise out of their key at the sidebar's foot (app.tsx)
      g-fade     plain cross-fade
      g-arrive   a row comes in under the last (an agent called, taking over): it rises in, the
-                conversation above pushed up by the chat's follow (chat/stick.tsx); g-depart: it fades
+                conversation above pushed up by the chat's follow (chat/scroll); g-depart: it fades
      g-wait     a placeholder of what is coming, of its size: comes after a moment, breathes
      g-breathe  what is going on now, in place (an agent's 思考中 between its steps): breathes
      g-swap     one icon for another in place, both drawn, cross-faded (a folder shut / open)
@@ -21,7 +21,8 @@
      g-drift    a deck at rest sways slowly sideways (the empty channel's hand on a phone); its
                 --drift-amp to 0px stills it, gliding
      reorder    rows that change places glide there (motion.ts useMoves)
-     send       the sent message pushes the chat up and fades in (motion.ts pushIn)
+     send       what was in the composer flies to its place in the conversation, which goes up with
+                it (chat/scroll/send.ts); a message come from elsewhere fades in (motion.ts pushIn)
      snap       a slider's knob and fill glide to the stop it snapped to (chat/effort.tsx); the
                 liquid in the fill flows on (chat/liquid.ts)
      turn       chat to chat on a computer: the persistent glass top bar stays live while the
@@ -33,6 +34,7 @@
   --move: 220ms;
   --fade: 150ms;
   --message-in: 120ms;
+  --send: 300ms;
   --popup-in: 150ms;
   --popup-out: 100ms;
   --expand: 180ms;
@@ -223,22 +225,31 @@
 .g-reveal > * {
   min-height: 0;
 }
-/* The room under the last row (chat/stick.tsx), set on the scroller many times a second: passed on
-   to this alone, not to every element of the conversation, each styled anew for it. */
-@property --rest {
-  syntax: "*";
-  inherits: false;
+/* A message on its way from the composer (chat/scroll/send.ts): what flies is not drawn in its row
+   meanwhile, and what was not in the composer (its face, its name, its files) comes in late. */
+[data-flying~="words"] :has(> [data-bubble-bg]),
+[data-flying~="pictures"] [data-picture] {
+  visibility: hidden;
 }
-@property --work-space {
+[data-flying] :is(.msg-head, .msg-row > :not(.msg-col), [data-sent] > :not([data-picture], :has([data-picture]))) {
+  opacity: var(--flown, 1);
+}
+/* A conversation: the room left under its last row (chat/scroll/engine.ts), and a row nothing is
+   drawn in: no height, no gap (chat/scroll/scroll.tsx Row; the column's gap-5). */
+[data-box]:has(> :empty) {
+  margin-bottom: calc(-5 * var(--spacing));
+}
+/* The room under the last row (chat/scroll/engine.ts), set on the scroller many times a second:
+   passed on to this alone, not to every element of the conversation, each styled anew for it. */
+@property --room {
   syntax: "*";
   inherits: false;
 }
 [role="log"]::after {
-  --rest: inherit;
-  --work-space: inherit;
+  --room: inherit;
   content: "";
   display: block;
-  height: calc(var(--work-space, 0px) + var(--rest, 0px));
+  height: var(--room, 0px);
 }
 .step-reveal {
   --step-height: calc(7 * var(--spacing));
@@ -269,7 +280,7 @@
 
 /* --- arrive: a row comes in at the conversation's end (an agent called, a subagent at work): whole
    at once in the layout, what is in it rising in; the conversation above is pushed up by the chat's
-   follow (chat/stick.tsx: its scroll place). Its height is not animated: a track opening laid
+   follow (chat/scroll: its scroll place). Its height is not animated: a track opening laid
    the whole conversation out again each frame, and moved it against the glide (kumo, 2026-11-17). --- */
 .g-arrive > * {
   animation: g-rise var(--dur-2) var(--ease-out) both;

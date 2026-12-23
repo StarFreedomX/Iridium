@@ -18,6 +18,7 @@ import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nod
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
 import { motion, pushIn } from "../../motion";
+import { fly } from "../scroll/send";
 import { openUsage, type UsageAt } from "../../route";
 import { useAhead } from "../../prefetch";
 import { useQueryClient } from "@tanstack/react-query";
@@ -45,7 +46,8 @@ import { shotsOf, type Said } from "../gallery-lib";
 import { Assistant, type AsDraft, Attached, ChoiceLine, clock, Compaction, EditedMark, Letter, Line, markDay, MsgRow, Pending, QUOTE_LINE, QuoteLine, Run, RunLine, When, YouBubble } from "../said";
 import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
-import { Stick, toEnd } from "../stick";
+import { toEnd } from "../scroll/engine";
+import { Row, Scroll } from "../scroll/scroll";
 import { ReplyActions } from "./actions";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
@@ -807,12 +809,12 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         {(mayDeal || emptyHand) && <Hand channel={id} show={emptyHand} />}
         {overlays}
-        <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
+        <Scroll key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH} quiet={asking} top={padTop}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-3.5">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
-              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} leaving={goes} className="relative flex min-w-0 flex-col">
+              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} leaving={goes}>
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
@@ -824,14 +826,18 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
               </LazyRows>
             )}
             {!hold && log.loaded && compacting && (
-              <div className="-mt-1">
+              <Row className="-mt-1">
                 <Compaction since={compactSince.current} />
-              </div>
+              </Row>
             )}
             {/* One being added (joining.tsx): 正在邀请, till its 已加入 line is here. */}
-            {!hold && <JoiningRows channel={id} msgs={log.msgs} lastTime={lastSentTime} />}
+            {!hold && (
+              <Row>
+                <JoiningRows channel={id} msgs={log.msgs} lastTime={lastSentTime} />
+              </Row>
+            )}
           </div>
-        </Stick>
+        </Scroll>
         {!hold && log.loaded && entryUnread.at !== undefined && entryUnread.unread !== undefined && (
           <EntryJump
             id={id}
@@ -1178,7 +1184,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           const leaving = sent?.leaving && !goes(g);
           return (
             <div key={l.key} aria-hidden={leaving || undefined} className={leaving ? "g-depart [--depart-gap:0.375rem]" : undefined}
-              ref={sent ? (el) => { if (el && arriving.delete(sent)) pushIn(el); } : undefined}>
+              ref={sent ? (el) => { if (el && arriving.delete(sent)) fly(el); } : undefined}>
               {l.m && l.m.author.kind === "person" ? (
                 <PersonLine m={l.m} a={l.m.author} bare={i > 0 || !!g.bare} channel={channel} who={who} call={call} may={may} quote={quote} edit={edit} quoted={quoted} old={old} jump={jump} waits={!!waits?.has(l.m.n)} withdraw={withdraw} />
               ) : sent ? pending?.(sent, i > 0 || !!g.bare) : null}

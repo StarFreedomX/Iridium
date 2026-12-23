@@ -24,6 +24,7 @@ import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { Agent, Command, Script, Session, SessionState as LiveSession } from "../api/types.gen";
 import { MARK_FOR, press } from "./bsattach";
+import { lift } from "./scroll/send";
 import { ScriptFace, useScripts } from "./channel/script";
 import { runShell, shellLine, useShellable } from "./shell";
 import { api, missing } from "../api/client";
@@ -422,6 +423,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   // an @word there lists the sessions to name.
   const [caret, setCaret] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const boxKey = `composer:${s.id}`;
   const picker = useRef<HTMLInputElement>(null);
   // The system's chooser asked for once: not again within a moment of its being asked for, nor of
@@ -795,6 +797,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       ...(needsUpload ? { prepare: () => prepareUploads(true) } : {}),
     };
     for (const a of sendingAtts) if (a.ref) other(a);
+    lift(shell.current);
     // The rows over the box (the answered, the attachments) shut at once as it goes, with the
     // bubble's coming: one move of the conversation, not the bubble's up and theirs down after.
     setSnap(true);
@@ -857,7 +860,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         />
       )}
       <HandPickChips channel={s.id} cards={hand} />
-    <div className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
+    <div ref={shell} className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
       <SeasonalBackdrop quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />
       {/* The message answered: its row opens and shuts as the attachments' does, no × (docs/
           前端设计规范.md): Esc, a Backspace in an empty box, or a press on it put it away. */}

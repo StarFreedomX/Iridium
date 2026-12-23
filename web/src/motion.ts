@@ -34,6 +34,7 @@ export const motion = {
   dur: (n: 1 | 2 | 3 | 4) => ms(token(`--dur-${n}`, ["150ms", "220ms", "220ms", "280ms"][n - 1])),
   move: () => ms(token("--move", "220ms")),
   fade: () => ms(token("--fade", "150ms")),
+  send: () => ms(token("--send", "300ms")),
   fold: (open: boolean) => ms(open ? token("--expand", "180ms") : token("--collapse", "140ms")),
   ease: (k: "out" | "in" | "spring") => token(`--ease-${k}`, "ease-out"),
 };

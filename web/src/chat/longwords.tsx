@@ -13,7 +13,7 @@ import { cn } from "../ui";
 import { FOLD_AT, FOLD_SHOW } from "./channel/folds";
 import { FoldMenu, useFold, type Fold } from "./foldstate";
 import { chatBodyLine, useChatSizes } from "./size";
-import { trackFold } from "./stick";
+import { trackFold } from "./scroll/engine";
 
 /** One of the words' lines: 15px type on 23px lines. */
 const LINE = 23;

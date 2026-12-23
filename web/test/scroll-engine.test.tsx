@@ -1,11 +1,12 @@
-// The conversation at its end and the tab behind another (chat/stick.tsx): nothing is drawn there,
+// The conversation at its end and the tab behind another (chat/scroll): nothing is drawn there,
 // so what came meanwhile was followed by nothing and eased through, top to bottom, as the tab came
 // back (kumo, 2026-11-26: Zen). Back in front it is at its end at once; so is more than a pane's
 // height come in one frame; a line written is still eased.
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { expandDown, Stick } from "../src/chat/stick";
+import { engineOf, expandDown } from "../src/chat/scroll/engine";
+import { Row, Scroll } from "../src/chat/scroll/scroll";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,8 +23,11 @@ beforeEach(() => {
   resized = [];
   frames = [];
   vi.stubGlobal("ResizeObserver", class { constructor(f: () => void) { resized.push(f); } observe() {} disconnect() {} });
-  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
-  vi.stubGlobal("cancelAnimationFrame", () => void (frames = []));
+  // One asked for is let go by its own number, as a browser does; the others are drawn.
+  let n = 0;
+  const asked = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => (asked.set(++n, f), frames.push(f), n));
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => void (frames = frames.filter((f) => f !== asked.get(id))));
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (hidden ? "hidden" : "visible") });
 });
@@ -33,18 +37,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** What was drawn is on the screen. */
+const painted = () => { for (let i = 0; i < 2; i++) act(() => frames.splice(0).forEach((f) => f(performance.now()))); };
+
 function open(rows: ReactNode, tail = 1) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   const draw = (rows: ReactNode, tail: number, snapshot = 0) =>
-    act(() => root!.render(<Stick tail={tail} older={async () => false} draw={() => {}} snapshot={snapshot} bottom={0}><div data-column>{rows}</div></Stick>));
+    act(() => root!.render(<Scroll tail={tail} older={async () => false} draw={() => {}} snapshot={snapshot} bottom={0}><div data-column>{rows}</div></Scroll>));
   // The pane laid out before the first draw reads it: the log's own sizes, as a browser has them.
   const proto = HTMLElement.prototype;
   const sizes = { scrollHeight: () => high, clientHeight: () => PANE };
   for (const [k, f] of Object.entries(sizes)) Object.defineProperty(proto, k, { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? f() : 0; } });
   draw(rows, tail);
   const el = host.querySelector<HTMLElement>('[role="log"]')!;
+  painted();
   return { el, draw, max: () => high - PANE };
 }
 const grew = (by: number) => act(() => ((high += by), resized.forEach((f) => f())));
@@ -232,20 +240,21 @@ describe("a chat at its end", () => {
 
   describe("while an agent works", () => {
     // A browser's own: the room under the last row is height too, and a place past the end is brought back to it.
-    const rest = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--rest")) || 0;
-    // ago: opened how long since (ms), its rows settled or not.
-    const busy = (ago = 1000) => {
+    const rest = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--room")) || 0;
+    // shown: its first frame drawn; ago: how long since (ms), its rows settled or not.
+    const busy = (shown = true, ago = 1000) => {
       const host = document.createElement("div");
       document.body.append(host);
       root = createRoot(host);
       const proto = HTMLElement.prototype;
       Object.defineProperty(proto, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? Math.max(PANE, high + rest(this)) : 0; } });
       Object.defineProperty(proto, "clientHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? PANE : 0; } });
-      const draw = (on: boolean, tail = 1) => act(() => root!.render(<Stick tail={tail} busy={on} older={async () => false} draw={() => {}} bottom={0}><div data-column><p>one</p></div></Stick>));
+      const draw = (on: boolean, tail = 1) => act(() => root!.render(<Scroll tail={tail} busy={on} older={async () => false} draw={() => {}} bottom={0}><div data-column><p>one</p></div></Scroll>));
       const then = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
       draw(true);
-      then.mockRestore();
       const el = host.querySelector<HTMLElement>('[role="log"]')!;
+      if (shown) painted();
+      then.mockRestore();
       const by = (px: number, told = true) => {
         high += px;
         el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - PANE);
@@ -282,6 +291,17 @@ describe("a chat at its end", () => {
       expect(c.el.scrollTop).toBe(20);
       c.by(-50);
       expect([c.el.scrollTop, c.rest()]).toEqual([20, 50]);
+    });
+
+    test("opened: shorter than its first layout before its first frame, at its end with no room", () => {
+      const c = busy(false), at = c.el.scrollTop;
+      c.by(-338);
+      expect([c.el.scrollTop, c.rest()]).toEqual([at - 338, 0]);
+      play();
+      const later = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 1000);
+      c.by(-29);
+      later.mockRestore();
+      expect([c.el.scrollTop, c.rest()]).toEqual([at - 338, 29]);
     });
 
     test("the turn over, the room is given up once, only down to the end", () => {
@@ -322,11 +342,11 @@ describe("a chat at its end", () => {
       root = null;
       const d = open(<p>one</p>);
       grew(-30);
-      expect(d.el.style.getPropertyValue("--rest")).toBe("");
+      expect(d.el.style.getPropertyValue("--room")).toBe("");
     });
 
     test("just opened: its rows settling shorter leave no room under them", () => {
-      const c = busy(100), at = c.el.scrollTop;
+      const c = busy(true, 100), at = c.el.scrollTop;
       c.by(-200);
       expect([c.el.scrollTop, c.rest()]).toEqual([at - 200, 0]);
     });
@@ -340,5 +360,83 @@ describe("a chat at its end", () => {
       act(() => void c.el.dispatchEvent(new Event("scroll")));
       expect([c.el.scrollTop, c.rest()]).toEqual([at, 0]);
     });
+  });
+
+  test("a row's box is as tall as what is drawn in it, and nothing else gives it a height", () => {
+    const c = open(<Row><p>one</p></Row>);
+    const box = c.el.querySelector<HTMLElement>("[data-box]")!, inner = box.firstElementChild as HTMLElement;
+    inner.getBoundingClientRect = () => ({ height: 40.5, width: 300, top: 0 }) as DOMRect;
+    Object.defineProperty(inner, "offsetHeight", { configurable: true, value: 41 });
+    act(() => engineOf(c.el)!.measure());
+    expect(box.style.height).toBe("40.5px");
+    // No size at all: taken out of the page, not nothing tall.
+    inner.getBoundingClientRect = () => ({ height: 0, width: 0, top: 0 }) as DOMRect;
+    Object.defineProperty(inner, "offsetHeight", { configurable: true, value: 0 });
+    act(() => engineOf(c.el)!.measure());
+    expect(box.style.height).toBe("40.5px");
+  });
+
+  test("a row nothing is drawn in is not the last words", () => {
+    const c = open(<><Row><p>said</p></Row><Row>{null}</Row></>);
+    let top = 0;
+    c.el.querySelector("p")!.closest<HTMLElement>("[data-box]")!.getBoundingClientRect = () => ({ top }) as DOMRect;
+    c.draw(<><Row><p>said</p></Row><Row>{null}</Row></>, 2);
+    grew(0);
+    const from = c.el.scrollTop;
+    top = 33;
+    grew(33);
+    expect(c.el.scrollTop).toBe(from + 33);
+  });
+
+  describe("a message sent", () => {
+    // One frame each 16ms, on a clock of its own.
+    const play = (each: () => void) => {
+      for (let i = 0; i < 80 && frames.length; i++) {
+        vi.advanceTimersByTime(16);
+        act(() => frames.splice(0).forEach((f) => f(performance.now())));
+        each();
+      }
+    };
+    const clock = (f: () => void) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      try { vi.advanceTimersByTime(5000); f(); } finally { vi.useRealTimers(); }
+    };
+
+    test("the conversation goes up with it on its curve, from where it stood; what comes meanwhile is eased beside it", () => clock(() => {
+      const c = open(<p>one</p>), e = engineOf(c.el)!, from = c.el.scrollTop, ways: number[] = [], seen: number[] = [];
+      // The composer, four lines, is one again (-60) as the message comes (+100).
+      e.fly({ ms: 300, ease: (t) => t, from, draw: (t) => void ways.push(t) });
+      high += 100;
+      act(() => e.toEnd("send"));
+      expect(c.el.scrollTop).toBe(from);
+      let n = 0;
+      play(() => {
+        seen.push(c.el.scrollTop);
+        if (++n === 4) grew(-60);
+        if (n === 8) grew(30);
+      });
+      expect(ways[0]).toBe(0);
+      expect(ways.at(-1)).toBe(1);
+      expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+      expect(c.el.scrollTop).toBe(from + 70);
+      const steps = seen.map((x, i) => x - (seen[i - 1] ?? from));
+      expect(Math.max(...steps)).toBeLessThan(12);
+    }));
+
+    test("the reader scrolls while it flies: the scroll is theirs, it goes on to its place", () => clock(() => {
+      const c = open(<p>one</p>), e = engineOf(c.el)!, ways: number[] = [];
+      e.fly({ ms: 300, ease: (t) => t, from: c.el.scrollTop, draw: (t) => void ways.push(t) });
+      high += 100;
+      act(() => e.toEnd("send"));
+      let n = 0, read = 0;
+      play(() => {
+        if (++n === 5) {
+          act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -80 })));
+          read = c.el.scrollTop -= 80;
+        }
+      });
+      expect(c.el.scrollTop).toBe(read);
+      expect(ways.at(-1)).toBe(1);
+    }));
   });
 });
