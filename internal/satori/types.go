@@ -52,13 +52,17 @@ type Identify struct {
 	// Live: Iridium's own: the connection takes an agent's message as it is written
 	// (message-created as it begins, message-updated as it grows and as its work goes on:
 	// docs/next/ui.md) in place of message-created once it is whole.
-	Live   bool `json:"_live,omitempty"`
+	Live bool `json:"_live,omitempty"`
+	// Rows: Iridium's own: "live" and "archived" whole once, then by the rows that changed
+	// (api.RowsChange).
+	Rows   bool `json:"_rows,omitempty"`
 	Deltas bool `json:"_deltas,omitempty"`
 }
 
 // Watch replaces the stream's keys. Keys present in both sets stay subscribed.
 type Watch struct {
 	Keys []string `json:"keys"`
+	Rows bool     `json:"-"` // Identify.Rows
 }
 
 // State is STATE's body: a state (api.StateEvent) or a draft (api.DraftEvent).

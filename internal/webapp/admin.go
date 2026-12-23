@@ -107,6 +107,23 @@ func (w *Web) Invites() []InviteInfo {
 	return out
 }
 
+// SetInvitePerms changes what the login that takes the pending invite id gets; edit makes the new
+// from the old. ErrNotFound: taken, expired, or none.
+func (w *Web) SetInvitePerms(id string, edit func(old []byte) ([]byte, error)) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	inv, ok := w.st.invites[id]
+	if !ok || inv.Setup || inv.Login != "" || !w.now().Before(inv.ExpiresAt) {
+		return ErrNotFound
+	}
+	perms, err := edit(inv.Perms)
+	if err != nil {
+		return err
+	}
+	inv.Perms = perms
+	return w.commitLocked(Change{Invites: []Invite{inv}})
+}
+
 // RevokeInvite removes the pending invite ref: its ID, or the name it holds (also "<node>/名字").
 func (w *Web) RevokeInvite(ref string) error {
 	key := ""

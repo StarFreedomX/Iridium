@@ -119,6 +119,12 @@ func (h *Host) wakeProducersSoon() {
 
 // Input executes one low-latency interactive control or clipboard action on this host.
 func (h *Host) Input(ctx context.Context, req api.CUInput) (api.CUInputResult, error) {
+	res, err := h.input(ctx, req)
+	res.Error = h.reason(req.By, res.Error)
+	return res, err
+}
+
+func (h *Host) input(ctx context.Context, req api.CUInput) (api.CUInputResult, error) {
 	if !h.Enabled() {
 		return api.CUInputResult{}, ErrDisabled
 	}
@@ -139,7 +145,9 @@ func (h *Host) Input(ctx context.Context, req api.CUInput) (api.CUInputResult, e
 		return api.CUInputResult{OK: true, Text: txt}, nil
 	}
 
-	// Do not interleave direct human clicks with an actively executing agent CU script.
+	// People's actions wait for each other, in turn: only an agent's running script refuses one.
+	h.inputMu.Lock()
+	defer h.inputMu.Unlock()
 	if !h.scriptMu.TryLock() {
 		return api.CUInputResult{}, ErrBusy
 	}
@@ -252,12 +260,10 @@ func (h *Host) Input(ctx context.Context, req api.CUInput) (api.CUInputResult, e
 		if err != nil {
 			return api.CUInputResult{}, err
 		}
-		count := req.Count
-		if count <= 0 {
-			count = 1
-		}
-		if count > 2 {
-			count = 2
+		// The first press of a double click was sent as it was made: this is the second alone.
+		press := 1
+		if req.Count >= 2 {
+			press = 2
 		}
 		btn := parseDirectButton(req.Button)
 		in, err := openTargetInput()
@@ -269,17 +275,12 @@ func (h *Host) Input(ctx context.Context, req api.CUInput) (api.CUInputResult, e
 		_ = in.Move(pt)
 		in.Hold(mods)
 		defer in.Hold(nil)
-		for i := 1; i <= count; i++ {
-			if i > 1 {
-				time.Sleep(30 * time.Millisecond)
-			}
-			if err := in.MouseButton(pt, btn, true, i); err != nil {
-				return api.CUInputResult{OK: false, Error: err.Error()}, nil
-			}
-			time.Sleep(28 * time.Millisecond)
-			if err := in.MouseButton(pt, btn, false, i); err != nil {
-				return api.CUInputResult{OK: false, Error: err.Error()}, nil
-			}
+		if err := in.MouseButton(pt, btn, true, press); err != nil {
+			return api.CUInputResult{OK: false, Error: err.Error()}, nil
+		}
+		time.Sleep(28 * time.Millisecond)
+		if err := in.MouseButton(pt, btn, false, press); err != nil {
+			return api.CUInputResult{OK: false, Error: err.Error()}, nil
 		}
 		h.wakeProducersSoon()
 		return api.CUInputResult{OK: true}, nil
@@ -392,7 +393,11 @@ func (h *Host) Input(ctx context.Context, req api.CUInput) (api.CUInputResult, e
 			return api.CUInputResult{OK: false, Error: err.Error()}, nil
 		}
 		defer in.Done()
-		if err := in.TypeText(req.Text, false); err != nil {
+		err = in.TypeText(req.Text, false)
+		if errors.Is(err, cu.ErrNotOnKeyboard) {
+			err = in.TypeText(req.Text, true)
+		}
+		if err != nil {
 			return api.CUInputResult{OK: false, Error: err.Error()}, nil
 		}
 		h.wakeProducersSoon()
@@ -429,6 +434,10 @@ func (h *Host) resolveDirectSpace(backend cu.Backend, windowID, displayID uint32
 	win, disp, err := resolveTarget(backend, windowID, displayID)
 	if err != nil {
 		return cu.Window{}, 0, 0, 0, 0, false, err
+	}
+	// The preview falls back to the display; a press meant for a closed window goes nowhere.
+	if win == nil && windowID != 0 {
+		return cu.Window{}, 0, 0, 0, 0, false, fmt.Errorf("window %d is closed", windowID)
 	}
 	if win != nil && win.LogicalW > 0 && win.LogicalH > 0 {
 		px := h.lookupWinPixels(win.ID)

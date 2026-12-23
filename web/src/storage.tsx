@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { get, write } from "./api/client";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { Agent } from "./api/types.gen";
 import { useAgents } from "./data";
@@ -8,10 +9,17 @@ import { bytes } from "./device/state";
 import { t } from "./i18n";
 import type { Key } from "./i18n/zh";
 import { Field } from "./rows";
-import { agentName, useSure } from "./ui";
+import { agentName, cn, useSure } from "./ui";
 import { errText, toast } from "./toast";
 
 type Volume = { count: number; bytes: number };
+export type MountStat = {
+  mount: string;
+  totalBytes: number;
+  freeBytes: number;
+  usedBytes?: number;
+  usedPct: number;
+};
 type QueueItem = {
   id: string;
   tier: "safe" | "caution";
@@ -36,13 +44,16 @@ const locationFields = [
   ["goCache", "space.goCache", null],
 ] as const;
 
-type Report = {
+export type Report = {
   locations?: Locations;
+  mounts?: MountStat[];
   plan?: string;
   agent: Agent | "";
   days: number;
   keep: number;
   at: number;
+  autoGcAt?: number;
+  autoVacuum?: boolean;
   running?: string;
   progress?: string;
   error?: string;
@@ -64,8 +75,10 @@ type Report = {
 };
 
 const path = "/v1/internal/storage";
-export const storageQ = { queryKey: ["disk-space"], queryFn: () => get<Report>(path), staleTime: 5000 };
-const key = "g-press min-h-8 rounded-md px-2 py-1.5 text-sm text-ink enabled:hover:bg-ink/6 disabled:opacity-40 pointer-coarse:min-h-10";
+export const storageQ = { queryKey: ["disk-space"] as const, queryFn: ({ client }: { client: QueryClient }) => apiOf(client).get<Report>(path), staleTime: 5000 };
+export const storageAhead = (qc: QueryClient) => void qc.prefetchQuery(storageQ);
+
+const key = "g-press min-h-8 rounded-md px-2 py-1.5 text-sm text-ink enabled:hover:g-picked disabled:opacity-40 pointer-coarse:min-h-10";
 const input = "w-24 rounded-md bg-transparent px-2 py-1 text-right tabular-nums focus:ring-1";
 const note = "px-2.5 py-1 text-xs leading-5 text-ink-3";
 const amount = (v: Volume) => v.count + " / " + bytes(v.bytes);
@@ -76,12 +89,14 @@ const queueMeta: Record<string, { title: Key; desc: Key }> = {
   "disk:released": { title: "space.q.released", desc: "space.q.released.desc" },
   "disk:thumbs": { title: "space.q.thumbs", desc: "space.q.thumbs.desc" },
   "disk:logs_stacks": { title: "space.q.logs_stacks", desc: "space.q.logs_stacks.desc" },
+  "disk:tmp_orphans": { title: "space.q.tmp_orphans", desc: "space.q.tmp_orphans.desc" },
   "db:transient_and_legacy": { title: "space.q.transient_and_legacy", desc: "space.q.transient_and_legacy.desc" },
   "disk:hold_outlog": { title: "space.q.hold_outlog", desc: "space.q.hold_outlog.desc" },
   "disk:links_unreferenced": { title: "space.q.links_unreferenced", desc: "space.q.links_unreferenced.desc" },
   "db:injections_archived": { title: "space.q.injections_archived", desc: "space.q.injections_archived.desc" },
   "db:fts_archived": { title: "space.q.fts_archived", desc: "space.q.fts_archived.desc" },
   "disk:remote_dsh": { title: "space.q.remote_dsh", desc: "space.q.remote_dsh.desc" },
+  "disk:worktrees_merged": { title: "space.q.worktrees_merged", desc: "space.q.worktrees_merged.desc" },
 };
 
 function Confirm({ label, run, disabled, danger }: { label: string; run: () => void; disabled?: boolean; danger?: boolean }) {
@@ -100,9 +115,10 @@ function Confirm({ label, run, disabled, danger }: { label: string; run: () => v
 }
 
 export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNode; children: ReactNode }> }) {
+  const api = useApi();
   const qc = useQueryClient();
   const kinds = useAgents().data ?? [];
-  const { data: d } = useQuery({ ...storageQ, refetchInterval: (q) => q.state.data?.running ? 1000 : false });
+  const { data: d, error: loadErr } = useQuery({ ...storageQ, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) });
   const [agent, choose] = useState<Agent | "">(d?.agent || "");
   const [days, age] = useState(String(d?.at ? d.days : 30));
   const [keep, retain] = useState(String(d?.keep || 3));
@@ -111,6 +127,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
   const [selected, setSelected] = useState<string[]>([]);
   const [batchConfirm, setBatchConfirm] = useState(false);
   const [vacuumAfter, setVacuumAfter] = useState(false);
+  const [draft, setDraft] = useState<Partial<Paths>>({});
 
   const busy = !!d?.running || pending;
   const same = !!d && d.agent === agent && String(d.days) === days && String(d.keep) === keep;
@@ -136,7 +153,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     setReview("");
     setBatchConfirm(false);
     try {
-      await write(
+      await api.write(
         "POST",
         path,
         action === "scan"
@@ -152,14 +169,13 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
   };
 
   const locations = d?.locations;
-  const [draft, setDraft] = useState<Partial<Paths>>({});
   const dirty = !!locations && locationFields.some(([name]) => draft[name] !== undefined && draft[name] !== locations[name]);
   const savePaths = async () => {
     if (!locations || !dirty || busy) return;
     setPending(true);
     try {
       const { scratch, cache, goCache } = { ...locations, ...draft };
-      const updated = await write<Report>("POST", path, {
+      const updated = await api.write<Report>("POST", path, {
         action: "locations", scratch: scratch.trim(), cache: cache.trim(), goCache: goCache.trim(),
       });
       await qc.cancelQueries({ queryKey: storageQ.queryKey });
@@ -209,13 +225,13 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 text-sm text-ink">
               <span className="font-medium">{itemTitle(it.id)}</span>
-              {!empty && it.needsVacuum && <span className="rounded bg-ink/8 px-1.5 py-0.5 text-[11px] text-ink-2">{t("space.needsVacuum")}</span>}
+              {!empty && it.needsVacuum && <span className="g-tag rounded px-1.5 py-0.5 text-[11px] text-ink-2">{t("space.needsVacuum")}</span>}
             </div>
             <p className="mt-0.5 text-xs leading-5 text-ink-3">{itemDesc(it.id)}</p>
             {!!it.samples?.length && (
               <details className="mt-1 text-xs text-ink-3">
                 <summary className="cursor-pointer select-none hover:text-ink">{t("space.samples", { n: it.samples.length })}</summary>
-                <div className="mt-1 max-h-32 overflow-auto rounded-md bg-ink/4 px-2 py-1.5 font-mono text-[11px] leading-5 text-ink-2">
+                <div className="mt-1 max-h-32 overflow-auto px-2 py-1 font-mono text-[11px] leading-5 text-ink-2 shadow-[inset_1px_0_0_var(--edge)]">
                   {it.samples.map((s) => <div key={s} className="break-all">{s}</div>)}
                 </div>
               </details>
@@ -237,15 +253,53 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     );
   };
 
+  const autoGcLabel = d?.autoVacuum ? t("space.autoGcIncremental") : t("space.autoGcHourly");
+  const autoGcStatus = d?.autoGcAt
+    ? `${autoGcLabel}  ${new Date(d.autoGcAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : autoGcLabel;
+
   return <>
-    {(!d || d.locations) && <Block title={t("space.locations")}>
+    {loadErr && <p className={note + " break-all text-err!"}>{errText(loadErr)}</p>}
+
+    {!!d?.mounts?.length && (
+      <Block title={t("space.mounts")}>
+        {d.mounts.map((m) => {
+          const level = m.usedPct >= 95 ? "danger" : m.usedPct >= 90 ? "warn" : "ok";
+          const barClass = level === "danger" ? "bg-err" : level === "warn" ? "bg-amber-500" : "bg-ink/45";
+          const pctClass = level === "danger" ? "font-semibold text-err" : level === "warn" ? "font-semibold text-amber-600 dark:text-amber-400" : "text-ink-2";
+          return (
+            <div key={m.mount} data-mount={m.mount} data-mount-level={level} className="px-2.5 py-2">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="shrink-0 font-mono text-sm text-ink">{m.mount}</span>
+                <span className="text-xs text-ink-3 tabular-nums">
+                  <span>{t("space.mountFree", { free: bytes(m.freeBytes), total: bytes(m.totalBytes) })}</span>
+                  <span className={cn("ml-2", pctClass)}>{m.usedPct}%</span>
+                </span>
+              </div>
+              <div
+                role="meter"
+                aria-label={m.mount}
+                aria-valuenow={m.usedPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-ink/10"
+              >
+                <div className={barClass} style={{ width: `${Math.min(Math.max(m.usedPct, 0), 100)}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </Block>
+    )}
+
+    {(!loadErr && (!d || d.locations)) && <Block title={t("space.locations")}>
       <form onSubmit={(e) => { e.preventDefault(); void savePaths(); }}>
         {locationFields.map(([name, label, fallback]) => {
           const value = draft[name] ?? locations?.[name] ?? "";
           const defaultPath = fallback ? locations?.[fallback] ?? "" : "";
           return (
             <div key={name} className="flex min-w-0 flex-col gap-1.5 px-2.5 py-1.5 sm:flex-row sm:items-center sm:gap-3">
-              <label htmlFor={"storage-" + name} className="shrink-0 text-sm">{t(label)}</label>
+              <label htmlFor={"storage-" + name} className="shrink-0 text-sm whitespace-nowrap">{t(label)}</label>
               <div className="flex min-w-0 flex-1 items-center gap-1 sm:justify-end">
                 <input
                   id={"storage-" + name}
@@ -274,7 +328,8 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
         </div>}
       </form>
     </Block>}
-    <Block title={t("space.filters")}>
+
+    {!loadErr && <Block title={t("space.filters")}>
       <Field label="Agent">
         <select className="max-w-full bg-transparent" value={agent} disabled={busy} onChange={(e) => choose(e.target.value as Agent | "")}>
           <option value="">{t("space.all")}</option>
@@ -283,6 +338,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
       </Field>
       <Field label={t("space.days")}><input className={input} type="number" min={0} max={36500} value={days} disabled={busy} onChange={(e) => age(e.target.value)} /></Field>
       <Field label={t("space.keep")}><input className={input} type="number" min={1} max={100} value={keep} disabled={busy} onChange={(e) => retain(e.target.value)} /></Field>
+      <Field label={t("space.autoGc")}><span className="text-xs text-ink-2 tabular-nums">{autoGcStatus}</span></Field>
       <div className="flex items-center justify-between px-2">
         <span className="text-xs text-ink-3">
           {d?.progress ? d.progress : d?.at ? t("space.updated") + " " + new Date(d.at).toLocaleString() : ""}
@@ -294,9 +350,9 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
       {!busy && d?.done && d.done !== "scan" && <p className={note}>{t("space.completed")}</p>}
       {!!d?.at && !busy && !allowed && <p className={note}>{t(same ? "space.noPlan" : "space.reset")}</p>}
       {(d?.incomplete || d?.holdIncomplete) && <p className={note}>{t("space.incomplete")}</p>}
-    </Block>
+    </Block>}
 
-    {!!d?.at && <>
+    {!loadErr && !!d?.at && <>
       <Block title={t("space.cache")}>
         <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -324,10 +380,10 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
           </span>
         </div>
 
-        <div className="bg-ink/4 px-2.5 py-1 text-xs font-medium text-ink-2">{t("space.tierSafe")}</div>
+        <div className="px-2.5 py-1 text-xs font-medium text-ink-2">{t("space.tierSafe")}</div>
         {safeItems.map(renderQueueRow)}
 
-        <div className="bg-ink/4 px-2.5 py-1 text-xs font-medium text-ink-2">{t("space.tierCaution")}</div>
+        <div className="px-2.5 py-1 text-xs font-medium text-ink-2">{t("space.tierCaution")}</div>
         {cautionItems.map(renderQueueRow)}
 
         <div className="border-t border-ink/8 px-2.5 py-2">
@@ -352,9 +408,9 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
             </button>
           </div>
           {batchConfirm && selItems.length > 0 && (
-            <div className="mt-2 rounded-lg border border-ink/12 bg-ink/3 p-2.5 text-xs">
+            <div className="mt-2 rounded-lg border border-ink/12 p-2.5 text-xs">
               <div className="font-medium text-ink">{t("space.applyConfirm", { n: selItems.length })}</div>
-              <ul className="mt-1 space-y-0.5 text-ink-2">
+              <ul className="mt-1 flex flex-col gap-0.5 text-ink-2">
                 {selItems.map((it) => (
                   <li key={it.id} className="flex justify-between gap-2 tabular-nums">
                     <span>{itemTitle(it.id)}</span>

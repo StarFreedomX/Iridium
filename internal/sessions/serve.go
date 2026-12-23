@@ -105,13 +105,20 @@ type Peer interface {
 	// (turn) reports on: told it with the turn's start (session.Notice.Reports), so that the turn
 	// is whose that one was there; "" none.
 	Reports(id, turn string) string
+	// Embed is text, said by session id's agent, with the files it shows by path as links of
+	// this Iridium: told it so, that it reads them from here (FileRead).
+	Embed(id, text string) string
+	// EmbedSaid is Embed of words it read in the record of session id, run for it: said while
+	// nobody told it of them (this Iridium's restart), so not linked yet. Words not in the
+	// record's last page are given back as they are.
+	EmbedSaid(ctx context.Context, id, text string) (string, error)
 }
 
 // PeerCalls are the calls of Peer another Iridium may make, made by their names as those of
 // Sessions are (none is written out here); every other is refused. Each checks at its entry what
 // it is of: a session, run for that Iridium.
 var PeerCalls = map[string]bool{
-	"Open": true, "Close": true, "Choices": true, "PeerSessions": true, "PeerUsage": true, "PeerQuota": true, "PeerSync": true, "PeerGitHub": true, "Decline": true,
+	"Open": true, "Close": true, "Choices": true, "PeerSessions": true, "PeerUsage": true, "PeerQuota": true, "PeerSync": true, "PeerGitHub": true, "Decline": true, "EmbedSaid": true,
 }
 
 var (
@@ -242,6 +249,9 @@ func Serve(ctx context.Context, c Conn, local Sessions, feed *Feed, h *hub.Hub, 
 			}
 			if n.Kind == session.NoticeTurnStart && n.Input == "" {
 				n.Reports = p.Reports(n.Session, n.Turn)
+			}
+			if n.Kind == session.NoticeMessage || n.Kind == session.NoticeTurnEnd {
+				n.Text = p.Embed(n.Session, n.Text)
 			}
 			if err := c.Write(ctx, Msg{S: n.Session, Notice: &n}); err != nil {
 				cancel()
@@ -436,7 +446,9 @@ func answer(ctx context.Context, local Sessions, feed *Feed, p Peer, m Msg, repl
 		if err := json.Unmarshal(m.A[1], &keys); err != nil {
 			return nil, fmt.Errorf("%w: RevokeTurn: bad keys", session.ErrBadRequest)
 		}
-		if r, ok := p.(interface{ RevokeTurn(id string, keys []string) }); ok {
+		if r, ok := p.(interface {
+			RevokeTurn(id string, keys []string)
+		}); ok {
 			r.RevokeTurn(id, keys)
 		}
 		return nil, nil
@@ -642,4 +654,4 @@ func missing(h Hello) []string {
 	return out
 }
 
-var errClosed = errors.New("the connection ended")
+var errClosed = errors.New("the connection ended") // internal: the connection ends

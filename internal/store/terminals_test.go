@@ -144,3 +144,42 @@ func TestSourceByText(t *testing.T) {
 		}
 	}
 }
+
+// A turn counted as it goes: one row an hour, model and payer, a turn once it ended; the next
+// turn's rows are its own.
+func TestTurnUsageAsItGoes(t *testing.T) {
+	s, _ := open(t)
+	const hour = 3600000
+	c := func(v float64) *float64 { return &v }
+	must(t, s.AddTurnUsage(Usage{At: hour, Terminal: "a", Session: "s", Agent: "claude", Model: "opus", Input: 1, CostUSD: c(1)}))
+	must(t, s.AddTurnUsage(Usage{At: hour + 5, Terminal: "a", Session: "s", Agent: "claude", Model: "opus", Input: 2, CostUSD: c(2)}))
+	must(t, s.AddTurnUsage(Usage{At: hour + 5, Terminal: "a", Session: "s", Agent: "claude", Model: "haiku", Input: 4}))
+	must(t, s.AddTurnUsage(Usage{At: hour + 6, Terminal: "a", Session: "s", Agent: "claude", Model: "haiku", Input: 4}))
+	must(t, s.AddTurnUsage(Usage{At: 2 * hour, Terminal: "a", Session: "s", Agent: "claude", Model: "opus", Input: 8, CostUSD: c(4)}))
+	must(t, s.AddTurnUsage(Usage{At: 2 * hour, Terminal: "b", Session: "s", Agent: "claude", Model: "opus", Input: 16, CostUSD: c(8)}))
+	must(t, s.AddTurnUsage(Usage{At: 2 * hour, Terminal: "a", Session: "other", Agent: "claude", Model: "opus", Input: 32}))
+	sum := func() (rows, turns int, input int64, cost float64) {
+		t.Helper()
+		u, err := s.UsageSince(0)
+		must(t, err)
+		by, err := s.UsageBy(0, func(time.Time) string { return "" }, nil, UsageOf{Sessions: func(id string) bool { return id == "s" }})
+		must(t, err)
+		for _, d := range by {
+			turns, input, cost = turns+d.Turns, input+d.Input, cost+d.CostUSD
+		}
+		return len(u), turns, input, cost
+	}
+	if rows, turns, input, cost := sum(); rows != 5 || turns != 0 || input != 35 || cost != 15 {
+		t.Fatalf("going: %d rows, %d turns, %d, %v", rows, turns, input, cost)
+	}
+	must(t, s.EndTurnUsage("s"))
+	must(t, s.EndTurnUsage("s"))
+	if rows, turns, input, cost := sum(); rows != 5 || turns != 2 || input != 35 || cost != 15 {
+		t.Fatalf("ended: %d rows, %d turns, %d, %v", rows, turns, input, cost)
+	}
+	must(t, s.AddTurnUsage(Usage{At: 2*hour + 1, Terminal: "a", Session: "s", Agent: "claude", Model: "opus", Input: 64, CostUSD: c(1)}))
+	must(t, s.EndTurnUsage("s"))
+	if rows, turns, input, _ := sum(); rows != 6 || turns != 3 || input != 99 {
+		t.Fatalf("the next: %d rows, %d turns, %d", rows, turns, input)
+	}
+}

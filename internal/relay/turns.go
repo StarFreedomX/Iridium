@@ -687,7 +687,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	if !ok {
 		return false
 	}
-	clean, status := satori.ExtractStatus(text)
+	clean, status := satori.ExtractStatus(r.host.Embed(c.Session, text))
 	buttons := replyButtons(status.Buttons)
 	// Check before applying a handoff: recovering it twice must not wake its target twice.
 	if r.saidThere(c, clean, status, buttons) {

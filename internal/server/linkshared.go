@@ -9,6 +9,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
@@ -41,20 +42,24 @@ type sharedLine struct {
 // unseenShared is what of channel ch, after message seen, an agent of B (author, named who) has
 // not read as B reads it, not its own words (the newest page of them at most); behind: it may not
 // speak before it has read them (docs/channels.md "发送检查"): more than relay.BehindMax of those
-// that weigh (relay.Weighs: not the lines an agent writes on its way), or one that names it.
+// that weigh (relay.Weighs: not the lines an agent writes on its way), or one that names it, said
+// since it joined, as of an agent here (relay.Relay.channelWords).
 func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []sharedLine, behind bool, err error) {
 	rows, err := s.ch.Between(ch, seen, 0, 2000)
 	if err != nil {
 		return nil, false, err
 	}
 	rows = slices.DeleteFunc(rows, func(m channel.Message) bool { return !sharedShown(m) || m.Author == author })
+	// A member here by this one's ID for it, its words by its own Iridium's (docs/link.md "加入").
+	_, sid, _ := ident.Session(author)
+	me, _ := s.memberRow(ch, ident.AgentOf(s.self, sid))
 	call := "@" + strings.ToLower(who)
 	named := slices.ContainsFunc(rows, func(m channel.Message) bool {
-		return strings.Contains(strings.ToLower(satori.AtWords(m.Text, s.nameOfID)), call)
+		return m.At >= me.Joined && strings.Contains(strings.ToLower(satori.AtWords(m.Text, s.nameOfID)), call)
 	})
 	weigh := 0
 	for _, m := range rows {
-		if relay.Weighs(m) {
+		if m.At >= me.Joined && relay.Weighs(m) {
 			weigh++
 		}
 	}
@@ -67,7 +72,7 @@ func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []shar
 
 // namedIn: a message of channel ch as B reads it (sharedShown) names file link ref.
 func (s *Server) namedIn(ch, ref string) bool {
-	ms, err := s.ch.Search(ch, ref, 50)
+	ms, err := s.ch.Search(ch, ref, 0, -1, 50)
 	if err != nil {
 		return false
 	}
@@ -94,9 +99,51 @@ func (s *Server) carriedIn(ch, ref string) (string, bool) {
 	return "", false
 }
 
+// channelFileSession is the session file ref is of where a non-gone message of channel ch
+// carries it (the channel's, or the agent's whose words it is), including drafts in progress.
+func (s *Server) channelFileSession(ch, ref string) (string, bool) {
+	if s.ch == nil {
+		return "", false
+	}
+	ms, err := s.ch.WithFile(ch, ref, 20)
+	if err != nil {
+		return "", false
+	}
+	for _, m := range slices.Backward(ms) {
+		if !channelShown(m) {
+			continue
+		}
+		at := ch
+		if !m.D.Sent && m.D.Session != "" {
+			at = m.D.Session
+		}
+		return at, true
+	}
+	return "", false
+}
+
+// channelHasLink reports whether a non-gone message of channel ch carries or names file link ref.
+func (s *Server) channelHasLink(ch, ref string) bool {
+	if s.ch == nil {
+		return false
+	}
+	if _, ok := s.channelFileSession(ch, ref); ok {
+		return true
+	}
+	ms, err := s.ch.Search(ch, ref, 0, -1, 50)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(ms, func(m channel.Message) bool { return channelShown(m) && slices.Contains(files.Links(m.Text), ref) })
+}
+
+func channelShown(m channel.Message) bool {
+	return (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && !m.Gone
+}
+
 // sharedShown: m is one B reads: what a person or an agent said, whole, not taken back.
 func sharedShown(m channel.Message) bool {
-	return (m.Kind == channel.KindUser || m.Kind == channel.KindSaid) && !m.D.Writing && !m.Gone
+	return channelShown(m) && !m.D.Writing
 }
 
 // behindText tells an agent refused for what it has not read (missed) what to do.

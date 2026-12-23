@@ -71,7 +71,7 @@ func TestFolderAccessInLoginList(t *testing.T) {
 }
 
 // A host admin may manage ordinary users across the upgrade. An admin without
-// bash cannot remove another admin; Admin[Bash] can, the Master excepted.
+// bash cannot remove another admin; a Member can, the Master excepted.
 func TestAdminRemoval(t *testing.T) {
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
@@ -114,7 +114,7 @@ func TestAdminRemoval(t *testing.T) {
 	bash := l.addPanel("bash")
 	remove(bash, master, 403)
 	if code := l.asLogin(l.s.webToken, bash, "DELETE", "/v1/internal/machines/host/access/"+url.PathEscape(l.s.personID(master)), nil, nil); code != 403 {
-		t.Fatalf("Admin[Bash] revokes the Master's grant: %d, want 403", code)
+		t.Fatalf("Member revokes the Master's grant: %d, want 403", code)
 	}
 	// Member peers can remove each other; Master remains protected.
 	fourth := l.addPanel("fourth")
@@ -136,7 +136,6 @@ func TestInviteAsGuest(t *testing.T) {
 	l.s.st.Assign(w.a, g, true)
 	var inv api.Invite
 	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad", Guilds: []int64{g}}, &inv)
-	l.want(400, "socket", "POST", "/v1/internal/invites", api.NewInvite{Bash: true, Guilds: []int64{g}}, nil)
 	l.want(400, "socket", "POST", "/v1/internal/invites", api.NewInvite{Guilds: []int64{g + 100}}, nil)
 	var slot []byte
 	for _, i := range l.s.web().Invites() {
@@ -225,6 +224,37 @@ func TestInviteMemberRow(t *testing.T) {
 	if a := joinAs("adm"); !a.Admin || !a.Bash || a.All || !a.ShareLink || !slices.Equal(a.Guilds, []int64{g}) || !slices.Equal(a.Harness, []string{"*"}) {
 		t.Fatalf("scoped admin invite = %+v", a)
 	}
+
+	// What is not said is not given; admin alone is every group and Harness.
+	l.want(200, "socket", "POST", "/v1/internal/invites", map[string]any{"name": "bare"}, nil)
+	if a := joinAs("bare"); a.Admin || a.Bash || a.All || len(a.Guilds) != 0 || len(a.Harness) != 0 {
+		t.Fatalf("bare invite = %+v", a)
+	}
+	l.want(200, "socket", "POST", "/v1/internal/invites", map[string]any{"name": "boss", "admin": true}, nil)
+	if a := joinAs("boss"); !a.Admin || !a.All || !slices.Equal(a.Harness, []string{"*"}) {
+		t.Fatalf("admin invite = %+v", a)
+	}
+
+	// Changed before it is taken: listed so, and what the login gets.
+	var inv api.Invite
+	l.want(200, "socket", "POST", "/v1/internal/invites", map[string]any{"name": "later", "harness": []string{"codex"}}, &inv)
+	path := "/v1/internal/invites/" + inv.ID
+	l.want(200, "socket", "PATCH", path, map[string]any{"harness": []string{"claude"}, "guilds": []int64{g}}, nil)
+	l.want(400, "socket", "PATCH", path, map[string]any{"harness": []string{"nope"}}, nil)
+	if code := l.asLogin(l.s.webToken, w.guest, "PATCH", path, map[string]any{"admin": true}, nil); code != 403 {
+		t.Fatalf("a guest changes an invite: %d", code)
+	}
+	var apps api.Apps
+	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &apps)
+	i := slices.IndexFunc(apps.Invites, func(p api.PendingInvite) bool { return p.ID == inv.ID })
+	if i < 0 || apps.Invites[i].Grant == nil || !slices.Equal(apps.Invites[i].Grant.Harness, []string{"claude"}) {
+		t.Fatalf("listed: %+v", apps.Invites)
+	}
+	if a := joinAs("later"); a.Admin || a.All || !slices.Equal(a.Guilds, []int64{g}) || !slices.Equal(a.Harness, []string{"claude"}) {
+		t.Fatalf("changed invite = %+v", a)
+	}
+	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+inv.ID, nil, nil)
+	l.want(404, "socket", "PATCH", path, map[string]any{"admin": true}, nil)
 
 	// Unknown Harness kind and All + Guilds are rejected.
 	l.want(400, "socket", "POST", "/v1/internal/invites", map[string]any{"name": "bad", "harness": []string{"nope"}}, nil)
@@ -352,7 +382,7 @@ func TestGuestAnswers(t *testing.T) {
 }
 
 // 公网访问 through an agent's ir (docs/public.md): an agent does what its turn's person may (kumo
-// #235): of an Admin[Bash]'s turn it reads and changes it, of a guest's turn not even reads. This
+// #235): of a Member's turn it reads and changes it, of a guest's turn not even reads. This
 // machine's one-time link stays the host's own ir's.
 func TestPublicByAgents(t *testing.T) {
 	t.Parallel()
@@ -791,7 +821,7 @@ func TestGuestChangeOpenStream(t *testing.T) {
 	if err := s.setHostAccess(w.guest, store.Access{Admin: true, Bash: true}); err != nil {
 		t.Fatal(err)
 	}
-	// Admin[Bash] via public.origin gains the full channel list and watches "public" (kumo #60).
+	// Member via public.origin gains the full channel list and watches "public" (kumo #60).
 	seen("made not a guest", func(l []api.Session, p string) bool {
 		return has(l, w.b) && has(l, w.helperB) && strings.Contains(p, "origin")
 	})
@@ -960,5 +990,15 @@ func (w *accessWorld) wakeNone(t *testing.T, chs ...string) {
 				}
 			}
 		}
+	}
+}
+
+// A Member naming a computer that is not there (or has not said what it is yet) is refused.
+func TestRightsNoSuchComputer(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	id := l.addPanel("mem")
+	if _, err := l.s.rights(caller{Identity: l.s.webWho(id, "")}, "gone"); err == nil {
+		t.Fatal("rights at no computer")
 	}
 }

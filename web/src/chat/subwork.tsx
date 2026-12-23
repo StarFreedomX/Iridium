@@ -8,7 +8,7 @@ import { Bot, ScrollText } from "lucide-react";
 import { createContext, useContext, useRef, useState } from "react";
 import type { Agent, Session } from "../api/types.gen";
 import { t } from "../i18n";
-import { useList } from "../store";
+import { rowIn, useList } from "../store";
 import { working } from "../tree";
 import { cn, Lamp, Logo, PopSurface } from "../ui";
 import { CARD_POP, ProfileCard } from "./channel/profilecard";
@@ -31,7 +31,7 @@ export type Sub = { name: string; agent: Agent; session?: Session; model?: strin
  *  of session parent. */
 export function useSub(parent: string | undefined, of: { id?: string; name: string; model?: string; session?: Session }): Sub {
   const list = useList();
-  const row = list?.find((x) => x.id === parent);
+  const row = rowIn(list, parent);
   const s = of.session ?? (parent ? subFor(of, (list ?? []).filter((x) => x.subagent && x.parent === parent)) : undefined);
   return { name: s && (s.workflow?.name || !of.name) ? subName(s) : of.name || t("row.subagent"), agent: s?.agent ?? row?.agent ?? "claude", ...(s ? { session: s } : {}), ...(of.model ? { model: of.model } : {}), working: !!s && working(s, row, Date.now()) };
 }

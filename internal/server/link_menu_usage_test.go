@@ -123,7 +123,7 @@ func TestPeopleOfIncludesGroupSharedLinks(t *testing.T) {
 
 	// Right-click menu actions from b on a's channel: changing approvers requires admin[bash].
 	if lid, ok := a.s.links.Of(b.s.self); ok {
-		a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true}, nil)
+		a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	}
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{cApp + "/*"}}}}
 	approvers := []string{cApp + "/*"}

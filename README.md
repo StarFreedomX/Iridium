@@ -36,7 +36,7 @@
 - **独立 `hold` 进程托管**：受管 Agent 运行于独立守护进程，Iridium 重启或升级不中断进行中的回合；同时支持自动发现、实时观察并接管本机终端中已启动的会话。
 - **空频道发牌 & 角色卡**：新建频道直接展开扇形手牌一键拉起本机或远端节点 Agent，可按需调整模型与思考强度；支持将头像、人格与色标保存为可复用角色卡，并兼容导入 DSH Desktop / OMD 人格。
 - **频道自动化 & 低延迟语音房间**：支持 `/命令`、关键词与 `cron` 定时触发频道脚本；每个文件夹组内置基于 WebRTC 与 RNNoise 降噪的低延迟语音房间。
-- **零明文凭据注入 & 统一五级权限**：密钥加密存于本地凭据库，`ir run --secret` 按需注入子进程并在输出与消息记录中自动打码；本机、单向 Link、个人电脑与凭据共用统一名单与五级权限（`Master` / `Admin[Bash]` / `Admin` / `User` / `User[Guilds]`）。
+- **零明文凭据注入 & 统一权限**：密钥加密存于本地凭据库，`ir run --secret` 按需注入子进程并在输出与消息记录中自动打码；本机、单向 Link、个人电脑与凭据共用统一名单与三种身份（`Master` / `Member` / `Restricted`）。
 - **人机同源的 `ir` CLI**：终端用户、会话内 Agent 与外部 Bot 共用同一套 `ir api` / `ir sh` / `ir cp` / `ir run` 接口，支持 `ir api help` 逐级查阅参数与路由。
 
 ## 安装与启动
@@ -49,11 +49,19 @@
 curl -fsSL https://github.com/kumoSleeping/Iridium/releases/latest/download/install.sh | sh
 ```
 
-**Windows (PowerShell)**
+**Windows**
+
+推荐下载发布页的 `Iridium-Setup-<版本>-amd64.exe`（ARM64 用 `-arm64`）：安装向导支持 English、简体中文、繁體中文，可以改安装目录，创建桌面和开始菜单快捷方式，并在 Windows「设置 › 应用」里提供卸载入口。
+
+也可以命令行安装：
 
 ```powershell
 irm https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1 | iex
 ```
+
+**安卓**
+
+下载发布页的 `iridium-app-android-arm64.apk`（Android 8 起，64 位），安装后填服务器地址登录。应用只连接服务器，不在手机上运行 agent。
 
 也可直接从 [Releases](https://github.com/kumoSleeping/Iridium/releases/latest) 获取各平台安装包或归档。
 
@@ -100,7 +108,6 @@ ir api channel.create _data.agent=claude _data.cwd=. _data.text="…"     # 新�
 ir api message.create channel_id=<id> content="…"                       # 向指定频道发送消息
 ir api POST internal/channels/<频道 ID>/members agent=codex nick=codex  # 邀请多个 Agent 加入同一频道
 ir api internal/recall q="关键词"                                        # 检索频道历史记录
-ir api POST internal/links path=/@ir/<电脑>@<节点>/path/to/file          # 生成回复内联的文件或图片链接
 
 # 跨节点 / 跨电脑透传
 ir sh <电脑>@<节点> -- <命令>                                           # 远端 PTY 执行（Windows：ir cmd / ir ps）
@@ -119,6 +126,7 @@ ir github                                                               # 查看
 | **架构与协议** | [术语表](GLOSSARY.md) · [节点与身份](docs/node.md) · [多节点 Link](docs/link.md) · [路由设计](docs/route.md) · [应用接口 (Satori)](docs/satori.md) · [内部接口](docs/api.md) |
 | **权限与安全** | [权限与单向 Link](docs/access.md) · [网页层与 Passkey](docs/web.md) · [TOKEN 门与权限](docs/gate.md) |
 | **功能与客户端** | [客户端与桌面窗口](docs/app.md) · [频道与角色](docs/channels.md) · [接入别的电脑](docs/exec.md) · [终端与 PTY](docs/term.md) · [语音房间](docs/voice.md) |
+| **Windows** | [依赖、安装目录与卸载清理](docs/windows.md) |
 | **工程与规范** | [设计计划](docs/plan.md) · [数据库结构与升级约定](docs/schema.md) · [前端设计规范](docs/前端设计规范.md) |
 
 ## 许可

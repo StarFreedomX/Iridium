@@ -4,6 +4,7 @@ package icu
 
 import (
 	"context"
+	"errors"
 	"image"
 	"runtime"
 )
@@ -55,6 +56,16 @@ type Permissions struct {
 	Accessibility   bool   `json:"accessibility"`
 	Hint            string `json:"hint,omitempty"`
 }
+
+// What the error of an action or a capture begins with where macOS has not given the right it needs.
+const (
+	NoAccessRight = "accessibility permission not granted"
+	NoScreenRight = "screen recording permission not granted"
+)
+
+// ScreenGivenSince, set by the program icu is in, reports whether macOS has given it screen
+// recording since this process was first told no: the system goes on telling it so.
+var ScreenGivenSince func() bool
 
 // Point is an integer coordinate.
 type Point struct {
@@ -116,11 +127,13 @@ type ActionRecord struct {
 	Retargeted    bool       `json:"retargeted,omitempty"`
 	RetargetDelta *Point     `json:"retarget_delta,omitempty"`
 	RetargetScore float64    `json:"retarget_score,omitempty"`
+	AllSelected   bool       `json:"all_selected,omitempty"` // a select-all whose selection could not be read back
 }
 
 // Window describes one application window for background targeting.
 type Window struct {
 	Offscreen bool    `json:"offscreen,omitempty"`
+	Covered   bool    `json:"covered,omitempty"` // told of a captured window only: nothing of it shows, others are in front
 	ID        uint32  `json:"id"`
 	PID       int32   `json:"pid"`
 	App       string  `json:"app"`
@@ -156,6 +169,7 @@ type FrameState struct {
 	Cursor      *Point        `json:"cursor,omitempty"`
 	CursorScr   *FloatPoint   `json:"virtual_cursor,omitempty"`
 	LastAction  *ActionRecord `json:"last_action,omitempty"`
+	AllSelected bool          `json:"all_selected,omitempty"` // ActionRecord.AllSelected, kept until the next input
 	PrevThumb   []byte        `json:"prev_thumb,omitempty"`
 	PrevThumbW  int           `json:"prev_thumb_w,omitempty"`
 	PrevThumbH  int           `json:"prev_thumb_h,omitempty"`
@@ -205,6 +219,10 @@ type ResolveResult struct {
 	Screen  FloatPoint `json:"screen"`
 	Display int        `json:"display"`
 }
+
+// ErrNotOnKeyboard is TypeText's error for text the keyboard layout has no keys for: it can be
+// pasted, which replaces the clipboard.
+var ErrNotOnKeyboard = errors.New("not on the keyboard layout")
 
 // Backend abstracts OS-specific capture and input injection.
 type Backend interface {
@@ -265,6 +283,14 @@ type DirectKeyer interface {
 	KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (method string, ok bool, err error)
 }
 
+// SelectAllKeeper is optionally implemented by inputs that act on a text control
+// which takes a select-all without telling its selection back (Gecko in the
+// background). The session hands the select-all on to its next keyboard action.
+type SelectAllKeeper interface {
+	SetAllSelected(bool)
+	AllSelected() bool
+}
+
 // DirectScroller is optionally implemented by inputs that can scroll through
 // accessibility or a framework channel (e.g. UIA ScrollPattern or CDP).
 type DirectScroller interface {
@@ -284,8 +310,8 @@ type WindowBackend interface {
 	CaptureWindow(ctx context.Context, win Window) (image.Image, error)
 }
 
-// VirtualDisplayBackend is optionally implemented by OS backends that can create an
-// isolated software display (e.g. macOS CGVirtualDisplay) and move windows onto it.
+// VirtualDisplayBackend is implemented by the macOS backend: a virtual display of its own
+// (CGVirtualDisplay) that windows can be moved onto.
 type VirtualDisplayBackend interface {
 	StartVirtualDisplay(sessionDir string, width, height int, hiDPI, pip bool) (VirtualDisplayInfo, error)
 	VirtualDisplayStatus(sessionDir string) (VirtualDisplayInfo, error)

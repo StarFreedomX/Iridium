@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
@@ -13,15 +14,39 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/office"
 )
 
 // Files whose bytes are hashed for the sha256 header on first serving; larger ones get it once
 // worked out (by .../info or an upload's check).
 const sumOnServe = 64 << 20
 
-// sandbox is every served file's Content-Security-Policy: nothing in it runs or loads, so an
+// SandboxCSP is every served file's Content-Security-Policy: nothing in it runs or loads, so an
 // SVG or HTML file cannot act as the page.
-const sandbox = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; media-src 'self'; sandbox"
+const SandboxCSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; media-src 'self'; sandbox"
+
+const sandbox = SandboxCSP
+
+const htmlPreviewRuntime = "https://persistent.oaistatic.com/plugins/visualize/"
+
+// HTMLPreviewCSP runs ?preview=html documents in a unique opaque origin (sandbox allow-scripts
+// without allow-same-origin) so scripts cannot read cookies, storage, or same-origin APIs.
+const HTMLPreviewCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' " + htmlPreviewRuntime +
+	"; style-src 'unsafe-inline' " + htmlPreviewRuntime + "; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+
+// pdfCSP lets browsers run their built-in PDF viewer inside a same-origin iframe (Chrome's PDF
+// plugin is blocked by a bare CSP sandbox directive) while disallowing scripts and cross-origin framing.
+const pdfCSP = "default-src 'none'; frame-ancestors 'self'; object-src 'self'; style-src 'unsafe-inline'"
+
+func fileCSP(typ string) string {
+	if baseType(typ) == "application/pdf" {
+		return pdfCSP
+	}
+	return sandbox
+}
 
 // ServeFile serves the file at path (checked by the caller): Range and If-Range, ETag from its
 // size and modification time, its sha256 in Repr-Digest and X-Sha256 where known, its sniffed
@@ -40,6 +65,20 @@ func (s *Service) ServeFile(w http.ResponseWriter, r *http.Request, path string)
 			tag = ETag(st)
 		}
 		ServeHTMLPreview(w, r, filepath.Base(path), tag, f)
+		return
+	}
+	if DocumentPreview(r) {
+		f, err := os.Open(path)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		ServeDocument(w, f)
+		return
+	}
+	if MediaPreview(r) {
+		s.ServeMediaPreview(w, r, path)
 		return
 	}
 	s.serve(w, r, path, sniff(path), r.URL.Query().Has("download"))
@@ -112,10 +151,8 @@ func ServeHTMLPreview(w http.ResponseWriter, r *http.Request, name, tag string, 
 		sum := sha256.Sum256(b)
 		tag = etag(`"` + base64.RawURLEncoding.EncodeToString(sum[:12]) + `"`)
 	}
-	const runtime = "https://persistent.oaistatic.com/plugins/visualize/"
 	h := w.Header()
-	h.Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' "+runtime+
-		"; style-src 'unsafe-inline' "+runtime+"; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+	h.Set("Content-Security-Policy", HTMLPreviewCSP)
 	h.Set("Referrer-Policy", "no-referrer")
 	// No immutable: a link may name a path whose file keeps changing.
 	h.Set("Cache-Control", "private, no-cache")
@@ -198,7 +235,10 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, path, typ string
 	if kept, _ := r.Context().Value(keptKey{}).(bool); kept || versionedImage(r, typ, st.ModTime(), download) {
 		h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	}
-	h.Set("Content-Security-Policy", sandbox)
+	h.Set("Content-Security-Policy", fileCSP(typ))
+	if baseType(typ) == "application/pdf" {
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	}
 	h.Set("Accept-Ranges", "bytes")
 	sum, ok := s.knownSum(path, st)
 	if !ok && st.Size() <= sumOnServe && r.Method == http.MethodGet && r.Header.Get("Range") == "" {
@@ -212,6 +252,56 @@ func (s *Service) serve(w http.ResponseWriter, r *http.Request, path, typ string
 		}
 	}
 	serveContent(w, r, st.Name(), typ, st.ModTime(), f, download || !inline(typ))
+}
+
+// DocumentPreview: r asks for what an Office file says (api.Document), not for its bytes.
+func DocumentPreview(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Get("preview") == "document" && !q.Has("download")
+}
+
+// readingDocuments bounds the files unpacked at once: each may take some hundred MB.
+var readingDocuments = make(chan struct{}, 2)
+
+// ServeDocument answers the Office file src, from here or another computer, as an api.Document, or
+// why it cannot (api.Error).
+func ServeDocument(w http.ResponseWriter, src io.ReadSeeker) {
+	d, err := readDocument(src)
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	if err != nil {
+		k := fault.Of(err)
+		if k == nil {
+			k = fault.Internal
+		}
+		w.WriteHeader(k.Status)
+		_ = json.NewEncoder(w).Encode(api.Error{Code: k.Code, Message: err.Error()})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(d)
+}
+
+func readDocument(src io.ReadSeeker) (api.Document, error) {
+	size, err := src.Seek(0, io.SeekEnd)
+	if err != nil {
+		return api.Document{}, err
+	}
+	if size > office.MaxFile {
+		return api.Document{}, ErrTooLarge
+	}
+	if _, err := src.Seek(0, io.SeekStart); err != nil {
+		return api.Document{}, err
+	}
+	// Whole at first: a zip is read in small pieces all over, each a call to another computer.
+	data := make([]byte, size)
+	if _, err := io.ReadFull(src, data); err != nil {
+		return api.Document{}, err
+	}
+	readingDocuments <- struct{}{}
+	defer func() { <-readingDocuments }()
+	return office.Read(bytes.NewReader(data), size, FitImage)
 }
 
 // ServePathContent serves a regular file read by path (checked by the caller, local or remote):
@@ -231,16 +321,29 @@ func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime
 		ServeHTMLPreview(w, r, name, tag, src)
 		return
 	}
+	if DocumentPreview(r) {
+		ServeDocument(w, src)
+		return
+	}
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	typ := "application/octet-stream"
 	if !r.URL.Query().Has("download") {
-		switch candidate := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); candidate {
-		case "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "application/pdf":
+		switch candidate := baseType(typeByName(name)); candidate {
+		case "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/svg+xml",
+			"application/pdf",
+			"video/mp4", "video/webm", "video/ogg",
+			"audio/mpeg", "audio/mp4", "audio/ogg", "audio/wav", "audio/flac", "audio/webm":
 			typ = candidate
 		}
+	}
+	if typ == "application/pdf" {
+		h.Set("Content-Security-Policy", pdfCSP)
+	} else if strings.HasPrefix(typ, "video/") || strings.HasPrefix(typ, "audio/") {
+		h.Set("Content-Security-Policy", "default-src 'none'; media-src 'self'; sandbox")
+	} else {
+		h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	}
 	serveContent(w, r, name, typ, mtime, src, typ == "application/octet-stream")
 }
@@ -250,6 +353,10 @@ func ServePathContent(w http.ResponseWriter, r *http.Request, name string, mtime
 // other says), the sandbox CSP and nosniff; inline only what shows inline here, sandboxed
 // (an SVG's scripts do not run); the rest, HTML and XML among it, downloads.
 func ServeGiven(w http.ResponseWriter, r *http.Request, name string, mtime time.Time, src io.ReadSeeker) {
+	if DocumentPreview(r) {
+		ServeDocument(w, src)
+		return
+	}
 	typ := typeByName(name)
 	if typ == "" {
 		head := make([]byte, 512)
@@ -267,7 +374,7 @@ func ServeGiven(w http.ResponseWriter, r *http.Request, name string, mtime time.
 	} else {
 		h.Set("Cache-Control", "private, no-cache")
 	}
-	h.Set("Content-Security-Policy", sandbox)
+	h.Set("Content-Security-Policy", fileCSP(typ))
 	serveContent(w, r, name, typ, mtime, src, download)
 }
 
@@ -311,4 +418,35 @@ func inline(typ string) bool {
 		return true
 	}
 	return false
+}
+
+// ProxyFileHeaders copies safe metadata headers from a peer node's file response while enforcing
+// local nosniff, disposition, and sandbox Content-Security-Policy rules (never trusting a peer's
+// absent or permissive CSP).
+func ProxyFileHeaders(dst http.Header, r *http.Request, sub string, status int, src http.Header) {
+	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Content-Disposition",
+		"Accept-Ranges", "Last-Modified", "ETag", "Cache-Control", "Retry-After", "Referrer-Policy"} {
+		if v := src.Values(k); len(v) > 0 {
+			dst[k] = v
+		}
+	}
+	dst.Set("X-Content-Type-Options", "nosniff")
+	ct := src.Get("Content-Type")
+	isHTMLPreview := sub == "" && HTMLPreview(r) && (status == http.StatusNotModified || baseType(ct) == "text/html")
+	if isHTMLPreview {
+		dst.Set("Content-Security-Policy", HTMLPreviewCSP)
+		dst.Set("Referrer-Policy", "no-referrer")
+		return
+	}
+	dst.Set("Content-Security-Policy", SandboxCSP)
+	if (status == http.StatusOK || status == http.StatusPartialContent) && sub == "" && (r.URL.Query().Has("download") || !inline(ct)) {
+		disp, params, err := mime.ParseMediaType(src.Get("Content-Disposition"))
+		if err != nil || !strings.EqualFold(disp, "attachment") {
+			name := "download"
+			if params != nil && params["filename"] != "" {
+				name = CleanName(params["filename"])
+			}
+			dst.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		}
+	}
 }

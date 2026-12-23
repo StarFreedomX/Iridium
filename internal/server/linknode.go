@@ -16,10 +16,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -99,7 +101,7 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 	if u, err := url.Parse(src); err == nil && strings.HasPrefix(u.Path, "/v1/internal/guilds/") {
 		gid, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(u.Path, "/v1/internal/guilds/"), "/avatar"), 10, 64)
 		if err != nil || !s.seesRemote(c, app, satori.Audience{Guild: s.cachedGuild(app, gid)}) {
-			refuse(w, http.StatusNotFound, "not_found", "no avatar")
+			refuse(w, fault.NotFound, "no avatar")
 			return
 		}
 	}
@@ -111,9 +113,9 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 // share (sessions.Peer Decline; kumo #440, 2026-12-16). One who reads that group here asks it.
 func (s *Server) nodeDecline(w http.ResponseWriter, r *http.Request) {
 	// Its share to this whole Iridium: one of this one's not a guest (hasAll), never another's
-	// passing by.
+	// passing by (a settingsMember is one of this one's to it).
 	c := callerOf(r)
-	if !s.hasAll(c) || s.isLinkCaller(c) || s.viaLink(c) || s.calledAt(c) != "" {
+	if !s.hasAll(c) || !c.member && (s.isLinkCaller(c) || s.viaLink(c) || s.calledAt(c) != "") {
 		s.forbid(w, r, errSharedGuest)
 		return
 	}
@@ -126,21 +128,21 @@ func (s *Server) nodeDecline(w http.ResponseWriter, r *http.Request) {
 	}
 	gid, err := strconv.ParseInt(r.PathValue("guild"), 10, 64)
 	if err != nil || gid <= 0 {
-		refuse(w, http.StatusBadRequest, "bad_request", "guild: not a group's ID")
+		refuse(w, fault.BadRequest, "guild: not a group's ID")
 		return
 	}
 	if !s.seesRemote(c, app, satori.Audience{Guild: s.cachedGuild(app, gid)}) {
-		refuse(w, http.StatusNotFound, "not_found", "no such group shared here")
+		refuse(w, fault.NotFound, "no such group shared here")
 		return
 	}
 	rm := s.far.Remote(app)
 	if !rm.Online() {
-		placeError(w, fmt.Errorf("%w: %s", errOffline, s.nodeName(app)))
+		placeError(w, s.nodeDown(app))
 		return
 	}
 	if err := rm.Decline(r.Context(), gid); err != nil {
 		if errors.Is(err, sessions.ErrOlder) {
-			refuse(w, http.StatusConflict, "older", s.nodeName(app)+" is of an older version, which takes no decline")
+			refuse(w, fault.PeerOld, s.nodeName(app)+" is of an older version, which takes no decline")
 			return
 		}
 		s.error(w, r, err)
@@ -150,11 +152,93 @@ func (s *Server) nodeDecline(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// nodeFaceFresh bounds how long an unversioned (?v= omitted) cached remote face is served before
+// revalidating upstream with If-None-Match.
+var nodeFaceFresh = 30 * time.Second
+
+const maxNodeFaceBytes = 4 << 20
+
+type nodeFaceResult struct {
+	img []byte
+	v   string
+	ok  bool
+}
+
+type singleflightCall[V any] struct {
+	done chan struct{}
+	val  V
+	err  error
+}
+
+type singleflightGroup[V any] struct {
+	mu    sync.Mutex
+	calls map[string]*singleflightCall[V]
+}
+
+func (g *singleflightGroup[V]) Do(key string, fn func() (V, error)) (V, error) {
+	g.mu.Lock()
+	if g.calls == nil {
+		g.calls = make(map[string]*singleflightCall[V])
+	}
+	if c, ok := g.calls[key]; ok {
+		g.mu.Unlock()
+		<-c.done
+		return c.val, c.err
+	}
+	c := &singleflightCall[V]{done: make(chan struct{})}
+	g.calls[key] = c
+	g.mu.Unlock()
+
+	defer func() {
+		g.mu.Lock()
+		delete(g.calls, key)
+		g.mu.Unlock()
+		close(c.done)
+	}()
+	c.val, c.err = fn()
+	return c.val, c.err
+}
+
+func (s *Server) forgetNodeFaces(apps ...string) {
+	if s == nil {
+		return
+	}
+	for _, app := range apps {
+		if app == "" {
+			continue
+		}
+		prefix := "nodeface:" + app + ":"
+		s.nodeFaceChecked.Range(func(k, _ any) bool {
+			if ks, ok := k.(string); ok && strings.HasPrefix(ks, prefix) {
+				s.nodeFaceChecked.Delete(k)
+			}
+			return true
+		})
+		if s.st != nil {
+			_ = s.st.DeleteAvatarsPrefix(prefix)
+		}
+	}
+}
+
+func faceETagMatches(inm, v string) bool {
+	if inm == "" || v == "" {
+		return false
+	}
+	want := `"` + v + `"`
+	for part := range strings.SplitSeq(inm, ",") {
+		p := strings.TrimPrefix(strings.TrimSpace(part), "W/")
+		if p == "*" || p == want {
+			return true
+		}
+	}
+	return false
+}
+
 // nodeAvatar serves face src of Iridium app, the caller let already.
 func (s *Server) nodeAvatar(w http.ResponseWriter, r *http.Request, app, src string) {
-	img, v, ok := s.nodeFace(r.Context(), app, src)
+	img, v, ok := s.nodeFaceFor(r.Context(), app, src, r.Header.Get("If-None-Match"))
 	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "no avatar")
+		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
 	serveFace(w, r, img, v)
@@ -164,6 +248,10 @@ func (s *Server) nodeAvatar(w http.ResponseWriter, r *http.Request, app, src str
 // there again when its version (src's v) is another, or none is given; not connected, the one
 // kept. ok false: none (there, or here as it is not connected).
 func (s *Server) nodeFace(ctx context.Context, app, src string) (img []byte, v string, ok bool) {
+	return s.nodeFaceFor(ctx, app, src, "")
+}
+
+func (s *Server) nodeFaceFor(ctx context.Context, app, src, clientINM string) (img []byte, v string, ok bool) {
 	u, err := url.Parse(src)
 	if err != nil || !nodeFacePath.MatchString(u.EscapedPath()) || slices.ContainsFunc(strings.Split(u.Path, "/"), func(p string) bool { return p == "." || p == ".." }) {
 		return nil, "", false
@@ -189,24 +277,71 @@ func (s *Server) nodeFace(ctx context.Context, app, src string) (img []byte, v s
 	if found && want != "" && hv == want {
 		return had, hv, true
 	}
-	if id, linked := s.linkc.Of(app); linked && s.linkc.Online(id) {
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		got, err := s.linkc.Image(cctx, id, there)
-		cancel()
-		switch {
-		case err == nil && got == nil:
-			if found {
-				_ = s.st.DeleteAvatar(key)
-			}
-			return nil, "", false
-		case err == nil && isFace(got):
-			sum := sha256.Sum256(got)
-			v := cmp.Or(want, hex.EncodeToString(sum[:6]))
-			if err := s.st.PutAvatar(key, got, v); err != nil {
-				s.logf("server: a face of %s: %v", app, err)
-			}
-			return got, v, true
+	if found && want == "" {
+		if at, fresh := s.nodeFaceChecked.Load(key); fresh && time.Since(at.(time.Time)) < nodeFaceFresh {
+			return had, hv, true
 		}
+		if faceETagMatches(clientINM, hv) && (s.linkc == nil || func() bool {
+			id, linked := s.linkc.Of(app)
+			return !linked || !s.linkc.Online(id)
+		}()) {
+			return had, hv, true
+		}
+	}
+	if s.linkc == nil {
+		return had, hv, found
+	}
+	if id, linked := s.linkc.Of(app); linked && s.linkc.Online(id) {
+		res, _ := s.nodeFaceFlight.Do(key+"\x00"+want, func() (nodeFaceResult, error) {
+			cur, cv, cfound, _ := s.st.Avatar(key)
+			if cfound && want != "" && cv == want {
+				return nodeFaceResult{cur, cv, true}, nil
+			}
+			if cfound && want == "" {
+				if at, fresh := s.nodeFaceChecked.Load(key); fresh && time.Since(at.(time.Time)) < nodeFaceFresh {
+					return nodeFaceResult{cur, cv, true}, nil
+				}
+			}
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+			defer cancel()
+			var hdr http.Header
+			if cfound && cv != "" && want == "" {
+				hdr = http.Header{"If-None-Match": {`"` + cv + `"`}}
+			}
+			resp, err := s.linkc.Fetch(cctx, id, there, hdr, nil)
+			if err != nil {
+				return nodeFaceResult{cur, cv, cfound}, nil
+			}
+			defer resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusNotModified:
+				if cfound {
+					s.nodeFaceChecked.Store(key, time.Now())
+					return nodeFaceResult{cur, cv, true}, nil
+				}
+			case http.StatusNotFound:
+				if cfound {
+					_ = s.st.DeleteAvatar(key)
+				}
+				s.nodeFaceChecked.Delete(key)
+				return nodeFaceResult{}, nil
+			case http.StatusOK:
+				got, err := io.ReadAll(io.LimitReader(resp.Body, maxNodeFaceBytes+1))
+				if err == nil && len(got) <= maxNodeFaceBytes && isFace(got) {
+					sum := sha256.Sum256(got)
+					ver := cmp.Or(want, hex.EncodeToString(sum[:6]))
+					if !cfound || cv != ver || !bytes.Equal(cur, got) {
+						if err := s.st.PutAvatar(key, got, ver); err != nil {
+							s.logf("server: a face of %s: %v", app, err)
+						}
+					}
+					s.nodeFaceChecked.Store(key, time.Now())
+					return nodeFaceResult{got, ver, true}, nil
+				}
+			}
+			return nodeFaceResult{cur, cv, cfound}, nil
+		})
+		return res.img, res.v, res.ok
 	}
 	return had, hv, found
 }
@@ -261,7 +396,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	as := s.linkLogin(callerOf(r), app)
 	resp, err := s.linkc.Fetch(r.Context(), id, path, r.Header, &as)
 	if errors.Is(err, serverlink.ErrOffline) {
-		placeError(w, s.offlineErr(app))
+		placeError(w, s.nodeDown(app))
 		return true
 	}
 	if err != nil {
@@ -287,13 +422,7 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 		reply(w, http.StatusOK, f)
 		return true
 	}
-	h := w.Header()
-	for _, k := range []string{"Content-Type", "Content-Length", "Content-Range", "Content-Disposition", "Content-Security-Policy",
-		"Accept-Ranges", "Last-Modified", "ETag", "Cache-Control", "X-Content-Type-Options", "Retry-After"} {
-		if v := resp.Header.Values(k); len(v) > 0 {
-			h[k] = v
-		}
-	}
+	files.ProxyFileHeaders(w.Header(), r, sub, resp.StatusCode, resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
 	return true
@@ -330,7 +459,7 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 	as := s.linkLogin(callerOf(r), app)
 	resp, err := s.linkc.Fetch(r.Context(), id, path, nil, &as)
 	if errors.Is(err, serverlink.ErrOffline) {
-		placeError(w, s.offlineErr(app))
+		placeError(w, s.nodeDown(app))
 		return true
 	}
 	if err != nil {
@@ -385,6 +514,16 @@ func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path stri
 	s.nodeSent(w, r, app, path, body, fix)
 }
 
+// asksNode is whether requests go from here to Iridium app: a link of this side's to it, connected or
+// not. One linked from its side alone has none.
+func (s *Server) asksNode(app string) bool {
+	if s.linkc == nil {
+		return false
+	}
+	_, ok := s.linkc.Of(app)
+	return ok
+}
+
 // nodeResponse forwards an authorized request as the caller. A non-nil
 // response belongs to the caller, which may stream a large body directly.
 func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path string, body func(nodeIDs, []byte) []byte) *http.Response {
@@ -417,7 +556,7 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 		var err error
 		// As large as a face's (avatarBody, in base64).
 		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20)); err != nil {
-			refuse(w, http.StatusBadRequest, "bad_request", "the body: "+err.Error())
+			refuse(w, fault.BadRequest, "the body: "+err.Error())
 			return nil
 		}
 		if body != nil && len(bytes.TrimSpace(in)) > 0 {
@@ -439,12 +578,15 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 	if cb := r.Header.Get(serverlink.CallbackHeader); cb != "" {
 		req.Header.Set(serverlink.CallbackHeader, cb)
 	}
+	if by := r.Header.Get(headerSettings); by != "" {
+		req.Header.Set(headerSettings, by)
+	}
 	if write {
 		s.notePeerAct(app, c, as)
 	}
 	resp, err := s.linkc.Send(r.Context(), id, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
-		placeError(w, s.offlineErr(app))
+		placeError(w, s.nodeDown(app))
 		return nil
 	}
 	if err != nil {
@@ -467,7 +609,7 @@ func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path stri
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		placeError(w, s.offlineErr(app))
+		placeError(w, s.nodeDown(app))
 		return
 	}
 	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
@@ -1093,7 +1235,7 @@ func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out an
 	as := s.linkLogin(c, app)
 	resp, err := s.linkc.Send(ctx, id, &as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
-		return s.offlineErr(app)
+		return s.nodeDown(app)
 	}
 	if err != nil {
 		return err
@@ -1101,7 +1243,7 @@ func (s *Server) nodeGet(ctx context.Context, c caller, app, path string, out an
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return s.offlineErr(app)
+		return s.nodeDown(app)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return &nodeAnswer{status: resp.StatusCode, body: raw}

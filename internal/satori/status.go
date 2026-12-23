@@ -20,8 +20,8 @@ type WaitTarget struct {
 }
 
 // ReplyButton is an interactive quick-action button attached below an agent's reply:
-// <button type="send" [text="..."]>Label</button> or
-// <button type="secret" name="..." [note="..."]>Label</button>.
+// <button [text="..."]>Label</button>, <button type="send" [text="..."]>Label</button>, or
+// <button [type="secret"] name="..." [note="..."]>Label</button>.
 type ReplyButton struct {
 	Type  string `json:"type"`
 	Label string `json:"label"`
@@ -33,7 +33,7 @@ type ReplyButton struct {
 // TurnStatus is the channel status and optional quick buttons declared inline by an agent:
 // <iridium:done/>, <iridium:working/> (Working: its own background work goes on and it reports
 // by itself; nobody is waited on, kumo, 2026-12-15), <at [name="..."] [platform="..."] [id="..."]
-// wait="one short line"/>, and up to MaxReplyButtons <button type="send|secret" ...>Label</button> tags.
+// wait="one short line"/>, and up to MaxReplyButtons <button ...>Label</button> tags.
 type TurnStatus struct {
 	Has     bool
 	Working bool
@@ -42,14 +42,10 @@ type TurnStatus struct {
 	Buttons []ReplyButton
 }
 
-var (
-	reIridiumTag = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*</iridium:(?:done|working)>)`)
-	reAtTag      = regexp.MustCompile(`^<at(?:\s+[^>]*?)?\s*(?:/>|>\s*</at>)`)
-	reButtonTag  = regexp.MustCompile(`^<button(?:\s+[^>]*?)?\s*(?:/>|>([\s\S]*?)</button>)`)
-)
+var reIridiumTag = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*</iridium:(?:done|working)>)`)
 
-// ExtractStatus scans text outside Markdown fenced code blocks and inline code spans for
-// <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, and <button type="send|secret" ...>Label</button>.
+// ExtractStatus scans text outside Markdown fenced code blocks and CommonMark inline code spans for
+// <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, and <button ...>Label</button>.
 //
 //   - <iridium:done/> is stripped and sets Has=true; <iridium:working/> too, and Working.
 //   - <at ... wait="..."/> sets Has=true and records a WaitTarget; wait takes precedence over
@@ -58,8 +54,10 @@ var (
 //     when it appears inline inside prose, a clean <at .../> without the wait attribute stays in
 //     the sentence so prose reads naturally while the wait footer renders below the message.
 //   - Plain <at .../> without a non-empty wait attribute is left untouched.
-//   - <button type="send|secret" ...>Label</button> tags (up to MaxReplyButtons) are extracted
-//     and stripped from the displayed body.
+//   - <button ...>Label</button> reply/secret tags (up to MaxReplyButtons) are extracted and
+//     stripped from the displayed body; Satori action/attach buttons (id="..." or non-send/secret
+//     type="...") are left untouched.
+//   - A status tag alone in an inline code span on the text's last line is read as the bare tag.
 func ExtractStatus(text string) (string, TurnStatus) {
 	if !strings.Contains(text, "<iridium:") && !strings.Contains(text, "<at") && !strings.Contains(text, "<button") {
 		return text, TurnStatus{}
@@ -72,53 +70,25 @@ func ExtractStatus(text string) (string, TurnStatus) {
 	atLineStart := true
 	var fenceChar byte
 	fenceLen := 0
-	inCode := 0
+	fenceIndent := 0
 
 	for i < n {
 		// Track fenced code blocks at line starts (``` or ~~~).
-		if atLineStart && inCode == 0 {
-			j := i
-			for j < n && j-i < 3 && text[j] == ' ' {
-				j++
-			}
-			if j < n && (text[j] == '`' || text[j] == '~') {
-				ch := text[j]
-				k := j
-				for k < n && text[k] == ch {
-					k++
-				}
-				runLen := k - j
-				if fenceLen == 0 && runLen >= 3 {
-					fenceChar, fenceLen = ch, runLen
-					lineEnd := strings.IndexByte(text[i:], '\n')
-					if lineEnd < 0 {
-						out.WriteString(text[i:])
-						break
-					}
-					out.WriteString(text[i : i+lineEnd+1])
-					i += lineEnd + 1
+		if atLineStart {
+			if fenceLen == 0 {
+				if ch, rLen, indent, lineEnd, ok := markdown.FenceOpen(text, i, false); ok {
+					fenceChar, fenceLen, fenceIndent = ch, rLen, indent
+					out.WriteString(text[i:lineEnd])
+					i = lineEnd
 					atLineStart = true
 					continue
 				}
-				if fenceLen > 0 && ch == fenceChar && runLen >= fenceLen {
-					rest := text[k:]
-					lineEnd := strings.IndexByte(rest, '\n')
-					tail := rest
-					if lineEnd >= 0 {
-						tail = rest[:lineEnd]
-					}
-					if strings.TrimSpace(tail) == "" {
-						fenceChar, fenceLen = 0, 0
-						if lineEnd < 0 {
-							out.WriteString(text[i:])
-							break
-						}
-						out.WriteString(text[i : k+lineEnd+1])
-						i = k + lineEnd + 1
-						atLineStart = true
-						continue
-					}
-				}
+			} else if lineEnd, ok := markdown.FenceClose(text, i, fenceChar, fenceLen, fenceIndent); ok {
+				fenceChar, fenceLen, fenceIndent = 0, 0, 0
+				out.WriteString(text[i:lineEnd])
+				i = lineEnd
+				atLineStart = true
+				continue
 			}
 		}
 
@@ -135,26 +105,32 @@ func ExtractStatus(text string) (string, TurnStatus) {
 			continue
 		}
 
-		// Track inline code spans (`...`).
+		// CommonMark §6.1 inline code spans (`...`): match exact closing backtick run length
+		// within the current paragraph; unmatched backtick runs are literal characters.
 		if text[i] == '`' {
 			k := i
 			for k < n && text[k] == '`' {
 				k++
 			}
-			runLen := k - i
-			if inCode == 0 {
-				inCode = runLen
-			} else if inCode == runLen {
-				inCode = 0
+			if end := markdown.SpanEnd(text, k, k-i); end >= 0 {
+				if inner := strings.TrimSpace(text[k : end-(k-i)]); onlySpacesSinceNewline(out.String()) &&
+					strings.TrimSpace(text[end:]) == "" && isStatusTag(inner) {
+					text = text[:i] + inner
+					n = len(text)
+					continue
+				}
+				out.WriteString(text[i:end])
+				i = end
+			} else {
+				out.WriteString(text[i:k])
+				i = k
 			}
-			out.WriteString(text[i:k])
-			i = k
 			atLineStart = false
 			continue
 		}
 
 		// Outside code: match <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, or <button ...>.
-		if inCode == 0 && text[i] == '<' {
+		if text[i] == '<' {
 			if strings.HasPrefix(text[i:], "<iridium:") {
 				if m := reIridiumTag.FindStringSubmatchIndex(text[i:]); m != nil {
 					st.Has = true
@@ -166,55 +142,42 @@ func ExtractStatus(text string) (string, TurnStatus) {
 					continue
 				}
 			}
-			if strings.HasPrefix(text[i:], "<at") && (i+3 == n || text[i+3] == ' ' || text[i+3] == '\t' || text[i+3] == '\n' || text[i+3] == '/' || text[i+3] == '>') {
-				if m := reAtTag.FindStringIndex(text[i:]); m != nil {
-					raw := text[i : i+m[1]]
-					if el, ok := parseSingleTag(raw, "at"); ok {
-						wait := oneLineText(el.Attr("wait"))
-						if wait != "" {
-							st.Has = true
-							changed = true
-							st.Need = wait
-							wt := WaitTarget{
-								Name:        strings.TrimSpace(el.Attr("name")),
-								Platform:    strings.TrimSpace(el.Attr("platform")),
-								HasPlatform: el.Has("platform"),
-								ID:          strings.TrimSpace(el.Attr("id")),
-								Wait:        wait,
-							}
-							st.Waits = append(st.Waits, wt)
-							after := i + m[1]
-							lineStart := onlySpacesSinceNewline(out.String())
-							standalone := (wt.Name == "" && wt.ID == "") ||
-								(lineStart && restOfLineOnlyStatusTags(text, after)) ||
-								(endsWithSentenceBoundary(out.String()) && restOfTextOnlyStatusTags(text, after))
-							if standalone {
-								i = skipTrailingTagSpace(&out, text, after, lineStart)
-								atLineStart = i == 0 || text[i-1] == '\n'
-							} else {
-								out.WriteString(cleanAtTag(el))
-								i = after
-								atLineStart = false
-							}
-							continue
-						}
-					}
+			if el, wait, tagLen, ok := scanStatusAtTag(text[i:]); ok {
+				st.Has = true
+				changed = true
+				st.Need = wait
+				wt := WaitTarget{
+					Name:        strings.TrimSpace(el.Attr("name")),
+					Platform:    strings.TrimSpace(el.Attr("platform")),
+					HasPlatform: el.Has("platform"),
+					ID:          strings.TrimSpace(el.Attr("id")),
+					Wait:        wait,
 				}
+				st.Waits = append(st.Waits, wt)
+				after := i + tagLen
+				lineStart := onlySpacesSinceNewline(out.String())
+				standalone := (wt.Name == "" && wt.ID == "") ||
+					(lineStart && restOfLineOnlyStatusTags(text, after)) ||
+					(endsWithSentenceBoundary(out.String()) && restOfTextOnlyStatusTags(text, after))
+				if standalone {
+					i = skipTrailingTagSpace(&out, text, after, lineStart)
+					atLineStart = i == 0 || text[i-1] == '\n'
+				} else {
+					out.WriteString(cleanAtTag(el))
+					i = after
+					atLineStart = false
+				}
+				continue
 			}
-			if strings.HasPrefix(text[i:], "<button") && (i+7 == n || text[i+7] == ' ' || text[i+7] == '\t' || text[i+7] == '\n' || text[i+7] == '/' || text[i+7] == '>') {
-				if m := reButtonTag.FindStringSubmatchIndex(text[i:]); m != nil {
-					raw := text[i : i+m[1]]
-					if btn, ok := parseReplyButton(raw); ok {
-						changed = true
-						if len(st.Buttons) < MaxReplyButtons {
-							st.Buttons = append(st.Buttons, btn)
-						}
-						i += m[1]
-						i = skipTrailingTagSpace(&out, text, i, atLineStart)
-						atLineStart = i == 0 || text[i-1] == '\n'
-						continue
-					}
+			if btn, tagLen, ok := scanButtonTag(text[i:]); ok {
+				changed = true
+				if len(st.Buttons) < MaxReplyButtons {
+					st.Buttons = append(st.Buttons, btn)
 				}
+				i += tagLen
+				i = skipTrailingTagSpace(&out, text, i, atLineStart)
+				atLineStart = i == 0 || text[i-1] == '\n'
+				continue
 			}
 		}
 
@@ -230,16 +193,218 @@ func ExtractStatus(text string) (string, TurnStatus) {
 	return strings.TrimRight(out.String(), " \t\r\n"), st
 }
 
-func oneLineText(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+// isStatusTag reports whether s is exactly one <iridium:done/>, <iridium:working/> or
+// <at ... wait="..."/> tag.
+func isStatusTag(s string) bool {
+	if m := reIridiumTag.FindStringIndex(s); m != nil {
+		return m[1] == len(s)
+	}
+	_, _, end, ok := scanStatusAtTag(s)
+	return ok && end == len(s)
 }
 
-func parseSingleTag(raw, typ string) (Element, bool) {
-	els := Parse(raw)
-	if len(els) != 1 || els[0].Type != typ {
-		return Element{}, false
+func hasBlankLine(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' && markdown.BlankLine(s, i+1) {
+			return true
+		}
 	}
-	return els[0], true
+	return false
+}
+
+func hasTagPrefix(s, prefix string) bool {
+	if !strings.HasPrefix(s, prefix) {
+		return false
+	}
+	if len(s) == len(prefix) {
+		return true
+	}
+	c := s[len(prefix)]
+	return isSpace(c) || c == '/' || c == '>'
+}
+
+// scanAtElement scans a quote-aware <at .../> or <at ...>...</at> element at the start of s,
+// permitting unescaped '<' and '>' inside quoted attribute values.
+func scanAtElement(s string) (Element, int, bool) {
+	if !hasTagPrefix(s, "<at") {
+		return Element{}, 0, false
+	}
+	var noQuote [2]bool
+	t, openEnd, ok := lexTag(s, &noQuote)
+	if !ok || t.close || t.name != "at" {
+		return Element{}, 0, false
+	}
+	attrs := make([]Attr, len(t.attrs))
+	for i, a := range t.attrs {
+		a.Key = strings.ToLower(a.Key)
+		attrs[i] = a
+	}
+	if t.empty {
+		return Element{Type: "at", Attrs: attrs}, openEnd, true
+	}
+	rel := strings.IndexByte(s[openEnd:], '<')
+	if rel < 0 {
+		return Element{}, 0, false
+	}
+	var cNoQuote [2]bool
+	tc, closeLen, cok := lexTag(s[openEnd+rel:], &cNoQuote)
+	if !cok || !tc.close || tc.name != "at" {
+		return Element{}, 0, false
+	}
+	var children []Element
+	if inner := Unescape(s[openEnd : openEnd+rel]); strings.TrimSpace(inner) != "" {
+		children = []Element{Text(inner)}
+	}
+	return Element{Type: "at", Attrs: attrs, Children: children}, openEnd + rel + closeLen, true
+}
+
+func scanStatusAtTag(s string) (Element, string, int, bool) {
+	el, end, ok := scanAtElement(s)
+	if !ok || len(el.Children) > 0 {
+		return Element{}, "", 0, false
+	}
+	wait := oneLineText(el.Attr("wait"))
+	if wait == "" {
+		return Element{}, "", 0, false
+	}
+	return el, wait, end, true
+}
+
+// scanButtonTag scans a forgiving quick-action <button> tag at the start of s:
+//   - <button [text="..."]>Full reply sentence</button> -> send button (simplified syntax)
+//   - <button type="send" [text="..."]>Full reply sentence</button> -> send button
+//   - <button [type="secret"] name="..." [note="..."]>Label</button> -> secret button
+//   - Any <button> with id="...", href="...", or another type (e.g. type="action", type="input")
+//     is left untouched so Satori card/attach buttons never collide.
+//   - Body text between '>' and '</button>' is extracted as raw text with HTML/XML entities
+//     unescaped, tolerating raw '<', '>', '&', and '"' inside the sentence.
+func scanButtonTag(s string) (ReplyButton, int, bool) {
+	if !hasTagPrefix(s, "<button") {
+		return ReplyButton{}, 0, false
+	}
+	var noQuote [2]bool
+	t, openEnd, ok := lexTag(s, &noQuote)
+	if !ok || t.close || t.name != "button" {
+		return ReplyButton{}, 0, false
+	}
+	kind, textAttr, nameAttr, noteAttr, eligible := classifyReplyButtonAttrs(t.attrs)
+	if !eligible {
+		return ReplyButton{}, 0, false
+	}
+	rawBody := ""
+	end := openEnd
+	if !t.empty {
+		bodyEnd, closeEnd, found := findButtonClose(s, openEnd)
+		if !found {
+			return ReplyButton{}, 0, false
+		}
+		rawBody = s[openEnd:bodyEnd]
+		end = closeEnd
+	}
+	label := oneLineText(Unescape(rawBody))
+	switch kind {
+	case "send":
+		text := oneLineText(textAttr)
+		if label == "" {
+			label = text
+		}
+		if label == "" {
+			return ReplyButton{}, 0, false
+		}
+		if text == "" {
+			text = label
+		}
+		return ReplyButton{Type: "send", Label: label, Text: text}, end, true
+	case "secret":
+		name := strings.TrimSpace(nameAttr)
+		if name == "" {
+			return ReplyButton{}, 0, false
+		}
+		if label == "" {
+			label = name
+		}
+		note := oneLineText(noteAttr)
+		return ReplyButton{Type: "secret", Label: label, Name: name, Note: note}, end, true
+	default:
+		return ReplyButton{}, 0, false
+	}
+}
+
+func classifyReplyButtonAttrs(attrs []Attr) (kind, textAttr, nameAttr, noteAttr string, ok bool) {
+	var typ, id, href string
+	for _, a := range attrs {
+		switch strings.ToLower(a.Key) {
+		case "type":
+			typ = strings.ToLower(strings.TrimSpace(a.Value))
+		case "id":
+			id = strings.TrimSpace(a.Value)
+		case "href":
+			href = strings.TrimSpace(a.Value)
+		case "text":
+			textAttr = a.Value
+		case "name":
+			nameAttr = a.Value
+		case "note":
+			noteAttr = a.Value
+		}
+	}
+	if id != "" || href != "" {
+		return "", "", "", "", false
+	}
+	switch typ {
+	case "":
+		if strings.TrimSpace(nameAttr) != "" {
+			kind = "secret"
+		} else {
+			kind = "send"
+		}
+	case "send":
+		kind = "send"
+	case "secret":
+		if strings.TrimSpace(nameAttr) == "" {
+			return "", "", "", "", false
+		}
+		kind = "secret"
+	default:
+		return "", "", "", "", false
+	}
+	return kind, textAttr, nameAttr, noteAttr, true
+}
+
+func findButtonClose(s string, from int) (bodyEnd, closeEnd int, ok bool) {
+	n := len(s)
+	for p := from; p < n; p++ {
+		if s[p] == '\n' {
+			if markdown.BlankLine(s, p+1) || lineStartsWithButtonTag(s, p+1) {
+				return 0, 0, false
+			}
+			continue
+		}
+		if s[p] == '<' && p+2 < n && s[p+1] == '/' {
+			rest := s[p+2:]
+			if len(rest) >= 7 && strings.EqualFold(rest[:6], "button") {
+				j := p + 8
+				for j < n && isSpace(s[j]) {
+					j++
+				}
+				if j < n && s[j] == '>' {
+					return p, j + 1, true
+				}
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+func lineStartsWithButtonTag(s string, i int) bool {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	return hasTagPrefix(s[i:], "<button")
+}
+
+func oneLineText(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 func cleanAtTag(el Element) string {
@@ -251,41 +416,6 @@ func cleanAtTag(el Element) string {
 		attrs = append(attrs, a)
 	}
 	return String([]Element{{Type: "at", Attrs: attrs}})
-}
-
-func parseReplyButton(raw string) (ReplyButton, bool) {
-	el, ok := parseSingleTag(raw, "button")
-	if !ok {
-		return ReplyButton{}, false
-	}
-	typ := strings.ToLower(strings.TrimSpace(el.Attr("type")))
-	label := oneLineText(Plain(el.Children, nil))
-	switch typ {
-	case "send":
-		text := oneLineText(el.Attr("text"))
-		if label == "" {
-			label = text
-		}
-		if label == "" {
-			return ReplyButton{}, false
-		}
-		if text == "" {
-			text = label
-		}
-		return ReplyButton{Type: "send", Label: label, Text: text}, true
-	case "secret":
-		name := strings.TrimSpace(el.Attr("name"))
-		if name == "" {
-			return ReplyButton{}, false
-		}
-		if label == "" {
-			label = name
-		}
-		note := oneLineText(el.Attr("note"))
-		return ReplyButton{Type: "secret", Label: label, Name: name, Note: note}, true
-	default:
-		return ReplyButton{}, false
-	}
 }
 
 func onlySpacesSinceNewline(s string) bool {
@@ -333,21 +463,13 @@ func restOfTextOnlyStatusTags(text string, i int) bool {
 				continue
 			}
 		}
-		if strings.HasPrefix(text[i:], "<at") {
-			if m := reAtTag.FindStringIndex(text[i:]); m != nil {
-				if el, ok := parseSingleTag(text[i:i+m[1]], "at"); ok && oneLineText(el.Attr("wait")) != "" {
-					i += m[1]
-					continue
-				}
-			}
+		if _, _, end, ok := scanStatusAtTag(text[i:]); ok {
+			i += end
+			continue
 		}
-		if strings.HasPrefix(text[i:], "<button") {
-			if m := reButtonTag.FindStringSubmatchIndex(text[i:]); m != nil {
-				if _, ok := parseReplyButton(text[i : i+m[1]]); ok {
-					i += m[1]
-					continue
-				}
-			}
+		if _, end, ok := scanButtonTag(text[i:]); ok {
+			i += end
+			continue
 		}
 		return false
 	}
@@ -372,21 +494,13 @@ func restOfLineOnlyStatusTags(text string, i int) bool {
 				continue
 			}
 		}
-		if strings.HasPrefix(text[i:], "<at") {
-			if m := reAtTag.FindStringIndex(text[i:]); m != nil {
-				if el, ok := parseSingleTag(text[i:i+m[1]], "at"); ok && oneLineText(el.Attr("wait")) != "" {
-					i += m[1]
-					continue
-				}
-			}
+		if _, _, end, ok := scanStatusAtTag(text[i:]); ok {
+			i += end
+			continue
 		}
-		if strings.HasPrefix(text[i:], "<button") {
-			if m := reButtonTag.FindStringSubmatchIndex(text[i:]); m != nil {
-				if _, ok := parseReplyButton(text[i : i+m[1]]); ok {
-					i += m[1]
-					continue
-				}
-			}
+		if _, end, ok := scanButtonTag(text[i:]); ok {
+			i += end
+			continue
 		}
 		return false
 	}
@@ -434,38 +548,88 @@ func skipTrailingTagSpace(out *strings.Builder, text string, i int, startedLine 
 // raw status XML flicker while an agent is finishing its reply.
 func StripPendingStatusTail(text string) string {
 	clean, _ := ExtractStatus(text)
-	idx := strings.LastIndexByte(clean, '<')
-	if idx < 0 {
-		return clean
-	}
-	if markdown.InOpenCode(clean[:idx]) {
-		return clean
-	}
-	tail := clean[idx:]
-	if isPendingStatusPrefix(tail) {
+	if idx := findPendingStatusTail(clean); idx >= 0 {
 		return strings.TrimRight(clean[:idx], " \t\r\n")
 	}
 	return clean
 }
 
-func isPendingStatusPrefix(tail string) bool {
+// findPendingStatusTail is where in s, outside code, an unclosed trailing status or button tag
+// starts; -1 none.
+func findPendingStatusTail(s string) int {
+	at := -1
+	if !strings.Contains(s, "<") {
+		return at
+	}
+	markdown.OutsideCode(s, func(i int) bool {
+		if s[i] == '<' && isPendingStatusTail(s[i:]) {
+			at = i
+		}
+		return at < 0
+	})
+	return at
+}
+
+func isPendingStatusTail(tail string) bool {
+	if hasBlankLine(tail) {
+		return false
+	}
 	const (
-		pIridium = "<iridium:"
+		pDone    = "<iridium:done"
+		pWorking = "<iridium:working"
 		pButton  = "<button"
 		pAt      = "<at"
 	)
-	if strings.HasPrefix(pIridium, tail) || strings.HasPrefix(tail, pIridium) {
+	if strings.HasPrefix(pDone, tail) || strings.HasPrefix(pWorking, tail) || strings.HasPrefix(pButton, tail) || strings.HasPrefix(pAt, tail) {
 		return true
 	}
-	if strings.HasPrefix(pButton, tail) || strings.HasPrefix(tail, pButton) {
-		return true
+	if hasTagPrefix(tail, pDone) || hasTagPrefix(tail, pWorking) {
+		return !strings.Contains(tail, "\n")
 	}
-	if strings.HasPrefix(pAt, tail) {
-		return true
+	if hasTagPrefix(tail, pAt) {
+		return isUnclosedStartTag(tail)
 	}
-	if strings.HasPrefix(tail, pAt) && !strings.Contains(tail, ">") {
-		// Unclosed <at ...> still streaming (may carry wait="...").
-		return true
+	if hasTagPrefix(tail, pButton) {
+		if isUnclosedStartTag(tail) {
+			return true
+		}
+		var noQuote [2]bool
+		t, openEnd, ok := lexTag(tail, &noQuote)
+		if !ok || t.close || t.name != "button" || t.empty {
+			return false
+		}
+		if _, _, _, _, eligible := classifyReplyButtonAttrs(t.attrs); !eligible {
+			return false
+		}
+		for p := openEnd; p < len(tail); p++ {
+			if tail[p] == '\n' && lineStartsWithButtonTag(tail, p+1) {
+				return false
+			}
+		}
+		_, _, closed := findButtonClose(tail, openEnd)
+		return !closed
 	}
 	return false
+}
+
+// isUnclosedStartTag reports whether a tag starting at tail[0] ('<') has not yet encountered a
+// closing '>' outside quoted attribute values.
+func isUnclosedStartTag(tail string) bool {
+	var quote byte
+	for i := 1; i < len(tail); i++ {
+		c := tail[i]
+		if quote != 0 {
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '>':
+			return false
+		}
+	}
+	return true
 }

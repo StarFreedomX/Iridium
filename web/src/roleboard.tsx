@@ -3,11 +3,12 @@
 // kept in folders two deep (rolefolders.ts): a folder's subfolders first, then its cards.
 // The page keeps its scroll offset while a card is open, and a linked node has its own list and
 // permission checks.
+import { faultOf } from "./faults";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Folder, Palette, Pencil, Trash2, UsersRound } from "lucide-react";
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import { PersonaMax, type Agent, type HostPersona, type Role, type RolePatch } from "./api/types.gen";
 import { MainKey } from "./card";
@@ -34,9 +35,9 @@ import { agentName, AGENTS, ago, CardAvatar, cn, fine, Logo, MENU_ITEM, MenuPort
 const POPUP = "g-unfold glass thick float rounded-lg p-1.5 text-ink outline-none";
 /** What a refused change says: a name taken or not one, else the server's words. */
 const refused = (e: unknown) =>
-  e instanceof ApiError && e.status === 409 ? t("channel.nickTaken") : e instanceof ApiError && e.status === 400 && /^name:/.test(e.message) ? t("role.labelBad") : errText(e);
+  faultOf(e) === "bad_request" && /^name:/.test((e as Error).message) ? t("role.labelBad") : errText(e);
 /** A reserved name another card has reserved (409 agent_name_taken): said under its field. */
-const reservedElsewhere = (e: unknown) => e instanceof ApiError && e.status === 409 && (e.body as { code?: string } | undefined)?.code === "agent_name_taken";
+const reservedElsewhere = (e: unknown) => faultOf(e) === "agent_name_taken";
 /** The filter of the generic role cards (no agent). */
 const GENERIC = "-";
 /** A generic card's agent: none. */
@@ -165,7 +166,7 @@ export function RoleBoard({
               onScroll={(e) => {
                 roleScroll.current = e.currentTarget.scrollTop;
               }}
-              className={cn(!flat && "no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain")}
+              className={cn(!flat && "win-reach win-foot no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain")}
             >
               <OpenRole.Provider value={open}>
                 <DeckHeading
@@ -519,6 +520,7 @@ function RoleCard({
  *  once, put back if it was not taken. Its press is a key over the whole card, under its words, so
  *  the chip, a slider of its own, is not inside a button. */
 function RoleCardKey({ role, hue, small, node, readOnly }: { role: Role; hue: number; small?: boolean; node?: string; readOnly?: boolean }) {
+  const api = useApi();
   const qc = useQueryClient();
   const runs = useRuns({ ...role, node });
   const [menuAt, setMenuAt] = useMenuAt();
@@ -911,6 +913,7 @@ function ColourPick({ value, set }: { value: string; set: (color: string) => voi
 /** One role whole: each change saved as it is made, or static read-only when viewing a peer without
  *  admin. Its agent: one of the kinds, or none (不绑定: a generic card, no model nor effort). */
 function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role: Role; kinds: Agent[]; kindName: (k: Agent) => string; hue: number; node?: string; readOnly?: boolean; folders: string[] }) {
+  const api = useApi();
   const qc = useQueryClient();
   const now = useMinute();
   const runs = useRuns({ ...role, node });
@@ -937,8 +940,8 @@ function Editor({ role, hue, node, readOnly, kinds, kindName, folders }: { role:
   const remove = async () => {
     try {
       await (node ? api.deleteRole(role.id, node) : api.deleteRole(role.id));
-      showRole("");
       qc.setQueriesData<Role[]>(lists, (old) => old?.filter((r) => r.id !== role.id));
+      showRole("");
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
     }
@@ -1084,6 +1087,7 @@ function AgentPick({ agent, kinds, kindName, set }: { agent: Agent; kinds: Agent
  *  host's taken (its name the label where none is typed), and its label (职位) once there is one;
  *  创建 makes it and opens it whole. */
 function Maker({ decor, first, kinds, kindName, node, folder: inFolder, folders }: { decor?: boolean; first: Agent; kinds: Agent[]; kindName: (k: Agent) => string; node?: string; folder: string; folders: string[] }) {
+  const api = useApi();
   const qc = useQueryClient();
   const at: At = node ? { node } : HERE;
   const lists = roleListsFor(node);

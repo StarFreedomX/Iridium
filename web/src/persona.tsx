@@ -4,17 +4,18 @@
 // whole to write; under it, the personas the agents' hosts give (GET /v1/internal/personas: DSH
 // Desktop's persona plugin, docs/exec.md agent.personas), one pressed taken as it (a copy). All of
 // those come from the hosts: with none, no list.
+import { type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
 import { ChevronRight, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, missing } from "./api/client";
+import { missing, apiOf } from "./api/client";
 import { PersonaMax, type HostPersona } from "./api/types.gen";
 import { t } from "./i18n";
 import { errText } from "./toast";
 import { cn } from "./ui";
 
 /** The personas the hosts give, asked for as a persona is opened; none on a daemon without the route. */
-export const hostPersonasQ = { queryKey: ["personas"], queryFn: () => api.personas().catch((e) => (missing(e) ? [] : Promise.reject(e))), staleTime: 30_000 };
+export const hostPersonasQ = { queryKey: ["personas"], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).personas().catch((e) => (missing(e) ? [] : Promise.reject(e))), staleTime: 30_000 };
 
 /** A persona's first line, as its row shows it. */
 export const personaHead = (v?: string) => (v ?? "").trim().split("\n")[0]?.trim() ?? "";

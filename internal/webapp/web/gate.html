@@ -15,21 +15,33 @@
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="stylesheet" href="/_ir/gate.css">
+  <!-- The planet, asked for with the page: there with the form. -->
+  <link rel="modulepreload" href="/_ir/planet.js">
+  <link rel="modulepreload" href="/_ir/planet-engine.js">
   <!-- In the head so the saved theme applies before the first paint; the UI waits for DOMContentLoaded. -->
   <script src="/_ir/gate.js"></script>
 </head>
 <body>
-  <!-- Iridium's mark and name at the page's top left, as the app's own page has them; the form alone
-       in the middle, no card (kumo, 2026-11-20). -->
+  <!-- Iridium's mark and name at the page's top left, as the app's own page has them; a planet at the
+       left (planet.js; above, on a phone), the form alone at the right, no card (kumo, 2026-12-22). -->
   <header class="brand">
     <svg viewBox="0 0 64 64" width="28" height="28" aria-hidden="true"><rect width="64" height="64" rx="14" fill="currentColor"/><path d="M20 18h6v28h-6zM32 28h5.6v3.2c1.4-2.4 3.6-3.6 6.4-3.6v5.8c-3.8 0-6.2 1.6-6.2 6V46H32z" fill="var(--bg)"/></svg>
     <span>Iridium</span>
   </header>
+  <div id="planets" class="planets"></div>
   <main class="shell">
     <div class="card">
-      <!-- This Iridium's own face (GET /v1/internal/face; kumo, 2026-11-23): which one this is, above
-           the form; none set, nothing. Not who logs in: that is not known yet. -->
-      <img id="face" class="face" alt="" hidden>
+      <!-- What the page is for, and at its right this Iridium's own face (GET /v1/internal/face; kumo,
+           2026-11-23): which one this is; none set, nothing. Not who logs in: that is not known yet. -->
+      <div class="head">
+        <h1 id="title" hidden></h1>
+        <!-- The login page's title is a choice (kumo, 2026-12-23): with a login here, or none yet. -->
+        <div id="tabs" class="tabs" role="tablist" hidden>
+          <button id="tab-login" type="button" role="tab" aria-controls="ways" data-t="tabLogin"></button>
+          <button id="tab-ask" type="button" role="tab" aria-controls="ways" data-t="tabAsk"></button>
+        </div>
+        <img id="face" class="face" alt="" hidden>
+      </div>
 
       <section id="v-wait" class="view">
         <span class="spinner" role="progressbar"></span>
@@ -41,10 +53,7 @@
            field so the operator can run `ir invite` and paste the issued link directly. -->
       <section id="v-login" class="view" hidden>
         <div id="setup" class="setup" hidden>
-          <div class="setup-head">
-            <h1 class="setup-title" data-t="setupTitle"></h1>
-            <p class="note" data-t="setup"></p>
-          </div>
+          <p class="note" data-t="setup"></p>
           <div class="cmdbox">
             <div class="cmdhead">
               <span class="cmdhead-label">
@@ -62,18 +71,26 @@
         <!-- Both in one place, the taller's height: the face above never moves as they change. -->
         <div id="pick" class="pick">
           <div id="ways" class="ways">
-            <button id="login" class="btn" type="button" data-t="signIn" hidden></button>
-            <button id="add-open" class="btn ghost" type="button" data-t="addTitle"></button>
+            <button id="login" class="btn" type="button" hidden>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/></svg>
+              <span data-t="signIn"></span>
+            </button>
             <!-- An invite link pasted, as the desktop app's 添加服务器 field takes one (kumo,
-                 2026-12-07): its ticket, the field, the key at its right; a paste goes at once. -->
+                 2026-12-07): its ticket, the field, the key at its right; a paste goes at once. Under
+                 申请账号 a name too, which applies for a login by it. -->
             <form id="link-form" class="linkfield" novalidate>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
-              <input id="link" name="link" type="url" autocomplete="off" spellcheck="false" autocapitalize="off"
+              <input id="link" name="link" type="text" autocomplete="off" spellcheck="false" autocapitalize="off"
                      enterkeyhint="go" data-tp="linkPh">
               <button id="link-go" type="submit" disabled data-ta="linkGo">
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                <span data-t="askGo"></span>
               </button>
             </form>
+            <button id="add-open" class="btn ghost" type="button" data-t="addTitle"></button>
+            <!-- Applied: the code the admin's card shows too, till it is answered. -->
+            <p id="asked" class="asked" role="status" hidden><span data-t="asking"></span><span><span data-t="pairCode"></span> <b id="ask-code"></b></span></p>
+            <button id="ask-undo" class="btn ghost" type="button" data-t="undo" hidden></button>
           </div>
           <div id="add" class="add off" aria-hidden="true">
             <!-- Its code alone, typed on a logged-in device; no QR code (kumo, 2026-12-02). -->
@@ -84,17 +101,6 @@
             <button id="add-back" class="btn ghost" type="button" data-t="back"></button>
           </div>
         </div>
-      </section>
-
-      <!-- 续期: this device's login is over; the authenticator's code renews it here. -->
-      <section id="v-renew" class="view" hidden>
-        <form id="renew-form" novalidate>
-          <p id="renew-who" class="adds"></p>
-          <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*"
-                 maxlength="6" enterkeyhint="go" data-tp="codePh">
-          <button id="renew" class="btn" type="submit" data-t="renewBtn" disabled></button>
-        </form>
-        <button id="renew-other" class="link" type="button" data-t="otherWay"></button>
       </section>
 
       <section id="v-join" class="view" hidden>
@@ -129,7 +135,6 @@
       <!-- 添加设备 on a logged-in device: the code the new one shows, typed (/_ir/app with no id). -->
       <section id="v-code" class="view" hidden>
         <form id="code-form" novalidate>
-          <p class="adds"><strong data-t="codeTitle"></strong></p>
           <input id="dev-code" name="code" type="text" autocomplete="off" spellcheck="false" autocapitalize="characters"
                  maxlength="9" enterkeyhint="go" data-tp="devCodePh">
           <button id="code-go" class="btn" type="submit" data-t="next" disabled></button>
@@ -138,19 +143,15 @@
       </section>
 
       <section id="v-bind" class="view" hidden>
-        <h1 data-t="passkey"></h1>
         <button id="bind-key" class="btn" type="button" data-t="bindKey"></button>
       </section>
 
       <section id="v-bad" class="view" hidden>
-        <p class="note" data-t="badLink"></p>
         <a id="bad-back" class="link" href="/" data-t="backHome" hidden></a>
       </section>
 
-      <!-- The desktop app allowed: a mark and two words; the tab closes itself where the browser lets it. -->
-      <section id="v-done" class="view done" hidden>
-        <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="var(--bg, #fff)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <p class="done-title"></p>
+      <!-- The desktop app allowed: said in the title; the tab closes itself where the browser lets it. -->
+      <section id="v-done" class="view" hidden>
         <p class="note"></p>
         <a id="done-back" class="link" href="/" data-t="backHome" hidden></a>
       </section>

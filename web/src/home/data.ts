@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import type { Home, Need, Release, Session } from "../api/types.gen";
 import { adminBash, keptQuery, useApps, useMachines, useMe, useUpdate, versionShown } from "../data";
 import { usePublic } from "../publicaccess";
-import { useCarried, useConfirms, useList } from "../store";
+import { byIdOf, useCarried, useConfirms, useList } from "../store";
 import { t } from "../i18n";
 import { isComputer } from "../data";
 
@@ -54,7 +54,7 @@ const WORKS = new Set(["running", "compacting", "starting", "waiting"]);
 export function useRunning(): Running[] {
   const list = useList() ?? [];
   const needs = useConfirms();
-  const byId = new Map(list.map((s) => [s.id, s]));
+  const byId = byIdOf(list);
   const at = list.filter((s) => !s.archived && !s.channel && WORKS.has(s.status));
   const rows: Running[] = at.map((s) => ({ s, channel: s.in?.map((c) => byId.get(c)).find(Boolean) }));
   const theirs = new Set(at.map((s) => s.id));

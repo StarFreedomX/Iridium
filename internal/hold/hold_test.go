@@ -56,6 +56,12 @@ func fakeAgent(mode string) int {
 			code, _ := strconv.Atoi(strings.TrimSpace(n))
 			return code
 		}
+		if strings.TrimSpace(string(line)) == "tmpdir" {
+			td := os.Getenv("TMPDIR")
+			_ = os.WriteFile(filepath.Join(td, "scratch.tmp"), []byte("ok"), 0o600)
+			fmt.Println(td)
+			continue
+		}
 		os.Stdout.Write(line)
 	}
 }
@@ -440,4 +446,60 @@ func testUnits(t *testing.T, sd platform.Launcher) {
 		gone(t, name)
 		waitFor(t, "the agent to be killed too", func() bool { return syscall.Kill(agent, 0) == syscall.ESRCH })
 	})
+}
+
+func TestNoStdinAndHolderPID(t *testing.T) {
+	dir := t.TempDir()
+	s := spec("echo")
+	s.NoStdin = true
+	if err := hold.Prepare(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() { done <- hold.Run(dir) }()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("hold.Run(NoStdin) = %d, want 0", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("NoStdin child hung waiting for stdin EOF")
+	}
+	e, err := hold.ReadExit(dir)
+	if err != nil || describe(e) != "agent code 0" {
+		t.Fatalf("ReadExit(NoStdin): %v %s", err, describe(e))
+	}
+	if hpid := hold.ReadHolderPID(dir); hpid != os.Getpid() {
+		t.Fatalf("ReadHolderPID = %d, want %d", hpid, os.Getpid())
+	}
+	if live := hold.LivePIDs(dir); len(live) != 0 {
+		t.Fatalf("LivePIDs after exit = %v, want empty", live)
+	}
+}
+
+// A session's TMPDIR outlives its process: an agent stopped and resumed finds its files there.
+func TestTmpIsTheSpecsAndStays(t *testing.T) {
+	dir, tmp := t.TempDir(), filepath.Join(t.TempDir(), "t")
+	sp := spec("echo")
+	sp.Tmp = tmp
+	cmd, in := startDirect(t, dir, sp)
+	if err := in.WriteLine([]byte("tmpdir")); err != nil {
+		t.Fatal(err)
+	}
+	tail := hold.NewTail(filepath.Join(dir, hold.FileOutLog), 0, 0)
+	defer tail.Close()
+	waitFor(t, "child TMPDIR report", func() bool {
+		lines, _ := tail.Read()
+		return len(lines) > 0 && string(lines[0].Data) == tmp
+	})
+	if err := in.WriteLine([]byte("exit 0")); err != nil {
+		t.Fatal(err)
+	}
+	_ = waitExit(t, dir)
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "scratch.tmp")); err != nil {
+		t.Fatalf("its file went with its process: %v", err)
+	}
 }

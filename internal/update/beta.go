@@ -426,17 +426,20 @@ func InstallNext(exe, current string) (string, error) {
 	if err, _ := put(n.Path, exe, n.Version); err != nil { // as Apply: the binary is in place either way
 		return "", err
 	}
+	_ = writeInstalledVersion(exe, n.Version)
 	return n.Version, nil
 }
 
-// OwnExe is this program's binary, links resolved.
+// OwnExe is this program's binary, links resolved: on a Mac, the service's link gives the app's.
 func OwnExe() (string, error) {
 	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
+	if err != nil {
+		return "", err
 	}
-	return exe, err
+	return ownPath(exe)
 }
+
+func ownPath(exe string) (string, error) { return filepath.EvalSymlinks(exe) }
 
 func readJSON(path string, v any) error {
 	b, err := os.ReadFile(path)

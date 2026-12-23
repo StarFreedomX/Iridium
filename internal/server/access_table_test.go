@@ -111,6 +111,7 @@ var accessTable = map[string]accessRow{
 	"POST internal/link/updating":                    {},                       // peer connection only (gate.PeerApp); refused everywhere else
 	"POST internal/binds":                            {who: "HMSGN"},           // a person of this node
 	"DELETE internal/binds":                          {who: "HMSGN", nf: true}, // no pair: 404
+	"GET internal/binds/github":                      {who: "HMSGN", nf: true}, // no pair: 404
 	"PUT internal/binds/looks":                       {who: "HMSGN", nf: true}, // no pair: 404
 	"GET internal/channels/{id}/viewers":             {who: "LKR"},
 	"POST internal/link/continuation":                {},                                            // a bare Link token, tested by TestContinuationReturnsToChannelHost
@@ -150,6 +151,11 @@ var accessTable = map[string]accessRow{
 	"GET internal/favorites":                         {who: "HMSGNAPLKR"},
 	"PUT internal/favorites":                         {who: "HMSGNAPLKR", body: `{"channels":[]}`},
 	"PATCH internal/favorites":                       {who: "HMSGNAPLKR", body: `{}`},
+	"GET internal/packs":                             {who: "HMSGNAPLKR"},
+	"POST internal/packs/folder":                     {who: "H", nf: true},
+	"GET internal/packs/{id}/{file}":                 {who: "HMSGNAPLKR", nf: true},
+	"PUT internal/packs/{id}":                        {who: "HMSGNA"},           // any person here: past the guard, not a zip
+	"DELETE internal/packs/{id}":                     {who: "HMSGNA", nf: true}, // whose it is: TestPacks
 	"GET internal/roles":                             {who: "HMSGNALK"},
 	"POST internal/roles":                            {who: "HMSL"},
 	"PATCH internal/roles/{id}":                      {who: "HMSL", nf: true},
@@ -163,7 +169,13 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/guilds/{id}/avatar":             {who: "HMS", skip: true},
 	"DELETE internal/guilds/{id}":                    {who: "HMS", skip: true}, // TestLogicalGuild
 	"PATCH internal/guilds/{id}":                     {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest; Path stays bash-only
-	"PUT internal/guilds/order":                      {who: "HMS", skip: true}, // not there without folder discovery (tests): manages() refuses the rest
+	"GET internal/guilds":                            {who: "HMS"},
+	"GET internal/nodes/{node}/settings/{path}":      {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"POST internal/nodes/{node}/settings/{path}":     {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"PUT internal/nodes/{node}/settings/{path}":      {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"PATCH internal/nodes/{node}/settings/{path}":    {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"DELETE internal/nodes/{node}/settings/{path}":   {who: "HMSGNA", nf: true}, // the node or the path: a refusal of its own
+	"PUT internal/guilds/order":                      {who: "HMS", skip: true},  // not there without folder discovery (tests): manages() refuses the rest
 	"GET internal/guilds/{id}/voice":                 {who: "HMSGPLK", skip: true},
 	"GET internal/guilds/{id}/voice/members":         {who: "HMSGAPLK", skip: true},
 
@@ -243,7 +255,8 @@ var accessTable = map[string]accessRow{
 	"GET internal/terms/{id}/ws":                  {who: "HMSGNAL"},
 	"DELETE internal/shell/{run}":                 {who: "HMSL"},
 	"PUT internal/computers/local/{agent}/config": {who: "HMS"},
-	"POST internal/computers/{id}/grant":          {id: "$PC"}, // Only its owner can approve a grant. This Computer has none.
+	"POST internal/computers/{id}/grant":          {id: "$PC"},    // Only its owner can approve a grant. This Computer has none.
+	"DELETE internal/computers/nodes/{node}":      {who: "HMSGN"}, // each their own computers'
 	"POST internal/computers/code":                {who: "HMSGN"},
 	"GET internal/joined":                         {who: "HMS"},
 	"POST internal/joined":                        {who: "HMS", body: `{"address":"https://other.example.com"}`},
@@ -285,36 +298,37 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/machines/{m}/access/{who}": {who: "HMS"},
 	"PUT internal/machines/{m}/master":          {who: "H", body: `{"who":"$KUMO"}`},
 	"PUT internal/apps/{id}/owner":              {who: "HMS", body: `{"clear":true}`},
-	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Admin[Bash]).
+	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Member).
 
-	"POST internal/apps":                                {who: "HMSA", body: `{"name":""}`}, // an agent: a need
-	"POST internal/apps/{id}/token":                     {who: "HMSA"},
-	"DELETE internal/apps/{id}":                         {who: "HMS"},
-	"DELETE internal/apps/{id}/logins/{login}":          {who: "HMS"},
-	"PUT internal/apps/{id}/managed-logins":             {who: "HMS", body: `{"on":true}`},
-	"PUT internal/apps/{id}/color":                      {who: "HMS", body: `{"color":"blue"}`},
-	"GET internal/apps/{id}/logins/{login}/avatar":      {who: "HMSGNAPLKR", nf: true},
-	"PUT internal/apps/{id}/logins/{login}/avatar":      {who: "HMS"},
-	"DELETE internal/apps/{id}/logins/{login}/avatar":   {who: "HMS"},
-	"PUT internal/me/logins/{login}/avatar":             {who: "PLKR"},
-	"PUT internal/me/logins/{login}/profile":            {who: "PLKR"},
-	"POST internal/pair/back":                           {who: "LKR"},
-	"GET internal/apps":                                 {who: "HMSGNAPLKR"},
-	"GET internal/nodes":                                {who: "HMSGNAPLKR"},
-	"GET internal/usage":                                {who: "HMSGNAPLKR"},
-	"GET internal/home":                                 {who: "HMSGNAPLKR"},
-	"POST internal/quota/refresh":                       {who: "HMS", body: `{"agent":"pi"}`},
-	"POST internal/usage/reassign":                      {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
-	"GET internal/quota":                                {who: "HMS"},
-	"GET internal/sessions/{id}/quota":                  {who: "HMSGALK", nf: true, agents: "GALK"},
-	"POST internal/invites":                             {who: "HMS"}, // a new login; {login} its own: every login in person (TestIssueOwnLink)
-	"GET internal/needs":                                {who: "HMSGNPLKR"},
-	"GET internal/needs/{id}":                           {who: "HMSA"},
-	"POST internal/needs/{id}":                          {who: "HMS", body: `{"allow":false}`},
-	"POST internal/pair":                                {who: "HMSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
-	"GET internal/pair/{request}":                       {who: "HMSGNAPLKR"},
-	"GET internal/storage":                              {who: "HMS"},
-	"POST internal/storage":                             {who: "HMS"},
+	"POST internal/apps":                              {who: "HMSA", body: `{"name":""}`}, // an agent: a need
+	"POST internal/apps/{id}/token":                   {who: "HMSA"},
+	"DELETE internal/apps/{id}":                       {who: "HMS"},
+	"DELETE internal/apps/{id}/logins/{login}":        {who: "HMS"},
+	"PUT internal/apps/{id}/managed-logins":           {who: "HMS", body: `{"on":true}`},
+	"PUT internal/apps/{id}/color":                    {who: "HMS", body: `{"color":"blue"}`},
+	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HMSGNAPLKR", nf: true},
+	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HMS"},
+	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HMS"},
+	"PUT internal/me/logins/{login}/avatar":           {who: "PLKR"},
+	"PUT internal/me/logins/{login}/profile":          {who: "PLKR"},
+	"POST internal/pair/back":                         {who: "LKR"},
+	"GET internal/apps":                               {who: "HMSGNAPLKR"},
+	"GET internal/nodes":                              {who: "HMSGNAPLKR"},
+	"GET internal/usage":                              {who: "HMSGNAPLKR"},
+	"GET internal/home":                               {who: "HMSGNAPLKR"},
+	"POST internal/quota/refresh":                     {who: "HMS", body: `{"agent":"pi"}`},
+	"POST internal/usage/reassign":                    {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
+	"GET internal/quota":                              {who: "HMS"},
+	"GET internal/sessions/{id}/quota":                {who: "HMSGALK", nf: true, agents: "GALK"},
+	"POST internal/invites":                           {who: "HMS"}, // a new login; {login}: the Master alone (TestIssueForLogin)
+	"PATCH internal/invites/{id}":                     {who: "HMS", nf: true},
+	"GET internal/needs":                              {who: "HMSGNPLKR"},
+	"GET internal/needs/{id}":                         {who: "HMSA"},
+	"POST internal/needs/{id}":                        {who: "HMS", body: `{"allow":false}`},
+	"POST internal/pair":                              {who: "HMSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
+	"GET internal/pair/{request}":                     {who: "HMSGNAPLKR"},
+	"GET internal/storage":                            {who: "HMSL"},
+	"POST internal/storage":                           {who: "HMSL"},
 
 	// Managed processes (prochost).
 	"GET internal/procs":                  {who: "HMSL"},
@@ -331,10 +345,10 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/procs/{id}":          {who: "HMSL", nf: true},
 
 	// Interactive web pages (static file/dir and proxied local service).
-	"GET internal/webpages":        {who: "HMSGNAPLKR"},
-	"POST internal/webpages":       {who: "HMSL"},
-	"PATCH internal/webpages/{id}": {who: "HMSL", nf: true},
-	"DELETE internal/webpages/{id}": {who: "HMSL", nf: true},
+	"GET internal/webpages":                             {who: "HMSGNAPLKR"},
+	"POST internal/webpages":                            {who: "HMSL"},
+	"PATCH internal/webpages/{id}":                      {who: "HMSL", nf: true},
+	"DELETE internal/webpages/{id}":                     {who: "HMSL", nf: true},
 	"GET internal/harness":                              {who: "HMS", skip: true},
 	"POST internal/harness":                             {who: "HMS"},
 	"GET internal/settings":                             {who: "HMS"},
@@ -342,9 +356,9 @@ var accessTable = map[string]accessRow{
 	"GET internal/utils/names":                          {who: "HMSLK"}, // K can start an offered agent and see occupied names.
 	"POST internal/utils/names":                         {who: "HMSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                       {who: "HMSL", body: `{"names":["TestPoolName"]}`},
-	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Admin[Bash], from anywhere
+	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Member, from anywhere
 	"PUT internal/public":                               {who: "HMS", skip: true},                                         // as POST public/flow; off ("") as DELETE
-	"DELETE internal/public":                            {who: "H"},                                                       // Admin[Bash], not through the public address (M and S come by it here); no flow here: 409 past the guard
+	"DELETE internal/public":                            {who: "H"},                                                       // Member, not through the public address (M and S come by it here); no flow here: 409 past the guard
 	"POST internal/public/flow":                         {who: "HMS", body: `{"method":"url","url":"https://x.example"}`}, // no flow here: 409 past the guard
 	"POST internal/public/flow/answer":                  {who: "HMS", body: `{"host":"x"}`},
 	"POST internal/public/flow/retry":                   {who: "HMS"},
@@ -381,13 +395,10 @@ var accessTable = map[string]accessRow{
 	"PUT internal/apps/{app}/logins/{login}/passkeys/{passkey}/device": {who: "HMSGN", own: true, body: `{"device":""}`},
 	"DELETE internal/apps/{app}/logins/{login}/passkeys/{passkey}":     {who: "HMSGN", own: true},
 
-	// A login manages its own devices. Unlocking a renewal requires an admin.
-	"GET internal/apps/{app}/logins/{login}/devices":                  {who: "HMSGN", own: true},
-	"DELETE internal/apps/{app}/logins/{login}/devices/{device}":      {who: "HMSGN", own: true}, // no such device: a 422 of its own
-	"POST internal/apps/{app}/logins/{login}/devices/{device}/unlock": {who: "HMS", own: true},
-	"POST internal/apps/{app}/logins/{login}/authenticator":           {who: "MSGN", own: true},
-	"PUT internal/apps/{app}/logins/{login}/authenticator":            {who: "MSGN", own: true, body: `{"code":"000000"}`},
-	"DELETE internal/apps/{app}/logins/{login}/authenticator":         {who: "HMSGN", own: true},
+	// A login manages its own devices. Renewing a device to full 180 days requires an admin.
+	"GET internal/apps/{app}/logins/{login}/devices":                 {who: "HMSGN", own: true},
+	"DELETE internal/apps/{app}/logins/{login}/devices/{device}":     {who: "HMSGN", own: true}, // no such device: a 422 of its own
+	"POST internal/apps/{app}/logins/{login}/devices/{device}/renew": {who: "HMS", own: true},
 }
 
 // passkeyRoutes are the passkeys' routes, built from a base in routes_passkeys.go (irhelp has
@@ -595,8 +606,11 @@ func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string)
 		req.Header.Set(satori.HeaderPlatform, w.bot.App.ID)
 	case 'C':
 		req.Header.Set("Authorization", "Bearer "+w.pc.Token)
-	case 'L', 'K', 'R':
+	case 'L', 'K', 'R', 'E':
 		peer, login := w.peer, "mio"
+		if k == 'E' { // L, by its page of these settings (nodesettings.go)
+			req.Header.Set(headerSettings, "person")
+		}
 		if k == 'K' {
 			login = "reader"
 		}
@@ -694,7 +708,7 @@ type target struct {
 // requested channel and a channel outside the grant, plus individual agents.
 func (w *accessWorld) targets(k byte, p string, r accessRow) []target {
 	session := strings.HasPrefix(p, "internal/sessions/{id}")
-	if strings.Contains("HMS", string(k)) {
+	if strings.Contains("HMSE", string(k)) {
 		t := target{id: w.c, ch: w.c, agent: w.helperC, name: "C"}
 		if session {
 			t.id = w.helperC
@@ -750,7 +764,7 @@ func (w *accessWorld) fill(k byte, method, p string, t target, r accessRow) stri
 			if strings.HasPrefix(p, "internal/github/") {
 				return w.l.s.personID(w.l.s.meID())
 			}
-			if strings.Contains("HMS", string(k)) && method != "PATCH" || method == "DELETE" {
+			if strings.Contains("HMSE", string(k)) && method != "PATCH" || method == "DELETE" {
 				return ident.AgentOf(w.l.s.self, "nobody") // not to take C's agent, or A's, out
 			}
 			return ident.AgentOf(w.l.s.self, t.agent)
@@ -879,7 +893,7 @@ func (w *accessWorld) roles() string {
 		{store.Host, s.personID(w.login('D')), store.Access{Admin: true, All: true}},
 		{store.Host, s.personID(w.login('S')), store.Access{Admin: true, Bash: true, All: true}},
 		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Admin: true, Bash: true, Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
-		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}}},
+		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
 	} {
 		if err := s.st.ChangeAccess(row.machine, row.who, "", &row.grant); err != nil {
 			t.Fatal(err)

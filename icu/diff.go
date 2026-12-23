@@ -1,9 +1,11 @@
 package icu
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"image"
+	"image/draw"
 	"math"
 	"time"
 )
@@ -19,6 +21,7 @@ const (
 	microNoiseRatio   = 0.0015 // <0.15% changed: ignore cursor blink, clock tick, tiny spinner.
 	reactionRatio     = 0.0020 // >=0.20% global changed vs baseline counts as a real screen reaction.
 	roiReactionRatio  = 0.005  // >=0.5% changed inside the 260x180 foveal patch around click target.
+	caretMaxW         = 4      // px: a change no wider than this is the caret blinking.
 	pollInterval      = 100 * time.Millisecond
 	defaultSettleTail = 250 * time.Millisecond
 	shortSettleTail   = 150 * time.Millisecond
@@ -28,6 +31,7 @@ const (
 type WaitSpec struct {
 	Until   WaitMode
 	Seconds float64
+	typedOn image.Image // the screen before a key was sent: a few letters count as a change (typedChange)
 }
 
 // ValidateWait validates wait mode ("change" or "fixed") and enforces the strict
@@ -115,6 +119,39 @@ func DiffRatio(a, b []byte) float64 {
 	return float64(changed) / float64(len(a))
 }
 
+// typedChange reports whether what differs between two screens is wider than a blinking caret:
+// typed letters are too few pixels for the thumbnails, and nothing says where they went.
+func typedChange(a, b image.Image) bool {
+	if a.Bounds() != b.Bounds() {
+		return true
+	}
+	x, y := asRGBA(a), asRGBA(b)
+	w, h := x.Rect.Dx(), x.Rect.Dy()
+	minX, maxX := w, -1
+	for row := 0; row < h; row++ {
+		p, q := x.Pix[row*x.Stride:][:w*4], y.Pix[row*y.Stride:][:w*4]
+		if bytes.Equal(p, q) {
+			continue
+		}
+		for i := 0; i < w; i++ {
+			d := int(luma(p[i*4], p[i*4+1], p[i*4+2])) - int(luma(q[i*4], q[i*4+1], q[i*4+2]))
+			if d >= pixelDeltaThresh || -d >= pixelDeltaThresh {
+				minX, maxX = min(minX, i), max(maxX, i)
+			}
+		}
+	}
+	return maxX-minX >= caretMaxW
+}
+
+func asRGBA(m image.Image) *image.RGBA {
+	if r, ok := m.(*image.RGBA); ok {
+		return r
+	}
+	out := image.NewRGBA(m.Bounds())
+	draw.Draw(out, out.Rect, m, m.Bounds().Min, draw.Src)
+	return out
+}
+
 // WaitResult holds the captured frame and settlement metadata after waiting.
 type WaitResult struct {
 	Img           image.Image
@@ -162,14 +199,14 @@ func WaitForScreenROI(ctx context.Context, capture func(context.Context) (image.
 	start := time.Now()
 	maxDur := time.Duration(spec.Seconds * float64(time.Second))
 
-	hasReaction := func(th, roi []byte) bool {
+	hasReaction := func(img image.Image, th, roi []byte) bool {
 		if len(baseThumb) == 0 || DiffRatio(baseThumb, th) >= reactionRatio {
 			return true
 		}
 		if len(baseROI) > 0 && len(roi) == len(baseROI) && DiffRatio(baseROI, roi) >= roiReactionRatio {
 			return true
 		}
-		return false
+		return spec.typedOn != nil && typedChange(spec.typedOn, img)
 	}
 
 	if spec.Until == WaitFixed {
@@ -185,7 +222,7 @@ func WaitForScreenROI(ctx context.Context, capture func(context.Context) (image.
 		return WaitResult{
 			Img:           img,
 			Thumb:         th,
-			Changed:       hasReaction(th, roi),
+			Changed:       hasReaction(img, th, roi),
 			SettledReason: "fixed",
 			ElapsedMS:     time.Since(start).Milliseconds(),
 		}, nil
@@ -226,7 +263,7 @@ func WaitForScreenROI(ctx context.Context, capture func(context.Context) (image.
 		now := time.Now()
 
 		if !reacted {
-			if hasReaction(th, roi) {
+			if hasReaction(img, th, roi) {
 				reacted = true
 				quietSince = now
 			}

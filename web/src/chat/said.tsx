@@ -9,7 +9,7 @@ import { LongWords } from "./longwords";
 import { Forwards } from "./forwardcard";
 import { fwdFileRefs, msgWords, splitForwards } from "./forward";
 import { linesOf } from "./channel/folds";
-import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowUpRight, BookOpen, Bot, BotMessageSquare, ChartColumn, Check, ChevronRight, CircleStop, CircleX, Clock, CloudDownload, CloudUpload, CodeXml, CornerDownRight, Cpu, Earth, FileCode, FileDiff, FilePen, Files as FilesIcon, FileText, FlaskConical, FolderGit2, FolderOpen, Folders, FoldVertical, GitBranch, GitCommitHorizontal, GitPullRequest, Globe, Hammer, History, Hourglass, Image as ImageIcon, KeyRound, Laptop, Link2, List, ListChecks, LoaderCircle, LockKeyhole, MessageCircleQuestionMark, MessageSquarePlus, Monitor, MonitorSmartphone, MousePointerClick, Network, Package, PencilLine, Plug, Reply, RotateCcw, RotateCw, Search, Send, ServerCog, SlidersHorizontal, Smartphone, Trash2, type LucideIcon, Undo2, UserRound, Workflow as WorkflowIcon, Wrench, X } from "lucide-react";
 import { Copyable } from "./copyable";
 import { Dispatch, Sent as SentTo, TaskBack } from "./dispatched";
 import { handBack, toldOf } from "./dispatch";
@@ -20,6 +20,8 @@ import { reactionLine } from "./react";
 import { nickBy, Nicks, NickWords, SeqRefs } from "./channel/nick";
 import { InQuote } from "./inquote";
 import { Face as ChannelFace } from "./channel/face";
+import { PackBubble } from "../packs";
+import { agentID } from "../who";
 import { CARD_POP } from "./channel/profilecard";
 import { Popover } from "@base-ui/react/popover";
 import { api } from "../api/client";
@@ -29,6 +31,7 @@ import type { Sent } from "../chats";
 import { errText, toast } from "../toast";
 import { showTerm, termAhead, termNamed, termState, useTerms } from "../tty/open";
 import { t } from "../i18n";
+import { breathing } from "../lamp";
 import type { Key } from "../i18n/zh";
 import { agentName, Avatar, Badge, cn, IconKey, Logo, PHONE, PopSurface, TerminalIcon, tilde, Tip, titleOf, useEver, useMedia } from "../ui";
 import { useHome, useMachines } from "../data";
@@ -45,7 +48,7 @@ import { partialInput } from "./partial";
 import { machineNamed, MentionCard, NamedCards, ProcCards, Worded } from "./mention";
 import { draftWords, fromSatori, type Mention, sessionOf, type Source, withoutFiles, withoutNameLines } from "./refs";
 import { MachineFace } from "../machines";
-import { useNodeName } from "../nodebadge";
+import { NodeChip, stripNodePrefix, useNode, useNodeName } from "../nodebadge";
 import { useFacePop } from "./facepop";
 import { useList, useListRow } from "../store";
 import type { Agent } from "../api/types.gen";
@@ -208,11 +211,12 @@ export function pressWhen(target: Element, touch: boolean): "none" | "line" | "r
   return "line";
 }
 
-/** A message's row as an element of its own (useWhenRow), where a hook is not to hand. */
-export function MsgRow({ className, children }: { className?: string; children: ReactNode }) {
+/** A message's row as an element of its own (useWhenRow): its sender's face, then its column
+ *  (.msg-col); on a phone the face is on the name's line (styles.css .msg-row). */
+export function MsgRow({ children }: { children: ReactNode }) {
   const row = useWhenRow();
   return (
-    <div {...row} data-row="" className={cn(row.className, className)}>
+    <div {...row} data-row="" className={cn(row.className, "msg-row flex min-w-0 items-start gap-2.5")}>
       {children}
     </div>
   );
@@ -222,6 +226,9 @@ const BADGE = 12;
 const DEVICES: Record<Exclude<You["device"], "none">, [LucideIcon, Parameters<typeof t>[0]]> = { computer: [Monitor, "device.computer"], laptop: [Laptop, "device.laptop"], phone: [Smartphone, "device.phone"] };
 /** A sender's device mark and its name; none for a terminal that shows none. */
 const deviceOf = (who: You) => (who.device === "none" ? undefined : (DEVICES[who.device] ?? DEVICES.computer));
+
+/** Whose packs a sender's bubble is drawn with (packs.tsx): a person's ID, an agent's. */
+const wearer = (who: You | From) => (who.kind === "letter" && who.session ? agentID({ session: who.session }) : who.pattern);
 
 /** A sender's face: a terminal's avatar with its device on the corner (a relay of Iridium's: its
  *  mark alone); a session's agent logo alone, no disc, no badge (the user, 2026-11-06); a plugin's
@@ -269,7 +276,9 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   // The face's card, pressed, and its menu, one open at a time (facepop.ts).
   const pop = useFacePop({ menu: !!menu });
   const mine = who.kind === "you";
+  const node = useNode(who);
   const name = useNodeName(who, who.name);
+  const shownName = stripNodePrefix(who.name, node);
   // A session's letter: its folder too, in the tip; the name is its title alone.
   const whole = !mine && who.where ? `${name} · ${tilde(who.where)}` : name;
   const tip = mine ? t("msg.fromPanel", { name: deviceOf(who) ? `${name} · ${t(deviceOf(who)![1])}` : name }) : jump ? t("msg.jump", { name: whole }) : who.channel ? t("msg.viaChannel", { name }) : whole;
@@ -282,9 +291,9 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   // Only the one looking on the right; everyone else, a letter too, on the left with the agents
   // (kumo, 2026-11-16; before, every sender was on the right).
   return (
-    <div ref={ref} {...row} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "flex items-start gap-2.5", left ? "pr-6 sm:pr-10" : "flex-row-reverse pl-6 sm:pl-10")}>
+    <div ref={ref} {...row} data-mine={left ? undefined : ""} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
       {bare ? (
-        <span className="shrink-0" style={{ width: size }} />
+        <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : card ? (
         <>
           <button type="button" aria-label={tip} aria-haspopup="dialog" aria-expanded={pop.card !== null} {...pop.keys} className="g-press grid shrink-0 rounded-face select-none [-webkit-touch-callout:none]">
@@ -312,18 +321,19 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
       </Tip>
       )}
       {/* wide: its column as wide as the row lets it (an agent's words of another Iridium, drawn as an agent's). */}
-      <div className={cn("flex min-w-0 flex-col gap-1", left ? "items-start" : "items-end", wide && "flex-1")}>
-        <div data-nopick className={cn("flex max-w-full min-w-0 items-center gap-1", bare && "hidden")}>
+      <div className={cn("msg-col flex min-w-0 flex-col gap-1", left ? "items-start" : "items-end", wide && "flex-1")}>
+        <div data-nopick className={cn("msg-head flex max-w-full min-w-0 items-center gap-1.5", bare && "hidden")}>
           {/* The time on the inner side: after the name on the left, before it on the right. */}
           {!left && <When time={time} n={n} />}
           {jump ? (
             <button type="button" onClick={jump} className="chat-sender-name group flex min-w-0 items-center gap-0.5 rounded-sm px-0.5 text-ink-3 hover:text-ink-2">
-              <span className="min-w-0 truncate">{name}</span>
+              <span className="min-w-0 truncate">{shownName}</span>
               <ArrowUpRight size={11} className="shrink-0 text-ink-4 group-hover:text-ink-2" />
             </button>
           ) : (
-            <span className="chat-sender-name min-w-0 truncate px-0.5 text-ink-3">{"color" in who && who.color ? <Marked inline color={who.color}>{name}</Marked> : name}</span>
+            <span className="chat-sender-name min-w-0 truncate px-0.5 text-ink-3">{"color" in who && who.color ? <Marked inline color={who.color}>{shownName}</Marked> : shownName}</span>
           )}
+          <NodeChip node={node} compact />
           {left && <When time={time} n={n} />}
         </div>
         {children}
@@ -406,6 +416,30 @@ export function QuoteLine({ who, words, icon: Icon = Reply }: { who?: ReactNode;
   );
 }
 
+/** Quiet stroke check mark on a picked quick-reply option (actions.tsx; kumo, 2026-12-22: no solid black square). */
+export function ChoiceMark({ small, className }: { small?: boolean; className?: string }) {
+  return (
+    <Check
+      data-choice-mark=""
+      size={small ? 13 : 14}
+      strokeWidth={2.25}
+      aria-hidden
+      className={cn("shrink-0 text-ink-2", className)}
+    />
+  );
+}
+
+/** Top attribution line inside a bubble sent by clicking an agent's quick-reply <button>
+ *  (kumo #58, #73, 2026-12-22: quiet ↳ icon + "点选 <who> #<n> 的选项", matching QuoteLine). */
+export function ChoiceLine({ children }: { children: ReactNode }) {
+  return (
+    <InQuote.Provider value={true}>
+      <CornerDownRight size={13} className="shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">{children}</span>
+    </InQuote.Provider>
+  );
+}
+
 /** Whether there is anything to draw among children: Children.count counts a false or a null as
  *  one (`cond && <X />` with nothing), and the files' column (Sent, 340px) was then drawn empty
  *  under a bubble with no files: on a phone, wider than the row. */
@@ -413,7 +447,7 @@ const any = (children: ReactNode) => Children.toArray(children).length > 0;
 
 /** words: the text drawn another way than Worded's (a channel's, its nicks too: chat/channel). */
 /** withdraw: a message of yours still waiting for its agents, taken back by a key at its mark's place (WithdrawKey). */
-export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; failed?: boolean; children?: ReactNode; time?: number; n?: number; going?: Going; withdraw?: Withdraw; words?: ReactNode; left?: boolean; card?: ReactNode; menu?: FaceMenu; quote?: ReactNode; under?: ReactNode; bare?: boolean; flow?: ReactNode; foot?: ReactNode }>(function YouBubble({ text, who, failed, children, time, n, going, withdraw, words, left, card, menu, quote, under, bare, flow, foot }, ref) {
+export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; failed?: boolean; children?: ReactNode; time?: number; n?: number; going?: Going; withdraw?: Withdraw; words?: ReactNode; left?: boolean; card?: ReactNode; menu?: FaceMenu; quote?: ReactNode; choice?: boolean; under?: ReactNode; bare?: boolean; flow?: ReactNode; foot?: ReactNode }>(function YouBubble({ text, who, failed, children, time, n, going, withdraw, words, left, card, menu, quote, choice, under, bare, flow, foot }, ref) {
   // What the words name, where they name it (Worded); the files under the bubble, a picture as
   // large as an agent's (kumo, 2026-11-17: one small in the bubble could not be made out).
   const files = any(children);
@@ -429,9 +463,10 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
           {going && <SendState state={going} />}
           {withdraw && <WithdrawKey {...withdraw} />}
           <span data-bubble-bg className={cn("absolute inset-0 rounded-xl bg-fill", left ? "rounded-tl-sm" : "rounded-tr-sm", failed && "shadow-[inset_0_0_0_1px_var(--err)]")} aria-hidden />
+          {!failed && <PackBubble who={wearer(who)} left={left} still={!!going || !!withdraw?.on} className={cn("rounded-xl", left ? "rounded-tl-sm" : "rounded-tr-sm")} />}
           {quote && <span data-nopick className="relative mb-1 block">{quote}</span>}
           {text && (
-            <span className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
+            <span data-choice-body={choice ? "" : undefined} className="chat-body-text relative block whitespace-pre-wrap [overflow-wrap:anywhere]">
               {words ?? <Worded text={text} />}
             </span>
           )}
@@ -447,7 +482,7 @@ export const YouBubble = forwardRef<HTMLDivElement, { text: string; who: You; fa
  *  a picture, on the sender's side. going: where it is, when there are no words to mark. */
 function Sent({ left, going, withdraw, children }: { left?: boolean; going?: Going; withdraw?: Withdraw; children: ReactNode }) {
   return (
-    <div className={cn("relative flex w-85 max-w-full flex-col gap-2", left ? "items-start" : "items-end")}>
+    <div data-sent="" className={cn("relative flex w-85 max-w-full flex-col gap-2", left ? "items-start" : "items-end")}>
       {going && <SendState state={going} />}
       {withdraw && <WithdrawKey {...withdraw} />}
       {children}
@@ -478,7 +513,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
   // window till its message came, and jerked narrower then (kumo, 2026-12-05).
   return (
     <div className="flex flex-col gap-0.5">
-      <YouBubble text={w.words} who={who} words={words} bare={bare} quote={quote} failed={s.failed !== undefined} going={s.failed !== undefined ? undefined : s.queued ? (withdraw ? undefined : "queued") : s.at !== undefined || s.left !== undefined ? undefined : "sending"} withdraw={s.failed === undefined ? withdraw : undefined}>
+      <YouBubble text={w.words} who={who} words={words} bare={bare} quote={quote} choice={s.choice !== undefined} failed={s.failed !== undefined} going={s.failed !== undefined ? undefined : s.queued ? (withdraw ? undefined : "queued") : s.at !== undefined || s.left !== undefined ? undefined : "sending"} withdraw={s.failed === undefined ? withdraw : undefined}>
         {s.files.map((f) =>
           f.url ? <Picture key={f.ref} src={f.url} full={f.url} name={f.name} w={f.w} h={f.h} /> : <SentFile key={f.ref} name={f.name} bytes={f.size} />,
         )}
@@ -486,7 +521,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
         {w.forwards.length > 0 && <Forwards fs={w.forwards} right />}
       </YouBubble>
       {s.failed !== undefined && (
-        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5">
+        <div className="flex max-w-full items-center gap-0.5 self-end pr-8.5 phone:pr-4">
           <span className="min-w-0 max-w-110 text-xs whitespace-pre-wrap text-err [overflow-wrap:anywhere]">{s.failed || t("err.send")}</span>
           <IconKey label={t("msg.dropUnsent")} onClick={drop} className="size-7">
             <X size={14} />
@@ -505,7 +540,7 @@ export function Pending({ s, who, retry, drop, withdraw, words, bare, quote }: {
 /** flow: its words drawn as an agent's are, no bubble round them (an agent's of another Iridium,
  *  docs/link.md), in place of the bubble; foot: under them (the work it carries). With either,
  *  one of no words has no bubble. */
-export function Letter({ src, text, time, n, onJump, words, quote, card, menu, bare, flow, foot, children }: { src: From; text: string; time?: number; n?: number; onJump: (id: string) => void; words?: ReactNode; quote?: ReactNode; card?: ReactNode; menu?: FaceMenu; bare?: boolean; flow?: ReactNode; foot?: ReactNode; children?: ReactNode }) {
+export function Letter({ src, text, time, n, onJump, words, quote, choice, card, menu, bare, flow, foot, children }: { src: From; text: string; time?: number; n?: number; onJump: (id: string) => void; words?: ReactNode; quote?: ReactNode; choice?: boolean; card?: ReactNode; menu?: FaceMenu; bare?: boolean; flow?: ReactNode; foot?: ReactNode; children?: ReactNode }) {
   // Its files as in your bubble (ir send -a); what it names, where it names it.
   const files = any(children);
   const far = flow !== undefined || foot !== undefined;
@@ -514,9 +549,10 @@ export function Letter({ src, text, time, n, onJump, words, quote, card, menu, b
       {(far || !(text || !files)) && quote}
       {far && flow && <div className="max-w-full min-w-0 self-stretch">{flow}</div>}
       {!far && (text || !files) && (
-        <div className="max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
-          {quote && <span data-nopick className="mb-1 block">{quote}</span>}
-          <p className="chat-body-text m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        <div className="relative max-w-[min(calc(560px*var(--s)),100%)] min-w-0 rounded-xl rounded-tl-sm bg-fill px-3.5 py-2">
+          <PackBubble who={wearer(src)} left className="rounded-xl rounded-tl-sm" />
+          {quote && <span data-nopick className="relative mb-1 block">{quote}</span>}
+          <p data-choice-body={choice ? "" : undefined} className="chat-body-text relative m-0 whitespace-pre-wrap [overflow-wrap:anywhere]">
             {words ?? <Worded text={text} />}
           </p>
         </div>
@@ -588,7 +624,7 @@ export function Compaction({ b, since }: { b?: Block; since?: number }) {
       <div className="flex items-center gap-3" onClick={sum ? () => setOpen(!open) : undefined}>
         <span aria-hidden className="h-px flex-1 bg-edge" />
         <span className="flex min-w-0 items-center gap-2">
-          {b ? <FoldVertical size={13} className="shrink-0 text-ink-4" /> : <span aria-hidden className="row-lamp shrink-0" data-s="compacting" />}
+          {b ? <FoldVertical size={13} className="shrink-0 text-ink-4" /> : <span ref={breathing} aria-hidden className="row-lamp shrink-0" data-s="compacting" />}
           <span className="truncate tabular-nums">{parts.join(" · ")}</span>
         </span>
         <span aria-hidden className="h-px flex-1 bg-edge" />
@@ -634,7 +670,7 @@ export const Assistant = memo(function Assistant({ b, session, draft, plainNicks
   const under = b.files?.filter((f) => !isLink(f) && !inside?.has(f.ref)) ?? [];
   // data-at: where a quote of it is gone to on a session's page (channel/jump.ts).
   return (
-    <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-6">
+    <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-6 phone:pr-0">
       {draft ? (
         <Streamed text={text} live={draft.live} className="chat-body-text w-full" session={session} files={b.files ?? undefined} />
       ) : (
@@ -1047,7 +1083,7 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
           {ever && (
             <div className="mt-0.5 ml-1.75 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
               <div className="relative min-w-0">
-                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-[linear-gradient(to_bottom,var(--paper),transparent)] transition-opacity duration-(--dur-1)", edges.top ? "opacity-100" : "opacity-0")} />
+                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-[linear-gradient(to_bottom,var(--ground,var(--paper)),transparent)] transition-opacity duration-(--dur-1)", edges.top ? "opacity-100" : "opacity-0")} />
                 <div ref={listRef} onScroll={(e) => syncEdges(e.currentTarget)} className="steps-scroll flex max-h-[min(48dvh,calc(380px*var(--s)))] min-w-0 flex-col overflow-y-auto pr-1">
                   {steps.map((s, index) => {
                     if (s.kind === "tool" && toldOf(s)) return <Dispatch key={s.at} call={s as Tool} session={session} />;
@@ -1074,7 +1110,7 @@ function StepsFold({ steps, session, cwd }: { steps: Step[]; session: string; cw
                     );
                   })}
                 </div>
-                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10 h-5 bg-[linear-gradient(to_top,var(--paper),transparent)] transition-opacity duration-(--dur-1)", edges.bottom ? "opacity-100" : "opacity-0")} />
+                <div aria-hidden className={cn("pointer-events-none absolute inset-x-0 bottom-0 z-10 h-5 bg-[linear-gradient(to_top,var(--ground,var(--paper)),transparent)] transition-opacity duration-(--dur-1)", edges.bottom ? "opacity-100" : "opacity-0")} />
               </div>
             </div>
           )}

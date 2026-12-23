@@ -28,6 +28,10 @@ var axControlRoles = map[string]bool{
 	"AXTab": true, "AXCell": true, "AXRow": true,
 }
 
+// A cell or row is pressed only when nothing in it at the point can be: a page
+// hears a press of what is in it as the cell's too, not the other way round.
+var axCellRoles = map[string]bool{"AXCell": true, "AXRow": true}
+
 type axAncestorNode struct {
 	Role      string
 	HasBounds bool
@@ -55,6 +59,9 @@ func pickAXPressIndex(chain []axAncestorNode, pt FloatPoint, areaLimit float64) 
 		}
 		if !n.CanPress || !n.HasBounds {
 			continue
+		}
+		if axCellRoles[n.Role] && first >= 0 {
+			return first
 		}
 		if axControlRoles[n.Role] {
 			return i
@@ -84,6 +91,22 @@ func spliceUTF16Range(cur string, loc, length int64, insert string) (next string
 	out = append(out, insUnits...)
 	out = append(out, curUnits[end:]...)
 	return string(utf16.Decode(out)), loc + int64(len(insUnits)), true
+}
+
+// nextFieldText is the whole text of a field once insert is typed into it, and
+// where the caret goes (-1 when left to the app). known says the selection
+// [loc, loc+length) was read from the field; without it the text goes at the
+// end, or replaces everything after a select-all.
+func nextFieldText(cur string, loc, length int64, known, all bool, insert string) (next string, caret int64) {
+	if all {
+		return insert, -1
+	}
+	if known {
+		if next, caret, ok := spliceUTF16Range(cur, loc, length, insert); ok {
+			return next, caret
+		}
+	}
+	return cur + insert, -1
 }
 
 type darwinANSIKey struct {

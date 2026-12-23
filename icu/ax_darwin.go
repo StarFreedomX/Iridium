@@ -5,6 +5,7 @@ package icu
 import (
 	"math"
 	"sync"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -106,6 +107,16 @@ func (b *darwinInput) openAXSession() *axSession {
 				s.targetWin = w
 				break
 			}
+		}
+	}
+	// AXWindows leaves out a window on another Space; the app still tells its main and focused ones.
+	for _, name := range []string{"AXMainWindow", "AXFocusedWindow"} {
+		if s.targetWin != 0 {
+			break
+		}
+		var id uint32
+		if w := s.attr(app, name); w != 0 && vapi.axGetWindow(w, &id) == 0 && id == b.window.ID {
+			s.targetWin = w
 		}
 	}
 	return s
@@ -273,6 +284,9 @@ func (s *axSession) editableFrom(start uintptr, maxUp int) uintptr {
 	for cur, depth := start, 0; cur != 0 && depth < maxUp; cur, depth = s.attr(cur, "AXParent"), depth+1 {
 		role := s.role(cur)
 		if axTextRoles[role] {
+			if !s.settable(cur, "AXValue") && !s.settable(cur, "AXSelectedText") {
+				return 0
+			}
 			return cur
 		}
 		if role == "AXGroup" && (s.settable(cur, "AXSelectedText") || s.settable(cur, "AXValue")) {
@@ -313,92 +327,117 @@ func (s *axSession) targetEditable(pt *FloatPoint) uintptr {
 	return 0
 }
 
-func (s *axSession) writeText(field uintptr, text string) bool {
-	if field == 0 {
+func (s *axSession) text(field uintptr) string {
+	return s.in.goStr(s.wapi, s.attr(field, "AXValue"))
+}
+
+// selection reads the field's selected range, in UTF-16 units. Gecko tells none
+// while its window is in the background.
+func (s *axSession) selection(field uintptr) (rng cfRange, ok bool) {
+	rv := s.attr(field, "AXSelectedTextRange")
+	return rng, rv != 0 && s.ax.valueGet(rv, axValueCFRangeType, unsafe.Pointer(&rng))
+}
+
+func (s *axSession) set(el uintptr, name string, value uintptr) bool {
+	k := s.in.cfStr(s.wapi, name)
+	defer s.in.cg.cfRelease(k)
+	return s.vapi.axSetAttr(el, k, value) == 0
+}
+
+func (s *axSession) setRange(field uintptr, rng cfRange) bool {
+	if s.vapi.axValueCreate == nil || !s.settable(field, "AXSelectedTextRange") {
 		return false
+	}
+	rv := s.hold(s.vapi.axValueCreate(axValueCFRangeType, unsafe.Pointer(&rng)))
+	return rv != 0 && s.set(field, "AXSelectedTextRange", rv)
+}
+
+// took waits for the field to hold something other than before: setting an
+// attribute answers success also when the app dropped it (a read-only field),
+// and Gecko applies it in another process a moment later.
+func (s *axSession) took(field uintptr, before, want string) bool {
+	if want == before {
+		return true
+	}
+	for deadline := time.Now().Add(400 * time.Millisecond); ; time.Sleep(20 * time.Millisecond) {
+		if s.text(field) != before {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
+}
+
+// writeText types text into field and names how: "ax_value", or
+// "ax_unverified" when the field took it but still reads as before.
+// AXSelectedText inserts at the selection; where the app does not tell one it
+// inserts at the very front, so there the whole text is written instead.
+func (s *axSession) writeText(field uintptr, text string) (string, bool) {
+	if field == 0 {
+		return "", false
 	}
 	_ = s.focus(field)
 	secure := s.role(field) == "AXSecureTextField" || s.subrole(field) == "AXSecureTextField"
-	val := s.str(text)
-	if s.settable(field, "AXSelectedText") {
-		k := s.in.cfStr(s.wapi, "AXSelectedText")
-		rc := s.vapi.axSetAttr(field, k, val)
-		s.in.cg.cfRelease(k)
-		if rc == 0 {
-			return true
+	all := s.in.allSelected
+	cur := s.text(field)
+	rng, known := s.selection(field)
+	next, caret := nextFieldText(cur, rng.Location, rng.Length, known, all, text)
+	whole := s.settable(field, "AXValue")
+
+	if !all && (known || cur == "") && s.settable(field, "AXSelectedText") && s.set(field, "AXSelectedText", s.str(text)) {
+		if s.took(field, cur, next) {
+			return "ax_value", true
 		}
-	}
-	if !s.settable(field, "AXValue") {
-		return false
-	}
-	next := text
-	var newCaret int64 = -1
-	if !secure {
-		curVal := s.attr(field, "AXValue")
-		cur := s.in.goStr(s.wapi, curVal)
-		var rng cfRange
-		if rv := s.attr(field, "AXSelectedTextRange"); rv != 0 && s.ax.valueGet(rv, axValueCFRangeType, unsafe.Pointer(&rng)) {
-			if spliced, caret, ok := spliceUTF16Range(cur, rng.Location, rng.Length, text); ok {
-				next = spliced
-				newCaret = caret
-			}
+		if whole {
+			return "ax_unverified", true
 		}
-	} else if curVal := s.attr(field, "AXValue"); curVal != 0 && s.in.goStr(s.wapi, curVal) != "" {
-		// Never splice masked bullet characters read back from AXSecureTextField.
-		return false
+		return "", false
 	}
-	k := s.in.cfStr(s.wapi, "AXValue")
-	rc := s.vapi.axSetAttr(field, k, s.str(next))
-	s.in.cg.cfRelease(k)
-	if rc != 0 {
-		return false
+	// A secure field reads back as bullets, which must not be written into it.
+	if !whole || secure && cur != "" && !all {
+		return "", false
 	}
-	if newCaret >= 0 && s.vapi.axValueCreate != nil && s.settable(field, "AXSelectedTextRange") {
-		after := cfRange{Location: newCaret, Length: 0}
-		if rv := s.vapi.axValueCreate(axValueCFRangeType, unsafe.Pointer(&after)); rv != 0 {
-			s.hold(rv)
-			rk := s.in.cfStr(s.wapi, "AXSelectedTextRange")
-			s.vapi.axSetAttr(field, rk, rv)
-			s.in.cg.cfRelease(rk)
-		}
+	if !s.set(field, "AXValue", s.str(next)) {
+		return "", false
 	}
-	return true
+	if known && caret >= 0 {
+		s.setRange(field, cfRange{Location: caret})
+	}
+	if !s.took(field, cur, next) {
+		return "ax_unverified", true
+	}
+	return "ax_value", true
 }
 
-func (s *axSession) selectAll(field uintptr) bool {
-	if field == 0 || s.vapi.axValueCreate == nil || !s.settable(field, "AXSelectedTextRange") {
-		return false
+// selectAll selects the field's whole text. unread says the app took it but
+// tells no selection back.
+func (s *axSession) selectAll(field uintptr) (ok, unread bool) {
+	if field == 0 {
+		return false, false
 	}
 	_ = s.focus(field)
-	var u16Len int64
-	if raw := s.attr(field, "AXValue"); raw != 0 {
-		if s.wapi.cfStringGetLength != nil {
-			u16Len = s.wapi.cfStringGetLength(raw)
-		} else {
-			u16Len = int64(len(utf16.Encode([]rune(s.in.goStr(s.wapi, raw)))))
+	n := int64(len(utf16.Encode([]rune(s.text(field)))))
+	if !s.setRange(field, cfRange{Length: n}) {
+		return false, false
+	}
+	for deadline := time.Now().Add(150 * time.Millisecond); ; time.Sleep(20 * time.Millisecond) {
+		if rng, known := s.selection(field); known && rng.Location == 0 && rng.Length == n {
+			return true, false
+		}
+		if time.Now().After(deadline) {
+			return true, true
 		}
 	}
-	if u16Len < 0 {
-		u16Len = 0
-	}
-	rng := cfRange{Location: 0, Length: u16Len}
-	rv := s.vapi.axValueCreate(axValueCFRangeType, unsafe.Pointer(&rng))
-	if rv == 0 {
-		return false
-	}
-	s.hold(rv)
-	k := s.in.cfStr(s.wapi, "AXSelectedTextRange")
-	rc := s.vapi.axSetAttr(field, k, rv)
-	s.in.cg.cfRelease(k)
-	return rc == 0
 }
 
 // axHitTestSubtree performs a bounded geometry walk inside root when system hit-testing
 // cannot target an occluded same-process window directly.
 func (b *darwinInput) axHitTestSubtree(ax *darwinAXAPI, wapi *darwinWinAPI, attr func(uintptr, string) uintptr, root uintptr, pt FloatPoint) uintptr {
 	const (
-		maxVisited = 400
-		maxDepth   = 18
+		// A web page's controls lie 20 and more levels down; what does not hold pt is left out.
+		maxVisited = 3000
+		maxDepth   = 60
 	)
 	visited := 0
 	var (
@@ -454,6 +493,41 @@ func (b *darwinInput) axHitTestSubtree(ax *darwinAXAPI, wapi *darwinWinAPI, attr
 	}
 	walk(root, 0)
 	return best
+}
+
+// toggleAt is the checkbox or radio button drawn at pt by one of chain, the
+// elements from the one under pt up. A page often hides the control itself, of
+// no size or beside its picture, so that the point falls on the picture.
+func (s *axSession) toggleAt(chain []uintptr, pt FloatPoint) uintptr {
+	const side = 48
+	for i, el := range chain {
+		_, size, ok := s.bounds(el)
+		if i > 3 || !ok || size.W > side || size.H > side {
+			return 0
+		}
+		var found uintptr
+		var walk func(el uintptr, depth int)
+		walk = func(el uintptr, depth int) {
+			if found != 0 || depth > 3 {
+				return
+			}
+			if role := s.role(el); (role == "AXCheckBox" || role == "AXRadioButton") && s.can(el, "AXPress") {
+				found = el
+				return
+			}
+			kids := s.attr(el, "AXChildren")
+			if kids == 0 {
+				return
+			}
+			for i := range min(s.wapi.cfArrayGetCount(kids), 8) {
+				walk(s.wapi.cfArrayGetValueAtIndex(kids, i), depth+1)
+			}
+		}
+		if walk(el, 0); found != 0 {
+			return found
+		}
+	}
+	return 0
 }
 
 // Press performs AXPress on the control under pt in the bound window.
@@ -512,6 +586,11 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 	idx := pickAXPressIndex(nodes, pt, limit)
 	if idx >= 0 && idx < len(elems) {
 		first := elems[idx]
+		if !axControlRoles[nodes[idx].Role] || axCellRoles[nodes[idx].Role] {
+			if el := s.toggleAt(elems, pt); el != 0 {
+				first = el
+			}
+		}
 		if s.can(first, "AXScrollToVisible") {
 			s.perform(first, "AXScrollToVisible")
 		}
@@ -583,7 +662,7 @@ func (b *darwinInput) ContextMenu(pt FloatPoint) (string, bool, error) {
 // current selection / insert at the caret, falling back to AXValue with
 // AXSelectedTextRange splicing.
 func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, error) {
-	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false, nil
 	}
 	s := b.openAXSession()
@@ -592,65 +671,64 @@ func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, 
 	}
 	defer s.close()
 
-	field := s.targetEditable(&pt)
-	if field == 0 || !s.writeText(field, text) {
-		return "", false, nil
-	}
-	return "ax_value", true, nil
+	method, ok := s.writeText(s.targetEditable(&pt), text)
+	return method, ok, nil
 }
 
 // axWriteFocused writes text into an already-focused editable AX element inside
 // the bound background window when no pointer location is available.
-func (b *darwinInput) axWriteFocused(text string) bool {
-	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
-		return false
+func (b *darwinInput) axWriteFocused(text string) (string, bool) {
+	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+		return "", false
 	}
 	s := b.openAXSession()
 	if s == nil {
-		return false
+		return "", false
 	}
 	defer s.close()
-	field := s.focusedEditable()
-	return field != 0 && s.writeText(field, text)
+	return s.writeText(s.focusedEditable(), text)
 }
+
+func (b *darwinInput) SetAllSelected(all bool) { b.allSelected = all }
+func (b *darwinInput) AllSelected() bool       { return b.leftSelected }
 
 // KeyAt executes Cmd+V and Cmd+A directly through Accessibility on background
 // or non-primary windows, where inactive AppKit/Gecko menu bars ignore
-// CGEventPostToPid key equivalents.
+// CGEventPostToPid key equivalents, and deletes what a select-all left selected
+// without the app telling so.
 func (b *darwinInput) KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (string, bool, error) {
-	if len(mods) != 1 || mods[0] != ModMeta {
+	cmd := len(mods) == 1 && mods[0] == ModMeta
+	erase := len(mods) == 0 && b.allSelected && (key == "backspace" || key == "delete")
+	if b.flutter || !erase && !(cmd && (key == "v" || key == "a")) {
 		return "", false, nil
 	}
 	if frontPID() == b.window.PID && b.checkKeyboard() == nil {
 		return "", false, nil
 	}
-	switch key {
-	case "v":
+	text := ""
+	if key == "v" {
 		clip, err := ReadClipboard()
 		if err != nil || clip == "" {
 			return "", false, nil
 		}
-		s := b.openAXSession()
-		if s == nil {
-			return "", false, nil
-		}
-		defer s.close()
-		field := s.targetEditable(pt)
-		if field != 0 && s.writeText(field, clip) {
-			return "ax_value", true, nil
-		}
-	case "a":
-		s := b.openAXSession()
-		if s == nil {
-			return "", false, nil
-		}
-		defer s.close()
-		field := s.targetEditable(pt)
-		if field != 0 && s.selectAll(field) {
-			return "ax_value", true, nil
-		}
+		text = clip
 	}
-	return "", false, nil
+	s := b.openAXSession()
+	if s == nil {
+		return "", false, nil
+	}
+	defer s.close()
+	field := s.targetEditable(pt)
+	if key == "a" {
+		ok, unread := s.selectAll(field)
+		if !ok {
+			return "", false, nil
+		}
+		b.leftSelected = unread
+		return "ax_value", true, nil
+	}
+	method, ok := s.writeText(field, text)
+	return method, ok, nil
 }
 
 func (b *darwinInput) axCan(ax *darwinAXAPI, wapi *darwinWinAPI, el uintptr, action string) bool {

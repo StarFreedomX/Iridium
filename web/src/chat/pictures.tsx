@@ -9,10 +9,10 @@ import { api } from "../api/client";
 import type { Image as Picture } from "../api/types.gen";
 import { t } from "../i18n";
 import { cn, Spinner, Tip } from "../ui";
-import { pictureBox, Zoom } from "./files";
+import { type Lost, lostText, lostWhy, Zoom } from "./files";
 import { hasScript, kindOf, pictureName, type Step } from "./fold";
 import { Gallery } from "./gallery";
-import { knownPicDims, rememberPicDims } from "./picdims";
+import { knownPicDims, pictureBox, rememberPicDims, sideFor } from "./picdims";
 
 export function PictureToggle({ step, shown, toggle }: { step: Step; shown: boolean; toggle: () => void }) {
   const n = step.result?.images?.length ?? 0;
@@ -29,6 +29,19 @@ export function PictureToggle({ step, shown, toggle }: { step: Step; shown: bool
   );
 }
 
+/** The most a picture takes under its line, in CSS pixels: alone; in a row of a script's. */
+const MAX_W = 420;
+const MAX_H = 300;
+const TILE_W = 600;
+const TILE_H = 320;
+
+/** Where picture n of the result at is read for its place under the line: a copy of the size it is
+ *  drawn at; the original where its size is not told, or it is drawn as large. */
+function shownURL(session: string, at: string, n: number, p: Picture, tile: boolean): string {
+  const box = tile ? { w: TILE_W, h: TILE_H } : pictureBox(p.w, p.h, MAX_W, MAX_H, 120, 72);
+  return api.imageURL(session, at, n, p.w && p.h && box ? sideFor(p.w, p.h, box.w, box.h, !tile) : undefined);
+}
+
 /** The pictures of step s's result. */
 export function Pictures({ session, s }: { session: string; s: Step }) {
   const r = s.result!;
@@ -39,14 +52,14 @@ export function Pictures({ session, s }: { session: string; s: Step }) {
     const shots = images.map((p, n) => {
       const full = api.imageURL(session, r.at, n);
       const name = (images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime, n);
-      return { full, under: full, name, w: p.w, h: p.h };
+      return { full, under: shownURL(session, r.at, n, p, true), name, w: p.w, h: p.h };
     });
     return (
       <Gallery shots={() => shots}>
         <div className="mt-1 mb-1.5 ml-1.75 min-w-0 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
           <div className={cn("grid w-full min-w-0 gap-2.5", images.length > 1 ? "max-w-150 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))]" : "max-w-130 grid-cols-1")}>
-            {shots.map(({ full, name }, n) => (
-              <One key={full} url={full} p={images[n]!} name={name} tile={images.length > 1 ? n + 1 : 0} />
+            {shots.map(({ full, under, name }, n) => (
+              <One key={full} url={under} full={full} p={images[n]!} name={name} tile={images.length > 1 ? n + 1 : 0} />
             ))}
           </div>
         </div>
@@ -56,7 +69,7 @@ export function Pictures({ session, s }: { session: string; s: Step }) {
   return (
     <div className="mt-0.5 mb-1.5 ml-1.75 flex min-w-0 flex-col items-start gap-2 pl-3 shadow-[inset_1px_0_0_var(--edge)]">
       {images.map((p, n) => (
-        <One key={n} url={api.imageURL(session, r.at, n)} p={p} name={(images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime, n)} />
+        <One key={n} url={shownURL(session, r.at, n, p, false)} full={api.imageURL(session, r.at, n)} p={p} name={(images.length > 1 ? `${n + 1}-` : "") + pictureName(s, p.mime, n)} />
       ))}
     </div>
   );
@@ -69,16 +82,14 @@ export function Pictures({ session, s }: { session: string; s: Step }) {
 type Fate = "coming" | "here" | "unreadable" | "offline" | "none";
 const TRIES = 22;
 
-/** The most a picture takes under its line, in CSS pixels. */
-const MAX_W = 420;
-const MAX_H = 300;
-
-function One({ url, p, name, tile }: { url: string; p: Picture; name: string; tile?: number }) {
+/** url: what is drawn in its place; full: the picture as the model was given it, opened, copied. */
+function One({ url, full, p, name, tile }: { url: string; full: string; p: Picture; name: string; tile?: number }) {
   const [fate, setFate] = useState<Fate>("coming");
   const [tries, setTries] = useState(0);
   const [later, setLater] = useState(0); // asked again in this many ms; 0: not
   const [asked, setAsked] = useState(0); // asked again by a press: another address, not the cache's
   const [waited, setWaited] = useState(false); // it was not in the record yet once
+  const [lostFor, setWhy] = useState<Lost>("away"); // why, fate offline
   const [reloaded, setReloaded] = useState(false); // loaded again once, given as it failed
   useEffect(() => {
     if (!later) return;
@@ -90,12 +101,14 @@ function One({ url, p, name, tile }: { url: string; p: Picture; name: string; ti
   const lost = () =>
     void fetch(url, { cache: "no-store" }).then(
       (r) => {
-        void r.body?.cancel();
+        if (r.ok) void r.body?.cancel();
         if (r.ok && !reloaded) return setReloaded(true), setTries((n) => n + 1);
         if (r.status === 425 && tries < TRIES) return setWaited(true), setLater(1000 * 2 ** Math.min(tries, 4));
-        setFate(r.status === 409 ? "offline" : waited && (r.status === 404 || r.status === 410 || r.status === 422) ? "none" : "unreadable");
+        if (r.ok) return setFate("unreadable");
+        const none = waited && (r.status === 404 || r.status === 410 || r.status === 422);
+        void lostWhy(r).then((why) => (setWhy(why), setFate(why !== "gone" ? "offline" : none ? "none" : "unreadable")));
       },
-      () => setFate("offline"),
+      () => (setWhy("away"), setFate("offline")),
     );
   // Its size on the page, where the record tells (or cached from an earlier load): at most MAX_W × MAX_H, clamping extreme strips.
   const [measured, setMeasured] = useState<{ w: number; h: number } | undefined>(() => (p.w && p.h ? undefined : knownPicDims(url)));
@@ -108,7 +121,7 @@ function One({ url, p, name, tile }: { url: string; p: Picture; name: string; ti
   const pos = box?.crop === "top" ? "object-top" : "object-center";
   if (fate === "none") return null;
   if (fate === "unreadable" || fate === "offline") {
-    const why = fate === "offline" ? t("status.offline") : t("msg.unreadable");
+    const why = fate === "offline" ? lostText(lostFor) : t("msg.unreadable");
     return (
       <Tip label={t("msg.retry")}>
         <button
@@ -126,7 +139,7 @@ function One({ url, p, name, tile }: { url: string; p: Picture; name: string; ti
   }
   return (
     <figure className="grid min-w-0 max-w-full grid-cols-1 content-start gap-1">
-      <Zoom full={url} name={name}>
+      <Zoom full={full} name={name} shown={{ under: url, w: p.w, h: p.h }}>
         <button type="button" aria-label={`${name} · ${t("msg.openImage")}`} style={sized} className={cn("g-press relative block max-w-full overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]", framed && "bg-fill", !sized && fate === "coming" && "h-24 w-40")}>
           {fate === "coming" && <Spinner className="absolute inset-0" />}
           <img

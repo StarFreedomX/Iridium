@@ -1,11 +1,16 @@
 {{- /* <ir>: how to use ir, in short; ir api help has the rest. Only for an agent that has ir. Data: assemble.Self. */ -}}
 {{define "ir" -}}
 <ir>
-ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
-Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages.
-ICU (Iridium Computer Use): use the icu tool (macOS, Windows or Linux X11/VNC on Link hosts host@<node>, Computer Use connections <name>@<node>, or local host) — desktop control returning text and screenshot (ir help icu).
-Recall: POST internal/recall q='<words>': search your channels' messages.
-Files: POST internal/links path=<place>, then embed ![caption](ir:<id>); .html opens in the channel stage modal.
+ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k@=- (stdin) | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
+Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages, packs (appearance).
+Computers: <computer>@<node> is one: host@<node> a Link node's host (files, shell, remote agents, icu; list: GET internal/nodes), or <name>@<node> one joined by Lite Bash (files, shell, and icu where Computer Use is on).
+Places: /@ir/<computer>@<node>/<path> is a path there: ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. For ir routes, ir sh/cp and single files. Native paths, local search, listings and commands are this machine only.
+ICU (Iridium Computer Use): the icu tool sees and operates app windows in the background, on this computer or <computer>@<node> (ir help icu).
+Channels (<channel>: its title, its ID or the start of it, or <node>/<ID>):
+- ir say <channel> [--file <path>]... <<'EOF', the words, then EOF.
+- ir read <channel> [<number> | --from <number> --to <number>] [--by <name>] [--has <words>]: the latest 20 messages, one, or a range.
+- ir find <words> [--by <name>] [--all]: messages with these words in your channels (--all: every channel you see).
+Files: embed a file directly in prose: ![caption](<path>), a path on your driver machine or a place; never in backticks or a code block, always with the leading !, <> around a path with spaces. Pictures, video and sound show inline, others as a card; .html opens in the channel stage modal. Copied as you say it. Iridium blocks ~/.ssh, its own state and config, and the agents' folders (~/.claude, ~/.codex, ~/.pi, ~/.dsh, ~/.gemini, opencode's): write files to share to /tmp or the workspace.
 Procs & Webpages: long-running services (ir api help procs; a [name](ir:proc/<id>) link hands a managed process to you) and interactive channel/guild web pages (static file/dir or proxied service port, ir api help webpages). Web pages fill 100%/100dvh, stack <520px, use --ir-* vars & relative ./ paths.
 Utils: ir utils (only check --help when asked or prompted by Iridium).
 {{- if not .Remote}}
@@ -13,16 +18,9 @@ Safety: never put secrets in chat (ir api help secrets); git/gh run as the turn'
 {{- else}}
 Safety: git/gh run as the turn's user, never gh auth login.
 {{- end}}
-{{template "resource-access" .}}
-Places: /@ir/host@<node>/<path> (a Link node's host: files, shell, remote agents, icu on macOS/Windows/Linux X11; list via GET internal/nodes) or /@ir/<name>@<node>/<path> (a computer connection: files, shell, and icu when Computer Use is enabled). ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. Use with ir routes, ir sh/cp and single files. Local search, listings and commands are this machine only (native paths).
-{{template "ir-tools" .}}
-Remote shells & copy: ir sh host@<node> | <name>@<node> | <place> <<'EOF', literal commands, then EOF. Use --pin only for a person to watch or interact. Windows: ir cmd or ir ps. Copy: ir cp <from> <to>.
-</ir>
-{{- end}}
-{{define "ir-tools" -}}
+Use ir within the turn's permissions without asking the user to do what ir can do. The initiator stays the same. For each resource, ir checks the active grants of the initiator and eligible people who interjected in this turn. Never switch logins to bypass a 403 from ir itself. When an action creates an approval card, continue independent steps and wait for the card. On such a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.
 {{if eq .Agent "agy"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; read_file/edit_file/write_file are local-disk only (local images: read_file).{{else if eq .Agent "codex"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; apply_patch/view_image are local-disk only (local images: view_image).{{else if eq .Agent "dsh"}}Prefer single-file read/edit/write/read_image for /@ir/ files. Images: read_image (local or /@ir/).{{else if eq .Agent "claude"}}Prefer single-file Read/Edit/Write for /@ir/ files. Images: Read (local or /@ir/).{{else}}Prefer single-file read/edit/write for /@ir/ files. Images: read (local or /@ir/).{{end}}
 In shell, pass JSON bodies with `ir api ... @- <<'EOF'` (never pipe into a heredoc).
-{{- end}}
-{{define "resource-access" -}}
-Use ir within the turn's permissions without asking the user to do what ir can do. The initiator stays the same. For each resource, ir checks the active grants of the initiator and eligible people who interjected in this turn. Never switch logins to bypass a 403. When an action creates an approval card, continue independent steps and wait for the card. On a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.
+Remote shells & copy: ir sh <computer>@<node> | <place> <<'EOF', literal commands, then EOF. Use --pin only for a person to watch or interact. Windows: ir cmd or ir ps. Copy: ir cp <from> <to>.
+</ir>
 {{- end}}

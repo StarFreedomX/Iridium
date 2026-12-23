@@ -288,11 +288,11 @@ func (s *Server) farAttach(ctx context.Context, c caller, app, id string) (strin
 	}
 	rm := s.far.Remote(app)
 	if !rm.Online() {
-		return "", false, fmt.Errorf("%w: %s", errOffline, s.nodeName(app))
+		return "", false, s.nodeDown(app)
 	}
 	got, err := rm.Open(ctx, sessions.Open{Resume: id, Only: true})
 	if errors.Is(err, sessions.ErrOlder) {
-		return "", false, errLinkOld
+		return "", false, fmt.Errorf("%w: %s", errPeerOld, s.nodeName(app))
 	}
 	if err != nil {
 		return "", false, err
@@ -337,11 +337,11 @@ func (s *Server) farSessions(ctx context.Context, node string) ([]api.Session, e
 		if len(s.sharesOf(node)) == 0 && s.nodeOnline(node) {
 			return []api.Session{}, nil
 		}
-		return nil, fmt.Errorf("%w: %s", errOffline, s.nodeName(node))
+		return nil, s.nodeDown(node)
 	}
 	rows, err := rm.PeerSessions(ctx)
 	if errors.Is(err, sessions.ErrOlder) {
-		return nil, fmt.Errorf("%w: %s", errOffline, s.nodeName(node))
+		return nil, s.nodeDown(node)
 	}
 	if err != nil {
 		return nil, err
@@ -535,7 +535,7 @@ func (s *Server) farLeft(ctx context.Context, id string) {
 		delete(s.farSaved.at, id)
 		s.farSaved.mu.Unlock()
 		s.keepFarState(*st)
-		s.hub.Set("session:"+id, *st)
+		s.sayFar(st)
 	}
 	s.farSaved.updates.Unlock()
 	if len(s.ch.Of(id)) > 0 {
@@ -565,7 +565,9 @@ func (s *Server) dropFar(id string) {
 	s.farListed.Delete(id)
 	s.farNamed.Delete(id)
 	s.farFaced.Delete(id)
+	s.farPage.Lock() // not told again by a farGoesOn that found it before
 	s.hub.Delete("session:" + id)
+	s.farPage.Unlock()
 	s.hub.Delete("context:" + id)
 	for _, k := range []string{farPrefix + id, farStatePrefix + id} {
 		if err := s.st.ForgetKept(k); err != nil {
@@ -603,7 +605,7 @@ func (s *Server) linkMember(req api.NewMember) error {
 		return fmt.Errorf("%w: %s does not share %q", session.ErrBadRequest, info.Name, req.Login)
 	}
 	if !s.far.Remote(req.App).Online() {
-		return errLinkOld
+		return s.nodeDown(req.App)
 	}
 	return nil
 }

@@ -50,6 +50,9 @@ type ProfilePatch struct {
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`
 	Color   *Color  `json:"color,omitempty"`
+	// Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
+	// or an agent's alone.
+	Packs *[]string `json:"packs,omitempty"`
 }
 
 // ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.
@@ -122,6 +125,7 @@ const FavoritesNameMax = 40
 // before the last hit's Key.
 type Recall struct {
 	Q      string `json:"q"`
+	By     string `json:"by,omitempty"`
 	All    bool   `json:"all,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
 	Before int64  `json:"before,omitempty"`
@@ -154,7 +158,9 @@ type MemberAccess struct {
 	Bash    bool    `json:"bash,omitempty"`
 	All     bool    `json:"all,omitempty"`
 	Guilds  []int64 `json:"guilds,omitempty"`
-	Manage  bool    `json:"manage,omitempty"`
+	// Harness: the agent kinds the person may start and wake here (AllHarness: every kind).
+	Harness []string `json:"harness,omitempty"`
+	Manage  bool     `json:"manage,omitempty"`
 }
 
 // MemberCard is a member looked up (GET internal/members/{who}): its card, the channels the

@@ -90,7 +90,7 @@ export const withDevice = (src: Source, device?: Device): Source => (device && s
 export function senderName(s: Pick<Session, "id" | "name" | "title" | "cwd" | "workspace">, workspaces: { id: number; name: string }[] = [], here?: number): string {
   const name = titleOf(s);
   if (here === undefined || (s.workspace ?? 0) === (here ?? 0)) return name;
-  const where = (s.workspace && workspaces.find((w) => w.id === s.workspace)?.name) || s.cwd.split("/").filter(Boolean).pop();
+  const where = (s.workspace && workspaces.find((w) => w.id === s.workspace)?.name) || s.cwd.split(/[/\\]/).filter(Boolean).pop();
   return where ? `${name} · ${where}` : name;
 }
 
@@ -314,7 +314,8 @@ export function placesIn(text: string): PlaceNamed[] {
   return out;
 }
 
-const LOCAL = (u: string) => !/^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith("file:");
+/** u is a path, not an address. */
+export const LOCAL = (u: string) => !/^[a-z][a-z0-9+.-]*:/i.test(u) || u.startsWith("file:");
 const FILE_LINE = /^[ \t]*\[(文件|附件)\] `([^`\n]+)`[ \t]*$/gm;
 
 /** A message's text as the page shows it beside its files (docs/api.md "认文件"): each line

@@ -9,7 +9,7 @@ import type { Device, Session, SessionState as LiveSession } from "../api/types.
 import { firstScreen, fresh, nodeStateAhead, stateAhead, type Chat, type Draft as Drafted } from "../chats";
 import { NO_ME, useMe, useWhoList, useWorkspaces } from "../data";
 import { t } from "../i18n";
-import { useList, useSession } from "../store";
+import { rowIn, useList, useSession } from "../store";
 import { farNode, isFar } from "../node";
 import { drafts, opened } from "../stream";
 import { selfNode } from "../who";
@@ -23,7 +23,7 @@ import { injectionsQ, lastIn } from "./recordopen";
 import { Draft } from "./markdown";
 import { sourceOf, withDevice } from "./refs";
 import { GivenText, Said } from "./said";
-import { Stick } from "./stick";
+import { Row, Scroll } from "./scroll/scroll";
 
 const BUSY = new Set(["running", "compacting", "starting", "waiting"]);
 const turning = (s: { status: string }) => BUSY.has(s.status);
@@ -35,7 +35,7 @@ const renamesDraft = (d: Drafted) => !!d.tool && renameOnly({ name: d.tool.name,
  *  what it was given, where it is drawn as given (asGiven: the 上下文 window). */
 export function useRecord(id: string, chat: Chat, asGiven = false) {
   const list = useList();
-  const row = list?.find((x) => x.id === id);
+  const row = rowIn(list, id);
   const real = useSession(id);
   const ghost = useMemo(() => row && ghostOf(row), [row]);
   const s = real ?? ghost;
@@ -98,7 +98,7 @@ export function useRecord(id: string, chat: Chat, asGiven = false) {
 
 export type Rec = ReturnType<typeof useRecord>;
 
-/** The record drawn, scrolled as a conversation is (stick.tsx): from its newest, older pages as
+/** The record drawn, scrolled as a conversation is (scroll/scroll.tsx): from its newest, older pages as
  *  it is gone up. asGiven: every block its agent was given drawn as given, where that is kept,
  *  its system prompt at the top (the 上下文 window; kumo, 2026-12-06: no more on its page). left: a person's
  *  words on the left, as a record's (forwardpage.tsx). plain: as its agent had it, no faces, no
@@ -129,9 +129,9 @@ export function RecordBody({ id, r, asGiven, plain, left, top, bottom, onJump }:
   const inline = useMemo(() => (asGiven ? inlineInjections(rows, given, log.loaded, log.more) : undefined), [asGiven, rows, given, log.loaded, log.more]);
   const renderExtra = (e: GivenEntry) =>
     e.rec.kind === "system" ? (
-      <SystemPrompt key={`sys-${e.id}-${e.at}`} rec={e.rec} at={e.at} updated />
+      <Row key={`sys-${e.id}-${e.at}`}><SystemPrompt rec={e.rec} at={e.at} updated /></Row>
     ) : (
-      <GivenText key={`inj-${e.id}-${e.at}`} text={e.rec.text} rec={e.rec} label={t("given.tool-result")} session={id} />
+      <Row key={`inj-${e.id}-${e.at}`}><GivenText text={e.rec.text} rec={e.rec} label={t("given.tool-result")} session={id} /></Row>
     );
   const textDrafts = log.drafts.filter((d) => !d.tool && d.text.trim());
   const toolDrafts = log.drafts.filter((d) => d.tool && !renamesDraft(d));
@@ -143,31 +143,37 @@ export function RecordBody({ id, r, asGiven, plain, left, top, bottom, onJump }:
   };
   const grew = `${log.blocks.at(-1)?.at} ${log.drafts.length} ${log.drafts.at(-1)?.text.length}`;
   return (
-    <Stick scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={chat.place} bottom={bottom} style={{ paddingTop: top, paddingBottom: bottom + 20 }}>
+    <Scroll scroller={scroller} tail={grew} older={() => log.older()} draw={changed} place={chat.place} busy={busy} top={top} bottom={bottom}>
       <div data-column className="chat-scope mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 sm:px-6">
         {/* Its system prompt: expanded at the record's start, or collapsible at the top while earlier
             pages have not been loaded yet so the user does not have to scroll all the way up. */}
-        {asGiven && log.loaded && !log.more && inline?.topSystem && <SystemPrompt rec={inline.topSystem.rec} />}
-        {asGiven && log.loaded && log.more && given.system && <SystemPrompt rec={given.system} collapsible />}
+        {asGiven && log.loaded && !log.more && inline?.topSystem && <Row><SystemPrompt rec={inline.topSystem.rec} /></Row>}
+        {asGiven && log.loaded && log.more && given.system && <Row><SystemPrompt rec={given.system} collapsible /></Row>}
         {rows.map((b) => {
           const before = inline?.beforeRow.get(b.at);
           const key = b.kind === "fold" ? (foldKey(b.steps) ?? b.at) : b.at;
           return (
             <Fragment key={key}>
               {before?.map(renderExtra)}
-              <Said b={b} session={id} cwd={cwd} source={source} onJump={onJump} given={asGiven ? givenAt : undefined} left={left ? () => true : undefined} plain={plain} />
+              <Row>
+                <Said b={b} session={id} cwd={cwd} source={source} onJump={onJump} given={asGiven ? givenAt : undefined} left={left ? () => true : undefined} plain={plain} />
+              </Row>
             </Fragment>
           );
         })}
         {inline?.afterAll.map(renderExtra)}
         {textDrafts.map((d) => (
-          <div key={`${d.proc}.${d.n}`} className="g-fade min-w-0 pr-6">
+          <Row key={`${d.proc}.${d.n}`} className="g-fade pr-6">
             <Draft text={d.text} live={!d.whole && busy} />
-          </div>
+          </Row>
         ))}
-        {log.loaded && busy && <Activity calls={toolDrafts} running={running} thought={log.thought} cwd={cwd} quiet={s.status !== "waiting" && !textDrafts.some((d) => !d.whole)} grew={grew} under />}
-        {s.status === "error" && s.error && <Crash error={s.error} />}
+        {log.loaded && busy && (
+          <Row>
+            <Activity calls={toolDrafts} running={running} thought={log.thought} cwd={cwd} quiet={s.status !== "waiting" && !textDrafts.some((d) => !d.whole)} grew={grew} under />
+          </Row>
+        )}
+        {s.status === "error" && s.error && <Row><Crash error={s.error} /></Row>}
       </div>
-    </Stick>
+    </Scroll>
   );
 }

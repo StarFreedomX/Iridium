@@ -6,13 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/kumoSleeping/iridium/internal/apppath"
 	"github.com/kumoSleeping/iridium/internal/platform"
 )
 
@@ -38,6 +41,7 @@ type Request struct {
 	All      bool    `json:"replace_all,omitempty"`
 	Offset   int     `json:"offset,omitempty"`
 	Limit    int     `json:"limit,omitempty"`
+	Pages    string  `json:"pages,omitempty"`
 	Computer string  `json:"computer,omitempty"`
 	Script   string  `json:"script,omitempty"`
 	Session  string  `json:"session,omitempty"`
@@ -91,7 +95,11 @@ func (e Engine) Run(req Request) (Result, error) {
 }
 
 func sessionDir(session string) string {
-	return filepath.Join(os.TempDir(), "ir-shadow", Hash([]byte(session)))
+	base, err := apppath.ShadowBase()
+	if err != nil {
+		base = filepath.Join(os.TempDir(), "ir-shadow")
+	}
+	return filepath.Join(base, Hash([]byte(session)))
 }
 
 // RunFile handles the workspace tools. A local file may have just been
@@ -304,7 +312,7 @@ func render(data []byte, offset, limit int) (Result, error) {
 		return Result{MIME: mime, Image: "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
 	}
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
-		return Result{}, errors.New("binary file; use ir cp")
+		return Result{}, errors.New("binary file; use ir cp, or read_document for an Office file or PDF")
 	}
 	for ; offset > 1; offset-- {
 		_, rest, ok := bytes.Cut(data, []byte("\n"))
@@ -332,7 +340,14 @@ func render(data []byte, offset, limit int) (Result, error) {
 }
 
 func privateDirs(dir string) error {
-	root := filepath.Clean(os.TempDir())
+	base, err := apppath.ShadowBase()
+	if err != nil {
+		base = filepath.Join(os.TempDir(), "ir-shadow")
+	}
+	root := filepath.Clean(filepath.Dir(base))
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return err
+	}
 	rel, err := filepath.Rel(root, dir)
 	if err != nil || !filepath.IsLocal(rel) {
 		return errors.New("invalid shadow directory")
@@ -375,4 +390,82 @@ func refresh(shadow string, current FileReply) error {
 		os.Remove(shadow)
 	}
 	return err
+}
+
+// CleanShadowOlderThan removes session shadow directories under <TempDir>/ir-shadow
+// whose files and directories have not been modified for at least maxAge and hold no active lock.
+func CleanShadowOlderThan(maxAge time.Duration) (int, error) {
+	return CleanShadowIn(os.TempDir(), maxAge)
+}
+
+// CleanShadowIn removes stale ir-shadow subdirectories inside tempRoot.
+func CleanShadowIn(tempRoot string, maxAge time.Duration) (int, error) {
+	if tempRoot == "" || maxAge <= 0 {
+		return 0, nil
+	}
+	shadowRoot := filepath.Join(filepath.Clean(tempRoot), "ir-shadow")
+	st, err := os.Lstat(shadowRoot)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+		return 0, nil
+	}
+	entries, err := os.ReadDir(shadowRoot)
+	if err != nil {
+		return 0, err
+	}
+	root, err := os.OpenRoot(shadowRoot)
+	if err != nil {
+		return 0, err
+	}
+	defer root.Close()
+	now := time.Now()
+	removed := 0
+	for _, d := range entries {
+		if d.Type()&os.ModeSymlink != 0 || !d.IsDir() {
+			continue
+		}
+		dirPath := filepath.Join(shadowRoot, d.Name())
+		newest, busy, werr := shadowTreeState(dirPath)
+		if werr != nil || busy || now.Sub(newest) < maxAge {
+			continue
+		}
+		if err := root.RemoveAll(d.Name()); err == nil {
+			removed++
+		}
+	}
+	return removed, nil
+}
+
+func shadowTreeState(dir string) (newest time.Time, busy bool, err error) {
+	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return werr
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			busy = true
+			return fs.SkipAll
+		}
+		info, ierr := d.Info()
+		if ierr != nil {
+			return ierr
+		}
+		if info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		if !d.IsDir() && d.Name() == "lock" && info.Mode().IsRegular() {
+			unlock, lerr := platform.TryLock(p)
+			if lerr != nil {
+				busy = true
+				return fs.SkipAll
+			}
+			unlock()
+		}
+		return nil
+	})
+	return newest, busy, err
 }

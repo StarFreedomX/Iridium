@@ -14,8 +14,8 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 const (
@@ -38,10 +38,15 @@ func (s *Server) linkAskCaller(c caller) (login, name string, ok bool) {
 	if c.byAgent() || c.script != "" {
 		return "", "", false
 	}
+	if c.member {
+		id := s.loginFor(c)
+		info, _ := s.gate().Endpoint(id)
+		return id, cmp.Or(info.Name, id), true
+	}
 	if c.Web() && c.Login != "" {
 		return c.Login, cmp.Or(c.Name, c.Login), true
 	}
-	if c.Host() {
+	if c.person() {
 		id := c.Login
 		if id == "" || id == api.HostID {
 			id = cmp.Or(s.hostMasterLogin(), api.HostID)
@@ -76,11 +81,11 @@ func cleanRequestedHarness(in []string) ([]string, error) {
 
 func (s *Server) tellPeerAsk(ctx context.Context, c caller, peer string, m api.PeerLinkAccess) error {
 	if s.linkc == nil {
-		return errBindOffline
+		return s.nodeDown(peer)
 	}
 	id, ok := s.linkc.Of(peer)
 	if !ok || !s.linkc.Online(id) {
-		return errBindOffline
+		return s.nodeDown(peer)
 	}
 	body, err := json.Marshal(m)
 	if err != nil {
@@ -100,7 +105,7 @@ func (s *Server) tellPeerAsk(ctx context.Context, c caller, peer string, m api.P
 	}
 	resp, err := s.linkc.Send(ctx, id, as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
-		return errBindOffline
+		return s.nodeDown(peer)
 	}
 	if err != nil {
 		return err
@@ -140,7 +145,7 @@ func (s *Server) askLinkAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, exists := s.resolveLinkedNode(r.PathValue("node"))
 	if !exists {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_node", "no such linked Iridium")
+		refuse(w, fault.NoSuchNode, "no such linked Iridium")
 		return
 	}
 	var req api.NewLinkAccessAsk
@@ -149,7 +154,7 @@ func (s *Server) askLinkAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	harness, err := cleanRequestedHarness(req.Harness)
 	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 		return
 	}
 	note := strings.TrimSpace(req.Note)
@@ -157,7 +162,7 @@ func (s *Server) askLinkAccess(w http.ResponseWriter, r *http.Request) {
 		note = string([]rune(note)[:200])
 	}
 	if len(harness) == 0 && !req.Groups && !req.Admin {
-		fail(w, http.StatusBadRequest, "select at least one permission to request")
+		refuse(w, fault.BadRequest, "select at least one permission to request")
 		return
 	}
 	if err := s.tellPeerAsk(r.Context(), c, peer, api.PeerLinkAccess{
@@ -203,7 +208,7 @@ func (s *Server) dropLinkAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, exists := s.resolveLinkedNode(r.PathValue("node"))
 	if !exists {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_node", "no such linked Iridium")
+		refuse(w, fault.NoSuchNode, "no such linked Iridium")
 		return
 	}
 	_ = s.tellPeerAsk(r.Context(), c, peer, api.PeerLinkAccess{Op: "drop", From: login})
@@ -276,20 +281,20 @@ func (s *Server) offerReverseLink(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, exists := s.resolveLinkedNode(r.PathValue("node"))
 	if !exists {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_node", "no such linked Iridium")
+		refuse(w, fault.NoSuchNode, "no such linked Iridium")
 		return
 	}
 	if s.links == nil {
-		fail(w, http.StatusConflict, "links unavailable")
+		refuse(w, fault.Unavailable.At(http.StatusConflict), "links unavailable")
 		return
 	}
 	l, ok := s.links.ByApp(peer)
 	if !ok {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_link", serverlink.ErrNoLink.Error())
+		refuse(w, fault.NoSuchLink, serverlink.ErrNoLink.Error())
 		return
 	}
 	if !l.ReceiveOnly {
-		refuse(w, http.StatusConflict, "already_offered", "already sharing to this node")
+		refuse(w, fault.AlreadyOffered, "already sharing to this node")
 		return
 	}
 	var req api.NewLinkOfferAsk
@@ -305,6 +310,7 @@ func (s *Server) offerReverseLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := api.LinkOfferAsk{
+		Member:  req.Member,
 		Peer:    peer,
 		Node:    s.nodeName(peer),
 		Who:     s.self + "/" + login,
@@ -334,7 +340,7 @@ func (s *Server) dropReverseLink(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, exists := s.resolveLinkedNode(r.PathValue("node"))
 	if !exists {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_node", "no such linked Iridium")
+		refuse(w, fault.NoSuchNode, "no such linked Iridium")
 		return
 	}
 	_ = s.tellPeerAsk(r.Context(), c, peer, api.PeerLinkAccess{Op: "offer_drop", From: login})
@@ -360,14 +366,14 @@ func (s *Server) peerLinkAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	from := strings.TrimSpace(m.From)
 	if !serverlink.ValidLogin(from) {
-		fail(w, http.StatusBadRequest, "invalid login")
+		refuse(w, fault.BadRequest, "invalid login")
 		return
 	}
 	switch m.Op {
 	case "ask":
 		harness, err := cleanRequestedHarness(m.Harness)
 		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
+			refuse(w, fault.BadRequest, err.Error())
 			return
 		}
 		who := c.App + "/" + from
@@ -410,7 +416,7 @@ func (s *Server) peerLinkAccess(w http.ResponseWriter, r *http.Request) {
 	case "offer":
 		harness, err := cleanRequestedHarness(m.Harness)
 		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
+			refuse(w, fault.BadRequest, err.Error())
 			return
 		}
 		who := c.App + "/" + from
@@ -460,7 +466,7 @@ func (s *Server) peerLinkAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		s.terminalsChanged()
 	default:
-		fail(w, http.StatusBadRequest, "unknown op")
+		refuse(w, fault.BadRequest, "unknown op")
 		return
 	}
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
@@ -558,17 +564,17 @@ func (s *Server) answerLinkOffer(w http.ResponseWriter, r *http.Request, c calle
 	}
 	peer := strings.TrimPrefix(id, "link_offer:")
 	if peer == "" || s.st == nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	raw := s.st.Kept(linkOffersInPrefix + peer)
 	if raw == "" {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	var offer api.LinkOfferAsk
 	if json.Unmarshal([]byte(raw), &offer) != nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	login, whoName, ok := s.linkAskCaller(c)
@@ -614,9 +620,8 @@ func (s *Server) activateReverseLink(offer api.LinkOfferAsk, approverWho string)
 		return err
 	}
 	machine := "link:" + l.ID
-	if approverWho != "" {
-		grant := store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}
-		if err := s.st.ChangeAccess(machine, approverWho, "", &grant); err != nil {
+	if offer.Member && approverWho != "" {
+		if err := s.giveLinkMember(l.ID, approverWho); err != nil {
 			return err
 		}
 		s.accessUpdated(machine, approverWho)
@@ -634,17 +639,17 @@ func (s *Server) answerLinkAccess(w http.ResponseWriter, r *http.Request, c call
 	tail := strings.TrimPrefix(id, "link_access:")
 	peer, login, ok := strings.Cut(tail, ":")
 	if !ok || peer == "" || login == "" || s.st == nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	raw := s.st.Kept(linkAsksInPrefix + tail)
 	if raw == "" {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	var ask api.LinkAccessAsk
 	if json.Unmarshal([]byte(raw), &ask) != nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	st := api.NeedState{ID: id, Kind: api.NeedLinkAccess, Name: ask.WhoName, State: "denied"}
@@ -700,9 +705,6 @@ func (s *Server) applyLinkAccessAsk(c caller, ask api.LinkAccessAsk) error {
 	if ask.Admin {
 		grant.Admin = true
 		grant.Bash = true
-		if !grant.All && len(grant.Guilds) == 0 {
-			grant.All = true
-		}
 	}
 	if ask.Groups {
 		grant.All = true

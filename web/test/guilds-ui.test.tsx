@@ -29,7 +29,7 @@ const room = {
   status: "idle",
   updatedAt: 1,
 } as Session;
-const owner = { id: "home/me", node: "home", name: "Me", login: "me", app: "home", bash: true };
+const owner = { id: "home/me", node: "home", name: "Me", login: "me", app: "home", admin: true, bash: true };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
@@ -129,7 +129,7 @@ test("a folder becomes a group with inline naming, and neither menu nor card off
   await act(async () => void row.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true })));
   const actions = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
   expect(actions).not.toContain(t("group.edit"));
-  expect(actions).not.toContain(t("menu.rename"));
+  expect(actions).toContain(t("menu.rename"));
   // Local group card opens from its mark, omits Edit group, and keeps the default folder icon when no custom avatar.
   const infoBtn = row.querySelector<HTMLButtonElement>(`button[aria-label="${t("group.infoOf", { name: folder.name })}"]`)!;
   expect(infoBtn).toBeTruthy();
@@ -262,7 +262,7 @@ test("new group picks a coloured folder and submits the chosen colour", async ()
   expect(done).toHaveBeenCalledOnce();
 });
 
-test("group card avatar removal works for host users and stays read-only for guests", async () => {
+test("group card avatar removal works for an admin and stays read-only for a member who is none", async () => {
   const withFace = { id: 7, name: "Research", path: "/work/project", avatar: "/v1/internal/guilds/7/avatar?v=1" };
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
   vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
@@ -301,7 +301,7 @@ test("group card avatar removal works for host users and stays read-only for gue
   await act(async () => removeBtn.click());
   expect(avatar).toHaveBeenCalledExactlyOnceWith(withFace.id, null);
 
-  const guest = { id: "home/guest", node: "home", name: "Guest", login: "guest", app: "home", bash: false };
+  const guest = { id: "home/guest", node: "home", name: "Guest", login: "guest", app: "home", bash: true };
   queryClient.setQueryData(["me"], guest);
   vi.spyOn(api, "me").mockResolvedValue(guest as never);
   await renderSidebar();

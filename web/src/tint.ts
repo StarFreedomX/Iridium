@@ -28,12 +28,26 @@ const show = (t: Tint) => {
   }
 };
 
+/** A pack's colour in its place (packs.tsx), none of this device's changed. */
+let over: Color | undefined;
+
+/** 颜色 as it is drawn: a pack's, else this device's. */
+export const tintNow = (): Tint => over ?? tint.now();
+
+/** Draws c in 颜色's place; none: 颜色 again. */
+export function overTint(c?: Color) {
+  if (over === c) return;
+  over = c;
+  show(tintNow());
+  tint.set(tint.now()); // who listens is told
+}
+
 /** This device's 颜色. */
-export const tintNow = tint.now;
+export const chosenTint = tint.now;
 
 /** Sets this device's 颜色, kept. */
 export function setTint(t: Tint) {
-  show(t);
+  show(over ?? t);
   tint.set(t);
 }
 

@@ -6,8 +6,8 @@ import { api, queryClient } from "../src/api/client";
 import type { Me, MemberCard, Role } from "../src/api/types.gen";
 import { PersonCard } from "../src/chat/channel/person";
 import { t } from "../src/i18n";
-import { HostRoster, linkAccessQ } from "../src/machineroster";
-import { LoginDetail, SettingsWindow } from "../src/manage";
+import { accessQ, HostRoster, linkAccessQ } from "../src/machineroster";
+import { SettingsWindow } from "../src/manage";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
 import { setCarried } from "../src/store";
@@ -73,8 +73,8 @@ test("RoleBoard readOnly linked node hides create card, shows read-only detail, 
   expect(el.querySelector("input, textarea")).toBeNull();
 });
 
-test("PersonCard uses shared AccessMenu for immediate apply and revokes when last guild is cleared", async () => {
-  queryClient.setQueryData(["workspaces"], [{ id: 10, name: "Alpha", path: "" }, { id: 20, name: "Beta", path: "" }]);
+test("PersonCard edits the person's row with the members page's own keys", async () => {
+  setCarried("guilds", { guilds: [{ id: 10, name: "Alpha", path: "" }, { id: 20, name: "Beta", path: "" }], folders: [] });
   const card: MemberCard = {
     id: "peer/otae",
     kind: "person",
@@ -82,33 +82,25 @@ test("PersonCard uses shared AccessMenu for immediate apply and revokes when las
     access: { machine: "link:lk1", admin: false, bash: false, all: false, guilds: [10], manage: true },
   };
   queryClient.setQueryData(["card", "peer/otae"], card);
-  const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/otae", admin: true, bash: true, all: true });
-  const revokeAccess = vi.spyOn(api, "revokeAccess").mockResolvedValue({ ok: true });
+  const roster = { master: "", users: [{ who: "peer/otae", admin: false, bash: false, guilds: [10], harness: ["claude"] }] };
+  queryClient.setQueryData(linkAccessQ("lk1").queryKey, roster);
+  vi.spyOn(api, "access").mockResolvedValue(roster as never);
+  const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/otae", admin: false, bash: false });
 
   const el = await draw(<PersonCard user="peer/otae" name="otae" />);
-  expect(el.textContent).toContain(t("access.tier"));
-  expect(el.textContent).toContain(`${t("access.user")} 1`);
-  expect(el.textContent).toContain(t("access.caps"));
+  expect(el.textContent).toContain("Alpha");
+  expect(el.textContent).not.toContain(t("access.user"));
   expect(el.textContent).not.toContain("·");
-
-  // Open AccessMenu -> User[Guild] -> uncheck last guild -> revokes access.
-  const editTrigger = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")))!;
-  await act(async () => editTrigger.click());
-  const guildsItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.groupsOnly")))!;
-  await act(async () => guildsItem.click());
-  const alphaBox = [...el.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')].find((b) => b.textContent?.includes("Alpha"))!;
-  await act(async () => alphaBox.click());
-  expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "peer/otae");
-
-  // Reopen AccessMenu and pick Admin directly.
-  const editTrigger2 = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")))!;
-  await act(async () => editTrigger2.click());
-  const adminItem = [...el.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.textContent?.includes(t("access.admin")))!;
-  await act(async () => adminItem.click());
-  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/otae", { admin: true, bash: true, all: true });
+  await act(async () => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("access.edit"))!.click());
+  const chip = (name: string) => [...el.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent === name)!;
+  expect(chip("Claude").getAttribute("aria-checked")).toBe("true");
+  expect(chip("Alpha").getAttribute("aria-checked")).toBe("true");
+  // The rest of the row stays as it was.
+  await act(async () => chip("Beta").click());
+  expect(setAccess).toHaveBeenLastCalledWith("link:lk1", "peer/otae", { admin: false, all: false, guilds: [10, 20], harness: ["claude"], shareLink: false });
 });
 
-test("Settings members' cards apply at once, and LoginDetail's tier menu never transfers host ownership", async () => {
+test("Settings members' cards apply at once", async () => {
   queryClient.setQueryData(["me"], { ...ME, local: true, login: undefined });
   queryClient.setQueryData(["apps"], {
     apps: [{ id: "peer", name: "Otae", type: "iridium", far: true, shares: ["claude"] }],
@@ -128,20 +120,20 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
       { who: "peer/otae", admin: true, bash: false, all: true },
     ],
   });
+  queryClient.setQueryData(accessQ("host").queryKey, { master: "home/k1", users: [] });
   const setAccess = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "peer/rin", admin: true, bash: true, all: true });
   const revokeAccess = vi.spyOn(api, "revokeAccess").mockResolvedValue({ ok: true });
-  const setMaster = vi.spyOn(api, "setMaster").mockResolvedValue({ ok: true });
 
   const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
 
-  // Expand 本机 inline under 成员: Master crowned and fixed; unconfigured sora starts at empty Harness, 设为管理员 applies at once.
+  // Expand 本机 inline under 成员: Master crowned and fixed; sora, with no row, starts at every Harness (perms.go hostDefault), 设为管理员 applies at once.
   await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!.click());
   const card = (who: string) => el.querySelector<HTMLElement>(`[data-member="${who}"]`)!;
   await act(async () => card("home/k1").querySelector<HTMLElement>('[role="button"]')!.click());
   expect(card("home/k1").querySelectorAll('[role="switch"]:not([disabled])').length).toBe(0);
   await act(async () => card("home/u1").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("home/u1").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
-  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: [], shareLink: true });
+  expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: ["*"], shareLink: true });
 
   // Collapse/expand Otae Link inline on the same page: pure per-person cards (no 全部账号 rule card), retiring legacy peer/* on edit.
   await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!.click());
@@ -151,15 +143,6 @@ test("Settings members' cards apply at once, and LoginDetail's tier menu never t
   await act(async () => card("peer/rin").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
   expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "peer/*");
   expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, all: true, guilds: [], harness: [], shareLink: false });
-
-  // LoginDetail's tier menu never offers Master ownership transfer.
-  const detailEl = await draw(<LoginDetail l={{ id: "u1", app: "home", name: "sora", admin: false, bash: false, all: true, online: true, approvedAt: 1 } as never} />);
-  const detailTierBtn = [...detailEl.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
-  await act(async () => detailTierBtn.click());
-  const tiers = [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')];
-  expect(tiers.some((b) => b.textContent?.includes(t("access.admin")))).toBe(true);
-  expect(tiers.some((b) => b.textContent?.includes(t("access.owner")))).toBe(false);
-  expect(setMaster).not.toHaveBeenCalled();
 });
 
 /** The tier key on the row that names who (and says what, if given). */
@@ -214,13 +197,7 @@ for (const pointerType of ["mouse", "touch"] as const) {
       expect(menuOpen()).toBe(false);
     };
 
-    const el = await draw(<LoginDetail l={{ id: "u1", app: "home", name: "sora", admin: false, bash: false, all: true, online: true, approvedAt: 1 } as never} />);
-
-    // 3. LoginDetail's LoginAccess Field toggles cleanly.
-    const detailTierBtn = [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes(t("access.tier")) && b.textContent?.includes(t("access.user")))!;
-    await assertToggle(detailTierBtn);
-
-    // 4. The host roster's member row toggles cleanly.
+    // The host roster's member row toggles cleanly.
     const hostRoster = await draw(<HostRoster />);
     await assertToggle(keyOf(hostRoster, "sora", t("access.user")));
 

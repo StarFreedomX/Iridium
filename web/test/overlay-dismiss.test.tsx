@@ -3,7 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo } from "../src/api/types.gen";
-import { StageKey, StageOverlay } from "../src/chat/channel/stage";
+import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
+import { StageOverlay } from "../src/chat/channel/stage";
 import { resetStageStateForTest, StageHost } from "../src/chat/channel/stagestate";
 import { resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { LinkFiles, Linked } from "../src/chat/files";
@@ -102,13 +103,13 @@ describe("Overlay outside-click dismiss, ICU running guard, and inline HTML stag
         root.render(
           <QueryClientProvider client={qc}>
             <div data-outside="">outside</div>
-            <StageKey id="ch-1" />
-            <StageOverlay id="ch-1" />
+            <CUScreenKey id="ch-1" />
+            <CUScreenOverlay id="ch-1" />
           </QueryClientProvider>,
         );
       });
 
-      const key = host.querySelector<HTMLButtonElement>("[data-stage-trigger]")!;
+      const key = host.querySelector<HTMLButtonElement>("[data-cu-trigger]")!;
       const outside = host.querySelector("[data-outside]")!;
 
       // 1. Manual open with no ICU running -> outside click collapses it.
@@ -189,8 +190,8 @@ describe("Overlay outside-click dismiss, ICU running guard, and inline HTML stag
         );
       });
 
-      const openBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === t("stage.open"))!;
-      expect(openBtn).toBeDefined();
+      const openBtn = host.querySelector<HTMLButtonElement>("button[data-stage-trigger]")!;
+      expect(openBtn).not.toBeNull();
 
       await act(async () => openBtn.click());
       const frame = host.querySelector<HTMLIFrameElement>('iframe[title="交互原型"]');
@@ -200,7 +201,7 @@ describe("Overlay outside-click dismiss, ICU running guard, and inline HTML stag
 
       // Clicking outside collapses the inline HTML stage overlay.
       await act(async () => firePointerDown(host.querySelector("[data-outside]")!));
-      expect(host.querySelector('iframe[title="交互原型"]')).toBeNull();
+      expect(host.querySelector('aside:not([inert]) iframe[title="交互原型"]')).toBeNull();
     } finally {
       await act(async () => root.unmount());
       host.remove();

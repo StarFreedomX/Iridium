@@ -18,7 +18,6 @@ icu shot --window "Chrome"
 icu click E12
 icu type "hello"
 icu key mod+l
-icu display up
 ```
 
 ### MCP Client Configuration (Claude Code / Codex / Cursor / etc.)
@@ -76,11 +75,11 @@ func main() {
 
 ## Platform Channels
 
-| Platform | Capture | Semantic Accessibility | Background Pointer / Keyboard | Isolation (`display up`) |
+| Platform | Capture | Semantic Accessibility | Background Pointer / Keyboard | Virtual display (`display up`) |
 |---|---|---|---|---|
 | **macOS** | `screencapture -l` (ScreenCaptureKit) / optional CDP | `AXPress`, `AXShowMenu`, `AXScrollToVisible`, `AXSelectedText`/`AXValue` | `CGEventPostToPid` + AppKit `subtype 1/2` (no raise) | `CGVirtualDisplay` + PiP |
-| **Windows** | **WGC** (`Windows.Graphics.Capture`) → `PrintWindow` / optional CDP | **Native UIA3** (`Invoke`, `Toggle`, `Select`, `Expand`, `Value`, `Scroll`) → MSAA | `PostMessageW` (clear UAC/UIPI errors) | Win32 `CreateDesktopW` (`LaunchOnIsolatedDesktop`) |
-| **Linux** | X11 `XComposite` + XRandR / Wayland `grim` / optional CDP | **AT-SPI2** over D-Bus (`DoAction`, `EditableText`, X11 + Wayland) | X11 rootless **MPX + XTEST** (unoccluded) / `XSendEvent` (occluded); Wayland `ext-transient-seat-v1` + Hyprland `sendshortcut` | `gamescope` / `labwc` / `weston` / `Xvfb` / `xpra` |
+| **Windows** | **WGC** (`Windows.Graphics.Capture`) → `PrintWindow` / optional CDP | **Native UIA3** (`Invoke`, `Toggle`, `Select`, `Expand`, `Value`, `Scroll`) → MSAA | `PostMessageW` (clear UAC/UIPI errors) | — |
+| **Linux** | X11 `XComposite` + XRandR / Wayland `grim` / optional CDP | **AT-SPI2** over D-Bus (`DoAction`, `EditableText`, X11 + Wayland) | X11 rootless **MPX + XTEST** (unoccluded) / `XSendEvent` (occluded); Wayland `ext-transient-seat-v1` + Hyprland `sendshortcut` | — |
 
 Optional Chromium/Electron CDP auto-attach works strictly on loopback when the target process runs with `--remote-debugging-port=<N>` or when `ICU_CDP_PORT` / `ICU_CDP_URL` is explicitly set.
 

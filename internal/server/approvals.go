@@ -12,6 +12,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -19,8 +20,8 @@ import (
 
 // Approvals (kumo, 2026-12-01; api.Approval): what waits on a person's yes or no, of the turns
 // that person began (the caller's own: whose turn raised each, origin.go), or explicitly routed to
-// them via channel_members.approvers, in one list: the desktop app pops each up in turn, in the
-// corner where the system's notifications are; a page shows the same as its session's card.
+// them via channel_members.approvers, in one list: the desktop app has the
+// system notify of each; a page shows the same as its session's card.
 
 func (s *Server) approvalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/approvals", s.approvals)
@@ -299,7 +300,7 @@ func (s *Server) clearEscalatedSession(id string) {
 }
 
 // escalateAsk marks open permission ask request of session id as escalated to people by agent c:
-// leaves the ask open in Claude, updates channel ask cards, and triggers immediate desktop popup.
+// leaves the ask open in Claude, updates channel ask cards, and notifies on the desktop at once.
 func (s *Server) escalateAsk(c caller, id, request, reason string) error {
 	st, err := s.ss.State(id)
 	if err != nil {
@@ -307,7 +308,7 @@ func (s *Server) escalateAsk(c caller, id, request, reason string) error {
 	}
 	idx := slices.IndexFunc(st.Asks, func(a api.Ask) bool { return a.RequestID == request })
 	if idx < 0 {
-		return fmt.Errorf("%w: the card is no longer open", session.ErrGone)
+		return fault.Under(session.ErrGone, fault.NoSuchAsk, "the card is no longer open")
 	}
 	if st.Asks[idx].Kind != "permission" {
 		return fmt.Errorf("%w: only permission asks may be escalated", session.ErrBadRequest)
@@ -445,7 +446,7 @@ func (s *Server) approverRing(ms []channel.Member, member string, approvers []st
 	for _, k := range path {
 		names = append(names, "@"+nodes[k].nick)
 	}
-	return fmt.Errorf("%w: approval loop: %s → %s", channel.ErrApprovers, strings.Join(names, " → "), names[0])
+	return fault.Under(channel.ErrApprovers, fault.ApproverLoop, fmt.Sprintf("approval loop: %s → %s", strings.Join(names, " → "), names[0]))
 }
 
 // approverWords formats an approvers list for a channel event line.
@@ -460,7 +461,7 @@ func (s *Server) approverWords(list []string) string {
 	return strings.Join(out, "、")
 }
 
-// approvalSummary returns a single-line summary for an approval popup: escalation reason first,
+// approvalSummary returns a single-line summary for an approval's notification: escalation reason first,
 // then ask description, then the primary tool target (command/path/url/query/question/plan),
 // falling back to the tool name.
 func approvalSummary(a api.Ask) string {

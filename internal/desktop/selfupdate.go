@@ -27,8 +27,14 @@ import (
 // the next stable release.
 
 const (
-	updateEvery = 6 * time.Hour    // looked for this often
+	// updateEvery is how often it is looked for, by the clock on the wall: a computer asleep has
+	// not looked. Every 6 h of the app awake, one was seen only on the settings page, which looks
+	// itself (kumo, 2026-12-23).
+	updateEvery = 10 * time.Minute
 	updateAgain = 10 * time.Minute // at least this apart when the list is opened
+	updateBack  = 3 * time.Minute  // and when a server is back (serverBack)
+	// lookBeforeRestart is how long a restart onto the binary on disk waits to hear of a newer one.
+	lookBeforeRestart = 5 * time.Second
 )
 
 // selfUpdate is the app's own update.
@@ -39,6 +45,9 @@ type selfUpdate struct {
 	onDisk   func() string   // the version of the binary on disk ("": not known)
 	logf     func(string, ...any)
 	beta     func() bool
+	// open puts a version before the person to install, which the app itself cannot (a phone's): it
+	// is only looked for, not downloaded. nil: the app does.
+	open func(version string) error
 
 	mu       sync.Mutex
 	st       api.UpdateState
@@ -93,13 +102,13 @@ func newSelfUpdate(o update.Options, release bool, changed, relaunch func(), log
 	return s
 }
 
-// run looks now, then every updateEvery. A download staged by an earlier run long ago (the app
+// run looks now, then each updateEvery. A download staged by an earlier run long ago (the app
 // quit before its restart) is dropped first.
 func (s *selfUpdate) run() {
 	if s.up == nil {
 		return
 	}
-	if exe, err := ownExe(); err == nil {
+	if exe, err := ownExe(); err == nil && s.open == nil {
 		// A beta downloaded before is put in place at this launch, Beta 更新 still on (kumo,
 		// 2026-12-09); off, it goes.
 		if s.beta() {
@@ -115,11 +124,25 @@ func (s *selfUpdate) run() {
 		}
 		update.DropStaged(exe, time.Hour)
 	}
-	for {
-		s.check(true)
-		time.Sleep(updateEvery)
+	s.check(true)
+	for range time.Tick(time.Minute) {
+		s.checkAfter(updateEvery)
 	}
 }
+
+// checkAfter looks where the last look is at least d ago.
+func (s *selfUpdate) checkAfter(d time.Duration) {
+	s.mu.Lock()
+	due := time.Now().Round(0).Sub(s.checked) >= d
+	s.mu.Unlock()
+	if due {
+		s.check(true)
+	}
+}
+
+// serverBack: an Iridium's stream is up again. It may have started again on a new release, which
+// is one for the app too.
+func (s *selfUpdate) serverBack() { s.checkAfter(updateBack) }
 
 // check looks for a newer release (with !force, only if not looked for a little before): none
 // while the binary on disk is already another, which a restart starts.
@@ -157,14 +180,29 @@ func (s *selfUpdate) checkOnce(force bool) {
 		return
 	}
 	s.mu.Lock()
-	if !force && time.Since(s.checked) < updateAgain {
+	if !force && time.Now().Round(0).Sub(s.checked) < updateAgain {
 		s.mu.Unlock()
 		return
 	}
-	s.checked = time.Now()
+	s.checked = time.Now().Round(0)
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
+	if s.open != nil {
+		st, err := s.up.Check(ctx)
+		if err != nil {
+			s.logf("update: %v", err)
+			return
+		}
+		s.mu.Lock()
+		s.ready, s.failed = "", ""
+		if st.Available {
+			s.ready = st.Latest
+		}
+		s.mu.Unlock()
+		s.tell()
+		return
+	}
 	if !s.beta() {
 		// Stop offering the discarded beta even if the stable check fails offline.
 		s.mu.Lock()
@@ -246,20 +284,31 @@ func (s *selfUpdate) tell() {
 	}
 }
 
-// restart puts the update in place and starts the app again on it; one on disk already: only
-// the restart. A failed one is tried again.
+// restart puts the update in place and starts the app again on it. One on disk already may have
+// been put there a while ago: a newer one published since goes in first, or the app would start
+// only to offer that one (kumo, 2026-12-23: each restart lit the key again). A failed one is tried
+// again.
 func (s *selfUpdate) restart() {
 	s.mu.Lock()
-	disk := s.disk
-	s.mu.Unlock()
-	if disk != "" {
-		s.relaunch()
+	disk, ready := s.disk, s.ready
+	if s.open != nil {
+		s.mu.Unlock()
+		if ready != "" {
+			go func() {
+				if err := s.open(ready); err != nil {
+					s.logf("update: %v", err)
+				}
+			}()
+		}
 		return
 	}
 	if s.up == nil {
+		s.mu.Unlock()
+		if disk != "" {
+			s.relaunch()
+		}
 		return
 	}
-	s.mu.Lock()
 	if s.applying {
 		s.mu.Unlock()
 		return
@@ -270,7 +319,17 @@ func (s *selfUpdate) restart() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		err := s.apply(ctx)
+		var err error
+		if disk == "" || s.pastDisk(ctx) {
+			err = s.apply(ctx)
+		} else {
+			s.relaunch()
+		}
+		if err != nil && disk != "" { // the one on disk is still an update
+			s.logf("update: %v; starting again on the one on disk", err)
+			s.relaunch()
+			err = nil
+		}
 		s.mu.Lock()
 		s.applying = false
 		if err != nil {
@@ -282,6 +341,19 @@ func (s *selfUpdate) restart() {
 		}
 		s.tell()
 	}()
+}
+
+// pastDisk says whether the latest version is another than the one on disk, asked now; not known
+// soon (offline), or a build of someone's own on disk: no.
+func (s *selfUpdate) pastDisk(ctx context.Context) bool {
+	disk := s.onDisk()
+	if !version.IsTagged(disk) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookBeforeRestart)
+	defer cancel()
+	st, err := s.up.Check(ctx)
+	return err == nil && st.Available && st.Latest != disk
 }
 
 // apply is Apply, after a download going on in the background (ErrBusy) is done: the one it

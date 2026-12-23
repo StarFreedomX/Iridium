@@ -2,17 +2,21 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/procmon"
@@ -57,6 +61,9 @@ func (s *Server) wireProcSources() {
 				Agent:     a.Agent,
 				StartedAt: a.StartedAt,
 				PIDs: func() []int {
+					if pids := hold.LivePIDs(dir); len(pids) > 0 {
+						return pids
+					}
 					if pid := hold.ReadPID(dir); pid > 0 {
 						return []int{pid}
 					}
@@ -112,18 +119,103 @@ func (s *Server) SyncProcs() {
 }
 
 func (s *Server) procRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /v1/internal/procs", s.procsAccess(s.procsList))
-	mux.HandleFunc("POST /v1/internal/procs", s.procsAccess(s.procsCreate))
-	mux.HandleFunc("POST /v1/internal/procs/clear-agents", s.procsAccess(s.procsClearAgents))
-	mux.HandleFunc("POST /v1/internal/procs/detect", s.procsAccess(s.procsDetect))
-	mux.HandleFunc("PATCH /v1/internal/procs/{id}", s.procsAccess(s.procsPatch))
-	mux.HandleFunc("POST /v1/internal/procs/{id}/start", s.procsAccess(s.procsStart))
-	mux.HandleFunc("POST /v1/internal/procs/{id}/stop", s.procsAccess(s.procsStop))
-	mux.HandleFunc("POST /v1/internal/procs/{id}/restart", s.procsAccess(s.procsRestart))
-	mux.HandleFunc("POST /v1/internal/procs/{id}/stdin", s.procsAccess(s.procsStdin))
-	mux.HandleFunc("GET /v1/internal/procs/{id}/logs", s.procsAccess(s.procsLogs))
-	mux.HandleFunc("GET /v1/internal/procs/{id}/logs/stream", s.procsAccess(s.procsLogsStream))
-	mux.HandleFunc("DELETE /v1/internal/procs/{id}", s.procsAccess(s.procsDelete))
+	mux.HandleFunc("GET /v1/internal/procs", s.procsNodeAccess(s.procsList))
+	mux.HandleFunc("POST /v1/internal/procs", s.procsNodeAccess(s.procsCreate))
+	mux.HandleFunc("POST /v1/internal/procs/clear-agents", s.procsNodeAccess(s.procsClearAgents))
+	mux.HandleFunc("POST /v1/internal/procs/detect", s.procsNodeAccess(s.procsDetect))
+	mux.HandleFunc("PATCH /v1/internal/procs/{id}", s.procsNodeAccess(s.procsPatch))
+	mux.HandleFunc("POST /v1/internal/procs/{id}/start", s.procsNodeAccess(s.procsStart))
+	mux.HandleFunc("POST /v1/internal/procs/{id}/stop", s.procsNodeAccess(s.procsStop))
+	mux.HandleFunc("POST /v1/internal/procs/{id}/restart", s.procsNodeAccess(s.procsRestart))
+	mux.HandleFunc("POST /v1/internal/procs/{id}/stdin", s.procsNodeAccess(s.procsStdin))
+	mux.HandleFunc("GET /v1/internal/procs/{id}/logs", s.procsNodeAccess(s.procsLogs))
+	mux.HandleFunc("GET /v1/internal/procs/{id}/logs/stream", s.procsStreamNodeAccess(s.procsLogsStream))
+	mux.HandleFunc("DELETE /v1/internal/procs/{id}", s.procsNodeAccess(s.procsDelete))
+}
+
+func (s *Server) procsNodeAccess(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := callerOf(r)
+		if node := strings.TrimSpace(r.URL.Query().Get("node")); node != "" && !s.isSelf(node) {
+			app, err := s.nodeRef(node)
+			if err != nil || app != "" {
+				if c.byAgent() && (s.calledAt(c) != "" || s.viaLink(c)) && s.toCaller(w, r) {
+					return
+				}
+				if (c.Web() || c.Host() || c.byAgent()) && s.forwardToNode(w, r, r.URL.EscapedPath(), nil) {
+					return
+				}
+			}
+		}
+		s.procsAccess(next)(w, r)
+	}
+}
+
+func (s *Server) procsStreamNodeAccess(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := callerOf(r)
+		if (c.Web() || c.Host() || c.byAgent()) && s.forwardNodeStream(w, r) {
+			return
+		}
+		s.procsAccess(next)(w, r)
+	}
+}
+
+func (s *Server) forwardNodeStream(w http.ResponseWriter, r *http.Request) bool {
+	node := strings.TrimSpace(r.URL.Query().Get("node"))
+	if node == "" {
+		return false
+	}
+	app, err := s.nodeRef(node)
+	if placeError(w, err) {
+		return true
+	}
+	if app == "" {
+		return false
+	}
+	if err := s.readsShared(callerOf(r), app); err != nil {
+		s.forbid(w, r, err)
+		return true
+	}
+	q := r.URL.Query()
+	q.Del("node")
+	r.URL.RawQuery = q.Encode()
+	resp := s.nodeResponse(w, r, app, r.URL.EscapedPath(), nil)
+	if resp == nil {
+		return true
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(raw)
+		return true
+	}
+	flusher, _ := w.(http.Flusher)
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache, no-store")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	buf := make([]byte, 8192)
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return true
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if rerr != nil {
+			return true
+		}
+	}
 }
 
 func (s *Server) procsAccess(next http.HandlerFunc) http.HandlerFunc {
@@ -140,7 +232,7 @@ func (s *Server) procsAccess(next http.HandlerFunc) http.HandlerFunc {
 
 func (s *Server) requireProcs(w http.ResponseWriter) *prochost.Manager {
 	if s.Procs == nil {
-		fail(w, http.StatusServiceUnavailable, "managed process host unavailable")
+		refuse(w, fault.NoProcHost, "managed process host unavailable")
 		return nil
 	}
 	return s.Procs
@@ -170,36 +262,83 @@ func convertProcHistory(in []procmon.Sample) []api.ProcSample {
 	return out
 }
 
-func convertProcEntry(e prochost.Entry) api.ManagedProc {
-	return api.ManagedProc{
-		ID:        e.ID,
-		Name:      e.Name,
-		Kind:      string(e.Kind),
-		State:     e.State,
-		Unit:      e.Unit,
-		Dir:       e.Dir,
-		Version:   e.Version,
-		Argv:            e.Argv,
-		Cwd:             e.Cwd,
-		Env:             e.Env,
-		Secrets:         e.Secrets,
+var errProcOwner = &access.Denied{
+	What: "managing this process",
+	Need: access.NeedRule,
+	Rule: "its owner or the host Master",
+}
+
+// canManageProc reports whether c may mutate, inspect logs of, or read config/env of e.
+// Master and the local host CLI can manage all services; ordinary Members can manage
+// their own services and legacy ownerless services, but cannot stop, modify, delete,
+// or read logs/config of services owned by Master or other Members.
+func (s *Server) canManageProc(c caller, e prochost.Entry) bool {
+	if s.may(c, store.Host, access.NeedBash) != nil {
+		return false
+	}
+	if e.Kind != prochost.KindService {
+		return true
+	}
+	if s.isMasterOrHost(c) {
+		return true
+	}
+	if e.Owner == "" {
+		return true
+	}
+	return s.callerMatchesOwner(c, e.Owner)
+}
+
+func (s *Server) requireManageProc(w http.ResponseWriter, r *http.Request, ph *prochost.Manager, id string) (prochost.Entry, bool) {
+	e, err := ph.Get(r.Context(), id, false)
+	if err != nil {
+		s.error(w, r, err)
+		return prochost.Entry{}, false
+	}
+	if e.Kind == prochost.KindService && !s.canManageProc(callerOf(r), e) {
+		s.forbid(w, r, errProcOwner)
+		return prochost.Entry{}, false
+	}
+	return e, true
+}
+
+func (s *Server) toManagedProc(c caller, e prochost.Entry) api.ManagedProc {
+	canManage := s.canManageProc(c, e)
+	mp := api.ManagedProc{
+		ID:              e.ID,
+		Name:            e.Name,
+		Owner:           e.Owner,
+		OwnerName:       s.ownerDisplayName(e.Owner),
+		CanManage:       canManage,
+		Kind:            string(e.Kind),
+		State:           e.State,
+		Unit:            e.Unit,
+		Version:         e.Version,
 		Mode:            e.Mode,
 		Health:          e.Health,
 		HealthState:     e.HealthState,
-		StopCmd:         e.StopCmd,
 		Restart:         string(e.Restart),
 		Port:            e.Port,
+		Web:             e.Web,
 		RestartRequired: e.RestartRequired,
 		PID:             e.PID,
-		ExitCode:  e.ExitCode,
-		Signal:    e.Signal,
-		StartedAt: e.StartedAt,
-		UpdatedAt: e.UpdatedAt,
-		Session:   e.Session,
-		Agent:     e.Agent,
-		Latest:    convertProcSample(e.Latest),
-		History:   convertProcHistory(e.History),
+		ExitCode:        e.ExitCode,
+		Signal:          e.Signal,
+		StartedAt:       e.StartedAt,
+		UpdatedAt:       e.UpdatedAt,
+		Session:         e.Session,
+		Agent:           e.Agent,
+		Latest:          convertProcSample(e.Latest),
+		History:         convertProcHistory(e.History),
 	}
+	if canManage {
+		mp.Dir = e.Dir
+		mp.Argv = e.Argv
+		mp.Cwd = e.Cwd
+		mp.Env = e.Env
+		mp.Secrets = e.Secrets
+		mp.StopCmd = e.StopCmd
+	}
+	return mp
 }
 
 func (s *Server) procsList(w http.ResponseWriter, r *http.Request) {
@@ -220,9 +359,10 @@ func (s *Server) procsList(w http.ResponseWriter, r *http.Request) {
 	}
 	vis, _ := s.st.Visibility()
 
+	c := callerOf(r)
 	procs := make([]api.ManagedProc, len(snap.Procs))
 	for i, e := range snap.Procs {
-		mp := convertProcEntry(e)
+		mp := s.toManagedProc(c, e)
 		if e.Kind == prochost.KindAgent && e.Session != "" {
 			if name := s.ch.Name(e.Session); name != "" {
 				mp.Name = name
@@ -250,6 +390,7 @@ func (s *Server) procsList(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, api.ProcsSnapshot{
 		At:      snap.At,
 		Total:   convertProcSample(snap.Total),
+		Host:    (*api.ProcHost)(snap.Host),
 		History: convertProcHistory(snap.History),
 		Procs:   procs,
 	})
@@ -266,24 +407,35 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	c := callerOf(r)
 
+	existed := false
+	if id := strings.TrimSpace(req.ID); id != "" {
+		if cur, gerr := ph.Get(r.Context(), id, false); gerr == nil {
+			if cur.Kind == prochost.KindService && !s.canManageProc(c, cur) {
+				s.forbid(w, r, errProcOwner)
+				return
+			}
+			existed = true
+		}
+	}
+
 	// Pre-validate mount options before starting the process so invalid mount input never leaves
 	// a half-created service behind.
 	if req.Mount != nil {
 		if req.Port < 1 || req.Port > 65535 {
-			fail(w, http.StatusBadRequest, "mount requires service port 1..65535")
+			refuse(w, fault.BadRequest, "mount requires service port 1..65535")
 			return
 		}
 		if _, err := validateWebPageAccess(req.Mount.Access); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
+			refuse(w, fault.BadRequest, err.Error())
 			return
 		}
 		if g := strings.TrimSpace(req.Mount.Guild); g != "" {
 			if gid, err := strconv.ParseInt(g, 10, 64); err != nil || gid <= 0 {
-				fail(w, http.StatusBadRequest, "invalid guild id")
+				refuse(w, fault.BadRequest, "invalid guild id")
 				return
 			}
 		} else if strings.TrimSpace(req.Mount.Channel) == "" && c.session == "" {
-			fail(w, http.StatusBadRequest, "channel or guild is required for mount")
+			refuse(w, fault.BadRequest, "channel or guild is required for mount")
 			return
 		}
 	}
@@ -302,16 +454,10 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 		secretsList = names
 	}
 
-	existed := false
-	if id := strings.TrimSpace(req.ID); id != "" {
-		if _, gerr := ph.Get(r.Context(), id, false); gerr == nil {
-			existed = true
-		}
-	}
-
 	e, err := ph.UpsertService(r.Context(), prochost.ServiceSpec{
 		ID:      req.ID,
 		Name:    req.Name,
+		Owner:   s.callerOwnerID(c),
 		Argv:    req.Argv,
 		Cwd:     req.Cwd,
 		Env:     req.Env,
@@ -324,41 +470,35 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 		Start:   req.Start,
 	})
 	if err != nil {
-		s.procErr(w, r, err)
+		s.error(w, r, err)
 		return
 	}
-	mp := convertProcEntry(e)
+	mp := s.toManagedProc(c, e)
 	if req.WaitReady && (req.Start == nil || *req.Start) {
 		ready, logs, werr := ph.WaitReady(r.Context(), e.ID, 12*time.Second)
 		if werr == nil {
 			mp.Ready = &ready
 			mp.StartupLogs = logs
 			if refreshed, gerr := ph.Get(r.Context(), e.ID, false); gerr == nil {
-				mp = convertProcEntry(refreshed)
+				mp = s.toManagedProc(c, refreshed)
 				mp.Ready = &ready
 				mp.StartupLogs = logs
 			}
 		}
 	}
 	if req.Mount != nil {
-		if code, msg, merr := s.mountProcWebPage(r, c, e, req.Mount); merr != nil {
+		if merr := s.mountProcWebPage(r, c, e, req.Mount); merr != nil {
 			if !existed {
 				_ = ph.DeleteService(r.Context(), e.ID)
 			}
 			s.error(w, r, merr)
-			return
-		} else if code != 0 {
-			if !existed {
-				_ = ph.DeleteService(r.Context(), e.ID)
-			}
-			fail(w, code, msg)
 			return
 		}
 	}
 	reply(w, http.StatusOK, mp)
 }
 
-func (s *Server) mountProcWebPage(r *http.Request, c caller, e prochost.Entry, m *api.ProcMount) (int, string, error) {
+func (s *Server) mountProcWebPage(r *http.Request, c caller, e prochost.Entry, m *api.ProcMount) error {
 	scope, target := "channel", strings.TrimSpace(m.Channel)
 	if g := strings.TrimSpace(m.Guild); g != "" {
 		scope, target = "guild", g
@@ -378,7 +518,7 @@ func (s *Server) mountProcWebPage(r *http.Request, c caller, e prochost.Entry, m
 			}
 		}
 	}
-	_, code, msg, err := s.upsertWebPage(r.Context(), c, api.WebPageUpsert{
+	_, err := s.upsertWebPage(r.Context(), c, api.WebPageUpsert{
 		ID:      existingID,
 		Channel: m.Channel,
 		Guild:   m.Guild,
@@ -388,7 +528,7 @@ func (s *Server) mountProcWebPage(r *http.Request, c caller, e prochost.Entry, m
 		Port:    e.Port,
 		Access:  m.Access,
 	})
-	return code, msg, err
+	return err
 }
 
 func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
@@ -403,15 +543,16 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	id := r.PathValue("id")
 
+	cur, ok := s.requireManageProc(w, r, ph, id)
+	if !ok {
+		return
+	}
+
 	// Authorize secrets whenever secrets are changed OR runtime execution context (argv, cwd, env)
 	// is changed on a service that already references secrets (prevents swapping ./run.sh via cwd
 	// or PATH via env after an earlier approval).
-	var existingSecrets []string
-	var existingArgv []string
-	if cur, err := ph.Get(r.Context(), id, false); err == nil {
-		existingSecrets = cur.Secrets
-		existingArgv = cur.Argv
-	}
+	existingSecrets := cur.Secrets
+	existingArgv := cur.Argv
 	var effectiveSecrets []string
 	if req.Secrets != nil {
 		effectiveSecrets = *req.Secrets
@@ -454,10 +595,10 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 		Port:    req.Port,
 	})
 	if err != nil {
-		s.procErr(w, r, err)
+		s.error(w, r, err)
 		return
 	}
-	reply(w, http.StatusOK, convertProcEntry(e))
+	reply(w, http.StatusOK, s.toManagedProc(c, e))
 }
 
 func (s *Server) procsStart(w http.ResponseWriter, r *http.Request) {
@@ -465,12 +606,16 @@ func (s *Server) procsStart(w http.ResponseWriter, r *http.Request) {
 	if ph == nil {
 		return
 	}
-	e, err := ph.StartService(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.procErr(w, r, err)
+	id := r.PathValue("id")
+	if _, ok := s.requireManageProc(w, r, ph, id); !ok {
 		return
 	}
-	reply(w, http.StatusOK, convertProcEntry(e))
+	e, err := ph.StartService(r.Context(), id)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, s.toManagedProc(callerOf(r), e))
 }
 
 func (s *Server) procsStop(w http.ResponseWriter, r *http.Request) {
@@ -485,20 +630,24 @@ func (s *Server) procsStop(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(w, http.StatusOK, api.ManagedProc{
-			ID:      id,
-			Name:    cmp.Or(s.ch.Name(sessID), sessID),
-			Kind:    string(prochost.KindAgent),
-			State:   "stopped",
-			Session: sessID,
+			ID:        id,
+			Name:      cmp.Or(s.ch.Name(sessID), sessID),
+			CanManage: true,
+			Kind:      string(prochost.KindAgent),
+			State:     "stopped",
+			Session:   sessID,
 		})
+		return
+	}
+	if _, ok := s.requireManageProc(w, r, ph, id); !ok {
 		return
 	}
 	e, err := ph.StopService(r.Context(), id)
 	if err != nil {
-		s.procErr(w, r, err)
+		s.error(w, r, err)
 		return
 	}
-	reply(w, http.StatusOK, convertProcEntry(e))
+	reply(w, http.StatusOK, s.toManagedProc(callerOf(r), e))
 }
 
 func (s *Server) procsRestart(w http.ResponseWriter, r *http.Request) {
@@ -506,12 +655,16 @@ func (s *Server) procsRestart(w http.ResponseWriter, r *http.Request) {
 	if ph == nil {
 		return
 	}
-	e, err := ph.RestartService(r.Context(), r.PathValue("id"))
-	if err != nil {
-		s.procErr(w, r, err)
+	id := r.PathValue("id")
+	if _, ok := s.requireManageProc(w, r, ph, id); !ok {
 		return
 	}
-	reply(w, http.StatusOK, convertProcEntry(e))
+	e, err := ph.RestartService(r.Context(), id)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, s.toManagedProc(callerOf(r), e))
 }
 
 func (s *Server) procsDetect(w http.ResponseWriter, r *http.Request) {
@@ -521,17 +674,17 @@ func (s *Server) procsDetect(w http.ResponseWriter, r *http.Request) {
 	}
 	cwd := strings.TrimSpace(req.Cwd)
 	if cwd == "" {
-		fail(w, http.StatusBadRequest, "cwd is required")
+		refuse(w, fault.BadRequest, "cwd is required")
 		return
 	}
 	hp, err := s.hostPath(callerOf(r), cwd)
 	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 		return
 	}
 	items, err := prochost.Detect(hp)
 	if err != nil {
-		s.procErr(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	out := make([]api.ProcDetectedStart, len(items))
@@ -559,12 +712,18 @@ func (s *Server) procsStdin(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := ph.SendStdin(r.Context(), r.PathValue("id"), req.Text); err != nil {
-		s.procErr(w, r, err)
+	id := r.PathValue("id")
+	if _, ok := s.requireManageProc(w, r, ph, id); !ok {
+		return
+	}
+	if err := ph.SendStdin(r.Context(), id, req.Text); err != nil {
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
+
+var procsSSEKeepalive = 25 * time.Second
 
 func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
 	ph := s.requireProcs(w)
@@ -580,14 +739,17 @@ func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	isSelf := id == "iridium"
 	if !isSelf {
+		if _, ok := s.requireManageProc(w, r, ph, id); !ok {
+			return
+		}
 		if _, _, _, err := ph.Logs(id, 1, "all"); err != nil {
-			s.procErr(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		fail(w, http.StatusInternalServerError, "streaming unsupported")
+		refuse(w, fault.Internal, "streaming unsupported")
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -597,22 +759,47 @@ func (s *Server) procsLogsStream(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
-	emit := func(chunk prochost.LogChunk) bool {
-		b, err := json.Marshal(chunk)
-		if err != nil {
-			return true
-		}
-		if _, err := fmt.Fprintf(w, "data: %s\n\n", b); err != nil {
+	streamCtx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	var writeMu sync.Mutex
+	writeRaw := func(raw string) bool {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if _, err := io.WriteString(w, raw); err != nil {
+			cancel()
 			return false
 		}
 		flusher.Flush()
 		return true
 	}
+	go func() {
+		t := time.NewTicker(procsSSEKeepalive)
+		defer t.Stop()
+		for {
+			select {
+			case <-streamCtx.Done():
+				return
+			case <-t.C:
+				if !writeRaw(": keepalive\n\n") {
+					return
+				}
+			}
+		}
+	}()
+
+	emit := func(chunk prochost.LogChunk) bool {
+		b, err := json.Marshal(chunk)
+		if err != nil {
+			return true
+		}
+		return writeRaw(fmt.Sprintf("data: %s\n\n", b))
+	}
 	if isSelf {
-		_ = prochost.SelfLog.Follow(r.Context(), tail, emit)
+		_ = prochost.SelfLog.Follow(streamCtx, tail, emit)
 		return
 	}
-	_ = ph.FollowLogs(r.Context(), id, tail, emit)
+	_ = ph.FollowLogs(streamCtx, id, tail, emit)
 }
 
 func (s *Server) procsLogs(w http.ResponseWriter, r *http.Request) {
@@ -624,7 +811,7 @@ func (s *Server) procsLogs(w http.ResponseWriter, r *http.Request) {
 	if raw := r.URL.Query().Get("tail"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
-			fail(w, http.StatusBadRequest, "invalid tail parameter")
+			refuse(w, fault.BadRequest, "invalid tail parameter")
 			return
 		}
 		tail = n
@@ -639,9 +826,12 @@ func (s *Server) procsLogs(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, api.ProcLogs{Out: out})
 		return
 	}
+	if _, ok := s.requireManageProc(w, r, ph, id); !ok {
+		return
+	}
 	out, errLog, dir, err := ph.Logs(id, tail, stream)
 	if err != nil {
-		s.procErr(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, api.ProcLogs{Out: out, Err: errLog, Dir: dir})
@@ -652,11 +842,43 @@ func (s *Server) procsDelete(w http.ResponseWriter, r *http.Request) {
 	if ph == nil {
 		return
 	}
-	if err := ph.DeleteService(r.Context(), r.PathValue("id")); err != nil {
-		s.procErr(w, r, err)
+	id := r.PathValue("id")
+	if _, ok := s.requireManageProc(w, r, ph, id); !ok {
 		return
 	}
+	if err := ph.DeleteService(r.Context(), id); err != nil {
+		s.error(w, r, err)
+		return
+	}
+	s.unmountProcWebPages(id)
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) unmountProcWebPages(procID string) {
+	if procID == "" || s.st == nil {
+		return
+	}
+	pages, err := s.st.WebPagesByScope("", "")
+	if err != nil {
+		return
+	}
+	type scopeTarget struct{ scope, target string }
+	var dirty []scopeTarget
+	for _, p := range pages {
+		if p.ProcID != procID {
+			continue
+		}
+		if _, err := s.st.DeleteWebPage(p.ID); err == nil {
+			s.wpTokens.revokePage(p.ID)
+			st := scopeTarget{p.Scope, p.Target}
+			if !slices.Contains(dirty, st) {
+				dirty = append(dirty, st)
+			}
+		}
+	}
+	for _, st := range dirty {
+		s.notifyWebPages(st.scope, st.target)
+	}
 }
 
 func (s *Server) procsClearAgents(w http.ResponseWriter, r *http.Request) {
@@ -678,19 +900,4 @@ func (s *Server) procsClearAgents(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, api.ClearAgentsReply{OK: true, Stopped: stopped})
-}
-
-func (s *Server) procErr(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, prochost.ErrNotFound):
-		refuse(w, http.StatusNotFound, "no_such_proc", err.Error())
-	case errors.Is(err, prochost.ErrBadSpec):
-		fail(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, prochost.ErrReadOnly):
-		refuse(w, http.StatusConflict, "read_only_proc", err.Error())
-	case errors.Is(err, prochost.ErrStopTimeout):
-		fail(w, http.StatusGatewayTimeout, err.Error())
-	default:
-		s.error(w, r, err)
-	}
 }

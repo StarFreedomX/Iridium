@@ -81,9 +81,9 @@ type Events interface {
 	Whole(m channel.Message, kind, origin string)
 	Gone(m channel.Message, origin string)
 	// Asked writes session's agent's ask in channel ch, a card answered from any channel it is
-	// told in; AskOver closes it in channels chs; Failed writes its error in channels chs.
+	// told in; AskOver closes it where it was told; Failed writes its error in channels chs.
 	Asked(ch, session string, a api.Ask, origin string) (seq int64, noted bool)
-	AskOver(session, request string, chs []string)
+	AskOver(session, request string)
 	Failed(chs []string, session, text, origin string)
 }
 
@@ -186,6 +186,9 @@ type Host interface {
 	// GoesOn notes that session's agent's own work goes on past its turn, as it said in channel
 	// ch (<iridium:working/>): its lamp stays lit; "" not, or no more (session.Manager.GoesOn).
 	GoesOn(session, ch string)
+	// Embed is text, said by session's agent, with the files it shows by path
+	// (![caption](/path)) as file links, copied now (docs/api.md "文件链接").
+	Embed(session, text string) string
 }
 
 // Relay is the middle layer: New, then Notice each session's notice, Close at the end.

@@ -34,10 +34,12 @@ type mainWin struct {
 	home  *pane            // the app's own page
 	panes map[string]*pane // each Iridium's page here, by address
 	shown string           // the Iridium shown; "": the home
-	// lastShown is the server shown before opening the home pane (#console/#prefs), so clicking
+	// lastShown is the server shown before opening the home pane (#console), so clicking
 	// the rail button again returns straight to it.
-	lastShown string
-	view      string // the home's part: who, add, console
+	lastShown   string
+	railOut     atomic.Bool // the rail stands beside the page (drawIn)
+	view        string // the home's part: who, add, console
+	focusServer string // server detail requested before the home page's first hello
 	// hiddenAt, lastURL, evictTimer: background server WebView LRU eviction (u.mu's).
 	hiddenAt   map[string]time.Time
 	lastURL    map[string]string
@@ -47,7 +49,8 @@ type mainWin struct {
 	// what it is to show (bringIn); settled: told so.
 	incoming string
 	settled  chan struct{}
-	seq      int // each switch's number: one overtaken by a later one is not finished
+	goneAt   time.Time // when a page here last lost its web process (remake)
+	seq      int       // each switch's number: one overtaken by a later one is not finished
 
 	draw mainDraw // what the window draws (main thread only)
 	// covered: the Iridiums whose cover has been drawn (main thread only): one's first starts
@@ -56,9 +59,8 @@ type mainWin struct {
 	// veil: till when the page is covered in its own paper as the rail moves (main thread only).
 	veil time.Time
 	edit railEdit // a name being given in the rail (main thread only)
-	// editing: a field of the rail has the keyboard, which the window coming to the front (as the
-	// rail's menu closes) does not give the page.
-	editing atomic.Bool
+	// focusPage: restore the page's keyboard focus once the rail is idle (main thread).
+	focusPage bool
 	// torn: an icon let go outside the window, in tests (tearOut); nil: another window opens.
 	torn func(address string, at mui.Point)
 	// told: what its pages were told of its keys (pageChrome; toldMu's), toldAny once told.
@@ -83,8 +85,9 @@ type mainDraw struct {
 	loading  bool
 	starting bool    // the Iridium shown answered 503 starting (update restart)
 	stuck    bool    // the page shown still loading after loadPatience: the cover offers retry
-	retry   func()  // loads it again (main thread)
-	sideW   float32 // the pages' sidebar, in the window's points: its skeleton on the cover
+	unseen   bool    // the window is minimized or hidden: the cover is still
+	retry    func()  // loads it again (main thread)
+	sideW    float32 // the pages' sidebar, in the window's points: its skeleton on the cover
 	// under: the page coming in (incoming), drawn beneath the one shown so that it draws.
 	under *mygo.WebView
 }
@@ -147,23 +150,23 @@ func (u *ui) newMain(f Frame) *mainWin {
 	if runtime.GOOS != "darwin" && len(u.icon) > 0 {
 		_ = w.SetIcon(u.icon)
 	}
+	if isPhone {
+		phonePaper(w, c)
+	}
 	m.win = w
 	u.watchDock(w)
 	view := "add"
 	if len(c.Servers) == 0 {
-		view = "who"
+		view = firstView
 	}
 	m.view = view
-	hv, err := w.NewWebView(mygo.WebViewOptions{URL: themed("/#" + view), Page: pageOptions("", railKeys(c), c.Zoom)})
+	home, err := u.newHome(w, c, view)
 	if err != nil {
 		appLog()("main window: %v", err)
 		w.Close()
 		return nil
 	}
-	m.home = &pane{name: homeName, win: w}
-	m.home.view.Store(hv)
-	u.guard(hv.Page(), "")
-	u.named(hv.Page(), homeName)
+	m.home = home
 	u.mu.Lock()
 	u.main = m
 	u.mains = append(u.mains, m)
@@ -172,16 +175,11 @@ func (u *ui) newMain(f Frame) *mainWin {
 	u.mu.Unlock()
 	go u.keepWindows()
 	w.OnFocus(func() {
-		// The page shown takes the keyboard, unless a field of the rail has it: a moment later,
-		// as the rail's menu, closing (the window in front again), says first what was chosen.
-		go func() {
-			time.Sleep(80 * time.Millisecond)
-			if p := u.pageIn(w); p != nil && !m.editing.Load() {
-				if v := p.WebView(); v != nil {
-					v.Focus()
-				}
-			}
-		}()
+		// Give a closing rail menu time to report its choice. The next frame checks
+		// whether the press that brought the window forward is still in progress.
+		time.AfterFunc(80*time.Millisecond, func() {
+			w.Update(func() { m.focusPage = true })
+		})
 		if u.setFront(m) {
 			go u.keepWindows() // which is in front, for the next start
 		}
@@ -207,11 +205,12 @@ func (u *ui) newMain(f Frame) *mainWin {
 		u.wins = slices.DeleteFunc(u.wins, func(x *mygo.Window) bool { return x == w })
 		for _, x := range u.panes {
 			if x.win == w {
+				x.stopRecovery()
 				delete(u.shows, x.name)
 				delete(u.names, x.page())
 			}
 		}
-		delete(u.names, hv.Page())
+		delete(u.names, m.home.page())
 		u.panes = slices.DeleteFunc(u.panes, func(x *pane) bool { return x.win == w })
 		u.mains = slices.DeleteFunc(u.mains, func(x *mainWin) bool { return x == m })
 		// Closing cancels only the pending navigation, not the server startup.
@@ -242,6 +241,20 @@ func (u *ui) newMain(f Frame) *mainWin {
 	u.railRefresh()
 	w.Focus()
 	return m
+}
+
+// newHome is the app's own page in w, at part view.
+func (u *ui) newHome(w *mygo.Window, c Config, view string) (*pane, error) {
+	v, err := w.NewWebView(mygo.WebViewOptions{URL: themed("/#" + view), Page: pageOptions("", railKeys(c), c.Zoom)})
+	if err != nil {
+		return nil, err
+	}
+	p := &pane{name: homeName, win: w}
+	p.loading.Store(true)
+	p.view.Store(v)
+	u.guard(v.Page(), "")
+	u.named(v.Page(), homeName)
+	return p, nil
 }
 
 // mainOf is the window with a rail w is; nil: none.
@@ -343,6 +356,9 @@ func (u *ui) bringIn(m *mainWin, address string, p *pane, before func(*mygo.Page
 
 // settledIn: pg has drawn what it was to (web/src/irapp.ts settle).
 func (u *ui) settledIn(pg *mygo.Page) {
+	if p := u.paneOf(pg); p != nil {
+		u.painted(p)
+	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	for _, m := range u.mains {
@@ -398,12 +414,28 @@ func (u *ui) showServerIn(m *mainWin, address, link string, before func(*mygo.Pa
 			m.lastURL = map[string]string{}
 		}
 		m.lastURL[address] = cleanPaneURL(link, address+"/")
+		p.stopRecovery()
+		p.failed.Store(false)
+		p.empty.Store(false)
 		u.mu.Unlock()
-		_ = p.page().LoadURL(themed(link))
+		if err := p.page().LoadURL(themed(link)); err != nil {
+			u.paneFailed(p, address, false)
+		}
 	} else {
+		n := p.loads.Load()
+		if p.dead(address, p.page().URL()) {
+			u.recoverPane(p, address, n, p.page().LoadURL)
+			u.showPane(m, address, p)
+			return
+		}
 		u.mu.Lock()
 		in := m.shown != address && !p.loading.Load()
 		u.mu.Unlock()
+		// Restarting for an update: its page may be the daemon's starting one, which never says
+		// it has drawn. Shown at once, not after settleWait.
+		u.side.Lock()
+		in = in && !u.side.sides[address].Starting
+		u.side.Unlock()
 		if in {
 			// Waited for off the caller's thread (some are the main one, which draws it).
 			u.mu.Lock()
@@ -457,22 +489,23 @@ func (u *ui) showPane(m *mainWin, address string, p *pane) {
 	u.redraw()
 }
 
-// openConsole opens the local console (#console) in the window used last.
+// openConsole opens 应用设置 (#console) in the window used last.
 func (u *ui) openConsole() {
 	u.openConsoleServer("")
 }
 
-// openConsoleServer opens #console in the window used last and optionally focuses targetServer's detail sheet.
+// openConsoleServer is openConsole at targetServer's card of 权限配置 ("": as it opens).
 func (u *ui) openConsoleServer(targetServer string) {
 	if m := u.mainWindow(); m != nil {
 		u.showHomeWith(m, "console", targetServer)
 	}
 }
 
-// openPrefs opens the local app preferences (#prefs) in the window used last.
-func (u *ui) openPrefs() {
+// openUpdates opens 应用设置 at its 更新, and looks for one.
+func (u *ui) openUpdates() {
 	if m := u.mainWindow(); m != nil {
-		u.showHomeWith(m, "prefs", "")
+		u.showHomeWith(m, "console", "update")
+		go u.upd.check(true)
 	}
 }
 
@@ -481,11 +514,11 @@ func (u *ui) openConsoleIn(m *mainWin) {
 	u.showHomeWith(m, "console", "")
 }
 
-// toggleConsoleIn toggles #console/#prefs in m: if already there, returns to the server shown
+// toggleConsoleIn toggles #console in m: if already there, returns to the server shown
 // before (or the current/first logged-in server in the rail).
 func (u *ui) toggleConsoleIn(m *mainWin) {
 	u.mu.Lock()
-	inConsole := m.shown == "" && (m.view == "console" || m.view == "prefs")
+	inConsole := m.shown == "" && m.view == "console"
 	prev := m.lastShown
 	u.mu.Unlock()
 	if !inConsole {
@@ -516,7 +549,7 @@ func (u *ui) consoleBackTarget(c Config, prev string) string {
 	}
 }
 
-// showHome shows the app's own page in the window used last, at part view (who, add, console, prefs).
+// showHome shows the app's own page in the window used last, at part view (who, add, console).
 func (u *ui) showHome(view string) {
 	if m := u.mainWindow(); m != nil {
 		u.showHomeIn(m, view)
@@ -533,6 +566,10 @@ func (u *ui) showHomeWith(m *mainWin, view, focusServer string) {
 	m.seq++ // a switch still waiting is overtaken
 	prev := m.shown
 	m.shown, m.view = "", view
+	waiting := m.home.loading.Load()
+	if waiting {
+		m.focusServer = focusServer
+	}
 	if prev != "" {
 		m.lastShown = prev
 		u.markHiddenLocked(m, prev)
@@ -540,25 +577,45 @@ func (u *ui) showHomeWith(m *mainWin, view, focusServer string) {
 	u.mu.Unlock()
 	u.evictHiddenPanes(m)
 	go u.keepWindows()
-	c, _ := loadConfig()
-	msg := map[string]any{"view": view, "theme": c.Theme, "lang": c.Lang}
-	isConsole := view == "console" || view == "prefs"
-	if isConsole {
-		msg["console"] = u.consoleState(c)
-		if focusServer != "" {
-			msg["focusServer"] = focusServer
-		}
+	if !waiting {
+		c, _ := loadConfig()
+		reply(m.home.page(), u.homeView(c, view, focusServer))
 	}
-	reply(m.home.page(), msg)
 	m.win.SetTitle("Iridium")
 	u.railRefresh()
 	m.win.Restore()
 	m.win.Show()
 	m.win.Focus()
 	m.home.view.Load().Focus()
-	if !isConsole {
-		reply(m.home.page(), u.pageState(c))
+}
+
+// homeHello restores this window's view if the rail was pressed before the
+// page subscribed or a reload landed on the original login URL.
+func (u *ui) homeHello(w *mygo.Window, c Config) map[string]any {
+	if m := u.mainOf(w); m != nil {
+		u.mu.Lock()
+		m.home.loading.Store(false)
+		shown, view, focus := m.shown, m.view, m.focusServer
+		m.focusServer = ""
+		u.mu.Unlock()
+		if shown == "" {
+			return u.homeView(c, view, focus)
+		}
 	}
+	return u.pageState(c)
+}
+
+func (u *ui) homeView(c Config, view, focusServer string) map[string]any {
+	if view != "console" {
+		msg := u.pageState(c)
+		msg["view"] = view
+		return msg
+	}
+	msg := map[string]any{"view": view, "theme": c.Theme, "lang": c.Lang, "console": u.consoleState(c), "roster": u.rosterView()}
+	if focusServer != "" {
+		msg["focusServer"] = focusServer
+	}
+	return msg
 }
 
 const (
@@ -738,7 +795,6 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 	u.named(v.Page(), name)
 	// A page that says nothing of being drawn (an Iridium of before): uncovered a while after its
 	// document is ready. None at all after loadPatience: the cover offers 重试 (Neon-ir #629).
-	v.Page().OnDOMReady(func() { time.AfterFunc(1200*time.Millisecond, func() { u.painted(p) }) })
 	u.bePatient(p)
 	u.mu.Lock()
 	if u.shows == nil {
@@ -747,6 +803,29 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 	u.shows[name] = address
 	u.panes = append(u.panes, p)
 	u.mu.Unlock()
+	pg := v.Page()
+	pg.OnDidFailLoad(func(*mygo.LoadError) { u.paneFailed(p, address, false) })
+	pg.OnDidNavigate(func(raw string) {
+		if originOf(raw) != originOf(address) {
+			return
+		}
+		u.mu.Lock()
+		p.stopRecovery()
+		p.failed.Store(false)
+		p.empty.Store(false)
+		if p.loading.Load() {
+			u.bePatient(p)
+		}
+		u.mu.Unlock()
+	})
+	pg.OnDOMReady(func() {
+		n := p.loads.Load()
+		time.AfterFunc(1200*time.Millisecond, func() {
+			if p.loads.Load() == n && originOf(pg.URL()) == originOf(address) {
+				u.paintLoad(p, n, false)
+			}
+		})
+	})
 	return nil
 }
 
@@ -754,6 +833,7 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 func (u *ui) dropPane(p *pane) {
 	v := p.view.Load()
 	u.mu.Lock()
+	p.stopRecovery()
 	u.panes = slices.DeleteFunc(u.panes, func(x *pane) bool { return x == p })
 	delete(u.shows, p.name)
 	if v != nil {
@@ -923,6 +1003,14 @@ func (u *ui) retryLoad(p *pane) {
 	if p.view.Load() == nil {
 		return
 	}
+	u.mu.Lock()
+	address := u.shows[p.name]
+	n := p.loads.Load()
+	u.mu.Unlock()
+	if address != "" && p.dead(address, p.page().URL()) {
+		go u.recoverPane(p, address, n, p.page().LoadURL)
+		return
+	}
 	p.loading.Store(true)
 	p.stuck.Store(false)
 	u.bePatient(p)
@@ -931,11 +1019,23 @@ func (u *ui) retryLoad(p *pane) {
 }
 
 // painted: p's page has drawn (it said so, ir:painted, or its time is up): the cover over it fades.
-func (u *ui) painted(p *pane) {
-	// ir:painted already waits two animation frames. Start fading the cover
-	// immediately; pages without the bridge still have the DOM-ready fallback.
-	if p.loading.Swap(false) {
-		p.stuck.Store(false)
+func (u *ui) painted(p *pane) { u.paintLoad(p, p.loads.Load(), true) }
+
+// Only the matching DOM-ready fallback may stand in for the page's own signal.
+func (u *ui) paintLoad(p *pane, n int64, confirmed bool) {
+	u.mu.Lock()
+	if p.loads.Load() != n || !confirmed && (p.failed.Load() || p.empty.Load()) {
+		u.mu.Unlock()
+		return
+	}
+	p.stopRecovery()
+	p.recoverFails = 0
+	p.failed.Store(false)
+	p.empty.Store(false)
+	p.stuck.Store(false)
+	changed := p.loading.Swap(false)
+	u.mu.Unlock()
+	if changed {
 		u.railRefresh()
 	}
 }
@@ -968,6 +1068,9 @@ func (u *ui) paintPaper() {
 	if u.main != nil {
 		if v := u.main.home.view.Load(); v != nil {
 			vs = append(vs, v)
+		}
+		if isPhone {
+			phonePaper(u.main.win, c)
 		}
 	}
 	if u.hub != nil {

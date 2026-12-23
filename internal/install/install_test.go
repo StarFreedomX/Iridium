@@ -1,3 +1,5 @@
+//go:build !windows
+
 package install
 
 import (
@@ -81,5 +83,36 @@ func TestPlace(t *testing.T) {
 	}
 	if again, err := Place(got, prefix, bin); err != nil || again != got {
 		t.Fatalf("again: %q %v", again, err)
+	}
+}
+
+// A Mac app's binary is never copied out: the service's is a link to it, one program with one
+// signature, so the access macOS gave the app is the service's too, and stays through updates. A
+// binary of its own there (2026-12-22's split) goes back to the link.
+func TestPlaceAppIsLinked(t *testing.T) {
+	was := appsHere
+	appsHere = true
+	t.Cleanup(func() { appsHere = was })
+	dir := t.TempDir()
+	app := filepath.Join(dir, "Iridium.app", "Contents", "MacOS", exeName)
+	prefix, bin := filepath.Join(dir, "opt"), filepath.Join(dir, "bin")
+	for p, b := range map[string]string{app: "app", filepath.Join(prefix, exeName): "apart"} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(b), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 { // again changes nothing
+		if _, err := Place(app, prefix, bin); err != nil {
+			t.Fatal(err)
+		}
+		if to, _ := os.Readlink(filepath.Join(prefix, exeName)); to != app {
+			t.Fatalf("the service's binary -> %q, not the app's", to)
+		}
+	}
+	if b, _ := os.ReadFile(app); string(b) != "app" {
+		t.Fatalf("the app's binary: %q", b)
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -37,8 +38,9 @@ const maxOffset = 14 * 3600
 // for one it runs, asked of it, as its quota is (kumo, 2026-12-06: its bars held down showed
 // this Iridium's).
 // offset=<seconds east of UTC>: its days and hours by that clock (the page's), else this machine's.
+// by=channel: by the channel the turns were for; one day of it is the last 24 hours, as by hour.
 // scope=used: the usage of this node's own, wherever it ran (usedUsage; docs/link.md "用量"); by
-// day, hour or weekhour, with no node or channel.
+// day, hour, weekhour or channel, with no node or channel.
 // A row the agent gave no cost is priced at its maker's list price (s.Prices; the user, 2026-11-10). Without an app it is everyone's for those who
 // manage (this node's people, the host), else the caller's own; another's only for those who manage.
 func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +49,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("days"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > maxUsageDays {
-			fail(w, http.StatusBadRequest, "days is 1 to 366")
+			refuse(w, fault.BadRequest, "days is 1 to 366")
 			return
 		}
 		days = n
@@ -55,7 +57,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	by := r.URL.Query().Get("by")
 	loc, offset, err := usageClock(r)
 	if err != nil {
-		fail(w, http.StatusBadRequest, err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 		return
 	}
 	used := false
@@ -64,7 +66,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	case "used":
 		used = true
 	default:
-		fail(w, http.StatusBadRequest, "scope is agents or used")
+		refuse(w, fault.BadRequest, "scope is agents or used")
 		return
 	}
 	if peer := r.URL.Query().Get("peer"); peer != "" {
@@ -73,7 +75,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if used || !slices.Contains([]string{"", "hour", "weekhour"}, by) || r.URL.Query().Get("session") != "" || r.URL.Query().Get("node") != "" || r.URL.Query().Get("channel") != "" || r.URL.Query().Has("app") {
-			fail(w, http.StatusBadRequest, "peer is by day, hour or weekhour, with no session, node, channel, app or scope=used")
+			refuse(w, fault.BadRequest, "peer is by day, hour or weekhour, with no session, node, channel, app or scope=used")
 			return
 		}
 		app, err := s.nodeRef(peer)
@@ -82,7 +84,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if app == "" {
-			fail(w, http.StatusBadRequest, "peer is another Iridium linked here")
+			refuse(w, fault.BadRequest, "peer is another Iridium linked here")
 			return
 		}
 		s.peerUsage(w, r, c, app, days, by, offset)
@@ -101,7 +103,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if at, ok := s.ss.Where(id); !ok || !s.seenBy(c, at) {
-			refuse(w, http.StatusNotFound, "not_found", "no such session")
+			refuse(w, fault.NotFound, "no such session")
 			return
 		}
 		u, err := s.ss.Usage(r.Context(), id, sessions.UsageAsk{Days: days, By: by, Offset: offset})
@@ -122,7 +124,7 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	case ref != "":
 		info, found := s.appRef(ref)
 		if !found {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_app", s.appMiss(ref).Error())
+			refuse(w, fault.NoSuchApp, s.appMiss(ref).Error())
 			return
 		}
 		if !s.ownCard(c, info) && !s.nonGuest(c) {
@@ -145,15 +147,15 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 	// channel=<ID>: only the turns for that channel (kumo, 2026-12-04), for one who sees it.
 	if ch := r.URL.Query().Get("channel"); ch != "" {
 		if !s.seesUsageOf(c, ch) {
-			refuse(w, http.StatusNotFound, "not_found", "no such channel")
+			refuse(w, fault.NotFound, "no such channel")
 			return
 		}
 		of.Channel = ch
 	}
 	// Of people alone (one's own, or each person's for a manager): Only a person's whole ID, never
 	// an app's, whose rows a peer counts by the node (Via).
-	if used && (keep != nil || of.Channel != "" || of.ByChannel || r.URL.Query().Has("app")) {
-		fail(w, http.StatusBadRequest, "scope=used is by day, hour or weekhour, with no node, channel or app")
+	if used && (keep != nil || of.Channel != "" || r.URL.Query().Has("app")) {
+		refuse(w, fault.BadRequest, "scope=used is by day, hour, weekhour or channel, with no node, channel or app")
 		return
 	}
 	var out api.Usage
@@ -166,8 +168,9 @@ func (s *Server) usage(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	// A channel's: the turns other Iridiums ran for it too, its agents there (#1255).
-	if !used && (of.Channel != "" || of.ByChannel) {
+	// A channel's: the turns other Iridiums ran for it too, its agents there (#1255). By channel
+	// with none named, scope says where, as by day: the two add up to the same.
+	if !used && of.Channel != "" {
 		s.farChannels(r.Context(), &out, sessions.UsageAsk{Days: days, By: by, Offset: offset, Only: only, Channel: of.Channel}, keep)
 	}
 	reply(w, http.StatusOK, out)
@@ -179,12 +182,12 @@ func (s *Server) peerUsage(w http.ResponseWriter, r *http.Request, c caller, app
 		return
 	}
 	if s.far == nil {
-		s.error(w, r, errOffline)
+		s.error(w, r, s.nodeDown(app))
 		return
 	}
 	rm := s.far.Remote(app)
 	if !rm.Online() {
-		s.error(w, r, errOffline)
+		s.error(w, r, s.nodeDown(app))
 		return
 	}
 	u, err := rm.PeerUsage(r.Context(), sessions.UsageAsk{Days: days, By: by, Offset: offset})
@@ -195,9 +198,9 @@ func (s *Server) peerUsage(w http.ResponseWriter, r *http.Request, c caller, app
 	reply(w, http.StatusOK, u)
 }
 
-// farChannels adds to out, the usage of this one's channels (ask.Channel, or by channel), the
-// turns each Iridium linked here ran for them (Peer.PeerUsage), where it runs at a node keep keeps
-// (nil: any); by channel, each named as here. One that does not answer by channel
+// farChannels adds to out, the usage of this one's channel (ask.Channel), the turns each Iridium
+// linked here ran for it (Peer.PeerUsage), where it runs at a node keep keeps (nil: any); by
+// channel, named as here. One that does not answer by channel
 // (sessions.GivesChannelUsage) is not asked: Missing.
 func (s *Server) farChannels(ctx context.Context, out *api.Usage, ask sessions.UsageAsk, keep func(string) bool) {
 	s.withFar(ctx, out, s.linkedNodes(keep), ask, func(rm *sessions.Remote) bool { return rm.Gives(sessions.GivesChannelUsage) })
@@ -254,11 +257,33 @@ func usageClock(r *http.Request) (*time.Location, int, error) {
 // (askedUsage). One not connected, or not answering in remoteWait, is in Missing, named in
 // Terminals.
 func (s *Server) usedUsage(ctx context.Context, ask sessions.UsageAsk) (api.Usage, error) {
-	out, err := s.askedUsage(ask, store.UsageOf{Terminals: s.ownUsage})
+	byChannel := ask.By == "channel"
+	localAsk := ask
+	if byChannel {
+		localAsk.By = ""
+	}
+	out, err := s.askedUsage(localAsk, store.UsageOf{Terminals: s.ownUsage, ByChannel: byChannel})
 	if err != nil {
 		return api.Usage{}, err
 	}
-	s.withFar(ctx, &out, s.linkedNodes(nil), ask, nil)
+	var may func(*sessions.Remote) bool
+	if byChannel {
+		ask.AllChannels = true
+		may = func(rm *sessions.Remote) bool { return rm.Gives(sessions.GivesChannelUsage) }
+	}
+	s.withFar(ctx, &out, s.linkedNodes(nil), ask, may)
+	if byChannel {
+		if out.Channels == nil {
+			out.Channels = map[string]string{}
+		}
+		for _, r := range out.Rows {
+			if _, done := out.Channels[r.Day]; !done && r.Day != "" {
+				if name := s.channelName(r.Day); name != "" {
+					out.Channels[r.Day] = name
+				}
+			}
+		}
+	}
 	return out, nil
 }
 
@@ -323,6 +348,16 @@ func (s *Server) withFar(ctx context.Context, out *api.Usage, apps []string, ask
 			for id, w := range got[i].Terminals {
 				name(id, w, true)
 			}
+			if len(got[i].Channels) > 0 {
+				if out.Channels == nil {
+					out.Channels = map[string]string{}
+				}
+				for ch, title := range got[i].Channels {
+					if _, done := out.Channels[ch]; !done && title != "" {
+						out.Channels[ch] = title
+					}
+				}
+			}
 		}
 		w, ok := s.usageWho(app) // its rows' Node, or Missing
 		name(app, w, ok)
@@ -337,10 +372,11 @@ func (s *Server) ownUsage(terminal string) bool {
 }
 
 // usageOf is the usage GET /v1/internal/usage answers: the last days' (by: by day, hour or
-// weekhour, as the clock in loc has them; of narrows the rows), only those of the apps and logins
+// weekhour, as the clock in loc has them; of narrows the rows; one day by channel is the last 24
+// hours, as by hour), only those of the apps and logins
 // only names ("": everyone's).
 func (s *Server) usageOf(days int, by string, loc *time.Location, of store.UsageOf, only ...string) (api.Usage, error) {
-	hourly := by == "hour"
+	hourly := by == "hour" || of.ByChannel && days == 1
 	now := time.Now().In(loc)
 	y, m, d := now.Date()
 	n, step, format := days, func(i int) time.Time { return time.Date(y, m, d-days+1+i, 0, 0, 0, 0, loc) }, time.DateOnly
@@ -427,12 +463,12 @@ func (s *Server) usageMove(w http.ResponseWriter, r *http.Request) {
 	info, found := s.appRef(ref)
 	to := s.cardID(info)
 	if !found || len(req.From) == 0 || slices.Contains(req.From, to) {
-		refuse(w, http.StatusBadRequest, "bad_request", "to: an app or a login there is (its id, its name, me), not one of from; from: the ids the rows have (local, \"\", Iridium, one removed)")
+		refuse(w, fault.BadRequest, "to: an app or a login there is (its id, its name, me), not one of from; from: the ids the rows have (local, \"\", Iridium, one removed)")
 		return
 	}
 	n, err := s.st.UsageMove(req.From, to, req.Opener)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	s.logf("server: usage: %d rows of %q counted to %s (%s)", n, req.From, to, c.ID())

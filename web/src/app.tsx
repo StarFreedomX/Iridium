@@ -12,18 +12,19 @@ import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { BarChart3, Ellipsis, Gamepad2, Settings, VenetianMask } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
-import type { Need, Workspace } from "./api/types.gen";
+import type { Apps, Need, Workspace } from "./api/types.gen";
 import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { adminBash, agentsQ, canUseHost, cuHostsQ, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { adminBash, agentsQ, canUseHost, cuHostsQ, manages, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
+import { SERVERS_H, ServerHead, useServersOut } from "./serverrail";
 import { MobileCapsule } from "./mobilecapsule";
 import type { DockExtras } from "./mobiledock";
 import type { JumpBridge } from "./jump";
@@ -33,29 +34,35 @@ import { onAppTheme, painted } from "./irapp";
 import { PageMenu } from "./pagemenu";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
 import { movesAhead, pageTurn, usePaced } from "./motion";
+import { MyScene, PackAccent, useGround } from "./packs";
+import { Pane } from "./pane";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
 import { openRoles, roleShown, showRole } from "./rolesopen";
 import { quotaQ } from "./quota";
 import { publicQ } from "./publicaccess";
-import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, type Route, type SettingsTab } from "./route";
-import { atLeft, GRIP, Sheet } from "./sheet";
+import { back as stepBack, go, onTurn, needTab, openChat, openSettings, openUsage, over, quietDialog, route, useRoute, useUnder, type SettingsTab } from "./route";
+import { glideSheet, GRIP, Sheet } from "./sheet";
 import { LinkDot } from "./link";
 import { PhoneIrKey } from "./irkey";
 import { allReadItem, InboxKey, InboxList, MenuItems, SideKey, Sidebar } from "./sidebar";
-import { keepShut, shutKept } from "./sideshut";
-import { useConfirms, useList } from "./store";
+import { keepShut, settingsFold, shutKept } from "./sideshut";
+import { rowIn, setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
-import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
+import { buildTree, flat, flatRecent, guestTree, keptTree, FOLD_STEP, scratchKeys, withNodes, type Tree } from "./tree";
+import { useMineTree } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { useFavorites } from "./favorites";
 import { usePickableGroups } from "./newchannel";
 import { useNodeRows } from "./noderows";
 import { usePlaces } from "./reorder";
 import { SESSION_DROP } from "./chat/refs";
-import { reloadAgain } from "./upgrade";
-import { cn, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
+import { onChunkLoadFailure, shouldHoldChunkReload, useUpgrading } from "./upgrade";
+import { useOffer, useOffered } from "./menukey";
+import { centred } from "../../internal/webapp/web/planet.js";
+import { PlanetDots, PlanetWait, usePlanet } from "./planet";
+import { cn, IrMark, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
 import { loadProcsWindow, procsAhead, registerProcsLoader, useProcsOpen } from "./procsopen";
@@ -81,7 +88,12 @@ function part<P extends object>(get: () => Promise<ComponentType<P>>) {
       try {
         return await get();
       } catch (e) {
-        if (i >= 4) throw (reloadAgain(), e);
+        if (shouldHoldChunkReload()) {
+          onChunkLoadFailure();
+          await new Promise((r) => setTimeout(r, 1_000));
+          continue;
+        }
+        if (i >= 4) throw (onChunkLoadFailure(), e);
         await new Promise((r) => setTimeout(r, 400 * 2 ** i));
       }
     }
@@ -95,6 +107,7 @@ function part<P extends object>(get: () => Promise<ComponentType<P>>) {
   return Object.assign(Part, { load });
 }
 const ChatPage = part(() => import("./chat/chat").then((m) => m.ChatPage));
+const StageLayer = part(() => import("./chat/chat").then((m) => m.StageLayer));
 // A session's record in a window over the page (上下文), whatever page
 // is under it: its code comes with the chat's (chat/recordopen.ts).
 const RecordWindow = part(() => import("./chat/recordwindow").then((m) => m.RecordWindow));
@@ -108,7 +121,8 @@ const GameLayer = lazy(() => import("./game/overlay"));
 const ProcsWindow = part(() => loadProcsWindow().then((m) => m.default));
 registerProcsLoader(ProcsWindow.load);
 // The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
-const Home = lazy(() => import("./home/home").then((m) => ({ default: m.Home })));
+const Home = part(() => import("./home/home").then((m) => ({ onList, dockExtras }: { onList?: () => void; dockExtras?: DockExtras }) => <m.Home onList={onList} dockExtras={dockExtras} />));
+export const loadHome = Home.load;
 const HomeCUScreenKey = part(() => import("./chat/channel/cuscreen").then((m) => () => <m.CUScreenKey id={m.CU_HOME} />));
 const HomeCUScreenOverlay = part(() => import("./chat/channel/cuscreen").then((m) => () => <m.CUScreenOverlay id={m.CU_HOME} />));
 function GameMount() {
@@ -149,16 +163,19 @@ const loadPanels = () => {
   const me = queryClient.getQueryData<Me>(["me"]);
   rolesBoardAhead();
   // The quota, which the window's kinds of agent show (host admins and above).
-  if (me?.admin || canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
+  if (me?.admin) void queryClient.prefetchQuery(quotaQ);
   if (canUseHost(me)) procsAhead();
   if (me?.admin) {
     void import("./actors").then((m) => void queryClient.prefetchQuery(m.actorsQ()));
+    void import("./machineroster").then((m) => m.membersAhead(queryClient, true));
   }
   if (adminBash(me)) {
     void queryClient.prefetchQuery(programsQ);
     void import("./storage").then(({ storageQ }) => queryClient.prefetchQuery(storageQ));
   }
   if (me?.local && me?.admin) void queryClient.prefetchQuery(publicQ);
+  // The linked Iridiums' settings, switched to from these (server.tsx).
+  void import("./server").then((m) => m.serversAhead(queryClient.getQueryData<Apps>(["apps"])));
   // The cache's figures, which the window's 这个浏览器 shows.
   void import("./device/state").then((m) => m.ahead());
   void queryClient.prefetchQuery(agentsQ);
@@ -187,14 +204,14 @@ opened.add((node) => {
 });
 // The roles and the quota: a non-guest's (docs/api.md "身份"), not asked for a guest.
 const fullNow = () => canUseHost(queryClient.getQueryData<Me>(["me"]));
-void settled().then(() => (fullNow() && (rolesBoardAhead(), procsAhead(), void queryClient.prefetchQuery(quotaQ), void queryClient.prefetchQuery(cuHostsQ)), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPanel.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
+void settled().then(() => (fullNow() && (rolesBoardAhead(), procsAhead(), void queryClient.prefetchQuery(cuHostsQ)), manages(queryClient.getQueryData<Me>(["me"])) && void queryClient.prefetchQuery(quotaQ), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPanel.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
 // This device's cookie kept fresh by its key (devicekey.ts), from the start: it lasts minutes.
 void import("./devicekey").then((m) => m.keepFresh());
 // The device's own cache: its worker, its sweeps (device/boot.ts), after the first screen.
 void settled().then(() => import("./device/boot"));
 void prefetch().then((all) => {
   if (!all) return;
-  void loadChat().catch(() => {});
+  void loadChat().then(() => import("./chat/liquidpaint")).then((m) => m.painterAhead()).catch(() => {});
   loadPanels();
 });
 
@@ -216,26 +233,35 @@ function useExpanded(ws: Workspace[] | null | undefined) {
   const [opened, setOpened] = useState(() => keptRecord<number>("more"));
   // Open unless folded, but the archive, my hidden groups (已隐藏, kumo #428) and the scratch
   // folders' groups (临时; kumo, 2026-12-03): they wait to be opened.
-  const scratch = scratchKeys(ws);
-  const shut = (k: string) => k === "archive" || k === "hidden" || scratch.has(k);
-  const expanded = (k: string) => over[k] ?? !shut(k);
-  const toggle = (k: string) =>
-    setOver((o) => {
-      const n = { ...o, [k]: !(o[k] ?? !shut(k)) };
-      keep("expanded", JSON.stringify(n));
-      return n;
-    });
-  const setMore = (f: (o: Record<string, number>) => Record<string, number>) =>
-    setOpened((o) => {
-      const n = f(o);
-      if (n === o) return o;
-      keep("more", JSON.stringify(n));
-      return n;
-    });
-  const more = (k: string) => opened[k] ?? 0;
-  const showMore = (k: string, by = FOLD_STEP) => setMore((o) => ({ ...o, [k]: (o[k] ?? 0) + by }));
-  const foldBack = (keys: string[]) => setMore((o) => (keys.some((k) => o[k]) ? Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) : o));
-  return { expanded, toggle, more, showMore, foldBack };
+  // The same till what they answer by changes: the list's groups are drawn again by these (sidebar.tsx Same).
+  const scratch = useMemo(() => scratchKeys(ws), [ws]);
+  const folds = useMemo(() => {
+    const shut = (k: string) => k === "archive" || k === "hidden" || scratch.has(k);
+    return {
+      expanded: (k: string) => over[k] ?? !shut(k),
+      toggle: (k: string) =>
+        setOver((o) => {
+          const n = { ...o, [k]: !(o[k] ?? !shut(k)) };
+          keep("expanded", JSON.stringify(n));
+          return n;
+        }),
+    };
+  }, [over, scratch]);
+  const shown = useMemo(() => {
+    const setMore = (f: (o: Record<string, number>) => Record<string, number>) =>
+      setOpened((o) => {
+        const n = f(o);
+        if (n === o) return o;
+        keep("more", JSON.stringify(n));
+        return n;
+      });
+    return {
+      more: (k: string) => opened[k] ?? 0,
+      showMore: (k: string, by = FOLD_STEP) => setMore((o) => ({ ...o, [k]: (o[k] ?? 0) + by })),
+      foldBack: (keys: string[]) => setMore((o) => (keys.some((k) => o[k]) ? Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) : o)),
+    };
+  }, [opened]);
+  return { ...folds, ...shown };
 }
 
 export function App() {
@@ -255,25 +281,11 @@ export function App() {
   useEffect(() => onAppTheme((v) => (setTheme(v), keepThemeHere(v))), []);
   // Drawn: the desktop app's cover over the page loading goes (irapp.ts painted).
   useEffect(painted, []);
-  const r = useRoute();
-  // Under the settings' dialog, the page open before it.
-  const [under, setUnder] = useState<Route>(over(r) ? { name: "home" } : r);
-  if (!over(r) && r !== under) setUnder(r);
+  // The page under the windows (route.ts useUnder): the settings opening draws nothing here again.
+  const under = useUnder();
   const open = under.name === "chat" ? under.id : null;
-  // The settings window keeps the row it showed while it goes (its route already left).
-  const tabWas = useRef<SettingsTab | undefined>(undefined);
-  if (r.name === "settings") tabWas.current = r.tab;
-  // The small panel from the me key (a computer's): put away as the window comes.
-  const [panel, setPanel] = useState(false);
-  if (panel && (r.name === "settings" || phone)) setPanel(false);
   const sheetIsOut = sheetOut;
   const below = phone && sheetIsOut ? sheetH : 0;
-  // The panel's page drawn once the sheet has been out: the finger may drag it into sight.
-  const [seen, setSeen] = useState(false);
-  if (phone && sheetIsOut && !seen) setSeen(true);
-  // And once the page is idle, before it is ever pulled: drawn first at the finger's first move,
-  // that move stuttered (kumo, 2026-11-25).
-  useEffect(() => void (phone && settled().then(() => setSeen(true))), [phone]);
   const list = useList();
   const ws = useWorkspaces();
   const update = useUpdate();
@@ -299,9 +311,10 @@ export function App() {
   }, [full]);
   // The groups the Iridiums linked here share, after this one's (noderows.ts): none for a guest.
   const far = useNodeRows();
+  const lastTree = useRef<Tree>(undefined);
   const treeNow = useMemo(() => {
     const tree = buildTree(list ?? [], ws.data ?? [], t("nav.unsorted"), Math.max(minute, Date.now()), undefined, places);
-    return full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree);
+    return (lastTree.current = keptTree(lastTree.current, full ? withNodes(tree, far.guilds, far.channels, places) : guestTree(tree)));
   }, [list, ws.data, t("nav.unsorted"), minute, places, full, far]);
   const recent = sidebarMode.use() === "recent";
   const favIds = useFavorites();
@@ -321,7 +334,10 @@ export function App() {
   };
   // The list reorders at most once a beat as sessions work (motion.ts usePaced); what you did
   // yourself (a row dragged, a session made) is drawn at once.
-  const tree = usePaced(treeNow, orderOf(treeNow, recent).map((s) => s.id).join());
+  const order = useMemo(() => orderOf(treeNow, recent).map((s) => s.id).join(), [treeNow, recent, favIds]);
+  const tree = usePaced(treeNow, order);
+  // What the sidebar draws, and Alt+↑↓ goes by: one's own rows alone, if so chosen (onlymine.ts).
+  const drawn = useMineTree(tree, open);
 
   useEffect(() => follow(open), [open]);
   // Unread.
@@ -335,8 +351,9 @@ export function App() {
     // The list as this device kept it (device/first.ts): no turn is read as ended from it.
     if (!list || listFromDevice()) return;
     // Not those the list leaves out (a group at another machine no one opened): no count for them.
-    unread.current?.take(list.filter((s) => !tree.unlisted.has(s.id)), meNow ?? NO_ME);
-    tellRail(list.filter((s) => !tree.unlisted.has(s.id)));
+    const mine = tree.unlisted.size ? list.filter((s) => !tree.unlisted.has(s.id)) : list;
+    unread.current?.take(mine, meNow ?? NO_ME);
+    tellRail(mine);
   }, [list, meNow?.id]);
 
   // On a phone a chat opened from the sheet puts it away, and with nothing open it is out, to stay:
@@ -350,18 +367,11 @@ export function App() {
     // at the first screen (kumo, 2026-11-25).
     if (phone) setSheetOut(false);
   }
-  // Out by a swipe up from the left quarter (x), on the 终端 page; else on the sessions' (the user,
-  // 2026-11-06). Put away, or brought to the sessions, the panel's route is left.
-  // A swipe up from the left shows the 终端 page from its first px, not the sessions' turning to it
-  // as it is let go (the user, 2026-11-08).
-  const [pulled, setPulled] = useState<"me" | "sessions" | null>(null);
-  // Drawn as it is first pulled too: dragged up before it had ever been out, it came up empty.
-  if (phone && pulled && !seen) setSeen(true);
-  const setSheet = (o: boolean) => {
-    setPulled(null);
-    setSheetOut(o);
-    if (!o) setJumping(false);
-  };
+  const setSheet = (o: boolean) =>
+    glideSheet("phone", o, () => {
+      setSheetOut(o);
+      if (!o) setJumping(false);
+    });
 
   const onPhone = useRef(phone);
   onPhone.current = phone;
@@ -380,7 +390,7 @@ export function App() {
   const shutNow = useRef(shut);
   shutNow.current = shut;
   const setShut = useCallback((v: boolean) => (setShutOn(v), keepShut(v)), []);
-  const onShut = useCallback(() => setShut(true), [setShut]);
+  const onShut = useCallback(() => (route().name === "settings" ? settingsFold.set(true) : setShut(true)), [setShut]);
   const onUnshut = useCallback(() => setShut(false), [setShut]);
 
   // The jump box, in the sidebar (the user, 2026-11-06); on a phone ⌘K brings the sheet out too, and
@@ -397,12 +407,13 @@ export function App() {
         const to = !jumpingNow.current;
         setJumping(to);
         if (to && onPhone.current) setSheet(true);
-        if (to && shutNow.current) setShut(false);
+        if (to && route().name === "settings") settingsFold.set(false);
+        else if (to && shutNow.current) setShut(false);
       } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "\\" && onPhone.current) {
         e.preventDefault();
         setSheet(!sheetNow.current);
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && open && !e.defaultPrevented) {
-        const all = orderOf(tree, recent);
+        const all = orderOf(drawn, recent);
         const i = all.findIndex((s) => s.id === open);
         const next = all[i + (e.key === "ArrowDown" ? 1 : -1)];
         if (next) (e.preventDefault(), go({ name: "chat", id: next.id }, true));
@@ -410,7 +421,7 @@ export function App() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [tree, open, recent, favIds]);
+  }, [drawn, open, recent, favIds]);
   const sheetNow = useRef(sheetIsOut);
   sheetNow.current = sheetIsOut;
   const [sheetView, setSheetView] = useState<"sessions" | "inbox">("sessions");
@@ -456,13 +467,13 @@ export function App() {
   // The rows' own, the same each draw: a row is drawn again only as it changes (sidebar.tsx).
   const phoneNow = useRef(phone);
   phoneNow.current = phone;
-  const onSelect = useCallback((id: string) => (openChat(id), phoneNow.current && setSheetOut(false)), []);
+  const onSelect = useCallback((id: string) => (phoneNow.current ? glideSheet("phone", false, () => (openChat(id), setSheetOut(false))) : openChat(id)), []);
   const chatCode = useCallback(() => void loadChat().catch(() => {}), []);
 
   // The me key: on a computer the small panel rising from it; a phone has none, the window at once
   // (kumo, 2026-12-07).
-  const me = <MeKey open={panel} onOpen={phone ? () => openSettings() : () => setPanel((p) => !p)} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} settings={phone ? undefined : () => openSettings()} />;
-  const session = open ? list?.find((s) => s.id === open) : undefined;
+  const me = <PanelKey phone={phone} dot={(mayUpdate && !!update.data?.available) || confirms.length > 0} code={loadPanels} />;
+  const session = open ? rowIn(list, open) : undefined;
   // The dock and chat folder links share one dialog; bumping filesRound remounts a fresh
   // browser on each open, even if reopened mid-exit.
   const [filesHandle] = useState(() => Dialog.createHandle<BrowseAt>());
@@ -541,6 +552,10 @@ export function App() {
       setJumping(true);
     }
   }, []);
+  // The composer's 菜单键 and the dock's 选择文件 (menukey.tsx).
+  useOffer("sheet", phone ? onSheet : undefined);
+  // Its dock's alone: on a computer each chat opened, its composer lending this, had all the page drawn twice.
+  const attach = useOffered(phone ? "attach" : undefined);
   const pickable = usePickableGroups(tree);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupRound, setNewGroupRound] = useState(0);
@@ -554,6 +569,7 @@ export function App() {
   const dockExtras: DockExtras | undefined = phone
     ? {
         inbox: <InboxKey dock selected={open ?? ""} onSelect={onSelect} onConfirm={onConfirm} chatCode={chatCode} active={inboxActive} onToggleSheet={onInboxSheet} />,
+        onAttach: open ? attach : undefined,
         pickable: pickable.count > 0 ? pickable : undefined,
         onPickedChannel: (id) => openChat(id),
         newGroupOpen,
@@ -573,9 +589,14 @@ export function App() {
         onSettingsAhead: loadPanels,
       }
     : undefined;
+  const wsPlus = useCallback<ComponentProps<typeof Sidebar>["wsPlus"]>(
+    (w, trigger, o, setO) => <NewHere key={w.key} w={{ id: w.id, name: w.name, path: w.root, node: w.node }} trigger={trigger} open={o} setOpen={setO} opened={(id) => openChat(id)} sub={filesAllowed ? (at) => filesHandle.openWithPayload(at) : undefined} />,
+    [filesAllowed, filesHandle],
+  );
   const sidebar = (
     <Sidebar
-      tree={tree}
+      tree={drawn}
+      whole={tree}
       expanded={expanded}
       toggle={toggle}
       more={more}
@@ -605,7 +626,7 @@ export function App() {
       onConfirm={onConfirm}
       chatCode={chatCode}
       panelsCode={loadPanels}
-      wsPlus={(w, trigger, o, setO) => <NewHere key={w.key} w={{ id: w.id, name: w.name, path: w.root, node: w.node }} trigger={trigger} open={o} setOpen={setO} opened={(id) => openChat(id)} sub={filesAllowed ? (at) => filesHandle.openWithPayload(at) : undefined} />}
+      wsPlus={wsPlus}
       me={me}
       reveal={phone ? onSheet : undefined}
       shut={shut}
@@ -613,16 +634,27 @@ export function App() {
     />
   );
 
+  const serversOut = useServersOut();
+  const ground = useGround("channel");
   const main = (
     // On a phone a tap on the chat/home puts the sheet away (the user, 2026-11-06);
     // not one on its top bar.
-    <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+    <main style={ground.style} className={cn("relative isolate min-w-0 flex-1 bg-paper", ground.className, phone ? "min-h-0" : "h-full", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+      <MyScene at="channel" />
+      <PackAccent />
       <Suspense fallback={<Waiting />}>
-        {under.name === "chat" ? (
-          <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
-        ) : (
-          <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
-        )}
+        <Pane under={under} phone={phone}>
+          {(at) =>
+            at.name === "chat" ? (
+              <ChatPage id={at.id} record={at.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
+            ) : (
+              <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
+            )
+          }
+        </Pane>
+      </Suspense>
+      <Suspense fallback={null}>
+        <StageLayer />
       </Suspense>
       <GameMount />
       <TermMount />
@@ -633,106 +665,6 @@ export function App() {
     </main>
   );
 
-  // The small panel: a dialog as wide as the me popover, right above its key at the sidebar's
-  // foot, rising out of it (the user, 2026-11-06). As the me popover is: no shade over the page,
-  // which stays live; a press outside puts it away, but one on its own key, which does that itself.
-  const settingsAt = useSettingsAt(panel);
-  // As tall as what is in it, up to that room (the user, 2026-11-08: no empty foot).
-  const [setsBox, setSetsBox] = useState<HTMLDivElement | null>(null);
-  const fit = useFit(setsBox, panel);
-  const room = settingsAt?.height;
-  const settingsStyle: CSSProperties | undefined = settingsAt && fit.h !== undefined && room !== undefined ? { ...settingsAt, height: `min(${fit.h}px, ${typeof room === "number" ? `${room}px` : room})` } : settingsAt;
-  // The usage: the file browser's own window over the page (kumo, 2026-11-25), in a portrait
-  // layout as tall as it is there. One height whatever is chosen in it, room enough, more scrolling
-  // within (kumo, 2026-11-25: never taller or shorter for a choice). Closed, the step that opened it
-  // is gone back.
-  const [usageEver, setUsageEver] = useState(false);
-  if (r.name === "usage" && !usageEver) setUsageEver(true);
-  const usageWindow = (
-    <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
-      <FileWindow keepMounted={phone && usageEver} className="@container">
-        <Suspense fallback={<Waiting />}>
-          <UsagePage />
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  );
-  // Desktop uses the full-pane 2-column Settings workspace; mobile uses the exact same shared
-  // bottom FileWindow as Usage / Terminal / Files so the chat stays live behind it while pages
-  // flip between the Settings overview list and details in place.
-  const [settingsEver, setSettingsEver] = useState(false);
-  if (r.name === "settings" && !settingsEver) setSettingsEver(true);
-  const [settingsRound, setSettingsRound] = useState(0);
-  const [wasSettings, setWasSettings] = useState(r.name === "settings");
-  if ((r.name === "settings") !== wasSettings) {
-    setWasSettings(r.name === "settings");
-    if (r.name === "settings") setSettingsRound((n) => n + 1);
-  }
-  const closeSettings = useCallback(() => {
-    if (route().name === "settings") stepBack();
-  }, []);
-  const settingsWindow = phone ? (
-    <Dialog.Root
-      open={r.name === "settings"}
-      onOpenChange={(o, d) => {
-        if (o) return;
-        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
-        if (route().name === "settings") stepBack();
-      }}
-      onOpenChangeComplete={(o) => {
-        if (!o && route().name !== "settings") showRole("");
-      }}
-    >
-      <FileWindow keepMounted={settingsEver} className="@container">
-        <Suspense fallback={<Waiting />}>
-          <SettingsWindow key={settingsRound} tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setThemeKept} onClose={closeSettings} />
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  ) : (
-    <SettingsSurface
-      open={r.name === "settings"}
-      tab={r.name === "settings" ? r.tab : tabWas.current}
-      theme={theme}
-      setTheme={setThemeKept}
-      onClose={closeSettings}
-    />
-  );
-  const linkCode = r.name === "link" ? r.code : "";
-  const linkConfirm = useQuery({
-    queryKey: ["linkConfirm", linkCode] as const,
-    queryFn: () => api.linkConfirm(linkCode),
-    enabled: !!linkCode,
-    retry: false,
-    staleTime: 0,
-  });
-  const linkAgents = useQuery({ ...agentsQ, enabled: r.name === "link" });
-  useEffect(() => {
-    if (r.name === "link") void LinkConfirmDialog.load().catch(() => {});
-  }, [r.name]);
-  const linkNeedsAgents = !!linkConfirm.data?.admin && !!linkConfirm.data?.back;
-  const linkOpen =
-    r.name === "link" &&
-    (!linkCode || linkConfirm.isError || (linkConfirm.isSuccess && (!linkNeedsAgents || linkAgents.dataUpdatedAt > 0 || linkAgents.isError)));
-  const closeLinkConfirm = () => {
-    if (route().name === "link") go(over(under) ? { name: "home" } : under, true);
-  };
-  const linkConfirmWindow = (
-    <Dialog.Root open={linkOpen} onOpenChange={(o) => !o && closeLinkConfirm()}>
-      <FileWindow size="fit" className="min-[520px]:[--win-w:calc(520px*var(--s))]">
-        <Suspense fallback={<Waiting />}>
-          {r.name === "link" && (
-            <LinkConfirmDialog
-              code={linkCode}
-              request={linkConfirm.data}
-              error={linkConfirm.error}
-              onClose={closeLinkConfirm}
-            />
-          )}
-        </Suspense>
-      </FileWindow>
-    </Dialog.Root>
-  );
   const canCreateGroup = full || (!!meNow?.login && machines.some((m) => m.owner?.id === meNow.login));
   const newGroupWindow = phone && canCreateGroup && (
     <Dialog.Root open={newGroupOpen} onOpenChange={(o) => { if (!o && filesOpen) return; setNewGroupOpen(o); }}>
@@ -751,45 +683,19 @@ export function App() {
       </FileWindow>
     </Dialog.Root>
   );
-  const settings = !phone && (
-    <Dialog.Root
-      open={panel}
-      modal={false}
-      onOpenChange={(o, d) => {
-        if (o) return;
-        const e = d.event as (Event & { relatedTarget?: EventTarget | null }) | undefined;
-        const key = (x?: EventTarget | null) => !!(x as Element | null)?.closest?.("[data-settings-key]");
-        if ((d.reason === "outside-press" || d.reason === "focus-out") && (key(e?.target) || key(e?.relatedTarget))) return d.cancel();
-        setPanel(false);
-      }}
-    >
-      <DialogPortal>
-        <Dialog.Popup
-          ref={setSetsBox}
-          data-settings-dialog
-          aria-label={t("nav.me")}
-          style={settingsStyle}
-          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(288px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
-        >
-          <Suspense fallback={<Waiting />}>
-            <div className="h-full">
-              <SettingsPanel theme={theme} setTheme={setThemeKept} done={() => setPanel(false)} />
-            </div>
-          </Suspense>
-        </Dialog.Popup>
-      </DialogPortal>
-    </Dialog.Root>
-  );
-
   return (
     <Toast.Provider toastManager={toasts}>
       <Tooltip.Provider delay={450} closeDelay={60}>
         <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
         <AppTell />
         <PageMenu />
-        <div className="flex h-full overflow-hidden" data-still={params.get("still") === "1" || undefined}>
+        <div className={cn("flex h-full overflow-hidden", phone && "flex-col pt-[env(safe-area-inset-top)]")} data-still={params.get("still") === "1" || undefined}>
           {!phone && sidebar}
-          {main}
+          {/* One box at both sizes: a phone turned or a window narrowed makes nothing in it anew. */}
+          <div className={phone ? "contents" : "relative flex min-w-0 flex-1"}>
+            {main}
+            {!phone && <SettingsHost phone={false} theme={theme} setTheme={setThemeKept} />}
+          </div>
           {phone && (
             <Sheet
               open={sheetIsOut}
@@ -797,12 +703,18 @@ export function App() {
               size="half"
               raised={jumping}
               name="phone"
-              head={GRIP + SHEET_HEAD}
+              head={GRIP + SHEET_HEAD + (serversOut ? SERVERS_H : 0)}
+              crown={
+                <ServerHead
+                  onDownload={() => {
+                    beginDockSwap(260);
+                    openSettings("app");
+                    setSheet(false);
+                  }}
+                />
+              }
               from={() => true}
-              onPull={(x) => {
-                setSheetView("sessions");
-                setPulled(atLeft(x) ? "me" : "sessions");
-              }}
+              onPull={() => setSheetView("sessions")}
               label={sheetView === "inbox" ? t("nav.inbox") : t("nav.sessions")}
               onHeight={setSheetH}
             >
@@ -826,12 +738,12 @@ export function App() {
             </Sheet>
           )}
         </div>
-        {settings}
+        {!phone && <PanelWindow theme={theme} setTheme={setThemeKept} />}
         {filesWindow}
-        {usageWindow}
-        {settingsWindow}
+        <UsageWindow phone={phone} />
+        {phone && <SettingsHost phone theme={theme} setTheme={setThemeKept} />}
         {newGroupWindow}
-        {linkConfirmWindow}
+        <LinkConfirmWindow />
         <ProcsMount />
         <MobileCapsule
           under={under}
@@ -850,13 +762,213 @@ export function App() {
             <ToastList onJump={(id) => openChat(id)} />
           </Toast.Viewport>
         </Toast.Portal>
+        <UpgradeCurtain />
         </FileBrowserHandle.Provider>
       </Tooltip.Provider>
     </Toast.Provider>
   );
 }
 
-/** Full-pane Settings surface for desktop: shares the sidebar + paper workspace shell. */
+/** The page while a new version is put in place, over the live one kept mounted under it until the
+ *  new server is seen to be ready: the planet alone in the middle, as the server's own starting page
+ *  (internal/server/starting.html). */
+function UpgradeCurtain() {
+  const upgrading = useUpgrading();
+  useLayoutEffect(() => {
+    // What moves in the page under it stands still meanwhile (styles.css).
+    document.documentElement.toggleAttribute("data-upgrading", upgrading);
+    // Nothing under it is typed in: a phone's keyboard goes.
+    if (upgrading) (document.activeElement as HTMLElement | null)?.blur?.();
+  }, [upgrading]);
+  return upgrading ? <UpgradePage /> : null;
+}
+
+function UpgradePage() {
+  const root = useRef<HTMLDivElement>(null);
+  const planet = usePlanet(root, true, () => ({ layout: centred, level: 2 }));
+  return (
+    <div ref={root} data-upgrade-curtain="" className="g-fade fixed inset-0 isolate z-100 bg-paper text-ink select-none [&>.ir-planet]:-z-1 [&>*]:transition-opacity [&>*]:duration-280 [&[data-leaving]>*]:opacity-0!">
+      <div className="pointer-events-none fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">
+        <IrMark size={22} />
+        <span>Iridium</span>
+      </div>
+      <PlanetDots planet={planet} zh={useLang() === "zh"} className="fixed top-[max(15px,env(safe-area-inset-top))] right-[max(16px,env(safe-area-inset-right))]" />
+      <PlanetWait planet={planet} said={t("top.updating")} className="pointer-events-none absolute inset-x-0 top-[calc(45%+1.66*min(20dvh,24vw)-12px)]" />
+    </div>
+  );
+}
+
+type ThemeProps = { theme: ThemePref; setTheme: (v: ThemePref) => void };
+
+// The windows over the page, each reading the route itself: one opened or closed in the app's own
+// draw drew the sidebar and the chat under it again, whole, several times a press.
+
+/** Whether the small panel from the me key (a computer's) is out (store.ts, in memory). */
+const usePanel = () => !!useCarried<boolean>("panel", true);
+const showPanel = (on: boolean) => setCarried("panel", on || null);
+
+/** The me key: on a computer the small panel rises from it; a phone's opens the settings. */
+function PanelKey({ phone, ...rest }: { phone: boolean; dot: boolean; code: () => void }) {
+  const open = usePanel();
+  return <MeKey {...rest} open={open} onOpen={phone ? () => openSettings() : () => showPanel(!open)} settings={phone ? undefined : () => openSettings()} />;
+}
+
+/** The small panel: put away as the settings come. */
+function PanelWindow({ theme, setTheme }: ThemeProps) {
+  const inSettings = useRoute().name === "settings";
+  const open = usePanel() && !inSettings;
+  useEffect(() => void (inSettings && showPanel(false)), [inSettings]);
+  useEffect(() => () => showPanel(false), []);
+  // A dialog wider than a card (kumo, 2026-12-23), right above its key at the sidebar's
+  // foot, rising out of it (the user, 2026-11-06). As the me popover is: no shade over the page,
+  // which stays live; a press outside puts it away, but one on its own key, which does that itself.
+  const settingsAt = useSettingsAt(open);
+  // As tall as what is in it, up to that room (the user, 2026-11-08: no empty foot).
+  const [setsBox, setSetsBox] = useState<HTMLDivElement | null>(null);
+  const fit = useFit(setsBox, open);
+  const room = settingsAt?.height;
+  const settingsStyle: CSSProperties | undefined = settingsAt && fit.h !== undefined && room !== undefined ? { ...settingsAt, height: `min(${fit.h}px, ${typeof room === "number" ? `${room}px` : room})` } : settingsAt;
+  return (
+    <Dialog.Root
+      open={open}
+      modal={false}
+      onOpenChange={(o, d) => {
+        if (o) return;
+        const e = d.event as (Event & { relatedTarget?: EventTarget | null }) | undefined;
+        const key = (x?: EventTarget | null) => !!(x as Element | null)?.closest?.("[data-settings-key]");
+        if ((d.reason === "outside-press" || d.reason === "focus-out") && (key(e?.target) || key(e?.relatedTarget))) return d.cancel();
+        showPanel(false);
+      }}
+    >
+      <DialogPortal>
+        <Dialog.Popup
+          ref={setSetsBox}
+          data-settings-dialog
+          aria-label={t("nav.me")}
+          style={settingsStyle}
+          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(400px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
+        >
+          <Suspense fallback={<Waiting />}>
+            <div className="h-full">
+              <SettingsPanel theme={theme} setTheme={setTheme} done={() => showPanel(false)} />
+            </div>
+          </Suspense>
+        </Dialog.Popup>
+      </DialogPortal>
+    </Dialog.Root>
+  );
+}
+
+function UsageWindow({ phone }: { phone: boolean }) {
+  const r = useRoute();
+  // The usage: the file browser's own window over the page (kumo, 2026-11-25), in a portrait
+  // layout as tall as it is there. One height whatever is chosen in it, room enough, more scrolling
+  // within (kumo, 2026-11-25: never taller or shorter for a choice). Closed, the step that opened it
+  // is gone back.
+  const [usageEver, setUsageEver] = useState(false);
+  if (r.name === "usage" && !usageEver) setUsageEver(true);
+  return (
+    <Dialog.Root open={r.name === "usage"} onOpenChange={(o) => !o && route().name === "usage" && stepBack()}>
+      <FileWindow keepMounted={phone && usageEver} className="@container">
+        <Suspense fallback={<Waiting />}>
+          <UsagePage />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
+}
+
+function SettingsHost({ phone, theme, setTheme }: { phone: boolean } & ThemeProps) {
+  const r = useRoute();
+  // It keeps the row it showed while it goes (its route already left).
+  const tabWas = useRef<SettingsTab | undefined>(undefined);
+  if (r.name === "settings") tabWas.current = r.tab;
+  // Desktop has them in the main pane, their list in the sidebar (SettingsSurface); mobile uses the exact same shared
+  // bottom FileWindow as Usage / Terminal / Files so the chat stays live behind it while pages
+  // flip between the Settings overview list and details in place.
+  const [settingsEver, setSettingsEver] = useState(false);
+  if (r.name === "settings" && !settingsEver) setSettingsEver(true);
+  const [settingsRound, setSettingsRound] = useState(0);
+  const [wasSettings, setWasSettings] = useState(r.name === "settings");
+  if ((r.name === "settings") !== wasSettings) {
+    setWasSettings(r.name === "settings");
+    if (r.name === "settings") setSettingsRound((n) => n + 1);
+  }
+  const closeSettings = useCallback(() => {
+    if (route().name === "settings") stepBack();
+  }, []);
+  return phone ? (
+    <Dialog.Root
+      open={r.name === "settings"}
+      onOpenChange={(o, d) => {
+        if (o) return;
+        if (d.reason === "escape-key" && roleShown()) return (d.cancel(), showRole(""));
+        if (route().name === "settings") stepBack();
+      }}
+      onOpenChangeComplete={(o) => {
+        if (!o && route().name !== "settings") showRole("");
+      }}
+    >
+      <FileWindow keepMounted={settingsEver} className="@container">
+        <Suspense fallback={<Waiting />}>
+          <SettingsWindow key={settingsRound} tab={r.name === "settings" ? r.tab : tabWas.current} theme={theme} setTheme={setTheme} onClose={closeSettings} />
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  ) : (
+    <SettingsSurface
+      open={r.name === "settings"}
+      tab={r.name === "settings" ? r.tab : tabWas.current}
+      theme={theme}
+      setTheme={setTheme}
+      onClose={closeSettings}
+    />
+  );
+}
+
+function LinkConfirmWindow() {
+  const r = useRoute();
+  const under = useUnder();
+  const linkCode = r.name === "link" ? r.code : "";
+  const linkConfirm = useQuery({
+    queryKey: ["linkConfirm", linkCode] as const,
+    queryFn: () => api.linkConfirm(linkCode),
+    enabled: !!linkCode,
+    retry: false,
+    staleTime: 0,
+  });
+  const linkAgents = useQuery({ ...agentsQ, enabled: r.name === "link" });
+  useEffect(() => {
+    if (r.name === "link") void LinkConfirmDialog.load().catch(() => {});
+  }, [r.name]);
+  const linkNeedsAgents = !!linkConfirm.data?.admin && !!linkConfirm.data?.back;
+  const linkOpen =
+    r.name === "link" &&
+    (!linkCode || linkConfirm.isError || (linkConfirm.isSuccess && (!linkNeedsAgents || linkAgents.dataUpdatedAt > 0 || linkAgents.isError)));
+  const closeLinkConfirm = () => {
+    if (route().name === "link") go(over(under) ? { name: "home" } : under, true);
+  };
+  return (
+    <Dialog.Root open={linkOpen} onOpenChange={(o) => !o && closeLinkConfirm()}>
+      <FileWindow size="fit" className="min-[520px]:[--win-w:calc(520px*var(--s))]">
+        <Suspense fallback={<Waiting />}>
+          {r.name === "link" && (
+            <LinkConfirmDialog
+              code={linkCode}
+              request={linkConfirm.data}
+              error={linkConfirm.error}
+              onClose={closeLinkConfirm}
+            />
+          )}
+        </Suspense>
+      </FileWindow>
+    </Dialog.Root>
+  );
+}
+
+/** The settings on a computer: over the main pane alone, their bar where a chat has its own, their
+ *  list in the sidebar under its head (sideshut.ts settingsSlot). The page's top row is there
+ *  throughout (kumo, 2026-12-23: "顶上的都不变"). */
 function SettingsSurface({
   open,
   tab,
@@ -871,6 +983,8 @@ function SettingsSurface({
   onClose: () => void;
 }) {
   const presence = usePresence(open);
+  const folded = settingsFold.use();
+  useEffect(() => () => settingsFold.set(false), [open]);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const [round, setRound] = useState(0);
@@ -890,7 +1004,7 @@ function SettingsSurface({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"]')) return;
+      if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"], [data-procs-panel]')) return;
       e.preventDefault();
       if (roleShown()) return showRole("");
       closeRef.current();
@@ -907,7 +1021,7 @@ function SettingsSurface({
       {...presence.attrs}
       data-settings-surface=""
       inert={!open || undefined}
-      className="settings-backdrop fixed inset-0 z-46 flex h-full bg-paper text-ink outline-none"
+      className="settings-backdrop absolute inset-0 z-46 flex bg-paper text-ink outline-none"
     >
       <Suspense fallback={<Waiting />}>
         <SettingsWindow
@@ -917,17 +1031,30 @@ function SettingsSurface({
           theme={theme}
           setTheme={setTheme}
           onClose={onClose}
+          lead={
+            folded && (
+              <>
+                <AppLead />
+                <SideKey label={t("nav.unshut")} onClick={() => settingsFold.set(false)} />
+              </>
+            )
+          }
+          end={
+            <>
+              <HomeMenu />
+              <AppKey />
+              <WinKeys />
+            </>
+          }
         />
       </Suspense>
     </div>
   );
 }
 
-/** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
- *  band, no box), under the bar a chat has. */
-function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
-  // What ⋯ has on desktop with no chat open: settings (when sidebar is shut), usage (its 额度 too),
-  // agents, roles (a non-guest's), mark all read, and the game.
+/** ⋯ on a computer with no chat open, and in the settings: the settings (onMe: the sidebar shut),
+ *  the usage, the roles (a non-guest's), mark all read, the game. */
+function HomeMenu({ onMe }: { onMe?: () => void }) {
   const full = useHostAccess();
   const lead = [
     ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
@@ -936,6 +1063,30 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
     allReadItem(),
     { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
   ];
+  return (
+    <Menu.Root>
+      <Tip label={t("top.more")} side="bottom">
+        <Menu.Trigger
+          render={
+            <button type="button" aria-label={t("top.more")} className="g-press grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10">
+              <Ellipsis size={17} />
+            </button>
+          }
+        />
+      </Tip>
+      <MenuPortal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
+          <MenuItems lead={lead} items={[]} className="min-w-56" />
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
+  );
+}
+
+/** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
+ *  band, no box), under the bar a chat has. */
+function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
+  const full = useHostAccess();
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).
@@ -979,24 +1130,7 @@ function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () =>
             <HomeCUScreenKey />
           </Suspense>
         )}
-        {!onSheet && (
-          <Menu.Root>
-            <Tip label={t("top.more")} side="bottom">
-              <Menu.Trigger
-                render={
-                  <button type="button" aria-label={t("top.more")} className="g-press grid size-8 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:size-10">
-                    <Ellipsis size={17} />
-                  </button>
-                }
-              />
-            </Tip>
-            <MenuPortal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-                <MenuItems lead={lead} items={[]} className="min-w-56" />
-              </Menu.Positioner>
-            </MenuPortal>
-          </Menu.Root>
-        )}
+        {!onSheet && <HomeMenu onMe={onMe} />}
         <AppKey />
         <WinKeys />
       </header>
@@ -1055,7 +1189,7 @@ function useFit(el: HTMLElement | null, open: boolean) {
 }
 
 /** Where the 终端 panel stands, open: above the me key (me.tsx data-settings-key), its left edge on
- *  the key's, as tall as fits there up to 600px; with too little room or no key in sight, at the
+ *  the key's, as tall as fits there up to 800px; with too little room or no key in sight, at the
  *  window's bottom left. */
 function useSettingsAt(open: boolean): CSSProperties | undefined {
   const [at, setAt] = useState<CSSProperties>();
@@ -1069,17 +1203,17 @@ function useSettingsAt(open: boolean): CSSProperties | undefined {
   }, [open]);
   useLayoutEffect(() => {
     if (!open) return;
-    const w = Math.min(288, innerWidth - 16);
+    const w = Math.min(400, innerWidth - 16);
     const k = document.querySelector("[data-settings-key]");
     // The sidebar shut (inert, sideshut.ts): its key out of sight.
     const b = k && !k.closest("[inert]") ? k.getBoundingClientRect() : undefined;
     const seen = b && b.width > 0 && b.right > 0 && b.left < innerWidth && b.bottom <= innerHeight;
     const room = seen ? b.top - 16 : 0;
     if (!seen || room < 360) {
-      setAt({ left: 8, bottom: "max(8px, env(safe-area-inset-bottom))", height: "min(600px, calc(100dvh - 16px))" });
+      setAt({ left: 8, bottom: "max(8px, env(safe-area-inset-bottom))", height: "min(800px, calc(100dvh - 16px))" });
       return;
     }
-    setAt({ left: Math.max(8, Math.min(innerWidth - w - 8, b.left)), bottom: innerHeight - b.top + 8, height: Math.min(600, room) });
+    setAt({ left: Math.max(8, Math.min(innerWidth - w - 8, b.left)), bottom: innerHeight - b.top + 8, height: Math.min(800, room) });
   }, [open, size]);
   return at;
 }

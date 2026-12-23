@@ -11,6 +11,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -62,7 +63,16 @@ type caller struct {
 	commandTerm   string
 	commandSocket bool // a host command whose terminal and opener were checked on the unix socket
 	linkCommand   *term.LinkCommand
+	// calledBy: the Iridium (a link's ID) the agent's turn these words are of was called from,
+	// known where the turn may be over (embedSaid; calledAt).
+	calledBy string
+	// member: a linked Iridium's person its Link row makes a Member here, at this Iridium's settings
+	// (settingsMember): a Member of this one to the routes, by its own ID.
+	member bool
 }
+
+// Web is Identity.Web, and a Link's Member at the settings.
+func (c caller) Web() bool { return c.member || c.Identity.Web() }
 
 // person reports whether a person sent it, on a login of this node or at the host (ir, or the page
 // with no public origin), guest or not: what is its own (its GitHub). What one not a guest
@@ -140,6 +150,9 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 			}
 		}
 		if !ok || id.Session == "" {
+			if c, ok := s.settingsMember(r); ok {
+				r = r.WithContext(context.WithValue(r.Context(), callerKey{}, c))
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -174,11 +187,11 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 		}
 		if t != nil && t.LinkCommand != nil {
 			if c.script != "" || !s.linkedCommandCaller(&c, t, turn) {
-				refuse(w, http.StatusForbidden, "no_permission", "the Link command's original caller is unavailable on "+s.ownName())
+				refuse(w, fault.NoPermission, "the Link command's original caller is unavailable on "+s.ownName())
 				return
 			}
 		} else if !s.localCommandCaller(r, &c, t, turn) {
-			refuse(w, http.StatusForbidden, "no_permission", "the command on "+s.ownName()+" no longer belongs to the current turn")
+			refuse(w, fault.NoPermission, "the command on "+s.ownName()+" no longer belongs to the current turn")
 			return
 		}
 		ctx := context.WithValue(gate.NewContext(r.Context(), c.Identity), callerKey{}, c)
@@ -269,7 +282,7 @@ func (s *Server) openGate() error {
 		return err
 	}
 	s.g = g
-	s.webToken, err = webapp.AppToken(g, s.cfg.StatePath())
+	s.webToken, err = webapp.AppToken(g)
 	return err
 }
 
@@ -285,6 +298,7 @@ func (s *Server) newWeb(enabled bool, origin string) (*webapp.Web, error) {
 		Hosts:        s.cfg.Hosts,
 		Probe:        s.probing,
 		OnJoin:       s.joined,
+		Asks:         &s.connects,
 		OnPasskey:    func(string) { s.terminalsChanged() },
 		Open:         openPath,
 		Chat:         chatRoute,
@@ -306,6 +320,10 @@ func (s *Server) terminalsChanged() {
 // connection ends now, not when it next connects.
 func (s *Server) revoked(id string) {
 	s.forgetBotFaces(id)
+	s.forgetNodeFaces(id)
+	s.forgetPeerActsOfPeer(id)
+	s.forgetComputerNodes(id)
+	s.forgetPeerActsWhere("", s.personID(id))
 	s.enforce(accessChange{machine: store.Host, who: s.personID(id)})
 	s.enforce(accessChange{machine: store.Host, who: ident.BotLogins(s.self, id)})
 	s.notifyBotsOfOwner(id)
@@ -490,13 +508,10 @@ func (s *Server) deviceOfCaller(c caller) string {
 
 // appOf is an app (or the host) as the API lists it, with today's use.
 func (s *Server) appOf(info gate.EndpointInfo) api.App {
-	a := api.App{
-		ID: info.ID, Name: info.Name, Type: info.Type, Avatar: info.Avatar,
-		Online: info.Online > 0 || info.Host(), Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
-		UsedToday: s.usedToday(info.ID), ManagedLogins: s.appManagedLogins(info),
-	}
-	if info.Host() {
-		a.Host, a.Device = true, s.deviceOf(info.ID)
+	a := appFace(info)
+	a.UsedToday, a.ManagedLogins = s.usedToday(info.ID), s.appManagedLogins(info)
+	if a.Host {
+		a.Device = s.deviceOf(info.ID)
 	}
 	if s.appMayManageLogins(info) {
 		a.Color = s.appColor(info.ID)
@@ -508,15 +523,27 @@ func (s *Server) appOf(info gate.EndpointInfo) api.App {
 func (s *Server) loginOf(info gate.EndpointInfo) api.Login {
 	a := s.can(s.webWho(info.ID, info.Name), store.Host)
 	passkeys, sessions := s.web().Counts(info.ID)
-	l := api.Login{
-		App: s.self, ID: info.ID, Name: info.Name, Avatar: info.Avatar, Passkeys: passkeys,
-		Sessions: sessions, Online: info.Online > 0, Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
-		ApprovedAt: ms(info.ApprovedAt), UsedToday: s.usedToday(s.personID(info.ID)), Device: s.deviceOf(info.ID),
-		Admin: a.Admin, Bash: a.Bash, All: a.All, Master: s.hostMaster(s.personID(info.ID)), Guilds: a.Guilds,
-		RenewLocked: s.web().RenewLocked(info.ID),
-	}
-	l.Authenticator, _ = s.web().Authenticator(info.ID)
+	l := s.loginFace(info)
+	l.Passkeys, l.Sessions = passkeys, sessions
+	l.UsedToday, l.Device = s.usedToday(s.personID(info.ID)), s.deviceOf(info.ID)
+	l.Admin, l.Bash, l.All, l.Master, l.Guilds = a.Admin, a.Bash, a.All, s.hostMaster(s.personID(info.ID)), a.Guilds
 	return l
+}
+
+// appFace and loginFace are who an app or a login of this node is, as the gate has it: nothing of
+// it read from the store.
+func appFace(info gate.EndpointInfo) api.App {
+	return api.App{
+		ID: info.ID, Name: info.Name, Type: info.Type, Avatar: info.Avatar, Host: info.Host(),
+		Online: info.Online > 0 || info.Host(), Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
+	}
+}
+
+func (s *Server) loginFace(info gate.EndpointInfo) api.Login {
+	return api.Login{
+		App: s.self, ID: info.ID, Name: info.Name, Avatar: info.Avatar, Online: info.Online > 0, Connections: info.Online,
+		CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt), ApprovedAt: ms(info.ApprovedAt),
+	}
 }
 
 // meOf is the caller as GET /v1/internal/me has it.
@@ -550,7 +577,7 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		m.OwnName, m.OwnAvatar = m.Name, m.Avatar
 		m.Name, m.Avatar = s.bindShown(b)
 	}
-	a := s.can(c.Identity, store.Host)
+	a := s.canHost(c)
 	m.Master, m.Admin, m.Bash, m.All, m.Guilds = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, a.Guilds
 	m.Shell = !c.byAgent() && s.termsAt(c, "") == nil
 	return m

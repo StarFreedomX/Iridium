@@ -85,3 +85,20 @@ test("message delegation and unattended access send distinct scopes for each sel
     vi.unstubAllGlobals();
   }
 });
+
+test("who one is, known after the conversation is on the page, leaves the conversation's elements as they are", async () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  vi.stubGlobal("fetch", async () => Response.json({ bots: [], targets: [], grants: [] }));
+  notifyManager.setScheduler(queueMicrotask);
+  queryClient.setQueryData(["me"], null);
+  await act(async () => root.render(
+    <QueryClientProvider client={queryClient}><ChannelWork channel="room"><p>words</p></ChannelWork></QueryClientProvider>,
+  ));
+  const words = host.querySelector("p");
+  expect(words).not.toBeNull();
+  await act(async () => void queryClient.setQueryData(["me"], { id: "node/user", admin: true, bash: true }));
+  expect(host.querySelector("p")).toBe(words);
+  await act(async () => root.unmount());
+  queryClient.clear();
+});

@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -9,12 +10,14 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/update"
@@ -120,6 +123,95 @@ func TestSideStream(t *testing.T) {
 	}
 }
 
+// A missing WebView must not stop notifications. A rejected proof, however,
+// must not be retried on every reconnect.
+func TestSideRenew(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	const id = "side-test"
+	var denied atomic.Bool
+	var challenges, proofs atomic.Int32
+	var pub string
+	ready := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := "http://" + r.Host
+		switch r.URL.Path {
+		case "/_ir/api/device/challenge":
+			if r.Header.Get("Origin") != origin {
+				t.Error("wrong origin")
+			}
+			json.NewEncoder(w).Encode(map[string]string{"nonce": strconv.Itoa(int(challenges.Add(1)))})
+		case "/_ir/api/device/renew":
+			nonce := strconv.Itoa(int(proofs.Add(1)))
+			var req struct{ Device, Nonce, Signature string }
+			if json.NewDecoder(r.Body).Decode(&req) != nil || req.Device != id || req.Nonce != nonce || !verifyP1363Proof(t, pub, origin, id, nonce, req.Signature) {
+				t.Error("invalid proof")
+				w.WriteHeader(400)
+				return
+			}
+			if denied.Load() {
+				w.WriteHeader(403)
+				return
+			}
+			http.SetCookie(w, &http.Cookie{Name: "ir_session", Value: "fresh", Path: "/"})
+			json.NewEncoder(w).Encode(map[string]any{"ok": true, "until": time.Now().Add(time.Minute).UnixMilli()})
+		case "/v1/events":
+			ws, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer ws.CloseNow()
+			if _, _, err = ws.Read(r.Context()); err != nil {
+				return
+			}
+			ck, err := r.Cookie("ir_session")
+			if err != nil || ck.Value != "fresh" {
+				_ = ws.Close(4004, "invalid token")
+				return
+			}
+			if len(r.Cookies()) != 2 {
+				t.Error("cookie list lost or duplicated entries")
+			}
+			ready <- struct{}{}
+			_, _, _ = ws.Read(r.Context())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	var err error
+	pub, err = defaultDeviceKeys.New(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := defaultDeviceKeys.Save(srv.URL, id); err != nil {
+		t.Fatal(err)
+	}
+	u := &ui{pageCookies: func(string) string { return "ir_session=old; other=keep" }, upd: newSelfUpdate(update.Options{}, false, func() {}, func() {}, t.Logf)}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); u.sideRun(ctx, srv.URL) }()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		stop()
+		t.Fatal("no renewed connection")
+	}
+	stop()
+	<-done
+	if proofs.Load() != 1 || strings.Contains(u.cookies("https://other.example"), "fresh") {
+		t.Fatal("renewal escaped its origin")
+	}
+	denied.Store(true)
+	for range 2 {
+		if u.renewSideCookie(t.Context(), srv.URL) {
+			t.Fatal("accepted rejected proof")
+		}
+	}
+	if proofs.Load() != 3 {
+		t.Fatal("repeated a rejected proof")
+	}
+}
+
 // Reordering the favorites shown keeps those not shown (archived, not seen) where they were.
 func TestFavReorder(t *testing.T) {
 	have := []string{"a", "x", "b", "c"}
@@ -181,5 +273,50 @@ func TestTodoCountSkipsNonTargetChannelNeeds(t *testing.T) {
 	}
 	if got := u.todoCount(); got != 3 {
 		t.Fatalf("todoCount() = %d, want 3 (1 ask + c1 + c3, skipping c2)", got)
+	}
+}
+
+func TestPageCookieCacheAndInvalidation(t *testing.T) {
+	pageCookieCache.mu.Lock()
+	oldList, oldNow := pageCookieCache.list, pageCookieCache.now
+	pageCookieCache.mu.Unlock()
+	t.Cleanup(func() {
+		pageCookieCache.mu.Lock()
+		pageCookieCache.list, pageCookieCache.now = oldList, oldNow
+		clear(pageCookieCache.entries)
+		pageCookieCache.mu.Unlock()
+	})
+
+	now := time.Now()
+	calls := 0
+	val := "v1"
+	pageCookieCache.mu.Lock()
+	clear(pageCookieCache.entries)
+	pageCookieCache.now = func() time.Time { return now }
+	pageCookieCache.list = func(mygo.CookieFilter) ([]mygo.Cookie, error) {
+		calls++
+		return []mygo.Cookie{{Name: "ir_session", Value: val}}, nil
+	}
+	pageCookieCache.mu.Unlock()
+
+	if got := defaultPageCookies("https://ir.example/v1/events"); got != "ir_session=v1" || calls != 1 {
+		t.Fatalf("first read: got=%q calls=%d", got, calls)
+	}
+	if got := defaultPageCookies("https://ir.example/avatar/1"); got != "ir_session=v1" || calls != 1 {
+		t.Fatalf("cached read on same origin should not call mygo.Cookies.List again: got=%q calls=%d", got, calls)
+	}
+
+	// Explicit invalidation forces a fresh lookup.
+	val = "v2"
+	invalidatePageCookies("https://ir.example/anything")
+	if got := defaultPageCookies("https://ir.example"); got != "ir_session=v2" || calls != 2 {
+		t.Fatalf("after invalidation: got=%q calls=%d", got, calls)
+	}
+
+	// TTL expiry also refreshes.
+	val = "v3"
+	now = now.Add(pageCookieTTL + time.Second)
+	if got := defaultPageCookies("https://ir.example"); got != "ir_session=v3" || calls != 3 {
+		t.Fatalf("after TTL expiry: got=%q calls=%d", got, calls)
 	}
 }

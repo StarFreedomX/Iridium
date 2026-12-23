@@ -9,8 +9,10 @@ import (
 	"fmt"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"path"
@@ -24,15 +26,27 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 var webPageIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 
+// webPageHolder is who a page's address was given to.
+type webPageHolder struct {
+	page                string
+	app, login, session string
+	agent, local        bool
+}
+
 type webPageGrant struct {
-	pageID string
-	exp    time.Time
+	holder  webPageHolder
+	version int64
+	exp     time.Time
 }
 
 type webPageTokens struct {
@@ -45,13 +59,23 @@ const (
 	webPageTokenCap = 2048
 )
 
-func (t *webPageTokens) issue(pageID string) string {
-	var raw [18]byte
-	_, _ = rand.Read(raw[:])
-	tok := base64.RawURLEncoding.EncodeToString(raw[:])
+// issue gives h, just seen to be allowed the page, its address. It is the one h already has while the
+// page's version is the same, run out or not: a browser loads a frame again whenever its address
+// changes, so an address of its own to each read of the list threw away what the page held.
+func (t *webPageTokens) issue(h webPageHolder, version int64) string {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	for tok, g := range t.tokens {
+		if g.holder == h && g.version == version {
+			g.exp = now.Add(webPageTokenTTL)
+			t.tokens[tok] = g
+			return tok
+		}
+	}
+	var raw [18]byte
+	_, _ = rand.Read(raw[:])
+	tok := base64.RawURLEncoding.EncodeToString(raw[:])
 	if t.tokens == nil {
 		t.tokens = make(map[string]webPageGrant)
 	}
@@ -73,7 +97,7 @@ func (t *webPageTokens) issue(pageID string) string {
 			}
 		}
 	}
-	t.tokens[tok] = webPageGrant{pageID: pageID, exp: now.Add(webPageTokenTTL)}
+	t.tokens[tok] = webPageGrant{holder: h, version: version, exp: now.Add(webPageTokenTTL)}
 	return tok
 }
 
@@ -81,21 +105,17 @@ func (t *webPageTokens) resolve(tok string) (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	g, ok := t.tokens[tok]
-	if !ok {
+	if !ok || time.Now().After(g.exp) {
 		return "", false
 	}
-	if time.Now().After(g.exp) {
-		delete(t.tokens, tok)
-		return "", false
-	}
-	return g.pageID, true
+	return g.holder.page, true
 }
 
 func (t *webPageTokens) revokePage(pageID string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for k, g := range t.tokens {
-		if g.pageID == pageID {
+		if g.holder.page == pageID {
 			delete(t.tokens, k)
 		}
 	}
@@ -140,36 +160,170 @@ func (s *Server) channelsInGuild(guildID string) []string {
 	return out
 }
 
+var errWebPageOwner = &access.Denied{
+	What: "managing this webpage",
+	Need: access.NeedRule,
+	Rule: "its owner or the host Master",
+}
+
 func (s *Server) canManageWebPages(c caller) bool {
 	return s.may(c, store.Host, access.NeedBash) == nil
 }
 
-func (s *Server) callerWebPageAllowed(c caller, p store.WebPage) bool {
-	if s.canManageWebPages(c) {
+// callerOwnerID returns the canonical login ID recorded as the creator/owner of
+// webpages and managed services (bare local login ID where available, matching
+// apps.logins and hostMasterLogin; "<node>/<login>" for unbound Link callers).
+func (s *Server) callerOwnerID(c caller) string {
+	if id, ok := s.turnIdentity(c); ok {
+		if id.Host() {
+			if id.Login != "" && id.Login != gate.HostID {
+				return id.Login
+			}
+			return s.hostMasterLogin()
+		}
+		if id.Login != "" && id.Login != gate.HostID && !strings.HasPrefix(id.Login, ident.AgentPrefix) {
+			if id.App != "" && id.App != s.self {
+				if bound, ok := s.boundOf(ident.PersonOf(id.App, id.Login)); ok && bound.Here != "" {
+					if _, localLogin, ok := ident.Login(bound.Here); ok {
+						return localLogin
+					}
+					return bound.Here
+				}
+				return ident.PersonOf(id.App, id.Login)
+			}
+			return id.Login
+		}
+	}
+	if c.Login != "" && c.Login != gate.HostID && !strings.HasPrefix(c.Login, ident.AgentPrefix) {
+		return c.Login
+	}
+	if c.Host() {
+		return s.hostMasterLogin()
+	}
+	return ""
+}
+
+// callerIDs returns all identifiers representing caller c (bare login, qualified
+// <node>/<login>, bound local login, and agent session IDs) for allowlist and
+// ownership matching.
+func (s *Server) callerIDs(c caller) []string {
+	var ids []string
+	add := func(v string) {
+		if v == "" || v == gate.HostID {
+			return
+		}
+		if !slices.Contains(ids, v) {
+			ids = append(ids, v)
+		}
+	}
+	if owner := s.callerOwnerID(c); owner != "" {
+		add(owner)
+		if !strings.Contains(owner, "/") && s.self != "" {
+			add(s.self + "/" + owner)
+		}
+	}
+	if c.Login != "" && c.Login != gate.HostID {
+		add(c.Login)
+		if c.App != "" {
+			add(c.App + "/" + c.Login)
+		}
+		if s.self != "" {
+			add(s.self + "/" + c.Login)
+		}
+	}
+	if id, ok := s.turnIdentity(c); ok && id.Login != "" && id.Login != gate.HostID {
+		add(id.Login)
+		if id.App != "" {
+			add(id.App + "/" + id.Login)
+			if bound, ok := s.boundOf(ident.PersonOf(id.App, id.Login)); ok && bound.Here != "" {
+				add(bound.Here)
+				if _, localLogin, ok := ident.Login(bound.Here); ok {
+					add(localLogin)
+				}
+			}
+		}
+	}
+	if c.session != "" {
+		add(c.session)
+		add("agent:" + c.session)
+		if s.self != "" {
+			add(s.self + "/agent:" + c.session)
+		}
+	}
+	return ids
+}
+
+func (s *Server) callerMatchesOwner(c caller, owner string) bool {
+	if owner == "" {
+		return false
+	}
+	for _, id := range s.callerIDs(c) {
+		if strings.EqualFold(id, owner) {
+			return true
+		}
+	}
+	return false
+}
+
+// isMasterOrHost reports whether c is the local host CLI, the host Master, an agent
+// acting in Master's turn, or a bound Link login mapped to the host Master.
+func (s *Server) isMasterOrHost(c caller) bool {
+	if s.isMasterCaller(c) {
 		return true
 	}
+	owner := s.callerOwnerID(c)
+	if owner == "" {
+		return false
+	}
+	who := owner
+	if !strings.Contains(who, "/") {
+		who = s.personID(who)
+	}
+	return s.hostMaster(who)
+}
+
+func (s *Server) ownerDisplayName(owner string) string {
+	if owner == "" {
+		return ""
+	}
+	who := owner
+	if !strings.Contains(who, "/") {
+		who = s.personID(who)
+	}
+	return cmp.Or(s.loginName(who), owner)
+}
+
+// canManageWebPage reports whether c may edit, overwrite, or delete webpage p.
+// Master and the local host CLI can manage all webpages; ordinary Members can
+// manage pages they created (and legacy ownerless non-selected pages), preventing
+// non-whitelisted Members from self-granting access via PATCH or deleting Master's pages.
+func (s *Server) canManageWebPage(c caller, p store.WebPage) bool {
+	if !s.canManageWebPages(c) {
+		return false
+	}
+	if s.isMasterOrHost(c) {
+		return true
+	}
+	if p.CreatedBy != "" {
+		return s.callerMatchesOwner(c, p.CreatedBy)
+	}
+	return p.Access != "selected"
+}
+
+func (s *Server) callerWebPageAllowed(c caller, p store.WebPage) bool {
 	switch p.Access {
 	case "", "all":
 		return true
 	case "members":
-		return s.nonGuest(c) || c.byAgent()
+		return s.nonGuest(c) || c.byAgent() || s.canManageWebPages(c)
 	case "selected":
+		if c.Host() && !c.byAgent() {
+			return true
+		}
 		if len(p.AllowUsers) == 0 {
 			return false
 		}
-		ids := []string{}
-		if c.Login != "" {
-			ids = append(ids, c.Login)
-			if s.self != "" {
-				ids = append(ids, s.self+"/"+c.Login)
-			}
-		}
-		if c.session != "" {
-			ids = append(ids, c.session, "agent:"+c.session)
-			if s.self != "" {
-				ids = append(ids, s.self+"/agent:"+c.session)
-			}
-		}
+		ids := s.callerIDs(c)
 		for _, allow := range p.AllowUsers {
 			for _, id := range ids {
 				if id != "" && strings.EqualFold(allow, id) {
@@ -198,9 +352,25 @@ func (s *Server) resolveWebPagePort(ctx context.Context, p store.WebPage) (port 
 	return port, procState
 }
 
+// webPageVersion tells one state of a static page's entry file from the next (its time of change): a
+// page edited in place gets a new address, and so is loaded again. 0 for a service.
+func webPageVersion(p store.WebPage) int64 {
+	if p.Kind != "static" {
+		return 0
+	}
+	st, err := os.Stat(p.Path)
+	if err == nil && st.IsDir() {
+		st, err = os.Stat(filepath.Join(p.Path, cmp.Or(p.Entry, "index.html")))
+	}
+	if err != nil {
+		return 0
+	}
+	return st.ModTime().UnixNano()
+}
+
 func (s *Server) toAPIWebPage(ctx context.Context, c caller, p store.WebPage, issueToken bool) api.WebPage {
 	allowed := s.callerWebPageAllowed(c, p)
-	canManage := s.canManageWebPages(c)
+	canManage := s.canManageWebPage(c, p)
 	port, procState := s.resolveWebPagePort(ctx, p)
 	out := api.WebPage{
 		ID:         p.ID,
@@ -224,7 +394,7 @@ func (s *Server) toAPIWebPage(ctx context.Context, c caller, p store.WebPage, is
 		out.Path = p.Path
 	}
 	if allowed && issueToken {
-		tok := s.wpTokens.issue(p.ID)
+		tok := s.wpTokens.issue(webPageHolder{page: p.ID, app: c.App, login: c.Login, session: c.session, agent: c.agent, local: c.Local}, webPageVersion(p))
 		out.ServeURL = "/w/" + tok + "/"
 	}
 	return out
@@ -319,7 +489,7 @@ func (s *Server) webpagesList(w http.ResponseWriter, r *http.Request) {
 	case guild != "":
 		gid, err := strconv.ParseInt(guild, 10, 64)
 		if err != nil || gid <= 0 {
-			fail(w, http.StatusBadRequest, "invalid guild id")
+			refuse(w, fault.BadRequest, "invalid guild id")
 			return
 		}
 		if !s.canManageWebPages(c) && !s.seesGuild(c, gid) {
@@ -348,7 +518,7 @@ func (s *Server) webpagesList(w http.ResponseWriter, r *http.Request) {
 		}
 	default:
 		if !s.canManageWebPages(c) {
-			fail(w, http.StatusBadRequest, "channel or guild query parameter required")
+			refuse(w, fault.BadRequest, "channel or guild query parameter required")
 			return
 		}
 		var err error
@@ -392,13 +562,9 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
-	rec, code, msg, err := s.upsertWebPage(r.Context(), c, req)
+	rec, err := s.upsertWebPage(r.Context(), c, req)
 	if err != nil {
 		s.error(w, r, err)
-		return
-	}
-	if code != 0 {
-		fail(w, code, msg)
 		return
 	}
 	reply(w, http.StatusOK, s.toAPIWebPage(r.Context(), c, rec, true))
@@ -406,18 +572,18 @@ func (s *Server) webpagesUpsert(w http.ResponseWriter, r *http.Request) {
 
 // upsertWebPage is the single source of truth for validating and persisting a webpage
 // (shared by POST /v1/internal/webpages and POST /v1/internal/procs mount).
-func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUpsert) (store.WebPage, int, string, error) {
+func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUpsert) (store.WebPage, error) {
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
 		id = generateWebPageID()
 	} else if !webPageIDRe.MatchString(id) {
-		return store.WebPage{}, http.StatusBadRequest, "invalid webpage id (want [a-z0-9][a-z0-9_-]{0,47})", nil
+		return store.WebPage{}, fault.New(fault.BadRequest, "invalid webpage id (want [a-z0-9][a-z0-9_-]{0,47})")
 	}
 
 	var scope, target string
 	if g := strings.TrimSpace(req.Guild); g != "" {
 		if gid, err := strconv.ParseInt(g, 10, 64); err != nil || gid <= 0 {
-			return store.WebPage{}, http.StatusBadRequest, "invalid guild id", nil
+			return store.WebPage{}, fault.New(fault.BadRequest, "invalid guild id")
 		}
 		scope = "guild"
 		target = g
@@ -427,7 +593,7 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 			ch = cmp.Or(s.firstChannelOfSession(c.session), c.session)
 		}
 		if ch == "" {
-			return store.WebPage{}, http.StatusBadRequest, "channel or guild is required", nil
+			return store.WebPage{}, fault.New(fault.BadRequest, "channel or guild is required")
 		}
 		scope = "channel"
 		target = ch
@@ -435,7 +601,7 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		return store.WebPage{}, http.StatusBadRequest, "title is required", nil
+		return store.WebPage{}, fault.New(fault.BadRequest, "title is required")
 	}
 
 	kind := strings.TrimSpace(strings.ToLower(req.Kind))
@@ -453,66 +619,83 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 	case "static":
 		rawPath := strings.TrimSpace(req.Path)
 		if rawPath == "" {
-			return store.WebPage{}, http.StatusBadRequest, "path is required for static webpage", nil
+			return store.WebPage{}, fault.New(fault.BadRequest, "path is required for static webpage")
 		}
 		hp, err := s.hostPath(c, rawPath)
 		if err != nil {
-			return store.WebPage{}, http.StatusBadRequest, err.Error(), nil
+			return store.WebPage{}, fault.As(cmp.Or(fault.Of(err), fault.BadRequest), err)
 		}
-		st, err := os.Stat(hp)
+		checked, err := s.files.CheckPath(hp)
 		if err != nil {
-			return store.WebPage{}, http.StatusUnprocessableEntity, fmt.Sprintf("static path not found: %v", err), nil
+			return store.WebPage{}, err
 		}
-		resolvedPath = hp
+		st, err := os.Stat(checked)
+		if err != nil {
+			return store.WebPage{}, fault.New(fault.NoSuchPath, fmt.Sprintf("static path not found: %v", err))
+		}
+		resolvedPath = checked
 		entry = strings.TrimSpace(req.Entry)
 		if st.IsDir() {
 			if entry == "" {
 				entry = "index.html"
 			}
 			if strings.Contains(entry, "..") || strings.ContainsAny(entry, `/\`) {
-				return store.WebPage{}, http.StatusBadRequest, "entry must be a plain file name", nil
+				return store.WebPage{}, fault.New(fault.BadRequest, "entry must be a plain file name")
+			}
+			idxCand := filepath.Join(checked, entry)
+			if _, err := s.files.CheckPath(idxCand); err != nil {
+				return store.WebPage{}, err
 			}
 		} else {
-			ext := strings.ToLower(filepath.Ext(hp))
+			ext := strings.ToLower(filepath.Ext(checked))
 			if ext != ".html" && ext != ".htm" {
-				return store.WebPage{}, http.StatusBadRequest, "static file must be .html or .htm (or a directory)", nil
+				return store.WebPage{}, fault.New(fault.BadRequest, "static file must be .html or .htm (or a directory)")
 			}
-			entry = filepath.Base(hp)
+			entry = filepath.Base(checked)
 		}
 	case "service":
 		procID = strings.TrimSpace(req.ProcID)
 		port = req.Port
 		if procID != "" {
 			if s.Procs == nil {
-				return store.WebPage{}, http.StatusServiceUnavailable, "managed process host unavailable", nil
+				return store.WebPage{}, fault.New(fault.NoProcHost, "managed process host unavailable")
 			}
 			e, err := s.Procs.Get(ctx, procID, false)
 			if err != nil {
-				return store.WebPage{}, http.StatusNotFound, "prochost service not found: " + procID, nil
+				return store.WebPage{}, fault.New(fault.NoSuchProc, "prochost service not found: "+procID)
+			}
+			if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
+				return store.WebPage{}, errProcOwner
 			}
 			if port == 0 {
 				port = e.Port
 			}
 		}
 		if port < 1 || port > 65535 {
-			return store.WebPage{}, http.StatusBadRequest, "service webpage requires port 1..65535 (or a prochost service with port set)", nil
+			return store.WebPage{}, fault.New(fault.BadRequest, "service webpage requires port 1..65535 (or a prochost service with port set)")
+		}
+		if s.isOwnHTTPPort(nil, port) {
+			return store.WebPage{}, fault.New(fault.OwnPort, "cannot proxy to Iridium's own HTTP listen port")
 		}
 	default:
-		return store.WebPage{}, http.StatusBadRequest, "kind must be static or service", nil
+		return store.WebPage{}, fault.New(fault.BadRequest, "kind must be static or service")
 	}
 
 	acc, err := validateWebPageAccess(req.Access)
 	if err != nil {
-		return store.WebPage{}, http.StatusBadRequest, err.Error(), nil
+		return store.WebPage{}, fault.As(cmp.Or(fault.Of(err), fault.BadRequest), err)
 	}
 
 	now := time.Now().UnixMilli()
 	prev, hadPrev, err := s.st.WebPage(id)
 	if err != nil {
-		return store.WebPage{}, 0, "", err
+		return store.WebPage{}, err
+	}
+	if hadPrev && !s.canManageWebPage(c, prev) {
+		return store.WebPage{}, errWebPageOwner
 	}
 	createdAt := now
-	createdBy := cmp.Or(c.Login, c.session)
+	createdBy := cmp.Or(s.callerOwnerID(c), c.session)
 	if hadPrev {
 		createdAt = prev.CreatedAt
 		createdBy = prev.CreatedBy
@@ -535,14 +718,14 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 		UpdatedAt:  now,
 	}
 	if err := s.st.UpsertWebPage(rec); err != nil {
-		return store.WebPage{}, 0, "", err
+		return store.WebPage{}, err
 	}
 	s.wpTokens.revokePage(id)
 	if hadPrev && (prev.Scope != rec.Scope || prev.Target != rec.Target) {
 		s.notifyWebPages(prev.Scope, prev.Target)
 	}
 	s.notifyWebPages(rec.Scope, rec.Target)
-	return rec, 0, "", nil
+	return rec, nil
 }
 
 func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
@@ -553,7 +736,11 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		fail(w, http.StatusNotFound, "webpage not found")
+		refuse(w, fault.NoSuchWebpage, "webpage not found")
+		return
+	}
+	if !s.canManageWebPage(callerOf(r), rec) {
+		s.forbid(w, r, errWebPageOwner)
 		return
 	}
 	var req api.WebPagePatch
@@ -561,56 +748,78 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	was := rec
 
 	if req.Title != nil {
 		t := strings.TrimSpace(*req.Title)
 		if t == "" {
-			fail(w, http.StatusBadRequest, "title cannot be empty")
+			refuse(w, fault.BadRequest, "title cannot be empty")
 			return
 		}
 		rec.Title = t
 	}
 	if req.Path != nil {
 		if rec.Kind != "static" {
-			fail(w, http.StatusBadRequest, "path applies only to static webpages")
+			refuse(w, fault.BadRequest, "path applies only to static webpages")
 			return
 		}
 		hp, err := s.hostPath(c, strings.TrimSpace(*req.Path))
 		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
+			refuse(w, fault.BadRequest, err.Error())
 			return
 		}
-		if _, err := os.Stat(hp); err != nil {
-			fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("static path not found: %v", err))
+		checked, err := s.files.CheckPath(hp)
+		if err != nil {
+			s.error(w, r, err)
 			return
 		}
-		rec.Path = hp
+		if _, err := os.Stat(checked); err != nil {
+			refuse(w, fault.NoSuchPath, fmt.Sprintf("static path not found: %v", err))
+			return
+		}
+		rec.Path = checked
 	}
 	if req.Entry != nil {
 		e := strings.TrimSpace(*req.Entry)
 		if strings.Contains(e, "..") || strings.ContainsAny(e, `/\`) {
-			fail(w, http.StatusBadRequest, "entry must be a plain file name")
+			refuse(w, fault.BadRequest, "entry must be a plain file name")
 			return
 		}
 		rec.Entry = e
 	}
+	if rec.Kind == "static" && rec.Path != "" {
+		if st, err := os.Stat(rec.Path); err == nil && st.IsDir() {
+			if _, err := s.files.CheckPath(filepath.Join(rec.Path, cmp.Or(rec.Entry, "index.html"))); err != nil {
+				s.error(w, r, err)
+				return
+			}
+		}
+	}
 	if req.ProcID != nil {
 		if rec.Kind != "service" {
-			fail(w, http.StatusBadRequest, "proc_id applies only to service webpages")
+			refuse(w, fault.BadRequest, "proc_id applies only to service webpages")
 			return
 		}
 		pid := strings.TrimSpace(*req.ProcID)
 		if pid != "" {
 			if s.Procs == nil {
-				fail(w, http.StatusServiceUnavailable, "managed process host unavailable")
+				refuse(w, fault.NoProcHost, "managed process host unavailable")
 				return
 			}
 			e, err := s.Procs.Get(r.Context(), pid, false)
 			if err != nil {
-				fail(w, http.StatusNotFound, "prochost service not found: "+pid)
+				refuse(w, fault.NoSuchProc, "prochost service not found: "+pid)
+				return
+			}
+			if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
+				s.forbid(w, r, errProcOwner)
 				return
 			}
 			if e.Port > 0 && req.Port == nil {
+				if s.isOwnHTTPPort(r, e.Port) {
+					refuse(w, fault.OwnPort, "cannot proxy to Iridium's own HTTP listen port")
+					return
+				}
 				rec.Port = e.Port
 			}
 		}
@@ -618,11 +827,15 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Port != nil {
 		if rec.Kind != "service" {
-			fail(w, http.StatusBadRequest, "port applies only to service webpages")
+			refuse(w, fault.BadRequest, "port applies only to service webpages")
 			return
 		}
 		if *req.Port < 1 || *req.Port > 65535 {
-			fail(w, http.StatusBadRequest, "port must be 1..65535")
+			refuse(w, fault.BadRequest, "port must be 1..65535")
+			return
+		}
+		if s.isOwnHTTPPort(r, *req.Port) {
+			refuse(w, fault.OwnPort, "cannot proxy to Iridium's own HTTP listen port")
 			return
 		}
 		rec.Port = *req.Port
@@ -630,7 +843,7 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 	if req.Access != nil {
 		acc, err := validateWebPageAccess(*req.Access)
 		if err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
+			refuse(w, fault.BadRequest, err.Error())
 			return
 		}
 		rec.Access = acc
@@ -638,13 +851,18 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 	if req.AllowUsers != nil {
 		rec.AllowUsers = *req.AllowUsers
 	}
+	// The addresses given out end with what they were given for: another name alone ends none.
+	served := rec.Path != was.Path || rec.Entry != was.Entry || rec.ProcID != was.ProcID || rec.Port != was.Port ||
+		rec.Access != was.Access || !slices.Equal(rec.AllowUsers, was.AllowUsers)
 	rec.UpdatedAt = time.Now().UnixMilli()
 
 	if err := s.st.UpsertWebPage(rec); err != nil {
 		s.error(w, r, err)
 		return
 	}
-	s.wpTokens.revokePage(id)
+	if served {
+		s.wpTokens.revokePage(id)
+	}
 	s.notifyWebPages(rec.Scope, rec.Target)
 	reply(w, http.StatusOK, s.toAPIWebPage(r.Context(), c, rec, true))
 }
@@ -657,7 +875,11 @@ func (s *Server) webpagesDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !ok {
-		fail(w, http.StatusNotFound, "webpage not found")
+		refuse(w, fault.NoSuchWebpage, "webpage not found")
+		return
+	}
+	if !s.canManageWebPage(callerOf(r), rec) {
+		s.forbid(w, r, errWebPageOwner)
 		return
 	}
 	if _, err := s.st.DeleteWebPage(id); err != nil {
@@ -672,6 +894,10 @@ func (s *Server) webpagesDelete(w http.ResponseWriter, r *http.Request) {
 // serveWebPageProxy serves /w/{tok}/... for sandboxed interactive web pages (static file/dir or
 // reverse-proxied local service) without exposing Iridium's cookies or /v1/internal APIs.
 func (s *Server) serveWebPageProxy(w http.ResponseWriter, r *http.Request) {
+	if _, ok := validWebPageHost(r.Host); !ok {
+		http.Error(w, "invalid host header", http.StatusBadRequest)
+		return
+	}
 	rest := strings.TrimPrefix(r.URL.Path, "/w/")
 	tok, sub, hasSlash := strings.Cut(rest, "/")
 	if tok == "" {
@@ -697,41 +923,159 @@ func (s *Server) serveWebPageProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	prefixURL := webPageOriginPrefix(r, tok)
-	applyWebPageSandboxHeaders(w.Header(), prefixURL, rec.Kind == "service")
+	prefixURL, hostOrigin := webPageOriginPrefix(r, tok)
+	applyWebPageSandboxHeaders(w.Header(), prefixURL, hostOrigin, rec.Kind == "service")
 
 	switch rec.Kind {
 	case "static":
 		s.serveWebPageStatic(w, r, rec, tok, sub)
 	case "service":
-		s.serveWebPageService(w, r, rec, tok, sub, prefixURL)
+		s.serveWebPageService(w, r, rec, tok, sub, prefixURL, hostOrigin)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
-func webPageOriginPrefix(r *http.Request, tok string) string {
+func (s *Server) isOwnHTTPPort(r *http.Request, port int) bool {
+	if s == nil || port < 1 || port > 65535 {
+		return false
+	}
+	checkAddr := func(addr string) bool {
+		if addr == "" {
+			return false
+		}
+		_, ps, err := net.SplitHostPort(addr)
+		if err != nil {
+			return false
+		}
+		p, err := strconv.Atoi(ps)
+		return err == nil && p == port
+	}
+	if checkAddr(s.listenConfig().Listen) {
+		return true
+	}
+	if f := s.front.Load(); f != nil {
+		if a := f.Addr(); a != nil && checkAddr(a.String()) {
+			return true
+		}
+	}
+	if r != nil {
+		if la, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && la != nil && checkAddr(la.String()) {
+			return true
+		}
+	}
+	return false
+}
+
+// validWebPageHost validates r.Host as a strict HTTP authority (DNS name, IPv4, or bracketed IPv6
+// with optional numeric port 1..65535), rejecting semicolons, whitespace, control characters, and
+// any CSP token injection syntax. An empty Host returns ("", true).
+func validWebPageHost(raw string) (string, bool) {
+	if raw == "" {
+		return "", true
+	}
+	if len(raw) > 255 {
+		return "", false
+	}
+	for i := 0; i < len(raw); i++ {
+		ch := raw[i]
+		if ch <= 0x20 || ch >= 0x7f {
+			return "", false
+		}
+		switch ch {
+		case ';', ',', '\'', '"', '/', '\\', '?', '#', '@', '%', '*':
+			return "", false
+		}
+	}
+	validPort := func(ps string) bool {
+		if ps == "" || len(ps) > 5 {
+			return false
+		}
+		for i := 0; i < len(ps); i++ {
+			if ps[i] < '0' || ps[i] > '9' {
+				return false
+			}
+		}
+		n, err := strconv.Atoi(ps)
+		return err == nil && n >= 1 && n <= 65535
+	}
+	var hostPart string
+	if strings.HasPrefix(raw, "[") {
+		if strings.HasSuffix(raw, "]") {
+			hostPart = raw[1 : len(raw)-1]
+		} else {
+			h, ps, err := net.SplitHostPort(raw)
+			if err != nil || !validPort(ps) || raw != "["+h+"]:"+ps {
+				return "", false
+			}
+			hostPart = h
+		}
+		addr, err := netip.ParseAddr(hostPart)
+		if err != nil || !addr.Is6() || addr.Zone() != "" {
+			return "", false
+		}
+		return raw, true
+	}
+	hostPart = raw
+	if strings.Contains(raw, ":") {
+		h, ps, err := net.SplitHostPort(raw)
+		if err != nil || !validPort(ps) || raw != h+":"+ps {
+			return "", false
+		}
+		hostPart = h
+	}
+	if hostPart == "" {
+		return "", false
+	}
+	if addr, err := netip.ParseAddr(hostPart); err == nil {
+		return raw, addr.Is4()
+	}
+	trimmed := strings.TrimSuffix(hostPart, ".")
+	if trimmed == "" {
+		return "", false
+	}
+	for label := range strings.SplitSeq(trimmed, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", false
+		}
+		for i := 0; i < len(label); i++ {
+			ch := label[i]
+			if !((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-') {
+				return "", false
+			}
+		}
+	}
+	return raw, true
+}
+
+func webPageOriginPrefix(r *http.Request, tok string) (prefixURL, hostOrigin string) {
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		scheme = "https"
 	}
-	host := r.Host
-	if host == "" {
-		return "/w/" + tok + "/"
+	host, ok := validWebPageHost(r.Host)
+	if !ok || host == "" {
+		return "'self'", ""
 	}
-	return scheme + "://" + host + "/w/" + tok + "/"
+	hostOrigin = scheme + "://" + host
+	return hostOrigin + "/w/" + tok + "/", hostOrigin
 }
 
-func applyWebPageSandboxHeaders(h http.Header, prefixURL string, allowWS bool) {
+func applyWebPageSandboxHeaders(h http.Header, prefixURL, hostOrigin string, allowWS bool) {
+	if prefixURL == "" {
+		prefixURL = "'self'"
+	}
 	connectSrc := prefixURL + " data: blob:"
 	if allowWS {
-		wsPrefix := prefixURL
-		if strings.HasPrefix(wsPrefix, "https://") {
-			wsPrefix = "wss://" + strings.TrimPrefix(wsPrefix, "https://")
-		} else if strings.HasPrefix(wsPrefix, "http://") {
-			wsPrefix = "ws://" + strings.TrimPrefix(wsPrefix, "http://")
+		if strings.HasPrefix(prefixURL, "https://") {
+			connectSrc += " wss://" + strings.TrimPrefix(prefixURL, "https://")
+		} else if strings.HasPrefix(prefixURL, "http://") {
+			connectSrc += " ws://" + strings.TrimPrefix(prefixURL, "http://")
 		}
-		connectSrc += " " + wsPrefix
+	}
+	frameAncestors := "'self'"
+	if hostOrigin != "" {
+		frameAncestors += " " + hostOrigin
 	}
 	const viz = "https://persistent.oaistatic.com/plugins/visualize/"
 	csp := fmt.Sprintf(
@@ -743,8 +1087,8 @@ func applyWebPageSandboxHeaders(h http.Header, prefixURL string, allowWS bool) {
 			"font-src data: %s; "+
 			"media-src data: blob: %s; "+
 			"connect-src %s; "+
-			"frame-ancestors 'self'",
-		prefixURL, viz, prefixURL, viz, prefixURL, prefixURL, prefixURL, connectSrc,
+			"frame-ancestors %s",
+		prefixURL, viz, prefixURL, viz, prefixURL, prefixURL, prefixURL, connectSrc, frameAncestors,
 	)
 	h.Set("Content-Security-Policy", csp)
 	h.Set("Referrer-Policy", "no-referrer")
@@ -757,9 +1101,17 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if _, err := s.files.CheckPath(rec.Path); err != nil {
+		http.Error(w, "forbidden path", http.StatusForbidden)
+		return
+	}
 	rootReal, err := filepath.EvalSymlinks(rec.Path)
 	if err != nil {
 		http.NotFound(w, r)
+		return
+	}
+	if _, err := s.files.CheckPath(rootReal); err != nil {
+		http.Error(w, "forbidden path", http.StatusForbidden)
 		return
 	}
 	st, err := os.Stat(rootReal)
@@ -793,7 +1145,7 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 			http.NotFound(w, r)
 			return
 		}
-		if candReal != rootReal && !strings.HasPrefix(candReal, rootReal+string(filepath.Separator)) {
+		if candReal != rootReal && !pathsafe.Within(candReal, rootReal) {
 			http.Error(w, "forbidden path", http.StatusForbidden)
 			return
 		}
@@ -804,14 +1156,28 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 		}
 		if cst.IsDir() {
 			idx := filepath.Join(candReal, cmp.Or(rec.Entry, "index.html"))
-			if _, err := os.Stat(idx); err != nil {
+			idxReal, err := filepath.EvalSymlinks(idx)
+			if err != nil {
 				http.NotFound(w, r)
 				return
 			}
-			targetFile = idx
+			if idxReal != rootReal && !pathsafe.Within(idxReal, rootReal) {
+				http.Error(w, "forbidden path", http.StatusForbidden)
+				return
+			}
+			ist, err := os.Stat(idxReal)
+			if err != nil || ist.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+			targetFile = idxReal
 		} else {
 			targetFile = candReal
 		}
+	}
+	if _, err := s.files.CheckPath(targetFile); err != nil {
+		http.Error(w, "forbidden path", http.StatusForbidden)
+		return
 	}
 
 	ext := strings.ToLower(filepath.Ext(targetFile))
@@ -845,10 +1211,14 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 	http.ServeFile(w, r, targetFile)
 }
 
-func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec store.WebPage, tok, sub, prefixURL string) {
+func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec store.WebPage, tok, sub, prefixURL, hostOrigin string) {
 	port, _ := s.resolveWebPagePort(r.Context(), rec)
 	if port < 1 || port > 65535 {
 		http.Error(w, "service has no active port", http.StatusBadGateway)
+		return
+	}
+	if s.isOwnHTTPPort(r, port) {
+		http.Error(w, "cannot proxy to Iridium's own HTTP listen port", http.StatusForbidden)
 		return
 	}
 	upstream, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
@@ -871,7 +1241,7 @@ func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			resp.Header.Del("Set-Cookie")
-			applyWebPageSandboxHeaders(resp.Header, prefixURL, true)
+			applyWebPageSandboxHeaders(resp.Header, prefixURL, hostOrigin, true)
 			ct := strings.ToLower(resp.Header.Get("Content-Type"))
 			if strings.Contains(ct, "text/html") && resp.Header.Get("Content-Encoding") == "" {
 				body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -887,10 +1257,10 @@ func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec
 			return nil
 		},
 		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, err error) {
-			applyWebPageSandboxHeaders(rw.Header(), prefixURL, true)
+			applyWebPageSandboxHeaders(rw.Header(), prefixURL, hostOrigin, true)
 			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 			rw.WriteHeader(http.StatusBadGateway)
-			_, _ = fmt.Fprintf(rw, `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#666;background:transparent"><div style="text-align:center;padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">服务未响应 (127.0.0.1:%d)</div><div style="font-size:12px;opacity:.8">%s</div></div></body>`, port, err.Error())
+			_, _ = fmt.Fprintf(rw, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5"><body style="margin:0;height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#666;background:transparent"><div style="text-align:center;padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">服务未响应 (127.0.0.1:%d)</div><div style="font-size:12px;opacity:.8">%s</div></div></body>`, port, err.Error())
 		},
 	}
 	proxy.ServeHTTP(w, r)

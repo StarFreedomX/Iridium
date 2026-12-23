@@ -22,6 +22,30 @@ type Settings struct {
 	LinkOrder []string `json:"linkOrder"`
 	// LinkDirect: optional LAN/loopback direct-connection settings and current network snapshot.
 	LinkDirect LinkDirectSettings `json:"linkDirect"`
+	// Reserve: what of this machine all agents and services together leave free; none where they
+	// cannot be limited (no systemd user manager, macOS, Windows).
+	Reserve *ReserveSettings `json:"reserve,omitempty"`
+}
+
+// ReserveSettings is the reserve in force, what it is of itself, and what may be set.
+type ReserveSettings struct {
+	Memory ReserveAmount `json:"memory"` // MB; total 0: cannot be limited here
+	CPU    ReserveAmount `json:"cpu"`    // cores; total 0: cannot be limited here
+}
+
+type ReserveAmount struct {
+	Now   int `json:"now"`   // in force
+	Auto  int `json:"auto"`  // of the machine's size, where none is set
+	Max   int `json:"max"`   // the most that may be set
+	Total int `json:"total"` // the machine's
+	// Set: one is set, now is not auto's by itself.
+	Set bool `json:"set"`
+}
+
+// ReservePatch sets one (0: nothing kept), or with -1 has it of the machine's size again.
+type ReservePatch struct {
+	MemoryMB *int `json:"memoryMB,omitempty"`
+	CPUCores *int `json:"cpuCores,omitempty"`
 }
 
 // DirectNet identifies a network by default gateway MAC (lowercase aa:bb:cc:dd:ee:ff)
@@ -65,4 +89,5 @@ type SettingsPatch struct {
 	Beta       *bool             `json:"beta,omitempty"`
 	LinkOrder  *[]string         `json:"linkOrder,omitempty"`
 	LinkDirect *LinkDirectPatch  `json:"linkDirect,omitempty"`
+	Reserve    *ReservePatch     `json:"reserve,omitempty"`
 }

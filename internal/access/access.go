@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
 // Need is the right a refusal lacks (docs/access.md "拒绝"; kumo, 2026-12-15).
@@ -24,7 +25,8 @@ const (
 	NeedGroups             // the channel's folder group given (User[Guild] of it)
 	NeedUser               // User: every folder group
 	NeedAdmin              // Admin
-	NeedBash               // Admin[Bash]
+	NeedBash               // Member
+	NeedICU                // Computer Use: of a computer, its roster's own; of the host, NeedBash
 	NeedShared             // the channel's folder group shared with the caller's Link
 	NeedOwner              // the computer's owner
 )
@@ -39,9 +41,16 @@ type Denied struct {
 	Need Need   // the right it lacks
 	Rule string // the rule, where Need alone does not tell it
 
-	Lacks string // Need in words, at this Iridium: "Admin[Bash] on otae"
+	Lacks string // Need in words, at this Iridium: "Member on otae"
 	As    string // whom the caller acts as here: "kumo of Kumo-2 through its Link, with User"
 	Grant string // who can grant it, and where
+
+	// Asks: the computer (its ID) whose owner is asked to let this through as it is told; AsksFor
+	// the person it is for ("<node>/<login>").
+	Asks, AsksFor string
+
+	// Kind: its cause in the register, where it is not no_permission alone.
+	Kind *fault.Kind
 
 	// Said: a refusal as another Iridium told it, whole (its own As and Grant in it).
 	Said string
@@ -74,6 +83,9 @@ func (d *Denied) Error() string {
 	}
 	return b.String()
 }
+
+// Fault is why, as the register has it: Kind, else no_permission.
+func (d *Denied) Fault() *fault.Kind { return cmp.Or(d.Kind, fault.NoPermission) }
 
 // Told reports whether d is told for a caller already (For), or another Iridium's (Said).
 func (d *Denied) Told() bool { return d.Said != "" || d.As != "" }
@@ -133,7 +145,7 @@ type Grant = api.MachineGrant
 // Higher is one person's grant of the two a machine gives it: each right either gives, the
 // groups of both.
 func Higher(a, b Grant) Grant {
-	out := Grant{Admin: a.Admin || b.Admin, Bash: a.Bash || b.Bash, All: a.All || b.All, ShareLink: a.ShareLink || b.ShareLink}
+	out := Grant{Admin: a.Admin || b.Admin, Bash: a.Bash || b.Bash, ICU: a.ICU || b.ICU, All: a.All || b.All, ShareLink: a.ShareLink || b.ShareLink}
 	switch {
 	case slices.Contains(a.Harness, api.AllHarness) || slices.Contains(b.Harness, api.AllHarness):
 		out.Harness = []string{api.AllHarness}
@@ -157,7 +169,7 @@ func Higher(a, b Grant) Grant {
 	return out
 }
 
-// FromHost is a host grant as a Link roster has it: the Master's is Admin[Bash], the others keep
+// FromHost is a host grant as a Link roster has it: the Master's is Member, the others keep
 // their Admin/Bash/ShareLink role without leaking local folder groups or Harness onto the Link.
 // Which folder groups and Harnesses cross a Link is configured exclusively on the Link's own
 // member rows (link:<id>).

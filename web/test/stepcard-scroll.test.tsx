@@ -4,7 +4,7 @@ import { act, useRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { knowMe, queryClient } from "../src/api/client";
-import { Stick } from "../src/chat/stick";
+import { Scroll } from "../src/chat/scroll/scroll";
 import { resetSpans } from "../src/chat/spans";
 import { overRow, WorkLine } from "../src/chat/work";
 import { PHONE } from "../src/ui";
@@ -82,9 +82,9 @@ test("opening a portrait step card chooses the roomier side without moving the c
     const scroller = useRef<HTMLDivElement>(null);
     return (
       <div className="relative h-[844px] w-[390px]">
-        <Stick scroller={scroller} tail={1} older={async () => false} draw={() => {}} place={{ top: null }} onFollow={(atEnd) => follows.push(atEnd)} bottom={76} style={{ paddingTop: 52, paddingBottom: 96 }}>
+        <Scroll scroller={scroller} tail={1} older={async () => false} draw={() => {}} place={{ top: null }} onFollow={(atEnd) => follows.push(atEnd)} bottom={76} top={52}>
           <WorkLine channel="c-phone" n={1} session="s-phone" work={{ steps: 2, running: false, from: 10, to: 20, ms: 400 }} may />
-        </Stick>
+        </Scroll>
       </div>
     );
   }

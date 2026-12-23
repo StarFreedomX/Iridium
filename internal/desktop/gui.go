@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"maps"
@@ -21,13 +22,16 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/kumoSleeping/iridium/internal/phone"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/macapp"
 	"github.com/kumoSleeping/iridium/internal/procmon"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/version"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 //go:embed assets
@@ -45,8 +49,7 @@ type ui struct {
 	cookieWatch sync.Once  // the window's cookie looked at again while the app runs (recookie)
 
 	upd         *selfUpdate                 // the app's own update (selfupdate.go)
-	approving   approvalQueue               // native corner approvals (approve.go)
-	mentions    mentionHistory              // native mention notification watermarks (mentions.go)
+	notices     noticeBoard                 // the system's notifications (notices.go)
 	side        sideState                   // cross-server inbox/favorites state (side.go)
 	todo        trayTodoState               // tray todo badge count and icon state (traytodo.go)
 	pageCookies func(address string) string // nil: defaultPageCookies (mygo.Cookies.List)
@@ -62,6 +65,9 @@ type ui struct {
 	names     map[*mygo.Page]string // each page's name (picker, ask, w1…): mygo's have none
 	lamps     map[string]railLamps  // what each Iridium's page last said for the rail (rail.go)
 	nameNote  map[string]string     // why this computer's name was last not taken at an Iridium (its 名字 row)
+	crowned   map[string]bool       // the Iridiums whose page has the servers over its list (phone.go)
+	toldMarks map[string]railLamps  // what the pages were last told of each (tellMarks)
+	toldTodo  int                   // and of all together
 	nwin      int
 	toldReady bool // the Iridiums' pages told an update is ready (updateChanged)
 	quitting  bool // the app quits: its windows of their own are opened again at the next start
@@ -126,7 +132,7 @@ func gui(o Options) int {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return 0
 	}
-	mygo.App.OnNotificationClick(func(id string) { go u.openNotification(id) })
+	mygo.App.OnNotificationClick(func(id string) { go u.noticePressed(id, "") })
 	mygo.App.OnSecondInstance(func([]string, string) { go u.show() })
 	// The last window closed: the app stays, in the tray (a listener keeps it from quitting).
 	mygo.App.OnWindowAllClosed(func() {})
@@ -140,15 +146,46 @@ func gui(o Options) int {
 		u.quitting = false
 		u.mu.Unlock()
 	})
+	// MyGo does not remove tray icons itself on quit. Without NIM_DELETE the shell keeps a
+	// ghost icon until the pointer passes over it, so repeated launches fill the tray.
+	// Close and Relaunch both pass through OnWillQuit, before the event loop stops.
+	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+		u.mu.Lock()
+		t := u.tray
+		u.tray = nil
+		u.mu.Unlock()
+		if t != nil {
+			t.Destroy()
+		}
+		trayFly.Lock()
+		trayFly.win = nil
+		trayFly.Unlock()
+	})
+	offNetwork := mygo.Network.OnChanged(func(status mygo.NetworkStatus) {
+		if status.Online {
+			go u.wakePanes("")
+		}
+	})
 	mygo.App.OnQuit(func() {
+		offNetwork()
 		u.mu.Lock()
 		u.quitting = true
 		u.mu.Unlock()
-		if u.procStop != nil {
-			u.procStop()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if u.procStop != nil {
+				u.procStop()
+			}
+			u.joins.Stop()
+			u.sideSync()
+			u.notices.quit()
+		}()
+		select {
+		case <-done:
+		case <-time.After(1500 * time.Millisecond):
+			logf("quit: cleanup timed out after 1.5s")
 		}
-		u.joins.Stop()
-		u.sideSync()
 	}) // the window's record; the runtime runs on
 
 	// Link needs the local server even on upgrades from remote-only or stopped
@@ -178,12 +215,14 @@ func gui(o Options) int {
 		}
 	})
 	mygo.App.WhenReady(func() {
+		quietInput()
 		if cfg, _ := loadConfig(); cfg.Shortcuts.Global != "" {
 			if err := mygo.GlobalShortcut.Register(cfg.Shortcuts.Global, func() { go u.show() }); err != nil {
 				logf("global shortcut: %v", err)
 			}
 		}
 		go u.startWindows()
+		go u.startNotices()
 		// A screen taken away: the windows on it come back to the main one.
 		mygo.Screen.OnDisplaysChanged(func() { go u.keepOnScreen() })
 		u.syncTray(c)
@@ -197,6 +236,7 @@ func gui(o Options) int {
 		go u.startLocal(c.local().URL, logf)
 	}
 	go u.syncRuntime(logf)
+	u.followAsks()
 	go u.upd.run()
 	go u.probe()
 	go u.syncFaces()
@@ -207,8 +247,7 @@ func gui(o Options) int {
 		}
 	}()
 	go u.sideSync()
-	stopWatching := watchAccessibility()
-	defer stopWatching()
+	defer u.watchRights()()
 	if c, err := loadConfig(); err == nil {
 		mygo.Theme.SetSource(themeSource(c.Theme))
 	}
@@ -425,9 +464,9 @@ func (u *ui) openMainIn(m *mainWin) {
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
 		if m != nil {
-			u.showHomeIn(m, "who")
+			u.showHomeIn(m, firstView)
 		} else {
-			u.showHome("who")
+			u.showHome(firstView)
 		}
 		return
 	}
@@ -468,7 +507,7 @@ func (u *ui) startWindows() {
 	}()
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
-		u.showHome("who")
+		u.showHome(firstView)
 		return
 	}
 	u.mu.Lock()
@@ -525,7 +564,15 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		return
 	}
 	if verb == "jserror" {
-		// What went wrong in a page the window shows (pageJS), for the log: nothing is done on it.
+		// Only the empty-root signal from this server starts a recovery.
+		if server != "" && strings.HasPrefix(arg, "empty page: ") {
+			// A queued report may belong to the document before a login redirect.
+			current := p.URL()
+			if pn := u.paneOf(p); pn != nil && originOf(current) == originOf(server) && pathOf(current) == pathOf(strings.TrimPrefix(arg, "empty page: ")) {
+				u.paneFailed(pn, server, true)
+			}
+			return
+		}
 		if len(arg) > 2000 {
 			arg = arg[:2000]
 		}
@@ -665,12 +712,22 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			_, _ = updateConfig(func(c *Config) {
 				if s := c.server(server); s != nil {
 					s.LoggedIn, s.Name, s.Avatar = true, me.Name, smallFace(me.Avatar)
+					s.Ask = nil // logged in: what was applied for is had
 				}
 			})
 			u.redraw()
 		}
+	case "download":
+		// A download link pressed on the phone, whose web view takes none (phoneJS).
+		if isPhone && originOf(arg) == originOf(server) {
+			go u.phoneDownload(p, arg)
+		}
 	case "home":
 		// Legacy app button on older pages: open App Settings in the web settings surface.
+		if isPhone {
+			go u.showHome("add") // its servers
+			return
+		}
 		go u.openAppSettings("")
 	case "needlogin":
 		// The Iridium's login page, in the app: the app's own instead (its passkey is in the browser).
@@ -682,13 +739,18 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 				u.gone(server)
 				u.showHome("add")
 				if hp := u.homePage(); hp != nil {
-					u.login(hp, server)
+					if s := c.server(server); s != nil && s.Name != "" {
+						u.login(hp, server) // a login of before, ended
+					} else {
+						u.reach(hp, server)
+					}
 				}
 			}()
 		}
 	case "hello":
 		// arg: what the page can do ("joincode" from every Iridium since v0.2.96; one before it
-		// paired by a card there, set here, none is left).
+		// paired by a card there, set here, none is left), "servers" (it has them over its list).
+		u.setCrowned(server, slices.Contains(strings.Fields(arg), "servers"))
 		reply(p, u.hello(c, server))
 		u.tellChrome(p)
 		u.settingsGreeted(p, server)
@@ -714,7 +776,15 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			}
 		}
 	case "add":
+		if arg == "" {
+			go u.showHome("add")
+			return
+		}
 		go u.add(p, arg, true)
+	case "hub":
+		go u.openHub("")
+	case "console":
+		go u.openConsole()
 	case "local":
 		// This computer's own Iridium, in the list and shown.
 		if err := u.useLocal(logf); err != nil {
@@ -724,6 +794,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		}
 	case "remove":
 		stopLogin(arg)
+		u.dropAsk(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
 			u.joins.Sync(c)
 			u.gone(arg)
@@ -793,8 +864,6 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			c, _ := loadConfig()
 			u.tellAppState(c)
 		}()
-	case "accessibility":
-		showAccessibility()
 	case "hidedock":
 		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
 			go u.syncDock()
@@ -858,7 +927,7 @@ func (u *ui) renameComputer(arg string) {
 	u.tellAppState(c)
 }
 
-// local answers the app's own pages (web/src/appwin: who, add, console, prefs, ask, hub, notice, detail).
+// local answers the app's own pages (web/src/appwin: who, add, console, ask, hub).
 func (u *ui) local(p *mygo.Page, verb, arg string) {
 	state := u.pageState
 	switch verb {
@@ -873,10 +942,10 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		resizeAsk(arg)
 	case "hub":
 		u.hubAsk(p, arg)
-	case "notice":
-		u.noticeAction(p, arg)
-	case "detail":
-		u.detailAction(p, arg)
+	case "back":
+		if m := u.mainOf(p.Window()); m != nil {
+			go u.back(m)
+		}
 	case "console":
 		if arg == "" {
 			if m := u.mainOf(p.Window()); m != nil {
@@ -886,12 +955,6 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 			}
 		} else {
 			u.consoleAction(p, arg)
-		}
-	case "prefs":
-		if m := u.mainOf(p.Window()); m != nil {
-			go u.showHomeIn(m, "prefs")
-		} else {
-			go u.showHome("prefs")
 		}
 	case "add":
 		if m := u.mainOf(p.Window()); m != nil {
@@ -969,8 +1032,6 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 			u.tellAppState(c)
 			u.pushConsole(p, c)
 		}()
-	case "accessibility":
-		showAccessibility()
 	case "hidedock":
 		if c, err := updateConfig(func(c *Config) { c.HideDock = arg == "on" }); err == nil {
 			go u.syncDock()
@@ -1028,7 +1089,11 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		mygo.Clipboard.WriteText(arg)
 	case "hello":
 		c, _ := loadConfig()
-		reply(p, state(c))
+		if u.nameOf(p) == homeName {
+			reply(p, u.homeHello(p.Window(), c))
+		} else {
+			reply(p, state(c))
+		}
 		u.tellChrome(p)
 		go u.upd.check(false)
 		go func() {
@@ -1069,6 +1134,7 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		reply(p, state(c))
 	case "remove":
 		stopLogin(arg)
+		u.dropAsk(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
 			u.joins.Sync(c)
 			u.gone(arg)
@@ -1087,6 +1153,25 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		reply(p, state(c))
 	case "login":
 		go u.login(p, arg)
+	case "reach":
+		go u.reach(p, arg)
+	case "connect":
+		go u.connect(p, arg)
+	case "withdraw":
+		u.dropAsk(arg)
+	case "enter":
+		go u.enterAsked(p, arg)
+	case "people":
+		// A share received: its Iridium stays in the list only where the window is logged in.
+		if c, err := updateConfig(func(c *Config) {
+			if s := c.server(arg); s != nil && s.Ask != nil && s.Ask.Way == webapp.AskShare && !s.LoggedIn {
+				c.remove(arg)
+			}
+		}); err == nil {
+			u.redraw()
+			reply(p, state(c))
+			u.rosterPeople("")
+		}
 	}
 }
 
@@ -1107,6 +1192,11 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		reply(p, map[string]string{"error": "地址无效"})
 		return
 	}
+	if isPhone && strings.HasPrefix(a, "http://") {
+		// Android lets no web view load one unless the app's manifest says so, which MyGo's cannot.
+		reply(p, map[string]string{"error": "仅支持 https 地址"})
+		return
+	}
 	c, _ := loadConfig()
 	// One in the list and logged in, typed or pasted again: opened, its login kept. Logged in
 	// anew it asked for the browser's allow again (StarFreedomX, 2026-11-23).
@@ -1117,30 +1207,16 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		u.switchTo(a)
 		return
 	}
-	if c.server(a) == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err := isIridium(ctx, a)
-		cancel()
-		if err != nil {
-			reply(p, map[string]string{"error": err.Error()})
-			return
-		}
-		// Typed here by the person: in the list, shown; joined only by its switch.
-		if c, err = updateConfig(func(c *Config) { c.add(a) }); err != nil {
-			reply(p, map[string]string{"error": err.Error()})
-			return
-		}
-		u.joins.Sync(c)
-		u.redraw()
-		st := state(c)
-		st["added"] = true
-		reply(p, st)
+	if c, err = u.list(c, a); err != nil {
+		reply(p, map[string]string{"error": err.Error()})
+		return
 	}
-	name := join.MachineName()
+	reply(p, state(c))
+	name := machineName()
 	if s := c.server(a); s != nil {
 		name = s.computerName()
 	}
-	open := mygo.Shell.OpenExternal
+	open := openLogin
 	if invite != "" {
 		me := ""
 		// An issued link needs no passkey (since 2026-12-02): the window opens it itself, no
@@ -1154,6 +1230,7 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		}
 		if ok {
 			stopLogins()
+			invalidatePageCookies(a)
 			c, _ := loadConfig()
 			st := state(c)
 			st["done"] = a
@@ -1161,34 +1238,93 @@ func (u *ui) login(p *mygo.Page, arg string) {
 			u.openIn(a, link) // logged in, the page says who it is ("me")
 			return
 		}
-		open = func(appURL string) error { return mygo.Shell.OpenExternal(inviteFor(invite, appURL, me)) }
+		open = func(appURL string) error { return openLogin(inviteFor(invite, appURL, me)) }
 	}
 	browserLogin(a, name, open, func(m map[string]string) {
 		m["server"] = a
 		reply(p, m)
 	}, func(link, who string) {
-		if c, _ := loadConfig(); c.server(a) == nil {
-			reply(p, state(c)) // removed as it was allowed: not opened
-			return
-		}
-		_, _ = updateConfig(func(c *Config) {
-			if s := c.server(a); s != nil {
-				s.LoggedIn = true
-				if who != "" {
-					s.Name = who
-				}
+		if isPhone {
+			if err := phone.Front(); err != nil {
+				appLog()("front: %v", err)
 			}
-			c.Current = a
-		})
-		go u.syncFaces() // its face in the rail now, not at the next start (otae-c #577)
-		// The page's wait is over: its spinner and its code go (kumo, 2026-11-22: it spun
-		// on after the login, and the next 添加服务器 began spinning at once).
-		c, _ := loadConfig()
-		st := state(c)
-		st["done"] = a
-		reply(p, st)
-		u.openIn(a, link)
+		}
+		u.entered(p, a, link, who)
 	})
+}
+
+// list has a, an address typed here by the person, in the list, shown; joined only by its switch.
+func (u *ui) list(c Config, a string) (Config, error) {
+	if c.server(a) != nil {
+		return c, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := isIridium(ctx, a); err != nil {
+		return c, err
+	}
+	c, err := updateConfig(func(c *Config) { c.add(a) })
+	if err == nil {
+		u.joins.Sync(c)
+		u.redraw()
+	}
+	return c, err
+}
+
+// reach is an address typed or a server pressed: one with no login here is shown on page p with
+// its two ways in (登录, 申请连接); an invite link, or one logged in to, goes on as login does.
+func (u *ui) reach(p *mygo.Page, arg string) {
+	c, _ := loadConfig()
+	a, err := normalize(arg)
+	s := c.server(a)
+	_, invite := inviteOrigin(arg)
+	// On a phone an http address is refused by login.
+	if invite || err != nil || s != nil && (s.LoggedIn || s.Local) || isPhone && strings.HasPrefix(a, "http://") {
+		u.login(p, arg)
+		return
+	}
+	if c, err = u.list(c, a); err != nil {
+		reply(p, map[string]string{"error": err.Error()})
+		return
+	}
+	if fresh, changed := refreshFaces(c); changed {
+		c = fresh
+		u.railRefresh()
+	}
+	u.pick(p, c, a)
+}
+
+// pick shows server a on page p: its two ways in, or how its application stands.
+func (u *ui) pick(p *mygo.Page, c Config, a string) {
+	st := u.pageState(c)
+	st["pick"] = a
+	reply(p, st)
+}
+
+// entered opens a, just let in as who, by link; page p's wait is over.
+func (u *ui) entered(p *mygo.Page, a, link, who string) {
+	if c, _ := loadConfig(); c.server(a) == nil {
+		reply(p, u.pageState(c)) // removed as it was allowed: not opened
+		return
+	}
+	_, _ = updateConfig(func(c *Config) {
+		if s := c.server(a); s != nil {
+			s.LoggedIn = true
+			if who != "" {
+				s.Name = who
+			}
+		}
+		c.Current = a
+	})
+	invalidatePageCookies(a)
+	go u.syncFaces() // its face in the rail now, not at the next start (otae-c #577)
+	// The page's wait is over: its spinner and its code go (kumo, 2026-11-22: it spun
+	// on after the login, and the next 添加服务器 began spinning at once).
+	c, _ := loadConfig()
+	st := u.pageState(c)
+	st["done"] = a
+	reply(p, st)
+	u.openIn(a, link)
 }
 
 // pageState is what the app's own page shows: the Iridiums in the list, with who the window is at
@@ -1208,6 +1344,9 @@ func (u *ui) pageState(c Config) map[string]any {
 			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL],
 			"computer": s.computerName(), "nameNote": notes[s.URL], "alwaysAllow": s.AlwaysAllow,
 			"approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder}
+		if a := s.Ask; a != nil {
+			e["ask"] = map[string]any{"name": a.Name, "way": a.Way, "code": a.Code, "state": a.State, "given": a.Given}
+		}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l // none: not joined yet, or no runtime; the row says 连接中
 		}
@@ -1221,7 +1360,7 @@ func (u *ui) pageState(c Config) map[string]any {
 	}
 	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
 		"server": c.serverOn(), "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
-		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
+		"shortcuts": c.Shortcuts.effective(), "hostName": machineName(),
 		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version)})
 }
 
@@ -1239,7 +1378,7 @@ func (u *ui) checkUpdate(p *mygo.Page, st func() map[string]any) {
 // hello is what an Iridium's page learns of the app: that it is in it, the Iridiums in its
 // list, and the desktop app's settings state for the injected App Settings page.
 func (u *ui) hello(c Config, server string) map[string]any {
-	name := join.MachineName()
+	name := machineName()
 	if s := c.server(server); s != nil && !s.Local {
 		name = s.computerName()
 	}
@@ -1248,6 +1387,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 	notes := maps.Clone(u.nameNote)
 	u.mu.Unlock()
 	// Each Iridium in the list, with this computer as joined to it: its state, what it may do here.
+	marks := u.marks(c)
 	list := []map[string]any{}
 	for _, s := range c.Servers {
 		status := "未接入"
@@ -1273,6 +1413,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 			"alwaysAllow": s.AlwaysAllow, "approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
 			// wants: its join is on with nothing to come in by; its page gets it a join code.
 			"wants": c.wantsCode(s),
+			"asks":  marks[s.URL].Asks, "running": marks[s.URL].Running,
 		}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l
@@ -1284,15 +1425,16 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		title = s.Title
 	}
 	out := map[string]any{
-		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": join.MachineName(),
+		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": machineName(),
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideDock": c.HideDock, "dnd": c.DoNotDisturb,
-		"canRestart": true,
+		"canRestart": !isPhone,
 		"railTilt":   c.railTilt(), "railAt": c.railAt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
-		"title": title, "os": runtime.GOOS,
+		"title": title, "os": runtime.GOOS, "todo": u.todoCount(),
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
-		"rail": true,
+		// On a phone it has the servers itself; one from before has not, and its key opens them.
+		"rail": !isPhone || u.isCrowned(server),
 	}
 	if version.Tagged() {
 		out["beta"] = c.betaOn()
@@ -1303,7 +1445,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 	return out
 }
 
-// tellAppState pushes the latest desktop state to open server pages and local #console/#prefs views.
+// tellAppState pushes the latest desktop state to open server pages and local 应用设置 pages.
 func (u *ui) tellAppState(c Config) {
 	u.mu.Lock()
 	type target struct {
@@ -1373,7 +1515,7 @@ func (u *ui) settingsTargetServer(c Config, preferred string) string {
 	return ""
 }
 
-// openAppSettings opens the local desktop console (#console), optionally focusing targetServer's detail sheet.
+// openAppSettings opens 应用设置 (#console), at targetServer's card of 权限配置 when one is named.
 func (u *ui) openAppSettings(targetServer string) {
 	u.openConsoleServer(targetServer)
 }
@@ -1608,6 +1750,9 @@ func (u *ui) switchToIn(m *mainWin, address, link string) {
 	}
 	if !s.LoggedIn && !(s.Local && loopback(s.URL)) {
 		home("add") // logged in to there
+		if hp := u.homePage(); hp != nil {
+			u.pick(hp, c, address)
+		}
 		return
 	}
 	if m != nil {
@@ -1723,7 +1868,7 @@ func (u *ui) drawMenu(c Config) {
 	m = append(m,
 		&item{Label: say("打开 Iridium"), Click: click(func() { go u.show() })},
 		&item{Label: say("收件箱与收藏…"), Click: click(func() { go u.openHub("") })},
-		&item{Label: say("本机控制台…"), Click: click(func() { go u.openAppSettings("") })},
+		&item{Label: say("应用设置…"), Click: click(func() { go u.openAppSettings("") })},
 	)
 	switch v := u.upd.view(); v.Phase {
 	case "ready":
@@ -1732,6 +1877,8 @@ func (u *ui) drawMenu(c Config) {
 		m = append(m, &item{Label: fmt.Sprintf(say("下载中 %d%%"), v.Pct), Disabled: true})
 	case "failed":
 		m = append(m, &item{Label: say("更新失败"), Click: click(func() { go u.upd.check(true) })})
+	default:
+		m = append(m, &item{Label: say("检查更新…"), Click: click(func() { go u.openUpdates() })})
 	}
 	m = append(m, mygo.Separator(), &item{Label: say("退出"), Click: click(mygo.App.Quit)})
 	t.SetMenu(mygo.NewMenu(m))
@@ -1744,18 +1891,27 @@ func hostOf(address string) string {
 	return address
 }
 
-// appLog is the app's log: a file beside its config (no terminal to print to).
-func appLog() func(string, ...any) {
-	p, err := configPath()
-	if err == nil {
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
-			if f, err := os.OpenFile(filepath.Join(filepath.Dir(p), "app.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
-				return log.New(f, "", log.LstdFlags).Printf
-			}
+const appLogMaxBytes = 4 << 20 // 4 MiB active + 4 MiB .1 = <= 8 MiB total
+
+func openAppLog(path string) (func(string, ...any), io.Closer) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+		if w, err := hold.NewBoundedWriter(path, appLogMaxBytes); err == nil {
+			return log.New(w, "", log.LstdFlags).Printf, w
 		}
 	}
-	return log.Printf
+	return log.Printf, nil
 }
+
+var appLogOnce = sync.OnceValue(func() func(string, ...any) {
+	if p, err := configPath(); err == nil {
+		fn, _ := openAppLog(filepath.Join(filepath.Dir(p), "app.log"))
+		return fn
+	}
+	return log.Printf
+})
+
+// appLog is the app's log: one bounded file descriptor beside its config (<= 8 MiB on disk).
+func appLog() func(string, ...any) { return appLogOnce() }
 
 // brief is a join's last word as the tray's menu says it: a state, short; the whole line is in
 // the log.
@@ -1790,15 +1946,16 @@ const pageCSS = "html,body{overflow:hidden!important;overscroll-behavior:none!im
 
 // pageJS is put in every page the window shows: its errors, and a page still empty some seconds
 // after it loaded, go to the app's log (ir:jserror), there being no console to read in the app;
-// and the window's frame (chromeJS).
-var pageJS = chromeJS + `(function(){
+// and the window's frame (frameJS).
+var pageJS = frameJS() + `(function(){
 var q=[];function send(m){m=String(m).slice(0,2000);var w=window._wails;if(w&&w.invoke){try{w.invoke("ir:jserror:"+m)}catch(e){}}else{q.push(m)}}
 setInterval(function(){var w=window._wails;while(q.length&&w&&w.invoke){w.invoke("ir:jserror:"+q.shift())}},1000);
 addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&t.tagName){var u=String(t.currentSrc||t.src||t.href||"");if(/\/avatar\?|cloudflareinsights/.test(u))return;send("load failed: "+t.tagName.toLowerCase()+" "+u.slice(0,200));return}
 var m=e.message||"";if(m==="Script error."||/^ResizeObserver loop/.test(m))return;send((e.message||"error")+" @ "+(e.filename||"")+":"+(e.lineno||"")+(e.error&&e.error.stack?"\n"+e.error.stack:""))},true);
 addEventListener("unhandledrejection",function(e){var r=e.reason;send("unhandled: "+(r&&(r.stack||r.message)||r))});
 var ce=console.error;console.error=function(){try{send("console.error: "+Array.prototype.map.call(arguments,String).join(" "))}catch(e){}return ce.apply(console,arguments)};
-addEventListener("load",function(){setTimeout(function(){var r=document.getElementById("root");if(r&&!r.children.length)send("empty page: "+location.href)},6000)});
+function checkDoc(now){if(/^\/(_ir|v1)(\/|$)/.test(location.pathname))return;if(document.querySelector('meta[name="ir-starting"]'))return;var r=document.getElementById("root");if(!r){if(document.querySelector("header svg")&&document.querySelector("circle.arc"))return;send("empty page: "+location.href);return}if(!now&&!r.children.length)send("empty page: "+location.href)}
+addEventListener("load",function(){setTimeout(function(){checkDoc(true)},100);setTimeout(function(){checkDoc(false)},6000)});
 })();`
 
 // probe does what IRIDIUM_APP_PROBE lists, 3 seconds apart, for looking at the app's windows from

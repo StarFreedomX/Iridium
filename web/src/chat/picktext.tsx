@@ -14,7 +14,8 @@ import { Copy } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../i18n";
-import { toast } from "../toast";
+import { failed, toast } from "../toast";
+import { writeText } from "../clipboard";
 import { caretAt, cn, MENU_ITEM, SHELL, SHELL_LINE } from "../ui";
 import { Joystick, LAYER, paneOf, type End } from "./joystick";
 import { plainText } from "./copytext";
@@ -393,7 +394,7 @@ export function PickText({ msg, caret, at, done }: { msg: HTMLElement; caret: { 
     if (!r) return done();
     const text = copyText(r, scroller);
     done();
-    void navigator.clipboard.writeText(text).then(() => toast(t("msg.copied")));
+    void writeText(text).then(() => toast(t("msg.copied")), failed);
   };
   // Pressing a key of the bar neither takes the focus nor changes what is chosen.
   const still = (e: React.SyntheticEvent) => e.preventDefault();
@@ -461,7 +462,7 @@ export function PickText({ msg, caret, at, done }: { msg: HTMLElement; caret: { 
   return (
     <>
       {createPortal(
-        slot ? keys : <div className="fixed inset-x-0 bottom-0 z-40 bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)] px-2.5 pt-4 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5"><div className="chat-scope mx-auto max-w-(--chat-w)">{keys}</div></div>,
+        slot ? keys : <div className="fixed inset-x-0 bottom-0 z-40 bg-[linear-gradient(to_bottom,transparent,var(--ground,var(--paper))_14px)] px-2.5 pt-4 pb-[max(14px,calc(env(safe-area-inset-bottom)+6px))] sm:px-5"><div className="chat-scope mx-auto max-w-(--chat-w)">{keys}</div></div>,
         slot ?? document.body,
       )}
       {handles && createPortal(

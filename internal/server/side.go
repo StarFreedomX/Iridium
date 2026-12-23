@@ -156,7 +156,7 @@ type sideInput struct {
 }
 
 func (s *Server) sideInput() sideInput {
-	in := sideInput{nodeName: s.ownName(), list: s.oneNeedsFor(s.m.Listed()), faces: s.facesNow(), ws: map[int64]string{}}
+	in := sideInput{nodeName: s.ownName(), list: s.oneNeedsFor(s.m.Listed()), faces: s.facesSaid(), ws: map[int64]string{}}
 	in.byID = mapOf(in.list)
 	if s.far != nil {
 		in.far = s.far.FarStates()
@@ -444,8 +444,8 @@ func (s *Server) sideIn(p person, in sideInput) api.Side {
 			if _, ok := ats[m.Channel]; !ok || !seen(m.Channel) || m.Seq <= unread[m.Channel].Read {
 				continue
 			}
-			text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
-			out.Mentions = append(out.Mentions, api.SideMention{Channel: m.Channel, Seq: m.Seq, Sender: m.Name, Text: head(strings.Join(strings.Fields(text), " "), 160)})
+			text := transcript.Line(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
+			out.Mentions = append(out.Mentions, api.SideMention{Channel: m.Channel, Seq: m.Seq, Sender: m.Name, Text: head(text, 160)})
 		}
 	}
 	row := func(id string) api.SideRow { return s.sideRow(p, in, id, lamps[id], unread, ats) }
@@ -527,7 +527,7 @@ func (s *Server) sideRequest(c caller, n api.Need, t sideTree) api.SideRequest {
 		}
 	}
 
-	r := api.SideRequest{ID: n.ID, Kind: n.Kind, Session: n.Session, Channel: ch, Agent: n.Asker,
+	r := api.SideRequest{ID: n.ID, Kind: n.Kind, Session: n.Session, Channel: ch, Agent: s.askerShown(n),
 		Name: cmp.Or(name, n.Name), CreatedAt: n.CreatedAt}
 	if n.Card == nil {
 		r.Summary = n.Name
@@ -565,6 +565,28 @@ func (s *Server) sideRequest(c caller, n api.Need, t sideTree) api.SideRequest {
 	r.Summary = head(strings.Join(strings.Fields(strings.Join(words, " ")), " "), 180)
 	r.Allow, r.Deny = quickOptions(card)
 	return r
+}
+
+// askerShown is who asked n, by name: one known by no name (a login of another Iridium, whose Asker
+// is its whole ID) is "", its ID being no name.
+func (s *Server) askerShown(n api.Need) string {
+	if !ident.IsPerson(n.Asker) {
+		return n.Asker
+	}
+	said := ""
+	switch {
+	case n.Pair != nil && n.Pair.Login != nil:
+		said = n.Pair.Login.Name
+	case n.Bind != nil:
+		said = n.Bind.Name
+	case n.LinkAccess != nil:
+		said = n.LinkAccess.WhoName
+	case n.LinkOffer != nil:
+		said = n.LinkOffer.WhoName
+	case n.ComputerNode != nil:
+		said = n.ComputerNode.WhoName
+	}
+	return cmp.Or(s.nameOfID(n.Asker), said)
 }
 
 func quickOptions(c *api.Card) (string, string) {

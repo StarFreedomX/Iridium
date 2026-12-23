@@ -176,3 +176,59 @@ func TestTransparentChannelRouting(t *testing.T) {
 		t.Fatalf("hover method report: method=%q err=%v", res.InputMethod, err)
 	}
 }
+
+type keptInput struct {
+	*fakeWindowBackend
+	b *keptBackend
+}
+
+func (k keptInput) SetAllSelected(all bool) { k.b.told = append(k.b.told, all) }
+func (k keptInput) AllSelected() bool       { return k.b.unread }
+
+type keptBackend struct {
+	*fakeWindowBackend
+	told   []bool // what each keyboard action was told of the one before
+	unread bool   // what the next one leaves
+}
+
+func (b *keptBackend) Input(Window, bool) (Input, error) {
+	return keptInput{b.fakeWindowBackend, b}, nil
+}
+
+// A select-all the app does not tell back stays with the session through a look
+// at the screen, for the next keyboard action alone.
+func TestUnreadSelectAllIsKept(t *testing.T) {
+	frame := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, nil)
+	b := &keptBackend{fakeWindowBackend: &fakeWindowBackend{
+		fakeBackend: fakeBackend{
+			frames:  []image.Image{frame},
+			display: Display{Main: true, LogicalW: 800, LogicalH: 500, PixelW: 800, PixelH: 500, Scale: 1},
+		},
+		wins: []Window{{ID: 7, PID: 70, App: "TestApp", LogicalW: 800, LogicalH: 500}},
+	}}
+	dir := t.TempDir()
+	ctx := context.Background()
+	// Each step by an engine of its own, as with one command after another.
+	step := func(f func(*Engine) (StepResult, error)) {
+		t.Helper()
+		eng, err := NewEngine(b, Options{SessionDir: dir, Format: "jpg", MaxWidth: 800})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f(eng); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shot := func(e *Engine) (StepResult, error) { return e.ShotWindow(ctx, "TestApp") }
+	typed := func(e *Engine) (StepResult, error) { return e.Type(ctx, "x", false, quick) }
+	step(shot)
+	b.unread = true
+	step(func(e *Engine) (StepResult, error) { return e.Key(ctx, "cmd+a", quick) })
+	b.unread = false
+	step(shot)
+	step(typed)
+	step(typed)
+	if !slices.Equal(b.told, []bool{false, true, false}) {
+		t.Fatalf("told %v", b.told)
+	}
+}

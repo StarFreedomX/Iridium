@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
 // File links (docs/api.md "文件链接"): ir attach <path> gives a file an id, and a reply puts it in
@@ -29,7 +31,7 @@ import (
 const linkCopyMax = 64 << 20
 
 var (
-	ErrChanged = errors.New("the file changed or went away since it was attached")
+	ErrChanged = fault.New(fault.FileChanged, "the file changed or went away since it was attached")
 
 	// linkRef is an id as a reply writes it.
 	linkRef = regexp.MustCompile(`\bir:([a-z2-7]{10})\b`)
@@ -70,10 +72,117 @@ func (s *Service) CleanOrphans(clean func() error) error {
 	return clean()
 }
 
+// ForgetLinks evicts deleted or cleaned link IDs from the in-memory link and visualization caches
+// so subsequent lookups or re-attachments never serve stale Copied metadata pointing to ENOENT.
+func (s *Service) ForgetLinks(ids ...string) {
+	if s == nil || len(ids) == 0 {
+		return
+	}
+	drop := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			drop[id] = true
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	s.mu.Lock()
+	for id := range drop {
+		delete(s.links, id)
+	}
+	for k, v := range s.seenViz {
+		if drop[v.id] {
+			delete(s.seenViz, k)
+		}
+	}
+	s.mu.Unlock()
+}
+
+// ProtectedLinkIDs returns link IDs that must not be garbage-collected as unreferenced:
+// 1) any in-flight visualization snapshot,
+// 2) every link ID referenced by links/visualizations/* (Codex visualizations), and
+// 3) every session-owned link (links/<id>.json with Session != "") whose session keepSession
+//    reports as still existing (protecting 1:1 direct session attachments in native transcripts).
+func (s *Service) ProtectedLinkIDs(keepSession func(session string) bool) (map[string]bool, error) {
+	out := map[string]bool{}
+	if s == nil {
+		return out, nil
+	}
+	s.mu.Lock()
+	for id := range s.snapshots {
+		out[id] = true
+	}
+	s.mu.Unlock()
+
+	vizDir := filepath.Join(s.linkDir(), "visualizations")
+	if vds, err := os.ReadDir(vizDir); err == nil {
+		for _, vd := range vds {
+			if !vd.Type().IsRegular() {
+				continue
+			}
+			b, rerr := os.ReadFile(filepath.Join(vizDir, vd.Name()))
+			if rerr != nil {
+				return nil, rerr
+			}
+			if id := strings.TrimSpace(string(b)); linkID.MatchString(id) {
+				out[id] = true
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	if keepSession == nil {
+		return out, nil
+	}
+	ds, err := os.ReadDir(s.linkDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return out, nil
+		}
+		return nil, err
+	}
+	for _, d := range ds {
+		name := d.Name()
+		if !d.Type().IsRegular() || !strings.HasSuffix(name, ".json") {
+			continue
+		}
+		id := strings.TrimSuffix(name, ".json")
+		if !linkID.MatchString(id) {
+			continue
+		}
+		b, rerr := os.ReadFile(filepath.Join(s.linkDir(), name))
+		if rerr != nil {
+			if os.IsNotExist(rerr) {
+				continue
+			}
+			return nil, rerr
+		}
+		var l link
+		if json.Unmarshal(b, &l) != nil {
+			// Malformed metadata: fail closed by protecting it.
+			out[id] = true
+			continue
+		}
+		if l.Session != "" && keepSession(l.Session) {
+			out[id] = true
+			if linkID.MatchString(l.ID) {
+				out[l.ID] = true
+			}
+		}
+	}
+	return out, nil
+}
+
 // given is where link l's file is read: its copy, or the file attached if it has not changed.
 func (s *Service) given(l link) (string, error) {
 	if l.Copied {
-		return filepath.Join(s.linkDir(), l.ID, l.Name), nil
+		p := filepath.Join(s.linkDir(), l.ID, l.Name)
+		if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
+			return "", ErrChanged
+		}
+		return p, nil
 	}
 	if err := s.asAttached(l); err != nil {
 		return "", err
@@ -147,6 +256,117 @@ func (s *Service) Link(session, path string) (api.FileLink, error) {
 		}
 	}
 	return s.linkInfo(l)
+}
+
+// LinkEmbed is Link for a file embedded in session's own reply: if Guard denies path because it
+// sits inside the agent's own home, a regular non-dot file inside that session's EmbedDir subdir
+// (no symlinks anywhere beneath EmbedDir) is still snapshotted into linkDir.
+func (s *Service) LinkEmbed(session, path string) (api.FileLink, error) {
+	l, err := s.Link(session, path)
+	if err == nil || !errors.Is(err, pathsafe.ErrDenied) || s.o.EmbedDir == nil {
+		return l, err
+	}
+	if own, oerr := s.linkOwnEmbed(session, path); oerr == nil {
+		return own, nil
+	} else if !errors.Is(oerr, pathsafe.ErrDenied) {
+		return api.FileLink{}, oerr
+	}
+	return api.FileLink{}, err
+}
+
+func (s *Service) linkOwnEmbed(session, path string) (api.FileLink, error) {
+	root, ownID := s.o.EmbedDir(session)
+	if root == "" || ownID == "" || ownID == "." || ownID == ".." || strings.ContainsAny(ownID, `/\`) {
+		return api.FileLink{}, pathsafe.ErrDenied
+	}
+	clean := filepath.Clean(path)
+	realRoot, rerr := filepath.EvalSymlinks(root)
+	if rerr != nil {
+		return api.FileLink{}, pathsafe.ErrDenied
+	}
+	var rel string
+	for _, base := range []string{filepath.Join(root, ownID), filepath.Join(realRoot, ownID)} {
+		if r, err := filepath.Rel(base, clean); err == nil && r != "." && filepath.IsLocal(r) {
+			rel = r
+			break
+		}
+	}
+	if rel == "" {
+		return api.FileLink{}, pathsafe.ErrDenied
+	}
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") {
+			return api.FileLink{}, pathsafe.ErrDenied
+		}
+	}
+	f, info, err := openOwnEmbed(realRoot, ownID, rel)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	defer f.Close()
+	canon := filepath.Join(realRoot, ownID, rel)
+	l, ok := s.sameLink(session, canon, info.Size(), info.ModTime().UnixNano())
+	if !ok {
+		if l, err = s.newLink(session, canon, filepath.Base(canon), info.Size(), info.ModTime().UnixNano(), f); err != nil {
+			return api.FileLink{}, err
+		}
+	}
+	return s.linkInfo(l)
+}
+
+func openOwnEmbed(root, ownID, rel string) (*os.File, os.FileInfo, error) {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	defer r.Close()
+	if info, err := r.Lstat(ownID); err != nil || !info.IsDir() {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	own, err := r.OpenRoot(ownID)
+	if err != nil {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	defer own.Close()
+	for d := filepath.Dir(rel); d != "."; d = filepath.Dir(d) {
+		info, err := own.Lstat(d)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, nil, err
+			}
+			return nil, nil, pathsafe.ErrDenied
+		}
+		if !info.IsDir() {
+			return nil, nil, pathsafe.ErrDenied
+		}
+	}
+	info, err := own.Lstat(rel)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, err
+		}
+		return nil, nil, pathsafe.ErrDenied
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	if info.Size() > linkCopyMax {
+		return nil, nil, fmt.Errorf("%w: %s is %d MB, at most %d MB", ErrTooLarge, filepath.Base(rel), info.Size()>>20, linkCopyMax>>20)
+	}
+	f, err := own.Open(rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	finfo, err := f.Stat()
+	if err != nil || !finfo.Mode().IsRegular() {
+		f.Close()
+		return nil, nil, ErrNotFile
+	}
+	if finfo.Size() > linkCopyMax {
+		f.Close()
+		return nil, nil, fmt.Errorf("%w: %s is %d MB, at most %d MB", ErrTooLarge, filepath.Base(rel), finfo.Size()>>20, linkCopyMax>>20)
+	}
+	return f, finfo, nil
 }
 
 // LinkFrom gives a file not on this computer a link, attached in session: at origin (a place,

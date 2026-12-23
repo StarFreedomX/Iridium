@@ -21,12 +21,12 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/connectscript"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Pairing (draft 二「接入」, decisions 6-11): the one way an app comes in, a computer (Lite Bash)
@@ -55,6 +55,8 @@ type pairs struct {
 // pairBack is what an allowed Iridium is owed a link back by: its address and pending state.
 type pairBack struct {
 	who     string
+	name    string // who's
+	member  bool // who gets Member here
 	receive bool
 	pending *api.LinkScope
 	url     string
@@ -145,32 +147,32 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 	switch request.V {
 	case 0, 1:
 		if request.Back != nil && json.Unmarshal(request.Back, &m.Back) != nil {
-			fail(w, 400, "invalid return address")
+			refuse(w, fault.BadRequest, "invalid return address")
 			return
 		}
 	case 2:
 		node, _, ok := ident.Login(request.By.ID)
 		if !ok || m.Type != linkAppType || m.OS != "" || !ident.ValidNode(m.Node) || node != m.Node || node == s.self || m.JoinCode != "" {
-			fail(w, 400, "invalid Link initiator")
+			refuse(w, fault.BadRequest, "invalid Link initiator")
 			return
 		}
 		v2 = &linkRequest{by: request.By, code: randHex(16)}
 		if request.Back != nil && json.Unmarshal(request.Back, &v2.back) != nil {
-			fail(w, 400, "invalid return scope")
+			refuse(w, fault.BadRequest, "invalid return scope")
 			return
 		}
 		m.Back = request.Origin
 	default:
-		fail(w, 400, "unknown pairing version")
+		refuse(w, fault.BadRequest, "unknown pairing version")
 		return
 	}
 	now := time.Now()
 	if m.Login != nil && !validLogin(m.Login.ID) {
-		refuse(w, http.StatusUnprocessableEntity, "bad_login", "a login's ID: 1 to 64 characters, no / and no control characters")
+		refuse(w, fault.BadLogin, "a login's ID: 1 to 64 characters, no / and no control characters")
 		return
 	}
 	if len(m.Logins) > loginsPending || slices.ContainsFunc(m.Logins, func(l api.PairLogin) bool { return !validLogin(l.ID) }) {
-		refuse(w, http.StatusUnprocessableEntity, "bad_login", "logins: at most 20, each ID 1 to 64 characters, no / and no control characters")
+		refuse(w, fault.BadLogin, "logins: at most 20, each ID 1 to 64 characters, no / and no control characters")
 		return
 	}
 	m = cleanPair(m)
@@ -229,7 +231,7 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	if mine >= pairPendingSource || pending >= pairPending {
 		ps.mu.Unlock()
-		refuse(w, http.StatusForbidden, "too_many_pending", "too many pairing requests waiting: try again later")
+		refuse(w, fault.TooManyPending, "too many pairing requests waiting: try again later")
 		return
 	}
 	for _, id := range supersede {
@@ -283,7 +285,7 @@ func (s *Server) pairName(w http.ResponseWriter, r *http.Request, name, typ stri
 // as the gate's errors are.
 func (s *Server) nameRefused(w http.ResponseWriter, r *http.Request, name string, err error) {
 	if errors.Is(err, gate.ErrNameTaken) {
-		reply(w, http.StatusConflict, api.Error{Code: "name_taken", Message: "the name " + strconv.Quote(name) + " is taken here: ask by another", NameError: "taken"})
+		reply(w, http.StatusConflict, api.Error{Code: fault.NameTaken.Code, Message: "the name " + strconv.Quote(name) + " is taken here: ask by another", NameError: "taken"})
 		return
 	}
 	s.gateDone(w, r, err)
@@ -297,7 +299,7 @@ func (s *Server) pairState(w http.ResponseWriter, r *http.Request) {
 	s.prunePairsLocked(time.Now())
 	q := ps.reqs[r.PathValue("request")]
 	if q == nil || q.taken {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_request", "no such pairing request")
+		refuse(w, fault.NoSuchRequest, "no such pairing request")
 		return
 	}
 	if q.v2 != nil {
@@ -405,44 +407,30 @@ func (s *Server) pairBack(w http.ResponseWriter, r *http.Request) {
 	delete(ps.backs, info.ID)
 	ps.mu.Unlock()
 	if !owed || strings.TrimSpace(req.Token) == "" {
-		refuse(w, http.StatusUnprocessableEntity, "no_link_back", "no link back is owed this Iridium (or not any more)")
+		refuse(w, fault.NoLinkBack, "no link back is owed this Iridium (or not any more)")
 		return
 	}
 	l, err := serverlink.CheckBack(serverlink.NewLink{Name: info.Name, URL: b.url, Token: req.Token})
 	if err != nil {
-		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 		return
 	}
 	l.App = info.ID
 	l.ReceiveOnly = b.receive
-	// One to the same address is replaced as it is added (its mirrors kept); one to another
-	// address for the same app (that Iridium moved) goes.
-	for _, old := range s.links.List() {
-		if old.App == info.ID && old.URL != l.URL && !b.receive {
-			if transport, ok := s.links.Get(old.ID); ok && transport.ReceiveOnly {
-				continue
-			}
-			if err := s.removeLink(old.ID); err != nil {
-				s.error(w, r, err)
-				return
-			}
-		}
-	}
 	added, err := s.links.Add(l)
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
-	if !b.receive && b.who != "" {
-		grant := store.Access{Admin: true, Bash: true, All: true}
-		if err := s.st.ChangeAccess("link:"+added.ID, b.who, "", &grant); err != nil {
+	if b.member && !b.receive && b.who != "" {
+		if err := s.giveLinkMember(added.ID, b.who); err != nil {
 			s.error(w, r, err)
 			return
 		}
 		s.publishLinkAccess(added.ID)
 	}
 	if b.pending != nil && !added.On {
-		s.asks.addNeed(api.Need{Kind: api.NeedAppJoin, Name: info.Name, Asker: info.Name, ReturnLink: added.ID, ReturnScope: b.pending, ReturnWho: b.who, Pair: &api.PairRequest{Name: info.Name, Node: info.ID, Type: linkAppType, Back: b.url}})
+		s.asks.addNeed(api.Need{Kind: api.NeedAppJoin, Name: info.Name, Asker: info.Name, ReturnLink: added.ID, ReturnScope: b.pending, ReturnWho: b.who, Pair: &api.PairRequest{Name: info.Name, Node: info.ID, Type: linkAppType, Back: b.url, Login: &api.PairLogin{ID: b.who, Name: b.name}}})
 	}
 	s.logf("server: linked back to %s (%s) as %d logins", info.Name, l.URL, len(l.Offered))
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -463,7 +451,7 @@ func (s *Server) pairToken(nd, tok, login string) {
 // checkBackOffer checks what an answer offers the asker in turn, before it is taken.
 func (s *Server) checkBackOffer(w http.ResponseWriter, nd api.Need, a api.NeedAnswer) bool {
 	if _, _, err := s.backOffer(nd, a); err != nil {
-		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 		return false
 	}
 	return true

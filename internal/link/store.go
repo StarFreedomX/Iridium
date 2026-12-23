@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
 // FileName is where the links are kept in the state directory: B's TOKEN with each, so 0600 and
@@ -56,9 +57,11 @@ type Pair struct {
 // it asks B to pair as As (this Iridium's name there), Pair how that stands.
 // Offered is derived automatically from the host's installed Harnesses, never stored per-Link.
 type Link struct {
-	By          *api.PairLogin `json:"by,omitempty"`
-	Requested   *api.LinkScope `json:"requested,omitempty"`
-	ReceiveOnly bool           `json:"receiveOnly,omitempty"`
+	By        *api.PairLogin `json:"by,omitempty"`
+	Requested *api.LinkScope `json:"requested,omitempty"`
+	// Member: the login that confirms the pairing gets Member here.
+	Member      bool `json:"member,omitempty"`
+	ReceiveOnly bool `json:"receiveOnly,omitempty"`
 
 	On      bool    `json:"on"`
 	ID      string  `json:"id"`
@@ -105,12 +108,12 @@ type NewLink = api.NewServerLink
 
 // ErrBad is a link not right as given; ErrNoLink one not there.
 var (
-	ErrBad    = errors.New("link")
-	ErrNoLink = errors.New("no such link")
+	ErrBad    = fault.New(fault.BadRequest, "link")
+	ErrNoLink = fault.New(fault.NoSuchLink, "no such link")
 	// ErrNameTaken: B's name here is another app's (Local.Peer's).
-	ErrNameTaken = errors.New("its name here is another app's")
+	ErrNameTaken = fault.New(fault.NameTaken, "its name here is another app's")
 	// ErrOwnName comes with ErrNameTaken where B's name here is this Iridium's own.
-	ErrOwnName = errors.New("its name here is this Iridium's own")
+	ErrOwnName = fault.New(fault.NameTaken, "its name here is this Iridium's own")
 )
 
 func bad(format string, a ...any) error {

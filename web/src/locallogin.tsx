@@ -11,11 +11,12 @@ import { Crop } from "./crop";
 import { useApps } from "./data";
 import { t, useLang } from "./i18n";
 import { errText, toast } from "./toast";
-import { Avatar, FaceChangeOver, IrMark } from "./ui";
+import { PLANET_FIELD, PlanetHead, PlanetPage } from "./planet";
+import { Avatar, FaceChangeOver } from "./ui";
 import { personPattern } from "./who";
 
 export function LocalLogin() {
-  useLang();
+  const lang = useLang();
   const apps = useApps().data;
   const [name, setName] = useState("");
   const [avatar, setAvatar] = useState("");
@@ -47,113 +48,44 @@ export function LocalLogin() {
   const typed = name.trim();
   const first = logins.length === 0;
 
-  const avatarPicker = (
-    <>
-      <button
-        type="button"
-        aria-label={t("me.avatar")}
-        disabled={busy}
-        onClick={() => file.current?.click()}
-        className="group g-press relative grid size-20 shrink-0 place-items-center overflow-hidden rounded-full g-disc text-ink-3"
-      >
-        {avatar ? (
-          <img src={avatar} alt="" draggable={false} className="size-full object-cover" />
-        ) : (
-          <UserRound size={38} strokeWidth={1.5} />
-        )}
-        <FaceChangeOver size={80} />
-      </button>
-      <input
-        ref={file}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) {
-            setPicture((old) => {
-              if (old) URL.revokeObjectURL(old);
-              return URL.createObjectURL(f);
-            });
-          }
-          e.target.value = "";
-        }}
-      />
-      {picture && (
-        <div className="w-full">
-          <Crop
-            src={picture}
-            onCancel={drop}
-            labels={{ zoom: t("me.zoom"), cancel: t("me.cancel"), done: t("me.done") }}
-            onDone={(blob) => {
-              const r = new FileReader();
-              r.onload = () => {
-                setAvatar(String(r.result));
-                drop();
-              };
-              r.readAsDataURL(blob);
-            }}
-          />
-        </div>
-      )}
-    </>
+  const readFace = (blob: Blob) => {
+    const r = new FileReader();
+    r.onload = () => {
+      setAvatar(String(r.result));
+      drop();
+    };
+    r.readAsDataURL(blob);
+  };
+  // The new one's face, in a form of its own at the title's right, among the logins by its name.
+  const face = (size: number) => (
+    <button
+      type="button"
+      aria-label={t("me.avatar")}
+      disabled={busy}
+      onClick={() => file.current?.click()}
+      className="group g-press relative grid shrink-0 place-items-center overflow-hidden rounded-full g-disc text-ink-3"
+      style={{ width: size, height: size }}
+    >
+      {avatar ? <img src={avatar} alt="" draggable={false} className="size-full object-cover" /> : <UserRound size={size * 0.48} strokeWidth={1.5} />}
+      <FaceChangeOver size={size} />
+    </button>
   );
-
-  if (first) {
-    return (
-      <div className="g-fade flex min-h-dvh items-center justify-center bg-paper p-6 text-ink">
-        <form
-          className="flex w-full max-w-80 flex-col items-center gap-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (typed) void go({ name: typed, ...(avatar ? { avatar } : {}) });
-          }}
-        >
-          <div className="flex items-center gap-2 text-ink">
-            <IrMark size={22} />
-            <span className="text-base font-semibold tracking-tight">{t("local.title")}</span>
-          </div>
-          {avatarPicker}
-          <input
-            value={name}
-            placeholder={t("local.name")}
-            aria-label={t("local.name")}
-            autoFocus
-            onChange={(e) => setName(e.target.value)}
-            className="no-ring h-11 w-full rounded-xl g-field px-3.5 text-center text-sm select-text placeholder:text-ink-3"
-          />
-          <Choice
-            go={{
-              children: t("local.enter"),
-              disabled: !typed,
-              busy,
-              onClick: () => {
-                if (typed) void go({ name: typed, ...(avatar ? { avatar } : {}) });
-              },
-            }}
-          />
-        </form>
-      </div>
-    );
-  }
+  const submit = () => void (typed && go({ name: typed, ...(avatar ? { avatar } : {}) }));
 
   return (
-    <div className="g-fade flex min-h-dvh items-center justify-center bg-paper p-6 text-ink">
-      <div className="flex w-full max-w-xs flex-col gap-4">
-        <div className="flex items-center gap-2 text-ink">
-          <IrMark size={22} />
-          <span className="text-base font-medium">{t("local.title")}</span>
-        </div>
-        <div className="flex flex-col gap-1">
+    <PlanetPage zh={lang === "zh"}>
+      <PlanetHead title={t("local.title")} face={first && face(60)} />
+      {!first && (
+        <div className="-mx-2 mb-5 flex max-h-[40dvh] flex-col gap-1 overflow-y-auto px-2 no-bar">
           {logins.map((l) => (
             <button
               key={l.id}
               type="button"
               disabled={busy}
               onClick={() => void go({ login: l.id })}
-              className="g-press flex h-10 items-center gap-2.5 rounded-md px-2 text-left text-sm text-ink hover:g-picked"
+              className="g-press flex h-11.5 shrink-0 items-center gap-3 rounded-[14px] px-2.5 text-left text-md text-ink hover:g-picked"
             >
-              <Avatar src={l.avatar} name={l.name} size={24} pattern={personPattern(`${l.app}/${l.id}`)} />
+              <Avatar src={l.avatar} name={l.name} size={28} pattern={personPattern(`${l.app}/${l.id}`)} />
               <span className="min-w-0 flex-1 truncate">{l.name}</span>
               {!l.bash && !l.admin && (
                 <span className="g-tag inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 text-ink-3">
@@ -164,76 +96,44 @@ export function LocalLogin() {
             </button>
           ))}
         </div>
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (typed) void go({ name: typed, ...(avatar ? { avatar } : {}) });
+      )}
+      <form
+        className="flex flex-col gap-2.5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <div className="flex items-center gap-2.5">
+          {!first && face(46)}
+          <input
+            value={name}
+            placeholder={t("local.name")}
+            aria-label={t("local.name")}
+            autoFocus={first}
+            onChange={(e) => setName(e.target.value)}
+            className={PLANET_FIELD}
+          />
+        </div>
+        <input
+          ref={file}
+          type="file"
+          accept="image/*"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) {
+              setPicture((old) => {
+                if (old) URL.revokeObjectURL(old);
+                return URL.createObjectURL(f);
+              });
+            }
+            e.target.value = "";
           }}
-        >
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              aria-label={t("me.avatar")}
-              disabled={busy}
-              onClick={() => file.current?.click()}
-              className="group g-press relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full g-disc text-ink-3"
-            >
-              {avatar ? (
-                <img src={avatar} alt="" draggable={false} className="size-full object-cover" />
-              ) : (
-                <UserRound size={18} strokeWidth={1.6} />
-              )}
-              <FaceChangeOver size={36} />
-            </button>
-            <input
-              ref={file}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) {
-                  setPicture((old) => {
-                    if (old) URL.revokeObjectURL(old);
-                    return URL.createObjectURL(f);
-                  });
-                }
-                e.target.value = "";
-              }}
-            />
-            <input
-              value={name}
-              placeholder={t("local.name")}
-              aria-label={t("local.name")}
-              onChange={(e) => setName(e.target.value)}
-              className="no-ring h-9 min-w-0 flex-1 rounded-md g-field px-2.5 text-sm select-text"
-            />
-            <button
-              type="submit"
-              disabled={!typed || busy}
-              className={typed ? "g-press g-picked h-9 shrink-0 rounded-md px-3 text-sm font-medium text-ink disabled:opacity-50" : "h-9 shrink-0 rounded-md px-3 text-sm text-ink-3"}
-            >
-              {t("local.enter")}
-            </button>
-          </div>
-          {picture && (
-            <Crop
-              src={picture}
-              onCancel={drop}
-              labels={{ zoom: t("me.zoom"), cancel: t("me.cancel"), done: t("me.done") }}
-              onDone={(blob) => {
-                const r = new FileReader();
-                r.onload = () => {
-                  setAvatar(String(r.result));
-                  drop();
-                };
-                r.readAsDataURL(blob);
-              }}
-            />
-          )}
-        </form>
-      </div>
-    </div>
+        />
+        {picture && <Crop src={picture} onCancel={drop} labels={{ zoom: t("me.zoom"), cancel: t("me.cancel"), done: t("me.done") }} onDone={readFace} />}
+        <Choice go={{ children: t("local.enter"), disabled: !typed, busy, onClick: submit }} />
+      </form>
+    </PlanetPage>
   );
 }

@@ -75,7 +75,7 @@ import ext from ` + strconv.Quote(extPath) + `;
 const handlers = {};
 const tools = new Map();
 ext({ on(ev, fn) { handlers[ev] = fn; }, registerTool(t) { tools.set(t.name, t); } });
-assert.deepEqual([...tools.keys()].sort(), ["icu"]);
+assert.deepEqual([...tools.keys()].sort(), ["icu", "read_document"]);
 
 // 0. Registered icu tool invokes ir _tool and returns content blocks
 const icuRes = await tools.get("icu").execute("t1", { script: "shot" }, new AbortController().signal, null, { cwd: process.cwd() });

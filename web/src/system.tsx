@@ -3,12 +3,12 @@
 // same.
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight, LoaderCircle, LogOut, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { api } from "./api/client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useApi } from "./api/useapi";
 import type { UpdateState } from "./api/types.gen";
 import { adminBash, useMe, useSettings, useUpdate } from "./data";
 import { t, useLang } from "./i18n";
-import { Field, FIELD_LINE, Item } from "./rows";
+import { Field, FIELD_LINE, Item, LINE_KEY, LineMark } from "./rows";
 import { errText, toast } from "./toast";
 import { cn, IconKey, Switch, Tip } from "./ui";
 import { UpdateAsk } from "./updateask";
@@ -26,7 +26,9 @@ import { UpdateAsk } from "./updateask";
  *  quiet, the row says it). */
 // With no source to look at, one who manages sees the version alone (the small panel, the
 // settings' Iridium: kumo 2026-12-07, a row always there for one who manages).
-export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolean }) {
+// icon: as a line of the small panel (rows.tsx Item).
+export function UpdateItem({ manages, shown, icon }: { manages: boolean; shown: boolean; icon?: ReactNode }) {
+  const api = useApi();
   const lang = useLang();
   const me = useMe().data;
   const u = useUpdate().data;
@@ -60,7 +62,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
   const newer = u.available || u.phase === "restarting";
   if (!(manages && u.source) && !newer)
     return manages ? (
-      <Item label={t("settings.version")}>
+      <Item label={t("settings.version")} icon={icon}>
         <span className="text-xs text-ink-3 tabular-nums">{u.current}</span>
       </Item>
     ) : null;
@@ -79,8 +81,9 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
           disabled={pct !== null || u.phase === "restarting"}
           onClick={() => setAsk(true)}
           aria-haspopup="dialog"
-          className="g-press -mx-1.5 flex min-h-10 w-[calc(100%+0.75rem)] items-center gap-3 rounded-md px-1.5 py-1 text-left hover:g-picked disabled:hover:bg-transparent"
+          className={cn(icon ? LINE_KEY : "g-press -mx-1.5 flex min-h-10 w-[calc(100%+0.75rem)] items-center gap-3 rounded-md px-1.5 py-1 text-left hover:g-picked", "disabled:hover:bg-transparent")}
         >
+          {icon && <LineMark>{icon}</LineMark>}
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
             <span className="size-1.5 shrink-0 rounded-full bg-err" aria-hidden />
             {t("settings.version")}
@@ -103,7 +106,7 @@ export function UpdateItem({ manages, shown }: { manages: boolean; shown: boolea
   const checked = u.checkedAt ? new Date(u.checkedAt).toLocaleString(lang === "zh" ? "zh-CN" : "en", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
   const status = u.phase === "checking" || busy ? t("settings.checking") : u.phase === "failed" ? t("settings.checkFailed") : u.current;
   return (
-    <Item label={t("settings.check")}>
+    <Item label={t(icon ? "settings.version" : "settings.check")} icon={icon}>
       <span className="flex items-center gap-1">
         <Tip label={failed ? u.error : (status === u.current && checked) || status}>
           <span className={`max-w-40 truncate text-xs tabular-nums ${u.phase === "failed" ? "text-err" : "text-ink-3"}`}>{status}</span>
@@ -126,6 +129,7 @@ export const isBeta = (v?: string) => !!v && /^b\.[0-9a-f]{7,40}$/.test(v);
  *  offered the next release. Turned, the daemon looks again, and the update row follows. Where
  *  there is a source; always while this Iridium runs a beta, so it can be turned off. */
 export function BetaSwitch() {
+  const api = useApi();
   const qc = useQueryClient();
   const s = useSettings().data;
   const u = useUpdate().data;
@@ -151,6 +155,7 @@ export function BetaSwitch() {
  *  Turned, the other is asked first; not reached, on is refused (节点离线) and off is this side's
  *  half. Where there is a source. */
 export function SyncSwitch({ app }: { app: string }) {
+  const api = useApi();
   const qc = useQueryClient();
   const s = useSettings().data;
   const u = useUpdate().data;
@@ -175,6 +180,7 @@ export function SyncSwitch({ app }: { app: string }) {
  *  own page, logged in as a person (本机登录): its login ends, and the page asks who again. */
 // row: a line of its own in the error's colour (the settings' foot, kumo 2026-12-07), not a quiet key.
 export function SignOut({ local, row }: { local?: boolean; row?: boolean }) {
+  const api = useApi();
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;

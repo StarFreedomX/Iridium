@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/ghenv"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -30,9 +32,6 @@ const githubClientID = "Ov23liZZDQnAyYHHCNfR"
 
 // githubWeb is where the device flow is asked (a test's server in tests).
 var githubWeb = "https://github.com"
-
-// githubScopes: what gh asks for itself, and workflow so the Actions' files can be pushed.
-const githubScopes = "repo read:org workflow"
 
 type githubFlow struct {
 	member   string
@@ -78,8 +77,8 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errGitHubPanel)
 		return
 	}
-	if githubMember(c) == "" {
-		s.error(w, r, errLoginNeeded)
+	if s.githubMember(c) == "" {
+		s.noGitHubMember(w, r, c)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -93,19 +92,19 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		Error    string `json:"error"`
 		Desc     string `json:"error_description"`
 	}
-	if err := githubPost(ctx, "/login/device/code", url.Values{"client_id": {s.githubClient()}, "scope": {githubScopes}}, &got); err != nil {
-		refuse(w, http.StatusBadGateway, "github", err.Error())
+	if err := githubPost(ctx, "/login/device/code", url.Values{"client_id": {s.githubClient()}, "scope": {ghenv.Scopes}}, &got); err != nil {
+		refuse(w, fault.GitHub, err.Error())
 		return
 	}
 	if got.Device == "" {
-		refuse(w, http.StatusBadGateway, "github", cmp.Or(got.Desc, got.Error, "GitHub gave no code"))
+		refuse(w, fault.GitHub, cmp.Or(got.Desc, got.Error, "GitHub gave no code"))
 		return
 	}
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
 	id := hex.EncodeToString(b)
 	now := time.Now()
-	f := &githubFlow{member: githubMember(c), device: got.Device, interval: time.Duration(max(got.Interval, 5)) * time.Second, expires: now.Add(time.Duration(cmp.Or(got.Expires, 900)) * time.Second)}
+	f := &githubFlow{member: s.githubMember(c), device: got.Device, interval: time.Duration(max(got.Interval, 5)) * time.Second, expires: now.Add(time.Duration(cmp.Or(got.Expires, 900)) * time.Second)}
 	f.next = now.Add(f.interval)
 	githubFlows.Lock()
 	for k, o := range githubFlows.m {
@@ -127,7 +126,7 @@ func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	githubFlows.Lock()
 	f, ok := githubFlows.m[id]
-	if ok && f.member != githubMember(c) {
+	if ok && f.member != s.githubMember(c) {
 		ok = false // another's
 	}
 	now := time.Now()
@@ -143,7 +142,7 @@ func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	githubFlows.Unlock()
 	if !ok {
-		refuse(w, http.StatusNotFound, "no_flow", "no such binding under way")
+		refuse(w, fault.NoFlow, "no such binding under way")
 		return
 	}
 	if early {
@@ -158,7 +157,7 @@ func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		Interval int    `json:"interval"`
 	}
 	if err := githubPost(ctx, "/login/oauth/access_token", url.Values{"client_id": {s.githubClient()}, "device_code": {f.device}, "grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}}, &got); err != nil {
-		refuse(w, http.StatusBadGateway, "github", err.Error())
+		refuse(w, fault.GitHub, err.Error())
 		return
 	}
 	switch got.Error {
@@ -180,11 +179,11 @@ func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, api.GitHubDeviceState{State: map[string]string{"expired_token": "expired", "access_denied": "denied"}[got.Error]})
 		return
 	default:
-		refuse(w, http.StatusBadGateway, "github", "GitHub: "+got.Error)
+		refuse(w, fault.GitHub, "GitHub: "+got.Error)
 		return
 	}
 	if got.Token == "" {
-		refuse(w, http.StatusBadGateway, "github", "GitHub gave no token")
+		refuse(w, fault.GitHub, "GitHub gave no token")
 		return
 	}
 	githubFlows.Lock()
@@ -192,7 +191,7 @@ func (s *Server) pollGitHubDevice(w http.ResponseWriter, r *http.Request) {
 	githubFlows.Unlock()
 	b, err := s.keepGitHub(ctx, f.member, got.Token)
 	if err != nil {
-		refuse(w, http.StatusBadGateway, "github", err.Error())
+		refuse(w, fault.GitHub, err.Error())
 		return
 	}
 	reply(w, http.StatusOK, api.GitHubDeviceState{State: "done", Binding: &b})

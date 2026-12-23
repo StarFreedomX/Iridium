@@ -20,12 +20,17 @@ func Detect(src image.Image, limit int) []image.Rectangle {
 	step := sampleStep(b)
 	edges := gradient(src, step)
 	boxes := edges.frames()
-	boxes = append(boxes, compactRows(group(edges.components(), edges))...)
+	boxes = append(boxes, compactRows(group(edges.components(), edges), edges)...)
 	slices.SortStableFunc(boxes, func(a, b candidate) int { return cmp.Compare(b.score, a.score) })
 	out := make([]image.Rectangle, 0, min(limit, len(boxes)))
 	for _, c := range boxes {
 		r := image.Rectangle{Min: c.Min.Mul(step), Max: c.Max.Mul(step)}.Add(b.Min).Intersect(b)
-		if !duplicate(out, r) {
+		near := out
+		if edges.checkbox(c.Rectangle) {
+			// One in a framed row is a target apart from the row.
+			near = slices.DeleteFunc(slices.Clone(out), func(o image.Rectangle) bool { return area(o) > 4*area(r) })
+		}
+		if !duplicate(near, r) {
 			out = append(out, r)
 			if len(out) == limit {
 				break
@@ -208,6 +213,33 @@ func (m mask) ringMatch(r image.Rectangle, tenths int, ok func(byte) bool) bool 
 		sample(r.Max.X-1, y)
 	}
 	return total > 0 && count*10 >= total*tenths
+}
+
+// checkbox reports whether r is a small square with straight edges on its four sides.
+func (m mask) checkbox(r image.Rectangle) bool {
+	w, h := r.Dx(), r.Dy()
+	if min(w, h) < 12 || max(w, h) > 26 || abs(w-h) > 2 || !r.In(image.Rect(2, 2, m.stride-4, len(m.pix)/m.stride-4)) {
+		return false
+	}
+	side := func(at, dir int, bit byte) bool {
+		for d := range 4 {
+			n := 0
+			for i := 3; i < min(w, h)-3; i++ {
+				x, y := at+dir*d, r.Min.Y+i
+				if bit == horizontal {
+					x, y = r.Min.X+i, at+dir*d
+				}
+				if m.pix[(y+1)*m.stride+x+1]&bit != 0 {
+					n++
+				}
+			}
+			if n*5 >= (min(w, h)-6)*4 {
+				return true
+			}
+		}
+		return false
+	}
+	return side(r.Min.X, 1, vertical) && side(r.Max.X-1, -1, vertical) && side(r.Min.Y, 1, horizontal) && side(r.Max.Y-1, -1, horizontal)
 }
 
 type candidate struct {

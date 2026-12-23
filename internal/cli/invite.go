@@ -14,7 +14,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/irhelp"
 )
 
-const inviteUsageLine = "usage: ir invite [name] [--admin] [--bash] [--all] [--for <login>]"
+const inviteUsageLine = "usage: ir invite [name] [--admin] [--bash] [--all] [--harness <kind,…>] [--for <login>]"
 
 // inviteCmd is ir invite: create a one-time invite link for a new login, or (--for <login>) a
 // one-time device login link for an existing login (POST /v1/internal/invites).
@@ -24,6 +24,7 @@ func inviteCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	admin := fs.Bool("admin", false, "")
 	bash := fs.Bool("bash", false, "")
 	all := fs.Bool("all", false, "")
+	harness := fs.String("harness", "", "")
 	forLogin := fs.String("for", "", "")
 
 	rest := args
@@ -69,8 +70,8 @@ func inviteCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	if len(pos) == 1 {
 		name = pos[0]
 	}
-	if login != "" && (name != "" || *admin || *bash || *all) {
-		fmt.Fprintln(stderr, "ir invite: --for cannot be combined with a new login name or --admin/--bash/--all")
+	if login != "" && (name != "" || *admin || *bash || *all || *harness != "") {
+		fmt.Fprintln(stderr, "ir invite: --for cannot be combined with a new login name or --admin/--bash/--all/--harness")
 		fmt.Fprintln(stderr, inviteUsageLine)
 		return 2
 	}
@@ -81,6 +82,14 @@ func inviteCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		Bash:  *bash,
 		All:   *all,
 		Login: login,
+	}
+	if *harness != "" {
+		for _, k := range strings.Split(*harness, ",") {
+			if k = strings.TrimSpace(k); k == "all" {
+				k = api.AllHarness
+			}
+			req.Harness = append(req.Harness, k)
+		}
 	}
 	var raw json.RawMessage
 	code, err := e.call(http.MethodPost, "/v1/internal/invites", req, &raw)

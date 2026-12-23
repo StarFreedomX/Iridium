@@ -1,17 +1,13 @@
 // The thinking effort as a slider of stops (Codex's), in the model key's panel: dragged, tapped on
-// the track or moved with the keys, it snaps to a level; only a level let go of is sent. A thick
-// track, the knob inside it, the fill a flowing liquid of orange, pink and fire (chat/liquid.ts; the
-// user, 2026-11-06). The knob pulls the liquid after it (chat/goo.ts): springs move the knob, the
-// fill's front and the blobs between, the blobs drawn through the goo filter, so they run together
-// under the liquid. The knob is frosted white balls run together through a goo of its own.
+// the track or moved with the keys, it snaps to a level; only a level let go of is sent. The fill is
+// a jelly in 通用渐变's hues (chat/liquid.ts, drawn by chat/liquidpaint.ts; kumo, 2026-12-23).
 import { effortAt } from "../splash/figure";
 import { Slider } from "@base-ui/react/slider";
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { t, useLang } from "../i18n";
 import { zh, type Key } from "../i18n/zh";
-import { buzz, cn } from "../ui";
-import { pull } from "./goo";
-import { flow } from "./liquid";
+import { buzz, cn, focusRing } from "../ui";
+import { flowIn, type Flowing } from "./liquid";
 
 /** The agents' own names of levels the page has no name for (dsh: a provider's Ultra), by id. */
 const AGENT_NAMES = new Map<string, string>();
@@ -35,46 +31,6 @@ export function restAt(levels: string[], level?: string): { i: number; known: bo
   return { i: m >= 0 ? m : Math.floor((levels.length - 1) / 2), known: false };
 }
 
-/** The blobs between the front and the knob, by size (px). */
-const BLOBS = [15, 12, 10];
-
-/** The goo: blurred, then the alpha pulled hard, so the blobs near one another run together with
- *  round edges. Only the blobs go through it (a cap at the fill's front, those between, one under
- *  the knob); the fill itself is drawn sharp over them. */
-function GooFilter({ id }: { id: string }) {
-  return (
-    <svg aria-hidden width="0" height="0" className="absolute">
-      <filter id={id} x="-10%" y="-60%" width="120%" height="220%" colorInterpolationFilters="sRGB">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="3.5" result="blur" />
-        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 16 -6" />
-      </filter>
-      {/* The knob's own goo (the user, 2026-11-06): its white balls run into one shape, half clear,
-          a soft shadow only outside it. */}
-      <filter id={`${id}k`} x="-10%" y="-100%" width="120%" height="300%" colorInterpolationFilters="sRGB">
-        <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="blur" />
-        <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7" result="goo" />
-        <feGaussianBlur in="goo" stdDeviation="1.5" result="soft" />
-        <feColorMatrix in="soft" mode="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.22 0" result="dark" />
-        <feOffset in="dark" dy="1" result="drop" />
-        <feComposite in="drop" in2="goo" operator="out" result="shadow" />
-        <feColorMatrix in="goo" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 0.6 0" result="frost" />
-        <feMerge>
-          <feMergeNode in="shadow" />
-          <feMergeNode in="frost" />
-        </feMerge>
-      </filter>
-    </svg>
-  );
-}
-
-/** The knob's balls, by size (px), and the spring each follows: the knob itself, then two trailing
- *  it, looser (goo.ts --k1, --k2), as the code the user brought had them. */
-const KNOB = [
-  [28, "--knob"],
-  [23, "--k1"],
-  [19, "--k2"],
-] as const;
-
 /** The keys the slider moves by: kept from the menu around it, whose list would move on them too. */
 const SLIDER_KEY = /^(Arrow|Page|Home$|End$)/;
 
@@ -85,8 +41,9 @@ const SLIDER_KEY = /^(Arrow|Page|Home$|End$)/;
 /** bare: no line of words over the track (the phone's layout under a list of models: a rule over
  *  it says what it is, kumo 2026-11-25). page: a line of a page of rows (a role's, roleboard.tsx),
  *  its words as the rows' are, the splash behind not moved by it. loose: value is the level a
- *  start would run at, not one set: let go of there, it is set. */
-export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose }: { levels: string[]; value?: string; set: (level: string) => Promise<boolean>; aside?: ReactNode; tag?: ReactNode; bare?: boolean; page?: boolean; loose?: boolean }) {
+ *  start would run at, not one set: let go of there, it is set. compact: flush 20px track for
+ *  AgentCard (kumo, 2026-12-21). */
+export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose, compact }: { levels: string[]; value?: string; set: (level: string) => Promise<boolean>; aside?: ReactNode; tag?: ReactNode; bare?: boolean; page?: boolean; loose?: boolean; compact?: boolean }) {
   useLang();
   const [want, setWant] = useState<string | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
@@ -96,47 +53,45 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
   const known = rest.known || drag !== null;
   const n = levels.length;
   const frac = n > 1 ? i / (n - 1) : 0;
-  const fracNow = useRef(frac);
-  fracNow.current = frac;
   // The splash behind, where there is one, goes with the level (splash/).
   useEffect(() => void (known && !page && effortAt(levels[i] ?? "", frac)), [i, known]);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const goo = `goo${useId().replace(/\W/g, "")}`;
-  useEffect(() => {
-    const el = canvas.current;
-    const box = root.current;
-    if (!el || !box) return;
-    const still = !!document.querySelector("[data-still]");
-    // Where the finger is along the track while it holds the knob (0..1), else null: the knob is
-    // drawn there, not at the stop the slider has it at.
-    let held: number | null = null;
-    const at = (e: PointerEvent) => {
-      const r = box.querySelector("[data-track]")?.getBoundingClientRect();
-      return r && r.width > 24 ? Math.min(1, Math.max(0, (e.clientX - r.left - 12) / (r.width - 24))) : null;
+  const track = useRef<HTMLDivElement>(null);
+  const tube = useRef<HTMLSpanElement>(null);
+  const liquid = useRef<Flowing>(null);
+  // Where the finger is along the track as it drags the knob (0..1), else null: the knob is drawn
+  // there, not at the stop the slider has it at.
+  const held = useRef<number | null>(null);
+  const fracNow = useRef(frac);
+  fracNow.current = frac;
+  useLayoutEffect(() => {
+    liquid.current = flowIn(tube.current!, fracNow.current, n, !!document.querySelector("[data-still]"));
+    return () => {
+      liquid.current?.stop();
+      liquid.current = null; // a drag may outlast it
     };
-    // A tap glides to the selected stop. Only a drag follows the pointer directly.
-    let press: { id: number; x: number } | null = null;
-    const down = (e: PointerEvent) => {
-      if (e.button === 0 && e.isPrimary && (e.target as Element).closest?.("[data-track-control]")) press = { id: e.pointerId, x: e.clientX };
-    };
-    const move = (e: PointerEvent) => {
-      if (press?.id === e.pointerId && (held !== null || Math.abs(e.clientX - press.x) >= 2)) held = at(e);
-    };
-    const up = (e: PointerEvent) => {
-      if (press?.id === e.pointerId) {
-        press = null;
-        held = null;
-      }
-    };
-    box.addEventListener("pointerdown", down, true);
-    window.addEventListener("pointermove", move, { passive: true });
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    const stopFlow = flow(el, () => held ?? fracNow.current, still);
-    const stopPull = pull(box, () => fracNow.current, still, () => (still ? null : held));
-    return () => (stopFlow(), stopPull(), box.removeEventListener("pointerdown", down, true), window.removeEventListener("pointermove", move), window.removeEventListener("pointerup", up), window.removeEventListener("pointercancel", up));
   }, []);
+  useLayoutEffect(() => liquid.current?.aim(frac, held.current), [frac]);
+  // A tap glides to the stop under it; only a drag has the knob under the pointer.
+  const down = (e: ReactPointerEvent) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const { left, width, height } = track.current!.getBoundingClientRect(), from = e.clientX, id = e.pointerId;
+    liquid.current?.poke(from - left);
+    const move = (m: PointerEvent) => {
+      if (m.pointerId !== id || (held.current === null && Math.abs(m.clientX - from) < 2)) return;
+      held.current = (m.clientX - left - height / 2) / Math.max(1, width - height);
+      liquid.current?.aim(fracNow.current, held.current);
+    };
+    const over = new AbortController();
+    const up = (m: PointerEvent) => {
+      if (m.pointerId !== id) return;
+      over.abort();
+      held.current = null;
+      liquid.current?.aim(fracNow.current, null);
+    };
+    addEventListener("pointermove", move, { passive: true, signal: over.signal });
+    addEventListener("pointerup", up, { signal: over.signal });
+    addEventListener("pointercancel", up, { signal: over.signal });
+  };
   const commit = (k: number) => {
     setDrag(null);
     const level = levels[k];
@@ -145,17 +100,22 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
     void set(level).then((ok) => ok || setWant(null));
   };
   const name = (
-    <span key={known ? levels[i] : ""} className={cn("g-fade whitespace-nowrap", page ? "text-[15px]" : "text-sm font-medium", !!aside && "justify-self-center", known ? "text-ink-2" : "text-ink-3")}>
+    <span key={known ? levels[i] : ""} className={cn("g-fade whitespace-nowrap", page ? "text-[15px]" : compact ? "text-xs font-medium" : "text-sm font-medium", !!aside && "justify-self-center", known ? "text-ink-2" : "text-ink-3")}>
       {known ? levelName(levels[i]!) : ""}
     </span>
   );
   return (
-    <div ref={root} className={cn("effort-slider px-2.5 select-none [-webkit-touch-callout:none]", bare ? "py-0.5" : "pt-1.5 pb-2")} onKeyDown={(e) => SLIDER_KEY.test(e.key) && e.stopPropagation()} style={{ "--frac": frac } as CSSProperties}>
+    <div
+      data-compact={compact ? "" : undefined}
+      className={cn("effort-slider select-none [-webkit-touch-callout:none]", compact ? "px-0 py-0.5" : cn("px-2.5", bare ? "py-0.5" : "pt-1.5 pb-2"))}
+      onKeyDown={(e) => SLIDER_KEY.test(e.key) && e.stopPropagation()}
+      style={{ "--eh": compact ? "20px" : "24px" } as CSSProperties}
+    >
       {/* With a key beside it (UltraCode), two columns: the track and that key, the level's name over
           the key, centred on it (the user, 2026-11-06). Without one, the track the whole width, the
           name at the end of the line over it: nothing left empty at its right (the user, 2026-11-06). */}
-      <div className={cn("grid items-center gap-x-3", aside ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1")}>
-        <div className={cn("flex min-w-0 items-center justify-between gap-2", page ? "h-12 text-[15px]" : "h-6 text-xs", bare && !tag && "hidden")}>
+      <div className={cn("grid items-center", compact ? "gap-x-2.5" : "gap-x-3", aside ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1")}>
+        <div className={cn("flex min-w-0 items-center justify-between gap-2", page ? "h-12 text-[15px]" : compact ? "h-5 text-xs" : "h-6 text-xs", bare && !tag && "hidden")}>
           <span className={page ? undefined : "text-ink-3"}>{t("composer.effort")}</span>
           <span className="flex min-w-0 items-center gap-2">
             {tag}
@@ -163,42 +123,24 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
           </span>
         </div>
         {aside && !bare && name}
-        <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} className="group/effort min-w-0">
-          <Slider.Control data-track-control className="relative flex h-7 cursor-grab touch-none items-center data-dragging:cursor-grabbing pointer-coarse:h-10">
-            <Slider.Track data-track className="relative h-6 w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]">
-              <span aria-hidden className="absolute inset-0 overflow-hidden rounded-full">
-                {/* Under: the neck the knob draws out, the blobs run together; over: the liquid. */}
-                <span className="absolute inset-0" style={{ filter: `url(#${goo})` }}>
-                  <span className="effort-blob" style={{ "--b": "var(--front)", "--s": "24px" } as CSSProperties} />
-                  {BLOBS.map((size, k) => (
-                    <span key={k} className="effort-blob" style={{ "--b": `var(--b${k})`, "--s": `${size}px` } as CSSProperties} />
-                  ))}
-                  <span className="effort-blob" style={{ "--b": "var(--knob)", "--s": "18px" } as CSSProperties} />
-                </span>
-                <span className="effort-body absolute inset-0">
-                  <canvas ref={canvas} className="absolute inset-0 size-full" />
-                </span>
-              </span>
-              {/* The stops: notches on the line the knob's middle runs along (12px in from each end). */}
-              {levels.map((l, k) => (
-                <span key={l} aria-hidden className={cn("absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-(--dur-2)", k === i ? "bg-white/0" : k < i ? "bg-white/70" : "bg-ink-4")} style={{ left: `calc(12px + (100% - 24px) * ${n > 1 ? k / (n - 1) : 0})` }} />
-              ))}
-              {/* The knob: the liquid frosted under it, and over that its white balls through the goo, so it
-                  stretches and wobbles as it moves. */}
-              <span aria-hidden className="effort-frost pointer-events-none group-has-[:focus-visible]/effort:outline-2 group-has-[:focus-visible]/effort:outline-offset-1 group-has-[:focus-visible]/effort:outline-ink-3" />
-              <span aria-hidden className="pointer-events-none absolute inset-0" style={{ filter: `url(#${goo}k)` }}>
-                {KNOB.map(([size, v]) => (
-                  <span key={v} className="effort-blob effort-ball" style={{ "--b": `var(${v})`, "--s": `${size}px` } as CSSProperties} />
+        <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} {...focusRing} className="group/effort min-w-0">
+          <Slider.Control onPointerDownCapture={down} className={cn("relative flex cursor-grab touch-none items-center data-dragging:cursor-grabbing", compact ? "h-6 pointer-coarse:h-9" : "h-7 pointer-coarse:h-10")}>
+            <Slider.Track ref={track} data-track className="relative h-(--eh) w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]">
+              <span aria-hidden data-tint-surface="" className="pointer-events-none absolute inset-0" style={{ "--frac": frac } as CSSProperties}>
+                {/* The stops: notches on the line the knob's middle runs along. */}
+                {levels.map((l, k) => (
+                  <span key={l} className={cn("absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-(--dur-2)", k === i ? "bg-transparent" : "bg-ink-4")} style={{ left: `calc(var(--eh) / 2 + (100% - var(--eh)) * ${n > 1 ? k / (n - 1) : 0})` }} />
                 ))}
+                <span ref={tube} className="effort-tube absolute inset-0 rounded-full" />
+                <span className="effort-knob group-data-in/effort:outline-2 group-data-in/effort:outline-offset-1 group-data-in/effort:outline-ink-3" />
               </span>
               {/* What the keys and a screen reader take; drawn by the knob above, which glides. */}
-              <Slider.Thumb getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")} aria-label={t("composer.effort")} className="size-[24px] opacity-0 outline-none" />
+              <Slider.Thumb getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")} aria-label={t("composer.effort")} className="size-(--eh) opacity-0 outline-none" />
             </Slider.Track>
           </Slider.Control>
         </Slider.Root>
         {aside && <span className="justify-self-center">{aside}</span>}
       </div>
-      <GooFilter id={goo} />
     </div>
   );
 }

@@ -274,14 +274,17 @@ func Place(exe, prefix, bin string) (string, error) {
 	return dst, link(dst, bin)
 }
 
+// appsHere: is this a system with app bundles (a Mac)? Tests change it.
+var appsHere = runtime.GOOS == "darwin"
+
 // InBundle: is exe the binary of a macOS app (…/X.app/Contents/MacOS/…)?
 func InBundle(exe string) bool {
-	return runtime.GOOS == "darwin" && strings.Contains(exe, ".app/Contents/MacOS/")
+	return appsHere && strings.Contains(exe, ".app/Contents/MacOS/")
 }
 
 // Bundle is the app exe is in ("" none).
 func Bundle(exe string) string {
-	if i := strings.Index(exe, ".app/Contents/MacOS/"); i >= 0 && runtime.GOOS == "darwin" {
+	if i := strings.Index(exe, ".app/Contents/MacOS/"); i >= 0 && appsHere {
 		return exe[:i+len(".app")]
 	}
 	return ""

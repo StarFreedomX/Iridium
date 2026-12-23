@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -32,12 +33,13 @@ func (s *Server) discoverRoutes(mux *http.ServeMux) {
 	// computer joined here by hand alone (kumo, 2026-12-08). Their names, order: the panels'. A
 	// session's place (Satori's channel.update), a folder's marks (channel.update of
 	// folder:<path>) are Satori's.
+	mux.HandleFunc("GET /v1/internal/guilds", s.admin(s.guildsGet))
 	mux.HandleFunc("POST /v1/internal/guilds", s.createGuild)
-	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.admin(s.patchGuild))
-	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.admin(s.deleteGuild))
+	mux.HandleFunc("PATCH /v1/internal/guilds/{id}", s.approverOr(s.ownsGuild, s.patchGuild))
+	mux.HandleFunc("DELETE /v1/internal/guilds/{id}", s.approverOr(s.ownsGuild, s.deleteGuild))
 	mux.HandleFunc("GET /v1/internal/guilds/{id}/avatar", s.guildAvatar)
-	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
-	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.admin(s.guildAvatar))
+	mux.HandleFunc("PUT /v1/internal/guilds/{id}/avatar", s.approverOr(s.ownsGuild, s.guildAvatar))
+	mux.HandleFunc("DELETE /v1/internal/guilds/{id}/avatar", s.approverOr(s.ownsGuild, s.guildAvatar))
 	mux.HandleFunc("PUT /v1/internal/guilds/order", s.admin(s.putGuildOrder))
 }
 
@@ -47,16 +49,17 @@ func (s *Server) createGuild(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	path, isComputer, ok := s.guildPath(w, r, req.Path)
+	path, ok := s.guildPath(w, r, req.Path)
 	if !ok {
 		return
 	}
 	g, err := s.m.CreateWorkspace(path, req.Name, req.Color)
 	if err != nil {
-		s.discoverError(w, err)
+		s.discoverError(w, r, err)
 		return
 	}
-	if c := callerOf(r); isComputer && c.Web() && !s.hasAll(c) {
+	// One not given every group is given the one it made, or would not see it.
+	if c := callerOf(r); c.Web() && !s.hasAll(c) {
 		if err := s.grantOwnGuild(c.ID(), g.ID); err != nil {
 			s.error(w, r, err)
 			return
@@ -106,88 +109,86 @@ func (s *Server) grantOwnGuild(who string, gid int64) error {
 // guildPath validates the same place on creation and rebinding. A group on this
 // Iridium may be unbound (""), or bound to a folder on this host, a connected
 // computer the caller may use, or a linked Iridium sharing that folder (kumo, 2026-12-14).
-func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool, bool) {
+func (s *Server) guildPath(w http.ResponseWriter, r *http.Request, path string) (string, bool) {
 	c := callerOf(r)
 	if path == "" {
 		if err := s.needNonGuest(c); err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
-		return "", false, true
+		return "", true
 	}
 	if strings.TrimSpace(path) == "" {
-		fail(w, http.StatusBadRequest, "no folder path")
-		return "", false, false
+		refuse(w, fault.BadRequest, "no folder path")
+		return "", false
 	}
 	at, _, err := s.placeOf(c, path)
 	if err != nil {
 		s.error(w, r, err)
-		return "", false, false
+		return "", false
 	}
 	var targetApp string
-	var isComputer bool
 	switch at.Kind {
 	case placeHere:
 		if err := s.needNonGuest(c); err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		at = localAt("")
 	case placeComputer:
 		computer, err := s.computerRef(at.ID)
 		if err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		if err := s.usesComputer(c, computer); err != nil {
 			s.error(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		if !s.ownComputer(c, computer) {
 			s.forbid(w, r, errNotOwner)
-			return "", false, false
+			return "", false
 		}
 		targetApp = computer
-		isComputer = true
 		at = localAt(computer)
 	case placeNode:
 		if err := s.readsShared(c, at.ID); err != nil {
 			s.forbid(w, r, err)
-			return "", false, false
+			return "", false
 		}
 		targetApp = at.ID
 	default:
-		refuse(w, http.StatusForbidden, "outside", "another Iridium's folders are grouped on that Iridium, not on "+s.ownName())
-		return "", false, false
+		refuse(w, fault.Outside, "another Iridium's folders are grouped on that Iridium, not on "+s.ownName())
+		return "", false
 	}
 	fold, err := s.folder(r.Context(), c, at)
 	if err != nil {
 		s.folderFault(w, r, err)
-		return "", false, false
+		return "", false
 	}
 	p, err := s.pathAt(c, fold, path)
 	if err != nil {
 		s.error(w, r, err)
-		return "", false, false
+		return "", false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	st, err := fold.Stat(ctx, p)
 	switch {
 	case err != nil && folder.IsComputer(err):
-		s.remoteError(w, err)
-		return "", false, false
+		s.error(w, r, err)
+		return "", false
 	case errors.Is(err, fs.ErrNotExist):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
-		return "", false, false
+		refuse(w, fault.NoSuchPath, err.Error())
+		return "", false
 	case err != nil:
 		s.folderError(w, r, err)
-		return "", false, false
+		return "", false
 	case st.Type != "dir":
-		fail(w, http.StatusBadRequest, "not a folder: "+p)
-		return "", false, false
+		refuse(w, fault.BadRequest, "not a folder: "+p)
+		return "", false
 	}
-	return place.Key(place.Place{App: targetApp, Path: p}), isComputer, true
+	return place.Key(place.Place{App: targetApp, Path: p}), true
 }
 
 // adoptInto puts in group ws the rows in none, not put there by hand, whose folder it is the
@@ -220,10 +221,22 @@ func (s *Server) adoptInto(ctx context.Context, ws int64) {
 func workspaceID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		fail(w, http.StatusBadRequest, "bad workspace id")
+		refuse(w, fault.BadRequest, "bad workspace id")
 		return 0, false
 	}
 	return id, true
+}
+
+// ownsGuild: folder group {id} is at a computer the caller owns: its name, colour and picture are
+// the owner's to change, and it the owner's to remove (kumo, 2026-12-23). Where it is and what
+// it is in stay an admin's.
+func (s *Server) ownsGuild(c caller, r *http.Request) bool {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || s.st == nil {
+		return false
+	}
+	g, err := s.st.Workspace(id)
+	return err == nil && s.ownComputer(c, place.FromKey(g.Path).App)
 }
 
 // Removing a group leaves its channels ungrouped and the folder on disk.
@@ -232,11 +245,36 @@ func (s *Server) deleteGuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !s.seesGuild(callerOf(r), id) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+	c := callerOf(r)
+	if !s.seesGuild(c, id) {
+		refuse(w, fault.NoSuchGuild, "no such group")
 		return
 	}
-	s.discoverDone(w, s.m.DeleteWorkspace(id))
+	// One not given every group saw its channels by the group alone: named in them, it still does.
+	if c.Web() && !s.hasAll(c) {
+		if err := s.nameInGuild(c, id); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
+	s.discoverDone(w, r, s.m.DeleteWorkspace(id))
+}
+
+// nameInGuild names c in each channel of group id it is not named in.
+func (s *Server) nameInGuild(c caller, id int64) error {
+	assigned, err := s.st.Assignments()
+	if err != nil {
+		return err
+	}
+	for ch, a := range assigned {
+		if a.Workspace != id || !s.grantable(ch) || s.named(c, ch) {
+			continue
+		}
+		if err := s.ch.SetPeople(ch, append(s.ch.People(ch), s.memberOf(c))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // patchGuild edits a group without moving the channels assigned to it.
@@ -247,15 +285,19 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	}
 	c := callerOf(r)
 	if !s.seesGuild(c, id) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+		refuse(w, fault.NoSuchGuild, "no such group")
 		return
 	}
 	var req api.GuildPatch
 	if !readJSON(w, r, &req) {
 		return
 	}
+	if (req.Path != nil || req.Position != nil || req.Parent != nil) && !s.panel(c) {
+		s.forbid(w, r, errManageApps)
+		return
+	}
 	if req.Parent != nil && *req.Parent > 0 && !s.seesGuild(c, *req.Parent) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+		refuse(w, fault.NoSuchGuild, "no such group")
 		return
 	}
 	var err error
@@ -265,10 +307,10 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, e := s.st.Workspace(id); e != nil {
-			s.discoverError(w, e)
+			s.discoverError(w, r, e)
 			return
 		}
-		path, _, ok := s.guildPath(w, r, *req.Path)
+		path, ok := s.guildPath(w, r, *req.Path)
 		if !ok {
 			return
 		}
@@ -289,7 +331,7 @@ func (s *Server) patchGuild(w http.ResponseWriter, r *http.Request) {
 	if err == nil && req.Position != nil {
 		err = s.m.MoveGroup(id, *req.Position)
 	}
-	s.discoverDone(w, err)
+	s.discoverDone(w, r, err)
 }
 
 func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
@@ -298,7 +340,7 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.seesGuild(callerOf(r), id) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_guild", "no such group")
+		refuse(w, fault.NoSuchGuild, "no such group")
 		return
 	}
 	key := store.GuildAvatarKey(id)
@@ -315,18 +357,18 @@ func (s *Server) guildAvatar(w http.ResponseWriter, r *http.Request) {
 	default:
 		img, v, ok, e := s.st.Avatar(key)
 		if e != nil {
-			s.fault(w, r, e)
+			s.error(w, r, e)
 			return
 		}
 		if !ok {
-			refuse(w, http.StatusNotFound, "not_found", "no avatar")
+			refuse(w, fault.NotFound, "no avatar")
 			return
 		}
 		serveFace(w, r, img, v)
 		return
 	}
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	s.m.PublishGuilds()
@@ -339,11 +381,11 @@ func (s *Server) putGuildOrder(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	s.discoverDone(w, s.m.SetGroupOrder(req.Keys))
+	s.discoverDone(w, r, s.m.SetGroupOrder(req.Keys))
 }
 
 // errPatchManager wraps an error of the session manager's in patch.
-var errPatchManager = errors.New("session")
+var errPatchManager = errors.New("session") // internal: a branch of the patch
 
 type managerErr struct{ err error }
 
@@ -516,26 +558,26 @@ func (s *Server) patch(ctx context.Context, id string, req api.SessionPatch) err
 	return nil
 }
 
-func (s *Server) discoverDone(w http.ResponseWriter, err error) {
+func (s *Server) discoverDone(w http.ResponseWriter, r *http.Request, err error) {
 	if err != nil {
-		s.discoverError(w, err)
+		s.discoverError(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) discoverError(w http.ResponseWriter, err error) {
+func (s *Server) discoverError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, store.ErrNoWorkspace):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_workspace", err.Error())
+	case fault.Of(err) != nil:
+		s.error(w, r, err)
 	case errors.Is(err, fs.ErrNotExist):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_path", err.Error())
-	case errors.Is(err, fs.ErrExist), errors.Is(err, store.ErrUserNamed):
-		fail(w, http.StatusConflict, err.Error())
+		refuse(w, fault.NoSuchPath, err.Error())
+	case errors.Is(err, fs.ErrExist):
+		refuse(w, fault.Exists, err.Error())
 	case errors.Is(err, fs.ErrPermission):
-		refuse(w, http.StatusForbidden, "outside", err.Error())
+		refuse(w, fault.SystemDenied, err.Error())
 	default:
 		// The rest are what was asked: not a folder, not a folder name, no name.
-		fail(w, http.StatusBadRequest, err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 	}
 }

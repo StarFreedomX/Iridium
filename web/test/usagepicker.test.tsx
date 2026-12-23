@@ -183,3 +183,80 @@ test("keeps an opened offline linked node selectable and lets the user return to
   expect(trigger!.textContent).toContain("Kumo-2");
   expect(document.querySelector(`[aria-label="${t("usage.scope")}"]`)).not.toBeNull();
 });
+
+test("supports 按频道 dimension, 净增 vs 缓存读取 metric toggle, and tap-to-open model breakdown, a model with no price a dash", async () => {
+  usageSpy.mockImplementation(async (_days?: number, _term?: string, by?: string) => {
+    if (by === "channel") {
+      return {
+        days: [],
+        rows: [
+          { day: "115", terminal: "", agent: "agy", model: "Orchestrator (Neon)", turns: 3, input: 4000, output: 1000, cacheRead: 25000, cacheWrite: 0, costUsd: 0.45 },
+          { day: "", terminal: "", agent: "codex", model: "custom-local-model", turns: 1, input: 500, output: 200, cacheRead: 0, cacheWrite: 0, costUsd: 0 },
+        ],
+        terminals: {},
+        channels: { "115": "总指挥大厅" },
+      };
+    }
+    return {
+      days: ["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"],
+      rows: [
+        { day: "2026-12-21", terminal: "kumo", agent: "agy", model: "Orchestrator (Neon)", turns: 3, input: 4000, output: 1000, cacheRead: 25000, cacheWrite: 0, costUsd: 0.45 },
+        { day: "2026-12-21", terminal: "kumo", agent: "codex", model: "custom-local-model", turns: 1, input: 500, output: 200, cacheRead: 0, cacheWrite: 0, costUsd: 0 },
+      ],
+      terminals: { kumo: { name: "Kumo", app: "local" } },
+    };
+  });
+
+  mount(localOnlyApps);
+  await flush();
+
+  // Net vs cache breakdown renders under Cost metric.
+  expect(document.body.textContent).toContain("5.7k"); // net tokens: 4000+1000+500+200
+  expect(document.body.textContent).toContain("25k"); // cacheRead: 25000
+
+  // Switch metric to 净增 (Net tokens).
+  const netRadio = document.querySelector<HTMLButtonElement>(`[aria-label="${t("usage.metric")}"] [aria-label="${t("usage.netMetric")}"]`);
+  expect(netRadio).not.toBeNull();
+  act(() => netRadio!.click());
+  await flush();
+  expect(netRadio!.getAttribute("aria-checked")).toBe("true");
+
+  // Tap/click avatar button opens model breakdown popover without toggling the row out.
+  const modelsBtn = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("usage.modelsOf", { name: "Kumo" })}"]`);
+  expect(modelsBtn).not.toBeNull();
+  act(() => modelsBtn!.click());
+  await flush();
+  expect(document.body.textContent).toContain("Orchestrator");
+  const unpriced = document.querySelector('[title="custom-local-model"]');
+  expect(unpriced?.parentElement?.lastElementChild?.textContent).toBe("—");
+
+  // Switch dimension to 按频道 (by=channel).
+  const chRadio = document.querySelector<HTMLButtonElement>(`[aria-label="${t("usage.dimension")}"] [aria-label="${t("usage.byChannel")}"]`);
+  expect(chRadio).not.toBeNull();
+  act(() => chRadio!.click());
+  await flush();
+  expect(usageSpy).toHaveBeenCalledWith(7, undefined, "channel", undefined, undefined, "agents", undefined);
+  const chSection = document.querySelector(`section[aria-label="${t("usage.channels")}"]`);
+  expect(chSection).not.toBeNull();
+  expect(chSection!.textContent).toContain("总指挥大厅");
+  expect(chSection!.textContent).toContain(t("usage.noChannel"));
+});
+
+test("hundreds of channels: only the rows in view are drawn, and with all of them in the figure is the days'", async () => {
+  const day = "2026-12-21";
+  const row = { terminal: "kumo", agent: "claude" as const, model: "claude-opus-5-5", turns: 1, input: 100, output: 20, cacheRead: 0, cacheWrite: 0, costUsd: 1 };
+  usageSpy.mockImplementation(async (_days: number, _term: unknown, by: unknown) =>
+    by === "channel"
+      ? { ...emptyUsage(""), rows: [...Array.from({ length: 300 }, (_, i) => ({ ...row, day: `c${i}` })), { ...row, day: "free", model: "unknown-model", costUsd: 0 }], channels: { c0: "First", free: "Free" } }
+      : { ...emptyUsage(""), rows: [{ ...row, day, turns: 300, input: 30_000, output: 6000, costUsd: 300 }] },
+  );
+  mount(localOnlyApps);
+  await flush();
+  act(() => document.querySelector<HTMLButtonElement>(`[aria-label="${t("usage.dimension")}"] [aria-label="${t("usage.byChannel")}"]`)!.click());
+  await flush();
+  const items = document.querySelectorAll('[data-row^="ch:"]');
+  expect(items.length).toBeGreaterThan(5);
+  expect(items.length).toBeLessThan(40);
+  expect(document.querySelector('[role="listitem"]')!.getAttribute("aria-setsize")).toBe("301");
+  expect(document.querySelector('[aria-live="polite"]')!.textContent).toBe("$300");
+});

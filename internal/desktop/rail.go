@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +32,7 @@ import (
 //   - not logged in to: faded, grey, a dashed ring;
 //   - bottom right: the number of pending requests or a green dot while something runs.
 // Pressed, it is shown in this window; dragged, it moves in the list (app.json); dragged out and
-// let go outside the window, another window shows it (kumo #185); its menu: 授权操作, 改名,
+// let go outside the window, another window shows it (kumo #185); its menu: 权限配置, 改名,
 // 重新载入, 移除.
 
 const (
@@ -108,8 +109,8 @@ type railState struct {
 	hidden  bool    // put away (Config.RailHidden): a key at the window's top left brings it back
 	tilt    float32 // degrees for the selected server photo
 	items   []railItem
-	shown   string // the Iridium shown; "": the app's own page
-	view    string // the app's own page's part, shown
+	shown   string  // the Iridium shown; "": the app's own page
+	view    string  // the app's own page's part, shown
 	hubOpen bool    // the standalone Inbox & Favorites window is open
 	todo    int     // total pending todo items across all servers
 	upd     updView // app update state shown above Inbox (selfupdate.go)
@@ -215,6 +216,9 @@ func (u *ui) railRefresh() {
 			return
 		}
 		c, _ := loadConfig()
+		if isPhone {
+			u.tellMarks(c)
+		}
 		u.refreshTrayPanel(c)
 		for _, m := range ms {
 			if m.win != nil {
@@ -222,6 +226,37 @@ func (u *ui) railRefresh() {
 			}
 		}
 	}()
+}
+
+// marks is what runs at each Iridium in the list and how many sessions there wait on the person: as
+// its page said (one still there: closed, or logged out of, it says nothing any more) and as its
+// side has it.
+func (u *ui) marks(c Config) map[string]railLamps {
+	out := map[string]railLamps{}
+	u.mu.Lock()
+	for _, a := range u.shows {
+		if l, ok := u.lamps[a]; ok {
+			out[a] = railLamps{Running: l.Running, Asks: max(l.Asks, 0)}
+		}
+	}
+	u.mu.Unlock()
+	u.side.Lock()
+	defer u.side.Unlock()
+	for _, s := range c.Servers {
+		l := out[s.URL]
+		if at := u.side.sides[s.URL]; at.Up && at.Side.Badge != nil {
+			l.Running = l.Running || at.Side.Badge.Running
+			l.Asks = max(l.Asks, at.Side.Badge.Approvals)
+		}
+		if s.ApprovalReminder == "silent" {
+			l.Asks = 0
+		}
+		if !s.LoggedIn && !(s.Local && loopback(s.URL)) {
+			l = railLamps{}
+		}
+		out[s.URL] = l
+	}
+	return out
 }
 
 // railRefreshIn draws m's rail and what it shows again, c the list as it is now.
@@ -235,13 +270,6 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		} else {
 			page = m.home.view.Load()
 		}
-		// Said by a page still there: one closed (its window, logged out) says nothing any more.
-		lamps := map[string]railLamps{}
-		for _, a := range u.shows {
-			if l, ok := u.lamps[a]; ok {
-				lamps[a] = l
-			}
-		}
 		u.mu.Unlock()
 		var rail *railState
 		starting := false
@@ -253,7 +281,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), upd: upd, pal: railDay}
 			rail.tint, rail.frame = previewed(c.railTint(), c.FaceRim)
 			setRailTintCache(c.railTint())
-			if c.railTint() == "wave" {
+			if c.railTint() == "wave" && !isPhone {
 				u.waveRail()
 			}
 			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]
@@ -261,12 +289,9 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 				rail.pal = railNight
 			}
 			u.side.Lock()
-			sides := map[string]sideAt{}
-			for k, v := range u.side.sides {
-				sides[k] = v
-			}
+			starting = u.side.sides[shown].Starting
 			u.side.Unlock()
-			starting = sides[shown].Starting
+			marks := u.marks(c)
 			for _, a := range u.railOrder(c) {
 				s := c.server(a)
 				it := railItem{url: a, label: s.label(), local: s.Local, loggedIn: s.LoggedIn || s.Local && loopback(s.URL), face: faceImage(s.Face)}
@@ -277,19 +302,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 						it.label = s.Title
 					}
 				}
-				if l, ok := lamps[a]; ok && it.loggedIn {
-					it.running, it.asks = l.Running, max(l.Asks, 0)
-				}
-				if at, ok := sides[a]; ok && at.Up && it.loggedIn && at.Side.Badge != nil {
-					b := at.Side.Badge
-					it.running = it.running || b.Running
-					if s.ApprovalReminder != "silent" {
-						it.asks = max(it.asks, b.Approvals)
-					}
-				}
-				if s.ApprovalReminder == "silent" {
-					it.asks = 0
-				}
+				it.running, it.asks = marks[a].Running, marks[a].Asks
 				rail.items = append(rail.items, it)
 			}
 		}
@@ -389,19 +402,20 @@ const coverDelay = 150 * time.Millisecond
 func coverView(c *mui.Context, d mainDraw, g, o float32, p railPalette, tall bool, inset float32) {
 	it := d.cover
 	ground := p.paper.Alpha(g)
+	animate := !d.stuck && !d.unseen && o >= 0.01
 	if tall {
 		mui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ground).AlignItems(mui.Stretch).Children(func() {
 			coverBar(c, inset, o, p)
 			mui.Column(c).Grow(1).MinHeight(0).AlignItems(mui.Center).Justify(mui.Center).Children(func() {
-				coverMain(c, d, o, p, p.paper.Alpha(o))
+				coverMain(c, d, o, p, p.paper.Alpha(o), animate)
 			})
 		})
 		return
 	}
 	mui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ground).AlignItems(mui.Stretch).Children(func() {
-		coverSide(c, it, o, d.sideW, p)
+		coverSide(c, it, o, d.sideW, p, animate)
 		mui.Column(c).Grow(1).MinWidth(0).AlignItems(mui.Center).Justify(mui.Center).Children(func() {
-			coverMain(c, d, o, p, p.paper.Alpha(o))
+			coverMain(c, d, o, p, p.paper.Alpha(o), animate)
 		})
 	})
 }
@@ -441,10 +455,13 @@ func coverBar(c *mui.Context, inset, o float32, p railPalette) {
 }
 
 // coverSide is the sidebar's sketch: its head (the face, the name, two buttons), two groups of
-// rows (a face, two lines), and the one signed in at its foot; the rows breathe.
-func coverSide(c *mui.Context, it *railItem, o, sideW float32, p railPalette) {
+// rows (a face, two lines), and the one signed in at its foot; the rows breathe while connecting.
+func coverSide(c *mui.Context, it *railItem, o, sideW float32, p railPalette, animate bool) {
 	col := mui.Column(c).Width(sideW).Shrink(0).Padding(0, 14, 14, 14).BorderEndWidth(1).BorderColor(p.edge.Alpha(o))
-	breath := 0.6 + 0.4*col.Loop("breath", 1800*time.Millisecond, mui.Bounce(mui.EaseInOut))
+	breath := float32(0.85)
+	if animate {
+		breath = 0.6 + 0.4*col.Loop("breath", 1800*time.Millisecond, mui.Bounce(mui.EaseInOut))
+	}
 	bar := p.ink.Alpha(0.06 * o * breath)
 	col.Children(func() {
 		// The head as the page has it (web/src/sidebar.tsx head): Iridium's mark, the name the app
@@ -500,47 +517,105 @@ const coverBandGlyphs = "abcdefghijklmnopqrstuvwxyz0123456789{}[]()<>=+-*/&|!?:;
 
 var coverBandWords = []string{"mygo", "satori", "iridium"}
 
-// coverBand is each row's text (twice its length, it loops) and speed (cells a second, the sign
-// its way), made once.
-var coverBand = sync.OnceValue(func() (rows []struct {
-	text  []string
-	speed float32
-}) {
+type coverBandRow struct {
+	text  string  // ASCII, a cell each; it loops
+	speed float32 // cells a second, the sign its way
+}
+
+// coverBand is the band's rows, made once.
+var coverBand = sync.OnceValue(func() (rows []coverBandRow) {
 	r := rand.New(rand.NewPCG(7, 11))
 	n := int(math.Ceil(float64(bandH / bandRow)))
 	for i := range n {
-		var t []string
+		var t []byte
 		for len(t) < 72 {
 			if r.IntN(9) == 0 {
-				for _, ch := range coverBandWords[r.IntN(len(coverBandWords))] {
-					t = append(t, string(ch))
-				}
+				t = append(t, coverBandWords[r.IntN(len(coverBandWords))]...)
 				continue
 			}
-			t = append(t, string(coverBandGlyphs[r.IntN(len(coverBandGlyphs))]))
+			t = append(t, coverBandGlyphs[r.IntN(len(coverBandGlyphs))])
 		}
 		sign := float32(1)
 		if i%2 == 1 {
 			sign = -1
 		}
-		rows = append(rows, struct {
-			text  []string
-			speed float32
-		}{t, sign * (0.9 + r.Float32()*2.1)})
+		rows = append(rows, coverBandRow{string(t), sign * (0.9 + r.Float32()*2.1)})
 	}
 	return rows
 })
 
+// coverBandAlpha is how strong the band's ink is at x, y of its box, in steps of coverBandStep, so
+// that neighbours share one: a span for each glyph (1,500 a frame) held the Mac's main thread.
+func coverBandAlpha(x, y, cx, cy float32) float32 {
+	dx, dy := x-cx, (y-cy)*1.3
+	dist := float32(math.Hypot(float64(dx), float64(dy)))
+	a := 1 - (dist-bandHole)/(bandW/2-bandHole)
+	a = min(max(a, 0), 1)
+	a = a * a * 0.17
+	// Fainter under the words below the face, so they read: softly, out to an ellipse
+	// round them, no edge to it (otae-c #654: a box's edges looked a filter laid on).
+	ex, ey := dx/150, (y-(cy+bandHole+50))/62
+	if e := float32(math.Sqrt(float64(ex*ex + ey*ey))); e < 1 {
+		k := min(max((e-0.3)/0.7, 0), 1)
+		a *= 0.25 + 0.75*k*k*(3-2*k)
+	}
+	return float32(math.Round(float64(a/coverBandStep))) * coverBandStep
+}
+
+const coverBandStep = float32(0.012)
+
+// coverBandSpans is row's glyphs from cell start on, cols of them, the first's middle at x0 of the
+// box, a run of one alpha a span. skip is how many cells before the first seen.
+func coverBandSpans(row coverBandRow, start, cols int, x0, cell, y, cx, cy float32, ink mui.Color, o float32) (skip int, spans []mui.Span) {
+	n, last := len(row.text), -1
+	buf := make([]byte, 0, cols)
+	var at float32
+	flush := func() {
+		if len(buf) > 0 {
+			spans = append(spans, mui.Span{Text: string(buf), Font: "monospace", Size: 12, LetterSpacing: 3.6, Color: ink.Alpha(at * o)})
+			buf = buf[:0]
+		}
+	}
+	for k := range cols {
+		a := coverBandAlpha(x0+float32(k)*cell, y, cx, cy)
+		// A span whose color is clear is in the theme's text color: white at night (otae-c #647).
+		g := row.text[((start+k)%n+n)%n]
+		if ink.Alpha(a*o).A == 0 {
+			if last < 0 {
+				skip++
+				continue
+			}
+			g = ' '
+		} else {
+			last = k
+			if a != at {
+				flush()
+				at = a
+			}
+		}
+		buf = append(buf, g)
+	}
+	if last < 0 {
+		return 0, nil
+	}
+	flush()
+	return skip, spans
+}
+
 // coverMain is the rest of the cover: the face in the code band, the name, address, and the
-// light going along its line (连接中), or 重试.
-func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.Color) {
+// light going along its line (连接中), or 重试. Still where the page is stuck or the window is not
+// seen: nothing is drawn again and again while away.
+func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.Color, animate bool) {
 	it := d.cover
 	box := mui.Box(c).Size(bandW, bandH).Clip()
-	t := box.Loop("flow", 10*time.Minute, mui.Linear) * 600 // seconds
-	cx, cy := bandW/2, bandH/2-36                           // the face's middle; the words go below it
+	var t float32
+	if animate {
+		t = box.Loop("flow", 10*time.Minute, mui.Linear) * 600 // seconds
+	}
+	cx, cy := bandW/2, bandH/2-36 // the face's middle; the words go below it
 	ink := p.ink
 	box.Draw(func(pt *mui.Painter, r mui.Rect) {
-		if o < 0.01 {
+		if o < 0.01 || r.W <= 0 {
 			return // the ground alone, so far
 		}
 		ten, _ := pt.MeasureText(0, mui.Span{Text: "0000000000", Font: "monospace", Size: 12, LetterSpacing: 3.6})
@@ -548,36 +623,19 @@ func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.
 		if cell <= 0 {
 			return
 		}
+		if animate {
+			pt.AnimationFrameRate(30)
+		}
 		cols := int(r.W/cell) + 2
-		spans := make([]mui.Span, cols)
 		for i, row := range coverBand() {
 			y := float32(i)*bandRow + 2
 			off := row.speed * t
 			start := int(math.Floor(float64(off)))
-			frac := off - float32(start)
-			x0 := r.X - frac*cell
-			n := len(row.text)
-			for k := range cols {
-				x := x0 + float32(k)*cell + cell/2 - r.X
-				dx, dy := x-cx, (y+bandRow/2-cy)*1.3
-				dist := float32(math.Hypot(float64(dx), float64(dy)))
-				a := 1 - (dist-bandHole)/(bandW/2-bandHole)
-				a = min(max(a, 0), 1)
-				a = a * a * 0.17
-				// Fainter under the words below the face, so they read: softly, out to an ellipse
-				// round them, no edge to it (otae-c #654: a box's edges looked a filter laid on).
-				ex, ey := dx/150, (y+bandRow/2-(cy+bandHole+50))/62
-				if e := float32(math.Sqrt(float64(ex*ex + ey*ey))); e < 1 {
-					k := min(max((e-0.3)/0.7, 0), 1)
-					a *= 0.25 + 0.75*k*k*(3-2*k)
-				}
-				col, g := ink.Alpha(a*o), row.text[((start+k)%n+n)%n]
-				if col.A == 0 {
-					g = " " // a span whose color is clear is in the theme's text color: white at night (otae-c #647)
-				}
-				spans[k] = mui.Span{Text: g, Font: "monospace", Size: 12, LetterSpacing: 3.6, Color: col}
+			x0 := -(off - float32(start)) * cell
+			skip, spans := coverBandSpans(row, start, cols, x0+cell/2, cell, y+bandRow/2, cx, cy, ink, o)
+			if len(spans) > 0 {
+				pt.RichText(r.X+x0+float32(skip)*cell, r.Y+y, 0, spans...)
 			}
-			pt.RichText(x0, r.Y+y, 0, spans...)
 		}
 	})
 	box.Children(func() {
@@ -606,7 +664,10 @@ func coverMain(c *mui.Context, d mainDraw, o float32, p railPalette, ground mui.
 			}
 			const w, glint = float32(128), float32(44)
 			line := mui.Box(c).Size(w, 2).Radius(1).Background(p.ink.Alpha(0.08 * o)).Clip()
-			at := line.Loop("glint", 1400*time.Millisecond, mui.EaseInOut)
+			at := float32(0.5)
+			if animate {
+				at = line.Loop("glint", 1400*time.Millisecond, mui.EaseInOut)
+			}
 			line.Children(func() {
 				mui.Box(c).Absolute().Top(0).Left(-glint+(w+glint)*at).Size(glint, 2).LinearGradient(mui.LinearGradient{
 					Angle: 90, Stops: []mui.GradientStop{{Color: p.ink.Alpha(0), At: 0}, {Color: p.ink.Alpha(0.6 * o), At: 0.5}, {Color: p.ink.Alpha(0), At: 1}},
@@ -644,26 +705,34 @@ func (m *mainWin) content(u *ui) mygo.Content {
 func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 	{
 		d := m.draw
+		if m.win != nil {
+			d.unseen = m.win.IsMinimized() || !m.win.IsVisible()
+		}
 		if d.rail != nil {
 			// The rail's menus and its popovers in the pages' look, not the theme's blue.
 			c.SetTheme(d.rail.pal.theme())
 		}
 		// No rail (nothing in the list): as one hidden, with nothing to bring back.
 		at, hidden := "left", true
-		if d.rail != nil {
-			at, hidden = d.rail.at, d.rail.hidden
-		}
-		shown := d.rail != nil && !hidden
 		// The page's size, in its pixels: its layout (portrait) as it has it.
 		w, h := c.Size()
+		z := d.zoom
+		if z <= 0 {
+			z = 1
+		}
+		if d.rail != nil {
+			// A phone's page has the rail itself over its list (web/src/serverrail.tsx); beside it
+			// once it is as a computer's.
+			at, hidden = d.rail.at, d.rail.hidden || isPhone && portrait(w/z, h/z)
+		}
+		shown := d.rail != nil && !hidden
+		if isPhone && m.railOut.Swap(shown) != shown && shown && railTintCached() == "wave" {
+			u.waveRail()
+		}
 		if shown && at == "top" {
 			h -= railTopH + 1
 		} else if shown {
 			w -= railW + 1
-		}
-		z := d.zoom
-		if z <= 0 {
-			z = 1
 		}
 		tall := portrait(w/z, h/z)
 		ch := chromeFor(runtime.GOOS, at, hidden, tall)
@@ -686,22 +755,26 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		if ch.Expand {
 			inset = keyX + expandSize + 8
 		}
-		u.setChrome(m, pageChrome{Keys: ch.Keys, Inset: inset / z})
+		u.setChrome(m, pageChrome{Keys: ch.Keys, Inset: inset / z, Rail: isPhone && shown})
 		lit := ch.Lights > 0 && !ch.OverPage
 		defer func() {
 			if ch.Expand {
 				m.expandKey(c, u, d.rail, keyX)
 			}
 		}()
+		if isPhone {
+			c.OnShortcut(0, mui.KeyBack, func() { go u.back(m) })
+		}
 		var root mui.Element
 		if at == "top" {
 			root = mui.Column(c).Fill().AlignItems(mui.Stretch)
 		} else {
 			root = mui.Row(c).Fill().AlignItems(mui.Stretch)
 		}
+		var pressed bool
 		root.Children(func() {
 			if shown {
-				m.railView(c, u, d.rail, lit)
+				pressed = m.railView(c, u, d.rail, lit)
 			}
 			if d.page != nil {
 				area := mui.Box(c).Grow(1).MinWidth(0)
@@ -757,6 +830,14 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 				})
 			}
 		})
+		// Focusing the WebView mid-press blurs the native surface. It then loses
+		// the release that would finish the click or drop the dragged icon.
+		if m.focusPage && !pressed {
+			m.focusPage = false
+			if !m.edit.open && d.page != nil && m.win.IsFocused() {
+				d.page.Focus()
+			}
+		}
 	}
 }
 
@@ -783,7 +864,7 @@ const pageFoot = 56
 
 // railView draws the rail, its gear level with the page's foot beside it.
 // lit: a Mac's own buttons over it (winChrome), its first Iridium after them.
-func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
+func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) (pressed bool) {
 	p := r.body()
 	z := r.zoom
 	if z <= 0 {
@@ -813,7 +894,9 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 	}
 	bar.DragWindow().Children(func() {
 		for _, it := range r.items {
-			m.railIcon(c.Key(it.url), u, r, it)
+			if m.railIcon(c.Key(it.url), u, r, it) {
+				pressed = true
+			}
 		}
 		m.railKey(c.Key("add"), u, r, iconPlus, say("添加服务器"), "add")
 		mui.Spacer(c).Grow(1)
@@ -821,8 +904,8 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 			m.railUpdateKey(c.Key("update"), u, r)
 		}
 		m.railHubKey(c.Key("hub"), u, r)
-		onConsole := r.shown == "" && (r.view == "console" || r.view == "prefs")
-		m.railActionKey(c.Key("console"), r, iconSettings, say("本机控制台"), onConsole, func() {
+		onConsole := r.shown == "" && r.view == "console"
+		m.railActionKey(c.Key("console"), r, iconSettings, say("应用设置"), onConsole, func() {
 			go u.toggleConsoleIn(m)
 		})
 	})
@@ -831,6 +914,7 @@ func (m *mainWin) railView(c *mui.Context, u *ui, r *railState, lit bool) {
 	} else {
 		mui.Box(c).Width(1).Background(p.edge)
 	}
+	return pressed
 }
 
 // Only the visible server gets repeat presses. A loading page still needs the
@@ -871,8 +955,8 @@ func (m *mainWin) tearOut(u *ui, address string, at mui.Point) {
 	}()
 }
 
-// railIcon draws an Iridium in the rail.
-func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
+// railIcon draws an Iridium and reports a press even after the pointer leaves the icon.
+func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) bool {
 	p := r.body()
 	shown := r.shown == it.url
 	sw, sh := r.slot()
@@ -951,17 +1035,11 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 				Border(1.2, p.ink3).BorderStyle(mui.BorderDashed)
 		}
 		if it.running && it.asks == 0 {
-			mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+railIcon-10).Size(12, 12).Radius(6).
-				Background(p.plus).Border(2.5, p.bg)
+			dot := mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+railIcon-10).Size(12, 12).Padding(2)
+			railCut(c, dot, r, mui.Color{}).Children(func() { mui.Box(c).Size(8, 8).Radius(4).Background(p.plus) })
 		}
 		if it.asks > 0 {
-			n := "9+"
-			if it.asks < 10 {
-				n = string(rune('0' + it.asks))
-			}
-			mui.Column(c).Absolute().Left(left+railIcon-12).Top(top+railIcon-12).MinWidth(17).Height(17).Radius(9).
-				PaddingX(4).Background(p.warn).Border(2.5, p.bg).AlignItems(mui.Center).Justify(mui.Center).
-				Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+			railCount(c, r, it.asks, left-3, top+railIcon-13, mui.Color{})
 		}
 	})
 	label := it.label
@@ -989,12 +1067,11 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 	url := it.url
 	// Drawn in the window as the pages' menus (otae-c, 2026-12-03: the system's on Windows).
 	slot.PopoverMenu(func(menu *mui.Menu) {
-		if menu.Item(say("授权操作")).Disabled(it.local).Chosen() {
+		if menu.Item(say("权限配置")).Disabled(it.local).Chosen() {
 			go u.openAppSettings(url)
 		}
 		if menu.Item(say("改名")).Chosen() {
 			m.edit = railEdit{url: url, open: true, text: strings.TrimSuffix(it.label, " · "+say("未登录"))}
-			m.editing.Store(true)
 			if it.local && it.label == say("此电脑") {
 				m.edit.text = ""
 			}
@@ -1018,6 +1095,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 			if !m.edit.focused {
 				// The page had the keyboard: AutoFocus alone left it there.
 				m.edit.focused = true
+				setTyping(m.handle, true)
 				in.Focus()
 			}
 			if in.Submitted() {
@@ -1028,9 +1106,11 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) {
 		})
 		if !m.edit.open {
 			m.edit = railEdit{}
-			m.editing.Store(false)
+			setTyping(m.handle, false)
 		}
 	}
+	_, pressed := slot.PressedButton()
+	return pressed
 }
 
 // expandSize is the rail's key at the window's top left, the rail hidden: as large as the pages'
@@ -1145,7 +1225,7 @@ func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
 	var label string
 	switch v.Phase {
 	case "ready":
-		label = fmt.Sprintf(say("重启以更新到 %s"), version.Short(v.Version))
+		label = fmt.Sprintf(say(map[bool]string{true: "下载 %s", false: "重启以更新到 %s"}[isPhone]), version.Short(v.Version))
 	case "downloading":
 		label = fmt.Sprintf(say("下载中 %d%%"), v.Pct)
 	case "applying":
@@ -1213,6 +1293,33 @@ func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
 	}
 }
 
+// railCut fills el, round, in the rail's ground just there (railState.groundAt) under over: the gap
+// round a mark. In any other shade it is a halo.
+func railCut(c *mui.Context, el mui.Element, r *railState, over mui.Color) mui.Element {
+	w, h := c.Size()
+	return el.Draw(func(pt *mui.Painter, b mui.Rect) {
+		at := (b.Y + b.H/2) / h
+		if r.at == "top" {
+			at = (b.X + b.W/2) / w
+		}
+		pt.Fill(b, over.Over(r.groundAt(at)), b.H/2)
+	})
+}
+
+// railCount draws a count waiting on you, 16 high, its right end at right from the slot's (9+ is
+// wider inward), a gap of 2 round it (railCut).
+func railCount(c *mui.Context, r *railState, count int, right, top float32, over mui.Color) {
+	n := "9+"
+	if count < 10 {
+		n = strconv.Itoa(count)
+	}
+	ring := mui.Column(c).Absolute().Right(right - 2).Top(top - 2).MinWidth(20).Height(20).Padding(2).AlignItems(mui.Stretch)
+	railCut(c, ring, r, over).Children(func() {
+		mui.Column(c).Height(16).Radius(8).PaddingX(3).Background(r.pal.warn).AlignItems(mui.Center).Justify(mui.Center).
+			Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+	})
+}
+
 // railHubKey draws the rail button for the standalone mixed Inbox & Favorites window, with an
 // amber badge when pending todo items exist across servers.
 func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
@@ -1236,13 +1343,15 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 		}
 		key.Children(func() { mui.Icon(c, coverInbox).Size(18, 18) })
 		if r.todo > 0 {
-			n := "9+"
-			if r.todo < 10 {
-				n = string(rune('0' + r.todo))
+			// On the tray's top right corner, cut out of what the key stands on.
+			over := mui.Color{}
+			switch {
+			case on:
+				over = r.pal.picked
+			case hover:
+				over = p.fill
 			}
-			mui.Column(c).Absolute().Left(left+railIcon-12).Top(top+railIcon-12).MinWidth(17).Height(17).Radius(9).
-				PaddingX(4).Background(p.warn).Border(2.5, p.bg).AlignItems(mui.Center).Justify(mui.Center).
-				Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+			railCount(c, r, r.todo, left+2, top+2, over)
 		}
 	})
 	label := say("收件箱与收藏")
@@ -1326,6 +1435,7 @@ func (u *ui) removeServer(address, label string) {
 	if err != nil || r.Button != 0 {
 		return
 	}
+	u.dropAsk(address)
 	if c, err := updateConfig(func(c *Config) { c.remove(address) }); err == nil {
 		u.joins.Sync(c)
 		u.gone(address)

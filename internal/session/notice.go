@@ -112,6 +112,13 @@ func (m *Manager) Watch(f func(Notice)) {
 	m.wmu.Unlock()
 }
 
+// goesOn: hosted session id's agent is in a turn as it is taken up (Turns.GoesOn).
+func (m *Manager) goesOn(id string) {
+	m.wmu.Lock()
+	m.turns.GoesOn(id)
+	m.wmu.Unlock()
+}
+
 func (m *Manager) notify(ns ...Notice) {
 	if len(ns) == 0 {
 		return
@@ -131,11 +138,38 @@ func (m *Manager) notify(ns ...Notice) {
 
 // Turns stamps notices with the turn they are of (Notice.Turn), per session, as they are told in
 // order. A turn begins with NoticeTurnStart, or with the first thing its agent writes or does
-// where none was begun (a turn going on across a restart); it is over with NoticeTurnEnd or
-// NoticeEnded. Its zero value is ready; it is not safe for use by two at a time.
+// where none was begun; it is over with NoticeTurnEnd or NoticeEnded. One going on across a
+// restart keeps its id (Before): its calls, its person and its grants are kept under it. Its zero
+// value is ready; it is not safe for use by two at a time.
 type Turns struct {
 	now  map[string]string // session: the turn going on
 	next map[string]string // session: the id the next turn will have (an input taken between turns)
+	// before: by session, the turn going on as the process before this one ended, until this one
+	// is told that it goes on, that it is over, or that another began.
+	before map[string]string
+}
+
+// Before: turn was going on in session as the process before this one ended.
+func (t *Turns) Before(session, turn string) {
+	if t.before == nil {
+		t.before = map[string]string{}
+	}
+	t.before[session] = turn
+}
+
+// GoesOn: session's agent is in a turn as this process takes it up, before a notice of it.
+func (t *Turns) GoesOn(session string) {
+	if was := t.before[session]; was != "" && t.now[session] == "" {
+		t.init()
+		t.now[session] = was
+		delete(t.before, session)
+	}
+}
+
+func (t *Turns) init() {
+	if t.now == nil {
+		t.now, t.next = map[string]string{}, map[string]string{}
+	}
 }
 
 // Stamp gives n its turn, where it has none.
@@ -143,9 +177,7 @@ func (t *Turns) Stamp(n *Notice) {
 	if n.Turn != "" || n.Session == "" {
 		return
 	}
-	if t.now == nil {
-		t.now, t.next = map[string]string{}, map[string]string{}
-	}
+	t.init()
 	next := func() string {
 		id := t.next[n.Session]
 		if id == "" {
@@ -158,6 +190,7 @@ func (t *Turns) Stamp(n *Notice) {
 	case NoticeTurnStart:
 		t.now[n.Session] = next()
 		n.Turn = t.now[n.Session]
+		delete(t.before, n.Session)
 	case NoticeTaken:
 		if n.Turn = t.now[n.Session]; n.Turn == "" {
 			if t.next[n.Session] == "" {
@@ -166,12 +199,14 @@ func (t *Turns) Stamp(n *Notice) {
 			n.Turn = t.next[n.Session]
 		}
 	case NoticeMessage, NoticeWriting, NoticeTool, NoticeUserRecorded:
+		t.GoesOn(n.Session)
 		if t.now[n.Session] == "" {
 			// Not the next one an input was taken for: that one begins with its start.
 			t.now[n.Session] = NewTurnID()
 		}
 		n.Turn = t.now[n.Session]
 	case NoticeTurnEnd, NoticeEnded:
+		t.GoesOn(n.Session)
 		n.Turn = t.now[n.Session]
 		delete(t.now, n.Session)
 	default:

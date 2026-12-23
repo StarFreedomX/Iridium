@@ -29,13 +29,15 @@ func TestOpenCodeBackgroundReport(t *testing.T) {
 	}
 	r.answer(p, `{"stopReason":"end_turn"}`)
 	r.take()
-	chunk("example\n~~~\n<iridium:done/>")
-	if len(find[agent.TurnEnd](r.take())) != 0 {
-		t.Fatal("closed in a code fence")
-	}
-	chunk("\n~~~\nreport\n<irid")
-	if len(find[agent.TurnEnd](r.take())) != 0 {
-		t.Fatal("closed on partial marker")
+	for _, part := range []string{
+		"example\n~~~\n<iridium:done/>",             // in a fence
+		"\n~~~\n- so\n    ```\n    <iridium:done/>", // in a list's
+		"\n    ```\nit ends in `<iridium:done/>",    // a span still open
+		"`", "\nreport\n<irid",
+	} {
+		if chunk(part); len(find[agent.TurnEnd](r.take())) != 0 {
+			t.Fatalf("closed at %q", part)
+		}
 	}
 	chunk("ium:done/>")
 	chunk("\n")
@@ -43,9 +45,10 @@ func TestOpenCodeBackgroundReport(t *testing.T) {
 	if ends := find[agent.TurnEnd](ev); len(ends) != 1 || !strings.HasSuffix(ends[0].Reply, "report\n<iridium:done/>") || len(find[agent.MessageDone](ev)) != 1 || r.d.State() != agent.Idle {
 		t.Fatalf("report not delivered exactly once: %+v", ev)
 	}
-	chunk("more work\n<iridium:working/>\r\n")
-	if ends := find[agent.TurnEnd](r.take()); len(ends) != 1 || !strings.HasPrefix(ends[0].Reply, "more work") {
-		t.Fatal("next background update did not get its own turn")
+	for _, text := range []string{"more work\n<iridium:working/>\r\n", "more. <iridium:working/>", "more\n`<iridium:done/>`"} {
+		if chunk(text); len(find[agent.TurnEnd](r.take())) != 1 {
+			t.Fatalf("%q did not get its own turn", text)
+		}
 	}
 	send(t, r.d, "second", "next")
 	r.answer(r.next("session/prompt"), `{"stopReason":"end_turn"}`)

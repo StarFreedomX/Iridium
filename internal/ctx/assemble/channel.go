@@ -31,6 +31,8 @@ type Msg struct {
 	AuthorID string // stable member ID emitted inline on a non-agent author's first message in context
 	From     string
 	Quote    int64
+	Choice   int64
+	ChoiceBy string
 	Body     string
 	Left     int
 	// Event: not words but something that happened (an <event>; Author, Body, Quote none).
@@ -92,7 +94,7 @@ func ChannelPart(c Channel) Part {
 		if m.Left > 0 {
 			body += prompts.Must("cut", map[string]any{"Left": m.Left, "Pull": c.Pull, "Channel": c.ID, "Seq": m.Seq})
 		}
-		msgs = append(msgs, prompts.Must("message", map[string]any{"Seq": m.Seq, "Author": m.Author, "Platform": m.Platform, "AuthorID": m.AuthorID, "Quote": m.Quote, "Body": body}))
+		msgs = append(msgs, prompts.Must("message", map[string]any{"Seq": m.Seq, "Author": m.Author, "Platform": m.Platform, "AuthorID": m.AuthorID, "Quote": m.Quote, "Choice": m.Choice, "ChoiceBy": m.ChoiceBy, "Body": body}))
 	}
 	p.Sections = append(p.Sections, Section{Name: "messages", Text: strings.Join(msgs, "\n")})
 	return p

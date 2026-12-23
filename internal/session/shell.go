@@ -19,6 +19,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -32,11 +33,11 @@ import (
 // that speaks it (wire.CapRun), else such a holder.
 
 var (
-	ErrNoShell = errors.New("command lines do not run on that machine")
-	ErrNoRun   = errors.New("no such run")
+	ErrNoShell = fault.New(fault.NoShell, "command lines do not run on that machine")
+	ErrNoRun   = fault.New(fault.NoSuchRun, "no such run")
 	// ErrNoPS: a PowerShell line asked of a Windows computer whose Iridium is from before ir ps
 	// (no wire.CapRunPS): it would run it by cmd.exe.
-	ErrNoPS = errors.New("its Iridium is older: no PowerShell lines")
+	ErrNoPS = fault.New(fault.PSUnsupported, "its Iridium is older: no PowerShell lines")
 )
 
 // shellKeep: how long an ended run's output stays to be read.
@@ -240,7 +241,7 @@ func (m *Manager) startShell(ctx context.Context, computer string, launcher plat
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return api.ShellStarted{}, err
 	}
-	spec := hold.Spec{Argv: argv, Env: env, Cwd: cwd, StopGraceMS: 2000}
+	spec := hold.Spec{Argv: argv, Env: env, Cwd: cwd, StopGraceMS: 2000, NoStdin: true}
 	if err := hold.Prepare(dir, spec); err != nil {
 		return api.ShellStarted{}, err
 	}
@@ -249,6 +250,7 @@ func (m *Manager) startShell(ctx context.Context, computer string, launcher plat
 		Argv:        []string{m.o.Exe, "hold", dir},
 		StopPost:    []string{m.o.Exe, "hold", "--stop-post", dir},
 		StopTimeout: 10 * time.Second,
+		Work:        platform.WorkAgent,
 	}
 	if err := launcher.Start(ctx, u); err != nil {
 		_ = os.RemoveAll(dir)
@@ -421,12 +423,60 @@ func (m *Manager) sweepShells() {
 	}
 }
 
-// sweepShellDirs removes the runs an earlier daemon left that have ended.
+// shellLeft is how long a run an earlier daemon left may go on: nothing reads it any more, but the
+// command (a build, a deploy) is let finish over an update.
+const shellLeft = 24 * time.Hour
+
+// sweepShellDirs removes the runs an earlier daemon left that have ended, and stops those left
+// running longer than shellLeft.
 func (m *Manager) sweepShellDirs() {
 	dirs, _ := filepath.Glob(filepath.Join(m.holdRoot(), "sh-*"))
 	for _, d := range dirs {
-		if e, _ := hold.ReadExit(d); e != nil {
-			_ = os.RemoveAll(d)
+		run := filepath.Base(d)
+		m.shell.mu.Lock()
+		active := m.shell.runs[run] != nil
+		m.shell.mu.Unlock()
+		if active {
+			continue
 		}
+		if e, _ := hold.ReadExit(d); e != nil && !hold.Alive(d) {
+			_ = os.RemoveAll(d)
+			continue
+		}
+		st, err := os.Stat(filepath.Join(d, hold.FileSpec))
+		if err != nil {
+			st, err = os.Stat(d) // one being made
+		}
+		if err == nil && time.Since(st.ModTime()) < shellLeft {
+			continue
+		}
+		launcher := m.o.Launcher
+		if launcher == nil {
+			hold.KillGroup(d)
+			if !hold.Alive(d) {
+				_ = os.RemoveAll(d)
+			}
+			continue
+		}
+		unit := m.o.UnitPrefix + run
+		dir := d
+		m.goTrack(func() {
+			ctx, cancel := context.WithTimeout(m.ctx, 15*time.Second)
+			defer cancel()
+			_ = launcher.Stop(ctx, unit)
+			for ctx.Err() == nil {
+				if !hold.Alive(dir) {
+					if st, err := launcher.State(ctx, unit); err != nil || !st.Exists {
+						break
+					}
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
+			if hold.Alive(dir) {
+				hold.KillGroup(dir)
+				_ = launcher.Kill(context.Background(), unit, "KILL", false)
+			}
+			_ = os.RemoveAll(dir)
+		})
 	}
 }

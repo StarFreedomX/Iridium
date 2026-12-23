@@ -18,7 +18,7 @@ import { FaceGlow } from "../../glow";
 import { PersonaEditor, PersonaRow } from "../../persona";
 import { t, useLang } from "../../i18n";
 import { Crop } from "../../profile";
-import { useCarried, useList } from "../../store";
+import { rowIn, useCarried, useList } from "../../store";
 import { errText, toast } from "../../toast";
 import { isDecor, saveAsDecor, saveAsRole, useRoles } from "../../roles";
 import { cn, FaceChangeOver, MENU_ITEM, MenuPortal, Tip } from "../../ui";
@@ -28,7 +28,6 @@ import type { Editing } from "./editing";
 import { OnSection } from "./onedit";
 import { Face } from "./face";
 import { cardQ, profileQ } from "./gate";
-import { memberError } from "./key";
 import { validNick } from "./lib";
 import { agentOfRecord } from "../../who";
 
@@ -56,7 +55,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
   const q = useQuery({ ...pq, staleTime: 0, initialData: agent ? () => qc.getQueryData<Profile>(cardQ(agentOfRecord(agent)).queryKey) : undefined, initialDataUpdatedAt: agent ? () => qc.getQueryState(cardQ(agentOfRecord(agent)).queryKey)?.dataUpdatedAt : undefined });
   useAgain("cards", key);
   const p = q.data;
-  const row = useList()?.find((x) => x.id === (agent ?? channel));
+  const row = rowIn(useList(), agent ?? channel);
   const kind = (p?.agent ?? row?.agent ?? "") as Agent;
   // The session whose card this is: the agent's.
   const session = agent ?? p?.session;
@@ -79,7 +78,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
       .then((v) => save({ avatar: v }))
       .then(
         () => setPicture(null),
-        (e) => toast(t("me.avatar"), { error: true, description: memberError(e) }),
+        (e) => toast(t("me.avatar"), { error: true, description: errText(e) }),
       );
   const name = p?.name ?? "";
   if (picture)
@@ -117,15 +116,13 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
         <>
           {/* As its card shows it: the banner its face's colours, the face on its lower edge; the
               face is the key that changes it. */}
-          <div className={cn("relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]", !agent && "face-c")}>
+          <div data-glow="" className={cn("relative mb-9 h-20 rounded-lg shadow-[0_0_0_1px_var(--edge)]", !agent && "face-c")}>
             <span className="absolute inset-0 overflow-hidden rounded-lg">
-              <FaceGlow seed={face}>
-                <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
-              </FaceGlow>
+              <FaceGlow seed={face} who={agent && agentOfRecord(agent)} />
             </span>
             <Tip label={t("profile.avatarChange")}>
               <button type="button" aria-label={t("profile.avatarChange")} onClick={() => file.current?.click()} className="group g-press absolute -bottom-7 left-3.5 grid size-15.5 place-items-center rounded-face bg-paper">
-                <span className="relative grid size-14 place-items-center overflow-hidden rounded-face g-disc">
+                <span data-glow-face="" className="relative grid size-14 place-items-center rounded-face g-disc">
                   <Face id={face} agent={kind} size={56} logo={30} channel={!agent} />
                   <FaceChangeOver size={56} />
                 </span>
@@ -141,7 +138,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
             max={agent ? 32 : 80}
             bad={(v) => (agent ? (v && !validNick(v) ? t("channel.nickBad") : "") : !v.trim() ? " " : "")}
             save={(v) => save(agent ? { name: v } : { name: v.trim() })}
-            explain={memberError}
+            explain={errText}
           />
           {!isFar(channel) && <WorkingDirectory id={agent ?? channel} agent={!!agent} />}
           {agent && <PersonaRow value={p.persona} open={() => setPersona(true)} />}

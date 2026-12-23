@@ -63,6 +63,12 @@ describe("mobile bottom panel maximize and restore", () => {
     };
     return { sheetEl, winEl, done };
   }
+  test("a window opened takes the focus itself, never its handle, whose ring was cut to a dark line (kumo, 2026-12-23)", async () => {
+    const { winEl, done } = draw();
+    await vi.waitFor(() => expect(document.activeElement).toBe(winEl));
+    done();
+  });
+
   const tap = (handle: HTMLElement) =>
     act(() => {
       handle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
@@ -184,7 +190,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(listEl.scrollTop).toBe(240);
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       act(() => root.unmount());
       host.remove();
     }
@@ -218,7 +223,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(localStorage.getItem("sheetH.phone")).toBe("0.75");
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       done();
     }
   });
@@ -263,7 +267,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(winEl.style.getPropertyValue("--unfold-from")).toBe("");
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       done();
     }
   });

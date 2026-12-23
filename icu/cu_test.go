@@ -677,6 +677,18 @@ func TestFovealROIDetectsSmallLocalChange(t *testing.T) {
 	}
 }
 
+// Two typed letters are a change, a caret's blink is not.
+func TestTypedLettersAreAChange(t *testing.T) {
+	bg := color.RGBA{245, 245, 245, 255}
+	blank := makeUIImage(1200, 800, bg, nil)
+	if !typedChange(blank, makeUIImage(1200, 800, bg, []image.Rectangle{image.Rect(100, 100, 106, 110), image.Rect(108, 100, 114, 110)})) {
+		t.Fatal("two letters not seen")
+	}
+	if typedChange(blank, makeUIImage(1200, 800, bg, []image.Rectangle{image.Rect(100, 100, 102, 116)})) {
+		t.Fatal("a caret taken for typing")
+	}
+}
+
 func TestActiveSpaceOverflowMenuScale(t *testing.T) {
 	// Simulates a 1710x1022 2x Retina window whose screencapture expanded vertically to 2284px
 	// because a context menu overflowed below the bottom edge.
@@ -794,5 +806,100 @@ func TestFullscreenUnifiedToolbarOriginOffset(t *testing.T) {
 	gotNormal := fromPixelPoint(normal, Point{X: 100, Y: 200})
 	if math.Abs(gotNormal.Screen.Y-260.0) > 0.5 {
 		t.Fatalf("normal window downward overflow altered OriginY: got %v, want Y=260", gotNormal.Screen)
+	}
+}
+
+// scriptFrame is a page with a box ticked or not and two buttons, the second
+// pushed down with what appears above it. gone leaves the second out.
+func scriptFrame(extra, gone bool) *image.RGBA {
+	img := makeUIImage(800, 500, color.RGBA{248, 248, 248, 255}, []image.Rectangle{image.Rect(60, 60, 180, 90)})
+	drawPatternButton(img, 240, 200)
+	y := 300
+	if extra {
+		y = 360
+		// New, and before the second button in the numbering.
+		for dy := range 24 {
+			for dx := range 90 {
+				img.SetRGBA(60+dx, 270+dy, color.RGBA{30, 60, 60, 255})
+			}
+		}
+	}
+	if !gone {
+		// Unlike the first: a bar on the left.
+		drawPatternButton(img, 240, y)
+		for dy := -8; dy <= 8; dy++ {
+			for dx := -26; dx <= -4; dx++ {
+				img.SetRGBA(240+dx, y+dy, color.RGBA{90, 20, 160, 255})
+			}
+		}
+	}
+	return img
+}
+
+// A mark in a script is the one in the picture its author saw, though a step
+// before it numbered the marks anew.
+func TestScriptMarksKeepTheirMeaning(t *testing.T) {
+	ctx := context.Background()
+	before, after, gone := scriptFrame(false, false), scriptFrame(true, false), scriptFrame(true, true)
+	start := func(then image.Image) (*Engine, *fakeBackend, map[string]string) {
+		fb := &fakeBackend{
+			frames:  []image.Image{before, before, then},
+			display: Display{Main: true, LogicalW: 400, LogicalH: 250, PixelW: 800, PixelH: 500, Scale: 2},
+		}
+		eng, err := NewEngine(fb, Options{Memory: &MemorySession{}, Format: "jpg", MaxWidth: 800})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := eng.Shot(ctx, 0); err != nil {
+			t.Fatal(err)
+		}
+		at := map[string]string{}
+		for _, m := range eng.lastState.Marks {
+			for name, y := range map[string]int{"box": 75, "first": 200, "second": 300} {
+				if absInt(m.Center.Y-y) <= 6 && m.Center.X < 300 {
+					at[name] = m.Label
+				}
+			}
+		}
+		if len(at) != 3 {
+			t.Fatalf("marks %v", at)
+		}
+		eng.BeginScript()
+		if _, err := eng.Click(ctx, at["box"], Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5}); err != nil {
+			t.Fatal(err)
+		}
+		return eng, fb, at
+	}
+	quick := WaitSpec{Until: WaitFixed, Seconds: 0.5}
+
+	eng, fb, at := start(after)
+	if m, err := findMarkRef(eng.lastState, at["second"]); err == nil && absInt(m.Center.Y-360) <= 6 {
+		t.Fatal("the marks were not numbered anew: nothing is tested")
+	}
+	if res, err := eng.Click(ctx, at["second"], Press{}, quick); err != nil || res.Interrupted {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if fb.cursor.X < 105 || fb.cursor.X > 135 || absInt(int(fb.cursor.Y)-180) > 7 {
+		t.Fatalf("clicked %v, want the second button at (120, 180)", fb.cursor)
+	}
+	// What the script clicked before is still there, and a pixel stays a pixel.
+	if res, err := eng.Click(ctx, at["box"], Press{}, quick); err != nil || res.Interrupted {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if _, err := eng.Click(ctx, "640,480", Press{}, quick); err != nil || absInt(int(fb.cursor.X)-320) > 1 || absInt(int(fb.cursor.Y)-240) > 1 {
+		t.Fatalf("640,480 clicked %v, %v", fb.cursor, err)
+	}
+
+	eng, fb, at = start(gone)
+	n := len(fb.events)
+	res, err := eng.Click(ctx, at["second"], Press{}, quick)
+	if err != nil || !res.Interrupted || res.InterruptReason != "target_scrolled_away" || len(fb.events) != n {
+		t.Fatalf("a button that is gone: %+v, %v, events %v", res, err, fb.events[n:])
+	}
+	// The next script is about the picture that one returned.
+	eng.EndScript()
+	eng.BeginScript()
+	if eng.shown != eng.lastState {
+		t.Fatal("the next script is not bound to the last picture")
 	}
 }

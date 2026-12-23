@@ -10,10 +10,11 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/installer"
 )
 
-// Host package installation and permanent storage cleanup belong to Admin[Bash] (or the local
+// Host package installation and permanent storage cleanup belong to a Member (or the local
 // host) in person, or an agent in a turn of theirs (inPerson).
 func (s *Server) maintenance(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -75,18 +76,18 @@ func (s *Server) programAction(w http.ResponseWriter, r *http.Request) {
 	addonAction := req.Action == "addon-install" || req.Action == "addon-remove"
 	if addonAction {
 		if !installer.SupportsAddon(req.Agent, req.Addon) {
-			fail(w, 400, "unknown addon")
+			refuse(w, fault.BadRequest, "unknown addon")
 			return
 		}
 	} else if req.Addon != "" || !installer.Valid(req.Agent) || !slices.Contains([]string{"check", "upgrade", "reinstall", "install", "uninstall"}, req.Action) {
-		fail(w, 400, "unknown program or action")
+		refuse(w, fault.BadRequest, "unknown program or action")
 		return
 	}
 	p := &s.programs
 	p.mu.Lock()
 	if p.rows[req.Agent].Running != "" {
 		p.mu.Unlock()
-		fail(w, 409, "operation in progress")
+		refuse(w, fault.Busy, "operation in progress")
 		return
 	}
 	row := s.startProgramLocked(req)
@@ -155,11 +156,19 @@ func (s *Server) runProgram(req programRequest, row programState) {
 			// Only new sessions load the addon. Leave running and idle sessions alone.
 			publish("execute")
 			err = run()
+			for _, key := range []string{choicesKey(a, ""), choicesMarkKey(a, "")} {
+				_ = s.st.ForgetKept(key)
+			}
+			s.m.ResetProbe(a)
+			row.Changed = time.Now().UnixMilli()
 			publish("verify")
 			inspect()
 			addon := row.Addon(req.Addon)
 			if err == nil && (addon == nil || addon.Installed != (req.Action == "addon-install")) {
 				err = fmt.Errorf("unexpected addon state after %s", req.Action)
+			}
+			if err == nil && req.Action == "addon-install" {
+				s.warmChoices(a)
 			}
 			break
 		}
@@ -172,6 +181,7 @@ func (s *Server) runProgram(req programRequest, row programState) {
 			row.Changed = time.Now().UnixMilli()
 			return err
 		})
+		s.m.ResetProbe(a)
 		if row.Changed != previous {
 			publish("verify")
 			inspect()
@@ -179,6 +189,9 @@ func (s *Server) runProgram(req programRequest, row programState) {
 			s.publishAllLinkAccess()
 			if err == nil && (row.Path == "") != (req.Action == "uninstall") {
 				err = fmt.Errorf("unexpected executable after %s: %s", req.Action, row.Path)
+			}
+			if err == nil && req.Action != "uninstall" {
+				s.warmChoices(a)
 			}
 		}
 	}

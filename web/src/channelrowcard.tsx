@@ -19,7 +19,7 @@ const ChannelCard = lazyAhead(() => import("./chat/channel/channelcard").then((m
 
 export type ChannelFaceProps = {
   s: Session;
-  group?: WsNode;
+  groupOf?: (s: Session) => WsNode | undefined;
   status: Status;
   statusLabel: string;
   away: boolean;
@@ -90,7 +90,7 @@ export function ChannelFaceKey(p: ChannelFaceProps) {
               id={p.s.id}
               agent={p.one?.agent ?? p.s.agent}
               session={p.s}
-              group={p.group}
+              groupOf={p.groupOf}
               selected={p.selected}
               onOpen={p.onOpen}
               done={() => setOpen(false)}

@@ -3,14 +3,13 @@ package satori
 import (
 	"cmp"
 	"context"
-	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
 
@@ -39,7 +38,7 @@ func agentUser(a api.Agent) (User, bool) {
 func channelOf(ss api.Session) *Channel {
 	name := cmp.Or(ss.Name, ss.Title)
 	if name == "" && ss.Cwd != "" {
-		name = filepath.Base(ss.Cwd)
+		name = place.Base(ss.Cwd)
 	}
 	parent := ss.Parent
 	if parent == "" && !ss.Own {
@@ -140,7 +139,7 @@ func (s *Service) session(c Caller, id string) (*api.SessionState, error) {
 	}
 	st, err := s.b.Session(id)
 	if err != nil {
-		if status, _ := s.b.Fault(err); status == http.StatusNotFound || status == http.StatusUnprocessableEntity {
+		if s.b.Fault(err).Is(fault.NoSuchSession) {
 			return nil, errNoSession
 		}
 		return nil, err
@@ -149,7 +148,7 @@ func (s *Service) session(c Caller, id string) (*api.SessionState, error) {
 }
 
 // ErrSessionNoChannel: a channel's method was given a session's id.
-var ErrSessionNoChannel = refuse(http.StatusUnprocessableEntity, "no_such_channel", "a session is no channel; speak in a channel it is a member of")
+var ErrSessionNoChannel = refuse(fault.NoSuchChannel, "a session is no channel; speak in a channel it is a member of")
 
 // channel is channel id, if c sees it; a session's id is none.
 func (s *Service) channel(c Caller, id string) (*api.SessionState, error) {
@@ -200,7 +199,7 @@ func (s *Service) folder(ctx context.Context, c Caller, id string) (Channel, err
 	if f := s.folders(l); len(f) > 0 {
 		return f[0], nil
 	}
-	return Channel{}, refuse(http.StatusUnprocessableEntity, "no_such_channel", "no folder "+path)
+	return Channel{}, refuse(fault.NoSuchChannel, "no folder "+path)
 }
 
 // visible are the sessions c sees, newest first; archived ones and subagents only if all.
@@ -275,7 +274,7 @@ func (s *Service) channelList(ctx context.Context, c Caller, body []byte) (any, 
 	folders := s.folders(in)
 	localTotal := len(folders) + len(in)
 	if req.GuildID != "" && localTotal == 0 && !s.guildThere(c, req.GuildID) {
-		return nil, refuse(http.StatusUnprocessableEntity, "no_such_guild", "no guild "+req.GuildID)
+		return nil, refuse(fault.NoSuchGuild, "no guild "+req.GuildID)
 	}
 	var remote []Channel
 	if r, ok := s.b.(Remotes); ok && req.GuildID == "" && at+pageSize >= localTotal {
@@ -367,5 +366,5 @@ func (s *Service) guildGet(_ context.Context, c Caller, body []byte) (any, error
 			return g, nil
 		}
 	}
-	return nil, refuse(http.StatusUnprocessableEntity, "no_such_guild", "no guild "+req.GuildID)
+	return nil, refuse(fault.NoSuchGuild, "no guild "+req.GuildID)
 }

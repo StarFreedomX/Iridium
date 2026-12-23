@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func postWeb(t *testing.T, l *live, path string, body any) (int, http.Header, string) {
@@ -162,7 +164,7 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 		t.Fatalf("nodeRowsFor(offline).Nodes[%s] = %q, want %q", c.s.self, nrOffline.Nodes[c.s.self], api.NodeStateOffline)
 	}
 	code, _, body = postWeb(t, d, "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/ch1")+"/uploads", api.NewUpload{Name: "a.txt", Size: 5})
-	if code != http.StatusConflict || !strings.Contains(body, `"offline"`) {
+	if code != http.StatusConflict || !strings.Contains(body, `"node_offline"`) {
 		t.Fatalf("upload while plain offline: status=%d body=%s", code, body)
 	}
 }
@@ -205,6 +207,26 @@ func TestLinkRestartKeyUpdatingAndLegacy(t *testing.T) {
 	l.s.loadFar()
 	if l.s.links.PeerUpdating("peer-old") {
 		t.Fatal("legacy deadlines map must not mark updating")
+	}
+}
+
+// A restart restores a peer's updating window while a login here is bound to one there: what the
+// peer's change starts waits for the gate (it crashed the server, its identities unreadable yet).
+func TestRestartWhilePeerUpdating(t *testing.T) {
+	r := newRestartRig(t)
+	l, stop := r.up()
+	here := l.s.personID(l.s.meID())
+	stop()
+	if err := r.st.PutBind(store.Bind{Here: here, Peer: "peer-a", There: ident.PersonOf("peer-a", "u_there"), State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(linkRestartState{Updating: map[string]time.Time{"peer-a": time.Now().Add(time.Minute)}})
+	if err := r.st.Keep(linkRestartKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	l, _ = r.up()
+	if !l.s.links.PeerUpdating("peer-a") {
+		t.Fatal("the peer's updating window was not restored")
 	}
 }
 

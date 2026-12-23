@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -141,6 +142,9 @@ func (s *Server) secretRights(c caller, name string) (use, manage bool) {
 			}
 		} else {
 			a := s.can(h.Identity, store.SecretMachine(name))
+			if by := s.speaker(h); by != "" && !s.answersFor(by, h.Identity) && !s.boundAt(s.secretOwner(name), by) {
+				a = store.Access{} // only named by that Iridium: each use asked, as one not on the roster
+			}
 			if a.Bash {
 				use = true
 			}
@@ -153,6 +157,12 @@ func (s *Server) secretRights(c caller, name string) (use, manage bool) {
 		}
 	}
 	return use, manage
+}
+
+// secretOwner is credential name's Master.
+func (s *Server) secretOwner(name string) string {
+	m, _ := s.st.AccessList(store.SecretMachine(name))
+	return m.Master
 }
 
 // secretMaster is who becomes the Master of a credential c stores first: c's login, any login of
@@ -237,7 +247,7 @@ func validScope(sc api.SecretScope) bool {
 func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !secrets.ValidName(name) {
-		fail(w, http.StatusBadRequest, "a secret's name is capitals, digits and _, a letter first, at most 64")
+		refuse(w, fault.BadRequest, "a secret's name is capitals, digits and _, a letter first, at most 64")
 		return
 	}
 	var req api.SetSecret
@@ -246,13 +256,13 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case len(req.Value) > secrets.MaxValue:
-		fail(w, http.StatusBadRequest, "the value is too long (64 KiB at most)")
+		refuse(w, fault.BadRequest, "the value is too long (64 KiB at most)")
 		return
 	case req.Note != nil && utf8.RuneCountInString(*req.Note) > maxNote:
-		fail(w, http.StatusBadRequest, "the note is too long (200 characters at most)")
+		refuse(w, fault.BadRequest, "the note is too long (200 characters at most)")
 		return
 	case !validScope(req.Scope):
-		fail(w, http.StatusBadRequest, `scope is "all" or "workspaces"`)
+		refuse(w, fault.BadRequest, `scope is "all" or "workspaces"`)
 		return
 	}
 	c := callerOf(r)
@@ -286,7 +296,7 @@ func (s *Server) setSecret(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errSecretManage)
 		return
 	case req.Value == "" && !exists:
-		fail(w, http.StatusBadRequest, "no value")
+		refuse(w, fault.BadRequest, "no value")
 		return
 	}
 	sec := old
@@ -404,7 +414,7 @@ func (s *Server) authorizeSecrets(w http.ResponseWriter, r *http.Request, c call
 	var names []string
 	for _, n := range rawNames {
 		if !secrets.ValidName(n) {
-			fail(w, http.StatusBadRequest, "bad secret name "+n)
+			refuse(w, fault.BadRequest, "bad secret name "+n)
 			return nil, false
 		}
 		if !slices.Contains(names, n) {
@@ -412,7 +422,7 @@ func (s *Server) authorizeSecrets(w http.ResponseWriter, r *http.Request, c call
 		}
 	}
 	if len(names) == 0 || len(names) > 32 {
-		fail(w, http.StatusBadRequest, "name 1 to 32 secrets")
+		refuse(w, fault.BadRequest, "name 1 to 32 secrets")
 		return nil, false
 	}
 	if confirm != "" {
@@ -432,7 +442,7 @@ func (s *Server) authorizeSecrets(w http.ResponseWriter, r *http.Request, c call
 	for _, n := range names {
 		sec, err := s.st.Secret(n)
 		if errors.Is(err, store.ErrNoSecret) {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_secret", "no secret "+n+" (ir secret set "+n+")")
+			refuse(w, fault.NoSuchSecret, "no secret "+n+" (ir secret set "+n+")")
 			return nil, false
 		}
 		if err != nil {

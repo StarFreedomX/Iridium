@@ -8,11 +8,9 @@
 // top-left ‹ back keys and MobileCapsule (mobilecapsule.tsx) provides bottom status/actions and
 // damped swipe-up dismissal.
 import { Dialog } from "@base-ui/react/dialog";
-import { X } from "lucide-react";
-import { useCallback, useEffect, useRef, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
-import { t } from "./i18n";
-import { PhoneDragHandle, usePhonePanelDrag, usePhonePanelMaximized } from "./sheet";
-import { cn, DialogPortal, IconKey, PHONE, useMedia } from "./ui";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEventHandler, type ReactNode } from "react";
+import { PhoneDragHandle, sizedAsPanel, usePhonePanelDrag, usePhonePanelMaximized } from "./sheet";
+import { cn, DialogPortal, PHONE, useMedia } from "./ui";
 
 /** Mounted FileWindow portal instance tracked for MobileCapsule hosting and swipe-up dismissal. */
 export type ActiveWindow = {
@@ -21,8 +19,14 @@ export type ActiveWindow = {
   popup: HTMLDivElement | null;
   backdrop: HTMLDivElement | null;
   closing: boolean;
+  /** What it shows uses its foot (useDockFold). */
+  fold?: DockFold;
   close: () => void;
 };
+
+/** What the phone's dock does over a window that uses its foot: folds to its menu key (a terminal,
+ *  the key in its row of keys), or goes away whole (a file, read: nothing over its words). */
+export type DockFold = "key" | "away";
 
 let nextWinId = 1;
 let windows: ActiveWindow[] = [];
@@ -138,6 +142,33 @@ export function useFloatingWindow(active: boolean, onClose: () => void) {
   return { setHost, setPopup, setBackdrop };
 }
 
+const Fold = createContext<((fold: DockFold | undefined) => void) | null>(null);
+/** The phone's dock (mobilecapsule.tsx) folded over the window this is in, while fold is given:
+ *  what is shown there needs the window's foot. */
+export function useDockFold(fold: DockFold | undefined) {
+  const set = useContext(Fold);
+  useLayoutEffect(() => {
+    if (!fold || !set) return;
+    set(fold);
+    return () => set(undefined);
+  }, [fold, set]);
+}
+
+/** The foot a phone's window keeps for the dock, px; 0 on a computer. For what is padded by a
+ *  number (chat/scroll/scroll.tsx); the rest by styles.css .win-foot. */
+export function useDockFoot(): number {
+  const phone = useMedia(PHONE);
+  return useMemo(() => {
+    if (!phone) return 0;
+    const el = document.createElement("i");
+    el.style.cssText = "position:fixed;visibility:hidden;height:var(--phone-stage-foot)";
+    document.body.append(el);
+    const h = el.offsetHeight;
+    el.remove();
+    return h;
+  }, [phone]);
+}
+
 /** A large window's size, its kind (styles.css .win): s a board or home panel, m (the default) the
  *  file browser and the windows like it, l the roles, n the settings (upright: narrower, taller), fit
  *  m's width as tall as its content. Width and height are the kind's alone, never a caller's: every one keeps its gap to the
@@ -154,6 +185,7 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
   const closeBtn = useRef<HTMLButtonElement | null>(null);
   const popupEl = useRef<HTMLDivElement | null>(null);
   const moRef = useRef<MutationObserver | null>(null);
+  const unsize = useRef<(() => void) | undefined>(undefined);
 
   const entryRef = useRef<ActiveWindow | null>(null);
   if (!entryRef.current) {
@@ -167,12 +199,23 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
         const cur = entryRef.current;
         if (!cur || cur.closing) return;
         cur.closing = true;
+        // Under the page's own foot at once, as it is while it goes (data-closed:z-39): a page of the
+        // route goes a moment later, once the browser is back a step, and with its dock gone before
+        // it, it lay over the foot till then (kumo, 2026-12-23).
+        cur.popup?.style.setProperty("z-index", "39");
         bumpWindows();
         closeBtn.current?.click();
       },
     };
   }
   usePhonePanelDrag(popupEl, canMax, () => entryRef.current?.close());
+  const [fold, putFold] = useState<DockFold>();
+  const setFold = useCallback((to: DockFold | undefined) => {
+    const cur = entryRef.current!;
+    cur.fold = to;
+    putFold(to);
+    if (windows.includes(cur)) bumpWindows();
+  }, []);
 
   const setHost = useCallback((el: HTMLDivElement | null) => {
     const cur = entryRef.current!;
@@ -189,12 +232,17 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
     if (cur.popup === el) return;
     moRef.current?.disconnect();
     moRef.current = null;
+    unsize.current?.();
+    unsize.current = el ? sizedAsPanel(el) : undefined;
     cur.popup = el;
     if (el) {
       const sync = () => {
         const hidden = el.hidden;
         const shut = el.hasAttribute("data-closed") || el.hasAttribute("data-ending-style");
-        if (hidden || !shut) el.style.removeProperty("--unfold-from");
+        if (hidden || !shut) {
+          el.style.removeProperty("--unfold-from");
+          el.style.removeProperty("z-index");
+        }
         if (hidden) {
           cur.closing = false;
           if (windows.includes(cur)) {
@@ -255,35 +303,28 @@ export function FileWindow({ size = "m", keepMounted, above, className, children
           phone ? "bg-transparent" : "bg-paper/70 backdrop-blur-sm",
         )}
       />
-      <Dialog.Popup ref={setPopup} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
+      {/* Opened on a phone, the focus is the window's own: on its first key, the handle, it drew the
+          handle's ring, cut to a dark line under it (kumo, 2026-12-23). */}
+      <Dialog.Popup ref={setPopup} initialFocus={phone ? popupEl : undefined} onKeyDown={onKeyDown} data-win={size} data-maximized={maximized || undefined} className={cn("win g-unfold group/win flex flex-col text-ink outline-none data-closed:pointer-events-none data-closed:z-39 data-ending-style:z-39 [&[hidden]]:hidden!", above ? "z-70" : "z-50", className)}>
         <div
           className={cn(
             "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-paper",
             phone
               ? maximized
-                ? "rounded-none border-t-0 pt-[env(safe-area-inset-top)] pb-(--phone-stage-foot)"
-                : "rounded-t-(--radius-xl) border-t-[0.5px] border-edge pb-(--phone-stage-foot)"
+                ? "rounded-none border-t-0 pt-[env(safe-area-inset-top)]"
+                : "rounded-t-(--radius-xl) border-t-[0.5px] border-edge"
               : "rounded-xl shadow-(--shadow-float)",
           )}
         >
           {canMax && <PhoneDragHandle />}
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {children}
+          {/* A phone's keeps its foot for the dock; what scrolls goes on under it (styles.css
+              .win-reach), fading out there. */}
+          <div data-dock-foot={phone ? (fold ?? "") : undefined} className={cn("relative flex min-h-0 flex-1 flex-col overflow-hidden", phone && "pb-(--phone-stage-foot)")}>
+            <Fold.Provider value={setFold}>{children}</Fold.Provider>
+            {phone && !fold && <span aria-hidden className="sheet-veil" />}
             {/* Kept last inside the window so opening focus still lands on the content's own first control.
-                On phone, panels dismiss via drag handle / swipe / backdrop without an extra top-right × (kumo #165, #170). */}
-            {phone ? (
-              <Dialog.Close ref={closeBtn} hidden aria-hidden tabIndex={-1} />
-            ) : (
-              <Dialog.Close
-                ref={closeBtn}
-                data-window-close=""
-                render={
-                  <IconKey label={t("nav.close")} className="absolute top-2 right-2 z-20 pointer-coarse:top-1.5 pointer-coarse:right-1.5">
-                    <X size={17} />
-                  </IconKey>
-                }
-              />
-            )}
+                Windows dismiss via backdrop / Esc / drag handle without a visible top-right × (docs/前端设计规范.md "不放 ×"). */}
+            <Dialog.Close ref={closeBtn} hidden aria-hidden tabIndex={-1} />
           </div>
         </div>
       </Dialog.Popup>

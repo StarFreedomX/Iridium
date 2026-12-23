@@ -5,7 +5,7 @@ import "testing"
 func TestParseFramed(t *testing.T) {
 	in := Of(
 		IridiumPart(Iridium{
-			Update:    UpdateBlock(Update{Reason: "updated", Agent: "claude", IR: true, Channel: "dev", ChannelID: "c1"}),
+			Update:    UpdateBlock(Update{Reason: "updated", Prompt: Instructions(Self{Agent: "claude", IR: true}), IR: true, Channel: "dev"}),
 			Computers: "kumo's links: host@otae (Linux)\nkumo's Lite Bash: win@Kumo-2 (Windows)",
 			Events:    []string{"hello event"},
 		}),

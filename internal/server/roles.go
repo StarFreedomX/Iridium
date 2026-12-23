@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -80,17 +81,25 @@ const errDecorFields = "decor card only keeps agentName, color, avatar and folde
 
 // roleOut is role r as the API gives it.
 func (s *Server) roleOut(r store.Role) api.Role {
+	return s.roleOutWith(r, s.knownFaces(), nil)
+}
+
+func (s *Server) roleOutWith(r store.Role, faces knownFaces, profs map[string]store.Profile) api.Role {
 	key := store.RoleProfileKey(r.ID)
 	out := api.Role{ID: r.ID, Kind: api.RoleKind(r.Kind), Name: r.Name, AgentName: r.AgentName, Agent: api.Agent(r.Agent), Model: r.Model, Effort: r.Effort, Preset: r.Preset, Attach: r.Attach, Color: api.Color(r.Color), Folder: r.Folder}
 	if r.Kind != store.RoleKindDecor {
-		out.Persona = s.st.Profile(key).Persona
+		if profs != nil {
+			out.Persona = profs[key].Persona
+		} else {
+			out.Persona = s.st.Profile(key).Persona
+		}
 		info, _ := agents.Get(out.Agent)
 		out.ModelName = cmp.Or(info.Name, r.Agent)
 		if api.KnownModel(r.Model) {
 			out.ModelName += " " + r.Model
 		}
 	}
-	if _, v, ok := s.face(key, roleModelKey(r)); ok {
+	if _, v, ok := faceIn(faces, key, roleModelKey(r)); ok {
 		out.Avatar = "/v1/internal/roles/" + r.ID + "/avatar?v=" + v
 	}
 	return out
@@ -98,9 +107,9 @@ func (s *Server) roleOut(r store.Role) api.Role {
 
 var (
 	// errNoRole: no role card is the one a ref names.
-	errNoRole = errors.New("no such role")
+	errNoRole = fault.New(fault.NoSuchRole, "no such role")
 	// errRoleAmbiguous: a ref names several role cards by their label (409 role_ambiguous).
-	errRoleAmbiguous = errors.New("matches several role cards")
+	errRoleAmbiguous = fault.New(fault.RoleAmbiguous, "matches several role cards")
 )
 
 // roleIn finds the role ref names in rs: its ID; else the one whose agentName it is (one card alone
@@ -140,6 +149,11 @@ func roleIn(rs []api.Role, ref string) (api.Role, error) {
 
 // roleBy is the role ref names (roleIn).
 func (s *Server) roleBy(ref string) (store.Role, error) {
+	if r, ok, err := s.st.Role(ref); err != nil {
+		return store.Role{}, err
+	} else if ok {
+		return r, nil
+	}
 	rs, err := s.st.Roles()
 	if err != nil {
 		return store.Role{}, err
@@ -162,7 +176,7 @@ var errRoleNotOffered = &access.Denied{What: "a role of an agent this Link does 
 
 func (s *Server) roleRefFault(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNoRole) {
-		refuse(w, http.StatusNotFound, "not_found", err.Error())
+		refuse(w, fault.NotFound, err.Error())
 		return
 	}
 	s.error(w, r, err)
@@ -184,7 +198,7 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	if q.Get("used") == "kinds" {
 		uses, err := s.st.RoleUses(s.memberOf(c))
 		if err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		out := map[string]int64{}
@@ -207,7 +221,7 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	if q.Get("node") != "" {
 		uses, err := s.st.RoleUses(s.memberOf(c))
 		if err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		if s.nodeAskFix(w, r, "/v1/internal/roles", func(n nodeIDs, raw []byte) []byte {
@@ -229,15 +243,21 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	rs, err := s.st.Roles()
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	// Each with the caller's own last use of it (the empty channel's hand: the one used last first).
 	uses, err := s.st.RoleUses(s.memberOf(c))
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
+	profs, err := s.st.Profiles("r:")
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	faces := s.knownFaces()
 	l, _, linked := s.turnLink(c)
 	filterOffered := linked && q.Get("channel") == ""
 	out := make([]api.Role, 0, len(rs))
@@ -245,7 +265,7 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 		if filterOffered && x.Agent != "" && !s.linkUsesAgent(c, l, x.Agent) {
 			continue
 		}
-		o := s.roleOut(x)
+		o := s.roleOutWith(x, faces, profs)
 		o.Used = uses[x.ID]
 		out = append(out, o)
 	}
@@ -269,7 +289,7 @@ func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
 	}
 	img, v, ok := s.face(store.RoleProfileKey(role.ID), roleModelKey(role))
 	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "none")
+		refuse(w, fault.NotFound, "none")
 		return
 	}
 	serveFace(w, r, img, v)
@@ -278,7 +298,7 @@ func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
 // roleFault answers with an error of a role's.
 func (s *Server) roleFault(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, store.ErrAgentName) {
-		refuse(w, http.StatusConflict, "agent_name_taken", err.Error())
+		refuse(w, fault.AgentNameTaken, err.Error())
 		return
 	}
 	s.error(w, r, err)
@@ -338,12 +358,12 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, ok := roleKind(req.Kind)
 	if !ok {
-		refuse(w, http.StatusBadRequest, "bad_request", errKind)
+		refuse(w, fault.BadRequest, errKind)
 		return
 	}
 	folder, ok := roleFolder(req.Folder)
 	if !ok {
-		refuse(w, http.StatusBadRequest, "bad_request", errFolder)
+		refuse(w, fault.BadRequest, errFolder)
 		return
 	}
 	role := store.Role{Kind: kind, Folder: folder, ID: session.NewChannelID(), Name: strings.TrimSpace(req.Name), AgentName: strings.TrimSpace(req.AgentName), Agent: string(req.Agent), Model: req.Model, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach, Color: string(req.Color),
@@ -393,7 +413,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		if role.Kind == store.RoleKindDecor {
 			// Saving a session's appearance as a decor card: appearance only (no agent/model/label/persona).
 			if was != nil && was.Kind != store.RoleKindDecor {
-				refuse(w, http.StatusBadRequest, "bad_request", "over: target card is not a decor card")
+				refuse(w, fault.BadRequest, "over: target card is not a decor card")
 				return
 			}
 			role.Name, role.Agent, role.Model, role.Effort, role.Preset, role.Attach = "", "", "", "", "", ""
@@ -416,11 +436,11 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			// colour, a model the session names none of, the effort and preset where the session has
 			// none set (the effort only while the model is the same), a start key where it has none.
 			if was != nil && was.Kind == store.RoleKindDecor {
-				refuse(w, http.StatusBadRequest, "bad_request", "over: target card is a decor card")
+				refuse(w, fault.BadRequest, "over: target card is a decor card")
 				return
 			}
 			if was != nil && was.Agent != role.Agent {
-				refuse(w, http.StatusBadRequest, "bad_request", "over: a role keeps its agent ("+was.Agent+"), the session is "+role.Agent)
+				refuse(w, fault.BadRequest, "over: a role keeps its agent ("+was.Agent+"), the session is "+role.Agent)
 				return
 			}
 			if was != nil {
@@ -457,7 +477,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else if req.Over != "" {
-		refuse(w, http.StatusBadRequest, "bad_request", "over: with session alone")
+		refuse(w, fault.BadRequest, "over: with session alone")
 		return
 	} else {
 		var err error
@@ -467,27 +487,27 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 		if role.Kind == store.RoleKindDecor {
 			if role.Name != "" || strings.TrimSpace(pers) != "" || role.Agent != "" || role.Model != "" || role.Effort != "" || role.Preset != "" || role.Attach != "" {
-				refuse(w, http.StatusBadRequest, "bad_request", errDecorFields)
+				refuse(w, fault.BadRequest, errDecorFields)
 				return
 			}
 		}
 	}
 	if role.AgentName != "" && !deliver.ValidNick(role.AgentName) {
-		refuse(w, http.StatusBadRequest, "bad_request", "invalid agentName")
+		refuse(w, fault.BadRequest, "invalid agentName")
 		return
 	}
 	if !validLabel(role.Name) {
-		refuse(w, http.StatusBadRequest, "bad_request", errLabel)
+		refuse(w, fault.BadRequest, errLabel)
 		return
 	}
 	if role.Name != "" && strings.TrimSpace(pers) == "" {
-		refuse(w, http.StatusBadRequest, "bad_request", errLabelAlone)
+		refuse(w, fault.BadRequest, errLabelAlone)
 		return
 	}
 	if role.Agent == "" {
 		role.Model, role.Effort, role.Preset, role.Attach = "", "", "", ""
 	} else if _, ok := agents.Get(api.Agent(role.Agent)); !ok {
-		refuse(w, http.StatusBadRequest, "bad_request", "unknown agent")
+		refuse(w, fault.BadRequest, "unknown agent")
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !s.linkUsesAgent(c, l, role.Agent) {
@@ -508,12 +528,12 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			far.persona = ""
 		}
 		if err := s.keepNodeCard(key, *far, was != nil); err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 	} else if id != "" {
 		if err := s.keepCard(r.Context(), id, key, was != nil); err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		if role.Kind == store.RoleKindDecor {
@@ -521,7 +541,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 			if prof.Persona != "" || prof.Role != "" {
 				prof.Persona, prof.Role = "", ""
 				if err := s.st.SetProfile(key, prof); err != nil {
-					s.fault(w, r, err)
+					s.error(w, r, err)
 					return
 				}
 			}
@@ -688,7 +708,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	if p.Kind != nil {
 		k, ok := roleKind(*p.Kind)
 		if !ok {
-			refuse(w, http.StatusBadRequest, "bad_request", errKind)
+			refuse(w, fault.BadRequest, errKind)
 			return
 		}
 		role.Kind = k
@@ -696,7 +716,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	if role.Kind == store.RoleKindDecor {
 		nonEmpty := func(s *string) bool { return s != nil && strings.TrimSpace(*s) != "" }
 		if (p.Agent != nil && *p.Agent != "") || nonEmpty(p.Name) || nonEmpty(p.Persona) || nonEmpty(p.Model) || nonEmpty(p.Effort) || nonEmpty(p.Preset) || nonEmpty(p.Attach) {
-			refuse(w, http.StatusBadRequest, "bad_request", errDecorFields)
+			refuse(w, fault.BadRequest, errDecorFields)
 			return
 		}
 		if !wasDecor {
@@ -705,7 +725,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Agent != nil && string(*p.Agent) != role.Agent {
 		if _, ok := agents.Get(*p.Agent); !ok && *p.Agent != "" {
-			refuse(w, http.StatusBadRequest, "bad_request", "unknown agent")
+			refuse(w, fault.BadRequest, "unknown agent")
 			return
 		}
 		if l, _, linked := s.turnLink(c); linked && *p.Agent != "" && !s.linkUsesAgent(c, l, string(*p.Agent)) {
@@ -718,7 +738,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Name != nil {
 		if !validLabel(strings.TrimSpace(*p.Name)) {
-			refuse(w, http.StatusBadRequest, "bad_request", errLabel)
+			refuse(w, fault.BadRequest, errLabel)
 			return
 		}
 		role.Name = strings.TrimSpace(*p.Name)
@@ -726,7 +746,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	if p.Folder != nil {
 		f, ok := roleFolder(*p.Folder)
 		if !ok {
-			refuse(w, http.StatusBadRequest, "bad_request", errFolder)
+			refuse(w, fault.BadRequest, errFolder)
 			return
 		}
 		role.Folder = f
@@ -734,7 +754,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 	if p.AgentName != nil {
 		role.AgentName = strings.TrimSpace(*p.AgentName)
 		if role.AgentName != "" && !deliver.ValidNick(role.AgentName) {
-			refuse(w, http.StatusBadRequest, "bad_request", "invalid agentName")
+			refuse(w, fault.BadRequest, "invalid agentName")
 			return
 		}
 	}
@@ -788,7 +808,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		role.Name = ""
 	}
 	if prof.Persona == "" && role.Name != "" && (p.Name != nil || p.Persona != nil) {
-		refuse(w, http.StatusBadRequest, "bad_request", errLabelAlone)
+		refuse(w, fault.BadRequest, errLabelAlone)
 		return
 	}
 	if _, err := s.setFace(c, key, &prof, p.Avatar, place.Place{}, ""); err != nil {
@@ -796,7 +816,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.st.SetProfile(key, prof); err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.st.PutRole(role); err != nil {
@@ -819,7 +839,7 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.st.DeleteRole(role.ID); err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	s.rolesChanged()
@@ -1053,7 +1073,7 @@ func (s *Server) noteKindUse(who string, u api.KindUse) bool {
 func (s *Server) roleUseDelete(w http.ResponseWriter, r *http.Request) {
 	who := s.memberOf(callerOf(r))
 	if who == "" {
-		refuse(w, http.StatusBadRequest, "bad_request", "no caller")
+		refuse(w, fault.BadRequest, "no caller")
 		return
 	}
 	q := r.URL.Query()
@@ -1070,18 +1090,18 @@ func (s *Server) roleUseDelete(w http.ResponseWriter, r *http.Request) {
 	var marker api.KindUse
 	if role != "" {
 		if node == "" {
-			refuse(w, http.StatusBadRequest, "bad_request", "node required for role hide")
+			refuse(w, fault.BadRequest, "node required for role hide")
 			return
 		}
 		hideKey = roleHideKey(who, node, role)
 		marker = api.KindUse{Node: node, Agent: agent, Role: role, Hidden: true, Used: now}
 	} else {
 		if agent == "" {
-			refuse(w, http.StatusBadRequest, "bad_request", "agent or role required")
+			refuse(w, fault.BadRequest, "agent or role required")
 			return
 		}
 		if err := s.st.ForgetKept(kindUseKey(who, node, agent, model)); err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		hideKey = kindHideKey(who, node, agent, model)
@@ -1089,11 +1109,11 @@ func (s *Server) roleUseDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	b, err := json.Marshal(marker)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.st.Keep(hideKey, string(b)); err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	s.rolesChanged()
@@ -1164,12 +1184,13 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 		byKey[k] = u
 	}
 
+	faces := s.knownFaces()
 	if kept, err := s.st.KeptUnder(kindUsePrefix + who + ":"); err == nil {
 		for _, raw := range kept {
 			var u api.KindUse
 			if json.Unmarshal([]byte(raw), &u) == nil && u.Agent != "" {
 				if u.Avatar == "" && u.Node == "" && u.Model != "" {
-					u.Avatar = s.modelFaceURL(u.Agent, u.Model)
+					u.Avatar = modelFaceURLIn(faces, u.Agent, u.Model)
 				}
 				merge(u)
 			}
@@ -1184,11 +1205,16 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 	}
 
 	if list, err := s.m.List(ctx); err == nil {
+		cProfs, _ := s.st.Profiles("c:")
 		for _, x := range list {
 			if x.Channel || x.Subagent || x.Node != "" || x.Agent == "" || !owned(x.ID) {
 				continue
 			}
-			if s.st.Profile(store.ChannelProfileKey(x.ID)).Persona != "" {
+			if cProfs != nil {
+				if cProfs[store.ChannelProfileKey(x.ID)].Persona != "" {
+					continue
+				}
+			} else if s.st.Profile(store.ChannelProfileKey(x.ID)).Persona != "" {
 				continue
 			}
 			st, err := s.ss.State(x.ID)
@@ -1201,7 +1227,7 @@ func (s *Server) recentKindUses(ctx context.Context, who string) []api.KindUse {
 			}
 			avatar := sessionFaceURL(st)
 			if avatar == "" && model != "" {
-				avatar = s.modelFaceURL(x.Agent, model)
+				avatar = modelFaceURLIn(faces, x.Agent, model)
 			}
 			merge(api.KindUse{
 				Agent:  x.Agent,
