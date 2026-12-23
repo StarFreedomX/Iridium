@@ -123,11 +123,22 @@ export function pushIn(el: HTMLElement) {
 /** How long a move to an uncached chat waits for its first screen before drawing anyway. */
 const WAIT_FOR_PAGE = 60;
 
+/** What moves the page's chat in once it is drawn. */
+let entering: (() => void) | undefined;
+/** The page is as the route says (pane.tsx): what a turn left to do as its chat came. */
+export function turned() {
+  const f = entering;
+  entering = undefined;
+  f?.();
+}
+
 /** Moves to a chat. Chat to chat, or from nothing open, on a computer: swaps synchronously into
  *  the persistent top-bar shell and fades only the incoming viewport-capped [role="log"] with
  *  WAAPI (no document.startViewTransition), keeping live backdrop-filter glass continuous across
  *  every frame, avoiding full-page style recalculations and WebKit GPU memory leaks, and giving
- *  identical non-blocking speed on both single and rapid back-and-forth switches. */
+ *  identical non-blocking speed on both single and rapid back-and-forth switches. draw shows the
+ *  sidebar's own part; the chat itself is drawn after, a little at a time (pane.tsx), and
+ *  moved in as it comes (turned). */
 export function pageTurn(on: () => boolean): Turn {
   let seq = 0;
   let turning: Animation | null = null;
@@ -151,20 +162,24 @@ export function pageTurn(on: () => boolean): Turn {
       if (mine !== seq) return; // a later move draws instead
       turning?.cancel();
       turning = null;
+      entering = undefined;
       if (!turns || reduced()) return draw();
+      entering = () => {
+        if (mine !== seq) return;
+        const log = document.querySelector<HTMLElement>('.g-turn [role="log"]');
+        if (!log?.animate) return;
+        const dur = ms(token("--turn-dur", "110ms"));
+        // Start at partial opacity (never 0) so content stays behind the live frosted top bar and
+        // composer from frame 0 — zero blank flash and zero backdrop-filter drop.
+        const anim = log.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: dur, easing: motion.ease("out") });
+        turning = anim;
+        void anim.finished
+          .finally(() => {
+            if (turning === anim) turning = null;
+          })
+          .catch(() => {});
+      };
       flushSync(draw);
-      const log = document.querySelector<HTMLElement>('.g-turn [role="log"]');
-      if (!log?.animate) return;
-      const dur = ms(token("--turn-dur", "110ms"));
-      // Start at partial opacity (never 0) so content stays behind the live frosted top bar and
-      // composer from frame 0 — zero blank flash and zero backdrop-filter drop.
-      const anim = log.animate([{ opacity: 0.6 }, { opacity: 1 }], { duration: dur, easing: motion.ease("out") });
-      turning = anim;
-      void anim.finished
-        .finally(() => {
-          if (turning === anim) turning = null;
-        })
-        .catch(() => {});
     };
     if (still || !wait.some(Boolean)) return start();
     void Promise.race([Promise.all(wait), new Promise((r) => setTimeout(r, WAIT_FOR_PAGE))]).then(start);

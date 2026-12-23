@@ -961,6 +961,24 @@ export function Sidebar(p: Props) {
       </>
     );
   };
+  // What a group is drawn by, but for its rows and which of them is open here (rowsOf): another
+  // channel opened draws again the group it is in and the one left, not each of them with its menu,
+  // its card and its "+" (kumo, 2026-12-23: a third of what a press on a row took).
+  const lang = useLang();
+  const askedNow = [...asked].sort().join(" ");
+  const groupsBy = [lang, p.tree, p.expanded, p.toggle, p.more, p.showMore, p.foldBack, p.wsPlus, p.chatCode, p.phone, selectGroup, machines, full, apps, nodeRows, hiddenKeys, mode, plusOpen, picked, pickArchived, askedNow];
+  const rowsOf = (w: WsNode): string => {
+    const keys = [...groupKeysOf(w), ...(subsOf.get(w.key) ?? []).flatMap(groupKeysOf)];
+    return keys.map((k) => {
+      const f = sections.get(k);
+      const at = explicitSlot !== "fav" && f?.shown.some((s) => s.id === p.selected) ? p.selected : "";
+      return f ? `${k}:${f.shown.map((s) => s.id)}:${f.rest}:${f.less}:${at}` : k;
+    }).join("|");
+  };
+  const groupAt = (w: WsNode, i: number, ws: WsNode[]) => {
+    const prev = ws[i - 1];
+    return <Same key={w.key} draw={() => group(w, i, ws)} of={[...groupsBy, w, rowsOf(w), prev ? shown(prev) : false]} />;
+  };
   const group = (w: WsNode, i: number, ws: WsNode[], sub = false) => {
     // A gap after what is open above; folded groups one under another stay close (the user,
     // 2026-11-08).
@@ -1119,11 +1137,11 @@ export function Sidebar(p: Props) {
             )
           ) : (
             <>
-              {mainTop.map(group)}
+              {mainTop.map(groupAt)}
               {hiddenTop.length > 0 && (
                 <div className={mainTop.length && shown(mainTop.at(-1)!) ? "pt-4" : "pt-1"} role="group" aria-label={t("nav.hidden")}>
                   <Row depth={0} flip={HIDDEN} head expanded={hiddenOpen} onClick={() => p.toggle(HIDDEN)} icon={<Mine><EyeOff size={15} className="text-ink-2" /></Mine>} label={<span className="text-ink-2">{t("nav.hidden")}</span>} end={<Count n={hiddenTop.length} faint />} />
-                  {hiddenOpen && hiddenTop.map(group)}
+                  {hiddenOpen && hiddenTop.map(groupAt)}
                 </div>
               )}
             </>
@@ -2011,6 +2029,15 @@ function FolderLabel({ path }: { path: string }) {
   // At another machine: its path there; the group's mark says which.
   return <span className={jeb(path)}>{sp.m ? sp.label : tilde(path)}</span>;
 }
+
+/** A part of the list drawn again only as one of `of` is another: everything draw takes from the
+ *  draw it is made in that can change must be in it. */
+const Same = memo(
+  function Same({ draw }: { draw: () => ReactNode; of: readonly unknown[] }) {
+    return draw();
+  },
+  (a, b) => a.of.length === b.of.length && a.of.every((x, i) => Object.is(x, b.of[i])),
+);
 
 /** A group at another computer, away while that computer is not connected (its group's offline, or
  *  the computer's own; machines.tsx useAway: at once as the page opens, else once it stays gone):

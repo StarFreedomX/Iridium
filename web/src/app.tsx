@@ -12,7 +12,7 @@ import { Menu } from "@base-ui/react/menu";
 import { Toast } from "@base-ui/react/toast";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { BarChart3, Ellipsis, Gamepad2, Settings, VenetianMask } from "lucide-react";
-import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type CSSProperties } from "react";
 import { api, queryClient } from "./api/client";
 import { useQuery } from "./api/query";
 import { programsQ } from "./programs";
@@ -33,6 +33,7 @@ import { onAppTheme, painted } from "./irapp";
 import { PageMenu } from "./pagemenu";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
 import { movesAhead, pageTurn, usePaced } from "./motion";
+import { Pane } from "./pane";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
 import { openRoles, roleShown, showRole } from "./rolesopen";
@@ -227,26 +228,35 @@ function useExpanded(ws: Workspace[] | null | undefined) {
   const [opened, setOpened] = useState(() => keptRecord<number>("more"));
   // Open unless folded, but the archive, my hidden groups (已隐藏, kumo #428) and the scratch
   // folders' groups (临时; kumo, 2026-12-03): they wait to be opened.
-  const scratch = scratchKeys(ws);
-  const shut = (k: string) => k === "archive" || k === "hidden" || scratch.has(k);
-  const expanded = (k: string) => over[k] ?? !shut(k);
-  const toggle = (k: string) =>
-    setOver((o) => {
-      const n = { ...o, [k]: !(o[k] ?? !shut(k)) };
-      keep("expanded", JSON.stringify(n));
-      return n;
-    });
-  const setMore = (f: (o: Record<string, number>) => Record<string, number>) =>
-    setOpened((o) => {
-      const n = f(o);
-      if (n === o) return o;
-      keep("more", JSON.stringify(n));
-      return n;
-    });
-  const more = (k: string) => opened[k] ?? 0;
-  const showMore = (k: string, by = FOLD_STEP) => setMore((o) => ({ ...o, [k]: (o[k] ?? 0) + by }));
-  const foldBack = (keys: string[]) => setMore((o) => (keys.some((k) => o[k]) ? Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) : o));
-  return { expanded, toggle, more, showMore, foldBack };
+  // The same till what they answer by changes: the list's groups are drawn again by these (sidebar.tsx Same).
+  const scratch = useMemo(() => scratchKeys(ws), [ws]);
+  const folds = useMemo(() => {
+    const shut = (k: string) => k === "archive" || k === "hidden" || scratch.has(k);
+    return {
+      expanded: (k: string) => over[k] ?? !shut(k),
+      toggle: (k: string) =>
+        setOver((o) => {
+          const n = { ...o, [k]: !(o[k] ?? !shut(k)) };
+          keep("expanded", JSON.stringify(n));
+          return n;
+        }),
+    };
+  }, [over, scratch]);
+  const shown = useMemo(() => {
+    const setMore = (f: (o: Record<string, number>) => Record<string, number>) =>
+      setOpened((o) => {
+        const n = f(o);
+        if (n === o) return o;
+        keep("more", JSON.stringify(n));
+        return n;
+      });
+    return {
+      more: (k: string) => opened[k] ?? 0,
+      showMore: (k: string, by = FOLD_STEP) => setMore((o) => ({ ...o, [k]: (o[k] ?? 0) + by })),
+      foldBack: (keys: string[]) => setMore((o) => (keys.some((k) => o[k]) ? Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k))) : o)),
+    };
+  }, [opened]);
+  return { ...folds, ...shown };
 }
 
 export function App() {
@@ -534,7 +544,8 @@ export function App() {
   }, []);
   // The composer's 菜单键 and the dock's 选择文件 (menukey.tsx).
   useOffer("sheet", phone ? onSheet : undefined);
-  const attach = useOffered("attach");
+  // Its dock's alone: on a computer each chat opened, its composer lending this, had all the page drawn twice.
+  const attach = useOffered(phone ? "attach" : undefined);
   const pickable = usePickableGroups(tree);
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupRound, setNewGroupRound] = useState(0);
@@ -568,6 +579,10 @@ export function App() {
         onSettingsAhead: loadPanels,
       }
     : undefined;
+  const wsPlus = useCallback<ComponentProps<typeof Sidebar>["wsPlus"]>(
+    (w, trigger, o, setO) => <NewHere key={w.key} w={{ id: w.id, name: w.name, path: w.root, node: w.node }} trigger={trigger} open={o} setOpen={setO} opened={(id) => openChat(id)} sub={filesAllowed ? (at) => filesHandle.openWithPayload(at) : undefined} />,
+    [filesAllowed, filesHandle],
+  );
   const sidebar = (
     <Sidebar
       tree={tree}
@@ -600,7 +615,7 @@ export function App() {
       onConfirm={onConfirm}
       chatCode={chatCode}
       panelsCode={loadPanels}
-      wsPlus={(w, trigger, o, setO) => <NewHere key={w.key} w={{ id: w.id, name: w.name, path: w.root, node: w.node }} trigger={trigger} open={o} setOpen={setO} opened={(id) => openChat(id)} sub={filesAllowed ? (at) => filesHandle.openWithPayload(at) : undefined} />}
+      wsPlus={wsPlus}
       me={me}
       reveal={phone ? onSheet : undefined}
       shut={shut}
@@ -613,11 +628,15 @@ export function App() {
     // not one on its top bar.
     <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
       <Suspense fallback={<Waiting />}>
-        {under.name === "chat" ? (
-          <ChatPage id={under.id} record={under.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
-        ) : (
-          <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
-        )}
+        <Pane under={under} phone={phone}>
+          {(at) =>
+            at.name === "chat" ? (
+              <ChatPage id={at.id} record={at.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
+            ) : (
+              <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
+            )
+          }
+        </Pane>
       </Suspense>
       <GameMount />
       <TermMount />

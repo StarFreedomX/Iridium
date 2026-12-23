@@ -757,6 +757,9 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       sentDone: (x: Sent) => l().sentDone(x),
     };
   }, []);
+  // The hand only where the channel may be an empty one: with an agent in it, what it asks for and
+  // works out was done at each channel opened, nothing of it seen.
+  const mayDeal = useEver(!sent.length && !agents.length && !farAgents.length);
   if (!s) {
     const farId = farNode(id);
     const updating = !!(farId && nodeIn(farId, apps, nodeRows).updating);
@@ -795,7 +798,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
           </div>
         )}
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
-        <Hand channel={id} show={emptyHand} />
+        {(mayDeal || emptyHand) && <Hand channel={id} show={emptyHand} />}
         <CUScreenOverlay id={id} />
         <StageOverlay id={id} />
         <Stick key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH} quiet={asking} style={{ paddingTop: padTop, paddingBottom: stackH + 20 }}>
