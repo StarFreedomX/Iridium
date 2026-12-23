@@ -158,6 +158,26 @@ describe("应用设置", () => {
     await p.close();
   });
 
+  test("a card opens whole: pressed before its members are read it shows a ring, and opens as they come", async () => {
+    const whole = roster();
+    const p = await open({ console: sample(), roster: { ...whole, places: null } });
+    const head = () => p.host.querySelector<HTMLElement>('main [aria-label="Beta"] > [role=button]')!;
+    expect(head().getAttribute("aria-busy")).toBe("true");
+    expect(head().textContent).toContain("读取中");
+    await act(async () => head().click());
+    expect(head().getAttribute("aria-expanded")).toBe("false");
+    await act(async () => tell({ roster: whole }));
+    expect(head().getAttribute("aria-busy")).toBeNull();
+    expect(head().getAttribute("aria-expanded")).toBe("true");
+    // Not reached yet, nobody known: a ring still, nothing to open. Refused: no ring.
+    const none = (x: object) => ({ ...whole, places: whole.places!.map((y) => ({ ...y, members: [], ...x })) });
+    await act(async () => tell({ roster: none({ waiting: true }) }));
+    expect([head().getAttribute("aria-busy"), head().getAttribute("aria-expanded")]).toEqual(["true", "false"]);
+    await act(async () => tell({ roster: none({ error: "未登录" }) }));
+    expect([head().getAttribute("aria-busy"), head().getAttribute("aria-expanded")]).toEqual([null, "false"]);
+    await p.close();
+  });
+
   test("over a Link, one member's rights changed: everyone's row goes, each of the others keeps it", async () => {
     const p = await open({ console: sample({ mod: { ...sample().mod, agent: { on: true } } }), roster: roster(true), focusServer: "https://beta.example" });
     const ann = p.host.querySelector<HTMLElement>('[data-member="b/ann"]')!;
@@ -184,6 +204,9 @@ describe("应用设置", () => {
 
   test("a setting changed is told to the app; the update is one press from the foot", async () => {
     const p = await open({ console: sample() });
+    // Its foot is this computer's name alone till there is a newer version.
+    const foot = () => p.key("版本与更新").parentElement!.textContent;
+    expect(foot()).toBe(p.key("版本与更新").textContent);
     await p.press("外观");
     await act(async () => p.host.querySelector<HTMLButtonElement>('[role=radio][aria-label="深色"]')!.click());
     expect(p.calls).toContain("ir:theme:dark");
@@ -193,6 +216,7 @@ describe("应用设置", () => {
     await p.press("确认重启");
     expect(p.calls).toContain("ir:restart");
     await act(async () => tell({ console: sample({ prefs: { ...defaultPrefs(), update: { available: "b.1234567" } } }) }));
+    expect(foot()).toContain("b.1234567");
     await p.press("更新并重启");
     expect(p.calls.at(-1)).toBe("ir:update:restart");
     await p.press("快捷键");

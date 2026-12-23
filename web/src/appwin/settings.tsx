@@ -406,8 +406,9 @@ function PhoneRows({ a }: { a: App }) {
 
 const UpdateLamp = ({ a }: { a: App }) => (a.prefs.update.available ? <Lamp tone="need" /> : a.prefs.update.error ? <Lamp tone="err" /> : null);
 
-/** The version by this computer's name; a key once there is a newer one (updatekey.tsx). */
-function VersionPill({ a }: { a: App }) {
+/** 更新 by this computer's name, as the sidebar's by me (updatekey.tsx): there only once a newer
+ *  version is found, or on its way. */
+function UpdateKey({ a }: { a: App }) {
   const u = a.prefs.update;
   const look = "g-pop flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 text-sm font-medium whitespace-nowrap text-on-ink tabular-nums";
   if (u.updating || (!u.available && typeof u.pct === "number"))
@@ -437,13 +438,7 @@ function VersionPill({ a }: { a: App }) {
         </PopSurface>
       </Popover.Root>
     );
-  if (u.error)
-    return (
-      <button type="button" title={u.error} onClick={() => a.go("upd")} className="g-pop g-press h-7 shrink-0 rounded-full px-3 text-sm text-err shadow-[inset_0_0_0_1px_var(--edge)]">
-        {w("更新失败")}
-      </button>
-    );
-  return a.st.version ? <span className="max-w-28 shrink-0 truncate rounded-full px-2.5 text-xs leading-6 text-ink-3 tabular-nums shadow-[inset_0_0_0_1px_var(--edge)]">{a.st.version}</span> : null;
+  return null;
 }
 
 export type SettingsProps = {
@@ -555,7 +550,7 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
         <Laptop size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" />
         <span className="truncate text-md">{st.host || "Iridium"}</span>
       </button>
-      <VersionPill a={a} />
+      <UpdateKey a={a} />
     </div>
   );
   const page = (

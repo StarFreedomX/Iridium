@@ -207,6 +207,7 @@ const EN: Record<string, string> = {
   读取失败: "Can't read",
   未连接: "Not connected",
   连接中: "Connecting",
+  读取中: "Loading",
 };
 
 type Lang = "zh" | "en";
