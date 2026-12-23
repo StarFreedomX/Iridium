@@ -2,7 +2,8 @@
 // gathered, drawn on the graphics card in a worker of its own (kumo, 2026-12-22: 卡). The page's thread
 // only says where the hand is, so nothing it does (a list drawn, an answer read) holds this up, and none
 // of this makes it work its styles out again. balls.ts moves the faces; this steps it, always by the
-// same step, and draws what lies between the last two. Where a worker cannot draw it runs in the page.
+// same step, and draws what lies between the last two. On a Mac's WebKit, where a worker's picture costs more
+// than all the page's work, and where a worker cannot draw, it runs in the page (planet.js, craft).
 import { dwell } from "../../../internal/webapp/web/planet.js";
 import { SIZE, STEP, drag, find, front, grab, lasts, letGo, loose, makeWorld, release, step, swell, unwear, wear, type Ball, type Scene, type Who } from "./balls";
 import { across, lineOf, type Line } from "./line";

@@ -2,7 +2,7 @@
 // line: eight of them (kumo, 2026-12-22), each a sphere of our rounded cells, the
 // nucleus of an iridium atom: round it its 77 electrons on their shells (2 8 18 32 15 2; planet.js
 // SHELLS), tiles off the planet in its one colour, each with a tail of ever smaller ones (kumo, 2026-12-23). Drawn on the graphics card. All of it runs in a worker of its own, on an OffscreenCanvas,
-// so a page busy loading never holds it up; where there is none, in the page (planet.js). It spins
+// so a page busy loading never holds it up; on a Mac's WebKit and where there is none, in the page (planet.js, craft). It spins
 // under a hand like a top, and a face held on it sticks to it.
 //
 // Served as it is to the gate pages and the starting page (/_ir/planet-engine.js), bundled by web/.
@@ -522,7 +522,7 @@ export function run(canvas, say) {
   };
   return (m) => {
     p.tell(m);
-    if (m.name && m.size) (p.frame(performance.now(), Date.now() / 1000), m.turn && say({ drawn: m.turn }));
+    if (m.again || (m.name && m.size)) (p.frame(performance.now(), Date.now() / 1000), m.turn && say({ drawn: m.turn }));
     if (p.on && !raf) raf = requestAnimationFrame(step);
     if (!p.on && raf) ((raf = cancelAnimationFrame(raf) ?? 0));
   };

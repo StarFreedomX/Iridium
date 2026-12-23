@@ -89,8 +89,14 @@ export function under(name, p, x, y) {
   return best ?? (on ? { what: "ball" } : null);
 }
 
-/** An engine and the canvas it draws on: in a worker of its own, in the page where that cannot be. What it is
- *  told before it is up is kept, to be told again to the one that takes its place. `canvas` changes as that comes. */
+// A Mac's WebKit (the desktop app there, Safari) hands the page each frame a worker draws by way of several copies
+// of the canvas: the home page's two, drawn by workers, held 325 MB and a third of a core in the graphics process,
+// drawn in the page 121 MB and a tenth (measured, macOS 27).
+const HERE = /^Apple/.test(navigator.vendor) && /^Mac/.test(navigator.platform) && !navigator.maxTouchPoints;
+
+/** An engine and the canvas it draws on: in a worker of its own, in the page on a Mac's WebKit and where a worker
+ *  cannot draw. What it is told before it is up is kept, to be told again to the one that takes its place. `canvas`
+ *  changes as that comes. */
 export function craft({ className, worker, engine }) {
   let w, send, up = false, over = false, log = [];
   const made = () => {
@@ -110,12 +116,15 @@ export function craft({ className, worker, engine }) {
     me.hear?.(m);
   };
   const inPage = async () => {
+    const given = !!w;
     w?.terminate();
     w = send = null;
     const { run } = await engine();
     if (over) return;
-    send = run(made(), say);
-    if (!send) return void ((me.none = true), me.hear?.({ none: true }));
+    const tell = run(given ? made() : me.canvas, (m) => queueMicrotask(() => say(m)));
+    if (!tell) return void ((me.none = true), me.hear?.({ none: true }));
+    // As a worker is told: what is said is a copy of its own, what it says comes after.
+    send = (m) => tell(structuredClone(m));
     for (const m of log.splice(0)) send(m);
     up = true;
   };
@@ -141,7 +150,7 @@ export function craft({ className, worker, engine }) {
     },
   };
   made();
-  if (typeof me.canvas.transferControlToOffscreen === "function") {
+  if (!HERE && typeof me.canvas.transferControlToOffscreen === "function") {
     try {
       w = worker();
       w.onmessage = (e) => say(e.data);
@@ -249,6 +258,8 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
       has.canvas.style.transition = "none";
       copy = Object.assign(document.createElement("canvas"), { className: "ir-planet", ariaHidden: "true", width: has.canvas.width, height: has.canvas.height });
       Object.assign(copy.style, { left: `${x - corner[0]}px`, top: `${y - corner[1]}px`, width: `${w}px`, height: `${h}px`, transition: "none" });
+      // Drawn in the page, a canvas has nothing to copy once it was shown, till it is drawn again.
+      tell({ again: true });
       copy.getContext("2d").drawImage(has.canvas, 0, 0);
       host.prepend(copy);
     }
