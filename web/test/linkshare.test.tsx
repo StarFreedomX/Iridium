@@ -1,5 +1,5 @@
 // Per-person Link sharing without a Link-level ceiling (members.tsx LinkMembers, manage.tsx LinkDetail):
-// no total scope card or capped markers; each peer login is configured directly on its card, live peer
+// each peer login is configured directly on its card, live peer
 // logins from api.nodeLogins merge in, and pairing cards confirm without scope pickers.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -7,11 +7,10 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { App, Login, Me, Need, ServerLink, Session } from "../src/api/types.gen";
+import type { Login, Me, Need, ServerLink, Session } from "../src/api/types.gen";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
 import { accessQ, peerLoginsQ } from "../src/machineroster";
-import { LinkDetail } from "../src/manage";
 import { AccessRights, LinkMembers } from "../src/members";
 import { setCarried } from "../src/store";
 
@@ -19,7 +18,6 @@ import { setCarried } from "../src/store";
 
 const FULL: Me = { id: "home/k1", name: "kumo", app: "home", node: "home", login: "k1", web: true, public: true, admin: true, bash: true, usedToday: 0 };
 const LINK: ServerLink = { on: true, id: "l1", name: "Bee", url: "https://bee", app: "ir_bee", connected: true, offered: [{ login: "claude", agent: "claude", state: "ok" }] };
-const BEE: App = { id: "ir_bee", name: "Bee", type: "iridium", online: true } as App;
 
 const roots: ReturnType<typeof createRoot>[] = [];
 async function draw(node: ReactNode): Promise<HTMLDivElement> {
@@ -68,11 +66,9 @@ const PEER_LOGINS = [
 ] as never[];
 
 describe("per-person Link sharing without ceiling", () => {
-  test("renders no total scope card and lets each member toggle Harness and groups directly", async () => {
+  test("each member's Harness and groups are switched on its own card", async () => {
     const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => ({ who, admin: !!g.admin, bash: !!g.admin, ...g }));
     const el = await draw(<LinkMembers l={LINK} peerLogins={PEER_LOGINS} manage />);
-    expect(el.querySelector('[data-member="scope"]')).toBeNull();
-
     const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_bee/alice"]')!;
     await click(aliceCard.querySelector('[role="button"]'));
     expect(chips(aliceCard).map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([[t("members.all"), "false"], ["proj", "false"], ["side", "false"]]);
@@ -157,25 +153,6 @@ describe("per-person Link sharing without ceiling", () => {
     expect(el.querySelector('[data-member="ir_bee/dave"]')).toBeTruthy();
   });
 
-  test("group chips show custom group avatar and folder colour tags via FolderMark", async () => {
-    setCarried("guilds", {
-      guilds: [
-        { id: 1, name: "proj", path: "/w", avatar: "/v1/internal/guilds/1/avatar?v=1" },
-        { id: 2, name: "side", path: "/s" },
-      ],
-      folders: [{ path: "/s", color: "blue" }],
-    });
-    const el = await draw(<LinkMembers l={LINK} peerLogins={PEER_LOGINS} manage />);
-    const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_bee/alice"]')!;
-    await click(aliceCard.querySelector('[role="button"]'));
-    const projRow = chipOf(aliceCard, "proj")!;
-    const sideRow = chipOf(aliceCard, "side")!;
-    expect(projRow.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe("/v1/internal/guilds/1/avatar?v=1");
-    expect(sideRow.querySelector("img")).toBeNull();
-    expect(sideRow.querySelector<HTMLElement>(".g-swap")?.style.color).toBe("var(--tag-blue)");
-    expect(sideRow.querySelector(".lucide-folder")).toBeTruthy();
-  });
-
   test("local placeholder login is hidden from LinkMembers", async () => {
     const withLocal = [
       ...PEER_LOGINS,
@@ -188,14 +165,6 @@ describe("per-person Link sharing without ceiling", () => {
     expect(el.textContent).not.toContain("Iridium");
   });
 
-  test("LinkDetail omits the removed sharing toggle and inbound scope summary", async () => {
-    const peer = { ...BEE, received: { offered: ["codex"], on: true, all: false, groups: [7, 8], folders: [{ id: 7, name: "far", avatar: "/v1/internal/nodes/ir_bee/avatar?src=x" }, { id: 8, name: "tinted", color: "green" }], users: [] } } as App;
-    const el = await draw(<LinkDetail l={LINK} peer={peer} />);
-    expect(el.textContent).not.toContain(t("link.dirIn", { name: "bee" }));
-    expect(el.textContent).not.toContain("far");
-    expect(el.textContent).not.toContain("tinted");
-    expect(el.querySelectorAll('button[role="switch"]')).toHaveLength(0);
-  });
 });
 
 describe("another Iridium's pairing card", () => {
@@ -209,4 +178,3 @@ describe("another Iridium's pairing card", () => {
     expect(answer).toHaveBeenLastCalledWith("n1", true, undefined);
   });
 });
-

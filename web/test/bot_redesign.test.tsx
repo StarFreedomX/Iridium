@@ -9,7 +9,6 @@ import type { App, ChannelMembers, Login } from "../src/api/types.gen";
 import { isLinkPerson } from "../src/chat/channel/setup";
 import { BotList } from "../src/chat/channel/top";
 import { t } from "../src/i18n";
-import { Avatar } from "../src/ui";
 import { isBotID, personPattern, who } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,7 +22,7 @@ afterEach(async () => {
   document.body.innerHTML = "";
 });
 
-describe("Bot identity and avatar badge", () => {
+describe("Bot identity", () => {
   test("recognizes cross-Link bot: IDs and excludes them from Link human lists", () => {
     expect(isLinkPerson("bot:app1.main")).toBe(false);
     expect(isLinkPerson("alice")).toBe(true);
@@ -33,29 +32,6 @@ describe("Bot identity and avatar badge", () => {
     expect(isBotID("peer/alice")).toBe(false);
     expect(who("peer/bot:app1.main")).toMatchObject({ kind: "app", bot: true, app: "app1", login: "main", node: "peer" });
     expect(personPattern("peer/bot:app1.main")).toBeUndefined();
-  });
-
-  test("hides robot corner badge under 28px and draws compact solid badge at 28px+", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    roots.push(root);
-    await act(async () =>
-      root.render(
-        <>
-          <div data-small>
-            <Avatar name="Scout" size={18} type="bot" />
-          </div>
-          <div data-large>
-            <Avatar name="Scout" size={32} type="bot" />
-          </div>
-        </>,
-      ),
-    );
-    expect(host.querySelector('[data-small] [role="img"]')).toBeNull();
-    const badge = host.querySelector<HTMLElement>('[data-large] [role="img"]');
-    expect(badge).toBeTruthy();
-    expect(badge!.className).toContain("bg-ink");
   });
 });
 

@@ -77,7 +77,7 @@ async function mount(login: Login) {
       </QueryClientProvider>,
     ),
   );
-  await vi.waitFor(() => expect(host.textContent).toContain("kumodeMac"));
+  await vi.waitFor(() => expect(host.textContent).toContain("kumodeMac"), 10_000);
   return {
     host,
     unmount: () => {
@@ -105,7 +105,7 @@ test("marks App devices, shows days remaining, and lets admins renew active and 
   // Clicking renew on d-app calls renewDevice and switches to full-180 disabled state.
   await act(async () => renewBtn!.click());
   expect(renewed).toEqual(["d-app"]);
-  await vi.waitFor(() => expect(host.querySelector(`button[aria-label="${t("devices.renewFull")}"]`)?.hasAttribute("disabled")).toBe(true));
+  await vi.waitFor(() => expect(host.querySelector(`button[aria-label="${t("devices.renewFull")}"]`)?.hasAttribute("disabled")).toBe(true), 10_000);
 
   // Clicking renew on expired device restores it.
   await act(async () => restoreBtn!.click());

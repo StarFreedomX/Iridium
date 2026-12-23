@@ -67,8 +67,12 @@ function drag(el: Element, from: number, ...along: number[]) {
   fire(el, "mouseup", end);
   fire(el, "click", end);
 }
-/** The queries' news let reach the page (TanStack tells it after a timer). */
-const settle = () => act(() => new Promise((ok) => setTimeout(ok, 5)));
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
 const chipOf = (card: Element) => card.querySelector<HTMLElement>('[role="slider"]')!;
 const cardOf = (host: Element, name: string) => host.querySelector(`button[aria-label="${name}"]`)!.parentElement!;
 
@@ -94,21 +98,18 @@ test("the board: a card's chip dragged saves the role's effort at once, put back
   const patched = vi.spyOn(api, "patchRole").mockImplementation((id, p) => new Promise((ok) => (answer = (r) => ok({ ...r, ...p, id }))));
   const host = draw(<RoleBoard />);
   const card = host.querySelector('button[aria-label="Claude · Tester"]')!.parentElement!;
+  const effortKept = () => queryClient.getQueryData<Role[]>(["roles", 0])![0]!.effort;
   drag(chipOf(card), 6, 40);
-  await settle();
-  expect(patched).toHaveBeenCalledTimes(1);
-  expect(patched).toHaveBeenCalledWith("r1", { effort: "high" });
-  // Shown before the answer; the card not opened.
-  expect(card.textContent).toContain(t("effort.high"));
-  expect(host.querySelector(".role-grid")).not.toBeNull();
+  await until(() => expect(patched).toHaveBeenCalledWith("r1", { effort: "high" }));
+  // Shown before the answer; the card not opened: the board's others are still there to press.
+  expect(chipOf(card).getAttribute("aria-valuetext")).toBe(t("effort.high"));
+  expect(host.contains(card)).toBe(true);
   await act(async () => answer(roles[0]!));
-  await settle();
-  expect(queryClient.getQueryData<Role[]>(["roles", 0])![0]!.effort).toBe("high");
+  await until(() => expect(effortKept()).toBe("high"));
 
   patched.mockRejectedValueOnce(new Error("no"));
   drag(chipOf(card), 6);
-  await settle();
-  expect(patched).toHaveBeenLastCalledWith("r1", { effort: "low" });
-  expect(queryClient.getQueryData<Role[]>(["roles", 0])![0]!.effort).toBe("high");
-  expect(chipOf(card).getAttribute("aria-valuetext")).toBe(t("effort.high"));
+  await until(() => expect(patched).toHaveBeenLastCalledWith("r1", { effort: "low" }));
+  await until(() => expect(effortKept()).toBe("high"));
+  await until(() => expect(chipOf(card).getAttribute("aria-valuetext")).toBe(t("effort.high")));
 });

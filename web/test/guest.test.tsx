@@ -98,7 +98,6 @@ for (const bash of [false, true]) {
     expect(label("Harness")(document.body)).toBe(true);
     // 凭据: every login in person (its own and those shared with it).
     expect(label(t("manage.secrets"))(document.body)).toBe(true);
-    expect(label("群组管理")(document.body)).toBe(false);
   });
 }
 
@@ -250,7 +249,7 @@ const ENTRIES: Entry[] = [
   },
 ];
 
-test("settings sidebar omits the Connected Computers section; personal computers live under Computers", async () => {
+test("anyone logged in, a guest too, may add a computer of their own", async () => {
   const login = (m: Me): Login => ({ app: m.app, id: m.login!, name: m.name, online: true, usedToday: 0 });
   for (const me of [GUEST, { ...FULL, admin: false }, { ...FULL, bash: false }]) {
     as(me);
@@ -260,7 +259,6 @@ test("settings sidebar omits the Connected Computers section; personal computers
         <SettingsWindow tab="computers" theme="auto" setTheme={() => {}} />
       </Dialog.Root>,
     );
-    expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
     expect(el.querySelector('[data-flip="settings:computers"]')).not.toBeNull();
     expect(el.querySelector('[data-flip="item:computer-add"]')).not.toBeNull();
   }

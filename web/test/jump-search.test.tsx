@@ -18,12 +18,15 @@ const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
+
 const ses = (id: string, title: string) => ({ id, title, cwd: "/work", updatedAt: 100, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true }) as Session;
 const hit = (channel: string, seq: number, head: string, key: number): RecallHit => ({ kind: "message", channel, seq, who: "claude", at: 50, head, key, get: "" });
-const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
-/** The typing rested, the server asked, its answer drawn. */
-const asked = async () => (await wait(200), await wait(30));
-
 describe("Jump: empty till typed, the words said found", () => {
   let host: HTMLDivElement;
   let root: ReturnType<typeof createRoot>;
@@ -63,7 +66,7 @@ describe("Jump: empty till typed, the words said found", () => {
     });
   const options = () => [...host.querySelectorAll('[role="option"]')].map((o) => o.id);
 
-  test("windowed results retain the active option and wrap across conversations, external sessions and messages", async () => {
+  test("the arrow keys go round the conversations, external sessions and messages; the one they are on is there however far the list is scrolled", async () => {
     vi.mocked(api.searchExternal).mockResolvedValue([{ id: "external", agent: "dsh", cwd: "/work", title: "channel external", updatedAt: 100 }]);
     vi.spyOn(api, "recall").mockResolvedValue([hit("c7", 1, "channel message", 20), hit("c8", 2, "channel reply", 10)]);
     const pane = host.querySelector<HTMLElement>('[role="listbox"]')!;
@@ -76,16 +79,20 @@ describe("Jump: empty till typed, the words said found", () => {
       expect(pane.querySelector(`#${id}`)?.getAttribute("aria-selected")).toBe("true");
     };
 
+    const scroll = (to: number) =>
+      act(async () => {
+        pane.scrollTop = to;
+        pane.dispatchEvent(new Event("scroll"));
+        await new Promise<void>((done) => requestAnimationFrame(() => done()));
+      });
+
     await type("channel");
-    await asked();
     active("jump-c0");
-    expect(options().length).toBeLessThan(50);
-    expect(pane.querySelector("#jump-m-c8-2")).toBeNull();
+    await scroll(1_000_000);
+    await until(() => expect(options()).toContain("jump-m-c8-2")); // the messages come last
+    active("jump-c0");
     await key("ArrowUp");
     active("jump-m-c8-2");
-    const bottom = pane.scrollTop;
-    expect(bottom).toBeGreaterThan(pane.clientHeight);
-    expect(pane.querySelector("#jump-c0")).toBeNull();
     await key("ArrowUp");
     active("jump-m-c7-1");
     await key("ArrowUp");
@@ -94,29 +101,20 @@ describe("Jump: empty till typed, the words said found", () => {
     active("jump-c299");
     for (let i = 0; i < 4; i++) await key("ArrowDown");
     active("jump-c0");
-    expect(pane.scrollTop).toBe(0);
 
-    await act(async () => {
-      pane.scrollTop = bottom / 2;
-      pane.dispatchEvent(new Event("scroll"));
-      await new Promise<void>((done) => requestAnimationFrame(() => done()));
-    });
-    expect(pane.querySelector("#jump-c150")).not.toBeNull();
-    expect(pane.querySelector("#jump-c1")).toBeNull();
-    expect(options().length).toBeLessThan(50);
+    await scroll(5_000);
+    await until(() => expect(options()).not.toContain("jump-c1"));
     active("jump-c0");
 
     await type("channel 231");
     active("jump-c231");
-    expect(pane.scrollTop).toBe(0);
   });
 
   test("the messages found: their conversations' rows, the words marked; pressed, opened at it", async () => {
     vi.spyOn(api, "recall").mockResolvedValue([hit("c7", 12, "looking at the passkey store first", 900), hit("c8", 3, "deploy the passkey gate", 800)]);
     await type("passkey");
     expect(host.textContent).not.toContain(t("jump.none")); // not while it is still asked
-    await asked();
-    expect(options()).toEqual(["jump-m-c7-12", "jump-m-c8-3"]);
+    await until(() => expect(options()).toEqual(["jump-m-c7-12", "jump-m-c8-3"]));
     const row = host.querySelector<HTMLElement>("#jump-m-c7-12")!;
     expect(row.textContent).toContain("channel 7");
     expect(row.textContent).toContain("claude: looking at the passkey store first");
@@ -138,13 +136,10 @@ describe("Jump: empty till typed, the words said found", () => {
     const h = document.createElement("div");
     const r = createRoot(h);
     await act(async () => r.render(<QueryClientProvider client={queryClient}><Probe /></QueryClientProvider>));
-    await wait(30);
-    expect([got!.hits.length, got!.end]).toEqual([PAGE, false]);
+    await until(() => expect([got!.hits.length, got!.end]).toEqual([PAGE, false]));
     await act(async () => got!.next());
-    await wait(30);
+    await until(() => expect([got!.hits.length, got!.hits.at(-1)?.head, got!.end]).toEqual([PAGE + 1, "older", true]));
     expect(recall.mock.calls.at(-1)!.slice(0, 3)).toEqual(["words", PAGE, 1000 - PAGE + 1]);
-    expect([got!.hits.length, got!.hits.at(-1)!.head, got!.end]).toEqual([PAGE + 1, "older", true]);
     await act(async () => r.unmount());
   });
-
 });

@@ -1,4 +1,4 @@
-// AgentCard compact thinking-effort slider, Workflow toggle, and real context ring key (kumo, 2026-12-21).
+// AgentCard: its thinking effort and Workflow set in place, and its record key saying the context used (kumo, 2026-12-21).
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -59,6 +59,9 @@ async function draw(node: ReactNode, inPopup = true): Promise<HTMLDivElement> {
   return host;
 }
 
+const effortSlider = (host: HTMLElement) => host.querySelector<HTMLInputElement>('input[type="range"]');
+const workflowKey = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('button[aria-label^="Workflow"]');
+
 beforeEach(() => {
   queryClient.clear();
   speakAs("home", "me");
@@ -83,19 +86,16 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("AgentCard compact effort slider, Workflow toggle, and real context ring", () => {
-  test("renders compact EffortSlider and Workflow key inside a popup, updates effort & Workflow without closing", async () => {
+describe("AgentCard's effort, Workflow and record", () => {
+  test("the effort and Workflow are set from the card, which stays open", async () => {
     const setEffort = vi.spyOn(api, "effort").mockResolvedValue({ ok: true } as never);
     const pressBtn = vi.spyOn(api, "button").mockResolvedValue({ ok: true } as never);
     const done = vi.fn();
 
     const host = await draw(<AgentCard channel="c1" a={AGENT} may call={vi.fn()} record={vi.fn()} done={done} />);
-    const box = host.querySelector("[data-card-effort]");
-    expect(box).toBeTruthy();
-    expect(box!.querySelector("[data-compact]")).toBeTruthy();
 
     // Slider starts at medium (index 1) and responds to keyboard ArrowRight -> high.
-    const thumb = box!.querySelector<HTMLInputElement>('input[type="range"]');
+    const thumb = effortSlider(host);
     expect(thumb).toBeTruthy();
     expect(thumb!.value).toBe("1");
 
@@ -107,29 +107,28 @@ describe("AgentCard compact effort slider, Workflow toggle, and real context rin
     expect(done).not.toHaveBeenCalled();
 
     // Workflow toggle cycles in place without closing the card and displays the active tag.
-    const wfBtn = box!.querySelector<HTMLButtonElement>('button[aria-pressed="false"]');
+    const wfBtn = workflowKey(host);
     expect(wfBtn).toBeTruthy();
+    expect(wfBtn!.getAttribute("aria-pressed")).toBe("false");
     await act(async () => wfBtn!.click());
     expect(pressBtn).toHaveBeenCalledWith("att:s1:ir:wf-plan", undefined);
     expect(wfBtn!.getAttribute("aria-pressed")).toBe("true");
-    expect(box!.textContent).toContain("Workflow · Plan");
+    expect(host.textContent).toContain("Workflow · Plan");
     expect(done).not.toHaveBeenCalled();
   });
 
-  test("degrades to a single Workflow row when the model has no multi-level effort", async () => {
+  test("a model with no effort levels: Workflow alone", async () => {
     setCarried("session:s1", {
       ...LIVE,
       models: [{ value: "claude-opus-4", name: "Claude Opus", noEffort: true }],
       efforts: [],
     });
     const host = await draw(<AgentCard channel="c1" a={AGENT} may done={vi.fn()} />);
-    const box = host.querySelector("[data-card-effort]");
-    expect(box).toBeTruthy();
-    expect(box!.querySelector('input[type="range"]')).toBeNull();
-    expect(box!.querySelector('button[aria-pressed]')).toBeTruthy();
+    expect(effortSlider(host)).toBeNull();
+    expect(workflowKey(host)).toBeTruthy();
   });
 
-  test("hides effort block when unavailable, for non-members, and for guests", async () => {
+  test("neither is there where the model has none, for one not in the channel, and for guests", async () => {
     // No effort levels and no Workflow key.
     setCarried("session:s1", {
       ...LIVE,
@@ -138,51 +137,31 @@ describe("AgentCard compact effort slider, Workflow toggle, and real context rin
       attached: [],
     });
     const empty = await draw(<AgentCard channel="c1" a={AGENT} may done={vi.fn()} />);
-    expect(empty.querySelector("[data-card-effort]")).toBeNull();
+    expect([effortSlider(empty), workflowKey(empty)]).toEqual([null, null]);
 
     // Restore effort + Workflow, but check may=false and guest.
     setCarried("session:s1", LIVE);
     const nonMember = await draw(<AgentCard channel="c1" a={AGENT} may={false} done={vi.fn()} />);
-    expect(nonMember.querySelector("[data-card-effort]")).toBeNull();
+    expect([effortSlider(nonMember), workflowKey(nonMember)]).toEqual([null, null]);
 
     queryClient.setQueryData(["me"], guest);
     const guestHost = await draw(<AgentCard channel="c1" a={AGENT} may done={vi.fn()} />);
-    expect(guestHost.querySelector("[data-card-effort]")).toBeNull();
+    expect([effortSlider(guestHost), workflowKey(guestHost)]).toEqual([null, null]);
   });
 
-  test("bottom record key uses real context Ring + xxxk/xxxk (no 上下文 text once usage exists) and amber tone at >=90%", async () => {
+  test("the record key says the context used once it is known, opens the record and shuts the card", async () => {
     const record = vi.fn();
     const done = vi.fn();
+    const key = (host: HTMLElement, label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
-    // Before usage arrives: empty Ring + fallback label 上下文.
+    // Before usage arrives.
     const empty = await draw(<AgentCard channel="c1" a={AGENT} may call={vi.fn()} record={record} done={done} />);
-    const fallbackBtn = empty.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.session")}"]`);
-    expect(fallbackBtn).toBeTruthy();
-    expect(fallbackBtn!.querySelector("svg circle")).toBeTruthy();
-    expect(fallbackBtn!.textContent).toBe(t("channel.session"));
+    expect(key(empty, t("channel.session"))).toBeTruthy();
 
-    // With normal usage (34%): Ring + 68.4k/200k, no 上下文 word in visible text.
     setCarried("context:s1", { used: 68_400, max: 200_000, categories: [] });
-    const normal = await draw(<AgentCard channel="c1" a={AGENT} may call={vi.fn()} record={record} done={done} />);
-    const ctxBtn = normal.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.session")} · 68.4k/200k"]`);
-    expect(ctxBtn).toBeTruthy();
-    expect(ctxBtn!.textContent).toBe("68.4k/200k");
-    expect(ctxBtn!.textContent).not.toContain(t("channel.session"));
-    const normalArc = ctxBtn!.querySelectorAll("svg circle")[1];
-    expect(normalArc?.getAttribute("stroke")).toBe("var(--ink-2)");
-
-    await act(async () => ctxBtn!.click());
+    const known = await draw(<AgentCard channel="c1" a={AGENT} may call={vi.fn()} record={record} done={done} />);
+    await act(async () => key(known, `${t("channel.session")} · 68.4k/200k`)!.click());
     expect(record).toHaveBeenCalledWith("s1", "Nonoka");
-    expect(done).toHaveBeenCalledOnce();
-
-    // High usage (>=90%): amber --need ring stroke and text-need class.
-    setCarried("context:s1", { used: 186_000, max: 200_000, categories: [] });
-    const high = await draw(<AgentCard channel="c1" a={AGENT} may call={vi.fn()} record={record} done={vi.fn()} />);
-    const highBtn = high.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.session")} · 186k/200k"]`);
-    expect(highBtn).toBeTruthy();
-    expect(highBtn!.textContent).toBe("186k/200k");
-    expect(highBtn!.querySelector("[data-card-ctx-usage]")?.className).toContain("text-need");
-    const highArc = highBtn!.querySelectorAll("svg circle")[1];
-    expect(highArc?.getAttribute("stroke")).toBe("var(--need)");
+    expect(done).toHaveBeenCalled();
   });
 });

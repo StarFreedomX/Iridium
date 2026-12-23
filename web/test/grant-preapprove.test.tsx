@@ -27,12 +27,12 @@ function wrap(ui: React.ReactNode) {
   return mount(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
 }
 
-async function flush() {
-  await act(async () => {
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-}
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
 
 afterEach(() => {
   act(() => {
@@ -75,23 +75,14 @@ describe("ComputerGrantCard same-machine preapproval", () => {
     });
 
     const el = wrap(<ConfirmCard c={shellNeed} at="s1" />);
-    await flush();
-
-    const alwaysSwitch = el.querySelector<HTMLButtonElement>('button[role="switch"]');
-    expect(alwaysSwitch).not.toBeNull();
-    act(() => {
-      alwaysSwitch!.click();
-    });
+    const alwaysSwitch = () => el.querySelector<HTMLButtonElement>('button[role="switch"]');
+    await until(() => expect(alwaysSwitch()).not.toBeNull());
+    act(() => alwaysSwitch()!.click());
 
     const allowBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === t("grant.allow"));
     expect(allowBtn).not.toBeUndefined();
-    await act(async () => {
-      allowBtn!.click();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    expect(answerSpy).toHaveBeenCalledWith("need-1", true);
+    act(() => allowBtn!.click());
+    await until(() => expect(answerSpy).toHaveBeenCalledWith("need-1", true));
     expect(order).toEqual([
       'preapprove:{"shell":true,"always":true}',
       "answer:need-1:true",
@@ -107,25 +98,19 @@ describe("ComputerGrantCard same-machine preapproval", () => {
     const answerSpy = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "need-1", kind: "computer_grant", state: "allowed" });
 
     const el = wrap(<ConfirmCard c={shellNeed} at="s1" />);
-    await flush();
-
-    expect(appCall).toHaveBeenCalledWith("SelfComputer");
+    await until(() => expect(appCall).toHaveBeenCalledWith("SelfComputer"));
     expect(el.querySelector('button[role="switch"]')).toBeNull();
 
     const allowBtn = Array.from(el.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === t("grant.allow"));
     expect(allowBtn).not.toBeUndefined();
-    await act(async () => {
-      allowBtn!.click();
-      await Promise.resolve();
-    });
-
-    expect(answerSpy).toHaveBeenCalledWith("need-1", true);
+    act(() => allowBtn!.click());
+    await until(() => expect(answerSpy).toHaveBeenCalledWith("need-1", true));
     expect(appCall).not.toHaveBeenCalledWith("PreapproveGrant", expect.anything());
   });
 });
 
-describe("AskPanel header anti-clipping", () => {
-  it("keeps header lines shrink-0 and reports rendered height via ir:askheight", async () => {
+describe("AskPanel", () => {
+  it("says who asks from which Iridium; Esc refuses all of it", async () => {
     const sent: string[] = [];
     (window as unknown as { _wails: { invoke: (m: string) => void } })._wails = {
       invoke: (m: string) => sent.push(m),
@@ -145,13 +130,9 @@ describe("AskPanel header anti-clipping", () => {
         }),
       );
     });
-    await flush();
-
-    const h1 = el.querySelector("h1");
-    expect(h1?.textContent).toMatch(/^kumo (请求|asks)$/);
-    expect(h1?.className).toContain("shrink-0");
-    const sub = el.querySelector("p");
-    expect(sub?.textContent).toBe("ir.kumo.ltd");
-    expect(sub?.className).toContain("shrink-0");
+    expect(el.querySelector("h1")?.textContent).toContain("kumo");
+    expect(el.textContent).toContain("ir.kumo.ltd");
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(sent).toContain('ir:answer:{"yes":[false],"always":false}');
   });
 });

@@ -90,8 +90,8 @@ describe("channel agent file URLs", () => {
     await vi.waitFor(() => {
       expect(requested).toContain(`/v1/internal/sessions/${channel}/files/evkvzmxq66?v=1797304154017`);
       expect(document.body.textContent).toContain("print('idw ok')");
-    });
-    expect(requested.filter((u) => u.includes("/files/"))).toEqual([`/v1/internal/sessions/${channel}/files/evkvzmxq66?v=1797304154017`]);
+    }, 10_000);
+    expect(requested.filter((u) => u.includes("/files/") && !u.includes(`/sessions/${channel}/`))).toEqual([]);
 
     // Download button inside the preview dialog must also use the channel ID.
     const dl = [...document.querySelectorAll("a")].find((a) => a.getAttribute("download") === "实验四_代码.txt");

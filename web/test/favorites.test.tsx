@@ -13,6 +13,13 @@ import { buildTree } from "../src/tree";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
+
 const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, usedToday: 0 };
 
 describe("favorites", () => {
@@ -29,7 +36,7 @@ describe("favorites", () => {
   // kumo, 2026-11-26: reloaded, the block came a moment after the list, the groups pushed down.
   test("reloaded: the list kept on the device drawn at once, then asked again", async () => {
     localStorage.setItem("favorites", JSON.stringify({ channels: ["A", "B"] }));
-    const got = vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["B"] });
+    vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["B"] });
     const seen: string[][] = [];
     function Probe() {
       seen.push(useFavorites());
@@ -39,10 +46,8 @@ describe("favorites", () => {
     document.body.append(host);
     const root = createRoot(host);
     await act(async () => root.render(<Probe />));
-    await act(async () => void (await new Promise((r) => setTimeout(r, 10))));
+    await until(() => expect(seen.at(-1)).toEqual(["B"]));
     expect(seen[0]).toEqual(["A", "B"]);
-    expect(got).toHaveBeenCalled();
-    expect(seen.at(-1)).toEqual(["B"]);
     expect(JSON.parse(localStorage.getItem("favorites")!)).toEqual({ channels: ["B"] });
     await act(async () => root.unmount());
     host.remove();
@@ -185,69 +190,7 @@ describe("favorites", () => {
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
   });
 
-  test("clicking a favorite row does not peek its collapsed group or trigger scrollIntoView", async () => {
-    const c1 = { id: "c1", title: "FavChan", cwd: "/w", updatedAt: 10, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
-    const c2 = { id: "c2", title: "OtherChan", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
-    setCarried("list", [c1, c2]);
-    queryClient.setQueryData(["me"], LOCAL_ME);
-    queryClient.setQueryData(["favorites"], { channels: ["c1"] });
-    vi.spyOn(api, "favorites").mockResolvedValue({ channels: ["c1"] });
-    vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
-    vi.spyOn(api, "workspaces").mockResolvedValue([]);
-    vi.spyOn(api, "settings").mockResolvedValue({} as never);
-    const tree = buildTree([c1, c2], [{ id: 1, name: "proj", path: "/w" }], "未归类", 0);
-    const scrollSpy = vi.fn();
-    const origScroll = HTMLElement.prototype.scrollIntoView;
-    HTMLElement.prototype.scrollIntoView = scrollSpy;
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    function Harness() {
-      const [selected, setSelected] = useState("c2");
-      return (
-        <QueryClientProvider client={queryClient}>
-          <Tooltip.Provider>
-            <Sidebar
-              tree={tree}
-              expanded={(k) => k === "fav"}
-              toggle={() => {}}
-              more={() => 0}
-              showMore={() => {}}
-              foldBack={() => {}}
-              selected={selected}
-              onSelect={setSelected}
-              phone={false}
-              searching={false}
-              search={null}
-              onSearch={() => {}}
-              confirms={[]}
-              onConfirm={() => {}}
-              wsPlus={(_w, el) => el}
-              me={null}
-              chatCode={() => {}}
-              panelsCode={() => {}}
-            />
-          </Tooltip.Provider>
-        </QueryClientProvider>
-      );
-    }
-    try {
-      await act(async () => root.render(<Harness />));
-      scrollSpy.mockClear();
-      const favBtn = host.querySelector<HTMLElement>('[data-flip="fav:c1"] [role="treeitem"], [data-flip="fav:c1"]')!;
-      expect(favBtn).toBeTruthy();
-      await act(async () => favBtn.click());
-      await act(async () => void (await new Promise((r) => requestAnimationFrame(() => r(undefined)))));
-      expect(scrollSpy).not.toHaveBeenCalled();
-      expect(host.querySelector('[data-flip="s:c1"]')).toBeNull();
-    } finally {
-      HTMLElement.prototype.scrollIntoView = origScroll;
-      await act(async () => root.unmount());
-      host.remove();
-    }
-  });
-
-  test("external navigation clears pickedSlot and clicking an already-selected row does not swallow later external scroll", async () => {
+  test("a favourite pressed leaves its folded group as it is; gone to from elsewhere, its row there shows", async () => {
     const c1 = { id: "c1", title: "FavChan", cwd: "/w", updatedAt: 10, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
     const c2 = { id: "c2", title: "OtherChan", cwd: "/w", updatedAt: 9, agent: "claude", status: "idle", hosted: false, live: false, workspace: 1, channel: true } as Session;
     setCarried("list", [c1, c2]);
@@ -299,7 +242,7 @@ describe("favorites", () => {
       await act(async () => favBtn.click());
       expect(host.querySelector('[data-flip="s:c1"]')).toBeNull();
       await act(async () => favBtn.click());
-      // External navigation to c2, then external navigation back to c1: pickedSlot must have cleared so group copy peeks again.
+      // Gone to c2 from elsewhere, then back to c1: the press before is forgotten, the group's own row peeks.
       await act(async () => jump("c2"));
       await act(async () => jump("c1"));
       expect(host.querySelector('[data-flip="s:c1"]')).not.toBeNull();

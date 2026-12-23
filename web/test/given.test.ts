@@ -4,9 +4,7 @@
 import { describe, expect, test } from "vitest";
 import type { Block } from "../src/api/types.gen";
 import { charsOf, givenOf, inlineInjections, matchGiven, recOf } from "../src/chat/given";
-import { givenName } from "../src/chat/said";
 import { ctxParts } from "../src/chat/meters";
-import { t } from "../src/i18n";
 
 const TEXT =
   "<iridium>\n<todo>choose your nick</todo>\n</iridium>\n" +
@@ -80,10 +78,7 @@ describe("what a session was given", () => {
     expect(inline.afterAll.map((e) => e.rec.text)).toEqual(["behind notice"]);
   });
 
-  test("localizes guild, prompt, denied, behind, work-channel and ctx skills", () => {
-    for (const k of ["guild", "prompt", "denied", "behind", "work-channel"]) {
-      expect(givenName(k)).toBeTruthy();
-    }
+  test("the context's parts leave out the tools not loaded", () => {
     const parts = ctxParts({
       at: 1,
       used: 10000,
@@ -94,8 +89,9 @@ describe("what a session was given", () => {
         { id: "messages", name: "Messages", tokens: 7000, kind: "used" },
       ],
     });
-    expect(parts.find((p) => p.key === "skills")?.name).toBe(t("ctx.skills"));
-    expect(parts.find((p) => p.key === "system_tools_deferred")).toBeUndefined();
+    const keys = parts.map((p) => p.key);
+    expect(keys).toEqual(expect.arrayContaining(["skills", "messages"]));
+    expect(keys).not.toContain("system_tools_deferred");
   });
 
 });
