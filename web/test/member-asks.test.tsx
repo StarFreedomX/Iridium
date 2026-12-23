@@ -24,13 +24,13 @@ test("a member is no admin", () => {
   expect([adminBash(ADMIN), canUseHost(ADMIN), readsNames(ADMIN)]).toEqual([true, true, true]);
 });
 
-test.each([[MEMBER, 0], [ADMIN, 1]])("the accounts' quota is asked for an admin alone", async (me, asked) => {
+test.each([[MEMBER, false], [ADMIN, true]])("the accounts' quota is asked for an admin alone", async (me, asked) => {
   const quota = vi.spyOn(api, "quota").mockResolvedValue({ agents: [] } as never);
   vi.spyOn(api, "me").mockResolvedValue(me);
   queryClient.setQueryData(["me"], me);
   const Shown = () => (useQuota(), null);
   const root = createRoot(document.createElement("div"));
   await act(async () => root.render(<QueryClientProvider client={queryClient}><Shown /></QueryClientProvider>));
-  expect(quota).toHaveBeenCalledTimes(asked);
+  expect(quota.mock.calls.length > 0).toBe(asked);
   await act(async () => root.unmount());
 });

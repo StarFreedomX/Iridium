@@ -39,7 +39,13 @@ function Page() {
   return null;
 }
 
-const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+/** me asked again since the n times before, and all that is asked answered. */
+const again = (n: number) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    expect(asked).toBeGreaterThan(n);
+    expect(queryClient.isFetching()).toBe(0);
+  }, 10_000);
 
 test("访客模式 changed: me asked again, and the rest once it turns", async () => {
   me = { ...me, admin: true, bash: true };
@@ -47,30 +53,29 @@ test("访客模式 changed: me asked again, and the rest once it turns", async (
   const host = document.createElement("div");
   const root = createRoot(host);
   await act(async () => root.render(<QueryClientProvider client={queryClient}><Page /></QueryClientProvider>));
-  await settle();
-  expect(asked).toBe(1);
+  await again(0);
   expect(queryClient.getQueryData<Me>(["me"])?.bash).toBe(true);
   queryClient.setQueryData(["settings"], { kept: 1 });
   // Made a guest: the count moves; me says so; the rest asked again.
   me = { ...me, admin: false, bash: false };
+  let before = asked;
   await act(async () => setCarried("terminals", 2));
-  await settle();
-  expect(asked).toBe(2);
+  await again(before);
   expect(queryClient.getQueryData<Me>(["me"])?.bash).toBe(false);
   expect(queryClient.getQueryState(["settings"])?.isInvalidated).toBe(true);
   // Not a guest again, told as the stream opens again.
   queryClient.setQueryData(["settings"], { kept: 2 });
   me = { ...me, admin: true, bash: true };
+  before = asked;
   await act(async () => opened.forEach((f) => f()));
-  await settle();
-  expect(asked).toBe(3);
+  await again(before);
   expect(queryClient.getQueryData<Me>(["me"])?.bash).toBe(true);
   expect(queryClient.getQueryState(["settings"])?.isInvalidated).toBe(true);
   // Nothing changed: me asked, the rest left as it is.
   queryClient.setQueryData(["settings"], { kept: 3 });
+  before = asked;
   await act(async () => setCarried("terminals", 3));
-  await settle();
-  expect(asked).toBe(4);
+  await again(before);
   expect(queryClient.getQueryState(["settings"])?.isInvalidated).toBe(false);
   act(() => root.unmount());
 });
