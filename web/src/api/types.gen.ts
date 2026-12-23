@@ -3957,10 +3957,12 @@ export interface Pack {
 }
 /**
  * Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the
- * topmost first), by its ID.
+ * topmost first), by its ID. Far: the packs the people and agents of linked Iridiums have on, each
+ * by "<node>/<id>", its images read through that link (GET internal/packs/{node}/{id}/{file}).
  */
 export interface Packs {
   packs: Pack[];
+  far?: Pack[];
   worn: { [key: string]: string[]};
 }
 /**

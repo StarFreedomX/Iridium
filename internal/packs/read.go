@@ -65,10 +65,27 @@ var colored = []string{"bubble", "brow", "channel", "side", "settings", "accent"
 var (
 	idRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 	hexRE = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	artRE = regexp.MustCompile(`^[a-z-]+\.(svg|png|webp)\?v=[0-9a-f]+$`)
 )
 
 // ID reports whether id is one a pack may have.
 func ID(id string) bool { return idRE.MatchString(id) }
+
+// Sound reports whether p, as another Iridium says it, is made as one read here is: what of it goes
+// into a page's styles has nothing else in it.
+func Sound(p api.Pack) bool {
+	for _, f := range p.Files {
+		if !artRE.MatchString(f) {
+			return false
+		}
+	}
+	for _, c := range p.Colors {
+		if !hexRE.MatchString(c) {
+			return false
+		}
+	}
+	return ID(p.ID)
+}
 
 // File is an image of a pack.
 type File struct {

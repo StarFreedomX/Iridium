@@ -125,6 +125,7 @@ GET internal/sessions/{id}/commands - -> Command[]  the agent's slash commands  
 GET internal/packs - -> PackList  the appearance packs here (Iridium's own and imported ones)  view=packs.id,packs.name,packs.slots
 POST internal/packs/folder - -> {ok}  show the packs' folder on this machine's screen: a window at it
 GET internal/packs/{id}/{file} - -> image  an image of a pack
+GET internal/packs/{node}/{id}/{file} - -> image  an image of a pack one of a linked Iridium has on (the state packs, far)
 PUT internal/packs/{id} - -> PackImport  body: zip archive; install or replace pack {id} (a-z, 0-9, -; starts with a letter or digit; <=32); ?check=1 only checks; returns changed slots and ignored files; replacing another member's needs admin
   Pack: folder or zip (root or 1 top folder) with pack.json + slot images; put only what changes (one file is enough), other slots stay as they are.
   pack.json: {name (<=16 chars, required), color?: "#rrggbb" | {bubble?,brow?,channel?,side?,settings?,accent?} (hue only; shades auto), drift?: "down"|"up" (fall, default down)}.

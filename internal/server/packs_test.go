@@ -8,10 +8,12 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/packs"
 )
 
 // Any person here imports a pack and has any pack on; only who imported it, or a manager,
@@ -99,4 +101,86 @@ func TestPacks(t *testing.T) {
 	if slices.ContainsFunc(carried(rin).Packs, func(p api.Pack) bool { return p.ID == "ears" }) {
 		t.Error("a deleted pack is still carried")
 	}
+}
+
+// What A's own have on is drawn at B too, its pictures read through the link and kept: with A gone
+// they are there still, taken off or unlinked they are not. A pack built in at both is B's own; one
+// that would write into B's page is not taken.
+func TestPacksOverLink(t *testing.T) {
+	t.Parallel()
+	open := func(s *Server, _ config.Config, _ string) { s.OpenPacks(t.TempDir()) }
+	b, a := startWith(t, open), startWith(t, open)
+	_, node := pairBoth(t, a, b)
+	const svg = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>`
+	var z bytes.Buffer
+	w := zip.NewWriter(&z)
+	for name, text := range map[string]string{"pack.json": `{"name":"Ears"}`, "frame.svg": svg} {
+		f, _ := w.Create(name)
+		_, _ = io.WriteString(f, text)
+	}
+	_ = w.Close()
+	p, err := packs.From("ears", must(zip.NewReader(bytes.NewReader(z.Bytes()), int64(z.Len()))))
+	if err == nil {
+		err = a.s.packs.Keep(p)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	rin := a.s.personID(a.addGuest("rin"))
+	at := func(l *live, want ...string) (p api.Packs) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			p = api.Packs{}
+			_ = json.Unmarshal(l.s.hub.Get(packsKey), &p)
+			if slices.Equal(p.Worn[rin], want) {
+				return p
+			}
+			if time.Now().After(end) {
+				t.Fatalf("rin has %v on, want %v", p.Worn[rin], want)
+			}
+		}
+	}
+	if err := a.s.wearPacks(rin, []string{"ears", "sakura"}); err != nil {
+		t.Fatal(err)
+	}
+	got := at(b, node+"/ears", "sakura")
+	if len(got.Far) != 1 || slices.ContainsFunc(got.Packs, func(p api.Pack) bool { return p.ID == "ears" }) {
+		t.Fatalf("A's packs at B: %+v", got.Far)
+	}
+	frame := "/v1/internal/packs/" + got.Far[0].ID + "/" + got.Far[0].Files["frame"]
+	if s := b.wantRaw(200, "web", "GET", frame, nil); s != svg {
+		t.Fatalf("A's frame at B: %q", s)
+	}
+	b.wantRaw(404, "web", "GET", "/v1/internal/packs/"+node+"/sakura/scene.svg", nil)
+	// Not A's to say: another's, a colour that is not one.
+	b.s.receivePacks(node, api.Packs{
+		Packs: []api.Pack{got.Far[0], {ID: "bad", Colors: map[string]string{"brow": "red;}"}}},
+		Worn:  map[string][]string{b.s.personID("web"): {"bad"}, rin: {"bad"}},
+	})
+	if p := at(b); len(p.Worn[b.s.personID("web")]) != 0 || len(p.Far) != 0 {
+		t.Fatalf("taken from A: %+v", p)
+	}
+
+	if err := a.s.wearPacks(rin, []string{"ears"}); err != nil {
+		t.Fatal(err)
+	}
+	at(b, node+"/ears")
+	a.stop()
+	for end := time.Now().Add(5 * time.Second); b.s.far.Remote(node).Online(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("A still online at B")
+		}
+	}
+	at(b, node+"/ears")
+	b.wantRaw(200, "web", "GET", frame, nil)
+	b.s.forgetNodeFaces(node)
+	at(b)
+	b.wantRaw(404, "web", "GET", frame, nil)
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

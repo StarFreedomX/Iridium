@@ -21,7 +21,7 @@ import { nickBy, Nicks, NickWords, SeqRefs } from "./channel/nick";
 import { InQuote } from "./inquote";
 import { Face as ChannelFace } from "./channel/face";
 import { PackBubble } from "../packs";
-import { agentID } from "../who";
+import { agentOfRecord } from "../who";
 import { CARD_POP } from "./channel/profilecard";
 import { Popover } from "@base-ui/react/popover";
 import { api } from "../api/client";
@@ -228,7 +228,7 @@ const DEVICES: Record<Exclude<You["device"], "none">, [LucideIcon, Parameters<ty
 const deviceOf = (who: You) => (who.device === "none" ? undefined : (DEVICES[who.device] ?? DEVICES.computer));
 
 /** Whose packs a sender's bubble is drawn with (packs.tsx): a person's ID, an agent's. */
-const wearer = (who: You | From) => (who.kind === "letter" && who.session ? agentID({ session: who.session }) : who.pattern);
+const wearer = (who: You | From) => (who.kind === "letter" && who.session ? agentOfRecord(who.session) : who.pattern);
 
 /** A sender's face: a terminal's avatar with its device on the corner (a relay of Iridium's: its
  *  mark alone); a session's agent logo alone, no disc, no badge (the user, 2026-11-06); a plugin's

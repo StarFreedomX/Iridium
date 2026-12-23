@@ -386,10 +386,11 @@ func (s *Server) publishLinkAccess(id string) {
 	}
 }
 
-// Push the same snapshot on the private sessions connection, outside the public watch keys.
+// Push the same snapshot on the private sessions connection, outside the public watch keys; beside
+// it the packs this Iridium's own have on (packs.go).
 func (p linkPeer) WatchAccess(ctx context.Context, c sessions.Conn) {
 	id := p.l.ID
-	sub := p.s.linkFeed.Subscribe([]string{id})
+	sub := p.s.linkFeed.Subscribe([]string{id, packsKey})
 	// Do not hold a grant behind the UI coalescing interval while channel events flow.
 	sub.MinInterval = 0
 	defer sub.Close()
@@ -398,9 +399,15 @@ func (p linkPeer) WatchAccess(ctx context.Context, c sessions.Conn) {
 		if event != "state" {
 			return nil
 		}
-		var ev struct{ Value json.RawMessage }
+		var ev struct {
+			Key   string
+			Value json.RawMessage
+		}
 		if err := json.Unmarshal(b, &ev); err != nil {
 			return err
+		}
+		if ev.Key == packsKey {
+			return c.Write(ctx, sessions.Msg{Packs: ev.Value})
 		}
 		return c.Write(ctx, sessions.Msg{Access: ev.Value})
 	}, func() error { return nil }, func() {})
