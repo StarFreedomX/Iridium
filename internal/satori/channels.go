@@ -3,7 +3,6 @@ package satori
 import (
 	"cmp"
 	"context"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -39,7 +38,7 @@ func agentUser(a api.Agent) (User, bool) {
 func channelOf(ss api.Session) *Channel {
 	name := cmp.Or(ss.Name, ss.Title)
 	if name == "" && ss.Cwd != "" {
-		name = filepath.Base(ss.Cwd)
+		name = place.Base(ss.Cwd)
 	}
 	parent := ss.Parent
 	if parent == "" && !ss.Own {

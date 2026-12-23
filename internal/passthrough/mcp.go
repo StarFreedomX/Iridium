@@ -7,6 +7,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/kumoSleeping/iridium/icu"
 )
 
 // Server names the internal stdio tool provider.
@@ -83,17 +85,17 @@ func tools() []object {
 	}
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": "Visual computer use on macOS, Windows or Linux (X11/VNC/Wayland; Link hosts host@<node>, computer connections with Computer Use enabled <name>@<node>, or local host). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
+		"description": icu.ToolText,
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display)"},
-				"computer": object{"type": "string", "description": "Target host: omit or empty for local host, host@<linked node>, or <name>@<node> with Computer Use enabled"},
-				"image":    object{"type": "boolean", "default": true, "description": "Return screenshot image in the tool result (default true; set false to skip)"},
-				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},
+				"script":   object{"type": "string", "description": icu.ScriptText},
+				"computer": object{"type": "string", "description": "Whose screen: host@<node>, a linked node's host, or <name>@<node>, a computer connection with Computer Use on; omitted, this computer"},
+				"image":    object{"type": "boolean", "default": true, "description": "return the picture (default true)"},
+				"session":  object{"type": "string", "description": "session name (default \"default\")"},
 				"no_zones": object{"type": "boolean", "description": "flat numeric marks 1..N instead of A-F zones"},
-				"force":    object{"type": "boolean", "description": "skip visual drift checks"},
+				"force":    object{"type": "boolean", "description": "act even if the target has moved or changed since the picture"},
 			},
 			"required": []string{"script"},
 		},

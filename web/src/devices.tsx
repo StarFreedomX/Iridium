@@ -3,10 +3,11 @@
 // came, when, where, and days remaining; 续签 (admin) resets expiry directly to 180 days; 锁定
 // ends it at once. A link that logs in one more is the Master's to issue, on the person's card
 // (members.tsx).
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Check, Link2, RotateCw, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { DeviceLogin, Login } from "./api/types.gen";
 import { clock, DEVICE_MARKS, revoke } from "./apps";
@@ -17,14 +18,14 @@ import { ago, cn, IconKey, IrMark, SureKey } from "./ui";
 import { Disc, ItemRow } from "./itemrow";
 
 /** A login's devices, asked for ahead by whatever shows their count (its identity page). */
-export const devicesQ = (id: string) => ({ queryKey: ["devices", id], queryFn: () => api.devices(id) });
+export const devicesQ = (id: string) => ({ queryKey: ["devices", id], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).devices(id) });
 
 const day = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 
-const region = (code: string, lang: string) => {
+export const region = (code: string, lang: string) => {
   try {
     return new Intl.DisplayNames([lang === "zh" ? "zh-CN" : "en"], { type: "region" }).of(code) ?? code;
   } catch {
@@ -92,6 +93,7 @@ export function DevicesFold({ login }: { login: Login }) {
 }
 
 function DeviceRow({ login, d, canRenew, changed }: { login: string; d: DeviceLogin; canRenew: boolean; changed: () => void }) {
+  const api = useApi();
   const lang = useLang();
   const [renewing, setRenewing] = useState(false);
   const Mark = DEVICE_MARKS[d.device ?? "computer"] ?? DEVICE_MARKS.computer;

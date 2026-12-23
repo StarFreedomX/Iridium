@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/platform"
 )
 
 // terminate asks p to end (SIGTERM): this computer's Iridium closes and its holders keep running.
@@ -14,11 +16,13 @@ func terminate(p *os.Process) { _ = p.Signal(syscall.SIGTERM) }
 
 // reexecKeeping runs self in place of this process, with the same arguments, env its environment
 // (its server, still its child, taken over by the new one); it returns only if it could not.
-func reexecKeeping(self string, env []string) { _ = syscall.Exec(self, os.Args, env) }
+func reexecKeeping(self string, env []string) {
+	_ = platform.Exec(append([]string{self}, os.Args[1:]...), env)
+}
 
 // reexec runs self in place of this process, with the same arguments.
 func reexec(self string) {
-	_ = syscall.Exec(self, os.Args, os.Environ())
+	_ = platform.Exec(append([]string{self}, os.Args[1:]...), os.Environ())
 }
 
 // startServer starts the server; it gives the command started.

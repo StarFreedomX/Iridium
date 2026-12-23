@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -215,7 +216,7 @@ func (h *Hosted) restart() {
 	h.mu.Lock()
 	h.restarting = false
 	h.mu.Unlock()
-	h.logf("restarted for its approval mode or preset")
+	h.logf("restarted")
 	h.release(ctx, false)
 }
 
@@ -515,8 +516,8 @@ func renamesOnly(a api.Ask, in func(string) bool) bool {
 
 // looksUpOnly: a shell call that only reads Iridium's records of the agent itself
 // (docs/channels.md "ir 工具"): ir api [GET] internal/self,
-// internal/roles, internal/members/<who>, and internal/recall q=…;
-// never asked about. One simple command, its words as speaksOnly's.
+// internal/roles, internal/members/<who>, and internal/recall q=…; or what was said in the channels
+// (ir read, ir find); never asked about. One simple command, its words as speaksOnly's.
 func looksUpOnly(a api.Ask) bool {
 	input, _ := a.Input.(map[string]any)
 	s, _ := input["command"].(string)
@@ -527,7 +528,13 @@ func looksUpOnly(a api.Ask) bool {
 		return false
 	}
 	f, ok := shellWords(strings.TrimSpace(s))
-	if !ok || len(f) < 3 || f[0] != "ir" || f[1] != "api" {
+	if !ok || len(f) < 3 || f[0] != "ir" {
+		return false
+	}
+	if f[1] == "read" || f[1] == "find" {
+		return true
+	}
+	if f[1] != "api" {
 		return false
 	}
 	f = f[2:]
@@ -562,7 +569,7 @@ func looksUpOnly(a api.Ask) bool {
 // The words bare, in single quotes (over several lines, a ' in them as '\”), or in double
 // quotes with no $, ` or \ in them: nothing the shell runs or substitutes. Nothing may chain,
 // pipe or redirect; any other field (a flag, a file, an attachment, JSON) is asked about as any
-// command is.
+// command is. Or ir say, its words from a quoted heredoc that ends the command (heredocSaid).
 func speaksOnly(a api.Ask, in func(channel string) bool) bool {
 	input, _ := a.Input.(map[string]any)
 	s, _ := input["command"].(string)
@@ -571,6 +578,9 @@ func speaksOnly(a api.Ask, in func(channel string) bool) bool {
 	}
 	if a.Kind != "permission" {
 		return false
+	}
+	if ch, ok := heredocSaid(s); ok {
+		return in(ch)
 	}
 	f, ok := shellWords(strings.TrimSpace(s))
 	if !ok || len(f) < 5 || f[0] != "ir" || f[1] != "api" || f[2] != "message.create" {
@@ -591,6 +601,19 @@ func speaksOnly(a api.Ask, in func(channel string) bool) bool {
 		}
 	}
 	return channels == 1 && words == 1
+}
+
+var sayLine = regexp.MustCompile(`^ir say ([0-9A-Za-z/_-]+) <<'([A-Za-z_]+)'$`)
+
+// heredocSaid is the channel (an ID) of a command that is ir say <channel> <<'EOF', its words, EOF
+// and nothing after: the shell reads none of them.
+func heredocSaid(s string) (channel string, ok bool) {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	m := sayLine.FindStringSubmatch(lines[0])
+	if m == nil || slices.Index(lines, m[2]) != len(lines)-1 {
+		return "", false
+	}
+	return m[1], true
 }
 
 // reactsOnly: a shell call that only puts an emoji on a message of a channel the agent is in

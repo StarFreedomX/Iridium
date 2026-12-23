@@ -17,6 +17,13 @@ export type Span = { blocks: Block[]; next: number; to?: number; whole: boolean;
 export type KeptSpan = { session: string; from: number; to?: number; next: number; whole: boolean; brief?: boolean; blocks: Block[] };
 
 const spans = new Map<string, Span>();
+/** When each was last changed, one number counted up over them all: a span not in it is as it was
+ *  put in. What asks whether a channel's spans changed (device/chats.ts, each kept channel's as any
+ *  span anywhere does) compares these, and makes no brief copy of them to find they did not. */
+const changedAt = new WeakMap<Span, number>();
+let changeN = 0;
+const changed = (sp: Span) => void changedAt.set(sp, ++changeN);
+const put = (k: string, sp: Span) => (spans.set(k, sp), changed(sp), sp);
 const spanSubs = new Set<() => void>();
 const savedSubs = new Set<() => void>();
 let spanVer = 0;
@@ -46,7 +53,7 @@ export const spansVersion = () => spanVer;
 export function readSteps(session: string, from: number, to?: number, want?: number): Promise<Span> {
   const k = spanKey(session, from);
   let sp = spans.get(k);
-  if (!sp) spans.set(k, (sp = { blocks: [], next: from, whole: false }));
+  if (!sp) sp = put(k, { blocks: [], next: from, whole: false });
   const it = sp;
   if (to !== undefined && (it.to === undefined || to > it.to)) {
     // The last page may have extended past the end we kept. Resume at the first omitted line.
@@ -57,6 +64,7 @@ export function readSteps(session: string, from: number, to?: number, want?: num
       // A cached page may already cover the final boundary. Notify the
       // open list even when no further request will complete.
       it.blocks = it.blocks.filter((b) => lineOf(b) < to);
+      changed(it);
       told();
       notifySaved();
     }
@@ -65,7 +73,7 @@ export function readSteps(session: string, from: number, to?: number, want?: num
   if (it.coming) return it.coming;
   const done = () => it.whole || (it.to === undefined && it.want !== undefined && stepsOf(it.blocks, false).length >= it.want);
   if (done()) return Promise.resolve(it);
-  let changed = false;
+  let grew = false;
   it.coming = (async () => {
     do {
       const at = it.next;
@@ -79,7 +87,8 @@ export function readSteps(session: string, from: number, to?: number, want?: num
         // has not flushed its next block yet — never seal the span whole prematurely.
         if (toAtStart !== undefined && !it.whole) {
           it.whole = true;
-          changed = true;
+          grew = true;
+          changed(it);
           told();
         }
         break;
@@ -92,14 +101,15 @@ export function readSteps(session: string, from: number, to?: number, want?: num
           it.blocks = [...it.blocks, ...got];
           it.brief ||= !!p.brief;
         }
-        changed = true;
+        grew = true;
+        changed(it);
         told();
       }
     } while (!done());
     return it;
   })().finally(() => {
     it.coming = undefined;
-    if (changed) notifySaved();
+    if (grew) notifySaved();
   });
   return it.coming;
 }
@@ -184,7 +194,7 @@ export function briefBlocks(blocks: readonly Block[]): Block[] {
 /** Seeds brief spans delivered by /first into memory without overwriting fuller spans already loaded. */
 export function seedSpans(items: readonly { session: string; from?: number; to?: number; brief?: boolean; blocks: Block[] }[] | undefined): boolean {
   if (!items?.length) return false;
-  let changed = false;
+  let any = false;
   for (const item of items) {
     if (!item.session || typeof item.from !== "number") continue;
     const end = typeof item.to === "number" && item.to > item.from ? item.to : undefined;
@@ -199,20 +209,20 @@ export function seedSpans(items: readonly { session: string; from?: number; to?:
     if (cur?.whole && cur.to === end && !cur.blocks.length && !item.blocks.length) continue;
     const last = item.blocks.at(-1);
     const next = Math.max(end ?? 0, last ? lineOf(last) + 1 : item.from);
-    spans.set(k, {
+    put(k, {
       blocks: item.blocks,
       next,
       ...(end !== undefined ? { to: end } : {}),
       whole: end !== undefined,
       brief: isBrief,
     });
-    changed = true;
+    any = true;
   }
-  if (changed) {
+  if (any) {
     told();
     notifySaved();
   }
-  return changed;
+  return any;
 }
 
 /** The calls of a span read so far, in order; running: its last calls may still be. */
@@ -250,40 +260,49 @@ export function allStepsOf(blocks: Block[], running: boolean, limit?: number): S
 
 type SpanRef = { author: { kind: string; session?: string; node?: string }; work?: { from: number; steps?: number }; src?: { session: string; from?: number } };
 
-/** Collects minimal brief spans referenced by a channel's messages, for device/chats.ts to persist. */
-export function collectSpans(msgs: readonly SpanRef[]): KeptSpan[] {
+/** Each span the messages name, once. */
+function eachSpan(msgs: readonly SpanRef[], f: (session: string, from: number, hasWorkSteps: boolean, sp: Span) => void) {
   const seen = new Set<string>();
-  const out: KeptSpan[] = [];
   for (const m of msgs) {
-    const qualify = (s: string | undefined) => (s && m.author.kind === "agent" && m.author.node ? `${m.author.node}/${s}` : s);
-    const refs: { session: string; from: number; hasWorkSteps: boolean }[] = [];
-    if (m.work) {
-      const s = qualify(m.author.kind === "agent" ? m.author.session : m.src?.session);
-      if (s) refs.push({ session: s, from: m.work.from, hasWorkSteps: (m.work.steps ?? 0) > 0 });
-    }
-    if (m.src?.from !== undefined) {
-      const s = qualify(m.src.session);
-      if (s) refs.push({ session: s, from: m.src.from, hasWorkSteps: false });
-    }
-    for (const { session, from, hasWorkSteps } of refs) {
+    const one = (s: string | undefined, from: number, hasWorkSteps: boolean) => {
+      if (!s) return;
+      const session = m.author.kind === "agent" && m.author.node ? `${m.author.node}/${s}` : s;
       const k = spanKey(session, from);
-      if (seen.has(k)) continue;
+      if (seen.has(k)) return;
       seen.add(k);
       const sp = spans.get(k);
-      if (!sp) continue;
-      const blocks = briefBlocks(sp.blocks);
-      const ended = sp.whole && sp.to !== undefined && sp.to > from;
-      if (!blocks.length && (!ended || hasWorkSteps)) continue;
-      out.push({ session, from, ...(sp.to !== undefined ? { to: sp.to } : {}), next: sp.next, whole: sp.whole, brief: true, blocks });
-    }
+      if (sp) f(session, from, hasWorkSteps, sp);
+    };
+    if (m.work) one(m.author.kind === "agent" ? m.author.session : m.src?.session, m.work.from, (m.work.steps ?? 0) > 0);
+    if (m.src?.from !== undefined) one(m.src.session, m.src.from, false);
   }
+}
+
+/** How the spans these messages name stand: another word once any of them is read further, or one
+ *  more is here. */
+export function spansMark(msgs: readonly SpanRef[]): string {
+  let n = 0;
+  let last = 0;
+  eachSpan(msgs, (_s, _f, _w, sp) => (n++, (last = Math.max(last, changedAt.get(sp) ?? 0))));
+  return `${n}.${last}`;
+}
+
+/** Collects minimal brief spans referenced by a channel's messages, for device/chats.ts to persist. */
+export function collectSpans(msgs: readonly SpanRef[]): KeptSpan[] {
+  const out: KeptSpan[] = [];
+  eachSpan(msgs, (session, from, hasWorkSteps, sp) => {
+    const blocks = briefBlocks(sp.blocks);
+    const ended = sp.whole && sp.to !== undefined && sp.to > from;
+    if (!blocks.length && (!ended || hasWorkSteps)) return;
+    out.push({ session, from, ...(sp.to !== undefined ? { to: sp.to } : {}), next: sp.next, whole: sp.whole, brief: true, blocks });
+  });
   return out;
 }
 
 /** Restores cached brief spans from device/chats.ts into memory without overwriting fuller spans. */
 export function restoreSpans(kept: readonly KeptSpan[] | undefined): boolean {
   if (!kept?.length) return false;
-  let changed = false;
+  let any = false;
   for (const c of kept) {
     const ended = (c.whole || (typeof c.to === "number" && c.next >= c.to)) && typeof c.to === "number" && c.to > c.from;
     if (!c.session || typeof c.from !== "number" || !Array.isArray(c.blocks) || (!c.blocks.length && !ended)) continue;
@@ -291,11 +310,11 @@ export function restoreSpans(kept: readonly KeptSpan[] | undefined): boolean {
     const cur = spans.get(k);
     const isBrief = c.brief ?? false;
     if (cur && ((!cur.brief && cur.blocks.length > 0) || cur.blocks.length > c.blocks.length || cur.whole)) continue;
-    spans.set(k, { blocks: c.blocks, next: c.next, ...(c.to !== undefined ? { to: c.to } : {}), whole: c.whole || (c.to !== undefined && c.next >= c.to), brief: isBrief });
-    changed = true;
+    put(k, { blocks: c.blocks, next: c.next, ...(c.to !== undefined ? { to: c.to } : {}), whole: c.whole || (c.to !== undefined && c.next >= c.to), brief: isBrief });
+    any = true;
   }
-  if (changed) told();
-  return changed;
+  if (any) told();
+  return any;
 }
 
 /** Clears the in-memory span cache (tests). */

@@ -59,6 +59,9 @@ type Options struct {
 	// Visualizations is where session's agent keeps its visualizations on this computer, and the
 	// agent's own id of the session they go by (agents.Info.Visualizations); "" none.
 	Visualizations func(session string) (root, as string)
+	// EmbedDir is where session's agent keeps its own session-scoped artifacts/scratch inside its
+	// denied home, and the session subdir name (agents.Info.EmbedDir); "", "" none.
+	EmbedDir func(session string) (root, as string)
 	Keep           time.Duration // uploads older are removed; 0 keeps them
 	MaxFile        int64         // the largest upload; 0 is 2 GB
 	Logf           func(string, ...any)

@@ -28,6 +28,7 @@ function makeSnap(): ProcsSnapshot {
       {
         id: "iridium",
         name: "Kumo-2",
+        canManage: true,
         kind: "self",
         state: "running",
         version: "v0.3.2",
@@ -37,6 +38,7 @@ function makeSnap(): ProcsSnapshot {
       {
         id: "demo-web",
         name: "Demo Web",
+        canManage: true,
         kind: "service",
         mode: "service",
         state: "running",
@@ -107,6 +109,64 @@ describe("open page", () => {
     const text = document.body.textContent ?? "";
     expect(text).toContain(":25565");
     expect(text.match(/打开网页|Open page/g)).toHaveLength(1);
+  });
+});
+
+describe("sort and find", () => {
+  const names = () => [...document.querySelectorAll("[data-flip]")].map((x) => (x as HTMLElement).dataset.flip);
+  const show = async () => {
+    const snap = makeSnap();
+    const web = snap.procs[1]!;
+    const use = (cpuPercent: number, memBytes: number) => ({ at: 1000, cpuPercent, memBytes, readBps: 0, writeBps: 0, procs: 1 });
+    snap.procs.push(
+      { ...web, id: "mc", name: "MC", port: 25565, web: undefined, startedAt: 1, latest: use(90, 1), history: [use(0, 1), use(0, 1), use(3, 1)] },
+      { ...web, id: "off", name: "Off", port: undefined, state: "stopped", latest: use(99, 1 << 30) },
+    );
+    const qc = makeQC();
+    qc.setQueryData(procsQ.queryKey, snap);
+    vi.spyOn(api, "procs").mockResolvedValue(snap);
+    openProcs();
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ProcsWindow />
+        </QueryClientProvider>,
+      ),
+    );
+  };
+  afterEach(() => localStorage.removeItem("ir.procsSort"));
+
+  test("the order kept on this device is used, what is not running last", async () => {
+    await show();
+    expect(names()).toEqual(["iridium", "demo-web", "mc", "off"]);
+    act(() => root.unmount());
+    root = createRoot(box);
+    // By the mean of the last samples (1), not the latest alone (90).
+    localStorage.setItem("ir.procsSort", "cpu");
+    await show();
+    expect(names()).toEqual(["demo-web", "mc", "iridium", "off"]);
+    act(() => root.unmount());
+    root = createRoot(box);
+    localStorage.setItem("ir.procsSort", "uptime");
+    await show();
+    expect(names()[0]).toBe("mc");
+    expect(names().at(-1)).toBe("off");
+  });
+
+  test("finds by name and port", async () => {
+    await show();
+    const input = [...document.querySelectorAll("input")].find((x) => /查找|Find/.test(x.placeholder))!;
+    const type = (v: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await type("DEMO");
+    expect(names()).toEqual(["demo-web"]);
+    await type(":25565");
+    expect(names()).toEqual(["mc"]);
+    await type("zzz");
+    expect(document.body.textContent).toMatch(/无匹配项|No match/i);
   });
 });
 
@@ -210,7 +270,7 @@ describe("ir:proc handover parsing & cards", () => {
     expect(btn?.textContent).toContain(":5173");
   });
 
-  test("ProcsWindow phone layout renders full-height bottom sheet with non-wrapping header, idle agent banner, and compact rows", async () => {
+  test("ProcsWindow phone layout is the same panel clear of the edges, with its keys in the header and the same cards", async () => {
     Object.defineProperty(window, "matchMedia", {
       writable: true,
       value: (query: string) => ({
@@ -231,6 +291,7 @@ describe("ir:proc handover parsing & cards", () => {
     snap.procs.push({
       id: "agent-idle-1",
       name: "Mitsuko",
+      canManage: true,
       kind: "agent",
       state: "running",
       busy: false,
@@ -251,12 +312,11 @@ describe("ir:proc handover parsing & cards", () => {
 
     const aside = box.querySelector("aside");
     expect(aside).not.toBeNull();
-    expect(aside?.className).toContain("h-[86dvh]");
-    expect(aside?.className).toContain("rounded-t-2xl");
+    expect(aside?.className).toContain("inset-x-3");
+    expect(box.querySelectorAll("[draggable='true']")).toHaveLength(3);
     expect(box.textContent).toContain("Kumo-2");
     expect(box.textContent).toContain("Demo Web");
     expect(box.textContent).toContain("Mitsuko");
-    // Contextual idle agent banner is rendered separately from the header's + New button.
     const buttons = Array.from(box.querySelectorAll("button"));
     const newBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("新建") || b.textContent?.includes("New")));
     const clearBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("清空空闲") || b.textContent?.includes("Clear idle")));
@@ -321,5 +381,50 @@ describe("ir:proc handover parsing & cards", () => {
     } finally {
       (globalThis as { EventSource?: unknown }).EventSource = prevES;
     }
+  });
+
+  test("read-only owned service hides stop/restart/config controls and shows owner protection notice", async () => {
+    const snap = makeSnap();
+    snap.procs.push({
+      id: "kumo-vnc",
+      name: "Kumo VNC",
+      owner: "rfyqxjtgnatuqqrh",
+      ownerName: "kumo",
+      canManage: false,
+      kind: "service",
+      mode: "service",
+      state: "running",
+      port: 6082,
+      web: true,
+      pid: 404,
+      latest: { at: 1000, cpuPercent: 2.0, memBytes: 90 * 1024 * 1024, readBps: 0, writeBps: 0, procs: 3 },
+    });
+    const qc = makeQC();
+    qc.setQueryData(procsQ.queryKey, snap);
+    vi.spyOn(api, "procs").mockResolvedValue(snap);
+    const logsSpy = vi.spyOn(api, "procLogs").mockResolvedValue({ out: "", err: "" });
+
+    openProcs();
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={qc}>
+          <ProcsWindow />
+        </QueryClientProvider>,
+      );
+    });
+
+    // Card is visible with owner label, non-draggable, and has no stop/restart/open-web buttons for it.
+    expect(box.textContent).toContain("Kumo VNC");
+    expect(box.textContent).toContain("kumo");
+    expect(box.querySelectorAll("[draggable='true']").length).toBe(2);
+
+    // Opening its workbench shows owner-only lock view without fetching logs or exposing config/stop.
+    await act(async () => {
+      openProc("kumo-vnc");
+    });
+    expect(box.textContent).toContain("kumo");
+    expect(box.textContent).toMatch(/仅 kumo 与 Master 可操作|kumo or Master only/);
+    expect(logsSpy).not.toHaveBeenCalled();
+    expect(box.querySelector('button[aria-label="停止"], button[aria-label="Stop"]')).toBeNull();
   });
 });

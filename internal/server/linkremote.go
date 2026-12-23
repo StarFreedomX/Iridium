@@ -268,7 +268,7 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 		user.IsBot = true
 		user.Avatar = s.loginAvatarURL(c.App, c.Login)
 	}
-	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote,
+	r, err := s.relay.Post(ctx, relay.Post{Channel: ch, Text: text, Given: given, Images: images, Files: s.files.Refs(ch, refs), ID: o.ID, Quote: o.Quote, Choice: o.Choice,
 		From: from,
 		User: user, Member: member, By: c.App,
 		Origin: origin,
@@ -2054,6 +2054,16 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			l = append(l, remoteWords{Seq: seq, Author: author})
 			n.Said[ch] = l[max(0, len(l)-maxRemoteSaid):]
 			words = true
+			// Who spoke is one of its row's voices at once, as this node's own rows have it (voicesOf).
+			if kind == channel.KindUser && ident.IsPerson(author) {
+				for i, c := range n.Channels {
+					if c.ID == ch && c.Data != nil && !slices.Contains(c.Data.Voices, author) {
+						d := *c.Data
+						d.Voices = append(slices.Clone(d.Voices), author)
+						n.Channels[i].Data = &d
+					}
+				}
+			}
 		}
 		if slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq > seq }) {
 			return

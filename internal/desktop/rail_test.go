@@ -182,6 +182,7 @@ func TestChromeFor(t *testing.T) {
 		{"linux", "left", true, true, c{Keys: "right", Expand: true}},
 		{"linux", "top", true, false, c{Keys: "right", Expand: true}},
 		{"linux", "top", true, true, c{Keys: "close", Expand: true}},
+		{"android", "left", true, true, c{}},
 	} {
 		if got := chromeFor(x.goos, x.at, x.hidden, x.portrait); got != x.want {
 			t.Errorf("%s rail %s hidden %v portrait %v: %+v, want %+v", x.goos, x.at, x.hidden, x.portrait, got, x.want)

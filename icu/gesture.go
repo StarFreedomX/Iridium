@@ -161,9 +161,11 @@ func (e *Engine) approach(ctx context.Context, target string, checkGuard, trackD
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
 	if err = e.glide(ctx, in, e.pointer(st), res.Screen); err != nil {
+		in.Done()
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
 	if err = in.Move(res.Screen); err != nil {
+		in.Done()
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
 	return st, res, disp, win, in, baseThumb, ROIThumbnail(baseImg, &res.PixelPt), track, nil, nil
@@ -308,7 +310,7 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 	defer in.Done()
 	var path []ResolvedTarget
 	for _, t := range targets[1:] {
-		r, err := ResolveTarget(st, t, &from.Screen)
+		r, err := e.resolve(st, t, &from.Screen)
 		if err != nil {
 			return StepResult{}, err
 		}

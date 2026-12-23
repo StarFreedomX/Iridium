@@ -6,12 +6,10 @@ import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronRight, Plus, X } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { api } from "../../api/client";
-import type { ChannelMembers, Trigger } from "../../api/types.gen";
+import type { Trigger } from "../../api/types.gen";
 import { t } from "../../i18n";
-import { errText, toast } from "../../toast";
 import { cn, IconKey, MenuPortal, MENU_ITEM } from "../../ui";
-import { useMembers } from "./gate";
+import { patchChannelMember, useMembers } from "./gate";
 import { triggerWords, useRecvGroups, useRecvName, type RecvOption } from "./recv";
 import { dailyCron, triggerLine } from "./scripts";
 import { agentOfRecord } from "../../who";
@@ -29,17 +27,7 @@ export function OnSection({ channel, session }: { channel: string; session: stri
   const name = useRecvName(channel);
   const w = triggerWords();
   const [typing, setTyping] = useState<"words" | "cron" | null>(null);
-  const save = (next: Trigger[]) => {
-    const was = qc.getQueryData<ChannelMembers>(["members", channel]);
-    if (was) qc.setQueryData<ChannelMembers>(["members", channel], { ...was, members: was.members.map((m) => (m.member === member ? { ...m, on: next } : m)) });
-    void api.patchMember(channel, member, { on: next }).then(
-      (ms) => {
-        qc.setQueryData<ChannelMembers>(["members", channel], ms);
-        if (ms.warn?.length) toast(t("on.loop"), { description: ms.warn.join("\n") });
-      },
-      (e) => (was && qc.setQueryData<ChannelMembers>(["members", channel], was), toast(t("err.action"), { error: true, description: errText(e) })),
-    );
-  };
+  const save = (next: Trigger[]) => patchChannelMember(qc, channel, member, { on: next });
   const add = (tr: Trigger) => (setTyping(null), save([...on, tr]));
   return (
     <section className="mt-4 flex flex-col">

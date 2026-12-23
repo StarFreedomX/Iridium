@@ -27,7 +27,7 @@ import (
 
 // newFiles is the file service over the manager's sessions, its guard denying the state and
 // config directories and the agents' homes, all but the state directory's uploads.
-func newFiles(cfg config.Config, ss sessions.Sessions, visualizations func(string) (string, string), thumbsDir func() string, logf func(string, ...any)) *files.Service {
+func newFiles(cfg config.Config, ss sessions.Sessions, visualizations, embedDir func(string) (string, string), thumbsDir func() string, logf func(string, ...any)) *files.Service {
 	state := cfg.StatePath()
 	deny := pathsafe.Deny(state, filepath.Dir(config.DefaultPath()), cfg.ClaudeDir())
 	return files.New(files.Options{
@@ -36,6 +36,7 @@ func newFiles(cfg config.Config, ss sessions.Sessions, visualizations func(strin
 		Guard:          pathsafe.New(nil, deny, []string{files.UploadsFallback(state)}),
 		Sessions:       sessionsOf{ss},
 		Visualizations: visualizations,
+		EmbedDir:       embedDir,
 		Keep:           cfg.Uploads.Keep.D(),
 		MaxFile:        cfg.Uploads.MaxFile,
 		Logf:           logf,
@@ -183,15 +184,27 @@ func (s *Server) fileGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// sizeOf is the longest side asked for (size=), 0 if none; one out of bounds is refused (ok false).
+func sizeOf(w http.ResponseWriter, r *http.Request) (side int, ok bool) {
+	v := r.URL.Query().Get("size")
+	if v == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 32 || n > 4096 {
+		refuse(w, fault.BadRequest, "size is 32 to 4096")
+		return 0, false
+	}
+	return n, true
+}
+
 func (s *Server) fileThumb(w http.ResponseWriter, r *http.Request) {
-	side := files.ThumbSide
-	if v := r.URL.Query().Get("size"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 32 || n > 4096 {
-			refuse(w, fault.BadRequest, "size is 32 to 4096")
-			return
-		}
-		side = n
+	side, ok := sizeOf(w, r)
+	if !ok {
+		return
+	}
+	if side == 0 {
+		side = files.ThumbSide
 	}
 	if s.nodeFile(w, r, "thumb") || s.farFile(w, r, false) {
 		return
@@ -617,7 +630,7 @@ func (s *Server) computerPath(c caller, r *http.Request) bool {
 	case placeHere:
 		return s.checkMachine(c, store.Host) == nil
 	case placeComputer:
-		return s.checkMachine(c, at.ID) == nil
+		return s.offers(c, at.ID)
 	case placeNode:
 		return s.mayReachNode(c, at.ID) == nil
 	case placeCaller:

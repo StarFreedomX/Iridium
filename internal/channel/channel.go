@@ -239,6 +239,8 @@ type Data struct {
 	Sent bool `json:"sent,omitempty"`
 	// Quote: the message it answers.
 	Quote int64 `json:"quote,omitempty"`
+	// Choice: the message whose quick-action <button> was clicked unmodified.
+	Choice int64 `json:"choice,omitempty"`
 	// Card: an ask's card id.
 	Card string `json:"card,omitempty"`
 	// Answer: an ask's, once a person answered it: who and what (kumo, 2026-11-27: each said by
@@ -397,7 +399,7 @@ func read(m store.ChannelMessage) Message {
 }
 
 func (d Data) encode() string {
-	if d.Session == "" && d.Block == "" && d.From == nil && d.To == 0 && len(d.Files) == 0 && !d.Final && !d.Sent && d.Quote == 0 && d.Card == "" && d.Escalated == nil && d.Activity == nil && d.Event == nil && d.Script == "" && !d.Writing && d.Work == nil && d.Edited == 0 && !d.Far {
+	if d.Session == "" && d.Block == "" && d.From == nil && d.To == 0 && len(d.Files) == 0 && !d.Final && !d.Sent && d.Quote == 0 && d.Choice == 0 && d.Card == "" && d.Escalated == nil && d.Activity == nil && d.Event == nil && d.Script == "" && !d.Writing && d.Work == nil && d.Edited == 0 && !d.Far {
 		return ""
 	}
 	b, _ := json.Marshal(d)
@@ -823,8 +825,8 @@ func hasPreview(m Message) bool {
 }
 
 // Search are channel's messages that have all of words, the latest limit of them, in order.
-func (s *Service) Search(channel, words string, limit int) ([]Message, error) {
-	rows, err := s.st.SearchChannelMessages(channel, words, limit)
+func (s *Service) Search(channel, words string, before, after int64, limit int) ([]Message, error) {
+	rows, err := s.st.SearchChannelMessages(channel, words, before, after, limit)
 	if err != nil {
 		return nil, err
 	}

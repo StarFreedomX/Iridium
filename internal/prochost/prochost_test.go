@@ -737,7 +737,7 @@ func TestIdleHealthProbeAutoRestartAndCgroupCID(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cgDir, "memory.current"), []byte(strconv.FormatUint(wantCgMem, 10)+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(cgDir, "pids.current"), []byte("12\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(cgDir, "cgroup.procs"), []byte(strings.Repeat("1\n", 12)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 

@@ -14,31 +14,27 @@ import (
 // Bridge's background computer use does (bridge.surf, EYHN/kwwk, MIT): the
 // window becomes key inside its app without a raise, so it takes pointer
 // events as a key window would, while the person's front app stays front.
+//
+// Made of CGEvent alone: NSEvent's CGEvent registers this process with
+// LaunchServices as an instance of its app. Iridium.app's service, registered,
+// had an icon in the Dock, and opening the app brought the service to the front
+// ("not responding") in place of a window (kumo, 2026-12-22).
 func (b *darwinInput) postActivation(active bool) bool {
-	if _, err := loadVDispAPI(); err != nil { // loads AppKit
-		return false
-	}
-	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	sel := objc.RegisterName
-	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(sel("new"))
-	defer pool.Send(sel("drain"))
-	subtype := int16(2)
-	if active {
-		subtype = 1
-	}
-	ev := objc.ID(objc.GetClass("NSEvent")).Send(sel("otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
-		uint64(13), cgPoint{}, uint64(0), float64(0), int64(b.window.ID), objc.ID(0), subtype, int64(0), int64(0))
+	ev := b.cg.eventCreate(0)
 	if ev == 0 {
 		return false
 	}
-	cg := objc.Send[uintptr](ev, sel("CGEvent"))
-	if cg == 0 {
-		return false
+	defer b.cg.cfRelease(ev)
+	subtype := int64(2)
+	if active {
+		subtype = 1
 	}
-	b.cg.eventSetIntField(cg, 51, int64(b.window.ID))
-	b.cg.eventSetIntField(cg, 58, b.group)
-	b.post(cg)
+	b.cg.eventSetType(ev, 13) // NSEventTypeAppKitDefined
+	b.cg.eventSetLocation(ev, cgPoint{Y: b.cg.displayBounds(b.cg.mainDisplayID()).H})
+	b.cg.eventSetIntField(ev, 83, subtype)
+	b.cg.eventSetIntField(ev, 51, int64(b.window.ID))
+	b.cg.eventSetIntField(ev, 58, b.group)
+	b.post(ev)
 	return true
 }
 
@@ -74,15 +70,35 @@ func restoreFrontIfStolen(origFront, targetPID int32) {
 	if frontPID() != targetPID {
 		return
 	}
-	cls := objc.GetClass("NSRunningApplication")
-	if cls == 0 {
+	giveFront(origFront)
+}
+
+// giveFront makes pid the active application, by accessibility: NSRunningApplication's
+// activateWithOptions: registers this process, as postActivation says.
+func giveFront(pid int32) {
+	ax, err := loadAXAPI()
+	if err != nil {
 		return
 	}
-	sel := objc.RegisterName
-	app := objc.Send[objc.ID](objc.ID(cls), sel("runningApplicationWithProcessIdentifier:"), origFront)
+	vapi, err := loadVDispAPI()
+	if err != nil {
+		return
+	}
+	app := vapi.axCreateApplication(pid)
 	if app == 0 {
 		return
 	}
-	// NSApplicationActivateIgnoringOtherApps (1 << 1).
-	objc.Send[bool](app, sel("activateWithOptions:"), uint64(1<<1))
+	cg, err := loadCG()
+	if err != nil {
+		return
+	}
+	defer cg.cfRelease(app)
+	ax.setTimeout(app, 1)
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	pool := objc.ID(objc.GetClass("NSAutoreleasePool")).Send(objc.RegisterName("new"))
+	defer pool.Send(objc.RegisterName("drain"))
+	name := objc.ID(objc.GetClass("NSString")).Send(objc.RegisterName("stringWithUTF8String:"), "AXFrontmost")
+	yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
+	vapi.axSetAttr(app, uintptr(name), uintptr(yes))
 }

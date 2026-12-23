@@ -20,6 +20,7 @@ type LaunchOptions struct {
 	Exe         string
 	Dir         string
 	Spec        Spec
+	Work        platform.Work
 	StopTimeout time.Duration // 0 -> 2*grace + 10s
 	Wait        time.Duration // 0 -> DefaultLaunchWait
 	// WaitInput: wait until the holder opens its input pipe (interactive agents).
@@ -53,6 +54,7 @@ func Launch(ctx context.Context, o LaunchOptions) (*Input, error) {
 		Argv:        []string{o.Exe, "hold", o.Dir},
 		StopPost:    []string{o.Exe, "hold", "--stop-post", o.Dir},
 		StopTimeout: stopTimeout,
+		Work:        o.Work,
 	}
 	if err := o.Launcher.Start(ctx, u); err != nil {
 		return nil, err

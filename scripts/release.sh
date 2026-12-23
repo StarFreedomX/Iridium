@@ -3,7 +3,7 @@
 # already: npm run build and npm run build:app in web/): for each platform a static, stripped binary
 # packed as iridium-<os>-<arch>.tar.gz (the binary, README.md, LICENSE, icon.png), on Linux and Windows the
 # same binary bare as iridium-app-<os>-<arch>[.exe] (the desktop app's download and update; macOS's
-# is a bundle, scripts/app-bundle.sh), install.sh and install.ps1 (the install script installing
+# is a bundle, scripts/app-bundle.sh; Android's an APK, scripts/android.sh), install.sh and install.ps1 (the install script installing
 # this release), SHA256SUMS, and
 # notes.md: a release's changelog (changelog/<version>.md), a beta's commits since the beta or
 # release before it (what the settings page shows), then after the marker internal/update.NotesEnd
@@ -174,6 +174,10 @@ finish() {
 	{
 		echo
 		echo '桌面应用：macOS 下载 iridium-app-darwin-arm64.zip，Windows 下载 iridium-app-windows-amd64.exe，Linux 下载 iridium-app-linux-amd64；打开后直接进入本机的 Iridium。'
+		if [ -f "$out/iridium-app-android-arm64.apk" ]; then
+			echo
+			echo "安卓应用（Android 8 起，64 位）：下载 iridium-app-android-arm64.apk（$(mib "$(size "$out/iridium-app-android-arm64.apk")")），打开后填服务器地址。"
+		fi
 		echo
 		echo '安装（macOS、Linux）：`curl -fsSL https://github.com/kumoSleeping/Iridium/releases/latest/download/install.sh | sh`，之后 `ir start` 本机运行；Windows：`irm https://github.com/kumoSleeping/Iridium/releases/latest/download/install.ps1 | iex`。'
 		echo

@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
@@ -26,15 +30,18 @@ const embedWait = 20 * time.Second
 // turn's reply), they are the same words, whatever became of the file between.
 type embedded struct{ text, out string }
 
-// embedSaid is text, said by session's agent in its turn, with its files linked here.
-func (s *Server) embedSaid(session, text string) string {
+// embedSaid is text, said by session's agent in its turn, with its files linked here. ir: the
+// Iridium (a link's ID) the turn was called from, whose places its words may name; "" this one.
+func (s *Server) embedSaid(session, ir, text string) string {
 	if !strings.Contains(text, "![") {
 		return text
 	}
-	if last, ok := s.embeds.Load(session); ok && last.(embedded).text == text {
-		return last.(embedded).out
+	if last, ok := s.embeds.Load(session); ok {
+		if e := last.(embedded); e.text == text || e.out == text {
+			return e.out
+		}
 	}
-	c := caller{Identity: gate.HostIdentity, agent: true, session: session}
+	c := caller{Identity: gate.HostIdentity, agent: true, session: session, calledBy: ir}
 	if o, ok := s.actsAs(session); ok {
 		c.Identity = o
 	}
@@ -45,11 +52,20 @@ func (s *Server) embedSaid(session, text string) string {
 
 // embedFor is text, said by the agent of session c.session, with its files linked here: a path
 // with no place is at the computer the session runs at. Of a session another Iridium runs, that
-// one linked them (sessions.Peer.Embed, embedBody there): its links are read from there.
+// one linked them (sessions.Peer.Embed, embedBody there): its links are read from there. Words it
+// wrote while it told none (its restart) are in its record by path: it links them now.
 func (s *Server) embedFor(ctx context.Context, c caller, text string) string {
 	ctx, cancel := context.WithTimeout(ctx, embedWait)
 	defer cancel()
 	if s.farRuns(c.session) {
+		if files.ShowsPath(text) {
+			out, err := s.far.Remote(s.far.Far(c.session)).EmbedSaid(ctx, c.session, text)
+			if err != nil {
+				s.logf("server: %s shows files by path, not linked there: %v", c.session, err)
+			} else {
+				text = out
+			}
+		}
 		for _, ref := range files.Links(text) {
 			if _, here := s.files.LinkSession(ref); here {
 				continue
@@ -63,12 +79,66 @@ func (s *Server) embedFor(ctx context.Context, c caller, text string) string {
 		}
 		return text
 	}
-	return s.files.Embed(c.session, text, func(p string) (api.FileLink, error) {
+	out, failed := s.files.EmbedWith(c.session, text, func(p string) (api.FileLink, error) {
 		if _, _, whole := place.Split(p); whole {
 			return s.linkPlace(ctx, c, p)
 		}
-		return s.linkAt(ctx, c, localAt(s.ownPlace(c)), p)
+		pa := localAt(s.ownPlace(c))
+		if pa.Kind == placeHere {
+			return s.linkEmbedHere(c, p)
+		}
+		return s.linkAt(ctx, c, pa, p)
 	})
+	if len(failed) > 0 && c.session != "" && s.relay != nil {
+		s.noteEmbedFailed(c.session, failed)
+	}
+	return out
+}
+
+func (s *Server) linkEmbedHere(c caller, path string) (api.FileLink, error) {
+	if s.ownPlace(c) != "" {
+		if err := s.usesComputer(c, gate.HostID); err != nil {
+			return api.FileLink{}, err
+		}
+	}
+	hp, err := s.hostPath(c, path)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	return s.files.LinkEmbed(c.session, hp)
+}
+
+func (s *Server) noteEmbedFailed(session string, failed []files.EmbedFailure) {
+	seen := make(map[string]bool, len(failed))
+	var parts []string
+	for _, f := range failed {
+		if seen[f.Path] {
+			continue
+		}
+		seen[f.Path] = true
+		parts = append(parts, f.Path+" ("+embedErrReason(f.Err)+")")
+		if len(parts) == 4 {
+			break
+		}
+	}
+	if len(parts) > 0 {
+		s.relay.Note(session, assemble.EmbedFailed(parts))
+	}
+}
+
+func embedErrReason(err error) string {
+	switch {
+	case errors.Is(err, pathsafe.ErrDenied), errors.Is(err, pathsafe.ErrOutside):
+		return "path blocked"
+	case errors.Is(err, os.ErrNotExist):
+		return "file not found"
+	case errors.Is(err, files.ErrTooLarge):
+		return "file too large"
+	case errors.Is(err, files.ErrNotFile):
+		return "not a regular file"
+	default:
+		return "unavailable"
+	}
 }
 
 // embedBody has the words r sends, an agent's ir's message.create or message.update, with their

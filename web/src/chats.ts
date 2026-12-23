@@ -6,6 +6,8 @@
 import { api, queryClient, type First } from "./api/client";
 import type { AgentQuota, Block, Quota, DraftEvent, MessagePage, NewMember, Session, SessionState } from "./api/types.gen";
 import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
+import { overheard } from "./chat/channel/overhear";
+import { thumbSide } from "./chat/picdims";
 import { seedSpans } from "./chat/spans";
 import { getCarried, setCarried } from "./store";
 import { isFar } from "./node";
@@ -24,7 +26,7 @@ export const fresh = (at: number) => Date.now() - at < 3_000;
  *  in the transcript (a command the agent ran itself); at: when it was answered. to: the agent's
  *  session a command said in a channel went to ("@nick /compact"), no message of the channel.
  *  leaving: its bubble goes, fading where it stood (motion.css g-depart). */
-export type Sent = { key: string; made?: number; text: string; content?: string; files: { ref: string; name: string; type: string; size?: number; url?: string; w?: number; h?: number }[]; from: number; input?: string; failed?: string; queued?: boolean; waited?: boolean; left?: number; gone?: boolean; at?: number; mid?: boolean; seq?: number; quote?: number; place?: number; to?: string; leaving?: boolean; members?: NewMember[] };
+export type Sent = { key: string; made?: number; text: string; content?: string; files: { ref: string; name: string; type: string; size?: number; url?: string; w?: number; h?: number }[]; from: number; input?: string; failed?: string; queued?: boolean; waited?: boolean; left?: number; gone?: boolean; at?: number; mid?: boolean; seq?: number; quote?: number; choice?: number; place?: number; to?: string; leaving?: boolean; members?: NewMember[]; prepare?: () => Promise<void> };
 
 /** Where a block's transcript line begins: its at up to the dot. */
 export const lineOf = (b: { at: string }) => parseInt(b.at);
@@ -564,20 +566,24 @@ const nodeAgentsAhead = (members: { member: string; node?: string }[]) =>
 
 /** Fetches session id's newest page ahead of its visit, as the mouse rests on its row (plan "弱网"),
  *  unless kept already or coming. One at a time: the one before, still coming, stops. pressed: the
- *  row is pressed, or the turn ended; it is not stopped till it came. */
+ *  row is pressed, or the turn ended; it is not stopped till it came. background: keep low fetch
+ *  priority and prefetch gating even when press is true (e.g. turnEnded). */
 let pressed: Promise<void> | undefined;
-export function ahead(id: string, press = false): void {
-  if (!mayPrefetch()) return;
+export function ahead(id: string, press = false, background = false): void {
+  const low = !press || background;
+  if (low && !mayPrefetch()) return;
+  overheard(id);
   if (!pressed && !kept.has(id) && early?.id !== id && !warm.has(id)) {
     behind();
     // The one read ahead before is let go: its page is not whole any more.
     if (early && !kept.has(early.id)) whole.delete(early.id);
     const stop = new AbortController();
     let signal: AbortSignal | undefined = stop.signal;
-    const it = newChat(id, (sid, q) => api.messages(sid, q, { signal, priority: "low" } as RequestInit));
+    const prio = low ? ({ priority: "low" } as RequestInit) : undefined;
+    const it = newChat(id, (sid, q) => api.messages(sid, q, { signal, ...prio } as RequestInit));
     early = { id, it, stop };
     // Its first screen whole (its state too), not the record alone.
-    it.coming = firstScreen(id, it, { signal, priority: "low" } as RequestInit).finally(() => ((it.coming = undefined), (signal = undefined)));
+    it.coming = firstScreen(id, it, { signal, ...prio } as RequestInit).finally(() => ((it.coming = undefined), (signal = undefined)));
   }
   if (!getCarried(`session:${id}`)) void stateAhead(id);
   if (pressed) return;
@@ -601,7 +607,7 @@ export function behind(): void {
 export function turnEnded(id: string, open: string | null): void {
   if (id === open || !mayWarm()) return;
   const it = peekChat(id);
-  if (!it) return void (early?.it.coming || ahead(id, true));
+  if (!it) return void (early?.it.coming || ahead(id, true, true));
   since(it);
 }
 
@@ -609,6 +615,7 @@ export function turnEnded(id: string, open: string | null): void {
  *  screen, or the page turns to it (motion.ts pageTurn), which draws it with them, not without and
  *  then jumping. */
 export function since(it: Chat, visit = false): void {
+  if (visit) overheard(it.log.id);
   if (it.coming) return;
   const ch = heldLog(it.log.id);
   if (!ch && !it.log.loaded) return;
@@ -764,7 +771,7 @@ function refreshLinked(id: string, init?: RequestInit) {
 /** Warm only the thumbnails shown in chat. Original files and animated GIFs can be
  *  arbitrarily large. Opening the chat still loads them normally. */
 const PICTURES_AHEAD = 6;
-// Twelve 1024px square RGBA thumbnails are about 48 MiB. Count recent completions
+// Twelve 1024px square RGBA thumbnails, the largest, are about 48 MiB. Count recent completions
 // too: a fast decode can leave its pixels in WebKit long after the promise settles.
 const RECENT_PICTURES = 12;
 const picturesAsked = new Set<string>();
@@ -781,7 +788,7 @@ function picturesAhead(id: string, it: Chat) {
     const session = "author" in m && m.author.kind === "agent" && !m.input ? m.author.session : id;
     for (const f of m.files ?? []) {
       if (f.kind !== "image" || !f.thumb || f.mime.split(";")[0] === "image/gif") continue;
-      const url = api.thumbURL(session, f.ref, 1024, f.mtime);
+      const url = api.thumbURL(session, f.ref, thumbSide(f.w, f.h), f.mtime);
       if (picturesAsked.has(url) || decoding.has(url)) continue;
       decoding.add(url);
       const img = new Image();

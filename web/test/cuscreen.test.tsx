@@ -86,7 +86,7 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
       const aside = host.querySelector("aside");
       expect(aside).not.toBeNull();
       expect(streamURLs.some((u) => u.includes("tier=mini"))).toBe(true);
-      expect(aside!.className).toContain("w-56");
+      expect(aside!.className).toContain("w-[clamp(20rem,38%,34rem)]");
       // No native <select>, no × close button, no middot, no title, no dead Tailwind palette classes.
       expect(aside!.querySelector("select")).toBeNull();
       expect(aside!.querySelector(`button[aria-label="${t("cu.close")}"]`)).toBeNull();

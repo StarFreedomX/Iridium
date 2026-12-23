@@ -4,8 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { WebPage } from "../src/api/types.gen";
-import { StageKey, StageOverlay } from "../src/chat/channel/stage";
-import { openInlineWebPage, reloadStageStateForTest, resetStageStateForTest } from "../src/chat/channel/stagestate";
+import { StageKey, StageLayer, StageOverlay, StageSeat } from "../src/chat/channel/stage";
+import { dropFrames, hideStage, openInlineWebPage, openStage, reloadStageStateForTest, resetStageStateForTest } from "../src/chat/channel/stagestate";
 import { resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { setCarried } from "../src/store";
 
@@ -142,7 +142,7 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     });
 
     // Opens directly into right-side floating panel with isolated sandbox iframe (zero mini stub card).
-    const aside = box.querySelector("aside");
+    const aside = box.querySelector("aside:not([inert])");
     expect(aside).not.toBeNull();
     expect(aside?.className).toContain("right-3");
     const iframe = box.querySelector("iframe");
@@ -161,29 +161,81 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     await act(async () => {
       maxBtn!.click();
     });
-    expect(box.querySelector("aside")?.className).toContain("w-[calc(100%-1.5rem)]");
-    expect(box.querySelector("aside")?.className).toContain("right-3");
+    expect(box.querySelector("aside:not([inert])")?.className).toContain("w-[calc(100%-1.5rem)]");
+    expect(box.querySelector("aside:not([inert])")?.className).toContain("right-3");
 
     // Close via StageKey and reopen -> still maximized!
     const trigger = box.querySelector<HTMLButtonElement>("[data-stage-trigger]")!;
     await act(async () => {
       trigger.click();
     });
-    expect(box.querySelector("aside")).toBeNull();
+    expect(box.querySelector("aside:not([inert])")).toBeNull();
 
     await act(async () => {
       trigger.click();
     });
-    expect(box.querySelector("aside")?.className).toContain("w-[calc(100%-1.5rem)]");
+    expect(box.querySelector("aside:not([inert])")?.className).toContain("w-[calc(100%-1.5rem)]");
 
     // Opening an inline HTML card switches stage directly to it while keeping remembered size.
     await act(async () => {
       openInlineWebPage("ch-stage", { id: "ref1", title: "交互图表", url: "/v1/internal/sessions/ch-stage/files/ref1?preview=html" });
     });
-    const iframe2 = box.querySelector("iframe");
+    const iframe2 = box.querySelector("iframe:not(.invisible)");
     expect(iframe2?.getAttribute("title")).toBe("交互图表");
     expect(iframe2?.getAttribute("src")).toContain("ref1");
-    expect(box.querySelector("aside")?.className).toContain("w-[calc(100%-1.5rem)]");
+    expect(box.querySelector("aside:not([inert])")?.className).toContain("w-[calc(100%-1.5rem)]");
+  });
+
+  test("a page's frame is the same one after its panel is closed, another tab or channel shown and the theme changed; a new address makes another", async () => {
+    setViewport(false);
+    const qc = makeQC();
+    const page = (id: string, serve_url: string): WebPage => ({
+      id, scope: "channel", target: "ch-stage", title: id, kind: "static", access: "all", allowed: true, serve_url, created_at: 1000, updated_at: 1000,
+    });
+    const lists: Record<string, WebPage[]> = { "ch-stage": [page("one", "/w/a/"), page("two", "/w/b/")], "ch-a": [page("other", "/w/c/")] };
+    const list = (id: string, pages: WebPage[]) => qc.setQueryData(["webpages", id], { pages: (lists[id] = pages) });
+    for (const [id, pages] of Object.entries(lists)) list(id, pages);
+    vi.spyOn(api, "webpages").mockImplementation(async (o) => ({ pages: lists[o!.channel!]! }));
+    const draw = (at: string) =>
+      act(async () => root.render(<QueryClientProvider client={qc}>{at && <StageSeat key={at} id={at} />}<StageLayer /></QueryClientProvider>));
+    const frame = (title: string) => box.querySelector<HTMLIFrameElement>(`iframe[title="${title}"]`);
+
+    await draw("ch-stage");
+    await act(async () => openStage("ch-stage", "one"));
+    const one = frame("one")!;
+    const src = one.src;
+    await act(async () => openStage("ch-stage", "two"));
+    const two = frame("two")!;
+    await act(async () => hideStage("ch-stage", 1000));
+    // A channel whose panel comes before this one's in the document, and then none.
+    await draw("ch-a");
+    await act(async () => openStage("ch-a", "other"));
+    // One moved in the document would be the same element, loaded again all the same.
+    const put: Node[] = [];
+    const seen = new MutationObserver((all) => put.push(...all.flatMap((m) => [...m.addedNodes])));
+    seen.observe(box, { childList: true, subtree: true });
+    await draw("");
+    await act(async () => void (document.documentElement.dataset.theme = "dark"));
+    await draw("ch-stage");
+    await act(async () => openStage("ch-stage", "one"));
+    expect(frame("one")).toBe(one);
+    expect(frame("two")).toBe(two);
+    expect(one.src).toBe(src);
+    expect(box.querySelector("iframe:not(.invisible)")).toBe(one);
+    await new Promise((r) => setTimeout(r));
+    seen.disconnect();
+    expect(put.filter((n) => n instanceof Element && n.matches("aside, iframe"))).toEqual([]);
+
+    // Out of sight for as long as frames are kept: let go, the one in sight not.
+    await act(async () => dropFrames(Date.now()));
+    expect([frame("one"), frame("two"), frame("other")]).toEqual([one, null, null]);
+
+    await act(async () => {
+      list("ch-stage", [page("one", "/w/new/")]);
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(frame("one")).not.toBe(one);
+    delete document.documentElement.dataset.theme;
   });
 
   test("a closed panel stays closed after a reload, and shows again only for a newer update", async () => {
@@ -211,12 +263,12 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
         </QueryClientProvider>,
       );
     });
-    expect(box.querySelector("aside")).not.toBeNull();
+    expect(box.querySelector("aside:not([inert])")).not.toBeNull();
     await act(async () => box.querySelector<HTMLButtonElement>("[data-stage-trigger]")!.click());
-    expect(box.querySelector("aside")).toBeNull();
+    expect(box.querySelector("aside:not([inert])")).toBeNull();
 
     await act(async () => reloadStageStateForTest());
-    expect(box.querySelector("aside")).toBeNull();
+    expect(box.querySelector("aside:not([inert])")).toBeNull();
 
     const newer = { pages: [{ ...page, updated_at: 4000 }] };
     spy.mockResolvedValue(newer);
@@ -227,7 +279,7 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
       await vi.waitFor(() => expect(qc.isFetching()).toBe(0));
       await new Promise((r) => setTimeout(r, 20));
     });
-    expect(box.querySelector("aside")).not.toBeNull();
+    expect(box.querySelector("aside:not([inert])")).not.toBeNull();
   });
 
   test("dragging the corner sizes the panel, the size outlives a reload and Maximize, and a double click clears it", async () => {
@@ -256,7 +308,7 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
         </QueryClientProvider>,
       );
     });
-    const aside = () => box.querySelector("aside")!;
+    const aside = () => box.querySelector<HTMLElement>("aside:not([inert])")!;
     const corner = () => box.querySelector<HTMLElement>('[data-stage-edge="corner"]')!;
     const at = (type: string, x: number, y: number) =>
       act(async () => void corner().dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })));

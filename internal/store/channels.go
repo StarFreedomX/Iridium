@@ -128,7 +128,13 @@ func (s *Store) AddChannelMessage(m ChannelMessage) (seq int64, added bool, err 
 			return 0, false, err
 		}
 	}
-	return seq, true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	if m.Kind == "user" && m.Author != "" {
+		s.voices.add(m.Channel, m.Author)
+	}
+	return seq, true, nil
 }
 
 // indexed is what a message is found by: its words, and the files and programs its data names
@@ -207,7 +213,7 @@ func indexChannelMessages(tx *sql.Tx) error {
 
 // SearchChannelMessages are the messages of channel that have all of words (search.Query), the
 // latest limit of them, in order; none for words with no term.
-func (s *Store) SearchChannelMessages(channel, words string, limit int) ([]ChannelMessage, error) {
+func (s *Store) SearchChannelMessages(channel, words string, before, after int64, limit int) ([]ChannelMessage, error) {
 	q := search.Query(words)
 	out := []ChannelMessage{}
 	if q == "" {
@@ -216,9 +222,16 @@ func (s *Store) SearchChannelMessages(channel, words string, limit int) ([]Chann
 	if limit <= 0 {
 		limit = 50
 	}
+	// Its page as ChannelMessages has one: the first after after, else the latest before before.
+	at, order := "m.seq < ?", "DESC"
+	if after >= 0 {
+		at, order, before = "m.seq > ?", "ASC", after
+	} else if before <= 0 {
+		before = 1 << 62
+	}
 	rows, err := s.db.Query(`SELECT * FROM (SELECT m.channel, m.seq, m.author, m.name, m.kind, m.text, m.data, m.ref, m.origin, m.hop, m.at, m.edited_at, m.gone
 		FROM channel_fts f JOIN channel_messages m ON m.rowid = f.rowid
-		WHERE f.terms MATCH ? AND m.channel = ? AND m.gone = 0 ORDER BY m.seq DESC LIMIT ?) ORDER BY seq`, q, channel, limit)
+		WHERE f.terms MATCH ? AND m.channel = ? AND m.gone = 0 AND `+at+` ORDER BY m.seq `+order+` LIMIT ?) ORDER BY seq`, q, channel, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -616,6 +629,7 @@ func (s *Store) MoveAgent(old, next string) error {
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
 		{`UPDATE OR REPLACE meta SET key = ? WHERE key = ?`, []any{"spawned:" + next, "spawned:" + old}},
 		{`UPDATE OR REPLACE profiles SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
+		{`UPDATE OR REPLACE packs_worn SET who = ? WHERE who = ?`, []any{ident.AgentOf(s.Node(), next), ident.AgentOf(s.Node(), old)}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"b:c:" + next, "b:c:" + old}},
 		{`UPDATE OR REPLACE profile_told SET session = ? WHERE session = ?`, []any{next, old}},
 		{`INSERT OR REPLACE INTO session_before (session, before, at) VALUES (?, ?, ?)`, []any{next, old, now()}},
@@ -639,6 +653,7 @@ func (s *Store) MoveAgent(old, next string) error {
 // (server openPending).
 func (s *Store) RenameSession(old, next string) (map[string]int64, error) {
 	defer s.facesChanged()
+	defer s.shownChanged()
 	if old == next {
 		return nil, nil
 	}

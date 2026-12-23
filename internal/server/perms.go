@@ -23,7 +23,7 @@ import (
 )
 
 // fullAccess is the Master's, and this machine's own ir's: every right, every kind.
-var fullAccess = store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}, ShareLink: true}
+var fullAccess = store.Access{Admin: true, Bash: true, ICU: true, All: true, Harness: []string{api.AllHarness}, ShareLink: true}
 
 // can resolves the rights of the login represented by the current turn.
 // The local entry is privileged only on the host. An unowned Computer
@@ -90,9 +90,9 @@ func (s *Server) can(id gate.Identity, machine string) store.Access {
 			}
 			if a, ok := m.Users[who]; ok {
 				best = access.Higher(best, api.MachineGrant(a))
-			} else if _, ok := m.Users[ident.People(s.self)]; ok {
+			} else if a, ok := m.Users[ident.People(s.self)]; ok {
 				// Everyone of this node: local (or bound) person logins only, never unbound remote callers.
-				best = access.Higher(best, api.MachineGrant{Bash: true, All: true})
+				best = access.Higher(best, api.MachineGrant{Bash: true, ICU: a.ICU, All: true})
 			}
 		}
 		if acceptsRemote && !id.Web() && id.Node && id.App != "" && id.Login != "" && id.App != s.self {

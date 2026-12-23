@@ -12,6 +12,7 @@ import { t } from "../src/i18n";
 import { isOpen, WorkLine } from "../src/chat/work";
 import { settled } from "../src/prefetch";
 import { setCarried } from "../src/store";
+import { opened } from "../src/stream";
 import { recordChat, readStep } from "../src/chat/recordopen";
 import { allStepsOf, readSteps, collectSpans, resetSpans, restoreSpans, seedSpans } from "../src/chat/spans";
 
@@ -634,4 +635,69 @@ test("a shared channel without record access shows announced steps even if the r
   expect(el.textContent).toContain("11bash");
   expect(el.textContent).not.toContain("private command");
   expect(fetch).not.toHaveBeenCalled();
+});
+
+/** A line of a done turn, pressed open, its record's answers in order (a status: that refusal; else its blocks). */
+function lineRead(answers: (number | "steps")[], session = "s-again") {
+  const asked: number[] = [];
+  vi.stubGlobal("fetch", async () => {
+    const a = answers[Math.min(asked.length, answers.length - 1)]!;
+    asked.push(Date.now());
+    if (a !== "steps") return Response.json({ code: a === 403 ? "no_permission" : "unavailable", message: "no" }, { status: a });
+    return Response.json({ data: [{ id: "10.0", content: '<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"go test"}</iridium:input></iridium:tool>' }, { id: "11.0", content: '<iridium:tool name="Read" id="t2"><iridium:input>{"file_path":"/a/b.go"}</iridium:input></iridium:tool>' }], _data: { start: 10, end: 12, more: false } });
+  });
+  const work = workIn('<iridium:work steps="2" tool="read" tools="bash read" from="10" to="12"/>');
+  const el = draw(<WorkLine channel={`ch ${session}`} n={7} session={session} work={work} may />);
+  act(() => el.querySelector("button")!.click());
+  return { el, asked, wait: (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))};
+}
+
+test("a record that did not come is read again by itself, and said to have failed only when the next read did too", async () => {
+  vi.useFakeTimers();
+  try {
+    const { el, asked, wait } = lineRead([503, 503, "steps"], "again-1");
+    await wait(0);
+    expect(asked).toHaveLength(1);
+    expect(el.textContent).not.toContain(t("work.retryRecord"));
+    await wait(2_000);
+    expect(asked).toHaveLength(2);
+    expect(el.textContent).toContain(t("work.retryRecord"));
+    await wait(10_000);
+    expect(asked).toHaveLength(3);
+    expect(el.textContent).not.toContain(t("work.retryRecord"));
+    expect(el.textContent).toContain("go test");
+    await wait(120_000);
+    expect(asked).toHaveLength(3);
+  } finally { vi.useRealTimers(); }
+});
+
+test("the stream open again, a record that did not come is read at once; another node's is not waited on", async () => {
+  vi.useFakeTimers();
+  try {
+    const here = lineRead([503, "steps"]);
+    await here.wait(0);
+    act(() => opened.forEach((f) => f("west")));
+    await here.wait(0);
+    expect(here.asked).toHaveLength(1);
+    act(() => opened.forEach((f) => f()));
+    await here.wait(0);
+    expect(here.asked).toHaveLength(2);
+    const far = lineRead([503, "steps"], "east/again");
+    await far.wait(0);
+    act(() => opened.forEach((f) => f("east")));
+    await far.wait(0);
+    expect(far.asked).toHaveLength(2);
+  } finally { vi.useRealTimers(); }
+});
+
+test("a record refused is not read again", async () => {
+  vi.useFakeTimers();
+  try {
+    const { el, asked, wait } = lineRead([403], "again-2");
+    await wait(0);
+    act(() => opened.forEach((f) => f()));
+    await wait(120_000);
+    expect(asked).toHaveLength(1);
+    expect(el.textContent).toContain(t("work.refusedRecord"));
+  } finally { vi.useRealTimers(); }
 });

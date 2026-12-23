@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import { availableAgents } from "./agentkinds";
-import { adminBash, agentsQ, useApps, useMe, type Me } from "./data";
+import { adminBash, agentsQ, useAppsQuery, useMeQuery, type Me } from "./data";
 import { inApp } from "./irapp";
 import { motion } from "./motion";
 import type { WelcomeStep } from "./welcome";
@@ -14,7 +14,7 @@ const paper = <div className="fixed inset-0 z-[60] bg-paper" />;
 // Only a fresh response can start or finish onboarding. useMe can initially have a
 // different login's saved data, and a failed refetch leaves that data in place.
 export function WelcomeMount() {
-  const me = useMe();
+  const me = useMeQuery();
   if (!me.isFetchedAfterMount || !me.isSuccess || !me.data.welcome) return null;
   return <FirstLogin key={me.data.id} me={me.data} />;
 }
@@ -22,7 +22,7 @@ export function WelcomeMount() {
 function FirstLogin({ me }: { me: Me }) {
   const checkHarness = adminBash(me);
   const agents = useQuery({ ...agentsQ, enabled: checkHarness });
-  const apps = useApps();
+  const apps = useAppsQuery();
   const steps: WelcomeStep[] = [];
   if (me.canBindPasskey && (inApp() || window.PublicKeyCredential)) steps.push("passkey");
   if (checkHarness) {

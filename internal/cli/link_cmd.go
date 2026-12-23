@@ -49,7 +49,7 @@ func linkCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 		if _, err := e.call(http.MethodPost, "/v1/internal/nodes/"+url.PathEscape(pos[1])+"/ask-access", api.NewLinkAccessAsk{Admin: true}, nil); err != nil {
 			return failed(stderr, "link", err)
 		}
-		fmt.Fprintf(stdout, "已申请 %s 的 Member，待对方批准\n", pos[1])
+		fmt.Fprintf(stdout, "已申请 %s 的管理权限，待对方批准\n", pos[1])
 		return 0
 	case len(pos) == 1 && strings.ContainsAny(pos[0], ".:") && !(flags["--share"] && flags["--both"]):
 		if member && !way {
@@ -135,7 +135,7 @@ func linkAsked(e adminEnv) (needs []api.Need, what []string, err error) {
 		case n.Kind == api.NeedAppJoin && n.ReturnLink != "":
 			w = "使用本机"
 		case n.Kind == api.NeedLinkAccess && n.LinkAccess != nil && n.LinkAccess.Admin:
-			w = "申请 Member"
+			w = "申请管理权限"
 		case n.Kind == api.NeedLinkAccess:
 			w = "申请权限"
 		case n.Kind == api.NeedLinkOffer:

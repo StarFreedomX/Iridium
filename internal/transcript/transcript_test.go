@@ -310,3 +310,25 @@ func TestClaudeProjectDir(t *testing.T) {
 		t.Error("a path past 200 is Claude's to cut")
 	}
 }
+
+// What is said on one line for people has none of Markdown's marks, no address where a link has
+// words, and an address alone as it reads (kumo, 2026-12-23: a notification told of a link was
+// letters and signs).
+func TestLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"看 [前端设计规范](https://a.example/docs/%E5%89%8D%E7%AB%AF.md#L3) 这里": "看 前端设计规范 这里",
+		"[Demo](ir:proc/demo-web) 停了":                                    "Demo 停了",
+		"![路线图](ir:om2zpds2jq)\n![](/tmp/a.png)":                         "路线图 [图片]",
+		"[a (b)](https://a.example/x_(y)) c":                             "a (b) c",
+		"[文档](</tmp/a b.md>)":                                            "文档",
+		"https://a.example/%E5%89%8D%E7%AB%AF":                           "https://a.example/前端",
+		"https://a.example/%FF%FE":                                       "https://a.example/%FF%FE",
+		"## 结果\n\n---\n| 提交 | 内容 |\n|---|:---:|\n| `a1` | **好** |":       "结果 | 提交 | 内容 | | a1 | 好 |",
+		"运行：\n```bash\ngo test\n```\n即可":                                 "运行： go test 即可",
+		"a - b -- c": "a - b -- c",
+	} {
+		if got := Line(in); got != want {
+			t.Errorf("Line(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

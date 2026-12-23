@@ -6,7 +6,7 @@
 // data-keep (caret, selection, their own scroll, which one had the focus), the boxes marked
 // data-keep-scroll (the sidebar's list), and the files waiting in composers (IndexedDB "ir-over":
 // files do not fit in sessionStorage). A composer's words are its draft's already (composer.tsx);
-// where a chat was left, stick.tsx keeps (localStorage, ir:left1); the route is the address's.
+// where a chat was left, chat/scroll/scroll.tsx keeps (localStorage, ir:left1); the route is the address's.
 // Popups and menus are not kept: they open shut.
 import { useEffect, useRef, useState } from "react";
 

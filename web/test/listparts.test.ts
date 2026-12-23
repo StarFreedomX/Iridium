@@ -2,7 +2,7 @@
 // sessions not archived ("live") and those archived ("archived") come apart, and are carried as
 // "list", whole; the archived ones are not sent again as the others change.
 import { afterAll, expect, test, vi } from "vitest";
-import type { Session } from "../src/api/types.gen";
+import type { RowsChange, Session } from "../src/api/types.gen";
 import { getCarried } from "../src/store";
 import { follow } from "../src/stream";
 
@@ -48,4 +48,26 @@ test("live and archived are carried as one list; either may change alone", () =>
   state("live", []);
   expect(ids()).toEqual(["a", "old"]);
   expect(getCarried<Session[]>("list")?.every((x) => x.archived)).toBe(true);
+});
+
+test("a part whole once goes on by the rows that changed; the others stay the objects they were", () => {
+  const rows = (key: string, rows: RowsChange) => Sock.last!.onmessage!({ data: JSON.stringify({ op: 7, body: { type: "state", data: { key, rows } } }) });
+  expect(JSON.parse(Sock.last!.sent[0]!).body._rows).toBe(true);
+  state("live", [s("a"), s("b"), s("c")]);
+  state("archived", [s("old", true)]);
+  const was = getCarried<Session[]>("list")!;
+  // c said something and is first now, b is gone, d is new, last.
+  rows("live", { set: [{ at: 0, row: { ...s("c"), last: { role: "assistant", text: "hi" } } }, { at: 2, row: s("d") }], gone: ["b"] });
+  expect(ids()).toEqual(["c", "a", "d", "old"]);
+  const now = getCarried<Session[]>("list")!;
+  expect(now[0]!.last?.text).toBe("hi");
+  expect(now[1]).toBe(was[0]);
+  expect(now[3]).toBe(was[3]);
+  // One archived: gone from one part, put in the other.
+  rows("live", { gone: ["a"] });
+  rows("archived", { set: [{ at: 1, row: s("a", true) }] });
+  expect(ids()).toEqual(["c", "d", "old", "a"]);
+  // A stream opened again begins whole.
+  state("live", [s("e")]);
+  expect(ids()).toEqual(["e", "old", "a"]);
 });

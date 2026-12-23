@@ -76,6 +76,11 @@ type appLogin struct {
 	allowed  bool
 	login    string // the login that allowed it
 	ticket   string // HashSecret of the ticket, once handed out
+
+	// Of an application allowed (ask.go): how its device is said to have come in, and what its
+	// finish ends.
+	via  string
+	done func()
 }
 
 type appLogins struct {
@@ -137,6 +142,9 @@ type appStartRequest struct {
 	Verifier string `json:"verifier"`
 	// CLI: ir at a terminal (ir login), not the desktop app: name is its computer's.
 	CLI bool `json:"cli,omitempty"`
+	// Ask: one with no login here applies (ask.go): the desktop app, or a login page (Device), for
+	// a login alone.
+	Ask *Ask `json:"ask,omitempty"`
 }
 
 // apiAppStart: the app's first step; open to anyone (as pairing is), bounded in number.
@@ -157,6 +165,19 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 	control := func(r rune) bool { return r < 0x20 || r == 0x7f }
 	if err != nil || len(v) != sha256.Size || (name == "") != req.Device || req.CLI && req.Device || utf8.RuneCountInString(name) > 40 || strings.ContainsFunc(name, control) {
 		writeJSON(rw, http.StatusBadRequest, apiError{"bad_request"})
+		return
+	}
+	if req.Ask != nil {
+		if w.cfg.Asks == nil || req.CLI || req.Device && req.Ask.Way != AskUse {
+			writeJSON(rw, http.StatusBadRequest, apiError{"bad_request"})
+			return
+		}
+		a := *req.Ask
+		a.Computer, a.Client, a.Verifier = name, key, v
+		if req.Device {
+			a.OS, a.Page = "", AskPage{On: true, Browser: platformOf(r.UserAgent()), Place: w.placeOf(r)}
+		}
+		w.startAsk(rw, a)
 		return
 	}
 	now := w.now()
@@ -199,6 +220,9 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 		client: key, verifier: v, code: code, number: number, choices: choices, expires: now.Add(AppLoginTTL)}
 	if l.app {
 		l.platform, l.device = name, DeviceComputer
+		if strings.Contains(r.UserAgent(), "Android") {
+			l.device = DevicePhone
+		}
 	}
 	if l.cli {
 		l.platform, l.device = name+" · ir", DeviceComputer
@@ -245,6 +269,7 @@ func (l *appLogin) mark(s *Session) {
 type appPollRequest struct {
 	ID     string `json:"id"`
 	Secret string `json:"secret"`
+	Name   string `json:"name,omitempty"` // an application's: the computer, as its device is called
 }
 
 // apiAppPoll: the app waiting; only it has the secret.
@@ -255,6 +280,9 @@ func (w *Web) apiAppPoll(rw http.ResponseWriter, r *http.Request, key string) {
 	}
 	sum := sha256.Sum256([]byte(req.Secret))
 	now := w.now()
+	if w.pollAsk(rw, r, req, now) {
+		return
+	}
 	w.apps.mu.Lock()
 	defer w.apps.mu.Unlock()
 	w.apps.pruneLocked(now)
@@ -327,6 +355,9 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 		return
 	}
 	via := ViaDevice
+	if found.via != "" {
+		via = found.via
+	}
 	if found.cli {
 		if len(pub) == 0 {
 			w.mu.Unlock()
@@ -344,6 +375,9 @@ func (w *Web) apiAppFinish(rw http.ResponseWriter, r *http.Request, key string) 
 		return
 	}
 	w.core.Seen(found.login)
+	if found.done != nil {
+		found.done()
+	}
 	w.log.Info("webapp: device added", "endpoint", found.login, "name", info.Name, "device", s.ID, "app", found.app, "bound", len(pub) > 0, "client", key)
 	if w.cfg.OnPasskey != nil {
 		w.cfg.OnPasskey(found.login)
@@ -447,7 +481,8 @@ func (w *Web) apiAppInfo(rw http.ResponseWriter, r *http.Request, key string) {
 		return
 	}
 	w.apps.mu.Lock()
-	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "answered": l.answered}
+	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "answered": l.answered,
+		"phone": l.app && l.device == DevicePhone}
 	if l.matched(key) {
 		reply["choices"] = l.choices
 		l.seen = l.seen || l.app // the app shows its number now

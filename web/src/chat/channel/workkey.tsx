@@ -22,7 +22,7 @@ import { setCapsulePulse } from "../../mobilecapsule";
 import { isFar } from "../../node";
 import { NodeChip, stripNodePrefix, useNode } from "../../nodebadge";
 import { useNodeRow } from "../../noderows";
-import { useList } from "../../store";
+import { rowIn, useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
 import { useAhead } from "../../prefetch";
@@ -34,22 +34,27 @@ import { MemberFace } from "./face";
 import { mayAct, useFarAgents, useStates } from "./gate";
 import { heldLog } from "./log";
 import { seek } from "./seek";
-import { oneID, personPattern, recordOf, selfNode, useBinds } from "../../who";
+import { oneID, personPattern, recordOf, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
-import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
+import { atWork, clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents (a node's
  *  channel's, its node's) and their states by where each one's record is (who.ts recordOf: its
  *  session, a node's agent's "<node>/<session>", as chats.ts nodeStateAhead carries it), its
- *  messages, its way to one of them; may: the one looking may stop; solo: one agent. */
+ *  messages at work (workstate.ts atWork), its way to one of them; may: the one looking may stop;
+ *  solo: one agent. */
 export type WorkLent = { agents: AgentRow[]; stateAt: (session: string) => SessionState | undefined; msgs: Msg[]; jump: (n: number) => void; may: boolean; solo: boolean };
 const lent = new Map<string, WorkLent>();
 const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
-/** The page lends this at each of its draws. */
+/** The page lends this at each of its draws, all its messages in it; told as what the key draws from
+ *  is another, not at each piece of a message. */
 export function lendWork(channel: string, l: WorkLent) {
-  lent.set(channel, l);
+  const was = lent.get(channel);
+  const now = { ...l, msgs: atWork(l.msgs, was?.msgs) };
+  if (was && (Object.keys(now) as (keyof WorkLent)[]).every((k) => was[k] === now[k])) return;
+  lent.set(channel, now);
   tell();
 }
 /** The page gone: the key with it. */
@@ -89,7 +94,7 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   // In a chat of one, show only background tasks. agy reports its background
   // subagents through discovery alone, without a separate task event.
   const includeLoose = l && (!l.solo || agents[0]?.agent === "agy");
-  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, list?.find((x) => x.id === s.parent), at), subName) : new Map();
+  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, rowIn(list, s.parent), at), subName) : new Map();
   const tasksOf = (a: AgentRow) => {
     const rec = recordOf(a);
     const now = [...own(rec), ...(loose.get(rec) ?? [])];
@@ -99,7 +104,7 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   };
   // One at work for another channel shows here by its background tasks alone (worksFor).
   const here = (a: AgentRow) => {
-    const r = list?.find((x) => x.id === recordOf(a));
+    const r = rowIn(list, recordOf(a));
     return !r || worksFor(r, id);
   };
   const ws = l ? workers(agents, (a) => phaseOf(here(a) ? stateAt(recordOf(a)) : idleHere(stateAt(recordOf(a)))), tasksOf) : [];
@@ -134,7 +139,7 @@ export function useChannelWork(id: string, members: ChannelMembers | undefined, 
   // its live view: keeps WorkKey and its green lamp stable across switches without unmounting.
   const far = isFar(id);
   const farRow = useNodeRow(far ? id : undefined);
-  const row = list?.find((x) => x.id === id) ?? farRow;
+  const row = rowIn(list, id) ?? farRow;
   const seedAgents = useMemo(() => {
     if (lentDirect) return [];
     const fromMembers = (members?.members ?? []).flatMap((m) => (m.session ? [{ session: m.session, agent: m.agent, nick: m.shown || m.nick }] : []));
@@ -148,7 +153,7 @@ export function useChannelWork(id: string, members: ChannelMembers | undefined, 
     if (lentDirect) return undefined;
     const agents = far
       ? farAgents
-      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], list?.find((x) => x.id === a.session), a));
+      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], rowIn(list, a.session), a));
     if (!agents.length) return undefined;
     const stateAt = (rec: string) => {
       const i = sessions.indexOf(rec);
@@ -242,9 +247,8 @@ export function WorkFaces({ work, phone }: { work: ChannelWorkView; phone: boole
           >
             <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
             {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
-                after the count, not grey): its turn's status; only background, at work.
-                One of another Iridium's has its node's badge there: the lamp at its upper right. */}
-            <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
+                after the count, not grey): its turn's status; only background, at work. */}
+            <span className="absolute -right-0.5 -bottom-0.5 grid scale-75 rounded-full bg-paper p-px">
               <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
             </span>
           </span>

@@ -4,17 +4,19 @@
 // secret goes to this panel alone, in a card where this one was (secret.tsx); the agent only learns how it went.
 // A credential's (plan "凭据"): secret-set has a password box, whose value goes to the daemon and
 // nowhere else; secret-use is allow, this session, or deny.
-import { Link2, LockKeyhole, ShieldQuestion } from "lucide-react";
+import { Laptop, Link2, LockKeyhole, ShieldQuestion, Smartphone } from "lucide-react";
 import { ConfirmIcon, confirmName, confirmTitle, isPair } from "./confirmname";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useWhoList } from "./data";
+import { region } from "./devices";
 import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
-import { linkAsks, MemberGrant, useOwnName } from "./linkgrant";
+import { Choice } from "./choice";
+import { ComputerChip, linkAsks, MemberGrant, useOwnName } from "./linkgrant";
 import { Unfold } from "./rows";
 import { ChannelPicker, useShownGroups } from "./guest";
 import { grantOfRow, inviteRow, keepInviteRow, Rights, type Row } from "./members";
@@ -22,7 +24,7 @@ import { t, useLang } from "./i18n";
 import { preapproveGrant, selfComputer, type SelfComputerInfo } from "./irapp";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
-import { useList } from "./store";
+import { rowIn, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
 import { AGENTS, agentName, Avatar, Logo, Switch, TerminalIcon, titleOf } from "./ui";
 
@@ -42,10 +44,83 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "link_bind") return <BindNeedCard c={c} />;
   if (c.kind === "link_access") return <LinkAccessNeedCard c={c} />;
   if (c.kind === "link_offer") return <LinkOfferNeedCard c={c} />;
+  if (c.kind === "connect") return <ConnectCard c={c} />;
+  if (c.kind === "computer_node") return <ComputerNodeCard c={c} />;
   return null;
 }
 
+/** One with no login here applies, from the desktop app (docs/app.md "申请连接") or the login page
+ *  (docs/web.md "申请账号"): who, by which computer or browser, for what, the code it shows; whether the login made is a Member. */
+function ConnectCard({ c }: { c: Need }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const [member, setMember] = useState(false);
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const a = c.connect;
+  if (!a) return null;
+  const name = c.name ?? "";
+  const answer = async (allow: boolean) => {
+    setBusy(allow ? "allow" : "deny");
+    try {
+      await api.answerConfirm(c.id, allow, allow && member ? { member } : undefined);
+      setLeaving(true);
+      toast(allow ? t("confirm.pairDone", { name }) : t("toast.denied"));
+      void qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <CardFrame label={confirmTitle(c)} leaving={leaving} className="max-w-md">
+      <div className="flex flex-col p-2 text-md">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="m-0 min-w-0 truncate text-[20px] leading-[1.35] font-semibold">{name}</h3>
+          <Avatar name={name} size={44} pattern={c.id} />
+        </div>
+        <p className="m-0 flex justify-between gap-3 text-ink-3">
+          <span>{t(a.page ? "connect.page" : `connect.${a.way as "use" | "share" | "both"}`)}</span>
+          <span className="shrink-0">
+            {t("connect.code")} <b className="font-semibold text-ink tabular-nums">{c.code}</b>
+          </span>
+        </p>
+        <p className="m-0 mt-2 flex items-center gap-2 text-ink-3">
+          {a.page ? (
+            <PageOf browser={a.browser} place={a.place} />
+          ) : (
+            <>
+              <ComputerChip id={a.node || a.computer} name={a.computer} os={a.os} />
+              {systems[a.os ?? ""]}
+            </>
+          )}
+        </p>
+        {a.way !== "share" && <MemberGrant name={name} on={member} onChange={setMember} className="mt-4 pt-3 text-md shadow-[inset_0_0.5px_0_var(--edge)]" />}
+        <Choice
+          className="mt-4"
+          no={{ children: t("ask.deny"), onClick: () => void answer(false), disabled: !!busy }}
+          go={{ children: t("link.accept"), onClick: () => void answer(true), disabled: !!busy, busy: busy === "allow" }}
+        />
+      </div>
+    </CardFrame>
+  );
+}
+
+/** The browser an application came from, and its country. */
+function PageOf({ browser, place }: { browser?: string; place?: string }) {
+  const lang = useLang();
+  const I = /^(iPhone|iPad|Android)/.test(browser ?? "") ? Smartphone : Laptop;
+  return (
+    <>
+      <I size={15} aria-hidden className="shrink-0" />
+      {[browser || t("connect.browser"), place && region(place, lang)].filter(Boolean).join(" · ")}
+    </>
+  );
+}
+
 function LinkAccessNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const ask = c.linkAccess;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -105,7 +180,65 @@ function LinkAccessNeedCard({ c }: { c: Need }) {
   );
 }
 
+/** A linked Iridium uses the reader's computer for a third node's person: whether its word is
+ *  taken there (docs/may.md "谁替人说话"). */
+function ComputerNodeCard({ c }: { c: Need }) {
+  const api = useApi();
+  const ask = c.computerNode;
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  if (!ask) return null;
+  const answer = async (allow: boolean) => {
+    setBusy(allow ? "allow" : "deny");
+    try {
+      const r = await api.answerConfirm(c.id, allow);
+      setLeaving(true);
+      if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
+      else {
+        toast(allow ? t("toast.allowed") : t("toast.denied"));
+        void qc.invalidateQueries({ queryKey: ["machineAccess"] });
+      }
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: nameError(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const node = ask.nodeName || ask.node;
+  return (
+    <CardFrame label={confirmTitle(c)} leaving={leaving}>
+      <CardHead
+        icon={<ConfirmIcon c={c} size={16} />}
+        title={confirmTitle(c)}
+        keys={
+          <>
+            <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
+              {t("ask.deny")}
+            </SecondKey>
+            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
+              {t("confirm.allow")}
+            </MainKey>
+          </>
+        }
+        extra={
+          <div className="flex flex-col gap-1.5 pt-1">
+            <Facts
+              rows={[
+                [t("computerNode.via"), node],
+                [t("computerNode.who"), ask.whoName ? <span title={ask.who}>{ask.whoName}</span> : <span className="font-mono text-xs break-all">{ask.who}</span>],
+              ]}
+            />
+            <p className="m-0 text-xs text-ink-3">{t("computerNode.hint", { node })}</p>
+          </div>
+        }
+      />
+    </CardFrame>
+  );
+}
+
 function LinkOfferNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const offer = c.linkOffer;
   const qc = useQueryClient();
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -175,6 +308,7 @@ const tierWord = (tier: string) =>
 const nodeOf = (id: string) => id.slice(0, id.indexOf("/"));
 
 function BindNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const b = c.bind;
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -245,6 +379,7 @@ function BindNeedCard({ c }: { c: Need }) {
  *  as New invite does, with the channel the agent was called in (Need.channels). The link goes to
  *  this page alone, where it was allowed. */
 function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const groups = useShownGroups();
   const [row, setRow] = useState<Row>(inviteRow);
@@ -309,7 +444,7 @@ function InviteNeedCard({ c, at: here }: { c: Need; at: string }) {
 function useAsked(c: Need) {
   const lang = useLang();
   const list = useList();
-  const from = list?.find((s) => s.id === c.session);
+  const from = rowIn(list, c.session);
   const who = from ? titleOf(from) : c.asker;
   const until = new Date(c.expiresAt).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" });
   const facts: [string, ReactNode][] = [
@@ -323,6 +458,7 @@ function useAsked(c: Need) {
 /** An agent's ir secret set: the value is typed here, goes to the daemon, and is never shown again;
  *  the agent learns only that it is stored. Enter stores it. */
 function SecretSetCard({ c }: { c: Need }) {
+  const api = useApi();
   const qc = useQueryClient();
   const { facts } = useAsked(c);
   const [value, setValue] = useState("");
@@ -406,6 +542,7 @@ function SecretSetCard({ c }: { c: Need }) {
  *  (POST, DELETE /v1/internal/joined): that Iridium's host, who asked. Allowed, the join pairs
  *  there by a card of its own (管理 › Iridium › 已接入 says its code). */
 function JoinedNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -453,6 +590,7 @@ function JoinedNeedCard({ c }: { c: Need }) {
 }
 
 function ComputerGrantCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -536,6 +674,7 @@ function ComputerGrantCard({ c }: { c: Need }) {
 /** ir run in a session whose opener is gone (or of a secret confirmed every time): allow it once,
  *  for the rest of the session, or not. */
 function SecretUseCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "session" | "deny" | null>(null);
@@ -593,6 +732,7 @@ function SecretUseCard({ c }: { c: Need }) {
 /** An agent's app made by hand, or its new TOKEN (kumo, 2026-12-02): allowed, the TOKEN is stored
  *  as the credential it names, never shown to the agent. */
 function AppTokenCard({ c }: { c: Need }) {
+  const api = useApi();
   const { who, facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -641,7 +781,7 @@ function AppTokenCard({ c }: { c: Need }) {
   );
 }
 
-const systems: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux" };
+const systems: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux", android: "Android" };
 
 /** Whether command lines would run at a machine that asks to join, as it says (docs/exec.md "握手"):
  *  none, or a person's on the page and agents' (ir sh). */
@@ -660,6 +800,7 @@ export const machineLine = (c: Need) =>
  *  TOKEN goes to it, never to this page. The name is the one it asked by (a name taken there is
  *  refused before any card, kumo 2026-12-06). */
 function PairCard({ c }: { c: Need }) {
+  const api = useApi();
   const computer = !!c.pair?.os;
   const { facts } = useAsked(c);
   const [open, setOpen] = useState(false);
@@ -722,7 +863,7 @@ function PairCard({ c }: { c: Need }) {
             {!link && m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
             {uses && (
               <div className="-mx-2.5 mt-2 pt-2 shadow-[inset_0_1px_0_var(--edge)]">
-                <MemberGrant who={{ id: m?.login?.id || c.returnWho || c.asker, name: m?.login?.name || c.returnWho || c.asker }} on={member} onChange={setMember} />
+                <MemberGrant name={m?.login?.name || c.returnWho || c.asker} on={member} onChange={setMember} />
               </div>
             )}
           </>
@@ -747,6 +888,7 @@ function PairCard({ c }: { c: Need }) {
 
 /** A login of an app spoke the first time (login_join): allow or deny. */
 function AppNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const { facts } = useAsked(c);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
@@ -797,13 +939,14 @@ function AppNeedCard({ c }: { c: Need }) {
  *  card as the session's own panel does, when its keys fit a row (two, short); one of more choices
  *  (several questions, many or long options) opens the session. */
 function AskNeedCard({ c }: { c: Need }) {
+  const api = useApi();
   const list = useList();
   const who = useWhoName(c.origin);
   const card = c.card;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const from = list?.find((s) => s.id === c.session);
+  const from = rowIn(list, c.session);
   const fits = !!card && card.options.length <= 2 && card.options.every((o) => [...o.text].length <= 8);
   const simple = !!card && fits && (card.kind !== "question" || (card.summary.length <= 1 && !card.multi?.length));
   const answer = async (option: string) => {

@@ -81,16 +81,16 @@ func TestAdminPeersCanEditEachOther(t *testing.T) {
 	}
 	pAdmin := peer.ID + "/padmin"
 	pUser := peer.ID + "/puser"
-	if code := l.asLogin(l.s.webToken, master, "PUT", grantPath("link:lk1", pAdmin), api.MachineGrant{Admin: true}, nil); code != 200 {
+	if code := l.asLogin(l.s.webToken, master, "PUT", grantPath("link:lk1", pAdmin), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil); code != 200 {
 		t.Fatalf("master grant link admin: %d", code)
 	}
-	if code := l.asLogin(l.s.webToken, a1, "PUT", grantPath("link:lk1", pUser), api.MachineGrant{Admin: true}, nil); code != 200 {
+	if code := l.asLogin(l.s.webToken, a1, "PUT", grantPath("link:lk1", pUser), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil); code != 200 {
 		t.Fatalf("a1 grant link admin: %d, want 200", code)
 	}
-	if code := l.asLogin(l.s.webToken, a1, "PUT", grantPath("link:lk1", pAdmin), api.MachineGrant{All: true}, nil); code != 200 {
+	if code := l.asLogin(l.s.webToken, a1, "PUT", grantPath("link:lk1", pAdmin), api.MachineGrant{All: true, Harness: []string{"*"}}, nil); code != 200 {
 		t.Fatalf("a1 demote link admin: %d, want 200", code)
 	}
-	if code := l.asLogin(l.s.webToken, a1, "PUT", grantPath("link:lk1", pUser), api.MachineGrant{All: true}, nil); code != 200 {
+	if code := l.asLogin(l.s.webToken, a1, "PUT", grantPath("link:lk1", pUser), api.MachineGrant{All: true, Harness: []string{"*"}}, nil); code != 200 {
 		t.Fatalf("a1 grant link user: %d, want 200", code)
 	}
 

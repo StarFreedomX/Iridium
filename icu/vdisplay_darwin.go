@@ -287,11 +287,10 @@ func RunVirtualDisplayDaemon(ctx context.Context, width, height int, hiDPI, pip 
 	return nil
 }
 
-// ensureAccessoryApp transforms helper subprocesses (_vdisplay, _pointer) into UIElement
-// processes via HIServices BEFORE instantiating NSApplication.sharedApplication so bundled
-// invocations out of Iridium.app never check into LaunchServices as foreground apps or show a Dock icon.
+// ensureAccessoryApp is NSApplication for the helper subprocesses (_vdisplay, _pointer), each made
+// a UIElement process before NSApplication registers it: no icon in the Dock.
 func ensureAccessoryApp() objc.ID {
-	if api, err := loadVDispAPI(); err == nil && api != nil && api.transformProcessType != nil {
+	if api, err := loadVDispAPI(); err == nil && api.transformProcessType != nil {
 		psn := processSerialNumber{High: 0, Low: kCurrentProcess}
 		_ = api.transformProcessType(&psn, kProcessTransformToUIElementApplication)
 	}
@@ -519,7 +518,7 @@ func (b *darwinBackend) StartVirtualDisplay(sessionDir string, width, height int
 	if existing, err := b.VirtualDisplayStatus(sessionDir); err == nil && existing.Active {
 		return existing, nil
 	}
-	exe, err := os.Executable()
+	exe, err := helperExe()
 	if err != nil {
 		return VirtualDisplayInfo{}, err
 	}

@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -305,6 +307,22 @@ func waitUsage(t *testing.T, st *store.Store, id string) {
 	}
 }
 
+// quietAddr is a free loopback address below every system's range for outgoing connections
+// (Linux's begins at 32768), so that no other test's connection takes it.
+func quietAddr(t *testing.T) string {
+	t.Helper()
+	for range 100 {
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000)))
+		if err != nil {
+			continue
+		}
+		defer l.Close()
+		return l.Addr().String()
+	}
+	t.Fatal("no free port")
+	return ""
+}
+
 // Setting public.origin puts the passkey gate in front of external traffic: direct loopback
 // remains 本机 (manageable without a CLI one-time link), proxied loopback is refused (421), the
 // public host requires a passkey login (401), the setup link is written, and the config file keeps
@@ -321,7 +339,13 @@ func TestPublicOrigin(t *testing.T) {
 	l.want(400, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "ftp://ir.example.com"}, nil)
 	// Who logs in follows from listen and the address (kumo #603): 0.0.0.0 alone gates, 127.0.0.1
 	// again is this machine alone; an http:// IP:port address gates as well.
-	// The port it listens on kept as listen switches (the test's own, not :0).
+	// The port it listens on kept as listen switches (the test's own, not :0). Each switch lets go
+	// of it for a moment: one no connection going out is given.
+	addr := quietAddr(t)
+	if err := l.s.front.Load().RebindTCP(addr); err != nil {
+		t.Fatal(err)
+	}
+	l.base = "http://" + addr
 	if err := l.s.SaveConfig(func(c *config.Config) { c.Listen = strings.TrimPrefix(l.base, "http://") }); err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +562,7 @@ func (l *live) grantAdmin(b *browser) {
 	}
 }
 
-// This Iridium's public address (kumo #60, #73): the host's Master and Admin[Bash] look at it and
+// This Iridium's public address (kumo #60, #73): the host's Master and Member look at it and
 // change it from anywhere, the public address too, but turn it off only from this machine or its
 // own network (the page greys the button: Me.viaPublic); a terminal of this Iridium's own page
 // looks and changes nothing, an Iridium's other than this one's no matter.
@@ -558,7 +582,7 @@ func TestPublicChangedFrom(t *testing.T) {
 		t.Fatalf("by the public address, not said: %+v", me)
 	}
 	if code := kumo.do("GET", "/v1/internal/public", nil, nil); code != 200 {
-		t.Fatalf("looked at by an Admin[Bash]: %d", code)
+		t.Fatalf("looked at by a Member: %d", code)
 	}
 	if code := boss.do("GET", "/v1/internal/public", nil, nil); code != 200 {
 		t.Fatalf("looked at by an Admin: %d", code)

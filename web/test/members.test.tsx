@@ -10,7 +10,7 @@ import type { Login, Me } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { accessQ } from "../src/machineroster";
 import { LocalMembers } from "../src/members";
-import { useApps } from "../src/data";
+import { keepQuery, useApps } from "../src/data";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -121,6 +121,30 @@ test("a login that joins shows the rights its invite gave, and none is written b
   expect([...card().querySelectorAll('[role="group"] button[aria-checked="true"]')].map((b) => b.textContent)).toEqual(["Codex", "side"]);
   await act(async () => manage()!.click());
   expect(set).toHaveBeenCalledWith("host", "home/oc", { admin: true, all: false, guilds: [2], harness: ["codex"], shareLink: true });
+  act(() => root.unmount());
+});
+
+test("this device's copy of a roster is drawn at once, and written only once asked afresh", async () => {
+  const set = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/oc", admin: false, bash: true });
+  let read!: (v: unknown) => void;
+  vi.spyOn(api, "access").mockImplementation(() => new Promise((r) => (read = r as never)));
+  queryClient.removeQueries({ queryKey: accessQ("host").queryKey });
+  keepQuery("access:host", { master: "home/k1", users: [{ who: "home/oc", admin: false, bash: true, guilds: [1], harness: ["claude"] }] });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<QueryClientProvider client={queryClient}><Tooltip.Provider><LocalMembers logins={[OC]} /></Tooltip.Provider></QueryClientProvider>));
+  const card = host.querySelector<HTMLElement>('[data-member="home/oc"]')!;
+  expect(card.textContent).toContain(t("members.groupCount", { n: 1 }));
+  await act(async () => card.querySelector<HTMLElement>('[role="button"]')!.click());
+  const on = () => [...card.querySelectorAll('[role="group"] button[aria-checked="true"]')].map((b) => b.textContent);
+  const side = () => [...card.querySelectorAll<HTMLButtonElement>('[role="group"] button')].find((b) => b.textContent === "side")!;
+  expect(on()).toEqual(["Claude", "proj"]);
+  await act(async () => side().click());
+  expect(set).not.toHaveBeenCalled();
+  await act(async () => read({ master: "home/k1", users: [{ who: "home/oc", admin: false, bash: true, guilds: [1], harness: ["codex"] }] }));
+  await act(async () => side().click());
+  expect(set).toHaveBeenCalledWith("host", "home/oc", expect.objectContaining({ guilds: [1, 2], harness: ["codex"] }));
   act(() => root.unmount());
 });
 

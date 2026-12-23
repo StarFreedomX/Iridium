@@ -189,6 +189,8 @@ func (r *Relay) handle(n session.Notice) {
 		r.written(n.Session, origin)
 	case session.NoticeThinking:
 		r.thinking(n.Session, r.turnOf(n.Session, n.Turn, origin), n.Text, origin)
+	case noticeSaid:
+		r.stillAt(n.Session, origin)
 	case noticeThought:
 		r.thought(n.Session, origin)
 	case session.NoticeMessage:
@@ -254,7 +256,7 @@ func (r *Relay) handle(n session.Notice) {
 	case session.NoticeQuota:
 		r.home(n.Session).quota(n)
 	case session.NoticeAskDone:
-		r.out.AskOver(n.Session, n.RequestID, r.askChannels(n.Session))
+		r.out.AskOver(n.Session, n.RequestID)
 	case session.NoticeError:
 		// Told where its asks are (kumo, 2026-11-15): each channel it is in, so those who called
 		// it see why it stopped.

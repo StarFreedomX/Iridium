@@ -90,7 +90,7 @@ export const withDevice = (src: Source, device?: Device): Source => (device && s
 export function senderName(s: Pick<Session, "id" | "name" | "title" | "cwd" | "workspace">, workspaces: { id: number; name: string }[] = [], here?: number): string {
   const name = titleOf(s);
   if (here === undefined || (s.workspace ?? 0) === (here ?? 0)) return name;
-  const where = (s.workspace && workspaces.find((w) => w.id === s.workspace)?.name) || s.cwd.split("/").filter(Boolean).pop();
+  const where = (s.workspace && workspaces.find((w) => w.id === s.workspace)?.name) || s.cwd.split(/[/\\]/).filter(Boolean).pop();
   return where ? `${name} · ${where}` : name;
 }
 

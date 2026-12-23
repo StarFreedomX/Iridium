@@ -1,7 +1,8 @@
 // Package hub carries small states to the pages' event streams (plan "实时数据（携带）"). A page
 // opens one stream and names the states it wants; it gets each whole at once, then whole again
-// whenever it changes, never a patch, at most once per Coalesce per state. A slow reader skips
-// the states in between: it is sent only the latest. Drafts, the text an agent is writing, are the
+// whenever it changes, at most once per Coalesce per state; the session list, which a stream may
+// ask for by its rows (Sub.Rows), whole once and then only the rows that changed. A slow reader
+// skips the states in between: it is sent only the latest. Drafts, the text an agent is writing, are the
 // one thing sent as deltas, batched per DraftEvery; they are never dropped, only joined. A draft's
 // seal (done) follows its last piece. When a state is due the drafts pending go first, ahead of it:
 // a state that carries a block never overtakes the text drafted before it.
@@ -137,6 +138,10 @@ type Sub struct {
 	// Filter, if set before Serve, gives what this stream may see of a state's JSON (a terminal
 	// that sees only some sessions gets only those in "list").
 	Filter func(key string, value []byte) []byte
+	// Rows, if set before Run, says which states, lists of rows with an "id", go by their rows: whole
+	// the first time, then what changed since the last this stream was sent (api.RowsChange).
+	Rows func(key string) bool
+	rows map[string]rowsSent
 	// Drafts, if set before Serve, says whether this stream gets draft d (each piece of it, its
 	// seal too).
 	Drafts func(d api.DraftEvent) bool
@@ -145,7 +150,7 @@ type Sub struct {
 // Subscribe opens a stream for keys. Every key is due at once: the whole state on connect, and
 // on every reconnect, which is a new stream.
 func (h *Hub) Subscribe(keys []string) *Sub {
-	s := &Sub{MinInterval: Coalesce, h: h, wake: make(chan struct{}, 1), sent: map[string]time.Time{}}
+	s := &Sub{MinInterval: Coalesce, h: h, wake: make(chan struct{}, 1), sent: map[string]time.Time{}, rows: map[string]rowsSent{}}
 	if len(keys) > 0 {
 		s.SetKeys(keys)
 	}
@@ -172,6 +177,7 @@ func (s *Sub) SetKeys(keys []string) {
 	for k := range s.sent {
 		if !wants[k] {
 			delete(s.sent, k)
+			delete(s.rows, k)
 		}
 	}
 	s.drafts = slices.DeleteFunc(s.drafts, func(d api.DraftEvent) bool { return !wants["session:"+d.Session] })
@@ -274,8 +280,10 @@ func (s *Sub) Run(ctx context.Context, emit func(event string, data []byte) erro
 			if s.Filter != nil {
 				v = s.Filter(k, v)
 			}
-			if err := emit("state", []byte(fmt.Sprintf("{\"key\":%q,\"value\":%s}", k, v))); err != nil {
-				return err
+			if b := s.stateFor(k, v); b != nil {
+				if err := emit("state", b); err != nil {
+					return err
+				}
 			}
 			s.sent[k] = now
 		}

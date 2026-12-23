@@ -82,6 +82,19 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/avatar", s.nonGuestOr(s.readsChoices, s.agentModelFace))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
+	s.packRoutes(mux)
+}
+
+// plainWakeFrom are the senders whose every message wakes an agent (on: its wake-ups), as its
+// plain message one names them: of no words in particular, with no text of its own (the page's
+// scripts.ts fromOf).
+func plainWakeFrom(on []api.Trigger) []string {
+	for _, tr := range on {
+		if tr.Message != nil && len(tr.Message.Words) == 0 && tr.Text == "" && len(tr.Message.From) > 0 {
+			return slices.Clone(tr.Message.From)
+		}
+	}
+	return nil
 }
 
 // channelOf is what the list of sessions marks id with: a channel's agents, and the channels a
@@ -92,7 +105,7 @@ func (s *Server) channelOf(id string) (agents []api.ChannelAgent, in []string) {
 		ms, _ := s.ch.Named(id)
 		for _, m := range ms {
 			if m.Agent() {
-				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown()}
+				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown(), WakeFrom: plainWakeFrom(m.On())}
 				// One another Iridium runs (no row in the list): its lamp and face as it last said.
 				if st, _ := s.far.FarLast(m.Session); st != nil {
 					a.ShowSession(st.Session, id)
@@ -382,7 +395,7 @@ func (s *Server) amongPeople(ch, app string, link, bot, shared bool) func(login 
 // shared-group wildcards; cross-Link Bots ("bot:") appear in Bots, not Logins.
 func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []api.ChannelBot, error) {
 	apps, logins, bots := []api.ChannelApp{}, []api.ChannelLogin{}, []api.ChannelBot{}
-	all, err := s.allApps()
+	all, err := s.appList(false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -764,6 +777,7 @@ func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Sessi
 		}
 	}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
+	row.Voices = s.voicesOf(c)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
 	if m, ok := s.ch.Latest(c.ID); ok {
@@ -772,11 +786,26 @@ func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Sessi
 	return row
 }
 
+// voicesOf are the people who made channel c or have spoken in it (api.Session.Voices).
+func (s *Server) voicesOf(c store.Channel) []string {
+	said, err := s.st.Voices(c.ID)
+	if err != nil {
+		s.logf("server: voices of %s: %v", c.ID, err)
+	}
+	var out []string
+	for _, who := range append([]string{c.Creator}, said...) {
+		if ident.IsPerson(who) && !slices.Contains(out, who) {
+			out = append(out, who)
+		}
+	}
+	return out
+}
+
 // lastSaid is message m as a row of the list shows it under its name: who said it, what.
 func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api.LastSaid {
 	// Render forwards before clipping the preview, while their closing tags are still present.
-	// Files are shown by kind ([图片], [文件]), never by path.
-	text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
+	// Files are shown by kind ([图片], [文件]), never by path; links by their words.
+	text := transcript.Line(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
 	for _, f := range m.D.Files {
 		word := "[文件]"
 		if f.Kind == api.FileKindImage {
@@ -1868,16 +1897,6 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	// told of its own change again.
 	// A person or an app that renames it must have the right to use that session, not merely be
 	// one of this channel's people.
-	if p.Nick != nil {
-		if s.remoteChannel(ch) {
-			s.error(w, r, errRemoteManaged)
-			return
-		}
-		if id, ok := s.sessionOf(member); ok && s.remoteChannel(id) {
-			s.error(w, r, errRemoteManaged)
-			return
-		}
-	}
 	if p.Nick != nil && c.session != "" {
 		defer s.toldNow(c.session, member, "nick")
 	} else if p.Nick != nil {
@@ -2084,10 +2103,6 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.inChannel(c, ch); err != nil {
 		s.error(w, r, err)
-		return
-	}
-	if s.remoteChannel(ch) {
-		s.error(w, r, errRemoteManaged)
 		return
 	}
 	// An image, or none: not the emoji or the colour it may have had. An agent's, its model's too.
@@ -2541,14 +2556,14 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 	}
 	origin := s.originFor(c, c.session)
 	var endBotCall func()
-	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, req.Quote); hasBotHolder {
+	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, cmp.Or(req.Quote, req.Choice)); hasBotHolder {
 		// Track the triggering holder for Settings › Bot's RunPill while keeping the turn's
 		// origin as the Bot itself so a Bot never escalates into its creator's admin/bash rights.
 		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
 		defer endBotCall()
 	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
-		ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
+		ID: req.ID, Quote: req.Quote, Choice: req.Choice, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
 		Origin: origin, Device: s.deviceOfCaller(c), May: func(t string) error {
 			err := s.wakeCheck(c, ch, t)
 			if err == nil && endBotCall != nil {

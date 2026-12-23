@@ -1,61 +1,89 @@
 // 切换服务器 (kumo, 2026-12-22): at the top of the settings, whose they are: this Iridium's, or a
-// linked one's, looked at in a frame (at.ts) as this login's row on that Iridium's Link lets it.
+// linked one's (server.tsx), as this login's row on that Iridium's Link lets it, or a computer of
+// one's own with no Link (kumo, 2026-12-23: every machine is here, Link or no Link).
 import { Menu } from "@base-ui/react/menu";
-import { Check, ChevronsUpDown } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { WinKeys } from "./appkey";
-import { AT, FAR, type FrameWord } from "./at";
-import { api } from "./api/client";
+import { Check, ChevronsUpDown, LoaderCircle } from "lucide-react";
+import { use, useRef, useState } from "react";
+import { ComputerCtx, useServer } from "./at";
+import { queryClient } from "./api/client";
 import { useQuery } from "./api/query";
-import type { Apps } from "./api/types.gen";
-import { useApps, useSettings } from "./data";
+import type { App, Apps, Me } from "./api/types.gen";
+import { appsQ, isComputer, meQ, settingsQ } from "./data";
 import { t } from "./i18n";
-import { useApp } from "./irapp";
 import { orderByLink } from "./linkorder";
+import { accessQ } from "./machineroster";
+import { ComputerFace } from "./machines";
 import { NODE_TYPE } from "./node";
-import { SETTINGS_TABS, type SettingsTab } from "./route";
+import { ahead } from "./prefetch";
+import { isMember, serverAhead, serversAhead } from "./server";
 import { cn, MENU_ITEM, MenuPortal, PeerFace, ServerFace } from "./ui";
 
-/** A server the settings may be of. id: "" this Iridium. member: this login is a Member there. */
-export type Server = { id: string; name: string; avatar?: string; online: boolean; member: boolean; current: boolean };
+/** A server the settings may be of. id: "" this Iridium; a computer with no Link, "c:<its app>".
+ *  member: this login is a Member there. inOnly: linked from its side alone, not to be asked. computer: the one of this login's own at that machine. */
+export type Server = { id: string; name: string; avatar?: string; online: boolean; member: boolean; inOnly?: boolean; current: boolean; computer?: App };
 
-const listed = (d?: Apps | null, order?: string[]): Server[] => [
-  { id: "", name: d?.ownName || t("settings.local"), online: true, member: true, current: !AT },
-  ...orderByLink((d?.apps ?? []).filter((a) => a.type === NODE_TYPE), order, (a) => a.id).map((a) => ({
-    id: a.id,
-    name: a.name,
-    ...(a.avatar ? { avatar: a.avatar } : {}),
-    online: !!a.online,
-    member: !!(a.linkGrant?.admin && a.linkGrant.bash),
-    current: a.id === AT,
-  })),
-];
+/** The computer an entry's ID names ("" a server's). */
+export const computerOf = (id: string) => (id.startsWith("c:") ? id.slice(2) : "");
 
-/** This Iridium's own list of them, for the frame's page, whose own apps are the other's. */
-export const serversQ = {
-  queryKey: ["servers"],
-  queryFn: async () => {
-    const [apps, settings] = await Promise.all([api.appsHere(), api.settingsHere().catch(() => null)]);
-    return { apps, order: settings?.linkOrder };
-  },
-  staleTime: 10_000,
-};
-
-export function useServers(): Server[] {
-  const own = useApps().data;
-  const order = useSettings().data?.linkOrder;
-  const here = useQuery({ ...serversQ, enabled: FAR }).data;
-  return FAR ? listed(here?.apps, here?.order) : listed(own, order);
+/** at: the entry shown. A machine linked and connected as a computer too is one entry: the
+ *  Iridium's while its settings may be read, else the computer's. */
+function listed(at: string, d?: Apps | null, me?: Me | null, order?: string[]): Server[] {
+  const own = (d?.apps ?? []).filter((a) => isComputer(a) && !a.host && !!me?.login && a.owner?.id === me.login);
+  const nodes = orderByLink((d?.apps ?? []).filter((a) => a.type === NODE_TYPE), order, (a) => a.id).map((a) => ({ a, computer: own.find((c) => c.node === a.id), open: !!a.online && isMember(a) && !a.inOnly }));
+  const joined = new Set(nodes.flatMap((n) => (n.computer && (n.open || n.a.id === at) ? [n.computer.id] : [])));
+  return [
+    { id: "", name: d?.ownName || t("settings.local"), online: true, member: true, current: !at },
+    ...nodes
+      .filter((n) => !n.computer || joined.has(n.computer.id))
+      .map(({ a, computer }) => ({
+        id: a.id,
+        name: a.name,
+        ...(a.avatar ? { avatar: a.avatar } : {}),
+        online: !!a.online,
+        member: isMember(a),
+        ...(a.inOnly ? { inOnly: true } : {}),
+        current: a.id === at,
+        ...(computer ? { computer } : {}),
+      })),
+    ...own.filter((c) => !joined.has(c.id)).map((c) => ({ id: `c:${c.id}`, name: c.name, online: true, member: true, current: `c:${c.id}` === at, computer: c })),
+  ];
 }
 
-const face = (s: Server, size: number) => (s.id ? <PeerFace src={s.avatar} id={s.id} name={s.name} size={size} /> : <ServerFace here size={size} />);
+/** Why its settings are not to be shown; "" they are. */
+export const serverOff = (s: Server) => (!s.online ? t("server.offline") : s.inOnly ? t("server.inOnly") : !s.member ? t("server.noMember") : "");
+
+/** Always this Iridium's own list, in a linked one's settings (server.tsx) too. */
+export function useServers(): Server[] {
+  const server = useServer();
+  const computer = use(ComputerCtx);
+  const apps = useQuery(appsQ, queryClient).data;
+  const me = useQuery(meQ, queryClient).data;
+  const order = useQuery(settingsQ, queryClient).data?.linkOrder;
+  return listed(computer ? `c:${computer}` : server, apps, me, order);
+}
+
+/** Entry id is a computer's that is no longer this login's own, or no longer connected here at all. */
+export function useGone(id: string): boolean {
+  const computer = computerOf(id);
+  const apps = useQuery({ ...appsQ, enabled: !!computer }, queryClient).data;
+  const me = useQuery({ ...meQ, enabled: !!computer }, queryClient).data;
+  return !!computer && !!apps && !!me && !apps.apps.some((a) => a.id === computer && a.owner?.id === me.login);
+}
+
+const face = (s: Server, size: number) => (computerOf(s.id) && s.computer ? <ComputerFace a={s.computer} size={size} /> : s.id ? <PeerFace src={s.avatar} id={s.id} name={s.name} size={size} /> : <ServerFace here size={size} />);
 
 /** The settings' first row (kumo, 2026-12-22: the server switched to and its own page are one row):
  *  the server they are of, its name opening its page (page), the arrows at its right the servers.
  *  With no page (one not let see it), the whole row is the servers' key. No Link: no arrows. */
-export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?: SettingsTab) => void; page?: { selected: boolean; open: () => void; update?: boolean; extra?: Record<string, unknown> } }) {
+export function ServerPick({ onServer, page }: { onServer?: (node: string) => void | Promise<void>; page?: { selected: boolean; open: () => void; update?: boolean; extra?: Record<string, unknown> } }) {
   const servers = useServers();
   const row = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const pick = (id: string) => {
+    setBusy(true);
+    void Promise.resolve(onServer?.(id)).finally(() => setBusy(false));
+  };
   const now = servers.find((s) => s.current);
   const more = !!onServer && servers.length > 1;
   if (!now || (!page && !more)) return null;
@@ -67,9 +95,9 @@ export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?:
     </>
   );
   const whole = "flex h-9.5 w-full min-w-0 cursor-default items-center gap-2 rounded-md px-2 text-left transition-colors select-none pointer-coarse:h-11";
-  const arrows = <ChevronsUpDown size={14} className="shrink-0 text-ink-3" aria-hidden />;
+  const arrows = busy ? <LoaderCircle size={14} className="shrink-0 animate-spin text-ink-3" aria-hidden /> : <ChevronsUpDown size={14} className="shrink-0 text-ink-3" aria-hidden />;
   return (
-    <Menu.Root>
+    <Menu.Root open={open} onOpenChange={setOpen}>
       <div ref={row} className="relative mb-0.5">
         {page && (
           <button
@@ -89,6 +117,7 @@ export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?:
           <Menu.Trigger
             aria-label={t("server.pick")}
             data-server-pick=""
+            {...ahead(() => serversAhead(queryClient.getQueryData<Apps>(appsQ.queryKey)))}
             className={
               page
                 ? "g-press absolute top-1/2 right-1 grid size-7.5 -translate-y-1/2 place-items-center rounded-md hover:bg-fill data-popup-open:bg-fill pointer-coarse:size-9"
@@ -104,9 +133,9 @@ export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?:
         <Menu.Positioner anchor={row} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
           <Menu.Popup className="g-unfold glass thick float no-bar max-h-(--available-height) w-[max(14rem,var(--anchor-width))] overflow-y-auto rounded-lg p-1.5 text-ink outline-none">
             {servers.map((s) => {
-              const off = !s.online ? t("server.offline") : !s.member ? t("server.noMember") : "";
+              const off = serverOff(s);
               return (
-                <Menu.Item key={s.id} disabled={!!off} aria-current={s.current || undefined} onClick={() => !s.current && onServer?.(s.id)} className={cn(MENU_ITEM, "h-10 gap-2")}>
+                <Menu.Item key={s.id} disabled={!!off} aria-current={s.current || undefined} onClick={() => !s.current && pick(s.id)} {...ahead(() => (s.computer && void queryClient.prefetchQuery(accessQ(s.computer.id)), !off && !computerOf(s.id) && void serverAhead(s.id, true)))} className={cn(MENU_ITEM, "h-10 gap-2")}>
                   <span className={cn("inline-flex shrink-0", off && "opacity-50 grayscale")}>{face(s, 22)}</span>
                   <span className={cn("min-w-0 flex-1 truncate", off && "text-ink-3")}>{s.name}</span>
                   {off ? <span className="shrink-0 text-xs text-ink-3">{off}</span> : s.current && <Check size={14} className="shrink-0" aria-hidden />}
@@ -117,51 +146,5 @@ export function ServerPick({ onServer, page }: { onServer?: (node: string, tab?:
         </Menu.Positioner>
       </MenuPortal>
     </Menu.Root>
-  );
-}
-
-/** How long a server's page may take before it is shown as it is (it says why it is not whole). */
-const LATE = 6_000;
-
-/** A linked Iridium's settings over this one's, shown once drawn, the one before it kept till then. */
-export function ServerFrame({ node, tab, onServer, onClose }: { node: string; tab?: string; onServer: (node: string, tab?: SettingsTab) => void; onClose?: () => void }) {
-  const app = useApp();
-  const [shown, setShown] = useState("");
-  const [was, setWas] = useState("");
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [asked, setAsked] = useState(node);
-  if (asked !== node) {
-    setWas(shown);
-    setAsked(node);
-  }
-  useEffect(() => {
-    const show = () => (setShown(node), setWas(""), frame.current?.focus());
-    const late = setTimeout(show, LATE);
-    const on = (e: MessageEvent) => {
-      if (e.origin !== location.origin || e.source !== frame.current?.contentWindow) return;
-      const w = e.data as FrameWord;
-      if (w?.ir !== "server") return;
-      if (w.ready) (clearTimeout(late), show());
-      if (w.close) onClose?.();
-      if (w.pick) onServer(w.pick.node, SETTINGS_TABS.find((x) => x === w.pick!.tab));
-    };
-    addEventListener("message", on);
-    return () => (clearTimeout(late), removeEventListener("message", on));
-  }, [node, onServer, onClose]);
-  const src = (n: string) => `/server.html?node=${n}#/settings${tab ? `/${tab}` : ""}`;
-  return (
-    <div data-server-frame={node} className={cn("absolute inset-0 z-20 flex flex-col transition-opacity duration-(--dur-2) motion-reduce:transition-none", shown ? "bg-paper opacity-100" : "pointer-events-none opacity-0")}>
-      {/* The desktop app's window keys and its strip to drag by: the frame's page has none. */}
-      {app?.os && (
-        <div data-app-drag="" className="flex h-9 shrink-0 justify-end">
-          <WinKeys />
-        </div>
-      )}
-      <div className="relative min-h-0 flex-1">
-        {[...new Set([was, node])].filter(Boolean).map((n) => (
-          <iframe key={n} ref={n === node ? frame : undefined} title={t("nav.me")} src={src(n)} className={cn("absolute inset-0 size-full border-0", n === node && shown !== node && "opacity-0")} />
-        ))}
-      </div>
-    </div>
   );
 }

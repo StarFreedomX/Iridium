@@ -36,9 +36,11 @@ type Post struct {
 	Text, Given string
 	Images      []agent.Image
 	Files       []api.FileRef
-	// ID: the input id it is sent as ("": one is made); Quote: the message it answers.
-	ID    string
-	Quote int64
+	// ID: the input id it is sent as ("": one is made); Quote: the message it answers;
+	// Choice: the message whose quick-action <button> was clicked.
+	ID     string
+	Quote  int64
+	Choice int64
 	// From: who it is from as the agents get it (session.From); User: its author as told;
 	// Member: the member that says it (a person's, an app's login's).
 	From   string
@@ -138,13 +140,20 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	}
 	// Answering a message (<quote>): kept with it, and given to whom it wakes; it calls no one
 	// (docs/channels.md "叫起谁": only the @ in the words do).
-	var quote int64
+	var quote, choice int64
 	if p.Quote > 0 {
 		q, ok := r.log.Get(ch, p.Quote)
 		if !ok {
 			return api.SendReply{}, fmt.Errorf("%w: quote: no message %d in the channel", session.ErrBadRequest, p.Quote)
 		}
 		quote = q.Seq
+	}
+	if p.Choice > 0 {
+		q, ok := r.log.Get(ch, p.Choice)
+		if !ok {
+			return api.SendReply{}, fmt.Errorf("%w: choice: no message %d in the channel", session.ErrBadRequest, p.Choice)
+		}
+		choice = q.Seq
 	}
 	if (status.Has || len(status.Buttons) > 0) && strings.TrimSpace(text) == "" &&
 		len(p.Files) == 0 && len(p.Images) == 0 && waitNote == nil && len(buttons) == 0 {
@@ -194,7 +203,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		id = session.NewInputID()
 	}
 	// An agent's words are an agent's (kind "said"), marked as sent.
-	of := channel.Data{Quote: quote, Sent: sender != "", Wait: waitNote, Buttons: buttons}
+	of := channel.Data{Quote: quote, Choice: choice, Sent: sender != "", Wait: waitNote, Buttons: buttons}
 	// Its files, as the page draws them (the words given to the agents name them already).
 	of.Files = p.Files
 	if sender != "" {
@@ -659,7 +668,7 @@ func (r *Relay) passOnWith(m channel.Message, sender string, overrideOrigin *gat
 	r.notePassedOn(sender, m.Channel)
 	from := session.From(api.SystemID, "@"+by[sender].Shown())
 	// A resumed handoff runs under the caller who chose Continue; an automatic handoff continues
-	// under the sender turn's recorded origin, never escalating to HostIdentity when unknown.
+	// under the sender turn's origin (the host falls back where none is recorded: SaidOrigin).
 	var o gate.Identity
 	if overrideOrigin != nil {
 		o = *overrideOrigin
@@ -814,11 +823,29 @@ func givenWith(given string, seq int64, old, text string) string {
 		return given
 	}
 	msg := given[at : at+end]
+	if cAt := strings.Index(msg, `<choice of="`); cAt >= 0 {
+		if cEnd := strings.Index(msg[cAt:], "/>"); cEnd >= 0 {
+			rest := msg[cAt+len(`<choice of="`) : cAt+cEnd]
+			if qEnd := strings.IndexByte(rest, '"'); qEnd > 0 {
+				msg = msg[:cAt] + `<quote id="` + rest[:qEnd] + `"/>` + msg[cAt+cEnd+2:]
+			}
+		}
+	}
 	oldW, newW := assemble.Escape(old), assemble.Escape(text)
 	if i := strings.LastIndex(msg, oldW); oldW != "" && i >= 0 {
 		msg = msg[:i] + newW + msg[i+len(oldW):]
-	} else if j := strings.Index(msg, "/>"); j >= 0 {
-		msg = msg[:j+2] + newW
+	} else {
+		after := 0
+		for _, tag := range []string{`<author `, `<quote `} {
+			if k := strings.Index(msg[after:], tag); k >= 0 {
+				if endTag := strings.Index(msg[after+k:], "/>"); endTag >= 0 {
+					after += k + endTag + 2
+				}
+			}
+		}
+		if after > 0 {
+			msg = msg[:after] + newW
+		}
 	}
 	return given[:at] + msg + given[at+end:]
 }

@@ -4,12 +4,14 @@
 // card, its NodeChip after the name. The node's face, none given its name's first letter on a disc of its
 // colour (PeerFace; kumo, 2026-12-08: not Iridium's mark); not connected, greyed. One badge (NodeBadge); a message's head has none, its node a NodeChip after the name (kumo, 2026-12-22). One lookup (useNode: a row's node, node.ts nodeOf;
 // an ID's, who.ts).
-import type { ReactNode } from "react";
-import type { NodeRows } from "./api/types.gen";
+import { useServer } from "./at";
+import type { CSSProperties, ReactNode } from "react";
+import type { NodeRows, SessionState } from "./api/types.gen";
 import { useApps } from "./data";
+import { useNodeHue } from "./hues";
 import { t } from "./i18n";
 import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
-import { useCarried, useListRow, useSession } from "./store";
+import { useCarried, useCarriedPick, useRowField } from "./store";
 import { cn, PeerFace, Tip } from "./ui";
 import { localSession, pairOf, selfNode, who } from "./who";
 
@@ -19,13 +21,22 @@ import { localSession, pairOf, selfNode, who } from "./who";
 export function useNode(x: Placed): NodeInfo | undefined {
   const apps = useApps().data?.apps;
   const rows = useCarried<NodeRows>("noderows");
-  const agent = localSession(x);
-  const st = useSession(agent ?? null);
-  const row = useListRow(agent);
+  const at = useServer() || selfNode();
+  const agent = localSession(x, at);
+  // Its node alone, of its state and its row: they change with all it does.
+  const stNode = useCarriedPick<SessionState, string | undefined>(agent ? `session:${agent}` : null, (st) => st?.node);
+  const rowNode = useRowField(agent, (r) => r?.node);
   // A bound pair's login of the other node is the one here (who.ts): no node.
-  const own = pairOf(x) ? selfNode() : nodeOf(x);
-  const id = own ? (own === selfNode() ? undefined : own) : who(x).node || st?.node || row?.node;
-  return id && id !== selfNode() ? nodeIn(id, apps, rows) : undefined;
+  const own = pairOf(x) ? at : nodeOf(x);
+  const id = own ? (own === at ? undefined : own) : who(x, at).node || stNode || rowNode;
+  return id && id !== at ? nodeIn(id, apps, rows) : undefined;
+}
+
+/** The nodes linked here, each by its ID. */
+export function useNodeByID(): (id: string) => NodeInfo {
+  const apps = useApps().data?.apps;
+  const rows = useCarried<NodeRows>("noderows");
+  return (id) => nodeIn(id, apps, rows);
 }
 
 /** The node's face on a face's lower right, ringed in the colour under it; pointed at, its name.
@@ -69,18 +80,27 @@ export function useNodeName(of: Placed, name: string): string {
 }
 
 /** Inline pill container showing a remote node's circular PeerFace + server name (kumo, 2026-12-22):
- *  only drawn for non-local nodes; offline nodes automatically fade to greyscale; long names truncate
- *  with a hover Tip. */
+ *  only drawn for non-local nodes; soft-tinted from the avatar's outer-ring OKLab hue (seedHue when
+ *  no custom avatar, neutral grey for monochrome avatars); offline nodes fade to greyscale; long
+ *  names truncate with a hover Tip. */
 export function NodeChip({ node, compact, className }: { node?: NodeInfo; compact?: boolean; className?: string }) {
   if (!node) return null;
+  return <NodeChipView node={node} compact={compact} className={className} />;
+}
+
+function NodeChipView({ node, compact, className }: { node: NodeInfo; compact?: boolean; className?: string }) {
+  const hue = useNodeHue(node.id, node.face);
   const tip = node.online ? node.name : `${node.name} · ${nodeStateText(node)}`;
+  const style = hue !== null ? ({ "--node-tint": `oklch(0.62 0.14 ${Math.round(hue)})` } as CSSProperties) : undefined;
   return (
     <Tip label={tip}>
       <span
         data-node-chip={node.id}
         aria-label={node.name}
+        style={style}
         className={cn(
-          "g-tag inline-flex max-w-[114px] shrink-0 items-center rounded-full bg-fill/55 font-medium text-ink-2 select-none transition-[opacity,filter] duration-(--dur-2)",
+          "inline-flex max-w-[114px] shrink-0 items-center rounded-full font-medium select-none transition-[opacity,filter,background-color,color,box-shadow] duration-(--dur-2)",
+          hue !== null ? "g-node-chip" : "g-tag bg-fill/55 text-ink-2",
           compact ? "h-[17px] gap-1 pr-1.5 pl-[2px] text-[10.5px] leading-none" : "h-[19px] gap-1 pr-1.5 pl-[2.5px] text-[11px] leading-none",
           !node.online && "opacity-50 grayscale",
           className,

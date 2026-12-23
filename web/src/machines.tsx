@@ -4,6 +4,7 @@
 // a Mac, a monitor for Linux.
 import { Laptop, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useServer } from "./at";
 import type { App, AppOwner, Computer } from "./api/types.gen";
 import { t } from "./i18n";
 import { useApps, useMachines, wasOnline } from "./data";
@@ -114,10 +115,11 @@ export function MachineFace({ m, size, className }: { m: Machine; size: number; 
  *  it); none for one nobody owns. */
 export function useOwner(m?: Machine): { id: string; name: string; avatar?: string } | undefined {
   const logins = useApps().data?.logins;
+  const self = useServer() || selfNode();
   const o = m?.owner;
   if (!o) return undefined;
-  const l = logins?.find((x) => x.app === selfNode() && x.id === o.id);
-  const id = selfNode() ? `${selfNode()}/${o.id}` : o.id;
+  const l = logins?.find((x) => x.app === self && x.id === o.id);
+  const id = self ? `${self}/${o.id}` : o.id;
   return { id, name: l?.name ?? o.name, avatar: l?.avatar };
 }
 

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/pathsafe"
 )
 
 // File links (docs/api.md "文件链接"): ir attach <path> gives a file an id, and a reply puts it in
@@ -254,6 +256,117 @@ func (s *Service) Link(session, path string) (api.FileLink, error) {
 		}
 	}
 	return s.linkInfo(l)
+}
+
+// LinkEmbed is Link for a file embedded in session's own reply: if Guard denies path because it
+// sits inside the agent's own home, a regular non-dot file inside that session's EmbedDir subdir
+// (no symlinks anywhere beneath EmbedDir) is still snapshotted into linkDir.
+func (s *Service) LinkEmbed(session, path string) (api.FileLink, error) {
+	l, err := s.Link(session, path)
+	if err == nil || !errors.Is(err, pathsafe.ErrDenied) || s.o.EmbedDir == nil {
+		return l, err
+	}
+	if own, oerr := s.linkOwnEmbed(session, path); oerr == nil {
+		return own, nil
+	} else if !errors.Is(oerr, pathsafe.ErrDenied) {
+		return api.FileLink{}, oerr
+	}
+	return api.FileLink{}, err
+}
+
+func (s *Service) linkOwnEmbed(session, path string) (api.FileLink, error) {
+	root, ownID := s.o.EmbedDir(session)
+	if root == "" || ownID == "" || ownID == "." || ownID == ".." || strings.ContainsAny(ownID, `/\`) {
+		return api.FileLink{}, pathsafe.ErrDenied
+	}
+	clean := filepath.Clean(path)
+	realRoot, rerr := filepath.EvalSymlinks(root)
+	if rerr != nil {
+		return api.FileLink{}, pathsafe.ErrDenied
+	}
+	var rel string
+	for _, base := range []string{filepath.Join(root, ownID), filepath.Join(realRoot, ownID)} {
+		if r, err := filepath.Rel(base, clean); err == nil && r != "." && filepath.IsLocal(r) {
+			rel = r
+			break
+		}
+	}
+	if rel == "" {
+		return api.FileLink{}, pathsafe.ErrDenied
+	}
+	for _, part := range strings.Split(filepath.ToSlash(rel), "/") {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") {
+			return api.FileLink{}, pathsafe.ErrDenied
+		}
+	}
+	f, info, err := openOwnEmbed(realRoot, ownID, rel)
+	if err != nil {
+		return api.FileLink{}, err
+	}
+	defer f.Close()
+	canon := filepath.Join(realRoot, ownID, rel)
+	l, ok := s.sameLink(session, canon, info.Size(), info.ModTime().UnixNano())
+	if !ok {
+		if l, err = s.newLink(session, canon, filepath.Base(canon), info.Size(), info.ModTime().UnixNano(), f); err != nil {
+			return api.FileLink{}, err
+		}
+	}
+	return s.linkInfo(l)
+}
+
+func openOwnEmbed(root, ownID, rel string) (*os.File, os.FileInfo, error) {
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	defer r.Close()
+	if info, err := r.Lstat(ownID); err != nil || !info.IsDir() {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	own, err := r.OpenRoot(ownID)
+	if err != nil {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	defer own.Close()
+	for d := filepath.Dir(rel); d != "."; d = filepath.Dir(d) {
+		info, err := own.Lstat(d)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil, nil, err
+			}
+			return nil, nil, pathsafe.ErrDenied
+		}
+		if !info.IsDir() {
+			return nil, nil, pathsafe.ErrDenied
+		}
+	}
+	info, err := own.Lstat(rel)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil, err
+		}
+		return nil, nil, pathsafe.ErrDenied
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, pathsafe.ErrDenied
+	}
+	if info.Size() > linkCopyMax {
+		return nil, nil, fmt.Errorf("%w: %s is %d MB, at most %d MB", ErrTooLarge, filepath.Base(rel), info.Size()>>20, linkCopyMax>>20)
+	}
+	f, err := own.Open(rel)
+	if err != nil {
+		return nil, nil, err
+	}
+	finfo, err := f.Stat()
+	if err != nil || !finfo.Mode().IsRegular() {
+		f.Close()
+		return nil, nil, ErrNotFile
+	}
+	if finfo.Size() > linkCopyMax {
+		f.Close()
+		return nil, nil, fmt.Errorf("%w: %s is %d MB, at most %d MB", ErrTooLarge, filepath.Base(rel), finfo.Size()>>20, linkCopyMax>>20)
+	}
+	return f, finfo, nil
 }
 
 // LinkFrom gives a file not on this computer a link, attached in session: at origin (a place,

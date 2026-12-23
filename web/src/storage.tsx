@@ -1,6 +1,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { get, write } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import type { Agent } from "./api/types.gen";
 import { useAgents } from "./data";
@@ -74,7 +75,7 @@ export type Report = {
 };
 
 const path = "/v1/internal/storage";
-export const storageQ = { queryKey: ["disk-space"] as const, queryFn: () => get<Report>(path), staleTime: 5000 };
+export const storageQ = { queryKey: ["disk-space"] as const, queryFn: ({ client }: { client: QueryClient }) => apiOf(client).get<Report>(path), staleTime: 5000 };
 export const storageAhead = (qc: QueryClient) => void qc.prefetchQuery(storageQ);
 
 const key = "g-press min-h-8 rounded-md px-2 py-1.5 text-sm text-ink enabled:hover:g-picked disabled:opacity-40 pointer-coarse:min-h-10";
@@ -114,6 +115,7 @@ function Confirm({ label, run, disabled, danger }: { label: string; run: () => v
 }
 
 export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNode; children: ReactNode }> }) {
+  const api = useApi();
   const qc = useQueryClient();
   const kinds = useAgents().data ?? [];
   const { data: d, error: loadErr } = useQuery({ ...storageQ, refetchInterval: (q) => (q.state.data?.running ? 1000 : false) });
@@ -151,7 +153,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     setReview("");
     setBatchConfirm(false);
     try {
-      await write(
+      await api.write(
         "POST",
         path,
         action === "scan"
@@ -173,7 +175,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
     setPending(true);
     try {
       const { scratch, cache, goCache } = { ...locations, ...draft };
-      const updated = await write<Report>("POST", path, {
+      const updated = await api.write<Report>("POST", path, {
         action: "locations", scratch: scratch.trim(), cache: cache.trim(), goCache: goCache.trim(),
       });
       await qc.cancelQueries({ queryKey: storageQ.queryKey });
@@ -408,7 +410,7 @@ export function StorageRows({ Block }: { Block: ComponentType<{ title?: ReactNod
           {batchConfirm && selItems.length > 0 && (
             <div className="mt-2 rounded-lg border border-ink/12 p-2.5 text-xs">
               <div className="font-medium text-ink">{t("space.applyConfirm", { n: selItems.length })}</div>
-              <ul className="mt-1 space-y-0.5 text-ink-2">
+              <ul className="mt-1 flex flex-col gap-0.5 text-ink-2">
                 {selItems.map((it) => (
                   <li key={it.id} className="flex justify-between gap-2 tabular-nums">
                     <span>{itemTitle(it.id)}</span>

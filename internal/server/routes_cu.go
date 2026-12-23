@@ -34,7 +34,7 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /v1/internal/cu/cap", s.nonGuestOr(allowed, s.cuCap))
 	mux.HandleFunc("GET /v1/internal/cu/hosts", s.nonGuestOr(allowed, s.cuHosts))
-	// Each handler checks the target machine with termsAt or mayReachNode.
+	// Each handler checks the target machine with cuAt or mayReachNode.
 	target := func(c caller, r *http.Request) bool {
 		return s.agentHere(c, r) || s.isLinkCaller(c)
 	}
@@ -131,6 +131,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	req.By = s.cuBy(c, req.By)
 	ref := strings.TrimSpace(req.Computer)
 	at, err := s.placeID(c, ref)
 	if errors.Is(err, errNoComputer) {
@@ -189,7 +190,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(w, resp.Body)
 		}
 	case placeComputer:
-		if err := s.termsAt(c, at.ID); err != nil {
+		if err := s.cuAt(c, at.ID); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
@@ -203,7 +204,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 		}
 		s.cuRemoteComputer(w, r, c, at.ID, mc, req)
 	case placeHere:
-		if err := s.termsAt(c, ""); err != nil {
+		if err := s.cuAt(c, ""); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
@@ -211,6 +212,29 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.cuUnsupportedComputer(w, c)
 	}
+}
+
+// cuBy names c for the computer it uses (api.CURun.By). One another Iridium sent on for a caller of
+// its own is named as said there (got), the face read through this one.
+func (s *Server) cuBy(c caller, got *api.CUBy) *api.CUBy {
+	if l, ok := s.linkOf(c); ok && got != nil {
+		by := *got
+		by.Face, by.Node, by.At = nodeFaceURL(c.App, by.Face), cmp.Or(by.Node, l.Name), ""
+		return &by
+	}
+	if c.session == "" {
+		who, _ := s.usageWho(c.ID())
+		by := &api.CUBy{Name: who.Name, Face: who.Avatar, Node: s.ownName()}
+		if l, ok := s.linkOf(c); ok {
+			by.Node = l.Name
+		}
+		return by
+	}
+	by := &api.CUBy{Name: s.ch.Shown(c.session), Node: s.ownName()}
+	if st, err := s.ss.State(c.session); err == nil {
+		by.Agent, by.Color, by.Face = st.Agent, st.Color, sessionFaceURL(st)
+	}
+	return by
 }
 
 // cuSession is the caller's own session by that name: its last picture and marks, never another
@@ -269,7 +293,7 @@ func (s *Server) cuAvailableHosts(c caller) []string {
 			if mc == nil || !mc.Has(wire.CapCU) {
 				continue
 			}
-			if s.termsAt(c, id) != nil {
+			if s.cuAt(c, id) != nil {
 				continue
 			}
 			if name := s.placeName(id); name != "" {
@@ -366,6 +390,11 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	if req.Kind == "move" {
+		req.By = nil // many a second, each after a press that named who
+	} else {
+		req.By = s.cuBy(c, req.By)
+	}
 	ref := strings.TrimSpace(req.Computer)
 	at, err := s.placeID(c, ref)
 	if errors.Is(err, errNoComputer) {
@@ -409,7 +438,7 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(resp.StatusCode)
 		_, _ = io.Copy(w, resp.Body)
 	case placeComputer:
-		if err := s.termsAt(c, at.ID); err != nil {
+		if err := s.cuAt(c, at.ID); err != nil {
 			s.forbid(w, r, err)
 			return
 		}
@@ -446,7 +475,7 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 		result.Error = s.MaskText(result.Error)
 		reply(w, http.StatusOK, result)
 	case placeHere:
-		if err := s.termsAt(c, ""); err != nil {
+		if err := s.cuAt(c, ""); err != nil {
 			s.forbid(w, r, err)
 			return
 		}

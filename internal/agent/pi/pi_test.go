@@ -291,7 +291,7 @@ func TestTurn(t *testing.T) {
 	k := h.kinds()
 	// Started and Hello come from the attach's own questions, whenever they are answered.
 	k = slices.DeleteFunc(k, func(s string) bool { return s == "Started" || s == "Hello" })
-	want := []string{"TurnStart", "StateChange:running", "Taken", "ToolStart", "ToolDone", "TextDelta", "MessageDone", "TurnUsage", "StateChange:idle", "TurnEnd"}
+	want := []string{"TurnStart", "StateChange:running", "Taken", "TurnUsage", "ToolStart", "ToolDone", "TextDelta", "TurnUsage", "MessageDone", "StateChange:idle", "TurnEnd"}
 	if !reflect.DeepEqual(k, want) {
 		t.Fatalf("events\n  %v\nwant\n  %v", k, want)
 	}
@@ -301,8 +301,9 @@ func TestTurn(t *testing.T) {
 	if e := find[agent.TurnEnd](h)[0]; e.Reply != "done" {
 		t.Errorf("end %+v", e)
 	}
-	u := find[agent.TurnUsage](h)[0]
-	if u.Tokens.Output == 0 || u.Tokens.CacheRead == 0 || u.CostUSD == nil || *u.CostUSD <= 0 || u.Context != 141+1664 {
+	us := find[agent.TurnUsage](h)
+	u := us[len(us)-1]
+	if !u.Part || u.Tokens.Output == 0 || u.Tokens.CacheRead == 0 || u.CostUSD == nil || *u.CostUSD <= 0 || u.Context != 141+1664 {
 		t.Errorf("usage %+v", u)
 	}
 	hello := find[agent.Hello](h)

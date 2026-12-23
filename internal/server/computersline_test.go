@@ -125,7 +125,7 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 	// Revoking Admin on the provider's Link drops host@<node> even when a folder group is shared:
 	// shared groups govern channel visibility only, not files-only machine access (#112, #198, #208).
 	lid, _ := provider.s.links.Of(client.s.self)
-	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	waitUntil("non-admin Link host omitted", func() bool {
 		_, cs, _ := relayFacts{client.s}.Computers("s1", me)
 		return !slices.ContainsFunc(cs, func(c assemble.Computer) bool { return c.Name == wantHost })

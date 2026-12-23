@@ -157,6 +157,7 @@ type Manager struct {
 	probeNow func() time.Time
 
 	tune          atomic.Pointer[Tunables] // tune.go
+	limiting      sync.Mutex               // one LimitWork at a time
 	annotate      atomic.Pointer[Annotate] // carry.go
 	uploads       atomic.Pointer[func(string, int64) string]
 	chanOf        atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]
@@ -215,6 +216,18 @@ func New(o Options) (*Manager, error) {
 	var locations StorageLocations
 	if o.Store != nil && json.Unmarshal([]byte(o.Store.Kept(locationsKey)), &locations) == nil {
 		m.locations.Store(&locations)
+	}
+	if o.Store != nil {
+		calls, err := o.Store.OpenCalls()
+		if err != nil {
+			o.Logf("session: the turns going on: %v", err)
+		}
+		for _, c := range calls {
+			// One held for its background tasks is of a turn that is over.
+			if c.Turn != "" && !c.Held {
+				m.turns.Before(c.Session, c.Turn)
+			}
+		}
 	}
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
@@ -334,7 +347,6 @@ func (m *Manager) Start() error {
 	}
 	m.loadQuota()
 	m.sweepShellDirs()
-	m.SweepStaleHoldTmp()
 	m.leftProbes()
 	m.Load()
 	vis := m.visibility()
@@ -820,6 +832,7 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 	h.mu.Lock()
 	proc, ends := h.proc, h.turnEnds
 	h.mu.Unlock()
+	h.logf("interrupt asked (process %d)", proc)
 	if err := h.drv.Interrupt(ctx); err != nil && ctx.Err() == nil {
 		return err
 	}

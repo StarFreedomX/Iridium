@@ -229,7 +229,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if m, ok := r.log.Get(ch, seq); ok {
 		call.Author, call.From, person = WhoOf(m, by), m.Author, isPerson(m.Author)
 		if d.React == nil {
-			call.Quote, callFiles = m.D.Quote, m.D.Files
+			call.Quote, call.Choice, call.ChoiceBy, callFiles = m.D.Quote, m.D.Choice, r.choiceAuthor(ch, m.D.Choice, by), m.D.Files
 		}
 	}
 	said := satori.ForwardWords(d.Said)

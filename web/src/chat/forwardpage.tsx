@@ -39,7 +39,7 @@ export default function ForwardPage({ f, at }: { f: Fwd; at?: FwdAt }) {
           <ForwardHead n={forwardCount(top)} />
         </Dialog.Title>
       </header>
-      <div key={stack.length} data-dir={back ? "back" : undefined} className="g-slide no-bar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+      <div key={stack.length} data-dir={back ? "back" : undefined} className="g-slide win-reach win-foot no-bar flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <div className="chat-scope flex w-full flex-col gap-4 px-4 pt-2 pb-6">
           {top.msgs.map((m, i) => (
             <ForwardMsg key={`${m.id}:${i}`} m={m} at={at} open={(g) => (setBack(false), setStack((s) => [...s, g]))} />
@@ -83,7 +83,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
   }
   // An agent's (Iridium's, a command's: Iridium's face): its face, its nick over its words.
   return (
-    <MsgRow className="flex min-w-0 items-start gap-2.5">
+    <MsgRow>
       {agent ? (
         <span className="grid shrink-0 place-items-center rounded-face g-disc" style={{ width: size, height: size }}>
           {listed && session ? <ChannelFace id={session} agent={listed.agent} size={size} logo={chatLogoSize(size)} /> : <MemberFace member={m.user} name={m.who} size={size} />}
@@ -91,8 +91,8 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
       ) : (
         <ServerFace size={size} script />
       )}
-      <Run className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <div className="flex min-h-(--text-xs--line-height) min-w-0 items-center">
+      <Run className="msg-col flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="msg-head flex min-h-(--text-xs--line-height) min-w-0 items-center">
           <span className="chat-sender-name truncate font-medium text-ink-2">{m.who || "?"}</span>
         </div>
         {m.text && <Markdown text={m.text} className="chat-body-text w-full" session={linked.length ? at?.session : undefined} files={linked} />}

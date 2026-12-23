@@ -465,7 +465,7 @@ func (b satoriBackend) Post(ctx context.Context, c satori.Caller, id, text strin
 	if l, ok := s.linkOf(cl); ok {
 		return s.linkPost(ctx, cl, l, id, text, refs, o, beforeWake)
 	}
-	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote}
+	req := api.Send{Text: text, Attachments: refs, Caller: o.Caller, ID: o.ID, Quote: o.Quote, Choice: o.Choice}
 	if _, ok := c.Self.(caller); ok {
 		return s.sendAs(ctx, cl, s.fromOf(cl, o.Caller), id, req, beforeWake)
 	}
@@ -626,9 +626,6 @@ func (b satoriBackend) Marks() []api.FolderMark {
 func (b satoriBackend) MarkFolder(c satori.Caller, path string, p api.FolderPatch) error {
 	if !b.s.nonGuest(b.s.callerAs(c)) {
 		return errNonGuestOnly
-	}
-	if isRemotePath(path) {
-		return errRemoteManaged
 	}
 	return b.s.m.MarkFolder(path, p)
 }

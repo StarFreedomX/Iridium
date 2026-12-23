@@ -1,3 +1,4 @@
+import { isInHand } from "./inhand";
 import { onTint, tintNow } from "./tint";
 /** The line's soft hues (oklch), ping-ponging across teal, blue, lavender, rose, peach
  *  so no step passes through green (kumo, 2026-12-07: 不要绿). */
@@ -21,12 +22,19 @@ export const liveWaveHue = (nowMs = Date.now(), offsetSec = 0): number => waveHu
 
 // Keep the same phase across surfaces, but never invalidate inherited styles
 // across the entire document. Desktop chats have no wave surface or timer.
-const surfaces = new Set<HTMLElement>();
+const surfaces = new Set<HTMLElement | SVGElement>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let offTint: (() => void) | undefined;
 
+// A degree and a half a step, less than an eye can tell: each works the styles out again of all that is in a
+// surface (a slow phone's whole home page, nine times a second: kumo, 2026-12-22 卡).
+const stepped = () => (Math.round(liveWaveHue() / 1.5) * 1.5).toFixed(1);
+let lastHue = "";
+
 function paint() {
-  const hue = liveWaveHue().toFixed(2);
+  const hue = stepped();
+  if (hue === lastHue || isInHand()) return;
+  lastHue = hue;
   for (const surface of surfaces) surface.style.setProperty("--wave-h", hue);
 }
 
@@ -34,19 +42,19 @@ function visibility() {
   clearInterval(timer);
   if (document.hidden || !surfaces.size || tintNow() !== "wave") return;
   paint();
-  timer = setInterval(paint, 110);
+  timer = setInterval(paint, 300);
 }
 
-/** Attach the wave to the smallest container shared by its colored elements. */
-export function waveTint(surface: HTMLElement | null) {
+/** Attach the wave to the smallest container shared by its colored elements (a page is not one: each
+ *  step works out the style of all that is in it again). */
+export function waveTint(surface: HTMLElement | SVGElement | null) {
   if (!surface) return;
   surfaces.add(surface);
+  surface.style.setProperty("--wave-h", stepped());
   if (surfaces.size === 1) {
     document.addEventListener("visibilitychange", visibility);
     offTint = onTint(visibility);
     visibility();
-  } else {
-    surface.style.setProperty("--wave-h", liveWaveHue().toFixed(2));
   }
   return () => {
     surfaces.delete(surface);
@@ -57,3 +65,7 @@ export function waveTint(surface: HTMLElement | null) {
     }
   };
 }
+
+/** One coloured mark in a large page (a [data-tint-surface], its hue still): the wave on it alone. No
+ *  colour transition on it: each step would start one, and the page be drawn every frame. */
+export const waveLeaf = { ref: waveTint, "data-tint-surface": "" };

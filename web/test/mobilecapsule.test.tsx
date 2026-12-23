@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { namePoolQ } from "../src/namepoolopen";
 import { queryClient } from "../src/api/client";
 import type { Me, Need } from "../src/api/types.gen";
-import { closeWindows, FileWindow, openWindows } from "../src/file-window";
+import { closeWindows, FileWindow, openWindows, useDockFold } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
 import { Home } from "../src/home/home";
@@ -294,7 +294,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(closed).toBe(1);
   });
 
-  test("renders permanent useful dock controls while Sheet is open and supports swipe-down dismissal", () => {
+  test("renders permanent useful dock controls while Sheet is open and supports swipe-down dismissal", async () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -315,8 +315,8 @@ describe("MobileCapsule States A, B, and C", () => {
     // Flush Sheet owns a full paper floor to bottom:0, so no stage veil may paint over Home's dock.
     expect(document.querySelector(".phone-stage-veil")).toBeNull();
     expect(cap.hasAttribute("data-dock-steady")).toBe(true);
-    const sheetBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='sheet']")!;
-    expect(sheetBtn.getAttribute("aria-pressed")).toBe("true");
+    const shutBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='shut']")!;
+    expect(shutBtn.getAttribute("aria-label")).toBe(t("nav.sheetDown"));
     expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
     expect(cap.querySelector("[data-dock-key='term']")).not.toBeNull();
     expect(cap.querySelector("[data-dock-key='game']")).not.toBeNull();
@@ -333,6 +333,11 @@ describe("MobileCapsule States A, B, and C", () => {
     pointer(window, "pointermove", 180, 804);
     pointer(window, "pointerup", 180, 804);
     expect(sheetCloses).toBe(2);
+
+    // The round key puts the sheet away too (kumo, 2026-12-22), once the drag's own click is past.
+    await new Promise((r) => setTimeout(r, 100));
+    act(() => shutBtn.click());
+    expect(sheetCloses).toBe(3);
   });
 
   test("FileWindow keepMounted preserves panel DOM while hidden and excludes it from active dock host", async () => {
@@ -419,7 +424,7 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => closeChangelog());
   });
 
-  test("horizontally scrollable bottom dock prioritizes Inbox, Terminal, Settings, Quota ahead of Search, Files, Game, Version without Plus", () => {
+  test("horizontally scrollable bottom dock puts Settings first, then Inbox, Terminal, Quota ahead of Search, Files, Game, Version without Plus", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -446,17 +451,19 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(rail).not.toBeNull();
     expect(rail.className).toContain("snap-x");
     expect(rail.className).toContain("overflow-x-auto");
-    // [≡] stays pinned outside the horizontal snap pager.
-    expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
-    expect(cap.querySelector("[data-dock-key='sheet']")).not.toBeNull();
+    // The round key stays pinned outside the horizontal snap pager.
+    expect(rail.querySelector("[data-dock-key='shut']")).toBeNull();
+    expect(cap.querySelector("[data-dock-key='shut']")).not.toBeNull();
     expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7]]);
+    // 最近/群组 (last) at page one's right end however narrow, the quota (62) on to the next first.
+    expect(pagesOf([46, 46, 46, 46, 62, 46, 46], 5, 270)).toEqual([[0, 1, 2, 3, 5], [4, 6]]);
+    expect(pagesOf([46, 46, 46, 46, 62, 46, 46], 5, 150)).toEqual([[0, 1, 5], [2, 3], [4, 6]]);
     // 导览 (later) never on page one, even with room there (kumo #560).
     expect(pagesOf([46, 46, 46], -1, 300, [1])).toEqual([[0, 2], [1]]);
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["inbox", "term", "settings", "quota", "search", "files", "game", "version", "guide"]);
-    expect(cap.querySelector<HTMLElement>("[data-dock-key='sheet']")?.className).toContain("g-tint-grad");
-    expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
+    expect(keys).toEqual(["settings", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
+    expect(cap.querySelector<HTMLElement>("[data-dock-key='shut']")?.className).toContain("rounded-full");
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
     expect(searched).toBe(1);
@@ -466,7 +473,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(sheetCloses).toBe(1);
   });
 
-  test("pulled up from a Chat, bottom dock pins gradient Settings on the left, drops sheet bars, and puts + new group first", () => {
+  test("pulled up from a Chat, the dock is the same: the round key at the left puts the sheet away, Settings first in the strip", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -490,24 +497,29 @@ describe("MobileCapsule States A, B, and C", () => {
 
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
-    // Settings is pinned outside the rail with the same wave gradient as Home.
-    expect(rail.querySelector("[data-dock-key='settings']")).toBeNull();
-    expect(rail.querySelector("[data-dock-key='sheet']")).toBeNull();
-    const pinnedSettings = cap.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
-    expect(pinnedSettings).not.toBeNull();
-    expect(pinnedSettings.className).toContain("g-tint-grad");
-    expect(cap.querySelector("[data-dock-seam]")).not.toBeNull();
+    const settings = rail.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
 
     const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["new-group", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
+    expect(keys).toEqual(["settings", "new-group", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
 
     act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
     expect(openedNewGroup).toBe(1);
     expect(sheetCloses).toBe(1);
 
-    act(() => pinnedSettings.click());
+    act(() => settings.click());
     expect(openedSettings).toBe(1);
     expect(sheetCloses).toBe(2);
+  });
+
+  test("in a chat the + has 选择文件: the chat's file chooser, the sheet put away", () => {
+    stubMedia({ phone: true });
+    let picked = 0;
+    let sheetCloses = 0;
+    draw(<MobileCapsule under={{ name: "chat", id: "ch1" }} onConfirm={() => {}} sheetOpen onSheet={() => {}} onCloseSheet={() => { sheetCloses++; }} dockExtras={{ onAttach: () => { picked++; } }} />);
+    const plus = document.querySelector<HTMLButtonElement>("[data-mobile-capsule] [data-dock-key='new-group']")!;
+    expect(plus.getAttribute("aria-label")).toBe(t("composer.pick"));
+    act(() => plus.click());
+    expect([picked, sheetCloses]).toEqual([1, 1]);
   });
 
   test("renders folder icon (never a fallback character) as default group avatar on desktop and mobile", () => {
@@ -618,6 +630,58 @@ describe("MobileCapsule States A, B, and C", () => {
     pointer(window, "pointerup", 180, 750);
     expect(openedList).toBe(2);
     expect(closedWin).toBe(2);
+  });
+
+  test("over a terminal the dock is folded to its menu key, which spreads and folds it; over a file it is away whole; over a list it shuts (kumo, 2026-12-23)", () => {
+    stubMedia({ phone: true });
+    let shut = 0;
+    let setFold!: (fold: "key" | "away" | undefined) => void;
+    const Body = () => {
+      const [fold, set] = useState<"key" | "away" | undefined>("key");
+      setFold = set;
+      useDockFold(fold);
+      return <Dialog.Title>文件</Dialog.Title>;
+    };
+    function Harness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) shut++; }}>
+            <FileWindow>
+              <Body />
+            </FileWindow>
+          </Dialog.Root>
+          <MobileCapsule under={{ name: "home" }} onConfirm={() => {}} />
+        </>
+      );
+    }
+    draw(<Harness />);
+    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
+    const round = () => cap.querySelector<HTMLButtonElement>("[data-dock-key]")!;
+    const keys = cap.querySelector<HTMLElement>(".dock-keys")!;
+    // Its height on the window itself, not the page's root.
+    expect(openWindows()[0]!.popup!.style.getPropertyValue("--phone-panel-h")).toContain("dvh");
+    expect(cap.dataset.fold).toBe("shut");
+    expect(round().getAttribute("aria-label")).toBe(t("nav.dockOut"));
+    expect(keys.hasAttribute("inert")).toBe(true);
+    act(() => round().click());
+    expect(cap.dataset.fold).toBe("out");
+    expect(keys.hasAttribute("inert")).toBe(false);
+    act(() => round().click());
+    expect(cap.dataset.fold).toBe("shut");
+    expect(shut).toBe(0);
+    // A file: nothing of it left over the words, its foot given up.
+    act(() => setFold("away"));
+    expect(cap.dataset.fold).toBe("away");
+    expect(cap.hasAttribute("inert")).toBe(true);
+    expect(document.querySelector<HTMLElement>("[data-dock-foot]")!.dataset.dockFoot).toBe("away");
+    // Back to the list: spread, its round key shuts the window.
+    act(() => setFold(undefined));
+    expect(cap.hasAttribute("inert")).toBe(false);
+    expect(cap.dataset.fold).toBeUndefined();
+    expect(round().dataset.dockKey).toBe("shut");
+    act(() => round().click());
+    expect(shut).toBe(1);
   });
 
   test("on a computer, two fingers pushed up or pulled down over the dock while the sheet is out do what a finger's swipe does; not the gesture that brought it out (kumo #277)", () => {
@@ -787,11 +851,10 @@ describe("MobileCapsule States A, B, and C", () => {
       expect(popup.style.getPropertyValue("transition")).toBe("");
       expect(order[0]).toBe("flushWithTransitionNone");
       expect(order[1]).toBe("removeTransition:transform=none:sizing=false");
-      expect(document.documentElement.style.getPropertyValue("--phone-panel-h")).toContain("dvh");
+      expect(localStorage.getItem("sheetH.phone")).not.toBeNull();
     } finally {
       rafSpy.mockRestore();
       removeSpy.mockRestore();
-      document.documentElement.style.removeProperty("--phone-panel-h");
       localStorage.removeItem("sheetH.phone");
     }
   });

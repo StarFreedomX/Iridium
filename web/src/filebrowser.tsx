@@ -26,9 +26,11 @@ import { nodeStateText } from "./nodebadge";
 import { NODE_TYPE, nodeIn } from "./node";
 import { MenuItems, type MenuItem } from "./sidebar";
 import { opened } from "./stream";
-import { errText, toast } from "./toast";
+import { errText, failed, toast } from "./toast";
+import { writeText } from "./clipboard";
 import { mayShell, openShell, termAhead } from "./tty/open";
 import { cn, IconKey, PHONE, ServerFace, Spinner, TerminalIcon, Tip, useLongPress, useMedia, useMenuAt, usePointAnchor, MenuPortal } from "./ui";
+import { useDockFold } from "./file-window";
 import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 const preview = () => import("./chat/preview");
@@ -52,10 +54,10 @@ const fileDownload = (machine: string, path: string, name: string) => ({
 
 async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeText(text);
     toast(t("toast.copied"));
   } catch (e) {
-    toast(t("err.action"), { error: true, description: errText(e) });
+    failed(e);
   }
 }
 
@@ -320,7 +322,7 @@ export default function FileBrowser({ machine: initialMachine, path: initialPath
             for one who may open a shell there (kumo, 2026-12-06), a shell in that folder, shown in
             the terminal's window (tty/open.ts openShell, as the computer's 终端 + does). */}
         {!file && (
-          <div className="absolute right-3 bottom-3 flex items-center gap-2">
+          <div className="absolute right-3 bottom-3 z-1 flex items-center gap-2">
             {pick ? (
               <Close
                 type="button"
@@ -574,7 +576,7 @@ function FolderContents({ machine, dir, top, folders, selected, onFolder, onFile
   return (
     <>
       {/* overflow-anchor:none stops scroll anchoring from jumping as virtual rows mount/unmount. */}
-      <div ref={scroll} onScroll={at ? () => setAt(null) : undefined} className="no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
+      <div ref={scroll} onScroll={at ? () => setAt(null) : undefined} className="win-reach win-foot no-bar relative min-h-0 flex-1 overflow-auto overscroll-contain p-1.5 [overflow-anchor:none]">
         {/* New folder takes up room before the list, outside the virtual rows. */}
         <div ref={naming} className={cn("grid transition-[grid-template-rows] duration-(--dur-3) ease-(--ease-out) motion-reduce:transition-none", children ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
           <div className="min-h-0 overflow-hidden">{children}</div>
@@ -700,6 +702,9 @@ function FilePreview({ file, dir, machine, title }: {
   title: RefObject<HTMLHeadingElement | null>;
 }) {
   const coarse = useMedia("(pointer: coarse)");
+  // Beside the list (the head's back key hidden: as wide as that) the dock stays.
+  const beside = useMedia("(min-width: 620px)");
+  useDockFold(file && !beside ? "away" : undefined);
   if (!file) return <div className="grid flex-1 place-items-center text-sm text-ink-3">{t("browse.noSelection")}</div>;
 
   const filePath = join(dir, file.name);
@@ -737,7 +742,7 @@ function FilePreview({ file, dir, machine, title }: {
           </a>
         </Tip>
       </div>
-      <div className={cn("no-bar relative min-h-0 flex-1", kind === "pdf" && !coarse ? "overflow-hidden" : "overflow-auto overscroll-contain")} key={url}>
+      <div className={cn("win-reach no-bar relative min-h-0 flex-1", kind === "pdf" && !coarse ? "overflow-hidden" : "win-foot overflow-auto overscroll-contain")} key={url}>
         {image ? <ImagePreview url={url} name={file.name} /> : kind === "pdf" && coarse ? (
           <div className="grid h-full place-items-center">
             <a href={rawUrl} target="_blank" rel="noopener noreferrer" className="g-press inline-flex items-center gap-2 rounded-md px-3 py-2 text-sm hover:g-picked">

@@ -197,7 +197,7 @@ func TestGitHubTurnHoldersAndCrossNode(t *testing.T) {
 	if !ok {
 		t.Fatal("missing link to a")
 	}
-	if err := b.s.st.ChangeAccess("link:"+lid, ident.PersonOf(a.s.self, aUnbound), "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
+	if err := b.s.st.ChangeAccess("link:"+lid, ident.PersonOf(a.s.self, aUnbound), "", &store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	lookupErr = api.Error{}

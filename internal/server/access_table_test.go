@@ -151,6 +151,11 @@ var accessTable = map[string]accessRow{
 	"GET internal/favorites":                         {who: "HMSGNAPLKR"},
 	"PUT internal/favorites":                         {who: "HMSGNAPLKR", body: `{"channels":[]}`},
 	"PATCH internal/favorites":                       {who: "HMSGNAPLKR", body: `{}`},
+	"GET internal/packs":                             {who: "HMSGNAPLKR"},
+	"POST internal/packs/folder":                     {who: "H", nf: true},
+	"GET internal/packs/{id}/{file}":                 {who: "HMSGNAPLKR", nf: true},
+	"PUT internal/packs/{id}":                        {who: "HMSGNA"},           // any person here: past the guard, not a zip
+	"DELETE internal/packs/{id}":                     {who: "HMSGNA", nf: true}, // whose it is: TestPacks
 	"GET internal/roles":                             {who: "HMSGNALK"},
 	"POST internal/roles":                            {who: "HMSL"},
 	"PATCH internal/roles/{id}":                      {who: "HMSL", nf: true},
@@ -250,7 +255,8 @@ var accessTable = map[string]accessRow{
 	"GET internal/terms/{id}/ws":                  {who: "HMSGNAL"},
 	"DELETE internal/shell/{run}":                 {who: "HMSL"},
 	"PUT internal/computers/local/{agent}/config": {who: "HMS"},
-	"POST internal/computers/{id}/grant":          {id: "$PC"}, // Only its owner can approve a grant. This Computer has none.
+	"POST internal/computers/{id}/grant":          {id: "$PC"},    // Only its owner can approve a grant. This Computer has none.
+	"DELETE internal/computers/nodes/{node}":      {who: "HMSGN"}, // each their own computers'
 	"POST internal/computers/code":                {who: "HMSGN"},
 	"GET internal/joined":                         {who: "HMS"},
 	"POST internal/joined":                        {who: "HMS", body: `{"address":"https://other.example.com"}`},
@@ -292,7 +298,7 @@ var accessTable = map[string]accessRow{
 	"DELETE internal/machines/{m}/access/{who}": {who: "HMS"},
 	"PUT internal/machines/{m}/master":          {who: "H", body: `{"who":"$KUMO"}`},
 	"PUT internal/apps/{id}/owner":              {who: "HMS", body: `{"clear":true}`},
-	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Admin[Bash]).
+	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Member).
 
 	"POST internal/apps":                              {who: "HMSA", body: `{"name":""}`}, // an agent: a need
 	"POST internal/apps/{id}/token":                   {who: "HMSA"},
@@ -350,9 +356,9 @@ var accessTable = map[string]accessRow{
 	"GET internal/utils/names":                          {who: "HMSLK"}, // K can start an offered agent and see occupied names.
 	"POST internal/utils/names":                         {who: "HMSL", body: `{"names":["TestPoolName"]}`},
 	"DELETE internal/utils/names":                       {who: "HMSL", body: `{"names":["TestPoolName"]}`},
-	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Admin[Bash], from anywhere
+	"GET internal/public":                               {who: "HMS"},                                                     // the host's Master and Member, from anywhere
 	"PUT internal/public":                               {who: "HMS", skip: true},                                         // as POST public/flow; off ("") as DELETE
-	"DELETE internal/public":                            {who: "H"},                                                       // Admin[Bash], not through the public address (M and S come by it here); no flow here: 409 past the guard
+	"DELETE internal/public":                            {who: "H"},                                                       // Member, not through the public address (M and S come by it here); no flow here: 409 past the guard
 	"POST internal/public/flow":                         {who: "HMS", body: `{"method":"url","url":"https://x.example"}`}, // no flow here: 409 past the guard
 	"POST internal/public/flow/answer":                  {who: "HMS", body: `{"host":"x"}`},
 	"POST internal/public/flow/retry":                   {who: "HMS"},
@@ -887,7 +893,7 @@ func (w *accessWorld) roles() string {
 		{store.Host, s.personID(w.login('D')), store.Access{Admin: true, All: true}},
 		{store.Host, s.personID(w.login('S')), store.Access{Admin: true, Bash: true, All: true}},
 		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Admin: true, Bash: true, Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
-		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}}},
+		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
 	} {
 		if err := s.st.ChangeAccess(row.machine, row.who, "", &row.grant); err != nil {
 			t.Fatal(err)

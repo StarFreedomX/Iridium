@@ -77,6 +77,7 @@ func (s *Store) rewriteID(old, next string, skip map[string]bool) (map[string]in
 	defer s.loginsChanged()
 	defer s.bindsChanged()
 	defer s.facesChanged()
+	defer s.shownChanged()
 	rows := map[string]int64{}
 	if err := s.Tx(func(tx *sql.Tx) error { return s.renameID(tx, old, next, skip, rows, false) }); err != nil {
 		return nil, err
@@ -235,6 +236,7 @@ func (s *Store) NodeIDs() (*NodeIDsReport, error) {
 	defer s.accessChanged()
 	defer s.loginsChanged()
 	defer s.facesChanged()
+	defer s.shownChanged()
 	self := s.Node()
 	rep := &NodeIDsReport{Node: self, Changed: map[string]int64{}}
 	n, err := s.nodeIDsTx(self, rep, true)
@@ -909,6 +911,7 @@ func (s *Store) RenameLeftovers() (map[string]string, error) {
 		return out, err
 	}
 	s.facesChanged()
+	s.shownChanged()
 	s.msgs.changedAll()
 	return out, nil
 }

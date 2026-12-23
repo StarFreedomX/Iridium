@@ -90,7 +90,7 @@ export function ChangelogMount() {
       <FileWindow size="s" className="@container">
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="px-6 pt-4 pb-1 pr-13 text-lg font-semibold">{t("home.history")}</div>
-          <div className="no-bar min-h-0 flex-1 overflow-y-auto px-6 pb-8">
+          <div className="win-reach win-foot no-bar min-h-0 flex-1 overflow-y-auto px-6 pb-8">
             <ChangelogList />
           </div>
         </div>

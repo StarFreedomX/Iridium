@@ -159,6 +159,19 @@ func FromKey(k string) Place {
 	return Place{Path: k}
 }
 
+// Base is the name of the folder p, whichever computer's path it is (C:\x\y is y here too); a root
+// is itself.
+func Base(p string) string {
+	t := strings.TrimRight(p, `/\`)
+	if i := strings.LastIndexAny(t, `/\`); i >= 0 && i < len(t)-1 {
+		return t[i+1:]
+	}
+	if t == "" {
+		return p
+	}
+	return t
+}
+
 // IsDrive: s begins with a Windows drive: a single ASCII letter, a colon, then a slash, a
 // backslash or nothing (C:\x, c:/x, C:).
 func IsDrive(s string) bool {

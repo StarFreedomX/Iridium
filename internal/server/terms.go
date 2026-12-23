@@ -50,10 +50,10 @@ func (s *Server) termRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/terms/{id}", s.termOf(func(w http.ResponseWriter, r *http.Request, t *term.Terminal) {
 		reply(w, http.StatusOK, termInfo(t))
 	}))
-	mux.HandleFunc("GET /v1/internal/terms/{id}/screen", s.termOf(s.termScreen))
-	mux.HandleFunc("POST /v1/internal/terms/{id}/input", s.termOf(s.termInput))
+	mux.HandleFunc("GET /v1/internal/terms/{id}/screen", s.seesEnd(s.termOf(s.termScreen)))
+	mux.HandleFunc("POST /v1/internal/terms/{id}/input", s.seesEnd(s.termOf(s.termInput)))
 	mux.HandleFunc("POST /v1/internal/terms/{id}/pin", s.termOf(s.termPin))
-	mux.HandleFunc("DELETE /v1/internal/terms/{id}", s.termOf(s.termStop))
+	mux.HandleFunc("DELETE /v1/internal/terms/{id}", s.seesEnd(s.termOf(s.termStop)))
 	mux.HandleFunc("GET /v1/internal/terms/{id}/ws", s.termOf(s.termSocket))
 }
 
@@ -67,7 +67,17 @@ var errNoTerm = fault.New(fault.NoTerminal, "no terminals at that computer")
 // of another Iridium's (its person's, or its own: what its people may, its agents' turns may; the
 // computers its agent is told list this host for it, #1164).
 func (s *Server) termsAt(c caller, computer string) error {
-	if err := s.checkMachine(c, cmp.Or(computer, store.Host)); err != nil {
+	return s.opensAt(c, computer, access.NeedBash)
+}
+
+// cuAt: c may use Computer Use at computer ("" Iridium's own): a computer's roster says it apart
+// from its terminals (docs/access.md "数据").
+func (s *Server) cuAt(c caller, computer string) error {
+	return s.opensAt(c, computer, access.NeedICU)
+}
+
+func (s *Server) opensAt(c caller, computer string, need access.Need) error {
+	if err := s.may(c, cmp.Or(computer, store.Host), need); err != nil {
 		if computer == "" {
 			var d *access.Denied
 			if errors.As(err, &d) && d.What == "" {
@@ -389,6 +399,25 @@ func (s *Server) termOf(h func(http.ResponseWriter, *http.Request, *term.Termina
 			return
 		}
 		h(w, r, t)
+	}
+}
+
+// seesEnd tells the relay of an answer of h's (a screen) that showed the calling agent its command's
+// end (relay.TerminalSeen). A command's own ir, in a terminal, shows the agent nothing.
+func (s *Server) seesEnd(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := callerOf(r)
+		if c.session == "" || c.commandTerm != "" || s.relay == nil {
+			h(w, r)
+			return
+		}
+		buf := &bufWriter{h: make(http.Header)}
+		h(buf, r)
+		var sc api.TermScreen
+		if r.Context().Err() == nil && buf.code == http.StatusOK && json.Unmarshal(buf.b.Bytes(), &sc) == nil && sc.Term != "" && !sc.Running {
+			s.relay.TerminalSeen(c.session, sc.Term)
+		}
+		buf.to(w)
 	}
 }
 
@@ -896,7 +925,7 @@ func (s *Server) localPlaces(c caller) []string {
 	}
 	for id, m := range s.computers() {
 		info, ok := s.gate().Endpoint(id)
-		if !ok || !s.isComputer(info) || !s.usesWhole(c, info.ID) {
+		if !ok || !s.isComputer(info) || !s.offers(c, info.ID) {
 			continue
 		}
 		names = append(names, farLabel(place.At(cmp.Or(info.Name, id), s.ownName()), m.OS, !m.Online))

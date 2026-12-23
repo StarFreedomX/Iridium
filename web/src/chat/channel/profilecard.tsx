@@ -5,12 +5,15 @@
 // person's signature), its keys.
 import { Camera, ChevronLeft, PencilLine } from "lucide-react";
 import { FaceGlow } from "../../glow";
-import type { Color } from "../../api/types.gen";
+import { api, ApiError } from "../../api/client";
+import type { Color, Me } from "../../api/types.gen";
+import { faultOf } from "../../faults";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { ahead, useAhead } from "../../prefetch";
+import { Crop } from "../../profile";
 import type { NodeInfo } from "../../node";
 import { NodeChip, oldText } from "../../nodebadge";
 import { useCarried } from "../../store";
@@ -147,25 +150,22 @@ export function InlineName({
   );
 }
 
-/** channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
+/** who: whose card it is (a person's or an agent's ID), its packs drawn on it. channel: a channel's card, its face and ring the channels' shape (faceshape.ts). face: 56
  *  across, round; faceEdit: a press on the face opens the picker, with an optional action
- *  beside it; glow: its colours blurred
- *  over the banner (false: a face of none, as a
- *  command's, whose glow would be a grey haze: the band's colour alone, FaceGlow). title: the name
+ *  beside it; glow: the banner in its main
+ *  colour (false: a face of none, as a command's: its name's, FaceGlow). title: the name
  *  as drawn, where it is more than its words (an agent's under its colour's stroke); color: its
  *  colour tag, the banner's colour (FaceGlow). sub: the line under the name (what an agent runs as, a person's
  *  app); state: the line after it (an agent's lamp and state). node: the Iridium it is of, where not this one:
  *  its chip after the name (kumo, 2026-12-22), and under it whether its version is refused. more: what else it shows, before
  *  its keys; after: under that (a script's runs, script.tsx); its keys always last, at the bottom (kumo, 2026-12-08). */
-export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after, back }: { node?: NodeInfo; channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode; back?: () => void }) {
+export function ProfileCard({ who, node, channel, face, faceEdit, glow = true, name, title, color, sub, state, note, keys, more, after, back }: { who?: string; node?: NodeInfo; channel?: boolean; face: ReactNode; faceEdit?: FaceEdit; glow?: boolean; name: string; title?: ReactNode; color?: Color; sub?: ReactNode; state?: ReactNode; note?: string; keys: CardKey[]; more?: ReactNode; after?: ReactNode; back?: () => void }) {
   const aheads = keys.flatMap((k) => (k.ahead ? [k.ahead] : []));
   useAhead(aheads.length ? () => aheads.forEach((f) => f()) : undefined, [aheads.length]);
   return (
-    <div className={cn("flex flex-col", channel && "face-c")}>
+    <div data-glow="" className={cn("flex flex-col", channel && "face-c")}>
       <div className="relative h-19 shrink-0 overflow-hidden border-b border-edge">
-        <FaceGlow seed={name} color={color}>
-          {glow ? face : null}
-        </FaceGlow>
+        <FaceGlow seed={name} color={color} who={who} />
         {back && (
           <IconKey label={t("nav.back")} onClick={back} tipSide="bottom" className="absolute top-2 left-2 z-10 size-7 pointer-coarse:size-9">
             <ChevronLeft size={16} />
@@ -182,7 +182,7 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
                 onClick={faceEdit.onClick}
                 className="g-press relative grid size-15.5 shrink-0 cursor-pointer place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)] outline-none focus-visible:ring-2 focus-visible:ring-ink/25"
               >
-                <span className="relative grid size-14 place-items-center overflow-hidden rounded-face">
+                <span data-glow-face={glow ? "" : undefined} className="relative grid size-14 place-items-center rounded-face">
                   {face}
                 </span>
                 <span
@@ -196,7 +196,7 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
             {faceEdit.extra}
           </div>
         ) : (
-          <span className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
+          <span data-glow-face={glow ? "" : undefined} className="relative -mt-8 grid size-15.5 shrink-0 place-items-center rounded-face bg-paper shadow-[0_1px_3px_var(--edge)]">{face}</span>
         )}
         <span className="mt-2 flex min-w-0 items-center gap-2.5 px-2 text-md leading-6 font-semibold">
           {title ?? <span className="min-w-0 [overflow-wrap:anywhere]">{name}</span>}
@@ -222,6 +222,79 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
     </div>
   );
 }
+
+/** The card with its name and face changed in place (one's own, a bot's; the small panel,
+ *  settings.tsx): the face pressed picks a picture, cropped in the card's place. save: what
+ *  changed, explain: why it was refused. */
+export function EditCard({ save, max, explain, ...card }: Omit<ComponentProps<typeof ProfileCard>, "faceEdit" | "title"> & { save: (p: { name?: string; avatar?: Blob }) => Promise<unknown>; max: number; explain?: (e: unknown) => string }) {
+  const [picture, setPicture] = useState<string>();
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(
+    () => () => {
+      if (picture) URL.revokeObjectURL(picture);
+    },
+    [picture],
+  );
+  if (picture)
+    return (
+      <div className="g-slide p-3.5">
+        <Crop
+          src={picture}
+          onCancel={() => setPicture(undefined)}
+          onDone={(avatar) =>
+            void save({ avatar }).then(
+              () => setPicture(undefined),
+              (e) => toast(t("me.avatar"), { error: true, description: (explain ?? errText)(e) }),
+            )
+          }
+        />
+      </div>
+    );
+  return (
+    <>
+      <input
+        hidden
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) setPicture(URL.createObjectURL(f));
+        }}
+      />
+      <ProfileCard
+        {...card}
+        faceEdit={{ label: t("profile.avatarChange"), onClick: () => file.current?.click() }}
+        title={<InlineName value={card.name} label={t("profile.name")} max={max} save={(name) => save({ name })} explain={explain} />}
+      />
+    </>
+  );
+}
+
+/** One's own name and face written (PATCH internal/profile), told to the page. */
+export function useSaveMe() {
+  const qc = useQueryClient();
+  return async (p: { name?: string; avatar?: Blob }) => {
+    const next = await api.profile(p);
+    qc.setQueryData<Me>(["me"], (me) => me && { ...me, name: next.name, avatar: next.avatar });
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+    void qc.invalidateQueries({ queryKey: ["card"] });
+  };
+}
+
+/** Why one's own name or face was not taken. */
+export const selfNameError = (e: unknown) => {
+  if (e instanceof ApiError) {
+    const code = (e.body as { nameError?: string } | undefined)?.nameError;
+    if (code) return code === "taken" ? t("me.nameTaken") : t("me.nameBad");
+    if (faultOf(e) === "built_in") return t("me.localOnly");
+  }
+  return errText(e);
+};
+
+/** One's own name and face may be changed: not this machine's own way in as no one. */
+export const editsSelf = (me?: Me | null) => !!me && (!me.local || !!me.login);
 
 /** A card's keys: the width of the card's column, sharing it equally; the main one solid, ink on
  *  paper turned round (kumo, 2026-12-22), the others at rest no ground and no line between (kumo,

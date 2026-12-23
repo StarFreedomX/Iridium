@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,6 +64,7 @@ var upgrades = []upgradeStep{
 	{"0.2.124-far-login-kind", (*Server).upgradeFarLoginKind},
 	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
 	{"0.3.0-role-colors", (*Server).upgradeRoleColors},
+	{"0.3.0-drop-web-token", (*Server).upgradeDropWebToken},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -391,6 +393,15 @@ const (
 	oldJoinedPrefix = "joined:"
 	oldDrovePrefix  = "drove:"
 )
+
+// upgradeDropWebToken removes the file the web layer's own TOKEN was kept in: it is in memory only
+// (webapp.AppToken).
+func (s *Server) upgradeDropWebToken() error {
+	if err := os.Remove(filepath.Join(s.cfg.StatePath(), "web-token")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 // upgradeRoleColors canonicalizes short and mixed-case hex colours on existing templates.
 func (s *Server) upgradeRoleColors() error {
@@ -1299,7 +1310,7 @@ func (s *Server) upgradeLinkAccess() error {
 		if err != nil || len(cur.Users) > 0 {
 			return err
 		}
-		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true})
+		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true, Harness: []string{api.AllHarness}})
 	}); err != nil {
 		return err
 	}
@@ -1417,7 +1428,15 @@ func (s *Server) upgradeDropLinkMaster() error {
 		return nil
 	}
 	n, err := s.links.DropMasters(func(id, who string) error {
-		return s.st.ChangeAccess("link:"+id, who, "", &store.Access{All: true})
+		m, err := s.st.AccessList("link:" + id)
+		if err != nil {
+			return err
+		}
+		a := store.Access{All: true}
+		if _, had := m.Users[who]; !had {
+			a.Harness = []string{api.AllHarness}
+		}
+		return s.st.ChangeAccess("link:"+id, who, "", &a)
 	})
 	if err != nil {
 		return err

@@ -57,6 +57,16 @@ type Permissions struct {
 	Hint            string `json:"hint,omitempty"`
 }
 
+// What the error of an action or a capture begins with where macOS has not given the right it needs.
+const (
+	NoAccessRight = "accessibility permission not granted"
+	NoScreenRight = "screen recording permission not granted"
+)
+
+// ScreenGivenSince, set by the program icu is in, reports whether macOS has given it screen
+// recording since this process was first told no: the system goes on telling it so.
+var ScreenGivenSince func() bool
+
 // Point is an integer coordinate.
 type Point struct {
 	X int `json:"x"`
@@ -123,6 +133,7 @@ type ActionRecord struct {
 // Window describes one application window for background targeting.
 type Window struct {
 	Offscreen bool    `json:"offscreen,omitempty"`
+	Covered   bool    `json:"covered,omitempty"` // told of a captured window only: nothing of it shows, others are in front
 	ID        uint32  `json:"id"`
 	PID       int32   `json:"pid"`
 	App       string  `json:"app"`

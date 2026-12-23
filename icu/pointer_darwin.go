@@ -20,7 +20,7 @@ import (
 
 // The server need not have an AppKit event loop. Share a short-lived panel
 // process across gestures. Coordinates, press state, and target window ID
-// cross the pipe; the panel shows that window while the pointer is held down
+// cross the pipe; the panel shows that window to a mouse on the pointer
 // (pointer_peek.go).
 var pointerPanel struct {
 	sync.Mutex
@@ -32,7 +32,7 @@ func showPointer(p FloatPoint, pressed bool, targetWID uint32) {
 	c.Lock()
 	defer c.Unlock()
 	if c.pipe == nil {
-		exe, err := os.Executable()
+		exe, err := helperExe()
 		if err != nil {
 			return
 		}
@@ -148,7 +148,7 @@ func buildPointerPanel(arrow objc.ID) (panel, arrowView objc.ID) {
 const (
 	cgWindowListOptionOnScreenBelowWindow = 1 << 2
 
-	// The held-pointer picture goes right below the Dock (20) and the menu bar
+	// The pictures of the pointer's window go right below the Dock (20) and the menu bar
 	// (24), which stay as they are, and above the apps' windows.
 	peekLevel = 19
 )
@@ -197,13 +197,14 @@ func windowCovered(cg *darwinCG, wapi *darwinWinAPI, helper *darwinBackend, id u
 	return false
 }
 
-// darwinPeek is the picture shown while the pointer is held down: the display
-// from the pointer's window down to the desktop.
+// darwinPeek is a picture of an area of the screen from the pointer's window
+// down to the desktop: the whole display while the pointer is held down, or,
+// with a mask, the patch around its tip.
 type darwinPeek struct {
 	cg    *darwinCG
-	panel objc.ID
-	layer objc.ID
-	area  cgRect // the display shown, in global top-left coordinates
+	panel objc.ID // covers the display: AppKit moves a smaller one out from under the menu bar
+	layer objc.ID // holds the picture
+	area  cgRect  // what is shown, in global top-left coordinates
 	shown bool
 	at    time.Time
 }
@@ -222,39 +223,75 @@ func buildPeek(cg *darwinCG) *darwinPeek {
 	return p
 }
 
-// capture is the display around pt as it would look with nothing above the window.
-func (p *darwinPeek) capture(id uint32, pt cgPoint) uintptr {
-	if p.cg.windowImage == nil {
-		return 0
+// buildPatch is a peek for patchArea, thinning out toward its edge.
+func buildPatch(cg *darwinCG) *darwinPeek {
+	raw, err := patchMaskPNG(int(2 * patchRadiusPt))
+	if err != nil {
+		return nil
 	}
-	p.area = p.cg.displayBounds(p.cg.mainDisplayID())
+	img := newNSImage(raw)
+	if img == 0 {
+		return nil
+	}
+	sel := objc.RegisterName
+	defer img.Send(sel("release"))
+	p := buildPeek(cg)
+	if p == nil {
+		return nil
+	}
+	class := objc.ID(objc.GetClass("CALayer"))
+	mask, layer := class.Send(sel("layer")), class.Send(sel("layer"))
+	mask.Send(sel("setFrame:"), cgRect{W: 2 * patchRadiusPt, H: 2 * patchRadiusPt})
+	mask.Send(sel("setContents:"), img)
+	layer.Send(sel("setMask:"), mask)
+	p.layer.Send(sel("addSublayer:"), layer)
+	p.layer = layer
+	p.panel.Send(sel("setAlphaValue:"), float64(0))
+	return p
+}
+
+func patchArea(tip cgPoint) cgRect {
+	return cgRect{X: tip.X - patchRadiusPt, Y: tip.Y - patchRadiusPt, W: 2 * patchRadiusPt, H: 2 * patchRadiusPt}
+}
+
+// displayAt is the bounds of the display pt is on.
+func displayAt(cg *darwinCG, pt cgPoint) cgRect {
 	var ids [16]uint32
 	var n uint32
-	if p.cg.getActiveDisplayList(uint32(len(ids)), &ids[0], &n) == 0 {
+	if cg.getActiveDisplayList(uint32(len(ids)), &ids[0], &n) == 0 {
 		for _, d := range ids[:n] {
-			if b := p.cg.displayBounds(d); pt.X >= b.X && pt.Y >= b.Y && pt.X < b.X+b.W && pt.Y < b.Y+b.H {
-				p.area = b
+			if b := cg.displayBounds(d); pt.X >= b.X && pt.Y >= b.Y && pt.X < b.X+b.W && pt.Y < b.Y+b.H {
+				return b
 			}
 		}
 	}
-	return p.cg.windowImage(p.area, cgWindowListOptionOnScreenBelowWindow|cgWindowListOptionIncludingWindow, id, 0)
+	return cg.displayBounds(cg.mainDisplayID())
 }
 
-// show draws the window's current picture, bringing the panel up the first time.
-func (p *darwinPeek) show(id uint32, pt cgPoint) bool {
-	if p.shown && time.Since(p.at) < peekRefresh {
+// captureBelow is area as it would look with nothing above the window.
+func captureBelow(cg *darwinCG, id uint32, area cgRect) uintptr {
+	if cg.windowImage == nil {
+		return 0
+	}
+	return cg.windowImage(area, cgWindowListOptionOnScreenBelowWindow|cgWindowListOptionIncludingWindow, id, 0)
+}
+
+// show draws the area's current picture, bringing the panel up the first time.
+func (p *darwinPeek) show(id uint32, area cgRect) bool {
+	if p.shown && area == p.area && time.Since(p.at) < peekRefresh {
 		return true
 	}
-	img := p.capture(id, pt)
+	img := captureBelow(p.cg, id, area)
 	if img == 0 {
 		return p.shown
 	}
 	sel := objc.RegisterName
-	p.layer.Send(sel("setContents:"), img)
-	p.cg.imageRelease(img)
-	p.at = time.Now()
+	d := displayAt(p.cg, cgPoint{X: area.X + area.W/2, Y: area.Y + area.H/2})
 	mainH := p.cg.displayBounds(p.cg.mainDisplayID()).H
-	p.panel.Send(sel("setFrame:display:"), cgRect{X: p.area.X, Y: mainH - p.area.Y - p.area.H, W: p.area.W, H: p.area.H}, true)
+	p.panel.Send(sel("setFrame:display:"), cgRect{X: d.X, Y: mainH - d.Y - d.H, W: d.W, H: d.H}, true)
+	p.setLayer(cgRect{X: area.X - d.X, Y: d.Y + d.H - area.Y - area.H, W: area.W, H: area.H}, objc.ID(img))
+	p.cg.imageRelease(img)
+	p.area, p.at = area, time.Now()
 	if !p.shown {
 		p.panel.Send(sel("orderFrontRegardless"))
 		p.shown = true
@@ -268,13 +305,39 @@ func (p *darwinPeek) hide() {
 	}
 	sel := objc.RegisterName
 	p.panel.Send(sel("orderOut:"), objc.ID(0))
-	p.layer.Send(sel("setContents:"), objc.ID(0))
+	p.setLayer(cgRect{}, 0)
 	p.shown = false
 }
 
+// setLayer places the picture at once: left to itself, a layer glides to a new
+// frame and fades from the old picture to the new.
+func (p *darwinPeek) setLayer(frame cgRect, img objc.ID) {
+	sel := objc.RegisterName
+	tx := objc.ID(objc.GetClass("CATransaction"))
+	tx.Send(sel("begin"))
+	tx.Send(sel("setDisableActions:"), true)
+	p.layer.Send(sel("setFrame:"), frame)
+	p.layer.Send(sel("setContents:"), img)
+	tx.Send(sel("commit"))
+}
+
+// newNSImage is an image the caller releases, or 0.
+func newNSImage(raw []byte) objc.ID {
+	if len(raw) == 0 {
+		return 0
+	}
+	sel := objc.RegisterName
+	data := objc.ID(objc.GetClass("NSData")).Send(sel("dataWithBytes:length:"), unsafe.Pointer(&raw[0]), uint64(len(raw)))
+	runtime.KeepAlive(raw)
+	if data == 0 {
+		return 0
+	}
+	return objc.ID(objc.GetClass("NSImage")).Send(sel("alloc")).Send(sel("initWithData:"), data)
+}
+
 // RunPointer draws feedback on the initial thread, above every window, so the
-// person sees each move and press even in a covered window, and shows that
-// window while they hold the pointer down. It never posts input or takes focus.
+// person sees each move and press even in a covered window, and shows them that
+// window as they point at the pointer or hold it down. It never posts input or takes focus.
 func RunPointer() {
 	if _, err := loadVDispAPI(); err != nil {
 		return
@@ -300,15 +363,10 @@ func RunPointer() {
 	app.Send(sel("finishLaunching"))
 
 	raw, err := renderPointerPNG()
-	if err != nil || len(raw) == 0 {
+	if err != nil {
 		return
 	}
-	data := class("NSData").Send(sel("dataWithBytes:length:"), unsafe.Pointer(&raw[0]), uint64(len(raw)))
-	runtime.KeepAlive(raw)
-	if data == 0 {
-		return
-	}
-	arrow := class("NSImage").Send(sel("alloc")).Send(sel("initWithData:"), data)
+	arrow := newNSImage(raw)
 	if arrow == 0 {
 		return
 	}
@@ -316,13 +374,14 @@ func RunPointer() {
 	arrow.Send(sel("setSize:"), cgSize{W: pointerSizePt, H: pointerSizePt})
 
 	panel, arrowView := buildPointerPanel(arrow)
-	peek := buildPeek(cg)
-	if panel == 0 || peek == nil {
+	peek, patch := buildPeek(cg), buildPatch(cg)
+	if panel == 0 || peek == nil || patch == nil {
 		return
 	}
 	defer func() {
 		peek.hide()
-		for _, p := range []objc.ID{panel, peek.panel} {
+		patch.hide()
+		for _, p := range []objc.ID{panel, peek.panel, patch.panel} {
 			p.Send(sel("close"))
 			p.Send(sel("release"))
 		}
@@ -369,7 +428,8 @@ func RunPointer() {
 		covered bool // the pointed-at pointer's window is, as of checked
 		checked time.Time
 		held    bool
-		takes   bool // the panel takes the mouse
+		takes   bool  // the panel takes the mouse
+		opacity fader // the patch's
 	)
 
 	for {
@@ -416,7 +476,7 @@ func RunPointer() {
 				held = false
 				peek.hide()
 			} else {
-				peek.show(cur.targetWID, cur.p)
+				peek.show(cur.targetWID, displayAt(cg, cur.p))
 			}
 		}
 		if !held {
@@ -428,7 +488,7 @@ func RunPointer() {
 				covered, checked = windowCovered(cg, wapi, helper, cur.targetWID), now
 				if covered && !was {
 					// The first picture takes several times longer than the next ones: before the press.
-					if img := peek.capture(cur.targetWID, cur.p); img != 0 {
+					if img := captureBelow(cg, cur.targetWID, displayAt(cg, cur.p)); img != 0 {
 						cg.imageRelease(img)
 					}
 				}
@@ -438,6 +498,17 @@ func RunPointer() {
 			if take := over && covered; take != takes {
 				takes = take
 				panel.Send(sel("setIgnoresMouseEvents:"), !take)
+			}
+			// It fades out where it was, with its last picture.
+			on := takes && patch.show(cur.targetWID, patchArea(cur.p))
+			if on {
+				last = now
+			}
+			if was := opacity.v; opacity.step(on, now) != was {
+				patch.panel.Send(sel("setAlphaValue:"), opacity.v)
+			}
+			if !on && opacity.v == 0 {
+				patch.hide()
 			}
 		}
 
@@ -461,7 +532,7 @@ func RunPointer() {
 		ev := app.Send(sel("nextEventMatchingMask:untilDate:inMode:dequeue:"), ^uint64(0), until, mode, true)
 		if ev != 0 {
 			if takes && !held && objc.Send[uint64](ev, sel("type")) == 1 && ev.Send(sel("window")) == panel { // NSEventTypeLeftMouseDown
-				held = peek.show(cur.targetWID, cur.p)
+				held = peek.show(cur.targetWID, displayAt(cg, cur.p))
 			}
 			app.Send(sel("sendEvent:"), ev)
 		}

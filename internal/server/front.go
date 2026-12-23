@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -13,10 +14,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/handoff"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 // Front serves the daemon's two sockets from the moment they are open, before the store is opened
@@ -128,10 +131,10 @@ func (f *Front) RebindTCP(addr string) error {
 	if rel, ok := old.(releasable); ok {
 		_ = rel.Release()
 	}
-	l, err := net.Listen("tcp", addr)
+	l, err := listenAgain(addr)
 	if err != nil {
 		// Restore the previous listener so the daemon never loses TCP access.
-		if back, berr := net.Listen("tcp", oldAddr); berr == nil {
+		if back, berr := listenAgain(oldAddr); berr == nil {
 			if wasKept {
 				back = handoff.Keep(back)
 			}
@@ -146,6 +149,17 @@ func (f *Front) RebindTCP(addr string) error {
 	f.tcp = l
 	f.serveTCP(l, nextGen)
 	return nil
+}
+
+// listenAgain listens on addr, its port just let go. A child process that is being started holds a
+// copy of the old listener till its exec, some milliseconds: a port in use is tried for a second.
+func listenAgain(addr string) (net.Listener, error) {
+	for end := time.Now().Add(time.Second); ; time.Sleep(2 * time.Millisecond) {
+		l, err := net.Listen("tcp", addr)
+		if err == nil || !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(end) {
+			return l, err
+		}
+	}
 }
 
 // Use puts the server's handlers in place of starting's, at once for every request after.
@@ -254,6 +268,7 @@ func isStartingNonDocPath(p string) bool {
 func serveStarting(w http.ResponseWriter, r *http.Request) {
 	get := r.Method == http.MethodGet || r.Method == http.MethodHead
 	switch {
+	case get && webapp.Planet(w, r):
 	case r.URL.Path == "/_ir/health" && get:
 		w.Header().Set("Retry-After", "1")
 		reply(w, http.StatusServiceUnavailable, map[string]bool{"ok": false, "starting": true})
@@ -280,13 +295,14 @@ func startingJSON(w http.ResponseWriter) {
 }
 
 // startingPage is the page a browser loading any path gets while the daemon starts: the mark and
-// Iridium at its top left (no name of this one: it is anyone's), a large ring, its green arc
-// turning, three chevrons lit from the bottom up in it, its one word for screen readers alone
-// (kumo, 2026-12-07: a big animation, less text), and a wait on /_ir/health; its inline style
-// and script are the only things its CSP allows.
+// Iridium at its top left (no name of this one: it is anyone's), the planet in the middle, a light
+// running round its electrons, one word under it (kumo, 2026-12-22), and a wait on /_ir/health; its CSP
+// allows its inline style and script and the planet's scripts (webapp.Planet).
 //
 //go:embed starting.html
-var startingPage []byte
+var startingHTML []byte
+
+var startingPage = webapp.Stamp(startingHTML)
 
 var startingCSP = func() string {
 	hash := func(open, close string) string {
@@ -299,7 +315,7 @@ var startingCSP = func() string {
 		sum := sha256.Sum256([]byte(s[a+len(open) : b]))
 		return "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
 	}
-	return fmt.Sprintf("default-src 'none'; style-src %s; script-src %s; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+	return fmt.Sprintf("default-src 'none'; style-src %s; script-src %s 'self'; worker-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 		hash("<style>", "</style>"), hash("<script>", "</script>"))
 }()
 

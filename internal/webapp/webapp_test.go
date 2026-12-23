@@ -157,7 +157,7 @@ func (h *harness) open(origin string) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	tok, err := AppToken(g, state)
+	tok, err := AppToken(g)
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -1088,7 +1088,7 @@ func TestOpenAccessHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer core.Close()
-	tok, err := AppToken(core, dir)
+	tok, err := AppToken(core)
 	if err != nil {
 		t.Fatal(err)
 	}

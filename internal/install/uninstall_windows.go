@@ -13,6 +13,9 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/kumoSleeping/iridium/internal/macapp"
+	"github.com/kumoSleeping/iridium/internal/osnotice"
 )
 
 // installedImage excludes other copies, helper programs and everything under state.
@@ -187,6 +190,7 @@ func uninstallManaged(prefix string, purge, allUsers bool) error {
 	if err := removeLegacyRegistration(prefix); err != nil {
 		return err
 	}
+	osnotice.Forget(macapp.ID)
 	// Remove the top-level Start menu link left by the built-in installer. Inno removes its own
 	// Start menu folder and optional desktop entry on completion.
 	if p, err := startMenuLink(); err == nil {
@@ -309,6 +313,7 @@ func uninstallApp(prefix, link, unit string, purge bool) error {
 	if err := registry.DeleteKey(registry.CURRENT_USER, uninstallKey); err != nil && !errors.Is(err, registry.ErrNotExist) {
 		return err
 	}
+	osnotice.Forget(macapp.ID)
 	for _, p := range []string{link, filepath.Join(prefix, "ir.cmd")} {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 			return err

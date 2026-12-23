@@ -64,6 +64,9 @@ type winChrome struct {
 // chromeFor is the window's keys on goos with its rail at at (left, top), hidden or not,
 // the page in the portrait layout (web/src/ui.tsx PHONE) or not.
 func chromeFor(goos, at string, hidden, portrait bool) winChrome {
+	if goos == "android" {
+		return winChrome{} // no window, no rail: the page has the servers (web/src/serverrail.tsx)
+	}
 	mac := goos == "darwin"
 	if portrait && at == "top" && hidden {
 		if mac {
@@ -102,10 +105,11 @@ func lightsRoom(n int, b mui.TitleBar) float32 {
 
 // pageChrome is what a page is told of its window's keys: where its own go (keys: right, close,
 // "" none) and the room at its top bar's left end the window's own take over it (inset; CSS
-// pixels).
+// pixels). Rail, a phone's alone: the rail stands beside the page, which has none of its own then.
 type pageChrome struct {
 	Keys  string  `json:"keys"`
 	Inset float32 `json:"inset"`
+	Rail  bool    `json:"rail,omitempty"`
 }
 
 // tellChrome tells p its window's keys as they are now (pageChrome), if it is in a window with a
@@ -294,3 +298,11 @@ d.appendChild(k);document.body.appendChild(d);document.documentElement.style.set
 setInterval(plain,1000);
 })();
 `, runtime.GOOS == "darwin") + css(`#root{box-sizing:border-box;padding-top:var(--ir-strip,0px)}`)
+
+// frameJS is what a page is given of its window: chromeJS; on a phone, which has none, phoneJS.
+func frameJS() string {
+	if isPhone {
+		return phoneJS
+	}
+	return chromeJS
+}

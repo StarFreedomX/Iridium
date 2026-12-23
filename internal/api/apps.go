@@ -74,8 +74,14 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string `json:"users,omitempty"`
-	ManagedLogins bool     `json:"managedLogins,omitempty"`
+	Users []string `json:"users,omitempty"`
+	// Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+	// own ID each said (internal/machineid); "" none, or several say so.
+	Node string `json:"node,omitempty"`
+	// InOnly: an Iridium linked from its side alone: nothing is asked of it from
+	// here, so its settings cannot be shown.
+	InOnly        bool `json:"inOnly,omitempty"`
+	ManagedLogins bool `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
 	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
@@ -120,11 +126,15 @@ type SetOwner struct {
 // Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
 //
 // On the host and a Link (docs/access.md "成员"), a row also says the Harness it uses (Harness: kinds,
-// or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
-// may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
+// or "*" every kind; nil in a write keeps what the row has, a new row every kind, a Link's none)
+// and whether it may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash with it;
+// at the host, given with no Harness and no groups said, every group too.
 type MachineGrant struct {
-	Admin     bool     `json:"admin,omitempty"`
-	Bash      bool     `json:"bash,omitempty"`
+	Admin bool `json:"admin,omitempty"`
+	Bash  bool `json:"bash,omitempty"`
+	// ICU: a computer's row alone (its files and terminal, Bash, with it); at the host and over a
+	// Link, Computer Use is Bash's.
+	ICU       bool     `json:"icu,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
 	Harness   []string `json:"harness,omitempty"`
@@ -143,6 +153,7 @@ type MachineMember struct {
 	Who       string   `json:"who"`
 	Admin     bool     `json:"admin"`
 	Bash      bool     `json:"bash"`
+	ICU       bool     `json:"icu,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
 	Harness   []string `json:"harness,omitempty"`
@@ -152,6 +163,8 @@ type MachineMember struct {
 type MachineAccess struct {
 	Master string          `json:"master"`
 	Users  []MachineMember `json:"users"`
+	// Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
+	Nodes []ComputerNode `json:"nodes,omitempty"`
 }
 
 type SetMaster struct {
@@ -529,6 +542,13 @@ const (
 	// NeedLinkOffer: an inbound-only linked node offers an outbound Link share back over the
 	// existing connection for a local administrator to confirm (Need.LinkOffer).
 	NeedLinkOffer NeedKind = "link_offer"
+	// NeedComputerNode: a linked Iridium uses Computer in a turn of a third node's person
+	// (Need.ComputerNode): its owner alone sees and answers whether that one may say so.
+	NeedComputerNode NeedKind = "computer_node"
+	// NeedConnect: the desktop app of one with no login here applies for one, or to share its
+	// computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
+	// "申请账号"). It waits till it is answered or taken back.
+	NeedConnect NeedKind = "connect"
 )
 
 // Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
@@ -586,6 +606,41 @@ type Need struct {
 	LinkAccess *LinkAccessAsk `json:"linkAccess,omitempty"`
 	// LinkOffer: link_offer, an outbound share offer over an existing inbound Link.
 	LinkOffer *LinkOfferAsk `json:"linkOffer,omitempty"`
+	// ComputerNode: computer_node, the linked Iridium asking and whom it names.
+	ComputerNode *ComputerNodeAsk `json:"computerNode,omitempty"`
+	// Connect: connect, what is applied for (Name: who applies; Code: both sides show).
+	Connect *ConnectAsk `json:"connect,omitempty"`
+}
+
+// ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
+// here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
+// node ID, where it is shared. Page: made on a login page here, which says no computer: Browser it
+// is ("Android · Chrome"), Place its country ("JP"), each if known.
+type ConnectAsk struct {
+	Way      string `json:"way"`
+	Computer string `json:"computer"`
+	OS       string `json:"os,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Page     bool   `json:"page,omitempty"`
+	Browser  string `json:"browser,omitempty"`
+	Place    string `json:"place,omitempty"`
+}
+
+// ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of
+// another node ("<node>/<login>").
+type ComputerNodeAsk struct {
+	Node     string `json:"node"`
+	NodeName string `json:"nodeName,omitempty"`
+	Who      string `json:"who"`
+	WhoName  string `json:"whoName,omitempty"`
+}
+
+// ComputerNode is a linked Iridium an owner lets use their computers for other nodes' people
+// (allowed on a computer_node card; DELETE /v1/internal/computers/nodes/{node} takes it back).
+type ComputerNode struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	At   int64  `json:"at"`
 }
 
 // NewLinkAccessAsk is POST /v1/internal/nodes/{node}/ask-access.
@@ -674,7 +729,8 @@ type NeedAnswer struct {
 	Allow bool `json:"allow"`
 	// Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
 	Back bool `json:"back,omitempty"`
-	// Member: allowing a Link request also gives who asked Member on this Iridium.
+	// Member: allowing a Link request, or an application for a login, also gives who asked Member
+	// on this Iridium.
 	Member bool `json:"member,omitempty"`
 	// GitHubNode: a link_bind of two logins with different GitHub accounts: whose the pair acts by.
 	GitHubNode string `json:"githubNode,omitempty"`

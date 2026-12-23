@@ -56,18 +56,36 @@ const SHELLS = new Set(["bash", "exec_command", "shell", "local_shell"]);
 /** Whether a tool is a shell: its calls show the command and no name. */
 export const isShell = (name?: string) => SHELLS.has((name ?? "").toLowerCase());
 
+type Call = { name?: string; input?: string };
+/** What a shell call's words say, read once for each: they are read letter by letter, and every row
+ *  of a channel asks of each of its calls again as the channel is opened. Kept up to ROOM letters. */
+const ROOM = 2_000_000;
+function readOnce<T>(read: (t: Call) => T): (t: Call) => T {
+  const kept = new Map<string, T>();
+  let long = 0;
+  return (t) => {
+    const k = t.input;
+    if (!k || !isShell(t.name)) return read(t);
+    if (kept.has(k)) return kept.get(k)!;
+    if ((long += k.length) > ROOM) (kept.clear(), (long = k.length));
+    const v = read(t);
+    kept.set(k, v);
+    return v;
+  };
+}
+
 /** A call's sort, if it runs a shell command. */
-export function cmdOfCall(t: { name?: string; input?: string }): Cmd | undefined {
+export const cmdOfCall = /* @__PURE__ */ readOnce((t): Cmd | undefined => {
   const i = shellInput(t);
   return i && cmdOf(commandOf(i), typeof i.description === "string" ? i.description : undefined);
-}
+});
 
 /** Whether a call is only an agent naming its session or a channel (ir api channel.update
  *  channel_id=<id> data.name=…, or the older ir rename): the chat leaves it out. */
-export function renameOnly(t: { name?: string; input?: string }): boolean {
+export const renameOnly = /* @__PURE__ */ readOnce((t): boolean => {
   const i = shellInput(t);
   return !!i && renames(commandOf(i));
-}
+});
 
 function renames(command: string): boolean {
   const segs = segments(command);
@@ -197,10 +215,10 @@ export function opensSession(t: { name?: string; input?: string }): boolean {
 
 /** An ir call's subcommand and the words after it (past cd, env, sudo, bash -c): the first ir the
  *  command runs; none for a call that runs no ir. */
-export function irOfCall(t: { name?: string; input?: string }): { sub: string; args: string[] } | undefined {
+export const irOfCall = /* @__PURE__ */ readOnce((t): { sub: string; args: string[] } | undefined => {
   const i = shellInput(t);
   return i && irOf(commandOf(i));
-}
+});
 
 function irOf(command: string): { sub: string; args: string[] } | undefined {
   for (const seg of segments(command)) {

@@ -1,12 +1,10 @@
 // Concept hint popovers (classic circle-exclamation trigger, hover + click) and Settings › 导览:
 // a handbook for users (guidetopics.ts), built in the settings' pure-paper design language.
-import { Popover } from "@base-ui/react/popover";
+import { waveLeaf } from "./wavehue";
 import {
-  ArrowRight,
   BookOpen,
   Check,
   ChevronRight,
-  CircleAlert,
   Copy,
   Database,
   Globe,
@@ -25,8 +23,9 @@ import { useState, type ReactNode } from "react";
 import { guideContent, guideTopicById, type GuideActionTarget, type GuideTopic, type GuideTopicId } from "./guidetopics";
 import { t, useLang } from "./i18n";
 import { Block, Field, KEY } from "./rows";
-import { toast } from "./toast";
-import { cn, PopoverPortal } from "./ui";
+import { failed, toast } from "./toast";
+import { writeText } from "./clipboard";
+import { cn } from "./ui";
 
 const TOPIC_ICON: Record<GuideTopicId, LucideIcon> = {
   home: BookOpen,
@@ -73,67 +72,6 @@ function DefinitionText({ text }: { text: string }) {
   );
 }
 
-/** Classic circle-exclamation concept hint: opens on hover or click (desktop & touch), shows a
- *  concise formal definition, and optionally jumps straight to its Settings › Guide chapter. */
-export function ConceptHint({
-  title,
-  body,
-  compact = false,
-  onOpenGuide,
-  className,
-}: {
-  title: string;
-  body: string;
-  compact?: boolean;
-  onOpenGuide?: () => void;
-  className?: string;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger
-        openOnHover
-        delay={180}
-        closeDelay={140}
-        aria-label={title}
-        onClick={(e) => e.stopPropagation()}
-        className={cn(
-          "g-press inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full text-ink-3 transition-colors hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink",
-          compact ? "size-5 justify-center" : "h-6 px-2 text-xs font-normal",
-          className,
-        )}
-      >
-        <CircleAlert size={compact ? 12 : 13} aria-hidden className="shrink-0" />
-        {!compact && <span>{title}</span>}
-      </Popover.Trigger>
-      <PopoverPortal>
-        <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={10} className="z-60">
-          <Popover.Popup className="g-unfold glass thick float flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-2 rounded-xl p-3.5 text-left text-ink outline-none">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-              <CircleAlert size={13} aria-hidden className="shrink-0 text-ink-2" />
-              <span>{title}</span>
-            </div>
-            <p className="m-0 text-xs leading-5 text-ink-2">{body}</p>
-            {onOpenGuide && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenGuide();
-                }}
-                className="g-press mt-0.5 inline-flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 -ml-1.5 text-xs font-medium text-ink hover:g-picked"
-              >
-                <span>{t("concept.openGuide")}</span>
-                <ArrowRight size={12} aria-hidden />
-              </button>
-            )}
-          </Popover.Popup>
-        </Popover.Positioner>
-      </PopoverPortal>
-    </Popover.Root>
-  );
-}
-
 /** Quiet typography-first scenario entry under 何为 Iridium: pure paper at rest, lifted on hover. */
 function ScenarioItem({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) {
   return (
@@ -165,9 +103,10 @@ function TopicRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) 
       className="group g-press relative flex w-full min-w-0 items-start gap-3 rounded-md px-2.5 py-2.5 text-left hover:g-picked-row"
     >
       <Icon
+        {...waveLeaf}
         size={15}
         aria-hidden
-        className="mt-[3px] shrink-0 text-ink-3 transition-colors group-hover:g-tint-accent"
+        className="mt-[3px] shrink-0 text-ink-3 group-hover:g-tint-accent"
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-sm font-medium leading-5 text-ink">{topic.title}</span>
@@ -186,14 +125,15 @@ function TopicRow({ topic, onOpen }: { topic: GuideTopic; onOpen: () => void }) 
 function CalloutRow({ code, note }: { code: string; note: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    void navigator.clipboard?.writeText(code).then(() => {
+    void writeText(code).then(() => {
       setCopied(true);
       toast(t("msg.copied"));
       setTimeout(() => setCopied(false), 1600);
-    });
+    }, failed);
   };
   return (
     <div
+      {...waveLeaf}
       className="group flex items-start gap-2.5 rounded-lg py-2 pr-2 pl-3 transition-colors hover:bg-fill/45"
       style={{ boxShadow: "inset 2px 0 0 color-mix(in oklch, var(--wave-deep) 55%, var(--edge))" }}
     >
@@ -371,7 +311,7 @@ export function GuideTopicPage({
                     <div key={pt.title} className="flex items-start gap-3">
                       {stepped ? (
                         <div className="flex flex-col items-center self-stretch pt-0.5">
-                          <span className="g-picked g-tint-accent grid size-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold tabular-nums">
+                          <span {...waveLeaf} className="g-picked g-tint-accent grid size-5 shrink-0 place-items-center rounded-full font-mono text-[11px] font-semibold tabular-nums">
                             {i + 1}
                           </span>
                           {i < sec.points!.length - 1 && <span aria-hidden className="mt-1 w-px flex-1 bg-edge" />}

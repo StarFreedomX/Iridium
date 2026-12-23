@@ -4,7 +4,6 @@
 // Desktop App Settings have moved into the web Settings surface (web/src/appsettings.tsx).
 import {
   ArrowRight,
-  ChevronLeft,
   CircleArrowUp,
   Globe,
   LoaderCircle,
@@ -16,24 +15,19 @@ import {
 import { Menu } from "@base-ui/react/menu";
 import { type ReactNode, useEffect, useState } from "react";
 import { Choice } from "../choice";
+import { PlanetHead, PlanetPage, PlanetWords } from "../planet";
 import { cn, MENU_ITEM, IconKey, IrMark, SureKey, Tip, usePointAnchor, MenuPortal } from "../ui";
 import { ask, clipboardKeys, followTheme, onAnswer, whenReady } from "./bridge";
-import { useWords, w } from "./words";
+import { appLang, useWords, w } from "./words";
 import { Fold, useFolding } from "./fold";
 import { WinKeyPair } from "../winkey";
+import { ServerPage } from "./connect";
+import { Face, type Server } from "./serverface";
 import { busyAfter, ranOut, waitFor, type Stage } from "./busy";
 
-type Server = {
-  url: string;
-  host: string;
-  loggedIn: boolean;
-  title?: string; // its name in the app, given on its page
-  face?: string; // the Iridium's own (GET /v1/internal/face), a data: URL; none: not set
-  local?: boolean;
-  status?: string; // this computer's own: 运行中, 启动中…
-};
 type State = {
-  os?: string; // the app's system: darwin, windows, linux
+  os?: string; // the app's system: darwin, windows, linux, android
+  current?: string; // the server used last
   servers: Server[];
   server?: boolean; // this computer's local web server on
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
@@ -58,7 +52,7 @@ function UpdateKey({ st }: { st: State }) {
     return (
       <button type="button" className={key} onClick={() => ask("ir:update:restart")}>
         <CircleArrowUp size={13} aria-hidden />
-        {w("重启以更新到 {v}", { v: st.update })}
+        {w(st.os === "android" ? "下载 {v}" : "重启以更新到 {v}", { v: st.update })}
       </button>
     );
   if (typeof st.updatePct === "number")
@@ -95,6 +89,7 @@ export function Login({ initialView }: { initialView?: Part }) {
   const [busy, setBusy] = useState(""); // a server being logged in to; "+" one typed; "local"
   const [stage, setStage] = useState<Stage>("asked");
   const [note, setNote] = useState<Note | null>(null);
+  const [picked, setPicked] = useState(""); // a server with no login here, on its own page
 
   useEffect(() => {
     const stop = onAnswer((d) => {
@@ -108,7 +103,7 @@ export function Login({ initialView }: { initialView?: Part }) {
         });
       if (typeof d.view === "string") {
         const p = partOf(d.view);
-        if (p) (setNote(null), setPart(p));
+        if (p) (setNote(null), setPart(p), setPicked(""));
       }
       if (!Array.isArray(d.servers)) {
         const look: Partial<State> = {};
@@ -126,6 +121,7 @@ export function Login({ initialView }: { initialView?: Part }) {
         });
         setPart((p) => p ?? (s.servers.length === 0 ? "who" : "add"));
       }
+      if (typeof d.pick === "string") (setBusy(""), setNote(null), setPart("add"), setPicked(d.pick));
       const server = typeof d.server === "string" ? d.server : undefined;
       if (typeof d.number === "string" || typeof d.allow === "string" || typeof d.code === "string") {
         const text =
@@ -155,13 +151,16 @@ export function Login({ initialView }: { initialView?: Part }) {
   }, [busy, stage]);
 
   const go = (p: Part) => (setNote(null), setPart(p));
-  const login = (to: string, key: string) => {
+  const go2 = (cmd: "login" | "reach") => (to: string, key: string) => {
     if (!to || busy === "+" || busy === "local" || busy === to) return;
     setBusy(key);
     setStage("asked");
     setNote(null);
-    if (!ask("ir:login:" + to)) (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
+    if (!ask(`ir:${cmd}:${to}`)) (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
   };
+
+  const login = go2("login");
+  const server = st?.servers.find((s) => s.url === picked && !s.loggedIn);
 
   // The window's keys at the top bar's right end, as the app has them (keys: right, close alone,
   // "" none: a Mac's own, at its top left).
@@ -188,53 +187,60 @@ export function Login({ initialView }: { initialView?: Part }) {
 
   return (
     <div className="h-full bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
-      <header
-        data-app-drag
-        className="fixed inset-x-0 top-0 z-10 flex h-12 items-center gap-1.5 bg-paper pr-2 pl-4 text-sm font-semibold tracking-tight"
-      >
-        {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
-        {part === "who" && <IrMark size={15} className="text-ink" />}
-        <span className="flex-1">{part === "who" ? "Iridium" : part === "add" ? w("添加服务器") : ""}</span>
-        {st && <UpdateKey st={st} />}
-        {winKeys()}
-      </header>
-      <main
-        className={cn(
-          "no-bar flex h-full flex-col items-center overflow-y-auto",
-          part === "who" && "justify-center",
-          part === "add" && "w-full",
+      <PlanetPage
+        zh={appLang() === "zh"}
+        bar={(dots) => (
+          <header data-app-drag className="fixed inset-x-0 top-0 z-10 flex h-12 items-center gap-2 pr-2 pl-4 text-[15px] font-semibold tracking-tight">
+            {!!chrome?.inset && <span aria-hidden className="shrink-0" style={{ width: chrome.inset }} />}
+            <IrMark size={20} className="text-ink" />
+            <span className="flex-1">Iridium</span>
+            {dots}
+            {st && <UpdateKey st={st} />}
+            {winKeys()}
+          </header>
         )}
       >
         {st && part && (
-          <Swap id={part}>
-            {part === "add" ? (
-              <AddPage
-                st={st}
-                busy={busy}
+          <Swap id={part === "add" && server ? server.url : part}>
+            {part === "add" && server ? (
+              <ServerPage
+                s={server}
+                phone={st.os === "android"}
+                me={st.servers.find((s) => s.name)?.name ?? ""}
                 note={note}
-                login={login}
-                back={st.servers.length === 0 ? () => go("who") : undefined}
+                busy={busy === server.url}
+                login={() => login(server.url, server.url)}
+                back={() => (setNote(null), setPicked(""))}
               />
+            ) : part === "add" ? (
+              <AddPage st={st} busy={busy} note={note} reach={go2("reach")} pick={(u) => (setNote(null), setPicked(u))} back={backOf(st, () => go("who"))} />
             ) : (
-              <div className="flex w-[min(calc(420px*var(--s)),calc(100vw-24px))] flex-col py-16">
-                <FirstLaunch
-                  entering={busy === "local" || st.servers.some((s) => s.local && s.status === "启动中")}
-                  note={note}
-                  enter={() => {
-                    setBusy("local");
-                    setStage("asked");
-                    setNote(null);
-                    ask("ir:enter-local");
-                  }}
-                  more={() => go("add")}
-                />
-              </div>
+              <FirstLaunch
+                entering={busy === "local" || st.servers.some((s) => s.local && s.status === "启动中")}
+                note={note}
+                enter={() => {
+                  setBusy("local");
+                  setStage("asked");
+                  setNote(null);
+                  ask("ir:enter-local");
+                }}
+                more={() => go("add")}
+              />
             )}
           </Swap>
         )}
-      </main>
+      </PlanetPage>
     </div>
   );
+}
+
+/** 返回 on 添加服务器: to the first page while there is no server; on a phone, to the server used last
+ *  (its first page is this one). */
+function backOf(st: State, who: () => void): (() => void) | undefined {
+  if (st.os !== "android") return st.servers.length === 0 ? who : undefined;
+  const mine = st.servers.filter((s) => s.loggedIn);
+  const to = mine.find((s) => s.url === st.current) ?? mine[0];
+  return to && (() => ask("ir:open:" + to.url));
 }
 
 /** The part shown: when id changes, the old one fades out, then the new one fades in. */
@@ -251,7 +257,7 @@ function Swap({ id, children }: { id: string; children: ReactNode }) {
     <div
       key={shown.id}
       className={cn(
-        "flex w-full flex-col items-center transition-opacity ease-(--ease-out)",
+        "w-full transition-opacity ease-(--ease-out)",
         out ? "opacity-0" : "g-fade opacity-100",
       )}
       style={{ transitionDuration: `${FADE}ms` }}
@@ -274,19 +280,16 @@ function FirstLaunch({
   more: () => void;
 }) {
   return (
-    <div className="flex flex-col items-center gap-6 py-4 text-center">
-      <div className="g-picked grid size-16 place-items-center rounded-2xl text-ink">
-        <IrMark size={30} />
-      </div>
-      <h1 className="m-0 text-[20px] font-semibold tracking-tight text-ink">Iridium</h1>
-      <Choice
-        no={{ children: w("连接已有服务器"), onClick: more, disabled: entering }}
-        go={{ children: w("打开本机"), onClick: enter, busy: entering }}
-      />
+    <>
+      <PlanetHead title={w("开始使用 Iridium")} />
+      <Choice go={{ children: w("打开本机"), onClick: enter, busy: entering }} />
+      <PlanetWords onClick={more} disabled={entering}>
+        {w("连接已有服务器")}
+      </PlanetWords>
       <Fold state={note && !note.server ? "in" : "out"}>
-        <p className={cn("m-0 text-center text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
+        <p className={cn("m-0 pt-2.5 text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
       </Fold>
-    </div>
+    </>
   );
 }
 
@@ -341,21 +344,6 @@ const DOT = {
 
 function Lamp({ color }: { color: string }) {
   return <span className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: color }} />;
-}
-
-function Face({ s, size = 36 }: { s: Server; size?: number }) {
-  if (!s.face)
-    return (
-      <span
-        className="grid shrink-0 place-items-center rounded-full g-disc font-semibold text-ink-2"
-        style={{ width: size, height: size, fontSize: size * 0.4 }}
-      >
-        {[...(s.title || s.host)][0]?.toUpperCase()}
-      </span>
-    );
-  return (
-    <img src={s.face} alt="" draggable={false} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
-  );
 }
 
 function TitleField({ s, done }: { s: Server; done: () => void }) {
@@ -433,26 +421,28 @@ function useServerMenu() {
   return { open, menu, renaming, stopRenaming: () => setRenaming("") };
 }
 
-/** Unauthenticated servers list under AddPage. */
-function UnauthServers({
+/** The servers under AddPage: those not logged in to; on a phone, which has no rail to press them in,
+ *  all of them. */
+function Servers({
   st,
   busy,
   note,
-  login,
+  pick,
 }: {
   st: State;
   busy: string;
   note: Note | null;
-  login: (to: string, key: string) => void;
+  pick: (url: string) => void;
 }) {
   const menu = useServerMenu();
   const mineOf = (url: string) => (note?.server === url ? note : null);
-  const items = st.servers.filter((s) => !s.local && !s.loggedIn);
+  const phone = st.os === "android";
+  const items = st.servers.filter((s) => !s.local && (phone || !s.loggedIn));
   const rows = useFolding(items, (s) => s.url);
   if (rows.length === 0) return null;
   return (
     <>
-      <Heading>{w("未登录")}</Heading>
+      <Heading>{w(phone ? "服务器" : "未登录")}</Heading>
       {rows.map(({ item: s, key, state }) => {
         const mine = mineOf(s.url);
         const naming = menu.renaming === s.url;
@@ -467,17 +457,17 @@ function UnauthServers({
                   <span className={mine.error ? "text-err" : undefined}>{w(mine.text)}</span>
                 ) : (
                   <>
-                    <Lamp color={s.loggedIn ? DOT.on : DOT.none} />
-                    {s.loggedIn ? s.host : w("未登录")}
+                    <Lamp color={s.loggedIn || s.ask?.state === "allowed" ? DOT.on : DOT.none} />
+                    {s.loggedIn ? s.host : w(!s.ask ? "未登录" : s.ask.state === "allowed" ? "已连接" : s.ask.state === "denied" ? "已拒绝" : "申请中")}
                   </>
                 )
               }
-              onClick={naming ? undefined : () => (s.loggedIn ? ask("ir:open:" + s.url) : login(s.url, s.url))}
+              onClick={naming ? undefined : () => (s.loggedIn ? ask("ir:open:" + s.url) : pick(s.url))}
               end={
                 busy === s.url ? (
                   <LoaderCircle size={16} className="mr-1.5 animate-spin text-ink-3" />
                 ) : (
-                  <span className="opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100">
+                  <span className={cn(!phone && "opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100")}>
                     <SureKey label={w("移除")} sure={w("确认移除")} run={() => ask("ir:remove:" + s.url)} className="size-7">
                       <Trash2 size={14} />
                     </SureKey>
@@ -505,40 +495,31 @@ function AddPage({
   st,
   busy,
   note,
-  login,
+  reach,
+  pick,
   back,
 }: {
   st: State;
   busy: string;
   note: Note | null;
-  login: (to: string, key: string) => void;
+  reach: (to: string, key: string) => void;
+  pick: (url: string) => void;
   back?: () => void;
 }) {
   return (
-    <div className="flex min-h-full w-full flex-col items-center px-6 pt-12 pb-8">
-      <div className="flex h-[clamp(120px,30vh,260px)] w-full shrink-0 items-end justify-center pb-10">
-        <IrMark size={44} className="text-ink" />
+    <>
+      <PlanetHead title={w("添加服务器")} />
+      <AddField st={st} busy={busy} login={reach} />
+      <Fold state={note && !note.server ? "in" : "out"}>
+        <p className={cn("m-0 pt-2.5 text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
+      </Fold>
+      <div className="-mx-2.5 mt-5 flex flex-col">
+        <Servers st={st} busy={busy} note={note} pick={pick} />
       </div>
-      <div className="flex w-full max-w-115 flex-col">
-        <AddField st={st} busy={busy} login={login} />
-        <Fold state={note && !note.server ? "in" : "out"}>
-          <p className={cn("m-0 px-4 pt-2 text-center text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
-        </Fold>
-        <div className="mt-6 flex flex-col">
-          <UnauthServers st={st} busy={busy} note={note} login={login} />
-        </div>
-        {back && (
-          <button
-            type="button"
-            onClick={back}
-            className="g-press mt-4 flex items-center gap-1 self-center rounded-md px-2 py-1 text-sm text-ink-3 hover:text-ink"
-          >
-            <ChevronLeft size={16} />
-            {w("返回")}
-          </button>
-        )}
-      </div>
-    </div>
+      {back && (
+        <PlanetWords onClick={back}>{w("返回")}</PlanetWords>
+      )}
+    </>
   );
 }
 
@@ -560,7 +541,7 @@ function AddField({
   const go = (to: string) => to && login(to, "+");
   return (
     <form
-      className="flex h-12 items-center gap-2 rounded-xl border border-edge bg-paper pr-1.5 pl-3.5 shadow-[0_1px_3px_rgb(0_0_0/0.05)] transition-[border-color] focus-within:border-ink-4"
+      className="flex h-11.5 items-center gap-2 rounded-[14px] pr-1.5 pl-3.5 shadow-[inset_0_0_0_1px_var(--edge)] transition-shadow focus-within:shadow-[inset_0_0_0_1px_color-mix(in_oklch,var(--ink)_40%,transparent)]"
       onSubmit={(e) => (e.preventDefault(), go(v))}
     >
       <span className="grid size-5 shrink-0 place-items-center text-ink-3">{invite ? <Ticket size={16} /> : <Globe size={16} />}</span>
@@ -589,7 +570,7 @@ function AddField({
         <span className="grid size-9 shrink-0 place-items-center">
           <LoaderCircle size={16} className="animate-spin text-ink-3" />
         </span>
-      ) : !v && !st.server ? (
+      ) : !v && !st.server && st.os !== "android" ? (
         <IconKey
           label={w("添加此电脑")}
           onMouseDown={(e) => e.preventDefault()}

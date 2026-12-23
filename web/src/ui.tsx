@@ -10,11 +10,14 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { Bot, Camera, Check, Copy, LoaderCircle, Monitor, Puzzle, ScrollText, UsersRound, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { currentMemberID } from "./api/client";
-import { AT, FAR } from "./at";
+import { useServer } from "./at";
 import { InPopup } from "./api/inpopup";
 import type { Agent, ChannelNeed, Status } from "./api/types.gen";
+import { writeText } from "./clipboard";
 import { t } from "./i18n";
+import { breathing } from "./lamp";
 import { useCarried } from "./store";
+import { failed } from "./toast";
 import { oneID } from "./who";
 import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, OPENCODE, OPENCODE_INSET, PI, PI_VIEWBOX } from "./logos";
 
@@ -49,14 +52,26 @@ export const SHELL_LINE = "min-h-12 pointer-coarse:min-h-14";
 
 export const params = new URLSearchParams(location.search);
 
+/** One list a query, for the whole page: each matchMedia() makes another, and WebKit goes over every
+ *  one again each frame till it is collected. A press asked for 600 of them, one a draw of a row. */
+const medias = /* @__PURE__ */ new Map<string, MediaQueryList>();
+let asked: typeof matchMedia | undefined;
+function media(q: string): MediaQueryList {
+  // Another matchMedia put in its place (a test's): its answers, not the one's before.
+  if (asked !== matchMedia) (medias.clear(), (asked = matchMedia));
+  let m = medias.get(q);
+  if (!m) medias.set(q, (m = matchMedia(q)));
+  return m;
+}
+
 export function useMedia(q: string) {
   return useSyncExternalStore(
     (f) => {
-      const m = matchMedia(q);
+      const m = media(q);
       m.addEventListener("change", f);
       return () => m.removeEventListener("change", f);
     },
-    () => matchMedia(q).matches,
+    () => media(q).matches,
     () => false,
   );
 }
@@ -64,7 +79,7 @@ export function useMedia(q: string) {
  *  (the user, 2026-11-06). Under 520px wide always; under 768px only held tall, taller than 5:4,
  *  so an unfolded foldable, near square, has the computer's. */
 export const PHONE = "(max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5)";
-export const isPhone = () => matchMedia(PHONE).matches;
+export const isPhone = () => media(PHONE).matches;
 export const usePhone = () => useMedia(PHONE);
 /** A keyboard and a pointer, not a phone: Enter sends, the caret goes to the composer. Only a
  *  touch screen alone says no (a headless browser has no pointer at all). */
@@ -97,7 +112,7 @@ export function useMinute(): number {
 }
 let tick: number | undefined;
 
-export const fine = () => !matchMedia("(pointer: coarse)").matches;
+export const fine = () => !media("(pointer: coarse)").matches;
 
 export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -105,11 +120,24 @@ export const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
  *  popover's, a menu's): React events bubble out of those too. */
 export const own = (e: React.SyntheticEvent) => e.currentTarget.contains(e.target as Node);
 
+/** The focus in an element, said on it (data-in): for what is under it to look otherwise by
+ *  (group-data-in), never group-focus-within or group-has-[:focus-visible]: at each move of the focus
+ *  WebKit goes over all there is in each element around it for those, the whole page many times. */
+export const focusIn = {
+  onFocus: (e: React.FocusEvent<HTMLElement>) => void (own(e) && e.currentTarget.setAttribute("data-in", "")),
+  onBlur: (e: React.FocusEvent<HTMLElement>) => void (!e.currentTarget.contains(e.relatedTarget) && e.currentTarget.removeAttribute("data-in")),
+};
+/** The same, only while the focus is one to be shown (:focus-visible): the keyboard's. */
+const ringed = (e: React.SyntheticEvent<HTMLElement>) => void (own(e) && e.currentTarget.toggleAttribute("data-in", (e.target as Element).matches(":focus-visible")));
+export const focusRing = { onFocus: ringed, onKeyUp: ringed, onBlur: focusIn.onBlur };
+
 /** A short tick of the phone's motor (Android; the web has none on iOS): the effort slider's steps. */
 export const buzz = (ms = 8) => void navigator.vibrate?.(ms);
 /** Android's browser buzzes for a long press itself, its contextmenu: only that one, not ours too
  *  (the user's Honor buzzed twice, 2026-11-07). */
-const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+export const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+// The phone app, by its own style (styles.css): before anything is drawn.
+if (android && "_wails" in window) document.documentElement.dataset.app = "android";
 const buzzHeld = () => android || buzz();
 
 /** Whether on has been true since this was first drawn: what floats out of a row (its menu, its
@@ -257,7 +285,6 @@ export function useSure(run: () => void, skip = false, resetKey?: unknown) {
  *  key was never red. */
 export function SureKey({ label, sure, run, className, children }: { label: string; sure: string; run: () => void; className?: string; children: ReactNode }) {
   const { armed, disarm, press } = useSure(run);
-  if (FAR) return null;
   return (
     <IconKey label={armed ? sure : label} onClick={press} onBlur={disarm} className={cn(className, armed && "g-picked text-err! hover:text-err!")}>
       {children}
@@ -400,7 +427,7 @@ export function CopyKey({ text }: { text: string }) {
   return (
     <IconKey
       label={copied ? t("msg.copied") : t("msg.copy")}
-      onClick={() => void navigator.clipboard.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
+      onClick={() => void writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), failed)}
       className="-my-2 size-6 pointer-coarse:size-8"
     >
       {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -712,7 +739,7 @@ const LAMP: Record<Status, string> = { running: "running", compacting: "compacti
  *  it works; idle has none. still: skip the mount pop (used inside persistent top-bar controls). */
 export function Lamp({ status, still }: { status: Status; still?: boolean }) {
   if (status === "idle") return null;
-  return <span key={status} className={cn("row-lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)} />;
+  return <span key={status} ref={breathing} className={cn("row-lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)} />;
 }
 
 /** Iridium's own mark: "Ir" on a rounded square, in ink (or the colour given). */
@@ -734,10 +761,11 @@ export function IrMark({ size = 16, className, ground = "currentColor", round }:
  *  answer comes back (kumo, 2026-11-27). */
 const serverFaces = /* @__PURE__ */ new Map<string, boolean>();
 
-/** here: this Iridium's, on a linked one's settings page too (at.ts), where it is that one's. */
+/** here: this Iridium's, in a linked one's settings (at.ts) too, where it is that one's. */
 export function ServerFace({ size = 32, over, script, badge, here }: { size?: number; over?: ReactNode; script?: boolean; badge?: boolean; here?: boolean }) {
-  const v = useCarried<number>("avatars") ?? 0;
-  const src = AT && !here ? `/v1/internal/nodes/${AT}/avatar?src=${encodeURIComponent("/v1/internal/face")}` : `/v1/internal/face?v=${v}`;
+  const v = useCarried<number>("avatars", true) ?? 0;
+  const server = useServer();
+  const src = server && !here ? `/v1/internal/nodes/${server}/avatar?src=${encodeURIComponent("/v1/internal/face")}` : `/v1/internal/face?v=${v}`;
   const [, seen] = useState(0);
   const known = serverFaces.get(src);
   const mark = Math.max(12, Math.round(size * 0.4));
@@ -773,7 +801,7 @@ export function LogoLamp({ agent, status, size = 16, ir, mark, still }: { agent:
       {mark ?? (ir ? <IrMark size={size} className="text-ink" /> : <Logo agent={agent} size={size} />)}
       {status !== "idle" && (
         <span key={status} className={cn("lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)}>
-          <i />
+          <i ref={breathing} />
         </span>
       )}
     </span>
@@ -789,6 +817,10 @@ const TYPE_MARKS: Record<string, [LucideIcon, Parameters<typeof t>[0]]> = {
   script: [ScrollText, "apps.type.script"],
 };
 export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined);
+
+/** What is drawn round a person's face (packs.tsx PackFrame), set by the page as it starts: the desktop
+ *  app's own windows, which use this file, have no packs and none of the page's data. */
+export const around: { Face?: ComponentType<{ who?: string; size: number }> } = {};
 
 /** An app's or login's avatar (host: Iridium's mark), or its initial (or fallback icon) on a disc
  *  (tinted, when given a colour); an app carries its type's mark on the corner (type), or another
@@ -848,6 +880,7 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
           {Fallback ? <Fallback size={Math.round(size * 0.5)} strokeWidth={1.9} aria-hidden /> : [...(name ?? "?")][0]?.toUpperCase()}
         </span>
       )}
+      {around.Face && <around.Face who={pattern} size={size} />}
       {over}
       {mark && (
         <Badge
@@ -897,7 +930,6 @@ export function CardAvatar({ children, className, onClick, ...props }: Component
  *  camera on it; the type's mark stays on top (the user, 2026-11-12). */
 export function AvatarKey({ label, onClick, ...face }: { label: string; onClick: () => void } & Omit<ComponentProps<typeof Avatar>, "over" | "className">) {
   const size = face.size ?? 20;
-  if (FAR) return <Avatar {...face} />;
   return (
     <Tip label={label}>
       <button type="button" aria-label={label} onClick={onClick} className="group g-press grid shrink-0 rounded-face">

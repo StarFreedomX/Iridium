@@ -22,7 +22,7 @@ func accessMember(who string, a store.Access) api.MachineMember {
 	if h == nil {
 		h = []string{}
 	}
-	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds, Harness: h, ShareLink: a.ShareLink}
+	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, ICU: a.ICU, All: a.All, Guilds: a.Guilds, Harness: h, ShareLink: a.ShareLink}
 }
 
 // rosterRole returns whether caller c owns machine (host, credentials, and outgoing links: the
@@ -133,6 +133,9 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		if own || grant.Admin {
 			out.Master = target.Master
 		}
+		if own && webPerson(c) && useRoster(m) && !strings.HasPrefix(m, "secret:") {
+			out.Nodes = s.computerNodes(c.Login)
+		}
 		for id, a := range target.Users {
 			if own || grant.Admin || id == who {
 				out.Users = append(out.Users, accessMember(id, a))
@@ -168,6 +171,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			store.Access
 			All       *bool    `json:"all"`
 			Guilds    *[]int64 `json:"guilds"`
+			ICU       *bool    `json:"icu"`
 			ShareLink *bool    `json:"shareLink"`
 		}
 		if !readJSON(w, r, &body) {
@@ -182,17 +186,17 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		had, exists := target.Users[user]
 		memberWrite = body.ShareLink != nil || a.Harness != nil
-		if memberWrite {
-			if body.All == nil && body.Guilds == nil {
-				if exists {
-					a.All, a.Guilds = had.All, had.Guilds
-				} else if a.Admin {
-					a.All = true
-				}
+		if (memberWrite || target.link != nil) && body.All == nil && body.Guilds == nil {
+			if exists {
+				a.All, a.Guilds = had.All, had.Guilds
+			} else if a.Admin && target.link == nil {
+				a.All = true
 			}
+		}
+		if memberWrite {
 			if a.Harness == nil {
 				a.Harness = had.Harness
-				if !exists {
+				if !exists && target.link == nil {
 					a.Harness = []string{api.AllHarness}
 				}
 			}
@@ -210,8 +214,13 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			s.forbid(w, r, &access.Denied{What: "giving Manage to everyone on " + s.machineLabel(m), Rule: "a wildcard row on a computer or credential gives Use alone"})
 			return
 		case useRoster(m):
-			// A row uses it; admin manages its roster too.
-			a = store.Access{Admin: a.Admin, Bash: true, Harness: []string{}}
+			// A row uses it; admin manages its roster too. Computer Use, a computer's alone, is the
+			// row's own while not said, and a manager's.
+			icu := had.ICU
+			if body.ICU != nil {
+				icu = *body.ICU
+			}
+			a = store.Access{Admin: a.Admin, Bash: true, ICU: (icu || a.Admin) && !strings.HasPrefix(m, "secret:"), Harness: []string{}}
 		case user == target.node+"/*" && (a.Admin || (!memberWrite && a.Bash)):
 			s.forbid(w, r, &access.Denied{What: "giving Member to all of an Iridium on " + s.machineLabel(m), Rule: "a wildcard row on a Link gives Restricted access alone"})
 			return
@@ -247,7 +256,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		}
 	} else if a.Admin {
 		a.Bash = true
-		if len(a.Guilds) == 0 {
+		if l == nil && len(a.Guilds) == 0 {
 			a.All = true
 		}
 	}

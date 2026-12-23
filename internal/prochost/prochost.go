@@ -124,6 +124,7 @@ type Options struct {
 type ServiceSpec struct {
 	ID      string            `json:"id,omitempty"`
 	Name    string            `json:"name"`
+	Owner   string            `json:"owner,omitempty"`
 	Argv    []string          `json:"argv"`
 	Cwd     string            `json:"cwd,omitempty"`
 	Env     map[string]string `json:"env,omitempty"`
@@ -171,6 +172,7 @@ type External struct {
 type Entry struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
+	Owner           string            `json:"owner,omitempty"`
 	Kind            Kind              `json:"kind"`
 	State           string            `json:"state"`
 	Unit            string            `json:"unit,omitempty"`
@@ -203,6 +205,7 @@ type Entry struct {
 type Snapshot struct {
 	At      int64            `json:"at"`
 	Total   procmon.Sample   `json:"total"`
+	Host    *procmon.Host    `json:"host,omitempty"`
 	History []procmon.Sample `json:"history,omitempty"`
 	Procs   []Entry          `json:"procs"`
 }
@@ -210,6 +213,7 @@ type Snapshot struct {
 type serviceMeta struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
+	Owner       string            `json:"owner,omitempty"`
 	Argv        []string          `json:"argv"`
 	Cwd         string            `json:"cwd,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
@@ -370,6 +374,7 @@ func (m *Manager) SyncSources() {
 			Kind:     kind,
 			PIDs:     ext.PIDs,
 			SelfOnly: ext.SelfOnly,
+			Unit:     ext.Unit,
 		})
 	}
 }
@@ -499,6 +504,7 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 			state: "stopped",
 			meta: serviceMeta{
 				ID:        id,
+				Owner:     strings.TrimSpace(spec.Owner),
 				CreatedAt: now,
 			},
 		}
@@ -835,6 +841,7 @@ func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
 	snap := Snapshot{
 		At:    cmp.Or(pm.At, time.Now().UnixMilli()),
 		Total: pm.Total,
+		Host:  pm.Host,
 		Procs: procs,
 	}
 	if withHistory {
@@ -939,7 +946,7 @@ func (m *Manager) loadPersisted() error {
 
 func (m *Manager) syncServiceTarget(ss *serviceState) {
 	m.mu.Lock()
-	id, name, dir, cwd, argv, restart := ss.meta.ID, ss.meta.Name, ss.dir, ss.meta.Cwd, slices.Clone(ss.meta.Argv), ss.meta.Restart
+	id, name, dir, unit, cwd, argv, restart := ss.meta.ID, ss.meta.Name, ss.dir, ss.unit, ss.meta.Cwd, slices.Clone(ss.meta.Argv), ss.meta.Restart
 	m.mu.Unlock()
 	cidFiles := serviceCIDCandidates(dir, cwd, id, argv)
 	m.reg.SetTarget(procmon.TargetSpec{
@@ -947,6 +954,7 @@ func (m *Manager) syncServiceTarget(ss *serviceState) {
 		Name:    name,
 		Kind:    procmon.KindService,
 		Restart: string(restart),
+		Unit:    unit,
 		PIDs: func() []int {
 			return hold.LivePIDs(dir)
 		},
@@ -1068,6 +1076,7 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 		Exe:       m.exe,
 		Dir:       ss.dir,
 		Spec:      hspec,
+		Work:      platform.WorkService,
 		Wait:      3 * time.Second,
 		WaitInput: isConsole,
 	}); err != nil {
@@ -1372,6 +1381,7 @@ func (m *Manager) entryOfService(ss *serviceState) Entry {
 	return Entry{
 		ID:              meta.ID,
 		Name:            meta.Name,
+		Owner:           meta.Owner,
 		Kind:            KindService,
 		State:           st,
 		Unit:            unit,

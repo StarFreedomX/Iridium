@@ -8,7 +8,7 @@ import { seek } from "./chat/channel/seek";
 import { funOn, setFun } from "./fun";
 import { langNow, setLang, t } from "./i18n";
 import { openChat, openHome, openSettings, route, type SettingsTab } from "./route";
-import { isTint, setTint, tintNow } from "./tint";
+import { chosenTint, isTint, setTint } from "./tint";
 import { frameNow, setFrame } from "./frame";
 import { railTintNow, setRailTint } from "./railtint";
 import { isColor } from "./tagcolor";
@@ -41,8 +41,11 @@ export type AppServer = {
   approvalReminder?: string; // popup | badge | silent
   mentionReminder?: string; // notification | badge | silent
   link?: AppServerLink;
+  asks?: number; // the sessions waiting on this person there (side.go), for the phone's rail
+  running?: boolean;
 };
 export type AppState = {
+  todo?: number; // what waits on this person at all of them (收件箱与收藏), for the phone's rail
   app: "ir-app";
   version: string;
   name: string; // this computer's
@@ -65,7 +68,7 @@ export type AppState = {
   zoom?: number; // the pages' zoom factor
   shortcuts?: AppShortcuts;
   title?: string; // this Iridium's name in the app (its windows' titles); "": Iridium
-  os?: string; // the app's system: darwin, windows, linux
+  os?: string; // the app's system: darwin, windows, linux, android
   rail?: boolean; // the app's own key is its window's rail (internal/desktop/rail.go): none here
   error?: string; // what the last ask came to
   notice?: string;
@@ -258,6 +261,7 @@ window.addEventListener("ir-app", (e) => {
     chrome = {
       keys: typeof ch.keys === "string" ? ch.keys : "right",
       inset: typeof ch.inset === "number" ? ch.inset : 0,
+      rail: ch.rail === true,
     };
     for (const f of told) f();
     return;
@@ -307,7 +311,7 @@ function takeRailTint(v: string) {
   if (t !== railTintNow()) setRailTint(t);
 }
 
-/** 头像框 as the app has it: "" the theme's, or a colour. */
+/** 图标边框 as the app has it: "" the theme's, or a colour. */
 function takeFrame(v: string) {
   const c = isColor(v) ? v : "";
   if (c !== frameNow()) setFrame(c);
@@ -315,7 +319,7 @@ function takeFrame(v: string) {
 
 /** 颜色 as the app has it (gui.go setLook): chosen on another Iridium's page, this one the same. */
 function takeTint(v: string) {
-  if (isTint(v) && v !== tintNow()) setTint(v);
+  if (isTint(v) && v !== chosenTint()) setTint(v);
 }
 
 function takeLang(l: "zh" | "en") {
@@ -354,8 +358,9 @@ function greet() {
   if (greeted || !b || typeof b.invoke !== "function") return;
   greeted = true;
   b.invoke("wails:runtime:ready");
-  // What this page can do, for the app: it hands a join code (appkey.tsx useGiveJoinCode).
-  b.invoke("ir:hello:joincode");
+  // What this page can do, for the app: it hands a join code (appkey.tsx useGiveJoinCode), it has
+  // the servers over its list on a phone (serverrail.tsx).
+  b.invoke("ir:hello:joincode servers");
   // The look as the app has it now: the address's (?theme=&fun=&lang=&sw=) is as it was when the
   // page was made, and a reload (刷新) keeps it.
   b.invoke("ir:look");
@@ -393,7 +398,7 @@ export function tellRailTint(v: string) {
   if (greeted) ask("railtint", v);
 }
 
-/** 头像框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */
+/** 图标边框 chosen here ("" the theme's), told as 颜色 is: the rim round the Iridium shown in the rail. */
 export function tellFrame(v: string) {
   if (greeted) ask("frame", v);
 }
@@ -415,7 +420,8 @@ export function onAppTheme(fn: (pref: "auto" | "light" | "dark") => void): () =>
 /** Where the page's own window keys go (right, close: close alone at the right, "": none, the
  *  window's own are the system's), and the room at its top bar's left end (inset) the window's own
  *  take over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
-export type AppChrome = { keys: string; inset: number };
+/** rail: the phone app's rail stands beside the page (unfolded). */
+export type AppChrome = { keys: string; inset: number; rail?: boolean };
 let chrome: AppChrome | null = null;
 /** The window's keys as the app tells them; null: an app of before (keys at the right). */
 export const useChrome = () =>

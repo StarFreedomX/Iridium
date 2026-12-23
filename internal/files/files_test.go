@@ -697,3 +697,33 @@ func TestThumbCacheHitSkipsSourceDecode(t *testing.T) {
 		t.Fatal("cached thumb bytes differed from primed thumbnail")
 	}
 }
+
+func TestThumbOf(t *testing.T) {
+	r := newRig(t)
+	big := filepath.Join(r.work, "shot.png")
+	writePNG(t, big, 2560, 1704)
+	data, err := os.ReadFile(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	for range 2 { // made, then the one kept
+		out, typ, ok := r.s.ThumbOf(data, sum[:], 1024)
+		if !ok || typ != "image/jpeg" {
+			t.Fatal(typ, ok)
+		}
+		if cfg, _, err := image.DecodeConfig(bytes.NewReader(out)); err != nil || cfg.Width != 1024 || cfg.Height != 681 {
+			t.Fatalf("%+v %v", cfg, err)
+		}
+	}
+	if kept, _ := os.ReadDir(filepath.Join(r.state, "thumbs")); len(kept) != 1 {
+		t.Fatalf("%d kept", len(kept))
+	}
+	// Within the side already, or no picture: served as it is.
+	if _, _, ok := r.s.ThumbOf(data, sum[:], 2560); ok {
+		t.Fatal("one no larger than asked for was scaled")
+	}
+	if _, _, ok := r.s.ThumbOf([]byte("words"), sum[:], 100); ok {
+		t.Fatal("words scaled")
+	}
+}

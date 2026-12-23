@@ -32,7 +32,8 @@
 ## 方向与 Member
 
 - 三个方向（kumo，2026-12-22）：使用对方（默认，`back: {only: true}`）、共享本机（不带 `back`）、双向（`back: {}`）。两边的卡片写同一句，如“my-box 使用 Kumo-2”。旧版本的 B 不认识 `only`，按双向显示。
-- 两边默认都是 0 权限。各自的卡片上有一个默认关闭的开关，只管自己这台：发起方给确认的账号 Member，确认方给发起的账号 Member。使用对方时发起方没有这个开关。
+- 两边默认都是 0 权限。各自的卡片上有一个默认关闭的开关，只管自己这台：发起方给确认的账号 Member，确认方给发起的账号 Member，只有管理权限，不带群组和 Harness，要什么在成员卡上另选（kumo，2026-12-23）。对方申请管理员、批准后也一样。使用对方时发起方没有这个开关。
+- 开关单独一行，写“给予 <名字> 管理权限”，下面写“文件、终端、成员”（kumo，2026-12-23）。
 - 接受就是同意共享。确认的账号不是管理员时，Link 先连上，共享另由管理员批准，开关在管理员那张卡片上。
 - 对同一个 Iridium 再建一次 Link，沿用原来的 Link ID 和名单；换了地址的回程也一样。删掉 Link 才清空名单。
 - 终端：`ir link`（发起、`ls`、`accept`、`deny`、`ask`），以本机 Master 的账号操作，agent 不能用。本机没有账号时只能共享本机，如容器。
@@ -170,12 +171,12 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 ## 管对方的设置（kumo，2026-12-22）
 
-设置左上角那一行右边的箭头切换服务器：本机和各 Link，已断开的、自己不是 Member 的灰掉不能选。选中后，Iridium、请求、Harness、角色卡、脚本与定时、成员、Bot、Link、轻量 Bash 连接、凭据、服务端存储都是那台的，看和改与在那台自己的网页上一样；外观、风味装饰、APP 设置、本地缓存、导览、个人仍是本机的，点了回到本机。侧栏的频道不变。通行密钥只在那台自己的网页上改，这里不显示。GitHub、登入可以改：自己的那张卡片是那台上与自己绑定的登录（「账号绑定」），没绑定时没有自己的卡片。
+设置左上角那一行右边的箭头切换服务器：本机、各 Link 和自己的电脑，已断开的、只有对方连过来的、自己不是 Member 的 Link 灰掉不能选。没开 Link 的电脑由本机回答，只有“成员”和它自己的页（`docs/access.md`“同一台机器”）。选中后，Iridium、请求、Harness、角色卡、脚本与定时、成员、Bot、Link、轻量 Bash 连接、凭据、服务端存储都是那台的，看和改与在那台自己的网页上一样；外观、风味装饰、APP 设置、本地缓存、导览、个人仍是本机的，点了回到本机。侧栏的频道不变。通行密钥只在那台自己的网页上改，这里不显示。GitHub、登入可以改：自己的那张卡片是那台上与自己绑定的登录（「账号绑定」），没绑定时没有自己的卡片。
 
 - **权限**：“API 能做的我们都能做”（kumo #245）。Link 名单里是 Member（管理员加 Bash）的，在对方的设置里就当那边的 Member：改成员身份、邀请、建 Link 和 Bot、公网、更新都行。那边的 Member 也做不到的（定 Master、只认那台机器前的）一样做不到；凭据按各自名单，只有名字。
 - **怎么走**：`/v1/internal/nodes/{node}/settings/{path}`（GET、POST、PUT、PATCH、DELETE）经 Link 以本人的身份转成对方的 `/v1/internal/{path}`，带 `X-Iridium-Settings`。对方只对设置用到的路径（`settingsRoots`）、且 Link 行是 Member 的人，把请求当作 Member 的（`settingsMember`、`caller.member`，`server/nodesettings.go`）；频道、会话不在内，仍按 Link 的群组。
 - **记在谁名下**：操作人是他自己的 `<节点>/<登录>`。要归在本机登录名下的（Bot 和电脑的拥有者、Link 的发起人），归与他绑定的那个账号，没有绑定的归 Master（`loginFor`）。
-- **网页**：那一页是单独的入口 `server.html?node=<id>`，放在框里，和本机的页面不共用缓存和状态，每个请求都改写到上面的路径（`web/src/at.ts`），不会误改到本机。没有推送，改完即重读，另每 15 秒读一次。
+- **网页**：同一个设置页，切换只换数据，停在同一页（`web/src/server.tsx`）。每台各有一份查询缓存（`clientAt`），页面在哪台的 `ServerScope` 里，读的缓存、状态和发出的请求（`useApi`、`apiOf`）就是哪台的，另一台的写不进来。可选的各台的基本数据（身份、应用、设置、Harness、群组、请求、更新）在设置打开前备好，也存在本设备上，切换时先画备好的，再读新的，只有变了的地方重画。没有推送，改完即重读，另每 15 秒读一次。
 - 两边都要是有这个接口的版本，对方较旧时写明。
 
 ## 名字
@@ -207,11 +208,11 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 确认后两边都记下这一对（`<A>/<登录>` ↔ `<B>/<登录>`）；一个登录对每个对方节点至多绑一个。确认、改名字头像要两边都在线。
 - GitHub（kumo，2026-12-22）：两个登录各绑了不同的 GitHub 账号时必须选一个。确认卡片上列出两边的 @账号，没选不能确认（`NeedAnswer.githubNode`；不带时 409 `github_choice`）；之后可在「我的账号」里换（`PUT internal/binds/looks {githubNode}`）。选的是节点（表 `binds.github_node`），两边同步，令牌不复制：每次用时向选中的那台要，那台不在线就报错，不改用另一个；选中的一方解绑了 GitHub 则用另一方的。两边账号相同或只有一边绑了，不用选。两边的账号经 `GET internal/binds/github?there=` 当场查，确认前只告诉账号，不给令牌；对方版本较旧查不到时不要求选。
 - 解绑：这边当即解开；对方在线时当即告诉它，不在线时记着（`drop`），连上后再告诉（`op: drop`）。删登录时它的绑定一起解开，照上面告诉对方；删 Link 时先告诉对方（Link 还在），没告诉到的随 Link 一起删；之后同名的新登录与旧绑定无关。
-- 权限：每台机器上这一对算一个人，取这台机器给两个登录中高的（`access.Higher`）。本机给对方 Link 名单上那个登录的档（含 `<对方>/*`）：到本机只算这条 Link 共享的组的 User[Guild]（共享整台即 User），不带 admin、bash（`access.ToHost`）。本机名单给这边登录的档：到 Link 名单时仅带管理角色（Master 算 `Admin[Bash]`，其余保留 `Admin`/`Bash`，不把本机全部群组或 Harness 泄露到 Link 上，`access.FromHost`）；共享哪些群组与 Harness 仍只由该 Link 名单上的成员行决定；Link 不产生 Master（名单由提供方本机 Master 与 `Member` 管理），Link 的开关与三节点跳数照旧限制。解绑后各回各的。
+- 权限：每台机器上这一对算一个人，取这台机器给两个登录中高的（`access.Higher`）。本机给对方 Link 名单上那个登录的档（含 `<对方>/*`）：到本机只算这条 Link 共享的组的 User[Guild]（共享整台即 User），不带 admin、bash（`access.ToHost`）。本机名单给这边登录的档：到 Link 名单时仅带管理角色（Master 算 `Member`，其余保留 `Admin`/`Bash`，不把本机全部群组或 Harness 泄露到 Link 上，`access.FromHost`）；共享哪些群组与 Harness 仍只由该 Link 名单上的成员行决定；Link 不产生 Master（名单由提供方本机 Master 与 `Member` 管理），Link 的开关与三节点跳数照旧限制。解绑后各回各的。
 - 电脑：对方的登录也算这边登录的个人电脑的主人；这边登录回合里可用的电脑也列出对方登录在对方的电脑（按（登录，对端节点）索引，写作 `<电脑>@<对方在这边的名字>`；Link 连接或绑定变化、对方那台电脑连上或断开（对方发 `op: places`）、回合开始时在后台重读，回合不等），`ir sh`、终端（`nodeTermSend`，保留会话归属）和文件（`nodeFiles`）经 Link 以这边调用方在对方的 `linkLogin` 发过去，由对方的 `watchdog`（`checkMachine`）实时判权。
 - @ 和已读：这边的消息 @ 到这一对时，对方节点上那个登录也记一个 @（`op: at`，频道按对方的写法 `<本机>/<频道>`）；任一边读过，另一边的也清掉（`op: read`）。wait 标记按同一人算。
 - 没绑定时「我的账号」也在（网页登录的人；kumo #460，不然没人知道能绑）：自己一行写「未绑定 {对方} 的账号」，右边「绑定」原地弹出对方的人，选一个进「这是我」那一页（两边头像、发送），同名单里那一项（`BindPicker`、`BindPage`）；这边还不认识对方的人时写「在 {对方} 的 Link 页绑定」，有对方地址时给 ↗；发出待确认时写「待 {对方} 确认」。
-- 显示：Link 页最上面「我的账号」：这一对、名字和头像各选一边（默认发起的一边，两边共用一份，经 Link 同步：`op: looks`）、解绑。只此一处可选。之后这一对在消息作者、@ 选人、提示词（不写 `platform`）、唤醒、wait、收件箱、成员、观看者、已读、用量（每台机器只合并自己的两行）、人的卡、`internal/me`、应用列表、`ir` 读到的消息作者里都是一个人，用选定的名字和头像，没有节点角标。改自己的资料改的是自己登录的名字头像（`ownName`、`ownAvatar`），显示仍按选定的。
+- 显示：Link 页最上面「我的账号」：这一对、名字和头像各选一边（默认发起的一边，两边共用一份，经 Link 同步：`op: looks`）、解绑。只此一处可选。之后这一对在消息作者、@ 选人、提示词（不写 `platform`）、唤醒、wait、收件箱、成员、观看者、已读、用量（每台机器只合并自己的两行）、人的卡、`internal/me`、应用列表、`ir` 读到的消息作者里都是一个人，用选定的名字和头像，没有节点角标；人的卡和左下角面板另列“已绑定的账号”。改自己的资料改的是自己登录的名字头像（`ownName`、`ownAvatar`），显示仍按选定的。
 - 按 ID 判断的地方同样（kumo #1、#4，2026-12-15：在一边设的唤醒，另一边说话不叫起）：唤醒、命令的消息触发、审批转发对象里写了一半，另一半也算（`deliver.Paired`；存的 ID 不改，`<节点>/*` 照旧）；回合的人是一半时，另一半也能答它的提问（`isOrigin`）；wait 写另一半的 ID 也认。唤醒名单里这一对只一行（`onePerPair`），存了哪一半都打勾，取消时两半一起去掉。
 
 ## 还没做
@@ -264,7 +265,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 列表里频道的行（2026-12-10，#159）：每个 agent 带它在这个频道的灯（`ChannelAgent.status`：为这个频道干活、等人时亮；不在线、为别的频道干活不亮），侧边栏、组卡和 `GET internal/side` 照它点亮频道；A 跑的那些在 B 没有自己的行，头像也带在这里（状态的 `face`）。A 的状态里带 `workChannel`；回合以 `<iridium:working/>` 结束的（后台进行中）A 不知道是在 B 的哪个频道说的，由 B 记（`sessions.Remote.GoesOn`），加在 A 的状态上：只在 B 亮，A 自己的界面不亮；断线时不亮，重连后 A 的进程没换、记录没往前走才接着亮；显示的东西变了 B 才重排列表。别的节点的频道的行照样画它的 agent 的头像和灯：头像经那个节点取（`nodeFaceURL`），那边没给的按会话经那个节点取。
 - 文件：B 的页面打开这个会话里的文件时经 `FileRead` 从 A 分块取（每块至多 4 MB，同共享文件夹的 `FolderRead`），大小同本机。A 是旧版（没有 `FileRead`）：对方版本过旧，取不到。
 - 附件（kumo，2026-12-08）：B 把带附件的话交给 A 跑的 agent 时（整条给的附件：叫它的那条和它之前同一人的几条；`relay.GiveFiles`，命令也走这里），先经 `UploadPart` 分块（每块至多 4 MB）把每个文件传进 A 上这个会话的上传目录（同 A 页面上的上传：`.iridium/uploads`），话里写 A 的路径。B 的路径从不给 A 的 agent。大小同本机的上传（`uploads.maxFile`，默认 2 GB）。传不过去的（过大、A 不在线、A 太旧、失败）写成 `[附件] 名字（未传到本机：原因）`。
-- 按路径嵌的文件（2026-12-22，`api.md`“按路径嵌文件”）：A 跑的 agent 说 `![说明](/路径)`，A 建自己的链接，告诉 B 的话里已是 `ir:<A 的 id>`（`Peer.Embed`；转给 B 的 `message.create` 同样，`embedBody`），B 收到时经 `FileRead` 取来建自己的（`embedFor`）。旧的 B 不取，显示“文件不可用”。
+- 按路径嵌的文件（2026-12-22，`api.md`“按路径嵌文件”）：A 跑的 agent 说 `![说明](/路径)`，A 建自己的链接，告诉 B 的话里已是 `ir:<A 的 id>`（`Peer.Embed`；转给 B 的 `message.create` 同样，`embedBody`），B 收到时经 `FileRead` 取来建自己的（`embedFor`）。A 重启那段时间说完的话没人听见，B 之后从记录里补发时还是路径：B 请 A 建链接（`Peer.EmbedSaid`，只认那个会话记录最后一页里的原话），再照样取来；A 没连上或是旧版，保持路径。旧的 B 不取，显示“文件不可用”。
 - 文件链接（2026-12-07）：链接由频道所在的 B 给。A 跑的 agent 在 B 叫起的一轮里 `POST internal/links path=<A 上的路径>`：A 先照常建自己的链接（路径不对、读不了当场报错），再把 `{ref: A 的链接 id}` 经 Link 转给 B（同 `TakesIr` 的转发）；B 经 `FileRead` 从 A 取来复制一份（大小同本机从别的电脑建的链接），给出 B 的 `ir:<id>`，agent 拿到的是这个，写进 B 的频道就显示。B 的握手要带 `TakesLinks`，旧的 B 不带：仍是 A 的链接，B 上显示不出。不在 B 的一轮里（自己起的）是 A 的链接。B 不替 A 的 agent 读路径（400），`ref` 只认 A 转来的。B 上这个会话的文件 id 是 B 自己的链接时在 B 取，不问 A。
 - 能用什么（kumo，2026-12-09，#4334：Link 是互信）：跨 Link 干活的 agent 只能用两样：Link 里每台 Iridium 的主机（A 的、B 的，不管是谁的一轮）；发这条话的人（这一轮的人）在他自己那台 Iridium 上能用的电脑，由那边判断。别的都不行：A 上接入的电脑（A 的登录的）在 B 叫起的一轮里不开放，照旧归各自的主人。Link 上不记任何登录，没有“主人”一说。主机用本机原有的条件（`agentHere`：在这台跑的 agent，或经 Link 来的；`usesComputer` 的主机一关、`termsAt`、终端、列目录都是它，访客的一轮除外：`hostAgent`）；列的是 B 那边的地点时交 B 判断（`callerAgent`）。
   - 主机：这一轮是那台 Iridium 自己的（没有具体的人，比如它的 agent 自己起的一轮）也一样，那台的人能用的，它的 agent 也能用（`termsAt`，2026-12-11 #1164：之前 `<iridium>` 列出了 `host@<这边>`，一调就 403）。
@@ -277,7 +278,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
   - 本机的一轮里（不是别的 Iridium 叫起的），对方主机的终端同本机的：`ir sh host@<对方>`（`POST internal/terms/run`）、页面的 shell（`POST internal/terms`）在 `termComputer` 认出是 Link 上另一台的主机（`placeNode`），经这边连到对方的那条 Link 原样转去（`nodeTermSend`，同频道那些路由的 `nodeSend`），对方照自己主机的条件判断（`termsAt`），终端开在对方。算谁：同 `nodeSend` 的每条路由（`linkLogin`）：人是他在对方的登录 `<这边的应用>/<登录>`，agent 通常用它自己的登录 `<这边的应用>/agent:<会话>`，同它在对方频道里说话。对方认得它是 agent（`agentAsks` 判断 Link 应用的 `agent:` 登录）。如果这个会话正是对方替这边跑的，回到对方时用这边叫起该回合的登录。主机终端里再运行 `ir` 也遵循这条规则（见 `term.md`“谁能用”）。对方开的终端在这边的 ID 是 `<对方的应用>/<ID>`，同对方的频道和会话（`remoteID` 一处认；回答里的 `term`、`id`、`computer` 由 `termHere` 改写），`terms/{id}` 和它下面的读、输入、置顶、停按这个 ID 转去；页面的连接（`…/ws`）是这边接页面、再经同一条 Link 连对方的 `…/ws`，两头的消息互相转（`nodeTermSocket`）。shell 和页面的连接只给人，agent 两边都拒绝，话同本机。`GET internal/terms` 只列本机的，不等任何一台对方；调用者在一台对方主机上开的另问 `GET internal/terms?node=<对方>`（`nodeTermList`：对方的 `?mine`，至多等 3 秒；Link 没连上的不问，回 409），ID、`computer` 同上。`ir sh` 的列表先出本机的，再向每台连着的对方各问一次，谁先答先出。这边的访客和访客一轮里的 agent 在这边挡住（`readsShared`）。对方的电脑（`<电脑>@<对方>`）归它的主人，在对方叫起的一轮里用。
   - 告诉它：一轮开始时 A 的话里列这一轮的人在 B 能用的电脑和 B 的主机（`farComputersFor`）。这份列表随调用来：B 每次 `SendAs` 的 `Call.computers`（`callComputers`：主机在前、名字为空，再是这个人的电脑，各带系统、是否离线），A 记在这次调用上（`route.Call.Computers`，只在内存），按 B 自己的名字写出。回合里 agent 自己问的（`GET internal/apps`、`ir sh`、拒绝里列能用的 `farPlaces`）当场问 B，随它的请求结束。B 给频道的话带文件夹组，写全（`/@ir/<电脑>@<B>/`、`/@ir/host@<B>/`，`<B>` 是 B 自己的名字，A 也认；`farHome.folder`）。
 - 额度、用量：B 页面上这个 agent 的额度条经 `Quota`、按住或右键打开的用量经 `Usage`（`GET usage?session=<ID>`）都向 A 要；A 答它替 B 跑的那些会话的用量，不含 A 自己的（kumo，2026-12-06：用量原先总是 B 这台的）；A 自己加进 B 频道的会话，只答 B 叫起的那几回合（`via` 是 B 的行，`UsageAsk.ir` 由 A 的 `Serve` 填）。A 答的行的 ID 两边一样（B 的人就是 `<B>/<登录>`），名字和头像地址是 A 的；B 收到后（`farUsage`，挂在 `sessions.Remote.UsageHere`）：B 自己的身份（`<B>/…`）的行，名字、头像、`via` 同 B 自己的用量；其余的名字照 A 给的，头像经 A 取（`nodeFaceURL`，同远端频道的头像）（2026-12-10：B 的页面上这些人原先只有首字母）。向 A 要用量（`Usage`、`PeerUsage`）都带看的人的时差（`UsageAsk.Offset`，秒：页面带的 `offset`，没带是 B 现在的），A 按这个固定时差分日、分小时；跨夏令时切换的日子差一小时（连着的节点在中日，没有夏令时）。
-- 频道的用量（#1255）：A 把 B 叫起的一轮记成替 B 那个频道干的，频道写成 `<B 在 A 这边的叫法>/<频道 ID>`（B 是 A 的应用就是应用 ID，单向的是 `link:<Link ID>`，同 `driven:`；`TurnFor` 从这条输入的叫起取，`linkWhose`）。B 查自己频道的用量（`?channel=`、`by=channel`）时也问各个 Link（`PeerUsage` 带 `UsageAsk.channel`，或 `by: "channel"`）：A 只答 B 的人的、B 的频道的，频道 ID 换回 B 的，行的 `node` 是 A；B 带 `node=` 时只问那一台。A 在 hello 的 `gives` 里说 `channelusage`，没说的（老的，会把 B 的全部用量都答回来）不问，记在 `missing`。之前记下的这些回合没有频道，不算进任何频道，不补。
+- 频道的用量（#1255）：A 把 B 叫起的一轮记成替 B 那个频道干的，频道写成 `<B 在 A 这边的叫法>/<频道 ID>`（B 是 A 的应用就是应用 ID，单向的是 `link:<Link ID>`，同 `driven:`；`TurnFor` 从这条输入的叫起取，`linkWhose`）。B 查自己频道的用量（`?channel=`；按频道分的要 `scope=used&by=channel`）时也问各个 Link（`PeerUsage` 带 `UsageAsk.channel`，或 `by: "channel"`）：A 只答 B 的人的、B 的频道的，频道 ID 换回 B 的，行的 `node` 是 A；B 带 `node=` 时只问那一台。A 在 hello 的 `gives` 里说 `channelusage`，没说的（老的，会把 B 的全部用量都答回来）不问，记在 `missing`。之前记下的这些回合没有频道，不算进任何频道，不补。
 
 ### 同步更新（kumo #765、#771、#798，2026-12-11；取代当天的单向“跟随升级”）
 

@@ -24,7 +24,8 @@ import { ComputerFace, MachineFace, NodePlace } from "../machines";
 import { NODE_TYPE, nodeIn } from "../node";
 import { reduced, useGlide } from "../motion";
 import { useLeaving } from "../moves";
-import { cn, fine, IconKey, ServerFace, Spinner, useMedia } from "../ui";
+import { useDockFold } from "../file-window";
+import { cn, fine, IconKey, PHONE, ServerFace, Spinner, useMedia } from "../ui";
 import { closeTab, mayShell, openShell, openTermAt, pickTerm, termExited, termName, termState } from "./open";
 
 const SYSTEMS: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux" };
@@ -32,6 +33,7 @@ const SYSTEMS: Record<string, string> = { windows: "Windows", darwin: "macOS", l
 /** Its body: the row of tabs with the head of the one shown, the terminals. */
 export default function TermPage({ tabs, x, active, phone, down, onDown }: { tabs: Term[]; x: Term; active: boolean; phone: boolean; down: boolean; onDown: (id: string, down: boolean) => void }) {
   useLang();
+  useDockFold("key");
   const me = useMe().data;
   const allApps = useApps().data?.apps ?? [];
   const machines = useMachines(true);
@@ -369,6 +371,7 @@ function TermView({ x, on, offline, autoFocus, onDown, onDrew }: { offline: bool
   // A person's shell is as large as its window; a command line keeps the size it was opened at.
   const own = !x.line;
   const touch = useMedia("(pointer: coarse)");
+  const phone = useMedia(PHONE);
   // The row's keys type through this; Ctrl held for the next character typed.
   const type = useRef<(k: Typed) => void>(() => {});
   const [ctrl, setCtrl] = useState(false);
@@ -592,8 +595,9 @@ function TermView({ x, on, offline, autoFocus, onDown, onDrew }: { offline: bool
       <div className={cn("relative min-h-0 flex-1", own ? "overflow-hidden" : "no-bar mx-3 mb-3 overflow-auto")}>
         <div ref={box} className={cn("[&_.xterm-viewport]:bg-transparent! pointer-coarse:[&_.scrollbar]:hidden!", own ? "absolute inset-x-3 top-0 bottom-3 touch-none" : "h-max min-h-full w-max min-w-full touch-pan-x")} />
       </div>
-      {touch && (
-        <div className="flex shrink-0 gap-1 px-3 pb-3">
+      {/* On a phone in the window's foot, right of the dock's menu key (useDockFold). */}
+      {(touch || phone) && (
+        <div className="flex shrink-0 items-center gap-1 px-3 pb-3 phone:-mb-(--phone-stage-foot) phone:h-[calc(var(--phone-dock-h)+var(--phone-dock-bottom))] phone:pr-2 phone:pb-(--phone-dock-bottom) phone:pl-[calc(var(--phone-dock-x)+var(--phone-dock-h))]">
           <RowKey label="Esc" off={!!x.ended} down={key("\x1b")}>Esc</RowKey>
           <RowKey label="Tab" off={!!x.ended} down={key("\t")}>Tab</RowKey>
           <RowKey label="Ctrl" off={!!x.ended} on={ctrl} down={() => setCtrl((v) => !v)}>Ctrl</RowKey>

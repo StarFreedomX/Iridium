@@ -7,3 +7,5 @@ type processReader struct {
 }
 
 func (*processReader) read(int) (counters, bool) { return counters{}, false }
+
+func readHost() (hostCounters, bool) { return hostCounters{}, false }

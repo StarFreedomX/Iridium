@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/prochost"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func TestProcsRoutesLifecycle(t *testing.T) {
@@ -406,4 +407,137 @@ func TestProcsCrossNodeRoutingAndSSEKeepalive(t *testing.T) {
 
 	// Delete remote service via ?node=NodeA.
 	b.want(200, "web", "DELETE", "/v1/internal/procs/remote-svc"+qA, nil, nil)
+}
+
+func TestProcsOwnershipProtection(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+
+	master := l.addGuest("kumo-master")
+	memberB := l.addGuest("member-b")
+	memberC := l.addGuest("member-c")
+	restricted := l.addGuest("restricted-u")
+	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(master)}, nil)
+	if err := l.s.setHostAccess(memberB, store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.setHostAccess(memberC, store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.s.setHostAccess(restricted, store.Access{All: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Restricted user cannot even list procs.
+	if code := l.asLogin(l.s.webToken, restricted, "GET", "/v1/internal/procs", nil, nil); code != 403 {
+		t.Fatalf("restricted GET /procs = %d, want 403", code)
+	}
+
+	// 1. Master creates a personal VNC service with private env & port.
+	var created api.ManagedProc
+	if code := l.asLogin(l.s.webToken, master, "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:      "kumo-vnc",
+		Name:    "Kumo VNC",
+		Argv:    []string{"/bin/sh", "-c", "echo vnc-ready; cat"},
+		Cwd:     t.TempDir(),
+		Env:     map[string]string{"VNC_TOKEN": "private-val"},
+		StopCmd: "quit",
+		Port:    19608,
+		Restart: "no",
+	}, &created); code != 200 {
+		t.Fatalf("master create proc = %d", code)
+	}
+	t.Cleanup(func() {
+		l.do("socket", "DELETE", "/v1/internal/procs/kumo-vnc", nil, nil)
+	})
+	if created.Owner != master || !created.CanManage || created.Env["VNC_TOKEN"] != "private-val" {
+		t.Fatalf("unexpected master proc: %+v", created)
+	}
+
+	// memberB can see kumo-vnc's telemetry/status in list, but CanManage=false and sensitive fields are redacted.
+	var snapB api.ProcsSnapshot
+	if code := l.asLogin(l.s.webToken, memberB, "GET", "/v1/internal/procs", nil, &snapB); code != 200 {
+		t.Fatalf("memberB GET /procs = %d", code)
+	}
+	var seenB *api.ManagedProc
+	for i := range snapB.Procs {
+		if snapB.Procs[i].ID == "kumo-vnc" {
+			seenB = &snapB.Procs[i]
+			break
+		}
+	}
+	if seenB == nil {
+		t.Fatalf("memberB should see kumo-vnc in procs list: %+v", snapB.Procs)
+	}
+	if seenB.CanManage || seenB.Owner != master || seenB.OwnerName == "" {
+		t.Fatalf("unexpected memberB ownership fields: %+v", *seenB)
+	}
+	if len(seenB.Env) != 0 || len(seenB.Argv) != 0 || seenB.Cwd != "" || seenB.Dir != "" || seenB.StopCmd != "" {
+		t.Fatalf("sensitive proc fields leaked to non-owner memberB: %+v", *seenB)
+	}
+
+	// memberB is refused on every mutation, log read, overwrite, and webpage mount referencing kumo-vnc.
+	newName := "hijack"
+	for _, tc := range []struct {
+		method string
+		path   string
+		body   any
+	}{
+		{"POST", "/v1/internal/procs/kumo-vnc/stop", nil},
+		{"POST", "/v1/internal/procs/kumo-vnc/start", nil},
+		{"POST", "/v1/internal/procs/kumo-vnc/restart", nil},
+		{"PATCH", "/v1/internal/procs/kumo-vnc", api.ProcPatch{Name: &newName}},
+		{"POST", "/v1/internal/procs/kumo-vnc/stdin", api.ProcStdin{Text: "quit"}},
+		{"GET", "/v1/internal/procs/kumo-vnc/logs", nil},
+		{"GET", "/v1/internal/procs/kumo-vnc/logs/stream", nil},
+		{"DELETE", "/v1/internal/procs/kumo-vnc", nil},
+		{"POST", "/v1/internal/procs", api.ProcSpec{ID: "kumo-vnc", Name: "Overwrite", Argv: []string{"/bin/sh", "-c", "sleep 10"}}},
+		{"POST", "/v1/internal/webpages", api.WebPageUpsert{Channel: "ch-x", Title: "Steal VNC", Kind: "service", ProcID: "kumo-vnc", Access: "all"}},
+	} {
+		if code := l.asLogin(l.s.webToken, memberB, tc.method, tc.path, tc.body, nil); code != 403 {
+			t.Fatalf("memberB %s %s = %d, want 403", tc.method, tc.path, code)
+		}
+	}
+
+	// relayFacts.ProcRef blocks handover injection for non-owner memberB, allows master.
+	idB := l.s.webWho(memberB, "member-b")
+	if _, ok := (relayFacts{l.s}).ProcRef("sess-b", "kumo-vnc", &idB); ok {
+		t.Fatalf("ProcRef should deny non-owner memberB")
+	}
+	idM := l.s.webWho(master, "kumo-master")
+	if ref, ok := (relayFacts{l.s}).ProcRef("sess-m", "kumo-vnc", &idM); !ok || ref.ID != "kumo-vnc" {
+		t.Fatalf("ProcRef should allow master, got ok=%v ref=%+v", ok, ref)
+	}
+
+	// 2. memberB creates its own service: memberB and Master can manage, memberC cannot.
+	var procB api.ManagedProc
+	if code := l.asLogin(l.s.webToken, memberB, "POST", "/v1/internal/procs", api.ProcSpec{
+		ID:      "member-b-svc",
+		Name:    "Member B Service",
+		Argv:    []string{"/bin/sh", "-c", "echo b-ok; cat"},
+		Cwd:     t.TempDir(),
+		Restart: "no",
+	}, &procB); code != 200 {
+		t.Fatalf("memberB create own proc = %d", code)
+	}
+	t.Cleanup(func() {
+		l.do("socket", "DELETE", "/v1/internal/procs/member-b-svc", nil, nil)
+	})
+	if procB.Owner != memberB || !procB.CanManage {
+		t.Fatalf("unexpected memberB proc: %+v", procB)
+	}
+
+	if code := l.asLogin(l.s.webToken, memberC, "POST", "/v1/internal/procs/member-b-svc/stop", nil, nil); code != 403 {
+		t.Fatalf("memberC stop memberB proc = %d, want 403", code)
+	}
+	if code := l.asLogin(l.s.webToken, memberC, "GET", "/v1/internal/procs/member-b-svc/logs", nil, nil); code != 403 {
+		t.Fatalf("memberC logs memberB proc = %d, want 403", code)
+	}
+	if code := l.asLogin(l.s.webToken, memberB, "GET", "/v1/internal/procs/member-b-svc/logs", nil, nil); code != 200 {
+		t.Fatalf("memberB own logs = %d, want 200", code)
+	}
+	if code := l.asLogin(l.s.webToken, master, "DELETE", "/v1/internal/procs/member-b-svc", nil, nil); code != 200 {
+		t.Fatalf("master delete memberB proc = %d, want 200", code)
+	}
 }

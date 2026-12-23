@@ -3,7 +3,7 @@
 // Satori's guild.list and channel.list when connected to an older daemon that does not carry it.
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { queryClient, sat } from "./api/client";
-import { useQuery } from "./api/query";
+import { useQuery, useShared } from "./api/query";
 import type { NodeRows, Session, Workspace } from "./api/types.gen";
 import { keepQuery, keptQuery, canUseAll, useApps, useMe } from "./data";
 import { nodeRowsFromDevice } from "./device/first";
@@ -60,10 +60,14 @@ export function useNodeRows(): NodeRows {
   const q = useQuery({ ...nodeRowsQ, enabled: false });
   const apps = useApps().data?.apps;
   const channels = useCarried<number>("channels");
-  const nodes = (apps ?? [])
-    .filter((a) => a.type === NODE_TYPE)
-    .map((a) => `${a.id}:${a.online ? 1 : 0}:${JSON.stringify(a.linkGrant)}:${channels}`)
-    .join(" ");
+  const nodes = useMemo(
+    () =>
+      (apps ?? [])
+        .filter((a) => a.type === NODE_TYPE)
+        .map((a) => `${a.id}:${a.online ? 1 : 0}:${JSON.stringify(a.linkGrant)}:${channels}`)
+        .join(" "),
+    [apps, channels],
+  );
   useEffect(() => {
     if (carried !== undefined) return;
     if (full && !q.dataUpdatedAt) nodeRowsAhead();
@@ -89,7 +93,7 @@ export function useNodeChannels(): Session[] {
   const full = useNodeAccess();
   const carried = useCarried<NodeRows>("noderows");
   const pv = useSyncExternalStore(onPending, pendingVersion, pendingVersion);
-  const q = useQuery({ ...nodeRowsQ, enabled: false });
+  const q = useShared<NodeRows>({ ...nodeRowsQ, enabled: false });
   const rows = useMemo(() => carried ?? (q.data ? overNodeRows(q.data) : undefined), [carried, q.data, pv]);
   return (full && rows ? rows : NO_NODE_ROWS).channels;
 }

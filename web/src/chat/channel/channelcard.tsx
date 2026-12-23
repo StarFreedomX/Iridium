@@ -10,7 +10,7 @@ import { useQuery } from "../../api/query";
 import type { Agent, Color, Profile, ProfilePatch, Session } from "../../api/types.gen";
 import { BUSY } from "../../agentslist";
 import { Marked, useFolderColors } from "../../colors";
-import { canUseAll, canUseHost, useApps, useMachines, useMe } from "../../data";
+import { canUseAll, canUseHost, manages, ownsComputer, useApps, useMachines, useMe } from "../../data";
 import { WorkingDirectory } from "../../directory";
 import { asDataURL } from "../../facepick";
 import { jeb } from "../../fun";
@@ -22,13 +22,14 @@ import { farNode, isFar, nodeIn } from "../../node";
 import { NodeGroupMark, NodeGroupState } from "../../nodebadge";
 import { useNodeRow, useNodeRows } from "../../noderows";
 import { Crop } from "../../profile";
-import { useList } from "../../store";
+import { rowIn, useList } from "../../store";
 import { errText, toast } from "../../toast";
 import { folderSessions, machineOf, type WsNode } from "../../tree";
 import { agentName, ago, Avatar, cn, Lamp, lampOf, sessionStatusText, tilde, titleOf, untitled, useMinute } from "../../ui";
 import { badge, useAt, useQuiet, useUnread } from "../../unread";
 import { isAgent, who } from "../../who";
 import { Face, FaceStack, type StackMember } from "./face";
+import { agentOfRecord } from "../../who";
 import { mayAct, profileQ, useMembers } from "./gate";
 import { channelLamp, memberLamps } from "./lib";
 import { InlineName, ProfileCard, type CardKey } from "./profilecard";
@@ -110,7 +111,7 @@ export function ChannelCard({
   id,
   agent,
   session,
-  group,
+  groupOf,
   selected = true,
   onOpen,
   done,
@@ -119,22 +120,21 @@ export function ChannelCard({
   agent: Agent;
   /** Sidebar row fallback so first-frame draw has the session immediately even when archived. */
   session?: Session;
-  /** Sidebar group node when already known; otherwise resolved from carried guilds/lists. */
-  group?: WsNode;
+  /** Its group as the sidebar has it now; otherwise resolved from carried guilds/lists. */
+  groupOf?: (s: Session) => WsNode | undefined;
   selected?: boolean;
   onOpen?: () => void;
   done?: () => void;
 }) {
   useLang();
   const farRow = useNodeRow(id);
-  const row = useList()?.find((x) => x.id === id) ?? farRow ?? session;
+  const row = rowIn(useList(), id) ?? farRow ?? session;
   const isChannel = row ? !!row.channel : true;
   const members = useMembers(id, "", isChannel);
-  // Inline edits (name, face, local cwd): one of its people's, a guest of it too (docs/api.md "身份"),
-  // local or linked-node only (remote-computer channels cannot be modified here).
+  // Inline edits (name, face, local cwd): one of its people's, a guest of it too (docs/api.md "身份").
   // A node's channel: its row as the node shares it; its card and edits asked of the node,
   // done there (docs/link.md "对方 agent 的操作").
-  const may = isChannel && mayAct(members) && !row?.computer;
+  const may = isChannel && mayAct(members);
   const pq = profileQ(id);
   const q = useQuery({ ...pq, staleTime: 5_000, enabled: isChannel });
   const qc = useQueryClient();
@@ -149,7 +149,7 @@ export function ChannelCard({
   const unread = useUnread(id);
   const quiet = useQuiet(id);
   const at = useAt(id);
-  const resolvedGroup = useChannelGroup(row, group);
+  const resolvedGroup = useChannelGroup(row, row && groupOf?.(row));
 
   const [picture, setPicture] = useState<string>();
   const [savingAvatar, setSavingAvatar] = useState(false);
@@ -230,7 +230,7 @@ export function ChannelCard({
       name: resolvedGroup.name,
       root: resolvedGroup.root,
       avatar: resolvedGroup.avatar,
-      editable: full && !resolvedGroup.node && !resolvedGroup.machine && !resolvedGroup.scratch,
+      editable: (manages(me) || ownsComputer(me, groupMachine)) && !resolvedGroup.node && !resolvedGroup.scratch,
       m: groupMachine,
       host: hostMachine,
       node: groupNode,
@@ -240,7 +240,7 @@ export function ChannelCard({
       makes,
       browses: full,
     };
-  }, [resolvedGroup, full, apps, groupMachine, hostMachine, groupNode, groupGone, groupColor]);
+  }, [resolvedGroup, full, me, apps, groupMachine, hostMachine, groupNode, groupGone, groupColor]);
 
   if (viewGroup && cardGroup) {
     return <GroupCardView g={cardGroup} done={() => done?.()} back={() => setViewGroup(false)} />;
@@ -307,6 +307,7 @@ export function ChannelCard({
         />
       )}
       <ProfileCard
+        who={isChannel ? undefined : agentOfRecord(id)}
         channel
         color={row?.color}
         face={

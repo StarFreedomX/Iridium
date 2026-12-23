@@ -5,20 +5,17 @@
 {{end}}</changed>{{end}}
 {{- end}}
 
-{{- /* Compact active-rules digest injected when the prompt changed on a live/kept session or
-right after compaction: by its driver as developer instructions where supported (Codex), else
-here. Supersedes older <rules>/<ir> in the system prompt. */ -}}
+{{- /* What an agent is told of its prompt again: outdated (its process or its thread holds an
+older one), the sections whole as they are now; after a compaction, where its words go. */ -}}
 {{define "update" -}}
 <update reason="{{attr .Reason}}">
-Active rules (supersedes older <rules>/<ir> in your system prompt; follow silently, never reply to or quote):
-{{- if .IR}}
-- Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use message.create only for other channels.
-- Places: <guild folder> is usually where work starts; /@ir/host@<node>/<path> (Link host) or /@ir/<name>@<node>/<path> (Lite Bash); native paths are this machine only. {{template "ir-tools" .}}
-- Utils: ir utils (only check --help when asked or prompted by Iridium).
-- {{template "resource-access" .}}
+{{- if .Prompt}}
+These replace <rules> and <ir> of your system prompt:
+{{.Prompt}}
 {{- end}}
-- Status & mentions: <at name="…"/> notifies a person or wakes an agent (no backticks around it; plain @ does nothing; add platform="…" on shared names; to only mention someone, write the name without @). End every work-channel reply with <iridium:done/> (use cautiously — only when fully complete and no user reply is needed, otherwise the user may miss it), <iridium:working/> (local background work Iridium cannot track) or <at name="…" wait="one short line"/> (wakes an agent and marks a person). Iridium tracks subagents, running ir sh terminals, and pending approval cards.
-- Waiting on a person: whenever you need confirmation, approval, a choice, or a next-step decision (e.g. push/release), use the wait tag AND include 1–4 clickable replies covering the likely answers (skip only for free-form text). Write each as a complete natural sentence (1–2 lines, not a short title): <button>Full reply sentence</button> (optional text="…" if the sent text differs).
+{{- if .IR}}
+Your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; ir say is for other channels only.
+{{- end}}
 </update>
 {{- end}}
 
@@ -47,14 +44,13 @@ A person stored a credential: {{.Name}} ({{.Glimpse}}){{.Note}}. Write {{.Placeh
 {{.Nick}}, which you started, was called in channel {{.Channel}} for #{{.Seq}}; its turn ended and it said nothing there.
 {{- end}}
 {{define "event-plain-at" -}}
-Your reply in channel {{.Channel}} wrote {{.Names}} with a plain @, which calls no one. To call someone, write <at name="…"/> without backticks; to only mention them, write the name without @.
+Your reply in channel {{.Channel}} wrote {{.Names}} with a plain @, which calls no one. To call them, write <at name="…"/>.
+{{- end}}
+{{define "event-embed-failed" -}}
+Your reply could not embed {{.Failed}}. How to embed a file: "Files" in <ir>.
 {{- end}}
 {{define "event-mark-required" -}}
-Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with only one tag (no repeated message):
-- Task complete: <iridium:done/> (use cautiously — otherwise the user may miss your reply)
-- Local background work Iridium cannot track: <iridium:working/>
-- Waiting on a person or handing off to an agent: <at name="…" wait="one short line"/>
-If you still need approval, confirmation, a choice, or a reply — or are unsure whether the task is finished — use the wait tag instead of done.
+Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with that tag alone, no repeated message: <iridium:done/>, <iridium:working/>, or <at name="…" wait="one short line"/> (in doubt: this one).
 {{- end}}
 {{define "event-name-pool-low" -}}
 {{- if .Empty -}}
@@ -88,10 +84,10 @@ Iridium restarted while you were working for channel {{.}}; go on where you stop
 That step was denied by auto mode. If you need it: don't stop to explain; have the person confirm it: ir api POST internal/sessions/{{.}}/confirm reason='<why>', then run it again; they decide on its card.
 {{- end}}
 {{define "event-work-moved" -}}
-Your work channel is now {{.New}} (previously {{.Old}}). To post in {{.Old}}: message.create channel_id={{.OldID}}
+Your work channel is now {{.New}} (previously {{.Old}}). To post in {{.Old}}: ir say {{.OldID}} <<'EOF', the words, then EOF
 {{- end}}
 {{define "event-joined-from" -}}
-This message is from channel {{.From}}; your output is still posted to {{.Work}}. To reply there: message.create channel_id={{.ID}}
+This message is from channel {{.From}}; your output is still posted to {{.Work}}. To reply there: ir say {{.ID}} <<'EOF', the words, then EOF
 {{- end}}
 {{define "event-approve" -}}
 Approval requested by @{{body .Asker}} in {{body .Channel}} ({{.Card}}): {{body .Tool}}{{if .Cwd}} in {{body .Cwd}}{{end}}{{if .Reason}} — {{body .Reason}}{{end}}

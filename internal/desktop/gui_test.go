@@ -164,9 +164,8 @@ func TestHomeHelloRestoresConsoleInItsWindow(t *testing.T) {
 	if !ok || msg["view"] != "console" || msg["focusServer"] != target || len(st.Peers) != 1 || st.Peers[0].URL != target {
 		t.Fatalf("missing console or requested peer on first load: %v", msg)
 	}
-	m.view = "prefs"
-	if msg := u.homeHello(m.win, c); msg["view"] != "prefs" || msg["console"] == nil || msg["focusServer"] != nil {
-		t.Fatalf("reload must restore preferences without reopening the peer: %v", msg)
+	if msg := u.homeHello(m.win, c); msg["view"] != "console" || msg["console"] == nil || msg["focusServer"] != nil {
+		t.Fatalf("reload must restore the settings without reopening the peer: %v", msg)
 	}
 	if msg := u.homeHello(front.win, c); msg["view"] != nil || msg["console"] != nil {
 		t.Fatalf("hidden home page reopened the console: %v", msg)

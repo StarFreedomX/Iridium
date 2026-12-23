@@ -154,6 +154,7 @@ func (u *ui) openHub(tab string) {
 		}
 		u.mu.Unlock()
 	})
+	p.back = w.Close
 	w.OnClosed(func() {
 		u.mu.Lock()
 		if u.hub == p {
@@ -228,6 +229,9 @@ func (u *ui) hubAsk(p *mygo.Page, raw string) {
 	c, _ := loadConfig()
 	if a.Server == "" || c.server(a.Server) == nil {
 		return
+	}
+	if isPhone && (a.Op == "open" || a.Op == "show" || a.Op == "requests") {
+		p.Window().Close() // it is over the page these show
 	}
 	switch a.Op {
 	case "open":

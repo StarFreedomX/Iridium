@@ -1,4 +1,5 @@
-import { get } from "./api/client";
+import { type QueryClient } from "@tanstack/react-query";
+import { apiOf } from "./api/client";
 import type { Agent } from "./api/types.gen";
 
 export type Action = "check" | "install" | "upgrade" | "reinstall" | "uninstall" | "addon-install" | "addon-remove";
@@ -28,4 +29,4 @@ export interface Program {
 }
 
 export const programsPath = "/v1/internal/harness";
-export const programsQ = { queryKey: ["harness"], staleTime: 5000, queryFn: () => get<Program[]>(programsPath) };
+export const programsQ = { queryKey: ["harness"], staleTime: 5000, queryFn: ({ client }: { client: QueryClient }) => apiOf(client).get<Program[]>(programsPath) };

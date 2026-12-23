@@ -25,21 +25,26 @@ type trayRequest struct {
 	address, server string
 }
 
+// requestKinds is what each request with no words of its own asks.
+var requestKinds = map[api.NeedKind]string{
+	api.NeedLoginJoin:     "登录请求",
+	api.NeedComputerLeave: "断开此电脑",
+	api.NeedAppJoin:       "请求接入",
+	api.NeedConnect:       "申请接入",
+	api.NeedLinkConfirm:   "Link 申请",
+	api.NeedLinkBind:      "账号绑定",
+	api.NeedLinkAccess:    "权限申请",
+	api.NeedLinkOffer:     "开放连接请求",
+	api.NeedComputerNode:  "请求使用电脑",
+}
+
 // description combines the request kind with its summary for native notifications and tray cards.
 func (r trayRequest) description() string {
-	var kind string
-	switch r.Kind {
-	case api.NeedLoginJoin:
-		kind = say("登录请求")
-	case api.NeedComputerLeave:
-		kind = say("断开此电脑")
-	default:
-		return r.Summary
+	kind := requestKinds[r.Kind]
+	if kind == "" || r.Summary == "" {
+		return cmp.Or(r.Summary, say(kind))
 	}
-	if r.Summary == "" {
-		return kind
-	}
-	return kind + " · " + r.Summary
+	return say(kind) + apart + r.Summary
 }
 
 func serverName(s Server) string {
@@ -159,37 +164,24 @@ func sendDecision(ctx context.Context, client *http.Client, cookie string, r tra
 	if opt == "" || r.ID == "" {
 		return errInteractive
 	}
+	path := "/v1/internal/needs/" + url.PathEscape(r.ID)
+	var body any = api.NeedAnswer{Allow: allow}
+	var headers http.Header
 	if r.Kind == api.NeedAsk {
-		return sendCard(ctx, client, cookie, r, api.CardAnswer{Option: opt})
+		// As the session's own panel answers its card, by the login of the app's stream.
+		var me api.Me
+		if err := desktopJSON(ctx, client, http.MethodGet, r.address+"/v1/internal/me", cookie, nil, nil, &me); err != nil {
+			return err
+		}
+		headers = http.Header{"Satori-Platform": {me.App}, "Satori-User-ID": {cmp.Or(me.Login, me.App)}}
+		path = "/v1/internal/button"
+		data := map[string]string{"id": r.ID, "option": opt}
+		if _, _, far := ident.Split(r.Session); far {
+			data["channel_id"] = r.Session
+		}
+		body = data
 	}
-	return desktopJSON(ctx, client, http.MethodPost, r.address+"/v1/internal/needs/"+url.PathEscape(r.ID), cookie, nil, api.NeedAnswer{Allow: allow}, nil)
-}
-
-// sendCard answers an ask's card as the session's own panel does (POST /v1/internal/button),
-// as the login of the app's stream.
-func sendCard(ctx context.Context, client *http.Client, cookie string, r trayRequest, a api.CardAnswer) error {
-	var me api.Me
-	if err := desktopJSON(ctx, client, http.MethodGet, r.address+"/v1/internal/me", cookie, nil, nil, &me); err != nil {
-		return err
-	}
-	headers := http.Header{"Satori-Platform": {me.App}, "Satori-User-ID": {cmp.Or(me.Login, me.App)}}
-	data := map[string]any{"id": r.ID}
-	if a.Option != "" {
-		data["option"] = a.Option
-	}
-	if len(a.Choices) > 0 {
-		data["choices"] = a.Choices
-	}
-	if len(a.Words) > 0 {
-		data["words"] = a.Words
-	}
-	if a.Message != "" {
-		data["message"] = a.Message
-	}
-	if _, _, far := ident.Split(r.Session); far {
-		data["channel_id"] = r.Session
-	}
-	return desktopJSON(ctx, client, http.MethodPost, r.address+"/v1/internal/button", cookie, headers, data, nil)
+	return desktopJSON(ctx, client, http.MethodPost, r.address+path, cookie, headers, body, nil)
 }
 
 var trayClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -215,7 +207,7 @@ func (u *ui) decideRequest(r trayRequest, allow bool, done func(error)) {
 }
 
 // requestDone drops an answered request from the side kept here, before the server's next
-// snapshot says so, and tells the corner card, the rail and the tray.
+// snapshot says so, and tells the notifications, the rail and the tray.
 func (u *ui) requestDone(r trayRequest) {
 	u.side.Lock()
 	at := u.side.sides[r.address]
@@ -231,8 +223,7 @@ func (u *ui) requestDone(r trayRequest) {
 	}
 	u.side.Unlock()
 	if i >= 0 {
-		c, _ := loadConfig()
-		u.approvalsSaid(r.address, c)
+		u.sideAlerts(r.address)
 		u.railRefresh()
 		u.todoTell()
 	}

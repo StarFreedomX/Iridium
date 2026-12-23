@@ -321,7 +321,7 @@ func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 		var comps []api.CUHostInfo
 		for _, id := range s.Remote.Online() {
 			mc := s.Remote.Find(id)
-			if mc == nil || !mc.Has(wire.CapCU) || s.termsAt(c, id) != nil {
+			if mc == nil || !mc.Has(wire.CapCU) || s.cuAt(c, id) != nil {
 				continue
 			}
 			hi, _ := mc.Hello()
@@ -505,7 +505,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 	case placeComputer:
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		release, err := s.admit(c, at.ID, access.NeedBash, cancel)
+		release, err := s.admit(c, at.ID, access.NeedICU, cancel)
 		if err != nil {
 			s.forbid(w, r, err)
 			return
@@ -521,7 +521,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		s.serveRemoteCUStream(w, r, mc, windowID, displayID, tier.Name)
+		s.serveRemoteCUStream(w, r, mc, windowID, displayID, tier.Name, s.cuBy(c, nil))
 
 	case placeHere:
 		ctx, cancel := context.WithCancel(r.Context())
@@ -539,7 +539,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.beginCUStreamHeaders(w)
-		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, displayID, tier)
+		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, displayID, tier, s.cuBy(c, nil))
 
 	default:
 		s.cuUnsupportedComputer(w, c)
@@ -556,8 +556,8 @@ func (s *Server) beginCUStreamHeaders(w http.ResponseWriter) {
 	}
 }
 
-func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID, displayID uint32, spec cuhost.TierSpec) {
-	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec)
+func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID, displayID uint32, spec cuhost.TierSpec, by *api.CUBy) {
+	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec, by)
 	defer unsub()
 
 	fl, _ := w.(http.Flusher)
@@ -596,7 +596,7 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, host
 	}
 }
 
-func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc *remote.Machine, windowID, displayID uint32, tier string) {
+func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc *remote.Machine, windowID, displayID uint32, tier string, by *api.CUBy) {
 	fl, _ := w.(http.Flusher)
 	var writeMu sync.Mutex
 	writePacket := func(pkt []byte) error {
@@ -631,5 +631,5 @@ func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, mc 
 		}
 	}()
 
-	_ = mc.StreamCU(r.Context(), windowID, displayID, tier, writePacket)
+	_ = mc.StreamCU(r.Context(), windowID, displayID, tier, by, writePacket)
 }

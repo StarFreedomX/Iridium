@@ -27,7 +27,6 @@ func brBytes(s string) []byte {
 func build() fstest.MapFS {
 	return fstest.MapFS{
 		"index.html":                {Data: []byte(`<script type="module" src="/assets/index-abc.js"></script>`)},
-		"server.html":               {Data: []byte("<title>server</title>")},
 		"assets/index-abc.js.br":    {Data: brBytes("console.log(1)")},
 		"theme.js":                  {Data: []byte("theme")},
 		"manifest.webmanifest":      {Data: []byte("{}")},
@@ -49,17 +48,6 @@ func get(t *testing.T, h http.Handler, path string, hdr map[string]string) *http
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
-}
-
-// A linked Iridium's settings page is framed by this one's page alone, the page itself by none.
-func TestServerPageFramed(t *testing.T) {
-	app := New(build())
-	if csp := get(t, app, "/server.html?node=x", nil).Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'self'") || !strings.Contains(csp, "script-src 'self'") {
-		t.Fatalf("server.html: %s", csp)
-	}
-	if csp := get(t, app, "/", nil).Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") {
-		t.Fatalf("/: %s", csp)
-	}
 }
 
 func TestServe(t *testing.T) {

@@ -25,6 +25,13 @@ var Icon []byte
 // ID is the bundle's identifier, its signature's too.
 const ID = "ltd.kumo.iridium.app"
 
+// WebMemory is what tells the web process how much memory the computer has, as WebKit's JavaScript
+// engine takes it to say when to collect: from 16 GB on it lets a page's heap grow to four times
+// what is alive before it collects all of it, below that to twice. The page of an Iridium grew past
+// 800 MB so with 100 alive (kumo, 2026-12-23). A variable named __XPC_X goes to the app's XPC
+// services as X, and only if it is there as the app starts: LSEnvironment, not a Setenv.
+const WebMemory = "__XPC_JSC_forceRAMSize"
+
 // plist: UIDesignRequiresCompatibility, the windows' own buttons as large and as far apart as most
 // apps' have them: the binary says it was built with macOS 26's SDK, and macOS 26 drew them in its
 // new look, larger and lower than the window beside it (QQ, built with 15's; kumo #290, #357).
@@ -43,6 +50,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 	<key>LSMinimumSystemVersion</key><string>11.0</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>UIDesignRequiresCompatibility</key><true/>
+	<key>LSEnvironment</key><dict><key>` + WebMemory + `</key><string>8589934592</string></dict>
 	<key>NSMicrophoneUsageDescription</key><string>语音输入</string>
 </dict>
 </plist>

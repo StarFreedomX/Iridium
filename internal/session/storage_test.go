@@ -97,11 +97,12 @@ func TestStoppedHoldLogAndOrphanCleanup(t *testing.T) {
 
 	h, _ := r.m.get(id)
 	waitFor(t, "holder lock released", func() bool { return !hold.Alive(h.dir) })
-	staleTmp := filepath.Join(h.dir, hold.DirTmp, "leftover.tmp")
-	if err := os.MkdirAll(filepath.Dir(staleTmp), 0o700); err != nil {
-		t.Fatal(err)
+	tmp := filepath.Join(r.m.tmpRoot(), tmpName(id))
+	if err := os.WriteFile(filepath.Join(tmp, "kept"), []byte("tmp"), 0o600); err != nil {
+		t.Fatal(err) // the agent's TMPDIR, made for it
 	}
-	if err := os.WriteFile(staleTmp, []byte("tmp"), 0o600); err != nil {
+	gone := filepath.Join(r.m.tmpRoot(), "00000000")
+	if err := os.Mkdir(gone, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{hold.FileOutLog, hold.FileInLog} {
@@ -111,10 +112,21 @@ func TestStoppedHoldLogAndOrphanCleanup(t *testing.T) {
 	}
 
 	r.m.TrimColdLogsAt(time.Now().Add(recordIdle + time.Minute))
-	for _, gone := range []string{hold.FileOutLog, hold.FileInLog, hold.DirTmp} {
-		if _, err := os.Lstat(filepath.Join(h.dir, gone)); !os.IsNotExist(err) {
-			t.Fatalf("expected %s removed on stopped unarchived session: %v", gone, err)
+	for _, f := range []string{hold.FileOutLog, hold.FileInLog} {
+		if _, err := os.Lstat(filepath.Join(h.dir, f)); !os.IsNotExist(err) {
+			t.Fatalf("expected %s removed on stopped unarchived session: %v", f, err)
 		}
+	}
+	// Its TMPDIR stays for the agent resumed, and goes after tmpKeep; one of no session goes at once.
+	if _, err := os.Stat(filepath.Join(tmp, "kept")); err != nil {
+		t.Fatalf("a stopped session's TMPDIR: %v", err)
+	}
+	if _, err := os.Stat(gone); !os.IsNotExist(err) {
+		t.Fatalf("the TMPDIR of no session stays: %v", err)
+	}
+	r.m.TrimColdLogsAt(time.Now().Add(tmpKeep + time.Minute))
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("a long stopped session's TMPDIR stays: %v", err)
 	}
 
 	// 2. Orphan hold directory (unknown to Manager, no live holder) is queued and cleaned by CleanOutLogs.

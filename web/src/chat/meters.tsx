@@ -25,8 +25,9 @@ import { refreshNodeState } from "../chats";
 import { farNode, isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
+import { waveLeaf } from "../wavehue";
 import { openUsage, type UsageAt } from "../route";
-import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, windowFor, windowName } from "../quota";
+import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, useUsageQuota, windowFor, windowName } from "../quota";
 
 export const formatTokens = (n: number) => (n >= 100_000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`);
 const k = formatTokens;
@@ -103,27 +104,39 @@ export function Ring({ pct, size = 16, compacting }: { pct: number; size?: numbe
   const circ = 2 * Math.PI * r;
   // The comet's tail and head: a third of the ring from three o'clock (twelve, turned), clear to bright.
   const a = 0.34 * 2 * Math.PI;
-  const svg = (
-    <svg width={size} height={size} viewBox="0 0 18 18" className="shrink-0 -rotate-90 overflow-visible" aria-hidden>
-      {compacting && (
-        <defs>
-          <linearGradient id="ring-comet" gradientUnits="userSpaceOnUse" x1={9 + r} y1={9} x2={9 + r * Math.cos(a)} y2={9 + r * Math.sin(a)}>
-            <stop offset="0" stopColor="var(--compact)" stopOpacity="0" />
-            <stop offset="1" stopColor="var(--compact)" />
-          </linearGradient>
-        </defs>
-      )}
-      <circle cx="9" cy="9" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.25" />
-      <circle cx="9" cy="9" r={r} fill="none" stroke={pct >= 90 ? "var(--need)" : "var(--ink-2)"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * pct) / 100} ${circ}`} className={compacting ? "ring-ebb" : undefined} />
-      {compacting && (
-        <>
-          <circle cx="9" cy="9" r={r} fill="none" stroke="url(#ring-comet)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * a) / (2 * Math.PI)} ${circ}`} className="ring-orbit" />
-          <circle cx="9" cy="9" r={r + 2.6} fill="none" stroke="var(--compact)" strokeWidth="0.9" strokeLinecap="round" strokeDasharray="0.01 3.1" className="ring-dust" />
-        </>
-      )}
+  const layer = (children: ReactNode, cls?: string) => (
+    <svg width={size} height={size} viewBox="0 0 18 18" className={cn("shrink-0 -rotate-90 overflow-visible", cls)} aria-hidden>
+      {children}
     </svg>
   );
-  return compacting ? <span className="ring-spell grid shrink-0">{svg}</span> : svg;
+  const track = <circle cx="9" cy="9" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.25" />;
+  const used = <circle cx="9" cy="9" r={r} fill="none" stroke={pct >= 90 ? "var(--need)" : "var(--ink-2)"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * pct) / 100} ${circ}`} />;
+  if (!compacting)
+    return layer(
+      <>
+        {track}
+        {used}
+      </>,
+    );
+  return (
+    <span className="ring-spell grid shrink-0">
+      {layer(track)}
+      {layer(used, "ring-ebb")}
+      {layer(
+        <>
+          <defs>
+            <linearGradient id="ring-comet" gradientUnits="userSpaceOnUse" x1={9 + r} y1={9} x2={9 + r * Math.cos(a)} y2={9 + r * Math.sin(a)}>
+              <stop offset="0" stopColor="var(--compact)" stopOpacity="0" />
+              <stop offset="1" stopColor="var(--compact)" />
+            </linearGradient>
+          </defs>
+          <circle cx="9" cy="9" r={r} fill="none" stroke="url(#ring-comet)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * a) / (2 * Math.PI)} ${circ}`} />
+        </>,
+        "ring-orbit",
+      )}
+      {layer(<circle cx="9" cy="9" r={r + 2.6} fill="none" stroke="var(--compact)" strokeWidth="0.9" strokeLinecap="round" strokeDasharray="0.01 3.1" />, "ring-dust")}
+    </span>
+  );
 }
 
 /** Whether a session is compacting its context now. */
@@ -548,10 +561,12 @@ export function QuotaBars({ agent, machine, session, usageAt, live, using, open,
  *  kumo, 2026-12-20): positioned clear of the avatar, picked checkmark, band edge, and adjacent
  *  overlapping fan card (fanOf minPitch 0.86). One thin bar per window in message-header order;
  *  balance text for accounts without windows (dsh). */
-export function CardQuotaBars({ agent, using, local, picked, phone }: { agent: Agent; using: (string | undefined)[]; local: boolean; picked: boolean; phone: boolean }) {
+export function CardQuotaBars({ agent, using, local, node, picked, phone }: { agent: Agent; using: (string | undefined)[]; local: boolean; node?: string; picked: boolean; phone: boolean }) {
   const lang = useLang();
   useMinute();
-  const q = quotaFor(quotaRead(useQuota(undefined, undefined, local)), agent, using);
+  const localQuota = useQuota(undefined, undefined, local && !node);
+  const peerQuota = useUsageQuota("used", local && !!node);
+  const q = quotaFor(quotaRead(node ? peerQuota : localQuota), agent, using, node ?? "");
   if (!local || !q) return null;
   const windows = q.windows.filter((w) => windowFor(w, using, q.windows));
   const balance = q.balance ?? [];
@@ -988,8 +1003,8 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
   const cur = cycle?.cur;
   const name = feat && [feat.label, cur?.label].filter(Boolean).join(" · ");
   const tip = feat && [name, feat.title].filter(Boolean).join(" · ");
-  // One key, its mark, pressed or not (the user, 2026-11-06); lit warm when on. A plugin's the
-  // same (the user, 2026-11-09).
+  // One key, its mark, pressed or not (the user, 2026-11-06); lit in the liquid's colour when on. A
+  // plugin's the same (the user, 2026-11-09).
   const featKey = feat && (
     <Tip label={tip}>
       <button
@@ -998,9 +1013,9 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
         aria-label={name}
         disabled={feat.disabled}
         onClick={() => cycle && press(cycle.next, cycle.want)}
-        className={cn("g-press grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-(--dur-2) disabled:opacity-40 pointer-coarse:size-10", feat.pressed ? "g-picked text-[#ff4a17] hover:g-picked" : "text-ink-4 hover:g-picked hover:text-ink-2")}
+        className={cn("g-press grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-(--dur-2) disabled:opacity-40 pointer-coarse:size-10", feat.pressed ? "g-picked hover:g-picked" : "text-ink-4 hover:g-picked hover:text-ink-2")}
       >
-        <span key={cur?.press ?? ""} className="g-pop grid place-items-center">
+        <span key={cur?.press ?? ""} {...(feat.pressed ? waveLeaf : {})} className={cn("g-pop grid place-items-center", feat.pressed && "g-tint-accent")}>
           <KeyMark icon={cur?.icon ?? feat.icon} size={16} className={cn("transition-transform duration-(--dur-2) ease-(--ease-spring)", feat.pressed && "scale-110")} />
         </span>
       </button>
@@ -1008,7 +1023,7 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
   );
   // On: said in words beside the level too (the user, 2026-11-06).
   const featTag = feat?.pressed && (
-    <span key={name} className="g-fade text-xs font-medium text-[#ff4a17]">
+    <span key={name} {...waveLeaf} className="g-fade g-tint-accent text-xs font-medium">
       {name}
     </span>
   );
@@ -1018,17 +1033,22 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
 // Share the pending selection across the composer and member menus, even
 // when the menu that submitted it closes before the new session state arrives.
 const switchKey = (id: string) => "model-switch:" + id;
+const effortKey = (id: string) => "effort-switch:" + id;
 type PendingModel = { model: string };
 // One writer per session. Its entry is the latest selection, even when
 // another menu made that selection while the current PUT was in flight.
 const modelWrites = new Map<string, PendingModel>();
+const effortSeq = new Map<string, number>();
 onCarried((key) => {
   if (!key.startsWith("session:")) return;
-  const k = switchKey(key.slice(8));
-  const target = getCarried<PendingModel>(k)?.model;
-  if (target === undefined) return;
+  const id = key.slice(8);
   const s = getCarried<LiveSession>(key);
-  if (!s || (s.pick ?? "") === target || s.model === target) setCarried(k, null);
+  const k = switchKey(id);
+  const target = getCarried<PendingModel>(k)?.model;
+  if (target !== undefined && (!s || (s.pick ?? "") === target || s.model === target)) setCarried(k, null);
+  const ek = effortKey(id);
+  const wantEffort = getCarried<string>(ek);
+  if (wantEffort && (!s || s.effort === wantEffort || s.effortNow === wantEffort)) setCarried(ek, null);
 });
 
 /** A pending selection never moves the check off the active model. */
@@ -1047,6 +1067,7 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
   const lang = useLang();
   const qc = useQueryClient();
   const pending = useCarried<PendingModel>(switchKey(s.id));
+  const pendingEffort = useCarried<string>(effortKey(s.id));
   // A key pressed shows at once, till the session says it is so (or the press failed).
   const [pressWant, setPressWant] = useState<Record<string, boolean>>({});
   // Its agent has not said its models yet (not started): those a session of its kind there said
@@ -1079,7 +1100,8 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     }) : catalog.models;
     v = modelView({ ...s, models: available, efforts: s.efforts?.length ? s.efforts : catalog.efforts, ran: catalog.ran });
   }
-  const { models, levels, level } = v;
+  const { models, levels, level: liveLevel } = v;
+  const level = (pendingEffort && (!levels.length || levels.includes(pendingEffort)) ? pendingEffort : "") || liveLevel;
   // Not known yet: the agent's name alone, till it says its model.
   const label = v.name || agentName(s.agent);
   const wait = pending !== undefined ? "switching" : s.modelWait;
@@ -1127,14 +1149,24 @@ export function useModelMenu(s: LiveSession, at: At = HERE) {
     }
   };
   const setEffort = async (effort: string) => {
+    const ek = effortKey(s.id);
+    const seq = (effortSeq.get(s.id) ?? 0) + 1;
+    effortSeq.set(s.id, seq);
+    setCarried(ek, effort);
     try {
       await api.effort(s.id, effort);
-      again();
-      // The next of its model started with it too (kumo, 2026-11-27: set high here, a new Claude
-      // came at medium): not only one picked as it was added; its model's alone (otae, 2026-11-30).
       notePicked(qc, s.agent, v.cur?.resolved || v.value || s.model || s.pick || "", effort);
+      if (isFar(s.id)) {
+        await refreshNodeState(s.id);
+        if (effortSeq.get(s.id) === seq) setCarried(ek, null);
+      } else {
+        setTimeout(() => {
+          if (effortSeq.get(s.id) === seq && getCarried(ek) === effort) setCarried(ek, null);
+        }, 5000);
+      }
       return true;
     } catch (e) {
+      if (effortSeq.get(s.id) === seq) setCarried(ek, null);
       toast(t("err.effort"), { error: true, description: errText(e) });
       return false;
     }
@@ -1301,7 +1333,7 @@ export function CardRunsLine({ text, more, mark, lead, className }: { text: stri
       {text && <span className="min-w-0 truncate">{text}</span>}
       {more && <span className="min-w-0 truncate text-ink-4">{more}</span>}
       {mark && (
-        <span title={mark.name} className="flex shrink-0 items-center text-[#ff4a17]">
+        <span title={mark.name} {...waveLeaf} className="g-tint-accent flex shrink-0 items-center">
           <KeyMark icon={mark.icon} size={11} />
           <span className="sr-only">{mark.name}</span>
         </span>
@@ -1340,7 +1372,7 @@ export function EffortBars({ level, levels, set, live, name = levelName, small }
       {/* The liquid: a window over it slid back from the front, the liquid slid as far the other
           way, so it stays where it is and only its front moves. */}
       <span className={cn("absolute inset-0 overflow-hidden rounded-full", glide, !on && "opacity-0")} style={{ transform: `translateX(${-(1 - f) * run}px)` }}>
-        <span className={cn("absolute inset-0", glide)} style={{ background: "var(--liquid)", transform: `translateX(${(1 - f) * run}px)` }} />
+        <span {...waveLeaf} className={cn("g-tint-grad-x absolute inset-0", glide)} style={{ transform: `translateX(${(1 - f) * run}px)` }} />
       </span>
       <span className={cn("absolute left-0 rounded-full bg-[#fff] shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]", glide)} style={{ width: k, height: k, top: (h - k) / 2, transform: `translateX(${(h - k) / 2 + f * run}px)` }} />
     </span>

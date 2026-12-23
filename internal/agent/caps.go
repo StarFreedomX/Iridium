@@ -44,6 +44,9 @@ type Caps struct {
 	Balance bool
 	// Quota: Quota gives quota windows (an account's limits).
 	Quota bool
+	// Totals: a turn's use so far is told only when asked (Quota: Claude's running totals), not
+	// with each answer.
+	Totals bool
 	// ContextBreakdown: Context gives categories, not only a total.
 	ContextBreakdown bool
 	// ReplayInput: when taking up an earlier daemon's process, the host replays recorded stdin

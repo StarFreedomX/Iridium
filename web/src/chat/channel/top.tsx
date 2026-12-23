@@ -9,14 +9,14 @@ import { useQuery } from "../../api/query";
 import { Archive, Bot, Check, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
-import type { Agent, App, ChannelBot, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
-import { agentsAt, appsAt, canUseAll, isComputer, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
+import type { Agent, AgentChoices, App, ChannelBot, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
+import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
-import { prefetchRoles } from "../../roles";
-import { getCarried, useCarried, useList, useSession } from "../../store";
+import { rolesNowQ } from "../../roles";
+import { getCarried, rowIn, useCarried, useList, useSession } from "../../store";
 import type { SessionState as LiveSession } from "../../api/types.gen";
-import { HERE } from "../choices";
+import { choicesQ, HERE, type At } from "../choices";
 import { isAway } from "../../stream";
 import { errText, toast } from "../../toast";
 import { change } from "../../pending";
@@ -31,8 +31,8 @@ import { farShared } from "../../agentkinds";
 import { AddAgents, farAt, FarRows, intendFarChoices, ITEM, POPUP, type Wake } from "./invite";
 import { Deeper, PageOf, Paged, SUB, usePaged, usePages } from "./pages";
 import { onAskAdd, onPressAdd, takeAdd } from "./adding";
-import { intendChoices, prefetchChoices } from "./pick";
-import { ahead as prefetchAhead, useAhead } from "../../prefetch";
+import { intendChoices } from "./pick";
+import { ahead as prefetchAhead, lately, useAhead } from "../../prefetch";
 import { agentRow, farAgentRow, type AgentRow } from "./lib";
 import { MemberAsks, MemberItems, type Ask } from "./members";
 import { ScriptFace, ScriptPop, scriptState, useScripts, type ScriptPage } from "./script";
@@ -49,8 +49,18 @@ import { PersonCard, PersonItems, usePersonActs } from "./person";
 
 const HEAD = "truncate px-2.5 pt-2 pb-0.5 text-xs text-ink-3 select-none first:pt-1";
 
+/** A row's name and its node's chip right after it (kumo, 2026-12-22); the room left is after both. */
+function RowName({ chip, children }: { chip?: ReactNode; children: ReactNode }) {
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2.5">
+      {typeof children === "string" ? <span className="min-w-0 truncate">{children}</span> : children}
+      {chip}
+    </span>
+  );
+}
+
 /** bare: no mark at the row's end (the + panel's rows: kumo, 2026-11-25). */
-function Sub({ icon, label, name, lead, now, trail, i, bare, children }: { icon: ReactNode; label: string; name?: ReactNode; lead?: ReactNode; now?: string; trail?: ReactNode; i: number; bare?: boolean; children: ReactNode }) {
+function Sub({ icon, label, name, lead, now, chip, i, bare, children }: { icon: ReactNode; label: string; name?: ReactNode; lead?: ReactNode; now?: string; chip?: ReactNode; i: number; bare?: boolean; children: ReactNode }) {
   return (
     <Deeper
       row={
@@ -58,8 +68,7 @@ function Sub({ icon, label, name, lead, now, trail, i, bare, children }: { icon:
           <span className="text-ink-2">{icon}</span>
           {lead}
           {/* name: the label as drawn (an agent's under its colour's stroke). */}
-          {name ? <span className="flex min-w-0 flex-1">{name}</span> : <span className="min-w-0 flex-1 truncate">{label}</span>}
-          {trail}
+          <RowName chip={chip}>{name ?? label}</RowName>
           {now && <span className="max-w-36 truncate text-xs text-ink-3">{now}</span>}
         </>
       }
@@ -84,12 +93,11 @@ function PersonSub({ of, name, face, call }: { of?: Placed; name: string; face: 
     return (
       <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
         <span className="grid">{face}</span>
-        <span className="min-w-0 flex-1 truncate">{shown}</span>
-        <NodeChip node={node} />
+        <RowName chip={<NodeChip node={node} compact />}>{shown}</RowName>
       </div>
     );
   return (
-    <Sub icon={face} label={shown} trail={<NodeChip node={node} />} i={0}>
+    <Sub icon={face} label={shown} chip={<NodeChip node={node} compact />} i={0}>
       <PersonItems name={name} call={call} />
     </Sub>
   );
@@ -109,6 +117,9 @@ function oneViewers(vs: Viewer[]): Viewer[] {
   return out;
 }
 
+/** The linked logins' faces fetched ahead already (TopRight). */
+const facesAsked = new Set<string>();
+
 /** The bar's right (the user, 2026-11-13): who is looking now, their faces, pressed their names;
  *  the members, a key with the faces and the count of who is looking, opening the list of them. */
 export function TopRight({ id }: { id: string }) {
@@ -125,34 +136,42 @@ export function TopRight({ id }: { id: string }) {
   // A node's channel: what is added is that node's — its roles, kinds, Bots and linked Iridiums
   // (docs/link.md "对方 agent 的操作": 远端和本地一样).
   const far = isFar(id);
-  const pool = canUseAll(useMe().data);
-  const ahead = () => {
-    prefetchRoles(farNode(id));
+  const me = useMe().data;
+  const pool = readsNames(me), farPool = canUseAll(me);
+  // open: the page merely open (prefetch.ts lately); else its keys pointed at or pressed.
+  const ahead = (open = false) => {
+    const ask = (q: { queryKey: readonly unknown[] }) => {
+      if (!open || !lately(qc, q.queryKey)) void qc.prefetchQuery(q);
+    };
+    // None known yet: asked again at each look (choices.ts).
+    const choices = (kind: Agent, at: At) => {
+      const q = choicesQ(kind, at);
+      if (qc.getQueryData<AgentChoices>(q.queryKey)?.models.length === 0) void qc.prefetchQuery(q);
+      else ask(q);
+    };
+    ask(rolesNowQ(farNode(id)));
     // The names held (a generic card's chip 已占用 in a kind's menu: invite.tsx usePoolFor).
-    if (far || pool) void qc.prefetchQuery(namePoolQ(farNode(id)));
-    if (far) void qc.prefetchQuery(agentsAt(id));
-    prefetchChoices(qc, kinds, { channel: id });
-    for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) prefetchChoices(qc, [m.agent as Agent], far ? { channel: id } : HERE);
+    if (far || pool) ask(namePoolQ(farNode(id)));
+    if (far) ask(agentsAt(id));
+    for (const k of kinds) choices(k, { channel: id });
+    for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) choices(m.agent as Agent, far ? { channel: id } : HERE);
     if (!full || members?.limited) return;
     for (const m of members?.members ?? []) {
       const sid = m.session ?? "";
-      if (isAgent(m.member) && sid) {
-        const st = getCarried<LiveSession>(`session:${sid}`);
-        void qc.prefetchQuery(sessionQuotaQ(sid, st?.model));
-      }
+      if (isAgent(m.member) && sid) ask(sessionQuotaQ(sid, getCarried<LiveSession>(`session:${sid}`)?.model));
     }
-    if (far) void qc.prefetchQuery(appsAt(id));
+    if (far) ask(appsAt(id));
     const ch = far ? id : undefined;
     // What each Iridium linked shares here, its roles and models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far) {
-        prefetchRoles(a.id, ch);
-        if (pool) void qc.prefetchQuery(namePoolQ(a.id));
+        ask(rolesNowQ(a.id, ch));
+        if (farPool) ask(namePoolQ(a.id));
         for (const l of farShared(a, apps?.logins ?? [])) {
-          prefetchChoices(qc, ["link" as Agent], farAt(a.id, l.id, ch));
+          choices("link" as Agent, farAt(a.id, l.id, ch));
           // Its face too (kumo, 2026-12-06: four blank faces on a slow network): fetched ahead,
           // kept by this device (public/sw.js), drawn at once as the tab opens.
-          if (l.avatar) new Image().src = l.avatar;
+          if (l.avatar && !facesAsked.has(l.avatar)) (facesAsked.add(l.avatar), (new Image().src = l.avatar));
         }
       }
   };
@@ -162,7 +181,8 @@ export function TopRight({ id }: { id: string }) {
   // asked of their agents there if not known (a probe; never for a page merely open).
   const intend = () => void intendChoices(qc, kinds, { channel: id });
   const plusAhead = { onPointerEnter: () => (ahead(), intend()), onPointerDown: () => (ahead(), intend()), onFocus: () => (ahead(), intend()) };
-  const keyAhead = useAhead(ahead, [id, kinds.join(" "), members?.members.length, apps?.logins?.length]);
+  useAhead(() => ahead(true), [id, kinds.join(" "), members?.members.length, apps?.logins?.length]);
+  const keyAhead = prefetchAhead(() => ahead());
   // Who is looking, the one looking counted in from the first draw (kumo, 2026-11-26): as the page
   // comes back or switches channels its own viewing is not told by the stream yet, the key not the
   // bare icon meanwhile. The owner's too, this machine's own page as well (docs/node.md "所有者").
@@ -379,8 +399,7 @@ function MemberList({ id, intend, viewers, joinedBots, ask, script, inviteFirst,
       row={
         <span className={cn("flex min-w-0 flex-1 items-center gap-2.5", !b.online && "opacity-50 grayscale")}>
           <MemberFace member={b.member} name={b.name} avatar={b.avatar} node={b.node} size={16} />
-          <span className="min-w-0 flex-1 truncate">{b.name}</span>
-          <NodeChipOf of={b.node ? { member: b.member, node: b.node } : b.member} />
+          <RowName chip={<NodeChipOf of={b.node ? { member: b.member, node: b.node } : b.member} compact />}>{b.name}</RowName>
           <span className="shrink-0 text-xs text-ink-3">{b.online ? t("bot.online") : t("bot.offline")}</span>
         </span>
       }
@@ -403,7 +422,7 @@ function MemberList({ id, intend, viewers, joinedBots, ask, script, inviteFirst,
       {/* No agents, no head for them (kumo, 2026-11-25). */}
       {agents.length > 0 && head(t("channel.agents"))}
       {agents.map((m, i) => {
-        const a = agentRow(m.session!, m, states[i], list?.find((x) => x.id === m.session));
+        const a = agentRow(m.session!, m, states[i], rowIn(list, m.session));
         return <AgentSub key={m.member} id={id} a={a} may={may} call={lent.call} record={full && !members?.limited ? lent.record : undefined} ask={ask} done={done} />;
       })}
         </>
@@ -497,12 +516,11 @@ function AgentSub({ id, a, may, call, record, ask, done }: { id: string; a: Agen
       <div className="flex h-8 items-center gap-2.5 px-2.5 text-base pointer-coarse:h-9">
         <span className="grid">{icon}</span>
         {lead}
-        <span className="flex min-w-0 flex-1">{name}</span>
-        <NodeChip node={node} />
+        <RowName chip={<NodeChip node={node} compact />}>{name}</RowName>
       </div>
     );
   return (
-    <Sub icon={icon} lead={lead} label={label} name={name} trail={<NodeChip node={node} />} i={0}>
+    <Sub icon={icon} lead={lead} label={label} name={name} chip={<NodeChip node={node} compact />} i={0}>
       <MemberItems channel={id} a={a} may={may} call={call} record={record} ask={(kind) => ask({ kind, a })} done={done} />
     </Sub>
   );
