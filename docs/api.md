@@ -514,6 +514,7 @@ agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一�
   - 确认 0 个绑定：回 `204`，git 交回原来的凭据助手（`git credential fill`，去掉 Iridium 加的配置），gh 用它自己的登录。
   - 跨节点回查失败（对端离线、超时、拒绝或返回错误）：回 `503 github_lookup_failed` 并写明未答复节点，**不**静默回落本机登录；若同时传了 `IR_GITHUB_USER` 且唯一命中已解析出的活跃持有人，仍回 `200`。
   - 恰好 1 个绑定（含发起人未绑或已撤权、仅插话 `Member` 绑定）：自动使用该唯一账号。
+  - 用哪份授权（kumo，2026-12-23）：`gh` 所在机器自己登录的就是选中的这个账号，且有 `repo`、`read:org`、`workflow` 权限时，git、gh 用机器自己的登录；账号不同、登录失效、权限不够或查不到时，用绑定的令牌。组织可以限制第三方 OAuth 应用，Iridium 的绑定会因此 403，GitHub 自己的 gh 不受限。由 `ir github` 在 `gh` 所在的机器上判断（`gh auth token`，再问一次 GitHub `/user`），机器的令牌不经服务器。
   - 2 个及以上绑定：未传 `IR_GITHUB_USER` 时回 `409 multiple_github` 并列出候选（`名字 (@login)`），由代理显式指定 `IR_GITHUB_USER=<名字或 @login>`；插话使可用账号达到 2 个及以上时，`turnPermLine` 也会附一行提示。`IR_GITHUB_USER` 只能从当前回合活跃持有人中挑选，指代非持有人回 `403`。
 - 绑定的两个登录选了用哪边的 GitHub 时（`docs/link.md`“账号绑定”），先用选中的那边；没选时本机优先。
 - 跨节点 1 跳回查：若某位持有人在本节点未绑定，且是远端登录（`!o.Web()`）或经 `binds` 绑定了对端登录，则向其所属在线节点发起单跳查询（`GET /v1/internal/link/github` 或 `PeerGitHub` RPC；不落盘、本机优先；仅 `204` 或未支持该接口的旧版对端 `404`/`ErrOlder` 视为无绑定，离线/超时/拒绝/错误返回 `503`）。被问节点仅放行与该对端存在已确认 `binds` 或该人曾向该对端发起写操作的登录。

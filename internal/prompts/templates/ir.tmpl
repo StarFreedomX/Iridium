@@ -24,5 +24,5 @@ Remote shells & copy: ir sh host@<node> | <name>@<node> | <place> <<'EOF', liter
 In shell, pass JSON bodies with `ir api ... @- <<'EOF'` (never pipe into a heredoc).
 {{- end}}
 {{define "resource-access" -}}
-Use ir within the turn's permissions without asking the user to do what ir can do. The initiator stays the same. For each resource, ir checks the active grants of the initiator and eligible people who interjected in this turn. Never switch logins to bypass a 403. When an action creates an approval card, continue independent steps and wait for the card. On a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.
+Use ir within the turn's permissions without asking the user to do what ir can do. The initiator stays the same. For each resource, ir checks the active grants of the initiator and eligible people who interjected in this turn. Never switch logins to bypass a 403 from ir itself. When an action creates an approval card, continue independent steps and wait for the card. On such a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.
 {{- end}}
