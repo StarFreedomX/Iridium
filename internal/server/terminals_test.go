@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -305,6 +307,22 @@ func waitUsage(t *testing.T, st *store.Store, id string) {
 	}
 }
 
+// quietAddr is a free loopback address below every system's range for outgoing connections
+// (Linux's begins at 32768), so that no other test's connection takes it.
+func quietAddr(t *testing.T) string {
+	t.Helper()
+	for range 100 {
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", 20000+rand.IntN(12000)))
+		if err != nil {
+			continue
+		}
+		defer l.Close()
+		return l.Addr().String()
+	}
+	t.Fatal("no free port")
+	return ""
+}
+
 // Setting public.origin puts the passkey gate in front of external traffic: direct loopback
 // remains 本机 (manageable without a CLI one-time link), proxied loopback is refused (421), the
 // public host requires a passkey login (401), the setup link is written, and the config file keeps
@@ -321,7 +339,13 @@ func TestPublicOrigin(t *testing.T) {
 	l.want(400, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "ftp://ir.example.com"}, nil)
 	// Who logs in follows from listen and the address (kumo #603): 0.0.0.0 alone gates, 127.0.0.1
 	// again is this machine alone; an http:// IP:port address gates as well.
-	// The port it listens on kept as listen switches (the test's own, not :0).
+	// The port it listens on kept as listen switches (the test's own, not :0). Each switch lets go
+	// of it for a moment: one no connection going out is given.
+	addr := quietAddr(t)
+	if err := l.s.front.Load().RebindTCP(addr); err != nil {
+		t.Fatal(err)
+	}
+	l.base = "http://" + addr
 	if err := l.s.SaveConfig(func(c *config.Config) { c.Listen = strings.TrimPrefix(l.base, "http://") }); err != nil {
 		t.Fatal(err)
 	}
