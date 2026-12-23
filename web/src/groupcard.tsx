@@ -14,7 +14,7 @@ import { channelLamp } from "./chat/channel/lib";
 import { CARD_POP, ProfileCard, type CardKey } from "./chat/channel/profilecard";
 import { colorVar } from "./colors";
 import { useNewHere } from "./create";
-import { useApps } from "./data";
+import { manages, useApps, useMe } from "./data";
 import { splitDirKey } from "./directory";
 import { openWindows } from "./file-window";
 import { FileBrowserHandle, warmFileBrowser } from "./filebrowser-trigger";
@@ -128,6 +128,8 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
   const filesHandle = useContext(FileBrowserHandle);
   const apps = useApps().data?.apps ?? [];
   const editable = !!g.editable && !g.node;
+  // Bound to another folder: by who manages here alone, not its computer's owner.
+  const rebinds = manages(useMe().data) && editable;
   const [picture, setPicture] = useState<string>();
   const [savingAvatar, setSavingAvatar] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -360,7 +362,7 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
                       <Copy size={12} />
                     </button>
                   </Tip>
-                  {editable && (
+                  {rebinds && (
                     <Tip label={t("group.rebind")}>
                       <button
                         type="button"
@@ -379,7 +381,7 @@ export function GroupCard({ g, made, link, done, back }: { g: CardGroup; made: R
                 </span>
               </div>
             )}
-            {editable && (g.root ? (!filesHandle && editingDir) : true) && (
+            {rebinds && (g.root ? (!filesHandle && editingDir) : true) && (
               <Suspense fallback={null}>
                 <DirectoryRow
                   key={g.root || "unbound"}

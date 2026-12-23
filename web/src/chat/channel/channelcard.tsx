@@ -10,7 +10,7 @@ import { useQuery } from "../../api/query";
 import type { Agent, Color, Profile, ProfilePatch, Session } from "../../api/types.gen";
 import { BUSY } from "../../agentslist";
 import { Marked, useFolderColors } from "../../colors";
-import { canUseAll, canUseHost, useApps, useMachines, useMe } from "../../data";
+import { canUseAll, canUseHost, manages, ownsComputer, useApps, useMachines, useMe } from "../../data";
 import { WorkingDirectory } from "../../directory";
 import { asDataURL } from "../../facepick";
 import { jeb } from "../../fun";
@@ -229,7 +229,7 @@ export function ChannelCard({
       name: resolvedGroup.name,
       root: resolvedGroup.root,
       avatar: resolvedGroup.avatar,
-      editable: full && !resolvedGroup.node && !resolvedGroup.scratch,
+      editable: (manages(me) || ownsComputer(me, groupMachine)) && !resolvedGroup.node && !resolvedGroup.scratch,
       m: groupMachine,
       host: hostMachine,
       node: groupNode,
@@ -239,7 +239,7 @@ export function ChannelCard({
       makes,
       browses: full,
     };
-  }, [resolvedGroup, full, apps, groupMachine, hostMachine, groupNode, groupGone, groupColor]);
+  }, [resolvedGroup, full, me, apps, groupMachine, hostMachine, groupNode, groupGone, groupColor]);
 
   if (viewGroup && cardGroup) {
     return <GroupCardView g={cardGroup} done={() => done?.()} back={() => setViewGroup(false)} />;

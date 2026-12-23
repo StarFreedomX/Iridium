@@ -241,6 +241,8 @@ export const useMeQuery = () => useQuery(meQ);
 export const adminBash = (me?: Me | null) => !!(me?.admin && me?.bash);
 export const isMaster = (me?: Me | null) => !!(me?.master || me?.local);
 export const manages = (me?: Me | null) => !!me?.admin;
+/** m is a computer of my own: its groups' names, colours and pictures are mine to change. */
+export const ownsComputer = (me?: Pick<Me, "login"> | null, m?: Pick<Machine, "owner"> | null) => !!me?.login && m?.owner?.id === me.login;
 export const canUseHost = (me?: Me | null) => !!(me?.admin || me?.bash);
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
 /** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */

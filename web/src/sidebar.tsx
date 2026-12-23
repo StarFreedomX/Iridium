@@ -40,7 +40,7 @@ import { useLastSaid } from "./livepreview";
 import { errText, failed, toast } from "./toast";
 import { writeText } from "./clipboard";
 import { saveAsRole } from "./roles";
-import { canUseAll, canUseHost, manages, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
+import { canUseAll, canUseHost, manages, ownsComputer, useApps, useMachines, useMe, useSaidLine, useHostAccess, useUpdate } from "./data";
 import { jeb } from "./fun";
 import { agentName, ago, Avatar, cn, fine, IconKey, IrMark, keep, kept, Lamp, lampOf, Logo, needOf, own, sessionStatusText, statusText, TerminalIcon, tilde, Tip, titleOf, useEver, untitled, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal, MENU_ITEM, MENU_LABEL, MENU_PICK, MENU_ROW, PopSurface } from "./ui";
 import { AppLead, AppName } from "./appkey";
@@ -1861,8 +1861,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   const me = useMe().data;
   // A guest: no change to the group or its sessions (docs/api.md "身份").
   const full = canUseHost(me);
-  // A node's group (docs/node.md "目标"): its own there, nothing changed here.
-  const real = id !== 0 && full && !node;
+  // The group itself changed: by who manages here, or its computer's owner (docs/access.md). A
+  // node's group (docs/node.md "目标"): its own there, nothing changed here.
+  const real = id !== 0 && !node && (manages(me) || ownsComputer(me, machine));
   // Where it is not connected: its node, or its computer (away).
   const off = node ? !node.online : !!away;
   const [at, setAt] = useMenuAt();
@@ -1871,11 +1872,11 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   // name given and selected (kumo + Mio, 2026-12-08); Enter keeps what is typed, Esc the name.
   const fresh = useFresh();
   useEffect(() => {
-    if (fresh !== id || !real) return;
+    if (fresh !== id || node) return;
     freshTaken();
     document.querySelector(`[data-flip="${CSS.escape(flip)}"]`)?.scrollIntoView({ block: "nearest" });
-    setRenaming(true);
-  }, [fresh, id, real, flip]);
+    if (real) setRenaming(true);
+  }, [fresh, id, node, real, flip]);
   // Held and moved: dragged among all groups' rows, as with a mouse (reorder.ts touchDrag). A
   // scratch folder's (临时) stays last, its name the page's: neither dragged nor renamed.
   const movable = id !== 0 && full && !renaming && !scratch;
@@ -1903,10 +1904,10 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
     ...(foldBack ? [{ icon: <ListCollapse size={15} />, label: t("menu.foldSessions"), run: foldBack }] : []),
     ...(newSub ? [{ icon: <FolderPlus size={15} />, label: t("new.subFolder"), run: newSub }] : []),
     ...(real && !scratch ? [{ icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) }] : []),
-    ...(real && root
+    ...(id !== 0 && !node && (full || real) && root
       ? [{ icon: <Copy size={15} />, label: t("menu.copyPath"), run: () => void writeText(shownPath(root, machines).real).then(() => toast(t("toast.copied")), failed) }]
       : []),
-    ...(id > 0 && !node && !scratch && manages(me)
+    ...(id > 0 && real && !scratch
       ? [{ icon: <Trash2 size={15} />, label: t("group.delete"), sure: t("group.deleteSure"), run: () => void api.deleteGuild(id).catch(failed) }]
       : []),
     // Hidden from my own list, or shown again (kumo #428): mine alone.

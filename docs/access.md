@@ -11,6 +11,7 @@
 | Harness | `harness` | 能新建、叫起的种类，JSON 数组，`["*"]` 为全部（含以后的）。本机行只要有任一 Harness（或管理成员），就自动获得终端、文件、凭据与 agent 免审批（`bash=1`，仅在自己的群组范围内可见）；`[]` 为纯聊天访客（`bash=0`）。Link 行借用本机 Harness 只跑会话，只有管理成员才带 `bash=1` |
 | 群组 | `all_groups`、`guilds` | 看得到哪些群组 |
 
+- 组在某人自己的电脑上时，这个人不是管理成员也能给它改名、换颜色、换头像、删除（`ownsGuild`）；换目录、排序、放进别的组仍归管理成员。没有“全部群组”的人自己建的组，加进这一行的 `guilds`。
 - Master 戴王冠，什么都有，别人改不了；只有 Master 和管理成员能改卡，不能改自己。
 - 拒绝的话里，管理成员写 `Admin`，只有 Harness 的写 `Member`（`internal/server/denied.go`）。网页只向管理成员要额度总表、安装和升级、存储、Bot 授权（`web/src/data.ts` `adminBash`）。
 - 没有自己那一行时：本机登录默认无 Harness、无群组；Link 对端账号默认为空（`EMPTY_LINK_DEFAULT`，不隐式分配任何 Harness 或群组），`local` 占位登录不进成员列表。
