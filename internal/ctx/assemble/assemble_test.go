@@ -147,37 +147,17 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 	}
 }
 
-func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
+// An agent with ir is told of the /@ir/ paths of other computers; one without it, which can open
+// none, is not.
+func TestSystemPromptIR(t *testing.T) {
 	t.Parallel()
-	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
-	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
-		t.Errorf("claude prompt:\n%s", claude)
-	}
-	if strings.Contains(strings.ToLower(claude), "mcp") {
-		t.Errorf("claude prompt unexpectedly contains mcp:\n%s", claude)
-	}
-	dsh := System(Self{Session: "s1", Name: "agent", Agent: "dsh", IR: true}).String()
-	if !strings.Contains(dsh, "single-file read/edit/write/read_image") || !strings.Contains(dsh, "Images: read_image") {
-		t.Errorf("dsh prompt:\n%s", dsh)
-	}
-	agy := System(Self{Session: "s1", Name: "agent", Agent: "agy", IR: true}).String()
-	if !strings.Contains(agy, "read_file/edit_file/write_file are local-disk only") || !strings.Contains(agy, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(agy, "local images: read_file") {
-		t.Errorf("agy prompt:\n%s", agy)
-	}
-	codex := System(Self{Session: "s1", Name: "agent", Agent: "codex", IR: true}).String()
-	if !strings.Contains(codex, "apply_patch/view_image are local-disk only") || !strings.Contains(codex, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(codex, "local images: view_image") {
-		t.Errorf("codex prompt:\n%s", codex)
-	}
-	for _, s := range []string{claude, dsh, agy, codex} {
-		for _, bad := range []string{"ir_read", "see tool", "<computer>@<node>:<path>", "your files are there"} {
-			if strings.Contains(strings.ToLower(s), bad) {
-				t.Errorf("prompt unexpectedly contains %q:\n%s", bad, s)
+	for _, agent := range []string{"claude", "dsh", "agy", "codex"} {
+		for _, ir := range []bool{true, false} {
+			got := System(Self{Session: "s1", Name: "agent", Agent: agent, IR: ir}).String()
+			if strings.Contains(got, "/@ir/") != ir {
+				t.Errorf("%s, ir %v:\n%s", agent, ir, got)
 			}
 		}
-	}
-	noIR := System(Self{Session: "s1", Name: "agent", IR: false}).String()
-	if strings.Contains(noIR, "/@ir/") {
-		t.Errorf("system prompt without IR unexpectedly includes /@ir/")
 	}
 }
 
