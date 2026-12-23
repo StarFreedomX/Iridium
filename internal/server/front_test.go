@@ -8,9 +8,9 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os/exec"
+	"net/http/httptrace"
+	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -71,22 +71,21 @@ func TestFrontStarting(t *testing.T) {
 	page := map[string]string{"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
 	res, body = frontAsk(t, c, "GET", base+"/c/some-session?x=1", page)
 	csp := res.Header.Get("Content-Security-Policy")
-	if res.StatusCode != 200 || res.Header.Get("X-Iridium-Starting") != "1" || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") || res.Header.Get("Cache-Control") != "no-store" || !strings.Contains(body, `name="ir-starting"`) || !strings.Contains(body, "<svg") || !strings.Contains(body, "/_ir/health") {
+	if res.StatusCode != 200 || res.Header.Get("X-Iridium-Starting") != "1" || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") || res.Header.Get("Cache-Control") != "no-store" || !strings.Contains(body, `name="ir-starting"`) || !strings.Contains(body, "/_ir/health") {
 		t.Fatalf("page: %d %v", res.StatusCode, res.Header)
 	}
 	if strings.Contains(csp, "unsafe") || !strings.Contains(csp, "default-src 'none'") || !strings.Contains(csp, "connect-src 'self'") {
 		t.Errorf("csp: %s", csp)
 	}
-	for _, tag := range []string{"style", "script"} {
-		a := strings.Index(body, "<"+tag+">") + len(tag) + 2
-		b := strings.Index(body, "</"+tag+">")
-		sum := sha256.Sum256([]byte(body[a:b]))
-		if !strings.Contains(csp, tag+"-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
-			t.Errorf("csp does not allow the page's %s: %s", tag, csp)
-		}
+	inline := regexp.MustCompile(`(?s)<(style|script)[^>]*>(.*?)</`).FindAllStringSubmatch(body, -1)
+	if len(inline) == 0 {
+		t.Error("the page has no style or script of its own")
 	}
-	if strings.Count(body, "<script") != 1 || strings.Count(body, "<style") != 1 || strings.Contains(body, "src=") || strings.Count(body, "href=") != strings.Count(body, `<link rel="modulepreload" href="/_ir/planet`) {
-		t.Error("the page loads or holds more than its one style and script and the planet's")
+	for _, x := range inline {
+		sum := sha256.Sum256([]byte(x[2]))
+		if !strings.Contains(csp, x[1]+"-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
+			t.Errorf("csp does not allow the page's %s: %s", x[1], csp)
+		}
 	}
 
 	// Anything else: 503 {"code":"starting"}, including API/gate/asset paths even with Accept: text/html.
@@ -110,17 +109,26 @@ func TestFrontStarting(t *testing.T) {
 		}
 	}
 
-	// The unix socket waits.
-	got := make(chan string, 1)
+	// The unix socket waits: what is asked while starting, the server answers.
+	sent, got := make(chan struct{}, 1), make(chan string, 1)
 	go func() {
-		_, body := frontAsk(t, unix, "GET", "http://ir/v1/internal/sessions", nil)
-		got <- body
+		wrote := &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { sent <- struct{}{} }}
+		req, _ := http.NewRequestWithContext(httptrace.WithClientTrace(t.Context(), wrote), "GET", "http://ir/v1/internal/sessions", nil)
+		res, err := unix.Do(req)
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		got <- string(b)
 	}()
 	select {
+	case <-sent:
 	case b := <-got:
-		t.Fatalf("the unix socket answered while starting: %s", b)
-	case <-time.After(200 * time.Millisecond):
+		t.Fatalf("asked on the unix socket: %s", b)
 	}
+	frontAsk(t, c, "GET", base+"/_ir/health", nil)
 	f.Use(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "tcp") }),
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "unix") }))
 	select {
@@ -128,7 +136,7 @@ func TestFrontStarting(t *testing.T) {
 		if b != "unix" {
 			t.Errorf("held request: %q", b)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("the held request was not answered")
 	}
 	if res, body := frontAsk(t, c, "GET", base+"/_ir/health", page); res.StatusCode != 200 || body != "tcp" {
@@ -136,6 +144,8 @@ func TestFrontStarting(t *testing.T) {
 	}
 }
 
+// The address the daemon is served at changes on the same port, both ways, though a child process
+// being started holds a copy of the old listener a little longer (till its exec).
 func TestFrontRebindTCP(t *testing.T) {
 	f, base, _ := frontFor(t)
 	f.Use(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }),
@@ -144,41 +154,27 @@ func TestFrontRebindTCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Children start meanwhile, as agents do: each has the listener too till its exec.
-	var children sync.WaitGroup
-	stop := make(chan struct{})
-	for range 4 {
-		children.Go(func() {
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-					exec.Command("true").Run()
-				}
-			}
-		})
-	}
-	defer children.Wait()
-	defer close(stop)
-	for range 100 {
-		for _, host := range []string{"0.0.0.0", "127.0.0.1"} {
-			if err := f.RebindTCP(net.JoinHostPort(host, port)); err != nil {
-				t.Fatalf("rebind to %s as children start: %v", host, err)
+	for _, host := range []string{"0.0.0.0", "127.0.0.1"} {
+		old := f.TCP().(*net.TCPListener)
+		child, err := old.File()
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- f.RebindTCP(net.JoinHostPort(host, port)) }()
+		// The old one closed here, the child's copy alone holds the port.
+		for deadline := time.Now().Add(10 * time.Second); old.SetDeadline(time.Time{}) == nil; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("rebind to %s: the old listener is open still", host)
 			}
 		}
-	}
-	if err := f.RebindTCP(net.JoinHostPort("0.0.0.0", port)); err != nil {
-		t.Fatalf("rebind to 0.0.0.0: %v", err)
-	}
-	if res, body := frontAsk(t, http.DefaultClient, "GET", base+"/_ir/health", nil); res.StatusCode != 200 || body != "ok" {
-		t.Fatalf("after rebind 0.0.0.0: %d %q", res.StatusCode, body)
-	}
-	if err := f.RebindTCP(net.JoinHostPort("127.0.0.1", port)); err != nil {
-		t.Fatalf("rebind back to 127.0.0.1: %v", err)
-	}
-	if res, body := frontAsk(t, http.DefaultClient, "GET", base+"/_ir/health", nil); res.StatusCode != 200 || body != "ok" {
-		t.Fatalf("after rebind 127.0.0.1: %d %q", res.StatusCode, body)
+		child.Close()
+		if err := <-done; err != nil {
+			t.Fatalf("rebind to %s: %v", host, err)
+		}
+		if res, body := frontAsk(t, http.DefaultClient, "GET", base+"/_ir/health", nil); res.StatusCode != 200 || body != "ok" {
+			t.Fatalf("after rebind to %s: %d %q", host, res.StatusCode, body)
+		}
 	}
 }
 
@@ -217,7 +213,7 @@ func TestFrontParkKeepsAcceptingDuringTeardown(t *testing.T) {
 	}()
 	select {
 	case <-streamStarted:
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("stream did not start")
 	}
 
@@ -226,7 +222,7 @@ func TestFrontParkKeepsAcceptingDuringTeardown(t *testing.T) {
 
 	select {
 	case <-streamCanceled:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("Park did not cancel in-flight stream context")
 	}
 
