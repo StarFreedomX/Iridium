@@ -4243,6 +4243,7 @@ export const FavoritesNameMax = 40;
  */
 export interface Recall {
   q: string;
+  by?: string;
   all?: boolean;
   limit?: number /* int */;
   before?: number /* int64 */;

@@ -213,7 +213,7 @@ func indexChannelMessages(tx *sql.Tx) error {
 
 // SearchChannelMessages are the messages of channel that have all of words (search.Query), the
 // latest limit of them, in order; none for words with no term.
-func (s *Store) SearchChannelMessages(channel, words string, limit int) ([]ChannelMessage, error) {
+func (s *Store) SearchChannelMessages(channel, words string, before, after int64, limit int) ([]ChannelMessage, error) {
 	q := search.Query(words)
 	out := []ChannelMessage{}
 	if q == "" {
@@ -222,9 +222,16 @@ func (s *Store) SearchChannelMessages(channel, words string, limit int) ([]Chann
 	if limit <= 0 {
 		limit = 50
 	}
+	// Its page as ChannelMessages has one: the first after after, else the latest before before.
+	at, order := "m.seq < ?", "DESC"
+	if after >= 0 {
+		at, order, before = "m.seq > ?", "ASC", after
+	} else if before <= 0 {
+		before = 1 << 62
+	}
 	rows, err := s.db.Query(`SELECT * FROM (SELECT m.channel, m.seq, m.author, m.name, m.kind, m.text, m.data, m.ref, m.origin, m.hop, m.at, m.edited_at, m.gone
 		FROM channel_fts f JOIN channel_messages m ON m.rowid = f.rowid
-		WHERE f.terms MATCH ? AND m.channel = ? AND m.gone = 0 ORDER BY m.seq DESC LIMIT ?) ORDER BY seq`, q, channel, limit)
+		WHERE f.terms MATCH ? AND m.channel = ? AND m.gone = 0 AND `+at+` ORDER BY m.seq `+order+` LIMIT ?) ORDER BY seq`, q, channel, before, limit)
 	if err != nil {
 		return nil, err
 	}

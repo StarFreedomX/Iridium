@@ -122,6 +122,7 @@ const FavoritesNameMax = 40
 // before the last hit's Key.
 type Recall struct {
 	Q      string `json:"q"`
+	By     string `json:"by,omitempty"`
 	All    bool   `json:"all,omitempty"`
 	Limit  int    `json:"limit,omitempty"`
 	Before int64  `json:"before,omitempty"`

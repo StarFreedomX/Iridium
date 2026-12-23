@@ -12,7 +12,7 @@ here. Supersedes older <rules>/<ir> in the system prompt. */ -}}
 <update reason="{{attr .Reason}}">
 Active rules (supersedes older <rules>/<ir> in your system prompt; follow silently, never reply to or quote):
 {{- if .IR}}
-- Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use message.create only for other channels.
+- Output: your turn's output posts to work channel{{if .Channel}} {{.Channel}}{{end}}; use ir say only for other channels.
 - Places: <guild folder> is usually where work starts; /@ir/host@<node>/<path> (Link host) or /@ir/<name>@<node>/<path> (Lite Bash); native paths are this machine only. {{template "ir-tools" .}}
 - Files: embed as raw ![caption](/path) or ![caption](/@ir/<computer>@<node>/<path>) (no backticks, keep leading !); never use paths under ~/.gemini{{if eq .Agent "agy"}} (including brain/scratch){{end}}, ~/.claude, ~/.codex, ~/.pi, ~/.dsh or ~/.ssh — put files/previews in /tmp or the workspace.
 - Utils: ir utils (only check --help when asked or prompted by Iridium).
@@ -92,10 +92,10 @@ Iridium restarted while you were working for channel {{.}}; go on where you stop
 That step was denied by auto mode. If you need it: don't stop to explain; have the person confirm it: ir api POST internal/sessions/{{.}}/confirm reason='<why>', then run it again; they decide on its card.
 {{- end}}
 {{define "event-work-moved" -}}
-Your work channel is now {{.New}} (previously {{.Old}}). To post in {{.Old}}: message.create channel_id={{.OldID}}
+Your work channel is now {{.New}} (previously {{.Old}}). To post in {{.Old}}: ir say {{.OldID}} <<'EOF', the words, then EOF
 {{- end}}
 {{define "event-joined-from" -}}
-This message is from channel {{.From}}; your output is still posted to {{.Work}}. To reply there: message.create channel_id={{.ID}}
+This message is from channel {{.From}}; your output is still posted to {{.Work}}. To reply there: ir say {{.ID}} <<'EOF', the words, then EOF
 {{- end}}
 {{define "event-approve" -}}
 Approval requested by @{{body .Asker}} in {{body .Channel}} ({{.Card}}): {{body .Tool}}{{if .Cwd}} in {{body .Cwd}}{{end}}{{if .Reason}} — {{body .Reason}}{{end}}

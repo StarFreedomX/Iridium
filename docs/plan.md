@@ -77,7 +77,6 @@ ir run [--secret 名,…] -- 命令 …
 | 以前 | 现在 |
 | --- | --- |
 | `ir ls` / `find <词>` | `ir api channel.list [_data.all:=true] [guild_id=<组>] [--grep 词]` |
-| `ir read <id>` | `ir api message.list channel_id=<id>` |
 | `ir send <id> "消息" [-a 文件]` | `ir api message.create channel_id=<id> _data.text="消息" [_data.paths:='["/绝对/路径"]'] [--wait]` |
 | `ir rename` / `archive` | `ir api channel.update channel_id=<id>\|self data.name=<名>`、`channel.delete` |
 | `ir stop <id>` | `ir api POST internal/sessions/<id>/stop` |
@@ -93,6 +92,7 @@ ir run [--secret 名,…] -- 命令 …
 | `ir usage` | `ir api internal/usage days==7` |
 | `ir apps`、`profile`、`invite`、`needs`、`allow`、`deny` | `ir api internal/apps`、`PUT internal/apps/<id>/profile`、`POST internal/invites`、`internal/needs`、`POST internal/needs/<id> allow:=true` |
 
+- 常用的几件事有短命令：`ir say`、`ir read`、`ir find`（`docs/channels.md`“ir 工具”），`ir sh`、`ir cp`。
 - 透传：`ir` 只补头（`X-Iridium-Session`，Satori 的登录头），不改请求。有 `/` 的是 `/v1/<路径>`（不带正文 GET，带了 POST，写了方法照写的）；没有的是 Satori 方法，`POST /v1/<方法>`。`k=v` 字符串，`k:=JSON` 任意 JSON，`k==v` 查询串，带点的键写进对象。
 - 原来 `ir` 替人做的搬进服务端，谁调都一样：会话 ID 的开头（`/v1/internal/sessions/{id}/…` 和 `channel_id`），`message.create` 的 `_data.text`（纯文字，服务端转义）和 `_data.paths`（主机上的文件，只认 socket），来源从 `X-Iridium-Session` 取（不用 `_data.caller`）。
 - 输出只在回答这一侧加工：列表一项一行，`view=` 指定的字段排成表（`--pick` 换别的），对象一字段一行、它里面的对象数组各成一张表；空值不打，每个值一行、截到 200 字（`--clip`）；Satori 消息的 `content` 转成文字（人说的前面 `> [来源]`，工具、思考、系统行标出来）。`--grep` 筛项，`--all` 跟着 `next` 取完，`--json` 原样。`message.list` 不给 `limit` 时只取 20 条，截了的值以“…”结尾，输出末尾说一次怎么看全（`message.get`、`--clip 0`、`--json`；kumo，2026-12-07）。

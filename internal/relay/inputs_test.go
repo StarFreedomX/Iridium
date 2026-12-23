@@ -388,7 +388,7 @@ func TestAcrossIridiums(t *testing.T) {
 	// (and c8 as l1's ir names it), plus work-moved pointing back to c9.
 	g.notice("a", "", session.Notice{Kind: session.NoticeCompacted})
 	got, _ = g.r.Linked("a", session.Call{Ir: "l1", Channel: "c8", Kind: session.CallWords}, in, nil, true)
-	if !strings.Contains(got, `<update reason="compacted">`) || !strings.Contains(got, "work channel room node-l1/c8;") || !strings.Contains(got, "<iridium:done/>") || !strings.Contains(got, "To post in room node-l1/c9: message.create channel_id=c9\n") {
+	if !strings.Contains(got, `<update reason="compacted">`) || !strings.Contains(got, "work channel room node-l1/c8;") || !strings.Contains(got, "<iridium:done/>") || !strings.Contains(got, "To post in room node-l1/c9: ir say c9 <<'EOF', the words, then EOF\n") {
 		t.Errorf("its work channel: %q", got)
 	}
 	// A turn it began itself is the one's that drives it, this one (Whose): l1's call waits for
