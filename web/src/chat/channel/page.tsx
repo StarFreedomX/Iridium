@@ -59,6 +59,7 @@ import { isOpen, WorkLine } from "../work";
 import { agentRow, askQueue, atWords, plain, quoteAt, waitingSeqs, watchExtra, type AgentRow, type Author, type Did, type Msg, type Work, eventParts, eventBy, eventSelf, isEvent, personName, type EventWords } from "./lib";
 import { channelLog } from "./log";
 import { contentKey, preparedHeight, usePrepareRows } from "./prepare";
+import { overheard } from "./overhear";
 import { doneBefore, openAsks, readMarks, wordsBefore, workRuns, type Before, type Group, type Person } from "./rows";
 import { lendActs } from "./menu";
 import { appsNamed, useRecvLabel } from "./recv";
@@ -224,6 +225,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // once it is back, the messages still being written then with it.
   useEffect(() => {
     let live = true;
+    const drawn = log.version;
+    overheard(id);
+    log.shown++;
+    if (log.version !== drawn) changed();
     const back = (node?: string) => {
       if (node && node !== farNode(id)) return;
       if (node) {
@@ -261,6 +266,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     opened.add(back);
     return () => {
       live = false;
+      log.shown--;
       events.delete(hear);
       opened.delete(back);
       // Left while far back (log.ts hold): opened again at its newest.

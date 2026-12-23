@@ -37,6 +37,8 @@ export class ChannelLog {
   behind = false;
   /** Bumped at each change, for a view to draw again. */
   version = 0;
+  /** How many pages show it now: each hears its events itself (page.tsx; overhear.ts else). */
+  shown = 0;
   /** When it was last read to its end (ms): a page that opens right after asks for nothing. */
   came = 0;
   /** What was sent from this page that the log has yet to bring, in the order sent: a bubble
@@ -271,8 +273,9 @@ export class ChannelLog {
   /** What an event told of a message: made (once: one held already is as new), changed (the whole
    *  of it again; one not held is put in), taken back. One further on than the next number means
    *  some were missed, and they are fetched. One that is no message of the log (an ask's card: its
-   *  line of the log is read in its place) has the log read on. */
-  heard(m: ChannelMessage, told: Told = "message-created") {
+   *  line of the log is read in its place) has the log read on. seen: a page shows it, and draws it
+   *  coming in and as it is written. */
+  heard(m: ChannelMessage, told: Told = "message-created", seen = true) {
     if (told === "message-deleted") return this.drop(Number(m.id));
     const it = msgOf(m);
     if (!it) return void (told === "message-created" && this.newer().catch(() => {}));
@@ -283,9 +286,9 @@ export class ChannelLog {
     // Before the first held: there as the page goes up.
     if (it.n < (this.msgs[0]?.n ?? 0)) return;
     this.touched.set(it.n, ++this.told);
-    if (it.writing) this.wrote.add(it.n);
+    if (it.writing && seen) this.wrote.add(it.n);
     // New under the eyes: drawn coming in, as a bubble sent from here is (page.tsx).
-    if (told === "message-created" && it.author.kind === "agent") this.born.add(it.n);
+    if (told === "message-created" && seen && it.author.kind === "agent") this.born.add(it.n);
     const end = this.end;
     this.put([it]);
     if (!this.restored && !it.writing) tellChannelLog(this.id);

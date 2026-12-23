@@ -6,6 +6,7 @@
 import { api, queryClient, type First } from "./api/client";
 import type { AgentQuota, Block, Quota, DraftEvent, MessagePage, NewMember, Session, SessionState } from "./api/types.gen";
 import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
+import { overheard } from "./chat/channel/overhear";
 import { thumbSide } from "./chat/picdims";
 import { seedSpans } from "./chat/spans";
 import { getCarried, setCarried } from "./store";
@@ -571,6 +572,7 @@ let pressed: Promise<void> | undefined;
 export function ahead(id: string, press = false, background = false): void {
   const low = !press || background;
   if (low && !mayPrefetch()) return;
+  overheard(id);
   if (!pressed && !kept.has(id) && early?.id !== id && !warm.has(id)) {
     behind();
     // The one read ahead before is let go: its page is not whole any more.
@@ -613,6 +615,7 @@ export function turnEnded(id: string, open: string | null): void {
  *  screen, or the page turns to it (motion.ts pageTurn), which draws it with them, not without and
  *  then jumping. */
 export function since(it: Chat, visit = false): void {
+  if (visit) overheard(it.log.id);
   if (it.coming) return;
   const ch = heldLog(it.log.id);
   if (!ch && !it.log.loaded) return;
