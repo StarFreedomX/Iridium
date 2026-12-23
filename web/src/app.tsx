@@ -57,7 +57,7 @@ import { SESSION_DROP } from "./chat/refs";
 import { onChunkLoadFailure, shouldHoldChunkReload, useUpgrading } from "./upgrade";
 import { useOffer, useOffered } from "./menukey";
 import { centred } from "../../internal/webapp/web/planet.js";
-import { PlanetDots, usePlanet } from "./planet";
+import { PlanetDots, PlanetWait, usePlanet } from "./planet";
 import { cn, IrMark, kept, keep, params, PHONE, Tip, useEver, useMedia, useMinute, usePresence, DialogPortal, MenuPortal } from "./ui";
 import TermWindow from "./tty/frame";
 import { loadTermWindow, termsQ, useTermOpen } from "./tty/open";
@@ -116,7 +116,8 @@ const GameLayer = lazy(() => import("./game/overlay"));
 const ProcsWindow = part(() => loadProcsWindow().then((m) => m.default));
 registerProcsLoader(ProcsWindow.load);
 // The home page (home/home.tsx): its own part of the code, asked for as the pane with nothing open is drawn.
-const Home = lazy(() => import("./home/home").then((m) => ({ default: m.Home })));
+const Home = part(() => import("./home/home").then((m) => ({ onList, dockExtras }: { onList?: () => void; dockExtras?: DockExtras }) => <m.Home onList={onList} dockExtras={dockExtras} />));
+export const loadHome = Home.load;
 const HomeCUScreenKey = part(() => import("./chat/channel/cuscreen").then((m) => () => <m.CUScreenKey id={m.CU_HOME} />));
 const HomeCUScreenOverlay = part(() => import("./chat/channel/cuscreen").then((m) => () => <m.CUScreenOverlay id={m.CU_HOME} />));
 function GameMount() {
@@ -729,17 +730,15 @@ function UpgradeCurtain() {
 
 function UpgradePage() {
   const root = useRef<HTMLDivElement>(null);
-  const planet = usePlanet(root, true, () => ({ layout: centred, enter: false }));
+  const planet = usePlanet(root, true, () => ({ layout: centred, level: 2 }));
   return (
-    <div ref={root} data-upgrade-curtain="" className="g-fade fixed inset-0 isolate z-100 bg-paper text-ink select-none [&>.ir-planet]:-z-1">
+    <div ref={root} data-upgrade-curtain="" className="g-fade fixed inset-0 isolate z-100 bg-paper text-ink select-none [&>.ir-planet]:-z-1 [&>*]:transition-opacity [&>*]:duration-280 [&[data-leaving]>*]:opacity-0!">
       <div className="pointer-events-none fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.25 text-[15px] font-semibold tracking-[-0.01em]">
         <IrMark size={22} />
         <span>Iridium</span>
       </div>
       <PlanetDots planet={planet} zh={useLang() === "zh"} className="fixed top-[max(15px,env(safe-area-inset-top))] right-[max(16px,env(safe-area-inset-right))]" />
-      <p role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-[calc(45%+1.66*min(20dvh,24vw))] m-0 text-center text-[15px] font-[550] text-ink-3">
-        {t("top.updating")}
-      </p>
+      <PlanetWait planet={planet} said={t("top.updating")} className="pointer-events-none absolute inset-x-0 top-[calc(45%+1.66*min(20dvh,24vw)-12px)]" />
     </div>
   );
 }

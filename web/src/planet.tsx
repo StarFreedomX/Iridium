@@ -2,10 +2,18 @@
 // the home page. Its drawing and its hand are internal/webapp/web/planet.js, shared with the gate
 // pages; here it is put in the app's own.
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { beside, dots, mount, type Options, type Planet } from "../../internal/webapp/web/planet.js";
+import { beside, dots, mount, waiting, warm, type Options, type Planet } from "../../internal/webapp/web/planet.js";
+import { arrived } from "./arrive";
 import { cn, IrMark } from "./ui";
 
 export type { Planet };
+
+const ENGINE = {
+  worker: () => new Worker(new URL("../../internal/webapp/web/planet-engine.js", import.meta.url), { type: "module", name: "planet" }),
+  engine: () => import("../../internal/webapp/web/planet-engine.js"),
+};
+/** Made ahead (main.tsx), so that where it is shown it only comes to stand there. */
+export const warmPlanet = () => typeof ResizeObserver !== "undefined" && warm(ENGINE);
 
 /** The planet in `host`, while `on`. The options are read as they stand when it is put there. */
 export function usePlanet(host: RefObject<HTMLElement | null>, on: boolean, options: () => Omit<Options, "worker" | "engine">): Planet | null {
@@ -15,11 +23,7 @@ export function usePlanet(host: RefObject<HTMLElement | null>, on: boolean, opti
   useEffect(() => {
     const el = host.current;
     if (!on || !el || typeof ResizeObserver === "undefined") return;
-    const p = mount(el, {
-      ...of.current(),
-      worker: () => new Worker(new URL("../../internal/webapp/web/planet-engine.js", import.meta.url), { type: "module", name: "planet" }),
-      engine: () => import("../../internal/webapp/web/planet-engine.js"),
-    });
+    const p = mount(el, { ...of.current(), ...ENGINE });
     setPlanet(p);
     return () => {
       p.close();
@@ -36,13 +40,20 @@ export function PlanetDots({ planet, zh, className }: { planet: Planet | null; z
   return <div ref={el} className={className} />;
 }
 
+/** What is waited for, in the planet's tiles, no words. */
+export function PlanetWait({ planet, said, className }: { planet?: Planet | null; said: string; className?: string }) {
+  const el = useRef<HTMLDivElement>(null);
+  useEffect(() => (el.current ? waiting(el.current, said, planet ?? null) : undefined), [planet, said]);
+  return <div ref={el} className={className} />;
+}
+
 /** A page of one thing alone: the planet at the left, its left part past the edge, the form at the
  *  right (on a phone the planet above, the form under it); no card. The same measures as the gate
  *  pages (internal/webapp/web/gate.css). bar: what stands at the top in place of the mark and the
  *  dots, given the dots (the desktop app's own bar: its window's keys are there). */
 export function PlanetPage({ zh, children, bar }: { zh: boolean; children: ReactNode; bar?: (dots: ReactNode) => ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
-  const planet = usePlanet(root, true, () => ({ layout: beside, enter: false }));
+  const planet = usePlanet(root, true, () => ({ layout: beside }));
   // The form and the planet are seen together, half a second at most (as gate.js; kumo, 2026-12-23).
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -50,6 +61,7 @@ export function PlanetPage({ zh, children, bar }: { zh: boolean; children: React
     void planet?.ready.then(() => setOpen(true));
     return () => clearTimeout(late);
   }, [planet]);
+  useEffect(() => void (open && arrived()), [open]);
   return (
     <div ref={root} data-opening={open ? undefined : ""} className="no-bar fixed inset-0 isolate overflow-x-hidden overflow-y-auto bg-paper text-ink select-none [&>.ir-planet]:-z-1 [&[data-opening]>.ir-planet]:opacity-0! [&[data-opening]>.grid]:opacity-0">
       <div className="pointer-events-none grid transition-opacity duration-280 min-h-full content-start justify-items-center px-7 pt-[calc(62px+max(0px,(100dvh-640px)*.3)+2*min(31vw,17dvh)+44px)] pb-[max(24px,env(safe-area-inset-bottom))] min-[720px]:content-center min-[720px]:justify-items-start min-[720px]:py-18 min-[720px]:pr-6 min-[720px]:pl-[calc(76.5vw-160px)]">

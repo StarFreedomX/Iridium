@@ -24,6 +24,8 @@ export type Tell = {
   /** An agent is at work: today's dot breathes quicker. */
   busy?: boolean;
   on?: boolean;
+  /** Said back (drawn) once it is drawn with this. */
+  turn?: number;
   /** The planet over the line: one held still on it goes on it. */
   planet?: { x: number; y: number; r: number } | null;
   /** A face's picture. bare: a logo, not cut round. */
@@ -41,8 +43,12 @@ export type Tell = {
 /** What it says to the page. */
 export type Said = {
   none?: true;
-  /** The first frame is there. */
-  drawn?: true;
+  /** It can draw here. */
+  up?: true;
+  /** The graphics card let go of it. */
+  lost?: true;
+  /** A frame of what was told with that turn is there. */
+  drawn?: number;
   /** One came on whose picture it has not. */
   want?: string;
   /** Where they are (the page finds what is under the hand by it): a few times a second. */
@@ -78,10 +84,11 @@ void main(){float d=length(p),a;if(g.w>1.5)a=pow(max(0.,1.-d/g.x),1.6);else a=cl
  if(g.w<1.){float t=fract(atan(p.x,-p.y)/6.2831853);vec2 h=vec2(sin(g.w*6.2831853),-cos(g.w*6.2831853))*g.y;a*=t<g.w?1.:0.;a=max(a,clamp((g.x-min(length(p-h),length(p-vec2(0,-g.y))))/px+.5,0.,1.)*step(.001,g.w));}
  o=vec4(c.rgb,1)*c.a*a;}`;
 const LINE = `#version 300 es
-precision highp float;layout(location=0)in vec4 v;uniform vec2 view;uniform float half_;out vec2 q;out float d;void main(){float s=float(gl_VertexID&1)*2.-1.;vec2 n=v.zw;q=v.xy;d=s;if(half_>0.){d=s*(half_+1.);q+=n*d;}else if(s>0.)q.y=-half_;gl_Position=vec4(q/view*vec2(2,-2)+vec2(-1,1),0,1);}`;
+precision highp float;layout(location=0)in vec4 v;uniform vec2 view;uniform float half_;out vec2 q;out float d,top;void main(){float s=float(gl_VertexID&1)*2.-1.;vec2 n=v.zw;q=v.xy;d=s;top=v.y;if(half_>0.){d=s*(half_+1.);q+=n*d;}else if(s>0.)q.y=-half_;gl_Position=vec4(q/view*vec2(2,-2)+vec2(-1,1),0,1);}`;
 const STROKE = `#version 300 es
-precision highp float;in vec2 q;in float d;out vec4 o;uniform float half_,px,drawn;uniform vec4 a,b;uniform vec4 box;
+precision highp float;in vec2 q;in float d,top;out vec4 o;uniform float half_,px,drawn;uniform vec4 a,b,paper;uniform vec4 box;
 void main(){float u=(q.x-box.x)/box.z,k=clamp((u-.15)/.7,0.,1.);vec4 c=mix(a,b,k);float e=smoothstep(0.,.18,u)*smoothstep(0.,.18,1.-u);
+ if(paper.a>0.){o=paper*smoothstep(0.,mix(36.,1.,e),q.y-top);return;}
  if(half_>0.)c.a*=e*clamp((half_-abs(d))/px+.5,0.,1.)*smoothstep(0.,.02,drawn-u);else{c=b;c.a*=.2*e*max(0.,1.-(q.y-box.y)/box.w)*smoothstep(0.,.35,drawn-u*.6-.35);}
  o=vec4(c.rgb*c.a,c.a);}`;
 // Waves: no line drawn, the water itself, lit from the upper left (kumo, 2026-12-22: 用波的感觉，不要用线).
@@ -128,7 +135,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
   // Colours go over to new ones; the line from its old days to its new.
   let ink = { a: [0, 0, 0, 0], b: [0, 0, 0, 0], paper: [1, 1, 1, 1] }, to = ink;
   let days: number[] = [], from: number[] = [], at = -1e9, most = 1, most0 = 1, born = -1;
-  let now = 0, last = -1, left = 0, told = 0, drawn = false;
+  let now = 0, last = -1, left = 0, told = 0, drawn = false, turn = 0;
   // How much of the faces is seen: with none to walk (the decoration turned off) all fade where they are.
   let pool: Who[] = [], planet: Tell["planet"] = null, veil = 1;
   const world = makeWorld(), faces = new Map<string, { t: WebGLTexture; bare: boolean }>(), asked = new Set<string>();
@@ -230,8 +237,9 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
     gl.uniform4fv(stroke.u("a"), ink.a);
     gl.uniform4fv(stroke.u("b"), ink.b);
     gl.uniform4f(stroke.u("box"), box.x, box.y, box.w, box.h);
-    return (half: number) => {
+    return (half: number, paper = false) => {
       gl.useProgram(stroke.P);
+      gl.uniform4f(stroke.u("paper"), ink.paper[0]!, ink.paper[1]!, ink.paper[2]!, paper ? 1 : 0);
       gl.bindVertexArray(va);
       gl.uniform1f(stroke.u("half_"), half);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, n * 2);
@@ -299,6 +307,8 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.bindVertexArray(none);
     const strokeOf = days.length > 1 ? drawLine() : undefined;
+    // Under the line is the mountain, not seen through: a planet sets behind it (where the line fades out, softly).
+    strokeOf?.(-H, true);
     strokeOf?.(-(box.y + box.h));
     gl.bindVertexArray(none);
     waves();
@@ -348,7 +358,8 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
         told = now;
         say({ at: world.balls.map((b) => ({ key: b.w.key, x: b.x + box.x, y: b.y + box.y, vx: b.mode === "line" ? b.v : b.mode === "air" ? b.vx : 0, vy: b.mode === "air" ? b.vy : 0, free: b.mode === "hand" || (b.mode === "air" && !b.hop), had: loose(b) && faces.has(b.w.key) })) });
       }
-      if (!drawn) ((drawn = true), say({ drawn: true }));
+      drawn = true;
+      if (turn) (say({ drawn: turn }), (turn = 0));
     },
     tell(m: Tell) {
       if (m.away) world.away = new Set(m.away);
@@ -383,6 +394,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
       if (m.calm !== undefined) calm = m.calm;
       if (m.busy !== undefined) busy = m.busy;
       if (m.on !== undefined) ((on = m.on), (last = -1), !on && ((press = null), hand && (release(world, hand.key, 0, 0), (hand = null))));
+      if (m.turn) turn = m.turn;
       if (m.pool) pool = m.pool;
       if (m.planet !== undefined) planet = m.planet;
       if (m.face) {
@@ -431,6 +443,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
 export function run(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said) => void): ((m: Tell) => void) | null {
   const s = stage(canvas, say);
   if (!s) return null;
+  canvas.addEventListener("webglcontextlost", () => say({ lost: true }));
   let raf = 0, at = -1e9;
   const go = (now: number) => {
     raf = s.on ? requestAnimationFrame(go) : 0;
@@ -452,7 +465,7 @@ if (typeof document === "undefined" && typeof self !== "undefined" && "postMessa
   self.onmessage = ({ data }: MessageEvent<Tell>) => {
     if (data.canvas) {
       tell = run(data.canvas, post);
-      if (!tell) return post({ none: true });
+      return post(tell ? { up: true } : { none: true });
     }
     tell?.(data);
   };

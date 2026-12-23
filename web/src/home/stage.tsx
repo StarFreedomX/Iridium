@@ -2,7 +2,7 @@
 // hand on it, the pictures of the faces that walk there. A press on a face takes it in hand; elsewhere on
 // the page, held, it gathers a wave, the longer the stronger, let go as the hand is (kumo, 2026-12-22).
 import { useEffect, useRef, useState } from "react";
-import type { Planet } from "../../../internal/webapp/web/planet.js";
+import { craft, type Craft, type Planet } from "../../../internal/webapp/web/planet.js";
 import { Face } from "../chat/channel/face";
 import { onTint, tintNow } from "../tint";
 import { Avatar, Logo } from "../ui";
@@ -14,7 +14,27 @@ import { pictureOf } from "./worn";
 /** Never the stage's: keys, fields, the phone's foot and its sheet's pull. */
 const TAKEN = "button, a, input, textarea, select, [role=button], [data-sheet-pull], [data-home-bar], [data-app-drag]";
 
+/** The one stage, made once and kept while the page is open (kumo, 2026-12-23): gone from the home page and
+ *  come back, the line and those on it are where they were. pics: the faces' pictures, drawn once. */
+let only: Craft<Said, Tell> | null = null;
+let stood = "", turns = 0;
+export const pics = new Map<string, { pic: ImageBitmap; bare: boolean }>();
+/** Made ahead (main.tsx): its script read, its shaders worked out. */
+export function warmStage() {
+  if ((only && !only.lost) || typeof ResizeObserver === "undefined") return;
+  only?.end();
+  stood = "";
+  only = craft<Said, Tell>({
+    className: "home-stage",
+    worker: () => new Worker(new URL("./stage-engine.ts", import.meta.url), { type: "module", name: "stage" }),
+    engine: () => import("./stage-engine"),
+  });
+  only.tell({ on: false });
+}
+
 export type Stage = {
+  /** Done once it is drawn here, or cannot be. */
+  ready: Promise<void>;
   tell: (m: Tell) => void;
   /** Whether a face is under that press. */
   hit: (e: { clientX: number; clientY: number }) => boolean;
@@ -32,8 +52,10 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
   /** Nothing can be drawn here: the page draws the line. */
   onNone: () => void;
 }): Stage {
-  let canvas: HTMLCanvasElement, w: Worker | undefined, send: ((m: Tell) => void) | null = null, gone = false, drawn = false, paused = false;
-  const first: Tell = {}, queue: Tell[] = [];
+  let has: Craft<Said, Tell>, stand = "", turn = 0, done: () => void, paused = false;
+  const ready = new Promise<void>((r) => (done = r));
+  // How it stands, for another to take its place (the graphics card let go of it).
+  const kept: Tell = {};
   let balls: NonNullable<Said["at"]> = [], since = 0, mouse: { x: number; y: number } | null = null, near = false;
   let hand: { id: number; key?: string; touch: boolean; trail: { t: number; x: number; y: number }[] } | null = null;
 
@@ -42,9 +64,9 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
     if (is !== near) onNear((near = is));
   };
   const say = (m: Said) => {
-    if (gone) return;
-    if (m.none) return inPage();
-    if (m.drawn) drawn = true;
+    if (m.lost) return void (document.hidden || take());
+    if (m.none) return (has.canvas.remove(), onNone(), done());
+    if (m.drawn && m.drawn === turn) ((has.canvas.style.opacity = ""), done());
     if (m.want) onWant(m.want);
     if (m.at) ((balls = m.at), (since = performance.now()), look());
     if (m.stick) {
@@ -52,46 +74,33 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
       onStick(m.stick.key, r.left + m.stick.x, r.top + m.stick.y);
     }
   };
-  // What it was told is kept, for the page to take over where the worker cannot draw.
   const tell = (m: Tell) => {
-    if (!drawn) queue.push(m);
-    send?.(m);
+    // Its box is the last it needs to be drawn right here.
+    if (m.box && !turn) m = { ...m, turn: (turn = ++turns) };
+    const { size, box, days, pool, away, ink, dark, calm, busy, on, planet } = m;
+    for (const [k, v] of Object.entries({ size, box, days, pool, away, ink, dark, calm, busy, on, planet })) if (v !== undefined) Object.assign(kept, { [k]: v });
+    has.tell(m);
   };
-  const fresh = () => {
-    canvas?.remove();
-    canvas = document.createElement("canvas");
-    canvas.className = "home-stage";
-    canvas.setAttribute("aria-hidden", "true");
-    host.prepend(canvas);
+  const place = () => {
+    const { width, height } = host.getBoundingClientRect();
+    return `${width} ${height} ${document.documentElement.dataset.theme}`;
   };
-  const inPage = async () => {
-    w?.terminate();
-    w = undefined;
-    send = null;
-    const { run } = await import("./stage-engine");
-    if (gone) return;
-    fresh();
-    send = run(canvas, say);
-    if (!send) return (canvas.remove(), onNone());
-    for (const m of [first, ...queue]) send(m);
+  const take = () => {
+    warmStage();
+    has = only!;
+    has.hear = say;
+    // As it was left, in a page as large: seen at once; else as it is drawn.
+    has.canvas.style.opacity = stood === place() ? "" : "0";
+    host.prepend(has.canvas);
+    turn = 0;
+    if (has.none) say({ none: true });
+    else if (kept.size) tell(kept);
   };
-  fresh();
-  if (typeof canvas!.transferControlToOffscreen === "function") {
-    try {
-      w = new Worker(new URL("./stage-engine.ts", import.meta.url), { type: "module", name: "stage" });
-      w.onmessage = (e: MessageEvent<Said>) => say(e.data);
-      w.onerror = () => !drawn && void inPage();
-      const off = canvas!.transferControlToOffscreen();
-      w.postMessage({ canvas: off }, [off]);
-      send = (m) => w?.postMessage(m);
-    } catch {
-      void inPage();
-    }
-  } else void inPage();
+  take();
 
   const fit = () => {
     const { width, height } = host.getBoundingClientRect();
-    if (width && height) tell({ size: [width, height, Math.min(2, devicePixelRatio || 1)] });
+    if (width && height) (tell({ size: [width, height, Math.min(2, devicePixelRatio || 1)] }), (stand = place()));
   };
   const ro = new ResizeObserver(fit);
   ro.observe(host);
@@ -114,6 +123,7 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
   };
   const seen = () => {
     const on = !document.hidden && !paused;
+    if (on && has.lost) take();
     tell({ on });
     clearInterval(turning);
     if (on && tintNow() === "wave") turning = setInterval(ink, 1000);
@@ -199,6 +209,7 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
   host.addEventListener("contextmenu", menu);
 
   return {
+    ready,
     tell: (m) => {
       if (m.on === undefined) return tell(m);
       paused = !m.on;
@@ -218,7 +229,6 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
       look();
     },
     close: () => {
-      gone = true;
       host.removeEventListener("pointerdown", down);
       host.removeEventListener("pointermove", move);
       host.removeEventListener("pointerup", up);
@@ -235,9 +245,10 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
       clearInterval(turning);
       mo.disconnect();
       ro.disconnect();
-      if (w) w.terminate();
-      else send?.({ on: false });
-      canvas.remove();
+      stood = stand;
+      tell({ on: false });
+      has.hear = null;
+      has.canvas.remove();
       probe.remove();
     },
   };

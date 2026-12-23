@@ -1845,3 +1845,8 @@ html[data-slicing="1"] * {
 @media (forced-colors: active) {
   .ir-brightness { appearance: auto; }
 }
+
+/* From one of our pages to the next: the one before over it till it is whole, then faded (public/theme.js). */
+@view-transition { navigation: auto; }
+:root[data-arriving]::view-transition-old(root) { z-index: 1; animation: none; mix-blend-mode: normal; }
+:root[data-arriving]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

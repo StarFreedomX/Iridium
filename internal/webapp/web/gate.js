@@ -10,6 +10,7 @@ try {
 const ZH = /^zh\b/i.test(navigator.language || '');
 const S = {
   wait: ['正在检查', 'Checking'],
+  entering: ['登录中', 'Logging in'],
   title: ['登录 Iridium', 'Sign in to Iridium'],
   signIn: ['用通行密钥登录', 'Sign in with a passkey'],
   addTitle: ['用已登录的设备添加', 'Add from a signed-in device'],
@@ -316,7 +317,14 @@ async function busy(btn, fn) {
   }
 }
 
-async function login(then = () => location.replace(nextUrl())) {
+/** In: the tiles in the form's place till the next page is there (kumo, 2026-12-23). */
+function enter(url) {
+  view('wait');
+  document.querySelector('.ir-wait')?.setAttribute('aria-label', t('entering'));
+  location.replace(url);
+}
+
+async function login(then = () => enter(nextUrl())) {
   if (!window.PublicKeyCredential) return status(t('noSupport'), true);
   status('');
   const opt = await api('/_ir/api/login/options', {});
@@ -386,7 +394,7 @@ async function join(add) {
   if (v.status === 200) {
     await keyNamed(k, v.data.device);
     try { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(APP_KEY); sessionStorage.removeItem(IN_APP_KEY); } catch { /* ignore */ }
-    location.replace(appId && !appJoin ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
+    enter(appId && !appJoin ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
   } else if (v.status === 403 && v.data.code === 'app_expired') status(t('appExpired'), true);
   else if (v.status === 403) badLink();
   else if (v.status === 409 && v.data.nameError) nameNote(v.data.nameError);
@@ -753,7 +761,7 @@ async function loginSession(then, retry) {
 }
 
 async function initLogin() {
-  const then = () => location.replace(nextUrl());
+  const then = () => enter(nextUrl());
   const s = await loginSession(then, initLogin);
   if (!s) return;
   if (inApp) return needLogin(); // the app's own page instead
@@ -880,7 +888,7 @@ async function initFinish() {
   const f = await api('/_ir/api/app/finish', { ticket, key: k ? k.pub : undefined });
   if (f.status !== 200) return location.replace('/_ir/login');
   await keyNamed(k, f.data.device);
-  location.replace('/');
+  enter('/');
 }
 
 /** In the desktop app's window (its bridge there: window._wails) this login page is the app's own
@@ -920,20 +928,40 @@ document.documentElement.classList.add('opening');
 let formed;
 const form = new Promise((r) => { formed = r; });
 
+/** Come to from another of our pages: that one's last picture stays over this one till it is whole, then fades
+ *  (as the app's own: web/public/theme.js). */
+let whole = () => { whole = null; };
+addEventListener('pagereveal', (e) => {
+  if (!e.viewTransition) return;
+  const root = document.documentElement;
+  root.dataset.arriving = '';
+  e.viewTransition.finished.finally(() => { delete root.dataset.arriving; });
+  e.viewTransition.ready.then(() => {
+    const fade = root.animate({ opacity: [1, 0] }, { duration: 280, easing: 'ease', fill: 'both', pseudoElement: '::view-transition-old(root)' });
+    if (!whole) return;
+    fade.pause();
+    whole = () => fade.play();
+  }, () => {});
+});
+
 /** The planet beside the form (planet.js), the dots that switch it at the top right; not to be had,
  *  the page is as it is. Done when it is drawn. */
 async function showPlanet() {
-  const { mount, dots, beside } = await import('/_ir/planet.js');
+  const { mount, dots, beside, waiting } = await import('/_ir/planet.js');
   const src = '/_ir/planet-engine.js';
   const url = window.trustedTypes ? window.trustedTypes.createPolicy('ir-planet', { createScriptURL: () => src }).createScriptURL(src) : src;
-  const planet = mount(document.body, { layout: (w, h) => beside(w, Math.min(h, innerHeight)), enter: false, worker: () => new Worker(url, { type: 'module' }), engine: () => import(src) });
+  const planet = mount(document.body, { layout: (w, h) => beside(w, Math.min(h, innerHeight)), worker: () => new Worker(url, { type: 'module' }), engine: () => import(src) });
   dots($('planets'), planet, ZH);
+  waiting(document.querySelector('.spinner'), t('wait'), planet);
   await planet.ready;
 }
 
 async function init() {
   showFace();
-  Promise.race([Promise.all([showPlanet().catch(() => {}), form]), new Promise((r) => { setTimeout(r, 500); })]).then(() => document.documentElement.classList.remove('opening'));
+  Promise.race([Promise.all([showPlanet().catch(() => {}), form]), new Promise((r) => { setTimeout(r, 500); })]).then(() => {
+    document.documentElement.classList.remove('opening');
+    whole();
+  });
   document.documentElement.lang = ZH ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-ta]')) el.setAttribute('aria-label', t(el.dataset.ta));

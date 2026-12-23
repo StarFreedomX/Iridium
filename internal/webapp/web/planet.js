@@ -41,6 +41,15 @@ const CSS = `
 .ir-planets button > i { transition: transform .32s cubic-bezier(.3, 1.5, .5, 1); }
 @media (prefers-reduced-motion: reduce) { .ir-planets button, .ir-planets button > i { transition: none; } }
 .ir-planets i > i { position: absolute; left: -28%; right: -28%; top: 32%; height: 36%; border: 1.3px solid; transform: rotate(-20deg); }
+.ir-wait { display: flex; align-items: center; justify-content: center; gap: 7px; height: 44px; }
+.ir-wait > i { display: block; width: calc(11px * var(--size)); height: calc(11px * var(--size)); border-radius: 32%; background: linear-gradient(135deg, var(--light), currentColor); animation: ir-wait 1.9s linear infinite; }
+@keyframes ir-wait {
+  0%, 62%, 100% { transform: none; opacity: .32; animation-timing-function: cubic-bezier(.35, 0, .3, 1); }
+  20% { transform: translateY(-13px) rotate(100deg) scale(1.28); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .4, 1); }
+  44% { transform: translateY(2.5px) rotate(180deg) scale(.96); opacity: .6; animation-timing-function: ease-out; }
+  61.99% { transform: rotate(180deg); opacity: .32; animation-timing-function: step-end; }
+}
+@media (prefers-reduced-motion: reduce) { .ir-wait > i { animation-name: ir-wait-still; } @keyframes ir-wait-still { 0%, 62%, 100% { opacity: .32; } 20% { opacity: 1; } } }
 @media (max-width: 600px) { .ir-planets button { width: 22px; height: 36px; } .ir-planets button[aria-pressed=true] { width: 32px; } }
 @media (pointer: coarse) and (min-width: 601px) { .ir-planets button { width: 30px; height: 40px; } .ir-planets button[aria-pressed=true] { width: 38px; } }`;
 function style() {
@@ -52,16 +61,17 @@ function style() {
 }
 
 // Iridium's electrons, shell by shell from the innermost (kumo, 2026-12-22: the planet its nucleus, no line
-// drawn for their ways): how many, how far out and how open its ellipse (in the planet's size), on which of the
-// three planes of an atom's sign, its pace, its colour.
-const SHELLS = [[2, 1.24, 0.27, -1, 1.7, 1], [8, 1.42, 0.31, 1, -1.35, 3], [18, 1.5, 0.35, -1, 1.15, 1], [32, 1.56, 0.42, 0, 1, 0], [15, 1.62, 0.37, 1, -1.05, 3], [2, 1.76, 0.5, 0, 0.7, 2]];
-/** How far they go from its middle, in its size. */
-export const REACH = 1.8;
+// drawn for their ways): how many, how far out (in the planet's size), how far it is open to us and turned,
+// its pace. Saturn's own ring lies where the fourth does: there that one stands across it.
+const SHELLS = [[2, 1.25, 0.48, 0.89, 1.88], [8, 1.45, 0.335, -0.68, 1.56], [18, 1.68, 0.296, 0.96, 1.25], [32, 1.93, 0.352, 0, 1], [15, 2.14, 0.257, -0.78, 0.84], [2, 2.3, 0.218, 0.54, 0.69]];
+/** How far they go from its middle, in the size asked for (`r`). */
+export const REACH = 2.45;
 
-/** A planet's place: its middle and size, and its electrons'. */
-export function placed(name, cx, cy, r, { tilt = -0.3, tile = 0.105, least = 12 } = {}) {
-  const R = r * SIZE[name], t = name === "uranus" ? tilt - 0.8 : name === "saturn" ? Math.min(-0.2, tilt - 0.05) : tilt, u = Math.max(least, r * tile);
-  return { cx, cy, r: R, tilt: t, rings: SHELLS.map(([n, rx, ry, k, spin, hue]) => ({ n, rx: R * rx, ry: R * ry, tilt: tilt + (k * Math.PI) / 3, spin, hue, u })) };
+/** A planet's place: its middle and size, and its electrons'. The larger the planet the wider they go, half as much.
+ *  `fan`: how far the shells stand apart, less where there is no height for them. */
+export function placed(name, cx, cy, r, tilt = -0.3, fan = 1) {
+  const R = r * SIZE[name], q = (r + R) / 2, sat = name === "saturn", t = name === "uranus" ? tilt - 0.8 : sat ? Math.min(-0.2, tilt - 0.05) : tilt, u = Math.max(5.5, q * 0.086);
+  return { cx, cy, r: R, tilt: t, rings: SHELLS.map(([n, d, open, turn, spin]) => ({ n, rx: q * d, ry: q * d * open, open, tilt: tilt + (sat && !turn ? 1.5 : turn) * fan, spin, u })) };
 }
 
 /** What of it is under (x, y), of its own box: its "ball", its "belt" (what goes round it; `ring`: which,
@@ -69,7 +79,7 @@ export function placed(name, cx, cy, r, { tilt = -0.3, tile = 0.105, least = 12 
 export function under(name, p, x, y) {
   const dx = x - p.cx, dy = y - p.cy, on = Math.hypot(dx, dy) < p.r, sat = name === "saturn";
   let best = null;
-  const all = sat ? [{ rx: p.r * 1.59, ry: p.r * 0.65, tilt: p.tilt, u: p.r * 0.25 }, ...p.rings] : p.rings;
+  const all = sat ? [{ rx: p.r * 1.52, ry: p.r * 0.62, tilt: p.tilt, u: p.r * 0.25 }, ...p.rings] : p.rings;
   all.forEach((g, ring) => {
     const ct = Math.cos(g.tilt), st = Math.sin(g.tilt), X = dx * ct + dy * st, Y = -dx * st + dy * ct, a = Math.atan2(Y / g.ry, X / g.rx);
     const off = Math.hypot(X - Math.cos(a) * g.rx, Y - Math.sin(a) * g.ry);
@@ -79,87 +89,196 @@ export function under(name, p, x, y) {
   return best ?? (on ? { what: "ball" } : null);
 }
 
-/** Puts the planet in `host`. `layout(w, h)` says where: {box: [x, y, w, h] of the canvas in the host,
- *  places: one a planet, in the box, move: where one goes as another comes}. `worker()` a new worker of
- *  the engine, `engine()` the engine itself (where a worker cannot draw). `hand`: what the pointer is
- *  followed on; `blocked(e)`: where another's is under the hand. `stuck`: faces that were on it before. */
-export function mount(host, { layout, worker, engine, enter = true, hand = host, busy, onLift, onStuck, onOff, blocked, stuck }) {
-  style();
-  const still = matchMedia("(prefers-reduced-motion: reduce)"), night = matchMedia("(prefers-color-scheme: dark)"), root = document.documentElement;
-  const dark = () => (root.dataset.theme ? root.dataset.theme === "dark" : night.matches);
-  let name = current(), canvas, base, done, send, gone = false, at = null, queue = [], drawn = false, paused = false;
+/** An engine and the canvas it draws on: in a worker of its own, in the page where that cannot be. What it is
+ *  told before it is up is kept, to be told again to the one that takes its place. `canvas` changes as that comes. */
+export function craft({ className, worker, engine }) {
+  let w, send, up = false, over = false, log = [];
+  const made = () => {
+    const c = document.createElement("canvas");
+    c.className = className;
+    c.setAttribute("aria-hidden", "true");
+    c.style.cssText = me.canvas?.style.cssText ?? "";
+    me.canvas?.replaceWith(c);
+    return (me.canvas = c);
+  };
   const say = (m) => {
-    if (gone) return;
-    if (m.none) return inPage();
-    if (m.drawn && !drawn) ((drawn = true), done(), shown());
+    if (over) return;
+    if (m.none) return void inPage();
+    if (m.up) return void ((up = true), (log = []));
+    // The graphics card let go of it (a phone's page long out of sight): another in its place.
+    if (m.lost) return void ((me.lost = true), me.hear?.({ lost: true }));
+    me.hear?.(m);
+  };
+  const inPage = async () => {
+    w?.terminate();
+    w = send = null;
+    const { run } = await engine();
+    if (over) return;
+    send = run(made(), say);
+    if (!send) return void ((me.none = true), me.hear?.({ none: true }));
+    for (const m of log.splice(0)) send(m);
+    up = true;
+  };
+  const me = {
+    canvas: null,
+    /** What hears it: who has it now. */
+    hear: null,
+    lost: false,
+    /** Where in the window it was as another page took it. */
+    spot: null,
+    /** Nothing can be drawn here. */
+    none: false,
+    tell(m) {
+      if (!up) log.push(m);
+      send?.(m);
+    },
+    end() {
+      over = true;
+      w ? w.terminate() : send?.({ on: false });
+      me.canvas.remove();
+    },
+  };
+  made();
+  if (typeof me.canvas.transferControlToOffscreen === "function") {
+    try {
+      w = worker();
+      w.onmessage = (e) => say(e.data);
+      w.onerror = () => !up && inPage();
+      const off = me.canvas.transferControlToOffscreen();
+      w.postMessage({ canvas: off }, [off]);
+      send = (m) => w?.postMessage(m);
+    } catch { inPage(); }
+  } else inPage();
+  return me;
+}
+
+// One planet in a page, made once and never let go (kumo, 2026-12-23: prepared ahead, nothing made as it is
+// to be seen): where several pages want it, the one on top has it, and gives it back as it closes.
+let only = null, turns = 0;
+const pages = [];
+const night = () => matchMedia("(prefers-color-scheme: dark)"), quiet = () => matchMedia("(prefers-reduced-motion: reduce)");
+const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : night().matches);
+/** Makes it ahead of its page: its scripts read, its shaders and this tab's planet worked out. */
+export function warm(of) {
+  if (only && !only.lost) return;
+  only?.end();
+  only = craft({ className: "ir-planet", ...of });
+  const name = current(), at = { size: [48, 48, 1], places: Object.fromEntries(PLANETS.map((n) => [n, placed(n, 24, 24, 9)])), move: { rx: 0, ry: 0 } };
+  only.tell({ ...at, name, since: since(), dark: isDark(), still: quiet().matches, on: false, anew: true });
+}
+
+/** Puts the planet in `host`. `layout(w, h)` says where: {box: [x, y, w, h] of the canvas in the host,
+ *  places: one a planet, in the box, move: the wheel they ride as one is changed for another, its middle
+ *  under the planet's: rx half its width, ry its height}. `worker()` a new worker of
+ *  the engine, `engine()` the engine itself (where a worker cannot draw). `level`: which page is over which.
+ *  `hand`: what the pointer is followed on; `blocked(e)`: where another's is under the hand. `stuck`: faces
+ *  that were on it before. */
+export function mount(host, { layout, worker, engine, level = 1, hand = host, busy, onLift, onStuck, onOff, blocked, stuck }) {
+  style();
+  const still = quiet(), nights = night(), root = document.documentElement;
+  let name = current(), has = null, base, copy, done, at = null, corner = [0, 0], drawn = false, paused = false, turn = 0;
+  const say = (m) => {
+    if (m.lost) return void (document.hidden || take());
+    if (m.none) return void (base?.remove(), (base = null), done()); // no WebGL 2 here: the page alone
+    if (m.drawn === turn && !drawn) ((drawn = true), shown());
     if (m.stuck) onStuck?.(m.stuck);
     if (m.off) onOff?.(m.off);
     if (m.lift) lift(m);
   };
   const ready = new Promise((r) => { done = r; });
-  // Until the graphics card has it, a plain ball where it will be, in its colours: never an empty place.
-  // Where it does not come in from the side.
+  // Made only now, until the graphics card has it: a plain ball where it will be, in its colours.
   const ground = () => {
     const p = at?.places[name], c = DOTS[PLANETS.indexOf(name)];
     if (base && p) Object.assign(base.style, { left: `${at.box[0] + p.cx - p.r}px`, top: `${at.box[1] + p.cy - p.r}px`, width: `${p.r * 2}px`, height: `${p.r * 2}px`, borderRadius: "50%", background: `radial-gradient(circle at 36% 30%, ${c[1]}, ${c[2]} 85%)` });
   };
   const shown = () => {
-    canvas.style.opacity = "";
+    const c = has.canvas, was = copy, wide = Math.round(at.size[0] * at.size[2]);
+    copy = null;
+    // Drawn is not yet on the page: till the picture there is as large as asked, it is the last page's, pulled to this size.
+    const see = (left) => {
+      if (has?.canvas !== c) return void (was?.remove(), done()); // another page's already
+      if (left && c.width !== wide) return void requestAnimationFrame(() => see(left - 1));
+      ((c.style.opacity = ""), done());
+      was?.remove();
+      if (was) (getComputedStyle(c).opacity, (c.style.transition = ""));
+    };
+    see(30);
     const b = base;
     base = null;
     if (b) setTimeout(() => b.remove(), 400);
   };
-  const fresh = () => {
-    canvas?.remove();
-    canvas = document.createElement("canvas");
-    canvas.className = "ir-planet";
-    canvas.setAttribute("aria-hidden", "true");
-    host.prepend(canvas);
-    if (!enter && !drawn) {
-      canvas.style.opacity = "0";
-      base ??= Object.assign(document.createElement("div"), { className: "ir-planet", ariaHidden: "true" });
-      canvas.before(base);
-    }
+  const first = () => ({ size: at.size, places: at.places, move: at.move, name, since: since(), dark: isDark(), still: still.matches, on: !document.hidden && !paused, restore: stuck?.() ?? [], anew: true, from: came(), turn: (turn = ++turns) });
+  // Where it stood in the page it comes straight from, as this one's box has it: it goes on from there.
+  const came = () => {
+    const f = has.spot;
+    has.spot = null;
+    return f && !still.matches ? { ...f, box: undefined, cx: f.cx - corner[0] - at.box[0], cy: f.cy - corner[1] - at.box[1] } : undefined;
+  };
+  // This page has it from now on.
+  const take = () => {
+    const fresh = !only || only.lost;
+    if (fresh) warm({ worker, engine });
+    has = only;
+    has.hear = say;
+    drawn = false;
     fit(true);
+    // As it stands from the last time, in the same place: seen at once; else when it is drawn there.
+    const key = at && JSON.stringify([at.box, at.places[name], isDark()]);
+    has.canvas.style.opacity = key === has.key ? "" : "0";
+    // Straight from another page: a picture of it stays where it was till it is drawn here, and goes on from there.
+    copy?.remove();
+    copy = null;
+    if (has.spot && at) {
+      const [x, y, w, h] = has.spot.box;
+      has.canvas.style.transition = "none";
+      copy = Object.assign(document.createElement("canvas"), { className: "ir-planet", ariaHidden: "true", width: has.canvas.width, height: has.canvas.height });
+      Object.assign(copy.style, { left: `${x - corner[0]}px`, top: `${y - corner[1]}px`, width: `${w}px`, height: `${h}px`, transition: "none" });
+      copy.getContext("2d").drawImage(has.canvas, 0, 0);
+      host.prepend(copy);
+    }
+    host.prepend(has.canvas);
+    if (fresh && !base) ((base = Object.assign(document.createElement("div"), { className: "ir-planet", ariaHidden: "true" })), has.canvas.before(base), ground());
+    if (has.none) say({ none: true });
+    else if (at) tell(first());
   };
-  const first = () => ({ ...at, name, since: since(), dark: dark(), still: still.matches, on: !document.hidden && !paused, restore: stuck?.() });
-  let w;
-  const inPage = async () => {
-    w?.terminate();
-    w = null;
-    const { run } = await engine();
-    if (gone) return;
-    fresh();
-    const tell = run(canvas, say);
-    if (!tell) return canvas.remove(), base?.remove(), done(); // no WebGL 2 here: the page alone
-    ((send = tell), tell(first()));
-    for (const m of queue.splice(0)) tell(m);
-  };
-  const fit = (quiet) => {
-    const b = host.getBoundingClientRect();
+  const fit = (quietly) => {
+    const b = host.getBoundingClientRect(), had = !!at;
     if (!b.width || !b.height) return;
+    corner = [b.left, b.top];
     const l = layout(b.width, b.height), [x, y, cw, ch] = l.box;
-    if (canvas) Object.assign(canvas.style, { left: `${x}px`, top: `${y}px`, width: `${cw}px`, height: `${ch}px` });
-    at = { size: [cw, ch, Math.min(2, devicePixelRatio || 1)], places: l.places, move: { ...l.move, enter }, box: l.box };
+    if (has) Object.assign(has.canvas.style, { left: `${x}px`, top: `${y}px`, width: `${cw}px`, height: `${ch}px` });
+    at = { size: [cw, ch, Math.min(2, devicePixelRatio || 1)], places: l.places, move: l.move, box: l.box };
     ground();
-    if (!quiet) tell({ size: at.size, places: at.places, move: at.move });
+    if (!quietly) tell(had ? { size: at.size, places: at.places, move: at.move } : first());
   };
-  const tell = (m) => (send ? send(m) : queue.push(m));
-  fresh();
-  if (typeof canvas.transferControlToOffscreen === "function") {
-    try {
-      w = worker();
-      w.onmessage = (e) => say(e.data);
-      w.onerror = () => !drawn && inPage();
-      const off = canvas.transferControlToOffscreen();
-      w.postMessage({ canvas: off, ...first() }, [off]);
-      send = (m) => w?.postMessage(m);
-    } catch { inPage(); }
-  } else inPage();
+  const tell = (m) => has?.tell(m);
+  const page = {
+    level,
+    /** On top again. */
+    back() {
+      const n = current();
+      if (n !== name) ((name = n), subs.forEach((f) => f()));
+      take();
+    },
+    /** Another is over it. */
+    yield() {
+      const p = drawn && at?.places[name];
+      if (at) has.key = JSON.stringify([at.box, at.places[name], isDark()]);
+      if (p) has.spot = { ...p, box: [at.box[0] + corner[0], at.box[1] + corner[1], at.box[2], at.box[3]], cx: p.cx + at.box[0] + corner[0], cy: p.cy + at.box[1] + corner[1] };
+      tell({ on: false });
+      ((has = null), (drawn = false));
+    },
+  };
+  const subs = new Set();
+  {
+    const was = pages.at(-1), i = pages.findIndex((p) => p.level > level);
+    i < 0 ? pages.push(page) : pages.splice(i, 0, page);
+    if (i < 0) (was?.yield(), take());
+  }
 
   // --- the hand ---
   const spot = (e) => {
-    const r = canvas.getBoundingClientRect();
+    const r = has.canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
   const hit = (e) => {
@@ -205,7 +324,7 @@ export function mount(host, { layout, worker, engine, enter = true, hand = host,
   const touch = (e) => { if (held && e.cancelable) (e.preventDefault(), e.stopPropagation()); };
   const lift = (m) => {
     if (!held || !onLift) return;
-    const r = canvas.getBoundingClientRect(), id = held.id;
+    const r = has.canvas.getBoundingClientRect(), id = held.id;
     if (onLift(m.lift, r.left + m.x, r.top + m.y, id)) ((held = null), tell({ drop: { t: performance.now() } }), tell({ peel: { key: m.lift } }));
   };
   hand.addEventListener("pointerdown", down);
@@ -213,18 +332,17 @@ export function mount(host, { layout, worker, engine, enter = true, hand = host,
   hand.addEventListener("pointerup", up);
   hand.addEventListener("pointercancel", up);
   hand.addEventListener("touchmove", touch, { passive: false });
-  const seen = () => tell({ on: !document.hidden && !paused });
+  const seen = () => (has?.lost && !document.hidden ? take() : tell({ on: !document.hidden && !paused }));
   document.addEventListener("visibilitychange", seen);
   const calm = () => tell({ still: still.matches });
   still.addEventListener("change", calm);
-  const shade = () => tell({ dark: dark() });
-  night.addEventListener("change", shade);
+  const shade = () => tell({ dark: isDark() });
+  nights.addEventListener("change", shade);
   const mo = new MutationObserver(shade);
   mo.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
   const ro = new ResizeObserver(() => fit());
   ro.observe(host);
 
-  const subs = new Set();
   return {
     get name() { return name; },
     /** Done once it is drawn, or cannot be. */
@@ -256,12 +374,12 @@ export function mount(host, { layout, worker, engine, enter = true, hand = host,
     },
     /** A picture (an ImageBitmap) put on it at a point of the window, as large as it is in the hand. */
     stick(key, pic, x, y, size) {
-      const r = canvas.getBoundingClientRect();
+      if (!has) return;
+      const r = has.canvas.getBoundingClientRect();
       tell({ stick: { key, pic, x: x - r.left, y: y - r.top, size } });
     },
     peel(key) { tell({ peel: { key } }); },
     close() {
-      gone = true;
       hand.removeEventListener("pointerdown", down);
       hand.removeEventListener("pointermove", over);
       hand.removeEventListener("pointerup", up);
@@ -269,12 +387,17 @@ export function mount(host, { layout, worker, engine, enter = true, hand = host,
       hand.removeEventListener("touchmove", touch);
       document.removeEventListener("visibilitychange", seen);
       still.removeEventListener("change", calm);
-      night.removeEventListener("change", shade);
+      nights.removeEventListener("change", shade);
       mo.disconnect();
       ro.disconnect();
-      w ? w.terminate() : send?.({ on: false });
-      canvas.remove();
       base?.remove();
+      copy?.remove();
+      pages.splice(pages.indexOf(page), 1);
+      if (!has) return;
+      page.yield();
+      only.hear = null;
+      const next = pages.at(-1);
+      next ? next.back() : ((only.spot = null), only.canvas.remove());
     },
   };
 }
@@ -303,23 +426,44 @@ export function dots(host, planet, zh) {
   return planet.onName(draw);
 }
 
+/** What is waited for, in no words (kumo, 2026-12-23): a row of the planet's tiles a wave runs along, each turning
+ *  over as it is lifted. `said`: what it is, for one who hears the page. */
+export function waiting(host, said, planet) {
+  style();
+  host.classList.add("ir-wait");
+  host.setAttribute("role", "status");
+  host.setAttribute("aria-label", said);
+  host.replaceChildren(...Array.from({ length: 9 }, (_, i) => {
+    const e = document.createElement("i");
+    e.style.animationDelay = `${i * 0.11 - 2}s`;
+    e.style.setProperty("--size", String(1 - Math.abs(i - 4) * 0.09));
+    return e;
+  }));
+  const draw = () => {
+    const [, a, z] = DOTS[PLANETS.indexOf(planet?.name ?? current())];
+    ((host.style.color = z), host.style.setProperty("--light", a));
+  };
+  draw();
+  return planet?.onName(draw);
+}
+
 /** Beside a form: the planet at the left, whole (kumo, 2026-12-22); on a phone above it, the lower the
  *  taller the screen (the forms' own room: gate.css .shell, web/src/planet.tsx PlanetPage). */
 export function beside(w, h) {
-  const phone = w < 720, least = phone ? 9 : 12;
+  const phone = w < 720;
   // What goes round it keeps to the page, and clear of the form (its left edge: 76.5% - 160).
-  const cx = phone ? w * 0.5 : (w * 0.765 - 160) * 0.5, r = phone ? Math.min(w * 0.27, h * 0.142) : Math.min(h * 0.285, cx / (REACH * 0.98));
+  const cx = phone ? w * 0.5 : (w * 0.765 - 160) * 0.5, r = phone ? Math.min(w * 0.2, h * 0.1) : Math.min(h * 0.245, cx / (REACH * 1.02));
   const cy = phone ? 62 + Math.max(0, (h - 640) * 0.3) + Math.min(w * 0.31, h * 0.17) : h * 0.53;
-  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, cx, cy, r, { least })]));
-  const cw = phone ? w : Math.min(w, cx + r * REACH * SIZE.jupiter + 24), far = -(cx + r * 2.4);
-  return { box: [0, 0, cw, phone ? Math.min(h, cy + r * REACH * SIZE.jupiter) : h], places, move: { gone: [far, -h * 0.34], away: [far, h * 0.34], seq: false } };
+  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, cx, cy, r)]));
+  // A wide page's go down past its foot; a phone's, the form under them, past its sides.
+  return { box: [0, 0, w, phone ? Math.min(h, cy + r * (REACH * 1.07 + 0.9)) : h], places, move: phone ? { rx: w / 2 + r * REACH, ry: r * 0.9 } : { rx: r * 1.95, ry: h - cy + r * REACH } };
 }
 
 /** Alone in the middle, a light running round with its electrons: the update's page. */
 export function centred(w, h) {
-  const r = Math.min(h * 0.19, w * 0.24);
-  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, w / 2, h * 0.43, r, { tilt: -0.2, tile: 0.11, least: 8 })]));
-  return { box: [0, 0, w, h], places, move: { gone: [-w * 0.8, 0], away: [w * 0.8, 0], seq: false, sweep: true } };
+  const r = Math.min(h * 0.165, w * 0.195);
+  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, w / 2, h * 0.43, r, -0.2)]));
+  return { box: [0, 0, w, h], places, move: { rx: r * 2.1, ry: h * 0.57 + r * REACH, sweep: true } };
 }
 
 /** Whether something held still long enough: a hand wavers and drifts (a finger more than a mouse), so
