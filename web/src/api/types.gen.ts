@@ -1643,7 +1643,8 @@ export const NeedLinkOffer: NeedKind = "link_offer";
 export const NeedComputerNode: NeedKind = "computer_node";
 /**
  * NeedConnect: the desktop app of one with no login here applies for one, or to share its
- * computer (Need.Connect; docs/app.md "申请连接"). It waits till it is answered or taken back.
+ * computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
+ * "申请账号"). It waits till it is answered or taken back.
  */
 export const NeedConnect: NeedKind = "connect";
 /**
@@ -1734,13 +1735,17 @@ export interface Need {
 /**
  * ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
  * here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
- * node ID, where it is shared.
+ * node ID, where it is shared. Page: made on a login page here, which says no computer: Browser it
+ * is ("Android · Chrome"), Place its country ("JP"), each if known.
  */
 export interface ConnectAsk {
   way: string;
   computer: string;
   os?: string;
   node?: string;
+  page?: boolean;
+  browser?: string;
+  place?: string;
 }
 /**
  * ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of

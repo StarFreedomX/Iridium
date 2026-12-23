@@ -35,6 +35,11 @@
            2026-11-23): which one this is; none set, nothing. Not who logs in: that is not known yet. -->
       <div class="head">
         <h1 id="title" hidden></h1>
+        <!-- The login page's title is a choice (kumo, 2026-12-23): with a login here, or none yet. -->
+        <div id="tabs" class="tabs" role="tablist" hidden>
+          <button id="tab-login" type="button" role="tab" aria-controls="ways" data-t="tabLogin"></button>
+          <button id="tab-ask" type="button" role="tab" aria-controls="ways" data-t="tabAsk"></button>
+        </div>
         <img id="face" class="face" alt="" hidden>
       </div>
 
@@ -71,16 +76,21 @@
               <span data-t="signIn"></span>
             </button>
             <!-- An invite link pasted, as the desktop app's 添加服务器 field takes one (kumo,
-                 2026-12-07): its ticket, the field, the key at its right; a paste goes at once. -->
+                 2026-12-07): its ticket, the field, the key at its right; a paste goes at once. Under
+                 申请账号 a name too, which applies for a login by it. -->
             <form id="link-form" class="linkfield" novalidate>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg>
-              <input id="link" name="link" type="url" autocomplete="off" spellcheck="false" autocapitalize="off"
+              <input id="link" name="link" type="text" autocomplete="off" spellcheck="false" autocapitalize="off"
                      enterkeyhint="go" data-tp="linkPh">
               <button id="link-go" type="submit" disabled data-ta="linkGo">
                 <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+                <span data-t="askGo"></span>
               </button>
             </form>
             <button id="add-open" class="btn ghost" type="button" data-t="addTitle"></button>
+            <!-- Applied: the code the admin's card shows too, till it is answered. -->
+            <p id="asked" class="asked" role="status" hidden><span data-t="asking"></span><span><span data-t="pairCode"></span> <b id="ask-code"></b></span></p>
+            <button id="ask-undo" class="btn ghost" type="button" data-t="undo" hidden></button>
           </div>
           <div id="add" class="add off" aria-hidden="true">
             <!-- Its code alone, typed on a logged-in device; no QR code (kumo, 2026-12-02). -->

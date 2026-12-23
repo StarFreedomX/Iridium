@@ -142,7 +142,8 @@ type appStartRequest struct {
 	Verifier string `json:"verifier"`
 	// CLI: ir at a terminal (ir login), not the desktop app: name is its computer's.
 	CLI bool `json:"cli,omitempty"`
-	// Ask: the desktop app has no login here and applies (ask.go).
+	// Ask: one with no login here applies (ask.go): the desktop app, or a login page (Device), for
+	// a login alone.
 	Ask *Ask `json:"ask,omitempty"`
 }
 
@@ -167,12 +168,15 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 		return
 	}
 	if req.Ask != nil {
-		if w.cfg.Asks == nil || req.Device || req.CLI {
+		if w.cfg.Asks == nil || req.CLI || req.Device && req.Ask.Way != AskUse {
 			writeJSON(rw, http.StatusBadRequest, apiError{"bad_request"})
 			return
 		}
 		a := *req.Ask
 		a.Computer, a.Client, a.Verifier = name, key, v
+		if req.Device {
+			a.OS, a.Page = "", AskPage{On: true, Browser: platformOf(r.UserAgent()), Place: w.placeOf(r)}
+		}
 		w.startAsk(rw, a)
 		return
 	}

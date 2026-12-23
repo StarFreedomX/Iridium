@@ -482,7 +482,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 - `ask`：会话开着的提问、审批、计划，`id` 和 `card.id` 一样（`ask:<会话>:<请求>`），带 `session`、`card`、`origin`（发起这个回合的应用或登录）。只给看得见这个会话的。用 `POST /v1/internal/button` 回答，不走 `POST /v1/internal/needs/{id}`。
 
-- `connect`：没有登录的人从桌面应用申请连接，`id` 是 `connect:<id>`，带 `name`、`code`、`connect: {way, computer, os, node}`，等到答复或撤回为止。只有管理员本人能看和批，`member: true` 时新登录获得管理权限，不带群组（`docs/app.md`“申请连接”）。
+- `connect`：没有登录的人从桌面应用申请连接，或在登录页申请账号（`docs/web.md`“申请账号”；`connect` 是 `{way: "use", page: true, browser, place}`），`id` 是 `connect:<id>`，带 `name`、`code`、`connect: {way, computer, os, node}`，等到答复或撤回为止。只有管理员本人能看和批，`member: true` 时新登录获得管理权限，不带群组（`docs/app.md`“申请连接”）。
 
 网页在设置 › 请求和侧栏“需要你”里画成卡片（会话里的提问仍在会话里画，不重复）；`ir needs`、`ir allow <id>`、`ir deny <id>`。
 

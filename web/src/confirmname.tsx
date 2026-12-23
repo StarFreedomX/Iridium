@@ -39,7 +39,7 @@ export const confirmTitle = (c: Need) => {
     case "link_offer":
       return t("need.linkOffer");
     case "connect":
-      return t("need.connect", { name });
+      return t(c.connect?.page ? "need.apply" : "need.connect", { name });
     case "computer_node":
       return t("need.computerNode", { name });
     case "ask":

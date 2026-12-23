@@ -284,6 +284,10 @@ export async function forgetKey() {
     await call("DeviceKeyForget").catch(() => {});
     return;
   }
+  // One has logged in here: the login page starts at 登录, not 申请账号 (gate.js BEEN_KEY).
+  try {
+    localStorage.setItem("ir-been", "1");
+  } catch {}
   await put(null).catch(() => {});
   const d = await legacy();
   if (!d) return;

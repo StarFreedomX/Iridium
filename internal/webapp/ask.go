@@ -12,6 +12,7 @@ import (
 
 // 申请连接 (docs/app.md "申请连接"; kumo, 2026-12-23): the desktop app of one with no login here
 // applies for one, or to share its computer, by the same request as its login (app/start {ask}).
+// A browser's login page applies for a login alone (申请账号, docs/web.md; kumo, 2026-12-23).
 // A person here answers it (设置 › 请求); the app polls with its secret as for a login, for as long
 // as it takes: an application waits till it is answered or taken back, kept by the server (Asks),
 // not here. Allowed, a poll gives what was asked for: a ticket for the login made (use, both),
@@ -25,19 +26,28 @@ const (
 )
 
 // Ask is an application. Computer, OS, Node: the applicant's computer and its Iridium's node ID
-// ("" for AskUse).
+// ("" for AskUse). Page: a login page's, which has no computer.
 type Ask struct {
-	Name     string `json:"name"`
-	Way      string `json:"way"`
-	OS       string `json:"os,omitempty"`
-	Node     string `json:"node,omitempty"`
-	Computer string `json:"-"`
-	Client   string `json:"-"` // gate.ClientKey
-	Verifier []byte `json:"-"` // SHA-256 of the applicant's secret
+	Name     string  `json:"name"`
+	Way      string  `json:"way"`
+	OS       string  `json:"os,omitempty"`
+	Node     string  `json:"node,omitempty"`
+	Computer string  `json:"-"`
+	Page     AskPage `json:"-"`
+	Client   string  `json:"-"` // gate.ClientKey
+	Verifier []byte  `json:"-"` // SHA-256 of the applicant's secret
+}
+
+// AskPage is the login page an application was made on; not On: the desktop app's.
+type AskPage struct {
+	On      bool   `json:"on,omitempty"`
+	Browser string `json:"browser,omitempty"` // platformOf
+	Place   string `json:"place,omitempty"`   // placeOf
 }
 
 // AskState is how an application stands: "pending", "denied" or "allowed". Login: the one made for
 // it, Who its person ("<node>/<login>"), Member whether it is one. By: who allowed it. Link: what the applicant links here with.
+// Page: it was made on a login page.
 type AskState struct {
 	State  string
 	Login  string
@@ -45,6 +55,7 @@ type AskState struct {
 	Member bool
 	By     AskPerson
 	Link   *AskLink
+	Page   bool
 }
 
 type AskPerson struct {
@@ -77,7 +88,7 @@ func (w *Web) startAsk(rw http.ResponseWriter, a Ask) {
 	id, code, err := w.cfg.Asks.Ask(a)
 	switch {
 	case err == nil:
-		w.log.Info("webapp: connection asked", "name", a.Name, "way", a.Way, "computer", a.Computer, "client", a.Client)
+		w.log.Info("webapp: connection asked", "name", a.Name, "way", a.Way, "computer", a.Computer, "browser", a.Page.Browser, "client", a.Client)
 		writeJSON(rw, http.StatusOK, map[string]any{"id": id, "code": code, "asked": true})
 	case gate.NameCode(err) != "":
 		writeJSON(rw, http.StatusConflict, joinReply{NameError: gate.NameCode(err)})
@@ -110,11 +121,17 @@ func (w *Web) pollAsk(rw http.ResponseWriter, r *http.Request, req appPollReques
 			out["link"] = st.Link
 		}
 		if st.Login != "" {
-			info, _ := w.core.Endpoint(st.Login)
+			info, live := w.core.Endpoint(st.Login)
+			if !live {
+				return false // removed since
+			}
 			t := gate.NewSecret()
 			l := &appLogin{name: req.Name, app: true, platform: req.Name, device: DeviceComputer, place: w.placeOf(r),
 				answered: true, allowed: true, login: st.Login, ticket: gate.HashSecret(t), expires: now.Add(AppTicketTTL),
 				via: ViaIssue, done: func() { w.cfg.Asks.CloseAsk(req.ID, sum[:]) }}
+			if st.Page {
+				l.name, l.app, l.platform, l.device = "", false, platformOf(r.UserAgent()), deviceOfBrowser(r)
+			}
 			w.apps.mu.Lock()
 			w.apps.m["ask:"+req.ID] = l
 			w.apps.mu.Unlock()
