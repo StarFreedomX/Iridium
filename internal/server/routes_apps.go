@@ -338,7 +338,7 @@ func (s *Server) bashPerson(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-var errAdminBashOnly = &access.Denied{Need: access.NeedBash}
+var errAdminBashOnly = &access.Denied{Need: access.NeedAdmin}
 
 // adminBash: c has host Member in person (inPerson): the Master, the local host, or one
 // granted it, or an agent in a turn of theirs.

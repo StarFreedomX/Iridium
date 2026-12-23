@@ -10,7 +10,7 @@ import { Archive, Bot, Check, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelBot, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
-import { agentsAt, appsAt, canUseAll, isComputer, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
+import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
 import { rolesNowQ } from "../../roles";
@@ -136,7 +136,8 @@ export function TopRight({ id }: { id: string }) {
   // A node's channel: what is added is that node's — its roles, kinds, Bots and linked Iridiums
   // (docs/link.md "对方 agent 的操作": 远端和本地一样).
   const far = isFar(id);
-  const pool = canUseAll(useMe().data);
+  const me = useMe().data;
+  const pool = readsNames(me), farPool = canUseAll(me);
   // open: the page merely open (prefetch.ts lately); else its keys pointed at or pressed.
   const ahead = (open = false) => {
     const ask = (q: { queryKey: readonly unknown[] }) => {
@@ -165,7 +166,7 @@ export function TopRight({ id }: { id: string }) {
     for (const a of apps?.apps ?? [])
       if (a.type === "iridium" && a.far) {
         ask(rolesNowQ(a.id, ch));
-        if (pool) ask(namePoolQ(a.id));
+        if (farPool) ask(namePoolQ(a.id));
         for (const l of farShared(a, apps?.logins ?? [])) {
           choices("link" as Agent, farAt(a.id, l.id, ch));
           // Its face too (kumo, 2026-12-06: four blank faces on a slow network): fetched ahead,

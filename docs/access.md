@@ -12,6 +12,7 @@
 | 群组 | `all_groups`、`guilds` | 看得到哪些群组 |
 
 - Master 戴王冠，什么都有，别人改不了；只有 Master 和管理成员能改卡，不能改自己。
+- 拒绝的话里，管理成员写 `Admin`，只有 Harness 的写 `Member`（`internal/server/denied.go`）。网页只向管理成员要额度总表、安装和升级、存储、Bot 授权（`web/src/data.ts` `adminBash`）。
 - 没有自己那一行时：本机登录默认无 Harness、无群组；Link 对端账号默认为空（`EMPTY_LINK_DEFAULT`，不隐式分配任何 Harness 或群组），`local` 占位登录不进成员列表。
 - Link 不再设机器级「总范围」上限与「超上限」标记；对端可见的可用 Harness 自动等于本机已安装的 Harness，每个对端成员的权限完全由其自己在 `link:<ID>` 中的那一行决定。
 - Link 页和成员页「添加成员」通过 `GET internal/nodes/{node}/logins`（经对端 `GET internal/link/logins`）拉取对端登录列表供挑选，离线时回退本地缓存。

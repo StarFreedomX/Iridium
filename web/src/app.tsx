@@ -21,7 +21,7 @@ import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { adminBash, agentsQ, canUseHost, cuHostsQ, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { adminBash, agentsQ, canUseHost, cuHostsQ, manages, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { SERVERS_H, ServerHead, useServersOut } from "./serverrail";
@@ -161,7 +161,7 @@ const loadPanels = () => {
   const me = queryClient.getQueryData<Me>(["me"]);
   rolesBoardAhead();
   // The quota, which the window's kinds of agent show (host admins and above).
-  if (me?.admin || canUseHost(me)) void queryClient.prefetchQuery(quotaQ);
+  if (me?.admin) void queryClient.prefetchQuery(quotaQ);
   if (canUseHost(me)) procsAhead();
   if (me?.admin) {
     void import("./actors").then((m) => void queryClient.prefetchQuery(m.actorsQ()));
@@ -202,7 +202,7 @@ opened.add((node) => {
 });
 // The roles and the quota: a non-guest's (docs/api.md "身份"), not asked for a guest.
 const fullNow = () => canUseHost(queryClient.getQueryData<Me>(["me"]));
-void settled().then(() => (fullNow() && (rolesBoardAhead(), procsAhead(), void queryClient.prefetchQuery(quotaQ), void queryClient.prefetchQuery(cuHostsQ)), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPanel.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
+void settled().then(() => (fullNow() && (rolesBoardAhead(), procsAhead(), void queryClient.prefetchQuery(cuHostsQ)), manages(queryClient.getQueryData<Me>(["me"])) && void queryClient.prefetchQuery(quotaQ), movesAhead(), void queryClient.prefetchQuery(agentsQ), void SettingsPanel.load().catch(() => {}), void queryClient.prefetchQuery({ ...selfQ, staleTime: 30_000 }), void queryClient.prefetchQuery(termsQ)));
 // This device's cookie kept fresh by its key (devicekey.ts), from the start: it lasts minutes.
 void import("./devicekey").then((m) => m.keepFresh());
 // The device's own cache: its worker, its sweeps (device/boot.ts), after the first screen.

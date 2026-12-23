@@ -4,7 +4,7 @@ import { useQuery } from "./api/query";
 import type { App } from "./api/types.gen";
 import { ofWeb } from "./apps";
 import { useServer } from "./at";
-import { adminBash, canUseAll, isComputer, manages as managesApps, secretsQ, useApps, useMe } from "./data";
+import { canUseHost, canUseAll, isComputer, manages as managesApps, secretsQ, useApps, useMe } from "./data";
 import { useRoles } from "./roles";
 
 /** The computers, the host first: each pairing one of its own (docs/node.md "名字"). */
@@ -18,7 +18,7 @@ export function useSettingsSight() {
   const me = useMe().data;
   const data = useApps().data;
   const manages = managesApps(me);
-  const bash = adminBash(me);
+  const bash = canUseHost(me);
   // A guest's: its own (kumo, 2026-12-02: a guest has computers of its own too) and those shared
   // with it.
   const computers = useComputers().filter((a) => (a.host ? manages || bash : manages || (!!me?.login && (a.owner?.id === me.login || !!a.users?.includes(me.login)))));

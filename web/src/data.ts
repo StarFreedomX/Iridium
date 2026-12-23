@@ -236,12 +236,15 @@ export const useMe = () => useShared<Me>(meQ);
 /** useMe with how the asking goes. */
 export const useMeQuery = () => useQuery(meQ);
 
-/** Admin: the Master, the local host or one granted Admin (docs/access.md; includes host access). */
-export const adminBash = (me?: Me | null) => !!(me?.admin || me?.bash);
+/** What the server's adminBash lets through (routes_apps.go): an admin alone. A member given a
+ *  Harness has the host's shell and files (canUseHost), not what manages this Iridium. */
+export const adminBash = (me?: Me | null) => !!(me?.admin && me?.bash);
 export const isMaster = (me?: Me | null) => !!(me?.master || me?.local);
 export const manages = (me?: Me | null) => !!me?.admin;
 export const canUseHost = (me?: Me | null) => !!(me?.admin || me?.bash);
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
+/** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */
+export const readsNames = (me?: Pick<Me, "all"> | null) => !!me?.all;
 export const useHostAccess = () => canUseHost(useMe().data);
 export const useAllAccess = () => canUseAll(useMe().data);
 

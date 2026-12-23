@@ -309,12 +309,13 @@ export function SettingsView({
   }
   const linkRows = orderByLink(rawLinkRows, linkOrder, (r) => r.peerId);
   const canReorderLinks = bash && linkRows.length > 1;
-  const showLinks = linkRows.length > 0 || bash;
+  const showLinks = linkRows.length > 0 || manages;
 
   const tops: string[] = ["me", "looks", "fun", "cache", "guide"];
   if (!appState || needsAppUpgrade()) tops.push("app");
   if (seesIr) tops.push("ir");
-  if (bash) tops.push("harness", "storage");
+  if (bash) tops.push("harness");
+  if (manages) tops.push("storage");
   if (seesRoles) tops.push("roles");
   if (manages) tops.push("scripts", "members");
   if (bash || manages) {
@@ -341,7 +342,7 @@ export function SettingsView({
       if (targetApp?.type === "iridium") return showLinks ? ["links"] : [];
       return bash || manages ? ["bots"] : [];
     }
-    if (x === NEW_LINK) return bash ? ["links", NEW_LINK] : [];
+    if (x === NEW_LINK) return manages ? ["links", NEW_LINK] : [];
     if (x === NEW_APP) return manages ? ["bots", NEW_APP] : [];
     if (x === "machines" || x === "computers") return me ? ["computers"] : ["me"];
     return tops.includes(x) ? [x] : [];
@@ -482,7 +483,7 @@ export function SettingsView({
   const hasFooterMe = wide && fullPage && !!onClose && !appState;
   const hasWorkGroup = bash || seesRoles || manages;
   const hasCollabGroup = manages || bash || showLinks || !!me;
-  const hasNodeGroup = seesSecrets || bash;
+  const hasNodeGroup = seesSecrets || manages;
   const ownName = data?.ownName;
 
   // Single-line flat navigation sidebar (kumo #971, #981, #994, #995, #1008, #1420): 4 balanced groups
@@ -498,7 +499,7 @@ export function SettingsView({
                 page: {
                   selected: lit === "ir",
                   open: () => pick("ir"),
-                  update: bash && !!update?.available,
+                  update: manages && !!update?.available,
                   ...(seesPublic(me) ? { extra: ahead(() => void qc.prefetchQuery(publicQ)) } : {}),
                 },
               }
@@ -558,7 +559,7 @@ export function SettingsView({
       {hasNodeGroup && (
         <NavGroup title={t("settings.group.node")}>
           {seesSecrets && row("secrets", n(secrets?.length ?? 0))}
-          {bash && row("storage", undefined, () => storageAhead(qc))}
+          {manages && row("storage", undefined, () => storageAhead(qc))}
         </NavGroup>
       )}
       <NavGroup title={t("settings.group.device")}>
@@ -575,10 +576,10 @@ export function SettingsView({
     ir: seesIr,
     roles: seesRoles,
     computers: !!me,
-    createLink: bash,
+    createLink: manages,
     secrets: seesSecrets,
     members: manages,
-    storage: bash,
+    storage: manages,
   };
   const openGuideTopic = (id: GuideTopicId) => {
     setBack(false);

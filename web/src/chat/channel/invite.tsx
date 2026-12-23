@@ -9,7 +9,7 @@ import { Folder, LoaderCircle, Mail, Plus } from "lucide-react";
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Role, Trigger } from "../../api/types.gen";
-import { agentsAt, canUseAll, useApps, useHostAccess, useMachines, useMe } from "../../data";
+import { agentsAt, canUseAll, readsNames, useApps, useHostAccess, useMachines, useMe } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
@@ -589,7 +589,7 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
  *  node, read as the hand reads it). */
 function usePoolFor(node: string | undefined, own: boolean, generics: readonly Role[]) {
   const me = useMe().data;
-  return useQuery({ ...namePoolQ(node), enabled: (own || canUseAll(me)) && generics.some((g) => g.agentName) }).data;
+  return useQuery({ ...namePoolQ(node), enabled: (node ? own || canUseAll(me) : readsNames(me)) && generics.some((g) => g.agentName) }).data;
 }
 
 /** Where a shared login's models are asked: of its Iridium (choicesQ), through channel when the
