@@ -28,7 +28,7 @@ func launcher(state string) platform.Launcher {
 	if _, err := os.Stat(systemdRuns); err == nil {
 		if sock := userManager(); sock != "" {
 			if _, err := os.Stat(sock); err == nil {
-				return platform.Systemd{}
+				return platform.Systemd{Slice: platform.WorkSlice(state)}
 			}
 		}
 	}

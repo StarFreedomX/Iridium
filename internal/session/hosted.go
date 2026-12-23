@@ -587,6 +587,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		Exe:         m.o.Exe,
 		Dir:         h.dir,
 		Spec:        spec,
+		Work:        platform.WorkAgent,
 		StopTimeout: 2*m.o.Config.StopGrace.D() + 10*time.Second,
 		Wait:        holderWait,
 		WaitInput:   true,

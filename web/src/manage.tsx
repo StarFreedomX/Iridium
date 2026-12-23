@@ -72,6 +72,7 @@ import { isDecor, rolePeers, rolesAheadAt, useRoles } from "./roles";
 import { Choose } from "./choose";
 import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
+import { ReserveBlock } from "./reserve";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useComputers, useSettingsSight } from "./settingssight";
@@ -1444,6 +1445,7 @@ function IrPage({ host }: { host?: App }) {
           <BetaSwitch />
         </Block>
       )}
+      {!!me?.bash && s?.reserve && <ReserveBlock r={s.reserve} />}
       {host && (
         <Block title={t("computers.thisHost")}>
           <ComputerRow a={host} />

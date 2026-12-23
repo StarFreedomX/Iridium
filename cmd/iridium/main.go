@@ -304,6 +304,11 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	}
 	defer m.Close()
 	parts.end("sessions")
+	go func() {
+		if err := m.LimitWork(context.Background()); err != nil {
+			log.Printf("session: limiting all work together: %v", err)
+		}
+	}()
 	srv = server.New(cfg, m, h, nil)
 	close(wired)
 	parts.end("server")

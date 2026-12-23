@@ -189,6 +189,7 @@ func (x host) RunOnce(ctx context.Context, r harness.Run) ([]byte, []byte, error
 		Argv:        []string{m.o.Exe, "hold", dir},
 		StopPost:    []string{m.o.Exe, "hold", "--stop-post", dir},
 		StopTimeout: 10 * time.Second,
+		Work:        platform.WorkAgent,
 	}
 	if err := launcher.Start(ctx, u); err != nil {
 		return nil, nil, err

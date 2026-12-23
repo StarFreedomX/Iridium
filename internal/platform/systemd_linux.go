@@ -5,10 +5,17 @@ package platform
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -16,10 +23,29 @@ import (
 // systemd and not of the daemon. KillMode=mixed: a stop sends SIGTERM to the holder alone, which
 // closes the agent's stdin, and SIGKILL to whatever is left once StopTimeout passes.
 // OOMPolicy=continue: the kernel killing one process (say a test run by the agent) leaves the
-// unit running. No memory limit (Rhodium §4.2: a hard one kills big sessions as they resume).
-type Systemd struct{}
+// unit running. No memory limit of a unit's own (Rhodium §4.2: a hard one kills big sessions as
+// they resume): all work shares one slice's (Limit).
+type Systemd struct {
+	// Slice is the slice work runs in (WorkSlice); "": work runs as any unit does, not limited.
+	Slice string
+}
 
-func (Systemd) Start(ctx context.Context, u Unit) error {
+// WorkSlice names the slice of the Iridium whose state directory is state: two Iridiums of one
+// account (a test instance) have two.
+func WorkSlice(state string) string {
+	h := sha256.Sum256([]byte(filepath.Clean(state)))
+	return "iridium-work-" + hex.EncodeToString(h[:4]) + ".slice"
+}
+
+// oomScore is how much sooner than others the kernel's OOM killer takes a kind of work's
+// processes, in thousandths of the memory there is. A user unit's own is 200.
+var oomScore = map[Work]int{WorkAgent: 600, WorkService: 400}
+
+func (s Systemd) Start(ctx context.Context, u Unit) error {
+	return run(ctx, "systemd-run", s.startArgs(u)...)
+}
+
+func (s Systemd) startArgs(u Unit) []string {
 	timeout := u.StopTimeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -29,11 +55,55 @@ func (Systemd) Start(ctx context.Context, u Unit) error {
 		"-p", "KillMode=mixed", "-p", "OOMPolicy=continue",
 		"-p", fmt.Sprintf("TimeoutStopSec=%dms", timeout.Milliseconds()),
 	}
+	if s.Slice != "" && u.Work != WorkNone {
+		args = append(args, "--slice="+s.Slice, "-p", fmt.Sprintf("OOMScoreAdjust=%d", oomScore[u.Work]))
+	}
 	if len(u.StopPost) > 0 {
 		args = append(args, "-p", "ExecStopPost="+quote(u.StopPost))
 	}
-	args = append(append(args, "--"), u.Argv...)
-	return run(ctx, "systemd-run", args...)
+	return append(append(args, "--"), u.Argv...)
+}
+
+// Limit sets the slice's MemoryMax and CPUQuota, till this account's systemd ends (--runtime).
+func (s Systemd) Limit(ctx context.Context, l Limits) error {
+	if s.Slice == "" {
+		return nil
+	}
+	return run(ctx, "systemctl", s.limitArgs(l)...)
+}
+
+func (s Systemd) limitArgs(l Limits) []string {
+	memory, cpu := "MemoryMax=infinity", "CPUQuota="
+	if l.Memory > 0 {
+		memory = fmt.Sprintf("MemoryMax=%d", l.Memory)
+	}
+	if l.CPU > 0 {
+		cpu = fmt.Sprintf("CPUQuota=%d%%", l.CPU*100)
+	}
+	return []string{"--user", "set-property", "--runtime", s.Slice, memory, cpu}
+}
+
+// Machine: memory and CPU count where the machine's systemd hands their controller to this
+// account's (cgroup v2; an older systemd hands memory alone).
+func (s Systemd) Machine() Limits {
+	var m Limits
+	if s.Slice == "" {
+		return m
+	}
+	uid := os.Getuid()
+	b, err := os.ReadFile(fmt.Sprintf("/sys/fs/cgroup/user.slice/user-%d.slice/user@%d.service/cgroup.controllers", uid, uid))
+	if err != nil {
+		return m
+	}
+	has := strings.Fields(string(b))
+	var info syscall.Sysinfo_t
+	if slices.Contains(has, "memory") && syscall.Sysinfo(&info) == nil {
+		m.Memory = int64(info.Totalram) * int64(info.Unit)
+	}
+	if slices.Contains(has, "cpu") {
+		m.CPU = runtime.NumCPU()
+	}
+	return m
 }
 
 func (Systemd) Stop(ctx context.Context, name string) error {

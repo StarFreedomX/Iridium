@@ -157,6 +157,7 @@ type Manager struct {
 	probeNow func() time.Time
 
 	tune          atomic.Pointer[Tunables] // tune.go
+	limiting      sync.Mutex               // one LimitWork at a time
 	annotate      atomic.Pointer[Annotate] // carry.go
 	uploads       atomic.Pointer[func(string, int64) string]
 	chanOf        atomic.Pointer[func(string) ([]api.ChannelAgent, []string)]

@@ -4636,6 +4636,35 @@ export interface Settings {
    * LinkDirect: optional LAN/loopback direct-connection settings and current network snapshot.
    */
   linkDirect: LinkDirectSettings;
+  /**
+   * Reserve: what of this machine all agents and services together leave free; none where they
+   * cannot be limited (no systemd user manager, macOS, Windows).
+   */
+  reserve?: ReserveSettings;
+}
+/**
+ * ReserveSettings is the reserve in force, what it is of itself, and what may be set.
+ */
+export interface ReserveSettings {
+  memory: ReserveAmount; // MB; total 0: cannot be limited here
+  cpu: ReserveAmount; // cores; total 0: cannot be limited here
+}
+export interface ReserveAmount {
+  now: number /* int */; // in force
+  auto: number /* int */; // of the machine's size, where none is set
+  max: number /* int */; // the most that may be set
+  total: number /* int */; // the machine's
+  /**
+   * Set: one is set, now is not auto's by itself.
+   */
+  set: boolean;
+}
+/**
+ * ReservePatch sets one (0: nothing kept), or with -1 has it of the machine's size again.
+ */
+export interface ReservePatch {
+  memoryMB?: number /* int */;
+  cpuCores?: number /* int */;
 }
 /**
  * DirectNet identifies a network by default gateway MAC (lowercase aa:bb:cc:dd:ee:ff)
@@ -4686,6 +4715,7 @@ export interface SettingsPatch {
   beta?: boolean;
   linkOrder?: string[];
   linkDirect?: LinkDirectPatch;
+  reserve?: ReservePatch;
 }
 
 //////////

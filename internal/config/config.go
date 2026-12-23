@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/reserve"
 )
 
 type Config struct {
@@ -28,6 +30,8 @@ type Config struct {
 	Hosts []string `json:"hosts,omitempty"`
 	// IdleReap stops a hosted agent idle this long (its session stays); 0 never does.
 	IdleReap Duration `json:"idleReap"`
+	// Reserve is what of the machine all agents and services together leave free.
+	Reserve reserve.Config `json:"reserve,omitzero"`
 	// StopGrace is how long a stop waits after closing the agent's stdin, before signals.
 	StopGrace Duration `json:"stopGrace"`
 	// Modes are the approval mode a new session of each agent starts in; none: the agent's own.
