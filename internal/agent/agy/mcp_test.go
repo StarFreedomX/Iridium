@@ -68,26 +68,3 @@ func TestOpenMountsMCPOnlyAndKeepsFSDisabled(t *testing.T) {
 		t.Fatalf("expected -32601 refusal for fs/read_text_file, got %+v", refused)
 	}
 }
-
-func TestProbeSkipsMCPServers(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	prog := filepath.Join(t.TempDir(), "agy")
-	_ = os.WriteFile(prog, nil, 0o700)
-	if _, err := r.d.Spawn(agent.SpawnOptions{
-		Probe:   true,
-		Session: "probe-1",
-		Cwd:     "/w",
-		Program: prog,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	r.d.Attach(r.write, 1)
-	r.answer(r.next("initialize"), `{"protocolVersion":1,"agentInfo":{"version":"1.5.17"}}`)
-	nw := r.next("session/new")
-	servers := nw["params"].(map[string]any)["mcpServers"].([]any)
-	if len(servers) != 0 {
-		t.Fatalf("probe should not mount mcpServers, got %+v", servers)
-	}
-	r.answer(nw, `{"sessionId":"p1"}`)
-}

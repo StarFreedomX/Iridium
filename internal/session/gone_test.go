@@ -67,9 +67,7 @@ func TestFolderGone(t *testing.T) {
 		t.Fatalf("not kept gone: %v", kept)
 	}
 	// What a daemon starting again reads first.
-	r.m.gone.mu.Lock()
-	r.m.gone.loaded, r.m.gone.folders = false, nil
-	r.m.gone.mu.Unlock()
+	r.again()
 	if s := row(); !s.Gone {
 		t.Fatalf("read again from the store: %+v", s)
 	}

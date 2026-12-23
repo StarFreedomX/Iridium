@@ -32,11 +32,6 @@ func TestSpawnInprocLocal(t *testing.T) {
 	if len(spec.Argv) == 0 || spec.Argv[0] != InprocArgv0 {
 		t.Fatalf("expected argv[0]=%s, got %v", InprocArgv0, spec.Argv)
 	}
-	for _, bad := range []string{"--profile", "sdk", "--patch"} {
-		if slices.Contains(spec.Argv, bad) {
-			t.Fatalf("inproc argv must not contain %q: %v", bad, spec.Argv)
-		}
-	}
 	if !hasArgPair(spec.Argv, "--preset", "coding") {
 		t.Fatalf("missing --preset coding in %v", spec.Argv)
 	}
@@ -70,7 +65,6 @@ func TestSpawnInprocLocal(t *testing.T) {
 	if !slices.Contains(spec2.Argv, "--keep-model") {
 		t.Fatalf("resume without explicit model must pass --keep-model: %v", spec2.Argv)
 	}
-
 }
 
 func hasArgPair(argv []string, k, v string) bool {

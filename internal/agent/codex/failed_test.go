@@ -1,7 +1,6 @@
 package codex
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -9,12 +8,12 @@ import (
 
 // A Codex turn completed failed is told so, before its end.
 func TestTurnFailed(t *testing.T) {
-	d := New(Options{Logf: t.Logf})
-	d.mu.Lock()
-	d.move(agent.Running, "")
-	d.completed(json.RawMessage(`{"id":"t1","status":"failed","error":{"message":"unexpected status 401 Unauthorized","codexErrorInfo":"unauthorized"}}`))
-	evs := d.Take()
-	d.mu.Unlock()
+	var evs []agent.Event
+	d := New(Options{Logf: t.Logf, Emit: func(e agent.Event) { evs = append(evs, e) }})
+	d.Attach(func([]byte) error { return nil }, 1)
+	openThread(d, "T")
+	d.Feed([]byte(`{"method":"turn/started","params":{"threadId":"T","turn":{"id":"t1"}}}`), false)
+	d.Feed([]byte(`{"method":"turn/completed","params":{"threadId":"T","turn":{"id":"t1","status":"failed","error":{"message":"unexpected status 401 Unauthorized","codexErrorInfo":"unauthorized"}}}}`), false)
 	f, e := -1, -1
 	for i, ev := range evs {
 		switch v := ev.(type) {

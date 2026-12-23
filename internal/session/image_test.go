@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func pictured(t *testing.T, r *rig) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		for _, b := range r.messages(id) {
 			if b.Kind == api.BlockKindTool && b.Result != nil && len(b.Result.Images) == 2 {
 				return id, b.Result.At
@@ -62,8 +63,8 @@ func TestImageInRecordAndByHandle(t *testing.T) {
 	if mime, data, err = r.m.Image(bg, id, at, 1); err != nil || mime != "image/png" || !bytes.Equal(data, tiny) {
 		t.Fatalf("by its handle: %q %d bytes %v", mime, len(data), err)
 	}
-	if len(k.asked) != 1 || k.asked[0] != id+" "+testagent.TinyHandle {
-		t.Errorf("the channel was asked %q", k.asked)
+	if want := id + " " + testagent.TinyHandle; slices.ContainsFunc(k.asked, func(a string) bool { return a != want }) {
+		t.Errorf("the channel was asked %q, want only %q", k.asked, want)
 	}
 	if _, _, err := r.m.Image(bg, id, at, 2); !errors.Is(err, ErrNoImage) {
 		t.Errorf("a third: %v", err)

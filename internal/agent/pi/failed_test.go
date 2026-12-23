@@ -10,14 +10,12 @@ import (
 // retried after it that answers is not.
 func TestTurnFailed(t *testing.T) {
 	run := func(lines ...string) []agent.Event {
-		d := New(Options{Logf: t.Logf})
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		d.move(agent.Running, "")
-		for _, l := range lines {
-			d.feed([]byte(l), false)
+		var evs []agent.Event
+		d := New(Options{Logf: t.Logf, Emit: func(e agent.Event) { evs = append(evs, e) }})
+		for _, l := range append([]string{`{"type":"agent_start"}`}, lines...) {
+			d.Feed([]byte(l), false)
 		}
-		return d.Take()
+		return evs
 	}
 	failed := `{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429: rate limit"}}`
 	answered := `{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}],"stopReason":"stop"}}`

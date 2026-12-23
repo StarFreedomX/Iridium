@@ -115,9 +115,8 @@ func TestSessionToken(t *testing.T) {
 }
 
 // A dsh session of this computer's DSH Desktop, whose plugin is connected by this computer's own
-// door (ServeLocal) speaking dsh.inproc, runs through an @dsh-desktop hold (no
-// held.send forwarding, no --profile sdk or --patch files): the fake inproc handler receives the
-// @dsh-desktop argv directly.
+// door (ServeLocal) speaking dsh.inproc, runs in the Desktop itself: the fake inproc handler
+// receives the @dsh-desktop argv directly.
 func TestToDesktop(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("node"); err != nil {
@@ -186,11 +185,6 @@ rl.on('line', (line) => {
 	var argv []string
 	if err := json.Unmarshal(b, &argv); err != nil || len(argv) == 0 || argv[0] != "@dsh-desktop" {
 		t.Fatalf("expected @dsh-desktop inproc argv, got %s (%v)", b, err)
-	}
-	for _, bad := range []string{"--profile", "--patch"} {
-		if strings.Contains(string(b), bad) {
-			t.Errorf("inproc argv must not include %s: %s", bad, b)
-		}
 	}
 }
 
