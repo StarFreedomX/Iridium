@@ -230,7 +230,7 @@ func TestSendIfRunningSuppressesUserRecorded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		r.waitState(id, "the next message in the record", func(s *api.SessionState) bool { return said(s, "real follow-up") })
+		waitFor(t, "the next message told", func() bool { return slices.Contains(recorded(), next) })
 		if got := recorded(); !slices.Equal(got, []string{next}) {
 			t.Fatalf("told as a user's: %q, want only %s", got, next)
 		}
