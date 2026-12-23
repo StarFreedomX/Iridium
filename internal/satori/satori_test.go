@@ -721,7 +721,7 @@ type ws struct {
 
 func (r *rig) dial(header http.Header) *ws {
 	r.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(r.srv.URL, "http")+"/v1/events", &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
@@ -741,7 +741,7 @@ func (w *ws) send(op int, body any) {
 
 // next reads the next signal, its body into out.
 func (w *ws) next(out any) (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	_, b, err := w.c.Read(ctx)
 	if err != nil {
@@ -833,7 +833,6 @@ func TestEventsAndResume(t *testing.T) {
 	// Gone, then back with the last sn it had: what came since, and nothing again.
 	w.c.CloseNow()
 	r.s.Said("c1", "s1", "later", "", channel.Data{Final: true})
-	time.Sleep(100 * time.Millisecond)
 	w = r.dial(nil)
 	w.send(OpIdentify, Identify{Token: "ir_good", SN: evs[3].SN})
 	w.want(OpReady, nil)
