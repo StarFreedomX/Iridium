@@ -29,6 +29,7 @@ import { agentName, ago, Avatar, cn, Lamp, lampOf, sessionStatusText, tilde, tit
 import { badge, useAt, useQuiet, useUnread } from "../../unread";
 import { isAgent, who } from "../../who";
 import { Face, FaceStack, type StackMember } from "./face";
+import { agentOfRecord } from "../../who";
 import { mayAct, profileQ, useMembers } from "./gate";
 import { channelLamp, memberLamps } from "./lib";
 import { InlineName, ProfileCard, type CardKey } from "./profilecard";
@@ -306,6 +307,7 @@ export function ChannelCard({
         />
       )}
       <ProfileCard
+        who={isChannel ? undefined : agentOfRecord(id)}
         channel
         color={row?.color}
         face={

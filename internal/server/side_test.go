@@ -1181,3 +1181,20 @@ func TestNeedOnBoundPair(t *testing.T) {
 		t.Fatal("the list itself changed")
 	}
 }
+
+// A request's asker is told by name: a login of another Iridium known by none is not told by its ID.
+func TestSideRequestAsker(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	id := "mtpequv7ss2tfzzv/rfyqxjtgnatuqqrh"
+	for want, n := range map[string]api.Need{
+		"Mio":  {Kind: api.NeedLinkConfirm, Asker: id, Pair: &api.PairRequest{Login: &api.PairLogin{ID: id, Name: "Mio"}}},
+		"Kana": {Kind: api.NeedLinkBind, Asker: id, Bind: &api.BindNeed{Name: "Kana"}},
+		"":     {Kind: api.NeedLinkOffer, Asker: id, LinkOffer: &api.LinkOfferAsk{Who: id}},
+		"主机":   {Kind: api.NeedInvite, Asker: "主机"},
+	} {
+		if got := l.s.askerShown(n); got != want {
+			t.Errorf("%s: %q, want %q", n.Kind, got, want)
+		}
+	}
+}

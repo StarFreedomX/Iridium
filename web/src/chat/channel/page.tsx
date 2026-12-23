@@ -857,7 +857,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
           />
         )}
         <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-sink phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
-          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--paper)_14px)]" />
+          <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--ground,var(--paper))_14px)]" />
           {/* data-pick-host: its rows give way to 选择文字's bar while words are picked (chat/picktext.tsx). */}
           <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
             <ShellRuns s={s} />

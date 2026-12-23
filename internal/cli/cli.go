@@ -42,6 +42,7 @@ var commands = map[string]func(e *env, args []string) int{
 	"say":   cmdSay,   // said.go: words said in a channel, joined first
 	"read":  cmdRead,  // said.go: what was said in a channel
 	"find":  cmdFind,  // said.go: messages by their words
+	"pack":  cmdPack,  // pack.go: check and import an appearance pack
 	"utils": cmdUtils, // utils.go: maintenance tools (name pool, etc.)
 	"sh":    cmdSh,    // shcp.go: a command line at a computer (ir api's shell, short)
 	"cmd":   cmdCmd,   // shcp.go: a command line at a Windows computer, by cmd.exe
@@ -140,7 +141,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 var knownCommands = []string{
 	"app", "start", "stop", "status", "server", "serve",
 	"public", "invite", "link", "login", "logout", "master", "computer", "pair", "cli",
-	"api", "say", "read", "find", "sh", "cmd", "ps", "cp", "run", "icu", "cu", "see", "github", "utils",
+	"api", "say", "read", "find", "sh", "cmd", "ps", "cp", "run", "icu", "cu", "see", "github", "pack", "utils",
 	"help",
 }
 

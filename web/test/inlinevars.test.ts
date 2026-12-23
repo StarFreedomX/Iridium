@@ -8,7 +8,7 @@ import { expect, test } from "vitest";
 const PASSED_ON = {
   root: ["--tint", "--tint-on", "--phone-panel-h"],
   // One card, menu, window or message on its way at a time.
-  one: ["--transform-origin", "--rows", "--download-progress", "--h", "--wheel-color", "--pop-from", "--eh", "--frac", "--flash", "--unfold-from", "--wave-h", "--flown"],
+  one: ["--transform-origin", "--rows", "--download-progress", "--wheel-color", "--pop-from", "--eh", "--frac", "--flash", "--unfold-from", "--wave-h", "--flown"],
   // A name's stroke, a letter in a disc: words alone in them.
   bare: ["--mark", "--peer"],
 };

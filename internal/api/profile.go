@@ -69,6 +69,9 @@ type ProfilePatch struct {
 	Persona *string `json:"persona,omitempty"`
 	Avatar  *string `json:"avatar,omitempty"`
 	Color   *Color  `json:"color,omitempty"`
+	// Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
+	// or an agent's alone.
+	Packs *[]string `json:"packs,omitempty"`
 }
 
 // ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.

@@ -17,7 +17,7 @@ import {
   HardDrive,
   Inbox,
   KeyRound,
-  Leaf,
+  Shirt,
   Link2,
   Monitor,
   MonitorSmartphone,
@@ -32,7 +32,7 @@ import {
   VenetianMask,
   Paperclip,
 } from "lucide-react";
-import { createContext, Fragment, use, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, Fragment, use, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppDownloadPage } from "./appsettings";
 import { accessQ, ComputerMembers, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ, TIER_KEY } from "./machineroster";
@@ -79,7 +79,7 @@ import { useComputers, useSettingsSight } from "./settingssight";
 import { useConfirms } from "./store";
 import { errText, failed, nameError, toast } from "./toast";
 import { writeText } from "./clipboard";
-import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useLongPress, useMedia, usePhone, useSure } from "./ui";
+import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, usePhone, useSure } from "./ui";
 import { useQuery } from "./api/query";
 import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, tierLabel, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
@@ -92,6 +92,8 @@ import { DeviceKey } from "./profile";
 import { LangSwitch, ThemeSwitch, type ThemePref } from "./me";
 import { FaceShapeRows, SizeRows } from "./looks";
 import { FlavorSettings } from "./flavor-settings";
+import { packsAhead } from "./packshelf";
+import { MyScene, useGround } from "./packs";
 import { setMenuKey, useMenuKey } from "./menukey";
 import { setQuickQuote, useQuickQuote } from "./quickquote";
 import { setCUScreenAuto, useCUScreenAuto } from "./chat/channel/custream";
@@ -103,7 +105,8 @@ import { ComputerCtx, useFar, useServer } from "./at";
 import { isServerReady, serverAhead, ServerScope } from "./server";
 import { computerOf, serverOff, ServerPick, useGone, useServers } from "./serverswitch";
 import { useMoves } from "./motion";
-import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
+import { listDrop, type Edge } from "./reorder";
+import { DropLine, useRowDrag } from "./rowdrag";
 import { loginID, personPattern, useBinds } from "./who";
 import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "./setnav";
 import { cell, settingsSlot } from "./sideshut";
@@ -132,7 +135,7 @@ const parts = (): Record<string, [LucideIcon, string]> => ({
   secrets: [KeyRound, t("manage.secrets")],
   storage: [Database, t("settings.serverStorage")],
   looks: [Palette, t("settings.looks")],
-  fun: [Leaf, t("me.fun")],
+  fun: [Shirt, t("packs.title")],
   app: [MonitorSmartphone, t("app.settings")],
   cache: [HardDrive, t("settings.localCache")],
   guide: [BookOpen, t("guide.title")],
@@ -215,6 +218,8 @@ export function SettingsView({
   const me = useMe().data;
   const appState = useApp();
   const sight = useSettingsSight();
+  const sideGround = useGround("side");
+  const paneGround = useGround("settings");
   const { computers, remoteComputers, logins, secrets, roles } = sight;
   const servers = useServers();
   // One's own computer with no Link: its members and its own page, all of it told by this Iridium.
@@ -580,7 +585,7 @@ export function SettingsView({
       )}
       <NavGroup title={t("settings.group.device")}>
         {row("looks")}
-        {row("fun")}
+        {row("fun", undefined, () => packsAhead(qc))}
         {!appState && row("app")}
         {row("cache", <CacheTotal />, cacheAhead)}
       </NavGroup>
@@ -733,7 +738,8 @@ export function SettingsView({
         fullPage ? (
           <div data-tint-surface="" data-settings-desktop="" className="flex min-h-0 flex-1 bg-paper">
             <InSide>
-              <div data-settings-list="" data-tint-surface="" className="settings-backdrop absolute inset-0 z-10 flex flex-col bg-rail select-none [--row-bg:var(--rail)]">
+              <div data-settings-list="" data-tint-surface="" style={sideGround.style} className={cn("settings-backdrop absolute inset-0 isolate z-10 flex flex-col bg-rail select-none [--row-bg:var(--rail)]", sideGround.className)}>
+              <MyScene at="side" />
               <div className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1.5">{list}</div>
               {/* Never remove this bottom-left avatar/return bar (kumo #1420; restored twice after 3da031ee and 1642130c).
                   It matches the main sidebar's bottom-left account button so clicking enters Settings and clicking again
@@ -772,7 +778,8 @@ export function SettingsView({
               )}
               </div>
             </InSide>
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-paper">
+            <div style={paneGround.style} className={cn("relative isolate flex min-h-0 min-w-0 flex-1 flex-col bg-paper", paneGround.className)}>
+              <MyScene at="settings" />
               {pane}
               <SettingsBar lead={lead} mark={partMark} root={t("nav.me")} part={partName} back={canBack ? goBack : undefined} backLabel={t("nav.back")} titleRef={bar.set}>
                 {end}
@@ -886,30 +893,6 @@ function FarSettings(props: Parameters<typeof SettingsView>[0]) {
 }
 
 const LINK_DRAG_LANE = "settings-links";
-
-/** Insertion indicator gliding across the Settings › Link list during drag-to-reorder. */
-function LinkDropLine({ list }: { list: RefObject<HTMLDivElement | null> }) {
-  const over = useOver();
-  const [at, setAt] = useState({ x: 0, y: 0, w: 0, glide: false, on: false });
-  const was = useRef<Over | null>(null);
-  useLayoutEffect(() => {
-    const root = list.current;
-    const el = over && root?.querySelector<HTMLElement>(`[data-place="${CSS.escape(over.line)}"]`);
-    if (el && root) {
-      const pad = parseFloat(getComputedStyle(el).paddingLeft) || 0;
-      const line = { x: el.offsetLeft + pad, y: el.offsetTop + (over.edge === "bottom" ? el.offsetHeight : 0) - 1, w: el.offsetWidth - pad, on: true };
-      setAt((a) => ({ ...line, glide: was.current !== null && a.on }));
-    } else if (over) setAt((a) => (a.on ? { ...a, on: false } : a));
-    was.current = over;
-  }, [over, list]);
-  return (
-    <div
-      aria-hidden
-      className={cn("pointer-events-none absolute top-0 left-0 z-10 h-0.5 rounded-full bg-ink-2 duration-(--dur-2) ease-(--ease-out) motion-reduce:transition-none", at.glide ? "transition-[transform,width,opacity]" : "transition-opacity")}
-      style={{ transform: `translate(${at.x}px, ${at.y}px)`, width: at.w, opacity: over && at.on ? 1 : 0 }}
-    />
-  );
-}
 
 /** Custom crisp diagonal SVG glyph for one-way Link corner badges (outbound ↗, inbound ↙, paused –). */
 function OneWayBadgeSvg({ dir }: { dir: Exclude<LinkDir, "both"> }) {
@@ -2849,7 +2832,7 @@ function LinksPage({
           </Block>
         ) : (
           <div ref={listRef} className="relative flex flex-col gap-1 py-1" {...(canReorder ? listDrop() : undefined)}>
-            {canReorder && <LinkDropLine list={listRef} />}
+            {canReorder && <DropLine list={listRef} />}
             {linkRows.map((m) => (
               <LinkFoldCard key={m.key} entry={m} movable={canReorder} onReorder={reorderLink} autoOpen={focusKey === m.key || !!m.link?.pairing} />
             ))}
@@ -2977,32 +2960,16 @@ function LinkFoldCard({
     }
   };
 
-  const dragging = useDragged("link", entry.peerId);
-  const lp = useLongPress(() => {}, {
-    onHeldMove: movable ? (el, from, pid) => touchDrag({ kind: "link", id: entry.peerId, lane: LINK_DRAG_LANE }, el, from, pid) : undefined,
-  });
+  const { dragging, extra: drag } = useRowDrag("link", entry.peerId, LINK_DRAG_LANE, movable, onReorder);
   const pref = entry.prefetch ? ahead(entry.prefetch) : undefined;
-  const target = movable ? dropTarget("link", entry.peerId, LINK_DRAG_LANE, (d, edge) => onReorder(d.id, entry.peerId, edge)) : undefined;
   const dragExtra: Record<string, unknown> = {
     "data-flip": `settings:${entry.key}`,
     ...(pref ?? {}),
-    ...(movable ? lp : {}),
-    ...(target ?? {}),
+    ...drag,
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
       pref?.onPointerDown?.();
-      if (movable) lp.onPointerDown(e);
+      drag.onPointerDown?.(e);
     },
-    ...(movable
-      ? {
-          draggable: true,
-          onDragStart: (e: React.DragEvent<HTMLElement>) => {
-            e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("text/plain", entry.peerId);
-            startDrag({ kind: "link", id: entry.peerId, lane: LINK_DRAG_LANE }, e.currentTarget);
-          },
-          onDragEnd: endDrag,
-        }
-      : {}),
   };
 
   const ended = !!l?.pairing && l.pairing !== "pending" && l.pairing !== "asking";

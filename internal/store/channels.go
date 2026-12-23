@@ -630,6 +630,7 @@ func (s *Store) MoveAgent(old, next string) error {
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
 		{`UPDATE OR REPLACE meta SET key = ? WHERE key = ?`, []any{"spawned:" + next, "spawned:" + old}},
 		{`UPDATE OR REPLACE profiles SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
+		{`UPDATE OR REPLACE packs_worn SET who = ? WHERE who = ?`, []any{ident.AgentOf(s.Node(), next), ident.AgentOf(s.Node(), old)}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"b:c:" + next, "b:c:" + old}},
 		{`UPDATE OR REPLACE profile_told SET session = ? WHERE session = ?`, []any{next, old}},
 		{`INSERT OR REPLACE INTO session_before (session, before, at) VALUES (?, ?, ?)`, []any{next, old, now()}},

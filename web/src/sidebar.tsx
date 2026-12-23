@@ -54,6 +54,7 @@ import { channelFaces, Face, FaceStack, type StackMember } from "./chat/channel/
 import { LINK_COLOR, MachineFace, OwnerBadge, remoteOf, shownPath, useAway, useMachine, type Machine } from "./machines";
 import { FolderMark, GroupEdit, GroupKey } from "./groupcard";
 import { ChannelFaceKey } from "./channelrowcard";
+import { MyScene, useGround } from "./packs";
 import { NewChannelPop, usePickableGroups } from "./newchannel";
 import { getCarried, rowIn, setCarried, useCarried, useCarriedPick, useLink, useList, useListed, type LiveLamps } from "./store";
 import { channelLamp, isMulti, memberLamps } from "./chat/channel/lib";
@@ -1008,6 +1009,7 @@ export function Sidebar(p: Props) {
 
 
   // On a phone no head of its own: its keys stand by the sheet's tabs (app.tsx, pager.tsx).
+  const ground = useGround("side", !p.phone);
   const head = !p.phone && (
     <div data-app-drag className="flex h-12 shrink-0 items-center gap-0.5 px-2">
       {/* In the app, what of the window stands over its left end (appkey.tsx AppLead). */}
@@ -1209,7 +1211,8 @@ export function Sidebar(p: Props) {
     </>
   );
   const aside = (
-    <aside className={cn("relative flex h-full flex-col select-none [-webkit-touch-callout:none]", p.phone ? "w-full" : "shrink-0 bg-rail [--row-bg:var(--rail)]")} style={p.phone ? undefined : { width }}>
+    <aside className={cn("relative isolate flex h-full flex-col select-none [-webkit-touch-callout:none]", p.phone ? "w-full" : "shrink-0 bg-rail [--row-bg:var(--rail)]", ground.className)} style={p.phone ? undefined : { ...ground.style, width }}>
+      <MyScene at="side" />
       {!p.phone && <Divider width={width} setWidth={setWidth} />}
       {head}
       {p.phone ? below : <UnderHead searching={p.searching}>{below}</UnderHead>}

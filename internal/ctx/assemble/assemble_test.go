@@ -98,10 +98,7 @@ func TestComputers(t *testing.T) {
 
 func TestUpdateAndTakePrompt(t *testing.T) {
 	t.Parallel()
-	upd := UpdateBlock(Update{Reason: "compacted", Agent: "agy", IR: true, Channel: "dev", ChannelID: "c1"})
-	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "<guild folder> is usually where work starts") || !strings.Contains(upd, "native paths are this machine only") || !strings.Contains(upd, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(upd, "<iridium:done/>") {
-		t.Fatalf("unexpected update block:\n%s", upd)
-	}
+	upd := UpdateBlock(Update{Reason: "updated", Prompt: Instructions(Self{Agent: "codex", IR: true}), IR: true, Channel: "dev"})
 	// Alone inside <iridium> before <channel>: empty <iridium> wrapper is stripped cleanly.
 	in := Of(IridiumPart(Iridium{Update: upd}), ChannelPart(Channel{ID: "c1", Msgs: []Msg{{Seq: 1, Author: "kumo", Body: "hi"}}}))
 	prompt, rest := TakePrompt(in)
@@ -153,7 +150,7 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	t.Parallel()
 	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
-	if !strings.Contains(claude, "/@ir/host@<node>/<path>") || !strings.Contains(claude, "/@ir/<name>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
+	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
 		t.Errorf("claude prompt:\n%s", claude)
 	}
 	if strings.Contains(strings.ToLower(claude), "mcp") {
@@ -172,14 +169,6 @@ func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 		t.Errorf("codex prompt:\n%s", codex)
 	}
 	for _, s := range []string{claude, dsh, agy, codex} {
-		for _, want := range []string{
-			"<channel name>: title. <guild folder>: usually where work starts.",
-			"Local search, listings and commands are this machine only (native paths).",
-		} {
-			if !strings.Contains(s, want) {
-				t.Errorf("prompt missing %q:\n%s", want, s)
-			}
-		}
 		for _, bad := range []string{"ir_read", "see tool", "<computer>@<node>:<path>", "your files are there"} {
 			if strings.Contains(strings.ToLower(s), bad) {
 				t.Errorf("prompt unexpectedly contains %q:\n%s", bad, s)

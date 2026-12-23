@@ -37,6 +37,7 @@ Tools & Automation:
   ir cu           Capture and control the local screen
   ir see          Inspect or compress images
   ir github       GitHub credential helper and gh wrapper
+  ir pack         Check and import an appearance pack
   ir utils        Maintenance utilities
 
 Run 'ir <command> --help' for details on a command.
@@ -51,6 +52,7 @@ const agentHelp = `ir: the host's Iridium on the command line.
   ir cp <from>... <to>                                                          copy files or folders between computers (/@ir/...)
   ir icu [host@<node>] [--save path] <script|stdin> | ir see [options] <path…>  desktop control | inspect/save images
   ir run [--secret name,…] -- command …                                         run a command with masked secrets
+  ir pack [--check] <folder|zip>                                                check and import an appearance pack (ir api help packs)
 `
 
 // Agent is the compact agent-facing command summary.

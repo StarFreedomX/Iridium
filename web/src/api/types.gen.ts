@@ -3934,6 +3934,58 @@ export interface NamePoolRemoveResult {
 }
 
 //////////
+// source: packs.go
+
+/**
+ * Pack is an appearance pack of this Iridium (GET internal/packs): a folder of a pack.json and
+ * images named by the place each is drawn at. Slots: the places it changes (PackSlots). Files: its
+ * images by name ("frame", "scene-dark"), each as it is fetched (GET internal/packs/{id}/{file}),
+ * its version in it. Colors: a colour by place, whose hue alone is taken. Drift: which way "fall"
+ * goes. By: who imported it (a person's or an agent's ID), "" for one put in the folder by hand.
+ * Builtin: one of Iridium's own, which is not deleted.
+ */
+export interface Pack {
+  id: string;
+  name: string;
+  slots: string[];
+  files: { [key: string]: string};
+  colors?: { [key: string]: string};
+  drift?: string;
+  by?: string;
+  builtin?: boolean;
+}
+/**
+ * Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the
+ * topmost first), by its ID.
+ */
+export interface Packs {
+  packs: Pack[];
+  worn: { [key: string]: string[]};
+}
+/**
+ * PackList is GET internal/packs: the packs, and the folder they are in at this Iridium's machine.
+ * Here: the caller is at that machine, which can show the folder (POST internal/packs/folder).
+ */
+export interface PackList {
+  packs: Pack[];
+  dir?: string;
+  here?: boolean;
+}
+/**
+ * PackImport is what an import read: the pack, and the files not taken, each with why.
+ */
+export interface PackImport extends Pack {
+  ignored: PackIgnored[];
+}
+/**
+ * PackIgnored is a file of a pack that was not taken.
+ */
+export interface PackIgnored {
+  file: string;
+  reason: string;
+}
+
+//////////
 // source: procs.go
 
 /**
@@ -4188,6 +4240,11 @@ export interface ProfilePatch {
   persona?: string;
   avatar?: string;
   color?: Color;
+  /**
+   * Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
+   * or an agent's alone.
+   */
+  packs?: string[];
 }
 /**
  * ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.

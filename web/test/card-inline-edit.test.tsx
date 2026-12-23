@@ -130,8 +130,8 @@ test("ChannelCard does not render duplicate avatar images for non-channel sessio
   await draw(<ChannelCard id="s-direct" agent={"agy" as never} session={row as never} />);
   await act(async () => await Promise.resolve());
   const imgs = [...host.querySelectorAll("img")].map((el) => el.getAttribute("src") ?? "");
-  // One in FaceGlow, one in the foreground avatar, and one in the agent list chip (no nested fallback Face).
-  expect(imgs.filter((s) => s.includes("/v1/internal/channels/s-direct/avatar?v=v1"))).toHaveLength(3);
+  // One in the foreground avatar and one in the agent list chip (no nested fallback Face).
+  expect(imgs.filter((s) => s.includes("/v1/internal/channels/s-direct/avatar?v=v1"))).toHaveLength(2);
   const avatarSlot = host.querySelector(".size-14")!;
   const slotSrcs = [...avatarSlot.querySelectorAll("img")].map((el) => el.getAttribute("src") ?? "");
   expect(slotSrcs.filter((s) => s.includes("/v1/internal/channels/s-direct/avatar?v=v1"))).toHaveLength(1);

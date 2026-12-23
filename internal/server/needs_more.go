@@ -235,6 +235,9 @@ func (s *Server) streamFilter(c caller) func(key string, v []byte) []byte {
 		if key == facesKey {
 			return s.facesFor(c, v) // the faces of the channels it sees (faces.go)
 		}
+		if key == packsKey {
+			return s.packsFor(c, v) // those it may know of (packs.go)
+		}
 		if f == nil {
 			return v
 		}

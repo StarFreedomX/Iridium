@@ -341,7 +341,7 @@
 /* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {
-  background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
+  background: linear-gradient(var(--ground, var(--paper)) calc(100% - 1.25rem), transparent);
 }
 /* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
    capsule bar, animating only transform and opacity on the compositor. */
@@ -1579,6 +1579,52 @@ html[data-slicing="1"] * {
   cursor: default;
 }
 
+/* A card's banner (glow.tsx): from one hue to another (--glow-h, --glow-i), both pale; under a
+   colour tag (--glow-tag), that colour thinned with the paper. None passed on (test/inlinevars). */
+@property --glow-h {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --glow-i {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 28;
+}
+@property --glow-tag {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --glow-a {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --glow-b {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.face-glow {
+  --glow-a: oklch(0.85 0.085 var(--glow-h));
+  --glow-b: oklch(0.93 0.05 var(--glow-i));
+  background: linear-gradient(115deg, var(--glow-a), var(--glow-b));
+}
+[data-theme="dark"] .face-glow {
+  --glow-a: oklch(0.42 0.085 var(--glow-h));
+  --glow-b: oklch(0.3 0.05 var(--glow-i));
+}
+.face-glow[data-tagged] {
+  --glow-a: color-mix(in oklab, var(--glow-tag) 44%, var(--paper));
+  --glow-b: color-mix(in oklab, var(--glow-tag) 22%, var(--paper));
+}
+.face-glow[data-live] {
+  transition:
+    --glow-a var(--dur-3) var(--ease-out),
+    --glow-b var(--dur-3) var(--ease-out);
+}
+
 /* A list's chosen row: white paper lifted off the rail (see --picked). */
 /* Reusable universal gradient utilities (通用渐变, inside any [data-tint-surface] / waveTint). */
 @utility g-tint-grad {
@@ -1704,7 +1750,7 @@ html[data-slicing="1"] * {
     display: flex;
     align-items: center;
     padding-left: 0.875rem;
-    background: linear-gradient(to right, transparent, var(--paper) 12px);
+    background: linear-gradient(to right, transparent, var(--ground, var(--paper)) 12px);
   }
 }
 

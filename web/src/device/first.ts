@@ -23,7 +23,7 @@ const ARCHIVED_KEY = "first-archived";
 /** Where it was kept before 2026-12-18: moved into the database at the next start, and let go. */
 const LEGACY = "ir-first";
 const CHATS = "ir-first-chats";
-const FACES = ["faces", "avatars"];
+const FACES = ["faces", "avatars", "packs"];
 const ROWS = ["list", "guilds", "noderows"];
 
 let shelf = confShelf(KEY);

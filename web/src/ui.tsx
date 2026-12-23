@@ -818,6 +818,10 @@ const TYPE_MARKS: Record<string, [LucideIcon, Parameters<typeof t>[0]]> = {
 };
 export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined);
 
+/** What is drawn round a person's face (packs.tsx PackFrame), set by the page as it starts: the desktop
+ *  app's own windows, which use this file, have no packs and none of the page's data. */
+export const around: { Face?: ComponentType<{ who?: string; size: number }> } = {};
+
 /** An app's or login's avatar (host: Iridium's mark), or its initial (or fallback icon) on a disc
  *  (tinted, when given a colour); an app carries its type's mark on the corner (type), or another
  *  mark (badge: a device, Monitor, Smartphone). */
@@ -876,6 +880,7 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
           {Fallback ? <Fallback size={Math.round(size * 0.5)} strokeWidth={1.9} aria-hidden /> : [...(name ?? "?")][0]?.toUpperCase()}
         </span>
       )}
+      {around.Face && <around.Face who={pattern} size={size} />}
       {over}
       {mark && (
         <Badge

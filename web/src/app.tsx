@@ -34,6 +34,7 @@ import { onAppTheme, painted } from "./irapp";
 import { PageMenu } from "./pagemenu";
 import { applyTheme, initialTheme, keepTheme, keepThemeHere, MeKey, useTellLang, type ThemePref } from "./me";
 import { movesAhead, pageTurn, usePaced } from "./motion";
+import { MyScene, PackAccent, useGround } from "./packs";
 import { Pane } from "./pane";
 import { prefetch, settled } from "./prefetch";
 import { rolesBoardAhead } from "./roles";
@@ -634,10 +635,13 @@ export function App() {
   );
 
   const serversOut = useServersOut();
+  const ground = useGround("channel");
   const main = (
     // On a phone a tap on the chat/home puts the sheet away (the user, 2026-11-06);
     // not one on its top bar.
-    <main className={cn("relative min-w-0 flex-1 bg-paper", phone ? "min-h-0" : "h-full", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+    <main style={ground.style} className={cn("relative isolate min-w-0 flex-1 bg-paper", ground.className, phone ? "min-h-0" : "h-full", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+      <MyScene at="channel" />
+      <PackAccent />
       <Suspense fallback={<Waiting />}>
         <Pane under={under} phone={phone}>
           {(at) =>

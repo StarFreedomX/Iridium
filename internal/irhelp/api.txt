@@ -121,9 +121,24 @@ POST internal/sessions/{id}/confirm {reason} -> ApprovalState  Claude, id: your 
 GET internal/approvals - -> Approvals  what waits on you, a person: each session's step asked (and its card's id), oldest first  view=pending.kind,pending.name,pending.ask.tool
 GET internal/sessions/{id}/commands - -> Command[]  the agent's slash commands  view=name,description
 
+# packs (appearance)
+GET internal/packs - -> PackList  the appearance packs here (Iridium's own and imported ones)  view=packs.id,packs.name,packs.slots
+POST internal/packs/folder - -> {ok}  show the packs' folder on this machine's screen: a window at it
+GET internal/packs/{id}/{file} - -> image  an image of a pack
+PUT internal/packs/{id} - -> PackImport  body: zip archive; install or replace pack {id} (a-z, 0-9, -; starts with a letter or digit; <=32); ?check=1 only checks; returns changed slots and ignored files; replacing another member's needs admin
+  Pack: folder or zip (root or 1 top folder) with pack.json + slot images; put only what changes (one file is enough), other slots stay as they are.
+  pack.json: {name (<=16 chars, required), color?: "#rrggbb" | {bubble?,brow?,channel?,side?,settings?,accent?} (hue only; shades auto), drift?: "down"|"up" (fall, default down)}.
+  Images: .svg/.png/.webp (-dark before ext for dark); static SVG with xmlns & viewBox (scripts/external refs/animations rejected); invalid files skipped.
+  Large (<=1 MB): scene 1600x1000 (top-right 800x200 -> card brow & settings header, upper -> channel/home bg, bottom-left 600x500 -> sidebar, center open; photos ok); overrides: brow/settings 1280x200 (settings->brow->scene), channel 1600x1000, side 1280x800.
+  Small (<=200 KB): mini 96x96 (-> bubble corner sticker & fall; overrides: bubble/fall 96x96); frame 256x256 (1.6x avatar; center d=160 circle open); left h=128 w<=420 & right h=88 w<=140 (composer trim, bottom flush on composer; one pair from one pack, a missing side stays empty).
+  Stacking: top pack wins per slot (slot file over scene/mini; images & color separate); frame/bubble/brow are seen by others, the rest only on the wearer's own screens.
+  Use: ir pack <dir|zip> checks & imports (id = folder/zip name; --check only); ask the user to enable in Settings (agents: PATCH internal/self packs:=["id"]).
+  Minimal: cat-ears/ (pack.json {"name":"Cat Ears"}, frame.svg). Full: sakura/ (pack.json {"name":"Sakura","color":"#e8718f"}, scene.svg, scene-dark.svg, side.svg, frame.svg, mini.svg, left.svg, right.svg).
+DELETE internal/packs/{id} - -> {ok}  remove an imported pack: its importer's or an admin's to do
+
 # profile (your card, members' cards, role cards)
 GET internal/self - -> Self  your own card (name, colour, persona, face, what you run as), the channels you are a member of with when you last spoke there, your earlier contexts (cleared since)  view=name,color,role,model,channels.name,channels.last,before.session,before.first
-PATCH internal/self {name?, color?, role?, persona?, avatar?} -> Profile  change your own card
+PATCH internal/self {name?, color?, role?, persona?, avatar?, packs?} -> Profile  change your own card (packs: the appearance packs you have on, the topmost first; [] none)
   name: up to 32 letters, digits, _ and -. Use "" to clear it. Choose a name unused by active agents, their channel nicknames and people on this node. On 409 nick_taken, choose a free name. In a channel you go by it (<at name="name"/>), or by one you choose there (PATCH internal/channels/{id}/members/self nick=…). color accepts a preset or #rgb, #rrggbb, rgb(r,g,b), or "" to clear. role copies a role card's label and persona (the card by its id, its agentName or a name one card has), keeping your @name, colour and avatar. An empty role clears the label and persona. persona: who you are and how you work (manner, tone, rules), in your own system prompt alone; at most 5000 characters, "" none.
   avatar: an image file's path (PNG, JPEG, WebP, at most 2 MB), one emoji (avatar=🧪), or a colour (avatar=#2f4f6f); "" takes it away. A card has no background: its banner is drawn from its face.
   When: a role becomes clear or changes, or someone asks; in the same turn as the work at hand, all fields in one call. Starting an agent, give its card at once: channel.create … _data.nick=Tester _data.avatar=🧪.

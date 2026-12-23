@@ -69,6 +69,10 @@ func TestLimitHolds(t *testing.T) {
 	if err := s.Limit(ctx, Limits{Memory: 48 << 20, CPU: 1}); err != nil {
 		t.Fatal(err)
 	}
+	// Where the machine has swap, a slice over its limit is swapped out first.
+	if err := run(ctx, "systemctl", "--user", "set-property", "--runtime", s.Slice, "MemorySwapMax=0"); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Start(ctx, Unit{Name: id + "-out", Argv: []string{"/bin/sleep", "50"}}); err != nil {
 		t.Fatal(err)
 	}

@@ -632,6 +632,11 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	if err := s.colorAgent(ctx, c, id, p.Color); err != nil {
 		return err
 	}
+	if p.Packs != nil {
+		if err := s.wearPacks(ident.AgentOf(s.self, id), *p.Packs); err != nil {
+			return err
+		}
+	}
 	if len(what) == 0 {
 		return nil
 	}
@@ -1014,6 +1019,9 @@ func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	}
 	if p.Color != nil {
 		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
+	}
+	if p.Packs != nil {
+		return s.wearPacks(s.memberOf(c), *p.Packs)
 	}
 	return nil
 }

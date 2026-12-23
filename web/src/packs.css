@@ -1,0 +1,47 @@
+/* What appearance packs draw (packs.tsx, docs/packs.md). Place, size, strength and motion are
+   Iridium's; a pack gives the picture and the hue. Nothing here is passed on (test/inlinevars). */
+@property --pack-day { syntax: "*"; inherits: false; }
+@property --pack-night { syntax: "*"; inherits: false; }
+@property --pack-c { syntax: "<color>"; inherits: false; initial-value: transparent; }
+@property --pack-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --pack-r { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+.pack-art {
+  position: absolute;
+  background: var(--pack-day) center / contain no-repeat;
+  pointer-events: none;
+}
+[data-theme="dark"] .pack-art { background-image: var(--pack-night); }
+
+/* 1.6 times the face, whose middle it leaves open. */
+.pack-frame { inset: -30%; z-index: 1; }
+
+.pack-bubble { background: oklch(from var(--pack-c) 0.935 0.045 h); }
+[data-theme="dark"] .pack-bubble { background: oklch(from var(--pack-c) 0.36 0.065 h); }
+.pack-sticker { bottom: -11px; left: -15px; width: 26px; height: 26px; }
+.pack-sticker[data-left] { right: -15px; left: auto; }
+
+/* --ground: a part of the page's colour, for it and for what fades its rows out over it. */
+.pack-ground { --ground: oklch(from var(--pack-c) 0.97 0.02 h); --row-bg: var(--ground); background-color: var(--ground); }
+[data-theme="dark"] .pack-ground { --ground: oklch(from var(--pack-c) 0.235 0.03 h); }
+
+.pack-scene { inset: 0; z-index: -1; background-position: 100% 0; background-size: 640px auto; }
+.pack-scene[data-at="channel"] { background-size: cover; opacity: 0.55; mask: linear-gradient(#000 45%, transparent 78%); }
+.pack-scene[data-at="side"] { top: auto; height: min(400px, 75%); background-position: 0 100%; opacity: 0.75; mask: linear-gradient(transparent, #000 45%); }
+.pack-scene[data-at="brow"] { z-index: auto; mask: linear-gradient(to left, #000 340px, transparent 620px); }
+/* Under the page's bar. */
+.pack-scene[data-at="settings"] { top: 48px; bottom: auto; height: 100px; opacity: 0.55; mask: linear-gradient(to left, #000 340px, transparent 620px), linear-gradient(#000 50%, transparent); mask-composite: intersect; }
+
+.pack-thumb { inset: 3px; }
+
+/* On the composer's top edge. */
+.pack-trim { bottom: 100%; left: 12px; width: 210px; height: 64px; background-position: 0 100%; }
+.pack-trim[data-right] { right: 14px; left: auto; width: 70px; height: 44px; background-position: 100% 100%; }
+@container (max-width: 360px) { .pack-trim[data-right] { display: none; } }
+
+.pack-sky { position: absolute; right: 0; bottom: 100%; left: 0; height: 92px; overflow: hidden; pointer-events: none; mask: linear-gradient(transparent, #000 40%); }
+.pack-sky > i { top: -22px; animation: pack-fall linear infinite; }
+.pack-sky[data-up] > i { animation-direction: reverse; }
+@keyframes pack-fall { to { transform: translate(var(--pack-x), 120px) rotate(var(--pack-r)); } }
+@media (prefers-reduced-motion: reduce) { .pack-sky { display: none; } }
+[data-still] .pack-sky { display: none; }

@@ -793,7 +793,11 @@ var schema = []string{
 	`ALTER TABLE usage ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE usage ADD COLUMN turns INTEGER NOT NULL DEFAULT 1;
 	CREATE INDEX usage_open ON usage(session) WHERE open = 1;`,
-	// 116: agent avatars in three layers (own, role card, model default) and 512px large images.
+	// 116: appearance packs (docs/packs.md): who imported each, and the ones each person or agent
+	// has on (who: its ID; packs: their IDs, the topmost first, by spaces).
+	`CREATE TABLE packs (id TEXT PRIMARY KEY, by_who TEXT NOT NULL);
+	CREATE TABLE packs_worn (who TEXT PRIMARY KEY, packs TEXT NOT NULL);`,
+	// 117: agent avatars in three layers (own, role card, model default) and 512px large images.
 	`ALTER TABLE profiles ADD COLUMN face_role TEXT NOT NULL DEFAULT '';
 	ALTER TABLE avatars ADD COLUMN large BLOB;`,
 }
