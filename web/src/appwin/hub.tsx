@@ -12,6 +12,7 @@ import {
   Inbox,
   Pin,
   ShieldAlert,
+  ChevronLeft,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { SideRow } from "../api/types.gen";
@@ -338,12 +339,19 @@ export function Hub() {
     hubAsk({ op: "done", server: srv.url, id: row.id });
   };
 
+  // A page over the app's own there, not a window: no keys of one, a way back.
+  const phoneApp = st.os === "android";
   return (
     <div className="flex h-full flex-col bg-paper text-ink select-none [&_*:focus-visible]:outline-none">
       <header
         data-app-drag
         className="flex h-12 shrink-0 items-center gap-0.5 border-b border-edge bg-paper pr-2 pl-3"
       >
+        {phoneApp && (
+          <IconKey label={w("返回")} onClick={() => ask("ir:win:close")} className="-ml-1.5">
+            <ChevronLeft size={19} />
+          </IconKey>
+        )}
         <div role="tablist" aria-label={w("收件箱与收藏")} className="@container flex min-w-0 flex-1 items-center gap-1 whitespace-nowrap">
           <button
             type="button"
@@ -383,28 +391,32 @@ export function Hub() {
             {allFavs > 0 && <span className="text-xs text-ink-3 tabular-nums">{badgeText(allFavs)}</span>}
           </button>
         </div>
-        <IconKey
-          label={pinned ? w("取消置顶") : w("窗口置顶")}
-          tipSide="bottom"
-          aria-pressed={pinned}
-          className={pinned ? "g-picked text-ink" : undefined}
-          onClick={() => hubAsk({ op: "pin", pinned: !pinned })}
-        >
-          <Pin size={15} fill={pinned ? "currentColor" : "none"} />
-        </IconKey>
-        <WinKeyPair
-          mac={st.os === "darwin"}
-          full={full}
-          ask={(v) => ask("ir:win:" + v)}
-          labels={{
-            min: w("最小化"),
-            max: w("最大化"),
-            restore: w("还原"),
-            full: w("全屏"),
-            unfull: w("退出全屏"),
-            close: w("关闭"),
-          }}
-        />
+        {!phoneApp && (
+          <>
+            <IconKey
+              label={pinned ? w("取消置顶") : w("窗口置顶")}
+              tipSide="bottom"
+              aria-pressed={pinned}
+              className={pinned ? "g-picked text-ink" : undefined}
+              onClick={() => hubAsk({ op: "pin", pinned: !pinned })}
+            >
+              <Pin size={15} fill={pinned ? "currentColor" : "none"} />
+            </IconKey>
+            <WinKeyPair
+              mac={st.os === "darwin"}
+              full={full}
+              ask={(v) => ask("ir:win:" + v)}
+              labels={{
+                min: w("最小化"),
+                max: w("最大化"),
+                restore: w("还原"),
+                full: w("全屏"),
+                unfull: w("退出全屏"),
+                close: w("关闭"),
+              }}
+            />
+          </>
+        )}
       </header>
 
       {servers.length > 1 && (

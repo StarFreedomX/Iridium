@@ -7,7 +7,7 @@ const NAMES = { zh: ["水星", "金星", "地球", "火星", "木星", "土星",
 // A little larger or smaller than each other, not to scale (kumo, 2026-12-22).
 const SIZE = { mercury: 0.82, venus: 0.95, earth: 0.97, mars: 0.87, jupiter: 1.13, saturn: 0.86, uranus: 1.03, neptune: 1.01 };
 const DOTS = [[8, "#b9b4ae", "#8d8781"], [11, "#f0d9ae", "#cfa66a"], [11.5, "#86c0ea", "#3f7fb5"], [9, "#e2a07e", "#b5603f"], [18, "#e9d2b4", "#b98d65"], [15.5, "#efdcae", "#c5a466"], [13.5, "#bfe6e6", "#7cbcc4"], [13, "#8fb0ee", "#4a6bc2"]];
-const KEY = "ir-planet", SINCE = "ir-planet-since";
+const KEY = "ir-planet", SINCE = "ir-planet-since", DRAWN = "ir-planet-drawn";
 const TAKEN = "button, a, input, textarea, select, form, label, [role=button], [role=dialog], [data-app-drag]";
 
 /** This tab's planet: one at random as it is opened, the same on every page it goes to after. */
@@ -26,6 +26,11 @@ function since() {
   let t = 0;
   try { t = Number(sessionStorage.getItem(SINCE)); } catch { /* storage unavailable */ }
   return t || Date.now() / 1000;
+}
+
+/** Whether this tab ever drew one: then the graphics card, refusing now, will not always. */
+function drew(now) {
+  try { return now ? (sessionStorage.setItem(DRAWN, "1"), true) : !!sessionStorage.getItem(DRAWN); } catch { return !!now; }
 }
 
 // Its few styles go with it, so the gate pages, the starting page and the app have the same.
@@ -165,7 +170,7 @@ export function craft({ className, worker, engine }) {
 
 // One planet in a page, made once and never let go (kumo, 2026-12-23: prepared ahead, nothing made as it is
 // to be seen): where several pages want it, the one on top has it, and gives it back as it closes.
-let only = null, turns = 0;
+let only = null, turns = 0, refused = 0;
 const pages = [];
 const night = () => matchMedia("(prefers-color-scheme: dark)"), quiet = () => matchMedia("(prefers-reduced-motion: reduce)");
 const isDark = () => (document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : night().matches);
@@ -190,6 +195,9 @@ const rest = (ms) => {
   resting = setTimeout(() => ((only.key = null), (only.small = true), small()), ms);
 };
 
+// How long it waits to ask the graphics card again, each time.
+const AGAIN = [300, 700, 1500, 3000, 6000, 12000];
+
 /** Puts the planet in `host`. `layout(w, h)` says where: {box: [x, y, w, h] of the canvas in the host,
  *  places: one a planet, in the box, move: the wheel they ride as one is changed for another, its middle
  *  under the planet's: rx half its width, ry its height}. `worker()` a new worker of
@@ -202,8 +210,15 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
   let name = current(), has = null, base, copy, done, at = null, corner = [0, 0], drawn = false, paused = false, turn = 0;
   const say = (m) => {
     if (m.lost) return void (document.hidden || take());
-    if (m.none) return void (base?.remove(), (base = null), done()); // no WebGL 2 here: the page alone
-    if (m.drawn === turn && !drawn) ((drawn = true), shown());
+    if (m.none) {
+      done();
+      if (!drew() || refused === AGAIN.length) return void (base?.remove(), (base = null)); // no WebGL 2 here: the page alone
+      // Taken from it as the page grew, and none given a moment after (a phone's): the plain ball, and asked again.
+      has.lost = true;
+      setTimeout(() => has?.lost && !document.hidden && take(), AGAIN[refused++]);
+      return;
+    }
+    if (m.drawn === turn && !drawn) ((drawn = true), (refused = 0), drew(true), shown());
     if (m.stuck) onStuck?.(m.stuck);
     if (m.off) onOff?.(m.off);
     if (m.lift) lift(m);

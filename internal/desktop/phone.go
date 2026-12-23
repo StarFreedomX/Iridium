@@ -22,16 +22,23 @@ import (
 
 // The Android app (docs/app.md "安卓"): the pages of the Iridiums in the list and the app's own page,
 // one at a time, nothing of this device's served: no Iridium of its own, no runtime, no joins, no
-// tray, no menus, no update of its own (an APK is installed by the person), and no process started,
-// which Android kills an app for. The servers are over the page's own list
+// tray, no menus, and no process started, which Android kills an app for. A newer APK is only looked
+// for: pressed, it opens in the browser, installed by the person. The rail stands at the left of a
+// page as wide as a computer's (a foldable open); over a phone's list the page has it
 // (web/src/serverrail.tsx), told there how many wait at each (hello).
 
 // phoneMain is gui on a phone.
 func phoneMain() int {
 	logf := appLog()
 	page, _ := fs.Sub(assets, "assets/ui")
-	u := &ui{upd: newSelfUpdate(update.Options{}, false, nil, func() {}, logf), joins: &Joins{Logf: logf, View: true}}
+	u := &ui{joins: &Joins{Logf: logf, View: true}}
+	beta := func() bool {
+		c, err := loadConfig()
+		return err == nil && c.betaOn()
+	}
+	u.upd = newSelfUpdate(update.Options{Beta: beta}, version.Tagged(), u.updateChanged, func() {}, logf)
 	u.upd.onDisk = func() string { return "" } // it would run the binary
+	u.upd.open = func(v string) error { return phone.Browse(apkURL(v)) }
 	mygo.App.SetName("Iridium")
 	mygo.App.SetVersion(version.Short(version.Version))
 	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant")
@@ -48,6 +55,7 @@ func phoneMain() int {
 	mygo.App.OnDidBecomeActive(func() {
 		phoneAway.Store(false)
 		go u.keepUp() // the system's settings may have been changed meanwhile
+		go u.upd.checkAfter(updateAgain)
 	})
 	c, _ := loadConfig()
 	takeLang(c.Lang)
@@ -57,6 +65,7 @@ func phoneMain() int {
 		go u.startNotices()
 		go u.syncFaces()
 		go u.sideSync()
+		go u.upd.run()
 	})
 	mygo.Theme.SetSource(themeSource(c.Theme))
 	if err := mygo.App.Run(); err != nil {
@@ -64,6 +73,22 @@ func phoneMain() int {
 		return 1
 	}
 	return 0
+}
+
+// apkURL is release v's APK (.github/workflows/release.yml).
+func apkURL(v string) string {
+	repo, _ := update.GitHubRepo(update.DefaultSource)
+	return "https://github.com/" + repo + "/releases/download/" + url.PathEscape(v) + "/iridium-app-android-arm64.apk"
+}
+
+// phonePaper puts the window's ground, and what shows under the system's bars, in the pages' paper.
+func phonePaper(w *mygo.Window, c Config) {
+	_ = w.SetBackgroundColor(paperOf(c))
+	go func() {
+		if err := phone.Paper(paperOf(c)); err != nil {
+			appLog()("paper: %v", err)
+		}
+	}()
 }
 
 // phoneAway: the app is not in front of the person, though its window still counts as focused.
@@ -173,7 +198,7 @@ func (u *ui) back(m *mainWin) {
 			return
 		}
 		// Made again at a chat (remake), it has no step before it: its list.
-		if _, err := p.page().Eval(`location.replace("#/")`); err == nil {
+		if p.page().LoadURL(originOf(p.page().URL())+"/#/") == nil {
 			return
 		}
 	}
@@ -204,12 +229,12 @@ func (u *ui) isCrowned(server string) bool {
 	return u.crowned[server]
 }
 
-// tellMarks tells the pages what runs and waits at each Iridium (hello), if it changed.
+// tellMarks tells the pages what runs and waits at each Iridium, and in all (hello), if it changed.
 func (u *ui) tellMarks(c Config) {
-	now := u.marks(c)
+	now, todo := u.marks(c), u.todoCount()
 	u.mu.Lock()
-	same := maps.Equal(now, u.toldMarks)
-	u.toldMarks = now
+	same := maps.Equal(now, u.toldMarks) && todo == u.toldTodo
+	u.toldMarks, u.toldTodo = now, todo
 	u.mu.Unlock()
 	if !same {
 		u.tellAppState(c)

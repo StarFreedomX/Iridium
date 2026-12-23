@@ -52,7 +52,7 @@ function UpdateKey({ st }: { st: State }) {
     return (
       <button type="button" className={key} onClick={() => ask("ir:update:restart")}>
         <CircleArrowUp size={13} aria-hidden />
-        {w("重启以更新到 {v}", { v: st.update })}
+        {w(st.os === "android" ? "下载 {v}" : "重启以更新到 {v}", { v: st.update })}
       </button>
     );
   if (typeof st.updatePct === "number")

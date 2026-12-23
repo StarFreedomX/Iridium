@@ -13,6 +13,7 @@
 import { waveTint } from "./wavehue";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
+import { inHand } from "./inhand";
 import { motion } from "./motion";
 import { cn, keep, kept } from "./ui";
 import { fingersUp, wheelBegan } from "./wheelway";
@@ -269,6 +270,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
       const node = opts.getEl();
       if (!node) return false;
       mine = true;
+      inHand(true);
       prevHeight = node.style.height;
       ({ most, floor } = opts.bounds(node, first, from.h, maxed));
       const raw = from.h - dy;
@@ -293,6 +295,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
       raf = 0;
     }
     if (from && mine) {
+      inHand(false);
       // Let go near its first height it goes back to it, near the window's top up to it; else
       // it stays as tall as it was made, on this device.
       const node = opts.getEl();
@@ -377,6 +380,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
   return {
     active: () => !!from,
     destroy: () => {
+      if (mine) inHand(false);
       if (raf) cancelAnimationFrame(raf);
       removeEventListener("touchstart", start);
       removeEventListener("touchmove", move);
@@ -699,6 +703,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown
           return false;
         }
         mine = true;
+        inHand(true);
         // Coming out: what it will show, told before it is seen.
         now.current.onPull?.(from.x);
       }
@@ -713,6 +718,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown
     };
     const end = () => {
       if (from && mine) {
+        inHand(false);
         // A flick decides by its way; a slow drag by where it was let go: out once half of it is up.
         const out = Math.abs(last.v) > 0.4 ? last.v < 0 : at > 0.5;
         const x = from.x;
@@ -801,6 +807,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown
     addEventListener("pointerup", mup);
     addEventListener("pointercancel", mup);
     return () => {
+      if (mine) inHand(false);
       cancelAnimationFrame(raf);
       resize.destroy();
       removeEventListener("touchstart", start);

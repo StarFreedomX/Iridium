@@ -4,13 +4,13 @@
 // bar, the page under it; narrow or tall (ui.tsx PHONE), the pages one over another. Its foot is the
 // web page's own (sidebar.tsx Foot), with this computer in it.
 import { Popover } from "@base-ui/react/popover";
-import { Activity, Bell, BellOff, Boxes, ChevronLeft, ChevronRight, CircleArrowUp, FolderPlus, Globe, Keyboard, Laptop, Link2, LoaderCircle, Monitor, Palette, RefreshCw, ScreenShare, ShieldCheck } from "lucide-react";
+import { Activity, Bell, BellOff, Boxes, ChevronLeft, ChevronRight, CircleArrowUp, FolderPlus, Globe, Keyboard, Laptop, Link2, LoaderCircle, Monitor, Palette, RefreshCw, ScreenShare, ShieldCheck, Smartphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "../setnav";
 import { IconKey, IrMark, PopSurface, Switch, TerminalIcon, Tip, cn, usePhone } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, clipboardKeys, whenReady } from "./bridge";
-import { Granted, Line, OPTIONS, WordKey, restartToUpdate, updateWord, type Option, type OptionCtx } from "./options";
+import { Granted, Line, OPTIONS, WordKey, restartToUpdate, updateDo, updateWord, type Option, type OptionCtx } from "./options";
 import { GiveKey, Places, granted, type Grant } from "./roster";
 import { ServerCorner } from "./sideface";
 import { defaultPrefs, emptyConsoleState, heldBy, memText, missing, withMod, type ConsoleMods, type ConsolePeer, type ConsoleState, type ModKey, type Right, type Roster } from "./state";
@@ -48,6 +48,8 @@ const NAV: { name: string; pages: Nav[] }[] = [
   },
 ];
 const PAGES = NAV.flatMap((g) => g.pages);
+/** A phone gives no use of itself, and has no keys to press together: the app's own pages alone. */
+const navOf = (phoneApp: boolean) => (phoneApp ? NAV.slice(1).map((g) => ({ ...g, pages: g.pages.filter((p) => p.k !== "keys") })) : NAV);
 const pageOf = (r: Route) => PAGES.find((n) => n.k === r);
 const isPage = (r: Route): r is Page => r !== "srvs";
 const titleOf = (r: Route, mac: boolean) => w(r === "srvs" ? "权限配置" : r === "note" && !mac ? "通知" : pageOf(r)!.name);
@@ -345,6 +347,7 @@ function Options({ a, list }: { a: App; list: Option[] }) {
 }
 
 function Body({ a, r, phone }: { a: App; r: Route; phone: boolean }) {
+  if (r === "home" && a.st.os === "android") return <PhoneRows a={a} />;
   if (r === "home")
     return (
       <>
@@ -380,9 +383,10 @@ function PhoneRows({ a }: { a: App }) {
     note: dnd ? w("勿扰") : "",
     proc: running ? w("{n} 个运行中", { n: running }) : "",
   };
+  const phoneApp = a.st.os === "android";
   return (
     <section>
-      <Line label={<><ShieldCheck size={17} strokeWidth={1.9} className="mr-1 text-ink-2" />{w("权限配置")}</>} onClick={() => a.go("srvs")}>
+      {!phoneApp && <Line label={<><ShieldCheck size={17} strokeWidth={1.9} className="mr-1 text-ink-2" />{w("权限配置")}</>} onClick={() => a.go("srvs")}>
         <span className="flex">
           {given.slice(0, 4).map((p, i) => (
             <span key={p.url} className={cn("grid rounded-full shadow-[0_0_0_1.5px_var(--paper)]", i > 0 && "-ml-1.5")}>
@@ -392,8 +396,8 @@ function PhoneRows({ a }: { a: App }) {
         </span>
         <span>{given.length || w("未开放")}</span>
         <ChevronRight size={14} className="text-ink-4" />
-      </Line>
-      {PAGES.filter(({ k }) => k !== "home" && !k.startsWith("mod:")).map(({ k, icon }) => (
+      </Line>}
+      {navOf(phoneApp).flatMap((g) => g.pages).filter(({ k }) => k !== "home" && !k.startsWith("mod:")).map(({ k, icon }) => (
         <Line key={k} label={<><span className="mr-1 text-ink-2">{icon(17)}</span>{titleOf(k, a.mac)}</>} onClick={() => a.go(k)}>
           {k === "upd" && <UpdateLamp a={a} />}
           <span>{peek[k]}</span>
@@ -433,7 +437,7 @@ function UpdateKey({ a }: { a: App }) {
             </div>
           ))}
           <button type="button" onClick={restartToUpdate} className="g-press h-9 w-full rounded-md font-medium hover:g-picked-in">
-            {w("更新并重启")}
+            {updateDo(a.st)}
           </button>
         </PopSurface>
       </Popover.Root>
@@ -467,8 +471,11 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
   const st = told ?? emptyConsoleState();
   const prefs = st.prefs ?? defaultPrefs();
   const mac = st.os === "darwin";
-  const r = nav.stack.at(-1)!;
-  const base = [...nav.stack].reverse().find(isPage) ?? "home";
+  const phoneApp = st.os === "android";
+  // The phone app unfolded has no overview: its first page.
+  const real = (x: Route) => (x === "home" && phoneApp && !phone ? "upd" : x);
+  const r = real(nav.stack.at(-1)!);
+  const base = real([...nav.stack].reverse().find(isPage) ?? "home") as Page;
   const under = nav.stack.length > 1 || (phone && r !== "home");
 
   const pick = (to: Page) => {
@@ -547,7 +554,7 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
   const foot = (
     <div className="flex h-14 shrink-0 items-center gap-1.5 px-2">
       <button type="button" aria-label={w("版本与更新")} onClick={() => go("upd")} className="g-press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full pr-3 pl-2.5 text-left hover:g-picked">
-        <Laptop size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" />
+        {phoneApp ? <Smartphone size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" /> : <Laptop size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" />}
         <span className="truncate text-md">{st.host || "Iridium"}</span>
       </button>
       <UpdateKey a={a} />
@@ -572,7 +579,14 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
               {!winKeys && (nav.stack.length > 2 ? titleOf(nav.stack.at(-2)!, mac) : w("应用设置"))}
             </button>
           ) : (
-            <h1 className="m-0 px-2 text-sm font-semibold">{w("应用设置")}</h1>
+            <>
+              {phoneApp && (
+                <IconKey label={w("返回")} onClick={() => ask("ir:back")} className="-ml-1.5">
+                  <ChevronLeft size={19} />
+                </IconKey>
+              )}
+              <h1 className="m-0 px-2 text-sm font-semibold">{w("应用设置")}</h1>
+            </>
           )}
           {/* Among the window's own keys no room is left for it in the middle. */}
           {under && <h1 className={cn("pointer-events-none m-0 truncate text-[15px] font-semibold", !winKeys && "absolute inset-x-28 text-center")}>{title}</h1>}
@@ -598,7 +612,7 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
           {dnd}
         </header>
         <nav className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1.5 pb-4">
-          {NAV.map((g, i) => (
+          {navOf(phoneApp).map((g, i) => (
             <NavGroup key={g.name} first={!i} title={w(g.name)}>
               {g.pages.map(({ k, icon }) => (
                 <NavRow

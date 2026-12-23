@@ -45,6 +45,9 @@ type selfUpdate struct {
 	onDisk   func() string   // the version of the binary on disk ("": not known)
 	logf     func(string, ...any)
 	beta     func() bool
+	// open puts a version before the person to install, which the app itself cannot (a phone's): it
+	// is only looked for, not downloaded. nil: the app does.
+	open func(version string) error
 
 	mu       sync.Mutex
 	st       api.UpdateState
@@ -105,7 +108,7 @@ func (s *selfUpdate) run() {
 	if s.up == nil {
 		return
 	}
-	if exe, err := ownExe(); err == nil {
+	if exe, err := ownExe(); err == nil && s.open == nil {
 		// A beta downloaded before is put in place at this launch, Beta 更新 still on (kumo,
 		// 2026-12-09); off, it goes.
 		if s.beta() {
@@ -185,6 +188,21 @@ func (s *selfUpdate) checkOnce(force bool) {
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
+	if s.open != nil {
+		st, err := s.up.Check(ctx)
+		if err != nil {
+			s.logf("update: %v", err)
+			return
+		}
+		s.mu.Lock()
+		s.ready, s.failed = "", ""
+		if st.Available {
+			s.ready = st.Latest
+		}
+		s.mu.Unlock()
+		s.tell()
+		return
+	}
 	if !s.beta() {
 		// Stop offering the discarded beta even if the stable check fails offline.
 		s.mu.Lock()
@@ -272,7 +290,18 @@ func (s *selfUpdate) tell() {
 // again.
 func (s *selfUpdate) restart() {
 	s.mu.Lock()
-	disk := s.disk
+	disk, ready := s.disk, s.ready
+	if s.open != nil {
+		s.mu.Unlock()
+		if ready != "" {
+			go func() {
+				if err := s.open(ready); err != nil {
+					s.logf("update: %v", err)
+				}
+			}()
+		}
+		return
+	}
 	if s.up == nil {
 		s.mu.Unlock()
 		if disk != "" {

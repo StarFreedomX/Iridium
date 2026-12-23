@@ -230,3 +230,41 @@ func TestCheckAfter(t *testing.T) {
 		t.Fatalf("a server back: looked %d times", looks)
 	}
 }
+
+// Where the person installs it (a phone's), a newer release is only looked for, and pressed put
+// before them; the app is not started again.
+func TestSelfUpdateOpened(t *testing.T) {
+	version := atomic.Value{}
+	version.Store("v1.3.0")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := fmt.Sprintf(`{"tag_name":"%s","assets":[]}`, version.Load())
+		switch r.URL.Path {
+		case "/repos/o/r/releases":
+			fmt.Fprint(w, "["+rel+"]")
+		case "/repos/o/r/releases/latest":
+			fmt.Fprint(w, rel)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := newSelfUpdate(update.Options{Source: "github:o/r", GitHubAPI: srv.URL, Current: "v1.2.0"},
+		true, nil, func() { t.Error("started again") }, t.Logf)
+	s.onDisk = func() string { return "" }
+	opened := make(chan string, 1)
+	s.open = func(v string) error { opened <- v; return nil }
+	s.restart() // nothing found yet: nothing opened
+	s.check(true)
+	if v := s.view(); v.Phase != "ready" || v.Version != "v1.3.0" {
+		t.Fatalf("found: %+v", v)
+	}
+	s.restart()
+	if v := <-opened; v != "v1.3.0" || apkURL(v) != "https://github.com/kumoSleeping/Iridium/releases/download/v1.3.0/iridium-app-android-arm64.apk" {
+		t.Fatalf("opened %s: %s", v, apkURL(v))
+	}
+	version.Store("v1.2.0")
+	s.check(true)
+	if v := s.view(); v.Phase != "" {
+		t.Fatalf("none newer: %+v", v)
+	}
+}

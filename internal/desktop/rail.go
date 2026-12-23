@@ -714,20 +714,25 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		}
 		// No rail (nothing in the list): as one hidden, with nothing to bring back.
 		at, hidden := "left", true
-		if d.rail != nil {
-			at, hidden = d.rail.at, d.rail.hidden || isPhone
-		}
-		shown := d.rail != nil && !hidden
 		// The page's size, in its pixels: its layout (portrait) as it has it.
 		w, h := c.Size()
+		z := d.zoom
+		if z <= 0 {
+			z = 1
+		}
+		if d.rail != nil {
+			// A phone's page has the rail itself over its list (web/src/serverrail.tsx); beside it
+			// once it is as a computer's.
+			at, hidden = d.rail.at, d.rail.hidden || isPhone && portrait(w/z, h/z)
+		}
+		shown := d.rail != nil && !hidden
+		if isPhone && m.railOut.Swap(shown) != shown && shown && railTintCached() == "wave" {
+			u.waveRail()
+		}
 		if shown && at == "top" {
 			h -= railTopH + 1
 		} else if shown {
 			w -= railW + 1
-		}
-		z := d.zoom
-		if z <= 0 {
-			z = 1
 		}
 		tall := portrait(w/z, h/z)
 		ch := chromeFor(runtime.GOOS, at, hidden, tall)
@@ -750,7 +755,7 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		if ch.Expand {
 			inset = keyX + expandSize + 8
 		}
-		u.setChrome(m, pageChrome{Keys: ch.Keys, Inset: inset / z})
+		u.setChrome(m, pageChrome{Keys: ch.Keys, Inset: inset / z, Rail: isPhone && shown})
 		lit := ch.Lights > 0 && !ch.OverPage
 		defer func() {
 			if ch.Expand {
@@ -1220,7 +1225,7 @@ func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
 	var label string
 	switch v.Phase {
 	case "ready":
-		label = fmt.Sprintf(say("重启以更新到 %s"), version.Short(v.Version))
+		label = fmt.Sprintf(say(map[bool]string{true: "下载 %s", false: "重启以更新到 %s"}[isPhone]), version.Short(v.Version))
 	case "downloading":
 		label = fmt.Sprintf(say("下载中 %d%%"), v.Pct)
 	case "applying":

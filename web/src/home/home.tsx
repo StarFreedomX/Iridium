@@ -41,6 +41,7 @@ import { openGame } from "../game/open";
 import { useChoices, useFun } from "../fun";
 import { PLANETS, REACH, placed, type Layout } from "../../../internal/webapp/web/planet.js";
 import { PlanetDots, usePlanet } from "../planet";
+import { useInHand } from "../inhand";
 import { useUpgrading } from "../upgrade";
 import { arrived } from "../arrive";
 import { worn } from "./worn";
@@ -419,10 +420,11 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     if (open || (sums && !waveShown)) arrived();
   }, [open, waveShown, !!sums]);
   const upgrading = useUpgrading();
+  const still = useInHand() || upgrading;
   useEffect(() => {
-    planet?.pause(upgrading);
-    stage.current?.tell({ on: !upgrading });
-  }, [planet, upgrading]);
+    planet?.pause(still);
+    stage.current?.tell({ on: !still });
+  }, [planet, still]);
 
   // The bar's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut it
   // at both ends): the full one when its keys fit the bar, else pictures and numbers alone, as on
@@ -495,7 +497,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
           left-aligned to each other, the lower on the number's baseline: an inline-block's
           baseline is its last line's; kumo, 2026-12-08). Upright, all at the top left, the two
           under the number: the planet has the right. */}
-      <div className={cn("z-2", portrait ? "absolute top-[clamp(38px,6dvh,64px)] left-[6%]" : cn("relative mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]"))}>
+      <div className={cn("z-2", portrait ? "absolute top-[clamp(38px,6dvh,64px)] left-3.5" : cn("relative mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]"))}>
         <button type="button" data-today="" onClick={() => openUsage()} className="g-press text-left outline-none">
           <TodayNumber today={today} phone={phone} />
           <span className={cn("text-ink-4", portrait ? "mt-1 block" : "ml-3 inline-block align-baseline")}>

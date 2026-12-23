@@ -105,10 +105,11 @@ func lightsRoom(n int, b mui.TitleBar) float32 {
 
 // pageChrome is what a page is told of its window's keys: where its own go (keys: right, close,
 // "" none) and the room at its top bar's left end the window's own take over it (inset; CSS
-// pixels).
+// pixels). Rail, a phone's alone: the rail stands beside the page, which has none of its own then.
 type pageChrome struct {
 	Keys  string  `json:"keys"`
 	Inset float32 `json:"inset"`
+	Rail  bool    `json:"rail,omitempty"`
 }
 
 // tellChrome tells p its window's keys as they are now (pageChrome), if it is in a window with a

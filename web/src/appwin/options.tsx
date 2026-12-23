@@ -275,6 +275,8 @@ export function updateWord(u: ConsolePrefs["update"]): string {
   return u.error ? w("更新失败") : (u.notice && w(u.notice)) || "";
 }
 
+/** The key that updates: a phone's opens the new package, for the person to install. */
+export const updateDo = (st: ConsoleState) => w(st.os === "android" ? "下载更新" : "更新并重启");
 export const restartToUpdate = () => ask("ir:update:restart");
 
 function UpdateControl({ c }: { c: OptionCtx }) {
@@ -293,7 +295,7 @@ function UpdateControl({ c }: { c: OptionCtx }) {
     return (
       <>
         <span>{u.available}</span>
-        <WordKey label={w("更新并重启")} run={restartToUpdate} />
+        <WordKey label={updateDo(c.st)} run={restartToUpdate} />
       </>
     );
   if (typeof u.pct === "number") return <span>{updateWord(u)}</span>;
@@ -406,13 +408,14 @@ const remind = (name: string, key: "approval" | "mention", items: Pick[]): Optio
 
 const chord = (name: keyof typeof CHORD): Option => ({ page: "keys", name: CHORD[name], control: (c) => <ChordKey name={name} c={c} /> });
 const onMac = (o: Option): Option => ({ ...o, shown: (c) => c.mac });
+const onComputer = (o: Option): Option => ({ ...o, shown: (c) => c.st.os !== "android" });
 
 export const OPTIONS: Option[] = [
   choice("look", "外观主题", "theme", "theme", [["auto", "跟随系统"], ["light", "浅色"], ["dark", "深色"]], (v) => followTheme({ theme: v })),
   tint("强调色", "tint", "tint"),
   tint("侧栏底色", "railTint", "railtint", "rail"),
   tint("头像框", "faceRim", "frame", "frame"),
-  {
+  onComputer({
     page: "look",
     name: "缩放",
     control: (c) => (
@@ -428,9 +431,9 @@ export const OPTIONS: Option[] = [
         </IconKey>
       </span>
     ),
-  },
-  choice("look", "服务器栏位置", "railAt", "railat", [["left", "左侧"], ["top", "顶部"]]),
-  choice("look", "侧栏图标倾角", "railTilt", "railtilt", [["left", "左倾"], ["straight", "端正"], ["right", "右倾"]]),
+  }),
+  onComputer(choice("look", "服务器栏位置", "railAt", "railat", [["left", "左侧"], ["top", "顶部"]])),
+  onComputer(choice("look", "侧栏图标倾角", "railTilt", "railtilt", [["left", "左倾"], ["straight", "端正"], ["right", "右倾"]])),
   flip("look", "风味装饰", "fun", (on) => "ir:fun:" + (on ? "1" : "0")),
   choice("look", "语言", "lang", "lang", [["", "跟随系统"], ["zh", "中文"], ["en", "English"]], takeAppLang),
 

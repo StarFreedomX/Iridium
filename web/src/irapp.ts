@@ -45,6 +45,7 @@ export type AppServer = {
   running?: boolean;
 };
 export type AppState = {
+  todo?: number; // what waits on this person at all of them (收件箱与收藏), for the phone's rail
   app: "ir-app";
   version: string;
   name: string; // this computer's
@@ -260,6 +261,7 @@ window.addEventListener("ir-app", (e) => {
     chrome = {
       keys: typeof ch.keys === "string" ? ch.keys : "right",
       inset: typeof ch.inset === "number" ? ch.inset : 0,
+      rail: ch.rail === true,
     };
     for (const f of told) f();
     return;
@@ -418,7 +420,8 @@ export function onAppTheme(fn: (pref: "auto" | "light" | "dark") => void): () =>
 /** Where the page's own window keys go (right, close: close alone at the right, "": none, the
  *  window's own are the system's), and the room at its top bar's left end (inset) the window's own
  *  take over it (CSS pixels): internal/desktop/chrome.go pageChrome. */
-export type AppChrome = { keys: string; inset: number };
+/** rail: the phone app's rail stands beside the page (unfolded). */
+export type AppChrome = { keys: string; inset: number; rail?: boolean };
 let chrome: AppChrome | null = null;
 /** The window's keys as the app tells them; null: an app of before (keys at the right). */
 export const useChrome = () =>

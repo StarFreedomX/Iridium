@@ -313,7 +313,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		theme = "auto"
 	}
 	sc := c.Shortcuts.effective()
-	upd := ConsoleUpdate{CanRestart: true}
+	upd := ConsoleUpdate{CanRestart: !isPhone}
 	if version.Tagged() {
 		beta := c.betaOn()
 		upd.Beta = &beta

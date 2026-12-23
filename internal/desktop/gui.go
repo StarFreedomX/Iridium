@@ -67,6 +67,7 @@ type ui struct {
 	nameNote  map[string]string     // why this computer's name was last not taken at an Iridium (its 名字 row)
 	crowned   map[string]bool       // the Iridiums whose page has the servers over its list (phone.go)
 	toldMarks map[string]railLamps  // what the pages were last told of each (tellMarks)
+	toldTodo  int                   // and of all together
 	nwin      int
 	toldReady bool // the Iridiums' pages told an update is ready (updateChanged)
 	quitting  bool // the app quits: its windows of their own are opened again at the next start
@@ -780,6 +781,10 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			return
 		}
 		go u.add(p, arg, true)
+	case "hub":
+		go u.openHub("")
+	case "console":
+		go u.openConsole()
 	case "local":
 		// This computer's own Iridium, in the list and shown.
 		if err := u.useLocal(logf); err != nil {
@@ -937,6 +942,10 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		resizeAsk(arg)
 	case "hub":
 		u.hubAsk(p, arg)
+	case "back":
+		if m := u.mainOf(p.Window()); m != nil {
+			go u.back(m)
+		}
 	case "console":
 		if arg == "" {
 			if m := u.mainOf(p.Window()); m != nil {
@@ -1419,10 +1428,10 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": machineName(),
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideDock": c.HideDock, "dnd": c.DoNotDisturb,
-		"canRestart": true,
+		"canRestart": !isPhone,
 		"railTilt":   c.railTilt(), "railAt": c.railAt(), "menuBarIcon": !c.HideMenuBarIcon, "menuBarBadge": c.MenuBarBadge,
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
-		"title": title, "os": runtime.GOOS,
+		"title": title, "os": runtime.GOOS, "todo": u.todoCount(),
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
 		// On a phone it has the servers itself; one from before has not, and its key opens them.
 		"rail": !isPhone || u.isCrowned(server),

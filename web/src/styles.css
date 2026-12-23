@@ -814,6 +814,19 @@ body {
     background: var(--glass-thick-solid);
   }
 }
+/* The phone app: its web view works a blur out anew each frame what is over or under it moves (the
+   sheet, a popup, a window), and it stuttered (kumo, 2026-12-23). Solid there too. */
+:root[data-app="android"] {
+  .glass {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    isolation: isolate;
+  }
+  .glass.thick {
+    background: var(--glass-thick-solid);
+  }
+}
 /* Firefox's engine (Zen, kumo 2026-11-22): a backdrop blur under what scrolls or streams is worked
    out again each frame there, and the page stuttered where Chrome's ran smooth. Solid there, as when
    transparency is reduced: the same tint over the page's ground. */

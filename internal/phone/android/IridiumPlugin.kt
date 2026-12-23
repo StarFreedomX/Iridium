@@ -1,6 +1,7 @@
 package dev.mygo
 
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -10,6 +11,10 @@ import org.json.JSONObject
 
 /** What internal/phone asks of the system. */
 class IridiumPlugin : MyGoPlugin {
+    init {
+        Edges.open()
+    }
+
     override fun call(method: String, args: JSONObject, reply: PluginReply) {
         try {
             reply.success(answer(method, args))
@@ -22,6 +27,7 @@ class IridiumPlugin : MyGoPlugin {
         when (method) {
             "cookies" -> return JSONObject().put("cookies", CookieManager.getInstance().getCookie(args.getString("url")) ?: "")
             "model" -> return JSONObject().put("model", Build.MODEL ?: "")
+            "paper" -> Edges.paper(Color.parseColor(args.getString("color")))
             "leave" -> PluginHost.activity?.moveTaskToBack(true)
             "browse" -> browse(args.getString("url"))
             "front" -> front()

@@ -134,7 +134,9 @@ export const focusRing = { onFocus: ringed, onKeyUp: ringed, onBlur: focusIn.onB
 export const buzz = (ms = 8) => void navigator.vibrate?.(ms);
 /** Android's browser buzzes for a long press itself, its contextmenu: only that one, not ours too
  *  (the user's Honor buzzed twice, 2026-11-07). */
-const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+export const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+// The phone app, by its own style (styles.css): before anything is drawn.
+if (android && "_wails" in window) document.documentElement.dataset.app = "android";
 const buzzHeld = () => android || buzz();
 
 /** Whether on has been true since this was first drawn: what floats out of a row (its menu, its

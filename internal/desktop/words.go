@@ -69,6 +69,7 @@ var enWords = map[string]string{
 	"更新失败":             "Update failed",
 	"更新中":              "Updating",
 	"更新中 %d%%":         "Updating %d%%",
+	"下载 %s":            "Download %s",
 	"重启以更新到 %s":        "Restart to update to %s",
 	"下载中 %d%%":         "Downloading %d%%",
 	"允许":               "Allow",

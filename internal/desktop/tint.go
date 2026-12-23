@@ -128,7 +128,7 @@ func (u *ui) invalidateRails() bool {
 	u.mu.Unlock()
 	open := false
 	for _, m := range ms {
-		if m.win != nil {
+		if m.win != nil && (!isPhone || m.railOut.Load()) {
 			open = true
 			m.win.Invalidate()
 		}

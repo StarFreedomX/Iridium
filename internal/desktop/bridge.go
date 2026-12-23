@@ -110,11 +110,11 @@ func ownPage(origin string) bool {
 // shim is the preload of every window: window._wails.invoke over mygo's bound method, messages
 // queued till mygo's bridge is there, and the event the pages wait for (wails:runtime-config-ready)
 // once the page has loaded. Only "ir:" messages go: Wails's own (wails:drag) are mygo's CSS here
-// (data-app-drag, chrome.go).
+// (data-app-drag, chrome.go). A phone's replies come by an event of mygo's (told).
 var shim = `(function(){
 if(window._wails)return;
-var q=[],c=[];
-function flush(){var g=window.mygo;if(!g||!g.call)return false;while(q.length){g.call("IRApp.Invoke",q.shift()).catch(function(){})}while(c.length){var x=c.shift();g.call.apply(g,["IRApp."+x.m].concat(x.a)).then(x.y,x.n)}return true}
+var q=[],c=[],on=false;
+function flush(){var g=window.mygo;if(!g||!g.call)return false;if(!on){on=true;g.on("ir-app",function(d){window.dispatchEvent(new CustomEvent("ir-app",{detail:JSON.parse(d)}))})}while(q.length){g.call("IRApp.Invoke",q.shift()).catch(function(){})}while(c.length){var x=c.shift();g.call.apply(g,["IRApp."+x.m].concat(x.a)).then(x.y,x.n)}return true}
 function wait(){if(!flush())setTimeout(wait,50)}
 window._wails={invoke:function(m){m=String(m);if(m.indexOf("ir:")!==0)return;q.push(m);wait()}};
 window._irAppCall=function(m){var a=Array.prototype.slice.call(arguments,1);return new Promise(function(y,n){c.push({m:String(m),a:a,y:y,n:n});wait()})};
@@ -161,7 +161,15 @@ var replies replyQueue
 // reply hands the page an "ir-app" event with v as its detail.
 func reply(p *mygo.Page, v any) { replies.send(p, v) }
 
+// told carries a reply's detail, as JSON, to a phone's pages (shim): MyGo runs a script in a page
+// there by way of new Function, which an Iridium's Content-Security-Policy refuses.
+var told = mygo.NewEvent[string]("ir-app")
+
 func evalPageJS(p *mygo.Page, js string) {
+	if isPhone {
+		_ = told.EmitPage(p, js)
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_, _ = p.EvalContext(ctx, js)
@@ -172,7 +180,10 @@ func (q *replyQueue) send(p *mygo.Page, v any) {
 		return
 	}
 	b, _ := json.Marshal(v)
-	js := fmt.Sprintf(`window.dispatchEvent(new CustomEvent("ir-app",{detail:%s}))`, b)
+	js := string(b)
+	if !isPhone {
+		js = fmt.Sprintf(`window.dispatchEvent(new CustomEvent("ir-app",{detail:%s}))`, b)
+	}
 
 	q.mu.Lock()
 	if q.pages == nil {

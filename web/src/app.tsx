@@ -764,8 +764,12 @@ export function App() {
  *  (internal/server/starting.html). */
 function UpgradeCurtain() {
   const upgrading = useUpgrading();
-  // What moves in the page under it stands still meanwhile (styles.css).
-  useLayoutEffect(() => void document.documentElement.toggleAttribute("data-upgrading", upgrading), [upgrading]);
+  useLayoutEffect(() => {
+    // What moves in the page under it stands still meanwhile (styles.css).
+    document.documentElement.toggleAttribute("data-upgrading", upgrading);
+    // Nothing under it is typed in: a phone's keyboard goes.
+    if (upgrading) (document.activeElement as HTMLElement | null)?.blur?.();
+  }, [upgrading]);
   return upgrading ? <UpgradePage /> : null;
 }
 

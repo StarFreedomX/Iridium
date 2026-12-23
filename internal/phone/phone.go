@@ -38,6 +38,9 @@ func Model() (string, error) {
 	return r.Model, err
 }
 
+// Paper is the pages' ground ("#rrggbb"), which shows under the system's bars.
+func Paper(color string) error { return call("paper", map[string]string{"color": color}, nil) }
+
 // Leave puts the app in the background, as the back key does where there is nothing to go back to.
 func Leave() error { return call("leave", nil, nil) }
 

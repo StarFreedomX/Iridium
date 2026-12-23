@@ -54,6 +54,21 @@ test("the phone app's row: its servers, switched to by the app; what waits elsew
   act(() => row().querySelector<HTMLButtonElement>('[aria-label="https://b"]')!.click());
   expect(said).toContain("ir:switch:https://b");
   expect(row().textContent).not.toContain("APP");
+  // The rail's keys, the update's only once there is one.
+  const keys = () => [...row().lastElementChild!.querySelectorAll("button")];
+  expect(keys().length).toBe(3);
+  act(() => keys().forEach((k) => k.click()));
+  expect(said.slice(-3)).toEqual(["ir:add", "ir:hub", "ir:console"]);
+  tell({ app: "ir-app", version: "", name: "", update: "v9.9.9", os: "android", servers, todo: 4 });
+  expect(keys().length).toBe(4);
+  expect(row().lastElementChild!.textContent).toBe("4");
+  act(() => keys()[1]!.click());
+  expect(said.at(-1)).toBe("ir:update:restart");
+  // Unfolded, the rail stands beside the page: this Iridium alone.
+  tell({ chrome: { keys: "", inset: 0, rail: true } });
+  expect(row().querySelectorAll("button, a").length).toBe(0);
+  tell({ chrome: { keys: "", inset: 0 } });
+  expect(keys().length).toBe(4);
   // A computer's app has its own rail: this Iridium alone, no download.
   tell({ app: "ir-app", version: "", name: "", update: "", os: "darwin", servers });
   expect(row().querySelectorAll("button, a").length).toBe(0);

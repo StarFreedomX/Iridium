@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -36,6 +37,7 @@ type mainWin struct {
 	// lastShown is the server shown before opening the home pane (#console), so clicking
 	// the rail button again returns straight to it.
 	lastShown   string
+	railOut     atomic.Bool // the rail stands beside the page (drawIn)
 	view        string // the home's part: who, add, console
 	focusServer string // server detail requested before the home page's first hello
 	// hiddenAt, lastURL, evictTimer: background server WebView LRU eviction (u.mu's).
@@ -149,7 +151,7 @@ func (u *ui) newMain(f Frame) *mainWin {
 		_ = w.SetIcon(u.icon)
 	}
 	if isPhone {
-		_ = w.SetBackgroundColor(paperOf(c)) // under the system's bars
+		phonePaper(w, c)
 	}
 	m.win = w
 	u.watchDock(w)
@@ -1068,7 +1070,7 @@ func (u *ui) paintPaper() {
 			vs = append(vs, v)
 		}
 		if isPhone {
-			_ = u.main.win.SetBackgroundColor(paperOf(c))
+			phonePaper(u.main.win, c)
 		}
 	}
 	if u.hub != nil {
