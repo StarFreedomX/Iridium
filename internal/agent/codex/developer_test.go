@@ -46,9 +46,7 @@ func TestPromptAsDeveloper(t *testing.T) {
 				}
 				return nil
 			}, 1)
-			d.mu.Lock()
-			d.thread = "th1"
-			d.mu.Unlock()
+			openThread(d, "th1")
 			if err := d.Send(context.Background(), agent.Message{ID: "in1", Text: assemble.Input(text)}); err != nil {
 				t.Fatal(err)
 			}
@@ -73,9 +71,7 @@ func TestPromptAsDeveloper(t *testing.T) {
 	d := New(Options{Logf: t.Logf})
 	var n int
 	d.Attach(func(line []byte) error { n++; return nil }, 1)
-	d.mu.Lock()
-	d.thread = "th1"
-	d.mu.Unlock()
+	openThread(d, "th1")
 	if err := d.Send(context.Background(), agent.Message{ID: "in2", Text: assemble.Input("<channel id=\"c1\">\n</channel>")}); err != nil || n != 1 {
 		t.Errorf("%v, %d frames", err, n)
 	}

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -1239,8 +1240,11 @@ func TestQueuedPromptUsage(t *testing.T) {
 // WaitAck holds mid-turn Send until agy answers the previous outstanding prompt, and stashes
 // injected images so the completed icu/read MCP tool records them as step thumbnails without
 // letting a local read_file steal a pending remote read thumbnail.
-func TestSendWaitAckAndToolImages(t *testing.T) {
+func TestSendWaitAckAndToolImages(t *testing.T) { synctest.Test(t, testSendWaitAckAndToolImages) }
+
+func testSendWaitAckAndToolImages(t *testing.T) {
 	r := newRig(t)
+	defer r.d.Detach()
 	r.open("")
 	r.take()
 
@@ -1250,27 +1254,26 @@ func TestSendWaitAckAndToolImages(t *testing.T) {
 	// Start an icu MCP tool call (same wire shape as agy's call_mcp_tool).
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-icu","name":"call_mcp_tool","title":"MCP Tool icu","status":"in_progress","rawInput":{"ServerName":"ir","ToolName":"icu","Arguments":{"script":"shot"}}}}}`)
 
-	// Held while agy has not answered in-1: only its caller giving up lets it go.
-	ctx, giveUp := context.WithCancel(t.Context())
-	defer giveUp()
-	r.wrote = func(m map[string]any) {
-		if m["id"] == "in-2" {
-			time.AfterFunc(50*time.Millisecond, giveUp)
-		}
+	sent := func(id, text string, im agent.Image) chan error {
+		done := make(chan error, 1)
+		go func() {
+			done <- r.d.Send(t.Context(), agent.Message{ID: id, Text: assemble.Input(text), WaitAck: true, Images: []agent.Image{im}})
+		}()
+		r.next("session/prompt")
+		return done
 	}
-	if err := r.d.Send(ctx, agent.Message{
-		ID:      "in-2",
-		Text:    assemble.Input("<iridium>\nicu image attached\n</iridium>"),
-		WaitAck: true,
-		Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
-	}); err != nil {
+	done := sent("in-2", "<iridium>\nicu image attached\n</iridium>", agent.Image{MediaType: "image/webp", Data: []byte("RIFF")})
+	synctest.Wait()
+	if len(done) != 0 {
+		t.Fatalf("Send(WaitAck) returned before agy answered in-1: %v", <-done)
+	}
+	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-1"}`)
+	synctest.Wait()
+	if len(done) != 1 {
+		t.Fatal("Send(WaitAck) did not return as in-1 was answered")
+	} else if err := <-done; err != nil {
 		t.Fatalf("Send(WaitAck): %v", err)
 	}
-	if ctx.Err() == nil {
-		t.Fatal("Send(WaitAck) returned before agy answered in-1")
-	}
-	r.next("session/prompt")
-	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-1"}`)
 
 	r.take()
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-icu","status":"completed","content":[{"type":"content","content":{"type":"text","text":"completed=1/1\n[screenshot attached to this turn]"}}]}}}`)
@@ -1288,26 +1291,11 @@ func TestSendWaitAckAndToolImages(t *testing.T) {
 	// Remote MCP read image steering: a local read_file finishing first must not steal it.
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-read-remote","name":"call_mcp_tool","title":"MCP Tool read","status":"in_progress","rawInput":{"ServerName":"ir","ToolName":"read","Arguments":{"file_path":"/@ir/host@mac/tmp/a.png"}}}}}`)
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-read-local","name":"read_file","status":"in_progress","rawInput":{"Path":"/tmp/notes.txt"}}}}`)
-	// Answered: it returns by that, not by the driver's own giving up (agent.WaitAckTimeout).
-	r.wrote = func(m map[string]any) {
-		if m["id"] == "in-3" {
-			r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-2"}`)
-		}
-	}
-	ctx, cancel := context.WithTimeout(t.Context(), agent.WaitAckTimeout-time.Second)
-	defer cancel()
-	if err := r.d.Send(ctx, agent.Message{
-		ID:      "in-3",
-		Text:    assemble.Input("<iridium>\nread image attached\n</iridium>"),
-		WaitAck: true,
-		Images:  []agent.Image{{MediaType: "image/png", Data: []byte("PNG")}},
-	}); err != nil {
+	done = sent("in-3", "<iridium>\nread image attached\n</iridium>", agent.Image{MediaType: "image/png", Data: []byte("PNG")})
+	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-2"}`)
+	if err := <-done; err != nil {
 		t.Fatalf("Send(WaitAck read): %v", err)
 	}
-	if ctx.Err() != nil {
-		t.Fatal("Send(WaitAck read) did not return as in-2 was answered")
-	}
-	r.next("session/prompt")
 	r.take()
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-read-local","status":"completed","content":[{"type":"content","content":{"type":"text","text":"local notes"}}]}}}`)
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-read-remote","status":"completed","content":[{"type":"content","content":{"type":"text","text":"[1 image attached to this turn]"}}]}}}`)

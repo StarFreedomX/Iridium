@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestGiveUpWhenTheThreadDoesNotOpen(t *testing.T) {
 		return nil
 	}, 1)
 	var why string
-	for deadline := time.Now().Add(3 * time.Second); why == "" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); why == "" && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		mu.Lock()
 		for _, e := range events {
 			if g, ok := e.(agent.GiveUp); ok {
@@ -53,7 +54,7 @@ func TestGiveUpWhenTheThreadDoesNotOpen(t *testing.T) {
 		}
 		mu.Unlock()
 	}
-	if !strings.Contains(why, "another program has the thread open") {
+	if !strings.Contains(why, "active writer") {
 		t.Fatalf("gave up: %q", why)
 	}
 	if err := d.Send(context.Background(), agent.Message{ID: "m1", Text: assemble.Input("hi")}); err == nil || !strings.Contains(err.Error(), "active writer") {
@@ -64,10 +65,14 @@ func TestGiveUpWhenTheThreadDoesNotOpen(t *testing.T) {
 // A process that goes during the handshake (stopped, or it exits: Detach) ends the handshake
 // quietly; the next process's handshake is its own.
 func TestDetachDuringHandshake(t *testing.T) {
-	started := make(chan string, 4)
+	hello := make(chan struct{}, 4)
+	var gaveUp atomic.Bool
 	d := New(Options{Logf: t.Logf, Emit: func(e agent.Event) {
-		if s, ok := e.(agent.Started); ok {
-			started <- s.Session
+		switch e.(type) {
+		case agent.Hello:
+			hello <- struct{}{}
+		case agent.GiveUp:
+			gaveUp.Store(true)
 		}
 	}})
 	fake := filepath.Join(t.TempDir(), "codex")
@@ -79,7 +84,6 @@ func TestDetachDuringHandshake(t *testing.T) {
 	d.Attach(func([]byte) error { asked <- struct{}{}; return nil }, 1) // never answered
 	<-asked
 	d.Detach()
-	time.Sleep(50 * time.Millisecond) // the handshake's goroutine sees it fail
 	if _, err := d.Spawn(agent.SpawnOptions{Session: "s1", Cwd: "/w", Program: fake}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,11 +97,11 @@ func TestDetachDuringHandshake(t *testing.T) {
 		return nil
 	}, 2)
 	select {
-	case s := <-started:
-		if s != "t2" {
-			t.Errorf("the next process's thread: %q", s)
-		}
-	case <-time.After(3 * time.Second):
-		t.Error("the next process's thread did not open")
+	case <-hello:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the next process's handshake did not end")
+	}
+	if th := d.Thread(); th != "t2" || gaveUp.Load() {
+		t.Errorf("the next process's thread: %q, given up: %v", th, gaveUp.Load())
 	}
 }

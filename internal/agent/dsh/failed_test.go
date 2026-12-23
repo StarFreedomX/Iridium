@@ -1,7 +1,6 @@
 package dsh
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -11,15 +10,15 @@ import (
 // (dsh's record does not keep them); a later turn of the run that completes clears it.
 func TestTurnFailed(t *testing.T) {
 	run := func(reasons ...string) []agent.Event {
-		d := New(Options{Logf: t.Logf})
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		d.move(agent.Running, "")
+		var evs []agent.Event
+		d := New(Options{Logf: t.Logf, Emit: func(e agent.Event) { evs = append(evs, e) }})
+		d.Attach(func([]byte) error { return nil }, 1)
+		d.Feed([]byte(`{"jsonrpc":"2.0","method":"session.status","params":{"sessionId":"S","status":"running"}}`), false)
 		for _, r := range reasons {
-			d.event(&event{Type: "turn/end", Data: json.RawMessage(`{"turn":1,"reason":` + r + `}`)})
+			d.Feed([]byte(`{"jsonrpc":"2.0","method":"session.event","params":{"sessionId":"S","event":{"type":"turn/end","data":{"turn":1,"reason":`+r+`}}}}`), false)
 		}
-		d.settled()
-		return d.Take()
+		d.Feed([]byte(`{"jsonrpc":"2.0","method":"session.status","params":{"sessionId":"S","status":"idle"}}`), false)
+		return evs
 	}
 	failedOf := func(evs []agent.Event) (string, bool) {
 		for i, ev := range evs {

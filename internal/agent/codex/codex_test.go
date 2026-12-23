@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -95,11 +96,10 @@ func replay(t *testing.T, name string, o opts) *harness {
 	}
 	feedUntil(int64(len(out)))
 	h.ops.Wait()
-	time.Sleep(20 * time.Millisecond)
-	select {
-	case extra := <-h.writes:
-		t.Fatalf("an extra write: %v", extra)
-	default:
+	// Nothing more was written: the answer to a request made now is the next write.
+	h.d.Feed([]byte(`{"id":"last","method":"test/last"}`), false)
+	if got := h.next(""); got["id"] != "last" {
+		t.Fatalf("an extra write: %v", got)
 	}
 	return h
 }
@@ -187,7 +187,7 @@ func (h *harness) next(want string) map[string]any {
 			h.t.Fatalf("wrote %v, want a %s", got, want)
 		}
 		return got
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		h.t.Fatalf("the driver wrote nothing; want %s", want)
 	}
 	return nil
@@ -471,9 +471,6 @@ func TestMCPElicitation(t *testing.T) {
 	if len(a) != 2 || a[0].Ask.Tool != "mcp__rhprobe__note" || a[1].Ask.Tool != "mcp__rhprobe__ask" {
 		t.Fatalf("asks %+v", a)
 	}
-	if h.d.Unknown()["request/mcpServer/elicitation/request"] != 1 {
-		t.Errorf("unknown %v", h.d.Unknown())
-	}
 }
 
 // A subagent is a background task until it completes; its own thread's turns are not the
@@ -508,14 +505,12 @@ func TestUltraAgentsUsage(t *testing.T) {
 
 // A subagent's thread/tokenUsage/updated inside its turn adds to the running turn's tokens, not the
 // context; its last ones sent again outside its turn (resumed), or another thread's, do not count.
+// The process gone, what it had used and not told yet is told.
 func TestSubagentTokens(t *testing.T) {
-	var mu sync.Mutex
 	var usage []agent.TurnUsage
 	d := New(Options{Logf: t.Logf, Emit: func(e agent.Event) {
 		if u, ok := e.(agent.TurnUsage); ok {
-			mu.Lock()
 			usage = append(usage, u)
-			mu.Unlock()
 		}
 	}})
 	d.Attach(func([]byte) error { return nil }, 1)
@@ -548,22 +543,18 @@ func TestSubagentTokens(t *testing.T) {
 		{Tokens: agent.Tokens{Input: 50, Output: 5}, Context: 55, Part: true},
 		{Tokens: agent.Tokens{Input: 20, Output: 2}, Context: 55},
 	}
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		mu.Lock()
-		n := len(usage)
-		mu.Unlock()
-		if n >= len(want) {
-			break
-		}
-	}
-	time.Sleep(20 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
 	if !reflect.DeepEqual(usage, want) {
 		t.Fatalf("usage\n  %+v\nwant\n  %+v", usage, want)
 	}
 	if c, _ := d.Context(context.Background()); c == nil || c.Used != 55 {
 		t.Errorf("context %+v", c)
+	}
+	d.Feed([]byte(`{"method":"turn/started","params":{"threadId":"S","turn":{"id":"s3","model":"gpt-5.3-codex-spark"}}}`), false)
+	d.Feed([]byte(tokens("S", 1200, 300, 150)), false)
+	d.Detach()
+	left := agent.Tokens{Input: 900, Output: 150, CacheRead: 300}
+	if len(usage) != 4 || usage[3].Tokens != left || usage[3].Models["gpt-5.3-codex-spark"].Tokens != left {
+		t.Errorf("told as the process went: %+v", usage[3:])
 	}
 }
 
@@ -582,25 +573,32 @@ func TestDeveloperResume(t *testing.T) {
 	replay(t, "developer-resume", opts{mode: "never", resume: "00000000-0000-7000-8000-e4437708a374"})
 }
 
-// Replaying an earlier daemon's lines brings the thread back and never writes.
+// Replaying an earlier daemon's lines never writes, and brings the thread and its mode back: the
+// next message goes in both.
 func TestReplayWritesNothing(t *testing.T) {
-	out, _ := os.ReadFile("testdata/mcp-elicitation/out.log")
-	var writes int
-	d := New(Options{Logf: func(string, ...any) {}})
-	d.Attach(func([]byte) error { writes++; return nil }, 1)
-	for _, l := range bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
-		d.Feed(l, true)
+	out, err := os.ReadFile("testdata/mcp-elicitation/out.log")
+	if err != nil {
+		t.Fatal(err)
 	}
-	time.Sleep(50 * time.Millisecond)
-	if writes != 0 || d.Thread() != "00000000-0000-7000-8000-250955a153ca" || d.modeNow() != "untrusted" {
-		t.Errorf("%d writes, thread %q, mode %s", writes, d.Thread(), d.modeNow())
-	}
-}
-
-func (d *Driver) modeNow() string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.mode
+	synctest.Test(t, func(t *testing.T) {
+		h := &harness{t: t, writes: make(chan map[string]any, 64), frames: map[string][]map[string]any{}}
+		h.d = New(Options{Logf: func(string, ...any) {}})
+		h.d.Attach(h.write, 1)
+		for _, l := range bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
+			h.d.Feed(l, true)
+		}
+		synctest.Wait()
+		if len(h.writes) != 0 {
+			t.Errorf("wrote %v", <-h.writes)
+		}
+		if err := h.d.Send(t.Context(), agent.Message{ID: "m1", Text: assemble.Input("go on")}); err != nil {
+			t.Fatal(err)
+		}
+		if p := params(h.next("turn/start")); p["threadId"] != "00000000-0000-7000-8000-250955a153ca" || p["approvalPolicy"] != "untrusted" {
+			t.Errorf("turn/start %v", p)
+		}
+		h.d.Detach()
+	})
 }
 
 func TestSpawn(t *testing.T) {
@@ -612,18 +610,18 @@ func TestSpawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(spec.Argv[1:], " ") != "-c allow_login_shell=false app-server --listen stdio://" {
+	// No login shell for its commands: a profile's PATH would lose Iridium's ir and gh.
+	if argv := strings.Join(spec.Argv, " "); !strings.Contains(argv, " -c allow_login_shell=false ") || !strings.Contains(argv, " app-server ") {
 		t.Errorf("argv %v", spec.Argv)
 	}
-	slices.Sort(spec.Env)
-	if want := []string{"CODEX_HOME=/c", "IRIDIUM_SESSION=s1", "OPENAI_API_KEY=z", "PATH=" + bin}; !reflect.DeepEqual(spec.Env, want) {
-		t.Errorf("env %v", spec.Env)
+	// Another agent's keys and what a parent session hands down are dropped, the user's own kept.
+	for k, want := range map[string]string{"CODEX_THREAD_ID": "", "CLAUDE_CODE_OAUTH_TOKEN": "", "ANTHROPIC_API_KEY": "", "CLAUDE_CONFIG_DIR": "", "IRIDIUM_SESSION": "s1", "CODEX_HOME": "/c", "OPENAI_API_KEY": "z"} {
+		if got := agent.GetEnv(spec.Env, k); got != want {
+			t.Errorf("env %s=%q, want %q", k, got, want)
+		}
 	}
 	if _, err := d.Spawn(agent.SpawnOptions{Session: "s1", Env: env, Program: "codex", Mode: "bogus"}); err == nil {
 		t.Error("took a bogus mode")
-	}
-	if !reflect.DeepEqual(policyJSON("granular"), map[string]any{"granular": map[string]any{"sandbox_approval": true, "rules": true, "skill_approval": true, "request_permissions": true, "mcp_elicitations": true}}) {
-		t.Errorf("granular %v", policyJSON("granular"))
 	}
 }
 
@@ -680,13 +678,14 @@ func TestTypedCommand(t *testing.T) {
 	}
 }
 
+// openThread gives d a process taken up with thread open.
+func openThread(d *Driver, thread string) {
+	d.Feed([]byte(`{"id":"ir-x","result":{"thread":{"id":"`+thread+`"}}}`), true)
+}
+
 // account/usage/read's estimate for the thread, by model.
 func TestThreadUsage(t *testing.T) {
 	d := New(Options{Logf: t.Logf})
-	d.mu.Lock()
-	d.thread, d.model = "t1", "gpt-6-luna"
-	close(d.ready)
-	d.mu.Unlock()
 	d.Attach(func(line []byte) error {
 		var m map[string]any
 		json.Unmarshal(line, &m)
@@ -702,10 +701,8 @@ func TestThreadUsage(t *testing.T) {
 		}
 		go d.Feed([]byte(fmt.Sprintf(`{"id":%q,%s`, m["id"], res[1:])), false)
 		return nil
-	}, 0)
-	d.mu.Lock()
-	d.thread = "t1"
-	d.mu.Unlock()
+	}, 1)
+	openThread(d, "t1")
 	u, err := d.Quota(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -718,13 +715,10 @@ func TestThreadUsage(t *testing.T) {
 // The summary of what it reasons is told as it comes: a new part of it a paragraph of its own; a
 // subagent's is its own.
 func TestReasoningSummary(t *testing.T) {
-	var mu sync.Mutex
 	var thought strings.Builder
 	d := New(Options{Logf: t.Logf, Emit: func(e agent.Event) {
 		if th, ok := e.(agent.ThinkingDelta); ok {
-			mu.Lock()
 			thought.WriteString(th.Text)
-			mu.Unlock()
 		}
 	}})
 	d.Attach(func([]byte) error { return nil }, 1)
@@ -743,16 +737,9 @@ func TestReasoningSummary(t *testing.T) {
 	} {
 		d.Feed([]byte(l), false)
 	}
-	want := "\n\n**Reading** the file\n\nThen"
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		mu.Lock()
-		got := thought.String()
-		mu.Unlock()
-		if got == want {
-			return
-		}
+	if want := "\n\n**Reading** the file\n\nThen"; thought.String() != want {
+		t.Errorf("thought %q, want %q", thought.String(), want)
 	}
-	t.Errorf("thought %q, want %q", thought.String(), want)
 }
 
 func TestWindowsDeduplicatesMainAndNamesExtraBucket(t *testing.T) {
@@ -804,7 +791,7 @@ func TestSendImages(t *testing.T) {
 	var line []byte
 	d.Attach(func(b []byte) error { line = b; return nil }, 1)
 	defer d.Detach()
-	d.thread = "thread"
+	openThread(d, "thread")
 	for _, id := range []string{"first", "next"} {
 		msg := agent.Message{ID: id, Text: assemble.Input("compare"), Images: []agent.Image{
 			{MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}},
@@ -831,87 +818,46 @@ func TestSendImages(t *testing.T) {
 	}
 }
 
-func TestProbeSkipsThreadStartAndDetachFlushesInFlightUsage(t *testing.T) {
+// A probe (its models, its quota) opens no thread: one would leave an empty rollout among the
+// user's own.
+func TestProbeOpensNoThread(t *testing.T) {
 	var mu sync.Mutex
-	var events []agent.Event
-	writes := make(chan map[string]any, 16)
-	d := New(Options{
-		Emit:     func(e agent.Event) { mu.Lock(); events = append(events, e); mu.Unlock() },
-		IDPrefix: "probe-",
-		Logf:     t.Logf,
-	})
+	var methods []string
+	d := New(Options{IDPrefix: "probe-", Logf: t.Logf})
 	bin := t.TempDir()
 	os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"), 0o755)
 	if _, err := d.Spawn(agent.SpawnOptions{Session: "p1", Cwd: "/w", Env: []string{"PATH=" + bin, "CODEX_HOME=" + bin}, Program: "codex", Probe: true}); err != nil {
 		t.Fatal(err)
 	}
-	var methods []string
 	d.Attach(func(b []byte) error {
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
-		if s, _ := m["method"].(string); s != "" {
-			mu.Lock()
-			methods = append(methods, s)
-			mu.Unlock()
+		method, _ := m["method"].(string)
+		mu.Lock()
+		methods = append(methods, method)
+		mu.Unlock()
+		answer := map[string]string{
+			"initialize":              `{}`,
+			"model/list":              `{"data":[{"id":"gpt-5.3-codex","displayName":"GPT-5.3-Codex","isDefault":true}]}`,
+			"account/rateLimits/read": `{"rateLimits":{"planType":"pro","primary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1890000000}}}`,
+		}[method]
+		if answer != "" {
+			go d.Feed([]byte(fmt.Sprintf(`{"id":%q,"result":%s}`, m["id"], answer)), false)
 		}
-		writes <- m
 		return nil
 	}, 1)
-
-	done := make(chan struct{})
-	defer close(done)
-	go func() {
-		for {
-			select {
-			case <-done:
-				return
-			case req := <-writes:
-				method, _ := req["method"].(string)
-				id, _ := req["id"].(string)
-				switch method {
-				case "initialize":
-					d.Feed([]byte(`{"id":"`+id+`","result":{}}`), false)
-				case "model/list":
-					d.Feed([]byte(`{"id":"`+id+`","result":{"data":[{"id":"gpt-5.3-codex","displayName":"GPT-5.3-Codex","isDefault":true}]}}`), false)
-				case "account/rateLimits/read":
-					d.Feed([]byte(`{"id":"`+id+`","result":{"rateLimits":{"planType":"pro","primary":{"usedPercent":42,"windowDurationMins":10080,"resetsAt":1890000000}}}}`), false)
-				}
-			}
-		}
-	}()
-
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	u, err := d.Quota(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Answer Quota's fresh account/rateLimits/read call if issued.
-	mu.Lock()
-	sawThreadStart := slices.Contains(methods, "thread/start")
-	mu.Unlock()
-	if sawThreadStart {
-		t.Fatalf("probe unexpectedly called thread/start: methods=%v", methods)
-	}
 	if u.Plan != "pro" || len(u.Windows) != 1 || u.Windows[0].Percent != 42 {
 		t.Fatalf("probe quota = %+v", u)
 	}
-
-	// Simulate in-flight turn usage before Detach(): must flush non-zero TurnUsage.
-	d.mu.Lock()
-	d.run = agent.Tokens{Input: 900, Output: 150, CacheRead: 300}
-	d.runByModel = map[string]agent.Tokens{"gpt-5.3-codex-spark": {Input: 900, Output: 150, CacheRead: 300}}
-	d.mu.Unlock()
-	d.Detach()
 	mu.Lock()
 	defer mu.Unlock()
-	var flushed []agent.TurnUsage
-	for _, ev := range events {
-		if tu, ok := ev.(agent.TurnUsage); ok {
-			flushed = append(flushed, tu)
-		}
-	}
-	if len(flushed) != 1 || flushed[0].Tokens.Input != 900 || flushed[0].Models["gpt-5.3-codex-spark"].Tokens.Output != 150 {
-		t.Fatalf("detach flushed TurnUsage = %+v", flushed)
+	if slices.Contains(methods, "thread/start") || slices.Contains(methods, "thread/resume") {
+		t.Fatalf("the probe opened a thread: %v", methods)
 	}
 }

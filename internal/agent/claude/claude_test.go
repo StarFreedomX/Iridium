@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -533,18 +534,19 @@ func TestReplayWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writes := make(chan string, 16)
-	d := New(Options{IDPrefix: "x-", Logf: func(string, ...any) {}})
-	d.Attach(func(l []byte) error { writes <- string(l); return nil }, 1)
-	<-writes // initialize
-	for _, l := range bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
-		d.Feed(l, true)
-	}
-	// One asked now is answered, and that answer is the first thing written.
-	d.Feed([]byte(`{"type":"control_request","request_id":"live","request":{"subtype":"rh_future_request"}}`), false)
-	if got := <-writes; !strings.Contains(got, `"request_id":"live"`) {
-		t.Errorf("a replayed line was answered: %s", got)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		writes := make(chan string, 16)
+		d := New(Options{IDPrefix: "x-", Logf: func(string, ...any) {}})
+		d.Attach(func(l []byte) error { writes <- string(l); return nil }, 1)
+		<-writes // initialize
+		for _, l := range bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
+			d.Feed(l, true)
+		}
+		synctest.Wait()
+		if len(writes) != 0 {
+			t.Errorf("wrote %s", <-writes)
+		}
+	})
 }
 
 func TestSpawn(t *testing.T) {
