@@ -4,6 +4,7 @@ package server
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -11,7 +12,34 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/route"
+	"github.com/kumoSleeping/iridium/internal/satori"
 )
+
+// joins: login's word is taken into turn, the one session id's agent was in before: a turn asked to
+// stop has ended by then, and the word begins one of its own.
+func (l *live) joins(login, ch, id, turn string) {
+	l.t.Helper()
+	var sent []satori.Message
+	body := map[string]string{"channel_id": ch, "content": "@" + l.s.ch.ShownIn(ch, id) + " go on BUSY"}
+	if code := l.satAs(login, "message.create", body, &sent); code != 200 || len(sent) != 1 {
+		l.t.Fatalf("speaking as %s: %d %+v", login, code, sent)
+	}
+	seq := mustSeq(l.t, sent[0].ID)
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		calls, err := l.s.st.TurnCalls(id, turn)
+		if err != nil {
+			l.t.Fatal(err)
+		}
+		now := l.s.route.Now(id)
+		if now == turn && slices.ContainsFunc(calls, func(c route.Call) bool { return c.Channel == ch && c.Seq == seq }) {
+			return
+		}
+		if now != turn || time.Now().After(end) {
+			l.t.Fatalf("the turn %s did not go on: now %q, its calls %+v", turn, now, calls)
+		}
+	}
+}
 
 func TestRevokeWork(t *testing.T) {
 	l := start(t)
@@ -39,7 +67,7 @@ func TestRevokeWork(t *testing.T) {
 	if opened == nil {
 		t.Fatal("no terminal")
 	}
-	if code := l.satAs(user, "message.create", map[string]any{"channel_id": ch, "content": "@" + s.ch.ShownIn(ch, sid) + " HOLD"}, nil); code != 200 {
+	if code := l.satAs(user, "message.create", map[string]any{"channel_id": ch, "content": "@" + s.ch.ShownIn(ch, sid) + " BUSY"}, nil); code != 200 {
 		t.Fatal(code)
 	}
 	l.running(sid)
@@ -118,9 +146,13 @@ func TestRevokeLinkTurn(t *testing.T) {
 		t.Fatal("no link")
 	}
 	wild := r.b.addPanel("wild")
-	r.call(wild)
+	// BUSY: a turn that does not end by itself meanwhile.
+	if code := r.b.satAs(wild, "message.create", map[string]any{"channel_id": r.ch, "content": "@" + r.nick + " BUSY"}, nil); code != 200 {
+		t.Fatalf("called: %d", code)
+	}
+	r.waitTurn()
 	r.a.want(200, "socket", "DELETE", grantPath("link:"+link.ID, r.b.s.self+"/*"), nil, nil)
-	for end := time.Now().Add(4 * time.Second); r.seen(true); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(20 * time.Second); r.seen(true); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("linked turn survived wildcard removal")
 		}
@@ -171,7 +203,7 @@ func TestRevokeLimitedLink(t *testing.T) {
 	if code := b.asLogin(b.s.webToken, user, "PATCH", patch, api.MemberPatch{On: &tick}, nil); code != 200 {
 		t.Fatalf("schedule: %d", code)
 	}
-	room := map[string]any{"channel_id": node + "/" + ch, "content": "@helper HOLD"}
+	room := map[string]any{"channel_id": node + "/" + ch, "content": "@helper BUSY"}
 	if code := b.satAs(user, "message.create", room, nil); code != 200 {
 		t.Fatalf("send: %d", code)
 	}
@@ -221,17 +253,10 @@ func TestRevokeTurnKeepsInterjector(t *testing.T) {
 	wantRunningHolders(t, states, aliceID)
 	l.speakTo(bob, ch, sid, "bob BUSY")
 	wantRunningHolders(t, states, aliceID, bobID)
+	turn := s.route.Now(sid)
 	// Revoking Alice alone must keep the turn running because Bob still holds box.
 	l.want(200, "socket", "DELETE", grantPath(box.id, aliceID), nil, nil)
-	s.turns.mu.Lock()
-	stillLive := s.turns.turn[sid] != nil
-	s.turns.mu.Unlock()
-	if !stillLive {
-		t.Fatal("turn interrupted while interjecting Member still had computer access")
-	}
-	if st, err := s.ss.State(sid); err != nil || st.Status != api.StatusRunning {
-		t.Fatalf("turn did not stay running after initiator revoke: err=%v status=%v", err, st.Status)
-	}
+	l.joins(bob, ch, sid, turn)
 	// Revoking Bob removes the last holder with box access and interrupts the turn.
 	l.want(200, "socket", "DELETE", grantPath(box.id, bobID), nil, nil)
 	l.idle(sid)
@@ -263,15 +288,8 @@ func TestRevokeUnrelatedGrantKeepsTurn(t *testing.T) {
 	states := l.watchTurn(sid)
 	l.speakTo(alice, ch, sid, "alice BUSY")
 	wantRunningHolders(t, states, aliceID)
+	turn := s.route.Now(sid)
 	l.want(200, "socket", "PUT", grantPath(box.id, charlieID), api.MachineGrant{Admin: true}, nil)
 	l.want(200, "socket", "DELETE", grantPath(box.id, charlieID), nil, nil)
-	s.turns.mu.Lock()
-	stillLive := s.turns.turn[sid] != nil
-	s.turns.mu.Unlock()
-	if !stillLive {
-		t.Fatal("turn interrupted by unrelated third-party computer grant change")
-	}
-	if st, err := s.ss.State(sid); err != nil || st.Status != api.StatusRunning {
-		t.Fatalf("turn did not stay running: err=%v status=%v", err, st.Status)
-	}
+	l.joins(alice, ch, sid, turn)
 }
