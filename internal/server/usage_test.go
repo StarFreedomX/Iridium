@@ -11,6 +11,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/pricing"
+	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -230,12 +231,11 @@ func TestUsageVia(t *testing.T) {
 		t.Fatalf("the app's own, what came by it too: %+v", own.Rows)
 	}
 	// Whose a turn is, and what it came by: an app's login.
-	l.s.turns.mu.Lock()
-	l.s.turns.init()
-	l.s.turns.turn["s2"] = &turnOf{base: &gate.Identity{App: botID, Login: "u1"}}
-	kumo := l.s.webWho("kumo", "")
-	l.s.turns.turn["s3"] = &turnOf{base: &kumo}
-	l.s.turns.mu.Unlock()
+	for id, who := range map[string]gate.Identity{"s2": {App: botID, Login: "u1"}, "s3": l.s.webWho("kumo", "")} {
+		in := session.NewInputID()
+		l.s.noteInput(id, in, who)
+		l.s.originNotice(session.Notice{Session: id, Kind: session.NoticeTurnStart, Input: in})
+	}
 	for id, want := range map[string][2]string{"s2": {u1, whole}, "s3": {l.s.personID("kumo"), ""}} {
 		if w, v := l.s.Owner(id); w != want[0] || v != want[1] {
 			t.Errorf("Owner(%s) = %q, %q; want %v", id, w, v, want)

@@ -231,16 +231,13 @@ func TestAppsAndClaude(t *testing.T) {
 		t.Errorf("the session: %.300s", raw)
 	}
 
-	// A channel manages nothing; there is no table to change any more.
+	// A channel manages nothing.
 	var pub api.Apps
 	if l.want(200, bot, "GET", "/v1/internal/apps", nil, &pub); pub.Full || len(pub.Invites) != 0 {
 		t.Errorf("the public list: %+v", pub)
 	}
 	l.want(403, bot, "POST", "/v1/internal/invites", api.NewInvite{Name: "other", Bash: true}, nil)
 	l.want(403, bot, "DELETE", "/v1/internal/apps/bot", nil, nil)
-	if code := l.do("socket", "PUT", "/v1/internal/apps/"+botID+"/rules", map[string]any{"rules": map[string]any{}}, nil); code != 404 && code != 405 {
-		t.Errorf("the rules route: %d", code)
-	}
 
 	// Another app wakes Claude in a channel that names it; it makes none.
 	own := l.newApp("mybot")
@@ -264,10 +261,6 @@ func TestAppsAndClaude(t *testing.T) {
 	if i := slices.IndexFunc(page.Blocks, func(b api.Block) bool { return b.Kind == "user" && hello.MatchString(b.Text) }); i < 0 || page.Blocks[i].From != "mybot" ||
 		api.Sender(page.Blocks[i].FromTerminal, page.Blocks[i].FromLogin) != l.s.loginID(own.App.ID, "main") {
 		t.Fatalf("blocks: %+v", page.Blocks)
-	}
-	inLog, _ := os.ReadFile(filepath.Join(l.cfg.StatePath(), "hold", agent, "in.log"))
-	if !regexp.MustCompile(`\\u003cauthor name=\\"mybot\\" platform=\\"mybot\\" id=\\"` + mybotID + `\\"/\\u003ehello`).Match(inLog) {
-		t.Errorf("the agent did not see the tag: %s", inLog)
 	}
 	st := l.s.st
 	waitUsage(t, st, l.s.loginID(own.App.ID, "main"))

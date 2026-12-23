@@ -17,15 +17,16 @@ import (
 // its opener's: #1164, another Iridium's agent here became that Iridium's own).
 func TestSelfBegunKept(t *testing.T) {
 	t.Parallel()
-	l := start(t)
+	rig := newRestartRig(t)
+	rig.cfg.Public.Origin = ""
+	l, stop := rig.up()
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"}) // opened by one person
 	l.waitReply("web", ch, "ok: first")
 	id := l.agentOf(ch)
 	other := l.s.webWho(l.addPanel("other"), "other")
 	l.s.noteInput(id, "", other) // given input by another, last
-	l.s.turns.mu.Lock()
-	delete(l.s.turns.last, id) // as after a restart
-	l.s.turns.mu.Unlock()
+	stop()
+	l, _ = rig.up()
 	if o, ok := l.s.selfBegun(id); !ok || o.App != other.App || o.Login != other.Login {
 		t.Fatalf("its own turn after a restart: %+v, not %+v", o, other)
 	}
@@ -36,7 +37,9 @@ func TestSelfBegunKept(t *testing.T) {
 // another one began is that one's, and so is the one it begins itself after.
 func TestSelfBegunGoesOnWithTheTurn(t *testing.T) {
 	t.Parallel()
-	l := start(t)
+	rig := newRestartRig(t)
+	rig.cfg.Public.Origin = ""
+	l, stop := rig.up()
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	id := l.agentOf(ch)
@@ -69,9 +72,9 @@ func TestSelfBegunGoesOnWithTheTurn(t *testing.T) {
 	end()
 	o, ok = s.selfBegun(id)
 	is("the turn it begins itself after", o, ok, a)
-	s.turns.mu.Lock()
-	delete(s.turns.last, id) // as after a restart
-	s.turns.mu.Unlock()
+	stop()
+	l, _ = rig.up()
+	s = l.s
 	o, ok = s.selfBegun(id)
 	is("…after a restart", o, ok, a)
 
@@ -104,7 +107,7 @@ func TestSelfBegunGoesOnWithTheTurn(t *testing.T) {
 // Verifies Step 3b (#253, #277, #320): interjecting Members add permissions as a union, Restricted
 // interjections add no permission and produce a soft-constraint line, self-revoke removes only the
 // caller's own permission (others cannot revoke someone else), agents cannot call revoke, and
-// revoking the last holder blocks machine access with 403 without stopping the turn.
+// revoking the last holder blocks machine access with 403 (the turn runs on: TestTurnPermissionsAfterRestart).
 func TestTurnPermissionUnionAndSelfRevoke(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -178,18 +181,12 @@ func TestTurnPermissionUnionAndSelfRevoke(t *testing.T) {
 	if err := s.checkMachine(agentCaller, store.Host); err == nil {
 		t.Fatal("host access remained after both Members revoked")
 	}
-	// Guest revokes last holder -> TurnRevoked=true, turn stays alive (not deleted), machine denied with revocation reason.
+	// Guest revokes last holder -> TurnRevoked=true, machine denied with revocation reason.
 	if code := l.asLogin(s.webToken, guestLogin, "DELETE", "/v1/internal/sessions/"+sid+"/turn/permission", nil, &resp); code != 200 || !resp.Changed || len(resp.TurnHolders) != 0 || !resp.TurnRevoked {
 		t.Fatalf("guest revoke = %d %+v", code, resp)
 	}
 	if err := s.checkMachine(agentCaller, store.Host); err == nil || !strings.Contains(err.Error(), "revoked") {
 		t.Fatalf("expected revoked error, got %v", err)
-	}
-	s.turns.mu.Lock()
-	_, stillLive := s.turns.turn[sid]
-	s.turns.mu.Unlock()
-	if !stillLive {
-		t.Fatal("turn was dropped instead of continuing with no permission")
 	}
 	s.originNotice(session.Notice{Session: sid, Kind: session.NoticeTurnEnd, Turn: "t1"})
 
@@ -444,9 +441,10 @@ func TestTurnPermissionsFarOfflineKeepsHolder(t *testing.T) {
 	r.waitTurn()
 	wantRunningHolders(t, r.b.watchTurn(r.far), r.b.s.personID(r.kumo))
 	stop()
-	deadline := time.Now().Add(5 * time.Second)
-	for r.b.s.far.Remote(aNode).Online() && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
+	for deadline := time.Now().Add(10 * time.Second); r.b.s.far.Remote(aNode).Online(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("A still online at B")
+		}
 	}
 	code := asWeb(r.b, r.kumo, http.MethodDelete, "/v1/internal/sessions/"+r.far+"/turn/permission", nil, nil)
 	if code == http.StatusOK {
