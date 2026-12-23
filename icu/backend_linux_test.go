@@ -257,10 +257,11 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	c := startXvfb(t)
 	wm := exec.Command("dbus-run-session", "--", "xfwm4", "--compositor=on", "--vblank=off")
 	wm.Env = append(os.Environ(), "HOME="+t.TempDir(), "XDG_CONFIG_HOME="+t.TempDir())
+	wm.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // ended together: its bus outlives it alone
 	if err := wm.Start(); err != nil {
 		t.Skipf("start xfwm4: %v", err)
 	}
-	t.Cleanup(func() { _ = wm.Process.Kill(); _, _ = wm.Process.Wait() })
+	t.Cleanup(func() { _ = syscall.Kill(-wm.Process.Pid, syscall.SIGKILL); _, _ = wm.Process.Wait() })
 	if err := xtest.Init(c); err != nil {
 		t.Fatal(err)
 	}
