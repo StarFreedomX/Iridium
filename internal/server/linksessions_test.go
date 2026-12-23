@@ -471,7 +471,7 @@ func TestFarMemberFiles(t *testing.T) {
 	}
 }
 
-// A file of an agent A runs for B crosses in pieces (sessions.ReadFile, PutFile), of any size:
+// A file of an agent A runs for B larger than one piece (sessions.ReadFile, PutFile) crosses whole:
 // A's served at B whole and by its ranges, B's put into its uploads at A.
 func TestFarFilesLarge(t *testing.T) {
 	t.Parallel()
@@ -486,7 +486,7 @@ func TestFarFilesLarge(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	far := ms.Members[i].Session
-	big := make([]byte, 37<<20+7)
+	big := make([]byte, 2*sessions.MaxFolderRead+7) // three pieces
 	for i := range big {
 		big[i] = byte(i / 1000)
 	}
