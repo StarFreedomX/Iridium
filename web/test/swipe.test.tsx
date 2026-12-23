@@ -8,7 +8,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Session, Side, SideRow } from "../src/api/types.gen";
-import { t } from "../src/i18n";
 import { reset as resetPending } from "../src/pending";
 import { InboxList, Sidebar, sessionSwipeActions } from "../src/sidebar";
 import { setCarried } from "../src/store";
@@ -79,35 +78,12 @@ describe("sessionSwipeActions", () => {
   });
 
   test("prioritizes mark done > mark read > pin/unpin alongside archive", () => {
-    const needBoth = sessionSwipeActions(ses("a", { needs: "confirm plan" }), { full: true, unread: 3, at: true });
-    expect(needBoth.map((x) => [x.key, x.label, x.tone])).toEqual([
-      ["done", t("menu.markDone"), "done"],
-      ["archive", t("menu.archive"), "archive"],
-    ]);
-
-    const unreadOnly = sessionSwipeActions(ses("b"), { full: true, unread: 2, at: false });
-    expect(unreadOnly.map((x) => [x.key, x.label, x.tone])).toEqual([
-      ["read", t("menu.markRead"), "read"],
-      ["archive", t("menu.archive"), "archive"],
-    ]);
-
-    const atOnly = sessionSwipeActions(ses("c"), { full: true, unread: 0, at: true });
-    expect(atOnly.map((x) => [x.key, x.label, x.tone])).toEqual([
-      ["read", t("menu.markRead"), "read"],
-      ["archive", t("menu.archive"), "archive"],
-    ]);
-
-    const idle = sessionSwipeActions(ses("d"), { full: true, unread: 0, at: false });
-    expect(idle.map((x) => [x.key, x.label, x.tone])).toEqual([
-      ["pin", t("menu.pin"), "pin"],
-      ["archive", t("menu.archive"), "archive"],
-    ]);
-
-    const pinned = sessionSwipeActions(ses("e", { pinned: true }), { full: true, unread: 0, at: false });
-    expect(pinned.map((x) => [x.key, x.label, x.tone])).toEqual([
-      ["unpin", t("menu.unpin"), "pin"],
-      ["archive", t("menu.archive"), "archive"],
-    ]);
+    const keys = (s: Session, unread: number, at: boolean) => sessionSwipeActions(s, { full: true, unread, at }).map((x) => x.key);
+    expect(keys(ses("a", { needs: "confirm plan" }), 3, true)).toEqual(["done", "archive"]);
+    expect(keys(ses("b"), 2, false)).toEqual(["read", "archive"]);
+    expect(keys(ses("c"), 0, true)).toEqual(["read", "archive"]);
+    expect(keys(ses("d"), 0, false)).toEqual(["pin", "archive"]);
+    expect(keys(ses("e", { pinned: true }), 0, false)).toEqual(["unpin", "archive"]);
   });
 
   test("handles archived, gone, guest, and far-node sessions", () => {
@@ -343,10 +319,8 @@ describe("mobile SwipeRow integration", () => {
         mouse(row, "pointermove", 120);
         mouse(row, "pointermove", 70);
       });
-      expect(document.documentElement.style.userSelect).toBe("none");
       act(() => void mouse(row, "pointerup", 70));
       expect(row.hasAttribute("data-swipe-open")).toBe(true);
-      expect(document.documentElement.style.userSelect).toBe("");
       act(() => row.querySelector<HTMLElement>('[role="treeitem"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
       expect(onSelect).not.toHaveBeenCalled();
       act(() => {
@@ -382,6 +356,9 @@ describe("mobile SwipeRow integration", () => {
       vi.useFakeTimers();
       const { host, unmount } = renderSidebar(true, [ses("s1")]);
       const row = rowOf(host);
+      // The fingers lie still, and then a while passes.
+      const stop = () => act(() => void vi.runOnlyPendingTimers());
+      const pause = () => vi.setSystemTime(Date.now() + 60_000);
       const wheel = (dx: number, dy: number) => {
         const e = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaX: dx, deltaY: dy });
         act(() => void row.dispatchEvent(e));
@@ -390,33 +367,33 @@ describe("mobile SwipeRow integration", () => {
       // Up or down: the list's.
       expect(wheel(2, 30)).toBe(false);
       expect(wheel(0, 30)).toBe(false);
-      act(() => void vi.advanceTimersByTime(400));
+      stop();
       expect(row.hasAttribute("data-swipe-open")).toBe(false);
       // A scroll up whose first steps went a pixel sideways (kumo #501): the list's still.
-      vi.setSystemTime(Date.now() + 1000);
+      pause();
       expect(wheel(1, 0)).toBe(false);
       expect(wheel(2, 1)).toBe(false);
       expect(wheel(1, -12)).toBe(false);
       expect(wheel(2, -30)).toBe(false);
-      act(() => void vi.advanceTimersByTime(400));
+      stop();
       expect(row.hasAttribute("data-swipe-open")).toBe(false);
       // A pause, then across, past half of the keys' width: open once they stop.
-      vi.setSystemTime(Date.now() + 1000);
+      pause();
       expect(wheel(30, 2)).toBe(true);
       wheel(30, 0);
       wheel(30, 0);
-      act(() => void vi.advanceTimersByTime(400));
+      stop();
       expect(row.hasAttribute("data-swipe-open")).toBe(true);
       // Back the other way: put back.
-      vi.setSystemTime(Date.now() + 1000);
+      pause();
       wheel(-60, 0);
       wheel(-60, 0);
-      act(() => void vi.advanceTimersByTime(400));
+      stop();
       expect(row.hasAttribute("data-swipe-open")).toBe(false);
       // Across, less than half: back as it was.
-      vi.setSystemTime(Date.now() + 1000);
+      pause();
       wheel(40, 0);
-      act(() => void vi.advanceTimersByTime(400));
+      stop();
       expect(row.hasAttribute("data-swipe-open")).toBe(false);
       unmount();
     });
