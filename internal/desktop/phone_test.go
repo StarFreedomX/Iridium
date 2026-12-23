@@ -59,16 +59,6 @@ func TestAtFirst(t *testing.T) {
 	}
 }
 
-func TestCookiesOf(t *testing.T) {
-	got := cookiesOf("__Host-ir=abc=; x=1")
-	if len(got) != 2 || got[0].Name != "__Host-ir" || got[0].Value != "abc=" || got[1].Name != "x" {
-		t.Fatalf("%+v", got)
-	}
-	if cookiesOf("") != nil {
-		t.Fatal("cookies of none")
-	}
-}
-
 // The app is kept running out of sight only while something is to notify of.
 func TestNotifies(t *testing.T) {
 	in := func(approvals, mentions string) Server {

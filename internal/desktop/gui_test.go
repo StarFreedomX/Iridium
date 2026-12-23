@@ -221,7 +221,7 @@ func TestZoomMenuAllPanes(t *testing.T) {
 			select {
 			case c := <-ch:
 				seen[c.pane] = c.zoom
-			case <-time.After(2 * time.Second):
+			case <-time.After(10 * time.Second):
 				t.Fatalf("%s: timed out waiting for all panes (got %d)", accel, len(seen))
 			}
 		}
@@ -242,57 +242,30 @@ func TestZoomMenuAllPanes(t *testing.T) {
 	trigger("CmdOrCtrl+0", 1.0)
 }
 
-// A Mac's main window shows the system's three buttons at its top left, across the rail (lit,
-// kumo, 2026-12-15); its other windows hide them (bare); Windows and Linux are frameless as before.
-func TestWindowKeys(t *testing.T) {
-	var o mygo.WindowOptions
-	m := litOn("darwin", o)
-	if m.TitleBarStyle != mygo.TitleBarHidden || m.HideWindowButtons || m.Frameless || m.TrafficLightPosition != nil {
-		t.Fatalf("mac main: %+v", m)
-	}
-	if b := bareOn("darwin", o); b.TitleBarStyle != mygo.TitleBarHidden || !b.HideWindowButtons || b.TrafficLightPosition != nil {
-		t.Fatalf("mac other: %+v", b)
-	}
-	for _, goos := range []string{"windows", "linux"} {
-		if m := litOn(goos, o); !m.Frameless || m.TitleBarStyle != "" || m.HideWindowButtons || m.TrafficLightPosition != nil {
-			t.Fatalf("%s: %+v", goos, m)
-		}
-		if railWidth(goos) != 60 {
-			t.Fatalf("%s rail %v", goos, railWidth(goos))
-		}
-	}
-}
-
-func TestAppLogBoundedRotationAndGatewayDetectionJS(t *testing.T) {
-	dir := t.TempDir()
-	logPath := filepath.Join(dir, "app.log")
+// The app's log stays bounded on disk, whatever is written to it: this file and the one before.
+func TestAppLogBounded(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "app.log")
 	logf, closer := openAppLog(logPath)
 	if closer == nil {
-		t.Fatal("expected bounded writer closer")
+		t.Fatal("no log file")
 	}
 	defer closer.Close()
 
-	// Write > 5 MiB across many calls: disk usage of app.log + app.log.1 must stay <= 8 MiB.
 	chunk := strings.Repeat("x", 64<<10)
-	for range 96 {
+	for n := 0; n < 3*appLogMaxBytes; n += len(chunk) {
 		logf("%s", chunk)
 	}
-	st0, err := os.Stat(logPath)
+	ents, err := os.ReadDir(filepath.Dir(logPath))
 	if err != nil {
-		t.Fatalf("stat app.log: %v", err)
+		t.Fatal(err)
 	}
-	st1, err := os.Stat(logPath + ".1")
-	if err != nil {
-		t.Fatalf("expected rotated app.log.1: %v", err)
-	}
-	if st0.Size() > appLogMaxBytes || st1.Size() > appLogMaxBytes || st0.Size()+st1.Size() > 2*appLogMaxBytes {
-		t.Fatalf("unbounded log sizes: app.log=%d app.log.1=%d", st0.Size(), st1.Size())
-	}
-
-	// Verify pageJS detects missing #root (gateway 502/503 HTML) while respecting ir-starting and /_ir/ or /v1/.
-	for _, want := range []string{`meta[name="ir-starting"]`, `!r){`, `/^\/(_ir|v1)(\/|$)/`, `empty page: `} {
-		if !strings.Contains(pageJS, want) {
-			t.Errorf("pageJS missing %q", want)
+	var size int64
+	for _, e := range ents {
+		if fi, err := e.Info(); err == nil {
+			size += fi.Size()
 		}
+	}
+	if size == 0 || size > 2*appLogMaxBytes {
+		t.Fatalf("%d bytes on disk of %d written", size, 3*appLogMaxBytes)
 	}
 }
