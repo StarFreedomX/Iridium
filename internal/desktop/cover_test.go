@@ -67,7 +67,7 @@ func TestCoverPortrait(t *testing.T) {
 			}
 		}
 		// Between the top bar and the code band, nothing: no sidebar's sketch (its rows there).
-		ground := img.RGBAAt(400, 400)
+		ground := img.RGBAAt(400, 120) // right of a sidebar, above the band: no glyph there in any font
 		for y := 60; y < 170; y++ {
 			for x := 20; x < 280; x++ {
 				if img.RGBAAt(x, y) != ground {
