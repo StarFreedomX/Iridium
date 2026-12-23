@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 )
 
 // A port is a page only by what it answers: a game server's port is not one.
@@ -47,11 +46,8 @@ func TestServesPage(t *testing.T) {
 		{"json", serve(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 		}), false, true},
-		{"slow", serve(func(w http.ResponseWriter, r *http.Request) {
-			select {
-			case <-r.Context().Done():
-			case <-time.After(3 * time.Second):
-			}
+		{"slow", serve(func(_ http.ResponseWriter, r *http.Request) {
+			<-r.Context().Done() // till it is no longer waited for
 		}), false, false},
 		{"not http", raw.Addr().(*net.TCPAddr).Port, false, true},
 	} {

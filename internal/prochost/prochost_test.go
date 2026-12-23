@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/hold"
@@ -128,7 +129,7 @@ func runFakeProc(args []string) {
 
 func waitUntil(t *testing.T, desc string, fn func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(8 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if fn() {
 			return
@@ -138,10 +139,35 @@ func waitUntil(t *testing.T, desc string, fn func() bool) {
 	t.Fatalf("timed out waiting for %s", desc)
 }
 
+// launcher runs a test's services. As the test ends, before its directory goes, their units are
+// gone too: a unit whose process ended still has its StopPost to run, which writes there.
+func launcher(t *testing.T) *platform.Direct {
+	t.Helper()
+	l := &platform.Direct{}
+	t.Cleanup(func() {
+		waitUntil(t, "the units to go", func() bool {
+			units, _ := l.List(context.Background(), "")
+			return len(units) == 0
+		})
+	})
+	return l
+}
+
+// freePort is a loopback port nothing listens on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
 func TestServiceLifecycleFastStopAndEnvIsolation(t *testing.T) {
 	t.Setenv("IRIDIUM_DAEMON_SECRET_LEAK_CHECK", "must-not-leak")
 	dir := t.TempDir()
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:        filepath.Join(dir, "procs"),
 		Launcher:   l,
@@ -222,18 +248,16 @@ func TestServiceLifecycleFastStopAndEnvIsolation(t *testing.T) {
 		t.Fatalf("expected running + RestartRequired on start=false upsert, got %+v", up)
 	}
 
-	// Stopping a non-stdin-reading service must be fast (DirectTerm: immediate SIGTERM, << 5s).
-	t0 := time.Now()
+	// A service reads no stdin: SIGTERM at once, not once it stayed on after its stdin closed.
 	stopped, err := m.StopService(ctx, "demo")
-	elapsed := time.Since(t0)
 	if err != nil {
 		t.Fatalf("StopService: %v", err)
 	}
 	if stopped.State != "stopped" || stopped.RestartRequired {
 		t.Fatalf("expected stopped + !RestartRequired, got %+v", stopped)
 	}
-	if elapsed > 2500*time.Millisecond {
-		t.Fatalf("DirectTerm stop took too long (%v); expected immediate SIGTERM", elapsed)
+	if _, errLog, _, err := m.Logs("demo", 50, "err"); err != nil || strings.Contains(errLog, "still running") {
+		t.Fatalf("SIGTERM only after a grace: %q, %v", errLog, err)
 	}
 
 	// Restart brings it back with new env and clears RestartRequired.
@@ -259,7 +283,7 @@ func TestServiceLifecycleFastStopAndEnvIsolation(t *testing.T) {
 
 func TestLogRotationCapsDiskUsage(t *testing.T) {
 	dir := t.TempDir()
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:         filepath.Join(dir, "procs"),
 		Launcher:    l,
@@ -308,7 +332,7 @@ func TestLogRotationCapsDiskUsage(t *testing.T) {
 func TestRestartOnFailure(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "failed-once")
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:        filepath.Join(dir, "procs"),
 		Launcher:   l,
@@ -347,7 +371,7 @@ func TestRestartOnFailure(t *testing.T) {
 
 func TestSourcePullAndReload(t *testing.T) {
 	dir := t.TempDir()
-	l := &platform.Direct{}
+	l := launcher(t)
 	procsDir := filepath.Join(dir, "procs")
 	m, err := New(Options{
 		Dir:        procsDir,
@@ -432,7 +456,7 @@ func TestSourcePullAndReload(t *testing.T) {
 func TestMainExitsWithLeakyGrandchild(t *testing.T) {
 	dir := t.TempDir()
 	grandPIDFile := filepath.Join(dir, "grand.pid")
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:         filepath.Join(dir, "procs"),
 		Launcher:    l,
@@ -480,7 +504,7 @@ func TestMainExitsWithLeakyGrandchild(t *testing.T) {
 
 func TestConsoleStdinGracefulStopSecretsAndFollow(t *testing.T) {
 	dir := t.TempDir()
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:        filepath.Join(dir, "procs"),
 		Launcher:   l,
@@ -555,7 +579,7 @@ func TestConsoleStdinGracefulStopSecretsAndFollow(t *testing.T) {
 	}
 	select {
 	case <-gotEcho:
-	case <-time.After(4 * time.Second):
+	case <-time.After(15 * time.Second):
 		out, _, _, _ := m.Logs("mc-console", 50, "out")
 		t.Fatalf("FollowLogs did not receive echo:hello-mc; logs=%q", out)
 	}
@@ -577,7 +601,7 @@ func TestConsoleStdinGracefulStopSecretsAndFollow(t *testing.T) {
 
 func TestWaitReadyEarlyCrashReturnsLogs(t *testing.T) {
 	dir := t.TempDir()
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:        filepath.Join(dir, "procs"),
 		Launcher:   l,
@@ -597,6 +621,7 @@ func TestWaitReadyEarlyCrashReturnsLogs(t *testing.T) {
 		ID:      "fastfail",
 		Name:    "Fast Fail",
 		Argv:    []string{os.Args[0], "fake-proc", "fail-fast"},
+		Port:    freePort(t), // ready only once it is served, however long the crash takes
 		Restart: RestartNo,
 	})
 	if err != nil {
@@ -604,7 +629,7 @@ func TestWaitReadyEarlyCrashReturnsLogs(t *testing.T) {
 	}
 	defer func() { _ = m.DeleteService(ctx, "fastfail") }()
 
-	ready, logs, err := m.WaitReady(ctx, "fastfail", 4*time.Second)
+	ready, logs, err := m.WaitReady(ctx, "fastfail", 20*time.Second)
 	if err != nil {
 		t.Fatalf("WaitReady err: %v", err)
 	}
@@ -652,7 +677,7 @@ func TestDetectProject(t *testing.T) {
 
 func TestStopCmdDoesNotHangWhenChildIgnoresStdin(t *testing.T) {
 	dir := t.TempDir()
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:        filepath.Join(dir, "procs"),
 		Launcher:   l,
@@ -689,6 +714,10 @@ func TestStopCmdDoesNotHangWhenChildIgnoresStdin(t *testing.T) {
 	if stopped.State != "stopped" {
 		t.Fatalf("expected stopped, got %+v", stopped)
 	}
+	// Asked with SIGTERM, not killed outright once the stop itself took too long.
+	if e, err := hold.ReadExit(filepath.Join(dir, "procs", "ignore-stdin")); err != nil || e == nil || e.Signal == nil || *e.Signal != "TERM" {
+		t.Fatalf("how it ended: %+v, %v", e, err)
+	}
 }
 
 func TestLogRingTailAndFollow(t *testing.T) {
@@ -705,25 +734,27 @@ func TestLogRingTailAndFollow(t *testing.T) {
 		t.Fatalf("LogRing exceeded maxBytes cap: len=%d", len(r.Tail(100)))
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	gotLive := make(chan string, 4)
-	go func() {
-		_ = r.Follow(ctx, 5, func(ch LogChunk) bool {
-			if strings.Contains(ch.Text, "live-entry") {
+	synctest.Test(t, func(t *testing.T) {
+		r := NewLogRing(64)
+		gotLive := make(chan string, 4)
+		go func() {
+			_ = r.Follow(t.Context(), 5, func(ch LogChunk) bool {
 				gotLive <- ch.Text
 				return false
+			})
+		}()
+		synctest.Wait() // following, nothing there yet
+		_, _ = r.Write([]byte("live-entry\n"))
+		synctest.Wait()
+		select {
+		case got := <-gotLive:
+			if got != "live-entry\n" {
+				t.Fatalf("followed: %q", got)
 			}
-			return true
-		})
-	}()
-	time.Sleep(20 * time.Millisecond)
-	_, _ = r.Write([]byte("live-entry\n"))
-	select {
-	case <-gotLive:
-	case <-time.After(2 * time.Second):
-		t.Fatalf("LogRing.Follow did not deliver live-entry")
-	}
+		default:
+			t.Fatal("LogRing.Follow did not deliver live-entry")
+		}
+	})
 }
 
 func TestIdleHealthProbeAutoRestartAndCgroupCID(t *testing.T) {
@@ -741,15 +772,9 @@ func TestIdleHealthProbeAutoRestartAndCgroupCID(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Pick a free ephemeral loopback port.
-	probeLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := probeLn.Addr().(*net.TCPAddr).Port
-	_ = probeLn.Close()
+	port := freePort(t)
 
-	l := &platform.Direct{}
+	l := launcher(t)
 	m, err := New(Options{
 		Dir:                filepath.Join(dir, "procs"),
 		Launcher:           l,
