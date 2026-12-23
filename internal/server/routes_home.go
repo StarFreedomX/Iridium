@@ -36,9 +36,10 @@ type homeSnapshotCache struct {
 	flights map[string]*homeFlight
 }
 
-func (s *Server) homeSnapshotKey(offset int) string {
+// homeSnapshotKey: as is what the peers asked for their quota answer by (quotaPeers).
+func (s *Server) homeSnapshotKey(offset int, as string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d:%d:%d", offset, s.st.UsageRevision(), s.terminalsSeq.Load())
+	fmt.Fprintf(&b, "%d:%d:%d%s", offset, s.st.UsageRevision(), s.terminalsSeq.Load(), as)
 	for _, app := range s.linkedNodes(nil) {
 		on := false
 		if s.far != nil {
@@ -50,8 +51,9 @@ func (s *Server) homeSnapshotKey(offset int) string {
 	return b.String()
 }
 
-func (s *Server) readHomeSnapshot(ctx context.Context, offset int) (homeSnapshot, error) {
-	key := s.homeSnapshotKey(offset)
+func (s *Server) readHomeSnapshot(ctx context.Context, c caller, offset int) (homeSnapshot, error) {
+	apps, as := s.quotaPeers(c)
+	key := s.homeSnapshotKey(offset, as)
 	now := time.Now()
 	s.homeCache.mu.Lock()
 	if got, ok := s.homeCache.entries[key]; ok && got.err == nil && now.Sub(got.at) < homeCacheTTL {
@@ -82,7 +84,6 @@ func (s *Server) readHomeSnapshot(ctx context.Context, offset int) (homeSnapshot
 		wg.Go(func() {
 			snap.usage, snap.err = s.usedUsage(fctx, sessions.UsageAsk{Days: 7, Offset: offset})
 		})
-		apps := s.linkedNodes(nil)
 		var peerGot []*api.Quota
 		wg.Go(func() {
 			peerGot = readPeers(fctx, s, apps, func(rm *sessions.Remote) bool { return rm.Has("PeerQuota") }, func(pctx context.Context, rm *sessions.Remote) (api.Quota, error) {
@@ -141,7 +142,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 	out := api.Home{Days: []api.HomeDay{}, Quota: []api.HomeWindow{}, Version: s.updateState().Current}
-	snap, err := s.readHomeSnapshot(r.Context(), offset)
+	snap, err := s.readHomeSnapshot(r.Context(), callerOf(r), offset)
 	if err != nil {
 		s.error(w, r, err)
 		return

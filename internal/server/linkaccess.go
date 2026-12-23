@@ -462,12 +462,20 @@ func receivedShares(grant store.Access, offered []string) []string {
 }
 
 func (s *Server) receivedHasShares(grant store.Access, app string) bool {
+	return len(s.receivedSharesAt(grant, app)) > 0
+}
+
+// receivedSharesAt are the agents app offers of those grant, given there, has.
+func (s *Server) receivedSharesAt(grant store.Access, app string) []string {
 	v, ok := s.receivedAccess.Load(app)
 	if !ok {
-		return false
+		return nil
 	}
 	a := v.(api.LinkAccess)
-	return a.On && len(receivedShares(grant, a.Offered)) > 0
+	if !a.On {
+		return nil
+	}
+	return receivedShares(grant, a.Offered)
 }
 
 func allowsPeerCall(l serverlink.Link, method string, grant store.Access) bool {

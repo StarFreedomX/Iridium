@@ -55,7 +55,8 @@ func TestWordsBringMembersIn(t *testing.T) {
 	if strings.Join(seen, " ") != "words added added" {
 		t.Fatalf("events: %v", seen)
 	}
-	l.waitReply("web", room, "ok: hello")
+	// Both are called at once: either may answer first.
+	l.waitSaid("web", room, "@claude ", "ok: #1: hello")
 	l.waitSaid("web", room, "@claude2 ", "ok: #1: hello")
 	// Kept in that order: the words as typed first, then both join lines, then the agents' replies.
 	said := l.said("web", room)
