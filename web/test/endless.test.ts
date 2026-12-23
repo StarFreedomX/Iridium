@@ -7,16 +7,13 @@ import { describe, expect, it } from "vitest";
 const css = ["styles.css", "motion.css"].map((f) => readFileSync(`src/${f}`, "utf8").replace(/\/\*[\s\S]*?\*\//g, "")).join("\n");
 /** An easter egg of one exact name (docs/动画.md g-jeb). */
 const EGGS = new Set(["g-jeb"]);
-const names = new Set<string>();
-const back: string[] = [];
-for (const [, value] of css.matchAll(/\banimation:([^;}]*\binfinite\b[^;}]*)/g))
-  for (const one of value!.split(/,(?![^(]*\))/).filter((v) => /\binfinite\b/.test(v))) {
-    names.add(/[a-z][\w-]*/.exec(one.trim())![0]);
-    if (/\breverse\b/.test(one)) back.push(one.trim());
-  }
+const without = (v: string) => /\binfinite\b/.test(v);
+/** Each animation: value with one without end, its parts. */
+const lists = [...css.matchAll(/\banimation:([^;}]*)/g)].map(([, v]) => v!.split(/,(?![^(]*\))/).map((x) => x.trim())).filter((l) => l.some(without));
+const names = new Set(lists.flat().filter(without).map((v) => /[a-z][\w-]*/.exec(v)![0]));
 const frames = (name: string) => {
   const from = css.search(new RegExp(`@keyframes ${name}\\s*\\{`));
-  if (from < 0) return undefined;
+  if (from < 0) return "";
   let deep = 0, i = css.indexOf("{", from);
   const start = i;
   do deep += css[i] === "{" ? 1 : css[i] === "}" ? -1 : 0;
@@ -25,12 +22,13 @@ const frames = (name: string) => {
 };
 
 describe("animations without end", () => {
-  it("are found", () => expect([...names]).toEqual(expect.arrayContaining(["shine", "row-breathe", "ring-turn", "ring-back"])));
+  it("are found", () => expect([...names]).toEqual(expect.arrayContaining(["shine", "row-breathe", "ring-turn", "ring-back", "g-breathe"])));
   it.each([...names].filter((n) => !EGGS.has(n)))("%s moves opacity and transforms alone", (name) => {
-    const props = [...frames(name)!.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+    const props = [...frames(name).matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]!);
     expect(props.length).toBeGreaterThan(0);
-    expect(props.filter((p) => !["opacity", "transform", "translate", "scale", "rotate"].includes(p!))).toEqual([]);
+    expect(props.filter((p) => !["opacity", "transform", "translate", "scale", "rotate"].includes(p))).toEqual([]);
   });
-  // WebKit does not hand "reverse" to the compositor: keyframes of the way back instead.
-  it("none runs in reverse", () => expect(back).toEqual([]));
+  // WebKit keeps these off the compositor (measured in a WKWebView, macOS 26 and 27).
+  it("none runs in reverse: keyframes of the way back instead", () => expect(lists.flat().filter((v) => without(v) && /\breverse\b/.test(v))).toEqual([]));
+  it("none is beside one held at its end", () => expect(lists.flat().filter((v) => !without(v) && /\b(both|forwards)\b/.test(v))).toEqual([]));
 });

@@ -298,10 +298,11 @@
 }
 
 /* --- wait: what stands in for what is still coming (faint blocks of its size): shown only once it
-   has been a moment, so a quick answer flashes nothing, then breathing softly. --- */
+   has been a moment, so a quick answer flashes nothing, then breathing softly. Its coming in is
+   not held at its end: one that holds what the breathing moves keeps both off the compositor. --- */
 .g-wait {
   animation:
-    g-wait-in var(--dur-3) var(--ease-out) 160ms both,
+    g-wait-in var(--dur-3) var(--ease-out) 160ms backwards,
     g-breathe 1.6s ease-in-out calc(160ms + var(--dur-3)) infinite;
 }
 @keyframes g-wait-in {
@@ -322,7 +323,8 @@
    pictures do to the song's DJ beat (otae-c, 2026-12-04): turning round about its upright axis,
    as a coin spun on a table, and on each beat squashed down onto its bottom edge and springing
    up. The turn is transform, the squash scale and translate, which apply after it. About 130 BPM (the beat it waits for is the song's),
-   a turn every four beats. Transform only: nothing around it moves. Only with 风味装饰 on
+   a turn every four beats. Transform only: nothing around it moves. The turn in thirds: a whole one between two
+   keyframes is not WebKit's compositor's, and the page is worked out each frame (2026-12-23). Only with 风味装饰 on
    (fun.ts). --- */
 :root[data-wine] .g-wine {
   animation:
@@ -332,6 +334,12 @@
 @keyframes g-wine-turn {
   from {
     transform: perspective(160px) rotateY(0deg);
+  }
+  33.333% {
+    transform: perspective(160px) rotateY(120deg);
+  }
+  66.667% {
+    transform: perspective(160px) rotateY(240deg);
   }
   to {
     transform: perspective(160px) rotateY(360deg);
