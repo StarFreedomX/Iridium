@@ -32,6 +32,7 @@ test("what came is let out after what was there, and all of it", () => {
   const words = "begun " + "words that came all at once, a line of them ".repeat(3);
   show(<Words id="a" text={words} />);
   whole("a", words);
+  expect(drawn.a.some((x) => x !== "begun " && x !== words)).toBe(true);
   expect(drawn.a.every((x, i) => !i || x.startsWith(drawn.a![i - 1]!))).toBe(true);
 });
 

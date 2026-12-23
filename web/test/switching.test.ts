@@ -30,20 +30,31 @@ test("coming in: drawn once what it is to show has come", async () => {
   (window as unknown as { _wails: unknown })._wails = { invoke };
   window.dispatchEvent(new Event("wails:runtime-config-ready"));
   const { settleAfter } = await import("../src/irapp");
+  const said = () => invoke.mock.calls.some(([x]) => x === "ir:settled");
+  const comeIn = () => {
+    invoke.mockClear();
+    window.dispatchEvent(new CustomEvent("ir-app", { detail: { settle: true } }));
+  };
+  /** How long it is till it says so. */
+  const drawn = async () => {
+    const from = Date.now();
+    for (let i = 0; i < 1000 && !said(); i++) await vi.advanceTimersToNextTimerAsync();
+    expect(said()).toBe(true);
+    return Date.now() - from;
+  };
+  comeIn();
+  const quick = await drawn();
+
   let came!: () => void;
   settleAfter(new Promise<void>((r) => (came = r)));
-  invoke.mockClear();
-  window.dispatchEvent(new CustomEvent("ir-app", { detail: { settle: true } }));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(invoke).not.toHaveBeenCalledWith("ir:settled");
+  comeIn();
+  // As long as it takes with nothing to wait for.
+  await vi.advanceTimersByTimeAsync(quick);
+  expect(said()).toBe(false);
   came();
-  await vi.runAllTimersAsync();
-  expect(invoke).toHaveBeenCalledWith("ir:settled");
-  invoke.mockClear();
+  await drawn();
+
   settleAfter(new Promise(() => {}));
-  window.dispatchEvent(new CustomEvent("ir-app", { detail: { settle: true } }));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(invoke).not.toHaveBeenCalledWith("ir:settled");
-  await vi.runAllTimersAsync();
-  expect(invoke).toHaveBeenCalledWith("ir:settled");
+  comeIn();
+  await drawn();
 });

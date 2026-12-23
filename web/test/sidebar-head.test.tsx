@@ -27,7 +27,7 @@ describe("HeadKeys + menu", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  test("searches and opens the terminal window directly ", async () => {
+  test("searches and opens the terminal window directly", async () => {
     const sess = { id: "s1", title: "s1", cwd: "/w", updatedAt: 1, agent: "claude", status: "idle", hosted: false, live: false, computer: "box-1", channel: true } as Session;
     setCarried("list", [sess]);
     queryClient.setQueryData(["me"], ME_SHELL);
