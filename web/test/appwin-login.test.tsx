@@ -32,15 +32,19 @@ afterEach(() => {
   delete (window as { _wails?: unknown })._wails;
 });
 
-test("a phone: all the servers, one pressed opened, 返回 to the one used last", () => {
+test("a phone: all the servers, one pressed opened, 返回 to the one used last", async () => {
   tell({ os: "android", lang: "zh", servers, current: "https://b" });
   act(() => button("Bee")!.click());
   expect(said).toContain("ir:open:https://b");
   said = [];
   act(() => button("返回")!.click());
   expect(said).toEqual(["ir:open:https://b"]);
-  act(() => button("c")!.click());
+  await act(async () => (button("c")!.click(), await new Promise((r) => setTimeout(r, 400))));
+  act(() => button("登录")!.click());
   expect(said).toContain("ir:login:https://c");
+  act(() => button("申请连接")!.click());
+  expect(button("发送申请")).toBeDefined();
+  expect(button("共享本机")).toBeUndefined(); // a phone has no Iridium of its own to share
 });
 
 test("a phone with none logged in to has nothing to go back to", () => {

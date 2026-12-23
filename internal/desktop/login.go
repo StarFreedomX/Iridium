@@ -92,7 +92,7 @@ func browserLogin(server, name string, open func(string) error, said func(map[st
 		case err != nil:
 			said(map[string]string{"error": err.Error()})
 		default:
-			done(server+"/_ir/app/finish?ticket="+ticket, who)
+			done(finishLink(server, ticket), who)
 		}
 	}()
 }
@@ -105,6 +105,9 @@ func openLogin(page string) error {
 	}
 	return mygo.Shell.OpenExternal(page)
 }
+
+// finishLink is where the window logs in to server with ticket.
+func finishLink(server, ticket string) string { return server + "/_ir/app/finish?ticket=" + ticket }
 
 // startLogin asks server for the app's login (app/start) as the computer name: the request, and
 // the secret only the app holds.
@@ -210,6 +213,16 @@ type statusError int
 
 func (e statusError) Error() string { return http.StatusText(int(e)) }
 
+// gateError is an Iridium's login gate refusing (webapp apiError, joinReply): a statusError too.
+type gateError struct {
+	Status    statusError `json:"-"`
+	Code      string      `json:"code"`
+	NameError string      `json:"nameError"`
+}
+
+func (e *gateError) Error() string { return e.Status.Error() }
+func (e *gateError) Unwrap() error { return e.Status }
+
 func post(ctx context.Context, url string, body, into any) error {
 	_, err := postJSON(ctx, httpc, "", url, body, into)
 	return err
@@ -235,7 +248,12 @@ func postJSON(ctx context.Context, client *http.Client, origin, url string, body
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, statusError(res.StatusCode)
+		e := &gateError{Status: statusError(res.StatusCode)}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(e)
+		return nil, e
+	}
+	if into == nil {
+		return res.Header, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	if err != nil {

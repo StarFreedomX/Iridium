@@ -31,6 +31,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/version"
+	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
 //go:embed assets
@@ -234,6 +235,7 @@ func gui(o Options) int {
 		go u.startLocal(c.local().URL, logf)
 	}
 	go u.syncRuntime(logf)
+	u.followAsks()
 	go u.upd.run()
 	go u.probe()
 	go u.syncFaces()
@@ -709,6 +711,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			_, _ = updateConfig(func(c *Config) {
 				if s := c.server(server); s != nil {
 					s.LoggedIn, s.Name, s.Avatar = true, me.Name, smallFace(me.Avatar)
+					s.Ask = nil // logged in: what was applied for is had
 				}
 			})
 			u.redraw()
@@ -735,7 +738,11 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 				u.gone(server)
 				u.showHome("add")
 				if hp := u.homePage(); hp != nil {
-					u.login(hp, server)
+					if s := c.server(server); s != nil && s.Name != "" {
+						u.login(hp, server) // a login of before, ended
+					} else {
+						u.reach(hp, server)
+					}
 				}
 			}()
 		}
@@ -782,6 +789,7 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		}
 	case "remove":
 		stopLogin(arg)
+		u.dropAsk(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
 			u.joins.Sync(c)
 			u.gone(arg)
@@ -1117,6 +1125,7 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		reply(p, state(c))
 	case "remove":
 		stopLogin(arg)
+		u.dropAsk(arg)
 		if c, err := updateConfig(func(c *Config) { c.remove(arg) }); err == nil {
 			u.joins.Sync(c)
 			u.gone(arg)
@@ -1135,6 +1144,25 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		reply(p, state(c))
 	case "login":
 		go u.login(p, arg)
+	case "reach":
+		go u.reach(p, arg)
+	case "connect":
+		go u.connect(p, arg)
+	case "withdraw":
+		u.dropAsk(arg)
+	case "enter":
+		go u.enterAsked(p, arg)
+	case "people":
+		// A share received: its Iridium stays in the list only where the window is logged in.
+		if c, err := updateConfig(func(c *Config) {
+			if s := c.server(arg); s != nil && s.Ask != nil && s.Ask.Way == webapp.AskShare && !s.LoggedIn {
+				c.remove(arg)
+			}
+		}); err == nil {
+			u.redraw()
+			reply(p, state(c))
+			u.rosterPeople("")
+		}
 	}
 }
 
@@ -1170,25 +1198,11 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		u.switchTo(a)
 		return
 	}
-	if c.server(a) == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		err := isIridium(ctx, a)
-		cancel()
-		if err != nil {
-			reply(p, map[string]string{"error": err.Error()})
-			return
-		}
-		// Typed here by the person: in the list, shown; joined only by its switch.
-		if c, err = updateConfig(func(c *Config) { c.add(a) }); err != nil {
-			reply(p, map[string]string{"error": err.Error()})
-			return
-		}
-		u.joins.Sync(c)
-		u.redraw()
-		st := state(c)
-		st["added"] = true
-		reply(p, st)
+	if c, err = u.list(c, a); err != nil {
+		reply(p, map[string]string{"error": err.Error()})
+		return
 	}
+	reply(p, state(c))
 	name := machineName()
 	if s := c.server(a); s != nil {
 		name = s.computerName()
@@ -1226,29 +1240,82 @@ func (u *ui) login(p *mygo.Page, arg string) {
 				appLog()("front: %v", err)
 			}
 		}
-		if c, _ := loadConfig(); c.server(a) == nil {
-			reply(p, state(c)) // removed as it was allowed: not opened
-			return
-		}
-		_, _ = updateConfig(func(c *Config) {
-			if s := c.server(a); s != nil {
-				s.LoggedIn = true
-				if who != "" {
-					s.Name = who
-				}
-			}
-			c.Current = a
-		})
-		invalidatePageCookies(a)
-		go u.syncFaces() // its face in the rail now, not at the next start (otae-c #577)
-		// The page's wait is over: its spinner and its code go (kumo, 2026-11-22: it spun
-		// on after the login, and the next 添加服务器 began spinning at once).
-		c, _ := loadConfig()
-		st := state(c)
-		st["done"] = a
-		reply(p, st)
-		u.openIn(a, link)
+		u.entered(p, a, link, who)
 	})
+}
+
+// list has a, an address typed here by the person, in the list, shown; joined only by its switch.
+func (u *ui) list(c Config, a string) (Config, error) {
+	if c.server(a) != nil {
+		return c, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := isIridium(ctx, a); err != nil {
+		return c, err
+	}
+	c, err := updateConfig(func(c *Config) { c.add(a) })
+	if err == nil {
+		u.joins.Sync(c)
+		u.redraw()
+	}
+	return c, err
+}
+
+// reach is an address typed or a server pressed: one with no login here is shown on page p with
+// its two ways in (登录, 申请连接); an invite link, or one logged in to, goes on as login does.
+func (u *ui) reach(p *mygo.Page, arg string) {
+	c, _ := loadConfig()
+	a, err := normalize(arg)
+	s := c.server(a)
+	_, invite := inviteOrigin(arg)
+	// On a phone an http address is refused by login.
+	if invite || err != nil || s != nil && (s.LoggedIn || s.Local) || isPhone && strings.HasPrefix(a, "http://") {
+		u.login(p, arg)
+		return
+	}
+	if c, err = u.list(c, a); err != nil {
+		reply(p, map[string]string{"error": err.Error()})
+		return
+	}
+	if fresh, changed := refreshFaces(c); changed {
+		c = fresh
+		u.railRefresh()
+	}
+	u.pick(p, c, a)
+}
+
+// pick shows server a on page p: its two ways in, or how its application stands.
+func (u *ui) pick(p *mygo.Page, c Config, a string) {
+	st := u.pageState(c)
+	st["pick"] = a
+	reply(p, st)
+}
+
+// entered opens a, just let in as who, by link; page p's wait is over.
+func (u *ui) entered(p *mygo.Page, a, link, who string) {
+	if c, _ := loadConfig(); c.server(a) == nil {
+		reply(p, u.pageState(c)) // removed as it was allowed: not opened
+		return
+	}
+	_, _ = updateConfig(func(c *Config) {
+		if s := c.server(a); s != nil {
+			s.LoggedIn = true
+			if who != "" {
+				s.Name = who
+			}
+		}
+		c.Current = a
+	})
+	invalidatePageCookies(a)
+	go u.syncFaces() // its face in the rail now, not at the next start (otae-c #577)
+	// The page's wait is over: its spinner and its code go (kumo, 2026-11-22: it spun
+	// on after the login, and the next 添加服务器 began spinning at once).
+	c, _ := loadConfig()
+	st := u.pageState(c)
+	st["done"] = a
+	reply(p, st)
+	u.openIn(a, link)
 }
 
 // pageState is what the app's own page shows: the Iridiums in the list, with who the window is at
@@ -1268,6 +1335,9 @@ func (u *ui) pageState(c Config) map[string]any {
 			"joined": !s.Off && !s.Local, "shell": !s.NoShell, "roots": roots, "said": rec.Joins[s.URL],
 			"computer": s.computerName(), "nameNote": notes[s.URL], "alwaysAllow": s.AlwaysAllow,
 			"approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder}
+		if a := s.Ask; a != nil {
+			e["ask"] = map[string]any{"name": a.Name, "way": a.Way, "code": a.Code, "state": a.State, "given": a.Given}
+		}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l // none: not joined yet, or no runtime; the row says 连接中
 		}
@@ -1671,6 +1741,9 @@ func (u *ui) switchToIn(m *mainWin, address, link string) {
 	}
 	if !s.LoggedIn && !(s.Local && loopback(s.URL)) {
 		home("add") // logged in to there
+		if hp := u.homePage(); hp != nil {
+			u.pick(hp, c, address)
+		}
 		return
 	}
 	if m != nil {

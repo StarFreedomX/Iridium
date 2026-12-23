@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -290,7 +291,7 @@ func (u *ui) renewSideCookie(ctx context.Context, address string) bool {
 			return false
 		}
 		header, err = postJSON(ctx, trayClient, origin, origin+"/_ir/api/device/renew", map[string]string{"device": id, "nonce": challenge.Nonce, "signature": sig}, &result)
-		if err != statusError(http.StatusForbidden) {
+		if !errors.Is(err, statusError(http.StatusForbidden)) {
 			break
 		}
 	}
@@ -299,7 +300,7 @@ func (u *ui) renewSideCookie(ctx context.Context, address string) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if err == statusError(http.StatusBadRequest) || err == statusError(http.StatusUnauthorized) || err == statusError(http.StatusForbidden) {
+	if errors.Is(err, statusError(http.StatusBadRequest)) || errors.Is(err, statusError(http.StatusUnauthorized)) || errors.Is(err, statusError(http.StatusForbidden)) {
 		u.side.denied[address] = true
 	}
 	if err != nil || !result.OK {

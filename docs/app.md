@@ -137,6 +137,19 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 
 服务器不认这条路（回复没有 `join`，2026-12-07 前的版本）时照旧：在系统浏览器打开那条链接，查询里加 `app=<请求 id>` 和 `name=<名字>`，进入后跳到 `/_ir/app?id=…` 选数字允许。没有链接时（只有地址，或登录页的“在浏览器中登录”）还是上面 1–5 步，经浏览器：用通行密钥或已登录的设备批准。逻辑在 `internal/desktop/login.go` 的 `joinInApp`、`appJoinLink`。
 
+### 申请连接（kumo，2026-12-23）
+
+从没登录过的服务器，点它先到它自己的页面：「登录」（上面的流程）或「申请连接」。登录过又掉线的仍直接登录。代码在 `internal/desktop/connectask.go`、`internal/webapp/ask.go`、`internal/server/connectask.go`。
+
+1. 填名字，选使用对方、共享本机或双向；安卓应用没有本机 Iridium，只有使用对方。`app/start` 多带 `ask: {name, way: "use"|"share"|"both", os, node}`，回 `{id, code, asked: true}`；`code` 是两边都显示的四位配对码。
+2. 对方的管理员在设置 › 请求里接受或拒绝（`Need` 的 `connect`），默认不给管理权限。
+3. 应用用 `app/poll {id, secret, name}` 查询，前 10 分钟每 3 秒，之后每 30 秒，重开应用后继续。接受后得到 `{ticket, name, who, member}`（使用对方、双向）和 `{link: {node, token}, by}`（共享本机、双向），本机随即建 Link。
+4. 点「打开」用凭证登录。`app/close {id, secret}` 撤回申请，或在取完后结束它。
+
+- 申请存在对方的数据库里，没有答复就一直等；答复后保留 30 天。密钥只存哈希，Link 的 TOKEN 每次查询新发，不存。
+- 「给予批准者管理权限」只记在申请方的应用里，不发给对方，建 Link 时写进本机名单。
+- 同一地址最多 4 个待批，总共 20 个（429 `too_many`）。名字重复回 `nameError`，电脑名重复 409 `computer_taken`，本机已连接 409 `already_linked`。
+
 公网下的窗口（2026-11-22；otae-c，2026-11-30 起不再要开关）：开了公网地址后，Host 是回环名（或本机的这个地址）、来自同一地址、没有转发头（`Cf-Connecting-IP`、`X-Forwarded-For` 等）的请求仍按“只本机”处理，就是本机登录，窗口不被挡。以前要配置 `public.localWindow: true`，只有桌面应用开公网时写，用 `ir public` 开的就没有，窗口报 `bad_host`、重启后本机一项变成公网地址、要登录（用户反馈，macOS v0.2.89）；这个字段不再读。见 `docs/public.md`“本机窗口”。隧道的配置写明 `httpHostHeader` 为公网主机名，经隧道来的永远不是回环 Host。应用在本机服务器能应答时向它要窗口的 cookie（经 socket），之后每 15 秒、本机服务器换到应用的版本后再看一次；没设上或变了就补上，此电脑的网页重新加载、它的跨服 side 重新连（otae-c #541：应用启动时 socket 没应答，cookie 一直没设，窗口在此电脑上是“没有人”，设置空、收藏没有）。
 
 本机 cookie（otae-c，2026-12-01）：开了公网地址，光凭回环 Host 和没有转发头已经不算本机（转发器后面的外网请求也能这样），还要本机 cookie。应用经本机 socket 向守护进程要（`POST /v1/internal/public/local`），在建本机的页面之前设进页面的 cookie（只给本机地址，HttpOnly、SameSite=Strict）；守护进程刚启动好时再设一次，之前建的本机页面重新载入。所以窗口照旧不用登录。

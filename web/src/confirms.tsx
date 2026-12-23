@@ -14,7 +14,8 @@ import type { Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useWhoList } from "./data";
 import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
-import { linkAsks, MemberGrant, useOwnName } from "./linkgrant";
+import { Choice } from "./choice";
+import { ComputerChip, linkAsks, MemberGrant, useOwnName } from "./linkgrant";
 import { Unfold } from "./rows";
 import { ChannelPicker, useShownGroups } from "./guest";
 import { grantOfRow, inviteRow, keepInviteRow, Rights, type Row } from "./members";
@@ -42,8 +43,61 @@ export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "link_bind") return <BindNeedCard c={c} />;
   if (c.kind === "link_access") return <LinkAccessNeedCard c={c} />;
   if (c.kind === "link_offer") return <LinkOfferNeedCard c={c} />;
+  if (c.kind === "connect") return <ConnectCard c={c} />;
   if (c.kind === "computer_node") return <ComputerNodeCard c={c} />;
   return null;
+}
+
+/** One with no login here applies from the desktop app (docs/app.md "申请连接"): who, by which
+ *  computer, for what, the code it shows; whether the login made is a Member. */
+function ConnectCard({ c }: { c: Need }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const [member, setMember] = useState(false);
+  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const a = c.connect;
+  if (!a) return null;
+  const name = c.name ?? "";
+  const answer = async (allow: boolean) => {
+    setBusy(allow ? "allow" : "deny");
+    try {
+      await api.answerConfirm(c.id, allow, allow && member ? { member } : undefined);
+      setLeaving(true);
+      toast(allow ? t("confirm.pairDone", { name }) : t("toast.denied"));
+      void qc.invalidateQueries({ queryKey: ["apps"] });
+    } catch (e) {
+      toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <CardFrame label={confirmTitle(c)} leaving={leaving} className="max-w-md">
+      <div className="flex flex-col p-2 text-md">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="m-0 min-w-0 truncate text-[20px] leading-[1.35] font-semibold">{name}</h3>
+          <Avatar name={name} size={44} pattern={c.id} />
+        </div>
+        <p className="m-0 flex justify-between gap-3 text-ink-3">
+          <span>{t(`connect.${a.way as "use" | "share" | "both"}`)}</span>
+          <span className="shrink-0">
+            {t("connect.code")} <b className="font-semibold text-ink tabular-nums">{c.code}</b>
+          </span>
+        </p>
+        <p className="m-0 mt-2 flex items-center gap-2 text-ink-3">
+          <ComputerChip id={a.node || a.computer} name={a.computer} os={a.os} />
+          {systems[a.os ?? ""]}
+        </p>
+        {a.way !== "share" && <MemberGrant name={name} on={member} onChange={setMember} className="mt-4 pt-3 text-md shadow-[inset_0_0.5px_0_var(--edge)]" />}
+        <Choice
+          className="mt-4"
+          no={{ children: t("ask.deny"), onClick: () => void answer(false), disabled: !!busy }}
+          go={{ children: t("link.accept"), onClick: () => void answer(true), disabled: !!busy, busy: busy === "allow" }}
+        />
+      </div>
+    </CardFrame>
+  );
 }
 
 function LinkAccessNeedCard({ c }: { c: Need }) {
@@ -708,7 +762,7 @@ function AppTokenCard({ c }: { c: Need }) {
   );
 }
 
-const systems: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux" };
+const systems: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux", android: "Android" };
 
 /** Whether command lines would run at a machine that asks to join, as it says (docs/exec.md "握手"):
  *  none, or a person's on the page and agents' (ir sh). */
@@ -790,7 +844,7 @@ function PairCard({ c }: { c: Need }) {
             {!link && m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
             {uses && (
               <div className="-mx-2.5 mt-2 pt-2 shadow-[inset_0_1px_0_var(--edge)]">
-                <MemberGrant who={{ id: m?.login?.id || c.returnWho || c.asker, name: m?.login?.name || c.returnWho || c.asker }} on={member} onChange={setMember} />
+                <MemberGrant name={m?.login?.name || c.returnWho || c.asker} on={member} onChange={setMember} />
               </div>
             )}
           </>

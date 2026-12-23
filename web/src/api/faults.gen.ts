@@ -13,6 +13,8 @@ export const FAULTS = {
   agent_signed_out: { told: true },
   /** the message has been gone on with already */
   already_gone_on: { told: false },
+  /** that Iridium is linked here already */
+  already_linked: { told: false },
   /** it is shared to that Iridium already */
   already_offered: { told: false },
   /** the passkey is bound already */
@@ -91,6 +93,8 @@ export const FAULTS = {
   checksum: { told: false },
   /** a computer is shared by its owner */
   computer_owner: { told: true },
+  /** another Iridium linked here has the computer's name */
+  computer_taken: { told: false },
   /** it was changed otherwise meanwhile */
   conflict: { told: false },
   /** another script controls that computer */

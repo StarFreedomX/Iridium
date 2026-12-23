@@ -62,6 +62,7 @@ type Server struct {
 	receivedAccess sync.Map   // app ID to api.LinkAccess
 	peerActs       sync.Map   // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
+	connects       connects   // applications for a connection (connectask.go)
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
@@ -291,6 +292,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.voice.Changed = s.carryVoice
 	h.Set("voice", map[string][]voice.Member{})
 	s.asks = newNeeds(h)
+	s.connects.s = s
 	s.pairs = newPairs()
 	s.joins = newJoinCodes()
 	s.vault = newVault()

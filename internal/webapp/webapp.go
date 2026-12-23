@@ -121,6 +121,9 @@ type Config struct {
 	// changed (one locked, one's renewal locked).
 	OnPasskey func(login string)
 
+	// Asks keeps what those with no login here apply for (ask.go); nil: none is taken.
+	Asks Asks
+
 	// Open says which requests pass with no login, as no one (gate.Config.Open's).
 	Open func(*http.Request) bool
 	// Chat says which requests a terminal's login (ViaCLI) may make: what the chat uses. nil: none.

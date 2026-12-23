@@ -53,6 +53,7 @@ func phoneMain() int {
 	takeLang(c.Lang)
 	mygo.App.WhenReady(func() {
 		go u.startWindows()
+		go u.followAsks()
 		go u.startNotices()
 		go u.syncFaces()
 		go u.sideSync()

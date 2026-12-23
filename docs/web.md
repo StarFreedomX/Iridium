@@ -101,6 +101,7 @@
 | POST | `/_ir/api/login/options`、`/verify` | 通行密钥登录，`verify` 带 `key` |
 | POST | `/_ir/api/device/challenge`、`/renew`、`/bind` | 设备的钥匙：nonce、换下一个 Cookie、之前的登录补绑 |
 | POST | `/_ir/api/app/start`、`/poll`、`/info`、`/answer`、`/finish` | 添加设备和桌面应用的登录 |
+| POST | `/_ir/api/app/close` | `{id, secret}` → 撤回或结束一个连接申请（`docs/app.md`“申请连接”） |
 | POST | `/_ir/api/logout` | 锁定本设备，断开它转发的连接 |
 
 `/_ir/` 下的 WebSocket 一律 404。

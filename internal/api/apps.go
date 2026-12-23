@@ -538,6 +538,9 @@ const (
 	// NeedComputerNode: a linked Iridium uses Computer in a turn of a third node's person
 	// (Need.ComputerNode): its owner alone sees and answers whether that one may say so.
 	NeedComputerNode NeedKind = "computer_node"
+	// NeedConnect: the desktop app of one with no login here applies for one, or to share its
+	// computer (Need.Connect; docs/app.md "申请连接"). It waits till it is answered or taken back.
+	NeedConnect NeedKind = "connect"
 )
 
 // Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
@@ -597,6 +600,18 @@ type Need struct {
 	LinkOffer *LinkOfferAsk `json:"linkOffer,omitempty"`
 	// ComputerNode: computer_node, the linked Iridium asking and whom it names.
 	ComputerNode *ComputerNodeAsk `json:"computerNode,omitempty"`
+	// Connect: connect, what is applied for (Name: who applies; Code: both sides show).
+	Connect *ConnectAsk `json:"connect,omitempty"`
+}
+
+// ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
+// here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
+// node ID, where it is shared.
+type ConnectAsk struct {
+	Way      string `json:"way"`
+	Computer string `json:"computer"`
+	OS       string `json:"os,omitempty"`
+	Node     string `json:"node,omitempty"`
 }
 
 // ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of
@@ -702,7 +717,8 @@ type NeedAnswer struct {
 	Allow bool `json:"allow"`
 	// Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
 	Back bool `json:"back,omitempty"`
-	// Member: allowing a Link request also gives who asked Member on this Iridium.
+	// Member: allowing a Link request, or an application for a login, also gives who asked Member
+	// on this Iridium.
 	Member bool `json:"member,omitempty"`
 	// GitHubNode: a link_bind of two logins with different GitHub accounts: whose the pair acts by.
 	GitHubNode string `json:"githubNode,omitempty"`

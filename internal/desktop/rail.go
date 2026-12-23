@@ -1406,6 +1406,7 @@ func (u *ui) removeServer(address, label string) {
 	if err != nil || r.Button != 0 {
 		return
 	}
+	u.dropAsk(address)
 	if c, err := updateConfig(func(c *Config) { c.remove(address) }); err == nil {
 		u.joins.Sync(c)
 		u.gone(address)

@@ -1607,6 +1607,11 @@ export const NeedLinkOffer: NeedKind = "link_offer";
  */
 export const NeedComputerNode: NeedKind = "computer_node";
 /**
+ * NeedConnect: the desktop app of one with no login here applies for one, or to share its
+ * computer (Need.Connect; docs/app.md "申请连接"). It waits till it is answered or taken back.
+ */
+export const NeedConnect: NeedKind = "connect";
+/**
  * Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1686,6 +1691,21 @@ export interface Need {
    * ComputerNode: computer_node, the linked Iridium asking and whom it names.
    */
   computerNode?: ComputerNodeAsk;
+  /**
+   * Connect: connect, what is applied for (Name: who applies; Code: both sides show).
+   */
+  connect?: ConnectAsk;
+}
+/**
+ * ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
+ * here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
+ * node ID, where it is shared.
+ */
+export interface ConnectAsk {
+  way: string;
+  computer: string;
+  os?: string;
+  node?: string;
 }
 /**
  * ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of
@@ -1808,7 +1828,8 @@ export interface NeedAnswer {
    */
   back?: boolean;
   /**
-   * Member: allowing a Link request also gives who asked Member on this Iridium.
+   * Member: allowing a Link request, or an application for a login, also gives who asked Member
+   * on this Iridium.
    */
   member?: boolean;
   /**

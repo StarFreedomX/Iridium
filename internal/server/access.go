@@ -295,6 +295,7 @@ func (s *Server) newWeb(enabled bool, origin string) (*webapp.Web, error) {
 		Hosts:        s.cfg.Hosts,
 		Probe:        s.probing,
 		OnJoin:       s.joined,
+		Asks:         &s.connects,
 		OnPasskey:    func(string) { s.terminalsChanged() },
 		Open:         openPath,
 		Chat:         chatRoute,

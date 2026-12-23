@@ -141,6 +141,8 @@ var (
 	NoDevice           = register(Kind{Code: "no_device", Status: http.StatusUnprocessableEntity, Means: "only a browser and the host have a device", Told: true})
 	BuiltIn            = register(Kind{Code: "built_in", Status: http.StatusUnprocessableEntity, Means: "built in, not changed"})
 	NameTaken          = register(Kind{Code: "name_taken", Status: http.StatusConflict, Means: "the name is taken"})
+	AlreadyLinked      = register(Kind{Code: "already_linked", Status: http.StatusConflict, Means: "that Iridium is linked here already"})
+	ComputerTaken      = register(Kind{Code: "computer_taken", Status: http.StatusConflict, Means: "another Iridium linked here has the computer's name"})
 	BadName            = register(Kind{Code: "bad_name", Status: http.StatusUnprocessableEntity, Means: "not a name (nameError says which rule)"})
 	BadLogin           = register(Kind{Code: "bad_login", Status: http.StatusUnprocessableEntity, Means: "not a login's ID"})
 	BadID              = register(Kind{Code: "bad_id", Status: http.StatusUnprocessableEntity, Means: "not a whole ID", Told: true})
