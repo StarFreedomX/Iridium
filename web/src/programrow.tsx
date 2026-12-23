@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { type QueryClient, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import { forgetAgentChoices } from "./chat/choices";
@@ -26,40 +26,32 @@ export function usePrograms(enabled: boolean) {
   return enabled ? data : undefined;
 }
 
-/** Check each npm-installed addon once when Harness opens (or switches server, or after install). */
+/** As the page opens, turns to another server or gains an addon, each addon from npm is looked up
+ *  once for a newer version. A failure is quiet; one refused for a job under way is asked again
+ *  after it. */
 export function useAddonCheck(rows: Program[] | undefined) {
   const api = useApi();
   const qc = useQueryClient();
-  const checked = useRef<{ qc?: QueryClient; keys: Set<string>; retried: Set<string> }>({ keys: new Set(), retried: new Set() });
-  if (checked.current.qc !== qc) {
-    checked.current = { qc, keys: new Set(), retried: new Set() };
-  }
+  const asked = useRef({ qc, keys: new Set<string>() });
+  if (asked.current.qc !== qc) asked.current = { qc, keys: new Set() };
   useEffect(() => {
-    const state = checked.current;
+    const { keys } = asked.current;
     for (const row of rows ?? []) {
       if (row.running) continue;
       for (const addon of row.addons ?? []) {
         const key = `${row.agent}:${addon.id}`;
         if (!addon.installed || addon.other) {
-          state.keys.delete(key);
+          keys.delete(key);
           continue;
         }
-        if (state.keys.has(key)) continue;
-        state.keys.add(key);
+        if (keys.has(key)) continue;
+        keys.add(key);
         void api.write<Program>("POST", programsPath, { agent: row.agent, action: "addon-check", addon: addon.id }).then(
-          (got) => {
-            if (checked.current !== state) return;
-            qc.setQueryData<Program[]>(programsQ.queryKey, (cur) =>
-              cur?.map((p) => (p.agent === got.agent && !p.running ? { ...got, idle: p.idle, busy: p.busy } : p)),
-            );
-          },
+          (got) => void qc.setQueryData<Program[]>(programsQ.queryKey, (cur) => cur?.map((p) => (p.agent === got.agent && !p.running ? got : p))),
           (e) => {
-            if (checked.current !== state) return;
-            if (faultOf(e) === "busy" && !state.retried.has(key)) {
-              state.retried.add(key);
-              state.keys.delete(key);
-              void qc.invalidateQueries({ queryKey: programsQ.queryKey });
-            }
+            if (faultOf(e) !== "busy") return;
+            keys.delete(key);
+            void qc.invalidateQueries({ queryKey: programsQ.queryKey });
           },
         );
       }

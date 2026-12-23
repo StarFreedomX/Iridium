@@ -52,15 +52,12 @@ test("useAddonCheck waits for detect, checks npm addons once per open, silences 
   const toastSpy = vi.spyOn(toastMod, "toast");
   const posts: unknown[] = [];
   let failCheck = false;
-  let busyChecks = 0;
+  let job = false; // another's job under way at pi
   const fetch = vi.fn(async (_url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (init?.method === "POST") {
       posts.push(body);
-      if (busyChecks > 0) {
-        busyChecks--;
-        return Response.json({ code: "busy", error: "operation in progress" }, { status: 409 });
-      }
+      if (job) return Response.json({ code: "busy", error: "operation in progress" }, { status: 409 });
       if (failCheck) return Response.json({ code: "update_failed", error: "registry down" }, { status: 502 });
       const rows = qc.getQueryData<Program[]>(programsQ.queryKey) ?? [];
       const cur = rows.find((r) => r.agent === body.agent)!;
@@ -69,7 +66,8 @@ test("useAddonCheck waits for detect, checks npm addons once per open, silences 
         addons: cur.addons?.map((a) => a.id === body.addon ? { ...a, newer: "0.2.0" } : a),
       });
     }
-    return Response.json(qc.getQueryData(programsQ.queryKey) ?? []);
+    const rows = qc.getQueryData<Program[]>(programsQ.queryKey) ?? [];
+    return Response.json(rows.map((r) => (r.agent === "pi" && job ? { ...r, running: "check" } : r)));
   });
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -146,19 +144,20 @@ test("useAddonCheck waits for detect, checks npm addons once per open, silences 
     await flush();
     expect(posts).toEqual([{ agent: "dsh", action: "addon-check", addon: "usage" }]);
 
-    // A busy refusal retries at most once after invalidation.
+    // Refused for a job under way: asked again once that is over.
     act(() => root.unmount());
-    busyChecks = 5;
+    job = true;
     posts.length = 0;
     qc.setQueryData(programsQ.queryKey, [piReady, dshExternal]);
     root = createRoot(host);
     act(() => root.render(<QueryClientProvider client={qc}><Rows /></QueryClientProvider>));
     await flush();
     await flush();
-    expect(posts).toEqual([
-      { agent: "pi", action: "addon-check", addon: "usage" },
-      { agent: "pi", action: "addon-check", addon: "usage" },
-    ]);
+    expect(posts).toHaveLength(1);
+    job = false;
+    await act(async () => { qc.setQueryData(programsQ.queryKey, [piReady, dshExternal]); });
+    await flush();
+    expect(posts).toHaveLength(2);
     expect(toastSpy).not.toHaveBeenCalled();
   } finally {
     act(() => root.unmount());

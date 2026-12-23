@@ -58,6 +58,7 @@ type programRequest struct {
 	StopIdle bool      `json:"stopIdle"`
 }
 
+// decorateLocked is row as answered: each addon from npm with the newer version last looked up.
 func (p *programJobs) decorateLocked(row programState) programState {
 	if len(row.Addons) == 0 {
 		return row
@@ -74,17 +75,6 @@ func (p *programJobs) decorateLocked(row programState) programState {
 	}
 	row.Addons = addons
 	return row
-}
-
-func (s *Server) ensureProgramLocked() {
-	p := &s.programs
-	if p.engine == nil {
-		home, _ := s.hostHome()
-		p.engine = installer.New(home, s.m.ShellEnv())
-	}
-	if p.rows == nil {
-		p.rows = map[api.Agent]programState{}
-	}
 }
 
 func (p *programJobs) setAddonLatest(a api.Agent, id, latest string) {
@@ -127,22 +117,16 @@ func (s *Server) programAction(w http.ResponseWriter, r *http.Request) {
 		}
 		p := &s.programs
 		p.mu.Lock()
-		s.ensureProgramLocked()
 		row, ok := p.rows[req.Agent]
 		if !ok {
-			s.startProgramLocked(programRequest{Agent: req.Agent, Action: "detect"})
-			p.mu.Unlock()
-			refuse(w, fault.Busy, "operation in progress")
-			return
-		}
-		if row.Running != "" {
-			p.mu.Unlock()
-			refuse(w, fault.Busy, "operation in progress")
-			return
+			row = s.startProgramLocked(programRequest{Agent: req.Agent, Action: "detect"})
 		}
 		engine := p.engine
 		p.mu.Unlock()
-
+		if row.Running != "" {
+			refuse(w, fault.Busy, "operation in progress")
+			return
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 		latest, err := engine.LatestAddon(ctx, req.Agent, req.Addon)
 		cancel()
@@ -183,7 +167,13 @@ func (s *Server) programAction(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) startProgramLocked(req programRequest) programState {
 	p := &s.programs
-	s.ensureProgramLocked()
+	if p.engine == nil {
+		home, _ := s.hostHome()
+		p.engine = installer.New(home, s.m.ShellEnv())
+	}
+	if p.rows == nil {
+		p.rows = map[api.Agent]programState{}
+	}
 	row := p.rows[req.Agent]
 	row.Agent = req.Agent
 	row.Running = req.Action
@@ -280,7 +270,9 @@ func (s *Server) runProgram(req programRequest, row programState) {
 			if !update.Newer(target, addon.Version) {
 				break
 			}
-			addon.Newer = target
+			// The published row shares its addons, and polls read them: set on a copy.
+			row.Addons = slices.Clone(row.Addons)
+			row.Addon(req.Addon).Newer = target
 		}
 		run, err = p.engine.Plan(ctx, row.Info, req.Action, req.Addon)
 		if err != nil {
