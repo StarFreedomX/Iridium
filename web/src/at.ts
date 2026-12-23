@@ -6,6 +6,9 @@ import { createContext, use } from "react";
 /** The linked Iridium's node ID; "" this one. */
 export const ServerCtx = createContext("");
 export const useServer = () => use(ServerCtx);
+/** The computer whose settings they are, by its app's ID: one with no Iridium of its own to ask, told
+ *  by this one; "" none (serverswitch.tsx). */
+export const ComputerCtx = createContext("");
 /** This part is another Iridium's settings. */
 export const useFar = () => use(ServerCtx) !== "";
 

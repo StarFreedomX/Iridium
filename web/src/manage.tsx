@@ -32,10 +32,10 @@ import {
   VenetianMask,
   Paperclip,
 } from "lucide-react";
-import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, Fragment, use, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AppDownloadPage } from "./appsettings";
-import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ, TIER_KEY } from "./machineroster";
+import { accessQ, ComputerMembers, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ, TIER_KEY } from "./machineroster";
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
@@ -98,9 +98,9 @@ import { sidebarMode, type SidebarMode } from "./sidebarmode";
 import { oldText } from "./nodebadge";
 import { waveLeaf } from "./wavehue";
 import { orderByLink, placeLink, saveLinkOrder } from "./linkorder";
-import { useFar, useServer } from "./at";
+import { ComputerCtx, useFar, useServer } from "./at";
 import { isServerReady, serverAhead, ServerScope } from "./server";
-import { ServerPick, useServers } from "./serverswitch";
+import { computerOf, ServerPick, useGone, useServers } from "./serverswitch";
 import { useMoves } from "./motion";
 import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
@@ -213,7 +213,15 @@ export function SettingsView({
   const data = q.data;
   const me = useMe().data;
   const appState = useApp();
-  const { manages, bash, computers, remoteComputers, logins, seesSecrets, secrets, roles, seesRoles } = useSettingsSight();
+  const sight = useSettingsSight();
+  const { computers, remoteComputers, logins, secrets, roles } = sight;
+  const servers = useServers();
+  // One's own computer with no Link: its members and its own page, all of it told by this Iridium.
+  const picked = use(ComputerCtx);
+  const lite = picked ? computers.find((a) => a.id === picked) : undefined;
+  const [manages, bash, seesSecrets, seesRoles] = lite ? [false, false, false, false] : [sight.manages, sight.bash, sight.seesSecrets, sight.seesRoles];
+  // A linked Iridium's machine that is one's own computer here too: that one's roster is here.
+  const beside = far ? servers.find((s) => s.current)?.computer : undefined;
   const needs = useConfirms();
   const update = useUpdate().data;
   const all = useComputers();
@@ -264,7 +272,7 @@ export function SettingsView({
     ...(url ? { url } : {}),
   }));
 
-  const seesIr = manages || bash;
+  const seesIr = manages || bash || !!lite;
 
   // Merge outgoing and incoming Links for the same peer node into a single entry showing the peer's
   // circular PeerFace avatar, name, and a bottom-right corner badge for one-way links.
@@ -309,7 +317,7 @@ export function SettingsView({
   }
   const linkRows = orderByLink(rawLinkRows, linkOrder, (r) => r.peerId);
   const canReorderLinks = bash && linkRows.length > 1;
-  const showLinks = linkRows.length > 0 || manages;
+  const showLinks = !lite && (linkRows.length > 0 || manages);
 
   const tops: string[] = ["me", "looks", "fun", "cache", "guide"];
   if (!appState || needsAppUpgrade()) tops.push("app");
@@ -317,14 +325,15 @@ export function SettingsView({
   if (bash) tops.push("harness");
   if (manages) tops.push("storage");
   if (seesRoles) tops.push("roles");
-  if (manages) tops.push("scripts", "members");
+  if (manages) tops.push("scripts");
+  if (manages || lite) tops.push("members");
   if (bash || manages) {
     tops.push("bots");
     if (needs.length || held) tops.push("requests");
   }
   if (showLinks) tops.push("links");
   if (seesSecrets) tops.push("secrets");
-  if (me) tops.push("computers");
+  if (me && !lite) tops.push("computers");
 
   const resolvePath = (x: string): string[] => {
     if (x === "agents" || x === "harness") return bash ? ["harness"] : [];
@@ -332,7 +341,7 @@ export function SettingsView({
     if (x === "roles") return seesRoles ? ["roles"] : [];
     if (x.startsWith("r:")) return seesRoles ? ["roles"] : [];
     if (x === "scripts") return manages ? ["scripts"] : [];
-    if (x === "members") return manages ? ["members"] : bash ? ["bots"] : [];
+    if (x === "members") return manages || lite ? ["members"] : bash ? ["bots"] : [];
     if (x === "m:local") return manages ? ["members"] : [];
     if (x === "m:bot" || x === "apps" || x === "bots") return bash || manages ? ["bots"] : [];
     if (x.startsWith("m:")) return manages ? ["members"] : [];
@@ -344,7 +353,7 @@ export function SettingsView({
     }
     if (x === NEW_LINK) return manages ? ["links", NEW_LINK] : [];
     if (x === NEW_APP) return manages ? ["bots", NEW_APP] : [];
-    if (x === "machines" || x === "computers") return me ? ["computers"] : ["me"];
+    if (x === "machines" || x === "computers") return lite ? [] : me ? ["computers"] : ["me"];
     return tops.includes(x) ? [x] : [];
   };
   const pathOf = (x?: SettingsTab): string[] => (x ? resolvePath(x) : []);
@@ -375,7 +384,7 @@ export function SettingsView({
   const asked = path ?? pathOf(tab);
   // Desktop shows a default page beside the sidebar; mobile starts at the overview list inside
   // the bottom panel and pushes/flips into the selected page in place.
-  const at = wide ? (asked.length ? asked : [far ? "ir" : "me"]) : asked;
+  const at = wide ? (asked.length ? asked : [lite ? "members" : far ? "ir" : "me"]) : asked;
   const cur = at[at.length - 1] ?? "";
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
@@ -412,7 +421,7 @@ export function SettingsView({
   const [back, setBack] = useState(false);
   const pick = (raw: string) => {
     // On a linked server's settings, what is this one's and this device's goes back there.
-    if (far && HERE_TABS.includes(raw)) return onServer?.("", raw as SettingsTab);
+    if ((far || lite) && HERE_TABS.includes(raw)) return onServer?.("", raw as SettingsTab);
     if (raw === "roles" || raw.startsWith("r:") || cur.startsWith("r:")) showRole("");
     const next = resolvePath(raw);
     if (!next.length) return;
@@ -482,7 +491,13 @@ export function SettingsView({
 
   const hasFooterMe = wide && fullPage && !!onClose && !appState;
   const hasWorkGroup = bash || seesRoles || manages;
-  const hasCollabGroup = manages || bash || showLinks || !!me;
+  const hasCollabGroup = !lite && (manages || bash || showLinks || !!me);
+  // The page kept over a switch; a machine that is one's own computer opens at its members.
+  const pickServer = (id: string) => {
+    const tab = HERE_TABS.includes(lit) ? "ir" : lit;
+    const own = !!servers.find((s) => s.id === id)?.computer;
+    return onServer?.(id, (computerOf(id) || (own && tab === "ir") ? "members" : tab) as SettingsTab);
+  };
   const hasNodeGroup = seesSecrets || manages;
   const ownName = data?.ownName;
 
@@ -493,7 +508,7 @@ export function SettingsView({
     <div className="flex flex-col pb-4">
       <NavGroup first>
         <ServerPick
-          {...(onServer ? { onServer: (node: string) => onServer(node, (HERE_TABS.includes(lit) ? "ir" : lit) as SettingsTab) } : {})}
+          {...(onServer ? { onServer: pickServer } : {})}
           {...(seesIr
             ? {
                 page: {
@@ -506,7 +521,7 @@ export function SettingsView({
             : {})}
         />
         {/* One's own page is this Iridium's: no row of it in a linked one's settings, which it would leave (kumo, 2026-12-23). */}
-        {!hasFooterMe && !far && (
+        {!hasFooterMe && !far && !lite && (
           <button
             type="button"
             role="treeitem"
@@ -523,7 +538,7 @@ export function SettingsView({
             <span className="min-w-0 flex-1 truncate text-md leading-5 font-medium text-ink">{me?.name}</span>
           </button>
         )}
-        {row("guide")}
+        {lite ? row("members") : row("guide")}
         {(bash || manages) &&
           (needs.length > 0 || held) &&
           row(
@@ -604,7 +619,20 @@ export function SettingsView({
     ) : cur === "app" ? (
       <AppDownloadPage Head={Head} Block={Block} app={appState} pwa={!appState && installHow && <Block><InstallField /></Block>} />
     ) : cur === "ir" ? (
-      <IrPage host={computers.find((a) => a.host)} />
+      lite ? (
+        <ComputerDetail key={lite.id} a={lite} roster={false} />
+      ) : (
+        <>
+          <IrPage host={computers.find((a) => a.host)} />
+          {beside && (
+            <ServerScope node="">
+              <Block title={t("manage.computers")}>
+                <ComputerDetail key={beside.id} a={beside} head={false} roster={false} />
+              </Block>
+            </ServerScope>
+          )}
+        </>
+      )
     ) : cur === "harness" ? (
       <HarnessOverviewPage kinds={kinds} computers={all} focusKey={focusHarness} />
     ) : cur === "roles" ? (
@@ -615,8 +643,11 @@ export function SettingsView({
       <RequestsList needs={needs} />
     ) : cur === "secrets" ? (
       <SecretsList />
+    ) : cur === "members" && lite ? (
+      <ComputerMembersPage a={lite} />
     ) : cur === "members" ? (
       <MembersOverviewPage
+        {...(beside ? { computer: beside } : {})}
         logins={logins}
         invites={invites}
         invite={!!me?.public}
@@ -661,8 +692,8 @@ export function SettingsView({
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
 
   const part = PARTS[lit];
-  const partMark = lit === "me" ? <Avatar src={me?.avatar} name={me?.name ?? ""} size={18} pattern={me?.id} /> : lit === "ir" ? <ServerFace size={18} /> : part && icon(part[0], false, 17);
-  const partName = lit === "me" ? t("manage.accounts") : lit === "ir" ? t("app.servers") : part?.[1];
+  const partMark = lit === "me" ? <Avatar src={me?.avatar} name={me?.name ?? ""} size={18} pattern={me?.id} /> : lit === "ir" ? lite ? <ComputerFace a={lite} size={18} /> : <ServerFace size={18} /> : part && icon(part[0], false, 17);
+  const partName = lit === "me" ? t("manage.accounts") : lit === "ir" ? (lite?.name ?? t("app.servers")) : part?.[1];
   const canBack = wide ? at.length > 1 : at.length > 0;
   const [bar] = useState(barAt);
   const nav = {
@@ -796,21 +827,31 @@ const LATE = 6_000;
 /** The settings of the server picked at the list's top (serverswitch.tsx): this one's or a linked
  *  one's, the same view of another's answers (server.tsx), at the same page. */
 export function SettingsWindow(props: Omit<Parameters<typeof SettingsView>[0], "onServer">) {
-  const [at, setAt] = useState<{ node: string; tab?: SettingsTab; n: number }>({ node: "", n: 0 });
+  // id: a server's, or a computer's with no Link (serverswitch.tsx).
+  const [at, setAt] = useState<{ id: string; tab?: SettingsTab; n: number }>({ id: "", n: 0 });
+  const computer = computerOf(at.id);
+  const node = computer ? "" : at.id;
+  // One disconnected for good (删除连接), or no longer one's own: this Iridium's again.
+  if (useGone(at.id)) setAt((a) => ({ id: "", tab: "computers", n: a.n + 1 }));
   const [was, setWas] = useState(props.tab);
   const turn = useRef(0);
   if (props.tab !== was) {
     setWas(props.tab);
-    setAt({ node: "", n: 0 });
+    setAt({ id: "", n: 0 });
   }
-  const onServer = useCallback(async (node: string, tab?: SettingsTab) => {
+  const onServer = useCallback(async (id: string, tab?: SettingsTab) => {
     const mine = ++turn.current;
+    const node = computerOf(id) ? "" : id;
     // Its answers are here already but the first time a device reads it: the server shown stays till then.
     if (!isServerReady(node)) await Promise.race([serverAhead(node).catch(() => {}), new Promise((r) => setTimeout(r, LATE))]);
-    if (mine === turn.current) setAt((a) => ({ node, ...(tab ? { tab } : {}), n: a.n + 1 }));
+    if (mine === turn.current) setAt((a) => ({ id, ...(tab ? { tab } : {}), n: a.n + 1 }));
   }, []);
   const view = { ...props, tab: at.tab ?? props.tab, onServer };
-  return <ServerScope node={at.node}>{at.node ? <FarSettings key={at.n} {...view} /> : <SettingsView key={at.n} {...view} />}</ServerScope>;
+  return (
+    <ServerScope node={node}>
+      <ComputerCtx value={computer}>{node ? <FarSettings key={at.n} {...view} /> : <SettingsView key={at.n} {...view} />}</ComputerCtx>
+    </ServerScope>
+  );
 }
 
 /** A linked Iridium's: shown to a Member there, else why not. */
@@ -1675,8 +1716,21 @@ function ScriptActorRow({ a, kind }: { a: ActorInfo; kind: "script" | "cron" }) 
   );
 }
 
+/** The members of a computer with no Link. */
+function ComputerMembersPage({ a }: { a: App }) {
+  return (
+    <div className="flex flex-col">
+      <Head name={t("settings.members")} />
+      <Block>
+        <ComputerMembers machine={a.id} manage />
+      </Block>
+    </div>
+  );
+}
+
 /** 成员页：本机默认展开（kumo，2026-12-23），已配对的出站 Link 对端收起，点击原地展开（kumo #1435–#1440），不再跳二级页。 */
 function MembersOverviewPage({
+  computer,
   logins,
   invites,
   invite,
@@ -1684,6 +1738,9 @@ function MembersOverviewPage({
   apps,
   appLogins,
 }: {
+  /** One's own computer at this machine: who may use its terminal and screen, told by this
+   *  Iridium, over who may use the agents there. */
+  computer?: App;
   logins: Login[];
   invites: PendingInvite[];
   invite: boolean;
@@ -1711,7 +1768,14 @@ function MembersOverviewPage({
   return (
     <div className="flex flex-col">
       <Head name={t("settings.members")} />
-      <Block>
+      {computer && (
+        <ServerScope node="">
+          <Block title={t("roster.pc")}>
+            <ComputerMembers machine={computer.id} manage />
+          </Block>
+        </ServerScope>
+      )}
+      <Block {...(computer ? { title: t("roster.node") } : {})}>
         <div className="flex flex-col gap-1">
           <FoldCard
             who="m:local"
@@ -3588,7 +3652,9 @@ function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
   );
 }
 
-export function ComputerDetail({ a }: { a: App }) {
+/** head: its face and name over it; roster: who may use it under it (those of a machine picked at the
+ *  settings' top are its 成员). */
+export function ComputerDetail({ a, head = true, roster: listed = true }: { a: App; head?: boolean; roster?: boolean }) {
   const far = useFar();
   const api = useApi();
   const qc = useQueryClient();
@@ -3615,40 +3681,42 @@ export function ComputerDetail({ a }: { a: App }) {
   };
   return (
     <div className="flex flex-1 flex-col">
-      <Head
-        avatar={(size) =>
-          a.host ? (
-            <Tip label={t("apps.serverFace")}>
-              <button type="button" aria-label={t("apps.serverFace")} onClick={hostFace.open} className="face-o group g-press grid shrink-0 rounded-full">
-                <ServerFace size={size} over={<FaceChangeOver size={size} />} />
-              </button>
-            </Tip>
-          ) : (
-            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
-              {may ? (
-                <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={size} icon={Monitor} />
-              ) : (
-                <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />
-              )}
-            </span>
-          )
-        }
-        title={a.host ? "Iridium" : a.name}
-        name={a.host ? "Iridium" : <Name id={a.id} name={a.name} fixed={!may} />}
-        figures={
-          <>
-            {a.id === me?.app && !a.host && <span>{t("term.this")}</span>}
-            {!a.host && (
-              <span className="flex items-center gap-1.5">
-                <Seen online={a.online} at={Math.max(m?.seenAt ?? 0, a.lastSeenAt ?? 0) || a.createdAt || 0} />
+      {head && (
+        <Head
+          avatar={(size) =>
+            a.host ? (
+              <Tip label={t("apps.serverFace")}>
+                <button type="button" aria-label={t("apps.serverFace")} onClick={hostFace.open} className="face-o group g-press grid shrink-0 rounded-full">
+                  <ServerFace size={size} over={<FaceChangeOver size={size} />} />
+                </button>
+              </Tip>
+            ) : (
+              <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
+                {may ? (
+                  <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={size} icon={Monitor} />
+                ) : (
+                  <Avatar src={a.avatar} name={a.name} size={size} icon={Monitor} />
+                )}
               </span>
-            )}
-            {m?.latency ? <span>{m.latency} ms</span> : null}
-            <span>{osName(m)}</span>
-            {m?.stale && <span>{t("computer.stale", { v: m.stale })}</span>}
-          </>
-        }
-      />
+            )
+          }
+          title={a.host ? "Iridium" : a.name}
+          name={a.host ? "Iridium" : <Name id={a.id} name={a.name} fixed={!may} />}
+          figures={
+            <>
+              {a.id === me?.app && !a.host && <span>{t("term.this")}</span>}
+              {!a.host && (
+                <span className="flex items-center gap-1.5">
+                  <Seen online={a.online} at={Math.max(m?.seenAt ?? 0, a.lastSeenAt ?? 0) || a.createdAt || 0} />
+                </span>
+              )}
+              {m?.latency ? <span>{m.latency} ms</span> : null}
+              <span>{osName(m)}</span>
+              {m?.stale && <span>{t("computer.stale", { v: m.stale })}</span>}
+            </>
+          }
+        />
+      )}
       {face.crop}
       {hostFace.crop}
       {face.input}
@@ -3677,9 +3745,9 @@ export function ComputerDetail({ a }: { a: App }) {
       </Block>
       {!far && <TermRows computer={a.id} may={mayShell(a, me)} />}
       {/* Who may use it: the one roster (machineroster.tsx), this Iridium's or the computer's own. */}
-      {(a.host ? !!me?.admin : !!m) && (
+      {listed && (a.host ? !!me?.admin : !!m) && (
         <Block title={t("link.whoUses")}>
-          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <MachineRoster machine={a.id} manage={canManage} />}
+          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <ComputerMembers machine={a.id} manage={canManage} />}
           {!a.host && m && <p className="m-0 px-2.5 pt-1 text-[11.5px] text-ink-3">{t("computers.rosterHint")}</p>}
         </Block>
       )}

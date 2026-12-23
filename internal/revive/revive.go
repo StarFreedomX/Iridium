@@ -16,7 +16,8 @@ import (
 
 // MachineHeader is how this computer's Iridium says, dialing another to drive agents there
 // (link.AgentsPath), which computer it is (machineid.Hash): the one whose executor ran that
-// Iridium's sessions, if any.
+// Iridium's sessions, if any. The other keeps it too, to know that Iridium and a computer of its
+// own at the same machine for one (server.machineOf).
 const MachineHeader = "X-Iridium-Machine"
 
 // RanFor is whether session id ran on this computer, at its executor, for the Iridium at

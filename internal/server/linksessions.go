@@ -207,8 +207,16 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(64 << 20)
 	// Revive: once for each Iridium linked, the first time it connects past 0.2.107 (upgrade.go).
-	if machine := r.Header.Get(revive.MachineHeader); machine != "" && s.st.Kept(reviveDone(c.App)) == "" {
-		go s.reviveAt(c.App, machine)
+	if machine := r.Header.Get(revive.MachineHeader); machine != "" && len(machine) <= 128 {
+		if s.st.Kept(reviveDone(c.App)) == "" {
+			go s.reviveAt(c.App, machine)
+		}
+		if s.st.Kept(machineOf+c.App) != machine {
+			if err := s.st.Keep(machineOf+c.App, machine); err != nil {
+				s.logf("server: the machine of app %s: %v", c.App, err)
+			}
+			s.terminalsChanged()
+		}
 	}
 	// A failure logged once, till it is another (one refused as of another version dials again
 	// and again: link's driveSessions).

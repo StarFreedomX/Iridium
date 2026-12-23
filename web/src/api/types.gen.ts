@@ -1065,6 +1065,11 @@ export interface App {
    * through the machine roster ("*": every login with host bash). The owner can see all shares.
    */
   users?: string[];
+  /**
+   * Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+   * own ID each said (internal/machineid); "" none, or several say so.
+   */
+  node?: string;
   managedLogins?: boolean;
   /**
    * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).

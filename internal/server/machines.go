@@ -137,7 +137,46 @@ func (s *Server) machineSeen(id string) {
 	s.terminalsChanged()
 }
 
-// The machine hash is kept for session migration (revive.go), never for login ownership.
+// machineOf is where the machine a linked Iridium runs at is kept, by its app's ID, as it says it
+// each time it connects (revive.MachineHeader).
+const machineOf = "machine-of:"
+
+// nodesAtComputers is, for each computer another linked Iridium runs at too, that Iridium's app: one
+// machine is one row where machines are picked (docs/access.md). It only joins two rows on the page;
+// each keeps its own roster and no right is read from it.
+func (s *Server) nodesAtComputers(apps []gate.EndpointInfo) map[string]string {
+	said, err := s.st.KeptUnder(machineOf)
+	if err != nil || len(said) == 0 {
+		return nil
+	}
+	at := map[string]string{} // by machine; "" several
+	for _, e := range apps {
+		m := said[machineOf+e.ID]
+		if m == "" || e.Type != linkAppType {
+			continue
+		}
+		if _, two := at[m]; two {
+			at[m] = ""
+		} else {
+			at[m] = e.ID
+		}
+	}
+	rows, err := s.st.Machines()
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		var k keptComputer
+		if json.Unmarshal(r.Info, &k) == nil && k.MachineID != "" && at[k.MachineID] != "" {
+			out[r.Terminal] = at[k.MachineID]
+		}
+	}
+	return out
+}
+
+// The machine hash is kept for session migration (revive.go) and nodesAtComputers, never for login
+// ownership.
 type keptComputer struct {
 	api.Computer
 	MachineID string `json:"machineId,omitempty"`

@@ -74,7 +74,10 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string `json:"users,omitempty"`
+	Users []string `json:"users,omitempty"`
+	// Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+	// own ID each said (internal/machineid); "" none, or several say so.
+	Node          string   `json:"node,omitempty"`
 	ManagedLogins bool     `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`

@@ -84,6 +84,14 @@ Link 的 `on` 关闭时保留记录，停止提供全部能力；不再保存 Li
 
 权限拒绝仍是 403 和原错误码，消息按同一格式写出：被拒的操作、缺的权限和规则、调用者在本机的身份（本机登录及其身份、经某 Link 来的某人及其在该 Link 的身份、某人回合里的 Agent），以及谁能在哪里授予（如 `Settings › 成员`、`Settings › Link › <对方>`、本机这台机器）。Agent 的回合若本人已有该身份，消息说明需本人亲自操作。别的 Iridium 代本机自己的人来访时照旧拒绝，消息说明须本人直接在本机操作。检查处只写 `access.Denied` 的 What、Need、Rule，其余由 `Server.deny` 按调用者统一填写；HTTP、Satori 与 `ir` 显示同一句，网页原样显示。Agent 收到拒绝时，用一句话告诉本人需要什么权限、找谁授予，并以等待标签结束，不绕路（kumo，2026-12-15）。
 
+## 同一台机器（kumo，2026-12-23）
+
+- 一台机器既是自己的 Computer、又是 Link 过来的 Iridium 时，设置的切换列表里只列一项：`GET internal/apps` 里 Computer 的 `node` 是那个 Iridium 的应用 ID。
+- 依据是机器标识的哈希（`internal/machineid`）：Computer 在 hello 里报，Iridium 每次连上会话连接时在 `X-Iridium-Machine` 里报，存在 `machine-of:<应用>`。同一个哈希有几个 Iridium 报时，都不算。
+- 只影响网页把两条连接画成一项。两份名单各自独立，判权不看它。
+- 选中后，“成员”页上面是“终端与 Computer Use”（Computer 的名单，本机回答），下面是“Agent 与群组”（那台自己的成员页）。Link 断开，或自己在那边不是 Member 时，这一项是 Computer 的。
+- Computer 名单里别的节点的 `<节点>/*` 行不给任何权限，也不能再写入，只能移除。
+
 ## 接口
 
 - `GET /v1/internal/machines/{m}/access` 读取名单。Master 和 `admin` 可读全部，其他成员只读自己的一行。
