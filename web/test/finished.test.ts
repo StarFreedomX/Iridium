@@ -1,6 +1,7 @@
-// finished.ts: the promise as the browser's own, made from the animation's events.
-import { expect, test } from "vitest";
-import { finishedOf } from "../src/finished";
+// finished.ts: the promise as the browser's own, made from the animation's events; an animation a
+// script has had loses its timeline once it is done with, and only then.
+import { expect, test, vi } from "vitest";
+import { finishedOf, keep, LOOK } from "../src/finished";
 
 const animation = (playState: AnimationPlayState) => Object.assign(new EventTarget(), { playState }) as unknown as Animation;
 
@@ -19,4 +20,28 @@ test("rejects as it is cancelled; unheard, that is no error", async () => {
   const p = finishedOf(a);
   a.dispatchEvent(new Event("cancel"));
   await expect(p).rejects.toMatchObject({ name: "AbortError" });
+});
+
+test("lets go of what is done with, once its events have been sent; never of what is not", () => {
+  vi.useFakeTimers();
+  const one = (playState: AnimationPlayState, fill = "none", isConnected = true, more = {}) =>
+    keep({ playState, timeline: {}, effect: { target: { isConnected }, getTiming: () => ({ fill }) }, ...more } as unknown as Animation);
+  const css = { transitionProperty: "opacity" };
+  const done = [one("finished"), one("idle"), one("running", "none", false), one("finished", "both", false), one("idle", "none", false, css)];
+  const kept = [one("running"), one("finished", "forwards"), one("finished", "none", true, css), one("finished", "none", true, { animationName: "a" })];
+  // Seen done with, its events may be to come.
+  vi.advanceTimersByTime(LOOK);
+  expect(done.every((a) => a.timeline)).toBe(true);
+  vi.advanceTimersByTime(LOOK);
+  expect(done.map((a) => a.timeline)).toEqual(done.map(() => null));
+  vi.advanceTimersByTime(LOOK * 9);
+  expect(kept.every((a) => a.timeline)).toBe(true);
+  expect(vi.getTimerCount()).toBe(0);
+  // The next one had: those left are looked at again.
+  (kept[0] as { playState: string }).playState = "finished";
+  for (const a of kept.slice(1)) (a.effect as unknown as { target: { isConnected: boolean } }).target.isConnected = false;
+  one("running");
+  vi.advanceTimersByTime(LOOK * 2);
+  expect(kept.map((a) => a.timeline)).toEqual(kept.map(() => null));
+  vi.useRealTimers();
 });
