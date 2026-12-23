@@ -821,15 +821,6 @@ body {
   }
 }
 
-/* The liquid's paints (chat/liquid.ts draws the effort slider's fill; the user, 2026-11-06), for
-   what shows them still: the level's name, UltraCode's switch. Oil orange, fire, vivid pink. */
-:root {
-  --liquid: linear-gradient(90deg, #e9822f, #ff4a17 45%, #ff2f82);
-}
-.switch.liquid[aria-checked="true"] {
-  background: linear-gradient(to bottom, oklch(1 0 0 / 0.22), oklch(1 0 0 / 0) 55%), var(--liquid);
-}
-
 /* Thin, quiet scrollbars. */
 * {
   scrollbar-width: thin;

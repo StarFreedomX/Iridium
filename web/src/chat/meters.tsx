@@ -25,6 +25,7 @@ import { refreshNodeState } from "../chats";
 import { farNode, isFar } from "../node";
 import { EffortSlider, levelName, noteLevelNames } from "./effort";
 import { hasMark, ModeMark, modeName } from "../modes";
+import { waveLeaf } from "../wavehue";
 import { openUsage, type UsageAt } from "../route";
 import { currentWindows, providerName, quotaAccountKey, quotaFor, quotaKey, quotaRead, refreshQuota, shortWindowTag, useQuota, useReading, useUsageQuota, windowFor, windowName } from "../quota";
 
@@ -1002,8 +1003,8 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
   const cur = cycle?.cur;
   const name = feat && [feat.label, cur?.label].filter(Boolean).join(" · ");
   const tip = feat && [name, feat.title].filter(Boolean).join(" · ");
-  // One key, its mark, pressed or not (the user, 2026-11-06); lit warm when on. A plugin's the
-  // same (the user, 2026-11-09).
+  // One key, its mark, pressed or not (the user, 2026-11-06); lit in the liquid's colour when on. A
+  // plugin's the same (the user, 2026-11-09).
   const featKey = feat && (
     <Tip label={tip}>
       <button
@@ -1012,9 +1013,9 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
         aria-label={name}
         disabled={feat.disabled}
         onClick={() => cycle && press(cycle.next, cycle.want)}
-        className={cn("g-press grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-(--dur-2) disabled:opacity-40 pointer-coarse:size-10", feat.pressed ? "g-picked text-[#ff4a17] hover:g-picked" : "text-ink-4 hover:g-picked hover:text-ink-2")}
+        className={cn("g-press grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-(--dur-2) disabled:opacity-40 pointer-coarse:size-10", feat.pressed ? "g-picked hover:g-picked" : "text-ink-4 hover:g-picked hover:text-ink-2")}
       >
-        <span key={cur?.press ?? ""} className="g-pop grid place-items-center">
+        <span key={cur?.press ?? ""} {...(feat.pressed ? waveLeaf : {})} className={cn("g-pop grid place-items-center", feat.pressed && "g-tint-accent")}>
           <KeyMark icon={cur?.icon ?? feat.icon} size={16} className={cn("transition-transform duration-(--dur-2) ease-(--ease-spring)", feat.pressed && "scale-110")} />
         </span>
       </button>
@@ -1022,7 +1023,7 @@ export function featKeys(keys: AttachedKey[], press: (next: AttachedKey, want: R
   );
   // On: said in words beside the level too (the user, 2026-11-06).
   const featTag = feat?.pressed && (
-    <span key={name} className="g-fade text-xs font-medium text-[#ff4a17]">
+    <span key={name} {...waveLeaf} className="g-fade g-tint-accent text-xs font-medium">
       {name}
     </span>
   );
@@ -1332,7 +1333,7 @@ export function CardRunsLine({ text, more, mark, lead, className }: { text: stri
       {text && <span className="min-w-0 truncate">{text}</span>}
       {more && <span className="min-w-0 truncate text-ink-4">{more}</span>}
       {mark && (
-        <span title={mark.name} className="flex shrink-0 items-center text-[#ff4a17]">
+        <span title={mark.name} {...waveLeaf} className="g-tint-accent flex shrink-0 items-center">
           <KeyMark icon={mark.icon} size={11} />
           <span className="sr-only">{mark.name}</span>
         </span>
@@ -1371,7 +1372,7 @@ export function EffortBars({ level, levels, set, live, name = levelName, small }
       {/* The liquid: a window over it slid back from the front, the liquid slid as far the other
           way, so it stays where it is and only its front moves. */}
       <span className={cn("absolute inset-0 overflow-hidden rounded-full", glide, !on && "opacity-0")} style={{ transform: `translateX(${-(1 - f) * run}px)` }}>
-        <span className={cn("absolute inset-0", glide)} style={{ background: "var(--liquid)", transform: `translateX(${(1 - f) * run}px)` }} />
+        <span {...waveLeaf} className={cn("g-tint-grad-x absolute inset-0", glide)} style={{ transform: `translateX(${(1 - f) * run}px)` }} />
       </span>
       <span className={cn("absolute left-0 rounded-full bg-[#fff] shadow-[0_0.5px_1.5px_oklch(0_0_0/0.3)]", glide)} style={{ width: k, height: k, top: (h - k) / 2, transform: `translateX(${(h - k) / 2 + f * run}px)` }} />
     </span>
