@@ -441,6 +441,13 @@ body,
 #root {
   height: 100%;
 }
+/* What scrolls stacks its own: else WebKit stacks each positioned thing in it with the page's, every
+   one a layer clipped by itself, and the page's words over them on another as large as the window.
+   The session list alone, on a Mac (2026-12-23): 556 layers and 240 MB, with this 82 and 145 MB, a
+   fifth less work at each frame. */
+:where(.overflow-auto, .overflow-y-auto, .overflow-x-auto, .overflow-scroll, .overflow-y-scroll, .overflow-x-scroll, .soft-bar) {
+  isolation: isolate;
+}
 /* Nothing kept from scrolling down at the root: the browser's own pull to refresh needs the
    root to be one it may pull (kumo, 2026-11-25: with overflow hidden, or overscroll-behavior none,
    on html and body it was gone). Sideways alone is held. */
