@@ -795,8 +795,8 @@ func (s *Server) voicesOf(c store.Channel) []string {
 // lastSaid is message m as a row of the list shows it under its name: who said it, what.
 func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api.LastSaid {
 	// Render forwards before clipping the preview, while their closing tags are still present.
-	// Files are shown by kind ([图片], [文件]), never by path.
-	text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
+	// Files are shown by kind ([图片], [文件]), never by path; links by their words.
+	text := transcript.Line(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
 	for _, f := range m.D.Files {
 		word := "[文件]"
 		if f.Kind == api.FileKindImage {

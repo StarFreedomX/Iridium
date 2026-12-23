@@ -21,7 +21,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { api } from "./api/client";
 import { useQuery } from "./api/query";
 import type { Agent, ManagedProc, ProcDetectedStart, ProcHost, ProcSample } from "./api/types.gen";
@@ -30,12 +30,13 @@ import { openStage, webpagesQ } from "./chat/channel/stagestate";
 import { PROC_DRAG, procLink } from "./chat/refs";
 import { Choose, type ChooseOption } from "./choose";
 import { t, useLang } from "./i18n";
+import { useMoves } from "./motion";
 import { createAt } from "./places";
 import { closeProcs, consumeProcFocus, handProcToChat, procsQ, setProcDragging, useProcFocus, useProcsOpen } from "./procsopen";
 import { openChat, useRoute } from "./route";
 import { errText, toast } from "./toast";
 import { openTermAt } from "./tty/open";
-import { agentName, cn, IconKey, IrMark, MonitorCodeIcon, PHONE, TerminalIcon, Tip, useMedia } from "./ui";
+import { agentName, cn, IconKey, IrMark, keep, kept, MonitorCodeIcon, PHONE, TerminalIcon, Tip, useMedia } from "./ui";
 
 function formatBytes(n?: number): string {
   if (!n || n <= 0) return "0 B";
@@ -212,6 +213,64 @@ const TEXT_KEY =
   "g-press inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-ink-2 whitespace-nowrap hover:g-picked hover:text-ink disabled:opacity-45";
 
 type FilterKind = "all" | "service" | "agent" | "system";
+type SortKind = "default" | "cpu" | "memory" | "uptime";
+/** The order picked, kept on this device. */
+const SORT_KEY = "ir.procsSort";
+const sortKept = (): SortKind => {
+  const v = kept(SORT_KEY);
+  return v === "cpu" || v === "memory" || v === "uptime" ? v : "default";
+};
+
+/** What a process is sorted by, the most first; one not running is last. CPU is the mean of its
+ *  last samples: the latest alone jumps at every one. */
+function weight(p: ManagedProc, by: SortKind): number {
+  if (p.state !== "running" && p.state !== "starting") return -1;
+  if (by === "memory") return p.latest.memBytes;
+  if (by === "uptime") return p.startedAt ? Date.now() - p.startedAt : 0;
+  const last = p.history?.slice(-5) ?? [];
+  return last.length ? last.reduce((n, x) => n + x.cpuPercent, 0) / last.length : p.latest.cpuPercent;
+}
+
+/** procs in the order picked. As their use changes they change places at most once in RESORT, and
+ *  not while the pointer moves among them (held); a choice, or a process come or gone, at once. */
+const RESORT = 8000;
+function useSorted(procs: ManagedProc[], by: SortKind, held: () => boolean): ManagedProc[] {
+  const was = useRef<{ of: string; at: number; ids: string[] }>({ of: "", at: 0, ids: [] });
+  if (by === "default") {
+    was.current.of = "";
+    return procs;
+  }
+  const of = `${by}:${procs.map((p) => p.id).sort().join(",")}`;
+  const now = performance.now();
+  if (of !== was.current.of || (now - was.current.at > RESORT && !held())) {
+    const w = new Map(procs.map((p) => [p.id, weight(p, by)]));
+    was.current = { of, at: now, ids: [...procs].sort((a, b) => w.get(b.id)! - w.get(a.id)!).map((p) => p.id) };
+  }
+  const byID = new Map(procs.map((p) => [p.id, p]));
+  return was.current.ids.map((id) => byID.get(id)!);
+}
+
+/** What a process is found by: its name, port, PID, agent and channels. */
+const found = (p: ManagedProc, needle: string) =>
+  [procName(p), p.port && `:${p.port}`, p.pid && `#${p.pid}`, p.agent && agentName(p.agent as Agent), ...(p.channels ?? []).map((c) => c.name)].some((x) => x && x.toLowerCase().includes(needle));
+
+/** The cards, gliding as they change places. */
+function ProcGrid({ procs, by, draw }: { procs: ManagedProc[]; by: SortKind; draw: (p: ManagedProc) => ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const moved = useRef(-Infinity);
+  const sorted = useSorted(procs, by, () => performance.now() - moved.current < 3000);
+  useMoves(ref, true)(sorted.map((p) => p.id).join(","));
+  return (
+    <div ref={ref} onPointerMove={() => void (moved.current = performance.now())} className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))]">
+      {sorted.map((p) => (
+        <div key={p.id} data-flip={p.id} className="grid min-w-0 grid-cols-1">
+          {draw(p)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 type PanelView = { kind: "grid" } | { kind: "create" } | { kind: "detail"; id: string; tab: "console" | "config" };
 
 export default function ProcsWindow() {
@@ -224,6 +283,9 @@ export default function ProcsWindow() {
   const qc = useQueryClient();
 
   const [filter, setFilter] = useState<FilterKind>("all");
+  const [sort, setSort] = useState(sortKept);
+  const [query, setQuery] = useState("");
+  const needle = useDeferredValue(query).trim().toLowerCase();
   const [view, setView] = useState<PanelView>({ kind: "grid" });
   const [busyID, setBusyID] = useState<string | null>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -235,7 +297,10 @@ export default function ProcsWindow() {
   }, [open, focusedID]);
 
   useEffect(() => {
-    if (!open) setProcDragging(null);
+    if (!open) {
+      setProcDragging(null);
+      setQuery("");
+    }
     return () => setProcDragging(null);
   }, [open]);
 
@@ -291,6 +356,7 @@ export default function ProcsWindow() {
         return [...system, ...services, ...agents];
     }
   }, [filter, system, services, agents]);
+  const shown = needle ? visibleProcs.filter((p) => found(p, needle)) : visibleProcs;
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["procs"] });
 
@@ -482,19 +548,56 @@ export default function ProcsWindow() {
                   </button>
                 ))}
               </div>
+              <div className={cn("flex min-w-0 items-center gap-1", phone && "w-full")}>
+                <label className={cn("g-field flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-ink-3 pointer-coarse:h-9", phone ? "flex-1" : "w-44")}>
+                  <Search size={13} aria-hidden className="shrink-0" />
+                  <input
+                    type="text"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Escape") return;
+                      if (query) setQuery("");
+                      else e.currentTarget.blur();
+                    }}
+                    placeholder={t("procs.find")}
+                    aria-label={t("procs.find")}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    className="no-ring min-w-0 flex-1 bg-transparent text-xs text-ink outline-none placeholder:text-ink-3 pointer-coarse:text-base"
+                  />
+                </label>
+                <Choose
+                  value={sort}
+                  label={t("procs.sort")}
+                  className="h-7 shrink-0 text-xs text-ink-2 pointer-coarse:h-9"
+                  onChange={(v) => {
+                    setSort(v as SortKind);
+                    keep(SORT_KEY, v === "default" ? null : v);
+                  }}
+                  options={[
+                    { value: "default", label: t("procs.sort.default") },
+                    { value: "cpu", label: "CPU" },
+                    { value: "memory", label: t("procs.memory") },
+                    { value: "uptime", label: t("procs.uptime") },
+                  ]}
+                />
+              </div>
             </div>
 
             {/* Container List / Card Grid */}
             <div className={"no-bar min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 pt-1.5 pb-3.5"}>
-              {visibleProcs.length === 0 ? (
-                <p className="m-0 py-14 text-center text-sm text-ink-4">{t("procs.empty")}</p>
+              {shown.length === 0 ? (
+                <p className="m-0 py-14 text-center text-sm text-ink-4">{needle ? t("managed.noMatch") : t("procs.empty")}</p>
               ) : (
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))]">
-                  {visibleProcs.map((p) => {
+                <ProcGrid
+                  procs={shown}
+                  by={sort}
+                  draw={(p) => {
                     const canManage = p.kind !== "service" || p.canManage;
                     return (
                       <ContainerCard
-                        key={p.id}
                         p={p}
                         busy={busyID === p.id}
                         onInspect={() => setView({ kind: "detail", id: p.id, tab: "console" })}
@@ -509,8 +612,8 @@ export default function ProcsWindow() {
                         }}
                       />
                     );
-                  })}
-                </div>
+                  }}
+                />
               )}
             </div>
           </>
