@@ -176,6 +176,14 @@ export function useAt(id: string): ChannelAt | undefined {
 }
 export const atOf = (id: string) => clearedAt(id);
 
+let namedIn: string[] = [];
+const namedNow = () => {
+  const ids = Object.keys(named).filter((id) => clearedAt(id));
+  return ids.length === namedIn.length && ids.every((id, i) => id === namedIn[i]) ? namedIn : (namedIn = ids);
+};
+/** The channels with a message that names me and I have not read. */
+export const useNamedIn = (): readonly string[] => useSyncExternalStore(listen, namedNow, namedNow);
+
 /** Whether session id is quiet. */
 export function useQuiet(id: string): boolean {
   const get = () => quiet.has(id);

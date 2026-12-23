@@ -50,6 +50,7 @@ import { rowIn, setCarried, useCarried, useConfirms, useList } from "./store";
 import { follow, opened } from "./stream";
 import { ToastList, toasts } from "./toast";
 import { buildTree, flat, flatRecent, guestTree, FOLD_STEP, scratchKeys, withNodes } from "./tree";
+import { useMineTree } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { useFavorites } from "./favorites";
 import { usePickableGroups } from "./newchannel";
@@ -333,6 +334,8 @@ export function App() {
   // yourself (a row dragged, a session made) is drawn at once.
   const order = useMemo(() => orderOf(treeNow, recent).map((s) => s.id).join(), [treeNow, recent, favIds]);
   const tree = usePaced(treeNow, order);
+  // What the sidebar draws, and Alt+↑↓ goes by: one's own rows alone, if so chosen (onlymine.ts).
+  const drawn = useMineTree(tree, open);
 
   useEffect(() => follow(open), [open]);
   // Unread.
@@ -408,7 +411,7 @@ export function App() {
         e.preventDefault();
         setSheet(!sheetNow.current);
       } else if (e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && open && !e.defaultPrevented) {
-        const all = orderOf(tree, recent);
+        const all = orderOf(drawn, recent);
         const i = all.findIndex((s) => s.id === open);
         const next = all[i + (e.key === "ArrowDown" ? 1 : -1)];
         if (next) (e.preventDefault(), go({ name: "chat", id: next.id }, true));
@@ -416,7 +419,7 @@ export function App() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [tree, open, recent, favIds]);
+  }, [drawn, open, recent, favIds]);
   const sheetNow = useRef(sheetIsOut);
   sheetNow.current = sheetIsOut;
   const [sheetView, setSheetView] = useState<"sessions" | "inbox">("sessions");
@@ -590,7 +593,8 @@ export function App() {
   );
   const sidebar = (
     <Sidebar
-      tree={tree}
+      tree={drawn}
+      whole={tree}
       expanded={expanded}
       toggle={toggle}
       more={more}

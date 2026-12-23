@@ -384,6 +384,27 @@ export function foldersHolding(w: WsNode, path: string): Folder[] {
   return chain;
 }
 
+/** t with the rows mine alone (onlymine.ts): the folders left with none gone, and the groups, but
+ *  those own keeps and those with a group in them kept. What hangs under a row, and what is told of
+ *  sessions not drawn (unlisted, member), as in t. */
+export function mineTree(t: Tree, mine: (s: Session) => boolean, own: (w: WsNode) => boolean): Tree {
+  const folder = (f: Folder): Folder[] => {
+    const sessions = f.sessions.filter(mine), children = f.children.flatMap(folder);
+    return sessions.length || children.length ? [{ ...f, sessions, children }] : [];
+  };
+  const cut = (ws: WsNode[]): WsNode[] => {
+    const all = ws.map((w) => {
+      const rows = w.rows.flatMap((r): Row[] => (r.kind === "session" ? (mine(r.s) ? [r] : []) : folder(r.f).map((f) => ({ kind: "folder", f }))));
+      return { ...w, rows, count: rows.reduce((n, r) => n + (r.kind === "session" ? 1 : folderSessions(r.f).length), 0) };
+    });
+    const kept = new Set(all.filter((w) => w.rows.length || own(w)).map((w) => w.key));
+    const up = new Set(all.filter((w) => kept.has(w.key)).map(parentKey));
+    return all.filter((w) => kept.has(w.key) || up.has(w.key));
+  };
+  const workspaces = cut(t.workspaces);
+  return { ...t, workspaces, top: t.top === t.workspaces ? workspaces : cut(t.top), archived: t.archived.filter(mine) };
+}
+
 /** The deepest directory all paths are in ("" for none but the root); another machine's paths
  *  ("<machine>:C:/…", "<machine>:/…") keep their machine in front. */
 export function commonDir(paths: string[]): string {

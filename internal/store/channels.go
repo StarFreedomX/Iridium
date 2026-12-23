@@ -128,7 +128,13 @@ func (s *Store) AddChannelMessage(m ChannelMessage) (seq int64, added bool, err 
 			return 0, false, err
 		}
 	}
-	return seq, true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	if m.Kind == "user" && m.Author != "" {
+		s.voices.add(m.Channel, m.Author)
+	}
+	return seq, true, nil
 }
 
 // indexed is what a message is found by: its words, and the files and programs its data names

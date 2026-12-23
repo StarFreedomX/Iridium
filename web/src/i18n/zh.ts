@@ -335,6 +335,7 @@ export const zh = {
   "menu.view": "显示方式",
   "menu.viewGroups": "群组",
   "menu.viewRecent": "最近",
+  "menu.onlyMine": "只看自己",
   "game.open": "Game",
   "game.quit": "退出游戏",
   "menu.newHere": "在这里开新会话",

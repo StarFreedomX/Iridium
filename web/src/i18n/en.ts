@@ -345,6 +345,7 @@ export const en: Dict = {
   "menu.view": "Display",
   "menu.viewGroups": "Groups",
   "menu.viewRecent": "Recent",
+  "menu.onlyMine": "Only mine",
   "menu.pin": "Pin",
   "menu.unpin": "Unpin",
   "menu.favorite": "Add to favorites",

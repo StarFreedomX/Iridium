@@ -75,6 +75,8 @@ export const RECENT_STEP = 25;
 
 type Props = {
   tree: Tree;
+  /** tree with every row, given when 只看自己 may have cut it (onlymine.ts). */
+  whole?: Tree;
   expanded: (key: string) => boolean;
   toggle: (key: string) => void;
   /** How many of a folder's folded sessions were opened beyond the first few (app.tsx useExpanded). */
@@ -179,6 +181,7 @@ const FAV_HEAD = "fav-head";
 const HIDDEN = "hidden";
 
 export function Sidebar(p: Props) {
+  const whole = p.whole ?? p.tree;
   const machines = useMachines();
   // A guest's list is its groups and folders as a non-guest's, its channels given one by one flat
   // (app.tsx, tree.ts guestTree); nothing dragged into a new place (docs/api.md "身份"). Its
@@ -219,7 +222,7 @@ export function Sidebar(p: Props) {
   const me = useMe().data;
   const viewer = me ? (me.login ? me.id : me.app ? `${me.app}/*` : undefined) : undefined;
   const hungAt = new Map([...[...p.tree.hung].flatMap(([at, ss]) => ss.map((s) => [s.id, at] as const)), ...p.tree.member]);
-  const listed = new Set([...p.tree.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
+  const listed = new Set([...whole.workspaces.flatMap((w) => w.rows.flatMap((r) => (r.kind === "session" ? [r.s.id] : folderSessions(r.f).map((s) => s.id)))), ...hungAt.keys()]);
   const asked = new Set(p.confirms.flatMap((c) => (c.session && listed.has(c.session) ? [hungAt.get(c.session) ?? c.session] : [])));
   for (const [at, ss] of p.tree.hung) if (ss.some((s) => lampOf(s, viewer) === "waiting")) asked.add(at);
   const loose = p.confirms.filter((c) => !c.session || !listed.has(c.session));
@@ -736,7 +739,7 @@ export function Sidebar(p: Props) {
   // shown: its machine is said by the group above it (no cloud on its logo, no face after its name).
   // lane: the rows it may be dragged among (reorder.ts), none out of its place.
   // pinLine: at a group's root, a folder dropped on it is pinned, the line at the top of the first.
-  const wsByKey = useMemo(() => new Map(p.tree.workspaces.map((w) => [`${w.node ?? ""}#${w.id}`, w] as const)), [p.tree.workspaces]);
+  const wsByKey = useMemo(() => new Map(whole.workspaces.map((w) => [`${w.node ?? ""}#${w.id}`, w] as const)), [whole.workspaces]);
   const groupFor = (s: Session) => wsByKey.get(`${s.node ?? ""}#${s.workspace ?? 0}`);
   const row = (s: Session, depth: number, shown = false, flip = `s:${s.id}`, lane?: string, pinLine?: string, off = false, acceptOther?: boolean | ((d: Dragged) => boolean), reorder = true) => (
     <Fragment key={wasFlip(flip) ?? flip}>
@@ -1009,7 +1012,7 @@ export function Sidebar(p: Props) {
         {/* The link's dot and latency, by the name (the user, 2026-11-08). */}
         <LinkDot className="shrink-0" />
       </div>
-      <HeadKeys {...p} />
+      <HeadKeys {...p} tree={whole} />
     </div>
   );
 
@@ -1163,7 +1166,7 @@ export function Sidebar(p: Props) {
             )}
           </div>
         )}
-        {!(recent ? recentAll.length : p.tree.top.length) && !favs.length && <Empty tree={p.tree} />}
+        {!(recent ? recentAll.length : p.tree.top.length) && !favs.length && <Empty tree={whole} />}
         {listMenuEver && (
           <Menu.Root open={listMenuAt !== null} onOpenChange={(o) => !o && setListMenuAt(null)}>
             <MenuPortal>

@@ -151,6 +151,9 @@ type Session struct {
 	Channel bool `json:"channel,omitempty"`
 	// Grantable: a channel that may name a login as a member.
 	Grantable bool `json:"grantable,omitempty"`
+	// Voices: of a channel, the people who made it or have spoken in it ("<node>/<login>"): the
+	// page's 只看自己 tells one's own channels by it.
+	Voices []string `json:"voices,omitempty"`
 	// Agents: of a channel, the agents in it (docs/channels.md), in the order they joined. In: of
 	// a session, the channels it is in. Spawned: where it was started, if for a channel.
 	Agents  []ChannelAgent `json:"agents,omitempty"`

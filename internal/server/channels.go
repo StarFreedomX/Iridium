@@ -768,12 +768,28 @@ func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Sessi
 		}
 	}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
+	row.Voices = s.voicesOf(c)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
 	if m, ok := s.ch.Latest(c.ID); ok {
 		row.Last = s.lastSaid(m, over)
 	}
 	return row
+}
+
+// voicesOf are the people who made channel c or have spoken in it (api.Session.Voices).
+func (s *Server) voicesOf(c store.Channel) []string {
+	said, err := s.st.Voices(c.ID)
+	if err != nil {
+		s.logf("server: voices of %s: %v", c.ID, err)
+	}
+	var out []string
+	for _, who := range append([]string{c.Creator}, said...) {
+		if ident.IsPerson(who) && !slices.Contains(out, who) {
+			out = append(out, who)
+		}
+	}
+	return out
 }
 
 // lastSaid is message m as a row of the list shows it under its name: who said it, what.

@@ -786,6 +786,8 @@ var schema = []string{
 	// 2026-12-22); a row had both, and keeps both.
 	`ALTER TABLE access ADD COLUMN icu INTEGER NOT NULL DEFAULT 0;
     UPDATE access SET icu = 1 WHERE bash = 1 AND machine <> 'host' AND machine NOT GLOB 'link:*' AND machine NOT GLOB 'secret:*';`,
+	// 114: who has spoken in each channel, read off the index alone (Voices).
+	`CREATE INDEX channel_voices ON channel_messages(channel, author) WHERE kind = 'user' AND author <> '';`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -805,6 +807,8 @@ type Store struct {
 	key     []byte
 	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
 	msgs msgCache
+	// voices: who has spoken in each channel, read at once and added to as they speak (voices.go).
+	voices voiceCache
 	// unread: per-reader read positions and per-channel message summaries for UnreadOf (unread.go).
 	unread unreadCache
 	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
