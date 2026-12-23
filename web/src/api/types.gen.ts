@@ -4144,6 +4144,7 @@ export interface Profile {
   role?: string;
   persona?: string;
   avatar?: string;
+  face?: FaceInfo;
   color?: Color;
   session?: string;
   agent?: Agent;
@@ -4156,6 +4157,23 @@ export interface Profile {
    * Mine: the caller may change it.
    */
   mine?: boolean;
+}
+/**
+ * FaceFrom identifies which layer currently supplies an agent's displayed avatar.
+ */
+export const FaceFromOwn = "own";
+export const FaceFromRole = "role";
+export const FaceFromModel = "model";
+export const FaceFromNone = "";
+export type FaceFrom = typeof FaceFromOwn | typeof FaceFromRole | typeof FaceFromModel | typeof FaceFromNone;
+/**
+ * FaceInfo reports which layer supplies an agent's avatar and the role/model targets for changing
+ * defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
+ */
+export interface FaceInfo {
+  from: FaceFrom;
+  role?: string;
+  model?: string;
 }
 /**
  * ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.

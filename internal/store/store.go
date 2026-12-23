@@ -793,6 +793,9 @@ var schema = []string{
 	`ALTER TABLE usage ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
 	ALTER TABLE usage ADD COLUMN turns INTEGER NOT NULL DEFAULT 1;
 	CREATE INDEX usage_open ON usage(session) WHERE open = 1;`,
+	// 116: agent avatars in three layers (own, role card, model default) and 512px large images.
+	`ALTER TABLE profiles ADD COLUMN face_role TEXT NOT NULL DEFAULT '';
+	ALTER TABLE avatars ADD COLUMN large BLOB;`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

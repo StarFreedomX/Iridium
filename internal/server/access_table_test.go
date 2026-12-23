@@ -142,6 +142,8 @@ var accessTable = map[string]accessRow{
 	"POST internal/channels/archive":                 {who: "HMS"},
 	"GET internal/agents/{agent}/choices":            {who: "HMSGNALK"},
 	"GET internal/agents/{agent}/avatar":             {who: "HMSGNALK", nf: true},
+	"PUT internal/agents/{agent}/avatar":             {who: "HMSL"},
+	"DELETE internal/agents/{agent}/avatar":          {who: "HMSL"},
 	"GET internal/agents":                            {who: "HMSGNAPLKR"},
 	"GET internal/members/{who}":                     {who: "HMSGAPLKR"},
 	"PATCH internal/members/{who}":                   {who: "HMSAL", body: `{"intro":"x"}`}, // an agent: itself; another Iridium's person: an agent of a channel shared with it
@@ -250,7 +252,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/terms/{id}/ws":                  {who: "HMSGNAL"},
 	"DELETE internal/shell/{run}":                 {who: "HMSL"},
 	"PUT internal/computers/local/{agent}/config": {who: "HMS"},
-	"POST internal/computers/{id}/grant":          {id: "$PC"}, // Only its owner can approve a grant. This Computer has none.
+	"POST internal/computers/{id}/grant":          {id: "$PC"},    // Only its owner can approve a grant. This Computer has none.
 	"DELETE internal/computers/nodes/{node}":      {who: "HMSGN"}, // each their own computers'
 	"POST internal/computers/code":                {who: "HMSGN"},
 	"GET internal/joined":                         {who: "HMS"},

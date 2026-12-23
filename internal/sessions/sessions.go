@@ -90,9 +90,10 @@ type Sessions interface {
 	PatchAgent(ctx context.Context, id string, p AgentPatch) error
 	// Its agent's card where it runs (docs/channels.md "资料"): its persona, its own face.
 	Card(ctx context.Context, id string) (AgentCard, error)
-	// Face is the face its agent is drawn with where it runs: its own, else its model's; its
-	// version as its state's Face. None: session.ErrNotFound.
-	Face(ctx context.Context, id string) (img []byte, version string, err error)
+	// Face is the face its agent is drawn with where it runs (own, role card, or model default);
+	// size may be "large" for the 512px variant (older peers ignore extra args and return 128px).
+	// None: session.ErrNotFound.
+	Face(ctx context.Context, id string, size ...string) (img []byte, version string, err error)
 	// Archive archives it (on) or brings it back: where it runs, as the manager does; one another
 	// Iridium runs, marked here, that one told it is done with it (Peer.Close, once it is in no
 	// channel) and asked to carry it on again (Open with it as Resume).
@@ -114,22 +115,26 @@ type AgentPatch struct {
 }
 
 // Avatar is a face given to an agent (AgentPatch), as the one who gives it has made it: a glyph
-// (an emoji or a colour), or an image made a face (gate.MakeAvatar) and its version; neither,
-// none of its own. Model: the face of its model's sessions too.
+// (an emoji or a colour), or an image made a face (gate.MakeAvatarLarge) and its version; neither,
+// none of its own. Large is ignored by older peers.
 type Avatar struct {
 	Glyph   string `json:"glyph,omitempty"`
 	Image   []byte `json:"image,omitempty"`
+	Large   []byte `json:"large,omitempty"`
 	Version string `json:"version,omitempty"`
-	Model   bool   `json:"model,omitempty"`
 }
 
 // AgentCard is a session's agent's card where it runs (Card): its persona; its own face, a glyph
-// (Glyph) or an image, its version (Face: a glyph's too; "" none of its own).
+// (Glyph) or an image, its version (Face: a glyph's too; "" none of its own); FaceInfo: which layer
+// supplies the displayed face (nil on older peers); FaceGlyph: the role card's glyph when
+// FaceInfo.From is "role" and the role card uses a glyph.
 type AgentCard struct {
-	Role    string `json:"role,omitempty"`
-	Persona string `json:"persona,omitempty"`
-	Glyph   string `json:"glyph,omitempty"`
-	Face    string `json:"face,omitempty"`
+	Role      string        `json:"role,omitempty"`
+	Persona   string        `json:"persona,omitempty"`
+	Glyph     string        `json:"glyph,omitempty"`
+	Face      string        `json:"face,omitempty"`
+	FaceInfo  *api.FaceInfo `json:"faceInfo,omitempty"`
+	FaceGlyph string        `json:"faceGlyph,omitempty"`
 }
 
 // UsageAsk is what Usage and PeerUsage are asked for: the last Days days (1 to 366), By as GET

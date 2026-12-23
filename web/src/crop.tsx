@@ -1,4 +1,4 @@
-// Round crop: drag to place, slide to zoom. Sent as a 256px JPEG/WebP; the gate stores 128px. The
+// Round crop: drag to place, slide to zoom. Sent as a 512px JPEG/WebP; the server stores 128px (and 512px for agents, roles and models). The
 // picture always covers the circle: it cannot be dragged, nor zoomed back, to leave a gap (the user,
 // 2026-11-06). The preview is the picture whole, as drawn into the output blob.
 import { Slider } from "@base-ui/react/slider";
@@ -27,8 +27,8 @@ export function Crop({
   const im = useRef<HTMLImageElement>(null);
   const W = 176;
   const H = 176;
-  const OW = 256;
-  const OH = 256;
+  const OW = 512;
+  const OH = 512;
   const base = nat ? Math.max(W / nat.w, H / nat.h) : 1;
   const w0 = nat ? nat.w * base : W;
   const h0 = nat ? nat.h * base : H;

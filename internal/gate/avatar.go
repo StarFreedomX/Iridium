@@ -17,12 +17,14 @@ import (
 )
 
 // Avatar limits: uploads up to MaxAvatarBytes of PNG, JPEG or WebP; stored as a
-// AvatarSize×AvatarSize square (JPEG when opaque, PNG otherwise).
+// AvatarSize×AvatarSize square (and LargeAvatarSize×LargeAvatarSize for agent/role/model faces;
+// JPEG when opaque, PNG otherwise).
 const (
-	MaxAvatarBytes = 2 << 20
-	AvatarSize     = 128
-	maxAvatarSide  = 12000
-	maxAvatarArea  = 40_000_000 // pixels; bounds the memory a decode can take
+	MaxAvatarBytes  = 2 << 20
+	AvatarSize      = 128
+	LargeAvatarSize = 512
+	maxAvatarSide   = 12000
+	maxAvatarArea   = 40_000_000 // pixels; bounds the memory a decode can take
 )
 
 var (
@@ -33,8 +35,40 @@ var (
 // MakeAvatar is makeAvatar for what is not the gate's own: a session's face, a channel's.
 func MakeAvatar(data []byte) (avatar []byte, version string, err error) { return makeAvatar(data) }
 
+// MakeAvatarLarge turns an uploaded image into both AvatarSize (small) and LargeAvatarSize (large)
+// squares and a version derived from both so re-uploading a sharper source invalidates caches.
+func MakeAvatarLarge(data []byte) (small, large []byte, version string, err error) {
+	src, format, err := decodeAvatarSource(data)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if small, err = renderAvatar(src, data, format, AvatarSize); err != nil {
+		return nil, nil, "", err
+	}
+	if large, err = renderAvatar(src, data, format, LargeAvatarSize); err != nil {
+		return nil, nil, "", err
+	}
+	h := sha256.New()
+	h.Write(small)
+	h.Write(large)
+	return small, large, hex.EncodeToString(h.Sum(nil)[:6]), nil
+}
+
 // makeAvatar turns an uploaded image into the stored avatar and its version.
 func makeAvatar(data []byte) (avatar []byte, version string, err error) {
+	src, format, err := decodeAvatarSource(data)
+	if err != nil {
+		return nil, "", err
+	}
+	out, err := renderAvatar(src, data, format, AvatarSize)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(out)
+	return out, hex.EncodeToString(sum[:6]), nil
+}
+
+func decodeAvatarSource(data []byte) (image.Image, string, error) {
 	if len(data) > MaxAvatarBytes {
 		return nil, "", ErrAvatarTooLarge
 	}
@@ -50,30 +84,32 @@ func makeAvatar(data []byte) (avatar []byte, version string, err error) {
 	if err != nil {
 		return nil, "", ErrAvatarFormat
 	}
+	return src, format, nil
+}
 
-	// Centre square crop, scaled down (or up) to AvatarSize.
+func renderAvatar(src image.Image, data []byte, format string, size int) ([]byte, error) {
+	// Centre square crop, scaled down (or up) to size.
 	b := src.Bounds()
 	side := min(b.Dx(), b.Dy())
 	x0 := b.Min.X + (b.Dx()-side)/2
 	y0 := b.Min.Y + (b.Dy()-side)/2
-	dst := image.NewRGBA(image.Rect(0, 0, AvatarSize, AvatarSize))
+	dst := image.NewRGBA(image.Rect(0, 0, size, size))
 	xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, image.Rect(x0, y0, x0+side, y0+side), draw.Src, nil)
 	if format == "jpeg" {
 		// A centred square crop commutes with the EXIF rotations, so orient after scaling.
 		dst = orient(dst, jpegOrientation(data))
 	}
-
 	var buf bytes.Buffer
+	var err error
 	if dst.Opaque() {
 		err = jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 90})
 	} else {
 		err = (&png.Encoder{CompressionLevel: png.BestCompression}).Encode(&buf, dst)
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	sum := sha256.Sum256(buf.Bytes())
-	return buf.Bytes(), hex.EncodeToString(sum[:6]), nil
+	return buf.Bytes(), nil
 }
 
 // A background is stored BannerWidth×BannerHeight: the strip at the top of a profile's card.

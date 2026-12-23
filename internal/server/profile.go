@@ -136,7 +136,12 @@ func glyphImage(key, g string, w, h int) []byte {
 // face is the image under key, or the glyph of the profile there drawn as one (128²), else the
 // one under fallback (a model's).
 func (s *Server) face(key, fallback string) (img []byte, version string, ok bool) {
-	return faceIn(liveFaces{s.st}, key, fallback)
+	return s.faceSize(key, fallback, false)
+}
+
+// faceSize is face, returning the 512px variant when large is true (falling back to 128px).
+func (s *Server) faceSize(key, fallback string, large bool) (img []byte, version string, ok bool) {
+	return faceIn(liveFaces{st: s.st, large: large}, key, fallback)
 }
 
 // faceSrc is where faces are looked up: the store, one at a time (liveFaces), or its faces read
@@ -145,29 +150,39 @@ type faceSrc interface {
 	profile(key string) store.Profile
 	// avatar is the image kept under key (nil where only its version is known) and its version.
 	avatar(key string) (img []byte, version string, ok bool)
-	// drawn: a glyph is drawn as an image (else its version alone).
-	drawn() bool
+	// drawnSize: pixel size to draw a glyph as (0: version alone).
+	drawnSize() int
 }
 
-type liveFaces struct{ st *store.Store }
+type liveFaces struct {
+	st    *store.Store
+	large bool
+}
 
 func (l liveFaces) profile(key string) store.Profile { return l.st.Profile(key) }
 func (l liveFaces) avatar(key string) ([]byte, string, bool) {
-	img, v, ok, err := l.st.Avatar(key)
+	img, v, ok, err := l.st.AvatarSize(key, l.large)
 	return img, v, ok && err == nil
 }
-func (liveFaces) drawn() bool { return true }
+func (l liveFaces) drawnSize() int {
+	if l.large {
+		return gate.LargeAvatarSize
+	}
+	return gate.AvatarSize
+}
 
 // knownFaces is the store's faces read at once (store.Faces), their versions alone: a session's
 // state's Face, the state "faces".
 type knownFaces store.Faces
 
-func (k knownFaces) profile(key string) store.Profile { return store.Profile{Avatar: k.Glyphs[key]} }
+func (k knownFaces) profile(key string) store.Profile {
+	return store.Profile{Avatar: k.Glyphs[key], FaceRole: k.Roles[key]}
+}
 func (k knownFaces) avatar(key string) ([]byte, string, bool) {
 	v, ok := k.Versions[key]
 	return nil, v, ok
 }
-func (knownFaces) drawn() bool { return false }
+func (knownFaces) drawnSize() int { return 0 }
 
 // knownFaces is the store's faces as they are now (store.Faces): none where they can't be read.
 func (s *Server) knownFaces() knownFaces {
@@ -178,11 +193,11 @@ func (s *Server) knownFaces() knownFaces {
 	return knownFaces(f)
 }
 
-// faceIn is face, looked up in src.
+// faceIn is face, looked up in src (two layers: own, then fallback).
 func faceIn(src faceSrc, key string, fallback string) (img []byte, version string, ok bool) {
 	if g := src.profile(key).Avatar; g != "" {
-		if src.drawn() {
-			img = glyphImage(key, g, gate.AvatarSize, gate.AvatarSize)
+		if sz := src.drawnSize(); sz > 0 {
+			img = glyphImage(key, g, sz, sz)
 		}
 		return img, "g" + shortHash(g), true
 	}
@@ -197,6 +212,30 @@ func faceIn(src faceSrc, key string, fallback string) (img []byte, version strin
 	return nil, "", false
 }
 
+// agentFaceIn resolves an agent's avatar across the three layers in order:
+// own (c:<id>) -> followed role card's own avatar (r:<face_role>) -> model default (m:<agent>:<model>).
+// roleID is always returned from the session's face_role regardless of which layer supplied the image.
+// faceGlyph is populated only when from == api.FaceFromRole and the role card uses a glyph.
+func agentFaceIn(src faceSrc, id string, st *api.SessionState) (img []byte, version string, from api.FaceFrom, roleID, faceGlyph string, ok bool) {
+	ckey := store.ChannelProfileKey(id)
+	roleID = src.profile(ckey).FaceRole
+	if img, v, found := faceIn(src, ckey, ""); found {
+		return img, v, api.FaceFromOwn, roleID, "", true
+	}
+	if roleID != "" {
+		rkey := store.RoleProfileKey(roleID)
+		if img, v, found := faceIn(src, rkey, ""); found {
+			return img, v, api.FaceFromRole, roleID, src.profile(rkey).Avatar, true
+		}
+	}
+	if mkey := modelAvatarKey(st); mkey != "" {
+		if img, v, found := src.avatar(mkey); found {
+			return img, v, api.FaceFromModel, roleID, "", true
+		}
+	}
+	return nil, "", api.FaceFromNone, roleID, "", false
+}
+
 // serveFace answers with an image and its version. Asked for under that version (?v=, as the
 // page's address of it has it: faces.go), it is kept for good: another face has another address.
 func serveFace(w http.ResponseWriter, r *http.Request, img []byte, v string) {
@@ -205,7 +244,17 @@ func serveFace(w http.ResponseWriter, r *http.Request, img []byte, v string) {
 	if bytes.HasPrefix(img, []byte("<svg")) {
 		ct = "image/svg+xml"
 	}
+	ext := "jpg"
+	switch ct {
+	case "image/png":
+		ext = "png"
+	case "image/webp":
+		ext = "webp"
+	case "image/svg+xml":
+		ext = "svg"
+	}
 	h.Set("Content-Type", ct)
+	h.Set("Content-Disposition", `inline; filename="avatar.`+ext+`"`)
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
 	h.Set("ETag", `"`+v+`"`)
 	h.Set("Cache-Control", cacheFor(r, v))
@@ -273,27 +322,35 @@ func (s *Server) faceValue(c caller, v string, dir place.Place) (glyphOf string,
 }
 
 // setFace writes the face a patch gives (avatar; nil: none given) into the profile under key
-// (p, changed in place); extra: another key its image is kept under too (a session's model's).
-// It says what changed ("avatar").
-func (s *Server) setFace(c caller, key string, p *store.Profile, avatar *string, dir place.Place, extra string) (what []string, err error) {
+// (p, changed in place). When large is true, both 128px and 512px variants are stored (for agents,
+// role cards and models). It says what changed ("avatar").
+func (s *Server) setFace(c caller, key string, p *store.Profile, avatar *string, dir place.Place, large bool) (what []string, err error) {
 	if avatar == nil {
 		return nil, nil
 	}
-	a, err := s.faceMade(c, *avatar, dir)
+	a, err := s.faceMade(c, *avatar, dir, large)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.putFace(key, p, a, extra); err != nil {
+	if err := s.putFace(key, p, a); err != nil {
 		return nil, err
 	}
 	return []string{"avatar"}, nil
 }
 
-// faceMade is the face v gives (faceValue) as it is kept: a glyph, or an image made a face.
-func (s *Server) faceMade(c caller, v string, dir place.Place) (sessions.Avatar, error) {
+// faceMade is the face v gives (faceValue) as it is kept: a glyph, a 128px image, or (when large
+// is true) both 128px and 512px variants.
+func (s *Server) faceMade(c caller, v string, dir place.Place, large bool) (sessions.Avatar, error) {
 	g, img, err := s.faceValue(c, v, dir)
 	if err != nil || img == nil {
 		return sessions.Avatar{Glyph: g}, err
+	}
+	if large {
+		small, big, ver, err := gate.MakeAvatarLarge(img)
+		if err != nil {
+			return sessions.Avatar{}, fmt.Errorf("%w: avatar: a PNG, JPEG or WebP image of at most 2 MB", session.ErrBadRequest)
+		}
+		return sessions.Avatar{Image: small, Large: big, Version: ver}, nil
 	}
 	img, ver, err := gate.MakeAvatar(img)
 	if err != nil {
@@ -302,17 +359,16 @@ func (s *Server) faceMade(c caller, v string, dir place.Place) (sessions.Avatar,
 	return sessions.Avatar{Image: img, Version: ver}, nil
 }
 
-// putFace keeps face a under key (its image; none, none) and in the profile there (p, changed in
-// place: its glyph); extra: another key its image is kept under too (a session's model's).
-func (s *Server) putFace(key string, p *store.Profile, a sessions.Avatar, extra string) error {
+// putFace keeps face a under key (its image and optional 512px large variant; none, none) and in
+// the profile there (p, changed in place: its glyph).
+func (s *Server) putFace(key string, p *store.Profile, a sessions.Avatar) error {
 	if a.Image != nil {
-		for _, at := range []string{key, extra} {
-			if at == "" {
-				continue
-			}
-			if err := s.st.PutAvatar(at, a.Image, a.Version); err != nil {
+		if len(a.Large) > 0 {
+			if err := s.st.PutAvatarLarge(key, a.Image, a.Large, a.Version); err != nil {
 				return err
 			}
+		} else if err := s.st.PutAvatar(key, a.Image, a.Version); err != nil {
+			return err
 		}
 	} else if err := s.st.DeleteAvatar(key); err != nil {
 		return err
@@ -337,7 +393,7 @@ func persona(v string) (string, error) {
 func (s *Server) agentProfile(ctx context.Context, id string) api.Profile {
 	// Its card where it runs (sessions.Sessions.Card), as its state.
 	card, _ := s.ss.Card(ctx, id)
-	out := api.Profile{ID: ident.AgentOf(s.self, id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Role: card.Role, Persona: card.Persona}
+	out := api.Profile{ID: ident.AgentOf(s.self, id), Kind: api.CardKindAgent, Session: id, Name: s.ch.Shown(id), AgentName: s.ch.Name(id), Role: card.Role, Persona: card.Persona, Face: card.FaceInfo}
 	st, err := s.ss.State(id)
 	if err == nil {
 		out.Agent, out.Status, out.Color = st.Agent, st.Status, st.Color
@@ -557,11 +613,10 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 		}
 	}
 	if p.Avatar != nil {
-		a, err := s.faceMade(c, *p.Avatar, place.Place{App: st.Computer, Path: st.Cwd})
+		a, err := s.faceMade(c, *p.Avatar, place.Place{App: st.Computer, Path: st.Cwd}, true)
 		if err != nil {
 			return err
 		}
-		a.Model = !c.byAgent() // a person's choice of face is its model's too, as before
 		patch.Avatar = &a
 		what = append(what, "avatar")
 	}
@@ -602,7 +657,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	for _, ch := range s.noteChannels(c, id, in) {
 		s.profileNote(c, ch, ident.AgentOf(s.self, id), s.ch.ShownIn(ch, id), what)
 	}
-	s.cardsChanged(patch.Avatar != nil)
+	s.cardsChanged(patch.Avatar != nil || patch.Role != nil)
 	return nil
 }
 
@@ -673,7 +728,7 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 	if st, err := s.ss.State(ch); err == nil {
 		dir = place.Place{App: st.Computer, Path: st.Cwd}
 	}
-	faces, err := s.setFace(c, key, &prof, p.Avatar, dir, "")
+	faces, err := s.setFace(c, key, &prof, p.Avatar, dir, false)
 	if err != nil {
 		return err
 	}

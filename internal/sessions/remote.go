@@ -650,7 +650,11 @@ func (r *Remote) Card(ctx context.Context, id string) (c AgentCard, err error) {
 	err = r.call(ctx, "Card", []any{&c}, id)
 	return
 }
-func (r *Remote) Face(ctx context.Context, id string) (img []byte, v string, err error) {
+func (r *Remote) Face(ctx context.Context, id string, size ...string) (img []byte, v string, err error) {
+	if len(size) > 0 && size[0] != "" {
+		err = r.call(ctx, "Face", []any{&img, &v}, id, size)
+		return
+	}
 	err = r.call(ctx, "Face", []any{&img, &v}, id)
 	return
 }

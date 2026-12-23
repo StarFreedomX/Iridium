@@ -80,6 +80,11 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/side", s.sideGet)
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/choices", s.nonGuestOr(s.readsAgentChoices, s.agentChoices))
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/avatar", s.nonGuestOr(s.readsChoices, s.agentModelFace))
+	agentAvatarPath := func(r *http.Request) string {
+		return "/v1/internal/agents/" + url.PathEscape(r.PathValue("agent")) + "/avatar"
+	}
+	mux.HandleFunc("PUT /v1/internal/agents/{agent}/avatar", s.nodeGuard(agentAvatarPath, nil, s.canAdmin, s.agentModelFacePut))
+	mux.HandleFunc("DELETE /v1/internal/agents/{agent}/avatar", s.nodeGuard(agentAvatarPath, nil, s.canAdmin, s.agentModelFacePut))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
 }
@@ -1462,12 +1467,100 @@ func (s *Server) agentModelFace(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
-	img, v, ok := s.face("", "m:"+string(kind)+":"+model)
+	large := r.URL.Query().Get("size") == "large"
+	img, v, ok := s.faceSize("", "m:"+string(kind)+":"+model, large)
 	if !ok {
 		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
 	serveFace(w, r, img, v)
+}
+
+// agentModelFacePut sets or deletes a model's default avatar under m:<agent>:<model> (Admin only;
+// a linked peer's Admin may change only agent kinds offered to that Link).
+func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
+	kind := api.Agent(r.PathValue("agent"))
+	if _, ok := agents.Get(kind); !ok {
+		refuse(w, fault.BadRequest, "unknown agent")
+		return
+	}
+	if l, _, linked := s.turnLink(callerOf(r)); linked && !s.linkUsesAgent(callerOf(r), l, string(kind)) {
+		s.forbid(w, r, errRoleNotOffered)
+		return
+	}
+	model := strings.TrimSpace(r.URL.Query().Get("model"))
+	if !api.KnownModel(model) {
+		refuse(w, fault.BadRequest, "model required")
+		return
+	}
+	key := "m:" + string(kind) + ":" + model
+	if r.Method == http.MethodDelete {
+		if err := s.st.DeleteAvatar(key); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	} else {
+		small, large, v, ok := avatarBodyLarge(w, r)
+		if !ok {
+			return
+		}
+		if err := s.st.PutAvatarLarge(key, small, large, v); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
+	s.cardsChanged(true)
+	s.refreshModelFaces(kind, model)
+	reply(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// roleFaceSessions lists active agent sessions currently following roleID's avatar.
+func (s *Server) roleFaceSessions(roleID string) []string {
+	if s.m == nil || roleID == "" {
+		return nil
+	}
+	rows, err := s.m.AgentRows(context.Background())
+	if err != nil || len(rows) == 0 {
+		return nil
+	}
+	roles := s.knownFaces().Roles
+	var ids []string
+	for _, row := range rows {
+		if roles[store.ChannelProfileKey(row.ID)] == roleID {
+			ids = append(ids, row.ID)
+		}
+	}
+	return ids
+}
+
+// refreshRoleFaces refreshes sessions following roleID so linked peers receive updated face versions.
+func (s *Server) refreshRoleFaces(roleID string) {
+	if ids := s.roleFaceSessions(roleID); len(ids) > 0 {
+		s.m.Refresh(ids)
+	}
+}
+
+// refreshModelFaces refreshes sessions of kind whose resolved model matches model.
+func (s *Server) refreshModelFaces(kind api.Agent, model string) {
+	if s.m == nil || kind == "" || model == "" {
+		return
+	}
+	rows, err := s.m.AgentRows(context.Background())
+	if err != nil || len(rows) == 0 {
+		return
+	}
+	var ids []string
+	for _, row := range rows {
+		if row.Agent != kind {
+			continue
+		}
+		if st, err := s.m.State(row.ID); err == nil && resolvedModelID(st) == model {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) > 0 {
+		s.m.Refresh(ids)
+	}
 }
 
 // nameChoices makes out say which model a new session of kind at machine runs when given none:
@@ -1958,36 +2051,50 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 }
 
 // Faces (docs/channels.md "头像"): a channel's (?of=channel), and an agent's under its session's
-// id. A session with none of its own has the one last given to a session of its model.
+// id (resolved across own, followed role card, and model default layers).
 
-// modelAvatarKey is where the face of the sessions of st's model is kept; "" while the model is
-// not known.
-func modelAvatarKey(st *api.SessionState) string {
+// resolvedModelID returns the concrete model ID used for model default avatar storage, or ""
+// when unknown or "default".
+func resolvedModelID(st *api.SessionState) string {
 	if st == nil || st.Channel || st.Agent == "" {
 		return ""
 	}
 	model := cmp.Or(st.Model, st.Pick)
-	if model == "" || model == "default" {
+	if !api.KnownModel(model) {
+		return ""
+	}
+	return model
+}
+
+// modelAvatarKey is where the face of the sessions of st's model is kept; "" while the model is
+// not known.
+func modelAvatarKey(st *api.SessionState) string {
+	model := resolvedModelID(st)
+	if model == "" {
 		return ""
 	}
 	return "m:" + string(st.Agent) + ":" + model
 }
 
-// avatarOf is the face of channel ch (st its state): its own (an image, or an emoji or a colour
-// drawn as one), else its model's.
-func (s *Server) avatarOf(ch string, st *api.SessionState) (image []byte, version string, ok bool) {
-	return avatarIn(liveFaces{s.st}, ch, st)
+// avatarOf is the face of channel ch (st its state): a channel's own, or an agent's three layers.
+// When large is true, it returns the 512px variant (falling back to 128px).
+func (s *Server) avatarOf(ch string, st *api.SessionState, large bool) (image []byte, version string, ok bool) {
+	return avatarIn(liveFaces{st: s.st, large: large}, ch, st)
 }
 
 // avatarIn is avatarOf, looked up in src.
 func avatarIn(src faceSrc, ch string, st *api.SessionState) (image []byte, version string, ok bool) {
-	return faceIn(src, store.ChannelProfileKey(ch), modelAvatarKey(st))
+	if st == nil || st.Channel {
+		return faceIn(src, store.ChannelProfileKey(ch), "")
+	}
+	img, v, _, _, _, ok := agentFaceIn(src, ch, st)
+	return img, v, ok
 }
 
 // channelFace is channel ch's face (GET …?of=channel): its own, and without one none: the page
 // draws its agents' (the user, 2026-11-16). A session's id is no channel: none.
 func (s *Server) channelFace(ch string) (image []byte, version string, ok bool) {
-	return s.channelFaceIn(liveFaces{s.st}, ch)
+	return s.channelFaceIn(liveFaces{st: s.st}, ch)
 }
 
 // channelFaceIn is channelFace, looked up in src.
@@ -2058,15 +2165,20 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 	var img []byte
 	var v string
 	ok := false
+	large := r.URL.Query().Get("size") == "large"
 	switch _, is := s.ch.Channel(ch); {
 	case r.URL.Query().Get("of") == "channel":
 		img, v, ok = s.channelFace(ch)
 	case is:
-		img, v, ok = s.avatarOf(ch, st)
+		img, v, ok = s.avatarOf(ch, st, large)
 	default:
 		// An agent's: where it runs (sessions.Sessions.Face).
 		var err error
-		img, v, err = s.ss.Face(r.Context(), ch)
+		if large {
+			img, v, err = s.ss.Face(r.Context(), ch, "large")
+		} else {
+			img, v, err = s.ss.Face(r.Context(), ch)
+		}
 		ok = err == nil
 	}
 	if !ok {
@@ -2077,17 +2189,16 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 }
 
 // avatarPut gives channel {id} a face (the body: a PNG, JPEG or WebP image, or JSON with it in
-// base64), or with DELETE
-// takes it away. A session's is also kept for its model: the sessions of that model with none
-// of their own have it, those started later too. Any of the channel's members may, its agents
-// too (kumo, 2026-11-17: an agent asked to change a face was refused here, though its card's
-// PATCH let it).
+// base64), or with DELETE takes it away. A session's updates only its own layer and never modifies
+// the model default (managed at PUT/DELETE internal/agents/{agent}/avatar). Any of the channel's
+// members may, its agents too (kumo, 2026-11-17: an agent asked to change a face was refused here,
+// though its card's PATCH let it).
 func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 	if s.nodeChannel(w, r, "avatar") {
 		return
 	}
 	c := callerOf(r)
-	ch, st, err := s.seeingChannel(c, r.PathValue("id"))
+	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	if err != nil {
 		s.error(w, r, err)
 		return
@@ -2096,16 +2207,24 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	// An image, or none: not the emoji or the colour it may have had. An agent's, its model's too.
+	_, is := s.ch.Channel(ch)
 	var a sessions.Avatar
 	if r.Method != http.MethodDelete {
-		img, v, ok := avatarBody(w, r)
-		if !ok {
-			return
+		if !is {
+			small, large, v, ok := avatarBodyLarge(w, r)
+			if !ok {
+				return
+			}
+			a = sessions.Avatar{Image: small, Large: large, Version: v}
+		} else {
+			img, v, ok := avatarBody(w, r)
+			if !ok {
+				return
+			}
+			a = sessions.Avatar{Image: img, Version: v}
 		}
-		a = sessions.Avatar{Image: img, Version: v, Model: true}
 	}
-	if _, is := s.ch.Channel(ch); !is {
+	if !is {
 		// An agent's: where it runs (sessions.Sessions.PatchAgent).
 		if err := s.ss.PatchAgent(r.Context(), ch, sessions.AgentPatch{Avatar: &a}); err != nil {
 			s.error(w, r, err)
@@ -2115,7 +2234,7 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 		key := store.ChannelProfileKey(ch)
 		p := s.st.Profile(key)
 		had := p.Avatar != ""
-		if err := s.putFace(key, &p, a, modelAvatarKey(st)); err != nil {
+		if err := s.putFace(key, &p, a); err != nil {
 			s.error(w, r, err)
 			return
 		}
@@ -2638,13 +2757,11 @@ func (b satoriBackend) Unqueue(c satori.Caller, ch, input string) (bool, error) 
 	return to != "", err
 }
 
-// avatarBody is the image a PUT of a face carries (the image itself, or JSON {"avatar": base64 or
-// a data: URL}), made into a face (gate.MakeAvatar); when it is not one it has answered.
-func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
+func avatarRaw(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*gate.MaxAvatarBytes))
 	if err != nil {
 		refuse(w, fault.AvatarTooLarge, "at most 2 MB")
-		return nil, "", false
+		return nil, false
 	}
 	// As JSON: {"avatar": the image in base64, or a data: URL}.
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") || bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) {
@@ -2653,7 +2770,7 @@ func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 		}
 		if json.Unmarshal(data, &body) != nil {
 			refuse(w, fault.BadRequest, "avatar: the image in base64")
-			return nil, "", false
+			return nil, false
 		}
 		b64 := body.Avatar
 		if strings.HasPrefix(b64, "data:") {
@@ -2661,8 +2778,18 @@ func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 		}
 		if data, err = base64.StdEncoding.DecodeString(b64); err != nil {
 			refuse(w, fault.BadRequest, "avatar: the image in base64")
-			return nil, "", false
+			return nil, false
 		}
+	}
+	return data, true
+}
+
+// avatarBody is the image a PUT of a face carries (the image itself, or JSON {"avatar": base64 or
+// a data: URL}), made into a 128px face (gate.MakeAvatar); when it is not one it has answered.
+func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
+	data, ok := avatarRaw(w, r)
+	if !ok {
+		return nil, "", false
 	}
 	img, v, err := gate.MakeAvatar(data)
 	switch {
@@ -2674,6 +2801,24 @@ func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 		return nil, "", false
 	}
 	return img, v, true
+}
+
+// avatarBodyLarge is avatarBody producing both 128px and 512px images (gate.MakeAvatarLarge).
+func avatarBodyLarge(w http.ResponseWriter, r *http.Request) ([]byte, []byte, string, bool) {
+	data, ok := avatarRaw(w, r)
+	if !ok {
+		return nil, nil, "", false
+	}
+	small, large, v, err := gate.MakeAvatarLarge(data)
+	switch {
+	case errors.Is(err, gate.ErrAvatarTooLarge):
+		refuse(w, fault.AvatarTooLarge, "at most 2 MB")
+		return nil, nil, "", false
+	case err != nil:
+		refuse(w, fault.AvatarFormat, "a PNG, JPEG or WebP image")
+		return nil, nil, "", false
+	}
+	return small, large, v, true
 }
 
 // ---- the agents a channel archived ----

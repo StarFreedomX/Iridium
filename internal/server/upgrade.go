@@ -65,6 +65,7 @@ var upgrades = []upgradeStep{
 	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
 	{"0.3.0-role-colors", (*Server).upgradeRoleColors},
 	{"0.3.0-drop-web-token", (*Server).upgradeDropWebToken},
+	{"0.3.0-agent-avatar-layers", (*Server).upgradeAgentAvatarLayers},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -1815,4 +1816,173 @@ func (s *Server) wakePeople(ch string) []string {
 		}
 	}
 	return out
+}
+
+type avatarMigRow struct {
+	ID    string
+	Agent api.Agent
+	Model string
+}
+
+type avatarMigStats struct {
+	NoOwn         int
+	ChangedToRole int
+	FollowedRole  int
+	FollowedModel int
+	KeptOwn       int
+}
+
+type avatarTok struct {
+	kind string
+	val  string
+}
+
+func migrateAgentAvatarLayers(st *store.Store, rows []avatarMigRow) (avatarMigStats, []string, error) {
+	var stats avatarMigStats
+	if len(rows) == 0 {
+		return stats, nil, nil
+	}
+	roles, err := st.Roles()
+	if err != nil {
+		return stats, nil, err
+	}
+	profs, err := st.Profiles("")
+	if err != nil {
+		return stats, nil, err
+	}
+	vers, err := st.AvatarVersions("")
+	if err != nil {
+		return stats, nil, err
+	}
+	tokenOf := func(key string) avatarTok {
+		if g := profs[key].Avatar; g != "" {
+			return avatarTok{kind: "glyph", val: g}
+		}
+		if v := vers[key]; v != "" {
+			return avatarTok{kind: "img", val: v}
+		}
+		return avatarTok{}
+	}
+	var changedIDs []string
+	for _, row := range rows {
+		ckey := store.ChannelProfileKey(row.ID)
+		prof := profs[ckey]
+		own := tokenOf(ckey)
+
+		// Step 1: match a single role card (excluding decor cards and mismatched harness cards).
+		var cands []store.Role
+		for _, r := range roles {
+			if r.Kind == store.RoleKindDecor {
+				continue
+			}
+			if r.Agent != "" && r.Agent != string(row.Agent) {
+				continue
+			}
+			cands = append(cands, r)
+		}
+		matchedRole := ""
+		if prof.Persona != "" {
+			var hits []string
+			for _, r := range cands {
+				if r.Name == prof.Role && profs[store.RoleProfileKey(r.ID)].Persona == prof.Persona {
+					hits = append(hits, r.ID)
+				}
+			}
+			if len(hits) == 1 {
+				matchedRole = hits[0]
+			}
+		}
+		if matchedRole == "" && own.kind != "" {
+			var hits []string
+			for _, r := range cands {
+				if tokenOf(store.RoleProfileKey(r.ID)) == own {
+					hits = append(hits, r.ID)
+				}
+			}
+			if len(hits) == 1 {
+				matchedRole = hits[0]
+			}
+		}
+
+		// Step 2: compare own face with what would show without it (role card, else model default).
+		var roleFace avatarTok
+		if matchedRole != "" {
+			roleFace = tokenOf(store.RoleProfileKey(matchedRole))
+		}
+		under := roleFace
+		if under.kind == "" && row.Agent != "" && api.KnownModel(row.Model) {
+			under = tokenOf("m:" + string(row.Agent) + ":" + row.Model)
+		}
+
+		changed := false
+		switch {
+		case own.kind == "":
+			stats.NoOwn++
+			if matchedRole != "" {
+				if prof.FaceRole != matchedRole {
+					prof.FaceRole = matchedRole
+					if err := st.SetProfile(ckey, prof); err != nil {
+						return stats, nil, err
+					}
+					changed = true
+				}
+				if roleFace.kind != "" {
+					stats.ChangedToRole++
+				}
+			}
+		case under.kind != "" && own == under:
+			prof.Avatar = ""
+			prof.FaceRole = matchedRole
+			if err := st.DeleteAvatar(ckey); err != nil {
+				return stats, nil, err
+			}
+			if err := st.SetProfile(ckey, prof); err != nil {
+				return stats, nil, err
+			}
+			changed = true
+			if roleFace.kind != "" {
+				stats.FollowedRole++
+			} else {
+				stats.FollowedModel++
+			}
+		default:
+			stats.KeptOwn++
+			if matchedRole != "" && prof.FaceRole != matchedRole {
+				prof.FaceRole = matchedRole
+				if err := st.SetProfile(ckey, prof); err != nil {
+					return stats, nil, err
+				}
+				changed = true
+			}
+		}
+		if changed {
+			changedIDs = append(changedIDs, row.ID)
+		}
+	}
+	return stats, changedIDs, nil
+}
+
+// upgradeAgentAvatarLayers separates legacy agent avatars into own, role-card and model-default
+// layers (docs/channels.md "头像"). Role cards' own avatars are never altered.
+func (s *Server) upgradeAgentAvatarLayers() error {
+	list, err := s.m.AgentRows(context.Background())
+	if err != nil {
+		return err
+	}
+	rows := make([]avatarMigRow, 0, len(list))
+	for _, r := range list {
+		model := s.m.AgentModel(r.ID)
+		rows = append(rows, avatarMigRow{ID: r.ID, Agent: r.Agent, Model: model})
+	}
+	stats, changedIDs, err := migrateAgentAvatarLayers(s.st, rows)
+	if err != nil {
+		return err
+	}
+	s.logf("upgrade: agent avatar layers: total=%d no_own=%d (changed_to_role=%d) followed_role=%d followed_model=%d kept_own=%d",
+		len(rows), stats.NoOwn, stats.ChangedToRole, stats.FollowedRole, stats.FollowedModel, stats.KeptOwn)
+	if len(changedIDs) > 0 {
+		s.facesChanged()
+		s.m.Refresh(changedIDs)
+	}
+	return nil
 }

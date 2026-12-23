@@ -20,23 +20,42 @@ const (
 // drawn over its name ("" none; kumo, 2026-12-08). Model: what an agent runs as. No
 // live binding: Role is the label copied with the agent's persona.
 type Profile struct {
-	ID        string   `json:"id"`
-	Kind      string   `json:"kind"`
-	Name      string   `json:"name,omitempty"`
-	AgentName string   `json:"agentName,omitempty"`
-	Role      string   `json:"role,omitempty"`
-	Persona   string   `json:"persona,omitempty"`
-	Avatar    string   `json:"avatar,omitempty"`
-	Color     Color    `json:"color,omitempty"`
-	Session   string   `json:"session,omitempty"`
-	Agent     Agent    `json:"agent,omitempty"`
-	Model     string   `json:"model,omitempty"`
-	Status    Status   `json:"status,omitempty"`
-	Need      string   `json:"need,omitempty"`
-	NeedFor   []string `json:"needFor,omitempty"`
-	NeedNames []string `json:"needNames,omitempty"`
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	Name      string    `json:"name,omitempty"`
+	AgentName string    `json:"agentName,omitempty"`
+	Role      string    `json:"role,omitempty"`
+	Persona   string    `json:"persona,omitempty"`
+	Avatar    string    `json:"avatar,omitempty"`
+	Face      *FaceInfo `json:"face,omitempty"`
+	Color     Color     `json:"color,omitempty"`
+	Session   string    `json:"session,omitempty"`
+	Agent     Agent     `json:"agent,omitempty"`
+	Model     string    `json:"model,omitempty"`
+	Status    Status    `json:"status,omitempty"`
+	Need      string    `json:"need,omitempty"`
+	NeedFor   []string  `json:"needFor,omitempty"`
+	NeedNames []string  `json:"needNames,omitempty"`
 	// Mine: the caller may change it.
 	Mine bool `json:"mine,omitempty"`
+}
+
+// FaceFrom identifies which layer currently supplies an agent's displayed avatar.
+type FaceFrom string
+
+const (
+	FaceFromOwn   FaceFrom = "own"
+	FaceFromRole  FaceFrom = "role"
+	FaceFromModel FaceFrom = "model"
+	FaceFromNone  FaceFrom = ""
+)
+
+// FaceInfo reports which layer supplies an agent's avatar and the role/model targets for changing
+// defaults. Absent (nil) on replies from older nodes that do not distinguish layers.
+type FaceInfo struct {
+	From  FaceFrom `json:"from"`
+	Role  string   `json:"role,omitempty"`
+	Model string   `json:"model,omitempty"`
 }
 
 // ProfilePatch changes a profile; a nil field stays. Name: an agent's own name, a channel's name.

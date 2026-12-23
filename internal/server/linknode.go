@@ -42,7 +42,7 @@ import (
 // a channel's or an agent's, an app's login's, a role's, its own; nothing else of it is asked.
 // One of an Iridium linked there, as it names it (nodes/{node}/avatar?src=: nodeAsk read through
 // it, A to B to C) too.
-var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
+var nodeFacePath = regexp.MustCompile(`^(?:/_ir/avatar/[^/]+|/v1/internal/channels/[^/]+/avatar|/v1/internal/agents/[^/]+/avatar|/v1/internal/guilds/[0-9]+/avatar|/v1/internal/apps/[^/]+/logins/[^/]+/avatar|/v1/internal/roles/[^/]+/avatar|/v1/internal/face|/v1/internal/nodes/[^/]+/avatar)$`)
 
 // nodeFaceURL is face src, a path at Iridium app, as an address here (GET internal/nodes/{app}/
 // avatar?src=…, nodeAvatarGet), src's version (v) its own; any other face (none, a data: URL, a
@@ -98,11 +98,19 @@ func (s *Server) nodeAvatarGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	src := r.URL.Query().Get("src")
-	if u, err := url.Parse(src); err == nil && strings.HasPrefix(u.Path, "/v1/internal/guilds/") {
-		gid, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(u.Path, "/v1/internal/guilds/"), "/avatar"), 10, 64)
-		if err != nil || !s.seesRemote(c, app, satori.Audience{Guild: s.cachedGuild(app, gid)}) {
-			refuse(w, fault.NotFound, "no avatar")
-			return
+	if u, err := url.Parse(src); err == nil {
+		if strings.HasPrefix(u.Path, "/v1/internal/guilds/") {
+			gid, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(u.Path, "/v1/internal/guilds/"), "/avatar"), 10, 64)
+			if err != nil || !s.seesRemote(c, app, satori.Audience{Guild: s.cachedGuild(app, gid)}) {
+				refuse(w, fault.NotFound, "no avatar")
+				return
+			}
+		}
+		if r.URL.Query().Get("size") == "large" {
+			q := u.Query()
+			q.Set("size", "large")
+			u.RawQuery = q.Encode()
+			src = u.String()
 		}
 	}
 	s.nodeAvatar(w, r, app, src)
@@ -257,7 +265,7 @@ func (s *Server) nodeFaceFor(ctx context.Context, app, src, clientINM string) (i
 		return nil, "", false
 	}
 	q := u.Query()
-	want, of, far := q.Get("v"), q.Get("of"), q.Get("src")
+	want, of, far, size, model := q.Get("v"), q.Get("of"), q.Get("src"), q.Get("size"), q.Get("model")
 	ask := url.Values{}
 	if of != "" {
 		ask.Set("of", of)
@@ -268,11 +276,23 @@ func (s *Server) nodeFaceFor(ctx context.Context, app, src, clientINM string) (i
 	if want != "" {
 		ask.Set("v", want)
 	}
+	if size != "" {
+		ask.Set("size", size)
+	}
+	if model != "" {
+		ask.Set("model", model)
+	}
 	there := u.EscapedPath()
 	if e := ask.Encode(); e != "" {
 		there += "?" + e
 	}
 	key := "nodeface:" + app + ":" + u.EscapedPath() + "?of=" + of + "&src=" + far
+	if model != "" {
+		key += "&model=" + model
+	}
+	if size == "large" {
+		key += "&size=large"
+	}
 	had, hv, found, _ := s.st.Avatar(key)
 	if found && want != "" && hv == want {
 		return had, hv, true
@@ -1272,8 +1292,9 @@ func answerNode(w http.ResponseWriter, err error) bool {
 // a colour).
 type nodeCard struct {
 	name, persona, avatar string
-	img                   []byte
+	img, large            []byte
 	v                     string
+	faceInfo              *api.FaceInfo
 }
 
 // roleFromNode makes r what agent sid of a channel Iridium app shares runs with, as its state
@@ -1300,12 +1321,20 @@ func (s *Server) roleFromNode(ctx context.Context, c caller, app, sid string, r 
 		model = ""
 	}
 	r.Agent, r.Model, r.Effort, r.Preset = string(st.Agent), model, st.Effort, st.Preset
-	out := nodeCard{name: cmp.Or(card.Name, st.AgentName), persona: card.Persona}
+	out := nodeCard{name: cmp.Or(card.Name, st.AgentName), persona: card.Persona, faceInfo: card.Face}
 	switch {
 	case strings.HasPrefix(card.Avatar, "/"):
-		// Its face, a path there: read by the link (nodeFace).
+		// Its face, a path there: read by the link (nodeFace), both 128px and 512px when available.
 		if img, v, ok := s.nodeFace(ctx, app, card.Avatar); ok {
 			out.img, out.v = img, v
+			if u, err := url.Parse(card.Avatar); err == nil {
+				q := u.Query()
+				q.Set("size", "large")
+				u.RawQuery = q.Encode()
+				if lg, _, ok := s.nodeFace(ctx, app, u.String()); ok {
+					out.large = lg
+				}
+			}
 		}
 	default:
 		out.avatar = card.Avatar

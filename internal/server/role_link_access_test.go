@@ -1,6 +1,7 @@
 package server
 
 import (
+	"image/color"
 	"net/url"
 	"slices"
 	"testing"
@@ -95,6 +96,27 @@ func TestRoleLinkChainAndAccess(t *testing.T) {
 	}
 	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "DELETE", "/v1/internal/roles/"+created.ID+qNode, nil, nil); code != 200 {
 		t.Fatalf("Link admin DELETE offered role: %d", code)
+	}
+
+	// Model default avatar routes enforce Admin and offered-agent scope on the peer.
+	modelPic := makeTestPNG(t, 64, 64, color.RGBA{10, 90, 200, 255})
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "PUT", "/v1/internal/agents/claude/avatar?model=claude-opus-4-6&node="+url.QueryEscape(provider.s.self), map[string]string{"avatar": modelPic}, nil); code != 403 {
+		t.Fatalf("Link user PUT model avatar?node: %d, want 403", code)
+	}
+	if code := viewer.asLogin(viewer.s.webToken, viewerUser, "DELETE", "/v1/internal/agents/claude/avatar?model=claude-opus-4-6&node="+url.QueryEscape(provider.s.self), nil, nil); code != 403 {
+		t.Fatalf("Link user DELETE model avatar?node: %d, want 403", code)
+	}
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PUT", "/v1/internal/agents/codex/avatar?model=gpt-5&node="+url.QueryEscape(provider.s.self), map[string]string{"avatar": modelPic}, nil); code != 403 {
+		t.Fatalf("Link admin PUT unshared agent model avatar?node: %d, want 403", code)
+	}
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "DELETE", "/v1/internal/agents/codex/avatar?model=gpt-5&node="+url.QueryEscape(provider.s.self), nil, nil); code != 403 {
+		t.Fatalf("Link admin DELETE unshared agent model avatar?node: %d, want 403", code)
+	}
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "PUT", "/v1/internal/agents/claude/avatar?model=claude-opus-4-6&node="+url.QueryEscape(provider.s.self), map[string]string{"avatar": modelPic}, nil); code != 200 {
+		t.Fatalf("Link admin PUT offered agent model avatar?node: %d, want 200", code)
+	}
+	if code := viewer.asLogin(viewer.s.webToken, viewerAdmin, "DELETE", "/v1/internal/agents/claude/avatar?model=claude-opus-4-6&node="+url.QueryEscape(provider.s.self), nil, nil); code != 200 {
+		t.Fatalf("Link admin DELETE offered agent model avatar?node: %d, want 200", code)
 	}
 
 	// 4. Local user (All: true, Admin: false) can read roles and name pool, cannot write config or run host bash.
