@@ -49,8 +49,14 @@ func TestScripts(t *testing.T) {
 	l.waitSaid("web", ch, "script:", "有人喊你：大肥鱼 在吗")
 	// One thing wakes an agent once: the words woke it, the script naming it as well does not.
 	l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: 大肥鱼 在吗", sr.Seq))
-	time.Sleep(300 * time.Millisecond)
-	for _, m := range l.said("web", ch) {
+	// afterwards is what is said once the agent has answered one more message: what it was woken
+	// with before is answered by then.
+	afterwards := func(text string) []string {
+		t.Helper()
+		_, sr := l.send("web", ch, api.Send{Text: text})
+		return l.waitSaid("web", ch, fmt.Sprintf("ok: #%d: %s", sr.Seq, text))
+	}
+	for _, m := range afterwards("第一句") {
 		if strings.Contains(m, "ok: ") && strings.Contains(m, "有人喊你") {
 			t.Errorf("woken twice: %s", m)
 		}
@@ -68,8 +74,7 @@ func TestScripts(t *testing.T) {
 	l.idle(first)
 	l.send("web", ch, api.Send{Text: "/echo hi there"})
 	l.waitSaid("web", ch, "script:", "args=hi there by ")
-	time.Sleep(300 * time.Millisecond)
-	for _, m := range l.said("web", ch) {
+	for _, m := range afterwards("第二句") {
 		if strings.Contains(m, "ok: ") && strings.Contains(m, "/echo") {
 			t.Errorf("the command went to the agent: %s", m)
 		}
@@ -95,7 +100,7 @@ func TestScripts(t *testing.T) {
 	}
 	l.waitSaid("web", ch, "script:", "said with ir")
 
-	// Off: it keeps its place and does not run.
+	// Off: it keeps its place and does not run; on again, it runs for what is said from then on.
 	off := false
 	l.want(200, "web", "PATCH", path+"/fish", api.ScriptPatch{Enabled: &off}, &x)
 	if x.Enabled || x.Changed.Member == x.Made.Member && x.Changed.At == x.Made.At {
@@ -103,12 +108,16 @@ func TestScripts(t *testing.T) {
 	}
 	l.waitSaid("web", ch, "event:", "停用了命令「fish」")
 	l.idle(first)
-	_, sr = l.send("web", ch, api.Send{Text: "大肥鱼 again"})
-	l.waitSaid("web", ch, "@claude", fmt.Sprintf("ok: #%d: 大肥鱼 again", sr.Seq))
-	time.Sleep(300 * time.Millisecond)
-	for _, m := range l.said("web", ch) {
-		if strings.Contains(m, "有人喊你：大肥鱼 again") {
-			t.Errorf("an off script ran: %s", m)
+	_, missed := l.send("web", ch, api.Send{Text: "大肥鱼 again"})
+	l.waitSaid("web", ch, "@claude", fmt.Sprintf("ok: #%d: 大肥鱼 again", missed.Seq))
+	on := true
+	l.want(200, "web", "PATCH", path+"/fish", api.ScriptPatch{Enabled: &on}, nil)
+	_, sr = l.send("web", ch, api.Send{Text: "大肥鱼 back"})
+	l.waitSaid("web", ch, "script:", "有人喊你：大肥鱼 back")
+	// One run of a script at a time, in order: one for the message it missed would be kept by now.
+	for _, run := range l.scriptRuns(path+"/fish/runs", 2) {
+		if run.Seq == missed.Seq {
+			t.Errorf("an off script ran: %+v", run)
 		}
 	}
 
@@ -119,20 +128,23 @@ func TestScripts(t *testing.T) {
 
 	// A time: one minute of a leap day, so the server's own loop, ticking on the wall clock as
 	// the test runs, does not fire it too (*/5 did, in a run that crossed a fifth minute).
-	l.want(200, "web", "POST", path, api.NewScript{Name: "tick", Run: `echo "tick $IR_TRIGGER"`, On: []api.Trigger{{Cron: "5 9 29 2 *"}}}, nil)
+	l.want(200, "web", "POST", path, api.NewScript{Name: "tick", Run: `echo "tick $IR_TRIGGER"`, On: []api.Trigger{{Cron: "5 9 29 2 *"}, {Command: "tock"}}}, nil)
 	l.s.cronTick(time.Date(2028, 2, 29, 9, 3, 0, 0, time.Local))
 	l.s.cronTick(time.Date(2028, 2, 29, 9, 5, 0, 0, time.Local))
-	l.s.cronTick(time.Date(2028, 2, 29, 9, 5, 0, 0, time.Local))
 	l.waitSaid("web", ch, "script:", "tick cron")
-	time.Sleep(300 * time.Millisecond)
-	n := 0
-	for _, m := range l.said("web", ch) {
-		if strings.Contains(m, "tick cron") {
-			n++
+	l.scriptRuns(path+"/tick/runs", 1)
+	l.s.cronTick(time.Date(2028, 2, 29, 9, 5, 0, 0, time.Local))
+	// Its runs go one at a time: the command's is after any the same minute fired again.
+	l.send("web", ch, api.Send{Text: "/tock"})
+	l.waitSaid("web", ch, "script:", "tick command")
+	fired := 0
+	for _, run := range l.scriptRuns(path+"/tick/runs", 2) {
+		if run.Trigger == "cron" {
+			fired++
 		}
 	}
-	if n != 1 {
-		t.Errorf("the time fired %d times", n)
+	if fired != 1 {
+		t.Errorf("the time fired %d times", fired)
 	}
 
 	var all []api.Script
