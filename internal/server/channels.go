@@ -2181,20 +2181,47 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 	case is:
 		img, v, ok = s.avatarOf(ch, st, large)
 	default:
-		// An agent's: where it runs (sessions.Sessions.Face).
-		var err error
-		if large {
-			img, v, err = s.ss.Face(r.Context(), ch, "large")
-		} else {
-			img, v, err = s.ss.Face(r.Context(), ch)
-		}
-		ok = err == nil
+		img, v, ok = s.agentFace(r.Context(), st, large)
 	}
 	if !ok {
 		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
 	serveFace(w, r, img, v)
+}
+
+// agentFace is the face of st's agent, read where it runs (sessions.Sessions.Face). One another
+// Iridium runs is kept here as that one's other faces are (nodeFaceKey), read there again as its
+// state says another version, and shown while that Iridium is not connected.
+func (s *Server) agentFace(ctx context.Context, st *api.SessionState, large bool) (img []byte, v string, ok bool) {
+	var size []string
+	if large {
+		size = []string{"large"}
+	}
+	app := s.far.Far(st.ID)
+	if app == "" {
+		img, v, err := s.ss.Face(ctx, st.ID, size...)
+		return img, v, err == nil
+	}
+	key := nodeFaceKey(app, "/v1/internal/channels/"+url.PathEscape(st.ID)+"/avatar", "", "", "", large)
+	had, hv, found, _ := s.st.Avatar(key)
+	if found && hv == st.Face {
+		return had, hv, true
+	}
+	img, v, err := s.ss.Face(ctx, st.ID, size...)
+	switch {
+	case err == nil:
+		if err := s.st.PutAvatar(key, img, v); err != nil {
+			s.logf("server: the face of %s of %s: %v", st.ID, app, err)
+		}
+		return img, v, true
+	case errors.Is(err, session.ErrNotFound):
+		if found {
+			_ = s.st.DeleteAvatar(key)
+		}
+		return nil, "", false
+	}
+	return had, hv, found
 }
 
 // avatarPut gives channel {id} a face (the body: a PNG, JPEG or WebP image, or JSON with it in

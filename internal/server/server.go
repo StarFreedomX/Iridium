@@ -491,6 +491,9 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 // Close closes the web layer and the gate and stops Satori's events.
 func (s *Server) Close() {
 	s.closed.Store(true)
+	// The faces being worked out read the store (facesSoon): done before it closes.
+	s.facesSetMu.Lock()
+	s.facesSetMu.Unlock()
 	// A side refresh already reading the store can finish after cancellation.
 	// Join the watchers before closing the gate or returning to the store owner.
 	if s.stopList != nil {

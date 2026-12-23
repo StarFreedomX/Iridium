@@ -259,6 +259,19 @@ func (s *Server) nodeFace(ctx context.Context, app, src string) (img []byte, v s
 	return s.nodeFaceFor(ctx, app, src, "")
 }
 
+// nodeFaceKey is where the face at path of Iridium app is kept here (store.Avatar), by what else
+// its address says.
+func nodeFaceKey(app, path, of, src, model string, large bool) string {
+	key := "nodeface:" + app + ":" + path + "?of=" + of + "&src=" + src
+	if model != "" {
+		key += "&model=" + model
+	}
+	if large {
+		key += "&size=large"
+	}
+	return key
+}
+
 func (s *Server) nodeFaceFor(ctx context.Context, app, src, clientINM string) (img []byte, v string, ok bool) {
 	u, err := url.Parse(src)
 	if err != nil || !nodeFacePath.MatchString(u.EscapedPath()) || slices.ContainsFunc(strings.Split(u.Path, "/"), func(p string) bool { return p == "." || p == ".." }) {
@@ -286,13 +299,7 @@ func (s *Server) nodeFaceFor(ctx context.Context, app, src, clientINM string) (i
 	if e := ask.Encode(); e != "" {
 		there += "?" + e
 	}
-	key := "nodeface:" + app + ":" + u.EscapedPath() + "?of=" + of + "&src=" + far
-	if model != "" {
-		key += "&model=" + model
-	}
-	if size == "large" {
-		key += "&size=large"
-	}
+	key := nodeFaceKey(app, u.EscapedPath(), of, far, model, size == "large")
 	had, hv, found, _ := s.st.Avatar(key)
 	if found && want != "" && hv == want {
 		return had, hv, true

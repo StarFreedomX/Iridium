@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Face } from "../src/chat/channel/face";
 import { setCarried } from "../src/store";
+import { AGAIN_AFTER, notifyNodeOpened } from "../src/stream";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -198,3 +199,27 @@ test("role avatar decoded on card draws synchronously on frame 0 without flashin
   expect(host.textContent).not.toContain("I");
 });
 
+
+test("A face given up on while its node was away is asked for again as the node is back, and again after a failure", async () => {
+  const src = "/v1/internal/channels/far-1/avatar?v=0123456789ab";
+  const img = () => host.querySelector<HTMLImageElement>(`img[src="${src}"]`);
+  const fail = () => act(async () => void img()!.dispatchEvent(new Event("error")));
+  await act(async () => root.render(<Face id="far-1" agent="claude" size={56} src={src} />));
+  await fail();
+  for (const after of AGAIN_AFTER) {
+    expect(img()).toBeNull();
+    await act(async () => void vi.advanceTimersByTime(after));
+    await fail();
+  }
+  await act(async () => void vi.advanceTimersByTime(10 * 60_000));
+  expect(img()).toBeNull();
+  expect(host.querySelector("svg")).not.toBeNull();
+
+  // Back online, its sessions a moment later: the first asking fails too.
+  await act(async () => notifyNodeOpened("otae"));
+  await fail();
+  await act(async () => void vi.advanceTimersByTime(AGAIN_AFTER[0]!));
+  await act(async () => void img()!.dispatchEvent(new Event("load")));
+  expect(img()).not.toBeNull();
+  expect(host.querySelector("svg")).toBeNull();
+});

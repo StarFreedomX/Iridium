@@ -573,13 +573,13 @@ func (s *Server) offersTo(app string) bool {
 	return ok && l.On
 }
 
-// Looking up a session's face requires a shared channel. A return visit
-// only conveys the messages and mentions inside the channel itself.
+// Another Iridium sees the face of an agent of a channel it enters: one its link shares, or one
+// on a return visit, whose members it reads too. The face alone, not the agent's session.
 func (s *Server) seesAgentFace(c caller, id string) bool {
 	if l, ok := s.linkOf(c); ok {
 		return slices.ContainsFunc(s.ch.Of(id), func(ch string) bool {
 			g, found := s.guildOf(ch)
-			return found && s.sharedChannel(c, l, g)
+			return found && s.sharedChannel(c, l, g) || s.returnChannel(c, ch)
 		})
 	}
 	return s.seesUser(c, ident.AgentOf(s.self, id))
