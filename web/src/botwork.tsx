@@ -169,12 +169,13 @@ export function ChannelWork({ channel, children }: { channel: string; children: 
   // as these change, not with the page.
   const granted = grants.map((g) => g.message_id).join(" ");
   const work = useMemo(() => ({ open: (n: number) => openNow.current(n), granted: new Set(granted.split(" ").filter(Boolean).map(Number)) }), [granted]);
-  if (!enabled) return children;
   const close = () => set(undefined);
   return (
-    <Work.Provider value={work}>
+    <Work.Provider value={enabled ? work : null}>
+      {/* One tree, whoever it is: who one is may come after the conversation is on the page, and it
+          is not to be taken down and drawn anew for it. */}
       {children}
-      <Dialog.Root open={!!seq} onOpenChange={(o) => !o && close()}>
+      <Dialog.Root open={enabled && !!seq} onOpenChange={(o) => !o && close()}>
         <FileWindow size="fit">
           <div className="min-h-0 overflow-y-auto p-5">
             <Dialog.Title className="mx-2.5 mt-0 mb-3 text-lg font-semibold">{t("bot.authorize")} <span className="text-ink-3">#{seq}</span></Dialog.Title>
