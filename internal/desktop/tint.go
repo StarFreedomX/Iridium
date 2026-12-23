@@ -228,6 +228,15 @@ func railGround(el mui.Element, r *railState, angle float32) {
 	el.Gradient(from.Over(r.pal.bg), to.Over(r.pal.bg), angle)
 }
 
+// groundAt is railGround's colour at a part (0 to 1) of the rail's length.
+func (r *railState) groundAt(at float32) mui.Color {
+	if inkTint(r.tint) {
+		return r.pal.bg
+	}
+	from, to, _ := tintKey(r.tint, r.pal.dark, time.Now())
+	return from.Over(r.pal.bg).Mix(to.Over(r.pal.bg), max(0, min(1, at)))
+}
+
 // body is the palette of what stands on the rail's ground (railGround): its glyphs, its round
 // keys' fills, its line, in what stands on the grip's colours (--wave-on); its white cards (the
 // picked keys, the Iridium shown), menus and tips keep r.pal, the pages'.

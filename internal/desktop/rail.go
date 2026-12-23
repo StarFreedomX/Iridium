@@ -8,6 +8,7 @@ import (
 	"math/rand/v2"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1029,17 +1030,11 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) boo
 				Border(1.2, p.ink3).BorderStyle(mui.BorderDashed)
 		}
 		if it.running && it.asks == 0 {
-			mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+railIcon-10).Size(12, 12).Radius(6).
-				Background(p.plus).Border(2.5, p.bg)
+			dot := mui.Box(c).Absolute().Left(left+railIcon-10).Top(top+railIcon-10).Size(12, 12).Padding(2)
+			railCut(c, dot, r, mui.Color{}).Children(func() { mui.Box(c).Size(8, 8).Radius(4).Background(p.plus) })
 		}
 		if it.asks > 0 {
-			n := "9+"
-			if it.asks < 10 {
-				n = string(rune('0' + it.asks))
-			}
-			mui.Column(c).Absolute().Left(left+railIcon-12).Top(top+railIcon-12).MinWidth(17).Height(17).Radius(9).
-				PaddingX(4).Background(p.warn).Border(2.5, p.bg).AlignItems(mui.Center).Justify(mui.Center).
-				Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+			railCount(c, r, it.asks, left-3, top+railIcon-13, mui.Color{})
 		}
 	})
 	label := it.label
@@ -1293,6 +1288,33 @@ func (m *mainWin) railUpdateKey(c *mui.Context, u *ui, r *railState) {
 	}
 }
 
+// railCut fills el, round, in the rail's ground just there (railState.groundAt) under over: the gap
+// round a mark. In any other shade it is a halo.
+func railCut(c *mui.Context, el mui.Element, r *railState, over mui.Color) mui.Element {
+	w, h := c.Size()
+	return el.Draw(func(pt *mui.Painter, b mui.Rect) {
+		at := (b.Y + b.H/2) / h
+		if r.at == "top" {
+			at = (b.X + b.W/2) / w
+		}
+		pt.Fill(b, over.Over(r.groundAt(at)), b.H/2)
+	})
+}
+
+// railCount draws a count waiting on you, 16 high, its right end at right from the slot's (9+ is
+// wider inward), a gap of 2 round it (railCut).
+func railCount(c *mui.Context, r *railState, count int, right, top float32, over mui.Color) {
+	n := "9+"
+	if count < 10 {
+		n = strconv.Itoa(count)
+	}
+	ring := mui.Column(c).Absolute().Right(right - 2).Top(top - 2).MinWidth(20).Height(20).Padding(2).AlignItems(mui.Stretch)
+	railCut(c, ring, r, over).Children(func() {
+		mui.Column(c).Height(16).Radius(8).PaddingX(3).Background(r.pal.warn).AlignItems(mui.Center).Justify(mui.Center).
+			Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+	})
+}
+
 // railHubKey draws the rail button for the standalone mixed Inbox & Favorites window, with an
 // amber badge when pending todo items exist across servers.
 func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
@@ -1316,13 +1338,15 @@ func (m *mainWin) railHubKey(c *mui.Context, u *ui, r *railState) {
 		}
 		key.Children(func() { mui.Icon(c, coverInbox).Size(18, 18) })
 		if r.todo > 0 {
-			n := "9+"
-			if r.todo < 10 {
-				n = string(rune('0' + r.todo))
+			// On the tray's top right corner, cut out of what the key stands on.
+			over := mui.Color{}
+			switch {
+			case on:
+				over = r.pal.picked
+			case hover:
+				over = p.fill
 			}
-			mui.Column(c).Absolute().Left(left+railIcon-12).Top(top+railIcon-12).MinWidth(17).Height(17).Radius(9).
-				PaddingX(4).Background(p.warn).Border(2.5, p.bg).AlignItems(mui.Center).Justify(mui.Center).
-				Children(func() { mui.Text(c, n).FontSize(10).Bold().TextColor(mui.Hex("#ffffff")) })
+			railCount(c, r, r.todo, left+2, top+2, over)
 		}
 	})
 	label := say("收件箱与收藏")
