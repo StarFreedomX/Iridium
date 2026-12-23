@@ -252,13 +252,14 @@ describe("service worker picture cache (sw.js)", () => {
 });
 
 describe("first-screen sidebar snapshot (device/first.ts)", async () => {
-  const { SAVE_DELAY, flushFirst, forgetFirst, restore, setShelf } = await import("../src/device/first");
+  const { SAVE_DELAY, flushFirst, forgetFirst, restore, setShelf, watch } = await import("../src/device/first");
   const { getCarried, setCarried } = await import("../src/store");
   // The device's database, in memory: what was put, and each write.
   let kept: string | undefined;
   const puts: string[] = [];
   let keptArchived: string | undefined;
   const archivedPuts: string[] = [];
+  let keptPacks: string | undefined;
   setShelf({
     get: async () => kept,
     put: async (raw) => void (puts.push(raw), (kept = raw)),
@@ -267,6 +268,10 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     get: async () => keptArchived,
     put: async (raw) => void (archivedPuts.push(raw), (keptArchived = raw)),
     drop: async () => void (keptArchived = undefined),
+  }, {
+    get: async () => keptPacks,
+    put: async (raw) => void (keptPacks = raw),
+    drop: async () => void (keptPacks = undefined),
   });
   const reset = () => {
     localStorage.clear();
@@ -293,6 +298,21 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     flushFirst();
     expect(puts.length).toBe(n);
     reset();
+  });
+
+  test("a pack turned off is off in the next first frame, however soon", async () => {
+    reset();
+    watch();
+    setCarried("packs", { packs: [], worn: { me: ["sakura"] } });
+    setCarried("packs", { packs: [], worn: {} });
+    // Loaded anew before the minute's snapshot.
+    expect(JSON.parse(keptPacks!)).toEqual({ packs: [], worn: {} });
+    reset();
+    setCarried("packs", undefined);
+    keptPacks = JSON.stringify({ packs: [], worn: {} });
+    await restore();
+    expect(getCarried("packs")).toEqual({ packs: [], worn: {} });
+    setCarried("packs", undefined);
   });
 
   test("put back from the database; one left in localStorage by an older build moved in and taken out", async () => {

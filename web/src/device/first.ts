@@ -17,19 +17,26 @@ import { confShelf, takeLegacy, type Shelf } from "./store";
 // "first-archived") and written only as one of them changes: with the rest, 1600 of them were
 // written again every 2s for as long as any session worked.
 
+// The appearance packs too (key "first-packs"), small and seldom changed, written as they change: a
+// pack turned off was drawn again at the next start, till the stream came, while the snapshot was
+// still the minute's before (kumo, 2026-12-24); what is written as a page unloads may not be kept.
+
 /** Their keys in the database's "conf" store. */
 const KEY = "first";
 const ARCHIVED_KEY = "first-archived";
+const PACKS_KEY = "first-packs";
+const PACKS = "packs";
 /** Where it was kept before 2026-12-18: moved into the database at the next start, and let go. */
 const LEGACY = "ir-first";
 const CHATS = "ir-first-chats";
-const FACES = ["faces", "avatars", "packs"];
+const FACES = ["faces", "avatars"];
 const ROWS = ["list", "guilds", "noderows"];
 
 let shelf = confShelf(KEY);
 let archivedShelf = confShelf(ARCHIVED_KEY);
+let packsShelf = confShelf(PACKS_KEY);
 /** The shelves used from now on (tests). */
-export const setShelf = (s: Shelf, archived: Shelf) => void ((shelf = s), (archivedShelf = archived));
+export const setShelf = (s: Shelf, archived: Shelf, packs?: Shelf) => void ((shelf = s), (archivedShelf = archived), packs && (packsShelf = packs));
 
 type Row = { archived?: boolean };
 const isArchived = (r: unknown) => !!(r as Row | null)?.archived;
@@ -63,12 +70,18 @@ export const RESTORE_WAIT = 150;
 /** Puts back what was kept, before the page is first drawn; a state already there is left. */
 export async function restore() {
   const legacy = takeLegacy(LEGACY);
-  let raw: string | undefined, rawArchived: string | undefined;
+  let raw: string | undefined, rawArchived: string | undefined, rawPacks: string | undefined;
   try {
-    [raw, rawArchived] = await Promise.all([shelf.get(), archivedShelf.get()]);
+    [raw, rawArchived, rawPacks] = await Promise.all([shelf.get(), archivedShelf.get(), packsShelf.get()]);
   } catch {
     // Not readable (a private window, a broken database): drawn from the stream as before.
   }
+  if (rawPacks !== undefined && !gone && getCarried(PACKS) === undefined)
+    try {
+      setCarried(PACKS, JSON.parse(rawPacks));
+    } catch {
+      // A broken entry: drawn from the stream.
+    }
   if (raw === undefined && legacy !== undefined) {
     raw = legacy;
     void shelf.put(legacy).catch(() => {});
@@ -172,6 +185,7 @@ function save() {
 export function watch() {
   const keys = new Set([...FACES, ...ROWS]);
   onCarried((k) => {
+    if (k === PACKS && !gone) void packsShelf.put(JSON.stringify(getCarried(PACKS) ?? null)).catch(() => {});
     if (keys.has(k) && due === undefined) due = setTimeout(save, SAVE_DELAY);
   });
   addEventListener("pagehide", () => due !== undefined && flushFirst());
@@ -196,4 +210,5 @@ export function forgetFirst() {
   lastArchived = [];
   void shelf.drop().catch(() => {});
   void archivedShelf.drop().catch(() => {});
+  void packsShelf.drop().catch(() => {});
 }

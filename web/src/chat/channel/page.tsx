@@ -7,6 +7,7 @@
 // Iridium's lines small and centred.
 // When the channel has a single agent, /commands, /model, /mode, /clear, Shift+Tab and Esc work
 // directly on that agent.
+import { useMyLook } from "../../packs";
 import { faultOf, faultText } from "../../faults";
 import { JoiningRows } from "./joining";
 import { flushSync } from "react-dom";
@@ -99,6 +100,9 @@ const WORKING = new Set(["running", "compacting"]);
 const BUSY = new Set(["running", "compacting", "starting", "waiting"]);
 const turning = (s?: { status: string }) => !!s && BUSY.has(s.status);
 
+/** What the conversation's end keeps free over the composer for a pack's trim (packs.css .pack-trim, 64
+ *  high), with the room there already (Scroll's foot). */
+const TRIM_ROOM = 40;
 let lastStackH = 120;
 
 const ghostOf = (row: Session): LiveSession => ({ ...row, asks: [], tasks: [], queue: [], end: 0, proc: -1 });
@@ -637,6 +641,8 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // Read as far as it has been gone down to: what came under a view not at its end (scrolled up,
   // or come all at once as the page opened) is not read by being there (kumo, 2026-11-26).
   const [atEnd, setAtEnd] = useState(true);
+  const trim = useMyLook("trim");
+  const trimRoom = trim?.img || trim?.right ? TRIM_ROOM : 0;
   const knownEnd = end || getCarried<ChannelUnreads>("unread")?.[id]?.end || 0;
   const readSent = useRef<{ id: string; end: number }>({ id: "", end: 0 });
   useEffect(() => {
@@ -813,7 +819,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         {(mayDeal || emptyHand) && <Hand channel={id} show={emptyHand} />}
         {overlays}
-        <Scroll key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH} quiet={asking} top={padTop}>
+        <Scroll key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH + trimRoom} quiet={asking} top={padTop}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-3.5">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
@@ -856,7 +862,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             preview={(m) => plain(fromSatori(quoteText(m), (member) => nickBy(nicks, member)))}
           />
         )}
-        <div ref={stack} data-chat-composer-stack="" {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-sink phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
+        <div ref={stack} data-chat-composer-stack="" data-read-back={(trimRoom > 0 && !atEnd) || undefined} {...{ [PULL]: "" }} data-asking={asking || undefined} data-covered={sheet > 0 || undefined} data-sunk={(sheet > 0 && stackH > sheet - 16) || undefined} inert={sheet > 0} className={cn("g-sink phone-dock-inset absolute inset-x-0 bottom-0 px-2.5 sm:px-5", phone && sheet === 0 ? "z-41" : "z-10")}>
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-[calc(44px+var(--phone-dock-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--ground,var(--paper))_14px)]" />
           {/* data-pick-host: its rows give way to 选择文字's bar while words are picked (chat/picktext.tsx). */}
           <div data-pick-host className="chat-scope relative mx-auto max-w-(--chat-w)">
