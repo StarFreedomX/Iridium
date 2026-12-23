@@ -5,7 +5,7 @@
 // same step, and draws what lies between the last two. On a Mac's WebKit, where a worker's picture costs more
 // than all the page's work, and where a worker cannot draw, it runs in the page (planet.js, craft).
 import { dwell } from "../../../internal/webapp/web/planet.js";
-import { SIZE, STEP, drag, find, front, grab, lasts, letGo, loose, makeWorld, release, step, swell, unwear, wear, type Ball, type Scene, type Who } from "./balls";
+import { SIZE, STEP, drag, find, front, grab, lasts, letGo, loose, makeWorld, release, step, swell, unwear, waveAmp, waveLen, wear, type Ball, type Scene, type Who } from "./balls";
 import { across, lineOf, type Line } from "./line";
 
 /** What the page says. Places are in the stage's own px. */
@@ -37,8 +37,8 @@ export type Tell = {
   /** The planet has it; it came off (held: in the hand). */
   wear?: string;
   unwear?: { who: Who; x: number; y: number; held: boolean; touch: boolean };
-  /** A wave gathered at the hand, let go there, or not. */
-  press?: { x: number; y: number };
+  /** A wave gathered at the hand (big: thumb-sized on a phone / under a finger), let go there, or not. */
+  press?: { x: number; y: number; big?: boolean };
   free?: boolean;
 };
 /** What it says to the page. */
@@ -58,10 +58,18 @@ export type Said = {
   stick?: { key: string; x: number; y: number };
 };
 
-/** A wave is gathered from here on (a tap makes none), and is whole after so long (s). */
-export const TAP = 0.16, WHOLE = 2;
-/** How strong the wave is that was gathered for s. */
-export const strength = (s: number) => (s < TAP ? 0 : 0.12 + 0.88 * Math.min(1, (s - TAP) / (WHOLE - TAP)) ** 1.15);
+/** A wave is gathered from TAP on (a tap makes none), each of TIERS concentric rings filling in TIER
+ *  (1/3 of the old 2 s charge) up to WHOLE; holding a face still on the planet sticks it in STICK_MS (1.5 s). */
+export const TIERS = 3, TAP = 0.12, TIER = 0.6, WHOLE = TAP + TIERS * TIER, STICK_MS = 1500;
+/** How many rings are gathered after s (0 … TIERS; 0 for a tap). */
+export const charge = (s: number) => (s < TAP ? 0 : Math.min(TIERS, (s - TAP) / TIER));
+/** How strong the wave is that was gathered for s (0 … TIERS, growing stronger through all three tiers). */
+export const strength = (s: number) => {
+  const u = charge(s);
+  if (!u) return 0;
+  const full = Math.floor(u), part = u - full;
+  return Math.min(TIERS, (full ? full : 0.15) + (full ? 1 : 0.85) * part ** 1.15);
+};
 
 /** One held still over the planet, how far a hand may waver (px): a finger more than a mouse; a finger
  *  hides the face under it, so there it is drawn this much higher. How much of the line moves in a wave. */
@@ -141,7 +149,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
   let pool: Who[] = [], planet: Tell["planet"] = null, veil = 1;
   const world = makeWorld(), faces = new Map<string, { t: WebGLTexture; bare: boolean }>(), asked = new Set<string>();
   let hand: { key: string; x: number; y: number; touch: boolean; still: ReturnType<typeof dwell>; up: number; k: number } | null = null;
-  let press: { x: number; y: number; since: number } | null = null;
+  let press: { x: number; y: number; since: number; big?: boolean } | null = null;
 
   // --- the line: a table of its heights, every 2 px, as it lies now (its days going over, a wave under it) ---
   let base = new Float32Array(2), was = new Float32Array(2), is = new Float32Array(2), line: Line | null = null, rate = 0, still = false;
@@ -254,15 +262,15 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
     const w = new Float32Array(24), l = new Float32Array(12);
     all.forEach((s, i) => {
       const u = s.age / lasts(s.c);
-      w.set([s.x + box.x - W / 2, s.y + box.y - H / 2, front(s), (1 - u) ** 1.3 * Math.min(1, s.age / 0.12) * (0.45 + 0.55 * s.c)], i * 4);
-      l[i * 2] = 46 + 44 * s.c;
+      w.set([s.x + box.x - W / 2, s.y + box.y - H / 2, front(s), (1 - u) ** 1.3 * Math.min(1, s.age / 0.12) * waveAmp(s.c)], i * 4);
+      l[i * 2] = waveLen(s.c);
     });
     gl.uniform4fv(water.u("w"), w);
     gl.uniform2fv(water.u("l"), l);
     gl.uniform1i(water.u("n"), all.length);
     gl.uniform3fv(water.u("near"), ink.a.slice(0, 3));
     gl.uniform3fv(water.u("far"), ink.b.slice(0, 3));
-    gl.uniform1f(water.u("most"), dark ? 0.3 : 0.5);
+    gl.uniform1f(water.u("most"), dark ? 0.34 : 0.54);
     quad(water, W / 2, H / 2, W / 2, H / 2);
   };
   const drawFace = (b: Ball, k: number) => {
@@ -326,11 +334,19 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
     for (const b of world.balls) if (b.mode === "air") drawFace(b, k);
     for (const b of world.balls) if (b.mode === "hand") drawFace(b, k);
     if (press && now - press.since > TAP) {
-      // One gathered: the ring fills, and grows a little.
-      const c = Math.min(1, (now - press.since - TAP) / (WHOLE - TAP)), in_ = Math.min(1, (now - press.since - TAP) / 0.12), r = 19 + 11 * c, full = c >= 1 && !calm ? 0.5 + 0.5 * Math.sin(now * 9) : 0;
-      round(press.x, press.y, 0, r, ink.b, (0.08 + 0.14 * c + 0.06 * full) * in_);
-      round(press.x, press.y, r, 1.6, ink.b, 0.28 * in_);
-      round(press.x, press.y, r, 1.6 + 0.4 * full, ink.a, in_, Math.min(c >= 1 ? 1 : 0.999, c));
+      // Up to TIERS concentric rings: each completed tier adds another ring outside it; on a phone
+      // or under a finger even the innermost ring is wider than a thumb.
+      const u = charge(now - press.since), allFull = u >= TIERS && !calm;
+      const baseR = press.big ? 38 : 20, growR = press.big ? 6 : 5, stepR = press.big ? 18 : 13, w = press.big ? 2.2 : 1.6;
+      for (let i = 0; i < TIERS; i++) {
+        if (u <= i) break;
+        const c = Math.min(1, u - i), in_ = Math.min(1, (u - i) * (TIER / 0.1));
+        const pulse = allFull ? 0.5 + 0.5 * Math.sin(now * 10 - i * 0.65) : u > i + 1 ? Math.max(0, 1 - (u - i - 1) * 3) : 0;
+        const r = baseR + i * stepR + growR * c + (allFull ? 1.5 * pulse : 0);
+        round(press.x, press.y, 0, r, ink.b, (0.05 + 0.065 * c + 0.03 * pulse) * in_);
+        round(press.x, press.y, r, w, ink.b, 0.24 * in_);
+        round(press.x, press.y, r, w + 0.45 * pulse, ink.a, (0.86 + 0.14 * c) * in_, c >= 1 ? 1 : Math.min(0.999, c));
+      }
     }
   };
 
@@ -419,7 +435,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
       }
       if (m.grab) {
         const { key, x, y, touch } = m.grab;
-        if (grab(world, key, x - box.x, y - box.y)) hand = { key, x, y, touch, still: dwell(touch ? STILL.touch : STILL.mouse), up: 0, k: 0 };
+        if (grab(world, key, x - box.x, y - box.y)) hand = { key, x, y, touch, still: dwell(touch ? STILL.touch : STILL.mouse, STICK_MS), up: 0, k: 0 };
       }
       if (m.move) {
         if (hand) ((hand.x = m.move.x), (hand.y = m.move.y));
@@ -430,7 +446,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
       if (m.unwear) {
         const { who, x, y, held, touch } = m.unwear;
         unwear(world, who, x - box.x, y - box.y, held, scene());
-        if (held) hand = { key: who.key, x, y, touch, still: dwell(touch ? STILL.touch : STILL.mouse), up: 0, k: 0 };
+        if (held) hand = { key: who.key, x, y, touch, still: dwell(touch ? STILL.touch : STILL.mouse, STICK_MS), up: 0, k: 0 };
       }
       if (m.press) press = { ...m.press, since: now };
       if (m.free !== undefined && press) {

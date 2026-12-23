@@ -502,7 +502,7 @@ export function centred(w, h) {
 
 /** Whether something held still long enough: a hand wavers and drifts (a finger more than a mouse), so
  *  what counts as still is a circle that follows it slowly; out of it, the count starts anew. */
-export function dwell(reach, ms = 3000) {
+export function dwell(reach, ms = 1500) {
   let a = null;
   return {
     /** How far the count is, 0 to 1, with it at (x, y) at t; `on`: over the planet. */

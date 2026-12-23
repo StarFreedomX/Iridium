@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { craft, type Craft, type Planet } from "../../../internal/webapp/web/planet.js";
 import { Face } from "../chat/channel/face";
 import { onTint, tintNow } from "../tint";
-import { Avatar, Logo } from "../ui";
+import { Avatar, Logo, PHONE } from "../ui";
 import { waveTint } from "../wavehue";
 import { SIZE, nearBall, type Walker } from "./balls";
 import type { Said, Tell } from "./stage-engine";
@@ -178,7 +178,8 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
       /* gone already */
     }
     if (key && !touch) host.style.cursor = "grabbing";
-    tell(key ? { grab: { key, x, y, touch } } : { press: { x, y } });
+    const big = touch || host.hasAttribute("data-upright") || matchMedia(PHONE).matches;
+    tell(key ? { grab: { key, x, y, touch } } : { press: { x, y, big } });
     look();
   };
   const move = (e: PointerEvent) => {
