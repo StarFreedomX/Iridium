@@ -4,6 +4,7 @@
 // just ended stays a moment, marked done, then goes.
 import type { Session, Task } from "../../api/types.gen";
 import type { Msg } from "./lib";
+import { subagentsIn } from "../../store";
 import { recordID } from "../../who";
 
 export type Phase = "reply" | "back" | "idle";
@@ -84,8 +85,8 @@ export const subOf = (list: Session[] | undefined, parent: string, task: Pick<Ta
 export function looseSubs(list: Session[] | undefined, agents: string[], tasks: (session: string) => Pick<Task, "id" | "call">[], at: (s: Session) => boolean, name: (s: Session) => string = (s) => s.title ?? ""): Map<string, Task[]> {
   const out = new Map<string, Task[]>();
   if (!agents.length) return out;
-  for (const s of list ?? []) {
-    if (!s.subagent || !s.parent) continue;
+  for (const s of list ? subagentsIn(list) : []) {
+    if (!s.parent) continue;
     const owner = s.parent;
     if (!agents.includes(owner) || !at(s)) continue;
     if (tasks(owner).some((t) => subOf([s], owner, t))) continue;

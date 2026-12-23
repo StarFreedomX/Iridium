@@ -46,7 +46,7 @@ import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList,
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, isComputer, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, isComputer, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -832,7 +832,7 @@ export function SettingsWindow(props: Omit<Parameters<typeof SettingsView>[0], "
 
 /** A linked Iridium's: shown to a Member there, else why not. */
 function FarSettings(props: Parameters<typeof SettingsView>[0]) {
-  const me = useMe();
+  const me = useMeQuery();
   const at = useServers().find((s) => s.current);
   if (adminBash(me.data) && me.data?.admin) return <SettingsView {...props} />;
   // One the Link makes a Member that says it is none is of a version before this.

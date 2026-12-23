@@ -77,17 +77,38 @@ export function byIdOf(list: readonly Session[]): ReadonlyMap<string, Session> {
 }
 /** Session id's row in list (none: not in it). */
 export const rowIn = (list: readonly Session[] | undefined, id: string | null | undefined): Session | undefined => (list && id ? byIdOf(list).get(id) : undefined);
+const subsIn = /* @__PURE__ */ new WeakMap<readonly Session[], Session[]>();
+/** The subagents' rows of list, worked out once for each list: seldom any among its 2000. */
+export function subagentsIn(list: readonly Session[]): Session[] {
+  let at = subsIn.get(list);
+  if (!at) subsIn.set(list, (at = list.filter((s) => s.subagent)));
+  return at;
+}
 const listedByID = () => {
   const all = getCarried<Session[]>("list");
   return all && byIdOf(all);
 };
 const rowOf = (id: string) => listedByID()?.get(id);
 
+/** Whether two of what JSON gives are alike, nothing made on the way. */
+function alike(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const x = a as Record<string, unknown>, y = b as Record<string, unknown>;
+  for (const k in x) if (!(k in y) || !alike(x[k], y[k])) return false;
+  for (const k in y) if (!(k in x)) return false;
+  return true;
+}
+
 /** A list arrives whole even if only one session changed. Match by id, so rows that
  *  only moved keep their references and their subscribers do not redraw. */
 export function sharedRows(next: Session[]): Session[] {
   const was = listedByID();
-  return was ? next.map((row) => replaceEqualDeep(was.get(row.id), row)) : next;
+  if (!was) return next;
+  return next.map((row) => {
+    const old = was.get(row.id);
+    return old && alike(old, row) ? old : replaceEqualDeep(old, row);
+  });
 }
 
 /** Session id's row of the list (none: not listed, or no id): what reads one row is drawn again as

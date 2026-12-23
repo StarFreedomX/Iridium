@@ -329,7 +329,8 @@ export function App() {
   };
   // The list reorders at most once a beat as sessions work (motion.ts usePaced); what you did
   // yourself (a row dragged, a session made) is drawn at once.
-  const tree = usePaced(treeNow, orderOf(treeNow, recent).map((s) => s.id).join());
+  const order = useMemo(() => orderOf(treeNow, recent).map((s) => s.id).join(), [treeNow, recent, favIds]);
+  const tree = usePaced(treeNow, order);
 
   useEffect(() => follow(open), [open]);
   // Unread.
@@ -343,8 +344,9 @@ export function App() {
     // The list as this device kept it (device/first.ts): no turn is read as ended from it.
     if (!list || listFromDevice()) return;
     // Not those the list leaves out (a group at another machine no one opened): no count for them.
-    unread.current?.take(list.filter((s) => !tree.unlisted.has(s.id)), meNow ?? NO_ME);
-    tellRail(list.filter((s) => !tree.unlisted.has(s.id)));
+    const mine = tree.unlisted.size ? list.filter((s) => !tree.unlisted.has(s.id)) : list;
+    unread.current?.take(mine, meNow ?? NO_ME);
+    tellRail(mine);
   }, [list, meNow?.id]);
 
   // On a phone a chat opened from the sheet puts it away, and with nothing open it is out, to stay:

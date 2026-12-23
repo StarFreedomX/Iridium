@@ -58,14 +58,16 @@ export const isShell = (name?: string) => SHELLS.has((name ?? "").toLowerCase())
 
 type Call = { name?: string; input?: string };
 /** What a shell call's words say, read once for each: they are read letter by letter, and every row
- *  of a channel asks of each of its calls again as the channel is opened. */
+ *  of a channel asks of each of its calls again as the channel is opened. Kept up to ROOM letters. */
+const ROOM = 2_000_000;
 function readOnce<T>(read: (t: Call) => T): (t: Call) => T {
   const kept = new Map<string, T>();
+  let long = 0;
   return (t) => {
     const k = t.input;
-    if (!k || k.length > 4000 || !isShell(t.name)) return read(t);
+    if (!k || !isShell(t.name)) return read(t);
     if (kept.has(k)) return kept.get(k)!;
-    if (kept.size >= 4000) kept.clear();
+    if ((long += k.length) > ROOM) (kept.clear(), (long = k.length));
     const v = read(t);
     kept.set(k, v);
     return v;

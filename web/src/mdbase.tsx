@@ -6,6 +6,8 @@ import { cjk } from "@streamdown/cjk";
 import { Check, Copy } from "lucide-react";
 import { isValidElement, useState, type ComponentProps, type ReactNode } from "react";
 import { defaultComponents, defaultRemarkPlugins, type ExtraProps, type StreamdownProps } from "streamdown";
+import type { Root } from "hast";
+import type { Plugin } from "unified";
 
 /** The copy key's words: copy, and copied. */
 export type CodeWords = { copy: string; copied: string };
@@ -69,6 +71,31 @@ export function CodeFrame({ code, lang, words, copy, children }: { code: string;
 }
 
 type Code = (p: ComponentProps<"code"> & ExtraProps) => ReactNode;
+
+/** As the last of a processor's plugins: what a text whole was read as is kept, and given again as it
+ *  is drawn again. A channel opened draws each of its messages anew, and reading them was a quarter
+ *  of all that allocated. Up to READ letters, the one drawn longest ago going first. What is drawn from it
+ *  is changed by Streamdown once (its links, what is not allowed taken out), the same every time. */
+const READ = 200_000;
+export const readOnce: Plugin<[], Root> = function () {
+  const kept = new Map<string, Root>(), parse = this.parser!;
+  let long = 0;
+  this.parser = (text, file) => (kept.has(text) ? { type: "root", children: [] } : parse(text, file));
+  return (tree, file) => {
+    const text = String(file), was = kept.get(text);
+    kept.delete(text);
+    kept.set(text, was ?? tree);
+    if (!was) long += text.length;
+    for (const k of kept.keys()) {
+      if (long <= READ || k === text) break;
+      kept.delete(k);
+      long -= k.length;
+    }
+    return was ?? tree;
+  };
+};
+/** A list of plugins the same each time: a text drawn by it is not drawn anew (Streamdown's memo). */
+export const WHOLE: Pick<StreamdownProps, "mode" | "rehypePlugins"> = { mode: "static", rehypePlugins: [readOnce] };
 
 /** Streamdown's options for the page's look; code: how a code block (data-block) and inline code
  *  are drawn. */

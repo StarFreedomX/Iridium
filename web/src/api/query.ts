@@ -7,8 +7,8 @@
 // (web/scripts/motion/pop.mjs); each one into window.__late. A query on what is picked or typed
 // inside the popup says so with meta.inside, and its place in the popup is kept by design.
 // Nothing else imports useQuery from TanStack (web/test/popdata.test.ts).
-import { useQueries as useQueriesOf, useQuery as useQueryOf, useQueryClient, skipToken, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { use, useState } from "react";
+import { hashKey, notifyManager, QueryObserver, useQueries as useQueriesOf, useQuery as useQueryOf, useQueryClient, skipToken, type QueryClient, type QueryKey, type QueryObserverOptions } from "@tanstack/react-query";
+import { use, useEffect, useState, useSyncExternalStore } from "react";
 import { InPopup } from "./inpopup";
 
 /** Set by the shared popup surfaces (ui.tsx) round what is in them. */
@@ -54,3 +54,36 @@ export const useQueries = ((options: { queries: readonly Asked[] }, client?: Que
   useLook(() => [...options.queries], client);
   return useQueriesOf(options as never, client);
 }) as typeof useQueriesOf;
+
+type Shared = { at: QueryObserver; listen: (f: () => void) => () => void; data: () => unknown };
+const shared = /* @__PURE__ */ new WeakMap<QueryClient, Map<string, Shared>>();
+function sharedOf(client: QueryClient, options: QueryObserverOptions): Shared {
+  const hash = hashKey(options.queryKey), key = options.enabled === false ? `off:${hash}` : hash;
+  let all = shared.get(client);
+  if (!all) shared.set(client, (all = new Map()));
+  let s = all.get(key);
+  // Its query was let go (unread for long, the cache emptied): on the one there is now.
+  if (!s || s.at.getCurrentQuery() !== client.getQueryCache().get(hash)) {
+    const at = new QueryObserver(client, options);
+    s = {
+      at,
+      listen: (f) => at.subscribe(notifyManager.batchCalls(f)),
+      data: () => (at.hasListeners() || at.updateResult(), at.getCurrentResult().data),
+    };
+    all.set(key, s);
+  }
+  return s;
+}
+
+/** The data alone of a query the whole page reads (who I am, the apps), as useQuery gives it, by one
+ *  observer for all who read it: one each, with its options worked out and two effects run at every
+ *  draw, was a tenth of what a channel opened allocated. How the asking goes: useQuery. */
+export function useShared<T>(options: { queryKey: QueryKey; queryFn?: unknown; staleTime?: number; enabled?: boolean }): { data: T | undefined } {
+  const client = useQueryClient();
+  const { at, listen, data } = sharedOf(client, options as QueryObserverOptions);
+  // One more drawn asks again for what is old, as each useQuery does.
+  useEffect(() => {
+    if (at.options.enabled !== false && at.getCurrentQuery().isStaleByTime(at.options.staleTime as number)) void at.refetch({ cancelRefetch: false });
+  }, [at]);
+  return { data: useSyncExternalStore(listen, data, data) as T | undefined };
+}

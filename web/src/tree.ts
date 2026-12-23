@@ -108,6 +108,13 @@ const rel = (path: string, root: string) => (path === root ? "" : path.slice(roo
  *  session.standOf is the same, for what it pushes (internal/session/testdata/standing.json). */
 export type Standing = { rows: Set<string>; hung: Map<string, Session[]>; own: Set<string>; groups: Set<number> };
 
+/** Puts x in m's list at k. */
+function put<K, V>(m: Map<K, V[]>, k: K, x: V) {
+  const l = m.get(k);
+  if (l) l.push(x);
+  else m.set(k, [x]);
+}
+
 /** Where each session stands (Standing). workspaces: the groups, by whose paths a group is at
  *  another machine (without them, by its sessions' machine); a session in none known is in 未归类. */
 export function standing(all: Session[], workspaces?: Workspace[]): Standing {
@@ -182,12 +189,11 @@ export function standing(all: Session[], workspaces?: Workspace[]): Standing {
   if (taken.length) tops();
   const rows = new Set<string>();
   const hung = new Map<string, Session[]>();
-  const hang = (at: string, s: Session) => hung.set(at, [...(hung.get(at) ?? []), s]);
   for (const s of live) {
     const t = byId.get(top.get(s.id)!)!;
     if (s === t) {
       if (shown(s)) rows.add(s.id);
-    } else if (shown(t)) hang(t.id, s);
+    } else if (shown(t)) put(hung, t.id, s);
     else if (shown(s)) rows.add(s.id);
   }
   return { rows, hung, own, groups };
@@ -217,6 +223,19 @@ function bySeen<T>(xs: T[], key: (x: T) => string, at: (x: T) => number, seen: M
   return [...xs].sort((a, b) => seen.get(key(a))! - seen.get(key(b))!);
 }
 
+const placed = new WeakMap<Session, { w: Workspace | undefined; at: string }>();
+/** An archived row's place, out of it now: its group w and the folder in it, or the directory's name
+ *  in none. Worked out once a row: they are most of the list, and stay as they are. */
+function placeOf(s: Session, w: Workspace | undefined): string {
+  const was = placed.get(s);
+  if (was && was.w === w) return was.at;
+  const p = groupPath(s);
+  const r = w?.path && rel(p, w.path);
+  const at = w && (!w.path || under(p, w.path)) ? (r ? `${w.name}/${r}` : w.name) : (p.split("/").filter(Boolean).pop() ?? p);
+  placed.set(s, { w, at });
+  return at;
+}
+
 /** places: where the rows were put by hand (from the carried "guilds"): the groups' rows by key, the
  *  folders by path. */
 export function buildTree(all: Session[], workspaces: Workspace[], unsorted: string, now = Date.now(), seen = SEEN, places: Places = { groups: [], order: {}, pinned: [] }): Tree {
@@ -231,7 +250,7 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const at = working(s, starter, now);
     const w = s.workflow;
     if (!w) {
-      if (at) kids.set(parent, [...(kids.get(parent) ?? []), s]);
+      if (at) put(kids, parent, s);
       continue;
     }
     const list = runs.get(parent) ?? [];
@@ -259,14 +278,15 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
   // A session is no row of a group: in a channel, that channel's lamp is lit by it (member); in
   // none, no row (listed all the same: the jump box finds it). Rendering only: where it stands is
   // the server's too (standing).
-  const member = new Map(list.flatMap((s) => (!s.channel && !s.archived && channelOf(s) ? [[s.id, channelOf(s)!] as const] : [])));
+  const member = new Map<string, string>();
+  for (const s of list) {
+    const at = !s.channel && !s.archived && channelOf(s);
+    if (at) member.set(s.id, at);
+  }
   const live = list.filter((s) => st.rows.has(s.id) && s.channel);
   const byWs = new Map<number, Session[]>();
-  const where = new Map<string, string>();
-  for (const s of live) {
-    const ws = workspaces.some((w) => w.id === s.workspace) ? s.workspace! : 0;
-    byWs.set(ws, [...(byWs.get(ws) ?? []), s]);
-  }
+  const wsAt = new Map(workspaces.map((w) => [w.id, w]));
+  for (const s of live) put(byWs, wsAt.has(s.workspace!) ? s.workspace! : 0, s);
   const node = (key: string, id: number, name: string, root: string, sessions: Session[], only?: boolean, scratch?: boolean, at?: string, gone?: boolean, offline?: boolean, avatar?: string, color?: Color): WsNode => {
     const machine = id ? machineOf(root) : undefined;
     const folders = new Map<string, Folder>();
@@ -331,16 +351,15 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
   const kept = (s: Session) => !s.computer || !!s.own || (!!s.workspace && st.groups.has(s.workspace)) || (!!s.launcher && byId.has(s.launcher));
   // The last at work first, pinned or not: a pin is for the list in use (the user, 2026-11-08).
   const archived = list.filter((s) => s.archived && kept(s)).sort((a, b) => b.updatedAt - a.updatedAt);
-  // Out of their place: the workspace and the folder in it, or the directory's name in none.
-  for (const s of archived) {
-    const p = groupPath(s);
-    const w = workspaces.find((w) => w.id === s.workspace && (!w.path || under(p, w.path)));
-    const r = w?.path && rel(p, w.path);
-    where.set(s.id, w ? (r ? `${w.name}/${r}` : w.name) : (p.split("/").filter(Boolean).pop() ?? p));
-  }
+  const where = new Map<string, string>();
+  for (const s of archived) where.set(s.id, placeOf(s, wsAt.get(s.workspace!)));
   const hung = new Map([...st.hung].filter(([at]) => st.rows.has(at)));
-  const listed = new Set([...st.rows, ...[...hung.values()].flat().map((s) => s.id), ...archived.map((s) => s.id), ...member.keys()]);
-  const unlisted = new Set(all.filter((s) => (s.subagent ? !!s.parent && byId.has(s.parent) && !listed.has(s.parent) : !listed.has(s.id))).map((s) => s.id));
+  const listed = new Set(st.rows);
+  for (const ss of hung.values()) for (const s of ss) listed.add(s.id);
+  for (const s of archived) listed.add(s.id);
+  for (const id of member.keys()) listed.add(id);
+  const unlisted = new Set<string>();
+  for (const s of all) if (s.subagent ? !!s.parent && byId.has(s.parent) && !listed.has(s.parent) : !listed.has(s.id)) unlisted.add(s.id);
   return { workspaces: nodes, top: nodes, archived, where, kids, runs, hung, unlisted, member };
 }
 
