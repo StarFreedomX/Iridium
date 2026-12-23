@@ -60,14 +60,15 @@ func (r *restartRig) up() (*live, func()) {
 	t := r.t
 	h := hub.New()
 	var srv *Server
-	m, err := session.New(session.Options{Config: r.cfg, Store: r.st, Hub: h, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
+	logf := testagent.Logf(t)
+	m, err := session.New(session.Options{Config: r.cfg, Store: r.st, Hub: h, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
-	srv = New(r.cfg, m, h, t.Logf)
+	srv = New(r.cfg, m, h, logf)
 	srv.relay.RequireTurnMark = false // The restart fixture echoes messages without calling ir, as in start.
 	srv.ch.GiveName = testNames(srv)
 	logInHere(t, srv)

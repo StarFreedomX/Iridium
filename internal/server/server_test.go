@@ -89,9 +89,10 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
 	l := &platform.Direct{}
+	logf := testagent.Logf(t)
 	var srv *Server
 	tag := func(id string) string { return srv.Tag(id) }
-	o := session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: tag, LoginHome: t.TempDir()}
+	o := session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: tag, LoginHome: t.TempDir()}
 	if edit != nil {
 		edit(&o)
 	}
@@ -108,7 +109,7 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	})
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
-	srv = New(cfg, m, h, t.Logf)
+	srv = New(cfg, m, h, logf)
 	// Its home in the test's directory: the scratch folder made there, never in the user's.
 	srv.Home = filepath.Join(root, "home")
 	os.MkdirAll(srv.Home, 0o700)

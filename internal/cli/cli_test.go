@@ -162,15 +162,16 @@ func rig(t *testing.T) (config.Config, string) {
 	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
 	l := &platform.Direct{}
+	logf := testagent.Logf(t)
 	var s *server.Server
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return s.Tag(id) }})
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return s.Tag(id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
-	s = server.New(cfg, m, h, t.Logf)
+	s = server.New(cfg, m, h, logf)
 	s.FolderRoots = []string{root}
 	t.Cleanup(s.Close)
 	tcp, unix, err := s.Listen()

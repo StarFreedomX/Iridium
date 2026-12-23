@@ -76,17 +76,18 @@ func runDaemon(t *testing.T, cfg config.Config, st *store.Store, l *platform.Dir
 	t.Helper()
 	h := hub.New()
 	var srv *Server
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
+	logf := testagent.Logf(t)
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// As the daemon does (cmd/iridium): the old sessions moved before any is taken up.
 	m.Load()
-	AfterLoad(cfg, m, t.Logf)
+	AfterLoad(cfg, m, logf)
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
-	srv = New(cfg, m, h, t.Logf)
+	srv = New(cfg, m, h, logf)
 	srv.relay.RequireTurnMark = false              // The restart fixture echoes messages without calling ir, as in start.
 	srv.Home = filepath.Join(cfg.StateDir, "home") // the scratch folder made there
 	logInHere(t, srv)

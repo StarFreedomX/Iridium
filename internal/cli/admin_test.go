@@ -53,7 +53,8 @@ func daemonAt(t *testing.T) (person, agent adminEnv, base string) {
 	os.MkdirAll(cfg.StateDir, 0o700)
 	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: &platform.Direct{}, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf})
+	logf := testagent.Logf(t)
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: &platform.Direct{}, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func daemonAt(t *testing.T) (person, agent adminEnv, base string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	srv := server.New(cfg, m, h, t.Logf)
+	srv := server.New(cfg, m, h, logf)
 	t.Cleanup(srv.Close)
 	tcp, sock, err := srv.Listen()
 	if err != nil {

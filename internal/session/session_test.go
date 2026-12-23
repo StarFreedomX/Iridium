@@ -43,9 +43,7 @@ type rig struct {
 	cfg   config.Config
 	l     *platform.Direct
 	cwd   string
-
-	logMu sync.Mutex
-	over  bool // the test has ended (logf)
+	logf  func(string, ...any)
 }
 
 func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
@@ -60,12 +58,7 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	cfg.StopGrace = config.Duration(time.Second)
 	os.MkdirAll(cfg.StateDir, 0o700)
 	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
-	r := &rig{t: t, store: st, cfg: cfg, l: &platform.Direct{}, cwd: filepath.Join(root, "work")}
-	t.Cleanup(func() {
-		r.logMu.Lock()
-		defer r.logMu.Unlock()
-		r.over = true
-	})
+	r := &rig{t: t, store: st, cfg: cfg, l: &platform.Direct{}, cwd: filepath.Join(root, "work"), logf: testagent.Logf(t)}
 	os.MkdirAll(r.cwd, 0o700)
 	o := r.options()
 	if edit != nil {
@@ -129,16 +122,6 @@ func TestDesktopCLIFallback(t *testing.T) {
 // options are a manager's on this rig's state: the test's units, quick polls.
 func (r *rig) options() Options {
 	return Options{Config: r.cfg, Store: r.store, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: r.logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond}
-}
-
-// logf logs to the test till it has ended: a driver still opening its session as its manager
-// closes goes on by itself, and a log of it then would panic.
-func (r *rig) logf(format string, a ...any) {
-	r.logMu.Lock()
-	defer r.logMu.Unlock()
-	if !r.over {
-		r.t.Logf(format, a...)
-	}
 }
 
 // start starts a manager of o; watch, given, hears its notices from its first (the take-ups').
