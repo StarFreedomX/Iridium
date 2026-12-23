@@ -1814,6 +1814,7 @@ export const en: Dict = {
   "server.pick": "Switch server",
   "server.offline": "Disconnected",
   "server.noMember": "Not a member",
+  "server.inOnly": "Inbound only",
   "server.unread": "Could not be read",
   "server.old": "That server is an older version; it can be viewed once updated",
   "link.configInMembers": "Configure in Members",

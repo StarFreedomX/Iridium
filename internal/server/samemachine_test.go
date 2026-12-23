@@ -21,6 +21,16 @@ func TestComputerNamesItsMachinesNode(t *testing.T) {
 	b := g.l
 	g.computer()
 	rm := pairLink(t, a, b)
+	inOnly := func() bool {
+		t.Helper()
+		var got api.Apps
+		b.want(200, "socket", "GET", "/v1/internal/apps", nil, &got)
+		i := slices.IndexFunc(got.Apps, func(x api.App) bool { return x.ID == rm.App })
+		if i < 0 {
+			t.Fatal("no Iridium")
+		}
+		return got.Apps[i].InOnly
+	}
 	node := func() string {
 		t.Helper()
 		var got api.Apps
@@ -56,5 +66,19 @@ func TestComputerNamesItsMachinesNode(t *testing.T) {
 	}
 	if got := b.s.nodesAtComputers(append(apps, second))[g.id]; got != "" {
 		t.Fatalf("two Iridiums there, its node is %q", got)
+	}
+	// Linked both ways, each asks the other; once from a's side alone, b is told nothing is asked of a.
+	if inOnly() {
+		t.Error("linked both ways, told as one way")
+	}
+	id, ok := b.s.linkc.Of(rm.App)
+	if !ok {
+		t.Fatal("b has no link to a")
+	}
+	if err := b.s.links.Remove(id); err != nil {
+		t.Fatal(err)
+	}
+	if !inOnly() {
+		t.Error("linked from a alone, not told so")
 	}
 }

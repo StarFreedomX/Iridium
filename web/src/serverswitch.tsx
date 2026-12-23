@@ -19,8 +19,8 @@ import { isMember, serverAhead, serversAhead } from "./server";
 import { cn, MENU_ITEM, MenuPortal, PeerFace, ServerFace } from "./ui";
 
 /** A server the settings may be of. id: "" this Iridium; a computer with no Link, "c:<its app>".
- *  member: this login is a Member there. computer: the one of this login's own at that machine. */
-export type Server = { id: string; name: string; avatar?: string; online: boolean; member: boolean; current: boolean; computer?: App };
+ *  member: this login is a Member there. inOnly: linked from its side alone, not to be asked. computer: the one of this login's own at that machine. */
+export type Server = { id: string; name: string; avatar?: string; online: boolean; member: boolean; inOnly?: boolean; current: boolean; computer?: App };
 
 /** The computer an entry's ID names ("" a server's). */
 export const computerOf = (id: string) => (id.startsWith("c:") ? id.slice(2) : "");
@@ -29,7 +29,7 @@ export const computerOf = (id: string) => (id.startsWith("c:") ? id.slice(2) : "
  *  Iridium's while its settings may be read, else the computer's. */
 function listed(at: string, d?: Apps | null, me?: Me | null, order?: string[]): Server[] {
   const own = (d?.apps ?? []).filter((a) => isComputer(a) && !a.host && !!me?.login && a.owner?.id === me.login);
-  const nodes = orderByLink((d?.apps ?? []).filter((a) => a.type === NODE_TYPE), order, (a) => a.id).map((a) => ({ a, computer: own.find((c) => c.node === a.id), open: !!a.online && isMember(a) }));
+  const nodes = orderByLink((d?.apps ?? []).filter((a) => a.type === NODE_TYPE), order, (a) => a.id).map((a) => ({ a, computer: own.find((c) => c.node === a.id), open: !!a.online && isMember(a) && !a.inOnly }));
   const joined = new Set(nodes.flatMap((n) => (n.computer && (n.open || n.a.id === at) ? [n.computer.id] : [])));
   return [
     { id: "", name: d?.ownName || t("settings.local"), online: true, member: true, current: !at },
@@ -41,12 +41,16 @@ function listed(at: string, d?: Apps | null, me?: Me | null, order?: string[]): 
         ...(a.avatar ? { avatar: a.avatar } : {}),
         online: !!a.online,
         member: isMember(a),
+        ...(a.inOnly ? { inOnly: true } : {}),
         current: a.id === at,
         ...(computer ? { computer } : {}),
       })),
     ...own.filter((c) => !joined.has(c.id)).map((c) => ({ id: `c:${c.id}`, name: c.name, online: true, member: true, current: `c:${c.id}` === at, computer: c })),
   ];
 }
+
+/** Why its settings are not to be shown; "" they are. */
+export const serverOff = (s: Server) => (!s.online ? t("server.offline") : s.inOnly ? t("server.inOnly") : !s.member ? t("server.noMember") : "");
 
 /** Always this Iridium's own list, in a linked one's settings (server.tsx) too. */
 export function useServers(): Server[] {
@@ -129,7 +133,7 @@ export function ServerPick({ onServer, page }: { onServer?: (node: string) => vo
         <Menu.Positioner anchor={row} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
           <Menu.Popup className="g-unfold glass thick float no-bar max-h-(--available-height) w-[max(14rem,var(--anchor-width))] overflow-y-auto rounded-lg p-1.5 text-ink outline-none">
             {servers.map((s) => {
-              const off = !s.online ? t("server.offline") : !s.member ? t("server.noMember") : "";
+              const off = serverOff(s);
               return (
                 <Menu.Item key={s.id} disabled={!!off} aria-current={s.current || undefined} onClick={() => !s.current && pick(s.id)} {...ahead(() => (s.computer && void queryClient.prefetchQuery(accessQ(s.computer.id)), !off && !computerOf(s.id) && void serverAhead(s.id, true)))} className={cn(MENU_ITEM, "h-10 gap-2")}>
                   <span className={cn("inline-flex shrink-0", off && "opacity-50 grayscale")}>{face(s, 22)}</span>

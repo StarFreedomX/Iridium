@@ -77,6 +77,9 @@ test("the switch: a computer with no Link beside the servers; one with a Link, o
   expect(await names([node({ name: "NeoLink", linkGrant: MEMBER }), mac({ node: FAR })])).toEqual(["Kumo-2", "NNeoLink"]);
   // Its Iridium's settings cannot be read now: the computer's, which this one tells.
   expect(await names([node({ name: "NeoLink", linkGrant: MEMBER, online: false }), mac({ node: FAR })])).toEqual(["Kumo-2", "Neo"]);
+  // Linked from its side alone, nothing is asked of it: the computer's; with none, why not.
+  expect(await names([node({ name: "NeoLink", linkGrant: MEMBER, inOnly: true }), mac({ node: FAR })])).toEqual(["Kumo-2", "Neo"]);
+  expect(await names([node({ name: "NeoLink", linkGrant: MEMBER, inOnly: true }), mac()])).toEqual(["Kumo-2", "NNeoLink仅对方连入", "Neo"]);
   // Another login's computer is not in it.
   expect(await names([node({ linkGrant: MEMBER }), mac({ owner: { id: "win", name: "win" } })])).toEqual(["Kumo-2", "Ootae"]);
 });

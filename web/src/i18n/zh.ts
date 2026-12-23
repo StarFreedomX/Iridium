@@ -1814,6 +1814,7 @@ export const zh = {
   "server.pick": "切换服务器",
   "server.offline": "已断开",
   "server.noMember": "无成员权限",
+  "server.inOnly": "仅对方连入",
   "server.unread": "读取失败",
   "server.old": "对方版本较旧，更新后可查看",
   "link.configInMembers": "在成员中配置",

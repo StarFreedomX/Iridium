@@ -1090,6 +1090,11 @@ export interface App {
    * own ID each said (internal/machineid); "" none, or several say so.
    */
   node?: string;
+  /**
+   * InOnly: an Iridium linked from its side alone: nothing is asked of it from
+   * here, so its settings cannot be shown.
+   */
+  inOnly?: boolean;
   managedLogins?: boolean;
   /**
    * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).

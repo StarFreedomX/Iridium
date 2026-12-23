@@ -100,7 +100,7 @@ import { waveLeaf } from "./wavehue";
 import { orderByLink, placeLink, saveLinkOrder } from "./linkorder";
 import { ComputerCtx, useFar, useServer } from "./at";
 import { isServerReady, serverAhead, ServerScope } from "./server";
-import { computerOf, ServerPick, useGone, useServers } from "./serverswitch";
+import { computerOf, serverOff, ServerPick, useGone, useServers } from "./serverswitch";
 import { useMoves } from "./motion";
 import { dropTarget, endDrag, listDrop, startDrag, touchDrag, useDragged, useOver, type Edge, type Over } from "./reorder";
 import { loginID, personPattern, useBinds } from "./who";
@@ -860,7 +860,7 @@ function FarSettings(props: Parameters<typeof SettingsView>[0]) {
   const at = useServers().find((s) => s.current);
   if (adminBash(me.data) && me.data?.admin) return <SettingsView {...props} />;
   // One the Link makes a Member that says it is none is of a version before this.
-  const why = at && !at.online ? t("server.offline") : me.isPending ? "" : me.isError ? t("server.unread") : at?.member ? t("server.old") : t("server.noMember");
+  const why = at && (!at.online || at.inOnly) ? serverOff(at) : me.isPending ? "" : me.isError ? t("server.unread") : at?.member ? t("server.old") : t("server.noMember");
   if (props.fullPage) {
     return (
       <div className="settings-scope relative flex min-w-0 flex-1 bg-paper">

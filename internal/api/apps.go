@@ -77,8 +77,11 @@ type App struct {
 	Users []string `json:"users,omitempty"`
 	// Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
 	// own ID each said (internal/machineid); "" none, or several say so.
-	Node          string   `json:"node,omitempty"`
-	ManagedLogins bool     `json:"managedLogins,omitempty"`
+	Node string `json:"node,omitempty"`
+	// InOnly: an Iridium linked from its side alone: nothing is asked of it from
+	// here, so its settings cannot be shown.
+	InOnly        bool `json:"inOnly,omitempty"`
+	ManagedLogins bool `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
 	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
