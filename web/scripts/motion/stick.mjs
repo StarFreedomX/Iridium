@@ -31,7 +31,13 @@ const env = Object.fromEntries(
     .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]),
 );
 const BASE = env.IRIDIUM_TEST_BASE.replace(/\/$/, "");
-const H = { "content-type": "application/json", "x-requested-with": "XMLHttpRequest", "satori-platform": "local", "satori-user-id": "local" };
+const H = { "content-type": "application/json", "x-requested-with": "XMLHttpRequest" };
+// Said and looked at as a person of the test daemon (docs/node.md "本机"), the same one each run.
+const login = await fetch(`${BASE}/v1/internal/local/login`, { method: "POST", headers: H, body: JSON.stringify({ name: "stick" }) });
+if (!login.ok) throw new Error(`login: ${login.status} ${await login.text()}`);
+H.cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+const me = await (await fetch(`${BASE}/v1/internal/me`, { headers: H })).json();
+Object.assign(H, { "satori-platform": me.app, "satori-user-id": me.login });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function sat(method, body) {
   const r = await fetch(`${BASE}/v1/${method}`, { method: "POST", headers: H, body: JSON.stringify(body) });
@@ -39,19 +45,23 @@ async function sat(method, body) {
   if (!r.ok) throw new Error(`${method}: ${r.status} ${t}`);
   return t ? JSON.parse(t) : {};
 }
-const status = async (id) => (await (await fetch(`${BASE}/v1/internal/sessions/${id}`, { headers: H })).json()).status;
+// Whether an agent of the channel is in a turn; at rest for a second, for one more may follow it
+// (the reminder of a reply with no status tag).
+const working = async (id) => (await (await fetch(`${BASE}/v1/internal/channels/${id}/members`, { headers: H })).json()).members.some((m) => m.session && !["idle", "waiting"].includes(m.status));
 async function idle(id, ms = 60000) {
   await sleep(300);
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (["idle", "waiting"].includes(await status(id).catch(() => ""))) return;
+  let rest = 0;
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if ((rest = (await working(id).catch(() => true)) ? 0 : rest + 1) > 10) return;
   throw new Error(`${id} not idle`);
 }
 const say = (id, text) => sat("message.create", { channel_id: id, content: text });
 
 // --- the chats, made once ---
+const node = (await (await fetch(`${BASE}/v1/internal/nodes`, { headers: H })).json()).find((n) => n.kind === "self").name;
 async function chat(name, turns) {
   const cwd = `/tmp/irui-stick-work/${name}`;
   mkdirSync(cwd, { recursive: true });
-  const ch = await sat("channel.create", { _data: { agent: "claude", cwd, text: "hello" } });
+  const ch = await sat("channel.create", { _data: { agent: "claude", cwd: `/@ir/host@${node}${cwd}`, text: "hello" } });
   await idle(ch.id);
   for (let i = 0; i < turns; i++) {
     await say(ch.id, `${name} ${i}: walk me through it FASTSTREAM`);
@@ -190,6 +200,7 @@ await page.setViewport({ width: 1100, height: 900 });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.evaluateOnNewDocument(probe);
+await browser.setCookie(...H.cookie.split("; ").map((c) => ({ name: c.slice(0, c.indexOf("=")), value: c.slice(c.indexOf("=") + 1), domain: "127.0.0.1", path: "/" })));
 const q = noanchor ? "?lang=en&noanchor=1" : "?lang=en";
 const open = async (id) => {
   await page.goto(`${BASE}/${q}#/s/${id}`, { waitUntil: "networkidle2" });
