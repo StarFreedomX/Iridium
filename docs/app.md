@@ -211,6 +211,8 @@ Mac 上 Computer Use 要两项系统权限：设备控制和数据访问（旧�
 
 ## 构建
 
+`Info.plist` 的 `LSEnvironment` 给网页进程设 `JSC_forceRAMSize`（8 GB，`internal/macapp`）：WebKit 在 16 GB 起的电脑上让网页的 JS 堆涨到存活量的四倍才完整回收，8 GB 的是两倍。连换频道两分钟，网页进程从 674 MB 降到 484 MB（连同当天的两处泄漏修复，2026-12-23）。只在应用启动时生效，运行中设环境变量无用。
+
 Mac 的 .app 必须整个签名（不用 Apple ID）：只有 Go 链接器给程序的那个签名、Info.plist 和资源没封装时，下载来的会被说成“已损坏”，设置里也打不开（2026-11-20 实测）。整个签了以后是“无法验证开发者”，系统设置 → 隐私与安全性里能“仍要打开”。脚本有 `codesign`（Mac）用它，否则用 `rcodesign`（CI 在 Linux 上用它），都没有就警告，不出 .app。
 
 release 用 Iridium 自己的自签名证书签（CI 的 Secret `MACOS_SIGN_PEM`，私钥加证书；`IRIDIUM_SIGN_PEM` 指向它时 `rcodesign --pem-file`）。这样应用的 designated requirement 是 `identifier "ltd.kumo.iridium.app" and certificate root = H"6d642f30…"`，每个版本都一样，系统给的辅助功能等权限更新后还在；临时签名时它是这次构建的 cdhash，每次更新都作废，系统设置里那条还在、开关也开着，但对不上（tccd：`Failed to match existing code requirement`，kumo #379，2026-12-15）。辅助功能窗口打开时没有权限，先 `tccutil reset Accessibility ltd.kumo.iridium.app` 清掉对不上的那条，拖入后 4 秒仍没生效就再清一次，并显示“未生效，请再拖入一次”。更新时旧的二进制和它签名覆盖的 `Info.plist`、`_CodeSignature`、`Resources` 一起留在 `~/Library/Caches/Iridium/update`（`iridium.prev`、`iridium.prev.app`），beta 试运行失败回滚时一起放回，签名仍然完整。证书 20 年，丢了就换一张，用户再拖一次。
