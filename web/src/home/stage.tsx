@@ -18,6 +18,14 @@ const TAKEN = "button, a, input, textarea, select, [role=button], [data-sheet-pu
  *  come back, the line and those on it are where they were. pics: the faces' pictures, drawn once. */
 let only: Craft<Said, Tell> | null = null;
 let stood = "", turns = 0;
+/** Off the page a minute, or the page out of sight ten, its pixels are let go, those on it kept: a canvas as
+ *  large as the window holds 130 MB in WebKit as long as it has a size, drawn or not (measured, macOS 27). */
+const LET_GO = 60_000;
+let resting: ReturnType<typeof setTimeout> | undefined, small = false;
+const rest = (ms: number) => {
+  clearTimeout(resting);
+  resting = setTimeout(() => ((stood = ""), (small = true), only?.tell({ size: [1, 1, 1] })), ms);
+};
 export const pics = new Map<string, { pic: ImageBitmap; bare: boolean }>();
 /** Made ahead (main.tsx): its script read, its shaders worked out. */
 export function warmStage() {
@@ -86,6 +94,8 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
     return `${width} ${height} ${document.documentElement.dataset.theme}`;
   };
   const take = () => {
+    clearTimeout(resting);
+    small = false;
     warmStage();
     has = only!;
     has.hear = say;
@@ -123,7 +133,8 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
   };
   const seen = () => {
     const on = !document.hidden && !paused;
-    if (on && has.lost) take();
+    document.hidden ? rest(LET_GO * 10) : clearTimeout(resting);
+    if (on && (has.lost || small)) take();
     tell({ on });
     clearInterval(turning);
     if (on && tintNow() === "wave") turning = setInterval(ink, 1000);
@@ -250,6 +261,7 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
       has.hear = null;
       has.canvas.remove();
       probe.remove();
+      rest(LET_GO);
     },
   };
 }

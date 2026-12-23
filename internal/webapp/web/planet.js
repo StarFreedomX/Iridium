@@ -124,6 +124,8 @@ export function craft({ className, worker, engine }) {
     /** What hears it: who has it now. */
     hear: null,
     lost: false,
+    /** Its pixels were let go: to be told its size, and drawn, again. */
+    small: false,
     /** Where in the window it was as another page took it. */
     spot: null,
     /** Nothing can be drawn here. */
@@ -163,9 +165,21 @@ export function warm(of) {
   if (only && !only.lost) return;
   only?.end();
   only = craft({ className: "ir-planet", ...of });
+  small();
+}
+// How it waits for a page: this tab's planet worked out, on a canvas of no size to speak of.
+function small() {
   const name = current(), at = { size: [48, 48, 1], places: Object.fromEntries(PLANETS.map((n) => [n, placed(n, 24, 24, 9)])), move: { rx: 0, ry: 0 } };
   only.tell({ ...at, name, since: since(), dark: isDark(), still: quiet().matches, on: false, anew: true });
 }
+// On no page a minute, or the page out of sight ten, its pixels are let go: a canvas holds several pictures
+// of its size in WebKit as long as it has one, drawn or not.
+const LET_GO = 60_000;
+let resting;
+const rest = (ms) => {
+  clearTimeout(resting);
+  resting = setTimeout(() => ((only.key = null), (only.small = true), small()), ms);
+};
 
 /** Puts the planet in `host`. `layout(w, h)` says where: {box: [x, y, w, h] of the canvas in the host,
  *  places: one a planet, in the box, move: the wheel they ride as one is changed for another, its middle
@@ -216,11 +230,13 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
   };
   // This page has it from now on.
   const take = () => {
+    clearTimeout(resting);
     const fresh = !only || only.lost;
     if (fresh) warm({ worker, engine });
     has = only;
     has.hear = say;
     drawn = false;
+    has.small = false;
     fit(true);
     // As it stands from the last time, in the same place: seen at once; else when it is drawn there.
     const key = at && JSON.stringify([at.box, at.places[name], isDark()]);
@@ -332,7 +348,11 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
   hand.addEventListener("pointerup", up);
   hand.addEventListener("pointercancel", up);
   hand.addEventListener("touchmove", touch, { passive: false });
-  const seen = () => (has?.lost && !document.hidden ? take() : tell({ on: !document.hidden && !paused }));
+  const seen = () => {
+    document.hidden ? rest(LET_GO * 10) : clearTimeout(resting);
+    if ((has?.lost || has?.small) && !document.hidden) take();
+    else tell({ on: !document.hidden && !paused });
+  };
   document.addEventListener("visibilitychange", seen);
   const calm = () => tell({ still: still.matches });
   still.addEventListener("change", calm);
@@ -397,7 +417,10 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
       page.yield();
       only.hear = null;
       const next = pages.at(-1);
-      next ? next.back() : ((only.spot = null), only.canvas.remove());
+      if (next) return next.back();
+      only.spot = null;
+      only.canvas.remove();
+      rest(LET_GO);
     },
   };
 }

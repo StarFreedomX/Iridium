@@ -368,6 +368,8 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
         canvas.width = Math.round(W * dpr);
         canvas.height = Math.round(H * dpr);
         gl.viewport(0, 0, canvas.width, canvas.height);
+        // Told off, nothing more is drawn: cleared once, so the page lets the last picture, as large as before, go.
+        if (!on) (gl.clearColor(0, 0, 0, 0), gl.clear(gl.COLOR_BUFFER_BIT));
       }
       if (m.box) {
         const w = box.w;
