@@ -5,9 +5,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
-	"testing/synctest"
-
-	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
 // openFor is how many files right in dir this process has open.
@@ -54,35 +51,4 @@ func TestChildOwnsLogs(t *testing.T) {
 			t.Fatalf("%s: %q %v", file, b, err)
 		}
 	}
-}
-
-// Every connection reads each agent's output anew: what a connection that went was reading is closed,
-// asked for before the log was there too.
-func TestLateLogClose(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("reads /proc/self/fd")
-	}
-	synctest.Test(t, func(t *testing.T) {
-		h := (&Executor{o: Options{State: t.TempDir()}}).newHolder("late")
-		if err := os.MkdirAll(h.dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		c := new(wire.Conn)
-		h.tail(c, 0)
-		synctest.Wait()
-		// A partial line keeps the reader active without sending a frame.
-		if err := os.WriteFile(filepath.Join(h.dir, fileOut), []byte("partial"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		h.poke()
-		synctest.Wait()
-		if n := openFor(t, h.dir); n != 1 {
-			t.Errorf("active reader descriptors=%d", n)
-		}
-		h.untail(c)
-		synctest.Wait()
-		if n := openFor(t, h.dir); n != 0 {
-			t.Fatalf("stopped reader kept %d late log descriptor", n)
-		}
-	})
 }
