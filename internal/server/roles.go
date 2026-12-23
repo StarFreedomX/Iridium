@@ -672,6 +672,17 @@ func (s *Server) keepCard(ctx context.Context, id string, role store.Role, over 
 	if err != nil {
 		return err
 	}
+	// Read before role's is dropped: the face may be role's own, which the session follows.
+	img, v, err := s.ss.Face(ctx, id)
+	if err != nil {
+		img, v = nil, "" // none drawn
+	}
+	var large []byte
+	if img != nil {
+		if large, _, err = s.ss.Face(ctx, id, "large"); err != nil {
+			large = nil
+		}
+	}
 	if err := s.st.DropProfile(key); err != nil {
 		return err
 	}
@@ -689,10 +700,6 @@ func (s *Server) keepCard(ctx context.Context, id string, role store.Role, over 
 			glyph = card.FaceGlyph
 		}
 	}
-	img, v, err := s.ss.Face(ctx, id)
-	if err != nil {
-		img, v = nil, "" // none drawn
-	}
 	switch {
 	case had && none || s.leavesModelFace(role, card.FaceInfo, v, had):
 		if had {
@@ -706,10 +713,6 @@ func (s *Server) keepCard(ctx context.Context, id string, role store.Role, over 
 	case glyph != "":
 		prof.Avatar = glyph
 	case img != nil:
-		large, _, err := s.ss.Face(ctx, id, "large")
-		if err != nil {
-			large = nil
-		}
 		if err := s.st.PutAvatarLarge(key, img, large, v); err != nil {
 			return err
 		}

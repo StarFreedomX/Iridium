@@ -280,6 +280,12 @@ func TestAgentAvatarLayersAndCards(t *testing.T) {
 		t.Fatalf("CopyRole must not copy role avatar into session own avatars")
 	}
 
+	// Kept over the very card it follows, the card keeps its avatar.
+	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{Session: sess, Over: role1.ID}, nil)
+	if _, large, v, ok, _ := l.s.st.AvatarPair(store.RoleProfileKey(role1.ID)); !ok || v != origRoleVer || len(large) == 0 {
+		t.Fatalf("role kept over from an agent following it: avatar %q (ok=%v, large %d), want %q", v, ok, len(large), origRoleVer)
+	}
+
 	// Setting own avatar via PUT channels/{id}/avatar sets 128+512 and does NOT change model default.
 	_, modelVerBefore, _, _ := l.s.st.Avatar("m:claude:" + model)
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+sess+"/avatar", map[string]string{"avatar": picOwn}, nil)
