@@ -274,19 +274,10 @@ func (r *Relay) CancelContinuations(id, turn string) {
 	if r.EndGrants != nil {
 		r.EndGrants(id, turn, ch, seq)
 	}
-	link := &l.Back
-	terminal := false
-	for *link != nil {
-		b := **link
-		if turn == "" || b.Turn == turn || root != "" && b.Task == root || seq > 0 && b.Seq == seq && b.Channel == ch {
-			changed = true
-			terminal = terminal || b.Terminal != ""
-			*link = b.Next
-			continue
-		}
-		*link = &b
-		link = &b.Next
-	}
+	dropped, terminal := dropBacks(&l, func(b ledger.Back) bool {
+		return turn == "" || b.Turn == turn || root != "" && b.Task == root || seq > 0 && b.Seq == seq && b.Channel == ch
+	})
+	changed = changed || dropped
 	if changed {
 		r.pruneTaskLedger(id, l)
 		r.putLedger(id, l)
@@ -295,6 +286,41 @@ func (r *Relay) CancelContinuations(id, turn string) {
 			r.afterTerminal(id, l.Back)
 		}
 	}
+}
+
+// dropBacks takes out of l what drop says; terminal: a command's end was among them.
+func dropBacks(l *ledger.Session, drop func(ledger.Back) bool) (dropped, terminal bool) {
+	link := &l.Back
+	for *link != nil {
+		b := **link
+		if drop(b) {
+			dropped, terminal = true, terminal || b.Terminal != ""
+			*link = b.Next
+			continue
+		}
+		*link = &b
+		link = &b.Next
+	}
+	return dropped, terminal
+}
+
+// TerminalSeen: session id's agent has read here that the command in terminal ended. In the turn
+// that ran it, it goes on by itself: it is not woken for that end as well (kumo, 2026-12-23).
+// Another turn's reading leaves the notice, the work it is for being the first one's.
+func (r *Relay) TerminalSeen(id, terminal string) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	turn := r.route.Now(id)
+	if turn == "" {
+		return
+	}
+	l, _ := r.ledger.SessionLedger(id)
+	if dropped, _ := dropBacks(&l, func(b ledger.Back) bool { return b.Terminal == terminal && b.Turn == turn }); !dropped {
+		return
+	}
+	r.putLedger(id, l)
+	r.scheduleBack(id, l.Back)
+	r.afterTerminal(id, l.Back)
 }
 
 func (r *Relay) showWaitingTerminal(id string, back *ledger.Back) bool {
@@ -496,6 +522,11 @@ func (r *Relay) quotaBack(id string) {
 				eligible = state == TerminalExited
 				unreachable = state == TerminalUnreachable
 				waiting = unreachable || state == TerminalRunning
+				if eligible && b.Ir != "" && r.route.Now(id) == b.Turn {
+					// Told to its channel's Iridium after the turn, which may read it yet (TerminalSeen).
+					r.retryBack(id)
+					return
+				}
 			}
 		}
 		if waiting {

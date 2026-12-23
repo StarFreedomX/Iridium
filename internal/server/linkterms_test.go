@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -759,6 +760,86 @@ func TestWaitingCredentialCommandKeepsCaller(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatal("terminal completion did not resume the original task")
 		}
+	}
+}
+
+// An agent that read its command's end in the turn that ran it is not woken for it: here, and run
+// by another Iridium. One that did not is.
+func TestCommandEndReadIsNotTold(t *testing.T) {
+	t.Parallel()
+	a := start(t)
+	a.s.linkOrigin = a.base
+	r := newFarRigAt(t, a)
+	waitFarBack(t, r)
+	ch := r.b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: place.Join(place.At("", r.b.s.ownName()), r.b.work), Text: "first"})
+	r.b.waitReply("web", ch, "ok: first")
+	id := r.b.agentOf(ch)
+	for _, x := range []struct {
+		name     string
+		l        *live
+		id       string
+		on, over func()
+	}{
+		{"here", r.b, id, func() { r.b.send("web", ch, api.Send{Text: "HOLD"}) }, func() { r.b.send("web", ch, api.Send{Text: "done"}) }},
+		{"run by another Iridium", a, r.far, func() { r.call(r.kumo) }, func() { r.done(r.kumo) }},
+	} {
+		as := "agent-in:" + x.id
+		wait := func(what string, ready func() bool) {
+			t.Helper()
+			for deadline := time.Now().Add(15 * time.Second); !ready(); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("%s: %s", x.name, what)
+				}
+			}
+		}
+		run := func() (string, string) {
+			t.Helper()
+			x.on()
+			wait("no turn", func() bool { _, ok := x.l.s.route.WorkChannel(x.id); return ok })
+			var sc api.TermScreen
+			x.l.want(200, as, "POST", "/v1/internal/terms/run", api.TermRun{Line: "read x; echo got $x", Wait: 1}, &sc)
+			b := continuationHead(x.l, x.id)
+			if !sc.Running || b == nil || b.Terminal != sc.Term {
+				t.Fatalf("%s: a command waiting: %+v, %+v", x.name, sc, b)
+			}
+			return "/v1/internal/terms/" + sc.Term, b.ResumeInput
+		}
+		told := func(input string) bool { _, _, ok := x.l.s.st.InputOf(input); return ok }
+		atRest := func() bool { return x.l.s.route.Now(x.id) == "" }
+
+		for _, read := range []func(path string){
+			func(path string) {
+				x.l.want(200, as, "POST", path+"/input", api.TermType{Text: "yes", Wait: 5}, nil)
+			},
+			func(path string) {
+				x.l.want(200, "socket", "GET", path+"/screen?now", nil, nil)
+				x.l.want(200, "socket", "POST", path+"/input", api.TermType{Text: "yes", Wait: 5}, nil)
+				if continuationHead(x.l, x.id) == nil {
+					t.Fatalf("%s: a person's reading is not the agent's", x.name)
+				}
+				x.l.want(200, as, "GET", path+"/screen?full", nil, nil)
+			},
+			func(path string) { x.l.want(200, as, "DELETE", path, nil, nil) },
+		} {
+			path, input := run()
+			read(path)
+			if b := continuationHead(x.l, x.id); b != nil {
+				t.Fatalf("%s: its end read, and still to be told: %+v", x.name, b)
+			}
+			x.over()
+			wait("its turn never ended", atRest)
+			if told(input) {
+				t.Fatalf("%s: told of the end it read", x.name)
+			}
+		}
+
+		path, input := run()
+		x.over()
+		wait("its turn never ended", atRest)
+		x.l.want(200, "socket", "GET", path+"/screen?now", nil, nil)
+		x.l.want(200, "socket", "POST", path+"/input", api.TermType{Text: "yes", Wait: 5}, nil)
+		wait("not told of an end it did not read", func() bool { return told(input) })
+		wait("the turn telling it never ended", atRest)
 	}
 }
 
