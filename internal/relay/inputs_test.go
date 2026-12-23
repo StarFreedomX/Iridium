@@ -132,7 +132,8 @@ func TestLedgerGivesWhatChanged(t *testing.T) {
 	}
 }
 
-// Compacted, or its process started anew: the channel's words are given whole again.
+// Compacted: the channel's words are given whole again. Its process started anew: they are not,
+// its conversation goes on.
 func TestLedgerResets(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 0, "a")
@@ -144,7 +145,6 @@ func TestLedgerResets(t *testing.T) {
 	if got := g.call("c1", "a", "three"); !strings.Contains(got, "<members>") || !strings.Contains(got, `name="room c1"`) {
 		t.Errorf("after compaction:\n%s", got)
 	}
-	// A process started since (however late that is told): its number is not the ledger's.
 	g.ss.mu.Lock()
 	g.ss.states["a"].Live, g.ss.states["a"].Proc = true, 1
 	g.ss.mu.Unlock()
@@ -155,7 +155,8 @@ func TestLedgerResets(t *testing.T) {
 	g.ss.mu.Lock()
 	g.ss.states["a"].Proc = 2
 	g.ss.mu.Unlock()
-	if got := g.call("c1", "a", "six"); !strings.Contains(got, "<members>") {
+	g.notice("a", "", session.Notice{Kind: session.NoticeStarted})
+	if got := g.call("c1", "a", "six"); strings.Contains(got, "<members>") || strings.Contains(got, `name="room c1"`) {
 		t.Errorf("after a restart:\n%s", got)
 	}
 }

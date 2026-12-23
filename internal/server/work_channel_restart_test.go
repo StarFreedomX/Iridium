@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,16 +38,6 @@ func TestWorkChannelAcrossRestarts(t *testing.T) {
 	}
 	l.speakTo(me, other, id, "and here")
 	l.waitCalls(id, 4)
-	// A call is of the turn as it is written to the agent; read by it, its words are in the record.
-	// Left till later, the turn may be over by then, and they begin one of their own.
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if b, _ := json.Marshal(l.page("web", id)); strings.Contains(string(b), "and here") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the last message was not read by the agent")
-		}
-	}
 	for _, c := range l.s.route.Open(id) {
 		if c.Turn != turn {
 			t.Errorf("taken by turn %q, the turn is %q: %+v", c.Turn, turn, c)
@@ -57,6 +46,7 @@ func TestWorkChannelAcrossRestarts(t *testing.T) {
 	if c, ok := l.s.route.WorkChannel(id); !ok || c.Channel != work {
 		t.Errorf("works for %+v %v, want channel %s", c, ok, work)
 	}
+	l.inRecord(id, "and here") // read by its agent: else the turn may end first, and it begins the next
 	if err := os.WriteFile(goOn, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +54,22 @@ func TestWorkChannelAcrossRestarts(t *testing.T) {
 	l.noCalls(id)
 	if said := strings.Join(l.said("web", other), "\n"); strings.Contains(said, "ok: ") {
 		t.Errorf("said in the channel that joined it:\n%s", said)
+	}
+}
+
+// inRecord waits until session id's record has words.
+func (l *live) inRecord(id, words string) {
+	l.t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		files, _ := filepath.Glob(filepath.Join(l.s.cfg.ClaudeHome, "projects", "*", id+".jsonl"))
+		for _, f := range files {
+			if b, err := os.ReadFile(f); err == nil && strings.Contains(string(b), words) {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			l.t.Fatalf("no %q in the record of %s: %v", words, id, files)
+		}
 	}
 }
 

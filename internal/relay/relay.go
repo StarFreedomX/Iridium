@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -243,13 +244,14 @@ type Relay struct {
 	markMu          sync.Mutex
 	// marked, passedOn, usedTool are by "session\x00turn" (markKey): a turn's end, closed behind
 	// the next turn's first notices (answers), takes its own marks, never the next one's.
-	marked       map[string]map[string]bool // channels whose status the turn marked
-	passedOn     map[string]map[string]bool // channels the turn handed off to another agent
-	usedTool     map[string]bool            // the turn called at least one tool
-	markTurn     map[string]string          // session -> its turn going on
-	markNudged   map[string]bool            // "session\x00ch\x00seq" already nudged once
-	markAwaiting map[string]bool            // "session\x00ch" currently in a mark-nudge turn
-	goesOn       map[string]string          // session -> channel its current turn's last status said working in ("" another status)
+	marked     map[string]map[string]bool // channels whose status the turn marked
+	passedOn   map[string]map[string]bool // channels the turn handed off to another agent
+	usedTool   map[string]bool            // the turn called at least one tool
+	markTurn   map[string]string          // session -> its turn going on
+	markNudged map[string]bool            // "session\x00ch\x00seq" already nudged once
+	// markAwaiting: "session\x00ch" whose turn may answer with its status tag alone (awaitTag)
+	markAwaiting map[string]*channel.WaitNote
+	goesOn       map[string]string // session -> channel its current turn's last status said working in ("" another status)
 
 	notices notices
 	// held, origin, live: each session's turn as its notices tell it (live.go); open: the work
@@ -284,7 +286,7 @@ func New(d Deps) *Relay {
 		d.Logf = func(string, ...any) {}
 	}
 	r := &Relay{log: d.Log, ss: d.Sessions, route: d.Route, st: d.Store, out: d.Events, host: d.Host, facts: d.Facts, ledger: d.Ledger, compose: d.Composer, logf: d.Logf,
-		marked: map[string]map[string]bool{}, passedOn: map[string]map[string]bool{}, usedTool: map[string]bool{}, markTurn: map[string]string{}, markNudged: map[string]bool{}, markAwaiting: map[string]bool{}, goesOn: map[string]string{},
+		marked: map[string]map[string]bool{}, passedOn: map[string]map[string]bool{}, usedTool: map[string]bool{}, markTurn: map[string]string{}, markNudged: map[string]bool{}, markAwaiting: map[string]*channel.WaitNote{}, goesOn: map[string]string{},
 		held: map[string]held{}, origin: map[string]string{}, live: map[string]*saying{}, open: map[string]opened{}}
 	if r.facts == nil {
 		r.facts = logFacts{r}
@@ -369,8 +371,19 @@ type StatusPlan struct {
 	Apply   func(seq int64)
 }
 
-func (r *Relay) applyStatus(ch, sender, turn string, seq int64, status satori.TurnStatus) *channel.WaitNote {
+// applyStatus applies status, said by sender in its turn in ch, and is the wait its message says.
+// alone: the tag without words or buttons; one that says again what stands (saysAgain) leaves it,
+// and makes no message.
+func (r *Relay) applyStatus(ch, sender, turn string, seq int64, status satori.TurnStatus, alone bool) *channel.WaitNote {
 	plan := r.host.PlanStatus(ch, sender, status)
+	if alone && r.saysAgain(sender, ch, plan.Wait) {
+		if plan.Wait == nil {
+			r.MarkChannelState(sender, ch)
+		} else {
+			r.markStatus(sender, ch, turn, status)
+		}
+		return nil
+	}
 	r.markStatus(sender, ch, turn, status)
 	plan.Apply(seq)
 	return plan.Wait
@@ -467,13 +480,59 @@ func (r *Relay) takeTurnMarks(session, turn string) (marked, passed map[string]b
 	return marked, passed, usedTool
 }
 
+// awaitTag: session's next turn in ch may answer with its status tag alone, which leaves no line
+// of a silence (closeCalls); was: the wait its last message there says (waitSaid), nil none.
+func (r *Relay) awaitTag(session, ch string, was *channel.WaitNote) {
+	r.markMu.Lock()
+	r.markAwaiting[session+"\x00"+ch] = was
+	r.markMu.Unlock()
+}
+
 func (r *Relay) takeMarkAwaiting(session, ch string) bool {
 	key := session + "\x00" + ch
 	r.markMu.Lock()
-	ok := r.markAwaiting[key]
+	_, ok := r.markAwaiting[key]
 	delete(r.markAwaiting, key)
 	r.markMu.Unlock()
 	return ok
+}
+
+// waitSaid is the wait session id's last message in ch says, no person having written there since;
+// nil none.
+func (r *Relay) waitSaid(ch, id string) *channel.WaitNote {
+	rows, err := r.log.List(ch, 0, -1, 50)
+	if err != nil {
+		return nil
+	}
+	me := ident.AgentOf(r.st.Node(), id)
+	for _, m := range slices.Backward(rows) {
+		switch {
+		case m.Gone:
+		case m.Kind == channel.KindUser:
+			return nil
+		case m.Kind == channel.KindSaid && m.Author == me:
+			return m.D.Wait
+		}
+	}
+	return nil
+}
+
+// saysAgain: session id's tag alone, its wait now (nil: done), in a turn that may answer so
+// (awaitTag) and used no tool: nothing was done since its last message there, so what that waits
+// for stands, unless the tag names another.
+func (r *Relay) saysAgain(id, ch string, now *channel.WaitNote) bool {
+	r.markMu.Lock()
+	was, used := r.markAwaiting[id+"\x00"+ch], r.usedTool[r.markKey(id)]
+	r.markMu.Unlock()
+	switch {
+	case was == nil || used:
+		return false
+	case now == nil:
+		return !was.Working
+	}
+	return was.Working == now.Working && slices.EqualFunc(was.Targets, now.Targets, func(a, b channel.WaitWho) bool {
+		return a.ID == b.ID && a.Name == b.Name
+	})
 }
 
 func (r *Relay) tryStartMarkNudge(session, ch string, seq int64) bool {
@@ -484,7 +543,7 @@ func (r *Relay) tryStartMarkNudge(session, ch string, seq int64) bool {
 		return false
 	}
 	r.markNudged[nudgeKey] = true
-	r.markAwaiting[session+"\x00"+ch] = true
+	r.markAwaiting[session+"\x00"+ch] = nil
 	return true
 }
 

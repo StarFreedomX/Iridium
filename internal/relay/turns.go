@@ -220,7 +220,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		// Its turn ended in an error (no balance left, a key refused): the channel is told why
 		// (kumo, 2026-11-15: not a bare 无回复), as its agent told it, or its record has it.
 		why, words := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id)), ""
-		// Mark-nudge turn completed by running PATCH without repeating a reply: stay silent.
+		// Asked for its status tag, or told a command ended, and answered with the tag alone.
 		if !stopped && why == "" && wasAwaiting && marked[c.Channel] {
 			continue
 		}
@@ -701,7 +701,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	}
 	var waitNote *channel.WaitNote
 	if status.Has {
-		waitNote = r.applyStatus(c.Channel, c.Session, c.Turn, c.Seq, status)
+		waitNote = r.applyStatus(c.Channel, c.Session, c.Turn, c.Seq, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
 	}
 	r.requestSecrets(c.Session, c.Turn, c.Channel, status)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {

@@ -96,9 +96,6 @@ type Back struct {
 // channel's name, how often it was asked for a title. How far it has read is the member's own
 // (channel_members.seen), kept apart.
 type Channel struct {
-	// Proc: the agent's process it was given to (api.SessionState.Proc): one started since has
-	// none of it (docs/inputs.md "账": a restart clears the channels' ledgers).
-	Proc int `json:"proc,omitempty"`
 	// Members: the hash of the members table's rows of the channel's own; Extra: the authors
 	// given in it besides (a person of everyone's row who spoke), by ID, their names.
 	Members string            `json:"members,omitempty"`
@@ -116,8 +113,8 @@ type Ledger interface {
 	PutSessionLedger(session string, l Session) error
 	ChannelLedger(session, channel string) (Channel, bool)
 	PutChannelLedger(session, channel string, l Channel) error
-	// ResetChannels clears session's channel ledgers (its context was compacted, its process
-	// restarted): the next call gives the members and the channel again.
+	// ResetChannels clears session's channel ledgers (its context was compacted): the
+	// next call gives the members and the channel again.
 	ResetChannels(session string) error
 	// Backs are the sessions whose ledger has work to go on with once their quota is back.
 	Backs() []string
