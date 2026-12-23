@@ -511,16 +511,16 @@ func TestCommandEndedTagAlone(t *testing.T) {
 		name, before, answer string
 		tool, person         bool
 		says                 string // the channel's new line: "wait", "silent"; "" none
-		statuses             int    // how many times the channel's need was set, the first turn's 1
+		need                 string // what the channel's agent waits for in the end, and whom
 	}{
-		{name: "the same wait", before: asked, answer: wait, statuses: 1},
-		{name: "in other words", before: asked, answer: "<at name=\"kumo\" wait=\"whether to add it\"/>", statuses: 1},
-		{name: "done, while it waits", before: asked, answer: "<iridium:done/>", statuses: 1},
-		{name: "done again", before: "All done.\n<iridium:done/>", answer: "<iridium:done/>", statuses: 2},
-		{name: "another waited for", before: asked, answer: "<at name=\"eito\" wait=\"add it or not\"/>", says: "wait", statuses: 2},
-		{name: "after a look", before: asked, answer: "<at name=\"kumo\" wait=\"two tests failed\"/>", tool: true, says: "wait", statuses: 2},
-		{name: "a person wrote since", before: asked, answer: wait, person: true, says: "wait", statuses: 2},
-		{name: "nothing said", before: asked, says: "silent", statuses: 1},
+		{name: "the same wait", before: asked, answer: wait, need: "add it or not|kumo"},
+		{name: "in other words", before: asked, answer: "<at name=\"kumo\" wait=\"whether to add it\"/>", need: "add it or not|kumo"},
+		{name: "done, while it waits", before: asked, answer: "<iridium:done/>", need: "add it or not|kumo"},
+		{name: "done again", before: "All done.\n<iridium:done/>", answer: "<iridium:done/>", need: "|"},
+		{name: "another waited for", before: asked, answer: "<at name=\"eito\" wait=\"add it or not\"/>", says: "wait", need: "add it or not|eito"},
+		{name: "after a look", before: asked, answer: "<at name=\"kumo\" wait=\"two tests failed\"/>", tool: true, says: "wait", need: "two tests failed|kumo"},
+		{name: "a person wrote since", before: asked, answer: wait, person: true, says: "wait", need: "add it or not|kumo"},
+		{name: "nothing said", before: asked, says: "silent", need: "add it or not|kumo"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRig(t)
@@ -578,8 +578,8 @@ func TestCommandEndedTagAlone(t *testing.T) {
 			if says != tc.says {
 				t.Errorf("the channel got %q, want %q: %+v", says, tc.says, after[len(before):])
 			}
-			if g.h.mu.Lock(); len(g.h.statuses) != tc.statuses {
-				t.Errorf("statuses %v, want %d", g.h.statuses, tc.statuses)
+			if g.h.mu.Lock(); g.h.statuses[len(g.h.statuses)-1] != "c1|a|"+tc.need {
+				t.Errorf("statuses %v, want %s in the end", g.h.statuses, tc.need)
 			}
 			g.h.mu.Unlock()
 		})
