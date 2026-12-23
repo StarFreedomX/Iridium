@@ -59,13 +59,9 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.StopGrace = config.Duration(time.Second)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	r := &rig{t: t, store: st, cfg: cfg, l: &platform.Direct{}, cwd: filepath.Join(root, "work")}
 	t.Cleanup(func() {
-		st.Close()
 		r.logMu.Lock()
 		defer r.logMu.Unlock()
 		r.over = true
@@ -80,7 +76,7 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	}
 	r.cfg = o.Config
 	// Every agent this test started, once its managers closed (cleanups run last first).
-	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-") })
+	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-", HoldRoot(cfg.StatePath())) })
 	r.start(o)
 	return r
 }

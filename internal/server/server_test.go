@@ -79,7 +79,7 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	}
 	t.Cleanup(func() {
 		m.Close()
-		testagent.KillAll(l, "iridium-test-")
+		testagent.KillAll(l, "iridium-test-", session.HoldRoot(cfg.StatePath()))
 	})
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)

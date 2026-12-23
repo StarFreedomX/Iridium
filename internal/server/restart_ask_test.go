@@ -13,7 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
@@ -35,13 +35,9 @@ func TestRestartWithAskOpen(t *testing.T) {
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	l := &platform.Direct{}
-	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-") })
+	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-", session.HoldRoot(cfg.StatePath())) })
 	c := stateClient(cfg.StatePath())
 	state := func(base, id string) api.SessionState {
 		var s api.SessionState

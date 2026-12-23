@@ -47,15 +47,11 @@ func newRestartRig(t *testing.T) *restartRig {
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.Public.Origin = "https://ir.example.com"
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
 	r := &restartRig{t: t, cfg: cfg, st: st, l: &platform.Direct{}, work: work}
-	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-") })
+	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-", session.HoldRoot(cfg.StatePath())) })
 	return r
 }
 

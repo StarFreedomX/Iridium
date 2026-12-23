@@ -2,22 +2,32 @@ package testagent
 
 import (
 	"context"
+	"path/filepath"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/platform"
 )
 
-// KillAll kills every unit of l named with prefix and waits, up to ten seconds, until each one's
-// StopPost ran: what a holder writes in a test's temp dir is done before the dir is removed.
-func KillAll(l *platform.Direct, prefix string) {
+// KillAll ends every unit of l named with prefix, its agent with it, and waits, up to ten seconds,
+// till each one's StopPost ran: what they write in a test's temp dir is written before the dir is
+// removed. holds is where their hold directories are (session.HoldRoot).
+func KillAll(l *platform.Direct, prefix, holds string) {
 	ctx := context.Background()
 	names, _ := l.List(ctx, prefix)
 	for _, n := range names {
-		l.Kill(ctx, n, "KILL", true)
+		l.Stop(ctx, n) // it waits for its agent; killed, it would leave it running
 	}
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if names, _ := l.List(ctx, prefix); len(names) == 0 {
-			return
+	for deadline := time.Now().Add(10 * time.Second); len(names) > 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		dirs, _ := filepath.Glob(filepath.Join(holds, "*"))
+		for _, d := range dirs {
+			if e, _ := hold.ReadExit(d); e == nil {
+				hold.KillGroup(d)
+			}
 		}
+		names, _ = l.List(ctx, prefix)
+	}
+	for _, n := range names {
+		l.Kill(ctx, n, "KILL", true)
 	}
 }

@@ -370,11 +370,7 @@ func (f fakeSessions) State(id string) (*api.SessionState, error) { return f.Ses
 // logFor gives s a channels' log of its own, over f's sessions.
 func logFor(t *testing.T, s *Service, f *fake) {
 	t.Helper()
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(t.TempDir(), "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t, filepath.Join(t.TempDir(), "iridium.db"))
 	s.Channels(channel.New(st, fakeSessions{f}, t.Logf))
 }
 

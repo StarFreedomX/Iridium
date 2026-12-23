@@ -26,7 +26,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
@@ -160,11 +159,7 @@ func rig(t *testing.T) (config.Config, string) {
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
 	l := &platform.Direct{}
 	var s *server.Server
@@ -189,7 +184,7 @@ func rig(t *testing.T) (config.Config, string) {
 		cancel()
 		<-done
 		m.Close()
-		testagent.KillAll(l, "iridium-test-")
+		testagent.KillAll(l, "iridium-test-", session.HoldRoot(cfg.StatePath()))
 	})
 	t.Setenv("IRIDIUM_SOCKET", cfg.SocketPath())
 	logInHere(t)
