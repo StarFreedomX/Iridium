@@ -128,7 +128,7 @@ func TestConnectAsk(t *testing.T) {
 	if info, ok := l.s.gate().Endpoint(node); !ok || !isNode(info) || info.Owner == "" || l.s.personID(info.Owner) != st.By.ID {
 		t.Fatalf("its Iridium: %+v", info)
 	}
-	if l.logIn(st.Ticket).do("GET", "/v1/internal/me", nil, &me); me.Name != "chen" || !me.Admin || !me.Bash {
+	if l.logIn(st.Ticket).do("GET", "/v1/internal/me", nil, &me); me.Name != "chen" || !me.Admin || !me.Bash || me.All {
 		t.Fatalf("chen: %+v", me)
 	}
 

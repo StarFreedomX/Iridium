@@ -227,7 +227,7 @@ func (s *Server) answerConnect(w http.ResponseWriter, r *http.Request, c caller,
 	if ans.Allow {
 		row := store.Access{Harness: []string{}}
 		if ans.Member {
-			row = store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}
+			row = store.Access{Admin: true, Bash: true, Harness: []string{api.AllHarness}}
 		}
 		slot, err := s.slotOf(c, row, nil)
 		if err != nil {

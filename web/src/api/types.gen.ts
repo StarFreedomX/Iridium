@@ -3768,7 +3768,7 @@ export interface NewServerLink {
    */
   back?: LinkScope;
   /**
-   * Member: the login that confirms at B gets Member on this Iridium. Not given, B's logins
+   * Member: the login that confirms at B gets Member on this Iridium, with no group. Not given, B's logins
    * start with no access.
    */
   member?: boolean;
@@ -3822,7 +3822,7 @@ export interface ConfirmLink {
   code: string;
   deny?: boolean;
   /**
-   * Member: the initiator gets Member on this Iridium (an admin's to give, where it shares).
+   * Member: the initiator gets Member on this Iridium, with no group (an admin's to give, where it shares).
    */
   member?: boolean;
 }
