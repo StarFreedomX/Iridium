@@ -361,7 +361,7 @@ export function stage(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said
       return on;
     },
     frame(ms: number) {
-      const t = ms / 1000, dt = last < 0 ? 0 : Math.min(0.1, t - last);
+      const t = ms / 1000, dt = last < 0 ? 0 : Math.max(0, Math.min(0.1, t - last));
       last = t;
       now += dt;
       if (!box.w || !days.length) return;
@@ -476,6 +476,9 @@ export function run(canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: Said) 
   };
   return (m) => {
     s.tell(m);
+    // A canvas given a size is empty: drawn again at once, or a window being drawn larger or smaller shows none of it
+    // (in the page a size is told after the frame's own drawing); its box, told after its size, too.
+    if (m.size || m.box) s.frame(performance.now());
     if (s.on && !raf) raf = requestAnimationFrame(go);
     if (!s.on && raf) raf = (cancelAnimationFrame(raf), 0);
   };
