@@ -44,7 +44,7 @@ export function useCard(who: string) {
 export type CardKey = { icon: ReactNode; label: string; content?: ReactNode; ariaLabel?: string; run: () => void; disabled?: boolean; tone?: string; key?: string; ahead?: () => void; solid?: boolean };
 
 /** Inline face editor on a card: clicking the foreground face changes it while keeping FaceGlow static. */
-export type FaceEdit = { label: string; onClick: () => void; extra?: ReactNode };
+export type FaceEdit = { label: string; onClick: () => void; extra?: ReactNode; camera?: boolean };
 
 /** Inline name editor shared across GroupCard, AgentCard, ChannelCard, and self PersonCard:
  *  renders the display label with a subtle pencil trigger; clicking opens an inline input
@@ -185,12 +185,14 @@ export function ProfileCard({ who, node, channel, face, faceEdit, glow = true, n
                 <span data-glow-face={glow ? "" : undefined} className="relative grid size-14 place-items-center rounded-face">
                   {face}
                 </span>
-                <span
-                  aria-hidden
-                  className="g-disc pointer-events-none absolute -right-0.5 -bottom-0.5 hidden size-5 place-items-center rounded-full text-ink-2 pointer-coarse:grid"
-                >
-                  <Camera size={11} strokeWidth={2} />
-                </span>
+                {faceEdit.camera !== false && (
+                  <span
+                    aria-hidden
+                    className="g-disc pointer-events-none absolute -right-0.5 -bottom-0.5 hidden size-5 place-items-center rounded-full text-ink-2 pointer-coarse:grid"
+                  >
+                    <Camera size={11} strokeWidth={2} />
+                  </span>
+                )}
               </CardAvatar>
             </Tip>
             {faceEdit.extra}

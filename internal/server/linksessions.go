@@ -182,7 +182,7 @@ func (s *Server) farState(st api.SessionState) {
 		s.membersChanged()
 		s.cardsChanged(false)
 	}
-	if was, ok := s.farFaced.Swap(st.ID, st.Face); ok && was != st.Face {
+	if was, ok := s.farFaced.Swap(st.ID, st.Face); (!ok && st.Face != "") || (ok && was != st.Face) {
 		s.cardsChanged(true)
 	}
 }

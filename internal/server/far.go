@@ -149,6 +149,7 @@ func (s *Server) loadFarOf(app string) (ids []string) {
 		if b := s.st.Kept(farStatePrefix + id); b != "" && json.Unmarshal([]byte(b), &st) == nil && st.ID == id {
 			st.Offline = true
 			s.far.Remote(r.App).Seed(st)
+			s.farFaced.Store(st.ID, st.Face)
 		}
 		s.far.Put(id, r.App)
 		if r.Pending {
@@ -224,6 +225,7 @@ func (s *Server) farRenamed(app, old, next string) error {
 	var st api.SessionState
 	if b := s.st.Kept(farStatePrefix + next); b != "" && json.Unmarshal([]byte(b), &st) == nil && st.ID == next {
 		s.far.Remote(app).Seed(st)
+		s.farFaced.Store(st.ID, st.Face)
 	}
 	if st, err := s.ss.State(next); err == nil {
 		s.hub.Set("session:"+next, st)
@@ -383,7 +385,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		}
 		if start.Avatar == "" {
 			dkey := store.RoleProfileKey(d.ID)
-			if img, _, ok, err := s.st.Avatar(dkey); err == nil && ok && len(img) > 0 {
+			if img, _, ok, err := s.st.AvatarSize(dkey, true); err == nil && ok && len(img) > 0 {
 				start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
 			} else if glyph := s.st.Profile(dkey).Avatar; glyph != "" {
 				start.Avatar = glyph
@@ -391,15 +393,19 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		}
 	}
 	// Its face made here, as c gives it (a file here read here, in dir), as PatchAgent's is: an
-	// image goes as a data: URL.
+	// image goes as a data: URL (512px large when available, letting the remote peer scale 128px).
 	if start.Avatar != "" && !strings.HasPrefix(start.Avatar, "data:") {
-		a, err := s.faceMade(c, start.Avatar, dir)
+		a, err := s.faceMade(c, start.Avatar, dir, true)
 		if err != nil {
 			return "", err
 		}
 		start.Avatar = a.Glyph
-		if a.Image != nil {
-			start.Avatar = "data:" + http.DetectContentType(a.Image) + ";base64," + base64.StdEncoding.EncodeToString(a.Image)
+		img := a.Large
+		if len(img) == 0 {
+			img = a.Image
+		}
+		if len(img) > 0 {
+			start.Avatar = "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
 		}
 	}
 	start.Agent, start.Cwd = api.Agent(req.Login), req.Cwd

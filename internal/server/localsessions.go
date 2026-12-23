@@ -353,7 +353,7 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 	if !p.Color.Normalize() {
 		return errColor
 	}
-	var roleName, rolePersona string
+	var roleName, rolePersona, roleID string
 	if p.Role != nil && *p.Role != "" {
 		r, err := s.roleBy(*p.Role)
 		if errors.Is(err, errNoRole) || err == nil && l.allowsRole != nil && !l.allowsRole(r) {
@@ -365,7 +365,7 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 		if r.Kind == store.RoleKindDecor {
 			return fmt.Errorf("%w: %q is a decor card, not a role card", session.ErrBadRequest, *p.Role)
 		}
-		roleName, rolePersona = r.Name, s.st.Profile(store.RoleProfileKey(r.ID)).Persona
+		roleName, rolePersona, roleID = r.Name, s.st.Profile(store.RoleProfileKey(r.ID)).Persona, r.ID
 	}
 	if p.Name != nil && *p.Name != s.ch.Name(id) {
 		if err := s.ch.SetName(id, *p.Name); err != nil {
@@ -376,14 +376,13 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 		}
 	}
 	if p.Persona != nil || p.Avatar != nil || p.Role != nil {
-		st, err := l.Manager.State(id)
-		if err != nil {
+		if _, err := l.Manager.State(id); err != nil {
 			return err
 		}
 		key := store.ChannelProfileKey(id)
 		prof := s.st.Profile(key)
 		if p.Role != nil {
-			prof.Role, prof.Persona = roleName, rolePersona
+			prof.Role, prof.Persona, prof.FaceRole = roleName, rolePersona, roleID
 		}
 		if p.Persona != nil {
 			v, err := persona(*p.Persona)
@@ -393,18 +392,14 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 			prof.Persona = v
 		}
 		if p.Avatar != nil {
-			extra := ""
-			if p.Avatar.Model {
-				extra = modelAvatarKey(st)
-			}
-			if err := s.putFace(key, &prof, *p.Avatar, extra); err != nil {
+			if err := s.putFace(key, &prof, *p.Avatar); err != nil {
 				return err
 			}
 		}
 		if err := s.st.SetProfile(key, prof); err != nil {
 			return err
 		}
-		s.cardsChanged(p.Avatar != nil)
+		s.cardsChanged(p.Avatar != nil || p.Role != nil)
 	}
 	if p.Color != nil && api.Color(s.st.Overlay(id).Color) != *p.Color {
 		if err := s.patch(ctx, id, api.SessionPatch{Color: p.Color}); err != nil {
@@ -419,22 +414,33 @@ func (l localSessions) PatchAgent(ctx context.Context, id string, p sessions.Age
 // version).
 func (l localSessions) Card(_ context.Context, id string) (sessions.AgentCard, error) {
 	s := l.s
-	if _, err := l.Manager.State(id); err != nil {
+	st, err := l.Manager.State(id)
+	if err != nil {
 		return sessions.AgentCard{}, err
 	}
 	key := store.ChannelProfileKey(id)
 	p := s.st.Profile(key)
-	_, v, _ := faceIn(s.knownFaces(), key, "")
-	return sessions.AgentCard{Role: p.Role, Persona: p.Persona, Glyph: p.Avatar, Face: v}, nil
+	faces := s.knownFaces()
+	_, ownV, _ := faceIn(faces, key, "")
+	_, _, from, roleID, faceGlyph, _ := agentFaceIn(faces, id, st)
+	return sessions.AgentCard{
+		Role:      p.Role,
+		Persona:   p.Persona,
+		Glyph:     p.Avatar,
+		Face:      ownV,
+		FaceInfo:  &api.FaceInfo{From: from, Role: roleID, Model: resolvedModelID(st)},
+		FaceGlyph: faceGlyph,
+	}, nil
 }
 
 // Face is the face session id's agent is drawn with here (avatarOf).
-func (l localSessions) Face(_ context.Context, id string) ([]byte, string, error) {
+func (l localSessions) Face(_ context.Context, id string, size ...string) ([]byte, string, error) {
 	st, err := l.Manager.State(id)
 	if err != nil {
 		return nil, "", err
 	}
-	img, v, ok := l.s.avatarOf(id, st)
+	large := len(size) > 0 && size[0] == "large"
+	img, v, ok := l.s.avatarOf(id, st, large)
 	if !ok {
 		return nil, "", fmt.Errorf("%w: %s has no face", session.ErrNotFound, id)
 	}

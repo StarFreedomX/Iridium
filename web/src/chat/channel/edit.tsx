@@ -71,7 +71,7 @@ export function EditBody({ editing, back }: { editing: Editing; back?: () => voi
   // Its persona open whole, as a page of the popover.
   const [persona, setPersona] = useState(false);
   const file = useRef<HTMLInputElement>(null);
-  // Any size: the crop sends 256px.
+  // Any size: the crop sends 512px.
   const chosen = (f: File) => setPicture(URL.createObjectURL(f));
   const cropped = (b: Blob) =>
     void asDataURL(b)

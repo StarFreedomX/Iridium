@@ -287,7 +287,8 @@ func (s *Server) roleFace(w http.ResponseWriter, r *http.Request) {
 		s.roleRefFault(w, r, err)
 		return
 	}
-	img, v, ok := s.face(store.RoleProfileKey(role.ID), roleModelKey(role))
+	large := r.URL.Query().Get("size") == "large"
+	img, v, ok := s.faceSize(store.RoleProfileKey(role.ID), roleModelKey(role), large)
 	if !ok {
 		refuse(w, fault.NotFound, "none")
 		return
@@ -523,20 +524,21 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := store.RoleProfileKey(role.ID)
+	decor := role.Kind == store.RoleKindDecor
 	if far != nil {
-		if role.Kind == store.RoleKindDecor {
+		if decor {
 			far.persona = ""
 		}
-		if err := s.keepNodeCard(key, *far, was != nil); err != nil {
+		if err := s.keepNodeCard(role, *far, was != nil); err != nil {
 			s.error(w, r, err)
 			return
 		}
 	} else if id != "" {
-		if err := s.keepCard(r.Context(), id, key, was != nil); err != nil {
+		if err := s.keepCard(r.Context(), id, role, was != nil); err != nil {
 			s.error(w, r, err)
 			return
 		}
-		if role.Kind == store.RoleKindDecor {
+		if decor {
 			prof := s.st.Profile(key)
 			if prof.Persona != "" || prof.Role != "" {
 				prof.Persona, prof.Role = "", ""
@@ -548,7 +550,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 	} else {
 		prof := store.Profile{Persona: pers}
-		_, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{}, "")
+		_, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{}, true)
 		if err == nil {
 			err = s.st.SetProfile(key, prof)
 		}
@@ -559,26 +561,48 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.rolesChanged()
+	if was != nil {
+		s.refreshRoleFaces(role.ID)
+	}
 	reply(w, http.StatusOK, s.roleOut(role))
 }
 
-// keepNodeCard keeps card, of an agent of another Iridium's channel (roleFromNode), under key (a
-// role's): its persona and its face; over a role, what the card has none of stays the role's.
-func (s *Server) keepNodeCard(key string, card nodeCard, over bool) error {
+// keepNodeCard keeps card, of an agent of another Iridium's channel (roleFromNode), as role's: its
+// persona and the face it is drawn with (leavesModelFace); over a role, what the card has none of
+// stays the role's.
+func (s *Server) keepNodeCard(role store.Role, card nodeCard, over bool) error {
+	key := store.RoleProfileKey(role.ID)
 	prof := s.st.Profile(key)
 	if card.persona != "" || !over {
 		prof.Persona = card.persona
 	}
+	_, had, _ := faceIn(s.knownFaces(), key, "")
 	switch {
+	case s.leavesModelFace(role, card.faceInfo, card.v, over && had != ""):
 	case len(card.img) > 0:
-		if err := s.st.PutAvatar(key, card.img, card.v); err != nil {
+		if err := s.st.PutAvatarLarge(key, card.img, card.large, card.v); err != nil {
 			return err
 		}
 		prof.Avatar = ""
 	case card.avatar != "":
+		if err := s.st.DeleteAvatar(key); err != nil {
+			return err
+		}
 		prof.Avatar = card.avatar
 	}
 	return s.st.SetProfile(key, prof)
+}
+
+// leavesModelFace: role, kept of an agent drawn with its model's default (its face fi, version v),
+// is given no copy of it: it had a face, which stays, or shows that very picture by its own model.
+// A card of a family of models ("opus") or of none shows no model's, and one of another Iridium's
+// agent shows this one's: they keep the picture the agent shows (kumo, 2026-11-17).
+func (s *Server) leavesModelFace(role store.Role, fi *api.FaceInfo, v string, had bool) bool {
+	if fi == nil || fi.From != api.FaceFromModel || role.Kind == store.RoleKindDecor {
+		return false
+	}
+	_, by, _ := faceIn(s.knownFaces(), "", roleModelKey(role))
+	return had || by == v
 }
 
 // roleName is name as a role may go by (deliver.ValidNick), "" where it may not.
@@ -633,43 +657,64 @@ func roleFolder(folder string) (string, bool) {
 	return strings.Join(segs, "/"), true
 }
 
-// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), the one
-// kept under key (a role's): its persona and the face it is drawn with, its own or, with none, its
-// model's (kumo, 2026-11-17: a role kept from a session that had its model's face had none).
-// over: kept over a role, whose persona and face stay where the session has
-// none of its own (kumo, 2026-12-08).
-func (s *Server) keepCard(ctx context.Context, id, key string, over bool) error {
+// keepCard makes session id's card, read where it runs (sessions.Sessions.Card, Face), role's: its
+// persona and the face it is drawn with (leavesModelFace: not always its model's default). over:
+// kept over a role, whose persona and face stay where the session has none of its own (kumo,
+// 2026-12-08).
+func (s *Server) keepCard(ctx context.Context, id string, role store.Role, over bool) error {
+	key := store.RoleProfileKey(role.ID)
 	card, err := s.ss.Card(ctx, id)
 	if err != nil {
 		return err
 	}
 	was := s.st.Profile(key)
-	wasImg, wasV, wasFace, err := s.st.Avatar(key)
+	wasImg, wasLarge, wasV, wasFace, err := s.st.AvatarPair(key)
 	if err != nil {
 		return err
+	}
+	// Read before role's is dropped: the face may be role's own, which the session follows.
+	img, v, err := s.ss.Face(ctx, id)
+	if err != nil {
+		img, v = nil, "" // none drawn
+	}
+	var large []byte
+	if img != nil {
+		if large, _, err = s.ss.Face(ctx, id, "large"); err != nil {
+			large = nil
+		}
 	}
 	if err := s.st.DropProfile(key); err != nil {
 		return err
 	}
-	prof := store.Profile{Persona: card.Persona, Avatar: card.Glyph}
+	prof := store.Profile{Persona: card.Persona}
 	if over && prof.Persona == "" {
 		prof.Persona = was.Persona
 	}
+	had := over && (wasFace || was.Avatar != "")
+	// None of its own to keep (an older Iridium's says no layer: its own or none).
+	none := card.Face == "" && card.FaceInfo == nil
+	glyph := card.Glyph
+	if fi := card.FaceInfo; fi != nil {
+		none = fi.From == api.FaceFromNone
+		if fi.From == api.FaceFromRole {
+			glyph = card.FaceGlyph
+		}
+	}
 	switch {
-	case card.Glyph != "":
-	case card.Face == "" && over && (wasFace || was.Avatar != ""):
-		prof.Avatar = was.Avatar
-		if wasFace {
-			if err := s.st.PutAvatar(key, wasImg, wasV); err != nil {
+	case had && none || s.leavesModelFace(role, card.FaceInfo, v, had):
+		if had {
+			prof.Avatar = was.Avatar
+		}
+		if had && wasFace {
+			if err := s.st.PutAvatarLarge(key, wasImg, wasLarge, wasV); err != nil {
 				return err
 			}
 		}
-	default:
-		// Its own image, else its model's.
-		if img, v, err := s.ss.Face(ctx, id); err == nil {
-			if err := s.st.PutAvatar(key, img, v); err != nil {
-				return err
-			}
+	case glyph != "":
+		prof.Avatar = glyph
+	case img != nil:
+		if err := s.st.PutAvatarLarge(key, img, large, v); err != nil {
+			return err
 		}
 	}
 	return s.st.SetProfile(key, prof)
@@ -811,7 +856,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fault.BadRequest, errLabelAlone)
 		return
 	}
-	if _, err := s.setFace(c, key, &prof, p.Avatar, place.Place{}, ""); err != nil {
+	if _, err := s.setFace(c, key, &prof, p.Avatar, place.Place{}, true); err != nil {
 		s.error(w, r, err)
 		return
 	}
@@ -824,6 +869,9 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.rolesChanged()
+	if p.Avatar != nil {
+		s.refreshRoleFaces(role.ID)
+	}
 	reply(w, http.StatusOK, s.roleOut(role))
 }
 
@@ -838,11 +886,15 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 		s.forbid(w, r, errRoleNotOffered)
 		return
 	}
+	affected := s.roleFaceSessions(role.ID)
 	if err := s.st.DeleteRole(role.ID); err != nil {
 		s.error(w, r, err)
 		return
 	}
 	s.rolesChanged()
+	if len(affected) > 0 {
+		s.m.Refresh(affected)
+	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -996,7 +1048,7 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role, decor *st
 		}
 		prof.Persona = v
 	}
-	if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, ""); err != nil {
+	if _, err := s.setFace(c, key, &prof, strp(req.Avatar), place.Place{App: req.Computer, Path: req.Cwd}, true); err != nil {
 		return err
 	}
 	return s.st.SetProfile(key, prof)

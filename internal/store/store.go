@@ -797,6 +797,9 @@ var schema = []string{
 	// has on (who: its ID; packs: their IDs, the topmost first, by spaces).
 	`CREATE TABLE packs (id TEXT PRIMARY KEY, by_who TEXT NOT NULL);
 	CREATE TABLE packs_worn (who TEXT PRIMARY KEY, packs TEXT NOT NULL);`,
+	// 117: agent avatars in three layers (own, role card, model default) and 512px large images.
+	`ALTER TABLE profiles ADD COLUMN face_role TEXT NOT NULL DEFAULT '';
+	ALTER TABLE avatars ADD COLUMN large BLOB;`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

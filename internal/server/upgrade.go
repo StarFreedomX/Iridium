@@ -65,6 +65,7 @@ var upgrades = []upgradeStep{
 	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
 	{"0.3.0-role-colors", (*Server).upgradeRoleColors},
 	{"0.3.0-drop-web-token", (*Server).upgradeDropWebToken},
+	{"0.3.0-agent-avatar-layers", (*Server).upgradeAgentAvatarLayers},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -1815,4 +1816,118 @@ func (s *Server) wakePeople(ch string) []string {
 		}
 	}
 	return out
+}
+
+// avatarMigStats counts the agents by what they had: no avatar of their own (ChangedToRole: of
+// those, the ones a role card's shows on now), the copy of their role card's, one of their own.
+type avatarMigStats struct {
+	NoOwn         int
+	ChangedToRole int
+	FollowedRole  int
+	KeptOwn       int
+}
+
+// migrateAgentAvatarLayers finds the role card each agent of rows was started from (the one card
+// whose name and persona it has, else the one whose picture it has) and has it follow that card's
+// avatar, its own copy of it dropped. An avatar that is its model's default stays its own: it is
+// that default because it was given to this agent, and dropped it would be lost as the agent's
+// model changes.
+func migrateAgentAvatarLayers(st *store.Store, rows []api.Session) (stats avatarMigStats, changed []string, err error) {
+	roles, err := st.Roles()
+	if err != nil {
+		return stats, nil, err
+	}
+	profs, err := st.Profiles("")
+	if err != nil {
+		return stats, nil, err
+	}
+	vers, err := st.AvatarVersions("")
+	if err != nil {
+		return stats, nil, err
+	}
+	// The face under key: its glyph, or its image's version; "" none.
+	faceOf := func(key string) string {
+		if g := profs[key].Avatar; g != "" {
+			return "glyph:" + g
+		}
+		return vers[key]
+	}
+	for _, row := range rows {
+		key := store.ChannelProfileKey(row.ID)
+		prof, own := profs[key], faceOf(key)
+		only := func(is func(r store.Role) bool) (id string) {
+			for _, r := range roles {
+				if r.Kind == store.RoleKindDecor || r.Agent != "" && r.Agent != string(row.Agent) || !is(r) {
+					continue
+				}
+				if id != "" {
+					return ""
+				}
+				id = r.ID
+			}
+			return id
+		}
+		role := ""
+		if prof.Persona != "" {
+			role = only(func(r store.Role) bool {
+				return r.Name == prof.Role && profs[store.RoleProfileKey(r.ID)].Persona == prof.Persona
+			})
+		}
+		if role == "" && own != "" {
+			role = only(func(r store.Role) bool { return faceOf(store.RoleProfileKey(r.ID)) == own })
+		}
+		card := ""
+		if role != "" {
+			card = faceOf(store.RoleProfileKey(role))
+		}
+		switch {
+		case own == "":
+			stats.NoOwn++
+			if card != "" {
+				stats.ChangedToRole++
+			}
+		case own == card:
+			stats.FollowedRole++
+		default:
+			stats.KeptOwn++
+		}
+		if role == "" {
+			continue
+		}
+		prof.FaceRole = role
+		if own == card {
+			prof.Avatar = ""
+		}
+		if err := st.SetProfile(key, prof); err != nil {
+			return stats, nil, err
+		}
+		// After it follows the card: stopped between the two, it is not left with neither.
+		if own != "" && own == card {
+			if err := st.DeleteAvatar(key); err != nil {
+				return stats, nil, err
+			}
+		}
+		changed = append(changed, row.ID)
+	}
+	return stats, changed, nil
+}
+
+// upgradeAgentAvatarLayers has the agents started from a role card follow its avatar, which each
+// had a copy of (docs/channels.md "头像"). The role cards' own are never altered.
+func (s *Server) upgradeAgentAvatarLayers() error {
+	rows, err := s.m.AgentRows(context.Background())
+	if err != nil {
+		return err
+	}
+	stats, changed, err := migrateAgentAvatarLayers(s.st, rows)
+	if err != nil {
+		return err
+	}
+	s.logf("upgrade: agent avatar layers: total=%d no_own=%d (changed_to_role=%d) followed_role=%d kept_own=%d",
+		len(rows), stats.NoOwn, stats.ChangedToRole, stats.FollowedRole, stats.KeptOwn)
+	if len(changed) > 0 {
+		s.facesChanged()
+		s.m.Refresh(changed)
+	}
+	return nil
 }

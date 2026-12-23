@@ -332,8 +332,8 @@ func (r *Router) PatchAgent(ctx context.Context, id string, p AgentPatch) error 
 func (r *Router) Card(ctx context.Context, id string) (AgentCard, error) {
 	return r.at(id).Card(ctx, id)
 }
-func (r *Router) Face(ctx context.Context, id string) ([]byte, string, error) {
-	return r.at(id).Face(ctx, id)
+func (r *Router) Face(ctx context.Context, id string, size ...string) ([]byte, string, error) {
+	return r.at(id).Face(ctx, id, size...)
 }
 func (r *Router) Archive(ctx context.Context, id string, on bool) error {
 	return r.at(id).Archive(ctx, id, on)

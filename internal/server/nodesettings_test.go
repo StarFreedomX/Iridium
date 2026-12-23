@@ -133,6 +133,9 @@ func TestLinkMemberSettingsTable(t *testing.T) {
 			if k == 'E' && method != "GET" && (p == "internal/github" || p == "internal/github/device") { // no login here is bound to it (TestBindGitHubChoice)
 				want = "no"
 			}
+			if k == 'E' && method != "GET" && p == "internal/agents/{agent}/avatar" { // peerlink offers no agents (TestRoleLinkChainAndAccess covers offered vs unshared)
+				want = "no"
+			}
 			tg := w.targets(k, p, row)[0]
 			body, ctype := w.body(k, row, tg)
 			if method == "GET" {

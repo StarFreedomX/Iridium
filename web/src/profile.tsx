@@ -58,7 +58,7 @@ export function DeviceKey() {
   );
 }
 
-/** Round crop: drag to place, slide to zoom. Sent as a 256px PNG; the gate stores 128px. The picture
+/** Round crop: drag to place, slide to zoom. Sent 512px across (crop.tsx). The picture
  *  always covers the circle: it cannot be dragged, nor zoomed back, to leave a gap (the user,
  *  2026-11-06). The preview is the picture whole, as drawn into the PNG. */
 export function Crop({ src, onCancel, onDone, take }: { src: string; onCancel: () => void; onDone: (b: Blob) => void; take?: { current: (() => Promise<Blob | null>) | null } }) {

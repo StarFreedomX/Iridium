@@ -563,6 +563,10 @@ function makeApi(node: string) {
     return write<{ ok: boolean }>("DELETE", `/v1/internal/roles?${q.toString()}`);
   },
   patchRole: (id: string, p: RolePatch, node?: string) => write<Role>("PATCH", `/v1/internal/roles/${enc(id)}${node ? `?node=${enc(node)}` : ""}`, p),
+  putModelAvatar: (agent: Agent, model: string, avatar: string, node?: string) =>
+    write<{ ok: boolean }>("PUT", `/v1/internal/agents/${enc(agent)}/avatar?model=${enc(model)}${node ? `&node=${enc(node)}` : ""}`, { avatar }),
+  deleteModelAvatar: (agent: Agent, model: string, node?: string) =>
+    write<{ ok: boolean }>("DELETE", `/v1/internal/agents/${enc(agent)}/avatar?model=${enc(model)}${node ? `&node=${enc(node)}` : ""}`),
   /** A role made from what is given (the roles page's + card, roleboard.tsx): its name and agent at least. */
   newRole: (p: Omit<NewRole, "id" | "session" | "over">, node?: string) => write<Role>("POST", `/v1/internal/roles${node ? `?node=${enc(node)}` : ""}`, p),
   /** The roles of the Iridium computer id runs of its own, faces as data: URLs (docs/exec.md

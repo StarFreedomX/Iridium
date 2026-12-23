@@ -27,24 +27,26 @@ func BackgroundKey(key string) string { return "b:" + key }
 
 // Profile is what is kept of a profile beside its name and its face's image: Persona, an agent's
 // own words on how it works, for its system prompt alone; Avatar: an emoji or a colour
-// ("#2f4f6f") in place of an image, "" for the image, or none. The table's background column is
-// no longer read or written.
+// ("#2f4f6f") in place of an image, "" for the image, or none; FaceRole: the role card ID whose
+// avatar this session follows when it has no avatar of its own (avatar layer only, not binding).
+// The table's background column is no longer read or written.
 type Profile struct {
-	Role    string
-	Persona string
-	Avatar  string
+	Role     string
+	Persona  string
+	Avatar   string
+	FaceRole string
 }
 
 // Profile is the profile kept under key; zero if none.
 func (s *Store) Profile(key string) Profile {
 	var p Profile
-	_ = s.db.QueryRow(`SELECT role_name, persona, avatar FROM profiles WHERE key = ?`, key).Scan(&p.Role, &p.Persona, &p.Avatar)
+	_ = s.db.QueryRow(`SELECT role_name, persona, avatar, face_role FROM profiles WHERE key = ?`, key).Scan(&p.Role, &p.Persona, &p.Avatar, &p.FaceRole)
 	return p
 }
 
 // Profiles are the profiles whose keys begin with prefix, by key.
 func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
-	rows, err := s.db.Query(`SELECT key, role_name, persona, avatar FROM profiles WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
+	rows, err := s.db.Query(`SELECT key, role_name, persona, avatar, face_role FROM profiles WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +55,7 @@ func (s *Store) Profiles(prefix string) (map[string]Profile, error) {
 	for rows.Next() {
 		var k string
 		var p Profile
-		if err := rows.Scan(&k, &p.Role, &p.Persona, &p.Avatar); err != nil {
+		if err := rows.Scan(&k, &p.Role, &p.Persona, &p.Avatar, &p.FaceRole); err != nil {
 			return nil, err
 		}
 		out[k] = p
@@ -68,13 +70,14 @@ func (s *Store) SetProfile(key string, p Profile) error {
 		_, err := s.db.Exec(`DELETE FROM profiles WHERE key = ?`, key)
 		return err
 	}
-	_, err := s.db.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, at) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (key) DO UPDATE SET role_name = excluded.role_name, persona = excluded.persona, avatar = excluded.avatar, at = excluded.at`,
-		key, p.Role, p.Persona, p.Avatar, now())
+	_, err := s.db.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_role, at) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET role_name = excluded.role_name, persona = excluded.persona, avatar = excluded.avatar, face_role = excluded.face_role, at = excluded.at`,
+		key, p.Role, p.Persona, p.Avatar, p.FaceRole, now())
 	return err
 }
 
-// CopyRole copies the template's name, persona and avatar, even when it has no persona.
+// CopyRole copies the template's name and persona and records face_role without copying its avatar,
+// so the session follows the role card's avatar layer.
 func (s *Store) CopyRole(r Role, to string) error {
 	from := RoleProfileKey(r.ID)
 	defer s.facesChanged()
@@ -84,10 +87,9 @@ func (s *Store) CopyRole(r Role, to string) error {
 			args []any
 		}{
 			{`DELETE FROM profiles WHERE key = ?`, []any{to}},
-			{`INSERT INTO profiles (key, role_name, persona, avatar, at)
-            SELECT ?, ?, coalesce(persona,''), coalesce(avatar,''), ? FROM (SELECT 1) LEFT JOIN profiles ON key = ?`, []any{to, r.Name, now(), from}},
+			{`INSERT INTO profiles (key, role_name, persona, avatar, face_role, at)
+            SELECT ?, ?, coalesce(persona,''), '', ?, ? FROM (SELECT 1) LEFT JOIN profiles ON key = ?`, []any{to, r.Name, r.ID, now(), from}},
 			{`DELETE FROM avatars WHERE key IN (?, ?)`, []any{to, BackgroundKey(to)}},
-			{`INSERT INTO avatars (key, image, version, at) SELECT ?, image, version, ? FROM avatars WHERE key = ?`, []any{to, now(), from}},
 		} {
 			if _, err := tx.Exec(q.q, q.args...); err != nil {
 				return err
@@ -97,17 +99,22 @@ func (s *Store) CopyRole(r Role, to string) error {
 	})
 }
 
-// CopyDecor overlays a decor card's face (image or glyph) onto profile key to without touching its
-// role_name (职位) or persona. If the decor card has no face of its own, to's face is left alone.
+// CopyDecor overlays a decor card's face (image or glyph) onto profile key to as the session's own
+// avatar without touching its role_name (职位), persona or face_role. If the decor card has no face
+// of its own, to's face is left alone.
 func (s *Store) CopyDecor(d Role, to string) error {
 	from := RoleProfileKey(d.ID)
-	img, v, hasImg, err := s.Avatar(from)
+	small, large, v, hasImg, err := s.AvatarPair(from)
 	if err != nil {
 		return err
 	}
 	glyph := s.Profile(from).Avatar
 	if !hasImg && glyph == "" {
 		return nil
+	}
+	var big any
+	if len(large) > 0 {
+		big = large
 	}
 	defer s.facesChanged()
 	return s.Tx(func(tx *sql.Tx) error {
@@ -116,7 +123,7 @@ func (s *Store) CopyDecor(d Role, to string) error {
 			if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, to, BackgroundKey(to)); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`INSERT INTO avatars (key, image, version, at) VALUES (?, ?, ?, ?)`, to, img, v, ts); err != nil {
+			if _, err := tx.Exec(`INSERT INTO avatars (key, image, large, version, at) VALUES (?, ?, ?, ?, ?)`, to, small, big, v, ts); err != nil {
 				return err
 			}
 			_, err := tx.Exec(`UPDATE profiles SET avatar = '', at = ? WHERE key = ?`, ts, to)
@@ -125,7 +132,7 @@ func (s *Store) CopyDecor(d Role, to string) error {
 		if _, err := tx.Exec(`DELETE FROM avatars WHERE key IN (?, ?)`, to, BackgroundKey(to)); err != nil {
 			return err
 		}
-		_, err := tx.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, at) VALUES (?, '', '', ?, ?)
+		_, err := tx.Exec(`INSERT INTO profiles (key, role_name, persona, avatar, face_role, at) VALUES (?, '', '', ?, '', ?)
 			ON CONFLICT (key) DO UPDATE SET avatar = excluded.avatar, at = excluded.at`, to, glyph, ts)
 		return err
 	})
@@ -404,17 +411,26 @@ func (s *Store) RoleUses(login string) (map[string]int64, error) {
 	return out, rows.Err()
 }
 
-// DeleteRole takes role id away, with its profile (the sessions started from it
-// keep their copies).
+// DeleteRole takes role id away with its profile and clears face_role on any session following it
+// in the same transaction.
 func (s *Store) DeleteRole(id string) error {
-	if err := s.DropProfile(RoleProfileKey(id)); err != nil {
-		return err
-	}
+	key := RoleProfileKey(id)
+	defer s.facesChanged()
 	return s.Tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM roles WHERE id = ?`, id); err != nil {
-			return err
+		for _, q := range []struct {
+			q    string
+			args []any
+		}{
+			{`DELETE FROM profiles WHERE key = ?`, []any{key}},
+			{`DELETE FROM avatars WHERE key IN (?, ?)`, []any{key, BackgroundKey(key)}},
+			{`UPDATE profiles SET face_role = '' WHERE face_role = ?`, []any{id}},
+			{`DELETE FROM roles WHERE id = ?`, []any{id}},
+			{`DELETE FROM role_uses WHERE role = ?`, []any{id}},
+		} {
+			if _, err := tx.Exec(q.q, q.args...); err != nil {
+				return err
+			}
 		}
-		_, err := tx.Exec(`DELETE FROM role_uses WHERE role = ?`, id)
-		return err
+		return nil
 	})
 }

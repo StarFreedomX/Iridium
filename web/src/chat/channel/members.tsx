@@ -17,11 +17,9 @@ import { stopTurn } from "../live";
 import type { ChannelMembers, Color, Profile, ProfilePatch, SessionState as LiveSession, Session, Trigger } from "../../api/types.gen";
 import { CardHead, MainKey, SecondKey } from "../../card";
 import { WorkingDirectory } from "../../directory";
-import { asDataURL } from "../../facepick";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
-import { Crop } from "../../profile";
-import { getCarried, rowIn, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, rowIn, setCarried, useCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
@@ -46,6 +44,7 @@ import { memberMenu, type MenuKey } from "./menu";
 import { recvWords, useRecvGroups, useRecvName } from "./recv";
 import { WakeList } from "./wakelist";
 import { broadWakeFor, fromOf, hasMore, onOf, recvLabel, togglePair, withFrom } from "./scripts";
+import { AgentAvatarDialog } from "./agentavatar";
 import { CARD_POP, InlineName, ProfileCard, type CardKey } from "./profilecard";
 import { Deeper, Paged } from "./pages";
 
@@ -209,33 +208,19 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
     initialDataUpdatedAt: whoId ? () => qc.getQueryState(cardQ(whoId).queryKey)?.dataUpdatedAt : undefined,
   });
   const profile = q.data;
-  const [picture, setPicture] = useState<string>();
-  const [savingAvatar, setSavingAvatar] = useState(false);
+  const cardsSeq = useCarried<number>("cards");
+  const firstCards = useRef(true);
+  useEffect(() => {
+    if (firstCards.current) return void (firstCards.current = false);
+    if (editable) void qc.invalidateQueries({ queryKey: profileQ(channel, rec || undefined).queryKey });
+  }, [cardsSeq, channel, rec, editable, qc]);
+  const [avatarOpen, setAvatarOpen] = useState(false);
   const [viewRole, setViewRole] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-  useEffect(
-    () => () => {
-      if (picture) URL.revokeObjectURL(picture);
-    },
-    [picture],
-  );
   const save = async (patch: ProfilePatch) => {
     const next = await api.patchMemberCard(whoId, patch, channel);
     qc.setQueryData(pq.queryKey, (was: Profile | undefined) => ({ ...was, ...next }));
     void qc.invalidateQueries({ queryKey: ["members", channel] });
     void qc.invalidateQueries({ queryKey: ["card"] });
-  };
-  const saveAvatar = async (v: string) => {
-    if (savingAvatar) return;
-    setSavingAvatar(true);
-    try {
-      await save({ avatar: v });
-      setPicture(undefined);
-    } catch (e) {
-      toast(t("me.avatar"), { error: true, description: errText(e) });
-    } finally {
-      setSavingAvatar(false);
-    }
   };
   const ctx = useContextState(rec) ?? cardSession?.context;
   const compacting = cardSession?.status === "compacting";
@@ -293,13 +278,6 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const broadLabel = broad ? (broad === "*" ? t("channel.recvEveryone") : members?.apps?.find((x) => x.member === broad && !x.web)?.name || t("channel.recvEveryone")) : undefined;
   const wakesMe = !!me && (from.includes(me) || (!!other && from.includes(other)) || !!broad);
 
-  if (editable && picture) {
-    return (
-      <div className="g-slide p-3.5">
-        <Crop src={picture} onCancel={() => setPicture(undefined)} onDone={(blob) => void asDataURL(blob).then(saveAvatar, (e) => toast(t("me.avatar"), { error: true, description: errText(e) }))} />
-      </div>
-    );
-  }
   if (viewRole && role) {
     return (
       <Frame back={() => setViewRole(false)} title={role}>
@@ -309,19 +287,19 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   }
   return (
     <>
-      {editable && (
-        <input
-          hidden
-          ref={file}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) setPicture(URL.createObjectURL(f));
-          }}
-        />
-      )}
+      <AgentAvatarDialog
+        open={avatarOpen}
+        onOpenChange={setAvatarOpen}
+        channel={channel}
+        a={a}
+        name={name}
+        node={node}
+        editable={editable}
+        profile={profile}
+        profileLoading={q.isLoading}
+        profileQueryKey={pq.queryKey}
+        save={save}
+      />
       <ProfileCard
         who={a.member}
         face={
@@ -329,14 +307,11 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
             <Pic a={a} size={56} logo={30} />
           </span>
         }
-        faceEdit={
-          editable
-            ? {
-                label: t("profile.avatarChange"),
-                onClick: () => file.current?.click(),
-              }
-            : undefined
-        }
+        faceEdit={{
+          label: editable ? t("profile.avatarChange") : t("profile.avatar"),
+          onClick: () => setAvatarOpen(true),
+          camera: editable,
+        }}
         name={name}
         node={node}
         color={color}

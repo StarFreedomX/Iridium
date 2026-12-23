@@ -1178,3 +1178,95 @@ func TestUpgradeUnbindComputerGroups(t *testing.T) {
 		t.Fatalf("new channel in migrated group = %+v %v, want workspace=%d computer=\"\" cwd=%q", stCh, err, remoteG, scratch)
 	}
 }
+
+func TestMigrateAgentAvatarLayers(t *testing.T) {
+	t.Parallel()
+	st, err := store.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	// Role cards: rPersona (matches by role+persona), rImg (matches by unique image),
+	// rOtherHarness (wrong harness, excluded), rDup1/rDup2 (ambiguous, excluded), decor (excluded).
+	for _, r := range []store.Role{
+		{ID: "rPersona", Name: "Dev", Agent: "claude"},
+		{ID: "rImg", Name: "Art", Agent: "claude"},
+		{ID: "rOther", Name: "Art", Agent: "codex"},
+		{ID: "rDup1", Name: "Same", Agent: "claude"},
+		{ID: "rDup2", Name: "Same", Agent: "claude"},
+		{ID: "rDecor", Kind: store.RoleKindDecor, AgentName: "Sticker"},
+	} {
+		if err := st.PutRole(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := st.SetProfile(store.RoleProfileKey("rPersona"), store.Profile{Persona: "you code"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.PutAvatar(store.RoleProfileKey("rPersona"), []byte("rp"), "vrp")
+	_ = st.PutAvatar(store.RoleProfileKey("rImg"), []byte("ri"), "vri")
+	_ = st.PutAvatar(store.RoleProfileKey("rOther"), []byte("ri"), "vri")
+	_ = st.PutAvatar(store.RoleProfileKey("rDup1"), []byte("rd"), "vrd")
+	_ = st.PutAvatar(store.RoleProfileKey("rDup2"), []byte("rd"), "vrd")
+	_ = st.PutAvatar(store.RoleProfileKey("rDecor"), []byte("rx"), "vrx")
+	_ = st.SetProfile(store.RoleProfileKey("rDup1"), store.Profile{Persona: "same"})
+	_ = st.SetProfile(store.RoleProfileKey("rDup2"), store.Profile{Persona: "same"})
+	// Model default for claude-opus-4-6.
+	_ = st.PutAvatar("m:claude:claude-opus-4-6", []byte("md"), "vmd")
+
+	// s1: matches rPersona by role+persona and has same avatar -> delete own, follow rPersona.
+	_ = st.SetProfile("c:s1", store.Profile{Role: "Dev", Persona: "you code"})
+	_ = st.PutAvatar("c:s1", []byte("rp"), "vrp")
+	// s2: matches rPersona by role+persona, has NO own avatar -> face_role=rPersona, ChangedToRole=1.
+	_ = st.SetProfile("c:s2", store.Profile{Role: "Dev", Persona: "you code"})
+	// s3: matches rPersona by role+persona, own avatar equals model default (NOT role's) -> keep own!
+	_ = st.SetProfile("c:s3", store.Profile{Role: "Dev", Persona: "you code"})
+	_ = st.PutAvatar("c:s3", []byte("md"), "vmd")
+	// s4: no role match, own avatar equals model default (given to it, kept for the model too) -> keep own.
+	_ = st.PutAvatar("c:s4", []byte("md"), "vmd")
+	// s5: matches rImg by unique avatar (rOther is codex so excluded) -> delete own, follow rImg.
+	_ = st.PutAvatar("c:s5", []byte("ri"), "vri")
+	// s6: matches rDecor avatar only -> decor excluded, own kept, face_role empty.
+	_ = st.PutAvatar("c:s6", []byte("rx"), "vrx")
+	// s7: ambiguous duplicate persona/avatar -> unmatched, own kept, face_role empty.
+	_ = st.SetProfile("c:s7", store.Profile{Role: "Same", Persona: "same"})
+	_ = st.PutAvatar("c:s7", []byte("rd"), "vrd")
+
+	var rows []api.Session
+	for _, id := range []string{"s1", "s2", "s3", "s4", "s5", "s6", "s7"} {
+		rows = append(rows, api.Session{ID: id, Agent: api.AgentClaude})
+	}
+	stats, _, err := migrateAgentAvatarLayers(st, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.NoOwn != 1 || stats.ChangedToRole != 1 || stats.FollowedRole != 2 || stats.KeptOwn != 4 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	if _, _, ok, _ := st.Avatar("c:s1"); ok || st.Profile("c:s1").FaceRole != "rPersona" {
+		t.Fatalf("s1 should drop own avatar and follow rPersona: ok=%v prof=%+v", ok, st.Profile("c:s1"))
+	}
+	if st.Profile("c:s2").FaceRole != "rPersona" {
+		t.Fatalf("s2 should follow rPersona: %+v", st.Profile("c:s2"))
+	}
+	if _, _, ok, _ := st.Avatar("c:s3"); !ok || st.Profile("c:s3").FaceRole != "rPersona" {
+		t.Fatalf("s3 should keep own avatar (differs from role) and set face_role=rPersona: ok=%v prof=%+v", ok, st.Profile("c:s3"))
+	}
+	if _, _, ok, _ := st.Avatar("c:s4"); !ok || st.Profile("c:s4").FaceRole != "" {
+		t.Fatalf("s4 should keep its own avatar: ok=%v prof=%+v", ok, st.Profile("c:s4"))
+	}
+	if _, _, ok, _ := st.Avatar("c:s5"); ok || st.Profile("c:s5").FaceRole != "rImg" {
+		t.Fatalf("s5 should drop own avatar and follow rImg: ok=%v prof=%+v", ok, st.Profile("c:s5"))
+	}
+	if _, _, ok, _ := st.Avatar("c:s6"); !ok || st.Profile("c:s6").FaceRole != "" {
+		t.Fatalf("s6 should keep own avatar and ignore decor card: ok=%v prof=%+v", ok, st.Profile("c:s6"))
+	}
+	if _, _, ok, _ := st.Avatar("c:s7"); !ok || st.Profile("c:s7").FaceRole != "" {
+		t.Fatalf("s7 should keep own avatar on ambiguous roles: ok=%v prof=%+v", ok, st.Profile("c:s7"))
+	}
+	// Role card avatars must never be modified.
+	if _, v, ok, _ := st.Avatar(store.RoleProfileKey("rPersona")); !ok || v != "vrp" {
+		t.Fatalf("role card avatar modified: ok=%v v=%q", ok, v)
+	}
+}

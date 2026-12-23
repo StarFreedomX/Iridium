@@ -2897,7 +2897,7 @@ export function CardKey({
               src={cropSrc}
               onCancel={closeCrop}
               onDone={(blob) =>
-                void shrink(blob, 256).then(asDataURL).then(
+                void shrink(blob, 512).then(asDataURL).then(
                   (dataUrl) => {
                     setPickedAvatar(dataUrl);
                     if (on) retune(withState(effort, pickedDir?.place, dataUrl));

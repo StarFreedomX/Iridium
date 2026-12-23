@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -876,8 +877,21 @@ func (s *Store) SetChannelReadsToEnd(reader, name string, channels []string) ([]
 // PutAvatar keeps image (as stored: gate.MakeAvatar) under key, with its version.
 func (s *Store) PutAvatar(key string, image []byte, version string) error {
 	defer s.facesChanged()
-	_, err := s.db.Exec(`INSERT INTO avatars (key, image, version, at) VALUES (?, ?, ?, ?)
-		ON CONFLICT (key) DO UPDATE SET image = excluded.image, version = excluded.version, at = excluded.at`, key, image, version, now())
+	_, err := s.db.Exec(`INSERT INTO avatars (key, image, large, version, at) VALUES (?, ?, NULL, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET image = excluded.image, large = NULL, version = excluded.version, at = excluded.at`, key, image, version, now())
+	return err
+}
+
+// PutAvatarLarge keeps both the 128px image and the 512px large image (nil/NULL when empty or
+// identical to image) under key.
+func (s *Store) PutAvatarLarge(key string, image, large []byte, version string) error {
+	var big any
+	if len(large) > 0 && !bytes.Equal(large, image) {
+		big = large
+	}
+	defer s.facesChanged()
+	_, err := s.db.Exec(`INSERT INTO avatars (key, image, large, version, at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (key) DO UPDATE SET image = excluded.image, large = excluded.large, version = excluded.version, at = excluded.at`, key, image, big, version, now())
 	return err
 }
 
@@ -909,6 +923,27 @@ func (s *Store) Avatar(key string) (image []byte, version string, ok bool, err e
 		return nil, "", false, nil
 	}
 	return image, version, err == nil, err
+}
+
+// AvatarSize returns the large image (falling back to image when none is stored) or the 128px image.
+func (s *Store) AvatarSize(key string, large bool) (image []byte, version string, ok bool, err error) {
+	if !large {
+		return s.Avatar(key)
+	}
+	err = s.db.QueryRow(`SELECT coalesce(large, image), version FROM avatars WHERE key = ?`, key).Scan(&image, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", false, nil
+	}
+	return image, version, err == nil, err
+}
+
+// AvatarPair reads both small and large images (large nil when absent) and version under key.
+func (s *Store) AvatarPair(key string) (small, large []byte, version string, ok bool, err error) {
+	err = s.db.QueryRow(`SELECT image, large, version FROM avatars WHERE key = ?`, key).Scan(&small, &large, &version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, "", false, nil
+	}
+	return small, large, version, err == nil, err
 }
 
 // ---- the agents' names ----
