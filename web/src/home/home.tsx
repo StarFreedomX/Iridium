@@ -482,8 +482,8 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     </div>
   );
 
-  return (
-    // All of it is the stage: a face taken in hand, a wave gathered anywhere on it (stage.tsx).
+  // All of it is the stage: a face taken in hand, a wave gathered anywhere on it (stage.tsx).
+  const stagePane = (
     <div
       ref={root}
       data-upright={portrait || undefined}
@@ -496,10 +496,9 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
           {/* The line and the number low in the room above the foot (kumo, 2026-12-08), the planet's
               over them. */}
           <div className="flex min-h-0 w-full flex-1 flex-col justify-end pb-[clamp(12px,7dvh,72px)]">{top}</div>
-          {/* The foot as a chat's composer stands (z-41 above Sheet z-40, below MobileCapsule z-45):
-              a swipe up on it pulls Sheet up cleanly behind this dock without ever covering it. */}
-          <div {...{ [PULL]: "" }} className="phone-dock-inset relative z-41 w-full shrink-0 px-2.5 sm:px-5">
-            <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
+          {/* The foot's room, as tall as it is. */}
+          <div aria-hidden className="phone-dock-inset w-full shrink-0">
+            <div className="h-(--phone-dock-h)" />
           </div>
         </>
       ) : (
@@ -510,6 +509,20 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
         </>
       )}
     </div>
+  );
+  return (
+    <>
+      {stagePane}
+      {/* The foot as a chat's composer stands (z-41 above Sheet z-40, below MobileCapsule z-45):
+          a swipe up on it pulls Sheet up behind this dock, never over it. Beside the stage, not in
+          it: the stage is a layer by itself (isolate), and in there it was under the sheet whatever
+          its z (kumo, 2026-12-23). */}
+      {portrait && (
+        <div {...{ [PULL]: "" }} className="phone-dock-inset absolute inset-x-0 bottom-0 z-41 px-2.5 sm:px-5">
+          <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
+        </div>
+      )}
+    </>
   );
 }
 
