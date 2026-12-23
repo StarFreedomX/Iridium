@@ -66,12 +66,18 @@ func TestPeopleOfIncludesGroupSharedLinks(t *testing.T) {
 	a.s.st.Assign(made.ID, g, true)
 
 	// Share group g with b and c ONLY (not d), and do NOT add b/* or c/* to channel people.
-	for _, peerApp := range []string{bApp, cApp} {
-		lk, ok := a.s.links.ByApp(peerApp)
+	for _, peer := range []struct {
+		app string
+		who string
+	}{
+		{bApp, b.s.personID(b.s.meID())},
+		{cApp, c.s.personID(c.s.meID())},
+	} {
+		lk, ok := a.s.links.ByApp(peer.app)
 		if !ok {
-			t.Fatalf("no link on a for %s", peerApp)
+			t.Fatalf("no link on a for %s", peer.app)
 		}
-		a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lk.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
+		a.want(200, "socket", "PUT", grantPath("link:"+lk.ID, peer.who), api.MachineGrant{Guilds: []int64{g}}, nil)
 	}
 
 	var joined api.ChannelMembers
@@ -117,7 +123,7 @@ func TestPeopleOfIncludesGroupSharedLinks(t *testing.T) {
 
 	// Right-click menu actions from b on a's channel: changing approvers requires admin[bash].
 	if lid, ok := a.s.links.Of(b.s.self); ok {
-		a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true}, nil)
+		a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	}
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: []string{cApp + "/*"}}}}
 	approvers := []string{cApp + "/*"}

@@ -1,44 +1,58 @@
 // A quota window's names: its key, for hiding it in the settings (agent, account, window), and its
 // name in the page's language.
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { useQuery } from "./api/query";
 import { sessionQuotaQ } from "./chats";
-import { api, queryClient } from "./api/client";
+import { queryClient, apiOf, serverOf } from "./api/client";
 import type { Agent, AgentInfo, AgentQuota, Quota, QuotaWindow } from "./api/types.gen";
-import { useAgents, useHostAccess } from "./data";
+import { manages, useAgents, useHostAccess, useMe } from "./data";
 import { t } from "./i18n";
 import type { Key } from "./i18n/zh";
+import { farNode } from "./node";
 import { agentName, AGENTS } from "./ui";
 import type { UsageScope } from "./usagevia";
 
 /** Each agent's account (GET /v1/internal/quota), asked again each minute while shown, not carried
  *  (kumo, 2026-11-24); one that fails keeps the last, and its read time says how old. */
-export const quotaQ = { queryKey: ["quota"], queryFn: () => api.quota(), staleTime: 30_000, refetchInterval: 60_000 } as const;
+export const quotaQ = { queryKey: ["quota"], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).quota(), staleTime: 30_000, refetchInterval: 60_000 } as const;
 export const usageQuotaQ = (scope: UsageScope) => {
   const offset = -new Date().getTimezoneOffset() * 60 || 0;
-  return { ...quotaQ, queryKey: scope === "used" ? ["quota", "used", offset] : quotaQ.queryKey, queryFn: () => api.quota(scope, offset) };
+  return { ...quotaQ, queryKey: scope === "used" ? ["quota", "used", offset] : quotaQ.queryKey, queryFn: ({ client }: { client: QueryClient }) => apiOf(client).quota(scope, offset) };
 };
-export const useUsageQuota = (scope: UsageScope) => {
-  const full = useHostAccess();
-  const q = useQuery({ ...usageQuotaQ(scope), enabled: full }).data;
-  return full ? q : undefined;
+export const useUsageQuota = (scope: UsageScope, enabled = true) => {
+  const full = manages(useMe().data);
+  const q = useQuery({ ...usageQuotaQ(scope), enabled: full && enabled }).data;
+  return full && enabled ? q : undefined;
 };
 const quotaAt = (session?: string, model?: string) => (session ? sessionQuotaQ(session, model) : quotaQ);
 
-/** Read a session's account independently of this node's accounts.
- *  Keep both behind the same permission check, including cached data. */
+/** Read a session's account independently of this node's accounts: those an admin's to read
+ *  (GET quota), a session's whoever has the host's. The cached data behind the same check. */
 export const useQuota = (session?: string, model?: string, enabled = true): Quota | undefined => {
-  const full = useHostAccess();
+  const host = useHostAccess();
+  const admin = manages(useMe().data);
+  const full = session ? host : admin;
   const q = useQuery<AgentQuota | Quota | null, Error, Quota>({
-    ...(quotaAt(session, model) as { queryKey: readonly string[]; queryFn: () => Promise<AgentQuota | Quota | null>; select?: (q: AgentQuota | Quota | null) => Quota; staleTime: number }),
+    ...(quotaAt(session, model) as { queryKey: readonly string[]; queryFn: (at: { client: QueryClient }) => Promise<AgentQuota | Quota | null>; select?: (q: AgentQuota | Quota | null) => Quota; staleTime: number }),
     enabled: full && enabled,
     refetchInterval: quotaQ.refetchInterval,
   }).data;
   return full && enabled ? q : undefined;
 };
 
-/** A session's read is independent of this node's and of other nodes'. */
-const readKey = (agent: Agent, session?: string, model?: string) => (session ? `session:${session}\u0000${model ?? ""}` : agent);
+/** Sessions on the same execution node sharing an (agent, provider, account) tuple share one
+ *  refresh within REFRESH_EVERY so hovering several avatars does not fan out parallel CLI probes. */
+function accountReadKey(agent: Agent, session?: string, client = queryClient, model?: string): string {
+  // Each server's own accounts apart (at.ts).
+  if (!session) return `${serverOf(client)}${agent}`;
+  const cached = client.getQueryData<AgentQuota | null>(sessionQuotaQ(session).queryKey);
+  const node = cached?.node || farNode(session) || "";
+  const scoped = agent === "pi" || agent === "dsh" || agent === "opencode" || !!cached?.provider;
+  const provider = cached?.provider ?? (scoped && model?.includes("/") ? model.slice(0, model.indexOf("/")) : "");
+  const account = cached?.account ?? "";
+  return `acct:${node}\u0000${agent}\u0000${provider}\u0000${account}`;
+}
 const reads = new Map<string, { at: number; out: boolean; slow: boolean }>();
 const readSubs = new Set<() => void>();
 const told = () => readSubs.forEach((f) => f());
@@ -50,7 +64,7 @@ const SLOW = 400;
 /** Pointing at, pressing and opening the bars share one refresh for the
  *  selected account. Keep the last read on failure. */
 export function refreshQuota(agent: Agent, session?: string, client = queryClient, model?: string) {
-  const key = readKey(agent, session, model);
+  const key = accountReadKey(agent, session, client, model);
   const now = Date.now();
   for (const [k, r] of reads) if (!r.out && now - r.at >= REFRESH_EVERY) reads.delete(k);
   if (reads.has(key)) return;
@@ -59,12 +73,24 @@ export function refreshQuota(agent: Agent, session?: string, client = queryClien
   told();
   const slow = setTimeout(() => at.out && ((at.slow = true), told()), SLOW);
   const { queryKey } = quotaAt(session, model);
+  const api = apiOf(client);
   const request = session ? api.sessionQuota(session, true) : api.quotaRefresh(agent);
   void request
     .then(async (q) => {
       // Supersede only a read of the same account, never all session queries.
       await client.cancelQueries({ queryKey, exact: true });
       client.setQueryData(queryKey, q);
+      if (session && q && "agent" in q) {
+        const node = q.node || farNode(session) || "";
+        const acct = quotaAccountKey(q);
+        reads.set(`acct:${node}\u0000${q.agent}\u0000${q.provider ?? ""}\u0000${q.account ?? ""}`, at);
+        for (const entry of client.getQueryCache().findAll({ queryKey: ["quota", "session"] })) {
+          const sid = entry.queryKey[2];
+          if (typeof sid !== "string" || sid === session || (farNode(sid) || "") !== node) continue;
+          const prev = entry.state.data as AgentQuota | null | undefined;
+          if (prev && quotaAccountKey(prev) === acct) client.setQueryData(entry.queryKey, q);
+        }
+      }
       if (!session) void client.invalidateQueries({ queryKey: ["quota", "used"] });
     })
     .catch(() => {})
@@ -78,9 +104,10 @@ export function refreshQuota(agent: Agent, session?: string, client = queryClien
 /** Whether agent's quota is being read for a while now (refreshQuota): its read time says 读取中
  *  meanwhile. */
 export function useReading(agent: Agent, session?: string, model?: string): boolean {
+  const client = useQueryClient();
   return useSyncExternalStore(
     (f) => (readSubs.add(f), () => readSubs.delete(f)),
-    () => !!reads.get(readKey(agent, session, model))?.slow,
+    () => !!reads.get(accountReadKey(agent, session, client, model))?.slow,
   );
 }
 
@@ -98,7 +125,8 @@ export function useRefreshQuota(has: readonly { agent: string }[] | undefined) {
   const full = useHostAccess();
   const infos = useAgents().data ?? undefined;
   const q = useQuota();
-  return () => full && quotaAgents(has ?? [], infos, q).forEach((a) => refreshQuota(a));
+  const qc = useQueryClient();
+  return () => full && quotaAgents(has ?? [], infos, q).forEach((a) => refreshQuota(a, undefined, qc));
 }
 
 /** Forgets what was asked (tests). */
@@ -131,8 +159,8 @@ export const quotaKey = (q: Pick<AgentQuota, "agent" | "provider" | "account">, 
  *  agents (pi, dsh, opencode — or whenever entries carry a provider), only matches when the model's
  *  "provider/" prefix equals q.provider (so dsh official balance only appears for
  *  deepseek-official/*, and plugin quotas match their exact provider). */
-export function quotaFor(list: readonly AgentQuota[], agent: Agent, using: readonly (string | undefined)[]): AgentQuota | undefined {
-  const candidates = list.filter((a) => a.agent === agent);
+export function quotaFor(list: readonly AgentQuota[], agent: Agent, using: readonly (string | undefined)[], node?: string): AgentQuota | undefined {
+  const candidates = list.filter((a) => a.agent === agent && (node === undefined || (a.node ?? "") === node));
   if (!candidates.length) return undefined;
   const scoped = agent === "pi" || agent === "dsh" || agent === "opencode" || candidates.some((a) => !!a.provider);
   if (!scoped) return candidates.find((a) => !a.provider);
@@ -143,28 +171,55 @@ export function quotaFor(list: readonly AgentQuota[], agent: Agent, using: reado
 }
 
 const bare = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const VARIANT_TAIL = /^(spark|mini|nano|lite|flash|fast)/;
+
+function windowPartMatchesBare(m: string, b: string): boolean {
+  if (!m || !b) return false;
+  if (m === "gemini" && b.includes("orchestrator")) return true;
+  const idx = b.indexOf(m);
+  if (idx < 0) return false;
+  if (/\d/.test(m) && VARIANT_TAIL.test(b.slice(idx + m.length))) return false;
+  return true;
+}
+
+/** Shared model-to-window matcher for both session bars (windowFor) and usage attribution
+ *  (usagequota.tsx): matches Antigravity's Orchestrator models to its Gemini bucket and prevents
+ *  a shorter prefix window (e.g. GPT-5.3-Codex) from claiming a more specific sibling SKU window
+ *  (e.g. GPT-5.3-Codex-Spark). */
+export function modelMatchesWindow(w: Pick<QuotaWindow, "model">, candidate: string, all?: readonly Pick<QuotaWindow, "model">[]): boolean {
+  if (!w.model) return true;
+  const b = bare(candidate);
+  if (!b) return false;
+  return w.model.split(" · ").some((name) => {
+    const m = bare(name);
+    if (!windowPartMatchesBare(m, b)) return false;
+    if (!all?.length) return true;
+    return !all.some((other) => {
+      if (other === w || !other.model || other.model === w.model) return false;
+      return other.model.split(" · ").some((oname) => {
+        const om = bare(oname);
+        return om.length > m.length && om.includes(m) && windowPartMatchesBare(om, b);
+      });
+    });
+  });
+}
+
 /** Whether window w is this session's: one of all its models (no model), Claude's Fable window
  *  (always, the user, 2026-11-15), or of the models it uses (one of a window shared by several,
  *  Antigravity's "Claude · GPT-OSS", the user, 2026-11-16). using: what the
  *  session names the model it uses (its id, its pick, its name in the menu); none known, no
  *  model's window. Matched loosely, the model's name holding the window's: "Fable" is
  *  claude-fable-5-1's, "GPT-5.3-Codex-Spark" gpt-5.3-codex-spark's (not gpt-5.3-codex's). */
-export function windowFor(w: QuotaWindow, using: (string | undefined)[]): boolean {
+export function windowFor(w: QuotaWindow, using: (string | undefined)[], all?: readonly QuotaWindow[]): boolean {
   if (!w.model) return true;
   if (bare(w.model) === "fable") return true;
-  return w.model.split(" · ").some((name) => {
-    const m = bare(name);
-    return !!m && using.some((u) => {
-      const b = u ? bare(u) : "";
-      return !!b && b.includes(m);
-    });
-  });
+  return using.some((u) => !!u && modelMatchesWindow(w, u, all));
 }
 
 /** Spans for token attribution are in hours or one billing month. */
 export const QUOTA_GROUPS: Record<string, { label: Key; span?: number | "month" }> = {
   session: { label: "quota.session", span: 5 },
-  daily: { label: "quota.daily" },
+  daily: { label: "quota.daily", span: 24 },
   weekly: { label: "quota.weekly", span: 7 * 24 },
   monthly: { label: "quota.monthly", span: "month" },
   vibe: { label: "quota.vibe" },

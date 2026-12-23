@@ -11,11 +11,13 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -25,6 +27,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -32,8 +35,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/packs"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pricing"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/public"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -43,7 +48,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/term"
-	"github.com/kumoSleeping/iridium/internal/transcript"
 	"github.com/kumoSleeping/iridium/internal/update"
 	"github.com/kumoSleeping/iridium/internal/voice"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -57,8 +61,9 @@ type Server struct {
 
 	linkFeed       *hub.Hub
 	receivedAccess sync.Map   // app ID to api.LinkAccess
-	peerActs       sync.Map   // "<peer>\x00<self>/<login>" recorded when a local person writes to peer
+	peerActs       sync.Map   // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
+	connects       connects   // applications for a connection (connectask.go)
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
@@ -81,17 +86,21 @@ type Server struct {
 	m           *session.Manager  // this Iridium's own: its list, its agents, what is no one session's
 	// ss: every operation on one session, wherever it is (internal/sessions): far, which says
 	// where; feed, this Iridium's sessions' notices for the Iridiums it runs sessions for.
-	ss         sessions.Sessions
-	far        *sessions.Router
-	feed       *sessions.Feed
-	farSaved   farSaved
-	farListed  sync.Map // a far session's id → what the list showed of it last (linksessions.go)
-	farNamed   sync.Map // a far session's id → its name as last said (linksessions.go)
-	farFaced   sync.Map // a far session's id → its face's version as last said (linksessions.go)
-	farSaid    sync.Map // another Iridium's app → how its sessions connection here last failed, as logged (linksessions.go)
-	linkStood  sync.Map // another Iridium's app → how its sessions connections with this one stand (linkStand, linksessions.go)
-	faceTakes  sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
-	farPending farPending
+	ss              sessions.Sessions
+	far             *sessions.Router
+	feed            *sessions.Feed
+	farSaved        farSaved
+	farPage         sync.Mutex // what the pages are told of a far session, with whether its work goes on as it is then (sayFar)
+	farListed       sync.Map   // a far session's id → what the list showed of it last (linksessions.go)
+	embeds          sync.Map   // a session's id → its agent's last words with their files linked (embed.go)
+	farNamed        sync.Map   // a far session's id → its name as last said (linksessions.go)
+	farFaced        sync.Map   // a far session's id → its face's version as last said (linksessions.go)
+	farSaid         sync.Map   // another Iridium's app → how its sessions connection here last failed, as logged (linksessions.go)
+	linkStood       sync.Map   // another Iridium's app → how its sessions connections with this one stand (linkStand, linksessions.go)
+	faceTakes       sync.Map   // a caller at another Iridium whose face is being taken from it (usagewho.go)
+	nodeFaceChecked sync.Map   // nodeface:<app>:… -> time.Time last verified upstream (linknode.go)
+	nodeFaceFlight  singleflightGroup[nodeFaceResult]
+	farPending      farPending
 
 	// remotes: what the Iridiums linked here share with this one, as last known (linkremote.go).
 	remotes remotes
@@ -126,6 +135,11 @@ type Server struct {
 	// agents "<self>/agent:<session>".
 	self string
 	logf func(string, ...any)
+	// packs are the appearance packs (packs.go); packsMu: the state "packs" worked out one at a
+	// time; packPuts: one import or deletion at a time.
+	packs    *packs.Shelf
+	packsMu  sync.Mutex
+	packPuts sync.Mutex
 	// ConfigPath is where PUT /v1/internal/public saves public.origin; "" saves it nowhere.
 	ConfigPath string
 	// Updater, if set, serves /v1/internal/update and carries the state "update".
@@ -140,6 +154,9 @@ type Server struct {
 	Joins Joins
 	// Prices, if set, prices the usage the agents gave no cost (GET /v1/internal/usage).
 	Prices *pricing.Catalog
+	// Procs manages standalone hosted processes and procmon telemetry (routes_procs.go).
+	Procs    *prochost.Manager
+	wpTokens webPageTokens
 
 	cmu       sync.Mutex   // one config change at a time (SaveConfig); guards cfg's settings
 	used      atomic.Int64 // when a person last did something on the page or the app (unix ms; noteUse)
@@ -235,7 +252,8 @@ type Server struct {
 	stopList func()
 	listWG   sync.WaitGroup // list and side subscriptions, including an in-flight side refresh
 	// links: the server connections to other Iridiums (links.go, docs/link.md).
-	links *serverlink.Manager
+	links       *serverlink.Manager
+	offersCache installedOffersCache
 	// peerCore: the core as webHandler made it, which serves another Iridium's requests on its
 	// connection with this one (ServePeer).
 	peerCore atomic.Pointer[http.Handler]
@@ -250,9 +268,10 @@ type Server struct {
 
 	// The channels' voice (routes_voice.go); voiceNow is the state "voice": the members of each
 	// room with someone in it.
-	voice    *voice.Rooms
-	voiceMu  sync.Mutex
-	voiceNow map[string][]voice.Member
+	voice     *voice.Rooms
+	voiceMu   sync.Mutex
+	voiceNow  map[string][]voice.Member
+	homeCache homeSnapshotCache
 }
 
 // New is the API over m. Apps and logins live in m's store; on the TCP address the web layer (package
@@ -269,9 +288,10 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
 	s.cu = newCUHost()
 	s.wireSessions()
-	s.files = newFiles(cfg, s.ss, m.Visualizations, s.thumbsDir, logf)
+	s.files = newFiles(cfg, s.ss, m.Visualizations, m.EmbedDir, s.thumbsDir, logf)
 	h.Set("terms", 0)
 	h.Set(nodeRowsKey, 0)
+	s.OpenPacks("")
 	s.route = route.New(s.st)
 	s.route.Home = s.homeOf
 	s.route.Logf = logf
@@ -279,6 +299,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.voice.Changed = s.carryVoice
 	h.Set("voice", map[string][]voice.Member{})
 	s.asks = newNeeds(h)
+	s.connects.s = s
 	s.pairs = newPairs()
 	s.joins = newJoinCodes()
 	s.vault = newVault()
@@ -347,6 +368,12 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		}
 		return assemble.CredentialSaved(name, place.At("", node), channel)
 	}
+	// Open the gate after satori and relay exist (so Close is safe on initErr) and before exposing
+	// channels or session watchers to m, so list snapshots resolve identities from the start.
+	if err := s.openGate(); err != nil {
+		s.initErr = err
+		return s
+	}
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)
@@ -376,11 +403,9 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	m.SetSelf(s.selfText)
 	m.SetMember(func(id, ch string) bool { return s.ch.In(ch, id) })
 	s.sat.Keep(satoriKeeper{s.st})
-	// Watchers resolve identities through the gate from their first snapshot.
-	if err := s.openGate(); err != nil {
-		s.initErr = err
-		return s
-	}
+	// What a link's change starts resolves identities: from here on, not while loadFar restores
+	// the peers that were updating.
+	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
 	// The calls, what the agents write, their turns' ends (internal/relay).
@@ -399,10 +424,40 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	lctx, lstop := context.WithCancel(context.Background())
 	s.lctx = lctx
 	s.stopList = lstop
+	if stDir := cfg.StatePath(); stDir != "" {
+		l, exe, up := m.UnitConfig()
+		prefix := prochost.DefaultUnitPrefix
+		if up != "" {
+			prefix = up + "proc-"
+		}
+		if ph, perr := prochost.New(prochost.Options{
+			Dir:        filepath.Join(stDir, "procs"),
+			Launcher:   l,
+			Exe:        exe,
+			UnitPrefix: prefix,
+			ResolveSecret: func(name string) (string, bool) {
+				if s.st == nil {
+					return "", false
+				}
+				v, err := s.st.SecretValue(name)
+				return v, err == nil
+			},
+			Logf: logf,
+		}); perr == nil {
+			s.Procs = ph
+			s.wireProcSources()
+			ph.Start(lctx)
+		} else {
+			logf("server: prochost: %v", perr)
+		}
+	}
 	s.listWG.Go(func() { s.watchList(lctx) })
 	s.listWG.Go(func() { s.watchSide(lctx) })
 	s.wireNeeds()
 	s.listWG.Go(func() { s.asks.expire(lctx) })
+	if !testing.Testing() {
+		s.listWG.Go(func() { s.autoGCLoop(lctx) })
+	}
 	go s.cronLoop(lctx)
 	go s.relay.Missed(lctx)
 	go s.loadLoop(lctx)
@@ -460,14 +515,17 @@ func (s *Server) Close() {
 	s.links.Close()
 	s.relay.Close()
 	s.sat.Close()
+	if s.Procs != nil {
+		s.Procs.Close()
+	}
 	s.terms.CloseLocal(3 * time.Second)
 }
 
 // Handler is the API. local: requests come from the unix socket, from the local ir.
 func (s *Server) Handler(local bool) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/internal/storage", s.maintenance(s.spaceStatus))
-	mux.HandleFunc("POST /v1/internal/storage", s.maintenance(s.spaceAction))
+	mux.HandleFunc("GET /v1/internal/storage", s.storageGuard(s.spaceStatus))
+	mux.HandleFunc("POST /v1/internal/storage", s.storageGuard(s.spaceAction))
 	mux.HandleFunc("GET /v1/internal/harness", s.maintenance(s.programList))
 	mux.HandleFunc("POST /v1/internal/harness", s.maintenance(s.programAction))
 	mux.HandleFunc("GET /v1/internal/agents", func(w http.ResponseWriter, r *http.Request) {
@@ -512,6 +570,8 @@ func (s *Server) Handler(local bool) http.Handler {
 		s.pprofRoutes(mux)
 	}
 	s.settingsRoutes(mux)
+	s.procRoutes(mux)
+	s.webpageRoutes(mux)
 	s.namePoolRoutes(mux)
 	s.peerRoutes(mux)
 	s.bindRoutes(mux)
@@ -613,7 +673,13 @@ func (s *Server) ServeOn(ctx context.Context, f *Front) error {
 	if f.h[0].Load() == nil {
 		f.Use(s.Handler(false), s.Handler(true))
 	}
-	defer f.Close()
+	defer func() {
+		if f.ParkOnExit() {
+			f.Park()
+			return
+		}
+		f.Close()
+	}()
 	select {
 	case <-ctx.Done():
 	case err := <-f.errs:
@@ -891,7 +957,7 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 }
 
 // errFiles wraps what the files service refused of a message's attachments.
-var errFiles = errors.New("attachments")
+var errFiles = fault.New(fault.BadRequest, "attachments")
 
 type fileErr struct{ err error }
 
@@ -1046,7 +1112,7 @@ func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
 	s.logf("server: %s: task %s stop asked", id, r.PathValue("task"))
 	err := s.ss.StopTask(ctx, id, r.PathValue("task"))
 	if errors.Is(err, session.ErrBadRequest) {
-		fail(w, http.StatusBadRequest, err.Error())
+		refuse(w, fault.BadRequest, err.Error())
 		return
 	}
 	s.done(w, r, err)
@@ -1064,6 +1130,19 @@ func (s *Server) revokeTurnPerm(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	keys, remoteKeys, actor := s.prepareTurnRevoke(id, c)
+	if len(keys) > 0 && c.Web() {
+		here := s.personID(c.Login)
+		if s.far != nil {
+			if app := s.far.Far(id); app != "" {
+				s.forgetPeerActsWhere(app, here)
+			}
+		}
+		s.mayState.mu.Lock()
+		for peer := range s.mayState.farSent[id] {
+			s.forgetPeerActsWhere(peer, here)
+		}
+		s.mayState.mu.Unlock()
+	}
 	if len(keys) > 0 && s.far != nil {
 		if app := s.far.Far(id); app != "" {
 			if err := s.far.Remote(app).RevokeTurn(r.Context(), id, remoteKeys); err != nil {
@@ -1096,19 +1175,20 @@ func (s *Server) revokeTurnPerm(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{"ok": true, "changed": changed, "turnHolders": remaining, "turnRevoked": allRevoked})
 }
 
-func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
+func (s *Server) stopSession(ctx context.Context, c caller, id string) error {
 	// Its process stopped by another than its agent: its turn's calls told as stopped too.
-	c := callerOf(r)
 	marked := c.session != id && s.markStopped(c, id)
-	err := s.ss.Stop(r.Context(), id)
+	err := s.ss.Stop(ctx, id)
 	if err == nil {
 		s.relay.CancelContinuations(id, "")
-	}
-	if err != nil && marked {
+	} else if marked {
 		s.relay.Unmark(id)
 	}
-	s.done(w, r, err)
+	return err
+}
+
+func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
+	s.done(w, r, s.stopSession(r.Context(), callerOf(r), r.PathValue("id")))
 }
 
 // markStopped keeps who stops session id's turn (c, not its own agent), by name, for the lines its
@@ -1139,7 +1219,7 @@ func stopperName(s *Server, session string, c ...caller) string {
 	return ""
 }
 
-var stateKey = regexp.MustCompile(`^(list|live|archived|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|side|cards|scripts|public|terms|binds|(session|context|reads|viewers|cu):[0-9a-zA-Z_-]{1,128})$`)
+var stateKey = regexp.MustCompile(`^(list|live|archived|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|packs|side|cards|scripts|public|terms|binds|(session|context|reads|viewers|cu):[0-9a-zA-Z_-]{1,128})$`)
 
 // stateKeys splits the states a WATCH asks for into those it carries and those it leaves
 // out (unknown, or not this caller's: needs are a person's or the host's; pairing,
@@ -1165,6 +1245,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 	defer done()
 	var sub *hub.Sub
 	var keys []string
+	rows := false
 	viewing := map[string]func(){}
 	var remote *viewerStream
 	var unwatchNodes func()
@@ -1196,7 +1277,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 			case <-ctx.Done():
 				return nil
 			case next := <-changes:
-				keys = next.Keys
+				keys, rows = next.Keys, next.Rows
 			}
 			continue
 		}
@@ -1250,6 +1331,9 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 				}
 				return filter(key, v)
 			}
+			if rows {
+				sub.Rows = func(key string) bool { return key == session.LiveKey || key == session.ArchivedKey }
+			}
 			if !s.nonGuest(c) {
 				sub.Drafts = s.draftsFor(c)
 			}
@@ -1276,7 +1360,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 		case <-again:
 			accessChanged = true
 		case next := <-changes:
-			keys = next.Keys
+			keys, rows = next.Keys, next.Rows
 		}
 		stop()
 		if err := <-finished; err != nil || ctx.Err() != nil {
@@ -1302,60 +1386,23 @@ func (s *Server) done(w http.ResponseWriter, r *http.Request, err error) {
 	reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// fault answers with err, knowing the errors of the session settings and the queue; the
-// rest as s.error does.
-func (s *Server) fault(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, session.ErrBadRequest):
-		fail(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, store.ErrNoInput):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_input", err.Error())
-	case errors.Is(err, session.ErrGone):
-		fail(w, http.StatusGone, err.Error())
-	default:
-		s.error(w, r, err)
-	}
-}
-
+// error answers with err by its registered cause (fault.Of), the one way every route tells one. One
+// with none is a 500 "internal", logged: register its cause where it is made (docs/faults.md).
 func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
-	if placeError(w, err) {
-		return
-	}
 	err = s.told(r, err)
-	switch {
-	case errors.Is(err, store.ErrNickTaken):
-		refuse(w, http.StatusConflict, "nick_taken", err.Error())
-	case errors.Is(err, errRoleAmbiguous):
-		refuse(w, http.StatusConflict, "role_ambiguous", err.Error())
-	case errors.Is(err, session.ErrNotFound):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_session", err.Error())
-	case errors.Is(err, transcript.ErrNoBlock):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_message", err.Error())
-	case errors.Is(err, channel.ErrChannel):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_channel", "a session is no channel; speak in a channel it is a member of")
-	case errors.Is(err, session.ErrNotLive), errors.Is(err, session.ErrElsewhere), errors.Is(err, session.ErrOtherComputer), errors.Is(err, session.ErrSubagent), errors.Is(err, session.ErrFolderGone):
-		fail(w, http.StatusConflict, err.Error())
-	case errors.Is(err, context.DeadlineExceeded):
-		fail(w, http.StatusGatewayTimeout, "the agent did not answer in time")
-	case errors.Is(err, errBypassMode):
-		refuse(w, http.StatusForbidden, "bypass_mode", err.Error())
-	case errors.Is(err, errLoginNeeded):
-		refuse(w, http.StatusForbidden, "login_needed", err.Error())
-	case access.IsDenied(err):
-		refuse(w, http.StatusForbidden, deniedCode(err), err.Error())
-	case errors.Is(err, session.ErrBadRequest), errors.Is(err, session.ErrColor):
-		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
-	default:
-		s.logf("server: %v", err)
-		fail(w, http.StatusInternalServerError, err.Error())
+	k := fault.Of(err)
+	if k == nil || k.Is(fault.Internal) {
+		s.logf("server: %s %s: %v", r.Method, r.URL.Path, err)
+		k = fault.Internal
 	}
+	refuse(w, k, err.Error())
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
-		fail(w, http.StatusBadRequest, "bad request body: "+err.Error())
+		refuse(w, fault.BadRequest, "bad request body: "+err.Error())
 		return false
 	}
 	return true
@@ -1368,12 +1415,13 @@ func reply(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func fail(w http.ResponseWriter, status int, msg string) { reply(w, status, api.Error{Message: msg}) }
-
-// refuse answers a refusal with its code (decision 8): 403 for what the caller may not do now,
-// 422 for what is not there or not right (decision 28).
-func refuse(w http.ResponseWriter, status int, code, msg string) {
-	reply(w, status, api.Error{Code: code, Message: msg})
+// refuse answers a refusal by its registered cause: its code and status (decision 8, decision 28),
+// msg the detail of this one. No code or status is written anywhere else.
+func refuse(w http.ResponseWriter, k *fault.Kind, msg string) {
+	if k.Is(fault.NodeUpdating) {
+		w.Header().Set("Retry-After", "1")
+	}
+	reply(w, k.Status, api.Error{Code: k.Code, Message: msg})
 }
 
 func (s *Server) matchLocalExec(tok string) bool {
@@ -1418,7 +1466,7 @@ func (s *Server) execRename(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) execConnect(w http.ResponseWriter, r *http.Request) {
 	if s.Remote == nil {
-		refuse(w, http.StatusUnprocessableEntity, "not_here", "no executors here")
+		refuse(w, fault.NotHere, "no executors here")
 		return
 	}
 	c := callerOf(r)
@@ -1430,7 +1478,7 @@ func (s *Server) execConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Login != "" || c.Host() || c.socket || c.session != "" {
-		refuse(w, http.StatusForbidden, "no_permission", "an executor connects to "+s.ownName()+" with a TOKEN")
+		refuse(w, fault.NoPermission, "an executor connects to "+s.ownName()+" with a TOKEN")
 		return
 	}
 	s.Remote.Serve(w, r, c.App, c.Name)

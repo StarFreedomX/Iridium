@@ -35,7 +35,7 @@ func (s *Server) wireNeeds() {
 	s.asks.restoreApprovals(s.relay.RestoreApproval)
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
 	s.asks.more = func() []api.Need {
-		return append(append(append(s.askNeeds(), s.bindNeeds()...), s.linkAccessNeeds()...), s.linkOfferNeeds()...)
+		return append(append(append(s.askNeeds(), s.bindNeeds()...), s.linkAccessNeeds()...), append(append(s.linkOfferNeeds(), s.computerNodeNeeds()...), s.connectNeeds()...)...)
 	}
 	s.asks.escalatedAt = s.escAt.Load
 	s.ss.Watch(func(n session.Notice) {
@@ -117,7 +117,7 @@ func needRefusal(c caller, n api.Need) error {
 		return &access.Denied{Need: access.NeedPerson, Rule: "open the request in Iridium"}
 	}
 	switch n.Kind {
-	case api.NeedComputerGrant:
+	case api.NeedComputerGrant, api.NeedComputerNode:
 		return errNotOwner.Doing("handling a computer access request")
 	case api.NeedSecretSet, api.NeedSecretUse:
 		return &access.Denied{Need: access.NeedRule, Rule: "the credential's Master or an Admin of its roster, or for a new one an administrator with Bash, in person"}
@@ -125,7 +125,7 @@ func needRefusal(c caller, n api.Need) error {
 		return &access.Denied{Need: access.NeedBash, Rule: "ask a qualified administrator to handle this request in person"}
 	case api.NeedLinkBind:
 		return &access.Denied{Need: access.NeedPerson, Rule: "use the login receiving this binding request"}
-	case api.NeedLinkAccess, api.NeedLinkOffer:
+	case api.NeedLinkAccess, api.NeedLinkOffer, api.NeedConnect:
 		return errApprove
 	}
 	return errApprove
@@ -138,8 +138,10 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 	switch n.Kind {
 	case api.NeedComputerGrant:
 		return s.seesGrant(c, n)
+	case api.NeedComputerNode:
+		return answersComputerNode(c, n.ID)
 	case api.NeedLinkConfirm:
-		return webPerson(c) && s.panel(c)
+		return c.person() && s.panel(c)
 	case api.NeedAppJoin:
 		return s.panel(c) || webPerson(c) && computerJoin(n)
 	case api.NeedInvite:
@@ -148,7 +150,7 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 		return s.panel(c)
 	case api.NeedLinkBind:
 		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here
-	case api.NeedLinkAccess, api.NeedLinkOffer:
+	case api.NeedLinkAccess, api.NeedLinkOffer, api.NeedConnect:
 		return s.panel(c)
 	case api.NeedSecretSet:
 		return s.mayAnswerSecretSet(c, n.Name) || s.mayStoreForTask(c, n)
@@ -232,6 +234,9 @@ func (s *Server) streamFilter(c caller) func(key string, v []byte) []byte {
 		}
 		if key == facesKey {
 			return s.facesFor(c, v) // the faces of the channels it sees (faces.go)
+		}
+		if key == packsKey {
+			return s.packsFor(c, v) // those it may know of (packs.go)
 		}
 		if f == nil {
 			return v

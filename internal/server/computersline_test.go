@@ -125,7 +125,7 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 	// Revoking Admin on the provider's Link drops host@<node> even when a folder group is shared:
 	// shared groups govern channel visibility only, not files-only machine access (#112, #198, #208).
 	lid, _ := provider.s.links.Of(client.s.self)
-	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	waitUntil("non-admin Link host omitted", func() bool {
 		_, cs, _ := relayFacts{client.s}.Computers("s1", me)
 		return !slices.ContainsFunc(cs, func(c assemble.Computer) bool { return c.Name == wantHost })
@@ -134,10 +134,11 @@ func TestComputersIncludesLinkHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{Guilds: []int64{gid}}, nil)
+	provider.s.publishLinkAccess(lid)
 	waitUntil("shared group pushed without re-listing host", func() bool {
 		v, ok := client.s.receivedAccess.Load(node)
-		return ok && slices.Contains(v.(api.LinkAccess).Groups, gid)
+		return ok && slices.ContainsFunc(v.(api.LinkAccess).Folders, func(f api.LinkGroup) bool { return f.ID == gid })
 	})
 	if _, cs, _ := (relayFacts{client.s}).Computers("s1", me); slices.ContainsFunc(cs, func(c assemble.Computer) bool { return c.Name == wantHost }) {
 		t.Fatalf("shared folder group must not list non-admin Link host: %+v", cs)

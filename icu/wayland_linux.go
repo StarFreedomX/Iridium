@@ -258,7 +258,7 @@ func (b *waylandBackend) CaptureWindow(ctx context.Context, w Window) (image.Ima
 func grimCapture(ctx context.Context, geom string) (image.Image, error) {
 	grim, err := exec.LookPath("grim")
 	if err != nil {
-		return nil, errors.New("wayland screenshot requires `grim` (wlroots/Sway/Hyprland) or an isolated display (`display up`)")
+		return nil, errors.New("wayland screenshot requires `grim` (wlroots/Sway/Hyprland)")
 	}
 	args := []string{"-t", "png"}
 	if geom != "" {
@@ -324,7 +324,7 @@ func (in *waylandInput) ensureTransientPointer() (*wlTransientPointer, error) {
 		in.vptr, in.vptrErr = openWLTransientPointer(in.backend.sockPath, in.screenW, in.screenH)
 	}
 	if in.vptr == nil {
-		return nil, fmt.Errorf("wayland pointer input requires ext-transient-seat-v1 (Sway/River/Labwc) or an isolated display (`display up`): %v", in.vptrErr)
+		return nil, fmt.Errorf("wayland pointer input requires ext-transient-seat-v1 (Sway/River/Labwc): %v", in.vptrErr)
 	}
 	return in.vptr, nil
 }
@@ -410,7 +410,7 @@ func (in *waylandInput) Scroll(pt FloatPoint, dx, dy int) error {
 }
 
 func (in *waylandInput) TypeText(_ string, _ bool) error {
-	return errors.New("wayland direct keyboard typing unavailable on this surface; click an AT-SPI2 editable field first or use `display up`")
+	return errors.New("wayland direct keyboard typing unavailable on this surface; click an AT-SPI2 editable field first")
 }
 
 func (in *waylandInput) PressKey(mods []Modifier, key KeyCode) error {
@@ -435,7 +435,7 @@ func (in *waylandInput) PressKey(mods []Modifier, key KeyCode) error {
 		in.lastMethod = "hyprland_shortcut"
 		return nil
 	}
-	return errors.New("wayland background key shortcuts require Hyprland (`sendshortcut`) or an isolated display (`display up`)")
+	return errors.New("wayland background key shortcuts require Hyprland (`sendshortcut`)")
 }
 
 func hyprKeyName(k KeyCode) string {

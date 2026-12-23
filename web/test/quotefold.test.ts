@@ -175,6 +175,64 @@ describe("a quote gone to", () => {
   });
 });
 
+describe("from far back, a newer message gone to", () => {
+  const n = (m: ChannelMessage) => Number(m.id);
+  const all = Array.from({ length: 2000 }, (_, i): ChannelMessage => ({ id: String(i + 1), content: `m${i + 1}`, user: { id: "o1", name: "kumo" }, created_at: i + 1 }));
+  const asked: { before?: number; after?: number; around?: number; limit?: number }[] = [];
+  const get = async (_: string, q: (typeof asked)[number]): Promise<ChannelPage> => {
+    asked.push(q);
+    const size = q.limit ?? 50;
+    const at = q.around ?? q.after;
+    const from = q.around !== undefined ? Math.max(1, q.around - 25) : q.after !== undefined ? q.after + 1 : 2001 - size;
+    const data = all.filter((m) => n(m) >= from && n(m) < from + size);
+    return { data, start: from, end: n(data.at(-1) ?? { id: "0", content: "" }), more: from > 1, ...(at !== undefined && from + size <= 2000 ? { later: true } : {}) };
+  };
+  const back = async () => {
+    const log = new ChannelLog("c", get);
+    await log.newer();
+    await around(log, 46, get);
+    expect([log.msgs[0]!.n, log.end, log.behind]).toEqual([21, 70, true]);
+    asked.length = 0;
+    return log;
+  };
+  const whole = (log: ChannelLog) => log.msgs.every((m, i) => i === 0 || m.n === log.msgs[i - 1]!.n + 1);
+
+  test("near: all between, in one stretch", async () => {
+    const log = await back();
+    expect(await around(log, 300, get)).toBe(true);
+    expect(asked).toEqual([{ after: 70, limit: 255 }]);
+    expect([log.msgs[0]!.n, log.end, log.behind, whole(log)]).toEqual([21, 325, true, true]);
+  });
+
+  test("far: its page alone, and back again", async () => {
+    const log = await back();
+    expect(await around(log, 1000, get)).toBe(true);
+    expect([log.msgs[0]!.n, log.end, log.behind]).toEqual([975, 1024, true]);
+    expect(await around(log, 46, get)).toBe(true);
+    expect([log.msgs[0]!.n, log.end, log.behind]).toEqual([21, 70, true]);
+  });
+
+  test("a page that reaches the newest: no longer behind", async () => {
+    const log = await back();
+    expect(await around(log, 1990, get)).toBe(true);
+    expect([log.end, log.behind]).toEqual([2000, false]);
+    // Held, or past the newest: nothing asked.
+    asked.length = 0;
+    expect(await around(log, 2001, get)).toBe(false);
+    expect(asked).toEqual([]);
+  });
+
+  test("gone back to the newest while it was asked for: that stays", async () => {
+    const log = await back();
+    await around(log, 1000, async (id, q) => {
+      const p = await get(id, q);
+      await log.latest();
+      return p;
+    });
+    expect([log.end, log.behind]).toEqual([2000, false]);
+  });
+});
+
 describe("messages picked and forwarded", () => {
   test("one merged forward, read back as it was: who, words, a forward inside", () => {
     const inner = { msgs: [{ id: "", who: "Bob", user: "b", text: "deep", forwards: [] }] };

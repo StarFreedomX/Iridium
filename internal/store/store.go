@@ -24,6 +24,7 @@ import (
 	"modernc.org/sqlite"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
 // Schema is the schema version this binary migrates a database to: how many migrations it has.
@@ -764,6 +765,38 @@ var schema = []string{
     DELETE FROM meta WHERE key GLOB 'seeded:agent:*';`,
 	// 107: index outbox(at) so periodic PruneOutbox deletes by age without scanning the whole table.
 	`CREATE INDEX IF NOT EXISTS outbox_at ON outbox(at);`,
+	// 108: interactive web pages mounted to channels or guilds (static file/dir or proxied service).
+	webPagesSchema,
+	// 109: remove TOTP authenticator and renewal lock columns; clear legacy via='renew' rows.
+	`ALTER TABLE logins DROP COLUMN totp;
+	ALTER TABLE logins DROP COLUMN totp_at;
+	ALTER TABLE logins DROP COLUMN totp_step;
+	ALTER TABLE web_sessions DROP COLUMN fails;
+	ALTER TABLE web_sessions DROP COLUMN renew_locked_until;
+	UPDATE web_sessions SET via = '' WHERE via = 'renew';`,
+	// 110: index usage(session, at) for fast startup per-session token/model queries.
+	`CREATE INDEX IF NOT EXISTS usage_session ON usage(session, at);`,
+	// 111: index the inputs not sent yet: each session reads its queue as the daemon starts, and
+	// inputs_session took it through every input the session was ever sent (Queued).
+	`CREATE INDEX inputs_pending ON inputs(session, created_at) WHERE state != 'sent';`,
+	// 112: whose GitHub account a bound pair acts by (kumo, 2026-12-22): a node of the two, "" not
+	// chosen (each node's own first).
+	`ALTER TABLE binds ADD COLUMN github_node TEXT NOT NULL DEFAULT '';`,
+	// 113: a computer's roster gives Computer Use apart from files and terminals (kumo,
+	// 2026-12-22); a row had both, and keeps both.
+	`ALTER TABLE access ADD COLUMN icu INTEGER NOT NULL DEFAULT 0;
+    UPDATE access SET icu = 1 WHERE bash = 1 AND machine <> 'host' AND machine NOT GLOB 'link:*' AND machine NOT GLOB 'secret:*';`,
+	// 114: who has spoken in each channel, read off the index alone (Voices).
+	`CREATE INDEX channel_voices ON channel_messages(channel, author) WHERE kind = 'user' AND author <> '';`,
+	// 115: a turn's use is counted as it goes (kumo, 2026-12-23): its rows are open till it ends;
+	// turns: how many turns a row counts for (0: a part of one counted by another row).
+	`ALTER TABLE usage ADD COLUMN open INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE usage ADD COLUMN turns INTEGER NOT NULL DEFAULT 1;
+	CREATE INDEX usage_open ON usage(session) WHERE open = 1;`,
+	// 116: appearance packs (docs/packs.md): who imported each, and the ones each person or agent
+	// has on (who: its ID; packs: their IDs, the topmost first, by spaces).
+	`CREATE TABLE packs (id TEXT PRIMARY KEY, by_who TEXT NOT NULL);
+	CREATE TABLE packs_worn (who TEXT PRIMARY KEY, packs TEXT NOT NULL);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
@@ -783,12 +816,19 @@ type Store struct {
 	key     []byte
 	// msgs: what each channel's newest messages are, as the list asks (msgcache.go).
 	msgs msgCache
+	// voices: who has spoken in each channel, read at once and added to as they speak (voices.go).
+	voices voiceCache
 	// unread: per-reader read positions and per-channel message summaries for UnreadOf (unread.go).
 	unread unreadCache
 	// faces: the faces as Faces read them at once, kept till one changes (faces.go).
 	faces faceCache
+	// logins: the logins of other apps as Logins read them at once, kept till one changes (logins.go).
+	logins loginCache
+	// shown: the markers as Visibility reads them at once, kept till one changes (shown.go).
+	shown shownCache
 	// Names can be assigned and released outside the channel service.
-	nameRevision atomic.Uint64
+	nameRevision  atomic.Uint64
+	usageRevision atomic.Uint64
 	// overlay is Overlay's query, parsed once: a session's state asks for it, many times a
 	// request, and its parse was a fifth of the daemon's work in the server's tests.
 	overlay *sql.Stmt
@@ -797,12 +837,14 @@ type Store struct {
 // Open opens (and makes, or migrates) the database at path. The file and its -wal and -shm are
 // the owner's alone (0600): they hold the apps' token hashes and the logins' passkeys.
 func Open(path string) (*Store, error) {
+	st, statErr := os.Stat(path)
+	newDB := errors.Is(statErr, os.ErrNotExist) || (statErr == nil && st.Size() == 0)
 	if err := private(path); err != nil {
 		return nil, err
 	}
 	// Per connection: an 8 MiB page cache and at most 16 MiB of WAL retained
 	// on reuse after checkpoint. Active readers can keep a larger WAL in use.
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)" +
+	dsn := "file:" + path + "?_pragma=auto_vacuum(INCREMENTAL)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)" +
 		"&_pragma=synchronous(NORMAL)&_pragma=cache_size(-8192)&_pragma=journal_size_limit(16777216)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -811,6 +853,12 @@ func Open(path string) (*Store, error) {
 	db.SetMaxOpenConns(maxConns)
 	db.SetMaxIdleConns(min(4, maxConns))
 	db.SetConnMaxIdleTime(5 * time.Minute)
+	if newDB {
+		var av int
+		if db.QueryRow(`PRAGMA auto_vacuum`).Scan(&av) == nil && av != 2 {
+			_, _ = db.Exec(`PRAGMA auto_vacuum = INCREMENTAL; VACUUM;`)
+		}
+	}
 	migrating, err := backup(db, path)
 	if err != nil {
 		db.Close()
@@ -854,6 +902,13 @@ func backup(db *sql.DB, path string) (bool, error) {
 		return err == nil, err
 	}
 	return true, copyTo(db, bak)
+}
+
+// PruneBackups removes older <path>.v*.bak snapshots, keeping at most keep newest regular backups.
+func (s *Store) PruneBackups(keep int) {
+	if s != nil {
+		pruneBackups(s.path, keep)
+	}
 }
 
 // pruneBackups removes older <path>.v*.bak snapshots after a successful migration,
@@ -984,6 +1039,21 @@ func (s *Store) Conns() Conns {
 func (s *Store) Version() (int, error) {
 	var v int
 	err := s.db.QueryRow(`PRAGMA user_version`).Scan(&v)
+	return v, err
+}
+
+// VersionAt is the schema version the database at path is at, opened to read alone; 0 none there.
+func VersionAt(path string) (int, error) {
+	if _, err := os.Stat(path); err != nil {
+		return 0, err
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&_pragma=busy_timeout(2000)")
+	if err != nil {
+		return 0, err
+	}
+	defer db.Close()
+	var v int
+	err = db.QueryRow(`PRAGMA user_version`).Scan(&v)
 	return v, err
 }
 
@@ -1134,7 +1204,7 @@ func (s *Store) SetName(session, name string) error {
 }
 
 // ErrUserNamed: the session has a name the user gave, which its agent's does not replace.
-var ErrUserNamed = errors.New("用户起的名，不改")
+var ErrUserNamed = fault.New(fault.Named, "用户起的名，不改")
 
 // SetAgentName gives a session the name its agent chose (ir rename): over its title, under a name
 // the user gave (ErrUserNamed).
@@ -1351,9 +1421,13 @@ func (s *Store) Sender(id string) (terminal, tag string, ok bool) {
 	return api.WithDevice(api.Sender(terminal, login), device), tag, true
 }
 
+// queuedQuery is Queued's. Its state != 'sent' is inputs_pending's own condition: SQLite takes a
+// partial index only where the query says the same.
+const queuedQuery = `SELECT id, session, terminal, login, tag, device, text, state, created_at, channel, seq FROM inputs WHERE session = ? AND state != 'sent' ORDER BY created_at, rowid`
+
 // Queued is the session's inputs not sent yet, oldest first.
 func (s *Store) Queued(session string) ([]Input, error) {
-	rows, err := s.db.Query(`SELECT id, session, terminal, login, tag, device, text, state, created_at, channel, seq FROM inputs WHERE session = ? AND state != 'sent' ORDER BY created_at, rowid`, session)
+	rows, err := s.db.Query(queuedQuery, session)
 	if err != nil {
 		return nil, err
 	}
@@ -1397,13 +1471,69 @@ type Usage struct {
 	Term   string
 }
 
+// AddTurnUsage counts more of session's running turn: onto its open row of the same hour, model
+// and payer, else in a new one. Its rows count as a turn once it ends (EndTurnUsage).
+func (s *Store) AddTurnUsage(u Usage) error {
+	if u.At == 0 {
+		u.At = now()
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	r, err := tx.Exec(`UPDATE usage SET at = ?, input = input + ?, output = output + ?, cache_read = cache_read + ?, cache_write = cache_write + ?, cost_usd = cost_usd + ?
+		WHERE id = (SELECT MAX(id) FROM usage WHERE session = ? AND open = 1 AND at / 3600000 = ? / 3600000 AND terminal = ? AND via = ? AND machine = ? AND channel = ? AND agent = ? AND model = ? AND (cost_usd IS NULL) = (? IS NULL))`,
+		u.At, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CostUSD,
+		u.Session, u.At, u.Terminal, u.Via, u.Machine, u.Channel, u.Agent, u.Model, u.CostUSD)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		if _, err := tx.Exec(`INSERT INTO usage (at, terminal, via, session, machine, channel, agent, model, input, output, cache_read, cache_write, cost_usd, open, turns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0)`,
+			u.At, u.Terminal, u.Via, u.Session, u.Machine, u.Channel, u.Agent, u.Model, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CostUSD); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.usageRevision.Add(1)
+	return nil
+}
+
+// EndTurnUsage: session's turn ended: the last of its open rows of each model counts as a turn.
+func (s *Store) EndTurnUsage(session string) error {
+	r, err := s.db.Exec(`UPDATE usage SET open = 0, turns = id IN (SELECT MAX(id) FROM usage WHERE session = ? AND open = 1 GROUP BY model) WHERE session = ? AND open = 1`, session, session)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err == nil && n > 0 {
+		s.usageRevision.Add(1)
+	}
+	return nil
+}
+
 func (s *Store) AddUsage(u Usage) error {
 	if u.At == 0 {
 		u.At = now()
 	}
 	_, err := s.db.Exec(`INSERT INTO usage (at, terminal, via, session, machine, channel, agent, model, input, output, cache_read, cache_write, cost_usd, source, term) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		u.At, u.Terminal, u.Via, u.Session, u.Machine, u.Channel, u.Agent, u.Model, u.Input, u.Output, u.CacheRead, u.CacheWrite, u.CostUSD, u.Source, u.Term)
+	if err == nil {
+		s.usageRevision.Add(1)
+	}
 	return err
+}
+
+// UsageRevision increments whenever usage rows are added or rewritten locally.
+func (s *Store) UsageRevision() uint64 {
+	if s == nil {
+		return 0
+	}
+	return s.usageRevision.Load()
 }
 
 // SessionInput is a session's input tokens over its usage rows: not cached, read from the cache,
@@ -1452,7 +1582,7 @@ type UsageDay struct {
 	Source     string // Usage.Source: "" through Iridium, SourceCLI
 	Agent      string
 	Model      string
-	Turns      int // rows: one per turn and model
+	Turns      int // turns ended, one per model of each
 	Input      int64
 	Output     int64
 	CacheRead  int64
@@ -1578,7 +1708,51 @@ func (s *Store) RecountUsage(session, from, to string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return r.RowsAffected()
+	n, err := r.RowsAffected()
+	if n > 0 {
+		s.usageRevision.Add(1)
+	}
+	return n, err
+}
+
+// NormalizeUsageTerminals rewrites multi-hop or malformed terminal IDs in usage using mapFn,
+// which returns (newTerminal, defaultVia, true) when a row's terminal needs canonicalization.
+func (s *Store) NormalizeUsageTerminals(mapFn func(terminal string) (to, via string, ok bool)) (int64, error) {
+	terminals, err := strs(s.db, `SELECT DISTINCT terminal FROM usage WHERE terminal != ''`)
+	if err != nil {
+		return 0, err
+	}
+	type patch struct{ from, to, via string }
+	var patches []patch
+	for _, t := range terminals {
+		if to, via, ok := mapFn(t); ok && to != "" && to != t {
+			patches = append(patches, patch{t, to, via})
+		}
+	}
+	if len(patches) == 0 {
+		return 0, nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	var total int64
+	for _, p := range patches {
+		r, err := tx.Exec(`UPDATE usage SET terminal = ?, via = CASE WHEN via = '' THEN ? ELSE via END WHERE terminal = ?`, p.to, p.via, p.from)
+		if err != nil {
+			return total, err
+		}
+		n, _ := r.RowsAffected()
+		total += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if total > 0 {
+		s.usageRevision.Add(1)
+	}
+	return total, nil
 }
 
 // Price prices a row the agent gave no cost (or a cost of 0): false when it cannot.
@@ -1617,7 +1791,13 @@ func (s *Store) UsageMove(from []string, to string, byOpener bool) (int64, error
 		return 0, err
 	}
 	n, _ := r.RowsAffected()
-	return moved + n, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if moved+n > 0 {
+		s.usageRevision.Add(1)
+	}
+	return moved + n, nil
 }
 
 // UsageByDay sums the usage since at (ms) by local day, terminal, agent and model, oldest day
@@ -1630,7 +1810,7 @@ func (s *Store) UsageByDay(at int64, terminals ...string) ([]UsageDay, error) {
 // each row without a cost of its own priced by price (nil: none), row by row, before they are
 // summed; of narrows and groups them (UsageOf).
 func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of UsageOf, terminals ...string) ([]UsageDay, error) {
-	q := `SELECT at, terminal, via, IFNULL(machine, ''), session, channel, agent, model, input, output, cache_read, cache_write, cost_usd, source FROM usage WHERE at >= ?`
+	q := `SELECT at, terminal, via, IFNULL(machine, ''), session, channel, agent, model, input, output, cache_read, cache_write, cost_usd, source, turns FROM usage WHERE at >= ?`
 	args := []any{at}
 	if len(terminals) > 0 {
 		in := `(?` + strings.Repeat(`, ?`, len(terminals)-1) + `)`
@@ -1655,6 +1835,7 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 		session, channel                         string
 		at, input, output, cacheRead, cacheWrite int64
 		cost                                     sql.NullFloat64
+		turns                                    int
 	}
 	// Filters and pricing may query this store. Release the connection before
 	// calling any of them, including when the pool has only one connection.
@@ -1662,7 +1843,7 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 	for rows.Next() {
 		var r usageRow
 		if err := rows.Scan(&r.at, &r.terminal, &r.via, &r.machine, &r.session, &r.channel, &r.agent, &r.model,
-			&r.input, &r.output, &r.cacheRead, &r.cacheWrite, &r.cost, &r.source); err != nil {
+			&r.input, &r.output, &r.cacheRead, &r.cacheWrite, &r.cost, &r.source, &r.turns); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1693,7 +1874,7 @@ func (s *Store) UsageBy(at int64, bucket func(time.Time) string, price Price, of
 			out = append(out, UsageDay{Day: k.day, Terminal: k.terminal, Via: k.via, Machine: k.machine, Source: k.source, Agent: k.agent, Model: k.model})
 		}
 		d := &out[i]
-		d.Turns++
+		d.Turns += r.turns
 		d.Input += r.input
 		d.Output += r.output
 		d.CacheRead += r.cacheRead

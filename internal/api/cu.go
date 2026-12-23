@@ -20,6 +20,18 @@ type CURun struct {
 	NoZones   bool   `json:"noZones,omitempty"`
 	NoOverlay bool   `json:"noOverlay,omitempty"`
 	Force     bool   `json:"force,omitempty"`
+	By        *CUBy  `json:"by,omitempty"` // set by the server, whatever the caller sent
+}
+
+// CUBy is who uses a host's Computer Use: named on its screen where macOS has not given Iridium a
+// right the call needs.
+type CUBy struct {
+	Name  string `json:"name,omitempty"`
+	Agent Agent  `json:"agent,omitempty"`
+	Color Color  `json:"color,omitempty"`
+	Face  string `json:"face,omitempty"` // where its face is had
+	Node  string `json:"node,omitempty"` // its Iridium's name
+	At    string `json:"at,omitempty"`   // the address Face is had at; "": this computer's own Iridium
 }
 
 // CUResult includes the last frame even if an action was intercepted.
@@ -147,12 +159,13 @@ type CUInput struct {
 	X         float64  `json:"x,omitempty"`      // normalized 0..1 across target display/window
 	Y         float64  `json:"y,omitempty"`      // normalized 0..1 across target display/window
 	Button    string   `json:"button,omitempty"` // "left" (default), "right", "middle"
-	Count     int      `json:"count,omitempty"`  // 1 (default) or 2
+	Count     int      `json:"count,omitempty"`  // which press of a series this is: 1 (default), or 2, the second of a double click
 	DX        int      `json:"dx,omitempty"`     // horizontal wheel ticks
 	DY        int      `json:"dy,omitempty"`     // vertical wheel ticks (negative = down, positive = up)
 	Key       string   `json:"key,omitempty"`    // key name or combo (e.g. "enter", "backspace", "mod+c")
 	Mods      []string `json:"mods,omitempty"`   // optional modifiers ("shift", "ctrl", "alt", "cmd", "mod")
 	Text      string   `json:"text,omitempty"`   // text payload for "type" or "paste"
+	By        *CUBy    `json:"by,omitempty"`     // as CURun.By
 }
 
 // CUInputResult reports the outcome of a direct CUInput action.

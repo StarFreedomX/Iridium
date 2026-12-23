@@ -12,17 +12,31 @@
 import { getCarried, onCarried, setCarried } from "../store";
 import { confShelf, takeLegacy, type Shelf } from "./store";
 
-/** Its key in the database's "conf" store. */
+//
+// The archived sessions, most of a long list and seldom changed, are kept apart (key
+// "first-archived") and written only as one of them changes: with the rest, 1600 of them were
+// written again every 2s for as long as any session worked.
+
+/** Their keys in the database's "conf" store. */
 const KEY = "first";
+const ARCHIVED_KEY = "first-archived";
 /** Where it was kept before 2026-12-18: moved into the database at the next start, and let go. */
 const LEGACY = "ir-first";
 const CHATS = "ir-first-chats";
-const FACES = ["faces", "avatars"];
+const FACES = ["faces", "avatars", "packs"];
 const ROWS = ["list", "guilds", "noderows"];
 
 let shelf = confShelf(KEY);
-/** The shelf used from now on (tests). */
-export const setShelf = (s: Shelf) => void (shelf = s);
+let archivedShelf = confShelf(ARCHIVED_KEY);
+/** The shelves used from now on (tests). */
+export const setShelf = (s: Shelf, archived: Shelf) => void ((shelf = s), (archivedShelf = archived));
+
+type Row = { archived?: boolean };
+const isArchived = (r: unknown) => !!(r as Row | null)?.archived;
+/** The archived rows as last kept: a row that did not change is the object it was (store.ts
+ *  sharedRows), so the same objects are the same rows. */
+let lastArchived: unknown[] = [];
+const sameRows = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 const chatsKept = () => {
   try {
@@ -49,9 +63,9 @@ export const RESTORE_WAIT = 150;
 /** Puts back what was kept, before the page is first drawn; a state already there is left. */
 export async function restore() {
   const legacy = takeLegacy(LEGACY);
-  let raw: string | undefined;
+  let raw: string | undefined, rawArchived: string | undefined;
   try {
-    raw = await shelf.get();
+    [raw, rawArchived] = await Promise.all([shelf.get(), archivedShelf.get()]);
   } catch {
     // Not readable (a private window, a broken database): drawn from the stream as before.
   }
@@ -64,6 +78,10 @@ export async function restore() {
     const kept = JSON.parse(raw) as Record<string, unknown> | null;
     if (!kept) return;
     lastSaved ??= raw;
+    if (rawArchived !== undefined && Array.isArray(kept.list)) {
+      lastArchived = JSON.parse(rawArchived) as unknown[];
+      kept.list = [...kept.list.filter((x) => !isArchived(x)), ...lastArchived];
+    }
     for (const k of chatsKept() ? [...FACES, ...ROWS] : FACES) if (kept[k] !== undefined && getCarried(k) === undefined) setCarried(k, kept[k]);
     if (getCarried("list") === kept.list) restored = kept.list;
     if (getCarried("noderows") === kept.noderows) restoredNodeRows = kept.noderows;
@@ -72,9 +90,11 @@ export async function restore() {
   }
 }
 
-/** How long to wait before persisting sidebar state (docs/plan.md "本机缓存": 2s after changes,
- *  and as the page hides or unloads). */
-export const SAVE_DELAY = 2_000;
+/** How long to wait before persisting sidebar state (docs/plan.md "本机缓存": a minute after
+ *  changes, and as the page hides or unloads). It is the whole of what the sidebar draws, written
+ *  again as any session's last words change, 0.7 MB each time: every 10s it was 6 GB a day to the
+ *  disk while agents worked, for a copy only a page killed outright reads that late. */
+export const SAVE_DELAY = 60_000;
 /** Sidebar rows truncate last.text to a single line: the stored preview is capped, so hundreds of
  *  sessions with long prompts are not kept whole. */
 const MAX_LAST_TEXT = 200;
@@ -93,6 +113,16 @@ function slimList(list: unknown): unknown {
     }
   }
   return changed ? next : list;
+}
+
+const liveOf = (list: unknown) => (Array.isArray(list) ? list.filter((x) => !isArchived(x)) : list);
+
+function saveArchived(list: unknown) {
+  if (!Array.isArray(list)) return;
+  const rows = list.filter(isArchived);
+  if (sameRows(rows, lastArchived)) return;
+  lastArchived = rows;
+  void archivedShelf.put(JSON.stringify(slimList(rows))).catch(() => lastArchived === rows && (lastArchived = []));
 }
 
 function slimNodeRows(nr: unknown): unknown {
@@ -122,8 +152,9 @@ function save() {
   const out: Record<string, unknown> = {};
   for (const k of chatsKept() ? [...FACES, ...ROWS] : FACES) {
     const v = getCarried(k);
-    if (v !== undefined) out[k] = k === "list" ? slimList(v) : k === "noderows" ? slimNodeRows(v) : v;
+    if (v !== undefined) out[k] = k === "list" ? slimList(liveOf(v)) : k === "noderows" ? slimNodeRows(v) : v;
   }
+  if ("list" in out) saveArchived(getCarried("list"));
   let raw: string;
   try {
     raw = JSON.stringify(out);
@@ -136,7 +167,7 @@ function save() {
   void shelf.put(raw).catch(() => lastSaved === raw && (lastSaved = undefined));
 }
 
-/** Keeps them as they change: written 2s after (not at each of a turn's many), and as the
+/** Keeps them as they change: written SAVE_DELAY after (not at each of a turn's many), and as the
  *  page hides or unloads. */
 export function watch() {
   const keys = new Set([...FACES, ...ROWS]);
@@ -162,5 +193,7 @@ export function forgetFirst() {
   lastSaved = undefined;
   if (due !== undefined) clearTimeout(due), (due = undefined);
   takeLegacy(LEGACY);
+  lastArchived = [];
   void shelf.drop().catch(() => {});
+  void archivedShelf.drop().catch(() => {});
 }

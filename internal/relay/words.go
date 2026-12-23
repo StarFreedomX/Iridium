@@ -47,6 +47,12 @@ type Facts interface {
 	Computers(session string, person gate.Identity) (who string, cs []assemble.Computer, ok bool)
 }
 
+// ProcFacts is an optional extension of Facts implemented by the server to inject live
+// managed-process metadata when a message hands a process to an agent via [name](ir:proc/<id>).
+type ProcFacts interface {
+	ProcRef(session, id string, person *gate.Identity) (assemble.ProcRef, bool)
+}
+
 // SessionFacts are what a session's agent knows of itself: its system prompt's (Self), its model
 // and mode.
 type SessionFacts struct {
@@ -196,36 +202,38 @@ func (t *table) checkAts(text string, strict bool) error {
 				continue
 			}
 			if len(found) > 1 {
-				return fmt.Errorf("%w: ambiguous mention, choose one of %s", ErrNoMention, mentionChoices(found))
-			}
-			if e.Has("platform") {
-				if candidates := deliver.Matches(t.rows, e.Attr("name"), "", false); len(candidates) > 0 {
-					return fmt.Errorf("%w: %s has no match, choose one of %s", ErrNoMention, satori.String([]satori.Element{e}), mentionChoices(candidates))
-				}
+				return fmt.Errorf("%w: ambiguous mention, choose one of %s", ErrNoMention, t.choices(e.Attr("name")))
 			}
 		} else {
 			continue
 		}
-		return fmt.Errorf("%w: %s names no member of the channel, members: %s", ErrNoMention, satori.String([]satori.Element{e}), strings.Join(t.names(), ", "))
+		return fmt.Errorf("%w: %s names no member of the channel, members: %s", ErrNoMention, satori.String([]satori.Element{e}), t.choices(e.Attr("name")))
 	}
 	return nil
 }
 
-func mentionChoices(matches []deliver.Mention) string {
-	var choices []string
-	for _, m := range matches {
-		choices = append(choices, fmt.Sprintf("%s (%s)", assemble.At(m.Name, m.Platform, true), m.ID))
-	}
-	return strings.Join(choices, ", ")
-}
-
-// names are the table's names, for a refusal that lists them.
+// names are the table's names.
 func (t *table) names() []string {
 	var out []string
 	for _, m := range t.rows {
 		out = append(out, m.Name)
 	}
 	return out
+}
+
+// choices are, for a refusal, the members who go by one of names, each as it is addressed and its
+// ID; where none does, the names of all.
+func (t *table) choices(names ...string) string {
+	var out []string
+	for _, m := range t.rows {
+		if m.Name != "" && slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, m.Name) }) {
+			out = append(out, fmt.Sprintf("%s (%s)", assemble.At(m.Name, m.Platform, true), m.ID))
+		}
+	}
+	if len(out) == 0 {
+		out = t.names()
+	}
+	return strings.Join(out, ", ")
 }
 
 func (r *Relay) tableOfCh(ch string) *table {
@@ -451,7 +459,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 				*o.Files = append(*o.Files, m.D.Files...)
 			}
 		}
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Body: agentWords(body, person, t)})
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Choice: m.D.Choice, ChoiceBy: r.choiceAuthor(ch, m.D.Choice, by), Body: agentWords(body, person, t)})
 		if m.At < me.Joined {
 			continue
 		}
@@ -576,6 +584,22 @@ func (r *Relay) folder(c *assemble.Channel, ch string, cl *ledger.Channel, had b
 	}
 }
 
+// choiceAuthor returns the display name of the author of message seq in ch, for <choice of by/>.
+func (r *Relay) choiceAuthor(ch string, seq int64, by map[string]channel.Member) string {
+	if seq <= 0 {
+		return ""
+	}
+	cm, ok := r.log.Get(ch, seq)
+	if !ok {
+		return ""
+	}
+	who := WhoOf(cm, by)
+	if _, name, ok := r.host.Same(cm.Author); ok && name != "" {
+		who = name
+	}
+	return who
+}
+
 // hashMembers names a members table as given.
 func hashMembers(rows []assemble.Member) string {
 	var b strings.Builder
@@ -639,7 +663,6 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 		l.BasePersona = l.Persona
 	}
 	sysHash := assemble.SystemHash(f.Self)
-	updHash := assemble.UpdateHash(f.Self)
 	personaHash := f.Self.RoleHash()
 	personaChanged := false
 	if had && !fresh {
@@ -675,26 +698,27 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	if compacted > 0 && !fresh && !personaChanged && l.BasePersona != personaHash {
 		w.Changed = append(w.Changed, assemble.ChangedPersona(f.Self))
 	}
-	// Unified <update> digest: injected after compaction, or once when the process's base system
-	// prompt differs from the current release and this digest is not yet live in its context.
-	chName, chID := "", ""
+	chName := ""
 	if work.Channel != "" {
 		chName = r.channelName(work.Channel)
-		chID = r.idAt(work.Channel, work.Node)
 	}
 	ir := f.Self.IR && r.host.HasIR(to)
-	switch {
-	case compacted > 0:
-		w.Update = assemble.UpdateBlock(assemble.Update{Reason: "compacted", Agent: f.Self.Agent, IR: ir, Channel: chName, ChannelID: chID})
-		l.ToldUpdate = updHash
-	case !fresh && l.BaseSystem != sysHash && l.ToldUpdate != updHash:
-		w.Update = assemble.UpdateBlock(assemble.Update{Reason: "updated", Agent: f.Self.Agent, IR: ir, Channel: chName, ChannelID: chID})
-		l.ToldUpdate = updHash
-	}
 	if fresh {
-		l.BaseSystem = sysHash
-		l.BasePersona = personaHash
-		l.ToldUpdate = updHash
+		l.BaseSystem, l.BasePersona, l.ToldUpdate = sysHash, personaHash, ""
+	}
+	// Its system prompt outlives a compaction, whichever agent it is (docs/inputs.md "账"): told
+	// where its words go alone. One that holds older instructions is given them whole as they are
+	// now: once, and again when a compaction took them.
+	u := assemble.Update{Reason: "updated", IR: ir, Channel: chName}
+	if compacted > 0 {
+		u.Reason = "compacted"
+	}
+	if cmp.Or(l.ToldUpdate, l.BaseSystem) != sysHash {
+		u.Prompt = assemble.Instructions(f.Self)
+		l.ToldUpdate = sysHash
+	}
+	if u.Prompt != "" || compacted > 0 && ir {
+		w.Update = assemble.UpdateBlock(u)
 	}
 	l = snapshot(f, l)
 	if call {
@@ -874,9 +898,7 @@ func (r *Relay) started(n session.Notice) {
 	if n.Kept {
 		return // its first system prompt holds: told what changed since, at its next call
 	}
-	l.BaseSystem = assemble.SystemHash(f.Self)
-	l.BasePersona = f.Self.RoleHash()
-	l.ToldUpdate = assemble.UpdateHash(f.Self)
+	l.BaseSystem, l.BasePersona, l.ToldUpdate = assemble.SystemHash(f.Self), f.Self.RoleHash(), ""
 	if err := r.ledger.PutSessionLedger(n.Session, snapshot(f, l)); err != nil {
 		r.logf("relay: keeping the ledger of %s: %v", n.Session, err)
 	}

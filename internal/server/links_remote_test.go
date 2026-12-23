@@ -187,12 +187,19 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	far, nick := ms.Members[i].Session, ms.Members[i].Shown
 
 	// Before any turn on far, unrecorded input falls back via selfBegun to farSelf (rm.App);
-	// SaidOrigin falls back via selfBegun, then gate.HostIdentity.
+	// SaidOrigin falls back via selfBegun, then the host where nothing is recorded: work goes on
+	// (kumo #80); no one only where the opener's app is gone.
 	if o, ok := b.s.beginOrigin(session.Notice{Session: far, Kind: session.NoticeTurnStart, Input: "unrecorded-input"}); !ok || o.App != rm.App {
 		t.Fatalf("beginOrigin(unrecorded before turn) = %+v %v, want app %q", o, ok, rm.App)
 	}
 	if o, ok := (relayHost{b.s}).SaidOrigin("no-such-session"); !ok || !o.Host() {
-		t.Fatalf("SaidOrigin(unknown) = %+v %v, want HostIdentity", o, ok)
+		t.Fatalf("SaidOrigin(unrecorded) = %+v %v, want the host", o, ok)
+	}
+	if err := b.s.st.SetOpener("orphan", "gone-app"); err != nil {
+		t.Fatal(err)
+	}
+	if o, ok := (relayHost{b.s}).SaidOrigin("orphan"); !ok || o.Login != unknownOrigin {
+		t.Fatalf("SaidOrigin(opener gone) = %+v %v, want no one", o, ok)
 	}
 	if o, ok := (relayHost{b.s}).SaidOrigin(localSID); !ok || o.Login != b.s.meID() {
 		t.Fatalf("SaidOrigin(localSID) = %+v %v, want %q", o, ok, b.s.meID())
@@ -204,7 +211,7 @@ func TestUnansweredFarDeliveryPreservesOriginAndMessage(t *testing.T) {
 	if !ok {
 		t.Fatal("no Link at A for B")
 	}
-	a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 
 	// Hold A's relay lock on far so A records the input origin upon receiving SendAs and pauses
 	// before replying over the wire; then cancel B's request context after A receives it.

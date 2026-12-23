@@ -125,8 +125,8 @@ func parseWin(args []string) (a winArgs, err error) {
 	return a, nil
 }
 
-// withStdinLine is ir's arguments with the command line (ir sh, ir cmd, ir ps) or the text typed
-// (ir sh <terminal>) read from stdin, after a --, when the arguments give none and stdin is a pipe
+// withStdinLine is ir's arguments with the command line (ir sh, ir cmd, ir ps), the text typed
+// (ir sh <terminal>) or the words said (ir say) read from stdin, after a --, when the arguments give none and stdin is a pipe
 // or a file (a heredoc: ir sh X <<'EOF'): nothing in it is the local shell's to read, quotes and
 // all (kumo, 2026-12-16). A terminal or /dev/null as stdin (a person typing, an agent's tool) is
 // not read; nor is an empty one.
@@ -141,6 +141,11 @@ func withStdinLine(args []string, stdin *os.File) []string {
 		}
 		a, err := parseSh(args[1:])
 		if err != nil || a.typing || a.mode != "" {
+			return args
+		}
+	case "say":
+		a, err := parseSay(args[1:])
+		if err != nil || a.saying {
 			return args
 		}
 	case "cmd", "ps":

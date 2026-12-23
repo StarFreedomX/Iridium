@@ -1,6 +1,7 @@
 // Local and read-only cross-node automation rosters (kumo #200, #202, #216).
+import { type QueryClient } from "@tanstack/react-query";
 import { Bot, Clock, FileCode2 } from "lucide-react";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
 import { useQuery } from "./api/query";
 import type { ActorInfo, ActorList, MachineGrant } from "./api/types.gen";
 import { useMe } from "./data";
@@ -12,7 +13,7 @@ import { Block, PartLabel } from "./rows";
 
 export const actorsQ = (node?: string) => ({
   queryKey: ["actors", node ?? ""] as const,
-  queryFn: (): Promise<ActorList | null> => api.actors(node).catch(() => null),
+  queryFn: ({ client }: { client: QueryClient }): Promise<ActorList | null> => apiOf(client).actors(node).catch(() => null),
   staleTime: 10_000,
   retry: false,
   meta: { inside: true },

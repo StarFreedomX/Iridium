@@ -7,7 +7,7 @@
 // browser a layer a key, nothing at its own;
 // folds and the rows' kept heights are measured again at any change (longwords.tsx, lazyrows.tsx).
 import { useSyncExternalStore } from "react";
-import { keep, kept } from "../ui";
+import { keep, kept, usePhone } from "../ui";
 
 export type Layer = "body" | "chat";
 /** Each layer's steps: its own (base), the least, the most; the scale is step / unit. */
@@ -75,8 +75,9 @@ export const useSteps = () => useSyncExternalStore(subscribe, () => steps);
 export const useChatSizes = () => useSyncExternalStore(subscribe, () => sizes);
 /** The words' line, px: 23 at their own size (styles.css --body-line, rounded alike). */
 export const chatBodyLine = (s: Sizes) => Math.round(23 * s.body);
-/** A sender's face, px: 28 at the conversation's own size. */
-export const useChatFace = () => Math.round(28 * useChatSizes().chat);
+/** A sender's face, px: 28 at the conversation's own size; 24 on a phone, where it is on the name's
+ *  line (styles.css .msg-row). */
+export const useChatFace = () => Math.round((usePhone() ? 24 : 28) * useChatSizes().chat);
 /** An agent's logo in a face that size: 16 in 28. */
 export const chatLogoSize = (face: number) => Math.round(face * 0.57);
 /** n px at a layer's scale, rounded: what JS sizes (a face, a logo) in step with the classes

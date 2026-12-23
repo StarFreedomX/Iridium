@@ -2,17 +2,23 @@ package cli
 
 import (
 	"bufio"
+	"cmp"
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ghenv"
@@ -21,8 +27,9 @@ import (
 
 // ir github (docs/api.md "GitHub"): what an agent's git and gh run through, put in its environment
 // by Iridium (ghenv): git's credential helper (credential), the gh in front of the real one (gh),
-// each asking for the token of the person the agent's turn is for. None bound: git's own helpers
-// and gh's own login, as without Iridium. IR_GITHUB_USER=<member> asks for another's.
+// each asking for the token of the person the agent's turn is for. This machine's gh signed in to
+// that same account: its own login instead (machineToken). None bound: git's own helpers and gh's
+// own login, as without Iridium. IR_GITHUB_USER=<member> asks for another's.
 func githubCmd(e adminEnv, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		var l api.GitHubList
@@ -110,7 +117,7 @@ func githubCredential(e adminEnv, args []string, stdout, stderr io.Writer) int {
 			return failed(stderr, "github", err)
 		}
 		if ok {
-			fmt.Fprintf(stdout, "username=%s\npassword=%s\n", ghenv.Username, t.Token)
+			fmt.Fprintf(stdout, "username=%s\npassword=%s\n", ghenv.Username, cmp.Or(machineToken(realGh(), t.Login), t.Token))
 			return 0
 		}
 		return passCredential("fill", in, stdout)
@@ -152,7 +159,7 @@ func githubGh(e adminEnv, args []string, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ir github: %v\n", err)
 		return 1
 	}
-	if ok {
+	if ok && machineToken(real, t.Login) == "" {
 		env = append(env, "GH_TOKEN="+t.Token)
 	}
 	cmd := exec.Command(real, args...)
@@ -181,6 +188,53 @@ func githubGh(e adminEnv, args []string, stderr io.Writer) int {
 	return 0
 }
 
+// githubAPI is where the machine's own token is looked at (a test's server in tests).
+var githubAPI = "https://api.github.com"
+
+// machineToken is the token this machine's gh (real) is signed in with, where that is login's
+// own account and may do all a binding may (ghenv.Scopes); else "". An organization lets GitHub's
+// own gh in where it keeps other OAuth apps, Iridium's too, out: the same account bound to
+// Iridium gets a 403 there (kumo, 2026-12-23). Asked here, where gh runs, not of the server: a
+// terminal at a Link's host gets its token from the Iridium its turn runs at, another machine.
+func machineToken(real, login string) string {
+	if real == "" {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, real, "auth", "token", "--hostname", "github.com").Output()
+	tok := strings.TrimSpace(string(out))
+	if err != nil || tok == "" {
+		return ""
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", githubAPI+"/user", nil)
+	if err != nil {
+		return ""
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	var who struct {
+		Login string `json:"login"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&who) != nil || !strings.EqualFold(who.Login, login) {
+		return ""
+	}
+	has := strings.FieldsFunc(resp.Header.Get("X-OAuth-Scopes"), func(r rune) bool { return r == ',' || r == ' ' })
+	if slices.Contains(has, "admin:org") || slices.Contains(has, "write:org") {
+		has = append(has, "read:org") // each holds it, and GitHub names the widest alone
+	}
+	for _, s := range strings.Fields(ghenv.Scopes) {
+		if !slices.Contains(has, s) {
+			return ""
+		}
+	}
+	return tok
+}
+
 // realGh is the gh on PATH that is not Iridium's (ghenv.ShimVar's directory).
 func realGh() string {
 	shim := os.Getenv(ghenv.ShimVar)
@@ -193,7 +247,7 @@ func realGh() string {
 			continue
 		}
 		p := filepath.Join(dir, name)
-		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && (runtime.GOOS == "windows" || st.Mode()&0o111 != 0) {
 			return p
 		}
 	}

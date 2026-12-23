@@ -52,6 +52,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -512,10 +513,10 @@ func (u *Updater) sums(ctx context.Context, a Asset) (map[string]string, error) 
 }
 
 // ErrUpToDate: nothing newer to install.
-var ErrUpToDate = errors.New("already the latest version")
+var ErrUpToDate = fault.New(fault.UpToDate, "already the latest version")
 
 // ErrBusy: another Apply or Prepare is going on (a download in the background).
-var ErrBusy = errors.New("an update is already being installed")
+var ErrBusy = fault.New(fault.Busy, "an update is already being installed")
 
 // begin serializes replacements through the gap between scheduling a
 // restart and the process actually exiting.
@@ -615,6 +616,26 @@ func (u *Updater) install(ctx context.Context, m Manifest, before func(exe strin
 	if err != nil {
 		return u.State(), err
 	}
+	if managedAllUsers(exe) {
+		if err := keepPrev(exe); err != nil {
+			return fail(fmt.Errorf("keeping the binary before: %w", err))
+		}
+		u.set(func(s *api.UpdateState) { s.Phase, s.Error = "restarting", "" })
+		if err := replaceElevated(ctx, exe, bin, m.Version); err != nil {
+			return fail(err)
+		}
+		u.mu.Lock()
+		u.staged, u.stagedV = "", ""
+		u.mu.Unlock()
+		u.o.Logf("update: %s installed over %s at %s (elevated)", m.Version, u.o.Current, exe)
+		st := u.set(func(s *api.UpdateState) { s.Phase, s.Available = "restarting", false })
+		if u.o.Restart != nil {
+			if err := u.o.Restart(); err != nil {
+				return fail(fmt.Errorf("installed %s, but the restart failed: %w", m.Version, err))
+			}
+		}
+		return st, nil
+	}
 	if err := keepPrev(exe); err != nil {
 		return fail(fmt.Errorf("keeping the binary before: %w", err))
 	}
@@ -635,6 +656,9 @@ func (u *Updater) install(ctx context.Context, m Manifest, before func(exe strin
 	}
 	if appErr != nil {
 		u.o.Logf("update: the app's files: %v", appErr)
+	}
+	if err := writeInstalledVersion(exe, m.Version); err != nil {
+		u.o.Logf("update: refreshing the installed version: %v", err)
 	}
 	u.mu.Lock()
 	u.staged, u.stagedV = "", ""
@@ -733,11 +757,7 @@ func (u *Updater) exe() (string, error) {
 	if u.o.Exe != "" {
 		return u.o.Exe, nil
 	}
-	exe, err := os.Executable()
-	if err == nil {
-		exe, err = filepath.EvalSymlinks(exe)
-	}
-	return exe, err
+	return OwnExe()
 }
 
 // stage gives the path of m's binary next to the executable, checked and run once: downloaded

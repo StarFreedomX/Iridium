@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -185,6 +186,7 @@ func (g gateStore) Load() (gate.State, error) {
 func (g gateStore) Apply(c gate.Change) error {
 	self := g.s.Node()
 	defer g.s.accessChanged()
+	defer g.s.loginsChanged()
 	return g.s.Tx(func(tx *sql.Tx) error {
 		for _, id := range c.DeleteEndpoints {
 			for _, q := range []string{
@@ -258,15 +260,14 @@ func (g gateStore) Apply(c gate.Change) error {
 func (w webStore) Load() (webapp.State, error) {
 	st := webapp.State{Creds: []webapp.Cred{}, Invites: []webapp.Invite{}, Sessions: []webapp.Session{}}
 	db := w.s.db
-	rows, err := db.Query(`SELECT id, user_handle, passkeys, totp, totp_at, totp_step FROM logins WHERE app = ? ORDER BY created_at, id`, w.s.Node())
+	rows, err := db.Query(`SELECT id, user_handle, passkeys FROM logins WHERE app = ? ORDER BY created_at, id`, w.s.Node())
 	if err != nil {
 		return st, err
 	}
 	for rows.Next() {
 		var c webapp.Cred
 		var passkeys string
-		var totpAt int64
-		if err := rows.Scan(&c.Login, &c.UserHandle, &passkeys, &c.TOTP, &totpAt, &c.TOTPStep); err != nil {
+		if err := rows.Scan(&c.Login, &c.UserHandle, &passkeys); err != nil {
 			rows.Close()
 			return st, err
 		}
@@ -277,7 +278,6 @@ func (w webStore) Load() (webapp.State, error) {
 		if len(c.Passkeys) == 0 {
 			c.Passkeys = nil
 		}
-		c.TOTPAt = fromNanos(totpAt)
 		st.Creds = append(st.Creds, c)
 	}
 	rows.Close()
@@ -306,7 +306,7 @@ func (w webStore) Load() (webapp.State, error) {
 	if err := rows.Err(); err != nil {
 		return st, err
 	}
-	rows, err = db.Query(`SELECT id, hash, cookie_until, pub_key, login, via, platform, place, fails, renew_locked_until, passkey, device,
+	rows, err = db.Query(`SELECT id, hash, cookie_until, pub_key, login, via, platform, place, passkey, device,
 		created_at, last_seen_at, expires_at, app FROM web_sessions ORDER BY created_at, id`)
 	if err != nil {
 		return st, err
@@ -314,13 +314,13 @@ func (w webStore) Load() (webapp.State, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var l webapp.Session
-		var created, seen, expires, cookie, locked int64
-		if err := rows.Scan(&l.ID, &l.Hash, &cookie, &l.PubKey, &l.Login, &l.Via, &l.Platform, &l.Place, &l.Fails, &locked, &l.Passkey, &l.Device,
+		var created, seen, expires, cookie int64
+		if err := rows.Scan(&l.ID, &l.Hash, &cookie, &l.PubKey, &l.Login, &l.Via, &l.Platform, &l.Place, &l.Passkey, &l.Device,
 			&created, &seen, &expires, &l.App); err != nil {
 			return st, err
 		}
 		l.CreatedAt, l.LastSeenAt, l.ExpiresAt = fromNanos(created), fromNanos(seen), fromNanos(expires)
-		l.CookieUntil, l.RenewLockedUntil = fromNanos(cookie), fromNanos(locked)
+		l.CookieUntil = fromNanos(cookie)
 		st.Sessions = append(st.Sessions, l)
 	}
 	return st, rows.Err()
@@ -348,8 +348,8 @@ func (w webStore) Apply(c webapp.Change) error {
 					return err
 				}
 			}
-			res, err := tx.Exec(`UPDATE logins SET user_handle = ?, passkeys = ?, totp = ?, totp_at = ?, totp_step = ? WHERE app = ? AND id = ?`,
-				x.UserHandle, string(passkeys), x.TOTP, nanos(x.TOTPAt), x.TOTPStep, w.s.Node(), x.Login)
+			res, err := tx.Exec(`UPDATE logins SET user_handle = ?, passkeys = ? WHERE app = ? AND id = ?`,
+				x.UserHandle, string(passkeys), w.s.Node(), x.Login)
 			if err != nil {
 				return err
 			}
@@ -371,9 +371,9 @@ func (w webStore) Apply(c webapp.Change) error {
 			if _, err := tx.Exec(`DELETE FROM web_sessions WHERE id = ?`, l.ID); err != nil {
 				return err
 			}
-			_, err := tx.Exec(`INSERT INTO web_sessions (id, hash, cookie_until, pub_key, login, via, platform, place, fails, renew_locked_until,
-					passkey, device, created_at, last_seen_at, expires_at, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				l.ID, l.Hash, nanos(l.CookieUntil), l.PubKey, l.Login, l.Via, l.Platform, l.Place, l.Fails, nanos(l.RenewLockedUntil),
+			_, err := tx.Exec(`INSERT INTO web_sessions (id, hash, cookie_until, pub_key, login, via, platform, place,
+					passkey, device, created_at, last_seen_at, expires_at, app) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				l.ID, l.Hash, nanos(l.CookieUntil), l.PubKey, l.Login, l.Via, l.Platform, l.Place,
 				l.Passkey, l.Device, nanos(l.CreatedAt), nanos(l.LastSeenAt), nanos(l.ExpiresAt), l.App)
 			if err != nil {
 				return err
@@ -416,7 +416,7 @@ func (s *Store) Device(id string) (string, error) {
 }
 
 // ErrNoOne: no app, login of the node or host by that ID.
-var ErrNoOne = errors.New("no such app or login")
+var ErrNoOne = fault.New(fault.NoSuchLogin, "no such app or login")
 
 // SetDevice stores the device id (an app, a login of the node, or the host) is on.
 func (s *Store) SetDevice(id, device string) error {
@@ -440,14 +440,4 @@ func (s *Store) SetDevice(id, device string) error {
 		}
 		return nil
 	})
-}
-
-// Seal seals plain under the credentials' key (secrets.key), aad binding it to its place
-// (webapp.Sealer): a login's authenticator secret.
-func (w webStore) Seal(aad string, plain []byte) ([]byte, error) { return w.s.seal(aad, string(plain)) }
-
-// Open opens what Seal sealed with the same aad.
-func (w webStore) Open(aad string, sealed []byte) ([]byte, error) {
-	v, err := w.s.open(aad, sealed)
-	return []byte(v), err
 }

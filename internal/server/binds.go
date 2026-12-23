@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -37,12 +38,11 @@ const bindsKey = "binds"
 // bindPath is where one node tells another of a pair (api.PeerBind).
 const bindPath = "/v1/internal/link/binds"
 
-var errBindOffline = errors.New("the other Iridium is not connected")
-
 func (s *Server) bindRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/binds", s.bindAsk)
 	mux.HandleFunc("DELETE /v1/internal/binds", s.bindDrop)
 	mux.HandleFunc("PUT /v1/internal/binds/looks", s.bindLooks)
+	mux.HandleFunc("GET /v1/internal/binds/github", s.bindGitHubs)
 	mux.HandleFunc("POST /v1/internal/link/binds", s.peerBind) // bindPath
 	s.linkAskRoutes(mux)
 }
@@ -181,11 +181,11 @@ func (s *Server) boundHost(who string, a store.Access) store.Access {
 
 // linkAsHost is what link l's roster gives who, as the host has it (access.ToHost).
 func (s *Server) linkAsHost(l serverlink.Link, who string) api.MachineGrant {
-	return access.ToHost(api.MachineGrant(s.linkRow(l, who, true)), l.All, l.Groups)
+	return access.ToHost(api.MachineGrant(s.linkRow(l, who, true)), l.Declined)
 }
 
 // boundLink is link l's grant to the login there of a bound pair, raised to the host's to the
-// login here (the Master's as Admin[Bash]).
+// login here (the Master's as Member).
 func (s *Server) boundLink(l serverlink.Link, who string, a store.Access) store.Access {
 	b, ok := s.boundOf(who)
 	if !ok || b.There != who || b.Peer != l.App {
@@ -236,7 +236,7 @@ func (s *Server) bindView(b store.Bind) api.Bind {
 	tp, _ := s.ownProfile(b.There)
 	name, avatar := s.bindShown(b)
 	return api.Bind{Here: b.Here, There: b.There, Peer: b.Peer, PeerName: s.nodeName(b.Peer), State: api.BindState(b.State),
-		NameNode: b.NameNode, FaceNode: b.FaceNode, Name: name, Avatar: avatar,
+		NameNode: b.NameNode, FaceNode: b.FaceNode, GitHubNode: b.GitHubNode, Name: name, Avatar: avatar,
 		HereName: s.loginName(b.Here), ThereName: s.loginName(b.There), HereAvatar: hp.Avatar, ThereAvatar: tp.Avatar}
 }
 
@@ -332,11 +332,11 @@ func (s *Server) bindRow(here, peer string) (store.Bind, bool) {
 // tellPeer tells the node of a pair op, as c's login there where c is a person here.
 func (s *Server) tellPeer(ctx context.Context, c caller, peer string, m api.PeerBind) error {
 	if s.linkc == nil {
-		return errBindOffline
+		return s.nodeDown(peer)
 	}
 	id, ok := s.linkc.Of(peer)
 	if !ok || !s.linkc.Online(id) {
-		return errBindOffline
+		return s.nodeDown(peer)
 	}
 	body, err := json.Marshal(m)
 	if err != nil {
@@ -356,7 +356,7 @@ func (s *Server) tellPeer(ctx context.Context, c caller, peer string, m api.Peer
 	}
 	resp, err := s.linkc.Send(ctx, id, as, req)
 	if errors.Is(err, serverlink.ErrOffline) {
-		return errBindOffline
+		return s.nodeDown(peer)
 	}
 	if err != nil {
 		return err
@@ -373,10 +373,9 @@ func (s *Server) tellPeer(ctx context.Context, c caller, peer string, m api.Peer
 func (s *Server) bindFault(w http.ResponseWriter, r *http.Request, err error) {
 	var na *nodeAnswer
 	switch {
-	case errors.Is(err, errBindOffline):
-		refuse(w, http.StatusBadGateway, "offline", err.Error())
+	case placeError(w, err):
 	case errors.Is(err, store.ErrBound):
-		refuse(w, http.StatusConflict, "bound", "bound already")
+		refuse(w, fault.Bound, "bound already")
 	case errors.As(err, &na):
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(na.status)
@@ -400,11 +399,11 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	peer, login, ok := ident.Login(req.There)
 	if !ok || peer == s.self || !ident.IsPerson(req.There) {
-		refuse(w, http.StatusUnprocessableEntity, "bad_there", "not a person of a linked node")
+		refuse(w, fault.BadThere, "not a person of a linked node")
 		return
 	}
 	if info, ok := s.gate().Endpoint(peer); !ok || !isNode(info) {
-		refuse(w, http.StatusUnprocessableEntity, "bad_there", "not a person of a linked node")
+		refuse(w, fault.BadThere, "not a person of a linked node")
 		return
 	}
 	here := c.ID()
@@ -441,7 +440,7 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 }
 
 func bindFaultConflict(w http.ResponseWriter) {
-	refuse(w, http.StatusConflict, "bound", "bound already")
+	refuse(w, fault.Bound, "bound already")
 }
 
 // bindDrop is DELETE internal/binds?there=: the caller's pair with there unbound (or its ask
@@ -456,7 +455,7 @@ func (s *Server) bindDrop(w http.ResponseWriter, r *http.Request) {
 	peer, _, _ := ident.Login(there)
 	b, ok := s.bindRow(c.ID(), peer)
 	if !ok || b.There != there || b.State == store.BindAsked {
-		refuse(w, http.StatusNotFound, "no_such_bind", "no such pair")
+		refuse(w, fault.NoSuchBind, "no such pair")
 		return
 	}
 	if err := s.unbind(b); err != nil {
@@ -479,7 +478,7 @@ func (s *Server) unbind(b store.Bind) error {
 }
 
 // tellDrops tells peer ("" each one reached) of each pair ended here (BindDrop), forgetting each
-// it took. A peer not reached: errBindOffline, the rest kept for later.
+// it took. A peer not reached: why (nodeDown), the rest kept for later.
 func (s *Server) tellDrops(ctx context.Context, peer string) error {
 	var offline error
 	for _, b := range s.bindRows() {
@@ -593,7 +592,7 @@ func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			if err := s.tellPeer(ctx, caller{}, peer, msg); err != nil && !errors.Is(err, errBindOffline) {
+			if err := s.tellPeer(ctx, caller{}, peer, msg); err != nil && !notReached(err) {
 				s.logf("server: %s of %s on %s: %v", msg.Op, there, ch, err)
 			}
 		}()
@@ -619,7 +618,7 @@ func (s *Server) placesChanged(id string) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !errors.Is(err, errBindOffline) {
+			if err := s.tellPeer(ctx, caller{}, b.Peer, m); err != nil && !notReached(err) {
 				s.logf("server: places of %s to %s: %v", b.Here, b.There, err)
 			}
 		}()
@@ -800,43 +799,104 @@ func (s *Server) bindLooks(w http.ResponseWriter, r *http.Request) {
 	peer, login, _ := ident.Login(req.There)
 	b, ok := s.bindRow(c.ID(), peer)
 	if !ok || b.There != req.There || b.State != store.BindBound {
-		refuse(w, http.StatusNotFound, "no_such_bind", "no such pair")
+		refuse(w, fault.NoSuchBind, "no such pair")
 		return
 	}
-	name, face := cmp.Or(req.NameNode, b.NameNode), cmp.Or(req.FaceNode, b.FaceNode)
-	for _, n := range []string{name, face} {
+	name, face, hub := cmp.Or(req.NameNode, b.NameNode), cmp.Or(req.FaceNode, b.FaceNode), cmp.Or(req.GitHubNode, b.GitHubNode)
+	for _, n := range []string{name, face, cmp.Or(hub, s.self)} {
 		if n != s.self && n != peer {
-			refuse(w, http.StatusUnprocessableEntity, "bad_node", "a node of the pair only")
+			refuse(w, fault.BadNode, "a node of the pair only")
 			return
 		}
 	}
-	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face}); err != nil {
+	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face, GitHubNode: hub}); err != nil {
 		s.bindFault(w, r, err)
 		return
 	}
-	if _, err := s.st.SetBindLooks(b.Here, b.There, name, face); err != nil {
+	if _, err := s.st.SetBindLooks(b.Here, b.There, name, face, hub); err != nil {
 		s.error(w, r, err)
 		return
 	}
 	s.bindsChanged(b.Here, b.There)
-	reply(w, http.StatusOK, s.bindView(store.Bind{Here: b.Here, Peer: b.Peer, There: b.There, State: b.State, NameNode: name, FaceNode: face}))
+	reply(w, http.StatusOK, s.bindView(store.Bind{Here: b.Here, Peer: b.Peer, There: b.There, State: b.State, NameNode: name, FaceNode: face, GitHubNode: hub}))
+}
+
+// pairGitHubs are the GitHub accounts of b's two logins, the other's asked at its node. One of an
+// Iridium that does not tell it before they are bound (from before it could) is not known: none.
+func (s *Server) pairGitHubs(ctx context.Context, b store.Bind) (api.BindGitHub, error) {
+	var out api.BindGitHub
+	g, _, ok, err := s.st.GitHubToken(b.Here)
+	if err != nil {
+		return out, err
+	}
+	if ok {
+		out.Here = &api.GitHubBinding{Member: b.Here, Name: s.loginName(b.Here), Login: g.Login, ID: g.ID, Avatar: g.Avatar, At: g.At}
+	}
+	_, login, _ := ident.Login(b.There)
+	p, ok, err := s.peerGitHubLookup(ctx, b.Peer, login, false)
+	if errors.Is(err, errPeerNoGitHub) {
+		return out, nil
+	}
+	if err != nil {
+		return out, s.nodeDown(b.Peer)
+	}
+	if ok {
+		out.There = &api.GitHubBinding{Member: b.There, Name: s.loginName(b.There), Login: p.Login, ID: p.ID, Avatar: p.Avatar, At: p.At, Node: s.nodeName(b.Peer)}
+	}
+	return out, nil
+}
+
+// bindGitHubs is GET internal/binds/github?there=.
+func (s *Server) bindGitHubs(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !webPerson(c) {
+		s.forbid(w, r, &access.Denied{What: "reading a bound pair's GitHub accounts", Need: access.NeedPerson, Rule: "a person of this Iridium reads their own pair's"})
+		return
+	}
+	there := r.URL.Query().Get("there")
+	peer, _, _ := ident.Login(there)
+	b, ok := s.bindRow(c.ID(), peer)
+	if !ok || b.There != there || b.State != store.BindAsked && b.State != store.BindBound {
+		refuse(w, fault.NoSuchBind, "no such pair")
+		return
+	}
+	out, err := s.pairGitHubs(r.Context(), b)
+	if err != nil {
+		s.bindFault(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, out)
 }
 
 // answerBind answers the link_bind need id ("bind:<node>:<login>" of the login there) as c, the login asked.
-func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id string, allow bool) {
+func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id string, a api.NeedAnswer) {
+	allow := a.Allow
 	there := strings.Replace(strings.TrimPrefix(id, "bind:"), ":", "/", 1)
 	peer, login, _ := ident.Login(there)
 	b, ok := s.bindRow(c.ID(), peer)
 	if !webPerson(c) || !ok || b.There != there || b.State != store.BindAsked {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_need", "no such need waiting")
+		refuse(w, fault.NoSuchNeed, "no such need waiting")
 		return
 	}
 	st := api.NeedState{ID: id, Kind: api.NeedLinkBind, Name: s.loginName(there), State: "denied"}
 	op := "no"
 	if allow {
 		op = "yes"
+		if b.GitHubNode = a.GitHubNode; b.GitHubNode != "" && b.GitHubNode != s.self && b.GitHubNode != peer {
+			refuse(w, fault.BadNode, "a node of the pair only")
+			return
+		}
+		if b.GitHubNode == "" {
+			if g, err := s.pairGitHubs(r.Context(), b); err != nil {
+				s.bindFault(w, r, err)
+				return
+			} else if g.Here != nil && g.There != nil && g.Here.ID != g.There.ID {
+				refuse(w, fault.GitHubChoice, "@"+g.Here.Login+" here, @"+g.There.Login+" there: choose one (githubNode)")
+				return
+			}
+		}
 	}
-	err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: op, From: c.Login, To: login})
+	err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: op, From: c.Login, To: login, GitHubNode: b.GitHubNode})
 	switch {
 	case allow && err != nil:
 		st.State, st.Error = "failed", err.Error()
@@ -874,7 +934,7 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 	there := ident.PersonOf(peer, m.From)
 	here := s.personID(m.To)
 	if !ident.IsPerson(there) || !ident.IsPerson(here) || strings.Contains(m.From+m.To, "/") {
-		refuse(w, http.StatusUnprocessableEntity, "bad_login", "bad login")
+		refuse(w, fault.BadLogin, "bad login")
 		return
 	}
 	b, had := s.bindRow(here, peer)
@@ -883,17 +943,21 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 	switch m.Op {
 	case "ask":
 		if _, found, e := s.st.Login(s.self, m.To); e != nil || !found {
-			refuse(w, http.StatusNotFound, "no_such_login", "no such person here")
+			refuse(w, fault.NoSuchLogin.At(http.StatusNotFound), "no such person here")
 			return
 		}
 		raw, _ := json.Marshal(m)
 		err = s.st.PutBind(store.Bind{Here: here, Peer: peer, There: there, State: store.BindAsked, NameNode: peer, FaceNode: peer, Ask: string(raw)})
 	case "yes":
 		if !had || b.State != store.BindSent {
-			refuse(w, http.StatusNotFound, "no_such_bind", "not asked")
+			refuse(w, fault.NoSuchBind, "not asked")
 			return
 		}
-		b.State, b.At = store.BindBound, 0
+		if m.GitHubNode != "" && m.GitHubNode != s.self && m.GitHubNode != peer {
+			refuse(w, fault.BadNode, "a node of the pair only")
+			return
+		}
+		b.State, b.At, b.GitHubNode = store.BindBound, 0, m.GitHubNode
 		err = s.st.PutBind(b)
 	case "no", "drop":
 		if had {
@@ -901,7 +965,7 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 		}
 	case "at", "read":
 		if !had || b.State != store.BindBound || m.Channel == "" || m.Seq <= 0 {
-			refuse(w, http.StatusNotFound, "no_such_bind", "not bound")
+			refuse(w, fault.NoSuchBind, "not bound")
 			return
 		}
 		if m.Op == "at" {
@@ -917,26 +981,26 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 	case "places":
 		// The pair's computers there came or went: read them again (pairPlaces), not waited on.
 		if !had || b.State != store.BindBound {
-			refuse(w, http.StatusNotFound, "no_such_bind", "not bound")
+			refuse(w, fault.NoSuchBind, "not bound")
 			return
 		}
 		s.pairPlacesSoon()
 		reply(w, http.StatusOK, struct{}{})
 		return
 	case "looks":
-		for _, n := range []string{m.NameNode, m.FaceNode} {
+		for _, n := range []string{m.NameNode, m.FaceNode, cmp.Or(m.GitHubNode, s.self)} {
 			if n != s.self && n != peer {
-				refuse(w, http.StatusUnprocessableEntity, "bad_node", "a node of the pair only")
+				refuse(w, fault.BadNode, "a node of the pair only")
 				return
 			}
 		}
 		if !had || b.State != store.BindBound {
-			refuse(w, http.StatusNotFound, "no_such_bind", "not bound")
+			refuse(w, fault.NoSuchBind, "not bound")
 			return
 		}
-		_, err = s.st.SetBindLooks(here, there, m.NameNode, m.FaceNode)
+		_, err = s.st.SetBindLooks(here, there, m.NameNode, m.FaceNode, cmp.Or(m.GitHubNode, b.GitHubNode))
 	default:
-		refuse(w, http.StatusUnprocessableEntity, "bad_op", "bad op")
+		refuse(w, fault.BadOp, "bad op")
 		return
 	}
 	if err != nil {

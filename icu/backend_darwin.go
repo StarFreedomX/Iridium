@@ -5,6 +5,7 @@ package icu
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	_ "image/png"
@@ -16,7 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf16"
 
@@ -52,10 +52,12 @@ const (
 	cgMouseEventClickState = 1
 	cgScrollEventUnitLine  = 1
 
-	cgFlagMaskShift     uint64 = 0x00020000
-	cgFlagMaskControl   uint64 = 0x00040000
-	cgFlagMaskAlternate uint64 = 0x00080000
-	cgFlagMaskCommand   uint64 = 0x00100000
+	// Each with the bit of the left key (NX_DEVICELSHIFTKEYMASK and the like), as a
+	// keyboard sends it: Flutter reads that bit alone.
+	cgFlagMaskShift     uint64 = 0x00020000 | 0x02
+	cgFlagMaskControl   uint64 = 0x00040000 | 0x01
+	cgFlagMaskAlternate uint64 = 0x00080000 | 0x20
+	cgFlagMaskCommand   uint64 = 0x00100000 | 0x08
 )
 
 type darwinCG struct {
@@ -77,9 +79,10 @@ type darwinCG struct {
 	displayModeRelease       func(mode uintptr)
 	preflightScreenCapture   func() bool
 	axIsProcessTrusted       func() bool
-	windowLocal              bool
 	setWindowLocation        func(event uintptr, x, y float64)
 	eventSetLocation         func(event uintptr, pt cgPoint)
+	eventCreate              func(source uintptr) uintptr
+	eventSetType             func(event uintptr, kind uint32)
 	eventCreateMouseEvent    func(source uintptr, mouseType uint32, pt cgPoint, mouseButton uint32) uintptr
 	eventSetIntField         func(event uintptr, field uint32, value int64)
 	eventCreateScrollWheel2  func(source uintptr, units uint32, wheelCount uint32, wheel1, wheel2, wheel3 int32) uintptr
@@ -135,14 +138,12 @@ func loadCG() (*darwinCG, error) {
 		purego.RegisterLibFunc(&api.displayModeRelease, cg, "CGDisplayModeRelease")
 		purego.RegisterLibFunc(&api.preflightScreenCapture, cg, "CGPreflightScreenCaptureAccess")
 		purego.RegisterLibFunc(&api.axIsProcessTrusted, as, "AXIsProcessTrusted")
-		version, _ := syscall.Sysctl("kern.osproductversion")
-		major, _, _ := strings.Cut(version, ".")
-		n, _ := strconv.Atoi(major)
-		api.windowLocal = n >= 27
-		if sym, err := purego.Dlsym(cg, "CGEventSetWindowLocation"); err == nil && n > 0 {
+		if sym, err := purego.Dlsym(cg, "CGEventSetWindowLocation"); err == nil && sym != 0 {
 			purego.RegisterFunc(&api.setWindowLocation, sym)
 		}
 		purego.RegisterLibFunc(&api.eventSetLocation, cg, "CGEventSetLocation")
+		purego.RegisterLibFunc(&api.eventCreate, cg, "CGEventCreate")
+		purego.RegisterLibFunc(&api.eventSetType, cg, "CGEventSetType")
 		purego.RegisterLibFunc(&api.eventCreateMouseEvent, cg, "CGEventCreateMouseEvent")
 		purego.RegisterLibFunc(&api.eventSetIntField, cg, "CGEventSetIntegerValueField")
 		purego.RegisterLibFunc(&api.eventCreateScrollWheel2, cg, "CGEventCreateScrollWheelEvent2")
@@ -170,7 +171,7 @@ func NewNativeBackend() (Backend, error) {
 }
 
 func (b *darwinBackend) Permissions() Permissions {
-	sr := b.cg.preflightScreenCapture()
+	sr := b.cg.preflightScreenCapture() || screenGivenSince()
 	ax := b.cg.axIsProcessTrusted()
 	var missing []string
 	if !sr {
@@ -233,8 +234,26 @@ func (b *darwinBackend) Displays() ([]Display, error) {
 	return out, nil
 }
 
+func screenGivenSince() bool { return ScreenGivenSince != nil && ScreenGivenSince() }
+
+// captureHere: may this process take a picture itself? Screen recording given while it runs, it
+// goes on seeing the desktop alone: screencapture, a new process, takes the picture then.
+func (b *darwinBackend) captureHere() (bool, error) {
+	if b.cg.preflightScreenCapture() {
+		return b.cg.windowImage != nil, nil
+	}
+	if screenGivenSince() {
+		return false, nil
+	}
+	return false, errors.New(NoScreenRight + "; allow this terminal/app in System Settings -> Privacy & Security -> Screen Recording")
+}
+
 func (b *darwinBackend) Capture(ctx context.Context, display Display) (image.Image, error) {
-	if b.cg.windowImage == nil {
+	here, err := b.captureHere()
+	if err != nil {
+		return nil, err
+	}
+	if !here {
 		return b.captureCommand(ctx, "-D", strconv.Itoa(display.Index+1))
 	}
 	bounds := b.cg.displayBounds(display.ID)
@@ -251,9 +270,6 @@ func (b *darwinBackend) captureImage(ctx context.Context, bounds cgRect, options
 	cg := b.cg
 	img := cg.windowImage(bounds, options, id, flags)
 	if img == 0 {
-		if !cg.preflightScreenCapture() {
-			return nil, fmt.Errorf("Screen Recording permission missing")
-		}
 		return nil, fmt.Errorf("CGWindowListCreateImage failed (window %d)", id)
 	}
 	defer cg.imageRelease(img)
@@ -289,7 +305,7 @@ func (b *darwinBackend) captureImage(ctx context.Context, bounds cgRect, options
 	return dst, nil
 }
 
-// Only used on systems without CGWindowListCreateImage.
+// Used on systems without CGWindowListCreateImage, and where captureHere says a new process must.
 func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (image.Image, error) {
 	dir, err := os.MkdirTemp("", "ir-cu-cap-")
 	if err != nil {
@@ -304,9 +320,6 @@ func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (ima
 		if out, err = cmd.CombinedOutput(); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
-			}
-			if !b.cg.preflightScreenCapture() {
-				return nil, fmt.Errorf("Screen Recording permission missing")
 			}
 			err = fmt.Errorf("screencapture failed: %w (%s)", err, strings.TrimSpace(string(out)))
 			continue
@@ -328,7 +341,7 @@ func (b *darwinBackend) captureCommand(ctx context.Context, args ...string) (ima
 
 func (b *darwinBackend) requireAccessibility() error {
 	if !b.cg.axIsProcessTrusted() {
-		return fmt.Errorf("accessibility permission not granted; allow this terminal/app in System Settings -> Privacy & Security -> Accessibility")
+		return errors.New(NoAccessRight + "; allow this terminal/app in System Settings -> Privacy & Security -> Accessibility")
 	}
 	return nil
 }
@@ -342,9 +355,15 @@ type darwinInput struct {
 	showCursor bool
 	flags      uint64
 	last       FloatPoint
+	origFront  int32
+	lastMethod string
 	primed     bool // the gesture's activation primer is out
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
+	flutter    bool // see flutterApp
+
+	allSelected  bool // the session's last action selected all, unread (SelectAllKeeper)
+	leftSelected bool // this one did
 }
 
 func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
@@ -363,7 +382,8 @@ func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 	}
 	for _, live := range wins {
 		if sameFrame(live, w) {
-			return &darwinInput{darwinBackend: b, window: live, showCursor: showCursor && !live.Offscreen, group: time.Now().UnixNano()}, nil
+			show := showCursor && !live.Offscreen && !b.isVirtualDisplayWindow(live)
+			return &darwinInput{darwinBackend: b, window: live, showCursor: show, group: time.Now().UnixNano(), origFront: frontPID(), flutter: flutterApp(live.PID)}, nil
 		}
 	}
 	return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
@@ -371,20 +391,53 @@ func (b *darwinBackend) Input(w Window, showCursor bool) (Input, error) {
 
 func (b *darwinInput) Point(pt FloatPoint, pressed bool) {
 	if b.showCursor {
-		showPointer(pt, pressed)
+		showPointer(pt, pressed, b.window.ID)
 	}
 }
 
-func (b *darwinInput) LastInputMethod() string { return "cg_event" }
+func (b *darwinInput) LastInputMethod() string {
+	if b.lastMethod != "" {
+		return b.lastMethod
+	}
+	return "cg_event"
+}
 
 func (b *darwinInput) Hold(mods []Modifier) { b.flags = modifierFlags(mods) }
 
-// Done ends the gesture: a window made key for it is let go.
+// isVirtualDisplayWindow reports whether w sits on an ir-cu CGVirtualDisplay,
+// where spawning the floating main-screen pointer subprocess is invisible and unnecessary.
+func (b *darwinBackend) isVirtualDisplayWindow(w Window) bool {
+	vapi, err := loadVDispAPI()
+	if err != nil || vapi.displayVendorNumber == nil {
+		return false
+	}
+	cx := w.OriginX + w.LogicalW/2
+	cy := w.OriginY + w.LogicalH/2
+	for _, id := range onlineDisplayIDs(b.cg, vapi) {
+		if id == 0 || vapi.displayVendorNumber(id) != virtualDisplayVendorID {
+			continue
+		}
+		db := b.cg.displayBounds(id)
+		if cx >= db.X && cx < db.X+db.W && cy >= db.Y && cy < db.Y+db.H {
+			return true
+		}
+	}
+	return false
+}
+
+// Done ends the gesture: a window made key for it is let go, and any focus
+// stolen by a background target process is immediately returned.
 func (b *darwinInput) Done() {
 	if b.keyed {
 		b.keyed = false
+		if b.flutter {
+			// It hands each key to Dart and back; one still on its way as the app is
+			// deactivated is lost.
+			time.Sleep(100 * time.Millisecond)
+		}
 		b.postActivation(false)
 	}
+	restoreFrontIfStolen(b.origFront, b.window.PID)
 }
 
 // prime readies a background window for its first press: it becomes key
@@ -417,7 +470,8 @@ func (b *darwinInput) checkKeyboard() error {
 }
 
 // WindowServer needs both the global event location and a separate location
-// stamp. macOS 27 changed the latter to window-local coordinates (trycua/cua#5492).
+// stamp, in the window's own coordinates: a screen point there arrives moved by
+// the window's origin (measured on macOS 26.5 and 27.2).
 func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 	w := b.window
 	if !(pt.X >= w.OriginX && pt.Y >= w.OriginY && pt.X < w.OriginX+w.LogicalW && pt.Y < w.OriginY+w.LogicalH) {
@@ -427,14 +481,9 @@ func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 			return fmt.Errorf("target outside window %d", w.ID)
 		}
 	}
-	loc := cgPoint{X: pt.X, Y: pt.Y}
 	b.cg.eventSetFlags(ev, b.flags)
-	b.cg.eventSetLocation(ev, loc)
-	if b.cg.windowLocal {
-		loc.X -= w.OriginX
-		loc.Y -= w.OriginY
-	}
-	b.cg.setWindowLocation(ev, loc.X, loc.Y)
+	b.cg.eventSetLocation(ev, cgPoint{X: pt.X, Y: pt.Y})
+	b.cg.setWindowLocation(ev, pt.X-w.OriginX, pt.Y-w.OriginY)
 	// Window number and the two window-under-pointer fields must agree.
 	for _, field := range []uint32{51, 91, 92} {
 		b.cg.eventSetIntField(ev, field, int64(w.ID))
@@ -448,6 +497,14 @@ func (b *darwinInput) pointer(ev uintptr, pt FloatPoint) error {
 func (b *darwinInput) post(ev uintptr) {
 	b.cg.eventSetIntField(ev, 40, int64(b.window.PID)) // kCGEventTargetUnixProcessID
 	b.cg.eventPostToPID(b.window.PID, ev)
+}
+
+func (b *darwinInput) postKey(ev uintptr) {
+	if b.window.ID != 0 {
+		b.cg.eventSetIntField(ev, 51, int64(b.window.ID))
+		b.cg.eventSetIntField(ev, 58, b.group)
+	}
+	b.post(ev)
 }
 
 func (b *darwinInput) mouse(pt FloatPoint, kind, button uint32, clickState int) error {
@@ -492,6 +549,9 @@ func (b *darwinInput) mouse(pt FloatPoint, kind, button uint32, clickState int) 
 }
 
 func (b *darwinInput) Move(pt FloatPoint) error {
+	if b.flutter {
+		b.prime()
+	}
 	return b.mouse(pt, cgEventMouseMoved, cgMouseButtonLeft, 0)
 }
 
@@ -550,20 +610,32 @@ func (b *darwinInput) PinchZoom(_ FloatPoint, delta int) error {
 }
 
 func (b *darwinInput) TypeText(text string, paste bool) error {
-	if err := b.checkKeyboard(); err != nil {
-		return err
-	}
 	if text == "" {
 		return nil
+	}
+	if method, ok := b.axWriteFocused(text); ok {
+		b.lastMethod = method
+		return nil
+	}
+	if err := b.checkKeyboard(); err != nil {
+		return err
 	}
 	// Only an explicit --paste may temporarily use the system clipboard.
 	if paste {
 		return b.pasteText(text)
 	}
-	for _, r := range text {
+	b.lastMethod = "cg_event"
+	b.prime()
+	norm := strings.ReplaceAll(text, "\r\n", "\n")
+	for _, r := range norm {
+		vk, shift := darwinRuneKey(r)
+		var flags uint64
+		if shift {
+			flags = cgFlagMaskShift
+		}
 		units := utf16.Encode([]rune{r})
-		down := b.cg.eventCreateKeyboardEvent(0, 0, true)
-		up := b.cg.eventCreateKeyboardEvent(0, 0, false)
+		down := b.cg.eventCreateKeyboardEvent(0, vk, true)
+		up := b.cg.eventCreateKeyboardEvent(0, vk, false)
 		if down == 0 || up == 0 {
 			if down != 0 {
 				b.cg.cfRelease(down)
@@ -573,13 +645,13 @@ func (b *darwinInput) TypeText(text string, paste bool) error {
 			}
 			return fmt.Errorf("CGEventCreateKeyboardEvent(unicode) failed")
 		}
-		b.cg.eventSetFlags(down, 0)
-		b.cg.eventSetFlags(up, 0)
+		b.cg.eventSetFlags(down, flags)
+		b.cg.eventSetFlags(up, flags)
 		b.cg.eventSetUnicodeString(down, uintptr(len(units)), &units[0])
 		b.cg.eventSetUnicodeString(up, uintptr(len(units)), &units[0])
-		b.post(down)
+		b.postKey(down)
 		time.Sleep(5 * time.Millisecond)
-		b.post(up)
+		b.postKey(up)
 		b.cg.cfRelease(down)
 		b.cg.cfRelease(up)
 		time.Sleep(5 * time.Millisecond)
@@ -662,6 +734,8 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 	if !ok {
 		return fmt.Errorf("unsupported macOS key %q", key)
 	}
+	b.lastMethod = "cg_event"
+	b.prime()
 	flags := modifierFlags(mods)
 
 	// Send modifier keys before the primary key (required by WKWebView/Electron shortcuts like Cmd+V)
@@ -671,7 +745,7 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 	defer func() {
 		for i := len(held) - 1; i >= 0; i-- {
 			if ev := b.cg.eventCreateKeyboardEvent(0, held[i], false); ev != 0 {
-				b.post(ev)
+				b.postKey(ev)
 				b.cg.cfRelease(ev)
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -682,7 +756,7 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 			curFlags |= modifierFlags([]Modifier{m})
 			if ev := b.cg.eventCreateKeyboardEvent(0, mvk, true); ev != 0 {
 				b.cg.eventSetFlags(ev, curFlags)
-				b.post(ev)
+				b.postKey(ev)
 				b.cg.cfRelease(ev)
 				held = append(held, mvk)
 				time.Sleep(15 * time.Millisecond)
@@ -706,9 +780,9 @@ func (b *darwinInput) PressKey(mods []Modifier, key KeyCode) error {
 
 	b.cg.eventSetFlags(down, flags)
 	b.cg.eventSetFlags(up, flags)
-	b.post(down)
+	b.postKey(down)
 	time.Sleep(35 * time.Millisecond)
-	b.post(up)
+	b.postKey(up)
 	time.Sleep(15 * time.Millisecond)
 	return nil
 }

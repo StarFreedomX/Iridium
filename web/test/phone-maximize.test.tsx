@@ -37,7 +37,7 @@ describe("mobile bottom panel maximize and restore", () => {
     window.matchMedia = origMatchMedia;
   });
 
-  function draw(setOpen: (o: boolean, x?: number) => void = () => {}) {
+  function draw(setOpen: (o: boolean, x?: number) => void = () => {}, onWinOpen: (o: boolean) => void = () => {}) {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -47,8 +47,8 @@ describe("mobile bottom panel maximize and restore", () => {
           <Sheet open setOpen={setOpen} size="half" name="phone" from={() => true} label="会话" onHeight={() => {}}>
             <div>sessions</div>
           </Sheet>
-          <Dialog.Root open>
-            <FileWindow>
+          <Dialog.Root defaultOpen onOpenChange={(o) => onWinOpen(o)}>
+            <FileWindow keepMounted>
               <div data-content="">settings</div>
             </FileWindow>
           </Dialog.Root>
@@ -63,6 +63,12 @@ describe("mobile bottom panel maximize and restore", () => {
     };
     return { sheetEl, winEl, done };
   }
+  test("a window opened takes the focus itself, never its handle, whose ring was cut to a dark line (kumo, 2026-12-23)", async () => {
+    const { winEl, done } = draw();
+    await vi.waitFor(() => expect(document.activeElement).toBe(winEl));
+    done();
+  });
+
   const tap = (handle: HTMLElement) =>
     act(() => {
       handle.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
@@ -93,7 +99,8 @@ describe("mobile bottom panel maximize and restore", () => {
   });
 
   test("as tall as the window, its grip dragged down by a finger or a mouse sizes it and puts it back; let go near the top, it stays", () => {
-    const { sheetEl, winEl, done } = draw();
+    const onWinOpen = vi.fn();
+    const { sheetEl, winEl, done } = draw(() => {}, onWinOpen);
     act(() => setPhonePanelMaximized(true));
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
     for (const el of [sheetEl, winEl]) {
@@ -133,6 +140,7 @@ describe("mobile bottom panel maximize and restore", () => {
       finger("touchmove", winGrip, 250);
       finger("touchend", winGrip, 250);
       expect(getPhonePanelMaximized()).toBe(false);
+      expect(onWinOpen).not.toHaveBeenCalled();
     } finally {
       rafSpy.mockRestore();
       done();
@@ -182,7 +190,6 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(listEl.scrollTop).toBe(240);
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
       act(() => root.unmount());
       host.remove();
     }
@@ -216,7 +223,50 @@ describe("mobile bottom panel maximize and restore", () => {
       expect(localStorage.getItem("sheetH.phone")).toBe("0.75");
     } finally {
       localStorage.removeItem("sheetH.phone");
-      document.documentElement.style.removeProperty("--phone-panel-h");
+      done();
+    }
+  });
+
+  test("phone window dragged 36px+ past its floor closes down without overwriting the saved height", async () => {
+    localStorage.setItem("sheetH.phone", "0.75");
+    const onWinOpen = vi.fn();
+    const { winEl, done } = draw(() => {}, onWinOpen);
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    Object.defineProperty(winEl, "offsetHeight", { configurable: true, value: 600 });
+    winEl.getBoundingClientRect = () =>
+      ({ top: 200, bottom: 800, left: 0, right: 390, width: 390, height: 600, x: 0, y: 200, toJSON() {} }) as DOMRect;
+    const grip = winEl.querySelector<HTMLElement>("[data-phone-handle]")!;
+    const mouse = (type: string, target: EventTarget, y: number) =>
+      act(() => {
+        target.dispatchEvent(
+          Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+            pointerType: "mouse",
+            button: 0,
+            clientX: 180,
+            clientY: y,
+          }),
+        );
+      });
+    try {
+      mouse("pointerdown", grip, 210);
+      mouse("pointermove", window, 460);
+      expect(winEl.style.transform).toBe("translate3d(0, 450px, 0)");
+      expect(onWinOpen).not.toHaveBeenCalled();
+
+      mouse("pointerup", window, 460);
+      expect(onWinOpen).toHaveBeenCalledWith(false);
+      expect(localStorage.getItem("sheetH.phone")).toBe("0.75");
+      expect(winEl.hasAttribute("data-closed")).toBe(true);
+      expect(winEl.style.getPropertyValue("--unfold-from")).toBe("translateY(calc(100% + 20px))");
+      expect(winEl.style.height).toBe("");
+      expect(winEl.style.transform).toBe("");
+
+      // Flush queueMicrotask and keepMounted exit to hidden, verifying MutationObserver clears --unfold-from.
+      await act(async () => {});
+      expect(winEl.hidden).toBe(true);
+      expect(winEl.style.getPropertyValue("--unfold-from")).toBe("");
+    } finally {
+      localStorage.removeItem("sheetH.phone");
       done();
     }
   });

@@ -1,7 +1,12 @@
 package assemble
 
 import (
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/prompts"
@@ -12,8 +17,8 @@ import (
 // chooses them (the ledger); here they are written.
 type Iridium struct {
 	Changed []Changed
-	// Update: compact active-rules <update> digest (UpdateBlock), "" none: sent when the process
-	// holds an older system prompt or right after compaction.
+	// Update: what it is told of its system prompt again (UpdateBlock), "" none: when it holds an
+	// older one, and right after a compaction.
 	Update string
 	// Computers: the line of the computers the person this turn is for may use (ComputersLine;
 	// "" none to tell).
@@ -22,13 +27,15 @@ type Iridium struct {
 	Events []string
 }
 
-// Update is the data for the compact <update> digest template (iridium.tmpl update).
+// Update is the data of the <update> block (iridium.tmpl). Reason: "updated" or "compacted".
+// Prompt: the system prompt's instructions as they are now (Instructions), for one that holds older
+// ones; "" its own hold. IR: it has ir, so it is told where its words go: Channel, its turn's work
+// channel by name.
 type Update struct {
-	Reason    string
-	Agent     string
-	IR        bool
-	Channel   string
-	ChannelID string
+	Reason  string
+	Prompt  string
+	IR      bool
+	Channel string
 }
 
 // Changed is a change told: why (one formal line), and what it is now ("" none).
@@ -133,6 +140,12 @@ func PlainAt(channel string, names []string) string {
 	return prompts.Must("event-plain-at", map[string]string{"Channel": channel, "Names": strings.Join(names, ", ")})
 }
 
+// EmbedFailed is the event told an agent when one or more ![caption](path) embeds in its reply
+// could not be linked.
+func EmbedFailed(failed []string) string {
+	return prompts.Must("event-embed-failed", map[string]string{"Failed": strings.Join(failed, "; ")})
+}
+
 // MarkRequired is the event sent back to an agent whose turn in a work channel ended without
 // explicitly marking the channel status via <iridium:done/>, <iridium:working/> or <at ... wait="..."/>.
 func MarkRequired(channelID, channelName string) string {
@@ -201,13 +214,8 @@ type Approval struct {
 // ApproveRequest is the concise event sent to an agent designated as a permission approver.
 func ApproveRequest(a Approval) string { return prompts.Must("event-approve", a) }
 
-// UpdateBlock renders the compact <update> digest for reason ("updated" or "compacted").
+// UpdateBlock is the <update> block of u.
 func UpdateBlock(u Update) string { return prompts.Must("update", u) }
-
-// UpdateHash names the active-rules <update> digest for s, independent of reason and channel.
-func UpdateHash(s Self) string {
-	return prompts.Hash(UpdateBlock(Update{Agent: s.Agent, IR: s.IR}))
-}
 
 const updateOpen, updateClose = "<update ", "</update>"
 
@@ -249,4 +257,121 @@ func WorkMoved(now, old, oldID string) string {
 // output still goes to work; how to answer from.
 func JoinedFrom(from, id, work string) string {
 	return prompts.Must("event-joined-from", map[string]string{"From": from, "ID": id, "Work": work})
+}
+
+// ProcRef is the live snapshot of a managed process handed to an agent via [name](ir:proc/<id>).
+// Secret values and full CLI arguments are omitted to avoid leaking credentials into prompt context.
+type ProcRef struct {
+	ID          string
+	Name        string
+	Kind        string // "service" | "agent" | "self" | "tunnel"
+	Mode        string // "service" | "console"
+	State       string
+	HealthState string
+	PID         int
+	Port        int
+	Cwd         string
+	Argv        []string
+	Restart     string
+	StopCmd     string
+	ExitCode    *int
+	Session     string
+	Agent       string
+	Version     string
+	RecentErr   string
+}
+
+var (
+	procLinkRe = regexp.MustCompile(`\]\((?:<|&lt;)?ir:proc/([0-9A-Za-z_.:-]{1,128})(?:>|&gt;)?\)`)
+	codeSpanRe = regexp.MustCompile("(?s)```.*?```|`[^`\n]+`")
+)
+
+// ProcRefIDs extracts unique managed process IDs referenced via [name](ir:proc/<id>) links in text,
+// ignoring links inside Markdown code fences or inline code spans.
+func ProcRefIDs(text string) []string {
+	if !strings.Contains(text, "ir:proc/") {
+		return nil
+	}
+	plain := codeSpanRe.ReplaceAllString(text, " ")
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range procLinkRe.FindAllStringSubmatch(plain, -1) {
+		id := m[1]
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out
+}
+
+// ProcTakeover renders a compact live <proc> context block for an agent taking over or inspecting
+// a managed process dropped into a channel.
+func ProcTakeover(p ProcRef) string {
+	var attrs []string
+	addAttr := func(k, v string) {
+		if v != "" {
+			attrs = append(attrs, fmt.Sprintf(`%s="%s"`, k, prompts.Attr(v)))
+		}
+	}
+	addAttr("id", p.ID)
+	addAttr("name", p.Name)
+	addAttr("kind", p.Kind)
+	addAttr("mode", p.Mode)
+	addAttr("state", p.State)
+	addAttr("health", p.HealthState)
+	if p.PID > 0 {
+		addAttr("pid", strconv.Itoa(p.PID))
+	}
+	if p.Port > 0 {
+		addAttr("port", strconv.Itoa(p.Port))
+	}
+	if p.ExitCode != nil {
+		addAttr("exit", strconv.Itoa(*p.ExitCode))
+	}
+	addAttr("version", p.Version)
+	addAttr("session", p.Session)
+	addAttr("agent", p.Agent)
+	addAttr("cwd", p.Cwd)
+	addAttr("restart", p.Restart)
+	addAttr("stop_cmd", p.StopCmd)
+	if len(p.Argv) > 0 && p.Argv[0] != "" {
+		// Emit only the executable name (not full CLI flags/args that may carry inline tokens).
+		addAttr("bin", truncRunesHead(filepath.Base(p.Argv[0]), 80))
+	}
+
+	var lines []string
+	if p.RecentErr != "" {
+		errText := truncRunesTail(strings.TrimSpace(p.RecentErr), 400)
+		lines = append(lines, "stderr: "+prompts.Body(errText))
+	}
+	switch p.Kind {
+	case "service":
+		ops := "start|stop|restart"
+		if p.Mode == "console" {
+			ops = "start|stop|restart|stdin"
+		}
+		lines = append(lines, fmt.Sprintf("manage: ir api GET internal/procs/%s/logs | POST internal/procs/%s/{%s} | PATCH internal/procs/%s | DELETE internal/procs/%s (ir api help procs)", p.ID, p.ID, ops, p.ID, p.ID))
+	case "agent":
+		lines = append(lines, fmt.Sprintf("manage: ir api GET internal/procs/%s/logs | POST internal/procs/%s/stop (ir api help procs)", p.ID, p.ID))
+	default:
+		lines = append(lines, "inspect: ir api GET internal/procs (read-only)")
+	}
+	return fmt.Sprintf("<proc %s>\n%s\n</proc>", strings.Join(attrs, " "), strings.Join(lines, "\n"))
+}
+
+func truncRunesHead(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	return string([]rune(s)[:max]) + "…"
+}
+
+func truncRunesTail(s string, max int) string {
+	if utf8.RuneCountInString(s) <= max {
+		return s
+	}
+	rs := []rune(s)
+	return "…" + string(rs[len(rs)-max:])
 }

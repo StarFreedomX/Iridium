@@ -7,13 +7,15 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 /* The system's 减弱动态效果 is not followed (kumo, 2026-12-07): motion-safe always holds,
    motion-reduce never does. */
+/* The phone's layout, as ui.tsx PHONE says it. */
+@custom-variant phone (@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5));
 @custom-variant motion-safe (&);
 @custom-variant motion-reduce (&:where(.never-reduced-motion));
 
 /* Universal gradient chain (通用渐变, tint.ts + wavehue.ts): shared by the home curve, mobile dock,
    phone sheet handle, settings page heads, guide hero, and any future [data-tint-surface] block.
    Uses the exact same oklch stops and wall-clock waveHue phase as internal/desktop/tint.go. */
-:is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-h: 238;
   --wave-a: oklch(0.76 0.08 var(--wave-h));
   --wave-b: oklch(0.82 0.065 calc(var(--wave-h) + 28));
@@ -22,7 +24,7 @@
   --tint-grad: linear-gradient(135deg, var(--wave-a), var(--wave-deep));
   --tint-grad-x: linear-gradient(90deg, var(--wave-a), var(--wave-deep));
 }
-[data-theme="dark"] :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+[data-theme="dark"] :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.78 0.08 var(--wave-h));
   --wave-b: oklch(0.84 0.065 calc(var(--wave-h) + 28));
   --wave-deep: oklch(0.58 0.1 var(--wave-h));
@@ -30,19 +32,19 @@
 }
 /* 通用渐变 (tint.ts): 流动 by default, 黑白 ink on paper in either theme, or one fixed colour
    drawn as a slight gradient, a little see-through. */
-:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.3 0 0);
   --wave-b: oklch(0.5 0 0);
   --wave-deep: oklch(0.16 0 0);
   --wave-on: oklch(1 0 0);
 }
-:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root[data-theme="dark"]:not([data-tint="wave"], [data-tint="fixed"]) :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   --wave-a: oklch(0.96 0 0);
   --wave-b: oklch(0.78 0 0);
   --wave-deep: oklch(0.84 0 0);
   --wave-on: oklch(0.16 0 0);
 }
-:root[data-tint="fixed"] :is([data-tint-surface], [data-sky], [data-mobile-dock], [data-phone-handle]) {
+:root[data-tint="fixed"] :is([data-tint-surface], [data-mobile-dock], [data-phone-handle]) {
   /* The chosen colour (a tag's: --tag-* already fitted to the theme), a shade lighter and darker,
      a tenth see-through. */
   --wave-a: color-mix(in oklch, color-mix(in oklch, var(--tint) 86%, white) 90%, transparent);
@@ -59,8 +61,8 @@
   /* Single source of truth for the phone bottom dock, chat composer, Sheet, and FileWindow
      alignment: exact same horizontal edges, bottom clearance, height, and concentric radius so the
      bottom bar never changes width, height, or position across home, chat, sheet, and windows. */
-  --phone-dock-x: max(10px, env(safe-area-inset-left));
-  --phone-dock-r-x: max(10px, env(safe-area-inset-right));
+  --phone-dock-x: max(14px, env(safe-area-inset-left));
+  --phone-dock-r-x: max(14px, env(safe-area-inset-right));
   --phone-dock-bottom: max(14px, calc(env(safe-area-inset-bottom) + 6px));
   --phone-dock-h: 48px;
   --phone-dock-gap: 8px;
@@ -87,6 +89,10 @@
   --chip-bg-a: 13%;
   --chip-ink-mix: var(--ink);
   --chip-ink-a: 74%;
+  --node-chip-bg: 12%;
+  --node-chip-edge: 24%;
+  --node-chip-ink: 58%;
+  --node-chip-ink-base: var(--ink);
   --cap-bg: color-mix(in oklch, var(--tag-orange) 12%, transparent);
   --cap-orange: color-mix(in oklch, var(--tag-orange) 82%, var(--ink));
   --picked-shadow: inset 0 -0.5px 0 oklch(0 0 0 / 0.03), 0 0 0 0.5px oklch(0 0 0 / 0.076), 0 0.5px 1px -0.5px oklch(0 0 0 / 0.16), 0 1.25px 2.5px -1.25px oklch(0 0 0 / 0.085), 0 2.5px 5px -2.5px oklch(0 0 0 / 0.048), 0 4px 8px -4px oklch(0 0 0 / 0.026);
@@ -192,6 +198,10 @@
   --chip-bg-a: 21%;
   --chip-ink-mix: white;
   --chip-ink-a: 68%;
+  --node-chip-bg: 20%;
+  --node-chip-edge: 34%;
+  --node-chip-ink: 46%;
+  --node-chip-ink-base: white;
   --cap-bg: color-mix(in oklch, var(--tag-orange) 16%, transparent);
   --cap-orange: color-mix(in oklch, var(--tag-orange) 86%, var(--ink));
   --picked-shadow: inset 0 0.5px 0 oklch(1 0 0 / 0.12), inset 0 -0.5px 0 oklch(0 0 0 / 0.22), 0 0 0 0.5px oklch(1 0 0 / 0.075), 0 0.5px 1px -0.5px oklch(0 0 0 / 0.65), 0 1.25px 2.25px -1.25px oklch(0 0 0 / 0.42), 0 2.25px 4px -2.25px oklch(0 0 0 / 0.22), 0 3.25px 5.5px -3.25px oklch(0 0 0 / 0.1);
@@ -331,7 +341,7 @@
 /* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {
-  background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
+  background: linear-gradient(var(--ground, var(--paper)) calc(100% - 1.25rem), transparent);
 }
 /* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
    capsule bar, animating only transform and opacity on the compositor. */
@@ -410,6 +420,16 @@
   --radius-lg: calc(13px * var(--s));
   --radius-xl: calc(18px * var(--s));
 }
+/* A list to pick from (pickpop.tsx): as tall as its rows (--rows of a menu's: h-8, a finger's
+   h-9), its foot's room, and no taller than 440px. */
+.pick-list {
+  height: min(calc(var(--rows) * 8 * var(--spacing) + 1.5 * var(--spacing)), calc(440px * var(--s)));
+}
+@media (pointer: coarse) {
+  .pick-list {
+    height: min(calc(var(--rows) * 9 * var(--spacing) + 1.5 * var(--spacing)), calc(440px * var(--s)));
+  }
+}
 /* An icon (lucide's size={n}, in px) at the scale where it is drawn; one sized by a class already is. */
 svg.lucide:not([class*="size-"]) {
   zoom: var(--s);
@@ -420,6 +440,13 @@ html,
 body,
 #root {
   height: 100%;
+}
+/* What scrolls stacks its own: else WebKit stacks each positioned thing in it with the page's, every
+   one a layer clipped by itself, and the page's words over them on another as large as the window.
+   The session list alone, on a Mac (2026-12-23): 556 layers and 240 MB, with this 82 and 145 MB, a
+   fifth less work at each frame. */
+:where(.overflow-auto, .overflow-y-auto, .overflow-x-auto, .overflow-scroll, .overflow-y-scroll, .overflow-x-scroll, .soft-bar) {
+  isolation: isolate;
 }
 /* Nothing kept from scrolling down at the root: the browser's own pull to refresh needs the
    root to be one it may pull (kumo, 2026-11-25: with overflow hidden, or overscroll-behavior none,
@@ -626,6 +653,8 @@ body {
 /* Phone bottom sheet (sessions & settings): flush against left, right, and bottom edges with
    only a crisp top hairline; reserves room inside for the floating bottom bar. */
 .phone-sheet {
+  /* A layer of its own, painted before it is first pulled: a drag only moves it. */
+  will-change: transform;
   left: 0;
   right: 0;
   bottom: 0;
@@ -633,6 +662,31 @@ body {
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   max-height: 100dvh;
   overscroll-behavior: contain;
+}
+/* Under the dock floating over its foot: solid there, what scrolls fading out above it. */
+.sheet-veil {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: calc(var(--phone-stage-foot) + 24px);
+  pointer-events: none;
+  background: linear-gradient(to top, var(--paper) calc(var(--phone-dock-bottom) + var(--phone-dock-h) / 2), transparent);
+}
+/* A scroller in it: its last row clear of the dock and of the fade over it. */
+.sheet-foot {
+  padding-bottom: calc(var(--phone-stage-foot) + 24px);
+}
+/* The same in a phone's large window (file-window.tsx), which keeps its foot for the dock.
+   win-reach: a box down to the window's foot, under the dock; win-foot: a scroller's last row
+   clear of it. */
+[data-dock-foot="away"] {
+  --phone-stage-foot: env(safe-area-inset-bottom, 0px);
+}
+[data-dock-foot] .win-reach {
+  margin-bottom: calc(-1 * var(--phone-stage-foot));
+}
+[data-dock-foot] .win-foot {
+  padding-bottom: calc(var(--phone-stage-foot) + 24px);
 }
 .phone-sheet[data-maximized] {
   height: 100dvh;
@@ -688,13 +742,53 @@ body {
     opacity: 0;
   }
 }
+/* Over a file (data-fold="away") it goes down and out, whole, and comes back as the file is left. */
+.mobile-capsule > :is(.dock-ground, [data-capsule-state]) {
+  transition:
+    transform var(--dur-3) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out);
+}
+.mobile-capsule[data-fold="away"] {
+  pointer-events: none;
+}
+.mobile-capsule[data-fold="away"] > :is(.dock-ground, [data-capsule-state]) {
+  opacity: 0;
+  transform: translateY(24px);
+}
+/* Its ground apart from its keys: folded (data-fold="shut": over a terminal), the ground and the
+   keys go left into the menu key, which stays. Transform and opacity alone: nothing is
+   laid out or painted again as it folds. */
+.mobile-capsule > .dock-ground {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--paper);
+  transform-origin: calc(var(--phone-dock-h) / 2) 50%;
+}
+.mobile-capsule[data-fold] :is(.dock-ground, .dock-keys) {
+  transition:
+    transform var(--dur-3) var(--ease-out),
+    opacity var(--dur-2) var(--ease-out);
+}
+.mobile-capsule[data-fold="shut"] {
+  pointer-events: none;
+}
+.mobile-capsule[data-fold="shut"] .dock-ground {
+  opacity: 0;
+  transform: scaleX(0.16);
+}
+.mobile-capsule[data-fold="shut"] .dock-keys {
+  opacity: 0;
+  transform: translateX(-40%);
+}
+.mobile-capsule[data-fold="shut"] [data-dock-key="fold"] {
+  pointer-events: auto;
+}
 .mobile-capsule[data-ending-style] {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .mobile-capsule .g-pop,
-  .mobile-capsule .row-lamp,
-  .mobile-capsule .row-lamp::after {
+  .mobile-capsule .g-pop {
     animation: none;
   }
 }
@@ -708,6 +802,19 @@ body {
 /* Solid, the blur would be worked out each frame under a ground it cannot be seen through: none,
    and the layer it made (a stacking context) kept, so nothing in it moves in front or behind. */
 @media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    isolation: isolate;
+  }
+  .glass.thick {
+    background: var(--glass-thick-solid);
+  }
+}
+/* The phone app: its web view works a blur out anew each frame what is over or under it moves (the
+   sheet, a popup, a window), and it stuttered (kumo, 2026-12-23). Solid there too. */
+:root[data-app="android"] {
   .glass {
     background: var(--glass-solid);
     -webkit-backdrop-filter: none;
@@ -732,15 +839,6 @@ body {
   }
 }
 
-/* The liquid's paints (chat/liquid.ts draws the effort slider's fill; the user, 2026-11-06), for
-   what shows them still: the level's name, UltraCode's switch. Oil orange, fire, vivid pink. */
-:root {
-  --liquid: linear-gradient(90deg, #e9822f, #ff4a17 45%, #ff2f82);
-}
-.switch.liquid[aria-checked="true"] {
-  background: linear-gradient(to bottom, oklch(1 0 0 / 0.22), oklch(1 0 0 / 0) 55%), var(--liquid);
-}
-
 /* Thin, quiet scrollbars. */
 * {
   scrollbar-width: thin;
@@ -760,6 +858,32 @@ body {
 .thin-bar::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: var(--ink-4);
+}
+/* A popup's quiet bar (ui.tsx Scrolled, bar="soft"): 3px, 4px in from the edge, its ends clear of the
+   round corners. Its room is there whether or not it scrolls (scroll, not auto), and it is the
+   page's own bar on every system (scrollbar-width and -color auto), so html needs no classic-bars
+   for it (otae, 2026-12-22). */
+.soft-bar {
+  overflow-y: scroll;
+  margin-right: 4px;
+}
+@supports selector(::-webkit-scrollbar) {
+  .soft-bar {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .soft-bar::-webkit-scrollbar {
+    width: 3px;
+  }
+  .soft-bar::-webkit-scrollbar-track {
+    margin-block: 12px;
+    background: transparent;
+  }
+  .soft-bar::-webkit-scrollbar-thumb {
+    border: 0;
+    border-radius: 3px;
+    background: color-mix(in oklch, var(--ink-4) 60%, transparent);
+  }
 }
 .no-bar {
   scrollbar-width: none;
@@ -842,6 +966,16 @@ body {
     scrollbar-gutter: auto;
   }
 }
+
+/* What one element is given (in its style) and uses itself: not passed on. Passed on, every element
+   under it has its style worked out and kept apart, never shared: WebKit's store of styles, 16 000
+   at most, held 66 MB for a page of 2 500 elements, half its rows' --msg-face (macOS 27.2,
+   2026-12-23). */
+@property --k-h { syntax: "*"; inherits: false; }
+@property --hue { syntax: "*"; inherits: false; }
+@property --node-tint { syntax: "*"; inherits: false; }
+@property --i { syntax: "*"; inherits: false; }
+@property --stagger-at { syntax: "*"; inherits: false; }
 
 /* a tool kind's icon in the chat */
 .k-tint {
@@ -932,15 +1066,12 @@ body {
 }
 .lamp[data-s="running"] > i {
   background: var(--run);
-  animation: lamp-breathe 1.8s ease-in-out infinite;
 }
 .lamp[data-s="starting"] > i {
   background: var(--start);
-  animation: lamp-breathe 1.4s ease-in-out infinite;
 }
 .lamp[data-s="needs"] > i {
   background: var(--need);
-  animation: lamp-breathe 1.6s ease-in-out infinite;
 }
 .lamp[data-s="error"] > i {
   background: var(--err);
@@ -951,10 +1082,10 @@ body {
 }
 .lamp[data-s="compacting"] > i {
   background: var(--compact);
-  animation: lamp-breathe 1.8s ease-in-out infinite;
 }
 /* A session row's lamp, at its top right: bigger than the logo's, and at work it breathes, a soft
-   halo coming and going (the user, 2026-11-06: a little plainer to see, not loud). */
+   halo coming and going (the user, 2026-11-06: a little plainer to see, not loud); by script, as the
+   logo's (lamp.ts). One that breathes does not pop in. */
 .row-lamp {
   position: relative;
   display: block;
@@ -972,8 +1103,6 @@ body {
   border-radius: 50%;
   background: color-mix(in oklch, var(--halo, var(--run)) 26%, transparent);
   opacity: 0;
-  animation: inherit;
-  animation-name: row-halo;
 }
 /* The halo is the breathing ones' alone: a lamp that holds still (error, elsewhere, offline) took
    its green from the pop it came in with, held at its end (kumo, 2026-12-03: red over green). */
@@ -982,18 +1111,18 @@ body {
 }
 .row-lamp[data-s="running"] {
   background: var(--run);
-  animation: row-breathe 2s ease-in-out infinite;
+  animation: none;
 }
 .row-lamp[data-s="starting"] {
   background: var(--start);
-  animation: row-breathe 1.6s ease-in-out infinite;
+  animation: none;
 }
 /* Waiting on you: amber, breathing, in its own place in the list (the user, 2026-11-08: no group
    of its own; a light to come over). */
 .row-lamp[data-s="needs"] {
   --halo: var(--need);
   background: var(--need);
-  animation: row-breathe 1.6s ease-in-out infinite;
+  animation: none;
 }
 .row-lamp[data-s="error"] {
   background: var(--err);
@@ -1008,38 +1137,7 @@ body {
 .row-lamp[data-s="compacting"] {
   --halo: var(--compact);
   background: var(--compact);
-  animation: row-breathe 2s ease-in-out infinite;
-}
-@keyframes row-breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
-}
-@keyframes row-halo {
-  0%,
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-  50% {
-    opacity: 0;
-    transform: scale(0.54);
-  }
-}
-@keyframes lamp-breathe {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.35;
-    transform: scale(0.78);
-  }
+  animation: none;
 }
 
 /* A message picked, on its grey plate (chat/channel/pickplates.tsx): its bubble the paper of a
@@ -1065,27 +1163,30 @@ body {
   background: radial-gradient(closest-side, color-mix(in oklch, var(--compact) 55%, transparent), transparent);
   animation: ring-glow 2.4s ease-in-out infinite;
 }
+/* Each part that moves is an <svg> of its own: one inside an <svg> has no layer in WebKit, and the page
+   draws it each frame. */
 .ring-spell > svg {
   position: relative;
+  grid-area: 1 / 1;
 }
 .ring-ebb {
   animation: ring-ebb 2.4s ease-in-out infinite;
-}
-.ring-orbit,
-.ring-dust {
-  transform-box: view-box;
-  transform-origin: center;
 }
 .ring-orbit {
   animation: ring-turn 1.3s linear infinite;
 }
 .ring-dust {
   opacity: 0.75;
-  animation: ring-turn 7s linear infinite reverse;
+  animation: ring-back 7s linear infinite;
 }
 @keyframes ring-turn {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes ring-back {
+  to {
+    transform: rotate(-360deg);
   }
 }
 @keyframes ring-ebb {
@@ -1277,20 +1378,28 @@ body {
   }
 }
 
-/* A light sweeping across a tool call still running. */
+/* A light sweeping across a tool call still running: the words in ink under a veil of the page's
+   own colour, a gap in it going across, moved by transform alone, on the compositor. The words'
+   own gradient moving (background-position) was a style and a paint of the page each frame for as
+   long as a tool ran: a fifth of a core in WebKit, measured on a Mac. Stands on paper only. */
 .shine {
-  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%) 0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  position: relative;
+  overflow: hidden;
+  color: var(--ink);
+}
+.shine::after {
+  --veil: color-mix(in srgb, var(--paper) 48%, transparent);
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -200%;
+  width: 300%;
+  background: linear-gradient(90deg, var(--veil) 40%, transparent 50%, var(--veil) 60%);
+  pointer-events: none;
   animation: shine 2.2s linear infinite;
 }
 @keyframes shine {
-  from {
-    background-position: 100% 0;
-  }
   to {
-    background-position: 0 0;
+    transform: translateX(66.667%);
   }
 }
 
@@ -1331,13 +1440,17 @@ body {
   opacity: 0.4;
 }
 
+/* Under the update's curtain (app.tsx UpgradeCurtain) nothing of the page moves. */
+[data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *),
+[data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *)::before,
+[data-upgrading] :not([data-upgrade-curtain], [data-upgrade-curtain] *)::after {
+  animation-play-state: paused !important;
+}
+
 /* Still screenshots (?still=1): the infinite animations frozen. */
-[data-still] .lamp > i,
-[data-still] .row-lamp,
-[data-still] .row-lamp::after,
 [data-still] .wait-dot,
 [data-still] .send-ring,
-[data-still] .shine {
+[data-still] .shine::after {
   animation-play-state: paused;
   animation-delay: -0.2s;
 }
@@ -1466,6 +1579,52 @@ html[data-slicing="1"] * {
   cursor: default;
 }
 
+/* A card's banner (glow.tsx): from one hue to another (--glow-h, --glow-i), both pale; under a
+   colour tag (--glow-tag), that colour thinned with the paper. None passed on (test/inlinevars). */
+@property --glow-h {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --glow-i {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 28;
+}
+@property --glow-tag {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --glow-a {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --glow-b {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.face-glow {
+  --glow-a: oklch(0.85 0.085 var(--glow-h));
+  --glow-b: oklch(0.93 0.05 var(--glow-i));
+  background: linear-gradient(115deg, var(--glow-a), var(--glow-b));
+}
+[data-theme="dark"] .face-glow {
+  --glow-a: oklch(0.42 0.085 var(--glow-h));
+  --glow-b: oklch(0.3 0.05 var(--glow-i));
+}
+.face-glow[data-tagged] {
+  --glow-a: color-mix(in oklab, var(--glow-tag) 44%, var(--paper));
+  --glow-b: color-mix(in oklab, var(--glow-tag) 22%, var(--paper));
+}
+.face-glow[data-live] {
+  transition:
+    --glow-a var(--dur-3) var(--ease-out),
+    --glow-b var(--dur-3) var(--ease-out);
+}
+
 /* A list's chosen row: white paper lifted off the rail (see --picked). */
 /* Reusable universal gradient utilities (通用渐变, inside any [data-tint-surface] / waveTint). */
 @utility g-tint-grad {
@@ -1500,10 +1659,20 @@ html[data-slicing="1"] * {
   background-color: color-mix(in oklch, var(--hue, var(--tag-blue)) var(--chip-bg-a), transparent);
   color: color-mix(in oklch, var(--hue, var(--tag-blue)) var(--chip-ink-a), var(--chip-ink-mix));
 }
-@utility g-chip-cap {
-  background-color: var(--cap-bg);
-  color: var(--cap-orange);
-  text-decoration: line-through;
+/* Remote node pill tinted from its avatar's outer-ring OKLab hue (kumo, 2026-12-22):
+   mixed in oklab (not oklch) to avoid low-chroma hue drift toward magenta in Chromium. */
+@utility g-node-chip {
+  background-color: color-mix(in oklab, var(--node-tint) var(--node-chip-bg), var(--paper));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--node-tint) var(--node-chip-edge), transparent);
+  color: color-mix(in oklab, var(--node-tint) var(--node-chip-ink), var(--node-chip-ink-base));
+}
+@media (forced-colors: active) {
+  [data-node-chip] {
+    background-color: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
 }
 /* A member's card its bound one's tag pressed points at (members.tsx BindTag): a ring of the
    set's colour, gone in a second. */
@@ -1570,9 +1739,9 @@ html[data-slicing="1"] * {
   box-shadow: inset 0 0 0 0.5px var(--disc-edge);
 }
 
-/* Agent/script message header timestamp on narrow or coarse-pointer screens: zero inline width at
+/* Agent/script message header timestamp on PHONE portrait screens: zero inline width at
    rest, overlays the right edge with a paper fade when revealed. */
-@media (max-width: 639px), (pointer: coarse) {
+@media (max-width: 519px), (max-width: 767px) and (orientation: portrait) {
   .lead-when {
     pointer-events: none;
     position: absolute;
@@ -1581,7 +1750,52 @@ html[data-slicing="1"] * {
     display: flex;
     align-items: center;
     padding-left: 0.875rem;
-    background: linear-gradient(to right, transparent, var(--paper) 12px);
+    background: linear-gradient(to right, transparent, var(--ground, var(--paper)) 12px);
+  }
+}
+
+/* A message in the phone's layout (kumo, 2026-12-22): a small page with much to read, so its words
+   get the room. Its face is on its name's line, its words under both, a step in from the face
+   (--msg-in) so they read as its own; yours the same from the right. A computer has the room: its
+   faces stay beside the words. .msg-row: the face first, then its column (its head, its words).
+   --msg-face: the face's size (chat/size.ts useChatFace), set once for all the rows. */
+@media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
+  :root,
+  .chat-scope {
+    --msg-in: 16px;
+    --msg-face: round(calc(24px * var(--s)), 1px);
+  }
+  .msg-row {
+    position: relative;
+    display: block;
+  }
+  .msg-row:not([data-mine]) {
+    padding-right: 6px;
+    padding-left: var(--msg-in);
+  }
+  .msg-row[data-mine] {
+    padding-right: var(--msg-in);
+    padding-left: 24px;
+  }
+  .msg-row > :first-child:not(.msg-col) {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+  .msg-row[data-mine] > :first-child:not(.msg-col) {
+    right: 0;
+    left: auto;
+  }
+  .msg-row > .msg-gap {
+    display: none;
+  }
+  .msg-head {
+    min-height: var(--msg-face);
+    padding-left: calc(var(--msg-face) + 8px - var(--msg-in));
+  }
+  [data-mine] > .msg-col > .msg-head {
+    padding-right: calc(var(--msg-face) + 8px - var(--msg-in));
+    padding-left: 0;
   }
 }
 
@@ -1661,3 +1875,8 @@ html[data-slicing="1"] * {
 @media (forced-colors: active) {
   .ir-brightness { appearance: auto; }
 }
+
+/* From one of our pages to the next: the one before over it till it is whole, then faded (public/theme.js). */
+@view-transition { navigation: auto; }
+:root[data-arriving]::view-transition-old(root) { z-index: 1; animation: none; mix-blend-mode: normal; }
+:root[data-arriving]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

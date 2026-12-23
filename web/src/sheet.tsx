@@ -13,6 +13,7 @@
 import { waveTint } from "./wavehue";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { t } from "./i18n";
+import { inHand } from "./inhand";
 import { motion } from "./motion";
 import { cn, keep, kept } from "./ui";
 import { fingersUp, wheelBegan } from "./wheelway";
@@ -65,14 +66,31 @@ const FIRST = { half: "max(320px, 65dvh)", tall: "85dvh", full: "100dvh" } as co
 const firstPx = { half: () => Math.max(320, innerHeight * 0.65), tall: () => innerHeight * 0.85, full: () => innerHeight };
 const minPhonePx = () => Math.max(320, innerHeight * 0.5);
 
-/** Syncs a committed phone panel height ratio (0 = default 65dvh) across Sheet and --phone-panel-h. */
-export function commitPhonePanelHeight(ratio: number) {
-  told.get("phone")?.forEach((f) => f(ratio));
+// The windows' height, --phone-panel-h, on each window itself: on the root, every element of the
+// page was styled again as a panel was let go (kumo, 2026-12-23: 429 ms on a slow phone).
+const panelWins = new Set<HTMLElement>();
+let panelH: string = FIRST.half;
+function setPanelH(val: string) {
+  if (panelH === val) return;
+  panelH = val;
+  for (const el of panelWins) el.style.setProperty("--phone-panel-h", val);
+}
+/** Keeps a window's --phone-panel-h what the phone's panels are left at, till let go. */
+export function sizedAsPanel(el: HTMLElement): () => void {
+  panelWins.add(el);
+  el.style.setProperty("--phone-panel-h", panelH);
+  return () => void panelWins.delete(el);
+}
+
+/** Syncs a committed phone panel height ratio (0 = default 65dvh) across Sheet and the windows.
+ *  behind: let go of a window, over the sheet: the sheet is drawn again once the window has been
+ *  painted where it stays. */
+export function commitPhonePanelHeight(ratio: number, behind = false) {
+  setPanelH(ratio ? `max(50dvh, ${ratio * 100}dvh)` : FIRST.half);
+  const tell = () => told.get("phone")?.forEach((f) => f(ratio));
+  if (behind) painted(tell);
+  else tell();
   keep(KEPT + "phone", ratio ? String(ratio) : null);
-  if (typeof document !== "undefined") {
-    const val = ratio ? `max(50dvh, ${ratio * 100}dvh)` : FIRST.half;
-    document.documentElement.style.setProperty("--phone-panel-h", val);
-  }
 }
 
 /** Shared top ceiling (px) for every draggable mobile bottom panel (.phone-sheet and .win). */
@@ -160,156 +178,228 @@ export function PhoneDragHandle() {
           flip();
         } else lastTap.current = e.timeStamp;
       }}
-      className="relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
+      className="no-ring group/handle relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
-      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full opacity-75 transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
+      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full in-data-crown:bg-(--wave-on,#fff) in-data-crown:bg-none opacity-75 group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-ink/30 group-focus-visible/handle:ring-offset-2 group-focus-visible/handle:ring-offset-paper transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
   );
 }
 
-/** Attaches 1:1 GPU-composited vertical drag-resizing along the top handle/bar of any PHONE
- *  FileWindow (.win). During the drag, height is expanded once to the max roof and only GPU
- *  `translate3d` updates per animation frame (zero layout reflow, zero :root style recalc, zero
- *  React re-renders); final height is committed once on release to sync every panel. */
-export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, enabled: boolean) {
-  useEffect(() => {
-    if (!enabled) return;
-    let from: { x: number; y: number; h: number } | null = null;
-    let mine = false;
-    let tall = 0;
-    let most = 0;
-    let floor = 0;
-    let first = 0;
-    let maxed = false; // as tall as the window as it was taken (kumo #280): let go near the top, it stays so
-    let pressed = false;
-    let raf = 0;
+let selectingOff = false;
+function noSelect(on: boolean) {
+  if (selectingOff === on) return;
+  selectingOff = on;
+  const s = document.documentElement.style;
+  s.userSelect = on ? "none" : "";
+  s.setProperty("-webkit-user-select", on ? "none" : "");
+}
+const noClick = (e: MouseEvent) => (e.stopPropagation(), e.preventDefault());
+function swallowClick(ms: number) {
+  addEventListener("click", noClick, { capture: true, once: true });
+  setTimeout(() => removeEventListener("click", noClick, true), ms);
+}
 
-    const roof = (el?: HTMLElement | null) => phonePanelRoof(el);
-    let selectingOff = false;
-    const noSelect = (on: boolean) => {
-      if (selectingOff === on) return;
-      selectingOff = on;
-      const s = document.documentElement.style;
-      s.userSelect = on ? "none" : "";
-      s.setProperty("-webkit-user-select", on ? "none" : "");
-    };
-    const noClick = (e: MouseEvent) => (e.stopPropagation(), e.preventDefault());
-    const swallowClick = (ms: number) => {
-      addEventListener("click", noClick, { capture: true, once: true });
-      setTimeout(() => removeEventListener("click", noClick, true), ms);
-    };
+/** A finger's moves and its end go to what it went down on. That taken from the page meanwhile (a row
+ *  of the composer's stack answered, the chat turned), they no longer reach the window: heard there,
+ *  or the sheet stood half out for good. */
+function stayWith(down: TouchEvent, move: (e: TouchEvent) => void, end: () => void) {
+  const el = down.target;
+  if (!(el instanceof Node)) return;
+  const moved = (e: Event) => void (el.isConnected || move(e as TouchEvent));
+  const over = () => {
+    el.removeEventListener("touchmove", moved);
+    el.removeEventListener("touchend", over);
+    el.removeEventListener("touchcancel", over);
+    if (!el.isConnected) end();
+  };
+  el.addEventListener("touchmove", moved, { passive: false });
+  el.addEventListener("touchend", over);
+  el.addEventListener("touchcancel", over);
+}
 
-    const paint = () => {
-      raf = 0;
-      const popup = popupRef.current;
-      if (popup && mine) popup.style.transform = `translate3d(0, ${most - tall}px, 0)`;
-    };
+type PanelResizeOpts = {
+  getEl: () => HTMLElement | null;
+  canStart?: () => boolean;
+  headPx: () => number;
+  ignoreSelector: string;
+  firstHeight: () => number;
+  initialHeight: (node: HTMLElement, first: number) => number;
+  isMaximized: () => boolean;
+  bounds: (node: HTMLElement, first: number, fromH: number, maxed: boolean) => { most: number; floor: number };
+  maxedHeight?: string;
+  restHeight?: (g: number) => string;
+  restTransform?: string;
+  onCommit: (g: number, wasMaxed: boolean) => void;
+  onDismiss?: (x: number, node: HTMLElement | null, topOffset: number) => void;
+  canDismiss?: () => boolean;
+  resetOnDestroy?: boolean;
+};
 
-    const begin = (x: number, y: number, el: Element | null) => {
-      const popup = popupRef.current;
-      if (!popup || popup.hidden || popup.hasAttribute("data-closed") || popup.hasAttribute("data-ending-style")) return;
-      if (!el?.closest || !popup.contains(el)) return;
-      // From its grip down (as tall as the window, the grip is under the status bar).
-      const top = Math.max(popup.getBoundingClientRect().top, (popup.querySelector("[data-phone-handle]") ?? popup).getBoundingClientRect().top);
-      if (y - top > WIN_DRAG_HEAD) return;
-      if (el.closest(`${OWN_MOVES}, input, textarea, [data-window-close]`)) return;
-      from = { x, y, h: popup.offsetHeight || firstPx.half() };
-      mine = false;
-      first = firstPx.half();
-      maxed = getPhonePanelMaximized();
-    };
+/** Shared 1:1 GPU-composited vertical grip resize lifecycle for Sheet and phone FileWindow. */
+function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; destroy: () => void } {
+  let from: { x: number; y: number; h: number } | null = null;
+  let mine = false;
+  let tall = 0;
+  let sunk = 0; // px dragged below floor (non-maximized, dismiss-capable panels)
+  let prevHeight = "";
+  let most = 0;
+  let floor = 0;
+  let first = 0;
+  let maxed = false; // as tall as the window as it was taken (kumo #280): let go near the top, it stays so
+  let pressed = false;
+  let raf = 0;
 
-    const step = (x: number, y: number) => {
-      if (!from) return false;
-      const dy = y - from.y;
-      if (!mine) {
-        const dx = Math.abs(x - from.x);
-        if (Math.max(Math.abs(dy), dx) < 6) return false;
-        if (dx > Math.abs(dy)) {
-          from = null;
-          return false;
-        }
-        const popup = popupRef.current;
-        if (!popup) return false;
-        mine = true;
-        most = roof(popup);
-        if (maxed) most = Math.max(most, from.h);
-        floor = Math.min(most, minPhonePx());
-        tall = Math.max(floor, Math.min(most, from.h - dy));
-        noSelect(true);
-        getSelection()?.removeAllRanges();
-        beginPhonePanelSizing(popup, most, from.h, tall);
-        return true;
+  const canDismiss = () => !!opts.onDismiss && (opts.canDismiss ? opts.canDismiss() : true);
+  const restTransform = opts.restTransform ?? "";
+
+  const paint = () => {
+    raf = 0;
+    const node = opts.getEl();
+    if (node && mine) node.style.transform = `translate3d(0, ${most - tall + sunk}px, 0)`;
+  };
+
+  const begin = (x: number, y: number, el: Element | null) => {
+    const node = opts.getEl();
+    if (!node || node.hidden || node.hasAttribute("data-closed") || node.hasAttribute("data-ending-style")) return;
+    if (opts.canStart && !opts.canStart()) return;
+    if (!el?.closest || !node.contains(el)) return;
+    // From its grip down (as tall as the window, the grip is under the status bar).
+    const box = node.getBoundingClientRect();
+    const top = Math.max(box.top, (node.querySelector("[data-phone-handle]") ?? node).getBoundingClientRect().top);
+    if (y - top > opts.headPx()) return;
+    if (el.closest(opts.ignoreSelector)) return;
+    first = opts.firstHeight();
+    maxed = opts.isMaximized();
+    from = { x, y, h: opts.initialHeight(node, first) };
+    mine = false;
+    sunk = 0;
+  };
+
+  const step = (x: number, y: number) => {
+    if (!from) return false;
+    const dy = y - from.y;
+    if (!mine) {
+      const dx = Math.abs(x - from.x);
+      if (Math.max(Math.abs(dy), dx) < 6) return false;
+      if (dx > Math.abs(dy)) {
+        from = null;
+        return false;
       }
-      tall = Math.max(floor, Math.min(most, from.h - dy));
-      if (!raf) raf = requestAnimationFrame(paint);
+      const node = opts.getEl();
+      if (!node) return false;
+      mine = true;
+      inHand(true);
+      prevHeight = node.style.height;
+      ({ most, floor } = opts.bounds(node, first, from.h, maxed));
+      const raw = from.h - dy;
+      tall = Math.max(floor, Math.min(most, raw));
+      sunk = !maxed && canDismiss() ? Math.max(0, floor - raw) : 0;
+      // A mouse's drag alone chooses words; a finger's does not, once its moves are taken.
+      if (pressed) noSelect(true);
+      getSelection()?.removeAllRanges();
+      beginPhonePanelSizing(node, most, from.h, tall - sunk);
       return true;
-    };
+    }
+    const raw = from.h - dy;
+    tall = Math.max(floor, Math.min(most, raw));
+    sunk = !maxed && canDismiss() ? Math.max(0, floor - raw) : 0;
+    if (!raf) raf = requestAnimationFrame(paint);
+    return true;
+  };
 
-    const end = () => {
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
-      if (from && mine) {
-        const popup = popupRef.current;
-        const settled = tall >= most - SNAP ? most : tall;
-        const leaveMax = maxed && settled < most;
-        if (!maxed || settled < most) {
-          const g = Math.abs(settled - first) <= SNAP ? 0 : settled / innerHeight;
-          if (leaveMax) setPhonePanelMaximized(false);
-          commitPhonePanelHeight(g);
-        }
-        if (popup) {
-          finishPhonePanelSizing(popup, () => {
-            if (leaveMax) popup.removeAttribute("data-maximized");
-            popup.style.height = "";
-            popup.style.maxHeight = "";
-            popup.style.transform = "";
+  const end = () => {
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+    if (from && mine) {
+      inHand(false);
+      // Let go near its first height it goes back to it, near the window's top up to it; else
+      // it stays as tall as it was made, on this device.
+      const node = opts.getEl();
+      const settled = tall >= most - SNAP ? most : tall;
+      const keepTop = (el: HTMLElement) => el.offsetHeight - floor + sunk;
+      if (maxed && settled >= most) {
+        if (node) {
+          finishPhonePanelSizing(node, () => {
+            node.style.maxHeight = "";
+            node.style.height = opts.maxedHeight ?? "";
+            node.style.transform = restTransform;
           });
         }
-        noSelect(false);
-        swallowClick(500);
+      } else if (!maxed && canDismiss() && sunk >= DISMISS) {
+        let topOffset = 0;
+        if (node) {
+          finishPhonePanelSizing(node, () => {
+            node.style.maxHeight = "";
+            node.style.height = prevHeight;
+            topOffset = keepTop(node);
+            node.style.transform = `translateY(${topOffset}px)`;
+          });
+        }
+        opts.onDismiss!(from.x, node, topOffset);
+      } else {
+        const g = Math.abs(settled - first) <= SNAP ? 0 : settled / innerHeight;
+        opts.onCommit(g, maxed);
+        if (node) {
+          finishPhonePanelSizing(node, () => {
+            if (maxed) node.removeAttribute("data-maximized");
+            node.style.maxHeight = "";
+            node.style.height = opts.restHeight ? opts.restHeight(g) : "";
+            node.style.transform = sunk > 0 ? `translateY(${keepTop(node)}px)` : restTransform;
+          });
+          if (sunk > 0) node.style.transform = restTransform;
+        }
       }
-      from = null;
-      mine = false;
-    };
-
-    const start = (e: TouchEvent) => {
-      const p = e.touches[0];
-      if (e.touches.length !== 1 || !p) return;
-      begin(p.clientX, p.clientY, e.target as Element | null);
-    };
-    const move = (e: TouchEvent) => {
-      const p = e.touches[0];
-      if (p && step(p.clientX, p.clientY) && e.cancelable) e.preventDefault();
-    };
-    const mdown = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || e.button !== 0) return;
-      begin(e.clientX, e.clientY, e.target as Element | null);
-      pressed = !!from;
-    };
-    const mmove = (e: PointerEvent) => {
-      if (!pressed) return;
-      if (step(e.clientX, e.clientY)) e.preventDefault();
-      else if (!from) pressed = false;
-    };
-    const mup = () => {
-      if (!pressed) return;
-      pressed = false;
       noSelect(false);
-      end();
-    };
+      // No tap where it was held and moved; held on a key and let go where it was, the key's.
+      swallowClick(500);
+    }
+    from = null;
+    mine = false;
+    sunk = 0;
+    prevHeight = "";
+  };
 
-    addEventListener("touchstart", start, { passive: true });
-    addEventListener("touchmove", move, { passive: false });
-    addEventListener("touchend", end);
-    addEventListener("touchcancel", end);
-    addEventListener("pointerdown", mdown);
-    addEventListener("pointermove", mmove);
-    addEventListener("pointerup", mup);
-    addEventListener("pointercancel", mup);
-    return () => {
+  const start = (e: TouchEvent) => {
+    const p = e.touches[0];
+    if (e.touches.length !== 1 || !p) return;
+    begin(p.clientX, p.clientY, e.target as Element | null);
+    if (from) stayWith(e, move, end);
+  };
+  const move = (e: TouchEvent) => {
+    const p = e.touches[0];
+    if (p && step(p.clientX, p.clientY) && e.cancelable) e.preventDefault();
+  };
+  const mdown = (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    begin(e.clientX, e.clientY, e.target as Element | null);
+    pressed = !!from;
+  };
+  const mmove = (e: PointerEvent) => {
+    if (!pressed) return;
+    if (step(e.clientX, e.clientY)) e.preventDefault();
+    else if (!from) pressed = false;
+  };
+  const mup = () => {
+    if (!pressed) return;
+    pressed = false;
+    noSelect(false);
+    end();
+  };
+
+  addEventListener("touchstart", start, { passive: true });
+  addEventListener("touchmove", move, { passive: false });
+  addEventListener("touchend", end);
+  addEventListener("touchcancel", end);
+  addEventListener("pointerdown", mdown);
+  addEventListener("pointermove", mmove);
+  addEventListener("pointerup", mup);
+  addEventListener("pointercancel", mup);
+  return {
+    active: () => !!from,
+    destroy: () => {
+      if (mine) inHand(false);
       if (raf) cancelAnimationFrame(raf);
       removeEventListener("touchstart", start);
       removeEventListener("touchmove", move);
@@ -320,30 +410,104 @@ export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, en
       removeEventListener("pointerup", mup);
       removeEventListener("pointercancel", mup);
       removeEventListener("click", noClick, true);
-      const popup = popupRef.current;
-      if (popup) {
-        restoreSizingScrolls(popup);
-        popup.removeAttribute("data-sizing");
-        popup.style.height = "";
-        popup.style.maxHeight = "";
-        popup.style.transform = "";
-        popup.style.willChange = "";
-        popup.style.removeProperty("transition");
+      const node = opts.getEl();
+      if (node) {
+        restoreSizingScrolls(node);
+        if (opts.resetOnDestroy) {
+          node.removeAttribute("data-sizing");
+          node.style.height = "";
+          node.style.maxHeight = "";
+          node.style.transform = "";
+          node.style.willChange = "";
+          node.style.removeProperty("transition");
+        }
       }
       noSelect(false);
-    };
+    },
+  };
+}
+
+/** Attaches 1:1 GPU-composited vertical drag-resizing along the top handle/bar of any PHONE
+ *  FileWindow (.win). During the drag, height is expanded once to the max roof and only GPU
+ *  `translate3d` updates per animation frame (zero layout reflow, zero :root style recalc, zero
+ *  React re-renders); final height is committed once on release to sync every panel. When onClose
+ *  is given, dragging DISMISS px past the floor (not while maximized) dismisses the window down
+ *  via --unfold-from without overwriting the saved height. */
+export function usePhonePanelDrag(popupRef: RefObject<HTMLDivElement | null>, enabled: boolean, onClose?: () => void) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!enabled) return;
+    const resize = attachPanelResize({
+      getEl: () => popupRef.current,
+      headPx: () => WIN_DRAG_HEAD,
+      ignoreSelector: `${OWN_MOVES}, input, textarea, [data-window-close]`,
+      firstHeight: () => firstPx.half(),
+      initialHeight: (node, first) => node.offsetHeight || first,
+      isMaximized: getPhonePanelMaximized,
+      bounds: (node, _first, fromH, maxed) => {
+        let most = phonePanelRoof(node);
+        if (maxed) most = Math.max(most, fromH);
+        return { most, floor: Math.min(most, minPhonePx()) };
+      },
+      onCommit: (g, wasMaxed) => {
+        if (wasMaxed) setPhonePanelMaximized(false);
+        commitPhonePanelHeight(g, true);
+      },
+      canDismiss: () => !!closeRef.current,
+      onDismiss: (_x, node, topOffset) => {
+        if (node) {
+          const drop = topOffset >= node.offsetHeight ? `translateY(${topOffset + 20}px)` : "translateY(calc(100% + 20px))";
+          node.style.setProperty("--unfold-from", drop);
+          node.style.transform = "";
+        }
+        closeRef.current?.();
+        if (node) {
+          // Defer until after React commits data-closed (e.g. batched inside act or transitions).
+          queueMicrotask(() => {
+            if (!node.hasAttribute("data-closed") && !node.hasAttribute("data-ending-style")) {
+              node.style.removeProperty("--unfold-from");
+            }
+          });
+        }
+      },
+      resetOnDestroy: true,
+    });
+    return resize.destroy;
   }, [popupRef, enabled]);
 }
 
-/** Whether a swipe up from x brings the foot's sheet: it began in the window's left quarter. */
-export const atLeft = (x: number) => x < innerWidth / 4;
 
 /** size: half the window, most of it, all of it (no chat open: not to be sized), or as tall as what
  *  it holds; made taller or shorter, as the user left it, kept by name. raised: at least most of
  *  the window (searching, for the keyboard). from: where across the window a swipe up may begin to
  *  bring it, told to setOpen as it comes out; onPull: told as a swipe up begins to bring it, where. head: px from its top that are its head, where a swipe
  *  down or a hold may begin, if not HEAD (its grip and the tabs' line, pager.tsx). */
-export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
+/** Its place, out by part 0..1: shut, past its own height. */
+const outBy = (part: number) => `translateY(calc(${(1 - part) * 100}% + ${(1 - part) * 20}px))`;
+/** f once the frame under way has been painted. */
+const painted = (f: () => void) => requestAnimationFrame(() => setTimeout(f, 0));
+const sheets = new Map<string, HTMLElement>();
+let glides = 0; // the latest glide begun, or the latest time the sheet was taken in hand
+/** Sheet name's glide out or away begun at once, then told: what the page draws again for it (the
+ *  dock, the chat under it, the chat opened from it) comes once the compositor has the glide, and
+ *  holds none of it up (kumo, 2026-12-22). Told, and the page has it otherwise (a chat opened in the
+ *  same draw put it away): it goes where the page has it. */
+export function glideSheet(name: string, out: boolean, tell: () => void) {
+  const el = sheets.get(name);
+  if (!el) return tell();
+  el.style.transition = "";
+  el.style.transform = outBy(out ? 1 : 0);
+  const mine = ++glides;
+  painted(() => {
+    tell();
+    painted(() => painted(() => {
+      if (mine === glides && el.inert === out) el.style.transform = outBy(out ? 0 : 1);
+    }));
+  });
+}
+
+export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; crown?: ReactNode; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // Going down, it keeps its size till it is down: a chat picked from the whole window's sheet put
@@ -355,8 +519,6 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     const t = setTimeout(() => setSize(want), motion.dur(3) + 40);
     return () => clearTimeout(t);
   }, [open, want, size]);
-  // While a finger drags it: how far it is out, 0..1; null when it is not dragged.
-  const [drag, setDrag] = useState<number | null>(null);
   // As tall as it was left, a share of the window (0: its first height), and its px while sized.
   const [grown, setGrown] = useState(() => Math.min(1, Number(kept(KEPT + name)) || 0));
   const skipGlide = useRef(false);
@@ -387,6 +549,13 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
   }, [open]);
   const now = useRef({ open, setOpen, zone, size, name, head, onPull, maximized, grown });
   now.current = { open, setOpen, zone, size, name, head, onPull, maximized, grown };
+
+  useEffect(() => {
+    const el = panel.current;
+    if (!el) return;
+    sheets.set(name, el);
+    return () => void (sheets.get(name) === el && sheets.delete(name));
+  }, [name]);
 
   // Its height, for the chat to keep its newest above it: once it is still, not each frame of it
   // growing or of the keyboard moving the window's foot, each a redraw of the whole page.
@@ -459,29 +628,9 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     return () => removeEventListener("keydown", key);
   }, [open]);
 
-  // A vertical swipe: up from the composer while shut (its box too while it has nothing to scroll);
-  // down from the grip or the head while out. Undecided
-  // till it has moved 8px; then it is the sheet's only if it went more down or up than across, and a
-  // way it may go. Held still there first, the finger sizes it instead, up or down.
+  // A vertical swipe up from the composer while shut (its box too while it has nothing to scroll).
+  // While out, the grip resize gesture is handled by the shared attachPanelResize helper.
   useEffect(() => {
-    let from: { x: number; y: number; t: number; open: boolean; h: number; box: boolean } | null = null;
-    let mine = false;
-    let held = false; // the finger sizes it
-    let at = 0;
-    let tall = 0; // its height as sized, px
-    let sunk = 0; // px dragged below floor (non-maximized)
-    let prevHeight = "";
-    let most = 0;
-    let floor = 0;
-    let first = 0; // its first height, px: let go near it, it goes back to it
-    let maxed = false; // as tall as the window as it was taken: let go near the top, it stays so
-    let last = { y: 0, t: 0, v: 0 };
-    let raf = 0;
-    const paintSize = () => {
-      raf = 0;
-      const el = panel.current;
-      if (el && held && mine) el.style.transform = `translate3d(0, ${most - tall + sunk}px, 0)`;
-    };
     const height = () => panel.current?.offsetHeight || innerHeight / 2;
     // How tall it may be made: up to the chat's top bar's lower edge (none: the window's top).
     const roof = () => innerHeight - (document.querySelector("main header")?.getBoundingClientRect().bottom ?? 0);
@@ -491,100 +640,85 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       const b = body.current;
       return el && b ? el.offsetHeight - b.clientHeight + ((b.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0) : 0;
     };
-    let selectingOff = false;
-    const noSelect = (on: boolean) => {
-      if (selectingOff === on) return;
-      selectingOff = on;
-      const s = document.documentElement.style;
-      s.userSelect = on ? "none" : "";
-      s.setProperty("-webkit-user-select", on ? "none" : "");
+    const resize = attachPanelResize({
+      getEl: () => panel.current,
+      canStart: () => now.current.open && now.current.size !== "full",
+      headPx: () => now.current.head || HEAD,
+      ignoreSelector: `${OWN_MOVES}, input, textarea`,
+      firstHeight: () => (now.current.size === "fit" ? fits() : firstPx[now.current.size]()),
+      initialHeight: (node) => node.offsetHeight || innerHeight / 2,
+      isMaximized: () => now.current.maximized,
+      bounds: (node, first, fromH, maxed) => {
+        let most = now.current.name === "phone" ? phonePanelRoof(node) : Math.max(LOW, roof());
+        // As tall as the window, it is taken from there (kumo #280: its grip stays, and sizes it).
+        if (maxed) most = Math.max(most, fromH);
+        const floor = now.current.name === "phone" ? Math.min(most, minPhonePx()) : Math.min(LOW, first);
+        return { most, floor };
+      },
+      maxedHeight: FIRST.full,
+      restHeight: (g) => (g ? `max(50dvh, ${g * 100}dvh)` : now.current.size === "fit" ? "" : FIRST[now.current.size]),
+      restTransform: "translateY(calc(0% + 0px))",
+      onCommit: (g, wasMaxed) => {
+        if (wasMaxed || g !== now.current.grown) skipGlide.current = true;
+        if (wasMaxed) setPhonePanelMaximized(false);
+        if (now.current.name === "phone") {
+          commitPhonePanelHeight(g);
+        } else {
+          told.get(now.current.name)?.forEach((f) => f(g));
+          keep(KEPT + now.current.name, g ? String(g) : null);
+        }
+      },
+      onDismiss: (x) => now.current.setOpen(false, x),
+    });
+
+    // Dragged, it is moved by hand, a frame at a time, nothing drawn again by React: neither here
+    // nor in the page (kumo, 2026-12-22: 上滑 stuttered as it began and as it was let go).
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const el = panel.current;
+      if (!el || !mine) return;
+      el.style.transition = "none";
+      el.style.transform = outBy(at);
     };
-    const noClick = (e: MouseEvent) => (e.stopPropagation(), e.preventDefault());
-    const swallowClick = (ms: number) => {
-      addEventListener("click", noClick, { capture: true, once: true });
-      setTimeout(() => removeEventListener("click", noClick, true), ms);
-    };
+    let from: { x: number; y: number; t: number; h: number; box: boolean } | null = null;
+    let mine = false;
+    let at = 0;
+    let last = { y: 0, t: 0, v: 0 };
     // A finger, or a mouse (a computer's window as narrow as a phone's): the mouse brings it from
     // the composer's stack, its box too while the box is empty; with words in it, a drag there
     // chooses them (kumo #149: 上滑 on a computer too). The box is most of the composer: refused
     // there, the drag worked from its rim alone. A wheel or a touchpad's two fingers over the
     // stack bring it (wheel below).
     const begin = (x: number, y: number, t: number, el: Element | null, mouse: boolean) => {
-      if (!el?.closest) return;
-      // Shut, a swipe up brings it (the composer, its box);
-      // out, its head dragged up or down sizes it at once, no hold first; dragged past its floor
-      // (not full-page) and let go, it closes without saving that height, or by a press outside it or the Ir again.
-      const { open } = now.current;
-      if (!open) {
-        // None while a card waits for an answer: the composer is away, the cards scroll (chat.tsx).
-        if (document.querySelector(`[${PULL}][data-asking]`)) return;
-        // The composer's box too, while it has nothing to scroll: all of it, as it first is (the
-        // user, 2026-11-07); grown past its height, it scrolls its words.
-        const box = el.closest("textarea");
-        // Nor from what takes a finger's moves itself (a slider, 选择文字's joystick: kumo,
-        // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in.
-        if ((mouse && box?.value) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest(`input, [role=listbox], [role=dialog], [role=menu], ${OWN_MOVES}`) || !now.current.zone(x)) return;
-        // From the composer's stack (and the empty pane's box) alone: not from the conversation,
-        // where a finger moving up is reading on (kumo, 2026-11-25: it came up from anywhere).
-        if (!el.closest(`[${PULL}]`)) return;
-        from = { x, y, t, open, h: height(), box: !!box };
-        mine = false;
-        held = false;
-        last = { y, t, v: 0 };
-        return;
-      }
-      const box = panel.current?.getBoundingClientRect();
-      const top = (panel.current?.querySelector("[data-phone-handle]") ?? panel.current)?.getBoundingClientRect().top ?? 0;
-      if (!box || !panel.current!.contains(el) || y - Math.max(box.top, top) > (now.current.head || HEAD) || el.closest(`${OWN_MOVES}, input, textarea`)) return;
-      if (now.current.size === "full") return;
-      maxed = now.current.maximized;
-      from = { x, y, t, open, h: height(), box: false };
+      if (!el?.closest || now.current.open) return;
+      // None while a card waits for an answer: the composer is away, the cards scroll (chat.tsx).
+      if (document.querySelector(`[${PULL}][data-asking]`)) return;
+      // The composer's box too, while it has nothing to scroll: all of it, as it first is (the
+      // user, 2026-11-07); grown past its height, it scrolls its words.
+      const box = el.closest("textarea");
+      // Nor from what takes a finger's moves itself (a slider, 选择文字's joystick: kumo,
+      // 2026-12-08, pushed up it brought the sheet), nor from the bar it is in: one in the foot, below;
+      // the home page round its foot takes its own too, and a swipe up on the foot is still the sheet's.
+      if ((mouse && box?.value) || (box && box.scrollHeight > box.clientHeight + 1) || el.closest("input, [role=listbox], [role=dialog], [role=menu]") || !now.current.zone(x)) return;
+      // From the composer's stack (and the empty pane's box) alone: not from the conversation,
+      // where a finger moving up is reading on (kumo, 2026-11-25: it came up from anywhere).
+      const foot = el.closest(`[${PULL}]`);
+      if (!foot || foot.contains(el.closest(OWN_MOVES))) return;
+      from = { x, y, t, h: height(), box: !!box };
       mine = false;
-      held = true;
       last = { y, t, v: 0 };
-      const { size } = now.current;
-      first = size === "fit" ? fits() : firstPx[size]();
     };
     const start = (e: TouchEvent) => {
       const p = e.touches[0];
       if (e.touches.length !== 1 || !p) return;
       begin(p.clientX, p.clientY, e.timeStamp, e.target as Element | null, false);
+      if (from) stayWith(e, move, end);
     };
     // Whether it went the sheet's way: then the event is its own (no scroll, no words chosen).
     const step = (x: number, y: number, t: number) => {
       if (!from) return false;
       const dy = y - from.y;
-      if (held) {
-        // Up or down: GPU-only translate3d sizing (zero layout reflow or React re-renders per frame).
-        if (!mine) {
-          const dx = Math.abs(x - from.x);
-          if (Math.max(Math.abs(dy), dx) < 6) return false;
-          if (dx > Math.abs(dy)) {
-            from = null;
-            return false;
-          }
-          const el = panel.current;
-          if (!el) return false;
-          mine = true;
-          prevHeight = el.style.height;
-          most = now.current.name === "phone" ? phonePanelRoof(el) : Math.max(LOW, roof());
-          // As tall as the window, it is taken from there (kumo #280: its grip stays, and sizes it).
-          if (maxed) most = Math.max(most, from.h);
-          floor = now.current.name === "phone" ? Math.min(most, minPhonePx()) : Math.min(LOW, first);
-          const raw = from.h - dy;
-          tall = Math.max(floor, Math.min(most, raw));
-          sunk = maxed ? 0 : Math.max(0, floor - raw);
-          noSelect(true);
-          getSelection()?.removeAllRanges();
-          beginPhonePanelSizing(el, most, from.h, tall - sunk);
-          return true;
-        }
-        const raw = from.h - dy;
-        tall = Math.max(floor, Math.min(most, raw));
-        sunk = maxed ? 0 : Math.max(0, floor - raw);
-        if (!raf) raf = requestAnimationFrame(paintSize);
-        return true;
-      }
       if (!mine) {
         const dx = Math.abs(x - from.x);
         if (from.box && t - from.t > HOLD) {
@@ -597,12 +731,14 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
           return false;
         }
         mine = true;
+        glides++;
+        inHand(true);
         // Coming out: what it will show, told before it is seen.
         now.current.onPull?.(from.x);
       }
       at = Math.min(1, Math.max(0, -dy / from.h));
       last = { y, t, v: (y - last.y) / Math.max(1, t - last.t) };
-      setDrag(at);
+      if (!raf) raf = requestAnimationFrame(paint);
       return true;
     };
     const move = (e: TouchEvent) => {
@@ -610,69 +746,21 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       if (p && step(p.clientX, p.clientY, e.timeStamp) && e.cancelable) e.preventDefault();
     };
     const end = () => {
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
-      if (from && held) {
-        // Let go near its first height it goes back to it, near the window's top up to it; else
-        // it stays as tall as it was made, on this device.
-        const el = panel.current;
-        const settled = tall >= most - SNAP ? most : tall;
-        const keepTop = (node: HTMLElement) => `translateY(${node.offsetHeight - floor + sunk}px)`;
-        if (mine && maxed && settled >= most) {
-          if (el) finishPhonePanelSizing(el, () => {
-            el.style.maxHeight = "";
-            el.style.height = FIRST.full;
-            el.style.transform = "translateY(calc(0% + 0px))";
-          });
-        } else if (mine && !maxed && sunk >= DISMISS) {
-          if (el) {
-            finishPhonePanelSizing(el, () => {
-              el.style.maxHeight = "";
-              el.style.height = prevHeight;
-              el.style.transform = keepTop(el);
-            });
-          }
-          now.current.setOpen(false, from.x);
-        } else if (mine) {
-          const g = Math.abs(settled - first) <= SNAP ? 0 : settled / innerHeight;
-          if (maxed || g !== now.current.grown) skipGlide.current = true;
-          if (maxed) setPhonePanelMaximized(false);
-          if (now.current.name === "phone") {
-            commitPhonePanelHeight(g);
-          } else {
-            told.get(now.current.name)?.forEach((f) => f(g));
-            keep(KEPT + now.current.name, g ? String(g) : null);
-          }
-          if (el) {
-            finishPhonePanelSizing(el, () => {
-              if (maxed) el.removeAttribute("data-maximized");
-              el.style.maxHeight = "";
-              el.style.height = g ? `max(50dvh, ${g * 100}dvh)` : now.current.size === "fit" ? "" : FIRST[now.current.size];
-              el.style.transform = sunk > 0 ? keepTop(el) : "translateY(calc(0% + 0px))";
-            });
-            if (sunk > 0) el.style.transform = "translateY(calc(0% + 0px))";
-          }
-        }
-        noSelect(false);
-        // No tap where it was held and moved; held on a key and let go where it was, the key's.
-        if (mine) swallowClick(500);
-      } else if (from && mine) {
+      if (from && mine) {
+        inHand(false);
         // A flick decides by its way; a slow drag by where it was let go: out once half of it is up.
         const out = Math.abs(last.v) > 0.4 ? last.v < 0 : at > 0.5;
-        now.current.setOpen(out, from.x);
-        setDrag(null);
+        const x = from.x;
+        cancelAnimationFrame(raf);
+        raf = 0;
+        glideSheet(now.current.name, out, () => out && now.current.setOpen(true, x));
       }
       from = null;
       mine = false;
-      held = false;
-      sunk = 0;
-      prevHeight = "";
     };
     // Held on its head: no menu of the page's own; it is the hold if the timer has not been yet.
     const menu = (e: Event) => {
-      if (from?.open) e.preventDefault();
+      if (resize.active()) e.preventDefault();
     };
     // The mouse: no words chosen while it drags, and no click where it is let go.
     let pressed = false;
@@ -685,13 +773,13 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       if (!pressed) return;
       if (step(e.clientX, e.clientY, e.timeStamp)) {
         e.preventDefault();
-        if (!held) noSelect(true);
+        noSelect(true);
       } else if (!from) pressed = false;
     };
     const mup = () => {
       if (!pressed) return;
       pressed = false;
-      if (mine && !held) swallowClick(0);
+      if (mine) swallowClick(0);
       noSelect(false);
       end();
     };
@@ -723,7 +811,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       else if (now.current.size !== "full") now.current.setOpen(false, e.clientX);
     };
     const wheel = (e: WheelEvent) => {
-      if (now.current.open && !from) return headWheel(e);
+      if (now.current.open && !resize.active()) return headWheel(e);
       if (now.current.open || from || e.ctrlKey || !e.deltaY || e.timeStamp < calmTill) return;
       const el = e.target as Element | null;
       if (!el?.closest?.(`[${PULL}]`) || document.querySelector(`[${PULL}][data-asking]`) || !now.current.zone(e.clientX)) return;
@@ -748,7 +836,9 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
     addEventListener("pointerup", mup);
     addEventListener("pointercancel", mup);
     return () => {
-      if (raf) cancelAnimationFrame(raf);
+      if (mine) inHand(false);
+      cancelAnimationFrame(raf);
+      resize.destroy();
       removeEventListener("touchstart", start);
       removeEventListener("touchmove", move);
       removeEventListener("touchend", end);
@@ -760,19 +850,17 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       removeEventListener("pointerup", mup);
       removeEventListener("pointercancel", mup);
       removeEventListener("click", noClick, true);
-      if (panel.current) restoreSizingScrolls(panel.current);
       noSelect(false);
     };
   }, []);
 
-  const out = drag ?? (open ? 1 : 0);
   // As tall as it was left (at least half-screen on the main phone sheet), else its first height;
   // keep one steady height across Sessions / Inbox / Search / Settings / Usage / Terminal / Files.
   const left = grown ? `max(50dvh, ${grown * 100}dvh)` : size === "fit" ? undefined : FIRST[size];
   const height = size === "full" || maximized ? FIRST.full : name === "phone" ? left : raised ? `max(${FIRST.tall}, ${left ?? "0px"})` : left;
   useLayoutEffect(() => {
     if (name !== "phone" || typeof document === "undefined") return;
-    document.documentElement.style.setProperty("--phone-panel-h", left ?? FIRST.half);
+    setPanelH(left ?? FIRST.half);
   }, [name, left]);
   const fixed = size !== "fit" || grown > 0 || maximized;
   return (
@@ -781,21 +869,32 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       role="region"
       aria-label={label}
       data-maximized={maximized || undefined}
-      inert={!open && drag === null}
+      inert={!open}
       className={cn(
-        "phone-sheet g-sheet group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper pb-(--phone-stage-foot) [-webkit-touch-callout:none]",
+        "phone-sheet g-sheet group/sheet fixed z-40 flex flex-col overflow-hidden bg-paper [-webkit-touch-callout:none]",
         // Up to the window's top: under the status bar, its corners square and top hairline dropped.
         (size === "full" || maximized || grown >= 0.99) && "rounded-t-none border-t-0 pt-[env(safe-area-inset-top)]",
-        drag !== null && "[transition:none]",
       )}
       // Shut, past its own height.
-      style={{ transform: `translateY(calc(${(1 - out) * 100}% + ${(1 - out) * 20}px))`, height }}
+      style={{ transform: outBy(open ? 1 : 0), height }}
     >
-      {name === "phone" && size !== "full" && <PhoneDragHandle />}
+      {/* The crown (serverrail.tsx): its ground goes up behind the grip to the sheet's own
+          corners, and what the sheet holds lies over its foot as a page of its own. */}
+      {crown ? (
+        <div ref={waveTint} data-tint-surface="" data-crown="" className="relative shrink-0 pb-4 [background:linear-gradient(90deg,var(--wave-a),var(--wave-deep))]">
+          <PhoneDragHandle />
+          {crown}
+        </div>
+      ) : (
+        name === "phone" && size !== "full" && <PhoneDragHandle />
+      )}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
-      <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
+      <div ref={body} className={cn("relative min-h-0", !!crown && "-mt-4 rounded-t-xl bg-paper pt-2", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}
       </div>
+      {/* What it holds goes on under the dock, fading out over it (kumo, 2026-12-22: it was cut off
+          in a line at the dock's top); its scrollers end above it (sheet-foot). */}
+      <span aria-hidden className="sheet-veil" />
     </div>
   );
 }

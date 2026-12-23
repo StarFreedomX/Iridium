@@ -1,10 +1,11 @@
 // Light toasts (plan "风格": frosted, popping in), one manager for the page: an action's receipt or
 // error, a turn done elsewhere with a key to open it.
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, Download } from "lucide-react";
+import { CircleAlert, Download, X } from "lucide-react";
 import type { CSSProperties } from "react";
 import { ApiError, noAnswer } from "./api/client";
 import type { Agent } from "./api/types.gen";
+import { faultOf, faultText } from "./faults";
 import { t } from "./i18n";
 import { Logo } from "./ui";
 
@@ -23,9 +24,6 @@ export function toast(title: string, { description, timeout, ...data }: Data & {
   return toasts.add({ title, description, timeout: timeout ?? (data.error ? 8000 : data.undo || data.open ? 6000 : 2500), data });
 }
 
-/** The codes of a refusal for access, whose message says why and who can grant it. */
-const told = new Set(["no_permission", "forbidden"]);
-
 /** An error's words for a toast. */
 /** What went wrong, for people: the network gone, the service down a moment (a gateway's 502-504,
  *  as while it restarts), a bare status said as one; else the server's own words. */
@@ -33,17 +31,15 @@ export const errText = (e: unknown) => {
   if (e instanceof TypeError) return t("err.offline");
   if (noAnswer(e)) return t("err.noAnswer");
   if (e instanceof ApiError && /^\d+$/.test(e.message)) return e.status >= 502 && e.status <= 504 ? t("err.unavailable") : t("err.status", { code: e.status });
-  // The server's code in this page's words where they are written (code.<code>), else its own
-  // (kumo, 2026-12-02: 「gate: name taken」 shown as it came). A refusal for access is told whole:
-  // why, and who can grant it (kumo, 2026-12-15).
-  if (e instanceof ApiError) {
-    const code = (e.body as { code?: unknown } | null | undefined)?.code;
-    if (code === "node_updating") return t("top.updating");
-    const said = typeof code === "string" && !told.has(code) ? (t as (k: string) => string | undefined)(`code.${code}`) : undefined;
-    if (said) return said;
-  }
+  // Its registered cause in this page's words; one told whole (an access refusal: why, and who can
+  // grant it; what was wrong with what was asked) as the server says it (faults.ts).
+  const said = faultText(faultOf(e));
+  if (said) return said;
   return e instanceof Error ? e.message : String(e);
 };
+
+/** An action's failure told. */
+export const failed = (e: unknown) => void toast(t("err.action"), { error: true, description: errText(e) });
 
 /** Why the gate refused a name (bad_name, its nameError) in this page's words; "" another error. */
 export const badName = (e: unknown) => {
@@ -92,7 +88,7 @@ export function ToastList({ onJump }: { onJump: (id: string) => void }) {
     const d = toast.data as Data | undefined;
     const progress = d?.progress;
     return (
-      <Toast.Root key={toast.id} toast={toast} swipeDirection={progress ? [] : undefined} className="g-pop-t glass thick float flex h-10 max-w-full items-center gap-2.5 rounded-full pr-1.5 pl-3.5 text-sm text-ink">
+      <Toast.Root key={toast.id} toast={toast} data-overlay-keep="" swipeDirection={progress ? [] : undefined} className="g-pop-t glass thick float flex h-10 max-w-full items-center gap-2.5 rounded-full pr-1.5 pl-3.5 text-sm text-ink">
         {d?.agent && <Logo agent={d.agent} size={15} />}
         {d?.error && <CircleAlert size={15} className="shrink-0 text-err" />}
         {progress && <DownloadRing pct={progress.pct} />}
@@ -113,20 +109,25 @@ export function ToastList({ onJump }: { onJump: (id: string) => void }) {
           <Toast.Action onClick={progress.cancel} className={toastKey}>
             {t("me.cancel")}
           </Toast.Action>
-        ) : d?.undo ? (
-          <Toast.Close onClick={d.undo} className={toastKey}>
-            {t("toast.undo")}
-          </Toast.Close>
-        ) : d?.open ? (
-          <Toast.Close onClick={d.open} className={toastKey}>
-            {t("toast.open")}
-          </Toast.Close>
-        ) : d?.jump ? (
-          <Toast.Close onClick={() => onJump(d.jump!)} className={toastKey}>
-            {t("toast.open")}
-          </Toast.Close>
         ) : (
-          <span className="w-2" />
+          <>
+            {d?.undo ? (
+              <Toast.Close onClick={d.undo} className={toastKey}>
+                {t("toast.undo")}
+              </Toast.Close>
+            ) : d?.open ? (
+              <Toast.Close onClick={d.open} className={toastKey}>
+                {t("toast.open")}
+              </Toast.Close>
+            ) : d?.jump ? (
+              <Toast.Close onClick={() => onJump(d.jump!)} className={toastKey}>
+                {t("toast.open")}
+              </Toast.Close>
+            ) : null}
+            <Toast.Close aria-label={t("nav.close")} className="g-press grid size-6 shrink-0 place-items-center rounded-full text-ink-3 hover:g-picked hover:text-ink">
+              <X size={13} />
+            </Toast.Close>
+          </>
         )}
       </Toast.Root>
     );

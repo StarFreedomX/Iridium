@@ -296,8 +296,8 @@ func TestNonGuestOnly(t *testing.T) {
 	if code := l.asLogin(web, info.ID, "POST", "/v1/internal/invites", api.NewInvite{Login: info.ID}, nil); code != 403 {
 		t.Errorf("a guest issues itself a link: %d", code)
 	}
-	if code := l.asLogin(web, kumo, "POST", "/v1/internal/invites", api.NewInvite{Login: info.ID}, nil); code != 200 {
-		t.Errorf("a login not a guest issues another a link: %d", code)
+	if code := l.asLogin(web, kumo, "POST", "/v1/internal/invites", api.NewInvite{Login: info.ID}, nil); code != 403 {
+		t.Errorf("an admin, not the Master, issues another a link: %d", code)
 	}
 
 	// GitHub tokens are scoped strictly to the current turn's active holders (#649, #652).

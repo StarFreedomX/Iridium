@@ -31,7 +31,10 @@ type Tunnel struct {
 	// Changed is told when the unit started or went (the page shows whether it runs).
 	Changed func()
 
-	mu sync.Mutex // one Check at a time
+	mu      sync.Mutex // one Check at a time
+	infoMu  sync.Mutex
+	running bool
+	pid     int
 }
 
 // UnitName names the tunnel's unit for the Iridium whose state directory is state: two Iridiums
@@ -86,6 +89,7 @@ func (t *Tunnel) Check(ctx context.Context) error {
 	}
 	if !on {
 		if !us.Exists {
+			t.setInfo(false, 0)
 			return nil
 		}
 		t.logf("public: stopping the tunnel")
@@ -93,6 +97,7 @@ func (t *Tunnel) Check(ctx context.Context) error {
 			return err
 		}
 		err := t.gone(ctx)
+		t.setInfo(false, 0)
 		t.changed()
 		return err
 	}
@@ -102,7 +107,14 @@ func (t *Tunnel) Check(ctx context.Context) error {
 		if err := t.Launcher.Start(ctx, u); err != nil {
 			return err
 		}
+		if after, aerr := t.Launcher.State(ctx, t.Name); aerr == nil && after.Exists {
+			t.setInfo(true, after.MainPID)
+		} else {
+			t.setInfo(true, 0)
+		}
 		t.changed()
+	} else {
+		t.setInfo(true, us.MainPID)
 	}
 	// The old system service: down once this one runs (both may serve the tunnel a moment, as
 	// Cloudflare lets several connectors), and no longer named.
@@ -152,4 +164,19 @@ func (t *Tunnel) logf(format string, a ...any) {
 	if t.Logf != nil {
 		t.Logf(format, a...)
 	}
+}
+
+func (t *Tunnel) setInfo(running bool, pid int) {
+	t.infoMu.Lock()
+	t.running = running
+	t.pid = pid
+	t.infoMu.Unlock()
+}
+
+// Info returns the last observed running state and main PID without shelling out.
+func (t *Tunnel) Info() (running bool, pid int, unit, dir string) {
+	t.infoMu.Lock()
+	running, pid = t.running, t.pid
+	t.infoMu.Unlock()
+	return running, pid, t.Name, t.Dir
 }

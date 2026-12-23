@@ -114,3 +114,10 @@ func openWriter(path string) (*os.File, error) {
 
 // noReader: a write found no holder reading.
 func noReader(err error) bool { return errors.Is(err, syscall.EPIPE) }
+
+// KillGroup sends SIGKILL to the held child's process group (best effort).
+func KillGroup(dir string) {
+	if pid := ReadPID(dir); pid > 0 {
+		_ = unix.Kill(-pid, unix.SIGKILL)
+	}
+}

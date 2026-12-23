@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
@@ -89,11 +90,12 @@ func TestLiveWorkFirst(t *testing.T) {
 	n := g.ev.count()
 	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "Done."})
 	l := g.ev.since(n)
-	if len(l) != 2 || l[0].what != "message-updated" || l[0].m.Seq != 3 || l[0].m.D.Work.Running {
-		t.Fatalf("work done: %s", whats(l))
+	// The new words first: a page takes the old line away as they come, never before.
+	if len(l) != 2 || l[0].what != "message-created" || l[0].m.Seq != 4 || l[0].m.Text != "Done." {
+		t.Fatalf("words: %s %q", whats(l), l[0].m.Text)
 	}
-	if l[1].what != "message-created" || l[1].m.Seq != 4 || l[1].m.Text != "Done." {
-		t.Fatalf("words: %s %q", whats(l), l[1].m.Text)
+	if l[1].what != "message-updated" || l[1].m.Seq != 3 || l[1].m.D.Work.Running {
+		t.Fatalf("work done: %s", whats(l))
 	}
 }
 
@@ -295,6 +297,36 @@ func TestLiveThinking(t *testing.T) {
 	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
 	if w := work(); w.Running || w.Thinking != 0 {
 		t.Fatalf("its turn's end: %+v", w)
+	}
+}
+
+// Words said and the turn not over, nothing told since (its agent writes a long call): a moment
+// after, the message says it is at work; the call is its first step. A turn over in that moment
+// leaves its reply without work.
+func TestLiveGoesOnAfterWords(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+	work := func(seq int64) *channel.Work {
+		m, _ := g.log.Get("c1", seq)
+		return m.D.Work
+	}
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "I will draw six."})
+	if w := work(3); w != nil {
+		t.Fatalf("at work as it said it: %+v", w)
+	}
+	g.wait("at work a moment after", func() bool { w := work(3); return w != nil && w.Running && w.Thinking != 0 && w.Steps == 0 })
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
+	if w := work(3); !w.Running || w.Steps != 1 || w.Tool != "Bash" || w.Thinking != 0 {
+		t.Fatalf("its call: %+v", w)
+	}
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Done."})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: "Done."})
+	time.Sleep(goesOnAfter + 200*time.Millisecond)
+	g.r.Settled(3 * time.Second)
+	if w := work(4); w != nil {
+		t.Fatalf("its reply, the turn over: %+v", w)
 	}
 }
 
@@ -647,5 +679,41 @@ func TestDelayedCompletionAfterTool(t *testing.T) {
 	}
 	if err != nil || !slices.Equal(got, []string{"Checking.", "Done."}) || rows[2].D.Work == nil || rows[2].D.Work.Steps != 1 {
 		t.Fatalf("messages %q, err %v", got, err)
+	}
+}
+
+func TestLiveStreamingButtonNotSplitBySubagentTool(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 2, "s1")
+	g.called("s1", "t1", "c1", 2)
+	const full = "请选择：\n<button type=\"send\">确定执行</button>\n<at name=\"kumo\" wait=\"确认执行\"/>"
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnStart, From: "app1"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "请选择：\n<button type=\""})
+	// Half-streamed <button type=" must stay hidden during live streaming.
+	if m, ok := g.log.Get("c1", 3); !ok || m.Text != "请选择：" {
+		t.Fatalf("live draft leaked raw button prefix: %+v", m)
+	}
+	// Interleaved background subagent tool call must not split or settle the parent's draft.
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTool, Tool: "read", ToolParent: "subagent:f784a945-767e-4c53-948b-167ecc7ebd58"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeWriting, Text: "send\">确定执行</button>\n<at name=\"kumo\" wait=\"确认执行\"/>"})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeMessage, Text: full})
+	g.notice("s1", "t1", session.Notice{Kind: session.NoticeTurnEnd, Text: full})
+
+	rows, err := g.log.List("c1", 0, -1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("expected single continuous reply #3, got %d rows: %+v", len(rows), rows)
+	}
+	m := rows[2]
+	if m.Seq != 3 || m.Text != "请选择：" {
+		t.Fatalf("message #3 = seq %d text %q, want #3 %q", m.Seq, m.Text, "请选择：")
+	}
+	if len(m.D.Buttons) != 1 || m.D.Buttons[0].Type != "send" || m.D.Buttons[0].Label != "确定执行" || m.D.Buttons[0].Text != "确定执行" {
+		t.Fatalf("buttons = %+v", m.D.Buttons)
+	}
+	if m.D.Wait == nil || m.D.Wait.Text != "确认执行" {
+		t.Fatalf("wait = %+v", m.D.Wait)
 	}
 }

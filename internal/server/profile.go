@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 
@@ -576,6 +577,11 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	if err := s.colorAgent(ctx, c, id, p.Color); err != nil {
 		return err
 	}
+	if p.Packs != nil {
+		if err := s.wearPacks(ident.AgentOf(s.self, id), *p.Packs); err != nil {
+			return err
+		}
+	}
 	if len(what) == 0 {
 		return nil
 	}
@@ -660,7 +666,7 @@ func (s *Server) patchChannel(ctx context.Context, c caller, ch string, p api.Ch
 		// A state said (ir channel need): its work no more going on past its turn.
 		if me := cmp.Or(c.session, c.Session); me != "" {
 			s.relay.MarkChannelState(me, ch)
-			s.m.GoesOn(me, "")
+			s.goesOn(me, "")
 		}
 		if err := s.setChannelNeed(c, ch, *p.Need, ""); err != nil {
 			return err
@@ -873,9 +879,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 	inChMentions := append(slices.Clone(agentMentions), inChPersonMentions...)
 	allMentions := append(slices.Clone(agentMentions), allPersonMentions...)
 
-	// A platform mismatch is evidence for a retry, never permission to
-	// redirect. Only suggest members visible in this channel.
-	var retry string
+	var unsure []string // those missing as people are told of them
 	for _, wt := range st.Waits {
 		if wt.ID != "" {
 			matched := false
@@ -898,7 +902,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				}
 			}
 			if !matched {
-				plan.Missing = append(plan.Missing, wt.ID)
+				plan.Missing, unsure = append(plan.Missing, wt.ID), append(unsure, wt.ID)
 			}
 			continue
 		}
@@ -932,22 +936,25 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				continue
 			}
 		}
-		if wt.HasPlatform && len(found) == 0 && retry == "" {
-			retry = fmt.Sprintf("指定平台「%s」无匹配。", cmp.Or(wt.Platform, "本机"))
-			var platforms []string
+		who := wt.Name
+		if wt.HasPlatform && len(found) == 0 {
+			// Told where the channel has that name, never handed on there by guess.
+			who += "（平台 " + cmp.Or(wt.Platform, "本机") + " 无此成员"
+			var at []string
 			for _, m := range deliver.Matches(inChMentions, wt.Name, "", false) {
-				platforms = append(platforms, cmp.Or(m.Platform, "本机"))
+				at = append(at, cmp.Or(m.Platform, "本机"))
 			}
-			if len(platforms) > 0 {
-				retry += "请核对后重新 @ " + wt.Name + "（" + strings.Join(platforms, "、") + "）。"
+			if len(at) > 0 {
+				who += "，频道内同名成员：" + strings.Join(at, "、")
 			}
+			who += "）"
 		}
-		plan.Missing = append(plan.Missing, wt.Name)
+		plan.Missing, unsure = append(plan.Missing, wt.Name), append(unsure, who)
 	}
 	// The final reply has no sender to retry a misspelled handoff. Tell
 	// the people following the turn and make the intended target explicit.
 	if len(plan.Missing) > 0 {
-		need = head("未能确定交接对象 "+strings.Join(plan.Missing, "、")+"。"+retry+need, 200)
+		need = head("未能确定交接对象 "+strings.Join(unsure, "、")+"。"+need, 200)
 	}
 	if len(targets) == 0 || len(plan.Missing) > 0 {
 		for _, m := range s.autoNeedRecipients(c, ch) {
@@ -971,6 +978,9 @@ func (s *Server) patchPerson(c caller, p api.ProfilePatch) error {
 	}
 	if p.Color != nil {
 		return fmt.Errorf("%w: color: an agent's alone", session.ErrBadRequest)
+	}
+	if p.Packs != nil {
+		return s.wearPacks(s.memberOf(c), *p.Packs)
 	}
 	return nil
 }
@@ -996,7 +1006,7 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.session == "" {
 		if err := s.patchPerson(c, p); err != nil {
-			s.profileFault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		out, _ := s.personProfile(c.ID())
@@ -1005,21 +1015,13 @@ func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.patchAgent(r.Context(), c, c.session, r.URL.Query().Get("channel"), p); err != nil {
-		s.profileFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, s.agentProfile(r.Context(), c.session))
 }
 
 // profileFault answers with an error of a card's change.
-func (s *Server) profileFault(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, channel.ErrNick), errors.Is(err, channel.ErrNickTaken), errors.Is(err, channel.ErrFarNick):
-		s.memberFault(w, r, err)
-	default:
-		s.error(w, r, err)
-	}
-}
 
 // memberAccessOf returns person's effective access on this node ("host" for a local login, or
 // "link:<id>" for a linked peer's login), plus whether c may change it in place on the card.
@@ -1034,9 +1036,11 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			return nil
 		}
 		isMaster := m.Master != "" && person == m.Master
-		a := m.Users[person]
+		a, row := m.Users[person]
 		if isMaster {
 			a = fullAccess
+		} else if !row {
+			a = hostDefault
 		}
 		return &api.MemberAccess{
 			Machine: store.Host,
@@ -1045,6 +1049,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			Bash:    a.Bash,
 			All:     a.All,
 			Guilds:  a.Guilds,
+			Harness: a.Harness,
 			Manage:  s.canManageAccess(c, store.Host, person, m),
 		}
 	}
@@ -1067,6 +1072,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 		Bash:    a.Bash,
 		All:     a.All,
 		Guilds:  a.Guilds,
+		Harness: a.Harness,
 		Manage:  s.canManageAccess(c, machine, person, m),
 	}
 }
@@ -1123,7 +1129,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.patchPerson(c, p); err != nil {
-			s.profileFault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		out, _ := s.personProfile(person)
@@ -1133,7 +1139,7 @@ func (s *Server) memberCardPatch(w http.ResponseWriter, r *http.Request) {
 	}
 	in := r.URL.Query().Get("channel")
 	if err := s.patchAgent(r.Context(), c, id, in, p); err != nil {
-		s.profileFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	out := s.agentProfile(r.Context(), id)
@@ -1177,7 +1183,7 @@ func (s *Server) channelProfilePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.patchChannel(r.Context(), c, ch, p); err != nil {
-		s.profileFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	out := s.channelProfile(ch)
@@ -1298,7 +1304,7 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.TrimSpace(req.Q)
 	if q == "" {
-		refuse(w, http.StatusBadRequest, "bad_request", "q: the words to look for")
+		refuse(w, fault.BadRequest, "q: the words to look for")
 		return
 	}
 	limit := req.Limit
@@ -1307,7 +1313,7 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 	}
 	limit = min(limit, api.RecallMax)
 	out := []api.RecallHit{}
-	found, err := s.ch.Find(s.recallChannels(c, c.session, req.All), q, req.Before, limit)
+	found, err := s.findBy(s.recallChannels(c, c.session, req.All), q, req.By, req.Before, limit)
 	if err != nil {
 		s.error(w, r, err)
 		return
@@ -1326,9 +1332,35 @@ func (s *Server) recall(w http.ResponseWriter, r *http.Request) {
 			chans[m.Channel] = a
 		}
 		out = append(out, api.RecallHit{Kind: "message", Channel: m.Channel, Name: a.name, Seq: m.Seq, Who: relay.WhoOf(m.Message, a.by), At: m.At, Head: excerpt(s.MaskText(m.Text), q, 120),
-			Get: fmt.Sprintf("ir api message.get channel_id=%s message_id=%d", m.Channel, m.Seq), Key: m.Key})
+			Get: fmt.Sprintf("ir read %s %d", m.Channel, m.Seq), Key: m.Key})
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// findBy is channel.Find of the messages said by by (satori.Service.SaidBy; "" anyone).
+func (s *Server) findBy(channels []string, q, by string, before int64, limit int) ([]channel.Found, error) {
+	if by = strings.TrimSpace(by); by == "" {
+		return s.ch.Find(channels, q, before, limit)
+	}
+	const page = 200
+	is, out := s.sat.SaidBy(by), []channel.Found{}
+	for {
+		found, err := s.ch.Find(channels, q, before, page)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range found {
+			if is(m.Message) {
+				if out = append(out, m); len(out) == limit {
+					return out, nil
+				}
+			}
+		}
+		if len(found) < page {
+			return out, nil
+		}
+		before = found[len(found)-1].Key
+	}
 }
 
 // excerpt is text in one line, at most n characters of it, around the first of the words of q

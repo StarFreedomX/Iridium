@@ -1,7 +1,7 @@
 # A tag v* builds the release: the web app embedded, one static binary per platform packed as
 # iridium-<os>-<arch>.tar.gz, the desktop app's downloads (iridium-app-*: the binary on Linux and
-# Windows, Iridium.app zipped on macOS, signed with rcodesign), SHA256SUMS, and the notes: the
-# changelog, then the sizes. `ir update` and the settings page read the latest release
+# Windows, Iridium.app zipped on macOS, signed with rcodesign; Android's APK), SHA256SUMS, and the
+# notes: the changelog, then the sizes. `ir update` and the settings page read the latest release
 # (internal/update).
 #
 # Each push to main builds a beta the same way (kumo, 2026-12-09; #161): named for its commit,
@@ -162,8 +162,63 @@ jobs:
           path: dist
           retention-days: 1
 
+  # The Android app (scripts/android.sh), signed by Iridium's own key (ANDROID_KEYSTORE: the keystore
+  # in base64, ANDROID_KEYSTORE_PASSWORD), which each version must have to go in over the one before.
+  # A release goes out without it if this fails, or without the key.
+  android:
+    needs: [version, frontend]
+    if: needs.version.outputs.version != ''
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-${{ hashFiles('go.mod', 'go.sum') }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend
+      - run: tar -xf frontend.tar
+      - name: build
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_BASE: ${{ needs.version.outputs.base }}
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NO_WEB: 1
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "no ANDROID_KEYSTORE: no APK" >&2; exit 1; }
+          export IRIDIUM_ANDROID_KEYSTORE="$RUNNER_TEMP/iridium.jks"
+          (umask 077; printf '%s' "$KEYSTORE" | base64 -d >"$IRIDIUM_ANDROID_KEYSTORE")
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36" >/dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          go install "github.com/egoist/mygo/cmd/mygo@$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          scripts/android.sh "$VERSION" dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-android
+          path: dist
+          retention-days: 1
+
   publish:
-    needs: [version, check, build]
+    needs: [version, check, build, android]
+    # android is waited for, not needed: all but its own outcome as it would be without it.
+    if: ${{ !cancelled() && needs.version.outputs.version != '' && needs.check.result == 'success' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -194,10 +249,76 @@ jobs:
         if: github.ref_type == 'branch'
         env:
           GH_TOKEN: ${{ github.token }}
-        # The newest 10 betas kept; the older go, their tags too.
+        # The newest 10 betas kept; the older go, their tags too. A draft, left by a run cancelled
+        # as it published, goes as well: it has no tag yet, and asking for one to go is an error.
         run: |
-          gh release list --limit 200 --json tagName,isPrerelease,publishedAt \
-            --jq '[.[] | select(.isPrerelease and (.tagName | test("^b\\.[0-9a-f]{7}$")))] | sort_by(.publishedAt) | reverse | .[10:] | .[].tagName' |
-            while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done
+          gh release list --limit 200 --json tagName,isDraft,isPrerelease,publishedAt \
+            --jq '[.[] | select(.isPrerelease and (.tagName | test("^b\\.[0-9a-f]{7}$")))] | sort_by(.publishedAt) | reverse | .[10:] | .[] | .tagName + (if .isDraft then "" else " --cleanup-tag" end)' |
+            while read -r tag cleanup; do gh release delete "$tag" --yes $cleanup; done
+
+  # Windows setup executables: built and uploaded after publish so a slow or failing Windows
+  # runner never delays or blocks a release. Inno Setup is installed once for both architectures.
+  installer:
+    needs: [version, build, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-windows-*
+          merge-multiple: true
+          path: dist
+      - name: Install Inno Setup
+        shell: powershell
+        run: |
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          $expected = '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732'
+          $installer = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            throw "Inno Setup SHA256 mismatch: expected $expected, got $actual"
+          }
+          $proc = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS' -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Inno Setup installer exited with code $($proc.ExitCode)"
+          }
+          $iscc = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe'),
+            (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe')
+          ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
+          if (-not $iscc) {
+            throw 'ISCC.exe not found after Inno Setup installation'
+          }
+          Write-Host "Installed Inno Setup: $iscc"
+          "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build Windows setups
+        shell: powershell
+        run: |
+          foreach ($arch in @('amd64', 'arm64')) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows-installer.ps1 `
+              -Exe "dist\iridium-app-windows-$arch.exe" `
+              -Version "${{ needs.version.outputs.version }}" `
+              -Arch "$arch" `
+              -OutputDir "dist"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Upload Windows setups
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release upload "$VERSION" dist/Iridium-Setup-*.exe --clobber
+          notes=$(gh release view "$VERSION" --json body --jq .body)
+          line="Windows 安装包：下载 \`Iridium-Setup-${VERSION}-amd64.exe\`（ARM64 用 \`-arm64\`），可改安装目录并创建桌面和开始菜单快捷方式；在 Windows 设置 › 应用里卸载。"
+          if ! printf '%s\n' "$notes" | grep -Fq "Iridium-Setup-${VERSION}-amd64.exe"; then
+            printf '%s\n\n%s\n' "$notes" "$line" > notes.md
+            gh release edit "$VERSION" --notes-file notes.md
+          fi
       # The dsh plugin went to npm here at Iridium's version, through v0.2.54. Since 2026-11-27 it
       # is a repository of its own (github.com/otae-1204/dsh-remote-iridium), published from there.

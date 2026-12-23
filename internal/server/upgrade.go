@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,6 +64,7 @@ var upgrades = []upgradeStep{
 	{"0.2.124-far-login-kind", (*Server).upgradeFarLoginKind},
 	{"0.2.124-wake-gone", (*Server).upgradeWakeGone},
 	{"0.3.0-role-colors", (*Server).upgradeRoleColors},
+	{"0.3.0-drop-web-token", (*Server).upgradeDropWebToken},
 }
 
 // gatedUpgrades run once the gate is open: they need the people (persons, Tag). 0.2.113's names
@@ -96,6 +98,61 @@ var gatedUpgrades = []upgradeStep{
 	{"0.3.0-secret-access", func(s *Server) error { return s.st.UpgradeSecretAccess() }},
 	{"0.3.0-actor-access", (*Server).upgradeActorAccess},
 	{"0.3.0-clamp-link-members", (*Server).upgradeClampLinkMembers},
+	{"0.3.0-drop-link-ceiling", (*Server).upgradeDropLinkCeiling},
+	{"0.3.0-normalize-multihop-usage", (*Server).upgradeNormalizeMultiHopUsage},
+}
+
+// upgradeNormalizeMultiHopUsage collapses multi-hop "<peerA>/<peerB>/<login>" rows in usage down
+// to terminal = "<peerB>/<login>" (setting via = <peerA> when empty), while leaving local Bot
+// logins ("<self>/<botApp>/<botLogin>") untouched.
+func (s *Server) upgradeNormalizeMultiHopUsage() error {
+	isLocalBot := func(app string) bool {
+		if app == s.self {
+			return false
+		}
+		info, ok := s.gate().Endpoint(app)
+		return ok && info.Type != linkAppType && !info.Host()
+	}
+	n, err := s.st.NormalizeUsageTerminals(func(terminal string) (string, string, bool) {
+		first, rest, ok := ident.Split(terminal)
+		if !ok || !ident.ValidNode(first) || rest == "" {
+			return "", "", false
+		}
+		second, tail, ok2 := ident.Split(rest)
+		if !ok2 || !ident.ValidNode(second) || tail == "" {
+			return "", "", false
+		}
+		if first == s.self && isLocalBot(second) {
+			return "", "", false
+		}
+		via := ""
+		if first != s.self {
+			via = first
+		}
+		cur := rest
+		for {
+			n1, r1, ok3 := ident.Split(cur)
+			if !ok3 || !ident.ValidNode(n1) || r1 == "" {
+				break
+			}
+			n2, r2, ok4 := ident.Split(r1)
+			if !ok4 || !ident.ValidNode(n2) || r2 == "" {
+				break
+			}
+			if n1 == s.self && isLocalBot(n2) {
+				break
+			}
+			cur = r1
+		}
+		return cur, via, cur != terminal
+	})
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		s.logf("server: upgrade: %d multi-hop usage rows normalized", n)
+	}
+	return nil
 }
 
 // webUpgrades run once the web is there too: they list the people as the apps' list has them
@@ -336,6 +393,15 @@ const (
 	oldJoinedPrefix = "joined:"
 	oldDrovePrefix  = "drove:"
 )
+
+// upgradeDropWebToken removes the file the web layer's own TOKEN was kept in: it is in memory only
+// (webapp.AppToken).
+func (s *Server) upgradeDropWebToken() error {
+	if err := os.Remove(filepath.Join(s.cfg.StatePath(), "web-token")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 // upgradeRoleColors canonicalizes short and mixed-case hex colours on existing templates.
 func (s *Server) upgradeRoleColors() error {
@@ -1222,7 +1288,7 @@ func (s *Server) upgradeAccess() error {
 	}
 	if s.links != nil {
 		for _, l := range s.links.List() {
-			lines = append(lines, fmt.Sprintf("link:%s %q app=%s groups=%v", l.ID, l.Name, l.App, l.Groups))
+			lines = append(lines, fmt.Sprintf("link:%s %q app=%s on=%t", l.ID, l.Name, l.App, l.On))
 		}
 	}
 	if len(lines) == 0 {
@@ -1236,7 +1302,16 @@ func (s *Server) upgradeLinkAccess() error {
 	if s.links == nil || len(s.links.List()) == 0 {
 		return nil
 	}
-	if err := s.links.UpgradeAccess(); err != nil {
+	if err := s.links.UpgradeAccess(func(l serverlink.Link) error {
+		if l.App == "" || l.Token == "" {
+			return nil
+		}
+		cur, err := s.st.AccessList("link:" + l.ID)
+		if err != nil || len(cur.Users) > 0 {
+			return err
+		}
+		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true, Harness: []string{api.AllHarness}})
+	}); err != nil {
 		return err
 	}
 	p := filepath.Join(s.cfg.StatePath(), "iridium.access.txt")
@@ -1253,24 +1328,26 @@ func (s *Server) upgradeLinkAccess() error {
 	return nil
 }
 
-// upgradeClampLinkMembers aligns legacy Link member rows down to each outgoing Link's current
-// share scope (Offered, All, Groups) so the per-person union model never exposes agents or groups
-// that the Link itself did not previously share.
+// upgradeClampLinkMembers is superseded by 0.3.0-drop-link-ceiling, which clamps member rows
+// directly from legacy links.json ceiling fields before rewriting links.json without them.
 func (s *Server) upgradeClampLinkMembers() error {
+	return nil
+}
+
+// upgradeDropLinkCeiling compresses each outgoing Link's legacy ceiling (all, groups, offered)
+// into every existing member row of link:<ID> so removing the Link ceiling changes no login's
+// effective permissions, then rewrites links.json without those removed fields.
+func (s *Server) upgradeDropLinkCeiling() error {
 	if s.links == nil || s.st == nil {
 		return nil
 	}
 	clamped := 0
-	for _, v := range s.links.List() {
-		l, ok := s.links.Outgoing(v.ID)
-		if !ok {
-			continue
-		}
-		m, err := s.st.AccessList("link:" + l.ID)
+	migrated, err := s.links.DropCeilings(func(id string, c serverlink.LegacyCeiling) error {
+		m, err := s.st.AccessList("link:" + id)
 		if err != nil {
 			return err
 		}
-		offered := offerKinds(l.Offered)
+		offered := offerKinds(c.Offered)
 		everyOffered := true
 		for _, k := range api.Agents {
 			if !slices.Contains(offered, k) {
@@ -1305,10 +1382,10 @@ func (s *Server) upgradeClampLinkMembers() error {
 				}
 			}
 			next.Harness = harness
-			if !l.All {
+			if !c.All {
 				if a.All {
 					next.All = false
-					next.Guilds = slices.Clone(l.Groups)
+					next.Guilds = slices.Clone(c.Groups)
 					if next.Guilds == nil {
 						next.Guilds = []int64{}
 					}
@@ -1316,7 +1393,7 @@ func (s *Server) upgradeClampLinkMembers() error {
 				} else {
 					gs := make([]int64, 0, len(a.Guilds))
 					for _, g := range a.Guilds {
-						if slices.Contains(l.Groups, g) {
+						if slices.Contains(c.Groups, g) {
 							gs = append(gs, g)
 						} else {
 							changed = true
@@ -1328,14 +1405,18 @@ func (s *Server) upgradeClampLinkMembers() error {
 			if !changed {
 				continue
 			}
-			if err := s.st.ChangeAccess("link:"+l.ID, who, "", &next); err != nil {
+			if err := s.st.ChangeAccess("link:"+id, who, "", &next); err != nil {
 				return err
 			}
 			clamped++
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-	if clamped > 0 {
-		s.logf("server: upgrade: clamped %d Link member rows to each Link's current share scope", clamped)
+	if migrated > 0 || clamped > 0 {
+		s.logf("server: upgrade: dropped Link ceiling on %d links (%d member rows clamped)", migrated, clamped)
 	}
 	return nil
 }
@@ -1347,7 +1428,15 @@ func (s *Server) upgradeDropLinkMaster() error {
 		return nil
 	}
 	n, err := s.links.DropMasters(func(id, who string) error {
-		return s.st.ChangeAccess("link:"+id, who, "", &store.Access{All: true})
+		m, err := s.st.AccessList("link:" + id)
+		if err != nil {
+			return err
+		}
+		a := store.Access{All: true}
+		if _, had := m.Users[who]; !had {
+			a.Harness = []string{api.AllHarness}
+		}
+		return s.st.ChangeAccess("link:"+id, who, "", &a)
 	})
 	if err != nil {
 		return err

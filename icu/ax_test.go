@@ -20,6 +20,22 @@ func TestPickAXPressIndex(t *testing.T) {
 			want: 1,
 		},
 		{
+			name: "a picture in a cell, not the cell",
+			chain: []axAncestorNode{
+				{Role: "AXGroup", HasBounds: true, X: 193, Y: 293, W: 14, H: 14, CanPress: true},
+				{Role: "AXCell", HasBounds: true, X: 180, Y: 280, W: 40, H: 40, CanPress: true},
+			},
+			want: 0,
+		},
+		{
+			name: "a cell with nothing pressable at the point",
+			chain: []axAncestorNode{
+				{Role: "AXStaticText", HasBounds: true, X: 193, Y: 293, W: 14, H: 14},
+				{Role: "AXCell", HasBounds: true, X: 180, Y: 280, W: 40, H: 40, CanPress: true},
+			},
+			want: 1,
+		},
+		{
 			name: "skips geometry-less leaf to reach bounded AXButton parent",
 			chain: []axAncestorNode{
 				{Role: "AXStaticText", HasBounds: false, CanPress: false},
@@ -71,5 +87,73 @@ func TestPickAXPressIndex(t *testing.T) {
 		if got := pickAXPressIndex(tc.chain, pt, limit); got != tc.want {
 			t.Errorf("%s: pickAXPressIndex() = %d, want %d", tc.name, got, tc.want)
 		}
+	}
+}
+
+func TestDarwinRuneKeyBijectionAndGeckoRegression(t *testing.T) {
+	type pair struct {
+		vk    uint16
+		shift bool
+	}
+	seen := make(map[pair]rune, 95)
+	for r := rune(0x20); r <= 0x7E; r++ {
+		vk, shift := darwinRuneKey(r)
+		if vk >= 0x80 {
+			t.Fatalf("printable ASCII %q (%#x) mapped to unmapped keycode %#x", r, r, vk)
+		}
+		if vk == 0x00 && r != 'a' && r != 'A' {
+			t.Fatalf("rune %q mapped to kVK_ANSI_A (0x00), which causes Gecko to type 'a'", r)
+		}
+		p := pair{vk: vk, shift: shift}
+		if prev, dup := seen[p]; dup {
+			t.Fatalf("duplicate (vk=%#x, shift=%v) for %q and %q", vk, shift, prev, r)
+		}
+		seen[p] = r
+	}
+	if len(seen) != 95 {
+		t.Fatalf("expected 95 distinct printable ASCII mappings, got %d", len(seen))
+	}
+
+	// Verify representative URL runes from Makino's Zen address-bar report.
+	for _, r := range "https://codeup.aliyun.com/repo?tab=keys&id=42#top" {
+		vk, _ := darwinRuneKey(r)
+		if vk == 0x00 && r != 'a' {
+			t.Fatalf("URL rune %q unexpectedly mapped to 0x00 ('a')", r)
+		}
+	}
+	if vk, shift := darwinRuneKey(':'); vk != 0x29 || !shift {
+		t.Fatalf("':' mapped to (vk=%#x, shift=%v), want (0x29, true)", vk, shift)
+	}
+	if vk, shift := darwinRuneKey('/'); vk != 0x2C || shift {
+		t.Fatalf("'/' mapped to (vk=%#x, shift=%v), want (0x2C, false)", vk, shift)
+	}
+	if vk, shift := darwinRuneKey('\n'); vk != 0x24 || shift {
+		t.Fatalf("'\\n' mapped to (vk=%#x, shift=%v), want (0x24, false)", vk, shift)
+	}
+	for _, r := range []rune{'中', 'é', '🚀'} {
+		if vk, shift := darwinRuneKey(r); vk != 0xFF || shift {
+			t.Fatalf("non-ASCII %q mapped to (vk=%#x, shift=%v), want (0xFF, false)", r, vk, shift)
+		}
+	}
+}
+
+func TestSpliceUTF16Range(t *testing.T) {
+	// Empty value insertion
+	if got, caret, ok := spliceUTF16Range("", 0, 0, "ssh-ed25519 AAAA"); !ok || got != "ssh-ed25519 AAAA" || caret != 16 {
+		t.Fatalf("empty splice: got=%q caret=%d ok=%v", got, caret, ok)
+	}
+	// Replace-all after Cmd+A
+	oldURL := "https://github.com/trycua/cua"
+	if got, caret, ok := spliceUTF16Range(oldURL, 0, int64(len(oldURL)), "https://codeup.aliyun.com"); !ok || got != "https://codeup.aliyun.com" || caret != 25 {
+		t.Fatalf("select-all splice: got=%q caret=%d ok=%v", got, caret, ok)
+	}
+	// Surrogate-pair emoji (2 UTF-16 code units) + CJK mid-string splice
+	// "A🚀中B": 'A'(1) + '🚀'(2) + '中'(1) + 'B'(1) = 5 UTF-16 units; replace '中' at [3, len=1]
+	if got, caret, ok := spliceUTF16Range("A🚀中B", 3, 1, "文!"); !ok || got != "A🚀文!B" || caret != 5 {
+		t.Fatalf("surrogate splice: got=%q caret=%d ok=%v", got, caret, ok)
+	}
+	// Out-of-bounds rejection
+	if _, _, ok := spliceUTF16Range("abc", 2, 3, "x"); ok {
+		t.Fatal("expected out-of-bounds CFRange to return ok=false")
 	}
 }

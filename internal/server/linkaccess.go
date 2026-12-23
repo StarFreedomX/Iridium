@@ -1,15 +1,19 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -89,7 +93,7 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 	}
 	var wildcard store.Access
 	for _, u := range a.Users {
-		all := u.All || (u.Harness == nil && (u.Admin || u.Bash) && len(u.Guilds) == 0)
+		all := u.All || (a.All && u.Harness == nil && (u.Admin || u.Bash) && len(u.Guilds) == 0)
 		harness := u.Harness
 		// Keep older providers that predate MachineMember.Harness (e.g. b.ebb858b on
 		// codex-a/b/c) working in the receiver's view; providers themselves read DB rows directly.
@@ -115,17 +119,95 @@ func (s *Server) receivedLinkOS(app string) string {
 	return v.(api.LinkAccess).OS
 }
 
+func (s *Server) linkHasAgent(l serverlink.Link, agent string) bool {
+	if !l.On || !linkOffersAgent(l, agent) {
+		return false
+	}
+	kind := api.Agent(agent)
+	a, err := s.st.AccessList("link:" + l.ID)
+	if err != nil {
+		return false
+	}
+	for who, row := range a.Users {
+		if api.MachineGrant(s.boundLink(l, who, row)).Uses(kind) {
+			return true
+		}
+	}
+	for _, b := range s.bindRows() {
+		if b.State == store.BindBound && b.Peer == l.App {
+			if _, had := a.Users[b.There]; !had && api.MachineGrant(s.boundLink(l, b.There, store.Access{})).Uses(kind) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *Server) linkHasGroup(l serverlink.Link, g int64) bool {
+	if !l.Shares(g) {
+		return false
+	}
+	a, err := s.st.AccessList("link:" + l.ID)
+	if err != nil {
+		return false
+	}
+	for who, row := range a.Users {
+		if s.boundLink(l, who, row).Allows(g) {
+			return true
+		}
+	}
+	for _, b := range s.bindRows() {
+		if b.State == store.BindBound && b.Peer == l.App {
+			if _, had := a.Users[b.There]; !had && s.boundLink(l, b.There, store.Access{}).Allows(g) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 	a, err := s.st.AccessList("link:" + l.ID)
 	if err != nil {
 		return api.LinkAccess{}, err
 	}
-	out := api.LinkAccess{OS: hostOS, On: l.On, All: l.All, Groups: l.Groups, Declined: l.Declined, Users: []api.MachineMember{}}
+	out := api.LinkAccess{OS: hostOS, On: l.On, Declined: l.Declined, Users: []api.MachineMember{}}
 	out.Offered = []string{}
 	for _, o := range l.Offered {
 		out.Offered = append(out.Offered, o.Login)
 	}
-	if l.All || len(l.Groups) > 0 {
+	for who, g := range a.Users {
+		eff := s.boundLink(l, who, g)
+		out.Users = append(out.Users, accessMember(who, eff))
+	}
+	// A bound pair's login there with no row of its own: by its pair (docs/link.md "账号绑定").
+	for _, b := range s.bindRows() {
+		if _, had := a.Users[b.There]; b.State == store.BindBound && b.Peer == l.App && !had {
+			if g := s.linkGrant(l, gate.Identity{Self: s.self, Node: true, App: l.App, Login: strings.TrimPrefix(b.There, l.App+"/")}, true); g.Admin || g.Bash || g.All || len(g.Guilds) > 0 || hasOfferedHarness(l, g) {
+				out.Users = append(out.Users, accessMember(b.There, g))
+			}
+		}
+	}
+	slices.SortFunc(out.Users, func(a, b api.MachineMember) int { return strings.Compare(a.Who, b.Who) })
+	groupSet := map[int64]bool{}
+	for _, u := range out.Users {
+		if u.All {
+			out.All = true
+		} else {
+			for _, gid := range u.Guilds {
+				if !slices.Contains(l.Declined, gid) {
+					groupSet[gid] = true
+				}
+			}
+		}
+	}
+	if !out.All && len(groupSet) > 0 {
+		for gid := range groupSet {
+			out.Groups = append(out.Groups, gid)
+		}
+		slices.Sort(out.Groups)
+	}
+	if l.On && (out.All || len(groupSet) > 0) {
 		ws, err := s.st.Workspaces()
 		if err != nil {
 			return api.LinkAccess{}, err
@@ -135,7 +217,7 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 			return api.LinkAccess{}, err
 		}
 		for _, w := range ws {
-			if l.Shares(w.ID) {
+			if l.Shares(w.ID) && (out.All || groupSet[w.ID]) {
 				g := api.LinkGroup{ID: w.ID, Name: w.Name, Color: api.Color(w.Color)}
 				if v := faces.Versions[store.GuildAvatarKey(w.ID)]; v != "" {
 					g.Avatar = fmt.Sprintf("/v1/internal/guilds/%d/avatar?v=%s", w.ID, v)
@@ -144,19 +226,6 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 			}
 		}
 	}
-	for who, g := range a.Users {
-		eff := s.boundLink(l, who, g)
-		out.Users = append(out.Users, accessMember(who, eff))
-	}
-	// A bound pair's login there with no row of its own: by its pair (docs/link.md "账号绑定").
-	for _, b := range s.bindRows() {
-		if _, had := a.Users[b.There]; b.State == store.BindBound && b.Peer == l.App && !had {
-			if g := s.linkGrant(l, gate.Identity{Self: s.self, Node: true, App: l.App, Login: strings.TrimPrefix(b.There, l.App+"/")}, true); g.All || len(g.Guilds) > 0 || hasOfferedHarness(l, g) {
-				out.Users = append(out.Users, accessMember(b.There, g))
-			}
-		}
-	}
-	slices.SortFunc(out.Users, func(a, b api.MachineMember) int { return strings.Compare(a.Who, b.Who) })
 	return out, nil
 }
 func (s *Server) getLinkAccess(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +241,121 @@ func (s *Server) getLinkAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, 200, out)
+}
+
+// getLinkLogins is GET /v1/internal/link/logins: returns this node's person logins (id, name,
+// avatar, online) to a paired peer over its bare Link token so the peer can list all people when
+// configuring its Link, computer, or credential rosters.
+func (s *Server) getLinkLogins(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !s.ownLinkToken(c) {
+		s.forbid(w, r, errLinkToken)
+		return
+	}
+	out := []api.Login{}
+	for _, e := range s.gate().Access().Endpoints {
+		if e.Kind != gate.KindPanel {
+			continue
+		}
+		out = append(out, api.Login{
+			App:        s.self,
+			ID:         e.ID,
+			Name:       e.Name,
+			Avatar:     e.Avatar,
+			Online:     e.Online > 0,
+			LastSeenAt: ms(e.LastSeenAt),
+			ApprovedAt: ms(e.ApprovedAt),
+		})
+	}
+	slices.SortFunc(out, func(a, b api.Login) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+	})
+	reply(w, 200, out)
+}
+
+// nodeLogins is GET /v1/internal/nodes/{node}/logins: lists the person logins of a linked peer
+// (fetching live from the peer's /v1/internal/link/logins when connected and merging with any
+// locally cached logins so offline or older peers still work).
+func (s *Server) nodeLogins(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if c.byAgent() || (!c.Web() && !c.Host()) {
+		s.forbid(w, r, access.ErrManage)
+		return
+	}
+	app, err := s.nodeRef(r.PathValue("node"))
+	if err == nil && app == "" {
+		err = errNoNode
+	}
+	if placeError(w, err) {
+		return
+	}
+	byID := map[string]api.Login{}
+	if others, err := s.st.Logins(); err == nil {
+		for _, l := range others {
+			if l.App != app || l.ID == "" || l.ID == gate.HostID || api.Agent(l.ID).Known() || strings.HasPrefix(l.ID, ident.AgentPrefix) || strings.HasPrefix(l.ID, "script:") {
+				continue
+			}
+			byID[l.ID] = api.Login{
+				App:        app,
+				ID:         l.ID,
+				Name:       l.Name,
+				Avatar:     s.loginAvatarURL(app, l.ID),
+				CreatedAt:  ms(l.CreatedAt),
+				LastSeenAt: ms(l.LastActive),
+				ApprovedAt: ms(l.ApprovedAt),
+			}
+		}
+	}
+	if s.linkc != nil {
+		if id, linked := s.linkc.Of(app); linked && s.linkc.Online(id) {
+			qctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+			req, err := http.NewRequestWithContext(qctx, http.MethodGet, "/v1/internal/link/logins", nil)
+			if err == nil {
+				if resp, err := s.linkc.Send(qctx, id, nil, req); err == nil {
+					if resp.StatusCode == http.StatusOK {
+						var remote []api.Login
+						if raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20)); err == nil && json.Unmarshal(raw, &remote) == nil {
+							for _, l := range remote {
+								if l.ID == "" || l.ID == gate.HostID || api.Agent(l.ID).Known() || strings.HasPrefix(l.ID, ident.AgentPrefix) || strings.HasPrefix(l.ID, "script:") {
+									continue
+								}
+								l.App = app
+								if l.Avatar != "" {
+									l.Avatar = nodeFaceURL(app, l.Avatar)
+								}
+								byID[l.ID] = l
+							}
+						}
+					}
+					_ = resp.Body.Close()
+				}
+			}
+			cancel()
+		}
+	}
+	out := make([]api.Login, 0, len(byID))
+	for _, l := range byID {
+		if b, ok := s.boundOf(app + "/" + l.ID); ok {
+			l.OwnName, l.OwnAvatar = l.Name, l.Avatar
+			l.Name, l.Avatar = s.bindShown(b)
+		}
+		out = append(out, l)
+	}
+	slices.SortFunc(out, func(a, b api.Login) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+	})
+	reply(w, 200, out)
+}
+
+func (s *Server) publishAllLinkAccess() {
+	if s.links == nil {
+		return
+	}
+	for _, v := range s.links.List() {
+		if _, ok := s.links.Outgoing(v.ID); ok {
+			s.publishLinkAccess(v.ID)
+		}
+	}
 }
 
 func (s *Server) publishLinkAccess(id string) {
@@ -300,7 +484,7 @@ func (p linkPeer) denyKind(kind api.Agent) error {
 	return &access.Denied{
 		What: "using " + string(kind) + " on " + p.s.ownName(),
 		Need: access.NeedRule,
-		Rule: "requires " + string(kind) + " in this Link's offered scope and this login's Harness, granted by an Admin on " + p.s.ownName(),
+		Rule: "requires " + string(kind) + " in this login's Harness, granted by an Admin on " + p.s.ownName(),
 	}
 }
 
@@ -311,7 +495,7 @@ func (p linkPeer) peerCallDenied(l serverlink.Link, method string) *access.Denie
 		return &access.Denied{
 			What: what,
 			Need: access.NeedRule,
-			Rule: "requires an offered kind in this login's Harness, granted by an Admin on " + p.s.ownName(),
+			Rule: "requires an installed kind in this login's Harness, granted by an Admin on " + p.s.ownName(),
 		}
 	default:
 		return &access.Denied{What: what, Need: access.NeedUser}
@@ -331,9 +515,10 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 		return nil, &access.Denied{What: what, Rule: "the Link is off"}
 	}
 	// What that Iridium's people do to an agent this one runs for it (sessions.PeerMay, Drives
-	// checked in answer before any runs): that Iridium judges by its own rules, this one does it
-	// (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls carry no one.
-	if sessions.PeerMay[m.M] {
+	// checked in answer before any runs; in EmbedSaid itself): that Iridium judges by its own rules,
+	// this one does it (docs/link.md "会话接口" :219, :220; "记录和停", #4276). The record's calls
+	// carry no one.
+	if sessions.PeerMay[m.M] || m.M == "EmbedSaid" {
 		return p, nil
 	}
 	if m.Who == "" {
@@ -394,7 +579,10 @@ func (s *Server) seesAgentFace(c caller, id string) bool {
 }
 
 func (s *Server) sharedChannel(c caller, l serverlink.Link, g int64) bool {
-	return l.Shares(g) && (c.Login == "" || s.linkRights(c).Allows(g))
+	if c.Login == "" {
+		return s.linkHasGroup(l, g)
+	}
+	return l.Shares(g) && s.linkRights(c).Allows(g)
 }
 
 func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience {
@@ -403,7 +591,7 @@ func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience
 		return nil
 	}
 	g, _ := b.s.guildOf(id)
-	if !l.Shares(g) {
+	if !b.s.linkHasGroup(l, g) {
 		g = 0
 	}
 	// Snapshot the peer, independent of the login requesting this page.
@@ -478,7 +666,9 @@ func (s *Server) receivedView(c caller, a *api.App) {
 	a.LinkGrant = &g
 	shares := receivedShares(grant, access.Offered)
 	if len(shares) == 0 {
-		a.Far = false
+		if a.Far {
+			a.Far, a.Why = false, fault.NotShared.Code
+		}
 		a.Shares = nil
 	} else {
 		a.Shares = shares

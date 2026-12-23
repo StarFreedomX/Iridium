@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // At most MaxMsgs messages and MaxChars of words, the latest kept; the one that calls the agent
@@ -48,8 +49,11 @@ func TestFit(t *testing.T) {
 func TestMessagesBack(t *testing.T) {
 	t.Parallel()
 	in := Of(IridiumPart(Iridium{Events: []string{"e"}}), ChannelPart(Channel{ID: "c&1", Name: "x", Members: []Member{{Name: "kumo", ID: "kumo"}},
-		Msgs: []Msg{{Seq: 4, Author: "Ha\"ku", Body: "a &lt; b"}, {Seq: 5, Author: "kumo", Quote: 4, Body: `<at name="Mio"/> go &amp; see`}}}))
+		Msgs: []Msg{{Seq: 4, Author: "Ha\"ku", Body: "a &lt; b"}, {Seq: 5, Author: "kumo", Choice: 4, ChoiceBy: "Ha\"ku", Body: `<at name="Mio"/> go &amp; see`}}}))
 	text := in.String()
+	if !strings.Contains(text, `<choice of="4" by="Ha&quot;ku"/>`) {
+		t.Fatalf("missing choice tag in:\n%s", text)
+	}
 	if ChannelOf(text) != "c&1" {
 		t.Fatalf("channel: %q", ChannelOf(text))
 	}
@@ -94,10 +98,7 @@ func TestComputers(t *testing.T) {
 
 func TestUpdateAndTakePrompt(t *testing.T) {
 	t.Parallel()
-	upd := UpdateBlock(Update{Reason: "compacted", Agent: "agy", IR: true, Channel: "dev", ChannelID: "c1"})
-	if !strings.Contains(upd, `<update reason="compacted">`) || !strings.Contains(upd, "<guild folder> is usually where work starts") || !strings.Contains(upd, "native paths are this machine only") || !strings.Contains(upd, "/@ir/ files: use ir MCP read/edit/write") || !strings.Contains(upd, "<iridium:done/>") {
-		t.Fatalf("unexpected update block:\n%s", upd)
-	}
+	upd := UpdateBlock(Update{Reason: "updated", Prompt: Instructions(Self{Agent: "codex", IR: true}), IR: true, Channel: "dev"})
 	// Alone inside <iridium> before <channel>: empty <iridium> wrapper is stripped cleanly.
 	in := Of(IridiumPart(Iridium{Update: upd}), ChannelPart(Channel{ID: "c1", Msgs: []Msg{{Seq: 1, Author: "kumo", Body: "hi"}}}))
 	prompt, rest := TakePrompt(in)
@@ -149,7 +150,7 @@ func TestAuthorPlatformRenderAndParse(t *testing.T) {
 func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	t.Parallel()
 	claude := System(Self{Session: "s1", Name: "agent", Agent: "claude", IR: true}).String()
-	if !strings.Contains(claude, "/@ir/host@<node>/<path>") || !strings.Contains(claude, "/@ir/<name>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
+	if !strings.Contains(claude, "/@ir/<computer>@<node>/<path>") || !strings.Contains(claude, "single-file Read/Edit/Write") || !strings.Contains(claude, "Images: Read") {
 		t.Errorf("claude prompt:\n%s", claude)
 	}
 	if strings.Contains(strings.ToLower(claude), "mcp") {
@@ -168,14 +169,6 @@ func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 		t.Errorf("codex prompt:\n%s", codex)
 	}
 	for _, s := range []string{claude, dsh, agy, codex} {
-		for _, want := range []string{
-			"<channel name>: title. <guild folder>: usually where work starts.",
-			"Local search, listings and commands are this machine only (native paths).",
-		} {
-			if !strings.Contains(s, want) {
-				t.Errorf("prompt missing %q:\n%s", want, s)
-			}
-		}
 		for _, bad := range []string{"ir_read", "see tool", "<computer>@<node>:<path>", "your files are there"} {
 			if strings.Contains(strings.ToLower(s), bad) {
 				t.Errorf("prompt unexpectedly contains %q:\n%s", bad, s)
@@ -185,5 +178,58 @@ func TestSystemPromptRemoteFilePassthrough(t *testing.T) {
 	noIR := System(Self{Session: "s1", Name: "agent", IR: false}).String()
 	if strings.Contains(noIR, "/@ir/") {
 		t.Errorf("system prompt without IR unexpectedly includes /@ir/")
+	}
+}
+
+func TestProcRefIDsAndTakeover(t *testing.T) {
+	t.Parallel()
+	text := "Please inspect [Demo Web](ir:proc/demo-web) and `[Code Example](ir:proc/ignored-inline)`.\n" +
+		"```\n[Fence Example](ir:proc/ignored-fence)\n```\n" +
+		"[Demo Web](ir:proc/demo-web)\n[Agent](ir:proc/agent:s-123)"
+	ids := ProcRefIDs(text)
+	if len(ids) != 2 || ids[0] != "demo-web" || ids[1] != "agent:s-123" {
+		t.Fatalf("unexpected ProcRefIDs: %v", ids)
+	}
+
+	exit := 1
+	longCJK := strings.Repeat("中文报错信息", 100) // > 400 runes, multi-byte UTF-8
+	block := ProcTakeover(ProcRef{
+		ID:        "demo-web",
+		Name:      "Demo Web",
+		Kind:      "service",
+		Mode:      "console",
+		State:     "failed",
+		Port:      5173,
+		Cwd:       "/tmp/demo",
+		Argv:      []string{"/usr/bin/node", "server.js", "--password=super-secret-flag"},
+		Restart:   "on-failure",
+		StopCmd:   "stop",
+		ExitCode:  &exit,
+		RecentErr: longCJK,
+	})
+	for _, want := range []string{
+		`<proc id="demo-web"`,
+		`state="failed"`,
+		`exit="1"`,
+		`port="5173"`,
+		`bin="node"`,
+		`stderr: …`,
+		`POST internal/procs/demo-web/{start|stop|restart|stdin}`,
+		`</proc>`,
+	} {
+		if !strings.Contains(block, want) {
+			t.Errorf("ProcTakeover missing %q:\n%s", want, block)
+		}
+	}
+	if strings.Contains(block, "super-secret-flag") {
+		t.Errorf("ProcTakeover leaked CLI flag secret:\n%s", block)
+	}
+	if !utf8.ValidString(block) {
+		t.Errorf("ProcTakeover produced invalid UTF-8 after rune truncation")
+	}
+
+	agentBlock := ProcTakeover(ProcRef{ID: "agent:s-123", Name: "Makiko", Kind: "agent", State: "running", PID: 42})
+	if !strings.Contains(agentBlock, "POST internal/procs/agent:s-123/stop") {
+		t.Errorf("agent ProcTakeover missing stop hint:\n%s", agentBlock)
 	}
 }

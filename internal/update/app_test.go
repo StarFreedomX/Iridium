@@ -9,6 +9,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -148,5 +150,33 @@ func TestUnzipAppOutside(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(dir), "evil")); err == nil {
 		t.Fatal("written outside")
+	}
+}
+
+// The service's binary, a link into the app: its updater's is the app's, so its update is the
+// app's zip, signed by the release, never a binary of its own beside it (kumo, 2026-12-22: split
+// off, signed ad hoc, macOS dropped its access at each update).
+func TestLinkIntoAppIsTheApp(t *testing.T) {
+	was, wasCache := appsHere, cacheDir
+	appsHere = true
+	cache := t.TempDir()
+	cacheDir = func() (string, error) { return cache, nil }
+	t.Cleanup(func() { appsHere, cacheDir = was, wasCache })
+	dir := t.TempDir()
+	if d, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = d
+	}
+	app := appAt(t, dir, map[string]string{"MacOS/iridium": "x"})
+	link := filepath.Join(dir, "iridium")
+	if err := os.Symlink(app, link); err != nil {
+		t.Skip(err)
+	}
+	got, err := ownPath(link)
+	if err != nil || got != app {
+		t.Fatalf("%q %v, not %q", got, err, app)
+	}
+	m := Manifest{Apps: map[string]Asset{runtime.GOOS + "-" + runtime.GOARCH: {URL: "u", SHA256: strings.Repeat("a", 64)}}}
+	if _, ok := m.appAsset(got); !ok {
+		t.Fatal("not the app's zip")
 	}
 }

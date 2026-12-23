@@ -1,8 +1,6 @@
-// Picking a group to create a new channel directly (kumo, 2026-12-17, #172): single unified
-// vertical scrollable list (no scrollbar) with search and stable frame height inside PopSurface
-// across desktop sidebar "+" and mobile bottom dock "+".
-import { Search, X } from "lucide-react";
-import { memo, useCallback, useDeferredValue, useMemo, useState, type CSSProperties } from "react";
+// Picking a group to create a new channel directly (kumo, 2026-12-17, #172): the shared list to
+// pick from (pickpop.tsx), out of the desktop sidebar's "+" and the mobile bottom dock's.
+import { memo, useCallback, useMemo, type ComponentProps } from "react";
 import type { App, Me, NodeRows } from "./api/types.gen";
 import { useFolderColors } from "./colors";
 import { createChannelInGroup } from "./create";
@@ -13,12 +11,13 @@ import { FolderMark } from "./groupcard";
 import { t, useLang } from "./i18n";
 import { isRootFolder, MachineFace, useAway, type Machine } from "./machines";
 import { nodeIn } from "./node";
-import { NodeGroupMark, NodeGroupState } from "./nodebadge";
+import { NodeChip, NodeGroupState } from "./nodebadge";
+import { PickList, PickPop, PickRow } from "./pickpop";
 import { placeFromKey } from "./places";
 import { openChat } from "./route";
 import { useCarried } from "./store";
 import { folderSessions, machineOf, parentKey, type Tree, type WsNode } from "./tree";
-import { Avatar, cn, MENU_ITEM, Tip } from "./ui";
+import { cn, Tip } from "./ui";
 
 export type PickableGroups = {
   top: WsNode[];
@@ -98,38 +97,18 @@ const GroupPickRow = memo(function GroupPickRow({ w, machine, allMachines, apps,
   }, [w.node, w.root, allMachines]);
   const disabled = off || folderGone || atRoot;
   const color = w.color || folderColor;
-  const mark = (
-    <FolderMark
-      server={!!w.node}
-      avatar={w.node ? undefined : w.avatar}
-      name={w.name}
-      open={false}
-      remote={!!w.machine}
-      m={machine}
-      color={color}
-      off={away}
-      className="text-ink-2"
-    />
-  );
-  const groupAvatar = w.node && w.avatar ? <Avatar src={w.avatar} name={w.name} size={18} className="face-c" /> : undefined;
 
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => !disabled && onPick(w)}
-      className={cn(
-        MENU_ITEM,
-        "h-9 w-full min-w-0 px-2.5 text-left text-sm hover:g-picked-in focus-visible:g-picked-in disabled:opacity-45 pointer-coarse:h-11 pointer-coarse:text-base",
-        !disabled && "cursor-pointer",
-      )}
-    >
-      <span className="grid shrink-0 place-items-center">
-        <NodeGroupMark node={node} after={groupAvatar}>
-          {mark}
-        </NodeGroupMark>
+    <PickRow disabled={disabled} onPick={() => onPick(w)}>
+      <span className="grid size-4.5 shrink-0 place-items-center">
+        <FolderMark avatar={w.avatar} name={w.name} open={false} remote={!!w.machine} m={machine} color={color} off={away} className="text-ink-2" />
       </span>
-      <span className={cn("min-w-0 flex-1 truncate", jeb(w.name))}>{w.name}</span>
+      {/* Another Iridium's: its chip right after the name, as a member's (kumo, 2026-12-22), no
+          badge on the mark. Not greyed of its own: the whole row is while it is away. */}
+      <span className="flex min-w-0 flex-1 items-center gap-1.5">
+        <span className={cn("min-w-0 truncate", jeb(w.name))}>{w.name}</span>
+        <NodeChip node={known && { ...known, online: true }} compact />
+      </span>
       <NodeGroupState node={known} off={away} syncing={syncing} />
       {folderGone && <span className="shrink-0 text-xs font-normal text-ink-4">{t("row.gone")}</span>}
       {machine && (
@@ -139,44 +118,30 @@ const GroupPickRow = memo(function GroupPickRow({ w, machine, allMachines, apps,
           </span>
         </Tip>
       )}
-    </button>
+    </PickRow>
   );
 });
 
-const ROW_PX = 36;
-const MAX_LIST_PX = 440;
+type NewChannel = { groups: PickableGroups; done: () => void; opened?: (id: string) => void };
 
-/** Group picker body for creating a new channel: vertical scrollable list (no scrollbar) with
- *  search and a stable height locked to total group count so filtering never resizes the popover. */
-export function NewChannelPick({
-  groups,
-  done,
-  opened = (id) => openChat(id),
-}: {
-  groups: PickableGroups;
-  done: () => void;
-  opened?: (id: string) => void;
-}) {
+/** 新建频道's popover, out of anchor. */
+export function NewChannelPop({ groups, done, opened, ...at }: NewChannel & Omit<ComponentProps<typeof PickPop>, "children">) {
+  return (
+    <PickPop {...at}>
+      <NewChannelPick groups={groups} done={done} {...(opened ? { opened } : {})} />
+    </PickPop>
+  );
+}
+
+/** What it holds: the groups, one pressed making its channel. */
+export function NewChannelPick({ groups, done, opened = (id) => openChat(id) }: NewChannel) {
   useLang();
   const apps = useApps().data?.apps;
   const machines = useMachines();
   const allMachines = useMachines(true);
   const folderColors = useFolderColors();
-  const [query, setQuery] = useState("");
-  const deferred = useDeferredValue(query);
-
   const machineMap = useMemo(() => new Map(machines.map((m) => [m.id, m])), [machines]);
-  const indexed = useMemo(
-    () =>
-      groups.all.map((w) => {
-        const nodeName = w.node ? (nodeIn(w.node, apps)?.name ?? "") : "";
-        return { w, hay: `${w.name}\0${nodeName}`.toLowerCase() };
-      }),
-    [groups.all, apps],
-  );
-  const needle = deferred.trim().toLowerCase();
-  const shown = useMemo(() => (needle ? indexed.filter((x) => x.hay.includes(needle)).map((x) => x.w) : groups.all), [indexed, groups.all, needle]);
-
+  const items = useMemo(() => groups.all.map((w) => ({ key: w.key, find: `${w.name}\0${w.node ? (nodeIn(w.node, apps)?.name ?? "") : ""}`, it: w })), [groups.all, apps]);
   const pick = useCallback(
     (w: WsNode) => {
       done();
@@ -184,69 +149,9 @@ export function NewChannelPick({
     },
     [done, allMachines, opened],
   );
-
-  const searchBar = (
-    <label className="g-field mx-2 mb-1.5 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 text-ink-3 pointer-coarse:h-10">
-      <Search size={14} aria-hidden className="shrink-0" />
-      <input
-        type="text"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={t("group.search")}
-        aria-label={t("group.search")}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        className="no-ring min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
-      />
-      {query && (
-        <button
-          type="button"
-          onClick={() => setQuery("")}
-          aria-label={t("nav.close")}
-          className="grid size-5 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink"
-        >
-          <X size={13} aria-hidden />
-        </button>
-      )}
-    </label>
-  );
-
-  const rows = shown.length ? (
-    shown.map((w) => (
-      <GroupPickRow
-        key={w.key}
-        w={w}
-        machine={w.machine ? machineMap.get(w.machine) : undefined}
-        allMachines={allMachines}
-        apps={apps}
-        folderColor={w.root ? folderColors[w.root] : undefined}
-        onPick={pick}
-      />
-    ))
-  ) : (
-    <div className="flex h-20 items-center justify-center text-sm text-ink-3">{t("managed.noMatch")}</div>
-  );
-
-  // Lock list height to total group count (capped by MAX_LIST_PX and viewport space) so filtering
-  // never resizes or shifts the PopSurface frame.
-  const fixedPx = Math.min(Math.max(groups.all.length * ROW_PX + 8, 80), MAX_LIST_PX);
-
   return (
-    <div className="face-c flex flex-col" role="dialog" aria-label={t("channel.new")}>
-      <header className="flex h-9 shrink-0 items-center px-3 pt-0.5 pointer-coarse:h-11">
-        <h2 className="m-0 min-w-0 flex-1 truncate text-sm font-semibold text-ink">{t("channel.new")}</h2>
-      </header>
-      {searchBar}
-      <div
-        data-new-channel-pop=""
-        role="group"
-        aria-label={t("channel.new")}
-        style={{ "--list-h": `${fixedPx}px` } as CSSProperties}
-        className="no-bar flex h-[min(calc(var(--list-h)*var(--s)),calc(var(--available-height,560px)-88px))] min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
-      >
-        {rows}
-      </div>
-    </div>
+    <PickList title={t("channel.new")} label={t("channel.new")} search={t("group.search")} items={items}>
+      {(w) => <GroupPickRow key={w.key} w={w} machine={w.machine ? machineMap.get(w.machine) : undefined} allMachines={allMachines} apps={apps} folderColor={w.root ? folderColors[w.root] : undefined} onPick={pick} />}
+    </PickList>
   );
 }

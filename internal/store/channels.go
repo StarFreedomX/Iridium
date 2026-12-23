@@ -128,7 +128,13 @@ func (s *Store) AddChannelMessage(m ChannelMessage) (seq int64, added bool, err 
 			return 0, false, err
 		}
 	}
-	return seq, true, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, false, err
+	}
+	if m.Kind == "user" && m.Author != "" {
+		s.voices.add(m.Channel, m.Author)
+	}
+	return seq, true, nil
 }
 
 // indexed is what a message is found by: its words, and the files and programs its data names
@@ -207,7 +213,7 @@ func indexChannelMessages(tx *sql.Tx) error {
 
 // SearchChannelMessages are the messages of channel that have all of words (search.Query), the
 // latest limit of them, in order; none for words with no term.
-func (s *Store) SearchChannelMessages(channel, words string, limit int) ([]ChannelMessage, error) {
+func (s *Store) SearchChannelMessages(channel, words string, before, after int64, limit int) ([]ChannelMessage, error) {
 	q := search.Query(words)
 	out := []ChannelMessage{}
 	if q == "" {
@@ -216,9 +222,16 @@ func (s *Store) SearchChannelMessages(channel, words string, limit int) ([]Chann
 	if limit <= 0 {
 		limit = 50
 	}
+	// Its page as ChannelMessages has one: the first after after, else the latest before before.
+	at, order := "m.seq < ?", "DESC"
+	if after >= 0 {
+		at, order, before = "m.seq > ?", "ASC", after
+	} else if before <= 0 {
+		before = 1 << 62
+	}
 	rows, err := s.db.Query(`SELECT * FROM (SELECT m.channel, m.seq, m.author, m.name, m.kind, m.text, m.data, m.ref, m.origin, m.hop, m.at, m.edited_at, m.gone
 		FROM channel_fts f JOIN channel_messages m ON m.rowid = f.rowid
-		WHERE f.terms MATCH ? AND m.channel = ? AND m.gone = 0 ORDER BY m.seq DESC LIMIT ?) ORDER BY seq`, q, channel, limit)
+		WHERE f.terms MATCH ? AND m.channel = ? AND m.gone = 0 AND `+at+` ORDER BY m.seq `+order+` LIMIT ?) ORDER BY seq`, q, channel, before, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -616,6 +629,7 @@ func (s *Store) MoveAgent(old, next string) error {
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
 		{`UPDATE OR REPLACE meta SET key = ? WHERE key = ?`, []any{"spawned:" + next, "spawned:" + old}},
 		{`UPDATE OR REPLACE profiles SET key = ? WHERE key = ?`, []any{"c:" + next, "c:" + old}},
+		{`UPDATE OR REPLACE packs_worn SET who = ? WHERE who = ?`, []any{ident.AgentOf(s.Node(), next), ident.AgentOf(s.Node(), old)}},
 		{`UPDATE OR REPLACE avatars SET key = ? WHERE key = ?`, []any{"b:c:" + next, "b:c:" + old}},
 		{`UPDATE OR REPLACE profile_told SET session = ? WHERE session = ?`, []any{next, old}},
 		{`INSERT OR REPLACE INTO session_before (session, before, at) VALUES (?, ?, ?)`, []any{next, old, now()}},
@@ -639,6 +653,7 @@ func (s *Store) MoveAgent(old, next string) error {
 // (server openPending).
 func (s *Store) RenameSession(old, next string) (map[string]int64, error) {
 	defer s.facesChanged()
+	defer s.shownChanged()
 	if old == next {
 		return nil, nil
 	}
@@ -870,6 +885,20 @@ func (s *Store) PutAvatar(key string, image []byte, version string) error {
 func (s *Store) DeleteAvatar(key string) error {
 	defer s.facesChanged()
 	_, err := s.db.Exec(`DELETE FROM avatars WHERE key = ?`, key)
+	return err
+}
+
+// DeleteAvatarsPrefix takes away every image whose key starts with prefix.
+func (s *Store) DeleteAvatarsPrefix(prefix string) error {
+	if prefix == "" {
+		return nil
+	}
+	res, err := s.db.Exec(`DELETE FROM avatars WHERE substr(key, 1, ?) = ?`, len(prefix), prefix)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			s.facesChanged()
+		}
+	}
 	return err
 }
 
@@ -1174,13 +1203,16 @@ func (s *Store) ChannelAuthorName(channel, author string) string {
 
 // ChannelTouched is when channel's last real (non-event, non-work, non-recalled) message was said
 // (ms); 0 if it has none. Work-only status rows do not bump the sidebar sort order while agents work.
+// Looked for from the newest back: the latest time of them all took every message of the channel,
+// of each channel as the list is first built.
 func (s *Store) ChannelTouched(channel string) int64 {
 	if at, ok := s.msgs.getAt(channel); ok {
 		return at
 	}
 	all, gen := s.msgs.version(channel)
 	var at int64
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(at), 0) FROM channel_messages WHERE channel = ? AND kind NOT IN ('event', 'work') AND gone = 0`, channel).Scan(&at); err == nil {
+	err := s.db.QueryRow(`SELECT at FROM channel_messages WHERE channel = ? AND kind NOT IN ('event', 'work') AND gone = 0 ORDER BY seq DESC LIMIT 1`, channel).Scan(&at)
+	if err == nil || errors.Is(err, sql.ErrNoRows) { // none: its 0 is kept too
 		s.msgs.putAt(channel, all, gen, at)
 	}
 	return at

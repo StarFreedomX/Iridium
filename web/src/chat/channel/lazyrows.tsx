@@ -2,9 +2,10 @@
 // first frame, the rest stand as boxes of the heights they had when last drawn, each drawn as it
 // comes within a pane of what is seen (scrolled to at once: in that frame). The column is as tall as it
 // was, row for row, so where it scrolls to, what follows its end and what keeps its place work as
-// with every row drawn; a row whose height turns out another is under what Stick already keeps
-// for (stick.tsx under, the browser's anchoring). On first visit only premeasured rows
-// outside the visible area can be deferred.
+// with every row drawn. A row has the same box all along, its height the table's
+// (scroll/engine.ts): far off there is nothing in it; near, what is drawn in it, which alone may
+// ask for another height. On first visit only premeasured rows outside the visible area can be
+// deferred.
 //
 // Why: a long channel is thousands of elements, and going back to one drew all of them in the
 // frame of the swap (measured 2026-11-27: 270 messages, 14 000 elements, 0.65 s of one task on a
@@ -12,8 +13,11 @@
 //
 // Rows far from what is seen are boxes again once measured, drawn as they come near: only what
 // is around the view is ever in the page, however long the conversation (kumo, 2026-12-18).
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { cn } from "../../ui";
+import type { Engine } from "../scroll/engine";
+import { useScrollEngine } from "../scroll/scroll";
 import { useChatSizes } from "../size";
 import { persistedRowHeights, pruneRowHeights, rememberRowHeight } from "./rowheights";
 
@@ -101,12 +105,44 @@ export function boxes<G extends { key: string }>(rows: readonly G[], seen: Reado
   return out.size >= MIN ? out : null;
 }
 
-/** The rows of a conversation, each in its own box (className), drawn by children. owner: what
+/** A row going has no height, whatever the table gave it. */
+const GONE = { height: 0 };
+
+type Boxes = {
+  els: Map<string, HTMLDivElement>;
+  of: WeakMap<Element, string>;
+  outside: Set<string>;
+  reach: RefObject<IntersectionObserver | null>;
+  near: RefObject<IntersectionObserver | null>;
+  engine: Engine | null;
+  measured: RefObject<(key: string, h: number, w: number) => void>;
+};
+type Refs = { box: (el: HTMLDivElement | null) => void; drawn: (el: HTMLDivElement | null) => (() => void) | undefined };
+/** A row's box come and gone, and what is drawn in it: its box is given its height (scroll/engine.ts
+ *  row), and that kept for the next time it is come back to. Kept as long as the row is, so made out
+ *  here: made in a draw, they hold all that draw had, the page's too (its children's): the session
+ *  list, the log. A row of each draw held one of each (2026-12-23: 43 lists of 2000 sessions after
+ *  90 s of an agent's words). */
+const refsFor = ({ els, of, outside, reach, near, engine, measured }: Boxes, key: string): Refs => ({
+  box: (el) => {
+    const was = els.get(key);
+    if (el === was) return;
+    if (was) (reach.current?.unobserve(was), near.current?.unobserve(was), els.delete(key), outside.delete(key));
+    if (!el) return;
+    els.set(key, el);
+    of.set(el, key);
+    reach.current?.observe(el);
+    near.current?.observe(el);
+  },
+  drawn: (el) => (el ? engine?.row(el.parentElement!, el, (h, w) => measured.current(key, h, w)) : undefined),
+});
+
+/** The rows of a conversation, each in its own box, drawn by children. owner: what
  *  the conversation is kept by (its log): the heights are kept with it and go with it. same:
  *  whether a row is what it was when its height was taken.
  *  leaving: a row going, its room given up at once and its content faded where it stood (motion.css
  *  g-depart, the gap over it too). */
-export function LazyRows<G extends { key: string }>({ owner, channel, rows, same, sig, estimate, className, leaving, children }: { owner: object; channel?: string; rows: readonly G[]; same: (a: G, b: G) => boolean; sig?: (g: G) => string; estimate?: (g: G, width: number, layout: ReturnType<typeof useChatSizes>) => number | undefined; className?: string; leaving?: (g: G) => boolean; children: (g: G) => ReactNode }) {
+export function LazyRows<G extends { key: string }>({ owner, channel, rows, same, sig, estimate, leaving, children }: { owner: object; channel?: string; rows: readonly G[]; same: (a: G, b: G) => boolean; sig?: (g: G) => string; estimate?: (g: G, width: number, layout: ReturnType<typeof useChatSizes>) => number | undefined; leaving?: (g: G) => boolean; children: (g: G) => ReactNode }) {
   const layout = useChatSizes();
   const lkey = layoutKey(layout);
   let cache = seenOf.get(owner) as Cache<G> | undefined;
@@ -157,51 +193,29 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
   /** What tells which rows are far off (reach), and which near (near). */
   const reach = useRef<IntersectionObserver | null>(null);
   const near = useRef<IntersectionObserver | null>(null);
-  const ref = (key: string) => (el: HTMLDivElement | null) => {
-    const was = els.get(key);
-    if (el === was) return;
-    if (was) (ro.current?.unobserve(was), reach.current?.unobserve(was), near.current?.unobserve(was), els.delete(key), outside.delete(key));
-    if (!el) return;
-    els.set(key, el);
-    of.set(el, key);
-    ro.current?.observe(el);
-    reach.current?.observe(el);
-    near.current?.observe(el);
-  };
-  const refs = useRef(new Map<string, (el: HTMLDivElement | null) => void>()).current;
+  /** The rows beyond FAR now, by key, as reach tells. */
+  const outside = useRef(new Set<string>()).current;
+  const measured = useRef<(key: string, h: number, w: number) => void>(() => {});
+  const box = useRef<Boxes>({ els, of, outside, reach, near, engine: useScrollEngine(), measured }).current;
+  const refs = useRef(new Map<string, Refs>()).current;
   const refOf = (key: string) => {
     let f = refs.get(key);
-    if (!f) refs.set(key, (f = ref(key)));
+    if (!f) refs.set(key, (f = refsFor(box, key)));
     return f;
   };
 
   // Each row's height as it is drawn, kept for the next time it is come back to.
-  const ro = useRef<ResizeObserver | null>(null);
   useLayoutEffect(() => {
-    const r = new ResizeObserver((es) => {
-      for (const e of es) {
-        const key = of.get(e.target);
-        const g = key !== undefined ? now.get(key) : undefined;
-        const box = e.borderBoxSize?.[0];
-        // A box: its height the one given it, nothing of its own to learn.
-        if (!g || !box || leftNow.current?.has(key!)) continue;
-        // Taken out of the page (the chat left): no size, nothing learnt.
-        if (!box.blockSize && !box.inlineSize) continue;
-        lastW = box.inlineSize;
-        // At high pixel densities the observer can round a row's height down. Use the rect for
-        // that rounding gap, but keep the layout height when an ancestor scales the row.
-        const real = e.target.getBoundingClientRect().height;
-        const h = Math.abs(real - box.blockSize) < 0.02 ? real : box.blockSize;
-        const s = sig?.(g);
-        heights.set(key!, { g, ...(s !== undefined ? { sig: s } : {}), h, w: box.inlineSize });
-        if (channel && s !== undefined) rememberRowHeight(channel, lkey, box.inlineSize, key!, h, s);
-        if (outside.has(key!)) boxFar();
-      }
-    });
-    ro.current = r;
-    for (const el of els.values()) r.observe(el);
-    return () => void (r.disconnect(), (ro.current = null));
-  }, [layout, channel, lkey]);
+    measured.current = (key, h, w) => {
+      const g = now.get(key);
+      if (!g) return;
+      lastW = w;
+      const s = sig?.(g);
+      heights.set(key, { g, ...(s !== undefined ? { sig: s } : {}), h, w });
+      if (channel && s !== undefined) rememberRowHeight(channel, lkey, w, key, h, s);
+      if (outside.has(key)) boxFar();
+    };
+  });
   // The rows gone are forgotten.
   useEffect(() => {
     for (const k of heights.keys()) if (!now.has(k)) heights.delete(k);
@@ -214,8 +228,6 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
   // 80 000 elements and 1.4 GB in the Mac app after an afternoon); come within a pane, it is drawn
   // again (near). Between the two it stays as it is, so a row at the edge does not come and go.
   // The last rows never: they are the ones written on; nor one going.
-  /** The rows beyond FAR now, by key, as reach tells. */
-  const outside = useRef(new Set<string>()).current;
   const pending = useRef<(() => void) | null>(null);
   const boxFar = () => {
     if (pending.current) return;
@@ -335,8 +347,16 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
   return (
     <>
       {rows.map((g) => {
-        const h = left?.get(g.key);
-        return h !== undefined ? <div key={g.key} data-group={g.key} ref={refOf(g.key)} aria-hidden className={className} style={{ height: h }} /> : leaving?.(g) ? <div key={g.key} data-group={g.key} ref={refOf(g.key)} aria-hidden className={`${className ?? ""} g-depart`}>{children(g)}</div> : <div key={g.key} data-group={g.key} ref={refOf(g.key)} className={className}>{children(g)}</div>;
+        const h = left?.get(g.key), { box, drawn } = refOf(g.key), goes = leaving?.(g);
+        return (
+          <div key={g.key} data-group={g.key} ref={box} aria-hidden={goes || h !== undefined || undefined} className={cn("relative min-w-0", goes && "g-depart")} style={goes ? GONE : h !== undefined ? { height: h } : undefined}>
+            {(goes || h === undefined) && (
+              <div ref={goes ? undefined : drawn} className="flex min-w-0 flex-col">
+                {children(g)}
+              </div>
+            )}
+          </div>
+        );
       })}
     </>
   );

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { forgetKey, keepFresh, renewCookie } from "../src/devicekey";
+import { forgetKey, keepFresh, renewCookie, renewCookieState } from "../src/devicekey";
 
 type AppCall = (method: string, ...args: unknown[]) => Promise<unknown>;
 
@@ -126,6 +126,51 @@ describe("desktop native device keys (devicekey.ts)", () => {
     expect(poison.subtle.sign).not.toHaveBeenCalled();
   });
 
+  it("renews the same login when the network comes back", async () => {
+    const bridge = vi.fn(async (method: string) => method === "DeviceKeyGet" ? "dev" : "proof");
+    setAppCall(bridge);
+    globalThis.fetch = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(jsonResp({ nonce: "stale" }))
+      .mockResolvedValueOnce(jsonResp({ code: "bad_proof" }, 403))
+      .mockResolvedValueOnce(jsonResp({ nonce: "fresh" }))
+      .mockResolvedValueOnce(jsonResp({ ok: true, until: Date.now() + 600_000 }));
+    try {
+      expect(await renewCookieState()).toBe("transient");
+      bridge.mockClear();
+      window.dispatchEvent(new Event("online"));
+      expect(bridge).toHaveBeenCalledWith("DeviceKeyGet");
+      expect(await renewCookieState()).toBe("ok");
+      expect(bridge).toHaveBeenCalledWith("DeviceKeySign", "dev", "fresh");
+      expect(bridge).not.toHaveBeenCalledWith("DeviceKeyForget");
+    } finally {
+      await forgetKey();
+    }
+  });
+
+  it("does not retry a rejected device when the network comes back", async () => {
+    const bridge = vi.fn(async (method: string) => method === "DeviceKeyGet" ? "dev" : "proof");
+    setAppCall(bridge);
+    const fetches = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResp({ authenticated: true, device: { bound: true, until: Date.now() + 60_000 } }))
+      .mockResolvedValueOnce(jsonResp({ nonce: "first" }))
+      .mockResolvedValueOnce(jsonResp({ code: "bad_proof" }, 403))
+      .mockResolvedValueOnce(jsonResp({ nonce: "fresh" }))
+      .mockResolvedValueOnce(jsonResp({ code: "bad_proof" }, 403));
+    globalThis.fetch = fetches;
+    try {
+      await keepFresh();
+      expect(await renewCookieState()).toBe("denied");
+      bridge.mockClear();
+      fetches.mockClear();
+      window.dispatchEvent(new Event("online"));
+      expect(bridge).not.toHaveBeenCalled();
+      expect(fetches).not.toHaveBeenCalled();
+    } finally {
+      await forgetKey();
+    }
+  });
+
   it("binds a legacy session via native bridge without touching indexedDB or crypto.subtle", async () => {
     const calls: Array<[string, ...unknown[]]> = [];
     setAppCall(async (method, ...args) => {
@@ -205,7 +250,6 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
       <div class="spinner"></div>
       <div id="v-wait" class="view"></div>
       <div id="v-login" class="view" hidden></div>
-      <div id="v-renew" class="view" hidden></div>
       <div id="v-join" class="view" hidden></div>
       <div id="v-app" class="view" hidden></div>
       <div id="v-code" class="view" hidden></div>
@@ -374,7 +418,7 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
       if (method === "IRApp.DeviceKeySign") return `signed:${args.join(":")}`;
       throw new Error(`unexpected ${method}`);
     });
-    sandbox.mygo = { call: mygoCall };
+    sandbox.mygo = { call: mygoCall, on: () => {} };
     while (timers.length) timers.shift()!();
 
     expect(await p1).toBe("dev-1");

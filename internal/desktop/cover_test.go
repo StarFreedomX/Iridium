@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	mui "github.com/egoist/mygo/ui"
@@ -88,4 +89,60 @@ func TestCoverStartingShowsUpdateLabel(t *testing.T) {
 		})
 	}, 1100, 700)
 	tt.Frame()
+}
+
+func TestCoverStillWhereStuckOrUnseen(t *testing.T) {
+	it := &railItem{url: "https://ir.example", label: "example", letter: "E"}
+	for _, tc := range []struct {
+		name string
+		draw mainDraw
+	}{
+		{"stuck", mainDraw{cover: it, loading: true, stuck: true, sideW: 292}},
+		{"unseen", mainDraw{cover: it, loading: true, unseen: true, sideW: 292}},
+	} {
+		tt := mui.NewTester(func(c *mui.Context) {
+			mui.Column(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Children(func() {
+				coverView(c, tc.draw, 1, 1, railNight, false, 0)
+			})
+		}, 1100, 700)
+		tt.SetDark(true)
+		tt.Frame()
+		img1 := tt.Image()
+		tt.Frame()
+		img2 := tt.Image()
+		if !bytesEqualRGBA(img1.Pix, img2.Pix) {
+			t.Fatalf("%s cover kept animating across frames", tc.name)
+		}
+	}
+}
+
+func bytesEqualRGBA(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// The band is the code's glyphs, a run of one ink a span: a span each held the Mac's main thread.
+func TestCoverBandFewSpans(t *testing.T) {
+	cell := float32(10.8)
+	cols, total, text := int(bandW/cell)+2, 0, ""
+	for i, row := range coverBand() {
+		_, spans := coverBandSpans(row, 0, cols, cell/2, cell, float32(i)*bandRow+2+bandRow/2, bandW/2, bandH/2-36, railNight.ink, 1)
+		total += len(spans)
+		for _, sp := range spans {
+			text += sp.Text
+		}
+	}
+	if total == 0 || total > 500 {
+		t.Fatalf("%d spans a frame", total)
+	}
+	if !strings.Contains(text, "iridium") {
+		t.Fatalf("no words in the band: %q", text)
+	}
 }

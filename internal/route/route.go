@@ -5,6 +5,7 @@
 package route
 
 import (
+	"cmp"
 	"slices"
 	"sync"
 
@@ -48,14 +49,26 @@ type Router struct {
 	begun map[string][]string
 	// old: the calls read from the Store as this process began, their input given by then (by ID).
 	old map[int64]bool
+	// left: calls whose input the last turn's end named as waiting still (Notice.Waiting), till a
+	// turn takes it (by ID).
+	left map[int64]bool
 	// idle: held calls observed in this process (by ID). False while tasks run, true while
 	// waiting for their report. An absent entry is eligible for restart settlement.
 	idle map[int64]bool
 	// now: the live turn per session. Missing means no notice since reopening;
 	// an empty value means a turn has explicitly ended.
 	now map[string]string
+	// reports: by session, the held call its turn going on, begun by its agent itself, reports on:
+	// kept as another call joins that turn (Take).
+	reports map[string]reporting
 	// WorkChannel can be called with the session locked, so it cannot ask for its state.
 	running map[string][]string
+}
+
+// reporting is a turn its agent began itself and the held call (by ID) it reports on.
+type reporting struct {
+	turn string
+	call int64
 }
 
 // kept is how many turns of each session are kept in took and begun.
@@ -76,7 +89,7 @@ func (r *Router) Reopen() {
 	defer r.mu.Unlock()
 	r.open, r.took, r.pending = map[string][]Call{}, map[string][]string{}, map[string]string{}
 	r.begun, r.old, r.idle, r.now = map[string][]string{}, map[int64]bool{}, map[int64]bool{}, map[string]string{}
-	r.running = map[string][]string{}
+	r.running, r.reports, r.left = map[string][]string{}, map[string]reporting{}, map[int64]bool{}
 	cs, err := r.st.OpenCalls()
 	if err != nil {
 		r.logf("route: the calls: %v", err)
@@ -85,6 +98,10 @@ func (r *Router) Reopen() {
 		// One held for its tasks is no turn's leftover: they may run on past this process.
 		if !c.Held && !r.waits(c, nil) {
 			r.old[c.ID] = true
+		}
+		// Its turn may go on (session.Turns.Before), and took it.
+		if c.Turn != "" && !slices.Contains(r.took[c.Session], c.Turn) {
+			r.took[c.Session] = last(append(r.took[c.Session], c.Turn))
 		}
 		r.open[c.Session] = append(r.open[c.Session], c)
 	}
@@ -119,9 +136,15 @@ func (r *Router) Watch(n session.Notice) {
 		// next takes it, so this one's end leaves its call open.
 		cs := r.open[n.Session]
 		for i := range cs {
-			if cs[i].Turn == n.Turn && cs[i].Input != "" && slices.Contains(n.Waiting, cs[i].Input) {
+			waits := cs[i].Input != "" && slices.Contains(n.Waiting, cs[i].Input)
+			if waits && cs[i].Turn == n.Turn {
 				cs[i].Turn = ""
 				r.save(cs[i])
+			}
+			if waits && cs[i].Turn == "" {
+				r.left[cs[i].ID] = true
+			} else {
+				delete(r.left, cs[i].ID)
 			}
 		}
 		r.mu.Unlock()
@@ -201,13 +224,20 @@ func (r *Router) Take(session, turn, input string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	cs := r.open[session]
 	if !slices.Contains(r.took[session], turn) {
+		// Joined as it reports on a held call: that call's still.
+		if r.now[session] == turn && slices.Contains(r.begun[session], turn) {
+			if i := report(cs, r.running[session]); i >= 0 {
+				r.reports[session] = reporting{turn, cs[i].ID}
+			}
+		}
 		r.took[session] = last(append(r.took[session], turn))
 	}
-	cs := r.open[session]
 	for i := range cs {
 		if cs[i].Input == input && input != "" {
 			cs[i].Turn = turn
+			delete(r.left, cs[i].ID)
 			r.save(cs[i])
 			return
 		}
@@ -270,6 +300,7 @@ func (r *Router) Drop(c Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.open[c.Session] = slices.DeleteFunc(r.open[c.Session], func(x Call) bool { return x.ID == c.ID })
+	delete(r.left, c.ID)
 	if err := r.st.DropCall(c.ID); err != nil {
 		r.logf("route: call %d: %v", c.ID, err)
 	}
@@ -297,28 +328,43 @@ func (r *Router) waits(c Call, waiting []string) bool {
 
 // given: call c's input was given to its agent: a turn took it, or it is from before this
 // process (old), held for its tasks, from before calls had an input, or its input is no longer
-// kept (not waiting either).
+// kept (not waiting either). One the last turn left waiting is not, wherever its input is kept:
+// that of an agent another Iridium runs is kept there.
 func (r *Router) given(c Call) bool {
 	if c.Turn != "" || r.old[c.ID] || c.Held || c.Input == "" {
 		return true
+	}
+	if r.left[c.ID] {
+		return false
 	}
 	_, _, ok := r.st.InputOf(c.Input)
 	return !ok
 }
 
 // Of is the call turn of session's agent answers: where what it writes in that turn is written.
-// The latest call that turn took; else, for a turn going on from before this process (not begun
-// in it), the latest of the calls kept from then; else, for a turn its agent began itself (it
-// took no input: a background task of its ended, a wake-up it set), the held call it reports on
-// (Report), or its home channel (Home) as a call of no message. False: none, its words stay in
-// its record.
+// The latest call that turn took in its work channel, the channel of the first it took (workCall);
+// else, for a turn going on from before this process (not begun in it) that is told by no id of
+// before, that of the calls kept from then (oldCall); else, for a turn its agent began itself (a
+// background task of its ended, a wake-up it set), the held call it reports on (report), also
+// once another channel's call joined it, or its home channel (Home) as a call of no message.
+// False: none, its words stay in its record.
 func (r *Router) Of(session, turn string) (Call, bool) {
 	r.mu.Lock()
 	cs := slices.Clone(r.open[session])
 	begun := slices.Contains(r.begun[session], turn)
 	self := !slices.Contains(r.took[session], turn)
 	running := r.running[session]
+	old, isOld := r.oldCall(cs)
+	reported := r.reported(session, turn, cs)
 	r.mu.Unlock()
+	if reported >= 0 {
+		for i := len(cs) - 1; i >= 0; i-- {
+			if cs[i].Turn == turn && cs[i].Channel == cs[reported].Channel {
+				return cs[i], true
+			}
+		}
+		return cs[reported], true
+	}
 	if turn != "" {
 		// Its words go to the channel that began it (its work channel), the latest call there: a
 		// call of another channel that joined it (relay.Deliver) is answered with message.create.
@@ -333,15 +379,8 @@ func (r *Router) Of(session, turn string) (Call, bool) {
 			return done[len(done)-1], true
 		}
 	}
-	if !begun {
-		r.mu.Lock()
-		for i := len(cs) - 1; i >= 0; i-- {
-			if r.old[cs[i].ID] && !cs[i].Held {
-				r.mu.Unlock()
-				return cs[i], true
-			}
-		}
-		r.mu.Unlock()
+	if !begun && isOld {
+		return old, true
 	}
 	if !self {
 		return Call{}, false
@@ -355,6 +394,37 @@ func (r *Router) Of(session, turn string) (Call, bool) {
 		}
 	}
 	return Call{}, false
+}
+
+// oldCall is which of cs, calls of one session, the turn that was going on as this process began
+// answers (workCall): the latest that took one of the old calls among them, not held; none taken
+// as far as was told, the latest of them. With r.mu held.
+func (r *Router) oldCall(cs []Call) (Call, bool) {
+	var olds []Call
+	turn := ""
+	for _, c := range cs {
+		if r.old[c.ID] && !c.Held {
+			olds = append(olds, c)
+			turn = cmp.Or(c.Turn, turn)
+		}
+	}
+	if len(olds) == 0 {
+		return Call{}, false
+	}
+	if turn == "" {
+		return olds[len(olds)-1], true
+	}
+	return workCall(olds, turn)
+}
+
+// reported is which of cs, session's open calls, turn reports on though another call joined it
+// since (reports); -1 none. With r.mu held.
+func (r *Router) reported(session, turn string, cs []Call) int {
+	rep := r.reports[session]
+	if turn == "" || rep.turn != turn {
+		return -1
+	}
+	return slices.IndexFunc(cs, func(c Call) bool { return c.ID == rep.call && c.Held })
 }
 
 // report is which of cs, held calls among them, a turn the agent began itself answers: the
@@ -414,20 +484,22 @@ func (r *Router) CloseOld(session string) []Call {
 // background: tasks went on as it ended (late: none does now, over before this was looked at).
 // The calls it took are over and given back, as are those from before this process and those
 // of turns that ended before; one it took stays open, held, while tasks begun for it run:
-// those running that no held call waits for are the latest taken call's (or, of a turn its
-// agent began itself, the held call it answered). A held call with none left is over as a turn
+// those running that no held call waits for are those of the call it answers (workCall; or, of a
+// turn its agent began itself, the held call it reported on). A held call with none left is over as a turn
 // of the agent's own ends; as another ends it is waited out (wait: Sweep is due), the turn that
 // reports it may yet come.
 func (r *Router) Ended(session, turn string, running []string, background bool) (over []Call, wait bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	self := !slices.Contains(r.took[session], turn)
-	late := background && len(running) == 0
 	cs := r.open[session]
-	answered := -1
-	if self {
+	answered := r.reported(session, turn, cs)
+	reported := answered >= 0
+	self := reported || !slices.Contains(r.took[session], turn)
+	late := background && len(running) == 0
+	if self && !reported {
 		answered = report(cs, running)
 	}
+	delete(r.reports, session)
 	// Taken by this turn, or by one before it (its end not told); not by the next (an input
 	// given as this one ended), nor waiting in the queue still.
 	order := r.took[session]
@@ -457,7 +529,10 @@ func (r *Router) Ended(session, turn string, running []string, background bool) 
 			fresh = i
 		}
 	}
-	if (len(free) > 0 || late) && fresh >= 0 {
+	if c, ok := workCall(cs, turn); ok && fresh >= 0 {
+		fresh = slices.IndexFunc(cs, func(x Call) bool { return x.ID == c.ID })
+	}
+	if (len(free) > 0 || late) && fresh >= 0 && !reported {
 		cs[fresh].Held, cs[fresh].Tasks = true, free
 	} else if len(free) > 0 && answered >= 0 {
 		cs[answered].Tasks = append(cs[answered].Tasks, free...)
@@ -492,6 +567,7 @@ func (r *Router) closed(over []Call) {
 		over[i].Open = false
 		delete(r.old, over[i].ID)
 		delete(r.idle, over[i].ID)
+		delete(r.left, over[i].ID)
 		r.save(over[i])
 	}
 }
@@ -554,8 +630,12 @@ func (r *Router) Queued(session string) []string {
 	return out
 }
 
-// Current is the channel session's agent works for now: that of its latest open call; "" none.
+// Current is the channel session's agent works for now: its turn's (WorkChannel), else that of
+// its latest open call; "" none.
 func (r *Router) Current(session string) string {
+	if c, ok := r.WorkChannel(session); ok {
+		return c.Channel
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cs := r.open[session]
@@ -608,44 +688,30 @@ func (r *Router) Stale(session string, running []string) {
 	}
 }
 
-// Missed is session's latest old call (kept from before this process, not held): the one a reply
-// written while nobody listened answers.
+// Missed is the old call of session (kept from before this process, not held) that a reply
+// written while nobody listened answers (oldCall).
 func (r *Router) Missed(session string) (Call, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if c := r.latestOldLocked(session); c != nil {
-		return *c, true
-	}
-	return Call{}, false
-}
-
-func (r *Router) latestOldLocked(session string) *Call {
-	if len(r.old) != 0 {
-		cs := r.open[session]
-		for i := len(cs) - 1; i >= 0; i-- {
-			if r.old[cs[i].ID] && !cs[i].Held {
-				return &cs[i]
-			}
-		}
-	}
-	return nil
+	return r.oldCall(r.open[session])
 }
 
 // HasOld reports whether session has a call whose turn may have ended during restart.
 func (r *Router) HasOld(session string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.latestOldLocked(session) != nil
+	_, ok := r.oldCall(r.open[session])
+	return ok
 }
 
-// HoldOld: session's agent is at rest with tasks running, and its latest old call (Missed) is
+// HoldOld: session's agent is at rest with tasks running, and the old call it answered (Missed) is
 // held for those of them no held call waits for: the turn that took it ended as they ran, its
 // end missed (Ended). False: none such, or a turn began in this process (it closes the old ones).
 func (r *Router) HoldOld(session string, tasks []string) (Call, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	c := r.latestOldLocked(session)
-	if c == nil || len(r.begun[session]) != 0 {
+	answered, ok := r.oldCall(r.open[session])
+	if !ok || len(r.begun[session]) != 0 {
 		return Call{}, false
 	}
 	free := slices.Clone(tasks)
@@ -657,6 +723,8 @@ func (r *Router) HoldOld(session string, tasks []string) (Call, bool) {
 	if len(free) == 0 {
 		return Call{}, false
 	}
+	cs := r.open[session]
+	c := &cs[slices.IndexFunc(cs, func(c Call) bool { return c.ID == answered.ID })]
 	c.Held, c.Tasks = true, free
 	delete(r.old, c.ID)
 	r.idle[c.ID] = false

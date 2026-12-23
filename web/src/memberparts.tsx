@@ -1,0 +1,452 @@
+// A member's card and its parts, drawn from what they are given: the members' pages (members.tsx)
+// and the desktop app's 权限配置 (appwin/roster.tsx), each giving its own words (memberKit).
+import { useId, useState, type ReactNode } from "react";
+import { ChevronRight, Link2, LoaderCircle, ShieldCheck } from "lucide-react";
+import type { Agent, MachineMember } from "./api/types.gen";
+import { GroupChip } from "./groupchip";
+import type { Shown } from "./guest";
+import { KIND_HUES } from "./hues";
+import type { t as Say } from "./i18n";
+import { Unfold } from "./rows";
+import { colorVar } from "./tagcolor";
+import { agentName, cn, Logo, Switch, useSure } from "./ui";
+
+/** What the one drawing them has of its own: its words, a group's mark. The desktop app's bundle
+ *  has none of the web app's (scripts/finish-app-build.mjs). */
+let kit: { say: typeof Say; mark: (g: Shown) => ReactNode };
+export const memberKit = (k: typeof kit) => void (kit = k);
+const t: typeof Say = (key, vars) => kit.say(key, vars);
+
+export const ALL = "*";
+
+/** A member's row as the page edits it (api.MachineGrant with its Harness). */
+export type Row = { admin: boolean; all: boolean; guilds: number[]; harness: string[]; shareLink: boolean };
+
+export const rowOf = (m?: MachineMember): Row | undefined =>
+  m && { admin: m.admin, all: !!m.all, guilds: m.guilds ?? [], harness: m.harness ?? [], shareLink: !!m.shareLink };
+
+/** Master has every right; a login with no host row has every Harness and no group (perms.go hostDefault). */
+const MASTER: Row = { admin: true, all: true, guilds: [], harness: [ALL], shareLink: true };
+export const HOST_DEFAULT: Row = { admin: false, all: false, guilds: [], harness: [ALL], shareLink: false };
+export const EMPTY_LINK_DEFAULT: Row = { admin: false, all: false, guilds: [], harness: [], shareLink: false };
+
+const uses = (h: string[], k: string) => h.includes(ALL) || h.includes(k);
+
+export type Kind = "person" | "peer" | "actor";
+
+export const HUES = ["var(--tag-blue)", "var(--tag-purple)", "var(--tag-orange)", "var(--tag-green)", "var(--tag-red)", "var(--tag-yellow)"];
+
+/** 已绑定 N: the accounts of one person, one colour a set. */
+export function BoundTag({ n, hue, onClick }: { n: number; hue: number; onClick?: () => void }) {
+  const color = HUES[hue % HUES.length]!;
+  return (
+    <button
+      type="button"
+      disabled={!onClick}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick?.();
+      }}
+      className="g-press flex h-5 shrink-0 items-center gap-1 rounded-full pr-2 pl-1.5 text-[11px] font-medium"
+      style={{ color, background: `color-mix(in oklch, ${color} 11%, transparent)`, boxShadow: `inset 0 0 0 0.5px color-mix(in oklch, ${color} 38%, transparent)` }}
+    >
+      <Link2 size={11} strokeWidth={2.4} />
+      {t("members.bound", { n })}
+    </button>
+  );
+}
+
+/** The Master's crown: gold, its points round (kumo #752). */
+function Crown() {
+  const id = useId();
+  return (
+    <svg viewBox="0 0 20 15" width={19} height={14} aria-hidden className="pointer-events-none absolute -top-[9px] left-1/2 -translate-x-1/2 -rotate-[9deg] drop-shadow-[0_1px_1px_oklch(0.45_0.08_75/0.35)]">
+      <defs>
+        <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="oklch(0.92 0.11 90)" />
+          <stop offset=".55" stopColor="oklch(0.83 0.14 80)" />
+          <stop offset="1" stopColor="oklch(0.72 0.13 70)" />
+        </linearGradient>
+      </defs>
+      <g fill={`url(#${id})`} stroke="oklch(0.62 0.11 75)" strokeWidth=".55" strokeLinejoin="round">
+        <path d="M3.2 6.2 6.9 9 10 4.6 13.1 9l3.7-2.8-1.2 6.1a1.1 1.1 0 0 1-1.1.9H5.5a1.1 1.1 0 0 1-1.1-.9Z" />
+        <circle cx="3" cy="5.4" r="1.45" />
+        <circle cx="10" cy="3.3" r="1.6" />
+        <circle cx="17" cy="5.4" r="1.45" />
+      </g>
+      <path d="M5.3 12h9.4" stroke="oklch(1 0 0/.55)" strokeWidth=".7" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A member's face: the Master's crowned, 管理员 a small shield at its lower right. */
+function Face({ face, master, admin }: { face: ReactNode; master?: boolean; admin?: boolean }) {
+  return (
+    <span className="relative grid shrink-0 place-items-center">
+      {face}
+      {master ? (
+        <Crown />
+      ) : (
+        admin && (
+          <span className="absolute -right-[3px] -bottom-[2px] grid size-[15px] place-items-center rounded-full bg-ink text-paper shadow-[0_0_0_1.5px_var(--paper)]" aria-label={t("members.adminTag")}>
+            <ShieldCheck size={9} strokeWidth={2.8} />
+          </span>
+        )
+      )}
+    </span>
+  );
+}
+
+/** A chip of a kind: its mark, its name; not picked, the mark grey (waking on hover). */
+export function KindChip({
+  kind,
+  on,
+  onClick,
+  disabled,
+  title,
+}: {
+  kind: string;
+  on: boolean;
+  onClick?: () => void;
+  disabled?: boolean;
+  title?: string;
+}) {
+  return (
+    <GroupChip
+      on={on}
+      hue={kind === ALL ? "var(--tag-blue)" : KIND_HUES[kind]}
+      {...(onClick ? { onClick } : {})}
+      {...(disabled ? { disabled } : {})}
+      {...(title ? { title } : {})}
+      face={kind === ALL ? undefined : <Logo agent={kind as Agent} size={14} />}
+      name={kind === ALL ? t("members.all") : agentName(kind as Agent)}
+    />
+  );
+}
+
+/** The chips of a list with 全部: kinds or groups. */
+export function Chips<T extends string | number>({ label, options, all, picked, set, chip }: { label: string; options: T[]; all: boolean; picked: T[]; set?: (all: boolean, picked: T[]) => void; chip: (x: T | typeof ALL, on: boolean, onClick?: () => void) => ReactNode }) {
+  const every = all || (options.length > 0 && options.every((x) => picked.includes(x)));
+  const toggle = (x: T) => set?.(false, every ? options.filter((y) => y !== x) : picked.includes(x) ? picked.filter((y) => y !== x) : [...picked, x]);
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1.5">
+      {chip(ALL, every, set && (() => set(!every, [])))}
+      {options.map((x) => chip(x, every || picked.includes(x), set && (() => toggle(x))))}
+    </div>
+  );
+}
+
+export function Part({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="pt-2">
+      <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px] leading-4 font-medium tracking-[0.02em] text-ink-3">
+        <span>{title}</span>
+        {aside}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+export function SwitchLine({ icon, label, on, set }: { icon: ReactNode; label: string; on: boolean; set?: (on: boolean) => void }) {
+  return (
+    <div className="flex h-9 items-center gap-2.5">
+      <span className="grid w-4 place-items-center text-ink-3">{icon}</span>
+      <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
+      <Switch label={label} on={on} onChange={(v) => set?.(v)} disabled={!set} />
+    </div>
+  );
+}
+
+/** What a card says folded: 管理员, the kinds' marks, its groups; 默认 where it has no row. */
+export function Summary({
+  row,
+  kinds,
+  groups,
+  deflt,
+  lead,
+  showAdmin,
+}: {
+  row: Row;
+  kinds: string[];
+  groups: number;
+  deflt?: boolean;
+  lead?: ReactNode;
+  showAdmin?: boolean;
+}) {
+  const used = row.harness.includes(ALL) ? kinds : kinds.filter((k) => row.harness.includes(k));
+  const parts: ReactNode[] = [];
+  if (lead) parts.push(lead);
+  else if (showAdmin && row.admin) parts.push(t("members.adminTag"));
+  parts.push(
+    used.length ? (
+      <span className="flex items-center gap-[3px]">
+        {used.map((k) => (
+          <Logo key={k} agent={k as Agent} size={13} />
+        ))}
+      </span>
+    ) : (
+      t("members.noHarness")
+    ),
+  );
+  const gCount = groups > 0 ? Math.min(row.guilds.length, groups) : row.guilds.length;
+  parts.push(row.all ? t("members.allGroups") : gCount > 0 ? t("members.groupCount", { n: gCount }) : t("members.noGroups"));
+  if (deflt) parts.push(t("members.default"));
+  return (
+    <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
+      {parts.map((p, i) => (
+        <span key={i} className="flex shrink-0 items-center">
+          {p}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A card that folds open where its head is pressed (collapsed by default). busy: what is in it is
+ *  being read, a ring in the arrow's place. bare: nothing in it, no arrow. Either way its owner
+ *  keeps it shut. */
+export function FoldCard({
+  who,
+  head,
+  children,
+  defaultOpen = false,
+  open: controlledOpen,
+  onOpenChange,
+  ariaLabel,
+  faint,
+  busy,
+  bare,
+  bodyClass,
+  extra,
+}: {
+  who?: string;
+  head: ReactNode;
+  children: ReactNode;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  ariaLabel?: string;
+  faint?: boolean;
+  busy?: boolean;
+  bare?: boolean;
+  bodyClass?: string;
+  extra?: Record<string, unknown>;
+}) {
+  const [uncontrolled, setUncontrolled] = useState(defaultOpen);
+  const open = controlledOpen !== undefined ? controlledOpen : uncontrolled;
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
+  const toggle = () => {
+    const next = !open;
+    if (controlledOpen === undefined) setUncontrolled(next);
+    onOpenChange?.(next);
+  };
+  return (
+    <div data-member={who} aria-label={ariaLabel} className={cn("rounded-xl transition-[background-color,box-shadow,opacity] duration-(--dur-2) hover:g-picked", open && "g-picked", faint && "opacity-60")} {...extra}>
+      <div role="button" tabIndex={0} aria-expanded={open} aria-busy={busy || undefined} onClick={toggle} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), toggle())} className="flex min-h-[52px] cursor-pointer items-center gap-2.5 px-2.5 py-[7px] select-none">
+        {head}
+        {busy ? (
+          <LoaderCircle size={14} aria-hidden className="shrink-0 animate-spin text-ink-3" />
+        ) : bare ? (
+          <span className="w-3.5 shrink-0" />
+        ) : (
+          <svg viewBox="0 0 24 24" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={cn("shrink-0 text-ink-4 transition-transform duration-(--dur-2)", open && "rotate-90")}>
+            <path d="m9 6 6 6-6 6" />
+          </svg>
+        )}
+      </div>
+      <div
+        onTransitionEnd={(e) => e.target === e.currentTarget && !open && setShown(false)}
+        className={cn("grid transition-[grid-template-rows] duration-(--dur-2)", open ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+        inert={!open || undefined}
+      >
+        <div className="min-h-0 overflow-hidden">
+          {shown && <div className={cn(bodyClass ?? "pr-3 pb-3 pl-[54px]", "transition-opacity duration-(--dur-2)", open ? "opacity-100" : "opacity-0")}>{children}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** One member's card. */
+export function MemberCard({
+  who,
+  face,
+  name,
+  kind,
+  master,
+  row,
+  deflt,
+  kinds,
+  groups,
+  write,
+  reset,
+  lead,
+  detail,
+  detailLabel,
+  onRemove,
+  issue,
+  own,
+  tag,
+  bound,
+  first,
+  summary,
+  admin,
+  noRights,
+}: {
+  who: string;
+  face: ReactNode;
+  name: ReactNode;
+  kind: Kind;
+  master?: boolean;
+  row: Row | undefined;
+  deflt: Row;
+  kinds: string[];
+  groups: Shown[];
+  write?: (next: Row) => void;
+  reset?: () => void;
+  lead?: ReactNode;
+  detail?: () => void;
+  detailLabel?: string;
+  onRemove?: () => void;
+  issue?: { run: () => void; shown?: ReactNode };
+  own?: ReactNode;
+  /** At the head's right: 已绑定. */
+  tag?: ReactNode;
+  /** Under its rights: the accounts bound. */
+  bound?: ReactNode;
+  /** Over its rights: what it has of another machine (the desktop app's 电脑). */
+  first?: ReactNode;
+  /** The line folded, for one with more to say than its row. */
+  summary?: ReactNode;
+  /** The shield, where its row does not say it. */
+  admin?: boolean;
+  /** Whether this machine has no row for it now (first alone), where that changes. */
+  noRights?: boolean;
+}) {
+  const shown = master ? MASTER : (row ?? deflt);
+  const set = master ? undefined : write;
+  const put = (p: Partial<Row>) => set?.({ ...shown, ...p });
+  const groupIds = groups.map((g) => g.id);
+  const sureRemove = useSure(() => onRemove?.());
+  const rights = <Rights kind={kind} row={shown} put={set && put} kinds={kinds} groups={groups} groupIds={groupIds} />;
+  return (
+    <FoldCard
+      who={who}
+      head={
+        <>
+          <Face face={face} master={!!master} admin={!master && (admin ?? shown.admin) && kind !== "actor"} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-sm leading-5">{name}</span>
+            </span>
+            {summary ?? <Summary row={shown} kinds={kinds} groups={groups.length} deflt={!master && !row && kind === "peer"} lead={lead} showAdmin={!master} />}
+          </span>
+          {tag}
+        </>
+      }
+    >
+      {first}
+      {noRights === undefined ? rights : <Unfold open={!noRights}>{rights}</Unfold>}
+      {bound}
+      {own && (
+        <>
+          <div className="mt-2.5 h-px bg-edge" />
+          <div data-own-login="" className="-mx-2.5 flex flex-col pt-1.5">{own}</div>
+        </>
+      )}
+      {((reset && row) || detail || onRemove || issue) && (
+        <div className="mt-2.5 flex items-center justify-between gap-1.5">
+          <div className="flex gap-1.5">
+            {issue && (
+              <button type="button" onClick={issue.run} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
+                {t("devices.issue")}
+              </button>
+            )}
+            {reset && row && (
+              <button type="button" onClick={reset} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
+                {t("members.reset")}
+              </button>
+            )}
+            {detail && (
+              <button type="button" onClick={detail} className="g-press flex h-7 items-center gap-0.5 rounded-full pr-2 pl-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
+                {detailLabel ?? t("members.detail")}
+                <ChevronRight size={13} />
+              </button>
+            )}
+          </div>
+          {onRemove && (
+            <button type="button" onClick={sureRemove.press} onBlur={sureRemove.disarm} className={cn("g-press h-7 rounded-md px-2.5 text-xs text-err hover:bg-err/10", sureRemove.armed && "g-picked font-medium")}>
+              {sureRemove.armed ? t("term.revokeSure") : t("apps.removeLogin")}
+            </button>
+          )}
+        </div>
+      )}
+      {issue?.shown}
+    </FoldCard>
+  );
+}
+
+/** A row's rights: 设为管理员 switch (ShareLink merged into admin, kumo #975/#994), then Harness and groups. */
+export function Rights({
+  kind,
+  row,
+  put,
+  kinds,
+  groups,
+  groupIds,
+}: {
+  kind: Kind;
+  row: Row;
+  put?: (p: Partial<Row>) => void;
+  kinds: string[];
+  groups: Shown[];
+  groupIds: number[];
+}) {
+  const everyH = kinds.length > 0 && (row.harness.includes(ALL) || kinds.every((k) => uses(row.harness, k)));
+  const everyG = groupIds.length > 0 && (row.all || groupIds.every((id) => row.guilds.includes(id)));
+
+  const toggleAllHarness = () => {
+    if (!put) return;
+    put({ harness: everyH ? [] : [ALL] });
+  };
+  const toggleHarness = (k: string) => {
+    if (!put) return;
+    put({ harness: everyH ? kinds.filter((x) => x !== k) : row.harness.includes(k) ? row.harness.filter((x) => x !== k) : [...row.harness, k] });
+  };
+  const toggleAllGroups = () => {
+    if (!put) return;
+    put({ all: !everyG, guilds: [] });
+  };
+  const toggleGroup = (id: number) => {
+    if (!put) return;
+    put({ all: false, guilds: everyG ? groupIds.filter((x) => x !== id) : row.guilds.includes(id) ? row.guilds.filter((x) => x !== id) : [...row.guilds, id] });
+  };
+
+  return (
+    <>
+      {kind !== "actor" && <SwitchLine icon={<ShieldCheck size={15} />} label={t("members.manage")} on={row.admin} {...(put ? { set: (admin: boolean) => put({ admin }) } : {})} />}
+      {kind !== "actor" && <div className="mt-1.5 h-px bg-edge" />}
+      <Part title="Harness">
+        <div role="group" aria-label="Harness" className="flex flex-wrap gap-1.5">
+          <KindChip kind={ALL} on={everyH} {...(put ? { onClick: toggleAllHarness } : { disabled: true })} />
+          {kinds.map((k) => {
+            const on = row.harness.includes(ALL) || row.harness.includes(k);
+            return <KindChip key={k} kind={k} on={on} {...(put ? { onClick: () => toggleHarness(k) } : { disabled: true })} />;
+          })}
+        </div>
+      </Part>
+      <Part title={t("members.groups")}>
+        <div role="group" aria-label={t("members.groups")} className="flex flex-wrap gap-1.5">
+          <GroupChip on={everyG} name={t("members.all")} {...(put ? { onClick: toggleAllGroups } : { disabled: true })} />
+          {groups.map((w) => {
+            const on = row.all || row.guilds.includes(w.id);
+            return <GroupChip key={w.id} on={on} face={kit.mark(w)} {...(w.color ? { hue: colorVar(w.color) } : {})} name={w.name} {...(put ? { onClick: () => toggleGroup(w.id) } : { disabled: true })} />;
+          })}
+        </div>
+      </Part>
+    </>
+  );
+}
+

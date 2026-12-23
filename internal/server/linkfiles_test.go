@@ -15,6 +15,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -150,12 +151,12 @@ func TestLinkFolders(t *testing.T) {
 	}
 
 	links := a.s.links.List()
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+links[0].ID, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, b.s.personID(b.s.meID())), api.MachineGrant{Guilds: []int64{gid}}, nil)
 	b.want(403, "socket", "GET", "/v1/internal/files?path="+at(g), nil, nil)
 
 	// Grant Admin on the Link: full host file access (both g and unshared h) and explicit cwd work.
 	for _, who := range []string{b.s.personID(b.s.meID()), b.s.personID(gate.HostID)} {
-		a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, who), api.MachineGrant{Admin: true}, nil)
+		a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, who), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	}
 
 	// Listed, by its name, as a folder here is: names with a dot first too, written to, the path
@@ -258,7 +259,7 @@ func TestLinkComputerFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	links := a.s.links.List()
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+links[0].ID, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+links[0].ID, b.s.personID(b.s.meID())), api.MachineGrant{Guilds: []int64{gid}}, nil)
 	node, _ := b.s.gate().Endpoint(rm.App)
 	there := place.Join(place.At(box, a.s.ownName()), filepath.ToSlash(proj))
 	boxAt := place.At(box, node.Name)
@@ -276,7 +277,7 @@ func TestLinkComputerFolders(t *testing.T) {
 	if err := a.s.st.ChangeAccess(g.id, "", a.s.personID(a.s.meID()), nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.s.st.ChangeAccess("link:"+links[0].ID, b.s.personID(b.s.meID()), "", &store.Access{Admin: true}); err != nil {
+	if err := a.s.st.ChangeAccess("link:"+links[0].ID, b.s.personID(b.s.meID()), "", &store.Access{Admin: true, All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(a.s.meID()), There: b.s.personID(b.s.meID()), Peer: b.s.self, State: store.BindBound}); err != nil {
@@ -300,7 +301,7 @@ func TestLinkComputerFolders(t *testing.T) {
 
 // Stage 4 (#22 category 1 & capability check):
 // Cross-Link ~/Downloads multi-file copy, list, file tool read/edit, web browser, folder mkdir,
-// 403 refusal never becoming {missing: true}, and older-peer Hello.Gives refusal ("对方版本过旧").
+// 403 refusal never becoming {missing: true}, and older-peer Hello.Gives refusal (peer_old).
 func TestLinkHTTPFilesHomeOlderPeerAndToolRefusal(t *testing.T) {
 	aHome := t.TempDir()
 	if err := os.Mkdir(filepath.Join(aHome, "Downloads"), 0o755); err != nil {
@@ -374,7 +375,7 @@ func TestLinkHTTPFilesHomeOlderPeerAndToolRefusal(t *testing.T) {
 	}
 	b.want(403, asAgentB, "GET", "/v1/internal/files?path="+url.QueryEscape(destPlace), nil, nil)
 
-	// Older peer without GivesHTTPFiles must report "对方版本过旧".
+	// Older peer without GivesHTTPFiles must report peer_old.
 	a.s.links.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -394,9 +395,9 @@ func TestLinkHTTPFilesHomeOlderPeerAndToolRefusal(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	var oldErr string
-	if code := b.do(asAgentB, "GET", "/v1/internal/files?path="+url.QueryEscape(destPlace), nil, &oldErr); code != 409 || !strings.Contains(oldErr, "对方版本过旧") {
-		t.Fatalf("older peer without GivesHTTPFiles: got %d %s, want 409 containing 对方版本过旧", code, oldErr)
+	var oldErr api.Error
+	if code := b.do(asAgentB, "GET", "/v1/internal/files?path="+url.QueryEscape(destPlace), nil, &oldErr); code != 409 || oldErr.Code != fault.PeerOld.Code {
+		t.Fatalf("older peer without GivesHTTPFiles: got %d %+v, want 409 peer_old", code, oldErr)
 	}
 	cancel()
 	<-done
@@ -439,9 +440,9 @@ func TestLinkBoundComputerAndMultiPeerFiles(t *testing.T) {
 	// Downgrade Link grants on A and C to User (All:true, no Bash, zero shared workspace groups)
 	// so bound computer access relies strictly on account binding + Server.uses.
 	linkAB, _ := a.s.links.Of(b.s.self)
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	linkCB, _ := cNode.s.links.Of(b.s.self)
-	cNode.want(200, "socket", "PUT", grantPath("link:"+linkCB, b.s.personID(ownerB)), api.MachineGrant{All: true}, nil)
+	cNode.want(200, "socket", "PUT", grantPath("link:"+linkCB, b.s.personID(ownerB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 
 	bindLogins(t, a, ownerA, b, ownerB)
 	bindLogins(t, cNode, ownerC, b, ownerB)
@@ -549,18 +550,16 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(privateDir, "out.txt"), []byte("private-no"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gid, err := a.s.st.AddWorkspace("shared", sharedDir)
-	if err != nil {
+	if _, err := a.s.st.AddWorkspace("shared", sharedDir); err != nil {
 		t.Fatal(err)
 	}
 	linkAB, _ := a.s.links.Of(b.s.self)
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+linkAB, api.ServerLinkPatch{Groups: &[]int64{gid}}, nil)
 
 	guestBashB := b.addGuest("guest-bash")
 	guestFilesB := b.addGuest("guest-files")
 	guestNoneB := b.addGuest("guest-none")
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestBashB)), api.MachineGrant{Admin: true, Bash: true, All: true}, nil)
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestFilesB)), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestBashB)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(guestFilesB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 
 	asBashAgent := startAgentTurnFor(t, b, "sid-g-bash", guestBashB)
 	asFilesAgent := startAgentTurnFor(t, b, "sid-g-files", guestFilesB)
@@ -609,7 +608,7 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 	}
 
 	// Revoke ownerB's Bash on A's Link mid-transfer (downgrade to User: privateDir is outside sharedDir).
-	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+linkAB, b.s.personID(ownerB)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	unpause()
 
 	var streamRaw string
@@ -638,8 +637,6 @@ func TestLinkRolesMidTransferRevocationAndHops(t *testing.T) {
 	var room satori.Channel
 	b.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "visit"}, "_data": map[string]any{"cwd": atHost(b.work)}}, &room)
 	b.s.st.Assign(room.ID, gb, true)
-	linkBA, _ := b.s.links.Of(a.s.self)
-	b.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+linkBA, api.ServerLinkPatch{Groups: &[]int64{gb}}, nil)
 	var ms api.ChannelMembers
 	b.want(200, "web", "POST", "/v1/internal/channels/"+room.ID+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Visitor"}, &ms)
 	idx := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Shown == "Visitor" })

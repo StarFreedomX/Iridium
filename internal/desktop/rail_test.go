@@ -62,6 +62,40 @@ func TestRailTearOut(t *testing.T) {
 	}
 }
 
+// A press that activates the window can still be dragging when the page asks
+// for focus. Keep the release on the rail even when the pointer has left it.
+func TestRailDragOnActivation(t *testing.T) {
+	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
+	var torn []string
+	m := &mainWin{torn: func(a string, _ mui.Point) { torn = append(torn, a) }}
+	m.draw.rail = &railState{pal: railDay, zoom: 1, items: []railItem{
+		{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
+		{url: "https://b.example", label: "b", letter: "B", loggedIn: true},
+	}}
+	u := &ui{}
+	tt := mui.NewTester(func(c *mui.Context) { m.drawIn(c, u) }, 400, 600)
+	tt.SetFocused(false)
+	tt.SetFocused(true)
+	a, ok := tt.Find("a")
+	if !ok {
+		t.Fatalf("no icon: %v", tt.Texts())
+	}
+	tt.Press(a.X+10, a.Y+10)
+	m.focusPage = true
+	tt.Frame()
+	if !m.focusPage {
+		t.Fatal("page took focus before the press became a drag")
+	}
+	tt.Move(500, 200)
+	if !m.focusPage {
+		t.Fatal("page took focus while dragging outside the rail")
+	}
+	tt.Release(500, 200)
+	if m.focusPage || !slices.Equal(torn, []string{"https://a.example"}) {
+		t.Fatalf("after release: focus pending %v, torn %v", m.focusPage, torn)
+	}
+}
+
 // Windows of one Iridium alone are gone: what an app of before kept open (away) is dropped from
 // its file, those Iridiums in the window with the rail as any other.
 func TestAwayDropped(t *testing.T) {
@@ -148,6 +182,7 @@ func TestChromeFor(t *testing.T) {
 		{"linux", "left", true, true, c{Keys: "right", Expand: true}},
 		{"linux", "top", true, false, c{Keys: "right", Expand: true}},
 		{"linux", "top", true, true, c{Keys: "close", Expand: true}},
+		{"android", "left", true, true, c{}},
 	} {
 		if got := chromeFor(x.goos, x.at, x.hidden, x.portrait); got != x.want {
 			t.Errorf("%s rail %s hidden %v portrait %v: %+v, want %+v", x.goos, x.at, x.hidden, x.portrait, got, x.want)
@@ -423,6 +458,28 @@ func TestRailUpdateKey(t *testing.T) {
 	tt = draw("left", updView{Phase: "failed", Error: "network down"})
 	if _, ok := tt.Find(say("更新失败") + ": network down"); !ok {
 		t.Fatalf("missing failed button: %v", tt.Texts())
+	}
+
+	// High-contrast inverse disc adapts to every rail tint (colorful, yellow, monochrome day/night).
+	if fg, _, _ := railContrastOn(mui.Hex("#ffffff")); fg != mui.Hex("#1b1b1b") {
+		t.Fatalf("light disc foreground = %+v, want #1b1b1b", fg)
+	}
+	if fg, _, _ := railContrastOn(mui.Hex("#1b1b1b")); fg != mui.Hex("#ffffff") {
+		t.Fatalf("dark disc foreground = %+v, want #ffffff", fg)
+	}
+	for _, tint := range []string{"wave", "green", "red", "yellow", "ink"} {
+		for _, pal := range []railPalette{railDay, railNight} {
+			r := &railState{at: "left", pal: pal, tint: tint, zoom: 1, upd: updView{Phase: "ready", Version: "v1.3.0"}, items: []railItem{
+				{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
+			}}
+			tt := mui.NewTester(func(c *mui.Context) {
+				mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
+			}, 600, 600)
+			tt.Frame()
+			if _, ok := tt.Find(say("重启以更新到 v1.3.0")); !ok {
+				t.Fatalf("tint=%s dark=%v: missing ready update button", tint, pal.dark)
+			}
+		}
 	}
 }
 

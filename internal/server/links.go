@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/fault"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/agents"
@@ -32,32 +34,23 @@ import (
 // never an app. The TOKEN goes in and never out.
 func (s *Server) linkRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/link/access", s.getLinkAccess)
+	mux.HandleFunc("GET /v1/internal/link/logins", s.getLinkLogins)
 	mux.HandleFunc("GET /v1/internal/serverlinks", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, s.linkViews(callerOf(r)))
 	}))
-	mux.HandleFunc("POST /v1/internal/serverlinks", s.bashPerson(func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/internal/serverlinks", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		var req serverlink.NewLink
 		if !readJSON(w, r, &req) {
 			return
 		}
 		l, err := serverlink.Check(req)
-		if err == nil {
-			err = s.checkOffers(l.Offered)
-		}
-		if err == nil {
-			err = s.checkGroups(l.Groups)
-		}
 		if err != nil {
-			refuse(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if err := s.mayOffer(callerOf(r), offerKinds(l.Offered), nil); err != nil {
-			s.forbid(w, r, err)
+			refuse(w, fault.BadRequest, err.Error())
 			return
 		}
 		if len(l.Users) > 0 {
 			c := callerOf(r)
-			by := s.can(c.Identity, store.Host)
+			by := s.canHost(c)
 			master := s.isMasterCaller(c)
 			for i := range l.Users {
 				u := &l.Users[i]
@@ -65,13 +58,13 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 				login := u.Who
 				if node, rest, cut := strings.Cut(u.Who, "/"); cut {
 					if node == "" || rest == "" || strings.Contains(rest, "/") {
-						refuse(w, http.StatusBadRequest, "bad_request", "users: invalid login "+u.Who)
+						refuse(w, fault.BadRequest, "users: invalid login "+u.Who)
 						return
 					}
 					login = rest
 				}
 				if login != "*" && (!serverlink.ValidLogin(login) || api.Agent(login).Known() || strings.HasPrefix(login, ident.AgentPrefix)) {
-					refuse(w, http.StatusBadRequest, "bad_request", "users: invalid login "+u.Who)
+					refuse(w, fault.BadRequest, "users: invalid login "+u.Who)
 					return
 				}
 				if login == "*" && (u.Admin || u.Bash) {
@@ -101,15 +94,23 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 			l.As = appName(cmp.Or(l.As, s.ownName()))
 		}
 		if req.V == 2 {
-			c := callerOf(r)
-			if !webPerson(c) || req.Token != "" {
+			login, name, ok := s.linkAskCaller(callerOf(r))
+			if !ok || req.Token != "" {
 				s.forbid(w, r, errApprove)
 				return
 			}
-			l.By = &api.PairLogin{ID: c.ID(), Name: c.Name}
-			l.Requested = req.Back
-		} else if req.V > 1 || req.Back != nil {
-			fail(w, 400, "unsupported pairing version")
+			if req.Back != nil && login == api.HostID {
+				refuse(w, fault.NoOwnLogin, "this Iridium has no login to use the other one as: share this Iridium instead")
+				return
+			}
+			if req.Back != nil && req.Back.Only && (req.Member || len(l.Users) > 0) {
+				refuse(w, fault.BadRequest, "member, users: this Link shares nothing of this Iridium")
+				return
+			}
+			l.By = &api.PairLogin{ID: s.personID(login), Name: name}
+			l.Requested, l.Member = req.Back, req.Member
+		} else if req.V > 1 || req.Back != nil || req.Member {
+			refuse(w, fault.BadRequest, "unsupported pairing version")
 			return
 		}
 		v, err := s.links.Add(l)
@@ -128,43 +129,25 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		s.logf("server: %s linked this Iridium to %s (%s)", callerOf(r).Name, l.URL, l.ID)
 		reply(w, http.StatusOK, v)
 	}))
-	// What a link shares, changed: its folder groups (linkshared.go).
-	mux.HandleFunc("PATCH /v1/internal/serverlinks/{id}", s.bashPerson(func(w http.ResponseWriter, r *http.Request) {
+	// Link connection state (on/off) and declined groups updated.
+	mux.HandleFunc("PATCH /v1/internal/serverlinks/{id}", s.admin(func(w http.ResponseWriter, r *http.Request) {
 		var req api.ServerLinkPatch
 		if !readJSON(w, r, &req) {
 			return
 		}
 		id := r.PathValue("id")
-		if req.Groups != nil && (req.All == nil || !*req.All) {
-			gs, err := serverlink.CheckGroups(*req.Groups)
-			if err == nil {
-				err = s.checkGroups(gs)
-			}
-			if err != nil {
-				refuse(w, http.StatusBadRequest, "bad_request", err.Error())
+		if req.On != nil || req.Declined != nil {
+			if _, ok := s.links.Outgoing(id); !ok {
+				refuse(w, fault.NoSuchLink, serverlink.ErrNoLink.Error())
 				return
-			}
-			req.Groups = &gs
-		}
-		if req.Groups != nil || req.All != nil || req.On != nil || req.Offered != nil || req.Declined != nil {
-			l, ok := s.links.Outgoing(id)
-			if !ok {
-				refuse(w, 422, "no_such_link", serverlink.ErrNoLink.Error())
-				return
-			}
-			if req.Offered != nil {
-				if err := s.mayOffer(callerOf(r), offerKinds(*req.Offered), offerKinds(l.Offered)); err != nil {
-					s.forbid(w, r, err)
-					return
-				}
 			}
 			if err := s.links.SetScope(id, req); err != nil {
 				if errors.Is(err, serverlink.ErrBad) {
-					fail(w, 400, err.Error())
+					refuse(w, fault.BadRequest, err.Error())
 					return
 				}
 				if errors.Is(err, serverlink.ErrNoLink) {
-					refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
+					refuse(w, fault.NoSuchLink, err.Error())
 					return
 				}
 				s.error(w, r, err)
@@ -176,7 +159,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		vs := s.linkViews(callerOf(r))
 		i := slices.IndexFunc(vs, func(v serverlink.View) bool { return v.ID == id })
 		if i < 0 {
-			refuse(w, http.StatusUnprocessableEntity, "no_such_link", serverlink.ErrNoLink.Error())
+			refuse(w, fault.NoSuchLink, serverlink.ErrNoLink.Error())
 			return
 		}
 		reply(w, http.StatusOK, vs[i])
@@ -196,9 +179,9 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		}
 		switch err := s.links.Pair(r.PathValue("id"), as); {
 		case errors.Is(err, serverlink.ErrNoLink):
-			refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
+			refuse(w, fault.NoSuchLink, err.Error())
 		case errors.Is(err, serverlink.ErrBad):
-			refuse(w, http.StatusBadRequest, "bad_request", err.Error())
+			refuse(w, fault.BadRequest, err.Error())
 		case err != nil:
 			s.error(w, r, err)
 		default:
@@ -215,7 +198,7 @@ func (s *Server) linkRoutes(mux *http.ServeMux) {
 		}
 		if err := s.removeLink(id); err != nil {
 			if errors.Is(err, serverlink.ErrNoLink) {
-				refuse(w, http.StatusUnprocessableEntity, "no_such_link", err.Error())
+				refuse(w, fault.NoSuchLink, err.Error())
 				return
 			}
 			s.error(w, r, err)
@@ -267,7 +250,14 @@ func (s *Server) removeLink(id string) error {
 		}
 	}
 	s.enforce(accessChange{machine: "link:" + l.App})
+	s.forgetPeerActsOfPeer(l.App)
 	s.receivedAccess.Delete(l.App)
+	_ = s.st.ForgetKept(helloPrefix + id)
+	if l.App != "" {
+		if _, still := s.links.Of(l.App); !still {
+			s.forgetNodeFaces(l.App)
+		}
+	}
 	return s.st.DropAccess("link:" + id)
 }
 
@@ -282,7 +272,7 @@ func (s *Server) linkViews(c caller) []serverlink.View {
 			vs[i].Via = s.links.PeerVia(v.App)
 		}
 		if v.Pairing != "" {
-			if l, ok := s.links.Get(v.ID); ok && l.By != nil && l.By.ID != c.ID() {
+			if l, ok := s.links.Get(v.ID); ok && l.By != nil && l.By.ID != c.ID() && !(c.Host() && c.person()) {
 				vs[i].Code, vs[i].Confirm = "", ""
 			}
 		}
@@ -389,6 +379,47 @@ func (s *Server) checkOffers(os []serverlink.Offer) error {
 	return nil
 }
 
+type installedOffersCache struct {
+	mu     sync.Mutex
+	at     time.Time
+	offers []serverlink.Offer
+}
+
+const installedOffersTTL = 30 * time.Second
+
+func (s *Server) invalidateInstalledOffers() {
+	s.offersCache.mu.Lock()
+	s.offersCache.at = time.Time{}
+	s.offersCache.offers = nil
+	s.offersCache.mu.Unlock()
+}
+
+// installedOffers returns one Offer per Harness currently installed on this Iridium,
+// cached briefly to avoid repeated PATH/filesystem scans on hot Link paths.
+func (s *Server) installedOffers() []serverlink.Offer {
+	now := time.Now()
+	s.offersCache.mu.Lock()
+	if !s.offersCache.at.IsZero() && now.Sub(s.offersCache.at) < installedOffersTTL {
+		out := slices.Clone(s.offersCache.offers)
+		s.offersCache.mu.Unlock()
+		return out
+	}
+	s.offersCache.mu.Unlock()
+
+	out := make([]serverlink.Offer, 0, len(api.Agents))
+	for _, a := range agents.Describe() {
+		if s.m != nil && s.m.Missing(a.Agent) {
+			continue
+		}
+		out = append(out, serverlink.Offer{Login: string(a.Agent), Agent: a.Agent})
+	}
+	s.offersCache.mu.Lock()
+	s.offersCache.at = now
+	s.offersCache.offers = slices.Clone(out)
+	s.offersCache.mu.Unlock()
+	return out
+}
+
 // openLinks makes the links kept in the state directory (not run yet: startLinks).
 func (s *Server) openLinks() {
 	path := ""
@@ -399,8 +430,8 @@ func (s *Server) openLinks() {
 	if err != nil {
 		s.logf("server: links: %v", err)
 	}
+	m.InstalledOffers = s.installedOffers
 	m.OnTokens = s.reloadSecrets
-	m.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.InitAccess = func(l serverlink.Link, who string) error {
 		confirmerListed := false
 		for _, u := range l.Users {
@@ -432,18 +463,10 @@ func (s *Server) openLinks() {
 				return err
 			}
 		}
-		if who != "" && !confirmerListed {
-			grant := store.Access{Admin: true, Bash: true, All: true}
-			return s.st.ChangeAccess("link:"+l.ID, who, "", &grant)
+		if l.Member && who != "" && !confirmerListed {
+			return s.giveLinkMember(l.ID, who)
 		}
-		if len(l.Users) > 0 || confirmerListed {
-			return nil
-		}
-		cur, err := s.st.AccessList("link:" + l.ID)
-		if err != nil || len(cur.Users) > 0 {
-			return err
-		}
-		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true})
+		return nil
 	}
 	m.OnAccess = s.publishLinkAccess
 	s.links = m
@@ -451,6 +474,18 @@ func (s *Server) openLinks() {
 		s.linkc = m
 	}
 	s.linkc.OnEvent(s.remoteEvent)
+}
+
+// giveLinkMember gives who, a login of the Iridium link id is to, Member here and
+// nothing else: its groups and Harness are given on its own card, and one linked again keeps them.
+func (s *Server) giveLinkMember(id, who string) error {
+	list, err := s.st.AccessList("link:" + id)
+	if err != nil {
+		return err
+	}
+	row := list.Users[who]
+	row.Admin, row.Bash = true, true
+	return s.st.ChangeAccess("link:"+id, who, "", &row)
 }
 
 // linkLocal is the server as a link's Local.

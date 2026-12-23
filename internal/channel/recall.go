@@ -1,12 +1,12 @@
 package channel
 
 import (
-	"errors"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -20,9 +20,9 @@ const EventRecall = "recall"
 
 var (
 	// ErrNoMessage: no such message in the channel (or it is gone).
-	ErrNoMessage = errors.New("no such message")
+	ErrNoMessage = fault.New(fault.NoSuchMessage, "no such message")
 	// ErrNotWords: the message is an ask or a line of Iridium's own: not taken back.
-	ErrNotWords = errors.New("only what a member said is taken back: an ask or a line of Iridium's own is not")
+	ErrNotWords = fault.New(fault.NotRecallable, "only what a member said is taken back: an ask or a line of Iridium's own is not")
 )
 
 // Recallable: m is what a member said (a person's words, an agent's, a script's), which may be
@@ -73,6 +73,12 @@ func (s *Service) Amend(channel string, seq int64, text string) (Message, error)
 	}
 	s.rmu.Lock()
 	m.D.Edited = time.Now().UnixMilli()
+	if m.D.Choice > 0 {
+		if m.D.Quote == 0 {
+			m.D.Quote = m.D.Choice
+		}
+		m.D.Choice = 0
+	}
 	err := s.st.EditChannelMessage(channel, seq, text)
 	if err == nil {
 		err = s.st.SetChannelMessageData(channel, seq, m.D.encode())
@@ -133,7 +139,7 @@ func (s *Service) RecalledRefs(channel string) (map[string]bool, int64) {
 // ---- reactions ----
 
 // ErrEmoji: not one emoji.
-var ErrEmoji = errors.New("emoji: one Unicode emoji")
+var ErrEmoji = fault.New(fault.BadRequest, "emoji: one Unicode emoji")
 
 // Emoji is e if it is one Unicode emoji (one grapheme: a pictograph with its modifiers,
 // variation selectors and joined parts, a flag, a keycap), trimmed; ErrEmoji if not.

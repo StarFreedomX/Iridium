@@ -1,6 +1,8 @@
 // What 管理 (manage.tsx) takes of the old 应用管理: adding a computer (its join line), a computer's
 // folders, a login's passkeys, renaming in place, removing, and the helpers they share. 配对's
 // requests and a grant's wait as cards (confirms.tsx). No TOKEN is handed out here.
+import { faultOf } from "./faults";
+import { preapproveGrant, selfComputer } from "./irapp";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
@@ -20,7 +22,8 @@ import {
   X,
   type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, api, queryClient } from "./api/client";
+import { apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
 import type {
   App,
   Computer,
@@ -60,7 +63,8 @@ export const clock = (ms: number) =>
 
 
 /** A person of this node: a login of its own app, its node's ID (docs/node.md "身份"). */
-export const ofWeb = (l: Login) => l.app === selfNode();
+/** at: the server whose login it is (at.ts useServer). */
+export const ofWeb = (l: Login, at = "") => l.app === (at || selfNode());
 
 /** A computer's system, as its join line is written: macOS and Linux one (sh), Windows another. */
 export type JoinOS = "unix" | "win";
@@ -140,8 +144,8 @@ export function connectLine(
 /** A join code of this Iridium for the caller (POST /v1/internal/computers/code): asked for
  *  ahead of the page that shows it (joinCodeAhead), again before it runs out, and once it was
  *  used (a computer came). */
-export const joinCodeQ = { queryKey: ["joincode"], queryFn: () => api.joinCode(), staleTime: 8 * 60_000, refetchInterval: 8 * 60_000, gcTime: 8 * 60_000 };
-export const joinCodeAhead = () => void queryClient.prefetchQuery(joinCodeQ);
+export const joinCodeQ = { queryKey: ["joincode"], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).joinCode(), staleTime: 8 * 60_000, refetchInterval: 8 * 60_000, gcTime: 8 * 60_000 };
+export const joinCodeAhead = (qc: QueryClient) => void qc.prefetchQuery(joinCodeQ);
 
 /** Personal computer script connector: configurable options and single-user commands for
  *  macOS/Linux and Windows rendered on pure paper on one page. */
@@ -285,7 +289,7 @@ function Page({
 /** Makes computer id the caller's (or o's), or nobody's. */
 export async function setOwner(qc: QueryClient, id: string, o: SetOwner) {
   try {
-    await api.setOwner(id, o);
+    await apiOf(qc).setOwner(id, o);
     void qc.invalidateQueries({ queryKey: ["apps"] });
   } catch (e) {
     toast(t("err.action"), { error: true, description: errText(e) });
@@ -294,6 +298,7 @@ export async function setOwner(qc: QueryClient, id: string, o: SetOwner) {
 
 /** Change only the grants edited here. Other logins may be outside this viewer's list. */
 export async function shareComputer(qc: QueryClient, app: App, node: string, picked: string[]) {
+  const api = apiOf(qc);
   const before = new Set(app.users);
   const after = new Set(picked);
   const changes = [...new Set([...before, ...after])].filter((id) => before.has(id) !== after.has(id));
@@ -309,11 +314,26 @@ export async function shareComputer(qc: QueryClient, app: App, node: string, pic
 /** Asks computer a's for g (api.grantMachine): anything more is confirmed at its terminal, which
  *  the toast says while it waits; true once given. */
 export function useGrant(a: App) {
+  const api = useApi();
   const qc = useQueryClient();
   return async (g: ComputerGrant) => {
     const m = a.computer;
-    const more = g.shell === true || (g.only ? widerRoots(m?.roots ?? [], g.roots ?? [], m?.sep) : !!g.roots?.length);
-    const waiting = more
+    const nowRoots = m?.roots ?? [];
+    const nextRoots = g.roots ?? [];
+    const sep = m?.sep || "/";
+    const more = g.shell === true || (g.only ? widerRoots(nowRoots, nextRoots, sep) : !!nextRoots.length);
+    let preapproved = false;
+    if (more) {
+      const self = await selfComputer();
+      if (self && self.name === a.name) {
+        const all = !!g.only && nextRoots.length === 0 && nowRoots.length > 0;
+        const paths = g.only
+          ? nextRoots.filter((r) => !nowRoots.some((o) => r === o || r.startsWith(o.endsWith(sep) ? o : o + sep)))
+          : nextRoots;
+        preapproved = await preapproveGrant({ shell: g.shell === true, all, paths });
+      }
+    }
+    const waiting = more && !preapproved
       ? toast(t("grant.waiting", { name: a.name }), { timeout: 90000 })
       : "";
     try {
@@ -322,10 +342,7 @@ export function useGrant(a: App) {
       if (more) toast(t("grant.done"));
       return true;
     } catch (e) {
-      const code =
-        e instanceof ApiError
-          ? (e.body as { code?: string } | undefined)?.code
-          : undefined;
+      const code = faultOf(e);
       toast(
         code === "declined"
           ? t("grant.declined", { name: a.name })
@@ -334,7 +351,7 @@ export function useGrant(a: App) {
             : code === "offline"
               ? t("new.offline", { name: a.name })
               : t("err.action"),
-        { error: true, description: code ? undefined : errText(e) },
+        { error: true, description: code === "declined" || code === "no_grant" || code === "offline" ? undefined : errText(e) },
       );
       return false;
     } finally {
@@ -514,7 +531,7 @@ export function useFacePick(
 export async function revoke(qc: QueryClient, id: string, name: string) {
   let ok = true;
   try {
-    await api.revoke(id);
+    await apiOf(qc).revoke(id);
     toast(t("term.revoked", { name }));
   } catch (e) {
     ok = false;
@@ -550,7 +567,7 @@ const day = (ms: number) => {
  *  login keeps one; remove the login instead). + top right: a one-time link that adds one, shown
  *  once here; a link not used yet is a row of its own till it is. */
 /** A login's passkeys, asked for ahead by whatever shows their count. */
-export const passkeysQ = (id: string) => ({ queryKey: ["passkeys", id], queryFn: () => api.passkeys(id) });
+export const passkeysQ = (id: string) => ({ queryKey: ["passkeys", id], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).passkeys(id) });
 
 import { usePasskeyFlow } from "./passkeyflow";
 
@@ -619,6 +636,7 @@ function PasskeyRow({
   k: Passkey;
   changed: () => void;
 }) {
+  const api = useApi();
   const Mark = DEVICE_MARKS[k.device] ?? Monitor;
   const set = async (d: Device | "") => {
     try {
@@ -719,6 +737,7 @@ export function Rename({
   self?: boolean;
   save?: (name: string) => Promise<unknown>;
 }) {
+  const api = useApi();
   const qc = useQueryClient();
   const [name, setName] = useState(was);
   const gone = useRef(false);

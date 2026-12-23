@@ -272,14 +272,7 @@ func (j *Joins) run(ctx context.Context, s Server) {
 	}
 	if j.AskEach != nil {
 		o.AskEach = func(ctx context.Context, by string, items []executor.Item) []bool {
-			if c, _ := loadConfig(); c.server(address) != nil && c.server(address).AlwaysAllow {
-				yes := make([]bool, len(items))
-				for i := range yes {
-					yes[i] = true
-				}
-				return yes
-			}
-			return j.AskEach(ctx, address, by, items)
+			return resolveDesktopAsk(ctx, address, by, items, j.AskEach)
 		}
 	}
 	if o.Ask == nil && !j.Terminal {

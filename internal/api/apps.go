@@ -48,7 +48,10 @@ type App struct {
 	// Far: another Iridium that takes seats (its agents added to a channel as agents are, POST
 	// internal/channels/{id}/far): it is connected and said so. Shares: the logins it shares here,
 	// each a role or a kind of agent of its own.
-	Far    bool     `json:"far,omitempty"`
+	Far bool `json:"far,omitempty"`
+	// Why: not Far, the registered cause (internal/fault, its code): node_offline,
+	// node_sessions_down, peer_old, not_shared…
+	Why    string   `json:"why,omitempty"`
 	Shares []string `json:"shares,omitempty"`
 	// Version: another Iridium's (a Link's app), its release as it last said (sessions.Hello);
 	// Old: its connection refused as of another version, "peer" (it is older) or "here" (this one
@@ -71,8 +74,14 @@ type App struct {
 	Owner *AppOwner `json:"owner,omitempty"`
 	// Users: the logins of this node (IDs) a computer is shared with besides its owner
 	// through the machine roster ("*": every login with host bash). The owner can see all shares.
-	Users         []string     `json:"users,omitempty"`
-	ManagedLogins bool         `json:"managedLogins,omitempty"`
+	Users []string `json:"users,omitempty"`
+	// Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+	// own ID each said (internal/machineid); "" none, or several say so.
+	Node string `json:"node,omitempty"`
+	// InOnly: an Iridium linked from its side alone: nothing is asked of it from
+	// here, so its settings cannot be shown.
+	InOnly        bool `json:"inOnly,omitempty"`
+	ManagedLogins bool `json:"managedLogins,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
 	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
@@ -117,11 +126,15 @@ type SetOwner struct {
 // Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
 //
 // On the host and a Link (docs/access.md "成员"), a row also says the Harness it uses (Harness: kinds,
-// or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
-// may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
+// or "*" every kind; nil in a write keeps what the row has, a new row every kind, a Link's none)
+// and whether it may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash with it;
+// at the host, given with no Harness and no groups said, every group too.
 type MachineGrant struct {
-	Admin     bool     `json:"admin,omitempty"`
-	Bash      bool     `json:"bash,omitempty"`
+	Admin bool `json:"admin,omitempty"`
+	Bash  bool `json:"bash,omitempty"`
+	// ICU: a computer's row alone (its files and terminal, Bash, with it); at the host and over a
+	// Link, Computer Use is Bash's.
+	ICU       bool     `json:"icu,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
 	Harness   []string `json:"harness,omitempty"`
@@ -140,6 +153,7 @@ type MachineMember struct {
 	Who       string   `json:"who"`
 	Admin     bool     `json:"admin"`
 	Bash      bool     `json:"bash"`
+	ICU       bool     `json:"icu,omitempty"`
 	All       bool     `json:"all,omitempty"`
 	Guilds    []int64  `json:"guilds,omitempty"`
 	Harness   []string `json:"harness,omitempty"`
@@ -149,6 +163,8 @@ type MachineMember struct {
 type MachineAccess struct {
 	Master string          `json:"master"`
 	Users  []MachineMember `json:"users"`
+	// Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
+	Nodes []ComputerNode `json:"nodes,omitempty"`
 }
 
 type SetMaster struct {
@@ -253,11 +269,6 @@ type Login struct {
 	Bash   bool    `json:"bash,omitempty"`
 	All    bool    `json:"all,omitempty"`
 	Guilds []int64 `json:"guilds,omitempty"`
-	// Of a login of this node: Authenticator, it has one (身份验证器); RenewLocked, wrong codes stopped
-	// some device of it from renewing (for an hour, or till one not a guest unlocks it:
-	// …/devices/{device}/unlock).
-	Authenticator bool `json:"authenticator,omitempty"`
-	RenewLocked   bool `json:"renewLocked,omitempty"`
 }
 
 // Device is what an app or login runs on, set in its settings (PUT /v1/internal/me/device, ir apps
@@ -324,61 +335,49 @@ type BindPasskey struct {
 }
 
 // DeviceVia is how a device's login came: 签发 (issue), 添加设备 (device), 通行密钥 (passkey),
-// 续期 (renew), 命令行 (cli); "" from before.
+// 命令行 (cli), 本机登录 (local); "" from before.
 type DeviceVia string
 
 const (
 	ViaIssue   DeviceVia = "issue"
 	ViaDevice  DeviceVia = "device"
 	ViaPasskey DeviceVia = "passkey"
-	ViaRenew   DeviceVia = "renew"
-	ViaCLI     DeviceVia = "cli" // 命令行: ir at a terminal (ir login); only what the chat uses
+	ViaCLI     DeviceVia = "cli"   // 命令行: ir at a terminal (ir login); only what the chat uses
+	ViaLocal   DeviceVia = "local" // 本机登录: this machine's own window or ir on its socket
 )
 
 // DeviceLogin is a device's login (设备登录) of a login of this node, as listed: 180 days from when it
 // was made (Bound: its device holds a key of its own; not: 未绑定, the browser's session only;
 // Legacy: from before device keys, bound as it is next used).
 type DeviceLogin struct {
-	ID       string    `json:"id"`
-	Platform string    `json:"platform,omitempty"` // its browser ("Mac · Chrome"), or the desktop app's computer
-	Device   Device    `json:"device,omitempty"`
-	Via      DeviceVia `json:"via,omitempty"`
-	App      bool      `json:"app,omitempty"`   // the desktop app
-	Place    string    `json:"place,omitempty"` // its country as it came (ISO 3166 code), "" not known
-	Bound    bool      `json:"bound"`
-	Legacy   bool      `json:"legacy,omitempty"`
-	Current  bool      `json:"current,omitempty"` // the one asking
-	Expired  bool      `json:"expired,omitempty"` // its 180 days are over: kept for 续期
-	// RenewLockedUntil: wrong codes stopped its renewal till then (ms; 0 not).
-	RenewLockedUntil int64 `json:"renewLockedUntil,omitempty"`
-	CreatedAt        int64 `json:"createdAt"`
-	LastSeenAt       int64 `json:"lastSeenAt"`
-	ExpiresAt        int64 `json:"expiresAt"`
+	ID         string    `json:"id"`
+	Platform   string    `json:"platform,omitempty"` // its browser ("Mac · Chrome"), or the desktop app's computer
+	Device     Device    `json:"device,omitempty"`
+	Via        DeviceVia `json:"via,omitempty"`
+	App        bool      `json:"app,omitempty"`   // the desktop app
+	Place      string    `json:"place,omitempty"` // its country as it came (ISO 3166 code), "" not known
+	Bound      bool      `json:"bound"`
+	Legacy     bool      `json:"legacy,omitempty"`
+	Current    bool      `json:"current,omitempty"` // the one asking
+	Expired    bool      `json:"expired,omitempty"` // its 180 days are over: kept for admin renewal
+	CreatedAt  int64     `json:"createdAt"`
+	LastSeenAt int64     `json:"lastSeenAt"`
+	ExpiresAt  int64     `json:"expiresAt"`
+}
+
+// DeviceRenewed answers POST …/devices/{device}/renew: the device's new expiry (ms).
+type DeviceRenewed struct {
+	OK        bool  `json:"ok"`
+	ExpiresAt int64 `json:"expiresAt"`
 }
 
 // Devices is GET /v1/internal/apps/{app}/logins/{login}/devices: its devices' logins (newest
-// first), the links issued for it not used yet, its authenticator, whether it may bind a passkey
-// and an authenticator (MayBind: it is the one asking, in person).
+// first), the links issued for it not used yet, and whether it may bind a passkey (MayBind: it is
+// the one asking, in person).
 type Devices struct {
-	Devices         []DeviceLogin `json:"devices"`
-	Links           []IssuedLink  `json:"links"`
-	Authenticator   bool          `json:"authenticator"`
-	AuthenticatorAt int64         `json:"authenticatorAt,omitempty"`
-	MayBind         bool          `json:"mayBind,omitempty"`
-}
-
-// AuthenticatorSetup answers POST …/authenticator: a new secret to bind, shown this once (its
-// text, its otpauth:// URI and that as a QR code); bound as a code from it is given (PUT).
-type AuthenticatorSetup struct {
-	Secret    string `json:"secret"`
-	URI       string `json:"uri"`
-	QR        string `json:"qr,omitempty"`
-	ExpiresAt int64  `json:"expiresAt"`
-}
-
-// AuthenticatorCode is PUT …/authenticator: a code from the secret just shown.
-type AuthenticatorCode struct {
-	Code string `json:"code"`
+	Devices []DeviceLogin `json:"devices"`
+	Links   []IssuedLink  `json:"links"`
+	MayBind bool          `json:"mayBind,omitempty"`
 }
 
 // PasskeyDevice is PUT …/passkeys/{id}/device: a device, or "" by the browser it is used in.
@@ -393,6 +392,9 @@ type PendingInvite struct {
 	Setup     bool   `json:"setup,omitempty"` // the first-run link in the state directory
 	CreatedAt int64  `json:"createdAt"`
 	ExpiresAt int64  `json:"expiresAt,omitempty"`
+	// Grant: what the login that takes it gets, the row it will have (PATCH internal/invites/{id}
+	// changes it till then).
+	Grant *MachineGrant `json:"grant,omitempty"`
 }
 
 // Apps is GET /v1/internal/apps (ir apps): the host first, this node's app (with a public origin),
@@ -450,7 +452,8 @@ type Me struct {
 	ViaPublic bool `json:"viaPublic,omitempty"`
 }
 
-// NewInvite grants a new login access, or issues another device for Login.
+// NewInvite grants a new login access, or issues another device for Login. What is not said is not
+// given (Admin or Bash alone: every Harness).
 type NewInvite struct {
 	Name    string   `json:"name,omitempty"`
 	Admin   bool     `json:"admin,omitempty"`
@@ -539,6 +542,13 @@ const (
 	// NeedLinkOffer: an inbound-only linked node offers an outbound Link share back over the
 	// existing connection for a local administrator to confirm (Need.LinkOffer).
 	NeedLinkOffer NeedKind = "link_offer"
+	// NeedComputerNode: a linked Iridium uses Computer in a turn of a third node's person
+	// (Need.ComputerNode): its owner alone sees and answers whether that one may say so.
+	NeedComputerNode NeedKind = "computer_node"
+	// NeedConnect: the desktop app of one with no login here applies for one, or to share its
+	// computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
+	// "申请账号"). It waits till it is answered or taken back.
+	NeedConnect NeedKind = "connect"
 )
 
 // Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
@@ -596,6 +606,41 @@ type Need struct {
 	LinkAccess *LinkAccessAsk `json:"linkAccess,omitempty"`
 	// LinkOffer: link_offer, an outbound share offer over an existing inbound Link.
 	LinkOffer *LinkOfferAsk `json:"linkOffer,omitempty"`
+	// ComputerNode: computer_node, the linked Iridium asking and whom it names.
+	ComputerNode *ComputerNodeAsk `json:"computerNode,omitempty"`
+	// Connect: connect, what is applied for (Name: who applies; Code: both sides show).
+	Connect *ConnectAsk `json:"connect,omitempty"`
+}
+
+// ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
+// here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
+// node ID, where it is shared. Page: made on a login page here, which says no computer: Browser it
+// is ("Android · Chrome"), Place its country ("JP"), each if known.
+type ConnectAsk struct {
+	Way      string `json:"way"`
+	Computer string `json:"computer"`
+	OS       string `json:"os,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Page     bool   `json:"page,omitempty"`
+	Browser  string `json:"browser,omitempty"`
+	Place    string `json:"place,omitempty"`
+}
+
+// ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of
+// another node ("<node>/<login>").
+type ComputerNodeAsk struct {
+	Node     string `json:"node"`
+	NodeName string `json:"nodeName,omitempty"`
+	Who      string `json:"who"`
+	WhoName  string `json:"whoName,omitempty"`
+}
+
+// ComputerNode is a linked Iridium an owner lets use their computers for other nodes' people
+// (allowed on a computer_node card; DELETE /v1/internal/computers/nodes/{node} takes it back).
+type ComputerNode struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	At   int64  `json:"at"`
 }
 
 // NewLinkAccessAsk is POST /v1/internal/nodes/{node}/ask-access.
@@ -622,6 +667,8 @@ type LinkAccessAsk struct {
 
 // NewLinkOfferAsk is POST /v1/internal/nodes/{node}/offer-link.
 type NewLinkOfferAsk struct {
+	// Member: the login that accepts gets Member on this Iridium.
+	Member  bool     `json:"member,omitempty"`
 	Harness []string `json:"harness,omitempty"`
 	All     bool     `json:"all,omitempty"`
 	Groups  []int64  `json:"groups,omitempty"`
@@ -629,6 +676,7 @@ type NewLinkOfferAsk struct {
 
 // LinkOfferAsk describes an outbound share offer sent over an existing ReceiveOnly Link.
 type LinkOfferAsk struct {
+	Member  bool     `json:"member,omitempty"`
 	Peer    string   `json:"peer"`
 	Node    string   `json:"node,omitempty"`
 	Who     string   `json:"who"`
@@ -679,20 +727,22 @@ type ComputerGrant struct {
 type NeedAnswer struct {
 	All   bool `json:"all,omitempty"`
 	Allow bool `json:"allow"`
+	// Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
+	Back bool `json:"back,omitempty"`
+	// Member: allowing a Link request, or an application for a login, also gives who asked Member
+	// on this Iridium.
+	Member bool `json:"member,omitempty"`
+	// GitHubNode: a link_bind of two logins with different GitHub accounts: whose the pair acts by.
+	GitHubNode string `json:"githubNode,omitempty"`
 	// Value: secret_set's value, typed by the person; stored, never given back.
 	Value string `json:"value,omitempty"`
 	// ForSession: secret_use allowed for the rest of the session (till it stops).
 	ForSession bool `json:"forSession,omitempty"`
-	// Offered: app_join of another Iridium that said where it is (PairRequest.Back):
-	// what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
-	// back all the same.
-	Offered []ServerLinkOffer `json:"offered,omitempty"`
-	// Groups: the same Iridium's: the folder groups shared there in turn (ServerLink.Groups).
-	Groups []int64 `json:"groups,omitempty"`
 	// Invite approvals may also name the channel that initiated the request.
 	Admin    bool     `json:"admin,omitempty"`
 	Bash     bool     `json:"bash,omitempty"`
 	Guilds   []int64  `json:"guilds,omitempty"`
+	Harness  []string `json:"harness,omitempty"`
 	Channels []string `json:"channels,omitempty"`
 }
 

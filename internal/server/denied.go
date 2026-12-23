@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/access"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -29,7 +30,7 @@ type rightsOf struct {
 	local  bool   // the person logged in at this machine, the host's rights theirs
 	person string // whose rights: the person of c (of its turn, for an agent)
 	bound  string // of a Link's person, its pair here (docs/link.md "账号绑定"): the higher grant counts
-	tier   string // what that person is here: Master, Member, Restricted, no access; "" none of a person's
+	tier   string // what that person is here: Master, Admin, Member, Restricted, no access; "" none of a person's
 }
 
 // rightsAt is where c's rights are held (rightsOf).
@@ -37,7 +38,7 @@ func (s *Server) rightsAt(c caller) rightsOf {
 	at := rightsOf{node: s.ownName()}
 	if c.script != "" {
 		at.person = "script " + c.script
-		at.tier = tierName(s.can(c.Identity, store.Host), false)
+		at.tier = tierName(s.canHost(c), false)
 		return at
 	}
 	if l, p, ok := s.turnLink(c); ok {
@@ -73,8 +74,8 @@ func (s *Server) rightsAt(c caller) rightsOf {
 			at.bound = s.loginName(b.Here)
 		}
 		rights := s.linkRights(c)
-		admin := s.usesWhole(c, store.Host)
-		rights.Admin, rights.Bash = admin, admin
+		whole := s.usesWhole(c, store.Host)
+		rights.Admin, rights.Bash = whole && rights.Admin, whole
 		at.tier = tierName(rights, false)
 		return at
 	}
@@ -86,9 +87,9 @@ func (s *Server) rightsAt(c caller) rightsOf {
 		}
 	case c.Web():
 		at.person = cmp.Or(c.Name, c.Login)
-		rights := s.can(c.Identity, store.Host)
-		admin := s.usesWhole(c, store.Host)
-		rights.Admin, rights.Bash = admin, admin
+		rights := s.canHost(c)
+		whole := s.usesWhole(c, store.Host)
+		rights.Admin, rights.Bash = whole && rights.Admin, whole
 		at.tier = tierName(rights, s.hostMaster(c.ID()))
 	default:
 		info, ok := s.gate().Endpoint(c.App)
@@ -128,16 +129,19 @@ func (s *Server) webName(login string) string {
 	return ""
 }
 
-// tiers are the roles, least first, as the page's 身份 names them (docs/access.md, #320).
-var tiers = []string{"no access", "Restricted (selected groups)", "Restricted", "Member", "Master"}
+// tiers are the roles, least first (docs/access.md): an Admin manages this Iridium, a Member uses
+// its shell and files.
+var tiers = []string{"no access", "Restricted (selected groups)", "Restricted", "Member", "Admin", "Master"}
 
 // needTier is the role need asks for; "" a need no role meets.
 func needTier(need access.Need) string {
 	switch need {
 	case access.NeedUser:
 		return "Restricted"
-	case access.NeedAdmin, access.NeedBash:
+	case access.NeedBash:
 		return "Member"
+	case access.NeedAdmin:
+		return "Admin"
 	}
 	return ""
 }
@@ -153,7 +157,9 @@ func tierName(a store.Access, master bool) string {
 	switch {
 	case master:
 		return "Master"
-	case a.Admin || a.Bash:
+	case a.Admin:
+		return "Admin"
+	case a.Bash:
 		return "Member"
 	case a.All:
 		return "Restricted"
@@ -221,8 +227,10 @@ func lacking(need access.Need, at rightsOf) string {
 		return "the channel's folder group given" + on
 	case access.NeedUser:
 		return "Restricted (all groups) or Member" + on
-	case access.NeedAdmin, access.NeedBash:
+	case access.NeedBash:
 		return "Member" + on
+	case access.NeedAdmin:
+		return "Admin" + on
 	case access.NeedShared:
 		return "the channel's folder group shared on " + at.node + "'s Link for " + at.peer
 	case access.NeedOwner:
@@ -247,8 +255,8 @@ func granting(c caller, need access.Need, at rightsOf) string {
 	if at.linked {
 		where = " in Settings › Link › " + at.peer
 	}
-	give := func(who, right string) string {
-		g := who + " of " + at.node + " can give " + at.person + " " + right + where
+	give := func(right string) string {
+		g := "an Admin of " + at.node + " can give " + at.person + " " + right + where
 		if at.bound != "" {
 			g += ", or give " + at.bound + " (the same person here) " + right + " in Settings › 成员"
 		}
@@ -266,13 +274,15 @@ func granting(c caller, need access.Need, at rightsOf) string {
 	case access.NeedHost:
 		return "do it at " + at.node + "'s own machine"
 	case access.NeedGroups:
-		return give("a Member", "that folder group")
+		return give("that folder group")
 	case access.NeedUser:
-		return give("a Member", "all-group Restricted access")
-	case access.NeedAdmin, access.NeedBash:
-		return give("a Member", "Member")
+		return give("all-group Restricted access")
+	case access.NeedBash:
+		return give("Member")
+	case access.NeedAdmin:
+		return give("Admin")
 	case access.NeedShared:
-		return "the Master or a Member of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
+		return "an Admin of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
 	}
 	return ""
 }
@@ -283,6 +293,9 @@ func (s *Server) deny(c caller, err error) error {
 	var d *access.Denied
 	if !errors.As(err, &d) || d.Told() {
 		return err
+	}
+	if d.Asks != "" {
+		s.askComputerNode(c, d.Asks, d.AsksFor)
 	}
 	at := s.rightsAt(c)
 	need := d.Need
@@ -315,19 +328,12 @@ func (s *Server) told(r *http.Request, err error) error {
 }
 
 // forbid refuses what r's caller may not do: 403 no_permission, err told for it (told).
-func deniedCode(err error) string {
-	if errors.Is(err, errFourthHop) {
-		return "fourth_hop_refused"
-	}
-	return "no_permission"
-}
-
 func (s *Server) forbid(w http.ResponseWriter, r *http.Request, err error) bool {
 	var d *access.Denied
 	if err != nil && !errors.As(err, &d) {
 		s.logWatchdogDeny(callerOf(r), r.Method+" "+strings.TrimPrefix(r.URL.Path, "/v1/"), err)
 	}
-	refuse(w, http.StatusForbidden, deniedCode(err), s.told(r, err).Error())
+	refuse(w, cmp.Or(fault.Of(err), fault.NoPermission).At(http.StatusForbidden), s.told(r, err).Error())
 	return false
 }
 

@@ -12,17 +12,24 @@ import (
 	"runtime"
 	"strconv"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/macapp"
 )
 
 // Main is the window, with the tray; it returns when the app quits.
 func Main(o Options) int {
 	hideConsole()
+	// The web pages' own (macapp), not that of what the app starts.
+	os.Unsetenv(macapp.WebMemory)
 	// Started again by the one before it (restartApp): that one ends first.
 	if pid, err := strconv.Atoi(os.Getenv("IRIDIUM_WAIT_PID")); err == nil {
 		os.Unsetenv("IRIDIUM_WAIT_PID")
 		for end := time.Now().Add(10 * time.Second); alive(pid) && time.Now().Before(end); {
 			time.Sleep(100 * time.Millisecond)
 		}
+	}
+	if isPhone {
+		return phoneMain()
 	}
 	return gui(o)
 }

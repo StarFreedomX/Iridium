@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -61,7 +62,7 @@ func (s *Server) setAppColor(w http.ResponseWriter, r *http.Request) {
 	}
 	info, ok := s.appRef(id)
 	if !ok || !s.appMayManageLogins(info) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
+		refuse(w, fault.NoSuchApp, "no such app")
 		return
 	}
 	if err := s.keepAppColor(info.ID, req.Color); err != nil {
@@ -86,6 +87,9 @@ func (s *Server) madeBy(w http.ResponseWriter, r *http.Request, c caller) (agent
 }
 
 func (s *Server) appOwnerLogin(c caller) string {
+	if c.member {
+		return s.loginFor(c)
+	}
 	if webPerson(c) && c.Login != "" {
 		return c.Login
 	}
@@ -206,7 +210,7 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !found || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_app", "no such app")
+		refuse(w, fault.NoSuchApp, "no such app")
 		return
 	}
 	if agent {
@@ -248,7 +252,7 @@ func (s *Server) askForToken(w http.ResponseWriter, r *http.Request, c caller, n
 		secret = tokenSecretName(nd.Name)
 	}
 	if !secrets.ValidName(secret) {
-		fail(w, http.StatusBadRequest, "a secret's name is capitals, digits and _, a letter first, at most 64")
+		refuse(w, fault.BadRequest, "a secret's name is capitals, digits and _, a letter first, at most 64")
 		return
 	}
 	_, err := s.st.Secret(secret)
@@ -344,7 +348,7 @@ func (s *Server) satoriEndpoint() string {
 // appNameDone answers a name the gate turned down: taken 409, else as gateDone (bad_name 422).
 func (s *Server) appNameDone(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, gate.ErrNameTaken) {
-		refuse(w, http.StatusConflict, "name_taken", err.Error())
+		refuse(w, fault.NameTaken, err.Error())
 		return
 	}
 	s.gateDone(w, r, err)
@@ -363,10 +367,19 @@ func (s *Server) forgetBotFaces(app string) {
 }
 
 // botFace is login of app's face as its bot shows it (a data: URL): the login's own, else the
-// app's; "" none.
+// app's; "" none. Every event sent asks for one of each login: the image is read as its version
+// changes only.
 func (s *Server) botFace(app, login string) string {
-	img, v, ok, err := s.st.Avatar(s.loginAvatarKey(app, login))
-	key := botFaceKey{app, login}
+	key, at := botFaceKey{app, login}, s.loginAvatarKey(app, login)
+	f, err := s.st.Faces()
+	v, ok := f.Versions[at]
+	if u, had := s.botFaces.Load(key); ok && had && u.(botFaceData).version == v {
+		return u.(botFaceData).url
+	}
+	var img []byte
+	if err != nil || ok {
+		img, v, ok, err = s.st.Avatar(at)
+	}
 	if err != nil || !ok || len(img) == 0 {
 		s.botFaces.Delete(key)
 		img, v = s.gate().AvatarOf(app)

@@ -127,7 +127,7 @@ func (u *ui) reminders(p *mygo.Page, arg string) {
 		}
 		switch req.Kind {
 		case "approval":
-			if req.Value == "popup" || req.Value == "badge" || req.Value == "silent" {
+			if req.Value == "notification" || req.Value == "badge" || req.Value == "silent" {
 				s.ApprovalReminder = req.Value
 			}
 		case "mention":
@@ -137,7 +137,7 @@ func (u *ui) reminders(p *mygo.Page, arg string) {
 		}
 	})
 	if err == nil {
-		u.applyReminderPolicy(c)
+		u.everySideAlerts(c)
 		u.railRefresh()
 		u.drawMenu(c)
 		u.tellAppState(c)
@@ -147,7 +147,7 @@ func (u *ui) reminders(p *mygo.Page, arg string) {
 func (u *ui) setDND(on bool) {
 	c, err := updateConfig(func(c *Config) { c.DoNotDisturb = on })
 	if err == nil {
-		u.applyReminderPolicy(c)
+		u.everySideAlerts(c)
 		u.drawMenu(c)
 	}
 }

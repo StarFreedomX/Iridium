@@ -2,40 +2,47 @@
 // other terminals, the home folder. Each a query; a route an older daemon lacks leaves its part
 // empty rather than failing the page. The workspaces and the update are carried on the stream,
 // asked for once at first.
-import { useQueryClient } from "@tanstack/react-query";
-import { useQuery } from "./api/query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useShared } from "./api/query";
 import { useEffect, useMemo, useRef } from "react";
-import { api, ApiError, catalogScope, knowMe, missing } from "./api/client";
+import { api, type Api, ApiError, apiOf, catalogScope, knowMe, missing, serverOf } from "./api/client";
+import { carriedAt, useFar, useServer } from "./at";
 import { type AgentInfo, type App, type Apps, type LastSaid, type Me, type Session, type Settings, SourceIridium, type UpdateState, type Workspace } from "./api/types.gen";
 import type { Machine } from "./machines";
 import { sourceOf, type Who } from "./chat/refs";
 import { t } from "./i18n";
 import { confRows, confShelf } from "./device/store";
-import { useCarried, useList, useUpdateState } from "./store";
+import { setCarried, useCarried, useList, useUpdateState } from "./store";
 import { setHome } from "./ui";
 import { useGuilds } from "./guilds";
 import { notifyNodeOpened, opened } from "./stream";
 import { scratchNamed } from "./tree";
 import { isFar, farNode, NODE_TYPE } from "./node";
 import { knowApps } from "./places";
-import { appPrefix, loginID } from "./who";
+import { appPrefixAt, loginID } from "./who";
 
 /** null on a 404: the route is not there. */
 const orNone =
-  <T,>(f: () => Promise<T>) =>
-  async (): Promise<T | null> => {
+  <T,>(f: (api: Api) => Promise<T>) =>
+  async (at: Api = api): Promise<T | null> => {
     try {
-      return await f();
+      return await f(at);
     } catch (e) {
       if (missing(e)) return null;
       throw e;
     }
   };
 
+/** A query's fetch, of the server its client is of (server.tsx). */
+const asked =
+  <T,>(f: (api: Api) => Promise<T>) =>
+  ({ client }: { client: QueryClient }) => f(apiOf(client));
+
 /** The workspaces (folder groups), in their order: as the stream carries them, else as asked for. */
+const workspacesQ = { queryKey: ["workspaces"], queryFn: asked((api) => api.workspaces()), staleTime: Infinity };
 export function useWorkspaces(): { data: Workspace[] | null | undefined } {
   const carried = useGuilds()?.guilds;
-  const q = useQuery({ queryKey: ["workspaces"], queryFn: orNone(api.workspaces), staleTime: Infinity, enabled: carried === undefined });
+  const q = useShared<Workspace[]>({ ...workspacesQ, enabled: carried === undefined });
   // The scratch folders' groups named 临时 (· the computer) wherever groups are named (tree.ts).
   const raw = carried ?? q.data;
   const machines = useMachines();
@@ -43,16 +50,16 @@ export function useWorkspaces(): { data: Workspace[] | null | undefined } {
   const data = useMemo(() => raw && scratchNamed(raw, scratch, machines), [raw, scratch, machines]);
   return { data };
 }
-export const agentsQ = { queryKey: ["agents"], staleTime: 3_600_000, ...keptQuery("agents", orNone(() => api.agents())) };
+export const agentsQ = { queryKey: ["agents"], staleTime: 3_600_000, ...keptQuery("agents", orNone((api) => api.agents())) };
 /** The kinds of agent to add to channel id: this Iridium's (agentsQ), or, a node's channel, that
  *  node's (docs/link.md "对方 agent 的操作"). */
-export const agentsAt = (id: string) => (isFar(id) ? { queryKey: ["agents", catalogScope(id)], staleTime: 60_000, ...keptQuery(`agents:${catalogScope(id)}`, () => api.agents(id)) } : agentsQ);
+export const agentsAt = (id: string) => (isFar(id) ? { queryKey: ["agents", catalogScope(id)], staleTime: 60_000, ...keptQuery(`agents:${catalogScope(id)}`, (api) => api.agents(id)) } : agentsQ);
 /** The credentials (GET secrets): names, notes, never values; this machine's own way in alone
  *  (docs/api.md "身份"). The settings' 凭据 (credentials.tsx), its count and the composer's 存为凭据
  *  (chat/savesecret.tsx) read it; asked ahead with the settings (app.tsx loadPanels). */
-export const secretsQ = { queryKey: ["secrets"], queryFn: api.secrets, staleTime: 30_000 };
+export const secretsQ = { queryKey: ["secrets"], queryFn: asked((api) => api.secrets()), staleTime: 30_000 };
 /** Hosts reachable for live ICU screen preview (probed by the server; empty when unsupported). */
-export const cuHostsQ = { queryKey: ["cuHosts"] as const, queryFn: async () => (await orNone(api.cuHosts)()) ?? [], staleTime: 15_000 };
+export const cuHostsQ = { queryKey: ["cuHosts"] as const, queryFn: async () => (await orNone(() => api.cuHosts())()) ?? [], staleTime: 15_000 };
 /** One folder's listing (machine: "" this one); prefetched before it is shown (the popover
  *  opening, a row hovered), so the picker opens and steps at its full height instead of a spinner
  *  springing open into the list. "~": the home folder (useHome). */
@@ -62,15 +69,17 @@ export const selfQ = { queryKey: ["self"], queryFn: () => api.self(), retry: fal
 export const useAgents = () => useQuery(agentsQ);
 export const useAgent = (a: string) => useAgents().data?.find((x: AgentInfo) => x.agent === a);
 /** Iridium's settings: a non-guest's (docs/api.md "身份"); none asked for a guest. */
-export const useSettings = () => useQuery({ queryKey: ["settings"], staleTime: 60_000, enabled: canUseHost(useMe().data), ...keptQuery("settings", orNone(api.settings)) });
+export const settingsQ = { queryKey: ["settings"], staleTime: 60_000, ...keptQuery("settings", orNone((api) => api.settings())) };
+export const useSettings = () => useQuery({ ...settingsQ, enabled: canUseHost(useMe().data) });
 /** The update: as the stream carries it, else as asked for. */
 /** A version as the home shows it: no v, no build, no count past the tag; a beta as it is
  *  (v0.2.121-dev.4+g1a2b: 0.2.121; b.1a2b3c4). */
 export const versionShown = (v: string) => v.replace(/^v/, "").replace(/\+.*$/, "").replace(/-dev(\.\d+)*$/, "");
 
+export const updateQ = { queryKey: ["update"], queryFn: asked(orNone((api) => api.update())), staleTime: 3_600_000 };
 export function useUpdate(): { data: UpdateState | null | undefined; isPending: boolean } {
   const carried = useUpdateState();
-  const q = useQuery({ queryKey: ["update"], queryFn: orNone(api.update), staleTime: 3_600_000, enabled: carried === undefined });
+  const q = useQuery({ ...updateQ, enabled: carried === undefined });
   return { data: carried ?? q.data, isPending: carried === undefined && q.isPending };
 }
 /** The home folder, as the folder picker resolves ~: a non-guest's (folders are theirs alone). */
@@ -94,7 +103,8 @@ function kept<T>(key: string): T | undefined {
 }
 function keep<T>(key: string, v: T): T {
   try {
-    localStorage.setItem(key, JSON.stringify(v));
+    const raw = JSON.stringify(v);
+    if (localStorage.getItem(key) !== raw) localStorage.setItem(key, raw);
   } catch {
     // A full or closed store: not kept.
   }
@@ -118,9 +128,21 @@ export function setQueryShelf(s: QueryShelf) {
   answers.clear();
 }
 
+const LEGACY_WHO_KEYS = ["ir:who1", "ir:who2", "ir:who3"] as const;
+export function dropLegacyWhoKeys() {
+  if (typeof localStorage === "undefined") return;
+  for (const k of LEGACY_WHO_KEYS) {
+    try {
+      localStorage.removeItem(k);
+    } catch {}
+  }
+}
+dropLegacyWhoKeys();
+
 /** Reads what is kept (main.tsx, before the first frame), an older build's copies moved in; an
  *  answer kept here meanwhile is left. */
 export async function loadQueries() {
+  dropLegacyWhoKeys();
   const legacy: [string, string][] = [];
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -153,9 +175,13 @@ export function keepQuery<T>(name: string, v: T): T {
   void queries.put(name, raw).catch(() => {});
   return v;
 }
-export function keptQuery<T>(name: string, fn: () => Promise<T>) {
+export function keptQuery<T>(name: string, fn: (api: Api) => Promise<T>) {
   return {
-    queryFn: async () => keepQuery(name, await fn()),
+    // A linked Iridium's, in its settings (server.tsx), is kept there, never as this one's.
+    queryFn: async ({ client }: { client: QueryClient }) => {
+      const v = await fn(apiOf(client));
+      return serverOf(client) ? v : keepQuery(name, v);
+    },
     initialData: (): T | undefined => {
       const raw = answers.get(name);
       if (raw === undefined) return undefined;
@@ -174,41 +200,53 @@ const ME_KEY = "ir:me7";
 const WHO_KEY = "ir:who4";
 
 /** Who this page is: GET /v1/internal/me, else the gate's session (a person of this node), else no one. */
-export const useMe = () =>
-  useQuery({
-    queryKey: ["me"],
-    staleTime: 300_000,
-    initialData: () => {
-      const me = kept<Me>(ME_KEY);
-      if (me) knowMe(me);
-      return me;
-    },
-    initialDataUpdatedAt: 0,
-    queryFn: async (): Promise<Me> => {
-      // Refused or not there: what the gate says, else no one. The network or the daemon a moment
-      // away (no answer, a 5xx) is neither: asked again, not taken for five minutes as no one.
-      const away = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
-      const soft = <T,>(e: unknown): T | null => {
-        if (away(e)) throw e;
-        return null;
-      };
-      const me = await orNone(api.me)().catch((e) => soft<Me>(e));
-      if (me) {
-        knowMe(me);
-        return keep(ME_KEY, me);
-      }
-      const s = await orNone(api.gateSession)().catch((e) => soft<Awaited<ReturnType<typeof api.gateSession>>>(e));
-      if (s && !s.local) return { ...NO_ME, name: s.name ?? "", web: true, public: true };
-      return NO_ME;
-    },
-  });
+export const meQ = {
+  queryKey: ["me"],
+  staleTime: 300_000,
+  initialData: () => {
+    const me = kept<Me>(ME_KEY);
+    if (me) knowMe(me);
+    return me;
+  },
+  initialDataUpdatedAt: 0,
+  queryFn: async ({ client }: { client: QueryClient }): Promise<Me> => {
+    // On a linked Iridium's settings page: what this login is there, by its name and face here.
+    if (serverOf(client)) {
+      const [me, here] = await Promise.all([apiOf(client).me(), api.me()]);
+      return { ...me, name: here.name, avatar: here.avatar };
+    }
+    // Refused or not there: what the gate says, else no one. The network or the daemon a moment
+    // away (no answer, a 5xx) is neither: asked again, not taken for five minutes as no one.
+    const away = (e: unknown) => !(e instanceof ApiError) || e.status >= 500;
+    const soft = <T,>(e: unknown): T | null => {
+      if (away(e)) throw e;
+      return null;
+    };
+    const me = await orNone(() => api.me())().catch((e) => soft<Me>(e));
+    if (me) {
+      knowMe(me);
+      return keep(ME_KEY, me);
+    }
+    const s = await orNone(() => api.gateSession())().catch((e) => soft<Awaited<ReturnType<typeof api.gateSession>>>(e));
+    if (s && !s.local) return { ...NO_ME, name: s.name ?? "", web: true, public: true };
+    return NO_ME;
+  },
+};
+export const useMe = () => useShared<Me>(meQ);
+/** useMe with how the asking goes. */
+export const useMeQuery = () => useQuery(meQ);
 
-/** Admin: the Master, the local host or one granted Admin (docs/access.md; includes host access). */
-export const adminBash = (me?: Me | null) => !!(me?.admin || me?.bash);
+/** What the server's adminBash lets through (routes_apps.go): an admin alone. A member given a
+ *  Harness has the host's shell and files (canUseHost), not what manages this Iridium. */
+export const adminBash = (me?: Me | null) => !!(me?.admin && me?.bash);
 export const isMaster = (me?: Me | null) => !!(me?.master || me?.local);
 export const manages = (me?: Me | null) => !!me?.admin;
+/** m is a computer of my own: its groups' names, colours and pictures are mine to change. */
+export const ownsComputer = (me?: Pick<Me, "login"> | null, m?: Pick<Machine, "owner"> | null) => !!me?.login && m?.owner?.id === me.login;
 export const canUseHost = (me?: Me | null) => !!(me?.admin || me?.bash);
 export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "master">> | null) => !!(me?.all || me?.admin || me?.bash || me?.master);
+/** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */
+export const readsNames = (me?: Pick<Me, "all"> | null) => !!me?.all;
 export const useHostAccess = () => canUseHost(useMe().data);
 export const useAllAccess = () => canUseAll(useMe().data);
 
@@ -247,6 +285,21 @@ export function useGuestFollow() {
   }, [full, me?.login, qc]);
 }
 
+export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone((api) => api.apps())) };
+const appsOff = { ...appsQ, enabled: false };
+/** A linked Iridium's folder groups and what waits on a person there, as its stream would carry
+ *  them (store.ts useCarried in its settings). */
+export const farGuildsQ = {
+  queryKey: ["guilds"],
+  staleTime: 10_000,
+  queryFn: async ({ client }: { client: QueryClient }) => tellFar(client, "guilds", await apiOf(client).guilds()),
+};
+export const farNeedsQ = {
+  queryKey: ["needs"],
+  staleTime: 10_000,
+  queryFn: async ({ client }: { client: QueryClient }) => tellFar(client, "needs", await apiOf(client).confirms()),
+};
+const tellFar = <T,>(client: QueryClient, key: string, v: T): T => (setCarried(carriedAt(serverOf(client), key), v), v);
 /** The last count of app changes acted on (useApps). */
 let terminalsSeen: number | undefined;
 /** Last known online state of each linked node (iridium app), to fire opened(node) on offline->online. */
@@ -257,8 +310,16 @@ const lastNodeOnline = new Map<string, boolean>();
  *  (machines.tsx) and the settings' apps page. Every caller gets the public part; one that manages,
  *  all (full). */
 export function useApps() {
-  const me = useMe().data;
-  const may = !!me;
+  const may = !!useMe().data;
+  return useAppsFollowed(useShared<Apps | null>(may ? appsQ : appsOff));
+}
+/** useApps with how the asking goes. */
+export function useAppsQuery() {
+  const may = !!useMe().data;
+  return useAppsFollowed(useQuery(may ? appsQ : appsOff));
+}
+function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
+  const far = useFar();
   // The stream's count of terminal changes (a Bot's avatar came, one renamed): each new one fetches
   // them again (the user, 2026-11-08: a Bot's avatar did not show till a reload).
   const changed = useCarried<number>("terminals");
@@ -267,28 +328,30 @@ export function useApps() {
     if (changed === undefined || changed === terminalsSeen) return;
     const first = terminalsSeen === undefined;
     terminalsSeen = changed; // once for all the hook's users
-    if (!first) void qc.invalidateQueries({ queryKey: ["apps"] });
+    if (first) return;
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+    // The rosters with them: a login that joined has its row there, else its card shows no rights.
+    void qc.invalidateQueries({ queryKey: ["machineAccess"] });
   }, [changed, qc]);
-  const q = useQuery({ queryKey: ["apps"], staleTime: 60_000, enabled: may, ...keptQuery("apps", orNone(() => api.apps())) });
   // Notify opened(node) once when a linked node transitions from offline to online.
   useEffect(() => {
-    if (!q.data?.apps) return;
+    if (far || !q.data?.apps) return;
     for (const a of q.data.apps) {
       if (a.type !== NODE_TYPE) continue;
       const was = lastNodeOnline.get(a.id);
       lastNodeOnline.set(a.id, a.online);
       if (was === false && a.online) notifyNodeOpened(a.id);
     }
-  }, [q.data]);
+  }, [q.data, far]);
   // This Iridium's own name and the others linked here, as kept too: places are written by them
   // (places.ts).
-  knowApps(q.data);
+  if (!far) knowApps(q.data);
   return q;
 }
 
 /** The apps and logins at channel id: another Iridium's channel ("<node>/<ch>") asks that node
  *  for its public apps & logins (GET internal/apps?channel=<node>/<ch>, for its + panel). */
-export const appsAt = (id: string) => ({ queryKey: ["apps", catalogScope(id)], staleTime: 60_000, ...keptQuery(`apps:${catalogScope(id)}`, orNone(() => api.apps(id))) });
+export const appsAt = (id: string) => ({ queryKey: ["apps", catalogScope(id)], staleTime: 60_000, ...keptQuery(`apps:${catalogScope(id)}`, orNone((api) => api.apps(id))) });
 
 /** The apps and logins for channel id's + panel: this Iridium's, or, for a node's channel, that
  *  node's (appsAt). */
@@ -299,7 +362,7 @@ export function useAppsAt(id: string) {
   const grant = local.data?.apps.find((a) => a.id === farNode(id))?.linkGrant;
   const enabled = far && (grant === undefined ? host : !!grant.bash);
   const remote = useQuery({ ...appsAt(id), enabled });
-  return far ? { ...remote, data: enabled ? remote.data : undefined } : local;
+  return far ? { data: enabled ? remote.data : undefined, isLoading: remote.isLoading } : { ...local, isLoading: false };
 }
 
 /** A computer (k_glossary "电脑"): the host, or an app that paired as one or has said its system.
@@ -339,8 +402,9 @@ const NO_WHO: Who[] = [];
 
 export function useWhoList(): Who[] {
   const d = useApps().data;
+  const server = useServer();
   // Not come yet: the one kept from the page before.
-  const was = useMemo(() => kept<Who[]>(WHO_KEY) ?? NO_WHO, []);
+  const was = useMemo(() => (server ? undefined : kept<Who[]>(WHO_KEY)) ?? NO_WHO, [server]);
   // The same list while the apps are the same: what is drawn from it is not drawn again each time.
   // A Bot's colour, on its app and on its logins.
   const now = useMemo(() => {
@@ -348,11 +412,11 @@ export function useWhoList(): Who[] {
     const color = new Map(d.apps.flatMap((a) => (a.color ? [[a.id, a.color] as const] : [])));
     const tint = (app?: string) => (app && color.get(app) ? { color: color.get(app) } : {});
     return [
-      ...d.apps.filter((a) => !a.web).map((a) => ({ id: appPrefix(a), name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type, ...tint(a.id) })),
-      ...d.logins.map((l) => ({ id: loginID(l, d.apps), name: l.name, avatar: l.avatar, device: l.device, web: true, ...tint(l.app) })),
+      ...d.apps.filter((a) => !a.web).map((a) => ({ id: appPrefixAt(a, server || undefined), name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type, ...tint(a.id) })),
+      ...d.logins.map((l) => ({ id: loginID(l, d.apps, server || undefined), name: l.name, avatar: l.avatar, device: l.device, web: true, ...tint(l.app) })),
     ];
-  }, [d]);
-  useEffect(() => void (now && keep(WHO_KEY, now)), [now]);
+  }, [d, server]);
+  useEffect(() => void (now && !server && keep(WHO_KEY, now)), [now, server]);
   return now ?? was;
 }
 
@@ -383,7 +447,10 @@ export function useSaidLine() {
     }
     return yours(l) ? t("jump.you") : l.from ? `${l.from}: ` : "";
   };
-  return (l?: LastSaid, of?: Pick<Session, "subagent" | "parent" | "workflow">) => l && `${l.role === "user" ? by(l, of) : ""}${l.text}`;
+  return (l?: LastSaid, of?: Pick<Session, "subagent" | "parent" | "workflow">) => {
+    const text = l?.text.trim();
+    return text ? `${l!.role === "user" ? by(l!, of) : ""}${text}` : undefined;
+  };
 }
 
 export type { Me, Settings, UpdateState, Workspace };

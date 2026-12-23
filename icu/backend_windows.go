@@ -473,7 +473,7 @@ func (b *winBackend) CaptureWindow(ctx context.Context, w Window) (image.Image, 
 				img = image.NewRGBA(image.Rect(0, 0, crop.Dx(), crop.Dy()))
 				draw.Draw(img, img.Bounds(), wgcImg, crop.Min, draw.Src)
 			} else {
-				img = wgcImg
+				img = CropImage(wgcImg, wgcImg.Bounds()) // its own copy: menus are drawn on it below
 			}
 		} else {
 			img, vis, err = captureHWNDPrintWindow(h)

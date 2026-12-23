@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -21,7 +22,7 @@ func accessMember(who string, a store.Access) api.MachineMember {
 	if h == nil {
 		h = []string{}
 	}
-	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, All: a.All, Guilds: a.Guilds, Harness: h, ShareLink: a.ShareLink}
+	return api.MachineMember{Who: who, Admin: a.Admin, Bash: a.Bash, ICU: a.ICU, All: a.All, Guilds: a.Guilds, Harness: h, ShareLink: a.ShareLink}
 }
 
 // rosterRole returns whether caller c owns machine (host, credentials, and outgoing links: the
@@ -30,9 +31,12 @@ func accessMember(who string, a store.Access) api.MachineMember {
 func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) (own bool, grant store.Access) {
 	who := c.ID()
 	if strings.HasPrefix(machine, "link:") {
-		return s.isMasterCaller(c), s.can(c.Identity, store.Host)
+		return s.isMasterCaller(c), s.canHost(c)
 	}
-	host := machine == store.Host || strings.HasPrefix(machine, "secret:")
+	if machine == store.Host {
+		return c.Host() || list.Master != "" && who == list.Master, s.canHost(c)
+	}
+	host := strings.HasPrefix(machine, "secret:")
 	return c.Host() && host || list.Master != "" && who == list.Master, s.can(c.Identity, machine)
 }
 
@@ -84,12 +88,12 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if setMaster {
-			fail(w, 400, "a Link has no Master")
+			refuse(w, fault.BadRequest, "a Link has no Master")
 			return
 		}
 		l, ok := s.links.Outgoing(strings.TrimPrefix(m, "link:"))
 		if !ok || l.App == "" {
-			refuse(w, 422, "no_such_link", "no paired Link")
+			refuse(w, fault.NoSuchLink, "no paired Link")
 			return
 		}
 		target.node, target.link = l.App, &l
@@ -103,7 +107,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 	case m != store.Host:
 		if info, ok := s.gate().Endpoint(m); !ok || !s.isComputer(info) {
-			refuse(w, 422, "no_such_computer", "no such computer")
+			refuse(w, fault.NoSuchComputer, "no such computer")
 			return
 		}
 	}
@@ -129,6 +133,9 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		if own || grant.Admin {
 			out.Master = target.Master
 		}
+		if own && webPerson(c) && useRoster(m) && !strings.HasPrefix(m, "secret:") {
+			out.Nodes = s.computerNodes(c.Login)
+		}
 		for id, a := range target.Users {
 			if own || grant.Admin || id == who {
 				out.Users = append(out.Users, accessMember(id, a))
@@ -152,7 +159,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.rosterLogin(target, user, true) && !(r.Method == http.MethodDelete && hasKey(target.Users, user)) {
-		refuse(w, 422, "no_such_login", "not a valid login for "+s.machineLabel(m))
+		refuse(w, fault.NoSuchLogin, "not a valid login for "+s.machineLabel(m))
 		return
 	}
 	var next *store.Access
@@ -164,6 +171,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			store.Access
 			All       *bool    `json:"all"`
 			Guilds    *[]int64 `json:"guilds"`
+			ICU       *bool    `json:"icu"`
 			ShareLink *bool    `json:"shareLink"`
 		}
 		if !readJSON(w, r, &body) {
@@ -178,17 +186,17 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		had, exists := target.Users[user]
 		memberWrite = body.ShareLink != nil || a.Harness != nil
-		if memberWrite {
-			if body.All == nil && body.Guilds == nil {
-				if exists {
-					a.All, a.Guilds = had.All, had.Guilds
-				} else if a.Admin {
-					a.All = true
-				}
+		if (memberWrite || target.link != nil) && body.All == nil && body.Guilds == nil {
+			if exists {
+				a.All, a.Guilds = had.All, had.Guilds
+			} else if a.Admin && target.link == nil {
+				a.All = true
 			}
+		}
+		if memberWrite {
 			if a.Harness == nil {
 				a.Harness = had.Harness
-				if !exists {
+				if !exists && target.link == nil {
 					a.Harness = []string{api.AllHarness}
 				}
 			}
@@ -206,8 +214,13 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			s.forbid(w, r, &access.Denied{What: "giving Manage to everyone on " + s.machineLabel(m), Rule: "a wildcard row on a computer or credential gives Use alone"})
 			return
 		case useRoster(m):
-			// A row uses it; admin manages its roster too.
-			a = store.Access{Admin: a.Admin, Bash: true, Harness: []string{}}
+			// A row uses it; admin manages its roster too. Computer Use, a computer's alone, is the
+			// row's own while not said, and a manager's.
+			icu := had.ICU
+			if body.ICU != nil {
+				icu = *body.ICU
+			}
+			a = store.Access{Admin: a.Admin, Bash: true, ICU: (icu || a.Admin) && !strings.HasPrefix(m, "secret:"), Harness: []string{}}
 		case user == target.node+"/*" && (a.Admin || (!memberWrite && a.Bash)):
 			s.forbid(w, r, &access.Denied{What: "giving Member to all of an Iridium on " + s.machineLabel(m), Rule: "a wildcard row on a Link gives Restricted access alone"})
 			return
@@ -243,7 +256,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		}
 	} else if a.Admin {
 		a.Bash = true
-		if len(a.Guilds) == 0 {
+		if l == nil && len(a.Guilds) == 0 {
 			a.All = true
 		}
 	}
@@ -269,8 +282,8 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		return fmt.Errorf("%w: %v", session.ErrBadRequest, err)
 	}
 	for _, g := range gs {
-		if !master && !by.Allows(g) || (l != nil && !memberWrite && !l.Shares(g)) {
-			return &access.Denied{What: "giving a folder group", Rule: "a group given is one the giver has and, on a Link, one it shares"}
+		if !master && !by.Allows(g) {
+			return &access.Denied{What: "giving a folder group", Rule: "a group given is one the giver has"}
 		}
 	}
 	if err := s.checkGroups(gs); err != nil {
@@ -345,8 +358,8 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 		e, ok := s.gate().Endpoint(id)
 		return ok && e.Kind == gate.KindPanel
 	}
-	// Personal computers accept explicit remote <node>/<login> entries without account binding (#295, #300).
-	if wildcard && t.machine != store.Host && !strings.HasPrefix(t.machine, "secret:") && ident.ValidNode(node) && node != s.self {
+	// Personal computers and credentials accept explicit remote <node>/<login> entries without account binding (#295, #300, #80).
+	if wildcard && t.machine != store.Host && ident.ValidNode(node) && node != s.self {
 		return validRemote()
 	}
 	return false
@@ -373,11 +386,11 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 		}
 	}
 	if who != "" && !s.rosterLogin(t, who, false) {
-		refuse(w, 422, "no_such_login", "name one login on the target node")
+		refuse(w, fault.NoSuchLogin, "name one login on the target node")
 		return
 	}
 	if who == "" {
-		fail(w, 400, "name a host login")
+		refuse(w, fault.BadRequest, "name a host login")
 		return
 	}
 	if err := s.st.SetHostMaster(who); err != nil {
@@ -404,7 +417,7 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 		}
 	}
 	if !s.rosterLogin(t, who, false) {
-		refuse(w, 422, "no_such_login", "name one login of this node")
+		refuse(w, fault.NoSuchLogin, "name one login of this node")
 		return
 	}
 	var err error

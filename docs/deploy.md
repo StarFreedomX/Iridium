@@ -41,7 +41,7 @@ systemctl --user enable --now iridium.service
 
 推一个 `v*` 标签，`.github/workflows/release.yml` 构建网页、跑测试，`scripts/release.sh` 出 `iridium-{linux,darwin}-{amd64,arm64}.tar.gz`（静态、去符号）和 `SHA256SUMS`，Release 说明里带大小表。本地试：`scripts/release.sh v0.0.0 /tmp/rel build`（先 `npm run build`）。
 
-CI 里每个平台一台 Linux 机器同时编（`release.sh … build`，`PLATFORMS` 只给自己的，纯 Go 交叉编译），检查另几台。macOS 的两台另把二进制包成 Iridium.app，用 `rcodesign`（0.29.0，按钉死的 sha256 下载）以 Iridium 自己的证书签名（Secret `MACOS_SIGN_PEM`，见 `app.md`“构建”；没有这个 Secret 时临时签名）。原先 macOS 在 Mac 机器上编和签，那台机器排队最长等过 45 分钟，整个发版跟着等，所以不用了（2026-12-11）。publish 把各份合起来，`release.sh … finish` 出说明、`SHA256SUMS` 和安装脚本。签名失败照样发版，只是少了 .app；编译失败不发。
+CI 里每个平台一台 Linux 机器同时编（`release.sh … build`，`PLATFORMS` 只给自己的，纯 Go 交叉编译），检查另几台。macOS 的两台另把二进制包成 Iridium.app，用 `rcodesign`（0.29.0，按钉死的 sha256 下载）以 Iridium 自己的证书签名（Secret `MACOS_SIGN_PEM`，见 `app.md`“构建”；没有这个 Secret 时临时签名）。原先 macOS 在 Mac 机器上编和签，那台机器排队最长等过 45 分钟，整个发版跟着等，所以不用了（2026-12-11）。安卓的 APK 在另一台上由 `scripts/android.sh` 构建和签名（Secret `ANDROID_KEYSTORE`、`ANDROID_KEYSTORE_PASSWORD`，见 `app.md`“安卓”），失败时照样发版，只是少了 APK。publish 把各份合起来，`release.sh … finish` 出说明、`SHA256SUMS` 和安装脚本。签名失败照样发版，只是少了 .app；编译失败不发。
 
 ### 增量（kumo，2026-12-11）
 
@@ -86,6 +86,8 @@ rm -r ~/.local/opt/iridium ~/.local/bin/ir ~/.config/systemd/user/iridium.servic
 ```
 
 配置和状态目录留着，要彻底删再手动删 `~/.config/iridium` 和 `~/.local/state/iridium`。agent 自己的对话记录不动。
+
+每个会话的 agent 有自己的临时目录（`TMPDIR`）：状态目录下的 `t/<8 位>`，停止再启动仍是同一个，停止满 3 天或会话删除后清掉。说过的每句话是谁发的（`inputs`）不按时间清理；更新或重启时还在跑的 `ir sh` 命令继续跑完，超过 24 小时才停。
 
 ## macOS
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -66,9 +67,9 @@ func TestParseUsageShapes(t *testing.T) {
 }
 
 // Reads one after another, kept as the session layer keeps them (agent.MergeQuota): a read
-// lacking a window keeps it from the one before, marked; a later read has it again; an older
-// read (the snapshot) takes no window back; a window whose reset passed is at 0%; a whole read
-// of another plan keeps nothing of the old one.
+// lacking a window keeps it from the one before, marked; a later read has it again; the snapshot,
+// of an unknown age, takes no window back; a window whose reset passed is at 0%; a whole read of
+// another plan keeps nothing of the old one.
 func TestQuotaReadsKept(t *testing.T) {
 	start := time.Date(2026, 11, 24, 8, 0, 0, 0, time.UTC)
 	var kept *api.AgentQuota
@@ -77,6 +78,11 @@ func TestQuotaReadsKept(t *testing.T) {
 		u := usageFixture(t, name)
 		if len(u.Windows) == 0 {
 			return *kept // nothing read: nothing kept anew (refreshQuota)
+		}
+		if name == "snapshot" { // before the process's first reply (Quota)
+			for i := range u.Windows {
+				u.Windows[i].At = agent.AgeUnknown
+			}
 		}
 		q, _ := agent.MergeQuota(kept, api.AgentQuota{Agent: api.AgentClaude, Account: "user@example.com", Plan: "Claude Max", PlanType: u.Plan, Windows: u.Windows}, u.Partial, at)
 		kept = &q
@@ -99,14 +105,14 @@ func TestQuotaReadsKept(t *testing.T) {
 		t.Error("a balance's read keeps windows")
 	}
 
-	// The headers again with all three: the 5-hour and Fable's read anew; the 7-day one at 61
-	// in the same span is older than the 62 kept.
+	// The headers again with all three, read anew; the 7-day one at 61 is the 62 kept, rounded
+	// down.
 	q = read("headers", start.Add(2*time.Minute))
-	if got := windows(q.Windows); got != "session/ 25, weekly/ 62 cached, weekly/Fable 41" {
+	if got := windows(q.Windows); got != "session/ 25, weekly/ 62, weekly/Fable 41" {
 		t.Fatalf("headers: %s", got)
 	}
 
-	// The CLI's older snapshot takes nothing back.
+	// The CLI's snapshot takes nothing back.
 	q = read("snapshot", start.Add(3*time.Minute))
 	if got := windows(q.Windows); got != "session/ 25 cached, weekly/ 62 cached, weekly/Fable 41 cached" {
 		t.Fatalf("snapshot: %s", got)
@@ -124,21 +130,101 @@ func TestQuotaReadsKept(t *testing.T) {
 		t.Fatalf("reset: %s", got)
 	}
 
-	// The whole read again: as it says.
-	q = read("whole", start.Add(4*time.Hour))
+	// A whole read before 11:00 clears cached flags and restores the endpoint's exact numbers;
+	// a whole read after 11:00 whose payload still carries the expired 11:00 reset settles it to 0%.
+	q = read("whole", start.Add(2*time.Hour))
 	if got := windows(q.Windows); got != "session/ 20, weekly/ 60, weekly/Fable 40" {
-		t.Fatalf("whole again: %s", got)
+		t.Fatalf("whole before reset: %s", got)
+	}
+	q = read("whole", start.Add(4*time.Hour))
+	if got := windows(q.Windows); got != "session/ 0, weekly/ 60, weekly/Fable 40" {
+		t.Fatalf("whole after reset: %s", got)
 	}
 
-	// A Pro plan now: nothing of Max's kept.
-	q = read("pro", start.Add(5*time.Hour))
+	// A Pro plan now: nothing of Max's kept (and before 11:00 its active 5-hour window is 5%;
+	// after 11:00 SettleQuota settles its expired 5-hour window to 0%).
+	q = read("pro", start.Add(2*time.Hour+30*time.Minute))
 	if got := windows(q.Windows); got != "session/ 5, weekly/ 10" || q.PlanType != "pro" {
-		t.Fatalf("pro: %s %q", got, q.PlanType)
+		t.Fatalf("pro before reset: %s %q", got, q.PlanType)
+	}
+	q = read("pro", start.Add(5*time.Hour))
+	if got := windows(q.Windows); got != "session/ 0, weekly/ 10" || q.PlanType != "pro" {
+		t.Fatalf("pro after reset: %s %q", got, q.PlanType)
+	}
+}
+
+// A partial answer's windows are as of the process's last reply (a subagent's too, replayed
+// too), not of the CLI's own words; before its first reply, or in a new process, of an unknown
+// age. A whole answer's say nothing: they are as read.
+func TestQuotaAge(t *testing.T) {
+	answer := func(name string) string {
+		b, err := os.ReadFile(filepath.Join("testdata", "usage", name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	d := New(Options{Emit: func(agent.Event) {}, Logf: t.Logf})
+	attach := func(proc int, name *string) {
+		d.Attach(func(line []byte) error {
+			var r controlRequest
+			if json.Unmarshal(line, &r) == nil && r.Request["subtype"] == "get_usage" {
+				go d.Feed([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"`+r.RequestID+`","response":`+answer(*name)+`}}`), false)
+			}
+			return nil
+		}, proc)
+	}
+	ats := func() (out []int64) {
+		t.Helper()
+		u, err := d.Quota(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range u.Windows {
+			out = append(out, w.At)
+		}
+		return out
+	}
+	said := func(at, model, parent string, replay bool) {
+		d.Feed([]byte(`{"type":"assistant","timestamp":"`+at+`","parent_tool_use_id":`+parent+`,"message":{"model":"`+model+`","content":[{"type":"text","text":"hi"}]}}`), replay)
+	}
+	at := func(s string) int64 {
+		v, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.UnixMilli()
+	}
+	name := "snapshot"
+	attach(1, &name)
+	if got := ats(); !slices.Equal(got, []int64{agent.AgeUnknown, agent.AgeUnknown, agent.AgeUnknown}) {
+		t.Errorf("before a reply: %v", got)
+	}
+	name = "headers-weekly"
+	said("2026-12-23T07:01:20.840Z", "claude-opus-5-6", "null", true)
+	if got := ats(); !slices.Equal(got, []int64{at("2026-12-23T07:01:20.840Z")}) {
+		t.Errorf("replayed reply: %v", got)
+	}
+	said("2026-12-23T07:02:00.000Z", "claude-opus-5-6", `"toolu_1"`, false)
+	said("2026-12-23T07:09:00.000Z", "<synthetic>", "null", false)
+	if got := ats(); !slices.Equal(got, []int64{at("2026-12-23T07:02:00.000Z")}) {
+		t.Errorf("a subagent's reply, then the CLI's own words: %v", got)
+	}
+	name = "whole"
+	if got := ats(); !slices.Equal(got, []int64{0, 0, 0}) {
+		t.Errorf("whole: %v", got)
+	}
+	d.Detach()
+	name = "snapshot"
+	attach(2, &name)
+	if got := ats(); got[0] != agent.AgeUnknown {
+		t.Errorf("a new process: %v", got)
 	}
 }
 
 // A resumed process may be taken up in its first turn. Its log starts with
-// the previous process's spend, and subsequent quota reads include work in flight.
+// the previous process's spend, and subsequent quota reads include work in flight: told as parts
+// of the turn, its result telling the rest.
 func TestFirstTurnAcrossRestart(t *testing.T) {
 	for _, initial := range []bool{true, false} {
 		h := &harness{t: t}
@@ -151,18 +237,20 @@ func TestFirstTurnAcrossRestart(t *testing.T) {
 		d.Feed([]byte(`{"type":"control_response","response":{"subtype":"success","request_id":"new-2","response":{"session":{"model_usage":{"opus":{"inputTokens":125,"costUSD":1.25}}}}}}`), false)
 		d.Feed([]byte(`{"type":"result","usage":{"input_tokens":50},"modelUsage":{"opus":{"inputTokens":150,"costUSD":1.5},"haiku":{"outputTokens":5,"costUSD":0.01}}}`), false)
 		turns := find[agent.TurnUsage](h)
-		if len(turns) != 1 || turns[0].Total == nil {
-			t.Fatalf("turns: %+v", turns)
-		}
-		u := turns[0]
 		if !initial {
-			if u.Before != nil || u.Tokens.Input != 50 {
-				t.Errorf("no initial reading: %+v", u)
+			if len(turns) != 1 || turns[0].Before != nil || turns[0].Tokens.Input != 50 {
+				t.Errorf("no initial reading: %+v", turns)
 			}
 			continue
 		}
-		delta := u.Total.Since(u.Before)
-		if delta["opus"].Input != 50 || delta["opus"].CostUSD != 0.5 || delta["haiku"].Output != 5 || delta["haiku"].CostUSD != 0.01 {
+		if len(turns) != 2 || !turns[0].Part || turns[1].Part {
+			t.Fatalf("turns: %+v", turns)
+		}
+		if part := turns[0].Total.Since(turns[0].Before); len(part) != 1 || part["opus"].Input != 25 || part["opus"].CostUSD != 0.25 {
+			t.Errorf("the part: %+v", part)
+		}
+		delta := turns[1].Total.Since(turns[1].Before)
+		if delta["opus"].Input != 25 || delta["opus"].CostUSD != 0.25 || delta["haiku"].Output != 5 || delta["haiku"].CostUSD != 0.01 {
 			t.Errorf("first turn: %+v", delta)
 		}
 	}

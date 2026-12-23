@@ -12,10 +12,12 @@
 // folder opens the file browser (or openPlace outside a page with one). In the composer's box the
 // same, under its letters (MentionMarks).
 // A step's sessions (ir new, ir send 4ceb1321) are cards under it (MentionCard, NamedCards).
-import { useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { InQuote } from "./inquote";
-import type { Agent, Session } from "../api/types.gen";
+import type { Agent, ManagedProc, ProcsSnapshot, Session } from "../api/types.gen";
 import { openChat } from "../route";
+import { openProc, procsQ } from "../procsopen";
 import { useList } from "../store";
 import { useMachines } from "../data";
 import { isFar } from "../node";
@@ -23,12 +25,12 @@ import { useNodeChannels } from "../noderows";
 import { selfNode } from "../who";
 import { FileBrowserTrigger } from "../filebrowser-trigger";
 import { t } from "../i18n";
-import { Folder, MessageSquare, MessagesSquare } from "lucide-react";
+import { ChevronRight, Folder, MessageSquare, MessagesSquare } from "lucide-react";
 import { MachineFace, OwnerBadge, pathAtMachine, type Machine } from "../machines";
 import type { Place } from "../places";
-import { AGENTS, agentName, cn, Logo, tilde, Tip, titleOf } from "../ui";
+import { AGENTS, agentName, cn, IrMark, Logo, MonitorCodeIcon, TerminalIcon, tilde, Tip, titleOf } from "../ui";
 import { channelFaces, Face, FaceStack } from "./channel/face";
-import { mentions, sessionIds, sessionLink, sessionOf, shortId, type Mention } from "./refs";
+import { mentions, sessionIds, sessionLink, sessionOf, shortId, type Mention, type ProcRefItem } from "./refs";
 import { boxed, MARK, type Name } from "./boxed";
 import type { FwdRef } from "./fwdlink";
 import { usePx } from "./size";
@@ -160,14 +162,113 @@ export function MentionMarks({ text, box, className, names }: { text: string; bo
   );
 }
 
+function useCachedProc(id: string | undefined): ManagedProc | undefined {
+  const qc = useQueryClient();
+  const snap = useSyncExternalStore(
+    (notify) => qc.getQueryCache().subscribe((ev) => {
+      if (ev.query.queryKey[0] === "procs") notify();
+    }),
+    () => qc.getQueryData<ProcsSnapshot>(procsQ.queryKey),
+    () => undefined,
+  );
+  if (!id) return undefined;
+  return snap?.procs?.find((p) => p.id === id);
+}
+
+function procStateDot(proc?: ManagedProc): string {
+  if (!proc) return "bg-ink-4";
+  if (proc.state === "failed") return "bg-err";
+  if (proc.state === "starting") return "bg-need";
+  if (proc.state === "running") return proc.healthState === "unhealthy" ? "bg-need" : "bg-run";
+  return "bg-ink-4";
+}
+
+function procStateText(proc?: ManagedProc): string {
+  if (!proc) return "";
+  if (proc.state === "running") return proc.healthState === "unhealthy" ? t("procs.unhealthy") : t("procs.running");
+  if (proc.state === "starting") return t("procs.starting");
+  if (proc.state === "failed") return proc.exitCode !== undefined && proc.exitCode !== null ? `exit ${proc.exitCode}` : t("procs.failed");
+  return t("procs.stopped");
+}
+
+/** Compact container card for a handed-over managed process — shared between the composer's
+ *  handover strip (above textarea) and sent messages (below bubble). */
+export function ProcHandoverCard({
+  p,
+  compact,
+  onPress,
+  label,
+  marked,
+}: {
+  p: ProcRefItem;
+  compact?: boolean;
+  onPress?: () => void;
+  label?: string;
+  marked?: boolean;
+}) {
+  const proc = useCachedProc(p.id);
+  const title = proc?.kind === "tunnel" ? t("procs.tunnel") : (proc?.name || p.name || p.id);
+  const state = procStateText(proc);
+  const failed = proc?.state === "failed";
+  const sub = [state, proc?.port ? `:${proc.port}` : "", p.id].filter(Boolean).join(" · ");
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      data-marked={marked || undefined}
+      onClick={() => (onPress ? onPress() : openProc(p.id))}
+      className={cn(
+        "g-press group flex items-center gap-2 rounded-xl bg-paper text-left shadow-[0_0_0_0.5px_var(--edge),0_1px_2px_oklch(0_0_0/0.03)] transition-shadow hover:shadow-[0_0_0_0.5px_oklch(0_0_0/0.14),0_4px_10px_oklch(0_0_0/0.06)]",
+        compact ? "h-13 w-52 px-2.5" : "w-64 max-w-full px-2.5 py-2",
+        failed && "shadow-[0_0_0_1px_color-mix(in_oklch,var(--err)_35%,transparent)]",
+        marked && "outline-2 outline-offset-1 outline-ink outline-solid",
+      )}
+    >
+      <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-fill/75 text-ink">
+        <ProcMark id={p.id} size={15} />
+        <span aria-hidden className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", procStateDot(proc))} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1">
+          <span className="truncate text-[13px] font-semibold text-ink">{title}</span>
+          {proc?.port ? <span className="shrink-0 font-mono text-[10px] text-ink-2">:{proc.port}</span> : null}
+        </span>
+        <span className={cn("block truncate font-mono text-[10.5px]", failed ? "text-err" : "text-ink-3")}>{sub}</span>
+      </span>
+      <ChevronRight size={12} className="shrink-0 text-ink-4 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-2" />
+    </button>
+  );
+}
+
+/** Handed-over managed process cards rendered under a message bubble. */
+export function ProcCards({ procs }: { procs: readonly ProcRefItem[] }) {
+  if (!procs.length) return null;
+  return (
+    <div className="flex max-w-full flex-col gap-1.5">
+      {procs.map((p) => (
+        <ProcHandoverCard key={p.id} p={p} />
+      ))}
+    </div>
+  );
+}
+
+function ProcMark({ id, size }: { id: string; size: number }) {
+  const p = useCachedProc(id);
+  if (id === "iridium" || p?.kind === "self") return <IrMark size={size} className="shrink-0 text-ink-2" />;
+  if (p?.kind === "agent" && p.session) return <Face id={p.session} agent={(p.agent as Agent) || "claude"} size={size} />;
+  if (p?.port) return <MonitorCodeIcon size={size} className="shrink-0 text-ink-3" />;
+  return <TerminalIcon size={size} className="shrink-0 text-ink-3" />;
+}
+
 /** A named one's mark: a session's own face, as its row in the list has it (kumo, 2026-11-18:
  *  its picture, else its agents' faces, else its agent's logo); one not in the list, its agent's
- *  logo; a place's folder. */
+ *  logo; a place's folder; a managed process's icon. */
 function Mark({ m, size }: { m: Mention | FwdRef; size: number }) {
   const { s, list } = useNamedRow(m.kind === "session" ? m.id : undefined);
   // A forward pasted (fwdclip.ts): the mark of a forward's card.
   if (m.kind === "forward") return <MessagesSquare size={size} className="shrink-0 text-ink-3" />;
   if (m.kind === "place") return <PlaceIcon machine={m.machine} size={size} />;
+  if (m.kind === "proc") return <ProcMark id={m.id} size={size} />;
   if (s) return <SessionFace s={s} list={list ?? []} size={size} />;
   const agents: Agent[] = m.agent ? AGENTS.filter((a) => a === m.agent || agentName(a) === m.agent) : [];
   if (!agents.length) return <MessageSquare size={size} className="shrink-0 text-ink-3" />;
@@ -191,9 +292,10 @@ export function SessionFace({ s, list, size }: { s: Session; list: Session[]; si
 export function NamedLink({ m }: { m: Mention }) {
   const inQuote = useContext(InQuote);
   const { s, list, far } = useNamedRow(m.kind === "session" ? m.id : undefined);
+  const proc = useCachedProc(m.kind === "proc" ? m.id : undefined);
   const ms = useMachines();
   const at = m.kind === "place" ? placeOf(m, ms) : undefined;
-  const name = m.kind === "place" ? m.name : (s && (titleOf(s) || tilde(s.cwd))) || m.title || m.id;
+  const name = m.kind === "place" ? m.name : m.kind === "proc" ? (proc?.name || m.name) : (s && (titleOf(s) || tilde(s.cwd))) || m.title || m.id;
   const inner = (
     <>
       <span className="self-center"><Mark m={m} size={14} /></span>
@@ -207,7 +309,14 @@ export function NamedLink({ m }: { m: Mention }) {
       </span>
     );
   }
-  const tip = m.kind === "place" ? `${m.at}:${m.path}` : s ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}` : far ?? t("composer.goneSession");
+  const tip =
+    m.kind === "place"
+      ? `${m.at}:${m.path}`
+      : m.kind === "proc"
+        ? [proc?.state, proc?.port ? `:${proc.port}` : "", m.id].filter(Boolean).join(" · ")
+        : s
+          ? `${agentName(s.agent)} · ${isFar(s.id) ? s.id : shortId(s.id, (list ?? []).map((x) => x.id))}`
+          : far ?? t("composer.goneSession");
   const to = s?.id ?? far;
   const button = {
     className: "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink underline decoration-ink-4 underline-offset-2 enabled:hover:decoration-ink-2 disabled:text-ink-3 disabled:no-underline",
@@ -217,6 +326,8 @@ export function NamedLink({ m }: { m: Mention }) {
     <Tip label={tip}>
       {m.kind === "place" ? (
         <FileBrowserTrigger place={at} {...button} />
+      ) : m.kind === "proc" ? (
+        <button type="button" onClick={() => openProc(m.id)} {...button} />
       ) : (
         <button type="button" disabled={!to} onClick={() => to && openChat(to)} {...button} />
       )}
@@ -239,7 +350,27 @@ const CARD = "g-press flex h-11 w-44 max-w-full items-center gap-2 rounded-lg bg
  *  (as the sidebar has it now), its agent and short id. A folder's card opens the same browser
  *  as a folder named in the words. */
 export function MentionCard({ m }: { m: Mention }) {
-  return m.kind === "place" ? <PlaceCard m={m} /> : <SessionCard m={m} />;
+  if (m.kind === "place") return <PlaceCard m={m} />;
+  if (m.kind === "proc") return <ProcCard m={m} />;
+  return <SessionCard m={m} />;
+}
+
+function ProcCard({ m }: { m: Extract<Mention, { kind: "proc" }> }) {
+  const proc = useCachedProc(m.id);
+  const dot = proc?.state === "running" ? "bg-run" : proc?.state === "failed" ? "bg-err" : proc?.state === "starting" ? "bg-need" : "bg-ink-4";
+  const sub = [proc?.port ? `:${proc.port}` : "", m.id].filter(Boolean).join(" · ");
+  return (
+    <button type="button" onClick={() => openProc(m.id)} className={CARD}>
+      <span className="relative grid size-5 shrink-0 place-items-center">
+        <ProcMark id={m.id} size={16} />
+        {proc && <span aria-hidden className={cn("absolute -right-0.5 -bottom-0.5 size-1.75 rounded-full ring-1 ring-paper", dot)} />}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-sm text-ink">{proc?.name || m.name}</span>
+        <span className="block truncate font-mono text-xs text-ink-3">{sub}</span>
+      </span>
+    </button>
+  );
 }
 
 function PlaceCard({ m }: { m: Extract<Mention, { kind: "place" }> }) {
@@ -293,7 +424,7 @@ export function useNamed(text: string, also?: string): Mention[] {
         else for (const q of list ? sessionIds(p, list) : []) if (typeof q !== "string") out.push(named(q.s, q.id, list!));
       return out;
     };
-    const key = (m: Mention) => (m.kind === "place" ? `p:${m.at.toLowerCase()}:${m.path.replaceAll("\\", "/")}` : (list?.find((x) => x.id.startsWith(m.id))?.id ?? m.id));
+    const key = (m: Mention) => (m.kind === "place" ? `p:${m.at.toLowerCase()}:${m.path.replaceAll("\\", "/")}` : m.kind === "proc" ? `proc:${m.id}` : (list?.find((x) => x.id.startsWith(m.id))?.id ?? m.id));
     const more = also ? of(also) : [];
     const all = [...of(text), ...(new Set(more.map(key)).size <= 3 ? more : [])];
     return all.filter((m, i) => all.findIndex((n) => key(n) === key(m)) === i);

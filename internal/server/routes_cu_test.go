@@ -28,6 +28,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -152,7 +153,7 @@ func TestCULink(t *testing.T) {
 	if unsup.Code != "cu_not_supported" || !strings.Contains(unsup.Message, wantHost) || !strings.Contains(unsup.Message, "Lite Bash") {
 		t.Fatalf("expected 501 with available Link host %q, got %+v", wantHost, unsup)
 	}
-	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	if code := client.do(as, "POST", cuEndpoint, req, nil); code != http.StatusForbidden {
 		t.Fatalf("after revoking Bash: %d", code)
 	}
@@ -439,7 +440,7 @@ func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
 	var made serverlink.View
 	a.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
 		Name: linkName, URL: b.base, As: asName,
-		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
+		Users: []api.MachineMember{{Who: b.s.self + "/*", All: true, Harness: []string{"*"}}},
 	}, &made)
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -459,7 +460,7 @@ func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
 		bToA, bOk := b.s.linkc.Of(a.s.self)
 		aToB, aOk := a.s.linkc.Of(b.s.self)
 		if bOk && b.s.linkc.Online(bToA) && aOk && a.s.linkc.Online(aToB) && a.s.far.Remote(b.s.self).Online() {
-			grant := store.Access{Admin: true, Bash: true, All: true}
+			grant := store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}
 			grantPeer := func(provider, peer *live) {
 				lid, ok := provider.s.links.Of(peer.s.self)
 				if !ok {
@@ -847,5 +848,48 @@ func TestCUStreamInheritsChannelDisplayID(t *testing.T) {
 	rgb := decodePatchRGB(t, patches[0])
 	if rgb.G < 160 || rgb.R > 80 {
 		t.Fatalf("expected virtual display green frame, got %+v", rgb)
+	}
+}
+
+// A call macOS turns down names the right that is missing, and the person at that computer is
+// asked for it by the name of who called: an agent of a linked Iridium as that one names it, its
+// face read through this one, whatever the call itself says; a person by theirs.
+func TestCUMissingRight(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var by []api.CUBy
+	provider, client := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return nil, errors.New(cu.NoScreenRight) }, nil)
+		n := 0
+		s.cu.host.Missing = func() []macright.Key { n++; return macright.Keys[n%2:] } // another each time: asked anew
+		s.cu.host.Ask = func(b *api.CUBy, _ []macright.Key) bool {
+			mu.Lock()
+			defer mu.Unlock()
+			by = append(by, *b)
+			return true
+		}
+	}), start(t)
+	_, node := pairBoth(t, provider, client)
+	ch := client.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(client.work), Text: "first"})
+	client.waitReply("web", ch, "ok: first")
+	agent := client.agentOf(ch)
+	var out api.CUResult
+	req := api.CURun{Computer: place.At("", client.s.nodeName(node)), Script: "shot", By: &api.CUBy{Name: "someone else"}}
+	client.want(200, "agent-in:"+agent, "POST", cuEndpoint, req, &out)
+	if out.OK || !strings.Contains(out.Error, "Screen Recording") || !strings.Contains(out.Error, "now asks") {
+		t.Fatalf("the error: %+v", out)
+	}
+	provider.want(200, "web", "POST", cuEndpoint, api.CURun{Script: "shot"}, &out)
+	if len(by) != 2 {
+		t.Fatalf("asked %d times: %+v", len(by), by)
+	}
+	if want := client.s.ch.Shown(agent); by[0].Name != want || by[0].Agent != api.AgentClaude || by[0].Node != client.s.ownName() {
+		t.Errorf("a linked agent: %+v, not %q at %q", by[0], want, client.s.ownName())
+	}
+	if f := by[0].Face; f != "" && !strings.HasPrefix(f, "/v1/internal/nodes/") {
+		t.Errorf("a linked agent's face is not had here: %q", f)
+	}
+	if by[1].Name == "" || by[1].Name == by[0].Name || by[1].Agent != "" {
+		t.Errorf("a person: %+v", by[1])
 	}
 }

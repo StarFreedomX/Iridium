@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 func postWeb(t *testing.T, l *live, path string, body any) (int, http.Header, string) {
@@ -62,7 +64,8 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 		}
 	}
 
-	// Verify /v1/internal/apps reports Online=false, Updating=true on both App and ServerLink.
+	// Verify /v1/internal/apps reports Online=false, Updating=true on App, and the inbound
+	// transport link view reports Connected=false, Updating=true.
 	var apps api.Apps
 	b.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
 	var gotApp *api.App
@@ -76,9 +79,10 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 		t.Fatalf("App for A = %+v, want Online=false Updating=true", gotApp)
 	}
 	var gotLink *api.ServerLink
-	for i := range apps.Links {
-		if apps.Links[i].App == a.s.self {
-			gotLink = &apps.Links[i]
+	for _, lv := range b.s.links.List() {
+		if lv.App == a.s.self {
+			v := lv
+			gotLink = &v
 			break
 		}
 	}
@@ -160,7 +164,7 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 		t.Fatalf("nodeRowsFor(offline).Nodes[%s] = %q, want %q", c.s.self, nrOffline.Nodes[c.s.self], api.NodeStateOffline)
 	}
 	code, _, body = postWeb(t, d, "/v1/internal/sessions/"+url.PathEscape(c.s.self+"/ch1")+"/uploads", api.NewUpload{Name: "a.txt", Size: 5})
-	if code != http.StatusConflict || !strings.Contains(body, `"offline"`) {
+	if code != http.StatusConflict || !strings.Contains(body, `"node_offline"`) {
 		t.Fatalf("upload while plain offline: status=%d body=%s", code, body)
 	}
 }
@@ -206,6 +210,26 @@ func TestLinkRestartKeyUpdatingAndLegacy(t *testing.T) {
 	}
 }
 
+// A restart restores a peer's updating window while a login here is bound to one there: what the
+// peer's change starts waits for the gate (it crashed the server, its identities unreadable yet).
+func TestRestartWhilePeerUpdating(t *testing.T) {
+	r := newRestartRig(t)
+	l, stop := r.up()
+	here := l.s.personID(l.s.meID())
+	stop()
+	if err := r.st.PutBind(store.Bind{Here: here, Peer: "peer-a", There: ident.PersonOf("peer-a", "u_there"), State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(linkRestartState{Updating: map[string]time.Time{"peer-a": time.Now().Add(time.Minute)}})
+	if err := r.st.Keep(linkRestartKey, string(raw)); err != nil {
+		t.Fatal(err)
+	}
+	l, _ = r.up()
+	if !l.s.links.PeerUpdating("peer-a") {
+		t.Fatal("the peer's updating window was not restored")
+	}
+}
+
 // While the old process is still alive after PrepareLinkRestart (or POST internal/update/runtime?prepare=1),
 // an immediate peer redial receives 503 starting instead of reattaching and clearing updating.
 func TestLinkPeerRedialDuringRestartStaysUpdating(t *testing.T) {
@@ -228,6 +252,20 @@ func TestLinkPeerRedialDuringRestartStaysUpdating(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatalf("B did not enter updating: online=%v updating=%v", b.s.nodeOnline(a.s.self), b.s.nodeUpdating(a.s.self))
 		}
+	}
+
+	// Outgoing ServerLink for A in /v1/internal/apps reports Connected=false, Updating=true.
+	var apps api.Apps
+	b.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+	var gotLink *api.ServerLink
+	for i := range apps.Links {
+		if apps.Links[i].App == a.s.self {
+			gotLink = &apps.Links[i]
+			break
+		}
+	}
+	if gotLink == nil || gotLink.Connected || !gotLink.Updating {
+		t.Fatalf("ServerLink for A = %+v, want Connected=false Updating=true", gotLink)
 	}
 
 	// Direct peer dial to A must receive 503 starting with Retry-After: 1.

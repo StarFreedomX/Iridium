@@ -12,9 +12,11 @@ func TestVDisplayNeedsConfig(t *testing.T) {
 		cur      cgRect
 		want     bool
 	}{
-		{"already extended right", false, cgRect{X: 1440, Y: 0, W: 1600, H: 1000}, false},
-		{"already extended left", false, cgRect{X: -1600, Y: 0, W: 1600, H: 1000}, false},
-		{"mirrored even if non-overlapping", true, cgRect{X: 1440, Y: 0, W: 1600, H: 1000}, true},
+		{"diagonal corner extended right", false, cgRect{X: 1440, Y: 899, W: 1600, H: 1000}, false},
+		{"diagonal corner extended left", false, cgRect{X: -1600, Y: 899, W: 1600, H: 1000}, false},
+		{"full-edge flush right migrates to corner", false, cgRect{X: 1440, Y: 0, W: 1600, H: 1000}, true},
+		{"full-edge flush left migrates to corner", false, cgRect{X: -1600, Y: 0, W: 1600, H: 1000}, true},
+		{"mirrored even at corner", true, cgRect{X: 1440, Y: 899, W: 1600, H: 1000}, true},
 		{"overlapping main origin", false, cgRect{X: 0, Y: 0, W: 1600, H: 1000}, true},
 		{"partially overlapping main", false, cgRect{X: 1000, Y: 0, W: 1600, H: 1000}, true},
 		{"zero bounds", false, cgRect{}, true},

@@ -3,17 +3,21 @@
 package icu
 
 import (
+	"bufio"
 	"context"
-	"fmt"
 	"image"
 	"image/color"
+	"image/png"
 	"os"
 	"os/exec"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/jezek/xgb"
 	x "github.com/jezek/xgb/xproto"
+	"github.com/jezek/xgb/xtest"
 )
 
 // A VNC display can advertise a different depth and stride than the client.
@@ -77,51 +81,51 @@ func TestSameX11ClientAndCompositePopup(t *testing.T) {
 	}
 }
 
-func TestX11PopupOverlayAndIsolatedClick(t *testing.T) {
+// startXvfb runs an X server of its own for the test, which the backend then uses.
+func startXvfb(t *testing.T) *xgb.Conn {
+	t.Helper()
 	xvfbPath, err := exec.LookPath("Xvfb")
 	if err != nil {
 		t.Skip("Xvfb not installed")
 	}
-	slot := -1
-	for n := 61; n <= 97; n++ {
-		if _, err := os.Stat(fmt.Sprintf("/tmp/.X%d-lock", n)); os.IsNotExist(err) {
-			if _, err := os.Stat(fmt.Sprintf("/tmp/.X11-unix/X%d", n)); os.IsNotExist(err) {
-				slot = n
-				break
-			}
-		}
+	// The server picks a free display itself and tells it; ended by SIGTERM it
+	// takes its lock file away, so runs never use the numbers up.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
 	}
-	if slot < 0 {
-		t.Skip("no free Xvfb display slot")
-	}
-	testDisp := fmt.Sprintf(":%d", slot)
-	cmd := exec.Command(xvfbPath, testDisp, "-screen", "0", "800x600x24", "-nolisten", "tcp", "+extension", "Composite")
-	if err := cmd.Start(); err != nil {
-		t.Skipf("start Xvfb: %v", err)
+	defer r.Close()
+	cmd := exec.Command(xvfbPath, "-displayfd", "3", "-screen", "0", "800x600x24", "-nolisten", "tcp", "+extension", "Composite")
+	cmd.ExtraFiles = []*os.File{w}
+	err = cmd.Start()
+	w.Close()
+	if err != nil {
+		t.Fatalf("start Xvfb: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		_ = cmd.Wait()
 	})
-
-	var clientConn *xgb.Conn
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if c, err := xgb.NewConnDisplay(testDisp); err == nil {
-			clientConn = c
-			break
-		}
-		time.Sleep(30 * time.Millisecond)
+	_ = r.SetReadDeadline(time.Now().Add(20 * time.Second))
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		t.Fatalf("Xvfb told no display: %v", err)
 	}
-	if clientConn == nil {
-		t.Skipf("Xvfb %s did not become ready", testDisp)
+	testDisp := ":" + strings.TrimSpace(line)
+	clientConn, err := xgb.NewConnDisplay(testDisp)
+	if err != nil {
+		t.Fatalf("connect to Xvfb %s: %v", testDisp, err)
 	}
-	defer clientConn.Close()
+	t.Cleanup(clientConn.Close)
 
 	t.Setenv("DISPLAY", testDisp)
 	t.Setenv("XAUTHORITY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
+	return clientConn
+}
 
+func TestX11PopupOverlayAndIsolatedClick(t *testing.T) {
+	clientConn := startXvfb(t)
 	sc := x.Setup(clientConn).DefaultScreen(clientConn)
 	root := sc.Root
 
@@ -217,5 +221,173 @@ func TestX11PopupOverlayAndIsolatedClick(t *testing.T) {
 	}
 	if w, lx, ly, err := xin.at(190, 195); err != nil || w != popupID || lx != 30 || ly != 25 {
 		t.Fatalf("xin.at(190,195) = (win=%d, %d, %d, %v), want (win=%d, 30, 25, nil)", w, lx, ly, err, popupID)
+	}
+}
+
+func TestFindARGB32Visual(t *testing.T) {
+	scr := &x.ScreenInfo{
+		AllowedDepths: []x.DepthInfo{
+			{
+				Depth: 24,
+				Visuals: []x.VisualInfo{
+					{VisualId: 0x21, Class: x.VisualClassTrueColor, RedMask: 0xff0000, GreenMask: 0x00ff00, BlueMask: 0x0000ff},
+				},
+			},
+			{
+				Depth: 32,
+				Visuals: []x.VisualInfo{
+					{VisualId: 0x77, Class: x.VisualClassTrueColor, RedMask: 0xff0000, GreenMask: 0x00ff00, BlueMask: 0x0000ff},
+				},
+			},
+		},
+	}
+	if _, ok := findARGB32Visual(scr, []x.Format{{Depth: 24, BitsPerPixel: 32}}); ok {
+		t.Fatal("expected missing depth-32 format to return ok=false")
+	}
+	vis, ok := findARGB32Visual(scr, []x.Format{{Depth: 32, BitsPerPixel: 32}})
+	if !ok || vis.VisualId != 0x77 {
+		t.Fatalf("findARGB32Visual = (%#x, %v), want (0x77, true)", vis.VisualId, ok)
+	}
+}
+
+// shot keeps the screen as a PNG at the path in env, for a person to look at.
+func shot(t *testing.T, c *xgb.Conn, env string) {
+	path := os.Getenv(env)
+	if path == "" {
+		return
+	}
+	sc := x.Setup(c).DefaultScreen(c)
+	r, err := x.GetImage(c, x.ImageFormatZPixmap, x.Drawable(sc.Root), 0, 0, sc.WidthInPixels, sc.HeightInPixels, ^uint32(0)).Reply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, int(sc.WidthInPixels), int(sc.HeightInPixels)))
+	for i := 0; i+3 < len(r.Data); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = r.Data[i+2], r.Data[i+1], r.Data[i], 255
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Pointing at the pointer shows a patch of its covered window; holding it shows the window; letting go shows what was there.
+func TestX11HoldPointerShowsItsWindow(t *testing.T) {
+	if _, err := exec.LookPath("xfwm4"); err != nil {
+		t.Skip("xfwm4 not installed")
+	}
+	c := startXvfb(t)
+	wm := exec.Command("dbus-run-session", "--", "xfwm4", "--compositor=on", "--vblank=off")
+	wm.Env = append(os.Environ(), "HOME="+t.TempDir(), "XDG_CONFIG_HOME="+t.TempDir())
+	if err := wm.Start(); err != nil {
+		t.Skipf("start xfwm4: %v", err)
+	}
+	t.Cleanup(func() { _ = wm.Process.Kill(); _, _ = wm.Process.Wait() })
+	if err := xtest.Init(c); err != nil {
+		t.Fatal(err)
+	}
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("no %s", what)
+			}
+		}
+	}
+	until("compositor", func() bool { return hasX11Compositor(c, 0) })
+
+	sc := x.Setup(c).DefaultScreen(c)
+	window := func(at image.Rectangle, rgb uint32) x.Window {
+		id, _ := x.NewWindowId(c)
+		if err := x.CreateWindowChecked(c, sc.RootDepth, id, sc.Root, int16(at.Min.X), int16(at.Min.Y), uint16(at.Dx()), uint16(at.Dy()), 0,
+			x.WindowClassInputOutput, sc.RootVisual, x.CwBackPixel|x.CwOverrideRedirect|x.CwEventMask, []uint32{rgb, 1, x.EventMaskButtonPress}).Check(); err != nil {
+			t.Fatal(err)
+		}
+		x.MapWindow(c, id)
+		return id
+	}
+	pixel := func(px, py int) uint32 {
+		r, err := x.GetImage(c, x.ImageFormatZPixmap, x.Drawable(sc.Root), int16(px), int16(py), 1, 1, ^uint32(0)).Reply()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return xgb.Get32(r.Data) & 0xffffff
+	}
+	const green, red = 0x00ff00, 0xff0000
+	target := window(image.Rect(100, 100, 500, 400), green)
+	window(image.Rect(80, 80, 600, 500), red)
+	until("covering window", func() bool { return pixel(300, 200) == red })
+
+	nb, err := NewNativeBackend()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := nb.(*xDesktop)
+	defer b.Close()
+	meta, err := b.window(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := b.Input(meta, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Point(FloatPoint{X: 250, Y: 250}, false)
+	until("pointer", func() bool { return pixel(254, 260) != red })
+
+	fake := func(kind byte, detail byte, px, py int16) {
+		xtest.FakeInput(c, kind, detail, 0, sc.Root, px, py, 0)
+	}
+	under := func() x.Window {
+		r, err := x.QueryPointer(c, sc.Root).Reply()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Child
+	}
+	fake(x.MotionNotify, 0, 254, 260)
+	time.Sleep(300 * time.Millisecond)
+	if under() == b.overlay.win {
+		t.Fatal("the pointer took the mouse during an action")
+	}
+	in.Done()
+	until("pointer taking the mouse", func() bool { return under() == b.overlay.win })
+
+	// The mouse on it shows a patch around the tip, thinning out to nothing.
+	until("patch of the covered window", func() bool { return pixel(250, 230) == green })
+	shot(t, c, "ICU_SHOT_PATCH")
+	for px, last := 250, uint32(0); px < 440; px += 10 {
+		r := pixel(px, 220) >> 16
+		if r+3 < last || r > last+40 {
+			t.Fatalf("red goes from %d to %d at x=%d: an edge", last, r, px)
+		}
+		last = r
+	}
+	if pixel(440, 220) != red || pixel(550, 450) != red {
+		t.Fatal("the patch reaches past its radius")
+	}
+	fake(x.MotionNotify, 0, 700, 550)
+	until("screen without the patch", func() bool { return pixel(250, 230) == red })
+	fake(x.MotionNotify, 0, 254, 260)
+	until("pointer taking the mouse again", func() bool { return under() == b.overlay.win })
+
+	fake(x.ButtonPress, 1, 0, 0)
+	until("picture of the covered window", func() bool { return pixel(400, 300) == green })
+	if got := pixel(550, 450); got == red {
+		t.Fatal("the covering window is still there beside the shown one")
+	}
+	fake(x.MotionNotify, 0, 700, 550) // still held, off the pointer
+	time.Sleep(200 * time.Millisecond)
+	if pixel(400, 300) != green {
+		t.Fatal("the picture went before the button was let go")
+	}
+	fake(x.ButtonRelease, 1, 0, 0)
+	until("screen as it was", func() bool { return pixel(400, 300) == red && pixel(550, 450) == red })
+	if under() == b.overlay.win {
+		t.Fatal("the pointer keeps the mouse away from it")
 	}
 }

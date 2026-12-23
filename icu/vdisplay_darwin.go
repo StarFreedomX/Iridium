@@ -26,6 +26,7 @@ type cgSize struct {
 const (
 	axValueCGPointType     = 1
 	axValueCGSizeType      = 2
+	axValueCFRangeType     = 4
 	cgConfigureForSession  = 1
 	cgConfigurePermanently = 2
 )
@@ -35,6 +36,16 @@ type displayIdentity struct {
 	Model  uint32
 	Serial uint32
 }
+
+type processSerialNumber struct {
+	High uint32
+	Low  uint32
+}
+
+const (
+	kCurrentProcess                         = 2
+	kProcessTransformToUIElementApplication = 4
+)
 
 type darwinVDispAPI struct {
 	dispatchQueueCreate   func(label string, attr uintptr) uintptr
@@ -57,6 +68,7 @@ type darwinVDispAPI struct {
 	axSetAttr             func(el uintptr, attr uintptr, val uintptr) int32
 	axValueCreate         func(theType uint32, valuePtr unsafe.Pointer) uintptr
 	axGetWindow           func(el uintptr, outWID *uint32) int32
+	transformProcessType  func(psn *processSerialNumber, state uint32) int32
 }
 
 var (
@@ -78,10 +90,6 @@ func loadVDispAPI() (*darwinVDispAPI, error) {
 			return
 		}
 		_, _ = purego.Dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
-		// Set Accessory activation policy as soon as AppKit loads so non-GUI invocations running
-		// out of Iridium.app/Contents/MacOS/iridium (e.g. `iridium serve`, `iridium cu _vdisplay`)
-		// never register with LaunchServices as a bouncing Foreground Dock icon.
-		ensureAccessoryApp()
 		as, err := purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", purego.RTLD_LAZY|purego.RTLD_LOCAL)
 		if err != nil {
 			vdispErr = err
@@ -111,6 +119,9 @@ func loadVDispAPI() (*darwinVDispAPI, error) {
 		purego.RegisterLibFunc(&api.axValueCreate, as, "AXValueCreate")
 		if sym, err := purego.Dlsym(as, "_AXUIElementGetWindow"); err == nil {
 			purego.RegisterFunc(&api.axGetWindow, sym)
+		}
+		if sym, err := purego.Dlsym(as, "TransformProcessType"); err == nil && sym != 0 {
+			purego.RegisterFunc(&api.transformProcessType, sym)
 		}
 		vdispAPI = api
 	})
@@ -228,8 +239,7 @@ func RunVirtualDisplayDaemon(ctx context.Context, width, height int, hiDPI, pip 
 		mainDisplaced := cg.mainDisplayID() != origMainID
 		curBounds := cg.displayBounds(dispID)
 		if vdisplayNeedsConfig(mirrored || mainDisplaced, curBounds, origMainBounds) {
-			targetX := extendedDisplayOriginX(origMainBounds.X, origMainBounds.W, nonMirroredPeerSpans(cg, api, dispID))
-			targetY := int32(math.Round(origMainBounds.Y))
+			targetX, targetY := extendedDisplayOrigin(origMainBounds.X, origMainBounds.Y, origMainBounds.W, origMainBounds.H, nonMirroredPeerRects(cg, api, dispID))
 			origX := int32(math.Round(origMainBounds.X))
 			origY := int32(math.Round(origMainBounds.Y))
 			applyExtended := func(option uint32) bool {
@@ -277,10 +287,13 @@ func RunVirtualDisplayDaemon(ctx context.Context, width, height int, hiDPI, pip 
 	return nil
 }
 
-// ensureAccessoryApp reuses NSApplication's Accessory activation policy (matching pip_darwin.go
-// and pointer_darwin.go) so background/CLI invocations running out of Iridium.app never show a
-// bouncing Dock icon.
+// ensureAccessoryApp is NSApplication for the helper subprocesses (_vdisplay, _pointer), each made
+// a UIElement process before NSApplication registers it: no icon in the Dock.
 func ensureAccessoryApp() objc.ID {
+	if api, err := loadVDispAPI(); err == nil && api.transformProcessType != nil {
+		psn := processSerialNumber{High: 0, Low: kCurrentProcess}
+		_ = api.transformProcessType(&psn, kProcessTransformToUIElementApplication)
+	}
 	clsApp := objc.GetClass("NSApplication")
 	if clsApp == 0 {
 		return 0
@@ -295,6 +308,39 @@ func ensureAccessoryApp() objc.ID {
 		objc.Send[bool](app, objc.RegisterName("setActivationPolicy:"), int64(1))
 	}
 	return app
+}
+
+var (
+	nonKeyPanelOnce sync.Once
+	nonKeyPanelCls  objc.Class
+)
+
+// nonKeyPanelClass returns an NSPanel subclass whose canBecomeKeyWindow and
+// canBecomeMainWindow both return false so WindowServer never assigns keyThief
+// keyboard-focus routing to the PiP or virtual-pointer panels.
+func nonKeyPanelClass() objc.Class {
+	nonKeyPanelOnce.Do(func() {
+		super := objc.GetClass("NSPanel")
+		if super == 0 {
+			return
+		}
+		cls, err := objc.RegisterClass(
+			"IRCuNonKeyPanel",
+			super,
+			nil,
+			nil,
+			[]objc.MethodDef{
+				{Cmd: objc.RegisterName("canBecomeKeyWindow"), Fn: func(self objc.ID, cmd objc.SEL) bool { return false }},
+				{Cmd: objc.RegisterName("canBecomeMainWindow"), Fn: func(self objc.ID, cmd objc.SEL) bool { return false }},
+			},
+		)
+		if err == nil && cls != 0 {
+			nonKeyPanelCls = cls
+		} else {
+			nonKeyPanelCls = super
+		}
+	})
+	return nonKeyPanelCls
 }
 
 // pickVirtualDisplaySerial returns the lowest unused serial slot (starting at
@@ -360,9 +406,9 @@ func onlineDisplayIdentities(cg *darwinCG, api *darwinVDispAPI) []displayIdentit
 	return out
 }
 
-func nonMirroredPeerSpans(cg *darwinCG, api *darwinVDispAPI, skipID uint32) [][2]float64 {
+func nonMirroredPeerRects(cg *darwinCG, api *darwinVDispAPI, skipID uint32) [][4]float64 {
 	ids := onlineDisplayIDs(cg, api)
-	var spans [][2]float64
+	var rects [][4]float64
 	for _, id := range ids {
 		if id == 0 || id == skipID {
 			continue
@@ -371,15 +417,16 @@ func nonMirroredPeerSpans(cg *darwinCG, api *darwinVDispAPI, skipID uint32) [][2
 			continue
 		}
 		b := cg.displayBounds(id)
-		if b.W > 0 {
-			spans = append(spans, [2]float64{b.X, b.W})
+		if b.W > 0 && b.H > 0 {
+			rects = append(rects, [4]float64{b.X, b.Y, b.W, b.H})
 		}
 	}
-	return spans
+	return rects
 }
 
-// vdisplayNeedsConfig reports whether a newly online virtual display needs display reconfiguration
-// (either mirroring/primary displacement occurred or its bounds overlap/fail to sit outside main).
+// vdisplayNeedsConfig reports whether a newly online virtual display needs display reconfiguration:
+// mirroring/primary displacement, interior overlap with main, or sharing a long flush edge (>4pt)
+// with main where the user's real cursor could accidentally slide onto the virtual display.
 func vdisplayNeedsConfig(mirrored bool, cur, main cgRect) bool {
 	if mirrored {
 		return true
@@ -387,7 +434,24 @@ func vdisplayNeedsConfig(mirrored bool, cur, main cgRect) bool {
 	if cur.W <= 0 || cur.H <= 0 || main.W <= 0 || main.H <= 0 {
 		return true
 	}
-	return cur.X < main.X+main.W && cur.X+cur.W > main.X && cur.Y < main.Y+main.H && cur.Y+cur.H > main.Y
+	if cur.X < main.X+main.W-0.5 && cur.X+cur.W > main.X+0.5 && cur.Y < main.Y+main.H-0.5 && cur.Y+cur.H > main.Y+0.5 {
+		return true
+	}
+	if main.W > 8 && main.H > 8 {
+		if math.Abs(cur.X-(main.X+main.W)) <= 1.5 || math.Abs((cur.X+cur.W)-main.X) <= 1.5 {
+			vOverlap := math.Min(cur.Y+cur.H, main.Y+main.H) - math.Max(cur.Y, main.Y)
+			if vOverlap > 4 {
+				return true
+			}
+		}
+		if math.Abs(cur.Y-(main.Y+main.H)) <= 1.5 || math.Abs((cur.Y+cur.H)-main.Y) <= 1.5 {
+			hOverlap := math.Min(cur.X+cur.W, main.X+main.W) - math.Max(cur.X, main.X)
+			if hOverlap > 4 {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func waitDisplayOnline(cg *darwinCG, api *darwinVDispAPI, dispID uint32, timeout time.Duration) {
@@ -454,7 +518,7 @@ func (b *darwinBackend) StartVirtualDisplay(sessionDir string, width, height int
 	if existing, err := b.VirtualDisplayStatus(sessionDir); err == nil && existing.Active {
 		return existing, nil
 	}
-	exe, err := os.Executable()
+	exe, err := helperExe()
 	if err != nil {
 		return VirtualDisplayInfo{}, err
 	}
@@ -626,6 +690,9 @@ func (b *darwinBackend) MoveWindow(win Window, x, y, w, h float64) error {
 	if target == 0 {
 		return fmt.Errorf("window %d not found in pid %d", win.ID, win.PID)
 	}
+
+	origFront := frontPID()
+	defer restoreFrontIfStolen(origFront, win.PID)
 
 	// Shrink before moving across displays so macOS does not bounce a taller window back to the main screen.
 	if w > 0 && h > 0 {

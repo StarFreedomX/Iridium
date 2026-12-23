@@ -7,13 +7,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
@@ -275,15 +275,21 @@ type (
 		// Account, Plan: the login the agent runs under (Claude: e-mail, subscriptionType).
 		Account, Plan string
 	}
-	// TurnUsage is one turn's tokens and, where known, the session totals before and after it.
+	// TurnUsage is what a turn used that was not told before, and, where known, the session totals
+	// before and after it. Part: the turn goes on, and more comes (each answer's, or what a read
+	// of the totals adds); told where the agent's output says it, so output fed again tells the
+	// same parts.
+	// Models optionally breaks down multi-model turns or subagent calls by their actual model.
 	// CostUSD: the turn's own cost, where the agent prices each answer but keeps no totals by
 	// model (pi); nil if not known.
 	TurnUsage struct {
 		Tokens  Tokens
+		Models  map[string]ModelUsage
 		Context int // tokens the last request carried
 		Before  *Usage
 		Total   *Usage
 		CostUSD *float64
+		Part    bool
 	}
 	// ProviderQuotas reports the providers whose quota the agent just read.
 	ProviderQuotas struct {
@@ -404,7 +410,8 @@ type Usage struct {
 	Credits       *api.QuotaCredits     `json:"credits,omitempty"`
 	// Partial: Windows may be fewer than the account has (Claude: get_usage answered from its
 	// last reply's rate-limit headers or a snapshot, without its list of limits); one missing is
-	// kept as last read (MergeQuota). Else one missing is not there.
+	// kept as last read (MergeQuota). Else one missing is not there. A window of a partial read
+	// that was not so just now says since when in its At: a time, or AgeUnknown.
 	Partial bool `json:"partial,omitempty"`
 	// Plan: the plan as the read says it (Claude: subscription_type); "" not said.
 	Plan string `json:"plan,omitempty"`
@@ -495,7 +502,7 @@ func GetEnv(env []string, k string) string {
 }
 
 // ErrNoProgram: the agent's program is not there, as for a few seconds while it updates itself.
-var ErrNoProgram = errors.New("agent program not found")
+var ErrNoProgram = fault.New(fault.NotInstalled, "agent program not found")
 
 // HashBytes returns a short 12-hex-digit fingerprint of parts (used for driver tool contracts).
 func HashBytes(parts ...[]byte) string {

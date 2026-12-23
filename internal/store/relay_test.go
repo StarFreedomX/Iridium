@@ -138,7 +138,7 @@ func TestMigrateCopiesSaidElsewhere(t *testing.T) {
 				t.Errorf("%s %d: %+v, want %+v", c.ch, c.seq, m, c.want)
 			}
 		}
-		if found, _ := s.SearchChannelMessages(member, "copy", 10); len(found) != 0 {
+		if found, _ := s.SearchChannelMessages(member, "copy", 0, -1, 10); len(found) != 0 {
 			t.Errorf("found in the member's own still: %+v", found)
 		}
 		// A new message of the member's own channel gets the next number, never one of before.

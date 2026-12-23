@@ -5,18 +5,20 @@
 // bars, as on an agent member's row, all at once), 文件 (the file browser), a terminal at
 // this computer, the version (its changelog). A segment pressed opens its panel (panel.tsx), 文件
 // the file browser's window. 进行中, 电脑 and 在线 are not drawn (kumo, 2026-12-07, 12-08); their
-// panels stay. Who is online walks the line (climbers.tsx).
+// panels stay. Who is online walks the line, a planet over it (stage.tsx, planet.tsx).
 //
 // It is never still, but moves only as it means something (kumo, 2026-12-07: 不要做那么多无意义的
 // 动向): one line, no shadows, no light running; it only breathes slowly, its colour turning
 // through soft hues (waveHue: held a while, then over to the next; never green), today's dot
 // breathing (quicker while an agent works). And it answers: opened, the line draws itself left to
 // right and the number counts up; as a turn ends the usage is asked again, the number and today's
-// point going over to the new value; pointed at, the line shows that day's tokens. The capsule
-// itself keeps still: no segment turns or changes its length (kumo, 2026-12-07).
+// point going over to the new value; pointed at, the line shows that day's tokens; pressed
+// and held anywhere, it gathers a wave, the longer the stronger, that lifts the line and the faces on
+// it as it goes out (kumo, 2026-12-22). The capsule itself keeps still: no segment turns or
+// changes its length (kumo, 2026-12-07).
 import { waveTint } from "../wavehue";
 import { useQuery } from "../api/query";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, queryClient } from "../api/client";
 import { reduced } from "../motion";
 import { HomeOnlineMax, type Agent, type HomeLogin, type HomeWindow, type Role, type Session } from "../api/types.gen";
@@ -37,26 +39,33 @@ import { openTermAt, termAhead } from "../tty/open";
 import { PULL } from "../sheet";
 import { openGame } from "../game/open";
 import { useChoices, useFun } from "../fun";
-import { Climbers, type Walker } from "./climbers";
+import { PLANETS, REACH, placed, type Layout } from "../../../internal/webapp/web/planet.js";
+import { PlanetDots, usePlanet } from "../planet";
+import { useInHand } from "../inhand";
+import { useUpgrading } from "../upgrade";
+import { arrived } from "../arrive";
+import { worn } from "./worn";
+import { SIZE, type Walker, type Who } from "./balls";
+import { across, lineOf, type Box } from "./line";
+import { Wardrobe, mountStage, pics, type Stage } from "./stage";
 import { homeQ, useRunning, type Running } from "./data";
 import { LogLines, VersionKey } from "./version";
 
 export { LogLines, pagesOf };
 
-/** The line's height, and how far its top and foot keep from the edge. */
-// The foot leaves room under a day of none: the stroke, today's dot and its glow whole (kumo,
-// 2026-12-08: a zero day's line sat on the box's edge, half cut).
-const BOX_H = 214, TOP = 22, FOOT = 26;
+/** The line's height, and how far its highest keeps from the top (its foot: line.ts). */
+const BOX_H = 214, TOP = 40;
 
-/** Values that go over to new ones (ease-out, ms long) rather than jump; from 0 the first time
- *  (there: where they are). Reduced motion: at once. */
-function useTween(to: number[], ms = 700, there = false): number[] {
-  const [now, setNow] = useState<number[]>(() => (reduced() || there ? to : to.map(() => 0)));
+/** Values that go over to new ones (ease-out, ms long) rather than jump; initial sets where each
+ *  starts the first time (0 by default). Reduced motion: at once. */
+function useTween(to: number[], ms = 700, initial?: (v: number, i: number) => number): number[] {
+  const [now, setNow] = useState<number[]>(() => (reduced() ? to : to.map((v, i) => (initial ? initial(v, i) : 0))));
   const from = useRef(now);
   const key = to.join(",");
   useEffect(() => {
     if (reduced()) return void ((from.current = to), setNow(to));
     const start = from.current, t0 = performance.now();
+    if (to.every((x, i) => Math.abs(x - (start[i] ?? 0)) < 1e-4)) return;
     let raf = 0;
     const step = (t: number) => {
       const k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3;
@@ -71,27 +80,44 @@ function useTween(to: number[], ms = 700, there = false): number[] {
   return now;
 }
 
-/** The slopes of a monotone cubic through pts (x growing): each the weighted mean of the slopes
- *  either side, none where the line turns, held to three times the lesser (Fritsch–Carlson). */
-export function monotone(pts: readonly (readonly [number, number])[]): number[] {
-  const n = pts.length;
-  if (n < 2) return pts.map(() => 0);
-  const h = (i: number) => pts[i + 1]![0] - pts[i]![0];
-  const s = (i: number) => (h(i) ? (pts[i + 1]![1] - pts[i]![1]) / h(i) : 0);
-  const out = pts.map((_, i) => {
-    if (i === 0 || i === n - 1) return 0;
-    const s0 = s(i - 1), s1 = s(i), h0 = h(i - 1), h1 = h(i);
-    if (s0 * s1 <= 0) return 0;
-    const p = (s0 * h1 + s1 * h0) / (h0 + h1);
-    return Math.sign(s0) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) * 2;
-  });
-  // The ends: as d3's, half way from the slope next to them to the chord's.
-  out[0] = h(0) ? (3 * s(0) - out[1]!) / 2 : 0;
-  out[n - 1] = h(n - 2) ? (3 * s(n - 2) - out[n - 2]!) / 2 : 0;
-  // Held so the ends turn no further than their chords.
-  if (out[0]! * s(0) < 0) out[0] = 0;
-  if (out[n - 1]! * s(n - 2) < 0) out[n - 1] = 0;
-  return out;
+/** The number as last shown: it counts up the first time alone, then goes on from there. */
+let counted = 0;
+
+/** Isolated count-up so its 700ms rAF never re-renders the dock, quota bars, or walkers. */
+function TodayNumber({ today, phone }: { today: number; phone: boolean }) {
+  const [shown] = useTween([today], 700, () => counted);
+  useEffect(() => void (counted = today), [today]);
+  return <b className={cn("font-light tracking-[-0.04em] tabular-nums", phone ? "text-5xl" : "text-6xl")}>{tokens(Math.round(shown ?? 0))}</b>;
+}
+
+/** The line's box, for the planet over it and the stage. */
+type Curve = Box & { el: HTMLElement };
+
+/** Where the planet is: over the line, whole, wherever the line goes (kumo, 2026-12-22: 这个线我们控制不了的).
+ *  On a wide page beside the number, its foot no lower than the line's highest peak could be; on an upright
+ *  one the number is at the top left and the planet low at the right of it (kumo, 2026-12-23: between the dots
+ *  and the number it touched both, the left empty). */
+function aloft(root: HTMLElement, c: Curve): Layout {
+  const b = c.el.getBoundingClientRect(), r0 = root.getBoundingClientRect(), left = b.left - r0.left, { x0, span } = across(c.w);
+  const head = root.querySelector("[data-today]")?.getBoundingClientRect(), bar = 40, upright = root.hasAttribute("data-upright") && head;
+  const peak = b.top - r0.top + c.top;
+  let cx: number, cy: number, r: number;
+  if (upright) {
+    r = Math.max(34, Math.min(c.w * 0.2, 110, (peak - bar) / 3.4));
+    cx = c.w * 0.665;
+    cy = Math.max(bar + r * 1.9, peak - r * 1.42);
+  } else {
+    cx = left + x0 + span * 0.79;
+    r = Math.max(48, Math.min(118, (peak - bar) / 3, head ? (cx - (head.right - r0.left)) / 1.6 : 1e9));
+    cy = peak - r * 1.32;
+  }
+  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, cx, cy, r, -0.26, upright ? 1 : 0.5)])) as Layout["places"];
+  // Changed, the one there sets behind the mountain of the line and the next rises from behind it (kumo, 2026-12-23):
+  // down to the line's foot, lower than its lowest valley. The stage covers what is under the line (stage-engine.ts).
+  const foot = b.top - r0.top + c.h, rx = r * 1.95, ry = foot - cy + r * REACH;
+  const x = Math.max(0, cx - rx - r * REACH * 1.07), y = Math.max(0, cy - r * REACH * 1.07), w = root.clientWidth - x, h = Math.min(root.clientHeight, foot + 40) - y;
+  for (const p of Object.values(places)) ((p.cx -= x), (p.cy -= y));
+  return { box: [x, y, w, h], places, move: { rx, ry } };
 }
 
 /** A day's one letter (一 … 日; M … S), from its date (YYYY-MM-DD). */
@@ -100,26 +126,13 @@ const dayLetter = (day: string, lang: Lang) => {
   return lang === "en" ? "SMTWTFS"[d.getDay()]! : "日一二三四五六"[d.getDay()]!;
 };
 
-/** The last seven days as one smooth line (Catmull-Rom as cubic Béziers) the box's width: the
- *  days under the middle (at most 720 px), the line running on flat past both ends; today a dot. */
-function Wave({ days, busy, walkers, faces, tall }: { days: { day: string; n: number }[]; busy: boolean; walkers?: Walker[]; faces?: boolean; tall?: boolean }) {
-  // The walkers with 风味装饰 alone (kumo, 2026-12-08), faded in and out; gone a while after off.
-  const [walking, setWalking] = useState(!!faces);
-  useEffect(() => {
-    if (faces) return void setWalking(true);
-    const t = setTimeout(() => setWalking(false), 450);
-    return () => clearTimeout(t);
-  }, [faces]);
+/** The last seven days' line: its box, its days' letters and the number of the one pointed at. The line
+ *  itself is the stage's (stage-engine.ts); drawn here where that cannot be (plain). */
+function Wave({ days, tall, near, plain, onCurve }: { days: { day: string; n: number }[]; tall?: boolean; near?: boolean; plain?: boolean; onCurve?: (c: Curve) => void }) {
   // On a phone a touch taller (kumo, 2026-12-08: more room between the line and its days).
   const H = tall ? BOX_H + 26 : BOX_H;
   const lang = useLang();
-  const vals = useTween(days.map((d) => d.n), 900);
   const [hover, setHover] = useState<number | null>(null);
-  // The day's readout not over a face nor while one is in a hand or the air (kumo, 2026-12-08):
-  // the pointer in the box, as the faces read it each frame (climbers.tsx).
-  const point = useRef<{ x: number; y: number } | null>(null);
-  const [near, setNear] = useState(false);
-  // The last day pointed at, drawn while it fades out.
   const lastDay = useRef<number | null>(null);
   if (hover !== null) lastDay.current = hover;
   const day = lastDay.current;
@@ -133,114 +146,42 @@ function Wave({ days, busy, walkers, faces, tall }: { days: { day: string; n: nu
     setW(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const span = Math.min(720, w * 0.8), x0 = (w - span) / 2;
-  // The scale goes over too, so a switch to other values glides, never jumps (kumo, 2026-12-08).
-  const [most = 1] = useTween([Math.max(1, ...days.map((d) => d.n))], 900, true);
-  const v = (i: number) => vals[i] ?? 0;
-  // With faces walking, the top kept lower: a hop at the highest peak stays under the number.
-  const top = walkers ? TOP + 18 : TOP;
-  const y = (n: number) => H - FOOT - (n / most) * (H - top - FOOT);
-  const at = days.map((_, i) => [x0 + (i * span) / Math.max(1, days.length - 1), y(v(i))] as const);
-  // A smooth line (Catmull-Rom as cubic Béziers) through the days, run on flat past both ends.
-  type Seg4 = [readonly [number, number], readonly [number, number], readonly [number, number], readonly [number, number]];
-  const line = (segs: Seg4[]) => {
-    const pts = at.length ? [[0, y(v(0) * 0.6)] as const, ...at, [w, at.at(-1)![1]] as const] : [];
-    let d = pts.length ? `M${pts[0]![0]},${pts[0]![1]}` : "";
-    // A monotone cubic (as d3's monotoneX, Fritsch–Carlson): between two days it never goes
-    // past either, so a day of none is the line's floor, never under it (kumo, 2026-12-08).
-    const m = monotone(pts);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p1 = pts[i]!, p2 = pts[i + 1]!, h = (p2[0] - p1[0]) / 3;
-      const c1 = [p1[0] + h, p1[1] + m[i]! * h] as const, c2 = [p2[0] - h, p2[1] - m[i + 1]! * h] as const;
-      segs.push([p1, c1, c2, p2]);
-      d += ` C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${p2[0]},${p2[1]}`;
-    }
-    return d;
-  };
-  const segs: Seg4[] = [];
-  const d = line(segs);
-  // The line's height at x: its segment's t found by halving (x grows with t along each).
-  const yAt = (x: number) => {
-    const sg = segs.find((g) => x >= g[0][0] && x <= g[3][0]) ?? (x < (segs[0]?.[0][0] ?? 0) ? segs[0] : segs.at(-1));
-    if (!sg) return H;
-    const bz = (a: number, b: number, c: number, e: number, u: number) => (1 - u) ** 3 * a + 3 * (1 - u) ** 2 * u * b + 3 * (1 - u) * u * u * c + u ** 3 * e;
-    let lo = 0, hi = 1;
-    for (let n = 0; n < 14; n++) {
-      const mid = (lo + hi) / 2;
-      if (bz(sg[0][0], sg[1][0], sg[2][0], sg[3][0], mid) < x) lo = mid;
-      else hi = mid;
-    }
-    return bz(sg[0][1], sg[1][1], sg[2][1], sg[3][1], (lo + hi) / 2);
-  };
-  const peaks = at.filter((_, i) => i > 0 && i < at.length - 1 && v(i) > v(i - 1) && v(i) > v(i + 1)).map((p) => p[0]);
-  const valleys = at.filter((_, i) => i > 0 && i < at.length - 1 && v(i) < v(i - 1) && v(i) < v(i + 1)).map((p) => p[0]);
-  const now = at.at(-1);
-  const fade = "linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent)";
+  const { span, x0 } = across(w), key = days.map((d) => d.n).join(",");
+  const line = useMemo(() => lineOf(days.map((d) => d.n), Math.max(1, ...days.map((d) => d.n)), { w, h: H, top: TOP }), [key, w, H]);
+  useLayoutEffect(() => {
+    if (box.current && w) onCurve?.({ el: box.current, w, h: H, top: TOP });
+  }, [w, H]);
+  const p = day !== null ? line.at[day] : undefined, n = day !== null ? days[day]?.n : undefined;
   return (
-    <div ref={box} className="w-full">
-      {w > 0 && now && (
-        <div
-          className="relative"
-          onPointerMove={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            point.current = { x: e.clientX - r.left, y: e.clientY - r.top };
-          }}
-          onPointerLeave={() => (point.current = null)}
-        >
-        <svg
-          viewBox={`0 0 ${w} ${H}`}
-          width={w}
-          height={H}
-          aria-hidden
-          className="block"
-          style={{ maskImage: fade, WebkitMaskImage: fade }}
-          onPointerMove={(e) => {
-            const x = e.clientX - e.currentTarget.getBoundingClientRect().left;
-            const i = Math.round(((x - x0) / Math.max(1, span)) * (days.length - 1));
-            setHover(i >= 0 && i < days.length && Math.abs(x - (at[i]?.[0] ?? -999)) < span / days.length ? i : null);
-          }}
-          onPointerLeave={() => setHover(null)}
-        >
-          <defs>
-            <linearGradient id="home-s" x1="0" x2="1">
-              <stop offset=".15" stopColor="var(--wave-a)" />
-              <stop offset=".85" stopColor="var(--wave-b)" />
-            </linearGradient>
-            <linearGradient id="home-f" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--wave-b)" stopOpacity=".2" />
-              <stop offset="1" stopColor="var(--wave-b)" stopOpacity="0" />
-            </linearGradient>
-            <radialGradient id="home-g">
-              <stop offset="0" stopColor="var(--wave-b)" stopOpacity=".35" />
-              <stop offset="1" stopColor="var(--wave-b)" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          {/* One line, breathing slowly (its light alone; kumo, 2026-12-07: 不要做那么多无意义的动向). */}
-          <g className="motion-safe:animate-[home-glow_6s_ease-in-out_1.2s_infinite]">
-            <path d={`${d} L${w},${H} L0,${H} Z`} fill="url(#home-f)" className="motion-safe:animate-[home-in_700ms_ease-out_300ms_backwards]" />
-            <path d={d} fill="none" stroke="url(#home-s)" strokeWidth={2.5} strokeLinecap="round" pathLength={1} strokeDasharray="1 0" className="motion-safe:animate-[home-draw_1100ms_cubic-bezier(.4,0,.2,1)_backwards]" />
-          </g>
-          <circle cx={now[0]} cy={now[1]} r={22} fill="url(#home-g)" className={cn("origin-center [transform-box:fill-box]", busy ? "motion-safe:animate-[home-breathe_3s_ease-in-out_infinite]" : "motion-safe:animate-[home-breathe_6s_ease-in-out_infinite]")} />
-          <circle cx={now[0]} cy={now[1]} r={5} fill="var(--paper)" stroke="var(--wave-b)" strokeWidth={2.5} className="motion-safe:animate-[home-in_400ms_ease-out_900ms_backwards]" />
-        </svg>
-        {walkers && walking && (
-          <div className={cn("pointer-events-none absolute inset-0 transition-opacity duration-400 ease-(--ease-out)", faces ? "opacity-100" : "opacity-0")}>
-            <Climbers pool={walkers} y={yAt} width={w} from={x0} to={x0 + span} peaks={peaks} valleys={valleys} point={point} onNear={setNear} />
-          </div>
+    <div className="w-full">
+      <div
+        ref={box}
+        className="relative w-full"
+        style={{ height: H }}
+        onPointerMove={(e) => {
+          const x = e.clientX - e.currentTarget.getBoundingClientRect().left, i = Math.round(((x - x0) / Math.max(1, span)) * (days.length - 1));
+          const next = i >= 0 && i < days.length && Math.abs(x - (line.at[i]?.[0] ?? -999)) < span / days.length ? i : null;
+          if (next !== hover) setHover(next);
+        }}
+        onPointerLeave={() => setHover(null)}
+      >
+        {plain && w > 0 && (
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className="absolute inset-0 overflow-visible">
+            <path d={line.path()} fill="none" stroke="var(--wave-a)" strokeWidth={2.5} strokeLinecap="round" />
+          </svg>
         )}
         {/* The day pointed at: over the faces walking (kumo, 2026-12-08: one passing hid it), its
             number on a little paper. */}
-        {day !== null && at[day] && days[day] && (
-          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className={cn("pointer-events-none absolute inset-0 overflow-visible transition-opacity duration-150 ease-out", hover !== null && !near ? "opacity-100" : "opacity-0")}>
-            <line x1={at[day][0]} x2={at[day][0]} y1={at[day][1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
-            <circle cx={at[day][0]} cy={at[day][1]} r={3.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={1.5} />
-            <rect x={at[day][0] - (tokens(days[day].n).length * 7.4 + 12) / 2} y={at[day][1] - 29} width={tokens(days[day].n).length * 7.4 + 12} height={19} rx={9.5} fill="var(--paper)" fillOpacity={0.92} />
-            <text x={at[day][0]} y={at[day][1] - 15.5} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(days[day].n)}</text>
+        {p && n !== undefined && (
+          <svg viewBox={`0 0 ${w} ${H}`} width={w} height={H} aria-hidden className={cn("pointer-events-none absolute inset-0 z-2 overflow-visible transition-opacity duration-150 ease-out", hover !== null && !near ? "opacity-100" : "opacity-0")}>
+            <line x1={p[0]} x2={p[0]} y1={p[1] + 8} y2={H} stroke="var(--ink)" strokeOpacity={0.15} />
+            <circle cx={p[0]} cy={p[1]} r={3.5} fill="var(--ink)" stroke="var(--paper)" strokeWidth={1.5} />
+            <rect x={p[0] - (tokens(n).length * 7.4 + 12) / 2} y={p[1] - 29} width={tokens(n).length * 7.4 + 12} height={19} rx={9.5} fill="var(--paper)" fillOpacity={0.92} />
+            <text x={p[0]} y={p[1] - 15.5} textAnchor="middle" className="fill-ink text-[12px] font-semibold tabular-nums">{tokens(n)}</text>
           </svg>
         )}
-        </div>
-      )}
-      <div className={cn("relative mx-auto h-5", tall ? "mt-3" : "mt-1.5")} style={{ width: span || undefined }}>
+      </div>
+      <div ref={waveTint} data-tint-surface="" className={cn("relative mx-auto h-5", tall ? "mt-3" : "mt-1.5")} style={{ width: span || undefined }}>
         {days.map((x, i) => {
           const today = i === days.length - 1;
           return (
@@ -253,6 +194,9 @@ function Wave({ days, busy, walkers, faces, tall }: { days: { day: string; n: nu
     </div>
   );
 }
+
+/** What of a walker the stage goes by. */
+const who = (w: Walker): Who => ({ key: w.key, pic: w.pic, custom: w.custom, person: w.person });
 
 /** A segment of the capsule: its picture, its number, its name; pressed, what it opens. On a
  *  phone its picture and number alone, its name in its label, so the capsule fits one row. bare:
@@ -314,11 +258,14 @@ function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; sma
   );
 }
 
+/** Whether it was once seen whole in this page. */
+let opened = false;
+
 /** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out,
  *  by a key at the foot's left and a swipe up on the foot. */
 export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?: DockExtras } = {}) {
   const portrait = !!onList;
-  useLang();
+  const lang = useLang();
   const phone = useMedia(PHONE);
   const { full, shut, shell, sums, up, version, newer } = useHomeDock();
   const list = useList();
@@ -351,13 +298,12 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     was.current = busyN;
   }, [busyN]);
   const today = days.at(-1)?.n ?? 0;
-  const [shownToday] = useTween([today]);
   const week = days.reduce((n, d) => n + d.n, 0);
   // Installed just now, no usage yet: the capsule alone (everyone's, whichever is shown).
   const first = list !== undefined && list.length === 0 && week === 0;
   const waveShown = !first && days.length > 1;
   // With 风味装饰 (kumo, 2026-12-08: off, none), the people online walk the line, then faces of
-  // agents and roles (climbers.tsx, walkersOf).
+  // agents and roles (balls.ts, walkersOf).
   const enabled = useFun();
   const fun = useChoices().walkers && enabled;
   const faces = useCarried<Record<string, string>>("faces");
@@ -367,7 +313,118 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const online = sums?.online;
   const walkers = useMemo(() => walkersOf(list ?? [], faces, roles, online ?? [], seed), [list, faces, roles, online, seed]);
   const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => waveTint(root.current), []);
+  // The planet rising from behind the line, the same as the login page's (planet.tsx).
+  const [curve, setCurve] = useState<Curve | null>(null);
+  const curveNow = useRef(curve);
+  curveNow.current = curve;
+  const stage = useRef<Stage | null>(null);
+  const [turning, setTurning] = useState(false), [near, setNear] = useState(false), [plain, setPlain] = useState(false);
+  const planet = usePlanet(root, waveShown && !!curve, () => ({
+    level: 0,
+    layout: () => aloft(root.current!, curveNow.current!),
+    busy: setTurning,
+    blocked: (e) => !!stage.current?.hit(e),
+    stuck: () => (fun ? [...worn.values()] : []),
+    onStuck: (s) => {
+      const of = worn.get(s.key);
+      if (of) worn.set(s.key, { ...of, ...s });
+    },
+    // Another put in its place: it falls from there.
+    onOff: (key) => {
+      const was = worn.get(key), p = over.current?.spot();
+      worn.delete(key);
+      if (was && p) stage.current?.tell({ unwear: { who: who(was.walker), x: p.x, y: p.y + p.r, held: false, touch: false } });
+    },
+    onLift: (key, x, y, id) => {
+      const was = worn.get(key);
+      if (!was || !stage.current) return false;
+      worn.delete(key);
+      stage.current.take(was.walker, x, y, id);
+      return true;
+    },
+  }));
+  const over = useRef(planet);
+  over.current = planet;
+  // The line and the faces on it, in a worker of their own (stage-engine.ts).
+  const [asked, setAsked] = useState<string[]>([]);
+  const all = useRef(walkers);
+  all.current = walkers;
+  useEffect(() => {
+    if (!waveShown || !root.current || typeof ResizeObserver === "undefined") return;
+    const s = mountStage(root.current, {
+      planet: () => over.current,
+      onNear: setNear,
+      onNone: () => setPlain(true),
+      onWant: (key) => (pics.has(key) ? show(key) : setAsked((l) => (l.includes(key) ? l : [...l, key]))),
+      onStick: (key, x, y) => {
+        const pl = over.current, pic = pics.get(key)?.pic, walker = all.current.find((w) => w.key === key);
+        if (!pl || !pic || !walker) return;
+        // Kept before the planet says where on it: said then (onStuck).
+        worn.set(key, { key, on: pl.name, dir: [0, 0, 1], up: [0, 1, 0], walker, pic });
+        s.tell({ wear: key });
+        pl.stick(key, pic, x, y, SIZE * 1.7);
+        navigator.vibrate?.(15);
+      },
+    });
+    s.tell({ away: [...worn.keys()] });
+    stage.current = s;
+    return () => {
+      s.close();
+      stage.current = null;
+      setAsked([]);
+    };
+  }, [waveShown]);
+  const show = useCallback((key: string) => {
+    const { pic, bare } = pics.get(key)!;
+    void createImageBitmap(pic, { resizeWidth: 96, resizeHeight: 96, resizeQuality: "high" }).then((small) => stage.current?.tell({ face: { key, pic: small, bare } }));
+  }, []);
+  const onPic = useCallback((w: Walker, pic: ImageBitmap, bare: boolean) => (pics.set(w.key, { pic, bare }), show(w.key)), [show]);
+  const drawn = days.map((d) => d.n).join(",");
+  useEffect(() => void (waveShown && stage.current?.tell({ days: days.map((d) => d.n) })), [drawn, waveShown]);
+  useEffect(() => void stage.current?.tell({ busy: busyN > 0 }), [busyN > 0, waveShown]);
+  useEffect(() => void stage.current?.tell({ pool: fun ? walkers.map(who) : [] }), [walkers, fun, waveShown]);
+  useLayoutEffect(() => {
+    // Where the line's box is in the page: it moves with what is round it.
+    const p = root.current;
+    if (!p || !curve || !waveShown) return;
+    let was = "";
+    const lay = () => {
+      const b = curve.el.getBoundingClientRect(), r = p.getBoundingClientRect(), box = { x: b.left - r.left, y: b.top - r.top, w: curve.w, h: curve.h, top: curve.top };
+      if (was === (was = JSON.stringify(box))) return;
+      stage.current?.tell({ box });
+      planet?.layout();
+      stage.current?.tell({ planet: planet?.spot() ?? null });
+    };
+    const ro = new ResizeObserver(lay);
+    ro.observe(p);
+    ro.observe(curve.el);
+    lay();
+    const off = planet?.onName(() => stage.current?.tell({ planet: planet.spot() }));
+    return () => {
+      ro.disconnect();
+      off?.();
+    };
+  }, [planet, curve, waveShown]);
+  // The number, the line and the planet are seen together, the first time (kumo, 2026-12-23: they came one after
+  // another); from then on all of it is kept, and there as the page is.
+  const [open, setOpen] = useState(opened);
+  useEffect(() => {
+    if (open || !waveShown) return;
+    let on = true;
+    const show = () => on && ((opened = true), setOpen(true));
+    const late = setTimeout(show, 1000);
+    if (planet) void Promise.all([planet.ready, stage.current?.ready]).then(show);
+    return () => ((on = false), clearTimeout(late));
+  }, [planet, waveShown, open]);
+  useEffect(() => {
+    if (open || (sums && !waveShown)) arrived();
+  }, [open, waveShown, !!sums]);
+  const upgrading = useUpgrading();
+  const still = useInHand() || upgrading;
+  useEffect(() => {
+    planet?.pause(still);
+    stage.current?.tell({ on: !still });
+  }, [planet, still]);
 
   // The bar's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut it
   // at both ends): the full one when its keys fit the bar, else pictures and numbers alone, as on
@@ -392,6 +449,11 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     check();
     return () => ro.disconnect();
   }, []);
+  // Its colours turn with the line's (its keys pointed at).
+  const bars = useCallback((el: HTMLDivElement | null) => {
+    cap.current = el;
+    return waveTint(el);
+  }, []);
   const tight = phone || narrow;
   // A computer's capsule full, a size up.
   const big = !portrait && !tight;
@@ -401,10 +463,9 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const bar = portrait ? (
     // Portrait: permanent bottom dock sharing exact geometry, opaque bg-paper, and float shadow
     // with overlay MobileCapsule so swiping up to open Sheet never bleeds through or blinks.
-    <div ref={cap} className="float relative flex min-h-(--phone-dock-h) w-full max-w-full items-stretch overflow-hidden rounded-(--phone-dock-radius) bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]">
+    <div ref={cap} data-home-bar className="float relative flex min-h-(--phone-dock-h) w-full max-w-full items-stretch overflow-hidden rounded-(--phone-dock-radius) bg-paper text-sm text-ink select-none touch-pan-x [-webkit-touch-callout:none]">
       <MobileDockBar
         {...dockExtras}
-        homeTint
         quota={sums?.quota}
         onList={onList}
         onQuota={toUsage}
@@ -418,7 +479,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   ) : (
     // A computer: a capsule floating under the line (kumo, 2026-12-08: the composer's place there
     // 完全不行).
-    <div ref={cap} className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
+    <div ref={bars} data-tint-surface="" data-home-bar className={cn("no-bar flex max-w-full items-center overflow-x-auto rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,0.04),0_12px_36px_rgba(0,0,0,0.09),0_0_0_0.5px_var(--edge)]", tight ? "p-1" : "p-2")}>
       <Seg phone={tight} big={big} open={toUsage} ahead={() => usageAhead()} name={t("home.quota")} pic={tight ? <CompactQuota wins={sums?.quota} small /> : <QuotaGroups wins={sums?.quota} small={tight} big={big} />} />
       {shell && <Seg phone={tight} big={big} bare open={() => void openTermAt("")} ahead={termAhead} name={t("tty.title")} pic={<TerminalIcon size={big ? 21 : 18} strokeWidth={1.6} className="text-ink-2 transition-colors duration-(--dur-1) group-hover:text-ink" />} />}
       {!shut && <Seg phone={tight} big={big} open={() => createAt({ path: "" })} name={t("home.files")} pic={<DockFolderIcon big={big} />} />}
@@ -431,45 +492,66 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
 
   // Never selected (kumo, 2026-12-08: a face dragged lit the number and the line grey).
   const top = waveShown && (
-    <div className="w-full select-none [-webkit-touch-callout:none]">
+    <div data-whole="" className="w-full select-none [-webkit-touch-callout:none]">
       {/* The number, larger than the two small lines at its right (今日 tokens over 近 7 天 …,
           left-aligned to each other, the lower on the number's baseline: an inline-block's
-          baseline is its last line's; kumo, 2026-12-08). */}
-      <div className={cn("mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
-        <button type="button" onClick={() => openUsage()} className="g-press text-left outline-none">
-          <b className={cn("font-light tracking-[-0.04em] tabular-nums", phone ? "text-5xl" : "text-6xl")}>{tokens(Math.round(shownToday ?? 0))}</b>
-          <span className="ml-3 inline-block align-baseline text-ink-4">
+          baseline is its last line's; kumo, 2026-12-08). Upright, all at the top left, the two
+          under the number: the planet has the right. */}
+      <div className={cn("z-2", portrait ? "absolute top-[clamp(38px,6dvh,64px)] left-3.5" : cn("relative mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]"))}>
+        <button type="button" data-today="" onClick={() => openUsage()} className="g-press text-left outline-none">
+          <TodayNumber today={today} phone={phone} />
+          <span className={cn("text-ink-4", portrait ? "mt-1 block" : "ml-3 inline-block align-baseline")}>
             <span className="block text-[13px] leading-[1.25]">{t("home.tokensToday")}</span>
             <span className="block text-xs leading-[1.25] tabular-nums">{t("home.week", { n: tokens(week) })}</span>
           </span>
         </button>
       </div>
-      <Wave days={days} busy={busyN > 0} walkers={walkers} faces={fun} tall={portrait} />
+      <Wave days={days} tall={portrait} near={near || turning} plain={plain} onCurve={setCurve} />
     </div>
   );
 
-  return (
-    // data-sky: the top of the room a face thrown may fly in (climbers.tsx).
-    <div ref={root} data-sky className={cn("relative flex h-full min-h-0 w-full flex-col items-center overflow-hidden", !portrait && "justify-center gap-10")}>
+  // All of it is the stage: a face taken in hand, a wave gathered anywhere on it (stage.tsx).
+  const stagePane = (
+    <div
+      ref={root}
+      data-upright={portrait || undefined}
+      data-opening={waveShown && !open ? "" : undefined}
+      className={cn("[&_[data-whole]]:transition-opacity [&_[data-whole]]:duration-280 [&>canvas]:transition-opacity [&>canvas]:duration-280 [&[data-opening]_[data-whole]]:opacity-0 [&[data-opening]>canvas]:opacity-0! relative isolate flex h-full min-h-0 w-full flex-col items-center touch-none overflow-hidden [-webkit-touch-callout:none] [&>.home-stage]:pointer-events-none [&>.home-stage]:absolute [&>.home-stage]:inset-0 [&>.home-stage]:size-full [&>.ir-planet]:-z-1", !portrait && "justify-center gap-10 pt-[7dvh]")}
+    >
+      <Wardrobe walkers={walkers.filter((w) => asked.includes(w.key))} onPic={onPic} />
+      {waveShown && <div data-whole="" className="absolute top-1 right-3 z-2"><PlanetDots planet={planet} zh={lang === "zh"} /></div>}
       {portrait ? (
         <>
-          {/* The line and the number in the room above the foot, a little below its middle, nearer
-              the bar (kumo, 2026-12-08). */}
-          <div className="flex min-h-0 w-full flex-1 flex-col justify-center pt-[12dvh]">{top}</div>
-          {/* The foot as a chat's composer stands (z-41 above Sheet z-40, below MobileCapsule z-45):
-              a swipe up on it pulls Sheet up cleanly behind this dock without ever covering it. */}
-          <div {...{ [PULL]: "" }} className="phone-dock-inset relative z-41 w-full shrink-0 px-2.5 sm:px-5">
-            <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
+          {/* The line and the number low in the room above the foot (kumo, 2026-12-08), the planet's
+              over them. */}
+          <div className="flex min-h-0 w-full flex-1 flex-col justify-end pb-[clamp(12px,7dvh,72px)]">{top}</div>
+          {/* The foot's room, as tall as it is. */}
+          <div aria-hidden className="phone-dock-inset w-full shrink-0">
+            <div className="h-(--phone-dock-h)" />
           </div>
         </>
       ) : (
         <>
           {top}
           {/* Room round it for its shadow. */}
-          <div className="-my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
+          <div className="relative z-2 -my-4 flex w-full min-w-0 justify-center px-4 py-4">{bar}</div>
         </>
       )}
     </div>
+  );
+  return (
+    <>
+      {stagePane}
+      {/* The foot as a chat's composer stands (z-41 above Sheet z-40, below MobileCapsule z-45):
+          a swipe up on it pulls Sheet up behind this dock, never over it. Beside the stage, not in
+          it: the stage is a layer by itself (isolate), and in there it was under the sheet whatever
+          its z (kumo, 2026-12-23). */}
+      {portrait && (
+        <div {...{ [PULL]: "" }} className="phone-dock-inset absolute inset-x-0 bottom-0 z-41 px-2.5 sm:px-5">
+          <div className="chat-scope mx-auto max-w-(--chat-w)">{bar}</div>
+        </div>
+      )}
+    </>
   );
 }
 

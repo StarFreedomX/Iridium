@@ -22,6 +22,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -81,6 +82,19 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/agents/{agent}/avatar", s.nonGuestOr(s.readsChoices, s.agentModelFace))
 	mux.HandleFunc("GET /v1/internal/sessions/{id}/injections", s.steers(s.injections))
 	s.profileRoutes(mux)
+	s.packRoutes(mux)
+}
+
+// plainWakeFrom are the senders whose every message wakes an agent (on: its wake-ups), as its
+// plain message one names them: of no words in particular, with no text of its own (the page's
+// scripts.ts fromOf).
+func plainWakeFrom(on []api.Trigger) []string {
+	for _, tr := range on {
+		if tr.Message != nil && len(tr.Message.Words) == 0 && tr.Text == "" && len(tr.Message.From) > 0 {
+			return slices.Clone(tr.Message.From)
+		}
+	}
+	return nil
 }
 
 // channelOf is what the list of sessions marks id with: a channel's agents, and the channels a
@@ -91,7 +105,7 @@ func (s *Server) channelOf(id string) (agents []api.ChannelAgent, in []string) {
 		ms, _ := s.ch.Named(id)
 		for _, m := range ms {
 			if m.Agent() {
-				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown()}
+				a := api.ChannelAgent{Session: m.Session, Nick: m.Shown(), WakeFrom: plainWakeFrom(m.On())}
 				// One another Iridium runs (no row in the list): its lamp and face as it last said.
 				if st, _ := s.far.FarLast(m.Session); st != nil {
 					a.ShowSession(st.Session, id)
@@ -354,7 +368,7 @@ func (s *Server) botJoinedChannels(c caller, appID string) []api.BotChannel {
 // shared-group wildcards; cross-Link Bots ("bot:") appear in Bots, not Logins.
 func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []api.ChannelBot, error) {
 	apps, logins, bots := []api.ChannelApp{}, []api.ChannelLogin{}, []api.ChannelBot{}
-	all, err := s.allApps()
+	all, err := s.appList(false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -370,7 +384,7 @@ func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []ap
 		// listed explicitly in the channel's people table.
 		shared := false
 		if a.Type == linkAppType && hasGuild {
-			if lk, ok := s.linkOfWhose(a.ID); ok && lk.Shares(g) {
+			if lk, ok := s.linkOfWhose(a.ID); ok && s.linkHasGroup(lk, g) {
 				shared = true
 			}
 		}
@@ -452,33 +466,13 @@ func (s *Server) membersGet(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
 }
 
 // memberFault answers with a membership's error.
-func (s *Server) memberFault(w http.ResponseWriter, r *http.Request, err error) {
-	switch {
-	case errors.Is(err, ident.ErrShort):
-		refuse(w, http.StatusUnprocessableEntity, "bad_id", err.Error())
-	case errors.Is(err, channel.ErrOn):
-		refuse(w, http.StatusUnprocessableEntity, "bad_on", err.Error())
-	case errors.Is(err, channel.ErrApprovers):
-		refuse(w, http.StatusUnprocessableEntity, "bad_approvers", err.Error())
-	case errors.Is(err, channel.ErrNick), errors.Is(err, channel.ErrPeople):
-		refuse(w, http.StatusBadRequest, "bad_request", err.Error())
-	case errors.Is(err, channel.ErrFarNick):
-		refuse(w, http.StatusUnprocessableEntity, "far_nick", err.Error())
-	case errors.Is(err, channel.ErrNoMember):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_member", err.Error())
-	case errors.Is(err, channel.ErrMember):
-		refuse(w, http.StatusConflict, "member", err.Error())
-	default:
-		s.error(w, r, err)
-	}
-}
 
 // memberAdd puts an agent in the channel: a session there is (Session), or a new one started
 // for it. Whoever may use that session, or start that agent there, may add it: a person of the
@@ -503,7 +497,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.memberNode(&req); err != nil {
-		s.memberFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	// A guest acting in the channel (guestcan.go), or an app's agent into the channel it works
@@ -531,7 +525,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		if itself {
 			s.farLeft(ctx, req.Session) // in no channel here: that Iridium's own again
 		}
-		s.memberFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	if seq >= 0 {
@@ -549,7 +543,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 				// It is in all the same; the words were not said (409 behind: read, then say them).
 				s.logf("server: channel %s: the words for @%s: %v", ch, shown, err)
 				s.membersChanged()
-				s.memberFault(w, r, err)
+				s.error(w, r, err)
 				return
 			}
 		case seq > 0 && req.Greet:
@@ -558,7 +552,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	s.membersChanged()
@@ -775,6 +769,7 @@ func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Sessi
 		}
 	}
 	row.Grantable = s.grantable(c.ID) // the guest route's own test (guest.go)
+	row.Voices = s.voicesOf(c)
 	// Its last words under its name in the list, as a session's are (kumo, 2026-11-16: an
 	// agent's reply there was not shown): who said them, what.
 	if m, ok := s.ch.Latest(c.ID); ok {
@@ -783,11 +778,26 @@ func (s *Server) rowOf(c store.Channel, over map[string]store.Overlay) api.Sessi
 	return row
 }
 
+// voicesOf are the people who made channel c or have spoken in it (api.Session.Voices).
+func (s *Server) voicesOf(c store.Channel) []string {
+	said, err := s.st.Voices(c.ID)
+	if err != nil {
+		s.logf("server: voices of %s: %v", c.ID, err)
+	}
+	var out []string
+	for _, who := range append([]string{c.Creator}, said...) {
+		if ident.IsPerson(who) && !slices.Contains(out, who) {
+			out = append(out, who)
+		}
+	}
+	return out
+}
+
 // lastSaid is message m as a row of the list shows it under its name: who said it, what.
 func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api.LastSaid {
 	// Render forwards before clipping the preview, while their closing tags are still present.
-	// Files are shown by kind ([图片], [文件]), never by path.
-	text := transcript.FilesAsWords(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
+	// Files are shown by kind ([图片], [文件]), never by path; links by their words.
+	text := transcript.Line(satori.AtWords(satori.ForwardWords(m.Text), s.nameOfID))
 	for _, f := range m.D.Files {
 		word := "[文件]"
 		if f.Kind == api.FileKindImage {
@@ -797,7 +807,14 @@ func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api
 			text = strings.TrimSpace(text + " " + word)
 		}
 	}
-	last := &api.LastSaid{Role: "user", Text: head(text, 200), From: m.Name, At: m.At, Writing: m.D.Writing}
+	if strings.TrimSpace(text) == "" && m.D.Wait != nil {
+		text = m.D.Wait.Text
+	}
+	text = head(text, 200)
+	if text == "" {
+		return nil
+	}
+	last := &api.LastSaid{Role: "user", Text: text, From: m.Name, At: m.At, Writing: m.D.Writing}
 	if id, agent := s.sessionOf(m.Author); agent {
 		last.Role, last.From, last.Nick, last.Session, last.Color = "assistant", "", s.ch.Shown(id), id, s.agentColor(id, over)
 	} else if app, login, ok := strings.Cut(m.Author, "/"); ok {
@@ -1204,7 +1221,7 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 	}
 	before := s.ch.People(ch)
 	if err := s.setPeople(c, ch, req.People); err != nil {
-		s.memberFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	after := s.ch.People(ch)
@@ -1233,7 +1250,7 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 	s.membersChanged()
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -1338,7 +1355,7 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 		out, err = s.choicesOf(r.Context(), c, kind, r.URL.Query().Get("probe") == "1")
 	}
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -1372,12 +1389,16 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 		if out.Stale && probe {
 			if _, running := s.choosing.LoadOrStore(refresh, true); !running {
 				started = true
+				parent := s.lctx
+				if parent == nil {
+					parent = context.Background()
+				}
 				go func() {
 					defer s.choosing.Delete(refresh)
-					ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(s.probeWait, probeWait)+10*time.Second)
+					ctx, cancel := context.WithTimeout(parent, 45*time.Second)
 					defer cancel()
 					if got, _ := s.askChoices(ctx, c, kind, machine); got == nil {
-						s.probeChoices(ctx, kind, true)
+						s.probeChoicesWithin(ctx, kind, true, 45*time.Second)
 					}
 				}()
 			}
@@ -1385,8 +1406,9 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 		// Started here: refreshing, though it may be done already (the page asks once more and
 		// has what it kept).
 		_, running := s.choosing.Load(refresh)
-		out.Refreshing = out.Stale && (started || running)
+		out.Refreshing = out.Stale && (started || running || s.m.ProbingModels(kind))
 	} else {
+		refresh := "refresh:" + choicesKey(kind, machine)
 		got, err := s.askChoices(ctx, c, kind, machine)
 		if err != nil {
 			return out, err
@@ -1396,6 +1418,13 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 		}
 		if got != nil {
 			out = *got
+		} else {
+			started := false
+			if s.m.ProbingModels(kind) {
+				started = s.warmChoices(kind)
+			}
+			_, running := s.choosing.Load(refresh)
+			out.Refreshing = started || running || s.m.ProbingModels(kind)
 		}
 	}
 	out.Presets = s.presetsAt(ctx, kind, machine)
@@ -1407,11 +1436,15 @@ func (s *Server) choicesOf(ctx context.Context, c caller, kind api.Agent, probe 
 // modelFaceURL returns the URL for the saved model-level face (m:<agent>:<model>) of kind + model
 // when one exists on this node.
 func (s *Server) modelFaceURL(kind api.Agent, candidates ...string) string {
+	return modelFaceURLIn(s.knownFaces(), kind, candidates...)
+}
+
+func modelFaceURLIn(faces knownFaces, kind api.Agent, candidates ...string) string {
 	for _, cand := range candidates {
 		if cand == "" || cand == "default" {
 			continue
 		}
-		if _, v, ok := s.face("", "m:"+string(kind)+":"+cand); ok {
+		if _, v, ok := faceIn(faces, "", "m:"+string(kind)+":"+cand); ok {
 			return "/v1/internal/agents/" + url.PathEscape(string(kind)) + "/avatar?model=" + url.QueryEscape(cand) + "&v=" + v
 		}
 	}
@@ -1427,12 +1460,12 @@ func (s *Server) agentModelFace(w http.ResponseWriter, r *http.Request) {
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))
 	if kind == "" || model == "" || model == "default" {
-		refuse(w, http.StatusNotFound, "not_found", "no avatar")
+		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
 	img, v, ok := s.face("", "m:"+string(kind)+":"+model)
 	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "no avatar")
+		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
 	serveFace(w, r, img, v)
@@ -1447,9 +1480,10 @@ func (s *Server) nameChoices(out *api.AgentChoices, kind api.Agent, machine stri
 	out.Models = api.NamedModels(out.Models)
 	defer func() {
 		s.pickedEfforts(out, kind, machine)
+		faces := s.knownFaces()
 		for i := range out.Models {
 			if out.Models[i].Avatar == "" {
-				out.Models[i].Avatar = s.modelFaceURL(kind, out.Models[i].Value, out.Models[i].Resolved)
+				out.Models[i].Avatar = modelFaceURLIn(faces, kind, out.Models[i].Value, out.Models[i].Resolved)
 			}
 		}
 	}()
@@ -1601,21 +1635,45 @@ func (s *Server) saidNow(st *api.SessionState) bool {
 
 // probeChoices are the models and efforts of kind as the agent says them (session.ProbeModels),
 // kept (choicesKey). OpenCode deletes its temporary ACP session. No choices on timeout,
-// unsupported probes (agy) or during backoff. start: asked for on intent (?probe=1: the page's + pointed at or
+// unsupported probes or during backoff. start: asked for on intent (?probe=1: the page's + pointed at or
 // pressed), its process started if need be; else only what a probe said lately, nothing started
 // (a page's reading ahead as it idles).
 func (s *Server) probeChoices(ctx context.Context, kind api.Agent, start bool) *api.AgentChoices {
+	return s.probeChoicesWithin(ctx, kind, start, cmp.Or(s.probeWait, probeWait))
+}
+
+func (s *Server) probeChoicesWithin(ctx context.Context, kind api.Agent, start bool, wait time.Duration) *api.AgentChoices {
 	const machine = ""
-	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.probeWait, probeWait))
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	// Kept under the mark it was asked under, which may be one from before a login changed.
 	models, efforts, mark, err := s.m.ProbeModels(ctx, kind, start)
-	if err != nil || len(models) == 0 {
+	if err != nil || len(models) == 0 || ctx.Err() != nil {
 		return nil
 	}
 	out := api.AgentChoices{Models: models, Efforts: append([]string{}, efforts...)}
 	s.keepChoicesOf(kind, machine, mark, out)
 	return &out
+}
+
+// warmChoices pre-warms or finishes persisting kind's probed model catalog in the background
+// (singleflight per kind on s.choosing).
+func (s *Server) warmChoices(kind api.Agent) bool {
+	refresh := "refresh:" + choicesKey(kind, "")
+	if _, running := s.choosing.LoadOrStore(refresh, true); running {
+		return false
+	}
+	parent := s.lctx
+	if parent == nil {
+		parent = context.Background()
+	}
+	go func() {
+		defer s.choosing.Delete(refresh)
+		ctx, cancel := context.WithTimeout(parent, 45*time.Second)
+		defer cancel()
+		s.probeChoicesWithin(ctx, kind, true, 45*time.Second)
+	}()
+	return true
 }
 
 // knownModels are the models kept for agent a at machine (keepChoices); nil if none.
@@ -1855,21 +1913,21 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		}
 		if was.Agent() {
 			if err := s.validateApprovers(ch, was.Member, *p.Approvers); err != nil {
-				s.memberFault(w, r, err)
+				s.error(w, r, err)
 				return
 			}
 		}
 	}
 	if p.On != nil && was.Agent() {
 		if err := s.validateWake(ch, *p.On); err != nil {
-			s.memberFault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		s.ownCron(c, *p.On, was.On())
 	}
 	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
 	if err != nil {
-		s.memberFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	if now.Agent() {
@@ -1893,7 +1951,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 	s.membersChanged()
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	out.Warn = warn
@@ -2013,7 +2071,7 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 		ok = err == nil
 	}
 	if !ok {
-		refuse(w, http.StatusNotFound, "not_found", "no avatar")
+		refuse(w, fault.NotFound, "no avatar")
 		return
 	}
 	serveFace(w, r, img, v)
@@ -2059,12 +2117,12 @@ func (s *Server) avatarPut(w http.ResponseWriter, r *http.Request) {
 		p := s.st.Profile(key)
 		had := p.Avatar != ""
 		if err := s.putFace(key, &p, a, modelAvatarKey(st)); err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		if had {
 			if err := s.st.SetProfile(key, p); err != nil {
-				s.fault(w, r, err)
+				s.error(w, r, err)
 				return
 			}
 		}
@@ -2219,12 +2277,12 @@ func (s *Server) readPost(w http.ResponseWriter, r *http.Request) {
 	}
 	seq := min(req.Seq, s.ch.End(ch))
 	if seq < 1 {
-		refuse(w, http.StatusBadRequest, "bad_request", "seq: the number of a message of the channel")
+		refuse(w, fault.BadRequest, "seq: the number of a message of the channel")
 		return
 	}
 	moved, err := s.st.SetChannelRead(ch, s.memberOf(c), s.satoriUser(c).Name, seq)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	if moved {
@@ -2265,7 +2323,7 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	// Agents alone: the people are set whole (PUT …/people), which keeps whoever sets them in.
 	id, ok := s.sessionOf(member)
 	if !ok {
-		refuse(w, http.StatusBadRequest, "bad_request", "member: an agent (agent:<session>); the people are set with PUT …/people")
+		refuse(w, fault.BadRequest, "member: an agent (agent:<session>); the people are set with PUT …/people")
 		return
 	}
 	archive := r.URL.Query().Get("archive") == "1"
@@ -2274,12 +2332,12 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 	if sp != nil {
 		vis, err := s.st.Visibility()
 		if err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		shared, err := s.sharedAgents()
 		if err != nil {
-			s.fault(w, r, err)
+			s.error(w, r, err)
 			return
 		}
 		sole = followsArchive(sp, ch, shared[id], s.ch.Of(id), nil, func(other string) bool {
@@ -2315,12 +2373,12 @@ func (s *Server) memberRemove(w http.ResponseWriter, r *http.Request) {
 		archive = true
 	}
 	if _, err := s.removeAgents(r.Context(), c, []string{id}, ch, archive); err != nil {
-		s.memberFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, out)
@@ -2334,7 +2392,7 @@ func (s *Server) injections(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	rows, err := s.st.Injections(id, 0)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	local := make([]api.Injection, 0, len(rows))
@@ -2490,14 +2548,14 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 	}
 	origin := s.originFor(c, c.session)
 	var endBotCall func()
-	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, req.Quote); hasBotHolder {
+	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, cmp.Or(req.Quote, req.Choice)); hasBotHolder {
 		// Track the triggering holder for Settings › Bot's RunPill while keeping the turn's
 		// origin as the Bot itself so a Bot never escalates into its creator's admin/bash rights.
 		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
 		defer endBotCall()
 	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
-		ID: req.ID, Quote: req.Quote, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
+		ID: req.ID, Quote: req.Quote, Choice: req.Choice, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
 		Origin: origin, Device: s.deviceOfCaller(c), May: func(t string) error {
 			err := s.wakeCheck(c, ch, t)
 			if err == nil && endBotCall != nil {
@@ -2545,12 +2603,24 @@ func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.actorOf(c)); {
-	case errors.Is(err, relay.ErrNotAgents):
-		refuse(w, http.StatusUnprocessableEntity, "no_such_message", err.Error())
+	origin := s.originFor(c, "")
+	var endBotCall func()
+	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, req.Seq); hasBotHolder {
+		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
+		defer endBotCall()
+	}
+	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.actorOf(c), origin, func(t string) error {
+		err := s.wakeCheck(c, ch, t)
+		if err == nil && endBotCall != nil {
+			s.noteBotWokenSession(c.App, ch, t)
+		}
+		return err
+	}); {
+	case errors.Is(err, relay.ErrNotAgents), errors.Is(err, relay.ErrGoneOn):
+		s.error(w, r, err)
 		return
-	case errors.Is(err, relay.ErrGoneOn):
-		refuse(w, http.StatusConflict, "conflict", err.Error())
+	case err != nil:
+		s.error(w, r, err)
 		return
 	}
 	reply(w, http.StatusOK, map[string]any{"ok": true})
@@ -2574,7 +2644,7 @@ func (b satoriBackend) Unqueue(c satori.Caller, ch, input string) (bool, error) 
 func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2*gate.MaxAvatarBytes))
 	if err != nil {
-		refuse(w, http.StatusRequestEntityTooLarge, "avatar_too_large", "at most 2 MB")
+		refuse(w, fault.AvatarTooLarge, "at most 2 MB")
 		return nil, "", false
 	}
 	// As JSON: {"avatar": the image in base64, or a data: URL}.
@@ -2583,7 +2653,7 @@ func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 			Avatar string `json:"avatar"`
 		}
 		if json.Unmarshal(data, &body) != nil {
-			refuse(w, http.StatusBadRequest, "bad_request", "avatar: the image in base64")
+			refuse(w, fault.BadRequest, "avatar: the image in base64")
 			return nil, "", false
 		}
 		b64 := body.Avatar
@@ -2591,17 +2661,17 @@ func avatarBody(w http.ResponseWriter, r *http.Request) ([]byte, string, bool) {
 			_, b64, _ = strings.Cut(b64, ",")
 		}
 		if data, err = base64.StdEncoding.DecodeString(b64); err != nil {
-			refuse(w, http.StatusBadRequest, "bad_request", "avatar: the image in base64")
+			refuse(w, fault.BadRequest, "avatar: the image in base64")
 			return nil, "", false
 		}
 	}
 	img, v, err := gate.MakeAvatar(data)
 	switch {
 	case errors.Is(err, gate.ErrAvatarTooLarge):
-		refuse(w, http.StatusRequestEntityTooLarge, "avatar_too_large", "at most 2 MB")
+		refuse(w, fault.AvatarTooLarge, "at most 2 MB")
 		return nil, "", false
 	case err != nil:
-		refuse(w, http.StatusUnprocessableEntity, "avatar_format", "a PNG, JPEG or WebP image")
+		refuse(w, fault.AvatarFormat, "a PNG, JPEG or WebP image")
 		return nil, "", false
 	}
 	return img, v, true
@@ -2694,13 +2764,13 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 	var a archivedMember
 	id, ok := s.sessionOf(member)
 	if v := s.st.Kept(archivedKey(ch, member)); !ok || v == "" || json.Unmarshal([]byte(v), &a) != nil {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_member", "not an agent this channel archived")
+		refuse(w, fault.NoSuchMember, "not an agent this channel archived")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	if _, err := s.addAgent(ctx, c, ch, st, api.NewMember{Session: id, On: a.On, Nick: a.Own, FromArchive: true}); err != nil {
-		s.memberFault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	if err := s.st.Keep(archivedKey(ch, member), ""); err != nil {
@@ -2711,7 +2781,7 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.membersOf(c, ch)
 	if err != nil {
-		s.fault(w, r, err)
+		s.error(w, r, err)
 		return
 	}
 	s.membersChanged()

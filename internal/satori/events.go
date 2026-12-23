@@ -233,10 +233,11 @@ func (s *Service) AskEscalated(session, request, agentSession, reason string) {
 	}
 }
 
-// AskOver closes ask request of session's agent in channels chs, where it was told.
-func (s *Service) AskOver(session, request string, chs []string) {
+// AskOver closes ask request of session's agent where it was told.
+func (s *Service) AskOver(session, request string) {
 	card := cardID(session, request)
 	s.forget(card)
+	chs := s.askedIn(session, card)
 	for _, ch := range chs {
 		ss := s.channelSession(ch)
 		e, ok := s.out.message(ss.ID, card)
@@ -288,6 +289,18 @@ func (s *Service) askChannels(session string) []string {
 		out = slices.DeleteFunc(out, func(ch string) bool { return !r.TellIn(session, ch) })
 	}
 	return out
+}
+
+// askedIn are the channels session's ask card was told in, by their logs: the turn it was asked in
+// may be over as it is answered, and askChannels says where one would be told now.
+func (s *Service) askedIn(session, card string) []string {
+	if s.log == nil {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(s.log.Of(session)), func(ch string) bool {
+		_, ok := s.log.ByRef(ch, card)
+		return !ok
+	})
 }
 
 // channelSession is channel ch as a session's state has it, for its events.
@@ -509,6 +522,7 @@ func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
 	// One watch per connection. A replacement does not cancel a frame in flight.
 	var changes chan Watch
 	watch := func(w Watch) {
+		w.Rows = id.Rows
 		if !c.Only {
 			return
 		}

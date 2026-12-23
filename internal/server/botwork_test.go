@@ -170,15 +170,24 @@ func TestBotWork(t *testing.T) {
 	l.want(200, "web", "DELETE", workRoute+path, nil, nil)
 }
 
+// waitMember waits till l has heard from the linked node that its web login is a Member there:
+// the snapshots sent before that one are then all in.
+func waitMember(t *testing.T, l *live, node string) {
+	t.Helper()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if g, ok := l.s.receivedGrant(caller{Identity: l.s.webWho(l.s.meID(), "")}, node); ok && g.Admin && g.Bash {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatal("the Link's grant never came")
+		}
+	}
+}
+
 func TestBotWorkLink(t *testing.T) {
 	a, b := start(t), start(t)
 	_, node := pairBoth(t, a, b)
-	link, _ := a.s.links.ByApp(b.s.self)
-	snapshot, err := a.s.linkAccess(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.s.receivedAccess.Store(node, snapshot)
+	waitMember(t, b, node)
 	token, bot := workBot(t, b)
 	spec := botWorkSpec{Access: "shell", Bot: bot, Target: "host@" + b.s.nodeName(node), Permanent: true}
 	var g botGrant
@@ -190,7 +199,7 @@ func TestBotWorkLink(t *testing.T) {
 		t.Fatalf("remote: %d %+v", got, sc)
 	}
 	lid, _ := a.s.links.Of(b.s.self)
-	if err := a.s.st.ChangeAccess("link:"+lid, g.By, "", &store.Access{All: true}); err != nil {
+	if err := a.s.st.ChangeAccess("link:"+lid, g.By, "", &store.Access{All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := b.asLogin(token, "main", "POST", path, op, nil); got != 403 {
@@ -327,12 +336,7 @@ func TestBotWorkLevels(t *testing.T) {
 func TestBotWorkLinkRevokedDuringRun(t *testing.T) {
 	a, b := start(t), start(t)
 	_, node := pairBoth(t, a, b)
-	link, _ := a.s.links.ByApp(b.s.self)
-	snapshot, err := a.s.linkAccess(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.s.receivedAccess.Store(node, snapshot)
+	waitMember(t, b, node)
 	token, bot := workBot(t, b)
 	spec := botWorkSpec{Bot: bot, Target: "host@" + b.s.nodeName(node), Permanent: true, Access: "shell"}
 	var g botGrant
@@ -349,7 +353,7 @@ func TestBotWorkLinkRevokedDuringRun(t *testing.T) {
 		}
 	}
 	lid, _ := a.s.links.Of(b.s.self)
-	a.want(200, "socket", "PUT", grantPath("link:"+lid, g.By), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+lid, g.By), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	select {
 	case code := <-done:
 		if code != 409 {

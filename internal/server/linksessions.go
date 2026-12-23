@@ -14,7 +14,9 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/revive"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -53,6 +55,7 @@ func (s *Server) wireSessions() {
 		rm.UsageHere = func(u *api.Usage) { s.farUsage(rm.App, u) }
 		rm.Login = func(id string) string { r, _ := s.farOf(id); return r.Login }
 		rm.SetArchived = s.farArchived
+		rm.Linked = func() bool { return s.nodeOnline(rm.App) }
 		rm.Takes = []string{sessions.TakesIr, sessions.TakesLinks} // withAgent, linkAgent; linkThere
 		rm.Name = s.ownName
 		// Its hello says its node ID, and this one's this one's: its app here renamed to it
@@ -75,13 +78,16 @@ func (s *Server) wireSessions() {
 			if (kind == "session" || kind == "context") && s.far.Far(id) != rm.App {
 				return
 			}
-			s.hub.Set(key, v)
 			var st api.SessionState
 			if kind == "session" && json.Unmarshal(v, &st) == nil && st.ID == id && id != "" {
+				s.sayFar(&st)
 				s.farState(st)
+				return
 			}
+			s.hub.Set(key, v)
 		}
 		rm.OnDraft = s.hub.PushDraft
+		rm.OnGoesOn = s.farGoesOn
 	}
 	s.ss = s.far
 	s.feed = sessions.NewFeed(local)
@@ -99,6 +105,48 @@ func (s *Server) wireSessions() {
 	}
 }
 
+// goesOn notes whether session id's agent's work goes on past its turn, as said in channel ch
+// (session.Manager.GoesOn), wherever it runs.
+func (s *Server) goesOn(id, ch string) {
+	if app := s.far.Far(id); app != "" {
+		s.far.Remote(app).GoesOn(id, ch)
+		return
+	}
+	s.m.GoesOn(id, ch)
+}
+
+// farGoesOn tells the pages session id's state and its channel's row, its work going on past its
+// turn or no more (sessions.Remote.GoesOn): the Iridium that runs it says nothing of it.
+func (s *Server) farGoesOn(id string) {
+	s.farPage.Lock()
+	st, _ := s.far.FarLast(id)
+	if st != nil {
+		s.farHere(st) // what is kept here may have changed since it was said
+		s.hub.Set("session:"+id, *st)
+		s.farListed.Delete(id) // what the list shows of it changed not by a state it said (farState)
+	}
+	s.farPage.Unlock()
+	if st != nil {
+		s.m.PublishList()
+	}
+}
+
+// sayFar tells the pages st, a far session's state. Whether its work goes on changes beside its
+// states (farGoesOn), since st was made too: st says it as it is now.
+func (s *Server) sayFar(st *api.SessionState) {
+	s.farPage.Lock()
+	defer s.farPage.Unlock()
+	s.goesOnNow(st)
+	s.hub.Set("session:"+st.ID, *st)
+}
+
+// goesOnNow has st say whether its work goes on as is kept now; farPage held.
+func (s *Server) goesOnNow(st *api.SessionState) {
+	if last, _ := s.far.FarLast(st.ID); last != nil {
+		st.Background, st.WorkChannel = last.Background, last.WorkChannel
+	}
+}
+
 // farState takes st, the state of a session another Iridium runs as that one said it: kept; the
 // list built again as what it shows of it changes; its name, changed there, the members
 // read again; its face, changed there, drawn again.
@@ -112,12 +160,20 @@ func (s *Server) farState(st api.SessionState) {
 	s.keepFarState(st)
 	// What the list shows of it (channelOf): built again as that changes, not at each state it
 	// says in a turn.
+	var ca api.ChannelAgent
+	s.farPage.Lock()
+	s.goesOnNow(&st)
+	ca.ShowSession(st.Session, st.WorkChannel)
 	shown := struct {
-		api.ChannelAgent
+		Agent         api.Agent
+		Node          string
+		Status        api.Status
+		Color         api.Color
 		Channel, Face string
-	}{Channel: st.WorkChannel, Face: st.Face}
-	shown.ShowSession(st.Session, st.WorkChannel)
-	if was, ok := s.farListed.Swap(st.ID, shown); !ok || was != shown {
+	}{Agent: ca.Agent, Node: ca.Node, Status: ca.Status, Color: ca.Color, Channel: st.WorkChannel, Face: st.Face}
+	was, ok := s.farListed.Swap(st.ID, shown)
+	s.farPage.Unlock()
+	if !ok || was != shown {
 		s.m.PublishList()
 	}
 	name := st.AgentName
@@ -152,8 +208,16 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 	defer ws.CloseNow()
 	ws.SetReadLimit(64 << 20)
 	// Revive: once for each Iridium linked, the first time it connects past 0.2.107 (upgrade.go).
-	if machine := r.Header.Get(revive.MachineHeader); machine != "" && s.st.Kept(reviveDone(c.App)) == "" {
-		go s.reviveAt(c.App, machine)
+	if machine := r.Header.Get(revive.MachineHeader); machine != "" && len(machine) <= 128 {
+		if s.st.Kept(reviveDone(c.App)) == "" {
+			go s.reviveAt(c.App, machine)
+		}
+		if s.st.Kept(machineOf+c.App) != machine {
+			if err := s.st.Keep(machineOf+c.App, machine); err != nil {
+				s.logf("server: the machine of app %s: %v", c.App, err)
+			}
+			s.terminalsChanged()
+		}
 	}
 	// A failure logged once, till it is another (one refused as of another version dials again
 	// and again: link's driveSessions).
@@ -170,7 +234,7 @@ func (s *Server) linkSessions(w http.ResponseWriter, r *http.Request) {
 func (x linkLocal) ServeSessions(ctx context.Context, l serverlink.Link, c sessions.Conn) error {
 	s := x.s
 	peer := linkPeer{s: s, l: l}
-	local := localSessions{Manager: s.m, s: s, allowsRole: func(r store.Role) bool { return linkOffersAgent(peer.now(), r.Agent) }}
+	local := localSessions{Manager: s.m, s: s, allowsRole: func(r store.Role) bool { return r.Agent == "" || s.linkHasAgent(peer.now(), r.Agent) }}
 	err := sessions.Serve(ctx, c, local, s.feed, s.hub, peer, s.self, s.logf)
 	s.stood(l.App, nil, err)
 	return err
@@ -358,16 +422,48 @@ func (s *Server) remoteHolder(id string) string {
 func (p linkPeer) From(id string, c session.Call) string {
 	whose := p.whose()
 	// Written whole there ("<B>/<login>", docs/node.md "身份"): the login of B's app here, what
-	// follows its node.
-	who := strings.TrimPrefix(c.Who, whose+"/")
-	if len(who) > 128 || strings.ContainsRune(who, '\x1f') {
+	// follows its node. If c.Who is already node-qualified by a third node ("<A>/<login>"), keep
+	// its name and face under <A>/<login> rather than double-prefixing <B>/<A>/<login>; and never
+	// attribute a turn to an agent identity ("agent:<uuid>").
+	raw := strings.TrimSpace(c.Who)
+	if ident.IsAgent(raw) || strings.HasPrefix(raw, ident.AgentPrefix) {
+		raw = ""
+	}
+	who := strings.TrimPrefix(raw, whose+"/")
+	if strings.HasPrefix(who, ident.AgentPrefix) || len(who) > 128 || strings.ContainsRune(who, '\x1f') {
 		who = ""
 	}
 	if who == "" {
-		return session.FromLogin(whose, p.s.st.LastLogin(id, whose), "link")
+		last := p.s.st.LastLogin(id, whose)
+		if strings.HasPrefix(last, ident.AgentPrefix) || ident.IsAgent(last) {
+			last = ""
+		}
+		return session.FromLogin(whose, last, "link")
 	}
 	name := []rune(c.Name)
-	p.s.keepUsageName(whose, who, string(name[:min(len(name), 64)]))
+	trimmedName := string(name[:min(len(name), 64)])
+	if first, rest, ok := ident.Split(who); ok && ident.ValidNode(first) && rest != "" {
+		// Unwrap any multi-hop chain "<peer>/<node>/<login>" down to "<node>/<login>".
+		node, login := first, rest
+		for {
+			n2, r2, ok2 := ident.Split(login)
+			if !ok2 || !ident.ValidNode(n2) || r2 == "" {
+				break
+			}
+			node, login = n2, r2
+		}
+		if strings.HasPrefix(login, ident.AgentPrefix) {
+			return session.FromLogin(whose, "", "link")
+		}
+		canonical := ident.PersonOf(node, login)
+		p.s.keepUsageName(node, login, trimmedName)
+		p.s.keepCallerFace(p.l.ID, node, login, c.Face)
+		if node == whose {
+			return session.FromLogin(whose, login, "link")
+		}
+		return session.FromLogin(whose, canonical, "link")
+	}
+	p.s.keepUsageName(whose, who, trimmedName)
 	p.s.keepCallerFace(p.l.ID, whose, who, c.Face)
 	return session.FromLogin(whose, who, "link")
 }
@@ -401,6 +497,28 @@ func (p linkPeer) AskFor(id, request string) string {
 // Reports: the turn whose held call the turn session id's agent began itself reports on
 // (reportsOn), told to B with its start.
 func (p linkPeer) Reports(id, turn string) string { return p.s.reportsOn(id, turn) }
+
+func (p linkPeer) Embed(id, text string) string { return p.s.embedSaid(id, p.l.ID, text) }
+
+// EmbedSaid links the files of words of session id's record alone: a peer names no file of this
+// computer the agent has not shown itself.
+func (p linkPeer) EmbedSaid(_ context.Context, id, text string) (string, error) {
+	if !p.Drives(id) {
+		return "", session.ErrNotFound
+	}
+	last, err := p.s.ss.Messages(id, -1, -1, api.RecordView{})
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(last.Blocks, func(b api.Block) bool { return b.Kind == api.BlockKindAssistant && b.Text == text }) {
+		return text, nil
+	}
+	// One not linked before (nobody knew whose turn it was) is no answer now.
+	if last, ok := p.s.embeds.Load(id); ok && files.ShowsPath(last.(embedded).out) {
+		p.s.embeds.CompareAndDelete(id, last)
+	}
+	return p.Embed(id, text), nil
+}
 
 // Ir: B as a call's Ir here (session.Call): the link's ID.
 func (p linkPeer) Ir() string { return p.l.ID }
@@ -682,13 +800,26 @@ func (p linkPeer) PeerUsage(_ context.Context, ask sessions.UsageAsk) (api.Usage
 		return u, err
 	}
 	rows := u.Rows[:0]
+	var channels map[string]string
+	if ask.AllChannels {
+		channels = map[string]string{}
+	}
 	for _, r := range u.Rows {
 		if ch, ok := strings.CutPrefix(r.Day, pre); ok && ch != "" {
 			r.Day = ch
 			rows = append(rows, r)
+		} else if ask.AllChannels {
+			if r.Day != "" {
+				orig := r.Day
+				r.Day = p.s.self + "/" + orig
+				if title := u.Channels[orig]; title != "" {
+					channels[r.Day] = title
+				}
+			}
+			rows = append(rows, r)
 		}
 	}
-	u.Rows, u.Channels = rows, nil
+	u.Rows, u.Channels = rows, channels
 	return u, nil
 }
 
@@ -706,8 +837,9 @@ func (p linkPeer) PeerGitHub(_ context.Context, login string, withToken bool) (a
 	return res, nil
 }
 
-// PeerQuota answers with the offered agents' cached windows, with the requesting link as the
-// source. Account names, plans and monetary balances belong to the executor.
+// PeerQuota answers with the offered agents' cached windows and balances, with the requesting
+// link as the source. Account login emails stay private to the executor, while plan metadata,
+// credits, balances and live state are preserved so remote balances and settled windows survive.
 func (p linkPeer) PeerQuota(ctx context.Context, offset int) (api.Quota, error) {
 	out := api.Quota{Agents: []api.AgentQuota{}}
 	if offset < -maxOffset || offset > maxOffset {
@@ -718,9 +850,27 @@ func (p linkPeer) PeerQuota(ctx context.Context, offset int) (api.Quota, error) 
 		return out, nil
 	}
 	for _, q := range p.s.m.Quota().Agents {
+		if len(q.Windows) == 0 && len(q.Balance) == 0 && (q.Credits == nil || q.Credits.Remaining <= 0) {
+			continue
+		}
 		for _, offer := range offered {
-			if offer.Agent == q.Agent && len(q.Windows) > 0 && p.allowsKind(offer.Agent) {
-				out.Agents = append(out.Agents, api.AgentQuota{Agent: q.Agent, Provider: q.Provider, Windows: slices.Clone(q.Windows), At: q.At, Live: q.Live})
+			if offer.Agent == q.Agent && p.allowsKind(offer.Agent) {
+				var credits *api.QuotaCredits
+				if q.Credits != nil {
+					c := *q.Credits
+					credits = &c
+				}
+				out.Agents = append(out.Agents, api.AgentQuota{
+					Agent:    q.Agent,
+					Provider: q.Provider,
+					Plan:     q.Plan,
+					PlanType: q.PlanType,
+					Windows:  slices.Clone(q.Windows),
+					Credits:  credits,
+					Balance:  slices.Clone(q.Balance),
+					At:       q.At,
+					Live:     q.Live,
+				})
 				break
 			}
 		}
@@ -739,7 +889,3 @@ var _ serverlink.SessionsServer = linkLocal{}
 // 0.2.108) was kept: its ID here. Read by Open alone, when B asks for it by that ID (B renames
 // it to this one's then). Delete once every Iridium is past 0.2.121.
 func drivesKey(app, id string) string { return "drives:" + app + "/" + id }
-
-// errLinkOld: the Iridium is not connected, or too old to run its agents for this one (409
-// offline).
-var errLinkOld = fmt.Errorf("%w: that Iridium is not connected, or too old for its agents to be added here", errOffline)

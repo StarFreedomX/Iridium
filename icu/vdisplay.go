@@ -68,16 +68,29 @@ func virtualDisplayProductIDForSpec(spec virtualDisplaySpec) uint32 {
 	return 0x2000 | (h.Sum32() & 0x0fff)
 }
 
-// extendedDisplayOriginX places a virtual display immediately to the right of the
-// rightmost existing non-virtual display (always at least mainX+mainW).
-func extendedDisplayOriginX(mainX, mainW float64, peers [][2]float64) int32 {
+// extendedDisplayOrigin places a virtual display at the bottom-right diagonal corner
+// of the rightmost existing non-virtual display (sharing only a 1-pixel corner edge at
+// bottom-1) so WindowServer keeps a contiguous topology while preventing the user's real
+// cursor from accidentally sliding off the right screen edge onto the virtual display.
+func extendedDisplayOrigin(mainX, mainY, mainW, mainH float64, peers [][4]float64) (int32, int32) {
 	right := mainX + mainW
+	bottom := mainY + mainH
 	for _, p := range peers {
-		if p[1] > 0 && p[0]+p[1] > right {
-			right = p[0] + p[1]
+		px, py, pw, ph := p[0], p[1], p[2], p[3]
+		if pw <= 0 || ph <= 0 {
+			continue
+		}
+		if px+pw > right || (px+pw == right && py+ph > bottom) {
+			right = px + pw
+			bottom = py + ph
 		}
 	}
-	return int32(math.Round(right))
+	ox := int32(math.Round(right))
+	oy := int32(math.Round(mainY))
+	if bottom-mainY > 1 {
+		oy = int32(math.Round(bottom)) - 1
+	}
+	return ox, oy
 }
 
 // resolveVirtualDisplaySpec resolves a macOS virtual display's mode and physical descriptor.
@@ -152,12 +165,9 @@ type SavedWindowPos struct {
 	LogicalH float64 `json:"logical_h"`
 }
 
-// VirtualDisplayInfo describes an active ir-cu virtual display or isolated workspace.
+// VirtualDisplayInfo describes an active ir-cu virtual display.
 type VirtualDisplayInfo struct {
 	Active       bool                      `json:"active"`
-	Backend      string                    `json:"backend,omitempty"`
-	DesktopName  string                    `json:"desktop_name,omitempty"`
-	Env          map[string]string         `json:"env,omitempty"`
 	PID          int                       `json:"pid,omitempty"`
 	DisplayID    uint32                    `json:"display_id,omitempty"`
 	DisplayIndex int                       `json:"display_index,omitempty"`

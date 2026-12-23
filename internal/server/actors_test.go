@@ -138,9 +138,7 @@ func TestActorsCrossNodeReadOnly(t *testing.T) {
 	provider.want(200, "socket", "PUT", "/v1/internal/apps/"+bot.App.ID+"/managed-logins", map[string]bool{"on": true}, nil)
 	_, _ = provider.s.st.AddApprovedLogin(bot.App.ID, "worker", "Worker", time.Now())
 
-	allTrue := true
-	provider.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{All: &allTrue}, nil)
-	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{Admin: true}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, client, client.s.meID(), provider.s.self)
 
 	var raw string
@@ -177,15 +175,13 @@ func TestPairingInitialUsersList(t *testing.T) {
 	// Wildcard cannot be Admin.
 	initSrv.want(403, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{
 		Name: "Hub", URL: peer.base, As: "spoke",
-		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
-		Users:   []api.MachineMember{{Who: "*", Admin: true}},
+		Users: []api.MachineMember{{Who: "*", Admin: true}},
 	}, nil)
 
 	// Admin creates Link with initial Users including Admin (#612).
 	var created serverlink.View
 	if code := initSrv.asLogin(initSrv.s.webToken, admin, "POST", "/v1/internal/serverlinks", serverlink.NewLink{
 		Name: "Hub", URL: peer.base, As: "spoke",
-		Offered: []serverlink.OfferState{{Login: "claude", Agent: api.AgentClaude}},
 		Users: []api.MachineMember{
 			{Who: peerKumo, Admin: true},
 			{Who: "Hub/" + peerReader, All: true},
@@ -212,8 +208,8 @@ func TestPairingInitialUsersList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a := list.Users[peer.s.personID(peerKumo)]; !a.Admin || !a.Bash || !a.All {
-		t.Fatalf("initial peerKumo not Admin: %+v (all=%+v)", a, list.Users)
+	if a := list.Users[peer.s.personID(peerKumo)]; !a.Admin || !a.Bash || a.All || len(a.Harness) > 0 {
+		t.Fatalf("initial peerKumo not Admin alone: %+v (all=%+v)", a, list.Users)
 	}
 	if a := list.Users[peer.s.personID(peerReader)]; a.Admin || a.Bash || !a.All {
 		t.Fatalf("initial peerReader not User(All): %+v (all=%+v)", a, list.Users)

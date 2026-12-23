@@ -1,7 +1,7 @@
 // A request from an Iridium for more of this computer, in the app's own small panel (app/ask.go):
 // taken apart, one row an item (command lines, a folder, an agent), each switched on or off; then
 // 拒绝 or 允许. Esc is 拒绝. The look is a popover's (PopSurface), the panel being the window.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Agent } from "../api/types.gen";
 import { agentName, Logo, Switch } from "../ui";
 import { Choice } from "../choice";
@@ -43,19 +43,33 @@ export function AskPanel() {
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [req, on, always]);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = contentRef.current;
+    if (!el || !req) return;
+    const send = () => {
+      const h = Math.ceil(el.scrollHeight);
+      if (h > 0) ask("ir:askheight:" + h);
+    };
+    send();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(send);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [req]);
   if (!req) return null;
   return (
     <div data-app-drag className="h-full bg-paper select-none">
-      <div className="flex h-full flex-col p-4 text-ink">
-        <h1 className="m-0 truncate text-sm font-medium">
+      <div ref={contentRef} className="flex min-h-full flex-col p-4 text-ink">
+        <h1 className="m-0 shrink-0 truncate text-sm font-medium leading-5">
           {w("{who} 请求", { who: req.by || req.server })}
         </h1>
         {req.by && (
-          <p className="m-0 truncate text-xs text-ink-3">{req.server}</p>
+          <p className="m-0 shrink-0 truncate text-xs leading-4 text-ink-3">{req.server}</p>
         )}
         <div className="mt-2 flex flex-1 flex-col">
           {req.items.map((it, i) => (
-            <div key={i} className="flex h-11 items-center gap-2.5 text-sm">
+            <div key={i} className="flex h-11 shrink-0 items-center gap-2.5 text-sm">
               {it.kind === "agent" && (
                 <Logo agent={it.value as Agent} size={15} />
               )}
@@ -69,14 +83,14 @@ export function AskPanel() {
           ))}
         </div>
         {/* This Iridium asks no more here: what it asks for after is allowed (kumo, 2026-11-22). */}
-        <div className="flex h-11 items-center gap-2.5 text-sm text-ink-2">
+        <div className="flex h-11 shrink-0 items-center gap-2.5 text-sm text-ink-2">
           <span className="min-w-0 flex-1 truncate">
             {w("以后都允许 {who}", { who: req.server })}
           </span>
           <Switch label={w("以后都允许")} on={always} onChange={setAlways} />
         </div>
         <Choice
-          className="mt-2"
+          className="mt-2 shrink-0"
           no={{ children: w("拒绝"), onClick: () => answer(req.items.map(() => false)) }}
           go={{ children: w("允许"), onClick: () => answer(on) }}
         />

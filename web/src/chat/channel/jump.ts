@@ -4,7 +4,7 @@
 import { flushSync } from "react-dom";
 import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import { motion, reduced } from "../../motion";
-import { far, letGo } from "../stick";
+import { far, letGo } from "../scroll/engine";
 import { drawAllRows } from "./lazyrows";
 import type { ChannelLog } from "./log";
 
@@ -16,11 +16,14 @@ type Get = (id: string, q: { around?: number; after?: number; limit?: number }) 
 export const FAR = 500;
 
 /** Message n of log and those around it, when it is before those held (Satori's message.list
- *  around), and all between it and them: what is held stays one stretch; or, farther than FAR,
- *  that page alone. Says whether it brought any. */
+ *  around), or after them while the newer are left out (ChannelLog.behind), and all between it and
+ *  them: what is held stays one stretch; or, farther than FAR, that page alone. Says whether it
+ *  brought any. */
 export async function around(log: ChannelLog, n: number, get: Get = (id, q) => api.channelMessages(id, q)): Promise<boolean> {
   const first = log.msgs[0]?.n;
-  if (first === undefined || n >= first || !log.more) return false;
+  if (first === undefined) return false;
+  if (log.behind && n > log.end) return forward(log, n, get);
+  if (n >= first || !log.more) return false;
   const since = log.mark();
   const p = await get(log.id, { around: n });
   const num = (m: ChannelMessage) => Number(m.id);
@@ -44,6 +47,22 @@ export async function around(log: ChannelLog, n: number, get: Get = (id, q) => a
   return true;
 }
 
+/** around, for a message after the stretch held: the pages after it up to n and a few past it, or
+ *  the page around n alone. */
+async function forward(log: ChannelLog, n: number, get: Get): Promise<boolean> {
+  const end = log.end;
+  if (n - end > FAR) {
+    const since = log.mark();
+    const p = await get(log.id, { around: n });
+    if (!p.data.length) return false;
+    // Moved meanwhile (scrolled on, gone back to the newest): what is held now stays.
+    if (log.behind && log.end === end) log.hold(p, since);
+    return true;
+  }
+  while (log.behind && log.end < n) if (!(await log.ahead(Math.min(FAR, n - log.end + 25)))) break;
+  return log.end > end;
+}
+
 /** Message n as drawn under root (its data-seq). */
 export const seqEl = (root: ParentNode | null | undefined, n: number) => {
   const find = () => root?.querySelector<HTMLElement>(`[data-seq="${n}"]`) ?? null;
@@ -62,7 +81,7 @@ export async function goTo(scroller: HTMLElement | null, find: () => HTMLElement
   }
   if (!el || !scroller) return;
   letGo(scroller);
-  // More than a screen away, put there at once, as the chat's own far moves are (stick.ts far):
+  // More than a screen away, put there at once, as the chat's own far moves are (scroll/engine.ts far):
   // eased from its end, the first step is still at the end and the chat followed it again, back
   // down (StarFreedomX, 2026-12-15: a message pressed to was never gone to).
   const box = el.getBoundingClientRect(), pane = scroller.getBoundingClientRect();

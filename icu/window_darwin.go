@@ -35,6 +35,7 @@ type darwinWinAPI struct {
 	cfDictGetValue         func(dict uintptr, key uintptr) uintptr
 	cfStringCreateUTF8     func(alloc uintptr, cstr *byte, encoding uint32) uintptr
 	cfStringGetCString     func(str uintptr, buf *byte, bufSize int64, encoding uint32) bool
+	cfStringGetLength      func(str uintptr) int64
 	cfNumberGetValue       func(num uintptr, theType int64, valuePtr unsafe.Pointer) bool
 }
 
@@ -65,6 +66,7 @@ func loadWinAPI() (*darwinWinAPI, error) {
 		purego.RegisterLibFunc(&api.cfDictGetValue, cf, "CFDictionaryGetValue")
 		purego.RegisterLibFunc(&api.cfStringCreateUTF8, cf, "CFStringCreateWithCString")
 		purego.RegisterLibFunc(&api.cfStringGetCString, cf, "CFStringGetCString")
+		purego.RegisterLibFunc(&api.cfStringGetLength, cf, "CFStringGetLength")
 		purego.RegisterLibFunc(&api.cfNumberGetValue, cf, "CFNumberGetValue")
 		winAPI = api
 	})
@@ -72,6 +74,9 @@ func loadWinAPI() (*darwinWinAPI, error) {
 }
 
 func (b *darwinBackend) cfStr(api *darwinWinAPI, s string) uintptr {
+	if strings.IndexByte(s, 0) >= 0 {
+		s = strings.ReplaceAll(s, "\x00", "")
+	}
 	buf := append([]byte(s), 0)
 	return api.cfStringCreateUTF8(0, &buf[0], cfStringEncodingUTF8)
 }
@@ -80,15 +85,30 @@ func (b *darwinBackend) goStr(api *darwinWinAPI, cf uintptr) string {
 	if cf == 0 {
 		return ""
 	}
-	var buf [1024]byte
-	if !api.cfStringGetCString(cf, &buf[0], int64(len(buf)), cfStringEncodingUTF8) {
+	var stack [1024]byte
+	if api.cfStringGetCString(cf, &stack[0], int64(len(stack)), cfStringEncodingUTF8) {
+		n := 0
+		for n < len(stack) && stack[n] != 0 {
+			n++
+		}
+		return string(stack[:n])
+	}
+	if api.cfStringGetLength == nil {
+		return ""
+	}
+	u16 := api.cfStringGetLength(cf)
+	if u16 <= 0 {
+		return ""
+	}
+	big := make([]byte, int(u16)*4+4)
+	if !api.cfStringGetCString(cf, &big[0], int64(len(big)), cfStringEncodingUTF8) {
 		return ""
 	}
 	n := 0
-	for n < len(buf) && buf[n] != 0 {
+	for n < len(big) && big[n] != 0 {
 		n++
 	}
-	return string(buf[:n])
+	return string(big[:n])
 }
 
 func (b *darwinBackend) cfInt64(api *darwinWinAPI, cf uintptr) (int64, bool) {
@@ -231,7 +251,11 @@ func (b *darwinBackend) listWindows(options uint32, minW, minH float64) ([]Windo
 
 // CaptureWindow captures a single window by CGWindowID without raising it to the foreground.
 func (b *darwinBackend) CaptureWindow(ctx context.Context, win Window) (image.Image, error) {
-	if b.cg.windowImage == nil {
+	here, err := b.captureHere()
+	if err != nil {
+		return nil, err
+	}
+	if !here {
 		return b.captureCommand(ctx, "-o", "-l", fmt.Sprint(win.ID))
 	}
 	// CGRectNull lets WindowServer determine the exact window bounds.

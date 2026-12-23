@@ -12,7 +12,7 @@
      g-dialog   the settings rise out of their key at the sidebar's foot (app.tsx)
      g-fade     plain cross-fade
      g-arrive   a row comes in under the last (an agent called, taking over): it rises in, the
-                conversation above pushed up by the chat's follow (chat/stick.tsx); g-depart: it fades
+                conversation above pushed up by the chat's follow (chat/scroll); g-depart: it fades
      g-wait     a placeholder of what is coming, of its size: comes after a moment, breathes
      g-breathe  what is going on now, in place (an agent's 思考中 between its steps): breathes
      g-swap     one icon for another in place, both drawn, cross-faded (a folder shut / open)
@@ -21,7 +21,8 @@
      g-drift    a deck at rest sways slowly sideways (the empty channel's hand on a phone); its
                 --drift-amp to 0px stills it, gliding
      reorder    rows that change places glide there (motion.ts useMoves)
-     send       the sent message pushes the chat up and fades in (motion.ts pushIn)
+     send       what was in the composer flies to its place in the conversation, which goes up with
+                it (chat/scroll/send.ts); a message come from elsewhere fades in (motion.ts pushIn)
      snap       a slider's knob and fill glide to the stop it snapped to (chat/effort.tsx); the
                 liquid in the fill flows on (chat/liquid.ts)
      turn       chat to chat on a computer: the persistent glass top bar stays live while the
@@ -33,6 +34,7 @@
   --move: 220ms;
   --fade: 150ms;
   --message-in: 120ms;
+  --send: 300ms;
   --popup-in: 150ms;
   --popup-out: 100ms;
   --expand: 180ms;
@@ -223,10 +225,37 @@
 .g-reveal > * {
   min-height: 0;
 }
+/* A message on its way from the composer (chat/scroll/send.ts): what flies is not drawn in its row
+   meanwhile, and what was not in the composer (its face, its name, its files) comes in late, on a
+   clock of the row's own: the server's answer draws them anew midway. */
+@property --flown {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+[data-flying~="words"] :has(> [data-bubble-bg]),
+[data-flying~="pictures"] [data-picture] {
+  visibility: hidden;
+}
+[data-flying] :is(.msg-head, .msg-row > :not(.msg-col), [data-sent] > :not([data-picture], :has([data-picture]))) {
+  opacity: var(--flown);
+}
+/* A conversation: the room left under its last row (chat/scroll/engine.ts), and a row nothing is
+   drawn in: no height, no gap (chat/scroll/scroll.tsx Row; the column's gap-5). */
+[data-box]:has(> :empty) {
+  margin-bottom: calc(-5 * var(--spacing));
+}
+/* The room under the last row (chat/scroll/engine.ts), set on the scroller many times a second:
+   passed on to this alone, not to every element of the conversation, each styled anew for it. */
+@property --room {
+  syntax: "*";
+  inherits: false;
+}
 [role="log"]::after {
+  --room: inherit;
   content: "";
   display: block;
-  height: var(--work-space, 0px);
+  height: var(--room, 0px);
 }
 .step-reveal {
   --step-height: calc(7 * var(--spacing));
@@ -257,7 +286,7 @@
 
 /* --- arrive: a row comes in at the conversation's end (an agent called, a subagent at work): whole
    at once in the layout, what is in it rising in; the conversation above is pushed up by the chat's
-   follow (chat/stick.tsx: its scroll place). Its height is not animated: a track opening laid
+   follow (chat/scroll: its scroll place). Its height is not animated: a track opening laid
    the whole conversation out again each frame, and moved it against the glide (kumo, 2026-11-17). --- */
 .g-arrive > * {
   animation: g-rise var(--dur-2) var(--ease-out) both;
@@ -298,10 +327,11 @@
 }
 
 /* --- wait: what stands in for what is still coming (faint blocks of its size): shown only once it
-   has been a moment, so a quick answer flashes nothing, then breathing softly. --- */
+   has been a moment, so a quick answer flashes nothing, then breathing softly. Its coming in is
+   not held at its end: one that holds what the breathing moves keeps both off the compositor. --- */
 .g-wait {
   animation:
-    g-wait-in var(--dur-3) var(--ease-out) 160ms both,
+    g-wait-in var(--dur-3) var(--ease-out) 160ms backwards,
     g-breathe 1.6s ease-in-out calc(160ms + var(--dur-3)) infinite;
 }
 @keyframes g-wait-in {
@@ -322,7 +352,8 @@
    pictures do to the song's DJ beat (otae-c, 2026-12-04): turning round about its upright axis,
    as a coin spun on a table, and on each beat squashed down onto its bottom edge and springing
    up. The turn is transform, the squash scale and translate, which apply after it. About 130 BPM (the beat it waits for is the song's),
-   a turn every four beats. Transform only: nothing around it moves. Only with 风味装饰 on
+   a turn every four beats. Transform only: nothing around it moves. The turn in thirds: a whole one between two
+   keyframes is not WebKit's compositor's, and the page is worked out each frame (2026-12-23). Only with 风味装饰 on
    (fun.ts). --- */
 :root[data-wine] .g-wine {
   animation:
@@ -332,6 +363,12 @@
 @keyframes g-wine-turn {
   from {
     transform: perspective(160px) rotateY(0deg);
+  }
+  33.333% {
+    transform: perspective(160px) rotateY(120deg);
+  }
+  66.667% {
+    transform: perspective(160px) rotateY(240deg);
   }
   to {
     transform: perspective(160px) rotateY(360deg);
@@ -378,8 +415,10 @@
   animation: none;
 }
 
-/* --- swap: the first child shown, or with data-on the last; both stay drawn, one fading and
-   shrinking a little as the other grows in, so nothing is cut. --- */
+/* --- swap: the first child shown, or with data-on the other (.g-swap-on); both stay drawn, one
+   fading and shrinking a little as the other grows in, so nothing is cut. The other by its class,
+   not :last-child: that alone after the > is asked of every element there is, and the whole page is
+   then styled again as anything leaves #root (test/restyle.test.ts). --- */
 .g-swap {
   display: grid;
 }
@@ -389,12 +428,12 @@
     opacity var(--dur-2) var(--ease-out),
     transform var(--dur-2) var(--ease-spring);
 }
-.g-swap > :last-child,
-.g-swap[data-on] > :first-child {
+.g-swap > .g-swap-on,
+.g-swap[data-on] > * {
   opacity: 0;
   transform: scale(0.75);
 }
-.g-swap[data-on] > :last-child {
+.g-swap[data-on] > .g-swap-on {
   opacity: 1;
   transform: none;
 }
@@ -468,80 +507,29 @@
 }
 
 /* Reduced motion: no movement anywhere, only short fades. */
-/* --- snap: the effort slider's knob and fill. chat/goo.ts springs them (--knob, --front and the
-   blobs' --b0.., 0 to 1 of the track; --frac is where they are going), so no transitions here. The
-   fill (a canvas, chat/liquid.ts) is clipped at the front, not scaled, so its colours stay put along
-   the track; the blobs between the front and the knob are drawn with it through the goo filter.
-   The knob (28px) is a little larger than the 24px track, its middle 12px in from each end; it glows warmer
-   the higher the level. A soft light from above over the liquid, no sweeping shine. Not while a
-   still screenshot is taken: the popup is portaled out of [data-still], so asked from the root. --- */
-.effort-body {
-  clip-path: inset(0 calc((1 - var(--front, var(--frac))) * (100% - 24px)) 0 0 round 999px);
+/* --- snap: the effort slider's fill and knob, both drawn by chat/liquid.ts: the tube's two colours are what it
+   takes them from where they do not drift (黑白, one colour). The knob here is only the ring the keys' focus
+   has; with no WebGL2, or its shader not worked out yet (data-flat), the tube's own background is the fill and
+   this the knob. It is a little larger than the track (--eh). --- */
+.effort-tube {
+  color: var(--wave-a);
+  border-color: var(--wave-b);
 }
-.effort-body::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to bottom, oklch(1 0 0 / 0.28), oklch(1 0 0 / 0) 50%, oklch(0 0 0 / 0.08));
-  box-shadow: inset 0 0 0 0.5px oklch(1 0 0 / 0.18);
+.effort-tube[data-flat] {
+  clip-path: inset(0 calc((1 - var(--frac)) * (100% - var(--eh))) 0 0 round 999px);
+  transition: clip-path var(--move) var(--ease-out);
 }
-.effort-blob {
+.effort-knob {
   position: absolute;
-  top: 50%;
-  left: calc(12px + (100% - 24px) * var(--b, var(--frac)));
-  width: var(--s);
-  height: var(--s);
-  translate: -50% -50%;
+  left: calc(var(--frac) * (100% - var(--eh)) - 2px);
+  top: -2px;
+  width: calc(var(--eh) + 4px);
+  height: calc(var(--eh) + 4px);
   border-radius: 50%;
-  background: color-mix(in oklab, #ff4a17, #ff2f82 calc(var(--b, var(--frac)) * 70%));
 }
-/* A level not known (no process yet to say it) is not greyed: a grey liquid read as broken (the
-   user, 2026-11-08); the name over it says "default" instead. */
-/* The knob: white balls (.effort-ball, on the knob's springs) through the knob's goo, half clear;
-   under them the liquid frosted (.effort-frost, round, at the knob), the glow round it warmer the
-   higher the level (the user, 2026-11-06). */
-.effort-ball {
+.effort-tube[data-flat] + .effort-knob {
   background: #fff;
-}
-.effort-frost {
-  position: absolute;
-  top: 50%;
-  left: calc(12px + (100% - 24px) * var(--knob, var(--frac)));
-  width: 26px;
-  height: 26px;
-  translate: -50% -50%;
-  border-radius: 50%;
-  -webkit-backdrop-filter: blur(4px) saturate(1.2);
-  backdrop-filter: blur(4px) saturate(1.2);
-  box-shadow: 0 0 calc(3px + var(--frac) * 9px) oklch(0.7 0.22 25 / calc(0.12 + var(--frac) * 0.33));
-  transition: box-shadow var(--dur-3) var(--ease-out);
-}
-:root:has([data-still]) .effort-frost {
-  transition: none;
-  animation: none;
+  box-shadow: 0 1px 4px oklch(0 0 0 / 0.25);
+  transition: left var(--move) var(--ease-out);
 }
 
-
-/* The home page's line (home/home.tsx; kumo, 2026-12-07): it fades in, draws itself left to
-   right, then only breathes slowly, its light a little less and back; today's dot breathes. */
-@keyframes home-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes home-draw {
-  from {
-    stroke-dasharray: 0 1;
-  }
-}
-@keyframes home-glow {
-  50% {
-    opacity: 0.72;
-  }
-}
-@keyframes home-breathe {
-  50% {
-    transform: scale(1.5);
-    opacity: 0.45;
-  }
-}

@@ -7,6 +7,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/kumoSleeping/iridium/icu"
 )
 
 // Server names the internal stdio tool provider.
@@ -14,6 +16,12 @@ const Server = "ir"
 
 // ToolICU is the internal tool name for visual computer use backed by ir-cu.
 const ToolICU = "icu"
+
+// ToolDocument reads what an agent's own file tool may not: Office files and PDF.
+const ToolDocument = "read_document"
+
+// NativeTools are ir's tools for an agent whose own read, edit and write take /@ir/ paths.
+var NativeTools = []string{ToolICU, ToolDocument}
 
 // ToolSee is the historical internal tool name retained for transcript display.
 const ToolSee = "see"
@@ -56,7 +64,7 @@ func isFileOp(tool string) bool {
 }
 
 func isMCPTool(tool string) bool {
-	return isFileOp(tool) || tool == ToolICU
+	return isFileOp(tool) || tool == ToolICU || tool == ToolDocument
 }
 
 // isKnownTool includes historical tools (see/ir_code) so older transcripts keep rendering cleanly.
@@ -77,17 +85,17 @@ func tools() []object {
 	}
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": "Visual computer use on macOS, Windows or Linux (X11/VNC/Wayland; Link hosts host@<node>, computer connections with Computer Use enabled <name>@<node>, or local host). Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse; never activate an app to work around occlusion. One script runs several steps in one go, e.g. click, then scroll, or down/move/up for a custom drag.",
+		"description": icu.ToolText,
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display)"},
-				"computer": object{"type": "string", "description": "Target host: omit or empty for local host, host@<linked node>, or <name>@<node> with Computer Use enabled"},
-				"image":    object{"type": "boolean", "default": true, "description": "Return screenshot image in the tool result (default true; set false to skip)"},
-				"session":  object{"type": "string", "description": "ir-cu session name (default \"default\")"},
+				"script":   object{"type": "string", "description": icu.ScriptText},
+				"computer": object{"type": "string", "description": "Whose screen: host@<node>, a linked node's host, or <name>@<node>, a computer connection with Computer Use on; omitted, this computer"},
+				"image":    object{"type": "boolean", "default": true, "description": "return the picture (default true)"},
+				"session":  object{"type": "string", "description": "session name (default \"default\")"},
 				"no_zones": object{"type": "boolean", "description": "flat numeric marks 1..N instead of A-F zones"},
-				"force":    object{"type": "boolean", "description": "skip visual drift checks"},
+				"force":    object{"type": "boolean", "description": "act even if the target has moved or changed since the picture"},
 			},
 			"required": []string{"script"},
 		},
@@ -102,6 +110,21 @@ func tools() []object {
 		fileSpec("write",
 			"Create or overwrite a remote /@ir/ file. Read existing files first. Creates parent directories.",
 			object{"content": field("string")}, "content"),
+		object{
+			"name":        ToolDocument,
+			"description": "Read a Word (.docx), Excel (.xlsx), PowerPoint (.pptx) or PDF file, on this computer or at a remote /@ir/ path. Use it when your own file tool cannot open one. Returns text and tables with the pictures; a PDF page by page, as text and page images.",
+			"inputSchema": object{
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties": object{
+					"file_path": object{"type": "string", "description": "Absolute path, or " + remotePath},
+					"pages":     object{"type": "string", "description": "PDF pages, e.g. \"3\" or \"6-10\"; at most 10 a call (default the first 5)"},
+					"offset":    object{"type": "integer", "description": "Office files: 1-based line to start at"},
+					"limit":     object{"type": "integer", "description": "Office files: most lines returned"},
+				},
+				"required": []string{"file_path"},
+			},
+		},
 		icuSpec,
 	}
 }
@@ -128,7 +151,7 @@ type MCP struct {
 	Only []string
 }
 
-// Serve runs a stdio MCP server exposing remote read/edit/write and icu (filtered by Only when set).
+// Serve runs a stdio MCP server exposing remote read/edit/write, read_document and icu (filtered by Only when set).
 func (m MCP) Serve(in io.Reader, out io.Writer, run func(Request) (Result, error)) error {
 	only := m.Only
 	catalog := toolsFor(only)
@@ -191,6 +214,7 @@ func ToolResponse(res Result, err error) object {
 
 type toolArgs struct {
 	FilePath   string  `json:"file_path,omitempty"`
+	Pages      string  `json:"pages,omitempty"`
 	Offset     int     `json:"offset,omitempty"`
 	Limit      int     `json:"limit,omitempty"`
 	OldString  string  `json:"old_string,omitempty"`
@@ -227,6 +251,9 @@ func CallTool(name string, rawArgs json.RawMessage, run func(Request) (Result, e
 			All:    a.ReplaceAll,
 			Text:   a.Content,
 		})
+	}
+	if name == ToolDocument {
+		return run(Request{Op: name, Path: a.FilePath, Pages: a.Pages, Offset: a.Offset, Limit: a.Limit})
 	}
 	noImage := a.Image != nil && !*a.Image
 	return run(Request{

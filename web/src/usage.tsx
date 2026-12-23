@@ -20,8 +20,8 @@ import { Dialog } from "@base-ui/react/dialog";
 import { Popover } from "@base-ui/react/popover";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "./api/query";
-import { ChevronRight, CircleHelp, LoaderCircle, UserX, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
+import { ChevronRight, CircleHelp, Hash, LoaderCircle, UserX, X } from "lucide-react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { api, queryClient } from "./api/client";
 import { type Agent, type AgentQuota, type Apps, type Me, type Quota, SystemID, type Usage, type UsageRow } from "./api/types.gen";
 import { hitRate } from "./chat/meters";
@@ -35,13 +35,14 @@ import { setUsageAt, useUsageAt, type UsageAt } from "./route";
 import { Choose, type ChooseOption } from "./choose";
 import { NodePlace } from "./machines";
 import { useCarriedPick, useListRow } from "./store";
-import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PopSurface, ServerFace, TerminalIcon, Tip, tokens } from "./ui";
+import { agentName, AGENTS, Avatar, cn, keep, kept, Logo, PeerFace, PHONE, PopSurface, ServerFace, TerminalIcon, Tip, tokens, useMedia } from "./ui";
 import { personPattern, selfNode } from "./who";
 import { byNode, byVia, grouped, groupOf, IRIDIUM, loginOf, type UsageScope } from "./usagevia";
 import { Pills } from "./pills";
 import { quotaQ, quotaRead, usageQuotaQ, useUsageQuota, useRefreshQuota } from "./quota";
 import { UsageQuota } from "./usagequota";
 import { farNode, NODE_TYPE, nodeIn } from "./node";
+import { useRowHeight, useViewport, virtualRows } from "./virtual";
 
 export const dollars = (n: number) => (n >= 1000 ? `$${Math.round(n).toLocaleString("en-US")}` : n >= 100 ? `$${Math.round(n)}` : `$${n.toFixed(2)}`);
 
@@ -87,6 +88,8 @@ export const usageAhead = (at?: UsageAt) => {
 };
 /** The last days' usage by weekday and hour: the heat map's. */
 const heatQ = (days: number, at: UsageAt, scope: UsageScope) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", at.peer ?? "", "weekhour", scope], queryFn: () => api.usage(days, undefined, "weekhour", at.node, at.session, scope, at.peer), staleTime: 30_000 });
+/** The last days' usage grouped by channel (by=channel), fetched on hover/pick inside the window. */
+const channelQ = (days: number, at: UsageAt, scope: UsageScope) => ({ queryKey: ["usage", days, at.node ?? "", at.session ?? "", at.peer ?? "", "channel", scope], queryFn: () => api.usage(days, undefined, "channel", at.node, at.session, scope, at.peer), staleTime: 30_000, meta: { inside: true } });
 function usePlaceID(at: UsageAt): string {
   // A session another node hosts for us has no list row. An explicitly
   // qualified session still asks its channel's node, wherever it runs.
@@ -113,12 +116,13 @@ const add = (s: Sum, r: UsageRow | Sum) => {
   s.cacheWrite += r.cacheWrite;
   s.cost += "costUsd" in r ? (r.costUsd ?? 0) : "cost" in r ? r.cost : 0;
 };
+export const netOf = (s: Sum) => s.input + s.output + s.cacheWrite;
 const totalOf = (s: Sum) => s.input + s.output + s.cacheRead + s.cacheWrite;
 
-/** What the page goes by: what the turns cost, or their tokens. */
-type Metric = "cost" | "tokens";
+/** What the page goes by: what the turns cost, their net (non-cached) tokens, or all tokens. */
+type Metric = "cost" | "net" | "tokens";
 type Measure = { value: (s: Sum) => number; fmt: (n: number) => string };
-const MEASURES: Record<Metric, Measure> = { cost: { value: (s) => s.cost, fmt: dollars }, tokens: { value: totalOf, fmt: tokens } };
+const MEASURES: Record<Metric, Measure> = { cost: { value: (s) => s.cost, fmt: dollars }, net: { value: netOf, fmt: tokens }, tokens: { value: totalOf, fmt: tokens } };
 
 /** The share of the input read from the cache, 0 to 1; undefined with no input. */
 export const hitOf = (s: { input: number; cacheRead: number; cacheWrite: number }) => {
@@ -243,6 +247,27 @@ export function summarize(rows: UsageRow[], day: string | null, value: (s: Sum) 
   return { perDay, order, byLogin };
 }
 
+/** Summarizes a by=channel usage response (where each row's day carries its channel ID). */
+function summarizeChannels(rows: UsageRow[], value: (s: Sum) => number) {
+  const chans = new Map<string, { sum: Sum; models: Map<string, ModelSum> }>();
+  for (const r of rows) {
+    const id = r.day;
+    const ch = chans.get(id) ?? { sum: zero(), models: new Map() };
+    chans.set(id, ch);
+    add(ch.sum, r);
+    const k = lineKey(r);
+    const m = ch.models.get(k) ?? { key: k, agent: r.agent, model: r.model, sum: zero(), cli: !!r.cli };
+    ch.models.set(k, m);
+    add(m.sum, r);
+  }
+  const order = [...chans.keys()].sort((a, b) => value(chans.get(b)!.sum) - value(chans.get(a)!.sum) || (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
+  const byChannel: LoginSum[] = order.map((id) => {
+    const x = chans.get(id)!;
+    return { id, sum: x.sum, rangeValue: value(x.sum), models: withCLIUnder([...x.models.values()].sort((a, b) => value(b.sum) - value(a.sum) || totalOf(b.sum) - totalOf(a.sum))) };
+  });
+  return { order, byChannel };
+}
+
 const SLOTS = 8;
 const fnv = (s: string) => {
   let h = 0x811c9dc5;
@@ -320,19 +345,15 @@ function who(u: Usage | undefined, id: string): { name: string; mark: (size: num
 
 /** A figure that runs to its new value rather than jumping (eased, 420ms); at once with reduced
  *  motion, and when what it measures changes (jump: another key). */
-function useGlide(to: number, ready = true, jump = "") {
+function useGlide(to: number, jump: string) {
   const [v, setV] = useState(to);
   const from = useRef(to);
-  // Till the first answer there is nothing to run from: it is shown as it comes.
-  const was = useRef(ready);
   const key = useRef(jump);
   useEffect(() => {
     const start = from.current;
-    const first = !was.current && ready;
-    was.current = ready;
     const other = key.current !== jump;
     key.current = jump;
-    if (start === to || reduced() || first || !ready || other) {
+    if (start === to || reduced() || other) {
       from.current = to;
       setV(to);
       return;
@@ -388,8 +409,10 @@ export function UsagePage() {
   const chartH = wide ? CHART_WIDE : CHART_H;
   const [days, setDays] = useState<number>(FIRST_RANGE);
   const [day, setDay] = useState<string | null>(null);
-  const [metric, setMetric] = useKept<Metric>("usage.metric", ["cost", "tokens"], "cost");
+  const [metric, setMetric] = useKept<Metric>("usage.metric", ["cost", "net", "tokens"], "cost");
   const [view, setView] = useKept<"bars" | "heat">("usage.view", ["bars", "heat"], "bars");
+  const [dim, setDim] = useState<"people" | "channels">("people");
+  const [chToggled, setChToggled] = useState<ReadonlySet<string>>(() => new Set());
   const [filter, setFilter] = useState(ALL_LOGINS);
   // The groups of sources folded (usagevia.ts): none at first.
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
@@ -426,9 +449,12 @@ export function UsagePage() {
   // The range of what is shown: a range chosen shows only once its figures came, the page changing
   // all at once, the bars rising (the user, 2026-11-08: not half the old and half the new).
   const range = u ? (hourly(u.days[0] ?? "") ? 1 : u.days.length) : days;
+  const canChannels = !where.session;
+  const byChannel = canChannels && dim === "channels";
   const heat = view === "heat" && range > 1;
   const hq = useQuery({ ...heatQ(range, where, scope), enabled: heat, placeholderData: withinTarget(where, scope) });
   const hu = useMemo(() => keyUsage(hq.data), [hq.data, keyUsage]);
+  const cq = useQuery({ ...channelQ(range, where, scope), enabled: byChannel, placeholderData: withinTarget(where, scope) });
   // The other ranges, and this one in the other scope, asked for once this one is in: chosen,
   // they are at hand.
   const qc = useQueryClient();
@@ -438,6 +464,7 @@ export function UsagePage() {
     const id = setTimeout(() => {
       RANGES.forEach((n) => void qc.prefetchQuery(usageQ(n, where, scope)));
       if (view === "heat") RANGES.forEach((n) => n > 1 && void qc.prefetchQuery(heatQ(n, where, scope)));
+      if (canChannels) (byChannel ? RANGES : [days]).forEach((n) => void qc.prefetchQuery(channelQ(n, where, scope)));
       if (!scoped) return;
       const other = scope === "used" ? "agents" : "used";
       void qc.prefetchQuery(usageQ(days, where, other));
@@ -449,7 +476,7 @@ export function UsagePage() {
       if (view === "heat" && days > 1) void qc.prefetchQuery(heatQ(days, where, other));
     }, 300);
     return () => clearTimeout(id);
-  }, [came, qc, view, where, scope, scoped, days]);
+  }, [came, qc, view, where, scope, scoped, days, canChannels, byChannel]);
   const rows = useMemo(() => (u?.rows ?? []).filter((r) => !hidden.has(r.agent)), [u, hidden]);
   // Attribute each quota window using usage in the same scope and on its execution node.
   const here = !where.node && !where.session && !where.peer;
@@ -468,6 +495,19 @@ export function UsagePage() {
   const monthU = useMemo(() => keyUsage(monthQ), [monthQ, keyUsage]);
   const s = useMemo(() => summarize(rows, day, m.value), [rows, day, m]);
   const groups = useMemo(() => grouped(u, s.byLogin, scope), [u, s.byLogin, scope]);
+  const cRows = useMemo(() => (cq.data?.rows ?? []).filter((r) => !hidden.has(r.agent)), [cq.data, hidden]);
+  const cs = useMemo(() => summarizeChannels(cRows, m.value), [cRows, m]);
+  const channelColors = useMemo(() => paint(cs.order.map((id) => id || "\u0001none")), [cs.order]);
+  const channelColor = (id: string) => channelColors.get(id || "\u0001none") ?? "var(--series-1)";
+  const channelLabel = (id: string) => cq.data?.channels?.[id] || (id ? `#${id}` : t("usage.noChannel"));
+  const chOn = (id: string) => !chToggled.has(id);
+  const chShown = cs.order.filter(chOn);
+  const chMany = cs.order.length > 1;
+  const chAll = chShown.length === cs.order.length;
+  const chSolo = chShown.length === 1 && chMany ? chShown[0] : undefined;
+  const chEveryone = () => setChToggled(new Set());
+  const chToggle = (id: string) => (chOn(id) && chShown.length === 1 ? chEveryone() : setChToggled((prev) => flip(prev, id)));
+  const chOnly = (id: string) => (cs.order.every((k) => chOn(k) === (k === id)) ? chEveryone() : setChToggled(new Set(cs.order.filter((k) => k !== id))));
   // Colours from every login in the range, so a harness taken out recolours no one: each its
   // avatar's, apart from the others' (hues.ts).
   // Include logins seen only in a quota window. Node views share the raw login's hue across nodes.
@@ -586,9 +626,13 @@ export function UsagePage() {
   // The last one shown taken out: everyone back, never an empty chart.
   const toggle = (id: string) => on(id) && shown.length === 1 ? everyone() : setFilter((current) => ({ ...current, toggled: flip(current.toggled, id) }));
   const sum = zero();
-  for (const x of s.byLogin) if (on(x.id)) add(sum, x.sum);
+  // What the figure counts, and with it the models: the channels left in once one is out, else
+  // the logins.
+  const picked = byChannel && !!cq.data && !chAll;
+  const active = picked ? cs.byChannel.filter((x) => chOn(x.id)) : s.byLogin.filter((x) => on(x.id));
+  for (const x of active) add(sum, x.sum);
   const whole = s.byLogin.reduce((a, x) => a + m.value(x.sum), 0);
-  const total = useGlide(m.value(sum), !!u, metric);
+  const chWhole = cs.byChannel.reduce((a, x) => a + m.value(x.sum), 0);
   const hit = hitRate(sum);
   const chip = (key: string, label: ReactNode, clear: () => void, mark?: ReactNode, className?: string) => (
     <button key={key} type="button" onClick={clear} className={cn("g-pop g-press flex h-5 min-w-0 items-center gap-1 rounded-full px-2 text-ink-2 hover:g-picked", className)}>
@@ -597,7 +641,15 @@ export function UsagePage() {
       <X size={11} className="shrink-0" />
     </button>
   );
-  const other = metric === "cost" ? t("usage.tokens", { n: tokens(totalOf(sum)) }) : sum.cost > 0 ? dollars(sum.cost) : "";
+  const otherParts =
+    metric === "cost"
+      ? sum.cacheRead > 0
+        ? [t("usage.netShort", { n: tokens(netOf(sum)) }), t("usage.cacheShort", { n: tokens(sum.cacheRead) })]
+        : [t("usage.tokens", { n: tokens(totalOf(sum)) })]
+      : metric === "net"
+        ? [sum.cost > 0 && dollars(sum.cost), sum.cacheRead > 0 && t("usage.cacheShort", { n: tokens(sum.cacheRead) })]
+        : [sum.cost > 0 && dollars(sum.cost), t("usage.netShort", { n: tokens(netOf(sum)) })];
+  const other = otherParts.filter(Boolean).join(" · ");
   const figures = [other, t("usage.turns", { n: sum.turns }), hit && t("usage.hit", { n: hit })].filter(Boolean).join(" · ");
   const localName = apps?.ownName || "Iridium";
   const pickerValue = placeID || "";
@@ -642,6 +694,7 @@ export function UsagePage() {
         capture();
         keptModels.current = null;
         everyone();
+        chEveryone();
         setDay(null);
         setUsageAt(v ? { peer: v } : {});
       }}
@@ -660,6 +713,7 @@ export function UsagePage() {
         capture();
         keptModels.current = null;
         everyone();
+        chEveryone();
         setDay(null);
         setScope(v);
       }}
@@ -673,7 +727,26 @@ export function UsagePage() {
       onChange={(v) => (capture(), setMetric(v))}
       options={[
         { value: "cost", label: t("usage.cost") },
+        { value: "net", label: t("usage.netMetric") },
         { value: "tokens", label: t("usage.tokensMetric") },
+      ]}
+    />
+  );
+  const dimPills = canChannels && (
+    <Pills
+      label={t("usage.dimension")}
+      value={byChannel ? "channels" : "people"}
+      onChange={(v) => {
+        if ((v === "channels") === byChannel) return;
+        capture();
+        everyone();
+        chEveryone();
+        setPeek(null);
+        setDim(v);
+      }}
+      options={[
+        { value: "people", label: t(nodes ? "usage.nodes" : "usage.sources") },
+        { value: "channels", label: t("usage.byChannel"), onAhead: () => void qc.prefetchQuery(channelQ(range, where, scope)) },
       ]}
     />
   );
@@ -706,7 +779,9 @@ export function UsagePage() {
         "shrink-0",
       ),
     day && chip("day", dayLabel(day), () => setDay(null), undefined, "shrink-0"),
-    (!all || filter.only) && chip("who", pickedName, everyone, pickedColor && <Dot color={pickedColor} on />, "shrink-0"),
+    byChannel
+      ? !chAll && chip("channel", chSolo !== undefined ? channelLabel(chSolo) : t("usage.picked", { n: chShown.length }), chEveryone, chSolo !== undefined ? <Dot color={channelColor(chSolo)} on /> : undefined, "shrink-0")
+      : (!all || filter.only) && chip("who", pickedName, everyone, pickedColor && <Dot color={pickedColor} on />, "shrink-0"),
   ];
   // Quota follows harness filters. Left-hand login and node selections apply to usage alone.
   const quotaShares = here && (
@@ -714,7 +789,7 @@ export function UsagePage() {
       color={loginColor} name={(id) => who(u?.terminals[id] ? u : weekU?.terminals[id] ? weekU : hourU?.terminals[id] ? hourU : monthU, id).name}
       nodes={nodes ? { order: groups.map((g) => g.id), name: groupName, avatar: (id) => u?.terminals[id]?.avatar || nodeIn(id, apps?.apps).face } : undefined} />
   );
-  const figure = u && <Figure text={metric === "cost" ? dollars(total) : tokens(Math.round(total))} k={metric} />;
+  const figure = u && <Figure value={m.value(sum)} k={metric} />;
   const chart = !u ? (
     <StacksWaiting days={days} h={chartH} />
   ) : heat ? (
@@ -723,77 +798,99 @@ export function UsagePage() {
     <StacksSwap k={String(range)} days={u.days} perDay={parts.perDay} order={parts.order} colors={parts.colors} on={parts.on} name={parts.name} sel={day} onSel={setDay} week={range === 7} m={m} h={chartH} wide={wide} />
   );
   const missingNodes = useMemo(() => (nodes ? (u?.missing ?? []).filter((id) => !groups.some((g) => g.id === id)) : []), [nodes, u?.missing, groups]);
-  const listName = t(nodes ? "usage.nodes" : "usage.sources");
+  const listName = byChannel ? t("usage.channels") : t(nodes ? "usage.nodes" : "usage.sources");
   const list = (
     <section ref={listRef} className="flex flex-col" aria-label={listName}>
-      {u && s.order.length === 0 && missingNodes.length === 0 && <p className="g-fade m-0 py-6 text-center text-sm text-ink-3">{t("usage.none")}</p>}
-      {!u && !q.isError && (
-        <div aria-hidden className="g-wait">
-          {[0, 1].map((i) => (
-            <div key={i} className="flex items-center gap-3 py-2">
-              <span className="block size-7 shrink-0 rounded-face bg-fill" />
-              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <span className="block h-3 rounded-full bg-fill" style={{ width: i ? "40%" : "55%" }} />
-                <span className="block h-1 rounded-full bg-fill" />
-              </span>
+      {byChannel ? (
+        <>
+          {cq.data && cs.order.length === 0 && <p className="g-fade m-0 py-6 text-center text-sm text-ink-3">{t("usage.none")}</p>}
+          {!cq.data && !cq.isError && (
+            <div aria-hidden className="g-wait">
+              {[0, 1].map((i) => (
+                <div key={i} className="flex items-center gap-3 py-2">
+                  <span className="block size-7 shrink-0 rounded-face bg-fill" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span className="block h-3 rounded-full bg-fill" style={{ width: i ? "40%" : "55%" }} />
+                    <span className="block h-1 rounded-full bg-fill" />
+                  </span>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
-      {/* Iridium's own first, then each app another's came by, whose under it (usagevia.ts);
-          an app's own alone, its row with no head over it. */}
-      {(() => {
-        const row = (x: LoginSum) => (
-          <LoginRow
-            key={x.id}
-            x={x}
-            u={u}
-            color={loginColor(x.id)}
-            whole={whole}
-            on={on(x.id)}
-            many={many}
-            metric={metric}
-            peek={peek === x.id}
-            onPeek={(o) => setPeek(o ? x.id : (c) => (c === x.id ? null : c))}
-            onToggle={() => toggle(x.id)}
-            onOnly={() => only({ login: x.id })}
-          />
-        );
-        return groups.map((g) => {
-          if (!nodes && g.id !== IRIDIUM && g.xs.length === 1 && g.xs[0]!.id === g.id) return row(g.xs[0]!);
-          const open = nodes ? opened.has(g.id) : !folded.has(g.id);
-          return (
-            <div key={`g:${g.id}`} className="flex flex-col">
-              <GroupHead
-                group={g} u={u} name={groupName(g.id)} metric={metric}
-                whole={whole} color={nodeColors.get(g.id)} on={g.xs.some((x) => on(x.id))} open={open}
-                onOpen={() => (nodes ? setOpened : setFolded)((prev) => flip(prev, g.id))}
-                onOnly={() => only({ group: g.id })}
+          )}
+          {cs.byChannel.length > 0 && <ChannelList xs={cs.byChannel} label={channelLabel} color={channelColor} whole={chWhole} on={chOn} metric={metric} onToggle={chToggle} onOnly={chOnly} />}
+        </>
+      ) : (
+        <>
+          {u && s.order.length === 0 && missingNodes.length === 0 && <p className="g-fade m-0 py-6 text-center text-sm text-ink-3">{t("usage.none")}</p>}
+          {!u && !q.isError && (
+            <div aria-hidden className="g-wait">
+              {[0, 1].map((i) => (
+                <div key={i} className="flex items-center gap-3 py-2">
+                  <span className="block size-7 shrink-0 rounded-face bg-fill" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                    <span className="block h-3 rounded-full bg-fill" style={{ width: i ? "40%" : "55%" }} />
+                    <span className="block h-1 rounded-full bg-fill" />
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {/* Iridium's own first, then each app another's came by, whose under it (usagevia.ts);
+              an app's own alone, its row with no head over it. */}
+          {(() => {
+            const row = (x: LoginSum) => (
+              <LoginRow
+                key={x.id}
+                x={x}
+                u={u}
+                color={loginColor(x.id)}
+                whole={whole}
+                on={on(x.id)}
+                many={many}
+                metric={metric}
+                peek={peek === x.id}
+                onPeek={(o) => setPeek(o ? x.id : (c) => (c === x.id ? null : c))}
+                onToggle={() => toggle(x.id)}
+                onOnly={() => only({ login: x.id })}
               />
-              {open && <div className="g-fade flex flex-col pl-5">{g.xs.map(row)}</div>}
-            </div>
-          );
-        });
-      })()}
-      {missingNodes.map((id) => {
-        const info = nodeIn(id, apps?.apps);
-        const name = u?.terminals[id]?.name ?? info.name;
-        const face = u?.terminals[id]?.avatar || info.face;
-        return (
-          <div key={`m:${id}`} className="g-fade -mx-1.5 flex min-w-0 items-center gap-2.5 px-1.5 py-1.5 opacity-50 grayscale">
-            <PeerFace src={face} size={26} id={id} name={name} />
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-            <span className="flex shrink-0 items-center gap-2 text-xs text-ink-3">
-              {!info.online && <span>{t("status.offline")}</span>}
-              <span>{t("usage.notIncluded")}</span>
-            </span>
-          </div>
-        );
-      })}
+            );
+            return groups.map((g) => {
+              if (!nodes && g.id !== IRIDIUM && g.xs.length === 1 && g.xs[0]!.id === g.id) return row(g.xs[0]!);
+              const open = nodes ? opened.has(g.id) : !folded.has(g.id);
+              return (
+                <div key={`g:${g.id}`} className="flex flex-col">
+                  <GroupHead
+                    group={g} u={u} name={groupName(g.id)} metric={metric}
+                    whole={whole} color={nodeColors.get(g.id)} on={g.xs.some((x) => on(x.id))} open={open}
+                    onOpen={() => (nodes ? setOpened : setFolded)((prev) => flip(prev, g.id))}
+                    onOnly={() => only({ group: g.id })}
+                  />
+                  {open && <div className="g-fade flex flex-col pl-5">{g.xs.map(row)}</div>}
+                </div>
+              );
+            });
+          })()}
+          {missingNodes.map((id) => {
+            const info = nodeIn(id, apps?.apps);
+            const name = u?.terminals[id]?.name ?? info.name;
+            const face = u?.terminals[id]?.avatar || info.face;
+            return (
+              <div key={`m:${id}`} className="g-fade -mx-1.5 flex min-w-0 items-center gap-2.5 px-1.5 py-1.5 opacity-50 grayscale">
+                <PeerFace src={face} size={26} id={id} name={name} />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+                <span className="flex shrink-0 items-center gap-2 text-xs text-ink-3">
+                  {!info.online && <span>{t("status.offline")}</span>}
+                  <span>{t("usage.notIncluded")}</span>
+                </span>
+              </div>
+            );
+          })}
+        </>
+      )}
     </section>
   );
   // Only once it has been a moment: a quick answer shows no spinner flashing.
-  const fetching = (q.isFetching || (heat && hq.isFetching)) && u && <span className="g-fade mr-1.5 grid [animation-delay:200ms]"><LoaderCircle size={14} className="animate-spin text-ink-4" /></span>;
+  const fetching = (q.isFetching || (heat && hq.isFetching) || (byChannel && cq.isFetching)) && u && <span className="g-fade mr-1.5 grid [animation-delay:200ms]"><LoaderCircle size={14} className="animate-spin text-ink-4" /></span>;
   return (
     <div ref={root} className="flex min-h-0 flex-1 flex-col">
       {/* The title's line as the file browser's; the page's two choices on it with the room, else
@@ -834,7 +931,7 @@ export function UsagePage() {
           <Harnesses on={(a) => !hidden.has(a)} onToggle={(a) => (capture(), toggleHarness(a))} onOnly={(a) => (capture(), onlyHarness(a))} />
         </div>
       )}
-      <div className={cn("no-bar min-h-0 flex-1 overflow-y-auto pb-4", wide ? "pt-2" : "pt-3")}>
+      <div data-pane="" className={cn("win-reach win-foot no-bar relative min-h-0 flex-1 overflow-y-auto pb-4", wide ? "pt-2" : "pt-3")}>
         <div className={cn("flex flex-col", wide ? "gap-5 px-5" : "gap-4 px-3")}>
           {q.isError && <p className="m-0 text-sm text-ink-3">{errText(q.error)}</p>}
           {wide ? (
@@ -876,11 +973,13 @@ export function UsagePage() {
               </section>
               <div className="grid grid-cols-2 items-start gap-8 border-t border-edge pt-3">
                 <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{listName}</span>
+                  <div className="flex min-h-6 items-center justify-between gap-2">
+                    {dimPills || <span className="text-[length:calc(11px*var(--s))] leading-4 text-ink-4">{listName}</span>}
+                  </div>
                   {list}
                 </div>
                 <div className="flex min-w-0 flex-col gap-6">
-                  {u && s.order.length > 0 && <ModelTable logins={s.byLogin.filter((x) => on(x.id))} />}
+                  {u && active.length > 0 && <ModelTable logins={active} />}
                   {quotaShares}
                 </div>
               </div>
@@ -893,7 +992,6 @@ export function UsagePage() {
                 {u ? (
                   <div className="g-fade flex flex-col">
                     <div className="flex items-end justify-between gap-2">
-                      {/* The figure leads: proportional digits, as a figure that stands alone. */}
                       {figure}
                       {metricPills}
                     </div>
@@ -931,6 +1029,7 @@ export function UsagePage() {
                   {chart}
                 </div>
               </section>
+              {dimPills && <div className="flex min-h-6 items-center">{dimPills}</div>}
               {list}
               {quotaShares}
             </>
@@ -1420,8 +1519,11 @@ function Hit({ s }: { s: Sum }) {
   return <span style={h < LOW_HIT ? { color: "var(--need)" } : undefined}>{hitRate(s)}</span>;
 }
 
-/** The figure: another measure is another figure, so it comes again rather than glide. */
-function Figure({ text, k }: { text: string; k: string }) {
+/** The figure: another measure is another figure, so it comes again rather than glide. It glides in
+ *  here, not in the page: each frame of it draws these few words again and nothing else. Its digits
+ *  are all as wide, so it holds still as it runs. */
+function Figure({ value, k }: { value: number; k: Metric }) {
+  const v = useGlide(value, k);
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef(k);
   useLayoutEffect(() => {
@@ -1432,14 +1534,14 @@ function Figure({ text, k }: { text: string; k: string }) {
     el.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: motion.dur(2), easing: motion.ease("out") });
   }, [k]);
   return (
-    <div ref={ref} className="min-w-0 truncate text-[length:calc(30px*var(--s))] leading-9 font-semibold tracking-tight" aria-live="polite">
-      {text}
+    <div ref={ref} className="min-w-0 truncate text-[length:calc(30px*var(--s))] leading-9 font-semibold tracking-tight tabular-nums" aria-live="polite">
+      {k === "cost" ? dollars(v) : tokens(Math.round(v))}
     </div>
   );
 }
 
-/** A login's part of everyone's, in its colour: a width that glides to a new share. A row moved in
- *  the list would lose a CSS transition; this one is the element's own. */
+/** A login's part of everyone's, in its colour: slid in from the left, it glides to a new share with
+ *  no layout. A row moved in the list would lose a CSS transition; this one is the element's own. */
 function ShareBar({ value, whole, color }: { value: number; whole: number; color: string }) {
   const share = whole && value ? Math.max(1, (value / whole) * 100) : 0;
   const ref = useRef<HTMLSpanElement>(null);
@@ -1449,12 +1551,12 @@ function ShareBar({ value, whole, color }: { value: number; whole: number; color
     const from = last.current;
     last.current = share;
     if (!el || reduced() || from === share) return;
-    const a = el.animate([{ width: `${from}%` }, { width: `${share}%` }], { duration: motion.dur(3), easing: motion.ease("out") });
+    const a = el.animate([{ transform: `translateX(${from - 100}%)` }, { transform: `translateX(${share - 100}%)` }], { duration: motion.dur(3), easing: motion.ease("out") });
     return () => a.cancel();
   }, [share]);
   return (
     <span className="mt-1.5 block h-1 w-full overflow-hidden rounded-full bg-fill" aria-hidden>
-      <span ref={ref} className="block h-full rounded-full" style={{ width: `${share}%`, background: color }} />
+      <span ref={ref} className="block h-full rounded-full" style={{ transform: `translateX(${share - 100}%)`, background: color }} />
     </span>
   );
 }
@@ -1463,40 +1565,99 @@ function ShareBar({ value, whole, color }: { value: number; whole: number; color
  *  colour. The row pressed takes it out of the chart or puts it back; right-clicked or held, it is
  *  the only one in (the user, 2026-11-12: as before its models folded open under it); out, the whole row faint and grey. Its models
  *  float out of its avatar, in a panel over the page (no row grows). */
-function LoginRow({ x, u, color, whole, on, many, metric, peek, onPeek, onToggle, onOnly }: { x: LoginSum; u: Usage | undefined; color: string; whole: number; on: boolean; many: boolean; metric: Metric; peek: boolean; onPeek: (o: boolean) => void; onToggle: () => void; onOnly: () => void }) {
-  const w = who(u, x.id);
-  const v = MEASURES[metric].value(x.sum);
-  const cost = x.sum.cost > 0 ? dollars(x.sum.cost) : "";
-  const main = metric === "cost" ? cost || "—" : tokens(totalOf(x.sum));
-  const second = metric === "cost" ? tokens(totalOf(x.sum)) : cost;
+function rowMeasures(sum: Sum, metric: Metric): [string, string] {
+  const cost = sum.cost > 0 ? dollars(sum.cost) : "";
+  if (metric === "cost") return [cost || "—", tokens(totalOf(sum))];
+  if (metric === "net") return [tokens(netOf(sum)), cost || (sum.cacheRead > 0 ? t("usage.cacheShort", { n: tokens(sum.cacheRead) }) : "")];
+  return [tokens(totalOf(sum)), cost];
+}
+
+function SumRow({ x, row, name, mark, color, whole, on, many, metric, peek, onPeek, onToggle, onOnly }: { x: LoginSum; row: string; name: string; mark: (size: number) => ReactNode; color: string; whole: number; on: boolean; many: boolean; metric: Metric; peek: boolean; onPeek: (o: boolean) => void; onToggle: () => void; onOnly: () => void }) {
+  const [main, second] = rowMeasures(x.sum, metric);
   const hold = useHold(onToggle, onOnly);
   const text = (
     // Out of the chart, the whole row fades and loses its colour, avatar and bar too (the user,
     // 2026-11-12: plainly, as at first; no 已移出 badge).
     <span className={cn("flex min-w-0 flex-1 flex-col py-0.5 transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>
       <span className="flex w-full items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{w.name}</span>
-        <span className="shrink-0 text-xs text-ink-3 tabular-nums">{second}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+        {second && <span className="shrink-0 text-xs text-ink-3 tabular-nums">{second}</span>}
         <span className="shrink-0 text-sm font-semibold tabular-nums">{main}</span>
       </span>
-      <ShareBar value={v} whole={whole} color={color} />
+      <ShareBar value={MEASURES[metric].value(x.sum)} whole={whole} color={color} />
     </span>
   );
-  const models = <Models open={peek} onOpen={onPeek} x={x} name={w.name} mark={<span className={cn("grid transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>{w.mark(26, color)}</span>} small={w.mark(20, color)} />;
   return (
-    <div data-row={x.id} className="g-fade -mx-1.5 flex min-w-0 items-center">
+    <div data-row={row} className="-mx-1.5 flex min-w-0 items-center gap-1 rounded-md px-1.5 transition-colors duration-(--dur-2) hover:g-picked">
+      <Models open={peek} onOpen={onPeek} x={x} name={name} mark={<span className={cn("grid transition-[opacity,filter] duration-(--dur-2)", !on && OUT)}>{mark(26)}</span>} small={mark(20)} />
       {many ? (
-        <button type="button" aria-pressed={on} aria-label={w.name} {...hold} className={cn("g-press flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-1.5 py-1.5 text-left outline-offset-1 transition-colors duration-(--dur-2) hover:g-picked", PRESS)}>
-          {models}
-          {/* No tip over it (kumo, 2026-12-03: 不需要); over the avatar, its models. */}
+        <button type="button" aria-pressed={on} aria-label={name} {...hold} className={cn("g-press flex min-w-0 flex-1 items-center py-1.5 pl-1.5 text-left outline-offset-1", PRESS)}>
           {text}
         </button>
       ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 px-1.5 py-1.5">
-          {models}
+        <div className="flex min-w-0 flex-1 items-center py-1.5 pl-1.5">
           {text}
         </div>
       )}
+    </div>
+  );
+}
+
+function LoginRow({ u, ...p }: Omit<Parameters<typeof SumRow>[0], "row" | "name" | "mark"> & { u: Usage | undefined }) {
+  const w = who(u, p.x.id);
+  return (
+    <div className="g-fade">
+      <SumRow {...p} row={p.x.id} name={w.name} mark={(size) => w.mark(size, p.color)} />
+    </div>
+  );
+}
+
+type ChannelActs = { toggle: (id: string) => void; only: (id: string) => void; peek: (id: string, open: boolean) => void };
+
+/** A channel's row in ChannelList: drawn again only as what it says changes, not as the list scrolls. */
+const ChannelRow = memo(function ChannelRow({ acts, ...p }: Omit<Parameters<typeof SumRow>[0], "row" | "mark" | "onPeek" | "onToggle" | "onOnly"> & { acts: RefObject<ChannelActs> }) {
+  const id = p.x.id;
+  const mark = (size: number) => (
+    <span className="grid shrink-0 place-items-center rounded-face g-disc" style={{ width: size, height: size, color: p.color }} aria-hidden>
+      <Hash size={Math.round(size * 0.52)} strokeWidth={2} />
+    </span>
+  );
+  return <SumRow {...p} row={`ch:${id}`} mark={mark} onPeek={(o) => acts.current.peek(id, o)} onToggle={() => acts.current.toggle(id)} onOnly={() => acts.current.only(id)} />;
+});
+
+/** The channels, the most first: hundreds in a month, so only the rows in the page's view are drawn
+ *  (virtual.ts), with the one that has the focus and the one whose models are open. */
+function ChannelList({ xs, label, color, whole, on, metric, onToggle, onOnly }: { xs: LoginSum[]; label: (id: string) => string; color: (id: string) => string; whole: number; on: (id: string) => boolean; metric: Metric; onToggle: (id: string) => void; onOnly: (id: string) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const { box, view } = useViewport(list);
+  const [rowHeight, observeRow] = useRowHeight(50);
+  const [peek, setPeek] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  // It scrolls with the page: the pane it is in is the page's.
+  const place = useCallback((el: HTMLDivElement | null) => {
+    list.current = el;
+    box.current = el?.closest<HTMLDivElement>("[data-pane]") ?? null;
+  }, [box]);
+  const acts = useRef<ChannelActs>(null!);
+  acts.current = { toggle: onToggle, only: onOnly, peek: (id, open) => setPeek(open ? id : (c) => (c === id ? null : c)) };
+  const kept = [peek, focused].map((id) => xs.findIndex((x) => x.id === id)).filter((i) => i >= 0);
+  const { indices } = virtualRows(xs.length, Math.floor(view.top / rowHeight), Math.ceil((view.top + view.height) / rowHeight), kept);
+  return (
+    <div
+      ref={place}
+      role="list"
+      className="g-fade relative"
+      style={{ height: xs.length * rowHeight }}
+      onBlur={() => setFocused(null)}
+    >
+      {indices.map((i, n) => {
+        const x = xs[i]!;
+        return (
+          <div key={x.id} ref={n === 0 ? observeRow : undefined} role="listitem" aria-setsize={xs.length} aria-posinset={i + 1} className="absolute inset-x-0" style={{ top: i * rowHeight }} onFocus={() => setFocused(x.id)}>
+            <ChannelRow x={x} name={label(x.id)} color={color(x.id)} whole={whole} on={on(x.id)} many={xs.length > 1} metric={metric} peek={peek === x.id} acts={acts} />
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -1516,9 +1677,7 @@ function GroupHead({ group: { id, xs }, u, name, metric, whole, color, on, open,
   const sum = zero();
   for (const x of xs) add(sum, x.sum);
   const w = id === IRIDIUM ? null : u?.terminals[id];
-  const cost = sum.cost > 0 ? dollars(sum.cost) : "";
-  const main = metric === "cost" ? cost || "—" : tokens(totalOf(sum));
-  const second = metric === "cost" ? tokens(totalOf(sum)) : cost;
+  const [main, second] = rowMeasures(sum, metric);
   const hold = useHold(onOpen, onOnly);
   return (
     <div data-row={`g:${id}`} className="g-fade -mx-1.5 flex min-w-0 items-center">
@@ -1544,31 +1703,27 @@ function GroupHead({ group: { id, xs }, u, name, metric, whole, color, on, open,
 /** A login out of the chart: faint and grey. */
 const OUT = "opacity-35 grayscale";
 
-/** A login's avatar, and its models in a panel floating out of it (the user, 2026-11-12: no key
- *  of their own): with the pointer over it only; each one's hit rate, tokens and cost, the login's
- *  own over them. A press on the avatar is the row's. */
+/** A login's or channel's avatar, and its models in a panel floating out of it: opens on pointer
+ *  hover on desktop and on tap, click, or keyboard activation on every device (WCAG 2.1.1, 1.4.13);
+ *  each model's hit rate, tokens and cost, with the row's summary over them. */
 /** top: what goes over it all (a computer's quota). */
 function Models({ open, onOpen, x, name, mark, small, top }: { open: boolean; onOpen: (o: boolean) => void; x: LoginSum; name: string; mark: ReactNode; small: ReactNode; top?: ReactNode }) {
+  const phone = useMedia(PHONE);
   const hit = hitRate(x.sum);
   const cost = x.sum.cost > 0 ? dollars(x.sum.cost) : "";
   return (
     <Popover.Root open={open} onOpenChange={onOpen}>
       <Popover.Trigger
-        nativeButton={false}
         openOnHover
         delay={120}
         closeDelay={120}
-        render={<span />}
+        render={<button type="button" />}
         aria-label={t("usage.modelsOf", { name })}
-        // Only the pointer over it opens the panel (the user, 2026-11-12): a press is the row's, in
-        // or out of the chart (held or right-clicked: the only one), never the panel's (Base UI's
-        // press would pin it open, or close it).
-        onClick={(e) => e.preventBaseUIHandler()}
-        className="grid size-8 shrink-0 place-items-center rounded-face transition-transform duration-(--dur-2) ease-(--ease-out) hover:scale-110 data-[popup-open]:scale-110"
+        className="g-press grid size-8 shrink-0 place-items-center rounded-face outline-offset-1 transition-transform duration-(--dur-2) ease-(--ease-out) hover:scale-110 data-[popup-open]:scale-110 pointer-coarse:size-9"
       >
         {mark}
       </Popover.Trigger>
-      <PopSurface side="right" align="start" sideOffset={8} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] p-3">
+      <PopSurface side={phone ? "bottom" : "right"} align="start" sideOffset={8} className="w-[min(calc(320px*var(--s)),calc(100vw-16px))] p-3">
         {top}
         <div className="flex min-w-0 items-center gap-2 pb-2">
           {small}

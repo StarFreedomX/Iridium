@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -44,8 +45,8 @@ func TestRetryNamedInvitation(t *testing.T) {
 	path := "/v1/internal/channels/" + ch + "/members"
 	req := api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}
 	var failure api.Error
-	l.want(500, "web", "POST", path, req, &failure)
-	if !strings.Contains(failure.Message, agent.ErrNoProgram.Error()) {
+	l.want(400, "web", "POST", path, req, &failure)
+	if failure.Code != "not_installed" || !strings.Contains(failure.Message, agent.ErrNoProgram.Error()) {
 		t.Fatalf("start error: %+v", failure)
 	}
 	var agents []api.ManagedAgent
@@ -526,5 +527,216 @@ func TestChannelLastSaidColor(t *testing.T) {
 	row, _ = l.s.channelRow(ch)
 	if row.Last == nil || row.Last.Color != "" {
 		t.Fatalf("cleared color still present on last: %+v", row.Last)
+	}
+}
+
+// A trailing status-only agent message (e.g. only <iridium:working/> with no body text) must not
+// leave the channel preview blank ("Nick: "); it falls back to the previous spoken message, uses
+// wait text when present, or leaves Last nil if nothing has words yet.
+func TestChannelLastSaidSkipsEmptyStatusMessages(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"})
+	l.waitReply("web", ch, "ok: hello")
+	ag := l.agentOf(ch)
+
+	addStatus := func(channelID string, w *channel.WaitNote) {
+		t.Helper()
+		m, err := l.s.ch.Begin(channelID, ag, "", false, 0)
+		if err != nil {
+			t.Fatalf("begin status-only message: %v", err)
+		}
+		if _, ok := l.s.ch.Revise(channelID, m.Seq, nil, func(d *channel.Data) {
+			d.Final = true
+			d.Wait = w
+		}); !ok {
+			t.Fatalf("revise status-only message failed")
+		}
+	}
+
+	// Trailing <iridium:working/> with no text keeps the preceding reply as preview.
+	addStatus(ch, &channel.WaitNote{Working: true})
+	row, ok := l.s.channelRow(ch)
+	if !ok || row.Last == nil || row.Last.Text != "ok: #1: hello" {
+		t.Fatalf("after working-only message: got ok=%v last=%+v, want text %q", ok, row.Last, "ok: #1: hello")
+	}
+
+	// Trailing status-only message with a wait note previews the wait text.
+	addStatus(ch, &channel.WaitNote{Text: "确认方案后继续"})
+	row, ok = l.s.channelRow(ch)
+	if !ok || row.Last == nil || row.Last.Text != "确认方案后继续" {
+		t.Fatalf("after wait-note-only message: got ok=%v last=%+v, want text %q", ok, row.Last, "确认方案后继续")
+	}
+
+	// A channel whose only message is status-only has nil Last rather than empty Text.
+	bare := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	addStatus(bare, &channel.WaitNote{Working: true})
+	row, ok = l.s.channelRow(bare)
+	if !ok || row.Last != nil {
+		t.Fatalf("bare channel with only working tag: got ok=%v last=%+v, want nil Last", ok, row.Last)
+	}
+}
+
+// A remote Link event for a status-only message (empty content, e.g. <iridium:working/>) must
+// preserve the cached Last preview instead of overwriting it with empty text.
+func TestRemoteEventPreservesLastOnEmptyStatusMessage(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const app = "peer"
+	const ch = "peer/c1"
+	l.s.remotes.update(l.s, app, func(n *remoteNode) {
+		n.Channels = []satori.Channel{{
+			ID:   ch,
+			Name: "Peer Room",
+			Data: &api.Session{
+				ID:      ch,
+				Channel: true,
+				Title:   "Peer Room",
+				Last:    &api.LastSaid{Role: "assistant", Nick: "Satoshi", Text: "正在排查问题", At: 1000},
+			},
+		}}
+	})
+
+	lastOf := func() *api.LastSaid {
+		var got *api.LastSaid
+		l.s.remotes.read(l.s, app, func(n *remoteNode) {
+			got = n.Channels[0].Data.Last
+		})
+		return got
+	}
+
+	l.s.remoteEvent(app, satori.Event{
+		Type:    "message-created",
+		Channel: &satori.Channel{ID: "c1"},
+		Message: &satori.Message{
+			ID:        "12",
+			Content:   "",
+			CreatedAt: 2000,
+			User:      &satori.User{ID: "peer/agent:s1", Name: "Satoshi"},
+			Data:      map[string]any{"kind": "reply", "wait": map[string]any{"working": true}},
+		},
+	})
+	if got := lastOf(); got == nil || got.Text != "正在排查问题" {
+		t.Fatalf("working-only remote event overwrote preview: got %+v", got)
+	}
+
+	l.s.remoteEvent(app, satori.Event{
+		Type:    "message-created",
+		Channel: &satori.Channel{ID: "c1"},
+		Message: &satori.Message{
+			ID:        "13",
+			Content:   "",
+			CreatedAt: 3000,
+			User:      &satori.User{ID: "peer/agent:s1", Name: "Satoshi"},
+			Data:      map[string]any{"kind": "reply", "wait": map[string]any{"text": "等确认"}},
+		},
+	})
+	if got := lastOf(); got == nil || got.Text != "等确认" {
+		t.Fatalf("wait-text remote event preview: got %+v, want %q", got, "等确认")
+	}
+}
+
+// Who speaks in a linked node's channel is one of its row's voices at once, before the node's list
+// is read again: a person alone, each once, the row read before not written in.
+func TestRemoteEventAddsVoice(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	const app = "peer"
+	first := &api.Session{ID: "peer/c1", Channel: true, Voices: []string{"peer/ann"}}
+	l.s.remotes.update(l.s, app, func(n *remoteNode) {
+		n.Channels = []satori.Channel{{ID: "peer/c1", Data: first}, {ID: "peer/c2", Data: &api.Session{ID: "peer/c2", Channel: true}}}
+	})
+	say := func(id, who, kind string) {
+		l.s.remoteEvent(app, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: "c1"}, Message: &satori.Message{
+			ID: id, Content: "hi", CreatedAt: 1000, User: &satori.User{ID: who, Name: "x"}, Data: map[string]any{"kind": kind},
+		}})
+	}
+	me := ident.PersonOf(l.s.self, "kumo")
+	say("1", me, "user")
+	say("2", me, "user")
+	say("3", "peer/agent:s1", "reply")
+	l.s.remotes.read(l.s, app, func(n *remoteNode) {
+		if got := n.Channels[0].Data.Voices; !slices.Equal(got, []string{"peer/ann", me}) {
+			t.Errorf("voices: %v", got)
+		}
+		if got := n.Channels[1].Data.Voices; len(got) != 0 {
+			t.Errorf("another channel's voices: %v", got)
+		}
+	})
+	if len(first.Voices) != 1 {
+		t.Errorf("the row read before was written in: %v", first.Voices)
+	}
+}
+
+func TestChannelAgentWakeFrom(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	ag := l.agentOf(ch)
+	member := ident.AgentOf(l.s.self, ag)
+
+	// Default first agent wakes on creator's plain messages.
+	agents, _ := l.s.channelOf(ch)
+	if len(agents) != 1 || len(agents[0].WakeFrom) == 0 {
+		t.Fatalf("initial channelOf WakeFrom: got %+v", agents)
+	}
+
+	// Word-filtered and script triggers must not be treated as plain-message WakeFrom;
+	// plain message trigger with "*" populates WakeFrom.
+	on := []api.Trigger{
+		{Message: &api.MessageTrigger{From: []string{"*"}, Words: []string{"ping"}}},
+		{Message: &api.MessageTrigger{From: []string{"*"}}, Text: "run"},
+		{Message: &api.MessageTrigger{From: []string{"*"}}},
+	}
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+member, api.MemberPatch{On: &on}, nil)
+	agents, _ = l.s.channelOf(ch)
+	if len(agents) != 1 || !slices.Equal(agents[0].WakeFrom, []string{"*"}) {
+		t.Fatalf("patched channelOf WakeFrom: got %+v, want [*]", agents)
+	}
+
+	// Clearing plain triggers clears WakeFrom.
+	empty := []api.Trigger{{Message: &api.MessageTrigger{From: []string{"*"}, Words: []string{"only-word"}}}}
+	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+member, api.MemberPatch{On: &empty}, nil)
+	agents, _ = l.s.channelOf(ch)
+	if len(agents) != 1 || len(agents[0].WakeFrom) != 0 {
+		t.Fatalf("cleared channelOf WakeFrom: got %+v, want empty", agents)
+	}
+}
+
+// A channel's people are read from the brief list: who they are there is as in the whole one.
+func TestAppListBriefSaysTheSamePeople(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	now := time.Now()
+	bot := l.newApp("BotA")
+	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "u-ok", "Alice", now); err != nil || !ok {
+		t.Fatalf("AddApprovedLogin: ok=%v err=%v", ok, err)
+	}
+	if err := l.s.st.TouchLogin(bot.App.ID, "u-wait", now); err != nil {
+		t.Fatal(err)
+	}
+	pc := l.newApp("CompA")
+	if err := l.s.st.SetMachine(pc.App.ID, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	who := func(full bool) (apps []api.App, logins []api.Login) {
+		t.Helper()
+		all, err := l.s.appList(full)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range all.Apps {
+			apps = append(apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Host: a.Host, Web: a.Web, Online: a.Online, CreatedAt: a.CreatedAt})
+		}
+		for _, x := range all.Logins {
+			logins = append(logins, api.Login{App: x.App, ID: x.ID, Name: x.Name, Avatar: x.Avatar, CreatedAt: x.CreatedAt, ApprovedAt: x.ApprovedAt})
+		}
+		return apps, logins
+	}
+	apps, logins := who(false)
+	wantApps, wantLogins := who(true)
+	if !reflect.DeepEqual(apps, wantApps) || !reflect.DeepEqual(logins, wantLogins) {
+		t.Fatalf("brief list:\n apps %+v\n want %+v\n logins %+v\n want %+v", apps, wantApps, logins, wantLogins)
 	}
 }

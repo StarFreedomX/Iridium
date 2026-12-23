@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote"
 	"github.com/kumoSleeping/iridium/internal/remote/executor"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A folder group made by hand (POST internal/guilds; kumo, 2026-12-08): of a folder here by one
@@ -238,6 +239,60 @@ func TestCreateGuild(t *testing.T) {
 	// Still cannot create a group on the server itself.
 	if code := guestOwner.do("POST", route, api.NewGuild{Path: atHost(proj)}, nil); code != 403 {
 		t.Fatalf("guestowner creating group on host: %d, want 403", code)
+	}
+	// Its computer's group is its owner's to name, not to bind elsewhere or order; another
+	// member's not at all.
+	gid := func(g api.Workspace) string { return route + "/" + strconv.FormatInt(g.ID, 10) }
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "member", Harness: []string{"claude"}, Guilds: []int64{gGuest.ID}}, &inv)
+	member := enter(l, inv.URL)
+	var mMe api.Me
+	member.do("GET", "/v1/internal/me", nil, &mMe)
+	if code := member.do("PATCH", gid(gGuest), api.GuildPatch{Name: new("mine")}, nil); code != 403 {
+		t.Errorf("another member's group renamed: %d, want 403", code)
+	}
+	if code := member.do("DELETE", gid(gGuest), nil, nil); code != 403 {
+		t.Errorf("another member's group removed: %d, want 403", code)
+	}
+	if code := guestOwner.do("PATCH", gid(gGuest), api.GuildPatch{Name: new("mine")}, nil); code != 200 {
+		t.Errorf("its owner naming it: %d", code)
+	}
+	for _, p := range []api.GuildPatch{{Path: new("")}, {Position: new(0)}, {Parent: new(int64(0))}} {
+		if code := guestOwner.do("PATCH", gid(gGuest), p, nil); code != 403 {
+			t.Errorf("its owner, %+v: %d, want 403", p, code)
+		}
+	}
+	if code := guestOwner.do("PATCH", gid(g), api.GuildPatch{Name: new("x")}, nil); code != 403 {
+		t.Errorf("a group at another's computer renamed: %d, want 403", code)
+	}
+	// Removed by its owner, a member not given every group: its channels are in none, still seen.
+	if err := l.s.setHostAccess(goMe.Login, store.Access{Bash: true, Harness: []string{"claude"}, Guilds: []int64{gGuest.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	owner := caller{Identity: l.s.webWho(goMe.Login, "")}
+	kept, err := l.s.create(context.Background(), owner, api.NewSession{Cwd: atComputer("win", filepath.ToSlash(winProj)), Workspace: gGuest.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws := l.s.st.Overlay(kept).Workspace; ws != gGuest.ID {
+		t.Fatalf("a channel at win in group %d, want %d", ws, gGuest.ID)
+	}
+	if code := guestOwner.do("DELETE", gid(gGuest), nil, nil); code != 200 {
+		t.Errorf("its owner removing it: %d", code)
+	}
+	if ws := l.s.st.Overlay(kept).Workspace; ws != 0 {
+		t.Errorf("its channel still in group %d", ws)
+	}
+	if _, err := l.s.seeing(owner, kept); err != nil {
+		t.Errorf("the owner lost its channel with the group: %v", err)
+	}
+
+	// A member not given every group sees the one it makes, bound to no folder.
+	var bare api.Workspace
+	if code := member.do("POST", route, api.NewGuild{Name: "ideas"}, &bare); code != 200 {
+		t.Fatalf("a member making a group: %d", code)
+	}
+	if !l.s.seesGuild(caller{Identity: l.s.webWho(mMe.Login, "")}, bare.ID) {
+		t.Errorf("a member does not see the group it made: %+v", bare)
 	}
 
 	stop()

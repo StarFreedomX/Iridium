@@ -1,7 +1,9 @@
 package desktop
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,6 +146,32 @@ func TestPaneIn(t *testing.T) {
 	}
 }
 
+func TestHomeHelloRestoresConsoleInItsWindow(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_STATE_HOME", home)
+	t.Setenv("LOCALAPPDATA", home)
+	t.Setenv("IR_APP_CONFIG", filepath.Join(home, "app.json"))
+	const target = "https://beta.example"
+	c := Config{Theme: "dark", Lang: "en", Servers: []Server{{URL: target}}}
+	front := &mainWin{win: &mygo.Window{}, home: &pane{}, shown: target, view: "console"}
+	m := &mainWin{win: &mygo.Window{}, home: &pane{}, view: "console", focusServer: target}
+	m.home.loading.Store(true)
+	u := &ui{main: front, mains: []*mainWin{front, m}, upd: &selfUpdate{}}
+
+	msg := u.homeHello(m.win, c)
+	st, ok := msg["console"].(ConsoleState)
+	if !ok || msg["view"] != "console" || msg["focusServer"] != target || len(st.Peers) != 1 || st.Peers[0].URL != target {
+		t.Fatalf("missing console or requested peer on first load: %v", msg)
+	}
+	if msg := u.homeHello(m.win, c); msg["view"] != "console" || msg["console"] == nil || msg["focusServer"] != nil {
+		t.Fatalf("reload must restore the settings without reopening the peer: %v", msg)
+	}
+	if msg := u.homeHello(front.win, c); msg["view"] != nil || msg["console"] != nil {
+		t.Fatalf("hidden home page reopened the console: %v", msg)
+	}
+}
+
 func findMenuItem(items []*mygo.MenuItem, accel string) *mygo.MenuItem {
 	for _, it := range items {
 		if it.Accelerator == accel {
@@ -231,6 +259,40 @@ func TestWindowKeys(t *testing.T) {
 		}
 		if railWidth(goos) != 60 {
 			t.Fatalf("%s rail %v", goos, railWidth(goos))
+		}
+	}
+}
+
+func TestAppLogBoundedRotationAndGatewayDetectionJS(t *testing.T) {
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "app.log")
+	logf, closer := openAppLog(logPath)
+	if closer == nil {
+		t.Fatal("expected bounded writer closer")
+	}
+	defer closer.Close()
+
+	// Write > 5 MiB across many calls: disk usage of app.log + app.log.1 must stay <= 8 MiB.
+	chunk := strings.Repeat("x", 64<<10)
+	for range 96 {
+		logf("%s", chunk)
+	}
+	st0, err := os.Stat(logPath)
+	if err != nil {
+		t.Fatalf("stat app.log: %v", err)
+	}
+	st1, err := os.Stat(logPath + ".1")
+	if err != nil {
+		t.Fatalf("expected rotated app.log.1: %v", err)
+	}
+	if st0.Size() > appLogMaxBytes || st1.Size() > appLogMaxBytes || st0.Size()+st1.Size() > 2*appLogMaxBytes {
+		t.Fatalf("unbounded log sizes: app.log=%d app.log.1=%d", st0.Size(), st1.Size())
+	}
+
+	// Verify pageJS detects missing #root (gateway 502/503 HTML) while respecting ir-starting and /_ir/ or /v1/.
+	for _, want := range []string{`meta[name="ir-starting"]`, `!r){`, `/^\/(_ir|v1)(\/|$)/`, `empty page: `} {
+		if !strings.Contains(pageJS, want) {
+			t.Errorf("pageJS missing %q", want)
 		}
 	}
 }

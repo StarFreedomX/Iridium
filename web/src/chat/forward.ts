@@ -4,6 +4,7 @@
 import { parse, type El } from "../satori";
 import { fencedAt } from "./codeparts";
 import type { Msg } from "./channel/lib";
+import { splitProcs, type ProcRefItem } from "./refs";
 import { agentID, scriptID } from "../who";
 
 /** A file of a forwarded message: a file of the message the forward is in (its ref among that
@@ -119,11 +120,16 @@ export function forwardPlain(f: Fwd, indent = ""): string {
 /** Words and the forwards taken out of them, as plain text (copied). */
 export const withForwards = (text: string, fs: readonly Fwd[] = []) => [text, ...fs.map((f) => forwardPlain(f))].filter(Boolean).join("\n\n");
 
-const split = new WeakMap<object, { words: string; forwards: Fwd[] }>();
-/** A message's words and the forwards in them (splitForwards), kept per message: drawn often. */
-export function msgWords(m: { text: string }): { words: string; forwards: Fwd[] } {
+const split = new WeakMap<object, { words: string; forwards: Fwd[]; procs: ProcRefItem[] }>();
+/** A message's words, forwards (splitForwards), and standalone handed processes (splitProcs), kept per message: drawn often. */
+export function msgWords(m: { text: string }): { words: string; forwards: Fwd[]; procs: ProcRefItem[] } {
   let w = split.get(m);
-  if (!w) split.set(m, (w = splitForwards(m.text)));
+  if (!w) {
+    const f = splitForwards(m.text);
+    const p = splitProcs(f.words);
+    w = { words: p.words, forwards: f.forwards, procs: p.procs };
+    split.set(m, w);
+  }
   return w;
 }
 

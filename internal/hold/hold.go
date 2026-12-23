@@ -17,6 +17,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -26,14 +28,15 @@ import (
 
 // Files of a hold directory.
 const (
-	FileSpec   = "spec.json" // what to run, written by the daemon before the holder starts (0600)
-	FileIn     = "in"        // named pipe: lines for the agent's stdin (on Windows a pipe of its own, pipeName)
-	FileInLog  = "in.log"    // each line written to stdin, after the size of out.log at the time and a space
-	FileOutLog = "out.log"   // the agent's stdout, byte for byte; appended to by every agent process
-	FileErrLog = "err.log"   // the agent's stderr, and the holder's own complaints
-	FileExit   = "exit"      // one JSON line: how the agent (or the holder) ended
-	FilePID    = "pid"       // the agent's pid, once it runs
-	FileLock   = "lock"      // flocked while a holder runs here
+	FileSpec      = "spec.json"  // what to run, written by the daemon before the holder starts (0600)
+	FileIn        = "in"         // named pipe: lines for the agent's stdin (on Windows a pipe of its own, pipeName)
+	FileInLog     = "in.log"     // each line written to stdin, after the size of out.log at the time and a space
+	FileOutLog    = "out.log"    // the agent's stdout, byte for byte; appended to by every agent process
+	FileErrLog    = "err.log"    // the agent's stderr, and the holder's own complaints
+	FileExit      = "exit"       // one JSON line: how the agent (or the holder) ended
+	FilePID       = "pid"        // the agent's pid, once it runs
+	FileHolderPID = "holder.pid" // the holder supervisor's own pid, while it holds FileLock
+	FileLock      = "lock"       // flocked while a holder runs here
 )
 
 // Spec is what the holder runs. Env is the agent's whole environment: none of the holder's own
@@ -45,6 +48,20 @@ type Spec struct {
 	// How long SIGTERM waits after closing stdin before it signals the process group, and again
 	// before SIGKILL. 0: DefaultStopGrace.
 	StopGraceMS int `json:"stopGraceMs,omitempty"`
+	// DirectTerm: on stop signal, close stdin and immediately send SIGTERM to the child's
+	// process group (skipping the stdin-only wait used by interactive agents).
+	DirectTerm bool `json:"directTerm,omitempty"`
+	// StopCmd, when non-empty, is written as a line to the child's stdin on stop signal
+	// before closing stdin and waiting StopGrace prior to SIGTERM (e.g. "stop" for game servers).
+	StopCmd string `json:"stopCmd,omitempty"`
+	// MaxLogBytes, when > 0, caps out.log and err.log by rotating each to .1 at this size.
+	MaxLogBytes int64 `json:"maxLogBytes,omitempty"`
+	// NoStdin binds the child's stdin to /dev/null and skips opening the input pipe
+	// (for one-shot shell commands that expect immediate EOF on stdin).
+	NoStdin bool `json:"noStdin,omitempty"`
+	// Tmp is the child's TMPDIR, made where it is not ("" the environment's own). It stays past the
+	// child's end, for the next one: whoever gave it removes it.
+	Tmp string `json:"tmp,omitempty"`
 }
 
 // DefaultStopGrace leaves Claude time to finish its transcript after stdin closes (Rhodium §6.2).
@@ -65,6 +82,10 @@ const CodeCannotStart = 127
 // Main is `iridium hold ...`: `hold <dir>` holds one agent process; `hold --stop-post <dir>` is the
 // unit's ExecStopPost; `hold --unit <file>` is the supervisor of a platform.Detached unit.
 func Main(args []string) int {
+	// Holders reuse the main Iridium binary; tighten GC and heap limit so N idle holders
+	// keep a small RSS footprint instead of growing to default 20-35 MB each.
+	debug.SetMemoryLimit(16 << 20)
+	debug.SetGCPercent(50)
 	if code, ok := platform.Supervise(args); ok {
 		return code
 	}
@@ -99,6 +120,9 @@ func Run(dir string) int {
 		return 1
 	}
 	defer unlock()
+	if err := writeFile(filepath.Join(dir, FileHolderPID), []byte(strconv.Itoa(os.Getpid())+"\n")); err != nil {
+		logf("writing the holder pid file: %v", err)
+	}
 
 	cannot := func(format string, a ...any) int {
 		logf(format, a...)
@@ -113,20 +137,51 @@ func Run(dir string) int {
 	if err != nil {
 		return cannot("bad spec: %v", err)
 	}
-	out, err := os.OpenFile(filepath.Join(dir, FileOutLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
-	if err != nil {
-		return cannot("%v", err)
+	var stdoutW io.Writer
+	var stderrW io.Writer = errLog
+	var outSize func() int64
+	if spec.MaxLogBytes > 0 {
+		bwOut, berr := newBoundedWriter(filepath.Join(dir, FileOutLog), spec.MaxLogBytes)
+		if berr != nil {
+			return cannot("%v", berr)
+		}
+		defer bwOut.Close()
+		_ = errLog.Close()
+		bwErr, berr := newBoundedWriter(filepath.Join(dir, FileErrLog), spec.MaxLogBytes)
+		if berr != nil {
+			return cannot("%v", berr)
+		}
+		defer bwErr.Close()
+		logf = func(format string, a ...any) { fmt.Fprintf(bwErr, "iridium-hold: "+format+"\n", a...) }
+		stdoutW = bwOut
+		stderrW = bwErr
+		outSize = bwOut.Size
+	} else {
+		out, oerr := os.OpenFile(filepath.Join(dir, FileOutLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if oerr != nil {
+			return cannot("%v", oerr)
+		}
+		defer out.Close()
+		// A line the last agent left without its newline would swallow this one's first line.
+		if err := endLine(out, filepath.Join(dir, FileOutLog)); err != nil {
+			return cannot("%v", err)
+		}
+		stdoutW = out
+		outSize = func() int64 {
+			if st, err := out.Stat(); err == nil {
+				return st.Size()
+			}
+			return -1
+		}
 	}
-	defer out.Close()
-	// A line the last agent left without its newline would swallow this one's first line.
-	if err := endLine(out, filepath.Join(dir, FileOutLog)); err != nil {
-		return cannot("%v", err)
+	var inLog *os.File
+	if !spec.NoStdin {
+		inLog, err = os.OpenFile(filepath.Join(dir, FileInLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+		if err != nil {
+			return cannot("%v", err)
+		}
+		defer inLog.Close()
 	}
-	inLog, err := os.OpenFile(filepath.Join(dir, FileInLog), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
-	if err != nil {
-		return cannot("%v", err)
-	}
-	defer inLog.Close()
 	fifo, err := openInput(dir)
 	if err != nil {
 		return cannot("%v", err)
@@ -137,16 +192,32 @@ func Run(dir string) int {
 	if err != nil {
 		return cannot("cannot start %s: %v", spec.Argv[0], err)
 	}
+	env := spec.Env
+	if spec.Tmp != "" {
+		if err := os.MkdirAll(spec.Tmp, 0o700); err != nil {
+			return cannot("making its TMPDIR: %v", err)
+		}
+		env = withTmp(env, spec.Tmp)
+	}
+
 	// Stdout and stderr are the files themselves: byte for byte, nothing to drain, and an agent
 	// that writes while no one reads (pi) never stalls.
 	cmd := &exec.Cmd{
-		Path: path, Args: spec.Argv, Env: spec.Env, Dir: spec.Cwd,
-		Stdout: out, Stderr: errLog,
+		Path: path, Args: spec.Argv, Env: env, Dir: spec.Cwd,
+		Stdout: stdoutW, Stderr: stderrW,
 		SysProcAttr: groupAttr(spec.Argv),
 	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return cannot("%v", err)
+	if spec.MaxLogBytes > 0 {
+		// Bounded writers use pipes; bound how long Wait waits for inherited grandchild FDs
+		// after the main process exits so the holder always writes exit and terminates.
+		cmd.WaitDelay = 3 * time.Second
+	}
+	var stdin io.WriteCloser
+	if !spec.NoStdin {
+		stdin, err = cmd.StdinPipe()
+		if err != nil {
+			return cannot("%v", err)
+		}
 	}
 	// Handled before the agent starts, so a stop that comes at once is not lost.
 	sigs := make(chan os.Signal, 1)
@@ -165,7 +236,11 @@ func Run(dir string) int {
 		_ = cmd.Wait()
 		close(done)
 	}()
-	go pump(fifo, stdin, inLog, out, logf)
+	if !spec.NoStdin {
+		go pump(fifo, stdin, inLog, outSize, logf)
+	} else {
+		go func() { _, _ = io.Copy(io.Discard, fifo) }()
+	}
 
 	grace := DefaultStopGrace
 	if spec.StopGraceMS > 0 {
@@ -183,9 +258,31 @@ func Run(dir string) int {
 			return 0
 		case <-sigs:
 			if stage == 0 {
-				stage = 1
-				_ = stdin.Close()
-				next = time.After(grace)
+				if stdin == nil {
+					stage = 2
+					grp.term()
+					next = time.After(grace)
+				} else if spec.StopCmd != "" {
+					// Write stop command asynchronously so a full/unread stdin pipe can never
+					// block the stop escalation timer (SIGTERM -> SIGKILL).
+					cmdLine := strings.TrimRight(spec.StopCmd, "\r\n") + "\n"
+					go func() {
+						_, _ = io.WriteString(stdin, cmdLine)
+						_ = stdin.Close()
+					}()
+					stage = 1
+					next = time.After(grace)
+				} else {
+					_ = stdin.Close()
+					if spec.DirectTerm {
+						stage = 2
+						grp.term()
+						next = time.After(grace)
+					} else {
+						stage = 1
+						next = time.After(grace)
+					}
+				}
 			}
 		case <-next:
 			stage++
@@ -205,7 +302,7 @@ func Run(dir string) int {
 // pump copies whole lines from the pipe to the agent's stdin, splitting on 0x0A only and never
 // decoding, recording each in in.log first (Rhodium's recording format: out.log's size, a space,
 // the line). A line of any length is taken.
-func pump(fifo io.Reader, stdin io.Writer, inLog, out *os.File, logf func(string, ...any)) {
+func pump(fifo io.Reader, stdin io.Writer, inLog *os.File, outSize func() int64, logf func(string, ...any)) {
 	r := bufio.NewReaderSize(fifo, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -215,10 +312,7 @@ func pump(fifo io.Reader, stdin io.Writer, inLog, out *os.File, logf func(string
 			}
 			return
 		}
-		size := int64(-1)
-		if st, err := out.Stat(); err == nil {
-			size = st.Size()
-		}
+		size := outSize()
 		rec := append(strconv.AppendInt(make([]byte, 0, len(line)+21), size, 10), ' ')
 		if _, err := inLog.Write(append(rec, line...)); err != nil {
 			logf("writing in.log: %v", err)
@@ -292,11 +386,16 @@ func endLine(out *os.File, path string) error {
 // writeExit writes the exit file whole or not at all. replace: the agent's, which the holder
 // writes once per run; otherwise an exit file already there is kept.
 func writeExit(dir string, e Exit, replace bool) error {
+	final := filepath.Join(dir, FileExit)
+	if !replace {
+		if _, err := os.Lstat(final); err == nil {
+			return nil
+		}
+	}
 	b, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-	final := filepath.Join(dir, FileExit)
 	tmp := fmt.Sprintf("%s.%d.tmp", final, os.Getpid())
 	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
 		return err
@@ -321,3 +420,23 @@ func writeFile(path string, data []byte) error {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// withTmp is env with tmpDir as its temporary directory.
+func withTmp(env []string, tmpDir string) []string {
+	out := make([]string, 0, len(env)+3)
+	for _, kv := range env {
+		k, _, ok := strings.Cut(kv, "=")
+		if !ok {
+			continue
+		}
+		if k == "TMPDIR" || (runtime.GOOS == "windows" && (strings.EqualFold(k, "TMP") || strings.EqualFold(k, "TEMP"))) {
+			continue
+		}
+		out = append(out, kv)
+	}
+	out = append(out, "TMPDIR="+tmpDir)
+	if runtime.GOOS == "windows" {
+		out = append(out, "TMP="+tmpDir, "TEMP="+tmpDir)
+	}
+	return out
+}

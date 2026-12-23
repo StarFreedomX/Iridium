@@ -106,12 +106,13 @@ function PictureWindow({ open, setOpen, shot, at, of, step }: { open: boolean; s
   );
 }
 
-/** One picture alone (files.tsx Zoom, not among a conversation's). */
-export function LonePicture({ open, setOpen, full, name, children }: { open: boolean; setOpen: (o: boolean) => void; full: string; name: string; children?: ReactNode }) {
+/** One picture alone (files.tsx Zoom, not among a conversation's). shown: its copy on the page, till
+ *  the file has come. */
+export function LonePicture({ open, setOpen, full, name, shown, children }: { open: boolean; setOpen: (o: boolean) => void; full: string; name: string; shown?: Pick<Shot, "under" | "w" | "h">; children?: ReactNode }) {
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       {children}
-      <PictureWindow open={open} setOpen={setOpen} shot={{ full, under: full, name }} />
+      <PictureWindow open={open} setOpen={setOpen} shot={{ under: full, ...shown, full, name }} />
     </Dialog.Root>
   );
 }

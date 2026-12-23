@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // AgyVersion is the version the fake agy says it is in initialize's agentInfo.
@@ -14,6 +16,9 @@ const AgyVersion = "1.5.9"
 
 // AgyNoEcho, set in the environment, makes the fake agy say no prompt back, as agy 1.5.10 does.
 const AgyNoEcho = "IRIDIUM_FAKE_AGY_NOECHO"
+
+// AgySlowOpen, a duration in the environment, is how long the fake agy takes to answer session/new.
+const AgySlowOpen = "IRIDIUM_FAKE_AGY_SLOWOPEN"
 
 // AgySteer, in a prompt, has it answered the fake agy answers as agy does one another joins mid-turn
 // (live 2026-11-26): it writes the start of a code block and holds the answer; the next prompt
@@ -27,6 +32,24 @@ const AgySteer = "steer:"
 func Agy() int {
 	if len(os.Args) > 1 && os.Args[1] == "--version" {
 		fmt.Println(AgyVersion)
+		return 0
+	}
+	if slices.Contains(os.Args[1:], "models") {
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{
+			"conversation_id": "",
+			"status":          "SUCCESS",
+			"command": map[string]any{
+				"name": "models",
+				"data": map[string]any{
+					"models": []map[string]any{
+						{"id": "fake-flash-low", "label": "Fake Flash (Low)"},
+						{"id": "fake-flash-high", "label": "Fake Flash (High)"},
+						{"id": "fake-pro-low", "label": "Fake Pro (Low)"},
+						{"id": "fake-pro-high", "label": "Fake Pro (High)"},
+					},
+				},
+			},
+		})
 		return 0
 	}
 	in := bufio.NewScanner(os.Stdin)
@@ -87,6 +110,9 @@ func Agy() int {
 		case "initialize":
 			result = map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "Antigravity ACP Server", "version": AgyVersion}}
 		case "session/new":
+			if d, err := time.ParseDuration(os.Getenv(AgySlowOpen)); err == nil {
+				time.Sleep(d)
+			}
 			n++
 			sid = fmt.Sprintf("a9a00000-0000-4000-8000-%012d", n)
 			result = opened(sid)

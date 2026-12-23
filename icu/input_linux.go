@@ -21,6 +21,7 @@ type xInput struct {
 	pressed    x.Window
 	pressedMPX bool
 	lastMethod string
+	done       func() // act's
 }
 
 func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
@@ -29,7 +30,7 @@ func (b *xDesktop) Input(w Window, feedback bool) (Input, error) {
 		return nil, fmt.Errorf("X11 window %d changed or is unmapped; refresh the screenshot", w.ID)
 	}
 	live.App, live.Title = w.App, w.Title
-	return &xInput{xDesktop: b, window: x.Window(w.ID), meta: live, feedback: feedback && b.shape}, nil
+	return &xInput{xDesktop: b, window: x.Window(w.ID), meta: live, feedback: feedback && b.shape, done: b.act()}, nil
 }
 
 func (in *xInput) LastInputMethod() string { return in.lastMethod }
@@ -112,13 +113,13 @@ func (in *xInput) TypeAt(pt FloatPoint, text string, paste bool) (string, bool, 
 	return "atspi_text", true, nil
 }
 
-func (in *xInput) Point(pt FloatPoint, _ bool) {
+func (in *xInput) Point(pt FloatPoint, pressed bool) {
 	if in.feedback {
-		in.showPointer(int16(math.Floor(pt.X)), int16(math.Floor(pt.Y)))
+		in.showPointer(int16(math.Floor(pt.X)), int16(math.Floor(pt.Y)), pressed, in.window)
 	}
 }
 
-func (in *xInput) Done() {}
+func (in *xInput) Done() { in.done() }
 
 func (in *xInput) Hold(mods []Modifier) {
 	in.mods = 0
@@ -203,8 +204,8 @@ func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 					in.held = 0
 					in.pressedMPX = false
 				}
-				if kind == x.MotionNotify && in.feedback {
-					in.showPointer(rx, ry)
+				if in.feedback && (kind == x.MotionNotify || button <= 3) {
+					in.showPointer(rx, ry, in.held != 0, in.window)
 				}
 				in.lastMethod = "mpx_xtest"
 				return nil
@@ -240,8 +241,8 @@ func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 		in.held = 0
 		in.pressed = 0
 	}
-	if kind == x.MotionNotify && in.feedback {
-		in.showPointer(rx, ry)
+	if in.feedback && (kind == x.MotionNotify || button <= 3) {
+		in.showPointer(rx, ry, in.held != 0, in.window)
 	}
 	in.lastMethod = "x11_sendevent"
 	return nil
@@ -447,7 +448,7 @@ func (in *xInput) TypeText(text string, paste bool) error {
 		}
 		k := m[s]
 		if k.code == 0 {
-			return fmt.Errorf("character %U unavailable in X11 keymap; use type --paste to replace the X11 clipboard", r)
+			return fmt.Errorf("character %U %w; use type --paste to replace the X11 clipboard", r, ErrNotOnKeyboard)
 		}
 		chars = append(chars, k)
 	}
@@ -494,6 +495,9 @@ func (in *xInput) paste(text string) error {
 	if err = in.PressKey([]Modifier{ModCtrl}, "v"); err != nil {
 		return err
 	}
+	// An application may ask more than once (a clipboard manager first, the formats, then the
+	// text): the owner stays a little after each answer.
+	served := false
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		ev, wireErr := in.c.PollForEvent()
@@ -532,8 +536,12 @@ func (in *xInput) paste(text string) error {
 			return err
 		}
 		if rq.Target == utf8 || rq.Target == plain {
-			return nil
+			served = true
+			deadline = time.Now().Add(400 * time.Millisecond)
 		}
+	}
+	if served {
+		return nil
 	}
 	return errors.New("X11 clipboard was not requested; check the focused field")
 }

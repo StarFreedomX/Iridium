@@ -4,6 +4,7 @@
 // just ended stays a moment, marked done, then goes.
 import type { Session, Task } from "../../api/types.gen";
 import type { Msg } from "./lib";
+import { subagentsIn } from "../../store";
 import { recordID } from "../../who";
 
 export type Phase = "reply" | "back" | "idle";
@@ -84,8 +85,8 @@ export const subOf = (list: Session[] | undefined, parent: string, task: Pick<Ta
 export function looseSubs(list: Session[] | undefined, agents: string[], tasks: (session: string) => Pick<Task, "id" | "call">[], at: (s: Session) => boolean, name: (s: Session) => string = (s) => s.title ?? ""): Map<string, Task[]> {
   const out = new Map<string, Task[]>();
   if (!agents.length) return out;
-  for (const s of list ?? []) {
-    if (!s.subagent || !s.parent) continue;
+  for (const s of list ? subagentsIn(list) : []) {
+    if (!s.parent) continue;
     const owner = s.parent;
     if (!agents.includes(owner) || !at(s)) continue;
     if (tasks(owner).some((t) => subOf([s], owner, t))) continue;
@@ -105,6 +106,18 @@ export function writingOf(msgs: Msg[], rec: string): Msg | undefined {
   }
   return undefined;
 }
+
+/** The messages of agents at work, being written or their work going on (writingOf's), of msgs; was,
+ *  while they say the same of the work: a piece more of their words changes nothing here. */
+export function atWork(msgs: Msg[], was?: Msg[]): Msg[] {
+  const now = msgs.filter((m) => m.author.kind === "agent" && (m.writing || m.work?.running));
+  return was && was.length === now.length && now.every((m, i) => sameWork(was[i]!, m)) ? was : now;
+}
+const sameWork = (a: Msg, b: Msg) =>
+  a === b ||
+  (a.n === b.n && !a.writing === !b.writing && a.time === b.time && !a.work === !b.work &&
+    (["steps", "running", "tool", "at"] as const).every((k) => a.work?.[k] === b.work?.[k]) &&
+    a.author.kind === "agent" && b.author.kind === "agent" && a.author.session === b.author.session && a.author.node === b.author.node);
 
 /** What an agent's turn is at now, for its row (kumo + Neon, 2026-11-26, in place of 回复中):
  *  waiting on an answer, compacting, a call going on (its tool's name), thinking before its first,

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -223,6 +224,36 @@ func TestTakeOver(t *testing.T) {
 	if got, _ := placedAt.Load().(string); got != filepath.Join(dir, "opt") || len(calls()) != 0 {
 		t.Fatalf("placed at %q, calls %v", got, calls())
 	}
+	// The app's service with a binary of its own beside it, the same version even: ir start, which
+	// links it to the app's again. Not where that binary migrated the database past the app's.
+	inApp, at := inBundle, localSchema
+	defer func() { inBundle, localSchema = inApp, at }()
+	inBundle = func(p string) bool { return p == exe }
+	apart := filepath.Join(dir, "iridium-apart")
+	os.WriteFile(apart, []byte("x"), 0o755)
+	rec.Exe = apart
+	rec.save(nil)
+	moved.Store(true) // it runs the app's version
+	localSchema = func() int { return store.Schema() + 1 }
+	(&localState{}).takeOver(ctx, srv.URL, t.Logf)
+	if got := calls(); len(got) != 0 {
+		t.Fatalf("a newer database: %v", got)
+	}
+	localSchema = store.Schema
+	(&localState{}).takeOver(ctx, srv.URL, t.Logf)
+	if got := calls(); len(got) != 1 || got[0] != "start" {
+		t.Fatalf("apart: %v", got)
+	}
+	os.Remove(log)
+	rec.Exe = exe // the app's own: nothing to do
+	rec.save(nil)
+	(&localState{}).takeOver(ctx, srv.URL, t.Logf)
+	if got := calls(); len(got) != 0 {
+		t.Fatalf("one program: %v", got)
+	}
+	inBundle = inApp
+	rec.Exe = ""
+	rec.save(nil)
 	// Through ensure: in the background, the state 运行中 at once; told when it runs the app's.
 	moved.Store(false)
 	done := make(chan string, 1)

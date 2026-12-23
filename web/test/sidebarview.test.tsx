@@ -13,6 +13,7 @@ import type { Session, Workspace } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { MeKey } from "../src/me";
 import { MobileDockBar } from "../src/mobiledock";
+import { MENU_ITEM } from "../src/ui";
 import { NewChannelPick, pickableGroups } from "../src/newchannel";
 import { SIDEBAR_MODE_KEY, sidebarMode } from "../src/sidebarmode";
 import { HeadKeys, RECENT_STEP, Sidebar } from "../src/sidebar";
@@ -265,12 +266,20 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => host.querySelector<HTMLButtonElement>("[data-plus-key]")!.click());
     const newChItem = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
     expect(newChItem).toBeTruthy();
+    // Desktop + menu and its sub-popovers open rightward (align="start") rather than splitting left vs right.
+    expect(newChItem.closest("[data-align]")?.getAttribute("data-align")).toBe("start");
     await act(async () => newChItem.click());
-    const pop = document.body.querySelector<HTMLElement>("[data-new-channel-pop]")!;
+    const pop = document.body.querySelector<HTMLElement>("[data-pick-list]")!;
     expect(pop).not.toBeNull();
-    expect(pop.className).toContain("no-bar");
-    const lockedHeight = pop.style.getPropertyValue("--list-h");
-    expect(lockedHeight).toMatch(/^\d+px$/);
+    expect(pop.closest("[data-align]")?.getAttribute("data-align")).toBe("start");
+
+    // Its rows are a menu's, in a box that is no flex column: one would squash them once they
+    // are more than it holds (kumo, 2026-12-22: rows 20px high in a long list, 36 in a short one).
+    const row = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
+    expect(row.className).toContain(MENU_ITEM);
+    expect(row.parentElement!.className).not.toContain("flex");
+    const lockedHeight = pop.style.getPropertyValue("--rows");
+    expect(lockedHeight).toBe("2");
     // Searching filters rows while keeping the list container's height locked (no frame jitter).
     const search = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t("group.search")}"]`)!;
     expect(search).not.toBeNull();
@@ -280,15 +289,22 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(pop.textContent).toContain(t("managed.noMatch"));
-    expect(pop.style.getPropertyValue("--list-h")).toBe(lockedHeight);
+    expect(pop.style.getPropertyValue("--rows")).toBe(lockedHeight);
     await act(async () => {
       setVal.call(search, "alp");
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(pop.style.getPropertyValue("--list-h")).toBe(lockedHeight);
+    expect(pop.style.getPropertyValue("--rows")).toBe(lockedHeight);
     const alphaBtn = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
     await act(async () => alphaBtn.click());
     expect(createSpy).toHaveBeenCalledTimes(1);
+
+    // Desktop Inbox popover also opens rightward (align="start").
+    const inboxBtn = host.querySelector<HTMLButtonElement>(`button[aria-label^="${t("nav.inbox")}"]`)!;
+    expect(inboxBtn).toBeTruthy();
+    await act(async () => inboxBtn.click());
+    const inboxPop = [...document.body.querySelectorAll<HTMLElement>("[data-align]")].find((el) => el.textContent?.includes(t("inbox.empty")));
+    expect(inboxPop?.getAttribute("data-align")).toBe("start");
 
     // Unified NewChannelPick reuses the same PopSurface picker across desktop and mobile dock.
     const groups = pickableGroups(tree, [], { id: "me", name: "kumo", host: true, hostAccess: true } as never, [], []);
@@ -303,7 +319,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
         </QueryClientProvider>,
       ),
     );
-    const unified = host.querySelector<HTMLElement>("[data-new-channel-pop]")!;
+    const unified = host.querySelector<HTMLElement>("[data-pick-list]")!;
     expect(unified).not.toBeNull();
     expect(document.body.querySelector("[data-new-channel-mobile]")).toBeNull();
     const childBtn = [...unified.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Child"))!;
@@ -311,6 +327,32 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     expect(done).toHaveBeenCalledTimes(1);
     expect(createSpy).toHaveBeenCalledTimes(2);
     await act(async () => root.unmount());
+  });
+
+  test("another Iridium's group in the picker has that server's chip after its name, one here none", async () => {
+    const node = "aaaaaaaaaaaaaaaa";
+    queryClient.setQueryData(["apps"], { apps: [{ id: node, name: "otae", type: "iridium", online: true }] });
+    const all = [
+      { key: "w1", id: 1, name: "kumo", root: "/w", rows: [], count: 0 },
+      { key: `${node}/w1`, id: 1, name: "kumo", root: "/w", rows: [], count: 0, node },
+    ];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Tooltip.Provider>
+            <NewChannelPick groups={{ top: all, subsOf: new Map(), all, count: 2 }} done={() => {}} />
+          </Tooltip.Provider>
+        </QueryClientProvider>,
+      ),
+    );
+    const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-pick-list] button")];
+    expect(rows.map((r) => r.querySelector("[data-node-chip]")?.getAttribute("aria-label"))).toEqual([undefined, "otae"]);
+    expect(host.querySelector("[data-node]")).toBeNull();
+    await act(async () => root.unmount());
+    queryClient.removeQueries({ queryKey: ["apps"] });
   });
 
   test("MeKey footer toggle and MobileDockBar toggle switch sidebar mode in one click", async () => {
@@ -328,8 +370,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     );
     const btn = host.querySelector<HTMLButtonElement>("[data-sidebar-mode-key]")!;
     expect(btn).not.toBeNull();
-    expect(btn.className).toContain("opacity-0");
-    expect(btn.className).toContain("group-hover/me:opacity-100");
+    expect(btn.className).not.toContain("opacity-0");
     expect(sidebarMode.now()).toBe("groups");
     await act(async () => btn.click());
     expect(sidebarMode.now()).toBe("recent");
@@ -366,7 +407,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     const mobNewCh = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
     expect(mobNewCh).toBeTruthy();
     await act(async () => mobNewCh.click());
-    expect(document.body.querySelector("[data-new-channel-pop]")).not.toBeNull();
+    expect(document.body.querySelector("[data-pick-list]")).not.toBeNull();
     expect(document.body.querySelector("[data-new-channel-mobile]")).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='sidebar-mode']")!.click());
     expect(onMode).toHaveBeenCalledTimes(1);

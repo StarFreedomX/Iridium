@@ -146,12 +146,12 @@ func TestVirtualDisplayProductIDForSpec(t *testing.T) {
 	}
 }
 
-func TestExtendedDisplayOriginX(t *testing.T) {
-	if got := extendedDisplayOriginX(0, 1710, nil); got != 1710 {
-		t.Fatalf("single screen originX = %d, want 1710", got)
+func TestExtendedDisplayOrigin(t *testing.T) {
+	if gx, gy := extendedDisplayOrigin(0, 0, 1710, 1112, nil); gx != 1710 || gy != 1111 {
+		t.Fatalf("single screen origin = (%d,%d), want (1710,1111)", gx, gy)
 	}
-	peers := [][2]float64{{-1920, 1920}, {0, 1710}, {1710, 2560}}
-	if got := extendedDisplayOriginX(0, 1710, peers); got != 4270 {
-		t.Fatalf("multi-monitor rightmost originX = %d, want 4270", got)
+	peers := [][4]float64{{-1920, 0, 1920, 1080}, {0, 0, 1710, 1112}, {1710, 0, 2560, 1440}}
+	if gx, gy := extendedDisplayOrigin(0, 0, 1710, 1112, peers); gx != 4270 || gy != 1439 {
+		t.Fatalf("multi-monitor rightmost diagonal origin = (%d,%d), want (4270,1439)", gx, gy)
 	}
 }

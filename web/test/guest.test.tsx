@@ -14,11 +14,12 @@ import { AskLine } from "../src/chat/asks";
 import { useMode } from "../src/chat/meters";
 import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
-import { LoginDetail, NewInvite, SettingsWindow } from "../src/manage";
+import { InviteDetail, LoginDetail, NewInvite, SettingsWindow } from "../src/manage";
 import { Sidebar } from "../src/sidebar";
 import { setCarried } from "../src/store";
 import { buildTree, flat, guestTree, type Tree } from "../src/tree";
-import { grantable, offered, sendable } from "../src/guest";
+import { grantable, offered } from "../src/guest";
+import { accessQ } from "../src/machineroster";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -52,18 +53,10 @@ const click = async (el: Element | null | undefined) => {
   expect(el).toBeTruthy();
   await act(async () => (el as HTMLElement).click());
 };
-const toggle = (el: HTMLElement, label = t("access.bash")) => el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
+const toggle = (el: HTMLElement, label: string) => el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`);
 const keyOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === words);
-// The channels' line (guest.tsx GrantPicker) and its popover's rows, in the page's portal.
+// The channels' line (guest.tsx GrantPicker).
 const line = (el: HTMLElement, label = t("guest.channels")) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("role") !== "radio" && b.textContent?.startsWith(label));
-const rows = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="group"] button[role="checkbox"]')];
-const rowOf = (name: string) => rows().find((b) => b.textContent?.includes(name));
-/** Opens the line's popover, presses the rows named, then 确定. */
-const choose = async (el: HTMLElement, names: string[], label?: string) => {
-  await click(line(el, label));
-  for (const n of names) await click(rowOf(n));
-  await click(keyOf(document.body, t("guest.pick")));
-};
 
 beforeEach(() => {
   queryClient.clear();
@@ -89,9 +82,6 @@ describe("the channels a guest may be given", () => {
 
 });
 
-const pillOf = (el: HTMLElement, words: string) => [...el.querySelectorAll<HTMLButtonElement>('button[role="radio"]')].find((b) => b.textContent?.trim() === words);
-const menuItem = (words: string) =>
-  [...document.body.querySelectorAll<HTMLButtonElement>('button[role="menuitemradio"]')].find((b) => b.querySelector("span.truncate")?.textContent?.trim() === words);
 
 for (const bash of [false, true]) {
   test(`settings merge admin and admin[bash] (bash=${bash})`, async () => {
@@ -112,60 +102,61 @@ for (const bash of [false, true]) {
   });
 }
 
-describe("the invite form", () => {
-  const chipIn = (el: HTMLElement, group: string, label: string) =>
-    [...(el.querySelector(`[role="group"][aria-label="${group}"]`)?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === label);
+const chipIn = (el: HTMLElement, group: string, label: string) =>
+  [...(el.querySelector(`[role="group"][aria-label="${group}"]`)?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === label);
+const on = (b: Element | null | undefined) => b?.getAttribute("aria-checked") === "true";
+const lit = (el: HTMLElement) => [...el.querySelectorAll('[role="group"] button[aria-checked="true"]')].map((b) => b.textContent?.trim());
 
-  test("uses the member-card controls (admin switch, Harness, groups)", async () => {
-    expect(sendable(false, { guilds: [], channels: [] })).toBe(true);
-    expect(sendable(true, { guilds: [], channels: [] })).toBe(false);
-    expect(sendable(true, { guilds: [1], channels: [] })).toBe(true);
+describe("the invite form", () => {
+  beforeEach(() => localStorage.removeItem("ir:invite-harness"));
+
+  test("nothing picked at first; the Harness of the last invite after that", async () => {
     as(MASTER);
     const invite = vi.spyOn(api, "invite").mockResolvedValue({ id: "i1", url: "http://x/_ir/join#t", expiresAt: 1 });
     const el = await draw(<NewInvite done={() => {}} />);
-    const make = () => keyOf(el, t("manage.makeLink"))!;
-    // Master starts as Member with all Harness and all groups; legacy 3-tier pills are gone.
-    expect(pillOf(el, t("access.groupsOnly"))).toBeUndefined();
-    expect(toggle(el, t("members.manage"))?.getAttribute("aria-checked")).toBe("true");
-    expect(chipIn(el, "Harness", t("members.all"))?.getAttribute("aria-checked")).toBe("true");
-    expect(chipIn(el, t("members.groups"), t("members.all"))?.getAttribute("aria-checked")).toBe("true");
-    expect(make().disabled).toBe(false);
+    expect(on(toggle(el, t("members.manage")))).toBe(false);
+    expect(lit(el)).toEqual([]);
+    await click(keyOf(el, t("manage.makeLink")));
+    expect(invite).toHaveBeenLastCalledWith("", { admin: false, all: false, guilds: [], harness: [] });
 
-    // Clearing admin, Harness, and groups disables creating an empty invite link.
-    await click(toggle(el, t("members.manage")));
-    await click(chipIn(el, "Harness", t("members.all")));
-    await click(chipIn(el, t("members.groups"), t("members.all")));
-    expect(make().disabled).toBe(true);
+    const second = await draw(<NewInvite done={() => {}} />);
+    await click(toggle(second, t("members.manage")));
+    await click(chipIn(second, "Harness", "Claude"));
+    await click(chipIn(second, t("members.groups"), "proj"));
+    await click(keyOf(second, t("manage.makeLink")));
+    expect(invite).toHaveBeenLastCalledWith("", { admin: true, all: false, guilds: [1], harness: ["claude"] });
 
-    // Selecting a single group without Harness creates a pure chat guest invite (harness: []).
-    await click(chipIn(el, t("members.groups"), "proj"));
-    expect(make().disabled).toBe(false);
-    await click(make());
-    expect(invite).toHaveBeenLastCalledWith("", { admin: false, all: false, guilds: [1], harness: [] });
+    // Only the Harness is kept.
+    const third = await draw(<NewInvite done={() => {}} />);
+    expect(on(toggle(third, t("members.manage")))).toBe(false);
+    expect(lit(third)).toEqual(["Claude"]);
+  });
 
-    // A non-Master Member also starts with full member controls and can scope groups orthogonally.
-    as(FULL);
-    const elAdmin = await draw(<NewInvite done={() => {}} />);
-    expect(toggle(elAdmin, t("members.manage"))?.getAttribute("aria-checked")).toBe("true");
-    await click(chipIn(elAdmin, t("members.groups"), "proj"));
-    await click(keyOf(elAdmin, t("manage.makeLink")));
-    expect(invite).toHaveBeenLastCalledWith("", { admin: true, all: false, guilds: [2], harness: ["*"] });
+  test("one not taken yet shows what it gives, and is changed at once", async () => {
+    as(MASTER);
+    const set = vi.spyOn(api, "setInvite").mockResolvedValue({});
+    const el = await draw(<InviteDetail i={{ id: "i1", name: "pad", createdAt: 1, expiresAt: 2, grant: { guilds: [1], harness: ["claude"] } }} gone={() => {}} />);
+    expect(lit(el)).toEqual(["Claude", "proj"]);
+    await click(chipIn(el, t("members.groups"), "side"));
+    expect(set).toHaveBeenLastCalledWith("i1", { admin: false, all: false, guilds: [1, 2], harness: ["claude"] });
   });
 });
+
+const rights = (el: HTMLElement) => toggle(el, t("members.manage"));
 
 describe("a login's host access in 管理", () => {
   const mika: Login = { app: "home", id: "m1", name: "mika", online: false, usedToday: 0, approvedAt: 1, admin: false, bash: true, all: true };
 
-  test("one's own login and Master: no tier picker; Members can edit peer Members and Restricted users", async () => {
+  test("one's own login and Master: no rights to change; Members can edit peer Members and Restricted users", async () => {
     as(FULL);
     const own = await draw(<LoginDetail l={{ ...mika, id: "k1", name: "kumo" }} />);
-    expect(line(own, t("access.tier"))).toBeUndefined();
+    expect(rights(own)).toBeNull();
     const peerAdmin = await draw(<LoginDetail l={mika} />);
-    expect(line(peerAdmin, t("access.tier"))).toBeTruthy();
+    expect(rights(peerAdmin)).toBeTruthy();
     const masterLogin = await draw(<LoginDetail l={{ ...mika, id: "m0", master: true, admin: true }} />);
-    expect(line(masterLogin, t("access.tier"))).toBeUndefined();
+    expect(rights(masterLogin)).toBeNull();
     const user = await draw(<LoginDetail l={{ ...mika, id: "u2", admin: false, bash: false }} />);
-    expect(line(user, t("access.tier"))).toBeTruthy();
+    expect(rights(user)).toBeTruthy();
   });
 
   test("a non-guest sees and unbinds the selected member's GitHub account", async () => {
@@ -196,55 +187,32 @@ describe("a login's host access in 管理", () => {
 test("Members can grant or edit peer Members, never Master", async () => {
   const login: Login = { app: "home", id: "m2", name: "other", online: false, usedToday: 0 };
   as(FULL);
-  const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: false, bash: false, all: true });
+  const roster = { master: "home/m0", users: [{ who: "home/m2", admin: false, bash: true, guilds: [1], harness: ["claude"] }] };
+  vi.spyOn(api, "access").mockResolvedValue(roster);
+  queryClient.setQueryData(accessQ("host").queryKey, roster);
+  const change = vi.spyOn(api, "setAccess").mockResolvedValue({ who: "home/m2", admin: true, bash: true });
   const el = await draw(<LoginDetail l={login} />);
-  await click(line(el, t("access.tier")));
-  expect(menuItem(t("access.admin"))).toBeTruthy();
-  await click(menuItem(t("access.user")));
-  expect(change).toHaveBeenCalledWith("host", "home/m2", expect.objectContaining({ admin: false, bash: false, all: true }));
-  const peer = await draw(<LoginDetail l={{ ...login, admin: true, bash: true }} />);
-  await click(line(peer, t("access.tier")));
-  expect(menuItem(t("access.admin"))).toBeTruthy();
-  expect(menuItem(t("access.user"))).toBeTruthy();
-  expect([...document.body.querySelectorAll('button[role="menuitemradio"]')].some((b) => b.textContent?.includes("Admin[Bash]"))).toBe(false);
+  await click(rights(el));
+  // The rest of the row stays.
+  expect(change).toHaveBeenCalledWith("host", "home/m2", { admin: true, all: false, guilds: [1], harness: ["claude"], shareLink: true });
   const masterLogin = await draw(<LoginDetail l={{ ...login, id: "m0", master: true, admin: true, bash: true }} />);
-  expect(line(masterLogin, t("access.tier"))).toBeUndefined();
+  expect(rights(masterLogin)).toBeNull();
 });
 
 describe("an agent's invite need", () => {
   const need: Need = { id: "n1", kind: "invite", name: "ipad", asker: "builder", session: "a1", createdAt: 1, expiresAt: 2, channels: ["c1"] };
 
-  test("host access with the channel it was called in; off sends no channels; none picked, not allowed", async () => {
-    as(MASTER);
-    const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "n1", kind: "invite", state: "allowed" } as never);
-    const el = await draw(<ConfirmCard c={need} at="a1" />);
-    expect(toggle(el)!.getAttribute("aria-checked")).toBe("false");
-    expect(line(el)!.textContent).toBe(`${t("guest.channels")}Alpha`);
-    await click(line(el));
-    expect(rowOf("Alpha")!.getAttribute("aria-checked")).toBe("true");
-    expect(rowOf("Beta")!.getAttribute("aria-checked")).toBe("false");
-    await click(keyOf(document.body, t("guest.pick")));
-    const allow = () => keyOf(el, t("confirm.allow"))!;
-    await click(allow());
-    expect(answer).toHaveBeenLastCalledWith("n1", true, { bash: false, channels: ["c1"] });
-
-    // Non-Master Member can also toggle host-access on an invite card.
+  test("what the login gets, as New invite says it, and the channel the agent was called in", async () => {
+    localStorage.removeItem("ir:invite-harness");
     as(FULL);
-    const elAdmin = await draw(<ConfirmCard c={need} at="a1" />);
-    expect(toggle(elAdmin)).not.toBeNull();
-  });
-
-  test("host access off, or on with none", async () => {
-    as(MASTER);
     const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: "n1", kind: "invite", state: "allowed" } as never);
     const el = await draw(<ConfirmCard c={need} at="a1" />);
-    const allow = () => keyOf(el, t("confirm.allow"))!;
-    await choose(el, ["Alpha"]);
-    expect(allow().disabled).toBe(true);
-    await click(toggle(el));
-    expect(allow().disabled).toBe(false);
-    await click(allow());
-    expect(answer).toHaveBeenLastCalledWith("n1", true, { bash: true });
+    expect(on(rights(el))).toBe(false);
+    expect(lit(el)).toEqual([]);
+    expect(line(el)!.textContent).toBe(`${t("guest.channels")}Alpha`);
+    await click(chipIn(el, "Harness", "Codex"));
+    await click(keyOf(el, t("confirm.allow")));
+    expect(answer).toHaveBeenLastCalledWith("n1", true, { admin: false, all: false, guilds: [], harness: ["codex"], channels: ["c1"] });
   });
 });
 
@@ -263,7 +231,7 @@ const ENTRIES: Entry[] = [
           <SettingsWindow theme="auto" setTheme={() => {}} />
         </Dialog.Root>,
       ),
-    present: label(t("settings.nodeRow")),
+    present: (el) => !!el.querySelector('[data-flip="settings:ir"]'),
   },
   {
     name: "设置's 成员 and Bot",
@@ -278,7 +246,7 @@ const ENTRIES: Entry[] = [
   {
     name: "a login's host access and removal in 设置",
     draw: () => draw(<LoginDetail l={{ app: "home", id: "m1", name: "mika", online: false, usedToday: 0, admin: false, bash: false }} />),
-    present: (el) => !!line(el, t("access.tier")),
+    present: (el) => !!rights(el),
   },
 ];
 
@@ -294,7 +262,7 @@ test("settings sidebar omits the Connected Computers section; personal computers
     );
     expect(el.querySelector(`section[aria-label="${t("manage.connectedComputers")}"]`)).toBeNull();
     expect(el.querySelector('[data-flip="settings:computers"]')).not.toBeNull();
-    expect(el.querySelector('[data-flip="item:computer-add:me"]')).not.toBeNull();
+    expect(el.querySelector('[data-flip="item:computer-add"]')).not.toBeNull();
   }
 });
 

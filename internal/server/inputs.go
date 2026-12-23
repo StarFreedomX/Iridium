@@ -2,17 +2,20 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/prochost"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -23,7 +26,62 @@ import (
 // relayFacts are this Iridium's facts as the relay asks them.
 type relayFacts struct{ s *Server }
 
-var _ relay.Facts = relayFacts{}
+var (
+	_ relay.Facts     = relayFacts{}
+	_ relay.ProcFacts = relayFacts{}
+)
+
+// ProcRef returns a live, secret-free snapshot of managed process id when the turn's initiator
+// has host bash permission (same gate as /v1/internal/procs).
+func (f relayFacts) ProcRef(sessionID, id string, person *gate.Identity) (assemble.ProcRef, bool) {
+	s := f.s
+	if s.Procs == nil || person == nil || id == "" {
+		return assemble.ProcRef{}, false
+	}
+	o := *person
+	o.Session = sessionID
+	c := caller{Identity: o, agent: true, session: sessionID}
+	if r, far := s.farOf(sessionID); far {
+		c.via = r.App
+	} else if st, err := s.m.State(sessionID); err == nil && st.Computer != "" {
+		c.via = st.Computer
+	}
+	if err := s.may(c, store.Host, access.NeedBash); err != nil {
+		return assemble.ProcRef{}, false
+	}
+	s.SyncProcs()
+	e, err := s.Procs.Get(context.Background(), id, false)
+	if err != nil {
+		return assemble.ProcRef{}, false
+	}
+	if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
+		return assemble.ProcRef{}, false
+	}
+	ref := assemble.ProcRef{
+		ID:          e.ID,
+		Name:        e.Name,
+		Kind:        string(e.Kind),
+		Mode:        e.Mode,
+		State:       e.State,
+		HealthState: e.HealthState,
+		PID:         e.PID,
+		Port:        e.Port,
+		Cwd:         e.Cwd,
+		Argv:        e.Argv,
+		Restart:     string(e.Restart),
+		StopCmd:     e.StopCmd,
+		ExitCode:    e.ExitCode,
+		Session:     e.Session,
+		Agent:       e.Agent,
+		Version:     e.Version,
+	}
+	if e.State == "failed" || e.HealthState == "unhealthy" {
+		if _, errLog, _, err := s.Procs.Logs(id, 8, "err"); err == nil && strings.TrimSpace(errLog) != "" {
+			ref.RecentErr = errLog
+		}
+	}
+	return ref, true
+}
 
 // Members are channel ch's members table: its agents by the names they go by here; each person or
 // app's login of a row of its own, and each approved login of an app's row (<app>/*), by the name

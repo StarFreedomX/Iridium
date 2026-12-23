@@ -82,7 +82,8 @@ func TestTurnWithdrawalWithoutConfirmation(t *testing.T) {
 				t.Fatal("no hello")
 			}
 			code := asWeb(b, r.kumo, http.MethodDelete, "/v1/internal/sessions/"+id+"/turn/permission", nil, nil)
-			if code != http.StatusConflict {
+			// Refused before it went out, or sent with no answer: it may have run there.
+			if want := map[string]int{"older": 409, "disconnect": 504}[mode]; code != want {
 				t.Fatalf("withdraw: status %d", code)
 			}
 			select {
@@ -109,7 +110,7 @@ func TestTurnDifferentRoles(t *testing.T) {
 	a, b, id := r.a, r.b, r.far
 	link, _ := a.s.links.Of(b.s.self)
 	first, second := b.s.personID(r.kumo), b.s.personID(r.other)
-	a.want(200, "socket", "PUT", grantPath("link:"+link, second), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+link, second), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	b.speakTo(r.kumo, r.ch, id, "review BUSY")
 	r.waitTurn()
 	states := b.watchTurn(id)
@@ -133,7 +134,7 @@ func TestTurnHostedEmptyRoster(t *testing.T) {
 	a, b, id := r.a, r.b, r.far
 	link, _ := a.s.links.Of(b.s.self)
 	first, second := b.s.personID(r.kumo), b.s.personID(r.guest)
-	a.want(200, "socket", "PUT", grantPath("link:"+link, second), api.MachineGrant{Admin: true, Bash: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+link, second), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, r.guest, a.s.self)
 	b.speakTo(r.kumo, r.ch, id, "review BUSY")
 	r.waitTurn()

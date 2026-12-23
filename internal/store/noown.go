@@ -73,6 +73,7 @@ var ErrOwnFirst = fmt.Errorf("the move of the sessions that were their own chann
 // Run again, it finds nothing and returns nil.
 func (s *Store) NoOwn(d OwnDefaults, newID func() string, isSession, hasRow func(string) bool, info func(string) OwnInfo) (*NoOwnReport, error) {
 	defer s.facesChanged()
+	defer s.shownChanged()
 	if s.Kept(ownDone) == "" && s.Kept("upgrade:0.2.109-own-channels") == "" {
 		return nil, ErrOwnFirst
 	}

@@ -185,6 +185,11 @@ export interface Session {
    */
   grantable?: boolean;
   /**
+   * Voices: of a channel, the people who made it or have spoken in it ("<node>/<login>"): the
+   * page's 只看自己 tells one's own channels by it.
+   */
+  voices?: string[];
+  /**
    * Agents: of a channel, the agents in it (docs/channels.md), in the order they joined. In: of
    * a session, the channels it is in. Spawned: where it was started, if for a channel.
    */
@@ -539,13 +544,13 @@ export interface QuotaWindow {
    */
   otherTokens?: number /* int64 */;
   /**
-   * At: when this window was read (ms).
+   * At: when this window was so (ms): as it was read, or Claude's reply that told it; 0 not known.
    */
   at?: number /* int64 */;
   /**
    * Cached: not as the last read says it, which lacked it (Claude's reads now and then carry
-   * only some of the windows) or had an older value of the same span: it is as read at At, kept
-   * (agent.MergeQuota). Its reset time passed, Percent is 0.
+   * only some of the windows) or had an older value: it is as of At, kept (agent.MergeQuota).
+   * Its reset time passed, Percent is 0.
    */
   cached?: boolean;
 }
@@ -786,6 +791,11 @@ export interface Send {
    * one: the agents its words name are given it.
    */
   quote?: number /* int64 */;
+  /**
+   * Choice: the number of the channel's message whose quick-action <button> was clicked
+   * (Satori's <choice of/>). Like Quote, it calls no one on its own.
+   */
+  choice?: number /* int64 */;
 }
 export interface SendReply {
   input: string; // the message's id (Claude: its uuid)
@@ -870,8 +880,8 @@ export interface Error {
  */
 export const MaxWatch = 512;
 /**
- * StateEvent is the event stream's "state" event: a carried state, whole. Value is null for one
- * that does not exist (a session gone).
+ * StateEvent is the event stream's "state" event: a carried state, whole (or Rows). Value is null
+ * for one that does not exist (a session gone).
  */
 export interface StateEvent {
   key: string;
@@ -881,6 +891,26 @@ export interface StateEvent {
    * state) or "forbidden" (not for this terminal). The rest of the stream goes on.
    */
   ignored?: string;
+  /**
+   * Rows, in Value's place: "live" or "archived" as it changed since this stream last sent it
+   * (IDENTIFY's _rows).
+   */
+  rows?: RowsChange;
+}
+/**
+ * RowsChange makes a list of sessions what it is now: the rows named in Gone and in Set taken out,
+ * then each of Set put in at its place, in order.
+ */
+export interface RowsChange {
+  set?: RowAt[];
+  gone?: string[];
+}
+/**
+ * RowAt is a row that is new or changed, and where it is in the list now.
+ */
+export interface RowAt {
+  at: number /* int */;
+  row: Session;
 }
 /**
  * DraftEvent is the event stream's "draft" event: text the agent is writing, appended to draft N
@@ -924,8 +954,7 @@ export interface DraftTool {
 
 /**
  * Approval is one thing waiting on a person's yes or no (GET /v1/internal/approvals; kumo,
- * 2026-12-01): what the desktop app pops up, one at a time, in the corner where the system's
- * notifications are, and a page lists. Kind says what it is and how it is answered:
+ * 2026-12-01): what the desktop app has the system notify of, and a page lists. Kind says what it is and how it is answered:
  *   - "step": a session's agent asks to run a step (Ask, kind permission: in manual mode, or the
  *     one step of POST internal/sessions/<id>/confirm, its reason in Ask.Description). Answered
  *     as the session's ask is, by its card (POST internal/button {id: Ask.Card.id, option}).
@@ -1018,6 +1047,11 @@ export interface App {
    * each a role or a kind of agent of its own.
    */
   far?: boolean;
+  /**
+   * Why: not Far, the registered cause (internal/fault, its code): node_offline,
+   * node_sessions_down, peer_old, not_shared…
+   */
+  why?: string;
   shares?: string[];
   /**
    * Version: another Iridium's (a Link's app), its release as it last said (sessions.Hello);
@@ -1051,6 +1085,16 @@ export interface App {
    * through the machine roster ("*": every login with host bash). The owner can see all shares.
    */
   users?: string[];
+  /**
+   * Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
+   * own ID each said (internal/machineid); "" none, or several say so.
+   */
+  node?: string;
+  /**
+   * InOnly: an Iridium linked from its side alone: nothing is asked of it from
+   * here, so its settings cannot be shown.
+   */
+  inOnly?: boolean;
   managedLogins?: boolean;
   /**
    * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
@@ -1104,12 +1148,18 @@ export interface SetOwner {
  * MachineGrant replaces one entry. Five unified tiers across host and Link (Links have no Master):
  * Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
  * On the host and a Link (docs/access.md "成员"), a row also says the Harness it uses (Harness: kinds,
- * or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
- * may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
+ * or "*" every kind; nil in a write keeps what the row has, a new row every kind, a Link's none)
+ * and whether it may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash with it;
+ * at the host, given with no Harness and no groups said, every group too.
  */
 export interface MachineGrant {
   admin?: boolean;
   bash?: boolean;
+  /**
+   * ICU: a computer's row alone (its files and terminal, Bash, with it); at the host and over a
+   * Link, Computer Use is Bash's.
+   */
+  icu?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
   harness?: string[];
@@ -1123,6 +1173,7 @@ export interface MachineMember {
   who: string;
   admin: boolean;
   bash: boolean;
+  icu?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
   harness?: string[];
@@ -1131,6 +1182,10 @@ export interface MachineMember {
 export interface MachineAccess {
   master: string;
   users: MachineMember[];
+  /**
+   * Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
+   */
+  nodes?: ComputerNode[];
 }
 export interface SetMaster {
   who: string;
@@ -1262,13 +1317,6 @@ export interface Login {
   bash?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
-  /**
-   * Of a login of this node: Authenticator, it has one (身份验证器); RenewLocked, wrong codes stopped
-   * some device of it from renewing (for an hour, or till one not a guest unlocks it:
-   * …/devices/{device}/unlock).
-   */
-  authenticator?: boolean;
-  renewLocked?: boolean;
 }
 /**
  * Device is what an app or login runs on, set in its settings (PUT /v1/internal/me/device, ir apps
@@ -1332,14 +1380,14 @@ export interface BindPasskey {
 }
 /**
  * DeviceVia is how a device's login came: 签发 (issue), 添加设备 (device), 通行密钥 (passkey),
- * 续期 (renew), 命令行 (cli); "" from before.
+ * 命令行 (cli), 本机登录 (local); "" from before.
  */
 export type DeviceVia = string;
 export const ViaIssue: DeviceVia = "issue";
 export const ViaDevice: DeviceVia = "device";
 export const ViaPasskey: DeviceVia = "passkey";
-export const ViaRenew: DeviceVia = "renew";
 export const ViaCLI: DeviceVia = "cli"; // 命令行: ir at a terminal (ir login); only what the chat uses
+export const ViaLocal: DeviceVia = "local"; // 本机登录: this machine's own window or ir on its socket
 /**
  * DeviceLogin is a device's login (设备登录) of a login of this node, as listed: 180 days from when it
  * was made (Bound: its device holds a key of its own; not: 未绑定, the browser's session only;
@@ -1355,42 +1403,27 @@ export interface DeviceLogin {
   bound: boolean;
   legacy?: boolean;
   current?: boolean; // the one asking
-  expired?: boolean; // its 180 days are over: kept for 续期
-  /**
-   * RenewLockedUntil: wrong codes stopped its renewal till then (ms; 0 not).
-   */
-  renewLockedUntil?: number /* int64 */;
+  expired?: boolean; // its 180 days are over: kept for admin renewal
   createdAt: number /* int64 */;
   lastSeenAt: number /* int64 */;
   expiresAt: number /* int64 */;
 }
 /**
+ * DeviceRenewed answers POST …/devices/{device}/renew: the device's new expiry (ms).
+ */
+export interface DeviceRenewed {
+  ok: boolean;
+  expiresAt: number /* int64 */;
+}
+/**
  * Devices is GET /v1/internal/apps/{app}/logins/{login}/devices: its devices' logins (newest
- * first), the links issued for it not used yet, its authenticator, whether it may bind a passkey
- * and an authenticator (MayBind: it is the one asking, in person).
+ * first), the links issued for it not used yet, and whether it may bind a passkey (MayBind: it is
+ * the one asking, in person).
  */
 export interface Devices {
   devices: DeviceLogin[];
   links: IssuedLink[];
-  authenticator: boolean;
-  authenticatorAt?: number /* int64 */;
   mayBind?: boolean;
-}
-/**
- * AuthenticatorSetup answers POST …/authenticator: a new secret to bind, shown this once (its
- * text, its otpauth:// URI and that as a QR code); bound as a code from it is given (PUT).
- */
-export interface AuthenticatorSetup {
-  secret: string;
-  uri: string;
-  qr?: string;
-  expiresAt: number /* int64 */;
-}
-/**
- * AuthenticatorCode is PUT …/authenticator: a code from the secret just shown.
- */
-export interface AuthenticatorCode {
-  code: string;
 }
 /**
  * PasskeyDevice is PUT …/passkeys/{id}/device: a device, or "" by the browser it is used in.
@@ -1407,6 +1440,11 @@ export interface PendingInvite {
   setup?: boolean; // the first-run link in the state directory
   createdAt: number /* int64 */;
   expiresAt?: number /* int64 */;
+  /**
+   * Grant: what the login that takes it gets, the row it will have (PATCH internal/invites/{id}
+   * changes it till then).
+   */
+  grant?: MachineGrant;
 }
 /**
  * Apps is GET /v1/internal/apps (ir apps): the host first, this node's app (with a public origin),
@@ -1482,7 +1520,8 @@ export interface Me {
   viaPublic?: boolean;
 }
 /**
- * NewInvite grants a new login access, or issues another device for Login.
+ * NewInvite grants a new login access, or issues another device for Login. What is not said is not
+ * given (Admin or Bash alone: every Harness).
  */
 export interface NewInvite {
   name?: string;
@@ -1599,6 +1638,17 @@ export const NeedLinkAccess: NeedKind = "link_access";
  */
 export const NeedLinkOffer: NeedKind = "link_offer";
 /**
+ * NeedComputerNode: a linked Iridium uses Computer in a turn of a third node's person
+ * (Need.ComputerNode): its owner alone sees and answers whether that one may say so.
+ */
+export const NeedComputerNode: NeedKind = "computer_node";
+/**
+ * NeedConnect: the desktop app of one with no login here applies for one, or to share its
+ * computer (Need.Connect; docs/app.md "申请连接"), or a login page here for one (docs/web.md
+ * "申请账号"). It waits till it is answered or taken back.
+ */
+export const NeedConnect: NeedKind = "connect";
+/**
  * Need is what waits for a person (docs/next/k_glossary.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1674,6 +1724,48 @@ export interface Need {
    * LinkOffer: link_offer, an outbound share offer over an existing inbound Link.
    */
   linkOffer?: LinkOfferAsk;
+  /**
+   * ComputerNode: computer_node, the linked Iridium asking and whom it names.
+   */
+  computerNode?: ComputerNodeAsk;
+  /**
+   * Connect: connect, what is applied for (Name: who applies; Code: both sides show).
+   */
+  connect?: ConnectAsk;
+}
+/**
+ * ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
+ * here) or "both". Computer: its name; OS: darwin, windows or linux, if said; Node: its Iridium's
+ * node ID, where it is shared. Page: made on a login page here, which says no computer: Browser it
+ * is ("Android · Chrome"), Place its country ("JP"), each if known.
+ */
+export interface ConnectAsk {
+  way: string;
+  computer: string;
+  os?: string;
+  node?: string;
+  page?: boolean;
+  browser?: string;
+  place?: string;
+}
+/**
+ * ComputerNodeAsk is the linked Iridium Node using an owner's computer for Who, a person of
+ * another node ("<node>/<login>").
+ */
+export interface ComputerNodeAsk {
+  node: string;
+  nodeName?: string;
+  who: string;
+  whoName?: string;
+}
+/**
+ * ComputerNode is a linked Iridium an owner lets use their computers for other nodes' people
+ * (allowed on a computer_node card; DELETE /v1/internal/computers/nodes/{node} takes it back).
+ */
+export interface ComputerNode {
+  id: string;
+  name: string;
+  at: number /* int64 */;
 }
 /**
  * NewLinkAccessAsk is POST /v1/internal/nodes/{node}/ask-access.
@@ -1703,6 +1795,10 @@ export interface LinkAccessAsk {
  * NewLinkOfferAsk is POST /v1/internal/nodes/{node}/offer-link.
  */
 export interface NewLinkOfferAsk {
+  /**
+   * Member: the login that accepts gets Member on this Iridium.
+   */
+  member?: boolean;
   harness?: string[];
   all?: boolean;
   groups?: number /* int64 */[];
@@ -1711,6 +1807,7 @@ export interface NewLinkOfferAsk {
  * LinkOfferAsk describes an outbound share offer sent over an existing ReceiveOnly Link.
  */
 export interface LinkOfferAsk {
+  member?: boolean;
   peer: string;
   node?: string;
   who: string;
@@ -1768,6 +1865,19 @@ export interface NeedAnswer {
   all?: boolean;
   allow: boolean;
   /**
+   * Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
+   */
+  back?: boolean;
+  /**
+   * Member: allowing a Link request, or an application for a login, also gives who asked Member
+   * on this Iridium.
+   */
+  member?: boolean;
+  /**
+   * GitHubNode: a link_bind of two logins with different GitHub accounts: whose the pair acts by.
+   */
+  githubNode?: string;
+  /**
    * Value: secret_set's value, typed by the person; stored, never given back.
    */
   value?: string;
@@ -1776,21 +1886,12 @@ export interface NeedAnswer {
    */
   forSession?: boolean;
   /**
-   * Offered: app_join of another Iridium that said where it is (PairRequest.Back):
-   * what this Iridium offers there in turn (docs/link.md "双向"); none: nothing offered, linked
-   * back all the same.
-   */
-  offered?: ServerLinkOffer[];
-  /**
-   * Groups: the same Iridium's: the folder groups shared there in turn (ServerLink.Groups).
-   */
-  groups?: number /* int64 */[];
-  /**
    * Invite approvals may also name the channel that initiated the request.
    */
   admin?: boolean;
   bash?: boolean;
   guilds?: number /* int64 */[];
+  harness?: string[];
   channels?: string[];
 }
 /**
@@ -2124,7 +2225,7 @@ export const BindBound: BindState = "bound";
  * Bind is one pair, carried as "binds" (Binds): every caller has the bound ones, a login its own
  * sent one too. Here "<self>/<login>", There "<peer>/<login>"; Peer the other node (its name here
  * PeerName); NameNode, FaceNode: whose name and face the pair shows (a node ID of the two), Name
- * and Avatar that name and face; HereName, ThereName, HereAvatar, ThereAvatar each login's own.
+ * and Avatar that name and face; GitHubNode whose GitHub account it acts by ("" not chosen); HereName, ThereName, HereAvatar, ThereAvatar each login's own.
  */
 export interface Bind {
   here: string;
@@ -2134,6 +2235,7 @@ export interface Bind {
   state: BindState;
   nameNode?: string;
   faceNode?: string;
+  githubNode?: string;
   name: string;
   avatar?: string;
   hereName: string;
@@ -2156,12 +2258,22 @@ export interface NewBind {
 }
 /**
  * BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's pair with There
- * shows (a node ID of the two; "" as it is). The same at both nodes.
+ * shows, whose GitHub account it acts by (a node ID of the two; "" as it is). The same at both nodes.
  */
 export interface BindLooks {
   there: string;
   nameNode?: string;
   faceNode?: string;
+  githubNode?: string;
+}
+/**
+ * BindGitHub is GET /v1/internal/binds/github?there=: the GitHub account of each login of the
+ * caller's pair with there (or of an ask between them), as kept at its node now; none: not there.
+ * Two that differ need one chosen (NeedAnswer.GitHubNode, BindLooks.GitHubNode).
+ */
+export interface BindGitHub {
+  here?: GitHubBinding;
+  there?: GitHubBinding;
 }
 /**
  * BindChange is how one login's tier changes on one machine as a pair is bound: the machine's
@@ -2195,7 +2307,7 @@ export interface BindNeed {
  * PeerBind is POST /v1/internal/link/binds, between two linked nodes, as the login From of the
  * calling node (its login there): Op ask (From asks To, a login here, to be bound: Name, Tier at
  * its node, Changes the tier changes there), yes, no (To answered From's ask), drop (unbound),
- * looks (NameNode, FaceNode set); at (a message Seq of Channel, as the receiver keys it, names the
+ * looks (NameNode, FaceNode set; GitHubNode, with yes too, where one was chosen); at (a message Seq of Channel, as the receiver keys it, names the
  * pair: Everyone, by @全体成员), read (the pair read Channel up to Seq).
  */
 export interface PeerBind {
@@ -2210,6 +2322,10 @@ export interface PeerBind {
   changes?: BindChange[];
   nameNode?: string;
   faceNode?: string;
+  /**
+   * GitHubNode is left out where none is chosen: an Iridium before it refuses the field.
+   */
+  githubNode?: string;
 }
 
 //////////
@@ -2422,8 +2538,10 @@ export interface Injection {
 /**
  * ChannelAgent is an agent of a channel as the list of sessions has it: its session, its
  * harness, what it is shown as (Nick: its nick, else its name; docs/channels.md "称呼"), its lamp
- * in this channel (ShowSession; another node's channel's are drawn by it), and for one another
- * Iridium runs (no row of its own in the list) its face as its state says it.
+ * in this channel (ShowSession; another node's channel's are drawn by it), whose every
+ * message wakes it (WakeFrom: the senders its plain message trigger names; the composer says so
+ * before the members come), and for one another Iridium runs (no row of its own in the list) its
+ * face as its state says it.
  */
 export interface ChannelAgent {
   archiveWith?: boolean;
@@ -2434,6 +2552,7 @@ export interface ChannelAgent {
   status?: Status; // empty at rest
   avatar?: string;
   color?: Color;
+  wakeFrom?: string[];
 }
 /**
  * Spawned is where a session was started for a channel: Channel, the channel; By, the session
@@ -2867,6 +2986,19 @@ export interface CURun {
   noZones?: boolean;
   noOverlay?: boolean;
   force?: boolean;
+  by?: CUBy; // set by the server, whatever the caller sent
+}
+/**
+ * CUBy is who uses a host's Computer Use: named on its screen where macOS has not given Iridium a
+ * right the call needs.
+ */
+export interface CUBy {
+  name?: string;
+  agent?: Agent;
+  color?: Color;
+  face?: string; // where its face is had
+  node?: string; // its Iridium's name
+  at?: string; // the address Face is had at; "": this computer's own Iridium
 }
 /**
  * CUResult includes the last frame even if an action was intercepted.
@@ -3000,12 +3132,13 @@ export interface CUInput {
   x?: number /* float64 */; // normalized 0..1 across target display/window
   y?: number /* float64 */; // normalized 0..1 across target display/window
   button?: string; // "left" (default), "right", "middle"
-  count?: number /* int */; // 1 (default) or 2
+  count?: number /* int */; // which press of a series this is: 1 (default), or 2, the second of a double click
   dx?: number /* int */; // horizontal wheel ticks
   dy?: number /* int */; // vertical wheel ticks (negative = down, positive = up)
   key?: string; // key name or combo (e.g. "enter", "backspace", "mod+c")
   mods?: string[]; // optional modifiers ("shift", "ctrl", "alt", "cmd", "mod")
   text?: string; // text payload for "type" or "paste"
+  by?: CUBy; // as CURun.By
 }
 /**
  * CUInputResult reports the outcome of a direct CUInput action.
@@ -3249,6 +3382,53 @@ export interface ActorInfo {
   guilds?: number /* int64 */[];
   owner?: RunHolder;
   runAs?: RunHolder;
+}
+
+//////////
+// source: document.go
+
+/**
+ * DocumentKind is how a Document is laid out.
+ */
+export const DocumentKindText = "text"; // a Word document: Parts
+export const DocumentKindSheets = "sheets"; // an Excel workbook: Sheets
+export const DocumentKindSlides = "slides"; // a PowerPoint deck: Slides
+export type DocumentKind = typeof DocumentKindText | typeof DocumentKindSheets | typeof DocumentKindSlides;
+/**
+ * Document is what an Office file says (?preview=document): its words, tables and pictures, not
+ * its layout.
+ */
+export interface Document {
+  kind: DocumentKind;
+  parts?: DocPart[];
+  sheets?: DocSheet[];
+  slides?: DocSlide[];
+  /**
+   * Cut: the file has more than is given (its size, or its pictures').
+   */
+  cut?: boolean;
+}
+/**
+ * DocPart is a run of Markdown or one picture, in the file's order.
+ */
+export interface DocPart {
+  text?: string;
+  image?: string; // a data: URL
+}
+/**
+ * DocSheet is one sheet's cells as shown, its rows from the first; Cut: there are more.
+ */
+export interface DocSheet {
+  name: string;
+  rows: string[][];
+  cut?: boolean;
+}
+/**
+ * DocSlide is one slide, and its speaker notes.
+ */
+export interface DocSlide {
+  parts: DocPart[];
+  notes?: string;
 }
 
 //////////
@@ -3528,7 +3708,6 @@ export interface GitHubPull {
 export interface ServerLink {
   confirm?: string;
   on: boolean;
-  all?: boolean;
   id: string;
   name: string;
   url: string;
@@ -3572,12 +3751,7 @@ export interface ServerLink {
    */
   takenOwn?: boolean;
   /**
-   * Groups: the folder groups shared with B (docs/link.md "共享"): B lists the channels in
-   * them and reads them, read only; none at first.
-   */
-  groups: number /* int64 */[];
-  /**
-   * Declined: those of all the groups B declined, All on (不接受此共享): not shared.
+   * Declined: folder groups B declined (不接受此共享): not shared.
    */
   declined?: number /* int64 */[];
 }
@@ -3594,26 +3768,28 @@ export interface ServerLinkOffer {
   state?: string;
 }
 /**
- * NewServerLink is POST /v1/internal/serverlinks: B's address (URL) and what is offered there.
+ * NewServerLink is POST /v1/internal/serverlinks: B's address (URL).
  * Token, the TOKEN of an app made at B by hand; none, it pairs at B: a person there allows it by
  * the code both sides show, named As there ("" this Iridium's own name).
  */
 export interface NewServerLink {
   v?: number /* int */;
+  /**
+   * Back asks B to share itself in turn: two-way, or with Only just that.
+   */
   back?: LinkScope;
-  all?: boolean;
+  /**
+   * Member: the login that confirms at B gets Member on this Iridium, no group and no
+   * Harness. Not given, B's logins start with no access.
+   */
+  member?: boolean;
   name?: string;
   url: string;
   token?: string;
   as?: string;
-  offered: ServerLinkOffer[];
-  /**
-   * Groups: the folder groups shared with B (ServerLink.Groups).
-   */
-  groups?: number /* int64 */[];
   /**
    * Users: optional initial access grants for peer logins applied when pairing finishes (#186, #190).
-   * Coexists with the confirmer auto-getting Admin; if the confirmer is listed, their entry wins.
+   * If the confirmer is listed, their entry wins over Member.
    */
   users?: MachineMember[];
 }
@@ -3622,12 +3798,9 @@ export interface NewServerLink {
  * as it is).
  */
 export interface ServerLinkPatch {
-  offered?: ServerLinkOffer[];
   on?: boolean;
-  all?: boolean;
-  groups?: number /* int64 */[];
   /**
-   * Declined: those B declined made these (an Admin ticking one again takes it off).
+   * Declined: those B declined made these (an Admin clearing one re-enables it).
    */
   declined?: number /* int64 */[];
 }
@@ -3639,25 +3812,31 @@ export interface LinkAccess {
   all: boolean;
   groups: number /* int64 */[];
   /**
-   * Declined: of all the groups, those this one declined (Link.Declined): not shared.
+   * Declined: folder groups this one declined (Link.Declined): not shared.
    */
   declined?: number /* int64 */[];
   users: MachineMember[];
 }
+/**
+ * LinkScope is a pairing's request that the confirming Iridium share itself (non-nil). Only: the
+ * initiator shares nothing itself.
+ */
 export interface LinkScope {
-  all?: boolean;
-  groups?: number /* int64 */[];
-  offered?: ServerLinkOffer[];
+  only?: boolean;
 }
 /**
- * ConfirmLink answers a private confirmation. An admin grants a return Link
- * only with an explicit Back (even {}). Omitted or null means receive only.
- * Later and non-admin confirmations leave any proposed return for approval.
+ * ConfirmLink answers a private confirmation. Accepted by an admin, what the request asks this
+ * Iridium to share is shared; Later and non-admin confirmations leave that for approval.
  */
 export interface ConfirmLink {
   later?: boolean;
   code: string;
-  back?: LinkScope;
+  deny?: boolean;
+  /**
+   * Member: the initiator gets Member on this Iridium, no group and no Harness (an
+   * admin's to give, where it shares).
+   */
+  member?: boolean;
 }
 /**
  * LinkGroup is a folder group as a Link shows it to the other node: its avatar (a path at the
@@ -3672,8 +3851,6 @@ export interface LinkGroup {
 }
 export interface LinkConfirmation {
   login: string;
-  groups?: LinkGroup[];
-  agents?: Agent[];
   name: string;
   by: PairLogin;
   back?: LinkScope;
@@ -3757,6 +3934,239 @@ export interface NamePoolRemoveResult {
 }
 
 //////////
+// source: packs.go
+
+/**
+ * Pack is an appearance pack of this Iridium (GET internal/packs): a folder of a pack.json and
+ * images named by the place each is drawn at. Slots: the places it changes (PackSlots). Files: its
+ * images by name ("frame", "scene-dark"), each as it is fetched (GET internal/packs/{id}/{file}),
+ * its version in it. Colors: a colour by place, whose hue alone is taken. Drift: which way "fall"
+ * goes. By: who imported it (a person's or an agent's ID), "" for one put in the folder by hand.
+ * Builtin: one of Iridium's own, which is not deleted.
+ */
+export interface Pack {
+  id: string;
+  name: string;
+  slots: string[];
+  files: { [key: string]: string};
+  colors?: { [key: string]: string};
+  drift?: string;
+  by?: string;
+  builtin?: boolean;
+}
+/**
+ * Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the
+ * topmost first), by its ID.
+ */
+export interface Packs {
+  packs: Pack[];
+  worn: { [key: string]: string[]};
+}
+/**
+ * PackList is GET internal/packs: the packs, and the folder they are in at this Iridium's machine.
+ * Here: the caller is at that machine, which can show the folder (POST internal/packs/folder).
+ */
+export interface PackList {
+  packs: Pack[];
+  dir?: string;
+  here?: boolean;
+}
+/**
+ * PackImport is what an import read: the pack, and the files not taken, each with why.
+ */
+export interface PackImport extends Pack {
+  ignored: PackIgnored[];
+}
+/**
+ * PackIgnored is a file of a pack that was not taken.
+ */
+export interface PackIgnored {
+  file: string;
+  reason: string;
+}
+
+//////////
+// source: procs.go
+
+/**
+ * ProcSample is one telemetry point of a unit's cgroup or a process tree (procmon.Sample).
+ */
+export interface ProcSample {
+  at: number /* int64 */;
+  cpuPercent: number /* float64 */;
+  memBytes: number /* uint64 */;
+  readBps: number /* uint64 */;
+  writeBps: number /* uint64 */;
+  physReadBps?: number /* uint64 */;
+  physWriteBps?: number /* uint64 */;
+  procs: number /* int */;
+}
+/**
+ * ProcHost is the whole machine's use (procmon.Host); one saturated CPU is 100%, as in ProcSample.
+ */
+export interface ProcHost {
+  cpuPercent: number /* float64 */;
+  cores: number /* int */;
+  memBytes: number /* uint64 */;
+  memTotal: number /* uint64 */;
+}
+/**
+ * ProcChannel links a running agent process to one of its channels by reverse lookup.
+ */
+export interface ProcChannel {
+  id: string;
+  name: string;
+  archived?: boolean;
+}
+/**
+ * ManagedProc is one entry in GET /v1/internal/procs (a managed service, hosted agent, or tunnel).
+ */
+export interface ManagedProc {
+  id: string;
+  name: string;
+  owner?: string;
+  ownerName?: string;
+  canManage: boolean;
+  kind: string; // "self" | "service" | "agent" | "tunnel"
+  state: string; // "running" | "starting" | "stopped" | "failed"
+  unit?: string;
+  dir?: string;
+  version?: string;
+  argv?: string[];
+  cwd?: string;
+  env?: { [key: string]: string};
+  secrets?: string[];
+  mode?: string; // "service" | "console"
+  health?: string; // "" | "port" | "http:/path"
+  healthState?: string; // "" | "healthy" | "unhealthy"
+  stopCmd?: string;
+  restart?: string; // "no" | "on-failure" | "always"
+  port?: number /* int */;
+  web?: boolean; // the port answers / with a page
+  restartRequired?: boolean;
+  ready?: boolean;
+  startupLogs?: string;
+  pid?: number /* int */;
+  exitCode?: number /* int */;
+  signal?: string;
+  startedAt?: number /* int64 */;
+  updatedAt?: number /* int64 */;
+  session?: string;
+  agent?: string;
+  busy?: boolean;
+  channels?: ProcChannel[];
+  latest: ProcSample;
+  history?: ProcSample[];
+}
+/**
+ * ProcsSnapshot is the reply of GET /v1/internal/procs.
+ */
+export interface ProcsSnapshot {
+  at: number /* int64 */;
+  total: ProcSample;
+  host?: ProcHost;
+  history?: ProcSample[];
+  procs: ManagedProc[];
+}
+/**
+ * ProcMount optionally mounts a newly created service as a channel/guild interactive web page.
+ */
+export interface ProcMount {
+  channel?: string;
+  guild?: string;
+  title?: string;
+  access?: string;
+}
+/**
+ * ProcSpec is the body of POST /v1/internal/procs.
+ */
+export interface ProcSpec {
+  id?: string;
+  name: string;
+  argv: string[];
+  cwd?: string;
+  env?: { [key: string]: string};
+  secrets?: string[];
+  mode?: string; // "service" | "console"
+  health?: string; // "" | "port" | "http:/path"
+  stop_cmd?: string;
+  restart?: string; // "no" | "on-failure" | "always"
+  port?: number /* int */;
+  start?: boolean;
+  wait_ready?: boolean;
+  mount?: ProcMount;
+  confirm?: string;
+}
+/**
+ * ProcPatch is the body of PATCH /v1/internal/procs/{id}.
+ */
+export interface ProcPatch {
+  name?: string;
+  argv?: string[];
+  cwd?: string;
+  env?: { [key: string]: string};
+  secrets?: string[];
+  mode?: string;
+  health?: string;
+  stop_cmd?: string;
+  restart?: string;
+  port?: number /* int */;
+  confirm?: string;
+}
+/**
+ * ProcStdin is the body of POST /v1/internal/procs/{id}/stdin.
+ */
+export interface ProcStdin {
+  text: string;
+}
+/**
+ * ProcDetectReq is the body of POST /v1/internal/procs/detect.
+ */
+export interface ProcDetectReq {
+  cwd: string;
+}
+/**
+ * ProcDetectedStart is one suggested startup command discovered from a directory.
+ */
+export interface ProcDetectedStart {
+  name: string;
+  label: string;
+  argv: string[];
+  mode: string;
+  port?: number /* int */;
+  health?: string;
+  stop_cmd?: string;
+  source: string;
+}
+/**
+ * ProcDetectReply is the response of POST /v1/internal/procs/detect.
+ */
+export interface ProcDetectReply {
+  items: ProcDetectedStart[];
+}
+/**
+ * ProcLogs is the reply of GET /v1/internal/procs/{id}/logs.
+ */
+export interface ProcLogs {
+  out: string;
+  err: string;
+  dir?: string;
+}
+/**
+ * ClearAgentsRequest is the body of POST /v1/internal/procs/clear-agents.
+ */
+export interface ClearAgentsRequest {
+  all?: boolean; // false: idle running agents only; true: all running agents
+}
+/**
+ * ClearAgentsReply is the reply of POST /v1/internal/procs/clear-agents.
+ */
+export interface ClearAgentsReply {
+  ok: boolean;
+  stopped: number /* int */;
+}
+
+//////////
 // source: profile.go
 
 export const CardKindAgent = "agent";
@@ -3812,6 +4222,11 @@ export interface ProfilePatch {
   persona?: string;
   avatar?: string;
   color?: Color;
+  /**
+   * Packs: the appearance packs it has on, the topmost first (docs/packs.md); [] none. A person's
+   * or an agent's alone.
+   */
+  packs?: string[];
 }
 /**
  * ChannelPatch changes the channel card, its working directory, or its one-line "needs you" note.
@@ -3897,6 +4312,7 @@ export const FavoritesNameMax = 40;
  */
 export interface Recall {
   q: string;
+  by?: string;
   all?: boolean;
   limit?: number /* int */;
   before?: number /* int64 */;
@@ -3932,6 +4348,10 @@ export interface MemberAccess {
   bash?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  /**
+   * Harness: the agent kinds the person may start and wake here (AllHarness: every kind).
+   */
+  harness?: string[];
   manage?: boolean;
 }
 /**
@@ -4273,6 +4693,35 @@ export interface Settings {
    * LinkDirect: optional LAN/loopback direct-connection settings and current network snapshot.
    */
   linkDirect: LinkDirectSettings;
+  /**
+   * Reserve: what of this machine all agents and services together leave free; none where they
+   * cannot be limited (no systemd user manager, macOS, Windows).
+   */
+  reserve?: ReserveSettings;
+}
+/**
+ * ReserveSettings is the reserve in force, what it is of itself, and what may be set.
+ */
+export interface ReserveSettings {
+  memory: ReserveAmount; // MB; total 0: cannot be limited here
+  cpu: ReserveAmount; // cores; total 0: cannot be limited here
+}
+export interface ReserveAmount {
+  now: number /* int */; // in force
+  auto: number /* int */; // of the machine's size, where none is set
+  max: number /* int */; // the most that may be set
+  total: number /* int */; // the machine's
+  /**
+   * Set: one is set, now is not auto's by itself.
+   */
+  set: boolean;
+}
+/**
+ * ReservePatch sets one (0: nothing kept), or with -1 has it of the machine's size again.
+ */
+export interface ReservePatch {
+  memoryMB?: number /* int */;
+  cpuCores?: number /* int */;
 }
 /**
  * DirectNet identifies a network by default gateway MAC (lowercase aa:bb:cc:dd:ee:ff)
@@ -4323,6 +4772,7 @@ export interface SettingsPatch {
   beta?: boolean;
   linkOrder?: string[];
   linkDirect?: LinkDirectPatch;
+  reserve?: ReservePatch;
 }
 
 //////////
@@ -4779,7 +5229,80 @@ export interface HomeDay {
 export interface HomeWindow {
   agent: Agent;
   provider?: string;
+  node?: string;
   group: string;
   model?: string;
   percent: number /* float64 */;
+}
+
+//////////
+// source: webpages.go
+
+/**
+ * WebPage is an interactive web page mounted to a channel or guild, served inside an isolated
+ * sandboxed iframe (static file/directory or reverse-proxied local service).
+ */
+export interface WebPage {
+  id: string;
+  scope: string; // "channel" | "guild"
+  target: string;
+  title: string;
+  kind: string; // "static" | "service"
+  path?: string;
+  entry?: string;
+  proc_id?: string;
+  port?: number /* int */;
+  proc_state?: string;
+  access: string; // "all" | "members" | "selected"
+  allow_users?: string[];
+  allowed: boolean;
+  can_manage?: boolean;
+  serve_url?: string;
+  created_by?: string;
+  created_at: number /* int64 */;
+  updated_at: number /* int64 */;
+}
+/**
+ * WebPageList is GET /v1/internal/webpages' response.
+ */
+export interface WebPageList {
+  pages: WebPage[];
+}
+/**
+ * WebPageUpsert is POST /v1/internal/webpages' request body.
+ */
+export interface WebPageUpsert {
+  id?: string;
+  channel?: string;
+  guild?: string;
+  title: string;
+  kind?: string; // "static" | "service"
+  path?: string;
+  entry?: string;
+  proc_id?: string;
+  port?: number /* int */;
+  access?: string; // "all" | "members" | "selected"
+  allow_users?: string[];
+}
+/**
+ * WebPagePatch is PATCH /v1/internal/webpages/{id}'s request body.
+ */
+export interface WebPagePatch {
+  title?: string;
+  path?: string;
+  entry?: string;
+  proc_id?: string;
+  port?: number /* int */;
+  access?: string;
+  allow_users?: string[];
+}
+/**
+ * WebPageSignal is carried on SSE key "webpages:<channel>" so clients know immediately when
+ * interactive web pages are mounted or updated without leaking per-caller serve tokens.
+ */
+export interface WebPageSignal {
+  rev: number /* int64 */;
+  count: number /* int */;
+  latest_id?: string;
+  latest_at?: number /* int64 */;
 }

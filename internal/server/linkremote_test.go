@@ -53,11 +53,14 @@ func pairBoth(t *testing.T, a, b *live) (rm *sessions.Remote, node string) {
 		if bOk && b.s.linkc.Online(bToA) && aOk && a.s.linkc.Online(aToB) && a.s.far.Remote(b.s.self).Online() {
 			// Grant each peer's primary web login admin[bash] (matching v2 Link confirmation)
 			// while keeping the wildcard <peer>/* at user (All) tier.
-			grant := store.Access{Admin: true, Bash: true, All: true}
+			grant := store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}
 			grantPeer := func(provider, peer *live) {
 				lid, ok := provider.s.links.Of(peer.s.self)
 				if !ok {
 					return
+				}
+				if err := provider.s.st.ChangeAccess("link:"+lid, peer.s.self+"/*", "", &store.Access{All: true, Harness: []string{"*"}}); err != nil {
+					t.Fatal(err)
 				}
 				for _, login := range []string{gate.HostID, peer.s.meID()} {
 					if login == "" {
@@ -106,6 +109,11 @@ func follow(t *testing.T, l *live, asLive bool) <-chan satori.Event {
 	b, _ := json.Marshal(map[string]any{"op": satori.OpIdentify, "body": satori.Identify{Live: asLive}})
 	if err := c.Write(dctx, websocket.MessageText, b); err != nil {
 		t.Fatal(err)
+	}
+	// READY follows the choice of the event cursor. Earlier messages may be skipped.
+	ws := &satoriWS{t: t, c: c}
+	if op, err := ws.read(nil); err != nil || op != satori.OpReady {
+		t.Fatalf("READY: %d %v", op, err)
 	}
 	out := make(chan satori.Event, 1000)
 	go func() {
@@ -165,8 +173,31 @@ func remoteRoom(t *testing.T, a, b *live) (node, room, whose string) {
 	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	a.s.st.Assign(made.ID, g, true)
 	link := a.s.links.List()[0]
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+link.ID, api.ServerLinkPatch{Groups: &[]int64{g}}, nil)
-	return node, made.ID, link.App
+	for _, row := range []struct {
+		who   string
+		grant store.Access
+	}{
+		{b.s.self + "/*", store.Access{Guilds: []int64{g}, Harness: []string{api.AllHarness}}},
+		{b.s.personID(gate.HostID), store.Access{Admin: true, Bash: true, Guilds: []int64{g}, Harness: []string{api.AllHarness}}},
+		{b.s.personID(b.s.meID()), store.Access{Admin: true, Bash: true, Guilds: []int64{g}, Harness: []string{api.AllHarness}}},
+	} {
+		if err := a.s.st.ChangeAccess("link:"+link.ID, row.who, "", &row.grant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.s.publishLinkAccess(link.ID)
+	// pairBoth's initial All grant also covers g. Wait for B to see the narrower grant.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if v, ok := b.s.receivedAccess.Load(node); ok {
+			access := v.(api.LinkAccess)
+			if !access.All && access.Shares(g) {
+				return node, made.ID, link.App
+			}
+		}
+		if time.Now().After(end) {
+			t.Fatalf("B did not receive the restricted grant for group %d from %s", g, node)
+		}
+	}
 }
 
 // A session link keeps its target when a message crosses a Link in either direction.
@@ -577,6 +608,13 @@ func checkReadImage(t *testing.T, viewer *live, id string) {
 		if status := viewer.do("web", "GET", path, nil, &got); status != 200 || base64.StdEncoding.EncodeToString([]byte(got)) != testagent.TinyPNG {
 			t.Fatalf("wrong picture from %s: HTTP %d, %d bytes", id, status, len(got))
 		}
+		// Asked for smaller than it is not: the same picture; a size out of bounds is refused.
+		if status := viewer.do("web", "GET", path+"&size=1024", nil, &got); status != 200 || base64.StdEncoding.EncodeToString([]byte(got)) != testagent.TinyPNG {
+			t.Fatalf("within the size asked for, %s: HTTP %d, %d bytes", id, status, len(got))
+		}
+		if status := viewer.do("web", "GET", path+"&size=8", nil, &got); status != 400 {
+			t.Fatalf("size 8, %s: HTTP %d", id, status)
+		}
 		code := viewer.doWith("web", "GET", path, nil, &got, http.Header{"Range": {"bytes=1-3"}})
 		if code != http.StatusPartialContent || got != "PNG" {
 			t.Fatalf("image range %s: HTTP %d, %d bytes", id, code, len(got))
@@ -661,7 +699,6 @@ func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
 	// Pair B -> A (B offers claude to A, and A links back to B).
 	pairBoth(t, b, a)
 	node := a.s.self
-	aLink := a.s.links.List()[0].ID
 	// Create a folder group + channel on A and share that group with B.
 	g, err := a.s.st.AddWorkspace("g", a.work+"/g")
 	if err != nil {
@@ -671,8 +708,6 @@ func TestLinkRemoteAgentStatePreservesRunningNode(t *testing.T) {
 	a.wantSat(200, "web", "channel.create", map[string]any{"data": map[string]any{"name": "room"}, "_data": map[string]any{"cwd": atHost(a.work)}}, &made)
 	a.s.st.Assign(made.ID, g, true)
 	room := made.ID
-	gs := []int64{g}
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+aLink, api.ServerLinkPatch{Groups: &gs}, nil)
 
 	// Add a session on A driven by B (its real running node is B, while its member ID is A's).
 	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{

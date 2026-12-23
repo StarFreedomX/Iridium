@@ -8,7 +8,7 @@
 // app (app.tsx), over whatever page is under it.
 import { Dialog } from "@base-ui/react/dialog";
 import { useEffect, useRef, useState } from "react";
-import { FileWindow } from "../file-window";
+import { FileWindow, useDockFoot } from "../file-window";
 import { t, useLang } from "../i18n";
 import { onMove, openChat } from "../route";
 import { titleOf } from "../ui";
@@ -43,6 +43,7 @@ export function RecordWindow() {
 export function RecordPage({ at }: { at: Shown }) {
   useLang();
   const [chat] = useState(() => recordChat(at.id));
+  const foot = useDockFoot();
   const r = useRecord(at.id, chat, true);
   const { s, row, list, lost } = r;
   const sub = !!(s ?? row)?.subagent;
@@ -56,9 +57,9 @@ export function RecordPage({ at }: { at: Shown }) {
           <span className="min-w-0 truncate">{name}</span>
         </Dialog.Title>
       </header>
-      <div className="relative min-h-0 flex-1">
+      <div className="win-reach relative min-h-0 flex-1">
         {s ? (
-          <RecordBody id={at.id} r={{ ...r, s }} asGiven plain top={12} bottom={8} onJump={(x) => (hideRecord(), openChat(x))} />
+          <RecordBody id={at.id} r={{ ...r, s }} asGiven plain top={12} bottom={foot + 8} onJump={(x) => (hideRecord(), openChat(x))} />
         ) : (
           lost && list !== undefined && !row && <p className="g-fade m-0 pt-24 text-center text-sm text-ink-3">{t("chat.gone")}</p>
         )}

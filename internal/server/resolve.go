@@ -11,7 +11,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Session ids as the caller writes them (docs/api.md "会话 ID"): whole, or a unique start of
@@ -42,7 +41,7 @@ func (s *Server) sessionRows(ctx context.Context, c caller) ([]api.Session, erro
 	if err != nil {
 		return nil, err
 	}
-	if !s.isLinkCaller(c) && !(c.Web() && len(s.can(c.Identity, store.Host).Guilds) != 0) {
+	if !s.isLinkCaller(c) && !(c.Web() && len(s.canHost(c).Guilds) != 0) {
 		return rows, nil
 	}
 	if s.st == nil {
@@ -155,6 +154,13 @@ func (s *Server) withSessionArg(r *http.Request) (*http.Request, error) {
 // channel).
 func (b satoriBackend) Resolve(ctx context.Context, c satori.Caller, id string) (string, error) {
 	return b.s.sessionArg(ctx, b.s.callerAs(c), id)
+}
+
+// ReadTo: satori.ReadTo, where session's agent is a member of ch.
+func (b satoriBackend) ReadTo(ch, session string, seq int64) {
+	if b.s.ch.In(ch, session) {
+		b.s.seen(ch, session, seq)
+	}
 }
 
 // peerByNick is the session of the agent called nick (an @ before it or not: what calls it in

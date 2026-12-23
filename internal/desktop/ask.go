@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -44,7 +45,7 @@ func (u *ui) askEach(ctx context.Context, server, by string, items []executor.It
 	// In front of the others. No title bar (chrome.go): 拒绝 and 允许 are its keys, Esc 拒绝.
 	win := mygo.NewWindow(bare(mygo.WindowOptions{
 		Title: "Iridium", URL: themed("/#ask"), Page: pageOptions("", "", 0),
-		Width: 360, Height: 150 + 44*len(items), DisableResize: true, AlwaysOnTop: true,
+		Width: askWindowWidth, Height: askWindowHeight(by, len(items)), DisableResize: true, AlwaysOnTop: true,
 		DisableMaximize: true, DisableMinimize: true,
 	}))
 	u.guard(win.Page(), "")
@@ -110,4 +111,48 @@ func answerAsk(arg string) {
 		default:
 		}
 	}
+}
+
+const (
+	askWindowWidth     = 360
+	askWindowMaxHeight = 640
+)
+
+// askWindowHeight computes the panel height so the header, optional server subtitle, item rows,
+// always-allow row, and the h-12 Choice buttons fit without clipping the header text.
+func askWindowHeight(by string, itemCount int) int {
+	if itemCount < 1 {
+		itemCount = 1
+	}
+	h := 176 + 44*itemCount
+	if by != "" {
+		h += 20
+	}
+	if h > askWindowMaxHeight {
+		h = askWindowMaxHeight
+	}
+	return h
+}
+
+// resizeAsk adjusts the open #ask window's content height when the page reports a taller layout
+// (for example under zoom or taller CJK font metrics), clamped to a safe ceiling.
+func resizeAsk(arg string) {
+	h, err := strconv.Atoi(arg)
+	if err != nil || h <= 0 {
+		return
+	}
+	asks.mu.Lock()
+	a, w := asks.now, asks.win
+	asks.mu.Unlock()
+	if a == nil || w == nil {
+		return
+	}
+	minH := askWindowHeight(a.by, len(a.items))
+	if h < minH {
+		h = minH
+	}
+	if h > askWindowMaxHeight {
+		h = askWindowMaxHeight
+	}
+	w.SetContentSize(askWindowWidth, h)
 }

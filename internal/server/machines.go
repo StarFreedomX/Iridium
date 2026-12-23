@@ -12,6 +12,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/update"
@@ -54,40 +55,47 @@ func (s *Server) WatchMachines() {
 // SlowRTT: a round trip above it is a slow connection (the page's yellow lamp).
 const SlowRTT = 300 * time.Millisecond
 
-// watchLatency tells the pages again when a machine's round trip has moved enough to show: its
-// first one on a connection, crossing SlowRTT, or by a quarter and LatencyStep at once. The
-// heartbeat measures it every wire.PingEvery; the page shows it by the group's lamp.
+// seenRTT is a machine's round trip as the pages were last told it, on that connection.
+type seenRTT struct {
+	c   *wire.Conn
+	rtt time.Duration
+}
+
+// watchLatency tells the pages again when a machine's round trip has moved enough to show (tellRTT).
+// The heartbeat measures it every wire.PingEvery; the page shows it by the group's lamp.
 func (s *Server) watchLatency() {
-	type seen struct {
-		c   *wire.Conn
-		rtt time.Duration
-	}
-	last := map[string]seen{}
+	told, at := map[string]seenRTT{}, time.Time{}
 	for range time.Tick(10 * time.Second) {
-		changed := false
-		online := s.Remote.Online()
-		for id := range last {
-			if !slices.Contains(online, id) {
-				delete(last, id)
+		now := map[string]seenRTT{}
+		for _, id := range s.Remote.Online() {
+			if mc := s.Remote.Machine(id); mc != nil {
+				if c, err := mc.Conn(); err == nil && c.RTT() != 0 {
+					now[id] = seenRTT{c, c.RTT()}
+				}
 			}
 		}
-		for _, id := range online {
-			mc := s.Remote.Machine(id)
-			if mc == nil {
-				continue
-			}
-			c, err := mc.Conn()
-			if err != nil || c.RTT() == 0 {
-				continue
-			}
-			if was, now := last[id], c.RTT(); was.c != c || latencyMoved(was.rtt, now) {
-				last[id], changed = seen{c, now}, true
-			}
-		}
-		if changed {
+		if tellRTT(told, now, time.Since(at)) {
+			told, at = now, time.Now()
 			s.terminalsChanged()
 		}
 	}
+}
+
+// LatencyTold: a round trip that only moved is told no sooner after the last telling. Each has
+// every page read all the apps again, and a Mac on Wi-Fi moves three times a minute (2026-12-23).
+const LatencyTold = time.Minute
+
+// tellRTT: whether the pages are told the round trips now, since after the last telling: a
+// connection's first and one crossing SlowRTT (the lamp's colour) at once, one that moved by a
+// quarter and LatencyStep in its time.
+func tellRTT(told, now map[string]seenRTT, since time.Duration) bool {
+	for id, n := range now {
+		was := told[id]
+		if was.c != n.c || (was.rtt > SlowRTT) != (n.rtt > SlowRTT) || since >= LatencyTold && latencyMoved(was.rtt, n.rtt) {
+			return true
+		}
+	}
+	return false
 }
 
 // LatencyStep: a round trip changed by less is not told again.
@@ -129,7 +137,46 @@ func (s *Server) machineSeen(id string) {
 	s.terminalsChanged()
 }
 
-// The machine hash is kept for session migration (revive.go), never for login ownership.
+// machineOf is where the machine a linked Iridium runs at is kept, by its app's ID, as it says it
+// each time it connects (revive.MachineHeader).
+const machineOf = "machine-of:"
+
+// nodesAtComputers is, for each computer another linked Iridium runs at too, that Iridium's app: one
+// machine is one row where machines are picked (docs/access.md). It only joins two rows on the page;
+// each keeps its own roster and no right is read from it.
+func (s *Server) nodesAtComputers(apps []gate.EndpointInfo) map[string]string {
+	said, err := s.st.KeptUnder(machineOf)
+	if err != nil || len(said) == 0 {
+		return nil
+	}
+	at := map[string]string{} // by machine; "" several
+	for _, e := range apps {
+		m := said[machineOf+e.ID]
+		if m == "" || e.Type != linkAppType {
+			continue
+		}
+		if _, two := at[m]; two {
+			at[m] = ""
+		} else {
+			at[m] = e.ID
+		}
+	}
+	rows, err := s.st.Machines()
+	if err != nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, r := range rows {
+		var k keptComputer
+		if json.Unmarshal(r.Info, &k) == nil && k.MachineID != "" && at[k.MachineID] != "" {
+			out[r.Terminal] = at[k.MachineID]
+		}
+	}
+	return out
+}
+
+// The machine hash is kept for session migration (revive.go) and nodesAtComputers, never for login
+// ownership.
 type keptComputer struct {
 	api.Computer
 	MachineID string `json:"machineId,omitempty"`
@@ -244,6 +291,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/machines/{m}/master", s.machineAccess)
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/owner", s.approverOr(s.owns("id"), s.putOwner))
 	mux.HandleFunc("POST /v1/internal/computers/{id}/grant", s.ownerOnly(s.postGrant))
+	mux.HandleFunc("DELETE /v1/internal/computers/nodes/{node}", s.dropComputerNode)
 	mux.HandleFunc("PUT /v1/internal/computers/local/{agent}/config", s.bashPerson(s.putAgentConfig)) // local: api.HostID
 	mux.HandleFunc("GET /v1/internal/external/sessions", s.bashPerson(s.searchExternal))
 	mux.HandleFunc("POST /v1/internal/external/adopt", s.bashPerson(s.adoptExternal))
@@ -254,7 +302,7 @@ func (s *Server) machineRoutes(mux *http.ServeMux) {
 func (s *Server) putOwner(w http.ResponseWriter, r *http.Request) {
 	info, ok := s.computerInfo(r.PathValue("id"))
 	if !ok {
-		refuse(w, http.StatusUnprocessableEntity, "no_such_computer", "no such computer")
+		refuse(w, fault.NoSuchComputer, "no such computer")
 		return
 	}
 	var req api.SetOwner

@@ -1,4 +1,4 @@
-// Gate pages (login, join, 添加设备, 续期). UI only: the server makes every check.
+// Gate pages (login, join, 添加设备). UI only: the server makes every check.
 'use strict';
 
 // The theme saved by the web app wins over the system's; runs before the first paint.
@@ -10,10 +10,21 @@ try {
 const ZH = /^zh\b/i.test(navigator.language || '');
 const S = {
   wait: ['正在检查', 'Checking'],
+  entering: ['登录中', 'Logging in'],
+  title: ['登录 Iridium', 'Sign in to Iridium'],
   signIn: ['用通行密钥登录', 'Sign in with a passkey'],
   addTitle: ['用已登录的设备添加', 'Add from a signed-in device'],
   linkPh: ['邀请链接', 'Invite link'],
   linkGo: ['打开', 'Open'],
+  tabLogin: ['登录', 'Sign in'],
+  tabAsk: ['申请账号', 'Apply'],
+  askPh: ['名字或邀请链接', 'Name or invite link'],
+  askGo: ['申请', 'Apply'],
+  asking: ['等待批准', 'Waiting for approval'],
+  pairCode: ['配对码', 'Pairing code'],
+  undo: ['撤回', 'Withdraw'],
+  askDenied: ['申请已拒绝', 'Declined'],
+  askMany: ['待批准的申请过多', 'Too many requests waiting'],
   notLink: ['不是邀请链接', 'Not an invite link'],
   addHint: ['在已登录的设备上打开 {url} 输入', 'On a signed-in device, open {url} and enter it'],
   codeTitle: ['新设备上显示的代码', 'The code the new device shows'],
@@ -39,6 +50,8 @@ const S = {
   name_letter: ['不能是单个字母', 'Not a single letter'],
   offline: ['连不上，请检查网络', "Can't connect. Check the network."],
   tooMany: ['尝试太多次，请稍后再试', 'Too many attempts. Try again later.'],
+  noPasskey: ['未绑定通行密钥', 'No passkey bound'],
+  badOrigin: ['来源校验未通过', 'Origin check failed'],
   failed: ['出错了，请再试一次', 'Something went wrong. Try again.'],
   loginFailed: ['这个通行密钥不认识', 'This passkey is not recognized'],
   expired: ['已超时，请再试一次', 'Timed out. Try again.'],
@@ -48,14 +61,7 @@ const S = {
   cancelled: ['已取消，或超时', 'Cancelled, or timed out'],
   provider: ['系统通行密钥服务出错', 'The system passkey service failed'],
   browser: ['浏览器拒绝了', 'The browser refused'],
-  renewWho: ['{name} 在这个浏览器的登录已过期', "{name}'s login in this browser has expired"],
-  renewHint: ['身份验证器中的 6 位代码', 'The 6-digit code from the authenticator'],
-  codePh: ['6 位代码', '6-digit code'],
-  renewBtn: ['续期', 'Renew'],
-  otherWay: ['其他方式', 'Other ways'],
   back: ['返回', 'Back'],
-  badCode: ['代码不对', 'Wrong code'],
-  renewLocked: ['续期已锁定，1 小时后再试', 'Renewal locked. Try again in an hour.'],
   asks: ['请求登录', 'Asks to sign in'],
   newDevice: ['新设备', 'New device'],
   pickLabel: ['选择对方显示的数字', 'The number it shows'],
@@ -227,10 +233,11 @@ async function keyNamed(k, id) {
   await keyPut({ id, key: k.pair.privateKey }).catch(() => {});
 }
 
-/** Signs a challenge with this device's key: the next cookie, or (code) 续期. */
-async function proof(rec, code) {
+/** Signs a challenge with this device's key to get the next cookie. */
+async function proof(rec) {
   const c = await api('/_ir/api/device/challenge', { device: rec.id });
   if (c.status !== 200) return c;
+  if (!c.data?.nonce) throw new Error('missing challenge');
   const call = appCall();
   let signature;
   if (call && rec.native) {
@@ -241,7 +248,7 @@ async function proof(rec, code) {
     const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, rec.key, msg);
     signature = bufToB64u(sig);
   }
-  return api('/_ir/api/device/renew', { device: rec.id, nonce: c.data.nonce, signature, code: code || undefined });
+  return api('/_ir/api/device/renew', { device: rec.id, nonce: c.data.nonce, signature });
 }
 
 function encodeCredential(c) {
@@ -263,11 +270,22 @@ function encodeCredential(c) {
 const decodeIds = (list) => (list || []).map((c) => ({ ...c, id: b64uToBuf(c.id) }));
 
 function view(name) {
-  for (const v of ['wait', 'login', 'renew', 'join', 'app', 'code', 'bind', 'bad', 'done']) {
+  for (const v of ['wait', 'login', 'join', 'app', 'code', 'bind', 'bad', 'done']) {
     const el = $('v-' + v);
     if (el) el.hidden = v !== name;
   }
+  if ($('tabs')) $('tabs').hidden = true; // showLogin's
+  title({ login: 'title', join: 'title', code: 'codeTitle', bind: 'passkey', bad: 'badLink' }[name]);
   status('');
+  if (name !== 'wait') formed();
+}
+
+/** What the page is for, at the form's top; none where the form says it itself. */
+function title(k, text) {
+  const el = $('title');
+  if (!el) return;
+  el.textContent = text || (k ? t(k) : '');
+  el.hidden = !el.textContent;
 }
 
 function status(msg, isError = false) {
@@ -276,7 +294,10 @@ function status(msg, isError = false) {
 }
 
 function requestError(r) {
-  return r.status === 429 ? t('tooMany') : t('failed');
+  if (r.status === 429) return t('tooMany');
+  if (r.data?.code === 'no_passkey') return t('noPasskey');
+  if (r.data?.code === 'bad_origin') return t('badOrigin');
+  return t('failed');
 }
 
 // A refusal faster than anyone could cancel: the device has no usable passkey provider.
@@ -292,7 +313,7 @@ function ceremonyError(err, startedAt) {
 
 /** Disable the buttons while fn runs and spin the one that started it. */
 async function busy(btn, fn) {
-  const buttons = [...document.querySelectorAll('button')];
+  const buttons = [...document.querySelectorAll('.card button')];
   const was = buttons.map((b) => b.disabled);
   for (const b of buttons) b.disabled = true;
   btn.setAttribute('aria-busy', 'true');
@@ -306,7 +327,15 @@ async function busy(btn, fn) {
   }
 }
 
-async function login(then = () => location.replace(nextUrl())) {
+/** In: the tiles in the form's place till the next page is there (kumo, 2026-12-23). */
+function enter(url) {
+  keep(BEEN_KEY, '1');
+  view('wait');
+  document.querySelector('.ir-wait')?.setAttribute('aria-label', t('entering'));
+  location.replace(url);
+}
+
+async function login(then = () => enter(nextUrl())) {
   if (!window.PublicKeyCredential) return status(t('noSupport'), true);
   status('');
   const opt = await api('/_ir/api/login/options', {});
@@ -376,7 +405,7 @@ async function join(add) {
   if (v.status === 200) {
     await keyNamed(k, v.data.device);
     try { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(APP_KEY); sessionStorage.removeItem(IN_APP_KEY); } catch { /* ignore */ }
-    location.replace(appId && !appJoin ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
+    enter(appId && !appJoin ? '/_ir/app?id=' + encodeURIComponent(appId) : '/');
   } else if (v.status === 403 && v.data.code === 'app_expired') status(t('appExpired'), true);
   else if (v.status === 403) badLink();
   else if (v.status === 409 && v.data.nameError) nameNote(v.data.nameError);
@@ -419,11 +448,11 @@ async function initBind() {
     const v = await api('/_ir/api/bind/verify', { flow: r.data.flow, response });
     if (v.status !== 200) {
       view('bad');
-      document.querySelector('#v-bad .note').textContent = t(v.status === 403 ? 'badLink' : 'bindFailed');
+      title(v.status === 403 ? 'badLink' : 'bindFailed');
       return;
     }
     view('done');
-    document.querySelector('#v-done .done-title').textContent = t('boundKey');
+    title('boundKey');
   });
 }
 
@@ -474,7 +503,7 @@ async function initJoin() {
   // browser; not said in the desktop app's own window, whose login is the app's).
   const adds = $('adds');
   const lines = [];
-  if (add) lines.push(Object.assign(document.createElement('strong'), { textContent: t('addTo').replace('{name}', r.data.name) }));
+  if (add) title('', t('addTo').replace('{name}', r.data.name));
   if (!appJoin) lines.push(Object.assign(document.createElement('span'), { textContent: t('addsNote') }));
   adds.replaceChildren(...lines);
   adds.hidden = !lines.length;
@@ -497,52 +526,21 @@ async function initJoin() {
 
 // --- logging in ---
 
-/** This device's login renewed by its key, if it has one: true when in again. Its login expired
- *  but the authenticator may renew it here: the 续期 view. */
+/** A temporary failure leaves the login and native device key in place. */
 async function renewByKey(then) {
   const rec = await keyGet();
-  if (!rec || !rec.id || (!rec.key && !rec.native)) return false;
+  if (!rec || !rec.id || (!rec.key && !rec.native)) return 'denied';
   let r;
-  try { r = await proof(rec); } catch { return false; }
-  if (r.status === 200) {
+  try {
+    r = await proof(rec);
+    if (r.status === 403 && r.data?.code === 'bad_proof') r = await proof(rec);
+  } catch { return 'transient'; }
+  if (r.status === 200 && r.data?.ok) {
     await then();
-    return true;
+    return 'ok';
   }
-  if (r.data.code === 'expired' && (r.data.renew || r.data.locked)) {
-    showRenew(rec, r.data, then);
-    return true;
-  }
-  return false;
-}
-
-function showRenew(rec, d, then) {
-  view('renew');
-  $('renew-who').replaceChildren(Object.assign(document.createElement('strong'), { textContent: t('renewWho').replace('{name}', d.name) }),
-    Object.assign(document.createElement('span'), { textContent: t('renewHint') }));
-  const code = $('code');
-  const ok = () => /^\d{6}$/.test(code.value);
-  if (d.locked) status(t('renewLocked'), true);
-  code.oninput = () => {
-    code.value = code.value.replace(/\D/g, '').slice(0, 6);
-    $('renew').disabled = !ok();
-    status('');
-  };
-  $('renew-form').onsubmit = (e) => {
-    e.preventDefault();
-    if (!ok()) return;
-    busy($('renew'), async () => {
-      const r = await proof(rec, code.value);
-      if (r.status === 200) return then();
-      code.value = '';
-      $('renew').disabled = true;
-      if (r.status === 429) status(t('tooMany'), true);
-      else if (r.data.locked) status(t('renewLocked'), true);
-      else status(t('badCode'), true);
-      code.focus();
-    });
-  };
-  $('renew-other').onclick = () => showLogin(window.__irSession || {}, then);
-  code.focus();
+  if (![400, 401, 403].includes(r.status)) return 'transient';
+  return 'denied';
 }
 
 let addTimer = 0;
@@ -634,33 +632,177 @@ function inviteUrl(v) {
   return u.href;
 }
 
-/** The invite link's field: Enter, its key or a paste opens the link's join page. */
-function linkField() {
+/** The invite link's field: Enter, its key or a paste opens the link's join page. `ask`: what a name
+ *  in it does (申请账号); none, it takes links alone. */
+function linkField(nextAppId = '', ask = null) {
   const input = $('link');
-  const go = (v) => {
-    const u = inviteUrl(v);
-    if (!u) return status(t('notLink'), true), input.setAttribute('aria-invalid', 'true');
-    location.assign(u);
-  };
-  input.value = '';
-  $('link-go').disabled = true;
-  input.oninput = () => {
+  // No name has : or / (gate.NormalizeName).
+  const named = (v) => !!ask && !!v.trim() && !inviteUrl(v) && !/[/:]/.test(v);
+  const drawn = () => {
+    const name = named(input.value);
     $('link-go').disabled = !input.value.trim();
+    $('link-go').classList.toggle('ask', name);
+    $('link-go').setAttribute('aria-label', t(name ? 'askGo' : 'linkGo'));
+  };
+  const go = (v) => {
+    if (named(v)) return ask(v.trim());
+    const raw = inviteUrl(v);
+    if (!raw) return status(t('notLink'), true), input.setAttribute('aria-invalid', 'true');
+    let target = raw;
+    if (nextAppId) {
+      try {
+        const u = new URL(raw);
+        if (u.origin === location.origin) {
+          u.searchParams.set('app', nextAppId);
+          target = u.href;
+        }
+      } catch { /* keep raw */ }
+    }
+    location.assign(target);
+  };
+  input.placeholder = t(ask ? 'askPh' : 'linkPh');
+  input.setAttribute('aria-label', input.placeholder);
+  input.value = '';
+  input.removeAttribute('aria-invalid');
+  drawn();
+  input.oninput = () => {
+    drawn();
     input.removeAttribute('aria-invalid');
     status('');
   };
   input.onpaste = (e) => {
     const v = (e.clipboardData && e.clipboardData.getData('text') || '').trim();
-    if (!v) return;
+    if (!v || named(v)) return; // a name is not sent by its paste
     e.preventDefault();
     input.value = v;
-    $('link-go').disabled = false;
+    drawn();
     go(v);
   };
   $('link-form').onsubmit = (e) => {
     e.preventDefault();
     if (input.value.trim()) go(input.value);
   };
+}
+
+// --- applying for a login (申请账号; ask.go) ---
+// One application a browser, kept with its secret till it is answered or taken back: the page
+// closed and opened again waits on.
+
+const ASK_KEY = 'ir-ask';
+/** Set where one has logged in: its page starts at 登录 (web/src/devicekey.ts forgetKey sets it too). */
+const BEEN_KEY = 'ir-been';
+const keep = (k, v) => {
+  try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* storage unavailable */ }
+};
+const kept = (k) => {
+  try { return localStorage.getItem(k); } catch { return null; }
+};
+
+/** {id, secret, code, name, at}, or null. */
+let asked = null;
+let askTimer = 0;
+function readAsked() {
+  if (asked) return;
+  try { asked = JSON.parse(kept(ASK_KEY) || 'null'); } catch { asked = null; }
+}
+function setAsked(a) {
+  asked = a;
+  keep(ASK_KEY, a && JSON.stringify(a));
+}
+
+/** Applies by name; what is wrong with it is said under the field. */
+async function apply(name) {
+  status('');
+  const secret = bufToB64u(crypto.getRandomValues(new Uint8Array(32)).buffer);
+  const verifier = bufToB64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
+  const r = await api('/_ir/api/app/start', { device: true, verifier, ask: { name, way: 'use' } });
+  if (r.status === 200) return setAsked({ id: r.data.id, code: r.data.code, secret, name, at: Date.now() }), true;
+  if (r.data.nameError) $('link').setAttribute('aria-invalid', 'true');
+  status(r.data.nameError ? t('name_' + r.data.nameError) : r.status === 429 ? t('askMany') : requestError(r), true);
+  return false;
+}
+
+/** The two halves of the login page: 登录 (a passkey, 添加设备) and 申请账号 (a name to apply by or an
+ *  invite link; applied, its code till it is answered). `been`: one has logged in here. */
+function loginTabs(ways, been, then) {
+  const tabs = { login: $('tab-login'), ask: $('tab-ask') };
+  let at = asked || !been ? 'ask' : 'login';
+  const draw = (name = '') => {
+    clearTimeout(askTimer);
+    for (const k in tabs) tabs[k].setAttribute('aria-selected', k === at);
+    const ask = at === 'ask';
+    $('login').hidden = ask || !ways.passkey;
+    $('add-open').hidden = $('add').hidden = ask;
+    $('link-form').hidden = !ask || !!asked;
+    $('asked').hidden = $('ask-undo').hidden = !ask || !asked;
+    if (!ask) return;
+    if (asked) {
+      $('ask-code').textContent = asked.code;
+      return void poll();
+    }
+    linkField('', (v) => busy($('link-go'), async () => { if (await apply(v)) turn(); }));
+    if (name) {
+      $('link').value = name;
+      $('link').oninput();
+    }
+  };
+  const turn = (name) => {
+    status('');
+    draw(name);
+    $('ways').classList.remove('turned');
+    void $('ways').offsetWidth;
+    $('ways').classList.add('turned');
+  };
+  /** Asks how it stands, as the desktop app does: every 3 s for ten minutes, then every 30. */
+  const poll = async () => {
+    clearTimeout(askTimer);
+    const a = asked;
+    const shown = () => asked === a && at === 'ask' && !$('v-login').hidden;
+    if (!a || !shown()) return;
+    const again = () => { if (shown()) askTimer = setTimeout(poll, Date.now() - a.at < 10 * 60_000 ? 3000 : 30_000); };
+    let p;
+    try { p = await api('/_ir/api/app/poll', { id: a.id, secret: a.secret }); } catch { return again(); }
+    if (!shown()) return;
+    if (p.status === 404) {
+      // Over: another tab here had it, and this browser's key logs in; or it is no more.
+      setAsked(null);
+      return void initLogin();
+    }
+    if (p.data.status === 'denied') {
+      setAsked(null);
+      api('/_ir/api/app/close', { id: a.id, secret: a.secret }).catch(() => {});
+      turn(a.name);
+      return status(t('askDenied'), true);
+    }
+    if (p.data.status !== 'allowed') return again();
+    const k = await newKey();
+    let f;
+    try { f = await api('/_ir/api/app/finish', { ticket: p.data.ticket, key: k ? k.pub : undefined }); } catch { return again(); }
+    if (f.status !== 200) return again();
+    setAsked(null);
+    await keyNamed(k, f.data.device);
+    await then();
+  };
+  for (const k in tabs)
+    tabs[k].onclick = () => {
+      if (k === at) return;
+      at = k;
+      clearTimeout(addTimer);
+      showAdd(false);
+      turn();
+    };
+  $('ask-undo').onclick = () => busy($('ask-undo'), async () => {
+    const a = asked;
+    const r = await api('/_ir/api/app/close', { id: a.id, secret: a.secret });
+    if (r.status !== 200 && r.status !== 404) return status(requestError(r), true);
+    setAsked(null);
+    turn(a.name);
+  });
+  // A phone's page put away asks nothing: at once as it is back.
+  document.onvisibilitychange = () => { if (!document.hidden && asked) void poll(); };
+  title('');
+  $('tabs').hidden = false;
+  draw();
 }
 
 let setupCopyTimer;
@@ -696,14 +838,16 @@ function bindSetupCopy() {
   };
 }
 
-function showLogin(s, then) {
+function showLogin(s, then, been) {
   view('login');
   clearTimeout(addTimer);
   const canAdd = !!(window.crypto && crypto.subtle);
   const setup = !!s.setup;
   $('setup').hidden = !setup;
+  title(setup ? 'setupTitle' : 'title');
   $('pick').hidden = false;
-  $('login').hidden = !s.passkey || setup;
+  const passkey = !!s.passkey && !setup && !!window.PublicKeyCredential;
+  $('login').hidden = !passkey;
   $('add-open').hidden = !canAdd || setup;
   $('link-form').hidden = false;
   $('add').hidden = !canAdd || setup;
@@ -723,18 +867,55 @@ function showLogin(s, then) {
     status('');
     showAdd(false);
   };
+  if (canAdd && !setup) loginTabs({ passkey }, been, then);
+}
+
+// Retry only while the initial login check owns the page. A prompt already
+// open for a passkey or an authenticator code must never be replaced.
+let retryLogin;
+let loginTimer;
+let loginFailures = 0;
+function retryGate() {
+  if (!retryLogin) return;
+  const run = retryLogin;
+  retryLogin = undefined;
+  clearTimeout(loginTimer);
+  void run();
+}
+window.addEventListener('online', () => {
+  loginFailures = 0;
+  retryGate();
+});
+
+async function loginSession(then, retry) {
+  let r;
+  try { r = await api('/_ir/api/session'); } catch { /* retry below */ }
+  if (r?.status === 200 && typeof r.data?.authenticated === 'boolean') {
+    window.__irSession = r.data;
+    if (r.data.authenticated) {
+      await then();
+      return;
+    }
+    const state = await renewByKey(then);
+    if (state === 'ok') return;
+    if (state === 'denied') return r.data;
+  } else if (r && [400, 401, 403].includes(r.status)) {
+    return {};
+  }
+  view('wait');
+  retryLogin = retry;
+  loginTimer = setTimeout(retryGate, [3000, 6000, 12000, 30000][Math.min(loginFailures++, 3)]);
 }
 
 async function initLogin() {
-  const s = (await api('/_ir/api/session')).data;
-  window.__irSession = s;
-  const then = () => location.replace(nextUrl());
-  if (s.authenticated) return then();
-  // Its key first, in the desktop app's window too: only a device that cannot renew logs in anew.
-  if (await renewByKey(then)) return;
+  const then = () => enter(nextUrl());
+  const s = await loginSession(then, initLogin);
+  if (!s) return;
   if (inApp) return needLogin(); // the app's own page instead
   loginShown = true;
-  showLogin(s, then);
+  readAsked();
+  const been = !!kept(BEEN_KEY) || !!(await keyGet())?.id;
+  showLogin(s, then, been);
 }
 
 // --- a device asking (添加设备), or the desktop app, seen on a logged-in one ---
@@ -742,19 +923,29 @@ async function initLogin() {
 /** The page as it is on a logged-in device: another asks to log in as this login. */
 async function initApp() {
   const id = new URLSearchParams(location.search).get('id') || '';
-  const s = (await api('/_ir/api/session')).data;
-  window.__irSession = s;
-  // No id: 添加设备 from the identity page, the new device's code typed here first.
+  // With no id the logged-in device is entering another device's code.
   const then = () => (id ? showApp(id) : showCode());
-  if (s.authenticated) return then();
-  if (await renewByKey(then)) return;
+  const s = await loginSession(then, initApp);
+  if (!s) return;
+  const hasPasskey = !!s.passkey && !s.setup && !!window.PublicKeyCredential;
   view('login');
   showAdd(false);
-  $('add').hidden = true; // a passkey alone here: no cell kept for 添加设备
+  $('add').hidden = true; // no 添加设备 here: a device added that way cannot approve (added_device)
   $('add-open').hidden = true;
-  $('link-form').hidden = true;
-  $('login').hidden = false;
-  $('login').onclick = () => busy($('login'), () => login(then));
+  if (hasPasskey) {
+    $('setup').hidden = true;
+    $('link-form').hidden = true;
+    $('login').hidden = false;
+    $('login').onclick = () => busy($('login'), () => login(then));
+    return;
+  }
+  $('setup').hidden = !s.setup;
+  if (s.setup) title('setupTitle');
+  $('login').hidden = true;
+  $('link-form').hidden = false;
+  linkField(id);
+  bindSetupCopy();
+  if (!s.setup) status(t('noPasskey'));
 }
 
 const regionName = (code) => {
@@ -793,7 +984,7 @@ async function showApp(id) {
   // What asks at the top left: its face (a computer, or a phone), its badge, its name; 请求登录 · where.
   $('app-ask').textContent = named ? r.data.name : r.data.platform || t('newDevice');
   $('app-from').textContent = [t('asks'), r.data.place ? regionName(r.data.place) : ''].filter(Boolean).join(' · ');
-  const phone = !named && /iPhone|iPad|Android/.test(r.data.platform || '');
+  const phone = r.data.phone || (!named && /iPhone|iPad|Android/.test(r.data.platform || ''));
   $('ask-computer').toggleAttribute('hidden', phone); // an SVG has no .hidden
   $('ask-phone').toggleAttribute('hidden', !phone);
   $('ask-badge').textContent = r.data.app ? 'Ir' : '>_';
@@ -802,7 +993,7 @@ async function showApp(id) {
   // None offered (the desktop app's, from this network: applogin.go matched): 允许 alone.
   const answer = (allow, pick) => async () => {
     const a = await api('/_ir/api/app/answer', allow ? { id, allow, pick } : { id, allow });
-    if (a.status === 200 && allow) allowed(!!r.data.app);
+    if (a.status === 200 && allow) allowed(!!r.data.app, r.data.phone);
     else if (a.status === 200) done(t('appDenied'));
     else if (a.status === 403 && a.data.code === 'wrong_number') done(t('wrongNumber'));
     else if (a.status === 404 || a.status === 409) done(t('appExpired'));
@@ -815,28 +1006,36 @@ async function showApp(id) {
     b.onclick = () => busy(b, answer(allow, pick));
     return b;
   };
-  // None offered: the pair (docs/前端设计规范.md "两个选择"): 拒绝 in words on the left, 允许 on a card.
   if (choices.length) $('app-choices').setAttribute('aria-label', t('pickLabel'));
   else $('app-choices').removeAttribute('aria-label');
-  $('app-choices').replaceChildren(...(choices.length ? choices.map((n) => key(String(n), '', true, n)) : [key(t('deny'), 'skip', false), key(t('allow'), 'one', true)]));
-  $('app-deny').hidden = !choices.length;
+  $('app-choices').replaceChildren(...(choices.length ? choices.map((n) => key(String(n), '', true, n)) : [key(t('allow'), 'one', true)]));
   $('app-deny').onclick = () => busy($('app-deny'), answer(false));
 }
 
 /** Allowed: the desktop app comes to the front by itself (applogin.go); this tab closes if the
  *  browser lets a page close its tab (kumo, 2026-11-22), else it says so, large. A device added:
- *  it is in. */
-function allowed(app) {
+ *  it is in. The phone's app, allowed on that phone: its own link leads back to it, taken at once
+ *  where the browser lets a page open an app, else pressed. */
+function allowed(app, phone) {
   view('done');
-  document.querySelector('#v-done .done-title').textContent = app ? t('appAllowed') : t('deviceAllowed');
-  document.querySelector('#v-done .note').textContent = app ? t('appBack') : '';
-  $('done-back').hidden = app;
+  title(app ? 'appAllowed' : 'deviceAllowed');
+  const back = $('done-back');
+  const link = phone && /Android/.test(navigator.userAgent);
+  document.querySelector('#v-done .note').textContent = app && !link ? t('appBack') : '';
+  back.hidden = app && !link;
+  if (link) {
+    back.href = 'iridium://open';
+    back.className = 'btn';
+    back.textContent = t('appBack');
+    location.href = back.href;
+    return;
+  }
   if (app) setTimeout(() => window.close(), 600);
 }
 
 function done(msg) {
   view('bad');
-  document.querySelector('#v-bad .note').textContent = msg;
+  title('', msg);
   $('bad-back').hidden = location.pathname !== '/_ir/app'; // a signed-in device came here to let one in
 }
 
@@ -848,7 +1047,7 @@ async function initFinish() {
   const f = await api('/_ir/api/app/finish', { ticket, key: k ? k.pub : undefined });
   if (f.status !== 200) return location.replace('/_ir/login');
   await keyNamed(k, f.data.device);
-  location.replace('/');
+  enter('/');
 }
 
 /** In the desktop app's window (its bridge there: window._wails) this login page is the app's own
@@ -882,8 +1081,46 @@ function showFace() {
   f.src = '/v1/internal/face';
 }
 
+/** The form and the planet are seen together (kumo, 2026-12-23: not the form first and an empty left);
+ *  half a second at most, then what there is. */
+document.documentElement.classList.add('opening');
+let formed;
+const form = new Promise((r) => { formed = r; });
+
+/** Come to from another of our pages: that one's last picture stays over this one till it is whole, then fades
+ *  (as the app's own: web/public/theme.js). */
+let whole = () => { whole = null; };
+addEventListener('pagereveal', (e) => {
+  if (!e.viewTransition) return;
+  const root = document.documentElement;
+  root.dataset.arriving = '';
+  e.viewTransition.finished.finally(() => { delete root.dataset.arriving; });
+  e.viewTransition.ready.then(() => {
+    const fade = root.animate({ opacity: [1, 0] }, { duration: 280, easing: 'ease', fill: 'both', pseudoElement: '::view-transition-old(root)' });
+    if (!whole) return;
+    fade.pause();
+    whole = () => fade.play();
+  }, () => {});
+});
+
+/** The planet beside the form (planet.js), the dots that switch it at the top right; not to be had,
+ *  the page is as it is. Done when it is drawn. */
+async function showPlanet() {
+  const { mount, dots, beside, waiting } = await import('/_ir/planet.js');
+  const src = '/_ir/planet-engine.js';
+  const url = window.trustedTypes ? window.trustedTypes.createPolicy('ir-planet', { createScriptURL: () => src }).createScriptURL(src) : src;
+  const planet = mount(document.body, { layout: (w, h) => beside(w, Math.min(h, innerHeight)), worker: () => new Worker(url, { type: 'module' }), engine: () => import(src) });
+  dots($('planets'), planet, ZH);
+  waiting(document.querySelector('.spinner'), t('wait'), planet);
+  await planet.ready;
+}
+
 async function init() {
   showFace();
+  Promise.race([Promise.all([showPlanet().catch(() => {}), form]), new Promise((r) => { setTimeout(r, 500); })]).then(() => {
+    document.documentElement.classList.remove('opening');
+    whole();
+  });
   document.documentElement.lang = ZH ? 'zh-CN' : 'en';
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = t(el.dataset.t);
   for (const el of document.querySelectorAll('[data-ta]')) el.setAttribute('aria-label', t(el.dataset.ta));
@@ -902,7 +1139,7 @@ async function init() {
     else await initLogin();
   } catch {
     view('bad');
-    document.querySelector('#v-bad .note').textContent = t('offline');
+    title('offline');
   }
 }
 

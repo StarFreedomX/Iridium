@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
 
 	"github.com/kumoSleeping/iridium/internal/activity"
@@ -71,10 +72,10 @@ func EncodeTriggers(on []api.Trigger) string {
 }
 
 // ErrOn: a subscription is none there may be.
-var ErrOn = errors.New("on")
+var ErrOn = fault.New(fault.BadOn, "on")
 
 // errFrom: an entry of a message subscription's from is none of the senders there are.
-var errFrom = errors.New("from")
+var errFrom = fault.New(fault.BadRequest, "from")
 
 // cleanFrom checks set's entries and drops those twice: each a whole ID (docs/node.md "身份") or
 // a wildcard; self (an agent's own member) may not be one. "agent:*" is every agent's turn's last
@@ -238,6 +239,8 @@ type Data struct {
 	Sent bool `json:"sent,omitempty"`
 	// Quote: the message it answers.
 	Quote int64 `json:"quote,omitempty"`
+	// Choice: the message whose quick-action <button> was clicked unmodified.
+	Choice int64 `json:"choice,omitempty"`
 	// Card: an ask's card id.
 	Card string `json:"card,omitempty"`
 	// Answer: an ask's, once a person answered it: who and what (kumo, 2026-11-27: each said by
@@ -352,8 +355,8 @@ type Work struct {
 // Event is something that happened to a channel, kept as a line of it. Type: "join" (an agent
 // joined: Member, Nick, Name), "leave" (Member, Nick), "rename" (Member, Nick its new one, From
 // its old), "on" (Member, Nick, On: its subscriptions now; "recv" before them, Recv its receive set), "people" (Added, Removed: member strings; Everyone:
-// now everyone), "undelivered" (Seq not given to Nick; Reason "peer_old" or "here_old": its Iridium and this
-// one refused each other as of their versions), "stopped" (Seq not passed on: too many
+// now everyone), "undelivered" (Seq not given to Nick; Reason: its registered cause, internal/fault's
+// code, such as node_offline or peer_old), "stopped" (Seq not passed on: too many
 // agents in a row), "silent" (Member, Nick was called for Seq and said nothing in the channel;
 // Reason: why, when its turn ended in an error: 余额不足, an API's words…), "recall" (Seq was
 // taken back by Member: recall.go). Who did it is the line's author (its id: a member, an app's
@@ -396,7 +399,7 @@ func read(m store.ChannelMessage) Message {
 }
 
 func (d Data) encode() string {
-	if d.Session == "" && d.Block == "" && d.From == nil && d.To == 0 && len(d.Files) == 0 && !d.Final && !d.Sent && d.Quote == 0 && d.Card == "" && d.Escalated == nil && d.Activity == nil && d.Event == nil && d.Script == "" && !d.Writing && d.Work == nil && d.Edited == 0 && !d.Far {
+	if d.Session == "" && d.Block == "" && d.From == nil && d.To == 0 && len(d.Files) == 0 && !d.Final && !d.Sent && d.Quote == 0 && d.Choice == 0 && d.Card == "" && d.Escalated == nil && d.Activity == nil && d.Event == nil && d.Script == "" && !d.Writing && d.Work == nil && d.Edited == 0 && !d.Far {
 		return ""
 	}
 	b, _ := json.Marshal(d)
@@ -797,22 +800,33 @@ func (s *Service) List(channel string, before, after int64, limit int) ([]Messag
 }
 
 // Latest is the last thing someone said in the channel, including the words streamed so far.
+// Messages with no previewable content (e.g. a trailing <iridium:working/> with no words, files,
+// or wait text) are skipped so the channel preview does not turn blank.
 func (s *Service) Latest(channel string) (Message, bool) {
 	rows, err := s.st.ChannelMessages(channel, 0, -1, 20)
 	if err != nil {
 		return Message{}, false
 	}
 	for i := len(rows) - 1; i >= 0; i-- {
-		if m := read(rows[i]); m.Kind == KindUser || m.Kind == KindSaid {
-			return s.WithDraft(m), true
+		m := read(rows[i])
+		if m.Kind != KindUser && m.Kind != KindSaid {
+			continue
+		}
+		m = s.WithDraft(m)
+		if hasPreview(m) {
+			return m, true
 		}
 	}
 	return Message{}, false
 }
 
+func hasPreview(m Message) bool {
+	return strings.TrimSpace(m.Text) != "" || len(m.D.Files) > 0 || (m.D.Wait != nil && strings.TrimSpace(m.D.Wait.Text) != "")
+}
+
 // Search are channel's messages that have all of words, the latest limit of them, in order.
-func (s *Service) Search(channel, words string, limit int) ([]Message, error) {
-	rows, err := s.st.SearchChannelMessages(channel, words, limit)
+func (s *Service) Search(channel, words string, before, after int64, limit int) ([]Message, error) {
+	rows, err := s.st.SearchChannelMessages(channel, words, before, after, limit)
 	if err != nil {
 		return nil, err
 	}

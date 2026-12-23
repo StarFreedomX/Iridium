@@ -1,5 +1,6 @@
 // Invite agents from this node or a linked one. Each row opens a draft.
 // Only the Invite button submits the selected role, model and settings.
+import { faultText } from "../../faults";
 import { Tall } from "../../create";
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
@@ -8,13 +9,13 @@ import { Folder, LoaderCircle, Mail, Plus } from "lucide-react";
 import { useContext, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { api } from "../../api/client";
 import type { Agent, AgentChoices, App, ChannelMembers, Login, NewMember, Role, Trigger } from "../../api/types.gen";
-import { agentsAt, canUseAll, useApps, useHostAccess, useMachines, useMe } from "../../data";
+import { agentsAt, canUseAll, readsNames, useApps, useHostAccess, useMachines, useMe } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { FileBrowserHandle } from "../../filebrowser-trigger";
 import { t, useLang } from "../../i18n";
 import { MachineFace, type Machine } from "../../machines";
 import { isDecor, picked, roleCalled, RoleFace, RoleLine, roleStart, useRoles, type RoleAs, type RoleNow } from "../../roles";
-import { useList, useSession } from "../../store";
+import { rowIn, useList, useSession } from "../../store";
 import { errText, toast } from "../../toast";
 import { agentName, Avatar, cn, Logo, MenuPortal, tilde, useLongPress, MENU_ITEM } from "../../ui";
 import { joining } from "./joining";
@@ -24,9 +25,8 @@ import { farNode, isFar, nodeIn } from "../../node";
 import { isAgent } from "../../who";
 import { availableAgents, farKind, sharedKinds } from "../../agentkinds";
 import { useMembers } from "./gate";
-import { memberError } from "./key";
 import { Deeper, POPUP, usePages } from "./pages";
-import { choicesQ, draftDefault, draftEffort, HERE, notePickedModel, pickedEffort, intendChoices, useRememberedModel, type At } from "../choices";
+import { autoIntendChoices, choicesQ, draftDefault, draftEffort, HERE, notePickedModel, pickedEffort, intendChoices, useRememberedModel, type At } from "../choices";
 import { ahead } from "../../prefetch";
 import { PagedRow } from "../../pagedrow";
 import { ProfileCard } from "./profilecard";
@@ -128,7 +128,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
         after?.();
         return ms.members.find((m) => (m.session || isAgent(m.member)) && !before.has(m.member))?.member ?? "";
       },
-      (e) => (toast(memberError(e), { error: true, description: errText(e) }), null),
+      (e) => (toast(errText(e), { error: true }), null),
     );
     joining(id, name, p.finally(() => setBusy(null)));
     done?.();
@@ -164,12 +164,12 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
 }
 
 /** A tab beside Iridium's own (AddAgents): its key at the top (face, name) and what it shows. */
-export type AddTab = { id: string; face: ReactNode; name: string; body: ReactNode };
+export type AddTab = { id: string; face: ReactNode; name: string; body: ReactNode; intend?: () => void };
 
 /** One tab per node. Show its roles above the available harnesses. */
 export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: string; wake: Wake; setWake: (w: Wake) => void; done?: () => void; tabs?: AddTab[]; footer?: ReactNode }) {
   useLang();
-  const row = useList()?.find((x) => x.id === id);
+  const row = rowIn(useList(), id);
   const own = (useSession(id) ?? row)?.computer ?? "";
   const machines = useMachines(true);
   const qc = useQueryClient();
@@ -200,9 +200,14 @@ export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: 
   const off = busy !== null;
   // Iridium's key pointed at or pressed: one is about to be added, its kinds' models asked of its
   // agents if not known (a probe; kumo, 2026-12-01: on intent alone). Asked as its rows ask (Kind).
-  const intend = () => intendChoices(qc, kinds, own ? HERE : { channel: id });
   // A channel whose folder is at another computer: one added runs at Iridium's, its scratch folder.
   const to = m && own ? m : undefined;
+  const localAt: At = to ? HERE : { channel: id };
+  const intend = () => intendChoices(qc, kinds, localAt);
+  useEffect(() => {
+    if (tab) tab.intend?.();
+    else for (const k of kinds) autoIntendChoices(qc, k, localAt);
+  }, [qc, tab?.id, kinds.join(" "), localAt.channel]);
   // The panel gone: the splash is the channel's own again. The templates' faces asked for as it
   // is drawn: one pointed at is there to be drawn.
   useEffect(() => () => panelGone(), []);
@@ -222,7 +227,7 @@ export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: 
               </button>
             )}
             {tabs.map((x) => (
-              <button key={x.id} type="button" aria-pressed={tab?.id === x.id} onClick={() => setPicked(x.id)} className={CHIP}>
+              <button key={x.id} type="button" aria-pressed={tab?.id === x.id} onClick={() => setPicked(x.id)} className={CHIP} {...(x.intend ? ahead(x.intend) : {})}>
                 {x.face}
                 <span className="max-w-32 truncate">{x.name}</span>
               </button>
@@ -327,7 +332,12 @@ export function RoleConfirm({
   busy: boolean;
   add: (as: RoleAs, who?: string) => void;
 } & Waking) {
-  const asked = useQuery(choicesQ(role.agent, at)).data;
+  const qc = useQueryClient();
+  const { data: asked, isFetched, isFetching } = useQuery(choicesQ(role.agent, at));
+  const needsProbe = isFetched && !isFetching && (!asked?.models.length || (!!asked.stale && !asked.refreshing));
+  useEffect(() => {
+    if (role.agent && needsProbe) autoIntendChoices(qc, role.agent, at);
+  }, [qc, role.agent, at.channel, at.node, at.login, needsProbe]);
   const [draft, setDraft] = useState<Draft>({});
   const [decor, setDecor] = useState<Role | undefined>(undefined);
   const [pickingCard, setPickingCard] = useState(false);
@@ -440,7 +450,7 @@ export function RolePreview({ role, at, off, busy, add, wake, setWake }: { role:
  *  own are, each with that Iridium's models and efforts beside it (Kind, asked of it: choicesQ
  *  with app and login). A role whose kind it does not share is drawn faint and not pressed. One
  *  added runs there and is a member here as an agent of this Iridium is, any number of times, each
- *  by its own name. Not connected, or too old to run them for this one (App.far): its state at the
+ *  by its own name. Not to be had now (App.far): why (App.why) at the
  *  head, its rows faint. */
 /** Left-aligned host/path bar shown when adding an agent (local tab or a linked node's tab):
  *  subtle read-only look at rest, clickable to open the file browser and change where the added
@@ -451,7 +461,7 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
   const allGroups = canUseAll(useMe().data);
   const full = useHostAccess();
   const filesHandle = useContext(FileBrowserHandle);
-  const row = useList()?.find((x) => x.id === channel);
+  const row = rowIn(useList(), channel);
   const session = useSession(channel) ?? row;
   const nodeId = app?.id ?? "";
   const override = useInviteDir(channel, nodeId);
@@ -516,9 +526,23 @@ export function AgentLocationRow({ channel, app, done }: { channel: string; app?
   );
 }
 
+export function intendFarChoices(qc: ReturnType<typeof useQueryClient>, id: string, app: App, logins: Login[], force = false) {
+  if (!app.far) return;
+  const ch = isFar(id) ? id : undefined;
+  for (const l of sharedKinds(app, logins)) {
+    const at = farAt(app.id, l.id, ch);
+    if (force) intendChoices(qc, [l.id], at);
+    else autoIntendChoices(qc, l.id, at);
+  }
+}
+
 export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; app: App; logins: Login[]; done?: () => void } & Waking) {
+  const qc = useQueryClient();
   const ch = isFar(id) ? id : undefined;
   const kinds = sharedKinds(app, logins);
+  useEffect(() => {
+    intendFarChoices(qc, id, app, logins);
+  }, [qc, id, app.id, !!app.far, kinds.map((l) => l.id).join(" ")]);
   const all = useRoles(app.id, ch);
   const localDecors = useRoles().filter(isDecor);
   const roles = all.filter((r) => !isDecor(r) && r.agent);
@@ -535,7 +559,7 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
   useEffect(() => roles.forEach((r) => r.avatar && figAhead({ key: r.id, src: r.avatar })), [roles]);
   return (
     <>
-      {!app.far && <div className="truncate px-2.5 pt-1 pb-0.5 text-xs text-ink-3 select-none">{app.online ? t("far.old") : t("status.offline")}</div>}
+      {!app.far && <div className="truncate px-2.5 pt-1 pb-0.5 text-xs text-ink-3 select-none">{faultText(app.why) ?? t(app.online ? "code.node_sessions_down" : "code.node_offline")}</div>}
       <AgentLocationRow channel={id} app={app} done={done} />
       {roles.map((r, i) => (
         <RoleRow
@@ -565,7 +589,7 @@ export function FarRows({ id, app, logins, wake, setWake, done }: { id: string; 
  *  node, read as the hand reads it). */
 function usePoolFor(node: string | undefined, own: boolean, generics: readonly Role[]) {
   const me = useMe().data;
-  return useQuery({ ...namePoolQ(node), enabled: (own || canUseAll(me)) && generics.some((g) => g.agentName) }).data;
+  return useQuery({ ...namePoolQ(node), enabled: (node ? own || canUseAll(me) : readsNames(me)) && generics.some((g) => g.agentName) }).data;
 }
 
 /** Where a shared login's models are asked: of its Iridium (choicesQ), through channel when the

@@ -28,11 +28,33 @@ function simdOnlyWebp(): Plugin {
   };
 }
 
+/** lucide's icons drawn by src/icon.ts: each its strokes in one path, by one component. */
+function iconsInOne(): Plugin {
+  return {
+    name: "iridium-icons-in-one",
+    enforce: "pre",
+    resolveId(source, importer) {
+      return source === "../createLucideIcon.mjs" && importer?.replaceAll("\\", "/").includes("/lucide-react/dist/esm/icons/") ? join(import.meta.dirname, "src/icon.ts") : null;
+    },
+  };
+}
+
+/** micromark's syntax extensions merged once for each list of them (src/markdown-syntax.ts), not at each text read. */
+function syntaxOnce(): Plugin {
+  return {
+    name: "iridium-syntax-once",
+    enforce: "pre",
+    resolveId(source, importer) {
+      return source === "micromark-util-combine-extensions" && importer?.replaceAll("\\", "/").includes("/node_modules/micromark/") ? join(import.meta.dirname, "src/markdown-syntax.ts") : null;
+    },
+  };
+}
+
 /** The parts that come only as they are opened (src/app.tsx), the chat first: their files the first
  *  screen does not load go in a <meta name="later"> the page fetches ahead once idle (src/prefetch.ts). */
-const LATER = ["/src/chat/chat.tsx", "/src/settings.tsx", "/src/manage.tsx", "/src/jump.tsx", "/src/secret.tsx"];
+const LATER = ["/src/chat/chat.tsx", "/src/home/home.tsx", "/src/settings.tsx", "/src/manage.tsx", "/src/jump.tsx", "/src/secret.tsx"];
 
-/** LATER's files, in a <meta name="later">. */
+/** LATER's files, in a <meta name="later">, and the home page's in a <meta name="home">. */
 function later(): Plugin {
   return {
     name: "iridium-later",
@@ -56,11 +78,18 @@ function later(): Plugin {
         const loaded = files(chunk ? [chunk.fileName] : []);
         const later = new Set<string>();
         for (const p of LATER) files(part(p), later);
-        const content = [...later]
-          .filter((f) => !loaded.has(f))
-          .map((f) => `/${f}`)
-          .join(" ");
-        return [{ tag: "meta", attrs: { name: "later", content }, injectTo: "head" }];
+        const said = (all: Set<string>) =>
+          [...all]
+            .filter((f) => !loaded.has(f))
+            .map((f) => `/${f}`)
+            .join(" ");
+        // The home page's own part and its two workers: asked for with the page that opens on it (public/theme.js).
+        const home = files(part("/src/home/home.tsx"));
+        for (const [name, c] of Object.entries(bundle!)) if (c.type === "asset" && /(planet|stage)-engine-[^/]*\.js$/.test(name)) home.add(name);
+        return [
+          { tag: "meta", attrs: { name: "home", content: said(home) }, injectTo: "head-prepend" },
+          { tag: "meta", attrs: { name: "later", content: said(later) }, injectTo: "head" },
+        ];
       },
     },
   };
@@ -86,7 +115,7 @@ function irNode(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [simdOnlyWebp(), react(), tailwindcss(), precompress(), later(), irNode()],
+  plugins: [simdOnlyWebp(), iconsInOne(), syntaxOnce(), react(), tailwindcss(), precompress(), later(), irNode()],
   // A module worker (chat/squeeze.worker.ts): it loads its encoder as it is first asked.
   worker: { format: "es", plugins: () => [simdOnlyWebp()] },
   build: {

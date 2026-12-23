@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,7 +42,7 @@ Commands:
   status                                  Check permissions, displays, session pointer and encoder
   windows [--all]                         Include offscreen windows with --all; select by ID
   shot [--display 0|--vdisplay|--window <id|app>]
-                                          Capture screen, virtual display, or window & mark
+                                          Capture screen, virtual display (macOS), or window & mark
   zoom <A..F|target> [--size 640]         1:1 hi-res crop of a zone (8% overlap) or target
   click <target> [--right|--middle|--double] [--mods cmd+shift] [--hold <s>] [--until change|fixed] [--wait 0.5|2|5|10]
   hover <target> [--until change|fixed] [--wait 0.5|2|5|10]
@@ -58,14 +59,18 @@ Commands:
   run <script.txt|-> [--stop-on-no-change] [--save-all]
                                           Execute a multi-step script in one session (stops on intercept/error)
   display up [--no-pip] [--hidpi] | status | move <app> | pull <app> | down
-                                          Opt-in isolated macOS virtual display + PiP monitor
+                                          Opt-in isolated virtual display + PiP monitor (macOS only)
   version                                 Print version
 
 Clicking, Scrolling & Input Guide:
-  - Input goes to the target window alone; your own mouse and keyboard stay yours. The virtual
-    pointer glides to each target above all windows. A plain left click presses the control
-    there through the accessibility tree when the window has one (input_method ax_press),
-    else it sends mouse events to the window (mouse).
+  - Input goes to the target window alone, in the background; the person's mouse, keyboard and
+    front app stay as they are. A virtual pointer glides to each target. A plain left click
+    presses the control there through the accessibility tree when the window has one, else it
+    sends mouse events to the window; method in the reply names the way taken.
+  - Judge an action by the picture. changed=false: no difference was measured, which a small
+    change (one digit away from the click) also gives. covered=true: other windows hide the
+    window whole, and some apps stop drawing then. onscreen=false: it is on another Space,
+    minimized or hidden.
   - Clicks:
       ir cu click E12                     Left-click center of E12
       ir cu click E12 --double            Double-click (open file / select word)
@@ -75,8 +80,9 @@ Clicking, Scrolling & Input Guide:
       ir cu click E12-E13                 Click midpoint between E12 and E13 (or E12-E13:0.3)
       ir cu click E12:top-right           Click corner/edge anchor inside E12
       ir cu click E12+24,-6               Click pixel offset (dx,dy) from E12 center
-  - Hover (read-only, no focus steal):
-      ir cu hover E12 --wait 0.5          Reveal tooltip / hover menu without clicking
+  - Hover:
+      ir cu hover E12 --wait 0.5          Tooltip or hover menu without clicking; on macOS an app
+                                          in the background mostly shows neither
   - Drags and multi-step gestures (one script runs in one go; a button still down at its end is released):
       ir cu drag E3 B7                    Press at E3, drag to B7, release
       ir cu drag A2 C4 F9 --hold 0.5      Press at A2, hold 0.5 s, pass C4, release at F9
@@ -96,10 +102,12 @@ Clicking, Scrolling & Input Guide:
       --wait 0.5 | 2 | 5 | 10             Allowed seconds (click/key default 2; hover/scroll/type default 0.5)
   - Auto-Safety & Drift Tracking:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
-  - Linux uses the host X11 display (including VNC). Some applications ignore window events.
-  - Opt-in Background Isolation (macOS virtual display + PiP corner preview):
-      ir cu display up && ir cu display move <app> && ir cu shot --window <app>
-      Close the PiP window or run 'ir cu display down' to return all windows cleanly.
+      In a script a mark means the one in the picture last returned (or of a shot or zoom in the
+      script), followed to where it is now; if it is gone, the script stops with a new picture.
+  - Linux: X11 (VNC too) and Wayland.
+  - Virtual display (macOS), when a screen of its own is asked for:
+      ir cu display up && ir cu display move <app>
+      The person's screen redraws once as it is made. Without it a window is used where it is.
 
 Targets:
   E12 | #E12 | 12     Center of mark E12 (or numeric mark #12)
@@ -107,6 +115,7 @@ Targets:
   E12:top-right       Anchor inside mark (center, top, bottom, left, right, top-left, ...)
   E12-E13[:0.3]       Between two marks (default ratio 0.5)
   E12+20,-5           Offset (dx, dy) in output pixels from mark center
+  640,480 | @640,480  Pixel of the output image
   @640,360            Direct output-image pixel coordinate
   %500,500            Normalized 0..1000 coordinate
   here                Session pointer (set by a previous pointer action)
@@ -660,6 +669,11 @@ func finish(res any, err error, plain bool) int {
 	return 0
 }
 
+const (
+	offscreenNote = "note: the window is not on the screen now (on another Space, minimized or hidden); its picture can be an old one, and changed=false does not mean the action failed"
+	coveredNote   = "note: other windows cover the window; some apps stop drawing then, so its picture can be an old one, and changed=false does not mean the action failed"
+)
+
 func printPlain(w io.Writer, res any) {
 	switch v := res.(type) {
 	case string:
@@ -722,9 +736,21 @@ func printPlain(w io.Writer, res any) {
 		}
 		if v.Background && v.Window != nil {
 			extra += fmt.Sprintf(" window=%d(%s)", v.Window.ID, v.Window.App)
+			if v.Window.Offscreen {
+				extra += " onscreen=false"
+			}
+			if v.Window.Covered {
+				extra += " covered=true"
+			}
 		}
 		fmt.Fprintf(w, "seq=%d marks=%d out=%dx%d elapsed=%dms detect=%dms%s%s\nmarked=%s\n",
 			v.Seq, v.MarksCount, v.Out.W, v.Out.H, v.ElapsedMS, v.DetectMS, changed, extra, v.Marked)
+		if v.Window != nil && v.Window.Offscreen {
+			fmt.Fprintln(w, offscreenNote)
+		}
+		if v.Window != nil && v.Window.Covered && v.Changed != nil && !*v.Changed {
+			fmt.Fprintln(w, coveredNote)
+		}
 		if v.Raw != "" {
 			fmt.Fprintf(w, "raw=%s\n", v.Raw)
 		}
@@ -749,6 +775,12 @@ func printPlain(w io.Writer, res any) {
 			if s.InputMethod != "" {
 				st += " method=" + s.InputMethod
 			}
+			if s.Offscreen {
+				st += " onscreen=false"
+			}
+			if s.Covered {
+				st += " covered=true"
+			}
 			if s.Interrupted {
 				st += fmt.Sprintf(" interrupted=%s", s.InterruptReason)
 			}
@@ -757,6 +789,12 @@ func printPlain(w io.Writer, res any) {
 			}
 			fmt.Fprintf(w, "  [%d/%d] %s -> seq=%d marks=%d %dms%s\n",
 				s.Index, v.Total, s.Line, s.Seq, s.MarksCount, s.ElapsedMS, st)
+		}
+		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Offscreen }) {
+			fmt.Fprintln(w, offscreenNote)
+		}
+		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Covered && s.Changed != nil && !*s.Changed }) {
+			fmt.Fprintln(w, coveredNote)
 		}
 		if v.FinalMarked != "" {
 			fmt.Fprintf(w, "final_marked=%s\n", v.FinalMarked)
@@ -798,9 +836,9 @@ func dispatchDisplay(eng *cu.Engine, args []string) (any, error) {
 	switch sub {
 	case "up":
 		fs := newFS("display up")
-		w := fs.Int("width", 0, "virtual display width (default: match main display on macOS, 1600 elsewhere)")
-		h := fs.Int("height", 0, "virtual display height (default: match main display on macOS, 1000 elsewhere)")
-		hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI scaling (default: match main display on macOS when size omitted)")
+		w := fs.Int("width", 0, "virtual display width (default: match main display)")
+		h := fs.Int("height", 0, "virtual display height (default: match main display)")
+		hiDPI := fs.Bool("hidpi", false, "enable 2x HiDPI scaling (default: match main display when size omitted)")
 		noPiP := fs.Bool("no-pip", false, "disable floating PiP preview window")
 		if err := fs.Parse(reorderFlags(rest, map[string]bool{"hidpi": true, "no-pip": true})); err != nil {
 			return nil, usageError{err.Error()}

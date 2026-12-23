@@ -1,4 +1,4 @@
-// The Hub and corner notifications use the same cached avatars, logo fallbacks and node badge.
+// The Hub's cached avatars, logo fallbacks and node badge.
 import type { ReactNode } from "react";
 import type { SideRow } from "../api/types.gen";
 import { stackShadow, stackSlots } from "../facestack";

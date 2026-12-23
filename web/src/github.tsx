@@ -4,19 +4,58 @@
 // in). Bound: when, and 重新绑定 (one's own) and 解绑. Binding: by GitHub's link (its device flow:
 // the code shown here, typed at github.com/login/device, the server asked again at GitHub's pace
 // till it is allowed), or a token pasted.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ExternalLink, LoaderCircle, Unlink } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, ApiError } from "./api/client";
-import type { GitHubDevice, GitHubList } from "./api/types.gen";
+import { useFar } from "./at";
+import { ApiError, apiOf } from "./api/client";
+import { useApi } from "./api/useapi";
+import type { BindGitHub, GitHubDevice, GitHubList } from "./api/types.gen";
 import { useQuery } from "./api/query";
-import { keptQuery } from "./data";
+import { keptQuery, useMe } from "./data";
 import { MainKey, SecondKey } from "./card";
+import { writeText } from "./clipboard";
 import { t } from "./i18n";
+import { Pills } from "./pills";
 import { ago, Avatar, CopyKey, SureKey } from "./ui";
 
 /** Kept across reloads (data.ts keptQuery): the line drawn whole at once. */
-export const githubQ = { queryKey: ["github"], staleTime: 60_000, ...keptQuery("github", () => api.github()) };
+export const githubQ = { queryKey: ["github"], staleTime: 60_000, ...keptQuery("github", (api) => api.github()) };
+
+/** This page's person at the Iridium it is of, "<node>/<login>": in a linked one's settings (at.ts),
+ *  the login there bound to them, "" for none. */
+export function useOwn() {
+  const me = useMe().data;
+  const mine = useQuery<GitHubList>(githubQ).data?.mine;
+  return useFar() ? (mine ?? "") : (me?.id ?? "");
+}
+
+/** The GitHub accounts of this login's pair with there (or of an ask to be it), as they are now. */
+export const bindGitHubsQ = (there: string) => ({ queryKey: ["bindgithub", there], queryFn: ({ client }: { client: QueryClient }) => apiOf(client).bindGitHubs(there), staleTime: 10_000 });
+
+export const githubsDiffer = (g?: BindGitHub) => !!g?.here && !!g.there && g.here.id !== g.there.id;
+
+/** Which of a pair's two GitHub accounts it acts by (kumo, 2026-12-22, #277): one is to be chosen.
+ *  flip: the one there first. */
+export function GitHubChoice({ gits, here, there, value, onChange, flip }: { flip?: boolean; gits?: BindGitHub; here: string; there: string; value: string; onChange: (node: string) => void }) {
+  if (!gits?.here || !gits.there) return null;
+  const a = { value: here, label: `@${gits.here.login}` };
+  const b = { value: there, label: `@${gits.there.login}` };
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-2.5">
+      <span className="flex shrink-0 items-center gap-1.5 text-xs text-ink-2">
+        GitHub
+        {!value && <span className="text-need">{t("bind.choose")}</span>}
+      </span>
+      <Pills
+        label="GitHub"
+        value={value}
+        onChange={onChange}
+        options={flip ? [b, a] : [a, b]}
+      />
+    </div>
+  );
+}
 
 /** GitHub's mark (its octocat outline is not among the icons). */
 export function GitHubMark({ size = 15, className }: { size?: number; className?: string }) {
@@ -44,6 +83,7 @@ const errOf = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 /** What member's GitHub line unfolds: bound, when, and its keys; else binding (mine: one's own,
  *  the only one a person binds). */
 export function GitHubFold({ member, mine }: { member: string; mine: boolean }) {
+  const api = useApi();
   const qc = useQueryClient();
   const b = useQuery<GitHubList>(githubQ).data?.bindings.find((x) => x.member === member);
   const [again, setAgain] = useState(false);
@@ -67,6 +107,7 @@ export function GitHubFold({ member, mine }: { member: string; mine: boolean }) 
 /** Binding one's own GitHub account (GitHub's device flow, or a token pasted): its state and its
  *  steps, for the line here and the welcome's page (welcome.tsx). done: bound. */
 export function useGitHubBind(done: () => void) {
+  const api = useApi();
   const qc = useQueryClient();
   const [flow, setFlow] = useState<GitHubDevice | null>(null);
   const [state, setState] = useState<"" | "waiting" | "expired" | "denied">("");
@@ -145,7 +186,7 @@ function Bind({ done, cancel }: { done: () => void; cancel?: () => void }) {
           <LoaderCircle size={13} className="shrink-0 animate-spin" />
           {t("github.waiting")}
         </span>
-        <a href={flow.uri} target="_blank" rel="noreferrer" onClick={() => void navigator.clipboard?.writeText(flow.code).catch(() => {})} className="g-press flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-ink px-3 text-sm font-medium text-on-ink pointer-coarse:h-10">
+        <a href={flow.uri} target="_blank" rel="noreferrer" onClick={() => void writeText(flow.code).catch(() => {})} className="g-press flex h-8 shrink-0 items-center gap-1.5 rounded-md bg-ink px-3 text-sm font-medium text-on-ink pointer-coarse:h-10">
           {t("github.open")}
           <ExternalLink size={13} />
         </a>

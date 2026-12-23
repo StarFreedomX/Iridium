@@ -1,17 +1,18 @@
 // Markdown's core as the page draws it (Streamdown, with the CJK fixes): the look (prose-ir,
 // styles.css), tables, the code block's frame and copy key, links only to http(s). The chat's
 // Markdown (chat/markdown.tsx) is this with its heavy parts on top: math, diagrams, code in its
-// language's colours, file links, @names and message numbers. Where those cannot go (the desktop
-// app's own windows: appwin/detail.tsx, a plan) this is drawn alone, its words given: no
-// dictionaries, stores or queries here.
+// language's colours, file links, @names and message numbers.
 import { cjk } from "@streamdown/cjk";
 import { Check, Copy } from "lucide-react";
-import { isValidElement, memo, useState, type ComponentProps, type ReactNode } from "react";
-import { defaultComponents, defaultRemarkPlugins, Streamdown, type ExtraProps, type StreamdownProps } from "streamdown";
-import { cn } from "./ui";
+import { isValidElement, useState, type ComponentProps, type ReactNode } from "react";
+import { defaultComponents, defaultRemarkPlugins, type ExtraProps, type StreamdownProps } from "streamdown";
+import type { Root } from "hast";
+import type { Plugin } from "unified";
 
 /** The copy key's words: copy, and copied. */
 export type CodeWords = { copy: string; copied: string };
+/** Copies a code block's words, then says so. */
+export type CopyCode = (text: string, done: () => void) => void;
 
 /** A table cell's least width, em of its type (kumo, 2026-12-01: on a phone a column squeezed to
  *  one letter a line): as wide as its words, a CJK letter 1em and another 0.75em (a wide fallback face too), up to CELL_MIN,
@@ -47,10 +48,9 @@ export function CodeText({ children }: { children: ReactNode }) {
   );
 }
 
-const clip = (text: string) => void navigator.clipboard?.writeText(text);
-
-/** A code block's frame: a line at its left, a copy key at its top right (the language its tip). */
-export function CodeFrame({ code, lang, words, copy = clip, children }: { code: string; lang?: string; words: CodeWords; copy?: (text: string) => void; children: ReactNode }) {
+/** A code block's frame: a line at its left, a copy key at its top right (the language its tip);
+ *  copy says done once the words are copied. */
+export function CodeFrame({ code, lang, words, copy, children }: { code: string; lang?: string; words: CodeWords; copy: CopyCode; children: ReactNode }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="group/code relative my-1 shadow-[inset_1px_0_0_var(--edge)]">
@@ -58,11 +58,7 @@ export function CodeFrame({ code, lang, words, copy = clip, children }: { code: 
         type="button"
         aria-label={copied ? words.copied : words.copy}
         title={lang}
-        onClick={() => {
-          copy(code);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
-        }}
+        onClick={() => copy(code, () => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
         className="g-press absolute top-1 right-1 grid size-7 place-items-center rounded-sm text-ink-3 opacity-0 transition-opacity group-hover/code:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
@@ -75,6 +71,31 @@ export function CodeFrame({ code, lang, words, copy = clip, children }: { code: 
 }
 
 type Code = (p: ComponentProps<"code"> & ExtraProps) => ReactNode;
+
+/** As the last of a processor's plugins: what a text whole was read as is kept, and given again as it
+ *  is drawn again. A channel opened draws each of its messages anew, and reading them was a quarter
+ *  of all that allocated. Up to READ letters, the one drawn longest ago going first. What is drawn from it
+ *  is changed by Streamdown once (its links, what is not allowed taken out), the same every time. */
+const READ = 200_000;
+export const readOnce: Plugin<[], Root> = function () {
+  const kept = new Map<string, Root>(), parse = this.parser!;
+  let long = 0;
+  this.parser = (text, file) => (kept.has(text) ? { type: "root", children: [] } : parse(text, file));
+  return (tree, file) => {
+    const text = String(file), was = kept.get(text);
+    kept.delete(text);
+    kept.set(text, was ?? tree);
+    if (!was) long += text.length;
+    for (const k of kept.keys()) {
+      if (long <= READ || k === text) break;
+      kept.delete(k);
+      long -= k.length;
+    }
+    return was ?? tree;
+  };
+};
+/** A list of plugins the same each time: a text drawn by it is not drawn anew (Streamdown's memo). */
+export const WHOLE: Pick<StreamdownProps, "mode" | "rehypePlugins"> = { mode: "static", rehypePlugins: [readOnce] };
 
 /** Streamdown's options for the page's look; code: how a code block (data-block) and inline code
  *  are drawn. */
@@ -99,26 +120,3 @@ export function markdownBase(code: Code): Partial<StreamdownProps> {
     unwrapDisallowed: true,
   };
 }
-
-/** The base's options for words alone: code blocks as plain words in their frame. Made once per
- *  words, so a text is not drawn anew (Streamdown's memo). */
-export function plainMarkdown(words: CodeWords, copy?: (text: string) => void): Partial<StreamdownProps> {
-  return markdownBase((p) => {
-    if (!("data-block" in p)) return <defaultComponents.code {...p} />;
-    const { code, lang } = codeOf(p);
-    return (
-      <CodeFrame code={code} lang={lang} words={words} copy={copy}>
-        <CodeText>{code}</CodeText>
-      </CodeFrame>
-    );
-  });
-}
-
-/** text whole as Markdown with options (plainMarkdown, or the chat's). */
-export const MarkdownWith = memo(function MarkdownWith({ text, className, options }: { text: string; className?: string; options: Partial<StreamdownProps> }) {
-  return (
-    <Streamdown mode="static" {...options} className={cn("prose-ir min-w-0 text-md", className)}>
-      {text}
-    </Streamdown>
-  );
-});

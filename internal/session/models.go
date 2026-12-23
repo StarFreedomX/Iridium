@@ -46,10 +46,10 @@ func probeBackoff(n int) time.Duration {
 
 // ErrNoProbe: the agent says its models only in a session of its own (agy: session/new's answer),
 // which a probe would leave behind; known once a session of it ran.
-var ErrNoProbe = errors.New("its models are said only in a session")
+var ErrNoProbe = errors.New("its models are said only in a session") // internal: the models kept are shown
 
 // ErrNotProbed: nothing is known of the models, and a reading does not ask.
-var ErrNotProbed = errors.New("its models not asked for")
+var ErrNotProbed = errors.New("its models not asked for") // internal: the models kept are shown
 
 type modelProbe struct {
 	done    chan struct{}
@@ -117,9 +117,7 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 		}
 		p = &modelProbe{done: make(chan struct{}), mark: mark}
 		m.probes[key] = p
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
+		if !m.goTrack(func() {
 			ctx, cancel := context.WithTimeout(m.ctx, probeFor)
 			defer cancel()
 			models, efforts, err := m.probeModels(ctx, a)
@@ -134,7 +132,10 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 				p.fails = fails + 1
 			}
 			close(p.done)
-		}()
+		}) {
+			p.at, p.err = m.now(), m.ctx.Err()
+			close(p.done)
+		}
 	}
 	m.probeMu.Unlock()
 	if !start {
@@ -149,6 +150,31 @@ func (m *Manager) ProbeModels(ctx context.Context, a api.Agent, start bool) ([]a
 		return slices.Clone(p.models), slices.Clone(p.efforts), p.mark, p.err
 	case <-ctx.Done():
 		return nil, nil, mark, ctx.Err()
+	}
+}
+
+// ResetProbe forgets any cached model probe result or failure backoff for agent a so a subsequent
+// probe asks the newly installed or upgraded CLI immediately.
+func (m *Manager) ResetProbe(a api.Agent) {
+	m.probeMu.Lock()
+	delete(m.probes, string(a))
+	m.probeMu.Unlock()
+}
+
+// ProbingModels reports whether a model probe for agent a under its current login mark is in flight.
+func (m *Manager) ProbingModels(a api.Agent) bool {
+	mark := m.LoginMark(a)
+	m.probeMu.Lock()
+	p := m.probes[string(a)]
+	m.probeMu.Unlock()
+	if p == nil || p.mark != mark {
+		return false
+	}
+	select {
+	case <-p.done:
+		return false
+	default:
+		return true
 	}
 }
 
@@ -172,6 +198,20 @@ func (m *Manager) probeModels(ctx context.Context, a api.Agent) ([]api.Model, []
 			out[i].Default = out[i].Default || (cat.Default != "" && out[i].Value == cat.Default)
 		}
 		return out, efforts, nil
+	}
+	if info.DirectModels != nil {
+		ms, es, err := info.DirectModels(ctx, agent.SpawnOptions{
+			Probe:   true,
+			Env:     agent.UnsetEnv(m.agentEnv(), "IRIDIUM_TOKEN"),
+			Program: m.o.Config.Programs[string(a)],
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(es) > 0 {
+			efforts = slices.Clone(es)
+		}
+		return apiModels(ms), efforts, nil
 	}
 	// Only agents that leave no session behind after a catalog probe.
 	if !info.ProbeModels {
@@ -235,6 +275,7 @@ func (m *Manager) probeAsk(ctx context.Context, a api.Agent, info agents.Info, t
 		Argv:        []string{m.o.Exe, "hold", dir},
 		StopPost:    []string{m.o.Exe, "hold", "--stop-post", dir},
 		StopTimeout: 10 * time.Second,
+		Work:        platform.WorkAgent,
 	}
 	if err := launcher.Start(ctx, u); err != nil {
 		return none, nil, err
@@ -326,9 +367,8 @@ func (m *Manager) leftProbes() {
 			continue
 		}
 		launcher := m.o.Launcher
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
+		dir, unit := dir, unit
+		m.goTrack(func() {
 			ctx, cancel := context.WithTimeout(m.ctx, 15*time.Second)
 			defer cancel()
 			_ = launcher.Stop(ctx, unit)
@@ -342,7 +382,7 @@ func (m *Manager) leftProbes() {
 				time.Sleep(100 * time.Millisecond)
 			}
 			os.RemoveAll(dir)
-		}()
+		})
 	}
 }
 
@@ -372,6 +412,47 @@ func apiModels(ms []agent.Model) []api.Model {
 
 // quotaProbeEvery: an agent's quota is not asked again by a process of its own sooner than this.
 const quotaProbeEvery = time.Minute
+
+// RefreshSessionQuota refreshes the quota for session id: directly through id's live local
+// process when it is running, nil without spawning a local host CLI when id ran at another
+// computer, or via balance / RefreshQuota when idle locally.
+func (m *Manager) RefreshSessionQuota(ctx context.Context, id string) error {
+	h, err := m.get(id)
+	if err != nil {
+		if m.o.Store != nil {
+			if st, ferr := m.foreignState(id, nil); ferr == nil {
+				if st.Computer != "" || st.Agent == "" {
+					return nil
+				}
+				return m.RefreshQuota(ctx, st.Agent)
+			}
+		}
+		return err
+	}
+	h.mu.Lock()
+	machine, a, live := h.meta.Machine, h.meta.Agent, h.live && !h.starting
+	h.mu.Unlock()
+	if machine != "" {
+		return nil
+	}
+	if live {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.refreshQuota()
+		}()
+		select {
+		case <-done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	if h.refreshBalance(ctx) {
+		return nil
+	}
+	return m.RefreshQuota(ctx, a)
+}
 
 // RefreshQuota reads the quota of agent a now, asked for by someone looking at it (kumo,
 // 2026-12-04: the bars were as old as the last process): through a running process of each
@@ -449,9 +530,7 @@ func (m *Manager) RefreshQuota(ctx context.Context, a api.Agent) error {
 		}
 		p = &modelProbe{done: make(chan struct{}), mark: mark}
 		m.quotaProbes[key] = p
-		m.wg.Add(1)
-		go func() {
-			defer m.wg.Done()
+		if !m.goTrack(func() {
 			ctx, cancel := context.WithTimeout(m.ctx, probeFor)
 			defer cancel()
 			var err error
@@ -471,7 +550,10 @@ func (m *Manager) RefreshQuota(ctx context.Context, a api.Agent) error {
 			}
 			p.at, p.err = m.now(), err
 			close(p.done)
-		}()
+		}) {
+			p.at, p.err = m.now(), m.ctx.Err()
+			close(p.done)
+		}
 	}
 	m.probeMu.Unlock()
 	select {

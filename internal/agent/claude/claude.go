@@ -23,6 +23,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 )
@@ -31,10 +32,10 @@ import (
 const MaxLine = 64 << 20
 
 // ErrNotAttached: no agent process is attached.
-var ErrNotAttached = errors.New("claude: no agent process attached")
+var ErrNotAttached = fault.New(fault.NotLive, "claude: no agent process attached")
 
 // errReplaced fails a request whose process was replaced or ended before it answered.
-var errReplaced = errors.New("claude: the agent process ended")
+var errReplaced = fault.New(fault.NotLive, "claude: the agent process ended")
 
 // Options configure a Driver.
 type Options struct {
@@ -68,7 +69,7 @@ type Driver struct {
 	// resulted: a result came since the last message started: the next to start runs on its own
 	// (Taken.Runs), not taken in between two tool calls.
 	resulted bool
-	base     *agent.Usage // totals before the first turn or at the last result
+	base     *agent.Usage // totals before the first turn, or as last told (result, response)
 	model    string
 	session  string
 	caps     map[string]bool
@@ -77,6 +78,9 @@ type Driver struct {
 	// told whole; streamed: words told whole from the stream alone, their frame not come (yet).
 	drafted  strings.Builder
 	streamed string
+	// replied: when the API last answered this process (0: not yet), whose rate-limit headers a
+	// partial get_usage tells.
+	replied int64
 }
 
 func New(o Options) *Driver {
@@ -92,7 +96,7 @@ func titleRule(id string) string { return "Bash(ir api channel.update channel_id
 // in the inherited environment, never in the process arguments.
 func mcpConfig() string {
 	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", passthrough.ToolICU}},
+		passthrough.Server: map[string]any{"command": "ir", "args": []string{"_file", "mcp", "--tools", strings.Join(passthrough.NativeTools, ",")}},
 	}})
 	return string(config)
 }
@@ -217,7 +221,7 @@ func (d *Driver) reset() {
 	d.state = agent.Idle
 	d.asks, d.tasks, d.agents, d.told = nil, nil, false, nil
 	d.reply, d.sent, d.waiting, d.resulted = "", "", nil, false
-	d.model, d.session, d.context = "", "", 0
+	d.model, d.session, d.context, d.replied = "", "", 0, 0
 	d.caps = map[string]bool{}
 }
 
@@ -446,8 +450,12 @@ func (d *Driver) Context(ctx context.Context) (*api.Context, error) {
 }
 
 // Quota asks get_usage (experimental; costs no quota): the quota windows and the session's use so
-// far. A CLI without it reads as an empty answer.
+// far. A CLI without it reads as an empty answer. A partial answer's windows are as of the
+// process's last reply, or, before its first, a snapshot's of an unknown age.
 func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
+	d.mu.Lock()
+	at := cmp.Or(d.replied, agent.AgeUnknown)
+	d.mu.Unlock()
 	r, err := d.request(ctx, "get_usage", map[string]any{"skip_behaviors": true}, true)
 	if err != nil {
 		if strings.HasPrefix(err.Error(), "Unsupported control request subtype") {
@@ -455,7 +463,13 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 		}
 		return nil, err
 	}
-	return parseUsage(r.raw())
+	u, err := parseUsage(r.raw())
+	if err == nil && u.Partial {
+		for i := range u.Windows {
+			u.Windows[i].At = at
+		}
+	}
+	return u, err
 }
 
 // ---- control requests ----
@@ -672,9 +686,13 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 func (d *Driver) response(r ctlResponse) {
 	// The first get_usage before a turn includes any history carried by --resume.
 	// Read it in log order, even on replay when its request belonged to another
-	// daemon. A quota read during a turn already includes part of that turn.
-	if d.base == nil && d.state == agent.Idle && bytes.Contains(r.raw(), []byte(`"model_usage"`)) {
+	// daemon. A quota read during a turn already includes part of that turn: with the totals
+	// before it known, that part is told, and the turn's result tells the rest.
+	if (d.base != nil || d.state == agent.Idle) && bytes.Contains(r.raw(), []byte(`"model_usage"`)) {
 		if u, err := parseUsage(r.raw()); err == nil && u.Models != nil {
+			if d.base != nil && len(u.Since(d.base)) > 0 {
+				d.EmitLocked(agent.TurnUsage{Context: d.context, Before: d.base, Total: u, Part: true})
+			}
 			d.base = u
 		}
 	}
@@ -899,9 +917,6 @@ func (d *Driver) StopTask(ctx context.Context, id string) error {
 }
 
 func (d *Driver) assistant(f *frame) {
-	if f.ParentToolUseID != nil {
-		return
-	}
 	var m struct {
 		Model   string `json:"model"`
 		Usage   *usage `json:"usage"`
@@ -914,6 +929,13 @@ func (d *Driver) assistant(f *frame) {
 		} `json:"content"`
 	}
 	if json.Unmarshal(f.Message, &m) != nil {
+		return
+	}
+	// The API's reply, a subagent's too; not the CLI's own words.
+	if at, err := time.Parse(time.RFC3339Nano, f.Timestamp); err == nil && m.Model != "<synthetic>" {
+		d.replied = max(d.replied, at.UnixMilli())
+	}
+	if f.ParentToolUseID != nil {
 		return
 	}
 	// The CLI's own words where a turn ended with none ("No response requested.", model
@@ -1255,6 +1277,7 @@ type frame struct {
 		PreTokens  int `json:"pre_tokens"`
 		PostTokens int `json:"post_tokens"`
 	} `json:"compact_metadata"`
+	Timestamp    string   `json:"timestamp"`
 	Model        string   `json:"model"`
 	SessionID    string   `json:"session_id"`
 	Capabilities []string `json:"capabilities"`

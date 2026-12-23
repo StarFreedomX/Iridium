@@ -350,3 +350,12 @@ func noReader(err error) bool {
 	return errors.Is(err, windows.ERROR_NO_DATA) || errors.Is(err, windows.ERROR_BROKEN_PIPE) ||
 		errors.Is(err, windows.ERROR_PIPE_NOT_CONNECTED)
 }
+
+// KillGroup terminates the held child process on Windows (best effort; job objects clean up descendants).
+func KillGroup(dir string) {
+	if pid := ReadPID(dir); pid > 0 {
+		if p, err := os.FindProcess(pid); err == nil {
+			_ = p.Kill()
+		}
+	}
+}

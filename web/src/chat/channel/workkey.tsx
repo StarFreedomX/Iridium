@@ -17,12 +17,12 @@ import { api } from "../../api/client";
 import { revokeTurnPermission } from "../../chats";
 import type { Bind, ChannelMembers, Me, Session, SessionState, Status, TurnHolder } from "../../api/types.gen";
 import { useMe } from "../../data";
-import { useHues } from "../../hues";
 import { t } from "../../i18n";
 import { setCapsulePulse } from "../../mobilecapsule";
 import { isFar } from "../../node";
+import { NodeChip, stripNodePrefix, useNode } from "../../nodebadge";
 import { useNodeRow } from "../../noderows";
-import { useList } from "../../store";
+import { rowIn, useList } from "../../store";
 import { working } from "../../tree";
 import { errText, toast } from "../../toast";
 import { useAhead } from "../../prefetch";
@@ -34,22 +34,27 @@ import { MemberFace } from "./face";
 import { mayAct, useFarAgents, useStates } from "./gate";
 import { heldLog } from "./log";
 import { seek } from "./seek";
-import { oneID, personPattern, recordOf, selfNode, useBinds } from "../../who";
+import { oneID, personPattern, recordOf, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
-import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
+import { atWork, clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents (a node's
  *  channel's, its node's) and their states by where each one's record is (who.ts recordOf: its
  *  session, a node's agent's "<node>/<session>", as chats.ts nodeStateAhead carries it), its
- *  messages, its way to one of them; may: the one looking may stop; solo: one agent. */
+ *  messages at work (workstate.ts atWork), its way to one of them; may: the one looking may stop;
+ *  solo: one agent. */
 export type WorkLent = { agents: AgentRow[]; stateAt: (session: string) => SessionState | undefined; msgs: Msg[]; jump: (n: number) => void; may: boolean; solo: boolean };
 const lent = new Map<string, WorkLent>();
 const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
-/** The page lends this at each of its draws. */
+/** The page lends this at each of its draws, all its messages in it; told as what the key draws from
+ *  is another, not at each piece of a message. */
 export function lendWork(channel: string, l: WorkLent) {
-  lent.set(channel, l);
+  const was = lent.get(channel);
+  const now = { ...l, msgs: atWork(l.msgs, was?.msgs) };
+  if (was && (Object.keys(now) as (keyof WorkLent)[]).every((k) => was[k] === now[k])) return;
+  lent.set(channel, now);
   tell();
 }
 /** The page gone: the key with it. */
@@ -89,7 +94,7 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   // In a chat of one, show only background tasks. agy reports its background
   // subagents through discovery alone, without a separate task event.
   const includeLoose = l && (!l.solo || agents[0]?.agent === "agy");
-  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, list?.find((x) => x.id === s.parent), at), subName) : new Map();
+  const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, rowIn(list, s.parent), at), subName) : new Map();
   const tasksOf = (a: AgentRow) => {
     const rec = recordOf(a);
     const now = [...own(rec), ...(loose.get(rec) ?? [])];
@@ -99,7 +104,7 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   };
   // One at work for another channel shows here by its background tasks alone (worksFor).
   const here = (a: AgentRow) => {
-    const r = list?.find((x) => x.id === recordOf(a));
+    const r = rowIn(list, recordOf(a));
     return !r || worksFor(r, id);
   };
   const ws = l ? workers(agents, (a) => phaseOf(here(a) ? stateAt(recordOf(a)) : idleHere(stateAt(recordOf(a)))), tasksOf) : [];
@@ -124,18 +129,17 @@ function isSelfHolder(holderWho: string, me: Me | undefined, binds: readonly Bin
   return binds.some((b) => b.state === "bound" && ((b.here === me.id && b.there === holderWho) || (b.there === me.id && b.here === holderWho)));
 }
 
-/** The key, left of the members' key, and its panel. */
-export function WorkKey({ id, members }: { id: string; members?: ChannelMembers }) {
+/** Shared live work state for desktop WorkKey and phone's 3A merged activity/members capsule. */
+export function useChannelWork(id: string, members: ChannelMembers | undefined, open: boolean) {
   const me = useMe().data;
   const binds = useBinds();
   const lentDirect = useLent(id);
   const list = useList();
-  const phone = useMedia(PHONE);
   // Synchronous Frame-0 fallback when switching channels before ChannelPage's layout effect lends
   // its live view: keeps WorkKey and its green lamp stable across switches without unmounting.
   const far = isFar(id);
   const farRow = useNodeRow(far ? id : undefined);
-  const row = list?.find((x) => x.id === id) ?? farRow;
+  const row = rowIn(list, id) ?? farRow;
   const seedAgents = useMemo(() => {
     if (lentDirect) return [];
     const fromMembers = (members?.members ?? []).flatMap((m) => (m.session ? [{ session: m.session, agent: m.agent, nick: m.shown || m.nick }] : []));
@@ -149,7 +153,7 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
     if (lentDirect) return undefined;
     const agents = far
       ? farAgents
-      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], list?.find((x) => x.id === a.session), a));
+      : seedAgents.map((a, i) => agentRow(a.session, members?.members.find((x) => x.session === a.session), states[i], rowIn(list, a.session), a));
     if (!agents.length) return undefined;
     const stateAt = (rec: string) => {
       const i = sessions.indexOf(rec);
@@ -162,15 +166,13 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
   }, [lentDirect, far, farAgents, farRecs, farStates, seedAgents, members, states, list, sessions, id]);
   const l = lentDirect ?? fallback;
   const { ws, since } = useWorkers(id, l, list);
-  const [openId, setOpenId] = useState<string | null>(null);
   const on = ws.length > 0;
-  const open = on && openId === id;
   const prevId = useRef(id);
   const switched = prevId.current !== id;
   useLayoutEffect(() => {
     prevId.current = id;
   }, [id]);
-  const now = useNow(open);
+  const now = useNow(on && open);
 
   const asking = l
     ? l.agents.flatMap((a) => {
@@ -224,114 +226,100 @@ export function WorkKey({ id, members }: { id: string; members?: ChannelMembers 
 
   useEffect(() => () => setCapsulePulse(id, null), [id]);
 
-  const { uniqueHolders, anyRevoked } = useMemo(() => {
-    const seen = new Set<string>();
-    const list: TurnHolder[] = [];
-    let revoked = false;
-    if (l) {
-      for (const w of ws) {
-        if (w.phase !== "reply") continue;
-        const st = l.stateAt(recordOf(w.a));
-        if (st?.turnRevoked) revoked = true;
-        for (const h of st?.turnHolders ?? []) {
-          const key = oneID(h.who);
-          if (seen.has(key)) continue;
-          seen.add(key);
-          list.push(h);
-        }
-      }
-    }
-    return { uniqueHolders: list, anyRevoked: revoked };
-  }, [l, ws]);
-  const hueInput = useMemo(() => uniqueHolders.map((h): [string, string | undefined] => [h.who, h.avatar]), [uniqueHolders]);
-  const hues = useHues(hueInput);
-
-  if (!l || !on) return null;
-  const { shown: faces } = folded(ws, phone ? 2 : 3);
   const label = t("bar.label");
-  const showBar = uniqueHolders.length > 0 || anyRevoked;
+
+  return { l, ws, since, on: !!(l && on), switched, now, me, binds, list, label };
+}
+
+export type ChannelWorkView = ReturnType<typeof useChannelWork>;
+
+/** Compact working-agent face stack + count (shared by desktop WorkKey & phone 3A pill). */
+export function WorkFaces({ work, phone }: { work: ChannelWorkView; phone: boolean }) {
+  const { shown: faces } = folded(work.ws, phone ? 2 : 3);
+  return (
+    <>
+      <span className="flex items-center">
+        {faces.map((w, i) => (
+          <span
+            key={recordOf(w.a)}
+            className={cn("relative grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
+            style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
+          >
+            <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
+            {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
+                after the count, not grey): its turn's status; only background, at work. */}
+            <span className="absolute -right-0.5 -bottom-0.5 grid scale-75 rounded-full bg-paper p-px">
+              <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
+            </span>
+          </span>
+        ))}
+      </span>
+      <span className="text-xs tabular-nums">{work.ws.length}</span>
+    </>
+  );
+}
+
+/** Working rows inside either desktop WorkKey menu or phone 3A merged popover's top section. */
+export function WorkGroups({ work }: { work: ChannelWorkView }) {
+  if (!work.l || !work.on) return null;
+  const l = work.l;
+  return (
+    <div className="g-stagger flex flex-col">
+      {work.ws.map((w) => {
+        const rec = recordOf(w.a);
+        const st = l.stateAt(rec);
+        // Only to the message its turn writes now; none yet, no key (its room kept).
+        const m = writingOf(l.msgs, rec);
+        return (
+          <Group
+            key={rec}
+            w={w}
+            now={work.now}
+            since={work.since(w)}
+            may={l.may}
+            stage={stageOf(st?.status, m)}
+            me={work.me}
+            binds={work.binds}
+            {...(st?.turnHolders ? { holders: st.turnHolders } : {})}
+            revoked={!!st?.turnRevoked}
+            {...(m ? { jump: () => l.jump(m.n) } : {})}
+            record={(task) => subOf(work.list, rec, task)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/** The key, left of the members' key, and its panel. */
+export function WorkKey({ id, members }: { id: string; members?: ChannelMembers }) {
+  const phone = useMedia(PHONE);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const work = useChannelWork(id, members, openId === id);
+  const open = work.on && openId === id;
+
+  if (!work.on) return null;
   return (
     <Menu.Root open={open} onOpenChange={(v) => setOpenId(v ? id : null)}>
       <Menu.Trigger
         render={
           <button
             type="button"
-            aria-label={`${label} ${ws.length}`}
+            aria-label={`${work.label} ${work.ws.length}`}
             className={cn(
-              !switched && "g-fade",
-              "g-press relative flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
+              !work.switched && "g-fade",
+              "g-press flex h-8 items-center rounded-md text-ink-2 hover:g-picked hover:text-ink data-popup-open:g-picked pointer-coarse:h-10",
               phone ? "gap-0.5 px-1" : "gap-1 px-2",
             )}
           >
-            <span className="flex items-center">
-              {faces.map((w, i) => (
-                <span
-                  key={recordOf(w.a)}
-                  className={cn("relative grid rounded-face ring-paper", phone ? "ring-[1.5px]" : "ring-2")}
-                  style={{ marginLeft: i ? (phone ? -7 : -5) : 0, zIndex: 3 - i }}
-                >
-                  <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={phone ? 17 : 18} />
-                  {/* Its lamp on the face's lower right, as a face's anywhere (kumo, 2026-11-26: not
-                      after the count, not grey): its turn's status; only background, at work.
-                      One of another Iridium's has its node's badge there: the lamp at its upper right. */}
-                  <span className={cn("absolute -right-0.5 grid scale-75 rounded-full bg-paper p-px", w.a.node && w.a.node !== selfNode() ? "-top-0.5" : "-bottom-0.5")}>
-                    <Lamp status={w.phase === "reply" ? (w.a.status as Status) : "running"} still />
-                  </span>
-                </span>
-              ))}
-            </span>
-            <span className="text-xs tabular-nums">{ws.length}</span>
-            {showBar && (
-              <span aria-hidden="true" data-testid="work-perm-bar" className="pointer-events-none absolute right-1.5 bottom-0.5 left-1.5 flex h-[2px] gap-0.5 overflow-hidden rounded-full">
-                {uniqueHolders.length === 0 ? (
-                  <span className="flex-1 rounded-full bg-ink-4/35" />
-                ) : uniqueHolders.length === 1 ? (
-                  (() => {
-                    const h = uniqueHolders[0]!;
-                    if (h.role === "restricted") return <span className="flex-1 rounded-full bg-ink-4/45" />;
-                    return <span className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />;
-                  })()
-                ) : (
-                  uniqueHolders.map((h) =>
-                    h.role === "restricted" ? (
-                      <span key={h.who} className="flex-1 rounded-full bg-ink-4/40" />
-                    ) : (
-                      <span key={h.who} className="flex-1 rounded-full" style={{ backgroundColor: hues.get(h.who), opacity: 0.72 }} />
-                    ),
-                  )
-                )}
-              </span>
-            )}
+            <WorkFaces work={work} phone={phone} />
           </button>
         }
       />
       <MenuPortal>
         <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
           <Menu.Popup finalFocus={false} className={cn(POPUP, "no-bar flex max-h-[min(calc(480px*var(--s)),50dvh,var(--available-height))] flex-col overflow-y-auto p-1.5", phone ? "w-[calc(100vw-16px)]" : "w-[min(calc(400px*var(--s)),calc(100vw-16px))]")}>
-            <div className="g-stagger flex flex-col">
-              {ws.map((w) => {
-                const rec = recordOf(w.a);
-                const st = l.stateAt(rec);
-                // Only to the message its turn writes now; none yet, no key (its room kept).
-                const m = writingOf(l.msgs, rec);
-                return (
-                  <Group
-                    key={rec}
-                    w={w}
-                    now={now}
-                    since={since(w)}
-                    may={l.may}
-                    stage={stageOf(st?.status, m)}
-                    me={me}
-                    binds={binds}
-                    {...(st?.turnHolders ? { holders: st.turnHolders } : {})}
-                    revoked={!!st?.turnRevoked}
-                    {...(m ? { jump: () => l.jump(m.n) } : {})}
-                    record={(task) => subOf(list, rec, task)}
-                  />
-                );
-              })}
-            </div>
+            <WorkGroups work={work} />
           </Menu.Popup>
         </Menu.Positioner>
       </MenuPortal>
@@ -381,6 +369,50 @@ const kindWord = { agent: "bar.agent", shell: "bar.shell", task: "bar.task" } as
 /** A stage's words: the tool's own name while a call goes on. */
 const stageWord = (st: Stage) => (st.kind === "tool" ? st.tool : t(`bar.${st.kind}`));
 
+function TurnHolderChip({
+  holder,
+  canRevoke,
+  revoking,
+  onRevoke,
+}: {
+  holder: TurnHolder;
+  canRevoke: boolean;
+  revoking: boolean;
+  onRevoke: () => void;
+}) {
+  const restricted = holder.role === "restricted";
+  const node = useNode(holder.who);
+  const name = stripNodePrefix(holder.name, node);
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1 text-ink-2">
+      {restricted ? (
+        <SquareDashed size={11} aria-hidden className="shrink-0 text-ink-4" />
+      ) : (
+        <Avatar {...(holder.avatar ? { src: holder.avatar } : {})} name={name} size={14} pattern={personPattern(holder.who)} />
+      )}
+      <span className="truncate">{name}</span>
+      <NodeChip node={node} compact />
+      {restricted && <span className="shrink-0 text-[11px] text-ink-4">{t("access.user")}</span>}
+      {canRevoke && (
+        <Tip label={t("bar.revokePerm")} side="top">
+          <button
+            type="button"
+            aria-label={t("bar.revokePerm")}
+            disabled={revoking}
+            onClick={(e) => {
+              e.stopPropagation();
+              onRevoke();
+            }}
+            className="g-press -mr-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-ink-4 hover:g-picked-in hover:text-ink disabled:opacity-40"
+          >
+            <X size={10} aria-hidden />
+          </button>
+        </Tip>
+      )}
+    </span>
+  );
+}
+
 /** One agent's group in the panel: its row, then its tasks. The row itself only folds its tasks
  *  (none, it is no key at all); going to its message and stopping it are keys of their own at its
  *  right (kumo + Neon, 2026-11-26: the whole row a jump was too easy to press). */
@@ -414,6 +446,7 @@ function Group({
   const [revoking, setRevoking] = useState(false);
   const folds = w.tasks.length > 0;
   const rec = recordOf(w.a);
+  const node = useNode(w.a);
   const showPerms = replying && ((holders?.length ?? 0) > 0 || !!revoked);
   const revoke = async () => {
     setRevoking(true);
@@ -429,6 +462,7 @@ function Group({
     <>
       <MemberFace member={w.a.member} name={w.a.nick || w.a.name} avatar={w.a.avatar} agent={w.a.agent} node={w.a.node} size={18} />
       <span className="min-w-0 truncate font-medium text-ink">{w.a.nick || w.a.name}</span>
+      <NodeChip node={node} compact />
       {folds && <ChevronRight size={13} aria-hidden className={cn("-ml-1 shrink-0 text-ink-4 transition-transform duration-(--dur-2)", !shut && "rotate-90")} />}
       <span key={replying ? stageWord(stage) : "back"} className="g-fade min-w-0 shrink-[2] truncate text-sm text-ink-3">
         {replying ? stageWord(stage) : t("bar.back", { n: w.running })}
@@ -464,35 +498,8 @@ function Group({
           {holders && holders.length > 0 ? (
             holders.map((h) => {
               const mine = isSelfHolder(h.who, me, binds);
-              const restricted = h.role === "restricted";
               const canRevoke = mine && holders.length > 1;
-              return (
-                <span key={h.who} className="inline-flex min-w-0 max-w-full items-center gap-1 text-ink-2">
-                  {restricted ? (
-                    <SquareDashed size={11} aria-hidden className="shrink-0 text-ink-4" />
-                  ) : (
-                    <Avatar {...(h.avatar ? { src: h.avatar } : {})} name={h.name} size={14} pattern={personPattern(h.who)} />
-                  )}
-                  <span className="truncate">{h.name}</span>
-                  {restricted && <span className="shrink-0 text-[11px] text-ink-4">{t("access.user")}</span>}
-                  {canRevoke && (
-                    <Tip label={t("bar.revokePerm")} side="top">
-                      <button
-                        type="button"
-                        aria-label={t("bar.revokePerm")}
-                        disabled={revoking}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void revoke();
-                        }}
-                        className="g-press -mr-0.5 grid size-4 shrink-0 place-items-center rounded-sm text-ink-4 hover:g-picked-in hover:text-ink disabled:opacity-40"
-                      >
-                        <X size={10} aria-hidden />
-                      </button>
-                    </Tip>
-                  )}
-                </span>
-              );
+              return <TurnHolderChip key={h.who} holder={h} canRevoke={canRevoke} revoking={revoking} onRevoke={() => void revoke()} />;
             })
           ) : (
             <span className="text-ink-4">{t("bar.noPerm")}</span>

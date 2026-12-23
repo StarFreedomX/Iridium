@@ -45,6 +45,8 @@ type Info struct {
 	QuotaByProvider bool
 	// ProbeModels and ProbeQuota permit a temporary holder for a catalog or quota.
 	ProbeModels, ProbeQuota bool
+	// DirectModels asks the CLI for its model catalog independently of a session.
+	DirectModels func(context.Context, agent.SpawnOptions) ([]agent.Model, []string, error)
 	// DirectQuota asks the CLI independently of a session. Its quota belongs to
 	// the currently active provider account and is live only on that provider.
 	DirectQuota func(context.Context, agent.SpawnOptions) (*agent.Usage, error)
@@ -89,6 +91,10 @@ type Info struct {
 	// (Codex's <home>/visualizations/<date>/<its thread>/<name>.html, named in a reply by a
 	// marker: files.VisualizationText); nil: it makes none.
 	Visualizations func(env []string) string
+	// EmbedDir is where an agent writes its own session's artifacts/scratch inside its denied home
+	// (Antigravity's ~/.gemini/antigravity-cli/brain/<conversation-id>/): reply embeds may snapshot
+	// regular, non-dot files under <root>/<own-session-id>/ without opening the agent's home.
+	EmbedDir func(env []string) string
 }
 
 var all = []Info{
@@ -99,7 +105,7 @@ var all = []Info{
 		Caps: agent.Caps{
 			MidTurnInput: true,
 			Modes:        []string{"manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"},
-			DefaultMode:  "auto", ModeSwitch: "now", ContextBreakdown: true, Quota: true,
+			DefaultMode:  "auto", ModeSwitch: "now", ContextBreakdown: true, Quota: true, Totals: true,
 			Efforts: []string{"low", "medium", "high", "xhigh", "max"},
 			Effort:  true, Ultracode: true, Applied: true, StopTask: true,
 		},
@@ -175,7 +181,7 @@ var all = []Info{
 	{
 		// agy acp (1.5.9): the Agent Client Protocol; model, level and mode at once
 		// (session/set_config_option). Only subagents are read from its SQLite store.
-		Agent: api.AgentAgy, Name: "Antigravity",
+		Agent: api.AgentAgy, Name: "Antigravity", DirectModels: agy.DirectModels,
 		Caps: agent.Caps{
 			MidTurnInput: true,
 			Modes:        agy.Modes, DefaultMode: agy.DefaultMode, ModeSwitch: "now", Efforts: agy.Efforts, ModelEfforts: true,
@@ -189,7 +195,8 @@ var all = []Info{
 		Find:      ownRecord,
 		Format:    transcript.Own, OpenSubagent: agy.Subagent,
 		HomeDir: ".gemini", SessionEnv: []string{"ANTIGRAVITY_CONVERSATION_ID"},
-		Proc: Proc{Programs: []string{"agy"}, Open: agyOpen, Flags: []string{"--conversation"}},
+		Proc:     Proc{Programs: []string{"agy"}, Open: agyOpen, Flags: []string{"--conversation"}},
+		EmbedDir: agyBrainDir,
 	},
 	{
 		Agent: api.AgentOpenCode, Name: "OpenCode", ProbeModels: true, DirectQuota: agy.OpenCodeQuota,
@@ -362,4 +369,17 @@ func ModelName(st api.SessionState) string {
 		return harness
 	}
 	return "Agent"
+}
+
+func agyBrainDir(env []string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "HOME="); ok && v != "" {
+			return filepath.Join(v, ".gemini", "antigravity-cli", "brain")
+		}
+	}
+	h, err := os.UserHomeDir()
+	if err != nil || h == "" {
+		return ""
+	}
+	return filepath.Join(h, ".gemini", "antigravity-cli", "brain")
 }

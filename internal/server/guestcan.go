@@ -12,12 +12,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Inside the channels and folder groups given to it, a guest acts as a member (kumo,
@@ -33,7 +33,7 @@ import (
 var bypassModes = []string{"bypassPermissions", "dontAsk", "danger-full-access"}
 
 // errBypassMode: a guest asked for a mode that asks nobody.
-var errBypassMode = &access.Denied{What: "a mode that asks nobody (bypassPermissions, dontAsk, danger-full-access)", Need: access.NeedBash, Rule: "without it, a mode that asks or is stricter"}
+var errBypassMode = &access.Denied{Kind: fault.BypassMode, What: "a mode that asks nobody (bypassPermissions, dontAsk, danger-full-access)", Need: access.NeedBash, Rule: "without it, a mode that asks or is stricter"}
 
 // errNonGuestHere: a guest would archive a channel someone not a guest is in.
 var errNonGuestHere = &access.Denied{What: "archiving this channel", Need: access.NeedBash, Rule: "someone with it is in the channel"}
@@ -204,7 +204,7 @@ func (s *Server) nonGuestAt(c caller, id string) bool {
 func (s *Server) nonGuestAtGuild(c caller, id string, guild func() (int64, bool)) bool {
 	// Bash where it sees: everywhere with every group, else in its groups (kumo #810: one with
 	// Bash need not see every channel).
-	if a := s.can(c.Identity, store.Host); a.Bash {
+	if a := s.canHost(c); a.Bash {
 		if a.All {
 			return true
 		}
@@ -271,7 +271,7 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 	return s.linkAgent(c.Identity, target, "")
 }
 
-// guestMember checks a new member c, not Admin[Bash] here, adds to a channel (memberAdd, a new
+// guestMember checks a new member c, not Member here, adds to a channel (memberAdd, a new
 // channel's): a new agent of this node in the channel's folder; with User here, an agent offered
 // by a linked node too (checked via readsShared).
 func (s *Server) guestMember(c caller, req api.NewMember) error {
@@ -415,7 +415,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 		if linked {
 			return l.Shares(g) && s.linkRights(c).Allows(g)
 		}
-		return c.Web() && s.can(c.Identity, store.Host).Allows(g)
+		return c.Web() && s.canHost(c).Allows(g)
 	}
 	if req.Workspace == 0 || !given(req.Workspace) {
 		return &access.Denied{What: "making a channel outside the folder groups given to you", Need: access.NeedGroups, Rule: "name one given (guild_id)"}

@@ -1,6 +1,9 @@
 // Top-of-pane live ICU preview and low-bandwidth interactive remote control (desktop + mobile RDP-style).
 // Renders binary dirty-tile JPEG frames onto one persistent <canvas> inside ChannelPage (never portaled
 // into the phone bottom dock and never covering the desktop left sidebar).
+import { faultOf } from "../../faults";
+import { errText } from "../../toast";
+import { writeText } from "../../clipboard";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -17,8 +20,8 @@ import {
   Play,
   ZoomIn,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api } from "../../api/client";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
 import { Choose, type ChooseOption } from "../../choose";
@@ -32,15 +35,20 @@ import { cn, PeerFace, PHONE, ServerFace, Tip, useMedia } from "../../ui";
 import {
   clientToCanvasNorm,
   CUFrameDecoder,
+  dismissCUScreen,
   formatBytesCompact,
   isCUScreenShown,
+  cuInputQueue,
   mapKeyboardEventToCU,
   objectContainRect,
+  onCUScreenResetForTest,
   paintCUPacket,
   setCUScreenMode,
+  useCUDismissedSeq,
   useCUScreenAuto,
   useCUScreenMode,
 } from "./custream";
+import { useCUAgentRunning } from "./stagestate";
 
 type StreamStatus = "connecting" | "live" | "idle" | "paused" | "error";
 type StreamTier = "mini" | "large" | "high";
@@ -82,144 +90,423 @@ function useDocVisible(): boolean {
   return vis;
 }
 
-function useCUStream(
-  canvasRef: React.RefObject<HTMLCanvasElement | null>,
-  opts: { enabled: boolean; computer?: string; channel?: string; windowId?: number; displayId?: number; tier: StreamTier },
-): StreamStats {
-  const visible = useDocVisible();
-  const hasTarget = !!(opts.computer || opts.channel);
-  const active = opts.enabled && visible && hasTarget;
-  // Only clear the canvas when switching channel or host; window/display/tier transitions on
-  // the same host keep the previous frame visible until the new full frame decodes atomically.
-  const hostKey = `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
-  const prevHostRef = useRef(hostKey);
-  const [stats, setStats] = useState<StreamStats>(() => ({
-    ...EMPTY_STATS,
-    status: !hasTarget ? "error" : opts.enabled ? "connecting" : "paused",
-  }));
+/** How long an unsubscribed session stream stays connected across channel switches before closing. */
+export const CU_STREAM_KEEP_WARM_MS = 60_000;
+/** Shortened warm stream retention while the browser tab is hidden. */
+export const CU_STREAM_HIDDEN_WARM_MS = 3_000;
+const MAX_WARM_STREAMS = 4;
+const MAX_CACHED_SLOTS = 12;
 
-  useEffect(() => {
-    if (prevHostRef.current !== hostKey) {
-      prevHostRef.current = hostKey;
-      const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext("2d");
-        ctx?.clearRect(0, 0, canvas.width, canvas.height);
+function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function warmKeepMs(docVisible?: boolean): number {
+  const visible = docVisible ?? (typeof document === "undefined" || document.visibilityState !== "hidden");
+  return visible ? CU_STREAM_KEEP_WARM_MS : CU_STREAM_HIDDEN_WARM_MS;
+}
+
+interface StreamOpts {
+  visible: boolean;
+  paused: boolean;
+  computer?: string;
+  channel?: string;
+  windowId?: number;
+  displayId?: number;
+  tier: StreamTier;
+}
+
+interface SlotSubscriber {
+  getCanvas: () => HTMLCanvasElement | null;
+  onStats: (next: StreamStats) => void;
+}
+
+interface StreamSlot {
+  key: string;
+  targetKey: string;
+  buffer: HTMLCanvasElement;
+  stats: StreamStats;
+  runningUrl: string;
+  gen: number;
+  ac: AbortController | null;
+  retryTimer?: ReturnType<typeof setTimeout>;
+  idleTimer?: ReturnType<typeof setTimeout>;
+  warmTimer?: ReturnType<typeof setTimeout>;
+  lastDetachedAt: number;
+  subs: Set<SlotSubscriber>;
+}
+
+const slotPool = new Map<string, StreamSlot>();
+
+function makeSlotKey(opts: { channel?: string; computer?: string }): string {
+  return `${opts.channel ?? ""}\0${opts.computer ?? ""}`;
+}
+
+function makeTargetKey(opts: { computer?: string; windowId?: number; displayId?: number }): string {
+  if (!opts.computer) return "";
+  return `${opts.computer}\0${opts.windowId ?? 0}\0${opts.displayId ?? 0}`;
+}
+
+function blitCanvas(src: HTMLCanvasElement, dst: HTMLCanvasElement): boolean {
+  if (src === dst || src.width <= 0 || src.height <= 0) return false;
+  if (dst.width !== src.width || dst.height !== src.height) {
+    dst.width = src.width;
+    dst.height = src.height;
+  }
+  const ctx = dst.getContext("2d");
+  if (!ctx) return false;
+  ctx.drawImage(src, 0, 0);
+  return true;
+}
+
+function publishSlotStats(slot: StreamSlot, next: StreamStats) {
+  slot.stats = next;
+  slot.subs.forEach((sub) => sub.onStats(next));
+}
+
+function stopSlotStream(slot: StreamSlot, nextStatus?: StreamStatus) {
+  slot.gen++;
+  clearTimeout(slot.retryTimer);
+  clearTimeout(slot.idleTimer);
+  clearTimeout(slot.warmTimer);
+  slot.retryTimer = undefined;
+  slot.idleTimer = undefined;
+  slot.warmTimer = undefined;
+  const prevAc = slot.ac;
+  slot.ac = null;
+  slot.runningUrl = "";
+  prevAc?.abort();
+  if (nextStatus && (slot.stats.status !== nextStatus || slot.stats.fps !== 0)) {
+    publishSlotStats(slot, { ...slot.stats, status: nextStatus, fps: 0 });
+  }
+}
+
+function trimSlotCaches() {
+  // Evict oldest unsubscribed warm HTTP streams past MAX_WARM_STREAMS while keeping their cached frames.
+  const warmIdle: StreamSlot[] = [];
+  for (const sl of slotPool.values()) {
+    if (sl.subs.size === 0 && (sl.ac !== null || sl.retryTimer !== undefined)) {
+      warmIdle.push(sl);
+    }
+  }
+  if (warmIdle.length > MAX_WARM_STREAMS) {
+    warmIdle.sort((a, b) => a.lastDetachedAt - b.lastDetachedAt);
+    for (let i = 0; i < warmIdle.length - MAX_WARM_STREAMS; i++) {
+      stopSlotStream(warmIdle[i]!, "idle");
+    }
+  }
+
+  // Bound total cached offscreen canvases in LRU insertion order and zero evicted backing stores immediately.
+  if (slotPool.size > MAX_CACHED_SLOTS) {
+    for (const [k, sl] of slotPool) {
+      if (slotPool.size <= MAX_CACHED_SLOTS) break;
+      if (sl.subs.size === 0 && sl.ac === null && sl.retryTimer === undefined) {
+        stopSlotStream(sl);
+        releaseCanvas(sl.buffer);
+        slotPool.delete(k);
       }
-      setStats({
+    }
+  }
+}
+
+function findTargetDonor(tKey: string, skip: StreamSlot): StreamSlot | undefined {
+  let donor: StreamSlot | undefined;
+  for (const sl of slotPool.values()) {
+    if (sl === skip || sl.targetKey !== tKey || !sl.stats.hasFrame) continue;
+    if (sl.buffer.width > 0 && sl.buffer.height > 0 && sl.stats.frameW > 0 && sl.stats.frameH > 0) {
+      donor = sl;
+    }
+  }
+  return donor;
+}
+
+function tightenHiddenWarmTimers() {
+  const now = Date.now();
+  for (const sl of slotPool.values()) {
+    if (sl.subs.size === 0 && (sl.ac !== null || sl.retryTimer !== undefined)) {
+      const elapsed = sl.lastDetachedAt > 0 ? Math.max(0, now - sl.lastDetachedAt) : 0;
+      const delay = Math.max(0, CU_STREAM_HIDDEN_WARM_MS - elapsed);
+      clearTimeout(sl.warmTimer);
+      sl.warmTimer = setTimeout(() => stopSlotStream(sl, "idle"), delay);
+    }
+  }
+}
+
+function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarget: boolean): StreamSlot {
+  const tKey = makeTargetKey(opts);
+  let slot = slotPool.get(key);
+  if (slot) {
+    // Touch LRU order.
+    slotPool.delete(key);
+    slotPool.set(key, slot);
+    slot.targetKey = tKey;
+  } else {
+    const buf = typeof document !== "undefined" ? document.createElement("canvas") : ({ width: 0, height: 0, getContext: () => null } as unknown as HTMLCanvasElement);
+    slot = {
+      key,
+      targetKey: tKey,
+      buffer: buf,
+      stats: {
         ...EMPTY_STATS,
         host: opts.computer ?? "",
-        status: !hasTarget ? "error" : active ? "connecting" : "paused",
-      });
+        status: !hasTarget ? "error" : opts.paused ? "paused" : active ? "connecting" : "idle",
+      },
+      runningUrl: "",
+      gen: 0,
+      ac: null,
+      lastDetachedAt: 0,
+      subs: new Set(),
+    };
+    slotPool.set(key, slot);
+  }
+
+  // Seed a fresh session slot directly from an existing warm slotPool entry matching (computer, window, display)
+  // so switching to another channel on the same host shows its last image on frame 0 without duplicating 12 canvases.
+  if (!slot.stats.hasFrame && tKey) {
+    const donor = findTargetDonor(tKey, slot);
+    if (donor && blitCanvas(donor.buffer, slot.buffer)) {
+      slot.stats = {
+        ...slot.stats,
+        status: opts.paused ? "paused" : "idle",
+        hasFrame: true,
+        frameW: donor.stats.frameW,
+        frameH: donor.stats.frameH,
+        host: donor.stats.host || opts.computer || "",
+        os: donor.stats.os,
+        target: donor.stats.target,
+        error: "",
+      };
     }
-  }, [hostKey, hasTarget, active, opts.computer, canvasRef]);
+  }
+  return slot;
+}
+
+function startSlotStream(slot: StreamSlot, url: string) {
+  stopSlotStream(slot);
+  const myGen = ++slot.gen;
+  slot.runningUrl = url;
+  let retryMs = 1000;
+
+  const isStale = () => slot.gen !== myGen;
+
+  const resetIdle = () => {
+    clearTimeout(slot.idleTimer);
+    slot.idleTimer = setTimeout(() => {
+      if (!isStale() && slot.stats.status === "live") {
+        publishSlotStats(slot, { ...slot.stats, status: "idle", fps: 0 });
+      }
+    }, 3000);
+  };
+
+  const connect = async () => {
+    if (isStale()) return;
+    const ac = new AbortController();
+    slot.ac = ac;
+    // Keep any cached frame & non-connecting status up while reconnecting in the background.
+    publishSlotStats(slot, {
+      ...slot.stats,
+      status: slot.stats.hasFrame ? (slot.stats.status === "paused" || slot.stats.status === "error" ? "idle" : slot.stats.status) : "connecting",
+      error: "",
+    });
+
+    try {
+      const res = await fetch(url, { signal: ac.signal, credentials: "same-origin", cache: "no-store" });
+      if (!res.ok) {
+        let msg = `${res.status}`;
+        try {
+          const body = (await res.json()) as { error?: string; message?: string };
+          msg = body.error || body.message || msg;
+        } catch {
+          // Non-JSON error body.
+        }
+        if (!isStale()) publishSlotStats(slot, { ...slot.stats, status: "error", error: msg, fps: 0 });
+        if (res.status === 401 || res.status === 403 || res.status === 501) {
+          if (!isStale()) {
+            slot.ac = null;
+            slot.runningUrl = "";
+          }
+          return;
+        }
+        throw new Error(msg);
+      }
+      if (!res.body) throw new Error("empty stream body");
+
+      retryMs = 1000;
+      const decoder = new CUFrameDecoder();
+      const reader = res.body.getReader();
+      while (!isStale()) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        const packets = decoder.push(value);
+        for (const pkt of packets) {
+          if (isStale()) break;
+          const h = pkt.header;
+          if (h.kind === "keepalive") continue;
+          if (h.kind === "error") {
+            publishSlotStats(slot, { ...slot.stats, status: "error", error: h.error || t("cu.offline"), fps: 0 });
+            continue;
+          }
+          const painted = await paintCUPacket(slot.buffer, pkt, isStale);
+          if (painted && !isStale()) {
+            resetIdle();
+            slot.subs.forEach((sub) => {
+              const dst = sub.getCanvas();
+              if (dst) blitCanvas(slot.buffer, dst);
+            });
+            const nextStats: StreamStats = {
+              status: "live",
+              fps: h.fps ?? slot.stats.fps,
+              lastBytes: h.bytes ?? pkt.wireBytes,
+              target: h.target || slot.stats.target,
+              host: h.host || slot.stats.host,
+              os: h.os || slot.stats.os,
+              error: "",
+              hasFrame: true,
+              frameW: h.w && h.w > 0 ? h.w : slot.buffer.width || slot.stats.frameW,
+              frameH: h.h && h.h > 0 ? h.h : slot.buffer.height || slot.stats.frameH,
+            };
+            publishSlotStats(slot, nextStats);
+          }
+        }
+      }
+    } catch {
+      if (isStale() || ac.signal.aborted) return;
+    }
+
+    if (!isStale()) {
+      slot.ac = null;
+      slot.retryTimer = setTimeout(() => void connect(), retryMs);
+      retryMs = Math.min(retryMs * 2, 8000);
+    }
+  };
+
+  void connect();
+}
+
+onCUScreenResetForTest(() => {
+  for (const sl of slotPool.values()) {
+    stopSlotStream(sl);
+    releaseCanvas(sl.buffer);
+    sl.subs.clear();
+  }
+  slotPool.clear();
+});
+
+function useCUStream(
+  canvasRef: React.RefObject<HTMLCanvasElement | null>,
+  opts: StreamOpts,
+): StreamStats {
+  const docVisible = useDocVisible();
+  const hasTarget = !!(opts.computer || opts.channel);
+  const active = opts.visible && !opts.paused && docVisible && hasTarget;
+  const slotKey = makeSlotKey(opts);
+
+  const computeInitialStats = (): StreamStats => {
+    if (!hasTarget) return { ...EMPTY_STATS, status: "error" };
+    const slot = getOrCreateSlot(slotKey, opts, active, hasTarget);
+    if (opts.paused) return { ...slot.stats, status: "paused", fps: 0 };
+    if (slot.stats.hasFrame) return slot.stats;
+    return {
+      ...slot.stats,
+      host: opts.computer ?? slot.stats.host,
+      status: active ? "connecting" : "idle",
+    };
+  };
+
+  const [boundKey, setBoundKey] = useState(slotKey);
+  const [stats, setStats] = useState<StreamStats>(computeInitialStats);
+
+  // Synchronously adopt cached slot stats during render on session/host switches so "连接中" never flashes.
+  if (boundKey !== slotKey) {
+    setBoundKey(slotKey);
+    setStats(computeInitialStats());
+  }
+
+  const prevSlotRef = useRef(slotKey);
+  useLayoutEffect(() => {
+    const switched = prevSlotRef.current !== slotKey;
+    prevSlotRef.current = slotKey;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    if (!hasTarget) {
+      if (switched) canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+      return;
+    }
+    const slot = getOrCreateSlot(slotKey, opts, active, hasTarget);
+    if (slot.stats.hasFrame && slot.buffer.width > 0 && slot.buffer.height > 0) {
+      blitCanvas(slot.buffer, canvas);
+    } else if (switched) {
+      // Switching to a different host that has no cached image yet clears the old host's pixels.
+      canvas.getContext("2d")?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+  }, [slotKey, opts.visible, hasTarget, active, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, opts.paused, canvasRef]);
 
   useEffect(() => {
     if (!hasTarget) {
       setStats((prev) => ({ ...prev, status: "error", error: "", fps: 0 }));
       return;
     }
-    if (!active) {
-      setStats((prev) => ({ ...prev, status: opts.enabled ? "idle" : "paused", fps: 0 }));
+    const slot = getOrCreateSlot(slotKey, opts, active, hasTarget);
+
+    if (opts.paused) {
+      stopSlotStream(slot, "paused");
+      setStats(slot.stats);
       return;
     }
 
-    let cancelled = false;
-    let ac = new AbortController();
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
-    let idleTimer: ReturnType<typeof setTimeout> | undefined;
-    let retryMs = 1000;
-
-    const resetIdle = () => {
-      clearTimeout(idleTimer);
-      idleTimer = setTimeout(() => {
-        if (!cancelled) setStats((prev) => (prev.status === "live" ? { ...prev, status: "idle", fps: 0 } : prev));
-      }, 3000);
-    };
-
-    const connect = async () => {
-      if (cancelled) return;
-      ac = new AbortController();
-      setStats((prev) => ({ ...prev, status: prev.hasFrame ? prev.status : "connecting", error: "" }));
-      const url = api.cuStreamURL({
-        computer: opts.computer,
-        channel: opts.channel,
-        window: opts.windowId,
-        display: opts.displayId,
-        tier: opts.tier,
-      });
-
-      try {
-        const res = await fetch(url, { signal: ac.signal, credentials: "same-origin", cache: "no-store" });
-        if (!res.ok) {
-          let msg = `${res.status}`;
-          try {
-            const body = (await res.json()) as { error?: string; message?: string };
-            msg = body.error || body.message || msg;
-          } catch {
-            // Non-JSON error body.
-          }
-          if (!cancelled) setStats((prev) => ({ ...prev, status: "error", error: msg, fps: 0 }));
-          if (res.status === 401 || res.status === 403 || res.status === 501) return;
-          throw new Error(msg);
-        }
-        if (!res.body) throw new Error("empty stream body");
-
-        retryMs = 1000;
-        const decoder = new CUFrameDecoder();
-        const reader = res.body.getReader();
-        while (!cancelled) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (!value || value.byteLength === 0) continue;
-          const packets = decoder.push(value);
-          for (const pkt of packets) {
-            if (cancelled) break;
-            const h = pkt.header;
-            if (h.kind === "keepalive") continue;
-            if (h.kind === "error") {
-              setStats((prev) => ({ ...prev, status: "error", error: h.error || t("cu.offline"), fps: 0 }));
-              continue;
-            }
-            const canvas = canvasRef.current;
-            if (canvas) {
-              const painted = await paintCUPacket(canvas, pkt, () => cancelled);
-              if (painted && !cancelled) {
-                resetIdle();
-                setStats((prev) => ({
-                  status: "live",
-                  fps: h.fps ?? prev.fps,
-                  lastBytes: h.bytes ?? pkt.wireBytes,
-                  target: h.target || prev.target,
-                  host: h.host || prev.host,
-                  os: h.os || prev.os,
-                  error: "",
-                  hasFrame: true,
-                  frameW: h.w && h.w > 0 ? h.w : prev.frameW,
-                  frameH: h.h && h.h > 0 ? h.h : prev.frameH,
-                }));
-              }
-            }
-          }
-        }
-      } catch {
-        if (cancelled || ac.signal.aborted) return;
+    if (!active) {
+      // Hidden due to session toggle or background tab: keep warm if already connected, schedule idle close.
+      if ((slot.ac !== null || slot.retryTimer !== undefined) && slot.subs.size === 0 && !slot.warmTimer) {
+        slot.lastDetachedAt = Date.now();
+        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible));
+        trimSlotCaches();
       }
-
-      if (!cancelled) {
-        retryTimer = setTimeout(() => void connect(), retryMs);
-        retryMs = Math.min(retryMs * 2, 8000);
+      if (!docVisible) {
+        tightenHiddenWarmTimers();
       }
-    };
+      setStats((prev) => ({ ...prev, status: prev.hasFrame ? "idle" : "paused", fps: 0 }));
+      return;
+    }
 
-    void connect();
+    clearTimeout(slot.warmTimer);
+    slot.warmTimer = undefined;
+
+    const sub: SlotSubscriber = {
+      getCanvas: () => canvasRef.current,
+      onStats: (next) => setStats(next),
+    };
+    slot.subs.add(sub);
+
+    const wantUrl = api.cuStreamURL({
+      computer: opts.computer,
+      channel: opts.channel,
+      window: opts.windowId,
+      display: opts.displayId,
+      tier: opts.tier,
+    });
+
+    if (slot.runningUrl !== wantUrl || (slot.ac === null && slot.retryTimer === undefined)) {
+      startSlotStream(slot, wantUrl);
+    } else {
+      setStats(slot.stats);
+      if (slot.stats.hasFrame && canvasRef.current) {
+        blitCanvas(slot.buffer, canvasRef.current);
+      }
+    }
+    trimSlotCaches();
+
     return () => {
-      cancelled = true;
-      clearTimeout(retryTimer);
-      clearTimeout(idleTimer);
-      ac.abort();
+      slot.subs.delete(sub);
+      if (slot.subs.size === 0 && (slot.ac !== null || slot.retryTimer !== undefined)) {
+        slot.lastDetachedAt = Date.now();
+        clearTimeout(slot.warmTimer);
+        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs());
+        trimSlotCaches();
+      }
     };
-  }, [active, hasTarget, opts.enabled, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -334,31 +621,37 @@ function HostFace({
 /** Synthetic channel ID for toggling the live computer screen from the Home view. */
 export const CU_HOME = "__home__";
 
-/** Compact monitor toggle key in the channel top bar (TopRight) and Home header. */
-export function CUScreenKey({ id }: { id: string }) {
+/** Compact monitor toggle key in the channel top bar (TopRight) and Home header.
+ *  Always keeps its pure Monitor icon, never hijacked by channel web pages. */
+export function CUScreenKey({ id, hideIdleOnPhone = false }: { id: string; hideIdleOnPhone?: boolean }) {
   useLang();
   const qc = useQueryClient();
   const full = useHostAccess();
+  const phone = useMedia(PHONE);
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
+  const dismissedSeq = useCUDismissedSeq(id);
   const ahead = useAhead(() => {
     if (full) void qc.prefetchQuery(cuHostsQ);
   }, [qc, full]);
   if (!full) return null;
 
-  const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active);
+  const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq);
   const active = id !== CU_HOME && !!live?.active;
+  if (phone && hideIdleOnPhone && !shown && !active) return null;
 
   return (
     <button
       type="button"
+      data-cu-trigger=""
       aria-label={t("cu.screen")}
       aria-pressed={shown}
       {...ahead}
       onClick={() => setCUScreenMode(id, shown ? "hidden" : "open")}
       className={cn(
-        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink pointer-coarse:size-10",
+        "g-press relative grid shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink",
+        phone ? "h-9 w-8" : "size-8 pointer-coarse:size-10",
         shown && "g-picked text-ink",
       )}
     >
@@ -382,7 +675,21 @@ const KEY_TOUCH_ICON = `${KEY_TOUCH_BASE} w-7 text-ink-2`;
 const KEY_TOUCH_KEY = `${KEY_TOUCH_BASE} px-1.5 text-[11px] text-ink-2 uppercase`;
 
 /** Top-of-pane mini-screen, top-anchored expanded preview, and interactive remote control inside ChannelPage. */
-export function CUScreenOverlay({ id }: { id: string }) {
+export function CUScreenOverlay({
+  id,
+  forceVisible,
+  switcher,
+  expanded: controlledExpanded,
+  onExpandedChange,
+  onOutsideDismiss,
+}: {
+  id: string;
+  forceVisible?: boolean;
+  switcher?: ReactNode;
+  expanded?: boolean;
+  onExpandedChange?: (v: boolean) => void;
+  onOutsideDismiss?: () => void;
+}) {
   useLang();
   const full = useHostAccess();
   const phone = useMedia(PHONE);
@@ -391,9 +698,20 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
+  const dismissedSeq = useCUDismissedSeq(id);
+  const cuAgentRunning = useCUAgentRunning(id, live);
 
   const [forId, setForId] = useState(id);
-  const [expanded, setExpanded] = useState(false);
+  const [innerExpanded, setInnerExpanded] = useState(false);
+  const expanded = controlledExpanded ?? innerExpanded;
+  const setExpanded = useCallback(
+    (v: boolean | ((prev: boolean) => boolean)) => {
+      const next = typeof v === "function" ? v(controlledExpanded ?? innerExpanded) : v;
+      setInnerExpanded(next);
+      onExpandedChange?.(next);
+    },
+    [controlledExpanded, innerExpanded, onExpandedChange],
+  );
   const [paused, setPaused] = useState(false);
   const [highFps, setHighFps] = useState(false);
   const [controlling, setControlling] = useState(false);
@@ -421,9 +739,12 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const hostsQuery = useQuery({ ...cuHostsQ, enabled: full });
   const hosts = hostsQuery.data ?? [];
 
+  const asideRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
+  const deskInputRef = useRef<HTMLInputElement>(null);
+  const [composing, setComposing] = useState(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cursorRef = useRef<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const composingRef = useRef(false);
@@ -471,7 +792,30 @@ export function CUScreenOverlay({ id }: { id: string }) {
     y: 0.5,
   });
 
-  const visible = full && isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active);
+  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq));
+  const liveSeq = live?.seq ?? 0;
+  const onOutsideDismissRef = useRef(onOutsideDismiss);
+  onOutsideDismissRef.current = onOutsideDismiss;
+
+  // Collapse on outside click unless an agent using ICU in this channel is actively running
+  // (manual close via StageKey/CUScreenKey still hides it permanently for that run).
+  useEffect(() => {
+    if (!visible || cuAgentRunning) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (asideRef.current?.contains(target)) return;
+      if (target.closest("[data-cu-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
+      setControlling(false);
+      setZoom2x(false);
+      setRightArmed(false);
+      if (onOutsideDismissRef.current) onOutsideDismissRef.current();
+      else dismissCUScreen(id, liveSeq);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [visible, cuAgentRunning, id, liveSeq]);
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -519,7 +863,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   const tier: StreamTier = !expanded ? "mini" : controlling || highFps ? "high" : "large";
   const stats = useCUStream(canvasRef, {
-    enabled: visible && !paused,
+    visible,
+    paused,
     computer: effectiveHost || undefined,
     channel: streamChannel,
     windowId: effectiveWindow,
@@ -542,30 +887,38 @@ export function CUScreenOverlay({ id }: { id: string }) {
     return () => ro.disconnect();
   }, [visible, expanded, controlling]);
 
-  const sendInput = useCallback(
-    async (payload: Omit<CUInput, "computer" | "windowId" | "displayId">) => {
+  const [queueInput] = useState(() =>
+    cuInputQueue(async (req) => {
       try {
-        const res = await api.cuInput({
-          computer: effectiveHost || undefined,
-          windowId: effectiveWindow || undefined,
-          displayId: effectiveDisplay || undefined,
-          ...payload,
-        });
+        const res = await api.cuInput(req);
         if (!res.ok && res.error) {
           flashNotice(res.error);
         }
         return res;
       } catch (err) {
-        if (err instanceof ApiError && err.status === 409) {
+        if (faultOf(err) === "cu_busy") {
           flashNotice(t("cu.busy"));
         } else if (err instanceof Error) {
-          flashNotice(err.message);
+          flashNotice(errText(err));
         }
         return null;
       }
-    },
-    [effectiveHost, effectiveWindow, effectiveDisplay, flashNotice],
+    }),
   );
+  const sendInput = useCallback(
+    (payload: Omit<CUInput, "computer" | "windowId" | "displayId">) =>
+      queueInput({
+        computer: effectiveHost || undefined,
+        windowId: effectiveWindow || undefined,
+        displayId: effectiveDisplay || undefined,
+        ...payload,
+      }),
+    [queueInput, effectiveHost, effectiveWindow, effectiveDisplay],
+  );
+
+  // The keyboard goes to a text field over the pointer (a phone has its own key): an input method
+  // composes only in one.
+  const focusStage = useCallback(() => (deskInputRef.current ?? stageRef.current)?.focus({ preventScroll: true }), []);
 
   const toggleControl = useCallback(
     (next?: boolean) => {
@@ -574,13 +927,13 @@ export function CUScreenOverlay({ id }: { id: string }) {
       if (on) {
         setExpanded(true);
         setPaused(false);
-        requestAnimationFrame(() => stageRef.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(focusStage);
       } else {
         setZoom2x(false);
         setRightArmed(false);
       }
     },
-    [controlling],
+    [controlling, focusStage],
   );
 
   const normFromClient = useCallback(
@@ -665,7 +1018,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
     }
 
     e.preventDefault();
-    stageRef.current?.focus({ preventScroll: true });
+    focusStage();
     safeCapture(e.currentTarget, e.pointerId);
     const norm = normFromClient(e.clientX, e.clientY);
     updateCursor(norm);
@@ -764,7 +1117,7 @@ export function CUScreenOverlay({ id }: { id: string }) {
       return;
     }
 
-    stageRef.current?.focus({ preventScroll: true });
+    focusStage();
     const g = {
       id: e.pointerId,
       startX: e.clientX,
@@ -915,8 +1268,9 @@ export function CUScreenOverlay({ id }: { id: string }) {
   };
 
   const onStageKeyDown = async (e: React.KeyboardEvent) => {
-    if (!controlling) return;
-    const mapped = mapKeyboardEventToCU(e);
+    // 229: a key the input method took.
+    if (!controlling || e.nativeEvent.isComposing || e.keyCode === 229) return;
+    const mapped = mapKeyboardEventToCU(e, stats.os);
     if (!mapped) return;
     e.preventDefault();
     e.stopPropagation();
@@ -925,10 +1279,32 @@ export function CUScreenOverlay({ id }: { id: string }) {
       await sendInput({ kind: "type", x: pt.x, y: pt.y, text: mapped.text });
     } else {
       const res = await sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });
-      if (res?.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(res.text).catch(() => {});
-      }
+      if (res?.text) void writeText(res.text).catch(() => {});
     }
+  };
+
+  // Text an input method or a soft keyboard leaves in a field is typed there, and the field emptied.
+  const typeField = (el: HTMLInputElement) => {
+    const text = el.value;
+    if (!text) return;
+    el.value = "";
+    const pt = cursorRef.current;
+    void sendInput({ kind: "type", x: pt.x, y: pt.y, text });
+  };
+  const composeProps = {
+    onCompositionStart: () => {
+      composingRef.current = true;
+      setComposing(true);
+    },
+    onCompositionEnd: (e: React.CompositionEvent<HTMLInputElement>) => {
+      composingRef.current = false;
+      setComposing(false);
+      typeField(e.currentTarget);
+    },
+    onInput: (e: React.FormEvent<HTMLInputElement>) => {
+      if (composingRef.current || (e.nativeEvent as InputEvent).isComposing) return;
+      typeField(e.currentTarget);
+    },
   };
 
   const onStagePaste = (e: React.ClipboardEvent) => {
@@ -968,10 +1344,8 @@ export function CUScreenOverlay({ id }: { id: string }) {
   const handleCopyRemote = async () => {
     const res = await sendInput({ kind: "copy" });
     if (res?.ok) {
-      if (res.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(res.text).catch(() => {});
-      }
-      flashNotice(t("cu.copied"));
+      const copied = !res.text || (await writeText(res.text).then(() => true, () => false));
+      flashNotice(t(copied ? "cu.copied" : "err.action"));
     }
   };
 
@@ -1039,26 +1413,28 @@ export function CUScreenOverlay({ id }: { id: string }) {
 
   return (
     <aside
+      ref={asideRef}
       aria-label={t("cu.screen")}
       className={cn(
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",
         !expanded
           ? phone
-            ? "inset-x-2 top-12.5 z-20"
-            : "top-13 right-3 z-20 w-56"
+            ? "inset-x-2 top-11.5 z-20"
+            : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
           : phone
-            ? "inset-x-2 top-12.5 z-45 max-h-[calc(100%-3.5rem)]"
-            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
+            ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
+            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
         controlling && "overscroll-none",
       )}
     >
-      {/* Compact single-row header: machine dropdown hugs content with avatar and trailing status dot. */}
+      {/* Compact single-row header: optional shared stage switcher + machine dropdown with trailing status dot. */}
       <div
         className={cn(
           "flex shrink-0 items-center gap-1 border-b border-edge text-xs text-ink-2",
           expanded ? "h-8.5 px-1.5 pointer-coarse:h-9" : phone ? "h-8.5 px-1.5" : "h-7.5 px-1.5",
         )}
       >
+        {switcher}
         {hostSelect}
 
         {expanded && (
@@ -1214,6 +1590,25 @@ export function CUScreenOverlay({ id }: { id: string }) {
               </svg>
             </span>
           )}
+
+          {/* Takes the desktop's keyboard; seen only while an input method composes in it. */}
+          {controlling && !phone && (
+            <input
+              ref={deskInputRef}
+              type="text"
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              aria-label={t("cu.keyboard")}
+              style={{ left: `${(cursor.x * 100).toFixed(2)}%`, top: `${(cursor.y * 100).toFixed(2)}%` }}
+              className={cn(
+                "pointer-events-none absolute z-10 outline-none",
+                composing ? "h-6 w-40 rounded bg-paper px-1 text-xs text-ink" : "size-px opacity-0",
+              )}
+              {...composeProps}
+            />
+          )}
         </div>
 
         {!stats.hasFrame && (
@@ -1345,35 +1740,12 @@ export function CUScreenOverlay({ id }: { id: string }) {
             autoComplete="off"
             aria-label={t("cu.keyboard")}
             className="pointer-events-none absolute bottom-0 left-0 size-px opacity-0"
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={(e) => {
-              composingRef.current = false;
-              const val = e.currentTarget.value;
-              if (val) {
-                e.currentTarget.value = "";
-                const pt = cursorRef.current;
-                void sendInput({ kind: "type", x: pt.x, y: pt.y, text: val });
-              }
-            }}
-            onInput={(e) => {
-              if (composingRef.current) return;
-              const ne = e.nativeEvent as InputEvent | undefined;
-              if (ne?.isComposing) return;
-              const el = e.currentTarget;
-              const val = el.value;
-              if (val) {
-                el.value = "";
-                const pt = cursorRef.current;
-                void sendInput({ kind: "type", x: pt.x, y: pt.y, text: val });
-              }
-            }}
+            {...composeProps}
             onKeyDown={(e) => {
               if (composingRef.current || e.nativeEvent.isComposing) return;
               if (e.key === "Backspace" || e.key === "Enter" || e.key === "Escape" || e.key === "Tab") {
                 e.preventDefault();
-                const mapped = mapKeyboardEventToCU(e);
+                const mapped = mapKeyboardEventToCU(e, stats.os);
                 if (mapped && mapped.kind === "key") {
                   const pt = cursorRef.current;
                   void sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });

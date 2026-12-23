@@ -155,7 +155,7 @@ func TestBindPair(t *testing.T) {
 }
 
 // The pair has on each machine the higher grant of its two logins': the host's to the login
-// here, the Link's to the login there (the Master's as Admin[Bash]); unbound, each its own again.
+// here, the Link's to the login there (the Master's as Member); unbound, each its own again.
 func TestBindGrants(t *testing.T) {
 	a, b := start(t), start(t)
 	pairBoth(t, a, b)
@@ -171,8 +171,6 @@ func TestBindGrants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	none := false
-	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{All: &none, Groups: &[]int64{shared}}, nil)
 	l, _ := a.s.links.Get(lid)
 	g := a.addGuest("Gina")
 	if err := a.s.setHostAccess(g, store.Access{Guilds: []int64{own}}); err != nil {
@@ -180,7 +178,7 @@ func TestBindGrants(t *testing.T) {
 	}
 	there := b.s.personID("h")
 	remote := gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "h"}
-	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{All: true}); err != nil {
+	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{Guilds: []int64{shared}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin || !slices.Equal(got.Guilds, []int64{own}) {
@@ -195,13 +193,13 @@ func TestBindGrants(t *testing.T) {
 		t.Fatalf("bound User[Guild] on the host: %+v", got)
 	}
 	// Admin by the Link is no admin of the host.
-	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{Admin: true}); err != nil {
+	if err := a.s.st.ChangeAccess("link:"+lid, there, "", &store.Access{Admin: true, Guilds: []int64{shared}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.s.can(a.s.webWho(g, "Gina"), store.Host); got.All || got.Admin || got.Bash {
 		t.Fatalf("bound to a Link admin, on the host: %+v", got)
 	}
-	// The Master bound: Admin[Bash] by the Link, its own row only User (the wildcard).
+	// The Master bound: Member by the Link, its own row only User (the wildcard).
 	if _, err := a.s.st.DropBind(bind.Here, bind.There); err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +243,77 @@ func TestBindGrants(t *testing.T) {
 		if time.Now().After(end) {
 			t.Fatal("Link not off")
 		}
+	}
+}
+
+// Binding a local Master or Member to a peer login must NOT leak local folder groups (All/Guilds)
+// or Harness onto the Link: which folders and Harnesses cross a Link come strictly from link:<id>.
+func TestBindDoesNotLeakLocalGroupsOverLink(t *testing.T) {
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	lid, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("no Link")
+	}
+	own, err := a.s.st.AddWorkspace("own", a.work+"/own")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := a.s.st.AddWorkspace("shared", a.work+"/shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Replace every existing row on link:<lid> with explicit group-scoped rows (none with All=true).
+	cur, err := a.s.st.AccessList("link:" + lid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for who := range cur.Users {
+		if err := a.s.st.ChangeAccess("link:"+lid, who, "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bMaster := b.s.personID(b.s.meID())
+	bUnlisted := b.s.personID("unlisted")
+	if err := a.s.st.ChangeAccess("link:"+lid, bMaster, "", &store.Access{Admin: true, Bash: true, Guilds: []int64{shared}, Harness: []string{"claude"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Bind local Master to bMaster (explicit row with only [shared]) and local Member to bUnlisted (no Link row).
+	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(a.s.meID()), Peer: b.s.self, There: bMaster, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	member := a.addGuest("Member")
+	if err := a.s.setHostAccess(member, store.Access{Admin: true, Bash: true, All: true, Harness: []string{api.AllHarness}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.st.PutBind(store.Bind{Here: a.s.personID(member), Peer: b.s.self, There: bUnlisted, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+
+	l, _ := a.s.links.Get(lid)
+	// Explicit bound Master keeps Admin+Bash, stays strictly within [shared] and [claude].
+	gotMaster := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: b.s.meID()}, true)
+	if !gotMaster.Admin || !gotMaster.Bash || gotMaster.All || !slices.Equal(gotMaster.Guilds, []int64{shared}) || !slices.Equal(gotMaster.Harness, []string{"claude"}) {
+		t.Fatalf("bound Master explicit Link row: %+v", gotMaster)
+	}
+	// Unlisted bound Member gets Admin+Bash, leaks ZERO folders and ZERO harnesses.
+	gotUnlisted := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: "unlisted"}, true)
+	if !gotUnlisted.Admin || !gotUnlisted.Bash || gotUnlisted.All || len(gotUnlisted.Guilds) != 0 || len(gotUnlisted.Harness) != 0 {
+		t.Fatalf("bound Member with no Link row: %+v", gotUnlisted)
+	}
+	// linkAccess & linkHasGroup must expose ONLY [shared], never [own] or All.
+	snap, err := a.s.linkAccess(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snap.All || !slices.Equal(snap.Groups, []int64{shared}) || a.s.linkHasGroup(l, own) || !a.s.linkHasGroup(l, shared) {
+		t.Fatalf("linkAccess leaked local folders: all=%v groups=%v own=%v shared=%v", snap.All, snap.Groups, a.s.linkHasGroup(l, own), a.s.linkHasGroup(l, shared))
+	}
+	// On the receiver side, receivedGrant must NOT inflate the bound unlisted Admin row to All=true.
+	b.s.receivedAccess.Store(a.s.self, snap)
+	rg, ok := b.s.receivedGrant(caller{Identity: b.s.webWho("unlisted", "Unlisted")}, a.s.self)
+	if !ok || rg.All || len(rg.Guilds) != 0 {
+		t.Fatalf("receiver inflated bound unlisted admin grant: ok=%v grant=%+v", ok, rg)
 	}
 }
 

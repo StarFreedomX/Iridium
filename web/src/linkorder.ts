@@ -2,7 +2,7 @@
 // persisted in server Settings.linkOrder and applied across settings, invite panels,
 // empty-channel hands, role pickers, and the file browser.
 import type { QueryClient } from "@tanstack/react-query";
-import { api } from "./api/client";
+import { apiOf } from "./api/client";
 import type { Apps, Settings } from "./api/types.gen";
 import { t } from "./i18n";
 import type { Edge } from "./reorder";
@@ -62,7 +62,7 @@ export async function saveLinkOrder(qc: QueryClient, order: string[]): Promise<v
   if (prevSettings) qc.setQueryData<Settings>(["settings"], { ...prevSettings, linkOrder: order });
   if (prevApps) qc.setQueryData<Apps>(["apps"], reorderAppsData(prevApps, order));
   try {
-    const next = await api.putSettings({ linkOrder: order });
+    const next = await apiOf(qc).putSettings({ linkOrder: order });
     qc.setQueryData(["settings"], next);
     void qc.invalidateQueries({ queryKey: ["apps"] });
   } catch (e) {

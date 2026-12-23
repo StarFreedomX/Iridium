@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -67,9 +68,12 @@ type BehindError struct{ Text string }
 
 func (e *BehindError) Error() string { return e.Text }
 
+// Fault: behind.
+func (e *BehindError) Fault() *fault.Kind { return fault.Behind }
+
 // ErrNoMention refuses an agent's ir: its words mention, by <at>, no member of the channel
 // (docs/inputs.md "@"); its error lists the members' names.
-var ErrNoMention = errors.New("no such member")
+var ErrNoMention = fault.New(fault.NoSuchMember, "no such member")
 
 // Wakes are the agents of ch a message with words text wakes (deliver.Route), said by from,
 // whose turn (an agent's, a script's) stands at l in the channel's run. Whom it names is read from
@@ -112,6 +116,7 @@ func errTooFar(limit int) error {
 // Stopped says in channel ch that message seq was not passed on: limit agents in a row had (a
 // negative limit: that many with words alone). A person goes on with 继续 (goOn).
 func (r *Relay) Stopped(ch string, seq int64, limit int, origin string) {
+	r.noteStopped(ch, seq)
 	text, ev := fmt.Sprintf("已连续协作 %d 轮，已暂停 #%d", limit, seq), &channel.Event{Type: "stopped", Seq: seq, Count: limit}
 	if limit < 0 {
 		text, ev.Count, ev.Reason = fmt.Sprintf("已连续 %d 轮只有对话，已暂停 #%d", -limit, seq), -limit, "idle"
@@ -224,7 +229,7 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if m, ok := r.log.Get(ch, seq); ok {
 		call.Author, call.From, person = WhoOf(m, by), m.Author, isPerson(m.Author)
 		if d.React == nil {
-			call.Quote, callFiles = m.D.Quote, m.D.Files
+			call.Quote, call.Choice, call.ChoiceBy, callFiles = m.D.Quote, m.D.Choice, r.choiceAuthor(ch, m.D.Choice, by), m.D.Files
 		}
 	}
 	said := satori.ForwardWords(d.Said)
@@ -284,6 +289,24 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	if d.Origin != nil {
 		o := r.host.JoinedOrigin(to, *d.Origin)
 		work.For = &o
+	}
+	// Managed processes handed to this agent via [name](ir:proc/<id>): attach a live snapshot
+	// in <iridium> so the agent can inspect or take over immediately without extra lookups.
+	if r.host.HasIR(to) {
+		if pf, ok := r.facts.(ProcFacts); ok {
+			seen := map[string]bool{}
+			for _, m := range cw.Msgs {
+				for _, pid := range assemble.ProcRefIDs(m.Body) {
+					if seen[pid] || len(seen) >= 5 {
+						continue
+					}
+					seen[pid] = true
+					if ref, ok := pf.ProcRef(to, pid, work.For); ok {
+						evs = append(evs, assemble.ProcTakeover(ref))
+					}
+				}
+			}
+		}
 	}
 	h := r.home(to)
 	iw, keep := h.words(to, true, work, evs)
@@ -432,8 +455,10 @@ func farWhy(err error) string {
 	switch {
 	case errors.Is(err, files.ErrTooLarge):
 		return "文件过大"
-	case errors.Is(err, sessions.ErrOlder):
+	case fault.Of(err).Is(fault.PeerOld):
 		return "本机 Iridium 版本过旧"
+	case fault.Of(err).Is(fault.NodeSessionsDown):
+		return "本机 Iridium 会话通道已断开"
 	case errors.Is(err, sessions.ErrOffline):
 		return "本机 Iridium 未连接"
 	case errors.Is(err, os.ErrNotExist), errors.Is(err, files.ErrNotFile):

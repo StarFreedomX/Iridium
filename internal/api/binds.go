@@ -14,7 +14,7 @@ const (
 // Bind is one pair, carried as "binds" (Binds): every caller has the bound ones, a login its own
 // sent one too. Here "<self>/<login>", There "<peer>/<login>"; Peer the other node (its name here
 // PeerName); NameNode, FaceNode: whose name and face the pair shows (a node ID of the two), Name
-// and Avatar that name and face; HereName, ThereName, HereAvatar, ThereAvatar each login's own.
+// and Avatar that name and face; GitHubNode whose GitHub account it acts by ("" not chosen); HereName, ThereName, HereAvatar, ThereAvatar each login's own.
 type Bind struct {
 	Here        string    `json:"here"`
 	There       string    `json:"there"`
@@ -23,6 +23,7 @@ type Bind struct {
 	State       BindState `json:"state"`
 	NameNode    string    `json:"nameNode,omitempty"`
 	FaceNode    string    `json:"faceNode,omitempty"`
+	GitHubNode  string    `json:"githubNode,omitempty"`
 	Name        string    `json:"name"`
 	Avatar      string    `json:"avatar,omitempty"`
 	HereName    string    `json:"hereName"`
@@ -43,11 +44,20 @@ type NewBind struct {
 }
 
 // BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's pair with There
-// shows (a node ID of the two; "" as it is). The same at both nodes.
+// shows, whose GitHub account it acts by (a node ID of the two; "" as it is). The same at both nodes.
 type BindLooks struct {
-	There    string `json:"there"`
-	NameNode string `json:"nameNode,omitempty"`
-	FaceNode string `json:"faceNode,omitempty"`
+	There      string `json:"there"`
+	NameNode   string `json:"nameNode,omitempty"`
+	FaceNode   string `json:"faceNode,omitempty"`
+	GitHubNode string `json:"githubNode,omitempty"`
+}
+
+// BindGitHub is GET /v1/internal/binds/github?there=: the GitHub account of each login of the
+// caller's pair with there (or of an ask between them), as kept at its node now; none: not there.
+// Two that differ need one chosen (NeedAnswer.GitHubNode, BindLooks.GitHubNode).
+type BindGitHub struct {
+	Here  *GitHubBinding `json:"here,omitempty"`
+	There *GitHubBinding `json:"there,omitempty"`
 }
 
 // BindChange is how one login's tier changes on one machine as a pair is bound: the machine's
@@ -79,12 +89,12 @@ type BindNeed struct {
 // PeerBind is POST /v1/internal/link/binds, between two linked nodes, as the login From of the
 // calling node (its login there): Op ask (From asks To, a login here, to be bound: Name, Tier at
 // its node, Changes the tier changes there), yes, no (To answered From's ask), drop (unbound),
-// looks (NameNode, FaceNode set); at (a message Seq of Channel, as the receiver keys it, names the
+// looks (NameNode, FaceNode set; GitHubNode, with yes too, where one was chosen); at (a message Seq of Channel, as the receiver keys it, names the
 // pair: Everyone, by @全体成员), read (the pair read Channel up to Seq).
 type PeerBind struct {
-	Channel  string `json:"channel,omitempty"`
-	Seq      int64  `json:"seq,omitempty"`
-	Everyone bool   `json:"everyone,omitempty"`
+	Channel  string       `json:"channel,omitempty"`
+	Seq      int64        `json:"seq,omitempty"`
+	Everyone bool         `json:"everyone,omitempty"`
 	Op       string       `json:"op"`
 	From     string       `json:"from"`
 	To       string       `json:"to"`
@@ -93,4 +103,6 @@ type PeerBind struct {
 	Changes  []BindChange `json:"changes,omitempty"`
 	NameNode string       `json:"nameNode,omitempty"`
 	FaceNode string       `json:"faceNode,omitempty"`
+	// GitHubNode is left out where none is chosen: an Iridium before it refuses the field.
+	GitHubNode string `json:"githubNode,omitempty"`
 }

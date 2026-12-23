@@ -3,6 +3,7 @@ package agy
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	_ "modernc.org/sqlite"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -742,10 +745,10 @@ func TestWindows(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %s %.0f %d", w.Model, w.Group, w.Percent, w.ResetsAt))
 	}
 	want := []string{
-		fmt.Sprintf("Claude · GPT session 0 %d", time.Date(2026, 11, 16, 16, 43, 6, 0, time.UTC).UnixMilli()),
-		fmt.Sprintf("Claude · GPT weekly 50 %d", time.Date(2026, 11, 20, 1, 5, 2, 0, time.UTC).UnixMilli()),
 		fmt.Sprintf("Gemini session 19 %d", time.Date(2026, 11, 16, 11, 54, 28, 0, time.UTC).UnixMilli()),
 		fmt.Sprintf("Gemini weekly 6 %d", time.Date(2026, 11, 23, 6, 54, 28, 0, time.UTC).UnixMilli()),
+		fmt.Sprintf("Claude · GPT session 0 %d", time.Date(2026, 11, 16, 16, 43, 6, 0, time.UTC).UnixMilli()),
+		fmt.Sprintf("Claude · GPT weekly 50 %d", time.Date(2026, 11, 20, 1, 5, 2, 0, time.UTC).UnixMilli()),
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("windows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -794,10 +797,10 @@ func TestUsage(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %s %.0f %d", w.Model, w.Group, w.Percent, w.ResetsAt))
 	}
 	want := []string{
-		"Claude · GPT session 0 0",
-		fmt.Sprintf("Claude · GPT weekly 50 %d", time.Date(2026, 12, 6, 2, 14, 47, 0, time.UTC).UnixMilli()),
 		fmt.Sprintf("Gemini session 16 %d", time.Date(2026, 12, 3, 6, 18, 51, 0, time.UTC).UnixMilli()),
 		fmt.Sprintf("Gemini weekly 43 %d", time.Date(2026, 12, 8, 6, 21, 57, 0, time.UTC).UnixMilli()),
+		"Claude · GPT session 0 0",
+		fmt.Sprintf("Claude · GPT weekly 50 %d", time.Date(2026, 12, 6, 2, 14, 47, 0, time.UTC).UnixMilli()),
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("windows\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -1341,5 +1344,293 @@ func TestOffloadedImagesOf(t *testing.T) {
 	got := offloadedImagesOf("ok\n[Resource offloaded to file://" + p + "]")
 	if !strings.Contains(string(got), `"mimeType":"image/png"`) {
 		t.Fatalf("expected offloaded image snapshot, got %s", string(got))
+	}
+}
+
+func TestSubagentToolCallDoesNotSplitStreamingButton(t *testing.T) {
+	r := newRig(t)
+	r.open("auto")
+	r.take()
+	send(t, r.d, "in-1", "ask choice")
+	_ = r.next("session/prompt")
+
+	const subID = "f784a945-767e-4c53-948b-167ecc7ebd58"
+	const subCall = subID + ":call_123"
+	r.feed(
+		upd(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"ask choice"}}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"请选择：\n<button type=\""}}`),
+		upd(`{"sessionUpdate":"tool_call","toolCallId":"`+subCall+`","name":"read_file","status":"in_progress","kind":"read","rawInput":{"Path":"/w/a.go"}}`),
+		upd(`{"sessionUpdate":"tool_call_update","toolCallId":"`+subCall+`","name":"read_file","status":"completed"}`),
+		upd(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"send\">确定执行</button>"}}`),
+		`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-1"}`,
+	)
+
+	evs := r.take()
+	const wantFull = "请选择：\n<button type=\"send\">确定执行</button>"
+	if md := find[agent.MessageDone](evs); len(md) != 1 || md[0].Text != wantFull {
+		t.Fatalf("MessageDone = %+v, want single %q", md, wantFull)
+	}
+	if te := find[agent.TurnEnd](evs); len(te) != 1 || te[0].Reply != wantFull {
+		t.Fatalf("TurnEnd = %+v, want reply %q", te, wantFull)
+	}
+	if ts := find[agent.ToolStart](evs); len(ts) != 1 || ts[0].ID != subCall || ts[0].ParentID != "subagent:"+subID {
+		t.Fatalf("ToolStart = %+v, want ParentID=%q", ts, "subagent:"+subID)
+	}
+	recs := records(evs)
+	want := []transcript.Entry{
+		{Kind: "user", Text: "ask choice", ID: "in-1"},
+		{Kind: "assistant", Text: wantFull},
+	}
+	if len(recs) != len(want) {
+		t.Fatalf("records = %+v, want %+v", recs, want)
+	}
+	for i := range want {
+		if g, w := mustJSON(recs[i]), mustJSON(want[i]); g != w {
+			t.Errorf("record %d = %s, want %s", i, g, w)
+		}
+	}
+
+	// A background subagent tool_call arriving after the parent turn is already idle must not start
+	// a ghost parent turn.
+	r.feed(
+		upd(`{"sessionUpdate":"tool_call","toolCallId":"`+subID+`:call_456","name":"read_file","status":"in_progress","kind":"read","rawInput":{"Path":"/w/b.go"}}`),
+		upd(`{"sessionUpdate":"tool_call_update","toolCallId":"`+subID+`:call_456","status":"completed"}`),
+	)
+	if r.d.State() != agent.Idle || len(find[agent.TurnStart](r.take())) != 0 {
+		t.Fatalf("background subagent tool_call woke idle parent: state=%v", r.d.State())
+	}
+}
+
+func TestDirectModelsAndGroupingParity(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake CLI")
+	}
+	// 1. Verify modelsFromOptions produces the exact same model attributes as ACP opened.catalog()
+	// on recorded ACP session/new frames (including single-variant gpt-oss-120b-medium NoEffort).
+	var o opened
+	if err := json.Unmarshal([]byte(openedJSON), &o); err != nil {
+		t.Fatal(err)
+	}
+	acpCatalog := o.catalog()
+	rawOpts := make([]configOpt, 0, len(o.Models.Available))
+	for _, a := range o.Models.Available {
+		rawOpts = append(rawOpts, configOpt{Value: a.ID, Name: a.Name})
+	}
+	directCatalog, directEfforts := modelsFromOptions(rawOpts, o.Models.Current)
+	if !slices.Equal(directEfforts, Efforts) {
+		t.Fatalf("directEfforts = %v, want %v", directEfforts, Efforts)
+	}
+	acpByVal := map[string]agent.Model{}
+	for _, m := range acpCatalog {
+		acpByVal[m.Value] = m
+	}
+	if len(directCatalog) != len(acpCatalog) {
+		t.Fatalf("directCatalog len = %d (%+v), want %d (%+v)", len(directCatalog), directCatalog, len(acpCatalog), acpCatalog)
+	}
+	for _, m := range directCatalog {
+		want, ok := acpByVal[m.Value]
+		if !ok || m.Name != want.Name || m.Default != want.Default || m.NoEffort != want.NoEffort || !slices.Equal(m.Efforts, want.Efforts) {
+			t.Fatalf("model %q mismatch: got %+v, want %+v", m.Value, m, want)
+		}
+	}
+
+	// 2. Verify DirectModels runs `<agy> --output-format json models` with AGY_CLI_DISABLE_AUTO_UPDATE=1,
+	// strips parent Claude vars, marks DefaultModel (gemini-4-hydrogen) default, and maps auth failures.
+	dir := t.TempDir()
+	envFile := filepath.Join(dir, "env.txt")
+	prog := filepath.Join(dir, "agy")
+	script := `#!/bin/sh
+printf "AUTO=%s\nANTHROPIC=%s\nARGS=%s\n" "$AGY_CLI_DISABLE_AUTO_UPDATE" "$ANTHROPIC_API_KEY" "$*" > "` + envFile + `"
+if [ "$FAKE_AGY_AUTH_ERR" = "1" ]; then
+  echo '{"conversation_id":"","status":"ERROR","error":"Authentication required"}'
+  exit 0
+fi
+cat <<'EOF'
+{"conversation_id":"","status":"SUCCESS","command":{"name":"models","data":{"models":[
+  {"id":"gemini-4-neon-high","label":"Gemini Neon (High)"},
+  {"id":"gemini-4-neon-xhigh","label":"Gemini Neon (XHigh)"},
+  {"id":"gemini-4-neon-medium","label":"Gemini Neon (Medium)"},
+  {"id":"gemini-4-neon-low","label":"Gemini Neon (Low)"},
+  {"id":"gemini-4-hydrogen-high","label":"Gemini Hydrogen (High)"},
+  {"id":"gemini-4-hydrogen-low","label":"Gemini Hydrogen (Low)"},
+  {"id":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)"}
+]}}}
+EOF
+`
+	if err := os.WriteFile(prog, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	models, efforts, err := DirectModels(context.Background(), agent.SpawnOptions{
+		Program: prog,
+		Env:     []string{"PATH=" + os.Getenv("PATH"), "ANTHROPIC_API_KEY=secret"},
+	})
+	if err != nil {
+		t.Fatalf("DirectModels: %v", err)
+	}
+	if !slices.Equal(efforts, Efforts) {
+		t.Fatalf("efforts = %v, want %v", efforts, Efforts)
+	}
+	if len(models) != 3 {
+		t.Fatalf("models = %+v, want 3 families", models)
+	}
+	if models[0].Value != "gemini-4-neon" || models[0].Name != "Gemini Neon" || !slices.Equal(models[0].Efforts, []string{"low", "medium", "high", "xhigh"}) || models[0].Default || models[0].NoEffort {
+		t.Errorf("neon = %+v", models[0])
+	}
+	if models[1].Value != DefaultModel || models[1].Name != "Gemini Hydrogen" || !slices.Equal(models[1].Efforts, []string{"low", "high"}) || !models[1].Default || models[1].NoEffort {
+		t.Errorf("hydrogen = %+v", models[1])
+	}
+	if models[2].Value != "gemini-pro-orchestrator-neon" || models[2].Name != "Orchestrator (Neon)" || !models[2].NoEffort || len(models[2].Efforts) != 0 || models[2].Default {
+		t.Errorf("orchestrator = %+v", models[2])
+	}
+	envBytes, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotEnv := string(envBytes)
+	if !strings.Contains(gotEnv, "AUTO=1\n") || !strings.Contains(gotEnv, "ANTHROPIC=\n") || !strings.Contains(gotEnv, "ARGS=--output-format json models\n") {
+		t.Errorf("unexpected command invocation:\n%s", gotEnv)
+	}
+
+	_, _, err = DirectModels(context.Background(), agent.SpawnOptions{
+		Program: prog,
+		Env:     []string{"PATH=" + os.Getenv("PATH"), "FAKE_AGY_AUTH_ERR=1"},
+	})
+	if err != ErrSignedOut {
+		t.Fatalf("signed out err = %v, want ErrSignedOut", err)
+	}
+}
+
+func TestCancelledTurnAndDetachFlushTurnUsage(t *testing.T) {
+	r := newRig(t)
+	r.open("")
+	r.take()
+
+	// 1. Streaming usage_update with _meta.antigravity.turnUsage followed by cancelled prompt with nil usage.
+	send(t, r.d, "in-cancel", "hello")
+	p1 := r.next("session/prompt")
+	r.take()
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":16862,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":14395,"outputTokens":2467,"cachedReadTokens":500,"cachedWriteTokens":0,"totalTokens":17362}}}}`))
+	r.answer(p1, `{"stopReason":"cancelled"}`)
+	usages := find[agent.TurnUsage](r.take())
+	if len(usages) != 1 || usages[0].Tokens != (agent.Tokens{Input: 14395, Output: 2467, CacheRead: 500}) {
+		t.Fatalf("cancelled turn usage: %+v", usages)
+	}
+
+	// 2. Mid-turn Detach() flushes non-zero d.run once.
+	send(t, r.d, "in-crash", "again")
+	_ = r.next("session/prompt")
+	r.take()
+	r.feed(upd(`{"sessionUpdate":"usage_update","used":9000,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":3200,"outputTokens":800,"cachedReadTokens":5000}}}}`))
+	r.d.Detach()
+	usages = find[agent.TurnUsage](r.take())
+	if len(usages) != 1 || usages[0].Tokens != (agent.Tokens{Input: 3200, Output: 800, CacheRead: 5000}) {
+		t.Fatalf("detach turn usage: %+v", usages)
+	}
+
+	// The turn's running totals told as they grow, each time what is new; its answer has the rest.
+	r = newRig(t)
+	r.open("")
+	send(t, r.d, "in-parts", "long")
+	p2 := r.next("session/prompt")
+	r.take()
+	for _, in := range []int{100, 250, 250} {
+		r.feed(upd(fmt.Sprintf(`{"sessionUpdate":"usage_update","used":9000,"size":1048576,"_meta":{"antigravity":{"turnUsage":{"inputTokens":%d,"outputTokens":10}}}}`, in)))
+	}
+	r.answer(p2, `{"stopReason":"end_turn","usage":{"inputTokens":300,"outputTokens":12}}`)
+	var parts []string
+	for _, u := range find[agent.TurnUsage](r.take()) {
+		parts = append(parts, fmt.Sprintf("%d/%d %v", u.Tokens.Input, u.Tokens.Output, u.Part))
+	}
+	if got := strings.Join(parts, ", "); got != "100/10 true, 150/0 true, 50/2 false" {
+		t.Fatalf("parts: %s", got)
+	}
+
+	// 3. OpenCode guard: inputTokens that already includes cachedReadTokens is de-duplicated.
+	tok := normalizeTokens(&turnUsage{Input: 1000, Output: 200, CacheRead: 700, Total: 1200}, true)
+	if tok.Input != 300 || tok.Output != 200 || tok.CacheRead != 700 {
+		t.Fatalf("opencode normalized tokens: %+v", tok)
+	}
+}
+
+func TestAgyWindowsOrderAndSubagentGenMetadataUsage(t *testing.T) {
+	// 1. windowsOf sorts Gemini and active windows ahead of unactivated 0% zero-reset 3P buckets.
+	rem1 := 1.0
+	rem65 := 0.65
+	ws := windowsOf(quotaSummary{
+		Groups: []quotaGroup{
+			{Name: "Claude and GPT models", Buckets: []quotaBucket{{Window: "5h", Remaining: &rem1}, {Window: "weekly", Remaining: &rem1}}},
+			{Name: "Gemini Models", Buckets: []quotaBucket{{Window: "weekly", Remaining: &rem65, Reset: "2027-01-05T00:00:00Z"}, {Window: "5h", Remaining: &rem65, Reset: "2027-01-01T00:00:00Z"}}},
+		},
+	})
+	if len(ws) != 4 || ws[0].Model != "Gemini" || ws[0].Group != "session" || ws[1].Model != "Gemini" || ws[1].Group != "weekly" || ws[2].Model != "Claude · GPT" {
+		t.Fatalf("windowsOf ordering = %+v, want Gemini (session, weekly) before unactivated Claude · GPT", ws)
+	}
+
+	// 2. Subagent .db gen_metadata protobuf decoding + replay deduplication.
+	r := newRig(t)
+	home := t.TempDir()
+	r.d.home = home
+	convDir := filepath.Join(home, "conversations")
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const subID = "subagent-gen-meta-1"
+	dbPath := filepath.Join(convDir, subID+".db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB, size INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	// Build minimal protobuf wire record: outer field 1 (len-delimited) containing:
+	//   field 4 (len-delimited usage): field 2 (input)=1200, field 3 (output+thought)=350, field 5 (cacheRead)=4000
+	//   field 19 (len-delimited model): "gemini-4-carbon"
+	appendVarint := func(b []byte, v uint64) []byte {
+		for v >= 0x80 {
+			b = append(b, byte(v)|0x80)
+			v >>= 7
+		}
+		return append(b, byte(v))
+	}
+	var usageMsg []byte
+	usageMsg = appendVarint(append(usageMsg, (2<<3)|0), 1200)
+	usageMsg = appendVarint(append(usageMsg, (3<<3)|0), 350)
+	usageMsg = appendVarint(append(usageMsg, (5<<3)|0), 4000)
+	modelStr := []byte("gemini-4-carbon")
+	var inner []byte
+	inner = append(appendVarint(appendVarint(inner, (4<<3)|2), uint64(len(usageMsg))), usageMsg...)
+	inner = append(appendVarint(appendVarint(inner, (19<<3)|2), uint64(len(modelStr))), modelStr...)
+	var outer []byte
+	outer = append(appendVarint(append(outer, (1<<3)|2), uint64(len(inner))), inner...)
+	if _, err := db.Exec(`INSERT INTO gen_metadata (idx, data, size) VALUES (1, ?, ?)`, outer, len(outer)); err != nil {
+		t.Fatal(err)
+	}
+
+	r.open("")
+	r.take()
+	send(t, r.d, "in-sub", "delegate")
+	p := r.next("session/prompt")
+	r.take()
+	r.feed(
+		upd(`{"sessionUpdate":"tool_call","toolCallId":"tc-sub","name":"invoke_subagent","status":"in_progress","rawInput":{"Task":"audit"}}`),
+		upd(`{"sessionUpdate":"tool_call_update","toolCallId":"tc-sub","name":"invoke_subagent","status":"completed","rawOutput":{"conversationId":"`+subID+`"}}`),
+	)
+	r.answer(p, `{"stopReason":"end_turn"}`)
+	usages := find[agent.TurnUsage](r.take())
+	if len(usages) != 1 || usages[0].Tokens != (agent.Tokens{Input: 1200, Output: 350, CacheRead: 4000}) {
+		t.Fatalf("subagent TurnUsage = %+v", usages)
+	}
+	if m, ok := usages[0].Models["gemini-4-carbon"]; !ok || m.Tokens.Input != 1200 || m.Tokens.Output != 350 || m.Tokens.CacheRead != 4000 {
+		t.Fatalf("subagent per-model TurnUsage = %+v", usages[0].Models)
+	}
+
+	// Second read without new rows emits nothing (no double-counting).
+	r.d.mu.Lock()
+	r.d.readSubagentUsageLocked(subID, true)
+	r.d.mu.Unlock()
+	if got := find[agent.TurnUsage](r.take()); len(got) != 0 {
+		t.Fatalf("expected no duplicate subagent usage on second read, got %+v", got)
 	}
 }

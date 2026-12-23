@@ -4,7 +4,9 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -26,7 +28,7 @@ func TestAuditNestedAndRevoke(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice, bob := b.addPanel("alice"), b.addPanel("bob")
 	who := b.s.personID(bob)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, bob, c.s.self)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
 	sid := b.agentOf(ch)
@@ -58,7 +60,7 @@ func TestAuditNestedAndRevoke(t *testing.T) {
 	}
 	defer x.Stop()
 	t.Logf("terminal recorded Alice as opener = %v, Bob as opener = %v", x.LinkCommand.For == b.s.personID(alice), x.LinkCommand.For == who)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{All: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	b.want(403, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: target, Line: "echo denied"}, nil)
 	if c.s.terms.Get(tid) != nil {
 		t.Errorf("new operations denied but terminal retained after sole host grant removed")
@@ -104,7 +106,7 @@ func TestAuditSelfRevokeStopsRemoteTerminal(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice := b.addPanel("alice")
 	who := b.s.personID(alice)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, alice, c.s.self)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
 	sid := b.agentOf(ch)
@@ -140,6 +142,18 @@ type offlineLinkClient struct {
 
 func (offlineLinkClient) Online(string) bool { return false }
 
+func (offlineLinkClient) Call(context.Context, string, serverlink.Login, string, []byte) (json.RawMessage, error) {
+	return nil, serverlink.ErrOffline
+}
+
+func (offlineLinkClient) Fetch(context.Context, string, string, http.Header, *serverlink.Login) (*http.Response, error) {
+	return nil, serverlink.ErrOffline
+}
+
+func (offlineLinkClient) Send(context.Context, string, *serverlink.Login, *http.Request) (*http.Response, error) {
+	return nil, serverlink.ErrOffline
+}
+
 // Genta #1229: if the peer running a remote terminal is offline when the
 // initiator self-revokes, the revoke stays dirty and stops the terminal on reconnect.
 func TestAuditOfflineRevokeStopsOnReconnect(t *testing.T) {
@@ -149,7 +163,7 @@ func TestAuditOfflineRevokeStopsOnReconnect(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice := b.addPanel("alice")
 	who := b.s.personID(alice)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, who), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, alice, c.s.self)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
 	sid := b.agentOf(ch)
@@ -202,7 +216,7 @@ func TestAuditAbsentHoldersClearsFarTurn(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice, bob := b.addPanel("alice"), b.addPanel("bob")
 	aliceID, bobID := b.s.personID(alice), b.s.personID(bob)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, aliceID), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, aliceID), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	agentID := "agent:s-absent-clear"
 	withAlice := caller{
 		Identity:       c.s.identity(b.s.self, agentID, "agent"),
@@ -236,7 +250,7 @@ func TestAuditStaleAbsentHoldersKeepsRevoke(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice := b.addPanel("alice")
 	aliceID := b.s.personID(alice)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, aliceID), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, aliceID), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	agentID := "agent:s-stale-absent"
 	c.s.setFarTurn(b.s.self, agentID, "", true, 200)
 	staleAbsent := caller{
@@ -344,7 +358,7 @@ func TestAuditInterjectorTerminalSurvivesTurnEnd(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice, bob := b.addPanel("alice"), b.addPanel("bob")
 	aliceID, bobID := b.s.personID(alice), b.s.personID(bob)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, bobID), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, bobID), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	sid := "s-interject-term"
 	agentID := "agent:" + sid
 	peerAgent := caller{
@@ -394,7 +408,7 @@ func TestAuditRestrictedCallbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	guestID := b.s.personID(guest)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, guestID), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, guestID), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, guest, c.s.self)
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})
 	if err := b.s.st.Assign(ch, group, true); err != nil {

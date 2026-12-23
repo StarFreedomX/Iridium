@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/kumoSleeping/iridium/internal/fault"
 )
 
 // Profiles and roles (docs/channels.md "资料", "角色").
@@ -323,7 +325,7 @@ type Role struct {
 }
 
 // ErrAgentName: another role card keeps the agentName.
-var ErrAgentName = errors.New("another role card keeps that agentName")
+var ErrAgentName = fault.New(fault.AgentNameTaken, "another role card keeps that agentName")
 
 // PutRole writes r, in place of the one with its id; ErrAgentName if another keeps its agentName.
 func (s *Store) PutRole(r Role) error {
@@ -338,6 +340,23 @@ func (s *Store) PutRole(r Role) error {
 		return fmt.Errorf("%q: %w", r.AgentName, ErrAgentName)
 	}
 	return err
+}
+
+// Role is the role with exact id; ok false if none.
+func (s *Store) Role(id string) (Role, bool, error) {
+	if id == "" {
+		return Role{}, false, nil
+	}
+	var r Role
+	err := s.db.QueryRow(`SELECT id, kind, name, agent_name, agent, model, effort, preset, attach, color, folder, sort, created_at FROM roles WHERE id = ?`, id).
+		Scan(&r.ID, &r.Kind, &r.Name, &r.AgentName, &r.Agent, &r.Model, &r.Effort, &r.Preset, &r.Attach, &r.Color, &r.Folder, &r.Sort, &r.Created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Role{}, false, nil
+	}
+	if err != nil {
+		return Role{}, false, err
+	}
+	return r, true, nil
 }
 
 // Roles are the roles, in their order.

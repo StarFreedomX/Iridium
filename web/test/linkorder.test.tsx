@@ -36,9 +36,9 @@ const BOT: App = { id: "bot1", name: "HelperBot", type: "bot", online: true, use
 const PEER_A: App = { id: "node_a", name: "Alpha", type: "iridium", far: true, online: true, shares: ["claude"], usedToday: 0 } as App;
 const PEER_B: App = { id: "node_b", name: "Beta", type: "iridium", far: true, online: true, shares: ["codex"], usedToday: 0 } as App;
 const PEER_C: App = { id: "node_c", name: "Gamma", type: "iridium", far: true, online: true, shares: ["pi"], usedToday: 0 } as App;
-const LINK_A: ServerLink = { id: "lk_a", name: "Alpha", url: "https://a.example", app: "node_a", on: true, connected: true, offered: [], groups: [] };
-const LINK_B: ServerLink = { id: "lk_b", name: "Beta", url: "https://b.example", app: "node_b", on: true, connected: true, offered: [], groups: [] };
-const LINK_C: ServerLink = { id: "lk_c", name: "Gamma", url: "https://c.example", app: "node_c", on: true, connected: true, offered: [], groups: [] };
+const LINK_A: ServerLink = { id: "lk_a", name: "Alpha", url: "https://a.example", app: "node_a", on: true, connected: true, offered: [] };
+const LINK_B: ServerLink = { id: "lk_b", name: "Beta", url: "https://b.example", app: "node_b", on: true, connected: true, offered: [] };
+const LINK_C: ServerLink = { id: "lk_c", name: "Gamma", url: "https://c.example", app: "node_c", on: true, connected: true, offered: [] };
 const LOGINS: Login[] = [
   { id: "k1", name: "kumo", app: "home", web: true, online: true, master: true, admin: true, bash: true, approvedAt: 1, createdAt: 1, lastSeenAt: 1, usedToday: 0 } as Login,
 ];
@@ -168,7 +168,7 @@ describe("SettingsWindow without Agents page and with Link drag-to-reorder", () 
 
     // Switch to Members and Roles overview pages and confirm the same peer order applies there too.
     await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
-    expect(names('[data-flip^="item:m:lk_"]')).toEqual(["Beta", "Gamma", "Alpha"]);
+    expect(names('[data-flip^="item:m:lk_"]')).toEqual(["来自 Beta 的成员", "来自 Gamma 的成员", "来自 Alpha 的成员"]);
     await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:roles"]')!.click());
     expect(names('[data-flip^="item:r:node_"]')).toEqual(["Beta", "Gamma", "Alpha"]);
   });

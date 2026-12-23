@@ -8,6 +8,7 @@ import (
 	"math"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -114,6 +115,81 @@ type Engine struct {
 	skipEncode    bool
 	reuseFresh    bool
 	held          *held
+
+	// While a script runs, a mark in it means the one in the picture its author
+	// saw: the last before the script, or of a shot or zoom in it. Later steps
+	// number the marks anew.
+	script   bool
+	shown    *FrameState
+	shownImg image.Image
+	touched  []Point // where the script has acted, in raw pixels
+}
+
+// BeginScript binds the marks named in a script to the picture last returned.
+func (e *Engine) BeginScript() {
+	e.script, e.shown, e.shownImg, e.touched = true, nil, nil, nil
+	st, err := e.loadState()
+	if err != nil || st == nil || e.lastFullImg == nil && st.FullRawPath == "" {
+		return
+	}
+	if img, err := e.loadFullImage(st.FullRawPath); err == nil {
+		e.shown, e.shownImg = st, img
+	}
+}
+
+func (e *Engine) EndScript() { e.script, e.shown, e.shownImg, e.touched = false, nil, nil, nil }
+
+// markShown is where target, a mark, was in the picture the script's author
+// saw. ok is false when target is no mark, or that picture is of another window.
+func (e *Engine) markShown(st *FrameState, target string) (px Point, ok bool, err error) {
+	if e.shown == nil || st == nil || !isMarkTarget(target) {
+		return Point{}, false, nil
+	}
+	a, b := e.shown.Window, st.Window
+	if (a == nil) != (b == nil) || a != nil && (a.ID != b.ID || a.PID != b.PID) || a == nil && e.shown.Display.ID != st.Display.ID {
+		return Point{}, false, nil
+	}
+	r, err := ResolveTarget(e.shown, target, nil)
+	return r.PixelPt, true, err
+}
+
+// follow finds in cur what was at px in the picture the script's author saw.
+func (e *Engine) follow(st *FrameState, px Point, cur image.Image) TrackResult {
+	tr := TrackTarget(e.shownImg, cur, px)
+	if tr.Found {
+		return tr
+	}
+	// What the script itself changed (a field typed in, a box ticked) looks
+	// different and is still the same control.
+	in := func(b Rect, p Point) bool { return p.X >= b.X1 && p.X < b.X2 && p.Y >= b.Y1 && p.Y < b.Y2 }
+	for _, was := range e.shown.Marks {
+		if !in(was.RawBox, px) || !slices.ContainsFunc(e.touched, func(p Point) bool { return in(was.RawBox, p) }) {
+			continue
+		}
+		for _, now := range st.Marks {
+			if in(now.RawBox, px) && absInt(now.RawBox.height()-was.RawBox.height())*3 <= was.RawBox.height() {
+				return TrackResult{Found: true, NewPx: px}
+			}
+		}
+	}
+	return tr
+}
+
+// resolve is ResolveTarget for the current frame, with a script's marks taken
+// from the picture its author saw.
+func (e *Engine) resolve(st *FrameState, target string, cursor *FloatPoint) (ResolvedTarget, error) {
+	px, ok, err := e.markShown(st, target)
+	if err != nil || !ok {
+		if err != nil {
+			return ResolvedTarget{}, err
+		}
+		return ResolveTarget(st, target, cursor)
+	}
+	tr := e.follow(st, px, e.lastFullImg)
+	if !tr.Found && !e.opts.Force {
+		return ResolvedTarget{}, fmt.Errorf("%s is no longer where the last picture shows it; take a fresh shot", target)
+	}
+	return fromPixelPoint(st, tr.NewPx), nil
 }
 
 // SetScriptFastMode configures fast chained-script execution: skips intermediate disk encoding
@@ -263,7 +339,7 @@ func (e *Engine) findWindow(query string) (Window, error) {
 
 // DisplayUp starts (or returns) the session's isolated virtual display.
 // Non-positive width and height leave sizing to the platform backend (macOS matches the
-// current main display mode; Windows and Linux default to 1600x1000).
+// current main display mode).
 func (e *Engine) DisplayUp(width, height int, hiDPI, pip bool) (VirtualDisplayInfo, error) {
 	vb, ok := e.backend.(VirtualDisplayBackend)
 	if !ok {
@@ -503,7 +579,7 @@ func (e *Engine) Zoom(target string, size int) (StepResult, error) {
 		return e.commitFrame(st.Display, st.Window, st.Background, fullImg, r, z.Name, st, act, "", nil, "zoom", false, "", time.Since(start).Milliseconds())
 	}
 
-	res, err := ResolveTarget(st, target, e.pointer(st))
+	res, err := e.resolve(st, target, e.pointer(st))
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -537,7 +613,7 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 	if err != nil {
 		return ResolveResult{}, err
 	}
-	res, err := ResolveTarget(st, target, e.pointer(st))
+	res, err := e.resolve(st, target, e.pointer(st))
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -630,7 +706,17 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 	if err != nil {
 		return StepResult{}, err
 	}
-	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input, _ *FloatPoint) (string, error) {
+	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input, pt *FloatPoint) (string, error) {
+		if dk, ok := in.(DirectKeyer); ok {
+			if method, handled, err := dk.KeyAt(pt, mods, key); err != nil {
+				return "", err
+			} else if handled {
+				if method == "" {
+					method = "key"
+				}
+				return method, nil
+			}
+		}
 		if err := in.PressKey(mods, key); err != nil {
 			return "", err
 		}
@@ -644,7 +730,7 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 }
 
 func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
-	st, disp, win, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
+	st, disp, win, baseImg, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -657,19 +743,28 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 	}
 	defer in.Done()
 	pt := st.cursorFor(disp, win)
+	keeper, keeps := in.(SelectAllKeeper)
+	if keeps {
+		keeper.SetAllSelected(st.AllSelected)
+	}
 	method, err := send(in, pt)
 	if err != nil {
 		return StepResult{}, err
 	}
+	if keeps {
+		act.AllSelected = keeper.AllSelected()
+	}
 	if method == "" {
 		method = act.Op
 	}
+	in.Done()
+	wait.typedOn = baseImg
 	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
 }
 
 // Wait observes the screen without injecting input until change+settle or fixed duration.
 func (e *Engine) Wait(ctx context.Context, wait WaitSpec) (StepResult, error) {
-	st, disp, win, baseThumb, _, err := e.prepareScreenAction(ctx, false)
+	st, disp, win, _, baseThumb, _, err := e.prepareScreenAction(ctx, false)
 	if err != nil {
 		return StepResult{}, err
 	}
@@ -693,6 +788,9 @@ func isMarkTarget(raw string) bool {
 	if t == "" || strings.EqualFold(t, "here") || strings.HasPrefix(t, "@") || strings.HasPrefix(t, "%") {
 		return false
 	}
+	if _, _, err := parsePairInt(t); err == nil {
+		return false
+	}
 	if _, isZone := ParseZoneName(t); isZone {
 		return false
 	}
@@ -714,7 +812,13 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 		copyState.Window = win
 		st = &copyState
 	}
-	res, err := ResolveTarget(st, target, e.pointer(st))
+	var res ResolvedTarget
+	px, shown, err := e.markShown(st, target)
+	if err == nil && shown {
+		res = fromPixelPoint(st, px)
+	} else if err == nil {
+		res, err = ResolveTarget(st, target, e.pointer(st))
+	}
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
@@ -729,11 +833,16 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 
 	// Visual scroll-drift retargeting: compare cached raw patch around res.PixelPt against live baseImg.
 	var track *TrackResult
-	if trackDrift && isMarkTarget(target) && baseImg != nil && st != nil && (e.lastFullImg != nil || st.FullRawPath != "") {
+	if (trackDrift || shown) && isMarkTarget(target) && baseImg != nil && st != nil && (e.lastFullImg != nil || st.FullRawPath != "") {
 		if prevImg, err := e.loadFullImage(st.FullRawPath); err == nil {
-			tr := TrackTarget(prevImg, baseImg, res.PixelPt)
+			var tr TrackResult
+			if shown {
+				tr = e.follow(st, px, baseImg)
+			} else {
+				tr = TrackTarget(prevImg, baseImg, res.PixelPt)
+			}
 			track = &tr
-			if !tr.Found && !e.opts.Force && checkGuard {
+			if !tr.Found && !e.opts.Force && checkGuard && trackDrift {
 				bg := st.Background && win != nil
 				changed := true
 				ic, err := e.commitFrame(disp, win, bg, baseImg, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, "target_scrolled_away", 0)
@@ -747,24 +856,30 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 			}
 		}
 	}
+	if e.script && !shown {
+		px = res.PixelPt
+	}
+	if e.script {
+		e.touched = append(e.touched, px)
+	}
 
 	return st, res, disp, win, baseImg, baseThumb, track, nil, nil
 }
 
-func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*FrameState, Display, *Window, []byte, *StepResult, error) {
+func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*FrameState, Display, *Window, image.Image, []byte, *StepResult, error) {
 	st, err := e.loadState()
 	if err != nil {
-		return nil, Display{}, nil, nil, nil, err
+		return nil, Display{}, nil, nil, nil, nil, err
 	}
 	disp, win, err := e.resolveContextSpace(st)
 	if err != nil {
-		return nil, Display{}, nil, nil, nil, err
+		return nil, Display{}, nil, nil, nil, nil, err
 	}
-	_, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, nil, checkGuard)
+	baseImg, baseThumb, intercepted, err := e.runPreActionGuard(ctx, disp, win, st, nil, checkGuard)
 	if err != nil {
-		return nil, Display{}, nil, nil, nil, err
+		return nil, Display{}, nil, nil, nil, nil, err
 	}
-	return st, disp, win, baseThumb, intercepted, nil
+	return st, disp, win, baseImg, baseThumb, intercepted, nil
 }
 
 // An unbound display capture can change owners before a click.
@@ -891,7 +1006,22 @@ func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, b
 
 func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, bg bool, prev *FrameState, baseThumb, baseROI []byte, roiCenter *Point, act *ActionRecord, method string, wait WaitSpec, interrupted bool, interruptReason string) (StepResult, error) {
 	captureFn := func(c context.Context) (image.Image, error) {
-		return e.captureActive(c, disp, win, bg)
+		img, err := e.captureActive(c, disp, win, bg)
+		if err == nil || !bg || win == nil {
+			return img, err
+		}
+		// The action may have resized the window: its picture is taken again at the size it has now.
+		wins, werr := e.AllWindows()
+		if werr != nil {
+			return nil, err
+		}
+		for _, w := range wins {
+			if w.ID == win.ID && w.PID == win.PID && !sameFrame(w, *win) {
+				win = &w
+				return e.captureActive(c, disp, win, bg)
+			}
+		}
+		return nil, err
 	}
 	wres, err := WaitForScreenROI(ctx, captureFn, baseThumb, baseROI, roiCenter, wait)
 	if err != nil {
@@ -1091,9 +1221,18 @@ func (e *Engine) commitFrame(
 		MaxWidth:   e.opts.MaxWidth,
 		LastAction: act,
 	}
+	if act == nil || act.Op == "wait" || act.Op == "zoom" {
+		st.AllSelected = prev != nil && prev.AllSelected && prev.Window != nil && winCopy != nil && prev.Window.ID == winCopy.ID
+	} else {
+		st.AllSelected = act.AllSelected
+	}
 	if wb, ok := e.backend.(WindowBackend); ok {
 		if wins, err := wb.Windows(); err == nil {
 			st.WindowsSnap = wins
+			if winCopy != nil && !winCopy.Offscreen {
+				displays, _ := e.backend.Displays()
+				winCopy.Covered = covered(wins, *winCopy, displays)
+			}
 		}
 	}
 
@@ -1134,6 +1273,9 @@ func (e *Engine) commitFrame(
 	}
 	e.lastState = st
 	e.pending = !render
+	if e.script && (act == nil || act.Op == "zoom") {
+		e.shown, e.shownImg, e.touched = st, fullImg, nil
+	}
 
 	return StepResult{
 		Seq:             seq,

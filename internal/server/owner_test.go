@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -395,6 +396,42 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	}
 	if err := l.s.usesComputer(web(guest.Login, true), mac); err != nil {
 		t.Fatalf("shared, an agent of pad's turn: %v", err)
+	}
+	// Its files and terminals are not its screen: Computer Use is the row's own (icu), kept by a
+	// write that does not say it, and an open stream's admission asks it again.
+	cu := func(what string, want bool) {
+		t.Helper()
+		if err := l.s.cuAt(web(guest.Login, true), mac); (err == nil) != want {
+			t.Fatalf("Computer Use, %s: %v, want %v", what, err, want)
+		}
+		if err := l.s.termsAt(web(guest.Login, true), mac); err != nil {
+			t.Fatalf("terminals, %s: %v", what, err)
+		}
+	}
+	cu("files and terminals shared", false)
+	if err := l.s.cuAt(web(me.Login, true), mac); err != nil {
+		t.Fatalf("Computer Use by its owner: %v", err)
+	}
+	if code := kumo.do("PUT", grantPath(mac, guest.ID), map[string]bool{"icu": true}, nil); code != 200 {
+		t.Fatalf("share Computer Use: %d", code)
+	}
+	cu("shared", true)
+	if code := kumo.do("PUT", grantPath(mac, guest.ID), map[string]bool{"bash": true}, nil); code != 200 {
+		t.Fatalf("share again: %d", code)
+	}
+	cu("a write that does not say it", true)
+	stopped := false
+	release, err := l.s.admit(web(guest.Login, true), mac, access.NeedICU, func() { stopped = true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if code := kumo.do("PUT", grantPath(mac, guest.ID), map[string]bool{"icu": false}, nil); code != 200 {
+		t.Fatalf("take Computer Use back: %d", code)
+	}
+	cu("taken back", false)
+	if !stopped {
+		t.Fatal("a stream went on after Computer Use was taken back")
 	}
 	if l.s.seesGrant(web(guest.Login, false), api.Need{Computer: mac}) {
 		t.Fatal("a roster row approves the computer's grants")

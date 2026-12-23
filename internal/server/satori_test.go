@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,15 +123,15 @@ func TestSatori(t *testing.T) {
 	// The platform is the app's ID; no login, no say; the host and a bad TOKEN are no apps.
 	other := app
 	other.App.ID = "someone-else"
-	if code, e := l.satoriCall(other, "alice", "login.get", nil, nil); code != 403 || e.Code != "no_such_login" {
+	if code, e := l.satoriCall(other, "alice", "login.get", nil, nil); code != 403 || e.Code != "login_mismatch" {
 		t.Errorf("another platform: %d %+v", code, e)
 	}
-	if code, e := l.satoriCall(app, "", "login.get", nil, nil); code != 403 || e.Code != "no_such_login" {
+	if code, e := l.satoriCall(app, "", "login.get", nil, nil); code != 403 || e.Code != "login_mismatch" {
 		t.Errorf("no login: %d %+v", code, e)
 	}
 	// The host's page speaks Satori too, as the person it is logged in as; "local" is no login.
 	var raw string
-	if code := l.do("web", "POST", "/v1/login.get", nil, &raw); code != 403 || !strings.Contains(raw, "no_such_login") {
+	if code := l.do("web", "POST", "/v1/login.get", nil, &raw); code != 403 || !strings.Contains(raw, "login_mismatch") {
 		t.Errorf("the host unnamed: %d %s", code, raw)
 	}
 	hreq, _ := http.NewRequest("POST", l.base+"/v1/login.get", strings.NewReader("{}"))
@@ -388,6 +390,86 @@ func TestWatchKeep(t *testing.T) {
 	w = open()
 	next("list")
 	next("session:a")
+}
+
+// A stream opened with _rows has "live" whole once, then by the rows that changed, over a WATCH
+// too; one opened without has it whole each time. Both have the same list.
+func TestWatchRows(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	var ids []string
+	for range 4 {
+		ids = append(ids, l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)}))
+	}
+	type rowAt struct {
+		At  int
+		Row api.Session
+	}
+	type stream struct {
+		w    *satoriWS
+		list []api.Session
+		rows int // how many events told rows
+	}
+	// until reads w's events till its list is as ok says, each made of the one before as the page does.
+	until := func(s *stream, ok func([]api.Session) bool) {
+		t.Helper()
+		for !ok(s.list) {
+			var st satori.State
+			if op, err := s.w.read(&st); err != nil {
+				b, _ := json.Marshal(s.list)
+				t.Fatalf("op %d, %v; %d events by rows; the list: %s", op, err, s.rows, b)
+			} else if op != satori.OpState {
+				continue
+			}
+			var e struct {
+				Key   string
+				Value json.RawMessage
+				Rows  *struct {
+					Set  []rowAt
+					Gone []string
+				}
+			}
+			if err := json.Unmarshal(st.Data, &e); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case e.Key != "live":
+			case e.Rows == nil:
+				s.list = nil
+				json.Unmarshal(e.Value, &s.list)
+			default:
+				s.rows++
+				s.list = slices.DeleteFunc(s.list, func(r api.Session) bool {
+					return slices.Contains(e.Rows.Gone, r.ID) || slices.ContainsFunc(e.Rows.Set, func(x rowAt) bool { return x.Row.ID == r.ID })
+				})
+				for _, x := range e.Rows.Set {
+					s.list = slices.Insert(s.list, x.At, x.Row)
+				}
+			}
+		}
+	}
+	titled := func(id, title string) func([]api.Session) bool {
+		return func(list []api.Session) bool {
+			return len(list) == len(ids) && slices.ContainsFunc(list, func(r api.Session) bool { return r.ID == id && (title == "" || r.Title == title) })
+		}
+	}
+	open := func(rows bool) *stream {
+		s := &stream{w: l.satoriDial(nil)}
+		s.w.send(satori.OpIdentify, satori.Identify{Watch: []string{"live"}, Rows: rows})
+		until(s, titled(ids[0], ""))
+		return s
+	}
+	byRows, whole := open(true), open(false)
+	byRows.w.send(satori.OpWatch, satori.Watch{Keys: []string{"live", "guilds"}})
+	for i, id := range ids {
+		title := fmt.Sprintf("named %d", i)
+		l.wantSat(200, "socket", "channel.update", map[string]any{"channel_id": id, "data": map[string]any{"name": title}}, nil)
+		until(byRows, titled(id, title))
+		until(whole, titled(id, title))
+	}
+	if byRows.rows == 0 || whole.rows != 0 {
+		t.Fatalf("events by rows: %d with _rows, %d without", byRows.rows, whole.rows)
+	}
 }
 
 // watchStates opens Satori's stream at base as header says (none: the host's own page), asks for

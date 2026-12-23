@@ -124,7 +124,7 @@ describe("its turn, as this one's agents' are", () => {
     expect(betweenAgents(back, [...msgs, other, back], new Set(["kaede"]))).toBe(true);
   });
 
-  test("drawn: its face with its node's badge, its name, its lines one run with their work, no bubble; nothing asked of its session here", async () => {
+  test("drawn: its face, its name with its node's chip after it, its lines one run with their work, no bubble; nothing asked of its session here", async () => {
     const asked: string[] = [];
     const fetched = globalThis.fetch;
     globalThis.fetch = (async (u: RequestInfo | URL) => {
@@ -156,11 +156,13 @@ describe("its turn, as this one's agents' are", () => {
       expect(box.querySelectorAll(".chat-sender-name").length).toBe(1);
       expect(box.querySelector(".chat-sender-name")?.textContent).toBe("Kaede");
       expect(box.textContent).toContain("Claude Opus");
-      // Its face pressed opens its card: a button, its picture as otae gave it, otae's badge on it.
+      // Its face pressed opens its card: a button, its picture as otae gave it, no badge on it: otae's chip follows the name.
       const face = box.querySelector<HTMLButtonElement>('button[aria-label^="Kaede"]');
       expect(face).not.toBeNull();
       expect(face!.querySelector("img")?.getAttribute("src")).toBe(kaede.avatar);
-      expect(face!.querySelector("[data-node]")?.getAttribute("data-node")).toBe("otae");
+      expect(face!.querySelector("[data-node]")).toBeNull();
+      const chip = box.querySelector('[data-node-chip="otae"]')!;
+      expect(box.querySelector(".chat-sender-name")!.compareDocumentPosition(chip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       // Its three lines, each with its words; the two in between with their work's line.
       expect([...box.querySelectorAll("[data-seq]")].map((x) => x.getAttribute("data-seq"))).toEqual(["2", "3", "4"]);
       expect(box.textContent).toContain("Let me read it.");

@@ -106,7 +106,7 @@ export async function newChannel(path: string, ms: Machine[], workspace?: number
 }
 
 /** Creates an empty channel in workspace w (local or linked node) with an immediate optimistic
- *  placeholder row, then calls opened(id) once created. Shared by useNewHere and NewChannelPick. */
+ *  placeholder row, then calls opened(id) once created. Shared by useNewHere and NewChannelPop. */
 export async function createChannelInGroup(
   w: Pick<Workspace, "id" | "path" | "node">,
   machines: Machine[],

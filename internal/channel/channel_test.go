@@ -203,14 +203,14 @@ func TestSearch(t *testing.T) {
 		"句":          "3:said:无关的一句 ",
 		`"; DROP --`: "",
 	} {
-		ms, err := s.Search("room", words, 0)
+		ms, err := s.Search("room", words, 0, -1, 0)
 		if err != nil || texts(ms) != want {
 			t.Errorf("%q: %v %q, want %q", words, err, texts(ms), want)
 		}
 	}
 	// Taken back: not found.
 	s.Unsay("room", 1)
-	if ms, _ := s.Search("room", "权限", 0); len(ms) != 0 {
+	if ms, _ := s.Search("room", "权限", 0, -1, 0); len(ms) != 0 {
 		t.Errorf("found what was taken back: %s", texts(ms))
 	}
 }

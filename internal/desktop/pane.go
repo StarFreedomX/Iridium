@@ -3,6 +3,7 @@ package desktop
 import (
 	"net/url"
 	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	mui "github.com/egoist/mygo/ui"
@@ -22,12 +23,17 @@ type pane struct {
 	name string                       // w1, w2…: its Iridium is u.shows[name]
 	win  *mygo.Window                 // the window it is in
 	view atomic.Pointer[mygo.WebView] // its page, once made
-	// loading: its page not drawn yet (made, not "painted"): the main window covers it (cover).
+	// loading: a server pane waits for "painted" behind its cover. The home pane waits
+	// for its first "hello" before the window can send it view changes.
 	loading atomic.Bool
 	// stuck: loading still after loadPatience: the cover offers 重试 (retry). loads counts its
 	// loads, each one's patience its own.
-	stuck atomic.Bool
-	loads atomic.Int64
+	stuck         atomic.Bool
+	loads         atomic.Int64
+	failed, empty atomic.Bool
+	recoverFails  int // protected by u.mu, as is recoverTimer
+	recoverTimer  *time.Timer
+	back          func() // a phone's back key; nil: the window's own content has it
 }
 
 func (p *pane) page() *mygo.Page { return p.view.Load().Page() }
@@ -35,6 +41,9 @@ func (p *pane) page() *mygo.Page { return p.view.Load().Page() }
 // content is the window's UI: the pane's page, the whole of it.
 func (p *pane) content() mygo.Content {
 	return mui.View(func(c *mui.Context) {
+		if isPhone && p.back != nil {
+			c.OnShortcut(0, mui.KeyBack, func() { go p.back() })
+		}
 		if v := p.view.Load(); v != nil { // none in a frame drawn before it is made
 			mui.WebView(c, v).Fill()
 		}

@@ -9,6 +9,7 @@ import { unreadOf } from "../../unread";
 import { MemberFace } from "./face";
 import { msgOf, type Msg } from "./lib";
 import type { Group } from "./rows";
+import { engineOf } from "../scroll/engine";
 
 /** Each stream state may arrive separately on a cold launch. Retain the first value
  *  from each, including an empty one, before the bottom of the chat reports a read. */
@@ -91,11 +92,9 @@ export function EntryJump({ id, entry, restored, msgs, groups, mine, scroller, j
     };
     measure();
     el.addEventListener("scroll", measure, { passive: true });
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    const off = engineOf(el)?.watch(measure);
     return () => {
-      observer.disconnect();
+      off?.();
       el.removeEventListener("scroll", measure);
     };
   }, [scroller, targets, groups, msgs, restored]);

@@ -1,21 +1,24 @@
 import { Popover } from "@base-ui/react/popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from "react";
-import { api } from "./api/client";
-import type { Color, Login, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
+import { ArrowLeftRight, Check, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
+import { type Api } from "./api/client";
+import { useApi } from "./api/useapi";
+import type { Color, MachineGrant, Me, Session, Workspace } from "./api/types.gen";
 import { Face } from "./chat/channel/face";
 import { useFolderColors } from "./colors";
 import { agentsQ, canUseAll, isMaster, useApps, useMachines, useMe, useWorkspaces } from "./data";
 import { MainKey } from "./card";
 import { FolderMark } from "./groupcard";
+import { GroupChip } from "./groupchip";
 import type { FolderColors } from "./guilds";
 import { t } from "./i18n";
 import type { Machine } from "./machines";
+import { PICK_ROW, PickList, PickPop, PickRow } from "./pickpop";
 import { usePlaces } from "./reorder";
-import { Field, FIELD_LINE } from "./rows";
+import { FIELD_LINE } from "./rows";
 import { colorVar } from "./tagcolor";
-import { useList } from "./store";
+import { rowIn, useList } from "./store";
 import { errText, toast } from "./toast";
 import { buildTree, machineOf } from "./tree";
 import { Avatar, cn, Logo, MENU_ITEM, MENU_PICK_ROW, PopSurface, titleOf } from "./ui";
@@ -39,10 +42,6 @@ export function offered(list: Session[], picked: readonly string[]): Session[] {
 export type Given = { guilds: number[]; channels: string[] };
 
 
-/** Whether a form, a guest or not, and what it gives may be sent: not a guest, or a guest given
- *  something. */
-export const sendable = (guest: boolean, g: Given) => !guest || g.guilds.length + g.channels.length > 0;
-
 /** Unified access model (Master on host meta; three grantable options: Admin, User, User[Guild]). */
 export type AccessTier = "admin" | "user" | "guilds";
 
@@ -50,7 +49,7 @@ export const hasGrant = (g?: { admin?: boolean; bash?: boolean; all?: boolean; g
   !!(g?.admin || g?.bash || g?.all || g?.guilds?.length);
 
 /** Shared write path for every access editor: an empty grant revokes access. */
-export async function writeAccess(machine: string, who: string, grant: MachineGrant) {
+export async function writeAccess(api: Api, machine: string, who: string, grant: MachineGrant) {
   if (hasGrant(grant)) await api.setAccess(machine, who, grant);
   else await api.revokeAccess(machine, who);
 }
@@ -83,13 +82,14 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
 
 /** A member's tier never transfers ownership. */
 export function useAccessActions(machine: string, who: string, onSaved?: () => void) {
+  const api = useApi();
   const save = useAccessWrite(machine, onSaved);
-  const onPick = (grant: MachineGrant) => save.mutate(() => writeAccess(machine, who, grant));
+  const onPick = (grant: MachineGrant) => save.mutate(() => writeAccess(api, machine, who, grant));
   return { onPick, busy: save.isPending };
 }
 
 export function tierOf(g?: { admin?: boolean; bash?: boolean; all?: boolean }): AccessTier {
-  if (g?.admin || g?.bash) return "admin";
+  if (g?.admin) return "admin";
   if (g?.all) return "user";
   return "guilds";
 }
@@ -108,26 +108,32 @@ export function grantOfTier(tier: AccessTier, guilds?: number[]): MachineGrant {
 export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }): string {
   if (!g) return t("access.none");
   if (g.master) return t("access.owner");
-  if (g.admin || g.bash) return t("access.admin");
-  if (g.all) return t("access.user");
+  if (g.admin) return t("access.admin");
+  // bash alone: it has a Harness (roster.go checkGrant).
   if (g.guilds?.length) return `${t("access.user")} ${g.guilds.length}`;
+  if (g.all || g.bash) return t("access.user");
   return t("access.none");
 }
 
 /** A use roster: a computer's, a credential's (true), an agent kind's ("agent", agent:<kind>). */
-export type UseRoster = boolean | "agent";
+export type UseRoster = boolean | "computer" | "agent";
 
-/** A use roster's two tiers (docs/access.md): each row uses it; 管理 manages its roster too (an
- *  agent kind's: Link, offered to another Iridium, given by the Master alone). Its wildcard row
+/** A use roster's tiers (docs/access.md): each row uses it (a computer's: its files and terminals,
+ *  or Computer Use with them); 管理 manages its roster too (an agent kind's: Link, offered to another Iridium, given by the Master alone). Its wildcard row
  *  (<本机>/*) uses it alone. */
 export const useTiers = (wildcard?: boolean, use?: UseRoster, master?: boolean) => [
-  { label: t("access.use"), cap: t("access.useCap"), admin: false },
-  ...(wildcard || (use === "agent" && !master) ? [] : [use === "agent" ? { label: t("access.link"), cap: t("access.linkCap"), admin: true } : { label: t("access.manage"), cap: t("access.manageCap"), admin: true }]),
+  ...(use === "computer"
+    ? [
+        { label: t("access.shell"), cap: t("access.shellCap"), admin: false, icu: false },
+        { label: "Computer Use", cap: t("access.icuCap"), admin: false, icu: true },
+      ]
+    : [{ label: t("access.use"), cap: t("access.useCap"), admin: false, icu: false }]),
+  ...(wildcard || (use === "agent" && !master) ? [] : [use === "agent" ? { label: t("access.link"), cap: t("access.linkCap"), admin: true, icu: false } : { label: t("access.manage"), cap: t("access.manageCap"), admin: true, icu: use === "computer" }]),
 ];
 
 /** A row of such a roster, in a word: Master, 管理 (Link) or 使用. */
-export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean }, use?: UseRoster) =>
-  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t(use === "agent" ? "access.link" : "access.manage") : g.bash ? t("access.use") : t("access.none");
+export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean; icu?: boolean }, use?: UseRoster) =>
+  !g ? t("access.none") : g.master ? t("access.owner") : g.admin ? t(use === "agent" ? "access.link" : "access.manage") : g.bash ? (use === "computer" ? (g.icu ? "Computer Use" : t("access.shell")) : t("access.use")) : t("access.none");
 
 export function tierDesc(tier: AccessTier | "master", isLink = false): string {
   switch (tier) {
@@ -144,7 +150,7 @@ export function tierDesc(tier: AccessTier | "master", isLink = false): string {
 export function tierCaps(g?: { master?: boolean; admin?: boolean; bash?: boolean; all?: boolean; guilds?: number[] }, isLink = false): string {
   if (!g) return "";
   if (g.master) return tierDesc("master", isLink);
-  if (!hasGrant(g)) return "";
+  if (!g.admin && !g.all && !g.guilds?.length) return "";
   return tierDesc(tierOf(g), isLink);
 }
 
@@ -183,6 +189,7 @@ export function AccessMenu({
   tiers = true,
   bind,
   use,
+  dropOnly,
 }: {
   value?: MachineGrant;
   onPick: (g: MachineGrant) => void;
@@ -200,6 +207,8 @@ export function AccessMenu({
   /** A computer's or a credential's roster (docs/access.md): 使用, or 管理 its roster too; its
    *  wildcard row, 使用 alone. */
   use?: UseRoster;
+  /** A row that may only be taken off: another node's everyone, which is no longer given. */
+  dropOnly?: boolean;
 }) {
   const me = useMe().data;
   const list = useList() ?? [];
@@ -293,8 +302,8 @@ export function AccessMenu({
         </div>
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
-        {tiers && use && useTiers(wildcard, use, isMaster(me)).map((opt) => {
-          const selected = granted && !!value?.admin === opt.admin;
+        {tiers && use && !dropOnly && useTiers(wildcard, use, isMaster(me)).map((opt) => {
+          const selected = granted && !!value?.admin === opt.admin && (opt.admin || !!value?.icu === opt.icu);
           return (
             <button
               key={opt.label}
@@ -302,7 +311,7 @@ export function AccessMenu({
               role="menuitemradio"
               aria-checked={selected}
               disabled={busy}
-              onClick={() => (onPick({ admin: opt.admin, bash: true }), onDone?.())}
+              onClick={() => (onPick({ admin: opt.admin, bash: true, ...(use === "computer" ? { icu: opt.icu } : {}) }), onDone?.())}
               className={cn(MENU_PICK_ROW, "w-full text-left hover:g-picked-in focus-visible:g-picked-in")}
             >
               <span className="flex min-w-0 flex-1 flex-col">
@@ -371,6 +380,7 @@ export type BindTo = { there: string; name: string; avatar?: string; node: strin
 /** 这是我's page (the menu's next page, as 仅限组 is): the two faces, this login's and that one's,
  *  each its node's name under it; one line of what it does; 发送 asks that login there. */
 function BindPage({ to, onBack, onDone }: { to: BindTo; onBack: () => void; onDone?: () => void }) {
+  const api = useApi();
   const me = useMe().data;
   const own = useApps().data?.ownName ?? "";
   const [busy, setBusy] = useState(false);
@@ -467,12 +477,14 @@ export function AccessPopover({
   tiers,
   bind,
   use,
+  dropOnly,
   children,
 }: {
   machine: string;
   who: string;
   tiers?: boolean;
   use?: UseRoster;
+  dropOnly?: boolean;
   bind?: BindTo;
   value?: MachineGrant;
   wildcard?: boolean;
@@ -515,6 +527,7 @@ export function AccessPopover({
               {...(tiers !== undefined ? { tiers } : {})}
               {...(bind ? { bind } : {})}
               {...(use ? { use } : {})}
+              {...(dropOnly ? { dropOnly } : {})}
             />
           )}
         </div>
@@ -558,13 +571,15 @@ export function folderGrants(groups: Shown[], list: Session[], given: Given): Gr
   const gone = given.guilds.filter((g) => !groups.some((w) => w.id === g)).map((g) => ({ id: `g:${g}`, name: String(g), face: <GroupMark />, gone: true }));
   const gs = [...groups.map((w) => ({ id: `g:${w.id}`, name: w.name, face: <GroupMark w={w} />, ...(w.color ? { hue: colorVar(w.color) } : {}) })), ...gone];
   const chs = given.channels.map((id) => {
-    const s = list.find((x) => x.id === id);
+    const s = rowIn(list, id);
     return { id: `c:${id}`, name: s ? titleOf(s) : id, face: s ? <ChannelMark s={s} size={18} /> : <GroupMark />, gone: !s || !grantable(s) || !!s.archived };
   });
   return [...gs, ...chs];
 }
 
 /** A folder group as the sidebar draws it: its id, name, avatar, folder colour and remote computer badge. */
+export { GroupChip };
+
 export type Shown = { id: number; name: string; avatar?: string; color?: Color; remote?: boolean; m?: Machine; off?: boolean };
 
 /** Map a group (sidebar WsNode or carried Workspace) into the picker's Shown shape. */
@@ -658,86 +673,6 @@ function useOverflowCount(ref: RefObject<HTMLDivElement | null>, count: number):
   return hidden;
 }
 
-/** A chip of a group or Harness kind (γ · borderless hue wash, selection-redesign-v2):
- *  unselected is transparent with dimmed desaturated icon; selected washes lightly with its hue
- *  and shows a bare check. Constant font-medium keeps chip widths stable when toggled. */
-export function GroupChip({
-  face,
-  name,
-  hue,
-  on,
-  onClick,
-  disabled,
-  kind = "toggle",
-  capped,
-  title,
-  className,
-}: {
-  face?: ReactNode;
-  name: ReactNode;
-  hue?: string;
-  on: boolean;
-  onClick?: () => void;
-  disabled?: boolean;
-  kind?: "toggle" | "action";
-  capped?: boolean;
-  title?: string;
-  className?: string;
-}) {
-  const interactive = !!(onClick || disabled);
-  const look = cn(
-    "flex h-[27px] shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-[color,background-color,box-shadow,opacity] duration-(--dur-2)",
-    capped
-      ? "g-chip-cap opacity-95"
-      : on
-        ? "g-chip-on pr-[8.5px]"
-        : "bg-transparent text-ink-3",
-    className,
-  );
-  const icon = face && (
-    <span className={cn("grid shrink-0 transition-[filter,opacity] duration-(--dur-2)", !on && !capped && "opacity-44 grayscale group-enabled:group-hover:opacity-90 group-enabled:group-hover:grayscale-0", capped && "opacity-45 grayscale")}>
-      {face}
-    </span>
-  );
-  const chk = interactive && on && !capped && kind === "toggle" && <Check size={11} strokeWidth={2.5} aria-hidden className="shrink-0 opacity-90" />;
-  const style = hue ? ({ "--hue": hue } as CSSProperties) : undefined;
-  if (!interactive)
-    return (
-      <span title={title} style={style} className={look}>
-        {icon}
-        {name}
-      </span>
-    );
-  return (
-    <button
-      type="button"
-      title={title}
-      role={kind === "toggle" ? "checkbox" : undefined}
-      aria-checked={kind === "toggle" ? on : undefined}
-      disabled={disabled}
-      onClick={onClick}
-      style={style}
-      className={cn(
-        "group g-press enabled:cursor-pointer",
-        look,
-        capped
-          ? "enabled:hover:opacity-100"
-          : on
-            ? "enabled:hover:brightness-[0.97]"
-            : "enabled:hover:bg-(--fill) enabled:hover:text-ink-2",
-        "disabled:opacity-45",
-      )}
-    >
-      {icon}
-      {name}
-      {chk}
-    </button>
-  );
-}
-
-const LINK_ROW_PX = 34;
-const LINK_MAX_PX = 360;
-
 /** The folder groups a Link shares: single ordered row of chips (no wrap, no scrollbar) with a
  *  right-side "More" trigger opening a vertical searchable checklist with a stable frame height. */
 export function LinkGroupPicker({
@@ -759,22 +694,16 @@ export function LinkGroupPicker({
   const groups = useShownGroups();
   const options = useMemo(() => folderGrants(groups, list, { guilds: [...picked], channels: [] }), [groups, list, picked]);
   const visible = useMemo(() => options.filter((o) => !all || !o.gone), [options, all]);
-  const indexed = useMemo(() => visible.map((o) => ({ o, hay: o.name.toLowerCase() })), [visible]);
+  const items = useMemo(() => visible.map((o) => ({ key: o.id, find: o.name, it: o })), [visible]);
   const trackRef = useRef<HTMLDivElement>(null);
   const moreKey = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const deferred = useDeferredValue(query);
   const hidden = useOverflowCount(trackRef, visible.length + 1);
 
   const ids = (o: Grant) => Number(o.id.slice(2));
   const flip = (id: number) => onChange?.({ all: false, groups: picked.includes(id) ? picked.filter((g) => g !== id) : [...picked, id] });
   const toggleAll = () => onChange?.({ all: !all, groups: all ? [...picked] : [] });
 
-  const needle = deferred.trim().toLowerCase();
-  const shown = useMemo(() => (needle ? indexed.filter((x) => x.hay.includes(needle)).map((x) => x.o) : visible), [indexed, visible, needle]);
-  // Lock vertical list height to total rows so typing in search never resizes or jumps the popover.
-  const fixedPx = Math.min(Math.max((visible.length + 1) * LINK_ROW_PX + 14, 84), LINK_MAX_PX);
 
   return (
     <div className="mx-2.5 my-1 flex min-w-0 items-center gap-1.5 rounded-full bg-(--tray) px-2 py-1">
@@ -797,7 +726,7 @@ export function LinkGroupPicker({
         )}
       </div>
       {visible.length > 0 && (
-        <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), !o && setQuery(""))}>
+        <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger
             render={
               <button
@@ -813,79 +742,33 @@ export function LinkGroupPicker({
               </button>
             }
           />
-          <PopSurface anchor={moreKey.current} align="end" side="bottom" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <div className="face-c flex flex-col">
-              <label className="g-field mx-2 mt-2 mb-1.5 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 text-ink-3 pointer-coarse:h-10">
-                <Search size={14} aria-hidden className="shrink-0" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("group.search")}
-                  aria-label={t("group.search")}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  className="no-ring min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
-                />
-                {query && (
-                  <button type="button" onClick={() => setQuery("")} aria-label={t("nav.close")} className="grid size-5 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink">
-                    <X size={13} aria-hidden />
-                  </button>
-                )}
-              </label>
-              <div
-                data-link-groups-pop=""
-                role="group"
-                aria-label={t("link.groups")}
-                style={{ "--list-h": `${fixedPx}px` } as CSSProperties}
-                className="no-bar flex h-[min(calc(var(--list-h)*var(--s)),calc(var(--available-height,520px)-56px))] min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
-              >
-                {!needle && (
-                  <>
-                    <button
-                      type="button"
-                      role="checkbox"
-                      aria-checked={all}
-                      disabled={!onChange}
-                      onClick={toggleAll}
-                      className={cn(MENU_ITEM, "h-8.5 w-full min-w-0 text-left text-sm hover:g-picked-in focus-visible:g-picked-in disabled:opacity-60 pointer-coarse:h-10")}
-                    >
-                      <span className="min-w-0 flex-1 truncate font-medium">{t("link.groupsAll")}</span>
-                      {check(all)}
-                    </button>
-                    <div className="mx-2 my-1 shrink-0 border-t border-edge" />
-                  </>
-                )}
-                {shown.length ? (
-                  shown.map((o) => {
-                    const id = ids(o);
-                    const isDeclined = declined.includes(id);
-                    const on = all ? !isDeclined : picked.includes(id);
-                    const canClick = all ? !!(onTake && isDeclined) : !!onChange;
-                    const act = () => (all ? onTake?.(declined.filter((g) => g !== id)) : flip(id));
-                    return (
-                      <button
-                        key={o.id}
-                        type="button"
-                        role="checkbox"
-                        aria-checked={on}
-                        disabled={!canClick}
-                        onClick={act}
-                        className={cn(MENU_ITEM, "h-8.5 w-full min-w-0 text-left text-sm hover:g-picked-in focus-visible:g-picked-in disabled:opacity-60 pointer-coarse:h-10")}
-                      >
-                        {o.face}
-                        <span className={cn("min-w-0 flex-1 truncate", o.gone && "text-ink-3")}>{o.name}</span>
-                        {check(on)}
-                      </button>
-                    );
-                  })
-                ) : (
-                  <div className="flex h-20 items-center justify-center text-sm text-ink-3">{t("managed.noMatch")}</div>
-                )}
-              </div>
-            </div>
-          </PopSurface>
+          <PickPop anchor={moreKey.current} align="end">
+            <PickList
+              label={t("link.groups")}
+              search={t("group.search")}
+              items={items}
+              lead={
+                <PickRow role="checkbox" aria-checked={all} disabled={!onChange} onPick={toggleAll}>
+                  <span className="min-w-0 flex-1 truncate font-medium">{t("link.groupsAll")}</span>
+                  {check(all)}
+                </PickRow>
+              }
+            >
+              {(o) => {
+                const id = ids(o);
+                const isDeclined = declined.includes(id);
+                const on = all ? !isDeclined : picked.includes(id);
+                const act = () => (all ? onTake?.(declined.filter((g) => g !== id)) : flip(id));
+                return (
+                  <PickRow key={o.id} role="checkbox" aria-checked={on} disabled={!(all ? onTake && isDeclined : onChange)} onPick={act}>
+                    {o.face}
+                    <span className={cn("min-w-0 flex-1 truncate", o.gone && "text-ink-3")}>{o.name}</span>
+                    {check(on)}
+                  </PickRow>
+                );
+              }}
+            </PickList>
+          </PickPop>
         </Popover.Root>
       )}
     </div>
@@ -903,12 +786,8 @@ export function LinkGroupStrip({
   const trackRef = useRef<HTMLDivElement>(null);
   const moreKey = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const deferred = useDeferredValue(query);
   const hidden = useOverflowCount(trackRef, all ? 1 : folders.length);
-  const indexed = useMemo(() => folders.map((g) => ({ g, hay: g.name.toLowerCase() })), [folders]);
-  const needle = deferred.trim().toLowerCase();
-  const shown = useMemo(() => (needle ? indexed.filter((x) => x.hay.includes(needle)).map((x) => x.g) : folders), [indexed, folders, needle]);
+  const items = useMemo(() => folders.map((g) => ({ key: String(g.id), find: g.name, it: g })), [folders]);
 
   if (all) {
     return (
@@ -925,8 +804,6 @@ export function LinkGroupStrip({
     );
   }
 
-  const fixedPx = Math.min(Math.max(folders.length * LINK_ROW_PX + 8, 84), LINK_MAX_PX);
-
   return (
     <div className="flex min-w-0 items-center gap-1.5 px-2.5 py-1">
       <div
@@ -941,7 +818,7 @@ export function LinkGroupStrip({
         ))}
       </div>
       {(hidden > 0 || folders.length > 3) && (
-        <Popover.Root open={open} onOpenChange={(o) => (setOpen(o), !o && setQuery(""))}>
+        <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger
             render={
               <button
@@ -956,44 +833,16 @@ export function LinkGroupStrip({
               </button>
             }
           />
-          <PopSurface anchor={moreKey.current} align="end" side="bottom" className="w-[min(calc(300px*var(--s)),calc(100vw-16px))] overflow-hidden p-0">
-            <div className="face-c flex flex-col">
-              <label className="g-field mx-2 mt-2 mb-1.5 flex h-8 min-w-0 shrink-0 items-center gap-2 rounded-md px-2.5 text-ink-3 pointer-coarse:h-10">
-                <Search size={14} aria-hidden className="shrink-0" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("group.search")}
-                  aria-label={t("group.search")}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  className="no-ring min-w-0 flex-1 bg-transparent text-sm text-ink outline-none placeholder:text-ink-3"
-                />
-                {query && (
-                  <button type="button" onClick={() => setQuery("")} aria-label={t("nav.close")} className="grid size-5 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink">
-                    <X size={13} aria-hidden />
-                  </button>
-                )}
-              </label>
-              <div
-                style={{ "--list-h": `${fixedPx}px` } as CSSProperties}
-                className="no-bar flex h-[min(calc(var(--list-h)*var(--s)),calc(var(--available-height,520px)-56px))] min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain px-1.5 pb-1.5"
-              >
-                {shown.length ? (
-                  shown.map((g) => (
-                    <div key={g.id} className="flex h-8.5 min-w-0 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-sm text-ink pointer-coarse:h-10">
-                      <GroupMark w={{ name: g.name, ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}) }} />
-                      <span className="min-w-0 flex-1 truncate">{g.name}</span>
-                    </div>
-                  ))
-                ) : (
-                  <div className="flex h-20 items-center justify-center text-sm text-ink-3">{t("managed.noMatch")}</div>
-                )}
-              </div>
-            </div>
-          </PopSurface>
+          <PickPop anchor={moreKey.current} align="end">
+            <PickList label={t("link.groups")} search={t("group.search")} items={items}>
+              {(g) => (
+                <div key={g.id} className={PICK_ROW}>
+                  <GroupMark w={{ name: g.name, ...(g.avatar ? { avatar: g.avatar } : {}), ...(g.color ? { color: g.color } : {}) }} />
+                  <span className="min-w-0 flex-1 truncate">{g.name}</span>
+                </div>
+              )}
+            </PickList>
+          </PickPop>
         </Popover.Root>
       )}
     </div>
@@ -1057,20 +906,5 @@ export function GrantPicker({ label, none, options, picked, set }: { label: stri
         </div>
       </PopSurface>
     </Popover.Root>
-  );
-}
-
-/** Host access row on LoginDetail using the shared immediate-apply AccessPopover. */
-export function LoginAccess({ login }: { login: Login }) {
-  const who = `${login.app}/${login.id}`;
-  const grant: MachineGrant = { admin: !!login.admin, bash: !!login.bash, all: !!login.all, guilds: login.guilds };
-  return (
-    <AccessPopover machine="host" who={who} value={grant}>
-      {({ open, triggerProps }) => (
-        <Field label={t("access.tier")} open={open} onClick={triggerProps.onClick as () => void} extra={triggerProps}>
-          <span className="truncate">{tierLabel(login)}</span>
-        </Field>
-      )}
-    </AccessPopover>
   );
 }

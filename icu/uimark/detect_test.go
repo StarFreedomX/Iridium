@@ -203,3 +203,40 @@ func BenchmarkDetect(b *testing.B) {
 		Detect(m, 120)
 	}
 }
+
+// A table's row is one mark, its checkbox another, with a frame around the row or without.
+func TestCheckboxOfARow(t *testing.T) {
+	line := color.RGBA{229, 230, 235, 255}
+	for _, framed := range []bool{false, true} {
+		m := image.NewRGBA(image.Rect(0, 0, 1600, 400))
+		paint(m, m.Bounds(), color.White)
+		for row := range 5 {
+			y := 20 + row*61
+			paint(m, image.Rect(300, y+60, 1340, y+61), line)
+			if framed {
+				paint(m, image.Rect(300, y, 1340, y+1), line)
+				paint(m, image.Rect(300, y, 301, y+61), line)
+				paint(m, image.Rect(1339, y, 1340, y+61), line)
+			}
+			paint(m, image.Rect(316, y+23, 330, y+37), color.RGBA{201, 205, 212, 255})
+			paint(m, image.Rect(317, y+24, 329, y+36), color.White)
+			for col := range 4 {
+				for j := range 9 {
+					x := 360 + col*240 + j*9
+					paint(m, image.Rect(x, y+24, x+5, y+36), color.RGBA{29, 33, 41, 255})
+				}
+			}
+		}
+		marks := Detect(m, 1000)
+		for row := range 5 {
+			box := image.Rect(316, 43+row*61, 330, 57+row*61)
+			found := false
+			for _, r := range marks {
+				found = found || box.In(r) && r.Dx() < 24
+			}
+			if !found {
+				t.Errorf("framed %v, row %d: its checkbox has no mark of its own: %v", framed, row, marks)
+			}
+		}
+	}
+}
