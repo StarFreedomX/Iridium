@@ -157,6 +157,13 @@ export function useListed(ids: readonly string[] | undefined): (Session | undefi
     () => undefined,
   );
 }
+/** A list made at each draw, the same array while each of its items is the one it was: what is worked
+ *  out from it, and what is drawn from that, stands. */
+export function useItems<T>(now: T[]): T[] {
+  const last = useRef(now);
+  if (now.length !== last.current.length || now.some((x, i) => x !== last.current[i])) last.current = now;
+  return last.current;
+}
 export const useSession = (id: string | null) => useCarried<SessionState>(id ? `session:${id}` : null);
 export const useContextState = (id: string | null) => useCarried<Context>(id ? `context:${id}` : null);
 /** Who is in each folder group's voice (voice/state.ts Rooms), by the group's id. */

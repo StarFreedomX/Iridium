@@ -37,19 +37,24 @@ import { seek } from "./seek";
 import { oneID, personPattern, recordOf, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
-import { clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
+import { atWork, clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents (a node's
  *  channel's, its node's) and their states by where each one's record is (who.ts recordOf: its
  *  session, a node's agent's "<node>/<session>", as chats.ts nodeStateAhead carries it), its
- *  messages, its way to one of them; may: the one looking may stop; solo: one agent. */
+ *  messages at work (workstate.ts atWork), its way to one of them; may: the one looking may stop;
+ *  solo: one agent. */
 export type WorkLent = { agents: AgentRow[]; stateAt: (session: string) => SessionState | undefined; msgs: Msg[]; jump: (n: number) => void; may: boolean; solo: boolean };
 const lent = new Map<string, WorkLent>();
 const heard = new Set<() => void>();
 const tell = () => heard.forEach((f) => f());
-/** The page lends this at each of its draws. */
+/** The page lends this at each of its draws, all its messages in it; told as what the key draws from
+ *  is another, not at each piece of a message. */
 export function lendWork(channel: string, l: WorkLent) {
-  lent.set(channel, l);
+  const was = lent.get(channel);
+  const now = { ...l, msgs: atWork(l.msgs, was?.msgs) };
+  if (was && (Object.keys(now) as (keyof WorkLent)[]).every((k) => was[k] === now[k])) return;
+  lent.set(channel, now);
   tell();
 }
 /** The page gone: the key with it. */

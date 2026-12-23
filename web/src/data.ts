@@ -39,9 +39,10 @@ const asked =
   ({ client }: { client: QueryClient }) => f(apiOf(client));
 
 /** The workspaces (folder groups), in their order: as the stream carries them, else as asked for. */
+const workspacesQ = { queryKey: ["workspaces"], queryFn: asked((api) => api.workspaces()), staleTime: Infinity };
 export function useWorkspaces(): { data: Workspace[] | null | undefined } {
   const carried = useGuilds()?.guilds;
-  const q = useQuery({ queryKey: ["workspaces"], queryFn: asked((api) => api.workspaces()), staleTime: Infinity, enabled: carried === undefined });
+  const q = useShared<Workspace[]>({ ...workspacesQ, enabled: carried === undefined });
   // The scratch folders' groups named 临时 (· the computer) wherever groups are named (tree.ts).
   const raw = carried ?? q.data;
   const machines = useMachines();

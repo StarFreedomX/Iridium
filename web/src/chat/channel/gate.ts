@@ -9,7 +9,7 @@ import { firstPending } from "../../chats";
 import { t } from "../../i18n";
 import { hostPersonasQ } from "../../persona";
 import { prefetchRoles } from "../../roles";
-import { getCarried, onCarried, useCarried } from "../../store";
+import { getCarried, onCarried, useCarried, useItems } from "../../store";
 import { errText, toast } from "../../toast";
 import { useMe } from "../../data";
 import { farAgentRow, userOf, type AgentRow } from "./lib";
@@ -112,12 +112,12 @@ export function cardAhead(qc: QueryClient, who: string) {
   if (q.enabled) void qc.prefetchQuery(q);
 }
 
-/** The states of these sessions, as carried; drawn again as any of them changes. */
+/** The states of these sessions, as carried; drawn again as any of them changes, the same array till then. */
 export function useStates(ids: string[]): (SessionState | undefined)[] {
   const [, redraw] = useState(0);
   const key = ids.join(" ");
   useEffect(() => onCarried((k) => k.startsWith("session:") && ids.includes(k.slice(8)) && redraw((n) => n + 1)), [key]);
-  return ids.map((id) => getCarried<SessionState>(`session:${id}`));
+  return useItems(ids.map((id) => getCarried<SessionState>(`session:${id}`)));
 }
 
 /** A node's channel's agents (its members that are agents: who.ts) and their states as their node
@@ -126,9 +126,10 @@ export function useStates(ids: string[]): (SessionState | undefined)[] {
  *  its state at the same place in states. None in a channel of this Iridium's. */
 export function useFarAgents(id: string, members?: ChannelMembers): { rows: AgentRow[]; recs: string[]; states: (SessionState | undefined)[] } {
   const ms = useMemo(() => (isFar(id) ? (members?.members ?? []).filter((m) => isAgent(m.member)) : []), [id, members]);
-  const recs = ms.map(recordOf);
+  const recs = useMemo(() => ms.map(recordOf), [ms]);
   const states = useStates(recs);
-  return { rows: ms.map((m, i) => farAgentRow(m, states[i])), recs, states };
+  const rows = useMemo(() => ms.map((m, i) => farAgentRow(m, states[i])), [ms, states]);
+  return { rows, recs, states };
 }
 
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the

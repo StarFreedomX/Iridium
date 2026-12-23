@@ -223,7 +223,19 @@
 .g-reveal > * {
   min-height: 0;
 }
+/* The room under the last row (chat/stick.tsx), set on the scroller many times a second: passed on
+   to this alone, not to every element of the conversation, each styled anew for it. */
+@property --rest {
+  syntax: "*";
+  inherits: false;
+}
+@property --work-space {
+  syntax: "*";
+  inherits: false;
+}
 [role="log"]::after {
+  --rest: inherit;
+  --work-space: inherit;
   content: "";
   display: block;
   height: calc(var(--work-space, 0px) + var(--rest, 0px));

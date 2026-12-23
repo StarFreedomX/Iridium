@@ -8,7 +8,7 @@ import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import type { Sent } from "../../chats";
 import { keepOver, takeOver } from "../../keepover";
 import { msgOf, type Msg } from "./lib";
-import { bubbleKey, bubbleMsg, grouped, ordered, upsert, type Group, type Person, type Placed } from "./rows";
+import { bubbleKey, bubbleMsg, grouped, ordered, regrown, upsert, type Group, type Person, type Placed } from "./rows";
 
 type Get = (id: string, q: { before?: number; after?: number; limit?: number }) => Promise<ChannelPage>;
 
@@ -363,15 +363,18 @@ export class ChannelLog {
     });
   }
 
-  private drawn?: { v: number; mine: (a: Person) => boolean; groups: Group<Sent>[] };
+  private drawn?: { v: number; mine: (a: Person) => boolean; groups: Group<Sent>[]; msgs: Msg[]; more: boolean; placed: number; sent: boolean };
   /** The conversation as drawn: its rows in order, each run of one sender under one head. mine:
    *  whether a person is the one looking. */
   groups(mine: (a: Person) => boolean): Group<Sent>[] {
     if (this.drawn?.v === this.version && this.drawn.mine === mine) return this.drawn.groups;
     // An ask is among its agent's words (kumo, 2026-11-27): its card while open, a line once over.
     // Far back, what was sent is under the newest, not under this stretch.
-    const groups = grouped(ordered(this.msgs, this.placed, this.behind ? [] : this.sent), mine, !this.more);
-    this.drawn = { v: this.version, mine, groups };
+    const sent = this.behind ? [] : this.sent, was = this.drawn;
+    // The messages held written on, none come and no bubble there: the rest stays as it is.
+    const on = was && !was.sent && !sent.length && was.mine === mine && was.more === this.more && was.placed === this.placed.size;
+    const groups = (on && regrown(was.groups, was.msgs, this.msgs, mine)) || grouped(ordered(this.msgs, this.placed, sent), mine, !this.more);
+    this.drawn = { v: this.version, mine, groups, msgs: this.msgs, more: this.more, placed: this.placed.size, sent: !!sent.length };
     return groups;
   }
 }
