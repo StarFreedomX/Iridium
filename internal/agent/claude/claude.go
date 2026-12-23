@@ -113,10 +113,10 @@ func ToolsHash() string {
 }
 
 // passthroughHooks maps a Read of a /@ir/<place> file through ir _claude-hook, which also refuses
-// /@ir/... where it does not work (Write, Bash, Grep, Glob) and names what does.
+// /@ir/... where it does not work (Write, Grep, Glob) and names what does.
 func passthroughHooks() map[string]any {
 	return map[string]any{"PreToolUse": []map[string]any{{
-		"matcher": "Read|Write|Bash|Grep|Glob",
+		"matcher": "Read|Write|Grep|Glob",
 		"hooks":   []map[string]any{{"type": "command", "command": "ir _claude-hook"}},
 	}}}
 }

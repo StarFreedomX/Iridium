@@ -1,48 +1,11 @@
 // Iridium: Cordis plugin for dsh that registers the icu tool, maps
 // /@ir/<place-without-colon> single-file tools (read, edit, write, read_image,
 // str_replace_editor) through `ir _file`, and rejects /@ir/... misuse in
-// bash/pwsh/grep/glob/apply_patch.
+// grep/glob/apply_patch.
 
 const PREFIX = "/@ir/";
-const UNSUPPORTED = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> -- ... for commands, searches and listings.";
+const UNSUPPORTED = "Only single-file reads, edits and writes support /@ir/. Use ir sh <place> <<'EOF' … EOF for commands, searches and listings.";
 const NON_FILE_PATH_TOOLS = new Set(["grep", "glob"]);
-const SHELL_TOOLS = new Set(["bash", "pwsh", "powershell"]);
-
-function isVirtualToken(tok) {
-  if (typeof tok !== "string" || !tok.startsWith(PREFIX)) return false;
-  const rest = tok.slice(PREFIX.length);
-  const slash = rest.indexOf("/");
-  if (slash <= 0 || slash === rest.length - 1) return false;
-  const at = rest.slice(0, slash);
-  if (!at || at.startsWith("@") || at.endsWith("@") || at.startsWith("~") || at.includes("..")) return false;
-  if (/[\\:\0\r\n]/.test(rest) || rest.split("/").includes("..")) return false;
-  return true;
-}
-
-function shellUsesVirtualPath(cmd) {
-  if (typeof cmd !== "string" || !cmd.includes(PREFIX)) return false;
-  for (const seg of cmd.split(/[;|&`\n]+/)) {
-    const tokens = seg.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || [];
-    let i = 0;
-    while (i < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[i])) {
-      const val = tokens[i].slice(tokens[i].indexOf("=") + 1).replace(/^["']|["']$/g, "");
-      if (isVirtualToken(val)) return true;
-      i++;
-    }
-    if (i >= tokens.length) continue;
-    const prog = tokens[i].replace(/^["']|["']$/g, "").replace(/^.*[\\/]/, "").replace(/\.exe$/i, "").toLowerCase();
-    if (prog === "ir" || prog === "iridium") continue;
-    for (const raw of tokens.slice(i)) {
-      const w = raw.replace(/^["']|["']$/g, "");
-      if (isVirtualToken(w)) return true;
-      const eq = w.indexOf("=");
-      if (eq > 0 && isVirtualToken(w.slice(eq + 1).replace(/^["']|["']$/g, ""))) return true;
-      const redir = w.replace(/^[<>]+/, "");
-      if (redir !== w && isVirtualToken(redir.replace(/^["']|["']$/g, ""))) return true;
-    }
-  }
-  return false;
-}
 
 function fileToolSpec(name, args) {
   if (!args || typeof args !== "object") return null;
@@ -138,11 +101,6 @@ export function apply(ctx) {
     if (NON_FILE_PATH_TOOLS.has(exec?.name)) {
       const p = args?.path ?? args?.file_path;
       if (typeof p === "string" && p.startsWith(PREFIX)) {
-        return { kind: "deny", reason: UNSUPPORTED };
-      }
-    }
-    if (SHELL_TOOLS.has(exec?.name)) {
-      if (shellUsesVirtualPath(args?.command)) {
         return { kind: "deny", reason: UNSUPPORTED };
       }
     }

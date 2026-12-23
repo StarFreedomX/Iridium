@@ -117,7 +117,7 @@ assert.equal(icuOut[0].text, "ok:icu");
 assert.equal(icuOut[1].type, "image");
 assert.equal(icuOut[1].attachment.id, "att-1");
 
-// 1. tools/pre-execute gates icu on sandbox/plan mode, blocks grep/glob/bash/apply_patch on /@ir/...
+// 1. tools/pre-execute gates icu on sandbox/plan mode, blocks grep/glob/apply_patch on /@ir/...
 const pre = (name, args) => hooks["tools/pre-execute"]({ name, arguments: args, agent: { session: {} } }, () => Promise.resolve({ kind: "allow" }));
 assert.equal((await pre("icu", { script: "shot" })).kind, "allow");
 sandboxMode = "workspace-write";
@@ -130,9 +130,8 @@ assert.equal((await pre("icu", { script: "shot" })).kind, "deny");
 planActive = false;
 assert.equal((await pre("grep", { path: "/@ir/host@Kumo-2/src" })).kind, "deny");
 assert.equal((await pre("glob", { path: "/@ir/host@Kumo-2/src" })).kind, "deny");
-assert.equal((await pre("bash", { command: "cat /@ir/host@Kumo-2/etc/hosts" })).kind, "deny");
 assert.equal((await pre("apply_patch", { patch: "*** Update File: /@ir/host@Kumo-2/a.go" })).kind, "deny");
-assert.equal((await pre("bash", { command: "git commit -m \"add /@ir/<place>\"" })).kind, "allow");
+assert.equal((await pre("bash", { command: "for f in a b; do ir cp /@ir/host@Kumo-2/tmp/$f /@ir/pc@Kumo-2/tmp/$f; done" })).kind, "allow");
 
 // 2. tools/execute swaps frozen arguments for read/edit/write/read_image and restores result text
 let seenPath = "";

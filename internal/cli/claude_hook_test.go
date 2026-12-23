@@ -67,26 +67,15 @@ func TestClaudeHook(t *testing.T) {
 		t.Fatalf("expected deny on conflict: %s", out.String())
 	}
 
-	// 5. Grep/Glob/Bash with /@ir/... denied; git commit / ir api prose allowed.
+	// 5. Grep/Glob with /@ir/... denied.
 	for _, payload := range []string{
 		`{"tool_name":"Grep","tool_input":{"pattern":"foo","path":"` + virt + `"}}`,
 		`{"tool_name":"Glob","tool_input":{"pattern":"*.go","path":"` + virt + `"}}`,
-		`{"tool_name":"Bash","tool_input":{"command":"cat ` + virt + `"}}`,
-		`{"tool_name":"Bash","tool_input":{"command":"rg foo \"` + virt + `\""}}`,
 	} {
 		out.Reset()
 		runClaudeHook(strings.NewReader(payload), &out, &errBuf, fake)
 		if !strings.Contains(out.String(), `"permissionDecision":"deny"`) || !strings.Contains(out.String(), passthrough.Unsupported) {
 			t.Fatalf("expected deny for %s, got %s", payload, out.String())
-		}
-	}
-	for _, cmd := range []string{
-		`git commit -m "support /@ir/<place> passthrough"`,
-		`ir api message.create channel_id=c1 content="see ` + virt + `"`,
-		`echo "docs say /@ir/... only"`,
-	} {
-		if BashUsesVirtualPath(cmd) {
-			t.Fatalf("false positive for Bash command: %s", cmd)
 		}
 	}
 }
