@@ -226,13 +226,19 @@
   min-height: 0;
 }
 /* A message on its way from the composer (chat/scroll/send.ts): what flies is not drawn in its row
-   meanwhile, and what was not in the composer (its face, its name, its files) comes in late. */
+   meanwhile, and what was not in the composer (its face, its name, its files) comes in late, on a
+   clock of the row's own: the server's answer draws them anew midway. */
+@property --flown {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
 [data-flying~="words"] :has(> [data-bubble-bg]),
 [data-flying~="pictures"] [data-picture] {
   visibility: hidden;
 }
 [data-flying] :is(.msg-head, .msg-row > :not(.msg-col), [data-sent] > :not([data-picture], :has([data-picture]))) {
-  opacity: var(--flown, 1);
+  opacity: var(--flown);
 }
 /* A conversation: the room left under its last row (chat/scroll/engine.ts), and a row nothing is
    drawn in: no height, no gap (chat/scroll/scroll.tsx Row; the column's gap-5). */

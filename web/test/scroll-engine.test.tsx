@@ -388,55 +388,103 @@ describe("a chat at its end", () => {
     expect(c.el.scrollTop).toBe(from + 33);
   });
 
+  // What is seen goes to its place by animations of the browser's (slide.ts): here each is kept as it
+  // was made, on a clock of its own, and read as the browser would draw it.
   describe("a message sent", () => {
-    // One frame each 16ms, on a clock of its own.
-    const play = (each: () => void) => {
-      for (let i = 0; i < 80 && frames.length; i++) {
-        vi.advanceTimersByTime(16);
-        act(() => frames.splice(0).forEach((f) => f(performance.now())));
-        each();
-      }
+    type Play = { el: Element; frames: { offset: number; transform: string }[]; ms: number; startTime: number | null; over: boolean; end?: () => void };
+    let plays: Play[] = [];
+    const px = (t: string) => (t === "none" ? 0 : parseFloat(t.slice("translateY(".length)));
+    /** How far off its place el is drawn now. */
+    const off = (el: Element) => {
+      const a = plays.findLast((a) => a.el === el && !a.over);
+      if (!a) return 0;
+      const at = a.startTime === null ? 0 : Math.min(1, (performance.now() - a.startTime) / a.ms), j = Math.max(1, a.frames.findIndex((f) => f.offset >= at));
+      const [f, g] = [a.frames[j - 1]!, a.frames[j]!];
+      return px(f.transform) + ((px(g.transform) - px(f.transform)) * (at - f.offset)) / (g.offset - f.offset || 1);
     };
-    const clock = (f: () => void) => {
+    /** ms on, the first frame drawn. */
+    const on = (ms: number) => {
+      for (const a of plays) a.startTime ??= performance.now();
+      vi.advanceTimersByTime(ms);
+      for (const a of plays) if (!a.over && performance.now() - a.startTime! >= a.ms) act(() => a.end?.());
+    };
+    const proto = HTMLElement.prototype, rect = proto.getBoundingClientRect;
+    beforeEach(() => {
+      plays = [];
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-      try { vi.advanceTimersByTime(5000); f(); } finally { vi.useRealTimers(); }
+      vi.advanceTimersByTime(5000);
+      vi.stubGlobal("DOMMatrixReadOnly", class { m42 = 0; });
+      proto.getBoundingClientRect = function () { return (this.matches("[data-box]") ? { top: 500, bottom: 540, width: 300, height: 40 } : this.getAttribute("role") === "log" ? { top: 0, bottom: PANE, width: 300, height: PANE } : { top: 0, bottom: 0, width: 0, height: 0 }) as DOMRect; };
+      proto.animate = function (frames: Keyframe[], o: KeyframeAnimationOptions) {
+        const a: Play = { el: this, frames: frames as Play["frames"], ms: o.duration as number, startTime: null, over: false };
+        plays.push(a);
+        return Object.assign(a, { cancel: () => void (a.over = true), addEventListener: (_: string, f: () => void) => void (a.end = f) }) as unknown as Animation;
+      };
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      proto.getBoundingClientRect = rect;
+      delete (proto as { animate?: unknown }).animate;
+    });
+    const send = (more: number) => {
+      const c = open(<Row><p>one</p></Row>), e = engineOf(c.el)!, from = c.el.scrollTop, row = c.el.querySelector("[data-box]")!, told: string[] = [];
+      e.sent = { from, go: () => void told.push("go"), lost: () => void told.push("lost") };
+      high += more;
+      act(() => e.toEnd("send"));
+      /** Where the row is on the screen, from where it stood. */
+      return { ...c, from, told, row, seen: () => off(row) - (c.el.scrollTop - from) };
     };
 
-    test("the conversation goes up with it on its curve, from where it stood; what comes meanwhile is eased beside it", () => clock(() => {
-      const c = open(<p>one</p>), e = engineOf(c.el)!, from = c.el.scrollTop, ways: number[] = [], seen: number[] = [];
-      // The composer, four lines, is one again (-60) as the message comes (+100).
-      e.fly({ ms: 300, ease: (t) => t, from, draw: (t) => void ways.push(t) });
-      high += 100;
-      act(() => e.toEnd("send"));
-      expect(c.el.scrollTop).toBe(from);
-      let n = 0;
-      play(() => {
-        seen.push(c.el.scrollTop);
-        if (++n === 4) grew(-60);
-        if (n === 8) grew(30);
-      });
-      expect(ways[0]).toBe(0);
-      expect(ways.at(-1)).toBe(1);
-      expect([...seen].sort((a, b) => a - b)).toEqual(seen);
-      expect(c.el.scrollTop).toBe(from + 70);
-      const steps = seen.map((x, i) => x - (seen[i - 1] ?? from));
-      expect(Math.max(...steps)).toBeLessThan(12);
-    }));
+    test("the scroll is at its end at once; what is seen starts from where it stood", () => {
+      const c = send(100);
+      expect([c.el.scrollTop, c.seen(), c.told]).toEqual([c.max(), 0, ["go"]]);
+      expect(c.el.querySelector<HTMLElement>("[data-column]")!.style.contain).toBe("layout");
+      const ways = Array.from({ length: 20 }, () => (on(16), c.seen()));
+      expect([...ways].sort((a, b) => b - a)).toEqual(ways);
+      expect(ways.at(-1)).toBe(-100);
+      // Over: nothing of it is left, and what comes after goes as a line written does.
+      expect(plays.every((a) => a.over)).toBe(true);
+      expect(c.el.querySelector<HTMLElement>("[data-column]")!.style.contain).toBe("");
+      grew(30);
+      expect(c.el.scrollTop).toBe(c.from + 100);
+      expect(frames.length).toBeGreaterThan(0);
+    });
 
-    test("the reader scrolls while it flies: the scroll is theirs, it goes on to its place", () => clock(() => {
-      const c = open(<p>one</p>), e = engineOf(c.el)!, ways: number[] = [];
-      e.fly({ ms: 300, ease: (t) => t, from: c.el.scrollTop, draw: (t) => void ways.push(t) });
-      high += 100;
-      act(() => e.toEnd("send"));
-      let n = 0, read = 0;
-      play(() => {
-        if (++n === 5) {
-          act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -80 })));
-          read = c.el.scrollTop -= 80;
-        }
-      });
-      expect(c.el.scrollTop).toBe(read);
-      expect(ways.at(-1)).toBe(1);
-    }));
+    test("what comes meanwhile, or the composer one line again, joins it with no jump", () => {
+      const c = send(100);
+      on(16);
+      const ways = [c.seen()];
+      grew(-60);
+      expect(c.el.scrollTop).toBe(c.from + 40);
+      for (let i = 0; i < 40; i++) {
+        const was = c.seen();
+        if (i === 6) (grew(30), expect(c.seen()).toBeCloseTo(was, 0));
+        on(16);
+        ways.push(c.seen());
+      }
+      expect(ways[0]).toBeGreaterThan(-5);
+      expect(ways.at(-1)).toBe(-70);
+      expect(Math.max(...ways.slice(1).map((x, i) => Math.abs(x - ways[i]!)))).toBeLessThan(15);
+    });
+
+    test("the reader scrolls meanwhile: the scroll is theirs, what is on its way gets there", () => {
+      const c = send(100);
+      on(80);
+      const was = c.seen(), n = plays.length;
+      act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -80 })));
+      expect(c.seen()).toBeCloseTo(was, 5);
+      c.el.scrollTop -= 80;
+      act(() => void c.el.dispatchEvent(new Event("scroll")));
+      grew(30);
+      expect([c.el.scrollTop, plays.length]).toEqual([c.from + 20, n]);
+      on(300);
+      expect(off(c.row)).toBe(0);
+    });
+
+    test("more than is seen at once: at its end, nothing on its way", () => {
+      const c = send(PANE + 1);
+      expect([c.el.scrollTop, c.told, plays.length]).toEqual([c.max(), ["lost"], 0]);
+      expect(c.el.querySelector<HTMLElement>("[data-column]")!.style.contain).toBe("");
+    });
   });
 });
