@@ -81,3 +81,20 @@ func TestImageFromAttachments(t *testing.T) {
 		t.Errorf("of a session that ran at another computer: %v %v", done, err)
 	}
 }
+
+func TestKeptPicturesBounded(t *testing.T) {
+	c := New(Options{})
+	big := make([]byte, keptBytes/3+1)
+	for i := range 5 {
+		c.keep(string(rune('a'+i)), big)
+	}
+	if c.imageBytes > keptBytes || len(c.images) != 2 {
+		t.Fatalf("kept %d bytes in %d", c.imageBytes, len(c.images))
+	}
+	if _, ok := c.kept("e"); !ok {
+		t.Error("the newest went")
+	}
+	if _, ok := c.kept("a"); ok {
+		t.Error("the oldest stayed")
+	}
+}
