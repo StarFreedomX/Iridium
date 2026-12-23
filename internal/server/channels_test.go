@@ -488,10 +488,6 @@ func TestChannelOfSeveral(t *testing.T) {
 	l.waitSaid("web", second, fmt.Sprintf("ok: #%d: to all of you", r.Seq))
 }
 
-// A channel's people: everyone unless chosen. One not a guest who is not among them still reads
-// it, and neither speaks in it nor changes it; anyone among them changes who is. A Bot is among
-// them only by name (kumo, 2026-12-04: everyone does not count for an app), else it does not see
-// the channel at all.
 // What an agent says with ir points at its record as it is when it says it: a live agent's record
 // is looked at now and then (ReadEvery), and the end last looked at may lag what it wrote since.
 // Never looked at again here: the stretch, read at the end as last looked at, ended before the
@@ -518,11 +514,16 @@ func TestSentPointsAtRecordNow(t *testing.T) {
 	raw, _ := json.Marshal(page.Data[i].Data)
 	var d satori.LogData
 	_ = json.Unmarshal(raw, &d)
-	if d.Session != first || d.To < p.End || (d.From != nil && *d.From >= d.To) {
-		t.Errorf("what it sent points at %v..%d of its record, which goes to %d: %s", d.From, d.To, p.End, raw)
+	// From the end on, where it wrote nothing since.
+	if d.Session != first || d.To < p.End || (d.From != nil && *d.From > d.To) {
+		t.Errorf("what it sent does not point at the end of its record, %d: %s", p.End, raw)
 	}
 }
 
+// A channel's people: everyone unless chosen. One not a guest who is not among them still reads
+// it, and neither speaks in it nor changes it; anyone among them changes who is. A Bot is among
+// them only by name (kumo, 2026-12-04: everyone does not count for an app), else it does not see
+// the channel at all.
 func TestChannelPeople(t *testing.T) {
 	t.Parallel()
 	l := start(t)
