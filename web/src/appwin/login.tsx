@@ -33,7 +33,8 @@ type Server = {
   status?: string; // this computer's own: 运行中, 启动中…
 };
 type State = {
-  os?: string; // the app's system: darwin, windows, linux
+  os?: string; // the app's system: darwin, windows, linux, android
+  current?: string; // the server used last
   servers: Server[];
   server?: boolean; // this computer's local web server on
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
@@ -204,7 +205,7 @@ export function Login({ initialView }: { initialView?: Part }) {
         {st && part && (
           <Swap id={part}>
             {part === "add" ? (
-              <AddPage st={st} busy={busy} note={note} login={login} back={st.servers.length === 0 ? () => go("who") : undefined} />
+              <AddPage st={st} busy={busy} note={note} login={login} back={backOf(st, () => go("who"))} />
             ) : (
               <FirstLaunch
                 entering={busy === "local" || st.servers.some((s) => s.local && s.status === "启动中")}
@@ -223,6 +224,15 @@ export function Login({ initialView }: { initialView?: Part }) {
       </PlanetPage>
     </div>
   );
+}
+
+/** 返回 on 添加服务器: to the first page while there is no server; on a phone, to the server used last
+ *  (its first page is this one). */
+function backOf(st: State, who: () => void): (() => void) | undefined {
+  if (st.os !== "android") return st.servers.length === 0 ? who : undefined;
+  const mine = st.servers.filter((s) => s.loggedIn);
+  const to = mine.find((s) => s.url === st.current) ?? mine[0];
+  return to && (() => ask("ir:open:" + to.url));
 }
 
 /** The part shown: when id changes, the old one fades out, then the new one fades in. */
@@ -418,8 +428,9 @@ function useServerMenu() {
   return { open, menu, renaming, stopRenaming: () => setRenaming("") };
 }
 
-/** Unauthenticated servers list under AddPage. */
-function UnauthServers({
+/** The servers under AddPage: those not logged in to; on a phone, which has no rail to press them in,
+ *  all of them. */
+function Servers({
   st,
   busy,
   note,
@@ -432,12 +443,13 @@ function UnauthServers({
 }) {
   const menu = useServerMenu();
   const mineOf = (url: string) => (note?.server === url ? note : null);
-  const items = st.servers.filter((s) => !s.local && !s.loggedIn);
+  const phone = st.os === "android";
+  const items = st.servers.filter((s) => !s.local && (phone || !s.loggedIn));
   const rows = useFolding(items, (s) => s.url);
   if (rows.length === 0) return null;
   return (
     <>
-      <Heading>{w("未登录")}</Heading>
+      <Heading>{w(phone ? "服务器" : "未登录")}</Heading>
       {rows.map(({ item: s, key, state }) => {
         const mine = mineOf(s.url);
         const naming = menu.renaming === s.url;
@@ -462,7 +474,7 @@ function UnauthServers({
                 busy === s.url ? (
                   <LoaderCircle size={16} className="mr-1.5 animate-spin text-ink-3" />
                 ) : (
-                  <span className="opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100">
+                  <span className={cn(!phone && "opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100")}>
                     <SureKey label={w("移除")} sure={w("确认移除")} run={() => ask("ir:remove:" + s.url)} className="size-7">
                       <Trash2 size={14} />
                     </SureKey>
@@ -507,7 +519,7 @@ function AddPage({
         <p className={cn("m-0 pt-2.5 text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
       </Fold>
       <div className="-mx-2.5 mt-5 flex flex-col">
-        <UnauthServers st={st} busy={busy} note={note} login={login} />
+        <Servers st={st} busy={busy} note={note} login={login} />
       </div>
       {back && (
         <PlanetWords onClick={back}>{w("返回")}</PlanetWords>
@@ -563,7 +575,7 @@ function AddField({
         <span className="grid size-9 shrink-0 place-items-center">
           <LoaderCircle size={16} className="animate-spin text-ink-3" />
         </span>
-      ) : !v && !st.server ? (
+      ) : !v && !st.server && st.os !== "android" ? (
         <IconKey
           label={w("添加此电脑")}
           onMouseDown={(e) => e.preventDefault()}

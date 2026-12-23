@@ -24,6 +24,9 @@ func Main(o Options) int {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
+	if isPhone {
+		return phoneMain()
+	}
 	return gui(o)
 }
 

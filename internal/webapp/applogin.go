@@ -199,6 +199,9 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 		client: key, verifier: v, code: code, number: number, choices: choices, expires: now.Add(AppLoginTTL)}
 	if l.app {
 		l.platform, l.device = name, DeviceComputer
+		if strings.Contains(r.UserAgent(), "Android") {
+			l.device = DevicePhone
+		}
 	}
 	if l.cli {
 		l.platform, l.device = name+" · ir", DeviceComputer
@@ -447,7 +450,8 @@ func (w *Web) apiAppInfo(rw http.ResponseWriter, r *http.Request, key string) {
 		return
 	}
 	w.apps.mu.Lock()
-	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "answered": l.answered}
+	reply := map[string]any{"name": l.name, "app": l.app, "cli": l.cli, "platform": l.platform, "place": l.place, "answered": l.answered,
+		"phone": l.app && l.device == DevicePhone}
 	if l.matched(key) {
 		reply["choices"] = l.choices
 		l.seen = l.seen || l.app // the app shows its number now

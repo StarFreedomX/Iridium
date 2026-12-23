@@ -595,3 +595,21 @@ func TestAppStartRequestOrigin(t *testing.T) {
 	checkPasskey("100.64.1.2:7810", "", false)
 	checkPasskey("iridium.taildf15d9.ts.net", "", false)
 }
+
+// The Android app's request is told as a phone's: its browser leads back to the app (gate.js).
+func TestAppLoginPhone(t *testing.T) {
+	h := newHarness(t, testOrigin)
+	a := &authenticator{t: t, origin: testOrigin}
+	wantStatus(t, h.join(a, h.setupToken(), ptr("Kumo")), http.StatusOK)
+	for ua, phone := range map[string]bool{"Iridium (Android)": true, "Go-http-client/2.0": false} {
+		v := sha256.Sum256([]byte(ua))
+		s := decode[map[string]any](t, h.do(req{method: "POST", path: "/_ir/api/app/start", noCookie: true, header: map[string]string{"Origin": "", "Sec-Fetch-Site": "", "User-Agent": ua},
+			body: appStartRequest{Name: "V2545A", Verifier: base64.RawURLEncoding.EncodeToString(v[:])}}))
+		id := s["id"].(string)
+		h.secrets = append(h.secrets, id)
+		i := decode[map[string]any](t, h.do(req{method: "POST", path: "/_ir/api/app/info", body: appIDRequest{ID: id}}))
+		if i["phone"] != phone || i["app"] != true {
+			t.Errorf("%s: info %v", ua, i)
+		}
+	}
+}

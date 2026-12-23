@@ -16,6 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/kumoSleeping/iridium/internal/phone"
 )
 
 // The app's login (docs/app.md "登录", internal/webapp/applogin.go): its web view has no passkey,
@@ -92,6 +95,15 @@ func browserLogin(server, name string, open func(string) error, said func(map[st
 			done(server+"/_ir/app/finish?ticket="+ticket, who)
 		}
 	}()
+}
+
+// openLogin opens a login's page in the person's browser; a phone's over the app, which puts it
+// away once it is allowed (login).
+func openLogin(page string) error {
+	if isPhone {
+		return phone.Browse(page)
+	}
+	return mygo.Shell.OpenExternal(page)
 }
 
 // startLogin asks server for the app's login (app/start) as the computer name: the request, and
@@ -211,6 +223,9 @@ func postJSON(ctx context.Context, client *http.Client, origin, url string, body
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if isPhone {
+		req.Header.Set("User-Agent", "Iridium (Android)") // the login's page then leads back to the app (gate.js)
+	}
 	if origin != "" {
 		req.Header.Set("Origin", origin)
 	}

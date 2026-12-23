@@ -83,10 +83,11 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 - **什么时候撤下**：在别处答了、读了、没了，或退出登录，都会撤下。应用退出时撤下请求；频道提醒和提及留着，按下会打开应用。断线时不撤，连上后再核对。
 - 应用设置 › 通知：审批提醒、提及提醒各选系统通知、仅角标、静默；勿扰开着时都不出现。系统里关掉了通知时，这一页最上面多一行“系统通知 未授权”，按“授权”打开系统设置。
 - 出现给谁：只给触发那一回合的人（`GET /v1/internal/approvals` 只列自己触发的；2026-12-04）。别的 Iridium 的人叫醒的回合，出现在那边给那个人，这边谁都不出现（2026-12-08，`docs/link.md`“审批归谁”）。
-- 各系统（都是纯 Go，不用 cgo）：
+- 各系统（桌面都是纯 Go，不用 cgo）：
   - Mac：UserNotifications。第一次启动时系统问是否允许。横幅几秒后收进通知中心，键在指到横幅时出现。
   - Windows：WinRT 的 toast。请求一直留在屏幕上，直到处理。键和点击经 COM 回到应用，类登记在 `HKCU\Software\Classes`（`AppUserModelId`、`CLSID`），每次启动写一遍，卸载时删掉；应用没开时 Windows 用 `-Embedding` 启动它，再送来那一下。
   - Linux：D-Bus 的 `org.freedesktop.Notifications`。请求一直留着；有没有键看桌面环境。
+  - 安卓：见“安卓”。
 - 网页（浏览器里，或应用没开）：同一项就是会话里的那张卡，侧栏那一行是等你的琥珀灯，服务器栏有等批的数字；`#/approve` 在浏览器里也能打开。
 
 ## 本机（2026-11-22）
@@ -202,7 +203,7 @@ release 用 Iridium 自己的自签名证书签（CI 的 Secret `MACOS_SIGN_PEM`
 
 Mac 上应用和本机服务是一个程序：`~/.local/opt/iridium/iridium` 是指向 `Iridium.app` 里那个程序的链接（`install.Place`），更新只换 app，签名和系统权限（屏幕录制、辅助功能）因此一直有效。单独放一份裸程序是临时签名，每次更新后权限都作废（2026-12-22）。应用启动时发现服务用的是另一份程序，就用 `ir start` 把它换回链接（`internal/desktop/local.go` `takeOver`）；数据库已被那份程序升到更新的结构时先不动，等应用更新。
 
-`scripts/release.sh` 出各系统的 `iridium-<系统>-<arch>.tar.gz`，Linux、Windows 另出裸的 `iridium-app-*`；`scripts/app-bundle.sh <版本> <目录>` 把 macOS 的二进制包成 Iridium.app、签名、压缩，本地有 `SHA256SUMS` 时把它们的校验和加进去（CI 里 `SHA256SUMS` 在 publish 合起来时才算，含它们）。应用自己的页面先 `npm run build:app`。大小（去符号）：Linux 30MB，Mac 29MB（压缩 13MB），Windows 31MB。
+`scripts/release.sh` 出各系统的 `iridium-<系统>-<arch>.tar.gz`，Linux、Windows 另出裸的 `iridium-app-*`；安卓的 APK 由 `scripts/android.sh` 出（见“安卓”）；`scripts/app-bundle.sh <版本> <目录>` 把 macOS 的二进制包成 Iridium.app、签名、压缩，本地有 `SHA256SUMS` 时把它们的校验和加进去（CI 里 `SHA256SUMS` 在 publish 合起来时才算，含它们）。应用自己的页面先 `npm run build:app`。大小（去符号）：Linux 30MB，Mac 29MB（压缩 13MB），Windows 31MB。
 
 ## 还没做
 
@@ -227,3 +228,18 @@ Mac 上应用和本机服务是一个程序：`~/.local/opt/iridium/iridium` 是
 - Wails v3 的纯 Go 后端在 Mac 上，无边框、透明、建好藏着的窗口都出过问题：透明要另加编译标签才生效、建成隐藏的窗口自己显示出来。所以定下只用普通窗口。
 - 2026-11-23 换成 mygo（用户）：桌面三个系统仍是纯 Go、在 Linux 上交叉编译；它自带外链进浏览器、下载、权限、屏幕列表、Relaunch，手机（iOS、安卓）以后能用同一套。和 Wails 比做不到的：托盘有菜单时左键只弹菜单（不直接开窗口）；Windows、Linux 的快捷键挂在窗口的菜单栏上（藏起来，按 Alt 会出来）。窗口离开所有屏幕（拔了副屏）时挪回主屏，框架不管，是应用自己做的（`windows.go` `keepOnScreen`）。
 - 换 Tauri 外壳讨论过，没做：三个系统的包要在各自的机器上编，构建慢（kumo，2026-11-22 否）。
+
+## 安卓（kumo，2026-12-23）
+
+`cmd/iridium-android`，用 MyGo 打包，代码是桌面应用的（`internal/desktop`），启动走 `phone.go`。只连接服务器：没有本机服务器、运行时、接入、托盘、菜单和自更新，也不启动任何子进程。
+
+- **切换服务器**：在网页底部面板的彩色顶边（`web/src/serverrail.tsx`），名单和每台的待办数由应用告诉网页（`hello` 的 `asks`、`running`）。旧版网页没有这条，顶栏出现应用键，按下打开服务器列表。
+- **添加服务器**：第一次打开直接是这一页；列出全部服务器，“返回”到上次那台。邀请链接在应用里打开，其余经系统浏览器。只支持 https。
+- **登录后回到应用**：登录页开在应用上面（浏览器支持 Custom Tabs 时），允许后应用把它收起；浏览器自成一个窗口时，由登录页的 `iridium://open` 打开应用，浏览器不让网页自动打开时按“回到 Iridium 应用”。登录请求的 User-Agent 含 `Android`，登录页据此给出这个链接。
+- **通知**：内容和规则同“系统通知”。请求带批准、拒绝，按通知本身打开那个频道。系统的通知设置里分三类：审批、提醒、后台运行。
+- **后台运行**：安卓会停掉不在前面的应用，所以只要有一台已登录的服务器开着通知，应用就用前台服务（`KeepService`）留在后台，状态栏有一条“后台运行中，接收通知”。全部关掉、勿扰，或在系统里关掉应用的通知，它就停。不经 Google 推送，应用被系统或人清掉后收不到通知。
+- **返回键**：网页退一步；已在列表就退到后台；“添加服务器”退回上次那台。
+- **下载**：WebView 不处理下载，应用自己取，完成后打开系统的分享面板。
+- **系统接口**：`internal/phone`（Kotlin 插件）：网页的 cookie、手机型号、浏览器、通知、后台运行。
+- **构建**：`scripts/android.sh [版本] [目录]`，需要 Android SDK、NDK、JDK 17 和 `mygo`，得到 `iridium-app-android-arm64.apk`。本地没有给密钥时用调试密钥签名。
+- **发布**：每个 beta 和正式版都带 APK（`release.yml` 的 `android`），用 Iridium 自己的密钥签名（Secret `ANDROID_KEYSTORE`，base64 的 keystore，密钥名 `iridium`；`ANDROID_KEYSTORE_PASSWORD`）。安卓只允许同一把密钥签的包覆盖安装，密钥丢了就只能卸载重装。没有这个 Secret 或构建失败时照样发版，只是少了 APK。

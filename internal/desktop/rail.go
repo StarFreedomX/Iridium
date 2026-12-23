@@ -215,6 +215,9 @@ func (u *ui) railRefresh() {
 			return
 		}
 		c, _ := loadConfig()
+		if isPhone {
+			u.tellMarks(c)
+		}
 		u.refreshTrayPanel(c)
 		for _, m := range ms {
 			if m.win != nil {
@@ -222,6 +225,37 @@ func (u *ui) railRefresh() {
 			}
 		}
 	}()
+}
+
+// marks is what runs at each Iridium in the list and how many sessions there wait on the person: as
+// its page said (one still there: closed, or logged out of, it says nothing any more) and as its
+// side has it.
+func (u *ui) marks(c Config) map[string]railLamps {
+	out := map[string]railLamps{}
+	u.mu.Lock()
+	for _, a := range u.shows {
+		if l, ok := u.lamps[a]; ok {
+			out[a] = railLamps{Running: l.Running, Asks: max(l.Asks, 0)}
+		}
+	}
+	u.mu.Unlock()
+	u.side.Lock()
+	defer u.side.Unlock()
+	for _, s := range c.Servers {
+		l := out[s.URL]
+		if at := u.side.sides[s.URL]; at.Up && at.Side.Badge != nil {
+			l.Running = l.Running || at.Side.Badge.Running
+			l.Asks = max(l.Asks, at.Side.Badge.Approvals)
+		}
+		if s.ApprovalReminder == "silent" {
+			l.Asks = 0
+		}
+		if !s.LoggedIn && !(s.Local && loopback(s.URL)) {
+			l = railLamps{}
+		}
+		out[s.URL] = l
+	}
+	return out
 }
 
 // railRefreshIn draws m's rail and what it shows again, c the list as it is now.
@@ -235,13 +269,6 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 		} else {
 			page = m.home.view.Load()
 		}
-		// Said by a page still there: one closed (its window, logged out) says nothing any more.
-		lamps := map[string]railLamps{}
-		for _, a := range u.shows {
-			if l, ok := u.lamps[a]; ok {
-				lamps[a] = l
-			}
-		}
 		u.mu.Unlock()
 		var rail *railState
 		starting := false
@@ -253,7 +280,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 			rail = &railState{at: c.railAt(), hidden: c.RailHidden, shown: shown, view: view, hubOpen: u.hubOpen(), todo: u.todoN(), upd: upd, pal: railDay}
 			rail.tint, rail.frame = previewed(c.railTint(), c.FaceRim)
 			setRailTintCache(c.railTint())
-			if c.railTint() == "wave" {
+			if c.railTint() == "wave" && !isPhone {
 				u.waveRail()
 			}
 			rail.tilt = map[string]float32{"left": -8, "straight": 0, "right": 6}[c.railTilt()]
@@ -261,12 +288,9 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 				rail.pal = railNight
 			}
 			u.side.Lock()
-			sides := map[string]sideAt{}
-			for k, v := range u.side.sides {
-				sides[k] = v
-			}
+			starting = u.side.sides[shown].Starting
 			u.side.Unlock()
-			starting = sides[shown].Starting
+			marks := u.marks(c)
 			for _, a := range u.railOrder(c) {
 				s := c.server(a)
 				it := railItem{url: a, label: s.label(), local: s.Local, loggedIn: s.LoggedIn || s.Local && loopback(s.URL), face: faceImage(s.Face)}
@@ -277,19 +301,7 @@ func (u *ui) railRefreshIn(m *mainWin, c Config) {
 						it.label = s.Title
 					}
 				}
-				if l, ok := lamps[a]; ok && it.loggedIn {
-					it.running, it.asks = l.Running, max(l.Asks, 0)
-				}
-				if at, ok := sides[a]; ok && at.Up && it.loggedIn && at.Side.Badge != nil {
-					b := at.Side.Badge
-					it.running = it.running || b.Running
-					if s.ApprovalReminder != "silent" {
-						it.asks = max(it.asks, b.Approvals)
-					}
-				}
-				if s.ApprovalReminder == "silent" {
-					it.asks = 0
-				}
+				it.running, it.asks = marks[a].Running, marks[a].Asks
 				rail.items = append(rail.items, it)
 			}
 		}
@@ -702,7 +714,7 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 		// No rail (nothing in the list): as one hidden, with nothing to bring back.
 		at, hidden := "left", true
 		if d.rail != nil {
-			at, hidden = d.rail.at, d.rail.hidden
+			at, hidden = d.rail.at, d.rail.hidden || isPhone
 		}
 		shown := d.rail != nil && !hidden
 		// The page's size, in its pixels: its layout (portrait) as it has it.
@@ -744,6 +756,9 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 				m.expandKey(c, u, d.rail, keyX)
 			}
 		}()
+		if isPhone {
+			c.OnShortcut(0, mui.KeyBack, func() { go u.back(m) })
+		}
 		var root mui.Element
 		if at == "top" {
 			root = mui.Column(c).Fill().AlignItems(mui.Stretch)

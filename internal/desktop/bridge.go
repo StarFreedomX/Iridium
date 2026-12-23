@@ -104,7 +104,7 @@ func railServerOf(c Config, raw string) string {
 // ownPage: is origin the app's own pages' (mygo's frontend: mygo://localhost, or on Windows
 // http://mygo.localhost)?
 func ownPage(origin string) bool {
-	return origin == "mygo://localhost" || origin == "http://mygo.localhost"
+	return origin == "mygo://localhost" || origin == "http://mygo.localhost" || origin == "https://mygo.localhost"
 }
 
 // shim is the preload of every window: window._wails.invoke over mygo's bound method, messages
@@ -469,6 +469,11 @@ type downloadNotice struct {
 func (u *ui) guard(p *mygo.Page, origin string) {
 	var gone time.Time
 	p.OnRenderProcessGone(func(reason string) {
+		if isPhone {
+			pageLog()("page %s: web process gone (%s), made again", origin, reason)
+			go u.remake(p)
+			return
+		}
 		again := time.Since(gone) < time.Minute
 		gone = time.Now()
 		pageLog()("page %s: web process gone (%s), reload: %v", origin, reason, !again)
@@ -498,21 +503,7 @@ func (u *ui) guard(p *mygo.Page, origin string) {
 	// 2026-11-23). One from the window's own Iridium the app fetches itself (download.go), saying
 	// how far it is and letting the page cancel it; others are the web view's. One that failed
 	// goes to the system's browser, whose own download asks what the app could not.
-	tell := func(d downloadNotice) {
-		reply(p, map[string]any{"download": d})
-	}
-	failed := func(id, raw, name string, err error) {
-		pageLog()("download %s failed: %v; in the browser instead", pathOf(raw), err)
-		tell(downloadNotice{ID: id, Name: name, State: "failed"})
-		if u, err := url.Parse(raw); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-			go func() { _ = mygo.Shell.OpenExternal(raw) }()
-		}
-	}
-	done := func(id, raw, path string) {
-		pageLog()("download %s done", pathOf(raw))
-		tell(downloadNotice{ID: id, Name: filepath.Base(path), State: "done"})
-		go mygo.Shell.ShowItemInFolder(path)
-	}
+	d := downloads{p}
 	p.OnWillDownload(func(e *mygo.DownloadEvent) {
 		pageLog()("download %s → %s", pathOf(e.URL), e.Path)
 		name := filepath.Base(e.Path)
@@ -520,53 +511,20 @@ func (u *ui) guard(p *mygo.Page, origin string) {
 			name = e.SuggestedName
 		}
 		if origin == "" || e.Path == "" || originOf(e.URL) != origin {
-			tell(downloadNotice{ID: e.URL, Name: name, State: "start"})
+			d.tell(downloadNotice{ID: e.URL, Name: name, State: "start"})
 			return
 		}
 		e.PreventDefault()
-		raw, path := e.URL, e.Path
-		id := rand.Text()
-		key := downloadKey{p, id}
-		ctx, cancel := context.WithCancel(context.Background())
-		activeDownloads.Store(key, cancel)
-		tell(downloadNotice{ID: id, Name: name, State: "start", Cancellable: true})
-		go func() {
-			defer cancel()
-			defer activeDownloads.Delete(key)
-			var cs []*http.Cookie
-			if list, err := mygo.Cookies.List(mygo.CookieFilter{URL: raw}); err == nil {
-				for _, c := range list {
-					cs = append(cs, &http.Cookie{Name: c.Name, Value: c.Value})
-				}
-			}
-			err := fetch(ctx, raw, path, cs, func(got, total int64) {
-				d := downloadNotice{ID: id, Name: name, State: "progress", Got: &got, Total: total}
-				if total > 0 {
-					pct := int(float64(got) / float64(total) * 100)
-					d.Pct = &pct
-				}
-				tell(d)
-			})
-			if err != nil {
-				if ctx.Err() == context.Canceled {
-					pageLog()("download %s canceled", pathOf(raw))
-					tell(downloadNotice{ID: id, Name: name, State: "canceled"})
-					return
-				}
-				failed(id, raw, name, err)
-				return
-			}
-			done(id, raw, path)
-		}()
+		go d.fetch(e.URL, e.Path)
 	})
-	p.OnDownloadDone(func(d *mygo.Download) {
+	p.OnDownloadDone(func(l *mygo.Download) {
 		switch {
-		case d.Err == nil && d.Path != "":
-			done(d.URL, d.URL, d.Path)
-		case d.Err != nil:
-			failed(d.URL, d.URL, filepath.Base(d.Path), d.Err)
+		case l.Err == nil && l.Path != "":
+			d.done(l.URL, l.URL, l.Path)
+		case l.Err != nil:
+			d.failed(l.URL, l.URL, filepath.Base(l.Path), l.Err)
 		default:
-			tell(downloadNotice{ID: d.URL, Name: filepath.Base(d.Path), State: "gone"})
+			d.tell(downloadNotice{ID: l.URL, Name: filepath.Base(l.Path), State: "gone"})
 		}
 	})
 	p.SetPermissionHandler(func(r mygo.PermissionRequest) bool {
@@ -580,4 +538,57 @@ func (u *ui) guard(p *mygo.Page, origin string) {
 		}
 		return true
 	})
+}
+
+// downloads are those started from page p, told to it (guard).
+type downloads struct{ p *mygo.Page }
+
+func (d downloads) tell(n downloadNotice) { reply(d.p, map[string]any{"download": n}) }
+
+func (d downloads) failed(id, raw, name string, err error) {
+	pageLog()("download %s failed: %v; in the browser instead", pathOf(raw), err)
+	d.tell(downloadNotice{ID: id, Name: name, State: "failed"})
+	if u, err := url.Parse(raw); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		go func() { _ = mygo.Shell.OpenExternal(raw) }()
+	}
+}
+
+func (d downloads) done(id, raw, path string) {
+	pageLog()("download %s done", pathOf(raw))
+	d.tell(downloadNotice{ID: id, Name: filepath.Base(path), State: "done"})
+	go mygo.Shell.ShowItemInFolder(path) // a phone's: its share sheet, which saves it too
+}
+
+// fetch saves raw, of p's own Iridium, at path with p's cookies (download.go).
+func (d downloads) fetch(raw, path string) {
+	name, id := filepath.Base(path), rand.Text()
+	key := downloadKey{d.p, id}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	activeDownloads.Store(key, cancel)
+	defer activeDownloads.Delete(key)
+	d.tell(downloadNotice{ID: id, Name: name, State: "start", Cancellable: true})
+	var cs []*http.Cookie
+	if list, err := listCookies(mygo.CookieFilter{URL: raw}); err == nil {
+		for _, c := range list {
+			cs = append(cs, &http.Cookie{Name: c.Name, Value: c.Value})
+		}
+	}
+	err := fetch(ctx, raw, path, cs, func(got, total int64) {
+		n := downloadNotice{ID: id, Name: name, State: "progress", Got: &got, Total: total}
+		if total > 0 {
+			pct := int(float64(got) / float64(total) * 100)
+			n.Pct = &pct
+		}
+		d.tell(n)
+	})
+	switch {
+	case err == nil:
+		d.done(id, raw, path)
+	case ctx.Err() == context.Canceled:
+		pageLog()("download %s canceled", pathOf(raw))
+		d.tell(downloadNotice{ID: id, Name: name, State: "canceled"})
+	default:
+		d.failed(id, raw, name, err)
+	}
 }

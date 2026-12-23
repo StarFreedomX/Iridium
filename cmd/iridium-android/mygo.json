@@ -1,0 +1,12 @@
+{
+  "name": "Iridium",
+  "identifier": "ltd.kumo.iridium",
+  "version": "0.0.1",
+  "urlSchemes": ["iridium"],
+  "icon": "../../internal/desktop/assets/icon.png",
+  "android": {
+    "permissions": ["CAMERA", "RECORD_AUDIO"],
+    "adaptiveIcon": { "foreground": "icon-foreground.png", "background": "#2b2b2b" },
+    "splash": "#121212"
+  }
+}

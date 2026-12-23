@@ -266,7 +266,7 @@ func (c *Config) migrateName() {
 }
 
 // computerName is this computer's name at s: its own, else the host name.
-func (s Server) computerName() string { return cmp.Or(s.Computer, join.MachineName()) }
+func (s Server) computerName() string { return cmp.Or(s.Computer, machineName()) }
 
 func saveConfig(c Config) error {
 	p, err := configPath()

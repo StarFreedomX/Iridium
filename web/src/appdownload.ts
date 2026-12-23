@@ -13,7 +13,7 @@ export type AppDownload = {
   fallbackMB: number;
 };
 
-/** The desktop app's download for this computer, from the latest release; null: none fits. */
+/** The app's download for this computer or phone, from the latest release; null: none fits. */
 export function appDownload(ua = navigator.userAgent, touch = navigator.maxTouchPoints): AppDownload | null {
   const base = `${RELEASES_URL}/download/`;
   const arm = /arm64|aarch64/i.test(ua);
@@ -21,12 +21,16 @@ export function appDownload(ua = navigator.userAgent, touch = navigator.maxTouch
     const asset = `iridium-app-windows-${arm ? "arm64" : "amd64"}.exe`;
     return { url: base + asset, os: "Windows", asset, fallbackMB: arm ? 45 : 49 };
   }
+  if (/Android/.test(ua)) {
+    const asset = "iridium-app-android-arm64.apk";
+    return { url: base + asset, os: "Android", asset, fallbackMB: 31 };
+  }
   // A Mac's browser does not say its chip; Apple silicon is the one sold since 2020.
   if (/Macintosh/.test(ua) && touch <= 1) {
     const asset = "iridium-app-darwin-arm64.zip";
     return { url: base + asset, os: "macOS", asset, fallbackMB: 22 };
   }
-  if (/Linux/.test(ua) && !/Android/.test(ua)) {
+  if (/Linux/.test(ua)) {
     const asset = `iridium-app-linux-${arm ? "arm64" : "amd64"}`;
     return { url: base + asset, os: "Linux", asset, fallbackMB: arm ? 45 : 48 };
   }

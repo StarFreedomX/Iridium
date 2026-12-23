@@ -109,6 +109,7 @@ func (u *ui) sideSync() {
 	}
 	u.hubRefresh()
 	u.todoTell()
+	go u.keepUp()
 }
 
 // sideRestart opens address's stream again at once (its cookies changed: it read as another).
@@ -179,7 +180,7 @@ var pageCookieCache = struct {
 	list    func(mygo.CookieFilter) ([]mygo.Cookie, error)
 	now     func() time.Time
 }{
-	list: func(f mygo.CookieFilter) ([]mygo.Cookie, error) { return mygo.Cookies.List(f) },
+	list: listCookies,
 	now:  time.Now,
 }
 

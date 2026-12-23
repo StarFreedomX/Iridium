@@ -24,6 +24,7 @@ import { listFromDevice } from "./device/first";
 import { adminBash, agentsQ, canUseHost, cuHostsQ, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
+import { SERVERS_H, ServerHead, useServersOut } from "./serverrail";
 import { MobileCapsule } from "./mobilecapsule";
 import type { DockExtras } from "./mobiledock";
 import type { JumpBridge } from "./jump";
@@ -623,10 +624,11 @@ export function App() {
     />
   );
 
+  const serversOut = useServersOut();
   const main = (
     // On a phone a tap on the chat/home puts the sheet away (the user, 2026-11-06);
     // not one on its top bar.
-    <main className={cn("relative h-full min-w-0 flex-1 bg-paper", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
+    <main className={cn("relative min-w-0 flex-1 bg-paper", phone ? "min-h-0" : "h-full", !phone && "g-turn")} onClickCapture={phone && sheetOut ? (e) => !(e.target as Element).closest?.("header") && setSheet(false) : undefined}>
       <Suspense fallback={<Waiting />}>
         <Pane under={under} phone={phone}>
           {(at) =>
@@ -671,7 +673,7 @@ export function App() {
         <FileBrowserHandle.Provider value={filesAllowed ? filesHandle : null}>
         <AppTell />
         <PageMenu />
-        <div className="flex h-full overflow-hidden" data-still={params.get("still") === "1" || undefined}>
+        <div className={cn("flex h-full overflow-hidden", phone && "flex-col pt-[env(safe-area-inset-top)]")} data-still={params.get("still") === "1" || undefined}>
           {!phone && sidebar}
           {phone ? (
             main
@@ -688,7 +690,16 @@ export function App() {
               size="half"
               raised={jumping}
               name="phone"
-              head={GRIP + SHEET_HEAD}
+              head={GRIP + SHEET_HEAD + (serversOut ? SERVERS_H : 0)}
+              crown={
+                <ServerHead
+                  onDownload={() => {
+                    beginDockSwap(260);
+                    openSettings("app");
+                    setSheet(false);
+                  }}
+                />
+              }
               from={() => true}
               onPull={() => setSheetView("sessions")}
               label={sheetView === "inbox" ? t("nav.inbox") : t("nav.sessions")}

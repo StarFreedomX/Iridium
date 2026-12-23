@@ -4,6 +4,8 @@ import { useSyncExternalStore } from "react";
 import { onAnswer } from "./bridge";
 
 const EN: Record<string, string> = {
+  服务器: "Servers",
+  "仅支持 https 地址": "Only https addresses are supported",
   "{who} 请求": "{who} asks",
   命令行: "Command line",
   "以后都允许 {who}": "Always allow {who}",

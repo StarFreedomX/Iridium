@@ -179,7 +179,7 @@ export function PhoneDragHandle() {
       }}
       className="no-ring group/handle relative flex h-7 w-full shrink-0 cursor-grab items-center justify-center overflow-hidden [touch-action:none] select-none active:cursor-grabbing"
     >
-      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full opacity-75 group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-ink/30 group-focus-visible/handle:ring-offset-2 group-focus-visible/handle:ring-offset-paper transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
+      <span aria-hidden className="g-tint-grad-x h-1.5 w-11 rounded-full in-data-crown:bg-(--wave-on,#fff) in-data-crown:bg-none opacity-75 group-focus-visible/handle:ring-2 group-focus-visible/handle:ring-ink/30 group-focus-visible/handle:ring-offset-2 group-focus-visible/handle:ring-offset-paper transition-[opacity,transform] duration-(--dur-1) group-data-[sizing]/sheet:scale-x-115 group-data-[sizing]/sheet:opacity-100 group-data-[sizing]/win:scale-x-115 group-data-[sizing]/win:opacity-100" />
     </button>
   );
 }
@@ -476,7 +476,7 @@ export function glideSheet(name: string, out: boolean, tell: () => void) {
   painted(tell);
 }
 
-export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
+export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; crown?: ReactNode; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   // Going down, it keeps its size till it is down: a chat picked from the whole window's sheet put
@@ -842,9 +842,18 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, from:
       // Shut, past its own height.
       style={{ transform: outBy(open ? 1 : 0), height }}
     >
-      {name === "phone" && size !== "full" && <PhoneDragHandle />}
+      {/* The crown (serverrail.tsx): its ground goes up behind the grip to the sheet's own
+          corners, and what the sheet holds lies over its foot as a page of its own. */}
+      {crown ? (
+        <div ref={waveTint} data-tint-surface="" data-crown="" className="relative shrink-0 pb-4 [background:linear-gradient(90deg,var(--wave-a),var(--wave-deep))]">
+          <PhoneDragHandle />
+          {crown}
+        </div>
+      ) : (
+        name === "phone" && size !== "full" && <PhoneDragHandle />
+      )}
       {/* What it holds scrolls, with no bar; as tall as it, the one sized to fit. */}
-      <div ref={body} className={cn("relative min-h-0", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
+      <div ref={body} className={cn("relative min-h-0", !!crown && "-mt-4 rounded-t-xl bg-paper pt-2", fixed && "flex-1", size === "fit" ? "no-bar overflow-y-auto overscroll-contain" : "overflow-hidden")}>
         {children}
       </div>
       {/* What it holds goes on under the dock, fading out over it (kumo, 2026-12-22: it was cut off

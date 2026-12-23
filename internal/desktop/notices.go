@@ -19,6 +19,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/macapp"
 	"github.com/kumoSleeping/iridium/internal/osnotice"
+	"github.com/kumoSleeping/iridium/internal/phone"
 )
 
 // What waits on this person, told by the system's own notifications (docs/app.md "系统通知"): a
@@ -350,11 +351,17 @@ func (u *ui) startNotices() {
 		appLog()("notifications: %v", err)
 		return
 	}
-	center, err := osnotice.Open(osnotice.App{ID: macapp.ID, Name: "Iridium", Icon: macapp.Icon, Dir: filepath.Join(filepath.Dir(p), "notices")}, u.noticePressed)
+	app := osnotice.App{ID: macapp.ID, Name: "Iridium", Icon: macapp.Icon, Dir: filepath.Join(filepath.Dir(p), "notices")}
+	if isPhone {
+		app.Icon, _ = assets.ReadFile("assets/tray.png")
+		app.Asks, app.Told, app.Kept, app.KeptText = say("审批"), say("提醒"), say("后台运行"), say("后台运行中，接收通知")
+	}
+	center, err := osnotice.Open(app, u.noticePressed)
 	if err != nil {
 		appLog()("notifications: %v", err)
 		return
 	}
+	u.keepUp()
 	u.notices.run(center, u.alertFace)
 }
 
@@ -426,15 +433,12 @@ func (u *ui) sideAlerts(address string) {
 	if s == nil {
 		return
 	}
-	on := func(reminder string) bool {
-		return !c.DoNotDisturb && reminder != "badge" && reminder != "silent"
-	}
 	u.side.Lock()
 	if !u.side.sides[address].Up {
 		u.side.Unlock()
 		return
 	}
-	live := u.side.alerts(*s, on(s.ApprovalReminder), on(s.MentionReminder))
+	live := u.side.alerts(*s, c.reminds(s.ApprovalReminder), c.reminds(s.MentionReminder))
 	stands := u.side.alerts(*s, true, true)
 	u.side.Unlock()
 	// Which page is in front takes u.mu: not under the side's lock.
@@ -447,17 +451,30 @@ func (u *ui) sideAlerts(address string) {
 	u.notices.side(address, live, stands, shown)
 }
 
+// reminds: does what a server's reminder is for notify, 勿扰 and all?
+func (c Config) reminds(reminder string) bool {
+	return !c.DoNotDisturb && reminder != "badge" && reminder != "silent"
+}
+
+// notifies: does anything of a server logged in to?
+func (c Config) notifies() bool {
+	return slices.ContainsFunc(c.Servers, func(s Server) bool {
+		return s.LoggedIn && (c.reminds(s.ApprovalReminder) || c.reminds(s.MentionReminder))
+	})
+}
+
 // everySideAlerts is sideAlerts for every server: a reminder or 勿扰 changed.
 func (u *ui) everySideAlerts(c Config) {
 	for _, s := range c.Servers {
 		u.sideAlerts(s.URL)
 	}
+	go u.keepUp()
 }
 
 // focusedChannel: is channel at server the one in front of the person?
 func (u *ui) focusedChannel(server, channel string) bool {
 	w := mygo.FocusedWindow()
-	if w == nil {
+	if w == nil || phoneAway.Load() {
 		return false
 	}
 	u.mu.Lock()
@@ -483,6 +500,12 @@ func (u *ui) focusedChannel(server, channel string) bool {
 // openNoticeSettings opens the page of the system's settings where the app's notifications are on
 // or off.
 func openNoticeSettings() {
+	if isPhone {
+		if err := phone.NoticeSettings(); err != nil {
+			appLog()("notification settings: %v", err)
+		}
+		return
+	}
 	at := map[string]string{
 		"darwin":  "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + macapp.ID,
 		"windows": "ms-settings:notifications",

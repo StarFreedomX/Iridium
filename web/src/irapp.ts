@@ -41,6 +41,8 @@ export type AppServer = {
   approvalReminder?: string; // popup | badge | silent
   mentionReminder?: string; // notification | badge | silent
   link?: AppServerLink;
+  asks?: number; // the sessions waiting on this person there (side.go), for the phone's rail
+  running?: boolean;
 };
 export type AppState = {
   app: "ir-app";
@@ -65,7 +67,7 @@ export type AppState = {
   zoom?: number; // the pages' zoom factor
   shortcuts?: AppShortcuts;
   title?: string; // this Iridium's name in the app (its windows' titles); "": Iridium
-  os?: string; // the app's system: darwin, windows, linux
+  os?: string; // the app's system: darwin, windows, linux, android
   rail?: boolean; // the app's own key is its window's rail (internal/desktop/rail.go): none here
   error?: string; // what the last ask came to
   notice?: string;
@@ -354,8 +356,9 @@ function greet() {
   if (greeted || !b || typeof b.invoke !== "function") return;
   greeted = true;
   b.invoke("wails:runtime:ready");
-  // What this page can do, for the app: it hands a join code (appkey.tsx useGiveJoinCode).
-  b.invoke("ir:hello:joincode");
+  // What this page can do, for the app: it hands a join code (appkey.tsx useGiveJoinCode), it has
+  // the servers over its list on a phone (serverrail.tsx).
+  b.invoke("ir:hello:joincode servers");
   // The look as the app has it now: the address's (?theme=&fun=&lang=&sw=) is as it was when the
   // page was made, and a reload (刷新) keeps it.
   b.invoke("ir:look");

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/kumoSleeping/iridium/internal/phone"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/macapp"
@@ -63,6 +64,8 @@ type ui struct {
 	names     map[*mygo.Page]string // each page's name (picker, ask, w1…): mygo's have none
 	lamps     map[string]railLamps  // what each Iridium's page last said for the rail (rail.go)
 	nameNote  map[string]string     // why this computer's name was last not taken at an Iridium (its 名字 row)
+	crowned   map[string]bool       // the Iridiums whose page has the servers over its list (phone.go)
+	toldMarks map[string]railLamps  // what the pages were last told of each (tellMarks)
 	nwin      int
 	toldReady bool // the Iridiums' pages told an update is ready (updateChanged)
 	quitting  bool // the app quits: its windows of their own are opened again at the next start
@@ -458,9 +461,9 @@ func (u *ui) openMainIn(m *mainWin) {
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
 		if m != nil {
-			u.showHomeIn(m, "who")
+			u.showHomeIn(m, firstView)
 		} else {
-			u.showHome("who")
+			u.showHome(firstView)
 		}
 		return
 	}
@@ -501,7 +504,7 @@ func (u *ui) startWindows() {
 	}()
 	c, _ := loadConfig()
 	if len(c.Servers) == 0 {
-		u.showHome("who")
+		u.showHome(firstView)
 		return
 	}
 	u.mu.Lock()
@@ -710,8 +713,17 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			})
 			u.redraw()
 		}
+	case "download":
+		// A download link pressed on the phone, whose web view takes none (phoneJS).
+		if isPhone && originOf(arg) == originOf(server) {
+			go u.phoneDownload(p, arg)
+		}
 	case "home":
 		// Legacy app button on older pages: open App Settings in the web settings surface.
+		if isPhone {
+			go u.showHome("add") // its servers
+			return
+		}
 		go u.openAppSettings("")
 	case "needlogin":
 		// The Iridium's login page, in the app: the app's own instead (its passkey is in the browser).
@@ -729,7 +741,8 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 		}
 	case "hello":
 		// arg: what the page can do ("joincode" from every Iridium since v0.2.96; one before it
-		// paired by a card there, set here, none is left).
+		// paired by a card there, set here, none is left), "servers" (it has them over its list).
+		u.setCrowned(server, slices.Contains(strings.Fields(arg), "servers"))
 		reply(p, u.hello(c, server))
 		u.tellChrome(p)
 		u.settingsGreeted(p, server)
@@ -755,6 +768,10 @@ func (u *ui) message(p *mygo.Page, msg, origin string, logf func(string, ...any)
 			}
 		}
 	case "add":
+		if arg == "" {
+			go u.showHome("add")
+			return
+		}
 		go u.add(p, arg, true)
 	case "local":
 		// This computer's own Iridium, in the list and shown.
@@ -1138,6 +1155,11 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		reply(p, map[string]string{"error": "地址无效"})
 		return
 	}
+	if isPhone && strings.HasPrefix(a, "http://") {
+		// Android lets no web view load one unless the app's manifest says so, which MyGo's cannot.
+		reply(p, map[string]string{"error": "仅支持 https 地址"})
+		return
+	}
 	c, _ := loadConfig()
 	// One in the list and logged in, typed or pasted again: opened, its login kept. Logged in
 	// anew it asked for the browser's allow again (StarFreedomX, 2026-11-23).
@@ -1167,11 +1189,11 @@ func (u *ui) login(p *mygo.Page, arg string) {
 		st["added"] = true
 		reply(p, st)
 	}
-	name := join.MachineName()
+	name := machineName()
 	if s := c.server(a); s != nil {
 		name = s.computerName()
 	}
-	open := mygo.Shell.OpenExternal
+	open := openLogin
 	if invite != "" {
 		me := ""
 		// An issued link needs no passkey (since 2026-12-02): the window opens it itself, no
@@ -1193,12 +1215,17 @@ func (u *ui) login(p *mygo.Page, arg string) {
 			u.openIn(a, link) // logged in, the page says who it is ("me")
 			return
 		}
-		open = func(appURL string) error { return mygo.Shell.OpenExternal(inviteFor(invite, appURL, me)) }
+		open = func(appURL string) error { return openLogin(inviteFor(invite, appURL, me)) }
 	}
 	browserLogin(a, name, open, func(m map[string]string) {
 		m["server"] = a
 		reply(p, m)
 	}, func(link, who string) {
+		if isPhone {
+			if err := phone.Front(); err != nil {
+				appLog()("front: %v", err)
+			}
+		}
 		if c, _ := loadConfig(); c.server(a) == nil {
 			reply(p, state(c)) // removed as it was allowed: not opened
 			return
@@ -1254,7 +1281,7 @@ func (u *ui) pageState(c Config) map[string]any {
 	}
 	return u.upd.view().fields(map[string]any{"os": runtime.GOOS, "servers": list, "current": c.current(), "theme": c.Theme, "hasLocal": c.local() != nil,
 		"server": c.serverOn(), "hideDock": c.HideDock, "dnd": c.DoNotDisturb,
-		"shortcuts": c.Shortcuts.effective(), "hostName": join.MachineName(),
+		"shortcuts": c.Shortcuts.effective(), "hostName": machineName(),
 		"fun": c.Fun, "lang": c.Lang, "zoom": zoomOf(c), "version": version.Short(version.Version)})
 }
 
@@ -1272,7 +1299,7 @@ func (u *ui) checkUpdate(p *mygo.Page, st func() map[string]any) {
 // hello is what an Iridium's page learns of the app: that it is in it, the Iridiums in its
 // list, and the desktop app's settings state for the injected App Settings page.
 func (u *ui) hello(c Config, server string) map[string]any {
-	name := join.MachineName()
+	name := machineName()
 	if s := c.server(server); s != nil && !s.Local {
 		name = s.computerName()
 	}
@@ -1281,6 +1308,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 	notes := maps.Clone(u.nameNote)
 	u.mu.Unlock()
 	// Each Iridium in the list, with this computer as joined to it: its state, what it may do here.
+	marks := u.marks(c)
 	list := []map[string]any{}
 	for _, s := range c.Servers {
 		status := "未接入"
@@ -1306,6 +1334,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 			"alwaysAllow": s.AlwaysAllow, "approvalReminder": s.ApprovalReminder, "mentionReminder": s.MentionReminder,
 			// wants: its join is on with nothing to come in by; its page gets it a join code.
 			"wants": c.wantsCode(s),
+			"asks":  marks[s.URL].Asks, "running": marks[s.URL].Running,
 		}
 		if l, ok := rec.Links[s.URL]; ok {
 			e["link"] = l
@@ -1317,7 +1346,7 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		title = s.Title
 	}
 	out := map[string]any{
-		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": join.MachineName(),
+		"app": "ir-app", "version": version.Short(version.Version), "name": name, "hostName": machineName(),
 		"servers": list, "hasLocal": c.local() != nil, "server": c.serverOn(),
 		"hideDock": c.HideDock, "dnd": c.DoNotDisturb,
 		"canRestart": true,
@@ -1325,7 +1354,8 @@ func (u *ui) hello(c Config, server string) map[string]any {
 		"zoom": zoomOf(c), "shortcuts": c.Shortcuts.effective(),
 		"title": title, "os": runtime.GOOS,
 		// The app's own key is the rail's (mainwin.go): the page draws none (web/src/appkey.tsx).
-		"rail": true,
+		// On a phone it has the servers itself; one from before has not, and its key opens them.
+		"rail": !isPhone || u.isCrowned(server),
 	}
 	if version.Tagged() {
 		out["beta"] = c.betaOn()
@@ -1834,8 +1864,8 @@ const pageCSS = "html,body{overflow:hidden!important;overscroll-behavior:none!im
 
 // pageJS is put in every page the window shows: its errors, and a page still empty some seconds
 // after it loaded, go to the app's log (ir:jserror), there being no console to read in the app;
-// and the window's frame (chromeJS).
-var pageJS = chromeJS + `(function(){
+// and the window's frame (frameJS).
+var pageJS = frameJS() + `(function(){
 var q=[];function send(m){m=String(m).slice(0,2000);var w=window._wails;if(w&&w.invoke){try{w.invoke("ir:jserror:"+m)}catch(e){}}else{q.push(m)}}
 setInterval(function(){var w=window._wails;while(q.length&&w&&w.invoke){w.invoke("ir:jserror:"+q.shift())}},1000);
 addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&t.tagName){var u=String(t.currentSrc||t.src||t.href||"");if(/\/avatar\?|cloudflareinsights/.test(u))return;send("load failed: "+t.tagName.toLowerCase()+" "+u.slice(0,200));return}

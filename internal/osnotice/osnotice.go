@@ -1,6 +1,6 @@
 // Package osnotice shows the system's own notifications, with buttons that answer in the app:
 // macOS's UserNotifications, Windows' toasts and the desktop's org.freedesktop.Notifications, each
-// in pure Go. mygo's own have a title and a text, no buttons.
+// in pure Go, and Android's, in Kotlin (internal/phone). mygo's own have a title and a text, no buttons.
 //
 // Center is each system's: Open, then Show and Remove by the notification's ID. Show and Remove
 // may wait on the system: not for the UI thread, and one at a time.
@@ -12,8 +12,11 @@ import "errors"
 type App struct {
 	ID   string // letters, digits and dots, the same in every run (a Mac's is its bundle's own)
 	Name string
-	Icon []byte // PNG; Windows alone has none of the app's own to show
+	Icon []byte // PNG; Windows alone has none of the app's own to show; Android's status bar takes its alpha
 	Dir  string // a directory of the app's for the pictures (Windows)
+	// Android's: its kinds of notifications as the system's settings list them (what waits for an
+	// answer, what is told, the app kept running), and what the one of the last kind says.
+	Asks, Told, Kept, KeptText string
 }
 
 // Notice is one notification.

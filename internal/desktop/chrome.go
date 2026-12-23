@@ -64,6 +64,9 @@ type winChrome struct {
 // chromeFor is the window's keys on goos with its rail at at (left, top), hidden or not,
 // the page in the portrait layout (web/src/ui.tsx PHONE) or not.
 func chromeFor(goos, at string, hidden, portrait bool) winChrome {
+	if goos == "android" {
+		return winChrome{} // no window, no rail: the page has the servers (web/src/serverrail.tsx)
+	}
 	mac := goos == "darwin"
 	if portrait && at == "top" && hidden {
 		if mac {
@@ -294,3 +297,11 @@ d.appendChild(k);document.body.appendChild(d);document.documentElement.style.set
 setInterval(plain,1000);
 })();
 `, runtime.GOOS == "darwin") + css(`#root{box-sizing:border-box;padding-top:var(--ir-strip,0px)}`)
+
+// frameJS is what a page is given of its window: chromeJS; on a phone, which has none, phoneJS.
+func frameJS() string {
+	if isPhone {
+		return phoneJS
+	}
+	return chromeJS
+}

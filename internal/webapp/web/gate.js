@@ -835,7 +835,7 @@ async function showApp(id) {
   // What asks at the top left: its face (a computer, or a phone), its badge, its name; 请求登录 · where.
   $('app-ask').textContent = named ? r.data.name : r.data.platform || t('newDevice');
   $('app-from').textContent = [t('asks'), r.data.place ? regionName(r.data.place) : ''].filter(Boolean).join(' · ');
-  const phone = !named && /iPhone|iPad|Android/.test(r.data.platform || '');
+  const phone = r.data.phone || (!named && /iPhone|iPad|Android/.test(r.data.platform || ''));
   $('ask-computer').toggleAttribute('hidden', phone); // an SVG has no .hidden
   $('ask-phone').toggleAttribute('hidden', !phone);
   $('ask-badge').textContent = r.data.app ? 'Ir' : '>_';
@@ -844,7 +844,7 @@ async function showApp(id) {
   // None offered (the desktop app's, from this network: applogin.go matched): 允许 alone.
   const answer = (allow, pick) => async () => {
     const a = await api('/_ir/api/app/answer', allow ? { id, allow, pick } : { id, allow });
-    if (a.status === 200 && allow) allowed(!!r.data.app);
+    if (a.status === 200 && allow) allowed(!!r.data.app, r.data.phone);
     else if (a.status === 200) done(t('appDenied'));
     else if (a.status === 403 && a.data.code === 'wrong_number') done(t('wrongNumber'));
     else if (a.status === 404 || a.status === 409) done(t('appExpired'));
@@ -865,12 +865,22 @@ async function showApp(id) {
 
 /** Allowed: the desktop app comes to the front by itself (applogin.go); this tab closes if the
  *  browser lets a page close its tab (kumo, 2026-11-22), else it says so, large. A device added:
- *  it is in. */
-function allowed(app) {
+ *  it is in. The phone's app, allowed on that phone: its own link leads back to it, taken at once
+ *  where the browser lets a page open an app, else pressed. */
+function allowed(app, phone) {
   view('done');
   title(app ? 'appAllowed' : 'deviceAllowed');
-  document.querySelector('#v-done .note').textContent = app ? t('appBack') : '';
-  $('done-back').hidden = app;
+  const back = $('done-back');
+  const link = phone && /Android/.test(navigator.userAgent);
+  document.querySelector('#v-done .note').textContent = app && !link ? t('appBack') : '';
+  back.hidden = app && !link;
+  if (link) {
+    back.href = 'iridium://open';
+    back.className = 'btn';
+    back.textContent = t('appBack');
+    location.href = back.href;
+    return;
+  }
   if (app) setTimeout(() => window.close(), 600);
 }
 

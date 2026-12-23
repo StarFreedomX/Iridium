@@ -23,6 +23,11 @@ var enWords = map[string]string{
 	"本机的命令缺少系统授权：":                 "A command on this computer needs system access:",
 	"请从 Iridium.app 启动后再授权。":       "Launch Iridium.app to grant access.",
 
+	"审批":         "Approvals",
+	"提醒":         "Mentions and notes",
+	"后台运行":       "Running in the background",
+	"后台运行中，接收通知": "Running in the background for notifications",
+
 	"此电脑":     "This computer",
 	"设置":      "Settings",
 	"设置…":     "Settings…",
