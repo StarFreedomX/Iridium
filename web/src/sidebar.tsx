@@ -1752,8 +1752,6 @@ export function Row({ depth, flip, chevron, expanded, prepare, lead, icon, label
  *  bare: in a settings list (its rows' faces' column: the dots where the faces are). */
 export function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, label, end, bare }: { depth: number; flip: string; expanded?: boolean; prepare?: () => void; onClick: () => void; onExpandAll?: () => void; label: ReactNode; end?: ReactNode; bare?: boolean }) {
   const [at, setAt] = useMenuAt();
-  const menuEver = useEver(at !== null);
-  const anchor = usePointAnchor(at);
   const lp = useLongPress((p) => onExpandAll && setAt({ x: p.x, y: p.y }));
   const extra = onExpandAll
     ? {
@@ -1781,14 +1779,10 @@ export function MoreRow({ depth, flip, expanded, prepare, onClick, onExpandAll, 
         bare={bare}
         face={bare}
       />
-      {menuEver && onExpandAll && (
-        <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-          <MenuPortal>
-            <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-              <MenuItems items={[{ icon: <UnfoldVertical size={15} />, label: t("menu.expandAll"), run: onExpandAll }]} />
-            </Menu.Positioner>
-          </MenuPortal>
-        </Menu.Root>
+      {onExpandAll && (
+        <RowMenu at={at} close={() => setAt(null)}>
+          <MenuItems items={[{ icon: <UnfoldVertical size={15} />, label: t("menu.expandAll"), run: onExpandAll }]} />
+        </RowMenu>
       )}
     </>
   );
@@ -1888,7 +1882,6 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
   // Its menu opened only with something in it (a node's group may have nothing).
   const menu = useRef(false);
   const lp = useLongPress((p) => menu.current && setAt({ x: p.x, y: p.y }), { onHeldMove: movable ? (row, from, pid) => (setAt(null), touchDrag({ kind: "ws", id: wkey, lane }, row, from, pid)) : undefined });
-  const anchor = usePointAnchor(at);
   // The group's voice, its way in (kumo, 2026-11-16).
   const voice = useVoiceItem(id);
   const hk = hiddenKey(id, node?.id);
@@ -2006,13 +1999,9 @@ function WsRow({ avatar, groupColor, flip, id, name, root, sessions, hung, machi
         dim={dim}
         extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), menu.current && setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
       />
-      <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems items={items} foot={<ViewPick mode={mode} hasAbove={items.length > 0} index={items.length} />} tags={tags} />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      <RowMenu at={at} close={() => setAt(null)}>
+        <MenuItems items={items} foot={<ViewPick mode={mode} hasAbove={items.length > 0} index={items.length} />} tags={tags} />
+      </RowMenu>
     </>
   );
 }
@@ -2055,7 +2044,6 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
   const [renaming, setRenaming] = useState(false);
   const [at, setAt] = useMenuAt();
   const lp = useLongPress((p) => setAt({ x: p.x, y: p.y }));
-  const anchor = usePointAnchor(at);
   return (
     <>
       <Row
@@ -2091,21 +2079,17 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
           ...dropTarget("ws", FAV, FAV_HEAD, () => {}, { kind: "s", lane: ANY, line: dropMark({ kind: "ws", id: FAV, lane: FAV_HEAD }), edge: "bottom", drop: (d) => void placeFavorite(d.id, first, "top") }),
         }}
       />
-      <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems
-              items={[
-                { icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) },
-                ...(onPin ? [{ icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, label: pinned ? t("nav.favUnpin") : t("nav.favPin"), run: onPin }] : []),
-                // Asked again in place (docs/前端设计规范.md "确认在原处").
-                { icon: <BookmarkX size={15} />, label: t("menu.unfavoriteAll"), sure: t("menu.unfavoriteAllSure"), run: clearFavorites },
-              ]}
-              tags={{ value: color, set: setFavoritesColor }}
-            />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      <RowMenu at={at} close={() => setAt(null)}>
+        <MenuItems
+          items={[
+            { icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) },
+            ...(onPin ? [{ icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, label: pinned ? t("nav.favUnpin") : t("nav.favPin"), run: onPin }] : []),
+            // Asked again in place (docs/前端设计规范.md "确认在原处").
+            { icon: <BookmarkX size={15} />, label: t("menu.unfavoriteAll"), sure: t("menu.unfavoriteAllSure"), run: clearFavorites },
+          ]}
+          tags={{ value: color, set: setFavoritesColor }}
+        />
+      </RowMenu>
     </>
   );
 }
@@ -2714,7 +2698,6 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
     // Pinned: above the sessions at its group's root (reorder.ts).
     ...(real ? [f.pinned ? { icon: <PinOff size={15} />, label: t("menu.unpin"), run: () => pin(f.path, false) } : { icon: <Pin size={15} />, label: t("menu.pin"), run: () => pin(f.path, true) }] : []),
   ];
-  const anchor = usePointAnchor(at);
   return (
     <>
       <Row
@@ -2741,29 +2724,35 @@ function FolderRow({ f, depth, label, hung, open, prepare, onToggle, foldBack, n
         dim={dim}
         extra={{ ...lp, onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })), onClickCapture: lp.onClickCapture, ...dragging }}
       />
-      <Menu.Root open={at !== null} onOpenChange={(o) => !o && setAt(null)}>
-        <MenuPortal>
-          <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-            <MenuItems items={items} tags={tags} />
-          </Menu.Positioner>
-        </MenuPortal>
-      </Menu.Root>
+      <RowMenu at={at} close={() => setAt(null)}>
+        <MenuItems items={items} tags={tags} />
+      </RowMenu>
     </>
+  );
+}
+
+/** A row's menu where the row was pressed (useMenuAt): made as it is first opened, not with every row
+ *  that has one, each drawn again with its group. */
+function RowMenu({ at, close, children }: { at: { x: number; y: number } | null; close: () => void; children: ReactNode }) {
+  const anchor = usePointAnchor(at);
+  return useEver(at !== null) && (
+    <Menu.Root open={at !== null} onOpenChange={(o) => !o && close()}>
+      <MenuPortal>
+        <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
+          {children}
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
   );
 }
 
 function SessionMenu({ s, at, close, rename, onPick, viewPick }: { s: Session; at: { x: number; y: number } | null; close: () => void; rename: () => void; onPick?: () => void; viewPick?: SidebarMode }) {
   const full = useHostAccess();
   const items = sessionActions(s, rename, full, onPick);
-  const anchor = usePointAnchor(at);
   return (
-    <Menu.Root open={at !== null} onOpenChange={(o) => !o && close()}>
-      <MenuPortal>
-        <Menu.Positioner anchor={anchor} side="bottom" align="start" sideOffset={4} collisionPadding={8} className="z-50">
-          <MenuItems items={items} foot={viewPick ? <ViewPick mode={viewPick} hasAbove={items.length > 0} index={items.length} /> : undefined} tags={sessionTags(s, full)} />
-        </Menu.Positioner>
-      </MenuPortal>
-    </Menu.Root>
+    <RowMenu at={at} close={close}>
+      <MenuItems items={items} foot={viewPick ? <ViewPick mode={viewPick} hasAbove={items.length > 0} index={items.length} /> : undefined} tags={sessionTags(s, full)} />
+    </RowMenu>
   );
 }
 

@@ -241,22 +241,29 @@ export async function unload(list: Session[]) {
 
 const IDLE_EVERY = 30_000;
 
-/** Session id's copy written when the page is idle (its first screen just came). */
-const due = new Set<string>();
+const BUSY = new Set(["running", "compacting"]);
+const busy = (id: string) => BUSY.has(rowIn(getCarried<Session[]>("list"), id)?.status ?? "");
+
+/** A few together, once things are still. */
+const STILL = 800;
+/** Session id's copy written when the page is idle, once it is still (its first screen just came, a
+ *  message or a step in it). One already kept, being written in, is not written at each piece, each
+ *  time the whole of it, but as its turn ends (watch), or IDLE_EVERY after it began to change. */
+const due = new Map<string, number>();
 let dueAt: ReturnType<typeof setTimeout> | undefined;
 export function saveSoon(id: string) {
-  due.add(id);
-  if (dueAt !== undefined) return;
-  const go = () => {
-    dueAt = undefined;
-    const ids = [...due];
-    due.clear();
-    void save(ids).catch(() => {});
-  };
-  // A few together, once things are still.
-  dueAt = setTimeout(() => (typeof requestIdleCallback === "function" ? requestIdleCallback(go, { timeout: 3_000 }) : go()), 800);
+  if (!due.has(id)) due.set(id, Date.now());
+  dueAt ??= setTimeout(look, STILL);
 }
-const BUSY = new Set(["running", "compacting"]);
+function look() {
+  dueAt = undefined;
+  const ids = [...due].flatMap(([id, since]) => (written.has(id) && busy(id) && Date.now() - since < IDLE_EVERY ? [] : [id]));
+  for (const id of ids) due.delete(id);
+  if (due.size) dueAt = setTimeout(look, STILL * 5);
+  if (!ids.length) return;
+  const go = () => void save(ids).catch(() => {});
+  typeof requestIdleCallback === "function" ? requestIdleCallback(go, { timeout: 3_000 }) : go();
+}
 
 /** Writes as turns end, as the page goes to the background, and when idle; lets go of the
  *  archived and the deleted as the list says. */
@@ -299,8 +306,6 @@ export function watch() {
   // The app quit (a web view gone with no visibilitychange): what is held written as it goes.
   addEventListener("pagehide", () => void save().catch(() => {}));
   setInterval(() => {
-    const list = getCarried<Session[]>("list") ?? [];
-    const busy = new Set(list.filter((s) => BUSY.has(s.status)).map((s) => s.id));
-    soon([...new Set([...keptChannelIds(), ...heldChats().map((c) => c.log.id)])].filter((id) => !busy.has(id)));
+    soon([...new Set([...keptChannelIds(), ...heldChats().map((c) => c.log.id)])].filter((id) => !busy(id)));
   }, IDLE_EVERY);
 }
