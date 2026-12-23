@@ -8,7 +8,7 @@ import { stackShadow, stackSlots, type StackSlot } from "../../facestack";
 import { farNode } from "../../node";
 import { hasPicCame, keepPicBitmap, keptPicAny, KeptBitmap, notePicCame, picToken } from "../../piccache";
 import { useCarried } from "../../store";
-import { opened } from "../../stream";
+import { AGAIN_AFTER, opened } from "../../stream";
 import { appPrefix, loginID, personPattern, recordID, who } from "../../who";
 import { Avatar, cn, Logo } from "../../ui";
 
@@ -47,7 +47,6 @@ opened.add((node) => {
   if (node) return;
   askAgain();
 });
-const AGAIN_AFTER = [2_000, 10_000, 60_000];
 const tries = new Map<string, number>();
 function failed(src: string) {
   const n = (tries.get(src) ?? 0) + 1;

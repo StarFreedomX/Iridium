@@ -20,6 +20,9 @@ export const events = new Set<(e: SatoriEvent) => void>();
 /** Told each time the stream opens (node undefined) or a linked node comes back online (node ID):
  *  drafts go, new blocks and views are fetched. */
 export const opened = new Set<(node?: string) => void>();
+/** A small thing read and not come (a face, a line's steps) is asked for again by itself: as the
+ *  stream opens again, and this long after each failure in turn. */
+export const AGAIN_AFTER = [2_000, 10_000, 60_000];
 /** Notifies opened listeners that linked node id transitioned back to online. */
 export const notifyNodeOpened = (node: string) => opened.forEach((f) => f(node));
 

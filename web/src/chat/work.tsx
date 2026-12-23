@@ -19,6 +19,7 @@ import { toast } from "../toast";
 import { heldStep, readStep, waitOpen } from "./recordopen";
 import { CAN_ALL, type Can } from "../who";
 import { useCarried, useCarriedPick, useListRow } from "../store";
+import { AGAIN_AFTER, opened } from "../stream";
 import { t, useLang } from "../i18n";
 import { cn, isPhone, keep, kept, PopSurface } from "../ui";
 import { useAway, Where } from "./away";
@@ -218,10 +219,12 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     return () => clearTimeout(id);
   }, [reached, began, work?.running, work?.steps]);
   const reveal = useRef<HTMLDivElement>(null);
-  // A failed record request must leave the channel summary usable and retryable.
-  const [unread, setUnread] = useState(false);
+  // How many reads of its record failed in a row. It is read again by itself (below); from the
+  // second on that is said, over the channel's own summary, still usable.
+  const [misses, setMisses] = useState(0);
   // Refused (403): not to be had by trying again; the line says so instead of offering a retry.
   const [refused, setRefused] = useState(false);
+  const unread = refused || misses > 1;
   const [attempt, retry] = useState(0);
   const limit = work && end === undefined ? Math.max(steps, 1) : undefined;
   // The line and its expanded list read the same summaries. Opening or filtering the list
@@ -231,13 +234,23 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     if (whole && !running) return;
     let active = true;
     void readSteps(session, from, end, work && end === undefined ? steps : undefined)
-      .then(() => { if (active) setUnread(false); }, (e: unknown) => {
+      .then(() => { if (active) (setMisses(0), setRefused(false)); }, (e: unknown) => {
         if (!active) return;
-        setUnread(true);
+        setMisses((n) => n + 1);
         setRefused(faultOf(e) === "no_permission");
       });
     return () => { active = false; };
   }, [opens, open, session, from, steps, running, end, thinking, whole, attempt]);
+  useEffect(() => {
+    if (!misses || refused) return;
+    const again = () => retry((x) => x + 1);
+    const at = farNode(session);
+    const back = (node?: string) => { if (!node || node === at) again(); };
+    opened.add(back);
+    const after = AGAIN_AFTER[misses - 1];
+    const id = after === undefined ? undefined : setTimeout(again, after);
+    return () => { opened.delete(back); clearTimeout(id); };
+  }, [misses, refused, session]);
   const after = span?.after;
   const recorded = useMemo(() => (end === undefined && after === undefined ? blocks : blocks?.filter((b) => (end === undefined || parseInt(b.at) < end) && (after === undefined || parseInt(b.at) >= after))), [blocks, end, after]);
   const all = useMemo(() => (recorded ? allStepsOf(recorded, running, limit) : undefined), [recorded, running, limit]);
