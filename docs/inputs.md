@@ -133,7 +133,7 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些机器、是什么系�
 两层，和话的两层对应：
 
 - 会话的账：进程启动时的系统提示哈希（`BaseSystem`、`BasePersona`）、之后用 `<update>` 给过、还在上下文里的那份提示的哈希（`ToldUpdate`）、名字、颜色、角色模型模式、角色说明哈希、叫起次数、待办提过几次、等着下次说的提醒、等额度恢复接着做的那次叫起（`Back`）、上一个回合的工作频道（`Work`）、没说过的压缩（`Compacted`）、给过谁电脑的那一行（`Computers`，按人记哈希）。
-- 频道的账（每个频道一份）：给到哪个进程、给过的成员表（哈希和表外的人）、频道名、文件夹组、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
+- 频道的账（每个频道一份）：给过的成员表（哈希和表外的人）、频道名、文件夹组、叫起次数、待办提过几次。读到第几条是成员自己的（`channel_members.seen`），不在账上，压缩、重启也不动。
 
 存在库里（`ledgers` 表，迁移 69）。每次送 2、3、5 前拿账和现在比，只给不同的。
 
@@ -141,7 +141,7 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些机器、是什么系�
 | --- | --- | --- |
 | 系统 | 版本更新，提示改了 | 只给进程还拿着旧提示的（一直在跑的；续接时不重读提示的 Codex、agy）：它手上的（`ToldUpdate`，没有就是 `BaseSystem`）不是当前这份时，在 `<update reason="updated">` 里给现在的 `<rules>`、`<ir>` 全文（`assemble.Instructions`），写明替换旧的，末尾一句说回合的话发到哪个工作频道。只给一次；规则只有系统提示这一份文字（kumo，2026-12-23）。Codex 用 `thread/inject_items` 作为 developer 消息（旧 Codex 照放进这一轮）。Claude、pi、dsh 起进程（含续接）都重读提示，不送 |
 | 系统 | 版本更新，工具挂载改了 | `proc.json` 记启动时的驱动工具指纹（`ToolsHash`：hooks / MCP / extension / allow 规则）。进程空闲过 `givenFor` 后由 `reapOnce` 静默停掉，下次消息自动续接拉起新进程挂上新工具 |
-| 系统 | 进程重启 | 系统提示重给；频道的账按进程号作废（账上记着给的是哪个进程，和现在的不同就当没给过，通知晚到也不怕）。Codex、agy 例外：续接的会话沿用开头那份系统提示（Codex 的 `developerInstructions`、agy 只在 `session/new` 给），`BaseSystem` 保持旧值，靠 `<update>` 补齐（`agents.Info.KeepsPrompt`） |
+| 系统 | 进程重启 | 系统提示重给；频道的账不动：续接的是原会话，给过的话还在（kumo，2026-12-24；之前按进程号作废，7 天里同一份成员表重发 744 次，约占全部输入的 3%）。Codex、agy 例外：续接的会话沿用开头那份系统提示（Codex 的 `developerInstructions`、agy 只在 `session/new` 给），`BaseSystem` 保持旧值，靠 `<update>` 补齐（`agents.Info.KeepsPrompt`） |
 | 系统 | 上下文压缩 | 频道的账、`ToldUpdate` 和 `Computers` 清掉；下一份输入的 `<update reason="compacted">` 只说回合的话发到哪个工作频道、`ir say` 只用于别的频道。系统提示压缩后还在（2026-12-23 各压两次：Codex 0.178、agy、dsh 0.2.2 答得出只有系统提示里才有的事；OpenCode 1.19 的请求里原样带着；pi 1.10 把它整份存进压缩记录）；还拿着旧提示的，压缩丢掉了后来给的那份，再给一次全文（`KeepsPrompt` 会话若中途改过角色，一并重补 `<role>`） |
 | 系统 | 这个回合的人的电脑变了 | 他的下一份输入的 `<iridium>` 里重给那一行 |
 | 系统 | 新回合的工作频道和上一个回合的不同 | `<iridium>` 里一行，带旧频道的 ID |

@@ -487,11 +487,6 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	c = assemble.Channel{ID: ch, Pull: r.host.HasIR(to), Ir: at.ir()}
 	c.Msgs, c.More = assemble.Fit(msgs, o.Calling != nil)
 	cl, had := r.ledger.ChannelLedger(to, ch)
-	// Its process started since it was given this channel: what it was given is gone with it.
-	if proc := r.procOf(to); had && cl.Proc != proc {
-		cl, had = ledger.Channel{Calls: cl.Calls, TitleAt: cl.TitleAt}, false
-	}
-	cl.Proc = r.procOf(to)
 	if o.Only {
 		return c, cl, upTo, count, named, nil
 	}
@@ -780,19 +775,6 @@ func (r *Relay) ownWords(to string, call bool, work workAt, evs ...string) (w as
 	}
 }
 
-// procOf is the number of session's agent process the words given now reach: the one running,
-// else the next one, which they start.
-func (r *Relay) procOf(id string) int {
-	st, err := r.ss.State(id)
-	if err != nil {
-		return 0
-	}
-	if st.Live {
-		return st.Proc
-	}
-	return st.Proc + 1
-}
-
 // namesSince is the change of the system prompt (prompts/changes.json) since which an agent's
 // name is the one it chose (0.2.113; docs/channels.md "称呼"): a ledger of before kept another.
 const namesSince = 5
@@ -865,8 +847,8 @@ func (r *Relay) OwnChannel(id, ch string) {
 }
 
 // lifeNotice keeps the ledgers to what session n is of lost (docs/inputs.md "账"): compacted, its
-// channels' words given again; started, its system prompt given anew (unless it was kept), the
-// channels' too. Told for a session another Iridium runs as well (it forwards its notices): the
+// channels' words given again; started, its system prompt given anew (unless it was kept): its
+// conversation goes on, the channels' words in it. Told for a session another Iridium runs as well (it forwards its notices): the
 // channels here are this Iridium's, its own ledger that one's (home).
 func (r *Relay) lifeNotice(n session.Notice) {
 	h := r.home(n.Session)
@@ -877,8 +859,6 @@ func (r *Relay) lifeNotice(n session.Notice) {
 		h.compacted(n.Session)
 		return
 	}
-	// Started: the channels' ledgers hold the process they were given to (procOf), so a channel's
-	// words are given again whole however late this is told.
 	h.started(n)
 }
 
