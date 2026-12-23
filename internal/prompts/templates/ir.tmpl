@@ -1,7 +1,7 @@
 {{- /* <ir>: how to use ir, in short; ir api help has the rest. Only for an agent that has ir. Data: assemble.Self. */ -}}
 {{define "ir" -}}
 <ir>
-ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
+ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k@=- (stdin) | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
 Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages.
 ICU (Iridium Computer Use): the icu tool sees and operates app windows in the background, on this computer, a Link host host@<node>, or <name>@<node> with Computer Use on (ir help icu).
 Recall: POST internal/recall q='<words>': search your channels' messages.
