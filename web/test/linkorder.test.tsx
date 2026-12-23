@@ -1,4 +1,4 @@
-// Link ordering across settings & invite/role lists, removal of the Agents settings page,
+// Link ordering across settings & invite/role lists,
 // and channel member removal forcing archive when an agent belongs to only one active channel.
 import { Dialog } from "@base-ui/react/dialog";
 import { Tooltip } from "@base-ui/react/tooltip";
@@ -115,8 +115,8 @@ describe("linkorder helpers", () => {
   });
 });
 
-describe("SettingsWindow without Agents page and with Link drag-to-reorder", () => {
-  test("omits Agents row and syncs Link order across Link, Members, and Roles sections on drag", async () => {
+describe("SettingsWindow with Link drag-to-reorder", () => {
+  test("syncs Link order across Link, Members, and Roles sections on drag", async () => {
     const settings: Settings = { idleReap: "30m", modes: {}, lang: "zh", beta: false, sync: [], linkOrder: ["node_c", "node_a", "node_b"], linkDirect: { on: false, nets: [] } };
     const apps: Apps = { apps: [HOST, PEER_A, PEER_B, PEER_C], logins: LOGINS, invites: [], links: [LINK_A, LINK_B, LINK_C], full: true };
     queryClient.setQueryData(["me"], ME);
@@ -134,11 +134,8 @@ describe("SettingsWindow without Agents page and with Link drag-to-reorder", () 
       </Dialog.Root>,
     );
 
-    // Agents settings row is completely gone.
-    expect(host.querySelector('[data-flip="settings:managed"]')).toBeNull();
-
     const labels = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)].map((el) => el.getAttribute("aria-label"));
-    const names = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)].map((el) => el.querySelector(".truncate")?.textContent?.trim());
+    const names = (sel: string) => [...host.querySelectorAll<HTMLElement>(sel)].map((el) => /Alpha|Beta|Gamma/.exec(el.textContent!)?.[0]);
     expect(labels('section[aria-label="Link"] [data-flip^="settings:k:"]')).toEqual(["Gamma", "Alpha", "Beta"]);
 
     // Drag Beta above Gamma on the single-page Link list.
@@ -168,7 +165,7 @@ describe("SettingsWindow without Agents page and with Link drag-to-reorder", () 
 
     // Switch to Members and Roles overview pages and confirm the same peer order applies there too.
     await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
-    expect(names('[data-flip^="item:m:lk_"]')).toEqual(["来自 Beta 的成员", "来自 Gamma 的成员", "来自 Alpha 的成员"]);
+    expect(names('[data-flip^="item:m:lk_"]')).toEqual(["Beta", "Gamma", "Alpha"]);
     await act(async () => host.querySelector<HTMLElement>('[data-flip="settings:roles"]')!.click());
     expect(names('[data-flip^="item:r:node_"]')).toEqual(["Beta", "Gamma", "Alpha"]);
   });

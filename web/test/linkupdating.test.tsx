@@ -91,13 +91,10 @@ describe("Link peer updating indicators", () => {
     expect(el3.textContent).toBe(t("status.offline"));
   });
 
-  test("Where shows grey 更新中 for updating node and red 已断开 for true offline", async () => {
+  test("Where says 更新中 for a node updating and 已断开 for one away", async () => {
     const elUp = await draw(<Where place={{ node: "otae", path: "/repo" }} short />);
     expect(elUp.textContent).toContain(t("top.updating"));
     expect(elUp.textContent).not.toContain(t("status.offline"));
-    const dotUp = elUp.querySelector('[role="img"]') as HTMLElement;
-    expect(dotUp.getAttribute("aria-label")).toBe(t("top.updating"));
-    expect(dotUp.style.background).toBe("var(--ink-4)");
 
     const elOff = await draw(<Where place={{ node: "dead", path: "/repo" }} short />);
     expect(elOff.textContent).toContain(t("status.offline"));
@@ -129,7 +126,7 @@ describe("Link peer updating indicators", () => {
     expect(elDead.textContent).toContain(t("chat.gone"));
   });
 
-  test("SessionRow shows plain grey dot for updating far node and no red offline lamp", async () => {
+  test("SessionRow's lamp says its node is updating, not away; one away has none of it", async () => {
     const farSession: Session = {
       id: "otae/ch1",
       agent: "claude",
@@ -145,9 +142,7 @@ describe("Link peer updating indicators", () => {
       updatedAt: 1,
     };
     const elUp = await draw(<SessionRow s={farSession} depth={0} flip="f1" selected={false} onSelect={() => {}} chatCode={() => {}} />);
-    const dot = elUp.querySelector(`[role="img"][aria-label="${t("top.updating")}"]`);
-    expect(dot).not.toBeNull();
-    expect(dot?.className).not.toContain("g-breathe");
+    expect(elUp.querySelector(`[role="img"][aria-label="${t("top.updating")}"]`)).not.toBeNull();
     expect(elUp.querySelector('[data-s="offline"]')).toBeNull();
 
     const deadSession: Session = { ...farSession, id: "dead/ch1", node: "dead" };

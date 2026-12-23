@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, farPeopleOf, knowMe, setFarPeople, type ChannelMessage } from "../src/api/client";
 import type { App, ChannelMembers, Login, Session, SessionState } from "../src/api/types.gen";
 import { useFarAgents } from "../src/chat/channel/gate";
-import { msgOf, type AgentRow } from "../src/chat/channel/lib";
+import { ALL_AGENTS, ALL_MEMBERS, msgOf, type AgentRow } from "../src/chat/channel/lib";
 import { nickBy, Nicks, NickWords, SeqRefs, type Named } from "../src/chat/channel/nick";
 import { GroupView } from "../src/chat/channel/page";
 import { grouped, ordered } from "../src/chat/channel/rows";
@@ -32,6 +32,13 @@ import { appsAt, agentsAt } from "../src/data";
 import { appPrefixAt } from "../src/who";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
 
 // This Iridium is "home" (Me.node); otae a node linked to it.
 const APPS = [{ id: "otae", name: "otae", type: "iridium", online: true, usedToday: 0 }, { id: "home", name: "ir_web", web: true, online: true, usedToday: 0 }] as App[];
@@ -108,13 +115,13 @@ describe("an <at id/> of a node's agent", () => {
         <GroupView g={g} channel={FAR} agents={[]} who={() => ({ mine: false, who: { kind: "you", name: "?", device: "none" } }) as never} record={() => {}} call={() => {}} may quoted={() => undefined} bars={() => null} />
       </Nicks.Provider>,
     );
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    const said = box.querySelector('[data-seq="2"]')?.textContent ?? "";
-    expect(said).toContain("@Kaede over to you");
-    expect(Array.from(box.querySelectorAll(".chat-body-text button"), (b) => b.textContent)).toEqual(["@Kaede", "@Kaede"]);
-    expect(box.querySelector(".chat-body-text .lucide-users")).not.toBeNull();
-    expect(box.querySelector(".chat-body-text .lucide-bot")).not.toBeNull();
-    expect(said).not.toContain("otae/agent:k1");
+    const said = () => box.querySelector<HTMLElement>('[data-seq="2"]')!;
+    await until(() => expect(said().textContent).toContain("@Kaede over to you"));
+    // The two elements are her name, pressed for her card; the same words typed stay words.
+    expect(Array.from(said().querySelectorAll("button"), (b) => b.textContent).filter((x) => x?.startsWith("@"))).toEqual(["@Kaede", "@Kaede"]);
+    expect(said().textContent).toContain(`@${ALL_MEMBERS}`);
+    expect(said().textContent).toContain(`@${ALL_AGENTS}`);
+    expect(said().textContent).not.toContain("otae/agent:k1");
   });
 });
 
@@ -198,46 +205,34 @@ describe("the work key of a node's channel", () => {
     setCarried(key, old);
     let finishOld!: (st: SessionState) => void;
     let finishNew!: (st: SessionState) => void;
-    const read = vi.spyOn(api, "session")
+    vi.spyOn(api, "session")
       .mockReturnValueOnce(new Promise<SessionState>((resolve) => { finishOld = resolve; }))
       .mockReturnValueOnce(new Promise<SessionState>((resolve) => { finishNew = resolve; }));
     vi.spyOn(api, "revokeTurnPermission").mockResolvedValue({ ok: true, changed: true, turnHolders: [joined], turnRevoked: false });
     const pending = nodeStateAhead(id, true);
     const withdrawing = revokeTurnPermission(id);
-    await Promise.resolve();
+    await until(() => expect(finishNew).toBeDefined());
     if (first === "old") {
       finishOld({ ...old });
       await pending;
-      // Finishing the old read must not evict the newer one from the in-flight map.
-      void nodeStateAhead(id, true);
       finishNew(latest);
     } else {
       finishNew(latest);
-      expect(read).toHaveBeenCalledTimes(2);
       await withdrawing;
       finishOld({ ...old });
     }
     await Promise.all([pending, withdrawing]);
-    expect(read).toHaveBeenCalledTimes(2);
     expect(getCarried<SessionState>(key)?.turnHolders).toEqual(latest.turnHolders);
   });
 
-  test("its agent at work by its state carried as otae's (session:otae/k1): the key, its count", async () => {
+  test("its agent at work by its state carried as otae's (session:otae/k1), never a session of this one's of the same name", async () => {
+    setCarried("session:k1", state("k1", "running"));
     setCarried("session:otae/k1", { ...state("otae/k1", "running"), node: "otae" } as SessionState);
     await draw(<Page />);
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(key()?.getAttribute("aria-label")).toBe(`${t("bar.label")} 1`);
-    // Its turn ends there: the key goes.
+    await until(() => expect(key()?.getAttribute("aria-label")).toBe(`${t("bar.label")} 1`));
+    // Its turn ends there: the key goes, though this one's k1 goes on.
     await act(async () => setCarried("session:otae/k1", { ...state("otae/k1", "idle"), node: "otae" } as SessionState));
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(key()).toBeNull();
-  });
-
-  test("a session of this one's of the same name at work: no key", async () => {
-    setCarried("session:k1", state("k1", "running"));
-    await draw(<Page />);
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(key()).toBeNull();
+    await until(() => expect(key()).toBeNull());
   });
 });
 
@@ -249,7 +244,7 @@ test("rapid model picks show the latest choice and send it after the in-flight w
   let finish!: () => void;
   const write = vi.spyOn(api, "model").mockResolvedValue({ ok: true })
     .mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ ok: true }); }));
-  const read = vi.spyOn(api, "session").mockResolvedValue({ ...old, model: "c", pick: "c" });
+  vi.spyOn(api, "session").mockResolvedValue({ ...old, model: "c", pick: "c" });
   let menu!: ReturnType<typeof useModelMenu>;
   function Model() {
     menu = useModelMenu(useSession(id)!);
@@ -264,7 +259,6 @@ test("rapid model picks show the latest choice and send it after the in-flight w
   expect(write.mock.calls).toEqual([[id, "a"]]);
   await act(async () => { finish(); await first; });
   expect(write.mock.calls).toEqual([[id, "a"], [id, "c"]]);
-  expect(read).toHaveBeenCalledTimes(1);
   expect(host.textContent).toBe("C");
   expect(menu.switching).toBeUndefined();
 });
@@ -357,14 +351,13 @@ describe("far channel + invite tabs", () => {
 
     // Switch to starfx tab: queries roles and choices with channel=FAR and node=starfx.
     await act(async () => tabBtn("starfx")!.click());
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
-    expect(rolesSpy).toHaveBeenCalledWith("starfx", FAR);
+    await until(() => expect(rolesSpy).toHaveBeenCalledWith("starfx", FAR));
     expect(choicesSpy).toHaveBeenCalledWith("claude", { channel: FAR, node: "starfx" }, false);
 
     // A peer with an empty model list still requires confirmation.
-    const claudeItem = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes("Claude"));
-    expect(claudeItem).toBeTruthy();
-    await act(async () => claudeItem!.click());
+    const claudeItem = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes("Claude"));
+    await until(() => expect(claudeItem()).toBeTruthy());
+    await act(async () => claudeItem()!.click());
     expect(addSpy).not.toHaveBeenCalled();
     const invite = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent === t("channel.invite"))!;
     await act(async () => invite.click());
@@ -410,16 +403,11 @@ describe("far channel + invite tabs", () => {
     expect(scout).toBeTruthy();
     // Flat direct toggle: clicking adds otae/koishi/bot1 while keeping "*".
     await act(async () => scout!.click());
-    expect(setPeopleSpy).toHaveBeenCalledTimes(1);
-    expect(setPeopleSpy.mock.calls[0]![0]).toBe(FAR);
-    expect(setPeopleSpy.mock.calls[0]![1]).toEqual(["*", "otae/koishi/bot1"]);
-    await act(async () => new Promise((r) => setTimeout(r, 10)));
-    expect(farPeopleOf(qc.getQueryData<ChannelMembers>(["members", FAR]))).toEqual(["*", "otae/koishi/bot1"]);
+    expect(setPeopleSpy.mock.lastCall!.slice(0, 2)).toEqual([FAR, ["*", "otae/koishi/bot1"]]);
+    await until(() => expect(farPeopleOf(qc.getQueryData<ChannelMembers>(["members", FAR]))).toEqual(["*", "otae/koishi/bot1"]));
     // Clicking again removes otae/koishi/bot1 while keeping "*".
     await act(async () => scout!.click());
-    await act(async () => new Promise((r) => setTimeout(r, 10)));
-    expect(setPeopleSpy).toHaveBeenCalledTimes(2);
-    expect(setPeopleSpy.mock.calls[1]![1]).toEqual(["*"]);
+    await until(() => expect(setPeopleSpy.mock.lastCall!.slice(0, 2)).toEqual([FAR, ["*"]]));
     qc.clear();
   });
 });

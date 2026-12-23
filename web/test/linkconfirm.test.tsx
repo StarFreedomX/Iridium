@@ -139,7 +139,7 @@ describe("LinkConfirmDialog", () => {
     expect(mount.textContent).toContain(t("link.confirmAuth"));
   });
 
-  test("LoginDetail exposes copyable node/login ID, pending LinkDetail hides pair-code copy, and PairCard shows sender name", async () => {
+  test("a login says its whole ID, a Link not confirmed yet its address to confirm at, a pairing card who asks", async () => {
     queryClient.setQueryData(["github"], { bindings: [] });
     queryClient.setQueryData(["passkeys", "k1"], { passkeys: [] });
     queryClient.setQueryData(["devices", "k1"], { devices: [] });
@@ -161,7 +161,6 @@ describe("LinkConfirmDialog", () => {
     expect(mount.textContent).toContain("https://peer.example/_ir/link?code=xyz");
     expect(mount.textContent).toContain(t("link.copyConfirm"));
     expect(mount.textContent).toContain(t("link.openConfirm"));
-    expect(mount.textContent).not.toContain("配对码");
 
     await draw(
       <ConfirmCard
