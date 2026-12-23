@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { Profile, ProfilePatch } from "../../api/types.gen";
+import { Tall } from "../../create";
 import { useApps, useMe } from "../../data";
 import { asDataURL } from "../../facepick";
 import { t } from "../../i18n";
@@ -247,107 +248,112 @@ export function AgentAvatarDialog({
               }}
             />
           )}
-          {picture ? (
-            <div className="g-slide py-1">
-              <Crop
-                src={picture}
-                onCancel={() => setPicture(undefined)}
-                onDone={(blob) => void applyCropped(blob)}
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              <div className="g-disc relative mx-auto grid aspect-square w-full max-w-[336px] place-items-center overflow-hidden rounded-face">
-                {baseSrc ? (
-                  <>
-                    {!showLarge && (
-                      <img
-                        src={baseSrc}
-                        alt=""
-                        aria-hidden
-                        className="absolute inset-0 size-full rounded-face object-cover"
-                      />
+          {/* As tall as the picture, then the crop: glided between; the room round it is the keys' edges. */}
+          <Tall className="-m-1.5">
+            <div className="p-1.5">
+              {picture ? (
+                <div className="g-slide py-1">
+                  <Crop
+                    src={picture}
+                    onCancel={() => setPicture(undefined)}
+                    onDone={(blob) => void applyCropped(blob)}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  <div className="g-disc relative mx-auto grid aspect-square w-full max-w-[336px] place-items-center overflow-hidden rounded-face">
+                    {baseSrc ? (
+                      <>
+                        {!showLarge && (
+                          <img
+                            src={baseSrc}
+                            alt=""
+                            aria-hidden
+                            className="absolute inset-0 size-full rounded-face object-cover"
+                          />
+                        )}
+                        <img
+                          src={largeSrc}
+                          alt={name}
+                          onLoad={() => {
+                            setLoadedSrc(largeSrc);
+                            setFailedSrc((prev) => (prev === largeSrc ? "" : prev));
+                          }}
+                          onError={() => setFailedSrc(largeSrc)}
+                          className={cn(
+                            "relative z-10 size-full rounded-face object-cover transition-opacity duration-(--dur-1)",
+                            !showLarge && failedSrc !== largeSrc && "opacity-0",
+                          )}
+                          {...(isAndroidApp ? lp : {})}
+                        />
+                      </>
+                    ) : (
+                      <Logo agent={a.agent} size={144} />
                     )}
-                    <img
-                      src={largeSrc}
-                      alt={name}
-                      onLoad={() => {
-                        setLoadedSrc(largeSrc);
-                        setFailedSrc((prev) => (prev === largeSrc ? "" : prev));
-                      }}
-                      onError={() => setFailedSrc(largeSrc)}
+                  </div>
+                  {showButtons && (
+                    <div
+                      data-avatar-actions=""
                       className={cn(
-                        "relative z-10 size-full rounded-face object-cover transition-opacity duration-(--dur-1)",
-                        !showLarge && failedSrc !== largeSrc && "opacity-0",
+                        "flex items-center gap-1 sm:gap-1.5",
+                        showLeft && showRight ? "justify-between" : "justify-center",
                       )}
-                      {...(isAndroidApp ? lp : {})}
-                    />
-                  </>
-                ) : (
-                  <Logo agent={a.agent} size={144} />
-                )}
-              </div>
-              {showButtons && (
-                <div
-                  data-avatar-actions=""
-                  className={cn(
-                    "flex items-center gap-1 sm:gap-1.5",
-                    showLeft && showRight ? "justify-between" : "justify-center",
-                  )}
-                >
-                  {loadingFace ? (
-                    <span className="inline-flex h-9 items-center px-3 text-xs text-ink-3 opacity-50">
-                      {t("profile.avatarSet")}
-                    </span>
-                  ) : oldPeer ? (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => pickFile("own")}
-                      className={btnBase}
                     >
-                      {t("profile.avatarSet")}
-                    </button>
-                  ) : (
-                    <>
-                      {showLeft && (
+                      {loadingFace ? (
+                        <span className="inline-flex h-9 items-center px-3 text-xs text-ink-3 opacity-50">
+                          {t("profile.avatarSet")}
+                        </span>
+                      ) : oldPeer ? (
                         <button
                           type="button"
                           disabled={busy}
-                          onClick={sure.press}
-                          onBlur={sure.disarm}
-                          className={cn(
-                            btnBase,
-                            sure.armed && "g-picked text-err! hover:text-err!",
-                          )}
-                        >
-                          {sure.armed ? leftSureLabel : leftLabel}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => pickFile("own")}
-                        className={btnBase}
-                      >
-                        {t("profile.avatarSet")}
-                      </button>
-                      {showRight && (
-                        <button
-                          type="button"
-                          disabled={busy || rightDisabled}
-                          onClick={() => pickFile(rightRole ? "role" : "model")}
+                          onClick={() => pickFile("own")}
                           className={btnBase}
                         >
-                          {rightLabel}
+                          {t("profile.avatarSet")}
                         </button>
+                      ) : (
+                        <>
+                          {showLeft && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={sure.press}
+                              onBlur={sure.disarm}
+                              className={cn(
+                                btnBase,
+                                sure.armed && "g-picked text-err! hover:text-err!",
+                              )}
+                            >
+                              {sure.armed ? leftSureLabel : leftLabel}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => pickFile("own")}
+                            className={btnBase}
+                          >
+                            {t("profile.avatarSet")}
+                          </button>
+                          {showRight && (
+                            <button
+                              type="button"
+                              disabled={busy || rightDisabled}
+                              onClick={() => pickFile(rightRole ? "role" : "model")}
+                              className={btnBase}
+                            >
+                              {rightLabel}
+                            </button>
+                          )}
+                        </>
                       )}
-                    </>
+                    </div>
                   )}
                 </div>
               )}
             </div>
-          )}
+          </Tall>
         </Dialog.Popup>
       </DialogPortal>
     </Dialog.Root>

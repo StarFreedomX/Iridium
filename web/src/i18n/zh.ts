@@ -908,7 +908,7 @@ export const zh = {
   "profile.avatarDeleteRole": "删除角色卡头像",
   "profile.avatarDeleteModel": "删除模型默认头像",
   "profile.avatarDeleteSure": "确认删除",
-  "profile.avatarSetRole": "设置角色默认头像",
+  "profile.avatarSetRole": "设置角色卡头像",
   "profile.avatarSetModel": "设置模型默认头像",
   "profile.avatarDefaultKeptOwn": "默认头像已更新，当前 Agent 仍使用自己的头像",
   "profile.upload": "上传图片",
