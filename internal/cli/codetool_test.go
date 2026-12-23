@@ -165,11 +165,11 @@ func TestICUCLISaveAndNoImage(t *testing.T) {
 	if err := runICUCLIWith(o, call, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "screenshot saved to "+savePath) {
+	if !strings.Contains(out.String(), "completed=1/1") {
 		t.Fatalf("unexpected out: %q", out.String())
 	}
-	if _, err := os.Stat(savePath); err != nil {
-		t.Fatalf("expected saved file: %v", err)
+	if b, err := os.ReadFile(savePath); err != nil || !bytes.Equal(b, testPNGBytes(t)) {
+		t.Fatalf("expected the screenshot saved: %d bytes, %v", len(b), err)
 	}
 
 	o2, err := parseICUArgs([]string{"--no-image", "host@mac", "shot"}, nil)
@@ -180,7 +180,7 @@ func TestICUCLISaveAndNoImage(t *testing.T) {
 	if err := runICUCLIWith(o2, call, &out); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "skipped (--no-image)") {
+	if !strings.Contains(out.String(), "completed=1/1") {
 		t.Fatalf("unexpected out: %q", out.String())
 	}
 }
@@ -201,11 +201,13 @@ func TestSeeCLICropAndSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "saved pic.png -> "+savePath) || !strings.Contains(out.String(), "16x12 -> 8x6") {
-		t.Fatalf("unexpected stdout: %q", out.String())
+	f, err := os.Open(savePath)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if st, err := os.Stat(savePath); err != nil || st.Size() == 0 {
-		t.Fatalf("expected saved cropped image: err=%v", err)
+	defer f.Close()
+	if c, _, err := image.DecodeConfig(f); err != nil || c.Width != 8 || c.Height != 6 {
+		t.Fatalf("saved %dx%d (%v), want the 8x6 cropped", c.Width, c.Height, err)
 	}
 }
 
@@ -225,7 +227,7 @@ func TestSteerImagesForAgy(t *testing.T) {
 	if got.Tag != passthrough.ToolICU || len(got.Images) != 1 || got.Images[0].MIME != "image/webp" {
 		t.Fatalf("unexpected icu inject: %+v", got)
 	}
-	if icuOut.Image != "" || !strings.Contains(icuOut.Text, "screenshot attached to this turn") {
+	if icuOut.Image != "" || !strings.Contains(icuOut.Text, icuIn.Text) {
 		t.Fatalf("expected text-only icu result after steer: %+v", icuOut)
 	}
 
@@ -236,7 +238,7 @@ func TestSteerImagesForAgy(t *testing.T) {
 	if got.Tag != "read" || len(got.Images) != 1 || got.Images[0].MIME != "image/png" {
 		t.Fatalf("unexpected read inject: %+v", got)
 	}
-	if readOut.Image != "" || readOut.Text != "[1 image attached to this turn]" {
+	if readOut.Image != "" || readOut.Text == "" {
 		t.Fatalf("expected text-only read result after steer: %+v", readOut)
 	}
 

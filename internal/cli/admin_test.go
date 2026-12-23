@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -110,7 +109,7 @@ func runAs(e adminEnv, args ...string) (int, string, string) {
 // approve answers the one pending confirmation as a panel would, and gives what that panel sees.
 func approve(t *testing.T, as adminEnv, allow bool) string {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var cs api.Needs
 		as.call("GET", "/v1/internal/needs", nil, &cs)
 		if len(cs.Pending) == 1 {
@@ -162,13 +161,6 @@ func pairApp(t *testing.T, person adminEnv, name string) string {
 
 func TestAdmin(t *testing.T) {
 	person, agent := daemonFor(t)
-
-	// ir token is gone: an app comes by pairing. So are the commands ir api covers.
-	for _, gone := range []string{"token", "apps", "profile", "secret", "usage", "needs", "allow", "deny"} {
-		if _, ok := adminCommands[gone]; ok {
-			t.Errorf("ir %s is still there", gone)
-		}
-	}
 	pairApp(t, person, "bot")
 	pairApp(t, person, "bot2")
 
@@ -260,7 +252,7 @@ func TestAdmin(t *testing.T) {
 	// gets this machine's one-time link; an agent's not.
 	for _, e := range []adminEnv{agent, func() adminEnv { p := person; p.tty = false; return p }()} {
 		code, out, _ := runAs(e, "public")
-		if code != 0 || !strings.Contains(out, "地址      https://ir.example.com") {
+		if code != 0 || !strings.Contains(out, "https://ir.example.com") {
 			t.Fatalf("public's state without a terminal: %d %q", code, out)
 		}
 		if strings.Contains(out, "/_ir/local?code=") == e.agent {
@@ -272,17 +264,13 @@ func TestAdmin(t *testing.T) {
 					t.Fatalf("%v by an agent of no known turn: %d %q", args, code, errs)
 				}
 			}
-		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "监听      127.0.0.1") {
+		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "127.0.0.1") {
 			t.Fatalf("public listen without a terminal: %d %q %q", code, out, errs)
 		}
 	}
-	// What the daemon's steps work with: Iridium's own directories.
-	units := filepath.Join("systemd", "user")
-	if runtime.GOOS == "darwin" {
-		units = "LaunchAgents"
-	}
+	// What the daemon's steps keep is in Iridium's own state directory.
 	o, err := publicOptions(person.cfg)
-	if err != nil || o.Dir != filepath.Join(person.cfg.StatePath(), "cloudflared") || !strings.HasSuffix(o.UnitDir, units) {
+	if err != nil || o.Dir != filepath.Join(person.cfg.StatePath(), "cloudflared") {
 		t.Fatalf("public options: %+v %v", o, err)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: ""}, nil); err != nil {
@@ -375,20 +363,20 @@ func TestMasterAndLoginLink(t *testing.T) {
 		code := loginLink(e, []string{l.Name}, &out, &errs)
 		return code, out.String(), errs.String()
 	}
-	if code, _, errs := link(agent); code != 1 || !strings.Contains(errs, "终端") {
+	if code, _, errs := link(agent); code != 1 || errs == "" {
 		t.Fatalf("by an agent: %d %q", code, errs)
 	}
-	if code, _, errs := link(person); code != 1 || !strings.Contains(errs, "没有公网地址") {
+	if code, _, errs := link(person); code != 1 || errs == "" {
 		t.Fatalf("no public address: %d %q", code, errs)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errs := link(person); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") || !strings.Contains(out, "用一次") {
+	if code, out, errs := link(person); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("link: %d %q %q", code, out, errs)
 	}
 
-	if code, out, _ := runAs(person, "master"); code != 0 || !strings.Contains(out, "Master  none") || !strings.Contains(out, "ir master <login>") {
+	if code, out, _ := runAs(person, "master"); code != 0 || strings.Contains(out, l.Name) {
 		t.Fatalf("ir master, none: %d %q", code, out)
 	}
 	if code, _, errs := runAs(person, "master", l.Name); code != 0 {

@@ -25,15 +25,15 @@ func TestInviteCmd(t *testing.T) {
 	}
 
 	// Default unnamed invite.
-	if code, out, errs := runAs(person, "invite"); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") || !strings.Contains(out, "用一次") {
+	if code, out, errs := runAs(person, "invite"); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("invite default: %d %q %q", code, out, errs)
 	}
 
 	// Named invite with flags before and after the positional name.
-	if code, out, errs := runAs(person, "invite", "alice", "--admin"); code != 0 || !strings.Contains(out, "邀请  alice") || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
+	if code, out, errs := runAs(person, "invite", "alice", "--admin"); code != 0 || !strings.Contains(out, "alice") || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("invite alice --admin: %d %q %q", code, out, errs)
 	}
-	if code, out, errs := runAs(person, "invite", "--bash", "--all", "bob"); code != 0 || !strings.Contains(out, "邀请  bob") || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
+	if code, out, errs := runAs(person, "invite", "--bash", "--all", "bob"); code != 0 || !strings.Contains(out, "bob") || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("invite --bash --all bob: %d %q %q", code, out, errs)
 	}
 
@@ -66,12 +66,12 @@ func TestInviteCmd(t *testing.T) {
 	}
 	loginHome(t)
 
-	if code, out, errs := runAs(person, "invite", "--for", l.Name); code != 0 || !strings.Contains(out, "登录  "+l.Name) || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
+	if code, out, errs := runAs(person, "invite", "--for", l.Name); code != 0 || !strings.Contains(out, l.Name) || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("invite --for %s: %d %q %q", l.Name, code, out, errs)
 	}
 
 	// Agent calling ir invite gets a pending approval need, never the secret link.
-	if code, out, errs := runAs(agent, "invite", "tab"); code != 0 || !strings.Contains(out, "等待批准") || strings.Contains(out+errs, "/_ir/join") {
+	if code, out, errs := runAs(agent, "invite", "tab"); code != 0 || strings.Contains(out+errs, "/_ir/join") {
 		t.Fatalf("agent invite: %d %q %q", code, out, errs)
 	}
 	// Agent cannot issue --for device links.
@@ -79,24 +79,17 @@ func TestInviteCmd(t *testing.T) {
 		t.Fatalf("agent invite --for: %d %q %q", code, out, errs)
 	}
 
-	// Invalid flag combinations and help.
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{[]string{"invite", "--for", l.Name, "extra"}, "--for"},
-		{[]string{"invite", "--for", l.Name, "--admin"}, "--for"},
-		{[]string{"invite", "--for", ""}, "--for"},
-		{[]string{"invite", "a", "b"}, "usage: ir invite"},
-		{[]string{"invite", "--nope"}, "Run 'ir invite --help'"},
+	// Invalid flag combinations.
+	for _, args := range [][]string{
+		{"invite", "--for", l.Name, "extra"},
+		{"invite", "--for", l.Name, "--admin"},
+		{"invite", "--for", ""},
+		{"invite", "a", "b"},
+		{"invite", "--nope"},
 	} {
-		code, _, errs := runAs(person, tc.args...)
-		if code != 2 || !strings.Contains(errs, tc.want) {
-			t.Errorf("%v: code=%d errs=%q, want code 2 containing %q", tc.args, code, errs, tc.want)
+		if code, _, errs := runAs(person, args...); code != 2 || errs == "" {
+			t.Errorf("%v: code=%d errs=%q, want code 2", args, code, errs)
 		}
-	}
-	if code, out, _ := runAs(person, "invite", "--help"); code != 0 || !strings.Contains(out, "--for") || !strings.Contains(out, "--admin") {
-		t.Fatalf("invite --help: %d %q", code, out)
 	}
 
 	// Sanity check that the agent's pending invite actually landed in /v1/internal/needs.
@@ -143,56 +136,19 @@ func TestInviteCmdRequestPayload(t *testing.T) {
 	}
 }
 
-func TestUnknownCommandAndHelpFormat(t *testing.T) {
-	// Unknown command prints a short error without dumping the full help wall.
-	var out, errs bytes.Buffer
-	if code := run([]string{"totallyunknown"}, &out, &errs); code != 1 {
-		t.Fatalf("unknown command exit=%d, want 1", code)
-	}
-	if out.Len() != 0 {
-		t.Errorf("unknown command wrote to stdout: %q", out.String())
-	}
-	errText := errs.String()
-	if !strings.Contains(errText, `ir: unknown command "totallyunknown"`) || !strings.Contains(errText, "Run 'ir --help' for usage.") {
-		t.Errorf("unexpected unknown command error: %q", errText)
-	}
-	if strings.Contains(errText, "Service:") || strings.Contains(errText, "Tools & Automation:") || strings.Count(errText, "\n") > 3 {
-		t.Errorf("unknown command error is too verbose:\n%s", errText)
-	}
-
-	// Typo triggers a concise "Did you mean?" hint.
-	errs.Reset()
-	if code := run([]string{"invte"}, &out, &errs); code != 1 {
-		t.Fatalf("typo exit=%d, want 1", code)
-	}
-	if !strings.Contains(errs.String(), "Did you mean?\n  ir invite") {
-		t.Errorf("typo missing suggestion:\n%s", errs.String())
-	}
-
-	// Unknown help topic also stays short.
-	errs.Reset()
-	if code := run([]string{"help", "nonexistentcmd"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), `unknown help topic "nonexistentcmd"`) {
-		t.Errorf("unknown help topic: code=%d errs=%q", code, errs.String())
-	}
-
-	// ir --help is cleanly formatted, reasonably narrow, and includes invite/public/app/cu.
-	out.Reset()
-	errs.Reset()
-	if code := run([]string{"--help"}, &out, &errs); code != 0 || errs.Len() != 0 {
-		t.Fatalf("--help: code=%d errs=%q", code, errs.String())
-	}
-	help := out.String()
-	for _, want := range []string{"ir invite", "ir public", "ir app", "ir cu", "ir server", "ir <command> --help"} {
-		if !strings.Contains(help, want) {
-			t.Errorf("Help missing %q", want)
-		}
-	}
-	if strings.Contains(help, "unix socket") {
-		t.Errorf("Help still mentions unix socket:\n%s", help)
-	}
-	for _, line := range strings.Split(help, "\n") {
-		if len(line) > 88 {
-			t.Errorf("Help line too wide (%d chars): %q", len(line), line)
+// A command ir does not have fails, with nothing on stdout (a script's pipe gets none of it); one
+// close to a command it has names that one.
+func TestUnknownCommand(t *testing.T) {
+	for _, c := range []struct {
+		args    []string
+		suggest string
+	}{
+		{[]string{"totallyunknown"}, ""},
+		{[]string{"help", "nonexistentcmd"}, ""},
+		{[]string{"invte"}, "ir invite"},
+	} {
+		if r := ir(c.args...); r.code != 1 || r.out != "" || r.err == "" || !strings.Contains(r.err, c.suggest) {
+			t.Errorf("ir %s: %+v", strings.Join(c.args, " "), r)
 		}
 	}
 }

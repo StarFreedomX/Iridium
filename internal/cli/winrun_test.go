@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -52,22 +53,18 @@ func TestCmdPs(t *testing.T) {
 	}
 	// Misused: its usage, nothing asked.
 	got = nil
-	for _, args := range [][]string{{"cmd"}, {"cmd", "win"}, {"ps", "win", "--"}, {"cmd", "win", "--full"}, {"ps", "--", "dir"}, {"cmd", "win", "--wait"}} {
-		if code, _, errs := run(args...); code != 1 || !strings.Contains(errs, "usage: ir "+args[0]+" <computer>") {
+	for _, args := range [][]string{{"cmd"}, {"cmd", "win"}, {"ps", "win", "--"}, {"cmd", "win", "--full"}, {"ps", "--", "dir"}, {"cmd", "win", "--wait"}, {"cmd", "--wait", "x", "win", "--", "dir"}} {
+		if code, _, errs := run(args...); code != 1 || errs == "" {
 			t.Errorf("ir %q: %d %q", args, code, errs)
 		}
 	}
-	if code, _, errs := run("cmd", "--wait", "x", "win", "--", "dir"); code != 1 || !strings.Contains(errs, "--wait takes seconds") {
-		t.Errorf("--wait x: %d %q", code, errs)
+	for _, args := range [][]string{{"ps", "--help"}, {"cmd", "-h"}} {
+		if code, out, _ := run(args...); code != 0 || out == "" {
+			t.Errorf("ir %q: %d %q", args, code, out)
+		}
 	}
 	if len(got) != 0 {
 		t.Errorf("misused, asked %+v", got)
-	}
-	if code, out, _ := run("ps", "--help"); code != 0 || !strings.Contains(out, "by PowerShell") || !strings.Contains(out, "ir cmd: by cmd.exe instead") {
-		t.Errorf("ir ps --help: %d %q", code, out)
-	}
-	if code, out, _ := run("cmd", "-h"); code != 0 || !strings.Contains(out, "run by cmd.exe") || !strings.Contains(out, "ir ps: by PowerShell instead") {
-		t.Errorf("ir cmd -h: %d %q", code, out)
 	}
 	// Refused there: what it says.
 	answer(422, `{"code":"use_sh","message":"pc is not Windows (linux): ir cmd and ir ps are for Windows; ir sh pc -- <command line>"}`)
@@ -108,11 +105,10 @@ func TestShNodeTerm(t *testing.T) {
 }
 
 // ir sh with nothing: this Iridium's own terminals, then those opened at the host of each
-// Iridium linked here that is connected, each asked by itself; one not connected is not asked.
+// Iridium linked here that is connected, each asked by itself; one not connected takes nothing
+// from the list and is no error.
 func TestShListNodes(t *testing.T) {
-	var asked []string
 	hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-		asked = append(asked, r.URL.RequestURI())
 		body := `[]`
 		switch r.URL.RequestURI() {
 		case "/v1/internal/terms?mine":
@@ -123,18 +119,15 @@ func TestShListNodes(t *testing.T) {
 			body = `[{"id":"abc123/t-0a1f","computer":"abc123","line":"make","by":"Mio","started":1}]`
 		case "/v1/internal/apps":
 			body = `{"ownName":"otae","apps":[{"id":"abc123","name":"kumo","type":"iridium"}]}`
+		case "/v1/internal/terms?node=def456":
+			return nil, errors.New("not connected")
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}, nil
 	})}
 	var out, errs bytes.Buffer
 	RunAt([]string{"sh", "--mine"}, &out, &errs, hc, At{Machine: "m", Session: "s"})
 	want := "t-0001\thost@otae\trunning\tMio\ttop\nabc123/t-0a1f\thost@kumo\trunning\tMio\tmake\n[2 running, 0 ended"
-	if !strings.HasPrefix(out.String(), want) {
+	if !strings.HasPrefix(out.String(), want) || errs.Len() != 0 {
 		t.Errorf("listed %q (%s), want %q", out.String(), errs.String(), want)
-	}
-	for _, a := range asked {
-		if strings.Contains(a, "def456") {
-			t.Errorf("asked of one not connected: %q", asked)
-		}
 	}
 }

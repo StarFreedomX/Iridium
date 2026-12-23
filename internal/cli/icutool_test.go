@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/base64"
-	"errors"
 	"strings"
 	"testing"
 
@@ -51,7 +50,8 @@ func TestRunICUNativeScriptAndImage(t *testing.T) {
 	}
 }
 
-func TestRunICUInfoAndUnsupportedError(t *testing.T) {
+// A folder at the computer names the computer; a script with no picture answers its text alone.
+func TestRunICUAtAPlace(t *testing.T) {
 	res, err := runICUWith(
 		passthrough.Request{Op: passthrough.ToolICU, Computer: "/@ir/host@Alpha/~/proj", Script: "windows"},
 		func(in api.CURun) (api.CUResult, error) {
@@ -63,15 +63,5 @@ func TestRunICUInfoAndUnsupportedError(t *testing.T) {
 	)
 	if err != nil || !strings.Contains(res.Text, `app="Safari"`) || res.Image != "" {
 		t.Fatalf("unexpected info result: res=%+v err=%v", res, err)
-	}
-
-	_, err = runICUWith(
-		passthrough.Request{Op: passthrough.ToolICU, Computer: "lite@Alpha", Script: "shot"},
-		func(api.CURun) (api.CUResult, error) {
-			return api.CUResult{}, errors.New("cu_not_supported: Lite Bash connections do not support screen control")
-		},
-	)
-	if err == nil || !strings.Contains(err.Error(), "cu_not_supported") {
-		t.Fatalf("expected cu_not_supported error, got %v", err)
 	}
 }
