@@ -13,8 +13,10 @@
 }
 [data-theme="dark"] .pack-art { background-image: var(--pack-night); }
 
-/* 1.6 times the face, whose middle it leaves open. */
-.pack-frame { inset: -30%; z-index: 1; }
+/* 1.6 times the face, whose middle it leaves open. A framed face is a little smaller, so its frame
+   stays off the name beside it; the face's own marks come after the frame, over it. */
+.pack-frame { inset: -20.4%; }
+:has(> .pack-frame) > :not(.pack-frame, .pack-frame ~ *) { scale: 0.88; }
 
 .pack-bubble { background: oklch(from var(--pack-c) 0.935 0.045 h); }
 [data-theme="dark"] .pack-bubble { background: oklch(from var(--pack-c) 0.36 0.065 h); }
@@ -26,15 +28,18 @@
 [data-theme="dark"] .pack-ground { --ground: oklch(from var(--pack-c) 0.235 0.03 h); }
 
 .pack-scene { inset: 0; z-index: -1; background-position: 100% 0; background-size: 640px auto; }
-.pack-scene[data-at="channel"] { background-size: cover; opacity: 0.55; mask: linear-gradient(#000 45%, transparent 78%); }
-.pack-scene[data-at="side"] { top: auto; height: min(400px, 75%); background-position: 0 100%; opacity: 0.75; mask: linear-gradient(transparent, #000 45%); }
+.pack-scene[data-at="channel"] { background-size: cover; opacity: 0.4; mask: linear-gradient(#000 45%, transparent 78%); }
+.pack-scene[data-at="side"] { top: auto; height: min(400px, 75%); background-position: 0 100%; opacity: 0.5; mask: linear-gradient(transparent, #000 45%); }
 .pack-scene[data-at="brow"] { z-index: auto; mask: linear-gradient(to left, #000 340px, transparent 620px); }
 /* Under the page's bar. */
 .pack-scene[data-at="settings"] { top: 48px; bottom: auto; height: 100px; opacity: 0.55; mask: linear-gradient(to left, #000 340px, transparent 620px), linear-gradient(#000 50%, transparent); mask-composite: intersect; }
 
 .pack-thumb { inset: 3px; }
 
-/* On the composer's top edge. */
+/* On the composer's top edge, where the conversation's end leaves it room (page.tsx TRIM_ROOM);
+   read back, words are there: it is away. */
+.pack-trim, .pack-sky { transition: opacity var(--dur-2) var(--ease-out), visibility var(--dur-2); }
+[data-read-back] :is(.pack-trim, .pack-sky) { opacity: 0; visibility: hidden; }
 .pack-trim { bottom: 100%; left: 12px; width: 210px; height: 64px; background-position: 0 100%; }
 .pack-trim[data-right] { right: 14px; left: auto; width: 70px; height: 44px; background-position: 100% 100%; }
 @container (max-width: 360px) { .pack-trim[data-right] { display: none; } }
