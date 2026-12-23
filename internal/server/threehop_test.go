@@ -472,7 +472,7 @@ func TestUnboundRemoteComputerRoster(t *testing.T) {
 	pc := startBoxNamed(t, "aliyunlinux")
 	pc.computer()
 	c := pc.l
-	if err := c.s.st.Keep(serverNameKey, "Winsov8-2"); err != nil {
+	if err := c.s.st.Keep(serverNameKey, "Charlie"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.s.gate().SetOwner(pc.id, c.s.meID()); err != nil {
@@ -483,7 +483,7 @@ func TestUnboundRemoteComputerRoster(t *testing.T) {
 	}
 	on := true
 	c.want(200, "socket", "POST", "/v1/internal/computers/aliyunlinux/grant", api.ComputerGrant{Shell: &on}, nil)
-	pairNamed(t, c, b, "Bravo", "Winsov8-2")
+	pairNamed(t, c, b, "Bravo", "Charlie")
 
 	// Save a secret on C and verify remote <node>/<login> is accepted on secret rosters (#80).
 	c.want(200, "socket", "PUT", "/v1/internal/secrets/API_KEY", api.SetSecret{Value: "v"}, nil)
@@ -531,14 +531,14 @@ func TestUnboundRemoteComputerRoster(t *testing.T) {
 	if err := c.s.checkMachine(caller{Identity: idOther}, pc.id); err == nil {
 		t.Fatal("unlisted unbound otherB unexpectedly allowed via <self>/* wildcard")
 	}
-	// End-to-end command from agent on A through B to aliyunlinux@Winsov8-2.
+	// End-to-end command from agent on A through B to aliyunlinux@Charlie.
 	r.call(r.kumo)
-	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "aliyunlinux@Winsov8-2", Line: "echo unbound-pc-ok"}); code != 200 || !strings.Contains(raw, "unbound-pc-ok") {
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "aliyunlinux@Charlie", Line: "echo unbound-pc-ok"}); code != 200 || !strings.Contains(raw, "unbound-pc-ok") {
 		t.Fatalf("unbound kumoB sh aliyunlinux: %d %s", code, raw)
 	}
 	r.done(r.kumo)
 	r.call(r.other)
-	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "aliyunlinux@Winsov8-2", Line: "echo nope"}); code != 403 {
+	if code, raw := r.ir("POST", "/v1/internal/terms/run", api.TermRun{Computer: "aliyunlinux@Charlie", Line: "echo nope"}); code != 403 {
 		t.Fatalf("unlisted otherB sh aliyunlinux: %d %s, want 403", code, raw)
 	}
 	r.done(r.other)
