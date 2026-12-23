@@ -329,6 +329,7 @@ func TestCULiveStreamLink(t *testing.T) {
 	packets, leave := openCUStream(t, client, query)
 	wantFullFrame(t, packets)
 	leave()
+	waitCUAsleep(t, provider) // what is still given on to one who watches is given to a second too
 	lid, _ := provider.s.links.Of(client.s.self)
 	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	client.want(http.StatusForbidden, "web", "GET", "/v1/internal/cu/stream?"+query, nil, nil)
