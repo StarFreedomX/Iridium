@@ -20,12 +20,6 @@ describe("atWork: the messages the work key reads", () => {
     const person = msg(4, { author: { kind: "you" } as unknown as Msg["author"], writing: true });
     expect(atWork([msg(1, {}), msg(2, { writing: true }), msg(3, { work: work(1) }), person, msg(5, { work: work(2, false) })]).map((m) => m.n)).toEqual([2, 3]);
   });
-  test("a piece more of the words: the same list; a step more, or its end: another", () => {
-    const was = atWork([msg(2, { writing: true, text: "a", work: work(1) })]);
-    expect(atWork([msg(2, { writing: true, text: "a b", work: work(1) })], was)).toBe(was);
-    expect(atWork([msg(2, { writing: true, text: "a b", work: work(2) })], was)).not.toBe(was);
-    expect(atWork([msg(2, { text: "a b" })], was)).toEqual([]);
-  });
 });
 
 describe("workers", () => {

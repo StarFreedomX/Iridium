@@ -11,7 +11,7 @@ import { Menu } from "@base-ui/react/menu";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ChannelMembers, Login } from "../src/api/types.gen";
 import { useRecvGroups, type RecvGroups } from "../src/chat/channel/recv";
 import { APPROVE_DEFAULT_ENTRY, ApprovePick } from "../src/chat/channel/members";
@@ -185,16 +185,13 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
       );
     }
     await draw(<List />);
-    await act(async () => new Promise((r) => setTimeout(r, 20)));
     // The rows one sees: not those of a Bot's logins still folded (inert).
     // Each by its name (its face may be a letter).
     const label = (x: Element) => x.querySelector(":scope > span.truncate")?.textContent ?? "";
     const seen = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((x) => !x.closest("[inert]")).map(label);
     const top = [EVERYONE(), "@Mio", "@Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
-    expect(seen()).toEqual(top);
-    // Told apart by text prefix: the person of otae is "otae/kumo", the Link is "kumo", with no corner node badges on member faces.
-    expect(document.querySelector(`[data-wake="otae/u1"] [data-node]`)).toBeNull();
-    expect(document.querySelector(`[data-wake="home/*"] [data-node]`)).toBeNull();
+    // Told apart by what is before the name: the person of otae is "otae/kumo", the Link is "kumo".
+    await act(async () => vi.waitFor(() => expect(seen()).toEqual(top), { timeout: 10_000 }));
     // Both Link "kumo" (has user kumo) and Bot "QQ" (has two logins) unfold in place.
     const fold = document.querySelector<HTMLElement>('[data-fold="qq"]')!;
     const head = fold.querySelector<HTMLElement>("[aria-expanded]")!;

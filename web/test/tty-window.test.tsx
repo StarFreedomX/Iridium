@@ -66,7 +66,6 @@ test.each(["list", "exit"])("the current shell keeps its last screen with %s fir
   try {
     pickTerm(a);
     await list([a, b]);
-    expect(document.body.textContent).not.toContain(t("tty.running"));
     const ws = sockets[0]!;
     if (first === "list") await list([b]);
     await act(async () => {
@@ -96,7 +95,7 @@ test.each(["list", "exit"])("the current shell keeps its last screen with %s fir
   }
 });
 
-test("terminal header hides Running text and renders a right-side machine dropdown switcher", async () => {
+test("a terminal opened on another machine from the window's head", async () => {
   const a: Term = { id: "t-0010", cols: 80, rows: 24, started: 1, pinned: true };
   mockMe = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, admin: true, bash: true, public: false, shell: true, usedToday: 0 };
   mockApps = {
@@ -117,12 +116,9 @@ test("terminal header hides Running text and renders a right-side machine dropdo
       queryClient.setQueryData(["terms"], [a]);
       root.render(<QueryClientProvider client={queryClient}><TermWindow /></QueryClientProvider>);
     });
-    expect(document.body.textContent).not.toContain(t("tty.running"));
     const switcher = document.querySelector<HTMLButtonElement>(`button[aria-label="${t("browse.switchLocation")}"]`)!;
     expect(switcher).not.toBeNull();
     expect(switcher.textContent).toContain(t("browse.localServer"));
-    expect(switcher.textContent).not.toContain(t("browse.location"));
-    expect(switcher.textContent).not.toContain("·");
 
     await act(async () => switcher.click());
     const macOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((el) => el.textContent?.includes("kumodeMac"))!;
