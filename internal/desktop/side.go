@@ -357,6 +357,9 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 		return err
 	}
 	go u.syncFacesSoon() // up: its face too (one added, or changed there while it was down)
+	if u.upd != nil {
+		go u.upd.serverBack()
+	}
 	go func() {
 		t := time.NewTicker(25 * time.Second)
 		defer t.Stop()

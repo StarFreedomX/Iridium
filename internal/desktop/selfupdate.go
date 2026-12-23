@@ -27,8 +27,12 @@ import (
 // the next stable release.
 
 const (
-	updateEvery = 6 * time.Hour    // looked for this often
+	// updateEvery is how often it is looked for, by the clock on the wall: a computer asleep has
+	// not looked. Every 6 h of the app awake, one was seen only on the settings page, which looks
+	// itself (kumo, 2026-12-23).
+	updateEvery = 10 * time.Minute
 	updateAgain = 10 * time.Minute // at least this apart when the list is opened
+	updateBack  = 3 * time.Minute  // and when a server is back (serverBack)
 )
 
 // selfUpdate is the app's own update.
@@ -93,7 +97,7 @@ func newSelfUpdate(o update.Options, release bool, changed, relaunch func(), log
 	return s
 }
 
-// run looks now, then every updateEvery. A download staged by an earlier run long ago (the app
+// run looks now, then each updateEvery. A download staged by an earlier run long ago (the app
 // quit before its restart) is dropped first.
 func (s *selfUpdate) run() {
 	if s.up == nil {
@@ -115,11 +119,25 @@ func (s *selfUpdate) run() {
 		}
 		update.DropStaged(exe, time.Hour)
 	}
-	for {
-		s.check(true)
-		time.Sleep(updateEvery)
+	s.check(true)
+	for range time.Tick(time.Minute) {
+		s.checkAfter(updateEvery)
 	}
 }
+
+// checkAfter looks where the last look is at least d ago.
+func (s *selfUpdate) checkAfter(d time.Duration) {
+	s.mu.Lock()
+	due := time.Now().Round(0).Sub(s.checked) >= d
+	s.mu.Unlock()
+	if due {
+		s.check(true)
+	}
+}
+
+// serverBack: an Iridium's stream is up again. It may have started again on a new release, which
+// is one for the app too.
+func (s *selfUpdate) serverBack() { s.checkAfter(updateBack) }
 
 // check looks for a newer release (with !force, only if not looked for a little before): none
 // while the binary on disk is already another, which a restart starts.
@@ -157,11 +175,11 @@ func (s *selfUpdate) checkOnce(force bool) {
 		return
 	}
 	s.mu.Lock()
-	if !force && time.Since(s.checked) < updateAgain {
+	if !force && time.Now().Round(0).Sub(s.checked) < updateAgain {
 		s.mu.Unlock()
 		return
 	}
-	s.checked = time.Now()
+	s.checked = time.Now().Round(0)
 	s.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()

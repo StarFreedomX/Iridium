@@ -192,3 +192,24 @@ func TestSelfUpdateRestartFails(t *testing.T) {
 		t.Fatalf("failed: %v, restarted %d", m, relaunched.Load())
 	}
 }
+
+// A server back up may have started again on a new release: looked for then, at most once in
+// updateBack; else each updateEvery.
+func TestCheckAfter(t *testing.T) {
+	looks := 0
+	s := &selfUpdate{onDisk: func() string { looks++; return "" }}
+	s.checked = time.Now().Round(0).Add(-updateBack + time.Minute)
+	s.serverBack()
+	if looks != 0 {
+		t.Fatal("looked again within updateBack")
+	}
+	s.checked = s.checked.Add(-time.Minute)
+	s.checkAfter(updateEvery)
+	if looks != 0 {
+		t.Fatal("looked before updateEvery")
+	}
+	s.serverBack()
+	if looks != 1 {
+		t.Fatalf("a server back: looked %d times", looks)
+	}
+}
