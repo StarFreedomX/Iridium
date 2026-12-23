@@ -28,6 +28,17 @@ function simdOnlyWebp(): Plugin {
   };
 }
 
+/** lucide's icons drawn by src/icon.ts: each its strokes in one path, by one component. */
+function iconsInOne(): Plugin {
+  return {
+    name: "iridium-icons-in-one",
+    enforce: "pre",
+    resolveId(source, importer) {
+      return source === "../createLucideIcon.mjs" && importer?.replaceAll("\\", "/").includes("/lucide-react/dist/esm/icons/") ? join(import.meta.dirname, "src/icon.ts") : null;
+    },
+  };
+}
+
 /** The parts that come only as they are opened (src/app.tsx), the chat first: their files the first
  *  screen does not load go in a <meta name="later"> the page fetches ahead once idle (src/prefetch.ts). */
 const LATER = ["/src/chat/chat.tsx", "/src/home/home.tsx", "/src/settings.tsx", "/src/manage.tsx", "/src/jump.tsx", "/src/secret.tsx"];
@@ -93,7 +104,7 @@ function irNode(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [simdOnlyWebp(), react(), tailwindcss(), precompress(), later(), irNode()],
+  plugins: [simdOnlyWebp(), iconsInOne(), react(), tailwindcss(), precompress(), later(), irNode()],
   // A module worker (chat/squeeze.worker.ts): it loads its encoder as it is first asked.
   worker: { format: "es", plugins: () => [simdOnlyWebp()] },
   build: {
