@@ -791,7 +791,7 @@ function PanelWindow({ theme, setTheme }: ThemeProps) {
   const open = usePanel() && !inSettings;
   useEffect(() => void (inSettings && showPanel(false)), [inSettings]);
   useEffect(() => () => showPanel(false), []);
-  // A dialog as wide as the me popover, right above its key at the sidebar's
+  // A dialog wider than a card (kumo, 2026-12-23), right above its key at the sidebar's
   // foot, rising out of it (the user, 2026-11-06). As the me popover is: no shade over the page,
   // which stays live; a press outside puts it away, but one on its own key, which does that itself.
   const settingsAt = useSettingsAt(open);
@@ -818,7 +818,7 @@ function PanelWindow({ theme, setTheme }: ThemeProps) {
           data-settings-dialog
           aria-label={t("nav.me")}
           style={settingsStyle}
-          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(288px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
+          className={cn("g-dialog glass thick float fixed z-50 w-[min(calc(400px*var(--s)),calc(100vw-16px))] overflow-hidden rounded-lg text-ink outline-none")}
         >
           <Suspense fallback={<Waiting />}>
             <div className="h-full">
@@ -1161,7 +1161,7 @@ function useFit(el: HTMLElement | null, open: boolean) {
 }
 
 /** Where the 终端 panel stands, open: above the me key (me.tsx data-settings-key), its left edge on
- *  the key's, as tall as fits there up to 600px; with too little room or no key in sight, at the
+ *  the key's, as tall as fits there up to 800px; with too little room or no key in sight, at the
  *  window's bottom left. */
 function useSettingsAt(open: boolean): CSSProperties | undefined {
   const [at, setAt] = useState<CSSProperties>();
@@ -1175,17 +1175,17 @@ function useSettingsAt(open: boolean): CSSProperties | undefined {
   }, [open]);
   useLayoutEffect(() => {
     if (!open) return;
-    const w = Math.min(288, innerWidth - 16);
+    const w = Math.min(400, innerWidth - 16);
     const k = document.querySelector("[data-settings-key]");
     // The sidebar shut (inert, sideshut.ts): its key out of sight.
     const b = k && !k.closest("[inert]") ? k.getBoundingClientRect() : undefined;
     const seen = b && b.width > 0 && b.right > 0 && b.left < innerWidth && b.bottom <= innerHeight;
     const room = seen ? b.top - 16 : 0;
     if (!seen || room < 360) {
-      setAt({ left: 8, bottom: "max(8px, env(safe-area-inset-bottom))", height: "min(600px, calc(100dvh - 16px))" });
+      setAt({ left: 8, bottom: "max(8px, env(safe-area-inset-bottom))", height: "min(800px, calc(100dvh - 16px))" });
       return;
     }
-    setAt({ left: Math.max(8, Math.min(innerWidth - w - 8, b.left)), bottom: innerHeight - b.top + 8, height: Math.min(600, room) });
+    setAt({ left: Math.max(8, Math.min(innerWidth - w - 8, b.left)), bottom: innerHeight - b.top + 8, height: Math.min(800, room) });
   }, [open, size]);
   return at;
 }

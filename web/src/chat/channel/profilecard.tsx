@@ -5,12 +5,15 @@
 // person's signature), its keys.
 import { Camera, ChevronLeft, PencilLine } from "lucide-react";
 import { FaceGlow } from "../../glow";
-import type { Color } from "../../api/types.gen";
+import { api, ApiError } from "../../api/client";
+import type { Color, Me } from "../../api/types.gen";
+import { faultOf } from "../../faults";
 import { useQueryClient } from "@tanstack/react-query";
 import { useQuery } from "../../api/query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { ahead, useAhead } from "../../prefetch";
+import { Crop } from "../../profile";
 import type { NodeInfo } from "../../node";
 import { NodeChip, oldText } from "../../nodebadge";
 import { useCarried } from "../../store";
@@ -222,6 +225,79 @@ export function ProfileCard({ node, channel, face, faceEdit, glow = true, name, 
     </div>
   );
 }
+
+/** The card with its name and face changed in place (one's own, a bot's; the small panel,
+ *  settings.tsx): the face pressed picks a picture, cropped in the card's place. save: what
+ *  changed, explain: why it was refused. */
+export function EditCard({ save, max, explain, ...card }: Omit<ComponentProps<typeof ProfileCard>, "faceEdit" | "title"> & { save: (p: { name?: string; avatar?: Blob }) => Promise<unknown>; max: number; explain?: (e: unknown) => string }) {
+  const [picture, setPicture] = useState<string>();
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(
+    () => () => {
+      if (picture) URL.revokeObjectURL(picture);
+    },
+    [picture],
+  );
+  if (picture)
+    return (
+      <div className="g-slide p-3.5">
+        <Crop
+          src={picture}
+          onCancel={() => setPicture(undefined)}
+          onDone={(avatar) =>
+            void save({ avatar }).then(
+              () => setPicture(undefined),
+              (e) => toast(t("me.avatar"), { error: true, description: (explain ?? errText)(e) }),
+            )
+          }
+        />
+      </div>
+    );
+  return (
+    <>
+      <input
+        hidden
+        ref={file}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) setPicture(URL.createObjectURL(f));
+        }}
+      />
+      <ProfileCard
+        {...card}
+        faceEdit={{ label: t("profile.avatarChange"), onClick: () => file.current?.click() }}
+        title={<InlineName value={card.name} label={t("profile.name")} max={max} save={(name) => save({ name })} explain={explain} />}
+      />
+    </>
+  );
+}
+
+/** One's own name and face written (PATCH internal/profile), told to the page. */
+export function useSaveMe() {
+  const qc = useQueryClient();
+  return async (p: { name?: string; avatar?: Blob }) => {
+    const next = await api.profile(p);
+    qc.setQueryData<Me>(["me"], (me) => me && { ...me, name: next.name, avatar: next.avatar });
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+    void qc.invalidateQueries({ queryKey: ["card"] });
+  };
+}
+
+/** Why one's own name or face was not taken. */
+export const selfNameError = (e: unknown) => {
+  if (e instanceof ApiError) {
+    const code = (e.body as { nameError?: string } | undefined)?.nameError;
+    if (code) return code === "taken" ? t("me.nameTaken") : t("me.nameBad");
+    if (faultOf(e) === "built_in") return t("me.localOnly");
+  }
+  return errText(e);
+};
+
+/** One's own name and face may be changed: not this machine's own way in as no one. */
+export const editsSelf = (me?: Me | null) => !!me && (!me.local || !!me.login);
 
 /** A card's keys: the width of the card's column, sharing it equally; the main one solid, ink on
  *  paper turned round (kumo, 2026-12-22), the others at rest no ground and no line between (kumo,

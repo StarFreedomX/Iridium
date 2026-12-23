@@ -31,6 +31,13 @@ export function useNode(x: Placed): NodeInfo | undefined {
   return id && id !== at ? nodeIn(id, apps, rows) : undefined;
 }
 
+/** The nodes linked here, each by its ID. */
+export function useNodeByID(): (id: string) => NodeInfo {
+  const apps = useApps().data?.apps;
+  const rows = useCarried<NodeRows>("noderows");
+  return (id) => nodeIn(id, apps, rows);
+}
+
 /** The node's face on a face's lower right, ringed in the colour under it; pointed at, its name.
  *  size: the badge's own (node.ts badgeSize of the face's). Its parent is positioned. */
 export function NodeBadge({ node, size }: { node: NodeInfo; size: number }) {

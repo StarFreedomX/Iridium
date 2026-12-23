@@ -4228,6 +4228,10 @@ export interface MemberAccess {
   bash?: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  /**
+   * Harness: the agent kinds the person may start and wake here (AllHarness: every kind).
+   */
+  harness?: string[];
   manage?: boolean;
 }
 /**

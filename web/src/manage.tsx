@@ -46,7 +46,7 @@ import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList,
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, canUseAll, isComputer, isMaster, manages as managesApps, NO_ME, secretsQ, useAgents, useApps, useHostAccess, useMe, useSettings, useUpdate } from "./data";
+import { adminBash, isComputer, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -76,6 +76,7 @@ import { onRolesOpen, roleShown, showRole } from "./rolesopen";
 import { RoleBoard } from "./roleboard";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
+import { useComputers, useSettingsSight } from "./settingssight";
 import { useConfirms } from "./store";
 import { errText, failed, nameError, toast } from "./toast";
 import { writeText } from "./clipboard";
@@ -205,18 +206,13 @@ export function SettingsView({
   const data = q.data;
   const me = useMe().data;
   const appState = useApp();
-  const manages = managesApps(me);
-  const bash = adminBash(me);
+  const { manages, bash, computers, remoteComputers, logins, seesSecrets, secrets, roles, seesRoles } = useSettingsSight();
   const needs = useConfirms();
   const update = useUpdate().data;
   const all = useComputers();
-  // A guest's: its own (kumo, 2026-12-02: a guest has computers of its own too) and those shared
-  // with it.
-  const computers = all.filter((a) => (a.host ? manages || bash : manages || (!!me?.login && (a.owner?.id === me.login || !!a.users?.includes(me.login)))));
   const ownedBy = (id: string) => computers.filter((a) => !a.host && a.owner?.id === id);
   // One's own login (你); the others' are among the members, one who manages.
   const own = (data?.logins ?? []).find((l) => ofWeb(l, server) && l.id === me?.login);
-  const logins = manages ? (data?.logins ?? []).filter((l) => ofWeb(l, server)) : [];
   // The Links out to other Iridiums (docs/link.md): each a row of its own; the other Iridium as
   // an app here is that row, not one more.
   const qc = useQueryClient();
@@ -227,18 +223,12 @@ export function SettingsView({
   const apps = manages || bash ? allApps.filter((a) => !isComputer(a) && !a.web && !a.host && a.type !== "iridium") : [];
   const invites = manages ? (data?.invites ?? []) : [];
   const appLogins = (id: string) => (data?.logins ?? []).filter((l) => l.app === id);
-  // 凭据: every login of this node in person (its own and those shared with it; docs/access.md).
-  const seesSecrets = bash || !!me?.web;
-  const secrets = useQuery({ ...secretsQ, enabled: seesSecrets }).data?.secrets;
-  const roles = useRoles();
   const kinds = useAgents().data ?? [];
   const held = useSecret()?.at === NEED_HERE;
   const installHow = useInstall();
   const actorsData = useQuery({ ...actorsQ(), enabled: manages }).data;
   const scriptsCount = (actorsData?.scripts?.length ?? 0) + (actorsData?.crons?.length ?? 0);
 
-  const hasAll = canUseAll(me);
-  const seesRoles = hasAll || (me?.guilds?.length ?? 0) > 0;
   const linkOrder = useSettings().data?.linkOrder;
   const rolePeerList = seesRoles ? orderByLink(rolePeers(allApps), linkOrder, (p) => p.id) : [];
   const pairedLinks = orderByLink(
@@ -456,7 +446,6 @@ export function SettingsView({
   };
   const goBack = () => (setBack(true), setPath(at.slice(0, -1)));
   const installedKinds = kinds.filter((x) => !x.missing);
-  const remoteComputers = computers.filter((a) => !a.host);
   const n = (v: number) => (v ? String(v) : undefined);
 
   const icon = (I: LucideIcon, active: boolean, size = 16) => (
@@ -3651,12 +3640,6 @@ function AppLoginRow({ a, l }: { a: App; l: Login }) {
 }
 
 // --- 电脑 ---
-
-/** The computers, the host first: each pairing one of its own (docs/node.md "名字"). */
-function useComputers(): App[] {
-  const apps = useApps().data?.apps ?? [];
-  return [...apps.filter((a) => a.host), ...apps.filter((a) => !a.host && isComputer(a))];
-}
 
 const osName = (m?: Computer) => (m?.os ? (systems[m.os] ?? m.os) : "");
 

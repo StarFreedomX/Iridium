@@ -1020,9 +1020,11 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			return nil
 		}
 		isMaster := m.Master != "" && person == m.Master
-		a := m.Users[person]
+		a, row := m.Users[person]
 		if isMaster {
 			a = fullAccess
+		} else if !row {
+			a = hostDefault
 		}
 		return &api.MemberAccess{
 			Machine: store.Host,
@@ -1031,6 +1033,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 			Bash:    a.Bash,
 			All:     a.All,
 			Guilds:  a.Guilds,
+			Harness: a.Harness,
 			Manage:  s.canManageAccess(c, store.Host, person, m),
 		}
 	}
@@ -1053,6 +1056,7 @@ func (s *Server) memberAccessOf(c caller, person string) *api.MemberAccess {
 		Bash:    a.Bash,
 		All:     a.All,
 		Guilds:  a.Guilds,
+		Harness: a.Harness,
 		Manage:  s.canManageAccess(c, machine, person, m),
 	}
 }

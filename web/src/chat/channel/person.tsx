@@ -1,195 +1,173 @@
 // A person's card in a channel (the user, 2026-11-13: people, apps and agents are peers): their
-// face pressed opens it, as an agent's does (members.tsx Card). Their face and name; and 提及,
-// "@name" in the composer.
-import { faultOf } from "../../faults";
+// face pressed opens it, as an agent's does (members.tsx Card). Their face and name, what they may
+// do here, their bound accounts (kumo, 2026-12-23); and 提及, "@name" in the composer.
 import { Menu } from "@base-ui/react/menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { AtSign, ChevronLeft, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { ApiError, api } from "../../api/client";
+import { AtSign, Bot, ChevronLeft, ChevronRight, Folder, SquareTerminal, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
+import { api } from "../../api/client";
 import { t } from "../../i18n";
 import { isComputer, useApps, useMe } from "../../data";
-import type { ChannelMembers, Me, MemberAccess } from "../../api/types.gen";
-import { tierCaps, tierLabel } from "../../guest";
+import type { Agent, ChannelMembers, MemberAccess } from "../../api/types.gen";
+import { useShownGroups } from "../../guest";
 import { accessQ } from "../../machineroster";
+import { ALL } from "../../memberparts";
 import { AccessRights } from "../../members";
 import { useAhead } from "../../prefetch";
-import { Crop } from "../../profile";
-import { errText, toast } from "../../toast";
-import { Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
-import { appPrefix, isBotID, oneID, pairOf, personPattern, who } from "../../who";
+import { agentName, Avatar, cn, usePointAnchor, ROOM_SIDE, MenuPortal } from "../../ui";
+import { appPrefix, isBotID, oneID, pairOf, personPattern, useBinds, who } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { AgentCard } from "./members";
 import { userOf, type AgentRow } from "./lib";
 import { lendActs } from "./menu";
 import { namesOf, type Named } from "./nick";
-import { InlineName, ProfileCard, useCard, type CardKey } from "./profilecard";
+import { Paged, PageOf, usePages } from "./pages";
+import { EditCard, editsSelf, ProfileCard, selfNameError, useCard, useSaveMe, type CardKey } from "./profilecard";
 import { hasApp, hasLogin, isLinkPerson, peopleOf } from "./setup";
 import { isFar, NODE_TYPE } from "../../node";
-import { stripNodePrefix, useNode } from "../../nodebadge";
-
-const selfNameError = (e: unknown) => {
-  if (e instanceof ApiError) {
-    const code = (e.body as { nameError?: string } | undefined)?.nameError;
-    if (code) return code === "taken" ? t("me.nameTaken") : t("me.nameBad");
-    if (faultOf(e) === "built_in") return t("me.localOnly");
-  }
-  return errText(e);
-};
+import { NodeChip, stripNodePrefix, useNode, useNodeByID } from "../../nodebadge";
 
 /** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
- *  background, face, name, signature. Your own card supports inline avatar and name editing. */
+ *  face, name, what they may do here, their accounts bound on other Iridiums. One's own, and a bot's one manages: its name and face changed in place. */
 export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
   const qc = useQueryClient();
   const me = useMe().data;
   const appsData = useApps().data;
   const card = useCard(user);
   const node = useNode(user);
+  const saveMe = useSaveMe();
   const w = who(user);
+  const id = oneID(user);
   const isBotUser = isBotID(user);
   const localBot = isBotUser && !w.node ? (appsData?.apps ?? []).find((a) => a.id === w.app) : undefined;
   const botEditable = !!localBot && !!me && (me.admin || localBot.owner?.id === me.login);
-  const editable = botEditable || (!!me && !node && user === me.id && (!me.local || !!me.login));
-  const [picture, setPicture] = useState<string>();
-  const [editingAccess, setEditingAccess] = useState(false);
-  const file = useRef<HTMLInputElement>(null);
-  useEffect(
-    () => () => {
-      if (picture) URL.revokeObjectURL(picture);
-    },
-    [picture],
-  );
-  const saveSelf = async (p: { name?: string; avatar?: Blob }) => {
-    if (botEditable && localBot) {
-      await api.profile(p, localBot.id);
-      void qc.invalidateQueries({ queryKey: ["apps"] });
-      void qc.invalidateQueries({ queryKey: ["card"] });
-      void qc.invalidateQueries({ queryKey: ["members"] });
-      return;
-    }
-    const next = await api.profile(p);
-    if (me) qc.setQueryData(["me"], { ...me, name: next.name, avatar: next.avatar } satisfies Me);
+  const self = !!me && id === me.id && editsSelf(me);
+  const saveBot = async (p: { name?: string; avatar?: Blob }) => {
+    await api.profile(p, localBot!.id);
     void qc.invalidateQueries({ queryKey: ["apps"] });
     void qc.invalidateQueries({ queryKey: ["card"] });
+    void qc.invalidateQueries({ queryKey: ["members"] });
   };
   const keys: CardKey[] = [];
   if (call) keys.push({ icon: <AtSign size={14} />, label: t("channel.call"), solid: true, run: () => call(name) });
-  const currentName = botEditable && localBot ? localBot.name : editable && me ? me.name : name;
-  const shown = stripNodePrefix(currentName, node);
-  const faceSrc = botEditable && localBot ? (localBot.avatar ?? avatar ?? card?.avatar) : editable && me ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
+  const currentName = botEditable ? localBot.name : self ? me.name : name;
+  const faceSrc = botEditable ? (localBot.avatar ?? avatar ?? card?.avatar) : self ? (me.avatar ?? avatar ?? card?.avatar) : (avatar ?? card?.avatar);
   const access = card?.access;
-  const isLink = !!access && access.machine.startsWith("link:");
-  const caps = access ? tierCaps(access, isLink) : "";
-  const accessAhead = useAhead(
-    access?.manage ? () => void qc.prefetchQuery(accessQ(access.machine)) : undefined,
-    [qc, access?.manage, access?.machine],
-  );
-  useEffect(() => {
-    if (access?.manage) void qc.prefetchQuery(accessQ(access.machine));
-  }, [qc, access?.manage, access?.machine]);
-
-  if (editable && picture) {
-    return (
-      <div className="g-slide p-3.5">
-        <Crop
-          src={picture}
-          onCancel={() => setPicture(undefined)}
-          onDone={(blob) =>
-            void saveSelf({ avatar: blob }).then(
-              () => setPicture(undefined),
-              (e) => toast(t("me.avatar"), { error: true, description: selfNameError(e) }),
-            )
-          }
-        />
-      </div>
-    );
-  }
-  if (editingAccess && access?.manage) {
-    return <PersonAccessEditor user={user} name={currentName} access={access} onClose={() => setEditingAccess(false)} />;
-  }
+  const shown = {
+    face: <Avatar src={faceSrc} name={currentName} size={56} type={isBotUser ? "bot" : undefined} pattern={personPattern(user)} />,
+    name: stripNodePrefix(currentName, node),
+    node,
+    sub: node
+      ? isBotUser
+        ? t("bot.node")
+        : undefined
+      : localBot
+        ? [localBot.online ? t("bot.online") : t("bot.offline"), localBot.owner ? t("actors.creator", { name: localBot.owner.name }) : t("bot.noOwner")].join(" ")
+        : app,
+    more: (
+      <>
+        {access && <AccessPart user={id} name={currentName} access={access} />}
+        <BoundPart user={id} />
+      </>
+    ),
+    keys,
+  };
   return (
-    <>
-      {editable && (
-        <input
-          hidden
-          ref={file}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) setPicture(URL.createObjectURL(f));
-          }}
-        />
-      )}
-      <ProfileCard
-        face={<Avatar src={faceSrc} name={currentName} size={56} type={isBotUser ? "bot" : undefined} pattern={personPattern(user)} />}
-        faceEdit={editable ? { label: t("profile.avatarChange"), onClick: () => file.current?.click() } : undefined}
-        name={shown}
-        node={node}
-        title={
-          editable ? (
-            <InlineName
-              value={currentName}
-              label={t("profile.name")}
-              max={botEditable ? 32 : 12}
-              save={(next) => saveSelf({ name: next })}
-              explain={selfNameError}
-            />
-          ) : undefined
-        }
-        sub={
-          node
-            ? isBotUser
-              ? t("bot.node")
-              : undefined
-            : localBot
-              ? [localBot.online ? t("bot.online") : t("bot.offline"), localBot.owner ? t("actors.creator", { name: localBot.owner.name }) : t("bot.noOwner")].join(" ")
-              : app
-        }
-        more={
-          <>
-            {access && (
-              <div className="mt-2.5 flex flex-col gap-1 text-xs">
-                {access.manage ? (
-                  <button
-                    type="button"
-                    {...accessAhead}
-                    onClick={() => setEditingAccess(true)}
-                    className="g-press -mx-2 flex min-h-7 items-center justify-between gap-3 rounded-md px-2 text-left hover:g-picked"
-                  >
-                    <span className="shrink-0 text-ink-3">{t("access.tier")}</span>
-                    <span className="flex min-w-0 items-center gap-1 text-ink">
-                      <span className="truncate">{tierLabel(access)}</span>
-                      <ChevronRight size={13} className="shrink-0 text-ink-4" />
-                    </span>
-                  </button>
-                ) : (
-                  <div className="flex min-h-6 items-center justify-between gap-3">
-                    <span className="shrink-0 text-ink-3">{t("access.tier")}</span>
-                    <span className="truncate text-ink">{tierLabel(access)}</span>
-                  </div>
-                )}
-                {caps && (
-                  <div className="flex min-h-6 items-start justify-between gap-3">
-                    <span className="shrink-0 text-ink-3">{t("access.caps")}</span>
-                    <span className="min-w-0 text-right leading-5 text-ink-2">{caps}</span>
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        }
-        keys={keys}
-      />
-    </>
+    <Paged force>
+      {botEditable || self ? <EditCard {...shown} max={botEditable ? 32 : 12} save={botEditable ? saveBot : saveMe} explain={selfNameError} /> : <ProfileCard {...shown} />}
+    </Paged>
   );
 }
 
-/** The person's rights, slid inside the card: the same row and keys as on the members page. */
+/** A part of a person's card, under a line: its title, a key at the title's right, its lines. */
+function CardPart({ title, end, children }: { title: string; end?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="mt-2.5 flex flex-col px-2">
+      <div className="h-px bg-edge" />
+      <div className="mt-2.5 mb-0.5 flex h-5 items-center justify-between gap-3 text-xs text-ink-3">
+        <span className="min-w-0 truncate">{title}</span>
+        {end}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/** The card's second page: the rights, by its ID (pages.tsx). */
+const RIGHTS = "rights";
+
+/** What they may do on this Iridium, a line each (kumo, 2026-12-23): the agents they start, the
+ *  groups they see (those seen here too), its terminal and files, what they manage; no 身份 word.
+ *  修改, for one who may: their rights pushed in, in the card. */
+function AccessPart({ user, name, access }: { user: string; name: string; access: MemberAccess }) {
+  const qc = useQueryClient();
+  const pages = usePages();
+  const own = useApps().data?.ownName || "Iridium";
+  const groups = useShownGroups();
+  const ahead = useAhead(access.manage ? () => void qc.prefetchQuery(accessQ(access.machine)) : undefined, [qc, access.manage, access.machine]);
+  const kinds = access.harness ?? [];
+  const given = access.guilds ?? [];
+  const names = groups.filter((g) => given.includes(g.id)).map((g) => g.name);
+  const sep = t("msg.sep");
+  const lines: { icon: ReactNode; label: string; value: string }[] = [
+    { icon: <Bot size={16} />, label: "Agent", value: kinds.includes(ALL) ? t("members.all") : kinds.map((k) => agentName(k as Agent)).join(sep) },
+    { icon: <Folder size={16} />, label: t("members.groups"), value: access.all ? t("members.all") : names.length ? names.join(sep) : given.length ? t("members.groupCount", { n: given.length }) : "" },
+    { icon: <SquareTerminal size={16} />, label: t("role.local"), value: access.bash ? t("access.hostUse") : "" },
+    ...(access.admin ? [{ icon: <Users size={16} />, label: t("access.manage"), value: t(access.machine === "host" ? "access.manages" : "access.managesLink") }] : []),
+  ];
+  return (
+    <CardPart
+      title={t("access.on", { node: own })}
+      end={
+        access.manage && (
+          <button type="button" {...ahead} onClick={() => pages?.push({ id: RIGHTS, title: name })} className="g-press -mr-1.5 flex h-6 shrink-0 items-center gap-0.5 rounded-md pr-0.5 pl-1.5 text-ink-2 hover:g-picked hover:text-ink pointer-coarse:h-9">
+            {t("access.edit")}
+            <ChevronRight size={13} />
+          </button>
+        )
+      }
+    >
+      {lines.map((l) => (
+        <div key={l.label} className="flex min-h-8 items-center gap-2.5 py-1 text-sm">
+          <span className="shrink-0 text-ink-3">{l.icon}</span>
+          <span className="shrink-0">{l.label}</span>
+          <span className={cn("min-w-0 flex-1 text-right text-xs leading-5 [overflow-wrap:anywhere]", l.value ? "text-ink-3" : "text-ink-4")}>{l.value || t("manage.none")}</span>
+        </div>
+      ))}
+      {pages && access.manage && (
+        <PageOf pages={pages} id={RIGHTS} title={name} bare>
+          <PersonAccessEditor user={user} name={name} access={access} onClose={pages.pop} />
+        </PageOf>
+      )}
+    </CardPart>
+  );
+}
+/** Their accounts bound on other Iridiums (docs/link.md "账号绑定"), a line each: the Iridium's
+ *  NodeChip, the account's name there. Apart from their name, whose chip says they are of another
+ *  Iridium (kumo, 2026-12-23). */
+function BoundPart({ user }: { user: string }) {
+  const binds = useBinds().filter((b) => b.state === "bound" && b.here === user);
+  const nodeOf = useNodeByID();
+  if (!binds.length) return null;
+  return (
+    <CardPart title={t("members.boundAccounts")}>
+      {binds.map((b) => {
+        const node = nodeOf(b.peer);
+        return (
+          <div key={b.there} className="flex min-h-8 items-center justify-between gap-3">
+            <NodeChip node={node} />
+            <span className={cn("min-w-0 truncate text-xs", node.online ? "text-ink-3" : "text-ink-4")}>{b.thereName}</span>
+          </div>
+        );
+      })}
+    </CardPart>
+  );
+}
+
+/** The person's rights, pushed in inside the card: the same row and keys as on the members page. */
 function PersonAccessEditor({ user, name, access, onClose }: { user: string; name: string; access: MemberAccess; onClose: () => void }) {
   return (
-    <div className="g-slide flex max-h-[min(70dvh,480px)] flex-col p-2">
+    <div className="flex max-h-[min(70dvh,480px)] flex-col p-2">
       <div className="flex shrink-0 items-center gap-1 pb-1">
         <button type="button" onClick={onClose} className="g-press flex h-7 items-center gap-0.5 rounded-md pr-2 pl-1 text-xs text-ink-3 hover:g-picked-in hover:text-ink pointer-coarse:h-9">
           <ChevronLeft size={14} />

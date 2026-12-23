@@ -154,7 +154,9 @@ type MemberAccess struct {
 	Bash    bool    `json:"bash,omitempty"`
 	All     bool    `json:"all,omitempty"`
 	Guilds  []int64 `json:"guilds,omitempty"`
-	Manage  bool    `json:"manage,omitempty"`
+	// Harness: the agent kinds the person may start and wake here (AllHarness: every kind).
+	Harness []string `json:"harness,omitempty"`
+	Manage  bool     `json:"manage,omitempty"`
 }
 
 // MemberCard is a member looked up (GET internal/members/{who}): its card, the channels the
