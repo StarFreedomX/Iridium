@@ -74,7 +74,7 @@ func TestLimitHolds(t *testing.T) {
 	if err := run(ctx, "systemctl", "--user", "set-property", "--runtime", s.Slice, "MemorySwapMax=0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Start(ctx, Unit{Name: id + "-out", Argv: []string{"/bin/sleep", "50"}}); err != nil {
+	if err := s.Start(ctx, Unit{Name: id + "-out", Argv: []string{"/bin/sleep", "90"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Start(ctx, Unit{Name: id + "-in", Work: WorkAgent, Argv: []string{"/bin/sh", "-c", `x=$(head -c 200000000 /dev/zero | tr '\0' x); sleep 40`}}); err != nil {
@@ -142,12 +142,18 @@ func TestSharesCPU(t *testing.T) {
 		}
 		return out
 	}
-	before := used()
-	time.Sleep(3 * time.Second)
-	all, got := 0.0, used()
-	for i := range got {
-		got[i] -= before[i]
-		all += got[i]
+	// Over three seconds of that CPU's time, however long it takes to get them here.
+	before, all, got := used(), 0.0, []float64(nil)
+	for all < 3e9 {
+		if ctx.Err() != nil {
+			t.Fatalf("they used %.1f s of the CPU in all", all/1e9)
+		}
+		time.Sleep(200 * time.Millisecond)
+		all, got = 0, used()
+		for i := range got {
+			got[i] -= before[i]
+			all += got[i]
+		}
 	}
 	for i, u := range units {
 		if part := got[i] / all; part < u.want-0.1 || part > u.want+0.1 {
