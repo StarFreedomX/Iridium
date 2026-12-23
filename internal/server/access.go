@@ -63,6 +63,9 @@ type caller struct {
 	commandTerm   string
 	commandSocket bool // a host command whose terminal and opener were checked on the unix socket
 	linkCommand   *term.LinkCommand
+	// calledBy: the Iridium (a link's ID) the agent's turn these words are of was called from,
+	// known where the turn may be over (embedSaid; calledAt).
+	calledBy string
 	// member: a linked Iridium's person its Link row makes a Member here, at this Iridium's settings
 	// (settingsMember): a Member of this one to the routes, by its own ID.
 	member bool

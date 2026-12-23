@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -162,7 +163,7 @@ func (s *Server) calledAt(c caller) string {
 		}
 		return ""
 	}
-	ir := s.calledIr(c.session)
+	ir := cmp.Or(c.calledBy, s.calledIr(c.session))
 	if ir == "" || !s.ir.Takes(ir, sessions.TakesIr) {
 		return ""
 	}
