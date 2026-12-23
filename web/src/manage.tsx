@@ -504,7 +504,8 @@ export function SettingsView({
               }
             : {})}
         />
-        {!hasFooterMe && (
+        {/* One's own page is this Iridium's: no row of it in a linked one's settings, which it would leave (kumo, 2026-12-23). */}
+        {!hasFooterMe && !far && (
           <button
             type="button"
             role="treeitem"

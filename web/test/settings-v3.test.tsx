@@ -7,7 +7,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { api, queryClient } from "../src/api/client";
+import { api, clientAt, queryClient } from "../src/api/client";
 import type { App, Login, Me, ServerLink } from "../src/api/types.gen";
 import { setLang, t } from "../src/i18n";
 import { linkAccessQ, membersAhead, peerLoginsQ } from "../src/machineroster";
@@ -359,6 +359,24 @@ describe("Settings v3 (S2)", () => {
     expect(el.textContent).toContain("#ops");
     expect(el.querySelector('[data-run-holder="home/k1"]')).not.toBeNull();
     expect(el.querySelector('[data-flip="item:actor:home/script:cron:nightly"] .grayscale')).not.toBeNull();
+  });
+
+  test("a linked server's settings have no row of one's own page, which is this Iridium's", async () => {
+    const node = "bezws27lqpb3rnkp";
+    const there = { ownName: "StarFX", apps: [HOST], logins: LOGINS, invites: [], links: [] };
+    const peer = { ...PEER, id: node, linkGrant: { admin: true, bash: true } } as App;
+    const here = { ownName: "Kumo-2", apps: [HOST, peer], logins: LOGINS, invites: [], links: [OUT_LINK] };
+    queryClient.setQueryData(["apps"], here);
+    vi.spyOn(api, "apps").mockResolvedValue(here as never);
+    clientAt(node).setQueryData(["me"], ME);
+    clientAt(node).setQueryData(["apps"], there);
+    const el = await draw(<SettingsWindow fullPage theme="auto" setTheme={() => {}} />);
+    expect(el.querySelector('[data-flip="settings:me"]')).toBeTruthy();
+    await click(el.querySelector("[data-server-pick]"));
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent!.includes("StarFX-GServ")));
+    expect(el.querySelector('[data-flip="settings:ir"]')?.textContent).toContain("StarFX");
+    expect(el.querySelector('[data-flip="settings:harness"]')).toBeTruthy();
+    expect(el.querySelector('[data-flip="settings:me"]')).toBeNull();
   });
 
   test("desktop full-page settings uses single-line flat sidebar across 4 balanced groups, bottom-left avatar/return bar, and no top-left back arrow", async () => {
