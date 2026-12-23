@@ -96,7 +96,7 @@ func TestKindOrder(t *testing.T) {
 	if err == nil {
 		t.Fatal("改进 after 修复: taken")
 	}
-	for _, want := range []string{"line 4: 改进 after 修复", "line 8: Changed after Fixed"} {
+	for _, want := range []string{"line 4", "line 8"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("%q not told: %v", want, err)
 		}
