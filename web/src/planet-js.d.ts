@@ -60,4 +60,5 @@ declare module "*/planet.js" {
 }
 declare module "*/planet-engine.js" {
   export const run: unknown;
+  export const planet: unknown;
 }

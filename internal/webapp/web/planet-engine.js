@@ -488,9 +488,9 @@ export function planet(canvas, say = () => {}) {
     faces(n, p, cx, cy, wall);
     tiles(n, p, cx, cy, wall, speed, true);
   };
-  /** Under a hand: the planets on either side of where the wheel is have their seats. */
-  const seat = (wall) => {
-    for (const s of [Math.floor(wheel.at), Math.ceil(wheel.at)]) {
+  /** Under a hand: the planets from where the wheel is to `to` have their seats. */
+  const seat = (wall, to = wheel.at) => {
+    for (let s = Math.floor(Math.min(wheel.at, to)); s <= Math.ceil(Math.max(wheel.at, to)); s++) {
       const n = GLOBE.names[s - wheel.base];
       if (!n || wheel.seats.has(s)) continue;
       wheel.seats.set(s, n);
@@ -511,7 +511,7 @@ export function planet(canvas, say = () => {}) {
       if (wheel.hand !== null) seat(wallNow);
       for (const [seat, n] of wheel.seats) {
         const turn = (wheel.at - seat) * (Math.PI / 2);
-        if ((seat !== wheel.to || wheel.hand !== null) && Math.abs(turn) > 1.56) (seat < wheel.at || wheel.hand !== null) && wheel.seats.delete(seat);
+        if ((seat !== wheel.to || wheel.hand !== null) && Math.abs(turn) > 1.56) (wheel.hand !== null || seat < Math.min(wheel.at, wheel.to) || seat > Math.max(wheel.at, wheel.to)) && wheel.seats.delete(seat);
         else if (places[n]) show(n, places[n], -move.rx * Math.sin(turn), move.ry * (1 - Math.cos(turn)), wallNow, dt);
       }
     },
@@ -547,6 +547,8 @@ export function planet(canvas, say = () => {}) {
         wheel.to = wheel.base + m.settle.to;
         ((wheel.hand = null), (wheel.v = Math.max(-6, Math.min(6, m.settle.v))));
         cur = GLOBE.names[m.settle.to];
+        // A quick hand is some way ahead of the wheel: those it has yet to go by come by.
+        seat(wallNow, wheel.to);
         if (wheel.seats.get(wheel.to) !== cur) (wheel.seats.set(wheel.to, cur), (begun[cur] = wallNow + ball.a / GLOBE.spec(cur).spin));
         if (goal) ((places = goal), (goal = null));
       }

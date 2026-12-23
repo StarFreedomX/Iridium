@@ -496,8 +496,9 @@ export function dots(host, planet, zh) {
   const down = (e) => {
     if (held || (e.pointerType === "mouse" && e.button !== 0)) return;
     moved = false;
-    const w = keys.map((b) => b.offsetWidth);
-    held = { id: e.pointerId, x: e.clientX, left: host.getBoundingClientRect().left, row: Math.min(...w), big: Math.max(...w), trail: [] };
+    // Their widths as they are at rest: pressed while they still go over, they are in between.
+    const b = host.getBoundingClientRect(), s = getComputedStyle(host), [row, more] = ["--row", "--more"].map((k) => parseFloat(s.getPropertyValue(k))), k = b.width / (row * keys.length + more);
+    held = { id: e.pointerId, x: e.clientX, left: b.left, row: row * k, big: (row + more) * k, trail: [] };
   };
   const over = (e) => {
     if (e.pointerId !== held?.id) return;
@@ -525,7 +526,9 @@ export function dots(host, planet, zh) {
   };
   // A finger on them draws them, never the page.
   const touch = (e) => { if (held && e.cancelable) (e.preventDefault(), e.stopPropagation()); };
-  const hears = { pointerdown: down, pointermove: over, pointerup: up, pointercancel: up, touchmove: touch };
+  // The pointer taken away by the system. A dot's own, a finger's first, goes as the row takes it: not that.
+  const lost = (e) => { if (e.target === host) up(e); };
+  const hears = { pointerdown: down, pointermove: over, pointerup: up, pointercancel: up, lostpointercapture: lost, touchmove: touch };
   for (const [k, f] of Object.entries(hears)) host.addEventListener(k, f, { passive: false });
   const off = planet.onName(draw);
   return () => {

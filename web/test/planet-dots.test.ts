@@ -12,7 +12,9 @@ function made() {
   const planet = { name: "venus", set: vi.fn(), scrub: vi.fn(), settle: vi.fn(), onName: () => () => {} };
   off = dots(host, planet as unknown as Planet, true);
   const keys = [...host.querySelectorAll("button")];
-  keys.forEach((b, i) => Object.defineProperty(b, "offsetWidth", { value: i === 1 ? BIG : ROW }));
+  host.style.setProperty("--row", `${ROW}px`);
+  host.style.setProperty("--more", `${BIG - ROW}px`);
+  host.getBoundingClientRect = () => new DOMRect(0, 0, ROW * 7 + BIG, 44);
   const at = (type: string, i: number, t: number) => {
     const e = new MouseEvent(type, { bubbles: true, clientX: BIG / 2 + i * ROW, button: 0 });
     Object.defineProperties(e, { pointerId: { value: 1 }, pointerType: { value: "touch" }, timeStamp: { value: t } });
@@ -49,6 +51,17 @@ test("flicked, it goes on to the next; past an end it gives a little and comes b
   expect(planet.scrub.mock.lastCall![0]).toBeLessThan(7.36);
   at("pointerup", 12, 1500);
   expect(planet.settle.mock.lastCall![0]).toBe(7);
+});
+
+test("the pointer taken away by the system lets go; a dot's own given over to the row does not", () => {
+  const { host, planet, keys, at } = made();
+  const lost = (el: Element) => el.dispatchEvent(Object.defineProperties(new Event("lostpointercapture", { bubbles: true }), { pointerId: { value: 1 }, timeStamp: { value: 900 } }));
+  at("pointerdown", 1, 0);
+  at("pointermove", 3, 100);
+  lost(keys[1]!);
+  expect(planet.settle).not.toHaveBeenCalled();
+  lost(host);
+  expect(planet.settle).toHaveBeenCalledWith(3, 0);
 });
 
 test("a press alone, the hand a little unsteady, chooses", () => {
