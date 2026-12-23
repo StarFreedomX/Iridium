@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -66,18 +67,25 @@ func TestFolderGone(t *testing.T) {
 	if kept[store.GoneFolder{Path: dir}] == 0 {
 		t.Fatalf("not kept gone: %v", kept)
 	}
-	// What a daemon starting again reads first.
-	r.again()
-	if s := row(); !s.Gone {
-		t.Fatalf("read again from the store: %+v", s)
+	// The first list a daemon starting again makes, no folder looked at yet: gone in it already.
+	r.m.Stop(ctx, id)
+	r.waitState(id, "stopped", func(s *api.SessionState) bool { return !s.Live })
+	r.m.Close()
+	o := r.options()
+	o.Hub = hub.New()
+	if r.m, err = New(o); err != nil {
+		t.Fatal(err)
 	}
+	r.m.Load()
+	if s := row(); !s.Gone {
+		t.Fatalf("shown back by a restart: %+v", s)
+	}
+	r.again()
 	// Brought back by hand while gone: said so, still in the archive.
 	if err := r.m.ArchiveTree(ctx, id, false); !errors.Is(err, ErrFolderGone) {
 		t.Fatalf("restored with its folder gone: %v", err)
 	}
 	// Not started there.
-	r.m.Stop(ctx, id)
-	r.waitState(id, "stopped", func(s *api.SessionState) bool { return !s.Live })
 	if _, err := r.m.Send(ctx, id, "again", "网页"); !errors.Is(err, ErrFolderGone) {
 		t.Fatalf("woken with its folder gone: %v", err)
 	}
