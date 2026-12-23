@@ -62,8 +62,9 @@ func TestCopies(t *testing.T) {
 	})
 }
 
-// A copy here cut off (its source failing midway) leaves its part; asked again, it is taken up
-// from where the part ends, the source read from there alone, and the part goes.
+// A copy here cut off (its source failing midway) leaves no file at the place; asked again, it is
+// taken up from where it was cut, the source not read from its start again, and nothing but the
+// file is left.
 func TestCopiesTakenUp(t *testing.T) {
 	t.Parallel()
 	to := folder.Host(files.New(files.Options{State: t.TempDir()}))
@@ -81,13 +82,6 @@ func TestCopiesTakenUp(t *testing.T) {
 	if _, err := os.Stat(dst); err == nil {
 		t.Fatal("a file cut off at the place")
 	}
-	parts, _ := filepath.Glob(filepath.Join(dir, ".a.bin.*.part"))
-	if len(parts) != 1 {
-		t.Fatalf("parts: %v", parts)
-	}
-	if p, _ := os.Stat(parts[0]); p == nil || p.Size() != 300_000 {
-		t.Fatalf("the part: %v", p)
-	}
 	src.failAt, src.from = -1, -1
 	j = c.Start(t.Context(), "self/alice", src, "/far/a.bin", st, to, dst)
 	<-j.Done()
@@ -102,8 +96,8 @@ func TestCopiesTakenUp(t *testing.T) {
 	if b, _ := os.ReadFile(dst); !bytes.Equal(b, data) {
 		t.Error("taken up: not the same")
 	}
-	if p, _ := filepath.Glob(filepath.Join(dir, ".a.bin.*.part")); len(p) != 0 {
-		t.Errorf("parts left: %v", p)
+	if left, _ := os.ReadDir(dir); len(left) != 1 {
+		t.Errorf("left beside it: %v", left)
 	}
 }
 
