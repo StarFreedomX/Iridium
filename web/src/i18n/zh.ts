@@ -1744,7 +1744,7 @@ export const zh = {
   "link.asks.both": "{peer} 与 {own} 双向",
   "link.give": "给予 {name} 管理权限",
   "link.giveConfirmer": "给予批准者管理权限",
-  "link.giveWhat": "文件、终端、Agent、成员",
+  "link.giveWhat": "文件、终端、成员",
   "link.needsAdmin": "共享 {name} 需管理员批准",
   "link.accept": "接受",
   "link.pendingGuide": "在对方「设置 › 请求」中核对配对码并批准。",

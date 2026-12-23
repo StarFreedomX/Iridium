@@ -226,10 +226,7 @@ func (s *Server) answerConnect(w http.ResponseWriter, r *http.Request, c caller,
 	}
 	st := api.NeedState{ID: need, Kind: api.NeedConnect, Name: a.Name, State: "denied"}
 	if ans.Allow {
-		row := store.Access{Harness: []string{}}
-		if ans.Member {
-			row = store.Access{Admin: true, Bash: true, Harness: []string{api.AllHarness}}
-		}
+		row := store.Access{Admin: ans.Member, Bash: ans.Member, Harness: []string{}}
 		slot, err := s.slotOf(c, row, nil)
 		if err != nil {
 			s.error(w, r, err)

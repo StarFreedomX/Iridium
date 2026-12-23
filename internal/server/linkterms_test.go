@@ -46,7 +46,7 @@ func TestNestedTurnCommand(t *testing.T) {
 	link, _ := a.s.links.Of(b.s.self)
 	grant := func(login string, bash bool) {
 		t.Helper()
-		a.want(200, "socket", "PUT", grantPath("link:"+link, b.s.personID(login)), api.MachineGrant{All: true, Admin: bash, Bash: bash}, nil)
+		a.want(200, "socket", "PUT", grantPath("link:"+link, b.s.personID(login)), api.MachineGrant{All: true, Admin: bash, Bash: bash, Harness: []string{"*"}}, nil)
 	}
 	grant(gate.HostID, false)
 	grant(b.s.meID(), false)
@@ -895,8 +895,8 @@ func Test3HopLinkSh(t *testing.T) {
 
 	// On sov8, revoke otae/host's default Bash and grant Member (Bash+Admin+All) specifically to <kumoNode>/<person>.
 	sov8.want(200, "socket", "PUT", grantPath("link:"+otaeLinkAtSov8, otae.s.personID(gate.HostID)), api.MachineGrant{}, nil)
-	sov8.want(200, "socket", "PUT", grantPath("link:"+otaeLinkAtSov8, kumoPersonID), api.MachineGrant{All: true, Admin: true, Bash: true}, nil)
-	fourth.want(200, "socket", "PUT", grantPath("link:"+sov8LinkAtFourth, kumoPersonID), api.MachineGrant{All: true, Admin: true, Bash: true}, nil)
+	sov8.want(200, "socket", "PUT", grantPath("link:"+otaeLinkAtSov8, kumoPersonID), api.MachineGrant{All: true, Admin: true, Bash: true, Harness: []string{"*"}}, nil)
+	fourth.want(200, "socket", "PUT", grantPath("link:"+sov8LinkAtFourth, kumoPersonID), api.MachineGrant{All: true, Admin: true, Bash: true, Harness: []string{"*"}}, nil)
 
 	ir := fmt.Sprintf("%q -test.run=^%s$ -- three-hop-ir", os.Args[0], t.Name())
 	otaeHost := "host@" + kumoNode.s.nodeName(otaeAppAtKumo)

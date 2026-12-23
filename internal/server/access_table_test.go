@@ -888,7 +888,7 @@ func (w *accessWorld) roles() string {
 		{store.Host, s.personID(w.login('D')), store.Access{Admin: true, All: true}},
 		{store.Host, s.personID(w.login('S')), store.Access{Admin: true, Bash: true, All: true}},
 		{"link:peerlink", s.loginID(w.peer.App.ID, "mio"), store.Access{Admin: true, Bash: true, Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
-		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}}},
+		{"link:peerlink", s.loginID(w.peer.App.ID, "reader"), store.Access{Guilds: []int64{w.groupA}, Harness: []string{api.AllHarness}}},
 	} {
 		if err := s.st.ChangeAccess(row.machine, row.who, "", &row.grant); err != nil {
 			t.Fatal(err)

@@ -100,7 +100,7 @@ func TestThreeHopHubAndAttachedComputer(t *testing.T) {
 	if !ok {
 		t.Fatal("missing C -> B link")
 	}
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(r.kumo)), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(r.kumo)), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, r.kumo, c.s.self)
 
 	// Share a channel on C with B.
@@ -196,9 +196,9 @@ func TestHopLimitAndOldPeerHeader(t *testing.T) {
 
 	lc, _ := c.s.links.Of(b.s.self)
 	ld, _ := d.s.links.Of(c.s.self)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true}, nil)
-	d.want(200, "socket", "PUT", grantPath("link:"+ld, c.s.personID(c.s.meID())), api.MachineGrant{Admin: true}, nil)
-	d.want(200, "socket", "PUT", grantPath("link:"+ld, c.s.personID(gate.HostID)), api.MachineGrant{Admin: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(b.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
+	d.want(200, "socket", "PUT", grantPath("link:"+ld, c.s.personID(c.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
+	d.want(200, "socket", "PUT", grantPath("link:"+ld, c.s.personID(gate.HostID)), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, b, b.s.meID(), c.s.self)
 	waitLinkGrant(t, c, c.s.meID(), d.s.self)
 
@@ -301,7 +301,7 @@ func TestThreeHopLeafChannelToHubPeer(t *testing.T) {
 	if !ok {
 		t.Fatal("missing kumodeMac -> Kumo-2 link")
 	}
-	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.personID(kumoHub)), api.MachineGrant{Admin: true}, nil)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.personID(kumoHub)), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, hub, kumoHub, mac.s.self)
 
 	// Bind kumoHub to kumodeMac's owner and grant kumodeMac Admin on 4th node D so the 4th-hop
@@ -311,7 +311,7 @@ func TestThreeHopLeafChannelToHubPeer(t *testing.T) {
 	if !ok {
 		t.Fatal("missing D -> kumodeMac link")
 	}
-	d.want(200, "socket", "PUT", grantPath("link:"+lD, mac.s.personID(mac.s.meID())), api.MachineGrant{Admin: true}, nil)
+	d.want(200, "socket", "PUT", grantPath("link:"+lD, mac.s.personID(mac.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, mac, mac.s.meID(), d.s.self)
 
 	// Bound User-only caller: All on Otae, Kumo-2, and kumodeMac, but NOT Admin on kumodeMac.
@@ -325,7 +325,7 @@ func TestThreeHopLeafChannelToHubPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	bindLogins(t, hub, userHub, otae, userOtae)
-	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.personID(userHub)), api.MachineGrant{All: true}, nil)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.personID(userHub)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		g, known := hub.s.receivedGrant(caller{Identity: hub.s.webWho(userHub, "")}, mac.s.self)
 		if known && g.All && !g.Admin {
@@ -509,8 +509,8 @@ func TestUnboundRemoteComputerRoster(t *testing.T) {
 	if !ok {
 		t.Fatal("missing C -> B link")
 	}
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, kumoB), api.MachineGrant{All: true}, nil)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, otherB), api.MachineGrant{All: true}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, kumoB), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, otherB), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		g1, ok1 := b.s.receivedGrant(caller{Identity: b.s.webWho(r.kumo, "")}, c.s.self)
 		g2, ok2 := b.s.receivedGrant(caller{Identity: b.s.webWho(r.other, "")}, c.s.self)
@@ -567,13 +567,13 @@ func TestThreeHopUnboundExplicitLinkRoster(t *testing.T) {
 		t.Fatal("missing kumodeMac -> Kumo-2 link")
 	}
 	// Remote node wildcard Otae/* is rejected; own-node entry kumodeMac/<login> is also rejected.
-	mac.want(422, "socket", "PUT", grantPath("link:"+lMac, otae.s.self+"/*"), api.MachineGrant{All: true}, nil)
-	mac.want(422, "socket", "PUT", grantPath("link:"+lMac, mac.s.personID(mac.s.meID())), api.MachineGrant{Admin: true}, nil)
+	mac.want(422, "socket", "PUT", grantPath("link:"+lMac, otae.s.self+"/*"), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
+	mac.want(422, "socket", "PUT", grantPath("link:"+lMac, mac.s.personID(mac.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 
 	// Explicitly grant unbound Otae/other Member on kumodeMac's link:Kumo-2 (no bind on Kumo-2!).
 	otherOtae := otae.s.personID(r.other)
-	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.self+"/*"), api.MachineGrant{All: true}, nil)
-	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, otherOtae), api.MachineGrant{Admin: true}, nil)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, hub.s.self+"/*"), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
+	mac.want(200, "socket", "PUT", grantPath("link:"+lMac, otherOtae), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	for end := time.Now().Add(8 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if hub.s.receivedExact(otherOtae, mac.s.self) {
 			break
@@ -640,7 +640,7 @@ func TestLinkedMemberComputerThroughChannel(t *testing.T) {
 	pairNamed(t, c, b, "device-node", "relay")
 	lb, _ := b.s.links.Of(d.s.self)
 	src := d.s.personID(d.s.meID())
-	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, d, d.s.meID(), b.s.self)
 	group, err := b.s.st.AddWorkspace("shared", filepath.Join(b.work, "shared"))
 	if err != nil {
@@ -688,11 +688,11 @@ func TestLinkedMemberComputerThroughChannel(t *testing.T) {
 	b.want(501, "agent-in:"+sid, "POST", "/v1/internal/cu/input", api.CUInput{Computer: ref}, nil)
 	b.want(403, "agent-in:"+sid, "POST", "/v1/internal/cu/run", api.CURun{Computer: place.At("host", b.s.nodeName(c.s.self)), Script: "screen()"}, nil)
 	// Even without Bash on the channel Link, the personal computer grant still works.
-	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{All: true}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	b.want(200, "agent-in:"+sid, "POST", "/v1/internal/terms/run", api.TermRun{Computer: ref, Line: "echo restricted-ok"}, nil)
 	b.want(200, "agent-in:"+sid, "GET", "/v1/internal/files?path="+url.QueryEscape(place.Join(ref, pc.root)), nil, nil)
 	b.want(501, "agent-in:"+sid, "POST", "/v1/internal/cu/run", api.CURun{Computer: ref, Script: "screen()"}, nil)
-	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	if code := b.asLogin(b.s.webToken, r.kumo, "PUT", grantPath(r.g.id, src), api.MachineGrant{Bash: true}, nil); code != 200 {
 		t.Fatalf("sharing box with original author: %d", code)
 	}
@@ -715,7 +715,7 @@ func TestLinkedComputerTurnUnion(t *testing.T) {
 	lc, _ := c.s.links.Of(b.s.self)
 	alice, bob := b.addPanel("alice"), b.addPanel("bob")
 	for _, u := range []string{alice, bob} {
-		c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(u)), api.MachineGrant{Admin: true}, nil)
+		c.want(200, "socket", "PUT", grantPath("link:"+lc, b.s.personID(u)), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 		waitLinkGrant(t, b, u, c.s.self)
 	}
 	c.want(200, "socket", "PUT", grantPath(pc.id, b.s.personID(bob)), api.MachineGrant{Bash: true, ICU: true}, nil)
@@ -766,7 +766,7 @@ func TestBoundRelayKeepsOriginGrant(t *testing.T) {
 	pairNamed(t, c, b, "device-node", "relay")
 	lb, _ := b.s.links.Of(d.s.self)
 	src := d.s.personID(d.s.meID())
-	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, d, d.s.meID(), b.s.self)
 	group, err := b.s.st.AddWorkspace("shared", filepath.Join(b.work, "shared"))
 	if err != nil {
@@ -836,8 +836,8 @@ func TestLinkedHostTurnUnion(t *testing.T) {
 	lb, _ := b.s.links.Of(d.s.self)
 	lc, _ := c.s.links.Of(b.s.self)
 	src := d.s.personID(d.s.meID())
-	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true}, nil)
-	c.want(200, "socket", "PUT", grantPath("link:"+lc, src), api.MachineGrant{Admin: true}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+lb, src), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
+	c.want(200, "socket", "PUT", grantPath("link:"+lc, src), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, d, d.s.meID(), b.s.self)
 	alice := b.addPanel("alice")
 	ch := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work)})

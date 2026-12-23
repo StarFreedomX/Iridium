@@ -220,7 +220,7 @@ func TestCalledTurnNamesNoThirdPerson(t *testing.T) {
 	s := r.b.s
 	onB, _ := s.links.Of(r.a.s.self)
 	l, _ := s.links.Get(onB)
-	if err := s.st.ChangeAccess("link:"+onB, r.alice, "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
+	if err := s.st.ChangeAccess("link:"+onB, r.alice, "", &store.Access{Admin: true, Bash: true, All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, who := range []string{r.alice, r.a.s.self + "/" + r.alice, s.personID(r.kumo)} {

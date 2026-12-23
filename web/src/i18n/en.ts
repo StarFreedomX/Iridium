@@ -1744,7 +1744,7 @@ export const en: Dict = {
   "link.asks.both": "{peer} and {own}, both ways",
   "link.give": "Give {name} admin access",
   "link.giveConfirmer": "Give the approver admin access",
-  "link.giveWhat": "Files, terminal, agents, members",
+  "link.giveWhat": "Files, terminal, members",
   "link.needsAdmin": "Sharing {name} needs an admin's approval",
   "link.accept": "Accept",
   "link.pendingGuide": "Verify the pairing code in the peer's Settings › Requests.",

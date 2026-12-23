@@ -46,7 +46,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 
 ## 6. Link (Node Federation)
 - **Role**: Encrypted connection between two independent Iridium servers (`Settings › Link › New Link` / `设置 › Link › 新建 Link`) to share agents, role cards, and group channels.
-- **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: admin access (Member; its groups are chosen on its row in `Settings › Members`) is given by a switch on each side's own card (`--member`), or later per account in `Settings › Members`.
+- **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: admin access (Member alone; its groups and Harness are chosen on its row in `Settings › Members`) is given by a switch on each side's own card (`--member`), or later per account in `Settings › Members`.
   - Use a public server from a machine behind NAT: ask from that machine, default direction.
   - Reach a container with no login: in it, `ir link <address> --share --member`; accept at the other. Mount its state directory: rebuilt without it, it is a new Iridium.
   - Answer from a terminal: `ir link ls`, then `ir link accept <code|ID> [--member]` or `deny`. A person runs these, never an agent.

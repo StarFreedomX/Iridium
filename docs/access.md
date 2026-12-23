@@ -15,6 +15,7 @@
 - Master 戴王冠，什么都有，别人改不了；只有 Master 和管理成员能改卡，不能改自己。
 - 拒绝的话里，管理成员写 `Admin`，只有 Harness 的写 `Member`（`internal/server/denied.go`）。网页只向管理成员要额度总表、安装和升级、存储、Bot 授权（`web/src/data.ts` `adminBash`）。
 - 没有自己那一行时：本机登录默认无 Harness、无群组；Link 对端账号默认为空（`EMPTY_LINK_DEFAULT`，不隐式分配任何 Harness 或群组），`local` 占位登录不进成员列表。
+- Link 名单的写入只给写明的：没写群组就没有群组，没写 Harness 就没有 Harness；已有的行没写的保持原样（kumo，2026-12-23）。本机名单照旧。
 - Link 不再设机器级「总范围」上限与「超上限」标记；对端可见的可用 Harness 自动等于本机已安装的 Harness，每个对端成员的权限完全由其自己在 `link:<ID>` 中的那一行决定。
 - Link 页和成员页「添加成员」通过 `GET internal/nodes/{node}/logins`（经对端 `GET internal/link/logins`）拉取对端登录列表供挑选，离线时回退本地缓存。
 - Bot、脚本、定时唤醒只有 Harness、群组。没有行的应用照旧放行。
@@ -31,7 +32,7 @@
 - **Master** 是本机最高权限，权限同 `Admin`；唯一区别是其他管理员不能移除、降级或修改它。单向 Link 不设独立 Master，提供方 `Member` 可互相管理其名单。
 - **权限**分三种身份（本机与单向 Link 齐平，原 `Admin[Bash]` 已并入 `Admin`；迁移 104 将旧无 Bash 的 `admin=1` 行自动升为 `admin=1, bash=1, all_groups=1`；界面统一用英文 **Master / Member / Restricted**，中文界面也不译（kumo #530），被动展示隐藏 Member 标签；单向 Link 受限于开关 `on`、对端拒绝群组 `declined` 与三节点路由规则）：
   - `Master`（仅本机）：最高权限，拥有完整 `Member` 能力，不能被其他成员移除、降级或修改。
-  - `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理其他 `Member`、`Restricted`、Bot、脚本与定时任务权限（仅不能修改或移除 `Master`；建立 Link 时对端账号默认没有权限，可在卡片上给 `Member`，不带群组）。
+  - `Member`（`admin=1, bash=1, all=1`，原 `Admin`）：全量管理与机器权限，含宿主机文件与终端/shell/凭据/默认审批模式/工具审批、出站 Link 建改删、公网配置、服务器升级、Link 同步更新、Harness CLI 安装/卸载、永久存储清理、全部群组与共享 Agent，以及管理其他 `Member`、`Restricted`、Bot、脚本与定时任务权限（仅不能修改或移除 `Master`；建立 Link 时对端账号默认没有权限，可在卡片上给 `Member`，不带群组和 Harness）。
   - `受限` / `Restricted`（`admin=0, bash=0`，原 `User` / `User[Guild]`）：按全部群组（`all=1`）或指定群组（`guilds=[…]`）限定可见范围，可聊天、叫起共享 Agent（全部组时）与只读角色/命名池；不可改配置，无宿主机文件或终端权限（仍可使用自己名下的轻量 Bash 连接）。Link 通配行 `<对面节点>/*` 默认落在此档。
 
 > **群组与权限分离**：共享文件夹组（`groups` / `guilds`）仅决定频道与侧栏可见范围，不再提供 `files only` 磁盘访问，也不再限制 `Member` 启动远端 Agent 的工作目录。

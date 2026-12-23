@@ -190,7 +190,7 @@ func TestBotWorkLink(t *testing.T) {
 		t.Fatalf("remote: %d %+v", got, sc)
 	}
 	lid, _ := a.s.links.Of(b.s.self)
-	if err := a.s.st.ChangeAccess("link:"+lid, g.By, "", &store.Access{All: true}); err != nil {
+	if err := a.s.st.ChangeAccess("link:"+lid, g.By, "", &store.Access{All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := b.asLogin(token, "main", "POST", path, op, nil); got != 403 {
@@ -349,7 +349,7 @@ func TestBotWorkLinkRevokedDuringRun(t *testing.T) {
 		}
 	}
 	lid, _ := a.s.links.Of(b.s.self)
-	a.want(200, "socket", "PUT", grantPath("link:"+lid, g.By), api.MachineGrant{All: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+lid, g.By), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	select {
 	case code := <-done:
 		if code != 409 {

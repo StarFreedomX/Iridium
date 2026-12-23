@@ -1148,8 +1148,9 @@ export interface SetOwner {
  * MachineGrant replaces one entry. Five unified tiers across host and Link (Links have no Master):
  * Master (host meta), admin[bash] (Admin+Bash), admin (Admin), user (All), user[guilds] (Guilds).
  * On the host and a Link (docs/access.md "成员"), a row also says the Harness it uses (Harness: kinds,
- * or "*" every kind; nil in a write keeps what the row has, a new row every kind) and whether it
- * may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash and every group with it.
+ * or "*" every kind; nil in a write keeps what the row has, a new row every kind, a Link's none)
+ * and whether it may offer what it uses over a Link (ShareLink). Admin is 管理成员: Bash with it;
+ * at the host, given with no Harness and no groups said, every group too.
  */
 export interface MachineGrant {
   admin?: boolean;
@@ -3778,8 +3779,8 @@ export interface NewServerLink {
    */
   back?: LinkScope;
   /**
-   * Member: the login that confirms at B gets Member on this Iridium, with no group. Not given, B's logins
-   * start with no access.
+   * Member: the login that confirms at B gets Member on this Iridium, no group and no
+   * Harness. Not given, B's logins start with no access.
    */
   member?: boolean;
   name?: string;
@@ -3832,7 +3833,8 @@ export interface ConfirmLink {
   code: string;
   deny?: boolean;
   /**
-   * Member: the initiator gets Member on this Iridium, with no group (an admin's to give, where it shares).
+   * Member: the initiator gets Member on this Iridium, no group and no Harness (an
+   * admin's to give, where it shares).
    */
   member?: boolean;
 }

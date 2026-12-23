@@ -40,7 +40,7 @@ const EN: Record<string, string> = {
   共享本机: "Share mine",
   双向: "Both ways",
   给予批准者管理权限: "Give the approver admin access",
-  "文件、终端、Agent、成员": "Files, terminal, agents, members",
+  "文件、终端、成员": "Files, terminal, members",
   发送申请: "Send",
   申请已发送: "Application sent",
   申请中: "Applied",

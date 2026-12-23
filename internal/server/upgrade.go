@@ -1310,7 +1310,7 @@ func (s *Server) upgradeLinkAccess() error {
 		if err != nil || len(cur.Users) > 0 {
 			return err
 		}
-		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true})
+		return s.st.ChangeAccess("link:"+l.ID, l.App+"/*", "", &store.Access{All: true, Harness: []string{api.AllHarness}})
 	}); err != nil {
 		return err
 	}
@@ -1428,7 +1428,15 @@ func (s *Server) upgradeDropLinkMaster() error {
 		return nil
 	}
 	n, err := s.links.DropMasters(func(id, who string) error {
-		return s.st.ChangeAccess("link:"+id, who, "", &store.Access{All: true})
+		m, err := s.st.AccessList("link:" + id)
+		if err != nil {
+			return err
+		}
+		a := store.Access{All: true}
+		if _, had := m.Users[who]; !had {
+			a.Harness = []string{api.AllHarness}
+		}
+		return s.st.ChangeAccess("link:"+id, who, "", &a)
 	})
 	if err != nil {
 		return err

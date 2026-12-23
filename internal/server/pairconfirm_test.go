@@ -124,7 +124,7 @@ func TestPrivateLinkPair(t *testing.T) {
 				if ok {
 					fwd, err := a.s.st.AccessList("link:" + made.ID)
 					got, had := fwd.Users[b.s.personID(receiver)]
-					if err != nil || had != tc.give || len(fwd.Users) > 1 || tc.give && (got.All || len(got.Guilds) > 0 || !got.Admin || !got.Bash) {
+					if err != nil || had != tc.give || len(fwd.Users) > 1 || tc.give && (got.All || len(got.Guilds) > 0 || len(got.Harness) > 0 || !got.Admin || !got.Bash) {
 						t.Fatalf("confirmer's access, Member given %v: %+v err=%v", tc.give, fwd, err)
 					}
 					a.want(400, "socket", "PUT", "/v1/internal/machines/link:"+made.ID+"/master", api.SetMaster{Who: b.s.personID(receiver)}, nil)
@@ -162,7 +162,7 @@ func TestPrivateLinkPair(t *testing.T) {
 						}
 						ret, err := b.s.st.AccessList("link:" + l.ID)
 						rg, had := ret.Users[a.s.personID(source)]
-						if err != nil || had != tc.given || tc.given && (rg.All || len(rg.Guilds) > 0 || !rg.Admin || !rg.Bash) {
+						if err != nil || had != tc.given || tc.given && (rg.All || len(rg.Guilds) > 0 || len(rg.Harness) > 0 || !rg.Admin || !rg.Bash) {
 							t.Fatalf("initiator's access, Member given %v: %+v err=%v", tc.given, ret, err)
 						}
 					}

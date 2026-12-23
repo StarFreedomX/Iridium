@@ -86,7 +86,7 @@ func newFarRigAt(t *testing.T, a *live) *farRig {
 	if linkID, ok := a.s.links.Of(b.s.self); ok {
 		for _, login := range []string{gate.HostID, b.s.meID(), r.kumo, r.other} {
 			if login != "" {
-				a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(login)), api.MachineGrant{Admin: true, Bash: true}, nil)
+				a.want(200, "socket", "PUT", grantPath("link:"+linkID, b.s.personID(login)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 			}
 		}
 	}
@@ -956,7 +956,7 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	// C runs agents for B, paired as west (pairLink pairs as east, A's name at B).
 	c.s.linkOrigin = c.base
 	c.want(200, "socket", "POST", "/v1/internal/serverlinks", serverlink.NewLink{Name: "Bee", URL: b.base, As: "west",
-		Users: []api.MachineMember{{Who: b.s.self + "/*", All: true}}}, nil)
+		Users: []api.MachineMember{{Who: b.s.self + "/*", All: true, Harness: []string{"*"}}}}, nil)
 	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var ns api.Needs
 		b.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
@@ -1704,7 +1704,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	if lid, ok := c.s.links.Of(r.a.s.self); ok {
 		for _, login := range []string{gate.HostID, r.a.s.meID()} {
 			if login != "" {
-				c.want(200, "socket", "PUT", grantPath("link:"+lid, r.a.s.personID(login)), api.MachineGrant{Admin: true, Bash: true}, nil)
+				c.want(200, "socket", "PUT", grantPath("link:"+lid, r.a.s.personID(login)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 			}
 		}
 	}
@@ -1747,7 +1747,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	}
 	for _, lk := range r.b.s.links.List() {
 		if lk.App == c.s.self {
-			r.b.want(200, "socket", "PUT", grantPath("link:"+lk.ID, c.s.self+"/*"), api.MachineGrant{Guilds: []int64{gb}}, nil)
+			r.b.want(200, "socket", "PUT", grantPath("link:"+lk.ID, c.s.self+"/*"), api.MachineGrant{Guilds: []int64{gb}, Harness: []string{"*"}}, nil)
 		}
 	}
 
@@ -1763,7 +1763,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	}
 	for _, lk := range r.a.s.links.List() {
 		if lk.App == r.b.s.self {
-			r.a.want(200, "socket", "PUT", grantPath("link:"+lk.ID, r.b.s.self+"/*"), api.MachineGrant{Guilds: []int64{ga}}, nil)
+			r.a.want(200, "socket", "PUT", grantPath("link:"+lk.ID, r.b.s.self+"/*"), api.MachineGrant{Guilds: []int64{ga}, Harness: []string{"*"}}, nil)
 		}
 	}
 
@@ -1778,7 +1778,7 @@ func linkedTriangle(t *testing.T) (*farRig, *live, satori.Channel, satori.Channe
 	}
 	for _, lk := range c.s.links.List() {
 		if lk.App == r.a.s.self {
-			c.want(200, "socket", "PUT", grantPath("link:"+lk.ID, r.a.s.self+"/*"), api.MachineGrant{Guilds: []int64{gc}}, nil)
+			c.want(200, "socket", "PUT", grantPath("link:"+lk.ID, r.a.s.self+"/*"), api.MachineGrant{Guilds: []int64{gc}, Harness: []string{"*"}}, nil)
 		}
 	}
 
@@ -1795,7 +1795,7 @@ func TestFarTurnDirectSpeakerAndOwnNodeArg(t *testing.T) {
 	// C's person wakes r.far in B's channel over Link C -> B.
 	cPerson := c.addPanel("iori")
 	if linkID, ok := r.b.s.links.Of(c.s.self); ok {
-		r.b.want(200, "socket", "PUT", grantPath("link:"+linkID, c.s.personID(cPerson)), api.MachineGrant{Admin: true, Bash: true}, nil)
+		r.b.want(200, "socket", "PUT", grantPath("link:"+linkID, c.s.personID(cPerson)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	}
 	if code := c.satAs(cPerson, "message.create", map[string]any{"channel_id": r.b.s.self + "/" + r.ch, "content": "@" + r.nick + " HOLD"}, nil); code != 200 {
 		t.Fatalf("C's person wakes r.far in B's channel: %d", code)
@@ -2478,7 +2478,7 @@ func TestFarTurnFromProviderLogin(t *testing.T) {
 	if code, raw := run(); code != http.StatusForbidden {
 		t.Errorf("after unbinding: %d %s", code, raw)
 	}
-	b.want(200, "socket", "PUT", grantPath("link:"+linkID, bind.There), api.MachineGrant{Admin: true, Bash: true}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+linkID, bind.There), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	if code, raw := run(); code != 200 {
 		t.Errorf("unbound login with its own grant: %d %s", code, raw)
 	}
