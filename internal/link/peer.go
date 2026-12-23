@@ -63,11 +63,12 @@ type peerConn struct {
 	attached  time.Time
 	latencyMs atomic.Int64
 
-	mu        sync.Mutex
-	streams   int
-	draining  bool
-	drained   chan struct{}
-	direct404 atomic.Bool
+	mu          sync.Mutex
+	streams     int
+	draining    bool
+	drained     chan struct{}
+	drainedOnce sync.Once
+	direct404   atomic.Bool
 }
 
 func newPeerConn(s *yamux.Session, dialer string, direct bool, localIP netip.Addr) *peerConn {
@@ -87,7 +88,9 @@ func (pc *peerConn) decStream() {
 	done := pc.draining && pc.streams == 0
 	pc.mu.Unlock()
 	if done {
-		close(pc.drained)
+		// More than once: a stream the other side opened before it heard of the drain may come
+		// after the last one ended.
+		pc.drainedOnce.Do(func() { close(pc.drained) })
 	}
 }
 

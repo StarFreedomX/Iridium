@@ -465,3 +465,13 @@ func TestPeerDialReconnectGrace(t *testing.T) {
 		t.Fatalf("PeerDial on expired grace ctx = %v, want ErrOffline", err)
 	}
 }
+
+// A stream the other side opened before it heard of the drain comes after the last one ended.
+func TestDrainLateStream(t *testing.T) {
+	pc := &peerConn{draining: true, drained: make(chan struct{})}
+	for range 2 {
+		pc.streams++
+		pc.decStream()
+	}
+	<-pc.drained
+}
