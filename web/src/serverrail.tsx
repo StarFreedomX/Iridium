@@ -22,19 +22,18 @@ const out = deviceSetting<"" | "out">("servers", (v) => (v === "out" ? v : ""), 
 export const useServersOut = () => out.use() === "out";
 
 const label = (s: AppServer) => s.title || s.host;
-const SOFT = "bg-[color-mix(in_oklch,currentColor_20%,transparent)]";
 const Asks = ({ n, className }: { n: number | string; className?: string }) => <span className={cn("grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10px] leading-none font-semibold text-[#fff] tabular-nums", className)}>{n}</span>;
-const HERE = cn("flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-full pr-3.5 pl-1", SOFT);
-const Name = ({ children }: { children: string }) => <span className="max-w-32 truncate text-base font-semibold">{children}</span>;
+/** The one shown, as the computer's rail has it: no name (kumo, 2026-12-23), its face square on a tilted plate. */
+const HERE = "grid size-9 rotate-6 place-items-center rounded-[7px] bg-paper [box-shadow:0_0_0_0.5px_rgb(0_0_0/0.1),0_1px_2px_rgb(0_0_0/0.06)] [&_:is(img,canvas,span)]:rounded-[5px]! [&_rect]:[rx:10px]";
 
-/** An Iridium in the app's list; the one shown has its name by its face. */
+/** An Iridium in the app's list. */
 function Server({ s }: { s: AppServer }) {
   const size = s.current ? 32 : 36;
   const face = !s.face && s.current ? <ServerFace size={size} badge={false} /> : <PeerFace src={s.face} id={s.url} name={label(s)} size={size} />;
   return (
-    <button type="button" aria-label={label(s)} aria-pressed={s.current} aria-current={s.current || undefined} onClick={() => ask("switch", s.url)} className={cn("g-press outline-none", s.current ? HERE : "relative grid h-10 shrink-0 place-items-center rounded-full")}>
-      <span className={cn("grid rounded-full", s.loggedIn === false && "opacity-50 grayscale")}>{face}</span>
-      {s.current ? <Name>{label(s)}</Name> : s.asks ? <Asks n={s.asks} className="absolute right-0 bottom-0 ring-2 ring-(--wave-deep)" /> : s.running && <span className="absolute right-0 bottom-0.5 size-2 rounded-full bg-run ring-2 ring-(--wave-deep)" />}
+    <button type="button" aria-label={label(s)} aria-pressed={s.current} aria-current={s.current || undefined} onClick={() => ask("switch", s.url)} className="g-press relative grid h-10 shrink-0 place-items-center rounded-full outline-none">
+      <span className={cn("grid", s.current ? HERE : "rounded-full", s.loggedIn === false && "opacity-50 grayscale")}>{face}</span>
+      {s.current ? null : s.asks ? <Asks n={s.asks} className="absolute right-0 bottom-0 ring-2 ring-(--wave-deep)" /> : s.running && <span className="absolute right-0 bottom-0.5 size-2 rounded-full bg-run ring-2 ring-(--wave-deep)" />}
     </button>
   );
 }
@@ -108,7 +107,7 @@ export function ServerHead({ onDownload }: { onDownload: () => void }) {
         <nav aria-label="Iridium" data-server-rail="" className="flex items-center gap-1.5 px-3 pb-2" style={{ height: SERVERS_H }}>
           {phoneApp ? (
             <>
-              <PagedRow whole className="-my-1 min-w-0 flex-1 [&>button]:top-1/2 [&>button]:-translate-y-1/2 [&>button]:text-current" row="items-center gap-2 overscroll-contain py-1" picked={phoneApp.servers.find((s) => s.current)?.url} labels={{ back: t("rail.prev"), on: t("rail.next") }}>
+              <PagedRow whole className="-my-1 -ml-1 min-w-0 flex-1 [&>button]:top-1/2 [&>button]:-translate-y-1/2 [&>button]:text-current" row="items-center gap-2 overscroll-contain py-1 pl-1" picked={phoneApp.servers.find((s) => s.current)?.url} labels={{ back: t("rail.prev"), on: t("rail.next") }}>
                 {phoneApp.servers.map((s) => (
                   <Server key={s.url} s={s} />
                 ))}
@@ -117,9 +116,8 @@ export function ServerHead({ onDownload }: { onDownload: () => void }) {
             </>
           ) : (
             <>
-              <span aria-current className={HERE}>
+              <span role="img" aria-current aria-label={own} className={HERE}>
                 <ServerFace here size={32} badge={false} />
-                <Name>{own}</Name>
               </span>
               {!inApp() && <Get onDownload={onDownload} />}
             </>
