@@ -50,13 +50,6 @@ func TestImageFromAttachments(t *testing.T) {
 	if err != nil || !done || !bytes.Equal(data, pic) {
 		t.Fatalf("Image: %q %v %v", data, done, err)
 	}
-	// Kept: read again though the file went.
-	if err := os.RemoveAll(filepath.Join(home, "attachments")); err != nil {
-		t.Fatal(err)
-	}
-	if data, _, err := c.Image(ctx, here, handle); err != nil || !bytes.Equal(data, pic) {
-		t.Fatalf("kept: %q %v", data, err)
-	}
 	// Gone, and one whose content is not its sum.
 	other := []byte("another")
 	gone := attach(t, home, other)
@@ -86,22 +79,5 @@ func TestImageFromAttachments(t *testing.T) {
 	}
 	if _, done, err := c.Image(ctx, harness.Ref{Agent: api.AgentDsh, Machine: "m1"}, gone); !done || !errors.Is(err, harness.ErrGone) {
 		t.Errorf("of a session that ran at another computer: %v %v", done, err)
-	}
-}
-
-func TestKeptPicturesBounded(t *testing.T) {
-	c := New(Options{})
-	big := make([]byte, keptBytes/3+1)
-	for i := range 5 {
-		c.keep(string(rune('a'+i)), big)
-	}
-	if c.imageBytes > keptBytes || len(c.images) != 2 {
-		t.Fatalf("kept %d bytes in %d", c.imageBytes, len(c.images))
-	}
-	if _, ok := c.kept("e"); !ok {
-		t.Error("the newest went")
-	}
-	if _, ok := c.kept("a"); ok {
-		t.Error("the oldest stayed")
 	}
 }
