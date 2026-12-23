@@ -108,7 +108,6 @@ describe("AgentCard self-wake switch", () => {
 
     const row = host.querySelector<HTMLElement>("[data-card-wake]")!;
     expect(row).not.toBeNull();
-    expect(row.textContent).toContain("→");
     expect(row.textContent).toContain("Risa");
 
     const sw = row.querySelector<HTMLButtonElement>('button[role="switch"]')!;

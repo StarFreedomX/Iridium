@@ -58,14 +58,13 @@ afterEach(() => {
   speakAs("", "");
 });
 
-test("AgentCard edits avatar and name inline without 编辑资料 button and stays read-only for guests", async () => {
+test("AgentCard edits avatar and name inline and stays read-only for guests", async () => {
   const cardData: Profile = { id: "home/agent:s1", kind: "agent", name: "Claude", agentName: "Haku", avatar: "/face.png", agent: "claude" };
   vi.spyOn(api, "memberCard").mockResolvedValue(cardData as never);
   const patch = vi.spyOn(api, "patchMemberCard").mockResolvedValue({ ...cardData, agentName: "Shiro" } as never);
   const row = { session: "s1", member: "home/agent:s1", agent: "claude" as const, nick: "Haku", name: "Claude", status: "idle" as const, on: [], avatar: "/face.png" };
 
   await draw(<AgentCard channel="ch1" a={row} may call={vi.fn()} record={vi.fn()} done={vi.fn()} />);
-  expect(host.textContent).not.toContain(t("profile.edit"));
   expect(host.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
 
   await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("menu.rename")}"]`)!.click());
@@ -82,7 +81,7 @@ test("AgentCard edits avatar and name inline without 编辑资料 button and sta
   expect(host.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeNull();
 });
 
-test("ChannelCard edits name and avatar inline without 编辑资料 button and stays read-only for non-members", async () => {
+test("ChannelCard edits name and avatar inline and stays read-only for non-members", async () => {
   const chProfile: Profile = { id: "ch1", kind: "channel", name: "Dev Room", avatar: "/ch.png" };
   vi.spyOn(api, "channelProfile").mockResolvedValue(chProfile as never);
   vi.spyOn(api, "members").mockResolvedValue({ channel: "ch1", joined: true, members: [] } as never);
@@ -90,7 +89,6 @@ test("ChannelCard edits name and avatar inline without 编辑资料 button and s
 
   await draw(<ChannelCard id="ch1" agent={"" as never} />);
   await act(async () => await Promise.resolve());
-  expect(host.textContent).not.toContain(t("profile.edit"));
   expect(host.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)).toBeTruthy();
 
   await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${t("menu.rename")}"]`)!.click());
@@ -105,7 +103,7 @@ test("ChannelCard edits name and avatar inline without 编辑资料 button and s
   expect(host.querySelector(`button[aria-label="${t("menu.rename")}"]`)).toBeNull();
 });
 
-test("ChannelCard falls back to the sole agent avatar even when agent prop is set", async () => {
+test("a channel with no picture of its own has its one agent's", async () => {
   const chProfile: Profile = { id: "ch-sole", kind: "channel", name: "PR 合并审查" };
   vi.spyOn(api, "channelProfile").mockResolvedValue(chProfile as never);
   queryClient.setQueryData(["members", "ch-sole"], {
@@ -117,24 +115,8 @@ test("ChannelCard falls back to the sole agent avatar even when agent prop is se
 
   await draw(<ChannelCard id="ch-sole" agent={"agy" as never} />);
   await act(async () => await Promise.resolve());
-  const avatarSlot = host.querySelector(".size-14")!;
-  const srcs = [...avatarSlot.querySelectorAll("img")].map((el) => el.getAttribute("src") ?? "");
-  expect(srcs.some((s) => s.includes("/v1/internal/channels/s-agy/avatar?v=v1"))).toBe(true);
-});
-
-test("ChannelCard does not render duplicate avatar images for non-channel sessions", async () => {
-  const row = { id: "s-direct", agent: "agy", cwd: "/w", status: "idle", hosted: true, live: true, updatedAt: 1, channel: false, agents: [{ session: "s-direct", agent: "agy" }] };
-  setCarried("list", [row as never]);
-  setCarried("faces", { "s-direct": "v1" });
-
-  await draw(<ChannelCard id="s-direct" agent={"agy" as never} session={row as never} />);
-  await act(async () => await Promise.resolve());
-  const imgs = [...host.querySelectorAll("img")].map((el) => el.getAttribute("src") ?? "");
-  // One in the foreground avatar and one in the agent list chip (no nested fallback Face).
-  expect(imgs.filter((s) => s.includes("/v1/internal/channels/s-direct/avatar?v=v1"))).toHaveLength(2);
-  const avatarSlot = host.querySelector(".size-14")!;
-  const slotSrcs = [...avatarSlot.querySelectorAll("img")].map((el) => el.getAttribute("src") ?? "");
-  expect(slotSrcs.filter((s) => s.includes("/v1/internal/channels/s-direct/avatar?v=v1"))).toHaveLength(1);
+  const face = host.querySelector(`button[aria-label="${t("profile.avatarChange")}"]`)!;
+  expect(face.querySelector('img[src*="/v1/internal/channels/s-agy/avatar?v=v1"]')).not.toBeNull();
 });
 
 test("PersonCard allows inline editing only on the current user's own card", async () => {

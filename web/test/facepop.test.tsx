@@ -5,7 +5,7 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { App, Login, Script } from "../src/api/types.gen";
 import { msgOf } from "../src/chat/channel/lib";
 import { GroupView, personWho } from "../src/chat/channel/page";
@@ -55,7 +55,12 @@ async function draw(node: ReactNode): Promise<HTMLDivElement> {
   return host;
 }
 
-const settle = () => act(async () => new Promise((r) => setTimeout(r, 30)));
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
 /** Whether a card (a popover) or a menu is open now: drawn and not on its way out. */
 const shown = (role: "dialog" | "menu") => [...document.querySelectorAll(`[role="${role}"]`)].some((e) => !e.hasAttribute("data-closed") && !e.hasAttribute("data-ending-style"));
 
@@ -70,23 +75,16 @@ const press = (face: HTMLButtonElement) =>
 async function oneAtATime(face: HTMLButtonElement) {
   // Pressed: its card.
   await press(face);
-  await settle();
-  expect(shown("dialog")).toBe(true);
-  expect(shown("menu")).toBe(false);
+  await until(() => expect([shown("dialog"), shown("menu")]).toEqual([true, false]));
   // Its menu, the card open: the card shut.
   await act(async () => void face.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 })));
-  await settle();
-  expect(shown("menu")).toBe(true);
-  expect(shown("dialog")).toBe(false);
+  await until(() => expect([shown("dialog"), shown("menu")]).toEqual([false, true]));
   // Its card, the menu open: the menu shut.
   await press(face);
-  await settle();
-  expect(shown("dialog")).toBe(true);
-  expect(shown("menu")).toBe(false);
+  await until(() => expect([shown("dialog"), shown("menu")]).toEqual([true, false]));
 }
 
 describe("a face's card and menu, one open at a time", () => {
-
   test("a command's", async () => {
     const m = msgOf({ id: "1", content: "done", user: { id: "iridium", name: "daily" }, created_at: 1, _data: { script: "daily" } } as never)!;
     expect(m.author).toEqual({ kind: "script", name: "daily" });

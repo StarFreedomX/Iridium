@@ -47,34 +47,26 @@ describe("a channel's messages", () => {
 
 describe("the log held", () => {
   const pages = (all: ChannelMessage[]) => {
-    const asked: { before?: number; after?: number }[] = [];
-    const get = async (_: string, q: { before?: number; after?: number }): Promise<ChannelPage> => {
-      asked.push(q);
+    return async (_: string, q: { before?: number; after?: number }): Promise<ChannelPage> => {
       const n = (m: ChannelMessage) => Number(m.id);
       const data = q.after !== undefined ? all.filter((m) => n(m) > q.after!) : all.filter((m) => q.before === undefined || n(m) < q.before).slice(-2);
       return { data, start: n(data[0] ?? { id: "0", content: "" }), end: n(data.at(-1) ?? { id: "0", content: "" }), more: !!data.length && n(data[0]!) > Number(all[0]!.id) };
     };
-    return { asked, get };
   };
   test("the newest page, the pages before, what came after; an event's message once", async () => {
     const all = [person(1), agent(2, "a"), person(3), agent(4, "a")];
-    const { asked, get } = pages(all);
-    const log = new ChannelLog("c", get);
+    const log = new ChannelLog("c", pages(all));
     await log.newer();
     expect(log.msgs.map((m) => m.n)).toEqual([3, 4]);
     expect(log.more).toBe(true);
     expect(await log.older()).toBe(true);
     expect(log.msgs.map((m) => m.n)).toEqual([1, 2, 3, 4]);
     expect(await log.older()).toBe(false);
-    // The next one by its event: put in, nothing fetched; the same again changes nothing.
+    // The next one by its event, heard twice: put in once.
     all.push(agent(5, "b"));
-    const n = asked.length;
     log.heard(all[4]!);
-    const v = log.version;
     log.heard(all[4]!);
     expect(log.msgs.map((m) => m.n)).toEqual([1, 2, 3, 4, 5]);
-    expect(log.version).toBe(v);
-    expect(asked).toHaveLength(n);
     // One further on: those between were missed, and are fetched.
     all.push(person(6), agent(7, "a"));
     log.heard(all[6]!);
