@@ -132,19 +132,33 @@ func TestLinkRemoteLive(t *testing.T) {
 
 	checkPreview(false)
 
-	// To an app: once, made whole; nothing as it was written, no work.
-	time.Sleep(500 * time.Millisecond)
+	// To an app: once, made whole; nothing as it was written, no work. What is said next in the
+	// room comes after all of it.
+	var next []satori.Message
+	a.wantSat(200, "web", "message.create", map[string]string{"channel_id": room, "content": "after it"}, &next)
+	if len(next) != 1 {
+		t.Fatalf("said after it: %+v", next)
+	}
 	var told []satori.Event
-	for len(app) > 0 {
-		if e := <-app; e.Message != nil && e.Message.ID == seq {
-			told = append(told, e)
+	for deadline := time.After(15 * time.Second); ; {
+		select {
+		case e := <-app:
+			if e.Message == nil || e.Message.ID != next[0].ID {
+				if e.Message != nil && e.Message.ID == seq {
+					told = append(told, e)
+				}
+				continue
+			}
+		case <-deadline:
+			t.Fatal("what was said after it never reached the app")
 		}
+		break
 	}
 	if len(told) != 1 || told[0].Type != "message-created" || told[0].Message.Content != "Hello there" {
 		t.Fatalf("told an app: %+v", told)
 	}
-	// Counted once.
-	if u, ok := b.s.remoteUnread(node, here, mustSeq(t, seq)-1, nil); !ok || u.N != 1 || u.End != mustSeq(t, seq) {
+	// Counted once, and the one after it.
+	if u, ok := b.s.remoteUnread(node, here, mustSeq(t, seq)-1, nil); !ok || u.N != 2 || u.End != mustSeq(t, next[0].ID) {
 		t.Fatalf("unread: %+v %v", u, ok)
 	}
 }

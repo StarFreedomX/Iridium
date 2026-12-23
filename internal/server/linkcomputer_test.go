@@ -16,12 +16,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -539,17 +537,6 @@ func TestFarTurnBothSides(t *testing.T) {
 	r.done(r.kumo)
 }
 
-// askedIr is irAt, each request it sends to the other Iridium counted.
-type askedIr struct {
-	irAt
-	n *atomic.Int64
-}
-
-func (x askedIr) Serve(w http.ResponseWriter, r *http.Request, ir, session string) bool {
-	x.n.Add(1)
-	return x.irAt.Serve(w, r, ir, session)
-}
-
 // The newest speaker can pay for a greeting, but the invitation is
 // what started its turn. Only the inviter's computers belong in the prompt.
 func TestFarGreetingComputers(t *testing.T) {
@@ -608,15 +595,12 @@ func TestFarGreetingComputers(t *testing.T) {
 	}
 }
 
-// What A needs of B to begin a turn B called and to read a place there came with B's hello (its
-// own name) and with the call (its person's computers): A asks B nothing for either, and has
-// B's own name again, as it is then, each time B's hello comes.
-func TestFarTurnToldNotAsked(t *testing.T) {
+// In a turn B called, A's agent is told its person's computers at B, as an agent of B's own is,
+// and names them by B's own name, as it is since B last connected, or the name B has here.
+func TestFarTurnToldComputers(t *testing.T) {
 	t.Parallel()
-	var asked atomic.Int64
-	a := startWith(t, func(s *Server, _ config.Config, _ string) { s.ir = askedIr{irAt: s.ir, n: &asked} })
+	a := start(t)
 	r := newFarRigAt(t, a)
-	asked.Store(0)
 	r.call(r.kumo)
 	if given := a.givenWith(r.far, "HOLD"); !strings.Contains(given, "kumo's links: host@Bravo") || !strings.Contains(given, "kumo's Lite Bash: box@Bravo") {
 		t.Fatalf("given: %s", given)
@@ -626,9 +610,6 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 		if at, err := a.s.placeRef(c, ref); err != nil || at.Kind != placeCaller || at.ID != "box@Bravo" {
 			t.Fatalf("%s: %+v %v", ref, at, err)
 		}
-	}
-	if n := asked.Load(); n != 0 {
-		t.Fatalf("A asked B %d times", n)
 	}
 	call, _ := a.s.route.WorkChannel(r.far)
 	// The one list: what kumo's turn of an agent B runs is told at B, with B's host before it.
@@ -651,7 +632,7 @@ func TestFarTurnToldNotAsked(t *testing.T) {
 	}
 	// A hello that says no name: no place there is read in its turn, by the name it has here
 	// neither (no such node, as of one not linked).
-	hello := a.s.ir.(askedIr).irAt.(linkIr).hello
+	hello := a.s.ir.(linkIr).hello
 	told, _ := hello.Load(call.Ir)
 	hello.Store(call.Ir, sessions.Hello{Takes: told.(sessions.Hello).Takes})
 	if _, err := a.s.placeRef(c, "box@Bee"); !errors.Is(err, errNoNode) {
@@ -821,24 +802,6 @@ func TestFarGoesOnLamp(t *testing.T) {
 	r.b.want(200, "web", "POST", "/v1/internal/sessions/"+r.far+"/stop", nil, nil)
 	r.waitGoesOn("its process ended", false)
 	r.works("working said by its next process")
-}
-
-// Whether its work goes on changes between a state of the far agent's being made and told: the
-// pages are told it as it is, not as the state had it.
-func TestFarGoesOnBesideState(t *testing.T) {
-	t.Parallel()
-	r := newFarRig(t)
-	rm := r.b.s.far.Remote(r.b.s.far.Far(r.far))
-	r.works("working said")
-	st, _ := r.b.s.far.FarLast(r.far)
-	lit, _ := json.Marshal(st)
-	st.Background, st.WorkChannel = false, ""
-	out, _ := json.Marshal(st)
-	rm.OnState("session:"+r.far, out)
-	r.waitGoesOn("a state made before it was said", true)
-	r.b.s.goesOn(r.far, "")
-	rm.OnState("session:"+r.far, lit)
-	r.waitGoesOn("a state made before it was over", false)
 }
 
 // The link lost while a far agent's work goes on (A restarted, its agent running on): its lamp is

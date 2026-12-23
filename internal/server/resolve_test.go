@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -8,77 +9,60 @@ import (
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
-// A channel message schedules listSoon (debounced 200ms before PublishList): channel.list called
-// during that window must read live instead of returning the stale published list.
-func TestPublishedSessionsListSoon(t *testing.T) {
+// The channel list shows what was just said in a channel, a list published before it or not.
+func TestChannelListShowsWhatWasJustSaid(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Text: "first"})
-
-	// Settle the initial publish and clear any initial debounce timer so m.Listed() holds "first".
-	l.s.listMu.Lock()
-	if l.s.listTimer != nil {
-		l.s.listTimer.Stop()
-		l.s.listTimer = nil
-	}
-	l.s.listMu.Unlock()
 	l.s.m.PublishList()
 	l.s.m.SettleList()
-	if l.s.listPending() {
-		t.Fatal("listPending before new message")
-	}
-
-	// Post a new message: channelAdded triggers listSoon(), leaving listPending() true during
-	// the debounce window before PublishList() runs.
 	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "fresh words"}, nil)
-	if !l.s.listPending() {
-		t.Fatal("expected listSoon timer to be pending")
-	}
 
 	var cl satori.List[satori.Channel]
 	l.wantSat(200, "web", "channel.list", nil, &cl)
 	i := slices.IndexFunc(cl.Data, func(c satori.Channel) bool { return c.ID == ch })
 	if i < 0 || cl.Data[i].Data == nil || cl.Data[i].Data.Last == nil || cl.Data[i].Data.Last.Text != "fresh words" {
-		t.Fatalf("channel.list during listSoon debounce returned stale row: %+v", cl.Data)
+		t.Fatalf("listed right after it was said: %+v", cl.Data)
 	}
 }
 
-// A Link caller reuses published session rows but still sees fresh workspace
-// assignments overlaid from the store so group-grant checks never read stale workspaces.
-func TestSessionRowsLinkOverlaysWorkspace(t *testing.T) {
+// A channel moved out of the group shared with another Iridium is not listed to it any more, at
+// once: its list is by the group a channel is in now, not when the list was last published.
+func TestLinkListsChannelByItsGroupNow(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
-	_, room, _ := remoteRoom(t, a, b)
-
-	// Settle a's published list so m.Listed() holds the current workspace assignment.
-	a.s.listMu.Lock()
-	if a.s.listTimer != nil {
-		a.s.listTimer.Stop()
-		a.s.listTimer = nil
+	node, room, _ := remoteRoom(t, a, b)
+	link, ok := b.s.links.Of(node)
+	if !ok {
+		t.Fatal("no link to A")
 	}
-	a.s.listMu.Unlock()
+	reader := caller{Identity: b.s.webWho(b.addGuest("reader"), "reader")}
+	listed := func() bool {
+		t.Helper()
+		raw, err := b.s.linkc.Call(t.Context(), link, b.s.linkLogin(reader, node), "channel.list", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cl satori.List[satori.Channel]
+		if err := json.Unmarshal(raw, &cl); err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(cl.Data, func(c satori.Channel) bool { return c.ID == room })
+	}
 	a.s.m.PublishList()
 	a.s.m.SettleList()
+	if !listed() {
+		t.Fatal("the channel of the shared group is not listed to B")
+	}
 
-	// Create a second workspace and reassign the channel directly in a's store without waiting for PublishList.
-	otherID, err := a.s.st.AddWorkspace("other", t.TempDir())
+	other, err := a.s.st.AddWorkspace("other", t.TempDir())
 	if err != nil {
-		t.Fatalf("workspace: %v", err)
+		t.Fatal(err)
 	}
-	if err := a.s.st.Assign(room, otherID, true); err != nil {
-		t.Fatalf("assign: %v", err)
+	if err := a.s.st.Assign(room, other, true); err != nil {
+		t.Fatal(err)
 	}
-	links := a.s.links.List()
-	if len(links) == 0 {
-		t.Fatal("missing link on peer")
-	}
-	linkCaller := caller{Identity: a.s.callerAs(satori.Caller{App: links[0].App}).Identity}
-	rows, err := a.s.sessionRows(t.Context(), linkCaller)
-	if err != nil {
-		t.Fatalf("sessionRows: %v", err)
-	}
-	i := slices.IndexFunc(rows, func(r api.Session) bool { return r.ID == room })
-	if i < 0 || rows[i].Workspace != otherID {
-		t.Fatalf("expected overlaid workspace %d for %s, got %+v", otherID, room, rows)
+	if listed() {
+		t.Fatal("the channel moved to a group not shared is still listed to B")
 	}
 }

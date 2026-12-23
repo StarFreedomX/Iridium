@@ -165,11 +165,10 @@ func TestOriginAcrossRestarts(t *testing.T) {
 			}
 		}
 	}
-	// Back after a restart: past the replayed output and the new handshake (an ask answered before
-	// it is told open again by it: TestRestartOverHTTP waits the same), the ask there again.
+	// Back after a restart: the agent taken up, the ask there again.
 	back := func(l *live) {
 		t.Helper()
-		time.Sleep(300 * time.Millisecond)
+		handshaken(t, l.s, agent)
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if st, err := l.s.m.State(agent); err == nil && st.Live && len(st.Asks) == 1 && st.Asks[0].Card != nil {
 				return

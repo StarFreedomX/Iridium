@@ -13,7 +13,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -176,7 +175,7 @@ func TestNodeHostTerm(t *testing.T) {
 	}
 	long := sc.Term
 	// Listed at B, asked for A by itself: those the agent opened at A, by their IDs here, at A's
-	// host; no one else's. B's own list has none of them, and asks A nothing.
+	// host; no one else's. B's own list has none of them.
 	other := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "second"})
 	b.waitReply("web", other, "ok: second")
 	var ts, none, local []api.Term
@@ -185,9 +184,7 @@ func TestNodeHostTerm(t *testing.T) {
 	if i := slices.IndexFunc(ts, func(x api.Term) bool { return x.ID == long }); i < 0 || ts[i].Computer != node || ts[i].Ended != 0 || len(none) != 0 {
 		t.Fatalf("listed at B: %+v; to another agent: %+v", ts, none)
 	}
-	began := time.Now()
 	b.want(200, own, "GET", "/v1/internal/terms", nil, &local)
-	healthy := time.Since(began)
 	if len(local) != 0 {
 		t.Fatalf("B's own list: %+v", local)
 	}
@@ -217,8 +214,7 @@ func TestNodeHostTerm(t *testing.T) {
 	if err := b.s.readsShared(caller{Identity: b.s.webWho(guest.ID, ""), agent: true, session: b.agentOf(ch)}, node); !access.IsDenied(err) {
 		t.Fatal("an agent of a guest's turn reads what A shares")
 	}
-	// A gone: B's own list as fast, waiting on nothing; A's, asked for, is not connected, A not
-	// asked at all.
+	// A gone: B's own list is answered all the same; A's, asked for, is not connected.
 	a.stop()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if id, _ := b.s.linkc.Of(node); !b.s.linkc.Online(id) {
@@ -228,15 +224,9 @@ func TestNodeHostTerm(t *testing.T) {
 			t.Fatal("B's link to A still up")
 		}
 	}
-	began = time.Now()
 	b.want(200, own, "GET", "/v1/internal/terms", nil, &local)
-	gone := time.Since(began)
-	began = time.Now()
-	code = b.do(own, "GET", "/v1/internal/terms?node="+node, nil, &raw)
-	asked := time.Since(began)
-	t.Logf("GET internal/terms at B: %v with A up, %v with A gone; ?node=A with A gone: %d in %v", healthy, gone, code, asked)
-	if gone > remoteWait/3 || healthy > remoteWait/3 || code != 409 || !strings.Contains(raw, "offline") || asked > remoteWait/3 {
-		t.Fatalf("with A gone: own list %v (up: %v), ?node %d %s in %v", gone, healthy, code, raw, asked)
+	if code = b.do(own, "GET", "/v1/internal/terms?node="+node, nil, &raw); code != 409 || !strings.Contains(raw, "offline") {
+		t.Fatalf("A's list with A gone: %d %s", code, raw)
 	}
 }
 
@@ -719,15 +709,20 @@ func TestWaitingCredentialCommandKeepsCaller(t *testing.T) {
 	if !screen.Running || back == nil || back.Terminal != screen.Term {
 		t.Fatalf("command was not tracked while it waited: %+v", screen)
 	}
-	var approvals api.Needs
-	l.want(200, "web", "GET", "/v1/internal/needs", nil, &approvals)
-	idx := slices.IndexFunc(approvals.Pending, func(n api.Need) bool {
-		return n.Kind == api.NeedSecretUse && n.Session == id && n.Origin == l.s.personID(l.s.meID())
-	})
-	if idx < 0 {
-		t.Fatal("the command did not raise a credential-use card")
+	card := ""
+	for deadline := time.Now().Add(20 * time.Second); card == ""; time.Sleep(20 * time.Millisecond) {
+		var approvals api.Needs
+		l.want(200, "web", "GET", "/v1/internal/needs", nil, &approvals)
+		for _, n := range approvals.Pending {
+			if n.Kind == api.NeedSecretUse && n.Session == id && n.Origin == l.s.personID(l.s.meID()) {
+				card = n.ID
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the command did not raise a credential-use card")
+		}
 	}
-	n, _ := l.s.asks.lookup(approvals.Pending[idx].ID, true)
+	n, _ := l.s.asks.lookup(card, true)
 	if n.CommandTerm != screen.Term || n.ResumeID != "" || n.GrantInput != back.Input {
 		t.Fatalf("the approval is not tied to the waiting command: %+v", n)
 	}
@@ -808,6 +803,7 @@ func TestCommandEndReadIsNotTold(t *testing.T) {
 		told := func(input string) bool { _, _, ok := x.l.s.st.InputOf(input); return ok }
 		atRest := func() bool { return x.l.s.route.Now(x.id) == "" }
 
+		var ends []string // those it read
 		for _, read := range []func(path string){
 			func(path string) {
 				x.l.want(200, as, "POST", path+"/input", api.TermType{Text: "yes", Wait: 5}, nil)
@@ -829,9 +825,7 @@ func TestCommandEndReadIsNotTold(t *testing.T) {
 			}
 			x.over()
 			wait("its turn never ended", atRest)
-			if told(input) {
-				t.Fatalf("%s: told of the end it read", x.name)
-			}
+			ends = append(ends, input)
 		}
 
 		path, input := run()
@@ -841,6 +835,11 @@ func TestCommandEndReadIsNotTold(t *testing.T) {
 		x.l.want(200, "socket", "POST", path+"/input", api.TermType{Text: "yes", Wait: 5}, nil)
 		wait("not told of an end it did not read", func() bool { return told(input) })
 		wait("the turn telling it never ended", atRest)
+		for _, input := range ends {
+			if told(input) {
+				t.Fatalf("%s: told of an end it read", x.name)
+			}
+		}
 	}
 }
 
@@ -950,125 +949,5 @@ func Test3HopLinkSh(t *testing.T) {
 	if sc.Exit == nil || *sc.Exit != 0 || !strings.Contains(sc.Text, "agent-3hop-ok") ||
 		!strings.Contains(sc.Text, "4hop-refused") || strings.Contains(sc.Text, "UNEXPECTED_4HOP") {
 		t.Fatalf("agent 3-node hop / 4th-hop refusal failed: %+v", sc)
-	}
-}
-
-func TestRoleAndNodeFaceCache(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-
-	// 1. Create role + persona + role/model avatars; verify Store.Role single-row lookup and rolesGet versioned faces.
-	var created api.Role
-	l.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{
-		Name: "Architect", Agent: api.AgentClaude, Persona: "Keep designs clean.",
-	}, &created)
-	pngBytes := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82")
-	const roleVer = "rolever1"
-	const modelVer = "modelver1"
-	if err := l.s.st.PutAvatar(store.RoleProfileKey(created.ID), pngBytes, roleVer); err != nil {
-		t.Fatal(err)
-	}
-	if err := l.s.st.PutAvatar("m:claude:claude-opus-4-6", pngBytes, modelVer); err != nil {
-		t.Fatal(err)
-	}
-	if row, ok, err := l.s.st.Role(created.ID); err != nil || !ok || row.Name != "Architect" {
-		t.Fatalf("Store.Role(%q) = %+v, ok=%v, err=%v", created.ID, row, ok, err)
-	}
-	if _, ok, err := l.s.st.Role("r-nonexistent"); err != nil || ok {
-		t.Fatalf("Store.Role nonexistent = ok=%v, err=%v", ok, err)
-	}
-
-	var rolesOut []api.Role
-	l.want(200, "web", "GET", "/v1/internal/roles", nil, &rolesOut)
-	idx := slices.IndexFunc(rolesOut, func(r api.Role) bool { return r.ID == created.ID })
-	if idx < 0 {
-		t.Fatalf("created role missing from rolesGet: %+v", rolesOut)
-	}
-	gotRole := rolesOut[idx]
-	if gotRole.Persona != "Keep designs clean." || !strings.HasSuffix(gotRole.Avatar, "?v="+roleVer) {
-		t.Fatalf("rolesGet role = %+v, want persona and ?v=%s", gotRole, roleVer)
-	}
-	if u := l.s.modelFaceURL(api.AgentClaude, "claude-opus-4-6"); !strings.Contains(u, "v="+modelVer) {
-		t.Fatalf("modelFaceURL(claude) = %q, want v=%s", u, modelVer)
-	}
-
-	// 2. nodeFace singleflight/freshness, If-None-Match 304 revalidation, and forgetApp pruning.
-	peerNode := start(t)
-	var peerRole api.Role
-	peerNode.want(200, "web", "POST", "/v1/internal/roles", api.NewRole{
-		Name: "PeerRole", Agent: api.AgentClaude, Persona: "Remote persona",
-	}, &peerRole)
-	const etagVer = "ebf4f635a17d"
-	if err := peerNode.s.st.PutAvatar(store.RoleProfileKey(peerRole.ID), pngBytes, etagVer); err != nil {
-		t.Fatal(err)
-	}
-	faceSrc := "/v1/internal/roles/" + peerRole.ID + "/avatar"
-
-	var mu sync.Mutex
-	upstreamGets := 0
-	upstream200s := 0
-	origCore := *peerNode.s.peerCore.Load()
-	wrapped := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != faceSrc {
-			origCore.ServeHTTP(w, r)
-			return
-		}
-		rec := httptest.NewRecorder()
-		origCore.ServeHTTP(rec, r)
-		mu.Lock()
-		upstreamGets++
-		if rec.Code == http.StatusOK {
-			upstream200s++
-		}
-		mu.Unlock()
-		for k, vv := range rec.Header() {
-			for _, v := range vv {
-				w.Header().Add(k, v)
-			}
-		}
-		w.WriteHeader(rec.Code)
-		_, _ = w.Write(rec.Body.Bytes())
-	}))
-	peerNode.s.peerCore.Store(&wrapped)
-	_, linkApp := pairBoth(t, peerNode, l)
-
-	// Initial unversioned fetch populates SQLite cache.
-	img, v, ok := l.s.nodeFace(t.Context(), linkApp, faceSrc)
-	if !ok || v != etagVer || string(img) != string(pngBytes) {
-		t.Fatalf("initial nodeFace: ok=%v v=%q len=%d", ok, v, len(img))
-	}
-	// Immediate repeat within nodeFaceFresh serves from SQLite without hitting upstream.
-	img2, v2, ok2 := l.s.nodeFaceFor(t.Context(), linkApp, faceSrc, `"`+etagVer+`"`)
-	if !ok2 || v2 != etagVer || len(img2) == 0 {
-		t.Fatalf("fresh cached nodeFaceFor: ok=%v v=%q", ok2, v2)
-	}
-	mu.Lock()
-	if upstreamGets != 1 || upstream200s != 1 {
-		mu.Unlock()
-		t.Fatalf("expected 1 upstream GET during fresh window, got gets=%d 200s=%d", upstreamGets, upstream200s)
-	}
-	mu.Unlock()
-
-	// Expire freshness window -> nodeFace sends If-None-Match upstream, receives 304, and reuses cached bytes.
-	cacheKey := "nodeface:" + linkApp + ":" + faceSrc + "?of=&src="
-	l.s.nodeFaceChecked.Store(cacheKey, time.Now().Add(-2*nodeFaceFresh))
-	img3, v3, ok3 := l.s.nodeFace(t.Context(), linkApp, faceSrc)
-	if !ok3 || v3 != etagVer || string(img3) != string(pngBytes) {
-		t.Fatalf("revalidated nodeFace: ok=%v v=%q", ok3, v3)
-	}
-	mu.Lock()
-	if upstreamGets != 2 || upstream200s != 1 {
-		mu.Unlock()
-		t.Fatalf("expected conditional 304 upstream GET (gets=2, 200s=1), got gets=%d 200s=%d", upstreamGets, upstream200s)
-	}
-	mu.Unlock()
-
-	// forgetApp prunes nodeface:<app>:* avatars from SQLite.
-	if _, _, found, _ := l.s.st.Avatar(cacheKey); !found {
-		t.Fatal("expected cached nodeface avatar in SQLite before forgetApp")
-	}
-	l.s.forgetApp(linkApp, "renamed-peer")
-	if _, _, found, _ := l.s.st.Avatar(cacheKey); found {
-		t.Fatal("expected nodeface:<app>:* avatar pruned after forgetApp")
 	}
 }

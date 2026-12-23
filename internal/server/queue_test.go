@@ -292,7 +292,24 @@ func TestInterruptedBothQueues(t *testing.T) {
 			t.Fatal("the command never given")
 		}
 	}
-	time.Sleep(300 * time.Millisecond) // one told twice would be by now
+	// What is said after it is given after it: one told twice was told by then.
+	mu.Lock()
+	inputs := len(taken)
+	mu.Unlock()
+	if code, last := sendAt(p.t, pageClient(p.s), p.base, ch, api.Send{Text: "@" + nick + " four"}); code != 200 || last.Seq == 0 {
+		t.Fatalf("said after the command: %d %+v", code, last)
+	}
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		got := len(taken)
+		mu.Unlock()
+		if got > inputs {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("what was said after the command never given")
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if ts := taken[cmd.Input]; len(ts) != 1 || ts[0] == first {

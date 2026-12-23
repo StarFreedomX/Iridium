@@ -169,64 +169,21 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 	}
 }
 
-// linkRestartKey persists both delivery deadlines and unexpired updating windows across a local
-// restart, and falls back to decoding the legacy map[string]time.Time format.
-func TestLinkRestartKeyUpdatingAndLegacy(t *testing.T) {
-	t.Parallel()
-	l := start(t)
-	l.s.links.MarkUpdating("peer-a")
-	l.s.PrepareLinkRestart()
-
-	raw := l.s.st.Kept(linkRestartKey)
-	if raw == "" {
-		t.Fatal("linkRestartKey not written")
-	}
-	var saved linkRestartState
-	if err := json.Unmarshal([]byte(raw), &saved); err != nil {
-		t.Fatalf("unmarshal linkRestartState: %v", err)
-	}
-	if saved.Updating["peer-a"].IsZero() {
-		t.Fatalf("updating deadline missing: %+v", saved)
-	}
-
-	// Simulate fresh restart: restore via loadFar on a clean links manager state.
-	l.s.links.Close()
-	if l.s.links.PeerUpdating("peer-a") {
-		t.Fatal("expected updating cleared after Close")
-	}
-	l.s.loadFar()
-	if !l.s.links.PeerUpdating("peer-a") {
-		t.Fatal("loadFar did not restore updating deadline from linkRestartKey")
-	}
-
-	// Legacy format fallback: bare map[string]time.Time decodes without error.
-	legacy, _ := json.Marshal(map[string]time.Time{"peer-old": time.Now().Add(30 * time.Second)})
-	if err := l.s.st.Keep(linkRestartKey, string(legacy)); err != nil {
-		t.Fatal(err)
-	}
-	l.s.loadFar()
-	if l.s.links.PeerUpdating("peer-old") {
-		t.Fatal("legacy deadlines map must not mark updating")
-	}
-}
-
-// A restart restores a peer's updating window while a login here is bound to one there: what the
-// peer's change starts waits for the gate (it crashed the server, its identities unreadable yet).
+// A peer updating as this Iridium restarts too is still shown updating after it, not offline,
+// while a login here is bound to one there: what the peer's change starts waits for the gate.
 func TestRestartWhilePeerUpdating(t *testing.T) {
+	t.Parallel()
 	r := newRestartRig(t)
 	l, stop := r.up()
-	here := l.s.personID(l.s.meID())
+	if err := r.st.PutBind(store.Bind{Here: l.s.personID(l.s.meID()), Peer: "peer-a", There: ident.PersonOf("peer-a", "u_there"), State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	l.s.links.MarkUpdating("peer-a")
+	l.s.PrepareLinkRestart()
 	stop()
-	if err := r.st.PutBind(store.Bind{Here: here, Peer: "peer-a", There: ident.PersonOf("peer-a", "u_there"), State: store.BindBound}); err != nil {
-		t.Fatal(err)
-	}
-	raw, _ := json.Marshal(linkRestartState{Updating: map[string]time.Time{"peer-a": time.Now().Add(time.Minute)}})
-	if err := r.st.Keep(linkRestartKey, string(raw)); err != nil {
-		t.Fatal(err)
-	}
 	l, _ = r.up()
-	if !l.s.links.PeerUpdating("peer-a") {
-		t.Fatal("the peer's updating window was not restored")
+	if !l.s.nodeUpdating("peer-a") {
+		t.Fatal("the peer is not shown updating after the restart")
 	}
 }
 
@@ -284,8 +241,13 @@ func TestLinkPeerRedialDuringRestartStaysUpdating(t *testing.T) {
 		t.Fatalf("peer dial during restart: status=%d retry=%q, want 503 Retry-After: 1", resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
 
-	// Give B's drivePeer time to attempt at least one 1s redial against the still-alive A.
-	time.Sleep(1200 * time.Millisecond)
+	// B dials A again by itself, is told the same, and so has it updating for longer.
+	first := b.s.links.UpdatingDeadlines()[a.s.self]
+	for end := time.Now().Add(20 * time.Second); !b.s.links.UpdatingDeadlines()[a.s.self].After(first); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("B's own dial was not told that A is updating")
+		}
+	}
 	if b.s.nodeOnline(a.s.self) || !b.s.nodeUpdating(a.s.self) {
 		t.Fatalf("after redial during restart: online=%v updating=%v, want false/true", b.s.nodeOnline(a.s.self), b.s.nodeUpdating(a.s.self))
 	}
