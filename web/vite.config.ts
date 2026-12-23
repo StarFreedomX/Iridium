@@ -39,6 +39,17 @@ function iconsInOne(): Plugin {
   };
 }
 
+/** micromark's syntax extensions merged once for each list of them (src/markdown-syntax.ts), not at each text read. */
+function syntaxOnce(): Plugin {
+  return {
+    name: "iridium-syntax-once",
+    enforce: "pre",
+    resolveId(source, importer) {
+      return source === "micromark-util-combine-extensions" && importer?.replaceAll("\\", "/").includes("/node_modules/micromark/") ? join(import.meta.dirname, "src/markdown-syntax.ts") : null;
+    },
+  };
+}
+
 /** The parts that come only as they are opened (src/app.tsx), the chat first: their files the first
  *  screen does not load go in a <meta name="later"> the page fetches ahead once idle (src/prefetch.ts). */
 const LATER = ["/src/chat/chat.tsx", "/src/home/home.tsx", "/src/settings.tsx", "/src/manage.tsx", "/src/jump.tsx", "/src/secret.tsx"];
@@ -104,7 +115,7 @@ function irNode(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [simdOnlyWebp(), iconsInOne(), react(), tailwindcss(), precompress(), later(), irNode()],
+  plugins: [simdOnlyWebp(), iconsInOne(), syntaxOnce(), react(), tailwindcss(), precompress(), later(), irNode()],
   // A module worker (chat/squeeze.worker.ts): it loads its encoder as it is first asked.
   worker: { format: "es", plugins: () => [simdOnlyWebp()] },
   build: {
