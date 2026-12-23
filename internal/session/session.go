@@ -216,6 +216,18 @@ func New(o Options) (*Manager, error) {
 	if o.Store != nil && json.Unmarshal([]byte(o.Store.Kept(locationsKey)), &locations) == nil {
 		m.locations.Store(&locations)
 	}
+	if o.Store != nil {
+		calls, err := o.Store.OpenCalls()
+		if err != nil {
+			o.Logf("session: the turns going on: %v", err)
+		}
+		for _, c := range calls {
+			// One held for its background tasks is of a turn that is over.
+			if c.Turn != "" && !c.Held {
+				m.turns.Before(c.Session, c.Turn)
+			}
+		}
+	}
 	m.Tune(TunablesOf(o.Config))
 	o.Hub.Provide = m.provide
 	if o.Remote != nil {

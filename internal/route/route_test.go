@@ -76,12 +76,13 @@ func (f *fake) InputOf(id string) (string, string, bool) {
 
 func newFake() *fake { return &fake{inputs: map[string]string{}} }
 
-// begin: turn of s begins and takes input ("" none: one its agent began itself).
+// begin: turn of s takes input ("" none: one its agent began itself) and begins, in the order they
+// are told: an input is told taken before it is written to the agent.
 func begin(r *Router, turn, input string) {
-	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnStart, Turn: turn})
 	if input != "" {
 		r.Watch(session.Notice{Session: "s", Kind: session.NoticeTaken, Turn: turn, Text: input})
 	}
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnStart, Turn: turn})
 }
 
 func add(t *testing.T, r *Router, c Call) Call {
@@ -482,5 +483,110 @@ func TestWorkAcrossRestart(t *testing.T) {
 	}
 	if c, ok := r.WorkChannel("s"); !ok || c.ID != a.ID || c.Ir != "far" {
 		t.Fatalf("work channel after restart: %+v %v", c, ok)
+	}
+}
+
+// A turn called in a, joined by a call of b, keeps answering in a across restarts, which leave it
+// its id (session.Turns.Before), whichever channel's call joined it last (kumo, 2026-12-23: an
+// agent named elsewhere said the rest of its turn there, and the people it worked for heard
+// nothing).
+func TestWorkChannelKeptAcrossRestarts(t *testing.T) {
+	r := New(newFake())
+	in := func(when, turn string, seq int64) {
+		t.Helper()
+		c, ok := r.Of("s", turn)
+		if !ok || c.Channel != "a" || c.Seq != seq {
+			t.Fatalf("%s: writes in %+v %v", when, c, ok)
+		}
+		if w, ok := r.WorkChannel("s"); !ok || w.ID != c.ID {
+			t.Fatalf("%s: works for %+v %v", when, w, ok)
+		}
+		if ch := r.Current("s"); ch != "a" {
+			t.Fatalf("%s: is at %q", when, ch)
+		}
+	}
+	take := func(ch string, seq int64, input string) {
+		add(t, r, Call{Channel: ch, Seq: seq, Input: input})
+		r.Watch(session.Notice{Session: "s", Kind: session.NoticeTaken, Turn: "T1", Text: input})
+	}
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1"})
+	begin(r, "T1", "i1")
+	take("b", 7, "i2")
+	in("joined", "T1", 1)
+
+	r.Reopen()
+	in("restarted, told nothing", "", 1)
+	if c, ok := r.Missed("s"); !ok || c.Channel != "a" {
+		t.Fatalf("its missed reply is for %+v %v", c, ok)
+	}
+	// From an Iridium of before turns kept their id: under another.
+	if c, ok := r.Of("s", "R1"); !ok || c.Channel != "a" {
+		t.Fatalf("under another id: %+v %v", c, ok)
+	}
+	take("b", 8, "i3")
+	in("joined first since", "T1", 1)
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTool, Turn: "T1"})
+	in("going on", "T1", 1)
+	take("a", 2, "i4")
+	in("called again in a", "T1", 2)
+
+	r.Reopen()
+	take("b", 9, "i5")
+	in("restarted twice", "T1", 2)
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnEnd, Turn: "T1"})
+	if over, _ := r.Ended("s", "T1", nil, false); len(over) != 5 || len(r.Open("s")) != 0 {
+		t.Fatalf("over with it: %+v, open %+v", over, r.Open("s"))
+	}
+	// The next turn is b's own.
+	add(t, r, Call{Channel: "b", Seq: 10, Input: "i6"})
+	begin(r, "T2", "i6")
+	if c, ok := r.WorkChannel("s"); !ok || c.Channel != "b" {
+		t.Fatalf("the next turn: %+v %v", c, ok)
+	}
+}
+
+// Its turn ended with a task running while nobody listened: held for it is the call it answered,
+// not the other channel's that joined it.
+func TestHoldOldInWorkChannel(t *testing.T) {
+	r := New(newFake())
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1"})
+	begin(r, "T1", "i1")
+	add(t, r, Call{Channel: "b", Seq: 7, Input: "i2"})
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTaken, Turn: "T1", Text: "i2"})
+	r.Reopen()
+	if c, ok := r.HoldOld("s", []string{"t1"}); !ok || c.Channel != "a" || !c.Held {
+		t.Fatalf("held: %+v %v", c, ok)
+	}
+}
+
+// The background tasks of a turn joined by another channel's call are reported where it was called.
+func TestHeldInWorkChannel(t *testing.T) {
+	r := New(newFake())
+	add(t, r, Call{Channel: "a", Seq: 1, Input: "i1"})
+	begin(r, "T1", "i1")
+	add(t, r, Call{Channel: "b", Seq: 7, Input: "i2"})
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTaken, Turn: "T1", Text: "i2"})
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnEnd, Turn: "T1"})
+	if over, _ := r.Ended("s", "T1", []string{"t1"}, true); len(over) != 1 || over[0].Channel != "b" {
+		t.Fatalf("over: %+v", over)
+	}
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTasks})
+	begin(r, "T2", "")
+	if c, ok := r.Of("s", "T2"); !ok || c.Channel != "a" {
+		t.Fatalf("its report: %+v %v", c, ok)
+	}
+	// Joined by b's call as it reports: a's still.
+	add(t, r, Call{Channel: "b", Seq: 8, Input: "i3"})
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTaken, Turn: "T2", Text: "i3"})
+	if c, ok := r.Of("s", "T2"); !ok || c.Channel != "a" {
+		t.Fatalf("its report, joined: %+v %v", c, ok)
+	}
+	// A task it began then is a's too, and b's call is over with it.
+	r.Watch(session.Notice{Session: "s", Kind: session.NoticeTurnEnd, Turn: "T2"})
+	if over, _ := r.Ended("s", "T2", []string{"t2"}, true); len(over) != 1 || over[0].Channel != "b" {
+		t.Fatalf("over with its report: %+v", over)
+	}
+	if open := r.Open("s"); len(open) != 1 || open[0].Channel != "a" || !slices.Equal(open[0].Tasks, []string{"t2"}) {
+		t.Fatalf("held: %+v", open)
 	}
 }

@@ -778,6 +778,12 @@ func (h *Hosted) loop(proc int, outStart, replay int64, inRep *hold.InReplay, re
 		n, readOK := feed()
 		if !caught && readOK && tail.Offset() >= replay {
 			caught = true
+			h.mu.Lock()
+			inTurn := h.hadTurn
+			h.mu.Unlock()
+			if inTurn {
+				h.m.goesOn(h.id)
+			}
 			h.caught.Store(true)
 			if inRep != nil {
 				go h.attached(ready)
