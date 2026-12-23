@@ -20,8 +20,8 @@ import (
 
 // Approvals (kumo, 2026-12-01; api.Approval): what waits on a person's yes or no, of the turns
 // that person began (the caller's own: whose turn raised each, origin.go), or explicitly routed to
-// them via channel_members.approvers, in one list: the desktop app pops each up in turn, in the
-// corner where the system's notifications are; a page shows the same as its session's card.
+// them via channel_members.approvers, in one list: the desktop app has the
+// system notify of each; a page shows the same as its session's card.
 
 func (s *Server) approvalRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/approvals", s.approvals)
@@ -300,7 +300,7 @@ func (s *Server) clearEscalatedSession(id string) {
 }
 
 // escalateAsk marks open permission ask request of session id as escalated to people by agent c:
-// leaves the ask open in Claude, updates channel ask cards, and triggers immediate desktop popup.
+// leaves the ask open in Claude, updates channel ask cards, and notifies on the desktop at once.
 func (s *Server) escalateAsk(c caller, id, request, reason string) error {
 	st, err := s.ss.State(id)
 	if err != nil {
@@ -461,7 +461,7 @@ func (s *Server) approverWords(list []string) string {
 	return strings.Join(out, "、")
 }
 
-// approvalSummary returns a single-line summary for an approval popup: escalation reason first,
+// approvalSummary returns a single-line summary for an approval's notification: escalation reason first,
 // then ask description, then the primary tool target (command/path/url/query/question/plan),
 // falling back to the tool name.
 func approvalSummary(a api.Ask) string {

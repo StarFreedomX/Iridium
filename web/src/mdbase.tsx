@@ -1,14 +1,11 @@
 // Markdown's core as the page draws it (Streamdown, with the CJK fixes): the look (prose-ir,
 // styles.css), tables, the code block's frame and copy key, links only to http(s). The chat's
 // Markdown (chat/markdown.tsx) is this with its heavy parts on top: math, diagrams, code in its
-// language's colours, file links, @names and message numbers. Where those cannot go (the desktop
-// app's own windows: appwin/detail.tsx, a plan) this is drawn alone, its words given: no
-// dictionaries, stores or queries here.
+// language's colours, file links, @names and message numbers.
 import { cjk } from "@streamdown/cjk";
 import { Check, Copy } from "lucide-react";
-import { isValidElement, memo, useState, type ComponentProps, type ReactNode } from "react";
-import { defaultComponents, defaultRemarkPlugins, Streamdown, type ExtraProps, type StreamdownProps } from "streamdown";
-import { cn } from "./ui";
+import { isValidElement, useState, type ComponentProps, type ReactNode } from "react";
+import { defaultComponents, defaultRemarkPlugins, type ExtraProps, type StreamdownProps } from "streamdown";
 
 /** The copy key's words: copy, and copied. */
 export type CodeWords = { copy: string; copied: string };
@@ -96,26 +93,3 @@ export function markdownBase(code: Code): Partial<StreamdownProps> {
     unwrapDisallowed: true,
   };
 }
-
-/** The base's options for words alone: code blocks as plain words in their frame. Made once per
- *  words, so a text is not drawn anew (Streamdown's memo). */
-export function plainMarkdown(words: CodeWords, copy: CopyCode): Partial<StreamdownProps> {
-  return markdownBase((p) => {
-    if (!("data-block" in p)) return <defaultComponents.code {...p} />;
-    const { code, lang } = codeOf(p);
-    return (
-      <CodeFrame code={code} lang={lang} words={words} copy={copy}>
-        <CodeText>{code}</CodeText>
-      </CodeFrame>
-    );
-  });
-}
-
-/** text whole as Markdown with options (plainMarkdown, or the chat's). */
-export const MarkdownWith = memo(function MarkdownWith({ text, className, options }: { text: string; className?: string; options: Partial<StreamdownProps> }) {
-  return (
-    <Streamdown mode="static" {...options} className={cn("prose-ir min-w-0 text-md", className)}>
-      {text}
-    </Streamdown>
-  );
-});

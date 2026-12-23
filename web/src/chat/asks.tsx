@@ -18,9 +18,8 @@ import { errText, toast } from "../toast";
 import { cn } from "../ui";
 import { useHostAccess } from "../data";
 import { useCarried } from "../store";
-import { Decide as DecideCard, ICON_SMALL, Question as QuestionCard, titleOf as cardTitle, type Reply } from "./askcard";
+import { Decide, ICON_SMALL, Question, titleOf, type Reply } from "./askcard";
 import { kindOf, toolLabel } from "./fold";
-import { Markdown } from "./markdown";
 
 type OptimisticAsk = { answer: { name?: string; option?: string; label?: string }; gone?: boolean };
 const optimisticAsks = new Map<string, OptimisticAsk>();
@@ -190,18 +189,4 @@ export function Asks({ session, asks, cwd, confirms = [] }: { session: string; a
 function AskBody({ a, cwd, busy, send }: { a: Ask; cwd: string; busy: boolean; send: (r: Reply) => void }) {
   const wait = useWait(a);
   return a.kind === "question" ? <Question a={a} busy={busy} wait={wait} send={send} /> : <Decide a={a} cwd={cwd} busy={busy} wait={wait} send={send} />;
-}
-
-/** An ask's title, in the page's words. */
-const titleOf = (a: Ask) => cardTitle(a, t);
-
-/** A plan's Markdown, as the page draws it. */
-const drawPlan = (text: string) => <Markdown text={text} className="text-base" />;
-
-function Decide(p: Omit<Parameters<typeof DecideCard>[0], "say" | "plan">) {
-  return <DecideCard {...p} say={t} plan={drawPlan} />;
-}
-
-function Question(p: Omit<Parameters<typeof QuestionCard>[0], "say">) {
-  return <QuestionCard {...p} say={t} />;
 }

@@ -159,6 +159,8 @@ type ConsoleState struct {
 	Peers   []ConsolePeer        `json:"peers"`
 	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
 	Prefs   *ConsolePrefs        `json:"prefs,omitempty"`
+	// NoticesOff: the app's notifications are off in the system's settings.
+	NoticesOff bool `json:"noticesOff,omitempty"`
 }
 
 // consoleMem holds transient console UI state and the procmon telemetry provider.
@@ -291,7 +293,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			NameNote:         notes[s.URL],
 			AlwaysAllow:      s.AlwaysAllow,
 			Roots:            peerRoots,
-			ApprovalReminder: cmp.Or(s.ApprovalReminder, "popup"),
+			ApprovalReminder: cmp.Or(s.ApprovalReminder, "notification"),
 			MentionReminder:  cmp.Or(s.MentionReminder, "notification"),
 			Given:            s.given(),
 			Shell:            !s.Off && !c.ShellModOff,
@@ -372,6 +374,8 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Peers:   peers,
 		Proc:    proc,
 		Prefs:   prefs,
+
+		NoticesOff: u.notices.off(),
 	}
 }
 
@@ -413,6 +417,8 @@ func (u *ui) consoleAction(p *mygo.Page, arg string) {
 		go u.rosterRefresh()
 	case "right":
 		giveRight(macright.Key(body))
+	case "notices":
+		openNoticeSettings()
 	case "pickfolder":
 		go u.consolePickFolder(p)
 	case "mod":
@@ -576,7 +582,7 @@ func (u *ui) consoleEvery(body string) {
 			if req.AlwaysAllow != nil {
 				s.AlwaysAllow = *req.AlwaysAllow
 			}
-			if slices.Contains([]string{"popup", "badge", "silent"}, req.Approval) {
+			if slices.Contains([]string{"notification", "badge", "silent"}, req.Approval) {
 				s.ApprovalReminder = req.Approval
 			}
 			if slices.Contains([]string{"notification", "badge", "silent"}, req.Mention) {
@@ -587,6 +593,7 @@ func (u *ui) consoleEvery(body string) {
 	if err != nil {
 		return
 	}
+	u.everySideAlerts(c)
 	u.redraw()
 	u.tellAppState(c)
 }

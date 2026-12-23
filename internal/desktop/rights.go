@@ -1,18 +1,14 @@
 package desktop
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"image/png"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -20,14 +16,14 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/axnotice"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
-	"github.com/kumoSleeping/iridium/internal/macapp"
 	"github.com/kumoSleeping/iridium/internal/macright"
+	"github.com/kumoSleeping/iridium/internal/osnotice"
 )
 
 // The rights macOS gives an app (internal/macright), asked for where a person sees it (docs/app.md
 // "系统授权"): a call that lacks one leaves rights.json in the run directory, from the runtime or
-// this computer's own Iridium; the window shows it as a corner card; the card's 授权, a row of the
-// settings or the menu opens the page of System Settings, the grant bar on it (grant_darwin.go).
+// this computer's own Iridium; the app has the system notify of it; its 授权, a row of the settings
+// or the menu opens the page of System Settings, the grant bar on it (grant_darwin.go).
 
 type rightsFile struct {
 	By     *api.CUBy      `json:"by,omitempty"`
@@ -63,14 +59,14 @@ func takeRights() (f rightsFile, ok bool) {
 	return f, json.Unmarshal(b, &f) == nil && len(f.Rights) > 0
 }
 
-// putOff is how long a card put off (以后) stays away.
+// putOff is how long the same rights asked for by the same one are not told of again.
 const putOff = 10 * time.Minute
 
-// rightsKey is the one card's of the rights: no server's.
-var rightsKey = requestKey{"", "rights"}
+// rightsNotice is the notification of the rights: no server's.
+var rightsNotice = noticeTarget{ID: "rights"}
 
-// watchRights shows a card for each request left, and for a command here that macOS turned down
-// (axnotice); the func it returns stops it.
+// watchRights tells of each request left, and of a command here that macOS turned down (axnotice);
+// the func it returns stops it.
 func (u *ui) watchRights() func() {
 	if runtime.GOOS != "darwin" {
 		return func() {}
@@ -91,9 +87,8 @@ func (u *ui) watchRights() func() {
 			case <-t.C:
 				if f, ok := takeRights(); ok {
 					u.askRights(f)
-				} else if u.approving.has(rightsKey) && len(macright.Missing()) == 0 {
-					u.approving.drop(rightsKey)
-					mygo.RunOnMain(u.refreshApprovalWindow)
+				} else if u.notices.rightsUp() && len(macright.Missing()) == 0 {
+					u.notices.done(rightsNotice)
 				}
 			}
 		}
@@ -106,58 +101,59 @@ func (u *ui) askRights(f rightsFile) {
 	if err != nil || c.DoNotDisturb || granting() {
 		return
 	}
-	card := u.rightsCard(c, f)
-	mygo.RunOnMain(func() {
-		if time.Since(u.approving.putOff) < putOff {
-			return
-		}
-		if u.approving.add(card) {
-			u.refreshApprovalWindow()
-		}
-	})
+	a := u.rightsAlert(c, f)
+	if u.notices.newRights(a) {
+		u.notices.put(a)
+	}
 }
 
-// rightsCard names who asks, with its face, and what is missing.
-func (u *ui) rightsCard(c Config, f rightsFile) cornerCard {
-	card := cornerCard{key: rightsKey, Rights: rightNames(f.Rights), Node: join.MachineName()}
+// newRights: were the rights not told of just now in a's words?
+func (b *noticeBoard) newRights(a alert) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	text := a.title + "\n" + a.text
+	if b.rights.text == text && time.Since(b.rights.at) < putOff {
+		return false
+	}
+	b.rights.text, b.rights.at = text, time.Now()
+	return true
+}
+
+// rightsUp: is the notification of the rights up, and told of lately? Whether they are given by now
+// is not asked for ever: it starts a process each time.
+func (b *noticeBoard) rightsUp() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return time.Since(b.rights.at) < putOff && slices.ContainsFunc(b.want, func(a alert) bool { return a.to == rightsNotice })
+}
+
+// rightsAlert names who asks, with its face, and what is missing.
+func (u *ui) rightsAlert(c Config, f rightsFile) alert {
+	a := alert{to: rightsNotice, from: join.MachineName(), stay: true, keys: []osnotice.Key{{ID: "grant", Label: say("授权")}}}
+	missing := strings.Join(rightNames(f.Rights), say("、"))
 	by := f.By
 	if by == nil {
-		card.Title, card.Text = "Iridium", say("本机的命令缺少系统授权：")
-		card.Row = api.SideRow{Title: card.Title, Face: appFace()}
-		return card
+		a.title, a.text = "Iridium", say("本机的命令缺少系统授权：")+missing
+		return a
 	}
-	card.Text = say("请求使用本机的 Computer Use，缺少系统授权：")
-	card.Node = cmp.Or(by.Node, card.Node)
-	card.Title = cmp.Or(by.Name, card.Node)
-	card.Row = api.SideRow{Title: card.Title, Agent: by.Agent, Color: by.Color}
-	for _, s := range c.Servers {
-		if s.URL == by.At || serverName(s) == card.Node {
-			card.NodeFace = s.Face
-		}
-	}
+	a.text = say("请求使用本机的 Computer Use，缺少系统授权：") + missing
+	a.from = cmp.Or(by.Node, a.from)
+	a.title = cmp.Or(by.Name, a.from)
 	if by.At != "" {
 		if c.server(by.At) != nil {
-			card.Row.Face = u.face(apiSite{hc: rosterClient, base: by.At, cookie: u.cookies(by.At)}, by.At, by.Face)
+			a.faces = append(a.faces, u.face(apiSite{hc: rosterClient, base: by.At, cookie: u.cookies(by.At)}, by.At, by.Face))
 		}
 	} else if own, done, ok := ownSite(c); ok {
-		card.Row.Face = u.face(own, "", by.Face)
+		a.faces = append(a.faces, u.face(own, "", by.Face))
 		done()
 	}
-	return card
+	for _, s := range c.Servers {
+		if s.URL == by.At || serverName(s) == a.from {
+			a.faces = append(a.faces, s.Face)
+		}
+	}
+	return a
 }
-
-// appFace is Iridium's icon as a face, a data: URL.
-var appFace = sync.OnceValue(func() string {
-	icon, err := png.Decode(bytes.NewReader(macapp.Icon))
-	if err != nil {
-		return ""
-	}
-	var b bytes.Buffer
-	if png.Encode(&b, scaleIcon(icon, 96)) != nil {
-		return ""
-	}
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(b.Bytes())
-})
 
 func rightNames(keys []macright.Key) []string {
 	out := make([]string, 0, len(keys))
@@ -165,34 +161,6 @@ func rightNames(keys []macright.Key) []string {
 		out = append(out, rightShort(k))
 	}
 	return out
-}
-
-// add puts card up, or in the place of the one of its key; false: nothing to draw anew.
-func (q *approvalQueue) add(card cornerCard) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	i := slices.IndexFunc(q.pending, func(c cornerCard) bool { return c.key == card.key })
-	if i < 0 {
-		q.pending = append(q.pending, card)
-		return true
-	}
-	if q.pending[i].Title == card.Title && slices.Equal(q.pending[i].Rights, card.Rights) {
-		return false
-	}
-	q.pending[i] = card
-	return true
-}
-
-func (q *approvalQueue) has(key requestKey) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return slices.ContainsFunc(q.pending, func(c cornerCard) bool { return c.key == key })
-}
-
-func (q *approvalQueue) drop(key requestKey) {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.pending = slices.DeleteFunc(q.pending, func(c cornerCard) bool { return c.key == key })
 }
 
 const (

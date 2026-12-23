@@ -104,6 +104,9 @@ var enWords = map[string]string{
 	"勿扰模式":    "Do not disturb",
 	"未命名":     "Untitled",
 	"提及":      "Mention",
+	"授权":      "Allow",
+	"、":       ", ",
+	"打开":      "Open",
 }
 
 var appEnglish atomic.Bool

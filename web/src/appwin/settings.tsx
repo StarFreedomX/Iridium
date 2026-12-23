@@ -10,7 +10,7 @@ import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "../setnav";
 import { IconKey, IrMark, PopSurface, Switch, TerminalIcon, Tip, cn, usePhone } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, clipboardKeys, whenReady } from "./bridge";
-import { Line, OPTIONS, WordKey, restartToUpdate, updateWord, type Option, type OptionCtx } from "./options";
+import { Granted, Line, OPTIONS, WordKey, restartToUpdate, updateWord, type Option, type OptionCtx } from "./options";
 import { GiveKey, Places, granted, type Grant } from "./roster";
 import { ServerCorner } from "./sideface";
 import { defaultPrefs, emptyConsoleState, heldBy, memText, missing, withMod, type ConsoleMods, type ConsolePeer, type ConsoleState, type ModKey, type Right, type Roster } from "./state";
@@ -203,17 +203,7 @@ function RightRow({ x }: { x: Right }) {
   const ask1 = () => ask("ir:console:right:" + x.key);
   return (
     <Line label={<><span className="grid w-5 shrink-0 text-ink-2">{x.key === "screen" ? <ScreenShare size={17} strokeWidth={1.7} /> : <AccessMark />}</span>{x.name}</>}>
-      <span className={cn("flex items-center gap-1.5", !x.ok && "text-(--need)")}>
-        <Lamp tone={x.ok ? "on" : "need"} />
-        {w(x.ok ? "已授权" : "未授权")}
-      </span>
-      {x.ok ? (
-        <WordKey label={w("打开")} run={ask1} />
-      ) : (
-        <button type="button" onClick={ask1} className="g-press g-picked h-7.5 rounded-md px-3.5 text-[13px] font-medium text-ink">
-          {w("授权")}
-        </button>
-      )}
+      <Granted ok={x.ok} run={ask1} />
     </Line>
   );
 }

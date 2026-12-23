@@ -103,8 +103,9 @@ func main() {
 		os.Exit(irMain(append([]string{"github", "gh"}, os.Args[1:]...)))
 	}
 	args := os.Args[1:]
-	// Opened from the Finder, an older macOS adds -psn_<process serial number>.
-	if len(args) == 1 && strings.HasPrefix(args[0], "-psn_") {
+	// Opened from the Finder, an older macOS adds -psn_<process serial number>; Windows adds
+	// -Embedding as it starts the app for a notification pressed (osnotice).
+	if len(args) == 1 && (strings.HasPrefix(args[0], "-psn_") || args[0] == "-Embedding") {
 		args = nil
 	}
 	if runtime.GOOS == "windows" && version.Version != "dev" && (len(args) == 0 || args[0] == "window") {

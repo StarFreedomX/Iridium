@@ -80,24 +80,27 @@ func TestAskRights(t *testing.T) {
 	}
 }
 
-// One card asks for the rights however often it is asked, a server's snapshot leaves it, and its
-// words follow what is missing.
-func TestRightsCardOnce(t *testing.T) {
-	var q approvalQueue
-	card := cornerCard{key: rightsKey, Title: "千早", Rights: []string{"录屏", "辅助功能"}}
-	if !q.add(card) || q.add(card) {
-		t.Fatal("the same card drawn anew")
+// The same rights asked for by the same one are told of once a while, others at once; a server's
+// side leaves them up.
+func TestRightsToldOnce(t *testing.T) {
+	var b noticeBoard
+	a := alert{to: rightsNotice, title: "千早", text: "缺少系统授权：录屏、辅助功能"}
+	if !b.newRights(a) || b.newRights(a) {
+		t.Fatal("the same rights told of twice")
 	}
-	q.note("https://a.example", nil, false, nil)
-	if c, n := q.front(); n != 1 || c.key != rightsKey {
-		t.Fatalf("after a server's snapshot: %d cards", n)
+	b.put(a)
+	b.side("https://a.example", nil, nil, nil)
+	if !b.rightsUp() {
+		t.Fatal("gone with a server's side")
 	}
-	card.Rights = card.Rights[:1]
-	if !q.add(card) {
-		t.Fatal("another right missing: not drawn anew")
+	a.text = "缺少系统授权：录屏"
+	if !b.newRights(a) {
+		t.Fatal("another right missing: not told of")
 	}
-	if c, n := q.front(); n != 1 || len(c.Rights) != 1 {
-		t.Fatalf("%d cards, %v", n, c.Rights)
+	b.put(a)
+	b.done(rightsNotice)
+	if b.rightsUp() || len(b.want) != 0 {
+		t.Fatalf("given, still up: %+v", b.want)
 	}
 }
 

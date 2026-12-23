@@ -362,7 +362,7 @@ func TestSideWaitingOwners(t *testing.T) {
 	}
 }
 
-// Delegating an approval moves both the inbox item and its popup to the reviewer.
+// Delegating an approval moves both the inbox item and its notification to the reviewer.
 func TestSideDelegatedAsk(t *testing.T) {
 	t.Parallel()
 	l := start(t)

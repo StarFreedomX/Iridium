@@ -7,10 +7,8 @@ import { FieldMenu } from "../fieldmenu";
 import "../styles.css";
 import { AskPanel } from "./ask";
 import { followTheme, onAnswer } from "./bridge";
-import Detail from "./detail";
 import { Hub } from "./hub";
 import { Login } from "./login";
-import { Notice } from "./notice";
 import { SettingsPage } from "./settings";
 import { emptyConsoleState, type ConsoleState, type Roster } from "./state";
 import { takeAppLang, useWords, w } from "./words";
@@ -123,10 +121,6 @@ if (rootEl) {
       <AppEditMenu />
       {location.hash === "#ask" ? (
         <AskPanel />
-      ) : location.hash === "#notice" ? (
-        <Notice />
-      ) : location.hash === "#detail" ? (
-        <Detail />
       ) : location.hash === "#hub" || location.hash.startsWith("#hub:") ? (
         <Hub />
       ) : (

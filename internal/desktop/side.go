@@ -105,8 +105,7 @@ func (u *ui) sideSync() {
 	}
 	for _, addr := range removed {
 		invalidatePageCookies(addr)
-		u.mentions.forget(addr)
-		u.dropNotices(addr, true)
+		u.notices.forget(addr)
 	}
 	u.hubRefresh()
 	u.todoTell()
@@ -124,7 +123,6 @@ func (u *ui) sideRestart(address string) {
 		delete(u.side.runs, address)
 	}
 	u.side.Unlock()
-	u.dropNotices(address, false)
 	u.sideSync()
 }
 
@@ -149,7 +147,6 @@ func (u *ui) sideRun(ctx context.Context, address string) {
 			u.side.sides[address] = at
 		}
 		u.side.Unlock()
-		u.dropNotices(address, false)
 		u.hubRefresh()
 		if changed {
 			u.railRefresh()
@@ -427,7 +424,7 @@ func (u *ui) sideStream(ctx context.Context, address string) error {
 			go u.wakePanes(address)
 		}
 		u.sideFaces(address, side)
-		u.sideAlerts(address, side)
+		u.sideAlerts(address)
 		u.hubRefresh()
 		u.todoTell()
 		u.railRefresh()
@@ -483,12 +480,6 @@ func (u *ui) sideFaces(address string, s api.Side) {
 			}
 			delete(u.side.asked, x)
 			u.side.Unlock()
-			if card, n := u.approving.front(); n > 0 && data != "" && card.key.server == address {
-				path := strings.TrimPrefix(x, address)
-				if card.Row.Face == path || slices.Contains(card.Row.Faces, path) {
-					mygo.RunOnMain(u.refreshApprovalWindow)
-				}
-			}
 		}
 		u.hubRefresh()
 	}()

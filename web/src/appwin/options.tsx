@@ -7,6 +7,7 @@ import { COLORS, colorVar, inkOn } from "../tagcolor";
 import { IconKey, Switch, cn } from "../ui";
 import { ask, followTheme } from "./bridge";
 import type { ConsolePrefs, ConsoleShortcuts, ConsoleState } from "./state";
+import { Lamp } from "./telemetry";
 import { takeAppLang, w } from "./words";
 
 /** What a control reads and changes. patch: shown at once; the app's answer follows. */
@@ -304,6 +305,25 @@ function UpdateControl({ c }: { c: OptionCtx }) {
   );
 }
 
+/** Whether the system lets the app, and the key to where that is set. */
+export function Granted({ ok, run }: { ok: boolean; run: () => void }) {
+  return (
+    <>
+      <span className={cn("flex items-center gap-1.5", !ok && "text-(--need)")}>
+        <Lamp tone={ok ? "on" : "need"} />
+        {w(ok ? "已授权" : "未授权")}
+      </span>
+      {ok ? (
+        <WordKey label={w("打开")} run={run} />
+      ) : (
+        <button type="button" onClick={run} className="g-press g-picked h-7.5 rounded-md px-3.5 text-[13px] font-medium text-ink">
+          {w("授权")}
+        </button>
+      )}
+    </>
+  );
+}
+
 type Pick = [value: string, label: string];
 function Choice({ label, value, set, items }: { label: string; value: string; set: (v: string) => void; items: Pick[] }) {
   return <Segmented label={w(label)} value={value} onChange={set} items={items.map(([v, l]) => ({ v, label: w(l), icon: <span className="text-xs whitespace-nowrap">{w(l)}</span> }))} />;
@@ -414,8 +434,9 @@ export const OPTIONS: Option[] = [
   flip("look", "风味装饰", "fun", (on) => "ir:fun:" + (on ? "1" : "0")),
   choice("look", "语言", "lang", "lang", [["", "跟随系统"], ["zh", "中文"], ["en", "English"]], takeAppLang),
 
+  { page: "note", name: "系统通知", shown: (c) => !!c.st.noticesOff, control: () => <Granted ok={false} run={() => ask("ir:console:notices")} /> },
   flip("note", "勿扰模式", "dnd", (on) => "ir:dnd:" + (on ? "on" : "off")),
-  remind("审批提醒", "approval", [["popup", "角落弹窗"], ["badge", "仅角标"], ["silent", "静默"]]),
+  remind("审批提醒", "approval", [["notification", "系统通知"], ["badge", "仅角标"], ["silent", "静默"]]),
   remind("提及提醒", "mention", [["notification", "系统通知"], ["badge", "仅角标"], ["silent", "静默"]]),
   onMac(flip("note", "显示菜单栏图标", "menuBarIcon", (on) => "ir:menubar:" + (on ? "show" : "hide"))),
   { ...choice("note", "菜单栏角标", "menuBarBadge", "menubar", [["number", "数字"], ["dot", "圆点"], ["off", "关"]]), shown: (c) => c.mac && c.prefs.menuBarIcon },

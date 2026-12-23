@@ -76,7 +76,7 @@ export type ConsolePeer = {
   computer?: string;
   nameNote?: string;
   alwaysAllow?: boolean;
-  approvalReminder?: string; // "popup" | "badge" | "silent"
+  approvalReminder?: string; // "notification" | "badge" | "silent"
   mentionReminder?: string; // "notification" | "badge" | "silent"
   /** This computer is given to it, by its parts that are on. */
   given?: boolean;
@@ -105,6 +105,8 @@ export type ConsoleState = {
   peers: ConsolePeer[];
   proc?: ProcSnapshot;
   prefs?: ConsolePrefs;
+  /** The app's notifications are off in the system's settings. */
+  noticesOff?: boolean;
 };
 
 /** 权限配置 (internal/desktop/members.go): a member's row of a roster. */

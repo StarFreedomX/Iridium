@@ -47,8 +47,7 @@ type ui struct {
 	cookieWatch sync.Once  // the window's cookie looked at again while the app runs (recookie)
 
 	upd         *selfUpdate                 // the app's own update (selfupdate.go)
-	approving   approvalQueue               // native corner approvals (approve.go)
-	mentions    mentionHistory              // native mention notification watermarks (mentions.go)
+	notices     noticeBoard                 // the system's notifications (notices.go)
 	side        sideState                   // cross-server inbox/favorites state (side.go)
 	todo        trayTodoState               // tray todo badge count and icon state (traytodo.go)
 	pageCookies func(address string) string // nil: defaultPageCookies (mygo.Cookies.List)
@@ -128,7 +127,7 @@ func gui(o Options) int {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return 0
 	}
-	mygo.App.OnNotificationClick(func(id string) { go u.openNotification(id) })
+	mygo.App.OnNotificationClick(func(id string) { go u.noticePressed(id, "") })
 	mygo.App.OnSecondInstance(func([]string, string) { go u.show() })
 	// The last window closed: the app stays, in the tray (a listener keeps it from quitting).
 	mygo.App.OnWindowAllClosed(func() {})
@@ -175,6 +174,7 @@ func gui(o Options) int {
 			}
 			u.joins.Stop()
 			u.sideSync()
+			u.notices.quit()
 		}()
 		select {
 		case <-done:
@@ -217,6 +217,7 @@ func gui(o Options) int {
 			}
 		}
 		go u.startWindows()
+		go u.startNotices()
 		// A screen taken away: the windows on it come back to the main one.
 		mygo.Screen.OnDisplaysChanged(func() { go u.keepOnScreen() })
 		u.syncTray(c)
@@ -896,7 +897,7 @@ func (u *ui) renameComputer(arg string) {
 	u.tellAppState(c)
 }
 
-// local answers the app's own pages (web/src/appwin: who, add, console, ask, hub, notice, detail).
+// local answers the app's own pages (web/src/appwin: who, add, console, ask, hub).
 func (u *ui) local(p *mygo.Page, verb, arg string) {
 	state := u.pageState
 	switch verb {
@@ -911,10 +912,6 @@ func (u *ui) local(p *mygo.Page, verb, arg string) {
 		resizeAsk(arg)
 	case "hub":
 		u.hubAsk(p, arg)
-	case "notice":
-		u.noticeAction(p, arg)
-	case "detail":
-		u.detailAction(p, arg)
 	case "console":
 		if arg == "" {
 			if m := u.mainOf(p.Window()); m != nil {

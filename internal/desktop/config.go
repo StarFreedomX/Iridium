@@ -58,8 +58,8 @@ type Server struct {
 	// (declined, its name refused) is tried again for it, the rest unchanged.
 	Asked int64 `json:"asked,omitempty"`
 	// Local desktop reminder policies for this server:
-	// ApprovalReminder: "" / "popup" (corner popup + badge), "badge", "silent"
-	// MentionReminder: "" / "notification" (native OS notification + badge), "badge", "silent"
+	// ApprovalReminder, MentionReminder: "" / "notification" (the system's notification and the
+	// badge), "badge", "silent"
 	ApprovalReminder string `json:"approvalReminder,omitempty"`
 	MentionReminder  string `json:"mentionReminder,omitempty"`
 }
@@ -176,6 +176,7 @@ func loadConfig() (Config, error) {
 	c.migrateJoinGrants()
 	c.migrateFrame()
 	c.migratePicked()
+	c.migrateReminders()
 	if c.RailAt == "right" { // no rail at the right (kumo #303): at the left
 		c.RailAt = ""
 	}
@@ -218,6 +219,16 @@ func (c *Config) migratePicked() {
 		c.AgentOn = false
 	}
 	c.PickedAgents = nil
+}
+
+// migrateReminders: requests popped up in a window of the app's own before; the system's
+// notifications tell of them.
+func (c *Config) migrateReminders() {
+	for i := range c.Servers {
+		if c.Servers[i].ApprovalReminder == "popup" {
+			c.Servers[i].ApprovalReminder = ""
+		}
+	}
 }
 
 // WinPlace is a window with a rail as it was left: where, how large, showing which Iridium ("":
