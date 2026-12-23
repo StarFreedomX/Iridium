@@ -117,8 +117,8 @@ func (s *Server) facesNow() map[string]string {
 				continue
 			}
 		}
-		st, err := s.ss.State(id)
-		if err != nil {
+		st, ok := s.knownState(id)
+		if !ok {
 			continue
 		}
 		// An agent's, as its state says where it runs; a channel's, here.

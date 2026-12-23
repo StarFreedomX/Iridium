@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1199,4 +1200,265 @@ func TestFarRecordByChannel(t *testing.T) {
 	if p := b.page("web", far); len(p.Blocks) == 0 {
 		t.Fatalf("its record: %+v", p)
 	}
+}
+
+type hangingStateConn struct {
+	ctx        context.Context
+	hello      *sessions.Hello
+	in         chan sessions.Msg
+	ready      chan struct{}
+	readyOnce  sync.Once
+	release    chan struct{}
+	stateAsked chan string
+	replies    map[string]api.SessionState
+	wg         sync.WaitGroup
+}
+
+func (c *hangingStateConn) Read(ctx context.Context) (sessions.Msg, error) {
+	if h := c.hello; h != nil {
+		c.hello = nil
+		return sessions.Msg{Hello: h}, nil
+	}
+	select {
+	case m := <-c.in:
+		return m, nil
+	case <-ctx.Done():
+		return sessions.Msg{}, ctx.Err()
+	}
+}
+
+func (c *hangingStateConn) Ping(context.Context) error { return nil }
+
+func (c *hangingStateConn) Write(_ context.Context, m sessions.Msg) error {
+	if m.Hello != nil {
+		c.readyOnce.Do(func() { close(c.ready) })
+	}
+	if m.M == "State" {
+		var id string
+		if len(m.A) > 0 {
+			_ = json.Unmarshal(m.A[0], &id)
+		}
+		select {
+		case c.stateAsked <- id:
+		default:
+		}
+		msgID := m.ID
+		c.wg.Add(1)
+		go func() {
+			defer c.wg.Done()
+			select {
+			case <-c.release:
+			case <-c.ctx.Done():
+				return
+			}
+			reply := sessions.Msg{ID: msgID}
+			if st, ok := c.replies[id]; ok {
+				raw, _ := json.Marshal(st)
+				reply.R = []json.RawMessage{raw}
+			} else {
+				reply.E = &sessions.Err{Code: "not_found", Text: session.ErrNotFound.Error()}
+			}
+			select {
+			case c.in <- reply:
+			case <-c.ctx.Done():
+			}
+		}()
+	}
+	return nil
+}
+
+func postSocketTimeout(t *testing.T, l *live, timeout time.Duration, path string, body any, out any) (int, error) {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		r = bytes.NewReader(b)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://ir"+path, r)
+	if err != nil {
+		return 0, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := l.sock.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if out != nil && resp.StatusCode == http.StatusOK {
+		if err := json.Unmarshal(data, out); err != nil {
+			return resp.StatusCode, err
+		}
+	}
+	return resp.StatusCode, nil
+}
+
+func memberBySession(ms []api.ChannelMember, id string) (api.ChannelMember, bool) {
+	i := slices.IndexFunc(ms, func(m api.ChannelMember) bool { return m.Session == id })
+	if i < 0 {
+		return api.ChannelMember{}, false
+	}
+	return ms[i], true
+}
+
+func waitUntil(t *testing.T, timeout time.Duration, what string, fn func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		if fn() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	peer, _, err := l.s.gate().CreateApp("east", linkAppType)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group api.Workspace
+	l.want(200, "web", "POST", "/v1/internal/guilds", api.NewGuild{Name: "project", Path: atHost(l.work)}, &group)
+	chWithFar := l.create(200, "web", api.NewSession{Workspace: group.ID})
+	chLocalOnly := l.create(200, "web", api.NewSession{Workspace: group.ID})
+
+	farKnown := session.NewInputID()
+	farBlank := session.NewInputID()
+	if err := l.s.keepFar(farKnown, farRow{App: peer.ID, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	knownState := api.SessionState{
+		Session:   api.Session{ID: farKnown, Agent: api.AgentClaude, Node: peer.ID, Color: api.Color("blue")},
+		Face:      "vknown",
+		AgentName: "KnownFar",
+	}
+	rm := l.s.far.Remote(peer.ID)
+	rm.Seed(knownState)
+	l.s.seedFarShown(knownState)
+	if _, err := l.s.ch.Join(chWithFar, farKnown, nil, "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	blankState := api.SessionState{
+		Session:   api.Session{ID: farBlank, Agent: api.AgentClaude},
+		Face:      "vblank1",
+		AgentName: "Haruka",
+		Model:     "claude-sonnet-4-5",
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	conn := &hangingStateConn{
+		ctx:        ctx,
+		hello:      &sessions.Hello{Node: peer.ID, Methods: sessions.Methods(), OwnIDs: true, Wire: sessions.WireNow},
+		in:         make(chan sessions.Msg, 8),
+		ready:      make(chan struct{}),
+		release:    make(chan struct{}),
+		stateAsked: make(chan string, 8),
+		replies: map[string]api.SessionState{
+			farKnown: knownState,
+			farBlank: blankState,
+		},
+	}
+	attachDone := make(chan error, 1)
+	go func() { attachDone <- rm.Attach(ctx, conn) }()
+	t.Cleanup(func() {
+		cancel()
+		<-attachDone
+		conn.wg.Wait()
+	})
+	select {
+	case <-conn.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("remote stub failed to connect")
+	}
+
+	// Register farBlank after OnConnect completes so stateAsked proves the invite path warms on demand.
+	if err := l.s.keepFar(farBlank, farRow{App: peer.ID, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	rm.Follow([]string{farKnown, farBlank})
+	if _, err := l.s.ch.Join(chWithFar, farBlank, nil, "", false); err != nil {
+		t.Fatal(err)
+	}
+
+	// While remote State hangs, inviting into either channel must finish well within 2s.
+	var ms api.ChannelMembers
+	code, err := postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chWithFar+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	if err != nil || code != http.StatusOK {
+		t.Errorf("invite into chWithFar while remote State hangs: code=%d err=%v", code, err)
+	} else {
+		var agents int
+		for _, m := range ms.Members {
+			if m.Session != "" {
+				agents++
+			}
+		}
+		if agents != 3 {
+			t.Errorf("chWithFar agent count = %d, want 3 (%+v)", agents, ms.Members)
+		}
+		if m, ok := memberBySession(ms.Members, farKnown); !ok || m.Shown != "KnownFar" || m.Nick != "KnownFar" || !strings.Contains(m.Avatar, "v=vknown") {
+			t.Errorf("farKnown member = %+v (ok=%v)", m, ok)
+		}
+		if m, ok := memberBySession(ms.Members, farBlank); !ok || m.Node != peer.ID {
+			t.Errorf("farBlank member = %+v (ok=%v)", m, ok)
+		}
+	}
+	select {
+	case got := <-conn.stateAsked:
+		if got != farBlank {
+			t.Errorf("background State asked for %s, want %s", got, farBlank)
+		}
+	case <-time.After(2 * time.Second):
+		t.Errorf("expected background State warm request for farBlank")
+	}
+
+	var msLocal api.ChannelMembers
+	code, err = postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chLocalOnly+"/members", api.NewMember{Agent: api.AgentClaude}, &msLocal)
+	if err != nil || code != http.StatusOK {
+		t.Errorf("invite into chLocalOnly while remote State hangs: code=%d err=%v", code, err)
+	}
+	if t.Failed() {
+		return
+	}
+
+	if got := l.s.facesSaid()[farKnown]; got != "vknown" {
+		t.Fatalf("facesSaid[%s] = %q, want %q", farKnown, got, "vknown")
+	}
+
+	// Releasing State completes background warming and notifies faces/members for the first state arrival.
+	close(conn.release)
+	waitUntil(t, 5*time.Second, "farBlank warmed in faces and members", func() bool {
+		if l.s.facesSaid()[farBlank] != "vblank1" {
+			return false
+		}
+		var cur api.ChannelMembers
+		l.want(200, "socket", "GET", "/v1/internal/channels/"+chWithFar+"/members", nil, &cur)
+		m, ok := memberBySession(cur.Members, farBlank)
+		return ok && m.Shown == "Haruka" && m.Nick == "Haruka" && m.Model == "claude-sonnet-4-5" && strings.Contains(m.Avatar, "v=vblank1")
+	})
+
+	// Subsequent pushed state updates face and name in both facesSaid and members.
+	updated := knownState
+	updated.Face = "vknown2"
+	updated.AgentName = "RenamedFar"
+	val, _ := json.Marshal(updated)
+	ev, _ := json.Marshal(map[string]any{"key": "session:" + farKnown, "value": json.RawMessage(val)})
+	conn.in <- sessions.Msg{S: farKnown, State: ev}
+	waitUntil(t, 5*time.Second, "farKnown update in faces and members", func() bool {
+		if l.s.facesSaid()[farKnown] != "vknown2" {
+			return false
+		}
+		var cur api.ChannelMembers
+		l.want(200, "socket", "GET", "/v1/internal/channels/"+chWithFar+"/members", nil, &cur)
+		m, ok := memberBySession(cur.Members, farKnown)
+		return ok && m.Shown == "RenamedFar" && m.Nick == "RenamedFar" && strings.Contains(m.Avatar, "v=vknown2")
+	})
 }

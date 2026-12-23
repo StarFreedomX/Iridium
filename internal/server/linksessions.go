@@ -19,6 +19,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/revive"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/sessions"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -69,6 +70,7 @@ func (s *Server) wireSessions() {
 			s.openPending(rm)
 			s.publishNodeRows()
 			s.warmRemoteWatchers(rm.App)
+			s.warmMissingFarStates(rm.App)
 			go s.pushFarHoldersFor(rm.App)
 		}
 		rm.OnState = func(key string, v json.RawMessage) {
@@ -176,13 +178,114 @@ func (s *Server) farState(st api.SessionState) {
 	if !ok || was != shown {
 		s.m.PublishList()
 	}
-	name := st.AgentName
-	if was, ok := s.farNamed.Swap(st.ID, name); ok && was != name {
-		s.membersChanged()
-		s.cardsChanged(false)
-	}
-	if was, ok := s.farFaced.Swap(st.ID, st.Face); ok && was != st.Face {
+	meta := farMemberShownOf(st)
+	prevMeta, _ := s.farNamed.Swap(st.ID, meta)
+	prevFace, hadFace := s.farFaced.Swap(st.ID, st.Face)
+	wasMeta, okMeta := prevMeta.(farMemberShown)
+	switch {
+	case !hadFace || prevFace != st.Face:
 		s.cardsChanged(true)
+	case !okMeta || wasMeta.Name != meta.Name:
+		s.cardsChanged(false)
+	case wasMeta != meta:
+		s.membersChanged()
+	}
+}
+
+type farMemberShown struct {
+	Agent  api.Agent
+	Name   string
+	Model  string
+	Effort string
+	Cwd    string
+}
+
+func farMemberShownOf(st api.SessionState) farMemberShown {
+	return farMemberShown{
+		Agent:  st.Agent,
+		Name:   st.AgentName,
+		Model:  satori.ModelID(st),
+		Effort: cmp.Or(st.Effort, st.EffortNow),
+		Cwd:    st.Cwd,
+	}
+}
+
+func (s *Server) seedFarShown(st api.SessionState) {
+	s.farNamed.Store(st.ID, farMemberShownOf(st))
+	s.farFaced.Store(st.ID, st.Face)
+}
+
+// knownState returns session id's state without waiting on a remote node: local sessions are
+// read from s.ss; remote sessions use their cached state with local overlays applied, and
+// trigger a background warm read when none is cached yet.
+func (s *Server) knownState(id string) (*api.SessionState, bool) {
+	if s.far == nil {
+		st, err := s.ss.State(id)
+		return st, err == nil
+	}
+	app := s.far.Far(id)
+	if app == "" {
+		st, err := s.ss.State(id)
+		return st, err == nil
+	}
+	st, _ := s.far.FarLast(id)
+	if st == nil {
+		s.warmFarState(app, id)
+		return nil, false
+	}
+	s.farHere(st)
+	st.Computer, st.Node = "", app
+	st.Offline = !s.far.Remote(app).Online()
+	return st, true
+}
+
+// warmFarState reads a remote session's state in the background when nothing is cached yet.
+func (s *Server) warmFarState(app, id string) {
+	if s.closed.Load() || s.far == nil || app == "" || id == "" || s.far.Far(id) != app {
+		return
+	}
+	rm := s.far.Remote(app)
+	if !rm.Online() {
+		return
+	}
+	if _, loaded := s.farWarm.LoadOrStore(id, struct{}{}); loaded {
+		return
+	}
+	go func() {
+		defer s.farWarm.Delete(id)
+		st, err := rm.State(id)
+		if err != nil || st == nil || s.closed.Load() {
+			return
+		}
+		s.farSaved.updates.RLock()
+		defer s.farSaved.updates.RUnlock()
+		if s.closed.Load() || s.far.Far(id) != app {
+			return
+		}
+		if _, had := s.farFaced.Load(id); had {
+			return
+		}
+		cur, ok := s.knownState(id)
+		if !ok {
+			return
+		}
+		s.sayFar(cur)
+		s.farState(*cur)
+	}()
+}
+
+// warmMissingFarStates warms remote channel members owned by app that have no cached state yet.
+func (s *Server) warmMissingFarStates(app string) {
+	if s.closed.Load() || s.far == nil || s.ch == nil || app == "" {
+		return
+	}
+	for _, id := range s.ch.AgentSessions() {
+		if s.far.Far(id) != app {
+			continue
+		}
+		if st, ok := s.far.FarLast(id); ok && st == nil {
+			s.warmFarState(app, id)
+		}
 	}
 }
 

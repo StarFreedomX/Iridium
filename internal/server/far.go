@@ -149,6 +149,7 @@ func (s *Server) loadFarOf(app string) (ids []string) {
 		if b := s.st.Kept(farStatePrefix + id); b != "" && json.Unmarshal([]byte(b), &st) == nil && st.ID == id {
 			st.Offline = true
 			s.far.Remote(r.App).Seed(st)
+			s.seedFarShown(st)
 		}
 		s.far.Put(id, r.App)
 		if r.Pending {
@@ -565,6 +566,7 @@ func (s *Server) dropFar(id string) {
 	s.farListed.Delete(id)
 	s.farNamed.Delete(id)
 	s.farFaced.Delete(id)
+	s.farWarm.Delete(id)
 	s.farPage.Lock() // not told again by a farGoesOn that found it before
 	s.hub.Delete("session:" + id)
 	s.farPage.Unlock()

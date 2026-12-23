@@ -221,8 +221,8 @@ func (f relayFacts) AgentColors(ch string) (map[string]string, bool) {
 	out := map[string]string{}
 	for _, m := range ms {
 		if m.Agent() {
-			if st, err := s.ss.State(m.Session); err == nil && st.Color != "" {
-				out[m.Session] = string(st.Color)
+			if c := s.agentColor(m.Session, nil); c != "" {
+				out[m.Session] = string(c)
 			}
 		}
 	}
