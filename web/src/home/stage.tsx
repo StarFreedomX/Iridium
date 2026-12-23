@@ -3,13 +3,14 @@
 // the page, held, it gathers a wave, the longer the stronger, let go as the hand is (kumo, 2026-12-22).
 import { useEffect, useRef, useState } from "react";
 import { craft, type Craft, type Planet } from "../../../internal/webapp/web/planet.js";
-import { Face } from "../chat/channel/face";
+import { useFaceSrc } from "../chat/channel/face";
+import { AGAIN_AFTER, opened } from "../stream";
 import { onTint, tintNow } from "../tint";
 import { Avatar, Logo, PHONE } from "../ui";
 import { waveTint } from "../wavehue";
 import { SIZE, nearBall, type Walker } from "./balls";
 import type { Said, Tell } from "./stage-engine";
-import { pictureOf } from "./worn";
+import { loadPictureFromSrc, pictureOf } from "./worn";
 
 /** Never the stage's: keys, fields, the phone's foot and its sheet's pull. */
 const TAKEN = "button, a, input, textarea, select, [role=button], [data-sheet-pull], [data-home-bar], [data-app-drag]";
@@ -27,11 +28,13 @@ const rest = (ms: number) => {
   resting = setTimeout(() => ((stood = ""), (small = true), only?.tell({ size: [1, 1, 1] })), ms);
 };
 export const pics = new Map<string, { pic: ImageBitmap; bare: boolean }>();
+const wanted = new Set<string>();
 /** Made ahead (main.tsx): its script read, its shaders worked out. */
 export function warmStage() {
   if ((only && !only.lost) || typeof ResizeObserver === "undefined") return;
   only?.end();
   stood = "";
+  wanted.clear();
   only = craft<Said, Tell>({
     className: "home-stage",
     worker: () => new Worker(new URL("./stage-engine.ts", import.meta.url), { type: "module", name: "stage" }),
@@ -75,7 +78,7 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
     if (m.lost) return void (document.hidden || take());
     if (m.none) return (has.canvas.remove(), onNone(), done());
     if (m.drawn && m.drawn === turn) ((has.canvas.style.opacity = ""), done());
-    if (m.want) onWant(m.want);
+    if (m.want) (wanted.add(m.want), onWant(m.want));
     if (m.at) ((balls = m.at), (since = performance.now()), look());
     if (m.stick) {
       const r = host.getBoundingClientRect();
@@ -104,7 +107,10 @@ export function mountStage(host: HTMLElement, { planet, onStick, onWant, onNear,
     host.prepend(has.canvas);
     turn = 0;
     if (has.none) say({ none: true });
-    else if (kept.size) tell(kept);
+    else {
+      if (kept.size) tell(kept);
+      for (const k of wanted) if (!pics.has(k)) onWant(k);
+    }
   };
   take();
 
@@ -284,29 +290,70 @@ export function Wardrobe({ walkers, onPic }: { walkers: Walker[]; onPic: (w: Wal
 function Hanger({ w, onPic }: { w: Walker; onPic: (w: Walker, pic: ImageBitmap, bare: boolean) => void }) {
   const el = useRef<HTMLSpanElement>(null), told = useRef(onPic), [had, setHad] = useState(false);
   told.current = onPic;
-  const bare = !w.person && !w.session && !w.avatar && !!w.agent;
+  const sessionSrc = useFaceSrc(w.session ?? "");
+  const hasOwnUrl = Boolean(w.avatar || w.session);
+  const src = w.avatar || (w.session ? sessionSrc : "");
+  const bare = !hasOwnUrl && !w.person && !!w.agent;
+  // A glyph face (an emoji on a pale ground, its version "g…") closer, so no pale ground rims it (kumo, 2026-12-08).
+  const glyph = /^p:g/.test(w.pic);
   useEffect(() => {
-    let on = true, tries = 0, t: ReturnType<typeof setTimeout>;
+    let on = true, t: ReturnType<typeof setTimeout> | undefined;
+    if (hasOwnUrl) {
+      if (!src) return;
+      let waiting = false, misses = 0;
+      const run = async () => {
+        waiting = false;
+        clearTimeout(t);
+        const res = await loadPictureFromSrc(src, glyph);
+        if (!on) {
+          if (res.status === "ok") res.pic.close?.();
+          return;
+        }
+        if (res.status === "ok") {
+          opened.delete(onOpen);
+          told.current(w, res.pic, false);
+          return;
+        }
+        if (res.status === "blocked") {
+          opened.delete(onOpen);
+          return;
+        }
+        waiting = true;
+        const after = AGAIN_AFTER[misses++];
+        if (after !== undefined) t = setTimeout(() => void run(), after);
+      };
+      const onOpen = () => {
+        if (!on || !waiting) return;
+        misses = 0;
+        void run();
+      };
+      opened.add(onOpen);
+      void run();
+      return () => {
+        on = false;
+        clearTimeout(t);
+        opened.delete(onOpen);
+      };
+    }
+    let tries = 0;
     const take = async () => {
       const img = el.current?.querySelector("img");
       if (img && !img.complete) await img.decode().catch(() => {});
       const pic = on && el.current ? await pictureOf(el.current, bare) : null;
       if (!on) return;
       if (pic) return (told.current(w, pic, bare), setHad(true));
-      if (++tries < 6) t = setTimeout(take, 300 * tries);
+      if (++tries < 6) t = setTimeout(() => void take(), 300 * tries);
     };
     void take();
     return () => {
       on = false;
       clearTimeout(t);
     };
-  }, [w.key]);
-  if (had) return null;
-  // A glyph face (an emoji on a pale ground, its version "g…") closer, so no pale ground rims it (kumo, 2026-12-08).
-  const glyph = /^p:g/.test(w.pic) || undefined;
+  }, [w.key, hasOwnUrl, src]);
+  if (hasOwnUrl || had) return null;
   return (
     <span ref={el} className="block" style={{ width: SIZE, height: SIZE }}>
-      {bare ? <Logo agent={w.agent!} size={SIZE} /> : <span data-glyph={glyph}>{w.person ? <Avatar src={w.avatar} name={w.name} pattern={w.pattern} size={SIZE} /> : w.session && w.agent ? <Face id={w.session} agent={w.agent} size={SIZE} /> : <img src={w.avatar} alt="" className="block size-full object-cover" />}</span>}
+      {bare ? <Logo agent={w.agent!} size={SIZE} /> : <Avatar name={w.name} pattern={w.pattern} size={SIZE} />}
     </span>
   );
 }
