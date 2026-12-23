@@ -104,13 +104,42 @@ func (r *farRig) seen(want bool) bool {
 }
 
 // call: login calls the agent (HOLD: its turn goes on till the next word joins it), seen at A
-// (its ir sent here) and here (the turn begun).
+// (its ir sent here) and here (the turn begun, as login's).
 func (r *farRig) call(login string) {
 	r.t.Helper()
-	if code := r.b.satAs(login, "message.create", map[string]any{"channel_id": r.ch, "content": "@" + r.nick + " HOLD"}, nil); code != 200 {
-		r.t.Fatalf("%s calls it: %d", login, code)
+	var word string // its answer's beginning
+	var deadline time.Time
+	say := func() {
+		deadline = time.Now().Add(10 * time.Second) // as long as HOLD holds
+		var sent []satori.Message
+		if code := r.b.satAs(login, "message.create", map[string]any{"channel_id": r.ch, "content": "@" + r.nick + " HOLD"}, &sent); code != 200 || len(sent) != 1 {
+			r.t.Fatalf("%s calls it: %d %+v", login, code, sent)
+		}
+		word = "ok: #" + sent[0].ID + ":"
 	}
-	r.waitTurn()
+	for say(); ; time.Sleep(20 * time.Millisecond) {
+		if c, ok := r.a.s.route.WorkChannel(r.far); ok && c.Ir != "" && r.whose() == login {
+			return
+		}
+		if time.Now().After(deadline) {
+			r.t.Fatalf("%s's turn not seen as %s's", r.far, login)
+		}
+		// A turn telling the agent some news (a refusal, a command's end) is of the person the news
+		// is of. A word coming meanwhile joins it and is answered there, holding nothing: said again.
+		if slices.ContainsFunc(r.b.said("web", r.ch), func(m string) bool { return strings.Contains(m, word) }) {
+			say()
+		}
+	}
+}
+
+// whose is the login whose turn of the agent goes on, as B has it; "" with none.
+func (r *farRig) whose() string {
+	r.b.s.turns.mu.Lock()
+	defer r.b.s.turns.mu.Unlock()
+	if t := r.b.s.turns.turn[r.far]; t != nil && t.base != nil {
+		return t.base.Login
+	}
+	return ""
 }
 
 func (r *farRig) waitTurn() {
