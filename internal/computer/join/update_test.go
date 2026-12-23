@@ -15,8 +15,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/hold"
@@ -92,8 +94,14 @@ func TestUpdateArchive(t *testing.T) {
 		if proxy {
 			want = joinscript.BinaryPrefix + archive
 		}
-		if len(paths) != 2 || paths[1] != want {
-			t.Errorf("proxy %v fetched %v", proxy, paths)
+		if !slices.Contains(paths, want) {
+			t.Errorf("proxy %v fetched %v, not %s", proxy, paths, want)
+		}
+		// Through the Iridium only: a computer behind it may not reach GitHub.
+		for _, p := range paths {
+			if proxy && !strings.HasPrefix(p, joinscript.BinaryPrefix) {
+				t.Errorf("by the proxy, yet fetched %s", p)
+			}
 		}
 	}
 	// One that says another version is not put in place.
@@ -122,31 +130,47 @@ func TestUpdateArchive(t *testing.T) {
 }
 
 // By the hello's answer an executor updates itself for a newer release alone, and only the
-// program that is one (fetchSelf: TestUpdateArchive).
+// program that is one (fetchSelf: TestUpdateArchive). What it fetches here is not there: nothing
+// is put in place.
 func TestUpdate(t *testing.T) {
 	wasV := version.Version
 	version.Version = "v1.0.0"
 	defer func() { version.Version = wasV }()
-	o := Options{Out: io.Discard, Prog: Program{Name: "iridium --join", Self: "ir-app", Update: true}}
-	// Nothing for the same version, a build of no release, or ir join.
 	ex, err := executor.New(executor.Options{State: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	asked := make(chan string, 1)
-	o.Ask = func(_ context.Context, q string) bool { asked <- q; return true }
-	o.newer(context.Background(), ex, wire.HelloReply{Version: "v1.0.0"}, func() { t.Error("restart for the same version") })
-	o.newer(context.Background(), ex, wire.HelloReply{Version: "1.0.1-dev.2"}, func() { t.Error("restart for a build of no release") })
-	// Up only: an Iridium of an older release does not take this one back (2026-11-23).
-	o.newer(context.Background(), ex, wire.HelloReply{Version: "v0.9.9"}, func() { t.Error("restart for an older release") })
-	o.Prog.Update = false
-	o.newer(context.Background(), ex, wire.HelloReply{Version: "v1.0.1"}, func() { t.Error("ir join updated itself") })
-	select {
-	case q := <-asked:
-		t.Fatalf("asked %q", q)
-	case <-time.After(50 * time.Millisecond):
+	for _, c := range []struct {
+		name, offered string
+		program, take bool
+	}{
+		{"the same version", "v1.0.0", true, false},
+		{"a build of no release", "1.0.1-dev.2", true, false},
+		// Up only: an Iridium of an older release does not take this one back (2026-11-23).
+		{"an older release", "v0.9.9", true, false},
+		{"a newer one, to ir join", "v1.0.1", false, false},
+		{"a newer one", "v1.0.1", true, true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			fetched := false
+			none := roundTrip(func(r *http.Request) (*http.Response, error) {
+				fetched = true
+				return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Body: http.NoBody, Request: r}, nil
+			})
+			o := Options{URL: "http://iridium", Proxy: true, HTTP: &http.Client{Transport: none}, Out: io.Discard,
+				Prog: Program{Name: "iridium --join", Self: "ir-app", Update: c.program}}
+			o.newer(t.Context(), ex, wire.HelloReply{Version: c.offered}, func() { t.Errorf("%s: restarted", c.name) })
+			synctest.Wait()
+			if fetched != c.take {
+				t.Errorf("%s: fetched %v", c.name, fetched)
+			}
+		})
 	}
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // With agents running between turns (kumo, 2026-12-03: Otae-1's stayed on v0.2.91 two weeks, its
 // agents never all ended), it restarts once those left are idle as the Iridium says, and waits
@@ -198,21 +222,31 @@ func TestRestartWhenAgentsIdle(t *testing.T) {
 	idle := l.(interface{ Idle(string, bool) }).Idle
 	idle("a", true) // b is in a turn
 	busy(1)
-	o := Options{Out: io.Discard, Prog: Program{Name: "iridium", Self: "ir-app", Update: true}}
-	restarted := make(chan struct{})
-	go o.restartWhen(ctx, ex.Busy, "v1.0.1", func() { close(restarted) })
-	select {
-	case <-restarted:
-		t.Fatal("restarted while b was in a turn")
-	case <-time.After(300 * time.Millisecond):
-	}
-	if n := ex.Busy(); n != 1 {
-		t.Fatalf("%d busy, want b's 1", n)
+	o := Options{Out: io.Discard, Prog: Program{Name: "iridium", Self: "ir-app", Update: true},
+		Ask: func(ctx context.Context, _ string) bool { <-ctx.Done(); return false }} // nobody answers
+	// Each look at what is at work waits for the test: by the fourth (the first, the question's,
+	// and two more), one of those that wait for the end has been acted on.
+	looks, restarted := make(chan struct{}), make(chan struct{})
+	look := func() int { looks <- struct{}{}; return ex.Busy() }
+	go o.restartWhen(ctx, look, "v1.0.1", func() { close(restarted) })
+	late := time.After(30 * time.Second)
+	for range 4 {
+		select {
+		case <-looks:
+		case <-restarted:
+			t.Fatal("restarted while b was in a turn")
+		case <-late:
+			t.Fatal("not looked at again")
+		}
 	}
 	idle("b", true) // its turn ended: both run, neither at work
-	select {
-	case <-restarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("not restarted with its agents idle")
+	for {
+		select {
+		case <-looks:
+		case <-restarted:
+			return
+		case <-late:
+			t.Fatal("not restarted with its agents idle")
+		}
 	}
 }

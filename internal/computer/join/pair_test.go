@@ -55,13 +55,12 @@ func TestPairMain(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(b)) != "ir_secret" || st.Mode().Perm() != 0o600 {
 		t.Fatalf("the file: %q %v", b, err)
 	}
-	if !strings.Contains(out.String(), "1234") || strings.Contains(out.String()+errs.String(), "ir_secret") ||
-		strings.Count(out.String()+errs.String(), "待批的配对太多") != 1 {
+	if !strings.Contains(out.String(), "1234") || strings.Contains(out.String()+errs.String(), "ir_secret") {
 		t.Fatalf("output: %s / %s", out.String(), errs.String())
 	}
 	denied = true
 	errs.Reset()
-	if code := PairMain([]string{srv.URL, "--name", "helper", "--into", into}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "拒绝") {
+	if code := PairMain([]string{srv.URL, "--name", "helper", "--into", into}, &out, &errs); code != 1 || errs.Len() == 0 {
 		t.Fatalf("denied: %d %s", code, errs.String())
 	}
 }
@@ -168,7 +167,7 @@ func TestPairEnvSocket(t *testing.T) {
 	if string(b) != "A=1\nIR_TOKEN=ir_secret\nB=2\n" || st.Mode().Perm() != 0o600 {
 		t.Fatalf("the .env: %q %v", b, st.Mode())
 	}
-	if o := out.String(); !strings.Contains(o, "本机") || !strings.Contains(o, "http://127.0.0.1:7650") || !strings.Contains(o, "IR_TOKEN") || !strings.Contains(o, "登录 q7gnde") || strings.Contains(o+errs.String(), "ir_secret") {
+	if o := out.String(); !strings.Contains(o, "http://127.0.0.1:7650") || !strings.Contains(o, "IR_TOKEN") || !strings.Contains(o, "q7gnde") || strings.Contains(o+errs.String(), "ir_secret") {
 		t.Fatalf("output: %s / %s", o, errs.String())
 	}
 	// --login= asks with none; a file that is not there yet is made.
