@@ -792,14 +792,30 @@ func (e Error) Text() string {
 // bounds a stream). Those past it are not carried.
 const MaxWatch = 512
 
-// StateEvent is the event stream's "state" event: a carried state, whole. Value is null for one
-// that does not exist (a session gone).
+// StateEvent is the event stream's "state" event: a carried state, whole (or Rows). Value is null
+// for one that does not exist (a session gone).
 type StateEvent struct {
 	Key   string `json:"key"`
 	Value any    `json:"value" tstype:"unknown"`
 	// Ignored: the stream does not carry Key, and says why once, as it opens: "unknown" (no such
 	// state) or "forbidden" (not for this terminal). The rest of the stream goes on.
 	Ignored string `json:"ignored,omitempty"`
+	// Rows, in Value's place: "live" or "archived" as it changed since this stream last sent it
+	// (IDENTIFY's _rows).
+	Rows *RowsChange `json:"rows,omitempty"`
+}
+
+// RowsChange makes a list of sessions what it is now: the rows named in Gone and in Set taken out,
+// then each of Set put in at its place, in order.
+type RowsChange struct {
+	Set  []RowAt  `json:"set,omitempty"`
+	Gone []string `json:"gone,omitempty"`
+}
+
+// RowAt is a row that is new or changed, and where it is in the list now.
+type RowAt struct {
+	At  int `json:"at"`
+	Row any `json:"row" tstype:"Session"`
 }
 
 // DraftEvent is the event stream's "draft" event: text the agent is writing, appended to draft N

@@ -1238,6 +1238,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 	defer done()
 	var sub *hub.Sub
 	var keys []string
+	rows := false
 	viewing := map[string]func(){}
 	var remote *viewerStream
 	var unwatchNodes func()
@@ -1269,7 +1270,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 			case <-ctx.Done():
 				return nil
 			case next := <-changes:
-				keys = next.Keys
+				keys, rows = next.Keys, next.Rows
 			}
 			continue
 		}
@@ -1323,6 +1324,9 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 				}
 				return filter(key, v)
 			}
+			if rows {
+				sub.Rows = func(key string) bool { return key == session.LiveKey || key == session.ArchivedKey }
+			}
 			if !s.nonGuest(c) {
 				sub.Drafts = s.draftsFor(c)
 			}
@@ -1349,7 +1353,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 		case <-again:
 			accessChanged = true
 		case next := <-changes:
-			keys = next.Keys
+			keys, rows = next.Keys, next.Rows
 		}
 		stop()
 		if err := <-finished; err != nil || ctx.Err() != nil {

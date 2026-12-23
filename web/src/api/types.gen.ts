@@ -880,8 +880,8 @@ export interface Error {
  */
 export const MaxWatch = 512;
 /**
- * StateEvent is the event stream's "state" event: a carried state, whole. Value is null for one
- * that does not exist (a session gone).
+ * StateEvent is the event stream's "state" event: a carried state, whole (or Rows). Value is null
+ * for one that does not exist (a session gone).
  */
 export interface StateEvent {
   key: string;
@@ -891,6 +891,26 @@ export interface StateEvent {
    * state) or "forbidden" (not for this terminal). The rest of the stream goes on.
    */
   ignored?: string;
+  /**
+   * Rows, in Value's place: "live" or "archived" as it changed since this stream last sent it
+   * (IDENTIFY's _rows).
+   */
+  rows?: RowsChange;
+}
+/**
+ * RowsChange makes a list of sessions what it is now: the rows named in Gone and in Set taken out,
+ * then each of Set put in at its place, in order.
+ */
+export interface RowsChange {
+  set?: RowAt[];
+  gone?: string[];
+}
+/**
+ * RowAt is a row that is new or changed, and where it is in the list now.
+ */
+export interface RowAt {
+  at: number /* int */;
+  row: Session;
 }
 /**
  * DraftEvent is the event stream's "draft" event: text the agent is writing, appended to draft N

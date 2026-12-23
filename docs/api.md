@@ -53,6 +53,14 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 网页和本机页面连接 Satori 的 `/v1/events` 时，可在 IDENTIFY 里带 `_watch` 指定订阅键。切换会话时发 op 6 WATCH `{keys}`，每次传完整的键列表，最多 512 个。服务端用 op 7 STATE `{type, data}` 推送，`type` 为 `state` 或 `draft`。只接受网页登录和本机连接的订阅，其他应用发来的 WATCH 会被忽略。
 
+状态每次整份推送。例外：IDENTIFY 带 `_rows: true` 时，`live` 和 `archived` 第一次整份，之后 `data` 里没有 `value`，换成 `rows`，只含上次推送之后变了的行：
+
+```json
+{"key": "live", "rows": {"set": [{"at": 0, "row": {"id": "…"}}], "gone": ["…"]}}
+```
+
+先去掉 `gone` 和 `set` 里的行，再把 `set` 的行按顺序插到 `at`。没变的行换了次序，或变的行比没变的多，仍整份推送。
+
 | 键 | 值 |
 |---|---|
 | `list` | `Session[]`：全部 |
