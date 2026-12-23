@@ -190,6 +190,7 @@ export const zh = {
   "rail.update": "更新到 {v}",
   "rail.hub": "收件箱与收藏",
   "rail.settings": "应用设置",
+  "rail.more": "服务器、收件箱与应用设置",
   "rail.prev": "前几个服务器",
   "rail.next": "后几个服务器",
   "nav.new": "新建",

@@ -369,7 +369,7 @@ export function Hub() {
               <span
                 className={cn(
                   "grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] leading-none font-semibold tabular-nums",
-                  allTodo > 0 ? "bg-need text-white" : "bg-ink-2 text-on-ink",
+                  allTodo > 0 ? "bg-need text-[#fff]" : "bg-ink-2 text-on-ink",
                 )}
               >
                 {badgeText(allTodo || allDoneUnread)}

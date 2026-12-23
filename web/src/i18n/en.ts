@@ -190,6 +190,7 @@ export const en: Dict = {
   "rail.update": "Update to {v}",
   "rail.hub": "Inbox & favorites",
   "rail.settings": "App settings",
+  "rail.more": "Servers, inbox and app settings",
   "rail.prev": "Previous servers",
   "rail.next": "More servers",
   "nav.new": "New",

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "../src/api/client";
+import { t } from "../src/i18n";
 import { ServerHead } from "../src/serverrail";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -46,7 +47,7 @@ test("folded at first; the web page's row holds this Iridium and the app's downl
   act(() => fold().click());
 });
 
-test("the phone app's row: its servers, switched to by the app; what waits elsewhere told while folded", () => {
+test("the phone app's row: its servers, switched to by the app; what waits elsewhere told while folded", async () => {
   (window as { _wails?: unknown })._wails = { invoke: (m: string) => void said.push(m) };
   const servers = [one("https://a", { current: true }), one("https://b", { asks: 2 }), one("https://c")];
   tell({ app: "ir-app", version: "", name: "", update: "", os: "android", servers });
@@ -54,21 +55,30 @@ test("the phone app's row: its servers, switched to by the app; what waits elsew
   act(() => row().querySelector<HTMLButtonElement>('[aria-label="https://b"]')!.click());
   expect(said).toContain("ir:switch:https://b");
   expect(row().textContent).not.toContain("APP");
-  // The rail's keys, the update's only once there is one.
-  const keys = () => [...row().lastElementChild!.querySelectorAll("button")];
-  expect(keys().length).toBe(3);
-  act(() => keys().forEach((k) => k.click()));
-  expect(said.slice(-3)).toEqual(["ir:add", "ir:hub", "ir:console"]);
-  tell({ app: "ir-app", version: "", name: "", update: "v9.9.9", os: "android", servers, todo: 4 });
-  expect(keys().length).toBe(4);
-  expect(row().lastElementChild!.textContent).toBe("4");
-  act(() => keys()[1]!.click());
+  // The rail's keys in one menu, the update's only once there is one.
+  const more = () => row().querySelector<HTMLButtonElement>("[aria-haspopup=menu]")!;
+  const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  const press = async (n: number) => {
+    await act(async () => more().click());
+    const names = items().map((i) => i.textContent);
+    await act(async () => items()[n]!.click());
+    return names;
+  };
+  expect(await press(0)).toEqual([t("rail.add"), t("rail.hub"), t("rail.settings")]);
+  expect(said.at(-1)).toBe("ir:add");
+  await press(1);
+  expect(said.at(-1)).toBe("ir:hub");
+  await press(2);
+  expect(said.at(-1)).toBe("ir:console");
+  tell({ app: "ir-app", version: "", name: "", update: "v9.9.9", os: "android", servers, todo: 12 });
+  expect(more().textContent).toBe("9+");
+  expect(await press(1)).toEqual([t("rail.add"), t("rail.update", { v: "v9.9.9" }), `${t("rail.hub")}9+`, t("rail.settings")]);
   expect(said.at(-1)).toBe("ir:update:restart");
   // Unfolded, the rail stands beside the page: this Iridium alone.
   tell({ chrome: { keys: "", inset: 0, rail: true } });
   expect(row().querySelectorAll("button, a").length).toBe(0);
   tell({ chrome: { keys: "", inset: 0 } });
-  expect(keys().length).toBe(4);
+  expect(more()).not.toBeNull();
   // A computer's app has its own rail: this Iridium alone, no download.
   tell({ app: "ir-app", version: "", name: "", update: "", os: "darwin", servers });
   expect(row().querySelectorAll("button, a").length).toBe(0);

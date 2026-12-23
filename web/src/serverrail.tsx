@@ -2,10 +2,10 @@
 // opens a row of the Iridiums over the list, and it stays as it was left on this device. In the
 // phone app it is what the rail is on a computer (internal/desktop/rail.go): the app's Iridiums
 // (irapp.ts AppState.servers), one pressed shown by the app in this page's place, swiped or paged
-// through where they are many; at the right the rail's own keys, with its icons. Elsewhere this
+// through where they are many; at the right the rail's own keys in one menu. Elsewhere this
 // Iridium alone, and at the right the app's download.
-import { ArrowUp, ChevronDown, Download, Inbox, Plus, SlidersHorizontal } from "lucide-react";
-import type { ReactNode } from "react";
+import { Menu } from "@base-ui/react/menu";
+import { ArrowUp, ChevronDown, Download, Ellipsis, Inbox, Plus, SlidersHorizontal } from "lucide-react";
 import { appDownload, RELEASES_URL } from "./appdownload";
 import { useApps } from "./data";
 import { deviceSetting } from "./devicesetting";
@@ -13,7 +13,8 @@ import { GitHubMark } from "./github";
 import { t } from "./i18n";
 import { ask, inApp, useApp, useChrome, type AppServer, type AppState } from "./irapp";
 import { PagedRow } from "./pagedrow";
-import { cn, PeerFace, ServerFace } from "./ui";
+import { MenuItems } from "./sidebar";
+import { cn, MenuPortal, PeerFace, ServerFace } from "./ui";
 
 /** The row's height, px: the sheet's head is as much taller while it is out (app.tsx). */
 export const SERVERS_H = 48;
@@ -22,7 +23,7 @@ export const useServersOut = () => out.use() === "out";
 
 const label = (s: AppServer) => s.title || s.host;
 const SOFT = "bg-[color-mix(in_oklch,currentColor_20%,transparent)]";
-const Asks = ({ n, className }: { n: number | string; className?: string }) => <span className={cn("grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10px] leading-none font-semibold text-white tabular-nums", className)}>{n}</span>;
+const Asks = ({ n, className }: { n: number | string; className?: string }) => <span className={cn("grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10px] leading-none font-semibold text-[#fff] tabular-nums", className)}>{n}</span>;
 const HERE = cn("flex h-10 min-w-0 shrink-0 items-center gap-2 rounded-full pr-3.5 pl-1", SOFT);
 const Name = ({ children }: { children: string }) => <span className="max-w-32 truncate text-base font-semibold">{children}</span>;
 
@@ -38,28 +39,30 @@ function Server({ s }: { s: AppServer }) {
   );
 }
 
-/** The rail's own keys: 添加, the app's update once there is one, 收件箱与收藏 with what waits, 应用设置. */
+/** The rail's own keys in one menu, its icons as there, the servers left the row (kumo, 2026-12-23): 添加,
+ *  the app's update once there is one, 收件箱与收藏 with what waits, 应用设置. On the key: what waits, a dot for an update. */
 function RailKeys({ app }: { app: AppState }) {
-  const key = (name: string, icon: ReactNode, press: () => void, more?: ReactNode) => (
-    <button type="button" aria-label={name} onClick={press} className="g-press relative grid h-10 w-9 shrink-0 place-items-center rounded-full outline-none">
-      {icon}
-      {more}
-    </button>
-  );
+  const todo = !!app.todo && (app.todo > 9 ? "9+" : app.todo);
   return (
-    <span className="-mr-1.5 flex shrink-0 items-center">
-      {key(t("rail.add"), <Plus size={19} />, () => ask("add"))}
-      {app.update &&
-        key(
-          t("rail.update", { v: app.update }),
-          <span className="grid size-7 place-items-center rounded-full bg-(--wave-on,#fff) text-(--wave-deep)">
-            <ArrowUp size={17} strokeWidth={2.4} />
-          </span>,
-          () => ask("update", "restart"),
-        )}
-      {key(t("rail.hub"), <Inbox size={19} />, () => ask("hub"), !!app.todo && <Asks n={app.todo > 9 ? "9+" : app.todo} className="absolute right-0 bottom-0.5 ring-2 ring-(--wave-deep)" />)}
-      {key(t("rail.settings"), <SlidersHorizontal size={19} />, () => ask("console"))}
-    </span>
+    <Menu.Root>
+      <Menu.Trigger aria-label={t("rail.more")} className="g-press relative -mr-1 grid size-10 shrink-0 place-items-center rounded-full outline-none">
+        <Ellipsis size={20} />
+        {todo ? <Asks n={todo} className="absolute right-0 bottom-0 ring-2 ring-(--wave-deep)" /> : app.update && <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-current" />}
+      </Menu.Trigger>
+      <MenuPortal>
+        <Menu.Positioner side="bottom" align="end" sideOffset={4} collisionPadding={8} className="z-50">
+          <MenuItems
+            label={t("rail.more")}
+            items={[
+              { icon: <Plus size={15} />, label: t("rail.add"), run: () => ask("add") },
+              ...(app.update ? [{ icon: <ArrowUp size={15} />, label: t("rail.update", { v: app.update }), run: () => ask("update", "restart") }] : []),
+              { icon: <Inbox size={15} />, label: t("rail.hub"), detail: todo && <Asks n={todo} className="ml-auto self-center" />, run: () => ask("hub") },
+              { icon: <SlidersHorizontal size={15} />, label: t("rail.settings"), run: () => ask("console") },
+            ]}
+          />
+        </Menu.Positioner>
+      </MenuPortal>
+    </Menu.Root>
   );
 }
 
@@ -105,7 +108,7 @@ export function ServerHead({ onDownload }: { onDownload: () => void }) {
         <nav aria-label="Iridium" data-server-rail="" className="flex items-center gap-1.5 px-3 pb-2" style={{ height: SERVERS_H }}>
           {phoneApp ? (
             <>
-              <PagedRow whole className="-my-1 min-w-0 flex-1 [&>button]:top-1/2 [&>button]:-translate-y-1/2 [&>button]:text-current" row="items-center gap-3 overscroll-contain py-1" picked={phoneApp.servers.find((s) => s.current)?.url} labels={{ back: t("rail.prev"), on: t("rail.next") }}>
+              <PagedRow whole className="-my-1 min-w-0 flex-1 [&>button]:top-1/2 [&>button]:-translate-y-1/2 [&>button]:text-current" row="items-center gap-2 overscroll-contain py-1" picked={phoneApp.servers.find((s) => s.current)?.url} labels={{ back: t("rail.prev"), on: t("rail.next") }}>
                 {phoneApp.servers.map((s) => (
                   <Server key={s.url} s={s} />
                 ))}
