@@ -82,10 +82,13 @@ type alert struct {
 	up     bool // the system has it, as it is
 }
 
+// apart is between two things on a line of a notification: a gap, never a dot (docs/前端设计规范.md).
+const apart = "\u2003"
+
 func (a alert) notice(face []byte) osnotice.Notice {
 	text := a.text
 	if a.failed {
-		text = say("操作失败") + " · " + text
+		text = say("操作失败") + apart + text
 	}
 	return osnotice.Notice{ID: a.to.id(), Group: a.to.Server, Title: a.title, Subtitle: a.from, Body: text, Face: face, Keys: a.keys, Stay: a.stay}
 }
@@ -107,7 +110,7 @@ func (s *sideState) alerts(server Server, approvals, mentions bool) []alert {
 				text:  cmp.Or(trayRequest{SideRequest: r}.description(), say("需要确认")),
 				faces: []string{r.Face}, stay: true, backlog: true}
 			if agent != "" && agent != a.title {
-				a.from += " · " + agent
+				a.from += apart + agent
 			}
 			if i := slices.IndexFunc(side.Needs, func(row api.SideRow) bool { return row.ID == r.Channel }); i >= 0 {
 				a.faces = append(a.faces, rowFaces(side.Needs[i])...)
@@ -125,7 +128,7 @@ func (s *sideState) alerts(server Server, approvals, mentions bool) []alert {
 			a := alert{to: noticeTarget{Server: addr, Channel: row.ID, ID: row.Needs}, title: cmp.Or(row.Title, say("未命名")), from: node,
 				text: row.Needs, faces: rowFaces(row), here: row.ID}
 			if row.Last != nil && row.Last.Nick != "" && row.Last.Nick != row.Title {
-				a.from += " · " + row.Last.Nick
+				a.from += apart + row.Last.Nick
 			}
 			out = append(out, a)
 		}
@@ -138,7 +141,7 @@ func (s *sideState) alerts(server Server, approvals, mentions bool) []alert {
 			a := alert{to: noticeTarget{Server: addr, Channel: m.Channel, Seq: m.Seq}, title: say("未命名"), from: node,
 				text: cmp.Or(strings.Join(strings.Fields(m.Text), " "), say("提及")), here: m.Channel}
 			if m.Sender != "" {
-				a.from += " · " + m.Sender
+				a.from += apart + m.Sender
 			}
 			for _, rows := range [][]api.SideRow{side.Unread, side.Needs, side.Done, side.Favs} {
 				if i := slices.IndexFunc(rows, func(row api.SideRow) bool { return row.ID == m.Channel }); i >= 0 {

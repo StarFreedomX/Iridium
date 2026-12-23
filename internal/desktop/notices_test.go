@@ -168,7 +168,7 @@ func TestNoticeAnswers(t *testing.T) {
 	w.side(w.addr, side, true, true)
 	w.want("being answered")
 	w.b.failed(to)
-	w.want("failed", "操作失败 · r1")
+	w.want("failed", "操作失败"+apart+"r1")
 	press()
 	w.side(w.addr, api.Side{}, true, true)
 	w.b.failed(to)

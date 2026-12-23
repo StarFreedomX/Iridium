@@ -39,7 +39,7 @@ func (r trayRequest) description() string {
 	if r.Summary == "" {
 		return kind
 	}
-	return kind + " · " + r.Summary
+	return kind + apart + r.Summary
 }
 
 func serverName(s Server) string {
