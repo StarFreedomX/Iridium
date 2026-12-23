@@ -232,10 +232,10 @@ export function knowMe(me: Pick<Me, "id" | "app" | "login">) {
 export const currentMemberID = () => meMemberID;
 
 /** Invitations use a real channel for authorization. Only the catalog cache
- *  is shared between channels of the same node and login. */
+ *  is shared between channels of the same node and login: this Iridium's, one ("") for them all. */
 export function catalogScope(channel?: string) {
   const node = farNode(channel);
-  return node ? `via:${node}:${meMemberID}` : channel ?? "";
+  return node ? `via:${node}:${meMemberID}` : "";
 }
 export const speaker = () => ({ ...who });
 

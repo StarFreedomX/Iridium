@@ -103,27 +103,39 @@ export function Ring({ pct, size = 16, compacting }: { pct: number; size?: numbe
   const circ = 2 * Math.PI * r;
   // The comet's tail and head: a third of the ring from three o'clock (twelve, turned), clear to bright.
   const a = 0.34 * 2 * Math.PI;
-  const svg = (
-    <svg width={size} height={size} viewBox="0 0 18 18" className="shrink-0 -rotate-90 overflow-visible" aria-hidden>
-      {compacting && (
-        <defs>
-          <linearGradient id="ring-comet" gradientUnits="userSpaceOnUse" x1={9 + r} y1={9} x2={9 + r * Math.cos(a)} y2={9 + r * Math.sin(a)}>
-            <stop offset="0" stopColor="var(--compact)" stopOpacity="0" />
-            <stop offset="1" stopColor="var(--compact)" />
-          </linearGradient>
-        </defs>
-      )}
-      <circle cx="9" cy="9" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.25" />
-      <circle cx="9" cy="9" r={r} fill="none" stroke={pct >= 90 ? "var(--need)" : "var(--ink-2)"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * pct) / 100} ${circ}`} className={compacting ? "ring-ebb" : undefined} />
-      {compacting && (
-        <>
-          <circle cx="9" cy="9" r={r} fill="none" stroke="url(#ring-comet)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * a) / (2 * Math.PI)} ${circ}`} className="ring-orbit" />
-          <circle cx="9" cy="9" r={r + 2.6} fill="none" stroke="var(--compact)" strokeWidth="0.9" strokeLinecap="round" strokeDasharray="0.01 3.1" className="ring-dust" />
-        </>
-      )}
+  const layer = (children: ReactNode, cls?: string) => (
+    <svg width={size} height={size} viewBox="0 0 18 18" className={cn("shrink-0 -rotate-90 overflow-visible", cls)} aria-hidden>
+      {children}
     </svg>
   );
-  return compacting ? <span className="ring-spell grid shrink-0">{svg}</span> : svg;
+  const track = <circle cx="9" cy="9" r={r} fill="none" stroke="var(--fill-2)" strokeWidth="2.25" />;
+  const used = <circle cx="9" cy="9" r={r} fill="none" stroke={pct >= 90 ? "var(--need)" : "var(--ink-2)"} strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * pct) / 100} ${circ}`} />;
+  if (!compacting)
+    return layer(
+      <>
+        {track}
+        {used}
+      </>,
+    );
+  return (
+    <span className="ring-spell grid shrink-0">
+      {layer(track)}
+      {layer(used, "ring-ebb")}
+      {layer(
+        <>
+          <defs>
+            <linearGradient id="ring-comet" gradientUnits="userSpaceOnUse" x1={9 + r} y1={9} x2={9 + r * Math.cos(a)} y2={9 + r * Math.sin(a)}>
+              <stop offset="0" stopColor="var(--compact)" stopOpacity="0" />
+              <stop offset="1" stopColor="var(--compact)" />
+            </linearGradient>
+          </defs>
+          <circle cx="9" cy="9" r={r} fill="none" stroke="url(#ring-comet)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={`${(circ * a) / (2 * Math.PI)} ${circ}`} />
+        </>,
+        "ring-orbit",
+      )}
+      {layer(<circle cx="9" cy="9" r={r + 2.6} fill="none" stroke="var(--compact)" strokeWidth="0.9" strokeLinecap="round" strokeDasharray="0.01 3.1" />, "ring-dust")}
+    </span>
+  );
 }
 
 /** Whether a session is compacting its context now. */

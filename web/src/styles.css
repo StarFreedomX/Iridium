@@ -1180,27 +1180,30 @@ body {
   background: radial-gradient(closest-side, color-mix(in oklch, var(--compact) 55%, transparent), transparent);
   animation: ring-glow 2.4s ease-in-out infinite;
 }
+/* Each part that moves is an <svg> of its own: one inside an <svg> has no layer in WebKit, and the page
+   draws it each frame. */
 .ring-spell > svg {
   position: relative;
+  grid-area: 1 / 1;
 }
 .ring-ebb {
   animation: ring-ebb 2.4s ease-in-out infinite;
-}
-.ring-orbit,
-.ring-dust {
-  transform-box: view-box;
-  transform-origin: center;
 }
 .ring-orbit {
   animation: ring-turn 1.3s linear infinite;
 }
 .ring-dust {
   opacity: 0.75;
-  animation: ring-turn 7s linear infinite reverse;
+  animation: ring-back 7s linear infinite;
 }
 @keyframes ring-turn {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes ring-back {
+  to {
+    transform: rotate(-360deg);
   }
 }
 @keyframes ring-ebb {

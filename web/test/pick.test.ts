@@ -1,7 +1,7 @@
 // The invite menu's models at once (kumo, 2026-11-15): what was asked last kept in this browser,
 // answered with before the server is; a fresh answer kept over it.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api, queryClient } from "../src/api/client";
+import { api, ApiError, queryClient } from "../src/api/client";
 import { QueryClient } from "@tanstack/react-query";
 import type { AgentChoices } from "../src/api/types.gen";
 import { draftEffort, draftName, notePicked, notePickedModel, pickedEffort, rememberedModel } from "../src/chat/choices";
@@ -18,7 +18,7 @@ describe("an agent kind's choices", () => {
     expect(await q.queryFn({ client: queryClient })).toEqual(got);
     expect(choicesQ("claude", { channel: "c1" }).initialData()).toEqual(got);
     // Another place, another kind: their own.
-    expect(choicesQ("claude", { channel: "c2" }).initialData()).toBeUndefined();
+    expect(choicesQ("claude", { channel: "n1/c2" }).initialData()).toBeUndefined();
     expect(choicesQ("pi", { channel: "c1" }).initialData()).toBeUndefined();
   });
   test("another Iridium's: asked of it by node, as the login it shares, kept apart", async () => {
@@ -34,11 +34,11 @@ describe("an agent kind's choices", () => {
   test("only the latest 12 places are kept (kumo, 2026-12-18: they had filled the browser's store)", async () => {
     const got = { models: [{ value: "haiku", name: "Haiku" }], efforts: [] };
     vi.spyOn(api, "agentChoices").mockResolvedValue(got as never);
-    for (let i = 0; i < 14; i++) await choicesQ("claude", { channel: `c${i}` }).queryFn({ client: queryClient });
-    // c2 asked again: the latest; c0, c1 let go.
-    await choicesQ("claude", { channel: "c2" }).queryFn({ client: queryClient });
-    await choicesQ("claude", { channel: "c14" }).queryFn({ client: queryClient });
-    const kept = (i: number) => choicesQ("claude", { channel: `c${i}` }).initialData() !== undefined;
+    for (let i = 0; i < 14; i++) await choicesQ("claude", { channel: `n${i}/c` }).queryFn({ client: queryClient });
+    // n2 asked again: the latest; n0, n1 let go.
+    await choicesQ("claude", { channel: "n2/c" }).queryFn({ client: queryClient });
+    await choicesQ("claude", { channel: "n14/c" }).queryFn({ client: queryClient });
+    const kept = (i: number) => choicesQ("claude", { channel: `n${i}/c` }).initialData() !== undefined;
     expect([0, 1, 2, 3, 4, 14].map(kept)).toEqual([false, false, true, false, true, true]);
     expect(Object.keys(localStorage).filter((k) => k.startsWith("ir:choices3:"))).toHaveLength(12);
   });
@@ -125,6 +125,25 @@ describe("remembered starting effort", () => {
     for (const k of [any, ch, other]) qc.setQueryData<AgentChoices>(k, asked);
     notePicked(qc, "claude", "opus", "low");
     expect([pickedEffort(qc.getQueryData(any), "opus"), pickedEffort(qc.getQueryData(ch), "opus"), pickedEffort(qc.getQueryData(other), "opus")]).toEqual(["low", "low", ""]);
+  });
+  test("this Iridium's channels share one catalogue: a channel opened asks for none anew (kumo, 2026-12-23)", () => {
+    expect(choicesQ("claude", { channel: "c1" }).queryKey).toEqual(choicesQ("claude", { channel: "c2" }).queryKey);
+    expect(choicesQ("claude", { channel: "c1" }).queryKey).toEqual(choicesQ("claude", {}).queryKey);
+    expect(choicesQ("claude", { channel: "n1/c1" }).queryKey).not.toEqual(choicesQ("claude", {}).queryKey);
+  });
+  test("a page merely open asks again neither what was answered lately nor what was refused", async () => {
+    const { lately } = await import("../src/prefetch");
+    const qc = new QueryClient();
+    expect(lately(qc, ["x"])).toBe(false);
+    qc.setQueryData(["x"], 1);
+    expect(lately(qc, ["x"])).toBe(true);
+    for (const code of [422, 409]) await qc.prefetchQuery({ queryKey: [code], queryFn: () => Promise.reject(new ApiError(code, "")), retry: false });
+    // Refused, it stays so; a computer away may be back.
+    expect([lately(qc, [422]), lately(qc, [409])]).toEqual([true, false]);
+    // Said to be stale (a login changed), or long ago: asked.
+    await qc.invalidateQueries({ queryKey: ["x"] });
+    qc.setQueryData(["old"], 1, { updatedAt: Date.now() - 11 * 60_000 });
+    expect([lately(qc, ["x"]), lately(qc, ["old"])]).toEqual([false, false]);
   });
   test("a draft pick survives fresh catalogs, including a peer's different alias and default", () => {
     notePicked(new QueryClient(), "claude", "", "high", asked);

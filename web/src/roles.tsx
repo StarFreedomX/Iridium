@@ -150,9 +150,10 @@ export const recentKindsQ = (v: number, channel?: string) => {
 /** The roles asked for ahead (kumo, 2026-11-16: a row that comes after the "+" opened pushes
  *  the popover; docs/前端设计规范.md "后到的不撑开"): once the page is idle, and as the "+"
  *  is pointed at or pressed. node: another Iridium's, its roles. */
-export const prefetchRoles = (node?: string, channel?: string) => {
+export const prefetchRoles = (node?: string, channel?: string) => void queryClient.prefetchQuery(rolesNowQ(node, channel));
+export const rolesNowQ = (node?: string, channel?: string) => {
   const v = getCarried<number>("roles") ?? 0;
-  void queryClient.prefetchQuery(node ? farRolesQ(node, channel, v) : rolesQ(v));
+  return node ? farRolesQ(node, channel, v) : rolesQ(v);
 };
 /** Start the new channel's hand before its first render. */
 export function prefetchLinkedHand(node: string, channel: string) {
