@@ -1013,7 +1013,7 @@ function makeApi(node: string) {
     return get<ProcLogs>(qs ? `/v1/internal/procs/${enc(id)}/logs?${qs}` : `/v1/internal/procs/${enc(id)}/logs`);
   },
   deleteProc: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/procs/${enc(id)}`),
-  clearProcAgents: (all = false) => write<ClearAgentsReply>("POST", "/v1/internal/procs/clear-agents", { all } satisfies ClearAgentsRequest),
+  stopIdleAgents: () => write<ClearAgentsReply>("POST", "/v1/internal/procs/clear-agents", {} satisfies ClearAgentsRequest),
 
   // --- Interactive web pages (static file/dir & proxied local service) ---
   webpages: (opts?: { channel?: string; guild?: string }) => {

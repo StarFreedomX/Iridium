@@ -33,6 +33,7 @@ import { t, useLang } from "./i18n";
 import { useMoves } from "./motion";
 import { createAt } from "./places";
 import { closeProcs, consumeProcFocus, handProcToChat, procsQ, setProcDragging, useProcFocus, useProcsOpen } from "./procsopen";
+import { agentIdle, procDot, procLabel } from "./procstate";
 import { openChat, useRoute } from "./route";
 import { errText, toast } from "./toast";
 import { openTermAt } from "./tty/open";
@@ -142,17 +143,6 @@ function parseSecretsList(raw: string): string[] {
     .split(/[,\n]/)
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function stateLabel(state: string, health?: string): string {
-  if (state === "running") {
-    if (health === "healthy") return t("procs.healthy");
-    if (health === "unhealthy") return t("procs.unhealthy");
-    return t("procs.running");
-  }
-  if (state === "starting") return t("procs.starting");
-  if (state === "failed") return t("procs.failed");
-  return t("procs.stopped");
 }
 
 function restartLabel(policy?: string): string {
@@ -341,7 +331,7 @@ export default function ProcsWindow() {
   const services = useMemo(() => procs.filter((p) => p.kind === "service"), [procs]);
   const agents = useMemo(() => procs.filter((p) => p.kind === "agent"), [procs]);
   const system = useMemo(() => procs.filter((p) => p.kind === "self" || p.kind === "tunnel"), [procs]);
-  const idleAgents = useMemo(() => agents.filter((a) => !a.busy).length, [agents]);
+  const idleAgents = useMemo(() => agents.filter(agentIdle).length, [agents]);
 
   const visibleProcs = useMemo(() => {
     switch (filter) {
@@ -372,11 +362,11 @@ export default function ProcsWindow() {
     }
   };
 
-  const onClearAgents = async (all: boolean) => {
+  const onStopIdle = async () => {
     setBusyID("__clear__");
     try {
-      const res = await api.clearProcAgents(all);
-      toast(t("procs.clearedAgents", { n: res.stopped }));
+      const res = await api.stopIdleAgents();
+      toast(t("procs.stoppedAgents", { n: res.stopped }));
       await qc.invalidateQueries({ queryKey: ["procs"] });
     } catch (e) {
       toast(t("err.action"), { error: true, description: errText(e) });
@@ -486,10 +476,10 @@ export default function ProcsWindow() {
               <div className="flex shrink-0 items-center gap-3 px-4 pt-3 pb-1">
                 <span className="shrink-0 text-sm font-semibold text-ink whitespace-nowrap">{t("procs.title")}</span>
                 <div className="ml-auto flex shrink-0 items-center gap-1">
-                  {agents.length > 0 && (
-                    <button type="button" disabled={busyID !== null} onClick={() => void onClearAgents(idleAgents === 0)} className={TEXT_KEY}>
-                      <span>{phone ? (idleAgents > 0 ? t("procs.clearIdleShort") : t("procs.clearAllShort")) : idleAgents > 0 ? t("procs.clearAgents") : t("procs.clearAllAgents")}</span>
-                      <span className="text-ink-3 tabular-nums">{idleAgents || agents.length}</span>
+                  {idleAgents > 0 && (
+                    <button type="button" disabled={busyID !== null} onClick={() => void onStopIdle()} className={TEXT_KEY}>
+                      <span>{phone ? t("procs.stopIdleShort") : t("procs.stopIdle")}</span>
+                      <span className="text-ink-3 tabular-nums">{idleAgents}</span>
                     </button>
                   )}
                   <button type="button" onClick={() => setView({ kind: "create" })} className={TEXT_KEY}>
@@ -648,8 +638,8 @@ function ProcState({ p }: { p: ManagedProc }) {
   const wait = p.state === "starting" || p.healthState === "unhealthy";
   return (
     <span className={cn("flex shrink-0 items-center gap-1.5 text-[11px] whitespace-nowrap", bad ? "text-err" : wait ? "text-need" : "text-ink-3")}>
-      <span aria-hidden className={cn("size-1.5 rounded-full", bad ? "bg-err" : wait ? "bg-need" : p.state === "running" ? "bg-run" : "bg-ink-4")} />
-      {bad && p.exitCode != null ? `exit ${p.exitCode}` : p.busy ? t("procs.busy") : p.kind === "self" ? t("procs.healthy") : stateLabel(p.state, p.healthState)}
+      <span aria-hidden className={cn("size-1.5 rounded-full", procDot(p))} />
+      {bad && p.exitCode != null ? `exit ${p.exitCode}` : p.kind === "self" ? t("procs.healthy") : procLabel(p)}
     </span>
   );
 }
@@ -657,6 +647,7 @@ function ProcState({ p }: { p: ManagedProc }) {
 /** What it is and how long it has run, a gap between each. */
 function ProcFacts({ p }: { p: ManagedProc }) {
   const running = p.state === "running" || p.state === "starting";
+  const uptime = running && formatUptime(p.startedAt);
   const owner = p.kind === "service" && !p.canManage ? p.ownerName || p.owner : "";
   const facts =
     p.kind === "service"
@@ -668,7 +659,7 @@ function ProcFacts({ p }: { p: ManagedProc }) {
       : [p.version, p.agent && agentName(p.agent as Agent), p.pid && `#${p.pid}`];
   return (
     <span className="no-bar flex h-4 min-w-0 items-center gap-2.5 overflow-x-auto text-[11px] whitespace-nowrap text-ink-3 tabular-nums">
-      {[...facts, running && formatUptime(p.startedAt)].filter(Boolean).map((x, i) => (
+      {[...facts, uptime && p.kind === "agent" ? t("procs.upFor", { d: uptime }) : uptime].filter(Boolean).map((x, i) => (
         <span key={i} className="shrink-0">
           {x}
         </span>
@@ -1149,7 +1140,7 @@ function InstanceWorkbench({
         <div className="flex min-h-0 flex-1 flex-col gap-2.5 p-3.5">
           <div className="flex shrink-0 flex-wrap items-center gap-x-5 gap-y-1 px-1 text-xs text-ink-3 tabular-nums">
             <span className={cn(p.state === "failed" ? "text-err" : p.healthState === "unhealthy" && running && "text-need")}>
-              {stateLabel(p.state, p.healthState)}
+              {procLabel(p)}
             </span>
             {running && (
               <>

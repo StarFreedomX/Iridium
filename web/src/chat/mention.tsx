@@ -18,6 +18,7 @@ import { InQuote } from "./inquote";
 import type { Agent, ManagedProc, ProcsSnapshot, Session } from "../api/types.gen";
 import { openChat } from "../route";
 import { openProc, procsQ } from "../procsopen";
+import { procDot, procLabel } from "../procstate";
 import { useList } from "../store";
 import { useMachines } from "../data";
 import { isFar } from "../node";
@@ -175,20 +176,11 @@ function useCachedProc(id: string | undefined): ManagedProc | undefined {
   return snap?.procs?.find((p) => p.id === id);
 }
 
-function procStateDot(proc?: ManagedProc): string {
-  if (!proc) return "bg-ink-4";
-  if (proc.state === "failed") return "bg-err";
-  if (proc.state === "starting") return "bg-need";
-  if (proc.state === "running") return proc.healthState === "unhealthy" ? "bg-need" : "bg-run";
-  return "bg-ink-4";
-}
-
 function procStateText(proc?: ManagedProc): string {
   if (!proc) return "";
-  if (proc.state === "running") return proc.healthState === "unhealthy" ? t("procs.unhealthy") : t("procs.running");
-  if (proc.state === "starting") return t("procs.starting");
-  if (proc.state === "failed") return proc.exitCode !== undefined && proc.exitCode !== null ? `exit ${proc.exitCode}` : t("procs.failed");
-  return t("procs.stopped");
+  if (proc.state === "failed" && proc.exitCode !== undefined && proc.exitCode !== null) return `exit ${proc.exitCode}`;
+  if (proc.state === "running" && proc.healthState === "healthy") return t("procs.running");
+  return procLabel(proc);
 }
 
 /** Compact container card for a handed-over managed process — shared between the composer's
@@ -226,7 +218,7 @@ export function ProcHandoverCard({
     >
       <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-fill/75 text-ink">
         <ProcMark id={p.id} size={15} />
-        <span aria-hidden className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", procStateDot(proc))} />
+        <span aria-hidden className={cn("absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-paper", proc ? procDot(proc) : "bg-ink-4")} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1">

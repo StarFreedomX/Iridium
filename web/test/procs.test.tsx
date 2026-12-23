@@ -317,11 +317,15 @@ describe("ir:proc handover parsing & cards", () => {
     expect(box.textContent).toContain("Kumo-2");
     expect(box.textContent).toContain("Demo Web");
     expect(box.textContent).toContain("Mitsuko");
-    const buttons = Array.from(box.querySelectorAll("button"));
-    const newBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("新建") || b.textContent?.includes("New")));
-    const clearBtn = buttons.find((b) => b.className.includes("whitespace-nowrap") && (b.textContent?.includes("清空空闲") || b.textContent?.includes("Clear idle")));
-    expect(newBtn).toBeDefined();
-    expect(clearBtn).toBeDefined();
+    const key = (word: RegExp) => Array.from(box.querySelectorAll("button")).find((b) => b.className.includes("whitespace-nowrap") && word.test(b.textContent ?? ""));
+    expect(key(/新建|New/)).toBeDefined();
+    expect(key(/停止空闲|Stop idle/)).toBeDefined();
+    // With every agent at work, no key stops them together.
+    await act(async () => {
+      qc.setQueryData(procsQ.queryKey, { ...snap, procs: snap.procs.map((p) => (p.kind === "agent" ? { ...p, busy: true } : p)) });
+      await new Promise((r) => setTimeout(r, 0)); // the query cache tells its readers on the next tick
+    });
+    expect(key(/停止|Stop/)).toBeUndefined();
   });
 
   test("SSE log stream replaces initial tail on EventSource reconnect without duplicating lines", async () => {
