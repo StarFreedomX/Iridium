@@ -199,6 +199,24 @@ function swallowClick(ms: number) {
   setTimeout(() => removeEventListener("click", noClick, true), ms);
 }
 
+/** A finger's moves and its end go to what it went down on. That taken from the page meanwhile (a row
+ *  of the composer's stack answered, the chat turned), they no longer reach the window: heard there,
+ *  or the sheet stood half out for good. */
+function stayWith(down: TouchEvent, move: (e: TouchEvent) => void, end: () => void) {
+  const el = down.target;
+  if (!(el instanceof Node)) return;
+  const moved = (e: Event) => void (el.isConnected || move(e as TouchEvent));
+  const over = () => {
+    el.removeEventListener("touchmove", moved);
+    el.removeEventListener("touchend", over);
+    el.removeEventListener("touchcancel", over);
+    if (!el.isConnected) end();
+  };
+  el.addEventListener("touchmove", moved, { passive: false });
+  el.addEventListener("touchend", over);
+  el.addEventListener("touchcancel", over);
+}
+
 type PanelResizeOpts = {
   getEl: () => HTMLElement | null;
   canStart?: () => boolean;
@@ -347,6 +365,7 @@ function attachPanelResize(opts: PanelResizeOpts): { active: () => boolean; dest
     const p = e.touches[0];
     if (e.touches.length !== 1 || !p) return;
     begin(p.clientX, p.clientY, e.target as Element | null);
+    if (from) stayWith(e, move, end);
   };
   const move = (e: TouchEvent) => {
     const p = e.touches[0];
@@ -469,15 +488,23 @@ const outBy = (part: number) => `translateY(calc(${(1 - part) * 100}% + ${(1 - p
 /** f once the frame under way has been painted. */
 const painted = (f: () => void) => requestAnimationFrame(() => setTimeout(f, 0));
 const sheets = new Map<string, HTMLElement>();
+let glides = 0; // the latest glide begun, or the latest time the sheet was taken in hand
 /** Sheet name's glide out or away begun at once, then told: what the page draws again for it (the
  *  dock, the chat under it, the chat opened from it) comes once the compositor has the glide, and
- *  holds none of it up (kumo, 2026-12-22). */
+ *  holds none of it up (kumo, 2026-12-22). Told, and the page has it otherwise (a chat opened in the
+ *  same draw put it away): it goes where the page has it. */
 export function glideSheet(name: string, out: boolean, tell: () => void) {
   const el = sheets.get(name);
   if (!el) return tell();
   el.style.transition = "";
   el.style.transform = outBy(out ? 1 : 0);
-  painted(tell);
+  const mine = ++glides;
+  painted(() => {
+    tell();
+    painted(() => painted(() => {
+      if (mine === glides && el.inert === out) el.style.transform = outBy(out ? 0 : 1);
+    }));
+  });
 }
 
 export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown, from: zone, onPull, label, onHeight, children }: { open: boolean; setOpen: (o: boolean, x?: number) => void; onPull?: (x: number) => void; size: "half" | "tall" | "full" | "fit"; raised?: boolean; name: string; head?: number; crown?: ReactNode; from: (x: number) => boolean; label: string; onHeight: (h: number) => void; children: ReactNode }) {
@@ -686,6 +713,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown
       const p = e.touches[0];
       if (e.touches.length !== 1 || !p) return;
       begin(p.clientX, p.clientY, e.timeStamp, e.target as Element | null, false);
+      if (from) stayWith(e, move, end);
     };
     // Whether it went the sheet's way: then the event is its own (no scroll, no words chosen).
     const step = (x: number, y: number, t: number) => {
@@ -703,6 +731,7 @@ export function Sheet({ open, setOpen, size: want, raised, name, head = 0, crown
           return false;
         }
         mine = true;
+        glides++;
         inHand(true);
         // Coming out: what it will show, told before it is seen.
         now.current.onPull?.(from.x);
