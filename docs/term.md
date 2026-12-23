@@ -44,7 +44,16 @@ agent 读取终端屏幕上显示的文字。颜色去掉；被终端折行的�
 
 命令在 `/bin/sh` 里跑。电脑名写错时，报错里列出调用者能用的电脑（没连上的、Windows 的注明）。
 
-**Windows**（kumo，2026-12-08）：开不了终端，也不用 `ir sh`。`ir cmd <电脑>[:目录] -- 命令` 交给 `cmd.exe /d /s /c`，`ir ps <电脑>[:目录] -- 命令` 交给 PowerShell，都是一次跑到结束、不能往里输入，`--wait` 是最多跑几秒（默认 100），到了就停。PowerShell 有 `pwsh` 用 `pwsh`，没有用自带的 `powershell.exe`，带 `-NoProfile -NonInteractive -ExecutionPolicy Bypass`，命令转成 UTF-16LE 的 base64，用 `-Command` 里的一个脚本块整条交过去，不经 cmd 的引号（不用 `-EncodedCommand`：输出不是控制台时它把报错写成 CLIXML，5.1 加 `-OutputFormat Text` 也一样）；前面加一句把输出设成 UTF-8、pwsh 不带颜色，后面加一句：最后一条失败时退出码取那个程序自己的，没有就是 1。一行最多 11800 字（UTF-16 计）。按电脑的系统认：`ir sh` 到 Windows 回 422 `use_cmd_or_ps`，`ir cmd`/`ir ps` 到别的系统（包括 Iridium 自己这台不是 Windows 时）回 422 `use_sh`，报错里写该用哪个。`ir ps` 到更早版本的 Windows 电脑（`caps` 里没有 `run.ps`，会把整条当 cmd 跑）回 422 `ps_unsupported`，叫人去更新那边；`ir cmd` 照旧能用。接口是 `POST internal/terms/run` 的 `with`：不给或 `sh`、`cmd`、`ps`。
+**Windows 的 `ir sh`**：命令由 Iridium 自带的 bash 跑（`iridium bash`，`internal/bash`；命令从 stdin 交过去，不限长度，也不经任何引号）。
+
+- 语法是 bash 的，解释器用 `mvdan.cc/sh`。`grep sed awk find ls sort diff ps` 等是自带的，按 GNU 的写法和输出；`git`、`python` 等用电脑上的，`python3` 找不到时用 `python`。
+- 路径 `C:/x`、`C:\x`、`/c/x` 都认，写出来是 `C:/x`；传给程序的参数和环境变量也换成这种。
+- 文字一律当 UTF-8、LF 给下一个程序；程序写的 GBK、UTF-16、CRLF 先转过来。文件里原来的换行和编码，`sed -i` 等改完保持原样。
+- `kill`、`timeout` 结束整个进程树；`nohup x > log 2>&1 &` 在命令结束后继续跑。
+- 没有的：终端（跑到结束，`--wait` 到了就停）、`jq`、`>(…)`。后台的循环随命令结束，后台的程序不会。
+- `caps` 里没有 `run.sh` 的（旧版 Iridium、轻量 Bash）回 422 `use_cmd_or_ps`。
+
+**`ir cmd`、`ir ps`**（kumo，2026-12-08）：只给 Windows。`ir cmd <电脑>[:目录] -- 命令` 交给 `cmd.exe /d /s /c`，`ir ps <电脑>[:目录] -- 命令` 交给 PowerShell，都是一次跑到结束、不能往里输入，`--wait` 是最多跑几秒（默认 100），到了就停。PowerShell 有 `pwsh` 用 `pwsh`，没有用自带的 `powershell.exe`，带 `-NoProfile -NonInteractive -ExecutionPolicy Bypass`，命令转成 UTF-16LE 的 base64，用 `-Command` 里的一个脚本块整条交过去，不经 cmd 的引号（不用 `-EncodedCommand`：输出不是控制台时它把报错写成 CLIXML，5.1 加 `-OutputFormat Text` 也一样）；前面加一句把输出设成 UTF-8、pwsh 不带颜色，后面加一句：最后一条失败时退出码取那个程序自己的，没有就是 1。一行最多 11800 字（UTF-16 计）。按电脑的系统认：`ir cmd`/`ir ps` 到别的系统（包括 Iridium 自己这台不是 Windows 时）回 422 `use_sh`，报错里写该用哪个。`ir ps` 到更早版本的 Windows 电脑（`caps` 里没有 `run.ps`，会把整条当 cmd 跑）回 422 `ps_unsupported`，叫人去更新那边；`ir cmd` 照旧能用。接口是 `POST internal/terms/run` 的 `with`：不给或 `sh`、`cmd`、`ps`。
 
 调用的人中途走了（工具超时被杀），刚开的那条命令一并停掉：没人知道它的编号。
 
@@ -78,7 +87,7 @@ agent 读取终端屏幕上显示的文字。颜色去掉；被终端折行的�
 
 - 本机：服务端在 Linux 和 macOS 上打开 PTY。服务端重启，本机的终端随之结束。
 - 别的电脑：执行端开（`caps` 里的 `term`）。`term.open`、`term.in`、`term.resize`、`term.close`、`term.list`、`term.attach`，事件 `term.out`（带偏移）、`term.exit`。终端归执行端：连接断了照跑，留最后 1 MB 输出，连回来从断点补发；服务端重启后按 `term.list` 原样接回（谁开的记在 `meta` 里；2026-12-06 前存的 `meta` 带的 `channel` 不读）。执行端重启，它的终端就没了，这边标为结束。
-- Windows 和旧执行端没有终端：`ir cmd`、`ir ps`（Windows）和旧执行端上的 `ir sh` 走老办法（`run`，再老的是托管进程），跑到结束，超时就停，不能中途输入。
+- Windows 和旧执行端没有终端：命令走老办法（`run`，再老的是托管进程），跑到结束，超时就停，不能中途输入。
 - 网页输入框里的 `$` 没动，仍是老办法。
 - 触屏（kumo，2026-12-05，`web/src/tty/window.tsx`）：xterm.js 不管手指拖动，网页自己接：一根手指上下拖，按拖过的行数滚（`scrollLines`），松手按速度再滑一段；全屏程序里读鼠标的（vim 开了 mouse、tmux）给它滚轮事件，不读的（less、man）每行发一个上下方向键。终端下面一排键发的是 Esc、Tab、方向键的字节（方向键看程序设的光标键模式）；Ctrl 亮着时下一个键入的字符换成它的控制码。格数自己算（框的宽高除以一格的宽高），不用 `@xterm/addon-fit`：触屏上不留滚动条那 14 像素。
 - CLI 补发统计（kumo，2026-12-06；`terminal-design.md` 六）：每个终端的环境里有 `IRIDIUM_TERM=<编号>`；终端记着最近 256 次回车是谁按的（网页的登录，或 agent 回合所为的登录）。在本机终端里跑的 Claude Code、Codex、pi，事后读取对话记录，每回合按模型记一行用量（`source` 为 `cli`），算给这一回合前最后按回车的人，没人按过算给开终端的人。Iridium 托管的会话不算。

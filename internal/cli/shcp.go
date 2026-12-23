@@ -51,8 +51,9 @@ const shUsage = `usage: ir sh <computer>@<node> | /@ir/<computer>@<node>/<dir> [
   Typing is done only by one who has read the terminal as it is now: if it changed since (its
   program wrote, somebody typed), nothing is typed, its screen is given, and the exit code is 77.
   --wait <seconds>: how long at most a call waits for it to end or go quiet (100).
-  The command line is run by /bin/sh. A Windows computer takes ir cmd or ir ps instead (no
-  terminals there).
+  The command line is run by /bin/sh; at a Windows computer by a bash of Iridium's own, with grep,
+  sed, awk, find and the like in it (C:/x and /c/x are C:\x; git, python… are the computer's), to
+  its end: no terminal opens there. What is Windows' own (registry, services): ir ps.
 `
 
 // winUsage is ir cmd's and ir ps's: what runs the line (cmd.exe, PowerShell) and the other's name.

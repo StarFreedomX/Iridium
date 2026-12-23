@@ -5006,8 +5006,8 @@ export interface NewTerm {
  * Shell, with no Line: a shell there (ir sh <computer>), left running as it waits to be typed to.
  * Pin: shown to people (Term.Pinned; ir sh --pin).
  * With, what runs Line (cmdline's names): "" or "sh" a POSIX shell, in a terminal; at a Windows
- * computer "cmd" cmd.exe (ir cmd) or "ps" PowerShell (ir ps), to its end, no terminal. One that
- * does not fit the computer's system is refused (422 use_cmd_or_ps, use_sh).
+ * computer that, "cmd" cmd.exe (ir cmd) or "ps" PowerShell (ir ps), to its end, no terminal. One
+ * the computer has not is refused (422 use_cmd_or_ps, use_sh).
  */
 export interface TermRun {
   computer: string;

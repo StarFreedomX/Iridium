@@ -23,6 +23,7 @@ import (
 	cucli "github.com/kumoSleeping/iridium/icu/cli"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/apppath"
+	"github.com/kumoSleeping/iridium/internal/bash"
 	"github.com/kumoSleeping/iridium/internal/cli"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -64,7 +65,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 
 // daemonOwn are the commands the daemon runs its own binary with (os.Executable), never a
 // person's: they stay the daemon's whatever name the binary goes by.
-var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true, macright.CheckCommand: true}
+var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true, "bash": true, macright.CheckCommand: true}
 
 var programName = strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 
@@ -136,6 +137,8 @@ func main() {
 		os.Exit(desktop.Main(desktop.Options{NoServer: len(args) > 1 && args[1] == "--no-server"}))
 	case "tunnel":
 		os.Exit(public.RunCloudflared(args[1:]))
+	case "bash":
+		os.Exit(bash.Main(args[1:]))
 	case "hold":
 		os.Exit(hold.Main(args[1:]))
 	case "ir":

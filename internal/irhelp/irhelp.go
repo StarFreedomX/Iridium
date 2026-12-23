@@ -30,7 +30,7 @@ Tools & Automation:
   ir read         Read what was said in a channel
   ir find         Find messages by their words
   ir api          Call Iridium HTTP / Satori API (see: ir api help)
-  ir sh           Run a shell on a Link host or computer (ir cmd / ir ps on Windows)
+  ir sh           Run a shell on a Link host or computer (Windows: ir ps too)
   ir cp           Copy files or folders between computers (/@ir/...)
   ir run          Run a command with masked secrets
   ir icu          Control a desktop via ICU, or toggle local ICU (on | off)
@@ -48,7 +48,7 @@ const agentHelp = `ir: the host's Iridium on the command line.
   ir say <channel> [--file <path>]... <<'EOF' … EOF                             say it in a channel (joined first if you are not in it)
   ir read <channel> [<number> | --from N --to N] [--by <name>] [--has <words>]  what was said there
   ir find <words> [--by <name>] [--all]                                         messages with these words
-  ir sh host@<node> | <name>@<node> (or <place>) [--pin] <<'EOF' … EOF          shell on a Link host or computer (ir cmd / ir ps on Windows)
+  ir sh host@<node> | <name>@<node> (or <place>) [--pin] <<'EOF' … EOF          shell on a Link host or computer (Windows: ir ps too)
   ir cp <from>... <to>                                                          copy files or folders between computers (/@ir/...)
   ir icu [host@<node>] [--save path] <script|stdin> | ir see [options] <path…>  desktop control | inspect/save images
   ir run [--secret name,…] -- command …                                         run a command with masked secrets
@@ -68,7 +68,7 @@ func Remote() string {
   ir say <channel> [--file <path>]... <<'EOF' … EOF                             say it in a channel (joined first if you are not in it)
   ir read <channel> [<number> | --from N --to N] [--by <name>] [--has <words>]  what was said there
   ir find <words> [--by <name>] [--all]                                         messages with these words
-  ir sh host@<node> | <name>@<node> (or <place>) [--pin] <<'EOF' … EOF          shell on a Link host or computer (ir cmd / ir ps on Windows)
+  ir sh host@<node> | <name>@<node> (or <place>) [--pin] <<'EOF' … EOF          shell on a Link host or computer (Windows: ir ps too)
   ir cp <from>... <to>                                                          copy files or folders between computers (/@ir/...)
   Not from here: ir run, the routes marked socket only, the admin commands; ask a session on the host.
 `

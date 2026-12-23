@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -32,15 +33,15 @@ type running struct {
 }
 
 // runShell is the argv that runs line at a computer of system goos with env: a POSIX shell, or on
-// Windows cmd.exe or PowerShell, as shell says (wire.RunParams.Shell). A Windows shell asked of
-// another system, or sh of Windows, is an error: the Iridium asks neither (ir cmd, ir ps, ir sh).
-func runShell(goos, shell, line string, env []string) ([]string, error) {
+// Windows cmd.exe, PowerShell or this program (exe: its sh, the line on its stdin), as shell says
+// (wire.RunParams.Shell). A Windows shell asked of another system is an error.
+func runShell(goos, shell, line, exe string, env []string) ([]string, error) {
 	if !cmdline.Known(shell) {
 		return nil, bad("no shell %q", shell)
 	}
 	if goos == "windows" {
 		if shell == cmdline.Sh {
-			return nil, bad("Windows has no sh: cmd or ps")
+			return cmdline.Bash(exe, ""), nil
 		}
 		return cmdline.Windows(shell, line, cmdline.PowerShell(func(name string) string { return lookPath(name, env) })), nil
 	}
@@ -74,7 +75,11 @@ func (e *Executor) startRun(c *wire.Conn, p wire.RunParams) (any, error) {
 		env = helloEnv(e.o.Env)
 	}
 	env = startEnv(env, e.o.Env)
-	argv, err := runShell(e.goos(), p.Shell, p.Line, env)
+	exe := e.o.Exe
+	if exe == "" {
+		exe, _ = os.Executable()
+	}
+	argv, err := runShell(e.goos(), p.Shell, p.Line, exe, env)
 	if err != nil {
 		return nil, err
 	}
@@ -94,6 +99,9 @@ func (e *Executor) startRun(c *wire.Conn, p wire.RunParams) (any, error) {
 	cmd.Env, cmd.Dir = env, cwd
 	if lp := lookPath(argv[0], env); lp != "" {
 		cmd.Path, cmd.Err = lp, nil
+	}
+	if argv[0] == exe {
+		cmd.Stdin = strings.NewReader(p.Line)
 	}
 	setGroup(cmd)
 	or, ow, err := os.Pipe()

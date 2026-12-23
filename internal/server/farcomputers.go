@@ -242,7 +242,7 @@ func farLabel(name, os string, offline bool) string {
 	case offline:
 		return name + " (not connected)"
 	case os == "windows":
-		return name + " (Windows: ir cmd, ir ps)"
+		return name + " (Windows)"
 	}
 	return name
 }

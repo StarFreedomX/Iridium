@@ -133,6 +133,8 @@ const (
 	CapTerm = "term"
 	// CapRunPS: run takes RunParams.Shell, a line run by PowerShell on Windows (ir ps).
 	CapRunPS = "run.ps"
+	// CapRunSh: run takes Shell "sh" on Windows too (ir sh).
+	CapRunSh = "run.sh"
 	// CapWritePart: fs.write.part, fs.write.done and fs.write.drop (WritePartParams): a file
 	// written in pieces of at most MaxRead to a part beside its place, put there whole as it is
 	// done; else one fs.write, its frame within MaxFrame (at most 4 MB).
@@ -223,8 +225,8 @@ type Exit struct {
 // RunParams is run: command line Line run there now, in Cwd ("" its home), by its shell (sh -c,
 // cmd.exe /c on Windows), with Env (as hold.start's; none: its own). Run is this side's ID for it,
 // in the events. Its output comes as run.out events, then one run.exit; run.stop ends it, and so
-// does the connection's end. Shell, on Windows (CapRunPS): "ps" PowerShell, "cmd" or none cmd.exe
-// (cmdline's names); one without CapRunPS runs every line by cmd.exe.
+// does the connection's end. Shell, on Windows (CapRunPS): "ps" PowerShell, "cmd" or none cmd.exe,
+// "sh" with CapRunSh (cmdline's names); one without CapRunPS runs every line by cmd.exe.
 type RunParams struct {
 	Run   string   `json:"run"`
 	Line  string   `json:"line"`
