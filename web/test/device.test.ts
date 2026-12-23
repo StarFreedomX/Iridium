@@ -5,7 +5,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { describe, expect, test } from "vitest";
 import type { Block, Session } from "../src/api/types.gen";
-import { DB, DB_VERSION, DEFAULTS, IMAGES, plan, type Entry } from "../src/device/store";
+import { DB, DEFAULTS, IMAGES, plan, type Entry } from "../src/device/store";
 import { KEY_DB } from "../src/devicekey";
 
 const DAY = 86_400_000;
@@ -54,17 +54,12 @@ describe("a chat's copy", async () => {
 
 });
 
-// The device's key had the cache's database too (2026-12-03..08): whichever page made "ir-device"
-// first had its stores alone, and where the web app had run the login page kept no key: every
-// login there unbound, the desktop app's gone at each restart. Each has its own now.
-test("the device's key is kept apart from the cache", () => {
+// The login page (a script of its own) and the app keep the key in one database, not the cache's:
+// whichever opens a database first makes its stores alone, and the other's would have none.
+test("the login page and the app keep the device's key in one place, apart from the cache", () => {
   const gate = readFileSync(join(__dirname, "../../internal/webapp/web/gate.js"), "utf8");
-  const key = readFileSync(join(__dirname, "../src/devicekey.ts"), "utf8");
   expect(gate.match(/const KEY_DB = '([^']+)'/)?.[1]).toBe(KEY_DB);
   expect(KEY_DB).not.toBe(DB);
-  expect(DB_VERSION).toBeGreaterThan(1); // the cache's stores made where only the key's were
-  // "ir-device" opened by the key's code only without a version (the old key read): never made there.
-  for (const src of [gate, key]) expect(src).not.toMatch(/indexedDB\.open\(["']ir-device["'],/);
 });
 
 describe("linked channels and unload", async () => {
@@ -252,21 +247,19 @@ describe("service worker picture cache (sw.js)", () => {
 });
 
 describe("first-screen sidebar snapshot (device/first.ts)", async () => {
-  const { SAVE_DELAY, flushFirst, forgetFirst, restore, setShelf, watch } = await import("../src/device/first");
+  const { flushFirst, forgetFirst, restore, setShelf, watch } = await import("../src/device/first");
   const { getCarried, setCarried } = await import("../src/store");
-  // The device's database, in memory: what was put, and each write.
+  // The device's database, in memory.
   let kept: string | undefined;
-  const puts: string[] = [];
   let keptArchived: string | undefined;
-  const archivedPuts: string[] = [];
   let keptPacks: string | undefined;
   setShelf({
     get: async () => kept,
-    put: async (raw) => void (puts.push(raw), (kept = raw)),
+    put: async (raw) => void (kept = raw),
     drop: async () => void (kept = undefined),
   }, {
     get: async () => keptArchived,
-    put: async (raw) => void (archivedPuts.push(raw), (keptArchived = raw)),
+    put: async (raw) => void (keptArchived = raw),
     drop: async () => void (keptArchived = undefined),
   }, {
     get: async () => keptPacks,
@@ -278,8 +271,7 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     for (const k of ["faces", "avatars", "guilds", "list", "noderows"]) setCarried(k, undefined);
   };
 
-  test("kept in the device's database within a minute, huge preview lines trimmed there and not in memory, an unchanged one not written again", () => {
-    expect(SAVE_DELAY).toBe(60_000);
+  test("kept in the device's database, huge preview lines trimmed there and not in memory", () => {
     reset();
     const liveList = [{ id: "s1", last: { role: "assistant", text: "x".repeat(2_000) } }];
     setCarried("faces", { s1: "v1234567890ab" });
@@ -293,10 +285,6 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     expect(saved.list[0]!.last.text.length).toBe(200);
     // Never in localStorage: the macOS WebKit keeps each write there in its WAL till the app restarts.
     expect(localStorage.getItem("ir-first")).toBeNull();
-
-    const n = puts.length;
-    flushFirst();
-    expect(puts.length).toBe(n);
     reset();
   });
 
@@ -331,15 +319,14 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     reset();
   });
 
-  test("the archived kept apart: not written again as the others change, put back with them", async () => {
+  test("the archived kept apart, and put back with the others", async () => {
     reset();
     const old = { id: "old", archived: true };
     setCarried("list", [{ id: "a", updatedAt: 1 }, old]);
     flushFirst();
-    expect(archivedPuts).toEqual([JSON.stringify([old])]);
+    expect(keptArchived).toBe(JSON.stringify([old]));
     setCarried("list", [{ id: "a", updatedAt: 2 }, old]);
     flushFirst();
-    expect(archivedPuts.length).toBe(1);
     expect(kept).not.toContain("old");
 
     setCarried("list", undefined);

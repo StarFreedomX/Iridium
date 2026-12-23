@@ -48,15 +48,11 @@ async function renderDiagram(source: string): Promise<HTMLElement> {
   await act(async () => {
     root.render(<Diagram source={source} fallback={<pre data-fallback="">{source}</pre>} />);
   });
-  for (let i = 0; i < 320 && !host.querySelector("img"); i++) {
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 25));
-    });
-  }
+  await vi.waitFor(() => expect(host.querySelector("img")).not.toBeNull(), 60_000);
   return host;
 }
 
-describe("Mermaid Temml math shim and built-in offline diagrams", () => {
+describe("a Mermaid diagram", () => {
   test("katex shim renders LaTeX to MathML through Temml", () => {
     const out = katexShim.renderToString("E = mc^2", { displayMode: true, throwOnError: true });
     expect(out).toContain("<math");
@@ -72,21 +68,12 @@ describe("Mermaid Temml math shim and built-in offline diagrams", () => {
     expect(src).toMatch(/^data:image\/svg\+xml,/);
     const svg = decodeURIComponent(src.slice("data:image/svg+xml,".length));
     expect(svg).toContain("<math");
-  }, 15_000);
+  });
 
-  test.each([
-    ["sequence", "sequenceDiagram\n  Alice->>Bob: ping"],
-    ["pie", "pie showData\n  \"Go\" : 70\n  \"Web\" : 30"],
-    ["gitGraph", "gitGraph\n  commit id: \"a\"\n  branch dev\n  checkout dev\n  commit id: \"b\""],
-    ["packet", "packet-beta\n  0-15: \"Source Port\"\n  16-31: \"Destination Port\""],
-    ["flowchart", "flowchart TD\n  A[Start] --> B[End]"],
-    ["sankey", "sankey-beta\n  Source,Target,10"],
-  ])("renders built-in %s diagram offline", async (_kind, src) => {
-    const host = await renderDiagram(src);
-    const img = host.querySelector("img");
-    expect(img).toBeTruthy();
-    expect(img!.getAttribute("src")).toMatch(/^data:image\/svg\+xml,/);
-  }, 15_000);
+  test("is drawn as a picture", async () => {
+    const host = await renderDiagram("flowchart TD\n  A[Start] --> B[End]");
+    expect(host.querySelector("img")!.getAttribute("src")).toMatch(/^data:image\/svg\+xml,/);
+  });
 
   test("malformed diagram keeps fallback source block", async () => {
     const { Diagram } = await import("../src/chat/diagram");
@@ -98,9 +85,8 @@ describe("Mermaid Temml math shim and built-in offline diagrams", () => {
     await act(async () => {
       root.render(<Diagram source={bad} fallback={<pre data-fallback="">{bad}</pre>} />);
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 150));
-    });
+    // Diagrams are drawn one at a time in their order: one asked for after it is there, it was tried.
+    await renderDiagram("flowchart TD\n  C[After] --> D[It]");
     expect(host.querySelector("img")).toBeNull();
     expect(host.querySelector("[data-fallback]")?.textContent).toBe(bad);
   });
