@@ -16,10 +16,17 @@ export const onlyMine = deviceSetting<"" | "1">("ir.onlyMine", (v) => (v === "1"
 /** The key's press: on, or off again. */
 export const toggleMine = () => onlyMine.set(onlyMine.now() ? "" : "1");
 
+/** 只看自己 as this page has it: can, whether there is a self to go by (this machine's own window with
+ *  no one logged in is no one: no key then, and nothing cut); on. */
+export function useOnlyMine(): { can: boolean; on: boolean } {
+  const can = !!useMe().data?.login;
+  return { can, on: onlyMine.use() === "1" && can };
+}
+
 /** t with one's own rows alone while 只看自己 is on: the channels one made or spoke in, those that
  *  name or wait on one, the one open here; the groups with any, or at one's own computer. */
 export function useMineTree(t: Tree, open: string | null): Tree {
-  const on = onlyMine.use() === "1";
+  const { on } = useOnlyMine();
   const me = useMe().data;
   const machines = useMachines();
   const confirms = useConfirms();
