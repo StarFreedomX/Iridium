@@ -83,7 +83,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
   }
   // An agent's (Iridium's, a command's: Iridium's face): its face, its nick over its words.
   return (
-    <MsgRow face={size}>
+    <MsgRow>
       {agent ? (
         <span className="grid shrink-0 place-items-center rounded-face g-disc" style={{ width: size, height: size }}>
           {listed && session ? <ChannelFace id={session} agent={listed.agent} size={size} logo={chatLogoSize(size)} /> : <MemberFace member={m.user} name={m.who} size={size} />}

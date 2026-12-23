@@ -208,12 +208,12 @@ export function pressWhen(target: Element, touch: boolean): "none" | "line" | "r
   return "line";
 }
 
-/** A message's row as an element of its own (useWhenRow): its sender's face (face: its size), then
- *  its column (.msg-col); on a phone the face is on the name's line (styles.css .msg-row). */
-export function MsgRow({ face, children }: { face: number; children: ReactNode }) {
+/** A message's row as an element of its own (useWhenRow): its sender's face, then its column
+ *  (.msg-col); on a phone the face is on the name's line (styles.css .msg-row). */
+export function MsgRow({ children }: { children: ReactNode }) {
   const row = useWhenRow();
   return (
-    <div {...row} data-row="" style={{ "--msg-face": `${face}px` } as CSSProperties} className={cn(row.className, "msg-row flex min-w-0 items-start gap-2.5")}>
+    <div {...row} data-row="" className={cn(row.className, "msg-row flex min-w-0 items-start gap-2.5")}>
       {children}
     </div>
   );
@@ -285,7 +285,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   // Only the one looking on the right; everyone else, a letter too, on the left with the agents
   // (kumo, 2026-11-16; before, every sender was on the right).
   return (
-    <div ref={ref} {...row} data-mine={left ? undefined : ""} style={{ "--msg-face": `${size}px` } as CSSProperties} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
+    <div ref={ref} {...row} data-mine={left ? undefined : ""} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
       {bare ? (
         <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : card ? (

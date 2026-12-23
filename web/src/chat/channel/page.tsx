@@ -1200,7 +1200,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const own = far ? channel : a.session;
   const active = msgs.some((m) => m.writing || m.work?.running);
   return (
-    <MsgRow face={size}>
+    <MsgRow>
       {g.bare ? (
         // Its run going on past an event's line: under no head again, where its words were.
         <span className="msg-gap shrink-0" style={{ width: size }} />
@@ -1464,7 +1464,7 @@ function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: 
   const seen = useAhead(known ? () => runsAhead(qc, channel, name) : undefined, [known, channel, name]);
   const pop = useFacePop<ScriptPage>({ open: { k: "card", name }, ahead: seen });
   return (
-    <MsgRow face={size}>
+    <MsgRow>
       {bare ? (
         <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : known ? (

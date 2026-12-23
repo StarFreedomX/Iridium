@@ -969,6 +969,16 @@ body {
   }
 }
 
+/* What one element is given (in its style) and uses itself: not passed on. Passed on, every element
+   under it has its style worked out and kept apart, never shared: WebKit's store of styles, 16 000
+   at most, held 66 MB for a page of 2 500 elements, half its rows' --msg-face (macOS 27.2,
+   2026-12-23). */
+@property --k-h { syntax: "*"; inherits: false; }
+@property --hue { syntax: "*"; inherits: false; }
+@property --node-tint { syntax: "*"; inherits: false; }
+@property --i { syntax: "*"; inherits: false; }
+@property --stagger-at { syntax: "*"; inherits: false; }
+
 /* a tool kind's icon in the chat */
 .k-tint {
   color: oklch(var(--k-l) var(--k-c) var(--k-h));
@@ -1743,10 +1753,14 @@ html[data-slicing="1"] * {
    get the room. Its face is on its name's line, its words under both, a step in from the face
    (--msg-in) so they read as its own; yours the same from the right. A computer has the room: its
    faces stay beside the words. .msg-row: the face first, then its column (its head, its words).
-   --msg-face: the face's size. */
+   --msg-face: the face's size (chat/size.ts useChatFace), set once for all the rows. */
 @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
-  .msg-row {
+  :root,
+  .chat-scope {
     --msg-in: 16px;
+    --msg-face: round(calc(24px * var(--s)), 1px);
+  }
+  .msg-row {
     position: relative;
     display: block;
   }
