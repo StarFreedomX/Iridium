@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // AgyVersion is the version the fake agy says it is in initialize's agentInfo.
@@ -15,6 +16,9 @@ const AgyVersion = "1.5.9"
 
 // AgyNoEcho, set in the environment, makes the fake agy say no prompt back, as agy 1.5.10 does.
 const AgyNoEcho = "IRIDIUM_FAKE_AGY_NOECHO"
+
+// AgySlowOpen, a duration in the environment, is how long the fake agy takes to answer session/new.
+const AgySlowOpen = "IRIDIUM_FAKE_AGY_SLOWOPEN"
 
 // AgySteer, in a prompt, has it answered the fake agy answers as agy does one another joins mid-turn
 // (live 2026-11-26): it writes the start of a code block and holds the answer; the next prompt
@@ -106,6 +110,9 @@ func Agy() int {
 		case "initialize":
 			result = map[string]any{"protocolVersion": 1, "agentInfo": map[string]any{"name": "Antigravity ACP Server", "version": AgyVersion}}
 		case "session/new":
+			if d, err := time.ParseDuration(os.Getenv(AgySlowOpen)); err == nil {
+				time.Sleep(d)
+			}
 			n++
 			sid = fmt.Sprintf("a9a00000-0000-4000-8000-%012d", n)
 			result = opened(sid)

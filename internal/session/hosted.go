@@ -105,6 +105,10 @@ type procMeta struct {
 	Started  int64  `json:"started"`
 	Via      string `json:"via,omitempty"`
 	Tools    string `json:"tools,omitempty"`
+	// Opening: an agent that makes its session's id (agents.Info.OwnID) has not opened the session
+	// yet (its Hello). A daemon taking the process up cannot go on with the handshake: it starts
+	// the agent again (adopt).
+	Opening bool `json:"opening,omitempty"`
 }
 
 // Hosted is one session Iridium hosts.
@@ -575,6 +579,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		}
 	}
 	tools := agents.ToolsHash(h.meta.Agent)
+	info, _ := agents.Get(h.meta.Agent)
 	var pm procMeta
 	in, err := hold.Launch(ctx, hold.LaunchOptions{
 		Launcher:    h.launcher(),
@@ -587,7 +592,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		WaitInput:   true,
 		BeforeStart: func() error {
 			_ = os.Remove(filepath.Join(h.dir, fileStop))
-			pm = procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools}
+			pm = procMeta{Proc: proc, OutStart: hold.OutSize(h.dir), InStart: hold.InSize(h.dir), Started: time.Now().UnixMilli(), Via: via, Tools: tools, Opening: info.OwnID}
 			return writeJSON(filepath.Join(h.dir, fileProc), pm)
 		},
 	})
@@ -610,7 +615,6 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 	// Its context begins again from the system prompt (docs/inputs.md "账"): the channels' ledgers
 	// of it are cleared; one that resumed keeping the system prompt it began with (Kept) is told
 	// what changed since in Iridium's words.
-	info, _ := agents.Get(h.meta.Agent)
 	m.notify(Notice{Session: h.id, Kind: NoticeStarted, Kept: o.Resume && info.KeepsPrompt})
 	return nil
 }
@@ -685,7 +689,28 @@ func (h *Hosted) adopt() error {
 	}
 	go h.loop(pm.Proc, pm.OutStart, replay, inRep, ready)
 	h.logf("taken up (process %d)", pm.Proc)
+	if pm.Opening {
+		h.logf("its session was not open yet: starting its agent again")
+		go h.restart()
+	}
 	return nil
+}
+
+// openedLocked: the running process opened its session (procMeta.Opening); with h.mu held.
+func (h *Hosted) openedLocked() {
+	path := filepath.Join(h.dir, fileProc)
+	var pm procMeta
+	b, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(b, &pm)
+	}
+	if err == nil && pm.Opening && pm.Proc == h.proc {
+		pm.Opening = false
+		err = writeJSON(path, pm)
+	}
+	if err != nil {
+		h.logf("saving that its session is open: %v", err)
+	}
 }
 
 // Wait for the initial quota read before the first input. Claude also learns the
@@ -1502,6 +1527,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 			h.dropRelLocked() // the hello the process is taken up with says where it is
 		} else {
 			h.helloReleaseLocked(proc, e.Mode) // a new process: in the session's own mode
+			h.openedLocked()
 		}
 		h.models, h.commands = e.Models, e.Commands
 		h.modelsAt, h.modelsMark = time.Time{}, ""

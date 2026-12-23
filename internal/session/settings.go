@@ -216,7 +216,7 @@ func (h *Hosted) restart() {
 	h.mu.Lock()
 	h.restarting = false
 	h.mu.Unlock()
-	h.logf("restarted for its approval mode or preset")
+	h.logf("restarted")
 	h.release(ctx, false)
 }
 
