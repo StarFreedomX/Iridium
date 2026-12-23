@@ -128,7 +128,7 @@ func (s *Server) mayWakeKind(c caller, t string) error {
 	if _, _, remote := s.remoteID(t); remote {
 		return nil
 	}
-	st, err := s.ss.State(t)
+	st, err := s.usingState(t)
 	if err != nil || st.Channel {
 		return nil
 	}

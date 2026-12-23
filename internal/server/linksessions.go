@@ -308,6 +308,74 @@ func (s *Server) farCounts(id string) (counts, far bool) {
 	return true, true
 }
 
+// usingState returns session id's state for permission checks without waiting on a remote node
+// when the session's kind is known. Local sessions and uncached non-absent sessions whose stored
+// kind/login is not a known agent kind go through s.ss.State; remote sessions with a known kind
+// use cached state when available, else stored kind/login and local overlay/archive state, keeping
+// ErrNotFound for absent unarchived sessions and warming missing cache in the background.
+func (s *Server) usingState(id string) (*api.SessionState, error) {
+	if s.far == nil {
+		return s.ss.State(id)
+	}
+	app := s.far.Far(id)
+	if app == "" {
+		return s.ss.State(id)
+	}
+	absent := s.far.Remote(app).Absent(id)
+	if st, ok := s.far.FarLast(id); ok && st != nil {
+		if cur, ok := s.knownState(id); ok {
+			if absent && !cur.Archived {
+				return nil, session.ErrNotFound
+			}
+			return cur, nil
+		}
+	}
+	var kind api.Agent
+	if r, ok := s.farOf(id); ok {
+		kind = api.Agent(cmp.Or(string(r.Kind), r.Login))
+	}
+	if !absent && !kind.Known() {
+		return s.ss.State(id)
+	}
+	if !absent {
+		s.warmFarState(app, id)
+	}
+	var archived bool
+	if kind.Known() {
+		if row, kept, _ := s.st.ShownRow(string(kind), id); kept && !row.Shown {
+			archived = true
+		}
+	}
+	if absent && !archived {
+		return nil, session.ErrNotFound
+	}
+	o := s.st.Overlay(id)
+	return &api.SessionState{
+		Session: api.Session{
+			ID:        id,
+			Agent:     kind,
+			Node:      app,
+			Name:      o.Name,
+			Pinned:    o.Pinned,
+			Workspace: o.Workspace,
+			Order:     o.Order,
+			Archived:  archived,
+			Offline:   !s.far.Remote(app).Online(),
+		},
+	}, nil
+}
+
+// farGone returns session id's last-known folder-gone status without waiting on its node.
+func (s *Server) farGone(id string) (cwd string, gone, far bool) {
+	if s.far == nil || s.far.Far(id) == "" {
+		return "", false, false
+	}
+	if st, _ := s.far.FarLast(id); st != nil && st.Gone {
+		return st.Cwd, true, true
+	}
+	return "", false, true
+}
+
 // warmMissingFarStates warms remote channel members owned by app that have no cached state yet.
 func (s *Server) warmMissingFarStates(app string) {
 	if s.closed.Load() || s.far == nil || s.ch == nil || app == "" {

@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -1052,6 +1053,17 @@ func TestLinkJoinItself(t *testing.T) {
 	if !b.s.ch.In(made.ID, sid) || b.s.far.Far(sid) != a.s.self {
 		t.Fatalf("not B's member: in %v, run at %q", b.s.ch.In(made.ID, sid), b.s.far.Far(sid))
 	}
+	missing := session.NewInputID()
+	a.want(422, "agent-in:"+sid, "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Session: missing}, nil)
+	if b.s.ch.In(made.ID, missing) || b.s.far.Far(missing) != "" {
+		t.Fatalf("missing session joined B: in %v, run at %q", b.s.ch.In(made.ID, missing), b.s.far.Far(missing))
+	}
+	guest := b.addGuest("guest")
+	b.want(200, "socket", "PUT", grantPath(store.Host, b.s.personID(guest)), api.MachineGrant{Guilds: []int64{g}, Harness: []string{"codex"}}, nil)
+	var denyOut map[string]any
+	if code := b.satAs(guest, "message.create", map[string]any{"channel_id": made.ID, "content": `<at id="` + ident.AgentOf(b.s.self, sid) + `"/> forbidden`}, &denyOut); code != http.StatusForbidden {
+		t.Fatalf("codex-only member calling self-joined claude: got %d, want 403", code)
+	}
 
 	// A's turn, at an ask: B sees none of it, answers none.
 	a.send("web", home, api.Send{Text: "mine ASK"})
@@ -1211,9 +1223,34 @@ type hangingStateConn struct {
 	release       chan struct{}
 	stateAsked    chan string
 	sendAs        chan string
+	sendAsStarted chan string
+	holdSendAs    chan struct{}
 	sendAsMissing map[string]bool
 	replies       map[string]api.SessionState
+	mu            sync.Mutex
+	closed        bool
 	wg            sync.WaitGroup
+}
+
+func (c *hangingStateConn) startBg(fn func()) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.wg.Add(1)
+	c.mu.Unlock()
+	go func() {
+		defer c.wg.Done()
+		fn()
+	}()
+}
+
+func (c *hangingStateConn) closeWait() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	c.wg.Wait()
 }
 
 func (c *hangingStateConn) Read(ctx context.Context) (sessions.Msg, error) {
@@ -1245,9 +1282,7 @@ func (c *hangingStateConn) Write(_ context.Context, m sessions.Msg) error {
 		default:
 		}
 		msgID := m.ID
-		c.wg.Add(1)
-		go func() {
-			defer c.wg.Done()
+		c.startBg(func() {
 			select {
 			case <-c.release:
 			case <-c.ctx.Done():
@@ -1264,7 +1299,7 @@ func (c *hangingStateConn) Write(_ context.Context, m sessions.Msg) error {
 			case c.in <- reply:
 			case <-c.ctx.Done():
 			}
-		}()
+		})
 	}
 	if m.M == "End" {
 		select {
@@ -1291,17 +1326,37 @@ func (c *hangingStateConn) Write(_ context.Context, m sessions.Msg) error {
 		case c.sendAs <- id:
 		default:
 		}
-		reply := sessions.Msg{ID: m.ID}
-		if c.sendAsMissing[id] {
-			reply.E = &sessions.Err{Code: "not_found", Text: session.ErrNotFound.Error()}
-		} else {
-			inID, _ := json.Marshal(session.NewInputID())
-			queued, _ := json.Marshal(false)
-			reply.R = []json.RawMessage{inID, queued}
+		if c.sendAsStarted != nil {
+			select {
+			case c.sendAsStarted <- id:
+			default:
+			}
 		}
-		select {
-		case c.in <- reply:
-		case <-c.ctx.Done():
+		sendReply := func() {
+			reply := sessions.Msg{ID: m.ID}
+			if c.sendAsMissing[id] {
+				reply.E = &sessions.Err{Code: "not_found", Text: session.ErrNotFound.Error()}
+			} else {
+				inID, _ := json.Marshal(session.NewInputID())
+				queued, _ := json.Marshal(false)
+				reply.R = []json.RawMessage{inID, queued}
+			}
+			select {
+			case c.in <- reply:
+			case <-c.ctx.Done():
+			}
+		}
+		if c.holdSendAs != nil {
+			c.startBg(func() {
+				select {
+				case <-c.holdSendAs:
+				case <-c.ctx.Done():
+					return
+				}
+				sendReply()
+			})
+		} else {
+			sendReply()
 		}
 	}
 	return nil
@@ -1447,7 +1502,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	t.Cleanup(func() {
 		cancel()
 		<-attachDone
-		conn.wg.Wait()
+		conn.closeWait()
 	})
 	select {
 	case <-conn.ready:
@@ -1635,5 +1690,243 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	}
 	if undeliveredAfter != undeliveredBefore {
 		t.Fatalf("unexpected undelivered notice after farMissing excluded: before=%d after=%d", undeliveredBefore, undeliveredAfter)
+	}
+}
+
+func TestRemoteWakeDoesNotBlockLocalAgentAndKeepsKindCheck(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	s := l.s
+	group, err := s.st.AddWorkspace("proj", filepath.Join(l.work, "proj"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	attachStub := func(name string, replies map[string]api.SessionState, holdState, holdSendAs bool) (string, *hangingStateConn, func(), func()) {
+		peer, _, err := s.gate().CreateApp(name, linkAppType)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		relState := make(chan struct{})
+		var stateOnce sync.Once
+		openState := func() { stateOnce.Do(func() { close(relState) }) }
+		if !holdState {
+			openState()
+		}
+		var holdSend chan struct{}
+		var sendOnce sync.Once
+		openSend := func() {}
+		if holdSendAs {
+			holdSend = make(chan struct{})
+			openSend = func() { sendOnce.Do(func() { close(holdSend) }) }
+		}
+		conn := &hangingStateConn{
+			ctx:           ctx,
+			hello:         &sessions.Hello{Node: peer.ID, Methods: sessions.Methods(), OwnIDs: true, Wire: sessions.WireNow},
+			in:            make(chan sessions.Msg, 16),
+			ready:         make(chan struct{}),
+			release:       relState,
+			stateAsked:    make(chan string, 16),
+			sendAs:        make(chan string, 16),
+			sendAsStarted: make(chan string, 16),
+			holdSendAs:    holdSend,
+			replies:       replies,
+		}
+		rm := s.far.Remote(peer.ID)
+		done := make(chan error, 1)
+		go func() { done <- rm.Attach(ctx, conn) }()
+		t.Cleanup(func() {
+			openState()
+			openSend()
+			cancel()
+			<-done
+			conn.closeWait()
+		})
+		select {
+		case <-conn.ready:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("stub %s failed to connect", name)
+		}
+		return peer.ID, conn, openState, openSend
+	}
+
+	// Scenario A: remote State hangs (SendAs open); remote is joined BEFORE local agent.
+	chA := l.create(200, "web", api.NewSession{Workspace: group, Cwd: atHost(l.work)})
+	farA := session.NewInputID()
+	peerA, connA, openStateA, _ := attachStub("stub-east", map[string]api.SessionState{
+		farA: {Session: api.Session{ID: farA, Agent: api.AgentClaude}, AgentName: "RemoteA"},
+	}, true, false)
+	if err := s.keepFar(farA, farRow{App: peerA, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ch.Join(chA, farA, nil, "remotea", false); err != nil {
+		t.Fatal(err)
+	}
+	l.want(200, "socket", "POST", "/v1/internal/channels/"+chA+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "locala"}, nil)
+	sendADone := make(chan struct {
+		code int
+		err  error
+	}, 1)
+	go func() {
+		code, err := sendMessageTimeout(t, l, 4*time.Second, chA, "@remotea @locala pingA")
+		sendADone <- struct {
+			code int
+			err  error
+		}{code, err}
+	}()
+	// Local agent must reply immediately while remote State is still blocked.
+	select {
+	case got := <-connA.stateAsked:
+		if got != farA {
+			t.Fatalf("scenario A: stateAsked = %s, want %s", got, farA)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("scenario A: remote State never asked")
+	}
+	l.waitSaid("web", chA, "pingA")
+	l.waitSaid("web", chA, "ok: #", "pingA")
+	openStateA()
+	if res := <-sendADone; res.err != nil || res.code != http.StatusOK {
+		t.Fatalf("scenario A send: code=%d err=%v", res.code, res.err)
+	}
+
+	// Kind check stays enforced while remote State hangs (both cached and uncached claude sessions).
+	farCached := session.NewInputID()
+	farUncached := session.NewInputID()
+	farUnknown := session.NewInputID()
+	farRole := session.NewInputID()
+	peerKind, connKind, openStateKind, _ := attachStub("stub-kind", map[string]api.SessionState{
+		farCached:   {Session: api.Session{ID: farCached, Agent: api.AgentClaude}, AgentName: "CachedA"},
+		farUncached: {Session: api.Session{ID: farUncached, Agent: api.AgentClaude}, AgentName: "UncachedA"},
+		farUnknown:  {Session: api.Session{ID: farUnknown, Agent: api.AgentClaude}, AgentName: "UnknownA"},
+		farRole:     {Session: api.Session{ID: farRole, Agent: api.AgentCodex}, AgentName: "RoleCodex"},
+	}, true, false)
+	guest := l.addGuest("guest")
+	l.want(200, "socket", "PUT", grantPath(store.Host, s.personID(guest)), api.MachineGrant{Guilds: []int64{group}, Harness: []string{"codex"}}, nil)
+	c := caller{Identity: s.webWho(guest, "guest")}
+	if err := s.keepFar(farCached, farRow{App: peerKind, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	cachedSt := api.SessionState{Session: api.Session{ID: farCached, Agent: api.AgentClaude, Node: peerKind}, AgentName: "CachedA"}
+	s.far.Remote(peerKind).Seed(cachedSt)
+	s.seedFarShown(cachedSt)
+	if _, err := s.ch.Join(chA, farCached, nil, "cacheda", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.keepFar(farUncached, farRow{App: peerKind, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ch.Join(chA, farUncached, nil, "uncacheda", false); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []struct {
+		id, nick string
+	}{
+		{farCached, "cacheda"},
+		{farUncached, "uncacheda"},
+	} {
+		checkDone := make(chan error, 1)
+		go func() { checkDone <- s.wakeCheck(c, chA, target.id) }()
+		select {
+		case err := <-checkDone:
+			if !access.IsDenied(err) {
+				t.Fatalf("wakeCheck(%s): got %v, want denied", target.nick, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("wakeCheck(%s) blocked while remote State hangs", target.nick)
+		}
+		httpDone := make(chan int, 1)
+		go func() {
+			var out map[string]any
+			httpDone <- l.satAs(guest, "message.create", map[string]any{"channel_id": chA, "content": "@" + target.nick + " forbidden"}, &out)
+		}()
+		select {
+		case code := <-httpDone:
+			if code != http.StatusForbidden {
+				t.Fatalf("@%s as codex-only member: got %d, want 403", target.nick, code)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("@%s as codex-only member blocked while remote State hangs", target.nick)
+		}
+	}
+	for {
+		select {
+		case got := <-connKind.sendAs:
+			if got == farCached || got == farUncached {
+				t.Fatalf("disallowed member sent SendAs to %s", got)
+			}
+		default:
+			goto checkedNoSendAs
+		}
+	}
+checkedNoSendAs:
+	openStateKind()
+	if err := s.keepFar(farUnknown, farRow{App: peerKind}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ch.Join(chA, farUnknown, nil, "unknowna", false); err != nil {
+		t.Fatal(err)
+	}
+	var unknownOut map[string]any
+	if code := l.satAs(guest, "message.create", map[string]any{"channel_id": chA, "content": "@unknowna forbidden"}, &unknownOut); code != http.StatusForbidden {
+		t.Fatalf("@unknowna as codex-only member: got %d, want 403", code)
+	}
+	for {
+		select {
+		case got := <-connKind.sendAs:
+			if got == farUnknown {
+				t.Fatalf("disallowed member sent SendAs to %s", got)
+			}
+		default:
+			goto checkedUnknown
+		}
+	}
+checkedUnknown:
+	if err := s.keepFar(farRole, farRow{App: peerKind, Login: "Reviewer"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ch.Join(chA, farRole, nil, "rolecodex", false); err != nil {
+		t.Fatal(err)
+	}
+	var roleOut map[string]any
+	if code := l.satAs(guest, "message.create", map[string]any{"channel_id": chA, "content": "@rolecodex allowed"}, &roleOut); code != http.StatusOK {
+		t.Fatalf("@rolecodex as codex-only member: got %d, want 200", code)
+	}
+
+	// Scenario B: State open, SendAs blocked; remote is joined BEFORE local agent.
+	chB := l.create(200, "web", api.NewSession{Workspace: group, Cwd: atHost(l.work)})
+	farB := session.NewInputID()
+	peerB, connB, _, openSendB := attachStub("stub-west", map[string]api.SessionState{
+		farB: {Session: api.Session{ID: farB, Agent: api.AgentClaude}, AgentName: "RemoteB"},
+	}, false, true)
+	if err := s.keepFar(farB, farRow{App: peerB, Login: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ch.Join(chB, farB, nil, "remoteb", false); err != nil {
+		t.Fatal(err)
+	}
+	l.want(200, "socket", "POST", "/v1/internal/channels/"+chB+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "localb"}, nil)
+	sendBDone := make(chan struct {
+		code int
+		err  error
+	}, 1)
+	go func() {
+		code, err := sendMessageTimeout(t, l, 10*time.Second, chB, "@remoteb @localb pingB")
+		sendBDone <- struct {
+			code int
+			err  error
+		}{code, err}
+	}()
+	select {
+	case <-connB.sendAsStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scenario B: remote SendAs never started")
+	}
+	l.waitSaid("web", chB, "pingB")
+	l.waitSaid("web", chB, "ok: #", "pingB")
+	openSendB()
+	if res := <-sendBDone; res.err != nil || res.code != http.StatusOK {
+		t.Fatalf("scenario B send: code=%d err=%v", res.code, res.err)
 	}
 }

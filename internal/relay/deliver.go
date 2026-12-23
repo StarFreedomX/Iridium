@@ -217,7 +217,12 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 	}
 	// Its folder gone (docs/channels.md "路径不存在"): not woken; said in the channel as its error,
 	// not to whoever called it.
-	if st, err := r.ss.State(to); err == nil && st.Gone {
+	if cwd, gone, far := r.host.FarGone(to); far {
+		if gone {
+			r.folderGone(ch, to, cwd, d.Link.Origin)
+			return false, nil
+		}
+	} else if st, err := r.ss.State(to); err == nil && st.Gone {
 		r.folderGone(ch, to, st.Cwd, d.Link.Origin)
 		return false, nil
 	}

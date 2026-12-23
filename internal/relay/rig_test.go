@@ -42,6 +42,7 @@ type fakeSessions struct {
 	blocks            map[string][]api.Block
 	sent              []sent
 	fail              map[string]error // a session SendAs refuses
+	sendHook          func(ctx context.Context, id string) error
 	// upload: what a file put where a far session runs does there, whole (UploadPart's pieces
 	// put together).
 	upload func(id, name string, data []byte) (api.FileRef, error)
@@ -109,7 +110,18 @@ func (f *fakeSessions) Messages(id string, before, after int64, view api.RecordV
 
 func (f *fakeSessions) Full(id, at string) (string, error) { return "", nil }
 
-func (f *fakeSessions) SendAs(_ context.Context, id, want, text string, call session.Call, steer bool, _ ...agent.Image) (string, bool, error) {
+func (f *fakeSessions) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, _ ...agent.Image) (string, bool, error) {
+	f.mu.Lock()
+	hook := f.sendHook
+	f.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, id); err != nil {
+			return "", false, err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.fail[id]; err != nil {
@@ -278,12 +290,13 @@ func (h *fakeHost) Far(id string) (string, bool) {
 	}
 	return "", false
 }
-func (h *fakeHost) FarCounts(string) (bool, bool)      { return false, false }
-func (h *fakeHost) OwnName() string                    { return "here" }
-func (h *fakeHost) Same(string) (string, string, bool) { return "", "", false }
-func (h *fakeHost) Pairs() map[string]string           { return h.pairs }
-func (h *fakeHost) NameOf(id string) string            { return h.known[id] }
-func (h *fakeHost) TriggerWords([]api.Trigger) string  { return "" }
+func (h *fakeHost) FarCounts(string) (bool, bool)       { return false, false }
+func (h *fakeHost) FarGone(string) (string, bool, bool) { return "", false, false }
+func (h *fakeHost) OwnName() string                     { return "here" }
+func (h *fakeHost) Same(string) (string, string, bool)  { return "", "", false }
+func (h *fakeHost) Pairs() map[string]string            { return h.pairs }
+func (h *fakeHost) NameOf(id string) string             { return h.known[id] }
+func (h *fakeHost) TriggerWords([]api.Trigger) string   { return "" }
 func (h *fakeHost) OnText(ts []api.Trigger) string {
 	var b strings.Builder
 	for _, t := range ts {

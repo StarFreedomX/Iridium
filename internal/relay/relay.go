@@ -129,6 +129,7 @@ type Host interface {
 	EndpointName(id string) string
 	Far(session string) (app string, ok bool)
 	FarCounts(session string) (counts, far bool)
+	FarGone(session string) (cwd string, gone, far bool)
 	OwnName() string
 	IrNode(ir string) string
 	Drives(session string) string
@@ -213,6 +214,7 @@ type Relay struct {
 	deferredSweep sync.Map // offline held calls to recheck at the next online snapshot
 	startup       sync.Map // sessions awaiting their first online state at the startup sweep
 	answers       answers
+	passes        passes
 	goneOn        goOns
 	halts         halts
 	backs         backs
@@ -306,6 +308,7 @@ func (r *Relay) Close() {
 	r.backs.close()
 	r.answers.close()
 	r.notices.close()
+	r.passes.close()
 }
 
 // heldGrace is how long a held call whose tasks are all over waits for the turn that reports
