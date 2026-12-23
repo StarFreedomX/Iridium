@@ -208,11 +208,12 @@ func TestNodeHostTerm(t *testing.T) {
 	p.until("name? ")
 	p.typeIn("kumo\n")
 	p.until("hi kumo")
-	// B's guests have nothing of a link (readsShared), an agent of a guest's turn neither.
+	// A guest of B given nothing at A reads nothing of it (readsShared), an agent of its turn neither.
 	guest, err := b.s.gate().CreateWebLogin("visitor")
 	if err != nil {
 		t.Fatal(err)
 	}
+	givesNothing(t, a, b, guest.ID)
 	if err := b.s.readsShared(caller{Identity: b.s.webWho(guest.ID, ""), agent: true, session: b.agentOf(ch)}, node); !access.IsDenied(err) {
 		t.Fatal("an agent of a guest's turn reads what A shares")
 	}

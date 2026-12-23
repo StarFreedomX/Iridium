@@ -324,10 +324,11 @@ func TestLinkRemoteFree(t *testing.T) {
 	// A command not waiting anywhere: none (no longer refused as words not its own).
 	b.wantSat(422, "web", "message.delete", map[string]any{"channel_id": node + "/" + room, "message_id": "no-such-input"}, nil)
 
-	// B's agents: of a turn of one not a guest's, a turn on behalf of another node or a guest cannot use B's wildcard.
+	// B's agents: of a turn of one not a guest's, a turn on behalf of another node, or of a guest A gives nothing, cannot use B's default.
 	mine := b.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "hello"})
 	b.waitReply("socket", mine, "ok: hello")
 	guest := b.addGuest("visitor")
+	givesNothing(t, a, b, guest)
 	for _, x := range []struct {
 		who  gate.Identity
 		want int

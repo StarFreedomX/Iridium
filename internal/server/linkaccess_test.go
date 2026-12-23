@@ -11,6 +11,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/sessions"
@@ -45,8 +46,12 @@ func TestLinkScopeChanges(t *testing.T) {
 	rm, _ := pairBoth(t, a, b)
 	guest := b.addGuest("limited")
 	ctx := gate.NewContext(t.Context(), b.s.webWho(guest, "limited"))
+	if _, err := rm.Choices(ctx, "claude"); err != nil {
+		t.Fatalf("a restricted login has not the default: %v", err)
+	}
+	givesNothing(t, a, b, guest)
 	if _, err := rm.Choices(ctx, "claude"); err == nil {
-		t.Fatal("restricted login used wildcard")
+		t.Fatal("a restricted login given nothing used the default")
 	}
 
 	id, ok := a.s.links.Of(b.s.self)
@@ -754,6 +759,105 @@ func TestLinkDefaultRow(t *testing.T) {
 
 	unset(alice)
 	has(alice, []string{"agy"}, []int64{g})
+}
+
+// givesNothing gives login of peer an empty row of its own on provider's Link, over the default,
+// and waits until peer has it.
+func givesNothing(t *testing.T, provider, peer *live, login string) {
+	t.Helper()
+	id, ok := provider.s.links.Of(peer.s.self)
+	if !ok {
+		t.Fatal("no Link")
+	}
+	provider.want(200, "socket", "PUT", grantPath("link:"+id, peer.s.personID(login)), map[string]any{"all": false, "guilds": []int64{}, "harness": []string{}}, nil)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if g, ok := peer.s.receivedGrant(caller{Identity: peer.s.webWho(login, "")}, provider.s.self); ok && !g.All && len(g.Guilds) == 0 && len(g.Harness) == 0 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%s has no empty row at its own Iridium", login)
+		}
+	}
+}
+
+// The default is every login's of the peer, a guest there too, as each side has it: over a call of
+// the peer's, over HTTP, and in the peer's own view. A row of its own still wins, and a third
+// Iridium's person has none of it.
+func TestLinkDefaultReachesGuests(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	id, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("missing Link")
+	}
+	g, err := a.s.st.AddWorkspace("one", a.work+"/one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest, own := b.addGuest("guest"), b.addGuest("own")
+	put := func(who string, harness []string, guilds []int64) {
+		t.Helper()
+		a.want(200, "web", "PUT", grantPath("link:"+id, who), map[string]any{"admin": false, "all": false, "guilds": guilds, "harness": harness, "shareLink": false}, nil)
+	}
+	put(b.s.self+"/*", []string{"claude"}, []int64{g})
+	put(b.s.personID(own), []string{"codex"}, nil)
+	a.want(200, "web", "DELETE", grantPath("link:"+id, b.s.personID(gate.HostID)), nil, nil) // pairBoth's
+
+	l, _ := a.s.links.Get(id)
+	third := strings.Repeat("a", 16)
+	if !ident.ValidNode(third) {
+		t.Fatalf("%q is no node", third)
+	}
+	for _, x := range []struct {
+		who           string
+		claude, codex bool
+	}{
+		{b.s.personID(guest), true, false},
+		{b.s.personID(own), false, true},
+		{b.s.personID(gate.HostID), false, false},
+		{b.s.personID(unknownOrigin), false, false},
+		{ident.PersonOf(third, guest), false, false},
+	} {
+		p, err := (linkPeer{s: a.s, l: l}).CheckCall(sessions.Msg{M: "Choices", Who: x.who, Limited: true})
+		claude := err == nil && p.(linkPeer).allowsKind(api.AgentClaude)
+		codex := err == nil && p.(linkPeer).allowsKind(api.AgentCodex)
+		if claude != x.claude || codex != x.codex {
+			t.Errorf("a call for %q: claude %v codex %v (%v), want %v %v", x.who, claude, codex, err, x.claude, x.codex)
+		}
+	}
+
+	rights := func(login string) store.Access {
+		c := caller{Identity: gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: login, Limited: true}}
+		return a.s.linkRights(c)
+	}
+	if r := rights(guest); !r.Allows(g) || r.All || r.Bash || r.Admin {
+		t.Errorf("a guest over HTTP: %+v", r)
+	}
+	for _, login := range []string{own, gate.HostID} {
+		if r := rights(login); r.Allows(g) {
+			t.Errorf("%s over HTTP: %+v", login, r)
+		}
+	}
+
+	snap, err := a.s.linkAccess(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.s.receivedAccess.Store(a.s.self, snap)
+	view := func(login string) store.Access {
+		r, _ := b.s.receivedGrant(caller{Identity: b.s.webWho(login, "")}, a.s.self)
+		return r
+	}
+	if r := view(guest); !r.Allows(g) || !slices.Equal(r.Harness, []string{"claude"}) {
+		t.Errorf("a guest's own view: %+v", r)
+	}
+	if r := view(own); r.Allows(g) || !slices.Equal(r.Harness, []string{"codex"}) {
+		t.Errorf("the view of one with a row: %+v", r)
+	}
+	if r := view(unknownOrigin); r.Allows(g) || len(r.Harness) != 0 {
+		t.Errorf("the view of no one: %+v", r)
+	}
 }
 
 func TestLinkPeerLoginsAPI(t *testing.T) {

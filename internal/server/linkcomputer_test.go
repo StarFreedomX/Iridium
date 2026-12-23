@@ -2276,7 +2276,7 @@ func TestRemoteSessionsListAndDirectAttach(t *testing.T) {
 		}
 	}
 
-	// Local guest on B cannot list ?node=east or attach remote sessions (403).
+	// Local guest on B, given nothing at A, cannot list ?node=east or attach remote sessions (403).
 	guest, err := b.s.gate().CreateWebLogin("visitor")
 	if err != nil {
 		t.Fatal(err)
@@ -2284,6 +2284,7 @@ func TestRemoteSessionsListAndDirectAttach(t *testing.T) {
 	if err := b.s.setHostAccess(guest.ID, store.Access{Guilds: []int64{bGuild}}); err != nil {
 		t.Fatal(err)
 	}
+	givesNothing(t, a, b, guest.ID)
 	guestHdr := http.Header{HeaderLogin: {guest.ID}, satori.HeaderPlatform: {b.s.self}}
 	if code := b.doWith(b.s.webToken, "GET", "/v1/internal/sessions?node=east", nil, nil, guestHdr); code != 403 {
 		t.Fatalf("guest GET ?node=east = %d, want 403", code)

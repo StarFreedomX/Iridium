@@ -31,7 +31,14 @@ func (s *Server) linkRights(c caller) store.Access {
 	if !valid {
 		return store.Access{}
 	}
-	return s.linkGrant(l, id, !c.Limited)
+	return s.linkGrant(l, id, hasDefault(id.Login, c.Limited))
+}
+
+// hasDefault reports whether a peer's login with no row of its own has the Link's 默认配置
+// (docs/access.md): every one, whatever it holds at home. Two names are no login's: "local" on a
+// limited call (a third Iridium's person the peer has no login for) and unknownOrigin.
+func hasDefault(login string, limited bool) bool {
+	return login != unknownOrigin && !(limited && login == gate.HostID)
 }
 
 func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) store.Access {
@@ -104,7 +111,7 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 		if u.Who == c.ID() {
 			return g, true
 		}
-		if u.Who == ident.People(s.self) && (c.Web() || c.Host()) && s.hasAll(c) {
+		if u.Who == ident.People(s.self) && (c.Web() || c.Host()) && hasDefault(c.Login, c.Limited) {
 			wildcard = g
 		}
 	}
@@ -537,7 +544,7 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 		}
 	} else if node, login, ok := ident.Login(m.Who); ok && (node == l.App || (ident.ValidNode(node) && node != p.s.self)) {
 		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
-		grant := p.s.linkGrant(l, id, !m.Limited)
+		grant := p.s.linkGrant(l, id, hasDefault(login, m.Limited))
 		if allowsPeerCall(l, m.M, grant) {
 			p.callerGrant = grant
 			p.callerAdmin = grant.Admin || grant.Bash

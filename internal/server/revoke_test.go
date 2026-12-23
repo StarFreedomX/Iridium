@@ -142,6 +142,9 @@ func TestRevokeLimitedLink(t *testing.T) {
 		t.Fatal("no link")
 	}
 	path := grantPath("link:"+link, b.s.personID(user))
+	// The pair's default gives everything: without it, one with no row has nothing.
+	a.want(200, "socket", "DELETE", grantPath("link:"+link, b.s.self+"/*"), nil, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+link, b.s.personID(other)), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
 	a.want(200, "socket", "PUT", path, api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if g, ok := b.s.receivedGrant(caller{Identity: b.s.webWho(user, "limited")}, node); ok && g.Bash {

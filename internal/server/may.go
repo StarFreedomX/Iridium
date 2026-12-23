@@ -449,7 +449,7 @@ func (s *Server) rights(h caller, at string) (store.Access, *access.Denied) {
 				return store.Access{}, &access.Denied{What: "using " + own, Rule: own + "'s Link to " + peer + " is off"}
 			}
 			if valid {
-				return s.linkGrant(l, id, !h.Limited), &access.Denied{What: "using " + own, Need: access.NeedBash}
+				return s.linkGrant(l, id, hasDefault(id.Login, h.Limited)), &access.Denied{What: "using " + own, Need: access.NeedBash}
 			}
 			return store.Access{}, &access.Denied{What: "using " + own, Need: access.NeedBash}
 		}

@@ -1036,7 +1036,7 @@ func (s *Server) identityRole(o gate.Identity) string {
 		return "restricted"
 	}
 	if o.Node && !o.Web() {
-		if l, _, ok := s.turnLink(caller{Identity: o}); ok && l.On && s.linkGrant(l, o, !o.Limited).Bash {
+		if l, _, ok := s.turnLink(caller{Identity: o}); ok && l.On && s.linkGrant(l, o, hasDefault(o.Login, o.Limited)).Bash {
 			return "member"
 		}
 		return "restricted"
