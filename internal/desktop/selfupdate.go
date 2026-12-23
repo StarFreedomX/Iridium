@@ -33,6 +33,8 @@ const (
 	updateEvery = 10 * time.Minute
 	updateAgain = 10 * time.Minute // at least this apart when the list is opened
 	updateBack  = 3 * time.Minute  // and when a server is back (serverBack)
+	// lookBeforeRestart is how long a restart onto the binary on disk waits to hear of a newer one.
+	lookBeforeRestart = 5 * time.Second
 )
 
 // selfUpdate is the app's own update.
@@ -264,20 +266,20 @@ func (s *selfUpdate) tell() {
 	}
 }
 
-// restart puts the update in place and starts the app again on it; one on disk already: only
-// the restart. A failed one is tried again.
+// restart puts the update in place and starts the app again on it. One on disk already may have
+// been put there a while ago: a newer one published since goes in first, or the app would start
+// only to offer that one (kumo, 2026-12-23: each restart lit the key again). A failed one is tried
+// again.
 func (s *selfUpdate) restart() {
 	s.mu.Lock()
 	disk := s.disk
-	s.mu.Unlock()
-	if disk != "" {
-		s.relaunch()
-		return
-	}
 	if s.up == nil {
+		s.mu.Unlock()
+		if disk != "" {
+			s.relaunch()
+		}
 		return
 	}
-	s.mu.Lock()
 	if s.applying {
 		s.mu.Unlock()
 		return
@@ -288,7 +290,17 @@ func (s *selfUpdate) restart() {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		err := s.apply(ctx)
+		var err error
+		if disk == "" || s.pastDisk(ctx) {
+			err = s.apply(ctx)
+		} else {
+			s.relaunch()
+		}
+		if err != nil && disk != "" { // the one on disk is still an update
+			s.logf("update: %v; starting again on the one on disk", err)
+			s.relaunch()
+			err = nil
+		}
 		s.mu.Lock()
 		s.applying = false
 		if err != nil {
@@ -300,6 +312,19 @@ func (s *selfUpdate) restart() {
 		}
 		s.tell()
 	}()
+}
+
+// pastDisk says whether the latest version is another than the one on disk, asked now; not known
+// soon (offline), or a build of someone's own on disk: no.
+func (s *selfUpdate) pastDisk(ctx context.Context) bool {
+	disk := s.onDisk()
+	if !version.IsTagged(disk) {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, lookBeforeRestart)
+	defer cancel()
+	st, err := s.up.Check(ctx)
+	return err == nil && st.Available && st.Latest != disk
 }
 
 // apply is Apply, after a download going on in the background (ErrBusy) is done: the one it

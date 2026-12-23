@@ -89,17 +89,34 @@ func TestSelfUpdate(t *testing.T) {
 		t.Fatalf("not replaced: %q", b)
 	}
 
-	// Another put a newer binary on disk: shown ready, a restart only restarts.
-	d := newSelfUpdate(update.Options{Source: "github:o/r", GitHubAPI: srv.URL, Current: "v1.2.0", Exe: exe},
-		true, nil, func() { relaunched.Add(1) }, t.Logf)
-	d.onDisk = func() string { return "v1.4.0" }
-	d.check(false)
-	if v := d.view(); v.Phase != "ready" || v.Version != "v1.4.0" {
-		t.Fatalf("on disk: %+v", v)
+	// Another put a newer binary on disk: shown ready, a restart only restarts where it is the latest.
+	onDisk := func(v, api string) *selfUpdate {
+		os.WriteFile(exe, []byte("disk"), 0o755)
+		relaunched.Store(0)
+		d := newSelfUpdate(update.Options{Source: "github:o/r", GitHubAPI: api, Current: "v1.1.0", Exe: exe},
+			true, nil, func() { relaunched.Add(1) }, t.Logf)
+		d.onDisk = func() string { return v }
+		d.check(false)
+		if got := d.view(); got.Phase != "ready" || got.Version != v {
+			t.Fatalf("on disk: %+v", got)
+		}
+		d.restart()
+		wait(t, func() bool { return relaunched.Load() == 1 })
+		return d
 	}
-	d.restart()
-	if relaunched.Load() != 2 {
-		t.Fatal("not restarted")
+	onDisk("v1.3.0", srv.URL)
+	if b, _ := os.ReadFile(exe); string(b) != "disk" {
+		t.Fatalf("the latest on disk replaced: %q", b)
+	}
+	// One published since it was put there goes in first: one restart, not two.
+	onDisk("v1.2.0", srv.URL)
+	if b, _ := os.ReadFile(exe); !bytes.Equal(b, bin) {
+		t.Fatalf("restarted on the older one on disk: %q", b)
+	}
+	// GitHub not reached: the one on disk.
+	onDisk("v1.2.0", srv.URL+"/down")
+	if b, _ := os.ReadFile(exe); string(b) != "disk" {
+		t.Fatalf("offline: %q", b)
 	}
 
 	// A build from source: nothing looked for.
