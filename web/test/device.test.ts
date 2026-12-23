@@ -273,8 +273,8 @@ describe("first-screen sidebar snapshot (device/first.ts)", async () => {
     for (const k of ["faces", "avatars", "guilds", "list", "noderows"]) setCarried(k, undefined);
   };
 
-  test("kept in the device's database within 10s, huge preview lines trimmed there and not in memory, an unchanged one not written again", () => {
-    expect(SAVE_DELAY).toBe(10_000);
+  test("kept in the device's database within a minute, huge preview lines trimmed there and not in memory, an unchanged one not written again", () => {
+    expect(SAVE_DELAY).toBe(60_000);
     reset();
     const liveList = [{ id: "s1", last: { role: "assistant", text: "x".repeat(2_000) } }];
     setCarried("faces", { s1: "v1234567890ab" });

@@ -90,11 +90,11 @@ export async function restore() {
   }
 }
 
-/** How long to wait before persisting sidebar state (docs/plan.md "本机缓存": 10s after changes,
- *  and as the page hides or unloads). It is the whole of what the sidebar draws, written again as
- *  any session's last words change: every 2s while agents worked, 0.3 MB each time, for a copy only
- *  a page killed outright reads that late. */
-export const SAVE_DELAY = 10_000;
+/** How long to wait before persisting sidebar state (docs/plan.md "本机缓存": a minute after
+ *  changes, and as the page hides or unloads). It is the whole of what the sidebar draws, written
+ *  again as any session's last words change, 0.7 MB each time: every 10s it was 6 GB a day to the
+ *  disk while agents worked, for a copy only a page killed outright reads that late. */
+export const SAVE_DELAY = 60_000;
 /** Sidebar rows truncate last.text to a single line: the stored preview is capped, so hundreds of
  *  sessions with long prompts are not kept whole. */
 const MAX_LAST_TEXT = 200;
@@ -167,7 +167,7 @@ function save() {
   void shelf.put(raw).catch(() => lastSaved === raw && (lastSaved = undefined));
 }
 
-/** Keeps them as they change: written 10s after (not at each of a turn's many), and as the
+/** Keeps them as they change: written SAVE_DELAY after (not at each of a turn's many), and as the
  *  page hides or unloads. */
 export function watch() {
   const keys = new Set([...FACES, ...ROWS]);
