@@ -70,7 +70,7 @@ func TestRevokeWork(t *testing.T) {
 	if code := l.satAs(user, "message.create", map[string]any{"channel_id": ch, "content": "@" + s.ch.ShownIn(ch, sid) + " BUSY"}, nil); code != 200 {
 		t.Fatal(code)
 	}
-	l.running(sid)
+	wantRunningHolders(t, l.watchTurn(sid), s.personID(user)) // whose turn it is, known
 	if code := l.asLogin(s.webToken, master, "DELETE", grantPath("host", s.personID(user)), nil, nil); code != 200 {
 		t.Fatal(code)
 	}
@@ -207,7 +207,7 @@ func TestRevokeLimitedLink(t *testing.T) {
 	if code := b.satAs(user, "message.create", room, nil); code != 200 {
 		t.Fatalf("send: %d", code)
 	}
-	a.running(sid)
+	wantRunningHolders(t, a.watchTurn(sid), b.s.personID(user)) // whose turn it is, known
 	a.want(200, "socket", "DELETE", path, nil, nil)
 	if a.s.terms.Get(opened.ID) != nil {
 		t.Error("restricted terminal survived revocation")
