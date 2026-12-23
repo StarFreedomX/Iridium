@@ -182,6 +182,14 @@ func TestSelfUpdateSwitchDuringDownload(t *testing.T) {
 	}
 }
 
+// noUpdate is the update of an app that is none's concern here. Its binary on disk is this test's
+// own, which asked its version runs every test here again: not asked.
+func noUpdate(t *testing.T) *selfUpdate {
+	s := newSelfUpdate(update.Options{}, false, func() {}, func() {}, t.Logf)
+	s.onDisk = func() string { return "" }
+	return s
+}
+
 func wait(t *testing.T, ok func() bool) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {

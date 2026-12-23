@@ -20,7 +20,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/update"
 )
 
 // An Iridium's side read over its stream as it is told, its rows' faces given
@@ -70,7 +69,7 @@ func TestSideStream(t *testing.T) {
 	if _, err := updateConfig(func(c *Config) { c.Servers = append(c.Servers, Server{URL: srv.URL, LoggedIn: true, Title: "霓虹"}) }); err != nil {
 		t.Fatal(err)
 	}
-	u := &ui{pageCookies: func(string) string { return "" }, upd: newSelfUpdate(update.Options{}, false, func() {}, func() {}, t.Logf)}
+	u := &ui{pageCookies: func(string) string { return "" }, upd: noUpdate(t)}
 	defer func() {
 		u.mu.Lock()
 		u.quitting = true
@@ -181,7 +180,7 @@ func TestSideRenew(t *testing.T) {
 	if err := defaultDeviceKeys.Save(srv.URL, id); err != nil {
 		t.Fatal(err)
 	}
-	u := &ui{pageCookies: func(string) string { return "ir_session=old; other=keep" }, upd: newSelfUpdate(update.Options{}, false, func() {}, func() {}, t.Logf)}
+	u := &ui{pageCookies: func(string) string { return "ir_session=old; other=keep" }, upd: noUpdate(t)}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); u.sideRun(ctx, srv.URL) }()
