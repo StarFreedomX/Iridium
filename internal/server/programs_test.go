@@ -8,11 +8,14 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -177,5 +180,195 @@ EOF
 	}
 	if len(post.Models) != 2 || post.Models[0].Value != "gemini-4-neon" || post.Models[1].Value != "gemini-4-hydrogen" || !post.Models[1].Default {
 		t.Fatalf("post-upgrade warmed choices = %+v, want [gemini-4-neon, gemini-4-hydrogen(default)]", post)
+	}
+}
+
+func waitProgramIdle(t *testing.T, l *live, agent api.Agent) programState {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var rows []programState
+		l.want(200, "web", "GET", "/v1/internal/harness", nil, &rows)
+		for _, r := range rows {
+			if r.Agent == agent && r.Running == "" {
+				return r
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("program %s did not finish", agent)
+	return programState{}
+}
+
+func TestProgramAddonUpdates(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell script fake pi CLI")
+	}
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	piDir := filepath.Join(home, ".pi", "agent")
+	modPkg := filepath.Join(piDir, "npm", "node_modules", "pi-usage-for-iridium", "package.json")
+	writeFile := func(path, content string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(filepath.Join(bin, "pi"), "#!/bin/sh\necho 1.5.0\n", 0o755)
+	writeFile(filepath.Join(piDir, "settings.json"), `{"packages":["npm:pi-usage-for-iridium"]}`, 0o600)
+	writeFile(modPkg, `{"name":"pi-usage-for-iridium","version":"0.1.0"}`, 0o600)
+
+	s, cfg, work := setupWith(t, func(o *session.Options) {
+		delete(o.Config.Programs, "pi")
+		o.Config.Path = bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	})
+	l := serveLive(t, s, cfg, work, nil)
+
+	var (
+		cliLatest    atomic.Value
+		addonLatest  atomic.Value
+		cliFail      atomic.Bool
+		addonFail    atomic.Bool
+		gateMu       sync.Mutex
+		addonGate    chan struct{}
+		addonEntered chan struct{}
+		upgradeCalls atomic.Int32
+		upgradeBump  atomic.Bool
+	)
+	cliLatest.Store("1.5.0")
+	addonLatest.Store("0.2.0")
+
+	e := installer.New(home, []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "PI_CODING_AGENT_DIR=" + piDir})
+	e.Run = func(_ context.Context, exe string, args ...string) (string, error) {
+		if len(args) == 1 && args[0] == "--version" {
+			return "1.5.0", nil
+		}
+		upgradeCalls.Add(1)
+		if upgradeBump.Load() {
+			writeFile(modPkg, `{"name":"pi-usage-for-iridium","version":"0.2.0"}`, 0o600)
+		}
+		return "", nil
+	}
+	e.Fetch = func(ctx context.Context, url string) (io.ReadCloser, error) {
+		if strings.Contains(url, "pi-usage-for-iridium") {
+			gateMu.Lock()
+			entered, gate := addonEntered, addonGate
+			gateMu.Unlock()
+			if entered != nil {
+				select {
+				case entered <- struct{}{}:
+				default:
+				}
+			}
+			if gate != nil {
+				select {
+				case <-gate:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			if addonFail.Load() {
+				return nil, errors.New("addon registry down")
+			}
+			return io.NopCloser(strings.NewReader(`{"version":"` + addonLatest.Load().(string) + `"}`)), nil
+		}
+		if cliFail.Load() {
+			return nil, errors.New("cli registry down")
+		}
+		return io.NopCloser(strings.NewReader(`{"version":"` + cliLatest.Load().(string) + `"}`)), nil
+	}
+	l.s.programs.engine = e
+	path := "/v1/internal/harness"
+
+	// Wait for initial detect to settle.
+	waitProgramIdle(t, l, api.AgentPi)
+
+	// Invalid addon-check rejected.
+	l.want(400, "web", "POST", path, programRequest{Agent: api.AgentClaude, Action: "addon-check", Addon: "usage"}, nil)
+
+	// 1. addon-check succeeds with 200 and fills newer without occupying running.
+	var checked programState
+	l.want(200, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-check", Addon: "usage"}, &checked)
+	if checked.Running != "" || checked.Addon("usage") == nil || checked.Addon("usage").Newer != "0.2.0" {
+		t.Fatalf("addon-check = %+v", checked)
+	}
+
+	// 2. addon-check failure returns error and preserves previous newer.
+	addonFail.Store(true)
+	l.want(502, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-check", Addon: "usage"}, nil)
+	row := waitProgramIdle(t, l, api.AgentPi)
+	if row.Addon("usage").Newer != "0.2.0" {
+		t.Fatalf("newer lost on failed addon-check: %+v", row.Addon("usage"))
+	}
+	addonFail.Store(false)
+
+	// 3. Concurrent addon-check while a check job starts: busy when running, and results never clobber.
+	gateMu.Lock()
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	addonGate = gate
+	addonEntered = entered
+	gateMu.Unlock()
+	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "check"}, nil)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("check did not reach addon registry")
+	}
+	l.want(409, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-check", Addon: "usage"}, nil)
+	gateMu.Lock()
+	addonGate = nil
+	addonEntered = nil
+	gateMu.Unlock()
+	close(gate)
+	row = waitProgramIdle(t, l, api.AgentPi)
+	if row.Error != "" || row.Latest != "1.5.0" || row.Addon("usage").Newer != "0.2.0" {
+		t.Fatalf("after check: %+v", row)
+	}
+
+	// 4. Manual check partial failures keep the succeeding side.
+	cliFail.Store(true)
+	addonLatest.Store("0.3.0")
+	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "check"}, nil)
+	row = waitProgramIdle(t, l, api.AgentPi)
+	if row.Error == "" || row.Latest != "1.5.0" || row.Addon("usage").Newer != "0.3.0" {
+		t.Fatalf("cli fail / addon ok: %+v", row)
+	}
+
+	cliFail.Store(false)
+	cliLatest.Store("1.6.0")
+	addonFail.Store(true)
+	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "check"}, nil)
+	row = waitProgramIdle(t, l, api.AgentPi)
+	if row.Error == "" || row.Latest != "1.6.0" || row.Addon("usage").Newer != "0.3.0" {
+		t.Fatalf("cli ok / addon fail: %+v", row)
+	}
+	addonFail.Store(false)
+
+	// 5. addon-upgrade with no newer version succeeds without running CLI.
+	addonLatest.Store("0.1.0")
+	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-upgrade", Addon: "usage"}, nil)
+	row = waitProgramIdle(t, l, api.AgentPi)
+	if row.Error != "" || upgradeCalls.Load() != 0 {
+		t.Fatalf("no-op upgrade: err=%q calls=%d", row.Error, upgradeCalls.Load())
+	}
+
+	// 6. addon-upgrade returning 0 without changing installed version fails.
+	addonLatest.Store("0.2.0")
+	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-upgrade", Addon: "usage"}, nil)
+	row = waitProgramIdle(t, l, api.AgentPi)
+	if row.Error == "" || upgradeCalls.Load() != 1 || row.Addon("usage").Version != "0.1.0" {
+		t.Fatalf("unchanged upgrade should fail: %+v calls=%d", row, upgradeCalls.Load())
+	}
+
+	// 7. addon-upgrade updating installed version succeeds and clears newer.
+	upgradeBump.Store(true)
+	l.want(202, "web", "POST", path, programRequest{Agent: api.AgentPi, Action: "addon-upgrade", Addon: "usage"}, nil)
+	row = waitProgramIdle(t, l, api.AgentPi)
+	if row.Error != "" || upgradeCalls.Load() != 2 || row.Addon("usage").Version != "0.2.0" || row.Addon("usage").Newer != "" {
+		t.Fatalf("successful upgrade: %+v calls=%d", row, upgradeCalls.Load())
 	}
 }

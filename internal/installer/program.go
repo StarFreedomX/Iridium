@@ -191,6 +191,14 @@ func (e *Engine) Inspect(ctx context.Context, a api.Agent, program string) Info 
 
 func isFile(path string) bool { st, err := os.Stat(path); return err == nil && st.Mode().IsRegular() }
 
+// LatestAddon reads the latest published version of a supported harness addon from npm.
+func (e *Engine) LatestAddon(ctx context.Context, a api.Agent, addonID string) (string, error) {
+	if !SupportsAddon(a, addonID) {
+		return "", errors.New("unknown addon")
+	}
+	return e.Latest(ctx, Info{Agent: a, Source: "npm", pkg: usagePackages[a]})
+}
+
 func (e *Engine) Latest(ctx context.Context, i Info) (string, error) {
 	if i.Agent == api.AgentAgy && i.Source != "brew" {
 		m, err := e.manifest(ctx)

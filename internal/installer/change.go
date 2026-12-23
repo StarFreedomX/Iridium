@@ -30,16 +30,26 @@ func (e *Engine) Plan(ctx context.Context, i Info, action, addonID string) (func
 		if !SupportsAddon(i.Agent, addonID) || i.Path == "" || addon == nil || addon.Other != "" {
 			return nil, errors.New("unavailable or externally managed addon")
 		}
+		pkg := usagePackages[i.Agent]
 		var verb string
 		switch {
 		case action == "addon-install" && !addon.Installed:
 			verb = "install"
 		case action == "addon-remove" && addon.Installed:
 			verb = "remove"
+		case action == "addon-upgrade" && addon.Installed && addon.Version != "" && addon.Newer != "":
+			if i.Agent == api.AgentPi {
+				// Bare `pi update` upgrades pi itself; pinned specs need explicit install.
+				if addon.pinned {
+					return command(i.Path, "install", "npm:"+pkg+"@"+addon.Newer)
+				}
+				return command(i.Path, "update", "npm:"+pkg)
+			}
+			// Pin target version so pnpm does not hold back a release under 24h old.
+			return command(i.Path, "plugin", "--profile", "sdk", "add", pkg+"@"+addon.Newer)
 		default:
 			return nil, errors.New("unsupported addon action or installation state")
 		}
-		pkg := usagePackages[i.Agent]
 		if i.Agent == api.AgentPi {
 			return command(i.Path, verb, "npm:"+pkg)
 		}

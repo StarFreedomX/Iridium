@@ -21,7 +21,9 @@ type Addon struct {
 	Package   string `json:"package"`
 	Installed bool   `json:"installed,omitempty"`
 	Version   string `json:"version,omitempty"`
+	Newer     string `json:"newer,omitempty"`
 	Other     string `json:"other,omitempty"` // an external source, left to its owner
+	pinned    bool
 }
 
 var usagePackages = map[api.Agent]string{
@@ -102,10 +104,11 @@ func (a *Addon) inspectPi(dir, home string) error {
 		}
 		src = strings.TrimSpace(src)
 		if spec, npm := strings.CutPrefix(src, "npm:"); npm {
-			name, _, _ := strings.Cut(spec, "@")
+			name, ver, _ := strings.Cut(strings.TrimSpace(spec), "@")
 			if name == a.Package {
 				a.Installed = true
 				a.Other = ""
+				a.pinned = strings.TrimSpace(ver) != ""
 				a.Version, _ = packageVersion(filepath.Join(dir, "npm", "node_modules", name), name)
 				return nil
 			}

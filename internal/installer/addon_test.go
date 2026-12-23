@@ -2,9 +2,11 @@ package installer
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -96,7 +98,7 @@ func TestExternalUsageAddons(t *testing.T) {
 		if len(i.Addons) != 1 || i.Addons[0].Other == "" {
 			t.Fatalf("external source missing: %+v", i.Addons)
 		}
-		for _, action := range []string{"addon-install", "addon-remove"} {
+		for _, action := range []string{"addon-install", "addon-remove", "addon-upgrade"} {
 			if _, err := e.Plan(t.Context(), i, action, "usage"); err == nil {
 				t.Fatalf("allowed %s on %s", action, kind)
 			}
@@ -127,5 +129,67 @@ func TestExternalUsageAddons(t *testing.T) {
 		if len(got) != 1 || got[0].Other != "~/.dsh/cordis.patch.yml" || got[0].Version != "0.1.0" {
 			t.Fatalf("mount %s: %+v", source, got)
 		}
+	}
+}
+
+func TestUsageAddonUpgradePlans(t *testing.T) {
+	for _, tc := range []struct {
+		name                                string
+		agent                               api.Agent
+		env, config, contents, modules, pkg string
+		want                                []string
+	}{
+		{"pi unpinned", api.AgentPi, "PI_CODING_AGENT_DIR", "settings.json",
+			`{"packages":["npm:pi-usage-for-iridium"]}`, "npm/node_modules", "pi-usage-for-iridium",
+			[]string{"update", "npm:pi-usage-for-iridium"}},
+		{"pi pinned object", api.AgentPi, "PI_CODING_AGENT_DIR", "settings.json",
+			`{"packages":[{"source":"npm:pi-usage-for-iridium@0.1.0","extensions":["*.ts"]}]}`, "npm/node_modules", "pi-usage-for-iridium",
+			[]string{"install", "npm:pi-usage-for-iridium@0.2.0"}},
+		{"pi pinned range", api.AgentPi, "PI_CODING_AGENT_DIR", "settings.json",
+			`{"packages":["npm:pi-usage-for-iridium@^0.1.0"]}`, "npm/node_modules", "pi-usage-for-iridium",
+			[]string{"install", "npm:pi-usage-for-iridium@0.2.0"}},
+		{"dsh pinned target", api.AgentDsh, "DSH_HOME", "profiles/sdk/package.json",
+			`{"dependencies":{"dsh-usage-for-iridium":"^0.1.0"}}`, "profiles/sdk/node_modules", "dsh-usage-for-iridium",
+			[]string{"plugin", "--profile", "sdk", "add", "dsh-usage-for-iridium@0.2.0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			exe := filepath.Join(dir, "cli")
+			addonFile(t, exe, "")
+			addonFile(t, filepath.Join(dir, tc.config), tc.contents)
+			addonFile(t, filepath.Join(dir, tc.modules, tc.pkg, "package.json"), `{"name":"`+tc.pkg+`","version":"0.1.0"}`)
+			e := New(t.TempDir(), []string{tc.env + "=" + dir})
+			var calls [][]string
+			e.Run = func(_ context.Context, program string, args ...string) (string, error) {
+				if program != exe {
+					t.Fatalf("unexpected program %q", program)
+				}
+				calls = append(calls, args)
+				return "1.0.0", nil
+			}
+			e.Fetch = func(_ context.Context, url string) (io.ReadCloser, error) {
+				if !strings.HasSuffix(url, "/"+tc.pkg+"/latest") {
+					t.Fatalf("unexpected url %q", url)
+				}
+				return io.NopCloser(strings.NewReader(`{"version":"0.2.0"}`)), nil
+			}
+			latest, err := e.LatestAddon(t.Context(), tc.agent, "usage")
+			if err != nil || latest != "0.2.0" {
+				t.Fatalf("LatestAddon = %q, %v", latest, err)
+			}
+			info := e.Inspect(t.Context(), tc.agent, exe)
+			info.Addon("usage").Newer = latest
+			calls = nil
+			run, err := e.Plan(t.Context(), info, "addon-upgrade", "usage")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := run(); err != nil {
+				t.Fatal(err)
+			}
+			if len(calls) != 1 || !slices.Equal(calls[0], tc.want) {
+				t.Fatalf("calls = %v, want [%v]", calls, tc.want)
+			}
+		})
 	}
 }

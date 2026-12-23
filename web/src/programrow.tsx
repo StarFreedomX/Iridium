@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
 import { forgetAgentChoices } from "./chat/choices";
+import { faultOf } from "./faults";
 import { t } from "./i18n";
 import { programsPath, programsQ, type Action, type Program } from "./programs";
 import { errText, toast } from "./toast";
-import { Field, KEY } from "./rows";
+import { KEY } from "./rows";
 import { cn, useSure } from "./ui";
 
 export function usePrograms(enabled: boolean) {
@@ -25,11 +26,44 @@ export function usePrograms(enabled: boolean) {
   return enabled ? data : undefined;
 }
 
-const actionLabel = (action: Action) => t(action === "addon-install" ? "pkg.install" : `pkg.${action}`);
+/** As the page opens, turns to another server or gains an addon, each addon from npm is looked up
+ *  once for a newer version. A failure is quiet; one refused for a job under way is asked again
+ *  after it. */
+export function useAddonCheck(rows: Program[] | undefined) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const asked = useRef({ qc, keys: new Set<string>() });
+  if (asked.current.qc !== qc) asked.current = { qc, keys: new Set() };
+  useEffect(() => {
+    const { keys } = asked.current;
+    for (const row of rows ?? []) {
+      if (row.running) continue;
+      for (const addon of row.addons ?? []) {
+        const key = `${row.agent}:${addon.id}`;
+        if (!addon.installed || addon.other) {
+          keys.delete(key);
+          continue;
+        }
+        if (keys.has(key)) continue;
+        keys.add(key);
+        void api.write<Program>("POST", programsPath, { agent: row.agent, action: "addon-check", addon: addon.id }).then(
+          (got) => void qc.setQueryData<Program[]>(programsQ.queryKey, (cur) => cur?.map((p) => (p.agent === got.agent && !p.running ? got : p))),
+          (e) => {
+            if (faultOf(e) !== "busy") return;
+            keys.delete(key);
+            void qc.invalidateQueries({ queryKey: programsQ.queryKey });
+          },
+        );
+      }
+    }
+  }, [api, qc, rows]);
+}
+
+const actionLabel = (action: Action) => t(action === "addon-install" ? "pkg.install" : action === "addon-upgrade" ? "pkg.upgrade" : `pkg.${action}`);
 
 function Command({ action, row, run, disabled }: { action: Action; row: Program; run: () => void; disabled?: boolean }) {
-  const idle = action === "addon-install" || action === "addon-remove" ? 0 : row.idle;
-  const safe = action === "check" || action === "addon-install" || (!idle && (action === "install" || action === "upgrade"));
+  const idle = action === "addon-install" || action === "addon-upgrade" || action === "addon-remove" ? 0 : row.idle;
+  const safe = action === "check" || action === "addon-install" || action === "addon-upgrade" || (!idle && (action === "install" || action === "upgrade"));
   const { armed, disarm, press } = useSure(run, safe, idle);
   const label = actionLabel(action);
   // Claude's native launcher: what is kept said as its removal is confirmed (not a line of its own).
@@ -41,7 +75,7 @@ function Command({ action, row, run, disabled }: { action: Action; row: Program;
 const progress = {
   detect: "pkg.detect", check: "pkg.checking", install: "pkg.installing", upgrade: "pkg.upgrading",
   reinstall: "pkg.reinstalling", uninstall: "pkg.uninstalling",
-  "addon-install": "pkg.installing", "addon-remove": "pkg.removing",
+  "addon-install": "pkg.installing", "addon-upgrade": "pkg.upgrading", "addon-remove": "pkg.removing",
 } as const;
 
 /** Where a kind's program came from, in a word. */
@@ -74,7 +108,7 @@ export function ProgramRow({ row }: { row: Program }) {
     }
   };
   const running = pending ?? row.running;
-  const changingAddon = running === "addon-install" || running === "addon-remove";
+  const changingAddon = running === "addon-install" || running === "addon-upgrade" || running === "addon-remove";
   const stage = row.running && row.running === running ? row.log?.at(-1) : undefined;
   const current = !!row.version && row.version === row.latest;
   const actions = row.actions?.filter((a) => a !== "upgrade" || !current) ?? [];
@@ -82,17 +116,52 @@ export function ProgramRow({ row }: { row: Program }) {
     {row.agent === "dsh" && <div className="px-2.5 pt-1 text-right text-xs leading-5 text-ink-3">{t("pkg.desktop")}</div>}
     {row.addons?.map((addon) => {
       const action = addon.installed ? "addon-remove" : "addon-install";
-      const status = addon.other || (addon.installed ? t("home.installed") : t("home.notInstalled"));
       return (
-        <Field key={addon.id} label={t("pkg.usageAddon")}>
-          {changingAddon ? <span role="status">{t(progress[running])}</span> : <>
-            <span className="min-w-0 truncate text-xs text-ink-3" title={addon.other || addon.package}>
-              {status}
-            </span>
-            {addon.version && <span className="shrink-0 font-mono text-xs text-ink-3 tabular-nums">{addon.version}</span>}
-            {!addon.other && <Command row={row} action={action} disabled={!!running} run={() => void run(action, addon.id)} />}
-          </>}
-        </Field>
+        <div key={addon.id} className="@container">
+          <div className="flex min-h-10 flex-col justify-center gap-1 px-2.5 py-1.5 pointer-coarse:min-h-11 @[520px]:flex-row @[520px]:items-center @[520px]:gap-3 @[520px]:py-0">
+            <div className="flex min-h-5 min-w-0 items-center justify-between gap-2 @[520px]:contents">
+              <span className="shrink-0 whitespace-nowrap text-sm">{t("pkg.usageAddon")}</span>
+              {!changingAddon && (
+                <span className="flex min-w-0 items-center justify-end gap-1.5 text-xs text-ink-3 @[520px]:ml-auto">
+                  {addon.other ? (
+                    <>
+                      <span className="min-w-0 truncate" title={addon.other}>{addon.other}</span>
+                      {addon.version && <span className="shrink-0 font-mono tabular-nums">{addon.version}</span>}
+                    </>
+                  ) : addon.newer ? (
+                    <>
+                      <span className="shrink-0 font-mono tabular-nums" title={addon.package}>{addon.version}</span>
+                      <span className="shrink-0 whitespace-nowrap text-ink-2">
+                        {t("pkg.available")} <span className="font-mono tabular-nums">{addon.newer}</span>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="shrink-0" title={addon.package}>
+                        {addon.installed ? t("home.installed") : t("home.notInstalled")}
+                      </span>
+                      {addon.version && <span className="shrink-0 font-mono tabular-nums">{addon.version}</span>}
+                    </>
+                  )}
+                </span>
+              )}
+            </div>
+            {!addon.other && (
+              <div className={cn("flex h-8 shrink-0 items-center justify-end gap-1.5 pointer-coarse:h-10", changingAddon && "@[520px]:ml-auto")}>
+                {changingAddon ? (
+                  <span role="status" className="text-sm text-ink-2">{t(progress[running])}</span>
+                ) : addon.newer ? (
+                  <>
+                    <Command row={row} action="addon-upgrade" disabled={!!running} run={() => void run("addon-upgrade", addon.id)} />
+                    <Command row={row} action="addon-remove" disabled={!!running} run={() => void run("addon-remove", addon.id)} />
+                  </>
+                ) : (
+                  <Command row={row} action={action} disabled={!!running} run={() => void run(action, addon.id)} />
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       );
     })}
     <div className="no-bar flex min-h-10 items-center justify-end gap-1.5 overflow-x-auto px-2.5 py-1">
