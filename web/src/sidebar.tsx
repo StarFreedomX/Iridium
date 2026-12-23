@@ -109,7 +109,7 @@ type Props = {
 
 /** How wide the sidebar may be dragged, and at first: freely, to 640px or 60% of the window (the
  *  user, 2026-11-06). */
-/** Kept "0": 收藏 not held over the list, scrolling with it (otae-c #882). */
+/** Kept "1": 收藏 held over the list, not scrolling with it. Never on a phone (kumo, 2026-12-23). */
 const FAV_PIN = "ir.favPinned";
 /** How much of the list 收藏, pinned, leaves under it at least (some three rows), or it lets go. */
 const FAV_ROOM = 150;
@@ -344,10 +344,11 @@ export function Sidebar(p: Props) {
   const peeksFav = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && explicitSlot !== "group" && s.id === p.selected);
   const peeks = (s: Session) => s.id.startsWith(MAKING) || (!makingNow && explicitSlot !== "fav" && s.id === p.selected);
   const stays = (s: Session) => !!s.pinned || peeks(s);
-  // 收藏 held over the list (pinned, as at first) or scrolling with it: its head's pin, on hover
-  // where a folder's "+" is (otae-c #882), kept on this device.
-  const [favPinned, setFavPinned] = useState(() => kept(FAV_PIN) !== "0");
-  const pinFavs = useCallback(() => setFavPinned((v) => (keep(FAV_PIN, v ? "0" : null), !v)), []);
+  // 收藏 scrolling with the list (as at first) or held over it (pinned): its head's pin, on hover
+  // where a folder's "+" is (otae-c #882), kept on this device. A phone has no room to hold it, nor the pin.
+  const [favKept, setFavKept] = useState(() => kept(FAV_PIN) === "1");
+  const favPinned = favKept && !p.phone;
+  const pinFavs = useCallback(() => setFavKept((v) => (keep(FAV_PIN, v ? null : "1"), !v)), []);
   // Pinned, it is held only while the list keeps FAV_ROOM under it: opened so far that it would
   // leave less, it scrolls with the list till folded back, its pin as it was; the list at its top
   // as it lets go, 收藏 just opened not gone from under the pointer (Neon-ir #902, otae-c #899:
@@ -1040,13 +1041,13 @@ export function Sidebar(p: Props) {
   );
   const favMoreShown = favRest > 0 || (favShownOpen && favFold.less);
   // 收藏's part: hidden completely when empty (no favorites on this server); otherwise shown at
-  // the top of the list (pinned or scrolling with it). In recent view, the 收藏 header row is
+  // the top of the list (scrolling with it, or pinned). In recent view, the 收藏 header row is
   // omitted and each favorite row carries a bookmark mark after its title above the divider.
   const favPart = favs.length > 0 && (
       <div ref={favBlock} data-held={(favPinned && favFits) || undefined} className={cn("-mx-2 flex flex-col px-2", favPinned && favFits && "sticky top-0 z-[5] bg-[var(--row-bg,var(--paper))]")}>
         {!recent && (
           <div className="shrink-0 pt-1">
-            <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={pinFavs} />
+            <FavHead open={favOpen} prepare={nextFav} onToggle={() => p.toggle(FAV)} first={favs[0]?.id ?? ""} pinned={favPinned} onPin={p.phone ? undefined : pinFavs} />
           </div>
         )}
         {(shownFavs.length > 0 || favMoreShown) && (
@@ -2050,7 +2051,7 @@ function GroupAway({ w, children }: { w: WsNode; children: (away: boolean) => Re
 /** My favorites' row (favorites.ts): open or folded; a session dropped on it goes first among
  *  them; its menu (right click, long-press) its colour tag, mine alone (kumo, 2026-11-26), the
  *  bookmark tinted as a folder is. */
-function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: boolean; prepare: () => void; onToggle: () => void; first: string; pinned: boolean; onPin: () => void }) {
+function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: boolean; prepare: () => void; onToggle: () => void; first: string; pinned: boolean; onPin?: () => void }) {
   const color = useFavoritesColor();
   // Its name, mine alone (kumo, 2026-11-26): 改名 in its menu, in place; none given: 收藏.
   const name = useFavoritesName() ?? t("nav.favorites");
@@ -2079,13 +2080,13 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
           </span>
         }
         label={renaming ? <FavRename name={name} done={() => setRenaming(false)} /> : name}
-        end={
+        end={onPin && (
           <Tip label={pinned ? t("nav.favUnpin") : t("nav.favPin")}>
             <button type="button" aria-label={pinned ? t("nav.favUnpin") : t("nav.favPin")} aria-pressed={pinned} onClick={(e) => (e.stopPropagation(), onPin())} className={cn(plusKey(pinned), "focus-visible:visible pointer-coarse:visible")}>
               <Pin size={15} className={cn(pinned && "[fill:currentColor]")} />
             </button>
           </Tip>
-        }
+        )}
         extra={{
           ...lp,
           onContextMenu: (e: React.MouseEvent) => !lp.onContextMenu(e) && own(e) && (e.preventDefault(), setAt({ x: e.clientX, y: e.clientY })),
@@ -2099,7 +2100,7 @@ function FavHead({ open, prepare, onToggle, first, pinned, onPin }: { open: bool
             <MenuItems
               items={[
                 { icon: <Pencil size={15} />, label: t("menu.rename"), run: () => setRenaming(true) },
-                { icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, label: pinned ? t("nav.favUnpin") : t("nav.favPin"), run: onPin },
+                ...(onPin ? [{ icon: pinned ? <PinOff size={15} /> : <Pin size={15} />, label: pinned ? t("nav.favUnpin") : t("nav.favPin"), run: onPin }] : []),
                 // Asked again in place (docs/前端设计规范.md "确认在原处").
                 { icon: <BookmarkX size={15} />, label: t("menu.unfavoriteAll"), sure: t("menu.unfavoriteAllSure"), run: clearFavorites },
               ]}
