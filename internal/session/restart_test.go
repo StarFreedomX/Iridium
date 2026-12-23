@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -32,9 +34,15 @@ func TestAskAfterRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the ask", func(s *api.SessionState) bool { return s.Status == api.StatusWaiting })
+	dir := filepath.Join(r.m.holdRoot(), id)
 	r.again()
-	// Past the replayed output and the new handshake both.
-	time.Sleep(300 * time.Millisecond)
+	// Past the replayed output and the new handshake both: all the agent wrote is read.
+	waitFor(t, "the new handshake", func() bool {
+		b, _ := os.ReadFile(filepath.Join(dir, hold.FileOutLog))
+		var seen seenMeta
+		s, _ := os.ReadFile(filepath.Join(dir, fileSeen))
+		return bytes.Count(b, []byte("pending_permission_requests")) == 2 && json.Unmarshal(s, &seen) == nil && seen.Offset == hold.OutSize(dir)
+	})
 	s := r.waitState(id, "the ask again", func(s *api.SessionState) bool { return s.Live && len(s.Asks) == 1 })
 	if s.Status != api.StatusWaiting || s.Asks[0].Card == nil || s.Asks[0].Card.Kind != "permission" {
 		t.Fatalf("after the restart: %+v", s)
@@ -116,13 +124,11 @@ func TestContextAndQuotaAfterRestart(t *testing.T) {
 	})
 }
 
-// The records of the sessions found ended are read once the daemon serves (Options.Serving), each
-// once: one with a call still open, or opened, is read before; one started before is not read as
-// ended.
+// The records of the sessions found ended are read once the daemon serves (Options.Serving): one
+// with a call still open, or opened, is read before; one started before is not taken for ended.
 func TestEndedReadOnceServing(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
-	said := func(id string) string { return filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid) }
 	ended := func(text string) string {
 		id, err := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: text}, "网页")
 		if err != nil {
@@ -134,7 +140,7 @@ func TestEndedReadOnceServing(t *testing.T) {
 		if err := r.m.Stop(context.Background(), id); err != nil {
 			t.Fatal(err)
 		}
-		waitFor(t, "its record read as ended", func() bool { _, err := os.Stat(said(id)); return err == nil })
+		r.waitState(id, "the stop", func(s *api.SessionState) bool { return !s.Live })
 		return id
 	}
 	called, opened, started, left := ended("called"), ended("opened"), ended("started"), ended("left")
@@ -142,9 +148,9 @@ func TestEndedReadOnceServing(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.m.Close()
-	// Gone: written again as a record is read as ended, and only then.
+	// Nothing kept of what they said: known only by reading their records.
 	for _, id := range []string{called, opened, started, left} {
-		if err := os.Remove(said(id)); err != nil {
+		if err := os.Remove(filepath.Join(r.cfg.StatePath(), "hold", id, fileSaid)); err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
 	}
@@ -166,11 +172,6 @@ func TestEndedReadOnceServing(t *testing.T) {
 	if err != nil || s.End == 0 || s.Tail == nil || s.Tail.End != s.End || len(s.Tail.Blocks) != 2 || s.Tail.Blocks[1].Text != "ok: opened" {
 		t.Fatalf("opened: %+v, tail %+v, %v", s, s.Tail, err)
 	}
-	for _, id := range []string{called, opened} {
-		if err := os.Remove(said(id)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if _, err := r.m.Send(context.Background(), started, "again", "网页"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,14 +189,8 @@ func TestEndedReadOnceServing(t *testing.T) {
 	if s, err := r.m.State(left); err != nil || s.End == 0 {
 		t.Errorf("not read once the daemon served: %+v, %v", s, err)
 	}
-	r.m.Close()
-	for _, c := range []struct {
-		name, id string
-		want     bool
-	}{{"called", called, false}, {"opened", opened, false}, {"started", started, false}, {"left", left, true}} {
-		if _, err := os.Stat(said(c.id)); (err == nil) != c.want {
-			t.Errorf("%s: read as ended once serving: %v, want %v", c.name, err == nil, c.want)
-		}
+	if s, err := r.m.State(started); err != nil || !s.Live || s.Last == nil || s.Last.Text != "ok: again" {
+		t.Errorf("started before, taken for ended: %+v, %v", s, err)
 	}
 }
 

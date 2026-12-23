@@ -158,14 +158,20 @@ func TestUsageWaitsForWired(t *testing.T) {
 	})
 	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "hello"}, api.SourceIridium)
 	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
-	time.Sleep(100 * time.Millisecond)
+	if _, err := r.m.Send(context.Background(), id, "again", api.SourceIridium); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "the second reply", func(s *api.SessionState) bool {
+		return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: again"
+	})
 	if u, _ := r.store.UsageSince(0); len(u) != 0 {
 		t.Fatalf("usage before the server: %+v", u)
 	}
 	close(wired)
-	u := r.usageOf(1)
-	if u[0].Terminal != "kumo" || u[0].Channel != "ch" || early.Load() {
-		t.Fatalf("row %+v (asked early: %v)", u[0], early.Load())
+	for _, u := range r.usageOf(2) {
+		if u.Terminal != "kumo" || u.Channel != "ch" || early.Load() {
+			t.Fatalf("row %+v (asked early: %v)", u, early.Load())
+		}
 	}
 }
 
