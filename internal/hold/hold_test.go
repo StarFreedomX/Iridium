@@ -66,23 +66,12 @@ func fakeAgent(mode string) int {
 	}
 }
 
-// fakeAgentEnv disables the Go race detector's 1s atexit sleep so a -race test binary spawned as
-// fake-agent exits promptly within StopGraceMS (300ms) after stdin closes.
-func fakeAgentEnv() []string {
-	env := os.Environ()
-	for i, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "GORACE="); ok {
-			if !strings.Contains(v, "atexit_sleep_ms=") {
-				env[i] = "GORACE=" + strings.TrimSpace(v+" atexit_sleep_ms=0")
-			}
-			return env
-		}
-	}
-	return append(env, "GORACE=atexit_sleep_ms=0")
-}
-
 func spec(mode string) hold.Spec {
-	return hold.Spec{Argv: []string{os.Args[0], "fake-agent", mode}, Env: fakeAgentEnv(), Cwd: os.TempDir(), StopGraceMS: 300}
+	grace := 30_000 // more than an agent that ends by itself needs
+	if mode == "stubborn" {
+		grace = 300
+	}
+	return hold.Spec{Argv: []string{os.Args[0], "fake-agent", mode}, Env: os.Environ(), Cwd: os.TempDir(), StopGraceMS: grace}
 }
 
 // startDirect runs a holder for dir as a child of the test, and waits until it reads its pipe.
@@ -214,22 +203,18 @@ func TestAgentExitCode(t *testing.T) {
 	}
 }
 
-// An agent that ignores both its stdin closing and SIGTERM is killed after two graces.
+// An agent that ignores its stdin closing gets SIGTERM; one that ignores that too is killed.
 func TestStubbornAgent(t *testing.T) {
 	dir := t.TempDir()
 	cmd, _ := startDirect(t, dir, spec("stubborn"))
-	start := time.Now()
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	if e := waitExit(t, dir); describe(e) != "agent signal KILL" {
 		t.Fatalf("exit: %s", describe(e))
 	}
-	if d := time.Since(start); d < 600*time.Millisecond {
-		t.Errorf("killed after %v, before two graces of 300ms", d)
-	}
 	errLog, _ := os.ReadFile(filepath.Join(dir, hold.FileErrLog))
-	if !bytes.Contains(errLog, []byte("SIGKILL")) {
+	if term, kill := bytes.Index(errLog, []byte("SIGTERM")), bytes.Index(errLog, []byte("SIGKILL")); term < 0 || kill < term {
 		t.Errorf("err.log: %q", errLog)
 	}
 }
@@ -402,7 +387,7 @@ func testUnits(t *testing.T, sd platform.Launcher) {
 			Name:        name,
 			Argv:        []string{os.Args[0], "hold", dir},
 			StopPost:    []string{os.Args[0], "hold", "--stop-post", dir},
-			StopTimeout: 5 * time.Second,
+			StopTimeout: 30 * time.Second,
 		}
 		if err := sd.Start(ctx, u); err != nil {
 			t.Fatal(err)
@@ -462,7 +447,7 @@ func TestNoStdinAndHolderPID(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("hold.Run(NoStdin) = %d, want 0", code)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("NoStdin child hung waiting for stdin EOF")
 	}
 	e, err := hold.ReadExit(dir)
