@@ -41,7 +41,7 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Desktop**: Right-click a signed-in server, choose Authorized actions (授权操作), review shell and folder access, then enable and confirm. Signing in alone does not grant access.
 - **Scope**: Use a small outbound script for file access and terminal commands. Agents stay on the Iridium node. Use Link for remote screen control or hosting agents.
 - **Connect**: Open Settings › Lite Bash › Add Lite Bash (设置 › 轻量 Bash 连接 › 添加轻量 Bash 连接). Copy the command for macOS/Linux (/connect.sh, Python 3) or Windows (/connect.ps1, PowerShell). Run it on the target machine. Keep the single-use code private. It expires in 10 minutes.
-- **Tools**: Prefer remote single-file `ir` read/edit/write over `/@ir/...` (hash-checked atomic write); run commands with `ir sh <computer>@<node> <<'EOF' … EOF` (`ir cmd` / `ir ps` on Windows); copy files/folders with `ir cp <from> <to>`.
+- **Tools**: Prefer remote single-file `ir` read/edit/write over `/@ir/...` (hash-checked atomic write); run commands with `ir sh <computer>@<node> <<'EOF' … EOF` (on Windows too; `ir ps` for what is Windows' own); copy files/folders with `ir cp <from> <to>`.
 - **Boundaries**: File operations are limited to permitted roots. The shell can be disabled independently. Check the connection’s settings when a request needs additional access.
 
 ## 6. Link (Node Federation)

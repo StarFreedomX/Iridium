@@ -110,7 +110,7 @@ func TestKnown(t *testing.T) {
 		want       error
 	}{
 		{"linux", "", nil}, {"darwin", Sh, nil}, {"linux", Cmd, ErrNotWindows}, {"darwin", PS, ErrNotWindows},
-		{"windows", Cmd, nil}, {"windows", PS, nil}, {"windows", "", ErrWindows}, {"windows", Sh, ErrWindows},
+		{"windows", Cmd, nil}, {"windows", PS, nil}, {"windows", "", nil}, {"windows", Sh, nil},
 		{"", PS, nil}, {"", Sh, nil},
 	} {
 		if err := Fits(c.goos, c.with); err != c.want {

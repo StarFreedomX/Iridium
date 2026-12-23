@@ -520,7 +520,7 @@ func (s *Server) termNew(w http.ResponseWriter, r *http.Request) {
 }
 
 // termRun is POST /v1/internal/terms/run: ir sh <computer> -- <line>, and at a Windows computer
-// ir cmd and ir ps (kumo, 2026-12-08): there is no terminal there, the line runs to its end.
+// ir cmd and ir ps too. There is no terminal there: the line runs to its end.
 func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	var req api.TermRun
@@ -583,9 +583,14 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		s.termError(w, r, computer, err)
 		return
 	}
-	if cmdline.ForWindows(req.With) {
-		if n, most := cmdline.TooLong(req.With, req.Line); most != 0 {
-			refuse(w, fault.LineTooLong, fmt.Sprintf("the command line is %d characters: ir %s takes at most %d (Windows' limit on a command line). Copy a script there (ir cp) and run that", n, req.With, most))
+	if s.systemOf(computer) == "windows" {
+		if req.Line == "" {
+			name := s.termName(computer)
+			refuse(w, fault.NoTerminal, fmt.Sprintf("%s is Windows: no terminal opens there, only a command line run to its end, ir sh %s -- <command line>", name, name))
+			return
+		}
+		if n, most := cmdline.TooLong(req.With, req.Line); most != 0 && cmdline.ForWindows(req.With) {
+			refuse(w, fault.LineTooLong, fmt.Sprintf("the command line is %d characters: ir %s takes at most %d (Windows' limit on a command line). ir sh takes any length", n, req.With, most))
 			return
 		}
 		s.runPlain(w, r, computer, req)
@@ -838,9 +843,9 @@ func (s *Server) termError(w http.ResponseWriter, r *http.Request, computer stri
 		refuse(w, fault.NoPermission, s.told(r, err).Error()+" "+s.termPlaces(r.Context(), callerOf(r)))
 	case errors.Is(err, errNoTerm):
 		refuse(w, fault.NoTerminal, "no terminal opens at that computer (its Iridium is older): only a command line run to its end, ir sh <computer> -- <command line>")
-	case errors.Is(err, cmdline.ErrWindows):
+	case errors.Is(err, session.ErrNoSh):
 		name := s.termName(computer)
-		refuse(w, fault.UseCmdOrPS, fmt.Sprintf("%s is Windows: no sh, no terminals there. ir cmd %s -- <command line> runs it by cmd.exe, ir ps %s -- <command line> by PowerShell", name, name, name))
+		refuse(w, fault.UseCmdOrPS, fmt.Sprintf("%s is Windows, and what connects it runs no sh (an older Iridium, or Lite Bash): ir ps %s -- <command line> runs by PowerShell, ir cmd %s -- <command line> by cmd.exe", name, name, name))
 	case errors.Is(err, cmdline.ErrNotWindows):
 		name := s.termName(computer)
 		refuse(w, fault.UseSh, fmt.Sprintf("%s is not Windows (%s): ir cmd and ir ps are for Windows; ir sh %s -- <command line>", name, cmp.Or(s.systemOf(computer), "not known"), name))
@@ -942,7 +947,7 @@ func (s *Server) localPlaces(c caller) []string {
 	if s.usesWhole(c, store.Host) {
 		host := place.At("", s.ownName())
 		if hostOS == "windows" {
-			host += " (Windows: ir cmd, ir ps)"
+			host += " (Windows)"
 		}
 		names = append([]string{host}, names...)
 	}
@@ -1328,7 +1333,7 @@ func (s *Server) termsSync(id string) {
 	}
 }
 
-// runPlain is a command line run where no terminal opens (Windows: ir cmd, ir ps; an executor from
+// runPlain is a command line run where no terminal opens (Windows; an executor from
 // before terminals), the older way: to its end, its output as it wrote it. Not ended after req.Wait
 // seconds (0: term.Total), it is stopped: there is no terminal to leave it in.
 func (s *Server) runPlain(w http.ResponseWriter, r *http.Request, computer string, req api.TermRun) {

@@ -16,9 +16,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
-// ir sh, ir cmd, ir ps (kumo, 2026-12-08): a Windows computer takes cmd or ps, any other sh; the
-// other is refused, saying which to use. ps at a Windows computer from before ir ps is refused
-// too (it would run the line by cmd.exe). The Windows computers here are played on this system:
+// ir sh, ir cmd, ir ps: every computer takes sh, a Windows one cmd and ps too. A Windows computer
+// from before ir ps, or before its sh, is refused that (it would run the line by cmd.exe), saying
+// which to use. The Windows computers here are played on this system:
 // what they are asked to run cannot start, and says what it was.
 func TestTermRunShells(t *testing.T) {
 	quickTerms(t)
@@ -49,8 +49,9 @@ func TestTermRunShells(t *testing.T) {
 			}
 		}
 	}
-	join("win", executor.Options{Shell: true, OS: "windows"})
-	join("oldwin", executor.Options{Shell: true, OS: "windows", NoRunPS: true})
+	join("win", executor.Options{Shell: true, OS: "windows", Exe: "the-iridium"})
+	join("shless", executor.Options{Shell: true, OS: "windows", NoRunSh: true})
+	join("oldwin", executor.Options{Shell: true, OS: "windows", NoRunPS: true, NoRunSh: true})
 	join("pc", executor.Options{Shell: true})
 
 	refused := func(req api.TermRun, status int, code, says string) {
@@ -69,10 +70,13 @@ func TestTermRunShells(t *testing.T) {
 		}
 	}
 
-	// At Windows: no sh, a line or a shell.
-	refused(api.TermRun{Computer: atRef("win"), Line: "dir"}, 422, "use_cmd_or_ps", "ir cmd "+atRef("win")+" -- <command line> runs it by cmd.exe, ir ps "+atRef("win")+" -- <command line> by PowerShell")
-	refused(api.TermRun{Computer: atRef("win"), Line: "dir", With: "sh"}, 422, "use_cmd_or_ps", atRef("win")+" is Windows")
-	refused(api.TermRun{Computer: atRef("win"), Shell: true}, 422, "use_cmd_or_ps", atRef("win")+" is Windows")
+	// sh at Windows: this program's own there; of any length; no terminal, so no shell left open.
+	ran(api.TermRun{Computer: atRef("win"), Line: "ls"}, `"the-iridium"`)
+	ran(api.TermRun{Computer: atRef("win"), Line: strings.Repeat("x", 40000), With: "sh"}, `"the-iridium"`)
+	refused(api.TermRun{Computer: atRef("win"), Shell: true}, 422, "no_terminal", atRef("win")+" is Windows: no terminal opens there")
+	for _, name := range []string{"shless", "oldwin"} {
+		refused(api.TermRun{Computer: atRef(name), Line: "ls"}, 422, "use_cmd_or_ps", "ir ps "+atRef(name)+" -- <command line> runs by PowerShell")
+	}
 	// cmd and ps: run there by cmd.exe, by Windows PowerShell (no pwsh there).
 	ran(api.TermRun{Computer: atRef("win"), Line: "dir", With: "cmd"}, `"cmd.exe"`)
 	ran(api.TermRun{Computer: atRef("win"), Line: "Get-Date", With: "ps"}, `"powershell.exe"`)
@@ -104,12 +108,12 @@ func TestTermRunShells(t *testing.T) {
 	refused(api.TermRun{Computer: atRef("win"), Line: "ls", With: "bash"}, 400, "bad_request", "with: sh, cmd or ps")
 	refused(api.TermRun{Computer: atRef("win"), Shell: true, With: "cmd"}, 400, "bad_request", "no command")
 	// The places named where one is not found say which are Windows.
-	refused(api.TermRun{Computer: atRef("nowhere"), Line: "id"}, 422, "no_such_computer", atRef("win")+" (Windows: ir cmd, ir ps)")
+	refused(api.TermRun{Computer: atRef("nowhere"), Line: "id"}, 422, "no_such_computer", atRef("win")+" (Windows)")
 
-	// This Iridium's own computer on Windows: no sh at host.
+	// This Iridium's own computer on Windows.
 	was := hostOS
 	hostOS = "windows"
 	t.Cleanup(func() { hostOS = was })
-	refused(api.TermRun{Computer: atRef(""), Line: "dir"}, 422, "use_cmd_or_ps", "is Windows")
-	refused(api.TermRun{Computer: atRef("nowhere"), Line: "id"}, 422, "no_such_computer", "Yours to use: "+atRef("")+" (Windows: ir cmd, ir ps), ")
+	refused(api.TermRun{Computer: atRef(""), Shell: true}, 422, "no_terminal", "is Windows")
+	refused(api.TermRun{Computer: atRef("nowhere"), Line: "id"}, 422, "no_such_computer", "Yours to use: "+atRef("")+" (Windows), ")
 }

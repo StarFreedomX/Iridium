@@ -109,7 +109,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 | 请求 | 参数 → 回答 |
 |---|---|
-| `run` | `{run, line, cwd?, env?, shell?}` → `{}`：`run` 是这边定的 ID；`line` 交给那边的 shell（`/bin/sh -c`，Windows `cmd.exe /d /s /c`；Windows 上 `shell` 为 `ps` 时交给 PowerShell，见 `docs/term.md`，执行端在 `caps` 里报 `run.ps` 才认，2026-12-08）；`cwd` 不给是家目录；`env` 同 `hold.start`（占位的密钥换回本机的值），不给用执行端自己的环境（去掉 `IRIDIUM_*`）。`shell` 关着报 `denied`，ID 重了报 `exists` |
+| `run` | `{run, line, cwd?, env?, shell?}` → `{}`：`run` 是这边定的 ID；`line` 交给那边的 shell（`/bin/sh -c`，Windows `cmd.exe /d /s /c`；Windows 上 `shell` 为 `sh` 时交给执行端自己的 bash（`caps` 里报 `run.sh`），为 `ps` 时交给 PowerShell，见 `docs/term.md`，执行端在 `caps` 里报 `run.ps` 才认，2026-12-08）；`cwd` 不给是家目录；`env` 同 `hold.start`（占位的密钥换回本机的值），不给用执行端自己的环境（去掉 `IRIDIUM_*`）。`shell` 关着报 `denied`，ID 重了报 `exists` |
 | `run.stop` | `{run}` → `{}`：TERM 整棵进程树，2 秒后还在就 KILL；已结束的不报错 |
 
 | 事件 | 参数 |
@@ -119,7 +119,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 - 连接断了，执行端结束这条连接要的全部命令；这边告诉 `ir sh` 连接断了、命令已停。
 - 进程退出后它留在后台、还占着输出的（`x &`），2 秒后一起结束。
-- 这边：开不了终端的电脑（Windows 上的 `ir cmd`、`ir ps`，没有 `term` 的旧执行端），`POST /v1/internal/terms/run` 经 `run` 跑到结束再回（`runPlain`）；调用者断开就 `run.stop`。旧的 `POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410，后来删了。
+- 这边：开不了终端的电脑（Windows，没有 `term` 的旧执行端），`POST /v1/internal/terms/run` 经 `run` 跑到结束再回（`runPlain`）；调用者断开就 `run.stop`。旧的 `POST /v1/internal/computers/{id}/shell` 2026-12-07 起回 410，后来删了。
 
 ## 终端（可选，`term`，2026-12-04）
 
@@ -234,7 +234,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 
 - 在「设置 › 轻量 Bash 连接」点「添加轻量 Bash 连接」，选择是否开启命令行、注册后台服务，按需填写名称。
 - 复制对应系统的命令到目标机运行。macOS 和 Linux 需安装 Python 3，Windows 用 PowerShell。命令内含一次性接入码，绑定当前账号，10 分钟内有效。遇到 `bad_code` 请重新获取。
-- 用 `ir sh <电脑>@<节点> -- <命令>` 运行命令，Windows 用 `ir cmd` 或 `ir ps`。文件路径写作 `/@ir/<电脑>@<节点>/<路径>`。屏幕控制需用本机或 Link。
+- 用 `ir sh <电脑>@<节点> -- <命令>` 运行命令，Windows 也用它，另有 `ir ps`、`ir cmd`。文件路径写作 `/@ir/<电脑>@<节点>/<路径>`。屏幕控制需用本机或 Link。
 - 在连接详情调整文件夹与命令行权限，或删除连接。
 - 用 `ir computer join` 接入的机器，可在本机「设置 › Iridium › 当前主机」查看连接，或用 `ir computer ls` 列出、`ir computer leave <地址>` 断开。
 - agent 来办：X 上的 agent `POST /v1/internal/joined {address}` 得到 202 和一条请求（`computer_join`），X 上非访客的人允许后，X 向 Y 发配对请求，Y 上出带配对码的卡，Y 的人核对后允许，电脑归允许的人；状态和配对码在 `GET /v1/internal/joined`。移除同理（`computer_leave`）。agent 拿不到接入码，也跑不了那一行。

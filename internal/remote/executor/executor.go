@@ -81,11 +81,14 @@ type Options struct {
 	NoIdle      bool
 	// NoTerm: it says no term in its caps, as one from before terminals (tests).
 	NoTerm bool
-	// NoRunPS: it says no run.ps in its caps, as one from before ir ps (tests).
+	// NoRunPS: it says no run.ps in its caps, as one from before ir ps; NoRunSh: no run.sh (tests).
 	NoRunPS bool
+	NoRunSh bool
 	// OS is the system it says it is and runs command lines as ("": runtime.GOOS); tests play a
 	// Windows one on Linux.
 	OS string
+	// Exe is this program, which is Windows' sh ("": os.Executable).
+	Exe string
 	// HoldLongLines: a line of its output longer than the push's window is held back till the
 	// process ends, as an executor before v0.2.90 did (tests: the Iridium takes the rest itself,
 	// relay.go unhold).
@@ -362,6 +365,9 @@ func (e *Executor) hello() wire.Hello {
 	caps := []string{wire.CapRun, wire.CapGrant, wire.CapGrantOnly}
 	if !e.o.NoRunPS {
 		caps = append(caps, wire.CapRunPS)
+	}
+	if !e.o.NoRunSh {
+		caps = append(caps, wire.CapRunSh)
 	}
 	if e.o.NoRun {
 		caps = []string{wire.CapGrant, wire.CapGrantOnly}

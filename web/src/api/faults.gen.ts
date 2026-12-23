@@ -381,7 +381,7 @@ export const FAULTS = {
   upload_state: { told: false },
   /** another program or Iridium answered with an error: the message is its own */
   upstream: { told: true },
-  /** a Windows computer runs no sh */
+  /** that Windows computer runs no sh */
   use_cmd_or_ps: { told: true },
   /** cmd and ps are for Windows */
   use_sh: { told: true },

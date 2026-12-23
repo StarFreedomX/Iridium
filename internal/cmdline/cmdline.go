@@ -1,6 +1,5 @@
-// Package cmdline is what runs a command line at a computer: sh, or on Windows cmd.exe or
-// PowerShell, as ir sh, ir cmd and ir ps ask (kumo, 2026-12-08: a Windows computer takes ir cmd or
-// ir ps, any other ir sh).
+// Package cmdline is what runs a command line at a computer: sh (on Windows internal/bash, which
+// this program is there), or on Windows cmd.exe or PowerShell, as ir sh, ir cmd and ir ps ask.
 package cmdline
 
 import (
@@ -13,7 +12,7 @@ import (
 )
 
 // The shells a command line is run by, as api.TermRun.With and wire.RunParams.Shell name them:
-// Sh, a POSIX shell (not on Windows); Cmd, cmd.exe; PS, PowerShell (both on Windows only).
+// Sh, a POSIX shell; Cmd, cmd.exe; PS, PowerShell (both on Windows only).
 const (
 	Sh  = "sh"
 	Cmd = "cmd"
@@ -26,24 +25,24 @@ func Known(with string) bool { return with == "" || with == Sh || with == Cmd ||
 // ForWindows: with is a Windows shell (cmd, ps).
 func ForWindows(with string) bool { return with == Cmd || with == PS }
 
-var (
-	// ErrWindows: sh asked of Windows, which takes cmd or ps.
-	ErrWindows = fault.New(fault.UseCmdOrPS, "a Windows computer runs no sh: cmd or ps")
-	// ErrNotWindows: cmd or ps asked of a system that is not Windows, which takes sh.
-	ErrNotWindows = fault.New(fault.UseSh, "cmd and ps run on Windows only: sh")
-)
+// ErrNotWindows: cmd or ps asked of a system that is not Windows, which takes sh.
+var ErrNotWindows = fault.New(fault.UseSh, "cmd and ps run on Windows only: sh")
 
 // Fits: with ("": sh) is a shell of system goos (runtime.GOOS's names; "": not known, any is).
 func Fits(goos, with string) error {
-	switch {
-	case goos == "":
-		return nil
-	case goos == "windows" && !ForWindows(with):
-		return ErrWindows
-	case goos != "windows" && ForWindows(with):
+	if goos != "" && goos != "windows" && ForWindows(with) {
 		return ErrNotWindows
 	}
 	return nil
+}
+
+// Bash is the argv of the sh this program (exe) is on Windows: script's file, or "" the line on
+// its stdin.
+func Bash(exe, script string) []string {
+	if script == "" {
+		return []string{exe, "bash"}
+	}
+	return []string{exe, "bash", script}
 }
 
 // Windows is the argv that runs line on Windows: by PowerShell (ps; ps names the program, pwsh or

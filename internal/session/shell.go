@@ -38,6 +38,9 @@ var (
 	// ErrNoPS: a PowerShell line asked of a Windows computer whose Iridium is from before ir ps
 	// (no wire.CapRunPS): it would run it by cmd.exe.
 	ErrNoPS = fault.New(fault.PSUnsupported, "its Iridium is older: no PowerShell lines")
+	// ErrNoSh: sh asked of a Windows computer that runs none (no wire.CapRunSh): its Iridium is from
+	// before that, or a script's (connect.ps1).
+	ErrNoSh = fault.New(fault.UseCmdOrPS, "no sh at that Windows computer: cmd or ps")
 )
 
 // shellKeep: how long an ended run's output stays to be read.
@@ -133,7 +136,7 @@ func (m *Manager) Shell(ctx context.Context, id, line, cwd string) (api.ShellSta
 		}
 		return api.ShellStarted{Cwd: dir}, nil
 	}
-	return m.startShell(ctx, st.Session.Computer, p.launcher, p.env, shellArgv(p.os, "", line, false), cwd, m.person(id))
+	return m.startShell(ctx, st.Session.Computer, p.launcher, p.env, shellArgv(p.os, "", line, false), "", cwd, m.person(id))
 }
 
 // Run is a command line running, read to its end: what it writes as it writes it, then how it
@@ -163,6 +166,11 @@ func (m *Manager) RunLine(ctx context.Context, machine, with, line, cwd string) 
 	if with == cmdline.PS && p.mc != nil && p.mc.Has(wire.CapRun) && !p.mc.Has(wire.CapRunPS) {
 		return nil, ErrNoPS
 	}
+	if p.os == "windows" && !cmdline.ForWindows(with) {
+		if with = cmdline.Sh; p.mc != nil && !p.mc.Has(wire.CapRunSh) {
+			return nil, ErrNoSh
+		}
+	}
 	sep := "/"
 	if p.os == "windows" {
 		sep = `\`
@@ -176,7 +184,11 @@ func (m *Manager) RunLine(ctx context.Context, machine, with, line, cwd string) 
 		m.o.Logf("shell: running a command line at %s (%s)", machine, r.ID())
 		return r, nil
 	}
-	st, err := m.startShell(ctx, machine, p.launcher, p.env, shellArgv(p.os, with, line, p.mc == nil), cwd, "")
+	argv, script := shellArgv(p.os, with, line, p.mc == nil), ""
+	if p.os == "windows" && with == cmdline.Sh {
+		argv, script = cmdline.Bash(m.o.Exe, ""), "exec 2>&1\n"+line
+	}
+	st, err := m.startShell(ctx, machine, p.launcher, p.env, argv, script, cwd, "")
 	if err != nil {
 		return nil, err
 	}
@@ -231,8 +243,8 @@ func (r *heldRun) Next(ctx context.Context) (remote.RunEvent, error) {
 func (r *heldRun) Stop(ctx context.Context) error { return r.m.ShellStop(ctx, r.id) }
 
 // startShell starts argv in cwd with launcher (at computer, "" this one): a holder of its own, who's
-// ("" no one known).
-func (m *Manager) startShell(ctx context.Context, computer string, launcher platform.Launcher, env []string, argv []string, cwd, who string) (api.ShellStarted, error) {
+// ("" no one known). script, if any, is written to a file, argv's last argument.
+func (m *Manager) startShell(ctx context.Context, computer string, launcher platform.Launcher, env []string, argv []string, script, cwd, who string) (api.ShellStarted, error) {
 	m.sweepShells()
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
@@ -241,6 +253,13 @@ func (m *Manager) startShell(ctx context.Context, computer string, launcher plat
 	dir := m.HoldDir(unit)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return api.ShellStarted{}, err
+	}
+	if script != "" {
+		p := filepath.Join(dir, "line.sh")
+		if err := os.WriteFile(p, []byte(script), 0o600); err != nil {
+			return api.ShellStarted{}, err
+		}
+		argv = append(argv, p)
 	}
 	spec := hold.Spec{Argv: argv, Env: env, Cwd: cwd, StopGraceMS: 2000, NoStdin: true}
 	if err := hold.Prepare(dir, spec); err != nil {
@@ -293,8 +312,7 @@ func (p shellPlace) isDir(ctx context.Context, dir string) error {
 // shellArgv: a POSIX shell with its stderr in its stdout, or on Windows cmd.exe or PowerShell as
 // with says (cmdline's; whose stderr comes at the end, with the exit). here: it runs on this
 // computer, where pwsh is looked for on the PATH; elsewhere Windows PowerShell, which every
-// Windows has. Which shell fits the system is the caller's to see (terms/run): sh on Windows is
-// cmd.exe here, as it was, for the session's $.
+// Windows has. None said on Windows is cmd.exe, for the session's $.
 func shellArgv(osName, with, line string, here bool) []string {
 	if osName == "windows" {
 		ps := "powershell.exe"

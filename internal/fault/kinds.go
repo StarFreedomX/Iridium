@@ -38,7 +38,7 @@ var (
 	NoSuchTerminal         = register(Kind{Code: "no_such_terminal", Status: http.StatusUnprocessableEntity, Means: "no such terminal"})
 	LineTooLong            = register(Kind{Code: "line_too_long", Status: http.StatusUnprocessableEntity, Means: "the command line is over Windows' limit", Told: true})
 	UseSh                  = register(Kind{Code: "use_sh", Status: http.StatusUnprocessableEntity, Means: "cmd and ps are for Windows", Told: true})
-	UseCmdOrPS             = register(Kind{Code: "use_cmd_or_ps", Status: http.StatusUnprocessableEntity, Means: "a Windows computer runs no sh", Told: true})
+	UseCmdOrPS             = register(Kind{Code: "use_cmd_or_ps", Status: http.StatusUnprocessableEntity, Means: "that Windows computer runs no sh", Told: true})
 	PSUnsupported          = register(Kind{Code: "ps_unsupported", Status: http.StatusUnprocessableEntity, Means: "the Iridium there is from before ir ps", Told: true})
 	ComputerOwner          = register(Kind{Code: "computer_owner", Status: http.StatusConflict, Means: "a computer is shared by its owner", Told: true})
 	ScopedFilesUnsupported = register(Kind{Code: "scoped_files_unsupported", Status: http.StatusBadRequest, Means: "the Iridium at that computer is too old to serve only some folders"})
