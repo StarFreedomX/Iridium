@@ -354,8 +354,7 @@ func TestMasterAndLoginLink(t *testing.T) {
 	person, agent := daemonFor(t)
 	// A login here (ir login), then this terminal as the host again.
 	t.Setenv("IRIDIUM_SOCKET", person.cfg.SocketPath())
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	loginHome(t)
 	var out, errs bytes.Buffer
 	if code := localLoginCmd("", &out, &errs); code != 0 {
 		t.Fatalf("ir login: %d %s", code, errs.String())
@@ -364,8 +363,7 @@ func TestMasterAndLoginLink(t *testing.T) {
 	if !ok {
 		t.Fatal("no login kept")
 	}
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	loginHome(t)
 
 	link := func(e adminEnv) (int, string, string) {
 		var out, errs bytes.Buffer

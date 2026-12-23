@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -56,8 +55,7 @@ func TestInviteCmd(t *testing.T) {
 
 	// --for <existing login> issues a one-time device login link.
 	t.Setenv("IRIDIUM_SOCKET", person.cfg.SocketPath())
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	loginHome(t)
 	var out, errs bytes.Buffer
 	if code := localLoginCmd("", &out, &errs); code != 0 {
 		t.Fatalf("ir login: %d %s", code, errs.String())
@@ -66,8 +64,7 @@ func TestInviteCmd(t *testing.T) {
 	if !ok {
 		t.Fatal("no local login kept")
 	}
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	loginHome(t)
 
 	if code, out, errs := runAs(person, "invite", "--for", l.Name); code != 0 || !strings.Contains(out, "登录  "+l.Name) || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("invite --for %s: %d %q %q", l.Name, code, out, errs)

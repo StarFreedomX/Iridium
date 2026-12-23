@@ -136,9 +136,20 @@ func TestParseAPI(t *testing.T) {
 	}
 }
 
+// loginHome gives ir an empty place of its own for the logins it keeps (join.BaseDir), whichever
+// the system's is: not the one of whoever runs the tests.
+func loginHome(t *testing.T) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, k := range []string{"HOME", "XDG_STATE_HOME", "LOCALAPPDATA"} {
+		t.Setenv(k, dir)
+	}
+}
+
 // rig runs a daemon with the fake Claude on a socket in a temp dir.
 func rig(t *testing.T) (config.Config, string) {
 	t.Helper()
+	loginHome(t)
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	bin := filepath.Join(root, "bin")
 	os.MkdirAll(bin, 0o700)
@@ -189,11 +200,9 @@ func rig(t *testing.T) (config.Config, string) {
 }
 
 // logInHere logs this terminal's ir in at the rig's Iridium (ir login, as a person there), kept
-// in a temp dir: the socket's ir speaks as no one else (docs/node.md "本机").
+// in its loginHome: the socket's ir speaks as no one else (docs/node.md "本机").
 func logInHere(t *testing.T) {
 	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
 	var out, errs bytes.Buffer
 	if code := localLoginCmd("", &out, &errs); code != 0 {
 		t.Fatalf("ir login: %d %s", code, errs.String())
@@ -523,7 +532,8 @@ func TestFileCommands(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.out, "entries:\nname\tsize\ttype\na.bin\t100000\tfile\n") || !strings.Contains(r.out, "out\t") {
 		t.Errorf("files: %+v", r)
 	}
-	home, _ := os.UserHomeDir()
+	home, _ := os.UserHomeDir() // loginHome's
+	os.Mkdir(filepath.Join(home, ".ssh"), 0o700)
 	if r := ir("api", "internal/files", "path=="+atHost(filepath.Join(home, ".ssh"))); r.code != 1 || !strings.Contains(r.err, "denied") {
 		t.Errorf("files ~/.ssh: %+v", r)
 	}
