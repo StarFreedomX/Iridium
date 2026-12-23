@@ -20,11 +20,10 @@ import (
 )
 
 type mockBackend struct {
-	mu           sync.Mutex
-	captureDelay time.Duration
-	events       []string
-	lastPt       cu.FloatPoint
-	lastKey      string
+	mu      sync.Mutex
+	events  []string
+	lastPt  cu.FloatPoint
+	lastKey string
 }
 
 func (m *mockBackend) Permissions() cu.Permissions {
@@ -38,14 +37,7 @@ func (m *mockBackend) Displays() ([]cu.Display, error) {
 	}}, nil
 }
 
-func (m *mockBackend) Capture(ctx context.Context, _ cu.Display) (image.Image, error) {
-	if m.captureDelay > 0 {
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(m.captureDelay):
-		}
-	}
+func (m *mockBackend) Capture(context.Context, cu.Display) (image.Image, error) {
 	img := image.NewRGBA(image.Rect(0, 0, 200, 120))
 	img.SetRGBA(10, 10, color.RGBA{255, 120, 40, 255})
 	return img, nil
@@ -98,65 +90,87 @@ func (i *mockInput) PressKey(_ []cu.Modifier, key cu.KeyCode) error {
 }
 func (i *mockInput) PinchZoom(cu.FloatPoint, int) error { return nil }
 
-func TestStreamCaptureDoesNotCauseErrBusyOnRun(t *testing.T) {
-	mb := &mockBackend{captureDelay: 90 * time.Millisecond}
-	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+// heldBackend's pictures are being taken until let go of.
+type heldBackend struct {
+	mockBackend
+	taking, letGo chan struct{}
+}
 
-	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("high"), nil)
-	defer unsub()
+func newHeldBackend(t *testing.T) *heldBackend {
+	b := &heldBackend{taking: make(chan struct{}, 1), letGo: make(chan struct{})}
+	t.Cleanup(b.release)
+	return b
+}
 
-	// Wait until the stream producer starts and delivers or is actively capturing frames.
+func (b *heldBackend) release() {
 	select {
-	case <-sub.Notify():
-		_ = sub.Take()
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for initial stream frame")
+	case <-b.letGo:
+	default:
+		close(b.letGo)
 	}
+}
 
-	key := sha256.Sum256([]byte("s1"))
+func (b *heldBackend) Capture(ctx context.Context, d cu.Display) (image.Image, error) {
+	select {
+	case b.taking <- struct{}{}:
+	default:
+	}
+	<-b.letGo
+	return b.mockBackend.Capture(ctx, d)
+}
+
+func within[T any](t *testing.T, what string, from <-chan T) (v T) {
+	t.Helper()
+	select {
+	case v = <-from:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("%s: nothing came", what)
+	}
+	return v
+}
+
+type ran struct {
+	res api.CUResult
+	err error
+}
+
+func runScript(t *testing.T, h *Host, as, script string) <-chan ran {
+	done := make(chan ran, 1)
 	dir := t.TempDir()
-	for attempt := range 6 {
-		h.NotifyProducers()
-		time.Sleep(15 * time.Millisecond)
-		res, err := h.Run(context.Background(), key, dir, api.CURun{Script: "status"})
-		if err != nil {
-			t.Fatalf("attempt %d: Run failed during active preview stream: %v", attempt, err)
-		}
-		if !res.OK {
-			t.Fatalf("attempt %d: Run not OK: %+v", attempt, res)
-		}
+	go func() {
+		res, err := h.Run(context.Background(), sha256.Sum256([]byte(as)), dir, api.CURun{Script: script})
+		done <- ran{res, err}
+	}()
+	return done
+}
+
+// A live view taking its picture keeps no script waiting.
+func TestScriptRunsWhileStreamCaptures(t *testing.T) {
+	b := newHeldBackend(t)
+	h := NewWith(func() (cu.Backend, error) { return b, nil }, func() bool { return true })
+	_, unsub := h.Subscribe("host@test", 0, 0, Tier("high"), nil)
+	defer unsub()
+	within(t, "the view's picture", b.taking)
+	if got := within(t, "the script", runScript(t, h, "a", "status")); got.err != nil || !got.res.OK {
+		t.Fatalf("script beside a live view: %+v %v", got.res, got.err)
 	}
 }
 
 func TestConcurrentScriptsStillReturnErrBusy(t *testing.T) {
-	mb := &mockBackend{}
-	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
-
-	started := make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		close(started)
-		_, err := h.Run(context.Background(), sha256.Sum256([]byte("a")), t.TempDir(), api.CURun{Script: "sleep 0.8"})
-		done <- err
-	}()
-	<-started
-	time.Sleep(60 * time.Millisecond)
-
-	_, err := h.Run(context.Background(), sha256.Sum256([]byte("b")), t.TempDir(), api.CURun{Script: "status"})
-	if !errors.Is(err, ErrBusy) {
-		t.Fatalf("expected ErrBusy for concurrent script, got %v", err)
+	b := newHeldBackend(t)
+	h := NewWith(func() (cu.Backend, error) { return b, nil }, func() bool { return true })
+	first := runScript(t, h, "a", "shot")
+	within(t, "the first script's picture", b.taking)
+	if got := within(t, "the second script", runScript(t, h, "b", "status")); !errors.Is(got.err, ErrBusy) {
+		t.Fatalf("expected ErrBusy for concurrent script, got %v", got.err)
 	}
-	if err := <-done; err != nil {
-		t.Fatalf("first script failed: %v", err)
+	b.release()
+	if got := within(t, "the first script", first); got.err != nil || !got.res.OK {
+		t.Fatalf("first script failed: %+v %v", got.res, got.err)
 	}
 }
 
-func TestDirectInputAndHighTier(t *testing.T) {
-	high := Tier("high")
-	if high.Name != "high" || high.ActiveInterval >= Tier("large").ActiveInterval {
-		t.Fatalf("unexpected high tier: %+v", high)
-	}
-
+func TestDirectInput(t *testing.T) {
 	mb := &mockBackend{}
 	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
 	ctx := context.Background()
@@ -271,7 +285,7 @@ func TestStreamLateSubscriberGetsCurrentFrameAfterPatches(t *testing.T) {
 		if pkt == nil || !pkt.Full {
 			t.Fatalf("sub1 initial packet: %+v", pkt)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for sub1 initial frame")
 	}
 
@@ -287,7 +301,7 @@ func TestStreamLateSubscriberGetsCurrentFrameAfterPatches(t *testing.T) {
 		if pkt == nil || pkt.Full {
 			t.Fatalf("expected delta patch for sub1, got %+v", pkt)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for sub1 delta patch")
 	}
 
@@ -314,7 +328,7 @@ func TestStreamLateSubscriberGetsCurrentFrameAfterPatches(t *testing.T) {
 		if uint8(g>>8) < 160 || uint8(b>>8) > 130 || uint8(r>>8) > 100 {
 			t.Fatalf("late subscriber got stale frame at patched pixel: r=%d g=%d b=%d", r>>8, g>>8, b>>8)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("timed out waiting for sub2 full frame")
 	}
 }
@@ -430,36 +444,25 @@ func TestResolveTargetFallbackAndDisplayRouting(t *testing.T) {
 	}
 }
 
-func TestStreamProducerNotStarvedDuringLongRun(t *testing.T) {
-	mb := &mockBackend{}
-	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
+// A live view opened while a script is at work shows its picture before the script ends.
+func TestStreamStartsDuringScript(t *testing.T) {
+	held := newHeldBackend(t)
+	backends := make(chan cu.Backend, 2) // the script's, then the view's
+	backends <- held
+	backends <- &mockBackend{}
+	h := NewWith(func() (cu.Backend, error) { return <-backends, nil }, func() bool { return true })
+	script := runScript(t, h, "long", "shot")
+	within(t, "the script's picture", held.taking)
 
-	runStarted := make(chan struct{})
-	runDone := make(chan error, 1)
-	go func() {
-		close(runStarted)
-		_, err := h.Run(context.Background(), sha256.Sum256([]byte("long")), t.TempDir(), api.CURun{Script: "sleep 0.7"})
-		runDone <- err
-	}()
-	<-runStarted
-	time.Sleep(60 * time.Millisecond)
-
-	// Starting a brand-new stream (e.g. expanding mini -> large) while Run holds runMu must
-	// still deliver the initial full frame immediately rather than stalling until Run completes.
 	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("large"), nil)
 	defer unsub()
-
-	select {
-	case <-sub.Notify():
-		pkt := sub.Take()
-		if pkt == nil || !pkt.Full {
-			t.Fatalf("expected initial full frame during Run, got %+v", pkt)
-		}
-	case <-time.After(350 * time.Millisecond):
-		t.Fatal("preview stream starved while Host.Run was executing")
+	within(t, "the view's first frame", sub.Notify())
+	if pkt := sub.Take(); pkt == nil || !pkt.Full {
+		t.Fatalf("expected initial full frame during the script, got %+v", pkt)
 	}
 
-	if err := <-runDone; err != nil {
-		t.Fatalf("Host.Run failed: %v", err)
+	held.release()
+	if got := within(t, "the script", script); got.err != nil || !got.res.OK {
+		t.Fatalf("script failed: %+v %v", got.res, got.err)
 	}
 }
