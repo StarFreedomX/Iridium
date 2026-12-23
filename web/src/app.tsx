@@ -989,7 +989,7 @@ function SettingsSurface({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
-      if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"]')) return;
+      if (document.querySelector('[role="menu"], [role="listbox"], [role="dialog"], [data-procs-panel]')) return;
       e.preventDefault();
       if (roleShown()) return showRole("");
       closeRef.current();

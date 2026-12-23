@@ -364,15 +364,17 @@ export default function ProcsWindow() {
         <div
           aria-hidden
           onClick={closeProcs}
-          className="fixed inset-0 z-44 bg-[oklch(0_0_0/0.25)] dark:bg-[oklch(0_0_0/0.5)]"
+          className="fixed inset-0 z-47 bg-[oklch(0_0_0/0.25)] dark:bg-[oklch(0_0_0/0.5)]"
         />
       )}
       <aside
         ref={panelRef}
         data-tint-surface=""
+        data-procs-panel=""
         aria-label={t("procs.title")}
         className={cn(
-          "g-fade fixed z-45 flex flex-col overflow-hidden bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",
+          // Over the settings (z-46) and the phone's dock (z-45), under the menus and dialogs (z-50).
+          "g-fade fixed z-48 flex flex-col overflow-hidden bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] [contain:layout_style] outline-none",
           phone
             ? "inset-x-3 top-[calc(env(safe-area-inset-top)+0.75rem)] bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] rounded-2xl"
             : "top-12 left-3 h-[74dvh] min-h-72 w-[min(68rem,80vw)] min-w-80 max-w-[calc(100vw-24px)] rounded-2xl",
