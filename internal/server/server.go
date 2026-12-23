@@ -34,6 +34,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
+	"github.com/kumoSleeping/iridium/internal/laps"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/packs"
 	"github.com/kumoSleeping/iridium/internal/place"
@@ -93,7 +94,7 @@ type Server struct {
 	farPage         sync.Mutex // what the pages are told of a far session, with whether its work goes on as it is then (sayFar)
 	farListed       sync.Map   // a far session's id → what the list showed of it last (linksessions.go)
 	embeds          sync.Map   // a session's id → its agent's last words with their files linked (embed.go)
-	farNamed        sync.Map   // a far session's id → its name as last said (linksessions.go)
+	farNamed        sync.Map   // a far session's id → its member fields (agent, name, model, effort, cwd) as last said (linksessions.go)
 	farFaced        sync.Map   // a far session's id → its face's version as last said (linksessions.go)
 	farSaid         sync.Map   // another Iridium's app → how its sessions connection here last failed, as logged (linksessions.go)
 	linkStood       sync.Map   // another Iridium's app → how its sessions connections with this one stand (linkStand, linksessions.go)
@@ -230,6 +231,7 @@ type Server struct {
 	faceIDs  string // the hosted channels in the list, as last seen (faces.go facesOnList)
 	// cardsSeq: the state "cards", up by one at each change of a card (its name, face).
 	cardsSeq atomic.Int64
+	farWarm  sync.Map // far session id -> struct{} while warming missing state
 	// listMu guards listTimer and listNotifying for listSoon/listPending.
 	listMu        sync.Mutex
 	listTimer     *time.Timer
@@ -281,6 +283,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	if logf == nil {
 		logf = log.Printf
 	}
+	parts := laps.New()
 	s := &Server{linkFeed: hub.New(), cfg: cfg, m: m, hub: h, st: m.Store(), logf: logf, terms: term.NewRegistry(), sideUrgent: make(chan struct{}, 1)}
 	s.watching.onChange = func() { s.unreadSoon() }
 	s.self = s.st.Node()
@@ -292,6 +295,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	h.Set("terms", 0)
 	h.Set(nodeRowsKey, 0)
 	s.OpenPacks("")
+	parts.End("files")
 	s.route = route.New(s.st)
 	s.route.Home = s.homeOf
 	s.route.Logf = logf
@@ -305,6 +309,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.vault = newVault()
 	s.openLinks()
 	s.reloadSecrets()
+	parts.End("links")
 	m.SetUploadSum(s.files.UploadSum)
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
@@ -332,8 +337,11 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		c, _ := s.route.WorkChannel(id)
 		return c.Channel
 	})
+	parts.End("channels")
 	s.loadFar()
+	parts.End("far")
 	s.upgrade(upgrades) // upgrade.go
+	parts.End("upgrades")
 	// Known to have a message taken back before it is written: an agent given something between
 	// the two was told of none, then never (recalledFor; TestReactionsAndRecall, one run in twenty).
 	s.ch.OnRecall = s.recalls.add
@@ -375,6 +383,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 		return s
 	}
 	s.loadPairPlaces()
+	parts.End("gate")
 	m.SetChannelOf(s.channelOf)
 	m.SetSpawned(s.markSpawned)
 	m.SetChannels(s.channelRows, s.channelRow)
@@ -409,6 +418,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
+	parts.End("turns")
 	// The calls, what the agents write, their turns' ends (internal/relay).
 	s.ss.Watch(s.relay.Notice)
 	s.ss.Watch(s.faceFollows)
@@ -452,6 +462,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 			logf("server: prochost: %v", perr)
 		}
 	}
+	parts.End("services")
 	s.listWG.Go(func() { s.watchList(lctx) })
 	s.listWG.Go(func() { s.watchSide(lctx) })
 	s.wireNeeds()
@@ -470,10 +481,12 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	}
 	s.w.Store(web)
 	s.upgrade(webUpgrades)
+	parts.End("web")
 	h.Set("update", s.updateState())
 	h.Set("terminals", int64(0))
 	s.atsChanged()    // who was named and has not read it (ats.go)
 	s.unreadChanged() // how much each login has not read (unread.go)
+	parts.End("unread")
 	m.SetNodeOnline(func(id string) bool {
 		return s.isNodeApp(id) && s.nodeOnline(id)
 	})
@@ -483,8 +496,11 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	})
 	// Refresh the hosted sessions before a Link subscribes to their first state.
 	m.PublishHosted()
+	parts.End("sessions")
 	s.applyDirect(cfg.LinkDirect)
 	s.links.Start()
+	parts.End("connect")
+	logf("server: made in %s", parts)
 	return s
 }
 

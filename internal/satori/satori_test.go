@@ -1045,6 +1045,60 @@ func TestChannelLoginEventsKept(t *testing.T) {
 	}
 }
 
+// What was kept before a start is read beside it: the numbers go on from the newest at once, an
+// event of now goes out meanwhile, and who asks for the ones of before waits for them all.
+func TestKeptReadBesideTheStart(t *testing.T) {
+	r := newRig(t)
+	k := &memKeeper{}
+	r.s.Keep(k)
+	for _, id := range []string{"u1", "u2", "u3"} {
+		r.s.LoginEvent("app1", "login-added", LoginInfo{ID: id, Name: id})
+	}
+	held := &heldKeeper{memKeeper: k, reads: 1, release: make(chan struct{})}
+	s := New(r.f, t.Logf)
+	logFor(t, s, r.f)
+	defer s.Close()
+	s.Keep(held)
+	before := s.out.last()
+	s.LoginEvent("app1", "login-added", LoginInfo{ID: "u4", Name: "u4"})
+	if es, _ := s.out.after(before); len(es) != 1 || es[0].sn != before+1 {
+		t.Fatalf("while the old ones are read: %d events after %d", len(es), before)
+	}
+	got := make(chan []entry)
+	go func() { es, _ := s.out.after(0); got <- es }()
+	select {
+	case es := <-got:
+		t.Fatalf("%d events given before the old ones were read", len(es))
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(held.release)
+	es := <-got
+	var who []string
+	for i, e := range es {
+		who = append(who, e.ev.Login.User.ID)
+		if i > 0 && e.sn <= es[i-1].sn {
+			t.Errorf("out of order: %d after %d", e.sn, es[i-1].sn)
+		}
+	}
+	if !slices.Equal(who, []string{"u1", "u2", "u3", "u4"}) {
+		t.Fatalf("events: %v", who)
+	}
+}
+
+// heldKeeper holds each read after the first few till release.
+type heldKeeper struct {
+	*memKeeper
+	reads   int
+	release chan struct{}
+}
+
+func (k *heldKeeper) Kept(since time.Time, visit func([]byte) bool) error {
+	if k.reads--; k.reads < 0 {
+		<-k.release
+	}
+	return k.memKeeper.Kept(since, visit)
+}
+
 type memKeeper struct {
 	mu   sync.Mutex
 	kept [][]byte

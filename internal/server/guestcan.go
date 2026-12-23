@@ -234,7 +234,7 @@ func (s *Server) linkNonGuest(c caller, r *http.Request) bool {
 // also use an agent in that channel or one the channel archived.
 func (s *Server) usesAgent(c caller, ch, id string) (*api.SessionState, error) {
 	if s.guestActs(c, ch) && (s.ch.In(ch, id) || s.st.Kept(archivedKey(ch, ident.AgentOf(s.self, id))) != "") {
-		return s.ss.State(id)
+		return s.usingState(id)
 	}
 	return s.using(c, id)
 }

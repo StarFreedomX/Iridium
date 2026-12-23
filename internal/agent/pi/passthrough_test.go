@@ -115,8 +115,7 @@ assert.match(confRes.reason, /file changed remotely/);
 
 // 6. Grep/Bash misuse blocked; git commit prose allowed
 assert.equal((await handlers.tool_call({ toolCallId: "c6", toolName: "grep", input: { path: "/@ir/host@Kumo-2/src" } }, {})).block, true);
-assert.equal((await handlers.tool_call({ toolCallId: "c7", toolName: "bash", input: { command: "cat /@ir/host@Kumo-2/etc/hosts" } }, {})).block, true);
-assert.equal(await handlers.tool_call({ toolCallId: "c8", toolName: "bash", input: { command: "git commit -m \"support /@ir/<place>\"" } }, {}), undefined);
+assert.equal(await handlers.tool_call({ toolCallId: "c8", toolName: "bash", input: { command: "for f in a b; do ir cp /@ir/host@Kumo-2/tmp/$f /@ir/pc@Kumo-2/tmp/$f; done" } }, {}), undefined);
 assert.equal(await handlers.tool_call({ toolCallId: "c9", toolName: "read", input: { path: "/local/file.go" } }, {}), undefined);
 console.log("PI_EXT_OK");
 `

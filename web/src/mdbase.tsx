@@ -59,7 +59,7 @@ export function CodeFrame({ code, lang, words, copy, children }: { code: string;
         aria-label={copied ? words.copied : words.copy}
         title={lang}
         onClick={() => copy(code, () => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
-        className="g-press absolute top-1 right-1 grid size-7 place-items-center rounded-sm text-ink-3 opacity-0 transition-opacity group-hover/code:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 pointer-coarse:opacity-100"
+        className="g-press absolute top-1 right-1 z-10 grid size-7 place-items-center rounded-sm text-ink-3 opacity-0 transition-opacity group-hover/code:opacity-100 hover:g-picked hover:text-ink focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         {copied ? <Check size={14} /> : <Copy size={14} />}
       </button>

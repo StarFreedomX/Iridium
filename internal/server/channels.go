@@ -279,7 +279,7 @@ func (s *Server) seeingChannel(c caller, ch string) (string, *api.SessionState, 
 	if err != nil {
 		return "", nil, err
 	}
-	st, err := s.ss.State(ch)
+	st, err := s.saidState(ch)
 	if err != nil {
 		return "", nil, err
 	}
@@ -300,12 +300,19 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 		am := api.ChannelMember{Member: m.Member, Session: m.Session, Nick: m.Called(), Seen: m.Seen}
 		if m.Agent() {
 			am.On, am.Approvers, am.Shown = m.On(), m.Approvers(), m.Shown()
-			if st, err := s.ss.State(m.Session); err == nil {
+			if st, ok := s.knownState(m.Session); ok {
 				am.Agent, am.Status, am.Cwd, am.Computer, am.Node = st.Agent, st.Status, st.Cwd, st.Computer, st.Node
 				s.keepChoices(st)
 				am.Name = s.sessionName(st)
 				am.Avatar = sessionFaceURL(st)
 				am.Model, am.Effort = satori.ModelID(*st), cmp.Or(st.Effort, st.EffortNow)
+			} else if s.far != nil {
+				if app := s.far.Far(m.Session); app != "" {
+					am.Node = app
+					if r, ok := s.farOf(m.Session); ok && r.Kind != "" {
+						am.Agent = r.Kind
+					}
+				}
 			}
 		}
 		out.Members = append(out.Members, am)
@@ -846,6 +853,7 @@ func (s *Server) agentColor(id string, over map[string]store.Overlay) api.Color 
 			if st != nil {
 				return st.Color
 			}
+			s.warmFarState(s.far.Far(id), id)
 			return ""
 		}
 	}
@@ -1851,7 +1859,7 @@ func (s *Server) memberRow(ch, member string) (channel.Member, bool) {
 
 // agentName is what session id's agent runs as now.
 func (s *Server) agentName(id string) string {
-	st, err := s.ss.State(id)
+	st, err := s.saidState(id)
 	if err != nil {
 		return ""
 	}
@@ -2117,7 +2125,7 @@ func (s *Server) channelFaceIn(src faceSrc, ch string) (image []byte, version st
 // AgentAvatar is where the face of session id's agent is fetched, by its version where it runs
 // (its state's Face); "" if it has none.
 func (s *Server) AgentAvatar(id string) string {
-	st, err := s.ss.State(id)
+	st, err := s.saidState(id)
 	if err != nil {
 		return ""
 	}
@@ -2162,7 +2170,7 @@ func (s *Server) avatarGet(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, errNoSession) {
 		// An agent of a channel a guest enters: its face alone, not its session (guest.go).
 		if id := r.PathValue("id"); s.seesAgentFace(c, id) {
-			if x, e := s.ss.State(id); e == nil {
+			if x, e := s.saidState(id); e == nil {
 				ch, st, err = id, x, nil
 			}
 		}
@@ -2378,8 +2386,12 @@ func (s *Server) readsOf(ch string) api.ChannelReads {
 			continue
 		}
 		rd := api.Reader{Member: m.Member, Nick: s.ch.ShownIn(ch, m.Session), Seq: m.Seen}
-		if st, err := s.ss.State(m.Session); err == nil {
+		if st, ok := s.knownState(m.Session); ok {
 			rd.Agent, rd.Name = st.Agent, s.sessionName(st)
+		} else if s.far != nil {
+			if r, ok := s.farOf(m.Session); ok && r.Kind != "" {
+				rd.Agent = r.Kind
+			}
 		}
 		out.Readers = append(out.Readers, rd)
 	}
@@ -2901,8 +2913,8 @@ func (s *Server) archivedOf(ch string) []api.ChannelMember {
 		if !ok || s.ch.In(ch, id) {
 			continue
 		}
-		st, err := s.ss.State(id)
-		if err != nil || !st.Archived {
+		st, ok := s.knownState(id)
+		if !ok || !st.Archived {
 			continue
 		}
 		am := api.ChannelMember{Member: member, Session: id, Nick: a.Nick, On: a.On, Agent: st.Agent, Status: st.Status, Cwd: st.Cwd, Computer: st.Computer, Node: st.Node, Name: s.sessionName(st)}

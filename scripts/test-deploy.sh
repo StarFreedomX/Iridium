@@ -81,8 +81,8 @@ IR=$ROOT/bin/ir
 EOF
 systemctl --user start "$unit.service"
 for i in $(seq 50); do
-	curl -sf "http://127.0.0.1:$port/api/health" >/dev/null && break
+	curl -sf "http://127.0.0.1:$port/_ir/health" >/dev/null && break
 	sleep 0.2
 done
-curl -sf "http://127.0.0.1:$port/api/health" >/dev/null || { systemctl --user status "$unit.service" --no-pager || true; exit 1; }
+curl -sf "http://127.0.0.1:$port/_ir/health" >/dev/null || { systemctl --user status "$unit.service" --no-pager || true; exit 1; }
 echo "up: $unit on http://127.0.0.1:$port/ (env in $ROOT/env)"

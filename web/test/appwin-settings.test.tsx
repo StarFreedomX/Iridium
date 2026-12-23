@@ -219,15 +219,20 @@ describe("应用设置", () => {
     await p.close();
   });
 
-  test("a setting changed is told to the app; the update is one press from the foot", async () => {
+  test("a setting changed is told to the app; the update is one press from the foot; the head and the foot go back", async () => {
     const p = await open({ console: sample() });
     // Its foot is this computer's name alone till there is a newer version.
-    const foot = () => p.key("版本与更新").parentElement!.textContent;
-    expect(foot()).toBe(p.key("版本与更新").textContent);
+    const [head, host] = p.host.querySelectorAll<HTMLButtonElement>('aside button[aria-label="返回"]');
+    const foot = () => host.parentElement!.textContent;
+    expect(foot()).toBe("workstation");
+    for (const key of [head, host]) {
+      await act(async () => key.click());
+      expect(p.calls.pop()).toBe("ir:back");
+    }
     await p.press("外观");
     await act(async () => p.host.querySelector<HTMLButtonElement>('[role=radio][aria-label="深色"]')!.click());
     expect(p.calls).toContain("ir:theme:dark");
-    await p.press("版本与更新");
+    await p.press("更新");
     await p.press("重启");
     expect(p.calls).not.toContain("ir:restart");
     await p.press("确认重启");

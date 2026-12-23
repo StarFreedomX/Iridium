@@ -380,7 +380,7 @@ func (s *Server) launching(c caller, _ *http.Request) bool { return c.byAgent() 
 
 // seesID: c sees session (or channel) id.
 func (s *Server) seesID(c caller, id string) bool {
-	st, err := s.ss.State(id)
+	st, err := s.saidState(id)
 	return err == nil && s.seenBy(c, st.Session)
 }
 

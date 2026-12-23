@@ -283,8 +283,16 @@ func New(b Backend, logf func(string, ...any)) *Service {
 	return &Service{b: b, logf: logf, out: newOutbox(logf), picks: map[string]map[int][]string{}, words: map[string]map[int]string{}}
 }
 
-// Close stops the service.
-func (s *Service) Close() {}
+// Close stops the service: nothing reads its Keeper any more.
+func (s *Service) Close() {
+	s.out.closed.Store(true)
+	s.out.mu.Lock()
+	loaded := s.out.loaded
+	s.out.mu.Unlock()
+	if loaded != nil {
+		<-loaded
+	}
+}
 
 // Error is a refusal: its status, code and why.
 type Error struct {

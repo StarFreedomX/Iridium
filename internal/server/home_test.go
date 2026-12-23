@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -246,5 +247,71 @@ func TestHomeMergesPeerQuotaAndUpgradeNormalizesMultiHop(t *testing.T) {
 	}
 	if !sawNormalized || !sawBotPreserved {
 		t.Fatalf("after multi-hop upgrade: normalized=%v botPreserved=%v rows=%+v", sawNormalized, sawBotPreserved, rows)
+	}
+}
+
+// A viewer whom a peer gives no agent does not ask it for its quota, and does not leave the
+// others without it: Home's numbers were kept for all as whoever looked first was answered.
+func TestHomePeerQuotaByViewer(t *testing.T) {
+	t.Parallel()
+	startQuota := func(q api.AgentQuota) *live {
+		s, cfg, work := setupWith(t, func(o *session.Options) {
+			b, err := json.Marshal([]api.AgentQuota{q})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(o.Config.StatePath(), "quota.json"), b, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		})
+		return serveLive(t, s, cfg, work, nil)
+	}
+	now := time.Now().UnixMilli()
+	week := []api.QuotaWindow{{Group: "weekly", Percent: 40, ResetsAt: now + 2*3600_000}}
+	peer := startQuota(api.AgentQuota{Agent: api.AgentCodex, PlanType: "pro", Windows: week, At: now})
+	hub := startQuota(api.AgentQuota{Agent: api.AgentClaude, Windows: week, At: now})
+	pairBoth(t, peer, hub)
+	lid, ok := peer.s.links.Of(hub.s.self)
+	if !ok {
+		t.Fatal("no link")
+	}
+	guest := hub.s.webWho(hub.addGuest("guest"), "guest")
+	if err := peer.s.st.ChangeAccess("link:"+lid, hub.s.self+"/*", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	peer.s.publishLinkAccess(lid)
+	given := func(who string) bool {
+		v, ok := hub.s.receivedAccess.Load(peer.s.self)
+		return ok && slices.ContainsFunc(v.(api.LinkAccess).Users, func(u api.MachineMember) bool { return u.Who == who && len(u.Harness) > 0 })
+	}
+	me := hub.s.personID(hub.s.meID())
+	for end := time.Now().Add(10 * time.Second); given(hub.s.self+"/*") || !given(me); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the peer's grants did not reach the hub")
+		}
+	}
+	fromPeer := func(who gate.Identity) bool {
+		t.Helper()
+		c := caller{Identity: who}
+		r := httptest.NewRequest("GET", "/v1/internal/home", nil)
+		w := httptest.NewRecorder()
+		hub.s.home(w, r.WithContext(context.WithValue(gate.NewContext(r.Context(), who), callerKey{}, c)))
+		var h api.Home
+		if err := json.Unmarshal(w.Body.Bytes(), &h); w.Code != 200 || err != nil {
+			t.Fatalf("home: %d %s", w.Code, w.Body)
+		}
+		return slices.ContainsFunc(h.Quota, func(w api.HomeWindow) bool { return w.Node == peer.s.self })
+	}
+	if apps, _ := hub.s.quotaPeers(caller{Identity: guest}); len(apps) != 0 {
+		t.Fatalf("a guest given no agent at the peer asks it: %v", apps)
+	}
+	if fromPeer(guest) {
+		t.Fatal("a guest given no agent there is shown the peer's quota")
+	}
+	if !fromPeer(hub.s.webWho(hub.s.meID(), meName)) {
+		t.Fatal("one given its agents is not shown the peer's quota, as the guest looked first")
+	}
+	if fromPeer(guest) {
+		t.Fatal("the guest is shown what was read for another")
 	}
 }

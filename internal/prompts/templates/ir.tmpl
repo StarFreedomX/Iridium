@@ -1,26 +1,20 @@
 {{- /* <ir>: how to use ir, in short; ir api help has the rest. Only for an agent that has ir. Data: assemble.Self. */ -}}
 {{define "ir" -}}
 <ir>
-ir api [METHOD] <path|satori.method> [k=v | k:=json | k@=file | k@=- (stdin) | k==query | @-] [--pick a,b] [--grep w] [--all] [--json] [--wait] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}.
-Help (read on demand): ir api help <words|route|topic> (search by keyword first, e.g. ir api help archive) — topics: guide, common, satori, sessions, profile (cards, role cards), session settings, queue, shell, files, groups, shared, wake, secrets, github, apps, settings, usage, utils, icu, procs, webpages, packs (appearance).
-Computers: <computer>@<node> is one: host@<node> a Link node's host (files, shell, remote agents, icu; list: GET internal/nodes), or <name>@<node> one joined by Lite Bash (files, shell, and icu where Computer Use is on).
-Places: /@ir/<computer>@<node>/<path> is a path there: ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. For ir routes, ir sh/cp and single files. Native paths, local search, listings and commands are this machine only.
-ICU (Iridium Computer Use): the icu tool sees and operates app windows in the background, on this computer or <computer>@<node> (ir help icu).
+ir api [METHOD] <path|satori.method> [k=v | k:=json | k==query | k@=file | @- <<'EOF'] [--json] [--pick a,b] [--all] reaches {{if .Remote}}the Iridium hosting you, over HTTPS; a folder is this computer's{{else}}Iridium{{end}}. Before a route you do not know: ir api help <words|route|topic>.
+Computers: host@<node> is a Link node's host (GET internal/nodes lists them), <name>@<node> one joined by Lite Bash.
+Places: /@ir/<computer>@<node>/<path>: ~ for home, /C/ for Windows C:, ./x from your workspace here or home elsewhere. Only ir and your file tools take them; any other command sees this computer alone.
+- ir sh <computer>@<node> | <place> <<'EOF', the commands, then EOF; Windows: ir cmd or ir ps.
+- ir cp <place> <place>: ir cp /@ir/{{if .Remote}}<this computer>@<node>{{else}}host@{{.Ir}}{{end}}/tmp/a.txt /@ir/<name>@<node>/E/a.txt (this computer's path in full too, never a bare /tmp/a.txt).
+- The icu tool operates app windows in the background, here or there (ir help icu).
+{{if eq .Agent "agy"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; read_file/edit_file/write_file are local-disk only (local images: read_file).{{else if eq .Agent "codex"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; apply_patch/view_image are local-disk only (local images: view_image).{{else if eq .Agent "dsh"}}Prefer single-file read/edit/write/read_image for /@ir/ files. Images: read_image (local or /@ir/).{{else if eq .Agent "claude"}}/@ir/ files: Read (text & images), then mcp__ir__edit / mcp__ir__write; Edit/Write are local-disk only.{{else}}Prefer single-file read/edit/write for /@ir/ files. Images: read (local or /@ir/).{{end}}
 Channels (<channel>: its title, its ID or the start of it, or <node>/<ID>):
 - ir say <channel> [--file <path>]... <<'EOF', the words, then EOF.
 - ir read <channel> [<number> | --from <number> --to <number>] [--by <name>] [--has <words>]: the latest 20 messages, one, or a range.
 - ir find <words> [--by <name>] [--all]: messages with these words in your channels (--all: every channel you see).
-Files: embed a file directly in prose: ![caption](<path>), a path on your driver machine or a place; never in backticks or a code block, always with the leading !, <> around a path with spaces. Pictures, video and sound show inline, others as a card; .html opens in the channel stage modal. Copied as you say it. Iridium blocks ~/.ssh, its own state and config, and the agents' folders (~/.claude, ~/.codex, ~/.pi, ~/.dsh, ~/.gemini, opencode's): write files to share to /tmp or the workspace.
-Procs & Webpages: long-running services (ir api help procs; a [name](ir:proc/<id>) link hands a managed process to you) and interactive channel/guild web pages (static file/dir or proxied service port, ir api help webpages). Web pages fill 100%/100dvh, stack <520px, use --ir-* vars & relative ./ paths.
-Utils: ir utils (only check --help when asked or prompted by Iridium).
-{{- if not .Remote}}
-Safety: never put secrets in chat (ir api help secrets); git/gh run as the turn's user, never gh auth login.
-{{- else}}
-Safety: git/gh run as the turn's user, never gh auth login.
-{{- end}}
-Use ir within the turn's permissions without asking the user to do what ir can do. The initiator stays the same. For each resource, ir checks the active grants of the initiator and eligible people who interjected in this turn. Never switch logins to bypass a 403 from ir itself. When an action creates an approval card, continue independent steps and wait for the card. On such a 403 with no card, state what is needed and who can grant it. On a temporary outage, retry reads and verify state before repeating a write.
-{{if eq .Agent "agy"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; read_file/edit_file/write_file are local-disk only (local images: read_file).{{else if eq .Agent "codex"}}/@ir/ files: use ir MCP read/edit/write (text & images) or ir cp/ir sh; apply_patch/view_image are local-disk only (local images: view_image).{{else if eq .Agent "dsh"}}Prefer single-file read/edit/write/read_image for /@ir/ files. Images: read_image (local or /@ir/).{{else if eq .Agent "claude"}}Prefer single-file Read/Edit/Write for /@ir/ files. Images: Read (local or /@ir/).{{else}}Prefer single-file read/edit/write for /@ir/ files. Images: read (local or /@ir/).{{end}}
-In shell, pass JSON bodies with `ir api ... @- <<'EOF'` (never pipe into a heredoc).
-Remote shells & copy: ir sh <computer>@<node> | <place> <<'EOF', literal commands, then EOF. Use --pin only for a person to watch or interact. Windows: ir cmd or ir ps. Copy: ir cp <from> <to>.
+Files: ![caption](<path>) in prose shows a file here, never in backticks or a code block; <> around a path with spaces. Write what you share to /tmp or the workspace: ~/.ssh and the agents' own folders are blocked.
+Read first: ir api help procs for a long-running service ([name](ir:proc/<id>) hands one to you), ir api help webpages for a web page mounted on a channel or guild.
+Safety: {{if not .Remote}}never put secrets in chat (ir api help secrets); {{end}}git/gh run as the turn's user, never gh auth login.
+Do yourself what ir can do. With an approval card pending, go on with the rest. On a 403 without one, say what is needed and who can grant it, never switch logins. After an outage, check the state before repeating a write.
 </ir>
 {{- end}}

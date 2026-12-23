@@ -421,7 +421,7 @@ var errNoSession = fmt.Errorf("%w", session.ErrNotFound)
 
 // seeing is session id if the caller sees it.
 func (s *Server) seeing(c caller, id string) (*api.SessionState, error) {
-	st, err := s.ss.State(id)
+	st, err := s.saidState(id)
 	if err != nil {
 		return nil, err
 	}

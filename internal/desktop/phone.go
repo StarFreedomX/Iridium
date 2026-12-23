@@ -180,7 +180,7 @@ func downloadName(raw string) (link, name string) {
 
 // back is the system's back key: the page shown goes back a step of its own; from its first page,
 // or with none, the app goes to the background. The app's own page goes back to the Iridium shown
-// before it.
+// before it, on a computer too (应用设置's keys back).
 func (u *ui) back(m *mainWin) {
 	u.mu.Lock()
 	shown, p, prev := m.shown, m.panes[m.shown], m.lastShown

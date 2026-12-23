@@ -39,7 +39,7 @@ func (s *Server) quota(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	apps := s.linkedNodes(nil)
+	apps, _ := s.quotaPeers(c)
 	got := readPeers(r.Context(), s, apps, func(rm *sessions.Remote) bool { return rm.Has("PeerQuota") }, func(ctx context.Context, rm *sessions.Remote) (api.Quota, error) {
 		return rm.PeerQuota(ctx, offset)
 	})

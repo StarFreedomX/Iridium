@@ -256,8 +256,13 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	// The turn it begins is the sender's doing: the woken agent's ir acts as that login, the
 	// channel's own agent's only when it is the one woken (origin.go).
 	origin := p.Origin
-	for _, t := range wake {
-		queued, err := r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: r.Chain.Reach(who, lk), Origin: &origin})
+	next := r.Chain.Reach(who, lk)
+	outcomes := deliverParallel(len(wake), func(i int) (bool, error) {
+		t := wake[i]
+		return r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: next, Origin: &origin})
+	})
+	for i, t := range wake {
+		queued, err := outcomes[i].queued, outcomes[i].err
 		if err != nil {
 			r.logf("relay: channel %s: message %d to %s: %v", ch, seq, t, err)
 			if errors.Is(err, sessions.ErrUnanswered) {
@@ -684,24 +689,108 @@ func (r *Relay) passOnWith(m channel.Message, sender string, overrideOrigin *gat
 		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, waitAgents)
 	}
 	next := r.Chain.Reach(who, lk)
-	go func() {
+	r.passes.start(func(baseCtx context.Context) {
+		outcomes := deliverParallel(len(wake), func(i int) (bool, error) {
+			if err := baseCtx.Err(); err != nil {
+				return false, err
+			}
+			ctx, cancel := context.WithTimeout(baseCtx, 60*time.Second)
+			defer cancel()
+			t := wake[i]
+			return r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: next, Origin: &o})
+		})
+		if baseCtx.Err() != nil {
+			return
+		}
 		var failed []string
-		for _, t := range wake {
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			_, err := r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: next, Origin: &o})
-			cancel()
-			if err != nil {
+		for i, t := range wake {
+			if err := outcomes[i].err; err != nil {
 				r.logf("relay: channel %s: message %d to %s: %v", m.Channel, m.Seq, t, err)
 				if errors.Is(err, sessions.ErrUnanswered) {
 					continue
 				}
 				failed = append(failed, t)
 				r.undelivered(m.Channel, m.Seq, by[t].Shown(), err, lk.Origin)
-				continue
 			}
 		}
 		r.handoffResult(m.Channel, m.Seq, sender, lk.Origin, m.D.Wait, wake, failed)
+	})
+}
+
+// passes tracks in-flight passOnWith deliveries so Relay.Close waits up to 5s before canceling and draining them.
+type passes struct {
+	mu     sync.Mutex
+	ctx    context.Context
+	cancel context.CancelFunc
+	closed bool
+	wg     sync.WaitGroup
+}
+
+func (p *passes) start(fn func(context.Context)) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+	if p.ctx == nil {
+		p.ctx, p.cancel = context.WithCancel(context.Background())
+	}
+	ctx := p.ctx
+	p.wg.Add(1)
+	p.mu.Unlock()
+	go func() {
+		defer p.wg.Done()
+		fn(ctx)
 	}()
+}
+
+func (p *passes) close() {
+	p.mu.Lock()
+	p.closed = true
+	cancel := p.cancel
+	p.mu.Unlock()
+	done := make(chan struct{})
+	go func() { p.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		if cancel != nil {
+			cancel()
+		}
+		return
+	case <-time.After(5 * time.Second):
+	}
+	if cancel != nil {
+		cancel()
+	}
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+	}
+}
+
+type deliverOutcome struct {
+	queued bool
+	err    error
+}
+
+func deliverParallel(n int, fn func(i int) (bool, error)) []deliverOutcome {
+	res := make([]deliverOutcome, n)
+	if n <= 1 {
+		for i := range n {
+			res[i].queued, res[i].err = fn(i)
+		}
+		return res
+	}
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res[i].queued, res[i].err = fn(i)
+		}()
+	}
+	wg.Wait()
+	return res
 }
 
 // RelayOf is what block b of session's record was given as by a channel (satori.Relayer): the

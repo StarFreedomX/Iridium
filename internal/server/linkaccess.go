@@ -469,12 +469,42 @@ func receivedShares(grant store.Access, offered []string) []string {
 }
 
 func (s *Server) receivedHasShares(grant store.Access, app string) bool {
+	return len(s.receivedSharesAt(grant, app)) > 0
+}
+
+// receivedSharesAt are the agents app offers of those grant, given there, has.
+func (s *Server) receivedSharesAt(grant store.Access, app string) []string {
 	v, ok := s.receivedAccess.Load(app)
 	if !ok {
-		return false
+		return nil
 	}
 	a := v.(api.LinkAccess)
-	return a.On && len(receivedShares(grant, a.Offered)) > 0
+	if !a.On {
+		return nil
+	}
+	return receivedShares(grant, a.Offered)
+}
+
+// quotaPeers are the linked Iridiums to ask for their agents' quota on c's account, and what each
+// answers by (as): two callers with the same as are answered the same. One known to give c no
+// agent is not asked: it refuses, and Home, open, asks every few seconds (14,564 refusals in the
+// log of 2026-12-23). A hint alone: the peer still judges each call.
+func (s *Server) quotaPeers(c caller) (apps []string, as string) {
+	var b strings.Builder
+	apps = s.linkedNodes(func(app string) bool {
+		if c.Web() || c.Host() {
+			if grant, known := s.receivedGrant(c, app); known {
+				shares := s.receivedSharesAt(grant, app)
+				if len(shares) > 0 {
+					fmt.Fprintf(&b, "|%s:%s", app, strings.Join(shares, ","))
+				}
+				return len(shares) > 0
+			}
+		}
+		fmt.Fprintf(&b, "|%s?%s", app, c.ID())
+		return true
+	})
+	return apps, b.String()
 }
 
 func allowsPeerCall(l serverlink.Link, method string, grant store.Access) bool {
