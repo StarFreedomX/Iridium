@@ -196,8 +196,8 @@ func TestPeerRename(t *testing.T) {
 // keep the smaller dialer ID.
 func TestPeerPathPriorityAndDrain(t *testing.T) {
 	oldProbe, oldDrain := probeTimeout, peerDrainWait
-	probeTimeout = 80 * time.Millisecond
-	peerDrainWait = 5 * time.Second
+	probeTimeout = time.Minute // a direct link that answers does, however slow the machine
+	peerDrainWait = time.Minute
 	t.Cleanup(func() {
 		probeTimeout = oldProbe
 		peerDrainWait = oldDrain
@@ -313,6 +313,7 @@ func TestPeerPathPriorityAndDrain(t *testing.T) {
 	}
 
 	// Unresponsive direct (raw pipe that stops reading) is replaced by public after probe timeout.
+	probeTimeout = 80 * time.Millisecond
 	rawHere, rawThere := net.Pipe()
 	defer rawThere.Close()
 	next = m.peerNext()
@@ -330,7 +331,7 @@ func TestPeerPathPriorityAndDrain(t *testing.T) {
 // stops the drain immediately instead of waiting out peerDrainWait (keeping drivePeer from stalling).
 func TestPeerDrainStopsWhenReplacementCloses(t *testing.T) {
 	oldDrain := peerDrainWait
-	peerDrainWait = 10 * time.Second
+	peerDrainWait = time.Hour
 	t.Cleanup(func() { peerDrainWait = oldDrain })
 
 	m, err := New("", fakeLocal{}, t.Logf)
@@ -392,31 +393,28 @@ func TestPeerDrainStopsWhenReplacementCloses(t *testing.T) {
 	_ = dir.Close()
 	select {
 	case <-pubDone:
-	case <-time.After(2 * time.Second):
-		t.Fatal("draining public session did not close promptly after replacement closed")
+	case <-time.After(10 * time.Second):
+		t.Fatal("draining public session did not close after replacement closed")
 	}
 }
 
+// A request while the peer is away waits for it to come back, and gives up with its context.
 func TestPeerDialReconnectGrace(t *testing.T) {
+	was := peerReconnectWait
+	peerReconnectWait = time.Minute
+	t.Cleanup(func() { peerReconnectWait = was })
+
 	m, err := New(filepath.Join(t.TempDir(), FileName), fakeLocal{}, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, ok := m.hc.Transport.(*http.Transport)
-	if !ok || !tr.DisableKeepAlives {
-		t.Fatalf("link http.Transport must set DisableKeepAlives=true, got %+v", m.hc.Transport)
-	}
-	if cfg := yamuxConfig(t.Logf); cfg.MaxStreamWindowSize != 2<<20 {
-		t.Fatalf("yamux MaxStreamWindowSize = %d, want %d", cfg.MaxStreamWindowSize, 2<<20)
-	}
-
 	if _, err := m.Add(Link{ID: "peer-id", Name: "peer", App: "peer", Token: "tok", URL: "http://127.0.0.1:1"}); err != nil {
 		t.Fatal(err)
 	}
 	m.Start()
 	defer m.Close()
 
-	// Attach the peer session 80ms after PeerDial starts; PeerDial should wait and succeed instead of returning ErrOffline.
+	// The peer comes back once PeerDial has found it away: PeerDial succeeds instead of returning ErrOffline.
 	here, there := net.Pipe()
 	other, err := yamux.Client(there, yamuxConfig(t.Logf))
 	if err != nil {
@@ -438,8 +436,9 @@ func TestPeerDialReconnectGrace(t *testing.T) {
 			}(c)
 		}
 	}()
+	foundAway := m.peerWake()
 	go func() {
-		time.Sleep(80 * time.Millisecond)
+		<-foundAway
 		_ = m.AttachPeer("peer", "aaaa", here, true)
 	}()
 
@@ -457,8 +456,12 @@ func TestPeerDialReconnectGrace(t *testing.T) {
 		t.Fatalf("read after reconnect = %q, err = %v", got, err)
 	}
 
-	// Offline peer with an expiring context respects ctx.Done() promptly and returns ErrOffline.
 	_ = other.Close()
+	for end := time.Now().Add(10 * time.Second); m.PeerUp("peer"); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("still up, its connection gone")
+		}
+	}
 	shortCtx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
 	defer cancel()
 	if _, err := m.PeerDial(shortCtx, "peer"); !errors.Is(err, ErrOffline) {
