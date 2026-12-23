@@ -311,7 +311,7 @@ func (m *Manager) CreateWorkspace(path, name string, color ...api.Color) (api.Wo
 		if path == "" {
 			return api.Workspace{}, errors.New("a group needs a name")
 		}
-		name = folderName(at.Path)
+		name = place.Base(at.Path)
 	}
 	id, err := m.o.Store.AddWorkspace(name, path)
 	if err != nil {
@@ -334,17 +334,6 @@ func (m *Manager) CreateWorkspace(path, name string, color ...api.Color) (api.Wo
 	}
 	m.PublishGuilds()
 	return m.workspace(store.Workspace{ID: id, Name: name, Path: path, Color: string(c)}, nil), nil
-}
-
-func folderName(p string) string {
-	t := strings.TrimRight(p, `/\`)
-	if i := strings.LastIndexAny(t, `/\`); i >= 0 && i < len(t)-1 {
-		return t[i+1:]
-	}
-	if t == "" {
-		return p
-	}
-	return t
 }
 
 func (m *Manager) UpdateWorkspace(id int64, name, path *string) error {
