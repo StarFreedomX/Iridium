@@ -10,7 +10,7 @@
 import { faultOf, faultText } from "../../faults";
 import { JoiningRows } from "./joining";
 import { flushSync } from "react-dom";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { api, sat } from "../../api/client";
 import type { Ask, Block, ChannelReads, ChannelUnreads, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
@@ -414,9 +414,10 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const who = personWho(self, terminals, list ?? [], workspaces ?? [], s);
   const whoNow = useRef(who);
   whoNow.current = who;
-  const mine = useMemo(() => (a: Person) => whoNow.current(a).mine, [self.id, terminals]);
+  const mine = useMemo(() => mineBy(whoNow), [self.id, terminals]);
   // The conversation, as the log gives it (log.ts, rows.ts): its rows in order, under their heads.
   const groups = log.groups(mine);
+  useEffect(() => () => log.undraw(), [log]);
   const hidden = useMemo(() => doneBefore(log.msgs), [log.msgs]);
   const before = useMemo(() => wordsBefore(log.msgs), [log.msgs]);
   // Words between agents fold when long (folds.ts betweenAgents).
@@ -954,6 +955,10 @@ export function personWho(self: Parameters<typeof sourceOf>[2], terminals: Param
     return { who: yours(known ? { ...known, name: m.name || known.name, ...(m.device ? { device: m.device } : {}) } : { id: m.id, name: m.name, device: m.device ?? "none" }), mine };
   };
 }
+
+/** Whether a person is the one looking, by the who of now. Kept with the log: made out here, for one
+ *  made in a draw holds all that draw had. */
+const mineBy = (now: RefObject<Who>) => (a: Person) => now.current(a).mine;
 
 /** Where a session's usage is asked for (route.ts UsageAt): another Iridium's, by the session
  *  (asked of it, as its quota is); this one's, everyone's here. */

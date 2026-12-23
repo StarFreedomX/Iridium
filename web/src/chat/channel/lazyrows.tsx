@@ -12,7 +12,7 @@
 //
 // Rows far from what is seen are boxes again once measured, drawn as they come near: only what
 // is around the view is ever in the page, however long the conversation (kumo, 2026-12-18).
-import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { startTransition, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { useChatSizes } from "../size";
 import { persistedRowHeights, pruneRowHeights, rememberRowHeight } from "./rowheights";
@@ -101,6 +101,22 @@ export function boxes<G extends { key: string }>(rows: readonly G[], seen: Reado
   return out.size >= MIN ? out : null;
 }
 
+type Boxes = { els: Map<string, HTMLDivElement>; of: WeakMap<Element, string>; outside: Set<string>; ro: RefObject<ResizeObserver | null>; reach: RefObject<IntersectionObserver | null>; near: RefObject<IntersectionObserver | null> };
+/** A row's box come and gone. Kept as long as the row is, so made out here: made in a draw, it
+ *  holds all that draw had, the page's too (its children's): the session list, the log. A row of
+ *  each draw held one of each (2026-12-23: 43 lists of 2000 sessions after 90 s of an agent's words). */
+const boxRef = ({ els, of, outside, ro, reach, near }: Boxes, key: string) => (el: HTMLDivElement | null) => {
+  const was = els.get(key);
+  if (el === was) return;
+  if (was) (ro.current?.unobserve(was), reach.current?.unobserve(was), near.current?.unobserve(was), els.delete(key), outside.delete(key));
+  if (!el) return;
+  els.set(key, el);
+  of.set(el, key);
+  ro.current?.observe(el);
+  reach.current?.observe(el);
+  near.current?.observe(el);
+};
+
 /** The rows of a conversation, each in its own box (className), drawn by children. owner: what
  *  the conversation is kept by (its log): the heights are kept with it and go with it. same:
  *  whether a row is what it was when its height was taken.
@@ -154,29 +170,21 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
     for (const g of rows.slice(-LIVE)) tail.add(g.key);
   });
 
-  /** What tells which rows are far off (reach), and which near (near). */
+  /** What tells which rows are far off (reach), and which near (near); each row's height (ro). */
   const reach = useRef<IntersectionObserver | null>(null);
   const near = useRef<IntersectionObserver | null>(null);
-  const ref = (key: string) => (el: HTMLDivElement | null) => {
-    const was = els.get(key);
-    if (el === was) return;
-    if (was) (ro.current?.unobserve(was), reach.current?.unobserve(was), near.current?.unobserve(was), els.delete(key), outside.delete(key));
-    if (!el) return;
-    els.set(key, el);
-    of.set(el, key);
-    ro.current?.observe(el);
-    reach.current?.observe(el);
-    near.current?.observe(el);
-  };
+  const ro = useRef<ResizeObserver | null>(null);
+  /** The rows beyond FAR now, by key, as reach tells. */
+  const outside = useRef(new Set<string>()).current;
+  const box = useRef<Boxes>({ els, of, outside, ro, reach, near }).current;
   const refs = useRef(new Map<string, (el: HTMLDivElement | null) => void>()).current;
   const refOf = (key: string) => {
     let f = refs.get(key);
-    if (!f) refs.set(key, (f = ref(key)));
+    if (!f) refs.set(key, (f = boxRef(box, key)));
     return f;
   };
 
   // Each row's height as it is drawn, kept for the next time it is come back to.
-  const ro = useRef<ResizeObserver | null>(null);
   useLayoutEffect(() => {
     const r = new ResizeObserver((es) => {
       for (const e of es) {
@@ -214,8 +222,6 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
   // 80 000 elements and 1.4 GB in the Mac app after an afternoon); come within a pane, it is drawn
   // again (near). Between the two it stays as it is, so a row at the edge does not come and go.
   // The last rows never: they are the ones written on; nor one going.
-  /** The rows beyond FAR now, by key, as reach tells. */
-  const outside = useRef(new Set<string>()).current;
   const pending = useRef<(() => void) | null>(null);
   const boxFar = () => {
     if (pending.current) return;

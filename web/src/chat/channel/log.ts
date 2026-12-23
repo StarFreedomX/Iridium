@@ -377,6 +377,11 @@ export class ChannelLog {
     this.drawn = { v: this.version, mine, groups, msgs: this.msgs, more: this.more, placed: this.placed.size, sent: !!sent.length };
     return groups;
   }
+  /** The page gone: what it drew goes with it. 128 of these are kept (KEPT), and what tells who is
+   *  looking holds the page's whole list of sessions as it was. */
+  undraw() {
+    this.drawn = undefined;
+  }
 }
 
 /** A channel kept while another is open. */
