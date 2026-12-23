@@ -1,6 +1,7 @@
 // 成员 (kumo #733, #736, #752, #755, #760, #766, #772, #897, #930, #971, #974, #994, #1008, #1022):
 // one card a member, collapsed by default and unfolding downward on press: 设为管理员, then
-// Harness and groups as chips. Access is configured directly per person with no Link-level ceiling.
+// Harness and groups as chips. On a Link, 默认配置 over them is what one with no row of its own has; a row
+// of its own may give more or less, there is no Link-level ceiling.
 import { useQueryClient } from "@tanstack/react-query";
 import { useServer } from "./at";
 import { useQuery } from "./api/query";
@@ -13,7 +14,7 @@ import { useOwn } from "./github";
 import { GroupMark, useShownGroups, useAccessWrite } from "./guest";
 import { t, useLang } from "./i18n";
 import { AddItemRow } from "./itemrow";
-import { ALL, BoundTag, EMPTY_LINK_DEFAULT, HOST_DEFAULT, HUES, memberKit, MemberCard as Card, Part, Rights, rowOf, type Row } from "./memberparts";
+import { ALL, BoundTag, DefaultCard, EMPTY_LINK_DEFAULT, HOST_DEFAULT, HUES, memberKit, MemberCard as Card, Part, ResetKey, Rights, rowOf, type Row } from "./memberparts";
 import { accessQ, isPersonLogin, peerLoginsQ } from "./machineroster";
 import { Unfold } from "./rows";
 import { showSecret, useSecret } from "./secrets";
@@ -292,14 +293,25 @@ export function LocalMembers({ logins, onRemove, own }: { logins: Login[]; onRem
 }
 
 /** who's rights on machine ("host" or "link:<id>"), in a page of its own or a person's card: the
- *  row its member card has, by the same Rights. */
+ *  row its member card has, by the same Rights. On a Link, under them 恢复默认, or 默认 where it has
+ *  no row of its own. */
 export function AccessRights({ machine, who }: { machine: string; who: string }) {
   const rows = useRows(machine);
   const groups = useShownGroups();
   const link = machine !== "host";
-  const row = rowOf(rows.get(who) ?? (link ? rows.get(`${who.slice(0, who.indexOf("/"))}/*`) : undefined)) ?? (link ? EMPTY_LINK_DEFAULT : HOST_DEFAULT);
-  return <Rights kind="person" row={row} {...(rows.known(who) ? { put: (p: Partial<Row>) => rows.put(who, { ...row, ...p }) } : {})} kinds={AGENTS} groups={groups} groupIds={groups.map((g) => g.id)} />;
+  const own = rowOf(rows.get(who));
+  const row = own ?? (link ? (rowOf(rows.get(everyoneOf(who))) ?? EMPTY_LINK_DEFAULT) : HOST_DEFAULT);
+  const known = rows.known(who);
+  return (
+    <>
+      <Rights kind="person" row={row} {...(known ? { put: (p: Partial<Row>) => rows.put(who, { ...row, ...p }) } : {})} kinds={AGENTS} groups={groups} groupIds={groups.map((g) => g.id)} />
+      {link && known && <div className="mt-2.5 flex h-7 items-center text-xs text-ink-3">{own ? <ResetKey onClick={() => rows.drop(who)} /> : t("members.default")}</div>}
+    </>
+  );
 }
+
+/** The row of 默认配置 for who, "<node>/<login>": "<node>/*". */
+const everyoneOf = (who: string) => `${who.slice(0, who.indexOf("/"))}/*`;
 
 const INVITE_HARNESS = "ir:invite-harness";
 /** What an invite gives at first: the Harness the last one made here gave, nothing else. */
@@ -322,7 +334,6 @@ export function useLinkPeople(l: ServerLink, peerLogins: Login[], online = true)
   const rows = useRows(machine);
   const peerNode = l.app ?? "";
   const { data: livePeerLogins } = useQuery({ ...peerLoginsQ(peerNode), enabled: !!peerNode && online });
-  const wildcardWho = peerNode ? `${peerNode}/*` : "";
 
   const byWho = new Map<string, { who: string; name: string; avatar?: string }>();
   for (const p of peerLogins) {
@@ -336,15 +347,15 @@ export function useLinkPeople(l: ServerLink, peerLogins: Login[], online = true)
     byWho.set(who, { who, name: p.name || p.id, ...(p.avatar ? { avatar: p.avatar } : {}) });
   }
   for (const u of rows.all) {
-    if (!u.who || u.who === wildcardWho || u.who.endsWith("/*") || byWho.has(u.who)) continue;
+    if (!u.who || u.who.endsWith("/*") || byWho.has(u.who)) continue;
     const slash = u.who.indexOf("/");
     const login = slash > 0 ? u.who.slice(slash + 1) : u.who;
     byWho.set(u.who, { who: u.who, name: login });
   }
-  return { people: [...byWho.values()], byWho, rows, wildcardWho };
+  return { people: [...byWho.values()], byWho, rows };
 }
 
-/** A Link's member page: per-person cards with no Link-level ceiling; lists all peer logins
+/** A Link's member page: 默认配置, then a card a login; lists all peer logins
  *  (fetched live from the peer when online, merged with cached logins and explicit roster rows)
  *  plus an inline add control for offline or 3-hop logins. */
 export function LinkMembers({
@@ -360,23 +371,12 @@ export function LinkMembers({
   const allGroups = useShownGroups();
   const may = useEditor();
   const peerNode = l.app ?? "";
-  const { people, byWho, rows, wildcardWho } = useLinkPeople(l, peerLogins);
+  const { people, byWho, rows } = useLinkPeople(l, peerLogins);
   const [adding, setAdding] = useState(false);
   const [input, setInput] = useState("");
 
-  const rawWild = wildcardWho ? rowOf(rows.get(wildcardWho)) : undefined;
-
-  const writePerson = (targetWho: string, nextRow: Row) => {
-    if (rawWild && wildcardWho) {
-      rows.drop(wildcardWho);
-      for (const other of people) {
-        if (other.who !== targetWho && !rows.get(other.who)) {
-          rows.put(other.who, { ...rawWild, shareLink: false });
-        }
-      }
-    }
-    rows.put(targetWho, { ...nextRow, shareLink: false });
-  };
+  const everyone = peerNode ? `${peerNode}/*` : "";
+  const deflt = rowOf(rows.get(everyone)) ?? EMPTY_LINK_DEFAULT;
 
   const typed = input.trim();
   const addTarget = typed ? (typed.includes("/") ? typed : peerNode ? `${peerNode}/${typed}` : "") : "";
@@ -392,31 +392,33 @@ export function LinkMembers({
 
   const submitAdd = () => {
     if (!canAdd) return;
-    writePerson(addTarget, EMPTY_LINK_DEFAULT);
+    // A row of its own from the start, or it would not be listed: what 默认配置 gives it, which
+    // reaches the other Iridium's own logins alone.
+    rows.put(addTarget, addNode === peerNode ? deflt : EMPTY_LINK_DEFAULT);
     setInput("");
     setAdding(false);
   };
 
   return (
     <div className="flex flex-col gap-1">
+      {everyone && <DefaultCard who={everyone} row={deflt} kinds={AGENTS} groups={allGroups} {...(manage && may(everyone) && rows.known(everyone) ? { write: (r: Row) => rows.put(everyone, r) } : {})} />}
       {people.length === 0 ? (
         <p className="m-0 px-2.5 py-2 text-xs text-ink-3">{t("manage.none")}</p>
       ) : (
         people.map((p) => {
-          const row = rowOf(rows.get(p.who)) ?? rawWild;
           const editable = manage && may(p.who) && rows.known(p.who);
           return (
             <MemberCard
               key={p.who}
               who={p.who}
-              kind="person"
+              kind="peer"
               face={<Avatar src={p.avatar} name={p.name} size={32} />}
               name={p.name}
-              row={row}
-              deflt={EMPTY_LINK_DEFAULT}
+              row={rowOf(rows.get(p.who))}
+              deflt={p.who.startsWith(`${peerNode}/`) ? deflt : EMPTY_LINK_DEFAULT}
               kinds={AGENTS}
               groups={allGroups}
-              {...(editable ? { write: (r: Row) => writePerson(p.who, r) } : {})}
+              {...(editable ? { write: (r: Row) => rows.put(p.who, r), reset: () => rows.drop(p.who) } : {})}
             />
           );
         })

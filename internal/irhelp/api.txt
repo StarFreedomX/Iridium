@@ -282,7 +282,7 @@ PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  
 PUT internal/apps/{id}/color {color} -> App  a Bot's colour over its name: a preset, #rrggbb or "" none; who manages it or its creator
 PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's device (an app has none); not a guest
 GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID> or secret:<NAME> (members see their own grant)
-PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only. For host, {who} also accepts an approved app login <node>/<app>/<login>. The app may act with any role granted to its logins.
+PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only. On link:<ID>, <node>/* is the default of its logins with no row of their own: harness and groups, no admin. For host, {who} also accepts an approved app login <node>/<app>/<login>. The app may act with any role granted to its logins.
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
 PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in the local terminal only; a Computer's or a credential's, by its Master (its roster cleared). Links have none
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest

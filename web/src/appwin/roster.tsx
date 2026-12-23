@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Color } from "../api/types.gen";
 import type { Shown } from "../guest";
 import { GroupChip } from "../groupchip";
-import { BoundTag, EMPTY_LINK_DEFAULT, FoldCard, HOST_DEFAULT, memberKit, MemberCard, Part, Summary, type Row } from "../memberparts";
+import { BoundTag, DefaultCard, EMPTY_LINK_DEFAULT, FoldCard, HOST_DEFAULT, memberKit, MemberCard, Part, Summary, type Row } from "../memberparts";
 import { colorVar } from "../tagcolor";
 import { AGENTS, IconKey, PopSurface, Switch, TerminalIcon, cn } from "../ui";
 import { ask } from "./bridge";
@@ -26,6 +26,9 @@ const WORDS: Record<string, string> = {
   "members.allGroups": "全部群组",
   "members.groupCount": "{n} 个群组",
   "members.noGroups": "无群组",
+  "members.default": "默认",
+  "members.reset": "恢复默认",
+  "members.defaultAccess": "默认配置",
 };
 memberKit({
   say: (key, vars) => w(WORDS[key] ?? key, vars),
@@ -37,6 +40,7 @@ memberKit({
     ),
 });
 
+/** A row to write: of the Link with nothing in it but who, it is taken back (恢复默认). */
 type Write = { who: string; shell?: boolean } & RosterRow;
 /** Sends rows and shows them at once. */
 export type Grant = (url: string, pc: boolean, rows: Write[]) => void;
@@ -50,19 +54,11 @@ export function granted(r: Roster, url: string, pc: boolean, rows: Write[]): Ros
     const x = rows.find((y) => y.who === m.who);
     if (!x) return m;
     const { who: _, shell, ...row } = x;
-    const none = pc ? !shell && !row.icu : url !== "" && !row.admin && !row.all && !row.guilds?.length && !row.harness?.length;
+    const none = pc ? !shell && !row.icu : !row.harness;
     const { [pc ? "pc" : "node"]: __, ...rest } = m;
     return none ? rest : { ...rest, [pc ? "pc" : "node"]: row };
   };
   return { ...r, places: (r.places ?? []).map((p) => (p.url === url ? { ...p, members: p.members.map(put) } : p)) };
-}
-
-/** A row of the Link for m; while everyone of its Iridium has one, that one goes and each of the
- *  others gets it for its own (members.tsx LinkMembers). */
-function linkRows(p: RosterPlace, m: RosterMember, next: Row): Write[] {
-  const all = p.members.find((x) => x.every);
-  if (!all?.node) return [{ who: m.who, ...rosterRow(next) }];
-  return [{ who: all.who }, ...p.members.filter((x) => !x.every && !x.node && x.who !== m.who).map((x) => ({ who: x.who, ...all.node })), { who: m.who, ...rosterRow(next) }];
 }
 
 const PC = [
@@ -74,7 +70,9 @@ function Member({ p, m, mods, groups, grant }: { p: RosterPlace; m: RosterMember
   const here = p.url === "";
   const everyone = p.members.find((x) => x.every);
   const node = p.hasNode && !m.every;
-  const row = here ? rowOf(m.node) : rowOf(m.node ?? everyone?.node);
+  const row = rowOf(m.node);
+  // What one with no row has (docs/access.md "默认配置").
+  const deflt = here ? HOST_DEFAULT : (rowOf(everyone?.node) ?? EMPTY_LINK_DEFAULT);
 
   // Its Master and one who runs the computer there have both, whatever is written; what everyone
   // has, each has.
@@ -116,7 +114,7 @@ function Member({ p, m, mods, groups, grant }: { p: RosterPlace; m: RosterMember
     </span>
   );
   const summary = node ? (
-    <Summary row={m.master ? { ...HOST_DEFAULT, all: true } : (row ?? (here ? HOST_DEFAULT : EMPTY_LINK_DEFAULT))} kinds={AGENTS} groups={groups.length} lead={lead || undefined} />
+    <Summary row={m.master ? { ...HOST_DEFAULT, all: true } : (row ?? deflt)} kinds={AGENTS} groups={groups.length} deflt={!here && !row} lead={lead || undefined} />
   ) : (
     <span className="flex h-[18px] items-center text-[11.5px] text-ink-3">{lead || (p.hasPc && !p.waiting && w("无权限"))}</span>
   );
@@ -129,10 +127,11 @@ function Member({ p, m, mods, groups, grant }: { p: RosterPlace; m: RosterMember
       name={m.every ? w("全体成员") : m.name}
       master={!!m.master}
       row={row}
-      deflt={here ? HOST_DEFAULT : EMPTY_LINK_DEFAULT}
+      deflt={deflt}
       kinds={AGENTS}
       groups={groups}
-      write={(next) => grant(p.url, false, here ? [{ who: m.who, ...rosterRow(next) }] : linkRows(p, m, next))}
+      write={(next) => grant(p.url, false, [{ who: m.who, ...rosterRow(next) }])}
+      {...(here || !node ? {} : { reset: () => grant(p.url, false, [{ who: m.who }]) })}
       summary={summary}
       first={pc}
       {...(here ? {} : { noRights: !node })}
@@ -163,6 +162,7 @@ function PlaceCard({ p, peer, st, groups, grant, open }: { p: RosterPlace | unde
     box.current?.scrollIntoView?.({ block: "nearest" });
   }, [open]);
   const members = p?.members.filter((m) => !m.every || m.pc) ?? [];
+  const everyone = p?.hasNode ? p.members.find((m) => m.every) : undefined;
   const name = peer?.name ?? w("本机");
   // It opens on what is in it, whole: pressed before that is read, it opens as it comes.
   const bare = members.length === 0 && !p?.invite;
@@ -188,6 +188,7 @@ function PlaceCard({ p, peer, st, groups, grant, open }: { p: RosterPlace | unde
         }
       >
         <div className="flex flex-col gap-1">
+          {p && everyone && <DefaultCard who={`default:${everyone.who}`} row={rowOf(everyone.node) ?? EMPTY_LINK_DEFAULT} kinds={AGENTS} groups={groups} write={(next) => grant(p.url, false, [{ who: everyone.who, ...rosterRow(next) }])} />}
           {p && members.map((m) => <Member key={m.who} p={p} m={m} mods={st.mod} groups={groups} grant={grant} />)}
           {p?.invite && (
             <button type="button" onClick={() => ask("ir:console:people:" + p.url)} className="g-press flex h-[52px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-sm text-ink-3 hover:g-picked hover:text-ink">

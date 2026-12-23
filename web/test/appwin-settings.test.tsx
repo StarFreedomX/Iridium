@@ -178,14 +178,31 @@ describe("应用设置", () => {
     await p.close();
   });
 
-  test("over a Link, one member's rights changed: everyone's row goes, each of the others keeps it", async () => {
+  test("over a Link, one member's rights changed: its row alone; 默认配置 has a card, 恢复默认 gives a row up", async () => {
     const p = await open({ console: sample({ mod: { ...sample().mod, agent: { on: true } } }), roster: roster(true), focusServer: "https://beta.example" });
     const ann = p.host.querySelector<HTMLElement>('[data-member="b/ann"]')!;
     await act(async () => ann.querySelector<HTMLElement>("[role=button]")!.click());
     await p.press("日常", ann);
     expect(p.sent("grant")).toEqual([
-      { url: "https://beta.example", pc: false, rows: [{ who: "b/*" }, { who: "b/kumo", harness: ["claude"] }, { who: "b/ann", admin: false, all: false, guilds: [3], harness: ["claude"] }] },
+      { url: "https://beta.example", pc: false, rows: [{ who: "b/ann", admin: false, all: false, guilds: [3], harness: ["claude"] }] },
     ]);
+    const kumo = p.host.querySelector<HTMLElement>('[data-member="b/kumo"]')!;
+    expect(kumo.textContent).toContain("默认");
+    expect(ann.querySelector("[role=button]")!.textContent).not.toContain("默认");
+    // All of it taken: a row that gives nothing, not the default again.
+    await p.press("日常", ann);
+    await p.press("Claude", ann);
+    expect(p.sent("grant").at(-1).rows).toEqual([{ who: "b/ann", admin: false, all: false, guilds: [], harness: [] }]);
+    expect(ann.querySelector("[role=button]")!.textContent).toContain("无 Harness");
+    await p.press("恢复默认", ann);
+    expect(p.sent("grant").at(-1).rows).toEqual([{ who: "b/ann" }]);
+    expect(ann.querySelector("[role=button]")!.textContent).toContain("默认");
+
+    const all = p.host.querySelector<HTMLElement>('[data-member="default:b/*"]')!;
+    await act(async () => all.querySelector<HTMLElement>("[role=button]")!.click());
+    await p.press("Codex", all);
+    expect(p.sent("grant").at(-1).rows).toEqual([{ who: "b/*", admin: false, all: false, guilds: [], harness: ["claude", "codex"] }]);
+    expect(kumo.querySelector('[aria-label="Codex"]')).toBeTruthy();
     await p.close();
   });
 

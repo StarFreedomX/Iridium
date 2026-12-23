@@ -705,6 +705,57 @@ func TestLinkMemberRowDirectWithoutCeiling(t *testing.T) {
 	}
 }
 
+// 默认配置 of a Link (docs/access.md), its row "<node>/*": a login with no row of its own has it,
+// changed as it is; one with a row has that alone, more or less; its row taken back, it follows
+// again. None set: nothing.
+func TestLinkDefaultRow(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	id, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("missing Link")
+	}
+	g, err := a.s.st.AddWorkspace("one", a.work+"/one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	everyone, alice, bob := b.s.self+"/*", b.s.personID(b.addPanel("alice")), b.s.personID(b.addPanel("bob"))
+	set := func(code int, who string, harness []string, guilds []int64, admin bool) {
+		t.Helper()
+		a.want(code, "web", "PUT", grantPath("link:"+id, who), map[string]any{"admin": admin, "all": false, "guilds": guilds, "harness": harness, "shareLink": false}, nil)
+	}
+	unset := func(who string) {
+		t.Helper()
+		a.want(200, "web", "DELETE", grantPath("link:"+id, who), nil, nil)
+	}
+	has := func(who string, harness []string, guilds []int64) {
+		t.Helper()
+		l, _ := a.s.links.Get(id)
+		got := a.s.linkGrant(l, gate.Identity{Self: a.s.self, Node: true, App: b.s.self, Login: strings.TrimPrefix(who, b.s.self+"/")}, true)
+		if got.Admin || got.Bash || got.All || !slices.Equal(got.Harness, harness) || !slices.Equal(got.Guilds, guilds) {
+			t.Fatalf("%s: %+v, want %v %v", who, got, harness, guilds)
+		}
+	}
+	unset(everyone)
+	has(alice, nil, nil)
+
+	set(403, everyone, []string{"claude"}, nil, true) // never 管理员
+	set(200, everyone, []string{"claude"}, []int64{g}, false)
+	has(alice, []string{"claude"}, []int64{g})
+	has(bob, []string{"claude"}, []int64{g})
+
+	set(200, alice, []string{"claude", "codex"}, nil, false)
+	set(200, everyone, []string{"agy"}, []int64{g}, false)
+	has(alice, []string{"claude", "codex"}, nil)
+	has(bob, []string{"agy"}, []int64{g})
+	set(200, alice, []string{}, nil, false) // nothing, of its own
+	has(alice, nil, nil)
+
+	unset(alice)
+	has(alice, []string{"agy"}, []int64{g})
+}
+
 func TestLinkPeerLoginsAPI(t *testing.T) {
 	t.Parallel()
 	a, b := start(t), start(t)

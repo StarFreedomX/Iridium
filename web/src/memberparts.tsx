@@ -1,7 +1,7 @@
 // A member's card and its parts, drawn from what they are given: the members' pages (members.tsx)
 // and the desktop app's 权限配置 (appwin/roster.tsx), each giving its own words (memberKit).
 import { useId, useState, type ReactNode } from "react";
-import { ChevronRight, Link2, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ChevronRight, Link2, LoaderCircle, ShieldCheck, Users } from "lucide-react";
 import type { Agent, MachineMember } from "./api/types.gen";
 import { GroupChip } from "./groupchip";
 import type { Shown } from "./guest";
@@ -32,6 +32,7 @@ export const EMPTY_LINK_DEFAULT: Row = { admin: false, all: false, guilds: [], h
 
 const uses = (h: string[], k: string) => h.includes(ALL) || h.includes(k);
 
+/** person: a login here; peer: one of a linked Iridium, with 默认 on its card where it has no row. */
 export type Kind = "person" | "peer" | "actor";
 
 export const HUES = ["var(--tag-blue)", "var(--tag-purple)", "var(--tag-orange)", "var(--tag-green)", "var(--tag-red)", "var(--tag-yellow)"];
@@ -269,6 +270,37 @@ export function FoldCard({
   );
 }
 
+/** 恢复默认: a row of its own given up for 默认配置. */
+export function ResetKey({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
+      {t("members.reset")}
+    </button>
+  );
+}
+
+/** 默认配置 of a Link (docs/access.md "默认配置"): what each of its logins with no row of its own
+ *  has, over the members' cards; Harness and groups, never 管理员. */
+export function DefaultCard({ who, row, kinds, groups, write }: { who: string; row: Row; kinds: string[]; groups: Shown[]; write?: (next: Row) => void }) {
+  return (
+    <MemberCard
+      who={who}
+      kind="actor"
+      face={
+        <span className="g-disc grid size-8 place-items-center rounded-full text-ink-2">
+          <Users size={16} aria-hidden />
+        </span>
+      }
+      name={t("members.defaultAccess")}
+      row={row}
+      deflt={EMPTY_LINK_DEFAULT}
+      kinds={kinds}
+      groups={groups}
+      {...(write ? { write } : {})}
+    />
+  );
+}
+
 /** One member's card. */
 export function MemberCard({
   who,
@@ -301,10 +333,12 @@ export function MemberCard({
   kind: Kind;
   master?: boolean;
   row: Row | undefined;
+  /** What it has with no row: on a Link, 默认配置's. */
   deflt: Row;
   kinds: string[];
   groups: Shown[];
   write?: (next: Row) => void;
+  /** Its row given up for deflt. */
   reset?: () => void;
   lead?: ReactNode;
   detail?: () => void;
@@ -356,17 +390,19 @@ export function MemberCard({
           <div data-own-login="" className="-mx-2.5 flex flex-col pt-1.5">{own}</div>
         </>
       )}
-      {((reset && row) || detail || onRemove || issue) && (
+      {reset && (
+        <Unfold open={!!row}>
+          <div className="mt-2.5 flex">
+            <ResetKey onClick={reset} />
+          </div>
+        </Unfold>
+      )}
+      {(detail || onRemove || issue) && (
         <div className="mt-2.5 flex items-center justify-between gap-1.5">
           <div className="flex gap-1.5">
             {issue && (
               <button type="button" onClick={issue.run} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
                 {t("devices.issue")}
-              </button>
-            )}
-            {reset && row && (
-              <button type="button" onClick={reset} className="g-press h-7 rounded-full px-3 text-xs text-ink-2 shadow-[inset_0_0_0_1px_var(--edge)] hover:text-ink">
-                {t("members.reset")}
               </button>
             )}
             {detail && (

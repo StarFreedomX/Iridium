@@ -135,14 +135,14 @@ test("Settings members' cards apply at once", async () => {
   await act(async () => card("home/u1").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: ["*"], shareLink: true });
 
-  // Collapse/expand Otae Link inline on the same page: pure per-person cards (no 全部账号 rule card), retiring legacy peer/* on edit.
+  // Collapse/expand Otae Link inline on the same page: one changed has a row of its own, from what 默认配置 (peer/*) gave it, which stays.
   await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!.click());
   expect(el.textContent).toContain("otae");
   expect(el.textContent).not.toContain("·");
   await act(async () => card("peer/rin").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("peer/rin").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());
-  expect(revokeAccess).toHaveBeenCalledWith("link:lk1", "peer/*");
-  expect(setAccess).toHaveBeenCalledWith("link:lk1", "peer/rin", { admin: true, all: true, guilds: [], harness: [], shareLink: false });
+  expect(revokeAccess).not.toHaveBeenCalled();
+  expect(setAccess).toHaveBeenLastCalledWith("link:lk1", "peer/rin", { admin: true, all: true, guilds: [], harness: [], shareLink: false });
 });
 
 /** The tier key on the row that names who (and says what, if given). */

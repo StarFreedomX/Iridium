@@ -506,7 +506,8 @@ describe("Settings v3 (S2)", () => {
     expect(card.textContent).toContain(t("manage.count", { n: 3 }));
 
     await click(card.querySelector<HTMLElement>('[role="button"]'));
-    expect(card.querySelectorAll('[data-member^="ir_starfx/"]')).toHaveLength(3);
+    // 默认配置, then the three.
+    expect([...card.querySelectorAll('[data-member^="ir_starfx/"]')].map((c) => c.getAttribute("data-member") === "ir_starfx/*")).toEqual([true, false, false, false]);
   });
 
   test("成员 opens with 本机 unfolded, whole as it opens; pressed, it folds; a Link's stay folded", async () => {

@@ -96,6 +96,10 @@ func TestRosterOfAnIridium(t *testing.T) {
 		delete(rows, r.PathValue("who"))
 		json200(w, map[string]bool{"ok": true})
 	})
+	var linked []api.MachineMember // the Link's
+	mux.HandleFunc("GET /v1/internal/machines/link:l1/access", func(w http.ResponseWriter, r *http.Request) {
+		json200(w, api.MachineAccess{Users: linked})
+	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	on := true
@@ -175,8 +179,36 @@ func TestRosterOfAnIridium(t *testing.T) {
 	if p := u.readPlace(t.Context(), c, c.Servers[0], nil, ownLinks{gone: map[string]bool{srv.URL: true}}, true); p.Waiting || !p.HasPC {
 		t.Fatalf("its Link deleted: %+v", p)
 	}
+	// Linked: 默认配置 is there with no row of it, each login's row its own.
+	own := apiSite{hc: rosterClient, base: srv.URL, cookie: cookie}
+	links := ownLinks{at: map[string]api.ServerLink{srv.URL: {ID: "l1", App: node}}}
+	if p := u.readPlace(t.Context(), c, c.Servers[0], &own, links, true); !p.HasNode || len(p.Members) != 3 || !p.Members[0].Every || p.Members[0].Who != node+"/*" || p.Members[0].Node != nil {
+		t.Fatalf("no default: %+v", p)
+	}
+	linked = []api.MachineMember{{Who: node + "/*", Harness: []string{"claude"}}, {Who: node + "/ann", Harness: []string{}}}
+	if p := u.readPlace(t.Context(), c, c.Servers[0], &own, links, true); len(p.Members) != 3 || p.Members[0].Node == nil || p.Members[1].Node != nil || p.Members[2].Node == nil {
+		t.Fatalf("a default, one with a row, one with none: %+v", p)
+	}
 	cookie = ""
 	if p := card(); p.Error != "未登录" {
 		t.Fatalf("logged out: %+v", p)
+	}
+}
+
+// A row on a Link emptied stays one that gives nothing; taken back, its login follows 默认配置.
+func TestRosterWrite(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"who":"n/a","harness":["claude"],"guilds":[3]}`: `PUT {"admin":false,"all":false,"guilds":[3],"harness":["claude"],"shareLink":false}`,
+		`{"who":"n/a","harness":[]}`:                      `PUT {"admin":false,"all":false,"guilds":[],"harness":[],"shareLink":false}`,
+		`{"who":"n/a"}`:                                   `DELETE null`,
+	} {
+		var r rosterWrite
+		if err := json.Unmarshal([]byte(in), &r); err != nil {
+			t.Fatal(err)
+		}
+		method, body := r.call("link:l1", false, false)
+		if b, _ := json.Marshal(body); method+" "+string(b) != want {
+			t.Errorf("%s: %s %s, want %s", in, method, b, want)
+		}
 	}
 }

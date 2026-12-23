@@ -12,7 +12,7 @@ import { ConfirmCard } from "../src/confirms";
 import { t } from "../src/i18n";
 import { accessQ, peerLoginsQ } from "../src/machineroster";
 import { LinkDetail } from "../src/manage";
-import { LinkMembers } from "../src/members";
+import { AccessRights, LinkMembers } from "../src/members";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -83,6 +83,64 @@ describe("per-person Link sharing without ceiling", () => {
     const hGroup = aliceCard.querySelector<HTMLElement>('[role="group"][aria-label="Harness"]')!;
     await click([...hGroup.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "OpenCode"));
     expect(setAccess).toHaveBeenLastCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ harness: ["opencode"] }));
+  });
+
+  test("默认配置: those with no row have it and change with it; one changed has its own; 恢复默认 gives that up", async () => {
+    const roster = { master: "", users: [{ who: "ir_bee/*", admin: false, bash: false, guilds: [1], harness: ["claude"] }, { who: "ir_bee/bob", admin: false, bash: false, guilds: [], harness: [] }] };
+    queryClient.setQueryData(accessQ("link:l1").queryKey, roster);
+    vi.spyOn(api, "access").mockImplementation(async () => structuredClone(roster) as never);
+    const setAccess = vi.spyOn(api, "setAccess").mockImplementation(async (_m, who, g) => {
+      const row = { who, admin: !!g.admin, bash: !!g.admin, guilds: g.guilds ?? [], harness: g.harness ?? [] };
+      roster.users = [...roster.users.filter((u) => u.who !== who), row];
+      return row;
+    });
+    const revoke = vi.spyOn(api, "revokeAccess").mockImplementation(async (_m, who) => {
+      roster.users = roster.users.filter((u) => u.who !== who);
+      return { ok: true };
+    });
+    const el = await draw(<LinkMembers l={LINK} peerLogins={PEER_LOGINS} manage />);
+    const card = (login: string) => el.querySelector<HTMLElement>(`[data-member="ir_bee/${login}"]`)!;
+    const line = (login: string) => card(login).querySelector('[role="button"]')!.textContent!;
+    const harness = (login: string, name: string) => [...card(login).querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="Harness"] button')].find((b) => b.textContent === name)!;
+    // The first card, folded; no 管理员 in it.
+    expect(el.querySelector("[data-member]")).toBe(card("*"));
+    for (const who of ["*", "alice", "bob"]) await click(card(who).querySelector('[role="button"]'));
+    expect(line("*")).toContain(t("members.defaultAccess"));
+    expect(card("*").querySelector('[role="switch"]')).toBeNull();
+    expect(line("alice")).toContain(t("members.default"));
+    expect(harness("alice", "Claude").getAttribute("aria-checked")).toBe("true");
+    expect(keyOf(card("alice"), t("members.reset"))).toBeUndefined();
+    expect(line("bob")).toContain(t("members.noHarness"));
+    expect(line("bob")).not.toContain(t("members.default"));
+
+    await click(harness("*", "Codex"));
+    expect(setAccess.mock.calls).toEqual([["link:l1", "ir_bee/*", expect.objectContaining({ admin: false, guilds: [1], harness: ["claude", "codex"] })]]);
+    expect(harness("alice", "Codex").getAttribute("aria-checked")).toBe("true");
+    expect(harness("bob", "Codex").getAttribute("aria-checked")).toBe("false");
+
+    // Alice changed: hers alone is written, from what the default gave.
+    await click(harness("alice", "Claude"));
+    expect(setAccess).toHaveBeenCalledTimes(2);
+    expect(setAccess).toHaveBeenLastCalledWith("link:l1", "ir_bee/alice", expect.objectContaining({ guilds: [1], harness: ["codex"] }));
+    expect(revoke).not.toHaveBeenCalled();
+    expect(line("alice")).not.toContain(t("members.default"));
+    await click(keyOf(card("alice"), t("members.reset")));
+    expect(revoke.mock.calls).toEqual([["link:l1", "ir_bee/alice"]]);
+    expect(line("alice")).toContain(t("members.default"));
+    expect(harness("alice", "Claude").getAttribute("aria-checked")).toBe("true");
+  });
+
+  test("a person's own card has the same: 默认 with no row, 恢复默认 with one", async () => {
+    queryClient.setQueryData(accessQ("link:l1").queryKey, { master: "", users: [{ who: "ir_bee/*", admin: false, bash: false, harness: ["claude"] }, { who: "ir_bee/bob", admin: false, bash: false, harness: ["codex"] }] });
+    const revoke = vi.spyOn(api, "revokeAccess").mockResolvedValue({ ok: true });
+    const alice = await draw(<AccessRights machine="link:l1" who="ir_bee/alice" />);
+    expect(alice.textContent).toContain(t("members.default"));
+    expect(keyOf(alice, t("members.reset"))).toBeUndefined();
+    const bob = await draw(<AccessRights machine="link:l1" who="ir_bee/bob" />);
+    await click(keyOf(bob, t("members.reset")));
+    expect(revoke).toHaveBeenCalledWith("link:l1", "ir_bee/bob");
+    const here = await draw(<AccessRights machine="host" who="home/k2" />);
+    expect(keyOf(here, t("members.reset"))).toBeUndefined();
   });
 
   test("merges live peer logins from api.nodeLogins and explicit access rows", async () => {

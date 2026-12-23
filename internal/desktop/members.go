@@ -308,6 +308,10 @@ func (u *ui) readPlace(ctx context.Context, c Config, s Server, own *apiSite, li
 			p.fault(err)
 		} else {
 			p.HasNode = true
+			// 默认配置 (docs/access.md): its card is there with no row too.
+			if l.App != "" {
+				p.member(l.App + "/*")
+			}
 			for _, x := range list.Users {
 				p.member(x.Who).Node = rosterRow(x)
 			}
@@ -520,7 +524,8 @@ func (u *ui) tellRosters() {
 	}
 }
 
-// rosterWrite is one row to write: nothing in it, the row goes.
+// rosterWrite is one row to write. The computer's with neither, the others' with no Harness said: the
+// row goes.
 type rosterWrite struct {
 	Who   string `json:"who"`
 	Shell bool   `json:"shell"` // the computer's: a terminal and files
@@ -594,6 +599,8 @@ func (u *ui) wrote(a rosterAsk) {
 	for _, r := range a.Rows {
 		m, row := at.member(r.Who), r.RosterRow
 		switch {
+		case !a.PC && row.Harness == nil:
+			m.Node = nil
 		case !a.PC:
 			m.Node = &row
 		case r.Shell || r.ICU:
@@ -627,29 +634,31 @@ func (u *ui) writeRows(ctx context.Context, at RosterPlace, pc bool, rows []rost
 		if r.Who == "" {
 			continue
 		}
-		method, in := "PUT", any(nil)
-		switch {
-		case pc && (r.Shell || r.ICU):
-			g := map[string]any{"bash": true}
-			// An Iridium of before knows no icu: said only where it was, or is, given.
-			if r.ICU || slices.ContainsFunc(at.Members, func(m RosterMember) bool { return m.Who == r.Who && m.PC != nil && m.PC.ICU }) {
-				g["icu"] = r.ICU
-			}
-			in = g
-		// 本机: with no row a login has every Harness, so a row with nothing in it says so.
-		case !pc && (machine == "host" || r.Admin || r.All || len(r.Guilds) > 0 || len(r.Harness) > 0):
-			if r.Harness == nil {
-				r.Harness = []string{}
-			}
-			in = map[string]any{"admin": r.Admin, "all": r.All, "guilds": append([]int64{}, r.Guilds...), "harness": r.Harness, "shareLink": machine == "host" && r.Admin}
-		default:
-			method = "DELETE"
-		}
+		// An Iridium of before knows no icu: said only where it was, or is, given.
+		icu := slices.ContainsFunc(at.Members, func(m RosterMember) bool { return m.Who == r.Who && m.PC != nil && m.PC.ICU })
+		method, in := r.call(machine, pc, icu)
 		if err := site.do(ctx, method, machinePath(machine)+"/"+url.PathEscape(r.Who), in, nil); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// call is how r is written to machine's roster. hadICU: the computer's row has Computer Use now.
+func (r rosterWrite) call(machine string, pc, hadICU bool) (method string, in any) {
+	switch {
+	case pc && (r.Shell || r.ICU):
+		g := map[string]any{"bash": true}
+		if r.ICU || hadICU {
+			g["icu"] = r.ICU
+		}
+		return "PUT", g
+	// A row with nothing in it gives nothing; with no Harness said it is taken back, and the login
+	// has what one with none does (docs/access.md "默认配置").
+	case !pc && r.Harness != nil:
+		return "PUT", map[string]any{"admin": r.Admin, "all": r.All, "guilds": append([]int64{}, r.Guilds...), "harness": r.Harness, "shareLink": machine == "host" && r.Admin}
+	}
+	return "DELETE", nil
 }
 
 // rosterPeople opens the members' page of a card's Iridium, where one is added.

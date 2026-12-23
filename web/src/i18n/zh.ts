@@ -2121,7 +2121,7 @@ export const zh = {
   "members.manage": "设为管理员",
   "members.adminTag": "管理员",
   "members.openScope": "开放范围",
-  "members.defaultAccess": "默认权限",
+  "members.defaultAccess": "默认配置",
   "members.groups": "群组",
   "members.all": "全部",
   "members.default": "默认",

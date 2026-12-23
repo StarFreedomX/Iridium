@@ -205,6 +205,8 @@ const EN: Record<string, string> = {
   "来自 {name} 的成员": "Members of {name}",
   本机: "This computer",
   全体成员: "All members",
+  恢复默认: "Reset to default",
+  默认配置: "Default access",
   电脑: "Computer",
   无权限: "No access",
   未开放: "Not shared",
