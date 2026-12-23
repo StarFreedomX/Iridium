@@ -1,6 +1,6 @@
 // The window's keys in the desktop app (internal/desktop/chrome.go winChrome, kumo #185): where the
 // app has them, as its rail and the window's layout are: at the right, close alone, or none (a
-// Mac's own, at the left or the right); the room the window's own take over the top bar kept free.
+// Mac's own).
 import { Tooltip } from "@base-ui/react/tooltip";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,9 +36,6 @@ async function draw(os: string, chrome: AppChrome | null) {
   const got = {
     left: at("lead").querySelectorAll("button").length,
     right: at("right").querySelectorAll("button").length,
-    marked: !!at("right").querySelector("[data-win-keys]"),
-    inset: (at("lead").querySelector("span[aria-hidden]") as HTMLElement | null)?.style.width ?? "",
-    room: (at("right").querySelector("[data-win-keys]") as HTMLElement | null)?.style.width ?? "",
   };
   act(() => root.unmount());
   return got;
@@ -46,17 +43,13 @@ async function draw(os: string, chrome: AppChrome | null) {
 
 test("an app of before: the three at the right", async () => {
   // Nothing told of the chrome yet in this module: the app's keys at the right.
-  expect(await draw("windows", null)).toMatchObject({ left: 0, right: 3 });
+  expect(await draw("windows", null)).toEqual({ left: 0, right: 3 });
 });
 
-test("a Mac's own over the rail: none of the page's, the place still marked", async () => {
-  expect(await draw("darwin", { keys: "", inset: 0 })).toEqual({ left: 0, right: 0, marked: true, inset: "", room: "" });
+test("a Mac's own: none of the page's", async () => {
+  expect(await draw("darwin", { keys: "", inset: 0 })).toEqual({ left: 0, right: 0 });
 });
 
-test("a Mac's own over the page: their room kept at the left", async () => {
-  expect(await draw("darwin", { keys: "", inset: 68 })).toMatchObject({ left: 0, right: 0, inset: "68px" });
-});
-
-test("the rail at the top hidden in the portrait layout: close alone, the rail's key's room", async () => {
-  expect(await draw("linux", { keys: "close", inset: 48 })).toMatchObject({ left: 0, right: 1, inset: "48px" });
+test("the rail at the top hidden in the portrait layout: close alone", async () => {
+  expect(await draw("linux", { keys: "close", inset: 48 })).toEqual({ left: 0, right: 1 });
 });

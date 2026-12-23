@@ -8,7 +8,7 @@ import { useApi } from "../src/api/useapi";
 import { clientAt, queryClient } from "../src/api/client";
 import type { App, Apps, Settings } from "../src/api/types.gen";
 import { atURL } from "../src/at";
-import { setLang } from "../src/i18n";
+import { setLang, t } from "../src/i18n";
 import { keepQuery, useApps } from "../src/data";
 import { ServerScope } from "../src/server";
 import { ServerPick } from "../src/serverswitch";
@@ -73,7 +73,7 @@ describe("ServerPick", () => {
     const host = await draw(<ServerPick onServer={onServer} page={page} />);
     const name = host.querySelector<HTMLElement>('[data-flip="settings:ir"]')!;
     expect(name.textContent).toBe("Home");
-    expect(name.querySelector('[aria-label="有新版本"], .bg-err')).not.toBeNull();
+    expect(name.querySelector(`[aria-label="${t("settings.updateReady")}"]`)).not.toBeNull();
     await act(async () => name.click());
     expect(open).toHaveBeenCalledOnce();
     expect(document.querySelector('[role="menu"]')).toBeNull();

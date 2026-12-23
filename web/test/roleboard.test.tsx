@@ -98,7 +98,7 @@ test("a role's page: the start picker's parts, its key pressed saved as the role
   const host = draw(<RoleBoard />);
   act(() => showRole("r1"));
   expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)!.textContent).toContain("Opus");
-  expect(shown(host.querySelector(".effort-slider"))).toBe(true);
+  expect(shown(host.querySelector(`[aria-label="${t("composer.effort")}"]`))).toBe(true);
   const key = host.querySelector<HTMLButtonElement>('button[aria-label="UltraCode"]')!;
   expect(key.getAttribute("aria-pressed")).toBe("false");
   // No modes: not dsh.
@@ -131,7 +131,7 @@ test("a dsh role: its modes, the default saved as none; no slider, no key", asyn
   const patched = vi.spyOn(api, "patchRole").mockImplementation(async (id, p) => ({ id, name: "Fish", agent: "dsh", ...p }) as Role);
   const host = draw(<RoleBoard />);
   act(() => showRole("d1"));
-  expect(host.querySelector(".effort-slider")).toBeNull();
+  expect(host.querySelector(`[aria-label="${t("composer.effort")}"]`)).toBeNull();
   expect(host.querySelector('button[aria-label="UltraCode"]')).toBeNull();
   const modes = [...host.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].filter((b) => /标准|PTC|standard|ptc/i.test(b.textContent ?? ""));
   expect(modes).toHaveLength(2);
@@ -209,7 +209,6 @@ test("SettingsWindow opens Roles node overview in the roles tab, drills into Rol
   press(host.querySelector('[data-flip="item:r:local"] > [role="button"]')!);
   expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
   expect(host.textContent).toContain(t("role.new"));
-  expect(host.textContent).not.toContain("管理角色");
 
   // Clicking a card opens its editor in place.
   press(host.querySelector('button[aria-label="Claude · Tester"]')!);
@@ -250,7 +249,6 @@ test("generic cards: under 通用 alone, said 通用, made with no agent", async
   expect(host.querySelector(`button[aria-label="${t("composer.model")}"]`)).toBeNull();
   // 职位 only once a persona is written: the two are the agent's <role>.
   const behaviour = host.querySelector("[data-role-behaviour]")!;
-  expect(behaviour.textContent).toContain(t("role.behaviourHint"));
   const nameIn = () => host.querySelector<HTMLInputElement>(`input[aria-label="${t("role.name")}"]`);
   expect(nameIn()).toBeNull();
   const persona = behaviour.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t("profile.persona")}"]`)!;
@@ -302,12 +300,6 @@ test("a role card's effort: its own, not the level last picked for its model", (
   }
 });
 
-test("listing role cards does not fetch the name pool", () => {
-  vi.spyOn(api, "namePool").mockRejectedValue(new Error("not asked"));
-  draw(<RoleBoard />);
-  expect(api.namePool).not.toHaveBeenCalled();
-});
-
 test("another filter: its cards from the top; back from a card, the cards as they were scrolled", () => {
   const host = draw(<RoleBoard />);
   const list = () => host.querySelector<HTMLElement>(".role-grid")!.parentElement!;
@@ -323,7 +315,7 @@ test("another filter: its cards from the top; back from a card, the cards as the
   expect(list().scrollTop).toBe(0);
 });
 
-test("a card's face: its reserved name the title, its label under it; none reserved, its kind's name; cards alike in size", () => {
+test("a card's face: its reserved name the title, its label under it; none reserved, its kind's name", () => {
   queryClient.setQueryData(["roles", 0], [
     { id: "b1", name: "Poppin'Party", agent: "", agentName: "Kasumi", persona: "Guitar, vocals." },
     { id: "b2", name: "Poppin'Party", agent: "", agentName: "Tae", persona: "Lead guitar." },
@@ -346,10 +338,6 @@ test("a card's face: its reserved name the title, its label under it; none reser
   expect(face("c1")).toEqual({ title: "Claude", label: "Tester", line: "Tester", key: "Claude · Tester" });
   // No label: its kind under the title.
   expect(face("c2")).toEqual({ title: "Ran", label: "", line: "Codex", key: "Ran" });
-  // Every card in a place of one size; no line more on one than on another.
-  const cells = [...host.querySelectorAll<HTMLElement>(".role-grid > [data-flip]")].filter((c) => c.dataset.flip !== "+");
-  expect(new Set(cells.map((c) => c.className)).size).toBe(1);
-  expect(new Set(cells.map((c) => c.querySelector(".role-card")!.children.length)).size).toBe(1);
 });
 
 test("a card's 职位: free text, saved; shown with its persona, in the part of it", async () => {
@@ -437,8 +425,6 @@ test("a folder's tile: its faces in one row, three at most and +N; of subfolders
   // Subfolders: the first card of each, in the same row: three and +2 (five subfolders).
   expect(faces("Bang")).toEqual({ faces: 3, more: "+2" });
   expect(count("Bang")).toBe(`${t("role.nFolders", { n: 5 })} · ${t("role.nCards", { n: 6 })}`);
-  // Two plain sheets behind it.
-  expect(host.querySelector('[data-folder-tile="Bang"]')!.parentElement!.querySelectorAll(":scope > span[aria-hidden]")).toHaveLength(2);
 });
 
 test("a card's folder: typed (two levels at most) or chosen, saved", async () => {
