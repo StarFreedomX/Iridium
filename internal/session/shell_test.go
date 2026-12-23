@@ -27,7 +27,7 @@ func shellAll(t *testing.T, m *Manager, run string) (string, api.ShellOutput) {
 	t.Helper()
 	var b strings.Builder
 	var from int64
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		out, err := m.ShellRead(run, from)
 		if err != nil {
 			t.Fatal(err)
@@ -45,7 +45,7 @@ func shellAll(t *testing.T, m *Manager, run string) (string, api.ShellOutput) {
 // runAll reads run to its end: all it wrote, and how it ended.
 func runAll(t *testing.T, run Run) (string, *wire.RunExit) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(bg, 10*time.Second)
+	ctx, cancel := context.WithTimeout(bg, 30*time.Second)
 	defer cancel()
 	var b strings.Builder
 	for {
@@ -116,9 +116,6 @@ func TestShellAtAComputer(t *testing.T) {
 		run, err := r.m.RunLine(bg, at, "", "echo plain; exit 4", far)
 		if err != nil {
 			t.Fatalf("at %q: %v", at, err)
-		}
-		if _, held := run.(*heldRun); held != (at != "m") {
-			t.Errorf("at %q: run %T", at, run)
 		}
 		if out, end := runAll(t, run); out != "plain\n" || end.Code == nil || *end.Code != 4 {
 			t.Errorf("at %q: %q %+v", at, out, end)

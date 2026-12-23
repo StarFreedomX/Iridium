@@ -5,47 +5,55 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-// A release is kept on disk: the process taken up in manual mode goes on with it, its steps
-// as they were left; a new process, or one back in its own mode, ends it.
+// Manual mode asked for one step outlives the daemon: the process taken up is still in it, and
+// goes back to its own mode once the step is answered. A new process starts in the session's own.
 func TestReleaseTakenUp(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
-	h := &Hosted{dir: dir, proc: 3, mode: releaseMode}
-	h.setRelLocked(&released{prev: "auto", at: time.Now(), left: 2})
+	r := newRig(t, nil)
+	// The fake says at each handshake the mode it was started in: started in manual mode and put in
+	// auto, it says manual to the daemon that takes it up, as Claude does after an approval's switch.
+	id, err := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "hi", Mode: releaseMode}, "网页")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.usageOf(1) // its turn over
+	r.waitState(id, "its turn", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
+	if err := r.m.SetMode(bg, id, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.m.AskApproval(bg, id, "npx is needed"); err != nil {
+		t.Fatal(err)
+	}
+	r.again()
+	r.waitState(id, "taken up in manual mode", func(s *api.SessionState) bool { return s.Live && s.Mode == releaseMode })
+	if _, _, err := r.m.SendWith(bg, id, "please ASK", "网页", true); err != nil {
+		t.Fatal(err)
+	}
+	s := r.waitState(id, "the step", func(s *api.SessionState) bool { return len(s.Asks) == 1 })
+	if s.Mode != releaseMode {
+		t.Errorf("the step asked in %s mode", s.Mode)
+	}
+	if err := r.m.Answer(bg, id, api.Answer{RequestID: s.Asks[0].RequestID, Kind: "permission", Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "auto again", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Mode == "auto" })
 
-	m := &Manager{o: Options{Logf: t.Logf}}
-	h2 := &Hosted{m: m, dir: dir, turn: agent.Idle}
-	h2.helloReleaseLocked(3, "default")
-	if h2.rel == nil || h2.rel.prev != "auto" || h2.mode != releaseMode || h2.rel.during || h2.rel.left != 2 {
-		t.Fatalf("taken up: %+v %s", h2.rel, h2.mode)
+	if _, err := r.m.AskApproval(bg, id, "npx again"); err != nil {
+		t.Fatal(err)
 	}
-	h2.turnAt = time.Now().Add(time.Second)
-	if mode := h2.releaseOverLocked(); mode != "auto" {
-		t.Fatalf("taken up, then a turn: %q", mode)
+	if err := r.m.Stop(bg, id); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, fileRelease)); !os.IsNotExist(err) {
-		t.Fatalf("over, still on disk: %v", err)
+	if _, err := r.m.Send(bg, id, "again", "网页"); err != nil {
+		t.Fatal(err)
 	}
-
-	for _, c := range []struct {
-		proc int
-		mode string
-	}{{4, "default"}, {3, "auto"}} {
-		h.setRelLocked(&released{prev: "auto", at: time.Now()})
-		h3 := &Hosted{m: m, dir: dir, mode: c.mode}
-		h3.helloReleaseLocked(c.proc, c.mode)
-		if h3.rel != nil || h3.mode != c.mode {
-			t.Errorf("process %d in %s: %+v %s", c.proc, c.mode, h3.rel, h3.mode)
-		}
-		if _, err := os.Stat(filepath.Join(dir, fileRelease)); !os.IsNotExist(err) {
-			t.Errorf("process %d in %s: still on disk", c.proc, c.mode)
-		}
+	s = r.waitState(id, "the new process", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && said(s, "ok: again") })
+	if s.Mode != "auto" {
+		t.Errorf("a new process in %s mode", s.Mode)
 	}
 }
 

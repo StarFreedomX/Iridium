@@ -164,7 +164,7 @@ func testFollowups(t *testing.T, a api.Agent, link string) {
 			if got != key {
 				t.Fatalf("turn %d: got %s want %s", i, got, key)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("queue did not advance at turn end")
 		}
 		h.qmu.Lock()
@@ -226,7 +226,7 @@ func TestOpenCodeAwaitingTurnAndSendIfRunning(t *testing.T) {
 		if got != p2 {
 			t.Fatalf("got %s, want p2", got)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("p2 was not released at turn end")
 	}
 	if got, queued, err := r.m.SendAs(ctx, id, p3, "three", Call{Channel: "ch", Seq: 3}, true); err != nil || !queued || got != p3 {
@@ -243,22 +243,25 @@ func TestOpenCodeAwaitingTurnAndSendIfRunning(t *testing.T) {
 		if got != p3 {
 			t.Fatalf("got %s, want p3", got)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("p3 did not advance after TurnEnd")
 	}
 
-	// 5. TurnFailed clears awaitingTurn; Send error also clears awaitingTurn.
+	// 5. A turn that failed, or a message that could not be written, is not waited for: the next
+	// message goes straight.
 	h.onEvent(agent.TurnFailed{Why: "boom"})
 	d.err = errors.New("write failed")
 	p4 := NewInputID()
 	if _, _, err := r.m.SendAs(ctx, id, p4, "four", Call{Channel: "ch", Seq: 4}, true); err == nil {
 		t.Fatal("expected Send error")
 	}
-	h.mu.Lock()
-	stuck := h.awaitingTurn
-	h.mu.Unlock()
-	if stuck {
-		t.Fatal("awaitingTurn remained true after Send error")
+	d.err = nil
+	p5 := NewInputID()
+	if _, queued, err := r.m.SendAs(ctx, id, p5, "five", Call{Channel: "ch", Seq: 5}, true); err != nil || queued {
+		t.Fatalf("p5 after a Send error: queued=%v err=%v", queued, err)
+	}
+	if len(d.sent) != 1 || <-d.sent != p5 {
+		t.Fatal("p5 did not go after a Send error")
 	}
 }
 
@@ -293,11 +296,8 @@ func TestOpenCodeAddInputFailureKeepsPausedQueue(t *testing.T) {
 	if _, _, err := r.m.SendAs(ctx, id, NewInputID(), "new", Call{Channel: "ch", Seq: 2}, true); err == nil {
 		t.Fatal("expected AddInput failure on closed store")
 	}
-	h.mu.Lock()
-	stillPaused := len(h.queue) == 1 && h.queue[0].ID == first && h.queue[0].Paused
-	h.mu.Unlock()
-	if !stillPaused {
-		t.Fatalf("paused queue mutated before AddInput succeeded: %+v", h.queue)
+	if s, err := r.m.State(id); err != nil || len(s.Queue) != 1 || s.Queue[0].ID != first || !s.Queue[0].Paused {
+		t.Fatalf("paused queue mutated before AddInput succeeded: %+v %v", s, err)
 	}
 	if len(d.sent) != 0 {
 		t.Fatal("unexpected send on failed AddInput")

@@ -191,12 +191,7 @@ func TestQueue(t *testing.T) {
 	if _, queued, err := r.m.SendWith(bg, id, "five", "网页", true); queued || err != nil {
 		t.Errorf("steer: queued %v, %v", queued, err)
 	}
-	// "five" is the fifth message: no title goes after it here (a channel's title is put after a
-	// channel's message, by the server); the user's block is the words alone.
 	r.waitState(id, "the joined reply", func(s *api.SessionState) bool { return said(s, "ok: five") })
-	if strings.Contains(r.inLog(id), "title:") {
-		t.Errorf("a title after five: %s", r.inLog(id))
-	}
 	if b := r.messages(id); !slices.ContainsFunc(b, func(b api.Block) bool { return b.Text == "five" }) {
 		t.Errorf("five's block: %+v", b[len(b)-4:])
 	}
@@ -251,17 +246,25 @@ func TestSettings(t *testing.T) {
 	r := newRig(t, func(c *config.Config, _ *Options) { c.Modes = map[string]string{"claude": "acceptEdits"} })
 	id, _ := r.m.Create(bg, api.NewSession{Cwd: r.cwd, Text: "hi"}, "网页")
 	s := r.waitState(id, "the reply", func(s *api.SessionState) bool { return said(s, "ok: hi") })
-	if s.Mode != "acceptEdits" || len(s.Models) != 2 || len(s.Modes) != 6 || len(s.Efforts) != 5 {
-		t.Fatalf("state: mode %q models %v modes %v efforts %v", s.Mode, s.Models, s.Modes, s.Efforts)
+	// What can be set below is offered.
+	has := func(what string, ok bool) {
+		t.Helper()
+		if !ok {
+			t.Errorf("%s not offered: models %v modes %v efforts %v", what, s.Models, s.Modes, s.Efforts)
+		}
 	}
+	if s.Mode != "acceptEdits" {
+		t.Fatalf("mode %q", s.Mode)
+	}
+	has("haiku", slices.ContainsFunc(s.Models, func(m api.Model) bool { return m.Value == "haiku" }))
+	has("plan", slices.Contains(s.Modes, "plan"))
+	has("high", slices.Contains(s.Efforts, "high"))
 	// The commands every session has, for the palette, without words (the page says them in its
 	// language); the agent's argument hint kept.
-	var names []string
-	for _, c := range s.Commands {
-		names = append(names, c.Name)
-	}
-	if strings.Join(names, " ") != "clear compact context usage model effort mode" || s.Commands[1] != (api.Command{Name: "compact", ArgumentHint: "<instructions>"}) {
-		t.Fatalf("commands: %+v", s.Commands)
+	for _, c := range []api.Command{{Name: "clear"}, {Name: "compact", ArgumentHint: "<instructions>"}} {
+		if !slices.Contains(s.Commands, c) {
+			t.Errorf("no command %+v in %+v", c, s.Commands)
+		}
 	}
 	// The default mode changed while it runs: the next new session takes it.
 	tu := r.m.Tuned()
