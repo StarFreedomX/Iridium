@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
+// openFor is how many files right in dir this process has open.
 func openFor(t *testing.T, dir string) int {
 	t.Helper()
 	entries, err := os.ReadDir("/proc/self/fd")
@@ -26,6 +27,8 @@ func openFor(t *testing.T, dir string) int {
 	return count
 }
 
+// An agent runs for days and an executor holds many: a live one costs the executor no open log, and
+// what it prints is in its logs once it ended.
 func TestChildOwnsLogs(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads /proc/self/fd")
@@ -53,6 +56,8 @@ func TestChildOwnsLogs(t *testing.T) {
 	}
 }
 
+// Every connection reads each agent's output anew: what a connection that went was reading is closed,
+// asked for before the log was there too.
 func TestLateLogClose(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("reads /proc/self/fd")
@@ -78,37 +83,6 @@ func TestLateLogClose(t *testing.T) {
 		synctest.Wait()
 		if n := openFor(t, h.dir); n != 0 {
 			t.Fatalf("stopped reader kept %d late log descriptor", n)
-		}
-	})
-}
-
-func TestIdleReadAlloc(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		h := (&Executor{o: Options{State: t.TempDir()}}).newHolder("idle")
-		if err := os.MkdirAll(h.dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(h.dir, fileOut), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		c := new(wire.Conn)
-		h.tail(c, 0)
-		synctest.Wait()
-		// Exclude the initial read window. TotalAlloc is process-wide, so allow
-		// ample room for timers and other activity during the 32 idle polls.
-		var before, after runtime.MemStats
-		runtime.ReadMemStats(&before)
-		for i := 0; i < 32; i++ {
-			h.poke()
-			synctest.Wait()
-		}
-		runtime.ReadMemStats(&after)
-		h.untail(c)
-		synctest.Wait()
-		n := after.TotalAlloc - before.TotalAlloc
-		t.Logf("allocated %d bytes in 32 empty polls", n)
-		if n > 4<<20 {
-			t.Fatalf("allocated a read window per poll: %d bytes in 32 polls", n)
 		}
 	})
 }

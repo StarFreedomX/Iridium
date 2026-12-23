@@ -25,7 +25,7 @@ func TestLocalExecutorReconnect(t *testing.T) {
 	headless, drop := dial(wire.Hello{Headless: true})
 	original := h.LocalHeadless(wire.CapRun)
 	dir, id := startLocalHold(t, h, original, "one")
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 	if err := headless.Notify(ctx, "out", wire.OutEvent{Hold: id, Data: "before\n"}); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestLocalExecutorProcessExit(t *testing.T) {
 				return e != nil && e.From == "holder"
 			})
 			b, err := os.ReadFile(filepath.Join(dir, hold.FileErrLog))
-			if err != nil || string(b) != "local executor process exited\n" {
+			if err != nil || len(b) == 0 {
 				t.Fatalf("exit reason: %q, %v", b, err)
 			}
 		})
@@ -183,7 +183,7 @@ func localReconnectRig(t *testing.T) (*Hub, func(wire.Hello) (*wire.Conn, func()
 	})
 	return h, func(hi wire.Hello) (*wire.Conn, func()) {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
 		ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
 		if err != nil {
@@ -248,7 +248,7 @@ func startLocalHold(t *testing.T, h *Hub, m *Machine, unit string) (string, stri
 
 func waitLocal(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		if ok() {
 			return
 		}

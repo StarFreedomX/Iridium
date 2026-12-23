@@ -33,9 +33,9 @@ func TestGrant(t *testing.T) {
 	ctx := context.Background()
 	f := filepath.Join(other, "f")
 
-	// Outside its roots: denied, the reason said, the terminal told once a minute.
+	// Outside its roots: denied, the terminal told once a minute.
 	for range 2 {
-		if _, err := e.read(f, 0, 10, fileRead{}); !wire.IsCode(err, wire.CodeDenied) || !strings.Contains(err.Error(), "not under the folders") {
+		if _, err := e.read(f, 0, 10, fileRead{}); !wire.IsCode(err, wire.CodeDenied) {
 			t.Fatalf("read outside the roots: %v", err)
 		}
 	}

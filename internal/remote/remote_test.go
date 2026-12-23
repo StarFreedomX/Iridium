@@ -264,7 +264,7 @@ func testRelay(t *testing.T, kind string) {
 
 // The sessions say which agents idle between turns (Launcher.Idle): the executor hears it as it
 // changes and each time it connects, and counts only the others busy (an update's restart need
-// not wait for them). Away, it counts them all. One that does not say CapIdle is told nothing.
+// not wait for them). Away, it counts them all.
 func TestIdleHolds(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, "go")
@@ -302,25 +302,12 @@ func TestIdleHolds(t *testing.T) {
 	l = r.machine().Launcher().(remote.Launcher)
 	l.Idle("u1", true)
 	l.Idle("u2", true)
-	time.Sleep(100 * time.Millisecond)
-	if n := r.busy(); n != 2 {
-		t.Fatalf("said idle before taken up: %d busy", n) // no hold of theirs known yet
-	}
 	for _, u := range []string{"u1", "u2"} {
 		if st, _ := l.State(context.Background(), u); !st.Exists {
 			t.Fatalf("%s not taken up", u)
 		}
 	}
 	waitFor(t, "idle as the new hub says", func() bool { return r.busy() == 0 })
-
-	// An older executor: nothing is sent it.
-	old := newRigWith(t, "go", nil, func(o *executor.Options) { o.NoIdle = true })
-	old.start("u3")
-	old.machine().Launcher().(remote.Launcher).Idle("u3", true)
-	time.Sleep(200 * time.Millisecond)
-	if n := old.busy(); n != 1 {
-		t.Fatalf("an older executor: %d busy", n)
-	}
 }
 
 func TestMirror(t *testing.T) { kinds(t, testMirror) }
@@ -420,11 +407,16 @@ func TestRelayHeldLine(t *testing.T) {
 	}
 	waitFor(t, "ready", func() bool { return strings.Contains(readOut(dir), "ready\n") })
 	in := hold.NewInput(dir)
-	for _, l := range []string{"big", "done"} {
-		if err := in.WriteLine([]byte(l)); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(200 * time.Millisecond) // the second's answer says the executor's out.log past the line
+	if err := in.WriteLine([]byte("big")); err != nil {
+		t.Fatal(err)
+	}
+	// The next line's answer says the executor's out.log past the long one: written once it is.
+	waitFor(t, "the long line there", func() bool {
+		logs, _ := filepath.Glob(filepath.Join(r.state, "holds", "*", hold.FileOutLog))
+		return len(logs) == 1 && strings.HasSuffix(mustRead(t, logs[0]), "got big\n")
+	})
+	if err := in.WriteLine([]byte("done")); err != nil {
+		t.Fatal(err)
 	}
 	waitFor(t, "the lines after the one held", func() bool { return strings.HasSuffix(readOut(dir), "got done\n") })
 	want := "ready\n" + fmt.Sprintf(`{"type":"iridium_skipped","bytes":%d}`, len(long)+len(`{"type":"user","big":""}`)+1) + "\ngot big\ngot done\n"

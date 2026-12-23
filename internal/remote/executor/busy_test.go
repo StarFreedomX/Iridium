@@ -14,7 +14,7 @@ import (
 // between turns, those are not, unless written to just now; command lines always are. Ended
 // with the executor, a hold's exit is from "holder".
 func TestBusy(t *testing.T) {
-	e, err := New(Options{State: t.TempDir(), Shell: true, WrittenBusy: 100 * time.Millisecond})
+	e, err := New(Options{State: t.TempDir(), Shell: true, WrittenBusy: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestBusy(t *testing.T) {
 	if n := e.Busy(); n != 1 {
 		t.Fatalf("b written to: %d busy, want 1", n)
 	}
-	time.Sleep(150 * time.Millisecond)
+	e.o.WrittenBusy = time.Nanosecond // written to longer ago than that by now
 	if n := e.Busy(); n != 0 {
 		t.Fatalf("b written to a while ago: %d busy, want 0", n)
 	}
