@@ -38,6 +38,11 @@ type axAncestorNode struct {
 	X, Y      float64
 	W, H      float64
 	CanPress  bool
+	Nameless  bool // a Flutter control with no title or description
+}
+
+func (n axAncestorNode) sameBounds(o axAncestorNode) bool {
+	return n.X == o.X && n.Y == o.Y && n.W == o.W && n.H == o.H
 }
 
 // pickAXPressIndex chooses which ancestor in an AXParent chain (starting at the
@@ -64,6 +69,12 @@ func pickAXPressIndex(chain []axAncestorNode, pt FloatPoint, areaLimit float64) 
 			return first
 		}
 		if axControlRoles[n.Role] {
+			// A Flutter button around a list tile is two elements in the same place. The outer one
+			// is the button: it has no name, takes AXPress as every button does and ignores it. The
+			// tap is with the inner one.
+			if first >= 0 && n.Nameless && chain[first].sameBounds(n) {
+				return first
+			}
 			return i
 		}
 		if first < 0 {

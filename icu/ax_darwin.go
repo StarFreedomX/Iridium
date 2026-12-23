@@ -159,6 +159,10 @@ func (s *axSession) role(target uintptr) string {
 	return s.in.goStr(s.wapi, s.attr(target, "AXRole"))
 }
 
+func (s *axSession) named(target uintptr) bool {
+	return s.in.goStr(s.wapi, s.attr(target, "AXTitle")) != "" || s.in.goStr(s.wapi, s.attr(target, "AXDescription")) != ""
+}
+
 func (s *axSession) subrole(target uintptr) string {
 	return s.in.goStr(s.wapi, s.attr(target, "AXSubrole"))
 }
@@ -575,6 +579,7 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 			node.X, node.Y, node.W, node.H = at.X, at.Y, size.W, size.H
 		}
 		node.CanPress = s.can(cur, "AXPress")
+		node.Nameless = b.flutter && axControlRoles[role] && !s.named(cur)
 		elems = append(elems, cur)
 		nodes = append(nodes, node)
 		if node.HasBounds && node.CanPress && axControlRoles[role] {

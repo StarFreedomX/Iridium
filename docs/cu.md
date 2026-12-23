@@ -57,6 +57,7 @@
 - **Flutter（macOS）**：按应用包内有无 `FlutterMacOS.framework` 识别（`icu/flutter_darwin.go`）。
   - 窗口全被盖住后引擎停止出帧，收到激活才恢复；所以点击、滚动、悬停、键入之前都先发后台激活，不只是按下鼠标时。
   - 输入框由引擎自绘，无障碍里的输入框只是替身：写入能读回，应用收不到。文字与 `cmd+a`、`cmd+v` 一律走按键。
+  - 按钮套列表项时，同一位置有两层控件：外层按钮没有名字，接受 `AXPress` 却不响应，点击在里层。两层大小相同、外层没有名字、里层也接受 `AXPress` 时，按里层（FlClash，2026-12-23）。
   - 引擎只认修饰键的左右设备位，按键事件都带左键位；撤销激活前等 100 ms，让最后一个键处理完。
 - **Chromium / Edge / Electron（三端）**：
   - macOS：设 `AXManualAccessibility` + `AXEnhancedUserInterface`；被遮挡节流时挪进 `CGVirtualDisplay`。
