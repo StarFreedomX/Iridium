@@ -1080,6 +1080,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) boo
 			if !m.edit.focused {
 				// The page had the keyboard: AutoFocus alone left it there.
 				m.edit.focused = true
+				setTyping(m.handle, true)
 				in.Focus()
 			}
 			if in.Submitted() {
@@ -1090,6 +1091,7 @@ func (m *mainWin) railIcon(c *mui.Context, u *ui, r *railState, it railItem) boo
 		})
 		if !m.edit.open {
 			m.edit = railEdit{}
+			setTyping(m.handle, false)
 		}
 	}
 	_, pressed := slot.PressedButton()

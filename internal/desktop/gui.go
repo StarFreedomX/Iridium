@@ -210,6 +210,7 @@ func gui(o Options) int {
 		}
 	})
 	mygo.App.WhenReady(func() {
+		quietInput()
 		if cfg, _ := loadConfig(); cfg.Shortcuts.Global != "" {
 			if err := mygo.GlobalShortcut.Register(cfg.Shortcuts.Global, func() { go u.show() }); err != nil {
 				logf("global shortcut: %v", err)
