@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -427,9 +428,36 @@ func (f *File) whole(at string) ([]api.Block, int, entry, error) {
 
 var (
 	heading = regexp.MustCompile(`(?m)^ {0,3}#{1,6}\s+`)
-	link    = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
-	space   = regexp.MustCompile(`\s+`)
+	// link is a Markdown link or picture: its words in the first group; an address may hold (one pair).
+	link  = regexp.MustCompile(`!?\[([^\]]*)\]\((?:<[^<>\n]*>|(?:[^()]|\([^()]*\))*)\)`)
+	space = regexp.MustCompile(`\s+`)
+	// ruled are the lines that only draw: a rule, a table's row of dashes, a code block's fence.
+	ruled = regexp.MustCompile("(?m)^[ \\t]*(?:(?:[-*_][ \\t]*){3,}|\\|?(?:[ \\t]*:?-+:?[ \\t]*\\|)+(?:[ \\t]*:?-+:?)?[ \\t]*|(?:```|~~~).*)$")
+	// escaped is an address with letters written as %XX.
+	escaped = regexp.MustCompile(`https?://[^\s<>]*%[0-9A-Fa-f]{2}[^\s<>]*`)
 )
+
+// Line is text, Markdown as it was written, on one line for people (the list, a notice): its marks
+// for headings, bold, code, links and rules taken off, a picture with no words and a file by the
+// word for it, an address with its letters as they read.
+func Line(text string) string {
+	text = ruled.ReplaceAllString(heading.ReplaceAllString(FilesAsWords(text), ""), "")
+	text = strings.NewReplacer("**", "", "`", "").Replace(text)
+	text = link.ReplaceAllStringFunc(text, func(l string) string {
+		words := link.FindStringSubmatch(l)[1]
+		if words == "" && l[0] == '!' {
+			return "[图片]"
+		}
+		return words
+	})
+	text = escaped.ReplaceAllStringFunc(text, func(a string) string {
+		if s, err := url.PathUnescape(a); err == nil && utf8.ValidString(s) {
+			return s
+		}
+		return a
+	})
+	return oneLine(text)
+}
 
 // isOverhearBlock: b is no message that called the agent: a channel's message given before
 // 0.2.112 while it was at work, or Iridium's words alone (docs/inputs.md).
@@ -438,8 +466,7 @@ func isOverhearBlock(b api.Block) bool {
 	return b.Kind == api.BlockKindUser && (strings.HasPrefix(t, "<channel-overhear>") || (strings.HasPrefix(t, "<iridium>") && !strings.Contains(t, "\n<channel ")))
 }
 
-// LastSaid is the last thing you or the agent said, on one line, Markdown's marks for headings,
-// bold, code and links taken off; nil if nothing was said.
+// LastSaid is the last thing you or the agent said, on one line (Line); nil if nothing was said.
 func (f *File) LastSaid() (*api.LastSaid, error) {
 	b, err := f.walk(true, func(b api.Block) bool {
 		return (b.Kind == api.BlockKindUser && !isOverhearBlock(b)) || b.Kind == api.BlockKindAssistant
@@ -447,10 +474,8 @@ func (f *File) LastSaid() (*api.LastSaid, error) {
 	if b == nil || err != nil {
 		return nil, err
 	}
-	text := heading.ReplaceAllString(FilesAsWords(WithoutNameLines(withoutChannelContext(b.Text))), "")
-	text = strings.NewReplacer("**", "", "`", "").Replace(text)
-	text = link.ReplaceAllString(text, "$1")
-	return &api.LastSaid{Role: string(b.Kind), Text: cut(oneLine(text), LastLen), From: b.From, FromTerminal: api.Sender(b.FromTerminal, b.FromLogin), At: b.Time}, nil
+	text := Line(WithoutNameLines(withoutChannelContext(b.Text)))
+	return &api.LastSaid{Role: string(b.Kind), Text: cut(text, LastLen), From: b.From, FromTerminal: api.Sender(b.FromTerminal, b.FromLogin), At: b.Time}, nil
 }
 
 // Title is the title the agent's last title line gave (named.go); else, a dsh session's or one

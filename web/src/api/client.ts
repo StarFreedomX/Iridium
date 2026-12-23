@@ -113,6 +113,7 @@ import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
 import type { NewTerm, Release, Term, TermPin, TermScreen } from "./types.gen";
 import type { AgentChoices, Block, ChannelMembers, ChannelReads, Injection, ReadsDone, MemberPatch, NewMember } from "./types.gen";
+import type { PackImport, PackList } from "./types.gen";
 import type { Favorites, FavoritesPatch, MemberCard, Profile as Card, ProfilePatch, Recall, RecallHit, Self } from "./types.gen";
 import type { NewScript, Script, ScriptPatch, ScriptRun } from "./types.gen";
 import type { Approvals, GitHubBinding, GitHubDevice, GitHubDeviceState, GitHubList, GitHubPull, SetGitHub } from "./types.gen";
@@ -232,10 +233,10 @@ export function knowMe(me: Pick<Me, "id" | "app" | "login">) {
 export const currentMemberID = () => meMemberID;
 
 /** Invitations use a real channel for authorization. Only the catalog cache
- *  is shared between channels of the same node and login. */
+ *  is shared between channels of the same node and login: this Iridium's, one ("") for them all. */
 export function catalogScope(channel?: string) {
   const node = farNode(channel);
-  return node ? `via:${node}:${meMemberID}` : channel ?? "";
+  return node ? `via:${node}:${meMemberID}` : "";
 }
 export const speaker = () => ({ ...who });
 
@@ -577,6 +578,13 @@ function makeApi(node: string) {
   channelProfile: (id: string) => get<Card>(`/v1/internal/channels/${enc(id)}/profile`),
   patchChannel: (id: string, p: ChannelPatch) => write<Card>("PATCH", `/v1/internal/channels/${enc(id)}`, p),
   self: () => get<Self>("/v1/internal/self"),
+  // --- appearance packs (docs/packs.md); the packs and who has which on are the carried "packs" ---
+  packs: () => get<PackList>("/v1/internal/packs"),
+  importPack: (id: string, zip: Blob) => write<PackImport>("PUT", "/v1/internal/packs/" + enc(id), zip),
+  deletePack: (id: string) => write<{ ok: boolean }>("DELETE", "/v1/internal/packs/" + enc(id)),
+  showPacks: () => write<{ ok: boolean }>("POST", "/v1/internal/packs/folder"),
+  /** One's own packs, the topmost first. */
+  wearPacks: (packs: string[]) => write<object>("PATCH", "/v1/internal/self", { packs } satisfies ProfilePatch),
   /** The channels this login favoured, in its order; put: the whole list. */
   favorites: () => get<Favorites>("/v1/internal/favorites"),
   putFavorites: (channels: string[]) => write<Favorites>("PUT", "/v1/internal/favorites", { channels }),
@@ -780,8 +788,9 @@ function makeApi(node: string) {
     return `${S(id)}/files/${enc(ref)}${q ? `?${q}` : ""}`;
   },
   thumbURL: (id: string, ref: string, size = 1024, v?: number) => `${S(id)}/files/${enc(ref)}/thumb?size=${size}${v ? `&v=${v}` : ""}`,
-  /** Picture n of the tool result at (Result.images), as the model was given it. */
-  imageURL: (id: string, at: string, n: number) => `${S(id)}/image?at=${enc(at)}&n=${n}`,
+  /** Picture n of the tool result at (Result.images), as the model was given it; size: its longest
+   *  side at most so many px. */
+  imageURL: (id: string, at: string, n: number, size?: number) => `${S(id)}/image?at=${enc(at)}&n=${n}${size ? `&size=${size}` : ""}`,
   upload: (id: string, u: NewUpload) => write<Upload>("POST", `${S(id)}/uploads`, u),
   uploadAt: (up: string) => get<Upload>(`/v1/internal/uploads/${enc(up)}`),
   uploadChunk: (up: string, offset: number, chunk: Blob, signal?: AbortSignal) =>

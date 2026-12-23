@@ -10,7 +10,7 @@ import { MainKey, SecondKey } from "./card";
 import { useMe } from "./data";
 import { faultOf } from "./faults";
 import { t } from "./i18n";
-import { linkAsks, MemberGrant, NodeChip, useOwnName, WhoChip } from "./linkgrant";
+import { linkAsks, MemberGrant, ComputerChip, useOwnName, WhoChip } from "./linkgrant";
 import { Field } from "./rows";
 import { errText, nameError, toast } from "./toast";
 import { Avatar, IrMark } from "./ui";
@@ -99,7 +99,7 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
       <div className="no-bar min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col px-2.5 py-1.5 shadow-[inset_0_1px_0_var(--edge)]">
           <Field label={t("link.confirmFrom")}>
-            <NodeChip name={request.name} />
+            <ComputerChip id={request.by.id.split("/")[0]!} name={request.name} />
             <WhoChip id={request.by.id} name={senderName} />
           </Field>
           <Field label={t("link.confirmAs")}>
@@ -109,7 +109,7 @@ function LinkConfirmBody({ code, request, onClose }: { code: string; request: Li
 
         {mayGive ? (
           <div className="px-2.5 py-2 shadow-[inset_0_1px_0_var(--edge)]">
-            <MemberGrant who={{ id: request.by.id, name: senderName }} on={member} onChange={setMember} />
+            <MemberGrant name={senderName} on={member} onChange={setMember} />
           </div>
         ) : (
           request.back && (

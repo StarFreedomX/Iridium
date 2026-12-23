@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/computer/join"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/version"
 )
 
@@ -60,7 +61,14 @@ type ConsoleShellMod struct {
 type ConsoleICUMod struct {
 	On           bool   `json:"on"`
 	ActiveWindow string `json:"activeWindow,omitempty"`
-	TCCOk        bool   `json:"tccOk"`
+	// Rights are macOS's, each had or not; none elsewhere.
+	Rights []ConsoleRight `json:"rights,omitempty"`
+}
+
+type ConsoleRight struct {
+	Key  macright.Key `json:"key"`
+	Name string       `json:"name"` // as System Settings calls it
+	OK   bool         `json:"ok"`
 }
 
 type ConsoleAgentMod struct {
@@ -151,6 +159,8 @@ type ConsoleState struct {
 	Peers   []ConsolePeer        `json:"peers"`
 	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
 	Prefs   *ConsolePrefs        `json:"prefs,omitempty"`
+	// Notices: may the app show notifications ("on", "off")? "": the system does not say.
+	Notices string `json:"notices,omitempty"`
 }
 
 // consoleMem holds transient console UI state and the procmon telemetry provider.
@@ -239,7 +249,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		ICU: ConsoleICUMod{
 			On:           c.icuEnabled(),
 			ActiveWindow: icuWin,
-			TCCOk:        tccGranted(),
+			Rights:       consoleRights(),
 		},
 		Agent: ConsoleAgentMod{
 			On: c.linkWanted(),
@@ -283,7 +293,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 			NameNote:         notes[s.URL],
 			AlwaysAllow:      s.AlwaysAllow,
 			Roots:            peerRoots,
-			ApprovalReminder: cmp.Or(s.ApprovalReminder, "popup"),
+			ApprovalReminder: cmp.Or(s.ApprovalReminder, "notification"),
 			MentionReminder:  cmp.Or(s.MentionReminder, "notification"),
 			Given:            s.given(),
 			Shell:            !s.Off && !c.ShellModOff,
@@ -303,7 +313,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		theme = "auto"
 	}
 	sc := c.Shortcuts.effective()
-	upd := ConsoleUpdate{CanRestart: true}
+	upd := ConsoleUpdate{CanRestart: !isPhone}
 	if version.Tagged() {
 		beta := c.betaOn()
 		upd.Beta = &beta
@@ -354,6 +364,11 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Update: upd,
 	}
 
+	notices := ""
+	if ok, there := u.notices.allowed(); there {
+		notices = map[bool]string{true: "on", false: "off"}[ok]
+	}
+
 	return ConsoleState{
 		Host:    join.MachineName(),
 		Version: version.Short(version.Version),
@@ -364,6 +379,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		Peers:   peers,
 		Proc:    proc,
 		Prefs:   prefs,
+		Notices: notices,
 	}
 }
 
@@ -403,8 +419,8 @@ func (u *ui) consoleAction(p *mygo.Page, arg string) {
 		reply(p, map[string]any{"roster": u.rosterView()})
 		u.tellChrome(p)
 		go u.rosterRefresh()
-	case "tcc":
-		showAccessibility()
+	case "right":
+		u.giveRight(macright.Key(body))
 	case "pickfolder":
 		go u.consolePickFolder(p)
 	case "mod":
@@ -568,7 +584,7 @@ func (u *ui) consoleEvery(body string) {
 			if req.AlwaysAllow != nil {
 				s.AlwaysAllow = *req.AlwaysAllow
 			}
-			if slices.Contains([]string{"popup", "badge", "silent"}, req.Approval) {
+			if slices.Contains([]string{"notification", "badge", "silent"}, req.Approval) {
 				s.ApprovalReminder = req.Approval
 			}
 			if slices.Contains([]string{"notification", "badge", "silent"}, req.Mention) {
@@ -579,6 +595,7 @@ func (u *ui) consoleEvery(body string) {
 	if err != nil {
 		return
 	}
+	u.everySideAlerts(c)
 	u.redraw()
 	u.tellAppState(c)
 }

@@ -39,8 +39,8 @@ export function useOffer(act: Act, f: (() => void) | undefined) {
     };
   }, [act, on]);
 }
-/** What is lent as act, if anything is. */
-export const useOffered = (act: Act) => useSyncExternalStore(subscribe, () => acts[act], () => undefined);
+/** What is lent as act, if anything is; none asked for, nothing drawn again as one is lent. */
+export const useOffered = (act: Act | undefined) => useSyncExternalStore(subscribe, () => (act ? acts[act] : undefined), () => undefined);
 
 /** 菜单键 in the composer: ≡, the home dock's own (mobiledock.tsx), a key as 添加文件 is. */
 export const MenuKey = ({ onPress }: { onPress: () => void }) => (

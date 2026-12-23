@@ -8,7 +8,7 @@ import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
 import type { Sent } from "../../chats";
 import { keepOver, takeOver } from "../../keepover";
 import { msgOf, type Msg } from "./lib";
-import { bubbleKey, bubbleMsg, grouped, ordered, upsert, type Group, type Person, type Placed } from "./rows";
+import { bubbleKey, bubbleMsg, grouped, ordered, regrown, upsert, type Group, type Person, type Placed } from "./rows";
 
 type Get = (id: string, q: { before?: number; after?: number; limit?: number }) => Promise<ChannelPage>;
 
@@ -37,6 +37,8 @@ export class ChannelLog {
   behind = false;
   /** Bumped at each change, for a view to draw again. */
   version = 0;
+  /** How many pages show it now: each hears its events itself (page.tsx; overhear.ts else). */
+  shown = 0;
   /** When it was last read to its end (ms): a page that opens right after asks for nothing. */
   came = 0;
   /** What was sent from this page that the log has yet to bring, in the order sent: a bubble
@@ -271,8 +273,9 @@ export class ChannelLog {
   /** What an event told of a message: made (once: one held already is as new), changed (the whole
    *  of it again; one not held is put in), taken back. One further on than the next number means
    *  some were missed, and they are fetched. One that is no message of the log (an ask's card: its
-   *  line of the log is read in its place) has the log read on. */
-  heard(m: ChannelMessage, told: Told = "message-created") {
+   *  line of the log is read in its place) has the log read on. seen: a page shows it, and draws it
+   *  coming in and as it is written. */
+  heard(m: ChannelMessage, told: Told = "message-created", seen = true) {
     if (told === "message-deleted") return this.drop(Number(m.id));
     const it = msgOf(m);
     if (!it) return void (told === "message-created" && this.newer().catch(() => {}));
@@ -283,9 +286,9 @@ export class ChannelLog {
     // Before the first held: there as the page goes up.
     if (it.n < (this.msgs[0]?.n ?? 0)) return;
     this.touched.set(it.n, ++this.told);
-    if (it.writing) this.wrote.add(it.n);
+    if (it.writing && seen) this.wrote.add(it.n);
     // New under the eyes: drawn coming in, as a bubble sent from here is (page.tsx).
-    if (told === "message-created" && it.author.kind === "agent") this.born.add(it.n);
+    if (told === "message-created" && seen && it.author.kind === "agent") this.born.add(it.n);
     const end = this.end;
     this.put([it]);
     if (!this.restored && !it.writing) tellChannelLog(this.id);
@@ -363,16 +366,24 @@ export class ChannelLog {
     });
   }
 
-  private drawn?: { v: number; mine: (a: Person) => boolean; groups: Group<Sent>[] };
+  private drawn?: { v: number; mine: (a: Person) => boolean; groups: Group<Sent>[]; msgs: Msg[]; more: boolean; placed: number; sent: boolean };
   /** The conversation as drawn: its rows in order, each run of one sender under one head. mine:
    *  whether a person is the one looking. */
   groups(mine: (a: Person) => boolean): Group<Sent>[] {
     if (this.drawn?.v === this.version && this.drawn.mine === mine) return this.drawn.groups;
     // An ask is among its agent's words (kumo, 2026-11-27): its card while open, a line once over.
     // Far back, what was sent is under the newest, not under this stretch.
-    const groups = grouped(ordered(this.msgs, this.placed, this.behind ? [] : this.sent), mine, !this.more);
-    this.drawn = { v: this.version, mine, groups };
+    const sent = this.behind ? [] : this.sent, was = this.drawn;
+    // The messages held written on, none come and no bubble there: the rest stays as it is.
+    const on = was && !was.sent && !sent.length && was.mine === mine && was.more === this.more && was.placed === this.placed.size;
+    const groups = (on && regrown(was.groups, was.msgs, this.msgs, mine)) || grouped(ordered(this.msgs, this.placed, sent), mine, !this.more);
+    this.drawn = { v: this.version, mine, groups, msgs: this.msgs, more: this.more, placed: this.placed.size, sent: !!sent.length };
     return groups;
+  }
+  /** The page gone: what it drew goes with it. 128 of these are kept (KEPT), and what tells who is
+   *  looking holds the page's whole list of sessions as it was. */
+  undraw() {
+    this.drawn = undefined;
   }
 }
 

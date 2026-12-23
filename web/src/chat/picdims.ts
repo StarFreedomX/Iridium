@@ -95,3 +95,40 @@ export function resetPicDims(): void {
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", flush);
 }
+
+/** Display dimensions and crop mode for an inline image preview. Normal aspect ratios keep their
+ *  exact proportion up to maxW × maxH without upscaling; extreme tall/wide strips clamp to a
+ *  readable box and crop the extreme ends (top for tall strips, centered for wide strips). */
+export function pictureBox(w?: number, h?: number, maxW = 340, maxH = 420, minW = 140, minH = 84): { w: number; h: number; crop: "none" | "top" | "center" } | undefined {
+  if (!w || !h || w <= 0 || h <= 0) return undefined;
+  const k = Math.min(1, maxW / w, maxH / h);
+  const fitW = Math.max(1, Math.round(w * k));
+  const fitH = Math.max(1, Math.round(h * k));
+  if (h / w > 2.8) {
+    return { w: Math.min(maxW, Math.max(minW, fitW)), h: Math.min(maxH, Math.max(fitH, Math.min(h, maxH))), crop: "top" };
+  }
+  if (w / h > 3.2) {
+    return { w: Math.min(maxW, Math.max(fitW, Math.min(w, maxW))), h: Math.min(maxH, Math.max(minH, fitH)), crop: "center" };
+  }
+  return { w: fitW, h: fitH, crop: "none" };
+}
+
+/** The sharpest screen the page has been on: moved to a coarser one, no picture is asked for anew. */
+let sharp = 1;
+const SIDES = [512, 768, 1024, 2048];
+
+/** The longest side to ask for of a picture w × h drawn in a box of bw × bh CSS px (cover: it fills
+ *  the box, else it fits in it) at dpr; undefined: the original. A screen's shot drawn from its
+ *  original is some 17 MB in memory once decoded, and stays there as long as it is on the page. */
+export function sideFor(w: number, h: number, bw: number, bh: number, cover: boolean, dpr = (sharp = Math.max(sharp, devicePixelRatio || 1))): number | undefined {
+  const long = Math.max(w, h);
+  const need = long * dpr * (cover ? Math.max(bw / w, bh / h) : Math.min(bw / w, bh / h));
+  return SIDES.find((n) => n >= need && n < long);
+}
+
+/** The side of a message's picture's thumbnail, w × h its original; 1024 at most, and where its size
+ *  is not told. */
+export function thumbSide(w?: number, h?: number, dpr?: number): number {
+  const box = pictureBox(w, h);
+  return Math.min(1024, (box && sideFor(w!, h!, box.w, box.h, true, dpr)) ?? 1024);
+}

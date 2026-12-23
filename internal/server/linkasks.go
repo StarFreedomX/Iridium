@@ -705,9 +705,6 @@ func (s *Server) applyLinkAccessAsk(c caller, ask api.LinkAccessAsk) error {
 	if ask.Admin {
 		grant.Admin = true
 		grant.Bash = true
-		if !grant.All && len(grant.Guilds) == 0 {
-			grant.All = true
-		}
 	}
 	if ask.Groups {
 		grant.All = true

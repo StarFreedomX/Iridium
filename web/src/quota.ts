@@ -6,7 +6,7 @@ import { useQuery } from "./api/query";
 import { sessionQuotaQ } from "./chats";
 import { queryClient, apiOf, serverOf } from "./api/client";
 import type { Agent, AgentInfo, AgentQuota, Quota, QuotaWindow } from "./api/types.gen";
-import { useAgents, useHostAccess } from "./data";
+import { manages, useAgents, useHostAccess, useMe } from "./data";
 import { t } from "./i18n";
 import type { Key } from "./i18n/zh";
 import { farNode } from "./node";
@@ -21,16 +21,18 @@ export const usageQuotaQ = (scope: UsageScope) => {
   return { ...quotaQ, queryKey: scope === "used" ? ["quota", "used", offset] : quotaQ.queryKey, queryFn: ({ client }: { client: QueryClient }) => apiOf(client).quota(scope, offset) };
 };
 export const useUsageQuota = (scope: UsageScope, enabled = true) => {
-  const full = useHostAccess();
+  const full = manages(useMe().data);
   const q = useQuery({ ...usageQuotaQ(scope), enabled: full && enabled }).data;
   return full && enabled ? q : undefined;
 };
 const quotaAt = (session?: string, model?: string) => (session ? sessionQuotaQ(session, model) : quotaQ);
 
-/** Read a session's account independently of this node's accounts.
- *  Keep both behind the same permission check, including cached data. */
+/** Read a session's account independently of this node's accounts: those an admin's to read
+ *  (GET quota), a session's whoever has the host's. The cached data behind the same check. */
 export const useQuota = (session?: string, model?: string, enabled = true): Quota | undefined => {
-  const full = useHostAccess();
+  const host = useHostAccess();
+  const admin = manages(useMe().data);
+  const full = session ? host : admin;
   const q = useQuery<AgentQuota | Quota | null, Error, Quota>({
     ...(quotaAt(session, model) as { queryKey: readonly string[]; queryFn: (at: { client: QueryClient }) => Promise<AgentQuota | Quota | null>; select?: (q: AgentQuota | Quota | null) => Quota; staleTime: number }),
     enabled: full && enabled,

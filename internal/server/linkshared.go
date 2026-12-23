@@ -9,6 +9,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
@@ -41,20 +42,24 @@ type sharedLine struct {
 // unseenShared is what of channel ch, after message seen, an agent of B (author, named who) has
 // not read as B reads it, not its own words (the newest page of them at most); behind: it may not
 // speak before it has read them (docs/channels.md "发送检查"): more than relay.BehindMax of those
-// that weigh (relay.Weighs: not the lines an agent writes on its way), or one that names it.
+// that weigh (relay.Weighs: not the lines an agent writes on its way), or one that names it, said
+// since it joined, as of an agent here (relay.Relay.channelWords).
 func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []sharedLine, behind bool, err error) {
 	rows, err := s.ch.Between(ch, seen, 0, 2000)
 	if err != nil {
 		return nil, false, err
 	}
 	rows = slices.DeleteFunc(rows, func(m channel.Message) bool { return !sharedShown(m) || m.Author == author })
+	// A member here by this one's ID for it, its words by its own Iridium's (docs/link.md "加入").
+	_, sid, _ := ident.Session(author)
+	me, _ := s.memberRow(ch, ident.AgentOf(s.self, sid))
 	call := "@" + strings.ToLower(who)
 	named := slices.ContainsFunc(rows, func(m channel.Message) bool {
-		return strings.Contains(strings.ToLower(satori.AtWords(m.Text, s.nameOfID)), call)
+		return m.At >= me.Joined && strings.Contains(strings.ToLower(satori.AtWords(m.Text, s.nameOfID)), call)
 	})
 	weigh := 0
 	for _, m := range rows {
-		if relay.Weighs(m) {
+		if m.At >= me.Joined && relay.Weighs(m) {
 			weigh++
 		}
 	}
@@ -67,7 +72,7 @@ func (s *Server) unseenShared(ch, author, who string, seen int64) (missed []shar
 
 // namedIn: a message of channel ch as B reads it (sharedShown) names file link ref.
 func (s *Server) namedIn(ch, ref string) bool {
-	ms, err := s.ch.Search(ch, ref, 50)
+	ms, err := s.ch.Search(ch, ref, 0, -1, 50)
 	if err != nil {
 		return false
 	}
@@ -125,7 +130,7 @@ func (s *Server) channelHasLink(ch, ref string) bool {
 	if _, ok := s.channelFileSession(ch, ref); ok {
 		return true
 	}
-	ms, err := s.ch.Search(ch, ref, 50)
+	ms, err := s.ch.Search(ch, ref, 0, -1, 50)
 	if err != nil {
 		return false
 	}

@@ -42,6 +42,17 @@ func (e *Executor) ensureCUHost() *cuhost.Host {
 	return e.cuh
 }
 
+// cuBy is by as this computer has it: its face is had at the Iridium that asks. One from before
+// CURun.By names no one: that Iridium alone.
+func (e *Executor) cuBy(by *api.CUBy) *api.CUBy {
+	var out api.CUBy
+	if by != nil {
+		out = *by
+	}
+	out.At = e.o.At
+	return &out
+}
+
 func (e *Executor) cuUsable() bool {
 	if !e.cuOn() {
 		return false
@@ -65,6 +76,7 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, bad("%v", err)
 		}
+		req.By = e.cuBy(req.By)
 		key := sha256.Sum256([]byte(cmp.Or(req.Session, "default")))
 		dir := filepath.Join(e.o.State, "cu", fmt.Sprintf("%x", key))
 		res, err := h.Run(ctx, key, dir, req)
@@ -82,6 +94,7 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 		if err := json.Unmarshal(params, &req); err != nil {
 			return nil, bad("%v", err)
 		}
+		req.By = e.cuBy(req.By)
 		res, err := h.Input(ctx, req)
 		if errors.Is(err, cuhost.ErrBusy) {
 			return nil, &wire.Error{Code: wire.CodeFailed, Message: err.Error()}
@@ -111,7 +124,7 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 			delete(e.cuStreams, req.Stream)
 		}
 		sctx, cancel := context.WithCancel(context.Background())
-		sub, unsub := h.Subscribe("", req.WindowID, req.DisplayID, cuhost.Tier(req.Tier))
+		sub, unsub := h.Subscribe("", req.WindowID, req.DisplayID, cuhost.Tier(req.Tier), e.cuBy(req.By))
 		st := &cuStream{conn: conn, stop: cancel, unsub: unsub}
 		e.cuStreams[req.Stream] = st
 		e.mu.Unlock()

@@ -21,7 +21,7 @@ import { asDataURL } from "../../facepick";
 import { t, useLang } from "../../i18n";
 import { ModeMark, modeName } from "../../modes";
 import { Crop } from "../../profile";
-import { getCarried, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
+import { getCarried, rowIn, setCarried, useContextState, useList, useListRow, useSession, useRowField, useCarriedPick } from "../../store";
 import { errText, toast } from "../../toast";
 import { useHostAccess } from "../../data";
 import { Marked, sessionTags, TagDots, useAgentColor, type Tags } from "../../colors";
@@ -109,7 +109,6 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
   const current = useStatus(a) ?? a.status;
   const status = active ? current : "idle";
   const rec = nodeRec(a);
-  const localRow = useListRow(localSession(a));
   const seen = useAhead(
     () => {
       cardAhead(qc, a.member);
@@ -121,15 +120,14 @@ export function AgentFace({ channel, a, can = canOf(a), call, record, may, size 
         const at = rec ? (isFar(channel) ? { channel } : { node: who(a.member).node, login: a.agent }) : isFar(channel) ? { channel } : HERE;
         prefetchChoices(qc, [a.agent], at);
       }
-      const sid = rec ?? a.session;
-      const st = sid ? getCarried<LiveSession>(`session:${sid}`) : undefined;
-      const remote = !!(st?.computer ?? localRow?.computer);
-      if (may && full && can.edit && !remote) prefetchEdit(qc, channel, sid, true);
-      if (full && sid) {
+      if (may && full && can.edit) prefetchEdit(qc, channel, rec ?? a.session, true);
+      if (full && (rec ?? a.session)) {
+        const sid = rec ?? a.session;
+        const st = getCarried<LiveSession>(`session:${sid}`);
         void qc.prefetchQuery(sessionQuotaQ(sid, st?.model));
       }
     },
-    [qc, a.member, a.session, a.agent, channel, rec, may, full, can.edit, can.model, localRow?.computer],
+    [qc, a.member, a.session, a.agent, channel, rec, may, full, can.edit, can.model],
   );
   // Its card and its menu, one open at a time (facepop.ts).
   const pop = useFacePop({ ahead: seen });
@@ -200,8 +198,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const cardLive = cardSession ?? (cardRow && ghostOf(cardRow));
   const cardAt: UsageAt = cardSession?.node || a.node ? { session: rec } : {};
   const cardUsing = cardSession ? [cardSession.model, cardSession.pick, modelView(cardSession).name] : [];
-  const remote = !!(cardSession?.computer ?? cardRow?.computer);
-  const editable = may && full && can.edit && !!rec && !remote;
+  const editable = may && full && can.edit && !!rec;
   const whoId = rec ? agentOfRecord(rec) : "";
   const pq = profileQ(channel, rec || undefined);
   const q = useQuery({
@@ -326,6 +323,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
         />
       )}
       <ProfileCard
+        who={a.member}
         face={
           <span className="g-disc grid size-14 place-items-center rounded-face">
             <Pic a={a} size={56} logo={30} />
@@ -824,7 +822,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const [busy, setBusy] = useState<"" | "out" | "archive">("");
   const done = () => onOpenChange(false);
   const id = localSession(member) ?? "";
-  const s = id ? list?.find((x) => x.id === id) : undefined;
+  const s = id ? rowIn(list, id) : undefined;
   // One another Iridium runs for this one: no row in the list, its state (the channel's agents',
   // carried) says where it was started.
   const st = useSession(id && !s ? id : null);
@@ -833,7 +831,7 @@ export function RemoveAsk({ channel, member, nick, anchor, open, onOpenChange }:
   const inOtherChannel = (() => {
     if (!id) return false;
     const channels = s?.in ?? st?.in ?? [];
-    if (channels.some((c) => c !== channel && !(list?.find((x) => x.id === c)?.archived))) return true;
+    if (channels.some((c) => c !== channel && !(rowIn(list, c)?.archived))) return true;
     return !!list?.some((c) => c.channel && !c.archived && c.id !== channel && c.agents?.some((a) => a.session === id));
   })();
   // Channel-owned agents cannot survive outside channels (kumo #871, #881):

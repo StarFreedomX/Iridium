@@ -361,7 +361,7 @@ func TestWebPagesSecurity(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	legacyTok := l.s.wpTokens.issue("legacy-self-port")
+	legacyTok := l.s.wpTokens.issue(webPageHolder{page: "legacy-self-port"}, 0)
 	recSelf := httptest.NewRecorder()
 	reqSelf := httptest.NewRequest(http.MethodGet, "/w/"+legacyTok+"/", nil)
 	reqSelf.Host = "ir.test.local"

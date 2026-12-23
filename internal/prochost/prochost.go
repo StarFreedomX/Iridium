@@ -1076,6 +1076,7 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 		Exe:       m.exe,
 		Dir:       ss.dir,
 		Spec:      hspec,
+		Work:      platform.WorkService,
 		Wait:      3 * time.Second,
 		WaitInput: isConsole,
 	}); err != nil {

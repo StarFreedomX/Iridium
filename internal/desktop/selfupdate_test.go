@@ -89,17 +89,34 @@ func TestSelfUpdate(t *testing.T) {
 		t.Fatalf("not replaced: %q", b)
 	}
 
-	// Another put a newer binary on disk: shown ready, a restart only restarts.
-	d := newSelfUpdate(update.Options{Source: "github:o/r", GitHubAPI: srv.URL, Current: "v1.2.0", Exe: exe},
-		true, nil, func() { relaunched.Add(1) }, t.Logf)
-	d.onDisk = func() string { return "v1.4.0" }
-	d.check(false)
-	if v := d.view(); v.Phase != "ready" || v.Version != "v1.4.0" {
-		t.Fatalf("on disk: %+v", v)
+	// Another put a newer binary on disk: shown ready, a restart only restarts where it is the latest.
+	onDisk := func(v, api string) *selfUpdate {
+		os.WriteFile(exe, []byte("disk"), 0o755)
+		relaunched.Store(0)
+		d := newSelfUpdate(update.Options{Source: "github:o/r", GitHubAPI: api, Current: "v1.1.0", Exe: exe},
+			true, nil, func() { relaunched.Add(1) }, t.Logf)
+		d.onDisk = func() string { return v }
+		d.check(false)
+		if got := d.view(); got.Phase != "ready" || got.Version != v {
+			t.Fatalf("on disk: %+v", got)
+		}
+		d.restart()
+		wait(t, func() bool { return relaunched.Load() == 1 })
+		return d
 	}
-	d.restart()
-	if relaunched.Load() != 2 {
-		t.Fatal("not restarted")
+	onDisk("v1.3.0", srv.URL)
+	if b, _ := os.ReadFile(exe); string(b) != "disk" {
+		t.Fatalf("the latest on disk replaced: %q", b)
+	}
+	// One published since it was put there goes in first: one restart, not two.
+	onDisk("v1.2.0", srv.URL)
+	if b, _ := os.ReadFile(exe); !bytes.Equal(b, bin) {
+		t.Fatalf("restarted on the older one on disk: %q", b)
+	}
+	// GitHub not reached: the one on disk.
+	onDisk("v1.2.0", srv.URL+"/down")
+	if b, _ := os.ReadFile(exe); string(b) != "disk" {
+		t.Fatalf("offline: %q", b)
 	}
 
 	// A build from source: nothing looked for.
@@ -190,5 +207,64 @@ func TestSelfUpdateRestartFails(t *testing.T) {
 	wait(t, func() bool { return s.view().Phase == "failed" })
 	if m := s.view().fields(map[string]any{}); m["updateError"] == "" || m["updating"] != nil || relaunched.Load() != 0 {
 		t.Fatalf("failed: %v, restarted %d", m, relaunched.Load())
+	}
+}
+
+// A server back up may have started again on a new release: looked for then, at most once in
+// updateBack; else each updateEvery.
+func TestCheckAfter(t *testing.T) {
+	looks := 0
+	s := &selfUpdate{onDisk: func() string { looks++; return "" }}
+	s.checked = time.Now().Round(0).Add(-updateBack + time.Minute)
+	s.serverBack()
+	if looks != 0 {
+		t.Fatal("looked again within updateBack")
+	}
+	s.checked = s.checked.Add(-time.Minute)
+	s.checkAfter(updateEvery)
+	if looks != 0 {
+		t.Fatal("looked before updateEvery")
+	}
+	s.serverBack()
+	if looks != 1 {
+		t.Fatalf("a server back: looked %d times", looks)
+	}
+}
+
+// Where the person installs it (a phone's), a newer release is only looked for, and pressed put
+// before them; the app is not started again.
+func TestSelfUpdateOpened(t *testing.T) {
+	version := atomic.Value{}
+	version.Store("v1.3.0")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := fmt.Sprintf(`{"tag_name":"%s","assets":[]}`, version.Load())
+		switch r.URL.Path {
+		case "/repos/o/r/releases":
+			fmt.Fprint(w, "["+rel+"]")
+		case "/repos/o/r/releases/latest":
+			fmt.Fprint(w, rel)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := newSelfUpdate(update.Options{Source: "github:o/r", GitHubAPI: srv.URL, Current: "v1.2.0"},
+		true, nil, func() { t.Error("started again") }, t.Logf)
+	s.onDisk = func() string { return "" }
+	opened := make(chan string, 1)
+	s.open = func(v string) error { opened <- v; return nil }
+	s.restart() // nothing found yet: nothing opened
+	s.check(true)
+	if v := s.view(); v.Phase != "ready" || v.Version != "v1.3.0" {
+		t.Fatalf("found: %+v", v)
+	}
+	s.restart()
+	if v := <-opened; v != "v1.3.0" || apkURL(v) != "https://github.com/kumoSleeping/Iridium/releases/download/v1.3.0/iridium-app-android-arm64.apk" {
+		t.Fatalf("opened %s: %s", v, apkURL(v))
+	}
+	version.Store("v1.2.0")
+	s.check(true)
+	if v := s.view(); v.Phase != "" {
+		t.Fatalf("none newer: %+v", v)
 	}
 }

@@ -13,8 +13,11 @@ import { currentMemberID } from "./api/client";
 import { useServer } from "./at";
 import { InPopup } from "./api/inpopup";
 import type { Agent, ChannelNeed, Status } from "./api/types.gen";
+import { writeText } from "./clipboard";
 import { t } from "./i18n";
+import { breathing } from "./lamp";
 import { useCarried } from "./store";
+import { failed } from "./toast";
 import { oneID } from "./who";
 import { AGY_DATA_URI, CLAUDE, DSH, DSH_VIEWBOX, OPENAI, OPENAI_VIEWBOX, OPENCODE, OPENCODE_INSET, PI, PI_VIEWBOX } from "./logos";
 
@@ -132,7 +135,9 @@ export const focusRing = { onFocus: ringed, onKeyUp: ringed, onBlur: focusIn.onB
 export const buzz = (ms = 8) => void navigator.vibrate?.(ms);
 /** Android's browser buzzes for a long press itself, its contextmenu: only that one, not ours too
  *  (the user's Honor buzzed twice, 2026-11-07). */
-const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+export const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+// The phone app, by its own style (styles.css): before anything is drawn.
+if (android && "_wails" in window) document.documentElement.dataset.app = "android";
 const buzzHeld = () => android || buzz();
 
 /** Whether on has been true since this was first drawn: what floats out of a row (its menu, its
@@ -422,7 +427,7 @@ export function CopyKey({ text }: { text: string }) {
   return (
     <IconKey
       label={copied ? t("msg.copied") : t("msg.copy")}
-      onClick={() => void navigator.clipboard.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)))}
+      onClick={() => void writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), failed)}
       className="-my-2 size-6 pointer-coarse:size-8"
     >
       {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -734,7 +739,7 @@ const LAMP: Record<Status, string> = { running: "running", compacting: "compacti
  *  it works; idle has none. still: skip the mount pop (used inside persistent top-bar controls). */
 export function Lamp({ status, still }: { status: Status; still?: boolean }) {
   if (status === "idle") return null;
-  return <span key={status} className={cn("row-lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)} />;
+  return <span key={status} ref={breathing} className={cn("row-lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)} />;
 }
 
 /** Iridium's own mark: "Ir" on a rounded square, in ink (or the colour given). */
@@ -796,7 +801,7 @@ export function LogoLamp({ agent, status, size = 16, ir, mark, still }: { agent:
       {mark ?? (ir ? <IrMark size={size} className="text-ink" /> : <Logo agent={agent} size={size} />)}
       {status !== "idle" && (
         <span key={status} className={cn("lamp", !still && "g-pop")} data-s={LAMP[status]} role="img" aria-label={statusText(status)}>
-          <i />
+          <i ref={breathing} />
         </span>
       )}
     </span>
@@ -812,6 +817,10 @@ const TYPE_MARKS: Record<string, [LucideIcon, Parameters<typeof t>[0]]> = {
   script: [ScrollText, "apps.type.script"],
 };
 export const typeMark = (type?: string) => (type ? TYPE_MARKS[type] : undefined);
+
+/** What is drawn round a person's face (packs.tsx PackFrame), set by the page as it starts: the desktop
+ *  app's own windows, which use this file, have no packs and none of the page's data. */
+export const around: { Face?: ComponentType<{ who?: string; size: number }> } = {};
 
 /** An app's or login's avatar (host: Iridium's mark), or its initial (or fallback icon) on a disc
  *  (tinted, when given a colour); an app carries its type's mark on the corner (type), or another
@@ -871,6 +880,7 @@ export function Avatar({ src, name, size = 20, type, badge, badgeSize, badgeLabe
           {Fallback ? <Fallback size={Math.round(size * 0.5)} strokeWidth={1.9} aria-hidden /> : [...(name ?? "?")][0]?.toUpperCase()}
         </span>
       )}
+      {around.Face && <around.Face who={pattern} size={size} />}
       {over}
       {mark && (
         <Badge

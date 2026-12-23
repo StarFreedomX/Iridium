@@ -55,7 +55,7 @@ func TestRenameSession(t *testing.T) {
 		msgs[0].Data != `{"session":"`+next+`","card":"ask:`+next+`:r1"}` {
 		t.Fatalf("messages: %+v %v", msgs, err)
 	}
-	if found, err := s.SearchChannelMessages("ch", "pong", 10); err != nil || len(found) != 1 {
+	if found, err := s.SearchChannelMessages("ch", "pong", 0, -1, 10); err != nil || len(found) != 1 {
 		t.Fatalf("search: %+v %v", found, err)
 	}
 	// Its new key taken already: nothing renamed.

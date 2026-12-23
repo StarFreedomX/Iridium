@@ -402,9 +402,19 @@ func TestProviderQuotas(t *testing.T) {
 	}
 }
 
+// total is what the parts of a turn's use come to, as of the last.
+func total(us []agent.TurnUsage) agent.TurnUsage {
+	var t agent.TurnUsage
+	for _, u := range us {
+		u.Tokens = agent.Tokens{Input: t.Tokens.Input + u.Tokens.Input, Output: t.Tokens.Output + u.Tokens.Output, CacheRead: t.Tokens.CacheRead + u.Tokens.CacheRead, CacheWrite: t.Tokens.CacheWrite + u.Tokens.CacheWrite}
+		t = u
+	}
+	return t
+}
+
 func TestTurn(t *testing.T) {
 	h := replay(t, "turn", newSetup("5f0c1d2e-0001-4000-8000-000000000001"))
-	want := []string{"Started", "Hello", "TurnStart", "StateChange:running", "Taken", "MessageDone", "ToolStart", "ToolDone", "MessageDone", "TurnUsage", "StateChange:idle", "TurnEnd"}
+	want := []string{"Started", "Hello", "TurnStart", "StateChange:running", "Taken", "TurnUsage", "MessageDone", "ToolStart", "ToolDone", "TurnUsage", "MessageDone", "StateChange:idle", "TurnEnd"}
 	if k := h.kinds(); !reflect.DeepEqual(k, want) {
 		t.Fatalf("events\n  %v\nwant\n  %v", k, want)
 	}
@@ -420,7 +430,7 @@ func TestTurn(t *testing.T) {
 	if ts := find[agent.ToolStart](h)[0]; ts.Name != "bash" || ts.Input.(map[string]any)["command"] != "echo hi" {
 		t.Errorf("tool %+v", ts)
 	}
-	u := find[agent.TurnUsage](h)[0]
+	u := total(find[agent.TurnUsage](h))
 	if u.Tokens != (agent.Tokens{Input: 200, Output: 32, CacheRead: 80}) || u.Context != 140 || u.Total != nil || u.CostUSD != nil {
 		t.Errorf("usage %+v", u)
 	}
@@ -792,12 +802,16 @@ func TestSubagentTokens(t *testing.T) {
 	for _, e := range evs {
 		switch e := e.(type) {
 		case agent.TurnUsage:
-			got = append(got, fmt.Sprintf("usage %d/%d/%d ctx %d", e.Tokens.Input, e.Tokens.Output, e.Tokens.CacheRead, e.Context))
+			kind := "usage"
+			if e.Part {
+				kind = "part"
+			}
+			got = append(got, fmt.Sprintf("%s %d/%d/%d ctx %d", kind, e.Tokens.Input, e.Tokens.Output, e.Tokens.CacheRead, e.Context))
 		case agent.TurnStart, agent.TurnEnd:
 			got = append(got, fmt.Sprintf("%T", e))
 		}
 	}
-	want := []string{"agent.TurnStart", "usage 130/8/20 ctx 110", "agent.TurnEnd", "usage 20/2/10 ctx 110", "usage 7/1/10 ctx 110", "agent.TurnStart", "agent.TurnEnd"}
+	want := []string{"agent.TurnStart", "part 100/5/10 ctx 110", "part 30/3/10 ctx 110", "agent.TurnEnd", "usage 20/2/10 ctx 110", "usage 7/1/10 ctx 110", "agent.TurnStart", "agent.TurnEnd"}
 	if !slices.Equal(got, want) {
 		t.Errorf("events\n  %v\nwant\n  %v", got, want)
 	}

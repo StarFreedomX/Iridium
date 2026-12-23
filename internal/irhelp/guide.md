@@ -46,17 +46,17 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 
 ## 6. Link (Node Federation)
 - **Role**: Encrypted connection between two independent Iridium servers (`Settings › Link › New Link` / `设置 › Link › 新建 Link`) to share agents, role cards, and group channels.
-- **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: Member is given by a switch on each side's own card (`--member`), or later per account in `Settings › Members`.
+- **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: admin access (Member alone; its groups and Harness are chosen on its row in `Settings › Members`) is given by a switch on each side's own card (`--member`), or later per account in `Settings › Members`.
   - Use a public server from a machine behind NAT: ask from that machine, default direction.
   - Reach a container with no login: in it, `ir link <address> --share --member`; accept at the other. Mount its state directory: rebuilt without it, it is a new Iridium.
   - Answer from a terminal: `ir link ls`, then `ir link accept <code|ID> [--member]` or `deny`. A person runs these, never an agent.
-- **Screen control**: Use icu on macOS, Windows or a Linux X11/VNC desktop locally or via a Link (host@<node>). A Lite Bash script cannot control the screen.
+- **Screen control**: Use icu on macOS, Windows or Linux: this computer, a Link node's host (host@<node>), or a computer connection with Computer Use on (<name>@<node>).
 - **v2 Pairing**: Provider `Member`/`Master` creates Link -> peer returns code + confirm URL (`<peer>/_ir/link?code=…`, opening the peer's in-app confirm dialog; peer admins also see a codeless pending entry in `Settings › Requests / 请求`). Initiator or peer member signs in at peer and confirms (auto-completed if desktop app holds both logins). If confirming user lacks peer admin rights, only the return half waits in peer's `Settings › Requests / 请求`.
 - **Boundaries & extras**: Single direct Link hop only (no transitive forwarding). Same user on both nodes can bind accounts on the Link page; optional **Sync updates** keeps linked nodes on the same release.
 
 ## 7. Credentials & GitHub
 - **Credentials (`Settings › Credentials / 凭据`)**: Encrypted secrets consumed on the credential's node via `ir run --secret <NAME> -- <cmd>` (`{{NAME}}`, `{{file:NAME}}`, env var); plaintext (including base64/URL-encoded) is masked as `[secret:NAME]` in output. Never ask users to paste secrets in chat—use `<button type="secret" name="NAME" note="…">…</button>` (or `PUT internal/secrets/{name}`) to open a native credential approval card, or direct them to `Settings › Credentials`.
-- **GitHub (`Settings › <your name>`)**: Per-login device-flow or token binding, scoped to the current turn's active permission holders (local first, 1-hop via Link for remote/bound holders). 0 bound falls back to the machine's own login (`204`); 1 bound is used automatically; 2+ bound returns `409` so the agent picks with `IR_GITHUB_USER=<name or @login>`; full turn revocation returns `403`. Never run `gh auth login`.
+- **GitHub (`Settings › <your name>`)**: Per-login device-flow or token binding, scoped to the current turn's active permission holders (local first, 1-hop via Link for remote/bound holders). 0 bound falls back to the machine's own login (`204`); 1 bound is used automatically (through the machine's own `gh` login where that is the same account with the same scopes); 2+ bound returns `409` so the agent picks with `IR_GITHUB_USER=<name or @login>`; full turn revocation returns `403`. Never run `gh auth login`.
 
 ## 8. Scenarios (Quick Decision Matrix)
 | User goal | Recommended path | Entry / Command |

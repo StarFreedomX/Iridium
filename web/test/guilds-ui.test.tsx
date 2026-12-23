@@ -29,7 +29,7 @@ const room = {
   status: "idle",
   updatedAt: 1,
 } as Session;
-const owner = { id: "home/me", node: "home", name: "Me", login: "me", app: "home", bash: true };
+const owner = { id: "home/me", node: "home", name: "Me", login: "me", app: "home", admin: true, bash: true };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
@@ -262,7 +262,7 @@ test("new group picks a coloured folder and submits the chosen colour", async ()
   expect(done).toHaveBeenCalledOnce();
 });
 
-test("group card avatar removal works for host users and stays read-only for guests", async () => {
+test("group card avatar removal works for an admin and stays read-only for a member who is none", async () => {
   const withFace = { id: 7, name: "Research", path: "/work/project", avatar: "/v1/internal/guilds/7/avatar?v=1" };
   vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [] });
   vi.spyOn(api, "favorites").mockResolvedValue({ channels: [] });
@@ -301,7 +301,7 @@ test("group card avatar removal works for host users and stays read-only for gue
   await act(async () => removeBtn.click());
   expect(avatar).toHaveBeenCalledExactlyOnceWith(withFace.id, null);
 
-  const guest = { id: "home/guest", node: "home", name: "Guest", login: "guest", app: "home", bash: false };
+  const guest = { id: "home/guest", node: "home", name: "Guest", login: "guest", app: "home", bash: true };
   queryClient.setQueryData(["me"], guest);
   vi.spyOn(api, "me").mockResolvedValue(guest as never);
   await renderSidebar();

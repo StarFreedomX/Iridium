@@ -16,6 +16,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/ghenv"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -31,9 +32,6 @@ const githubClientID = "Ov23liZZDQnAyYHHCNfR"
 
 // githubWeb is where the device flow is asked (a test's server in tests).
 var githubWeb = "https://github.com"
-
-// githubScopes: what gh asks for itself, and workflow so the Actions' files can be pushed.
-const githubScopes = "repo read:org workflow"
 
 type githubFlow struct {
 	member   string
@@ -94,7 +92,7 @@ func (s *Server) beginGitHubDevice(w http.ResponseWriter, r *http.Request) {
 		Error    string `json:"error"`
 		Desc     string `json:"error_description"`
 	}
-	if err := githubPost(ctx, "/login/device/code", url.Values{"client_id": {s.githubClient()}, "scope": {githubScopes}}, &got); err != nil {
+	if err := githubPost(ctx, "/login/device/code", url.Values{"client_id": {s.githubClient()}, "scope": {ghenv.Scopes}}, &got); err != nil {
 		refuse(w, fault.GitHub, err.Error())
 		return
 	}

@@ -35,6 +35,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
+	"github.com/kumoSleeping/iridium/internal/packs"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/pricing"
 	"github.com/kumoSleeping/iridium/internal/prochost"
@@ -62,6 +63,7 @@ type Server struct {
 	receivedAccess sync.Map   // app ID to api.LinkAccess
 	peerActs       sync.Map   // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
+	connects       connects   // applications for a connection (connectask.go)
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the bound pairs' computers at the other nodes (binds.go)
@@ -85,19 +87,19 @@ type Server struct {
 	m           *session.Manager  // this Iridium's own: its list, its agents, what is no one session's
 	// ss: every operation on one session, wherever it is (internal/sessions): far, which says
 	// where; feed, this Iridium's sessions' notices for the Iridiums it runs sessions for.
-	ss         sessions.Sessions
-	far        *sessions.Router
-	feed       *sessions.Feed
-	farSaved   farSaved
-	farPage    sync.Mutex // what the pages are told of a far session, with whether its work goes on as it is then (sayFar)
-	farListed  sync.Map // a far session's id → what the list showed of it last (linksessions.go)
-	embeds     sync.Map // a session's id → its agent's last words with their files linked (embed.go)
-	farNamed   sync.Map // a far session's id → its name as last said (linksessions.go)
-	farFaced   sync.Map // a far session's id → its face's version as last said (linksessions.go)
-	farSaid    sync.Map // another Iridium's app → how its sessions connection here last failed, as logged (linksessions.go)
-	linkStood  sync.Map // another Iridium's app → how its sessions connections with this one stand (linkStand, linksessions.go)
-	faceTakes       sync.Map // a caller at another Iridium whose face is being taken from it (usagewho.go)
-	nodeFaceChecked sync.Map // nodeface:<app>:… -> time.Time last verified upstream (linknode.go)
+	ss              sessions.Sessions
+	far             *sessions.Router
+	feed            *sessions.Feed
+	farSaved        farSaved
+	farPage         sync.Mutex // what the pages are told of a far session, with whether its work goes on as it is then (sayFar)
+	farListed       sync.Map   // a far session's id → what the list showed of it last (linksessions.go)
+	embeds          sync.Map   // a session's id → its agent's last words with their files linked (embed.go)
+	farNamed        sync.Map   // a far session's id → its name as last said (linksessions.go)
+	farFaced        sync.Map   // a far session's id → its face's version as last said (linksessions.go)
+	farSaid         sync.Map   // another Iridium's app → how its sessions connection here last failed, as logged (linksessions.go)
+	linkStood       sync.Map   // another Iridium's app → how its sessions connections with this one stand (linkStand, linksessions.go)
+	faceTakes       sync.Map   // a caller at another Iridium whose face is being taken from it (usagewho.go)
+	nodeFaceChecked sync.Map   // nodeface:<app>:… -> time.Time last verified upstream (linknode.go)
 	nodeFaceFlight  singleflightGroup[nodeFaceResult]
 	farPending      farPending
 
@@ -134,6 +136,11 @@ type Server struct {
 	// agents "<self>/agent:<session>".
 	self string
 	logf func(string, ...any)
+	// packs are the appearance packs (packs.go); packsMu: the state "packs" worked out one at a
+	// time; packPuts: one import or deletion at a time.
+	packs    *packs.Shelf
+	packsMu  sync.Mutex
+	packPuts sync.Mutex
 	// ConfigPath is where PUT /v1/internal/public saves public.origin; "" saves it nowhere.
 	ConfigPath string
 	// Updater, if set, serves /v1/internal/update and carries the state "update".
@@ -285,6 +292,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.files = newFiles(cfg, s.ss, m.Visualizations, m.EmbedDir, s.thumbsDir, logf)
 	h.Set("terms", 0)
 	h.Set(nodeRowsKey, 0)
+	s.OpenPacks("")
 	s.route = route.New(s.st)
 	s.route.Home = s.homeOf
 	s.route.Logf = logf
@@ -292,6 +300,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.voice.Changed = s.carryVoice
 	h.Set("voice", map[string][]voice.Member{})
 	s.asks = newNeeds(h)
+	s.connects.s = s
 	s.pairs = newPairs()
 	s.joins = newJoinCodes()
 	s.vault = newVault()
@@ -1212,7 +1221,7 @@ func stopperName(s *Server, session string, c ...caller) string {
 	return ""
 }
 
-var stateKey = regexp.MustCompile(`^(list|live|archived|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|side|cards|scripts|public|terms|binds|(session|context|reads|viewers|cu):[0-9a-zA-Z_-]{1,128})$`)
+var stateKey = regexp.MustCompile(`^(list|live|archived|guilds|noderows|needs|update|terminals|machines|voice|channels|avatars|faces|ats|unread|roles|favorites|packs|side|cards|scripts|public|terms|binds|(session|context|reads|viewers|cu):[0-9a-zA-Z_-]{1,128})$`)
 
 // stateKeys splits the states a WATCH asks for into those it carries and those it leaves
 // out (unknown, or not this caller's: needs are a person's or the host's; pairing,
@@ -1238,6 +1247,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 	defer done()
 	var sub *hub.Sub
 	var keys []string
+	rows := false
 	viewing := map[string]func(){}
 	var remote *viewerStream
 	var unwatchNodes func()
@@ -1269,7 +1279,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 			case <-ctx.Done():
 				return nil
 			case next := <-changes:
-				keys = next.Keys
+				keys, rows = next.Keys, next.Rows
 			}
 			continue
 		}
@@ -1323,6 +1333,9 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 				}
 				return filter(key, v)
 			}
+			if rows {
+				sub.Rows = func(key string) bool { return key == session.LiveKey || key == session.ArchivedKey }
+			}
 			if !s.nonGuest(c) {
 				sub.Drafts = s.draftsFor(c)
 			}
@@ -1349,7 +1362,7 @@ func (s *Server) watchStates(ctx context.Context, c caller, changes <-chan sator
 		case <-again:
 			accessChanged = true
 		case next := <-changes:
-			keys = next.Keys
+			keys, rows = next.Keys, next.Rows
 		}
 		stop()
 		if err := <-finished; err != nil || ctx.Err() != nil {

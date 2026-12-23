@@ -16,6 +16,7 @@ import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
 import { SeasonalBackdrop } from "../frost";
+import { PackComposer } from "../packs";
 import { MenuKey, useOffer, useOffered, useMenuKey } from "../menukey";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Copy, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, X, type LucideIcon } from "lucide-react";
 import { copyImage } from "./copyimage";
@@ -24,6 +25,7 @@ import { useQuery } from "../api/query";
 import { forwardRef, Fragment, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { Agent, Command, Script, Session, SessionState as LiveSession } from "../api/types.gen";
 import { MARK_FOR, press } from "./bsattach";
+import { lift } from "./scroll/send";
 import { ScriptFace, useScripts } from "./channel/script";
 import { runShell, shellLine, useShellable } from "./shell";
 import { api, missing } from "../api/client";
@@ -32,7 +34,7 @@ import type { Sent } from "../chats";
 import { t } from "../i18n";
 import { errText, toast } from "../toast";
 import { stopTurn } from "./live";
-import { getCarried, useList } from "../store";
+import { getCarried, rowIn, useList } from "../store";
 import { foldersQ, useHome, useMachines, useHostAccess, useWorkspaces } from "../data";
 import { nodeRowOf } from "../noderows";
 import { ago, agentName, cn, fine, IconKey, keep, kept, own, OwnPopup, SHELL, SHELL_LINE, tilde, Tip, titleOf, useEver, useLongPress, useMenuAt, useMinute, usePointAnchor, MenuPortal } from "../ui";
@@ -56,6 +58,7 @@ import { SaveSecret } from "./savesecret";
 import { clipFrom, FWD_TYPE, sendForm } from "./fwdclip";
 import { fwdLink, hasFwd } from "./fwdlink";
 import { filesOver, focusOver, keepFilesOver, keepOver, over, takeOver } from "../keepover";
+import { uuid } from "../uuid";
 
 /** How long after an input method's composing ended its own events may still come (ms): its
  *  commit's input and keydown come at once, a key pressed after it never so soon. */
@@ -273,7 +276,7 @@ const nextFrame = () =>
 function attachTo(id: string, files: File[]) {
   const isWhole = whole.has(id);
   const add = files.map((file): Att => {
-    const key = crypto.randomUUID();
+    const key = uuid();
     const canSqueeze = squeezable(file);
     const ctrl: AttCtrl = {
       orig: file,
@@ -421,6 +424,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   // an @word there lists the sessions to name.
   const [caret, setCaret] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
   const boxKey = `composer:${s.id}`;
   const picker = useRef<HTMLInputElement>(null);
   // The system's chooser asked for once: not again within a moment of its being asked for, nor of
@@ -567,7 +571,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   /** How words name session or channel id: its link; none for this one or one not listed (here,
    *  or another Iridium's channel as its node shares it). */
   const sessionWords = (id: string) => {
-    const to = id !== s.id ? (sessions?.find((x) => x.id === id) ?? nodeRowOf(id)) : undefined;
+    const to = id !== s.id ? (rowIn(sessions, id) ?? nodeRowOf(id)) : undefined;
     return to ? mentionOf(to, sessions ?? []) : "";
   };
   useImperativeHandle(ref, () => ({
@@ -782,18 +786,19 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     // Its id chosen here: the transcript's block is found by it as it comes, whenever the answer does.
     const cards = takePicks(s.id);
     const sent: Sent = {
-      key: crypto.randomUUID(),
+      key: uuid(),
       made: Date.now(),
       text: words,
       ...(content ? { content } : {}),
       files,
       from: 0,
-      input: crypto.randomUUID(),
+      input: uuid(),
       ...(quote ? { quote: quote.n } : {}),
       ...(cards.length ? { members: cards.map((c) => c.body) } : {}),
       ...(needsUpload ? { prepare: () => prepareUploads(true) } : {}),
     };
     for (const a of sendingAtts) if (a.ref) other(a);
+    lift(shell.current);
     // The rows over the box (the answered, the attachments) shut at once as it goes, with the
     // bubble's coming: one move of the conversation, not the bubble's up and theirs down after.
     setSnap(true);
@@ -816,7 +821,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         return api.send(s.id, words, files.map((f) => f.ref), sent.input, sent.quote, content, sent.members);
       };
       // SessionState (GET /sessions/{id}) does not carry channel needs; read from the live list / remote row.
-      const hasNeed = !!(s.needs || getCarried<Session[]>("list")?.find((x) => x.id === s.id)?.needs || nodeRowOf(s.id)?.needs);
+      const hasNeed = !!(s.needs || rowIn(getCarried<Session[]>("list"), s.id)?.needs || nodeRowOf(s.id)?.needs);
       const going = s.channel && hasNeed && !/^\/\S/.test(words) ? optimisticClearNeed(s.id, sendMsg, (r) => !r.command) : sendMsg();
       sentWith(s.id, cards, going);
       const r = await going;
@@ -856,8 +861,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
         />
       )}
       <HandPickChips channel={s.id} cards={hand} />
-    <div className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
-      <SeasonalBackdrop quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />
+    <div ref={shell} className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
+      <PackComposer>
+        <SeasonalBackdrop quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />
+      </PackComposer>
       {/* The message answered: its row opens and shuts as the attachments' does, no × (docs/
           前端设计规范.md): Esc, a Backspace in an empty box, or a press on it put it away. */}
       <div aria-hidden={!quote || undefined} className={cn("g-reveal", snap && "g-snap")} data-open={quote ? "" : undefined}>

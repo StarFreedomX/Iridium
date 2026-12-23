@@ -18,7 +18,7 @@ import { PICK_ROW, PickList, PickPop, PickRow } from "./pickpop";
 import { usePlaces } from "./reorder";
 import { FIELD_LINE } from "./rows";
 import { colorVar } from "./tagcolor";
-import { useList } from "./store";
+import { rowIn, useList } from "./store";
 import { errText, toast } from "./toast";
 import { buildTree, machineOf } from "./tree";
 import { Avatar, cn, Logo, MENU_ITEM, MENU_PICK_ROW, PopSurface, titleOf } from "./ui";
@@ -189,6 +189,7 @@ export function AccessMenu({
   tiers = true,
   bind,
   use,
+  dropOnly,
 }: {
   value?: MachineGrant;
   onPick: (g: MachineGrant) => void;
@@ -206,6 +207,8 @@ export function AccessMenu({
   /** A computer's or a credential's roster (docs/access.md): 使用, or 管理 its roster too; its
    *  wildcard row, 使用 alone. */
   use?: UseRoster;
+  /** A row that may only be taken off: another node's everyone, which is no longer given. */
+  dropOnly?: boolean;
 }) {
   const me = useMe().data;
   const list = useList() ?? [];
@@ -299,7 +302,7 @@ export function AccessMenu({
         </div>
       )}
       <div role="menu" aria-label={t("access.tier")} className="flex flex-col">
-        {tiers && use && useTiers(wildcard, use, isMaster(me)).map((opt) => {
+        {tiers && use && !dropOnly && useTiers(wildcard, use, isMaster(me)).map((opt) => {
           const selected = granted && !!value?.admin === opt.admin && (opt.admin || !!value?.icu === opt.icu);
           return (
             <button
@@ -474,12 +477,14 @@ export function AccessPopover({
   tiers,
   bind,
   use,
+  dropOnly,
   children,
 }: {
   machine: string;
   who: string;
   tiers?: boolean;
   use?: UseRoster;
+  dropOnly?: boolean;
   bind?: BindTo;
   value?: MachineGrant;
   wildcard?: boolean;
@@ -522,6 +527,7 @@ export function AccessPopover({
               {...(tiers !== undefined ? { tiers } : {})}
               {...(bind ? { bind } : {})}
               {...(use ? { use } : {})}
+              {...(dropOnly ? { dropOnly } : {})}
             />
           )}
         </div>
@@ -565,7 +571,7 @@ export function folderGrants(groups: Shown[], list: Session[], given: Given): Gr
   const gone = given.guilds.filter((g) => !groups.some((w) => w.id === g)).map((g) => ({ id: `g:${g}`, name: String(g), face: <GroupMark />, gone: true }));
   const gs = [...groups.map((w) => ({ id: `g:${w.id}`, name: w.name, face: <GroupMark w={w} />, ...(w.color ? { hue: colorVar(w.color) } : {}) })), ...gone];
   const chs = given.channels.map((id) => {
-    const s = list.find((x) => x.id === id);
+    const s = rowIn(list, id);
     return { id: `c:${id}`, name: s ? titleOf(s) : id, face: s ? <ChannelMark s={s} size={18} /> : <GroupMark />, gone: !s || !grantable(s) || !!s.archived };
   });
   return [...gs, ...chs];

@@ -251,7 +251,11 @@ func (b *darwinBackend) listWindows(options uint32, minW, minH float64) ([]Windo
 
 // CaptureWindow captures a single window by CGWindowID without raising it to the foreground.
 func (b *darwinBackend) CaptureWindow(ctx context.Context, win Window) (image.Image, error) {
-	if b.cg.windowImage == nil {
+	here, err := b.captureHere()
+	if err != nil {
+		return nil, err
+	}
+	if !here {
 		return b.captureCommand(ctx, "-o", "-l", fmt.Sprint(win.ID))
 	}
 	// CGRectNull lets WindowServer determine the exact window bounds.

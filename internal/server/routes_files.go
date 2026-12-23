@@ -184,15 +184,27 @@ func (s *Server) fileGet(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// sizeOf is the longest side asked for (size=), 0 if none; one out of bounds is refused (ok false).
+func sizeOf(w http.ResponseWriter, r *http.Request) (side int, ok bool) {
+	v := r.URL.Query().Get("size")
+	if v == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 32 || n > 4096 {
+		refuse(w, fault.BadRequest, "size is 32 to 4096")
+		return 0, false
+	}
+	return n, true
+}
+
 func (s *Server) fileThumb(w http.ResponseWriter, r *http.Request) {
-	side := files.ThumbSide
-	if v := r.URL.Query().Get("size"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 32 || n > 4096 {
-			refuse(w, fault.BadRequest, "size is 32 to 4096")
-			return
-		}
-		side = n
+	side, ok := sizeOf(w, r)
+	if !ok {
+		return
+	}
+	if side == 0 {
+		side = files.ThumbSide
 	}
 	if s.nodeFile(w, r, "thumb") || s.farFile(w, r, false) {
 		return

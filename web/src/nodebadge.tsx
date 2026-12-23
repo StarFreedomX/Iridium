@@ -6,12 +6,12 @@
 // an ID's, who.ts).
 import { useServer } from "./at";
 import type { CSSProperties, ReactNode } from "react";
-import type { NodeRows } from "./api/types.gen";
+import type { NodeRows, SessionState } from "./api/types.gen";
 import { useApps } from "./data";
 import { useNodeHue } from "./hues";
 import { t } from "./i18n";
 import { badgeSize, nodeIn, nodeOf, type NodeInfo, type Placed } from "./node";
-import { useCarried, useListRow, useSession } from "./store";
+import { useCarried, useCarriedPick, useRowField } from "./store";
 import { cn, PeerFace, Tip } from "./ui";
 import { localSession, pairOf, selfNode, who } from "./who";
 
@@ -23,12 +23,20 @@ export function useNode(x: Placed): NodeInfo | undefined {
   const rows = useCarried<NodeRows>("noderows");
   const at = useServer() || selfNode();
   const agent = localSession(x, at);
-  const st = useSession(agent ?? null);
-  const row = useListRow(agent);
+  // Its node alone, of its state and its row: they change with all it does.
+  const stNode = useCarriedPick<SessionState, string | undefined>(agent ? `session:${agent}` : null, (st) => st?.node);
+  const rowNode = useRowField(agent, (r) => r?.node);
   // A bound pair's login of the other node is the one here (who.ts): no node.
   const own = pairOf(x) ? at : nodeOf(x);
-  const id = own ? (own === at ? undefined : own) : who(x, at).node || st?.node || row?.node;
+  const id = own ? (own === at ? undefined : own) : who(x, at).node || stNode || rowNode;
   return id && id !== at ? nodeIn(id, apps, rows) : undefined;
+}
+
+/** The nodes linked here, each by its ID. */
+export function useNodeByID(): (id: string) => NodeInfo {
+  const apps = useApps().data?.apps;
+  const rows = useCarried<NodeRows>("noderows");
+  return (id) => nodeIn(id, apps, rows);
 }
 
 /** The node's face on a face's lower right, ringed in the colour under it; pointed at, its name.

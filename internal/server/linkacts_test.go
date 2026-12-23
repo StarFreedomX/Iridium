@@ -217,8 +217,8 @@ func TestLinkRemoteChannelCreate(t *testing.T) {
 		grant api.MachineGrant
 	}{
 		{"guildonly", api.MachineGrant{Guilds: []int64{ws[g].ID}}},
-		{"user", api.MachineGrant{All: true}},
-		{"admin", api.MachineGrant{Admin: true}},
+		{"user", api.MachineGrant{All: true, Harness: []string{"*"}}},
+		{"admin", api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}},
 	} {
 		login := b.addGuest(tc.login)
 		a.want(200, "socket", "PUT", grantPath("link:"+link, b.s.personID(login)), tc.grant, nil)
@@ -482,7 +482,7 @@ func TestSharedFolderGrant(t *testing.T) {
 	if !ok {
 		t.Fatal("missing link")
 	}
-	a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(login)), api.MachineGrant{Admin: true, Bash: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(login)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	c := caller{Identity: b.s.webWho(login, "reader")}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if grant, ok := b.s.receivedGrant(c, node); ok && grant.Bash {

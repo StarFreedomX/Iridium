@@ -33,6 +33,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/hold"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/install"
+	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/netproxy"
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/pricing"
@@ -62,7 +63,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 
 // daemonOwn are the commands the daemon runs its own binary with (os.Executable), never a
 // person's: they stay the daemon's whatever name the binary goes by.
-var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true}
+var daemonOwn = map[string]bool{"hold": true, "tunnel": true, "window": true, macright.CheckCommand: true}
 
 var programName = strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe")
 
@@ -81,6 +82,9 @@ func init() {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == macright.CheckCommand {
+		os.Exit(macright.CheckMain(os.Args[2:]))
+	}
 	netproxy.Install()
 	apppath.AdoptLegacy()
 	cucli.Version = version.Version
@@ -99,8 +103,9 @@ func main() {
 		os.Exit(irMain(append([]string{"github", "gh"}, os.Args[1:]...)))
 	}
 	args := os.Args[1:]
-	// Opened from the Finder, an older macOS adds -psn_<process serial number>.
-	if len(args) == 1 && strings.HasPrefix(args[0], "-psn_") {
+	// Opened from the Finder, an older macOS adds -psn_<process serial number>; Windows adds
+	// -Embedding as it starts the app for a notification pressed (osnotice).
+	if len(args) == 1 && (strings.HasPrefix(args[0], "-psn_") || args[0] == "-Embedding") {
 		args = nil
 	}
 	if runtime.GOOS == "windows" && version.Version != "dev" && (len(args) == 0 || args[0] == "window") {
@@ -299,6 +304,11 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 	}
 	defer m.Close()
 	parts.end("sessions")
+	go func() {
+		if err := m.LimitWork(context.Background()); err != nil {
+			log.Printf("session: limiting all work together: %v", err)
+		}
+	}()
 	srv = server.New(cfg, m, h, nil)
 	close(wired)
 	parts.end("server")
@@ -309,12 +319,14 @@ func serveOnce(cfgPath string, linkOnly bool) (code int, socks []handoff.Socket)
 		srv.PrefetchBinaries()
 	}
 	srv.ConfigPath = *path
+	srv.OpenPacks(filepath.Join(filepath.Dir(*path), "packs"))
 	srv.CLI = func(args []string, stdout, stderr io.Writer, hc *http.Client, machine, session, cwd string) int {
 		return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
 	}
 	srv.Joins = joins{}
 	srv.Updater = newUpdater(cfg, h, srv.Beta, srv.Follow, srv.UpdateGitHubTokens)
 	h.Set("update", srv.Updater.State())
+	srv.CUHost().Ask = desktop.AskRights
 	srv.Prices = pricing.Open(state)
 	srv.FolderRoots = cfg.FolderRoots
 	var restarting atomic.Bool

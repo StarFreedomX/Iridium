@@ -2,7 +2,7 @@
 // name, a key to the small panel (settings.tsx), and at its right end a key to the settings window
 // (manage.tsx; kumo, 2026-12-07). Also the bits the panel and the window share: the theme, the
 // language, the segmented control, Iridium's own mark.
-import { Clock, FolderTree, Monitor, Moon, Settings, Sun } from "lucide-react";
+import { Clock, FolderTree, Monitor, Moon, Settings, Sun, UserRound } from "lucide-react";
 import { useEffect } from "react";
 import { SEG_BOX, SEG_KEY, SEG_ON, Segmented } from "./segmented";
 import type { Me } from "./api/types.gen";
@@ -10,6 +10,7 @@ import { api, queryClient } from "./api/client";
 import { NO_ME, useMe, useSettings } from "./data";
 import { setLang, t, useLang, type Lang } from "./i18n";
 import { tellAppLang, tellTheme } from "./irapp";
+import { toggleMine, useOnlyMine } from "./onlymine";
 import { sidebarMode } from "./sidebarmode";
 import { useConfirms } from "./store";
 import { Avatar, cn, IconKey, IrMark, keep, kept, Tip } from "./ui";
@@ -33,6 +34,7 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
   // The dot: a request waiting (the settings' 请求, kumo 2026-11-27), else a newer release.
   const needs = useConfirms().length > 0;
   const recent = sidebarMode.use() === "recent";
+  const mine = useOnlyMine();
   // The sidebar mode toggle and settings key at the pill's right end, over it (kumo, 2026-11-27,
   // 2026-12-17): keys of their own, not inside the button.
   return (
@@ -45,7 +47,7 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
         onClick={onOpen}
         onPointerEnter={code}
         onFocus={code}
-        className={cn("g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pl-1.5 pointer-coarse:h-12 pointer-coarse:pl-2", settings ? "pr-20" : "pr-11", open ? "g-picked" : "hover:g-picked")}
+        className={cn("g-press flex h-11 w-full min-w-0 items-center gap-2.5 rounded-full pl-1.5 pointer-coarse:h-12 pointer-coarse:pl-2", settings ? (mine.can ? "pr-28" : "pr-20") : mine.can ? "pr-20" : "pr-12", open ? "g-picked" : "hover:g-picked")}
       >
         {/* A grid, not inline: no line's descent under the face, which sits centred in the key. */}
         <span className="relative grid shrink-0">
@@ -56,6 +58,18 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
       </button>
     </Tip>
     <span className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center gap-0.5">
+      {/* On, it stays lit: a list cut short says so (kumo, 2026-12-23). */}
+      {mine.can && (
+        <IconKey
+          data-only-mine-key=""
+          label={t("menu.onlyMine")}
+          aria-pressed={mine.on}
+          onClick={toggleMine}
+          className={cn("size-8 transition-colors duration-(--dur-2) pointer-coarse:size-9", mine.on ? "g-picked text-ink" : "text-ink-4 hover:text-ink-2")}
+        >
+          <UserRound size={16} />
+        </IconKey>
+      )}
       <IconKey
         data-sidebar-mode-key=""
         label={t(recent ? "menu.viewGroups" : "menu.viewRecent")}

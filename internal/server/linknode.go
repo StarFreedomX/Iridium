@@ -514,6 +514,16 @@ func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path stri
 	s.nodeSent(w, r, app, path, body, fix)
 }
 
+// asksNode is whether requests go from here to Iridium app: a link of this side's to it, connected or
+// not. One linked from its side alone has none.
+func (s *Server) asksNode(app string) bool {
+	if s.linkc == nil {
+		return false
+	}
+	_, ok := s.linkc.Of(app)
+	return ok
+}
+
 // nodeResponse forwards an authorized request as the caller. A non-nil
 // response belongs to the caller, which may stream a large body directly.
 func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path string, body func(nodeIDs, []byte) []byte) *http.Response {

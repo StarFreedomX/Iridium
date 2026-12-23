@@ -362,7 +362,7 @@ func TestSideWaitingOwners(t *testing.T) {
 	}
 }
 
-// Delegating an approval moves both the inbox item and its popup to the reviewer.
+// Delegating an approval moves both the inbox item and its notification to the reviewer.
 func TestSideDelegatedAsk(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -1045,8 +1045,13 @@ func TestAtWaitAgentHandoffAndButtons(t *testing.T) {
 	}
 	listRes.Data = nil
 	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &listRes)
-	if m := listRes.Data[len(listRes.Data)-1]; m.Content != "子代理在跑。" || m.Data.Wait == nil || !m.Data.Wait.Working {
-		t.Fatalf("working message: %q %+v", m.Content, m.Data.Wait)
+	// Not always the last one: the agent woken in 1) may answer meanwhile.
+	working := false
+	for _, m := range listRes.Data {
+		working = working || m.Content == "子代理在跑。" && m.Data.Wait != nil && m.Data.Wait.Working
+	}
+	if !working {
+		t.Fatalf("working message: %+v", listRes.Data)
 	}
 }
 
@@ -1174,5 +1179,22 @@ func TestNeedOnBoundPair(t *testing.T) {
 	}
 	if list[0].NeedsMore[0].NeedsFor[0] != there {
 		t.Fatal("the list itself changed")
+	}
+}
+
+// A request's asker is told by name: a login of another Iridium known by none is not told by its ID.
+func TestSideRequestAsker(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	id := "mtpequv7ss2tfzzv/rfyqxjtgnatuqqrh"
+	for want, n := range map[string]api.Need{
+		"Mio":  {Kind: api.NeedLinkConfirm, Asker: id, Pair: &api.PairRequest{Login: &api.PairLogin{ID: id, Name: "Mio"}}},
+		"Kana": {Kind: api.NeedLinkBind, Asker: id, Bind: &api.BindNeed{Name: "Kana"}},
+		"":     {Kind: api.NeedLinkOffer, Asker: id, LinkOffer: &api.LinkOfferAsk{Who: id}},
+		"主机":   {Kind: api.NeedInvite, Asker: "主机"},
+	} {
+		if got := l.s.askerShown(n); got != want {
+			t.Errorf("%s: %q, want %q", n.Kind, got, want)
+		}
 	}
 }

@@ -104,16 +104,16 @@ func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) error {
 func toolSpec() object {
 	return object{
 		"name":        ToolName,
-		"description": "Visual computer use on macOS, Windows or Linux. Pass a cu command or multi-line script; returns text and a compressed screenshot by default. Use windows, shot --window ID and screenshot coordinates. Input goes to the target window alone, even a covered one, never to the person's mouse.",
+		"description": icu.ToolText,
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
 			"properties": object{
-				"script":   object{"type": "string", "description": "cu command or multi-line script (status, windows, shot, zoom, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display), e.g. click E12 | click E12+20,-5 | click 640,480 (picture pixel) | scroll E --dy -5 (down) | type \"text\" | key mod+a | sleep 2. A mark means the one in the picture last returned, in every line."},
-				"image":    object{"type": "boolean", "default": true, "description": "Return screenshot image in the tool result (default true; set false to skip)"},
+				"script":   object{"type": "string", "description": icu.ScriptText},
+				"image":    object{"type": "boolean", "default": true, "description": "return the picture (default true)"},
 				"session":  object{"type": "string", "description": "session name (default \"default\")"},
 				"no_zones": object{"type": "boolean", "description": "flat numeric marks 1..N instead of A-F zones"},
-				"force":    object{"type": "boolean", "description": "skip visual drift checks"},
+				"force":    object{"type": "boolean", "description": "act even if the target has moved or changed since the picture"},
 			},
 			"required": []string{"script"},
 		},

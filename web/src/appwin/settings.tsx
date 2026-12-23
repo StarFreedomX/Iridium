@@ -1,40 +1,58 @@
 // 应用设置 (#console): the desktop app's one page (kumo, 2026-12-22): this computer's use and its
-// parts, whom it is given to (roster.tsx), and every setting of the app (options.tsx). Wide, a list
-// of pages at the side; narrow or tall (ui.tsx PHONE), the pages one over another. Its foot is the
+// parts, whom it is given to (roster.tsx), and every setting of the app (options.tsx). Wide, laid out
+// as the web page's settings are (setnav.tsx; kumo, 2026-12-23): a list of pages at the side, a top
+// bar, the page under it; narrow or tall (ui.tsx PHONE), the pages one over another. Its foot is the
 // web page's own (sidebar.tsx Foot), with this computer in it.
 import { Popover } from "@base-ui/react/popover";
-import { Bell, BellOff, Boxes, ChevronLeft, ChevronRight, CircleArrowUp, FolderPlus, Globe, Keyboard, Laptop, Link2, LoaderCircle, Monitor, Palette, RefreshCw, Search, ShieldCheck, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { IconKey, PopSurface, Switch, TerminalIcon, Tip, cn, usePhone } from "../ui";
+import { Activity, Bell, BellOff, Boxes, ChevronLeft, ChevronRight, CircleArrowUp, FolderPlus, Globe, Keyboard, Laptop, Link2, LoaderCircle, Monitor, Palette, RefreshCw, ScreenShare, ShieldCheck, Smartphone } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "../setnav";
+import { IconKey, IrMark, PopSurface, Switch, TerminalIcon, Tip, cn, usePhone } from "../ui";
 import { WinKeyPair } from "../winkey";
 import { ask, clipboardKeys, whenReady } from "./bridge";
-import { Line, OPTIONS, WordKey, restartToUpdate, updateWord, type Option, type OptionCtx } from "./options";
+import { Granted, Line, OPTIONS, WordKey, restartToUpdate, updateDo, updateWord, type Option, type OptionCtx } from "./options";
 import { GiveKey, Places, granted, type Grant } from "./roster";
 import { ServerCorner } from "./sideface";
-import { defaultPrefs, emptyConsoleState, heldBy, memText, withMod, type ConsoleMods, type ConsolePeer, type ConsoleState, type ModKey, type Roster } from "./state";
+import { defaultPrefs, emptyConsoleState, heldBy, memText, missing, withMod, type ConsoleMods, type ConsolePeer, type ConsoleState, type ModKey, type Right, type Roster } from "./state";
 import { Lamp, Telemetry, type LampTone } from "./telemetry";
 import { useWords, w } from "./words";
 
-const MODS: { k: ModKey; name: string; words: string; icon: (n: number) => ReactNode }[] = [
-  { k: "shell", name: "终端与文件", words: "命令 目录 文件夹 电脑名称 以后都允许 权限 shell terminal files folder", icon: (n) => <TerminalIcon size={n} strokeWidth={1.8} /> },
-  { k: "icu", name: "Computer Use", words: "辅助功能 授权 屏幕 电脑操作 权限 accessibility screen", icon: (n) => <Monitor size={n} strokeWidth={1.8} /> },
-  { k: "agent", name: "Link", words: "Agent 驱动 计算节点 智能体 claude codex agents", icon: () => <Link2 size={28} strokeWidth={2} className="-my-1 -ml-px" /> },
-  { k: "web", name: "网页服务", words: "端口 公网 隧道 服务器 port tunnel public web server", icon: (n) => <Globe size={n} strokeWidth={1.8} /> },
+const MODS: { k: ModKey; name: string; icon: (n: number) => ReactNode }[] = [
+  { k: "shell", name: "终端与文件", icon: (n) => <TerminalIcon size={n} strokeWidth={1.8} /> },
+  { k: "icu", name: "Computer Use", icon: (n) => <Monitor size={n} strokeWidth={1.8} /> },
+  { k: "agent", name: "Link", icon: (n) => <Link2 size={n} strokeWidth={1.8} /> },
+  { k: "web", name: "网页服务", icon: (n) => <Globe size={n} strokeWidth={1.8} /> },
 ];
 
-type Page = "home" | "upd" | "look" | "note" | "keys" | "proc";
-type Route = Page | "srvs" | `mod:${ModKey}`;
-const NAV: { k: Page; name: string; icon: LucideIcon }[] = [
-  { k: "home", name: "计算节点", icon: Laptop },
-  { k: "upd", name: "更新", icon: RefreshCw },
-  { k: "look", name: "外观", icon: Palette },
-  { k: "note", name: "通知与菜单栏", icon: Bell },
-  { k: "keys", name: "快捷键", icon: Keyboard },
-  { k: "proc", name: "托管服务", icon: Boxes },
+type ModPage = `mod:${ModKey}`;
+type Page = "home" | ModPage | "proc" | "upd" | "look" | "note" | "keys";
+type Route = Page | "srvs";
+type Nav = { k: Page; name: string; icon: (n: number) => ReactNode };
+const NAV: { name: string; pages: Nav[] }[] = [
+  {
+    name: "计算节点",
+    pages: [
+      { k: "home", name: "概览", icon: (n) => <Activity size={n} strokeWidth={1.8} /> },
+      ...MODS.map((m): Nav => ({ ...m, k: `mod:${m.k}` })),
+      { k: "proc", name: "托管服务", icon: (n) => <Boxes size={n} strokeWidth={1.8} /> },
+    ],
+  },
+  {
+    name: "应用",
+    pages: [
+      { k: "upd", name: "更新", icon: (n) => <RefreshCw size={n} strokeWidth={1.8} /> },
+      { k: "look", name: "外观", icon: (n) => <Palette size={n} strokeWidth={1.8} /> },
+      { k: "note", name: "通知与菜单栏", icon: (n) => <Bell size={n} strokeWidth={1.8} /> },
+      { k: "keys", name: "快捷键", icon: (n) => <Keyboard size={n} strokeWidth={1.8} /> },
+    ],
+  },
 ];
-const isPage = (r: Route): r is Page => NAV.some((n) => n.k === r);
-const navName = (k: Page, mac: boolean) => w(k === "note" && !mac ? "通知" : NAV.find((n) => n.k === k)!.name);
-const titleOf = (r: Route, mac: boolean) => (r === "srvs" ? w("权限配置") : isPage(r) ? navName(r, mac) : w(MODS.find((m) => `mod:${m.k}` === r)!.name));
+const PAGES = NAV.flatMap((g) => g.pages);
+/** A phone gives no use of itself, and has no keys to press together: the app's own pages alone. */
+const navOf = (phoneApp: boolean) => (phoneApp ? NAV.slice(1).map((g) => ({ ...g, pages: g.pages.filter((p) => p.k !== "keys") })) : NAV);
+const pageOf = (r: Route) => PAGES.find((n) => n.k === r);
+const isPage = (r: Route): r is Page => r !== "srvs";
+const titleOf = (r: Route, mac: boolean) => w(r === "srvs" ? "权限配置" : r === "note" && !mac ? "通知" : pageOf(r)!.name);
 
 const LinkTag = () => <span className="ml-1.5 inline-block rounded-[6px] px-1.5 align-[1px] text-[11px] leading-[18px] font-normal text-ink-3 shadow-[inset_0_0_0_1px_var(--edge)]">{w("Agent 驱动")}</span>;
 
@@ -56,9 +74,38 @@ const sendMod = (mod: ModKey, p: object) => ask("ir:console:mod:" + JSON.stringi
 function modState(m: ConsoleMods, k: ModKey, st: ConsoleState): [LampTone, string] {
   if (!m[k].on) return ["off", w("关")];
   if (k === "shell") return ["on", m.shell.allRoots ? w("全部文件夹") : w("{n} 个文件夹", { n: m.shell.roots.length })];
-  if (k === "icu") return !m.icu.tccOk ? ["need", w("未授权")] : m.icu.activeWindow ? ["on", w("运行中")] : ["sleep", w("休眠")];
+  const lacks = missing(m.icu);
+  if (k === "icu") return lacks ? ["need", w("缺 {n} 项授权", { n: lacks })] : m.icu.activeWindow ? ["on", w("运行中")] : ["sleep", w("休眠")];
   if (k === "agent") return ["on", w("{n} 台", { n: st.peers.filter((p) => p.given && p.online).length })];
   return ["on", m.web.publicUrl ? w("公网") : (m.web.addr?.split(":").at(-1) ?? "")];
+}
+
+/** What a page of the list is at now, at its row's end. */
+function navEnd(a: App, k: Page): ReactNode {
+  if (k === "upd") return <UpdateLamp a={a} />;
+  if (k === "proc") return (a.roster.node.procs ?? []).filter((p) => p.state === "running").length || null;
+  if (k === "note")
+    return (
+      a.st.notices === "off" && (
+        <>
+          <Lamp tone="need" />
+          {w("未授权")}
+        </>
+      )
+    );
+  const mod = MODS.find((m) => k === `mod:${m.k}`)?.k;
+  if (!mod) return null;
+  const { icu } = a.st.mod;
+  if (mod !== "icu" || !icu.on) return modState(a.st.mod, mod, a.st)[1];
+  const lacks = missing(icu);
+  return (
+    !!lacks && (
+      <>
+        <Lamp tone="need" />
+        {w("缺 {n} 项", { n: lacks })}
+      </>
+    )
+  );
 }
 
 /** A part's switch: held on by another, lit and still. */
@@ -153,6 +200,25 @@ function NameField({ a }: { a: App }) {
   );
 }
 
+const AccessMark = ({ size = 17 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="12" cy="12" r="9.5" />
+    <circle cx="12" cy="7.6" r="1.15" fill="currentColor" stroke="none" />
+    <path d="M7.6 10.7c1.45.45 2.9.68 4.4.68s2.95-.23 4.4-.68M12 11.4v2.9M9.6 17.7 12 14.3l2.4 3.4" />
+  </svg>
+);
+
+/** A right macOS gives (internal/desktop/rights_darwin.go), by the name its own settings have: 授权
+ *  opens them with the bar to drag from; given, they are opened. */
+function RightRow({ x }: { x: Right }) {
+  const ask1 = () => ask("ir:console:right:" + x.key);
+  return (
+    <Line label={<><span className="grid w-5 shrink-0 text-ink-2">{x.key === "screen" ? <ScreenShare size={17} strokeWidth={1.7} /> : <AccessMark />}</span>{x.name}</>}>
+      <Granted ok={x.ok} run={ask1} />
+    </Line>
+  );
+}
+
 function ModPage({ a, k }: { a: App; k: ModKey }) {
   const { mod, peers } = a.st;
   const held = heldBy(mod, k);
@@ -211,12 +277,6 @@ function ModPage({ a, k }: { a: App; k: ModKey }) {
         )}
         {k === "icu" && (
           <>
-            {(a.mac || !mod.icu.tccOk) && (
-              <Line label={w("辅助功能授权")}>
-                <span className={mod.icu.tccOk ? undefined : "text-(--need)"}>{mod.icu.tccOk ? w("已授权") : w("未授权")}</span>
-                <WordKey label={w("打开")} run={() => ask("ir:console:tcc")} />
-              </Line>
-            )}
             <Line label={w("当前状态")}>
               <span className="max-w-60 truncate">{mod.icu.on ? mod.icu.activeWindow || w("休眠") : w("已关闭")}</span>
             </Line>
@@ -234,6 +294,13 @@ function ModPage({ a, k }: { a: App; k: ModKey }) {
           </>
         )}
       </section>
+      {k === "icu" && !!mod.icu.rights?.length && (
+        <Section title={w("系统授权")}>
+          {mod.icu.rights.map((x) => (
+            <RightRow key={x.key} x={x} />
+          ))}
+        </Section>
+      )}
       {k !== "web" && mod[k].on && (
         <Section title={w("权限配置")} end={<GiveKey peers={peers} give={a.give} />}>
           <PlaceList a={a} />
@@ -280,6 +347,7 @@ function Options({ a, list }: { a: App; list: Option[] }) {
 }
 
 function Body({ a, r, phone }: { a: App; r: Route; phone: boolean }) {
+  if (r === "home" && a.st.os === "android") return <PhoneRows a={a} />;
   if (r === "home")
     return (
       <>
@@ -296,7 +364,7 @@ function Body({ a, r, phone }: { a: App; r: Route; phone: boolean }) {
     );
   if (r === "srvs") return <PlaceList a={a} />;
   if (r === "proc") return <Procs a={a} />;
-  if (!isPage(r)) return <ModPage key={r} a={a} k={r.slice(4) as ModKey} />;
+  if (r.startsWith("mod:")) return <ModPage key={r} a={a} k={r.slice(4) as ModKey} />;
   return (
     <section>
       <Options a={a} list={OPTIONS.filter((o) => o.page === r)} />
@@ -315,9 +383,10 @@ function PhoneRows({ a }: { a: App }) {
     note: dnd ? w("勿扰") : "",
     proc: running ? w("{n} 个运行中", { n: running }) : "",
   };
+  const phoneApp = a.st.os === "android";
   return (
     <section>
-      <Line label={<><ShieldCheck size={17} strokeWidth={1.9} className="mr-1 text-ink-2" />{w("权限配置")}</>} onClick={() => a.go("srvs")}>
+      {!phoneApp && <Line label={<><ShieldCheck size={17} strokeWidth={1.9} className="mr-1 text-ink-2" />{w("权限配置")}</>} onClick={() => a.go("srvs")}>
         <span className="flex">
           {given.slice(0, 4).map((p, i) => (
             <span key={p.url} className={cn("grid rounded-full shadow-[0_0_0_1.5px_var(--paper)]", i > 0 && "-ml-1.5")}>
@@ -327,9 +396,9 @@ function PhoneRows({ a }: { a: App }) {
         </span>
         <span>{given.length || w("未开放")}</span>
         <ChevronRight size={14} className="text-ink-4" />
-      </Line>
-      {NAV.slice(1).map(({ k, icon: I }) => (
-        <Line key={k} label={<><I size={17} strokeWidth={1.9} className="mr-1 text-ink-2" />{navName(k, a.mac)}</>} onClick={() => a.go(k)}>
+      </Line>}
+      {navOf(phoneApp).flatMap((g) => g.pages).filter(({ k }) => k !== "home" && !k.startsWith("mod:")).map(({ k, icon }) => (
+        <Line key={k} label={<><span className="mr-1 text-ink-2">{icon(17)}</span>{titleOf(k, a.mac)}</>} onClick={() => a.go(k)}>
           {k === "upd" && <UpdateLamp a={a} />}
           <span>{peek[k]}</span>
           <ChevronRight size={14} className="text-ink-4" />
@@ -341,44 +410,9 @@ function PhoneRows({ a }: { a: App }) {
 
 const UpdateLamp = ({ a }: { a: App }) => (a.prefs.update.available ? <Lamp tone="need" /> : a.prefs.update.error ? <Lamp tone="err" /> : null);
 
-function Results({ a, q }: { a: App; q: string }) {
-  const find = q.trim().toLowerCase();
-  const hit = (...s: (string | undefined)[]) => s.some((x) => x?.toLowerCase().includes(find));
-  const options = OPTIONS.filter((o) => (o.shown?.(a) ?? true) && hit(o.name, w(o.name), o.words, NAV.find((n) => n.k === o.page)?.name, navName(o.page, a.mac)));
-  const links: { key: string; name: string; to: () => void }[] = [
-    ...MODS.filter((m) => hit(m.name, w(m.name), m.words)).map((m) => ({ key: m.k, name: w(m.name), to: () => a.go(`mod:${m.k}`) })),
-    ...(hit("权限配置 成员 服务器 members permissions servers") ? [{ key: "srvs", name: w("权限配置"), to: () => a.go("srvs") }] : []),
-    ...(hit("托管服务 services", ...(a.roster.node.procs ?? []).map((p) => p.name)) ? [{ key: "proc", name: w("托管服务"), to: () => a.go("proc") }] : []),
-    ...a.st.peers.filter((p) => p.given && hit(p.name, p.host)).map((p) => ({ key: p.url, name: w("来自 {name} 的成员", { name: p.name }), to: () => a.go("srvs", p.url) })),
-  ];
-  if (!options.length && !links.length) return <p className="m-0 py-14 text-center text-[13px] text-ink-3">{w("无结果")}</p>;
-  return (
-    <>
-      {NAV.map((n) => {
-        const list = options.filter((o) => o.page === n.k);
-        return (
-          list.length > 0 && (
-            <Section key={n.k} title={navName(n.k, a.mac)}>
-              <Options a={a} list={list} />
-            </Section>
-          )
-        );
-      })}
-      {links.length > 0 && (
-        <Section title={w("计算节点")}>
-          {links.map((l) => (
-            <Line key={l.key} label={l.name} onClick={l.to}>
-              <ChevronRight size={14} className="text-ink-4" />
-            </Line>
-          ))}
-        </Section>
-      )}
-    </>
-  );
-}
-
-/** The version by this computer's name, once there is a newer one (updatekey.tsx). */
-function VersionPill({ a }: { a: App }) {
+/** 更新 by this computer's name, as the sidebar's by me (updatekey.tsx): there only once a newer
+ *  version is found, or on its way. */
+function UpdateKey({ a }: { a: App }) {
   const u = a.prefs.update;
   const look = "g-pop flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3 text-sm font-medium whitespace-nowrap text-on-ink tabular-nums";
   if (u.updating || (!u.available && typeof u.pct === "number"))
@@ -403,45 +437,12 @@ function VersionPill({ a }: { a: App }) {
             </div>
           ))}
           <button type="button" onClick={restartToUpdate} className="g-press h-9 w-full rounded-md font-medium hover:g-picked-in">
-            {w("更新并重启")}
+            {updateDo(a.st)}
           </button>
         </PopSurface>
       </Popover.Root>
     );
-  if (u.error)
-    return (
-      <button type="button" title={u.error} onClick={() => a.go("upd")} className="g-pop g-press h-7 shrink-0 rounded-full px-3 text-sm text-err shadow-[inset_0_0_0_1px_var(--edge)]">
-        {w("更新失败")}
-      </button>
-    );
   return null;
-}
-
-function Find({ q, setQ, r, big, onBlur }: { q: string; setQ: (q: string) => void; r: React.RefObject<HTMLInputElement | null>; big?: boolean; onBlur?: () => void }) {
-  return (
-    <label className={cn("g-field flex cursor-text items-center gap-2 px-2.5 text-ink-3", big ? "h-10 flex-1 rounded-full px-3.5" : "h-9 rounded-md")}>
-      <Search size={15} aria-hidden className="shrink-0" />
-      <input
-        ref={r}
-        value={q}
-        aria-label={w("搜索设置")}
-        placeholder={w("搜索设置")}
-        onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => {
-          clipboardKeys(e, setQ);
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          setQ("");
-          e.currentTarget.blur();
-        }}
-        onBlur={onBlur}
-        autoCapitalize="none"
-        autoCorrect="off"
-        spellCheck={false}
-        className="no-ring min-w-0 flex-1 bg-transparent text-sm text-ink outline-none select-text placeholder:text-ink-3"
-      />
-    </label>
-  );
 }
 
 export type SettingsProps = {
@@ -464,29 +465,28 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
   const phone = usePhone();
   const [nav, setNav] = useState<{ stack: Route[]; dir: "" | "in" | "back" }>({ stack: ["home"], dir: "" });
   const [card, setCard] = useState("");
-  const [q, setQ] = useState("");
-  const [finding, setFinding] = useState(false);
-  const find = useRef<HTMLInputElement>(null);
 
   useEffect(() => whenReady(() => ask("ir:console:hello")), []);
 
   const st = told ?? emptyConsoleState();
   const prefs = st.prefs ?? defaultPrefs();
   const mac = st.os === "darwin";
-  const r = nav.stack.at(-1)!;
-  const base = [...nav.stack].reverse().find(isPage) ?? "home";
+  const phoneApp = st.os === "android";
+  // The phone app unfolded has no overview: its first page.
+  const real = (x: Route) => (x === "home" && phoneApp && !phone ? "upd" : x);
+  const r = real(nav.stack.at(-1)!);
+  const base = real([...nav.stack].reverse().find(isPage) ?? "home") as Page;
   const under = nav.stack.length > 1 || (phone && r !== "home");
 
-  const go = (to: Route, at = "") => {
-    setQ("");
-    setFinding(false);
-    setCard(at);
-    setNav((x) => (x.stack.at(-1) === to ? x : { stack: [...x.stack, to], dir: "in" }));
-  };
   const pick = (to: Page) => {
-    setQ("");
     setCard("");
     setNav({ stack: [to], dir: "" });
+  };
+  // A page of the list, come to from another, is no step within it.
+  const go = (to: Route, at = "") => {
+    if (!phone && isPage(to)) return pick(to);
+    setCard(at);
+    setNav((x) => (x.stack.at(-1) === to ? x : { stack: [...x.stack, to], dir: "in" }));
   };
   const back = () => {
     setCard("");
@@ -496,21 +496,13 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
   const [seen, setSeen] = useState(0);
   if (focusSeq !== seen) {
     setSeen(focusSeq);
-    setQ("");
     setCard(focus === "update" ? "" : focus);
     setNav({ stack: focus === "update" ? ["upd"] : ["home", "srvs"], dir: "" });
   }
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        setFinding(true);
-        requestAnimationFrame(() => find.current?.focus());
-      } else if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector("[data-popup-open]")) {
-        if (q) setQ("");
-        else if (under) back();
-      }
+      if (e.key === "Escape" && !e.defaultPrevented && under && !document.querySelector("[data-popup-open]")) back();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -557,39 +549,21 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
       {prefs.dnd ? <BellOff size={16} /> : <Bell size={16} />}
     </IconKey>
   );
-  const plus = !q && r === "srvs" && <GiveKey key={focusSeq} peers={st.peers} give={a.give} open={st.peers.some((p) => p.url === card && !p.given)} />;
-  const title = q ? w("搜索") : titleOf(r, mac);
+  const plus = r === "srvs" && <GiveKey key={focusSeq} peers={st.peers} give={a.give} open={st.peers.some((p) => p.url === card && !p.given)} />;
+  const title = titleOf(r, mac);
   const foot = (
     <div className="flex h-14 shrink-0 items-center gap-1.5 px-2">
-      {phone && (finding || q) ? (
-        <Find big q={q} setQ={setQ} r={find} onBlur={() => !q && setFinding(false)} />
-      ) : (
-        <>
-          <button type="button" aria-label={w("版本与更新")} onClick={() => (phone ? go("upd") : pick("upd"))} className="g-press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full pr-3 pl-2.5 text-left hover:g-picked">
-            <Laptop size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" />
-            <span className="truncate text-md">{st.host || "Iridium"}</span>
-          </button>
-          <VersionPill a={a} />
-          {phone && (
-            <IconKey
-              label={w("搜索设置")}
-              onClick={() => {
-                setFinding(true);
-                requestAnimationFrame(() => find.current?.focus());
-              }}
-              className="size-10 rounded-full"
-            >
-              <Search size={17} />
-            </IconKey>
-          )}
-        </>
-      )}
+      <button type="button" aria-label={w("版本与更新")} onClick={() => go("upd")} className="g-press flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full pr-3 pl-2.5 text-left hover:g-picked">
+        {phoneApp ? <Smartphone size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" /> : <Laptop size={20} strokeWidth={1.7} className="shrink-0 text-ink-2" />}
+        <span className="truncate text-md">{st.host || "Iridium"}</span>
+      </button>
+      <UpdateKey a={a} />
     </div>
   );
   const page = (
-    <div className="@container no-bar min-h-0 flex-1 overflow-y-auto" key={q ? "q" : nav.stack.join()}>
-      <div className={cn("mx-auto flex w-full max-w-[744px] flex-col pb-7", nav.dir && !q && "g-slide", phone ? "gap-4 px-3" : "gap-6 px-6")} data-dir={nav.dir === "back" ? "back" : undefined}>
-        {q ? <Results a={a} q={q} /> : <Body a={a} r={r} phone={phone} />}
+    <div className={cn("@container no-bar min-h-0 flex-1 overflow-y-auto", !phone && UNDER_BAR)} key={nav.stack.join()}>
+      <div className={cn("flex w-full flex-col", nav.dir && "g-slide", phone ? "gap-4 px-3 pb-7" : "gap-6")} data-dir={nav.dir === "back" ? "back" : undefined}>
+        <Body a={a} r={r} phone={phone} />
       </div>
     </div>
   );
@@ -599,16 +573,23 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
       <div className="flex h-full flex-col bg-paper text-ink select-none">
         <header data-app-drag className="relative flex h-12 shrink-0 items-center gap-0.5 pr-2 pl-3">
           {inset}
-          {under && !q ? (
+          {under ? (
             <button type="button" aria-label={w("返回")} onClick={back} className="g-press relative z-1 -ml-1.5 flex h-9 items-center gap-0.5 rounded-md pr-2 text-sm text-ink-2 hover:g-picked hover:text-ink">
               <ChevronLeft size={19} />
               {!winKeys && (nav.stack.length > 2 ? titleOf(nav.stack.at(-2)!, mac) : w("应用设置"))}
             </button>
           ) : (
-            <h1 className="m-0 px-2 text-sm font-semibold">{w("应用设置")}</h1>
+            <>
+              {phoneApp && (
+                <IconKey label={w("返回")} onClick={() => ask("ir:back")} className="-ml-1.5">
+                  <ChevronLeft size={19} />
+                </IconKey>
+              )}
+              <h1 className="m-0 px-2 text-sm font-semibold">{w("应用设置")}</h1>
+            </>
           )}
           {/* Among the window's own keys no room is left for it in the middle. */}
-          {under && !q && <h1 className={cn("pointer-events-none m-0 truncate text-[15px] font-semibold", !winKeys && "absolute inset-x-28 text-center")}>{title}</h1>}
+          {under && <h1 className={cn("pointer-events-none m-0 truncate text-[15px] font-semibold", !winKeys && "absolute inset-x-28 text-center")}>{title}</h1>}
           <span className="flex-1" />
           {plus}
           {!under && dnd}
@@ -621,43 +602,40 @@ export function SettingsPage({ st: told, setSt, roster, setRoster, rosterError, 
 
   return (
     <div className="flex h-full bg-paper text-ink select-none">
-      <aside className="flex w-[292px] shrink-0 flex-col shadow-[0.5px_0_0_var(--edge)] max-[860px]:w-56">
-        <header data-app-drag className="flex h-12 shrink-0 items-center gap-2 pr-2 pl-4">
+      <aside className="flex w-[292px] shrink-0 flex-col bg-rail shadow-[0.5px_0_0_var(--edge)] [--row-bg:var(--rail)] max-[860px]:w-56">
+        <header data-app-drag className="flex h-12 shrink-0 items-center gap-0.5 px-2">
           {inset}
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold">{w("应用设置")}</span>
+          <span className="flex min-w-0 flex-1 items-center gap-2 pl-2">
+            <IrMark size={18} className="text-ink" />
+            <span className="truncate text-base font-semibold tracking-[-0.01em]">Iridium</span>
+          </span>
           {dnd}
         </header>
-        <div className="px-2 pb-2">
-          <Find q={q} setQ={setQ} r={find} />
-        </div>
-        <nav className="no-bar flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-1">
-          {NAV.map(({ k, icon: I }) => {
-            const on = !q && base === k;
-            return (
-              <button key={k} type="button" aria-current={on ? "page" : undefined} onClick={() => pick(k)} className={cn("g-press flex h-9 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left text-sm", on ? "g-picked font-medium text-ink" : "text-ink-2 hover:g-picked hover:text-ink")}>
-                <I size={16} strokeWidth={1.9} className="shrink-0" />
-                <span className="min-w-0 flex-1 truncate">{navName(k, mac)}</span>
-                {k === "upd" && <UpdateLamp a={a} />}
-              </button>
-            );
-          })}
+        <nav className="no-bar flex min-h-0 flex-1 flex-col overflow-y-auto px-2 pt-1.5 pb-4">
+          {navOf(phoneApp).map((g, i) => (
+            <NavGroup key={g.name} first={!i} title={w(g.name)}>
+              {g.pages.map(({ k, icon }) => (
+                <NavRow
+                  key={k}
+                  icon={<span className="text-ink-2 transition-colors group-hover:text-ink">{icon(16)}</span>}
+                  label={titleOf(k, mac)}
+                  aria={titleOf(k, mac)}
+                  end={<span className="flex shrink-0 items-center gap-1.5 pr-0.5 text-xs text-ink-3 tabular-nums">{navEnd(a, k)}</span>}
+                  selected={base === k}
+                  onClick={() => pick(k)}
+                />
+              ))}
+            </NavGroup>
+          ))}
         </nav>
         {foot}
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header data-app-drag className="relative flex h-12 shrink-0 items-center">
-          <div className="mx-auto flex w-full max-w-[744px] items-center gap-1 px-6">
-            {under && !q && (
-              <IconKey label={w("返回")} onClick={back} className="-ml-1">
-                <ChevronLeft size={18} />
-              </IconKey>
-            )}
-            <h1 className="m-0 min-w-0 flex-1 truncate px-2.5 text-[17px] font-semibold">{title}</h1>
-            <span className={winKeys ? "mr-24" : undefined}>{plus}</span>
-          </div>
-          {winKeys && <span className="absolute right-2">{winKeys}</span>}
-        </header>
+      <main className="relative flex min-w-0 flex-1 flex-col">
         {page}
+        <SettingsBar mark={pageOf(base)!.icon(18)} root={w("应用设置")} part={titleOf(base, mac)} back={under ? back : undefined} backLabel={w("返回")} title={title}>
+          {plus}
+          {winKeys}
+        </SettingsBar>
       </main>
     </div>
   );

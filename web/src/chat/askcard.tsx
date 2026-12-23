@@ -1,19 +1,15 @@
 // A session's ask as its card draws it (plan "确认面板"): an approval or a plan (Decide), a
-// question (Question). Its words are given (say): the page's own (chat/asks.tsx, i18n) or the
-// desktop app's (appwin/detail.tsx, its own words table), so the app's window draws the same card
-// without the page's dictionaries.
+// question (Question).
 import { Menu } from "@base-ui/react/menu";
 import { ArrowUp, Check, ChevronDown, ClipboardList, CodeXml, Monitor, FilePen, Globe, LoaderCircle, MessageCircleQuestionMark, PenLine, ShieldQuestion } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { Ask } from "../api/types.gen";
 import { CardDetails, CardHead, SecondKey } from "../card";
-import type { Key } from "../i18n/zh";
+import { t } from "../i18n";
 import { useOver } from "../keepover";
 import { cn, TerminalIcon, tilde, Tip, MenuPortal, MENU_ITEM } from "../ui";
 import { argOf, inputOf, kindOf, toolLabel } from "./fold";
-
-/** The words of an ask's card, by the page's keys. */
-export type AskSay = (key: Extract<Key, `ask.${string}`>, vars?: Record<string, string | number>) => string;
+import { Markdown } from "./markdown";
 
 type Q = { question: string; header?: string; options: { label: string; description?: string }[]; multiSelect?: boolean };
 
@@ -35,7 +31,7 @@ export const ICON_SMALL: Record<string, ReactNode> = {
   web: <Globe size={14} />,
 };
 
-export function titleOf(a: Ask, t: AskSay): string {
+export function titleOf(a: Ask): string {
   if (a.kind === "plan") return t("ask.plan");
   if (a.kind === "question") return t("ask.question");
   const k = kindOf(a.tool);
@@ -43,10 +39,9 @@ export function titleOf(a: Ask, t: AskSay): string {
 }
 
 /** An approval or a plan: allow (with "always" for approvals) or deny, a reason in the details. */
-/** wait: no keys, what it waits on in their place, if anything (useWait). opened: its details
- *  open as it comes (the desktop app's detail window). plan: how a plan's Markdown is drawn. */
-export function Decide({ a, cwd, busy, wait, send, say: t, opened, plan: drawPlan }: { a: Ask; cwd: string; busy: boolean; wait?: string; send: (r: Reply) => void; say: AskSay; opened?: boolean; plan: (text: string) => ReactNode }) {
-  const [open, setOpen] = useState(!!opened);
+/** wait: no keys, what it waits on in their place, if anything (useWait). */
+export function Decide({ a, cwd, busy, wait, send }: { a: Ask; cwd: string; busy: boolean; wait?: string; send: (r: Reply) => void }) {
+  const [open, setOpen] = useState(false);
   const [why, setWhy] = useOver(`ask:${a.requestId}:why`, "");
   const input = JSON.stringify(a.input ?? {});
   const plan = a.kind === "plan" ? String(inputOf(input).plan ?? "") : "";
@@ -65,7 +60,7 @@ export function Decide({ a, cwd, busy, wait, send, say: t, opened, plan: drawPla
     <>
       <CardHead
         icon={icon}
-        title={titleOf(a, t)}
+        title={titleOf(a)}
         tag={a.kind === "permission" ? toolLabel(a.tool) || a.tool : undefined}
         summary={arg || a.description || a.tool}
         mono={a.kind === "permission"}
@@ -133,7 +128,7 @@ export function Decide({ a, cwd, busy, wait, send, say: t, opened, plan: drawPla
         <CardDetails>
           {plan ? (
             <div className="shadow-[inset_1px_0_0_var(--edge)] px-3 py-2">
-              {drawPlan(plan)}
+              <Markdown text={plan} className="text-base" />
             </div>
           ) : (
             <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -182,7 +177,7 @@ function Mark({ n, on, square }: { n: number; on: boolean; square: boolean }) {
  *  "<question>.<option>", by place. */
 /** wait: its questions and options shown, nothing to pick or send, what it waits on under them
  *  (useWait). */
-export function Question({ a, busy, wait, send, say: t }: { a: Ask; busy: boolean; wait?: string; send: (r: Reply) => void; say: AskSay }) {
+export function Question({ a, busy, wait, send }: { a: Ask; busy: boolean; wait?: string; send: (r: Reply) => void }) {
   const qs = ((a.input as { questions?: Q[] } | null)?.questions ?? []).filter((q) => q?.question);
   // Kept over a load for a new build (keepover.ts).
   const [picked, setPicked] = useOver<number[][]>(`ask:${a.requestId}:picked`, () => qs.map(() => []));

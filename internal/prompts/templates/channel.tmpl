@@ -33,7 +33,7 @@
 {{body .From}} is now <at name="{{attr .Nick}}"{{if .Platform}} platform="{{attr .Platform}}"{{end}}/>
 {{- end}}
 {{define "cut" -}}
-[{{.Left}} more characters{{if .Pull}}: ir api message.get channel_id={{.Channel}} message_id={{.Seq}}{{end}}]
+[{{.Left}} more characters{{if .Pull}}: ir read {{.Channel}} {{.Seq}}{{end}}]
 {{- end}}
 {{define "behind" -}}
 Not sent: {{.Count}} messages (people's words, agents' replies) were said in the channel since you last read it{{if .Named}}, and one mentions you{{end}}. Read them, then send again if it still holds.

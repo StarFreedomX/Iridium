@@ -69,7 +69,7 @@ export async function serverAhead(node: string, pages = false): Promise<void> {
 
 /** Every server that may be picked (serverswitch.tsx), its base asked ahead. */
 export function serversAhead(apps?: Apps | null) {
-  for (const a of apps?.apps ?? []) if (a.type === NODE_TYPE && a.online && isMember(a)) void serverAhead(a.id);
+  for (const a of apps?.apps ?? []) if (a.type === NODE_TYPE && a.online && isMember(a) && !a.inOnly) void serverAhead(a.id);
 }
 /** This login is a Member there, by its Link row. */
 export const isMember = (a: Apps["apps"][number]) => !!(a.linkGrant?.admin && a.linkGrant.bash);

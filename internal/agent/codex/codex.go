@@ -188,7 +188,7 @@ type Driver struct {
 	tools     map[string]tool
 	asks      []pendingAsk
 	reply      struct{ final, last string }
-	run        agent.Tokens              // the turn's tokens so far
+	run        agent.Tokens              // the turn's tokens not told yet
 	runByModel map[string]agent.Tokens   // per-model breakdown (main thread vs subagent models)
 	usage      *tokenUsage               // the thread's last thread/tokenUsage/updated
 	limits     map[string]map[string]any
@@ -1277,6 +1277,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		// One model request's tokens; thread/resume sends the last again, outside any turn.
 		if d.turn != "" {
 			d.addRun(d.model, p.TokenUsage.Last.tokens())
+			d.tellPart()
 		}
 	case "serverRequest/resolved":
 		// Settled without you, as by an interrupt: withdrawn. One you answered is gone already.
@@ -1522,6 +1523,9 @@ func (d *Driver) subThread(thread, method string, raw, rawTurn json.RawMessage, 
 	case "thread/tokenUsage/updated":
 		if usage != nil && working {
 			d.addRun(cmp.Or(d.subModels[thread], d.model), usage.Last.tokens())
+			if d.turn != "" {
+				d.tellPart()
+			}
 		}
 	}
 }
@@ -1536,6 +1540,14 @@ func (d *Driver) addRun(model string, t agent.Tokens) {
 	}
 	cur := d.runByModel[model]
 	d.runByModel[model] = agent.Tokens{Input: cur.Input + t.Input, Output: cur.Output + t.Output, CacheRead: cur.CacheRead + t.CacheRead, CacheWrite: cur.CacheWrite + t.CacheWrite}
+}
+
+// tellPart tells what the turn going on used since last told.
+func (d *Driver) tellPart() {
+	if u, ok := d.takeTurnUsageLocked(); ok {
+		u.Part = true
+		d.EmitLocked(u)
+	}
 }
 
 func (d *Driver) takeTurnUsageLocked() (agent.TurnUsage, bool) {

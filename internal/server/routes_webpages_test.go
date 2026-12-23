@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -144,7 +145,37 @@ func TestWebPagesStaticAndProxy(t *testing.T) {
 		t.Fatalf("service api proxy failed: status=%d body=%s", recAPI.Code, recAPI.Body.String())
 	}
 
-	// 3. Patching access revokes previous serve token immediately.
+	// 3. A page's address stays through reads of the list and another name: a new one loads the
+	// frame again. It changes with the entry file.
+	served := func(id string) string {
+		t.Helper()
+		var got api.WebPageList
+		l.want(200, "socket", "GET", fmt.Sprintf("/v1/internal/webpages?channel=%s", url.QueryEscape(made.ID)), nil, &got)
+		for _, p := range got.Pages {
+			if p.ID == id {
+				return p.ServeURL
+			}
+		}
+		t.Fatalf("page %s not listed", id)
+		return ""
+	}
+	name := "Renamed"
+	l.want(200, "socket", "PATCH", "/v1/internal/webpages/demo-svc", api.WebPagePatch{Title: &name}, nil)
+	if a, b := served("demo-svc"), served("demo-svc"); a != svcPage.ServeURL || b != a {
+		t.Fatalf("service address changed: %q, %q, %q", svcPage.ServeURL, a, b)
+	}
+	if got := served("demo-static"); got != statPage.ServeURL {
+		t.Fatalf("static address changed: %q, was %q", got, statPage.ServeURL)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(filepath.Join(dir, "index.html"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if served("demo-static") == statPage.ServeURL {
+		t.Fatal("an edited page kept its address")
+	}
+
+	// Patching access revokes previous serve token immediately.
 	oldURL := svcPage.ServeURL
 	newAccess := "selected"
 	allow := []string{"alice"}

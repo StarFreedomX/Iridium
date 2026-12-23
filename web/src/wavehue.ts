@@ -1,3 +1,4 @@
+import { isInHand } from "./inhand";
 import { onTint, tintNow } from "./tint";
 /** The line's soft hues (oklch), ping-ponging across teal, blue, lavender, rose, peach
  *  so no step passes through green (kumo, 2026-12-07: 不要绿). */
@@ -32,7 +33,7 @@ let lastHue = "";
 
 function paint() {
   const hue = stepped();
-  if (hue === lastHue) return;
+  if (hue === lastHue || isInHand()) return;
   lastHue = hue;
   for (const surface of surfaces) surface.style.setProperty("--wave-h", hue);
 }

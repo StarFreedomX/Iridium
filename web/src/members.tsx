@@ -181,7 +181,7 @@ function useRows(machine: string) {
   const api = useApi();
   const qc = useQueryClient();
   const key = accessQ(machine).queryKey;
-  const { data, isFetching } = useQuery(accessQ(machine));
+  const { data, dataUpdatedAt, isFetching } = useQuery(accessQ(machine));
   const [, bump] = useState(0);
   const save = useAccessWrite(machine);
   // By server too: each has a "host" (at.ts).
@@ -223,8 +223,9 @@ function useRows(machine: string) {
   return {
     all: merged,
     get: (who: string) => byWho.get(who),
-    // A row is written whole: not before it is known what it was (one that just joined, asked for).
-    known: (who: string) => byWho.has(who) || (!!data && !isFetching),
+    // A row is written whole: not before it is known what it was (one that just joined, asked for;
+    // this device's copy, never answered yet, says it of another time).
+    known: (who: string) => dataUpdatedAt > 0 && (byWho.has(who) || !isFetching),
     put: (who: string, r: Row) => {
       const shareLink = machine === "host" && r.admin;
       return stage(

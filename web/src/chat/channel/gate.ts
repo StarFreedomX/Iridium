@@ -9,12 +9,12 @@ import { firstPending } from "../../chats";
 import { t } from "../../i18n";
 import { hostPersonasQ } from "../../persona";
 import { prefetchRoles } from "../../roles";
-import { getCarried, onCarried, useCarried } from "../../store";
+import { getCarried, onCarried, useCarried, useItems } from "../../store";
 import { errText, toast } from "../../toast";
 import { useMe } from "../../data";
 import { farAgentRow, userOf, type AgentRow } from "./lib";
 import { isFar } from "../../node";
-import { agentOfRecord, isAgent, recordOf, selfNode, who as whoIs } from "../../who";
+import { agentOfRecord, isAgent, oneID, recordOf, selfNode, who as whoIs } from "../../who";
 
 type PendingMemberPatch = { seq: number; on?: Trigger[]; approvers?: string[]; until?: number };
 const pendingMemberPatches = new Map<string, Map<string, PendingMemberPatch>>();
@@ -97,22 +97,27 @@ export function patchChannelMember(qc: QueryClient, channel: string, member: str
 
 /** A member's card as the daemon has it (GET members/{who}), the one query of it for whoever
  *  reads it or asks it ahead: who, its ID (an agent's "<node>/agent:<session>", a person's
- *  "<node>/<login>", a bot's). None for a node's user or agent (its ID another node's: who.ts;
- *  docs/node.md "目标"): its card is the node's, drawn from what the channel gave (enabled false;
- *  cardAhead skips it). */
-export const cardQ = (who: string) => ({ queryKey: ["card", who], queryFn: () => api.memberCard(who), staleTime: 5_000, retry: false, enabled: !!who && !whoIs(who).node });
-/** who's card asked ahead, as cardQ says (not a node's member's). */
+ *  "<node>/<login>", a bot's); a bound pair's either login, the one here (who.ts oneID). None for a
+ *  node's agent or bot (its ID another node's: who.ts; docs/node.md "目标"): its card is the node's, drawn
+ *  from what the channel gave (enabled false; cardAhead skips it). A node's person has one here
+ *  (their rights over the Link). */
+export const cardQ = (who: string) => {
+  const id = oneID(who);
+  const w = whoIs(id);
+  return { queryKey: ["card", id], queryFn: () => api.memberCard(id), staleTime: 5_000, retry: false, enabled: !!id && (!w.node || w.kind === "person") };
+};
+/** who's card asked ahead, as cardQ says (not a node's agent's). */
 export function cardAhead(qc: QueryClient, who: string) {
   const q = cardQ(who);
   if (q.enabled) void qc.prefetchQuery(q);
 }
 
-/** The states of these sessions, as carried; drawn again as any of them changes. */
+/** The states of these sessions, as carried; drawn again as any of them changes, the same array till then. */
 export function useStates(ids: string[]): (SessionState | undefined)[] {
   const [, redraw] = useState(0);
   const key = ids.join(" ");
   useEffect(() => onCarried((k) => k.startsWith("session:") && ids.includes(k.slice(8)) && redraw((n) => n + 1)), [key]);
-  return ids.map((id) => getCarried<SessionState>(`session:${id}`));
+  return useItems(ids.map((id) => getCarried<SessionState>(`session:${id}`)));
 }
 
 /** A node's channel's agents (its members that are agents: who.ts) and their states as their node
@@ -121,9 +126,10 @@ export function useStates(ids: string[]): (SessionState | undefined)[] {
  *  its state at the same place in states. None in a channel of this Iridium's. */
 export function useFarAgents(id: string, members?: ChannelMembers): { rows: AgentRow[]; recs: string[]; states: (SessionState | undefined)[] } {
   const ms = useMemo(() => (isFar(id) ? (members?.members ?? []).filter((m) => isAgent(m.member)) : []), [id, members]);
-  const recs = ms.map(recordOf);
+  const recs = useMemo(() => ms.map(recordOf), [ms]);
   const states = useStates(recs);
-  return { rows: ms.map((m, i) => farAgentRow(m, states[i])), recs, states };
+  const rows = useMemo(() => ms.map((m, i) => farAgentRow(m, states[i])), [ms, states]);
+  return { rows, recs, states };
 }
 
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the

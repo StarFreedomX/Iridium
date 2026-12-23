@@ -1,13 +1,13 @@
 // The planet on the plain pages (login, pairing, first use, the update's) and behind the home page's
 // line: eight of them (kumo, 2026-12-22), each a sphere of our rounded cells, the
-// nucleus of an iridium atom: round it its 77 electrons, coloured tiles, on their shells (2 8 18 32 15 2;
-// planet.js SHELLS), no line drawn where they go. Drawn on the graphics card. All of it runs in a worker of its own, on an OffscreenCanvas,
-// so a page busy loading never holds it up; where there is none, in the page (planet.js). It spins
+// nucleus of an iridium atom: round it its 77 electrons on their shells (2 8 18 32 15 2; planet.js
+// SHELLS), tiles off the planet in its one colour, each with a tail of ever smaller ones (kumo, 2026-12-23). Drawn on the graphics card. All of it runs in a worker of its own, on an OffscreenCanvas,
+// so a page busy loading never holds it up; on a Mac's WebKit and where there is none, in the page (planet.js, craft). It spins
 // under a hand like a top, and a face held on it sticks to it.
 //
 // Served as it is to the gate pages and the starting page (/_ir/planet-engine.js), bundled by web/.
 const LAND=["000000", "000000000", "0000000000000000", "0000011111000000000000", "0000000111111001000000000000", "0000001010011110000000000011000000", "0000001001100011110000000000011110000000", "0000000111111100111100000000000011111111111000", "0011111111111101001111000000111000111111111111111111", "1011111111111111011011100000000111111111111111111111111111", "0001111111111111100100011000100001111111111111111111111111111111", "000111111111111110011000010000000001110111111111111111111111111111110", "000011000111111111000111000000000000000110111111111111111111111111100001000", "00000000001111111111100111100000000000010011011111111111111111111111111000010000", "0000000000001111111111101111100000000000111011111111111111111111111111111111000100000", "000000000000011111111111111111100000000000001111111111111111111111111111111111111000000000", "00000000000000111111111111111100110000000000000111111111111111111111111111111111111110000000000", "0000000000000001111111111111111110000000000000000111111111111111111111111111111111111111000000000000", "00000000000000001111111111111111000000000000000000111111011100011111111111111111111111111110010000000000", "000000000000000001111111111111111000000000000000000111100010111111111111111111111111111111111000100000000000", "0000000000000000011111111111111110000000000000000000011100000010111111111111111111111111111110010001000000000000", "00000000000000000001111111111111110000000000000000000000101111000001111111111111111111111111111110010010000000000000", "000000000000000000001111111111111100000000000000000000000111111100000000111111111111111111111111111100011100000000000000", "000000000000000000000011111111111100000000000000000000000011111111101111111111111111111111111111111111100000000000000000000", "000000000000000000000001111111000010000000000000000000000001111111111111111111110111111111111111111111111100000000000000000000", "000000000000000000000000011111000001000000000000000000000001111111111111111111111110111111111111111111111111000000000000000000000", "000000000000000000000000000111000000000000000000000000000000111111111111111111101111111000011111111111111111101000000000000000000000", "00000000000000000000000000001110000001100000000000000000000001111111111111111111101111111000011111110111111110000000000000000000000000", "0000000000000000000000000000011101100000110000000000000000000011111111111111111111011111110000011111000111110100000000000000000000000000", "000000000000000000000000000000011111000000000000000000000000001111111111111111111111011110000000011100000111111000010000000000000000000000", "00000000000000000000000000000000000111000000000000000000000000011111111111111111111111111000000000011000000011111000010000000000000000000000", "000000000000000000000000000000000000010001110000000000000000000011111111111111111111111101000000000011000000010110000000000000000000000000000", "0000000000000000000000000000000000000010111111100000000000000000001111111111111111111111111000000000011000000000000000011000000000000000000000", "00000000000000000000000000000000000000000111111111000000000000000001111111111111111111111110000000000001000000010000010000000000000000000000000", "000000000000000000000000000000000000000001111111111100000000000000000000000111111111111111100000000000000000001111000110000000000000000000000000", "000000000000000000000000000000000000000011111111111100000000000000000000000011111111111111000000000000000000000110001110000000000000000000000000", "000000000000000000000000000000000000000011111111111111000000000000000000000011111111111110000000000000000000000011001110100001000000000000000000", "000000000000000000000000000000000000000011111111111111111000000000000000000011111111111100000000000000000000000001100100100001111100000000000000", "00000000000000000000000000000000000000011111111111111111110000000000000000001111111111100000000000000000000000000110000000000011110000000000000", "0000000000000000000000000000000000000000111111111111111110000000000000000000111111111110000000000000000000000000000100000000001101000000000000", "000000000000000000000000000000000000000011111111111111110000000000000000000011111111110000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000001111111111111110000000000000000000011111111111000100000000000000000000000000000011100100000000000000", "000000000000000000000000000000000000000001111111111111000000000000000000011111111111001100000000000000000000000000001111110110000000000000", "0000000000000000000000000000000000000000011111111111100000000000000000000111111111000110000000000000000000000000001111111111000000000000", "00000000000000000000000000000000000000000111111111110000000000000000000011111111000110000000000000000000000000111111111111100000000000", "000000000000000000000000000000000000000011111111110000000000000000000001111111100011000000000000000000000000111111111111110000000000", "000000000000000000000000000000000000000111111110000000000000000000000011111100000000000000000000000000000111111111111110000000000", "000000000000000000000000000000000000001111111100000000000000000000000111110000000000000000000000000000011111111111111000000000", "000000000000000000000000000000000000011111110000000000000000000000001111000000000000000000000000000001111111111111000000000", "000000000000000000000000000000000000111111000000000000000000000000111000000000000000000000000000001110000111111000000000", "00000000000000000000000000000000001111110000000000000000000000000000000000000000000000000000000000000001111000000000", "0000000000000000000000000000000001111100000000000000000000000000000000000000000000000000000000000000110000000010", "000000000000000000000000000000001110000000000000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000000000100", "0000000000000000000000000000011100000000000000000000000000000000000000000000000000000000000000001000", "00000000000000000000000000011100000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000001100000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000110000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000001000000000000000000100000001010110000000", "0000000000000000100000000000000011110111111111110000", "0000000000000010000000111111111111111111111110", "0000000001111000001111111111111111111110", "0001111111100001111111111111111110", "0011111100111111111111111110", "0011111011111111111110", "0111111111111111", "111111111", "111111"];
-const GLYPHS=[["M12 19h8","m4 17 6-6-6-6"],["M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z","M14 2v5a1 1 0 0 0 1 1h5","M10 9H8","M16 13H8","M16 17H8"],["m21 21-4.34-4.34","M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0"],["M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z","m15 5 4 4"],["M15 6a9 9 0 0 0-9 9V3","M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0","M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0"],["M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2","M6.453 15h11.094","M8.5 2h7"],["m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9","m18 15 4-4","m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"],["M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z","M12 22V12","M3.29L7L12L12L20.71L7","m7.5 4.27 9 5.15"],["m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"],["M5 22h14","M5 2h14","M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22","M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"],["M12 13v8","M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242","m8 17 4-4 4 4"],["M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0","M3 12L9 12","M15 12L21 12"],["M14 4.1 12 6","m5.1 8-2.9-.8","m6 12-1.9 2","M7.2 2.2 8 5.1","M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"],["M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z","M14 2v5a1 1 0 0 0 1 1h5","M10 12.5 8 15l2 2.5","m14 12.5 2 2.5-2 2.5"],["M16 16h6v6h-6z","M2 16h6v6h-6z","M9 2h6v6h-6z","M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3","M12 12V8"]];
+
 // The eight planets in the cells of an Iridium's face: a plain ground, its lands, bands, craters and
 // clouds rounded squares laid on the sphere.
 const GLOBE=(()=>{const S=2.5,rad=Math.PI/180;
@@ -20,28 +20,29 @@ const fbm=(la,lo,f,sd=0,sy=1)=>{if(la!==fa||lo!==fo){fa=la;fo=lo;const a=la*rad,
 const dist=(la,lo,a,b)=>Math.acos(Math.min(1,Math.sin(la*rad)*Math.sin(a*rad)+Math.cos(la*rad)*Math.cos(a*rad)*Math.cos((lo-b)*rad)))/rad;
 const dl=(a,b)=>((a-b+540)%360+360)%360-180,box=(la,lo,a,b,c,d)=>la>a&&la<b&&lo>c&&lo<d,mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),cl=(v)=>Math.max(0,Math.min(1,v));
 const at=(la,lo)=>{const r=Math.min(71,Math.max(0,Math.floor((90-la)/S))),R=LAND[r];return R[Math.floor((((lo+180)%360+360)%360)/360*R.length)%R.length]==="1"};
-// each: g ground (lit, middle, limb), air, night's hue, size, roll, pitch, spin (degrees a second), lon at first
+// each: g ground (lit, middle, limb), e its electrons' colour, air, night's hue, size, roll, pitch, spin (degrees a second), lon at first
 const W={
-mercury:{size:.82,g:[[.8,.014,70],[.68,.016,65],[.54,.018,60]],air:null,nh:60,roll:-.03,pitch:.16,spin:1,lon:20,make(R){const cr=[];for(let i=0;i<64;i++){const big=i<14;cr.push([Math.asin(R()*2-1)/rad,R()*360-180,big?7+R()*6:3.2+R()*2.6,i<5])}
+mercury:{size:.82,e:[.62,.025,65],g:[[.8,.014,70],[.68,.016,65],[.54,.018,60]],air:null,nh:60,roll:-.03,pitch:.16,spin:1,lon:20,make(R){const cr=[];for(let i=0;i<64;i++){const big=i<14;cr.push([Math.asin(R()*2-1)/rad,R()*360-180,big?7+R()*6:3.2+R()*2.6,i<5])}
   return(la,lo,q)=>{const n=fbm(la,lo,3.2,3);let L=.6+.27*n+.05*(q-.5),a=.5+.4*q,C=.016,H=68;for(const[x,y,s,ray]of cr){if(Math.abs(la-x)>s*(ray?3.4:1.12))continue;const d=dist(la,lo,x,y);if(d<s*.72){L=.535+.05*q;a=.92}else if(d<s*1.12){L=.86+.04*q;a=.96;break}else if(ray&&d<s*3.4){const an=Math.atan2(la-x,dl(lo,y));if(Math.sin(an*7+x)>.55){L=.84;a=.62}}}return[L,C,H,a]}}},
-venus:{size:.95,g:[[.91,.075,86],[.82,.1,76],[.68,.11,62]],air:[.86,.1,80],nh:50,roll:.06,pitch:.1,spin:-2.4,lon:0,make(){return(la,lo,q)=>{const w=la+17*Math.cos(dl(lo,0)*rad*1.0)*(la>0?1:-1)*Math.cos(la*rad)+22*(fbm(la,lo,2.2,9,1.6)-.5),b=.5+.5*Math.sin(w*.2),n=fbm(la,lo,5,4,2.4);return[...mix([.76,.115,66],[.95,.05,92],cl(b*.72+n*.5-.1+.1*(q-.5))),.5+.4*q]}},cloud:(la,lo,q)=>{const v=fbm(la+7*Math.cos(lo*rad),lo,2.6,31,3)+.08*(q-.5);return v>.585?cl((v-.585)*7):0},cc:[.985,.022,95]},
-earth:{size:.97,g:[[.76,.1,232],[.645,.115,243],[.53,.115,250]],air:[.79,.1,235],nh:264,roll:-.38,pitch:.3,spin:2.2,lon:112,make(){return(la,lo,q,w,R)=>{if(at(la,lo)){const dry=box(la,lo,14,33,-17,60)||box(la,lo,-32,-18,118,146)||box(la,lo,35,47,55,108)||box(la,lo,24,38,-118,-100)||box(la,lo,-28,-17,13,25)||box(la,lo,-28,-18,-71,-67),ice=la<-62||la>74||box(la,lo,60,85,-56,-20),cold=Math.abs(la)>56,wet=Math.abs(la)<13;
+venus:{size:.95,e:[.75,.125,72],g:[[.91,.075,86],[.82,.1,76],[.68,.11,62]],air:[.86,.1,80],nh:50,roll:.06,pitch:.1,spin:-2.4,lon:0,make(){return(la,lo,q)=>{const w=la+17*Math.cos(dl(lo,0)*rad*1.0)*(la>0?1:-1)*Math.cos(la*rad)+22*(fbm(la,lo,2.2,9,1.6)-.5),b=.5+.5*Math.sin(w*.2),n=fbm(la,lo,5,4,2.4);return[...mix([.76,.115,66],[.95,.05,92],cl(b*.72+n*.5-.1+.1*(q-.5))),.5+.4*q]}},cloud:(la,lo,q)=>{const v=fbm(la+7*Math.cos(lo*rad),lo,2.6,31,3)+.08*(q-.5);return v>.585?cl((v-.585)*7):0},cc:[.985,.022,95]},
+earth:{size:.97,e:[.66,.15,245],g:[[.76,.1,232],[.645,.115,243],[.53,.115,250]],air:[.79,.1,235],nh:264,roll:-.38,pitch:.3,spin:2.2,lon:112,make(){return(la,lo,q,w,R)=>{if(at(la,lo)){const dry=box(la,lo,14,33,-17,60)||box(la,lo,-32,-18,118,146)||box(la,lo,35,47,55,108)||box(la,lo,24,38,-118,-100)||box(la,lo,-28,-17,13,25)||box(la,lo,-28,-18,-71,-67),ice=la<-62||la>74||box(la,lo,60,85,-56,-20),cold=Math.abs(la)>56,wet=Math.abs(la)<13;
   const f=ice?[.955+.03*q,.012,225,1]:dry?[.845+.05*q,.078+.012*q,82-10*q,1]:cold?[.8+.05*q,.055,158+14*q,1]:wet?[.7+.07*q,.115,152+8*q,1]:[.77+.075*q,.1,138+20*q,1];f.city=!ice&&!dry&&la<60&&la>-38&&R()<(la>20?.5:.26);return f}
   let near=0;for(const[a,b]of[[S,0],[-S,0],[0,w],[0,-w]])near+=at(la+a,lo+b);if(near)return[.8,.085,215,.5+.12*near];if(at(la+2*S,lo)||at(la-2*S,lo)||at(la,lo+2*w)||at(la,lo-2*w))return[.74,.09,228,.32+.2*q];return q<.13?[.8,.07,232,.1+.12*R()]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.1,57,2.1)+.1*(q-.5)+.03*Math.cos(la*rad*6);return Math.abs(la)<80&&v>.6?cl((v-.6)*8):0},cc:[.99,.006,230],night:[.88,.12,82]},
-mars:{size:.87,g:[[.78,.1,50],[.66,.125,42],[.51,.115,35]],air:[.82,.07,45],nh:28,roll:-.42,pitch:.12,spin:2.1,lon:-82,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.4,12),m=fbm(la,lo,6,77);if(la>79-5*m||la<-77+7*m)return[.965+.02*q,.012,60,1];
+mars:{size:.87,e:[.65,.16,40],g:[[.78,.1,50],[.66,.125,42],[.51,.115,35]],air:[.82,.07,45],nh:28,roll:-.42,pitch:.12,spin:2.1,lon:-82,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.4,12),m=fbm(la,lo,6,77);if(la>79-5*m||la<-77+7*m)return[.965+.02*q,.012,60,1];
   const val=-8+4*Math.sin(lo*.13)+(m-.5)*5;if(lo>-98&&lo<-34&&Math.abs(la-val)<(lo>-72&&lo<-52?4.2:2.3))return[.43+.04*q,.085,30,1];
   for(const[a,b,s]of[[18.6,-134,8],[11,-104,4.6],[1,-113,4.6],[-9,-121,4.6]]){const d=dist(la,lo,a,b);if(d<s*.34)return[.52,.1,34,1];if(d<s)return[.83+.03*q,.085,56,.95]}
   const dark=n>.545&&la<38||dist(la,lo,8,70)<13+8*m;if(dark)return[.54+.06*q+.05*(m-.5),.075,36,.85];return m>.53?[.8+.05*q,.095,56,.45+.4*q]:q<.6?[.71+.05*q,.125,45,.35+.4*q]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,4,91,2.6);return v>.665?cl((v-.665)*6)*.6:0},cc:[.95,.03,60]},
-jupiter:{size:1.13,g:[[.91,.045,78],[.82,.065,68],[.65,.075,55]],air:[.88,.06,70],nh:45,roll:-.055,pitch:-.36,spin:3.6,lon:74,make(){const Z=[[90,.68,.045,60],[62,.75,.05,65],[47,.86,.045,76],[39,.7,.075,58],[31,.92,.035,82],[22,.63,.1,48],[12,.7,.09,54],[7,.95,.028,86],[-6,.9,.045,78],[-8,.6,.105,44],[-19,.68,.095,50],[-24,.93,.032,82],[-36,.75,.07,60],[-42,.87,.04,76],[-52,.73,.055,62],[-66,.66,.045,60]];
+jupiter:{size:1.13,e:[.7,.115,55],g:[[.91,.045,78],[.82,.065,68],[.65,.075,55]],air:[.88,.06,70],nh:45,roll:-.055,pitch:-.36,spin:3.6,lon:74,make(){const Z=[[90,.68,.045,60],[62,.75,.05,65],[47,.86,.045,76],[39,.7,.075,58],[31,.92,.035,82],[22,.63,.1,48],[12,.7,.09,54],[7,.95,.028,86],[-6,.9,.045,78],[-8,.6,.105,44],[-19,.68,.095,50],[-24,.93,.032,82],[-36,.75,.07,60],[-42,.87,.04,76],[-52,.73,.055,62],[-66,.66,.045,60]];
   return(la,lo,q)=>{const n=fbm(la,lo,3.4,21,3.4),m=fbm(la,lo,9,45,2.2),dx=dl(lo,48)*Math.cos(la*rad)/18.5,dy=(la+22)/10,e=Math.hypot(dx,dy);if(e<.42)return[.5+.03*q,.17,30,1];if(e<.68)return[.57+.03*q,.175,32,1];if(e<.9)return[.66+.03*q,.15,37,1];if(e<1.22)return[.95,.03,80,1];
   const y=la+(n-.5)*10+(m-.5)*6;let b=Z[0];for(const z of Z)if(y<z[0])b=z;const o=Math.abs(la+34)<2.6&&Math.abs((((lo+7)%24)+24)%24-12)<3.4;if(o)return[.97,.018,85,1];return[b[1]+.07*(m-.5)+.03*(q-.5),b[2]+.012*(q-.5),b[3],.9]}},whole:[-22,13.5],wave:[.19,.5]},
-saturn:{size:.86,g:[[.93,.06,90],[.86,.08,84],[.7,.085,74]],air:[.9,.07,85],nh:62,roll:-.34,pitch:.42,spin:3.4,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.6,8,3),y=la+(n-.5)*5,hex=78+1.4*Math.cos(lo*rad*6);if(la>hex)return[.66+.03*q,.07,78,.9];if(la>hex-3)return[.9,.05,90,.9];const b=.5+.3*Math.sin(y*.24)+.2*Math.sin(y*.57+1);return[...mix([.78,.095,76],[.95,.05,92],cl(b+.12*(q-.5))),.62+.2*q]}},wave:[.2,.35]},
-uranus:{size:1.03,g:[[.93,.045,200],[.86,.065,204],[.72,.075,212]],air:[.9,.06,200],nh:228,roll:-1.32,pitch:.5,spin:2.6,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.4,15,3);if(la>62)return[.965,.025,195,.35+.35*q];const b=.5+.5*Math.sin((la+(n-.5)*8)*.17);if(q<.5+.24*b)return[...mix([.82,.075,208],[.95,.04,196],b),.3+.35*q];return null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.4,66,5);return v>.66?cl((v-.66)*7)*.9:0},cc:[.99,.012,200]},
-neptune:{size:1.01,g:[[.7,.13,258],[.56,.16,264],[.41,.15,270]],air:[.72,.13,258],nh:276,roll:-.46,pitch:-.3,spin:3,lon:12,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.8,33,3.6),dx=dl(lo,20)*Math.cos(la*rad)/14.5,dy=(la+20)/7.6,e=Math.hypot(dx,dy);if(e<.92)return[.36+.03*q,.13,272,.95];if(e<1.2)return[.68,.13,256,.75];if(dy<-1.05&&dy>-1.75&&Math.abs(dx+.12)<.95)return[.97,.02,250,.95];const b=.5+.5*Math.sin((la+(n-.5)*14)*.2);return q<.62?[...mix([.49,.165,268],[.7,.125,250],b),.35+.4*q]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.1,83,7)+.05*(q-.5);return v>.65?cl((v-.65)*9):0},cc:[.985,.014,245]}};
-const built={},GR=LAND.map(r=>r.length);
-const build=(n)=>built[n]??=(()=>{const w=W[n],R=mk(4242),f=w.make(R),cells=[],clouds=[];GR.forEach((m,r)=>{const la=90-S*(r+.5),d=360/m;for(let c=0;c<m;c++){const lo=-180+d*(c+.5),q=R(),k=f(la,lo,q,d,R);if(k)cells.push({la,lo,w:d,q,f:k,city:k.city});const v=w.cloud?.(la,lo,q);if(v)clouds.push({la,lo,w:d,q,v})}});return{...w,cells,clouds}})();
+saturn:{size:.86,e:[.79,.12,84],g:[[.93,.06,90],[.86,.08,84],[.7,.085,74]],air:[.9,.07,85],nh:62,roll:-.34,pitch:.42,spin:3.4,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.6,8,3),y=la+(n-.5)*5,hex=78+1.4*Math.cos(lo*rad*6);if(la>hex)return[.66+.03*q,.07,78,.9];if(la>hex-3)return[.9,.05,90,.9];const b=.5+.3*Math.sin(y*.24)+.2*Math.sin(y*.57+1);return[...mix([.78,.095,76],[.95,.05,92],cl(b+.12*(q-.5))),.62+.2*q]}},wave:[.2,.35]},
+uranus:{size:1.03,e:[.74,.1,198],g:[[.93,.045,200],[.86,.065,204],[.72,.075,212]],air:[.9,.06,200],nh:228,roll:-1.32,pitch:.5,spin:2.6,lon:0,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.4,15,3);if(la>62)return[.965,.025,195,.35+.35*q];const b=.5+.5*Math.sin((la+(n-.5)*8)*.17);if(q<.5+.24*b)return[...mix([.82,.075,208],[.95,.04,196],b),.3+.35*q];return null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.4,66,5);return v>.66?cl((v-.66)*7)*.9:0},cc:[.99,.012,200]},
+neptune:{size:1.01,e:[.63,.17,262],g:[[.7,.13,258],[.56,.16,264],[.41,.15,270]],air:[.72,.13,258],nh:276,roll:-.46,pitch:-.3,spin:3,lon:12,make(){return(la,lo,q)=>{const n=fbm(la,lo,2.8,33,3.6),dx=dl(lo,20)*Math.cos(la*rad)/14.5,dy=(la+20)/7.6,e=Math.hypot(dx,dy);if(e<.92)return[.36+.03*q,.13,272,.95];if(e<1.2)return[.68,.13,256,.75];if(dy<-1.05&&dy>-1.75&&Math.abs(dx+.12)<.95)return[.97,.02,250,.95];const b=.5+.5*Math.sin((la+(n-.5)*14)*.2);return q<.62?[...mix([.49,.165,268],[.7,.125,250],b),.35+.4*q]:null}},cloud:(la,lo,q)=>{const v=fbm(la,lo,3.1,83,7)+.05*(q-.5);return v>.65?cl((v-.65)*9):0},cc:[.985,.014,245]}};
+const GR=LAND.map(r=>r.length);
+// A planet's cells and clouds, handed over one at a time; stopped at after each few rows, so it can be made in slices.
+const build=function*(n,cell,cloud){const w=W[n],R=mk(4242),f=w.make(R);for(let r=0;r<GR.length;r++){const m=GR[r],la=90-S*(r+.5),d=360/m;for(let c=0;c<m;c++){const lo=-180+d*(c+.5),q=R(),k=f(la,lo,q,d,R),i=r*144+c;if(k)cell(i,k,q);const v=w.cloud?.(la,lo,q);if(v)cloud(i,v)}if(r%6===5)yield}};
 return{spec:(n)=>W[n],build,rows:GR,size:(n)=>W[n].size,names:Object.keys(W)}})();
-const HS=[235,325,75,165,285],clamp=(v)=>v<0?0:v>1?1:v;
+const clamp=(v)=>v<0?0:v>1?1:v;
 const rgb=(L,C,h)=>{const a=C*Math.cos(h*Math.PI/180),b=C*Math.sin(h*Math.PI/180),l=(L+.3963377774*a+.2158037573*b)**3,m=(L-.1055613458*a-.0638541728*b)**3,s=(L-.0894841775*a-1.291485548*b)**3,g=(v)=>clamp(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055);
  return[g(4.0767416621*l-3.3077115913*m+.2309699292*s),g(-1.2684380046*l+2.6097574011*m-.3413193965*s),g(-.0041960863*l-.7034186147*m+1.707614701*s)]};
 const seed=(r)=>()=>{r=r+0x6d2b79f5|0;let x=Math.imul(r^r>>>15,1|r);x=x+Math.imul(x^x>>>7,61|x)^x;return((x^x>>>14)>>>0)/4294967296};
@@ -77,11 +78,41 @@ void main(){float r=length(p);o=vec4(0);float in_=clamp(.5+(1.-r)/px,0.,1.);
  if(night>0.){vec4 y=texelFetch(sky,k.i,0);float d=q.x*L.x+q.y*L.y+z*.61;if(y.g>.5&&d<.3)c=over(c,nc,min(1.,(.3-d)*3.)*(.55+.45*y.b)*box(k,.27-.05*y.b,dx,dy)*fr);}
  c=over(c,vec3(1),.22*(1.-clamp(length(q-L*.6)/.75,0.,1.)));if(air>0.)c=over(c,ac,.42*clamp((r-.9)*10.,0.,1.));
  o=c*in_+o*(1.-in_);}`;
-const VT=`#version 300 es
-precision highp float;uniform vec2 view;layout(location=0)in vec4 a;layout(location=1)in vec4 c;layout(location=2)in vec2 g;out vec2 p;out vec4 col;flat out float gl;flat out float e;flat out float w;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;e=a.z;w=g.y;p=q*(e*.5*vec2(w,1)+1.);float s=sin(a.w),k=cos(a.w);vec2 x=a.xy+vec2(p.x*k-p.y*s,p.x*s+p.y*k);col=c;gl=g.x;gl_Position=vec4(x/view*vec2(2,-2)+vec2(-1,1),0,1);}`;
+// The tiles round it, placed by the card itself: told only how far each shell has turned, so a frame costs the page
+// nothing to speak of. What changes along a way does so over a stretch of it, never from one frame to the next: a tile
+// turns its face as it rounds an end, and lights up as it comes before the ball.
+const VT=(way)=>`#version 300 es
+precision highp float;precision highp int;
+uniform vec2 view,tilt;uniform vec3 at,hue;uniform float u,dark,sweep;uniform int pass;out vec2 p;out vec4 col;flat out vec2 px;
+const float TAU=6.28318531;
+vec3 lch(vec3 c){float a=c.y*cos(radians(c.z)),b=c.y*sin(radians(c.z));vec3 k=c.x+vec3(.3963377774*a+.2158037573*b,-.1055613458*a-.0638541728*b,-.0894841775*a-1.291485548*b);k*=k*k;
+ vec3 v=clamp(vec3(4.0767416621*k.x-3.3077115913*k.y+.2309699292*k.z,-1.2684380046*k.x+2.6097574011*k.y-.3413193965*k.z,-.0041960863*k.x-.7034186147*k.y+1.707614701*k.z),0.,1.);return mix(1.055*pow(v,vec3(1./2.4))-.055,12.92*v,step(v,vec3(.0031308)));}
+// The light going round (the update's page): bright at its head, fading behind it, a short glow before it.
+float lit(float b){if(sweep<0.)return 0.;float e=mod(b-sweep,TAU);return max(max(0.,1.-(TAU-e)/2.2),smoothstep(.4,0.,e));}
+vec2 lean(vec2 v){return vec2(v.x*tilt.x-v.y*tilt.y,v.x*tilt.y+v.y*tilt.x);}
+// How far a tile at x (from the ball's middle) is over the ball, its size e.
+float over(vec2 x,float e){return smoothstep(at.z+e*.6,at.z-e*1.4,length(x));}
+void lay(vec2 x,vec2 a,vec2 b,vec3 c,float al,float on,float near){bool front=near>0.;if(front!=(pass>0)||(pass==1&&on<=0.)){gl_Position=vec4(2,2,2,1);return;}
+ vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;x+=at.xy;col=vec4(c,al);if(pass==1){x+=vec2(b.x*.2+a.x*.1,abs(b.y)*.55+.5);col=vec4(.11,.183,.276,.22*al*on);}
+ px=vec2(length(a),length(b));p=q*(1.+1./max(px,vec2(.5)));x+=a*p.x+b*p.y;gl_Position=vec4(x/view*vec2(2,-2)+vec2(-1,1),0,1);}
+${way}`;
+// A shell: a circle leant to us (its open: the sine of how far), the tiles on it facing out from the planet as its
+// own do, each electron before its tail. The tail lies where an electron has been: the other way as it is spun back.
+const SHELL=VT(`uniform vec4 shell;uniform vec3 tail;
+void main(){int each=int(tail.x)+1;float count=shell.x,rx=shell.y,open=shell.z,deep=sqrt(1.-open*open),j=float(gl_InstanceID%each),w=j/float(each);
+ float a=(float(gl_InstanceID/each)/count+shell.w)*TAU-(j>0.?(j+.2)*tail.y*tail.z:0.),ca=cos(a),sa=sin(a),near=sa*deep,side=smoothstep(-.4,.4,near),sg=(side*2.-1.)*.9,hot=lit(a);
+ float size=u*.5*(count<3.?1.25:1.)*(.98+.16*near)*(j>0.?.8*pow(1.-w,.85)+.06:1.)*(1.+.2*hot);
+ vec3 n=normalize(vec3(sg*ca,sg*sa*open,sg*near+.42)),t=vec3(-sa,ca*open,ca*deep);t=normalize(t-n*dot(n,t));vec3 v=cross(n,t);
+ vec2 x=lean(vec2(ca,sa*open)*rx);float on=near>0.?over(x,size):0.;
+ lay(x,lean(t.xy)*size,lean(v.xy)*size,lch(vec3(hue.x+(dark>0.?.02:-.02)+.1*on+.12*hot,hue.yz)),mix(.72,1.,side)*(j>0.?.95*pow(1.-w,1.2):1.),on,near);}`);
+// Saturn's own ring: its tiles evenly along their ellipse, whose angle there is a sum of a few waves (bend).
+const ROWS=VT(`layout(location=0)in vec4 k;uniform vec3 row[5];uniform vec4 bend[2];
+void main(){vec3 r=row[int(k.w)];float s=(k.x+r.y)*TAU,b=s;for(int i=0;i<8;i++)b+=bend[i>>2][i&3]*sin(float(i+1)*2.*s);
+ vec2 y=vec2(at.z*r.x,at.z*r.x*.41);float near=sin(b),side=smoothstep(-.3,.3,near),hot=lit(b),e=u*.5*(.8+.2*near)*(1.+.1*hot);
+ vec2 x=lean(vec2(cos(b),near)*y),d=lean(normalize(vec2(-near,cos(b))*y))*e;float on=near>0.?over(x,e):0.;
+ lay(x,d*r.z,vec2(-d.y,d.x),lch(vec3((dark>0.?.6:.8)+.12*k.z,.07+.02*k.y,84.-12.*k.z)),min(1.,((.6+.3*k.y)*mix(.7,1.,side)+hot*.4)/sqrt(r.z)),on,near);}`);
 const FT=`#version 300 es
-precision highp float;in vec2 p;in vec4 col;flat in float gl;flat in float e;flat in float w;out vec4 o;uniform float dpr,ga;uniform sampler2D glyphs;void main(){float r=e*.28;vec2 q=abs(p)-e*.5*vec2(w,1)+r;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r,a=clamp(.5-d*dpr,0.,1.)*col.a;vec3 c=col.rgb;
- if(gl>=0.){vec2 u=p/(e*.6)+.5;if(u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.)c=mix(c,vec3(1),ga*textureGrad(glyphs,vec2((u.x+gl)/16.,u.y),vec2(1./(e*.6*dpr)/16.,0),vec2(0,1./(e*.6*dpr))).a);}o=vec4(c*a,a);}`;
+precision highp float;in vec2 p;in vec4 col;flat in vec2 px;out vec4 o;uniform float dpr;void main(){float r=.52*min(px.x,px.y);vec2 q=abs(p)*px-px+r;float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r,a=clamp(.5-d*dpr,0.,1.)*col.a;vec3 c=mix(col.rgb,vec3(1),.16*smoothstep(-2.2,-.4,d)*smoothstep(2.6,3.4,px.y));o=vec4(c*a,a);}`;
 const VD=`#version 300 es
 precision highp float;uniform vec2 view;uniform vec3 at,c;uniform vec4 dome;out vec2 p;void main(){vec2 q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;p=c.xy*dome.z+q*(dome.w+.08);vec2 s=at.xy+p*vec2(1,-1)*at.z;gl_Position=vec4(s/view*vec2(2,-2)+vec2(-1,1),0,1);}`;
 // The face a planet wears: a skin of its own over it (dome: the half angle it covers, how far it stands
@@ -108,8 +139,8 @@ void main(){o=vec4(0);vec3 C=c*dome.z;float b=dome.w;vec2 d=p-C.xy;float r2=dot(
 // A face worn: how much of the planet it covers (its half angle), how far its middle stands out.
 const WHOLE = 4, NOSE = 0.2;
 const TAU = Math.PI * 2, RAD = Math.PI / 180;
-// Rows of Saturn's own ring: [how far out, how full, how much of it gold].
-const SATURN = [[1.24, 0.7, 0.93], [1.36, 0.86, 0.9], [1.48, 0.92, 0.88], [1.6, 0.88, 0.86], [1.81, 0.86, 0.84], [1.93, 0.7, 0.8]];
+// Rows of Saturn's own ring: [how far out, how full].
+const SATURN = [[1.24, 0.7], [1.36, 0.86], [1.48, 0.92], [1.6, 0.88], [1.81, 0.8]];
 
 /** A planet's drawing on `canvas`: one draw for the sphere (each pixel finds its cell in a small table
  *  of colours), one for the tiles before it and one for those behind, one a face stuck on.
@@ -118,108 +149,116 @@ export function planet(canvas, say = () => {}) {
   const gl = canvas.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
   if (!gl) return null;
   const prog=(v,f)=>{const P=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,v],[gl.FRAGMENT_SHADER,f]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);gl.attachShader(P,h)}gl.linkProgram(P);if(!gl.getProgramParameter(P,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(P)+[...gl.getAttachedShaders(P)].map(h=>gl.getShaderInfoLog(h)));const u={};return{P,u:(n)=>u[n]??=gl.getUniformLocation(P,n)}};
- const A=prog(VS,FS),B=prog(VT,FT),F=prog(VD,FD),none=gl.createVertexArray(),va=gl.createVertexArray(),buf=gl.createBuffer();gl.bindVertexArray(va);gl.bindBuffer(gl.ARRAY_BUFFER,buf);[[0,4,0],[1,4,16],[2,2,32]].forEach(([i,n,o])=>{gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,gl.FLOAT,false,40,o);gl.vertexAttribDivisor(i,1)});
+ const A=prog(VS,FS),B=prog(SHELL,FT),R=prog(ROWS,FT),F=prog(VD,FD),none=gl.createVertexArray(),va=gl.createVertexArray(),buf=gl.createBuffer();gl.bindVertexArray(va);gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);gl.vertexAttribDivisor(0,1);
  const tex=(w,h,d,lin)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);d instanceof Uint8Array?gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,d):gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,d);const f=lin?gl.LINEAR:gl.NEAREST;gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,lin?gl.LINEAR_MIPMAP_LINEAR:f);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);if(lin)gl.generateMipmap(gl.TEXTURE_2D);return t};
- let atlas;const glyphs=()=>{if(atlas)return atlas;const c=new OffscreenCanvas(1024,64),x=c.getContext("2d");x.strokeStyle="#fff";x.lineWidth=2;x.lineCap=x.lineJoin="round";GLYPHS.forEach((g,i)=>{x.setTransform(64/24,0,0,64/24,i*64,0);for(const d of g)x.stroke(new Path2D(d))});return atlas=tex(1024,64,c,true)};
+
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
-  // --- a planet's tables, made once ---
-  const made = {};
+  // --- a planet's tables, made once: the first as it is asked for, the rest in slices while there is nothing to do ---
+  const made = {}, making = {};
+  const begin = (n) => (making[n] ??= (() => {
+    const a = new Uint8Array(144 * 72 * 4), b = new Uint8Array(144 * 72 * 4);
+    const cell = (i, k, q) => {
+      const c = rgb(k[0], k[1], k[2]);
+      a.set([c[0] * 255, c[1] * 255, c[2] * 255, clamp(k[3]) * 255], i * 4);
+      b[i * 4 + 1] = k.city ? 255 : 0;
+      b[i * 4 + 2] = q * 255;
+    };
+    return { a, b, rows: GLOBE.build(n, cell, (i, v) => (b[i * 4] = Math.max(1, v * 255))) };
+  })());
   const make = (n) => (made[n] ??= (() => {
-    const P = GLOBE.build(n), a = new Uint8Array(144 * 72 * 4), b = new Uint8Array(144 * 72 * 4);
-    const at = (k) => (Math.round((90 - k.la) / 2.5 - 0.5) * 144 + Math.round((k.lo + 180) / k.w - 0.5)) * 4;
-    for (const k of P.cells) {
-      const i = at(k), c = rgb(k.f[0], k.f[1], k.f[2]);
-      a.set([c[0] * 255, c[1] * 255, c[2] * 255, clamp(k.f[3]) * 255], i);
-      b[i + 1] = k.city ? 255 : 0;
-      b[i + 2] = k.q * 255;
-    }
-    for (const k of P.clouds) b[at(k)] = Math.max(1, k.v * 255);
+    const P = GLOBE.spec(n), { a, b, rows } = begin(n);
+    while (!rows.next().done);
+    delete making[n];
     const night = (l, c) => rgb(l, c, P.nh);
     return { P, a: tex(144, 72, a), b: tex(144, 72, b), g: P.g.map((c) => rgb(...c)), air: P.air && rgb(...P.air), cc: P.cc ? rgb(...P.cc) : [1, 1, 1], n: [night(0.3, 0.06), night(0.25, 0.06), night(0.19, 0.05)], city: P.night ? rgb(...P.night) : null };
   })());
+  /** Works a slice of what is not made yet; false once all is. */
+  const ahead = () => {
+    const n = GLOBE.names.find((n) => !made[n]);
+    if (n && begin(n).rows.next().done) make(n);
+    return !!n;
+  };
 
   // --- how it stands ---
-  let W = 1, H = 1, dpr = 1, dark = false, still = false, places = {}, goal = null, move = { gone: [0, 0], away: [0, 0], seq: false };
-  let cur = "", old = "", since = -1e9, first = true, on = true;
+  let W = 1, H = 1, dpr = 1, dark = false, still = false, places = {}, goal = null, move = { rx: 0, ry: 0 };
+  let cur = "", on = true;
+  // The planets ride a wheel that turns one way, against the clock (kumo, 2026-12-23): the one there goes over to the
+  // left and down, the next comes up at the right, a quarter of it apart. Where it is, how fast, who sits where on it.
+  // Under a hand on the dots it goes with it, back too: `hand`, the place on the wheel it is drawn to, the planets
+  // seated in their order from `base`.
+  const wheel = { at: 0, v: 0, to: 0, seats: new Map(), hand: null, base: 0 };
   // The hand's: how far each is turned past its own pace (degrees; loops of the belt), its speed; nod, the
   // planet's lean under a hand, sprung back.
+  // The update's page spins all of it up from where it was, and lets it down after: how much of RUSH is on, which way.
+  const rush = { v: 0, way: 1 };
   const ball = { a: 0, v: 0 }, belt = { a: 0, v: 0 }, nod = { a: 0, v: 0 };
   let held = null; // {what, x, y, t0, t, was, trail, moved}
   const stuck = []; // the faces planets wear, one each: {key, on, dir, up, tex, s, h, j, j2 and their speeds, at}
 
-  // --- the tiles round it: where each lies along its ellipse, measured once a size ---
-  const paths = {};
-  const lay = (key, { rx, ry, u, n: count, hue: h, rows = [[1]] }) => (paths[key] ??= rows.map(([d, full, gold], j) => {
-    const R = seed(77 + j * 13 + (count ?? 0) * 7 + Math.round(rx)), X = rx * d, Y = ry * d, N = 512, P = new Float32Array(N * 4 + 4);
-    let L = 0, qx = 0, qy = 0;
-    for (let i = 0; i <= N; i++) {
-      const b = (i / N) * TAU, x = Math.cos(b) * X, y = Math.sin(b) * Y;
-      if (i) L += Math.hypot(x - qx, y - qy);
-      P.set([x, y, L, b], i * 4);
-      ((qx = x), (qy = y));
-    }
+  // --- the tiles round it ---
+  // Saturn's own ring, laid for a tile's size in the planet's: the same however large it is drawn, so the planet
+  // going from page to page lays nothing anew. Its circumference (in its own rx) and bend, for ry 0.41 rx.
+  const ROUND = 4.62577, BEND = [0.19019, 0.04445, 0.01597, 0.00688, 0.00328, 0.00166, 0.00088, 0.00048];
+  let laid = 0, count = 0;
+  const lay = (u) => {
+    const key = Math.round(u * 500);
+    if (key === laid) return;
+    laid = key;
     const T = [];
-    // A shell's electrons, evenly round it, one colour: that shows where it runs.
-    if (count) for (let i = 0; i < count; i++) T.push({ i: i / count, q: 0.7 + 0.3 * R(), h, au: -1, g: R() < 0.6 ? Math.floor(R() * GLYPHS.length) : -1, m: 0 });
-    else
-      for (let i = 0, n = Math.round(L / (u * 1.14)); i < n; i++) {
+    SATURN.forEach(([d, full], j) => {
+      const R = seed(77 + j * 13);
+      for (let i = 0, n = Math.round((ROUND * d) / (u * 1.14)); i < n; i++) {
         const w = 0.5 + 0.5 * Math.sin((i / n) * 25.133 + j * 0.9);
-        if (R() > full + 0.3 * (w - 0.5)) continue;
-        const h = Math.floor(R() * 5), q = R();
-        T.push({ i: i / n, q, h, au: R() < gold ? R() : -1, g: -1, m: 0 });
+        if (R() <= full + 0.3 * (w - 0.5)) T.push(i / n, R(), R(), j);
       }
-    return { P, L, T, X, Y, N };
-  }));
-  const hues = {};
-  const hue = (k, near) => (hues[`${k.h}:${k.au}:${near}:${dark}`] ??= k.au >= 0 ? rgb((dark ? 0.6 : 0.8) + 0.12 * k.au, 0.07 + 0.02 * k.q, 84 - 12 * k.au) : near ? rgb(dark ? 0.74 : 0.835, 0.105, HS[k.h]) : rgb(dark ? 0.62 : 0.8, 0.1, HS[k.h]));
+    });
+    count = T.length / 4;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(T), gl.STATIC_DRAW);
+  };
   // All that goes round it, the innermost first.
-  const ringsOf = (n, p) => (n === "saturn" ? [{ rx: p.r, ry: p.r * 0.41, tilt: p.tilt, u: Math.max(6.5, p.r * 0.068), rows: SATURN }, ...p.rings] : p.rings);
-  const shadow = rgb(0.3, 0.05, 255);
-  let data = new Float32Array(40 * 600);
-  const tilesOf = (n, p, cx, cy, wall, sweep, speed) => {
-    const back = [], front = [];
-    for (const g0 of ringsOf(n, p)) for (const { P, L, T, X, Y, N } of lay(`${n}:${g0.rx}:${g0.n}`, g0)) {
-      const { u, tilt, spin } = g0, ct = Math.cos(tilt), st = Math.sin(tilt);
-      const turn = spin ? (wall * 0.011 + belt.a) * spin : (wall * 0.0165 * g0.rx) / X + belt.a;
-      // Spun fast, a tile is drawn out along its way.
-      const long = 1 + Math.min(1.6, (Math.abs(speed) * L * 0.012) / u);
-      for (const k of T) {
-        const s = ((((k.i + turn) % 1) + 1) % 1) * L;
-        let m = k.m;
-        if (Math.abs(P[m * 4 + 2] - s) > L * 0.05) m = Math.min(N - 1, Math.floor((s / L) * N));
-        while (m < N - 1 && P[m * 4 + 6] < s) m++;
-        while (m > 0 && P[m * 4 + 2] > s) m--;
-        k.m = m;
-        const i = m * 4, f = (s - P[i + 2]) / (P[i + 6] - P[i + 2] || 1), dx = P[i + 4] - P[i], dy = P[i + 5] - P[i + 1];
-        const x = P[i] + dx * f, y = P[i + 1] + dy * f, b = P[i + 3] + (P[i + 7] - P[i + 3]) * f, g = Math.atan2(dy, dx), near = Math.sin(b), z = 0.8 + 0.2 * near;
-        const px = cx + x * ct - y * st, py = cy + x * st + y * ct, over = near > 0 && (px - cx) ** 2 + (py - cy) ** 2 < p.r * p.r;
-        let hot = 0;
-        if (sweep) hot = Math.max(0, 1 - (TAU - ((((b - wall * 1.9) % TAU) + TAU) % TAU)) / 2.2);
-        const e = u * z * (1 + 0.1 * hot);
-        const al = Math.min(1, ((over ? 0.88 + 0.12 * k.q : 0.62 + 0.36 * k.q) * (near > 0 ? 1 : 0.74) + hot * 0.5) / Math.sqrt(long)), c = hue(k, over), to = near > 0 ? front : back;
-        if (over) to.push(px + e * 0.07, py + e * 0.13, e, g + tilt, shadow[0], shadow[1], shadow[2], 0.24 * al, -1, long);
-        to.push(px, py, e, g + tilt, c[0], c[1], c[2], al, long < 1.25 && e > u * 0.7 && e > 8.5 ? k.g : -1, long);
+  const ringsOf = (n, p) => (n === "saturn" ? [{ rx: p.r, ry: p.r * 0.41, tilt: p.tilt, u: Math.max(5, p.r * 0.056), rows: true }, ...p.rings] : p.rings);
+  // Loops a second they go by themselves; of what the update's page adds: degrees a second of the planet, loops of these.
+  const PACE = 0.051, RUSH = [34, 0.055];
+  const frac = (v) => v - Math.floor(v), rows = new Float32Array(15);
+  /** Those behind it (pass 0), or before it: their shade on it (1), themselves (2). */
+  const tiles = (n, p, cx, cy, wall, speed, front) => {
+    const e = GLOBE.spec(n).e, sweep = move.sweep ? (wall * 1.9) % TAU : -1;
+    for (const g of ringsOf(n, p)) {
+      const Q = g.rows ? R : B;
+      gl.useProgram(Q.P);
+      gl.uniform2f(Q.u("view"), W, H);
+      gl.uniform1f(Q.u("dpr"), dpr);
+      gl.uniform3f(Q.u("at"), cx, cy, p.r);
+      gl.uniform2f(Q.u("tilt"), Math.cos(g.tilt), Math.sin(g.tilt));
+      gl.uniform1f(Q.u("u"), g.u);
+      gl.uniform1f(Q.u("dark"), +dark);
+      gl.uniform1f(Q.u("sweep"), sweep);
+      let all;
+      if (g.rows) {
+        lay(Math.max(0.056, 5 / (goal?.[n] ?? p).r));
+        // Spun fast, a tile is drawn out along its way.
+        SATURN.forEach(([d], j) => rows.set([d, frac((wall * 0.0165) / d + belt.a), 1 + Math.min(1.6, (Math.abs(speed) * ROUND * p.r * d * 0.012) / g.u)], j * 3));
+        gl.bindVertexArray(va);
+        gl.uniform3fv(Q.u("row"), rows);
+        gl.uniform4fv(Q.u("bend"), BEND);
+        all = count;
+      } else {
+        // The tail: longer the faster.
+        const step = (g.u * 1.07) / g.rx, tail = Math.min(g.n < 3 ? 12 : 8, Math.floor(((TAU / g.n) * 0.74) / step)), pace = PACE + speed + rush.v * RUSH[1];
+        gl.bindVertexArray(none);
+        gl.uniform3f(Q.u("hue"), e[0], e[1], e[2]);
+        gl.uniform4f(Q.u("shell"), g.n, g.rx, g.open, frac((wall * PACE + belt.a) * g.spin));
+        gl.uniform3f(Q.u("tail"), tail, step, Math.max(-1, Math.min(1, pace / 0.03)) * (1 + Math.min(1, Math.abs(speed) * 0.5 + rush.v * 0.3)));
+        all = g.n * (tail + 1);
+      }
+      for (const pass of front ? [1, 2] : [0]) {
+        gl.uniform1i(Q.u("pass"), pass);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, all);
       }
     }
-    return [back, front];
-  };
-  const tiles = (a) => {
-    if (!a.length) return;
-    gl.useProgram(B.P);
-    gl.bindVertexArray(va);
-    gl.uniform2f(B.u("view"), W, H);
-    gl.uniform1f(B.u("dpr"), dpr);
-    gl.uniform1f(B.u("ga"), dark ? 0.6 : 0.92);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, glyphs());
-    gl.uniform1i(B.u("glyphs"), 0);
-    if (a.length > data.length) data = new Float32Array(a.length * 2);
-    data.set(a);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, a.length), gl.DYNAMIC_DRAW);
-    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, a.length / 10);
   };
 
   // --- the sphere ---
@@ -307,7 +346,8 @@ export function planet(canvas, say = () => {}) {
   const loop = (p, x, y, dx, dy) => {
     const { rx: x0, ry: y0, tilt, spin = 1, rows } = ringsOf(cur, p)[held.ring] ?? ringsOf(cur, p).at(-1), k = rows ? 1.55 : 1, rx = x0 * k, ry = y0 * k, ct = Math.cos(tilt), st = Math.sin(tilt), X = (x - p.cx) * ct + (y - p.cy) * st, Y = -(x - p.cx) * st + (y - p.cy) * ct, U = dx * ct + dy * st, V = -dx * st + dy * ct, a = Math.atan2(Y / ry, X / rx);
     const tx = -Math.sin(a) * rx, ty = Math.cos(a) * ry, l = Math.hypot(tx, ty), L = Math.PI * (3 * (rx + ry) - Math.sqrt((3 * rx + ry) * (rx + 3 * ry)));
-    return (U * tx + V * ty) / l / L / spin;
+    // A shell's go round it evenly, so at its ends, going away from us, more for the same way of the hand.
+    return rows ? (U * tx + V * ty) / l / L : (U * tx + V * ty) / Math.max(l, rx * 0.45) ** 2 / TAU / spin;
   };
   const speedOf = (h) => {
     const t = h.t, near = h.trail.filter((k) => t - k.t < 90);
@@ -371,7 +411,7 @@ export function planet(canvas, say = () => {}) {
     },
     /** Those stuck before, as the page was here last. */
     restore: (all) => {
-for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex: tex(0, 0, pic, true), s: WHOLE, sv: 0, h: NOSE, hv: 0, j: 0, jv: 0, j2: 0, j2v: 0 });
+      for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex: tex(0, 0, pic, true), s: WHOLE, sv: 0, h: NOSE, hv: 0, j: 0, jv: 0, j2: 0, j2v: 0 });
     },
     peel: ({ key }) => {
       const i = stuck.findIndex((k) => k.key === key);
@@ -387,9 +427,20 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
     if (goal) {
       const p = places[cur], q = goal[cur], k = 1 - Math.exp(-dt / 0.16);
       let left = 0;
-      p.rings = q.rings;
-      for (const i in q) if (typeof q[i] === "number") ((left = Math.max(left, Math.abs(q[i] - p[i]))), (p[i] += (q[i] - p[i]) * k));
+      const go = (p, q) => {
+        for (const i in q) if (typeof q[i] === "number") ((left = Math.max(left, Math.abs(q[i] - p[i]))), (p[i] += (q[i] - p[i]) * k));
+      };
+      go(p, q);
+      q.rings.forEach((g, i) => go(p.rings[i], g));
       if (left < 0.05) ((places = goal), (goal = null));
+    }
+    if (still) ((wheel.at = wheel.hand === null ? wheel.to : Math.round(wheel.hand)), (wheel.v = 0));
+    else if (wheel.hand !== null) {
+      const go = (wheel.hand - wheel.at) * (1 - Math.exp(-dt / 0.045));
+      ((wheel.at += go), dt && (wheel.v = go / dt));
+    } else if (wheel.at !== wheel.to) {
+      ((wheel.v += (30 * (wheel.to - wheel.at) - 10.5 * wheel.v) * dt), (wheel.at += wheel.v * dt));
+      if (Math.abs(wheel.to - wheel.at) + Math.abs(wheel.v) < 0.001) ((wheel.at = wheel.to), (wheel.v = 0));
     }
     if (held && held.face && !held.sent && now - held.from > 900 && held.moved < 12) {
       held.sent = true;
@@ -403,8 +454,15 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
       s.v *= Math.exp(-f * dt);
       s.v = Math.abs(s.v) < k * dt ? 0 : s.v - Math.sign(s.v) * k * dt;
     }
+    const way = Math.sign(GLOBE.spec(cur).spin);
+    rush.v += ((move.sweep && !still ? 1 : 0) - rush.v) * (1 - Math.exp(-dt / 0.7));
+    rush.way += (way - rush.way) * (1 - Math.exp(-dt / 0.4));
+    if (rush.v < 0.002 && !move.sweep) rush.v = 0;
+    if (held?.what !== "ball") ball.a += rush.v * rush.way * RUSH[0] * dt;
+    if (held?.what !== "belt") belt.a += rush.v * RUSH[1] * dt;
     ball.a %= 360;
-    belt.a %= 1;
+    // The shells go at paces of two decimals: after a hundred loops each is where it was, after one it is not.
+    belt.a %= 100;
     if (!(held?.what === "ball")) ((nod.v += (-70 * nod.a - 6.5 * nod.v) * dt), (nod.a += nod.v * dt));
     // A face is soft: it spreads past its size and back, its nose lags behind a turn and wobbles after;
     // once on, the planet is off with it.
@@ -419,21 +477,28 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
     }
   };
   const soft = () => stuck.some((k) => Math.abs(k.sv) + Math.abs(k.hv) + Math.abs(k.jv) + Math.abs(k.j2v) > 0.02);
-  const span = () => (still ? 1 : move.seq ? 1500 : 760);
-  /** Whether it moves as a hand would see: then every frame, else 30 a second. */
-  const lively = (now) => !!held || !!goal || now - since < span() || Math.abs(ball.v) > 6 || Math.abs(belt.v) > 0.01 || Math.abs(nod.a) + Math.abs(nod.v) > 0.004 || soft();
+  /** Whether it moves as a hand would see: then every frame, else 60 a second at the most. */
+  const lively = () => !!held || !!goal || wheel.hand !== null || wheel.at !== wheel.to || rush.v > 0 || Math.abs(ball.v) > 6 || Math.abs(belt.v) > 0.01 || Math.abs(nod.a) + Math.abs(nod.v) > 0.004 || soft();
 
   const show = (n, p, dx, dy, wall, dt) => {
-    const cx = p.cx + dx, cy = p.cy + dy, [back, front] = tilesOf(n, p, cx, cy, wall, move.sweep, held?.what === "belt" ? 0 : belt.v);
-    tiles(back);
+    const cx = p.cx + dx, cy = p.cy + dy;
+    const speed = held?.what === "belt" ? 0 : belt.v;
+    tiles(n, p, cx, cy, wall, speed, false);
     sphere(n, p, cx, cy, wall, held?.what === "ball" ? 0 : ball.v * dt);
     faces(n, p, cx, cy, wall);
-    tiles(front);
+    tiles(n, p, cx, cy, wall, speed, true);
   };
-  const ease = (x) => ((x = clamp(x)), x * x * x * (x * (x * 6 - 15) + 10)), out = (x) => 1 - (1 - clamp(x)) ** 3;
-
+  /** Under a hand: the planets from where the wheel is to `to` have their seats. */
+  const seat = (wall, to = wheel.at) => {
+    for (let s = Math.floor(Math.min(wheel.at, to)); s <= Math.ceil(Math.max(wheel.at, to)); s++) {
+      const n = GLOBE.names[s - wheel.base];
+      if (!n || wheel.seats.has(s)) continue;
+      wheel.seats.set(s, n);
+      begun[n] = wall + ball.a / GLOBE.spec(n).spin;
+    }
+  };
   return {
-    make,
+    ahead,
     /** One frame: `now` in ms, `wall` in seconds (the clock on the wall, so the next page goes on where this one was). */
     frame(now, wall) {
       if (!cur || !places[cur]) return;
@@ -443,18 +508,22 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
       for (let i = 0, n = Math.max(1, Math.ceil(dt / 0.009)); i < n; i++) live(dt / n, now);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      const k = still ? 1e9 : now - since, p = places[cur];
-      if (old && places[old]) {
-        const e = move.seq ? ease(k / 480) : ease(k / 760);
-        if (e < 1) show(old, places[old], move.gone[0] * e, move.gone[1] * e, wallNow, dt);
+      if (wheel.hand !== null) seat(wallNow);
+      for (const [seat, n] of wheel.seats) {
+        const turn = (wheel.at - seat) * (Math.PI / 2);
+        if ((seat !== wheel.to || wheel.hand !== null) && Math.abs(turn) > 1.56) (wheel.hand !== null || seat < Math.min(wheel.at, wheel.to) || seat > Math.max(wheel.at, wheel.to)) && wheel.seats.delete(seat);
+        else if (places[n]) show(n, places[n], -move.rx * Math.sin(turn), move.ry * (1 - Math.cos(turn)), wallNow, dt);
       }
-      const e = first && !move.enter ? 0 : move.seq ? 1 - out((k - (old ? 330 : 0)) / 1150) : 1 - ease(k / 760);
-      show(cur, p, move.away[0] * e, move.away[1] * e, wallNow, dt);
-      if (k > span()) ((old = ""), (first = false));
     },
     lively,
     get on() { return on; },
-    tell(m, now) {
+    tell(m) {
+      // Another page has it: at once as it is told, nothing gone over to.
+      if (m.anew) {
+        ((goal = null), (places = {}), (held = null), (wheel.hand = null), wheel.seats.clear(), wheel.seats.set((wheel.at = wheel.to), m.name), (wheel.v = 0), (nod.a = nod.v = 0));
+        for (const k of [...stuck]) hand.peel(k);
+      }
+      if (m.places) m = { ...m, places: structuredClone(m.places) };
       if (m.places) m.size?.every((x, i) => x === [W, H, dpr][i]) && places[cur] && !still ? (goal = m.places) : ((places = m.places), (goal = null));
       if (m.size && m.size.some((x, i) => x !== [W, H, dpr][i])) {
         [W, H, dpr] = m.size;
@@ -462,11 +531,29 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
         canvas.height = Math.round(H * dpr);
         gl.viewport(0, 0, canvas.width, canvas.height);
       }
+      // It comes from another page's place: from there to here.
+      if (m.from && !m.still) ((goal = m.places), (places = { ...m.places, [m.name]: structuredClone(m.from) }));
       if (m.move) move = m.move;
       if (m.dark !== undefined) dark = m.dark;
       if (m.still !== undefined) still = m.still;
       if (m.on !== undefined) on = m.on;
-      if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (old = cur), (cur = m.name), (since = now), (held = null), (begun[cur] = (m.since ?? 0) + ball.a / GLOBE.spec(cur).spin));
+      // The dots under a hand: {at} how far along the eight it is (1.4: Venus going, Earth coming); let go, {to} the
+      // one it stops at, {v} how many a second it was going by.
+      if (m.scrub) {
+        if (wheel.hand === null) ((wheel.base = wheel.to - GLOBE.names.indexOf(cur)), (held = null));
+        wheel.hand = wheel.base + m.scrub.at;
+      }
+      if (m.settle && wheel.hand !== null) {
+        wheel.to = wheel.base + m.settle.to;
+        ((wheel.hand = null), (wheel.v = Math.max(-6, Math.min(6, m.settle.v))));
+        cur = GLOBE.names[m.settle.to];
+        // A quick hand is some way ahead of the wheel: those it has yet to go by come by.
+        seat(wallNow, wheel.to);
+        if (wheel.seats.get(wheel.to) !== cur) (wheel.seats.set(wheel.to, cur), (begun[cur] = wallNow + ball.a / GLOBE.spec(cur).spin));
+        if (goal) ((places = goal), (goal = null));
+      }
+      if (m.name) wheel.hand = null;
+      if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (cur = m.name), m.anew || wheel.seats.set(++wheel.to, cur), (held = null), (begun[cur] = (m.since ?? 0) + ball.a / GLOBE.spec(cur).spin));
       for (const k of ["grab", "drag", "drop", "stick", "restore", "peel"]) if (m[k]) hand[k](m[k]);
     },
   };
@@ -476,16 +563,26 @@ for (const { key, on, dir, up, pic } of all) stuck.push({ key, on, dir, up, tex:
 export function run(canvas, say) {
   const p = planet(canvas, say);
   if (!p) return null;
-  let raf = 0, at = -1e9;
+  canvas.addEventListener("webglcontextlost", () => say({ lost: true }));
+  // The clock on the wall by the frames' own time: read as each is drawn, it came a little early or late, and all shook by it.
+  let raf = 0, at = -1e9, off = 0, idle = 0;
+  const wall = (now) => {
+    const d = Date.now() - now - off;
+    off += Math.abs(d) > 250 ? d : d * 0.01;
+    return (now + off) / 1000;
+  };
   const step = (now) => {
     raf = p.on ? requestAnimationFrame(step) : 0;
-    if (!p.lively(now) && now - at < 30) return;
+    if (!p.lively() && now - at < 15) return;
     at = now;
-    p.frame(now, Date.now() / 1000);
+    p.frame(now, wall(now));
   };
+  // The other planets, a slice at a time once the first is there.
+  const ahead = () => { idle = p.ahead() ? setTimeout(ahead, 24) : -1; };
   return (m) => {
-    p.tell(m, performance.now());
-    if (m.name && m.size) (p.frame(performance.now(), Date.now() / 1000), say({ drawn: true }));
+    p.tell(m);
+    if (m.again || (m.name && m.size)) (p.frame(performance.now(), wall(performance.now())), m.turn && say({ drawn: m.turn }));
+    if (!idle && m.name) idle = setTimeout(ahead, 1200);
     if (p.on && !raf) raf = requestAnimationFrame(step);
     if (!p.on && raf) ((raf = cancelAnimationFrame(raf) ?? 0));
   };
@@ -497,7 +594,7 @@ if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScop
   self.onmessage = ({ data: m }) => {
     if (m.canvas) {
       tell = run(m.canvas, (x) => self.postMessage(x));
-      if (!tell) return self.postMessage({ none: true });
+      return self.postMessage(tell ? { up: true } : { none: true });
     }
     tell?.(m);
   };

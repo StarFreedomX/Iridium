@@ -30,15 +30,18 @@ const embedWait = 20 * time.Second
 // turn's reply), they are the same words, whatever became of the file between.
 type embedded struct{ text, out string }
 
-// embedSaid is text, said by session's agent in its turn, with its files linked here.
-func (s *Server) embedSaid(session, text string) string {
+// embedSaid is text, said by session's agent in its turn, with its files linked here. ir: the
+// Iridium (a link's ID) the turn was called from, whose places its words may name; "" this one.
+func (s *Server) embedSaid(session, ir, text string) string {
 	if !strings.Contains(text, "![") {
 		return text
 	}
-	if last, ok := s.embeds.Load(session); ok && last.(embedded).text == text {
-		return last.(embedded).out
+	if last, ok := s.embeds.Load(session); ok {
+		if e := last.(embedded); e.text == text || e.out == text {
+			return e.out
+		}
 	}
-	c := caller{Identity: gate.HostIdentity, agent: true, session: session}
+	c := caller{Identity: gate.HostIdentity, agent: true, session: session, calledBy: ir}
 	if o, ok := s.actsAs(session); ok {
 		c.Identity = o
 	}
@@ -49,11 +52,20 @@ func (s *Server) embedSaid(session, text string) string {
 
 // embedFor is text, said by the agent of session c.session, with its files linked here: a path
 // with no place is at the computer the session runs at. Of a session another Iridium runs, that
-// one linked them (sessions.Peer.Embed, embedBody there): its links are read from there.
+// one linked them (sessions.Peer.Embed, embedBody there): its links are read from there. Words it
+// wrote while it told none (its restart) are in its record by path: it links them now.
 func (s *Server) embedFor(ctx context.Context, c caller, text string) string {
 	ctx, cancel := context.WithTimeout(ctx, embedWait)
 	defer cancel()
 	if s.farRuns(c.session) {
+		if files.ShowsPath(text) {
+			out, err := s.far.Remote(s.far.Far(c.session)).EmbedSaid(ctx, c.session, text)
+			if err != nil {
+				s.logf("server: %s shows files by path, not linked there: %v", c.session, err)
+			} else {
+				text = out
+			}
+		}
 		for _, ref := range files.Links(text) {
 			if _, here := s.files.LinkSession(ref); here {
 				continue

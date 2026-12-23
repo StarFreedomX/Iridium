@@ -9,9 +9,11 @@ import { createContext, memo, useContext, useEffect, type ComponentProps } from 
 import { defaultComponents, defaultUrlTransform, Streamdown, useIsCodeFenceIncomplete, type ExtraProps, type StreamdownProps } from "streamdown";
 import { InPopup } from "../api/inpopup";
 import type { FileRef } from "../api/types.gen";
+import { writeText } from "../clipboard";
 import { t } from "../i18n";
+import { failed } from "../toast";
 import { cn } from "../ui";
-import { CodeFrame, CodeText, codeOf, markdownBase, textOf } from "../mdbase";
+import { CodeFrame, CodeText, codeOf, markdownBase, textOf, WHOLE } from "../mdbase";
 import { Diagram, wantDiagrams } from "./diagram";
 import { Linked, LinkFiles } from "./files";
 import { LINK } from "./gallery-lib";
@@ -57,7 +59,7 @@ function CodeBlock(p: ComponentProps<"code"> & ExtraProps) {
     </CodeText>
   );
   return (
-    <CodeFrame code={code} lang={lang} words={{ copy: t("msg.copy"), copied: t("msg.copied") }}>
+    <CodeFrame code={code} lang={lang} words={{ copy: t("msg.copy"), copied: t("msg.copied") }} copy={(text, done) => void writeText(text).then(done, failed)}>
       {mermaid && !incomplete ? <Diagram source={code} fallback={source} /> : source}
     </CodeFrame>
   );
@@ -144,7 +146,7 @@ function linkID(url: unknown): string | undefined {
 /** What the agent said, whole. files: the reply's (Block.files), its file links among them. */
 export const Markdown = memo(function Markdown({ text, className, session, files }: { text: string; className?: string; session?: string; files?: FileRef[] }) {
   const md = (
-    <Streamdown mode="static" {...MARKDOWN} className={cn("prose-ir min-w-0 text-md", className)}>
+    <Streamdown {...MARKDOWN} {...WHOLE} className={cn("prose-ir min-w-0 text-md", className)}>
       {text}
     </Streamdown>
   );

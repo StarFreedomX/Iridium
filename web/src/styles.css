@@ -341,7 +341,7 @@
 /* A settings page's head (manage.tsx Head): kept at the pane's top, the page scrolling under it;
    its foot, the room under its line, fades the page out (kumo, 2026-12-08: no line). */
 .page-head {
-  background: linear-gradient(var(--paper) calc(100% - 1.25rem), transparent);
+  background: linear-gradient(var(--ground, var(--paper)) calc(100% - 1.25rem), transparent);
 }
 /* Mobile full-screen floating settings stage: rises out from behind the anchored z-55 bottom
    capsule bar, animating only transform and opacity on the compositor. */
@@ -440,6 +440,13 @@ html,
 body,
 #root {
   height: 100%;
+}
+/* What scrolls stacks its own: else WebKit stacks each positioned thing in it with the page's, every
+   one a layer clipped by itself, and the page's words over them on another as large as the window.
+   The session list alone, on a Mac (2026-12-23): 556 layers and 240 MB, with this 82 and 145 MB, a
+   fifth less work at each frame. */
+:where(.overflow-auto, .overflow-y-auto, .overflow-x-auto, .overflow-scroll, .overflow-y-scroll, .overflow-x-scroll, .soft-bar) {
+  isolation: isolate;
 }
 /* Nothing kept from scrolling down at the root: the browser's own pull to refresh needs the
    root to be one it may pull (kumo, 2026-11-25: with overflow hidden, or overscroll-behavior none,
@@ -781,9 +788,7 @@ body {
   pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
-  .mobile-capsule .g-pop,
-  .mobile-capsule .row-lamp,
-  .mobile-capsule .row-lamp::after {
+  .mobile-capsule .g-pop {
     animation: none;
   }
 }
@@ -807,6 +812,19 @@ body {
     background: var(--glass-thick-solid);
   }
 }
+/* The phone app: its web view works a blur out anew each frame what is over or under it moves (the
+   sheet, a popup, a window), and it stuttered (kumo, 2026-12-23). Solid there too. */
+:root[data-app="android"] {
+  .glass {
+    background: var(--glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    isolation: isolate;
+  }
+  .glass.thick {
+    background: var(--glass-thick-solid);
+  }
+}
 /* Firefox's engine (Zen, kumo 2026-11-22): a backdrop blur under what scrolls or streams is worked
    out again each frame there, and the page stuttered where Chrome's ran smooth. Solid there, as when
    transparency is reduced: the same tint over the page's ground. */
@@ -819,15 +837,6 @@ body {
   .glass.thick {
     background: var(--glass-thick-solid);
   }
-}
-
-/* The liquid's paints (chat/liquid.ts draws the effort slider's fill; the user, 2026-11-06), for
-   what shows them still: the level's name, UltraCode's switch. Oil orange, fire, vivid pink. */
-:root {
-  --liquid: linear-gradient(90deg, #e9822f, #ff4a17 45%, #ff2f82);
-}
-.switch.liquid[aria-checked="true"] {
-  background: linear-gradient(to bottom, oklch(1 0 0 / 0.22), oklch(1 0 0 / 0) 55%), var(--liquid);
 }
 
 /* Thin, quiet scrollbars. */
@@ -958,6 +967,16 @@ body {
   }
 }
 
+/* What one element is given (in its style) and uses itself: not passed on. Passed on, every element
+   under it has its style worked out and kept apart, never shared: WebKit's store of styles, 16 000
+   at most, held 66 MB for a page of 2 500 elements, half its rows' --msg-face (macOS 27.2,
+   2026-12-23). */
+@property --k-h { syntax: "*"; inherits: false; }
+@property --hue { syntax: "*"; inherits: false; }
+@property --node-tint { syntax: "*"; inherits: false; }
+@property --i { syntax: "*"; inherits: false; }
+@property --stagger-at { syntax: "*"; inherits: false; }
+
 /* a tool kind's icon in the chat */
 .k-tint {
   color: oklch(var(--k-l) var(--k-c) var(--k-h));
@@ -1047,15 +1066,12 @@ body {
 }
 .lamp[data-s="running"] > i {
   background: var(--run);
-  animation: lamp-breathe 1.8s ease-in-out infinite;
 }
 .lamp[data-s="starting"] > i {
   background: var(--start);
-  animation: lamp-breathe 1.4s ease-in-out infinite;
 }
 .lamp[data-s="needs"] > i {
   background: var(--need);
-  animation: lamp-breathe 1.6s ease-in-out infinite;
 }
 .lamp[data-s="error"] > i {
   background: var(--err);
@@ -1066,10 +1082,10 @@ body {
 }
 .lamp[data-s="compacting"] > i {
   background: var(--compact);
-  animation: lamp-breathe 1.8s ease-in-out infinite;
 }
 /* A session row's lamp, at its top right: bigger than the logo's, and at work it breathes, a soft
-   halo coming and going (the user, 2026-11-06: a little plainer to see, not loud). */
+   halo coming and going (the user, 2026-11-06: a little plainer to see, not loud); by script, as the
+   logo's (lamp.ts). One that breathes does not pop in. */
 .row-lamp {
   position: relative;
   display: block;
@@ -1087,8 +1103,6 @@ body {
   border-radius: 50%;
   background: color-mix(in oklch, var(--halo, var(--run)) 26%, transparent);
   opacity: 0;
-  animation: inherit;
-  animation-name: row-halo;
 }
 /* The halo is the breathing ones' alone: a lamp that holds still (error, elsewhere, offline) took
    its green from the pop it came in with, held at its end (kumo, 2026-12-03: red over green). */
@@ -1097,18 +1111,18 @@ body {
 }
 .row-lamp[data-s="running"] {
   background: var(--run);
-  animation: row-breathe 2s ease-in-out infinite;
+  animation: none;
 }
 .row-lamp[data-s="starting"] {
   background: var(--start);
-  animation: row-breathe 1.6s ease-in-out infinite;
+  animation: none;
 }
 /* Waiting on you: amber, breathing, in its own place in the list (the user, 2026-11-08: no group
    of its own; a light to come over). */
 .row-lamp[data-s="needs"] {
   --halo: var(--need);
   background: var(--need);
-  animation: row-breathe 1.6s ease-in-out infinite;
+  animation: none;
 }
 .row-lamp[data-s="error"] {
   background: var(--err);
@@ -1123,38 +1137,7 @@ body {
 .row-lamp[data-s="compacting"] {
   --halo: var(--compact);
   background: var(--compact);
-  animation: row-breathe 2s ease-in-out infinite;
-}
-@keyframes row-breathe {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
-}
-@keyframes row-halo {
-  0%,
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-  50% {
-    opacity: 0;
-    transform: scale(0.54);
-  }
-}
-@keyframes lamp-breathe {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.35;
-    transform: scale(0.78);
-  }
+  animation: none;
 }
 
 /* A message picked, on its grey plate (chat/channel/pickplates.tsx): its bubble the paper of a
@@ -1180,27 +1163,30 @@ body {
   background: radial-gradient(closest-side, color-mix(in oklch, var(--compact) 55%, transparent), transparent);
   animation: ring-glow 2.4s ease-in-out infinite;
 }
+/* Each part that moves is an <svg> of its own: one inside an <svg> has no layer in WebKit, and the page
+   draws it each frame. */
 .ring-spell > svg {
   position: relative;
+  grid-area: 1 / 1;
 }
 .ring-ebb {
   animation: ring-ebb 2.4s ease-in-out infinite;
-}
-.ring-orbit,
-.ring-dust {
-  transform-box: view-box;
-  transform-origin: center;
 }
 .ring-orbit {
   animation: ring-turn 1.3s linear infinite;
 }
 .ring-dust {
   opacity: 0.75;
-  animation: ring-turn 7s linear infinite reverse;
+  animation: ring-back 7s linear infinite;
 }
 @keyframes ring-turn {
   to {
     transform: rotate(360deg);
+  }
+}
+@keyframes ring-back {
+  to {
+    transform: rotate(-360deg);
   }
 }
 @keyframes ring-ebb {
@@ -1392,20 +1378,28 @@ body {
   }
 }
 
-/* A light sweeping across a tool call still running. */
+/* A light sweeping across a tool call still running: the words in ink under a veil of the page's
+   own colour, a gap in it going across, moved by transform alone, on the compositor. The words'
+   own gradient moving (background-position) was a style and a paint of the page each frame for as
+   long as a tool ran: a fifth of a core in WebKit, measured on a Mac. Stands on paper only. */
 .shine {
-  background: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 40%, var(--ink) 50%, var(--ink-3) 60%, var(--ink-3) 100%) 0 0 / 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  position: relative;
+  overflow: hidden;
+  color: var(--ink);
+}
+.shine::after {
+  --veil: color-mix(in srgb, var(--paper) 48%, transparent);
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -200%;
+  width: 300%;
+  background: linear-gradient(90deg, var(--veil) 40%, transparent 50%, var(--veil) 60%);
+  pointer-events: none;
   animation: shine 2.2s linear infinite;
 }
 @keyframes shine {
-  from {
-    background-position: 100% 0;
-  }
   to {
-    background-position: 0 0;
+    transform: translateX(66.667%);
   }
 }
 
@@ -1454,12 +1448,9 @@ body {
 }
 
 /* Still screenshots (?still=1): the infinite animations frozen. */
-[data-still] .lamp > i,
-[data-still] .row-lamp,
-[data-still] .row-lamp::after,
 [data-still] .wait-dot,
 [data-still] .send-ring,
-[data-still] .shine {
+[data-still] .shine::after {
   animation-play-state: paused;
   animation-delay: -0.2s;
 }
@@ -1588,6 +1579,52 @@ html[data-slicing="1"] * {
   cursor: default;
 }
 
+/* A card's banner (glow.tsx): from one hue to another (--glow-h, --glow-i), both pale; under a
+   colour tag (--glow-tag), that colour thinned with the paper. None passed on (test/inlinevars). */
+@property --glow-h {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --glow-i {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 28;
+}
+@property --glow-tag {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --glow-a {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+@property --glow-b {
+  syntax: "<color>";
+  inherits: false;
+  initial-value: transparent;
+}
+.face-glow {
+  --glow-a: oklch(0.85 0.085 var(--glow-h));
+  --glow-b: oklch(0.93 0.05 var(--glow-i));
+  background: linear-gradient(115deg, var(--glow-a), var(--glow-b));
+}
+[data-theme="dark"] .face-glow {
+  --glow-a: oklch(0.42 0.085 var(--glow-h));
+  --glow-b: oklch(0.3 0.05 var(--glow-i));
+}
+.face-glow[data-tagged] {
+  --glow-a: color-mix(in oklab, var(--glow-tag) 44%, var(--paper));
+  --glow-b: color-mix(in oklab, var(--glow-tag) 22%, var(--paper));
+}
+.face-glow[data-live] {
+  transition:
+    --glow-a var(--dur-3) var(--ease-out),
+    --glow-b var(--dur-3) var(--ease-out);
+}
+
 /* A list's chosen row: white paper lifted off the rail (see --picked). */
 /* Reusable universal gradient utilities (通用渐变, inside any [data-tint-surface] / waveTint). */
 @utility g-tint-grad {
@@ -1713,7 +1750,7 @@ html[data-slicing="1"] * {
     display: flex;
     align-items: center;
     padding-left: 0.875rem;
-    background: linear-gradient(to right, transparent, var(--paper) 12px);
+    background: linear-gradient(to right, transparent, var(--ground, var(--paper)) 12px);
   }
 }
 
@@ -1721,10 +1758,14 @@ html[data-slicing="1"] * {
    get the room. Its face is on its name's line, its words under both, a step in from the face
    (--msg-in) so they read as its own; yours the same from the right. A computer has the room: its
    faces stay beside the words. .msg-row: the face first, then its column (its head, its words).
-   --msg-face: the face's size. */
+   --msg-face: the face's size (chat/size.ts useChatFace), set once for all the rows. */
 @media (max-width: 519px), (max-width: 767px) and (max-aspect-ratio: 4/5) {
-  .msg-row {
+  :root,
+  .chat-scope {
     --msg-in: 16px;
+    --msg-face: round(calc(24px * var(--s)), 1px);
+  }
+  .msg-row {
     position: relative;
     display: block;
   }
@@ -1834,3 +1875,8 @@ html[data-slicing="1"] * {
 @media (forced-colors: active) {
   .ir-brightness { appearance: auto; }
 }
+
+/* From one of our pages to the next: the one before over it till it is whole, then faded (public/theme.js). */
+@view-transition { navigation: auto; }
+:root[data-arriving]::view-transition-old(root) { z-index: 1; animation: none; mix-blend-mode: normal; }
+:root[data-arriving]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }

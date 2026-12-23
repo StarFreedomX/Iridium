@@ -2054,6 +2054,16 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 			l = append(l, remoteWords{Seq: seq, Author: author})
 			n.Said[ch] = l[max(0, len(l)-maxRemoteSaid):]
 			words = true
+			// Who spoke is one of its row's voices at once, as this node's own rows have it (voicesOf).
+			if kind == channel.KindUser && ident.IsPerson(author) {
+				for i, c := range n.Channels {
+					if c.ID == ch && c.Data != nil && !slices.Contains(c.Data.Voices, author) {
+						d := *c.Data
+						d.Voices = append(slices.Clone(d.Voices), author)
+						n.Channels[i].Data = &d
+					}
+				}
+			}
 		}
 		if slices.ContainsFunc(l, func(w remoteWords) bool { return w.Seq > seq }) {
 			return

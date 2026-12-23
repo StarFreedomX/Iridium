@@ -54,17 +54,17 @@ test("编辑资料 asked ahead fills the roles under the key its role menu reads
   act(() => root.unmount());
 });
 
-test("a card is one query: a node's member's is neither read nor asked ahead here", async () => {
+test("a card is one query: a node's agent's is neither read nor asked ahead here, its person's is", async () => {
   const asked = vi.spyOn(api, "memberCard").mockResolvedValue({ name: "x" } as Profile);
   // "far/…" is another node's, by its ID alone.
-  expect(cardQ("far/alice").enabled).toBe(false);
+  expect(cardQ("far/alice").enabled).toBe(true);
   expect(cardQ("far/agent:k1").enabled).toBe(false);
   expect(cardQ("home/agent:s1").enabled).toBe(true);
   cardAhead(queryClient, "far/alice");
   cardAhead(queryClient, "far/agent:k1");
   cardAhead(queryClient, "home/agent:s1");
   await flush();
-  expect(asked.mock.calls.map((c) => c[0])).toEqual(["home/agent:s1"]);
+  expect(asked.mock.calls.map((c) => c[0])).toEqual(["far/alice", "home/agent:s1"]);
   expect(queryClient.getQueryData(cardQ("home/agent:s1").queryKey)).toEqual({ name: "x" });
 });
 

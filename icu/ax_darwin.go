@@ -662,7 +662,7 @@ func (b *darwinInput) ContextMenu(pt FloatPoint) (string, bool, error) {
 // current selection / insert at the caret, falling back to AXValue with
 // AXSelectedTextRange splicing.
 func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, error) {
-	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false, nil
 	}
 	s := b.openAXSession()
@@ -678,7 +678,7 @@ func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, 
 // axWriteFocused writes text into an already-focused editable AX element inside
 // the bound background window when no pointer location is available.
 func (b *darwinInput) axWriteFocused(text string) (string, bool) {
-	if text == "" || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false
 	}
 	s := b.openAXSession()
@@ -699,7 +699,7 @@ func (b *darwinInput) AllSelected() bool       { return b.leftSelected }
 func (b *darwinInput) KeyAt(pt *FloatPoint, mods []Modifier, key KeyCode) (string, bool, error) {
 	cmd := len(mods) == 1 && mods[0] == ModMeta
 	erase := len(mods) == 0 && b.allSelected && (key == "backspace" || key == "delete")
-	if !erase && !(cmd && (key == "v" || key == "a")) {
+	if b.flutter || !erase && !(cmd && (key == "v" || key == "a")) {
 		return "", false, nil
 	}
 	if frontPID() == b.window.PID && b.checkKeyboard() == nil {

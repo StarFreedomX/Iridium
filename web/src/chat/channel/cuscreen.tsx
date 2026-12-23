@@ -3,6 +3,7 @@
 // into the phone bottom dock and never covering the desktop left sidebar).
 import { faultOf } from "../../faults";
 import { errText } from "../../toast";
+import { writeText } from "../../clipboard";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
@@ -1278,9 +1279,7 @@ export function CUScreenOverlay({
       await sendInput({ kind: "type", x: pt.x, y: pt.y, text: mapped.text });
     } else {
       const res = await sendInput({ kind: "key", x: pt.x, y: pt.y, key: mapped.key });
-      if (res?.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(res.text).catch(() => {});
-      }
+      if (res?.text) void writeText(res.text).catch(() => {});
     }
   };
 
@@ -1345,10 +1344,8 @@ export function CUScreenOverlay({
   const handleCopyRemote = async () => {
     const res = await sendInput({ kind: "copy" });
     if (res?.ok) {
-      if (res.text && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        void navigator.clipboard.writeText(res.text).catch(() => {});
-      }
-      flashNotice(t("cu.copied"));
+      const copied = !res.text || (await writeText(res.text).then(() => true, () => false));
+      flashNotice(t(copied ? "cu.copied" : "err.action"));
     }
   };
 
@@ -1423,10 +1420,10 @@ export function CUScreenOverlay({
         !expanded
           ? phone
             ? "inset-x-2 top-11.5 z-20"
-            : "top-13 right-3 z-20 w-56"
+            : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
           : phone
             ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
-            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-5xl" : "max-w-3xl"),
+            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
         controlling && "overscroll-none",
       )}
     >

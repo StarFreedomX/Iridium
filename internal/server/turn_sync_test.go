@@ -37,7 +37,7 @@ func TestTurnChannelRestart(t *testing.T) {
 	first, second := b.s.meID(), b.addPanel("helper-user")
 	f, s := b.s.personID(first), b.s.personID(second)
 	link, _ := a.s.links.Of(b.s.self)
-	a.want(200, "socket", "PUT", grantPath("link:"+link, s), api.MachineGrant{Admin: true, Bash: true}, nil)
+	a.want(200, "socket", "PUT", grantPath("link:"+link, s), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
 	b.speakTo(first, ch, id, "review BUSY")
 	states := b.watchTurn(id)
 	wantRunningHolders(t, states, f)

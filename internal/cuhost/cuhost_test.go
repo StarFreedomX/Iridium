@@ -102,7 +102,7 @@ func TestStreamCaptureDoesNotCauseErrBusyOnRun(t *testing.T) {
 	mb := &mockBackend{captureDelay: 90 * time.Millisecond}
 	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
 
-	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("high"))
+	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("high"), nil)
 	defer unsub()
 
 	// Wait until the stream producer starts and delivers or is actively capturing frames.
@@ -261,7 +261,7 @@ func TestStreamLateSubscriberGetsCurrentFrameAfterPatches(t *testing.T) {
 	h := NewWith(func() (cu.Backend, error) { return mb, nil }, func() bool { return true })
 
 	spec := Tier("high")
-	sub1, unsub1 := h.Subscribe("host@test", 0, 0, spec)
+	sub1, unsub1 := h.Subscribe("host@test", 0, 0, spec, nil)
 	defer unsub1()
 
 	// Sub 1 gets initial full blue frame.
@@ -293,7 +293,7 @@ func TestStreamLateSubscriberGetsCurrentFrameAfterPatches(t *testing.T) {
 
 	// Sub 2 joins after the patch; it must receive an up-to-date full frame
 	// containing the green patch, never the stale pre-patch blue frame.
-	sub2, unsub2 := h.Subscribe("host@test", 0, 0, spec)
+	sub2, unsub2 := h.Subscribe("host@test", 0, 0, spec, nil)
 	defer unsub2()
 
 	select {
@@ -446,7 +446,7 @@ func TestStreamProducerNotStarvedDuringLongRun(t *testing.T) {
 
 	// Starting a brand-new stream (e.g. expanding mini -> large) while Run holds runMu must
 	// still deliver the initial full frame immediately rather than stalling until Run completes.
-	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("large"))
+	sub, unsub := h.Subscribe("host@test", 0, 0, Tier("large"), nil)
 	defer unsub()
 
 	select {

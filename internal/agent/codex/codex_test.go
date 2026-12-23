@@ -353,9 +353,19 @@ func find[T agent.Event](h *harness) []T {
 	return out
 }
 
+// total is what the parts of a turn's use come to, as of the last.
+func total(us []agent.TurnUsage) agent.TurnUsage {
+	var t agent.TurnUsage
+	for _, u := range us {
+		u.Tokens = agent.Tokens{Input: t.Tokens.Input + u.Tokens.Input, Output: t.Tokens.Output + u.Tokens.Output, CacheRead: t.Tokens.CacheRead + u.Tokens.CacheRead, CacheWrite: t.Tokens.CacheWrite + u.Tokens.CacheWrite}
+		t = u
+	}
+	return t
+}
+
 func TestTurn(t *testing.T) {
 	h := replay(t, "turn", opts{mode: "auto", model: "gpt-6-luna:low"})
-	want := []string{"Started", "Hello", "TurnStart", "StateChange:running", "ToolStart", "ToolDone", "ToolStart", "ToolDone", "TextDelta", "MessageDone", "TurnUsage", "StateChange:idle", "TurnEnd"}
+	want := []string{"Started", "Hello", "TurnStart", "StateChange:running", "ToolStart", "ToolDone", "TurnUsage", "ToolStart", "ToolDone", "TurnUsage", "TextDelta", "MessageDone", "TurnUsage", "StateChange:idle", "TurnEnd"}
 	if got := h.kinds(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events\n  %v\nwant\n  %v", got, want)
 	}
@@ -379,7 +389,7 @@ func TestTurn(t *testing.T) {
 	if ts0["model"] != "gpt-6-luna" || ts0["effort"] != "low" || h.frames["thread/start"][0]["params"].(map[string]any)["model"] != "gpt-6-luna" {
 		t.Errorf("turn/start %v", ts0)
 	}
-	u := find[agent.TurnUsage](h)[0]
+	u := total(find[agent.TurnUsage](h))
 	if u.Tokens != (agent.Tokens{Input: (14851 - 11520) + (14958 - 11520) + (15031 - 14720), Output: 48 + 49 + 5, CacheRead: 11520 + 11520 + 14720}) || u.Context != 15036 || u.Total != nil {
 		t.Errorf("usage %+v", u)
 	}
@@ -487,7 +497,8 @@ func TestSubagent(t *testing.T) {
 func TestUltraAgentsUsage(t *testing.T) {
 	h := replay(t, "ultra-agents", opts{mode: "never", model: "gpt-5.6-terra:ultra"})
 	want := []agent.TurnUsage{
-		{Tokens: agent.Tokens{Input: 3724 + 876, Output: 207, CacheRead: 25088}, Context: 14961},
+		{Tokens: agent.Tokens{Input: 3724, Output: 202, CacheRead: 11008}, Context: 14934, Part: true},
+		{Tokens: agent.Tokens{Input: 876, Output: 5, CacheRead: 14080}, Context: 14961, Part: true},
 		{Tokens: agent.Tokens{Input: 11334 + 324, Output: 117, CacheRead: 26752}, Context: 14961},
 	}
 	if got := find[agent.TurnUsage](h); !reflect.DeepEqual(got, want) {
@@ -533,7 +544,8 @@ func TestSubagentTokens(t *testing.T) {
 		d.Feed([]byte(l), false)
 	}
 	want := []agent.TurnUsage{
-		{Tokens: agent.Tokens{Input: 60 + 50, Output: 15, CacheRead: 40}, Context: 55},
+		{Tokens: agent.Tokens{Input: 60, Output: 10, CacheRead: 40}, Part: true},
+		{Tokens: agent.Tokens{Input: 50, Output: 5}, Context: 55, Part: true},
 		{Tokens: agent.Tokens{Input: 20, Output: 2}, Context: 55},
 	}
 	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {

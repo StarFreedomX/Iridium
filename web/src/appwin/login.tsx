@@ -21,19 +21,13 @@ import { ask, clipboardKeys, followTheme, onAnswer, whenReady } from "./bridge";
 import { appLang, useWords, w } from "./words";
 import { Fold, useFolding } from "./fold";
 import { WinKeyPair } from "../winkey";
+import { ServerPage } from "./connect";
+import { Face, type Server } from "./serverface";
 import { busyAfter, ranOut, waitFor, type Stage } from "./busy";
 
-type Server = {
-  url: string;
-  host: string;
-  loggedIn: boolean;
-  title?: string; // its name in the app, given on its page
-  face?: string; // the Iridium's own (GET /v1/internal/face), a data: URL; none: not set
-  local?: boolean;
-  status?: string; // this computer's own: 运行中, 启动中…
-};
 type State = {
-  os?: string; // the app's system: darwin, windows, linux
+  os?: string; // the app's system: darwin, windows, linux, android
+  current?: string; // the server used last
   servers: Server[];
   server?: boolean; // this computer's local web server on
   update?: string; // the app's update ready, for a restart (selfupdate.go); "": none
@@ -58,7 +52,7 @@ function UpdateKey({ st }: { st: State }) {
     return (
       <button type="button" className={key} onClick={() => ask("ir:update:restart")}>
         <CircleArrowUp size={13} aria-hidden />
-        {w("重启以更新到 {v}", { v: st.update })}
+        {w(st.os === "android" ? "下载 {v}" : "重启以更新到 {v}", { v: st.update })}
       </button>
     );
   if (typeof st.updatePct === "number")
@@ -95,6 +89,7 @@ export function Login({ initialView }: { initialView?: Part }) {
   const [busy, setBusy] = useState(""); // a server being logged in to; "+" one typed; "local"
   const [stage, setStage] = useState<Stage>("asked");
   const [note, setNote] = useState<Note | null>(null);
+  const [picked, setPicked] = useState(""); // a server with no login here, on its own page
 
   useEffect(() => {
     const stop = onAnswer((d) => {
@@ -108,7 +103,7 @@ export function Login({ initialView }: { initialView?: Part }) {
         });
       if (typeof d.view === "string") {
         const p = partOf(d.view);
-        if (p) (setNote(null), setPart(p));
+        if (p) (setNote(null), setPart(p), setPicked(""));
       }
       if (!Array.isArray(d.servers)) {
         const look: Partial<State> = {};
@@ -126,6 +121,7 @@ export function Login({ initialView }: { initialView?: Part }) {
         });
         setPart((p) => p ?? (s.servers.length === 0 ? "who" : "add"));
       }
+      if (typeof d.pick === "string") (setBusy(""), setNote(null), setPart("add"), setPicked(d.pick));
       const server = typeof d.server === "string" ? d.server : undefined;
       if (typeof d.number === "string" || typeof d.allow === "string" || typeof d.code === "string") {
         const text =
@@ -155,13 +151,16 @@ export function Login({ initialView }: { initialView?: Part }) {
   }, [busy, stage]);
 
   const go = (p: Part) => (setNote(null), setPart(p));
-  const login = (to: string, key: string) => {
+  const go2 = (cmd: "login" | "reach") => (to: string, key: string) => {
     if (!to || busy === "+" || busy === "local" || busy === to) return;
     setBusy(key);
     setStage("asked");
     setNote(null);
-    if (!ask("ir:login:" + to)) (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
+    if (!ask(`ir:${cmd}:${to}`)) (setBusy(""), setNote({ text: w("无法连接应用"), error: true }));
   };
+
+  const login = go2("login");
+  const server = st?.servers.find((s) => s.url === picked && !s.loggedIn);
 
   // The window's keys at the top bar's right end, as the app has them (keys: right, close alone,
   // "" none: a Mac's own, at its top left).
@@ -202,9 +201,19 @@ export function Login({ initialView }: { initialView?: Part }) {
         )}
       >
         {st && part && (
-          <Swap id={part}>
-            {part === "add" ? (
-              <AddPage st={st} busy={busy} note={note} login={login} back={st.servers.length === 0 ? () => go("who") : undefined} />
+          <Swap id={part === "add" && server ? server.url : part}>
+            {part === "add" && server ? (
+              <ServerPage
+                s={server}
+                phone={st.os === "android"}
+                me={st.servers.find((s) => s.name)?.name ?? ""}
+                note={note}
+                busy={busy === server.url}
+                login={() => login(server.url, server.url)}
+                back={() => (setNote(null), setPicked(""))}
+              />
+            ) : part === "add" ? (
+              <AddPage st={st} busy={busy} note={note} reach={go2("reach")} pick={(u) => (setNote(null), setPicked(u))} back={backOf(st, () => go("who"))} />
             ) : (
               <FirstLaunch
                 entering={busy === "local" || st.servers.some((s) => s.local && s.status === "启动中")}
@@ -223,6 +232,15 @@ export function Login({ initialView }: { initialView?: Part }) {
       </PlanetPage>
     </div>
   );
+}
+
+/** 返回 on 添加服务器: to the first page while there is no server; on a phone, to the server used last
+ *  (its first page is this one). */
+function backOf(st: State, who: () => void): (() => void) | undefined {
+  if (st.os !== "android") return st.servers.length === 0 ? who : undefined;
+  const mine = st.servers.filter((s) => s.loggedIn);
+  const to = mine.find((s) => s.url === st.current) ?? mine[0];
+  return to && (() => ask("ir:open:" + to.url));
 }
 
 /** The part shown: when id changes, the old one fades out, then the new one fades in. */
@@ -328,21 +346,6 @@ function Lamp({ color }: { color: string }) {
   return <span className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: color }} />;
 }
 
-function Face({ s, size = 36 }: { s: Server; size?: number }) {
-  if (!s.face)
-    return (
-      <span
-        className="grid shrink-0 place-items-center rounded-full g-disc font-semibold text-ink-2"
-        style={{ width: size, height: size, fontSize: size * 0.4 }}
-      >
-        {[...(s.title || s.host)][0]?.toUpperCase()}
-      </span>
-    );
-  return (
-    <img src={s.face} alt="" draggable={false} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
-  );
-}
-
 function TitleField({ s, done }: { s: Server; done: () => void }) {
   const [text, setText] = useState(s.title ?? "");
   const save = () => {
@@ -418,26 +421,28 @@ function useServerMenu() {
   return { open, menu, renaming, stopRenaming: () => setRenaming("") };
 }
 
-/** Unauthenticated servers list under AddPage. */
-function UnauthServers({
+/** The servers under AddPage: those not logged in to; on a phone, which has no rail to press them in,
+ *  all of them. */
+function Servers({
   st,
   busy,
   note,
-  login,
+  pick,
 }: {
   st: State;
   busy: string;
   note: Note | null;
-  login: (to: string, key: string) => void;
+  pick: (url: string) => void;
 }) {
   const menu = useServerMenu();
   const mineOf = (url: string) => (note?.server === url ? note : null);
-  const items = st.servers.filter((s) => !s.local && !s.loggedIn);
+  const phone = st.os === "android";
+  const items = st.servers.filter((s) => !s.local && (phone || !s.loggedIn));
   const rows = useFolding(items, (s) => s.url);
   if (rows.length === 0) return null;
   return (
     <>
-      <Heading>{w("未登录")}</Heading>
+      <Heading>{w(phone ? "服务器" : "未登录")}</Heading>
       {rows.map(({ item: s, key, state }) => {
         const mine = mineOf(s.url);
         const naming = menu.renaming === s.url;
@@ -452,17 +457,17 @@ function UnauthServers({
                   <span className={mine.error ? "text-err" : undefined}>{w(mine.text)}</span>
                 ) : (
                   <>
-                    <Lamp color={s.loggedIn ? DOT.on : DOT.none} />
-                    {s.loggedIn ? s.host : w("未登录")}
+                    <Lamp color={s.loggedIn || s.ask?.state === "allowed" ? DOT.on : DOT.none} />
+                    {s.loggedIn ? s.host : w(!s.ask ? "未登录" : s.ask.state === "allowed" ? "已连接" : s.ask.state === "denied" ? "已拒绝" : "申请中")}
                   </>
                 )
               }
-              onClick={naming ? undefined : () => (s.loggedIn ? ask("ir:open:" + s.url) : login(s.url, s.url))}
+              onClick={naming ? undefined : () => (s.loggedIn ? ask("ir:open:" + s.url) : pick(s.url))}
               end={
                 busy === s.url ? (
                   <LoaderCircle size={16} className="mr-1.5 animate-spin text-ink-3" />
                 ) : (
-                  <span className="opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100">
+                  <span className={cn(!phone && "opacity-0 transition-opacity duration-(--dur-1) group-hover:opacity-100 focus-within:opacity-100")}>
                     <SureKey label={w("移除")} sure={w("确认移除")} run={() => ask("ir:remove:" + s.url)} className="size-7">
                       <Trash2 size={14} />
                     </SureKey>
@@ -490,24 +495,26 @@ function AddPage({
   st,
   busy,
   note,
-  login,
+  reach,
+  pick,
   back,
 }: {
   st: State;
   busy: string;
   note: Note | null;
-  login: (to: string, key: string) => void;
+  reach: (to: string, key: string) => void;
+  pick: (url: string) => void;
   back?: () => void;
 }) {
   return (
     <>
       <PlanetHead title={w("添加服务器")} />
-      <AddField st={st} busy={busy} login={login} />
+      <AddField st={st} busy={busy} login={reach} />
       <Fold state={note && !note.server ? "in" : "out"}>
         <p className={cn("m-0 pt-2.5 text-xs", note?.error ? "text-err" : "text-ink-3")}>{note?.text}</p>
       </Fold>
       <div className="-mx-2.5 mt-5 flex flex-col">
-        <UnauthServers st={st} busy={busy} note={note} login={login} />
+        <Servers st={st} busy={busy} note={note} pick={pick} />
       </div>
       {back && (
         <PlanetWords onClick={back}>{w("返回")}</PlanetWords>
@@ -563,7 +570,7 @@ function AddField({
         <span className="grid size-9 shrink-0 place-items-center">
           <LoaderCircle size={16} className="animate-spin text-ink-3" />
         </span>
-      ) : !v && !st.server ? (
+      ) : !v && !st.server && st.os !== "android" ? (
         <IconKey
           label={w("添加此电脑")}
           onMouseDown={(e) => e.preventDefault()}

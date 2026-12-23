@@ -926,6 +926,13 @@ func (r *Remote) PeerGitHub(ctx context.Context, login string, withToken bool) (
 	return
 }
 
+// EmbedSaid is text, read in the record of session id there, with the files it shows by path as
+// links of that Iridium (Peer.EmbedSaid).
+func (r *Remote) EmbedSaid(ctx context.Context, id, text string) (out string, err error) {
+	err = r.call(ctx, "EmbedSaid", []any{&out}, id, text)
+	return
+}
+
 // PeerQuota reads the quota this peer shares, using the same clock as its usage buckets.
 func (r *Remote) PeerQuota(ctx context.Context, offset int) (q api.Quota, err error) {
 	err = r.call(ctx, "PeerQuota", []any{&q}, offset)

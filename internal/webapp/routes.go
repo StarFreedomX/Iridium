@@ -143,14 +143,17 @@ func (w *Web) serveGate(rw http.ResponseWriter, r *http.Request) {
 		data = Stamp(data)
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 		http.ServeContent(rw, r, "", time.Time{}, bytes.NewReader(data))
-	case (p == "/_ir/api/app/start" || p == "/_ir/api/app/poll") && r.Method == http.MethodPost && w.public:
+	case (p == "/_ir/api/app/start" || p == "/_ir/api/app/poll" || p == "/_ir/api/app/close") && r.Method == http.MethodPost && w.public:
 		// The app's own requests, not a page's: no cookie, no Origin; its secret is what counts.
 		key := gate.ClientKey(r, w.ipHeader)
 		r.Body = http.MaxBytesReader(rw, r.Body, maxBody)
-		if p == "/_ir/api/app/start" {
+		switch p {
+		case "/_ir/api/app/start":
 			w.apiAppStart(rw, r, key)
-		} else {
+		case "/_ir/api/app/poll":
 			w.apiAppPoll(rw, r, key)
+		default:
+			w.apiAppClose(rw, r)
 		}
 	case strings.HasPrefix(p, "/_ir/api/") && r.Method == http.MethodPost && w.public:
 		w.serveAPI(rw, r)

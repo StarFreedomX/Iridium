@@ -63,10 +63,14 @@ Commands:
   version                                 Print version
 
 Clicking, Scrolling & Input Guide:
-  - Input goes to the target window alone; your own mouse and keyboard stay yours. The virtual
-    pointer glides to each target above all windows. A plain left click presses the control
-    there through the accessibility tree when the window has one (input_method ax_press),
-    else it sends mouse events to the window (mouse).
+  - Input goes to the target window alone, in the background; the person's mouse, keyboard and
+    front app stay as they are. A virtual pointer glides to each target. A plain left click
+    presses the control there through the accessibility tree when the window has one, else it
+    sends mouse events to the window; method in the reply names the way taken.
+  - Judge an action by the picture. changed=false: no difference was measured, which a small
+    change (one digit away from the click) also gives. covered=true: other windows hide the
+    window whole, and some apps stop drawing then. onscreen=false: it is on another Space,
+    minimized or hidden.
   - Clicks:
       ir cu click E12                     Left-click center of E12
       ir cu click E12 --double            Double-click (open file / select word)
@@ -76,8 +80,9 @@ Clicking, Scrolling & Input Guide:
       ir cu click E12-E13                 Click midpoint between E12 and E13 (or E12-E13:0.3)
       ir cu click E12:top-right           Click corner/edge anchor inside E12
       ir cu click E12+24,-6               Click pixel offset (dx,dy) from E12 center
-  - Hover (read-only, no focus steal):
-      ir cu hover E12 --wait 0.5          Reveal tooltip / hover menu without clicking
+  - Hover:
+      ir cu hover E12 --wait 0.5          Tooltip or hover menu without clicking; on macOS an app
+                                          in the background mostly shows neither
   - Drags and multi-step gestures (one script runs in one go; a button still down at its end is released):
       ir cu drag E3 B7                    Press at E3, drag to B7, release
       ir cu drag A2 C4 F9 --hold 0.5      Press at A2, hold 0.5 s, pass C4, release at F9
@@ -99,11 +104,10 @@ Clicking, Scrolling & Input Guide:
       Clicks on marks track small visual shifts. Take a fresh screenshot after a window change.
       In a script a mark means the one in the picture last returned (or of a shot or zoom in the
       script), followed to where it is now; if it is gone, the script stops with a new picture.
-  - Linux uses the host X11 display (including VNC). Some applications ignore window events.
-  - Opt-in Background Isolation (macOS; only when an isolated virtual screen is explicitly requested):
-      Covered windows already receive screenshots & input in place via 'shot --window <app>'
-      without moving windows or hotplugging displays (which triggers a macOS WindowServer redraw).
-      When explicit isolation is wanted: ir cu display up && ir cu display move <app>
+  - Linux: X11 (VNC too) and Wayland.
+  - Virtual display (macOS), when a screen of its own is asked for:
+      ir cu display up && ir cu display move <app>
+      The person's screen redraws once as it is made. Without it a window is used where it is.
 
 Targets:
   E12 | #E12 | 12     Center of mark E12 (or numeric mark #12)
@@ -665,7 +669,10 @@ func finish(res any, err error, plain bool) int {
 	return 0
 }
 
-const offscreenNote = "note: the window is not on the screen now (on another Space, minimized or hidden); its picture can be an old one, and changed=false does not mean the action failed"
+const (
+	offscreenNote = "note: the window is not on the screen now (on another Space, minimized or hidden); its picture can be an old one, and changed=false does not mean the action failed"
+	coveredNote   = "note: other windows cover the window; some apps stop drawing then, so its picture can be an old one, and changed=false does not mean the action failed"
+)
 
 func printPlain(w io.Writer, res any) {
 	switch v := res.(type) {
@@ -732,11 +739,17 @@ func printPlain(w io.Writer, res any) {
 			if v.Window.Offscreen {
 				extra += " onscreen=false"
 			}
+			if v.Window.Covered {
+				extra += " covered=true"
+			}
 		}
 		fmt.Fprintf(w, "seq=%d marks=%d out=%dx%d elapsed=%dms detect=%dms%s%s\nmarked=%s\n",
 			v.Seq, v.MarksCount, v.Out.W, v.Out.H, v.ElapsedMS, v.DetectMS, changed, extra, v.Marked)
 		if v.Window != nil && v.Window.Offscreen {
 			fmt.Fprintln(w, offscreenNote)
+		}
+		if v.Window != nil && v.Window.Covered && v.Changed != nil && !*v.Changed {
+			fmt.Fprintln(w, coveredNote)
 		}
 		if v.Raw != "" {
 			fmt.Fprintf(w, "raw=%s\n", v.Raw)
@@ -765,6 +778,9 @@ func printPlain(w io.Writer, res any) {
 			if s.Offscreen {
 				st += " onscreen=false"
 			}
+			if s.Covered {
+				st += " covered=true"
+			}
 			if s.Interrupted {
 				st += fmt.Sprintf(" interrupted=%s", s.InterruptReason)
 			}
@@ -776,6 +792,9 @@ func printPlain(w io.Writer, res any) {
 		}
 		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Offscreen }) {
 			fmt.Fprintln(w, offscreenNote)
+		}
+		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Covered && s.Changed != nil && !*s.Changed }) {
+			fmt.Fprintln(w, coveredNote)
 		}
 		if v.FinalMarked != "" {
 			fmt.Fprintf(w, "final_marked=%s\n", v.FinalMarked)

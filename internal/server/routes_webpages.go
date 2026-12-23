@@ -36,9 +36,17 @@ import (
 
 var webPageIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,47}$`)
 
+// webPageHolder is who a page's address was given to.
+type webPageHolder struct {
+	page                string
+	app, login, session string
+	agent, local        bool
+}
+
 type webPageGrant struct {
-	pageID string
-	exp    time.Time
+	holder  webPageHolder
+	version int64
+	exp     time.Time
 }
 
 type webPageTokens struct {
@@ -51,13 +59,23 @@ const (
 	webPageTokenCap = 2048
 )
 
-func (t *webPageTokens) issue(pageID string) string {
-	var raw [18]byte
-	_, _ = rand.Read(raw[:])
-	tok := base64.RawURLEncoding.EncodeToString(raw[:])
+// issue gives h, just seen to be allowed the page, its address. It is the one h already has while the
+// page's version is the same, run out or not: a browser loads a frame again whenever its address
+// changes, so an address of its own to each read of the list threw away what the page held.
+func (t *webPageTokens) issue(h webPageHolder, version int64) string {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	for tok, g := range t.tokens {
+		if g.holder == h && g.version == version {
+			g.exp = now.Add(webPageTokenTTL)
+			t.tokens[tok] = g
+			return tok
+		}
+	}
+	var raw [18]byte
+	_, _ = rand.Read(raw[:])
+	tok := base64.RawURLEncoding.EncodeToString(raw[:])
 	if t.tokens == nil {
 		t.tokens = make(map[string]webPageGrant)
 	}
@@ -79,7 +97,7 @@ func (t *webPageTokens) issue(pageID string) string {
 			}
 		}
 	}
-	t.tokens[tok] = webPageGrant{pageID: pageID, exp: now.Add(webPageTokenTTL)}
+	t.tokens[tok] = webPageGrant{holder: h, version: version, exp: now.Add(webPageTokenTTL)}
 	return tok
 }
 
@@ -87,21 +105,17 @@ func (t *webPageTokens) resolve(tok string) (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	g, ok := t.tokens[tok]
-	if !ok {
+	if !ok || time.Now().After(g.exp) {
 		return "", false
 	}
-	if time.Now().After(g.exp) {
-		delete(t.tokens, tok)
-		return "", false
-	}
-	return g.pageID, true
+	return g.holder.page, true
 }
 
 func (t *webPageTokens) revokePage(pageID string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for k, g := range t.tokens {
-		if g.pageID == pageID {
+		if g.holder.page == pageID {
 			delete(t.tokens, k)
 		}
 	}
@@ -338,6 +352,22 @@ func (s *Server) resolveWebPagePort(ctx context.Context, p store.WebPage) (port 
 	return port, procState
 }
 
+// webPageVersion tells one state of a static page's entry file from the next (its time of change): a
+// page edited in place gets a new address, and so is loaded again. 0 for a service.
+func webPageVersion(p store.WebPage) int64 {
+	if p.Kind != "static" {
+		return 0
+	}
+	st, err := os.Stat(p.Path)
+	if err == nil && st.IsDir() {
+		st, err = os.Stat(filepath.Join(p.Path, cmp.Or(p.Entry, "index.html")))
+	}
+	if err != nil {
+		return 0
+	}
+	return st.ModTime().UnixNano()
+}
+
 func (s *Server) toAPIWebPage(ctx context.Context, c caller, p store.WebPage, issueToken bool) api.WebPage {
 	allowed := s.callerWebPageAllowed(c, p)
 	canManage := s.canManageWebPage(c, p)
@@ -364,7 +394,7 @@ func (s *Server) toAPIWebPage(ctx context.Context, c caller, p store.WebPage, is
 		out.Path = p.Path
 	}
 	if allowed && issueToken {
-		tok := s.wpTokens.issue(p.ID)
+		tok := s.wpTokens.issue(webPageHolder{page: p.ID, app: c.App, login: c.Login, session: c.session, agent: c.agent, local: c.Local}, webPageVersion(p))
 		out.ServeURL = "/w/" + tok + "/"
 	}
 	return out
@@ -718,6 +748,7 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := callerOf(r)
+	was := rec
 
 	if req.Title != nil {
 		t := strings.TrimSpace(*req.Title)
@@ -820,13 +851,18 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 	if req.AllowUsers != nil {
 		rec.AllowUsers = *req.AllowUsers
 	}
+	// The addresses given out end with what they were given for: another name alone ends none.
+	served := rec.Path != was.Path || rec.Entry != was.Entry || rec.ProcID != was.ProcID || rec.Port != was.Port ||
+		rec.Access != was.Access || !slices.Equal(rec.AllowUsers, was.AllowUsers)
 	rec.UpdatedAt = time.Now().UnixMilli()
 
 	if err := s.st.UpsertWebPage(rec); err != nil {
 		s.error(w, r, err)
 		return
 	}
-	s.wpTokens.revokePage(id)
+	if served {
+		s.wpTokens.revokePage(id)
+	}
 	s.notifyWebPages(rec.Scope, rec.Target)
 	reply(w, http.StatusOK, s.toAPIWebPage(r.Context(), c, rec, true))
 }
@@ -1224,7 +1260,7 @@ func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec
 			applyWebPageSandboxHeaders(rw.Header(), prefixURL, hostOrigin, true)
 			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 			rw.WriteHeader(http.StatusBadGateway)
-			_, _ = fmt.Fprintf(rw, `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#666;background:transparent"><div style="text-align:center;padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">服务未响应 (127.0.0.1:%d)</div><div style="font-size:12px;opacity:.8">%s</div></div></body>`, port, err.Error())
+			_, _ = fmt.Fprintf(rw, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5"><body style="margin:0;height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#666;background:transparent"><div style="text-align:center;padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">服务未响应 (127.0.0.1:%d)</div><div style="font-size:12px;opacity:.8">%s</div></div></body>`, port, err.Error())
 		},
 	}
 	proxy.ServeHTTP(w, r)

@@ -4,7 +4,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { Activity, ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Inbox, Monitor, Settings, VenetianMask } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
@@ -20,7 +20,7 @@ import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData }
 import { badge } from "../unread";
 import { sessionTags } from "../colors";
 import { PhoneIrKey } from "../irkey";
-import { useList, useSession } from "../store";
+import { useListed, useListRow, useSession } from "../store";
 import { isFar } from "../node";
 import { useNodeRow } from "../noderows";
 import { jeb } from "../fun";
@@ -38,15 +38,15 @@ import { CARD_POP } from "./channel/profilecard";
 import { TopRight } from "./channel/top";
 import { RecordBody, useRecord } from "./record";
 import { showRecord } from "./recordopen";
+export { StageLayer } from "./channel/stage";
 import { usePx } from "./size";
 
 /** sheet: on a phone, the sidebar's sheet is out this tall (sheet.tsx): the bottom stack sinks out
  *  under it. record: true opens the read-only TranscriptView for this session (its address,
  *  ?record=1; its keys in the chat open the record's window, recordwindow.tsx). */
 export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, onInbox }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onInbox?: () => void }) {
-  const list = useList();
   const farRow = useNodeRow(id);
-  const row = list?.find((x) => x.id === id) ?? farRow;
+  const row = useListRow(id) ?? farRow;
   const real = useSession(id);
   const s = real ?? row;
   // Only a channel is a chat (kumo, 2026-12-06): a session's address (one kept from before,
@@ -117,18 +117,19 @@ function TranscriptView({ id, sheet = 0 }: { id: string; sheet?: number }) {
 /** The top bar: optional back button (TranscriptView), the channel/agent face, the name, members
  *  and more. */
 export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly, onInbox }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; onInbox?: () => void }) {
-  const list = useList();
   const far = !!s && isFar(s.id);
   // A node's channel: its agents' faces come from its row (ChannelAgent.avatar), never local list IDs.
-  const of = s ? (far ? s : (list?.find((x) => x.id === s.id) ?? s)) : undefined;
-  const faceOf = (a: NonNullable<Session["agents"]>[number]): StackMember & { nick?: string } => ({
+  const row = useListRow(far ? undefined : s?.id);
+  const of = s && (row ?? s);
+  const listed = useListed(useMemo(() => (far ? undefined : of?.agents?.map((a) => a.session)), [of?.agents, far]));
+  const faceOf = (a: NonNullable<Session["agents"]>[number], i: number): StackMember & { nick?: string } => ({
     id: a.session,
     nick: a.nick,
-    agent: (far ? undefined : list?.find((x) => x.id === a.session)?.agent) ?? a.agent ?? s!.agent,
+    agent: listed?.[i]?.agent ?? a.agent ?? s!.agent,
     ...(far || a.avatar ? { src: a.avatar ?? "" } : {}),
   });
   const stack = s && of && isMulti(of) ? of.agents!.map(faceOf) : undefined;
-  const one = s && of?.agents?.length === 1 ? faceOf(of.agents[0]!) : undefined;
+  const one = s && of?.agents?.length === 1 ? faceOf(of.agents[0]!, 0) : undefined;
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const renaming = !!s && renamingId === s.id;
   // Fade in only on a cold load when the first session arrives after the bar mounted empty; never
@@ -198,7 +199,7 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
                   <Rename s={s} done={() => setRenamingId(null)} className="h-7 font-semibold" />
                 </span>
               ) : (
-                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={!s.computer ? () => setRenamingId(s.id) : undefined}>
+                <h1 className={cn("m-0 min-w-0 truncate text-base font-semibold", late, untitled(s) ? "text-ink-3" : jeb(titleOf(s)))} onDoubleClick={() => setRenamingId(s.id)}>
                   {titleOf(s)}
                 </h1>
               )}

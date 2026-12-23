@@ -186,17 +186,17 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 		}
 		had, exists := target.Users[user]
 		memberWrite = body.ShareLink != nil || a.Harness != nil
-		if memberWrite {
-			if body.All == nil && body.Guilds == nil {
-				if exists {
-					a.All, a.Guilds = had.All, had.Guilds
-				} else if a.Admin {
-					a.All = true
-				}
+		if (memberWrite || target.link != nil) && body.All == nil && body.Guilds == nil {
+			if exists {
+				a.All, a.Guilds = had.All, had.Guilds
+			} else if a.Admin && target.link == nil {
+				a.All = true
 			}
+		}
+		if memberWrite {
 			if a.Harness == nil {
 				a.Harness = had.Harness
-				if !exists {
+				if !exists && target.link == nil {
 					a.Harness = []string{api.AllHarness}
 				}
 			}
@@ -256,7 +256,7 @@ func (s *Server) checkGrant(a *store.Access, by store.Access, master bool, l *se
 		}
 	} else if a.Admin {
 		a.Bash = true
-		if len(a.Guilds) == 0 {
+		if l == nil && len(a.Guilds) == 0 {
 			a.All = true
 		}
 	}

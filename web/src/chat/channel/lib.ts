@@ -596,7 +596,8 @@ export function agentRow(session: string, m: ChannelMember | undefined, live?: L
   const node = nodeOf(m) || nodeOf(of) || seed?.node;
   const avatar = m ? m.avatar : seed?.avatar;
   const member = m?.member ?? agentID({ session });
-  return { session, member, agent, nick: m?.shown || m?.nick || seed?.nick || "", call: m ? m.nick || member : undefined, name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? seed?.status ?? "idle"), on: onOf(m?.on), ...(avatar ? { avatar } : {}), ...(m?.approvers?.length ? { approvers: m.approvers } : {}), ...(node ? { node } : {}) };
+  const on = m ? onOf(m.on) : seed?.wakeFrom?.length ? [{ message: { from: seed.wakeFrom } }] : [];
+  return { session, member, agent, nick: m?.shown || m?.nick || seed?.nick || "", call: m ? m.nick || member : undefined, name: m?.name ?? agentName(agent), status: of ? lampOf(of) : (m?.status ?? seed?.status ?? "idle"), on, ...(avatar ? { avatar } : {}), ...(m?.approvers?.length ? { approvers: m.approvers } : {}), ...(node ? { node } : {}) };
 }
 /** What agentRow reads of a session's state or list row. */
 type Lit = { agent?: string; status: Status; needs?: string; node?: string | null };

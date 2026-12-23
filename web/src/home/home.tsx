@@ -41,11 +41,13 @@ import { openGame } from "../game/open";
 import { useChoices, useFun } from "../fun";
 import { PLANETS, REACH, placed, type Layout } from "../../../internal/webapp/web/planet.js";
 import { PlanetDots, usePlanet } from "../planet";
+import { useInHand } from "../inhand";
 import { useUpgrading } from "../upgrade";
+import { arrived } from "../arrive";
 import { worn } from "./worn";
 import { SIZE, type Walker, type Who } from "./balls";
 import { across, lineOf, type Box } from "./line";
-import { Wardrobe, mountStage, type Stage } from "./stage";
+import { Wardrobe, mountStage, pics, type Stage } from "./stage";
 import { homeQ, useRunning, type Running } from "./data";
 import { LogLines, VersionKey } from "./version";
 
@@ -78,9 +80,13 @@ function useTween(to: number[], ms = 700, initial?: (v: number, i: number) => nu
   return now;
 }
 
+/** The number as last shown: it counts up the first time alone, then goes on from there. */
+let counted = 0;
+
 /** Isolated count-up so its 700ms rAF never re-renders the dock, quota bars, or walkers. */
 function TodayNumber({ today, phone }: { today: number; phone: boolean }) {
-  const [shown] = useTween([today]);
+  const [shown] = useTween([today], 700, () => counted);
+  useEffect(() => void (counted = today), [today]);
   return <b className={cn("font-light tracking-[-0.04em] tabular-nums", phone ? "text-5xl" : "text-6xl")}>{tokens(Math.round(shown ?? 0))}</b>;
 }
 
@@ -89,28 +95,29 @@ type Curve = Box & { el: HTMLElement };
 
 /** Where the planet is: over the line, whole, wherever the line goes (kumo, 2026-12-22: 这个线我们控制不了的).
  *  On a wide page beside the number, its foot no lower than the line's highest peak could be; on an upright
- *  one over the number. A new one comes in from the right, where the old one goes. */
+ *  one the number is at the top left and the planet low at the right of it (kumo, 2026-12-23: between the dots
+ *  and the number it touched both, the left empty). */
 function aloft(root: HTMLElement, c: Curve): Layout {
   const b = c.el.getBoundingClientRect(), r0 = root.getBoundingClientRect(), left = b.left - r0.left, { x0, span } = across(c.w);
   const head = root.querySelector("[data-today]")?.getBoundingClientRect(), bar = 40, upright = root.hasAttribute("data-upright") && head;
+  const peak = b.top - r0.top + c.top;
   let cx: number, cy: number, r: number;
   if (upright) {
-    const room = head.top - r0.top - bar;
-    r = Math.max(34, Math.min(c.w * 0.25, 128, room / 2.75));
-    cx = left + c.w * 0.56;
-    cy = bar + room / 2;
+    r = Math.max(34, Math.min(c.w * 0.2, 110, (peak - bar) / 3.4));
+    cx = c.w * 0.665;
+    cy = Math.max(bar + r * 1.9, peak - r * 1.42);
   } else {
-    const peak = b.top - r0.top + c.top;
     cx = left + x0 + span * 0.79;
-    r = Math.max(48, Math.min(142, (peak - bar) / 2.15, head ? (cx - (head.right - r0.left)) / 1.3 : 1e9));
-    cy = peak - r * 0.98;
+    r = Math.max(48, Math.min(118, (peak - bar) / 3, head ? (cx - (head.right - r0.left)) / 1.6 : 1e9));
+    cy = peak - r * 1.32;
   }
-  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, cx, cy, r, { tilt: -0.26, least: upright ? 9 : 11 })])) as Layout["places"];
-  // The largest one's electrons whole, and the way in from the right.
-  const x = Math.max(0, cx - r * REACH * 1.13), y = Math.max(0, cy - r * REACH * 1.13), w = root.clientWidth - x, h = cy + r * REACH * 1.13 - y;
+  const places = Object.fromEntries(PLANETS.map((n) => [n, placed(n, cx, cy, r, -0.26, upright ? 1 : 0.5)])) as Layout["places"];
+  // Changed, the one there sets behind the mountain of the line and the next rises from behind it (kumo, 2026-12-23):
+  // down to the line's foot, lower than its lowest valley. The stage covers what is under the line (stage-engine.ts).
+  const foot = b.top - r0.top + c.h, rx = r * 1.95, ry = foot - cy + r * REACH;
+  const x = Math.max(0, cx - rx - r * REACH * 1.07), y = Math.max(0, cy - r * REACH * 1.07), w = root.clientWidth - x, h = Math.min(root.clientHeight, foot + 40) - y;
   for (const p of Object.values(places)) ((p.cx -= x), (p.cy -= y));
-  const off = root.clientWidth - cx + r * REACH * 1.15;
-  return { box: [x, y, w, h], places, move: { gone: [off, -r * 0.5], away: [off, r * 0.35], seq: true } };
+  return { box: [x, y, w, h], places, move: { rx, ry } };
 }
 
 /** A day's one letter (一 … 日; M … S), from its date (YYYY-MM-DD). */
@@ -251,6 +258,9 @@ function QuotaGroups({ wins, small, big }: { wins: HomeWindow[] | undefined; sma
   );
 }
 
+/** Whether it was once seen whole in this page. */
+let opened = false;
+
 /** onList: the portrait layout's (a phone's, a narrow window's): its sessions' sheet brought out,
  *  by a key at the foot's left and a swipe up on the foot. */
 export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?: DockExtras } = {}) {
@@ -310,6 +320,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   const stage = useRef<Stage | null>(null);
   const [turning, setTurning] = useState(false), [near, setNear] = useState(false), [plain, setPlain] = useState(false);
   const planet = usePlanet(root, waveShown && !!curve, () => ({
+    level: 0,
     layout: () => aloft(root.current!, curveNow.current!),
     busy: setTurning,
     blocked: (e) => !!stage.current?.hit(e),
@@ -336,7 +347,7 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
   over.current = planet;
   // The line and the faces on it, in a worker of their own (stage-engine.ts).
   const [asked, setAsked] = useState<string[]>([]);
-  const pics = useRef(new Map<string, ImageBitmap>()), all = useRef(walkers);
+  const all = useRef(walkers);
   all.current = walkers;
   useEffect(() => {
     if (!waveShown || !root.current || typeof ResizeObserver === "undefined") return;
@@ -344,9 +355,9 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
       planet: () => over.current,
       onNear: setNear,
       onNone: () => setPlain(true),
-      onWant: (key) => setAsked((l) => (l.includes(key) ? l : [...l, key])),
+      onWant: (key) => (pics.has(key) ? show(key) : setAsked((l) => (l.includes(key) ? l : [...l, key]))),
       onStick: (key, x, y) => {
-        const pl = over.current, pic = pics.current.get(key), walker = all.current.find((w) => w.key === key);
+        const pl = over.current, pic = pics.get(key)?.pic, walker = all.current.find((w) => w.key === key);
         if (!pl || !pic || !walker) return;
         // Kept before the planet says where on it: said then (onStuck).
         worn.set(key, { key, on: pl.name, dir: [0, 0, 1], up: [0, 1, 0], walker, pic });
@@ -363,10 +374,11 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
       setAsked([]);
     };
   }, [waveShown]);
-  const onPic = useCallback((w: Walker, pic: ImageBitmap, bare: boolean) => {
-    pics.current.set(w.key, pic);
-    void createImageBitmap(pic, { resizeWidth: 96, resizeHeight: 96, resizeQuality: "high" }).then((small) => stage.current?.tell({ face: { key: w.key, pic: small, bare } }));
+  const show = useCallback((key: string) => {
+    const { pic, bare } = pics.get(key)!;
+    void createImageBitmap(pic, { resizeWidth: 96, resizeHeight: 96, resizeQuality: "high" }).then((small) => stage.current?.tell({ face: { key, pic: small, bare } }));
   }, []);
+  const onPic = useCallback((w: Walker, pic: ImageBitmap, bare: boolean) => (pics.set(w.key, { pic, bare }), show(w.key)), [show]);
   const drawn = days.map((d) => d.n).join(",");
   useEffect(() => void (waveShown && stage.current?.tell({ days: days.map((d) => d.n) })), [drawn, waveShown]);
   useEffect(() => void stage.current?.tell({ busy: busyN > 0 }), [busyN > 0, waveShown]);
@@ -393,11 +405,26 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
       off?.();
     };
   }, [planet, curve, waveShown]);
-  const upgrading = useUpgrading();
+  // The number, the line and the planet are seen together, the first time (kumo, 2026-12-23: they came one after
+  // another); from then on all of it is kept, and there as the page is.
+  const [open, setOpen] = useState(opened);
   useEffect(() => {
-    planet?.pause(upgrading);
-    stage.current?.tell({ on: !upgrading });
-  }, [planet, upgrading]);
+    if (open || !waveShown) return;
+    let on = true;
+    const show = () => on && ((opened = true), setOpen(true));
+    const late = setTimeout(show, 1000);
+    if (planet) void Promise.all([planet.ready, stage.current?.ready]).then(show);
+    return () => ((on = false), clearTimeout(late));
+  }, [planet, waveShown, open]);
+  useEffect(() => {
+    if (open || (sums && !waveShown)) arrived();
+  }, [open, waveShown, !!sums]);
+  const upgrading = useUpgrading();
+  const still = useInHand() || upgrading;
+  useEffect(() => {
+    planet?.pause(still);
+    stage.current?.tell({ on: !still });
+  }, [planet, still]);
 
   // The bar's form by the room it has, not the screen's (kumo, 2026-12-07: a narrow pane cut it
   // at both ends): the full one when its keys fit the bar, else pictures and numbers alone, as on
@@ -465,14 +492,15 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
 
   // Never selected (kumo, 2026-12-08: a face dragged lit the number and the line grey).
   const top = waveShown && (
-    <div className="w-full select-none [-webkit-touch-callout:none]">
+    <div data-whole="" className="w-full select-none [-webkit-touch-callout:none]">
       {/* The number, larger than the two small lines at its right (今日 tokens over 近 7 天 …,
           left-aligned to each other, the lower on the number's baseline: an inline-block's
-          baseline is its last line's; kumo, 2026-12-08). */}
-      <div className={cn("relative z-2 mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]")}>
+          baseline is its last line's; kumo, 2026-12-08). Upright, all at the top left, the two
+          under the number: the planet has the right. */}
+      <div className={cn("z-2", portrait ? "absolute top-[clamp(38px,6dvh,64px)] left-3.5" : cn("relative mx-auto mb-1", phone ? "w-[88%]" : "w-[min(720px,80%)]"))}>
         <button type="button" data-today="" onClick={() => openUsage()} className="g-press text-left outline-none">
           <TodayNumber today={today} phone={phone} />
-          <span className="ml-3 inline-block align-baseline text-ink-4">
+          <span className={cn("text-ink-4", portrait ? "mt-1 block" : "ml-3 inline-block align-baseline")}>
             <span className="block text-[13px] leading-[1.25]">{t("home.tokensToday")}</span>
             <span className="block text-xs leading-[1.25] tabular-nums">{t("home.week", { n: tokens(week) })}</span>
           </span>
@@ -487,10 +515,11 @@ export function Home({ onList, dockExtras }: { onList?: () => void; dockExtras?:
     <div
       ref={root}
       data-upright={portrait || undefined}
-      className={cn("relative isolate flex h-full min-h-0 w-full flex-col items-center touch-none overflow-hidden [-webkit-touch-callout:none] [&>.home-stage]:pointer-events-none [&>.home-stage]:absolute [&>.home-stage]:inset-0 [&>.home-stage]:size-full [&>.ir-planet]:-z-1", !portrait && "justify-center gap-10 pt-[7dvh]")}
+      data-opening={waveShown && !open ? "" : undefined}
+      className={cn("[&_[data-whole]]:transition-opacity [&_[data-whole]]:duration-280 [&>canvas]:transition-opacity [&>canvas]:duration-280 [&[data-opening]_[data-whole]]:opacity-0 [&[data-opening]>canvas]:opacity-0! relative isolate flex h-full min-h-0 w-full flex-col items-center touch-none overflow-hidden [-webkit-touch-callout:none] [&>.home-stage]:pointer-events-none [&>.home-stage]:absolute [&>.home-stage]:inset-0 [&>.home-stage]:size-full [&>.ir-planet]:-z-1", !portrait && "justify-center gap-10 pt-[7dvh]")}
     >
       <Wardrobe walkers={walkers.filter((w) => asked.includes(w.key))} onPic={onPic} />
-      {waveShown && <PlanetDots planet={planet} zh={lang === "zh"} className="absolute top-1 right-3 z-2" />}
+      {waveShown && <div data-whole="" className="absolute top-1 right-3 z-2"><PlanetDots planet={planet} zh={lang === "zh"} /></div>}
       {portrait ? (
         <>
           {/* The line and the number low in the room above the foot (kumo, 2026-12-08), the planet's

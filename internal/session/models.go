@@ -275,6 +275,7 @@ func (m *Manager) probeAsk(ctx context.Context, a api.Agent, info agents.Info, t
 		Argv:        []string{m.o.Exe, "hold", dir},
 		StopPost:    []string{m.o.Exe, "hold", "--stop-post", dir},
 		StopTimeout: 10 * time.Second,
+		Work:        platform.WorkAgent,
 	}
 	if err := launcher.Start(ctx, u); err != nil {
 		return none, nil, err

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { apart, mainHue, ringHue, spread } from "../src/hues";
+import { apart, mainHue, ringHue, spread, twoHues } from "../src/hues";
 
 /** n pixels of one colour, then m of another. */
 const px = (...parts: [r: number, g: number, b: number, n: number][]) => {
@@ -17,6 +17,19 @@ describe("mainHue", () => {
   });
   it("is none for a grey, black and white image", () => {
     expect(mainHue(px([20, 20, 20, 300], [250, 250, 250, 300], [128, 128, 128, 400]))).toBeNull();
+  });
+});
+
+describe("twoHues", () => {
+  it("is a person's clothes and hair, not the skin most of the picture is", () => {
+    // Much skin, a blue coat, a little red.
+    const [a, b] = twoHues(px([245, 205, 180, 600], [42, 120, 214, 300], [214, 50, 50, 100]))!;
+    expect(apart(a, 255)).toBeLessThan(15);
+    expect(apart(b, 27)).toBeLessThan(15);
+  });
+  it("is one hue and the one beside it where there is but one", () => {
+    const [a, b] = twoHues(px([42, 120, 214, 900], [255, 255, 255, 100]))!;
+    expect(apart(a, b)).toBe(28);
   });
 });
 

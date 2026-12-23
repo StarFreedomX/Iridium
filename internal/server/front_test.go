@@ -8,8 +8,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -140,6 +142,30 @@ func TestFrontRebindTCP(t *testing.T) {
 	_, port, err := net.SplitHostPort(f.Addr().String())
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Children start meanwhile, as agents do: each has the listener too till its exec.
+	var children sync.WaitGroup
+	stop := make(chan struct{})
+	for range 4 {
+		children.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					exec.Command("true").Run()
+				}
+			}
+		})
+	}
+	defer children.Wait()
+	defer close(stop)
+	for range 100 {
+		for _, host := range []string{"0.0.0.0", "127.0.0.1"} {
+			if err := f.RebindTCP(net.JoinHostPort(host, port)); err != nil {
+				t.Fatalf("rebind to %s as children start: %v", host, err)
+			}
+		}
 	}
 	if err := f.RebindTCP(net.JoinHostPort("0.0.0.0", port)); err != nil {
 		t.Fatalf("rebind to 0.0.0.0: %v", err)

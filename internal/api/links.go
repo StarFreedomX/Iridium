@@ -57,8 +57,8 @@ type NewServerLink struct {
 	V int `json:"v,omitempty"`
 	// Back asks B to share itself in turn: two-way, or with Only just that.
 	Back *LinkScope `json:"back,omitempty"`
-	// Member: the login that confirms at B gets Member on this Iridium. Not given, B's logins
-	// start with no access.
+	// Member: the login that confirms at B gets Member on this Iridium, no group and no
+	// Harness. Not given, B's logins start with no access.
 	Member bool   `json:"member,omitempty"`
 	Name   string `json:"name,omitempty"`
 	URL    string `json:"url"`
@@ -108,7 +108,8 @@ type ConfirmLink struct {
 	Later bool   `json:"later,omitempty"`
 	Code  string `json:"code"`
 	Deny  bool   `json:"deny,omitempty"`
-	// Member: the initiator gets Member on this Iridium (an admin's to give, where it shares).
+	// Member: the initiator gets Member on this Iridium, no group and no Harness (an
+	// admin's to give, where it shares).
 	Member bool `json:"member,omitempty"`
 }
 

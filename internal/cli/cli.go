@@ -39,6 +39,10 @@ func Main(args []string) int {
 // commands are ir's commands by name. Each gets its arguments after the name.
 var commands = map[string]func(e *env, args []string) int{
 	"api":   cmdAPI,   // api.go: the API as it is
+	"say":   cmdSay,   // said.go: words said in a channel, joined first
+	"read":  cmdRead,  // said.go: what was said in a channel
+	"find":  cmdFind,  // said.go: messages by their words
+	"pack":  cmdPack,  // pack.go: check and import an appearance pack
 	"utils": cmdUtils, // utils.go: maintenance tools (name pool, etc.)
 	"sh":    cmdSh,    // shcp.go: a command line at a computer (ir api's shell, short)
 	"cmd":   cmdCmd,   // shcp.go: a command line at a Windows computer, by cmd.exe
@@ -52,6 +56,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 		switch args[1] {
 		case "cli", "chat":
 			fmt.Fprint(stdout, chatUsage)
+			return 0
+		case "say":
+			fmt.Fprint(stdout, sayUsage)
+			return 0
+		case "read":
+			fmt.Fprint(stdout, readUsage)
+			return 0
+		case "find":
+			fmt.Fprint(stdout, findUsage)
 			return 0
 		case "sh":
 			fmt.Fprint(stdout, shUsage)
@@ -128,7 +141,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 var knownCommands = []string{
 	"app", "start", "stop", "status", "server", "serve",
 	"public", "invite", "link", "login", "logout", "master", "computer", "pair", "cli",
-	"api", "sh", "cmd", "ps", "cp", "run", "icu", "cu", "see", "github", "utils",
+	"api", "say", "read", "find", "sh", "cmd", "ps", "cp", "run", "icu", "cu", "see", "github", "pack", "utils",
 	"help",
 }
 

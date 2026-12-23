@@ -2,13 +2,13 @@
 // (internal/webapp/web/planet.js, planet-engine.js).
 declare module "*/planet.js" {
   export type Name = "mercury" | "venus" | "earth" | "mars" | "jupiter" | "saturn" | "uranus" | "neptune";
-  export type Ring = { n: number; rx: number; ry: number; tilt: number; spin: number; hue: number; u: number };
+  export type Ring = { n: number; rx: number; ry: number; open: number; tilt: number; spin: number; u: number };
   export type Place = { cx: number; cy: number; r: number; tilt: number; rings: Ring[] };
-  /** The canvas's box in its host, each planet's place in it, how one leaves as another comes. */
+  /** The canvas's box in its host, each planet's place in it, the wheel they ride as one is changed for another. */
   export type Layout = {
     box: [x: number, y: number, w: number, h: number];
     places: Record<Name, Place>;
-    move: { gone: [number, number]; away: [number, number]; seq?: boolean; sweep?: boolean; face?: number };
+    move: { rx: number; ry: number; sweep?: boolean };
   };
   /** A face on a planet: which one, where on it (its own directions), its picture. */
   export type Stuck = { key: string; on: Name; dir: number[]; up: number[] };
@@ -16,6 +16,9 @@ declare module "*/planet.js" {
     readonly name: Name;
     readonly ready: Promise<void>;
     set(name: Name): void;
+    /** The dots drawn along by a hand: how far along the eight (0 to 7); let go, the one it stops at, how many a second. */
+    scrub(at: number): void;
+    settle(to: number, v: number): void;
     onName(f: () => void): () => void;
     layout(): void;
     pause(on: boolean): void;
@@ -30,7 +33,8 @@ declare module "*/planet.js" {
     layout: (w: number, h: number) => Layout;
     worker: () => Worker;
     engine: () => Promise<{ run: unknown }>;
-    enter?: boolean;
+    /** Which page is over which: the one on top has the planet (the home 0, a page 1, the update's 2). */
+    level?: number;
     hand?: HTMLElement;
     busy?: (on: boolean) => void;
     onLift?: (key: string, clientX: number, clientY: number, pointerId: number) => boolean;
@@ -39,9 +43,15 @@ declare module "*/planet.js" {
     blocked?: (e: PointerEvent) => boolean;
     stuck?: () => (Stuck & { pic: ImageBitmap })[];
   };
+  type Engine<Said, Tell> = { worker: () => Worker; engine: () => Promise<{ run: (canvas: HTMLCanvasElement, say: (m: Said) => void) => ((m: Tell) => void) | null }> };
+  /** An engine and its canvas (planet.js). */
+  export type Craft<Said, Tell> = { readonly canvas: HTMLCanvasElement; hear: ((m: Said & { lost?: true; none?: true }) => void) | null; readonly lost: boolean; readonly none: boolean; tell(m: Tell): void; end(): void };
+  export function craft<Said, Tell>(o: { className: string } & Engine<Said, Tell>): Craft<Said, Tell>;
+  export function warm(o: Pick<Options, "worker" | "engine">): void;
+  export function waiting(host: HTMLElement, said: string, planet: Planet | null): (() => void) | undefined;
   export const PLANETS: Name[];
   export const REACH: number;
-  export function placed(name: Name, cx: number, cy: number, r: number, o?: { tilt?: number; tile?: number; least?: number }): Place;
+  export function placed(name: Name, cx: number, cy: number, r: number, tilt?: number, fan?: number): Place;
   export function mount(host: HTMLElement, o: Options): Planet;
   export function dots(host: HTMLElement, planet: Planet, zh: boolean): () => void;
   export function beside(w: number, h: number): Layout;
@@ -50,4 +60,5 @@ declare module "*/planet.js" {
 }
 declare module "*/planet-engine.js" {
   export const run: unknown;
+  export const planet: unknown;
 }
