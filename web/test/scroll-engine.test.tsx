@@ -245,7 +245,7 @@ describe("a chat at its end", () => {
 
   describe("while an agent works", () => {
     // A browser's own: the room under the last row is height too, and a place past the end is brought back to it.
-    const rest = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--room")) || 0;
+    const rest = (el: HTMLElement) => parseFloat(el.querySelector<HTMLElement>("[data-room]")!.style.height) || 0;
     // shown: its first frame drawn; ago: how long since (ms), its rows settled or not.
     const busy = (shown = true, ago = 1000) => {
       const host = document.createElement("div");
@@ -322,7 +322,7 @@ describe("a chat at its end", () => {
       root = null;
       const d = open(<p>one</p>);
       grew(-30);
-      expect(d.el.style.getPropertyValue("--room")).toBe("");
+      expect(d.el.querySelector<HTMLElement>("[data-room]")!.style.height).toBe("");
     });
 
     test("just opened: its rows settling shorter leave no room under them", () => {
@@ -504,7 +504,7 @@ describe("a chat at its end", () => {
 
       test("the turn over, the room is given up once, only down to the end", () => {
         const draw = (on: boolean) => act(() => root!.render(<Scroll tail={1} busy={on} snapshot={0} older={async () => false} draw={() => {}} bottom={0}><div data-column><Row><p>one</p></Row></div></Scroll>));
-        const c = open(<Row><p>one</p></Row>), room = () => parseFloat(c.el.style.getPropertyValue("--room")) || 0;
+        const c = open(<Row><p>one</p></Row>), room = () => parseFloat(c.el.querySelector<HTMLElement>("[data-room]")!.style.height) || 0;
         Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.getAttribute("role") === "log" ? high + room() : 0; } });
         draw(true);
         vi.advanceTimersByTime(1000);

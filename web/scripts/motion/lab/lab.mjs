@@ -11,7 +11,7 @@ const pw = createRequire(process.env.PLAYWRIGHT ?? import.meta.url)("playwright-
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { js: "text/javascript", css: "text/css", html: "text/html", svg: "image/svg+xml", woff2: "font/woff2", png: "image/png", wasm: "application/wasm", webmanifest: "application/manifest+json" };
 
-/** In the page: what every frame showed, after it was painted. */
+/** In the page: what every frame shows. */
 function probe() {
   const w = window, ids = new WeakMap();
   let n = 0;
@@ -19,26 +19,40 @@ function probe() {
   const r1 = (x) => Math.round(x * 10) / 10;
   const log = () => document.querySelector("main [role=log]");
   // px el is drawn off its place, on its way there (slide.ts): played by the browser, so it is no jump
-  // however few frames the page's own thread got to look at.
-  const off = (el, top) => {
-    let y = 0;
+  // however few frames the page's own thread got to look at. By the way's own clock where one plays: at
+  // its end WebKit tells the page a transform from midway, till the page's thread has seen it end, while
+  // what it draws is at its place (its layers looked at, a Mac, 2026-12-24). stale: how much of what a
+  // rect says is that.
+  let ways = new Map();
+  const wayOf = (a) => {
+    const t = a.currentTime, end = a.effect.getTiming().duration, px = (k) => +(k.transform?.match(/translateY\((-?[\d.e-]+)px\)/)?.[1] ?? 0);
+    if (typeof t !== "number" || t >= end) return 0;
+    const K = a.effect.getKeyframes(), i = Math.max(1, K.findIndex((k) => k.computedOffset > t / end)), p = K[i - 1], q = K[i];
+    return px(p) + ((px(q) - px(p)) * (t / end - p.computedOffset)) / (q.computedOffset - p.computedOffset || 1);
+  };
+  const moves = (K) => K.length > 1 && K.every((k) => /^(none|translateY\([^)]*\))$/.test(k.transform ?? ""));
+  const shift = (el, top) => {
+    let y = 0, stale = 0;
     for (let x = el; x && x !== top; x = x.parentElement) {
-      const t = getComputedStyle(x).transform;
-      if (t !== "none") y += new DOMMatrixReadOnly(t).m42;
+      const t = getComputedStyle(x).transform, m = t === "none" ? 0 : new DOMMatrixReadOnly(t).m42, real = ways.get(x) ?? m;
+      y += real;
+      stale += m - real;
     }
-    return r1(y);
+    return [r1(y), Math.abs(stale) < 1 ? 0 : stale];
   };
   const P = (w.__lab = { on: false, F: [], marks: [] });
   const look = () => {
     const e = log();
     if (!P.on || !e) return;
+    ways = new Map();
+    for (const a of document.getAnimations()) if (typeof a.startTime === "number" && a.constructor === Animation && e.contains(a.effect?.target) && moves(a.effect.getKeyframes())) ways.set(a.effect.target, wayOf(a));
     const p = e.getBoundingClientRect(), stack = document.querySelector("[data-chat-composer-stack]")?.getBoundingClientRect();
-    const f = { t: r1(document.timeline.currentTime ?? performance.now()), log: idOf(e), st: r1(e.scrollTop), sh: e.scrollHeight, ch: e.clientHeight, pb: parseFloat(e.style.paddingBottom) || 0, room: parseFloat(e.style.getPropertyValue("--room")) || 0, top: r1(p.top), foot: r1(stack ? stack.top : p.bottom), G: [], M: [] };
+    const f = { t: r1(document.timeline.currentTime ?? performance.now()), log: idOf(e), st: r1(e.scrollTop), sh: e.scrollHeight, ch: e.clientHeight, pb: parseFloat(e.style.paddingBottom) || 0, room: r1(e.querySelector("[data-room]").getBoundingClientRect().height), top: r1(p.top), foot: r1(stack ? stack.top : p.bottom), G: [], M: [] };
     for (const g of e.querySelectorAll("[data-group], [data-column] > [data-box]")) {
       const b = g.getBoundingClientRect();
       if (b.bottom < p.top - 400 || b.top > p.bottom + 400) continue;
       const inner = g.firstElementChild, ih = inner ? inner.getBoundingClientRect().height : -1;
-      f.G.push([g.dataset.group ?? "row" + idOf(g), r1(b.top), r1(b.height), r1(ih), g.className.includes("g-depart") ? 1 : 0]);
+      f.G.push([g.dataset.group ?? "row" + idOf(g), r1(b.top - shift(g, e)[1]), r1(b.height), r1(ih), g.className.includes("g-depart") ? 1 : 0]);
       if (!inner) continue;
       // Each thing with a place of its own: a message's words, what is over and under them, a head.
       // Down to where el is drawn, by its own clip and those of the boxes it is in (slide.ts masks).
@@ -55,7 +69,8 @@ function probe() {
         // A box of parts, or taller than two panes: it goes part by part (engine.ts look).
         if ((el.hasAttribute("data-parts") || q.height > p.height * 2) && el.firstElementChild) return void [...el.children].forEach((x, i) => put(i ? k + "." + i : k, x));
         if (!q.height || !q.width || q.bottom < p.top - 200 || q.top > p.bottom + 200 || getComputedStyle(el).position === "absolute") return;
-        f.M.push([k, r1(q.top), r1(q.height), off(el, e), Math.max(0, r1(q.bottom - edgeOf(el)))]);
+        const [on, stale] = shift(el, e);
+        f.M.push([k, r1(q.top - stale), r1(q.height), on, Math.max(0, r1(q.bottom - edgeOf(el)))]);
       };
       for (const m of inner.querySelectorAll("[data-seq], [data-bubble-bg], .msg-head")) {
         if (m.matches(".msg-head")) put("h" + idOf(m), m);
@@ -66,12 +81,13 @@ function probe() {
     }
     P.F.push(f);
   };
-  // Right after the frame, before any other task: one that changed the page in between (words come, a
-  // draw of React's) showed what was never painted.
-  const c = new MessageChannel(), next = window.scheduler?.postTask ? () => void scheduler.postTask(look, { priority: "user-blocking" }) : () => c.port2.postMessage(0);
-  c.port1.onmessage = look;
+  // The last thing in the frame before it is painted: an observer made anew each frame is told after all
+  // others there are, the page's own that put its places right too. A task after the frame may wait
+  // behind others on a busy page, and saw what they had changed and never was painted.
+  let last;
   (function tick() {
-    if (P.on) next();
+    last?.disconnect();
+    if (P.on) (last = new ResizeObserver(look)).observe(document.documentElement);
     requestAnimationFrame(tick);
   })();
   w.__labStart = () => ((P.F = []), (P.marks = []), (P.m0 = (w.__moves ?? []).length), (P.on = true));
@@ -169,7 +185,7 @@ export async function lab(dir) {
     };
     return s;
   }
-  return { open, real, pick: (kind, i = 0) => real.picks[kind][i % real.picks[kind].length], close: () => browser.close(), base: BASE, dir, call };
+  return { open, real, pick: (kind, i = 0) => real.picks[kind][i % real.picks[kind].length].replaceAll(/<at\b[^>]*>/g, ""), close: () => browser.close(), base: BASE, dir, call };
 }
 const esc = (t) => t;
 
@@ -228,6 +244,20 @@ export function judge({ F: all, marks, moves }, { mode = "end", foot = 20 } = {}
       if (Math.abs(d) > 1.5 && (!most || Math.abs(d) > Math.abs(most[1]))) most = [f, d, m[0]];
     }
     if (most) add("drift", most[0], most[1], most[2]);
+  }
+  // Up, down and up again, each by more than 3px, however smooth each of them is.
+  if (mode === "end") {
+    const way = new Map();
+    for (const f of F) for (const m of f.M) {
+      if (!seen(f, m[1], m[2])) continue;
+      const w = way.get(m[0]) ?? way.set(m[0], { y: m[1], dir: 0, turns: 0, first: 0 }).get(m[0]), d = m[1] - w.y;
+      if (w.dir * d >= 0 && w.dir) w.y = m[1];
+      else if (Math.abs(d) > 3) {
+        if (w.dir && ++w.turns === 1) w.first = at(f);
+        Object.assign(w, { dir: Math.sign(d), y: m[1], last: at(f) });
+      }
+    }
+    for (const [k, w] of way) if (w.turns > 2) bad.push({ kind: "to and fro", t: w.first, px: w.turns, what: `${k} till ${w.last}` });
   }
   let most = { px: 0 };
   let blank = 0, hole = 0, over = 0, cut = 0;

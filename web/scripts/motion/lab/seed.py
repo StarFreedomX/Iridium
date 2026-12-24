@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """seed.py <deploy dir> <lane>=<channel id>[:<messages>] ...: real conversations for the lab, on this machine alone.
 
-Each lane is a channel of the throwaway (scripts/test-deploy.sh up <deploy dir>) with three fake agents and the
+Each lane is a channel of the throwaway (scripts/test-deploy.sh up <deploy dir>) with five fake agents and the
 latest messages of a channel of the instance at SOURCE (~/.local/state/iridium, only read), and
 <deploy dir>/real.json gets real words by what is in them (long, table, code ...), for what is said live.
 Neither leaves the machine: never put them in the repository.
@@ -39,7 +39,7 @@ for k in PICK:
     id = req("v1/channel.create", {"_data": {"agent": "claude", "cwd": f"/@ir/host@{name}{cwd}", "text": "hello"}, "data": {"name": "real " + k}}, head)[0]["id"]
     lanes[k] = {"id": id}
     time.sleep(0.5)
-    for nick in ("Beta", "Gamma"):
+    for nick in ("Beta", "Gamma", "Delta", "Epsilon"):
         req(f"v1/internal/channels/{id}/members", {"agent": "claude", "nick": f"{nick}-{k}{os.getpid() % 1000}"}, head)
 time.sleep(2)
 for l in lanes.values():
@@ -52,9 +52,9 @@ link = re.compile(r"\bir:([a-z2-7]{10})\b")
 for k, (channel, n) in PICK.items():
     l = lanes[k]
     rows = src.execute("select seq,author,name,kind,text,data,ref,origin,hop,at,edited_at,gone from channel_messages where channel=? order by seq desc limit ?", (channel, n)).fetchall()[::-1]
-    # Its agents are the lane's three, in turn; its people the one who looks.
+    # Its agents are the lane's five, in turn; its people the one who looks.
     by = collections.Counter(m[1] for r in rows if (m := re.match(r"(.+/agent:[0-9a-f-]+)$", r[1])))
-    to = {a: f"{me['node']}/agent:{l['agents'][i % 3]}" for i, (a, _) in enumerate(by.most_common())}
+    to = {a: f"{me['node']}/agent:{l['agents'][i % 5]}" for i, (a, _) in enumerate(by.most_common())}
     to.update({r[1]: me["id"] for r in rows if r[3] == "user" and "/agent:" not in r[1] and r[1]})
 
     def fix(s):

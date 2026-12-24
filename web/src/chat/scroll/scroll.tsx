@@ -39,7 +39,7 @@ type Place = { top: number | null };
  *  agent works in it. bottom: how high the composer stands. */
 export function Scroll({ tail, older, ahead, latest, draw, place, top = 0, bottom, foot = 20, children, scroller, quiet, snapshot, busy = false, onFollow }: { tail: unknown; older: () => Promise<boolean>; ahead?: () => Promise<boolean>; latest?: () => void; draw: () => void; place?: Place; snapshot?: number; busy?: boolean; onFollow?: (on: boolean) => void; top?: CSSProperties["paddingTop"]; bottom: number; foot?: number; children: ReactNode; scroller?: RefObject<HTMLDivElement | null>; quiet?: boolean }) {
   const own = useRef<HTMLDivElement>(null);
-  const list = scroller ?? own;
+  const list = scroller ?? own, under = useRef<HTMLDivElement>(null);
   const [fresh, setFresh] = useState(false);
   const [away, setAway] = useState(false);
   const [, redraw] = useState(0);
@@ -60,7 +60,7 @@ export function Scroll({ tail, older, ahead, latest, draw, place, top = 0, botto
 
   // Before the draws below read it, and gone after them.
   useLayoutEffect(() => {
-    const off = engine.attach(list.current!, place?.top == null);
+    const off = engine.attach(list.current!, under.current!, place?.top == null);
     return () => {
       if (place) place.top = engine.left();
       off();
@@ -104,6 +104,9 @@ export function Scroll({ tail, older, ahead, latest, draw, place, top = 0, botto
           its own. */}
       <div ref={list} role="log" aria-label={t("chat.log")} onScroll={engine.scrolled} className="gapless absolute inset-0 overflow-y-auto [overflow-anchor:none] pointer-fine:overscroll-y-none [scrollbar-gutter:stable_both-edges]" style={{ paddingTop: top, paddingBottom: bottom + foot }}>
         {children}
+        {/* The room under the last row, its height the engine's. An element, not a variable a
+            pseudo-element takes from the scroller: WebKit does not draw that one anew. */}
+        <div ref={under} data-room="" />
       </div>
       {(fresh || away || !!latest) && !quiet && (
         <button

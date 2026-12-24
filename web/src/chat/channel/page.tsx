@@ -830,7 +830,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
-              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} leaving={goes}>
+              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} writing={writes} leaving={goes}>
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
@@ -1154,6 +1154,8 @@ function sameGroup(a: GroupProps, b: GroupProps): boolean {
 
 const sameBefore = (a?: Before, b?: Before) => a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.after === b.after);
 
+/** Whether a group is still written on, or at work: its height is on the move. */
+const writes = (g: Group<Sent>) => g.lines.some((l) => !!(l.m?.writing || l.m?.work?.running));
 /** Whether a group is all going: bubbles leaving alone (log.ts leave), its whole row fades. */
 const goes = (g: Group<Sent>) => g.lines.length > 0 && g.lines.every((l) => !!l.sent?.leaving);
 
