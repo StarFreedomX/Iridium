@@ -621,7 +621,7 @@ func (r *relay) unheld(e wire.OutEvent, have, base int64) {
 
 // exit: the holder ended, its output all sent before.
 func (r *relay) exit(e wire.ExitEvent) {
-	r.end(hold.Exit(e.Exit), e.ErrTail)
+	r.end(hold.Exit{From: e.Exit.From, Code: e.Exit.Code, Signal: e.Exit.Signal}, e.ErrTail)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()

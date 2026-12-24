@@ -66,6 +66,15 @@ type Limiter interface {
 	Machine() Limits
 }
 
+// Scoper is a Launcher that can put a program the daemon itself starts (a terminal's) in with the
+// work, where it is counted and held to the Limits as the rest is.
+type Scoper interface {
+	// Scope is the command line that runs u.Argv as unit u.Name: the same process, its terminal and
+	// its environment its own. What u.Argv leaves running stays in the unit. StopPost and StopTimeout
+	// are not for it.
+	Scope(u Unit) []string
+}
+
 // State is what the platform knows of a unit. Exists is false once it is gone.
 type State struct {
 	Exists  bool

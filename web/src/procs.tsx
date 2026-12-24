@@ -665,6 +665,7 @@ function ProcFacts({ p }: { p: ManagedProc }) {
         </span>
       ))}
       {p.restartRequired && <span className="shrink-0 text-need">{t("procs.restartRequired")}</span>}
+      {p.lastError && <span className="shrink-0 text-need">{t("procs.reverted")}</span>}
     </span>
   );
 }
@@ -1163,6 +1164,13 @@ function InstanceWorkbench({
             {p.pid ? <span>PID {p.pid}</span> : null}
             {running && <Curve series={p.history} width={72} height={20} />}
           </div>
+
+          {p.lastError && (
+            <div className="shrink-0 px-1 text-xs">
+              <div className="text-need">{t("procs.tookBack")}</div>
+              <pre className="no-bar mt-1 max-h-24 overflow-auto font-mono text-[11px] leading-4 whitespace-pre-wrap text-ink-3">{p.lastError}</pre>
+            </div>
+          )}
 
           {/* Live Console */}
           {canStream ? (

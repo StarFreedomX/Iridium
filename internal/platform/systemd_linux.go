@@ -67,6 +67,19 @@ func (s Systemd) startArgs(u Unit) []string {
 	return append(append(args, "--"), u.Argv...)
 }
 
+// Scope runs u by systemd-run --scope, which becomes u.Argv once the scope is there. A scope has
+// no OOMScoreAdjust of its own: the shell that starts it sets it.
+func (s Systemd) Scope(u Unit) []string {
+	if s.Slice == "" || u.Work == WorkNone {
+		return u.Argv
+	}
+	return append([]string{
+		"/bin/sh", "-c", fmt.Sprintf(`echo %d 2>/dev/null >/proc/self/oom_score_adj; exec "$@"`, oomScore[u.Work]), "sh",
+		"systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=" + u.Name,
+		"--slice=" + s.personSlice(u.For), "-p", "CPUWeight=100", "--",
+	}, u.Argv...)
+}
+
 // Limit sets the slice's MemoryMax and CPUQuota, till this account's systemd ends (--runtime).
 func (s Systemd) Limit(ctx context.Context, l Limits) error {
 	if s.Slice == "" {

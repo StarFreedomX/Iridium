@@ -34,9 +34,10 @@ Rhodium 的轻量 Go 版本：一个网页，管理主机和别的电脑上 agen
 
 ## 运行
 
-- 每个会话一个托管进程，只做托管，只用文件：命名管道进 stdin，stdout 追加 `out.log`，退出码写 `exit`。`systemd-run --user` 拉起，Iridium 重启不断回合。
+- 每个会话一个托管进程，只做托管，只用文件：命名管道进 stdin，stdout 追加 `out.log`，退出码写 `exit`。`systemd-run --user` 拉起，Iridium 重启不断回合。读完 `spec.json` 就删掉里面的环境变量；自己的目录没了就结束。
 - 托管进程和 Iridium、`ir` 是同一个二进制。
-- **为系统预留**（kumo，2026-12-23；`internal/reserve`）：所有 agent 和它们开的服务在一个 systemd slice 里（`iridium-work-*.slice`），合计最多用机器减去预留的部分；Iridium、隧道和系统在外面。CPU 不够时先按人平分，再在一个人的 agent、服务之间平分，与各自开多少线程无关，管理员与成员相同；没人用的部分别人可以用（kumo，2026-12-23，#89；`platform.Unit.For`：agent 算打开它的人的，agent 开的沿着往上找到人，服务算它主人的，查不到人的合为一份）。内存超了只在 slice 里杀进程，先 agent 开的，再服务；CPU 超了只是变慢。预留默认按机器算：内存四分之一，2 到 6 GB，不超过一半；CPU 8 核及以上 2 核，2 到 7 核 1 核，单核不留。设置 › Iridium 两条滑杆可改，配置是 `reserve.memoryMB`、`reserve.cpuCores`，不写是自动，`0` 是不预留。单个会话不设上限。更新前就在跑的，下次启动才进去。各系统（`internal/platform/platform.go` 的 `Work`）：Linux（systemd）全部都有。Windows 用嵌套的 Job Object，CPU 相同；内存到了上限是不再分给，多数程序因此自己退出，按申请的算，不按实际占用。macOS 没有这样的机制：agent 和服务的优先级低于系统和别的程序（`nice` 10），不设 CPU 上限，也不平分；内存由 Iridium 每 3 秒看一次，超了结束 agent 开的最大的进程。没有 systemd 的 Linux 只有优先级。写在 `/tmp`（内存盘）里的文件算写它的那个 slice 的。
+- **托管服务**（`internal/prochost`）：记着要它运行还是停着，照着补。`on-failure`：异常退出就重启，被系统停掉（关机）的开机后再起，自己正常结束的不再起。更新后起不来（没跑起来就退出，或 `start_timeout` 秒内健康检查没通过，默认 120）就退回上一次跑起来的配置，原因在 `lastError`；不自动重启的服务不退回。健康检查 30 秒算一次，连着三次不通过就重启。
+- **为系统预留**（kumo，2026-12-23；`internal/reserve`）：所有 agent、它们开的服务和本机终端里的命令（`ir sh`、网页终端）在一个 systemd slice 里（`iridium-work-*.slice`），合计最多用机器减去预留的部分；Iridium、隧道和系统在外面。CPU 不够时先按人平分，再在一个人的 agent、服务之间平分，与各自开多少线程无关，管理员与成员相同；没人用的部分别人可以用（kumo，2026-12-23，#89；`platform.Unit.For`：agent 算打开它的人的，agent 开的沿着往上找到人，服务算它主人的，查不到人的合为一份）。内存超了只在 slice 里杀进程，先 agent 开的，再服务；CPU 超了只是变慢。预留默认按机器算：内存四分之一，2 到 6 GB，不超过一半；CPU 8 核及以上 2 核，2 到 7 核 1 核，单核不留。设置 › Iridium 两条滑杆可改，配置是 `reserve.memoryMB`、`reserve.cpuCores`，不写是自动，`0` 是不预留。单个会话不设上限。更新前就在跑的，下次启动才进去。各系统（`internal/platform/platform.go` 的 `Work`）：Linux（systemd）全部都有；本机终端里的命令只在这里算进去。Windows 用嵌套的 Job Object，CPU 相同；内存到了上限是不再分给，多数程序因此自己退出，按申请的算，不按实际占用。macOS 没有这样的机制：agent 和服务的优先级低于系统和别的程序（`nice` 10），不设 CPU 上限，也不平分；内存由 Iridium 每 3 秒看一次，超了结束 agent 开的最大的进程。没有 systemd 的 Linux 只有优先级。写在 `/tmp`（内存盘）里的文件算写它的那个 slice 的。
 - 空闲回收同 Rhodium：默认 1 小时，配置文件/按会话可改，可关；有后台任务不回收。
 - 崩溃、额度用完都不自动续跑（kumo，2026-11-24）。
 - 平台相关代码单独一层，以后加 Mac。

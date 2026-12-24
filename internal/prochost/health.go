@@ -131,11 +131,12 @@ func (m *Manager) WaitReady(ctx context.Context, id string, timeout time.Duratio
 	}
 	m.mu.Lock()
 	ss := m.services[id]
-	var port int
+	var port, starts int
 	var health string
 	if ss != nil {
 		port = ss.meta.Port
 		health = ss.meta.Health
+		starts = ss.starts
 	}
 	m.mu.Unlock()
 	if ss == nil {
@@ -150,7 +151,10 @@ func (m *Manager) WaitReady(ctx context.Context, id string, timeout time.Duratio
 	deadline := time.Now().Add(timeout)
 	minStay := time.Now().Add(600 * time.Millisecond)
 	for {
-		if !hold.Alive(ss.dir) {
+		m.mu.Lock()
+		again := ss.starts != starts // it ended, and what runs now is another start of it
+		m.mu.Unlock()
+		if again || !hold.Alive(ss.dir) {
 			out, errOut, _, _ := m.Logs(id, 40, "all")
 			return false, combineStartupLogs(out, errOut), nil
 		}

@@ -61,6 +61,7 @@ const EnvTerm = "IRIDIUM_TERM"
 
 type local struct {
 	p    *pty.PTY
+	line bool // it runs a command line, no person's shell
 	stop sync.Once
 	done chan struct{}
 }
@@ -76,7 +77,7 @@ func Local(t *Terminal, argv, env []string, dir string) error {
 	if err != nil {
 		return err
 	}
-	l := &local{p: p, done: make(chan struct{})}
+	l := &local{p: p, line: t.Line != "", done: make(chan struct{})}
 	t.Start(l)
 	go l.run(t)
 	return nil
@@ -150,7 +151,7 @@ func (l *local) Stop() {
 			select {
 			case <-l.done:
 			case <-time.After(grace):
-				l.p.Kill()
+				l.p.Kill(l.line)
 			}
 		}()
 	})

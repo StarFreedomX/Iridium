@@ -59,8 +59,8 @@ func SignalName(s syscall.Signal) string {
 	return strconv.Itoa(int(s))
 }
 
-// lookPath finds name as exec.LookPath would, but on the agent's PATH, not the holder's.
-func lookPath(name string, env []string) (string, error) {
+// LookPath finds name as exec.LookPath would, but on the agent's PATH, not the holder's.
+func LookPath(name string, env []string) (string, error) {
 	if strings.Contains(name, "/") {
 		if _, err := os.Stat(name); err != nil {
 			return "", err

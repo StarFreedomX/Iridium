@@ -100,6 +100,28 @@ func TestLimitHolds(t *testing.T) {
 	}
 }
 
+// With this machine's systemd: what Scope runs is the process it was started as, in the slice, and
+// has its environment and its end.
+func TestScope(t *testing.T) {
+	if os.Getenv("XDG_RUNTIME_DIR") == "" || exec.Command("systemctl", "--user", "show", "-p", "Version").Run() != nil {
+		t.Skip("no systemd user manager")
+	}
+	id := fmt.Sprintf("iridium-test-scope-%d", time.Now().UnixNano())
+	s := Systemd{Slice: id + ".slice"}
+	argv := s.Scope(Unit{Name: id, Work: WorkAgent, For: "kumo", Argv: []string{"/bin/sh", "-c", `echo "$$ $MARK $(tail -1 /proc/self/cgroup) $(cat /proc/self/oom_score_adj)"; exit 7`}})
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Env = append(os.Environ(), "MARK=here")
+	out, err := cmd.Output()
+	t.Cleanup(func() { _ = exec.Command("systemctl", "--user", "stop", id+".slice").Run() })
+	if code := cmd.ProcessState.ExitCode(); code != 7 {
+		t.Fatalf("exit %d, %v: %s", code, err, out)
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 4 || f[0] != strconv.Itoa(cmd.ProcessState.Pid()) || f[1] != "here" || !strings.HasSuffix(f[2], "/"+s.personSlice("kumo")+"/"+id+".scope") || f[3] != "600" {
+		t.Errorf("%q", out)
+	}
+}
+
 // With this machine's systemd: of two people the CPU is shared out in halves, whatever each runs,
 // and a person's half among their units. All on one CPU, so that it does not suffice.
 func TestSharesCPU(t *testing.T) {

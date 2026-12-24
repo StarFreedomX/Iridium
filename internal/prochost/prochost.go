@@ -43,7 +43,8 @@ const (
 	defaultTail            = 200
 	defaultPoll            = 2 * time.Second
 	defaultIdleHealthProbe = 30 * time.Second
-	defaultHealthGrace     = 30 * time.Second
+	defaultStartTimeout    = 2 * time.Minute
+	defaultReadyAfter      = 10 * time.Second
 	defaultMaxHealthFails  = 3
 	sourceSyncTTL          = 5 * time.Second
 	stableRunAfter         = 30 * time.Second
@@ -114,8 +115,9 @@ type Options struct {
 	MaxLogBytes        int64                       // <=0 uses DefaultMaxLogBytes
 	Logf               func(string, ...any)
 	Poll               time.Duration // restart monitor cadence; 0 uses defaultPoll
-	IdleHealthInterval time.Duration // background health probe cadence while viewer is inactive; 0 uses 30s
-	HealthGrace        time.Duration // startup grace before failing health checks count toward restart; 0 uses 30s
+	IdleHealthInterval time.Duration // between the health probes that count; 0 uses 30s. While someone looks on, more are made and only shown
+	StartTimeout       time.Duration // how long a start may take where a service does not say; 0 uses 2m
+	ReadyAfter         time.Duration // how long one with no health check has to run to count as started; 0 uses 10s
 	MaxHealthFails     int           // consecutive failed probes before auto-restart; <=0 uses 3
 	Procmon            procmon.Options
 }
@@ -135,6 +137,9 @@ type ServiceSpec struct {
 	Restart RestartPolicy     `json:"restart,omitempty"`
 	Port    int               `json:"port,omitempty"`
 	Start   *bool             `json:"start,omitempty"`
+	// StartTimeout is how many seconds it may take to answer its health check before it counts as
+	// not started; 0 is the default.
+	StartTimeout int `json:"startTimeout,omitempty"`
 }
 
 // ServicePatch updates mutable fields of an existing managed service.
@@ -149,6 +154,8 @@ type ServicePatch struct {
 	StopCmd *string           `json:"stopCmd,omitempty"`
 	Restart *RestartPolicy    `json:"restart,omitempty"`
 	Port    *int              `json:"port,omitempty"`
+
+	StartTimeout *int `json:"startTimeout,omitempty"`
 }
 
 // External describes a process supervised outside prochost (such as an agent
@@ -164,6 +171,7 @@ type External struct {
 	Agent     string
 	SelfOnly  bool
 	PIDs      func() []int
+	Cgroups   func() []string // more of it, in cgroups of their own
 	StateFn   func() string
 	StartedAt int64
 }
@@ -190,6 +198,8 @@ type Entry struct {
 	Port            int               `json:"port,omitempty"`
 	Web             bool              `json:"web,omitempty"` // the port answers / with a page
 	RestartRequired bool              `json:"restartRequired,omitempty"`
+	StartTimeout    int               `json:"startTimeout,omitempty"`
+	LastError       string            `json:"lastError,omitempty"` // why the last change of it was taken back
 	PID             int               `json:"pid,omitempty"`
 	ExitCode        *int              `json:"exitCode,omitempty"`
 	Signal          string            `json:"signal,omitempty"`
@@ -227,25 +237,71 @@ type serviceMeta struct {
 	CreatedAt   int64             `json:"createdAt"`
 	UpdatedAt   int64             `json:"updatedAt"`
 	StartedAt   int64             `json:"startedAt,omitempty"`
+
+	StartTimeout int `json:"startTimeout,omitempty"`
+	// Ran is what it was last started with, Good what last started well: what it goes back to
+	// when a change of it does not start.
+	Ran       *runSpec `json:"ran,omitempty"`
+	Good      *runSpec `json:"good,omitempty"`
+	LastError string   `json:"lastError,omitempty"`
 }
 
+// runSpec is what of a service takes effect at its next start.
+type runSpec struct {
+	Argv    []string          `json:"argv"`
+	Cwd     string            `json:"cwd,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Secrets []string          `json:"secrets,omitempty"`
+	Mode    string            `json:"mode,omitempty"`
+	Health  string            `json:"health,omitempty"`
+	StopCmd string            `json:"stopCmd,omitempty"`
+	Port    int               `json:"port,omitempty"`
+}
+
+func (a *runSpec) equal(b *runSpec) bool {
+	return slices.Equal(a.Argv, b.Argv) && a.Cwd == b.Cwd && maps.Equal(a.Env, b.Env) && slices.Equal(a.Secrets, b.Secrets) &&
+		normalizeMode(a.Mode) == normalizeMode(b.Mode) && a.Health == b.Health && a.StopCmd == b.StopCmd && a.Port == b.Port
+}
+
+func (m *serviceMeta) run() *runSpec {
+	return &runSpec{Argv: slices.Clone(m.Argv), Cwd: m.Cwd, Env: cloneMap(m.Env), Secrets: slices.Clone(m.Secrets), Mode: m.Mode, Health: m.Health, StopCmd: m.StopCmd, Port: m.Port}
+}
+
+func (m *serviceMeta) setRun(r *runSpec) {
+	m.Argv, m.Cwd, m.Env, m.Secrets = slices.Clone(r.Argv), r.Cwd, cloneMap(r.Env), slices.Clone(r.Secrets)
+	m.Mode, m.Health, m.StopCmd, m.Port = r.Mode, r.Health, r.StopCmd, r.Port
+}
+
+// changed: it was changed since it was last started.
+func (m *serviceMeta) changed() bool { return m.Ran != nil && !m.Ran.equal(m.run()) }
+
 type serviceState struct {
-	meta            serviceMeta
-	dir             string
-	unit            string
-	state           string // "running", "starting", "stopped", "failed"
-	healthState     string // "", "starting", "healthy", "unhealthy"
-	restartRequired bool
-	exitCode        *int
-	signal          string
-	fails           int
-	healthFails     int
-	lastProbe       time.Time
-	web             bool      // what the port last answered: a page or not
-	webPort         int       // the port that answer is of; 0 asks again (each start)
-	webAsked        time.Time // when a port that was slow to answer was last asked
-	nextRestart     time.Time
-	opMu            sync.Mutex // serializes start/stop/restart/delete for this service
+	meta        serviceMeta
+	dir         string
+	unit        string
+	state       string // "running", "starting", "stopped", "failed"
+	healthState string // "", "starting", "healthy", "unhealthy"
+	ready       bool   // this start of it came up
+	starts      int    // how many times it was started
+	outAt       int64  // out.log's and err.log's size as it was last started
+	errAt       int64
+	exitCode    *int
+	signal      string
+	fails       int
+	healthFails int
+	lastProbe   time.Time
+	lastFail    time.Time // the last failed probe that counted
+	web         bool      // what the port last answered: a page or not
+	webPort     int       // the port that answer is of; 0 asks again (each start)
+	webAsked    time.Time // when a port that was slow to answer was last asked
+	nextRestart time.Time
+	opMu        sync.Mutex // serializes start/stop/restart/delete for this service
+}
+
+// trial: it runs, or ran, a change of it that has not come up yet, and there is one to go back to.
+// One that is not restarted is no service kept up: it is left as it ended.
+func (ss *serviceState) trial() bool {
+	return (ss.meta.Restart == RestartAlways || ss.meta.Restart == RestartOnFailure) && !ss.ready && ss.meta.Good != nil && ss.meta.Ran != nil && !ss.meta.Good.equal(ss.meta.Ran)
 }
 
 // Manager supervises registered services and exposes unified procmon telemetry.
@@ -264,6 +320,7 @@ type Manager struct {
 	activeMu    sync.Mutex
 	activeTimer *time.Timer
 
+	wg       sync.WaitGroup // the looks at each service running now
 	stopOnce sync.Once
 	stopCh   chan struct{}
 	doneCh   chan struct{}
@@ -284,8 +341,11 @@ func New(o Options) (*Manager, error) {
 	if o.IdleHealthInterval <= 0 {
 		o.IdleHealthInterval = defaultIdleHealthProbe
 	}
-	if o.HealthGrace <= 0 {
-		o.HealthGrace = defaultHealthGrace
+	if o.StartTimeout <= 0 {
+		o.StartTimeout = defaultStartTimeout
+	}
+	if o.ReadyAfter <= 0 {
+		o.ReadyAfter = defaultReadyAfter
 	}
 	if o.MaxHealthFails <= 0 {
 		o.MaxHealthFails = defaultMaxHealthFails
@@ -373,6 +433,7 @@ func (m *Manager) SyncSources() {
 			Name:     cmp.Or(ext.Name, id),
 			Kind:     kind,
 			PIDs:     ext.PIDs,
+			Cgroups:  ext.Cgroups,
 			SelfOnly: ext.SelfOnly,
 			Unit:     ext.Unit,
 		})
@@ -435,6 +496,7 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	if started {
 		<-m.doneCh
+		m.wg.Wait()
 	}
 }
 
@@ -478,6 +540,9 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 	if spec.Port < 0 || spec.Port > 65535 {
 		return Entry{}, fmt.Errorf("%w: invalid port %d", ErrBadSpec, spec.Port)
 	}
+	if spec.StartTimeout < 0 {
+		return Entry{}, fmt.Errorf("%w: invalid start timeout %d", ErrBadSpec, spec.StartTimeout)
+	}
 	cwd := strings.TrimSpace(spec.Cwd)
 	if cwd != "" {
 		st, err := os.Stat(cwd)
@@ -492,6 +557,13 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 	wantStart := true
 	if spec.Start != nil {
 		wantStart = *spec.Start
+	}
+
+	if wantStart {
+		// Asked before what runs is stopped for it.
+		if err := m.canRun(spec.Argv[0], spec.Env); err != nil {
+			return Entry{}, err
+		}
 	}
 
 	now := time.Now().UnixMilli()
@@ -528,7 +600,6 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 
 	runningNow := existed && !wantStart && hold.Alive(ss.dir)
 	m.mu.Lock()
-	runtimeChanged := existed && (!slices.Equal(ss.meta.Argv, spec.Argv) || ss.meta.Cwd != cwd || ss.meta.Port != spec.Port || !maps.Equal(ss.meta.Env, spec.Env) || ss.meta.Mode != mode || ss.meta.Health != health || ss.meta.StopCmd != stopCmd || !slices.Equal(ss.meta.Secrets, secrets))
 	ss.meta.Name = name
 	ss.meta.Argv = slices.Clone(spec.Argv)
 	ss.meta.Cwd = cwd
@@ -539,21 +610,15 @@ func (m *Manager) UpsertService(ctx context.Context, spec ServiceSpec) (Entry, e
 	ss.meta.StopCmd = stopCmd
 	ss.meta.Restart = restart
 	ss.meta.Port = spec.Port
+	ss.meta.StartTimeout = spec.StartTimeout
+	ss.meta.LastError = ""
 	ss.meta.UpdatedAt = now
 	if wantStart {
 		ss.meta.WantRunning = true
-		ss.restartRequired = false
 		ss.fails = 0
 		ss.nextRestart = time.Time{}
-	} else if runningNow {
-		// Service is still running with previous runtime spec: preserve WantRunning
-		// and mark restartRequired so callers know config changes take effect on restart.
-		if runtimeChanged {
-			ss.restartRequired = true
-		}
-	} else {
+	} else if !runningNow {
 		ss.meta.WantRunning = false
-		ss.restartRequired = false
 	}
 	meta := ss.meta
 	m.mu.Unlock()
@@ -586,7 +651,6 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 	meta := ss.meta
 	m.mu.Unlock()
 
-	runtimeChanged := false
 	if patch.Name != nil {
 		if n := strings.TrimSpace(*patch.Name); n != "" {
 			meta.Name = n
@@ -595,9 +659,6 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 	if patch.Argv != nil {
 		if len(*patch.Argv) == 0 || strings.TrimSpace((*patch.Argv)[0]) == "" {
 			return Entry{}, fmt.Errorf("%w: argv cannot be empty", ErrBadSpec)
-		}
-		if !slices.Equal(meta.Argv, *patch.Argv) {
-			runtimeChanged = true
 		}
 		meta.Argv = slices.Clone(*patch.Argv)
 	}
@@ -609,43 +670,25 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 				return Entry{}, fmt.Errorf("%w: cwd %q is not a directory", ErrBadSpec, cwd)
 			}
 		}
-		if meta.Cwd != cwd {
-			runtimeChanged = true
-		}
 		meta.Cwd = cwd
 	}
 	if patch.Env != nil {
-		if !maps.Equal(meta.Env, patch.Env) {
-			runtimeChanged = true
-		}
 		meta.Env = cloneMap(patch.Env)
 	}
 	if patch.Secrets != nil {
 		next := cleanSecrets(*patch.Secrets)
-		if !slices.Equal(meta.Secrets, next) {
-			runtimeChanged = true
-		}
 		meta.Secrets = next
 	}
 	if patch.Mode != nil {
 		nm := normalizeMode(*patch.Mode)
-		if meta.Mode != nm {
-			runtimeChanged = true
-		}
 		meta.Mode = nm
 	}
 	if patch.Health != nil {
 		nh := strings.TrimSpace(*patch.Health)
-		if meta.Health != nh {
-			runtimeChanged = true
-		}
 		meta.Health = nh
 	}
 	if patch.StopCmd != nil {
 		ns := strings.TrimSpace(*patch.StopCmd)
-		if meta.StopCmd != ns {
-			runtimeChanged = true
-		}
 		meta.StopCmd = ns
 	}
 	if patch.Restart != nil {
@@ -659,22 +702,21 @@ func (m *Manager) PatchService(ctx context.Context, id string, patch ServicePatc
 		if *patch.Port < 0 || *patch.Port > 65535 {
 			return Entry{}, fmt.Errorf("%w: invalid port %d", ErrBadSpec, *patch.Port)
 		}
-		if meta.Port != *patch.Port {
-			runtimeChanged = true
-		}
 		meta.Port = *patch.Port
+	}
+	if patch.StartTimeout != nil {
+		if *patch.StartTimeout < 0 {
+			return Entry{}, fmt.Errorf("%w: invalid start timeout %d", ErrBadSpec, *patch.StartTimeout)
+		}
+		meta.StartTimeout = *patch.StartTimeout
 	}
 	meta.UpdatedAt = time.Now().UnixMilli()
 
 	if err := saveMeta(ss.dir, meta); err != nil {
 		return Entry{}, err
 	}
-	running := hold.Alive(ss.dir)
 	m.mu.Lock()
 	ss.meta = meta
-	if running && runtimeChanged {
-		ss.restartRequired = true
-	}
 	m.mu.Unlock()
 	m.syncServiceTarget(ss)
 	return m.entryOfService(ss), nil
@@ -689,10 +731,30 @@ func (m *Manager) StartService(ctx context.Context, id string) (Entry, error) {
 	ss.opMu.Lock()
 	defer ss.opMu.Unlock()
 
+	m.forgive(ss)
 	if err := m.startServiceLocked(ctx, ss); err != nil {
 		return m.entryOfService(ss), err
 	}
 	return m.entryOfService(ss), nil
+}
+
+// forgive forgets why the last change of ss was taken back, as someone starts it again.
+func (m *Manager) forgive(ss *serviceState) {
+	m.mu.Lock()
+	ss.meta.LastError = ""
+	m.mu.Unlock()
+}
+
+// canRun: there is a program argv0 for a service of env. A path within its folder is the holder's
+// to find.
+func (m *Manager) canRun(argv0 string, env map[string]string) error {
+	if !filepath.IsAbs(argv0) && strings.ContainsAny(argv0, `/\`) {
+		return nil
+	}
+	if _, err := hold.LookPath(argv0, m.buildEnv("", "", env, nil, 0)); err != nil {
+		return fmt.Errorf("%w: no program %s: %v", ErrBadSpec, argv0, err)
+	}
+	return nil
 }
 
 // StopService stops a running managed service and disables auto-restart until started again.
@@ -719,9 +781,16 @@ func (m *Manager) RestartService(ctx context.Context, id string) (Entry, error) 
 	ss.opMu.Lock()
 	defer ss.opMu.Unlock()
 
+	m.mu.Lock()
+	argv0, env := ss.meta.Argv[0], ss.meta.Env
+	m.mu.Unlock()
+	if err := m.canRun(argv0, env); err != nil {
+		return m.entryOfService(ss), err
+	}
 	if err := m.stopServiceLocked(ctx, ss); err != nil {
 		return m.entryOfService(ss), err
 	}
+	m.forgive(ss)
 	if err := m.startServiceLocked(ctx, ss); err != nil {
 		return m.entryOfService(ss), err
 	}
@@ -940,6 +1009,9 @@ func (m *Manager) loadPersisted() error {
 		}
 		m.services[meta.ID] = ss
 		m.syncServiceTarget(ss)
+		if err := hold.ForgetEnv(dir); err != nil && m.o.Logf != nil {
+			m.o.Logf("prochost: %s: taking the environment out of its spec file: %v", meta.ID, err)
+		}
 	}
 	return nil
 }
@@ -1043,7 +1115,11 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	}
 
 	m.mu.Lock()
+	ss.meta.Ran = ss.meta.run()
+	ss.meta.WantRunning = true
 	meta := ss.meta
+	ss.ready = false
+	ss.starts++
 	ss.state = "starting"
 	if meta.Health != "" {
 		ss.healthState = "starting"
@@ -1052,13 +1128,23 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	}
 	ss.healthFails = 0
 	ss.lastProbe = time.Time{}
+	ss.lastFail = time.Time{}
 	ss.webPort = 0
 	ss.webAsked = time.Time{}
 	ss.exitCode = nil
 	ss.signal = ""
 	m.mu.Unlock()
 
+	// Written before it runs: a daemon that ends right here knows what runs, and that it is to.
+	if err := saveMeta(ss.dir, meta); err != nil {
+		return err
+	}
 	_ = os.Remove(filepath.Join(ss.dir, cidFile))
+
+	outAt, errAt := fileSize(filepath.Join(ss.dir, hold.FileOutLog)), fileSize(filepath.Join(ss.dir, hold.FileErrLog))
+	m.mu.Lock()
+	ss.outAt, ss.errAt = outAt, errAt
+	m.mu.Unlock()
 
 	isConsole := normalizeMode(meta.Mode) == "console"
 	hspec := hold.Spec{
@@ -1090,10 +1176,8 @@ func (m *Manager) startServiceLocked(ctx context.Context, ss *serviceState) erro
 	now := time.Now().UnixMilli()
 	ex, _ := hold.ReadExit(ss.dir)
 	m.mu.Lock()
-	ss.meta.WantRunning = true
 	ss.meta.StartedAt = now
 	ss.meta.UpdatedAt = now
-	ss.restartRequired = false
 	if ex != nil && !hold.Alive(ss.dir) {
 		ss.applyExitLocked(ex)
 	} else {
@@ -1125,7 +1209,6 @@ func (m *Manager) stopServiceLocked(ctx context.Context, ss *serviceState) error
 
 	m.mu.Lock()
 	ss.state = "stopped"
-	ss.restartRequired = false
 	m.mu.Unlock()
 	return nil
 }
@@ -1168,7 +1251,8 @@ func (m *Manager) waitUnitGone(ctx context.Context, ss *serviceState, timeout ti
 	deadline := time.Now().Add(timeout)
 	for {
 		if !hold.Alive(ss.dir) {
-			if us, err := m.o.Launcher.State(ctx, ss.unit); err != nil || !us.Exists {
+			// Not told, it is not known to be gone.
+			if us, err := m.o.Launcher.State(ctx, ss.unit); err == nil && !us.Exists {
 				return true, nil
 			}
 		}
@@ -1202,85 +1286,18 @@ func (m *Manager) reconcileAll(ctx context.Context) {
 		if !ss.opMu.TryLock() {
 			continue
 		}
-		m.reconcileOneLocked(ctx, ss, now)
-		ss.opMu.Unlock()
+		// Each by itself: one that is slow to answer or to stop does not hold up the others.
+		m.wg.Go(func() {
+			defer ss.opMu.Unlock()
+			m.reconcileOneLocked(ctx, ss, now)
+		})
 	}
 }
 
 func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now time.Time) {
 	// Fast in-process lock check (zero systemctl subprocess overhead).
 	if hold.Alive(ss.dir) {
-		m.mu.Lock()
-		port := ss.meta.Port
-		health := ss.meta.Health
-		prevHealth := ss.healthState
-		lastProbe := ss.lastProbe
-		startedAt := ss.meta.StartedAt
-		want := ss.meta.WantRunning
-		policy := ss.meta.Restart
-		nextAt := ss.nextRestart
-		m.mu.Unlock()
-
-		hs := prevHealth
-		probedNow := false
-		if health == "" {
-			hs = ""
-		} else if m.active.Load() || lastProbe.IsZero() || now.Sub(lastProbe) >= m.o.IdleHealthInterval {
-			hs = probeHealth(ctx, port, health)
-			probedNow = true
-		}
-
-		needHealthRestart := false
-		m.mu.Lock()
-		ss.state = "running"
-		if health == "" {
-			ss.healthState = ""
-			ss.healthFails = 0
-		} else if probedNow {
-			ss.lastProbe = now
-			if hs == "healthy" {
-				ss.healthState = "healthy"
-				ss.healthFails = 0
-			} else {
-				inGrace := prevHealth != "healthy" && startedAt > 0 && now.Sub(time.UnixMilli(startedAt)) < m.o.HealthGrace
-				if inGrace {
-					ss.healthState = "starting"
-					ss.healthFails = 0
-				} else {
-					ss.healthState = "unhealthy"
-					ss.healthFails++
-					if want && (policy == RestartAlways || policy == RestartOnFailure) && ss.healthFails >= m.o.MaxHealthFails && (nextAt.IsZero() || !now.Before(nextAt)) {
-						ss.fails++
-						delay := min(time.Second<<min(ss.fails-1, 5), maxBackoff)
-						ss.nextRestart = now.Add(delay)
-						ss.healthFails = 0
-						ss.lastProbe = time.Time{}
-						needHealthRestart = true
-					}
-				}
-			}
-		}
-		if !needHealthRestart && startedAt > 0 && now.Sub(time.UnixMilli(startedAt)) >= stableRunAfter && (health == "" || ss.healthState == "healthy") {
-			ss.fails = 0
-		}
-		m.mu.Unlock()
-
-		if needHealthRestart {
-			if m.o.Logf != nil {
-				m.o.Logf("prochost: service %s unhealthy for %d probes; restarting", ss.meta.ID, m.o.MaxHealthFails)
-			}
-			if err := m.stopUnitLocked(ctx, ss); err != nil {
-				if m.o.Logf != nil {
-					m.o.Logf("prochost: stop unhealthy %s: %v", ss.meta.ID, err)
-				}
-				return
-			}
-			if err := m.startServiceLocked(ctx, ss); err != nil && m.o.Logf != nil {
-				m.o.Logf("prochost: restart unhealthy %s: %v", ss.meta.ID, err)
-			}
-			return
-		}
-		m.askWeb(ctx, ss, now)
+		m.reconcileAliveLocked(ctx, ss, now)
 		return
 	}
 
@@ -1294,12 +1311,18 @@ func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now 
 	} else if !want {
 		ss.state = "stopped"
 	}
+	// Told to stop while it was wanted, it did not end of itself: the machine went down, say.
+	stopped := ex != nil && ex.Stopped
 	failed := ex == nil || ex.Signal != nil || ex.Code == nil || *ex.Code != 0
-	shouldRestart := want && (policy == RestartAlways || (policy == RestartOnFailure && failed))
+	if want && failed && !stopped && ss.trial() {
+		m.mu.Unlock()
+		m.goBackLocked(ctx, ss, endOf(ex))
+		return
+	}
+	shouldRestart := want && (policy == RestartAlways || (policy == RestartOnFailure && (failed || stopped)))
 	if !shouldRestart {
 		if want {
 			ss.meta.WantRunning = false
-			ss.restartRequired = false
 			meta := ss.meta
 			m.mu.Unlock()
 			_ = saveMeta(ss.dir, meta)
@@ -1312,13 +1335,149 @@ func (m *Manager) reconcileOneLocked(ctx context.Context, ss *serviceState, now 
 		m.mu.Unlock()
 		return
 	}
-	ss.fails++
-	delay := min(time.Second<<min(ss.fails-1, 5), maxBackoff)
-	ss.nextRestart = now.Add(delay)
+	m.backOffLocked(ss, now)
 	m.mu.Unlock()
 
 	if err := m.startServiceLocked(ctx, ss); err != nil && m.o.Logf != nil {
 		m.o.Logf("prochost: restart %s: %v", ss.meta.ID, err)
+	}
+}
+
+// backOffLocked sets when ss may be restarted next; m.mu is held.
+func (m *Manager) backOffLocked(ss *serviceState, now time.Time) {
+	ss.fails++
+	ss.nextRestart = now.Add(min(time.Second<<min(ss.fails-1, 5), maxBackoff))
+}
+
+// reconcileAliveLocked looks at a service whose holder runs: whether it came up, and answers.
+func (m *Manager) reconcileAliveLocked(ctx context.Context, ss *serviceState, now time.Time) {
+	m.mu.Lock()
+	meta := ss.meta
+	lastProbe := ss.lastProbe
+	up := now.Sub(time.UnixMilli(meta.StartedAt))
+	timeout := m.o.StartTimeout
+	if meta.StartTimeout > 0 {
+		timeout = time.Duration(meta.StartTimeout) * time.Second
+	}
+	ready := ss.ready
+	starting := !ready && up < timeout
+	ss.state = "running"
+	m.mu.Unlock()
+
+	// How it is checked is what it was started with, not what it was changed to since.
+	health, port := meta.Health, meta.Port
+	if meta.Ran != nil {
+		health, port = meta.Ran.Health, meta.Ran.Port
+	}
+	healthy, probed := true, false
+	if health != "" && (!ready || m.active.Load() || lastProbe.IsZero() || now.Sub(lastProbe) >= m.o.IdleHealthInterval) {
+		healthy, probed = probeHealth(ctx, port, health) == "healthy", true
+	}
+
+	var restart, back, save bool
+	m.mu.Lock()
+	switch {
+	case health == "":
+		ss.healthState, ss.healthFails = "", 0
+	case !probed:
+	case healthy:
+		ss.lastProbe, ss.healthState, ss.healthFails, ss.lastFail = now, "healthy", 0, time.Time{}
+	case starting:
+		ss.lastProbe, ss.healthState = now, "starting"
+	default:
+		ss.lastProbe, ss.healthState = now, "unhealthy"
+		// Counted at the same pace whether or not someone looks on.
+		if ss.lastFail.IsZero() || now.Sub(ss.lastFail) >= m.o.IdleHealthInterval {
+			ss.lastFail = now
+			ss.healthFails++
+		}
+		policy := ss.meta.Restart
+		switch {
+		case !ss.meta.WantRunning:
+		case ss.trial():
+			back = true
+		case policy != RestartAlways && policy != RestartOnFailure:
+		case ss.healthFails >= m.o.MaxHealthFails && !now.Before(ss.nextRestart):
+			restart = true
+			m.backOffLocked(ss, now)
+		}
+	}
+	if !ss.ready && (health == "" && up >= m.o.ReadyAfter || health != "" && probed && healthy) {
+		ss.ready = true
+		if ss.meta.Ran == nil { // started by an Iridium that did not write it down
+			ss.meta.Ran = ss.meta.run()
+		}
+		if ss.meta.Good == nil || !ss.meta.Good.equal(ss.meta.Ran) {
+			ss.meta.Good, save = ss.meta.Ran, true
+		}
+	}
+	if !restart && up >= stableRunAfter && (health == "" || ss.healthState == "healthy") {
+		ss.fails = 0
+	}
+	meta = ss.meta
+	m.mu.Unlock()
+
+	if save {
+		_ = saveMeta(ss.dir, meta)
+	}
+	switch {
+	case back:
+		m.goBackLocked(ctx, ss, fmt.Sprintf("health check timeout %v", timeout))
+	case restart:
+		if m.o.Logf != nil {
+			m.o.Logf("prochost: service %s unhealthy for %d probes; restarting", meta.ID, m.o.MaxHealthFails)
+		}
+		if err := m.stopUnitLocked(ctx, ss); err != nil {
+			if m.o.Logf != nil {
+				m.o.Logf("prochost: stop unhealthy %s: %v", meta.ID, err)
+			}
+			return
+		}
+		if err := m.startServiceLocked(ctx, ss); err != nil && m.o.Logf != nil {
+			m.o.Logf("prochost: restart unhealthy %s: %v", meta.ID, err)
+		}
+	default:
+		m.askWeb(ctx, ss, now)
+	}
+}
+
+// endOf says how a program ended, in a word or two.
+func endOf(ex *hold.Exit) string {
+	switch {
+	case ex != nil && ex.Signal != nil:
+		return *ex.Signal
+	case ex != nil && ex.Code != nil:
+		return fmt.Sprintf("exit %d", *ex.Code)
+	}
+	return "exit unknown"
+}
+
+// goBackLocked takes back a change of ss that did not start: it runs as it last ran well.
+func (m *Manager) goBackLocked(ctx context.Context, ss *serviceState, why string) {
+	m.mu.Lock()
+	outAt, errAt := ss.outAt, ss.errAt
+	m.mu.Unlock()
+	said := combineStartupLogs(lastLines(filepath.Join(ss.dir, hold.FileOutLog), outAt, 5), lastLines(filepath.Join(ss.dir, hold.FileErrLog), errAt, 5))
+	if err := m.stopUnitLocked(ctx, ss); err != nil {
+		if m.o.Logf != nil {
+			m.o.Logf("prochost: stop %s to take its change back: %v", ss.meta.ID, err)
+		}
+		return
+	}
+	m.mu.Lock()
+	why = fmt.Sprintf("%s: %s", why, strings.Join(ss.meta.Ran.Argv, " "))
+	if said != "" {
+		why += "\n" + said
+	}
+	ss.meta.setRun(ss.meta.Good)
+	ss.meta.LastError = why
+	ss.fails, ss.nextRestart = 0, time.Time{}
+	m.mu.Unlock()
+	if m.o.Logf != nil {
+		m.o.Logf("prochost: service %s: a change of it did not start and is taken back", ss.meta.ID)
+	}
+	if err := m.startServiceLocked(ctx, ss); err != nil && m.o.Logf != nil {
+		m.o.Logf("prochost: start %s as it was: %v", ss.meta.ID, err)
 	}
 }
 
@@ -1347,7 +1506,7 @@ func (m *Manager) entryOfService(ss *serviceState) Entry {
 	st := ss.state
 	hs := ss.healthState
 	web := ss.web
-	dirty := ss.restartRequired
+	dirty := meta.changed()
 	code := ss.exitCode
 	sig := ss.signal
 	dir := ss.dir
@@ -1399,6 +1558,8 @@ func (m *Manager) entryOfService(ss *serviceState) Entry {
 		Port:            meta.Port,
 		Web:             web && meta.Port > 0,
 		RestartRequired: dirty && st == "running",
+		StartTimeout:    meta.StartTimeout,
+		LastError:       meta.LastError,
 		PID:             pid,
 		ExitCode:        code,
 		Signal:          sig,
@@ -1594,6 +1755,28 @@ func readRotatedTail(path string, maxBytes int64, maxLines int) string {
 		}
 	}
 	return string(combined)
+}
+
+func fileSize(path string) int64 {
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+// lastLines are the last n lines written to a log since it was from bytes long.
+func lastLines(path string, from int64, n int) string {
+	size := fileSize(path)
+	if size < from { // begun anew since
+		from = 0
+	}
+	if size == from {
+		return ""
+	}
+	// A tail begins after its first line end: the one just before from.
+	lines := bytes.Split(bytes.TrimSpace(readTailBytes(path, min(size-from+1, maxLogTail))), []byte{'\n'})
+	return string(bytes.Join(lines[max(0, len(lines)-n):], []byte{'\n'}))
 }
 
 func readTailBytes(path string, maxBytes int64) []byte {
