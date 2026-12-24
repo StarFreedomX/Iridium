@@ -1,0 +1,245 @@
+/* Shared composer festival layer & send-button ornament hook (festival/backdrop.tsx). */
+.fx-sky {
+  position: absolute;
+  left: -24px;
+  right: -24px;
+  top: -168px;
+  width: calc(100% + 48px);
+  height: 220px;
+  pointer-events: none;
+  z-index: 4;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 12%, #000 26%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 12%, #000 26%, #000 100%);
+  transition: opacity var(--dur-2, 200ms) var(--ease-out, ease-out), visibility var(--dur-2, 200ms);
+}
+
+.fx-clip {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.fx-glass {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.fx-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  transition: opacity var(--dur-2, 200ms) var(--ease-out, ease-out), visibility var(--dur-2, 200ms);
+}
+
+/* Hide overhanging sky and rim props while scrolled back through older messages (packs.css parity). */
+[data-read-back] :is(.fx-sky, .fx-overlay) {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* Shared Send Button Hook: empty-state 28x28 festival ornament <-> native rounded-square arrow */
+.fx-send-hook {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: calc(9px * var(--s, 1));
+}
+@media (pointer: coarse) {
+  .fx-send-hook {
+    width: 2rem;
+    height: 2rem;
+    border-radius: calc(10px * var(--s, 1));
+  }
+}
+
+.fx-send-emblem,
+.fx-send-arrow {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  transition:
+    transform 240ms cubic-bezier(0.34, 1.45, 0.64, 1),
+    opacity 190ms ease;
+}
+
+.fx-send-emblem svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+  overflow: visible;
+}
+
+.fx-send-hook[data-emblem="1"] .fx-send-emblem {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+  filter: drop-shadow(0 2px 5px rgba(105, 16, 26, 0.28));
+}
+.fx-send-hook[data-emblem="1"] .fx-send-arrow {
+  opacity: 0;
+  transform: scale(0.42) rotate(-42deg);
+  pointer-events: none;
+}
+
+.fx-send-hook[data-emblem="0"] .fx-send-emblem {
+  opacity: 0;
+  transform: scale(0.42) rotate(42deg);
+  pointer-events: none;
+}
+.fx-send-hook[data-emblem="0"] .fx-send-arrow {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+
+/* === Christmas === */
+.fx-xmas-sleigh-stage {
+  position: absolute;
+  left: -24px;
+  top: -168px;
+  width: calc(100% + 48px);
+  height: 220px;
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+}
+
+.fx-xmas-sleigh {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 116px;
+  height: 34px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: 58px 17px;
+}
+
+.fx-xmas-sleigh svg {
+  display: block;
+  width: 116px;
+  height: 34px;
+  overflow: visible;
+  filter: drop-shadow(0 3px 6px rgba(18, 28, 52, 0.2));
+}
+[data-theme="dark"] .fx-xmas-sleigh svg {
+  filter: drop-shadow(0 0 10px rgba(255, 224, 152, 0.24)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.45));
+}
+
+.fx-xmas-sleigh.flying .reindeer-lead {
+  animation: fx-reindeer-gallop 0.44s ease-in-out infinite;
+}
+.fx-xmas-sleigh.flying .reindeer-rear {
+  animation: fx-reindeer-gallop 0.44s ease-in-out -0.2s infinite;
+}
+.fx-xmas-sleigh.flying .rudolph-nose {
+  animation: fx-rudolph-glow 0.52s ease-in-out infinite;
+}
+
+@keyframes fx-reindeer-gallop {
+  0%, 100% {
+    transform: translateY(-3.4px) rotate(-1.1deg);
+  }
+  50% {
+    transform: translateY(3.4px) rotate(1deg);
+  }
+}
+@keyframes fx-rudolph-glow {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.fx-xmas-pine {
+  position: absolute;
+  left: -10px;
+  top: -15px;
+  width: 44px;
+  height: 36px;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: 10px 15px;
+}
+.fx-xmas-pine svg {
+  display: block;
+  width: 44px;
+  height: 36px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(14, 34, 24, 0.22));
+}
+[data-theme="dark"] .fx-xmas-pine svg {
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.48));
+}
+.fx-xmas-pine .pine-bell {
+  transform-origin: 0px 0px;
+}
+
+.fx-xmas-globe {
+  position: absolute;
+  right: 114px;
+  top: -32px;
+  width: 32px;
+  height: 34px;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: 16px 32px;
+}
+.fx-xmas-globe svg {
+  display: block;
+  width: 32px;
+  height: 34px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(24, 42, 68, 0.18));
+}
+[data-theme="dark"] .fx-xmas-globe svg {
+  filter: drop-shadow(0 0 8px rgba(142, 206, 255, 0.24)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+
+@container (max-width: 360px) {
+  .fx-xmas-globe {
+    display: none;
+  }
+}
+
+/* Reduced motion & [data-still]: opacity fade only for send emblem, no spin/scale/flight (docs/动画.md:122). */
+@media (prefers-reduced-motion: reduce) {
+  .fx-send-emblem,
+  .fx-send-arrow {
+    transition: opacity var(--fade, 150ms) ease;
+  }
+  .fx-send-hook[data-emblem="1"] .fx-send-arrow,
+  .fx-send-hook[data-emblem="0"] .fx-send-emblem {
+    transform: none;
+  }
+  .fx-xmas-sleigh.flying .reindeer-lead,
+  .fx-xmas-sleigh.flying .reindeer-rear,
+  .fx-xmas-sleigh.flying .rudolph-nose {
+    animation: none;
+  }
+}
+[data-still] .fx-send-emblem,
+[data-still] .fx-send-arrow {
+  transition: opacity var(--fade, 150ms) ease;
+}
+[data-still] .fx-send-hook[data-emblem="1"] .fx-send-arrow,
+[data-still] .fx-send-hook[data-emblem="0"] .fx-send-emblem {
+  transform: none;
+}
+[data-still] .fx-xmas-sleigh.flying .reindeer-lead,
+[data-still] .fx-xmas-sleigh.flying .reindeer-rear,
+[data-still] .fx-xmas-sleigh.flying .rudolph-nose {
+  animation: none;
+}

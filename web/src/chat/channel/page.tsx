@@ -7,6 +7,7 @@
 // Iridium's lines small and centred.
 // When the channel has a single agent, /commands, /model, /mode, /clear, Shift+Tab and Esc work
 // directly on that agent.
+import { useActiveFestival } from "../../festival";
 import { useMyLook } from "../../packs";
 import { faultOf, faultText } from "../../faults";
 import { JoiningRows } from "./joining";
@@ -645,7 +646,9 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // or come all at once as the page opened) is not read by being there (kumo, 2026-11-26).
   const [atEnd, setAtEnd] = useState(true);
   const trim = useMyLook("trim");
-  const trimRoom = trim?.img || trim?.right ? TRIM_ROOM : 0;
+  const fall = useMyLook("fall");
+  const festival = useActiveFestival();
+  const trimRoom = trim?.img || trim?.right || (!trim && !fall && festival) ? TRIM_ROOM : 0;
   const knownEnd = end || getCarried<ChannelUnreads>("unread")?.[id]?.end || 0;
   const readSent = useRef<{ id: string; end: number }>({ id: "", end: 0 });
   useEffect(() => {

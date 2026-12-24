@@ -1,6 +1,7 @@
 // The desktop app shares the master switch. Each device remembers its own
 // selection even while the master is off.
 import { useSyncExternalStore } from "react";
+import { isFestival } from "./festival/calendar";
 import type { Season } from "./season";
 import { keep, kept } from "./ui";
 
@@ -12,7 +13,7 @@ type Choices = {
   season: Season;
 };
 export function readSeason(raw: string | null): Season {
-  if (raw === "off" || raw === "auto" || raw === "flow" || raw === "spring" || raw === "summer" || raw === "autumn" || raw === "winter") {
+  if (raw === "off" || raw === "auto" || raw === "flow" || raw === "spring" || raw === "summer" || raw === "autumn" || raw === "winter" || isFestival(raw)) {
     return raw;
   }
   return "flow";

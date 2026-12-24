@@ -15,10 +15,10 @@
 import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
-import { SeasonalBackdrop } from "../frost";
-import { PackComposer } from "../packs";
+import { ComposerScene, SendEmblem, useActiveFestival } from "../festival";
+import { PackComposer, useMyLook } from "../packs";
 import { MenuKey, useOffer, useOffered, useMenuKey } from "../menukey";
-import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Copy, Eraser, FileCode2, FileText, FoldVertical, Gauge, LoaderCircle, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Copy, Eraser, FileCode2, FileText, FoldVertical, Gauge, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, X, type LucideIcon } from "lucide-react";
 import { copyImage } from "./copyimage";
 import { QUOTE_LINE, QuoteLine } from "./said";
 import { useQuery } from "../api/query";
@@ -840,6 +840,9 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
 
   const label = t("composer.send");
   const icon = <ArrowUp size={16} strokeWidth={2.25} />;
+  const packComposer = Boolean(useMyLook("trim") || useMyLook("fall"));
+  const activeFestival = useActiveFestival();
+  const festival = packComposer ? null : activeFestival;
 
   // The palette beside the composer, not in it: a frosted layer inside another sees only that one.
   return (
@@ -863,7 +866,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
       <HandPickChips channel={s.id} cards={hand} />
     <div ref={shell} className={cn(SHELL, SHELL_LINE, "rest relative isolate @container")}>
       <PackComposer>
-        <SeasonalBackdrop quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />
+        <ComposerScene quiet={!!text || composing || !!quote || row || handed.length > 0 || (listeners?.length ?? 0) > 1} burst={snap} />
       </PackComposer>
       {/* The message answered: its row opens and shuts as the attachments' does, no × (docs/
           前端设计规范.md): Esc, a Backspace in an empty box, or a press on it put it away. */}
@@ -1171,9 +1174,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           >
             {/* A rounded square the size of the attach key's glyph area, not a large disc; the
                 whole key still takes the press (the user, 2026-11-08). */}
-            <span className="grid size-7 place-items-center rounded-[calc(9px*var(--s))] bg-ink text-on-ink transition-opacity duration-(--dur-1) group-disabled/send:opacity-25 pointer-coarse:size-8 pointer-coarse:rounded-[calc(10px*var(--s))]">
-              {busy ? <LoaderCircle size={14} className="animate-spin" /> : <span className="grid">{icon}</span>}
-            </span>
+            <SendEmblem
+              festival={festival}
+              showEmblem={Boolean(festival && empty && !composing && !busy && !uploadFailed)}
+              busy={busy}
+              icon={icon}
+            />
           </button>
         </Tip>
       </div>
