@@ -102,6 +102,7 @@ rm -r ~/.local/opt/iridium ~/.local/bin/ir ~/.config/systemd/user/iridium.servic
 - 装：`./iridium install -now`（写 plist，`launchctl bootstrap gui/<uid>`）；ssh 进来、没在桌面登录时用 `user/<uid>` 域。
 - 检查：`launchctl print gui/$(id -u)/iridium`；停：`launchctl bootout gui/$(id -u)/iridium`，再删 plist。
 - 没有 linger：账号要在桌面登录着（或开自动登录）。
+- 服务的 `PATH` 写在 plist 里，是 `ir start` 那一刻的。应用刚开机时可能等不到登录 shell（限 8 秒，窗口在等它），手里只有 launchd 的 `/usr/bin:/bin:/usr/sbin:/sbin`：这时 `ir start` 写之前、运行时起来时各再向登录 shell 要一次（限 30 秒），不然这台电脑上跑的命令找不到 node、pnpm（StarFreedomX，2026-12-24）。
 - 发现正在跑的 agent 用 sysctl / proc_info，不靠 `/proc`。
 - 自更新、`iridium push` 都是写新文件再改名，不改正在跑的二进制。`iridium node new` 只支持 Linux。
 
