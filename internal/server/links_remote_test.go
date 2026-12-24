@@ -49,14 +49,7 @@ func TestLinkAtComputer(t *testing.T) {
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, ok := hub.Machine(pc.App.ID).Hello(); ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no executor")
-		}
-	}
+	l.joined(hub, pc.App.ID)
 	pic := filepath.Join(there, "chart.png")
 	if err := os.WriteFile(pic, []byte("\x89PNG\r\n\x1a\nnot really"), 0o644); err != nil {
 		t.Fatal(err)

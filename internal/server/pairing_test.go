@@ -297,7 +297,7 @@ func TestRevokeDropsExecutor(t *testing.T) {
 			}
 		}
 	}
-	until("the executor", connected)
+	l.joined(hub, tok.App.ID)
 	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("pc"), nil, nil)
 	until("its connection to end", func() bool { return !connected() })
 	// It tries again, is refused, and gives up.

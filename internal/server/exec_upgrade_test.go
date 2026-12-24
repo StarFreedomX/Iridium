@@ -63,13 +63,9 @@ func TestLightweightCapCUAndSeamlessExecUpgrade(t *testing.T) {
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
 
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if m := hub.Machine(tok.App.ID); m != nil && m.Has(wire.CapCU) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("executor with CapCU did not connect")
-		}
+	provider.joined(hub, tok.App.ID)
+	if !hub.Machine(tok.App.ID).Has(wire.CapCU) {
+		t.Fatal("the executor does not say it has computer use")
 	}
 
 	// 1. CapCU computer appears in GET /v1/internal/cu/hosts and executes `shot` with Shell=false.

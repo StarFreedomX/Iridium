@@ -219,14 +219,8 @@ func TestTerminalAtAComputer(t *testing.T) {
 		done := make(chan struct{})
 		go func() { _ = exe.Run(ctx); close(done) }()
 		t.Cleanup(func() { cancel(); <-done; exe.Close() })
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if _, ok := hub.Machine(tok.App.ID).Hello(); ok {
-				return tok.App.ID
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("no executor")
-			}
-		}
+		l.joined(hub, tok.App.ID)
+		return tok.App.ID
 	}
 	pc := join("pc", executor.Options{Shell: true})
 	join("old", executor.Options{Shell: true, NoTerm: true})

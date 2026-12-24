@@ -68,21 +68,21 @@ func startBoxNamed(t *testing.T, name string) *grantBox {
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
 	b.id, b.token = tok.App.ID, tok.Token
-	b.connected(b.id)
+	b.l.joined(hub, b.id)
 	return b
 }
 
-// connected waits till app id's executor is, and the server has it down as a computer, so found by
-// its name among them: a moment after the hub has it.
-func (b *grantBox) connected(id string) {
-	b.l.t.Helper()
+// joined waits till app id's executor is connected to hub, and the server has it down as a computer,
+// so found by its name among them: a moment after the hub has it.
+func (l *live) joined(hub *remote.Hub, id string) {
+	l.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		_, on := b.hub.Machine(id).Hello()
-		if info, ok := b.l.s.gate().Endpoint(id); on && ok && b.l.s.isComputer(info) {
+		_, on := hub.Machine(id).Hello()
+		if info, ok := l.s.gate().Endpoint(id); on && ok && l.s.isComputer(info) {
 			return
 		}
 		if time.Now().After(deadline) {
-			b.l.t.Fatal("no executor")
+			l.t.Fatal("no executor")
 		}
 	}
 }
@@ -106,7 +106,7 @@ func (b *grantBox) join(name string) (id, root string) {
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	b.connected(tok.App.ID)
+	b.l.joined(b.hub, tok.App.ID)
 	return tok.App.ID, root
 }
 

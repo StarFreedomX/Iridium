@@ -48,14 +48,7 @@ func acrossRig(t *testing.T, ready func(*Server)) (l *live, there string, copyLa
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, ok := hub.Machine(tok.App.ID).Hello(); ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no executor")
-		}
-	}
+	l.joined(hub, tok.App.ID)
 	copyLast = func(req api.Copy) (int, api.CopyProgress) {
 		t.Helper()
 		b, _ := json.Marshal(req)
