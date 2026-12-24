@@ -186,8 +186,11 @@ func TestSatori(t *testing.T) {
 		t.Fatalf("READY: %d %v %+v", op, err, ready)
 	}
 	w.send(satori.OpPing, nil)
-	if op, _ := w.read(nil); op != satori.OpPong {
-		t.Fatalf("PONG: %d", op)
+	for op := satori.OpEvent; op != satori.OpPong; { // an event may come first
+		var err error
+		if op, err = w.read(nil); err != nil || op != satori.OpEvent && op != satori.OpPong {
+			t.Fatalf("PONG: %d %v", op, err)
+		}
 	}
 
 	var sent []satori.Message
