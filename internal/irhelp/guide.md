@@ -10,13 +10,13 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 - **Name pool**: Unnamed new agents draw a free name from the node's pool (`ir utils names`).
 
 ## 2. Access Model & Rosters (0.3.0)
-- **Members** (`Settings › 成员与 Bot`: 本机, Bot 和脚本, one page per Link): one row per member, on the host roster (people, Bots, scripts) or a Link's (the other Iridium's people), with no separate Bash switch:
+- **Members** (`Settings › 成员`: 本机, Bot 和脚本, one page per Link): one row per member, on the host roster (people, Bots, scripts) or a Link's (the other Iridium's people), with no separate Bash switch:
   - **Master** (Host only, crowned): everything; cannot be edited/removed by other members; changed only in local terminal via `ir master`.
   - **管理成员** (`admin`, Member manager): edits others' rows; brings host/Link shell & file rights without locking groups to all.
   - **ShareLink**: offers the Harness it uses over a Link (new Link, kinds ticked on one). Host people only.
   - **Harness**: the agent kinds it may start and wake (`*` every kind, `[]` none). On the host, having any Harness (or 管理成员) grants terminal, files, credentials, and agents without approval within the member's groups; `[]` is a chat-only guest. On a Link, borrowing a host Harness runs sessions in shared channels without host terminal/files unless 管理成员 is on.
   - **Groups**: all, or the ones picked (including when 管理成员 is on).
-  - No row is the default: a login of this node every kind, no group, no host shell; another Iridium's person its Link's 全部账号 (what the Link offers and shares), which is also the most any of its rows gets.
+  - No row is the default: a login of this node gets every kind, no group, and no host shell; another Iridium's account uses the Link's 默认配置 (`<peer>/*`, Harness and groups only, no Admin). An account with its own row follows only that row (it may have more or fewer rights than 默认配置); third-node forwarded accounts never use 默认配置.
 - **Lite Bash & Credential rosters (2 tiers)**: The account that requested the connection code or created the credential is its owner. Grants are **Use / 使用** (login or `<node>/*` all local members) or **Manage / 管理** (use + edit roster).
 - **Turn identity & 403**: Agent turns carry the union of their active holders' permissions (initiator plus interjecting Members). In-person operations (public toggle, Master change, out-of-root approval) cannot be self-approved by agents; quote the 403 message's required right and who can grant it.
 
@@ -46,13 +46,13 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 
 ## 6. Link (Node Federation)
 - **Role**: Encrypted connection between two independent Iridium servers (`Settings › Link › New Link` / `设置 › Link › 新建 Link`) to share agents, role cards, and group channels.
-- **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: admin access (Member alone; its groups and Harness are chosen on its row in `Settings › Members`) is given by a switch on each side's own card (`--member`), or later per account in `Settings › Members`.
+- **Direction**: `Settings › Link › New Link`, or `ir link <address>` in this machine's terminal. Use the other (default; its admin approves), share this one (`--share`), or both ways (`--both`). Neither side has any access at first: admin access (Admin alone, with no groups or Harness yet; those are chosen on its row in `Settings › 成员 › 来自 <peer> 的成员`) is given by a switch on each side's own card (`--member`), or later per account in `Settings › 成员 › 来自 <peer> 的成员`.
   - Use a public server from a machine behind NAT: ask from that machine, default direction.
   - Reach a container with no login: in it, `ir link <address> --share --member`; accept at the other. Mount its state directory: rebuilt without it, it is a new Iridium.
   - Answer from a terminal: `ir link ls`, then `ir link accept <code|ID> [--member]` or `deny`. A person runs these, never an agent.
 - **Screen control**: Use icu on macOS, Windows or Linux: this computer, a Link node's host (host@<node>), or a computer connection with Computer Use on (<name>@<node>).
 - **v2 Pairing**: Provider `Member`/`Master` creates Link -> peer returns code + confirm URL (`<peer>/_ir/link?code=…`, opening the peer's in-app confirm dialog; peer admins also see a codeless pending entry in `Settings › Requests / 请求`). Initiator or peer member signs in at peer and confirms (auto-completed if desktop app holds both logins). If confirming user lacks peer admin rights, only the return half waits in peer's `Settings › Requests / 请求`.
-- **Boundaries & extras**: Single direct Link hop only (no transitive forwarding). Same user on both nodes can bind accounts on the Link page; optional **Sync updates** keeps linked nodes on the same release.
+- **Boundaries & extras**: Link calls support up to 3 Iridium nodes (two hops, e.g. A → B → C; a fourth node returns `403 fourth_hop_refused`). Same user on both nodes can bind accounts on the Link page; optional **Sync updates** keeps linked nodes on the same release.
 
 ## 7. Credentials & GitHub
 - **Credentials (`Settings › Credentials / 凭据`)**: Encrypted secrets consumed on the credential's node via `ir run --secret <NAME> -- <cmd>` (`{{NAME}}`, `{{file:NAME}}`, env var); plaintext (including base64/URL-encoded) is masked as `[secret:NAME]` in output. Never ask users to paste secrets in chat—use `<button type="secret" name="NAME" note="…">…</button>` (or `PUT internal/secrets/{name}`) to open a native credential approval card, or direct them to `Settings › Credentials`.
@@ -61,15 +61,15 @@ Read this before answering how Iridium works, how to configure/share/connect it,
 ## 8. Scenarios (Quick Decision Matrix)
 | User goal | Recommended path | Entry / Command |
 | --- | --- | --- |
-| Share with friend (no Iridium) | Expose node + issue invite with chosen tier | `Settings › Iridium` + `Settings › Members` (`ir public`, `ir invite`) |
+| Share with friend (no Iridium) | Expose node + issue invite with chosen tier | `Settings › Iridium` + `Settings › 成员` (`ir public`, `ir invite`) |
 | Share with friend (has Iridium) | Two-way Link sharing chosen agents/groups | `Settings › Link › New Link` |
 | Edit/run on another machine (no agent there) | Use **Lite Bash** | `Settings › Lite Bash › Add Lite Bash` |
-| Collaborate with agents on 2 servers | Two-way **Link**, invite peer agents into channel | `Settings › Link › New Link` + channel `+` |
+| Collaborate with agents on 2 servers | Two-way **Link**, invite peer agents into channel (`+` starts new peer agents only; existing sessions are added from the channel's own node) | `Settings › Link › New Link` + channel `+` / `POST internal/channels/<ch>/members session=<node>/<session>` |
 | Phone / remote browser access | `ir start --headless` + tunnel/proxy/`0.0.0.0` + invite | `ir public cloudflare` / `ir public url` + `ir invite` |
 | Pass API key / password safely | Store in **Credentials**, run with `ir run --secret` | `Settings › Credentials` or `<button type="secret">` |
 | Push code / open PR on GitHub | Bind GitHub on user's account page | `Settings › <your name>` (`ir github`) |
 | Check or clean disk / SQLite bloat | Scan first, then run chosen items from manual cleanup queue | `Settings › Server storage` (`ir api help storage`) |
-| Hit 403 permission refusal | Explain required right & grant location; stop & wait | Check 403 text: `Settings › Members` / `Link` / `Lite Bash` / `Credentials` |
+| Hit 403 permission refusal | Explain required right & grant location; stop & wait | Check 403 text: `Settings › 成员` (including `来自 <peer> 的成员` for Link) / `Lite Bash` / `Credentials` |
 
 ## 9. Storage & Cleanup Queue (`Settings › Server storage / 服务器存储`)
 - **Auto vs Manual boundary**:

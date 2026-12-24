@@ -139,7 +139,7 @@
 - 对方（A）：Link 上的登录（人的；agent 的算它在 B 为之干活的人）在共享的组里的频道和其中的 agent 上算非访客（`nonGuestAt`，一处判断）：Satori 的方法都能调（撤回、改同本地，`reaction.delete` 别人的、`reaction.clear`、`user.get`、`channel.delete`、`block.outline`），能撤回排队的命令；状态是全的（提问、队列、任务），`rules`、`recheck`、不问人的模式、agent 资料、命令行（`sessions/{id}/shell`、`shell/{run}`；B 那边 run 写 `<节点>/<run>`，`nodeForward`，在 `sessionGuard` 里转，处理函数不分远近）和终端都照本地非访客的规则。共享之外照旧看不到。入口不再有 Link 专有的方法名单、只改删自己的话、只删自己的表情：改话只改自己的，同本地（`amend`）。
 - 对方 agent 说的话叫起的回合算它在 B 为之干活的人（`_data.for`，`<B>/<人>`），不算 agent 的登录；`linkLogin` 的 `for` 对应用的登录写 `<应用>/<登录>`，不并成应用。
 - 一个会话的 Agent 身份只能是 `<跑它的节点>/agent:<会话>`：入口（`withLogin`）拒绝另一台 Iridium 以本机 `s.m` 自己跑的会话的 `agent:<会话>` 登录进来且不建登录（403 `errOwnAgent`）；发出方（`linkLogin`）转发到跑该会话的那台节点时不再用 `agent:<会话>`，改以回合替跑的人转过去；升级步骤 `0.2.125-own-agent-logins` 将全库残留的此类 ID 改回 `<本机>/agent:<会话>` 并删除登录。
-- 还留着：加 agent 只能是对方这台的新 agent、在频道的文件夹（`guestMember`），或者对方的 agent 把它自己加进来（见“加入”）；新频道的目录在共享组的目录下：这是共享的边界，不是访客的限制。
+- 还留着：加 agent 只能是对方这台的新 agent、在频道的文件夹（`guestMember`），或者对方经 Link 用裸 ID 把自己/同频道队友加进来、或加入这边已持有且调用者可见可用的会话（其他已有会话须在这边由这边的人或其回合里的 agent 用 `session=<节点>/<会话>` 拉入，见“加入”）；新频道的目录在共享组的目录下：这是共享的边界，不是访客的限制。
 
 ### 边写边显示（kumo，2026-12-08：远端和本地一样）
 - 这边连对方的 `/v1/events` 要 `_live`：对方 agent 的回合在这边和本地频道一样边写边显示（`_data.writing`、进行中的工作行），事件照样经 `nodeIDs` 改写。网页不分本地远端，同一套代码画。
@@ -157,13 +157,13 @@
 
 Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`docs/node.md`“Link 共享”）。
 
-- 存在共享的一方（A）：`links.json` 里这条 Link 的 `groups`，默认空，什么都不共享。建 Link、允许对方配对（`NeedAnswer.groups`，给回连）时可选；之后在 Link 详情的“共享”里改（`PATCH internal/serverlinks/{id} {groups}`），当即生效。选择器和访客的文件夹组是同一个（只有组，没有单个频道）。
-- 由 A 把关：B 以这边应用的登录调 A 的 Satori（见“重新设计”），A 在入口按这条 Link 当下的 `groups` 答。下面几条是第二步以前经会话连接的做法（已删），规则照旧：
+- 存在共享的一方（A）：`link:<ID>` 名单里每个账号自己那一行（以及默认配置 `<对方>/*`），默认空，什么都不共享。在「设置 › 成员 › 来自 <对方> 的成员」按账号改（`PUT internal/machines/link:{id}/access/{who}`），当即生效；`PATCH internal/serverlinks/{id}` 只收 `on` 和 `declined`。选择器和访客的文件夹组是同一个（只有组，没有单个频道）。
+- 由 A 把关：B 以这边应用的登录调 A 的 Satori（见“重新设计”），A 在入口按调用方在 `link:<ID>` 名单中的那一行（无个人行时看默认配置）和 `declined` 答。下面几条是第二步以前经会话连接的做法（已删），规则照旧：
   - `Shared()` → `api.Shared`：共享的组（ID、名字）和组里没归档的频道（ID、名字、种类、时间；不带目录，不带别的会话 ID）。
   - `ReadShared(频道, before)` → `api.SharedPage`：这个频道（ID，或共享的频道里唯一的开头）的一页消息（人和 agent 说的话，不含事件、提问、在写的），凭据的值打码；`id` 是频道完整的 ID。频道不在共享的组里：和没有一样，“找不到”。
   - 每条消息带上它的话里写到的文件链接（`files`，`ir:<id>`，和回复的 `Files` 一样）。`SharedFile(频道, 链接)` → 文件本身（至多 `sessions.MaxFile`）：只给共享的频道里、B 读得到的消息写到的链接；没写到、频道没共享、链接不存在，都是“找不到”。A 别的文件 B 一个也拿不到（kumo，2026-12-07：共享频道里的图打不开）。
   - `SayShared(频道, SharedSay)` → `SharedSaid`：B 的人或 agent 在这个频道说一句（见下）。
-- 不接受此共享（kumo #440、#484，2026-12-16）：B 的非访客在侧栏远端组的右键菜单里按“不接受此共享”（`POST internal/nodes/{node}/guilds/{guild}/decline`），B 经 Link 调对方 `Decline(组)`，A 这边那个组的签从点亮变暗：共享部分组的，从 `groups` 里去掉；共享全部的，仍是全部，记进 `declined`（`Link.Shares` 一处判断，B 的授权不动，以后新建的组照样共享）。A 的设置页里被拒的组未勾选，管理员按一下就再共享（清出 `declined`）；改成共享部分或重新选全部时 `declined` 清空。
+- 不接受此共享（kumo #440、#484，2026-12-16）：B 的非访客在侧栏远端组的右键菜单里按“不接受此共享”（`POST internal/nodes/{node}/guilds/{guild}/decline`），B 经 Link 调对方 `Decline(组)`，A 这边记进该 Link 的 `declined`（`Link.Shares` 一处判断，`PATCH internal/serverlinks/{id}` 只收 `on` 和 `declined`）；成员行本身不动。A 的设置页里管理员再共享时清出 `declined`。
 - 没共享的组 B 看不到，也不知道有：不列，读它的频道和读不存在的频道是同一个错误。A 版本太旧就当没共享。
 - 谁能读（B）：主机、非访客的网页登录，和它们回合里的 agent（`ir api help shared`），读到的一样；访客、应用、访客回合里的 agent 不能。
 - 说话（kumo，2026-12-07：共享的组也能说话，不另设开关）：能读的就能说，Satori `message.create`，`channel_id` 写 `<节点>/<频道>`。B 填上说话的是谁（人：登录和名字；agent：登录 `agent:<会话>`、它的名字和种类），A 照外来应用的登录那样记下：作者是它的 ID `<B>/<登录>`，名字“<名字> · <B 在 A 叫什么>”，原文照存不打码；话里的 @ 照人的话叫起 A 频道里的 agent，回合算在 B 的这个登录名下。B 的 agent 把自己加进 A 的频道后，同 A 的成员叫醒（见“加入”）。
@@ -217,7 +217,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 ## 还没做
 
-- 界面上改一条连接提供的 agent（现在删了重建）。共享的文件夹组可以改。
+- 界面上改一条连接提供的 agent（现在删了重建）。共享的文件夹组在「设置 › 成员 › 来自 <对方> 的成员」按账号（或默认配置）改。
 - 共享的频道只给消息，不给里面 agent 的会话记录；A 的人 @ B 的人还不提醒（B 的 agent 加进来后 @ 它叫醒它，见“加入”）。
 
 ## v0.2.98（kumo，2026-12-05）
@@ -292,7 +292,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 ### 加入（kumo #168，2026-12-11）
 
-A 上已有的会话可通过两种方式加入 B 的频道：一是由 A 上的会话自己加入 B 共享给 A 的频道（`POST internal/channels/<B>/<频道>/members session=<自己>`，A 照常转给 B）；二是在 B 上直接按 `GET internal/sessions?node=<A>` 列出 A 已开放种类的既有会话，再用 `POST internal/channels/<频道>/members` 传 `{node, session}` 或 `session=<A>/<会话>` 直接拉入。
+A 上已有的会话可通过两种方式加入 B 的频道：一是由 A 上的会话经 Link 用裸 ID 把自己或同频道队友加入 B 的共享频道（`POST internal/channels/<B>/<频道>/members session=<自己>`，A 照常转给 B；写明节点时仅限 B 已持有且调用者可见可用的会话，其余一律拒绝并提示从 B 拉入）；二是在 B 上直接按 `GET internal/sessions?node=<A>` 列出 A 已开放种类的既有会话，再由 B 自己的人或其在 B 叫起的 agent 用 `POST internal/channels/<频道>/members` 传 `{node, session}` 或 `session=<A>/<会话>` 拉入。
 
 - B：认出是 Link 上的 agent 把自己或同运行节点且同属当前频道的队友加进来（频道在共享的组里），记成 `far:<会话>`（同 B 让 A 开的会话），成员 `<B>/agent:<会话>`，之后照本地成员叫醒、拼上下文，经会话接口驱动，回写同 B 让 A 开的 agent。不另加路由、参数。
 - A：按会话记下各远端节点的持有关系（`held:<会话>/<B>`，并在值里记明是替远端新建还是 A 本机自有会话）。多个节点可平等持有同一会话；仅替远端新建且不在 A 本机频道里的会话不进 A 自己的侧栏列表，A 本机自有会话（含侧栏独立会话）照常显示。
