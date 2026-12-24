@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,4 +170,126 @@ func TestLinkJoinNamedSession(t *testing.T) {
 	if !b.s.ch.In(bRoom, bArchived) {
 		t.Fatalf("expected %s restored into %s", bArchived, bRoom)
 	}
+}
+
+func wakeSenders(on []api.Trigger) []string {
+	var out []string
+	for _, tr := range on {
+		if tr.Message != nil {
+			out = append(out, tr.Message.From...)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func memberOn(t *testing.T, at *live, room, sid string) []string {
+	t.Helper()
+	var ms api.ChannelMembers
+	at.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &ms)
+	for _, m := range ms.Members {
+		if m.Session == sid {
+			return wakeSenders(m.On)
+		}
+	}
+	t.Fatalf("member %s not found in %s", sid, room)
+	return nil
+}
+
+func assertSameStrings(t *testing.T, label string, got []string, want ...string) {
+	t.Helper()
+	g := append([]string(nil), got...)
+	w := append([]string(nil), want...)
+	slices.Sort(g)
+	slices.Sort(w)
+	if !slices.Equal(g, w) {
+		t.Fatalf("%s: got %v, want %v", label, g, w)
+	}
+}
+
+func TestLinkJoinDefaultWake(t *testing.T) {
+	t.Parallel()
+	a := startWith(t, withDiscover(t))
+	b := startWith(t, withDiscover(t))
+	c := startWith(t, withDiscover(t))
+
+	pairNamed(t, a, b, "To-wake-a", "wake-a")
+	pairNamed(t, a, c, "To-wake-c", "wake-c")
+	bFromA := mustLinkID(t, b, a.s.self)
+
+	ga, err := a.s.st.AddWorkspace("ga", a.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gb, err := b.s.st.AddWorkspace("gb", b.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aRoom := joinChannel(t, a, "a-room", ga)
+	bRoom := joinChannel(t, b, "b-room", gb)
+	aLead := joinHostedAgent(t, a, aRoom)
+	aMate := joinHostedAgent(t, a, aRoom)
+
+	aMe := a.s.personID(a.s.meID())
+	bMe := b.s.personID(b.s.meID())
+	cMe := c.s.personID(c.s.meID())
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, aMe), api.MachineGrant{Admin: true, Bash: true, Guilds: []int64{gb}, Harness: []string{"*"}}, nil)
+
+	bRoomRef := url.PathEscape(b.s.self + "/" + bRoom)
+	leadCaller := "agent-in:" + aLead
+	leadMemberOnB := ident.AgentOf(b.s.self, aLead)
+
+	// Self-join wakes on A's caller only (not the agent itself).
+	a.want(200, leadCaller, "POST", "/v1/internal/channels/"+bRoomRef+"/members", api.NewMember{Session: aLead}, nil)
+	assertSameStrings(t, "self-join", memberOn(t, b, bRoom, aLead), aMe)
+
+	// Teammate brought in by aLead wakes on A's caller and aLead.
+	a.want(200, leadCaller, "POST", "/v1/internal/channels/"+bRoomRef+"/members", api.NewMember{Session: aMate}, nil)
+	assertSameStrings(t, "teammate", memberOn(t, b, bRoom, aMate), aMe, leadMemberOnB)
+
+	// New agent added on B by aLead wakes on A's caller and aLead.
+	var added api.ChannelMembers
+	a.want(200, leadCaller, "POST", "/v1/internal/channels/"+bRoomRef+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "helper"}, &added)
+	var helperSID string
+	for _, m := range added.Members {
+		if m.Nick == "helper" {
+			helperSID = m.Session
+		}
+	}
+	if helperSID == "" {
+		t.Fatal("helper not added")
+	}
+	assertSameStrings(t, "new agent", memberOn(t, b, bRoom, helperSID), aMe, leadMemberOnB)
+
+	// Explicit empty on and explicit sender list are honored as written.
+	a.want(200, leadCaller, "POST", "/v1/internal/channels/"+bRoomRef+"/members", map[string]any{"agent": api.AgentClaude, "nick": "quiet", "on": []any{}}, &added)
+	var quietSID string
+	for _, m := range added.Members {
+		if m.Nick == "quiet" {
+			quietSID = m.Session
+		}
+	}
+	assertSameStrings(t, "explicit empty on", memberOn(t, b, bRoom, quietSID))
+
+	onlyB := []api.Trigger{{Message: &api.MessageTrigger{From: []string{bMe}}}}
+	a.want(200, leadCaller, "POST", "/v1/internal/channels/"+bRoomRef+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "custom", On: onlyB}, &added)
+	var customSID string
+	for _, m := range added.Members {
+		if m.Nick == "custom" {
+			customSID = m.Session
+		}
+	}
+	assertSameStrings(t, "explicit custom on", memberOn(t, b, bRoom, customSID), bMe)
+
+	// Third-node person calling A's agent: full <C>/<login> is recorded (host placeholder omitted).
+	third := caller{
+		Identity: b.s.identity(a.s.self, ident.AgentPrefix+aLead, ""),
+		linkFor:  cMe,
+	}
+	assertSameStrings(t, "third-node self-join", wakeSenders(b.s.makerOn(third, aLead)), cMe)
+	hostOnly := caller{
+		Identity: b.s.identity(a.s.self, ident.AgentPrefix+aLead, ""),
+		linkFor:  a.s.self + "/" + gate.HostID,
+	}
+	assertSameStrings(t, "host-only self-join", wakeSenders(b.s.makerOn(hostOnly, aLead)))
 }

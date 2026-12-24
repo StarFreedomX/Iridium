@@ -96,15 +96,28 @@ func (s *Server) validateWake(ch string, on []api.Trigger) error {
 // host's ir with no login: the host's Master's words. Never everyone ("*").
 func (s *Server) makerOn(c caller, id string) []api.Trigger {
 	var from []string
-	if c.Login == "" && (c.Host() || c.App == s.self || c.App == "") {
-		if m, err := s.st.AccessList(store.Host); err == nil && m.Master != "" {
-			from = append(from, m.Master)
+	if callerSID, byLinkAgent := strings.CutPrefix(c.Login, ident.AgentPrefix); byLinkAgent && callerSID != "" && (s.isLinkCaller(c) || c.via != "") {
+		// Clear local agent flags so turnLink does not rewrite the Link agent login to HostID
+		// before turnIdentity unwraps c.linkFor.
+		turn := c
+		turn.agent, turn.session = false, ""
+		if p, ok := s.turnIdentity(turn); ok && p.Login != "" && p.Login != gate.HostID && p.Login != unknownOrigin {
+			from = append(from, ident.PersonOf(p.App, p.Login))
+		}
+		if callerSID != id {
+			from = append(from, ident.AgentOf(s.self, callerSID))
 		}
 	} else {
-		from = append(from, s.readerOf(c))
-	}
-	if c.session != "" && c.session != id {
-		from = append(from, ident.AgentOf(s.self, c.session))
+		if c.Login == "" && (c.Host() || c.App == s.self || c.App == "") {
+			if m, err := s.st.AccessList(store.Host); err == nil && m.Master != "" {
+				from = append(from, m.Master)
+			}
+		} else {
+			from = append(from, s.readerOf(c))
+		}
+		if c.session != "" && c.session != id {
+			from = append(from, ident.AgentOf(s.self, c.session))
+		}
 	}
 	if len(from) == 0 {
 		return []api.Trigger{}
