@@ -3,7 +3,6 @@ package prochost
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,16 +35,6 @@ func keeper(t *testing.T, dir string, l platform.Launcher, o Options) *Manager {
 		cancel()
 	})
 	return m
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port
 }
 
 func state(m *Manager, id string) Entry {
