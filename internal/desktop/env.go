@@ -46,10 +46,10 @@ func loginEnv(logf func(string, ...any)) {
 }
 
 // LoginPath takes the login shell's PATH where this process has only launchd's. loginEnv gives the
-// shell 8 seconds, the window waiting for it: too few as a Mac starts up (nvm, conda and Homebrew
-// off a cold disk), and ir start, run by the app, wrote launchd's PATH into the service, whose
-// commands found no node or pnpm from then on (StarFreedomX, 2026-12-24). So ir start asks again,
-// no window waiting; the runtime too, for a service written so before.
+// shell 8 seconds: too few as a Mac starts up (nvm, conda and Homebrew off a cold disk), and ir
+// start, run by the app, wrote launchd's PATH into the service, whose commands found no node or pnpm
+// from then on (StarFreedomX, 2026-12-24). So ir start asks again, for longer; the runtime too, for a
+// service written so before.
 func LoginPath(ctx context.Context, logf func(string, ...any)) {
 	if os.Getenv("PATH") != launchd.DefaultPath {
 		return
