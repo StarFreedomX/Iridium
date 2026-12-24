@@ -240,8 +240,13 @@ func TestStopAndResume(t *testing.T) {
 	}
 	s = r.waitState(id, "the second reply", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: two" })
 	spec, _ = os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileSpec))
-	if s.Proc != 2 || !strings.Contains(string(spec), "--resume="+id) || !strings.Contains(string(spec), "IRIDIUM_SESSION="+id) {
+	if s.Proc != 2 || !strings.Contains(string(spec), "--resume="+id) {
 		t.Errorf("proc %d, spec %s", s.Proc, spec)
+	}
+	// Its environment is on the disk no longer: the process has it (Linux tells).
+	pid := hold.ReadPID(filepath.Join(r.cfg.StatePath(), "hold", id))
+	if env, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", pid)); err == nil && !strings.Contains(string(env), "IRIDIUM_SESSION="+id) {
+		t.Errorf("process %d has %q", pid, env)
 	}
 	if b := r.messages(id); len(b) != 4 {
 		t.Errorf("blocks after resume: %+v", b)

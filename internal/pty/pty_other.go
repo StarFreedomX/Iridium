@@ -11,7 +11,7 @@ func Start(argv, env []string, dir string, cols, rows int) (*PTY, error) {
 func (p *PTY) Resize(cols, rows int) error { return ErrUnsupported }
 
 // Kill does nothing here.
-func (p *PTY) Kill() {}
+func (p *PTY) Kill(bool) {}
 
 // Hangup does nothing here.
 func (p *PTY) Hangup() {}

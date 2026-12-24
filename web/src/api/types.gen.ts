@@ -4050,6 +4050,8 @@ export interface ManagedProc {
   port?: number /* int */;
   web?: boolean; // the port answers / with a page
   restartRequired?: boolean;
+  startTimeout?: number /* int */; // seconds a start may take; 0: 120
+  lastError?: string; // why its last change was taken back, and it runs as before
   ready?: boolean;
   startupLogs?: string;
   pid?: number /* int */;
@@ -4099,6 +4101,10 @@ export interface ProcSpec {
   restart?: string; // "no" | "on-failure" | "always"
   port?: number /* int */;
   start?: boolean;
+  /**
+   * StartTimeout is how many seconds a start may take before its health check counts.
+   */
+  start_timeout?: number /* int */;
   wait_ready?: boolean;
   mount?: ProcMount;
   confirm?: string;
@@ -4117,6 +4123,7 @@ export interface ProcPatch {
   stop_cmd?: string;
   restart?: string;
   port?: number /* int */;
+  start_timeout?: number /* int */;
   confirm?: string;
 }
 /**

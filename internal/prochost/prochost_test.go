@@ -782,7 +782,7 @@ func TestIdleHealthProbeAutoRestartAndCgroupCID(t *testing.T) {
 		UnitPrefix:         "iridium-test-proc-",
 		Poll:               40 * time.Millisecond,
 		IdleHealthInterval: 40 * time.Millisecond,
-		HealthGrace:        10 * time.Millisecond,
+		StartTimeout:       10 * time.Millisecond,
 		MaxHealthFails:     2,
 		Procmon:            procmon.Options{FastInterval: 60 * time.Millisecond, SlowInterval: 60 * time.Millisecond},
 	})

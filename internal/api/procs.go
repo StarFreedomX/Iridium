@@ -29,16 +29,16 @@ type ProcChannel struct {
 
 // ManagedProc is one entry in GET /v1/internal/procs (a managed service, hosted agent, or tunnel).
 type ManagedProc struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
-	Owner     string        `json:"owner,omitempty"`
-	OwnerName string        `json:"ownerName,omitempty"`
-	CanManage bool          `json:"canManage"`
-	Kind      string        `json:"kind"`  // "self" | "service" | "agent" | "tunnel"
-	State     string        `json:"state"` // "running" | "starting" | "stopped" | "failed"
-	Unit      string        `json:"unit,omitempty"`
-	Dir       string        `json:"dir,omitempty"`
-	Version   string        `json:"version,omitempty"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Owner           string            `json:"owner,omitempty"`
+	OwnerName       string            `json:"ownerName,omitempty"`
+	CanManage       bool              `json:"canManage"`
+	Kind            string            `json:"kind"`  // "self" | "service" | "agent" | "tunnel"
+	State           string            `json:"state"` // "running" | "starting" | "stopped" | "failed"
+	Unit            string            `json:"unit,omitempty"`
+	Dir             string            `json:"dir,omitempty"`
+	Version         string            `json:"version,omitempty"`
 	Argv            []string          `json:"argv,omitempty"`
 	Cwd             string            `json:"cwd,omitempty"`
 	Env             map[string]string `json:"env,omitempty"`
@@ -51,19 +51,21 @@ type ManagedProc struct {
 	Port            int               `json:"port,omitempty"`
 	Web             bool              `json:"web,omitempty"` // the port answers / with a page
 	RestartRequired bool              `json:"restartRequired,omitempty"`
+	StartTimeout    int               `json:"startTimeout,omitempty"` // seconds a start may take; 0: 120
+	LastError       string            `json:"lastError,omitempty"`    // why its last change was taken back, and it runs as before
 	Ready           *bool             `json:"ready,omitempty"`
 	StartupLogs     string            `json:"startupLogs,omitempty"`
-	PID             int           `json:"pid,omitempty"`
-	ExitCode  *int          `json:"exitCode,omitempty"`
-	Signal    string        `json:"signal,omitempty"`
-	StartedAt int64         `json:"startedAt,omitempty"`
-	UpdatedAt int64         `json:"updatedAt,omitempty"`
-	Session   string        `json:"session,omitempty"`
-	Agent     string        `json:"agent,omitempty"`
-	Busy      bool          `json:"busy,omitempty"`
-	Channels  []ProcChannel `json:"channels,omitempty"`
-	Latest    ProcSample    `json:"latest"`
-	History   []ProcSample  `json:"history,omitempty"`
+	PID             int               `json:"pid,omitempty"`
+	ExitCode        *int              `json:"exitCode,omitempty"`
+	Signal          string            `json:"signal,omitempty"`
+	StartedAt       int64             `json:"startedAt,omitempty"`
+	UpdatedAt       int64             `json:"updatedAt,omitempty"`
+	Session         string            `json:"session,omitempty"`
+	Agent           string            `json:"agent,omitempty"`
+	Busy            bool              `json:"busy,omitempty"`
+	Channels        []ProcChannel     `json:"channels,omitempty"`
+	Latest          ProcSample        `json:"latest"`
+	History         []ProcSample      `json:"history,omitempty"`
 }
 
 // ProcsSnapshot is the reply of GET /v1/internal/procs.
@@ -85,21 +87,23 @@ type ProcMount struct {
 
 // ProcSpec is the body of POST /v1/internal/procs.
 type ProcSpec struct {
-	ID        string            `json:"id,omitempty"`
-	Name      string            `json:"name"`
-	Argv      []string          `json:"argv"`
-	Cwd       string            `json:"cwd,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Secrets   []string          `json:"secrets,omitempty"`
-	Mode      string            `json:"mode,omitempty"`   // "service" | "console"
-	Health    string            `json:"health,omitempty"` // "" | "port" | "http:/path"
-	StopCmd   string            `json:"stop_cmd,omitempty"`
-	Restart   string            `json:"restart,omitempty"` // "no" | "on-failure" | "always"
-	Port      int               `json:"port,omitempty"`
-	Start     *bool             `json:"start,omitempty"`
-	WaitReady bool              `json:"wait_ready,omitempty"`
-	Mount     *ProcMount        `json:"mount,omitempty"`
-	Confirm   string            `json:"confirm,omitempty"`
+	ID      string            `json:"id,omitempty"`
+	Name    string            `json:"name"`
+	Argv    []string          `json:"argv"`
+	Cwd     string            `json:"cwd,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	Secrets []string          `json:"secrets,omitempty"`
+	Mode    string            `json:"mode,omitempty"`   // "service" | "console"
+	Health  string            `json:"health,omitempty"` // "" | "port" | "http:/path"
+	StopCmd string            `json:"stop_cmd,omitempty"`
+	Restart string            `json:"restart,omitempty"` // "no" | "on-failure" | "always"
+	Port    int               `json:"port,omitempty"`
+	Start   *bool             `json:"start,omitempty"`
+	// StartTimeout is how many seconds a start may take before its health check counts.
+	StartTimeout int        `json:"start_timeout,omitempty"`
+	WaitReady    bool       `json:"wait_ready,omitempty"`
+	Mount        *ProcMount `json:"mount,omitempty"`
+	Confirm      string     `json:"confirm,omitempty"`
 }
 
 // ProcPatch is the body of PATCH /v1/internal/procs/{id}.
@@ -114,7 +118,10 @@ type ProcPatch struct {
 	StopCmd *string           `json:"stop_cmd,omitempty"`
 	Restart *string           `json:"restart,omitempty"`
 	Port    *int              `json:"port,omitempty"`
-	Confirm string            `json:"confirm,omitempty"`
+
+	StartTimeout *int `json:"start_timeout,omitempty"`
+
+	Confirm string `json:"confirm,omitempty"`
 }
 
 // ProcStdin is the body of POST /v1/internal/procs/{id}/stdin.

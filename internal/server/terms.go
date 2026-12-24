@@ -28,6 +28,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/pty"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/remote"
@@ -1050,7 +1051,7 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 		}
 		t := s.terms.Add(in, cols, rows)
 		t.Pin(pin)
-		if err := term.Local(t, term.Argv(env, line), env, cwd); err != nil {
+		if err := term.Local(t, s.termScope(in, term.Argv(env, line)), env, cwd); err != nil {
 			done()
 			s.terms.Drop(in.ID)
 			if errors.Is(err, pty.ErrUnsupported) {
@@ -1083,6 +1084,17 @@ func (s *Server) termOpen(ctx context.Context, c caller, computer, line, cwd str
 	}
 	s.termOpened(t, c)
 	return t, nil
+}
+
+// termScope is argv run as work (platform.Scoper): a terminal's program is the daemon's own child,
+// and would else be neither counted in Processes nor held to what is reserved for the system.
+func (s *Server) termScope(in term.Info, argv []string) []string {
+	l, _, _ := s.m.UnitConfig()
+	sc, ok := l.(platform.Scoper)
+	if !ok {
+		return argv
+	}
+	return sc.Scope(platform.Unit{Name: "iridium-term-" + randHex(6), Argv: argv, Work: platform.WorkAgent, For: s.m.WorkFor(in.Session, in.Opener)})
 }
 
 // commandCaller restores the route of the ir that opened t. A terminal

@@ -27,3 +27,14 @@ func open() (*os.File, string, error) {
 	}
 	return f, "/dev/pts/" + strconv.Itoa(n), nil
 }
+
+// pids are this machine's processes.
+func pids() (out []int) {
+	entries, _ := os.ReadDir("/proc")
+	for _, e := range entries {
+		if n, err := strconv.Atoi(e.Name()); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}

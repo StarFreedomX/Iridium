@@ -36,3 +36,12 @@ func open() (*os.File, string, error) {
 	}
 	return f, string(name), nil
 }
+
+// pids are this machine's processes.
+func pids() (out []int) {
+	ps, _ := unix.SysctlKinfoProcSlice("kern.proc.all")
+	for _, p := range ps {
+		out = append(out, int(p.Proc.P_pid))
+	}
+	return out
+}

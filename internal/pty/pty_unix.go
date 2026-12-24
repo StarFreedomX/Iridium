@@ -68,9 +68,21 @@ func (p *PTY) Hangup() {
 	}
 }
 
-// Kill ends every process of the terminal's session's first group, for good.
-func (p *PTY) Kill() {
-	if p.cmd.Process != nil {
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+// Kill ends every process of the terminal's session's first group, for good; all: of its session
+// (timeout, a shell's job, has a group of its own there: a git clone under timeout 20 ran on for
+// hours, 2026-12-24).
+func (p *PTY) Kill(all bool) {
+	if p.cmd.Process == nil {
+		return
+	}
+	sid := p.cmd.Process.Pid
+	_ = syscall.Kill(-sid, syscall.SIGKILL)
+	if !all {
+		return
+	}
+	for _, pid := range pids() {
+		if of, err := unix.Getsid(pid); err == nil && of == sid {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
 	}
 }

@@ -451,6 +451,18 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, from, login, model, input string
 	})
 }
 
+// WorkFor is whose a program is that the server itself starts (platform.Unit.For): the person of
+// session id, or with none who opened it.
+func (m *Manager) WorkFor(id, who string) string {
+	if id != "" {
+		return m.person(id)
+	}
+	if m.o.Person != nil {
+		who = m.o.Person(who)
+	}
+	return who
+}
+
 // person is whose agent session id is, as work is shared out among people (platform.Unit.For): who
 // opened it, down the chain of agents to a person; one nobody is known to have opened (found here,
 // not started here), who spoke to it last; "" none known. By the store alone: an agent may start

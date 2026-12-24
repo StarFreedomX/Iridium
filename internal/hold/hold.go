@@ -28,7 +28,7 @@ import (
 
 // Files of a hold directory.
 const (
-	FileSpec      = "spec.json"  // what to run, written by the daemon before the holder starts (0600)
+	FileSpec      = "spec.json"  // what to run, written by the daemon before the holder starts (0600); its env is gone once read
 	FileIn        = "in"         // named pipe: lines for the agent's stdin (on Windows a pipe of its own, pipeName)
 	FileInLog     = "in.log"     // each line written to stdin, after the size of out.log at the time and a space
 	FileOutLog    = "out.log"    // the agent's stdout, byte for byte; appended to by every agent process
@@ -74,7 +74,13 @@ type Exit struct {
 	From   string  `json:"from"`
 	Code   *int    `json:"code"`
 	Signal *string `json:"signal"`
+	// Stopped: the holder was told to stop, and the agent ended by that and not of itself. Who told
+	// it may be the machine shutting down.
+	Stopped bool `json:"stopped,omitempty"`
 }
+
+// goneEvery is how often a holder looks whether its directory is still there.
+var goneEvery = time.Minute
 
 // CodeCannotStart is the agent's code when the holder could not start it (no program, bad spec).
 const CodeCannotStart = 127
@@ -141,6 +147,10 @@ func Run(dir string) int {
 	if err != nil {
 		return cannot("bad spec: %v", err)
 	}
+	// Read once: the environment, which has secrets in it, does not stay on the disk.
+	if err := forgetEnv(dir, spec); err != nil {
+		logf("taking the environment out of the spec file: %v", err)
+	}
 	var stdoutW io.Writer
 	var stderrW io.Writer = errLog
 	var outSize func() int64
@@ -192,7 +202,7 @@ func Run(dir string) int {
 	}
 	defer fifo.Close()
 
-	path, err := lookPath(spec.Argv[0], spec.Env)
+	path, err := LookPath(spec.Argv[0], spec.Env)
 	if err != nil {
 		return cannot("cannot start %s: %v", spec.Argv[0], err)
 	}
@@ -252,41 +262,54 @@ func Run(dir string) int {
 	}
 	var next <-chan time.Time
 	stage := 0 // 1: stdin closed; 2: the group got SIGTERM; 3: SIGKILL
+	stop := func() {
+		if stage != 0 {
+			return
+		}
+		stage = 1
+		switch {
+		case stdin == nil:
+			stage = 2
+			grp.term()
+		case spec.StopCmd != "":
+			// Write stop command asynchronously so a full/unread stdin pipe can never
+			// block the stop escalation timer (SIGTERM -> SIGKILL).
+			cmdLine := strings.TrimRight(spec.StopCmd, "\r\n") + "\n"
+			go func() {
+				_, _ = io.WriteString(stdin, cmdLine)
+				_ = stdin.Close()
+			}()
+		default:
+			_ = stdin.Close()
+			if spec.DirectTerm {
+				stage = 2
+				grp.term()
+			}
+		}
+		next = time.After(grace)
+	}
+	look := time.NewTicker(goneEvery)
+	defer look.Stop()
+	gone := false
 	for {
 		select {
 		case <-done:
-			if err := writeExit(dir, exitOf(cmd.ProcessState), true); err != nil {
+			x := exitOf(cmd.ProcessState)
+			x.Stopped = stage > 0
+			if err := writeExit(dir, x, true); err != nil {
 				logf("writing the exit file: %v", err)
 				return 1
 			}
 			return 0
 		case <-sigs:
-			if stage == 0 {
-				if stdin == nil {
-					stage = 2
-					grp.term()
-					next = time.After(grace)
-				} else if spec.StopCmd != "" {
-					// Write stop command asynchronously so a full/unread stdin pipe can never
-					// block the stop escalation timer (SIGTERM -> SIGKILL).
-					cmdLine := strings.TrimRight(spec.StopCmd, "\r\n") + "\n"
-					go func() {
-						_, _ = io.WriteString(stdin, cmdLine)
-						_ = stdin.Close()
-					}()
-					stage = 1
-					next = time.After(grace)
-				} else {
-					_ = stdin.Close()
-					if spec.DirectTerm {
-						stage = 2
-						grp.term()
-						next = time.After(grace)
-					} else {
-						stage = 1
-						next = time.After(grace)
-					}
-				}
+			stop()
+		case <-look.C:
+			// Its directory gone, no daemon can find this holder or stop it: it ends by itself.
+			// Seen twice, so that a disk away for a moment is not taken for that.
+			_, err := os.Stat(dir)
+			was := gone
+			if gone = errors.Is(err, os.ErrNotExist); gone && was {
+				stop()
 			}
 		case <-next:
 			stage++
@@ -364,6 +387,34 @@ func readSpec(dir string) (Spec, error) {
 		return s, errors.New("no argv")
 	}
 	return s, nil
+}
+
+// forgetEnv writes s to dir's spec file without its environment.
+func forgetEnv(dir string, s Spec) error {
+	s.Env = nil
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return writeFile(filepath.Join(dir, FileSpec), b)
+}
+
+// ForgetEnv takes the environment out of the spec file of a dir whose holder has read it: one of a
+// holder from before holders did so themselves.
+func ForgetEnv(dir string) error {
+	if ReadPID(dir) == 0 {
+		if e, _ := ReadExit(dir); e == nil {
+			return nil // not started yet: it will read it
+		}
+	}
+	s, err := readSpec(dir)
+	if errors.Is(err, os.ErrNotExist) || err == nil && s.Env == nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return forgetEnv(dir, s)
 }
 
 // endLine appends a newline to path unless it is empty or ends with one.

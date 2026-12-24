@@ -277,7 +277,7 @@ func (e *Executor) endTerm(t *terminal) {
 		select {
 		case <-t.done:
 		case <-time.After(termGrace):
-			t.p.Kill()
+			t.p.Kill(t.open.Line != "")
 		}
 	}()
 }

@@ -32,7 +32,11 @@ func (s *Server) wireProcSources() {
 		return
 	}
 	selfPID := os.Getpid()
+	selfUnit := procmon.OwnUnit()
 	selfStarted := time.Now().UnixMilli()
+	// What sessions run beside their own units: it is theirs in the list, or once its agent has
+	// ended Iridium's.
+	scopes := &procmon.Scopes{Socket: s.cfg.SocketPath(), Known: s.m.Known}
 	s.Procs.AddSource("self", prochost.SourceFunc(func() []prochost.External {
 		return []prochost.External{{
 			ID:        "iridium",
@@ -41,8 +45,16 @@ func (s *Server) wireProcSources() {
 			Version:   version.Version,
 			StartedAt: selfStarted,
 			SelfOnly:  true,
+			Unit:      selfUnit,
 			PIDs:      func() []int { return []int{selfPID} },
-			StateFn:   func() string { return "running" },
+			Cgroups: func() []string {
+				live := map[string]bool{}
+				for _, a := range s.m.LiveAgents() {
+					live[a.ID] = true
+				}
+				return scopes.Rest(live)
+			},
+			StateFn: func() string { return "running" },
 		}}
 	}))
 	s.Procs.AddSource("agents", prochost.SourceFunc(func() []prochost.External {
@@ -60,6 +72,7 @@ func (s *Server) wireProcSources() {
 				Session:   a.ID,
 				Agent:     a.Agent,
 				StartedAt: a.StartedAt,
+				Cgroups:   func() []string { return scopes.Of(a.ID) },
 				PIDs: func() []int {
 					if pids := hold.LivePIDs(dir); len(pids) > 0 {
 						return pids
@@ -320,6 +333,7 @@ func (s *Server) toManagedProc(c caller, e prochost.Entry) api.ManagedProc {
 		Port:            e.Port,
 		Web:             e.Web,
 		RestartRequired: e.RestartRequired,
+		StartTimeout:    e.StartTimeout,
 		PID:             e.PID,
 		ExitCode:        e.ExitCode,
 		Signal:          e.Signal,
@@ -337,6 +351,7 @@ func (s *Server) toManagedProc(c caller, e prochost.Entry) api.ManagedProc {
 		mp.Env = e.Env
 		mp.Secrets = e.Secrets
 		mp.StopCmd = e.StopCmd
+		mp.LastError = e.LastError
 	}
 	return mp
 }
@@ -468,6 +483,8 @@ func (s *Server) procsCreate(w http.ResponseWriter, r *http.Request) {
 		Restart: prochost.RestartPolicy(req.Restart),
 		Port:    req.Port,
 		Start:   req.Start,
+
+		StartTimeout: req.StartTimeout,
 	})
 	if err != nil {
 		s.error(w, r, err)
@@ -593,6 +610,8 @@ func (s *Server) procsPatch(w http.ResponseWriter, r *http.Request) {
 		StopCmd: req.StopCmd,
 		Restart: rp,
 		Port:    req.Port,
+
+		StartTimeout: req.StartTimeout,
 	})
 	if err != nil {
 		s.error(w, r, err)

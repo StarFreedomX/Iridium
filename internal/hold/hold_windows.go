@@ -267,9 +267,9 @@ func SignalName(s syscall.Signal) string {
 	return strconv.Itoa(int(s))
 }
 
-// lookPath finds name as exec.LookPath would, but on the agent's Path, not the holder's, with
+// LookPath finds name as exec.LookPath would, but on the agent's Path, not the holder's, with
 // PATHEXT's extensions (an npm shim is name.cmd).
-func lookPath(name string, env []string) (string, error) {
+func LookPath(name string, env []string) (string, error) {
 	path, pathext := "", ""
 	for _, kv := range env {
 		k, v, _ := strings.Cut(kv, "=")
