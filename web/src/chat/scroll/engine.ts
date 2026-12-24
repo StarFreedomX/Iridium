@@ -350,7 +350,13 @@ export class Engine {
         old = new Map();
         for (const [o, { of }] of was) if (!o.isConnected) (old.set(nameOf(o), o), of && old.set(of, old.has(of) ? undefined : o));
       }
-      return old.size ? (old.get(nameOf(x) ?? old) ?? old.get(x.parentElement)) : undefined;
+      const named = old.size ? old.get(nameOf(x) ?? old) : undefined;
+      if (named || !old.size) return named;
+      // One thing has one in its place. A line of work gone, one over its words and one under them come: the
+      // lower one went through the words from there, and they were not drawn meanwhile (kumo, 2026-12-24).
+      const gone = old.get(x.parentElement);
+      old.delete(x.parentElement);
+      return gone;
     };
     // Taken apart since: its parts were where they were in it, and go on as it did.
     const take = (x: Element, moved?: number, moves?: readonly Move[], deep = 0, box?: Spot["box"]) => {

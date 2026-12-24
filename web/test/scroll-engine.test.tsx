@@ -591,6 +591,13 @@ describe("a chat at its end", () => {
         expect(c.y("work")).toBeCloseTo(was, 0);
       });
 
+      test("two lines of work for the one gone: the first in its place, the other goes with what is over it", () => {
+        const c = begin();
+        c.draw(two(0, undefined, 1688, [<div key="b" data-at="1626 28" id="work" />, <div key="c" data-at="1654 28" id="lower" />]), 2);
+        grew(28);
+        expect(["words", "work", "lower"].map((id) => off(c.el.querySelector("#" + id)!))).toEqual([28, 28, 28]);
+      });
+
       test("drawn anew under another key midway: it goes on as it did", async () => {
         const c = begin(), old = two(23);
         c.draw(old, 2);

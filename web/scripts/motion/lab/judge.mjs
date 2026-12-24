@@ -33,7 +33,7 @@ export function judge({ F: all, marks, moves }, { mode = "end", foot = 20 } = {}
   // Room under the last row filled by words written over others: those go down by as much.
   const filled = F.flatMap((f, i) => (i && F[i - 1].log === f.log && F[i - 1].room - f.room > 1 ? [{ t: at(f), px: F[i - 1].room - f.room, fell: new Map() }] : []));
   const fills = (k, d, t) => filled.some((x) => t >= x.t && t < x.t + 500 && x.fell.set(k, (x.fell.get(k) ?? 0) + d).get(k) < x.px + 2);
-  let down = 0, worst = 0;
+  let down = 0, worst = 0, far = -Infinity;
   for (let i = 0; i < D.length; i++) {
     if (!D[i]) continue;
     const f = F[i + 1];
@@ -46,7 +46,10 @@ export function judge({ F: all, marks, moves }, { mode = "end", foot = 20 } = {}
       // Up out of sight it is at its place at once, and nobody sees it.
       if (Math.abs(past) > 6 && (d > 0 || seen(f, top, h)) && (!snap || Math.abs(past) > Math.abs(snap[1]))) snap = [k, past, top];
     }
-    if (snap && mode !== "scroll") add("jump", f, snap[1], `${snap[0]} at ${snap[2]} dt ${Math.round(D[i].dt)}`);
+    // More than a pane of it come in one frame, what was on its way with it: at its place at once, and all that
+    // comes with it till that is painted (engine.ts now).
+    if (f.sh - F[i].sh + Math.max(0, ...F[i].M.map((m) => m[3])) > f.ch) far = f.t + 60;
+    if (snap && f.t > far && mode !== "scroll") add("jump", f, snap[1], `${snap[0]} at ${snap[2]} dt ${Math.round(D[i].dt)}`);
     // Under a wheel all goes alike: what does not grew or shrank under the eyes.
     if (mode === "scroll" && D[i].d.length > 1) {
       const by = D[i].d.map((x) => x[1]).sort((a, b) => a - b), mid = by[by.length >> 1], odd = D[i].d.reduce((m, x) => (Math.abs(x[1] - mid) > Math.abs(m[1] - mid) ? x : m));
