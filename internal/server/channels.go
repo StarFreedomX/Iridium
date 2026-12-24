@@ -516,6 +516,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
+	namedNode := req.Session != "" && (req.Node != "" || strings.Contains(req.Session, "/"))
 	if err := s.memberNode(&req); err != nil {
 		s.error(w, r, err)
 		return
@@ -525,6 +526,12 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 	// puts itself in, as an agent here does (joinsItself).
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
+	if s.isLinkCaller(c) && namedNode {
+		if err := s.linkNamedSession(ctx, c, ch, &req); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
 	itself := false
 	if !s.nonGuest(c) {
 		if a, ok := s.joinsItself(c, ch, req); ok {

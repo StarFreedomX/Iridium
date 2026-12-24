@@ -1,0 +1,172 @@
+package server
+
+import (
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/satori"
+)
+
+func mustLinkID(t *testing.T, on *live, peer string) string {
+	t.Helper()
+	lid, ok := on.s.links.Of(peer)
+	if !ok {
+		t.Fatalf("no link on %s for %s", on.s.self, peer)
+	}
+	return lid
+}
+
+func joinChannel(t *testing.T, at *live, name string, g int64) string {
+	t.Helper()
+	var made satori.Channel
+	at.wantSat(200, "web", "channel.create", map[string]any{
+		"data":  map[string]any{"name": name},
+		"_data": map[string]any{"cwd": atHost(at.work)},
+	}, &made)
+	if err := at.s.st.Assign(made.ID, g, true); err != nil {
+		t.Fatal(err)
+	}
+	return made.ID
+}
+
+func joinHostedAgent(t *testing.T, at *live, room string) string {
+	t.Helper()
+	var before api.ChannelMembers
+	at.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &before)
+	seen := map[string]bool{}
+	for _, m := range before.Members {
+		if m.Session != "" {
+			seen[m.Session] = true
+		}
+	}
+	var ms api.ChannelMembers
+	at.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" && !seen[m.Session] {
+			return m.Session
+		}
+	}
+	t.Fatalf("no new agent session in %s", room)
+	return ""
+}
+
+func TestLinkJoinNamedSession(t *testing.T) {
+	t.Parallel()
+	a := startWith(t, withDiscover(t))
+	b := startWith(t, withDiscover(t))
+	c := startWith(t, withDiscover(t))
+
+	pairNamed(t, a, b, "To-node-a", "node-a")
+	pairNamed(t, b, c, "To-node-b", "node-b")
+	pairNamed(t, a, c, "To-node-a-c", "node-a-c")
+	bFromA := mustLinkID(t, b, a.s.self)
+	cFromB := mustLinkID(t, c, b.s.self)
+
+	// Let B attach C's sessions when B's own person pulls one in.
+	for _, login := range []string{gate.HostID, b.s.meID()} {
+		if login != "" {
+			c.want(200, "socket", "PUT", grantPath("link:"+cFromB, b.s.personID(login)), api.MachineGrant{Admin: true, Bash: true, All: true, Harness: []string{"*"}}, nil)
+		}
+	}
+
+	ga, err := a.s.st.AddWorkspace("ga", a.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gb, err := b.s.st.AddWorkspace("gb", b.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gbSecret, err := b.s.st.AddWorkspace("gb-secret", b.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gc, err := c.s.st.AddWorkspace("gc", c.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aRoom := joinChannel(t, a, "a-room", ga)
+	bRoom := joinChannel(t, b, "b-room", gb)
+	bHeld := joinChannel(t, b, "b-held", gb)
+	bSecret := joinChannel(t, b, "b-secret", gbSecret)
+	cRoom := joinChannel(t, c, "c-room", gc)
+
+	aSid := joinHostedAgent(t, a, aRoom)
+	cMissing := joinHostedAgent(t, c, cRoom)
+	cHidden := joinHostedAgent(t, c, cRoom)
+	cVisible := joinHostedAgent(t, c, cRoom)
+
+	// B holds cHidden only in bSecret (unshared) and cVisible in bHeld (shared).
+	b.want(200, "web", "POST", "/v1/internal/channels/"+bSecret+"/members", api.NewMember{Session: c.s.self + "/" + cHidden}, nil)
+	b.want(200, "web", "POST", "/v1/internal/channels/"+bHeld+"/members", api.NewMember{Session: c.s.self + "/" + cVisible}, nil)
+
+	aMe := a.s.personID(a.s.meID())
+	bRoomRef := b.s.self + "/" + bRoom
+	aAgent := "agent-in:" + aSid
+
+	callAdd := func(as string, req api.NewMember) (int, string) {
+		t.Helper()
+		var out api.Error
+		code := a.do(as, "POST", "/v1/internal/channels/"+url.PathEscape(bRoomRef)+"/members", req, &out)
+		return code, out.Message
+	}
+
+	// Without Admin, asking for an unheld C session still hits the named-session rule first.
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, aMe), api.MachineGrant{Guilds: []int64{gb}, Harness: []string{"*"}}, nil)
+	codeNoAdmin, msgNoAdmin := callAdd(aAgent, api.NewMember{Session: c.s.self + "/" + cMissing})
+	if codeNoAdmin != 403 || !strings.Contains(msgNoAdmin, "POST internal/channels/"+bRoom+"/members session=<node>/<session>") || strings.Contains(msgNoAdmin, "it needs Admin") {
+		t.Fatalf("without Admin, unheld C session: %d %q", codeNoAdmin, msgNoAdmin)
+	}
+
+	// Grant gbSecret to another account on A so bSecret is shared on the Link as a whole (linkRecord is true),
+	// verifying linkNamedSession checks the caller's own visibility.
+	aOther := a.s.personID(a.addPanel("other"))
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, aOther), api.MachineGrant{Guilds: []int64{gbSecret}}, nil)
+
+	// Grant Admin + Bash on gb to A's person; unheld and hidden C sessions must return the exact same text.
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, aMe), api.MachineGrant{Admin: true, Bash: true, Guilds: []int64{gb}, Harness: []string{"*"}}, nil)
+	codeMissing, msgMissing := callAdd(aAgent, api.NewMember{Session: c.s.self + "/" + cMissing})
+	codeHidden, msgHidden := callAdd(aAgent, api.NewMember{Session: c.s.self + "/" + cHidden})
+	if codeMissing != 403 || codeHidden != 403 || msgMissing != msgHidden {
+		t.Fatalf("missing vs hidden mismatch:\nmissing (%d): %q\nhidden  (%d): %q", codeMissing, msgMissing, codeHidden, msgHidden)
+	}
+	codePerson, msgPerson := callAdd("web", api.NewMember{Session: c.s.self + "/" + cMissing})
+	if codePerson != 403 || !strings.Contains(msgPerson, "POST internal/channels/"+bRoom+"/members session=<node>/<session>") {
+		t.Fatalf("person unheld C session: %d %q", codePerson, msgPerson)
+	}
+	codePersonHidden, msgPersonHidden := callAdd("web", api.NewMember{Session: c.s.self + "/" + cHidden})
+	if codePersonHidden != 403 || msgPersonHidden != msgPerson {
+		t.Fatalf("person hidden vs missing mismatch:\nhidden  (%d): %q\nmissing: %q", codePersonHidden, msgPersonHidden, msgPerson)
+	}
+
+	// Naming A's own node from A's agent is also refused.
+	codeSelf, msgSelf := callAdd(aAgent, api.NewMember{Session: a.s.self + "/" + aSid})
+	if codeSelf != 403 || !strings.Contains(msgSelf, "POST internal/channels/"+bRoom+"/members session=<node>/<session>") {
+		t.Fatalf("agent naming own node: %d %q", codeSelf, msgSelf)
+	}
+
+	// A C session B already holds in a visible channel can be added by A's agent.
+	if code, msg := callAdd(aAgent, api.NewMember{Session: c.s.self + "/" + cVisible}); code != 200 {
+		t.Fatalf("visible held C session: %d %q", code, msg)
+	}
+	if !b.s.ch.In(bRoom, cVisible) {
+		t.Fatalf("expected %s in %s", cVisible, bRoom)
+	}
+
+	// A session archived from bRoom can be brought back by A's agent with <B>/<session>.
+	bArchived := joinHostedAgent(t, b, bRoom)
+	b.want(200, "web", "DELETE", "/v1/internal/channels/"+bRoom+"/members/"+url.PathEscape(ident.AgentOf(b.s.self, bArchived))+"?archive=1", nil, nil)
+	if b.s.ch.In(bRoom, bArchived) {
+		t.Fatalf("expected %s archived out of %s", bArchived, bRoom)
+	}
+	if code, msg := callAdd(aAgent, api.NewMember{Session: b.s.self + "/" + bArchived}); code != 200 {
+		t.Fatalf("archived B session in target channel: %d %q", code, msg)
+	}
+	if !b.s.ch.In(bRoom, bArchived) {
+		t.Fatalf("expected %s restored into %s", bArchived, bRoom)
+	}
+}

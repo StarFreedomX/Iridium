@@ -239,6 +239,46 @@ func (s *Server) usesAgent(c caller, ch, id string) (*api.SessionState, error) {
 	return s.using(c, id)
 }
 
+// linkNamedSession checks a Link caller that names a session's node explicitly
+// (session=<node>/<session>, or node with session). Only a session this node
+// already holds on that node, visible and usable by the caller, proceeds; an
+// agent naming its own node is refused here too so it cannot bypass joinsThere.
+func (s *Server) linkNamedSession(ctx context.Context, c caller, ch string, req *api.NewMember) error {
+	refused := &access.Denied{
+		What: "adding an existing session to a channel",
+		Rule: "over a Link an agent brings in only itself or one beside it in its channel, by its ID alone; any other session is brought in from " +
+			s.ownName() + ", by one of its own people or an agent in a turn they called there (POST internal/channels/" + ch + "/members session=<node>/<session>)",
+	}
+	if strings.HasPrefix(c.Login, ident.AgentPrefix) && req.App == c.App {
+		return refused
+	}
+	id, err := s.sessionArg(ctx, c, req.Session)
+	if err != nil || id == "" {
+		return refused
+	}
+	if _, is := s.ch.Channel(id); is {
+		return refused
+	}
+	r, far := s.farOf(id)
+	if req.App != "" {
+		if !far || r.App != req.App {
+			return refused
+		}
+	} else if far {
+		return refused
+	}
+	if !slices.ContainsFunc(s.ch.Of(s.st.Now(id)), func(inCh string) bool { return s.entersHere(c, inCh) }) &&
+		s.st.Kept(archivedKey(ch, ident.AgentOf(s.self, id))) == "" {
+		return refused
+	}
+	agentSt, err := s.usesAgent(c, ch, id)
+	if err != nil || agentSt.Channel {
+		return refused
+	}
+	req.Session, req.Node, req.App = id, "", ""
+	return nil
+}
+
 // joinsItself is c, another Iridium's agent by its login there ("agent:<session>"), putting its
 // own session in channel ch, one its link shares (nonGuestAt; docs/link.md "加入"), as that agent's
 // ir here is (linkAgent): its session kept as that Iridium's (far:), a member here as one that
