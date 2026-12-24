@@ -229,6 +229,7 @@ type joinedPrompt struct {
 
 type inflightPrompt struct {
 	session string
+	text    string
 	blocks  []map[string]any
 	retries int
 }
@@ -725,7 +726,7 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	ch := make(chan reply, 1)
 	d.pending[m.ID] = ch
 	session := d.session
-	d.inFlight[m.ID] = inflightPrompt{session: session, blocks: blocks}
+	d.inFlight[m.ID] = inflightPrompt{session: session, text: text, blocks: blocks}
 	d.mu.Unlock()
 	if err := d.write(request(m.ID, "session/prompt", map[string]any{"sessionId": session, "prompt": blocks})); err != nil {
 		d.mu.Lock()
@@ -1407,6 +1408,7 @@ func (d *Driver) response(f *frame, replay bool) {
 		}
 		return
 	}
+	p, ours := d.inFlight[id]
 	delete(d.inFlight, id)
 	var s stopped
 	if json.Unmarshal(f.Result, &s) != nil || s.StopReason == "" {
@@ -1420,6 +1422,11 @@ func (d *Driver) response(f *frame, replay bool) {
 			}
 		}
 		return
+	}
+	// One sent as a turn ran, its answer here before Send has the lock again: taken first. Taken by
+	// Send after its turn is over, it would begin one that nothing ends.
+	if ours && !replay && slices.Contains(d.waiting, id) {
+		d.tookLocked(id, p.text)
 	}
 	compacted := id != "" && id == d.compacting.id
 	if compacted {
