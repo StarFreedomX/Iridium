@@ -33,7 +33,7 @@
 ## 特色与技术手段
 
 - **纯 Go 零 cgo 单二进制（~17.9 MB）**：基于 `modernc.org/sqlite`、`purego`、`yamux` 多路复用与 Brotli 预压缩前端资源，搭配 MyGo 原生桌面壳与系统通知，单个可执行文件即可覆盖服务端、网页端与客户端。
-- **独立 `hold` 进程托管**：受管 Agent 运行于独立守护进程，Iridium 重启或升级不中断进行中的回合；同时支持自动发现、实时观察并接管本机终端中已启动的会话。
+- **独立 `hold` 进程托管**：受管 Agent 运行于独立守护进程，Iridium 重启或升级不中断进行中的回合；本机终端里已有的会话可以搜索后导入。
 - **空频道发牌 & 角色卡**：新建频道直接展开扇形手牌一键拉起本机或远端节点 Agent，可按需调整模型与思考强度；支持将头像、人格与色标保存为可复用角色卡，并兼容导入 DSH Desktop / OMD 人格。
 - **频道自动化 & 低延迟语音房间**：支持 `/命令`、关键词与 `cron` 定时触发频道脚本；每个文件夹组内置基于 WebRTC 与 RNNoise 降噪的低延迟语音房间。
 - **零明文凭据注入 & 统一权限**：密钥加密存于本地凭据库，`ir run --secret` 按需注入子进程并在输出与消息记录中自动打码；本机、单向 Link、个人电脑与凭据共用统一名单与三种身份（`Master` / `Member` / `Restricted`）。
@@ -122,7 +122,7 @@ ir github                                                               # 查看
 
 | 主题 | 文档 |
 |---|---|
-| **上手与运维** | [新用户上手与 0.3.0 配对指南](docs/getting-started.md) · [部署指南](docs/deploy.md) · [公网访问](docs/public.md) |
+| **上手与运维** | [新用户上手与 Link 配对指南](docs/getting-started.md) · [部署指南](docs/deploy.md) · [公网访问](docs/public.md) |
 | **架构与协议** | [术语表](GLOSSARY.md) · [节点与身份](docs/node.md) · [多节点 Link](docs/link.md) · [路由设计](docs/route.md) · [应用接口 (Satori)](docs/satori.md) · [内部接口](docs/api.md) |
 | **权限与安全** | [权限与单向 Link](docs/access.md) · [网页层与 Passkey](docs/web.md) · [TOKEN 门与权限](docs/gate.md) |
 | **功能与客户端** | [客户端与桌面窗口](docs/app.md) · [频道与角色](docs/channels.md) · [接入别的电脑](docs/exec.md) · [终端与 PTY](docs/term.md) · [语音房间](docs/voice.md) |
