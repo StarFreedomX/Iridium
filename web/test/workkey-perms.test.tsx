@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, knowMe } from "../src/api/client";
 import type { SessionState, TurnHolder } from "../src/api/types.gen";
 import type { AgentRow } from "../src/chat/channel/lib";
+import { lendActs } from "../src/chat/channel/menu";
 import { lendWork, unlendWork, WorkKey } from "../src/chat/channel/workkey";
 import { t } from "../src/i18n";
 
@@ -129,4 +130,31 @@ test("the one holder left has no way to revoke", async () => {
   const strip = document.body.querySelector(`[data-testid="turn-perms-${SID}"]`);
   expect(strip?.textContent).toContain("kumo");
   expect(strip?.querySelector("button")).toBeNull();
+});
+
+test("WorkKey's rows call their agent in the composer, by what calls it, the panel shut; no key where nothing may be said", async () => {
+  const unnamed: AgentRow = { session: "s2", member: "home/agent:s2", agent: "claude", nick: "Opus", call: "home/agent:s2", name: "Opus", status: "running", on: [] };
+  const back = () => ({ ...makeState(), tasks: [{ id: "t1", kind: "shell", description: "sleep 9", since: 1 }] }) as unknown as SessionState;
+  lendWork(CH, { agents: [agent, unnamed], stateAt: back, msgs: [], jump: () => {}, may: true, solo: false });
+  const keys = () => [...document.body.querySelectorAll<HTMLElement>(`[role="menuitem"][aria-label="${t("channel.call")}"]`)];
+  const frame = () => act(async () => void (await new Promise((r) => requestAnimationFrame(() => r(undefined)))));
+
+  const call = vi.fn();
+  const takeBack = lendActs(CH, { call });
+  const el = await draw(<WorkKey id={CH} />);
+  const trigger = el.querySelector<HTMLButtonElement>("button")!;
+  for (const [i, to] of ["Keiji", "home/agent:s2"].entries()) {
+    await act(async () => trigger.click());
+    expect(keys()).toHaveLength(2);
+    await act(async () => keys()[i]!.click());
+    await frame();
+    expect(call).toHaveBeenLastCalledWith(to);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  }
+  expect(call).toHaveBeenCalledTimes(2);
+
+  takeBack();
+  await act(async () => trigger.click());
+  expect(document.body.querySelector(".wb-task")).toBeTruthy();
+  expect(keys()).toHaveLength(0);
 });

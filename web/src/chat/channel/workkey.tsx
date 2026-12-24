@@ -4,14 +4,14 @@
 // to the background, Codex's subagents, dsh's jobs). Folded it is one shape whatever the count: the
 // faces of those at work overlapped (3 on a computer, 2 on a phone), how many they are, a tiny faint
 // dot breathing; it grows only with the count. Pressed, the top bar's own panel: each agent a group,
-// its row (what its turn is at, or 后台, and how long; pressed, its tasks folded; ⌖ to the message
-// it writes; ■ stops the turn), its
+// its row (what its turn is at, or 后台, and how long; pressed, its tasks folded; @ calls it in the
+// composer; ⌖ to the message it writes; ■ stops the turn), its
 // tasks under it (sort, what, steps, how long; ■ where the agent stops one alone; a subagent's
 // pressed, its record in a window over the page, recordwindow.tsx). The members' old 在干活的子代理 are its tasks too. A task ended stays a
 // moment, marked done. A stop key asks once (确认停止) before it stops. A chat of one agent has it
 // too, its turn at work (kumo, 2026-12-07).
 import { Menu } from "@base-ui/react/menu";
-import { Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareDashed, X } from "lucide-react";
+import { AtSign, Bot, ChevronRight, ListChecks, LocateFixed, Square, SquareDashed, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { revokeTurnPermission } from "../../chats";
@@ -36,7 +36,8 @@ import { heldLog } from "./log";
 import { seek } from "./seek";
 import { oneID, personPattern, recordOf, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
-import { agentRow, worksFor, type AgentRow, type Msg } from "./lib";
+import { agentRow, callOf, worksFor, type AgentRow, type Msg } from "./lib";
+import { actsOf } from "./menu";
 import { atWork, clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents (a node's
@@ -228,7 +229,7 @@ export function useChannelWork(id: string, members: ChannelMembers | undefined, 
 
   const label = t("bar.label");
 
-  return { l, ws, since, on: !!(l && on), switched, now, me, binds, list, label };
+  return { id, l, ws, since, on: !!(l && on), switched, now, me, binds, list, label };
 }
 
 export type ChannelWorkView = ReturnType<typeof useChannelWork>;
@@ -263,6 +264,8 @@ export function WorkFaces({ work, phone }: { work: ChannelWorkView; phone: boole
 export function WorkGroups({ work }: { work: ChannelWorkView }) {
   if (!work.l || !work.on) return null;
   const l = work.l;
+  // The page's composer's @, lent to one who may write here (menu.ts lendActs).
+  const call = actsOf(work.id).call;
   return (
     <div className="g-stagger flex flex-col">
       {work.ws.map((w) => {
@@ -282,6 +285,7 @@ export function WorkGroups({ work }: { work: ChannelWorkView }) {
             binds={work.binds}
             {...(st?.turnHolders ? { holders: st.turnHolders } : {})}
             revoked={!!st?.turnRevoked}
+            {...(call ? { call: () => call(callOf(w.a)) } : {})}
             {...(m ? { jump: () => l.jump(m.n) } : {})}
             record={(task) => subOf(work.list, rec, task)}
           />
@@ -360,8 +364,9 @@ function StopSure({ label, run }: { label: string; run: () => Promise<unknown> }
 /** The key's room where a row has none, so the timers stand in one column. */
 const NoKey = () => <span aria-hidden className="w-6 shrink-0 pointer-coarse:w-8" />;
 
-const TIMER = "w-[7ch] shrink-0 text-right text-xs text-ink-4 tabular-nums";
-const ROW = "flex min-w-0 items-center gap-1";
+// Its end stands in one column, the room at its left the name's; no gap between a finger's keys, wide as they are.
+const TIMER = "min-w-[5ch] shrink-0 text-right text-xs text-ink-4 tabular-nums";
+const ROW = "flex min-w-0 items-center gap-1 pointer-coarse:gap-0";
 
 const kindIcon = { agent: Bot, shell: TerminalIcon, task: ListChecks } as const;
 const kindWord = { agent: "bar.agent", shell: "bar.shell", task: "bar.task" } as const;
@@ -413,8 +418,19 @@ function TurnHolderChip({
   );
 }
 
+/** A key at a row's right that shuts the panel as it is pressed. */
+function RowKey({ label, icon, run }: { label: string; icon: ReactNode; run: () => void }) {
+  return (
+    <Tip label={label} side="top">
+      <Menu.Item aria-label={label} onClick={run} className="g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-3 outline-none data-highlighted:g-picked-in data-highlighted:text-ink pointer-coarse:size-8">
+        {icon}
+      </Menu.Item>
+    </Tip>
+  );
+}
+
 /** One agent's group in the panel: its row, then its tasks. The row itself only folds its tasks
- *  (none, it is no key at all); going to its message and stopping it are keys of their own at its
+ *  (none, it is no key at all); calling it, going to its message and stopping it are keys of their own at its
  *  right (kumo + Neon, 2026-11-26: the whole row a jump was too easy to press). */
 function Group({
   w,
@@ -426,6 +442,7 @@ function Group({
   binds,
   holders,
   revoked,
+  call,
   jump,
   record,
 }: {
@@ -438,6 +455,7 @@ function Group({
   binds: readonly Bind[];
   holders?: TurnHolder[];
   revoked?: boolean;
+  call?: () => void;
   jump?: () => void;
   record: (t: Shown) => Session | undefined;
 }) {
@@ -481,15 +499,9 @@ function Group({
         ) : (
           <div className={cn(ITEM, "min-w-0 flex-1 gap-2 data-highlighted:bg-transparent")}>{body}</div>
         )}
-        {replying && jump ? (
-          <Tip label={t("bar.locate")} side="top">
-            <Menu.Item aria-label={t("bar.locate")} onClick={jump} className="g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-3 outline-none data-highlighted:g-picked-in data-highlighted:text-ink pointer-coarse:size-8">
-              <LocateFixed size={13} aria-hidden />
-            </Menu.Item>
-          </Tip>
-        ) : (
-          <NoKey />
-        )}
+        {/* After a frame: the panel shuts first, and the composer keeps the focus it is given. */}
+        {call && <RowKey label={t("channel.call")} icon={<AtSign size={13} aria-hidden />} run={() => requestAnimationFrame(call)} />}
+        {replying && jump ? <RowKey label={t("bar.locate")} icon={<LocateFixed size={13} aria-hidden />} run={jump} /> : <NoKey />}
         {replying && may ? <StopSure label={t("bar.stop")} run={() => stopTurn(rec)} /> : <NoKey />}
       </div>
       {showPerms && (
@@ -506,15 +518,16 @@ function Group({
           )}
         </div>
       )}
-      {!shut && w.tasks.map((x) => <TaskRow key={x.id} session={rec} task={x} now={now} may={may} sub={record(x)} />)}
+      {!shut && w.tasks.map((x) => <TaskRow key={x.id} session={rec} task={x} now={now} may={may} calls={!!call} sub={record(x)} />)}
     </>
   );
 }
 
 /** A task's row, under its agent's: its sort, what it does, its steps, how long; a subagent's
  *  with a session of its own (sub) opens its record in the record's window (recordopen.ts),
- *  fetched ahead as the row is drawn and pointed at. */
-function TaskRow({ session, task, now, may, sub }: { session: string; task: Shown; now: number; may: boolean; sub?: Session }) {
+ *  fetched ahead as the row is drawn and pointed at. calls: its agent's row has an @ key, whose
+ *  room it keeps. */
+function TaskRow({ session, task, now, may, calls, sub }: { session: string; task: Shown; now: number; may: boolean; calls: boolean; sub?: Session }) {
   const id = sub?.id;
   const keys = useAhead(id ? () => void recordAhead(id) : undefined, [id]);
   const open = sub && (() => showRecord(sub.id, subName(sub)));
@@ -539,6 +552,7 @@ function TaskRow({ session, task, now, may, sub }: { session: string; task: Show
       <Menu.Item disabled={!open || done} onClick={open} {...keys} className={cn(ITEM, "min-w-0 flex-1 gap-2 pl-8 data-disabled:data-highlighted:bg-transparent", !open && !done && "data-disabled:opacity-100")}>
         {body}
       </Menu.Item>
+      {calls && <NoKey />}
       <NoKey />
       {task.stop && may && !done ? (
         <StopSure

@@ -287,7 +287,8 @@ export function TopRight({ id }: { id: string }) {
         />
         <MenuPortal>
           <Menu.Positioner side="bottom" align="end" sideOffset={6} collisionPadding={8} className="z-50">
-            <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, "w-[min(calc(344px*var(--s)),calc(100vw-16px))]")}>
+            {/* On a phone as wide as the work key's panel, whose rows it has. */}
+            <Menu.Popup finalFocus={false} className={cn(POPUP, SUB, phone ? "w-[min(calc(400px*var(--s)),calc(100vw-16px))]" : "w-[min(calc(344px*var(--s)),calc(100vw-16px))]")}>
               <Paged>
                 <div className="g-stagger flex flex-col">
                   {showPhoneWork && (
