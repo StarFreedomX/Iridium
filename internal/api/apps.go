@@ -702,6 +702,9 @@ type PeerLinkAccess struct {
 // may use.
 type Needs struct {
 	Pending []Need `json:"pending"`
+	// Applied: the applications (NeedConnect) made while Settings.Apply is off, for who would answer
+	// them: not among Pending, so nothing counts or tells of them; denied (deleted), never allowed.
+	Applied []Need `json:"applied,omitempty"`
 	// EscalatedAt: latest timestamp (ms) an agent approver escalated a permission ask, so clients
 	// refresh GET internal/approvals immediately.
 	EscalatedAt int64 `json:"escalatedAt,omitempty"`

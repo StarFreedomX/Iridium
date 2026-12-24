@@ -96,6 +96,9 @@ type Public struct {
 	// tunnel) is still this machine's own, the host, as with none: the desktop app's window stays
 	// in (docs/app.md "公网"). Set by the desktop app only.
 	LocalWindow bool `json:"localWindow,omitempty"`
+	// Apply: 允许申请. Off, one with no login here still applies, told to no one, and cannot be
+	// allowed (docs/web.md "申请账号").
+	Apply bool `json:"apply,omitempty"`
 }
 
 // BasePort is where a new config's port is looked for from (kumo #599): the first free one up.

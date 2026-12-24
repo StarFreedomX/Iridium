@@ -35,8 +35,9 @@ func (s *Server) wireNeeds() {
 	s.asks.restoreApprovals(s.relay.RestoreApproval)
 	s.more = &moreNeeds{askSeen: map[string]int64{}}
 	s.asks.more = func() []api.Need {
-		return append(append(append(s.askNeeds(), s.bindNeeds()...), s.linkAccessNeeds()...), append(append(s.linkOfferNeeds(), s.computerNodeNeeds()...), s.connectNeeds()...)...)
+		return append(append(append(s.askNeeds(), s.bindNeeds()...), s.linkAccessNeeds()...), append(s.linkOfferNeeds(), s.computerNodeNeeds()...)...)
 	}
+	s.asks.applied = func() ([]api.Need, bool) { return s.connectNeeds(), s.connects.open() }
 	s.asks.escalatedAt = s.escAt.Load
 	s.ss.Watch(func(n session.Notice) {
 		switch n.Kind {
@@ -211,7 +212,7 @@ func (s *Server) streamFilter(c caller) func(key string, v []byte) []byte {
 			if json.Unmarshal(v, &n) != nil {
 				return v
 			}
-			n.Pending = s.needsFor(c, n.Pending)
+			n.Pending, n.Applied = s.needsFor(c, n.Pending), s.needsFor(c, n.Applied)
 			b, _ := json.Marshal(n)
 			return b
 		}
@@ -251,7 +252,7 @@ func (s *Server) listNeeds(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n := s.asks.everything()
-	n.Pending = s.needsFor(c, n.Pending)
+	n.Pending, n.Applied = s.needsFor(c, n.Pending), s.needsFor(c, n.Applied)
 	reply(w, http.StatusOK, n)
 }
 

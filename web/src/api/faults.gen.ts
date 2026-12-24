@@ -23,6 +23,8 @@ export const FAULTS = {
   answered: { told: false },
   /** the app's ask to log in ran out */
   app_expired: { told: false },
+  /** 允许申请 is off: an application can be deleted, not allowed */
+  apply_off: { told: false },
   /** the approvers approve each other */
   approver_loop: { told: false },
   /** the passkey is not right */

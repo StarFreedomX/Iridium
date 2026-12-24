@@ -144,6 +144,7 @@ var (
 	BuiltIn            = register(Kind{Code: "built_in", Status: http.StatusUnprocessableEntity, Means: "built in, not changed"})
 	NameTaken          = register(Kind{Code: "name_taken", Status: http.StatusConflict, Means: "the name is taken"})
 	BotConnected       = register(Kind{Code: "bot_connected", Status: http.StatusConflict, Means: "the Bot has a TOKEN already"})
+	ApplyOff           = register(Kind{Code: "apply_off", Status: http.StatusConflict, Means: "允许申请 is off: an application can be deleted, not allowed"})
 	AlreadyLinked      = register(Kind{Code: "already_linked", Status: http.StatusConflict, Means: "that Iridium is linked here already"})
 	ComputerTaken      = register(Kind{Code: "computer_taken", Status: http.StatusConflict, Means: "another Iridium linked here has the computer's name"})
 	BadName            = register(Kind{Code: "bad_name", Status: http.StatusUnprocessableEntity, Means: "not a name (nameError says which rule)"})

@@ -14,6 +14,9 @@ type Settings struct {
 	// Beta: Beta 更新, betas (b.1a2b3c4) offered as updates too, wherever the update is looked
 	// for (config update.beta; kumo, 2026-12-09). Off: stable releases only.
 	Beta bool `json:"beta"`
+	// Apply: 允许申请, off at first (config public.apply; kumo, 2026-12-24): off, applications for
+	// an account or a connection are kept in Needs.Applied, to be deleted only.
+	Apply bool `json:"apply"`
 	// Sync: 同步更新, the linked Iridiums (their apps here) this one updates with, both ways (config
 	// update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
 	Sync []string `json:"sync"`
@@ -87,6 +90,7 @@ type SettingsPatch struct {
 	Modes      map[string]string `json:"modes,omitempty"`
 	Lang       *string           `json:"lang,omitempty"`
 	Beta       *bool             `json:"beta,omitempty"`
+	Apply      *bool             `json:"apply,omitempty"`
 	LinkOrder  *[]string         `json:"linkOrder,omitempty"`
 	LinkDirect *LinkDirectPatch  `json:"linkDirect,omitempty"`
 	Reserve    *ReservePatch     `json:"reserve,omitempty"`

@@ -37,7 +37,9 @@ type needs struct {
 	bindApproval       func(api.Need) api.Need
 	onApprovalResolved func(api.Need, string) bool
 	// more: the needs kept elsewhere (needs_more.go: sessions' asks), carried with these.
-	more        func() []api.Need
+	more func() []api.Need
+	// applied: the applications waiting, and whether one may be allowed (connectask.go).
+	applied     func() ([]api.Need, bool)
 	escalatedAt func() int64
 	pub         sync.Mutex // one publish at a time: the last one set carries the latest
 	pmu         sync.Mutex
@@ -293,10 +295,19 @@ func (cs *needs) pending() api.Needs {
 // everything is the pending needs and the more ones, oldest first.
 func (cs *needs) everything() api.Needs {
 	out := cs.pending()
+	byAge := func(a, b api.Need) int { return int(a.CreatedAt - b.CreatedAt) }
 	if cs.more != nil {
 		out.Pending = append(out.Pending, cs.more()...)
-		slices.SortStableFunc(out.Pending, func(a, b api.Need) int { return int(a.CreatedAt - b.CreatedAt) })
 	}
+	if cs.applied != nil {
+		if l, open := cs.applied(); open {
+			out.Pending = append(out.Pending, l...)
+		} else {
+			out.Applied = l
+			slices.SortStableFunc(out.Applied, byAge)
+		}
+	}
+	slices.SortStableFunc(out.Pending, byAge)
 	if cs.escalatedAt != nil {
 		out.EscalatedAt = cs.escalatedAt()
 	}

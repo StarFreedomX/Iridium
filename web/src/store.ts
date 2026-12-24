@@ -172,6 +172,13 @@ export const useVoiceRooms = () => useCarried<Record<string, { id: number; name:
 export const useUpdateState = () => useCarried<UpdateState>("update");
 /** What agents' ir asked a panel for (invites, tokens); none for a terminal that may not answer. */
 export const useConfirms = () => useCarried<Needs>("needs")?.pending ?? NONE;
+/** The applications (申请账号, 申请连接) waiting: those in useConfirms, or with 允许申请 off those told
+ *  of nowhere else, which can only be deleted (api.Needs applied). */
+export function useApplied(): { list: Needs["pending"]; closed: boolean } {
+  const n = useCarried<Needs>("needs");
+  if (n?.applied?.length) return { list: n.applied, closed: true };
+  return { list: n?.pending.filter((c) => c.kind === "connect") ?? NONE, closed: false };
+}
 const NONE: Needs["pending"] = [];
 /** Pairing: whether apps may ask to pair (on till turned off). */
 
