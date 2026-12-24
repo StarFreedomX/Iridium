@@ -182,7 +182,7 @@ type Host interface {
 	// ReadsChanged: how far channel ch is read changed.
 	ReadsChanged(ch string)
 	// Resolve the targets before delivery. Apply only accepted messages.
-	PlanStatus(ch, session string, st satori.TurnStatus) StatusPlan
+	PlanStatus(ch, session, body string, st satori.TurnStatus) StatusPlan
 	// HandoffNeed asks a person about a failed handoff. A later attempt at the
 	// same message can update or clear just that request.
 	HandoffNeed(ch, session string, seq int64, previous, need string)
@@ -374,8 +374,8 @@ type StatusPlan struct {
 // applyStatus applies status, said by sender in its turn in ch, and is the wait its message says.
 // alone: the tag without words or buttons; one that says again what stands (saysAgain) leaves it,
 // and makes no message.
-func (r *Relay) applyStatus(ch, sender, turn string, seq int64, status satori.TurnStatus, alone bool) *channel.WaitNote {
-	plan := r.host.PlanStatus(ch, sender, status)
+func (r *Relay) applyStatus(ch, sender, turn string, seq int64, body string, status satori.TurnStatus, alone bool) *channel.WaitNote {
+	plan := r.host.PlanStatus(ch, sender, body, status)
 	if alone && r.saysAgain(sender, ch, plan.Wait) {
 		if plan.Wait == nil {
 			r.MarkChannelState(sender, ch)

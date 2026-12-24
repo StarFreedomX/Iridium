@@ -486,7 +486,7 @@ func (r *Relay) say(id string, st *saying, text, origin string) {
 	buttons := replyButtons(status.Buttons)
 	var waitNote *channel.WaitNote
 	if status.Has {
-		waitNote = r.applyStatus(ch, id, st.turn, st.seq, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
+		waitNote = r.applyStatus(ch, id, st.turn, st.seq, clean, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
 	}
 	r.requestSecrets(id, st.turn, ch, status)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {
@@ -736,7 +736,7 @@ func (r *Relay) rest(id, origin string) {
 		buttons := replyButtons(status.Buttons)
 		var waitNote *channel.WaitNote
 		if status.Has {
-			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
+			waitNote = r.applyStatus(st.ch, id, st.turn, st.seq, clean, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
 		}
 		r.requestSecrets(id, st.turn, st.ch, status)
 		if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {

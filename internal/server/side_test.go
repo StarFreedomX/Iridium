@@ -709,7 +709,7 @@ func TestChannelTurnMarkEnforcement(t *testing.T) {
 	}
 	l.answer("socket", api.CardAnswer{Card: usesTool("unmarked tool turn ASK"), Option: "allow"})
 	l.waitReply("web", ch, "ok: unmarked tool turn ASK")
-	l.waitReply("web", ch, "stopped without marking its status")
+	l.waitReply("web", ch, "ended without a status tag")
 
 	// 3) Another, marked while its tool waits to be allowed: none.
 	ask := usesTool("marked tool turn ASK")
@@ -726,7 +726,7 @@ func TestChannelTurnMarkEnforcement(t *testing.T) {
 	}
 	nudges := 0
 	for _, m := range ms {
-		if m.Kind == "said" && strings.Contains(m.Text, "stopped without marking its status") {
+		if m.Kind == "said" && strings.Contains(m.Text, "ended without a status tag") {
 			nudges++
 		}
 	}
@@ -855,7 +855,7 @@ func TestNeedInitiatorChain(t *testing.T) {
 	}
 	l.answer("socket", api.CardAnswer{Card: ask2.ID, Option: "allow"})
 	l.waitReply("web", ch2, "guest unmarked turn ASK")
-	l.waitReply("web", ch2, "stopped without marking its status")
+	l.waitReply("web", ch2, "ended without a status tag")
 	prof = api.Profile{}
 	l.want(200, "agent-in:"+agB, "PATCH", "/v1/internal/channels/"+ch2, map[string]string{"need": "guest confirm"}, &prof)
 	if !slices.Contains(prof.NeedFor, g1ID) {
@@ -1064,8 +1064,8 @@ func TestMissingWaitTarget(t *testing.T) {
 	if c, _ := l.s.ch.Channel(ch); len(c.Needs) != 1 || c.Needs[0].Need != "previous question" {
 		t.Fatal("rejected post changed the need")
 	}
-	_, status := satori.ExtractStatus(text)
-	plan := l.s.planStatus(ch, id, status)
+	clean, status := satori.ExtractStatus(text)
+	plan := l.s.planStatus(ch, id, clean, status)
 	plan.Apply(0)
 	c, _ := l.s.ch.Channel(ch)
 	if len(c.Needs) == 0 || !strings.Contains(c.Needs[0].Need, "missing") || !slices.Contains(c.Needs[0].For, l.s.personID(l.s.meID())) {
@@ -1092,8 +1092,8 @@ func TestQualifiedWaitRetry(t *testing.T) {
 	if !strings.Contains(refusal, ident.AgentOf(l.s.self, beta)) {
 		t.Fatalf("retry missing channel member: %s", refusal)
 	}
-	_, st := satori.ExtractStatus(text)
-	p := l.s.planStatus(ch, id, st)
+	clean, st := satori.ExtractStatus(text)
+	p := l.s.planStatus(ch, id, clean, st)
 	if len(p.Agents) != 0 || len(p.Missing) != 1 || p.Wait == nil || !strings.Contains(p.Wait.Text, "east") || !strings.Contains(p.Wait.Text, "本机") {
 		t.Fatalf("wrong platform: %+v, wait %+v", p.Missing, p.Wait)
 	}
@@ -1147,12 +1147,12 @@ func TestNeedPerSetter(t *testing.T) {
 		t.Fatalf("the list's row: %+v", st)
 	}
 	// B's turn ends done, then working: B's alone goes.
-	l.s.planStatus(ch, b, satori.TurnStatus{Has: true}).Apply(0)
-	l.s.planStatus(ch, b, satori.TurnStatus{Has: true, Working: true}).Apply(0)
+	l.s.planStatus(ch, b, "", satori.TurnStatus{Has: true}).Apply(0)
+	l.s.planStatus(ch, b, "", satori.TurnStatus{Has: true, Working: true}).Apply(0)
 	row(seita, func(_ api.SideRow, found bool) bool { return !found })
 	row(kumo, waitsOnKumo)
 	// A's own done clears A's.
-	l.s.planStatus(ch, a, satori.TurnStatus{Has: true}).Apply(0)
+	l.s.planStatus(ch, a, "", satori.TurnStatus{Has: true}).Apply(0)
 	row(kumo, func(_ api.SideRow, found bool) bool { return !found })
 
 	// Both again; kumo's words clear both.
@@ -1208,5 +1208,108 @@ func TestSideRequestAsker(t *testing.T) {
 		if got := l.s.askerShown(n); got != want {
 			t.Errorf("%s: %q, want %q", n.Kind, got, want)
 		}
+	}
+}
+
+func TestIridiumNextHandoffAndFallback(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	alice := l.addPanel("alice")
+	aliceID := l.s.personID(alice)
+
+	var made struct{ ID string }
+	if code := asWeb(l, alice, "POST", "/v1/channel.create", map[string]any{
+		"_data": map[string]any{"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Alpha"},
+	}, &made); code != 200 {
+		t.Fatalf("create ch: %d", code)
+	}
+	ch := made.ID
+	agAlpha := l.agentOf(ch)
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Beta",
+	}, &ms)
+	agBeta := ms.Members[len(ms.Members)-1].Session
+
+	// 1) <iridium:next name="Beta">做前端</iridium:next> wakes Beta without setting a human need.
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data": map[string]any{
+			"text": "接口已就绪。\n<iridium:next name=\"Beta\">做前端</iridium:next>",
+		},
+	}, nil)
+	l.waitReply("web", ch, "ok: 接口已就绪。")
+	var prof api.Profile
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "" {
+		t.Fatalf("iridium:next to agent should not set human need, got %q", prof.Need)
+	}
+
+	// 2) Nameless <iridium:next> when body already mentions channel agent Beta alone:
+	//    binds to Beta instead of lighting Alice's human need.
+	if code := asWeb(l, alice, "POST", "/v1/message.create", map[string]any{
+		"channel_id": ch,
+		"content":    "@Alpha 请转给 Beta",
+	}, nil); code != 200 {
+		t.Fatalf("alice send: %d", code)
+	}
+	l.waitReply("web", ch, "请转给 Beta")
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data": map[string]any{
+			"text": "<at name=\"Beta\"/> 请顺手改前端。\n<iridium:next>等 Beta 改完</iridium:next>",
+		},
+	}, nil)
+	l.waitSaid("web", agBeta, "请顺手改前端。")
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "" {
+		t.Fatalf("nameless iridium:next with inline agent mention should not set human need, got %q", prof.Need)
+	}
+
+	// 3) Nameless <iridium:next> when body mentions both Beta and Alice still notifies Alice.
+	clean, st := satori.ExtractStatus("<at name=\"Beta\"/> <at name=\"alice\"/> 都看下。\n<iridium:next>确认方案</iridium:next>")
+	plan := l.s.planStatus(ch, agAlpha, clean, st)
+	plan.Apply(0)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "确认方案" || !slices.Contains(prof.NeedFor, aliceID) {
+		t.Fatalf("nameless iridium:next with person mention should notify alice: need=%q for=%v", prof.Need, prof.NeedFor)
+	}
+
+	// 4) Explicit <iridium:next name="alice"> with button sets Alice's human need.
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data": map[string]any{
+			"text": "请确认上线。\n<button>确认发布</button>\n<iridium:next name=\"alice\">确认上线</iridium:next>",
+		},
+	}, nil)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "确认上线" || !slices.Contains(prof.NeedFor, aliceID) {
+		t.Fatalf("iridium:next to alice should set human need: need=%q for=%v", prof.Need, prof.NeedFor)
+	}
+
+	// 5) Self-closing <iridium:next name="Beta"/> wakes Beta without human need;
+	//    self-closing <iridium:next name="alice"/> falls back to default need text for Alice.
+	clean, st = satori.ExtractStatus("交给你。\n<iridium:next name=\"Beta\"/>")
+	plan = l.s.planStatus(ch, agAlpha, clean, st)
+	if !slices.Contains(plan.Agents, agBeta) || plan.Wait == nil || len(plan.Wait.Targets) != 1 || plan.Wait.Targets[0].Kind != "agent" {
+		t.Fatalf("self-closing next to Beta: agents=%v wait=%+v", plan.Agents, plan.Wait)
+	}
+	plan.Apply(0)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "" {
+		t.Fatalf("self-closing next to Beta should clear human need, got %q", prof.Need)
+	}
+
+	clean, st = satori.ExtractStatus("请看下。\n<iridium:next name=\"alice\"/>")
+	plan = l.s.planStatus(ch, agAlpha, clean, st)
+	plan.Apply(0)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "等待回复" || !slices.Contains(prof.NeedFor, aliceID) {
+		t.Fatalf("self-closing next to alice should set default need: need=%q for=%v", prof.Need, prof.NeedFor)
 	}
 }

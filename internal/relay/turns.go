@@ -701,7 +701,7 @@ func (r *Relay) recoverReply(c route.Call, end int64) bool {
 	}
 	var waitNote *channel.WaitNote
 	if status.Has {
-		waitNote = r.applyStatus(c.Channel, c.Session, c.Turn, c.Seq, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
+		waitNote = r.applyStatus(c.Channel, c.Session, c.Turn, c.Seq, clean, status, strings.TrimSpace(clean) == "" && len(buttons) == 0)
 	}
 	r.requestSecrets(c.Session, c.Turn, c.Channel, status)
 	if strings.TrimSpace(clean) == "" && waitNote == nil && len(buttons) == 0 {

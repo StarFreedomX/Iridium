@@ -369,7 +369,7 @@ func (h *fakeHost) NamesPerson(text string) bool {
 func (h *fakeHost) Spawned(string) *api.Spawned { return nil }
 func (h *fakeHost) TellIn(string, string) bool  { return true }
 func (h *fakeHost) ReadsChanged(string)         {}
-func (h *fakeHost) PlanStatus(ch, sess string, st satori.TurnStatus) StatusPlan {
+func (h *fakeHost) PlanStatus(ch, sess, _ string, st satori.TurnStatus) StatusPlan {
 	to := ""
 	if len(st.Waits) > 0 {
 		to = st.Waits[0].Name
@@ -379,7 +379,7 @@ func (h *fakeHost) PlanStatus(ch, sess string, st satori.TurnStatus) StatusPlan 
 		h.statuses = append(h.statuses, fmt.Sprintf("%s|%s|%s|%s", ch, sess, st.Need, to))
 		h.mu.Unlock()
 	}}
-	if st.Need == "" {
+	if st.Need == "" && len(st.Waits) == 0 {
 		return plan
 	}
 	var targets []channel.WaitWho

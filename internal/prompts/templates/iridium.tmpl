@@ -50,7 +50,7 @@ Your reply in channel {{.Channel}} wrote {{.Names}} with a plain @, which calls 
 Your reply could not embed {{.Failed}}. How to embed a file: "Files" in <ir>.
 {{- end}}
 {{define "event-mark-required" -}}
-Your turn in channel {{.Name}} ({{.ID}}) stopped without marking its status. Reply with that tag alone, no repeated message: <iridium:done/>, <iridium:working/>, or <at name="…" wait="one short line"/> (in doubt: this one).
+Your turn in channel {{.Name}} ({{.ID}}) ended without a status tag. Reply with one tag alone, without repeating your message: <iridium:next name="…">short summary</iridium:next> (pass to a user or channel agent; pass to the user if unsure), <iridium:working/>, or <iridium:done/>.
 {{- end}}
 {{define "event-name-pool-low" -}}
 {{- if .Empty -}}

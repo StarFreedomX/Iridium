@@ -322,6 +322,100 @@ func TestExtractStatus(t *testing.T) {
 			in:        "Write:\n```\n`<iridium:done/>`\n```",
 			wantClean: "Write:\n```\n`<iridium:done/>`\n```",
 		},
+		{
+			name:      "iridium next to user",
+			in:        "Please pick A or B.\n<iridium:next name=\"kumo\">确认方案 A 还是 B</iridium:next>",
+			wantClean: "Please pick A or B.",
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认方案 A 还是 B",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认方案 A 还是 B"},
+				},
+			},
+		},
+		{
+			name:      "iridium next to agent with platform and raw angle brackets",
+			in:        "接口已修好。\n<iridium:next name=\"Riku\" platform=\"starfx\">检查 <at> & \"引号\"</iridium:next>",
+			wantClean: "接口已修好。",
+			want: TurnStatus{
+				Has:  true,
+				Need: `检查 <at> & "引号"`,
+				Waits: []WaitTarget{
+					{Name: "Riku", Platform: "starfx", HasPlatform: true, Wait: `检查 <at> & "引号"`},
+				},
+			},
+		},
+		{
+			name:      "multiple iridium next tags on same line",
+			in:        "两边都看下：\n<iridium:next name=\"kumo\">确认方案</iridium:next> <iridium:next name=\"Beta\">同步测试</iridium:next>",
+			wantClean: "两边都看下：",
+			want: TurnStatus{
+				Has:  true,
+				Need: "同步测试",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认方案"},
+					{Name: "Beta", Wait: "同步测试"},
+				},
+			},
+		},
+		{
+			name:      "iridium next self-closing with note and empty summary fallback",
+			in:        "交给你。\n<iridium:next name=\"Beta\" note=\"做前端\"/>",
+			wantClean: "交给你。",
+			want: TurnStatus{
+				Has:  true,
+				Need: "做前端",
+				Waits: []WaitTarget{
+					{Name: "Beta", Wait: "做前端"},
+				},
+			},
+		},
+		{
+			name:      "iridium next self-closing target without summary",
+			in:        "交给你。\n<iridium:next name=\"Beta\"/>",
+			wantClean: "交给你。",
+			want: TurnStatus{
+				Has: true,
+				Waits: []WaitTarget{
+					{Name: "Beta"},
+				},
+			},
+		},
+		{
+			name:      "iridium next alone in backticks on last line",
+			in:        "请确认。\n`<iridium:next name=\"kumo\">确认发布</iridium:next>`",
+			wantClean: "请确认。",
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认发布",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认发布"},
+				},
+			},
+		},
+		{
+			name:      "iridium next overrides done",
+			in:        "Part 1\n<iridium:next name=\"kumo\">确认权限</iridium:next>\nPart 2\n<iridium:done/>",
+			wantClean: "Part 1\nPart 2",
+			want: TurnStatus{
+				Has:  true,
+				Need: "确认权限",
+				Waits: []WaitTarget{
+					{Name: "kumo", Wait: "确认权限"},
+				},
+			},
+		},
+		{
+			name:      "iridium next ignored inside code fence and inline code",
+			in:        "Use `<iridium:next name=\"kumo\">fake</iridium:next>` or:\n```xml\n<iridium:next name=\"kumo\">fence</iridium:next>\n```",
+			wantClean: "Use `<iridium:next name=\"kumo\">fake</iridium:next>` or:\n```xml\n<iridium:next name=\"kumo\">fence</iridium:next>\n```",
+		},
+		{
+			name:      "empty nameless iridium next is ignored",
+			in:        "Done\n<iridium:next></iridium:next>",
+			wantClean: "Done\n<iridium:next></iridium:next>",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -371,6 +465,18 @@ func TestStripPendingStatusTail(t *testing.T) {
 	if got := StripPendingStatusTail(`控件 <button id="omd.ultra" pressed>Ultra`); got != `控件 <button id="omd.ultra" pressed>Ultra` {
 		t.Fatalf("Satori attach button with id should not be hidden: %q", got)
 	}
+	if got := StripPendingStatusTail("Hello\n<iridium:ne"); got != "Hello" {
+		t.Fatalf("partial next prefix: %q", got)
+	}
+	if got := StripPendingStatusTail(`Hello` + "\n" + `<iridium:next name="ku`); got != "Hello" {
+		t.Fatalf("unclosed next start tag: %q", got)
+	}
+	if got := StripPendingStatusTail(`Hello` + "\n" + `<iridium:next name="kumo">确认方案`); got != "Hello" {
+		t.Fatalf("unclosed next body: %q", got)
+	}
+	if got := StripPendingStatusTail("```xml\n<iridium:next name=\"kumo\">open"); got != "```xml\n<iridium:next name=\"kumo\">open" {
+		t.Fatalf("iridium next inside fence should stay: %q", got)
+	}
 }
 
 func TestOutsideCodeMismatchedBackticksAndQuotedAt(t *testing.T) {
@@ -398,6 +504,13 @@ func TestWordsContentKeepsBreaks(t *testing.T) {
 	clean, st := ExtractStatus(words("交给你 look\n<at name=\"Beta\" wait=\"x\"/>"))
 	if clean != "交给你 look" || len(st.Waits) != 1 || st.Waits[0].Name != "Beta" {
 		t.Fatalf("status: %q %+v", clean, st)
+	}
+	clean, st = ExtractStatus(words("交给你 look\n<iridium:next name=\"Beta\">做前端</iridium:next>"))
+	if clean != "交给你 look" || len(st.Waits) != 1 || st.Waits[0].Name != "Beta" || st.Need != "做前端" {
+		t.Fatalf("iridium:next status: %q %+v", clean, st)
+	}
+	if got := Plain(atsKept(Parse(`好了。<iridium:next name="kumo">确认</iridium:next>`)), nil); got != `好了。<iridium:next name="kumo">确认</iridium:next>` {
+		t.Fatalf("atsKept iridium:next: %q", got)
 	}
 	if got := words("a\n<at name=\"b\"/> c <d>\n"); got != "a\n<at name=\"b\"/> c <d>" {
 		t.Fatalf("a mention after a line: %q", got)

@@ -3028,12 +3028,16 @@ func (s *Server) callWords(ch, session string) string {
 }
 
 // handWords are an agent's words text handed to the agent of session in channel ch: text, then
-// its status tag naming that agent (<at … wait="…"/>), the one way an agent wakes another
-// (docs/channels.md "唤醒"); its wait, text's first words.
+// its status tag naming that agent (<iridium:next …>…</iridium:next>), handing the next step to it
+// (docs/channels.md "唤醒"); its summary, text's first words.
 func (s *Server) handWords(ch, session, text string) string {
 	wait := strings.Join(strings.Fields(text), " ")
 	if r := []rune(wait); len(r) > 80 {
 		wait = string(r[:80]) + "…"
 	}
-	return text + "\n" + satori.String([]satori.Element{satori.Tag("at", []string{"id", ident.AgentOf(s.self, session), "name", s.ch.ShownIn(ch, session), "wait", wait})})
+	return text + "\n" + satori.String([]satori.Element{{
+		Type:     "iridium:next",
+		Attrs:    []satori.Attr{{Key: "id", Value: ident.AgentOf(s.self, session)}, {Key: "name", Value: s.ch.ShownIn(ch, session)}},
+		Children: []satori.Element{satori.Text(wait)},
+	}})
 }

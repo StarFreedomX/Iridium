@@ -839,7 +839,7 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 
 // planStatus computes recipients without changing a channel. A rejected
 // message must not clear a need or mark the current turn complete.
-func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.StatusPlan {
+func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) relay.StatusPlan {
 	c := caller{session: session}
 	need := head(st.Need, 200)
 	var needFor []string
@@ -848,7 +848,7 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 			s.logf("channel %s: set turn need: %v", ch, err)
 		}
 	}}
-	if need == "" {
+	if need == "" && len(st.Waits) == 0 {
 		if st.Working {
 			plan.Wait = &channel.WaitNote{Working: true}
 		}
@@ -936,52 +936,38 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 	inChMentions := append(slices.Clone(agentMentions), inChPersonMentions...)
 	allMentions := append(slices.Clone(agentMentions), allPersonMentions...)
 
-	var unsure []string // those missing as people are told of them
-	for _, wt := range st.Waits {
-		if wt.ID != "" {
-			matched := false
-			for _, a := range agents {
-				if a.Member == wt.ID || a.Session == wt.ID {
-					addAgent(a)
-					matched = true
-					break
-				}
+	resolveByID := func(id string) (*deliver.Agent, *person) {
+		for i := range agents {
+			if agents[i].Member == id || agents[i].Session == id {
+				return &agents[i], nil
 			}
-			if !matched {
-				// A bound pair is one person, by its login here (persons): the other's ID names it too.
-				one := s.oneID(wt.ID)
-				for _, p := range people {
-					if p.member == wt.ID || p.member == one || p.id == wt.ID || (p.login != "" && p.login == wt.ID) {
-						matched = true
-						addPerson(p)
-						break
-					}
-				}
-			}
-			if !matched {
-				plan.Missing, unsure = append(plan.Missing, wt.ID), append(unsure, wt.ID)
-			}
-			continue
 		}
-		if wt.Name == "" {
-			continue
+		// A bound pair is one person, by its login here (persons): the other's ID names it too.
+		one := s.oneID(id)
+		for i := range people {
+			p := &people[i]
+			if p.member == id || p.member == one || p.id == id || (p.login != "" && p.login == id) {
+				return nil, p
+			}
 		}
-		found := deliver.Matches(inChMentions, wt.Name, wt.Platform, wt.HasPlatform)
+		return nil, nil
+	}
+	resolveByName := func(name, plat string, hasPlat bool) (deliver.Mention, bool, int) {
+		found := deliver.Matches(inChMentions, name, plat, hasPlat)
 		if len(found) == 0 {
-			found = deliver.Matches(allMentions, wt.Name, wt.Platform, wt.HasPlatform)
+			found = deliver.Matches(allMentions, name, plat, hasPlat)
 		}
-		if len(found) == 0 && !wt.HasPlatform {
+		if len(found) == 0 && !hasPlat {
 			for _, p := range people {
-				if strings.EqualFold(p.login, wt.Name) || strings.EqualFold(p.member, wt.Name) {
+				if strings.EqualFold(p.login, name) || strings.EqualFold(p.member, name) {
 					found = append(found, deliver.Mention{ID: p.member})
 				}
 			}
 		}
 		if len(found) == 1 {
-			addMention(found[0])
-			continue
+			return found[0], true, 1
 		}
-		if !wt.HasPlatform {
+		if !hasPlat {
 			var locals []deliver.Mention
 			for _, m := range found {
 				if m.Platform == "" {
@@ -989,29 +975,87 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				}
 			}
 			if len(locals) == 1 {
-				addMention(locals[0])
+				return locals[0], true, 1
+			}
+		}
+		return deliver.Mention{}, false, len(found)
+	}
+
+	var unsure []string // those missing as people are told of them
+	for _, wt := range st.Waits {
+		if wt.ID != "" {
+			if a, p := resolveByID(wt.ID); a != nil {
+				addAgent(*a)
+			} else if p != nil {
+				addPerson(*p)
+			} else {
+				plan.Missing, unsure = append(plan.Missing, wt.ID), append(unsure, wt.ID)
+			}
+			continue
+		}
+		if wt.Name == "" {
+			continue
+		}
+		if m, ok, nFound := resolveByName(wt.Name, wt.Platform, wt.HasPlatform); ok {
+			addMention(m)
+		} else {
+			who := wt.Name
+			if wt.HasPlatform && nFound == 0 {
+				// Told where the channel has that name, never handed on there by guess.
+				who += "（平台 " + cmp.Or(wt.Platform, "本机") + " 无此成员"
+				var at []string
+				for _, m := range deliver.Matches(inChMentions, wt.Name, "", false) {
+					at = append(at, cmp.Or(m.Platform, "本机"))
+				}
+				if len(at) > 0 {
+					who += "，频道内同名成员：" + strings.Join(at, "、")
+				}
+				who += "）"
+			}
+			plan.Missing, unsure = append(plan.Missing, wt.Name), append(unsure, who)
+		}
+	}
+	// If a status tag omitted name/id, check whether the message body itself already addressed
+	// channel agent(s) alone with <at .../>; bind the handoff to them rather than notifying a person.
+	if len(targets) == 0 && len(plan.Missing) == 0 && body != "" {
+		var bodyAgents []deliver.Agent
+		bodyHasPerson := false
+		for _, el := range satori.Ats(body) {
+			if el.Attr("type") == "all" || el.Attr("role") != "" {
 				continue
 			}
-		}
-		who := wt.Name
-		if wt.HasPlatform && len(found) == 0 {
-			// Told where the channel has that name, never handed on there by guess.
-			who += "（平台 " + cmp.Or(wt.Platform, "本机") + " 无此成员"
-			var at []string
-			for _, m := range deliver.Matches(inChMentions, wt.Name, "", false) {
-				at = append(at, cmp.Or(m.Platform, "本机"))
+			if id := strings.TrimSpace(el.Attr("id")); id != "" {
+				if a, p := resolveByID(id); a != nil {
+					bodyAgents = append(bodyAgents, *a)
+				} else if p != nil {
+					bodyHasPerson = true
+				}
+				continue
 			}
-			if len(at) > 0 {
-				who += "，频道内同名成员：" + strings.Join(at, "、")
+			if name := strings.TrimSpace(el.Attr("name")); name != "" {
+				if m, ok, _ := resolveByName(name, strings.TrimSpace(el.Attr("platform")), el.Has("platform")); ok {
+					if a, isAgent := agentByMember[m.ID]; isAgent {
+						bodyAgents = append(bodyAgents, a)
+					} else if _, isPerson := personByMember[m.ID]; isPerson {
+						bodyHasPerson = true
+					}
+				}
 			}
-			who += "）"
 		}
-		plan.Missing, unsure = append(plan.Missing, wt.Name), append(unsure, who)
+		if len(bodyAgents) > 0 && !bodyHasPerson {
+			for _, a := range bodyAgents {
+				addAgent(a)
+			}
+		}
 	}
 	// The final reply has no sender to retry a misspelled handoff. Tell
 	// the people following the turn and make the intended target explicit.
 	if len(plan.Missing) > 0 {
-		need = head("未能确定交接对象 "+strings.Join(unsure, "、")+"。"+need, 200)
+		msg := "未能确定交接对象 " + strings.Join(unsure, "、")
+		if need != "" {
+			msg += "。" + need
+		}
+		need = head(msg, 200)
 	}
 	if len(targets) == 0 || len(plan.Missing) > 0 {
 		for _, m := range s.autoNeedRecipients(c, ch) {
@@ -1021,6 +1065,9 @@ func (s *Server) planStatus(ch, session string, st satori.TurnStatus) relay.Stat
 				targets = append(targets, s.waitPersonOf(ch, m))
 			}
 		}
+	}
+	if len(needFor) > 0 && need == "" {
+		need = "等待回复"
 	}
 	plan.Wait = &channel.WaitNote{Text: need, Targets: targets}
 	if len(plan.Agents) > 0 && len(needFor) == 0 && len(plan.Missing) == 0 {

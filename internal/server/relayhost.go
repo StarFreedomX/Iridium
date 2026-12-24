@@ -31,8 +31,8 @@ func (h relayHost) UnnoteInput(input string)             { h.s.unnoteInput(input
 func (h relayHost) Spawned(id string) *api.Spawned       { return h.s.spawnedOf(id) }
 func (h relayHost) TellIn(id, ch string) bool            { return h.s.tellIn(id, ch) }
 func (h relayHost) ReadsChanged(ch string)               { h.s.readsChanged(ch) }
-func (h relayHost) PlanStatus(ch, session string, st satori.TurnStatus) relay.StatusPlan {
-	return h.s.planStatus(ch, session, st)
+func (h relayHost) PlanStatus(ch, session, body string, st satori.TurnStatus) relay.StatusPlan {
+	return h.s.planStatus(ch, session, body, st)
 }
 func (h relayHost) HandoffNeed(ch, session string, seq int64, previous, need string) {
 	var recipients []string

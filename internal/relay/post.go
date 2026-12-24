@@ -85,7 +85,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		words, _ = satori.ExtractStatus(words)
 	}
 	if status.Has {
-		plan = r.host.PlanStatus(ch, sender, status)
+		plan = r.host.PlanStatus(ch, sender, text, status)
 		if len(plan.Missing) > 0 {
 			return api.SendReply{}, fmt.Errorf("%w: unresolved handoff %s. Choose a member by ID or platform: %s", ErrNoMention, strings.Join(plan.Missing, ", "), r.tableOfCh(ch).choices(plan.Missing...))
 		}

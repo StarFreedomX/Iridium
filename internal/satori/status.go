@@ -1,6 +1,7 @@
 package satori
 
 import (
+	"cmp"
 	"regexp"
 	"strings"
 
@@ -10,7 +11,8 @@ import (
 // MaxReplyButtons is the maximum number of quick-action <button> tags extracted from one reply.
 const MaxReplyButtons = 4
 
-// WaitTarget is one <at ... wait="..."/> target extracted from an agent's reply.
+// WaitTarget is one <iridium:next ...>...</iridium:next> (or legacy <at ... wait="..."/>) target
+// extracted from an agent's reply.
 type WaitTarget struct {
 	Name        string `json:"name,omitempty"`
 	Platform    string `json:"platform,omitempty"`
@@ -31,9 +33,10 @@ type ReplyButton struct {
 }
 
 // TurnStatus is the channel status and optional quick buttons declared inline by an agent:
-// <iridium:done/>, <iridium:working/> (Working: its own background work goes on and it reports
-// by itself; nobody is waited on, kumo, 2026-12-15), <at [name="..."] [platform="..."] [id="..."]
-// wait="one short line"/>, and up to MaxReplyButtons <button ...>Label</button> tags.
+// <iridium:next name="..." [platform="..."] [id="..."]>short summary</iridium:next>,
+// <iridium:working/> (Working: its own background work goes on and it reports by itself; nobody
+// is waited on, kumo, 2026-12-15), <iridium:done/>, legacy <at [name="..."] [platform="..."]
+// [id="..."] wait="one short line"/>, and up to MaxReplyButtons <button ...>Label</button> tags.
 type TurnStatus struct {
 	Has     bool
 	Working bool
@@ -45,14 +48,17 @@ type TurnStatus struct {
 var reIridiumTag = regexp.MustCompile(`^<iridium:(done|working)(?:\s*/>|\s*>\s*</iridium:(?:done|working)>)`)
 
 // ExtractStatus scans text outside Markdown fenced code blocks and CommonMark inline code spans for
-// <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, and <button ...>Label</button>.
+// <iridium:next ...>...</iridium:next>, <iridium:done/>, <iridium:working/>, legacy
+// <at ... wait="..."/>, and <button ...>Label</button>.
 //
 //   - <iridium:done/> is stripped and sets Has=true; <iridium:working/> too, and Working.
-//   - <at ... wait="..."/> sets Has=true and records a WaitTarget; wait takes precedence over
-//     <iridium:done/> (last non-empty wait wins for Need). When the <at ... wait="..."/> stands
-//     alone on its own line (or omits both name and id), it is stripped from the displayed body;
-//     when it appears inline inside prose, a clean <at .../> without the wait attribute stays in
-//     the sentence so prose reads naturally while the wait footer renders below the message.
+//   - <iridium:next ...>summary</iridium:next> (and legacy <at ... wait="..."/>) sets Has=true
+//     and records a WaitTarget; handoff/wait takes precedence over <iridium:done/> (last non-empty
+//     summary wins for Need). <iridium:next> is always stripped from the displayed body. When a
+//     legacy <at ... wait="..."/> stands alone on its own line (or omits both name and id), it is
+//     stripped from the displayed body; when it appears inline inside prose, a clean <at .../>
+//     without the wait attribute stays in the sentence so prose reads naturally while the wait
+//     footer renders below the message.
 //   - Plain <at .../> without a non-empty wait attribute is left untouched.
 //   - <button ...>Label</button> reply/secret tags (up to MaxReplyButtons) are extracted and
 //     stripped from the displayed body; Satori action/attach buttons (id="..." or non-send/secret
@@ -129,7 +135,7 @@ func ExtractStatus(text string) (string, TurnStatus) {
 			continue
 		}
 
-		// Outside code: match <iridium:done/>, <iridium:working/>, <at ... wait="..."/>, or <button ...>.
+		// Outside code: match <iridium:done/>, <iridium:working/>, <iridium:next ...>, legacy <at ... wait="..."/>, or <button ...>.
 		if text[i] == '<' {
 			if strings.HasPrefix(text[i:], "<iridium:") {
 				if m := reIridiumTag.FindStringSubmatchIndex(text[i:]); m != nil {
@@ -138,6 +144,19 @@ func ExtractStatus(text string) (string, TurnStatus) {
 					changed = true
 					i += m[1]
 					i = skipTrailingTagSpace(&out, text, i, atLineStart)
+					atLineStart = i == 0 || text[i-1] == '\n'
+					continue
+				}
+				if wt, tagLen, ok := scanIridiumNextTag(text[i:]); ok {
+					st.Has = true
+					changed = true
+					if wt.Wait != "" {
+						st.Need = wt.Wait
+					}
+					st.Waits = append(st.Waits, wt)
+					lineStart := onlySpacesSinceNewline(out.String())
+					i += tagLen
+					i = skipTrailingTagSpace(&out, text, i, lineStart)
 					atLineStart = i == 0 || text[i-1] == '\n'
 					continue
 				}
@@ -193,11 +212,14 @@ func ExtractStatus(text string) (string, TurnStatus) {
 	return strings.TrimRight(out.String(), " \t\r\n"), st
 }
 
-// isStatusTag reports whether s is exactly one <iridium:done/>, <iridium:working/> or
-// <at ... wait="..."/> tag.
+// isStatusTag reports whether s is exactly one <iridium:done/>, <iridium:working/>,
+// <iridium:next ...>...</iridium:next>, or legacy <at ... wait="..."/> tag.
 func isStatusTag(s string) bool {
 	if m := reIridiumTag.FindStringIndex(s); m != nil {
 		return m[1] == len(s)
+	}
+	if _, end, ok := scanIridiumNextTag(s); ok {
+		return end == len(s)
 	}
 	_, _, end, ok := scanStatusAtTag(s)
 	return ok && end == len(s)
@@ -268,6 +290,97 @@ func scanStatusAtTag(s string) (Element, string, int, bool) {
 		return Element{}, "", 0, false
 	}
 	return el, wait, end, true
+}
+
+// scanIridiumNextTag scans <iridium:next name="..." [platform="..."] [id="..."]>summary</iridium:next>
+// (and self-closing fallback forms with note/wait/summary/reason/text attributes).
+func scanIridiumNextTag(s string) (WaitTarget, int, bool) {
+	if !hasTagPrefix(s, "<iridium:next") {
+		return WaitTarget{}, 0, false
+	}
+	var noQuote [2]bool
+	t, openEnd, ok := lexTag(s, &noQuote)
+	if !ok || t.close || t.name != "iridium:next" {
+		return WaitTarget{}, 0, false
+	}
+	var wt WaitTarget
+	var attrSummary, attrWait, attrNote, attrReason, attrText string
+	for _, a := range t.attrs {
+		switch strings.ToLower(a.Key) {
+		case "name":
+			wt.Name = strings.TrimSpace(a.Value)
+		case "platform":
+			wt.Platform = strings.TrimSpace(a.Value)
+			wt.HasPlatform = true
+		case "id":
+			wt.ID = strings.TrimSpace(a.Value)
+		case "summary":
+			attrSummary = a.Value
+		case "wait":
+			attrWait = a.Value
+		case "note":
+			attrNote = a.Value
+		case "reason":
+			attrReason = a.Value
+		case "text":
+			attrText = a.Value
+		}
+	}
+	rawBody := ""
+	end := openEnd
+	if !t.empty {
+		bodyEnd, closeEnd, found := findIridiumNextClose(s, openEnd)
+		if !found {
+			return WaitTarget{}, 0, false
+		}
+		rawBody = s[openEnd:bodyEnd]
+		end = closeEnd
+	}
+	wt.Wait = cmp.Or(
+		oneLineText(Unescape(rawBody)),
+		oneLineText(attrSummary),
+		oneLineText(attrWait),
+		oneLineText(attrNote),
+		oneLineText(attrReason),
+		oneLineText(attrText),
+	)
+	if wt.Wait == "" && wt.Name == "" && wt.ID == "" {
+		return WaitTarget{}, 0, false
+	}
+	return wt, end, true
+}
+
+func findIridiumNextClose(s string, from int) (bodyEnd, closeEnd int, ok bool) {
+	const closeName = "iridium:next"
+	n := len(s)
+	for p := from; p < n; p++ {
+		if s[p] == '\n' {
+			if markdown.BlankLine(s, p+1) || lineStartsWithStatusOrButtonTag(s, p+1) {
+				return 0, 0, false
+			}
+			continue
+		}
+		if s[p] == '<' && p+2 < n && s[p+1] == '/' {
+			rest := s[p+2:]
+			if len(rest) >= len(closeName)+1 && strings.EqualFold(rest[:len(closeName)], closeName) {
+				j := p + 2 + len(closeName)
+				for j < n && isSpace(s[j]) {
+					j++
+				}
+				if j < n && s[j] == '>' {
+					return p, j + 1, true
+				}
+			}
+		}
+	}
+	return 0, 0, false
+}
+
+func lineStartsWithStatusOrButtonTag(s string, i int) bool {
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	return hasTagPrefix(s[i:], "<button") || strings.HasPrefix(s[i:], "<iridium:")
 }
 
 // scanButtonTag scans a forgiving quick-action <button> tag at the start of s:
@@ -462,6 +575,10 @@ func restOfTextOnlyStatusTags(text string, i int) bool {
 				i += m[1]
 				continue
 			}
+			if _, end, ok := scanIridiumNextTag(text[i:]); ok {
+				i += end
+				continue
+			}
 		}
 		if _, _, end, ok := scanStatusAtTag(text[i:]); ok {
 			i += end
@@ -491,6 +608,10 @@ func restOfLineOnlyStatusTags(text string, i int) bool {
 		if strings.HasPrefix(text[i:], "<iridium:") {
 			if m := reIridiumTag.FindStringIndex(text[i:]); m != nil {
 				i += m[1]
+				continue
+			}
+			if _, end, ok := scanIridiumNextTag(text[i:]); ok {
+				i += end
 				continue
 			}
 		}
@@ -544,8 +665,8 @@ func skipTrailingTagSpace(out *strings.Builder, text string, i int, startedLine 
 }
 
 // StripPendingStatusTail strips completed status/button tags and any incomplete trailing
-// <iridium:done, <iridium:working, <button, or <at ... wait= fragment during live streaming so users do not see
-// raw status XML flicker while an agent is finishing its reply.
+// <iridium:done, <iridium:working, <iridium:next, <button, or <at ... wait= fragment during live
+// streaming so users do not see raw status XML flicker while an agent is finishing its reply.
 func StripPendingStatusTail(text string) string {
 	clean, _ := ExtractStatus(text)
 	if idx := findPendingStatusTail(clean); idx >= 0 {
@@ -577,14 +698,32 @@ func isPendingStatusTail(tail string) bool {
 	const (
 		pDone    = "<iridium:done"
 		pWorking = "<iridium:working"
+		pNext    = "<iridium:next"
 		pButton  = "<button"
 		pAt      = "<at"
 	)
-	if strings.HasPrefix(pDone, tail) || strings.HasPrefix(pWorking, tail) || strings.HasPrefix(pButton, tail) || strings.HasPrefix(pAt, tail) {
+	if strings.HasPrefix(pDone, tail) || strings.HasPrefix(pWorking, tail) || strings.HasPrefix(pNext, tail) || strings.HasPrefix(pButton, tail) || strings.HasPrefix(pAt, tail) {
 		return true
 	}
 	if hasTagPrefix(tail, pDone) || hasTagPrefix(tail, pWorking) {
 		return !strings.Contains(tail, "\n")
+	}
+	if hasTagPrefix(tail, pNext) {
+		if isUnclosedStartTag(tail) {
+			return true
+		}
+		var noQuote [2]bool
+		t, openEnd, ok := lexTag(tail, &noQuote)
+		if !ok || t.close || t.name != "iridium:next" || t.empty {
+			return false
+		}
+		for p := openEnd; p < len(tail); p++ {
+			if tail[p] == '\n' && lineStartsWithStatusOrButtonTag(tail, p+1) {
+				return false
+			}
+		}
+		_, _, closed := findIridiumNextClose(tail, openEnd)
+		return !closed
 	}
 	if hasTagPrefix(tail, pAt) {
 		return isUnclosedStartTag(tail)
