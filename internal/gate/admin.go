@@ -747,7 +747,7 @@ func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, e
 		return "", ErrNameTaken
 	}
 	// This node's own name: a node's is unique among the nodes, this one too.
-	if kind != KindPanel && g.cfg.NodeName != nil {
+	if kind == KindChannel && g.cfg.NodeName != nil {
 		if own := g.cfg.NodeName(); own != "" && nameKey(own) == k {
 			return "", fmt.Errorf("%w (%w)", ErrNameTaken, ErrOwnName)
 		}

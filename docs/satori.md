@@ -12,7 +12,7 @@
 | `login.adapter` | `iridium` |
 | `channel` | 频道，`type` 0，`_data.channel`；会话不是频道，不列（列会话用 `GET /v1/internal/sessions`）；`parent_id` 是它所在的上一层：子 agent 的上级、派出它的拉起者（没被拖出来时），否则它的文件夹；会话所在的文件夹是分类频道，`type` 2，`id` 是 `folder:<分组用的路径>`（本机绝对路径，或 `<电脑 ID>:路径`），`_data` 是 `FolderMark`（`path`、颜色、置顶、拖到的位置） |
 | `guild` | 网页的文件夹组（`id` 是组号）；不在组里的会话归 `loose`（未分组） |
-| `user` | ID 是全写（`docs/node.md`“身份”）。频道里的 agent（`<节点>/agent:<会话ID>`，`is_bot`，`name` 是它自己起的名字（可重名，没起时空；Iridium 不放角色名、模型名），`nick` 不用（kumo，2026-12-06，`channels.md`“称呼”）；它在一个频道里的名字是成员的 `nick`：`guild.member.*` 带 `_data.channel_id` 时给，频道消息的 `member.nick` 也是；它现在用什么跑的在 `_data.runs`），以及说话的人 `<节点>/<登录>`、Bot 的登录 `<节点>/<应用>/<登录>`、主机 `local`；收 ID 的地方（`<at id>`、`user_id`、成员）写得不全 422 `bad_id`，写出全写；`user.get` 也认 `claude`、`codex`… |
+| `user` | ID 是全写（`docs/node.md`“身份”）。频道里的 agent（`<节点>/agent:<会话ID>`，`is_bot`，`name` 是它自己起的名字（可重名，没起时空；Iridium 不放角色名、模型名），`nick` 不用（kumo，2026-12-06，`channels.md`“称呼”）；它在一个频道里的名字是成员的 `nick`：`guild.member.*` 带 `_data.channel_id` 时给，频道消息的 `member.nick` 也是；它现在用什么跑的在 `_data.runs`），以及说话的人 `<节点>/<登录>`、Bot `<节点>/bot:<ID>`、主机 `local`；收 ID 的地方（`<at id>`、`user_id`、成员）写得不全 422 `bad_id`，写出全写；`user.get` 也认 `claude`、`codex`… |
 | `message` | 频道里说的一句话（`docs/channels.md`），`id` 是它在频道里的编号；提问的卡片是 `ask:<会话>:<请求>` |
 
 鉴权：应用用 `Authorization: Bearer <应用 TOKEN>`（过 gate）。网页也是应用（一视同仁）：浏览器凭 cookie，`Satori-Platform: <本机节点 ID>`、`Satori-User-ID: <登录 ID>`；本机的路子（窗口、socket、没开公网时的本机页面）登录了是那个人，没登录是 `local`（只读，不在频道说话，`docs/node.md`“本机”）。这两种连接只代表这一个登录。Bot 的 TOKEN 就代表这个 Bot，`Satori-Platform`、`Satori-User-ID` 可以不带；它看自己（`self_id`、`login.user.id`）和别人看它是同一个全写 ID。另一个 Iridium 看自己是它在这里的登录名，写下的话的作者是全写。会话 TOKEN 403 `no_login`。`Satori-Platform` 不是本应用 ID、没有 `Satori-User-ID`：403 `no_such_login`。

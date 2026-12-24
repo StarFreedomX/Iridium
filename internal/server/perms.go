@@ -227,8 +227,8 @@ func (s *Server) guildOf(id string) (int64, bool) {
 	return g, g != 0
 }
 
-// restricted: channel ch has a guest among its people: a guest login of this node, or an app (or
-// a login of one) named in it. What an agent there does elsewhere is not told there (TellIn).
+// restricted: channel ch has a guest among its people: a guest login of this node, a Bot, or
+// another node's login or all of them. What an agent there does elsewhere is not told there (TellIn).
 func (s *Server) restricted(ch string) bool {
 	if s.guestIn(ch) {
 		return true
@@ -237,9 +237,9 @@ func (s *Server) restricted(ch string) bool {
 		return false
 	}
 	for _, m := range s.ch.People(ch) {
-		// Another node's, a bot's ("<self>/<app>/…"); not this node's people, nor the host.
-		node, rest, ok := ident.Split(m)
-		if ok && node != gate.HostID && (node != s.self || strings.Contains(rest, "/")) {
+		// Not this node's people, nor the host.
+		node, _, ok := ident.Split(m)
+		if ok && node != gate.HostID && (node != s.self || ident.KindOf(m) == ident.Bot) {
 			return true
 		}
 	}

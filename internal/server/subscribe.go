@@ -50,9 +50,10 @@ func (s *Server) validateWake(ch string, on []api.Trigger) error {
 					continue
 				}
 			default:
-				// Include people on Links sharing this group, just as the wake menu does.
+				// Include people on Links sharing this group, just as the wake menu does, and every
+				// Bot in the channel, a linked Iridium's too.
 				if people == nil {
-					apps, logins, _, err := s.peopleOf(ch)
+					apps, logins, bots, err := s.peopleOf(ch)
 					if err != nil {
 						return err
 					}
@@ -62,6 +63,9 @@ func (s *Server) validateWake(ch string, on []api.Trigger) error {
 					}
 					for _, l := range logins {
 						people[l.Member] = true
+					}
+					for _, b := range bots {
+						people[b.Member] = true
 					}
 				}
 				if people[id] {

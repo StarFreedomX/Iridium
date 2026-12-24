@@ -164,6 +164,26 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 	}
 }
 
+// A Bot in a channel is a guest there, and its words are its own in a turn Iridium begins.
+func TestBotAmongPeople(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	l.want(200, "web", "PUT", "/v1/internal/channels/"+ch+"/people", api.People{People: []string{l.s.self + "/*"}}, nil)
+	if l.s.restricted(ch) {
+		t.Fatal("a channel of this node's people alone is restricted")
+	}
+	bot := l.newBot("helper")
+	l.nameIn(ch, bot.App.ID)
+	if !l.s.restricted(ch) {
+		t.Fatal("a channel with a Bot in it is not restricted")
+	}
+	id := l.s.personID(bot.App.ID)
+	if who, ok := (relayHost{l.s}).Person(id); !ok || !who.Bot || who.ID() != l.botWho(bot).ID() {
+		t.Fatalf("whose words %s's are: %+v %v", id, who, ok)
+	}
+}
+
 func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	t.Parallel()
 	a, b := start(t), start(t)
@@ -290,6 +310,18 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	if g := a.s.linkGrant(lk, o, true); g.Admin || g.Bash || g.ShareLink {
 		t.Fatalf("the Bot's turn holds a privileged grant on A: %+v", g)
 	}
+
+	// What the Bot says in the channel may wake the agent; a Bot not in it may not be named for that.
+	from := func(who string) *[]api.Trigger {
+		return &[]api.Trigger{{Message: &api.MessageTrigger{From: []string{who}}}}
+	}
+	member := "/v1/internal/channels/" + chShared + "/members/" + url.PathEscape(ms.Members[len(ms.Members)-1].Member)
+	a.want(200, "web", "PATCH", member, api.MemberPatch{On: from(botID)}, nil)
+	outside := b.newBot("outside")
+	a.want(422, "web", "PATCH", member, api.MemberPatch{On: from(b.s.personID(outside.App.ID))}, nil)
+	b.wantSat(200, botTok.Token, "message.create", map[string]any{"channel_id": remoteCh, "content": "no name called"}, &sent)
+	a.waitSaid("web", agent, "no name called")
+	a.idle(agent)
 
 	// Event filtering: message in chOther (not joined by Bot) must NOT reach Bot WS; message in chShared must.
 	a.send("web", chOther, api.Send{Text: "secret other"})

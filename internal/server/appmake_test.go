@@ -40,6 +40,11 @@ func TestMakeBot(t *testing.T) {
 			t.Fatalf("another by %q: %d %+v", name, code, e)
 		}
 	}
+	// This node's own name is free to a Bot, as it is to a person.
+	var same api.App
+	if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: l.s.ownName()}, &same); code != 200 || same.Name != l.s.ownName() {
+		t.Fatalf("a Bot by this node's name: %d %+v", code, same)
+	}
 	// A person may not take a Bot's name either.
 	var taken api.Error
 	if l.want(422, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "koishi"}, &taken); taken.NameError != "taken" {
