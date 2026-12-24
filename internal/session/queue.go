@@ -87,7 +87,10 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 	}
 	// A retry above is already accounted for. Reclaim a fresh input's session
 	// before changing the queue or starting its agent.
-	if !h.shown() {
+	h.shownMu.Lock()
+	asked, shown := h.hidSeq.Load(), h.shown()
+	h.shownMu.Unlock()
+	if !shown {
 		if err := m.restore([]string{h.id}); err != nil {
 			return "", false, err
 		}
@@ -147,7 +150,7 @@ func (m *Manager) SendAs(ctx context.Context, id, want, text string, call Call, 
 	if err := m.o.Store.AddInput(in); err != nil {
 		return "", false, err
 	}
-	if err := h.write(ctx, in, images); err != nil {
+	if err := h.write(ctx, asked, in, images); err != nil {
 		// Not written: the same id sent again goes, not answered as gone.
 		if derr := m.o.Store.ForgetInput(in.ID); derr != nil {
 			m.o.Logf("session %s: forgetting input %s: %v", h.id, in.ID, derr)
@@ -224,20 +227,20 @@ func (h *Hosted) busy() bool {
 // words after "[tag] " (assemble.Message); Iridium's events waiting for it (hints.go) before
 // them in Iridium's words, unless it is a command or a channel's (whose words the middle layer
 // made, its events with them).
-func (h *Hosted) write(ctx context.Context, in store.Input, images []agent.Image) error {
+func (h *Hosted) write(ctx context.Context, asked int64, in store.Input, images []agent.Image) error {
 	line := assemble.Message(in.Tag, in.Terminal, in.Text)
 	if hintsAfter(in.Text) {
 		if evs, ok := h.m.TakeHints(h.id); ok {
 			line = assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: evs})).Then(line)
 		}
 	}
-	return h.writeLine(ctx, in, line, images)
+	return h.writeLine(ctx, asked, in, line, images)
 }
 
 // writeLine gives the agent line, input in as the agent is to see it (assemble.Message),
-// starting the agent if need be.
-func (h *Hosted) writeLine(ctx context.Context, in store.Input, line assemble.Injection, images []agent.Image) error {
-	if err := h.start(ctx); err != nil {
+// starting the agent if need be (asked: as start has it).
+func (h *Hosted) writeLine(ctx context.Context, asked int64, in store.Input, line assemble.Injection, images []agent.Image) error {
+	if err := h.start(ctx, asked); err != nil {
 		return err
 	}
 	h.mu.Lock()
@@ -310,6 +313,7 @@ func (h *Hosted) release(ctx context.Context, all bool) {
 }
 
 func (h *Hosted) releaseLocked(ctx context.Context, all bool) {
+	asked := h.archives()
 	h.mu.Lock()
 	// The queue goes as a turn of its own: a release asked while the agent was idle (its Hello, a
 	// turn's end) that runs once a turn has begun meanwhile waits for that turn's end, else what
@@ -329,7 +333,7 @@ func (h *Hosted) releaseLocked(ctx context.Context, all bool) {
 		// Out of the queue before it is written: the agent may answer it (and its turn end be
 		// shown) before this goes on, and a reply beside it still queued would show it twice.
 		at, images := h.unqueue(q.ID)
-		if err := h.write(ctx, queuedInput(h.id, q), images); err != nil {
+		if err := h.write(ctx, asked, queuedInput(h.id, q), images); err != nil {
 			h.logf("queue: %v", err)
 			h.requeue(at, q, images)
 			h.pauseLocked(due[i:])
@@ -555,7 +559,7 @@ func (m *Manager) Steer(ctx context.Context, id, input string) error {
 	}
 	// Out of the queue before it is written (releaseLocked).
 	at, images := h.unqueue(q.ID)
-	if err := h.write(ctx, queuedInput(id, q), images); err != nil {
+	if err := h.write(ctx, h.archives(), queuedInput(id, q), images); err != nil {
 		h.requeue(at, q, images)
 		return err
 	}

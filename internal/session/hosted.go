@@ -134,9 +134,9 @@ type Hosted struct {
 	// a showing asked before that (shownLater) is not done after it.
 	shownMu sync.Mutex
 	hidSeq  atomic.Int64
-	// hidProc: the process archiving stopped (0: none): its turns, as it ends, are not activity
-	// that brings it back; the turn it ran when archived may be told only after (its output read
-	// behind its transcript).
+	// hidProc: the process archiving stopped, one just starting too (0: none): its turns, as it
+	// ends, are not activity that brings it back; the turn it ran when archived may be told only
+	// after (its output read behind its transcript).
 	hidProc atomic.Int64
 	// fed: where in out.log the line the driver is fed ends, for the record Iridium keeps itself
 	// (agents.Info.OwnRecord); recorded: where its last line's output ended when this daemon
@@ -391,7 +391,7 @@ func (h *Hosted) firstStart(ctx context.Context) error {
 	m.mu.Lock()
 	m.hosted[h.id] = h
 	m.mu.Unlock()
-	if err := h.startLocked(ctx); err != nil {
+	if err := h.startLocked(ctx, h.archives()); err != nil && err != errHidden {
 		// AgentRows can already list this ID. Serialize retirement with
 		// restore's removed check and ShowAll before create hides the name.
 		h.shownMu.Lock()
@@ -428,14 +428,15 @@ func (h *Hosted) retireLocked() {
 
 // start starts the session's agent unless it runs: through a holder in its own unit, resuming
 // the session if the agent has it on record. One asked to stop is not running: the next starts
-// once it has ended.
-func (h *Hosted) start(ctx context.Context) error {
+// once it has ended. asked: hidSeq as what it starts for was asked; archived since, it is stopped
+// as it is up (stopHidden): errHidden, and what it was started for is not given.
+func (h *Hosted) start(ctx context.Context, asked int64) error {
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
-	return h.startLocked(ctx)
+	return h.startLocked(ctx, asked)
 }
 
-func (h *Hosted) startLocked(ctx context.Context) error {
+func (h *Hosted) startLocked(ctx context.Context, asked int64) error {
 	if h.removed.Load() {
 		return ErrNotFound
 	}
@@ -463,8 +464,12 @@ func (h *Hosted) startLocked(ctx context.Context) error {
 		h.starting, h.errText = false, err.Error()
 		h.mu.Unlock()
 		h.publish()
+		return err
 	}
-	return err
+	if h.stopHidden(ctx, asked, proc) {
+		return errHidden
+	}
+	return nil
 }
 
 func (h *Hosted) launch(ctx context.Context, proc int) error {

@@ -74,7 +74,7 @@ func TestPurgeExplicitArchive(t *testing.T) {
 	if _, ok, err := r.store.ShownRow("claude", id); ok || err != nil {
 		t.Fatal("marker left", err)
 	}
-	if err := h.start(ctx); err != ErrNotFound {
+	if err := h.start(ctx, h.archives()); err != ErrNotFound {
 		t.Fatal("stale handle restarted", err)
 	}
 }

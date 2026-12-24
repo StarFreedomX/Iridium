@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -152,15 +153,12 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 		return m.restore(uniq)
 	}
 	type hostedItem struct {
-		h     *Hosted
-		live  bool
-		proc  int
-		quiet int64
+		h    *Hosted
+		live bool
 	}
 	var hosted []hostedItem
 	hostedSeen := make(map[string]bool)
 	items := make([]store.HideItem, 0, len(uniq))
-	quietHorizon := time.Now().Add(2*m.o.Config.StopGrace.D() + 15*time.Second).UnixMilli()
 	for _, id := range uniq {
 		h, err := m.get(id)
 		if err != nil {
@@ -171,21 +169,7 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 				continue
 			}
 			hostedSeen[h.id] = true
-			h.mu.Lock()
-			live, proc := h.live, h.proc
-			h.mu.Unlock()
-			quiet := int64(0)
-			if live {
-				quiet = quietHorizon
-			}
-			size := int64(0)
-			if f := h.transcript(); f != nil {
-				size, _ = f.Size()
-			}
-			hosted = append(hosted, hostedItem{h: h, live: live, proc: proc, quiet: quiet})
-			for _, k := range h.keys() {
-				items = append(items, store.HideItem{Agent: string(h.meta.Agent), Session: k, Size: size, QuietUntil: quiet})
-			}
+			hosted = append(hosted, hostedItem{h: h})
 			continue
 		}
 		s, _, ok := m.found(id)
@@ -199,10 +183,25 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 	for _, it := range hosted {
 		it.h.shownMu.Lock()
 	}
-	for _, it := range hosted {
-		it.h.hidSeq.Add(1)
-		if it.live {
-			it.h.hidProc.Store(int64(it.proc))
+	for i := range hosted {
+		it, h := &hosted[i], hosted[i].h
+		// Before it is looked at: one starting that is not up yet sees it once it is (stopHidden).
+		h.hidSeq.Add(1)
+		h.mu.Lock()
+		live, proc := h.live, h.proc
+		h.mu.Unlock()
+		it.live = live
+		quiet := int64(0)
+		if live {
+			h.hidProc.Store(int64(proc))
+			quiet = m.quietAfterHide()
+		}
+		size := int64(0)
+		if f := h.transcript(); f != nil {
+			size, _ = f.Size()
+		}
+		for _, k := range h.keys() {
+			items = append(items, store.HideItem{Agent: string(h.meta.Agent), Session: k, Size: size, QuietUntil: quiet})
 		}
 	}
 	err := m.o.Store.HideAll(items)
@@ -256,6 +255,43 @@ func (m *Manager) ArchiveBatch(ctx context.Context, ids []string, on bool) error
 // a hosted one's agent stopped) or brings it back from the archive (its marker set).
 func (m *Manager) SetArchived(ctx context.Context, id string, on bool) error {
 	return m.ArchiveBatch(ctx, []string{id}, on)
+}
+
+// quietAfterHide is till when (ms) what an agent stopped by archiving still writes is its ending.
+func (m *Manager) quietAfterHide() int64 {
+	return time.Now().Add(2*m.o.Config.StopGrace.D() + 15*time.Second).UnixMilli()
+}
+
+// archives is hidSeq with no archiving half done, for a start asked now (start).
+func (h *Hosted) archives() int64 {
+	h.shownMu.Lock()
+	defer h.shownMu.Unlock()
+	return h.hidSeq.Load()
+}
+
+// errHidden: the session was archived while its agent started, which is stopped.
+var errHidden = fault.New(fault.NotLive, "the session was archived as its agent started")
+
+// stopHidden stops process proc, just started, if h was archived since its start was asked
+// (asked: hidSeq then): that is the later word, and archiving found no process to stop. Whether
+// it was.
+func (h *Hosted) stopHidden(ctx context.Context, asked int64, proc int) bool {
+	h.shownMu.Lock()
+	if h.hidSeq.Load() == asked || h.shown() {
+		h.shownMu.Unlock()
+		return false
+	}
+	h.hidProc.Store(int64(proc))
+	err := h.hide(h.m.quietAfterHide())
+	h.shownMu.Unlock()
+	if err != nil {
+		h.logf("noting its size: %v", err)
+	}
+	h.logf("archived as it started, stopping its agent")
+	if err := h.stop(ctx); err != nil {
+		h.logf("stopping it: %v", err)
+	}
+	return true
 }
 
 // hide takes h's marker off under each of its ids, noting its transcript's size.
