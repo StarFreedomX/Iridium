@@ -473,3 +473,35 @@ func TestFarAgentBots(t *testing.T) {
 		t.Errorf("waiting where the agent runs: %+v", ns)
 	}
 }
+
+// The whole way of a Bot's word: said here, it wakes an agent another Iridium runs, whose turn is
+// the Bot's creator's: a command line on that creator's own computer here runs as theirs. Another
+// creator's Bot, who is not on that computer's roster, is refused it.
+func TestFarAgentBotTurn(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	calls := func(name, owner string) {
+		t.Helper()
+		bot := r.b.newBot(name)
+		r.b.setBotOwner(bot.App.ID, owner)
+		r.b.nameIn(r.ch, bot.App.ID)
+		if code, m := r.b.send(bot.Token, r.ch, api.Send{Text: "@" + r.nick + " HOLD"}); code != 200 {
+			t.Fatalf("%s calls it: %d %+v", name, code, m)
+		}
+		for deadline := time.Now().Add(10 * time.Second); r.whose() != owner; time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the turn %s called is %q's, not its creator's %q", name, r.whose(), owner)
+			}
+		}
+		r.waitTurn()
+	}
+	calls("haruka", r.kumo)
+	if code, raw := r.sh("cat note.txt"); code != 200 || !strings.Contains(raw, "hello from box") {
+		t.Fatalf("on its creator's computer: %d %s", code, raw)
+	}
+	r.done(r.kumo)
+	calls("chihaya", r.other)
+	if code, raw := r.sh("cat note.txt"); code == 200 {
+		t.Fatalf("another's Bot, on that computer: %d %s", code, raw)
+	}
+}
