@@ -70,8 +70,8 @@ func TestPeopleOfIncludesGroupSharedLinks(t *testing.T) {
 		app string
 		who string
 	}{
-		{bApp, b.s.personID(b.s.meID())},
-		{cApp, c.s.personID(c.s.meID())},
+		{bApp, b.s.self + "/*"},
+		{cApp, c.s.self + "/*"},
 	} {
 		lk, ok := a.s.links.ByApp(peer.app)
 		if !ok {

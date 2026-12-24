@@ -24,8 +24,20 @@ import (
 
 // validateWake checks explicit sender choices before creating a session or changing a nick.
 // A hosted agent's member ID belongs to this channel's node, not its executor.
-func (s *Server) validateWake(ch string, on []api.Trigger) error {
+func (s *Server) validateWake(ch string, on, was []api.Trigger) error {
+	had := map[string]bool{}
+	for _, tr := range was {
+		if tr.Message == nil {
+			continue
+		}
+		for _, raw := range tr.Message.From {
+			if id, err := s.parseID(raw); err == nil {
+				had[id] = true
+			}
+		}
+	}
 	var people map[string]bool
+	var linkCheck map[string]func(string) bool
 	for i, tr := range on {
 		if tr.Message == nil {
 			continue
@@ -34,6 +46,9 @@ func (s *Server) validateWake(ch string, on []api.Trigger) error {
 			id, err := s.parseID(raw)
 			if err != nil {
 				return err
+			}
+			if had[id] {
+				continue
 			}
 			switch {
 			case id == ident.Everyone, id == ident.AnyAgent:
@@ -50,6 +65,22 @@ func (s *Server) validateWake(ch string, on []api.Trigger) error {
 					continue
 				}
 			default:
+				if node, login, isLogin := ident.Login(id); isLogin && node != s.self && s.isNodeApp(node) {
+					if linkCheck == nil {
+						linkCheck = map[string]func(string) bool{}
+					}
+					among, ok := linkCheck[node]
+					if !ok {
+						g, _ := s.guildOf(ch)
+						_, loginHas := s.linkGroupOf(node, g)
+						among = s.amongPeople(ch, node, true, false, loginHas)
+						linkCheck[node] = among
+					}
+					if among(login) {
+						continue
+					}
+					break
+				}
 				// Include people on Links sharing this group, just as the wake menu does.
 				if people == nil {
 					apps, logins, _, err := s.peopleOf(ch)

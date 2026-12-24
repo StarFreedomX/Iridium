@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -292,4 +293,106 @@ func TestLinkJoinDefaultWake(t *testing.T) {
 		linkFor:  a.s.self + "/" + gate.HostID,
 	}
 	assertSameStrings(t, "host-only self-join", wakeSenders(b.s.makerOn(hostOnly, aLead)))
+}
+
+func TestLinkChannelPeopleAndWakeSenders(t *testing.T) {
+	t.Parallel()
+	a := startWith(t, withDiscover(t))
+	b := startWith(t, withDiscover(t))
+	pairNamed(t, a, b, "To-people-a", "people-a")
+	bFromA := mustLinkID(t, b, a.s.self)
+
+	aMe := a.s.personID(a.s.meID())
+	aOne := a.s.personID("login-one")
+	aTwo := a.s.personID("login-two")
+	aNever := a.s.personID("login-never")
+	now := time.Now()
+	for _, login := range []string{a.s.meID(), "login-one", "login-two"} {
+		if _, err := b.s.st.AddLogin(a.s.self, login, login, 10, now); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.s.st.ApproveLogin(a.s.self, login, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gb, err := b.s.st.AddWorkspace("gb", b.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bRoom := joinChannel(t, b, "b-room", gb)
+	bAgent := joinHostedAgent(t, b, bRoom)
+	bAgentMember := ident.AgentOf(b.s.self, bAgent)
+
+	peerPeople := func() ([]string, bool) {
+		t.Helper()
+		var ms api.ChannelMembers
+		b.want(200, "web", "GET", "/v1/internal/channels/"+bRoom+"/members", nil, &ms)
+		var out []string
+		for _, l := range ms.Logins {
+			if l.App == a.s.self {
+				out = append(out, l.Member)
+			}
+		}
+		whole := false
+		for _, ap := range ms.Apps {
+			if ap.ID == a.s.self {
+				whole = ap.Whole
+			}
+		}
+		return out, whole
+	}
+	satoriPeerLogins := func() []string {
+		t.Helper()
+		var out []string
+		for _, l := range (satoriBackend{s: b.s}).LoginsIn(a.s.self, bRoom) {
+			out = append(out, b.s.loginID(a.s.self, l.ID))
+		}
+		return out
+	}
+
+	// Single login granted group gb: only that login is listed, whole is false.
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, aOne), api.MachineGrant{Guilds: []int64{gb}}, nil)
+	got, whole := peerPeople()
+	assertSameStrings(t, "single login members", got, aOne)
+	if whole {
+		t.Fatalf("single login: expected whole=false")
+	}
+	assertSameStrings(t, "single login satori", satoriPeerLogins(), aOne)
+
+	// Adding <A>/* in wake list is rejected while default row lacks gb.
+	if code := b.do("web", "PATCH", "/v1/internal/channels/"+bRoom+"/members/"+url.PathEscape(bAgentMember), api.MemberPatch{
+		On: &[]api.Trigger{{Message: &api.MessageTrigger{From: []string{a.s.self + "/*"}}}},
+	}, nil); code != 422 {
+		t.Fatalf("expected 422 for new <A>/* without default group, got %d", code)
+	}
+
+	// Default row grants gb, while login-two's own row omits gb: login-two is excluded, whole is true.
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, a.s.self+"/*"), api.MachineGrant{Guilds: []int64{gb}}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, aTwo), api.MachineGrant{}, nil)
+	got, whole = peerPeople()
+	assertSameStrings(t, "default minus login-two", got, aMe, aOne)
+	if !whole {
+		t.Fatalf("default row granted: expected whole=true")
+	}
+	assertSameStrings(t, "default minus login-two satori", satoriPeerLogins(), aMe, aOne)
+
+	// Wake validation: allow unvisited login-never (via default), reject login-two (own row lacks gb).
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+bRoom+"/members/"+url.PathEscape(bAgentMember), api.MemberPatch{
+		On: &[]api.Trigger{{Message: &api.MessageTrigger{From: []string{aNever}}}},
+	}, nil)
+	if code := b.do("web", "PATCH", "/v1/internal/channels/"+bRoom+"/members/"+url.PathEscape(bAgentMember), api.MemberPatch{
+		On: &[]api.Trigger{{Message: &api.MessageTrigger{From: []string{aTwo}}}},
+	}, nil); code != 422 {
+		t.Fatalf("expected 422 for login-two excluded by own row, got %d", code)
+	}
+
+	// Pre-existing <A>/* stays savable even after default row loses gb.
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+bRoom+"/members/"+url.PathEscape(bAgentMember), api.MemberPatch{
+		On: &[]api.Trigger{{Message: &api.MessageTrigger{From: []string{a.s.self + "/*"}}}},
+	}, nil)
+	b.want(200, "socket", "PUT", grantPath("link:"+bFromA, a.s.self+"/*"), api.MachineGrant{}, nil)
+	b.want(200, "web", "PATCH", "/v1/internal/channels/"+bRoom+"/members/"+url.PathEscape(bAgentMember), api.MemberPatch{
+		On: &[]api.Trigger{{Message: &api.MessageTrigger{From: []string{a.s.self + "/*", aOne}}}},
+	}, nil)
 }

@@ -214,7 +214,11 @@ func (b satoriBackend) Logins(app string) []satori.LoginInfo {
 func (b satoriBackend) LoginsIn(app, ch string) []satori.LoginInfo {
 	link := b.s.isNodeApp(app)
 	g, _ := b.s.guildOf(ch)
-	among := b.s.amongPeople(ch, app, link, !link && b.s.isBotApp(app), link && b.s.linkShares(app, g))
+	var loginHas func(string) bool
+	if link {
+		_, loginHas = b.s.linkGroupOf(app, g)
+	}
+	among := b.s.amongPeople(ch, app, link, !link && b.s.isBotApp(app), loginHas)
 	return slices.DeleteFunc(b.Logins(app), func(l satori.LoginInfo) bool { return !among(l.ID) })
 }
 

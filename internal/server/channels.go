@@ -374,20 +374,36 @@ func (s *Server) botJoinedChannels(c caller, appID string) []api.BotChannel {
 	return out
 }
 
-// linkShares: app is another Iridium's, and its link shares folder group g (0: none): its people
-// enter the group's channels (perms.go enters), named among a channel's people or not.
-func (s *Server) linkShares(app string, g int64) bool {
+// linkGroupOf reports whether app's Link default row (<app>/*) allows folder group g (0: none),
+// and returns loginHas telling whether an individual login of app has group g (its own row
+// overrides the default; host/unknown placeholders do not fall back to the default).
+func (s *Server) linkGroupOf(app string, g int64) (defaultHas bool, loginHas func(string) bool) {
+	loginHas = func(string) bool { return false }
 	if g == 0 {
-		return false
+		return false, loginHas
 	}
 	l, ok := s.linkOfWhose(app)
-	return ok && s.linkHasGroup(l, g)
+	if !ok || !l.Shares(g) {
+		return false, loginHas
+	}
+	m, err := s.st.AccessList("link:" + l.ID)
+	if err != nil {
+		return false, loginHas
+	}
+	defaultHas = m.Users[ident.People(app)].Allows(g)
+	loginHas = func(login string) bool {
+		if row, hasOwn := m.Users[s.loginID(app, login)]; hasOwn {
+			return row.Allows(g)
+		}
+		return login != gate.HostID && login != unknownOrigin && defaultHas
+	}
+	return defaultHas, loginHas
 }
 
 // amongPeople tells which logins of app are among channel ch's people: one rule for the page's
 // members (peopleOf) and Satori's guild.member.list of a channel (satoriBackend.LoginsIn). link:
-// app is another Iridium's; bot: a Bot's; shared: linkShares of the channel's group.
-func (s *Server) amongPeople(ch, app string, link, bot, shared bool) func(login string) bool {
+// app is another Iridium's; bot: a Bot's; loginHas: linkGroupOf for the channel's group.
+func (s *Server) amongPeople(ch, app string, link, bot bool, loginHas func(string) bool) func(login string) bool {
 	return func(login string) bool {
 		if bot || link && strings.HasPrefix(login, ident.BotLinkPrefix) {
 			return s.botExplicitlyIn(ch, app, login) // a Bot is in by name alone, never by Everyone
@@ -397,7 +413,7 @@ func (s *Server) amongPeople(ch, app string, link, bot, shared bool) func(login 
 		if link && (strings.HasPrefix(login, ident.AgentPrefix) || strings.HasPrefix(login, "script:") || api.Agent(login).Known()) {
 			return false
 		}
-		return shared || s.has(ch, app, login)
+		return s.has(ch, app, login) || link && loginHas(login)
 	}
 }
 
@@ -420,9 +436,13 @@ func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []ap
 		}
 		isBot := !a.Web && a.Type != linkAppType && s.isBotApp(a.ID)
 		link := a.Type == linkAppType
-		shared := link && s.linkShares(a.ID, g)
-		among := s.amongPeople(ch, a.ID, link, isBot, shared)
-		whole, n := (isBot && s.botExplicitlyIn(ch, a.ID, "")) || (!isBot && (s.has(ch, a.ID, "") || shared)), len(logins)
+		var defaultHas bool
+		var loginHas func(string) bool
+		if link {
+			defaultHas, loginHas = s.linkGroupOf(a.ID, g)
+		}
+		among := s.amongPeople(ch, a.ID, link, isBot, loginHas)
+		whole, n := (isBot && s.botExplicitlyIn(ch, a.ID, "")) || (!isBot && (s.has(ch, a.ID, "") || (link && defaultHas))), len(logins)
 		for _, l := range all.Logins {
 			if l.App != a.ID || !among(l.ID) {
 				continue
@@ -616,7 +636,7 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		return "", fmt.Errorf("%w: %s is a session, not a channel: an agent joins a channel", session.ErrBadRequest, ch)
 	}
 	if !req.FromArchive {
-		if err := s.validateWake(ch, req.On); err != nil {
+		if err := s.validateWake(ch, req.On, nil); err != nil {
 			return "", err
 		}
 	}
@@ -2035,7 +2055,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if p.On != nil && was.Agent() {
-		if err := s.validateWake(ch, *p.On); err != nil {
+		if err := s.validateWake(ch, *p.On, was.On()); err != nil {
 			s.error(w, r, err)
 			return
 		}
