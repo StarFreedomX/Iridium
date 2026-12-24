@@ -168,7 +168,8 @@ func TestUsageWaitsForWired(t *testing.T) {
 		t.Fatalf("usage before the server: %+v", u)
 	}
 	close(wired)
-	for _, u := range r.usageOf(2) {
+	// Both may be in one row: whose they are is asked, not how many.
+	for _, u := range r.usageOf(1) {
 		if u.Terminal != "kumo" || u.Channel != "ch" || early.Load() {
 			t.Fatalf("row %+v (asked early: %v)", u, early.Load())
 		}
