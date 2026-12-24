@@ -4,7 +4,7 @@
 // language's colours, file links, @names and message numbers.
 import { cjk } from "@streamdown/cjk";
 import { Check, Copy } from "lucide-react";
-import { isValidElement, useState, type ComponentProps, type ReactNode } from "react";
+import { isValidElement, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { defaultComponents, defaultRemarkPlugins, type ExtraProps, type StreamdownProps } from "streamdown";
 import type { Root } from "hast";
 import type { Plugin } from "unified";
@@ -24,6 +24,12 @@ export function cellMin(text: string): string {
   let w = 0;
   for (const c of text) if ((w += CJK.test(c) ? 1 : 0.75) >= CELL_MIN) break;
   return `calc(${Math.min(w, CELL_MIN).toFixed(2)}em + 20px)`;
+}
+
+/** How many digits an ordered list's last number has: its numbers' room (styles.css). */
+function digitsOf({ start = 1, node }: ComponentProps<"ol"> & ExtraProps): number {
+  const items = node?.children.filter((c) => c.type === "element" && c.tagName === "li").length ?? 1;
+  return String(start + items - 1).length;
 }
 
 /** The words of a node's children. */
@@ -105,6 +111,7 @@ export function markdownBase(code: Code): Partial<StreamdownProps> {
     controls: false,
     components: {
       code,
+      ol: (p) => <defaultComponents.ol {...p} style={{ ...p.style, "--digits": digitsOf(p) } as CSSProperties} />,
       th: (p) => <defaultComponents.th {...p} style={{ ...p.style, minWidth: cellMin(textOf(p.children)) }} />,
       td: (p) => <defaultComponents.td {...p} style={{ ...p.style, minWidth: cellMin(textOf(p.children)) }} />,
     },
