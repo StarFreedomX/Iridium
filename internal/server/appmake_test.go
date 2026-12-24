@@ -2,98 +2,178 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
 )
 
-// An app made by hand (kumo, 2026-12-02: Koishi connects the standard Satori way): an admin
-// or the host makes it and its TOKEN, once, with its login bot approved; the TOKEN speaks
-// Satori (its platform, as bot) and opens the event stream; a new one voids the old at once and
-// closes the stream it had open. An app and a guest may do neither (an agent asks: TestAgentMakesApp);
-// a bad name 422, a taken one 409; a computer's TOKEN is not renewed here.
-func TestMakeApp(t *testing.T) {
+// A Bot is made as a user is, by its name (kumo, 2026-12-24), before anything is behind it: no
+// TOKEN, a login of this node its creator's, named as any other is (a bad name 422, one a person or
+// a Bot has 409). Its first TOKEN then speaks Satori as it and opens the event stream; a new one
+// voids the old at once and closes the stream it had open; taken away, there is none, and the Bot
+// stays. A guest and a Bot may do none of it (an agent asks: TestAgentMakesApp); a computer's TOKEN is
+// not renewed here.
+func TestMakeBot(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
 	var inv api.Invite
 	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "kumo", Admin: true, Bash: true}, &inv)
 	kumo := enter(l, inv.URL)
+	maker, _ := l.s.gate().Find("kumo")
 
-	var tok api.Token
-	if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &tok); code != 200 || tok.Token == "" || tok.App.Name != "koishi" {
-		t.Fatalf("made: %d %+v", code, tok)
+	var app api.App
+	if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: "koishi", Color: "blue"}, &app); code != 200 || app.Name != "koishi" || app.Type != api.TypeBot ||
+		app.HasToken || app.Online || app.Color != "blue" || app.Owner == nil || app.Owner.ID != maker.ID {
+		t.Fatalf("made: %d %+v", code, app)
 	}
-	bot := l.botOf(tok.App.ID)
-	var e api.Error
-	if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &e); code != 409 || e.Code != "name_taken" {
-		t.Fatalf("a taken name: %d %+v", code, e)
+	bot := l.s.personID(app.ID)
+	for name, want := range map[string]string{"koishi": "name_taken", "KUMO": "name_taken", "主机": "bad_name"} {
+		var e api.Error
+		if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: name}, &e); e.Code != want || code != 409 && code != 422 {
+			t.Fatalf("another by %q: %d %+v", name, code, e)
+		}
 	}
-	if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: "主机"}, &e); code != 422 || e.Code != "bad_name" {
-		t.Fatalf("a bad name: %d %+v", code, e)
+	// This node's own name is free to a Bot, as it is to a person.
+	var same api.App
+	if code := kumo.do("POST", "/v1/internal/apps", api.NewApp{Name: l.s.ownName()}, &same); code != 200 || same.Name != l.s.ownName() {
+		t.Fatalf("a Bot by this node's name: %d %+v", code, same)
+	}
+	// A person may not take a Bot's name either.
+	var taken api.Error
+	if l.want(422, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "koishi"}, &taken); taken.NameError != "taken" {
+		t.Fatalf("a person by a Bot's name: %+v", taken)
+	}
+	// It is a login of this node, there before any program is.
+	if u, ok := (satoriBackend{l.s}).UserOf(bot); !ok || !u.IsBot || u.Name != "koishi" {
+		t.Fatalf("the Bot as a user: %+v %v", u, ok)
+	}
+
+	var tok, nt api.AppToken
+	path := "/v1/internal/apps/" + app.ID + "/token"
+	if code := kumo.do("POST", path, nil, &tok); code != 200 || !strings.HasPrefix(tok.Token, "ir_") {
+		t.Fatalf("its first TOKEN: %d", code)
+	}
+	as := func(token string) int {
+		code, _ := l.satoriCall(testApp{App: app, Token: token}, bot, "channel.list", map[string]any{}, nil)
+		return code
+	}
+	if code := as(tok.Token); code != 200 {
+		t.Fatalf("channel.list: %d", code)
 	}
 	l.want(403, tok.Token, "POST", "/v1/internal/apps", api.NewApp{Name: "apps"}, nil)
-
-	// Satori: its platform, as bot, at once (no login to approve).
-	if code, e := l.satoriCall(tok, bot, "channel.list", map[string]any{}, nil); code != 200 {
-		t.Fatalf("channel.list as bot: %d %+v", code, e)
+	l.want(403, tok.Token, "DELETE", path, nil, nil)
+	open := func(token string) *satoriWS {
+		t.Helper()
+		w := l.satoriDial(nil)
+		w.send(satori.OpIdentify, satori.Identify{Token: token})
+		var ready satori.Ready
+		if op, err := w.read(&ready); op != satori.OpReady || err != nil || len(ready.Logins) != 1 || ready.Logins[0].User.ID != bot {
+			t.Fatalf("ready: %d %v %+v", op, err, ready)
+		}
+		return w
 	}
-	w := l.satoriDial(nil)
-	w.send(satori.OpIdentify, satori.Identify{Token: tok.Token})
-	var ready satori.Ready
-	if op, err := w.read(&ready); op != satori.OpReady || err != nil || len(ready.Logins) != 1 || ready.Logins[0].User.ID != bot {
-		t.Fatalf("ready: %d %v %+v", op, err, ready)
+	closed := func(w *satoriWS, what string) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			for {
+				if _, err := w.read(nil); err != nil {
+					return
+				}
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: the stream still open", what)
+		}
 	}
-
-	// A new TOKEN: the old one void, the stream closed now.
-	var nt api.AppToken
-	l.want(200, "socket", "POST", "/v1/internal/apps/koishi/token", nil, &nt)
-	if nt.Token == "" || nt.Token == tok.Token {
-		t.Fatalf("renewed: %+v", nt)
+	state := func() api.App {
+		t.Helper()
+		var all api.Apps
+		l.want(200, "socket", "GET", "/v1/internal/apps", nil, &all)
+		i := slices.IndexFunc(all.Apps, func(a api.App) bool { return a.ID == app.ID })
+		if i < 0 {
+			t.Fatalf("the Bot is not listed: %+v", all.Apps)
+		}
+		return all.Apps[i]
 	}
-	done := make(chan error, 1)
-	go func() {
-		for {
-			if _, err := w.read(nil); err != nil {
-				done <- err
-				return
+	// told: the pages were told to read the Bots again after f (its face lights up in place).
+	told := func(what string, f func()) {
+		t.Helper()
+		before := l.s.terminalsSeq.Load()
+		f()
+		for end := time.Now().Add(10 * time.Second); l.s.terminalsSeq.Load() == before; time.Sleep(5 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("%s: the pages were not told", what)
 			}
 		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the old TOKEN's stream still open")
 	}
-	if code, _ := l.satoriCall(tok, bot, "channel.list", map[string]any{}, nil); code != 401 {
-		t.Fatalf("the old TOKEN: %d", code)
+	var w *satoriWS
+	told("connected", func() { w = open(tok.Token) })
+	if a := state(); !a.HasToken || !a.Online {
+		t.Fatalf("connected: %+v", a)
 	}
-	if code, e := l.satoriCall(api.Token{App: tok.App, Token: nt.Token}, bot, "channel.list", map[string]any{}, nil); code != 200 {
-		t.Fatalf("the new TOKEN: %d %+v", code, e)
+	told("gone by itself", func() { _ = w.c.Close(websocket.StatusNormalClosure, "") })
+	if a := state(); !a.HasToken || a.Online {
+		t.Fatalf("gone by itself: %+v", a)
+	}
+	w = open(tok.Token)
+
+	// A new TOKEN: the old one void, its stream closed now.
+	l.want(200, "socket", "POST", "/v1/internal/apps/koishi/token", nil, &nt)
+	if nt.Token == "" || nt.Token == tok.Token {
+		t.Fatal("not a new TOKEN")
+	}
+	closed(w, "renewed")
+	if a, b := as(tok.Token), as(nt.Token); a != 401 || b != 200 {
+		t.Fatalf("the old TOKEN %d, the new %d", a, b)
 	}
 
-	// A guest: neither.
+	// Taken away: none works, the stream closed; the Bot as it was, and connected again by another.
+	w = open(nt.Token)
+	if code := kumo.do("DELETE", path, nil, &app); code != 200 || app.HasToken || app.Name != "koishi" {
+		t.Fatalf("taken away: %d %+v", code, app)
+	}
+	closed(w, "taken away")
+	if code := as(nt.Token); code != 401 {
+		t.Fatalf("the TOKEN taken away: %d", code)
+	}
+	if a := state(); a.HasToken || a.Online || a.Color != "blue" {
+		t.Fatalf("with none: %+v", a)
+	}
+	if u, ok := (satoriBackend{l.s}).UserOf(bot); !ok || u.Name != "koishi" {
+		t.Fatalf("the Bot after: %+v %v", u, ok)
+	}
+	l.want(200, "socket", "POST", path, nil, &tok)
+	if code := as(tok.Token); code != 200 {
+		t.Fatalf("connected again: %d", code)
+	}
+
+	// A guest: none of it.
 	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad"}, &inv)
 	pad := enter(l, inv.URL)
-	if code := pad.do("POST", "/v1/internal/apps", api.NewApp{Name: "padbot"}, nil); code != 403 {
-		t.Fatalf("made by a guest: %d", code)
-	}
-	if code := pad.do("POST", "/v1/internal/apps/koishi/token", nil, nil); code != 403 {
-		t.Fatalf("renewed by a guest: %d", code)
+	for _, r := range [][2]string{{"POST", "/v1/internal/apps"}, {"POST", path}, {"DELETE", path}} {
+		if code := pad.do(r[0], r[1], api.NewApp{Name: "padbot"}, nil); code != 403 {
+			t.Fatalf("%s %s by a guest: %d", r[0], r[1], code)
+		}
 	}
 
 	// A computer's TOKEN is its executor's: not here.
-	pc := l.newApp("pc")
+	pc := l.newComputer("pc")
 	if err := l.s.st.SetMachine(pc.App.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "linux", Agents: []api.ExecAgent{}}, MachineID: "pc-hash"})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := l.s.gate().SetType(pc.App.ID, api.TypeComputer); err != nil {
-		t.Fatal(err)
-	}
 	l.want(422, "socket", "POST", "/v1/internal/apps/"+atRef("pc")+"/token", nil, nil)
+	l.want(422, "socket", "DELETE", "/v1/internal/apps/"+atRef("pc")+"/token", nil, nil)
 }
 
 // An agent asks for an app as for a credential (kumo, 2026-12-02): a need (app_make) a person
@@ -152,12 +232,12 @@ func TestAgentMakesApp(t *testing.T) {
 	if st.State != "allowed" || !ok || st.App != info.ID || st.Secret != "KOISHI" || st.Endpoint == "" {
 		t.Fatalf("allowed: %+v", st)
 	}
-	bot := l.botOf(info.ID)
+	bot := l.s.personID(info.ID)
 	tok, err := l.s.st.SecretValue("KOISHI")
 	if err != nil || !strings.HasPrefix(tok, "ir_") {
 		t.Fatalf("the credential: %q %v", tok, err)
 	}
-	app := api.Token{App: api.App{ID: info.ID}, Token: tok}
+	app := testApp{App: api.App{ID: info.ID}, Token: tok}
 	if code, e := l.satoriCall(app, bot, "channel.list", map[string]any{}, nil); code != 200 {
 		t.Fatalf("the credential's TOKEN on Satori: %d %+v", code, e)
 	}

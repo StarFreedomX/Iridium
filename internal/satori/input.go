@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
 )
@@ -22,11 +21,10 @@ type IDs interface {
 var idUsers = []string{"guild.member.get", "reaction.delete"}
 
 // inputIDs is body, c's call of method, with the ids it names (its words' <at id/>, user_id)
-// read by the backend (IDs): a bot's own logins, which it sees bare, "<node>/<app>/<login>"; one
-// written short refuses the whole call, 422 bad_id naming the whole form. user.get takes an
-// agent's kind and an app too: only an id written short in a form the others are (agent:,
-// script:, ir_web/) is refused there.
-func (s *Service) inputIDs(c Caller, method string, body []byte) ([]byte, error) {
+// read by the backend (IDs): one written short refuses the whole call, 422 bad_id naming the
+// whole form. user.get takes an agent's kind and an app too: only an id written short in a form
+// the others are (agent:, script:, bot:, ir_web/) is refused there.
+func (s *Service) inputIDs(method string, body []byte) ([]byte, error) {
 	p, ok := s.b.(IDs)
 	if !ok {
 		return body, nil
@@ -41,7 +39,6 @@ func (s *Service) inputIDs(c Caller, method string, body []byte) ([]byte, error)
 		return body, nil
 	}
 	read := func(id string) (string, error) {
-		id = s.botOwn(c, id)
 		out, err := p.ParseID(id)
 		if err != nil && errors.Is(err, ident.ErrShort) {
 			return "", refuse(fault.BadID, err.Error())
@@ -94,24 +91,10 @@ func (s *Service) inputIDs(c Caller, method string, body []byte) ([]byte, error)
 	return json.Marshal(m)
 }
 
-// botOwn is id as a bot (c, an app no node) names a login of its own, which it sees bare (forApp,
-// ownUser): "<node>/<app>/<login>"; any other id as it is.
-func (s *Service) botOwn(c Caller, id string) string {
-	if c.App == "" || c.App == api.HostID || s.nodeApp(c.App) || strings.Contains(id, "/") || strings.Contains(id, ":") || id == ident.Everyone {
-		return id
-	}
-	for _, l := range s.b.Logins(c.App) {
-		if l.ID == id {
-			return ident.BotOf(s.node(), c.App, id)
-		}
-	}
-	return id
-}
-
-// shortForm: id is written in a short form of an agent's, a command's, or a person's of the pages
-// before 0.2.126.
+// shortForm: id is written in a short form of an agent's, a command's, a Bot's, or a person's of
+// the pages before 0.2.126.
 func shortForm(id string) bool {
-	return strings.HasPrefix(id, ident.AgentPrefix) && id != ident.AnyAgent || strings.HasPrefix(id, ident.ScriptPrefix) || strings.HasPrefix(id, "ir_web/")
+	return strings.HasPrefix(id, ident.AgentPrefix) && id != ident.AnyAgent || strings.HasPrefix(id, ident.ScriptPrefix) || ident.IsBotLogin(id) || strings.HasPrefix(id, "ir_web/")
 }
 
 // cmpErr is the first of a and b that is not nil.

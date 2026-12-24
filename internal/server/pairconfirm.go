@@ -119,15 +119,15 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 		s.forbid(w, r, errApprove)
 		return
 	}
-	tok, err := s.pairAllowed(nd, login)
+	p, err := s.pairAllowed(nd, api.NeedAnswer{}, login)
 	if err != nil {
 		s.nameRefused(w, r, v.pair.Name, err)
 		return
 	}
 	name := s.ownName()
 	ps.mu.Lock()
-	ps.backs[tok.App.ID] = back
-	q.master, q.token, q.name, q.linked, q.back = &api.PairLogin{ID: who, Name: person}, tok.Token, name, true, logins
+	ps.backs[p.app.ID] = back
+	q.master, q.token, q.name, q.linked, q.back = &api.PairLogin{ID: who, Name: person}, p.token, name, true, logins
 	q.v2 = nil
 	ps.mu.Unlock()
 	finish("allowed")

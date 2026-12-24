@@ -24,7 +24,7 @@ import (
 
 // satoriCall posts body to /v1/path with an app's TOKEN as login (Satori's headers, the platform
 // its ID): the status, the reply into out, the error.
-func (l *live) satoriCall(tok api.Token, login, path string, body, out any) (int, api.Error) {
+func (l *live) satoriCall(tok testApp, login, path string, body, out any) (int, api.Error) {
 	l.t.Helper()
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequest("POST", l.base+"/v1/"+path, bytes.NewReader(b))
@@ -101,33 +101,32 @@ func (w *satoriWS) event(ok func(satori.Event) bool) satori.Event {
 	}
 }
 
-// Satori with ir against a real daemon: the login by header (a new one waits), the events over the
+// Satori with ir against a real daemon: a Bot by its TOKEN, the events over the
 // WebSocket by the app's TOKEN, a message into a session and its reply, an ask answered by its
 // button (a tool approval by one not a guest, a question by the app), an upload, and the app
 // removed closing its stream.
 func TestSatori(t *testing.T) {
 	t.Parallel()
 	l := startWith(t, func(_ *Server, _ config.Config, _ string) {})
-	app := l.newApp("bridge")
+	app := l.newBot("bridge")
 	l.setBotOwner(app.App.ID)
 
-	// A login the first time: login_pending, as anywhere; allowed, it speaks.
-	if code, e := l.satoriCall(app, "alice", "login.get", nil, nil); code != 403 || e.Code != "login_pending" {
-		t.Fatalf("a new login: %d %+v", code, e)
-	}
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+l.pending().ID, api.NeedAnswer{Allow: true}, nil)
+	// Its TOKEN is its one identity: named or not, by its whole ID as the others see it or the end
+	// of it, it is the Bot; another name is refused.
+	bot := l.s.personID(app.App.ID)
 	var lg satori.Login
-	if code, e := l.satoriCall(app, "alice", "login.get", nil, &lg); code != 200 || lg.Platform != satori.Platform || lg.User.ID != "alice" {
-		t.Fatalf("login.get: %d %+v %+v", code, e, lg)
+	for _, login := range []string{"", bot, app.App.ID} {
+		if code, e := l.satoriCall(app, login, "login.get", nil, &lg); code != 200 || lg.Platform != satori.Platform || lg.User.ID != bot || !lg.User.IsBot || lg.User.Name != "bridge" {
+			t.Fatalf("login.get as %q: %d %+v %+v", login, code, e, lg.User)
+		}
 	}
-	// The platform is the app's ID; no login, no say; the host and a bad TOKEN are no apps.
 	other := app
 	other.App.ID = "someone-else"
-	if code, e := l.satoriCall(other, "alice", "login.get", nil, nil); code != 403 || e.Code != "login_mismatch" {
+	if code, e := l.satoriCall(other, bot, "login.get", nil, nil); code != 403 || e.Code != "login_mismatch" {
 		t.Errorf("another platform: %d %+v", code, e)
 	}
-	if code, e := l.satoriCall(app, "", "login.get", nil, nil); code != 403 || e.Code != "login_mismatch" {
-		t.Errorf("no login: %d %+v", code, e)
+	if code, e := l.satoriCall(app, "alice", "login.get", nil, nil); code != 403 || e.Code != "login_mismatch" {
+		t.Errorf("another login: %d %+v", code, e)
 	}
 	// The host's page speaks Satori too, as the person it is logged in as; "local" is no login.
 	var raw string
@@ -161,21 +160,21 @@ func TestSatori(t *testing.T) {
 	if code := l.do("web", "GET", "/v1/internal/agents", nil, nil); code != 200 {
 		t.Errorf("/v1/internal/agents: %d", code)
 	}
-	if code, _ := l.satoriCall(api.Token{App: app.App, Token: "ir_nope"}, "alice", "login.get", nil, nil); code != 401 {
+	if code, _ := l.satoriCall(testApp{App: app.App, Token: "ir_nope"}, bot, "login.get", nil, nil); code != 401 {
 		t.Errorf("a bad TOKEN: %d", code)
 	}
-	if code, e := l.satoriCall(app, "alice", "nothing.here", nil, nil); code != 404 || e.Code != "no_such_api" {
+	if code, e := l.satoriCall(app, bot, "nothing.here", nil, nil); code != 404 || e.Code != "no_such_api" {
 		t.Errorf("no API: %d %+v", code, e)
 	}
 
 	// The app one of its people: an app hears the channels it is in (kumo, 2026-12-02).
 	created := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{l.s.self + "/*", l.s.appMember(app.App.ID)}, On: onFrom("*")}})
 	id := created
-	if code, e := l.satoriCall(app, "alice", "channel.get", map[string]string{"channel_id": "nope"}, nil); code != 422 || e.Code != "no_such_session" {
+	if code, e := l.satoriCall(app, bot, "channel.get", map[string]string{"channel_id": "nope"}, nil); code != 422 || e.Code != "no_such_session" {
 		t.Errorf("no session: %d %+v", code, e)
 	}
 	var ch satori.Channel
-	if code, _ := l.satoriCall(app, "alice", "channel.get", map[string]string{"channel_id": id}, &ch); code != 200 || ch.ID != id {
+	if code, _ := l.satoriCall(app, bot, "channel.get", map[string]string{"channel_id": id}, &ch); code != 200 || ch.ID != id {
 		t.Errorf("channel.get: %d %+v", code, ch)
 	}
 
@@ -183,7 +182,7 @@ func TestSatori(t *testing.T) {
 	w := l.satoriDial(nil)
 	w.send(satori.OpIdentify, satori.Identify{Token: app.Token})
 	var ready satori.Ready
-	if op, err := w.read(&ready); op != satori.OpReady || err != nil || len(ready.Logins) != 1 || ready.Logins[0].User.ID != "alice" {
+	if op, err := w.read(&ready); op != satori.OpReady || err != nil || len(ready.Logins) != 1 || ready.Logins[0].User.ID != bot {
 		t.Fatalf("READY: %d %v %+v", op, err, ready)
 	}
 	w.send(satori.OpPing, nil)
@@ -192,7 +191,7 @@ func TestSatori(t *testing.T) {
 	}
 
 	var sent []satori.Message
-	if code, e := l.satoriCall(app, "alice", "message.create", map[string]string{"channel_id": id, "content": "hello &amp; bye"}, &sent); code != 200 || len(sent) != 1 || sent[0].ID == "" {
+	if code, e := l.satoriCall(app, bot, "message.create", map[string]string{"channel_id": id, "content": "hello &amp; bye"}, &sent); code != 200 || len(sent) != 1 || sent[0].ID == "" {
 		t.Fatalf("message.create: %d %+v %+v", code, e, sent)
 	}
 	var said *satori.Event // the person's own message, as the others see it
@@ -202,7 +201,7 @@ func TestSatori(t *testing.T) {
 		}
 		return ev.Type == "message-created" && ev.XData != nil && ev.XData.Kind == "reply"
 	})
-	if said == nil || said.Message.ID != sent[0].ID || said.User.ID != "alice" || said.Message.Content != "hello &amp; bye" {
+	if said == nil || said.Message.ID != sent[0].ID || said.User.ID != bot || said.Message.Content != "hello &amp; bye" {
 		t.Fatalf("the person's message: %+v", said)
 	}
 	// Its _data as message.list has it: the input it was sent as, for a page hearing it live.
@@ -212,47 +211,47 @@ func TestSatori(t *testing.T) {
 	// The reply is its agent's, a session of its own: what it was given, the words under their
 	// number.
 	agent := l.agentOf(id)
-	if !regexp.MustCompile(`^ok: #\d+: hello &amp; bye$`).MatchString(reply.Message.Content) || reply.Channel.ID != id || reply.Login.User.ID != "alice" || reply.User.ID != ident.AgentOf(l.s.self, agent) || reply.XData.Origin != l.s.loginID(app.App.ID, "alice") {
+	if !regexp.MustCompile(`^ok: #\d+: hello &amp; bye$`).MatchString(reply.Message.Content) || reply.Channel.ID != id || reply.Login.User.ID != bot || reply.User.ID != ident.AgentOf(l.s.self, agent) || reply.XData.Origin != bot {
 		t.Fatalf("the reply: %+v %+v %+v %+v %+v", reply, reply.Message, reply.Channel, reply.User, reply.XData)
 	}
 	if strings.HasPrefix(reply.Message.ID, "live:") {
 		t.Errorf("the reply's id is not its block's: %s", reply.Message.ID)
 	}
 	var m satori.Message
-	if code, e := l.satoriCall(app, "alice", "message.get", map[string]string{"channel_id": id, "message_id": reply.Message.ID}, &m); code != 200 || m.Content != reply.Message.Content {
+	if code, e := l.satoriCall(app, bot, "message.get", map[string]string{"channel_id": id, "message_id": reply.Message.ID}, &m); code != 200 || m.Content != reply.Message.Content {
 		t.Errorf("message.get: %d %+v %+v", code, e, m)
 	}
 	// message.create's id finds the message it became.
-	if code, e := l.satoriCall(app, "alice", "message.get", map[string]string{"channel_id": id, "message_id": sent[0].ID}, &m); code != 200 || m.User == nil || m.User.ID != "alice" || m.Channel == nil {
+	if code, e := l.satoriCall(app, bot, "message.get", map[string]string{"channel_id": id, "message_id": sent[0].ID}, &m); code != 200 || m.User == nil || m.User.ID != bot || m.Channel == nil {
 		t.Errorf("message.get by its input: %d %+v %+v", code, e, m)
 	}
 	// channel.update renames it: not the app's to do (kumo, 2026-12-04: every app limited).
-	if code, e := l.satoriCall(app, "alice", "channel.update", map[string]any{"channel_id": id, "data": map[string]string{"name": "renamed"}}, nil); code != 403 {
+	if code, e := l.satoriCall(app, bot, "channel.update", map[string]any{"channel_id": id, "data": map[string]string{"name": "renamed"}}, nil); code != 403 {
 		t.Fatalf("channel.update by the app: %d %+v", code, e)
 	}
 	if code := l.patch("socket", id, api.SessionPatch{Name: new("renamed")}); code != 200 {
 		t.Fatalf("channel.update: %d", code)
 	}
 	var chn satori.Channel
-	if l.satoriCall(app, "alice", "channel.get", map[string]string{"channel_id": id}, &chn); chn.Name != "renamed" {
+	if l.satoriCall(app, bot, "channel.get", map[string]string{"channel_id": id}, &chn); chn.Name != "renamed" {
 		t.Errorf("channel.get after channel.update: %+v", chn)
 	}
 	var page satori.BidiList[satori.Message]
-	l.satoriCall(app, "alice", "message.list", map[string]string{"channel_id": id}, &page)
-	if n := len(page.Data); n < 2 || page.Data[n-1].ID != reply.Message.ID || page.Data[n-2].User == nil || page.Data[n-2].User.ID != "alice" || page.Data[n-2].User.Name != "bridge" {
+	l.satoriCall(app, bot, "message.list", map[string]string{"channel_id": id}, &page)
+	if n := len(page.Data); n < 2 || page.Data[n-1].ID != reply.Message.ID || page.Data[n-2].User == nil || page.Data[n-2].User.ID != bot || page.Data[n-2].User.Name != "bridge" {
 		t.Errorf("message.list: %+v", page.Data)
 	}
 
 	// An ask: its buttons; the one pressed answers it, and the turn goes on. A tool approval is
 	// not the app's to answer: one not a guest does.
-	l.satoriCall(app, "alice", "message.create", map[string]string{"channel_id": id, "content": "please ASK"}, nil)
+	l.satoriCall(app, bot, "message.create", map[string]string{"channel_id": id, "content": "please ASK"}, nil)
 	ask := w.event(func(ev satori.Event) bool {
 		return ev.XData != nil && ev.XData.Kind == "ask" && ev.Type == "message-created"
 	})
 	if !strings.Contains(ask.Message.Content, `#allow"`) {
 		t.Fatalf("the ask: %+v", ask.Message)
 	}
-	if code, e := l.satoriCall(app, "alice", "internal/button", map[string]string{"id": ask.Message.ID + "#allow"}, nil); code != 403 {
+	if code, e := l.satoriCall(app, bot, "internal/button", map[string]string{"id": ask.Message.ID + "#allow"}, nil); code != 403 {
 		t.Fatalf("a tool approval pressed by the app: %d %+v", code, e)
 	}
 	l.wantSat(200, "web", "internal/button", map[string]any{"id": ask.Message.ID + "#allow"}, nil)
@@ -277,12 +276,12 @@ func TestSatori(t *testing.T) {
 	}
 
 	// Two questions, one of many choices: the presses add up, submit answers.
-	l.satoriCall(app, "alice", "message.create", map[string]string{"channel_id": id, "content": "QUESTION"}, nil)
+	l.satoriCall(app, bot, "message.create", map[string]string{"channel_id": id, "content": "QUESTION"}, nil)
 	q := w.event(func(ev satori.Event) bool {
 		return ev.XData != nil && ev.XData.Kind == "ask" && ev.Type == "message-created"
 	})
 	for _, b := range []string{"#0.1", "#1.0", "#1.2", "#submit"} {
-		if code, e := l.satoriCall(app, "alice", "internal/button", map[string]string{"id": q.Message.ID + b}, nil); code != 200 {
+		if code, e := l.satoriCall(app, bot, "internal/button", map[string]string{"id": q.Message.ID + b}, nil); code != 200 {
 			t.Fatalf("press %s: %d %+v\n%s", b, code, e, q.Message.Content)
 		}
 	}
@@ -302,7 +301,7 @@ func TestSatori(t *testing.T) {
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+app.Token)
 	req.Header.Set(satori.HeaderPlatform, app.App.ID)
-	req.Header.Set(satori.HeaderUser, "alice")
+	req.Header.Set(satori.HeaderUser, bot)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -310,7 +309,7 @@ func TestSatori(t *testing.T) {
 	var up map[string]string
 	json.NewDecoder(resp.Body).Decode(&up)
 	resp.Body.Close()
-	if resp.StatusCode != 200 || !strings.HasPrefix(up["doc"], "internal:"+app.App.ID+"/alice/files/"+id+"/") {
+	if resp.StatusCode != 200 || !strings.HasPrefix(up["doc"], "internal:"+app.App.ID+"/"+app.App.ID+"/files/"+id+"/") {
 		t.Fatalf("upload.create: %d %v", resp.StatusCode, up)
 	}
 	req, _ = http.NewRequest("GET", l.base+"/v1/proxy/"+up["doc"], nil)
@@ -324,7 +323,7 @@ func TestSatori(t *testing.T) {
 	if resp.StatusCode != 200 || string(b) != "the note" {
 		t.Errorf("proxy: %d %q", resp.StatusCode, b)
 	}
-	if code, e := l.satoriCall(app, "alice", "message.create", map[string]string{"channel_id": id, "content": `read <file src="` + up["doc"] + `"/>`}, nil); code != 200 {
+	if code, e := l.satoriCall(app, bot, "message.create", map[string]string{"channel_id": id, "content": `read <file src="` + up["doc"] + `"/>`}, nil); code != 200 {
 		t.Fatalf("with the file: %d %+v", code, e)
 	}
 	got = w.event(func(ev satori.Event) bool { return ev.XData != nil && ev.XData.Kind == "reply" })

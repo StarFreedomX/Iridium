@@ -15,7 +15,7 @@
 - 配对请求的 `request`（凭它取 TOKEN）只存在 `links.json`，不从接口给出；A 重启后接着问。
 - 没成：`pairing` 是 `denied`（B 拒绝）、`expired`（10 分钟没人管）或 `refused`（B 不收，`error` 是原因，如名字不合法）。停在那里，`POST …/{id}/pair` 再申请一次（新的码）。B 连不上、待批太多时自己退避重试，`pairing: "asking"`。
 - B 上已有这个名字（同一个 A 再配一次也一样）：B 当即回 409 `name_taken`，不出卡；A 的这条是 `refused`（`refusal: "name_taken"`），列表里写“east 在对方已被占用”；详情里改“在对方的名字”再点重试（`POST …/{id}/pair {as}`），按新名字申请（kumo，2026-12-06）。
-- 带 `token` 的照旧：B 上手工建一个应用（设置 › 应用 › 新建），把 TOKEN 给 A；这时每个登录第一次说话（`login.get`）在 B 是新登录，`login_pending`，B 的人各批准一次。
+- 带 `token` 的：桌面应用替两边配对好，把 TOKEN 直接交给这台。
 - 界面：A 的设置 › Link › 新建，填地址、名字（可不填）、在对方的名字（`as`，可不填，提示是本服务器自己的名字 `Apps.ownName`）、勾要提供的 agent 种类；这条连接是 Link 组里的一行（配对码、已连接、已拒绝…），B 在 A 上的那个应用不另占一行。
 
 ## 双向
@@ -42,7 +42,7 @@
 ## 跨 Link Bot
 
 - Bot 不随 Link 向外共享；创建者有权访问对端共享频道时，可将该本机 Bot 显式加入该共享频道（`PUT /v1/internal/channels/<对端>/<ch>/people`）。
-- 跨 Link 登录 ID 用无斜杠的单段形式 `bot:<app>.<login>`（成员 ID `<源节点>/bot:<app>.<login>`），由源节点在 `people` / `members` 往返时与本机 `<源节点>/<app>/<login>` 互译。
+- 成员 ID 就是它在自己那台的 ID `<源节点>/bot:<ID>`，两边同一个字符串。
 - `_data.for` 携带创建者 ID 仅用于对端权限上限判定（默认剥离 `admin`、`bash`、`ShareLink`）；消息作者、成员卡片和头像保持 Bot 自身独立身份与头像（不冒用创建者），`UserOf` 标 `is_bot: true`。
 - 频道 `satori.Audience.bots` 同步显式加入的远端 Bot 列表；源节点对端事件按该列表与创建者可见性过滤（`Sees` + `Member`）。
 - 另一台 Iridium 的登录各按自己的名字叫（`@claude`），不套“应用只有一个登录时按应用名叫”那条（`shownNames`）：否则刚配对完只有一个登录时 `@claude` 叫不到它。
@@ -104,7 +104,7 @@
 - 读：对方的话带的附件（Satori `<img|video|audio|file src="internal:…">`）这边加上 `node="<节点>"`、去掉对方的路径；网页按 `<节点>/<ref>` 走 `GET internal/sessions/{<节点>/<频道>}/files/{<节点>/<ref>}`（`/thumb`、`/info`），和 `ir:` 链接一样经节点取。对方只给共享频道里看得到的话带着的附件（`carriedIn`：按那条话的文件归属的会话找；按路径附的是文件链接，话带着它也认，不必写在字里），没发出去的上传、别的频道的一律“找不到”。
 
 ### 谁（kumo，2026-12-08：对方的 Kaede 在这边画成了人）
-- 网页读一个 ID 是谁只在一处（`web/src/who.ts`），按 ID 本身（`docs/node.md`“身份”）：第一段是节点，其后是 agent（`agent:<会话>`）、命令（`script:`）、Bot 的登录（再有一段）或人。
+- 网页读一个 ID 是谁只在一处（`web/src/who.ts`），按 ID 本身（`docs/node.md`“身份”）：第一段是节点，其后是 agent（`agent:<会话>`）、命令（`script:`）、Bot（`bot:`）或人。
 - 对方的 agent 和这边的一样画：自己的头像和名字、一个回合的几条在一个头下、每条带它的工作行。头像是对方给的（`_data.agent` 是种类，没有头像时画种类的标志），消息头里头像不带角标，名字后面是服务器标（`NodeChip`；卡上也在名字右边；kumo，2026-12-22）；按下是它的卡（名字、跑的是什么、灯和状态、节点、提及、上下文）。会话在对方：这边不请求任何以它本地会话 ID 为参数的接口，读的、做的都以 `<节点>/<会话>` 经节点（见“对方 agent 的操作”）。
 - 状态、额度（kumo，2026-12-08：远端和本地一样）：`GET internal/sessions/{<节点>/<会话>}`、`…/quota` 这边经 Link 原样转给对方（`linkc.Fetch`，`nodeSession`），状态的 ID 改成 `<节点>/<会话>`、`node` 是节点，地方（目录、电脑、工作频道）不给。对方（`nonGuestAt`）只答这条 Link 共享的组里频道的 agent 成员（同 `linkRecord`），状态是全的（2026-12-09 起；之前是频道访客看到的那份 `guestView`），别的一律“没有这个会话”；停、改模型等见“对方 agent 的操作”。网页把它当本地的状态放在 `session:<节点>/<会话>`（`chats.ts` `nodeStateAhead`）：远端频道第一屏连成员一起取各 agent 的状态和额度，指到它的头像再取，它说话后 1.5 秒再取一次（灯）。于是头像的灯、卡上的状态、消息头模型名后的上下文环和额度条、成员列表里的上下文环和本地一样画；上下文窗口读它的记录（`block.list`），没有“给了它什么”（对方的）。额度条右键与弹窗底部「用量」打开本节点在该对端的用量（`GET /v1/internal/usage?session=<节点>/<会话>`，经 `PeerUsage` 查询，仅管理者可见，不泄露对端无关用户）。
 - 节点角标（kumo，2026-12-08）：节点自己的头像；没有就是节点名字的第一个字母，底色按节点 ID 定色相（`PeerFace`），不画 Ir 标（每个节点都是 Iridium，Ir 标分不出是哪个）；指上去是节点的名字。Link 列表、用量、频道顶栏里节点的脸同样。
@@ -224,7 +224,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 
 - 配对一律双向：两边什么都不共享也各建一条连接；同地址重连替换旧连接、认回旧应用。
 - 名字不用网址：这台在对方那里叫建 Link 的人的名字，对方在这里叫点允许的人的名字（`PairState.name`）；没有人名（本机窗口、`ir`）时用机器名。
-- 界面：设置里 Link 一行只放 Iridium，Bot 在“应用”一行；共享哪些 Agent 的那一栏标题是「共享」，每行打勾，默认不勾；请求详情页也有这一栏；频道 + 面板顶上每个连上的 Iridium 一个标签，下面直接是它共享的 Agent。
+- 界面：设置里 Link 一行只放 Iridium，Bot 自成一行；共享哪些 Agent 的那一栏标题是「共享」，每行打勾，默认不勾；请求详情页也有这一栏；频道 + 面板顶上每个连上的 Iridium 一个标签，下面直接是它共享的 Agent。
 
 ## 连接（kumo #988，2026-12-11；`internal/link/peer.go`、`server/linkpeer.go`）
 

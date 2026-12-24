@@ -155,20 +155,25 @@ func (s *Server) personHolderOf(who, fallbackName string) *api.RunHolder {
 	return &api.RunHolder{Who: who, Name: cmp.Or(p.Name, fallbackName, who), Avatar: p.Avatar}
 }
 
-func (s *Server) isBotApp(appID string) bool {
-	if appID == "" || appID == s.self || s.gate() == nil {
+// isBot: info is a Bot of this node.
+func isBot(info gate.EndpointInfo) bool { return info.Kind == gate.KindBot }
+
+// isBotApp: id is a Bot of this node there now, which is its own app (caller.App).
+func (s *Server) isBotApp(id string) bool {
+	if !ident.IsBotLogin(id) || s.gate() == nil {
 		return false
 	}
-	info, ok := s.gate().Endpoint(appID)
-	return ok && s.appMayManageLogins(info)
+	info, ok := s.gate().Endpoint(id)
+	return ok && isBot(info)
 }
 
-func (s *Server) botOwnerIdentity(appID string) (gate.Identity, bool) {
-	if appID == "" {
+// botOwnerIdentity is the person who made Bot id: what it may do is within what they may.
+func (s *Server) botOwnerIdentity(id string) (gate.Identity, bool) {
+	if !s.isBotApp(id) {
 		return gate.Identity{}, false
 	}
-	info, ok := s.gate().Endpoint(appID)
-	if !ok || !s.appMayManageLogins(info) || info.Owner == "" {
+	info, ok := s.gate().Endpoint(id)
+	if !ok || info.Owner == "" {
 		return gate.Identity{}, false
 	}
 	e, ok := s.gate().Endpoint(info.Owner)
@@ -200,14 +205,14 @@ func (s *Server) notifyBotsOfOwner(login string) {
 		return
 	}
 	for _, e := range s.gate().Access().Endpoints {
-		if !s.appMayManageLogins(e) {
+		if !isBot(e) {
 			continue
 		}
 		if login != "" && e.Owner != login {
 			continue
 		}
 		s.watching.again(e.ID)
-		s.enforce(accessChange{machine: store.Host, who: ident.BotLogins(s.self, e.ID)})
+		s.enforce(accessChange{machine: store.Host, who: s.personID(e.ID)})
 	}
 }
 
@@ -215,11 +220,7 @@ func (s *Server) notifyBotsOfOwner(login string) {
 // if replying directly to a human member's message (quoteSeq > 0), that person; otherwise the Bot's
 // creator (Owner), if set.
 func (s *Server) resolveBotOrigin(c caller, ch string, quoteSeq int64) (gate.Identity, bool) {
-	if c.Host() || c.Web() || c.byAgent() || c.App == "" {
-		return gate.Identity{}, false
-	}
-	info, ok := s.gate().Endpoint(c.App)
-	if !ok || !s.appMayManageLogins(info) {
+	if !c.Bot || c.byAgent() || !s.isBotApp(c.App) {
 		return gate.Identity{}, false
 	}
 	if quoteSeq > 0 && s.ch != nil {
@@ -359,8 +360,8 @@ func (s *Server) scriptJobCaller(x store.Script, j scriptJob) caller {
 		if app, login, ok := ident.Login(j.member); ok {
 			return caller{Identity: s.identity(app, login, j.name), agent: true, script: x.Channel + "/" + x.Name}
 		}
-		if node, app, _, ok := ident.BotLogin(j.member); ok && node == s.self {
-			if id, hasOwner := s.botOwnerIdentity(app); hasOwner {
+		if node, bot, ok := ident.BotLogin(j.member); ok && node == s.self {
+			if id, hasOwner := s.botOwnerIdentity(bot); hasOwner {
 				return caller{Identity: id, agent: true, script: x.Channel + "/" + x.Name}
 			}
 		}
@@ -443,7 +444,7 @@ func (s *Server) cronActorOrigin(ch, session string, t api.Trigger) *gate.Identi
 	return &id
 }
 
-// actorsGet serves GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots,
+// actorsGet serves GET /v1/internal/actors[?node=<ref>]: read-only listing of the Bots,
 // channel scripts, and cron triggers with their creator (Owner) and live execution holder (RunAs).
 func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {
 	if node := r.URL.Query().Get("node"); node != "" {
@@ -457,7 +458,7 @@ func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {
 			q.Del("node")
 			r = r.Clone(r.Context())
 			r.URL.RawQuery = q.Encode()
-			s.nodeSend(w, r, app, "/v1/internal/actors", nil, nil)
+			s.nodeSend(w, r, app, "/v1/internal/actors", nil)
 			return
 		}
 	}
@@ -469,33 +470,21 @@ func (s *Server) actorsGet(w http.ResponseWriter, r *http.Request) {
 		Scripts: []api.ActorInfo{},
 		Crons:   []api.ActorInfo{},
 	}
-	if apps, err := s.allApps(); err == nil {
-		for _, l := range apps.Logins {
-			if l.App == s.self || l.ApprovedAt <= 0 {
-				continue
-			}
-			info, ok := s.gate().Endpoint(l.App)
-			if !ok || !s.appMayManageLogins(info) {
-				continue
-			}
-			who := ident.BotOf(s.self, l.App, l.ID)
-			a := s.can(s.identity(l.App, l.ID, l.Name), store.Host)
-			var owner *api.RunHolder
-			if info.Owner != "" {
-				owner = s.personHolderOf(s.personID(info.Owner), "")
-			}
-			out.Bots = append(out.Bots, api.ActorInfo{
-				Who:     who,
-				Name:    cmp.Or(l.Name, l.ID),
-				App:     info.Name,
-				Enabled: true,
-				Admin:   a.Admin,
-				All:     a.All,
-				Guilds:  a.Guilds,
-				Owner:   owner,
-				RunAs:   s.botRunAsOf(l.App),
-			})
+	for _, info := range s.gate().Access().Endpoints {
+		if !isBot(info) {
+			continue
 		}
+		var owner *api.RunHolder
+		if info.Owner != "" {
+			owner = s.personHolderOf(s.personID(info.Owner), "")
+		}
+		out.Bots = append(out.Bots, api.ActorInfo{
+			Who:     s.personID(info.ID),
+			Name:    info.Name,
+			Enabled: true,
+			Owner:   owner,
+			RunAs:   s.botRunAsOf(info.ID),
+		})
 	}
 	if xs, err := s.st.Scripts(""); err == nil {
 		for _, x := range xs {

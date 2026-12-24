@@ -19,7 +19,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -63,17 +62,10 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	s.passkeyRoutes(mux)
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}", s.approverOr(s.ownsApp("id"), s.revoke))
 	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}", s.admin(s.removeLogin))
-	mux.HandleFunc("PUT /v1/internal/apps/{id}/managed-logins", s.setAppManagedLogins)
-	// The face of another app's login (this node's are the gate's: PUT apps/{id}/profile): a non-guest
-	// person gives or takes it; anyone sees it where the login speaks.
+	// The face of a linked Iridium's login (this node's are the gate's), where it speaks here; given
+	// with its name by that Iridium, by its TOKEN (its agents, Bots and people as they first speak
+	// here: linkremote.go).
 	mux.HandleFunc("GET /v1/internal/apps/{id}/logins/{login}/avatar", s.loginAvatarGet)
-	mux.HandleFunc("PUT /v1/internal/apps/{id}/logins/{login}/avatar", s.approverOr(func(c caller, r *http.Request) bool { return s.ownBot(c, r.PathValue("id")) }, s.loginAvatarPut))
-	mux.HandleFunc("DELETE /v1/internal/apps/{id}/logins/{login}/avatar", s.approverOr(func(c caller, r *http.Request) bool { return s.ownBot(c, r.PathValue("id")) }, s.loginAvatarPut))
-	// An app's own login's face, given by the app itself with its TOKEN (another Iridium's, for
-	// the roles it offers here: internal/link showFaces).
-	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/avatar", s.ownLoginAvatarPut)
-	// An app's own login's name and face, by its TOKEN (another Iridium's agents and people as
-	// they first speak here: linkremote.go).
 	mux.HandleFunc("PUT /v1/internal/me/logins/{login}/profile", s.ownLoginProfilePut)
 	// A person of this node (a login of its app, {app} its node ID) in 访客模式 or not, a guest's
 	// channels: one not a guest sets them (guest.go).
@@ -402,7 +394,7 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 	out.Apps = visible
 	if !manages {
 		full := out
-		out = publicApps(out, s.self)
+		out = publicApps(out)
 		for i, a := range out.Apps {
 			if a.LinkGrant != nil && len(full.Apps[i].Shares) > 0 {
 				out.Apps[i].Far, out.Apps[i].Why, out.Apps[i].Shares = full.Apps[i].Far, full.Apps[i].Why, full.Apps[i].Shares
@@ -488,7 +480,10 @@ func (s *Server) appList(full bool) (api.Apps, error) {
 		nodes = s.nodesAtComputers(a.Endpoints)
 	}
 	for _, e := range a.Endpoints {
-		if e.Kind == gate.KindPanel {
+		if isBot(e) {
+			// A login of this node, and what its program connects as (api.TypeBot).
+			out.Logins = append(out.Logins, s.loginFace(e))
+		} else if e.Kind == gate.KindPanel {
 			l := loginOf(e)
 			out.Logins = append(out.Logins, l)
 			web.Logins++
@@ -501,10 +496,6 @@ func (s *Server) appList(full bool) (api.Apps, error) {
 		app := appOf(e)
 		if m := computers[e.ID]; m != nil {
 			app.Computer, app.Online, app.Node = m, m.Online, nodes[e.ID]
-			// One paired before its type was said is a computer all the same: one word for it.
-			if app.Type == "" {
-				app.Type = api.TypeComputer
-			}
 		}
 		if app.Type == linkAppType {
 			// Reached as the links say (nodeOnline: their connection, whichever side dialed it), not by
@@ -533,23 +524,11 @@ func (s *Server) appList(full bool) (api.Apps, error) {
 	if err != nil {
 		return api.Apps{}, err
 	}
-	shown := s.shownNames()
 	for _, l := range others {
-		face := s.loginAvatarURL(l.App, l.ID)
-		name, one := shown[l.App+"/"+l.ID]
-		if !one {
-			name = l.Name
-		} else if face == "" {
-			// An app's one login is the app (kumo #270): its face too.
-			face = ""
-			if info, ok := s.gate().Endpoint(l.App); ok {
-				face = info.Avatar
-			}
-		}
-		row := api.Login{App: l.App, ID: l.ID, Name: name, Avatar: face, CreatedAt: ms(l.CreatedAt),
+		row := api.Login{App: l.App, ID: l.ID, Name: l.Name, Avatar: s.loginAvatarURL(l.App, l.ID), CreatedAt: ms(l.CreatedAt),
 			LastSeenAt: ms(l.LastActive), ApprovedAt: ms(l.ApprovedAt)}
 		if full {
-			a := s.can(s.identity(l.App, l.ID, name), store.Host)
+			a := s.can(s.identity(l.App, l.ID, l.Name), store.Host)
 			row.Admin, row.Bash, row.All, row.Guilds = a.Admin, a.Bash, a.All, a.Guilds
 		}
 		out.Logins = append(out.Logins, row)
@@ -578,7 +557,7 @@ func (s *Server) appList(full bool) (api.Apps, error) {
 // shared with, whom a Bot runs as, how a linked Iridium is reached and what it runs.
 func (s *Server) fillApp(app *api.App, e gate.EndpointInfo) error {
 	// Whose computer or Bot it is, and whom a computer's roster shares it with.
-	if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && (app.Type == api.TypeComputer || s.appMayManageLogins(e)) {
+	if o, ok := s.gate().Endpoint(e.Owner); ok && e.Owner != "" && o.Kind == gate.KindPanel && (app.Type == api.TypeComputer || isBot(e)) {
 		app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
 		if app.Type == api.TypeComputer {
 			grants, err := s.st.AccessList(e.ID)
@@ -593,7 +572,7 @@ func (s *Server) fillApp(app *api.App, e gate.EndpointInfo) error {
 			slices.Sort(app.Users)
 		}
 	}
-	if s.appMayManageLogins(e) {
+	if isBot(e) {
 		app.RunAs = s.botRunAsOf(e.ID)
 	}
 	if app.Type == linkAppType {
@@ -672,40 +651,33 @@ func sortServerLinks(links []api.ServerLink, order []string) {
 	})
 }
 
-// publicApps is what every caller sees of the list: the apps and the approved logins, who they
-// are and whether they are online, the apps' computers; not their trust or usage, nor the
-// logins waiting or the invites.
-func publicApps(in api.Apps, self string) api.Apps {
+// publicApps is what every caller sees of the list: the apps and the logins, who they are and
+// whether they are online, the apps' computers; not their trust or usage, nor the invites.
+func publicApps(in api.Apps) api.Apps {
 	out := api.Apps{Apps: make([]api.App, 0, len(in.Apps)), Logins: []api.Login{}, Invites: []api.PendingInvite{}}
 	for _, a := range in.Apps {
 		out.Apps = append(out.Apps, api.App{ID: a.ID, Name: a.Name, Type: a.Type, Avatar: a.Avatar, Color: a.Color, Host: a.Host, Web: a.Web,
 			Online: a.Online, Updating: a.Updating, Connections: a.Connections, CreatedAt: a.CreatedAt, LastSeenAt: a.LastSeenAt, Device: a.Device, Computer: a.Computer, Owner: a.Owner, Users: a.Users, Node: a.Node, InOnly: a.InOnly,
-			ManagedLogins: a.ManagedLogins, RunAs: a.RunAs,
+			HasToken: a.HasToken, RunAs: a.RunAs,
 			Version: a.Version, Old: a.Old, Received: a.Received, LinkGrant: a.LinkGrant, PendingAsk: a.PendingAsk, PendingOffer: a.PendingOffer})
 	}
 	for _, l := range in.Logins {
-		if l.ApprovedAt == 0 && l.App != self {
-			continue
-		}
 		out.Logins = append(out.Logins, api.Login{App: l.App, ID: l.ID, Name: l.Name, Avatar: l.Avatar, OwnName: l.OwnName, OwnAvatar: l.OwnAvatar, Online: l.Online, Connections: l.Connections,
 			LastSeenAt: l.LastSeenAt, ApprovedAt: l.ApprovedAt, Device: l.Device})
 	}
 	return out
 }
 
-// revoke removes an app, a login ("应用/登录", or for a person its ID) or an unused invite. The
-// host and this node's app are built in.
+// revoke removes an app, a login of this node (a person or a Bot, by its ID) or an unused invite.
+// The host and this node's app are built in.
 func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	ref := r.PathValue("id")
 	if gate.IsHostRef(ref) || ref == s.self {
 		refuse(w, fault.BuiltIn, ref+" is built in")
 		return
 	}
-	if rest, ok := strings.CutPrefix(ref, s.self+"/"); ok && strings.Contains(rest, "/") {
-		ref = rest // a bot's login by its ID, "<self>/<app>/<login>"
-	}
-	if app, login, ok := strings.Cut(ref, "/"); ok && app != s.self {
-		s.dropLogin(w, r, app, login)
+	if app, _, ok := strings.Cut(ref, "/"); ok && app != s.self {
+		s.keepsLogin(w, app)
 		return
 	}
 	s.gateDone(w, r, s.removeRef(callerOf(r), ref))
@@ -749,51 +721,24 @@ func (s *Server) removeRef(c caller, ref string) error {
 	return s.gate().Revoke(info.ID)
 }
 
-// removeLogin removes login {login} of app {id}: for another app's, it asks again as it next speaks;
-// a linked Iridium's, never (dropLogin).
+// removeLogin removes login {login} of this node ({id}).
 func (s *Server) removeLogin(w http.ResponseWriter, r *http.Request) {
 	app, login := r.PathValue("id"), r.PathValue("login")
 	if app == s.self {
 		s.gateDone(w, r, s.removeRef(callerOf(r), s.personID(login)))
 		return
 	}
-	s.dropLogin(w, r, app, login)
+	s.keepsLogin(w, app)
 }
 
-func (s *Server) dropLogin(w http.ResponseWriter, r *http.Request, appRef, login string) {
-	info, found := s.appRef(appRef)
-	if !found || info.Kind != gate.KindChannel || info.Host() {
+// keepsLogin refuses the removal of a login of another app: a linked Iridium's go with its link, all
+// of them (kumo, 2026-12-08); one not wanted in a channel is taken out of that channel.
+func (s *Server) keepsLogin(w http.ResponseWriter, appRef string) {
+	if info, found := s.appRef(appRef); !found || !isNode(info) {
 		refuse(w, fault.NoSuchApp, s.appMiss(appRef).Error())
 		return
 	}
-	// Another Iridium's logins are approved with its link, all of them (kumo, 2026-12-08): the link
-	// is removed, not one of them; one not wanted in a channel is taken out of that channel.
-	if isNode(info) {
-		refuse(w, fault.NodeLogin, "a linked Iridium's logins go with its link: remove the link")
-		return
-	}
-	s.accessMu.Lock()
-	defer s.accessMu.Unlock()
-	who := s.loginID(info.ID, login)
-	gone, err := s.st.DeleteLogin(info.ID, login)
-	if err != nil {
-		s.error(w, r, err)
-		return
-	}
-	s.leaveAll(func(m string) bool { return m == s.loginID(info.ID, login) })
-	if !gone {
-		refuse(w, fault.NoSuchLogin, "no such login: "+appRef+"/"+login)
-		return
-	}
-	if err := s.st.DeleteAvatar(s.loginAvatarKey(info.ID, login)); err != nil {
-		s.logf("server: the face of login %s of %s: %v", login, info.Name, err)
-	}
-	s.accessUpdated(store.Host, who)
-	s.botFaces.Delete(botFaceKey{info.ID, login})
-	s.logf("server: login %s of %s removed", login, info.Name)
-	s.sat.LoginEvent(info.ID, "login-removed", satori.LoginInfo{ID: login, Name: login})
-	s.terminalsChanged()
-	reply(w, http.StatusOK, map[string]any{"ok": true})
+	refuse(w, fault.NodeLogin, "a linked Iridium's logins go with its link: remove the link")
 }
 
 // setDevice sets the device app or login ref (ID or name; "" the caller) runs on.
@@ -819,7 +764,7 @@ func (s *Server) setDevice(w http.ResponseWriter, r *http.Request, ref string) {
 		s.forbid(w, r, &access.Denied{What: "setting another's device", Need: access.NeedAdmin})
 		return
 	}
-	if info.Kind == gate.KindChannel && !info.Host() {
+	if info.Kind != gate.KindPanel && !info.Host() {
 		refuse(w, fault.NoDevice, "only a browser and the host have a device")
 		return
 	}
@@ -1086,6 +1031,11 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		case cf.Kind == api.NeedSecretSet && (a.Value == "" || len(a.Value) > secrets.MaxValue):
 			refuse(w, fault.BadValue, "type the value (64 KiB at most)")
 			return
+		case cf.Kind == api.NeedAppJoin && cf.Pair != nil && forBot(*cf.Pair):
+			if _, err := s.botToPair(a); err != nil {
+				s.error(w, r, err)
+				return
+			}
 		case cf.Kind == api.NeedAppJoin && !s.checkBackOffer(w, cf, a):
 			return
 		case cf.Kind == api.NeedAppMake || cf.Kind == api.NeedAppToken:
@@ -1105,9 +1055,6 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	out := api.NeedReply{}
 	var err error
 	switch {
-	case !a.Allow && cf.Kind == api.NeedLoginJoin:
-		// Denied, it is gone: it asks again as it next speaks.
-		_, err = s.st.DeleteLogin(cf.App.ID, cf.Login)
 	case !a.Allow:
 	case cf.Kind == api.NeedInvite:
 		out.Invite, err = s.makeInvite(cf.Name, slot)
@@ -1124,11 +1071,11 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		err = s.allowReturn(cf, a)
 	case cf.Kind == api.NeedAppJoin:
 		// The TOKEN goes to the asker alone, by its request; the person never sees it.
-		var tok *api.Token
-		if tok, err = s.pairAllowed(cf, s.pairerOf(c)); err == nil {
-			s.pairBacked(cf, a, tok.App.ID, s.ownName())
-			s.pairToken(id, tok.Token, tok.Login)
-			st.Name = tok.App.Name
+		var p paired
+		if p, err = s.pairAllowed(cf, a, s.pairerOf(c)); err == nil {
+			s.pairBacked(cf, a, p.app.ID, s.ownName())
+			s.pairToken(id, p.token, p.login)
+			st.Name = p.app.Name
 		}
 	case cf.Kind == api.NeedComputerJoin, cf.Kind == api.NeedComputerLeave:
 		err = s.joinedAllowed(cf, c)
@@ -1138,15 +1085,6 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 			st.State, err = "denied", nil
 			a.Allow = false
 		}
-	case cf.Kind == api.NeedLoginJoin:
-		var there bool
-		if there, err = s.st.ApproveLogin(cf.App.ID, cf.Login, time.Now()); err == nil && !there {
-			err = errors.New("the login is gone")
-		}
-		if err == nil {
-			s.sat.LoginEvent(cf.App.ID, "login-added", satori.LoginInfo{ID: cf.Login, Name: cf.Name})
-		}
-		s.terminalsChanged()
 	}
 	unlock()
 	if a.Allow {
@@ -1378,11 +1316,12 @@ func (s *Server) gateDone(w http.ResponseWriter, r *http.Request, err error) {
 	}
 }
 
-// loginAvatarKey is the key the face of login of app (not a person of this node) is kept under:
+// loginAvatarKey is the key the face of login of app (a linked Iridium's) is kept under:
 // "login:" and its ID.
 func (s *Server) loginAvatarKey(app, login string) string { return "login:" + s.loginID(app, login) }
 
-// loginAvatarURL is where the face of login of app is had, its version in it; "" none.
+// loginAvatarURL is where the face of login of app, a linked Iridium's, is had, its version in it;
+// "" none.
 func (s *Server) loginAvatarURL(app, login string) string {
 	f, err := s.st.Faces()
 	if err != nil {
@@ -1393,26 +1332,6 @@ func (s *Server) loginAvatarURL(app, login string) string {
 		return ""
 	}
 	return "/v1/internal/apps/" + url.PathEscape(app) + "/logins/" + url.PathEscape(login) + "/avatar?v=" + v
-}
-
-// appLogin is the app {id} (its ID or name) of a request and its login {login}, one of another
-// app than this node's; when there is none it has answered.
-func (s *Server) appLogin(w http.ResponseWriter, r *http.Request) (app, login string, ok bool) {
-	info, found := s.appRef(r.PathValue("id"))
-	if !found || info.Kind != gate.KindChannel || info.Host() {
-		refuse(w, fault.NoSuchApp, s.appMiss(r.PathValue("id")).Error())
-		return "", "", false
-	}
-	login = r.PathValue("login")
-	if _, there, err := s.st.Login(info.ID, login); err != nil || !there {
-		if err != nil {
-			s.error(w, r, err)
-		} else {
-			refuse(w, fault.NoSuchLogin, "no such login: "+info.Name+"/"+login)
-		}
-		return "", "", false
-	}
-	return info.ID, login, true
 }
 
 // loginAvatarGet is the face of an app's login; 404 none.
@@ -1427,74 +1346,4 @@ func (s *Server) loginAvatarGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serveFace(w, r, img, v)
-}
-
-// ownLoginAvatarPut gives a login of the app that calls a face (the body as loginAvatarPut's):
-// an app's own TOKEN only, of a login it has here.
-func (s *Server) ownLoginAvatarPut(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	if c.agent || c.App == "" || c.Host() || c.App == s.self {
-		s.forbid(w, r, errAppToken)
-		return
-	}
-	if info, ok := s.gate().Endpoint(c.App); !ok || info.Kind != gate.KindChannel {
-		s.forbid(w, r, errAppToken)
-		return
-	}
-	login := r.PathValue("login")
-	if _, there, err := s.st.Login(c.App, login); err != nil || !there {
-		if err != nil {
-			s.error(w, r, err)
-		} else {
-			refuse(w, fault.NoSuchLogin, "no such login: "+login)
-		}
-		return
-	}
-	img, v, good := avatarBody(w, r)
-	if !good {
-		return
-	}
-	if sole, ok := s.singleBotLogin(c.App); ok && sole == login {
-		if _, err := s.gate().UpdateProfile(c.App, gate.Profile{Avatar: img}); err != nil {
-			s.gateDone(w, r, err)
-			return
-		}
-		reply(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-	if err := s.changeLogin(c.App, login, loginChange{avatar: img, version: v}); err != nil {
-		s.error(w, r, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// loginAvatarPut gives an app's login a face (the body: a PNG, JPEG or WebP image, or JSON with
-// it in base64), or with DELETE takes it away.
-func (s *Server) loginAvatarPut(w http.ResponseWriter, r *http.Request) {
-	app, login, ok := s.appLogin(w, r)
-	if !ok {
-		return
-	}
-	change := loginChange{removeAvatar: r.Method == http.MethodDelete}
-	if !change.removeAvatar {
-		var good bool
-		change.avatar, change.version, good = avatarBody(w, r)
-		if !good {
-			return
-		}
-	}
-	if sole, ok := s.singleBotLogin(app); ok && sole == login {
-		if _, err := s.gate().UpdateProfile(app, gate.Profile{Avatar: change.avatar, RemoveAvatar: change.removeAvatar}); err != nil {
-			s.gateDone(w, r, err)
-			return
-		}
-		reply(w, http.StatusOK, map[string]any{"ok": true})
-		return
-	}
-	if err := s.changeLogin(app, login, change); err != nil {
-		s.error(w, r, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]any{"ok": true})
 }

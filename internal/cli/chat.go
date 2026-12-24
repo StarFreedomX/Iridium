@@ -28,7 +28,7 @@ import (
 // ir cli at a terminal is the chat, experimental (docs/chat.md): a channel's conversation in the normal
 // screen, as the page has it, through the same calls (Satori, /v1/internal), as the host.
 
-const chatUsage = `usage: ir cli [-c <channel>] [--agent <agent>]... [--role <role>]... [--bot <app>[/<login>]]...
+const chatUsage = `usage: ir cli [-c <channel>] [--agent <agent>]... [--role <role>]... [--bot <Bot>]...
           [--model m] [--effort e] [--mode m] [--cwd dir] [--server s]
   ir cli                  experimental: a channel picked from the list
   ir cli -c <channel>     that channel (its id, the start of it, or its name)
@@ -451,26 +451,29 @@ func (c *chat) create(o chatOpts) (string, error) {
 	return ch.ID, nil
 }
 
-// botMember is a bot as a member of a channel's people: an app (by its id or name), all of its
-// logins ("<node>/<app>/*"), or one login of it ("<node>/<app>/<login>").
+// botMember is a Bot as a member of a channel's people, by its ID or name; so another Iridium's
+// people, together ("<node>/*") or one ("<node>/<login>").
 func (c *chat) botMember(arg string) (string, error) {
-	app, login, ok := strings.Cut(arg, "/")
-	if !ok {
-		login = "*"
-	}
 	var apps api.Apps
 	if err := c.e.do("GET", "/v1/internal/apps", nil, &apps); err != nil {
 		return "", err
 	}
+	app, login, one := strings.Cut(arg, "/")
 	for _, a := range apps.Apps {
-		if a.ID == app || strings.EqualFold(a.Name, app) {
-			if a.Type == "iridium" { // another Iridium: its people "<node>/<login>"
-				return a.ID + "/" + login, nil
-			}
-			return ident.BotOf(c.e.node, a.ID, login), nil // a bot's: "<node>/<app>/<login>"
+		if a.ID != app && a.ID != arg && !strings.EqualFold(a.Name, app) {
+			continue
+		}
+		if a.Type == "iridium" && one {
+			return ident.PersonOf(a.ID, login), nil
+		}
+		if a.Type == "iridium" {
+			return ident.People(a.ID), nil
+		}
+		if a.Type == api.TypeBot {
+			return ident.PersonOf(c.e.node, a.ID), nil
 		}
 	}
-	return "", fmt.Errorf("没有应用 %s", app)
+	return "", fmt.Errorf("没有 Bot %s", arg)
 }
 
 // open makes channel id the one shown: its members, its latest messages, its agents' states

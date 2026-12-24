@@ -33,9 +33,9 @@ describe("a mention put in", () => {
   });
   test("an agent with no nick, its name another's too: called by its user id, as <at id/> (docs/channels.md 称呼)", () => {
     const agent: Msg = { n: 1, text: "", files: [], author: { kind: "agent", session: "s1", nick: "Opus 5.5", name: "Opus 5.5 High" } };
-    const rows = [{ session: "s1", nick: "Opus 5.5", call: "home/agent:s1" }];
+    const rows = [{ member: "home/agent:s1", nick: "Opus 5.5", call: "home/agent:s1" }];
     expect(quoteAt(agent, false, rows)).toBe("home/agent:s1");
-    expect(quoteAt(agent, false, [{ session: "s1", nick: "Opus 5.5", call: "Opus 5.5" }])).toBe("Opus 5.5");
+    expect(quoteAt(agent, false, [{ member: "home/agent:s1", nick: "Opus 5.5", call: "Opus 5.5" }])).toBe("Opus 5.5");
     expect(insertNick("look", 0, 0, "home/agent:s1").text).toBe('<at id="home/agent:s1"/> look');
     expect(startsAt('<at id="home/agent:s1"/> look', "home/agent:s1")).toBe(true);
     expect(insertNick("", 0, 0, "Opus 5.5").text).toBe("@Opus 5.5 ");
@@ -69,8 +69,10 @@ describe("members named in the composer's box", () => {
   });
   test("an agent called by its id before it had a name is shown by the name it chose since", () => {
     const words = '<at id="home/agent:s1"/> look';
-    expect(atNamesKey([{ member: "home/agent:s1", nick: "Nagi", call: "Nagi", name: "Opus 5.5" }], [{ nick: "Ann" }])).toBe("home/agent:s1\tNagi\nNagi\nAnn");
+    expect(atNamesKey([{ member: "home/agent:s1", nick: "Nagi", call: "Nagi", name: "Opus 5.5" }], [{ member: "home/ann", nick: "Ann", name: "" }])).toBe("home/agent:s1\tNagi\nNagi\nAnn");
     expect(boxed(words, [{ id: "home/agent:s1", shown: "Nagi" }, "Nagi"]).value).toBe("@Nagi look");
+    // A node's channel's, among its people, with no name: by its ID, shown as its model.
+    expect(atNamesKey([], [{ member: "otae/agent:g1", nick: "Gemini Neon", call: "otae/agent:g1", name: "" }])).toBe("otae/agent:g1\tGemini Neon");
   });
   test("an edit touching one takes it whole; a letter typed inside goes after it", () => {
     expect(edited("hi @pi x", "hi @p x", 5, names)).toEqual({ words: "hi  x", caret: 3 });

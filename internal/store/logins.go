@@ -7,13 +7,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
-// An app's logins other than this node's (decision 12): a login an app speaks as the first time is
-// kept waiting (approved_at NULL) till a person approves it; removed, it asks again as it next
-// speaks. This node's (people) are the gate's (apps.go).
+// The logins of the Iridiums linked here: their people, Bots and agents, each kept as it first
+// speaks. This node's (its people and Bots) are the gate's (apps.go).
 
 // AppLogin is a login of an app other than this node's.
 type AppLogin struct {
@@ -116,34 +113,6 @@ func (s *Store) readLogins() ([]AppLogin, error) {
 	return out, rows.Err()
 }
 
-// AddLogin keeps login id of app waiting, unless the app has max waiting already (false). One
-// there already stays as it is (true).
-func (s *Store) AddLogin(app, id, name string, max int, now time.Time) (bool, error) {
-	defer s.loginsChanged()
-	added := false
-	err := s.Tx(func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM logins WHERE app = ? AND approved_at IS NULL AND id <> ?`, app, id).Scan(&n); err != nil {
-			return err
-		}
-		var there int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM logins WHERE app = ? AND id = ?`, app, id).Scan(&there); err != nil {
-			return err
-		}
-		if there > 0 {
-			added = true
-			return nil
-		}
-		if n >= max {
-			return nil
-		}
-		_, err := tx.Exec(`INSERT INTO logins (app, id, name, created_at) VALUES (?, ?, ?, ?)`, app, id, name, nanos(now))
-		added = err == nil
-		return err
-	})
-	return added, err
-}
-
 // AddApprovedLogin keeps login id of app approved, as a person allowed it with its app (pairing):
 // true if it is new; one there already stays as it is.
 func (s *Store) AddApprovedLogin(app, id, name string, now time.Time) (bool, error) {
@@ -159,36 +128,15 @@ func (s *Store) AddApprovedLogin(app, id, name string, now time.Time) (bool, err
 	return n > 0, err
 }
 
-// ApproveLogin approves login id of app: false if there is none.
-func (s *Store) ApproveLogin(app, id string, now time.Time) (bool, error) {
+// DeleteLogin removes login id of app (not this node's: those are the gate's): false if there was none.
+func (s *Store) DeleteLogin(app, id string) (bool, error) {
 	defer s.loginsChanged()
-	res, err := s.db.Exec(`UPDATE logins SET approved_at = ? WHERE app = ? AND id = ? AND app <> ?`, nanos(now), app, id, s.Node())
+	res, err := s.db.Exec(`DELETE FROM logins WHERE app = ? AND id = ? AND app <> ?`, app, id, s.Node())
 	if err != nil {
 		return false, err
 	}
 	n, err := res.RowsAffected()
 	return n > 0, err
-}
-
-// DeleteLogin removes login id of app (not this node's: those are the gate's): false if there was none.
-func (s *Store) DeleteLogin(app, id string) (bool, error) {
-	defer s.accessChanged()
-	defer s.loginsChanged()
-	var gone bool
-	err := s.Tx(func(tx *sql.Tx) error {
-		res, err := tx.Exec(`DELETE FROM logins WHERE app = ? AND id = ? AND app <> ?`, app, id, s.Node())
-		if err != nil {
-			return err
-		}
-		n, err := res.RowsAffected()
-		if err != nil || n == 0 {
-			return err
-		}
-		gone = true
-		_, err = tx.Exec(`DELETE FROM access WHERE machine = ? AND who = ?`, Host, ident.BotOf(s.Node(), app, id))
-		return err
-	})
-	return gone && err == nil, err
 }
 
 // TouchLogin sets when login id of app last spoke.

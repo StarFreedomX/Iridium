@@ -53,7 +53,7 @@ func TestChannelTokensAndProfiles(t *testing.T) {
 	panelCookie := h.cookie
 
 	// `ir token qq`: a channel endpoint with a bearer token.
-	info, tok, err := h.g.CreateToken("QQ")
+	info, tok, err := h.g.CreateApp("QQ", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestChannelTokensAndProfiles(t *testing.T) {
 		t.Fatalf("token: %+v", info)
 	}
 	// Names are unique among apps, not across apps and logins: an app may share a browser's name.
-	if _, _, err := h.g.CreateNewToken("QQ"); err != gate.ErrNameTaken {
+	if _, _, err := h.g.CreateApp("QQ", ""); err != gate.ErrNameTaken {
 		t.Fatalf("a second app by the same name: %v", err)
 	}
 	bot := func(q req) *httptest.ResponseRecorder {
@@ -122,7 +122,7 @@ func TestChannelTokensAndProfiles(t *testing.T) {
 	wantStatus(t, h.do(req{path: info.Avatar, noCookie: true}), http.StatusUnauthorized)
 
 	// The panel renames the bot (JSON), names stay unique among apps, and removes its avatar.
-	if _, other, err := h.g.CreateToken("Mac"); err != nil {
+	if _, other, err := h.g.CreateApp("Mac", ""); err != nil {
 		t.Fatal(err)
 	} else {
 		h.secrets = append(h.secrets, other)
@@ -173,7 +173,7 @@ func TestChannelTokensAndProfiles(t *testing.T) {
 	h.chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.g.Track(r, func() { closed = true })
 	})).ServeHTTP(httptest.NewRecorder(), r)
-	if _, _, err := h.g.CreateToken("QQ"); err != gate.ErrNameTaken {
+	if _, _, err := h.g.CreateApp("QQ", ""); err != gate.ErrNameTaken {
 		t.Fatalf("a pairing by a name taken: %v, want name taken (each pairing a new app)", err)
 	}
 	qq, _ := h.g.Find("QQ")
@@ -203,7 +203,7 @@ func TestChannelTokensAndProfiles(t *testing.T) {
 
 func TestChannelInLocalMode(t *testing.T) {
 	h := newHarness(t, "")
-	_, tok, err := h.g.CreateToken("bot")
+	_, tok, err := h.g.CreateApp("bot", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestChannelInLocalMode(t *testing.T) {
 // A Bot found by its TOKEN, renamed or not; once revoked, its TOKEN's hash still names it.
 func TestByToken(t *testing.T) {
 	h := newHarness(t, testOrigin)
-	info, tok, err := h.g.CreateToken("QQ")
+	info, tok, err := h.g.CreateApp("QQ", "")
 	if err != nil {
 		t.Fatal(err)
 	}

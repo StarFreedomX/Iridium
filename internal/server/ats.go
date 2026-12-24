@@ -1,7 +1,6 @@
 package server
 
 import (
-	"cmp"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -36,7 +35,7 @@ func (s *Server) personCaller(p person) caller {
 	return caller{Identity: id}
 }
 
-// persons are the logins there are: this node's, the other apps' approved ones.
+// persons are the logins there are: this node's (its people and Bots), the linked Iridiums'.
 func (s *Server) persons() []person {
 	var out []person
 	g := s.gate()
@@ -44,19 +43,17 @@ func (s *Server) persons() []person {
 		return out
 	}
 	for _, e := range g.Access().Endpoints {
-		if e.Kind == gate.KindPanel && !strings.HasPrefix(e.ID, ident.AgentPrefix) {
-			out = append(out, person{member: s.personID(e.ID), app: s.self, login: e.ID, id: s.personID(e.ID), name: e.Name})
+		if e.Kind != gate.KindChannel && !strings.HasPrefix(e.ID, ident.AgentPrefix) {
+			out = append(out, person{member: s.personID(e.ID), app: g.IdentityOf(e).App, login: e.ID, id: s.personID(e.ID), name: e.Name})
 		}
 	}
 	ls, err := s.st.Logins()
 	if err != nil {
 		s.logf("server: logins: %v", err)
 	}
-	shown := s.shownNames()
 	for _, l := range ls {
-		if !l.ApprovedAt.IsZero() && !strings.HasPrefix(l.ID, ident.AgentPrefix) {
-			name := cmp.Or(shown[l.App+"/"+l.ID], l.Name)
-			out = append(out, person{member: s.loginID(l.App, l.ID), app: l.App, login: l.ID, id: s.botUser(l.App, l.ID), name: name})
+		if !strings.HasPrefix(l.ID, ident.AgentPrefix) {
+			out = append(out, person{member: s.loginID(l.App, l.ID), app: l.App, login: l.ID, id: s.loginID(l.App, l.ID), name: l.Name})
 		}
 	}
 	// A bound pair is one person (docs/link.md "账号绑定"): its login here, by the name it shows.

@@ -297,16 +297,16 @@ describe("far channel + invite tabs", () => {
   const HOST_APP = { id: "local", name: "Iridium", host: true, online: true, computer: { os: "linux", arch: "amd64", hostname: "home", agents: [] }, usedToday: 0 } as unknown as App;
   const FAR_APPS = [
     { id: "otae", name: "ir_web", web: true, online: true, usedToday: 0 },
-    { id: "koishi", name: "Scout", type: "satori", online: true, owner: { id: "o1", name: "kumo" }, createdAt: 100, usedToday: 0 },
+    { id: "bot:k1", name: "Scout", type: "bot", online: true, owner: { id: "o1", name: "kumo" }, createdAt: 100, usedToday: 0 },
     { id: "starfx", name: "starfx", type: "iridium", online: true, far: true, shares: ["claude"], usedToday: 0 },
   ] as App[];
   const FAR_LOGINS = [
-    { app: "koishi", id: "bot1", name: "BotOne", approvedAt: 1, online: true },
+    { app: "bot:k1", id: "bot:k1", name: "Scout", approvedAt: 1, online: true },
     { app: "starfx", id: "claude", name: "Claude", approvedAt: 1, online: true },
   ] as Login[];
 
   test("appPrefixAt uses the target node for another node's bots, keeping link IDs bare", () => {
-    expect(appPrefixAt({ id: "koishi", type: "satori" }, "otae")).toBe("otae/koishi");
+    expect(appPrefixAt({ id: "bot:k1", type: "bot" }, "otae")).toBe("otae/bot:k1");
     expect(appPrefixAt({ id: "starfx", type: "iridium" }, "otae")).toBe("starfx");
     expect(appPrefixAt({ id: "otae", web: true }, "otae")).toBe("otae");
   });
@@ -375,7 +375,7 @@ describe("far channel + invite tabs", () => {
     qc.setQueryData(["roles", "at", "otae"], []);
     const setPeopleSpy = vi
       .spyOn(api, "setPeople")
-      .mockResolvedValueOnce({ channel: FAR, joined: true, members: [{ member: "*" }, { member: "otae/koishi/bot1" }], apps: [], logins: [], bots: [{ app: "koishi", id: "bot1", name: "Scout", member: "otae/koishi/bot1", node: "otae", online: true, createdAt: 100 }] })
+      .mockResolvedValueOnce({ channel: FAR, joined: true, members: [{ member: "*" }, { member: "otae/bot:k1" }], apps: [], logins: [], bots: [{ app: "bot:k1", id: "bot:k1", name: "Scout", member: "otae/bot:k1", node: "otae", online: true, createdAt: 100 }] })
       .mockResolvedValueOnce({ channel: FAR, joined: true, members: [{ member: "*" }], apps: [], logins: [], bots: [] });
 
     const host = document.createElement("div");
@@ -401,11 +401,11 @@ describe("far channel + invite tabs", () => {
     );
     const scout = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes("Scout"));
     expect(scout).toBeTruthy();
-    // Flat direct toggle: clicking adds otae/koishi/bot1 while keeping "*".
+    // Flat direct toggle: clicking adds otae/bot:k1 while keeping "*".
     await act(async () => scout!.click());
-    expect(setPeopleSpy.mock.lastCall!.slice(0, 2)).toEqual([FAR, ["*", "otae/koishi/bot1"]]);
-    await until(() => expect(farPeopleOf(qc.getQueryData<ChannelMembers>(["members", FAR]))).toEqual(["*", "otae/koishi/bot1"]));
-    // Clicking again removes otae/koishi/bot1 while keeping "*".
+    expect(setPeopleSpy.mock.lastCall!.slice(0, 2)).toEqual([FAR, ["*", "otae/bot:k1"]]);
+    await until(() => expect(farPeopleOf(qc.getQueryData<ChannelMembers>(["members", FAR]))).toEqual(["*", "otae/bot:k1"]));
+    // Clicking again removes otae/bot:k1 while keeping "*".
     await act(async () => scout!.click());
     await until(() => expect(setPeopleSpy.mock.lastCall!.slice(0, 2)).toEqual([FAR, ["*"]]));
     qc.clear();

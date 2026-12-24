@@ -539,15 +539,15 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 // guest of the channels the link shares) and to refuse, its refusal the answer.
 
 // nodeSend makes r (its method, its query with this one's ids of app's made app's own, and its
-// body, made by body where given) at path of Iridium app as the login there of r's caller, one
+// body) at path of Iridium app as the login there of r's caller, one
 // here who reads what it shares (manager): app's answer, its status and its body, a 2xx JSON body
 // made as named here by fix (nil: as it is). Not linked, not connected: as placeError has them.
-func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
+func (s *Server) nodeSend(w http.ResponseWriter, r *http.Request, app, path string, fix func(n nodeIDs, raw []byte) []byte) {
 	if err := s.readsShared(callerOf(r), app); err != nil {
 		s.forbid(w, r, err)
 		return
 	}
-	s.nodeSent(w, r, app, path, body, fix)
+	s.nodeSent(w, r, app, path, fix)
 }
 
 // asksNode is whether requests go from here to Iridium app: a link of this side's to it, connected or
@@ -562,7 +562,7 @@ func (s *Server) asksNode(app string) bool {
 
 // nodeResponse forwards an authorized request as the caller. A non-nil
 // response belongs to the caller, which may stream a large body directly.
-func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path string, body func(nodeIDs, []byte) []byte) *http.Response {
+func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path string) *http.Response {
 	c := callerOf(r)
 	if s.linkc == nil {
 		placeError(w, errNoNode)
@@ -574,7 +574,6 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 		return nil
 	}
 	as := s.linkLogin(c, app)
-	n := s.nodeIDs(app)
 	if q := r.URL.Query(); len(q) > 0 {
 		for k, vs := range q {
 			for i, v := range vs {
@@ -594,9 +593,6 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 		if in, err = io.ReadAll(http.MaxBytesReader(w, r.Body, 6<<20)); err != nil {
 			refuse(w, fault.BadRequest, "the body: "+err.Error())
 			return nil
-		}
-		if body != nil && len(bytes.TrimSpace(in)) > 0 {
-			in = body(n, in)
 		}
 	}
 	var rd io.Reader = http.NoBody
@@ -637,8 +633,8 @@ func (s *Server) nodeResponse(w http.ResponseWriter, r *http.Request, app, path 
 }
 
 // nodeSent is nodeSend, r's caller let already.
-func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path string, body, fix func(n nodeIDs, raw []byte) []byte) {
-	resp := s.nodeResponse(w, r, app, path, body)
+func (s *Server) nodeSent(w http.ResponseWriter, r *http.Request, app, path string, fix func(n nodeIDs, raw []byte) []byte) {
+	resp := s.nodeResponse(w, r, app, path)
 	if resp == nil {
 		return
 	}
@@ -675,15 +671,11 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 	if sub != "" {
 		path += "/" + sub
 	}
-	var bodyFn func(nodeIDs, []byte) []byte
-	if sub == "people" {
-		bodyFn = s.encodeBotLinkPeople
-	}
-	s.nodeSend(w, r, app, path, bodyFn, func(n nodeIDs, raw []byte) []byte {
+	s.nodeSend(w, r, app, path, func(n nodeIDs, raw []byte) []byte {
 		if sub == "people" {
 			var ms api.ChannelMembers
 			if json.Unmarshal(raw, &ms) == nil && ms.Channel != "" {
-				out, _ := json.Marshal(s.decodeBotLinkMembers(n.members(ms)))
+				out, _ := json.Marshal(s.ownBots(n.members(ms)))
 				return out
 			}
 		}
@@ -755,7 +747,7 @@ func (s *Server) forwardToNode(w http.ResponseWriter, r *http.Request, path stri
 	q := r.URL.Query()
 	q.Del("node")
 	r.URL.RawQuery = q.Encode()
-	s.nodeSend(w, r, app, path, nil, fix)
+	s.nodeSend(w, r, app, path, fix)
 	return true
 }
 
@@ -826,7 +818,7 @@ func (s *Server) nodeAskFix(w http.ResponseWriter, r *http.Request, path string,
 	if !ok {
 		return false
 	}
-	send(w, r, app, path, nil, fix)
+	send(w, r, app, path, fix)
 	return true
 }
 
@@ -880,7 +872,7 @@ func (s *Server) nodeSessionSend(w http.ResponseWriter, r *http.Request, app, si
 	if rest != "" {
 		path += "/" + rest
 	}
-	s.nodeSend(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+	s.nodeSend(w, r, app, path, func(n nodeIDs, raw []byte) []byte {
 		// A command line started there: its run as here (nodeForward).
 		if rest == "shell" {
 			var st api.ShellStarted
@@ -914,7 +906,7 @@ func (s *Server) nodeMember(w http.ResponseWriter, r *http.Request) bool {
 	if !ok || !strings.HasPrefix(rest, ident.AgentPrefix) {
 		return false
 	}
-	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(who), nil, nodeJSON)
+	s.nodeSend(w, r, app, "/v1/internal/members/"+url.PathEscape(who), nodeJSON)
 	return true
 }
 
@@ -930,7 +922,7 @@ func (s *Server) nodeForward(w http.ResponseWriter, r *http.Request) bool {
 		run, _ := url.PathUnescape(esc)
 		app, there, remote := s.remoteID(run)
 		if remote {
-			s.nodeSend(w, r, app, "/v1/internal/shell/"+url.PathEscape(there), nil, nil)
+			s.nodeSend(w, r, app, "/v1/internal/shell/"+url.PathEscape(there), nil)
 		}
 		return remote
 	}
@@ -991,13 +983,13 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	if allowHop {
 		send = s.nodeSent
 	}
-	send(w, r, app, path, nil, func(n nodeIDs, raw []byte) []byte {
+	send(w, r, app, path, func(n nodeIDs, raw []byte) []byte {
 		in = true
 		var ms api.ChannelMembers
 		if json.Unmarshal(raw, &ms) != nil {
 			return raw
 		}
-		out, _ := json.Marshal(s.decodeBotLinkMembers(n.members(ms)))
+		out, _ := json.Marshal(s.ownBots(n.members(ms)))
 		return out
 	})
 	if !had {
@@ -1146,93 +1138,23 @@ func (n nodeIDs) members(ms api.ChannelMembers) api.ChannelMembers {
 	return ms
 }
 
-// encodeBotLinkPeople rewrites local Bot members ("<self>/<app>/<login>" or "<self>/<app>/*")
-// into Link-safe single-segment login IDs ("<self>/bot:<app>.<login>") when updating a remote channel.
-func (s *Server) encodeBotLinkPeople(_ nodeIDs, in []byte) []byte {
-	var req api.People
-	if json.Unmarshal(in, &req) != nil || len(req.People) == 0 {
-		return in
-	}
-	out := make([]string, 0, len(req.People))
-	changed := false
-	for _, p := range req.People {
-		node, app, login, ok := ident.BotLogin(p)
-		if ok && node == s.self && s.isBotApp(app) {
-			out = append(out, ident.PersonOf(s.self, ident.BotLinkPrefix+app+"."+login))
-			changed = true
-			continue
-		}
-		if rest, cut := strings.CutPrefix(p, s.self+"/"); cut {
-			if app, star, two := strings.Cut(rest, "/"); two && star == "*" && s.isBotApp(app) {
-				if sole, found := s.singleBotLogin(app); found {
-					out = append(out, ident.PersonOf(s.self, ident.BotLinkPrefix+app+"."+sole))
-					changed = true
-					continue
-				}
-			}
-		}
-		out = append(out, p)
-	}
-	if !changed {
-		return in
-	}
-	req.People = out
-	raw, err := json.Marshal(req)
-	if err != nil {
-		return in
-	}
-	return raw
-}
-
-// decodeBotLinkMembers maps this node's own cross-Link Bot entries ("<self>/bot:<app>.<login>")
-// back to their local Bot identity and live state.
-func (s *Server) decodeBotLinkMembers(ms api.ChannelMembers) api.ChannelMembers {
-	// Its people's entries too: the page names the people it puts back by these.
-	for i := range ms.Members {
-		if app, login, ok := s.ownBotLink(ms.Members[i].Member); ok {
-			ms.Members[i].Member = s.loginID(app, login)
-		}
-	}
-	var endpoints []gate.EndpointInfo
+// ownBots puts this node's own Bots among a remote channel's as they are here now: listed as a
+// local channel's, by their name, face and whether they are online.
+func (s *Server) ownBots(ms api.ChannelMembers) api.ChannelMembers {
 	for i := range ms.Bots {
 		b := &ms.Bots[i]
-		app, login, ok := s.ownBotLink(b.Member)
-		if !ok {
+		node, bot, ok := ident.BotLogin(b.Member)
+		if !ok || node != s.self {
 			continue
 		}
-		if endpoints == nil {
-			endpoints = s.gate().Access().Endpoints
-		}
-		b.App, b.ID, b.Node = app, login, ""
-		b.Member = s.loginID(app, login)
-		if j := slices.IndexFunc(endpoints, func(e gate.EndpointInfo) bool { return e.ID == app }); j >= 0 {
-			info := endpoints[j]
-			b.Online = info.Online > 0
-			b.CreatedAt = msMillis(info.CreatedAt)
-			if name, one := s.shownNames()[app+"/"+login]; one {
-				b.Name = name
-			}
-			if face := s.loginAvatarURL(app, login); face != "" {
-				b.Avatar = face
-			} else if info.Avatar != "" {
-				b.Avatar = info.Avatar
+		b.App, b.ID, b.Node = bot, bot, ""
+		for _, info := range s.gate().Access().Endpoints {
+			if info.ID == bot {
+				b.Name, b.Avatar, b.Online, b.CreatedAt = info.Name, info.Avatar, info.Online > 0, msMillis(info.CreatedAt)
 			}
 		}
 	}
 	return ms
-}
-
-// ownBotLink reads "<self>/bot:<app>.<login>", one of this node's Bots as another Iridium names it.
-func (s *Server) ownBotLink(member string) (app, login string, ok bool) {
-	rest, ok := strings.CutPrefix(member, s.self+"/"+ident.BotLinkPrefix)
-	if !ok {
-		return "", "", false
-	}
-	app, login, ok = strings.Cut(rest, ".")
-	if !ok || !s.isBotApp(app) {
-		return "", "", false
-	}
-	return app, login, true
 }
 
 func msMillis(t time.Time) int64 {

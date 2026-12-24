@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 const (
@@ -95,11 +97,6 @@ type Config struct {
 	// Host keeps the host's own name and face (host.go). nil: the host is Iridium, unchangeable.
 	Host HostStore
 
-	// LoginApproved: a new login of app (one it speaks as the first time) is approved at once,
-	// asking no one (the server's: another Iridium linked here, docs/link.md "重新设计"). nil: none
-	// is; each waits for a person.
-	LoginApproved func(app string) bool
-
 	Logger *slog.Logger     // default slog.Default()
 	Now    func() time.Time // default time.Now; for tests
 }
@@ -134,6 +131,9 @@ type Identity struct {
 	// the host.
 	Login string
 	Name  string // the login's name, else the app's
+	// Bot: a Bot of this node, a login of it as a person is: App and Login are both its login
+	// ("bot:<id>"), its own app to everything told by app.
+	Bot bool
 	// Session: the request came with a session's own TOKEN (Config.SessionToken): the ir of an
 	// agent hosted at that app's machine. It acts as that app, for that session.
 	Session string
@@ -160,15 +160,15 @@ func (id Identity) Web() bool {
 }
 
 // ID is the identity's ID (docs/node.md "身份"), which permissions, usage and openers are kept
-// by: a login of a node (this one, or a linked Iridium) "<app>/<login>"; a bot's login
-// "<self>/<app>/<login>"; an app that speaks as none of its logins, the host not logged in
-// (HostID), Iridium's own and the like by their own IDs.
+// by: a login of a node (this one, or a linked Iridium) "<app>/<login>", a Bot's
+// "<self>/bot:<id>"; an app that speaks as none of its logins, the host not logged in (HostID),
+// Iridium's own and the like by their own IDs.
 func (id Identity) ID() string {
 	switch {
+	case id.Bot:
+		return id.Self + "/" + id.Login
 	case id.Login != "" && (id.Node || id.Web()):
 		return id.App + "/" + id.Login
-	case id.Login != "" && id.Self != "" && id.App != "" && id.App != HostID && id.App != LocalExecApp:
-		return id.Self + "/" + id.App + "/" + id.Login
 	}
 	return id.App
 }
@@ -188,10 +188,16 @@ func (g *Gate) Self() string { return g.cfg.Self }
 // Who is the identity login (none: "") of app speaks as, named name: what the gate would make of
 // it (Self, Node set as Wrap sets them).
 func (g *Gate) Who(app, login, name string) Identity {
+	if app == g.cfg.Self && ident.IsBotLogin(login) {
+		app = login
+	}
 	id := Identity{App: app, Login: login, Name: name, Self: g.cfg.Self}
-	switch app {
-	case "", HostID, LocalExecApp, g.cfg.Self:
+	switch {
+	case app == "" || app == HostID || app == LocalExecApp || app == g.cfg.Self:
 		id.Node = app == g.cfg.Self && app != ""
+		return id
+	case ident.IsBotLogin(app):
+		id.Login, id.Bot = app, true
 		return id
 	}
 	g.mu.Lock()
@@ -369,7 +375,7 @@ func (g *Gate) authorize(w http.ResponseWriter, r *http.Request) (Identity, bool
 	return Identity{}, false
 }
 
-// identify finds the app behind r's bearer TOKEN, or the session whose own TOKEN it is.
+// identify finds the app or Bot behind r's bearer TOKEN, or the session whose own TOKEN it is.
 func (g *Gate) identify(r *http.Request, now time.Time) (Identity, bool) {
 	tok, _ := bearer(r)
 	if g.cfg.LocalExecToken != nil && r.Method == http.MethodGet && r.URL.Path == "/v1/internal/exec" &&
@@ -401,7 +407,7 @@ func (g *Gate) identify(r *http.Request, now time.Time) (Identity, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, e := range g.st.endpoints {
-		if e.Kind == KindChannel && e.TokenHash != "" && hashEqual(e.TokenHash, h) {
+		if e.speaks() && e.TokenHash != "" && hashEqual(e.TokenHash, h) {
 			if now.Sub(e.LastSeenAt) >= touchEvery {
 				e.LastSeenAt = now
 				g.commitLocked(Change{Endpoints: []Endpoint{e}})
@@ -496,12 +502,38 @@ func (g *Gate) Track(r *http.Request, closeFn func()) (untrack func()) {
 		c.endpoint = "" // the host is never removed
 	}
 	g.connMu.Lock()
+	first := !g.onlineLocked(c.endpoint)
 	g.conns[c] = struct{}{}
 	g.connMu.Unlock()
+	if first {
+		g.botTurned(c.endpoint)
+	}
 	return func() {
 		g.connMu.Lock()
+		_, open := g.conns[c]
 		delete(g.conns, c)
+		last := open && !g.onlineLocked(c.endpoint)
 		g.connMu.Unlock()
+		if last {
+			g.botTurned(c.endpoint)
+		}
+	}
+}
+
+// onlineLocked: endpoint has a tracked connection. Under connMu.
+func (g *Gate) onlineLocked(endpoint string) bool {
+	for c := range g.conns {
+		if c.endpoint == endpoint {
+			return true
+		}
+	}
+	return false
+}
+
+// botTurned tells the pages that a Bot came online or went: its face lights up or greys in place.
+func (g *Gate) botTurned(endpoint string) {
+	if ident.IsBotLogin(endpoint) && g.cfg.OnTerminals != nil {
+		go g.cfg.OnTerminals()
 	}
 }
 
@@ -517,6 +549,7 @@ func (g *Gate) closeConns(match func(*conn) bool) {
 	g.connMu.Unlock()
 	for _, c := range hit {
 		c.close()
+		g.botTurned(c.endpoint)
 	}
 }
 
@@ -574,10 +607,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
-}
-
-// ApprovesLogin: a new login of app is approved at once (Config.LoginApproved), not kept waiting
-// for a person.
-func (g *Gate) ApprovesLogin(app string) bool {
-	return g.cfg.LoginApproved != nil && app != "" && app != g.cfg.Self && app != HostID && g.cfg.LoginApproved(app)
 }

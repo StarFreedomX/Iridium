@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -18,7 +17,7 @@ import (
 )
 
 // Every app is limited, by a fixed rule (kumo, 2026-12-04): it sees only the channels whose
-// people name it or its logins (everyone's, "*", does not count), speaks there and wakes the
+// people name it (everyone's, "*", does not count), speaks there and wakes the
 // agents there. It makes no session, opens no folder and runs no command line. The host sees
 // every one.
 func TestAppLimited(t *testing.T) {
@@ -35,8 +34,9 @@ func TestAppLimited(t *testing.T) {
 	l.waitReply("web", inA, "ok: one")
 	l.waitReply("web", inB, "ok: two")
 
-	app := l.newApp("bot")
+	app, other := l.newBot("bot"), l.newBot("other")
 	l.setBotOwner(app.App.ID)
+	l.setBotOwner(other.App.ID)
 	if list := l.sessions(app.Token); len(list) != 0 {
 		t.Fatalf("named nowhere, it sees: %+v", list)
 	}
@@ -59,7 +59,7 @@ func TestAppLimited(t *testing.T) {
 			helper = m.Session
 		}
 	}
-	bc := caller{Identity: gate.Identity{App: app.App.ID}}
+	bc := caller{Identity: l.botWho(app)}
 	if helper == "" || !l.s.mayWake(bc, inA, helper) || l.s.seesID(bc, helper) {
 		t.Fatalf("an agent of its channel: woken, its session not seen: %q", helper)
 	}
@@ -80,36 +80,16 @@ func TestAppLimited(t *testing.T) {
 	// No new session, no folders, no command lines.
 	l.create(403, app.Token, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(a), Text: "x"})
 	l.want(403, app.Token, "GET", "/v1/internal/folders?path="+url.QueryEscape(atHost(a)), nil, nil)
-	c := caller{Identity: gate.Identity{App: app.App.ID, Name: "bot"}}
+	c := caller{Identity: l.botWho(app)}
 	if err := l.s.needNonGuest(c); !access.IsDenied(err) {
 		t.Fatalf("an app: %v", err)
 	}
 	// The host sees both.
 	l.want(200, "socket", "GET", "/v1/internal/sessions/"+inB, nil, nil)
 
-	// Its logins: the app named, every one; one login named, that one.
-	now := time.Now()
-	for _, id := range []string{"u1", "u2"} {
-		l.s.st.AddLogin(app.App.ID, id, id, 20, now)
-		if ok, err := l.s.st.ApproveLogin(app.App.ID, id, now); !ok || err != nil {
-			t.Fatal(ok, err)
-		}
-	}
-	st := func(id string) api.Session {
-		s, err := l.s.m.State(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return s.Session
-	}
-	u1 := caller{Identity: gate.Identity{App: app.App.ID, Login: "u1"}}
-	u2 := caller{Identity: gate.Identity{App: app.App.ID, Login: "u2"}}
-	if !l.s.seenBy(u1, st(inA)) || !l.s.seenBy(u2, st(inA)) {
-		t.Fatal("the app named: its logins")
-	}
-	l.want(200, "web", "PUT", "/v1/internal/channels/"+inB+"/people", api.People{People: []string{l.s.loginID(app.App.ID, "u1")}}, nil)
-	if !l.s.seenBy(u1, st(inB)) || l.s.seenBy(u2, st(inB)) || l.s.seenBy(c, st(inB)) {
-		t.Fatal("one login named: that one alone")
+	// Another Bot of the same creator sees none of it.
+	if st, err := l.s.m.State(inA); err != nil || l.s.seenBy(caller{Identity: l.botWho(other)}, st.Session) {
+		t.Fatal("another Bot sees its channel", err)
 	}
 
 	// Its TOKEN says it is a guest.

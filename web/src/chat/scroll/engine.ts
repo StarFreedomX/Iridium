@@ -19,8 +19,8 @@
 // reached takes it again.
 //
 // Room. While an agent works what is seen never goes down: the goal stays and what is missing under
-// the last row is empty room (--room), always worked out from the goal, filled by what comes, given
-// up once the turn is over. No more of it than a quarter of the pane.
+// the last row is empty room (under, scroll.tsx), always worked out from the goal, filled by what
+// comes, given up once the turn is over. No more of it than a quarter of the pane.
 import { motion, reduced } from "../../motion";
 import { moveLog } from "../../motionlog";
 import { fingersLeft, fingersUp, WHEEL_PAUSE } from "../../wheelway";
@@ -85,6 +85,8 @@ export const engineOf = (el: Element | null | undefined) => {
 
 export class Engine {
   pane!: HTMLElement;
+  /** Under the last row: as high as the room. */
+  private under!: HTMLElement;
   /** At the newest, the end is followed; else a row is held. */
   following = true;
   private told: Told;
@@ -208,8 +210,7 @@ export class Engine {
     const was = this.room;
     this.room = px < PX ? 0 : px;
     if (this.room === was) return;
-    if (this.room) this.pane.style.setProperty("--room", this.room + "px");
-    else this.pane.style.removeProperty("--room");
+    this.under.style.height = this.room + "px";
     if (this.room > was + PX) moveLog("scroll.room", "shorter", { dy: 0, note: `${Math.round(this.room)}px under` });
   }
   /** How far down the rows alone go, no room under them. What does not fill the pane tells no
@@ -217,8 +218,8 @@ export class Engine {
   private end(need: number) {
     let max = this.max;
     if (max <= 0 && need > 0) {
-      this.pane.style.setProperty("--room", this.room + this.pane.clientHeight + "px");
       this.room += this.pane.clientHeight;
+      this.under.style.height = this.room + "px";
       max = this.max;
     }
     return max - this.room;
@@ -605,13 +606,18 @@ export class Engine {
     return false;
   }
   /** What is held may be gone for one as tall (正在邀请 for 已加入): no change of height is told, and
-   *  what comes over the new one next would push it down. Read only then, not at each draw. */
+   *  what comes over the new one next would push it down. Read only then, not at each draw. Once for
+   *  all that is drawn in a task. */
   drawn() {
     if (this.spare && !this.spare.row.isConnected) this.spare = null;
     const gone = this.following && !!this.hold && !this.hold.el.isConnected;
+    if (this.drew || !(gone || this.slide)) return;
+    this.drew = true;
+    queueMicrotask(() => (this.drew = false));
     // One for another midway goes on as that did.
-    if (gone || this.slide) this.after(() => (this.slide ? this.settle("drawn") : gone && (this.measure(), this.keep())));
+    this.after(() => (this.slide ? this.settle("drawn") : gone && (this.measure(), this.keep())));
   }
+  private drew = false;
   /** f once all of a draw is done, before it is painted. In the draw itself a row may be measured shut,
    *  and is opened by the draw its measure asks for (longwords.tsx): its height was taken as that. */
   after(f: () => void) {
@@ -676,8 +682,9 @@ export class Engine {
     this.told.ahead();
   };
 
-  attach(pane: HTMLElement, following: boolean): () => void {
+  attach(pane: HTMLElement, under: HTMLElement, following: boolean): () => void {
     this.pane = pane;
+    this.under = under;
     this.following = following;
     engines.set(pane, this);
     this.ro?.observe(pane);

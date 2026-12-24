@@ -1,17 +1,16 @@
 // A channel's people as its members' list and the new session's page edit them
 // (docs/channels.md), pure for tests: member strings, by ID (docs/node.md "身份"): "*" everyone,
-// "<app>/*" all of an app's logins, "<app>/<login>" one, app what its logins' IDs begin with
-// (who.ts appPrefix: a node "<node>", its people's; a bot "<node>/<app>").
+// "<app>/*" all of a node's people, "<app>/<login>" one login, app its node; a Bot by its ID alone
+// ("<node>/bot:<id>": neither "*" nor "<node>/*" brings it in).
 import type { ChannelMembers } from "../../api/types.gen";
 import { isFar } from "../../node";
-import { who } from "../../who";
+import { isBotID, isBotLogin, who } from "../../who";
 
 export const EVERYONE = "*";
 export const appAll = (app: string) => `${app}/*`;
 export const loginOf = (app: string, login: string) => `${app}/${login}`;
-/** p names app's logins (one, or all): its app's part is app ("<node>/kumo" is the node's, not
- *  "<node>/<bot>/x"). */
-const ofApp = (p: string, app: string) => p.startsWith(`${app}/`) && !p.slice(app.length + 1).includes("/");
+/** p names app's logins (one, or all); a Bot is no app's. */
+const ofApp = (p: string, app: string) => p.startsWith(`${app}/`) && !isBotID(p);
 /** The app a login's or an app's all's entry is of, as its IDs begin (who.ts appPrefix): what is before its last "/". */
 const appPart = (p: string) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
 
@@ -115,4 +114,4 @@ const AGENT_KINDS = new Set(["claude", "codex", "pi", "dsh", "agy", "opencode"])
 /** Whether login id of a Link app ("iridium") represents a peer person rather than a shared agent
  *  kind, a peer agent session ("agent:*"), a channel script ("script:*"), or a legacy seat. */
 export const isLinkPerson = (login: string) =>
-  !!login && !login.startsWith("agent:") && !login.startsWith("script:") && !login.startsWith("bot:") && !AGENT_KINDS.has(login) && !isSeat(login);
+  !!login && !login.startsWith("agent:") && !login.startsWith("script:") && !isBotLogin(login) && !AGENT_KINDS.has(login) && !isSeat(login);

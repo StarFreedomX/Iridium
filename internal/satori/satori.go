@@ -23,6 +23,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -61,12 +62,9 @@ type Caller struct {
 	AgentSession string
 }
 
-// LoginInfo is an approved login of an app.
+// LoginInfo is an approved login of an app: its name and face (a data: URL; "" none).
 type LoginInfo struct {
-	ID, Name string
-	// Shown, Avatar: an app's login as its bot is shown (Iridium's to say, as a platform's): its
-	// name ("": Name) and face (a data: URL; "" none).
-	Shown, Avatar string
+	ID, Name, Avatar string
 }
 
 // SendResult is what a message sent did (message.create's _data): its input's
@@ -441,7 +439,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The ids it names, written whole (or the call refused: 422 bad_id).
-	if body, err = s.inputIDs(c, path, body); err != nil {
+	if body, err = s.inputIDs(path, body); err != nil {
 		fail(err)
 		return
 	}
@@ -464,18 +462,19 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 var notApp = refuse(fault.NoLogin, "an app's TOKEN, or a person's login")
 
-// speaker is the login a request speaks as: Satori-Platform the app's ID, Satori-User-ID one of
-// its logins (approved: the server refused it before, if not).
+// speaker is the login a request speaks as: Satori-Platform the app's ID, Satori-User-ID its login.
+// A Bot's TOKEN alone says both: its headers may be left out, and name no other.
 func (s *Service) speaker(r *http.Request) (Caller, error) {
 	c, ok := s.b.Who(r)
 	if !ok {
 		return c, notApp
 	}
 	if !c.Direct {
-		if p := r.Header.Get(HeaderPlatform); !samePlatform(p, c.App) {
+		bot := ident.IsBotLogin(c.App)
+		if p := r.Header.Get(HeaderPlatform); !samePlatform(p, c.App) && (!bot || p != "") {
 			return c, refuse(fault.LoginMismatch, fmt.Sprintf("%s is %s or this app's ID (%s)", HeaderPlatform, Platform, c.App))
 		}
-		if r.Header.Get(HeaderUser) != c.Login {
+		if u := r.Header.Get(HeaderUser); u != c.Login && (!bot || u != "" && u != s.loginID(c.App, c.Login)) {
 			return c, refuse(fault.LoginMismatch, HeaderUser+" names the login")
 		}
 	}
@@ -576,9 +575,9 @@ type PeerEvents interface {
 	PeerAudience(Caller, string) *Audience
 }
 
-// Users is a Backend that says who a user is that is no agent of this Iridium's (an app's login,
-// "<app>/<login>", another Iridium's person or agent among them): its name now, its face, a bot
-// or not, and whose it is (_data: node, agent, runs). Not known: false, the user as kept.
+// Users is a Backend that says who a user is that is no agent of this Iridium's (a Bot, another
+// Iridium's person or agent among them): its name now, its face, a bot or not, and whose it is
+// (_data: node, agent, runs). Not known: false, the user as kept.
 type Users interface {
 	UserOf(id string) (User, bool)
 }
@@ -593,20 +592,19 @@ func (s *Service) own(c Caller) bool {
 // samePlatform: what Satori-Platform says names app.
 func samePlatform(p, app string) bool { return p == app || p == Platform }
 
-// loginOf is login l of app as Satori says it. An app's login is a bot whose name and face
-// Iridium decides, as a platform does (kumo, 2026-12-02; Backend.Logins: the app's name for its
-// one login); its face, a data: URL, only where the login is told whole (READY, login.get, login-*
-// events), not in each event.
+// loginOf is login l of app as Satori says it. A Bot's name and face are Iridium's to say, as a
+// platform's (kumo, 2026-12-02); its face, a data: URL, only where the login is told whole (READY,
+// login.get, login-* events), not in each event.
 //
-// Its user's id is the login within its app, as the caller names it (Satori-User-ID, self_id),
-// a person's as a bot's; what it writes is by its whole ID (docs/node.md "身份").
+// A Bot's id is its whole one, the same as in what it writes (docs/node.md "身份"); a person's,
+// the login within its app, as its page names it.
 func (s *Service) loginOf(app string, l LoginInfo, sn int64, full bool) Login {
 	u := &User{ID: l.ID, Name: l.Name}
+	if ident.IsBotLogin(app) {
+		u.ID = s.loginID(app, l.ID)
+	}
 	if !s.person(app) {
 		u.IsBot = true
-		if l.Shown != "" {
-			u.Name = l.Shown
-		}
 		if full {
 			u.Avatar = l.Avatar
 		}

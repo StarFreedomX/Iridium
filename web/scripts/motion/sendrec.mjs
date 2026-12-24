@@ -39,7 +39,7 @@ await p.evaluate(() => {
     const bub = [...log.querySelectorAll(".bg-fill")].filter((e) => !w.__was.has(e)).filter((e) => e.getBoundingClientRect().height > 20)[0];
     const chain = (e) => { let o = 1; for (let x = e; x && x !== log; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; };
     const r = bub?.getBoundingClientRect(), f = box.getBoundingClientRect();
-    w.__F.push([+performance.now().toFixed(1), r ? +r.top.toFixed(1) : null, r ? +r.left.toFixed(1) : null, r ? +r.width.toFixed(1) : null, r ? +chain(bub).toFixed(2) : null, +old.getBoundingClientRect().top.toFixed(1), +f.top.toFixed(1), +f.height.toFixed(1), log.querySelectorAll("[data-seq]").length, +log.scrollTop.toFixed(1), log.scrollHeight, log.clientHeight, log.style.paddingBottom, log.style.getPropertyValue("--room") || log.style.getPropertyValue("--rest")]);
+    w.__F.push([+performance.now().toFixed(1), r ? +r.top.toFixed(1) : null, r ? +r.left.toFixed(1) : null, r ? +r.width.toFixed(1) : null, r ? +chain(bub).toFixed(2) : null, +old.getBoundingClientRect().top.toFixed(1), +f.top.toFixed(1), +f.height.toFixed(1), log.querySelectorAll("[data-seq]").length, +log.scrollTop.toFixed(1), log.scrollHeight, log.clientHeight, log.style.paddingBottom, log.querySelector("[data-room]").getBoundingClientRect().height]);
   };
   w.__was = new Set(log.querySelectorAll(".bg-fill"));
   (function t() { if (!w.__on) return; c.port2.postMessage(0); requestAnimationFrame(t); })();

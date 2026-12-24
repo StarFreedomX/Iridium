@@ -338,7 +338,7 @@ func TestLinkRemoteFacesFiles(t *testing.T) {
 		t.Fatalf("not named, at A: %d", code)
 	}
 	// An app of B's: none of it.
-	bot := b.newApp("qq").Token
+	bot := b.newBot("qq").Token
 	for _, p := range []string{base, face} {
 		if code := b.do(bot, "GET", p, nil, nil); code != 403 {
 			t.Fatalf("%s to an app: %d", p, code)

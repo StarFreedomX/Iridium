@@ -27,7 +27,6 @@ type trayRequest struct {
 
 // requestKinds is what each request with no words of its own asks.
 var requestKinds = map[api.NeedKind]string{
-	api.NeedLoginJoin:     "登录请求",
 	api.NeedComputerLeave: "断开此电脑",
 	api.NeedAppJoin:       "请求接入",
 	api.NeedConnect:       "申请接入",

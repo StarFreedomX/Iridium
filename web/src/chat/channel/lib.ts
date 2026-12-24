@@ -9,7 +9,7 @@ import { blockOf } from "../../satori";
 import { fencedAt, inlineCodeSpans, type InlineCodeSpan } from "../codeparts";
 import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
-import { agentID, appPrefix, isAgent, loginID, pairOf, selfNode, who } from "../../who";
+import { agentID, appPrefix, isAgent, loginID, pairOf, who } from "../../who";
 import { agentName, lampOf } from "../../ui";
 import type { LiveLamps } from "../../store";
 import { nodeOf } from "../../node";
@@ -206,11 +206,11 @@ function scriptDone(e: ChEvent): ScriptDone {
   return "changed";
 }
 
-/** A person's entry by name, by its ID (who.ts): an app's all ("<node>/*", "<node>/<app>/*") its
- *  name, a login its own; not known, as written. apps, logins: as the apps list has them. */
+/** A person's or Bot's entry by name, by its ID (who.ts): all of a node's people ("<node>/*") the
+ *  node's name, a login its own; not known, as written. apps, logins: as the apps list has them. */
 export function personName(member: string, apps: { id: string; name: string; type?: string; web?: boolean; host?: boolean }[], logins: { app: string; id: string; name: string }[]): string {
   if (member.endsWith("/*")) return apps.find((a) => `${appPrefix(a)}/*` === member)?.name ?? member;
-  return logins.find((l) => loginID(l, apps) === member)?.name ?? member;
+  return logins.find((l) => loginID(l) === member)?.name ?? member;
 }
 
 /** What an agent did before it said a message (docs/channels.md "活动"): its tool calls counted,
@@ -544,15 +544,15 @@ export const callOf = (r: Pick<AgentRow, "nick" | "call">) => r.call || r.nick;
 /** What @ may name in the composer's box (boxed.ts Name), one a line, an id and what it is shown
  *  as split by a tab: each agent by its id, shown as it is shown now (one called by its id while it
  *  had no name shows the name it has chosen since), and by its nick where it has one; each person
- *  by name. */
-export function atNamesKey(agents: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[], people: readonly Pick<AgentRow, "nick">[]): string {
+ *  by name. A node's channel's agents are among people (person.tsx usePeople). */
+export function atNamesKey(agents: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[], people: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[]): string {
   const out: string[] = [];
-  for (const a of agents) {
+  for (const a of [...agents, ...people]) {
     if (isAgent(a.member)) out.push(`${a.member}\t${a.nick || a.name}`);
     const call = callOf(a);
     if (call && !isAgent(call)) out.push(call);
   }
-  return [...out, ...people.map((p) => p.nick)].join("\n");
+  return out.join("\n");
 }
 
 /** The words that call nick (atWords) put into text over [a, b), as insertWords. */
@@ -569,10 +569,10 @@ export const plain = (text: string) => text.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+
 /** What a quote of m calls at the composer's start (kumo, 2026-11-21: as QQ does): an agent by
  *  what calls it in the channel (callOf, its row of agents), a person or an app by its name;
  *  none for one's own words (mine), a script's, Iridium's. */
-export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<AgentRow, "session" | "nick" | "call">[] = []): string | undefined {
+export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<AgentRow, "member" | "nick" | "call">[] = []): string | undefined {
   const a = m.author;
   if (a.kind === "agent") {
-    const row = a.node ? undefined : agents.find((x) => x.session === a.session);
+    const row = agents.find((x) => x.member === agentID(a));
     return (row ? callOf(row) : a.nick) || undefined;
   }
   if (a.kind === "person" && !mine) return a.name || undefined;
@@ -607,20 +607,12 @@ type Lit = { agent?: string; status: Status; needs?: string; node?: string | nul
  *  state says (st: carried by where its record is, who.ts recordOf), else idle. */
 export function farAgentRow(m: ChannelMember, st?: Lit): AgentRow {
   const session = who(m.member).session ?? "";
-  return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.approvers?.length ? { approvers: m.approvers } : {}), ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
+  return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, call: m.nick || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.approvers?.length ? { approvers: m.approvers } : {}), ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
 }
 
-/** Whose card a person's member string opens: a login's, the member itself (its ID: a person
- *  "<node>/<login>", a bot's login "<node>/<app>/<login>"); all of an app's logins, the app's by
- *  its ID (bare): a node's people's "<node>/*" the node's, a bot's of this one's "<self>/<app>/*"
- *  the bot's; another node's bot's all as it is (its card is its node's). */
-export function userOf(member: string): string {
-  if (!member.endsWith("/*")) return member;
-  const rest = member.slice(0, -2);
-  const i = rest.indexOf("/");
-  if (i < 0) return rest;
-  return rest.slice(0, i) === selfNode() ? rest.slice(i + 1) : member;
-}
+/** Whose card a member string opens: a person's or a Bot's, itself (its ID); a node's people's
+ *  ("<node>/*"), the node's. */
+export const userOf = (member: string) => (member.endsWith("/*") ? member.slice(0, -2) : member);
 
 /** The agents an @q may call: nicks that start with it first, then nicks and names that have it. */
 export function matchAgents<T extends { nick: string; name: string }>(rows: T[], q: string): T[] {

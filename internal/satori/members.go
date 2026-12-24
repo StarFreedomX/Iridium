@@ -53,7 +53,7 @@ func (s *Service) members(ctx context.Context, c Caller, guild, channel string) 
 	}
 	for _, lg := range logins {
 		if id := s.userID(c.App, lg.ID); s.seesUser(c, id) {
-			out = append(out, GuildMember{User: s.ownUser(c.App, &User{ID: id, Name: lg.Name})})
+			out = append(out, GuildMember{User: &User{ID: id, Name: lg.Name}})
 		}
 	}
 	return out, nil
@@ -185,7 +185,7 @@ func (s *Service) memberEvent(m channel_.Message) {
 }
 
 // memberID is the user id of a channel's member (memberUser's): the member itself (docs/node.md
-// "身份"), a wildcard of logins ("<node>/*", "<node>/<app>/*") by what it is of; "" for
+// "身份"), a wildcard of logins ("<node>/*") by what it is of; "" for
 // everyone, or none.
 func memberID(member string) string {
 	switch {

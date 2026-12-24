@@ -1101,8 +1101,11 @@ func (c *chat) loadInvite() {
 				if a.Host || a.Web || a.Type == "computer" {
 					continue
 				}
-				member := a.ID + "/*"
-				list = append(list, item{label: a.Name, desc: "Bot", run: func() { c.addPeople(member) }})
+				member, desc := ident.PersonOf(c.e.node, a.ID), "Bot"
+				if a.Type != api.TypeBot {
+					member, desc = ident.People(a.ID), "Link"
+				}
+				list = append(list, item{label: a.Name, desc: desc, run: func() { c.addPeople(member) }})
 			}
 		}
 		c.later(func() { c.pal.lists["invite"] = list })

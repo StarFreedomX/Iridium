@@ -180,7 +180,7 @@ func (s *Server) forwardNodeStream(w http.ResponseWriter, r *http.Request) bool 
 	q := r.URL.Query()
 	q.Del("node")
 	r.URL.RawQuery = q.Encode()
-	resp := s.nodeResponse(w, r, app, r.URL.EscapedPath(), nil)
+	resp := s.nodeResponse(w, r, app, r.URL.EscapedPath())
 	if resp == nil {
 		return true
 	}

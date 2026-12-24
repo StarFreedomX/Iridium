@@ -431,7 +431,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   // switching from "思考中" to the first line of streamed text causes zero downward sink (#107).
   const idle = !!work && running && !steps;
   return (
-    <div className="min-w-0" onClickCapture={reverse}>
+    <div ref={drawn} className="min-w-0" onClickCapture={reverse}>
       {/* The room right of its keys opens all of it too (kumo, 2026-11-25); each key keeps its own. */}
       {/* data-copy: its words copied with a selection across it (copytext.ts), chosen or not. */}
       <div data-copy onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
@@ -541,6 +541,10 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   );
 }
 
+/** One of a line's three forms in place of another, as tall as it, so nobody is told: with all that is on
+ *  its way there, else it was at its place before them and they over it. */
+const drawn = (el: HTMLElement | null) => engineOf(el)?.drawn();
+
 /** Channel messages announce tool names even when the session record is private.
  *  Older peers only announce the latest name. Keep its actual step number. */
 function ChannelSteps({ channel, n, work, away, retry, refused, stopKey }: { channel: string; n: number; work: Work; away?: AwayPlace; retry?: () => void; refused?: boolean; stopKey: ReactNode }) {
@@ -548,7 +552,7 @@ function ChannelSteps({ channel, n, work, away, retry, refused, stopKey }: { cha
   const names = !open ? [] : (work.tools ? work.tools.split(" ").slice(-work.steps) : work.tool ? [work.tool] : []).filter((name) => kindOf(name) !== "code");
   const thinking = work.running && work.thinking;
   return (
-    <div className="min-w-0 text-sm text-ink-3">
+    <div ref={drawn} className="min-w-0 text-sm text-ink-3">
       <div data-copy className="flex h-7 min-w-0 items-center gap-1.5 pointer-coarse:h-9">
         <button type="button" aria-expanded={open} onClick={() => setOpen(channel, n, !open)} className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:text-ink-2">
           <ChevronRight size={13} aria-hidden className={cn("shrink-0 text-ink-4", open && "rotate-90")} />
@@ -618,7 +622,7 @@ function Told({ away, updating, work: given, parts, did, writing, reached, stopK
   const going = work.running || !!writing;
   if (!going) return null;
   return (
-    <div data-copy className="flex h-(--body-line) min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none">
+    <div ref={drawn} data-copy className="flex h-(--body-line) min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none">
       {away && <Where place={away} short />}
       {work.running && (work.thinking ? (
         <>

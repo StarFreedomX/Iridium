@@ -63,7 +63,7 @@ export function SeqLink({ n }: { n: number }) {
 /** All that an @ may name in a channel of these. */
 export const namesOf = (agents: AgentRow[], people: AgentRow[]) => [...agents.map((a) => a.nick), ...people.map((p) => p.nick), ALL_MEMBERS, ALL_AGENTS].filter(Boolean);
 
-const LINK = "inline-flex max-w-full items-baseline gap-1 rounded-sm align-baseline text-ink";
+const LINK = "inline-flex max-w-full items-baseline gap-1 rounded-sm text-left align-baseline text-ink";
 
 export function NickLink({ nick, member }: { nick: string; member?: string }) {
   const ch = useContext(Nicks);

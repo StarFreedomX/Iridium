@@ -13,7 +13,7 @@ import (
 // node is this Iridium's node ID.
 func (s *Service) node() string { return s.b.Node() }
 
-// person: app's logins are people of this node (the pages', the host's logged in), not a bot.
+// person: app's logins are people of this node (the pages', the host's logged in), not a Bot.
 func (s *Service) person(app string) bool { return app != "" && app == s.node() }
 
 // peer: app is another Iridium (Peers).
@@ -22,21 +22,15 @@ func (s *Service) peer(app string) bool {
 	return ok && app != "" && p.Peer(app)
 }
 
-// nodeApp: app is a node, this one or a linked Iridium: its logins' user ids are whole,
-// "<app>/<login>".
-func (s *Service) nodeApp(app string) bool { return s.person(app) || s.peer(app) }
-
 // sessionOf is the session of this node id is the agent of, if it is one.
 func (s *Service) sessionOf(id string) (string, bool) { return ident.LocalSession(s.node(), id) }
 
-// loginID is the user id of login of app: a node's "<app>/<login>", a bot's
-// "<node>/<app>/<login>".
-func (s *Service) loginID(app, login string) string {
-	return ident.Known{Self: s.node(), Linked: s.peer}.LoginID(app, login)
-}
+// loginID is the user id of login of app: a node's "<app>/<login>", a Bot's (its own app)
+// "<node>/bot:<id>".
+func (s *Service) loginID(app, login string) string { return ident.LoginID(s.node(), app, login) }
 
 // appLogin is the app and login id is the user id of at this node (loginID's other way): this
-// node's person (the node's app), a bot's login, a linked Iridium's person or agent (that
+// node's person (the node's app), a Bot of it, a linked Iridium's person, Bot or agent (that
 // Iridium's app here); a wildcard's "*" for its login. False: an agent of this node, a word.
 func (s *Service) appLogin(id string) (app, login string, ok bool) {
 	return ident.AppLogin(s.node(), id)
@@ -50,7 +44,7 @@ func (s *Service) userID(app, login string) string {
 	return s.loginID(app, login)
 }
 
-// callerUser is c as Satori's user: its login's whole ID; to c itself, its own (ownUser).
+// callerUser is c as Satori's user: its login's whole ID.
 func (s *Service) callerUser(c Caller) *User {
 	return &User{ID: s.userID(c.App, c.Login), Name: c.LoginName}
 }

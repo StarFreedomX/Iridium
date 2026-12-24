@@ -120,7 +120,7 @@ func (s *Server) pairByCode(w http.ResponseWriter, r *http.Request, m api.PairRe
 		return
 	}
 	owner := jc.owner
-	tok, err := s.pairAllowed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}, owner)
+	p, err := s.pairAllowed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}, api.NeedAnswer{}, owner)
 	if err != nil {
 		// Nothing made (its name taken meanwhile, as likely as not): the code is not spent.
 		s.joins.give(code, jc)
@@ -131,8 +131,8 @@ func (s *Server) pairByCode(w http.ResponseWriter, r *http.Request, m api.PairRe
 	ps := s.pairs
 	ps.mu.Lock()
 	s.prunePairsLocked(now)
-	ps.reqs[req] = &pairReq{source: source, at: now, token: tok.Token, login: tok.Login, direct: true}
+	ps.reqs[req] = &pairReq{source: source, at: now, token: p.token, direct: true}
 	ps.mu.Unlock()
-	s.logf("server: %s (%s, %s) joined by a code as %s's computer %s", m.Name, m.OS, source, cmp.Or(owner, "nobody"), tok.App.ID)
+	s.logf("server: %s (%s, %s) joined by a code as %s's computer %s", m.Name, m.OS, source, cmp.Or(owner, "nobody"), p.app.ID)
 	reply(w, http.StatusOK, api.Pairing{Request: req})
 }

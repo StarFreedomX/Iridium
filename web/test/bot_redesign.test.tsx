@@ -23,15 +23,15 @@ afterEach(async () => {
 });
 
 describe("Bot identity", () => {
-  test("recognizes cross-Link bot: IDs and excludes them from Link human lists", () => {
-    expect(isLinkPerson("bot:app1.main")).toBe(false);
+  test("a Bot of this Iridium or another by the same form, never among a Link's people", () => {
+    expect(isLinkPerson("bot:b1")).toBe(false);
     expect(isLinkPerson("alice")).toBe(true);
-    expect(isBotID("peer/bot:app1.main")).toBe(true);
-    expect(isBotID("home/app1/main")).toBe(true);
-    expect(isBotID("home/app1/*")).toBe(false);
+    expect(isBotID("peer/bot:b1")).toBe(true);
+    expect(isBotID("home/bot:b1")).toBe(true);
+    expect(isBotID("home/*")).toBe(false);
     expect(isBotID("peer/alice")).toBe(false);
-    expect(who("peer/bot:app1.main")).toMatchObject({ kind: "app", bot: true, app: "app1", login: "main", node: "peer" });
-    expect(personPattern("peer/bot:app1.main")).toBeUndefined();
+    expect(who("peer/bot:b1")).toMatchObject({ kind: "bot", login: "bot:b1", node: "peer" });
+    expect(personPattern("peer/bot:b1")).toBeUndefined();
   });
 });
 
@@ -67,14 +67,15 @@ describe("BotList capping, ordering, and ownerless handling", () => {
 
   test("omits subpage entry when <= 5 Bots exist, sorts newest first, disables ownerless", async () => {
     const apps = [1, 2, 3, 4, 5].map((n) => ({
-      id: `b${n}`,
+      id: `bot:b${n}`,
+      type: "bot",
       name: `Bot${n}`,
       online: n % 2 === 0,
       createdAt: n * 100,
       owner: n === 1 ? undefined : { id: "o1", name: "kumo" },
       usedToday: 0,
     })) as App[];
-    const logins = apps.map((a) => ({ app: a.id, id: "main", name: a.name, approvedAt: 1, online: a.online })) as Login[];
+    const logins = apps.map((a) => ({ app: a.id, id: a.id, name: a.name, approvedAt: 1, online: a.online })) as Login[];
     const qc = await renderBots(apps, logins);
     const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
     expect(items.length).toBe(5);
@@ -88,14 +89,15 @@ describe("BotList capping, ordering, and ownerless handling", () => {
 
   test("caps at 5 inline and shows All Bots entry when >= 6 Bots exist", async () => {
     const apps = [1, 2, 3, 4, 5, 6].map((n) => ({
-      id: `b${n}`,
+      id: `bot:b${n}`,
+      type: "bot",
       name: `Bot${n}`,
       online: true,
       createdAt: n * 100,
       owner: { id: "o1", name: "kumo" },
       usedToday: 0,
     })) as App[];
-    const logins = apps.map((a) => ({ app: a.id, id: "main", name: a.name, approvedAt: 1, online: true })) as Login[];
+    const logins = apps.map((a) => ({ app: a.id, id: a.id, name: a.name, approvedAt: 1, online: true })) as Login[];
     const qc = await renderBots(apps, logins);
     expect(document.body.textContent).toContain("Bot6");
     expect(document.body.textContent).toContain("Bot2");

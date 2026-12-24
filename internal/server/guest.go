@@ -124,14 +124,12 @@ func (s *Server) userFilter(c caller) func(string) bool {
 	}
 }
 
-// coverOf is the wildcard that covers user id ("<node>/<login>": "<node>/*"; a bot's login
-// "<node>/<app>/<login>": "<node>/<app>/*"); "" for none.
+// coverOf is the wildcard that covers person id ("<node>/<login>": "<node>/*"); "" for none.
 func coverOf(id string) string {
-	i := strings.LastIndex(id, "/")
-	if i <= 0 {
-		return ""
+	if n := ident.Node(id); n != "" {
+		return ident.People(n)
 	}
-	return id[:i] + "/*"
+	return ""
 }
 
 // wakeCheck: c may wake agent t, named or subscribed, by what it says in channel ch: one with
@@ -248,9 +246,8 @@ func (s *Server) guestPerson(p string) (string, bool) {
 	return login, true
 }
 
-// coveredBy: people entry p is among people: named, or (not a guest) everyone or its app's all
-// are. A Bot is never in by everyone: a local one by its name or its app's all, another
-// Iridium's ("<node>/bot:<app>.<login>") by its name alone.
+// coveredBy: people entry p is among people: named, or (not a guest nor a Bot, in by name alone)
+// everyone or its app's all are.
 func (s *Server) coveredBy(people []string, p string) bool {
 	if slices.Contains(people, p) {
 		return true
@@ -258,11 +255,8 @@ func (s *Server) coveredBy(people []string, p string) bool {
 	if _, ok := s.guestPerson(p); ok {
 		return false
 	}
-	if _, login, ok := ident.Login(p); ok && strings.HasPrefix(login, ident.BotLinkPrefix) {
+	if ident.KindOf(p) == ident.Bot {
 		return false
-	}
-	if app, _, ok := s.appLoginOf(p); ok && s.isBotApp(app) {
-		return slices.Contains(people, coverOf(p))
 	}
 	return slices.Contains(people, channel.Everyone) || slices.Contains(people, coverOf(p))
 }

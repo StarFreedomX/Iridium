@@ -105,7 +105,7 @@ func TestFarUsageWhere(t *testing.T) {
 		t.Fatalf("B's own: %v", got)
 	}
 	// Not one who manages, no such session, a bucket A does not give.
-	b.want(403, b.newApp("bot").Token, "GET", "/v1/internal/usage?session="+far, nil, nil)
+	b.want(403, b.newBot("bot").Token, "GET", "/v1/internal/usage?session="+far, nil, nil)
 	b.want(404, "web", "GET", "/v1/internal/usage?session=nope", nil, nil)
 	b.want(400, "web", "GET", "/v1/internal/usage?by=channel&session="+far, nil, nil)
 }
@@ -120,8 +120,8 @@ func TestUsedUsage(t *testing.T) {
 	a, b := start(t), start(t)
 	rm, _ := pairBoth(t, a, b)
 	A, B := a.s.self, b.s.self
-	me, bot := b.s.personID(b.s.meID()), b.newApp("bot")
-	botLogin := ident.BotOf(B, bot.App.ID, "x")
+	me, bot := b.s.personID(b.s.meID()), b.newBot("bot")
+	botLogin := ident.PersonOf(B, bot.App.ID)
 	now := time.Now().UnixMilli()
 	for _, u := range []struct {
 		at                   *live

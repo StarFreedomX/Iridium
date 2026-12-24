@@ -58,11 +58,11 @@ type Options struct {
 	HTTP *http.Client // nil: a client with timeouts
 	Out  io.Writer    // what a person reads
 	Logf func(string, ...any)
-	// Bot: pair as an app that is not a computer (ir pair): its name, Type and Program only.
+	// Bot: pair as a program that is no computer (ir pair): its name, Type and Program only.
 	Bot     bool
 	Type    string
 	Program string
-	Login   string // the login it speaks as, approved with it (ir pair); "": none
+	As      string // once allowed, the ID of the Bot it connects as (ir pair)
 	Where   string // the Iridium as a person reads it; "": URL
 	// Prog is the program that runs it: the zero value is ir computer join.
 	Prog Program
@@ -373,11 +373,6 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 	const path = "/v1/internal/pair"
 	if o.Bot {
 		who = api.PairRequest{Name: name, Type: o.Type, Program: o.Program}
-		if o.Login != "" {
-			// What it asks is the login's name; its ID is Iridium's, given back as it is allowed
-			// (an older Iridium takes this as the ID).
-			who.Login = &api.PairLogin{ID: o.Login, Name: o.Login}
-		}
 	} else {
 		// Its home, as its hello will say it.
 		who.Home, _ = os.UserHomeDir()
@@ -452,9 +447,7 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 				o.say("配对码已过期，重新申请")
 				break poll
 			case st.Status == "allowed" && st.Token != "":
-				if st.Login != "" {
-					o.Login = st.Login
-				}
+				o.As = st.Login
 				return st.Token, nil
 			case st.Status == "denied":
 				return "", ErrDenied

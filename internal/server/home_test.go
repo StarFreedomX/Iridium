@@ -216,9 +216,9 @@ func TestHomeMergesPeerQuotaAndUpgradeNormalizesMultiHop(t *testing.T) {
 	}
 
 	// Multi-hop upgrade collapses <peerA>/<peerB>/alice -> terminal=<peerB>/alice, via=<peerA>,
-	// while preserving local Bot logins <self>/<botApp>/<botLogin>.
-	bot := hubNode.newApp("bot")
-	localBotLogin := hubNode.s.self + "/" + bot.App.ID + "/u1"
+	// while preserving local Bots <self>/bot:<id>.
+	bot := hubNode.newBot("bot")
+	localBotLogin := hubNode.s.personID(bot.App.ID)
 	const peerC = "cccccccccccccccc"
 	multiHop := peerB.s.self + "/" + peerC + "/alice"
 	for _, row := range []store.Usage{

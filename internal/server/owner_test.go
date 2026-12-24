@@ -31,20 +31,20 @@ func TestDesktopComputerOwner(t *testing.T) {
 	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad"}, &inv)
 	pad := enter(l, inv.URL)
 
-	pair := func(name, machine, pairer string) api.Token {
+	pair := func(name, machine, pairer string) testApp {
 		t.Helper()
 		if code, _, e := l.pairFrom("", api.PairRequest{Name: name, OS: "darwin", MachineID: machine}); code != 200 {
 			t.Fatalf("pair: %d %+v", code, e)
 		}
 		nd := l.pending()
 		l.s.asks.take(nd.ID)
-		tok, err := l.s.pairAllowed(nd, pairer)
+		tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, pairer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return *tok
+		return testApp{l.s.appOf(tok.app), tok.token}
 	}
-	run := func(tok api.Token, program, machine string) context.CancelFunc {
+	run := func(tok testApp, program, machine string) context.CancelFunc {
 		t.Helper()
 		exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: t.TempDir(),
 			Logf: t.Logf, Program: program, MachineID: machine})
@@ -227,7 +227,7 @@ func TestGuestOwnComputer(t *testing.T) {
 	mine := as.Apps[i].ID
 
 	// Another's (the host's): not pad's to keep.
-	other := l.newApp("other-pc")
+	other := l.newComputer("other-pc")
 	if err := l.s.st.SetMachine(other.App.ID, mustJSON(keptComputer{Computer: api.Computer{OS: "linux", Agents: []api.ExecAgent{}}, MachineID: "other-hash"})); err != nil {
 		t.Fatal(err)
 	}
@@ -292,12 +292,12 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	tok, err := l.s.pairAllowed(nd, me.Login)
+	tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, me.Login)
 	if err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: t.TempDir(),
+	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.token, State: t.TempDir(),
 		Logf: t.Logf, MachineID: "mac-hash", Home: home, Shell: true})
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	mac := tok.App.ID
+	mac := tok.app.ID
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if mc := l.s.Remote.Find(mac); mc != nil {
 			if _, ok := mc.Hello(); ok {
@@ -465,11 +465,11 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	}
 	padNd := l.pending()
 	l.s.asks.take(padNd.ID)
-	padTok, err := l.s.pairAllowed(padNd, guest.Login)
+	padTok, err := l.s.pairAllowed(padNd, api.NeedAnswer{Allow: true}, guest.Login)
 	if err != nil {
 		t.Fatal(err)
 	}
-	padExe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: padTok.Token, State: t.TempDir(),
+	padExe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: padTok.token, State: t.TempDir(),
 		Logf: t.Logf, MachineID: "pad-hash", Home: t.TempDir(), Shell: true})
 	if err != nil {
 		t.Fatal(err)
@@ -478,7 +478,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	pDone := make(chan struct{})
 	go func() { _ = padExe.Run(pCtx); close(pDone) }()
 	t.Cleanup(func() { pCancel(); <-pDone; padExe.Close() })
-	padMac := padTok.App.ID
+	padMac := padTok.app.ID
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if mc := l.s.Remote.Find(padMac); mc != nil {
 			if _, ok := mc.Hello(); ok {

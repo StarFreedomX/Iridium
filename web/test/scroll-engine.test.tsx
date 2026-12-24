@@ -245,7 +245,7 @@ describe("a chat at its end", () => {
 
   describe("while an agent works", () => {
     // A browser's own: the room under the last row is height too, and a place past the end is brought back to it.
-    const rest = (el: HTMLElement) => parseFloat(el.style.getPropertyValue("--room")) || 0;
+    const rest = (el: HTMLElement) => parseFloat(el.querySelector<HTMLElement>("[data-room]")!.style.height) || 0;
     // shown: its first frame drawn; settled: long ago. The clock stands still between.
     const busy = (shown = true, settled = true) => {
       const host = document.createElement("div");

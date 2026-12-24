@@ -37,7 +37,7 @@ func TestLightweightCapCUAndSeamlessExecUpgrade(t *testing.T) {
 		s.WatchMachines()
 	})
 
-	tok := provider.newApp("winsov")
+	tok := provider.newComputer("winsov")
 	provider.mine(tok.App.ID)
 
 	img := image.NewRGBA(image.Rect(0, 0, 640, 400))

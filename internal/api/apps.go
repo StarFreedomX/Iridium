@@ -28,7 +28,7 @@ type App struct {
 	RunAs        *RunHolder     `json:"runAs,omitempty"`        // live permission holder while this Bot is running work
 	ID           string         `json:"id"`
 	Name         string         `json:"name"`
-	Type         string         `json:"type,omitempty"`   // computer (it paired as one, saying its system), else what it is shown as (bot…)
+	Type         string         `json:"type,omitempty"`   // computer (it paired as one, saying its system), iridium (a linked one) or bot (a Bot of this node)
 	Avatar       string         `json:"avatar,omitempty"` // URL for <img src>
 	// Host: the host, listed with the apps but not managed. Web: this node's app, the built-in one
 	// (its logins people).
@@ -80,8 +80,9 @@ type App struct {
 	Node string `json:"node,omitempty"`
 	// InOnly: an Iridium linked from its side alone: nothing is asked of it from
 	// here, so its settings cannot be shown.
-	InOnly        bool `json:"inOnly,omitempty"`
-	ManagedLogins bool `json:"managedLogins,omitempty"`
+	InOnly bool `json:"inOnly,omitempty"`
+	// HasToken: a Bot with a TOKEN, which a program connects as it with; without, none does.
+	HasToken bool `json:"hasToken,omitempty"`
 	// Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
 	Channels []BotChannel `json:"channels,omitempty"`
 	// Color: a Bot's colour, drawn over its name as an agent's is ("" none).
@@ -239,11 +240,16 @@ type Computer struct {
 	Stale string `json:"stale,omitempty"`
 }
 
-// TypeComputer is the type of an app that paired as a computer (PairRequest.OS said).
-const TypeComputer = "computer"
+// TypeComputer is the type of an app that paired as a computer (PairRequest.OS said); TypeBot, a
+// Bot's of this node, listed with the apps as what a program connects as: its ID its login's
+// ("bot:<id>"), "<node>/bot:<id>" its own (docs/node.md "身份").
+const (
+	TypeComputer = "computer"
+	TypeBot      = "bot"
+)
 
-// Login is a login of an app as listed: this node's (a person), a browser with a passkey; another
-// app's, as it spoke (Satori-User-ID), waiting till approved (ApprovedAt 0). No secrets.
+// Login is a login of an app as listed: this node's, a person (a browser with a passkey) or a Bot
+// (App its own ID too); a linked Iridium's, as it spoke here. No secrets.
 type Login struct {
 	App    string `json:"app"`
 	ID     string `json:"id"`
@@ -260,7 +266,7 @@ type Login struct {
 	Connections int    `json:"connections,omitempty"`
 	CreatedAt   int64  `json:"createdAt,omitempty"`
 	LastSeenAt  int64  `json:"lastSeenAt,omitempty"`
-	ApprovedAt  int64  `json:"approvedAt,omitempty"` // 0: waits to be approved
+	ApprovedAt  int64  `json:"approvedAt,omitempty"`
 	UsedToday   int64  `json:"usedToday"`
 	Device      Device `json:"device,omitempty"`
 	// Host grants, visible to its managers.
@@ -473,16 +479,16 @@ type Invite struct {
 	ExpiresAt int64  `json:"expiresAt"`
 }
 
-// NewApp is POST /v1/internal/apps: an app made by hand (a Bot connecting the standard Satori
-// way, its TOKEN filled in there; kumo, 2026-12-02), answered with its Token, shown this once.
+// NewApp is POST /v1/internal/apps: a new Bot, a login of this node as a person's is, the caller
+// its owner (kumo, 2026-12-24); answered with the App, no TOKEN yet (AppToken gives it one).
 type NewApp struct {
 	Name string `json:"name"`
 	// Color: its colour (AppColor). Decor: a decor card (id, agentName or name) whose agentName,
 	// colour and picture it is made with, copied once; Name and Color said win over the card's.
 	Color Color  `json:"color,omitempty"`
 	Decor string `json:"decor,omitempty"`
-	// Secret: an agent's call (202, a need a person allows): the credential its TOKEN is stored
-	// as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
+	// Secret: an agent's call (202, a need a person allows): the credential the Bot's TOKEN is
+	// stored as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
 	Secret string `json:"secret,omitempty"`
 }
 
@@ -492,32 +498,22 @@ type RenewAppToken struct {
 	Secret string `json:"secret,omitempty"`
 }
 
-// AppToken answers POST /v1/internal/apps/{id}/token: the app's new TOKEN, shown this once; the
-// old one is void and its connections are closed.
+// AppToken answers POST /v1/internal/apps/{id}/token: the Bot's new TOKEN, shown this once; the
+// old one, if any, is void and its connections are closed. DELETE takes the TOKEN away.
 type AppToken struct {
 	Token string `json:"token"`
-}
-
-// Token is an app's new TOKEN, as a pairing allowed gives it to the app alone, or as an app made
-// by hand is answered (NewApp).
-type Token struct {
-	App   App    `json:"app"`
-	Token string `json:"token,omitempty"`
-	// Login: the ID of the login it was given (Iridium's), the one it speaks as.
-	Login string `json:"login,omitempty"`
 }
 
 // NeedKind is what a Need waits for a person to decide.
 type NeedKind string
 
 const (
-	NeedAppJoin   NeedKind = "app_join"   // an app asks to pair (by a name no app has: docs/api.md)
-	NeedLoginJoin NeedKind = "login_join" // a login an app spoke as the first time
+	NeedAppJoin   NeedKind = "app_join"   // an app asks to pair: a computer, or a program for a Bot (NeedAnswer.Bot)
 	NeedInvite    NeedKind = "invite"     // an agent's ir invite
 	NeedSecretSet NeedKind = "secret_set" // an agent's ir secret set: a person types the value
 	NeedSecretUse NeedKind = "secret_use" // an agent's ir run with credentials
-	// An agent's app made by hand, or its new TOKEN: the TOKEN stored as the credential
-	// Need.Secrets[0], never shown to it (kumo, 2026-12-02). Need.App: app_token's app.
+	// An agent's new Bot, or a Bot's new TOKEN: the TOKEN stored as the credential
+	// Need.Secrets[0], never shown to it (kumo, 2026-12-02). Need.App: app_token's Bot.
 	NeedAppMake  NeedKind = "app_make"
 	NeedAppToken NeedKind = "app_token"
 	// NeedComputerGrant: a computer turned down an agent's request (command lines off there, a
@@ -565,8 +561,7 @@ type Need struct {
 	ReturnWho   string     `json:"returnWho,omitempty"`
 	ID          string     `json:"id"`
 	Kind        NeedKind   `json:"kind"`
-	// Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;
-	// login_join: the login's.
+	// Name: the invite's name; secret_set: the secret's; app_join: the name the asker says.
 	Name      string `json:"name,omitempty"`
 	Asker     string `json:"asker"`             // who asked (the app or login, or 主机)
 	Session   string `json:"session,omitempty"` // the session whose agent asked, if known
@@ -589,9 +584,9 @@ type Need struct {
 	Computer string `json:"computer,omitempty"`
 	Shell    bool   `json:"shell,omitempty"`
 	Path     string `json:"path,omitempty"`
-	// App: login_join, app_token: the app asking, the app whose TOKEN.
+	// App: app_token, the Bot whose TOKEN.
 	App *App `json:"app,omitempty"`
-	// Login: login_join, the login's ID within App.
+	// Login: link_bind, the login of this node asked.
 	Login string `json:"login,omitempty"`
 	// Card: ask, the ask as a card (its id "ask:<session>:<request>" is the need's). Origin: ask,
 	// the app or login of this node that began the turn, if known.
@@ -729,6 +724,9 @@ type NeedAnswer struct {
 	Allow bool `json:"allow"`
 	// Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
 	Back bool `json:"back,omitempty"`
+	// Bot: a program's pairing (app_join) allowed: the ID of the Bot it connects as, one with no
+	// TOKEN yet.
+	Bot string `json:"bot,omitempty"`
 	// Member: allowing a Link request, or an application for a login, also gives who asked Member
 	// on this Iridium.
 	Member bool `json:"member,omitempty"`
@@ -755,7 +753,7 @@ type NeedAnswer struct {
 // each pairing a new app, never told apart as on one machine (docs/node.md "名字").
 type PairRequest struct {
 	Name       string      `json:"name"`
-	Type       string      `json:"type,omitempty"` // bot, script…: what an app is shown as; one that says OS is a computer
+	Type       string      `json:"type,omitempty"` // iridium: another Iridium; one that says OS is a computer; any other, a program for a Bot
 	OS         string      `json:"os,omitempty"`   // windows | darwin | linux
 	Arch       string      `json:"arch,omitempty"`
 	Program    string      `json:"program,omitempty"`
@@ -765,13 +763,13 @@ type PairRequest struct {
 	AgentShell bool        `json:"agentShell,omitempty"`
 	Home       string      `json:"home,omitempty"`
 	MachineID  string      `json:"machineId,omitempty"`
-	// Login: the login it speaks as (Satori-User-ID), approved with it; nil: none (Lite Bash).
+	// Login: the person of another Iridium who asks for the Link.
 	Login *PairLogin `json:"login,omitempty"`
 	// JoinCode: a computer's join code (POST /v1/internal/computers/code, in the line the page
 	// gave): it is that code's maker's computer at once, nobody asked; never kept or shown.
 	JoinCode string `json:"joinCode,omitempty"`
 	// Logins: the logins another Iridium offers (docs/link.md), approved with it, each by the
-	// ID it says (as a login an app first speaks as later is); not a computer's.
+	// ID it says; not a computer's.
 	Logins []PairLogin `json:"logins,omitempty"`
 	// Node: another Iridium's own node ID (docs/node.md "身份"): its app here has it for its ID;
 	// paired again, that app is kept, its TOKEN renewed.
@@ -781,7 +779,7 @@ type PairRequest struct {
 	Back string `json:"back,omitempty"`
 }
 
-// PairLogin is the login a pairing app speaks as. Name: ID when not given.
+// PairLogin is a login a pairing Iridium says. Name: ID when not given.
 type PairLogin struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
@@ -858,7 +856,7 @@ type PairState struct {
 	Master *PairLogin `json:"master,omitempty"`
 	Status string     `json:"status"`
 	Token  string     `json:"token,omitempty"`
-	// Login: allowed, the ID Iridium gave the login it asked for (its name what it asked).
+	// Login: allowed, a program: the ID of the Bot it connects as.
 	Login string `json:"login,omitempty"`
 	// LinkBack: allowed, the Iridium that allowed it links back (docs/link.md "双向"): it is
 	// handed a TOKEN for that (POST /v1/internal/pair/back). Back: the logins it offers in turn

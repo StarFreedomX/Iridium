@@ -79,7 +79,6 @@ import type {
   SettingsPatch,
   SyncSet,
   AppToken,
-  Token,
   NewApp,
   App,
   AppColor,
@@ -219,8 +218,7 @@ export function speakAs(platform: string, user: string) {
   who.platform = platform;
   who.user = user;
 }
-/** The one looking's ID whole, as /me says it (Me.id: "<node>/<login>", a bot's login's
- *  "<node>/<app>/<login>"); "" till it has, or with no login. */
+/** The one looking's ID whole, as /me says it (Me.id: "<node>/<login>"); "" till it has, or with no login. */
 let meID = "";
 /** Current viewer's member ID ("<node>/<login>" or "<app>/*"), matching server memberOf. */
 let meMemberID = "";
@@ -373,7 +371,7 @@ async function farMembers(id: string): Promise<ChannelMembers> {
       const u = m.user;
       if (!u?.id) continue;
       const avatar = m.avatar || u.avatar;
-      raw.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
+      raw.push({ member: u.id, name: m.nick || u.nick || u.name || u._data?.runs || u.id, ...(m.nick ? { nick: m.nick } : {}), ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
     }
     next = l.next || undefined;
   } while (next);
@@ -386,6 +384,8 @@ async function farMembers(id: string): Promise<ChannelMembers> {
     if (x?.node && isAgent(m.member)) m.node = x.node;
     if (x?.on?.length) m.on = x.on;
     if (x?.approvers?.length) m.approvers = x.approvers;
+    // An agent that has chosen no name: what its node shows it as (its model's), else what it runs as.
+    if (!m.nick && x?.shown && isAgent(m.member)) m.name = x.shown;
   }
   // The one looking: its login's ID whole (Me.id), the same there; an app with no login, all of
   // its logins ("<app>/*").
@@ -875,8 +875,8 @@ function makeApi(node: string) {
   bindLooks: (looks: BindLooks) => write<Bind>("PUT", "/v1/internal/binds/looks", looks),
   setMaster: (machine: string, who: string) =>
     write<{ ok: boolean }>("PUT", `/v1/internal/machines/${enc(machine)}/master`, { who } satisfies SetMaster),
-  /** POST /v1/internal/apps: an app made by hand (a Bot by Satori), its TOKEN once. */
-  makeApp: (name: string, with_: { color?: Color; decor?: string } = {}) => write<Token>("POST", "/v1/internal/apps", { name, ...with_ } satisfies NewApp),
+  /** POST /v1/internal/apps: a new Bot, a login of this node, no TOKEN yet. */
+  makeBot: (name: string, with_: { color?: Color; decor?: string } = {}) => write<App>("POST", "/v1/internal/apps", { name, ...with_ } satisfies NewApp),
   /** A Bot's colour over its name ("" none). */
   appColor: (id: string, color: Color | "") => write<App>("PUT", `/v1/internal/apps/${enc(id)}/color`, { color } satisfies AppColor),
   /** POST /v1/internal/computers/code: a code by which one computer joins as the caller's own. */
@@ -900,15 +900,11 @@ function makeApi(node: string) {
   linkConfirm: (code: string) => get<LinkConfirmation>(`/v1/internal/link/confirm?code=${enc(code)}`),
   /** POST /v1/internal/link/confirm: confirm a private Link v2 request (back: null declines return share). */
   confirmLink: (p: ConfirmLink) => write<{ ok: boolean }>("POST", "/v1/internal/link/confirm", p),
-  /** POST /v1/internal/apps/{id}/token: a new TOKEN, once; the old one void. */
-  renewAppToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),
+  /** POST /v1/internal/apps/{id}/token: a Bot's first TOKEN or a new one, once; the old one void. */
+  botToken: (id: string) => write<AppToken>("POST", `/v1/internal/apps/${enc(id)}/token`),
+  /** DELETE /v1/internal/apps/{id}/token: its TOKEN void, its program disconnected; the Bot stays. */
+  dropBotToken: (id: string) => write<App>("DELETE", `/v1/internal/apps/${enc(id)}/token`),
   revoke: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(id)}`),
-  /** PUT or DELETE /v1/internal/apps/{app}/logins/{login}/avatar: the face of another app's login
-   *  (this node's people's: profile). */
-  loginFace: (app: string, login: string, image: Blob | null) =>
-    image ? write<{ ok: boolean }>("PUT", `/v1/internal/apps/${enc(app)}/logins/${enc(login)}/avatar`, image) : write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(app)}/logins/${enc(login)}/avatar`),
-  /** DELETE /v1/internal/apps/{app}/logins/{login}: another app's login asks again as it next speaks. */
-  removeLogin: (app: string, login: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/apps/${enc(app)}/logins/${enc(login)}`),
   /** PUT /v1/internal/apps/{id}/agents: the agents an app carries turned off there. */
   /** Command lines on or off, more folders, at computer id: anything more is confirmed at its terminal (403 declined). */
   grantMachine: (id: string, g: ComputerGrant) => write<Computer>("POST", `/v1/internal/computers/${enc(id)}/grant`, g satisfies ComputerGrant),

@@ -773,7 +773,7 @@ type Answer struct {
 
 // Error is every failed request's body: Message for a person; Code, what went wrong, for a
 // program (decision 8: 401 only for a TOKEN that is not valid; any other refusal 403 with its
-// code, such as too_many_pending, login_pending, no_permission; decision 28: 422 for what is not
+// code, such as too_many_pending, no_permission; decision 28: 422 for what is not
 // there, such as no_such_need). NameError: bad_name's, which rule the name broke.
 type Error struct {
 	Code      string `json:"code,omitempty"`

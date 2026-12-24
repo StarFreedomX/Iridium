@@ -106,8 +106,8 @@ func TestSecrets(t *testing.T) {
 
 	// Credentials are the host's and this node's logins not guests' to list and set, the host's to
 	// delete (decision 14; TestAccessTableFolders): an app does none of it.
-	var tok api.Token
-	tok = l.newApp("bot")
+	var tok testApp
+	tok = l.newBot("bot")
 	l.setBotOwner(tok.App.ID)
 	bot := tok.Token
 	l.want(403, bot, "PUT", "/v1/internal/secrets/BOT_KEY", api.SetSecret{Value: "abcdefgh"}, nil)

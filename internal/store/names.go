@@ -17,7 +17,7 @@ import (
 // ErrNickTaken rejects an explicit choice of a name already in use.
 var ErrNickTaken = fault.New(fault.NickTaken, "name already in use")
 
-// ActiveName is a local login, an active agent's name or its explicit channel nickname.
+// ActiveName is a local login (a person, a Bot), an active agent's name or its explicit channel nickname.
 type ActiveName struct {
 	Member, Name, Channel string
 }

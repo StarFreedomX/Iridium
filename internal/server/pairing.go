@@ -56,7 +56,7 @@ type pairs struct {
 type pairBack struct {
 	who     string
 	name    string // who's
-	member  bool // who gets Member here
+	member  bool   // who gets Member here
 	receive bool
 	pending *api.LinkScope
 	url     string
@@ -167,11 +167,7 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now()
-	if m.Login != nil && !validLogin(m.Login.ID) {
-		refuse(w, fault.BadLogin, "a login's ID: 1 to 64 characters, no / and no control characters")
-		return
-	}
-	if len(m.Logins) > loginsPending || slices.ContainsFunc(m.Logins, func(l api.PairLogin) bool { return !validLogin(l.ID) }) {
+	if len(m.Logins) > 20 || slices.ContainsFunc(m.Logins, func(l api.PairLogin) bool { return !validLogin(l.ID) }) {
 		refuse(w, fault.BadLogin, "logins: at most 20, each ID 1 to 64 characters, no / and no control characters")
 		return
 	}
@@ -183,7 +179,14 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		info, ok := s.gate().Endpoint(m.Node)
 		again = ok && isNode(info)
 	}
-	if !again && !s.pairName(w, r, m.Name, m.Type) {
+	program := forBot(m)
+	if program {
+		// Its name is its own, to know it by on the card: the Bot it connects as has another.
+		if _, err := gate.NormalizeName(m.Name); err != nil {
+			s.nameRefused(w, r, m.Name, err)
+			return
+		}
+	} else if !again && !s.pairName(w, r, m.Name, m.Type) {
 		return
 	}
 	if m.JoinCode != "" {
@@ -210,16 +213,17 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 		} else {
 			pName = nd.Name
 		}
-		// Same node retrying before confirmation: replace its earlier waiting request so the inbox
-		// never accumulates duplicates of the same peer.
-		if m.Node != "" && pNode == m.Node && (q.v2 == nil || !q.v2.busy) {
+		same := pName != "" && pairNameClass(pType) == pairNameClass(m.Type) && gate.NameKey(pName) == gate.NameKey(m.Name)
+		// The same node, or program, retrying before confirmation: replace its earlier waiting request
+		// so the inbox never accumulates duplicates of it.
+		if m.Node != "" && pNode == m.Node && (q.v2 == nil || !q.v2.busy) || program && same && q.source == source {
 			supersede = append(supersede, id)
 			supersedeNeeds = append(supersedeNeeds, q.need)
 			continue
 		}
 		// Another requester already waiting for the same name in the same class: refuse now rather
 		// than letting two conflicting cards into the inbox to fail at confirmation time.
-		if !again && pName != "" && pairNameClass(pType) == pairNameClass(m.Type) && gate.NameKey(pName) == gate.NameKey(m.Name) {
+		if !again && !program && same {
 			ps.mu.Unlock()
 			s.nameRefused(w, r, m.Name, gate.ErrNameTaken)
 			return
@@ -260,8 +264,12 @@ func (s *Server) pairAsk(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, api.Pairing{Code: code, Request: req})
 }
 
+// forBot: m is a program's (ir pair, Koishi and the like), which connects as a Bot of this node: no
+// computer, no Iridium.
+func forBot(m api.PairRequest) bool { return m.Type != api.TypeComputer && m.Type != linkAppType }
+
 // pairNameClass mirrors gate.nameClass for pending pairing requests: computers unique among
-// computers, nodes among nodes, other apps among other apps.
+// computers, nodes among nodes; programs apart.
 func pairNameClass(typ string) string {
 	if typ == api.TypeComputer || typ == linkAppType {
 		return typ
@@ -457,17 +465,47 @@ func (s *Server) checkBackOffer(w http.ResponseWriter, nd api.Need, a api.NeedAn
 	return true
 }
 
-// pairAllowed makes what an allowed pairing need nd gives: a new app by the name it asked by.
-// pairer: the login of this node that allowed it ("" the host's ir), a computer's owner from now,
-// and another Iridium's.
-func (s *Server) pairAllowed(nd api.Need, pairer string) (*api.Token, error) {
-	computer := nd.Pair != nil && nd.Pair.OS != ""
-	typ := ""
-	if nd.Pair != nil {
-		typ = nd.Pair.Type
+// paired is what a pairing allowed gives the app alone: its TOKEN, a program's with the ID of the
+// Bot it speaks as.
+type paired struct {
+	app          gate.EndpointInfo
+	token, login string
+}
+
+// botToPair is the Bot answer a gives the program of pairing need nd: one of this node that no
+// program connects to yet (no TOKEN).
+func (s *Server) botToPair(a api.NeedAnswer) (gate.EndpointInfo, error) {
+	info, ok := s.appRef(a.Bot)
+	switch {
+	case a.Bot == "":
+		return info, fault.New(fault.NoSuchApp, "say which Bot it connects as")
+	case !ok || !isBot(info):
+		return info, fault.New(fault.NoSuchApp, "no such Bot: "+a.Bot)
+	case info.Token:
+		return info, fault.New(fault.BotConnected, info.Name+" has a TOKEN already: take it away first, or name another Bot")
 	}
-	if computer {
-		typ = api.TypeComputer // as cleanPair says: its name is unique among computers
+	return info, nil
+}
+
+// pairAllowed makes what an allowed pairing need nd gives: a new app by the name it asked by; a
+// program, the TOKEN of the Bot the answer names. pairer: the login of this node that allowed it
+// ("" the host's ir), a computer's owner from now, and another Iridium's.
+func (s *Server) pairAllowed(nd api.Need, a api.NeedAnswer, pairer string) (paired, error) {
+	typ := nd.Pair.Type
+	if forBot(*nd.Pair) {
+		s.accessMu.Lock()
+		defer s.accessMu.Unlock()
+		bot, err := s.botToPair(a)
+		if err != nil {
+			return paired{}, err
+		}
+		info, tok, err := s.gate().RenewToken(bot.ID)
+		if err != nil {
+			return paired{}, err
+		}
+		s.logf("server: %s connects as the Bot %s", nd.Name, info.Name)
+		s.terminalsChanged()
+		return paired{info, tok, s.personID(info.ID)}, nil
 	}
 	// Another Iridium that says its node ID is an app here by that ID (docs/node.md "身份"): paired
 	// again, the same app, its TOKEN renewed, its logins kept.
@@ -479,44 +517,21 @@ func (s *Server) pairAllowed(nd api.Need, pairer string) (*api.Token, error) {
 	} else {
 		info, tok, err = s.gate().CreateApp(nd.Name, typ)
 	}
-	if err != nil {
-		return nil, err
+	if err == nil && pairer != "" {
+		info, err = s.gate().SetOwner(info.ID, pairer)
 	}
-	if pairer != "" {
-		if info, err = s.gate().SetOwner(info.ID, pairer); err != nil {
-			return nil, err
-		}
-	}
-	login, err := s.pairLogin(info.ID, nd)
 	if err == nil {
 		err = s.pairLogins(info.ID, nd)
 	}
 	if err != nil {
-		return nil, err
+		return paired{}, err
 	}
 	s.terminalsChanged()
-	return &api.Token{App: s.appOf(info), Token: tok, Login: login}, nil
-}
-
-// pairLogin approves the login pairing need nd asked for, as the person allowed the app with it,
-// and says its ID. Its ID is Iridium's, never what the app asked for (kumo, 2026-12-04: the bots
-// of two Iridiums were all "bot", and Koishi took them for one): what it asked is its name.
-func (s *Server) pairLogin(app string, nd api.Need) (string, error) {
-	if nd.Pair == nil || nd.Pair.Login == nil {
-		return "", nil
-	}
-	l := nd.Pair.Login
-	name := cmp.Or(l.Name, l.ID)
-	id := newLoginID()
-	if _, err := s.st.AddApprovedLogin(app, id, name, time.Now()); err != nil {
-		return "", err
-	}
-	s.sat.LoginEvent(app, "login-added", satori.LoginInfo{ID: id, Name: name})
-	return id, nil
+	return paired{app: info, token: tok}, nil
 }
 
 // pairLogins approves the logins pairing need nd offered (another Iridium's, PairRequest.Logins),
-// each by the ID it said: one waiting from before is approved, one approved stays as it is.
+// each by the ID it said; one there stays as it is.
 func (s *Server) pairLogins(app string, nd api.Need) error {
 	if nd.Pair == nil {
 		return nil
@@ -526,20 +541,12 @@ func (s *Server) pairLogins(app string, nd api.Need) error {
 		if !api.Agent(l.ID).Known() {
 			continue // one of before 0.2.114, named apart from its kind (withLogin)
 		}
-		x, there, err := s.st.Login(app, l.ID)
+		added, err := s.st.AddApprovedLogin(app, l.ID, cmp.Or(l.Name, l.ID), now)
 		if err != nil {
 			return err
 		}
-		switch {
-		case there && !x.ApprovedAt.IsZero():
+		if !added {
 			continue
-		case there:
-			_, err = s.st.ApproveLogin(app, l.ID, now)
-		default:
-			_, err = s.st.AddApprovedLogin(app, l.ID, cmp.Or(l.Name, l.ID), now)
-		}
-		if err != nil {
-			return err
 		}
 		s.sat.LoginEvent(app, "login-added", satori.LoginInfo{ID: l.ID, Name: cmp.Or(l.Name, l.ID)})
 	}
@@ -553,9 +560,6 @@ func (s *Server) pairLogins(app string, nd api.Need) error {
 	}
 	return nil
 }
-
-// newLoginID is the ID of a login Iridium makes for an app: random, as this node's are.
-func newLoginID() string { return gate.NewID(10) }
 
 // cleanPair keeps what a pairing request says within bounds: its name as given (the gate judges
 // it), a known system, short strings, a few agents.
@@ -595,11 +599,7 @@ func cleanPair(m api.PairRequest) api.PairRequest {
 	// What agents the dsh plugin says it has: not taken, a computer is its files and command lines
 	// (kumo, 2026-12-04).
 	m.Agents = nil
-	if m.Login != nil {
-		l := api.PairLogin{ID: m.Login.ID, Name: truncRunes(strings.TrimSpace(m.Login.Name), loginMaxLen)}
-		l.Name = cmp.Or(l.Name, l.ID)
-		m.Login = &l
-	}
+	m.Login = nil // not taken: a program connects as the Bot a person chooses
 	var ls []api.PairLogin
 	for _, l := range m.Logins {
 		if m.OS == "" && !slices.ContainsFunc(ls, func(x api.PairLogin) bool { return x.ID == l.ID }) {

@@ -56,7 +56,7 @@ func (s *Server) nodeSettings(w http.ResponseWriter, r *http.Request) {
 	_, esc, _ := strings.Cut(r.URL.EscapedPath(), "/settings/")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	s.nodeSent(w, r, app, "/v1/internal/"+esc, nil, func(n nodeIDs, raw []byte) []byte {
+	s.nodeSent(w, r, app, "/v1/internal/"+esc, func(n nodeIDs, raw []byte) []byte {
 		var v any
 		if json.Unmarshal(raw, &v) != nil {
 			return raw

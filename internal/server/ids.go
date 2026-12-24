@@ -6,9 +6,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/session"
 )
 
-// Who is who by ID (docs/node.md "身份"): this node's people "<self>/<login>", its agents
-// "<self>/agent:<session>", its channels' commands "<self>/script:<name>", its bots' logins
-// "<self>/<app>/<login>"; another Iridium's by its node ID, its app's here.
+// Who is who by ID (docs/node.md "身份"): this node's people "<self>/<login>", its Bots
+// "<self>/bot:<id>", its agents "<self>/agent:<session>", its channels' commands
+// "<self>/script:<name>"; another Iridium's by its node ID, its app's here.
 
 // sessionOf is the session of this node id is the agent of, if it is one (another node's agent,
 // "<node>/agent:<s>", is none of this one's sessions).
@@ -24,27 +24,24 @@ func (s *Server) sessionOfMember(m string) string {
 func (s *Server) personID(login string) string { return ident.PersonOf(s.self, login) }
 
 // loginID is the ID of login of app here: a node's (this one, another Iridium linked here)
-// "<app>/<login>", a bot's "<self>/<app>/<login>".
-func (s *Server) loginID(app, login string) string {
-	return s.known().LoginID(app, login)
-}
+// "<app>/<login>", a Bot's (its own app) "<self>/bot:<id>".
+func (s *Server) loginID(app, login string) string { return ident.LoginID(s.self, app, login) }
 
 // appLoginOf is the app and login id is at this node (loginID's other way).
 func (s *Server) appLoginOf(id string) (app, login string, ok bool) {
 	return ident.AppLogin(s.self, id)
 }
 
-// appMember is the member every login of app is together: a node's "<app>/*", a bot's
-// "<self>/<app>/*".
+// appMember is the member every login of app is together: a node's "<app>/*"; a Bot, itself.
 func (s *Server) appMember(app string) string {
-	if app == s.self || app == gate.HostID || app == "" || s.isNodeApp(app) {
-		return app + "/*"
+	if ident.IsBotLogin(app) {
+		return s.personID(app)
 	}
-	return ident.BotLogins(s.self, app)
+	return ident.People(app)
 }
 
 // loginFrom is the From (session.From) of what login (none: "") of app, an app's (not this
-// node's people), says with tag: by its login's whole ID (a bot's "<self>/<app>/<login>");
+// node's people), says with tag: by its login's whole ID (a Bot's "<self>/bot:<id>");
 // another node's as that node and its login, as linkCallOrigin reads it; an app's with no login
 // as the app.
 func (s *Server) loginFrom(app, login, tag string) string {
@@ -95,19 +92,10 @@ func (s *Server) webWho(login, name string) gate.Identity {
 	return gate.Identity{App: s.self, Login: login, Name: name, Self: s.self, Node: true}
 }
 
-// known is what parseID asks of this node: its own ID, the Iridiums linked here, its bots, its
-// people's logins.
+// known is what parseID asks of this node: its own ID and its people's logins.
 func (s *Server) known() ident.Known {
 	return ident.Known{
-		Self:   s.self,
-		Linked: func(n string) bool { return s.gate() != nil && s.isNodeApp(n) },
-		Bot: func(app string) bool {
-			if s.gate() == nil {
-				return false
-			}
-			info, ok := s.gate().Endpoint(app)
-			return ok && info.Kind == gate.KindChannel && !isNode(info) && app != s.self && !info.Host()
-		},
+		Self: s.self,
 		Login: func(l string) bool {
 			if s.gate() == nil {
 				return false
@@ -137,7 +125,7 @@ func (s *Server) identityOf(id string) (gate.Identity, bool) {
 		return gate.Identity{}, false
 	}
 	name := ""
-	if g := s.gate(); g != nil && app == s.self {
+	if g := s.gate(); g != nil && (app == s.self || ident.IsBotLogin(app)) {
 		if info, ok := g.Endpoint(login); ok {
 			name = info.Name
 		}

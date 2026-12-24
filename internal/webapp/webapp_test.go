@@ -1175,7 +1175,7 @@ func TestNameScopes(t *testing.T) {
 	h := newHarness(t, testOrigin)
 	wantStatus(t, h.join(&authenticator{t: t, origin: testOrigin}, h.setupToken(), ptr("mac")), http.StatusOK)
 	login, _ := h.whoami()
-	app, tok, err := h.g.CreateNewToken("Mac")
+	app, tok, err := h.g.CreateApp("Mac", "")
 	if err != nil {
 		t.Fatalf("an app by a login's name: %v", err)
 	}

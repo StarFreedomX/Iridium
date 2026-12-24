@@ -150,11 +150,6 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 				}
 			} else {
 				node, login, ok := ident.Login(who)
-				app, approved := node, false
-				if machine == Host && !ok {
-					node, app, login, ok = ident.BotLogin(who)
-					approved = true
-				}
 				if !ok || owner == who {
 					return gate.ErrNotFound
 				}
@@ -166,7 +161,7 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 					}
 				} else {
 					var exists bool
-					if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM logins WHERE app=? AND id=? AND (NOT ? OR approved_at IS NOT NULL))`, app, login, approved).Scan(&exists); err != nil {
+					if err := tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM logins WHERE app=? AND id=?)`, node, login).Scan(&exists); err != nil {
 						return err
 					}
 					if !exists {

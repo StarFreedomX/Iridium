@@ -40,17 +40,17 @@ func TestComputersOfPerson(t *testing.T) {
 		}
 		nd := l.pending()
 		l.s.asks.take(nd.ID)
-		tok, err := l.s.pairAllowed(nd, pairer)
+		tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, pairer)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := l.s.st.SetMachine(tok.App.ID, mustJSON(keptComputer{Computer: api.Computer{OS: req.OS, Home: req.Home, Sep: "/", Agents: []api.ExecAgent{}}, MachineID: req.MachineID})); err != nil {
+		if err := l.s.st.SetMachine(tok.app.ID, mustJSON(keptComputer{Computer: api.Computer{OS: req.OS, Home: req.Home, Sep: "/", Agents: []api.ExecAgent{}}, MachineID: req.MachineID})); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.s.gate().SetType(tok.App.ID, api.TypeComputer); err != nil {
+		if _, err := l.s.gate().SetType(tok.app.ID, api.TypeComputer); err != nil {
 			t.Fatal(err)
 		}
-		return tok.App
+		return l.s.appOf(tok.app)
 	}
 	pair(api.PairRequest{Name: "kumodeMacBoo", OS: "darwin", Home: "/Users/kumo", MachineID: "mac-hash"}, kumo.ID)
 	pair(api.PairRequest{Name: "kumo-win", OS: "windows", Home: `C:\Users\kumo`, MachineID: "win-hash"}, kumo.ID)

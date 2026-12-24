@@ -42,10 +42,8 @@ func TestLoginsKeptTillChanged(t *testing.T) {
 		}
 	}
 	want("none", "bot", nil)
-	ok(s.AddLogin("bot", "u", "one", 3, at))
-	want("added", "bot", func(l AppLogin) bool { return l.Name == "one" && l.ApprovedAt.IsZero() })
-	ok(s.ApproveLogin("bot", "u", at))
-	want("approved", "bot", func(l AppLogin) bool { return l.ApprovedAt.Equal(at) })
+	ok(s.AddApprovedLogin("bot", "u", "one", at))
+	want("added", "bot", func(l AppLogin) bool { return l.Name == "one" && l.ApprovedAt.Equal(at) })
 	ok(s.RenameLogin("bot", "u", "two"))
 	want("renamed", "bot", func(l AppLogin) bool { return l.Name == "two" })
 	ok(s.SetLoginAgent("bot", "u", "claude", "Opus"))

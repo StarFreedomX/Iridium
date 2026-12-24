@@ -10,17 +10,19 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
-import type { Need } from "./api/types.gen";
+import { TypeBot, type App, type Need } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
-import { secretsQ, useWhoList } from "./data";
+import { secretsQ, useApps, useWhoList } from "./data";
 import { region } from "./devices";
 import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
 import { Choice } from "./choice";
+import { Choose } from "./choose";
 import { ComputerChip, linkAsks, MemberGrant, useOwnName } from "./linkgrant";
-import { Unfold } from "./rows";
+import { KEY, Unfold } from "./rows";
 import { ChannelPicker, useShownGroups } from "./guest";
 import { grantOfRow, inviteRow, keepInviteRow, Rights, type Row } from "./members";
 import { t, useLang } from "./i18n";
+import { NODE_TYPE } from "./node";
 import { preapproveGrant, selfComputer, type SelfComputerInfo } from "./irapp";
 import { openChat } from "./route";
 import { showSecret } from "./secrets";
@@ -30,16 +32,16 @@ import { AGENTS, agentName, Avatar, Logo, Switch, TerminalIcon, titleOf } from "
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
-/** at: where it is drawn (the asking session's id, or "terminals"): the secret shows there. */
-export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
+/** at: where it is drawn (the asking session's id, or the settings' 请求): the secret shows there.
+ *  newBot: 新建 Bot's page, for a program with no Bot to connect as. */
+export function ConfirmCard({ c, at: here, newBot }: { c: Need; at: string; newBot?: () => void }) {
   if (c.kind === "ask") return <AskNeedCard c={c} />;
   if (c.kind === "secret_set") return <SecretSetCard c={c} />;
   if (c.kind === "secret_use") return <SecretUseCard c={c} />;
   if (c.kind === "app_make" || c.kind === "app_token") return <AppTokenCard c={c} />;
   if (c.kind === "computer_grant") return <ComputerGrantCard c={c} />;
   if (c.kind === "computer_join" || c.kind === "computer_leave") return <JoinedNeedCard c={c} />;
-  if (isPair(c) || c.kind === "link_confirm") return <PairCard c={c} />;
-  if (c.kind === "login_join") return <AppNeedCard c={c} />;
+  if (isPair(c) || c.kind === "link_confirm") return <PairCard c={c} newBot={newBot} />;
   if (c.kind === "invite") return <InviteNeedCard c={c} at={here} />;
   if (c.kind === "link_bind") return <BindNeedCard c={c} />;
   if (c.kind === "link_access") return <LinkAccessNeedCard c={c} />;
@@ -729,7 +731,7 @@ function SecretUseCard({ c }: { c: Need }) {
   );
 }
 
-/** An agent's app made by hand, or its new TOKEN (kumo, 2026-12-02): allowed, the TOKEN is stored
+/** An agent's new Bot, or a Bot's new TOKEN (kumo, 2026-12-02): allowed, the TOKEN is stored
  *  as the credential it names, never shown to the agent. */
 function AppTokenCard({ c }: { c: Need }) {
   const api = useApi();
@@ -781,6 +783,21 @@ function AppTokenCard({ c }: { c: Need }) {
   );
 }
 
+/** The Bots no program connects to yet, the newest first. */
+const useFreeBots = () => (useApps().data?.apps ?? []).filter((a) => a.type === TypeBot && !a.hasToken).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
+
+/** 接到's last row: no Bot's ID. */
+const NEW_BOT = "+";
+
+function BotName({ b }: { b: App }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <Avatar src={b.avatar} name={b.name} size={18} type="bot" />
+      <span className="truncate">{b.name}</span>
+    </span>
+  );
+}
+
 const systems: Record<string, string> = { windows: "Windows", darwin: "macOS", linux: "Linux", android: "Android" };
 
 /** Whether command lines would run at a machine that asks to join, as it says (docs/exec.md "握手"):
@@ -796,10 +813,10 @@ export const machineLine = (c: Need) =>
     .filter(Boolean)
     .join(" · ");
 
-/** An app asks to pair (draft 二「接入」): allowed when its code matches the one shown there; the
- *  TOKEN goes to it, never to this page. The name is the one it asked by (a name taken there is
- *  refused before any card, kumo 2026-12-06). */
-function PairCard({ c }: { c: Need }) {
+/** Who asks to connect (草稿二「接入」): allowed when its code matches the one shown there; the TOKEN
+ *  goes to it, never to this page. A computer or another Iridium by the name it asked by; a program
+ *  as the Bot picked here (接到), one no program connects to yet (kumo, 2026-12-24). */
+function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
   const api = useApi();
   const computer = !!c.pair?.os;
   const { facts } = useAsked(c);
@@ -812,10 +829,14 @@ function PairCard({ c }: { c: Need }) {
   const uses = !!c.returnLink || !!c.returnScope;
   const own = useOwnName();
   const [member, setMember] = useState(false);
+  const program = !link && !computer && c.pair?.type !== NODE_TYPE;
+  const free = useFreeBots();
+  const [picked, setPicked] = useState("");
+  const bot = free.find((b) => b.id === picked) ?? free[0];
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow, allow && uses && member ? { member } : undefined);
+      const r = await api.answerConfirm(c.id, allow, !allow ? undefined : program && bot ? { bot: bot.id } : uses && member ? { member } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
@@ -831,7 +852,7 @@ function PairCard({ c }: { c: Need }) {
       <CardHead
         icon={<ConfirmIcon c={c} size={16} />}
         title={confirmTitle(c)}
-        tag={link ? linkAsks(c.returnLink ? { only: true } : c.returnScope, c.name ?? "", own) : computer ? machineLine(c) : m?.program || m?.type || t("term.channel")}
+        tag={link ? linkAsks(c.returnLink ? { only: true } : c.returnScope, c.name ?? "", own) : computer ? machineLine(c) : undefined}
         summary={
           link ? (
             m?.login?.name ? (
@@ -853,14 +874,34 @@ function PairCard({ c }: { c: Need }) {
             <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
               {t("ask.deny")}
             </SecondKey>
-            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
+            <MainKey busy={busy === "allow"} disabled={!!busy || (program && !bot)} onClick={() => void answer(true)}>
               {t(link ? "link.accept" : "confirm.allow")}
             </MainKey>
           </>
         }
         extra={
           <>
-            {!link && m?.login && <p className="m-0 text-xs text-ink-3">{t("confirm.pairLogin", { login: m.login.name || m.login.id })}</p>}
+            {program && (
+              <div className="flex h-9 items-center gap-2 text-sm pointer-coarse:h-11">
+                <span className="text-ink-3">{t("confirm.toBot")}</span>
+                {bot ? (
+                  <Choose
+                    value={bot.id}
+                    label={t("confirm.toBot")}
+                    align="start"
+                    disabled={!!busy}
+                    onChange={(v) => (v === NEW_BOT ? newBot?.() : setPicked(v))}
+                    options={[...free.map((b) => ({ value: b.id, label: <BotName b={b} /> })), ...(newBot ? [{ value: NEW_BOT, label: <span className="text-ink-3">{t("bot.newTitle")}</span> }] : [])]}
+                  />
+                ) : (
+                  newBot && (
+                    <button type="button" onClick={newBot} className={KEY}>
+                      {t("bot.newTitle")}
+                    </button>
+                  )
+                )}
+              </div>
+            )}
             {uses && (
               <div className="-mx-2.5 mt-2 pt-2 shadow-[inset_0_1px_0_var(--edge)]">
                 <MemberGrant name={m?.login?.name || c.returnWho || c.asker} on={member} onChange={setMember} />
@@ -880,55 +921,6 @@ function PairCard({ c }: { c: Need }) {
             ]}
           />
           <p className="m-0 text-xs text-ink-3">{link ? m?.back : computer ? t("confirm.pairHint") : t("confirm.pairBotHint")}</p>
-        </CardDetails>
-      )}
-    </CardFrame>
-  );
-}
-
-/** A login of an app spoke the first time (login_join): allow or deny. */
-function AppNeedCard({ c }: { c: Need }) {
-  const api = useApi();
-  const { facts } = useAsked(c);
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState<"allow" | "deny" | null>(null);
-  const [leaving, setLeaving] = useState(false);
-  const answer = async (allow: boolean) => {
-    setBusy(allow ? "allow" : "deny");
-    try {
-      const r = await api.answerConfirm(c.id, allow);
-      setLeaving(true);
-      if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
-      else toast(allow ? t("toast.allowed") : t("toast.denied"));
-    } catch (e) {
-      toast(t("err.confirm"), { error: true, description: nameError(e) });
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <CardFrame label={confirmTitle(c)} leaving={leaving}>
-      <CardHead
-        icon={<ConfirmIcon c={c} size={16} />}
-        title={confirmTitle(c)}
-        tag={c.app?.name}
-        summary={t("confirm.loginHint")}
-        open={open}
-        setOpen={setOpen}
-        keys={
-          <>
-            <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
-              {t("ask.deny")}
-            </SecondKey>
-            <MainKey busy={busy === "allow"} disabled={!!busy} onClick={() => void answer(true)}>
-              {t("confirm.allow")}
-            </MainKey>
-          </>
-        }
-      />
-      {open && (
-        <CardDetails>
-          <Facts rows={facts.slice(-1)} />
         </CardDetails>
       )}
     </CardFrame>

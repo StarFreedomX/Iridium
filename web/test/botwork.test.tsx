@@ -15,7 +15,7 @@ test("message delegation and unattended access send distinct scopes for each sel
   document.body.append(host);
   const root = createRoot(host);
   const me = { id: "node/user", admin: true, bash: true };
-  const bot = "node/build/main";
+  const bot = "node/bot:build";
   const panel = { bots: [{ id: bot, name: "Build" }], targets: ["host@home", "box@home"], grants: [] };
   const writes: unknown[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -54,7 +54,7 @@ test("message delegation and unattended access send distinct scopes for each sel
     queryClient.setQueryData(settingsKey, { ...panel, bots: [] });
     await act(async () => root.render(
       <QueryClientProvider client={queryClient}>
-        <BotSettings app="build" who={me.id} />
+        <BotSettings app="bot:build" who={me.id} />
       </QueryClientProvider>,
     ));
     const expand = host.querySelector<HTMLButtonElement>("button[aria-expanded]");
@@ -65,18 +65,6 @@ test("message delegation and unattended access send distinct scopes for each sel
     await click(t("bot.allowLong"));
     expect(writes[2]).toEqual({ bot, target: "box@home", access: "read", permanent: true });
 
-    await act(async () => expand!.click());
-    await click("box@home");
-    await click(t("bot.shell"));
-    const replacement = "node/build/secondary";
-    await act(async () => {
-      queryClient.setQueryData(settingsKey, { ...panel, bots: [{ id: replacement, name: "Secondary" }] });
-    });
-    const submit = [...host.querySelectorAll("button")].find((b) => b.textContent === t("bot.allowLong") && !b.hasAttribute("aria-expanded"));
-    expect(submit?.disabled).toBe(true);
-    await click("box@home");
-    await click(t("bot.allowLong"));
-    expect(writes[3]).toEqual({ bot: replacement, target: "box@home", access: "read", permanent: true });
   } finally {
     act(() => root.unmount());
     host.remove();

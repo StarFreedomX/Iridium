@@ -29,6 +29,7 @@ async function one(x, lane) {
     if (x.before) (await x.before(s, L), await sleep(700));
     const rec = await s.rec(() => x.run(s, L), { after: x.after ?? 1600 });
     if (process.env.OUT) writeFileSync(`${process.env.OUT}/${x.id}.json`, JSON.stringify(rec));
+    if (!rec.F.length) throw new Error("no frame seen");
     out = judge(rec, { mode: x.mode ?? "end" });
     // Scrolled up, the reader is left where they are.
     const left = x.stays && rec.moves.find((m) => m.who === "scroll.leave")?.t, after = left ? rec.F.filter((f) => f.t > left + 100) : [];

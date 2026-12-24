@@ -7,6 +7,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -154,11 +155,13 @@ func (h relayHost) Same(author string) (string, string, bool) {
 // Pairs are the bound pairs' logins, each to its other (binds.go boundPairs).
 func (h relayHost) Pairs() map[string]string { return h.s.boundPairs() }
 
-// Person is the person message author (the log's author ID) is: a login of this node or an app (its
-// endpoint), a login of another app ("<app>/<login>"); not the host, no one.
+// Person is the person or the Bot message author (the log's author ID) is: a login of this node or
+// an app (its endpoint), a login of another app ("<app>/<login>"); not the host, no one.
 func (h relayHost) Person(author string) (gate.Identity, bool) {
 	s := h.s
 	switch {
+	case ident.KindOf(author) == ident.Bot:
+		return s.identityOf(author)
 	case author == "" || author == api.SystemID || author == gate.HostID || strings.Contains(author, ":"):
 		return gate.Identity{}, false // Iridium's, an agent's, a script's
 	}

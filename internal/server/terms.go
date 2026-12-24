@@ -194,7 +194,7 @@ func (s *Server) nodeTermSend(w http.ResponseWriter, r *http.Request, app, path 
 		s.forbid(w, r, err)
 		return
 	}
-	s.nodeSent(w, r, app, path, nil, fix)
+	s.nodeSent(w, r, app, path, fix)
 }
 
 // agentAsks: an agent sent c, not a person: its ir here (byAgent), or another Iridium's agent by
@@ -233,7 +233,7 @@ func (s *Server) nodeTermList(w http.ResponseWriter, r *http.Request, node strin
 		s.forbid(w, r, err)
 		return true
 	}
-	s.nodeSent(w, r, app, "/v1/internal/terms", nil, termHere)
+	s.nodeSent(w, r, app, "/v1/internal/terms", termHere)
 	return true
 }
 

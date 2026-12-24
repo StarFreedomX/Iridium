@@ -32,6 +32,13 @@ export const scenes = [
   { id: "A8", say: "流程图和公式", run: (s) => s.play(0, [{ say: DIAGRAM, cps: 300 }, T.bash("ls"), { say: MATH, cps: 200 }]).then(() => s.idle()) },
   { id: "A9", say: "连续十条短话", run: (s, L) => s.play(0, Array.from({ length: 10 }, (_, i) => [{ say: L.pick("short", i + 30), cps: 600 }, T.bash("ls", "ok", 150)]).flat()).then(() => s.idle()) },
   { id: "A0", say: "回答里带网页预览，加载后变高两次", run: (s, L) => s.play(0, [{ say: "页面在这里：\n\n![实测页](" + page(L) + ")\n\n以上。", cps: 300 }, T.bash("ls"), { say: L.pick("short", 12), cps: 300 }, { wait: 2500 }]).then(() => s.idle()) },
+  { id: "B0", say: "五个 agent 同时写，最上面的一直写长文", run: async (s, L) => {
+    const work = (i) => [{ wait: 300 }, { say: L.pick("mid", i), cps: 200 }, T.bash("look.py", OUT, 1400), T.read("/w/a", 500), T.bash("grep -n x y", "ok", 2500), { wait: 1200 }, { say: L.pick("mid", i + 7), cps: 120 }, T.bash("sleep 3", "ok", 3000), { say: L.pick("short", i), cps: 100 }];
+    await s.play(0, [{ say: Array.from({ length: 3 }, (_, i) => L.pick("long", 30 + i)).join("\n\n").slice(0, 3300), cps: 110 }]);
+    await sleep(2500);
+    await Promise.all([1, 2, 3, 4].map((i) => sleep(i * 1000).then(() => s.play(i, work(40 + i)))));
+    await s.idle(60000);
+  } },
   // --- others come in between
   { id: "B1", say: "agent 写长文，别人插三句", run: async (s, L) => { await s.play(0, turn(L, 9)); await sleep(1500); for (let i = 0; i < 3; i++) { await s.say(L.pick("user", 40 + i), "peer"); await sleep(700); } await s.idle(); } },
   { id: "B2", say: "agent 写长文，自己从输入框插两句", run: async (s, L) => { await s.play(0, turn(L, 10)); await sleep(1800); await s.send("这里先等一下，看看别的"); await sleep(900); await s.send("再补一句：\n第二行也要有\n第三行"); await s.idle(); } },

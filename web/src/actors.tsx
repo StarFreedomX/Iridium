@@ -30,7 +30,6 @@ function actorGrant(a: ActorInfo): MachineGrant {
 
 function actorSub(a: ActorInfo): string {
   const parts: string[] = [];
-  if (a.app) parts.push(a.app);
   if (a.channel) parts.push(a.channel);
   if (a.cron) parts.push(a.cron);
   if (!a.enabled) parts.push(t("actors.disabled"));

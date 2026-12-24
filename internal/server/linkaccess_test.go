@@ -360,7 +360,7 @@ func TestLinkedRowSaysWho(t *testing.T) {
 	backend := satoriBackend{s: s}
 	s.receivedAccess.Store(app, api.LinkAccess{On: true, Groups: []int64{1}, Users: []api.MachineMember{{Who: s.personID(w.kumo), Guilds: []int64{1}}}})
 	id := app + "/room"
-	s.acceptChannels(app, []satori.Channel{{ID: id, Audience: &satori.Audience{Guild: 1}, Data: &api.Session{ID: id, Workspace: 1}}}, true, false)
+	s.acceptChannels(app, []satori.Channel{{ID: id, Audience: &satori.Audience{Guild: 1}, Data: &api.Session{ID: id, Workspace: 1, Agents: []api.ChannelAgent{{Session: "s2", Nick: "Gemini Neon"}}}}}, true, false)
 	s.remoteEvent(app, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: "room"}, Audience: &satori.Audience{Guild: 1}, Message: &satori.Message{ID: "1", Content: "hi", CreatedAt: 1, User: &satori.User{ID: "someone", Name: "Someone"}, Data: map[string]string{"kind": "user"}}})
 	rows := backend.RemoteChannels(t.Context(), satori.Caller{App: s.self, Login: w.kumo}, false)
 	if len(rows) != 1 || rows[0].Data == nil || rows[0].Data.Last == nil {
@@ -369,6 +369,12 @@ func TestLinkedRowSaysWho(t *testing.T) {
 	l := rows[0].Data.Last
 	if l.Role != "user" || l.From != "Someone" || l.FromTerminal == "" || l.Nick != "" {
 		t.Fatalf("last %+v", *l)
+	}
+	// An agent's that has chosen no name: as its node's row shows it, never its ID.
+	s.remoteEvent(app, satori.Event{Type: "message-created", Channel: &satori.Channel{ID: "room"}, Audience: &satori.Audience{Guild: 1}, Message: &satori.Message{ID: "2", Content: "hello", CreatedAt: 2, User: &satori.User{ID: app + "/agent:s2", IsBot: true}, Data: map[string]string{"kind": "reply"}}})
+	rows = backend.RemoteChannels(t.Context(), satori.Caller{App: s.self, Login: w.kumo}, false)
+	if l := rows[0].Data.Last; l.Role != "assistant" || l.Nick != "Gemini Neon" || l.Session != "s2" {
+		t.Fatalf("agent's last %+v", *l)
 	}
 }
 

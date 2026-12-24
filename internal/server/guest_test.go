@@ -936,15 +936,14 @@ func TestFolderGrants(t *testing.T) {
 	}
 }
 
-// Two logins of one app are two callers (gate.Identity.ID would make them one, the app): a
-// question of a turn one of them began is that one's to answer, not the other's.
-func TestAppLoginsAnswerApart(t *testing.T) {
+// Two Bots are two callers: a question of a turn one of them began is that one's to answer, not
+// the other's.
+func TestBotsAnswerApart(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
 	l := w.l
-	now := time.Now()
-	l.s.st.AddLogin(w.bot.App.ID, "side", "side", 20, now)
-	l.s.st.ApproveLogin(w.bot.App.ID, "side", now)
+	other := l.newBot("side")
+	l.setBotOwner(other.App.ID)
 	if code := w.sat('P', "message.create", map[string]any{"channel_id": w.a, "content": "@" + l.s.ch.Name(w.helperA) + " please QUESTION"}, nil); code != 200 {
 		t.Fatalf("said: %d", code)
 	}
@@ -957,13 +956,13 @@ func TestAppLoginsAnswerApart(t *testing.T) {
 			t.Fatal("no ask")
 		}
 	}
-	main := caller{Identity: gate.Identity{App: w.bot.App.ID, Login: "main", Name: "main"}}
-	side := caller{Identity: gate.Identity{App: w.bot.App.ID, Login: "side", Name: "side"}}
+	main := caller{Identity: l.botWho(w.bot)}
+	side := caller{Identity: l.botWho(other)}
 	if err := l.s.mayAnswerAsGuest(main, w.helperA, q.RequestID); err != nil || !l.s.answersIn(main, w.helperA) {
-		t.Fatalf("the login whose turn it is: %v", err)
+		t.Fatalf("the Bot whose turn it is: %v", err)
 	}
 	if err := l.s.mayAnswerAsGuest(side, w.helperA, q.RequestID); err == nil || l.s.answersIn(side, w.helperA) {
-		t.Fatal("another login of the app answers it")
+		t.Fatal("another Bot answers it")
 	}
 }
 

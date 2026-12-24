@@ -207,7 +207,7 @@ func TestTerminalAtAComputer(t *testing.T) {
 	var last *executor.Executor
 	join := func(name string, o executor.Options) string {
 		t.Helper()
-		tok := l.newApp(name)
+		tok := l.newComputer(name)
 		l.mine(tok.App.ID)
 		o.URL, o.Token, o.State, o.Logf = "ws"+strings.TrimPrefix(l.base, "http")+"/v1/internal/exec", tok.Token, filepath.Join(t.TempDir(), "state"), t.Logf
 		exe, err := executor.New(o)

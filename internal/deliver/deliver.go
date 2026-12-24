@@ -231,8 +231,8 @@ func Reacts(from From, agents []Agent) []string {
 }
 
 // Receives: set (a subscription's from) has sender ("<node>/agent:<session>", a login
-// "<node>/<login>", "<node>/<app>/<login>"): "*" is every person, not an agent (of any node);
-// "agent:*" every agent; "<node>/*" that node's people; "<node>/<app>/*" that bot's logins.
+// "<node>/<login>", a Bot "<node>/bot:<id>"): "*" is every person and Bot, not an agent (of any
+// node); "agent:*" every agent; "<node>/*" that node's people.
 func Receives(set []string, sender string) bool {
 	agent := ident.IsAgent(sender)
 	for _, e := range set {

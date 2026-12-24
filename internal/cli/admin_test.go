@@ -131,34 +131,19 @@ func agentRun(e adminEnv, args ...string) chan [3]string {
 	return got
 }
 
-// pairApp makes app name by pairing, the one way an app comes in (POST /v1/internal/pair), allowed by the
-// person: its TOKEN.
-func pairApp(t *testing.T, person adminEnv, name string) string {
+// makeBot makes the Bot name, as the person.
+func makeBot(t *testing.T, person adminEnv, name string) {
 	t.Helper()
-	var p api.Pairing
-	if _, err := person.call("POST", "/v1/internal/pair", api.PairRequest{Name: name}, &p); err != nil {
-		t.Fatal(err)
+	var app api.App
+	if _, err := person.call("POST", "/v1/internal/apps", api.NewApp{Name: name}, &app); err != nil || app.HasToken {
+		t.Fatalf("the Bot %s: %+v %v", name, app, err)
 	}
-	var cs api.Needs
-	person.call("GET", "/v1/internal/needs", nil, &cs)
-	for _, c := range cs.Pending {
-		if c.Code == p.Code {
-			if _, err := person.call("POST", "/v1/internal/needs/"+c.ID, api.NeedAnswer{Allow: true}, nil); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	var st api.PairState
-	if _, err := person.call("GET", "/v1/internal/pair/"+p.Request, nil, &st); err != nil || st.Status != "allowed" {
-		t.Fatalf("pairing %s: %+v %v", name, st, err)
-	}
-	return st.Token
 }
 
 func TestAdmin(t *testing.T) {
 	person, agent := daemonFor(t)
-	pairApp(t, person, "bot")
-	pairApp(t, person, "bot2")
+	makeBot(t, person, "bot")
+	makeBot(t, person, "bot2")
 
 	// Invites need a public origin; then a person gets the link and an agent does not: its asks a
 	// person, and --wait hears only how it went.

@@ -740,10 +740,10 @@ func TestAuthorPlatformInChannelWords(t *testing.T) {
 	self := g.st.Node()
 	const farNode = "mtpequv7ss2tfzzv"
 	// Set friendly names via fakeHost? fakeHost.EndpointName returns id by default, which is still
-	// distinct and deterministic; test both Link (<otherNode>/<login>) and Bot (<self>/<bot>/<login>).
+	// distinct and deterministic; a Bot (<self>/bot:<id>) is of this node, as its people are.
 	localPerson := ident.PersonOf(self, "kumo")
 	linkPerson := ident.PersonOf(farNode, "kumo2")
-	botUser := ident.BotOf(self, "qqbot", "u42")
+	botUser := ident.PersonOf(self, "bot:u42")
 
 	seq1, _ := g.ev.Input("c1", "i1", "local hello", satori.User{ID: localPerson, Name: "kumo"}, "")
 	_ = seq1
@@ -770,8 +770,8 @@ func TestAuthorPlatformInChannelWords(t *testing.T) {
 	if !strings.Contains(got, `<author name="kumo" platform="`+farNode+`" id="`+linkPerson+`"/>link hello`) {
 		t.Errorf("link person in history missing platform or inline id:\n%s", got)
 	}
-	if !strings.Contains(got, `<author name="alice" platform="qqbot" id="`+botUser+`"/>bot hello`) {
-		t.Errorf("bot speaker missing platform or inline id:\n%s", got)
+	if !strings.Contains(got, `<author name="alice" id="`+botUser+`"/>bot hello`) {
+		t.Errorf("a Bot of this node should have its id and no platform:\n%s", got)
 	}
 	if !strings.Contains(got, `<author name="kumo" platform="`+farNode+`"/>`) || !strings.Contains(got, `ping from link`) || strings.Contains(got, `<author name="kumo" platform="`+farNode+`" id="`+linkPerson+`"/><at`) {
 		t.Errorf("link calling message should keep platform and omit duplicate id:\n%s", got)

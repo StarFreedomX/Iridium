@@ -171,7 +171,7 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		setJSON(r, req)
-		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/cu/run", nil)
+		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/cu/run")
 		if resp == nil {
 			return
 		}
@@ -428,7 +428,7 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 			req.Computer = place.At(at.Computer, at.ID)
 		}
 		setJSON(r, req)
-		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/cu/input", nil)
+		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/cu/input")
 		if resp == nil {
 			return
 		}

@@ -28,8 +28,8 @@ func TestCLIAtMachine(t *testing.T) {
 			return cli.RunAt(args, stdout, stderr, hc, cli.At{Machine: machine, Session: session, Cwd: cwd})
 		}
 	})
-	var b api.Token
-	b = l.newApp("pc")
+	var b testApp
+	b = l.newComputer("pc")
 	botID = b.App.ID
 	if _, err := l.s.gate().SetType(botID, api.TypeComputer); err != nil {
 		t.Fatal(err)

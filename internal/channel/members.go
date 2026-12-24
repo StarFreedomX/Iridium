@@ -516,8 +516,8 @@ func (s *Service) Between(channel string, after, before int64, limit int) ([]Mes
 
 // ---- the people ----
 
-// validPeople: m names people (docs/node.md "身份"): everyone, a node's people ("<node>/*"), a
-// bot's logins ("<node>/<app>/*"), one person or one bot's login.
+// validPeople: m names people (docs/node.md "身份"): everyone, a node's people ("<node>/*"), one
+// person or one Bot.
 func validPeople(m string) bool {
 	if m == Everyone {
 		return true
@@ -529,8 +529,8 @@ func validPeople(m string) bool {
 	return k == ident.Person || k == ident.Bot || ident.Wildcard(m)
 }
 
-// People are the people of channel as written: Everyone, a node's people ("<node>/*"), a bot's
-// logins ("<node>/<app>/*"), one person ("<node>/<login>") or bot's login.
+// People are the people of channel as written: Everyone, a node's people ("<node>/*"), one person
+// ("<node>/<login>") or Bot ("<node>/bot:<id>").
 func (s *Service) People(channel string) []string {
 	ms, _ := s.Members(channel)
 	var out []string
@@ -542,7 +542,7 @@ func (s *Service) People(channel string) []string {
 	return out
 }
 
-// Has: who (a person's or a bot's login's whole ID; an app's every login, "<…>/*", as a wildcard)
+// Has: who (a person's or a Bot's whole ID; a node's every login, "<…>/*", as a wildcard)
 // is one of channel's people, so may speak in it, answer its agents and change its members.
 // Whoever is not still reads it.
 func (s *Service) Has(channel, who string) bool {
@@ -600,4 +600,4 @@ func (s *Service) SetPeople(channel string, people []string) error {
 }
 
 // ErrPeople: not a way to name people.
-var ErrPeople = fault.New(fault.BadRequest, "people: \"*\", \"<node>/*\", \"<node>/<login>\", \"<node>/<app>/*\" or \"<node>/<app>/<login>\"")
+var ErrPeople = fault.New(fault.BadRequest, "people: \"*\", \"<node>/*\", \"<node>/<login>\" or \"<node>/bot:<id>\"")

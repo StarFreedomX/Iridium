@@ -74,7 +74,7 @@ func TestChannelWakeOrigin(t *testing.T) {
 	if o, ok := l.s.originOf(second); !ok || !o.Host() {
 		t.Fatalf("the second agent's turn before anyone woke it: %+v %v", o, ok)
 	}
-	tok := l.newApp("bot")
+	tok := l.newBot("bot")
 	l.setBotOwner(tok.App.ID)
 	bot := tok.Token
 	l.nameIn(ch, tok.App.ID)
@@ -674,15 +674,8 @@ func TestChannelAgentWakeFrom(t *testing.T) {
 func TestAppListBriefSaysTheSamePeople(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	now := time.Now()
-	bot := l.newApp("BotA")
-	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "u-ok", "Alice", now); err != nil || !ok {
-		t.Fatalf("AddApprovedLogin: ok=%v err=%v", ok, err)
-	}
-	if err := l.s.st.TouchLogin(bot.App.ID, "u-wait", now); err != nil {
-		t.Fatal(err)
-	}
-	pc := l.newApp("CompA")
+	l.newBot("BotA")
+	pc := l.newComputer("CompA")
 	if err := l.s.st.SetMachine(pc.App.ID, []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}

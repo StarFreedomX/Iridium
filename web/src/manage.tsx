@@ -36,16 +36,16 @@ import {
 import { createContext, Fragment, use, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppDownloadPage } from "./appsettings";
-import { accessQ, ComputerMembers, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ, TIER_KEY } from "./machineroster";
+import { accessQ, ComputerMembers, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ } from "./machineroster";
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
-import { type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
+import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, isComputer, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
+import { adminBash, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -82,7 +82,7 @@ import { errText, failed, nameError, toast } from "./toast";
 import { writeText } from "./clipboard";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, usePhone, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { AccessPopover, BindPicker, type BindTo, canEditAccess, GroupChip, tierLabel, useShownGroups } from "./guest";
+import { BindPicker, type BindTo, canEditAccess, GroupChip, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
 import { AccessRights, FoldCard, grantOfRow, inviteRow, keepInviteRow, KindChip, LinkMembers, LocalMembers, Rights, RunPill, useLinkPeople, type Row } from "./members";
 import { ComputerFace, LINK_COLOR } from "./machines";
@@ -114,14 +114,17 @@ import { cell, settingsSlot } from "./sideshut";
 
 /** Where a secret made here (an invite's link) shows. */
 const HERE = "manage";
+/** Where a Bot's new TOKEN shows (BotJoin). */
+const BOT_HERE = "settings:bot";
 
 /** The pages of the list (kumo, 2026-12-08: Apple's Settings' order and levels, our own parts):
  *  you; 外观, 风味装饰, 缓存, 安装为应用 (kumo, 2026-12-08: nothing described as "this browser"); for one who manages, Iridium, 请求, 轻量 Bash 连接, 凭据; then 成员, Bot, Link.
- *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" an app,
- *  "k:" a Link out to another Iridium, "c:" a computer, or a form making one (NEW_*). */
+ *  What a page lists, opened, is a page of its own: "l:" a login, "i:" an invite, "p:" a linked
+ *  Iridium, "j:" what a program connects as a Bot with, "k:" a Link out to another Iridium, "c:" a
+ *  computer, or a form making one (NEW_*). */
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
-const NEW_APP = "new:app";
+const NEW_BOT = "new:bot";
 const NEW_LINK = "new:link";
 /** The parts of the list by name and mark; 你 and the server are their faces. */
 const parts = (): Record<string, [LucideIcon, string]> => ({
@@ -242,7 +245,7 @@ export function SettingsView({
   const allApps = data?.apps ?? [];
   // Incoming Iridium peers not already paired with an outgoing Link on this node.
   const incomingPeers = allApps.filter((a) => a.type === "iridium" && !links.some((l) => l.app === a.id) && (a.received || manages || (bash && a.linkGrant === undefined)));
-  const apps = manages || bash ? allApps.filter((a) => !isComputer(a) && !a.web && !a.host && a.type !== "iridium") : [];
+  const bots = manages || bash ? allApps.filter((a) => a.type === TypeBot) : [];
   const invites = manages ? (data?.invites ?? []) : [];
   const appLogins = (id: string) => (data?.logins ?? []).filter((l) => l.app === id);
   const kinds = useAgents().data ?? [];
@@ -359,7 +362,7 @@ export function SettingsView({
       return bash || manages ? ["bots"] : [];
     }
     if (x === NEW_LINK) return manages ? ["links", NEW_LINK] : [];
-    if (x === NEW_APP) return manages ? ["bots", NEW_APP] : [];
+    if (x === NEW_BOT) return manages ? ["bots", NEW_BOT] : [];
     if (x === "machines" || x === "computers") return lite ? [] : me ? ["computers"] : ["me"];
     return tops.includes(x) ? [x] : [];
   };
@@ -397,7 +400,8 @@ export function SettingsView({
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
   const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
   const invite = k === "i" ? invites.find((i) => i.id === id) : undefined;
-  const app = k === "p" ? data?.apps?.find((a) => a.id === id) : undefined;
+  const peer = k === "p" ? allApps.find((a) => a.id === id) : undefined;
+  const bot = k === "j" ? bots.find((a) => a.id === id) : undefined;
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
   const secret = k === "s" ? secrets?.find((x) => x.name === id) : undefined;
@@ -409,7 +413,8 @@ export function SettingsView({
     data &&
     !login &&
     !invite &&
-    !app &&
+    !peer &&
+    !bot &&
     !link &&
     !computer &&
     !secret &&
@@ -451,7 +456,8 @@ export function SettingsView({
     setBack(false);
     setPath(next);
   };
-  const open = (x: string) => (setBack(false), setPath([...at, x]));
+  // Back from a Bot's 接入, its card is open in the list.
+  const open = (x: string) => (setBack(false), x.startsWith("j:") && setFocusBot(x.slice(2)), setPath([...at, x]));
   const made = (x?: string) => {
     setBack(false);
     if (x?.startsWith("k:")) {
@@ -568,7 +574,7 @@ export function SettingsView({
               n(1 + pairedLinks.length),
               () => membersAhead(qc),
             )}
-          {(manages || bash) && row("bots", n(apps.length))}
+          {(manages || bash) && row("bots", n(bots.length))}
           {showLinks &&
             row(
               "links",
@@ -647,7 +653,7 @@ export function SettingsView({
     ) : cur === "scripts" ? (
       <ScriptsPage />
     ) : cur === "requests" ? (
-      <RequestsList needs={needs} />
+      <RequestsList needs={needs} newBot={() => pick(NEW_BOT)} />
     ) : cur === "secrets" ? (
       <SecretsList />
     ) : cur === "members" && lite ? (
@@ -663,11 +669,11 @@ export function SettingsView({
         appLogins={appLogins}
       />
     ) : cur === "bots" ? (
-      <BotsPage apps={apps} appLogins={appLogins} focusBot={focusBot} />
+      <BotsPage bots={bots} focusBot={focusBot} />
     ) : cur === "links" ? (
       <LinksPage linkRows={linkRows} linkOrder={linkOrder} canReorder={canReorderLinks} focusKey={focusLink} />
-    ) : cur === NEW_APP ? (
-      <NewApp done={(x) => made(x || undefined)} />
+    ) : cur === NEW_BOT ? (
+      <NewBot done={(id) => made(`p:${id}`)} />
     ) : cur === NEW_LINK ? (
       <NewLinkPage done={made} />
     ) : cur === NEW_INVITE ? (
@@ -678,12 +684,10 @@ export function SettingsView({
       <LoginDetail key={login.id} l={login} computers={ownedBy(login.id)} add={login.id === me?.login} />
     ) : invite ? (
       <InviteDetail key={invite.id} i={invite} gone={() => made()} />
-    ) : app ? (
-      app.type === "iridium" ? (
-        <LinkDetail key={"p:" + app.id} peer={app} peerLogins={appLogins(app.id)} />
-      ) : (
-        <AppDetail key={app.id} a={app} logins={appLogins(app.id)} />
-      )
+    ) : peer ? (
+      <LinkDetail key={"p:" + peer.id} peer={peer} peerLogins={appLogins(peer.id)} />
+    ) : bot ? (
+      <BotJoin key={bot.id} a={bot} />
     ) : link ? (
       <LinkDetail key={link.id} l={link} peer={peerOf(link, data?.apps)} peerLogins={link.app ? appLogins(link.app) : []} />
     ) : computer ? (
@@ -697,6 +701,8 @@ export function SettingsView({
   useEffect(() => void (cur !== "requests" && secretNow()?.at === NEED_HERE && showSecret(null)), [cur]);
   useEffect(() => void (k !== "roles" && roleShown() && showRole("")), [k]);
   useEffect(() => () => void (secretNow()?.at === NEED_HERE && showSecret(null)), []);
+  // A Bot's TOKEN shows on its 接入 alone, till that is left.
+  useEffect(() => void (k !== "j" && secretNow()?.at === BOT_HERE && showSecret(null)), [k]);
 
   const part = PARTS[lit];
   const partMark = lit === "me" ? <Avatar src={me?.avatar} name={me?.name ?? ""} size={18} pattern={me?.id} /> : lit === "ir" ? lite ? <ComputerFace a={lite} size={18} /> : <ServerFace size={18} /> : part && icon(part[0], false, 17);
@@ -1568,14 +1574,14 @@ function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; can
 /** 请求: what waits on a person, each its card as the chat and the sidebar's 需要你 draw it (kumo,
  *  2026-12-08: one family, an app asking to join too: icon, title, what it waits on, 拒绝 and 允许,
  *  its details folded the same way). */
-function RequestsList({ needs }: { needs: Need[] }) {
+function RequestsList({ needs, newBot }: { needs: Need[]; newBot: () => void }) {
   return (
     <div className="flex flex-col">
       <Head name={t("manage.requests")} />
       <SecretHere at={NEED_HERE} />
       <div className="@container flex flex-col gap-2 pb-2">
         {needs.map((c) => (
-          <ConfirmCard key={c.id} c={c} at={NEED_HERE} />
+          <ConfirmCard key={c.id} c={c} at={NEED_HERE} newBot={newBot} />
         ))}
       </div>
     </div>
@@ -1866,12 +1872,11 @@ function LinkMemberFoldCard({
   );
 }
 
-/** Bot 单页（默认收起的接入卡片，无静态权限胶囊与长期授权，运行中显示触发者权限胶囊，kumo #1000, #1006, #1008）。 */
-function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: string) => Login[]; focusBot?: string }) {
+/** Bot: each a card, folded (kumo, 2026-12-19), the newest first; under them, a new one's row. */
+function BotsPage({ bots, focusBot }: { bots: App[]; focusBot?: string }) {
   const me = useMe().data;
-  const manages = managesApps(me);
   const nav = useContext(Nav);
-  const sorted = [...apps].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
+  const sorted = [...bots].sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
   return (
     <div className="flex flex-col">
       <Head name={t("settings.bots")} />
@@ -1881,25 +1886,31 @@ function BotsPage({ apps, appLogins, focusBot }: { apps: App[]; appLogins: (id: 
         ) : (
           <div className="flex flex-col gap-1">
             {sorted.map((a) => (
-              <BotFoldCard key={a.id} a={a} logins={appLogins(a.id)} defaultOpen={focusBot === a.id} />
+              <BotCard key={a.id} a={a} defaultOpen={focusBot === a.id} />
             ))}
           </div>
         )}
-        {manages && <AddItemRow id="bot-add" label={t("bot.newTitle")} onClick={() => nav.open(NEW_APP)} />}
+        {managesApps(me) && <AddItemRow id="bot-add" label={t("bot.newTitle")} onClick={() => nav.open(NEW_BOT)} />}
       </Block>
     </div>
   );
 }
 
-function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defaultOpen?: boolean }) {
-  const server = useServer();
+/** A Bot's face, grey while no program is connected as it. */
+const BotFace = ({ a, size }: { a: App; size: number }) => (
+  <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
+    <Avatar src={a.avatar} name={a.name} size={size} type="bot" />
+  </span>
+);
+
+function BotCard({ a, defaultOpen }: { a: App; defaultOpen?: boolean }) {
+  const nav = useContext(Nav);
   const far = useFar();
   const api = useApi();
   const me = useMe().data;
   const qc = useQueryClient();
   const canEdit = !!me && (me.admin || a.owner?.id === me.login);
   const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
-  const [saving, setSaving] = useState(false);
   const [allChannels, setAllChannels] = useState(false);
   // Its colour as picked, before the list says it again.
   const [color, setColor] = useState<Color | "">(a.color ?? "");
@@ -1912,30 +1923,14 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
     );
   };
   const sure = useSure(() => void revoke(qc, a.id, a.name));
-  const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
-  const secret = useSecret();
-  const origin = usePublic()?.origin || location.origin;
-  const tok = secret && "token" in secret && secret.at === HERE && secret.token.app.id === a.id ? secret.token.token : "";
-  const renew = () =>
-    void api.renewAppToken(a.id).then(
-      (r) => showSecret({ token: { app: a, token: r.token }, at: HERE }),
-      (e) => toast(t("manage.renewToken"), { error: true, description: errText(e) }),
-    );
-  const toggleManaged = async (on: boolean) => {
-    setSaving(true);
-    try {
-      await api.write("PUT", "/v1/internal/apps/" + encodeURIComponent(a.id) + "/managed-logins", { on });
-      await qc.invalidateQueries({ queryKey: ["apps"] });
-    } catch (error) {
-      toast(errText(error), { error: true });
-    } finally {
-      setSaving(false);
-    }
+  // 接入: what a program connects as it with. None yet: its first TOKEN is made as the page opens.
+  const token = useBotToken(a);
+  const join = async () => {
+    if (a.hasToken || (await token.make())) nav.open(`j:${a.id}`);
   };
-  const off = !a.online && !a.runAs;
   const channels = a.channels ?? [];
   const shownChannels = allChannels ? channels : channels.slice(0, 4);
-  const ownerAvatar = (useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id)?.avatar;
+  const owner = (useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id);
   return (
     <>
       {face.crop}
@@ -1943,15 +1938,13 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
       <FoldCard
         who={a.id}
         ariaLabel={a.name}
-        defaultOpen={!!defaultOpen || !!tok}
+        defaultOpen={!!defaultOpen}
         bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
         head={
           <span className="flex min-h-[36px] min-w-0 flex-1 items-center gap-2.5">
-            <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", off && "opacity-50 grayscale")}>
-              <Avatar src={a.avatar} name={a.name} size={FACE} type="bot" />
-            </span>
+            <BotFace a={a} size={FACE} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <span className={cn("flex min-w-0 text-sm leading-5", off && "text-ink-3")}>
+              <span className={cn("flex min-w-0 text-sm leading-5", !a.online && "text-ink-3")}>
                 <Marked color={a.color || undefined}>{a.name}</Marked>
               </span>
               <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
@@ -1977,7 +1970,7 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
         <Field label={t("actors.creatorLabel")}>
           {a.owner ? (
             <span className="flex items-center gap-1.5 text-sm">
-              <Avatar src={ownerAvatar} name={a.owner.name} size={18} pattern={a.owner.id} />
+              <Avatar src={owner?.avatar} name={a.owner.name} size={18} pattern={owner && personPattern(loginID(owner))} />
               <span>{a.owner.name}</span>
             </span>
           ) : (
@@ -1990,34 +1983,9 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
           </Field>
         )}
         {canEdit && (
-          <>
-            <Field label={t("manage.endpoint")}>
-              <span className="min-w-0 truncate font-mono text-xs text-ink-2 select-all">{origin}</span>
-              <CopyKey text={origin} />
-            </Field>
-            {tok ? (
-              <>
-                <CopyLine
-                  label={t("manage.token")}
-                  text={tok}
-                  secret
-                  keys={
-                    <SureKey label={t("manage.renewToken")} sure={t("manage.renewSure")} run={renew} className="size-8">
-                      <RefreshCw size={15} />
-                    </SureKey>
-                  }
-                />
-                <p className="m-0 px-2 pt-1 text-xs text-ink-3">{t("manage.once")}</p>
-              </>
-            ) : (
-              <Field label={t("manage.token")}>
-                <span className="text-ink-3">{t("manage.linkHidden")}</span>
-                <SureKey label={t("manage.renewToken")} sure={t("manage.renewSure")} run={renew} className="size-8">
-                  <RefreshCw size={15} />
-                </SureKey>
-              </Field>
-            )}
-          </>
+          <Field label={t("bot.join")} onClick={() => void join()}>
+            {a.hasToken ? t("bot.joinSet") : t("bot.joinUnset")}
+          </Field>
         )}
         {channels.length > 0 && (
           <Field label={t("bot.channels")}>
@@ -2041,29 +2009,6 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
             </div>
           </Field>
         )}
-        {me?.admin && external && (
-          <Field label={t("apps.managedLogins")}>
-            <Switch label={t("apps.managedLogins")} on={!!a.managedLogins} disabled={saving} onChange={(on) => void toggleManaged(on)} />
-          </Field>
-        )}
-        {me?.admin && logins.length > 1 && (
-          <div className="mt-1 flex flex-col border-t border-edge pt-1">
-            {logins.map((l) => (
-              <ItemRow
-                key={l.id}
-                id={`${a.id}/${l.id}`}
-                face={<Avatar src={l.avatar} name={l.name} size={28} pattern={personPattern(loginID(l, [a], server || undefined))} />}
-                name={<span className="truncate">{l.name}</span>}
-                line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
-                end={
-                  <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
-                    <Trash2 size={15} />
-                  </SureKey>
-                }
-              />
-            ))}
-          </div>
-        )}
         {canEdit && (
           <div className="mt-2 flex justify-end border-t border-edge pt-2">
             <button type="button" onClick={sure.press} onBlur={sure.disarm} className={cn("g-press h-7 rounded-md px-2.5 text-xs text-err hover:bg-err/10", sure.armed && "g-picked font-medium")}>
@@ -2075,6 +2020,78 @@ function BotFoldCard({ a, logins, defaultOpen }: { a: App; logins: Login[]; defa
     </>
   );
 }
+
+/** A Bot's TOKEN: tok, one just made, shown once; make: its first or a new one (the old one void). */
+function useBotToken(a: App) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const secret = useSecret();
+  return {
+    tok: secret && "token" in secret && secret.bot === a.id ? secret.token : "",
+    make: async () => {
+      try {
+        const r = await api.botToken(a.id);
+        showSecret({ bot: a.id, token: r.token, at: BOT_HERE });
+        void qc.invalidateQueries({ queryKey: ["apps"] });
+        return true;
+      } catch (e) {
+        toast(t("bot.join"), { error: true, description: errText(e) });
+        return false;
+      }
+    },
+  };
+}
+
+/** 接入 (kumo, 2026-12-24): the address and TOKEN a program connects as Bot a with, the TOKEN only as
+ *  it was just made, once (the server keeps none to show); 取消接入: the TOKEN void, the Bot stays. */
+function BotJoin({ a }: { a: App }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  const nav = useContext(Nav);
+  const origin = usePublic()?.origin || location.origin;
+  const { tok, make } = useBotToken(a);
+  const drop = async () => {
+    try {
+      await api.dropBotToken(a.id);
+      await qc.invalidateQueries({ queryKey: ["apps"] });
+      nav.back?.();
+    } catch (e) {
+      toast(t("bot.unjoin"), { error: true, description: errText(e) });
+    }
+  };
+  const again = (
+    <SureKey label={t("manage.renewToken")} sure={t("manage.renewSure")} run={() => void make()} className="size-8">
+      <RefreshCw size={15} />
+    </SureKey>
+  );
+  return (
+    <div className="flex flex-1 flex-col">
+      <Head avatar={(size) => <BotFace a={a} size={size} />} title={t("bot.join")} name={a.name} figures={<BotState a={a} />} />
+      <Block>
+        <CopyLine label={t("manage.endpoint")} text={origin} />
+        {tok ? (
+          <CopyLine label={t("manage.token")} text={tok} note={t("manage.once")} secret keys={again} />
+        ) : (
+          <Field label={t("manage.token")}>
+            <span className="text-ink-3">{t("manage.linkHidden")}</span>
+            {again}
+          </Field>
+        )}
+      </Block>
+      <SureFoot label={t("bot.unjoin")} sure={t("bot.unjoinSure")} run={() => void drop()} />
+    </div>
+  );
+}
+
+const BotState = ({ a }: { a: App }) =>
+  a.online ? (
+    <span className="flex items-center gap-1.5">
+      <span className="size-1.5 shrink-0 rounded-full bg-run" aria-hidden />
+      {t("bot.online")}
+    </span>
+  ) : (
+    <span>{t("bot.offline")}</span>
+  );
 
 /** Connections from this computer to other Iridium servers. */
 function JoinedRows({ list }: { list: Joined[] }) {
@@ -2450,10 +2467,10 @@ function PasskeysFold({ login }: { login: Login }) {
 }
 
 
-/** 新建 of Satori: a Satori Bot, an app made here by a name, its TOKEN for the Bot's adapter
- *  (kumo, 2026-12-02); made, its row chosen, its address and TOKEN shown there once (AppToken).
- *  done: the row made ("p:…"). */
-function NewApp({ done }: { done: (row?: string) => void }) {
+/** 新建 Bot (kumo, 2026-12-24): a login of this node made as 申请账号 is, its face, name and colour,
+ *  whose creator is the one here; what a program connects as it with comes after, on its 接入.
+ *  done: the Bot made. */
+function NewBot({ done }: { done: (id: string) => void }) {
   const far = useFar();
   const api = useApi();
   const qc = useQueryClient();
@@ -2480,11 +2497,10 @@ function NewApp({ done }: { done: (row?: string) => void }) {
     try {
       // A face still being cropped: as it is framed (not lost for want of 完成).
       const avatar = (await pick.finish()) ?? face?.blob;
-      const tok = await api.makeApp(name.trim(), { ...(color ? { color } : {}), ...(decor ? { decor: decor.id } : {}) });
-      if (avatar) await api.profile({ avatar }, tok.app.id).catch((e) => toast(t("term.avatar"), { error: true, description: errText(e) }));
-      showSecret({ token: tok, at: HERE });
+      const bot = await api.makeBot(name.trim(), { ...(color ? { color } : {}), ...(decor ? { decor: decor.id } : {}) });
+      if (avatar) await api.profile({ avatar }, bot.id).catch((e) => toast(t("term.avatar"), { error: true, description: errText(e) }));
       await qc.invalidateQueries({ queryKey: ["apps"] });
-      done(`p:${tok.app.id}`);
+      done(bot.id);
     } catch (e) {
       toast(t("manage.create"), { error: true, description: nameError(e) });
       setBusy(false);
@@ -2498,10 +2514,19 @@ function NewApp({ done }: { done: (row?: string) => void }) {
         void make();
       }}
     >
-      <Head avatar={(size) => <AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={size} type="bot" />} name={t("bot.newTitle")} />
+      <Head name={t("bot.newTitle")} />
       {pick.crop}
       {pick.input}
-      <Block>
+      <div className="flex w-full flex-col sm:max-w-90">
+        <div className="px-2.5 pt-2 pb-5">
+          <AvatarKey label={t("term.avatar")} onClick={pick.open} src={face?.url ?? decor?.avatar} name={name.trim() || "?"} size={76} type="bot" />
+        </div>
+        <div className="px-2.5 pb-3">
+          <input autoFocus={fine()} value={name} maxLength={32} placeholder={t("term.name")} aria-label={t("term.name")} onChange={(e) => setName(e.target.value)} className="no-ring g-field h-11.5 w-full min-w-0 rounded-[14px] px-3.5 text-base placeholder:text-ink-3" />
+        </div>
+        <Field label={t("role.colour")}>
+          <ColorDots value={color || undefined} onChange={setColor} />
+        </Field>
         {decors.length > 0 && (
           <Field label={t("bot.decor")}>
             <Choose
@@ -2512,26 +2537,19 @@ function NewApp({ done }: { done: (row?: string) => void }) {
             />
           </Field>
         )}
-        <Field label={t("term.name")}>
-          <input autoFocus={fine()} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label={t("term.name")} className="no-ring h-9 w-full min-w-0 rounded-md g-field px-2.5 text-sm" />
-        </Field>
-        <Field label={t("role.colour")}>
-          <ColorDots value={color || undefined} onChange={setColor} />
-        </Field>
         {me && !far && (
           <Field label={t("actors.creatorLabel")}>
-            <span className="flex items-center gap-1.5 text-sm text-ink-2">
+            <span className="flex items-center gap-1.5">
               <Avatar src={me.avatar} name={me.name} size={18} pattern={me.id} />
               <span>{me.name}</span>
             </span>
           </Field>
         )}
-      </Block>
-      <div className="flex justify-end gap-2 pt-3">
-        <SecondKey onClick={() => done()}>{t("me.cancel")}</SecondKey>
-        <MainKey type="submit" busy={busy} disabled={!ready}>
-          {t("manage.create")}
-        </MainKey>
+        <div className="px-2.5 pt-5">
+          <button type="submit" disabled={!ready || busy} className="g-press g-picked h-11.5 w-full rounded-[14px] text-[15px] font-semibold disabled:opacity-45">
+            {t("manage.create")}
+          </button>
+        </div>
       </div>
     </form>
   );
@@ -3447,109 +3465,18 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
 
 /** One line to copy: its name and copy key, the text under it on one line (sideways when long),
  *  as an invite's link is drawn. */
-function CopyLine({ label, text, secret, keys }: { label: string; text: string; secret?: boolean; keys?: ReactNode }) {
+function CopyLine({ label, text, note, secret, keys }: { label: string; text: string; note?: string; secret?: boolean; keys?: ReactNode }) {
   return (
     <>
       <Field label={label}>
-        <span className="flex-1" />
+        {note && <span className="text-xs text-ink-3">{note}</span>}
         <CopyKey text={text} />
         {keys}
       </Field>
-      <code data-secret={secret ? "" : undefined} className="no-bar block overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
+      <code data-secret={secret ? "" : undefined} className="no-bar mx-2.5 mb-2 block overflow-x-auto shadow-[inset_1px_0_0_var(--edge)] px-3 py-2 font-mono text-xs leading-5 whitespace-nowrap text-ink select-all">
         {text}
       </code>
     </>
-  );
-}
-
-/** An app's address and TOKEN (kumo, 2026-12-02: a Bot fills them in its Satori adapter): the
- *  address always, the public origin when there is one, else this page's; the TOKEN only as it was
- *  just made or renewed, once (the server keeps none to show); 重新生成 as a SureKey. */
-function AppToken({ a }: { a: App }) {
-  const api = useApi();
-  const secret = useSecret();
-  const origin = usePublic()?.origin || location.origin;
-  const tok = secret && "token" in secret && secret.at === HERE && secret.token.app.id === a.id ? secret.token.token : "";
-  const renew = () =>
-    void api.renewAppToken(a.id).then(
-      (r) => showSecret({ token: { app: a, token: r.token }, at: HERE }),
-      (e) => toast(t("manage.renewToken"), { error: true, description: errText(e) }),
-    );
-  const key = (
-    <SureKey label={t("manage.renewToken")} sure={t("manage.renewSure")} run={renew} className="size-8">
-      <RefreshCw size={15} />
-    </SureKey>
-  );
-  return (
-    <Block>
-      <CopyLine label={t("manage.endpoint")} text={origin} />
-      {tok ? (
-        <>
-          <CopyLine label={t("manage.token")} text={tok} secret keys={key} />
-          <p className="m-0 pt-1 text-xs text-ink-3">{t("manage.once")}</p>
-        </>
-      ) : (
-        <Field label={t("manage.token")}>
-          <span className="flex-1 text-right text-ink-3">{t("manage.linkHidden")}</span>
-          {key}
-        </Field>
-      )}
-    </Block>
-  );
-}
-
-export function AppDetail({ a, logins }: { a: App; logins: Login[] }) {
-  const api = useApi();
-  const me = useMe().data;
-  const qc = useQueryClient();
-  const face = useFacePick((b) => api.profile({ avatar: b }, a.id).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
-  const [saving, setSaving] = useState(false);
-  const external = !a.host && !a.web && !isComputer(a) && a.type !== "iridium";
-  const toggleManaged = async (on: boolean) => {
-    setSaving(true);
-    try {
-      await api.write("PUT", "/v1/internal/apps/" + encodeURIComponent(a.id) + "/managed-logins", { on });
-      await qc.invalidateQueries({ queryKey: ["apps"] });
-    } catch (error) {
-      toast(errText(error), { error: true });
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <div className="flex flex-1 flex-col">
-      <Head
-        avatar={(size) =>
-          <span className={cn("inline-flex shrink-0 rounded-full transition-[opacity,filter] duration-(--dur-2)", !a.online && "opacity-50 grayscale")}>
-            {me?.admin ? <AvatarKey label={t("term.avatar")} onClick={face.open} src={a.avatar} name={a.name} size={size} /> : <Avatar src={a.avatar} name={a.name} size={size} />}
-          </span>
-        }
-        title={a.name}
-        name={<Name id={a.id} name={a.name} fixed={!me?.admin} />}
-        figures={a.type === "iridium" ? undefined : <PeerSeen a={a} />}
-      />
-      {face.crop}
-      {face.input}
-      {me?.admin && <AppToken a={a} />}
-      {me?.admin && external && <Block>
-        <Field label={t("apps.managedLogins")}>
-          <Switch label={t("apps.managedLogins")} on={!!a.managedLogins} disabled={saving} onChange={(on) => void toggleManaged(on)} />
-        </Field>
-        <p className="m-0 px-2.5 text-xs text-ink-3">{t("apps.managedLoginTrust")}</p>
-      </Block>}
-      {/* One login: the app is one bot, its face and name the head's (kumo, 2026-12-02). Several
-          (an app that brought them): each a row, its face changed by pressing it, removed by its
-          trash key. */}
-      {me?.admin && (logins.length > 1 || external && logins.some((l) => l.approvedAt)) && (
-        <Block title={t("manage.logins")}>
-          {logins.map((l) => (
-            <AppLoginRow key={l.id} a={a} l={l} />
-          ))}
-        </Block>
-      )}
-      {/* An Iridium that is an app here is a Link; a Bot is an app (kumo, 2026-12-08). */}
-      {me?.admin && <SureFoot label={t(a.type === "iridium" ? "apps.delete" : "apps.deleteApp")} sure={t("term.revokeSure")} run={() => void revoke(qc, a.id, a.name)} />}
-    </div>
   );
 }
 
@@ -3565,39 +3492,6 @@ function PeerSeen({ a }: { a: App }) {
     );
   }
   return <Seen online={a.online} at={a.lastSeenAt || a.createdAt || 0} />;
-}
-
-/** Another Iridium's release, as its link's hello said (App.version). */
-
-function AppLoginRow({ a, l }: { a: App; l: Login }) {
-  const server = useServer();
-  const api = useApi();
-  const qc = useQueryClient();
-  const me = useMe().data;
-  const member = loginID(l, [a], server || undefined);
-  const external = a.type !== "iridium" && !isComputer(a);
-  const editable = external && !!l.approvedAt && canEditAccess(me, member, l);
-  const face = useFacePick((b) => api.loginFace(a.id, l.id, b).then(() => qc.invalidateQueries({ queryKey: ["apps"] })));
-  return (
-    <>
-      <ItemRow
-        id={`${a.id}/${l.id}`}
-        face={<AvatarKey label={t("term.avatar")} onClick={face.open} src={l.avatar} name={l.name} size={FACE} pattern={personPattern(loginID(l, [a], server || undefined))} />}
-        name={<span className="truncate">{l.name}</span>}
-        line={<Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />}
-        end={external && <>
-          {!!l.approvedAt && <AccessPopover machine="host" who={member} value={l} tiers={editable} disabled={!editable}>
-            {({ triggerProps }) => <button type="button" {...triggerProps} className={TIER_KEY}>{tierLabel(l) || t("access.none")}</button>}
-          </AccessPopover>}
-          {(isMaster(me) || !!me?.admin) ? <SureKey label={t("apps.removeLogin")} sure={t("term.revokeSure")} run={() => void revoke(qc, `${a.id}/${l.id}`, l.name)} className="size-8">
-            <Trash2 size={15} />
-          </SureKey> : <span className="size-8 shrink-0" aria-hidden />}
-        </>}
-      />
-      {face.crop}
-      {face.input}
-    </>
-  );
 }
 
 // --- 电脑 ---

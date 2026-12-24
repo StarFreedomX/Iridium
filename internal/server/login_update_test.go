@@ -55,8 +55,7 @@ func TestLinkLoginUpdates(t *testing.T) {
 		}
 		updates = append(updates, *event.Ev.User)
 	}
-	if len(updates) != 3 || updates[0].Name != "Mio" || updates[1].Name != "Ren" || updates[2].Name != "Ren" ||
-		updates[0].Avatar == "" || updates[1].Avatar != updates[0].Avatar || updates[2].Avatar == updates[1].Avatar {
+	if len(updates) != 3 || updates[0].Name != "Mio" || updates[1].Name != "Ren" || updates[2].Name != "Ren" {
 		t.Fatalf("login updates: %+v", updates)
 	}
 }

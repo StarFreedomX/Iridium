@@ -20,10 +20,10 @@ import (
 func TestUsage(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	var tok api.Token
-	tok = l.newApp("bot")
+	var tok testApp
+	tok = l.newBot("bot")
 	bot, botID := tok.Token, tok.App.ID
-	whole := botID // the app itself, no login of it
+	whole := l.s.personID(botID)
 	st := l.s.st
 	owner := l.s.personID(l.s.meID())
 	now := time.Now()
@@ -184,24 +184,19 @@ func TestUsagePriced(t *testing.T) {
 	}
 }
 
-// Usage by what it came by (kumo, 2026-12-03: 经哪台电脑来的): a login of an app is counted as
-// "<app>/<login>", named as the app has it, the app its via; asked for, an app's own takes in what
-// came by it. The turn's origin says both (Owner).
+// Usage by what it came by (kumo, 2026-12-03: 经哪台电脑来的): a Bot's is counted as its own, named
+// as it is, the Bot its via; it reads its own alone. The turn's origin says both (Owner).
 func TestUsageVia(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	tok := l.newApp("bot")
+	tok := l.newBot("bot")
 	bot, botID := tok.Token, tok.App.ID
-	whole, u1 := botID, l.s.loginID(botID, "u1")
+	u1 := l.s.personID(botID)
 	st := l.s.st
-	if _, err := st.AddApprovedLogin(botID, "u1", "Uno", time.Now()); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now().UnixMilli()
 	for _, u := range []store.Usage{
 		{At: now, Terminal: "local", Session: "a", Agent: "claude", Model: "haiku", Input: 1},
-		{At: now, Terminal: u1, Via: whole, Session: "b", Agent: "claude", Model: "haiku", Input: 2},
-		{At: now, Terminal: "local", Via: whole, Session: "c", Agent: "claude", Model: "haiku", Input: 4},
+		{At: now, Terminal: u1, Via: botID, Session: "b", Agent: "claude", Model: "haiku", Input: 2},
 	} {
 		if err := st.AddUsage(u); err != nil {
 			t.Fatal(err)
@@ -209,34 +204,31 @@ func TestUsageVia(t *testing.T) {
 	}
 	var all api.Usage
 	l.want(200, "socket", "GET", "/v1/internal/usage", nil, &all)
-	if len(all.Rows) != 3 {
+	if len(all.Rows) != 2 {
 		t.Fatalf("rows: %+v", all.Rows)
 	}
 	vias := map[string]string{}
 	for _, r := range all.Rows {
 		vias[fmt.Sprint(r.Input)] = r.Via
 	}
-	if vias["1"] != "" || vias["2"] != whole || vias["4"] != whole {
+	if vias["1"] != "" || vias["2"] != botID {
 		t.Fatalf("vias: %v", vias)
 	}
-	if w := all.Terminals[u1]; w.Name != "Uno" || w.App != botID {
-		t.Fatalf("the app's login: %+v", w)
-	}
-	if all.Terminals[whole].Name != "bot" {
-		t.Fatalf("the app it came by, named: %+v", all.Terminals)
+	if w := all.Terminals[u1]; w.Name != "bot" || w.App != botID {
+		t.Fatalf("the Bot, named: %+v", w)
 	}
 	var own api.Usage
 	l.want(200, bot, "GET", "/v1/internal/usage", nil, &own)
-	if len(own.Rows) != 2 {
-		t.Fatalf("the app's own, what came by it too: %+v", own.Rows)
+	if len(own.Rows) != 1 || own.Rows[0].Terminal != u1 {
+		t.Fatalf("the Bot's own: %+v", own.Rows)
 	}
-	// Whose a turn is, and what it came by: an app's login.
-	for id, who := range map[string]gate.Identity{"s2": {App: botID, Login: "u1"}, "s3": l.s.webWho("kumo", "")} {
+	// Whose a turn is, and what it came by.
+	for id, who := range map[string]gate.Identity{"s2": l.botWho(tok), "s3": l.s.webWho("kumo", "")} {
 		in := session.NewInputID()
 		l.s.noteInput(id, in, who)
 		l.s.originNotice(session.Notice{Session: id, Kind: session.NoticeTurnStart, Input: in})
 	}
-	for id, want := range map[string][2]string{"s2": {u1, whole}, "s3": {l.s.personID("kumo"), ""}} {
+	for id, want := range map[string][2]string{"s2": {u1, botID}, "s3": {l.s.personID("kumo"), ""}} {
 		if w, v := l.s.Owner(id); w != want[0] || v != want[1] {
 			t.Errorf("Owner(%s) = %q, %q; want %v", id, w, v, want)
 		}

@@ -13,7 +13,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/ident"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -267,16 +266,13 @@ func (s *Server) openGate() error {
 		OnRevoke:       s.revoked,
 		OnTerminals:    s.terminalsChanged,
 		OnUsers:        func(id string) { s.enforce(accessChange{machine: id}) },
-		OnProfile:      s.botChanged,
+		OnProfile:      s.appChanged,
 		Open:           openPath,
 		LoginNameTaken: func(name string) bool { w := s.web(); return w != nil && w.NameTaken(name) },
 		NodeName:       s.ownName,
 		Host:           hostStore{s},
 		Manager:        func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },
-		// Another Iridium linked here: its new logins (its agents and people, as they first
-		// speak here) asked of no one (docs/link.md "重新设计").
-		LoginApproved: func(app string) bool { info, ok := s.gate().Endpoint(app); return ok && isNode(info) },
-		Logger:        s.gateLog(),
+		Logger:         s.gateLog(),
 	})
 	if err != nil {
 		return err
@@ -319,18 +315,16 @@ func (s *Server) terminalsChanged() {
 // revoked forgets a revoked app's or login's web sessions and its machine. An executor's
 // connection ends now, not when it next connects.
 func (s *Server) revoked(id string) {
-	s.forgetBotFaces(id)
+	s.botFaces.Delete(id)
 	s.forgetNodeFaces(id)
 	s.forgetPeerActsOfPeer(id)
 	s.forgetComputerNodes(id)
 	s.forgetPeerActsWhere("", s.personID(id))
 	s.enforce(accessChange{machine: store.Host, who: s.personID(id)})
-	s.enforce(accessChange{machine: store.Host, who: ident.BotLogins(s.self, id)})
 	s.notifyBotsOfOwner(id)
 	s.watching.again(id)
-	// A person of this node's ("<self>/<id>"), an app's logins all together and each of them.
-	logins := strings.TrimSuffix(s.appMember(id), "*")
-	s.leaveAll(func(m string) bool { return m == s.personID(id) || m == id || strings.HasPrefix(m, logins) })
+	// A login of this node ("<self>/<id>"), a node's logins all together and each of them.
+	s.leaveAll(func(m string) bool { return m == s.personID(id) || m == id || strings.HasPrefix(m, id+"/") })
 	if w := s.web(); w != nil {
 		w.Forget(id)
 	}
@@ -511,11 +505,11 @@ func (s *Server) deviceOfCaller(c caller) string {
 // appOf is an app (or the host) as the API lists it, with today's use.
 func (s *Server) appOf(info gate.EndpointInfo) api.App {
 	a := appFace(info)
-	a.UsedToday, a.ManagedLogins = s.usedToday(info.ID), s.appManagedLogins(info)
+	a.UsedToday = s.usedToday(s.cardID(info))
 	if a.Host {
 		a.Device = s.deviceOf(info.ID)
 	}
-	if s.appMayManageLogins(info) {
+	if isBot(info) {
 		a.Color = s.appColor(info.ID)
 	}
 	return a
@@ -535,15 +529,19 @@ func (s *Server) loginOf(info gate.EndpointInfo) api.Login {
 // appFace and loginFace are who an app or a login of this node is, as the gate has it: nothing of
 // it read from the store.
 func appFace(info gate.EndpointInfo) api.App {
-	return api.App{
+	a := api.App{
 		ID: info.ID, Name: info.Name, Type: info.Type, Avatar: info.Avatar, Host: info.Host(),
 		Online: info.Online > 0 || info.Host(), Connections: info.Online, CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt),
 	}
+	if isBot(info) {
+		a.Type, a.HasToken = api.TypeBot, info.Token
+	}
+	return a
 }
 
 func (s *Server) loginFace(info gate.EndpointInfo) api.Login {
 	return api.Login{
-		App: s.self, ID: info.ID, Name: info.Name, Avatar: info.Avatar, Online: info.Online > 0, Connections: info.Online,
+		App: s.gate().IdentityOf(info).App, ID: info.ID, Name: info.Name, Avatar: info.Avatar, Online: info.Online > 0, Connections: info.Online,
 		CreatedAt: ms(info.CreatedAt), LastSeenAt: ms(info.LastSeenAt), ApprovedAt: ms(info.ApprovedAt),
 	}
 }

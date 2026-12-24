@@ -83,6 +83,8 @@ export const FAULTS = {
   bind_failed: { told: false },
   /** no passkey can be bound now */
   bind_unavailable: { told: false },
+  /** the Bot has a TOKEN already */
+  bot_connected: { told: false },
   /** the login is bound already */
   bound: { told: false },
   /** built in, not changed */
@@ -155,8 +157,6 @@ export const FAULTS = {
   login_mismatch: { told: true },
   /** it is done as a login */
   login_needed: { told: true },
-  /** the login waits to be let in */
-  login_pending: { told: false },
   /** in the channel already */
   member: { told: false },
   /** another HTTP method */

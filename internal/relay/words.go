@@ -536,13 +536,13 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	return c, cl, upTo, count, named, nil
 }
 
-// Platform returns the linked node or external Bot platform name for speakers not native to
-// this node (<otherNode>/... or <self>/<botApp>/<login>); empty for this node's own people/agents.
+// Platform returns the linked node's name for speakers not native to this node (<otherNode>/...);
+// empty for this node's own people, Bots and agents.
 func (r *Relay) Platform(author string) string {
 	if _, _, ok := r.host.Same(author); ok {
 		return "" // one person with a login here (docs/link.md "账号绑定")
 	}
-	app, _, _ := ident.AppLogin(r.st.Node(), author)
+	app := ident.Node(author)
 	if id, ok := r.sessionOf(author); ok {
 		app, _ = r.host.Far(id)
 	}

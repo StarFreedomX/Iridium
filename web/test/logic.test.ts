@@ -199,10 +199,10 @@ describe("sourceOf", () => {
     expect(sourceOf(undefined, undefined, me, terminals, sessions, ws, { parent: "s2" })).toEqual(machineSaid);
     expect(sourceOf("Iridium", "Iridium", me, terminals, sessions, ws, { subagent: true, parent: "s2" })).toEqual({ kind: "iridium" });
   });
-  test("a Bot's colour goes over its name, whether its login is a person's row or a letter", () => {
-    const bots: Who[] = [...terminals, { id: "n/bot1/main", name: "Kobayashi", web: true, color: "blue" }, { id: "n/bot2/*", name: "Tohru", color: "#e22b30" }];
-    expect(sourceOf("Kobayashi", "n/bot1/main", me, bots, sessions)).toMatchObject({ kind: "you", name: "Kobayashi", color: "blue" });
-    expect(sourceOf("Tohru", "n/bot2/*", me, bots, sessions)).toMatchObject({ kind: "letter", name: "Tohru", color: "#e22b30" });
+  test("a Bot's words: under its robot and its colour, no device; another Iridium's Bot the same", () => {
+    const bots: Who[] = [...terminals, { id: "n/bot:1", name: "Tohru", type: "bot", color: "#e22b30" }];
+    expect(sourceOf("Tohru", "n/bot:1", me, bots, sessions)).toMatchObject({ kind: "letter", name: "Tohru", type: "bot", color: "#e22b30" });
+    expect(sourceOf("Kobayashi", "far/bot:2", me, bots, sessions)).toMatchObject({ kind: "letter", name: "Kobayashi", type: "bot" });
     expect(sourceOf("QQ", "q", me, bots, sessions)).not.toHaveProperty("color");
   });
 });

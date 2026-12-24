@@ -17,16 +17,14 @@ import (
 func TestWordsBringMembersIn(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	var tok api.Token
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &tok)
-	bot := l.botOf(tok.App.ID)
+	tok := l.madeBot(api.NewApp{Name: "koishi"})
 	w := l.satoriDial(nil)
 	w.send(satori.OpIdentify, satori.Identify{Token: tok.Token})
 	var ready satori.Ready
 	if op, err := w.read(&ready); op != satori.OpReady || err != nil {
 		t.Fatalf("READY: %d %v", op, err)
 	}
-	room := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{l.s.self + "/*", l.s.loginID(tok.App.ID, bot)}}})
+	room := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{l.s.self + "/*", l.s.personID(tok.App.ID)}}})
 	const id = "0a1b2c3d-0000-4000-8000-000000000001"
 	body := map[string]any{"channel_id": room, "content": "hello", "_data": map[string]any{"id": id, "members": api.ChannelSetup{Agents: []api.NewMember{{Agent: api.AgentClaude}, {Agent: api.AgentClaude}}}}}
 	l.wantSat(200, "web", "message.create", body, nil)

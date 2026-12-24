@@ -43,7 +43,7 @@ func startBoxNamed(t *testing.T, name string) *grantBox {
 	s, cfg, work := setupWith(t, func(o *session.Options) { o.Remote = hub })
 	b.l = serveLive(t, s, cfg, work, func(s *Server, _ config.Config, _ string) { s.Remote = hub; s.WatchMachines() })
 	b.root, b.other = t.TempDir(), t.TempDir()
-	tok := b.l.newApp(name)
+	tok := b.l.newComputer(name)
 	b.l.mine(tok.App.ID)
 	exe, err := executor.New(executor.Options{
 		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
@@ -93,7 +93,7 @@ func (b *grantBox) join(name string) (id, root string) {
 	t := b.l.t
 	t.Helper()
 	root = t.TempDir()
-	tok := b.l.newApp(name)
+	tok := b.l.newComputer(name)
 	exe, err := executor.New(executor.Options{
 		URL: "ws" + strings.TrimPrefix(b.l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(t.TempDir(), "state"), Logf: t.Logf,
 		Roots: []string{root},

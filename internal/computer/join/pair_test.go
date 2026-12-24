@@ -126,8 +126,8 @@ func TestPairComputer(t *testing.T) {
 	}
 }
 
-// ir pair with no address asks this host's Iridium through its socket, with its login (bot by
-// default); --env puts the TOKEN as one line of a .env file, the others kept, and says where.
+// ir pair with no address asks this host's Iridium through its socket, and says the Bot it now
+// connects as; --env puts the TOKEN as one line of a .env file, the others kept, and says where.
 func TestPairEnvSocket(t *testing.T) {
 	pairPoll = 10 * time.Millisecond
 	var asked api.PairRequest
@@ -143,7 +143,7 @@ func TestPairEnvSocket(t *testing.T) {
 			json.NewDecoder(r.Body).Decode(&asked)
 			json.NewEncoder(w).Encode(api.Pairing{Code: "1234", Request: "r1"})
 		case r.URL.Path == "/v1/internal/pair/r1":
-			json.NewEncoder(w).Encode(api.PairState{Status: "allowed", Token: "ir_secret", Login: "q7gnde"})
+			json.NewEncoder(w).Encode(api.PairState{Status: "allowed", Token: "ir_secret", Login: "aaaaaaaaaaaaaaaa/bot:q7gnde"})
 		default:
 			http.NotFound(w, r)
 		}
@@ -159,7 +159,7 @@ func TestPairEnvSocket(t *testing.T) {
 	if code := PairMain([]string{"--name", "koishi", "--env", env + ":IR_TOKEN"}, &out, &errs); code != 0 {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
-	if asked.Name != "koishi" || asked.Login == nil || asked.Login.Name != "koishi" {
+	if asked.Name != "koishi" || asked.Login != nil {
 		t.Fatalf("asked as %+v", asked)
 	}
 	b, _ := os.ReadFile(env)
@@ -167,13 +167,13 @@ func TestPairEnvSocket(t *testing.T) {
 	if string(b) != "A=1\nIR_TOKEN=ir_secret\nB=2\n" || st.Mode().Perm() != 0o600 {
 		t.Fatalf("the .env: %q %v", b, st.Mode())
 	}
-	if o := out.String(); !strings.Contains(o, "http://127.0.0.1:7650") || !strings.Contains(o, "IR_TOKEN") || !strings.Contains(o, "q7gnde") || strings.Contains(o+errs.String(), "ir_secret") {
+	if o := out.String(); !strings.Contains(o, "http://127.0.0.1:7650") || !strings.Contains(o, "IR_TOKEN") || !strings.Contains(o, "aaaaaaaaaaaaaaaa/bot:q7gnde") || strings.Contains(o+errs.String(), "ir_secret") {
 		t.Fatalf("output: %s / %s", o, errs.String())
 	}
-	// --login= asks with none; a file that is not there yet is made.
+	// A file that is not there yet is made.
 	fresh := filepath.Join(t.TempDir(), "d", ".env")
-	if code := PairMain([]string{"--name", "koishi", "--login=", "--env", fresh + ":IR_TOKEN"}, &out, &errs); code != 0 || asked.Login != nil {
-		t.Fatalf("no login: exit %d, %+v: %s", code, asked, errs.String())
+	if code := PairMain([]string{"--name", "koishi", "--env", fresh + ":IR_TOKEN"}, &out, &errs); code != 0 {
+		t.Fatalf("a new file: exit %d, %+v: %s", code, asked, errs.String())
 	}
 	if b, _ := os.ReadFile(fresh); string(b) != "IR_TOKEN=ir_secret\n" {
 		t.Fatalf("a new .env: %q", b)
@@ -199,10 +199,6 @@ func TestPairNameTaken(t *testing.T) {
 	o := Options{URL: srv.URL, Name: "box", Code: "C0DE", CodeDone: func() { spent = true }}
 	if _, err := o.pair(context.Background()); !errors.Is(err, ErrNameTaken) || posts != 1 || spent || o.Code != "C0DE" {
 		t.Fatalf("pair: %v, %d asks, code spent %v", err, posts, spent)
-	}
-	var out, errs bytes.Buffer
-	if code := PairMain([]string{srv.URL, "--name", "helper", "--into", filepath.Join(t.TempDir(), "t")}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "--name") {
-		t.Fatalf("ir pair: %d %s", code, errs.String())
 	}
 }
 

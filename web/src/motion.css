@@ -240,22 +240,10 @@
 [data-flying] :is(.msg-head, .msg-row > :not(.msg-col), [data-sent] > :not([data-picture], :has([data-picture]))) {
   opacity: var(--flown);
 }
-/* A conversation: the room left under its last row (chat/scroll/engine.ts), and a row nothing is
-   drawn in: no height, no gap (chat/scroll/scroll.tsx Row; the column's gap-5). */
+/* A conversation's row nothing is drawn in: no height, no gap (chat/scroll/scroll.tsx Row; the
+   column's gap-5). */
 [data-box]:has(> :empty) {
   margin-bottom: calc(-5 * var(--spacing));
-}
-/* The room under the last row (chat/scroll/engine.ts), set on the scroller many times a second:
-   passed on to this alone, not to every element of the conversation, each styled anew for it. */
-@property --room {
-  syntax: "*";
-  inherits: false;
-}
-[role="log"]::after {
-  --room: inherit;
-  content: "";
-  display: block;
-  height: var(--room, 0px);
 }
 .step-reveal {
   --step-height: calc(7 * var(--spacing));

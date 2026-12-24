@@ -34,8 +34,7 @@ import (
 )
 
 // Channels across a Link (docs/link.md "重新设计"): each Iridium is an app at the other, its
-// agents and people logins of that app there, one each, made as they first speak and approved at
-// once (gate.ApprovesLogin). The side that shares folder groups (A) holds such a login to the
+// agents and people logins of that app there, one each, made as they first speak. The side that shares folder groups (A) holds such a login to the
 // groups its link to the other shares, at its entry (linkOf); the other (B) calls A's Satori over
 // its own link to A as the login of the one who asks (Forward, link.Client), and has A's events
 // by that link's event stream (remoteEvent). At B, A's channels and groups are "<node>/<id>" (node:
@@ -112,7 +111,7 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &req)
-	member := s.botUser(c.App, c.Login)
+	member := s.loginID(c.App, c.Login)
 	if req.Data.For != nil {
 		s.keepLinkFor(member, *req.Data.For)
 	}
@@ -225,9 +224,9 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 	if row, found, _ := s.st.Login(c.App, c.Login); found && row.Name != "" {
 		name = row.Name
 	}
-	member := s.botUser(c.App, c.Login)
+	member := s.loginID(c.App, c.Login)
 	agent := strings.HasPrefix(c.Login, "agent:")
-	isBot := strings.HasPrefix(c.Login, ident.BotLinkPrefix)
+	isBot := ident.IsBotLogin(c.Login)
 	var missed []sharedLine
 	if agent {
 		var behind bool
@@ -280,13 +279,13 @@ func (s *Server) linkPost(ctx context.Context, c caller, l serverlink.Link, ch, 
 }
 
 // ownLoginProfilePut is PUT /v1/internal/me/logins/{login}/profile {name, avatar?, agent?,
-// runs?}: an app names one of its own logins and gives it a face (base64), by its TOKEN (another
-// Iridium, its agents and people as they first speak here: link.Client.Register); another
-// Iridium's agent's login ("agent:<session>") its kind and what it runs as too, kept with it.
+// runs?}: another Iridium names one of its logins here and gives it a face (base64), by its TOKEN
+// (its agents, Bots and people as they first speak here: link.Client.Register); its agent's login
+// ("agent:<session>") its kind and what it runs as too, kept with it.
 func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, ok := s.gate().Endpoint(c.App)
-	if c.agent || c.App == "" || c.Host() || c.App == s.self || !ok || info.Kind != gate.KindChannel || s.isComputer(info) {
+	if c.agent || c.App == "" || c.Host() || c.App == s.self || !ok || !isNode(info) {
 		s.forbid(w, r, errAppToken)
 		return
 	}
@@ -309,7 +308,7 @@ func (s *Server) ownLoginProfilePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	change := loginChange{name: oneLine(req.Name, 64), avatar: req.Avatar}
-	if isNode(info) && strings.HasPrefix(login, "agent:") {
+	if strings.HasPrefix(login, "agent:") {
 		change.setAgent = true
 		if req.Agent.Known() {
 			change.agent = string(req.Agent)
@@ -366,7 +365,7 @@ func (s *Server) readsShared(c caller, app string) error {
 	if err := s.checkHop(c, app); err != nil {
 		return err
 	}
-	if !c.Web() && !c.Host() && s.isBotApp(c.App) {
+	if c.Bot {
 		owner, ok := s.botOwnerCaller(c)
 		if !ok {
 			return errSharedGuest.Doing("reading what " + s.nodeName(app) + " shares")
@@ -702,9 +701,9 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 	// fell back to <self>/host where as.Limited=true carries no host grant).
 	if !allRev && !c.Web() && !c.Host() && c.Login != "" {
 		if !strings.HasPrefix(full, s.self+"/") {
-			as.For, as.ForName = s.loginID(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
+			as.For, as.ForName = s.loginID(c.App, c.Login), s.nameNow(c.App, c.Login, c.Name)
 		} else if c.linkCommand != nil && full == s.personID(gate.HostID) && c.Node && ident.ValidNode(c.App) && c.App != app {
-			as.For, as.ForName = ident.PersonOf(c.App, c.Login), s.shownName(c.App, c.Login, c.Name)
+			as.For, as.ForName = ident.PersonOf(c.App, c.Login), s.nameNow(c.App, c.Login, c.Name)
 		}
 	}
 	if !allRev && full != gate.HostID {
@@ -766,26 +765,15 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 			}
 		}
 	}
-	if !allRev && !c.Web() && !c.Host() && c.session == "" && s.isBotApp(c.App) {
+	if !allRev && c.Bot && c.session == "" {
 		if owner, ok := s.botOwnerCaller(c); ok {
-			login := c.Login
-			if login == "" {
-				if sole, found := s.singleBotLogin(c.App); found {
-					login = sole
-				}
-			}
-			if login != "" {
-				as.ID = ident.BotLinkPrefix + c.App + "." + login
-				as.Name = s.shownName(c.App, login, c.Name)
-				as.For = owner.ID()
-				as.ForName = cmp.Or(s.Tag(owner.ID()), owner.Name, owner.Login)
-				as.Limited = !s.hasAll(owner)
-				as.FaceVersion, as.Face = "", nil
-				if img, v, exists, err := s.st.Avatar(s.loginAvatarKey(c.App, login)); err == nil && exists && len(img) > 0 {
-					as.FaceVersion, as.Face = v, func() []byte { return img }
-				} else if img, v := s.gate().AvatarOf(c.App); len(img) > 0 {
-					as.FaceVersion, as.Face = v, func() []byte { return img }
-				}
+			as.ID, as.Name = c.Login, s.nameNow(c.App, c.Login, c.Name)
+			as.For = owner.ID()
+			as.ForName = cmp.Or(s.Tag(owner.ID()), owner.Name, owner.Login)
+			as.Limited = !s.hasAll(owner)
+			as.FaceVersion, as.Face = "", nil
+			if img, v := s.gate().AvatarOf(c.Login); len(img) > 0 {
+				as.FaceVersion, as.Face = v, func() []byte { return img }
 			}
 		}
 	}
@@ -1690,9 +1678,6 @@ func remoteLists[T any](s *Server, cl caller, of func(app string, online bool) [
 		return nil
 	}
 	if !cl.Web() && !cl.Host() {
-		if !s.isBotApp(cl.App) {
-			return nil
-		}
 		if _, ok := s.botOwnerCaller(cl); !ok {
 			return nil
 		}
@@ -2080,7 +2065,10 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 				if text != "" {
 					d.Last = &api.LastSaid{Role: "user", Text: text, At: m.CreatedAt}
 					if m.User != nil {
-						d.Last.Nick = cmp.Or(m.User.Name, m.User.ID)
+						d.Last.Nick = m.User.Name
+					}
+					if m.Member != nil {
+						d.Last.Nick = cmp.Or(m.Member.Nick, d.Last.Nick)
 					}
 					if kind != channel.KindUser {
 						d.Last.Role = "assistant"
@@ -2090,7 +2078,8 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 						}
 						for _, ag := range d.Agents {
 							if (sess != "" && ag.Session == sess) || (sess == "" && d.Last.Nick != "" && ag.Nick == d.Last.Nick) {
-								d.Last.Session, d.Last.Color = ag.Session, ag.Color
+								// One that has chosen no name: what its node's row shows it as.
+								d.Last.Session, d.Last.Color, d.Last.Nick = ag.Session, ag.Color, cmp.Or(d.Last.Nick, ag.Nick)
 								break
 							}
 						}
@@ -2402,15 +2391,8 @@ func (s *Server) remoteVisible(c caller, app, ch string) bool {
 		return !modern && s.nonGuest(c)
 	}
 	a.Guild = s.cachedGuild(app, a.Guild)
-	if !c.Web() && !c.Host() && s.isBotApp(c.App) {
-		login := c.Login
-		if login == "" {
-			login, _ = s.singleBotLogin(c.App)
-		}
-		if login == "" || !slices.Contains(a.Bots, ident.PersonOf(s.self, ident.BotLinkPrefix+c.App+"."+login)) {
-			return false
-		}
-		return s.seesRemote(c, app, a)
+	if c.Bot && !slices.Contains(a.Bots, c.ID()) {
+		return false
 	}
 	return s.seesRemote(c, app, a)
 }

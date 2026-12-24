@@ -227,8 +227,8 @@ func (s *Server) guildOf(id string) (int64, bool) {
 	return g, g != 0
 }
 
-// restricted: channel ch has a guest among its people: a guest login of this node, or an app (or
-// a login of one) named in it. What an agent there does elsewhere is not told there (TellIn).
+// restricted: channel ch has a guest among its people: a guest login of this node, a Bot, or
+// another node's login or all of them. What an agent there does elsewhere is not told there (TellIn).
 func (s *Server) restricted(ch string) bool {
 	if s.guestIn(ch) {
 		return true
@@ -237,9 +237,9 @@ func (s *Server) restricted(ch string) bool {
 		return false
 	}
 	for _, m := range s.ch.People(ch) {
-		// Another node's, a bot's ("<self>/<app>/…"); not this node's people, nor the host.
-		node, rest, ok := ident.Split(m)
-		if ok && node != gate.HostID && (node != s.self || strings.Contains(rest, "/")) {
+		// Not this node's people, nor the host.
+		node, _, ok := ident.Split(m)
+		if ok && node != gate.HostID && (node != s.self || ident.KindOf(m) == ident.Bot) {
 			return true
 		}
 	}
@@ -313,13 +313,13 @@ func (s *Server) entersHere(c caller, id string) bool {
 func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 	// Another Iridium's app, its logins, or an agent running a turn for it: the groups its link shares.
 	if l, _, ok := s.turnLink(c); ok {
-		if strings.HasPrefix(c.Login, ident.BotLinkPrefix) && !s.named(c, id) {
+		if ident.IsBotLogin(c.Login) && !s.named(c, id) {
 			return false
 		}
 		g, found := guild()
 		return found && s.sharedChannel(c, l, g) || !c.byAgent() && s.returnChannel(c, id)
 	}
-	if !c.Host() && !c.Web() && s.isBotApp(c.App) {
+	if c.Bot {
 		return s.named(c, id) && s.botOwnerAllowsChannel(c, id, guild)
 	}
 	if c.Web() || ident.KindOf(c.ID()) == ident.Script {
@@ -336,18 +336,13 @@ func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 	return s.named(c, id)
 }
 
-// A local login needs an explicit mention. A Bot may also be named as a whole, and a single-login
-// Bot's bare token (no Satori-User-ID) matches its sole approved login.
+// named: channel id's people name c's login, or (not this node's own) every login of its node.
 func (s *Server) named(c caller, id string) bool {
 	if c.App == "" || c.Host() || s.ch == nil {
 		return false
 	}
-	sole := ""
-	if c.Login == "" && s.isBotApp(c.App) {
-		sole, _ = s.singleBotLogin(c.App)
-	}
 	for _, m := range s.ch.People(id) {
-		if c.App != s.self && m == s.appMember(c.App) || c.Login != "" && m == s.loginID(c.App, c.Login) || sole != "" && m == s.loginID(c.App, sole) {
+		if c.App != s.self && m == s.appMember(c.App) || c.Login != "" && m == s.loginID(c.App, c.Login) {
 			return true
 		}
 	}

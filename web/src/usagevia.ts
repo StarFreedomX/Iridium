@@ -1,10 +1,10 @@
 // The usage's sources by what they came by (kumo, 2026-12-03: 来源里面应该可以有应用，应用里面套二级):
 // Iridium's own first (its face; under it each of its people, Iridium itself), then each app another's
-// turns came by (a computer whose ir spoke as its owner, an app whose logins spoke: Satori's
-// users; another Iridium linked, whose agents run here for it: its callers there), under it whose
-// they were. Pure, for the page (usage.tsx) and tests.
+// turns came by (a computer whose ir spoke as its owner; another Iridium linked, whose agents run
+// here for it: its callers there), under it whose they were; a Bot alone, itself what it came by.
+// Pure, for the page (usage.tsx) and tests.
 import { SystemID, type Usage } from "./api/types.gen";
-import { selfNode } from "./who";
+import { isBotLogin, selfNode } from "./who";
 
 export type UsageScope = "agents" | "used";
 
@@ -20,7 +20,7 @@ function keyedBy(u: Usage | undefined, field: "via" | "machine"): Usage | undefi
   const terminals = { ...u.terminals };
   const rows = u.rows.map((r) => {
     const prefix = r[field];
-    if (!prefix) return r;
+    if (!prefix || isBotLogin(prefix)) return r;
     const key = prefix + VIA + r.terminal;
     const w = u.terminals[r.terminal];
     if (w) terminals[key] = w;

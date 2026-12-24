@@ -74,20 +74,13 @@ func TestMentionGoneWithAccess(t *testing.T) {
 func TestChannelAts(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	bot := l.newApp("bot")
+	bot := l.newBot("Ann")
 	l.setBotOwner(bot.App.ID)
-	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "ann", "Ann", time.Now()); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
-	// Two logins: each goes by its own name (an app's one login goes by the app's, kumo #270).
-	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "cat", "Cat", time.Now()); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
 	host := meName
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
-	l.nameIn(ch, bot.App.ID) // an app's logins are where it is named
+	l.nameIn(ch, bot.App.ID) // a Bot is where it is named
 	every := onFrom("*")
 	l.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, first), api.MemberPatch{On: &every}, nil)
 	ats := func(as string) api.ChannelAt {
@@ -95,7 +88,7 @@ func TestChannelAts(t *testing.T) {
 		var out api.ChannelAts
 		code := 0
 		if as == "ann" {
-			code = l.asLogin(bot.Token, "ann", "GET", "/v1/internal/ats", nil, &out)
+			code = l.asLogin(bot.Token, "", "GET", "/v1/internal/ats", nil, &out)
 		} else {
 			code = l.do(as, "GET", "/v1/internal/ats", nil, &out)
 		}
@@ -108,7 +101,7 @@ func TestChannelAts(t *testing.T) {
 		t.Helper()
 		code := 0
 		if as == "ann" {
-			code = l.asLogin(bot.Token, "ann", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: seq}, nil)
+			code = l.asLogin(bot.Token, "", "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: seq}, nil)
 		} else {
 			code = l.do(as, "POST", "/v1/internal/channels/"+ch+"/read", api.Read{Seq: seq}, nil)
 		}
@@ -134,7 +127,7 @@ func TestChannelAts(t *testing.T) {
 	say := func(content string) int64 {
 		t.Helper()
 		var ms []satori.Message
-		if code, e := l.satoriCall(bot, "ann", "message.create", map[string]any{"channel_id": ch, "content": content}, &ms); code != 200 || len(ms) == 0 {
+		if code, e := l.satoriCall(bot, "", "message.create", map[string]any{"channel_id": ch, "content": content}, &ms); code != 200 || len(ms) == 0 {
 			t.Fatalf("ann says %q: %d %+v", content, code, e)
 		}
 		n, _ := strconv.ParseInt(ms[len(ms)-1].ID, 10, 64)
@@ -147,7 +140,7 @@ func TestChannelAts(t *testing.T) {
 	if code != 200 || r.Seq == 0 {
 		t.Fatalf("send: %d %+v", code, r)
 	}
-	l.waitReply("web", ch, `ok: ping <at name="Ann" platform="bot"/>, here`)
+	l.waitReply("web", ch, `ok: ping <at name="Ann"/>, here`)
 	replied(r.Seq)
 	if a := ats("ann"); a.Seq != r.Seq || a.Everyone {
 		t.Errorf("named: %+v, want #%d", a, r.Seq)
@@ -158,7 +151,7 @@ func TestChannelAts(t *testing.T) {
 	if a := ats("agent-in:" + first); a.Seq != 0 {
 		t.Errorf("an agent has a mark: %+v", a)
 	}
-	if b := string(l.s.hub.Get("ats")); !strings.Contains(b, bot.App.ID+"/ann") {
+	if b := string(l.s.hub.Get("ats")); !strings.Contains(b, l.s.personID(bot.App.ID)) {
 		t.Errorf("the state: %s", b)
 	}
 	// Read short of it: still there; read that far: gone.
@@ -206,7 +199,7 @@ func TestChannelAts(t *testing.T) {
 	quoted, _ := strconv.ParseInt(sent[0].ID, 10, 64)
 	replied(quoted)
 	read("ann", 1<<40)
-	code, r = l.send("web", ch, api.Send{Text: `see <at id="ann"/>`})
+	code, r = l.send("web", ch, api.Send{Text: `see <at id="` + l.s.personID(bot.App.ID) + `"/>`})
 	if code != 200 {
 		t.Fatalf("send: %d", code)
 	}

@@ -62,7 +62,7 @@ events.add((e) => {
   }
 
   // A live edit carries the full message, including any work and attachment elements.
-  show(id, { seq, role: "assistant", at: m.created_at, session: m._data?.session, nick: m.user?.name, text });
+  show(id, { seq, role: "assistant", at: m.created_at, session: m._data?.session, nick: m.member?.nick || m.user?.name, text });
 });
 
 // A list in flight can still show the first word after the final edit. Hand back to the

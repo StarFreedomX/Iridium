@@ -362,6 +362,10 @@ type idWriter struct {
 	only   map[string]string // a bot that has one login: that login
 }
 
+// oldBotID is the ID login of bot app had from 0.2.126 till a Bot was a login of the node itself
+// (UpgradeBotUsers).
+func oldBotID(node, app, login string) string { return node + "/" + app + "/" + login }
+
 var bareLogin = regexp.MustCompile(`^[a-z2-7]{16}$`)
 
 // sessionID: what an agent's session ID may be, not a placeholder ("agent:<会话>", "agent:…").
@@ -455,7 +459,7 @@ func (w *idWriter) botInputs(tx *sql.Tx) (int64, error) {
 			return 0, err
 		}
 		if w.bots[t] {
-			cs = append(cs, change{id, ident.BotOf(w.self, t, l)})
+			cs = append(cs, change{id, oldBotID(w.self, t, l)})
 		}
 	}
 	rows.Close()
@@ -500,7 +504,7 @@ func (w *idWriter) id(v string, app bool) string {
 	switch {
 	case !two:
 		if app && w.only[v] != "" {
-			return ident.BotOf(w.self, v, w.only[v])
+			return oldBotID(w.self, v, w.only[v])
 		}
 		if w.login(v) {
 			return ident.PersonOf(w.self, v)

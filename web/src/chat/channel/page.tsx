@@ -12,7 +12,7 @@ import { useMyLook } from "../../packs";
 import { faultOf, faultText } from "../../faults";
 import { JoiningRows } from "./joining";
 import { flushSync } from "react-dom";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { api, sat } from "../../api/client";
 import type { Ask, Block, ChannelReads, ChannelUnreads, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
@@ -470,14 +470,14 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const nameOf = (m: Msg) => {
     const a = m.author;
     // An agent with no name: as its row shows it (its model's), else what it runs as.
-    if (a.kind === "agent") return a.nick || agents.find((x) => x.session === a.session)?.nick || a.name;
+    if (a.kind === "agent") return a.nick || nickBy(nicks, agentID(a)) || a.name;
     return a.kind === "person" ? who(a).who.name : a.kind === "script" ? a.name : "Iridium";
   };
   const quoting = (m: Msg) => {
     setQuote(m);
     setEditing(false);
     const p = m.author.kind === "person" ? who(m.author) : undefined;
-    const at = quoteAt(m, !!p && (p.mine || (p.who.kind === "letter" && !p.who.channel)), agents);
+    const at = quoteAt(m, !!p && (p.mine || (p.who.kind === "letter" && !p.who.channel)), [...nicks.agents, ...nicks.people]);
     if (at) composer.current?.atStart(at);
     else composer.current?.focus();
   };
@@ -830,7 +830,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
             {!hold && (
-              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} leaving={goes}>
+              <LazyRows owner={log} channel={id} rows={groups} same={sameRow} sig={rowSig} estimate={preparedHeight} writing={writes} leaving={goes}>
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
@@ -1154,6 +1154,8 @@ function sameGroup(a: GroupProps, b: GroupProps): boolean {
 
 const sameBefore = (a?: Before, b?: Before) => a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.after === b.after);
 
+/** Whether a group is still written on, or at work: its height is on the move. */
+const writes = (g: Group<Sent>) => g.lines.some((l) => !!(l.m?.writing || l.m?.work?.running));
 /** Whether a group is all going: bubbles leaving alone (log.ts leave), its whole row fades. */
 const goes = (g: Group<Sent>) => g.lines.length > 0 && g.lines.every((l) => !!l.sent?.leaving);
 
@@ -1180,6 +1182,9 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   const here = a?.kind === "agent" ? localSession(agentID(a)) : undefined;
   const far = a?.kind === "agent" && here === undefined;
   const now = !far && a?.kind === "agent" ? agents.find((x) => x.session === a.session) : undefined;
+  // Another Iridium's, as its channel's members have it: its name there, what calls it.
+  const nicks = useContext(Nicks);
+  const listed = far ? nicks?.people.find((x) => x.member === agentID(a)) : undefined;
   const listedAgent = useRowField(now ? undefined : here, (r) => r?.agent);
   const listedCwd = useRowField(now ? undefined : here, (r) => r?.cwd);
   // Another Iridium's: its state as its node gives it (chats.ts nodeStateAhead, asked with the
@@ -1213,7 +1218,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
   if (a.kind === "script") return <ScriptGroup msgs={msgs} bare={g.bare} channel={channel} quote={quote} quoted={quoted} old={old} jump={jump} />;
   // Another Iridium's: its row as its message says it, drawn by the same face, card and line as
   // this one's, what may be done with it here what its node gives (who.ts canOf, CAN_NODE).
-  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: a.nick, name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), node: runningNode || a.runningNode || a.node } : undefined);
+  const row: AgentRow | undefined = now ?? (far ? { session: a.session, member: agentID(a), agent: a.agent ?? remoteAgent ?? ("" as AgentRow["agent"]), nick: listed?.nick || a.nick, call: listed?.call || a.nick || agentID(a), name: a.name, status: "idle", on: [], ...(a.avatar ? { avatar: a.avatar } : {}), node: runningNode || a.runningNode || a.node } : undefined);
   const can = far && grant && !grant.bash ? CAN_NODE_SHUT : canOf({ member: agentID(a), node: a.node });
   // One no longer in the channel, or an outsider writing via ir: its harness as the list has it.
   const agent = now?.agent ?? listedAgent;
@@ -1237,7 +1242,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
       <Run className="msg-col flex min-w-0 flex-1 flex-col gap-1.5">
         <div data-lead="" className={cn("msg-head relative flex min-h-(--text-xs--line-height) min-w-0 items-center gap-1.5", g.bare && "hidden")}>
           {/* Its colour, its session's tag, a stroke over its name (colors.tsx Marked): agents of one model told apart (kumo, 2026-12-08). */}
-          <Marked color={color} className="chat-sender-name max-w-[40%] shrink-0 font-medium text-ink-2">{now?.nick || a.nick}</Marked>
+          <Marked color={color} className="chat-sender-name max-w-[40%] shrink-0 font-medium text-ink-2">{row?.nick || a.nick}</Marked>
           {/* Clear of the stroke, which reaches past the name. */}
           <NodeChip node={agentNode} compact className={color && "ml-1"} />
           <span className="min-w-0 truncate text-xs text-ink-4">{/* What it runs as now; that not known just now (its kind's name alone: its state between
@@ -1259,7 +1264,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               session={far ? recordID(m.src?.session ?? a.session, a.node) : (m.src?.session ?? a.session)}
               own={own}
               author={agentID(a)}
-              name={now?.nick || a.nick || a.name}
+              name={row?.nick || a.nick || a.name}
               cwd={listedCwd ?? ""}
               agents={agents}
               can={can}

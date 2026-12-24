@@ -140,9 +140,10 @@ const refsFor = ({ els, of, outside, reach, near, engine, measured }: Boxes, key
 /** The rows of a conversation, each in its own box, drawn by children. owner: what
  *  the conversation is kept by (its log): the heights are kept with it and go with it. same:
  *  whether a row is what it was when its height was taken.
+ *  writing: a row still written on. It stays drawn, however far off.
  *  leaving: a row going, its room given up at once and its content faded where it stood (motion.css
  *  g-depart, the gap over it too). */
-export function LazyRows<G extends { key: string }>({ owner, channel, rows, same, sig, estimate, leaving, children }: { owner: object; channel?: string; rows: readonly G[]; same: (a: G, b: G) => boolean; sig?: (g: G) => string; estimate?: (g: G, width: number, layout: ReturnType<typeof useChatSizes>) => number | undefined; leaving?: (g: G) => boolean; children: (g: G) => ReactNode }) {
+export function LazyRows<G extends { key: string }>({ owner, channel, rows, same, sig, estimate, writing, leaving, children }: { owner: object; channel?: string; rows: readonly G[]; same: (a: G, b: G) => boolean; sig?: (g: G) => string; estimate?: (g: G, width: number, layout: ReturnType<typeof useChatSizes>) => number | undefined; writing?: (g: G) => boolean; leaving?: (g: G) => boolean; children: (g: G) => ReactNode }) {
   const layout = useChatSizes();
   const lkey = layoutKey(layout);
   let cache = seenOf.get(owner) as Cache<G> | undefined;
@@ -188,6 +189,8 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
     for (const g of rows) now.set(g.key, g);
     tail.clear();
     for (const g of rows.slice(-LIVE)) tail.add(g.key);
+    // Far off, one was drawn, measured and a box again at each piece of its words.
+    for (const g of rows) if (writing?.(g)) tail.add(g.key);
   });
 
   /** What tells which rows are far off (reach), and which near (near). */
@@ -241,6 +244,9 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
         // told (a row written on as it streamed), and the one kept may be of what it was before.
         const r = el.getBoundingClientRect();
         if (!r.height || !r.width) continue;
+        // The engine is told of that height with the next frame, and this row after it (measured): a
+        // box before that is taller at once, and what is under it was seen to jump down and back.
+        if (!el.style.height || Math.abs(el.firstElementChild!.getBoundingClientRect().height - r.height) > 0.5) continue;
         const sg = sig?.(g);
         heights.set(k, { g, ...(sg !== undefined ? { sig: sg } : {}), h: r.height, w: r.width });
         add.push([k, r.height]);
