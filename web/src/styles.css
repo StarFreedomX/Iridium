@@ -1777,8 +1777,10 @@ html[data-slicing="1"] * {
     padding-right: var(--msg-in);
     padding-left: 24px;
   }
+  /* Over the name's line, which begins under the face: a press on the face's inner side is the face's. */
   .msg-row > :first-child:not(.msg-col) {
     position: absolute;
+    z-index: 1;
     top: 0;
     left: 0;
   }
