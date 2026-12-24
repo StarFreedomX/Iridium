@@ -815,6 +815,8 @@ func (m *mainWin) drawIn(c *mui.Context, u *ui) {
 					mui.WebView(c.Key(d.page), d.page).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 					if g >= 0.01 || o >= 0.01 {
 						coverView(c, d, g, o, d.rail.pal, tall, inset)
+						// Its top drags the window, as the page's top bar under it does.
+						mui.Box(c).Absolute().Left(0).Top(0).Right(0).Height(48).DragWindow()
 					}
 					// The rail moving: the page under its own paper at once, fading once it is
 					// laid out again (veilPages).

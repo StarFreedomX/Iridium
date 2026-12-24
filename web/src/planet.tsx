@@ -71,6 +71,7 @@ export function PlanetPage({ zh, children, bar }: { zh: boolean; children: React
         bar(<PlanetDots planet={planet} zh={zh} />)
       ) : (
         <>
+          <div data-app-drag className="fixed inset-x-0 top-0 h-12" />
           <div className="pointer-events-none fixed top-[max(20px,env(safe-area-inset-top))] left-[max(24px,env(safe-area-inset-left))] flex items-center gap-2.5 text-[18px] font-semibold tracking-tight">
             <IrMark size={28} />
             <span>Iridium</span>

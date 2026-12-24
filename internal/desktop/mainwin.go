@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -815,6 +816,8 @@ func (u *ui) newPane(p *pane, w *mygo.Window, address, link string) error {
 		p.empty.Store(false)
 		if p.loading.Load() {
 			u.bePatient(p)
+		} else if !signInPage(raw) {
+			u.coverAgain(p)
 		}
 		u.mu.Unlock()
 	})
@@ -998,6 +1001,28 @@ func (u *ui) bePatient(p *pane) {
 	})
 }
 
+// coverAgain covers p, drawn before, whose page has begun anew by itself or by ⌘R, unless it draws
+// within coverDelay: an updated Iridium's page is blank till its new files are here. u.mu held.
+func (u *ui) coverAgain(p *pane) {
+	u.bePatient(p)
+	n := p.loads.Load()
+	time.AfterFunc(coverDelay, func() {
+		u.mu.Lock()
+		blank := p.loads.Load() == n && p.drawn != n
+		if blank {
+			p.loading.Store(true)
+			p.stuck.Store(false)
+		}
+		u.mu.Unlock()
+		if blank {
+			u.railRefresh()
+		}
+	})
+}
+
+// signInPage: is raw a sign-in page (/_ir/...), which goes over to the next by itself (gate.js)?
+func signInPage(raw string) bool { return strings.HasPrefix(pathOf(raw), "/_ir/") }
+
 // retryLoad loads p's page again, from its cover's 重试.
 func (u *ui) retryLoad(p *pane) {
 	if p.view.Load() == nil {
@@ -1033,6 +1058,7 @@ func (u *ui) paintLoad(p *pane, n int64, confirmed bool) {
 	p.failed.Store(false)
 	p.empty.Store(false)
 	p.stuck.Store(false)
+	p.drawn = n
 	changed := p.loading.Swap(false)
 	u.mu.Unlock()
 	if changed {

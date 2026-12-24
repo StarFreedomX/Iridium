@@ -33,6 +33,7 @@ type pane struct {
 	failed, empty atomic.Bool
 	recoverFails  int // protected by u.mu, as is recoverTimer
 	recoverTimer  *time.Timer
+	drawn         int64  // the load (loads) last drawn; u.mu's (coverAgain)
 	back          func() // a phone's back key; nil: the window's own content has it
 }
 

@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // A live page may be slow to settle, especially when someone is signing in.
@@ -59,4 +60,38 @@ func TestPaneRecovery(t *testing.T) {
 	n := p.loads.Load()
 	u.painted(p)
 	u.probePane(p, srv.URL, n, func(string) error { t.Fatal("replaced a recovered page"); return nil })
+}
+
+// A page drawn before that begins anew and stays blank is covered till it draws; one that draws at
+// once is not (kumo, 2026-12-24: white after an update, till ⌘R four times).
+func TestReloadedPageIsCovered(t *testing.T) {
+	p := &pane{name: "p"}
+	u := &ui{shows: map[string]string{p.name: "https://ir.example"}}
+	begin := func() {
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		p.stopRecovery()
+		u.coverAgain(p)
+	}
+	begin()
+	u.painted(p)
+	time.Sleep(3 * coverDelay)
+	if p.loading.Load() {
+		t.Fatal("a page drawn at once was covered")
+	}
+	begin()
+	for end := time.Now().Add(5 * time.Second); !p.loading.Load(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("a blank page was not covered")
+		}
+	}
+	u.painted(p)
+	if p.loading.Load() {
+		t.Fatal("still covered once drawn")
+	}
+	for raw, want := range map[string]bool{"https://ir.example/_ir/login?next=%2F": true, "https://ir.example/?theme=dark#/s/x": false} {
+		if signInPage(raw) != want {
+			t.Fatalf("signInPage(%s) = %v", raw, !want)
+		}
+	}
 }
