@@ -39,7 +39,7 @@ var (
 	// (no wire.CapRunPS): it would run it by cmd.exe.
 	ErrNoPS = fault.New(fault.PSUnsupported, "its Iridium is older: no PowerShell lines")
 	// ErrNoSh: sh asked of a Windows computer that runs none (no wire.CapRunSh): its Iridium is from
-	// before that, or a script's (connect.ps1).
+	// before that, or a script's with no bash (connect.ps1).
 	ErrNoSh = fault.New(fault.UseCmdOrPS, "no sh at that Windows computer: cmd or ps")
 )
 

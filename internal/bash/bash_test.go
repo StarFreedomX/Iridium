@@ -104,3 +104,11 @@ func answer(out []byte, code int) string {
 	}
 	return s + "[" + string(rune('0'+min(code, 9))) + "]\n"
 }
+
+// A script as Windows' programs write it: a byte order mark, CRLF.
+func TestWindowsScript(t *testing.T) {
+	var out bytes.Buffer
+	if code := Run(context.Background(), "\ufeffecho a\r\necho b\r\n", Options{Dir: t.TempDir(), Stdout: &out, Stderr: &out}); code != 0 || out.String() != "a\nb\n" {
+		t.Errorf("%d %q", code, out.String())
+	}
+}

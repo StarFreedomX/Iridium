@@ -73,3 +73,35 @@ func TestBinaries(t *testing.T) {
 		t.Errorf("no release: %d %v", w.Code, w.Header())
 	}
 }
+
+// A beta serves its own bash for connect.ps1, and nothing else of its own; one deleted from GitHub
+// sends to the latest.
+func TestBetaBash(t *testing.T) {
+	bin := []byte("the bash")
+	sum := sha256.Sum256(bin)
+	const name = "iridium-bash-windows-amd64.exe.gz"
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/download/b.1a2b3c4/SHA256SUMS":
+			w.Write([]byte(hex.EncodeToString(sum[:]) + "  " + name + "\n"))
+		case "/download/b.1a2b3c4/" + name:
+			w.Write(bin)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gh.Close()
+	get := func(version, name string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		(&Binaries{Dir: t.TempDir(), Version: version, Base: gh.URL + "/"}).Serve(w, httptest.NewRequest(http.MethodGet, "/install/"+name, nil))
+		return w
+	}
+	if w := get("b.1a2b3c4", name); w.Code != 200 || w.Body.String() != string(bin) {
+		t.Errorf("a beta's bash: %d %q", w.Code, w.Body.String())
+	}
+	for version, name := range map[string]string{"b.1a2b3c4": "iridium-windows-amd64.tar.gz", "b.0000000": name} {
+		if w := get(version, name); w.Code != http.StatusFound || w.Header().Get("Location") != gh.URL+"/latest/download/"+name {
+			t.Errorf("%s of %s: %d %v", name, version, w.Code, w.Header())
+		}
+	}
+}

@@ -51,7 +51,8 @@ agent 读取终端屏幕上显示的文字。颜色去掉；被终端折行的�
 - 文字一律当 UTF-8、LF 给下一个程序；程序写的 GBK、UTF-16、CRLF 先转过来。文件里原来的换行和编码，`sed -i` 等改完保持原样。
 - `kill`、`timeout` 结束整个进程树；`nohup x > log 2>&1 &` 在命令结束后继续跑。
 - 没有的：终端（跑到结束，`--wait` 到了就停）、`jq`、`>(…)`。后台的循环随命令结束，后台的程序不会。
-- `caps` 里没有 `run.sh` 的（旧版 Iridium、轻量 Bash）回 422 `use_cmd_or_ps`。
+- 轻量 Bash 接入的 Windows 没有 Iridium，用同一套代码单独编的小程序（`cmd/ir-bash`），见 `docs/exec.md`「轻量 Bash 连接」。
+- `caps` 里没有 `run.sh` 的（旧版 Iridium、旧的轻量 Bash）回 422 `use_cmd_or_ps`。
 
 **`ir cmd`、`ir ps`**（kumo，2026-12-08）：只给 Windows。`ir cmd <电脑>[:目录] -- 命令` 交给 `cmd.exe /d /s /c`，`ir ps <电脑>[:目录] -- 命令` 交给 PowerShell，都是一次跑到结束、不能往里输入，`--wait` 是最多跑几秒（默认 100），到了就停。PowerShell 有 `pwsh` 用 `pwsh`，没有用自带的 `powershell.exe`，带 `-NoProfile -NonInteractive -ExecutionPolicy Bypass`，命令转成 UTF-16LE 的 base64，用 `-Command` 里的一个脚本块整条交过去，不经 cmd 的引号（不用 `-EncodedCommand`：输出不是控制台时它把报错写成 CLIXML，5.1 加 `-OutputFormat Text` 也一样）；前面加一句把输出设成 UTF-8、pwsh 不带颜色，后面加一句：最后一条失败时退出码取那个程序自己的，没有就是 1。一行最多 11800 字（UTF-16 计）。按电脑的系统认：`ir cmd`/`ir ps` 到别的系统（包括 Iridium 自己这台不是 Windows 时）回 422 `use_sh`，报错里写该用哪个。`ir ps` 到更早版本的 Windows 电脑（`caps` 里没有 `run.ps`，会把整条当 cmd 跑）回 422 `ps_unsupported`，叫人去更新那边；`ir cmd` 照旧能用。接口是 `POST internal/terms/run` 的 `with`：不给或 `sh`、`cmd`、`ps`。
 

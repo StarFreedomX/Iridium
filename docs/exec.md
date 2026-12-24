@@ -235,6 +235,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
 - 在「设置 › 轻量 Bash 连接」点「添加轻量 Bash 连接」，选择是否开启命令行、注册后台服务，按需填写名称。
 - 复制对应系统的命令到目标机运行。macOS 和 Linux 需安装 Python 3，Windows 用 PowerShell。命令内含一次性接入码，绑定当前账号，10 分钟内有效。遇到 `bad_code` 请重新获取。
 - 用 `ir sh <电脑>@<节点> -- <命令>` 运行命令，Windows 也用它，另有 `ir ps`、`ir cmd`。文件路径写作 `/@ir/<电脑>@<节点>/<路径>`。屏幕控制需用本机或 Link。
+- Windows 接入时另从 `<地址>/install/iridium-bash-windows-<架构>.exe.gz` 下载 `ir sh` 用的 bash（约 2 MB），放到 `%LOCALAPPDATA%\iridium-connect\ir-bash.exe`。下载不到照样接入，只是没有 `ir sh`。更新它：重新接入。
 - 在连接详情调整文件夹与命令行权限，或删除连接。
 - 用 `ir computer join` 接入的机器，可在本机「设置 › Iridium › 当前主机」查看连接，或用 `ir computer ls` 列出、`ir computer leave <地址>` 断开。
 - agent 来办：X 上的 agent `POST /v1/internal/joined {address}` 得到 202 和一条请求（`computer_join`），X 上非访客的人允许后，X 向 Y 发配对请求，Y 上出带配对码的卡，Y 的人核对后允许，电脑归允许的人；状态和配对码在 `GET /v1/internal/joined`。移除同理（`computer_leave`）。agent 拿不到接入码，也跑不了那一行。
@@ -246,7 +247,7 @@ agent 的 `ir sh`：每条命令一个新进程，不经托管进程，不写文
   - Mac 有屏幕（不是 SSH）且发布里有应用时，改下 `iridium-app-darwin-<架构>.zip`，解到 `/Applications`（不可写就 `~/Applications`），`~/.local/opt/iridium/iridium` 链到 `Iridium.app` 里的程序，只有一份。`~/.local/bin` 不在 PATH 上时写进 `~/.zprofile`。
   - Linux 桌面（有 `DISPLAY` 或 `WAYLAND_DISPLAY`）：菜单里加 `iridium.desktop`，图标是压缩包里的 `icon.png`。Windows：开始菜单加 `Iridium.lnk`。
   - 校验对不上就不装。发布的 `SHA256SUMS` 含 macOS 应用的 zip（Mac 那一步补进去）。
-- 经服务器下载（`proxy`）：`<地址>/install/<文件>` 免登录，文件是这个发布的压缩包、macOS 应用、`SHA256SUMS`；第一次有人要时从 GitHub 取、校验后存在 `<state>/install/<版本>/`，旧版本的删掉；不预先取。不是发布版的 302 到 GitHub 的 latest。
+- 经服务器下载（`proxy`）：`<地址>/install/<文件>` 免登录，文件是这个发布的压缩包、macOS 应用、`SHA256SUMS`；第一次有人要时从 GitHub 取、校验后存在 `<state>/install/<版本>/`，旧版本的删掉；不预先取。不是发布版的 302 到 GitHub 的 latest；只有 `iridium-bash-*`，beta 给自己那一版的，GitHub 上已删掉时才 302。
 - 连上后跟上版本（用户，2026-11-17）：只当执行端时，握手的回答带这边的版本（`HelloReply.version`），两边是不同的发布版就下载那个版本的压缩包（默认 GitHub；`--proxy` 接入的经这边），按 `SHA256SUMS` 校验，取出 `iridium`，确认它说的版本对，替换正在运行的自己（Windows 先改名为 `.old`；在 `Iridium.app` 里的，换完用 `codesign --force --deep -s -` 把整个应用重新签名），然后原样参数重新运行：这边没有在跑的进程（agent、命令行；重启会把它们一起结束）就马上；有的话问终端“现在重启？”，y 就马上，否则（或没有终端可问，比如从服务里 `curl … | sh` 起的）等它们都结束再重启（2026-12-01：之前没人答就一直不重启，Kumo-2 的 ir-computer 停在 v0.2.41 两周）。常驻的 `ir start` 发现程序被换了，也等这些进程都结束再重启。执行端是 Iridium 自己的（`iridium`、`ir-app`、`ir-computer`）且发布版比这边旧时，应用管理里电脑那一行和它的页头写“版本过旧 v0.2.41”（`Computer.stale`，这边按握手的 `program` 算）。同一个进程里还跑着 Iridium 时不这样做：跟着那个 Iridium 自己的更新。
 - 那边 agent 用的 `ir` 是它自己（按名字 `ir` 进命令行模式）。
 - 那边 agent 的 `ir` 和主机上 agent 的 `ir` 一样（kumo，2026-11-18；此前按那台电脑的应用算，看不到主机、别的电脑和同频道的会话）：主机的，或这一回合所属登录的。只有一样不同：只在套接字上有的（凭据 `ir run`、读主机本地路径的 `files`）仍没有。

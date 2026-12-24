@@ -3,7 +3,8 @@
 # already: npm run build and npm run build:app in web/): for each platform a static, stripped binary
 # packed as iridium-<os>-<arch>.tar.gz (the binary, README.md, LICENSE, icon.png), on Linux and Windows the
 # same binary bare as iridium-app-<os>-<arch>[.exe] (the desktop app's download and update; macOS's
-# is a bundle, scripts/app-bundle.sh; Android's an APK, scripts/android.sh), install.sh and install.ps1 (the install script installing
+# is a bundle, scripts/app-bundle.sh; Android's an APK, scripts/android.sh), for Windows also
+# iridium-bash-windows-<arch>.exe.gz (cmd/ir-bash, which connect.ps1 takes), install.sh and install.ps1 (the install script installing
 # this release), SHA256SUMS, and
 # notes.md: a release's changelog (changelog/<version>.md), a beta's commits since the beta or
 # release before it (what the settings page shows), then after the marker internal/update.NotesEnd
@@ -78,6 +79,10 @@ build() {
 		sha256sum "$stage/iridium$ext" | cut -d' ' -f1 >"$rows/bin-$os-$arch"
 		# The desktop app's download on Linux and Windows: the binary itself.
 		[ "$os" = darwin ] || cp "$stage/iridium$ext" "$out/iridium-app-$os-$arch$ext"
+		if [ "$os" = windows ]; then
+			CGO_ENABLED=0 GOOS=$os GOARCH=$arch "$GO" build -trimpath -ldflags "-s -w" -o "$stage/ir-bash.exe" ./cmd/ir-bash
+			gzip -9 -n -c "$stage/ir-bash.exe" >"$out/iridium-bash-$os-$arch.exe.gz"
+		fi
 		rm -rf "$stage"
 }
 # At most JOBS platforms at once (default 3): each build runs compilers on every core already, and
@@ -158,7 +163,8 @@ finish() {
 		cat "$rows/iridium-${p%/*}-${p#*/}" >>"$out/notes.md" || { echo "release: no build for $p" >&2; exit 1; }
 	done
 	rm -rf "$rows" "$out/schema"
-	(cd "$out" && set -- iridium-*.patch && { [ -e "$1" ] || set --; } && sha256sum iridium-*.tar.gz iridium-app-* "$@" >SHA256SUMS)
+	(cd "$out" && set -- && for f in iridium-*.patch iridium-bash-*; do [ ! -e "$f" ] || set -- "$@" "$f"; done &&
+		sha256sum iridium-*.tar.gz iridium-app-* "$@" >SHA256SUMS)
 	# The install script as this release's own assets (internal/joinscript): installing this release
 	# from GitHub; an Iridium serves the same script with its own version.
 	tag=$version
