@@ -1,6 +1,6 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test } from "vitest";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "../src/api/client";
 import { t } from "../src/i18n";
@@ -11,39 +11,32 @@ import { ServerHead } from "../src/serverrail";
 let host: HTMLElement;
 let root: ReturnType<typeof createRoot>;
 const said: string[] = [];
-const down = vi.fn();
 const tell = (detail: unknown) => act(() => void dispatchEvent(new CustomEvent("ir-app", { detail })));
 const one = (url: string, more = {}) => ({ url, host: url, current: false, joined: false, status: "", shell: false, roots: [], ...more });
 const fold = () => host.querySelector<HTMLButtonElement>("[data-servers-fold]")!;
 const row = () => host.querySelector<HTMLElement>("[data-server-rail]")!;
 
 beforeEach(() => {
-  // An iPhone's browser: no app fits it, its key opens the download page.
-  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile");
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root.render(<QueryClientProvider client={queryClient}><ServerHead onDownload={down} /></QueryClientProvider>));
+  act(() => root.render(<QueryClientProvider client={queryClient}><ServerHead /></QueryClientProvider>));
 });
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  vi.restoreAllMocks();
   delete (window as { _wails?: unknown })._wails;
 });
 
-test("folded at first; the web page's row holds this Iridium and the app's download", () => {
+test("a web page has no row; the phone app's is folded at first", () => {
+  expect(fold()).toBeNull();
+  expect(row()).toBeNull();
+  tell({ app: "ir-app", version: "", name: "", update: "", os: "android", servers: [one("https://a", { current: true })] });
   expect(fold().getAttribute("aria-expanded")).toBe("false");
   expect(row().parentElement!.hasAttribute("inert")).toBe(true);
   act(() => fold().click());
   expect(fold().getAttribute("aria-expanded")).toBe("true");
   expect(row().parentElement!.hasAttribute("inert")).toBe(false);
-  expect(row().querySelectorAll("[aria-current]").length).toBe(1);
-  expect(row().querySelector("a")!.href).toContain("github.com");
-  const keys = [...row().querySelectorAll("button")];
-  expect(keys.map((k) => k.textContent)).toEqual(["APP"]);
-  act(() => keys[0]!.click());
-  expect(down).toHaveBeenCalledOnce();
   act(() => fold().click());
 });
 
@@ -74,12 +67,12 @@ test("the phone app's row: its servers, switched to by the app; what waits elsew
   expect(more().textContent).toBe("9+");
   expect(await press(1)).toEqual([t("rail.add"), t("rail.update", { v: "v9.9.9" }), `${t("rail.hub")}9+`, t("rail.settings")]);
   expect(said.at(-1)).toBe("ir:update:restart");
-  // Unfolded, the rail stands beside the page: this Iridium alone.
+  // Unfolded, the rail stands beside the page: no row.
   tell({ chrome: { keys: "", inset: 0, rail: true } });
-  expect(row().querySelectorAll("button, a").length).toBe(0);
+  expect(row()).toBeNull();
   tell({ chrome: { keys: "", inset: 0 } });
   expect(more()).not.toBeNull();
-  // A computer's app has its own rail: this Iridium alone, no download.
+  // A computer's app has its own rail: no row.
   tell({ app: "ir-app", version: "", name: "", update: "", os: "darwin", servers });
-  expect(row().querySelectorAll("button, a").length).toBe(0);
+  expect(row()).toBeNull();
 });

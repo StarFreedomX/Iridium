@@ -705,15 +705,7 @@ export function App() {
               raised={jumping}
               name="phone"
               head={GRIP + SHEET_HEAD + (serversOut ? SERVERS_H : 0)}
-              crown={
-                <ServerHead
-                  onDownload={() => {
-                    beginDockSwap(260);
-                    openSettings("app");
-                    setSheet(false);
-                  }}
-                />
-              }
+              crown={<ServerHead />}
               from={() => true}
               onPull={() => setSheetView("sessions")}
               label={sheetView === "inbox" ? t("nav.inbox") : t("nav.sessions")}
