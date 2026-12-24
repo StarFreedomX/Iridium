@@ -232,6 +232,9 @@ func TestCodexMCPImages(t *testing.T) {
 		`{"type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"bg","output":"Script running with cell ID 167\n"}}`,
 		wrapped("9", imageBlock(a, 40)), string(raw(cxWait("resume", "167"))),
 		`{"type":"response_item","payload":{"type":"function_call_output","call_id":"resume","output":[{"type":"input_image","image_url":"data:image/png;base64,` + base64.StdEncoding.EncodeToString(a) + `"}]}}`,
+		// Over 1 MiB, the shortened result is wrapped once more.
+		string(raw(cxCall("twice"))), wrapped("10", string(raw(text(`{"content":[`+imageBlock(b, 40)+`]}`)))),
+		string(raw(cxOut(t, "twice", b))),
 	}, "\n")
 	if err := os.WriteFile(path, []byte(log+"\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -242,7 +245,7 @@ func TestCodexMCPImages(t *testing.T) {
 		pic     []byte
 		caption string
 	}{
-		{large, ""}, {a, ""}, {small, ""}, {a, ""}, {b, ""}, {a, "shown"}, {nil, "omitted"}, {a, ""}, {a, ""},
+		{large, ""}, {a, ""}, {small, ""}, {a, ""}, {b, ""}, {a, "shown"}, {nil, "omitted"}, {a, ""}, {a, ""}, {b, ""},
 	}
 	if err != nil || len(page.Blocks) != len(want) {
 		t.Fatalf("MCP reads: %d blocks, %v", len(page.Blocks), err)

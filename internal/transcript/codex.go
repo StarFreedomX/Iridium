@@ -245,8 +245,9 @@ func codexBlocks(off int64, raw []byte, max int, sources Sources) []api.Block {
 }
 
 // Codex can write a large MCP result as one text block containing the
-// serialized result with its middle cut out. The cut can span several
-// blocks, so only the part before it identifies the picture.
+// serialized result with its middle cut out, and one over 1 MiB as such a
+// block within another. The cut can span several blocks, so only the part
+// before it identifies the picture.
 type codexWrapped struct {
 	text   string
 	failed bool
@@ -263,7 +264,17 @@ func (r *codexResult) wrapped(keep bool) *codexWrapped {
 		return nil
 	}
 	s := outer[0].Text
-	if !strings.HasPrefix(s, `{"content":[`) || !strings.Contains(s, " chars truncated…") || !strings.Contains(s, `"type":"image"`) {
+	if !strings.HasPrefix(s, `{"content":[`) || !strings.Contains(s, " chars truncated…") {
+		return nil
+	}
+	var inner codexResult
+	if json.Unmarshal([]byte(s), &inner) == nil {
+		if out := inner.wrapped(keep); out != nil {
+			out.failed = out.failed || inner.IsError
+			return out
+		}
+	}
+	if !strings.Contains(s, `"type":"image"`) {
 		return nil
 	}
 	d := json.NewDecoder(strings.NewReader(s))
