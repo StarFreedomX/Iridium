@@ -200,7 +200,7 @@ describe("desktop native device keys (devicekey.ts)", () => {
         ["DeviceKeyNew"],
         ["DeviceKeySave", "dev-bound"],
       ]);
-    });
+    }, 10_000);
     expect(fetches).toContainEqual({ url: "/_ir/api/device/bind", body: { key: "spki-pub-1" } });
     expect(poison.idbOpen).not.toHaveBeenCalled();
     expect(poison.subtle.generateKey).not.toHaveBeenCalled();
@@ -324,7 +324,7 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
 
     await vi.waitFor(() => {
       expect(replace).toHaveBeenCalledWith("/");
-    });
+    }, 10_000);
     expect(calls).toEqual([
       ["DeviceKeyNew"],
       ["DeviceKeySave", "dev-finish"],
@@ -357,7 +357,7 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
 
     await vi.waitFor(() => {
       expect(replace).toHaveBeenCalledWith("/chat");
-    });
+    }, 10_000);
     expect(calls).toEqual([
       ["DeviceKeyGet"],
       ["DeviceKeySign", "dev-login", "n-login"],
@@ -383,7 +383,7 @@ describe("desktop native device keys (gate.js & preload shim)", () => {
 
     await vi.waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("ir:needlogin");
-    });
+    }, 10_000);
     expect(idbOpen).not.toHaveBeenCalled();
     expect(subtle.sign).not.toHaveBeenCalled();
   });

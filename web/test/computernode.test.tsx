@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Need } from "../src/api/types.gen";
 import { ConfirmCard } from "../src/confirms";
-import { confirmName, confirmTitle } from "../src/confirmname";
 import { t } from "../src/i18n";
 
 let root: Root | null = null;
@@ -30,13 +29,8 @@ const need: Need = {
 } as Need;
 
 describe("computer_node card", () => {
-  it("names the computer, the relaying node and the user", () => {
-    expect(confirmTitle(need)).toBe(t("need.computerNode", { name: "Mac" }));
-    expect(confirmName(need)).toBe("west");
-  });
-
   for (const allow of [true, false]) {
-    it(`answers ${allow ? "allow" : "deny"}`, async () => {
+    it(`says who asks for which computer through which node, and answers ${allow ? "allow" : "deny"}`, async () => {
       const answer = vi.spyOn(api, "answerConfirm").mockResolvedValue({ id: need.id, kind: need.kind, state: allow ? "allowed" : "denied" });
       host = document.body.appendChild(document.createElement("div"));
       root = createRoot(host);
@@ -47,9 +41,7 @@ describe("computer_node card", () => {
           </QueryClientProvider>,
         ),
       );
-      expect(host.textContent).toContain("Alice");
-      expect(host.textContent).not.toContain("{");
-      expect(host.textContent).toContain(t("computerNode.hint", { node: "west" }));
+      for (const said of ["Alice", "Mac", "west"]) expect(host.textContent).toContain(said);
       const label = allow ? t("confirm.allow") : t("ask.deny");
       const key = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
       await act(async () => key.click());

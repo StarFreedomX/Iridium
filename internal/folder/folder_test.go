@@ -149,6 +149,7 @@ func TestWrite(t *testing.T) {
 		ctx := t.Context()
 		data := bytes.Repeat([]byte("0123456789abcdef"), wire.MaxRead/16+1000) // more than a piece
 		p := filepath.Join(dir, "new.bin")
+		was, _ := os.ReadDir(dir)
 		if err := f.Write(ctx, p, bytes.NewReader(data), int64(len(data))); err != nil {
 			t.Fatal(err)
 		}
@@ -168,11 +169,8 @@ func TestWrite(t *testing.T) {
 		if _, err := os.Stat(short); err == nil {
 			t.Error("a short source left a file")
 		}
-		if m, _ := filepath.Glob(filepath.Join(dir, ".*.part")); len(m) > 0 {
-			t.Errorf("parts left: %v", m)
-		}
-		if m, _ := filepath.Glob(filepath.Join(dir, ".ir-copy-*")); len(m) > 0 {
-			t.Errorf("temporary files left: %v", m)
+		if now, _ := os.ReadDir(dir); len(now) != len(was)+1 { // new.bin alone
+			t.Errorf("left: %v, were %v", now, was)
 		}
 	})
 }

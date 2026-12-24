@@ -9,11 +9,13 @@
 package storetest
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -93,13 +95,39 @@ func SeededAs(t testing.TB, path, node string) string {
 	return path
 }
 
-// Open is store.Open of a database Seeded made at path, closed when the test ends.
+// Open is store.Open of a database Seeded made at path, closed when the test ends: all of it, before
+// its directory is removed.
 func Open(t testing.TB, path string) *store.Store {
 	t.Helper()
 	st, err := store.Open(Seeded(t, path))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { st.Close() })
+	t.Cleanup(func() {
+		st.Close()
+		if err := letGo(path); err != nil {
+			t.Errorf("storetest: %s still open 10 s after it was closed: %v", path, err)
+		}
+	})
 	return st
+}
+
+// letGo waits till no connection to the closed database at path is left: a read still running as it
+// closes keeps its own till it is done, and the last to go writes the log back and removes it. Two
+// going at once leave the log there, so with one it is asked of SQLite: only a connection alone may
+// take the database out of WAL.
+func letGo(path string) error {
+	if _, err := os.Stat(path + "-wal"); err != nil {
+		return nil
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err = db.Exec("PRAGMA journal_mode=DELETE"); err == nil || time.Now().After(end) {
+			return err
+		}
+	}
 }

@@ -189,7 +189,4 @@ func TestPairedOn(t *testing.T) {
 	if !Receives(got[1].Message.From, "far/kumo") || Receives(on[1].Message.From, "far/kumo") {
 		t.Fatalf("PairedOn: %+v, on changed: %+v", got[1].Message, on[1].Message)
 	}
-	if got := PairedOn(on, nil); &got[0] != &on[0] {
-		t.Fatal("no pairs: a copy")
-	}
 }

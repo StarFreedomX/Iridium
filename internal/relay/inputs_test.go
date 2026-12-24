@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -466,41 +467,48 @@ func TestAcrossIridiums(t *testing.T) {
 }
 
 // Timing 5, the quota: refused in a turn of a call, the agent is woken once its quota is back,
-// with a call of the same message, so that what it says goes there; let go on before, it is not.
+// not before, with a call of the same message, so that what it says goes there; let go on before,
+// it is not.
 func TestQuotaBack(t *testing.T) {
-	g := newRig(t)
-	g.channel("c1", 0, "a")
-	g.withFacts("a")
-	was := QuotaMargin
-	QuotaMargin = 0
-	t.Cleanup(func() { QuotaMargin = was })
-	refused := func(turn string, resets int64) {
-		g.called("a", turn, "c1", 1)
-		g.notice("a", turn, session.Notice{Kind: session.NoticeTurnStart})
-		g.notice("a", turn, session.Notice{Kind: session.NoticeQuota, Resets: resets})
-		g.notice("a", turn, session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
-	}
-	refused("t1", time.Now().Add(100*time.Millisecond).UnixMilli())
-	g.wait("woken", func() bool { return len(g.ss.given("a")) > 0 })
-	got := g.ss.given("a")[0]
-	if !strings.HasPrefix(got.text, "<iridium>\n") || !strings.Contains(got.text, "quota is back") || !strings.Contains(got.text, "room c1") {
-		t.Errorf("woken with:\n%s", got.text)
-	}
-	if open := g.rt.Open("a"); len(open) != 1 || open[0].Channel != "c1" || open[0].Seq != 1 || open[0].Input != got.input {
-		t.Errorf("its call: %+v", open)
-	}
-	if l, _ := g.r.ledger.SessionLedger("a"); l.Back != nil {
-		t.Errorf("still waits: %+v", l.Back)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		g := newRig(t)
+		g.channel("c1", 0, "a")
+		g.withFacts("a")
+		refused := func(turn string) {
+			g.called("a", turn, "c1", 1)
+			g.notice("a", turn, session.Notice{Kind: session.NoticeTurnStart})
+			g.notice("a", turn, session.Notice{Kind: session.NoticeQuota, Resets: time.Now().Add(time.Hour).UnixMilli()})
+			g.notice("a", turn, session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
+		}
+		refused("t1")
+		time.Sleep(30 * time.Minute)
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != 0 {
+			t.Fatalf("woken before its quota is back: %+v", got)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if n := len(g.ss.given("a")); n != 1 {
+			t.Fatalf("woken %d times", n)
+		}
+		got := g.ss.given("a")[0]
+		if !strings.HasPrefix(got.text, "<iridium>\n") || !strings.Contains(got.text, "quota is back") || !strings.Contains(got.text, "room c1") {
+			t.Errorf("woken with:\n%s", got.text)
+		}
+		if open := g.rt.Open("a"); len(open) != 1 || open[0].Channel != "c1" || open[0].Seq != 1 || open[0].Input != got.input {
+			t.Errorf("its call: %+v", open)
+		}
 
-	// Let go on before it is back: nothing waits.
-	refused("t2", time.Now().Add(300*time.Millisecond).UnixMilli())
-	g.notice("a", "t3", session.Notice{Kind: session.NoticeQuota, Resets: -1})
-	n := len(g.ss.given("a"))
-	time.Sleep(500 * time.Millisecond)
-	if len(g.ss.given("a")) != n {
-		t.Errorf("woken though let go on: %+v", g.ss.given("a")[n:])
-	}
+		// Let go on before it is back: nothing waits.
+		refused("t2")
+		g.notice("a", "t3", session.Notice{Kind: session.NoticeQuota, Resets: -1})
+		n := len(g.ss.given("a"))
+		time.Sleep(2 * time.Hour)
+		synctest.Wait()
+		if len(g.ss.given("a")) != n {
+			t.Errorf("woken though let go on: %+v", g.ss.given("a")[n:])
+		}
+	})
 }
 
 // Timing 5, a restart: a call from before it whose turn the restart cut short (its process gone,
@@ -843,7 +851,7 @@ func TestTurnStatusTagsAndToolEnforcement(t *testing.T) {
 	takeLast("t1")
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "hi there"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-	g.r.Settled(2 * time.Second)
+	g.r.Settled(patience)
 	if len(g.ss.given("a")) != 1 {
 		t.Fatalf("no-tool turn should not be nudged, got %d inputs", len(g.ss.given("a")))
 	}
@@ -855,7 +863,7 @@ func TestTurnStatusTagsAndToolEnforcement(t *testing.T) {
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: "Need your pick.\n<button type=\"send\" text=\"选方案 A\">方案 A</button>\n<at name=\"kumo\" wait=\"选方案\"/>"})
 	g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
-	g.r.Settled(2 * time.Second)
+	g.r.Settled(patience)
 	msgs, _ := g.log.List("c1", 0, -1, 10)
 	last := msgs[len(msgs)-1]
 	if last.Text != "Need your pick." {
@@ -893,7 +901,7 @@ func TestTurnStatusTagsAndToolEnforcement(t *testing.T) {
 	takeLast("t4")
 	g.notice("a", "t4", session.Notice{Kind: session.NoticeMessage, Text: "<iridium:done/>"})
 	g.notice("a", "t4", session.Notice{Kind: session.NoticeTurnEnd})
-	g.r.Settled(2 * time.Second)
+	g.r.Settled(patience)
 	afterMsgs, _ := g.log.List("c1", 0, -1, 20)
 	if len(afterMsgs) != beforeCount {
 		t.Fatalf("pure <iridium:done/> should not post a channel message, got %q", afterMsgs[len(afterMsgs)-1].Text)
@@ -919,7 +927,7 @@ func TestTurnStatusWorking(t *testing.T) {
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTool, Tool: "Agent"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Two subagents are on it.\n<iridium:working/>"})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-	g.r.Settled(2 * time.Second)
+	g.r.Settled(patience)
 	msgs, _ := g.log.List("c1", 0, -1, 10)
 	if last := msgs[len(msgs)-1]; last.Text != "Two subagents are on it." {
 		t.Fatalf("working tag not stripped: %q", last.Text)
@@ -946,7 +954,7 @@ func TestTurnStatusWorkingEnds(t *testing.T) {
 			g.notice("a", "t1", session.Notice{Kind: session.NoticeTaken, Text: gs[len(gs)-1].input})
 			g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "On it.\n<iridium:working/>"})
 			g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})
-			g.r.Settled(2 * time.Second)
+			g.r.Settled(patience)
 			if on := g.h.goingOn("a"); on != "c1" {
 				t.Fatalf("after working: %q, want c1", on)
 			}
@@ -957,7 +965,7 @@ func TestTurnStatusWorkingEnds(t *testing.T) {
 			}
 			g.notice("a", "t2", session.Notice{Kind: session.NoticeMessage, Text: tc.text})
 			g.notice("a", "t2", session.Notice{Kind: session.NoticeTurnEnd})
-			g.r.Settled(2 * time.Second)
+			g.r.Settled(patience)
 			if on := g.h.goingOn("a"); on != "" {
 				t.Fatalf("after %s: %q, want none", tc.name, on)
 			}

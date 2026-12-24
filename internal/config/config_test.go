@@ -24,7 +24,7 @@ func TestLoadSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Listen != "127.0.0.1:9000" || c.IdleReap != 0 || c.StopGrace.D() != 5*time.Second || c.Programs["claude"] != "/opt/claude" || c.Programs["pi"] != "pi" {
+	if c.Listen != "127.0.0.1:9000" || c.IdleReap != 0 || c.StopGrace != Default().StopGrace || c.Programs["claude"] != "/opt/claude" || c.Programs["pi"] != Default().Programs["pi"] {
 		t.Fatalf("loaded: %+v", c)
 	}
 	c.IdleReap = Duration(90 * time.Minute)

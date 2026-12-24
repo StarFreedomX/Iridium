@@ -186,24 +186,6 @@ func TestCompactSidebarTwoColumnList(t *testing.T) {
 	}
 }
 
-func BenchmarkDetect(b *testing.B) {
-	m := image.NewRGBA(image.Rect(0, 0, 1920, 1080))
-	paint(m, m.Bounds(), color.White)
-	for y := 15; y < 1050; y += 52 {
-		for x := 20; x < 1880; x += 160 {
-			paint(m, image.Rect(x, y, x+128, y+32), color.Gray{38})
-			for j := range 8 {
-				i := x + 18 + 9*j
-				paint(m, image.Rect(i, y+10, i+5, y+22), color.White)
-			}
-		}
-	}
-	b.ReportAllocs()
-	for b.Loop() {
-		Detect(m, 120)
-	}
-}
-
 // A table's row is one mark, its checkbox another, with a frame around the row or without.
 func TestCheckboxOfARow(t *testing.T) {
 	line := color.RGBA{229, 230, 235, 255}

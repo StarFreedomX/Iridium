@@ -175,10 +175,11 @@ func TestTakeOver(t *testing.T) {
 	rec.save(nil)
 	var moved atomic.Bool // the service's binary is the app's now
 	var placedAt atomic.Value
-	ask, place, def, was := localVersion, placeExe, defaultServiceExe, version.Version
+	ask, place, def, at, was := localVersion, placeExe, defaultServiceExe, localSchema, version.Version
 	defer func() {
-		selfExe, localVersion, placeExe, defaultServiceExe, version.Version = os.Executable, ask, place, def, was
+		selfExe, localVersion, placeExe, defaultServiceExe, localSchema, version.Version = os.Executable, ask, place, def, at, was
 	}()
+	localSchema = store.Schema
 	selfExe = func() (string, error) { return exe, nil }
 	localVersion = func() string {
 		if b, _ := os.ReadFile(log); len(b) > 0 || moved.Load() {
@@ -226,8 +227,8 @@ func TestTakeOver(t *testing.T) {
 	}
 	// The app's service with a binary of its own beside it, the same version even: ir start, which
 	// links it to the app's again. Not where that binary migrated the database past the app's.
-	inApp, at := inBundle, localSchema
-	defer func() { inBundle, localSchema = inApp, at }()
+	inApp := inBundle
+	defer func() { inBundle = inApp }()
 	inBundle = func(p string) bool { return p == exe }
 	apart := filepath.Join(dir, "iridium-apart")
 	os.WriteFile(apart, []byte("x"), 0o755)

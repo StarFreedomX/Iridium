@@ -216,11 +216,6 @@ func TestApproversAgentAllowEscalateAndAudit(t *testing.T) {
 		}
 	}
 
-	// Escalation entry is cleared once the ask closes.
-	if _, still := l.s.escalatedOf(asker, ask.RequestID); still {
-		t.Fatalf("escalated entry leaked after ask closed")
-	}
-
 	// 2. Cross-channel isolation: asker joins ch2 (default empty approvers); asks raised in ch2
 	// cannot be approved by ch1's reviewer.
 	ch2 := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/osnotice"
@@ -17,7 +16,7 @@ import (
 type fakeCenter struct {
 	sync.Mutex
 	up    map[string]osnotice.Notice
-	shows int
+	shows map[string]int // how often each was shown, by its text
 }
 
 func (f *fakeCenter) Allowed() bool { return true }
@@ -25,7 +24,8 @@ func (f *fakeCenter) Allowed() bool { return true }
 func (f *fakeCenter) Show(n osnotice.Notice) error {
 	f.Lock()
 	defer f.Unlock()
-	f.up[n.ID], f.shows = n, f.shows+1
+	f.up[n.ID] = n
+	f.shows[n.Body]++
 	return nil
 }
 
@@ -39,27 +39,16 @@ func (f *fakeCenter) Remove(id string) error {
 	return nil
 }
 
-// settled is the texts up once b has nothing left to do, in order.
-func (f *fakeCenter) settled(t *testing.T, b *noticeBoard) []string {
-	t.Helper()
-	for range 500 {
-		b.mu.Lock()
-		idle := len(b.gone) == 0 && len(b.wake) == 0 && !slices.ContainsFunc(b.want, func(a alert) bool { return !a.up && !a.acting })
-		b.mu.Unlock()
-		if idle {
-			f.Lock()
-			defer f.Unlock()
-			out := []string{}
-			for _, n := range f.up {
-				out = append(out, n.Body)
-			}
-			slices.Sort(out)
-			return out
-		}
-		time.Sleep(2 * time.Millisecond)
+// bodies is the texts up, in order.
+func (f *fakeCenter) bodies() []string {
+	f.Lock()
+	defer f.Unlock()
+	out := []string{}
+	for _, n := range f.up {
+		out = append(out, n.Body)
 	}
-	t.Fatal("never settled")
-	return nil
+	slices.Sort(out)
+	return out
 }
 
 type noticeWorld struct {
@@ -71,7 +60,7 @@ type noticeWorld struct {
 }
 
 func newNoticeWorld(t *testing.T) *noticeWorld {
-	w := &noticeWorld{t: t, center: &fakeCenter{up: map[string]osnotice.Notice{}}, addr: "https://a.example"}
+	w := &noticeWorld{t: t, center: &fakeCenter{up: map[string]osnotice.Notice{}, shows: map[string]int{}}, addr: "https://a.example"}
 	w.s.sides = map[string]sideAt{}
 	go w.b.run(w.center, func(alert) []byte { return nil })
 	return w
@@ -94,9 +83,17 @@ func (w *noticeWorld) side(addr string, side api.Side, approvals, mentions bool,
 	w.b.side(addr, w.s.alerts(server, approvals, mentions), w.s.alerts(server, true, true), front)
 }
 
+// want is what is up once the board has done all it was told: a notification of the test's own, told
+// of last and up last, comes and goes first.
 func (w *noticeWorld) want(what string, texts ...string) {
 	w.t.Helper()
-	if got := w.center.settled(w.t, &w.b); !slices.Equal(got, texts) {
+	last := alert{to: noticeTarget{ID: "last"}, text: "last"}
+	seen := func() bool { return slices.Contains(w.center.bodies(), last.text) }
+	w.b.put(last)
+	wait(w.t, seen)
+	w.b.done(last.to)
+	wait(w.t, func() bool { return !seen() })
+	if got := w.center.bodies(); !slices.Equal(got, texts) {
 		w.t.Fatalf("%s: up %q, not %q", what, got, texts)
 	}
 }
@@ -126,8 +123,8 @@ func TestNoticesFollowRequests(t *testing.T) {
 	w.side(w.addr, both, true, true)
 	w.side("https://b.example", api.Side{}, true, true)
 	w.want("both", "r1", "r2")
-	if w.center.shows != 2 {
-		t.Fatalf("shown %d times", w.center.shows)
+	if w.center.shows["r1"] != 1 || w.center.shows["r2"] != 1 {
+		t.Fatalf("told of more than once: %v", w.center.shows)
 	}
 	for _, n := range w.center.up {
 		keys := ""

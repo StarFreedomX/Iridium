@@ -296,12 +296,19 @@ func TestPeerChannelAudience(t *testing.T) {
 	if !slices.ContainsFunc(client.Data, func(c satori.Channel) bool { return c.ID == full && c.Audience == nil }) {
 		t.Fatal("channel missing or audience exposed")
 	}
+	// One the other node gives nothing sees it for B's agent there alone, no more once a whole
+	// listing is without it; one given its group does still.
+	returning := b.addPanel("returning")
+	givesNothing(t, a, b, returning)
+	sees := func(login string) bool {
+		return satoriBackend{s: b.s}.Sees(satori.Caller{App: b.s.self, Login: login}, full)
+	}
+	if !sees(returning) || !sees(restricted) {
+		t.Fatalf("seen by the return visit %v, by its group %v", sees(returning), sees(restricted))
+	}
 	b.s.acceptChannels(node, nil, true, true)
-	b.s.remotes.mu.Lock()
-	cached := b.s.remotes.node(b.s, node).Audiences[full]
-	b.s.remotes.mu.Unlock()
-	if cached.Return || cached.Guild != group {
-		t.Fatalf("absent channel after refresh: %+v", cached)
+	if sees(returning) || !sees(restricted) {
+		t.Fatalf("absent from the listing: seen by the return visit %v, by its group %v", sees(returning), sees(restricted))
 	}
 }
 

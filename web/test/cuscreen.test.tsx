@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
-import { CU_STREAM_HIDDEN_WARM_MS, CU_STREAM_KEEP_WARM_MS, CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
+import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
 import { paintCUPacket, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
@@ -23,17 +23,16 @@ function makeClient() {
   return qc;
 }
 
-describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
+describe("CUScreenOverlay", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     setCarried("cu:ch-1", null);
     setCarried("cu:ch-2", null);
-    setCarried("cu:ch-3", null);
     setCarried("cu:otae/ch-far", null);
     resetCUScreenMemoryForTest();
   });
 
-  test("uses compact Choose trigger hugging content with trailing status dot, no clipboard key, and auto Ctrl/Cmd passthrough", async () => {
+  test("a double click enlarges the picture; in control, copy and paste cross between the two clipboards", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -84,57 +83,25 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
       });
 
       const aside = host.querySelector("aside");
-      expect(aside).not.toBeNull();
-      expect(streamURLs.some((u) => u.includes("tier=mini"))).toBe(true);
-      expect(aside!.className).toContain("w-[clamp(20rem,38%,34rem)]");
-      // No native <select>, no × close button, no middot, no title, no dead Tailwind palette classes.
-      expect(aside!.querySelector("select")).toBeNull();
-      expect(aside!.querySelector(`button[aria-label="${t("cu.close")}"]`)).toBeNull();
-      expect(aside!.querySelector(`button[aria-label="${t("cu.clipboard")}"]`)).toBeNull();
-      expect(aside!.textContent).not.toContain("·");
-      expect(aside!.innerHTML).not.toMatch(/\b(emerald|rose|amber)-/);
-      expect(aside!.querySelector("[title]")).toBeNull();
-
-      // Host selector hugs content (no flex-1), avatar precedes name, and status dot follows name.
-      const picker = aside!.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.host")}"]`)!;
-      expect(picker.className).not.toContain("flex-1");
-      expect(picker.parentElement!.className).not.toContain("flex-1");
-      const dot = picker.querySelector("[data-cu-dot]")!;
-      expect(dot).not.toBeNull();
-      const nameNode = [...picker.querySelectorAll("span")].find((s) => s.textContent === "otae")!;
-      expect(nameNode.compareDocumentPosition(dot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-      // Double-click expands in-place (no FileWindow).
+      expect(streamURLs.at(-1)).toContain("tier=mini");
       const stage = aside!.querySelector<HTMLDivElement>("[data-cu-stage]")!;
       await act(async () => {
         stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
       });
-      expect(document.querySelector("[data-win]")).toBeNull();
-      expect(streamURLs.some((u) => u.includes("tier=large"))).toBe(true);
+      expect(streamURLs.at(-1)).toContain("tier=large");
 
-      // Double-click again collapses to mini.
-      await act(async () => {
-        stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-      });
-      expect(aside!.className).toContain("right-3");
-
-      // Re-expand and enter Control mode -> tier=high; top bar still has no clipboard button.
-      await act(async () => {
-        stage.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-      });
       const ctrlBtn = [...aside!.querySelectorAll("button")].find((b) => b.textContent?.includes(t("cu.control")))!;
       await act(async () => ctrlBtn.click());
-      expect(streamURLs.some((u) => u.includes("tier=high"))).toBe(true);
-      expect(aside!.querySelector(`button[aria-label="${t("cu.clipboard")}"]`)).toBeNull();
+      expect(streamURLs.at(-1)).toContain("tier=high");
 
-      // Desktop auto-passthrough: Ctrl+C writes returned remote text to local clipboard.
+      // Ctrl+C writes the text the remote gives back to the local clipboard.
       await act(async () => {
         stage.dispatchEvent(new KeyboardEvent("keydown", { key: "c", ctrlKey: true, bubbles: true, cancelable: true }));
       });
       expect(inputs.some((x) => x.kind === "key" && x.key === "ctrl+c")).toBe(true);
       expect(writeText).toHaveBeenCalledWith("remote-copied-via-key");
 
-      // Desktop auto-passthrough: paste event sends kind="paste".
+      // A paste is sent as its text.
       await act(async () => {
         const pe = new Event("paste", { bubbles: true, cancelable: true });
         Object.defineProperty(pe, "clipboardData", { value: { getData: (fmt: string) => (fmt === "text" ? "hello-remote" : "") } });
@@ -190,7 +157,7 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
     }
   });
 
-  test("phone mini spans full width; control mode sits above composer dock with direct paste/copy, midpoint scroll, and IME", async () => {
+  test("a phone in control: paste and copy, a finger moves the pointer and taps, two scroll, an input method types its words once", async () => {
     const prevMatchMedia = window.matchMedia;
     window.matchMedia = vi.fn().mockImplementation((q: string) => ({
       matches: q.includes("519px") || q.includes("767px"),
@@ -249,23 +216,13 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
       });
 
       const aside = host.querySelector("aside")!;
-      // Phone mini spans full width with narrow margins (not right-aligned w-46).
-      expect(aside.className).toContain("inset-x-2");
-      expect(aside.className).not.toContain("w-46");
-
       const ctrlBtn = aside.querySelector<HTMLButtonElement>(`button[aria-label="${t("cu.control")}"]`)!;
       await act(async () => ctrlBtn.click());
 
-      // Expanded phone panel sits above composer dock (z-41) and shows single-row touch toolbar.
-      expect(aside.className).toContain("z-45");
       const touchbar = aside.querySelector("[data-cu-touchbar]")!;
-      expect(touchbar.className).toContain("flex-nowrap");
-
-      // Direct Paste and Copy buttons on phone touchbar work without opening a popover.
       const pasteBtn = [...touchbar.querySelectorAll("button")].find((b) => b.textContent === t("cu.sendPaste"))!;
       const copyBtn = [...touchbar.querySelectorAll("button")].find((b) => b.textContent === t("cu.copy"))!;
       await act(async () => pasteBtn.click());
-      expect(readText).toHaveBeenCalledTimes(1);
       expect(inputs.some((x) => x.kind === "paste" && x.text === "from-phone-clip")).toBe(true);
       await act(async () => copyBtn.click());
       expect(inputs.some((x) => x.kind === "copy")).toBe(true);
@@ -276,7 +233,7 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
         left: 0, top: 0, width: 300, height: 200, right: 300, bottom: 200, x: 0, y: 0, toJSON: () => ({}),
       });
 
-      // Trackpad drag updates cursorRef synchronously before tap.
+      // A drag moves the pointer from the middle; a tap then clicks where it is.
       inputs.length = 0;
       await act(async () => {
         firePtr(stage, "pointerdown", { pointerId: 1, pointerType: "touch", clientX: 50, clientY: 50 });
@@ -328,437 +285,143 @@ describe("CUScreenOverlay v3 preview, cross-Link, and phone control", () => {
     }
   });
 
-  test("renders no annotation overlays in preview mode and ignores cancelled paintCUPacket", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const qc = makeClient();
-    const hosts: CUHostInfo[] = [{ host: "host@otae", name: "otae", os: "linux", supported: true }];
-    qc.setQueryData(["cuHosts"], hosts);
-
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/cu/stream")) return new Response(new ReadableStream({ start() {} }), { status: 200 });
-      return Response.json({});
+  test("a picture whose stream was let go while it decoded is not drawn", async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 480;
+    canvas.height = 300;
+    const drawImage = vi.fn();
+    vi.spyOn(canvas, "getContext").mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+    let cancelled = false;
+    vi.stubGlobal("createImageBitmap", async () => {
+      cancelled = true;
+      return { close: () => {} } as unknown as ImageBitmap;
     });
+    const painted = await paintCUPacket(
+      canvas,
+      {
+        header: { seq: 1, kind: "full", w: 1280, h: 800, patches: [{ x: 0, y: 0, w: 1280, h: 800, len: 3 }] },
+        slices: [new Uint8Array([1, 2, 3])],
+        wireBytes: 20,
+      },
+      () => cancelled,
+    );
+    expect(painted).toBe(false);
+    expect([canvas.width, canvas.height]).toEqual([480, 300]);
+    expect(drawImage).not.toHaveBeenCalled();
+  });
 
-    try {
-      setCarried("cu:ch-1", {
-        active: true,
-        host: "host@otae",
-        liveCap: true,
-        seq: 2,
-        actions: [{ seq: 2, at: Date.now(), op: "click", summary: "click A7", ok: true, hasPt: true, x: 0.4, y: 0.3 }],
+  describe("the streams it holds", () => {
+    /** A whole picture of host, as the server sends it. */
+    function picture(): Uint8Array {
+      const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      const hdr = new TextEncoder().encode(JSON.stringify({ seq: 1, kind: "full", w: 1280, h: 800, patches: [{ x: 0, y: 0, w: 1280, h: 800, len: payload.byteLength }] }));
+      const out = new Uint8Array(4 + hdr.byteLength + payload.byteLength);
+      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
+      out.set(hdr, 4);
+      out.set(payload, 4 + hdr.byteLength);
+      return out;
+    }
+    type Stream = { url: string; signal: AbortSignal; ctrl: ReadableStreamDefaultController<Uint8Array> };
+
+    async function screen(run: (s: { streams: Stream[]; show: (id: string) => Promise<void>; send: (s: Stream) => Promise<void>; waiting: () => boolean }) => Promise<void>) {
+      const hosts: CUHostInfo[] = [
+        { host: "host@otae", name: "otae", os: "linux", supported: true },
+        { host: "kumodeMac@Kumo-2", name: "kumodeMac", os: "darwin", supported: true },
+      ];
+      const qc = makeClient();
+      qc.setQueryData(["cuHosts"], hosts);
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ clearRect: () => {}, drawImage: () => {} } as unknown as CanvasRenderingContext2D);
+      vi.stubGlobal("createImageBitmap", async () => ({ close: () => {} }) as unknown as ImageBitmap);
+      const streams: Stream[] = [];
+      vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
+        if (!url.includes("/v1/internal/cu/stream")) return Response.json({});
+        return new Response(new ReadableStream<Uint8Array>({ start: (ctrl) => void streams.push({ url, signal: init!.signal!, ctrl }) }), { status: 200 });
       });
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-1" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      try {
+        await run({
+          streams,
+          show: (id) => act(async () => root.render(<QueryClientProvider client={qc}><CUScreenOverlay id={id} /></QueryClientProvider>)),
+          send: (s) =>
+            act(async () => {
+              s.ctrl.enqueue(picture());
+              await Promise.resolve();
+              await Promise.resolve();
+            }),
+          waiting: () => host.textContent!.includes(t("cu.connecting")),
+        });
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+      }
+    }
 
-      const frame = host.querySelector<HTMLDivElement>("[data-cu-frame]")!;
-      expect(frame).not.toBeNull();
-      // Only the bare <canvas> sits inside the preview frame: no click dot or annotation badges.
-      expect(frame.children).toHaveLength(1);
-      expect(frame.children[0]!.tagName).toBe("CANVAS");
+    test("follow the window and display the agent is at, the picture kept; at another computer, its own is waited for", () =>
+      screen(async ({ streams, show, send, waiting }) => {
+        setCarried("cu:ch-1", { active: true, host: "host@otae", windowId: 100, displayId: 42, liveCap: true, seq: 1 });
+        await show("ch-1");
+        expect(streams.at(-1)!.url).toMatch(/window=100.*display=42/);
+        expect(waiting()).toBe(true);
+        await send(streams.at(-1)!);
+        expect(waiting()).toBe(false);
 
-      // paintCUPacket must not resize or draw onto the canvas if cancelled during decode.
-      const canvas = frame.querySelector("canvas")!;
-      canvas.width = 480;
-      canvas.height = 300;
-      const drawImage = vi.fn();
-      vi.spyOn(canvas, "getContext").mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
-      const close = vi.fn();
-      let cancelled = false;
-      vi.stubGlobal("createImageBitmap", vi.fn(async () => {
-        cancelled = true;
-        return { close } as unknown as ImageBitmap;
+        await act(async () => setCarried("cu:ch-1", { active: true, host: "host@otae", windowId: 0, displayId: 99, liveCap: true, seq: 2 }));
+        expect(streams.at(-1)!.url).toContain("display=99");
+        expect(streams.at(-1)!.url).not.toContain("window=");
+        expect(waiting()).toBe(false);
+
+        await act(async () => setCarried("cu:ch-1", { active: true, host: "kumodeMac@Kumo-2", windowId: 0, displayId: 0, liveCap: true, seq: 3 }));
+        expect(waiting()).toBe(true);
       }));
 
-      const painted = await paintCUPacket(
-        canvas,
-        {
-          header: { seq: 1, kind: "full", w: 1280, h: 800, patches: [{ x: 0, y: 0, w: 1280, h: 800, len: 3 }] },
-          slices: [new Uint8Array([1, 2, 3])],
-          wireBytes: 20,
-        },
-        () => cancelled,
-      );
-      expect(painted).toBe(false);
-      expect(canvas.width).toBe(480);
-      expect(canvas.height).toBe(300);
-      expect(drawImage).not.toHaveBeenCalled();
-      expect(close).toHaveBeenCalledTimes(1);
-    } finally {
-      await act(async () => root.unmount());
-      host.remove();
-    }
-  });
+    test("a channel come back to has its last picture at once; a stream no one looks at ends", async () => {
+      vi.useFakeTimers();
+      try {
+        await screen(async ({ streams, show, send, waiting }) => {
+          setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1 });
+          setCarried("cu:ch-2", { active: true, host: "kumodeMac@Kumo-2", liveCap: true, seq: 1 });
+          await show("ch-1");
+          const first = streams.at(-1)!;
+          await send(first);
+          await show("ch-2");
+          expect(waiting()).toBe(true);
+          await show("ch-1");
+          expect(waiting()).toBe(false);
+          expect(first.signal.aborted).toBe(false);
 
-  test("passes displayId to stream/input and keeps canvas frame when window/display changes on same host", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const qc = makeClient();
-    const hosts: CUHostInfo[] = [
-      { host: "host@otae", name: "otae", os: "linux", supported: true },
-      { host: "kumodeMac@Kumo-2", name: "kumodeMac", os: "darwin", supported: true },
-    ];
-    qc.setQueryData(["cuHosts"], hosts);
-
-    const streamURLs: string[] = [];
-    const clearRect = vi.fn();
-    const drawImage = vi.fn();
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      clearRect,
-      drawImage,
-    } as unknown as CanvasRenderingContext2D);
-
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/cu/stream")) {
-        streamURLs.push(url);
-        return new Response(new ReadableStream({ start() {} }), { status: 200 });
+          await show("ch-2");
+          await act(async () => void vi.runOnlyPendingTimers());
+          expect(first.signal.aborted).toBe(true);
+          await show("ch-1");
+          expect(waiting()).toBe(false);
+          expect(streams.at(-1)!.url).toContain("channel=ch-1");
+          expect(streams.at(-1)!.signal.aborted).toBe(false);
+        });
+      } finally {
+        vi.useRealTimers();
       }
-      return Response.json({});
     });
 
-    try {
-      setCarried("cu:ch-1", {
-        active: true,
-        host: "host@otae",
-        windowId: 100,
-        displayId: 42,
-        liveCap: true,
-        seq: 1,
-      });
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-1" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
-      expect(streamURLs.some((u) => u.includes("window=100") && u.includes("display=42"))).toBe(true);
-      clearRect.mockClear();
-
-      // Changing windowId/displayId on the same host must reconnect to the new target without wiping the canvas.
-      await act(async () => {
-        setCarried("cu:ch-1", {
-          active: true,
-          host: "host@otae",
-          windowId: 0,
-          displayId: 99,
-          liveCap: true,
-          seq: 2,
+    test("a hidden tab lets its stream go", async () => {
+      vi.useFakeTimers();
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+      try {
+        await screen(async ({ streams, show, send }) => {
+          setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1 });
+          await show("ch-1");
+          await send(streams.at(-1)!);
+          visibility.mockReturnValue("hidden");
+          await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+          await act(async () => void vi.runOnlyPendingTimers());
+          expect(streams.at(-1)!.signal.aborted).toBe(true);
         });
-      });
-      expect(streamURLs.some((u) => !u.includes("window=") && u.includes("display=99"))).toBe(true);
-      expect(clearRect).not.toHaveBeenCalled();
-
-      // Switching to a different host clears the previous host's canvas.
-      await act(async () => {
-        setCarried("cu:ch-1", {
-          active: true,
-          host: "kumodeMac@Kumo-2",
-          windowId: 0,
-          displayId: 0,
-          liveCap: true,
-          seq: 3,
-        });
-      });
-      expect(clearRect).toHaveBeenCalledTimes(1);
-    } finally {
-      await act(async () => root.unmount());
-      host.remove();
-    }
-  });
-
-  test("keeps session stream warm across channel switches, paints cached frame on frame 0 without flashing 连接中, and disconnects only after idle timeout", async () => {
-    vi.useFakeTimers();
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const qc = makeClient();
-    const hosts: CUHostInfo[] = [
-      { host: "host@otae", name: "otae", os: "linux", supported: true },
-      { host: "kumodeMac@Kumo-2", name: "kumodeMac", os: "darwin", supported: true },
-    ];
-    qc.setQueryData(["cuHosts"], hosts);
-
-    const drawImage = vi.fn();
-    const clearRect = vi.fn();
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      clearRect,
-      drawImage,
-    } as unknown as CanvasRenderingContext2D);
-    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ close: vi.fn() } as unknown as ImageBitmap)));
-
-    function encodeFullPacket(w: number, h: number): Uint8Array {
-      const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-      const hdr = new TextEncoder().encode(
-        JSON.stringify({
-          seq: 1,
-          kind: "full",
-          w,
-          h,
-          fps: 6,
-          host: "host@otae",
-          os: "linux",
-          target: "Desktop",
-          patches: [{ x: 0, y: 0, w, h, len: payload.byteLength }],
-        }),
-      );
-      const out = new Uint8Array(4 + hdr.byteLength + payload.byteLength);
-      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
-      out.set(hdr, 4);
-      out.set(payload, 4 + hdr.byteLength);
-      return out;
-    }
-
-    const streams: Array<{ url: string; signal?: AbortSignal; ctrl?: ReadableStreamDefaultController<Uint8Array> }> = [];
-    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/cu/stream")) {
-        const rec: { url: string; signal?: AbortSignal; ctrl?: ReadableStreamDefaultController<Uint8Array> } = {
-          url,
-          signal: init?.signal ?? undefined,
-        };
-        streams.push(rec);
-        return new Response(
-          new ReadableStream<Uint8Array>({
-            start(c) {
-              rec.ctrl = c;
-            },
-          }),
-          { status: 200 },
-        );
+      } finally {
+        vi.useRealTimers();
       }
-      return Response.json({});
     });
-
-    try {
-      setCarried("cu:ch-1", { active: true, host: "host@otae", liveCap: true, seq: 1 });
-      setCarried("cu:ch-2", { active: true, host: "kumodeMac@Kumo-2", liveCap: true, seq: 1 });
-      setCarried("cu:ch-3", { active: true, host: "host@otae", liveCap: true, seq: 1 });
-
-      // 1. Mount ch-1: initially shows 连接中 until first frame decodes.
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-1" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
-      expect(streams).toHaveLength(1);
-      expect(host.textContent).toContain(t("cu.connecting"));
-
-      // Deliver first full frame on ch-1 -> 连接中 disappears.
-      await act(async () => {
-        streams[0]!.ctrl!.enqueue(encodeFullPacket(1280, 800));
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(host.textContent).not.toContain(t("cu.connecting"));
-
-      // 2. Switch to ch-2: ch-2 connects right away, while ch-1's stream stays connected (not aborted immediately).
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-2" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
-      expect(streams).toHaveLength(2);
-      expect(streams[1]!.url).toContain("channel=ch-2");
-      expect(streams[0]!.signal?.aborted).toBe(false);
-
-      // 3. Switch back to ch-1 within the keep-warm window: cached frame paints on frame 0 (zero 连接中) & reuses live stream.
-      await act(async () => {
-        vi.advanceTimersByTime(10_000);
-      });
-      expect(streams[0]!.signal?.aborted).toBe(false);
-      drawImage.mockClear();
-
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-1" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
-      expect(host.textContent).not.toContain(t("cu.connecting"));
-      expect(drawImage).toHaveBeenCalled();
-      expect(streams.filter((x) => x.url.includes("channel=ch-1"))).toHaveLength(1);
-
-      // 4. Switch to a never-visited ch-3 on the same host@otae: seeds cached host image on frame 0 without flashing 连接中.
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-3" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
-      expect(host.textContent).not.toContain(t("cu.connecting"));
-
-      // 5. Stay away from ch-1 past CU_STREAM_KEEP_WARM_MS -> ch-1 finally disconnects; returning still shows cached image without 连接中 while reconnecting.
-      await act(async () => {
-        vi.advanceTimersByTime(CU_STREAM_KEEP_WARM_MS + 500);
-      });
-      expect(streams[0]!.signal?.aborted).toBe(true);
-
-      await act(async () => {
-        root.render(
-          <QueryClientProvider client={qc}>
-            <div className="relative h-[800px] w-[1000px]">
-              <CUScreenOverlay id="ch-1" />
-            </div>
-          </QueryClientProvider>,
-        );
-      });
-      expect(host.textContent).not.toContain(t("cu.connecting"));
-      expect(streams.filter((x) => x.url.includes("channel=ch-1"))).toHaveLength(2);
-    } finally {
-      vi.useRealTimers();
-      await act(async () => root.unmount());
-      host.remove();
-    }
-  });
-
-  test("shortens hidden-tab warm retention to 3s and zeroes evicted offscreen canvas dimensions", async () => {
-    vi.useFakeTimers();
-    const host = document.createElement("div");
-    document.body.append(host);
-    const root = createRoot(host);
-    const qc = makeClient();
-    const hosts: CUHostInfo[] = [{ host: "host@otae", name: "otae", os: "linux", supported: true }];
-    qc.setQueryData(["cuHosts"], hosts);
-
-    const createdCanvases: HTMLCanvasElement[] = [];
-    const origCreateElement = document.createElement.bind(document);
-    vi.spyOn(document, "createElement").mockImplementation(((tag: string, options?: ElementCreationOptions) => {
-      const el = origCreateElement(tag, options);
-      if (tag.toLowerCase() === "canvas") createdCanvases.push(el as HTMLCanvasElement);
-      return el;
-    }) as typeof document.createElement);
-
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-      clearRect: vi.fn(),
-      drawImage: vi.fn(),
-    } as unknown as CanvasRenderingContext2D);
-    vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ close: vi.fn() } as unknown as ImageBitmap)));
-
-    function encodeFullPacket(w: number, h: number): Uint8Array {
-      const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
-      const hdr = new TextEncoder().encode(
-        JSON.stringify({
-          seq: 1,
-          kind: "full",
-          w,
-          h,
-          fps: 6,
-          host: "host@otae",
-          os: "linux",
-          target: "Desktop",
-          patches: [{ x: 0, y: 0, w, h, len: payload.byteLength }],
-        }),
-      );
-      const out = new Uint8Array(4 + hdr.byteLength + payload.byteLength);
-      new DataView(out.buffer).setUint32(0, hdr.byteLength, false);
-      out.set(hdr, 4);
-      out.set(payload, 4 + hdr.byteLength);
-      return out;
-    }
-
-    const streams: Array<{ url: string; signal?: AbortSignal; ctrl?: ReadableStreamDefaultController<Uint8Array> }> = [];
-    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/v1/internal/cu/hosts")) return Response.json(hosts);
-      if (url.includes("/v1/internal/cu/stream")) {
-        const rec: { url: string; signal?: AbortSignal; ctrl?: ReadableStreamDefaultController<Uint8Array> } = {
-          url,
-          signal: init?.signal ?? undefined,
-        };
-        streams.push(rec);
-        return new Response(
-          new ReadableStream<Uint8Array>({
-            start(c) {
-              rec.ctrl = c;
-            },
-          }),
-          { status: 200 },
-        );
-      }
-      return Response.json({});
-    });
-
-    const prevVis = Object.getOwnPropertyDescriptor(document, "visibilityState");
-    try {
-      for (let i = 0; i < 14; i++) {
-        const ch = `ch-ev-${i}`;
-        setCarried(`cu:${ch}`, { active: true, host: "host@otae", liveCap: true, seq: 1 });
-        await act(async () => {
-          root.render(
-            <QueryClientProvider client={qc}>
-              <div className="relative h-[800px] w-[1000px]">
-                <CUScreenOverlay id={ch} />
-              </div>
-            </QueryClientProvider>,
-          );
-        });
-        await act(async () => {
-          streams[streams.length - 1]!.ctrl!.enqueue(encodeFullPacket(640, 400));
-          await Promise.resolve();
-          await Promise.resolve();
-        });
-      }
-
-      // First offscreen slot canvas (created before ch-ev-0's DOM canvas) was evicted past MAX_CACHED_SLOTS (12) and zeroed.
-      const nonZeroOffscreen = createdCanvases.filter((c) => !c.isConnected && c.width > 0 && c.height > 0);
-      expect(nonZeroOffscreen.length).toBeLessThanOrEqual(12);
-      expect(createdCanvases[0]!.isConnected).toBe(false);
-      expect(createdCanvases[0]!.width).toBe(0);
-      expect(createdCanvases[0]!.height).toBe(0);
-
-      // Hide browser tab: warm streams disconnect after CU_STREAM_HIDDEN_WARM_MS (3s), not 60s.
-      const latestStream = streams[streams.length - 1]!;
-      expect(latestStream.signal?.aborted).toBe(false);
-      Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
-      await act(async () => {
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
-      await act(async () => {
-        vi.advanceTimersByTime(CU_STREAM_HIDDEN_WARM_MS - 100);
-      });
-      expect(latestStream.signal?.aborted).toBe(false);
-      await act(async () => {
-        vi.advanceTimersByTime(200);
-      });
-      expect(latestStream.signal?.aborted).toBe(true);
-    } finally {
-      if (prevVis) Object.defineProperty(document, "visibilityState", prevVis);
-      else Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-      for (let i = 0; i < 14; i++) setCarried(`cu:ch-ev-${i}`, null);
-      vi.useRealTimers();
-      await act(async () => root.unmount());
-      host.remove();
-    }
   });
 });

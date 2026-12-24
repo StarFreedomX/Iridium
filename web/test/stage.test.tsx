@@ -7,9 +7,17 @@ import type { WebPage } from "../src/api/types.gen";
 import { StageKey, StageLayer, StageOverlay, StageSeat } from "../src/chat/channel/stage";
 import { dropFrames, hideStage, openInlineWebPage, openStage, reloadStageStateForTest, resetStageStateForTest } from "../src/chat/channel/stagestate";
 import { resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
+import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** What the queries tell their readers comes in a later task than the act that asked. */
+const until = (so: () => unknown) =>
+  vi.waitFor(async () => {
+    await act(async () => {});
+    expect(so()).toBeTruthy();
+  }, { timeout: 10_000, interval: 5 });
 
 let box: HTMLDivElement;
 let root: Root;
@@ -57,7 +65,7 @@ afterEach(() => {
 });
 
 describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => {
-  test("StageKey hides on phone when idle, and shows code-on-monitor when web pages exist", async () => {
+  test("StageKey hides on phone when idle, and is there once there is a web page", async () => {
     setViewport(true);
     const qc = makeQC();
     qc.setQueryData(["webpages", "ch-stage"], { pages: [] });
@@ -72,7 +80,6 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     });
     expect(box.querySelector("button")).toBeNull();
 
-    // Mounting a web page makes StageKey appear with MonitorCodeIcon.
     const page: WebPage = {
       id: "wp_demo",
       scope: "channel",
@@ -93,12 +100,10 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
       qc.setQueryData(["webpages", "ch-stage"], { pages: [page] });
       await qc.invalidateQueries({ queryKey: ["webpages", "ch-stage"] });
     });
-    const btn = box.querySelector("button");
-    expect(btn).not.toBeNull();
-    expect(btn?.querySelector("svg")).not.toBeNull();
+    await until(() => box.querySelector("button"));
   });
 
-  test("StageOverlay opens live right-side panel directly on desktop, remembers maximize per channel, separates guild pages, and opens inline HTML", async () => {
+  test("StageOverlay: a page opens beside the chat in a sandbox of its own, maximized stays so when closed and opened again, and an HTML card opens in it", async () => {
     setViewport(false);
     const qc = makeQC();
     const channelPage: WebPage = {
@@ -141,30 +146,24 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
       );
     });
 
-    // Opens directly into right-side floating panel with isolated sandbox iframe (zero mini stub card).
-    const aside = box.querySelector("aside:not([inert])");
-    expect(aside).not.toBeNull();
-    expect(aside?.className).toContain("right-3");
+    expect(box.querySelector("aside:not([inert])")).not.toBeNull();
     const iframe = box.querySelector("iframe");
     expect(iframe).not.toBeNull();
     expect(iframe?.getAttribute("sandbox")).toContain("allow-scripts");
     expect(iframe?.getAttribute("sandbox")).not.toContain("allow-same-origin");
     expect(iframe?.getAttribute("src")).toContain("/w/tok_static/");
 
-    // Guild shared page is clearly marked as guild scope in tabs, and never mixed with Desktop (小电脑).
+    // The group's page has a tab too.
     expect(box.textContent).toContain("群组组件库");
-    expect(box.textContent).not.toContain("小电脑");
 
-    // Click Maximize -> switches to expanded layout and remembers preference per channel across close & reopen.
-    const maxBtn = box.querySelector<HTMLButtonElement>('button[aria-label="放大"], button[aria-label="Maximize"]');
-    expect(maxBtn).not.toBeNull();
+    const maxBtn = box.querySelector<HTMLButtonElement>(`button[aria-label="${t("stage.expand")}"]`);
+    const maximized = () => box.querySelector(`aside:not([inert]) button[aria-label="${t("stage.collapse")}"]`);
     await act(async () => {
       maxBtn!.click();
     });
-    expect(box.querySelector("aside:not([inert])")?.className).toContain("w-[calc(100%-1.5rem)]");
-    expect(box.querySelector("aside:not([inert])")?.className).toContain("right-3");
+    expect(maximized()).not.toBeNull();
 
-    // Close via StageKey and reopen -> still maximized!
+    // Closed by its key and opened again: maximized still.
     const trigger = box.querySelector<HTMLButtonElement>("[data-stage-trigger]")!;
     await act(async () => {
       trigger.click();
@@ -174,7 +173,7 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     await act(async () => {
       trigger.click();
     });
-    expect(box.querySelector("aside:not([inert])")?.className).toContain("w-[calc(100%-1.5rem)]");
+    expect(maximized()).not.toBeNull();
 
     // Opening an inline HTML card switches stage directly to it while keeping remembered size.
     await act(async () => {
@@ -183,7 +182,7 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     const iframe2 = box.querySelector("iframe:not(.invisible)");
     expect(iframe2?.getAttribute("title")).toBe("交互图表");
     expect(iframe2?.getAttribute("src")).toContain("ref1");
-    expect(box.querySelector("aside:not([inert])")?.className).toContain("w-[calc(100%-1.5rem)]");
+    expect(maximized()).not.toBeNull();
   });
 
   test("a page's frame is the same one after its panel is closed, another tab or channel shown and the theme changed; a new address makes another", async () => {
@@ -222,7 +221,7 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     expect(frame("two")).toBe(two);
     expect(one.src).toBe(src);
     expect(box.querySelector("iframe:not(.invisible)")).toBe(one);
-    await new Promise((r) => setTimeout(r));
+    for (const m of seen.takeRecords()) put.push(...m.addedNodes);
     seen.disconnect();
     expect(put.filter((n) => n instanceof Element && n.matches("aside, iframe"))).toEqual([]);
 
@@ -230,11 +229,8 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     await act(async () => dropFrames(Date.now()));
     expect([frame("one"), frame("two"), frame("other")]).toEqual([one, null, null]);
 
-    await act(async () => {
-      list("ch-stage", [page("one", "/w/new/")]);
-      await new Promise((r) => setTimeout(r, 20));
-    });
-    expect(frame("one")).not.toBe(one);
+    await act(async () => void list("ch-stage", [page("one", "/w/new/")]));
+    await until(() => frame("one") && frame("one") !== one);
     delete document.documentElement.dataset.theme;
   });
 
@@ -275,14 +271,11 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     await act(async () => {
       qc.setQueryData(["webpages", "ch-stage"], newer);
       await qc.invalidateQueries({ queryKey: ["webpages", "ch-stage"] });
-      // The query tells its readers in a later task.
-      await vi.waitFor(() => expect(qc.isFetching()).toBe(0));
-      await new Promise((r) => setTimeout(r, 20));
     });
-    expect(box.querySelector("aside:not([inert])")).not.toBeNull();
+    await until(() => box.querySelector("aside:not([inert])"));
   });
 
-  test("dragging the corner sizes the panel, the size outlives a reload and Maximize, and a double click clears it", async () => {
+  test("the size one dragged the panel to outlives a reload and Maximize, and a double click clears it", async () => {
     setViewport(false);
     const qc = makeQC();
     const page: WebPage = {
@@ -321,16 +314,17 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     await at("pointerdown", 300, 300);
     await at("pointermove", 200, 350);
     await at("pointerup", 200, 350);
-    expect([aside().style.width, aside().style.height]).toEqual(["600px", "450px"]);
+    const dragged = aside().style.width;
+    expect(dragged).not.toBe("");
 
     await act(async () => reloadStageStateForTest());
-    expect(aside().style.width).toBe("600px");
+    expect(aside().style.width).toBe(dragged);
 
     const press = (label: string) => act(async () => box.querySelector<HTMLButtonElement>(label)!.click());
-    await press('button[aria-label="放大"], button[aria-label="Maximize"]');
+    await press(`button[aria-label="${t("stage.expand")}"]`);
     expect(aside().style.width).toBe("");
-    await press('button[aria-label="还原大小"], button[aria-label="Restore size"]');
-    expect(aside().style.width).toBe("600px");
+    await press(`button[aria-label="${t("stage.collapse")}"]`);
+    expect(aside().style.width).toBe(dragged);
 
     await act(async () => void corner().dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     expect(aside().style.width).toBe("");

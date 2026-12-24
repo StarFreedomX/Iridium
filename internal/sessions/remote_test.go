@@ -233,7 +233,7 @@ func TestSendAsReconnectBounds(t *testing.T) {
 
 		// A replacement stuck before its hello cannot extend the original deadline.
 		attachForDelivery(t, ctx, r, WireNow, make(chan struct{}), nil)
-		check(ctx, 58*time.Second, ErrOffline)
+		check(ctx, ReconnectGrace-2*time.Second, ErrOffline)
 		check(ctx, 0, ErrOffline)
 	})
 }

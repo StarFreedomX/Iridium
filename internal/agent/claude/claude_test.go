@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -79,7 +80,7 @@ func replay(t *testing.T, name string) *harness {
 		select {
 		case got := <-h.writes:
 			h.compare(got, in.line)
-		case <-time.After(2 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatalf("in.log line %d: the driver wrote nothing; want %s", i+1, in.line)
 		}
 	}
@@ -533,16 +534,19 @@ func TestReplayWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var writes int
-	d := New(Options{IDPrefix: "x-", Logf: func(string, ...any) {}})
-	d.Attach(func([]byte) error { writes++; return nil }, 1)
-	for _, l := range bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
-		d.Feed(l, true)
-	}
-	time.Sleep(50 * time.Millisecond)
-	if writes != 1 { // initialize
-		t.Errorf("%d writes", writes)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		writes := make(chan string, 16)
+		d := New(Options{IDPrefix: "x-", Logf: func(string, ...any) {}})
+		d.Attach(func(l []byte) error { writes <- string(l); return nil }, 1)
+		<-writes // initialize
+		for _, l := range bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n")) {
+			d.Feed(l, true)
+		}
+		synctest.Wait()
+		if len(writes) != 0 {
+			t.Errorf("wrote %s", <-writes)
+		}
+	})
 }
 
 func TestSpawn(t *testing.T) {
@@ -556,16 +560,27 @@ func TestSpawn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Its permission asks come to Iridium, and it runs on the user's own login: never --bare.
 	argv := strings.Join(spec.Argv, " ")
-	wantSettings, _ := json.Marshal(map[string]any{"hooks": passthroughHooks(), "permissions": map[string]any{"allow": []string{titleRule("s1")}}})
-	want := filepath.Join(bin, "claude") + " -p --input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio --include-partial-messages --append-system-prompt-file /p.md --system-prompt-snapshot off --model haiku --settings " + string(wantSettings) + " --mcp-config " + mcpConfig() + " --allow-dangerously-skip-permissions --session-id=s1"
-	if argv != want {
-		t.Errorf("argv\n  %s\nwant\n  %s", argv, want)
+	for _, want := range []string{" --permission-prompt-tool stdio ", " --append-system-prompt-file /p.md ", " --model haiku ", " --session-id=s1"} {
+		if !strings.Contains(argv+" ", want) {
+			t.Errorf("argv without %q: %s", want, argv)
+		}
 	}
-	slices.Sort(spec.Env)
-	wantEnv := []string{"ANTHROPIC_MODEL=x", "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1", "HOME=/home/x", "IRIDIUM_SESSION=s1", "PATH=" + bin}
-	if !reflect.DeepEqual(spec.Env, wantEnv) {
-		t.Errorf("env %v", spec.Env)
+	if spec.Argv[0] != filepath.Join(bin, "claude") || slices.Contains(spec.Argv, "--bare") {
+		t.Errorf("argv %s", argv)
+	}
+	// Allowed unasked: naming itself, nothing else. Its file tools' hooks take the places of other
+	// computers to Iridium.
+	given := launchSettings(t, spec.Argv)
+	if want := map[string]any{"allow": []any{"Bash(ir api channel.update channel_id=s1:*)"}}; !reflect.DeepEqual(given["permissions"], want) || given["hooks"] == nil {
+		t.Errorf("settings %v", given)
+	}
+	// What a parent session's process hands down is dropped, the user's own kept.
+	for k, want := range map[string]string{"CLAUDECODE": "", "CLAUDE_CODE_SESSION_ID": "", "CLAUDE_CODE_ENTRYPOINT": "", "HERDR_PANE": "", "CLAUDE_JOB_DIR": "", "IRIDIUM_SESSION": "s1", "HOME": "/home/x", "ANTHROPIC_MODEL": "x"} {
+		if got := agent.GetEnv(spec.Env, k); got != want {
+			t.Errorf("env %s=%q, want %q", k, got, want)
+		}
 	}
 	spec, _ = d.Spawn(agent.SpawnOptions{Session: "s1", Resume: true, Env: env, Program: "claude", SystemPromptFile: "/p.md"})
 	if spec.Argv[len(spec.Argv)-1] != "--resume=s1" || agent.GetEnv(spec.Env, "CLAUDE_CODE_RESUME_INTERRUPTED_TURN") != "" {
@@ -577,7 +592,6 @@ func TestSpawn(t *testing.T) {
 	if _, err := d.Spawn(agent.SpawnOptions{Session: "s1", Env: env, Program: "nope"}); err == nil {
 		t.Error("spawned a missing program")
 	}
-
 }
 
 // /effort lists (get_settings' applied.effort), then sets a level with ultracode as it was.
@@ -612,6 +626,20 @@ func TestAppliedDefault(t *testing.T) {
 	}
 }
 
+// launchSettings is what --settings gives a claude launched with argv.
+func launchSettings(t *testing.T, argv []string) map[string]any {
+	t.Helper()
+	i := slices.Index(argv, "--settings")
+	if i < 0 {
+		return nil
+	}
+	var s map[string]any
+	if err := json.Unmarshal([]byte(argv[i+1]), &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 // Ultracode goes alone in apply_flag_settings, the effort level as it was; get_settings says what
 // is asked for and whether the model takes it. At launch it is --settings, never --effort.
 func TestUltracode(t *testing.T) {
@@ -627,15 +655,13 @@ func TestUltracode(t *testing.T) {
 	os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\n"), 0o755)
 	on := true
 	spec, err := d.Spawn(agent.SpawnOptions{Session: "s", Env: []string{"PATH=" + bin}, Program: "claude", SystemPromptFile: "/p", Effort: "high", Ultracode: &on})
-	hooks, _ := json.Marshal(passthroughHooks())
-	allow := `"hooks":` + string(hooks) + `,"permissions":{"allow":["Bash(ir api channel.update channel_id=s:*)"]}`
-	if argv := strings.Join(spec.Argv, " "); err != nil || !strings.Contains(argv, ` --effort high --settings {`+allow+`,"ultracode":true} `) {
+	if err != nil || !strings.Contains(strings.Join(spec.Argv, " "), " --effort high ") || launchSettings(t, spec.Argv)["ultracode"] != true {
 		t.Errorf("spawn: %v %v", spec.Argv, err)
 	}
-	// Never set: no ultracode key, the title rule and hooks still.
+	// Never set: the user's own settings hold.
 	spec, _ = d.Spawn(agent.SpawnOptions{Session: "s", Env: []string{"PATH=" + bin}, Program: "claude", SystemPromptFile: "/p"})
-	if i := slices.Index(spec.Argv, "--settings"); i < 0 || spec.Argv[i+1] != `{`+allow+`}` {
-		t.Errorf("spawn, never set: %v", spec.Argv)
+	if v, ok := launchSettings(t, spec.Argv)["ultracode"]; ok {
+		t.Errorf("spawn, never set: %v", v)
 	}
 	// A model that cannot take it: refused before anything is written.
 	d = New(Options{Logf: t.Logf})
@@ -652,9 +678,9 @@ func TestUltracode(t *testing.T) {
 		}
 		return nil
 	}, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := d.SetUltracode(ctx, true); !errors.Is(err, agent.ErrNoUltracode) || !slices.Equal(wrote, []string{"initialize", "get_settings"}) {
+	if err := d.SetUltracode(ctx, true); !errors.Is(err, agent.ErrNoUltracode) || slices.Contains(wrote, "apply_flag_settings") {
 		t.Errorf("unavailable: %v, wrote %v", err, wrote)
 	}
 	// A CLI without get_settings: unknown is unavailable (Rhodium §6.2), off still goes.
@@ -675,7 +701,7 @@ func TestUltracode(t *testing.T) {
 		}
 		return nil
 	}, 1)
-	if err := d.SetUltracode(ctx, true); !errors.Is(err, agent.ErrNoUltracode) || !slices.Equal(wrote, []string{"initialize", "get_settings"}) {
+	if err := d.SetUltracode(ctx, true); !errors.Is(err, agent.ErrNoUltracode) || slices.Contains(wrote, "apply_flag_settings") {
 		t.Errorf("no get_settings: %v, wrote %v", err, wrote)
 	}
 	if err := d.SetUltracode(ctx, false); err != nil || wrote[len(wrote)-1] != "apply_flag_settings" {

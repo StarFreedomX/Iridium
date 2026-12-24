@@ -387,6 +387,14 @@ func TestReturnLinkKeepsAccess(t *testing.T) {
 		}
 	}
 	first, who := back(true), a.s.personID(source)
+	for until := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if m, err := b.s.st.AccessList("link:" + first); err == nil && m.Users[who].Admin {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("no Member there")
+		}
+	}
 	// What its card gave since is kept by Member given again.
 	group, err := b.s.st.AddWorkspace("own", b.work+"/own")
 	if err != nil {

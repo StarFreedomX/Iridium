@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -98,7 +100,7 @@ func (r *rig) next(method string) map[string]any {
 			r.t.Fatalf("driver wrote %v, want %q", m, method)
 		}
 		return m
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		r.t.Fatalf("driver wrote no %s", method)
 	}
 	return nil
@@ -160,7 +162,7 @@ func (r *rig) open(mode string) {
 // take right after a send would find nothing yet (TestNoEcho on a loaded CI box).
 func (r *rig) opened() {
 	r.t.Helper()
-	for end := time.Now().Add(3 * time.Second); ; {
+	for end := time.Now().Add(15 * time.Second); ; {
 		r.d.mu.Lock()
 		done := !r.d.Busy()
 		r.d.mu.Unlock()
@@ -201,7 +203,7 @@ func records(evs []agent.Event) []transcript.Entry {
 
 func send(t *testing.T, d *Driver, id, text string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := d.Send(ctx, agent.Message{ID: id, Text: assemble.Input(text)}); err != nil {
 		t.Fatal(err)
@@ -544,15 +546,12 @@ func TestLoadRecordsHistory(t *testing.T) {
 func TestTakenUp(t *testing.T) {
 	r := newRig(t)
 	r.d.Attach(r.write, 3)
-	// The quota asked before the output fed again names the session waits for it.
-	quota := make(chan error, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		_, err := r.d.Quota(ctx)
-		quota <- err
-	}()
-	time.Sleep(200 * time.Millisecond)
+	// The quota asked before the output fed again names the session waits for it, and does not fail.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := r.d.Quota(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Quota before the session is known: %v", err)
+	}
 	for _, l := range []string{
 		`{"jsonrpc":"2.0","result":` + openedJSON + `,"id":"ir-aa-2"}`,
 		upd(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"go"}}`),
@@ -561,7 +560,7 @@ func TestTakenUp(t *testing.T) {
 		r.d.Feed([]byte(l), true)
 	}
 	evs := r.take()
-	if err := <-quota; err != nil {
+	if _, err := r.d.Quota(t.Context()); err != nil {
 		t.Errorf("Quota of a process taken up: %v", err)
 	}
 	if h := find[agent.Hello](evs); len(h) != 1 || h[0].Plan != "Google AI Pro" {
@@ -854,14 +853,13 @@ func TestDefaultModel(t *testing.T) {
 		break
 	}
 	r.opened()
-	// A refreshed catalog without a default cannot resolve the default alias.
-	r.d.mu.Lock()
-	r.d.models = nil
-	r.d.mu.Unlock()
+	// A session whose agy named no models has nothing the default alias could mean.
+	r = newRig(t)
+	r.d.Attach(r.write, 3)
+	r.d.Feed([]byte(`{"jsonrpc":"2.0","result":{"sessionId":"`+sid+`","configOptions":[]},"id":"ir-aa-2"}`), true)
 	if err := r.d.SetModel(t.Context(), "default"); err != agent.ErrNoDefaultModel {
 		t.Fatalf("no default: %v", err)
 	}
-
 }
 
 // agy answers a turn's prompt before Send has the driver again (a fast fake under load, in CI):
@@ -1088,7 +1086,7 @@ func TestAutoPermissionMidTurnPromptRetry(t *testing.T) {
 
 	// Expect the auto-allow response and two prompt attempts for in-2.
 	seenAllow, seenPrompt := 0, 0
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(15 * time.Second)
 	for seenAllow < 1 || seenPrompt < 2 {
 		select {
 		case m := <-r.out:
@@ -1242,8 +1240,11 @@ func TestQueuedPromptUsage(t *testing.T) {
 // WaitAck holds mid-turn Send until agy answers the previous outstanding prompt, and stashes
 // injected images so the completed icu/read MCP tool records them as step thumbnails without
 // letting a local read_file steal a pending remote read thumbnail.
-func TestSendWaitAckAndToolImages(t *testing.T) {
+func TestSendWaitAckAndToolImages(t *testing.T) { synctest.Test(t, testSendWaitAckAndToolImages) }
+
+func testSendWaitAckAndToolImages(t *testing.T) {
 	r := newRig(t)
+	defer r.d.Detach()
 	r.open("")
 	r.take()
 
@@ -1253,31 +1254,25 @@ func TestSendWaitAckAndToolImages(t *testing.T) {
 	// Start an icu MCP tool call (same wire shape as agy's call_mcp_tool).
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-icu","name":"call_mcp_tool","title":"MCP Tool icu","status":"in_progress","rawInput":{"ServerName":"ir","ToolName":"icu","Arguments":{"script":"shot"}}}}}`)
 
-	done := make(chan error, 1)
-	go func() {
-		done <- r.d.Send(t.Context(), agent.Message{
-			ID:      "in-2",
-			Text:    assemble.Input("<iridium>\nicu image attached\n</iridium>"),
-			WaitAck: true,
-			Images:  []agent.Image{{MediaType: "image/webp", Data: []byte("RIFF")}},
-		})
-	}()
-	r.next("session/prompt")
-
-	select {
-	case err := <-done:
-		t.Fatalf("Send(WaitAck) returned before agy answered in-1: %v", err)
-	case <-time.After(40 * time.Millisecond):
+	sent := func(id, text string, im agent.Image) chan error {
+		done := make(chan error, 1)
+		go func() {
+			done <- r.d.Send(t.Context(), agent.Message{ID: id, Text: assemble.Input(text), WaitAck: true, Images: []agent.Image{im}})
+		}()
+		r.next("session/prompt")
+		return done
 	}
-
+	done := sent("in-2", "<iridium>\nicu image attached\n</iridium>", agent.Image{MediaType: "image/webp", Data: []byte("RIFF")})
+	synctest.Wait()
+	if len(done) != 0 {
+		t.Fatalf("Send(WaitAck) returned before agy answered in-1: %v", <-done)
+	}
 	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-1"}`)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Send(WaitAck): %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Send(WaitAck) did not unblock after in-1 end_turn")
+	synctest.Wait()
+	if len(done) != 1 {
+		t.Fatal("Send(WaitAck) did not return as in-1 was answered")
+	} else if err := <-done; err != nil {
+		t.Fatalf("Send(WaitAck): %v", err)
 	}
 
 	r.take()
@@ -1296,24 +1291,10 @@ func TestSendWaitAckAndToolImages(t *testing.T) {
 	// Remote MCP read image steering: a local read_file finishing first must not steal it.
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-read-remote","name":"call_mcp_tool","title":"MCP Tool read","status":"in_progress","rawInput":{"ServerName":"ir","ToolName":"read","Arguments":{"file_path":"/@ir/host@mac/tmp/a.png"}}}}}`)
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call","toolCallId":"tc-read-local","name":"read_file","status":"in_progress","rawInput":{"Path":"/tmp/notes.txt"}}}}`)
-	done = make(chan error, 1)
-	go func() {
-		done <- r.d.Send(t.Context(), agent.Message{
-			ID:      "in-3",
-			Text:    assemble.Input("<iridium>\nread image attached\n</iridium>"),
-			WaitAck: true,
-			Images:  []agent.Image{{MediaType: "image/png", Data: []byte("PNG")}},
-		})
-	}()
-	r.next("session/prompt")
+	done = sent("in-3", "<iridium>\nread image attached\n</iridium>", agent.Image{MediaType: "image/png", Data: []byte("PNG")})
 	r.feed(`{"jsonrpc":"2.0","result":{"stopReason":"end_turn"},"id":"in-2"}`)
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("Send(WaitAck read): %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("Send(WaitAck read) did not unblock after in-2 end_turn")
+	if err := <-done; err != nil {
+		t.Fatalf("Send(WaitAck read): %v", err)
 	}
 	r.take()
 	r.feed(`{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"S","update":{"sessionUpdate":"tool_call_update","toolCallId":"tc-read-local","status":"completed","content":[{"type":"content","content":{"type":"text","text":"local notes"}}]}}}`)
@@ -1626,10 +1607,14 @@ func TestAgyWindowsOrderAndSubagentGenMetadataUsage(t *testing.T) {
 		t.Fatalf("subagent per-model TurnUsage = %+v", usages[0].Models)
 	}
 
-	// Second read without new rows emits nothing (no double-counting).
-	r.d.mu.Lock()
-	r.d.readSubagentUsageLocked(subID, true)
-	r.d.mu.Unlock()
+	// The next turn asks the same subagent, and its store has no new rows: not counted twice.
+	send(t, r.d, "in-next", "go on")
+	p = r.next("session/prompt")
+	r.feed(
+		upd(`{"sessionUpdate":"tool_call","toolCallId":"tc-sub-2","name":"invoke_subagent","status":"in_progress","rawInput":{"Task":"audit"}}`),
+		upd(`{"sessionUpdate":"tool_call_update","toolCallId":"tc-sub-2","name":"invoke_subagent","status":"completed","rawOutput":{"conversationId":"`+subID+`"}}`),
+	)
+	r.answer(p, `{"stopReason":"end_turn"}`)
 	if got := find[agent.TurnUsage](r.take()); len(got) != 0 {
 		t.Fatalf("expected no duplicate subagent usage on second read, got %+v", got)
 	}

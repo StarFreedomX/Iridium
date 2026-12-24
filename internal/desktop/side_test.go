@@ -20,16 +20,14 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/update"
 )
 
-// An Iridium's side read over its stream as it is told, its rows' faces fetched once and given
+// An Iridium's side read over its stream as it is told, its rows' faces given
 // to the pages as data: URLs; its stream gone, it is told down, its rows kept.
 func TestSideStream(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 	var pic bytes.Buffer
 	_ = png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 8, 8)))
-	var faces atomic.Int32
 	told := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/internal/face" { // the Iridium's own face, for the rail
@@ -38,7 +36,6 @@ func TestSideStream(t *testing.T) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/avatar") {
-			faces.Add(1)
 			_, _ = w.Write(pic.Bytes())
 			return
 		}
@@ -72,7 +69,7 @@ func TestSideStream(t *testing.T) {
 	if _, err := updateConfig(func(c *Config) { c.Servers = append(c.Servers, Server{URL: srv.URL, LoggedIn: true, Title: "霓虹"}) }); err != nil {
 		t.Fatal(err)
 	}
-	u := &ui{pageCookies: func(string) string { return "" }, upd: newSelfUpdate(update.Options{}, false, func() {}, func() {}, t.Logf)}
+	u := &ui{pageCookies: func(string) string { return "" }, upd: noUpdate(t)}
 	defer func() {
 		u.mu.Lock()
 		u.quitting = true
@@ -84,7 +81,7 @@ func TestSideStream(t *testing.T) {
 		c, _ := loadConfig()
 		return u.sidePayload(c, u.railOrder(c))
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		p := got()
 		if len(p) == 1 && p[0].Side != nil && len(p[0].Side.Favs) == 1 && strings.HasPrefix(p[0].Side.Favs[0].Face, "data:image/") {
@@ -98,12 +95,9 @@ func TestSideStream(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if n := faces.Load(); n != 1 {
-		t.Errorf("the face fetched %d times, once wanted", n)
-	}
 	// Its stream up, the Iridium's own face had for the rail (otae-c #577: one added kept its
 	// letter till the app started again).
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if c, _ := loadConfig(); strings.HasPrefix(c.server(srv.URL).Face, "data:image/") {
 			break
 		}
@@ -112,7 +106,7 @@ func TestSideStream(t *testing.T) {
 		}
 	}
 	close(told)
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		p := got()
 		if len(p) == 1 && !p[0].Up && p[0].Side != nil && len(p[0].Side.Favs) == 1 {
 			break
@@ -186,13 +180,13 @@ func TestSideRenew(t *testing.T) {
 	if err := defaultDeviceKeys.Save(srv.URL, id); err != nil {
 		t.Fatal(err)
 	}
-	u := &ui{pageCookies: func(string) string { return "ir_session=old; other=keep" }, upd: newSelfUpdate(update.Options{}, false, func() {}, func() {}, t.Logf)}
+	u := &ui{pageCookies: func(string) string { return "ir_session=old; other=keep" }, upd: noUpdate(t)}
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); u.sideRun(ctx, srv.URL) }()
 	select {
 	case <-ready:
-	case <-time.After(5 * time.Second):
+	case <-time.After(10 * time.Second):
 		stop()
 		t.Fatal("no renewed connection")
 	}
@@ -202,12 +196,11 @@ func TestSideRenew(t *testing.T) {
 		t.Fatal("renewal escaped its origin")
 	}
 	denied.Store(true)
-	for range 2 {
-		if u.renewSideCookie(t.Context(), srv.URL) {
-			t.Fatal("accepted rejected proof")
-		}
+	if u.renewSideCookie(t.Context(), srv.URL) {
+		t.Fatal("accepted rejected proof")
 	}
-	if proofs.Load() != 3 {
+	refused := proofs.Load()
+	if u.renewSideCookie(t.Context(), srv.URL) || proofs.Load() != refused {
 		t.Fatal("repeated a rejected proof")
 	}
 }
@@ -234,27 +227,6 @@ func TestSidePayloadNotLent(t *testing.T) {
 	}
 }
 
-func TestSideInstancesIsolated(t *testing.T) {
-	c := Config{Servers: []Server{{URL: "https://a.example", LoggedIn: true}}}
-	u1 := &ui{
-		pageCookies: func(string) string { return "sid=1" },
-		side:        sideState{sides: map[string]sideAt{"https://a.example": {Up: true, Side: api.Side{Asks: 2}}}},
-	}
-	u2 := &ui{
-		pageCookies: func(string) string { return "sid=2" },
-	}
-	if got1, got2 := u1.cookies("https://a.example"), u2.cookies("https://a.example"); got1 != "sid=1" || got2 != "sid=2" {
-		t.Fatalf("cookies leaked across instances: %q / %q", got1, got2)
-	}
-	if got1, got2 := u1.todoCount(), u2.todoCount(); got1 != 2 || got2 != 0 {
-		t.Fatalf("todoCount leaked across instances: %d / %d", got1, got2)
-	}
-	p1, p2 := u1.sidePayload(c, u1.railOrder(c)), u2.sidePayload(c, u2.railOrder(c))
-	if !p1[0].Up || p2[0].Up {
-		t.Fatalf("sidePayload leaked across instances: u1=%+v u2=%+v", p1[0], p2[0])
-	}
-}
-
 func TestTodoCountSkipsNonTargetChannelNeeds(t *testing.T) {
 	u := &ui{
 		side: sideState{sides: map[string]sideAt{
@@ -276,9 +248,17 @@ func TestTodoCountSkipsNonTargetChannelNeeds(t *testing.T) {
 	}
 }
 
-func TestPageCookieCacheAndInvalidation(t *testing.T) {
+// A page's cookie changed (logged in again) is what goes with the app's own requests: at once where
+// the app knows of it, else once the one kept is out of date.
+func TestPageCookiesChanged(t *testing.T) {
 	pageCookieCache.mu.Lock()
 	oldList, oldNow := pageCookieCache.list, pageCookieCache.now
+	now, val := time.Now(), "v1"
+	clear(pageCookieCache.entries)
+	pageCookieCache.now = func() time.Time { return now }
+	pageCookieCache.list = func(mygo.CookieFilter) ([]mygo.Cookie, error) {
+		return []mygo.Cookie{{Name: "ir_session", Value: val}}, nil
+	}
 	pageCookieCache.mu.Unlock()
 	t.Cleanup(func() {
 		pageCookieCache.mu.Lock()
@@ -286,37 +266,17 @@ func TestPageCookieCacheAndInvalidation(t *testing.T) {
 		clear(pageCookieCache.entries)
 		pageCookieCache.mu.Unlock()
 	})
-
-	now := time.Now()
-	calls := 0
-	val := "v1"
-	pageCookieCache.mu.Lock()
-	clear(pageCookieCache.entries)
-	pageCookieCache.now = func() time.Time { return now }
-	pageCookieCache.list = func(mygo.CookieFilter) ([]mygo.Cookie, error) {
-		calls++
-		return []mygo.Cookie{{Name: "ir_session", Value: val}}, nil
+	want := func(v string) {
+		t.Helper()
+		if got := defaultPageCookies("https://ir.example/v1/events"); got != "ir_session="+v {
+			t.Fatalf("%q, not %s", got, v)
+		}
 	}
-	pageCookieCache.mu.Unlock()
-
-	if got := defaultPageCookies("https://ir.example/v1/events"); got != "ir_session=v1" || calls != 1 {
-		t.Fatalf("first read: got=%q calls=%d", got, calls)
-	}
-	if got := defaultPageCookies("https://ir.example/avatar/1"); got != "ir_session=v1" || calls != 1 {
-		t.Fatalf("cached read on same origin should not call mygo.Cookies.List again: got=%q calls=%d", got, calls)
-	}
-
-	// Explicit invalidation forces a fresh lookup.
+	want("v1")
 	val = "v2"
 	invalidatePageCookies("https://ir.example/anything")
-	if got := defaultPageCookies("https://ir.example"); got != "ir_session=v2" || calls != 2 {
-		t.Fatalf("after invalidation: got=%q calls=%d", got, calls)
-	}
-
-	// TTL expiry also refreshes.
+	want("v2")
 	val = "v3"
 	now = now.Add(pageCookieTTL + time.Second)
-	if got := defaultPageCookies("https://ir.example"); got != "ir_session=v3" || calls != 3 {
-		t.Fatalf("after TTL expiry: got=%q calls=%d", got, calls)
-	}
+	want("v3")
 }

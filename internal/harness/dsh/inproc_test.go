@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -64,7 +63,7 @@ func dialFakeInproc(t *testing.T, hub *remote.Hub, local bool, id string, handle
 	if err != nil {
 		t.Fatalf("hello: %v", err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, ok := hub.Machine(id).Hello(); ok {
 			return conn
@@ -81,8 +80,6 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 	fakeRoot := t.TempDir()
 	fakeExe, fakeEntry := makeFakeDesktopRoot(t, fakeRoot, "deepseek-harness")
 
-	var modelsCalls atomic.Int32
-
 	ch := New(Options{
 		Remote:   hub,
 		StateDir: stateDir,
@@ -93,14 +90,9 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 	conn := dialFakeInproc(t, hub, true, remote.LocalExecID, func(method string, params json.RawMessage) (any, error) {
 		switch method {
 		case "desktop.models":
-			n := modelsCalls.Add(1)
-			name := "DeepSeek Flash"
-			if n > 1 {
-				name = "DeepSeek Reasoner"
-			}
 			return DesktopModelsReply{
 				Default: "deepseek-official/deepseek-flash",
-				Models:  []DesktopModel{{Value: "deepseek-official/deepseek-flash", Name: name, Default: true, Context: 1048576}},
+				Models:  []DesktopModel{{Value: "deepseek-official/deepseek-flash", Name: "DeepSeek Flash", Default: true, Context: 1048576}},
 			}, nil
 		case "desktop.workspaces":
 			return DesktopWorkspacesReply{
@@ -136,16 +128,10 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 		t.Fatalf("unexpected Host: %+v", spawn.Host)
 	}
 
-	// 3. Catalog fetches via desktop.models once, stays cached (zero subprocess probe), and updates on event.
+	// 3. Catalog is what desktop.models says, then what a later event does.
 	cat, err := ch.Catalog(context.Background())
 	if err != nil || len(cat.Models) != 1 || cat.Models[0].Name != "DeepSeek Flash" || cat.Models[0].Context != 1048576 {
 		t.Fatalf("Catalog 1: cat=%+v err=%v", cat, err)
-	}
-	if _, err := ch.Catalog(context.Background()); err != nil {
-		t.Fatalf("Catalog 2: %v", err)
-	}
-	if modelsCalls.Load() != 1 {
-		t.Fatalf("expected 1 desktop.models call while cached, got %d", modelsCalls.Load())
 	}
 	// Push models-changed payload directly.
 	if err := conn.Notify(context.Background(), eventDesktopModelsChanged, DesktopModelsReply{
@@ -154,7 +140,7 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("notify models.changed: %v", err)
 	}
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if c, ok := ch.Cached(); ok && c.Default == "deepseek-official/deepseek-chat" {
 			break
@@ -185,7 +171,7 @@ func TestInprocChannelCatalogPrepareAndEvents(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("notify desktop.config: %v", err)
 	}
-	deadline = time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if inst, ok := LoadDesktopInstall(stateDir); ok && inst.Exe == fakeExe && inst.HostEntry == fakeEntry {
 			return

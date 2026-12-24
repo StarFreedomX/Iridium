@@ -1,8 +1,7 @@
-// A group at a computer joined here goes grey while that computer is not connected (kumo,
-// 2026-12-09), as a node's group does: its row, its channels, its owner's badge; 已断开 after its
-// name, its "+" taking no press, saying why; its channels still opened. One gone as the page opens
-// is grey at once; one seen connected, once it has stayed gone (machines.tsx useAway); back as soon
-// as it is connected again.
+// A group at a computer joined here is away while that computer is not connected (kumo, 2026-12-09),
+// as a node's group is: 已断开 after its name, its "+" taking no press; its channels still opened.
+// One gone as the page opens is away at once; one seen connected, once it has stayed gone
+// (machines.tsx useAway); back as soon as it is connected again.
 import { Tooltip } from "@base-ui/react/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -11,7 +10,6 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { Apps, Session, Workspace } from "../src/api/types.gen";
 import { t } from "../src/i18n";
-import { AWAY_AFTER } from "../src/machines";
 import { Sidebar } from "../src/sidebar";
 import { buildTree } from "../src/tree";
 
@@ -70,52 +68,41 @@ function mount() {
   return { host, root: createRoot(host) };
 }
 
-/** What the page shows of the group at the computer, and of this computer's. */
-function seen(host: HTMLElement) {
+/** Whether the group at the computer is said away, its "+" off with it; this computer's never is. */
+function away(host: HTMLElement) {
   const group = host.querySelector<HTMLElement>('[data-flip="w:w2"]')!;
-  const chan = host.querySelector<HTMLElement>('[data-flip="s:r"]')!;
-  const here = host.querySelector<HTMLElement>('[data-flip="w:w1"]')!;
-  const plus = group.querySelector<HTMLButtonElement>(`[aria-label="${t("nav.newHere", { ws: "app" })}"]`)!;
-  return {
-    grey: group.classList.contains("opacity-60"),
-    said: group.textContent?.includes(t("status.offline")) ?? false,
-    badge: group.querySelector("[data-owner]")?.hasAttribute("data-off") ?? false,
-    chanGrey: chan.classList.contains("opacity-60"),
-    plusOff: plus.disabled,
-    hereGrey: here.classList.contains("opacity-60") || !!here.textContent?.includes(t("status.offline")),
-    chan,
-  };
+  const said = !!group.textContent?.includes(t("status.offline"));
+  expect(group.querySelector<HTMLButtonElement>(`[aria-label="${t("nav.newHere", { ws: "app" })}"]`)!.disabled).toBe(said);
+  expect(host.querySelector('[data-flip="w:w1"]')!.textContent).not.toContain(t("status.offline"));
+  return said;
 }
 
-test("gone as the page opens: grey at once, its channels read; back as soon as it connects", async () => {
+test("gone as the page opens: away at once, its channels still opened; back as soon as it connects", async () => {
   const { host, root } = mount();
   await draw(root, "mA", false);
-  let s = seen(host);
-  expect(s).toMatchObject({ grey: true, said: true, badge: true, chanGrey: true, plusOff: true, hereGrey: false });
-  // Its channels opened all the same.
+  expect(away(host)).toBe(true);
   onSelect.mockClear();
-  await act(async () => s.chan.click());
+  await act(async () => host.querySelector<HTMLElement>('[data-flip="s:r"]')!.click());
   expect(onSelect).toHaveBeenCalledWith("r");
 
   await draw(root, "mA", true);
-  s = seen(host);
-  expect(s).toMatchObject({ grey: false, said: false, badge: false, chanGrey: false, plusOff: false, hereGrey: false });
+  expect(away(host)).toBe(false);
   await act(async () => root.unmount());
 });
 
-test("seen connected, then gone: grey once it stays gone, back at once", async () => {
+test("seen connected, then gone: away once it stays gone, back at once", async () => {
   const { host, root } = mount();
   await draw(root, "mB", true);
-  expect(seen(host)).toMatchObject({ grey: false, said: false, badge: false, chanGrey: false, plusOff: false });
+  expect(away(host)).toBe(false);
 
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await draw(root, "mB", false);
   // Gone a moment is not said gone.
-  expect(seen(host)).toMatchObject({ grey: false, said: false, plusOff: false });
-  await act(async () => void vi.advanceTimersByTime(AWAY_AFTER));
-  expect(seen(host)).toMatchObject({ grey: true, said: true, badge: true, chanGrey: true, plusOff: true, hereGrey: false });
+  expect(away(host)).toBe(false);
+  await act(async () => void vi.runOnlyPendingTimers());
+  expect(away(host)).toBe(true);
 
   await draw(root, "mB", true);
-  expect(seen(host)).toMatchObject({ grey: false, said: false, badge: false, chanGrey: false, plusOff: false });
+  expect(away(host)).toBe(false);
   await act(async () => root.unmount());
 });

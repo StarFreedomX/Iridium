@@ -24,11 +24,12 @@ import (
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
-// quickTerms makes the waits of a terminal's readings short.
+// quickTerms makes the wait of a terminal's reading short once it asks something. One silent
+// that asks nothing is waited for: a slow start of its shell is no answer.
 func quickTerms(t *testing.T) {
 	t.Helper()
 	qa, qs, tot := term.QuietAsking, term.QuietSilent, term.Total
-	term.QuietAsking, term.QuietSilent, term.Total = 200*time.Millisecond, time.Second, 20*time.Second
+	term.QuietAsking, term.QuietSilent, term.Total = 200*time.Millisecond, 20*time.Second, 20*time.Second
 	t.Cleanup(func() { term.QuietAsking, term.QuietSilent, term.Total = qa, qs, tot })
 }
 
@@ -218,14 +219,8 @@ func TestTerminalAtAComputer(t *testing.T) {
 		done := make(chan struct{})
 		go func() { _ = exe.Run(ctx); close(done) }()
 		t.Cleanup(func() { cancel(); <-done; exe.Close() })
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if _, ok := hub.Machine(tok.App.ID).Hello(); ok {
-				return tok.App.ID
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("no executor")
-			}
-		}
+		l.joined(hub, tok.App.ID)
+		return tok.App.ID
 	}
 	pc := join("pc", executor.Options{Shell: true})
 	join("old", executor.Options{Shell: true, NoTerm: true})

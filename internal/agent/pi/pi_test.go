@@ -56,10 +56,10 @@ func replay(t *testing.T, name string) *harness {
 	h.d = New(Options{Emit: h.record, IDPrefix: "ir-test-", Logf: t.Logf})
 	h.d.spawned = true
 	h.d.Attach(h.write, 1)
-	// The attach's get_state answered first, as pi answers it before any prompt's run.
-	for deadline := time.Now().Add(2 * time.Second); len(find[agent.Started](h)) == 0; time.Sleep(time.Millisecond) {
+	// The attach's own questions answered first, as pi answers them before any prompt's run.
+	for deadline := time.Now().Add(15 * time.Second); len(find[agent.Hello](h)) == 0; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatal("no get_state at attach")
+			t.Fatal("no hello at attach")
 		}
 	}
 	var off int64
@@ -82,11 +82,10 @@ func replay(t *testing.T, name string) *harness {
 	}
 	feedUntil(int64(len(out)))
 	h.ops.Wait()
-	time.Sleep(20 * time.Millisecond)
-	select {
-	case extra := <-h.writes:
-		t.Fatalf("an extra write: %v", extra)
-	default:
+	// Nothing more was written: the answer to a dialog opened now is the next write.
+	h.d.Feed([]byte(`{"type":"extension_ui_request","id":"last","method":"confirm","title":"test"}`), false)
+	if got := h.next(); got["id"] != "last" {
+		t.Fatalf("an extra write: %v", got)
 	}
 	return h
 }
@@ -166,7 +165,7 @@ func (h *harness) next() map[string]any {
 	select {
 	case got := <-h.writes:
 		return got
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		h.t.Fatal("the driver wrote nothing")
 	}
 	return nil
@@ -289,7 +288,7 @@ func find[T agent.Event](h *harness) []T {
 func TestTurn(t *testing.T) {
 	h := replay(t, "turn")
 	k := h.kinds()
-	// Started and Hello come from the attach's own questions, whenever they are answered.
+	// Started and Hello come from the attach's own questions.
 	k = slices.DeleteFunc(k, func(s string) bool { return s == "Started" || s == "Hello" })
 	want := []string{"TurnStart", "StateChange:running", "Taken", "TurnUsage", "ToolStart", "ToolDone", "TextDelta", "TurnUsage", "MessageDone", "StateChange:idle", "TurnEnd"}
 	if !reflect.DeepEqual(k, want) {
@@ -398,10 +397,14 @@ func TestApprovals(t *testing.T) {
 
 func TestCompact(t *testing.T) {
 	h := replay(t, "compact")
-	k := slices.DeleteFunc(h.kinds(), func(s string) bool { return s == "Started" || s == "Hello" })
-	want := []string{"Taken", "TurnStart", "StateChange:compacting", "Compacted", "StateChange:idle", "TurnEnd"}
+	// Taken is told by Send as it returns, which pi's first words may come before.
+	k := slices.DeleteFunc(h.kinds(), func(s string) bool { return s == "Started" || s == "Hello" || s == "Taken" })
+	want := []string{"TurnStart", "StateChange:compacting", "Compacted", "StateChange:idle", "TurnEnd"}
 	if !reflect.DeepEqual(k, want) {
 		t.Fatalf("events\n  %v\nwant\n  %v", k, want)
+	}
+	if tk := find[agent.Taken](h); len(tk) != 1 {
+		t.Errorf("taken %+v", tk)
 	}
 	if c := find[agent.Compacted](h)[0]; c.Before == 0 || c.Failed {
 		t.Errorf("compacted %+v", c)
@@ -433,12 +436,25 @@ func TestSetModel(t *testing.T) {
 	}
 }
 
-// pi has already switched models when it reports the available thinking levels.
+// A level the model switched to does not take is dropped, not asked for: pi would take it as off
+// without a word.
 func TestSwitchDropsUnsupportedLevel(t *testing.T) {
-	h := replay(t, "set-model")
-	h.d.mu.Lock()
-	h.d.effort = "xhigh"
-	h.d.mu.Unlock()
+	h := &harness{t: t, writes: make(chan map[string]any, 4), result: map[string]any{}}
+	h.d = New(Options{Emit: h.record, Logf: t.Logf})
+	h.d.spawned = true
+	h.d.Attach(func(line []byte) error {
+		var m map[string]any
+		if json.Unmarshal(line, &m) == nil && m["type"] == "get_state" {
+			go h.d.Feed([]byte(fmt.Sprintf(`{"id":%q,"type":"response","command":"get_state","success":true,"data":{"model":{"id":"deepseek-v4-pro","provider":"deepseek"},"thinkingLevel":"xhigh","sessionId":"s"}}`, m["id"])), false)
+			return nil
+		}
+		return h.write(line)
+	}, 1)
+	for deadline := time.Now().Add(15 * time.Second); len(find[agent.Hello](h)) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no hello")
+		}
+	}
 	done := make(chan error, 1)
 	go func() { done <- h.d.SetModel(t.Context(), "deepseek/deepseek-flash") }()
 	req := h.next()
@@ -446,10 +462,12 @@ func TestSwitchDropsUnsupportedLevel(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	h.d.mu.Lock()
-	defer h.d.mu.Unlock()
-	if h.d.model != "deepseek/deepseek-flash" || h.d.effort != "" {
-		t.Fatalf("switch: model=%q effort=%q", h.d.model, h.d.effort)
+	st := find[agent.Started](h)
+	if first := st[0]; first.Effort != "xhigh" {
+		t.Fatalf("started %+v", first)
+	}
+	if last := st[len(st)-1]; last.Model != "deepseek/deepseek-flash" || last.Effort != "" || h.result["level"] != nil {
+		t.Errorf("switched %+v, level set %v", last, h.result["level"])
 	}
 }
 
@@ -467,9 +485,11 @@ func TestSpawn(t *testing.T) {
 	}
 	ext := filepath.Join(state, ExtensionFile)
 	fsExt := filepath.Join(state, PassthroughFile)
-	want := filepath.Join(bin, "pi") + " --mode rpc --session-id s1 --append-system-prompt " + pf + " --model opencode-go/deepseek-v4.1-flash --thinking low -e " + ext + " -e " + fsExt
-	if got := strings.Join(spec.Argv, " "); got != want {
-		t.Errorf("argv\n  %s\nwant\n  %s", got, want)
+	argv := strings.Join(spec.Argv, " ") + " "
+	for _, want := range []string{" --mode rpc ", " --session-id s1 ", " --append-system-prompt " + pf + " ", " --model opencode-go/deepseek-v4.1-flash ", " --thinking low ", " -e " + ext + " ", " -e " + fsExt + " "} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("argv without %q: %s", want, argv)
+		}
 	}
 	resumed, err := d.Spawn(agent.SpawnOptions{Session: "s1", Resume: true, Cwd: "/next", Env: env, Program: "pi", SystemPromptFile: pf})
 	if err != nil {
@@ -478,12 +498,14 @@ func TestSpawn(t *testing.T) {
 	if resumed.Cwd != "/next" || !strings.Contains(strings.Join(resumed.Argv, " ")+" ", " --session s1 ") {
 		t.Fatalf("resume in %q: %v", resumed.Cwd, resumed.Argv)
 	}
-	slices.Sort(spec.Env)
-	if w := []string{"DEEPSEEK_API_KEY=d", "IRIDIUM_SESSION=s1", "PATH=" + bin}; !reflect.DeepEqual(spec.Env, w) {
-		t.Errorf("env %v", spec.Env)
+	// Claude's keys and what a parent session hands down are dropped, pi's own kept.
+	for k, want := range map[string]string{"ANTHROPIC_API_KEY": "", "ANTHROPIC_BASE_URL": "", "CLAUDE_CODE_OAUTH_TOKEN": "", "CLAUDE_CONFIG_DIR": "", "CLAUDECODE": "", "AI_AGENT": "", "IRIDIUM_SESSION": "s1", "DEEPSEEK_API_KEY": "d"} {
+		if got := agent.GetEnv(spec.Env, k); got != want {
+			t.Errorf("env %s=%q, want %q", k, got, want)
+		}
 	}
-	if b, _ := os.ReadFile(ext); !bytes.Equal(b, approvalSource) || !bytes.Contains(b, []byte(`iridium: "approval"`)) || !bytes.Contains(b, []byte("signal: ctx.signal")) {
-		t.Errorf("extension %q", b)
+	if b, err := os.ReadFile(ext); err != nil || len(b) == 0 {
+		t.Errorf("extension %q %v", b, err)
 	}
 	spec, _ = d.Spawn(agent.SpawnOptions{Session: "s1", Env: env, Program: "pi", SystemPromptFile: pf})
 	if slices.Contains(spec.Argv, ext) {

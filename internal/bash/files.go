@@ -1223,7 +1223,11 @@ func realpath(t *tool) int {
 			continue
 		}
 		if to := o.val["+to"]; to != "" {
-			if r, err := filepath.Rel(t.path(to), at); err == nil {
+			from := t.path(to)
+			if r, err := filepath.EvalSymlinks(from); err == nil && !o.has("s") {
+				from = r
+			}
+			if r, err := filepath.Rel(from, at); err == nil {
 				at = r
 			}
 		}

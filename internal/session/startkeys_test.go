@@ -151,6 +151,16 @@ func TestStartKeys(t *testing.T) {
 	}
 	press("o.u.w")
 
+	// What another session created with the same pick gives its agent.
+	launched := func() string {
+		t.Helper()
+		n := len(k.given())
+		if _, err := r.m.Create(bg, api.NewSession{Agent: api.AgentAgy, Cwd: r.cwd, Attach: "o.u.w"}, "网页"); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "another launch", func() bool { return len(k.given()) > n })
+		return k.given()[n]
+	}
 	// Not for the preset the session runs with: its head disabled, the pick not given.
 	k.mu.Lock()
 	k.def = "p0"
@@ -158,12 +168,9 @@ func TestStartKeys(t *testing.T) {
 	if s := shown("effort"); !strings.Contains(s, "disabled") {
 		t.Errorf("another preset: %s", s)
 	}
-	h, _ := r.m.get(id)
-	h.mu.Lock()
-	if p := h.launchPickLocked(); p != "" {
+	if p := launched(); p != "" {
 		t.Errorf("given for another preset: %q", p)
 	}
-	h.mu.Unlock()
 	// Its preset not known (none kept): taken as it is, the agent's to refuse.
 	k.mu.Lock()
 	k.def = ""
@@ -171,11 +178,9 @@ func TestStartKeys(t *testing.T) {
 	if s := shown("effort"); strings.Contains(s, "disabled") {
 		t.Errorf("preset not known: %s", s)
 	}
-	h.mu.Lock()
-	if p := h.launchPickLocked(); p != "o.u.w" {
+	if p := launched(); p != "o.u.w" {
 		t.Errorf("preset not known: given %q", p)
 	}
-	h.mu.Unlock()
 	k.mu.Lock()
 	k.def = "p1"
 	k.mu.Unlock()
@@ -223,11 +228,12 @@ func TestStartKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the stop", func(s *api.SessionState) bool { return !s.Live })
+	n := len(k.given())
 	if _, err := r.m.Send(bg, id, "two", "网页"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the second launch", func() bool { return len(k.given()) == 2 })
-	if g := k.given(); g[1] != "" {
+	waitFor(t, "the second launch", func() bool { return len(k.given()) > n })
+	if g := k.given(); g[n] != "" {
 		t.Errorf("given again: %q", g)
 	}
 }

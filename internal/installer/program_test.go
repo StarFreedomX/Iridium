@@ -18,7 +18,7 @@ func TestPackageSourceAndPreflight(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix package layouts")
 	}
-	root := t.TempDir()
+	root, _ := filepath.EvalSymlinks(t.TempDir())
 	bin := filepath.Join(root, "bin")
 	pkg := filepath.Join(root, "lib/node_modules/@deepseek-ai/dsh")
 	for _, dir := range []string{bin, pkg} {

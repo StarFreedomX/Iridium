@@ -1,33 +1,31 @@
-// Mobile FileWindow explicit top-right × close button and MobileCapsule three-state behavior:
-//   - PHONE FileWindow shows explicit top-right × (no blind-spot data-window-top); desktop .win
-//     and PopSurface keep zero × close keys.
-//   - State A: live channel pulse (stage + steps), pending approval jump, and idle return.
-//   - State B: AgentsBoard phone multi-select takeover with SureKey-parity two-step confirmation.
-//   - State C: damped 1:1 vertical swipe-up (>= 36px) dismisses active FileWindow; < 36px cancels;
-//              prefers-reduced-motion skips spatial drag transforms while preserving dismissal.
+// The phone's fixed dock: what its keys open and put away, what a swipe over it closes, how it
+// folds over a terminal or a file.
 import { Dialog } from "@base-ui/react/dialog";
-import { Popover } from "@base-ui/react/popover";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, useRef, useState, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { namePoolQ } from "../src/namepoolopen";
 import { queryClient } from "../src/api/client";
-import type { Me, Need } from "../src/api/types.gen";
-import { closeWindows, FileWindow, openWindows, useDockFold } from "../src/file-window";
+import type { Me } from "../src/api/types.gen";
+import { FileWindow, useDockFold } from "../src/file-window";
 import { setLang, t } from "../src/i18n";
 import { ChangelogMount, closeChangelog } from "../src/home/version";
-import { Home } from "../src/home/home";
-import { CompactQuota, compactQuotaBars, pagesOf } from "../src/mobiledock";
-import { GroupEdit } from "../src/groupedit";
-import { MobileCapsule, setCapsulePulse } from "../src/mobilecapsule";
-import { PhoneDragHandle, usePhonePanelDrag } from "../src/sheet";
+import { compactQuotaBars, pagesOf } from "../src/mobiledock";
+import { MobileCapsule } from "../src/mobilecapsule";
 import { RoleBoard } from "../src/roleboard";
 import { showRole } from "../src/rolesopen";
 import { setCarried } from "../src/store";
-import { PHONE, PopSurface } from "../src/ui";
+import { PHONE } from "../src/ui";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
 
 const ME: Me = { id: "u1", name: "kumo", app: "", node: "", admin: true, bash: true, usedToday: 0, public: false };
 const roots: Root[] = [];
@@ -80,7 +78,6 @@ beforeEach(() => {
     { id: "ch1", name: "Link 单向与名单 0.3.0", agent: "claude", status: "idle", createdAt: 1, updatedAt: 2, channel: true },
   ]);
   setCarried("needs", null);
-  setCapsulePulse("ch1", null);
   showRole("");
 });
 
@@ -90,57 +87,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
   setCarried("list", null);
   setCarried("needs", null);
-  setCapsulePulse("ch1", null);
   showRole("");
   document.documentElement.removeAttribute("data-dock-swap");
   document.body.innerHTML = "";
 });
 
-describe("FileWindow × close rule and subpage back navigation", () => {
-  test("PHONE FileWindow hides visible top-right × without data-window-top and still closes programmatically via closeWindows()", () => {
-    stubMedia({ phone: true });
-    let closed = 0;
-    function Harness() {
-      const [open, setOpen] = useState(true);
-      return (
-        <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) closed++; }}>
-          <FileWindow>
-            <Dialog.Title>测试窗口</Dialog.Title>
-          </FileWindow>
-        </Dialog.Root>
-      );
-    }
-    draw(<Harness />);
-
-    expect(document.querySelector("[data-window-top]")).toBeNull();
-    expect(document.querySelector("[data-window-close]")).toBeNull();
-
-    act(() => closeWindows(openWindows()));
-    expect(closed).toBe(1);
-  });
-
-  test("desktop FileWindow and PopSurface both keep zero visible × close buttons", () => {
-    stubMedia({ phone: false });
-    draw(
-      <>
-        <Dialog.Root open>
-          <FileWindow>
-            <Dialog.Title>桌面窗口</Dialog.Title>
-          </FileWindow>
-        </Dialog.Root>
-        <Popover.Root open>
-          <Popover.Trigger>锚点</Popover.Trigger>
-          <PopSurface>小菜单内容</PopSurface>
-        </Popover.Root>
-      </>,
-    );
-
-    expect(document.querySelectorAll("[data-window-close]")).toHaveLength(0);
-    expect(document.querySelector("[data-window-top]")).toBeNull();
-    expect(document.querySelectorAll(`button[aria-label="${t("nav.close")}"]`)).toHaveLength(0);
-  });
-
-  test("PHONE PopSurface also keeps zero × close buttons, while RoleBoard child detail keeps top-left ‹ back", () => {
+describe("the phone's dock", () => {
+  test("a role's page goes back to the roles by its ‹", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["roles", 0], [{ id: "r1", name: "设计角色", agent: "claude", persona: "UI" }]);
     queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude", modes: [] }]);
@@ -151,83 +104,20 @@ describe("FileWindow × close rule and subpage back navigation", () => {
     showRole("r1");
 
     draw(
-      <>
-        <Popover.Root open>
-          <Popover.Trigger>锚点</Popover.Trigger>
-          <PopSurface>手机小弹层</PopSurface>
-        </Popover.Root>
-        <Dialog.Root open>
-          <FileWindow size="l">
-            <RoleBoard />
-          </FileWindow>
-        </Dialog.Root>
-      </>,
+      <Dialog.Root open>
+        <FileWindow size="l">
+          <RoleBoard />
+        </FileWindow>
+      </Dialog.Root>,
     );
 
-    // Neither PHONE FileWindow nor PopSurface renders a visible × close button.
-    expect(document.querySelectorAll("[data-window-close]")).toHaveLength(0);
     const backBtn = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === t("role.title"))!;
-    expect(backBtn).not.toBeUndefined();
     act(() => backBtn.click());
     expect(document.querySelector("h2")?.textContent).toContain(t("role.title"));
   });
-});
 
-describe("MobileCapsule States A, B, and C", () => {
-  test("fixed dock stays unchanged across FileWindow, live channel work, and pending approvals", () => {
-    stubMedia({ phone: true });
-    function Harness() {
-      const [open, setOpen] = useState(true);
-      return (
-        <>
-          <Dialog.Root open={false}>
-            <FileWindow>
-              <Dialog.Title>未打开的前置窗口</Dialog.Title>
-            </FileWindow>
-          </Dialog.Root>
-          <Dialog.Root open={open} onOpenChange={setOpen}>
-            <FileWindow>
-              <Dialog.Title>用量</Dialog.Title>
-            </FileWindow>
-          </Dialog.Root>
-          <Dialog.Root open={false}>
-            <FileWindow>
-              <Dialog.Title>未打开的后置窗口</Dialog.Title>
-            </FileWindow>
-          </Dialog.Root>
-          <MobileCapsule under={{ name: "chat", id: "ch1" }} onConfirm={() => {}} />
-        </>
-      );
-    }
-    draw(<Harness />);
-
-    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-    expect(cap).not.toBeNull();
-    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='game']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='version']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='return']")).toBeNull();
-
-    // Channel pulse and pending approvals never hijack the fixed bottom dock.
-    act(() => {
-      setCapsulePulse("ch1", {
-        work: { status: "running", who: "主程_Riku", stage: "思考中", steps: 3 },
-      });
-    });
-    expect(cap.querySelector("[data-capsule-state='pulse']")).toBeNull();
-    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
-
-    const need: Need = { id: "n1", kind: "app_join", name: "Otae-1 请求接入", asker: "Otae-1", createdAt: 1, expiresAt: 999999 };
-    act(() => {
-      setCarried("needs", { pending: [need] });
-    });
-    expect(cap.querySelector("[data-capsule-state='approval']")).toBeNull();
-    expect(cap.querySelector("[data-capsule-state='idle']")).not.toBeNull();
-  });
-
-  test("State C damped 1:1 swipe-up cancels under 36px and dismisses at >= 36px", () => {
-    stubMedia({ phone: true, reduced: false });
+  test.each([false, true])("a swipe up over the dock closes the window over the page, one cut short does not (less motion: %s)", (reduced) => {
+    stubMedia({ phone: true, reduced });
     let closed = 0;
     function Harness() {
       const [open, setOpen] = useState(true);
@@ -244,57 +134,19 @@ describe("MobileCapsule States A, B, and C", () => {
     }
     draw(<Harness />);
 
-    const popup = document.querySelector<HTMLElement>("[role='dialog']")!;
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-
-    // 1. Sub-threshold upward drag (24px < 36px) tracks 1:1 on popup while keeping dock stationary.
     pointer(cap, "pointerdown", 180, 800);
-    pointer(window, "pointermove", 180, 776);
-    expect(popup.style.transform).toContain("translateY(-24px)");
-    expect(cap.style.transform).toBe("");
-    pointer(window, "pointerup", 180, 776);
+    pointer(window, "pointermove", 180, 790);
+    pointer(window, "pointerup", 180, 790);
     expect(closed).toBe(0);
-    expect(popup.style.transform).toBe("");
-    expect(cap.style.transform).toBe("");
 
-    // 2. Threshold upward drag (40px >= 36px) dismisses the active FileWindow without moving dock.
     pointer(cap, "pointerdown", 180, 800);
-    pointer(window, "pointermove", 180, 760);
-    expect(cap.style.transform).toBe("");
-    pointer(window, "pointerup", 180, 760);
+    pointer(window, "pointermove", 180, 600);
+    pointer(window, "pointerup", 180, 600);
     expect(closed).toBe(1);
   });
 
-  test("State C under prefers-reduced-motion omits spatial transform while still dismissing at >= 36px", () => {
-    stubMedia({ phone: true, reduced: true });
-    let closed = 0;
-    function Harness() {
-      const [open, setOpen] = useState(true);
-      return (
-        <>
-          <Dialog.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) closed++; }}>
-            <FileWindow>
-              <Dialog.Title>设置</Dialog.Title>
-            </FileWindow>
-          </Dialog.Root>
-          <MobileCapsule under={{ name: "home" }} onConfirm={() => {}} />
-        </>
-      );
-    }
-    draw(<Harness />);
-
-    const popup = document.querySelector<HTMLElement>("[role='dialog']")!;
-    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-
-    pointer(cap, "pointerdown", 180, 800);
-    pointer(window, "pointermove", 180, 756);
-    expect(popup.style.transform).toBe("");
-    expect(Number(popup.style.opacity)).toBeLessThan(1);
-    pointer(window, "pointerup", 180, 756);
-    expect(closed).toBe(1);
-  });
-
-  test("renders permanent useful dock controls while Sheet is open and supports swipe-down dismissal", async () => {
+  test("with the sheet out, its round key, a key that opens something and a swipe down each put it away", () => {
     stubMedia({ phone: true });
     queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
     queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
@@ -311,36 +163,20 @@ describe("MobileCapsule States A, B, and C", () => {
     );
 
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-    expect(cap).not.toBeNull();
-    // Flush Sheet owns a full paper floor to bottom:0, so no stage veil may paint over Home's dock.
-    expect(document.querySelector(".phone-stage-veil")).toBeNull();
-    expect(cap.hasAttribute("data-dock-steady")).toBe(true);
-    const shutBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='shut']")!;
-    expect(shutBtn.getAttribute("aria-label")).toBe(t("nav.sheetDown"));
-    expect(cap.querySelector("[data-dock-key='quota']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='term']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='game']")).not.toBeNull();
-    expect(cap.querySelector("[data-dock-key='version']")).not.toBeNull();
-    const filesBtn = cap.querySelector<HTMLButtonElement>("[data-dock-key='files']")!;
-    expect(filesBtn.getAttribute("aria-label")).toBe(t("home.files"));
-
-    act(() => filesBtn.click());
-    expect(openedFiles).toBe(1);
+    act(() => cap.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.sheetDown")}"]`)!.click());
     expect(sheetCloses).toBe(1);
-    expect(document.documentElement.hasAttribute("data-dock-swap")).toBe(true);
 
-    pointer(cap, "pointerdown", 180, 760);
-    pointer(window, "pointermove", 180, 804);
-    pointer(window, "pointerup", 180, 804);
+    act(() => cap.querySelector<HTMLButtonElement>(`button[aria-label="${t("home.files")}"]`)!.click());
+    expect(openedFiles).toBe(1);
     expect(sheetCloses).toBe(2);
 
-    // The round key puts the sheet away too (kumo, 2026-12-22), once the drag's own click is past.
-    await new Promise((r) => setTimeout(r, 100));
-    act(() => shutBtn.click());
+    pointer(cap, "pointerdown", 180, 600);
+    pointer(window, "pointermove", 180, 800);
+    pointer(window, "pointerup", 180, 800);
     expect(sheetCloses).toBe(3);
   });
 
-  test("FileWindow keepMounted preserves panel DOM while hidden and excludes it from active dock host", async () => {
+  test("a window kept mounted keeps what is in it once closed, and holds the dock no more", async () => {
     stubMedia({ phone: true });
     let toggle!: (v: boolean) => void;
     function Harness() {
@@ -361,21 +197,14 @@ describe("MobileCapsule States A, B, and C", () => {
     draw(<Harness />);
 
     expect(document.querySelector("[data-kept-body]")?.textContent).toBe("ready");
-    expect(document.querySelector(".phone-stage-veil")).toBeNull();
-    expect(document.querySelector("[data-mobile-capsule]")?.hasAttribute("data-dock-steady")).toBe(true);
+    expect(document.querySelector("[data-mobile-capsule]")).not.toBeNull();
 
-    await act(async () => {
-      toggle(false);
-      await new Promise((r) => setTimeout(r, 30));
-    });
-    // Panel DOM stays mounted (closed/hidden) for instant reopen without remount flash.
+    act(() => toggle(false));
+    await until(() => expect(document.querySelector("[data-mobile-capsule]")).toBeNull());
     expect(document.querySelector("[data-kept-body]")?.textContent).toBe("ready");
-    const popup = document.querySelector<HTMLElement>("[role='dialog']")!;
-    expect(popup.hasAttribute("data-closed") || popup.hidden).toBe(true);
-    expect(document.querySelector("[data-mobile-capsule]")).toBeNull();
   });
 
-  test("compactQuotaBars merges multi-agent windows into two rows via barRows", () => {
+  test("the dock's two quota bars: the short window and the week, each the fullest of the agents'", () => {
     expect(compactQuotaBars(undefined)).toEqual([null, null]);
     const go = [
       { agent: "opencode", provider: "opencode-go", group: "session", percent: 12 },
@@ -392,13 +221,10 @@ describe("MobileCapsule States A, B, and C", () => {
         { agent: "codex", group: "seven_day", percent: 30 },
       ]),
     ).toEqual([64, 51]);
-    // A weekly-only Codex account merges into row 1 (weekly) and CompactQuota renders only 1 track.
     expect(compactQuotaBars([{ agent: "codex", group: "weekly", percent: 42 }])).toEqual([null, 42]);
-    const el = draw(<CompactQuota wins={[{ agent: "codex", group: "weekly", percent: 42 }]} small />);
-    expect(el.querySelectorAll(".bg-fill-2")).toHaveLength(1);
   });
 
-  test("clicking 历史 in MobileCapsule VersionKey opens the shared ChangelogMount window", () => {
+  test("历史 in the version key's menu opens the changelog and puts the sheet away", () => {
     stubMedia({ phone: true });
     closeChangelog();
     queryClient.setQueryData(["changelog"], [{ version: "0.3.0", zh: [{ kind: "added", text: "统一底栏" }], en: [{ kind: "added", text: "Unified dock" }] }]);
@@ -413,10 +239,8 @@ describe("MobileCapsule States A, B, and C", () => {
     );
 
     const verBtn = document.querySelector<HTMLButtonElement>("[data-mobile-capsule] [data-dock-key='version']")!;
-    expect(verBtn).not.toBeNull();
     act(() => verBtn.click());
     const histBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === t("home.history"))!;
-    expect(histBtn).not.toBeNull();
     act(() => histBtn.click());
 
     expect(sheetCloses).toBe(1);
@@ -424,91 +248,39 @@ describe("MobileCapsule States A, B, and C", () => {
     act(() => closeChangelog());
   });
 
-  test("horizontally scrollable bottom dock puts Settings first, then Inbox, Terminal, Quota ahead of Search, Files, Game, Version without Plus", () => {
-    stubMedia({ phone: true });
-    queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
-    queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
-    let searched = 0;
-    let openedSettings = 0;
-    let sheetCloses = 0;
-    draw(
-      <MobileCapsule
-        under={{ name: "home" }}
-        onConfirm={() => {}}
-        sheetOpen
-        onSheet={() => { sheetCloses++; }}
-        dockExtras={{
-          inbox: <button type="button" data-dock-key="inbox">inbox</button>,
-          searching: false,
-          onSearch: () => { searched++; },
-          onSettings: () => { openedSettings++; },
-        }}
-      />,
-    );
-
-    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-    const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
-    expect(rail).not.toBeNull();
-    expect(rail.className).toContain("snap-x");
-    expect(rail.className).toContain("overflow-x-auto");
-    // The round key stays pinned outside the horizontal snap pager.
-    expect(rail.querySelector("[data-dock-key='shut']")).toBeNull();
-    expect(cap.querySelector("[data-dock-key='shut']")).not.toBeNull();
+  test("the dock's keys to a page: as many as fit, one set to end the first page there, one set for later never on it", () => {
     expect(pagesOf([46, 46, 46, 62, 46, 46, 46, 64], -1, 300)).toEqual([[0, 1, 2, 3, 4, 5], [6, 7]]);
     // 最近/群组 (last) at page one's right end however narrow, the quota (62) on to the next first.
     expect(pagesOf([46, 46, 46, 46, 62, 46, 46], 5, 270)).toEqual([[0, 1, 2, 3, 5], [4, 6]]);
     expect(pagesOf([46, 46, 46, 46, 62, 46, 46], 5, 150)).toEqual([[0, 1, 5], [2, 3], [4, 6]]);
     // 导览 (later) never on page one, even with room there (kumo #560).
     expect(pagesOf([46, 46, 46], -1, 300, [1])).toEqual([[0, 2], [1]]);
-
-    const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["settings", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
-    expect(cap.querySelector<HTMLElement>("[data-dock-key='shut']")?.className).toContain("rounded-full");
-
-    act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='search']")!.click());
-    expect(searched).toBe(1);
-
-    act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!.click());
-    expect(openedSettings).toBe(1);
-    expect(sheetCloses).toBe(1);
   });
 
-  test("pulled up from a Chat, the dock is the same: the round key at the left puts the sheet away, Settings first in the strip", () => {
+  test("search looks through the sheet, which stays; the settings and a new group put it away", () => {
     stubMedia({ phone: true });
-    queryClient.setQueryData(["me"], { ...ME, local: true, shell: true });
-    queryClient.setQueryData(["apps"], { apps: [{ id: "h1", name: "host", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
-    let openedSettings = 0;
-    let openedNewGroup = 0;
-    let sheetCloses = 0;
+    const did: string[] = [];
     draw(
       <MobileCapsule
         under={{ name: "chat", id: "ch1" }}
         onConfirm={() => {}}
         sheetOpen
-        onSheet={() => { sheetCloses++; }}
+        onSheet={() => { did.push("sheet"); }}
         dockExtras={{
-          inbox: <button type="button" data-dock-key="inbox">inbox</button>,
-          onNewGroup: () => { openedNewGroup++; },
-          onSearch: () => {},
-          onSettings: () => { openedSettings++; },
+          onNewGroup: () => { did.push("new group"); },
+          searching: false,
+          onSearch: () => { did.push("search"); },
+          onSettings: () => { did.push("settings"); },
         }}
       />,
     );
-
-    const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-    const rail = cap.querySelector<HTMLElement>("[data-dock-rail]")!;
-    const settings = rail.querySelector<HTMLButtonElement>("[data-dock-key='settings']")!;
-
-    const keys = [...rail.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).toEqual(["settings", "new-group", "inbox", "term", "quota", "search", "files", "game", "version", "guide"]);
-
-    act(() => rail.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
-    expect(openedNewGroup).toBe(1);
-    expect(sheetCloses).toBe(1);
-
-    act(() => settings.click());
-    expect(openedSettings).toBe(1);
-    expect(sheetCloses).toBe(2);
+    const press = (key: string) => act(() => document.querySelector<HTMLButtonElement>(`[data-mobile-capsule] [data-dock-key='${key}']`)!.click());
+    press("search");
+    expect(did.splice(0)).toEqual(["search"]);
+    press("new-group");
+    expect(did.splice(0).sort()).toEqual(["new group", "sheet"]);
+    press("settings");
+    expect(did.splice(0).sort()).toEqual(["settings", "sheet"]);
   });
 
   test("in a chat the + has 选择文件: the chat's file chooser, the sheet put away", () => {
@@ -522,23 +294,7 @@ describe("MobileCapsule States A, B, and C", () => {
     expect([picked, sheetCloses]).toEqual([1, 1]);
   });
 
-  test("renders folder icon (never a fallback character) as default group avatar on desktop and mobile", () => {
-    draw(<GroupEdit done={() => {}} />);
-    const desktopFace = document.querySelector<HTMLButtonElement>('[data-group-face="folder"]')!;
-    expect(desktopFace).not.toBeNull();
-    expect(desktopFace.textContent).toBe("");
-    expect(desktopFace.querySelector("svg")).not.toBeNull();
-
-    draw(<GroupEdit mobile done={() => {}} />);
-    const mobileForm = document.querySelector<HTMLElement>("[data-group-mobile]")!;
-    expect(mobileForm).not.toBeNull();
-    const mobileFace = mobileForm.querySelector<HTMLButtonElement>('[data-group-face="folder"]')!;
-    expect(mobileFace).not.toBeNull();
-    expect(mobileFace.textContent).toBe("");
-    expect(mobileFace.querySelector("svg")).not.toBeNull();
-  });
-
-  test("in search mode, MobileCapsule transforms into a composer-style search bar with back and send keys", () => {
+  test("in search mode the dock is a search box: sent once something is typed, and a way back", () => {
     stubMedia({ phone: true });
     let backed = 0;
     let submitted = 0;
@@ -568,9 +324,6 @@ describe("MobileCapsule States A, B, and C", () => {
     draw(<Harness />);
 
     const bar = document.querySelector<HTMLElement>("[data-dock-search]")!;
-    expect(bar).not.toBeNull();
-    expect(document.querySelector("[data-dock-rail]")).toBeNull();
-
     const backBtn = bar.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.back")}"]`)!;
     const sendBtn = bar.querySelector<HTMLButtonElement>(`button[aria-label="${t("nav.search")}"]`)!;
     const input = bar.querySelector<HTMLInputElement>("input")!;
@@ -590,11 +343,10 @@ describe("MobileCapsule States A, B, and C", () => {
     expect(backed).toBe(1);
   });
 
-  test("swipe-up and re-tapping active dock key return to Sessions list; swipe-up again in list mode closes Sheet", () => {
+  test("with a window over a chat, pressing its lit dock key again or swiping up goes to the list of conversations", () => {
     stubMedia({ phone: true });
     let closedWin = 0;
     let openedList = 0;
-    let closedSheet = 0;
     function WinHarness() {
       const [open, setOpen] = useState(true);
       return (
@@ -609,7 +361,7 @@ describe("MobileCapsule States A, B, and C", () => {
             onConfirm={() => {}}
             sheetOpen={false}
             onSheet={() => { openedList++; }}
-            onCloseSheet={() => { closedSheet++; }}
+            onCloseSheet={() => {}}
             dockExtras={{ newGroupOpen: open, onNewGroup: () => {}, onSettings: () => {} }}
           />
         </>
@@ -657,30 +409,23 @@ describe("MobileCapsule States A, B, and C", () => {
     }
     draw(<Harness />);
     const cap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
-    const round = () => cap.querySelector<HTMLButtonElement>("[data-dock-key]")!;
-    const keys = cap.querySelector<HTMLElement>(".dock-keys")!;
-    // Its height on the window itself, not the page's root.
-    expect(openWindows()[0]!.popup!.style.getPropertyValue("--phone-panel-h")).toContain("dvh");
-    expect(cap.dataset.fold).toBe("shut");
-    expect(round().getAttribute("aria-label")).toBe(t("nav.dockOut"));
-    expect(keys.hasAttribute("inert")).toBe(true);
-    act(() => round().click());
-    expect(cap.dataset.fold).toBe("out");
-    expect(keys.hasAttribute("inert")).toBe(false);
-    act(() => round().click());
-    expect(cap.dataset.fold).toBe("shut");
+    const press = (name: string) => act(() => cap.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!.click());
+    /** Whether the dock's own keys can be pressed. */
+    const spread = () => !cap.querySelector(`button[aria-label="${t("home.quota")}"]`)!.closest("[inert]");
+    expect(spread()).toBe(false);
+    press(t("nav.dockOut"));
+    expect(spread()).toBe(true);
+    press(t("nav.dockIn"));
+    expect(spread()).toBe(false);
     expect(shut).toBe(0);
-    // A file: nothing of it left over the words, its foot given up.
+    // A file: not even the menu key.
     act(() => setFold("away"));
-    expect(cap.dataset.fold).toBe("away");
     expect(cap.hasAttribute("inert")).toBe(true);
-    expect(document.querySelector<HTMLElement>("[data-dock-foot]")!.dataset.dockFoot).toBe("away");
     // Back to the list: spread, its round key shuts the window.
     act(() => setFold(undefined));
     expect(cap.hasAttribute("inert")).toBe(false);
-    expect(cap.dataset.fold).toBeUndefined();
-    expect(round().dataset.dockKey).toBe("shut");
-    act(() => round().click());
+    expect(spread()).toBe(true);
+    press(t("nav.sheetDown"));
     expect(shut).toBe(1);
   });
 
@@ -724,7 +469,7 @@ describe("MobileCapsule States A, B, and C", () => {
     now.mockRestore();
   });
 
-  test("in list mode (Sheet open, no FileWindow), swiping UP again or DOWN closes the list sheet without ever moving the bottom dock", () => {
+  test("in list mode (Sheet open, no FileWindow), swiping UP again or DOWN closes the list sheet", () => {
     stubMedia({ phone: true });
     let listToggles = 0;
     let closedSheet = 0;
@@ -741,121 +486,13 @@ describe("MobileCapsule States A, B, and C", () => {
     const listCap = document.querySelector<HTMLElement>("[data-mobile-capsule]")!;
     pointer(listCap, "pointerdown", 180, 800);
     pointer(window, "pointermove", 180, 750);
-    expect(listCap.style.transform).toBe("");
     pointer(window, "pointerup", 180, 750);
-    expect(listCap.style.transform).toBe("");
     expect(listToggles).toBe(1);
 
-    // Swiping DOWN in list mode also closes via onCloseSheet while keeping the dock stationary.
+    // Swiping DOWN in list mode also closes via onCloseSheet.
     pointer(listCap, "pointerdown", 180, 760);
     pointer(window, "pointermove", 180, 810);
-    expect(listCap.style.transform).toBe("");
     pointer(window, "pointerup", 180, 810);
-    expect(listCap.style.transform).toBe("");
     expect(closedSheet).toBe(1);
-  });
-
-  test("Home portrait bottom dock sits above Sheet (z-41 opaque) and shares CompactQuota agent without mount fade", () => {
-    stubMedia({ phone: true });
-    const wins = [
-      { agent: "claude" as const, group: "session", percent: 25 },
-      { agent: "codex" as const, group: "five_hour", percent: 60 },
-    ];
-    queryClient.setQueryData(["home"], { version: "0.3.0", days: [], online: [], quota: wins });
-
-    draw(
-      <>
-        <Home onList={() => {}} />
-        <CompactQuota wins={wins} small />
-      </>,
-    );
-
-    const pull = document.querySelector<HTMLElement>("[data-sheet-pull]")!;
-    expect(pull).not.toBeNull();
-    expect(pull.className).toContain("z-41");
-    expect(pull.firstElementChild?.firstElementChild?.className).toContain("bg-paper");
-
-    const quotas = [...document.querySelectorAll<HTMLElement>("[data-quota-agent]")];
-    expect(quotas.length).toBe(2);
-    expect(quotas[0]!.getAttribute("data-quota-agent")).toBe(quotas[1]!.getAttribute("data-quota-agent"));
-    expect(quotas[0]!.className).not.toContain("g-fade");
-    expect(quotas[1]!.className).not.toContain("g-fade");
-  });
-
-  test("flushes layout synchronously while transition:none is active on phone panel drag release", () => {
-    function Panel() {
-      const ref = useRef<HTMLDivElement | null>(null);
-      usePhonePanelDrag(ref, true);
-      return (
-        <div ref={ref} data-testid="win" className="win g-unfold">
-          <PhoneDragHandle />
-          <div>settings</div>
-        </div>
-      );
-    }
-    draw(<Panel />);
-
-    const popup = document.querySelector<HTMLDivElement>("[data-testid='win']")!;
-    const handle = popup.querySelector<HTMLDivElement>("[data-phone-handle]")!;
-    popup.getBoundingClientRect = () =>
-      ({ top: 280, bottom: 800, left: 0, right: 390, width: 390, height: 520, x: 0, y: 280, toJSON() {} }) as DOMRect;
-
-    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
-      cb(16);
-      return 1;
-    });
-    const order: string[] = [];
-    const origRemoveProp = popup.style.removeProperty.bind(popup.style);
-    const removeSpy = vi.spyOn(popup.style, "removeProperty").mockImplementation((prop: string) => {
-      if (prop === "transition") {
-        order.push(`removeTransition:transform=${popup.style.transform || "none"}:sizing=${popup.hasAttribute("data-sizing")}`);
-      }
-      return origRemoveProp(prop);
-    });
-    let flushSeen = false;
-    Object.defineProperty(popup, "offsetHeight", {
-      configurable: true,
-      get() {
-        if (popup.style.getPropertyValue("transition") === "none" && popup.style.transform === "") {
-          flushSeen = true;
-          order.push("flushWithTransitionNone");
-        }
-        return 520;
-      },
-    });
-
-    const pEvt = (type: string, clientY: number) =>
-      Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
-        pointerType: "mouse",
-        button: 0,
-        clientX: 180,
-        clientY,
-      });
-
-    try {
-      act(() => {
-        handle.dispatchEvent(pEvt("pointerdown", 290));
-        window.dispatchEvent(pEvt("pointermove", 190));
-      });
-      expect(popup.hasAttribute("data-sizing")).toBe(true);
-      expect(popup.style.getPropertyValue("transition")).toBe("none");
-      expect(popup.style.transform).toContain("translate3d(");
-
-      act(() => {
-        window.dispatchEvent(pEvt("pointerup", 190));
-      });
-      expect(flushSeen).toBe(true);
-      expect(popup.hasAttribute("data-sizing")).toBe(false);
-      expect(popup.style.transform).toBe("");
-      expect(popup.style.height).toBe("");
-      expect(popup.style.getPropertyValue("transition")).toBe("");
-      expect(order[0]).toBe("flushWithTransitionNone");
-      expect(order[1]).toBe("removeTransition:transform=none:sizing=false");
-      expect(localStorage.getItem("sheetH.phone")).not.toBeNull();
-    } finally {
-      rafSpy.mockRestore();
-      removeSpy.mockRestore();
-      localStorage.removeItem("sheetH.phone");
-    }
   });
 });

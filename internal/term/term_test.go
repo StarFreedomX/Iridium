@@ -7,16 +7,11 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
-
-func quick(t *testing.T) {
-	t.Helper()
-	qa, qs, tot, lg := QuietAsking, QuietSilent, Total, linger
-	QuietAsking, QuietSilent, Total, linger = 150*time.Millisecond, 600*time.Millisecond, 10*time.Second, 200*time.Millisecond
-	t.Cleanup(func() { QuietAsking, QuietSilent, Total, linger = qa, qs, tot, lg })
-}
 
 func open(t *testing.T, r *Registry, line string) *Terminal {
 	t.Helper()
@@ -27,12 +22,34 @@ func open(t *testing.T, r *Registry, line string) *Terminal {
 	}
 	t.Cleanup(func() {
 		tm.Stop()
-		// The reader must finish before quick restores the shared linger duration.
-		if !tm.WaitEnd(context.Background(), 10*time.Second) {
+		if !tm.WaitEnd(context.Background(), 15*time.Second) {
 			t.Error("test terminal did not exit")
 		}
 	})
 	return tm
+}
+
+// ends waits for the program's end.
+func ends(t *testing.T, tm *Terminal) {
+	t.Helper()
+	if !tm.WaitEnd(context.Background(), 15*time.Second) {
+		text, _, _ := read(tm, "")
+		t.Fatalf("still running: %q", text)
+	}
+}
+
+// shows waits till the screen's last text is want, the program waiting there for a line.
+func shows(t *testing.T, tm *Terminal, want string) {
+	t.Helper()
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		text, _, _ := read(tm, "")
+		if strings.HasSuffix(text, want) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no %q: %q", want, text)
+		}
+	}
 }
 
 func read(tm *Terminal, reader string) (string, bool, Exit) {
@@ -41,9 +58,8 @@ func read(tm *Terminal, reader string) (string, bool, Exit) {
 }
 
 func TestCommandRunsToItsEnd(t *testing.T) {
-	quick(t)
 	tm := open(t, NewRegistry(), `printf 'a\nb\n'; test -t 1 && echo tty; echo "$PAGER $TERM $IRIDIUM_TERM"; exit 7`)
-	tm.Settle(context.Background(), 0)
+	ends(t, tm)
 	text, running, x := read(tm, "a")
 	if running || x.Code == nil || *x.Code != 7 {
 		t.Fatalf("running %v, exit %+v", running, x)
@@ -54,13 +70,8 @@ func TestCommandRunsToItsEnd(t *testing.T) {
 }
 
 func TestPromptIsReadAndAnswered(t *testing.T) {
-	quick(t)
 	tm := open(t, NewRegistry(), `printf 'name? '; read n; echo "hello $n"`)
-	start := time.Now()
-	tm.Settle(context.Background(), 0)
-	if d := time.Since(start); d > 2*time.Second {
-		t.Fatalf("a prompt was waited at for %v", d)
-	}
+	shows(t, tm, "name?")
 	text, running, _ := read(tm, "a")
 	if !running || text != "name?" {
 		t.Fatalf("running %v, read %q", running, text)
@@ -68,19 +79,56 @@ func TestPromptIsReadAndAnswered(t *testing.T) {
 	if ok, err := tm.Type("a", "a", []byte("kumo\r")); !ok || err != nil {
 		t.Fatalf("typing after reading: %v %v", ok, err)
 	}
-	tm.Settle(context.Background(), 0)
+	ends(t, tm)
 	text, running, x := read(tm, "a")
 	if running || x.Code == nil || *x.Code != 0 || text != "name? kumo\nhello kumo" {
 		t.Fatalf("running %v, exit %+v, read %q", running, x, text)
 	}
 }
 
+// How long a call that reads a terminal waits before it does: a moment at a prompt, longer where
+// the program is silent with no prompt, not past the most while it writes on, not at all once it
+// ended.
+func TestSettle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		tm := newTerminal(Info{ID: "t-0000", Started: time.Now()}, 40, 5)
+		settled := func() time.Duration {
+			start := time.Now()
+			tm.Settle(t.Context(), 0)
+			return time.Since(start)
+		}
+		tm.Feed(-1, []byte("building\r\n"), false)
+		if d := settled(); d != QuietSilent {
+			t.Errorf("silent: %v", d)
+		}
+		tm.Feed(-1, []byte("name? "), false)
+		if d := settled(); d != QuietAsking {
+			t.Errorf("at a prompt: %v", d)
+		}
+		var writing sync.WaitGroup
+		writing.Go(func() {
+			for range 2 * Total / QuietAsking {
+				tm.Feed(-1, []byte("more\r\n"), false)
+				time.Sleep(QuietAsking)
+			}
+		})
+		synctest.Wait()
+		if d := settled(); d != Total {
+			t.Errorf("writing on: %v", d)
+		}
+		writing.Wait()
+		tm.End(Exit{})
+		if d := settled(); d != 0 {
+			t.Errorf("ended: %v", d)
+		}
+	})
+}
+
 // One that types must have read the screen as it is: not after a person typed, nor after the
 // program wrote more, nor without having read at all.
 func TestTypingNeedsTheScreenRead(t *testing.T) {
-	quick(t)
 	tm := open(t, NewRegistry(), `printf '1? '; read a; printf '2? '; read b; echo "$a-$b"`)
-	tm.Settle(context.Background(), 0)
+	shows(t, tm, "1?")
 	if ok, _ := tm.Type("agent", "agent", []byte("x\r")); ok {
 		t.Fatal("typed without having read")
 	}
@@ -92,10 +140,8 @@ func TestTypingNeedsTheScreenRead(t *testing.T) {
 	if ok, _ := tm.Type("agent", "agent", []byte("y\r")); ok {
 		t.Fatal("typed over what a person typed, unread")
 	}
-	tm.Settle(context.Background(), 0)
-	if text, _, _ := read(tm, "agent"); !strings.HasSuffix(text, "2?") {
-		t.Fatalf("read %q", text)
-	}
+	shows(t, tm, "2?")
+	read(tm, "agent")
 	// Another agent's typing makes it stale too.
 	read(tm, "other")
 	if ok, _ := tm.Type("agent", "agent", []byte("mine\r")); !ok {
@@ -104,7 +150,7 @@ func TestTypingNeedsTheScreenRead(t *testing.T) {
 	if ok, _ := tm.Type("other", "other", []byte("theirs\r")); ok {
 		t.Fatal("typed after another agent typed, unread")
 	}
-	tm.Settle(context.Background(), 0)
+	ends(t, tm)
 	if text, running, _ := read(tm, "agent"); running || !strings.HasSuffix(text, "person-mine") {
 		t.Fatalf("running %v, read %q", running, text)
 	}
@@ -114,9 +160,8 @@ func TestTypingNeedsTheScreenRead(t *testing.T) {
 }
 
 func TestPageReadsBytes(t *testing.T) {
-	quick(t)
 	tm := open(t, NewRegistry(), `printf '\033[31mred\033[0m\n'`)
-	tm.Settle(context.Background(), 0)
+	ends(t, tm)
 	p, next, cut, _ := tm.Read(0)
 	if cut || !strings.Contains(string(p), "\x1b[31mred") || next != int64(len(p)) {
 		t.Fatalf("bytes %q next %d cut %v", p, next, cut)
@@ -143,11 +188,9 @@ func TestFedTwiceTakenOnce(t *testing.T) {
 }
 
 func TestProgramIsAnswered(t *testing.T) {
-	quick(t)
 	// The shell asks where the cursor is and reads the terminal's answer, as a program would.
 	tm := open(t, NewRegistry(), `stty raw -echo; printf 'ab\033[6n'; dd bs=1 count=6 2>/dev/null | od -c | head -1; stty sane`)
-	// Till it ends: quiet a moment after the ask is not answered yet where od starts slowly (CI).
-	tm.WaitEnd(context.Background(), 10*time.Second)
+	ends(t, tm)
 	text, _, _ := read(tm, "a")
 	if !strings.Contains(text, "033   [   1   ;   3   R") {
 		t.Fatalf("read %q", text)
@@ -174,7 +217,6 @@ func TestTextBytes(t *testing.T) {
 // Who pressed Enter, as a CLI run in the terminal is counted to them: the last Enter at or before
 // a time, by hand or by an agent; typing with no Enter is no one's.
 func TestWhoTyped(t *testing.T) {
-	quick(t)
 	tm := open(t, NewRegistry(), "cat")
 	if _, ok := tm.WhoTyped(time.Now()); ok {
 		t.Fatal("no one has typed")
@@ -188,7 +230,8 @@ func TestWhoTyped(t *testing.T) {
 	}
 	_ = tm.Typed([]byte("\r"), "kumo")
 	mid := time.Now()
-	time.Sleep(10 * time.Millisecond)
+	time.Sleep(10 * time.Millisecond) // the next is typed later than mid
+	shows(t, tm, "abc\nabc")          // echoed, and said again by cat: nothing more comes
 	read(tm, "agent")
 	if ok, err := tm.Type("agent", "neon", []byte("hi\r")); !ok || err != nil {
 		t.Fatalf("typed %v %v", ok, err)

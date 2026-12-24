@@ -76,17 +76,18 @@ func runDaemon(t *testing.T, cfg config.Config, st *store.Store, l *platform.Dir
 	t.Helper()
 	h := hub.New()
 	var srv *Server
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
+	logf := testagent.Logf(t)
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// As the daemon does (cmd/iridium): the old sessions moved before any is taken up.
 	m.Load()
-	AfterLoad(cfg, m, t.Logf)
+	AfterLoad(cfg, m, logf)
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
-	srv = New(cfg, m, h, t.Logf)
+	srv = New(cfg, m, h, logf)
 	srv.relay.RequireTurnMark = false              // The restart fixture echoes messages without calling ir, as in start.
 	srv.Home = filepath.Join(cfg.StateDir, "home") // the scratch folder made there
 	logInHere(t, srv)
@@ -102,6 +103,21 @@ func runDaemon(t *testing.T, cfg config.Config, st *store.Store, l *platform.Dir
 	return d
 }
 
+// handshaken waits until session id's agent, running on over a restart, has answered this daemon's
+// own handshake: its open asks are told again by it, one answered before that too. Its models are
+// said then, not by what an earlier daemon had of it.
+func handshaken(t *testing.T, s *Server, id string) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if at, _ := s.m.ModelsSaid(id); !at.IsZero() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: the agent never answered the new daemon", id)
+		}
+	}
+}
+
 // After a restart, over HTTP: the open ask of a channel's agent is back with its card and POST
 // /v1/internal/button ends the turn, its reply said in the channel; the context and the quota
 // come back as last read, on GET and on the stream.
@@ -113,19 +129,15 @@ func TestRestartOverHTTP(t *testing.T) {
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Socket = filepath.Join(root, "run", "ir.sock")
+	cfg.Socket = testagent.Socket(t)
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	l := &platform.Direct{}
-	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-") })
+	t.Cleanup(func() { testagent.KillAll(l, "iridium-test-", session.HoldRoot(cfg.StatePath())) })
 	c := stateClient(cfg.StatePath())
 	state := func(base, id string) api.SessionState {
 		var s api.SessionState
@@ -162,9 +174,7 @@ func TestRestartOverHTTP(t *testing.T) {
 
 	d = runDaemon(t, cfg, st, l)
 	defer d.stop()
-	// Past the replayed output and the new handshake both: an ask answered before the handshake
-	// is told open again by it (session.TestAskAfterRestart waits the same).
-	time.Sleep(300 * time.Millisecond)
+	handshaken(t, d.srv, id)
 	s := wait(d.base, id, "the ask again", func(s api.SessionState) bool { return s.Live && len(s.Asks) == 1 && s.Asks[0].Card != nil })
 	if s.Context == nil || s.Context.At != before.Context.At || s.Context.Used != before.Context.Used {
 		t.Errorf("context after the restart: %+v, before %+v", s.Context, before.Context)
@@ -222,96 +232,29 @@ func TestRestartOverHTTP(t *testing.T) {
 	}
 }
 
-// Listing channels while Server.New is still running must not panic on a nil gate when the latest
-// message mentions a person, and must resolve the mention name from the first snapshot onward.
-func TestRestartListChannelMention(t *testing.T) {
+// The channel list writes who the latest message mentions by name, after a restart as before it.
+func TestChannelListNamesTheMentioned(t *testing.T) {
+	t.Parallel()
 	r := newRestartRig(t)
 	l, stop := r.up()
 	ch := l.create(200, "socket", api.NewSession{Cwd: atHost(r.work)})
-	l.want(200, "socket", "PUT", "/v1/internal/channels/"+ch+"/people", api.People{People: []string{l.s.self + "/*"}}, nil)
-	info, err := l.s.gate().CreateWebLogin("alice")
+	alice, err := l.s.gate().CreateWebLogin("alice")
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.s.joined(webapp.Joined{Endpoint: info})
-	if err := l.s.setHostAccess(info.ID, store.Access{Harness: []string{api.AllHarness}, All: true}); err != nil {
-		t.Fatal(err)
+	l.s.joined(webapp.Joined{Endpoint: alice})
+	l.wantSat(200, "socket", "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + l.s.personID(alice.ID) + `"/> hello`}, nil)
+	named := func(when string) {
+		t.Helper()
+		var cl satori.List[satori.Channel]
+		l.wantSat(200, "socket", "channel.list", nil, &cl)
+		i := slices.IndexFunc(cl.Data, func(c satori.Channel) bool { return c.ID == ch })
+		if i < 0 || cl.Data[i].Data == nil || cl.Data[i].Data.Last == nil || !strings.Contains(cl.Data[i].Data.Last.Text, "@alice hello") {
+			t.Fatalf("%s: %+v", when, cl.Data)
+		}
 	}
-	var msgResp map[string]any
-	if code := asWeb(l, info.ID, "POST", "/v1/message.create", map[string]any{
-		"channel_id": ch,
-		"content":    `<at id="` + l.s.personID(info.ID) + `"/> hello`,
-	}, &msgResp); code != 200 {
-		t.Fatalf("message.create: %d %v", code, msgResp)
-	}
+	named("as it was said")
 	stop()
-
-	h := hub.New()
-	m, err := session.New(session.Options{
-		Config:     r.cfg,
-		Store:      r.st,
-		Hub:        h,
-		Launcher:   r.l,
-		Exe:        os.Args[0],
-		UnitPrefix: "iridium-test-",
-		Logf:       t.Logf,
-		Poll:       10 * time.Millisecond,
-		ReadEvery:  20 * time.Millisecond,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Start(); err != nil {
-		m.Close()
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	errs := make(chan string, 1)
-	go func() {
-		for {
-			select {
-			case <-done:
-				errs <- ""
-				return
-			default:
-			}
-			rows, err := m.List(context.Background())
-			if err != nil {
-				errs <- "m.List: " + err.Error()
-				return
-			}
-			for _, row := range rows {
-				if row.ID == ch && (row.Last == nil || !strings.Contains(row.Last.Text, "@alice")) {
-					errs <- "channel " + ch + " listed without resolved @alice preview"
-					return
-				}
-			}
-		}
-	}()
-	srv := New(r.cfg, m, h, t.Logf)
-	close(done)
-	msg := <-errs
-	defer func() {
-		srv.Close()
-		m.Close()
-	}()
-	if msg != "" {
-		t.Fatal(msg)
-	}
-	rows, err := m.List(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, row := range rows {
-		if row.ID == ch {
-			found = true
-			if row.Last == nil || !strings.Contains(row.Last.Text, "@alice") {
-				t.Fatalf("expected @alice preview, got %+v", row.Last)
-			}
-		}
-	}
-	if !found {
-		t.Fatalf("channel %s missing from m.List", ch)
-	}
+	l, _ = r.up()
+	named("after a restart")
 }

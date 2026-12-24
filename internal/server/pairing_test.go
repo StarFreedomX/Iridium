@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -121,9 +122,6 @@ func TestExecPair(t *testing.T) {
 	}
 	if code := l.public("GET", "/v1/internal/pair/nope", "", nil, nil); code != 422 {
 		t.Fatalf("no such request: %d", code)
-	}
-	if code := l.public("POST", "/v1/internal/exec/pair", "", hello, nil); code != 401 && code != 404 {
-		t.Fatalf("the old door: %d", code)
 	}
 	cf := l.pending()
 	if cf.Kind != api.NeedAppJoin || cf.Name != "home-pc-2" || cf.Code != p.Code || cf.App != nil || cf.Pair == nil || cf.Pair.Type != "computer" ||
@@ -271,8 +269,6 @@ func TestExecPair(t *testing.T) {
 	if l.want(200, "socket", "GET", "/v1/internal/apps", nil, &as2); slices.ContainsFunc(as2.Apps, func(a api.App) bool { return a.Computer != nil && !a.Host }) {
 		t.Fatalf("a removed machine: %+v", as2.Apps)
 	}
-	l.want(404, "socket", "GET", "/v1/internal/machines", nil, nil)
-
 }
 
 // Its Bot revoked, an executor's connection ends at once, not when it next connects, and it is
@@ -290,7 +286,8 @@ func TestRevokeDropsExecutor(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { _ = exe.Run(ctx); close(done) }()
+	var ended error
+	go func() { ended = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
 	connected := func() bool { _, ok := hub.Machine(tok.App.ID).Hello(); return ok }
 	until := func(what string, ok func() bool) {
@@ -301,12 +298,17 @@ func TestRevokeDropsExecutor(t *testing.T) {
 			}
 		}
 	}
-	until("the executor", connected)
+	l.joined(hub, tok.App.ID)
 	l.want(200, "socket", "DELETE", "/v1/internal/apps/"+atRef("pc"), nil, nil)
 	until("its connection to end", func() bool { return !connected() })
-	time.Sleep(1500 * time.Millisecond) // it tries again
-	if connected() {
-		t.Fatal("a revoked executor connected again")
+	// It tries again, is refused, and gives up.
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the revoked executor was not refused when it connected again")
+	}
+	if !errors.Is(ended, executor.ErrRefused) || connected() {
+		t.Fatalf("the revoked executor connecting again: %v, connected %v", ended, connected())
 	}
 }
 

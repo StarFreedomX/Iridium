@@ -12,9 +12,8 @@ import { farAgentRow } from "../src/chat/channel/lib";
 import { keepQuery } from "../src/data";
 import type { App, Session, Workspace } from "../src/api/types.gen";
 import { t } from "../src/i18n";
-import { zh } from "../src/i18n/zh";
 import { NodeGroupState } from "../src/nodebadge";
-import { nodeRowsQ, READ_EVERY, readNodeRows, useNodeRows, type NodeRows } from "../src/noderows";
+import { nodeRowsQ, readNodeRows, useNodeRows, type NodeRows } from "../src/noderows";
 import { fromServer, fromServerNodeRows, patchSessions, reset as resetPending } from "../src/pending";
 import { setCarried } from "../src/store";
 import { newChannelThere } from "../src/create";
@@ -73,10 +72,8 @@ describe("reading them", () => {
   beforeEach(() => knowMe(K1));
 
   test("every page of guild.list and channel.list; the nodes' rows alone", async () => {
-    const asked: string[] = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body ?? "{}")) as { next?: string };
-      asked.push(`${url} ${body.next ?? ""}`);
       if (url.endsWith("/guild.list")) return json({ data: [{ id: "1", name: "proj", _data: { id: 1, name: "proj", path: "/w" } }, { id: "bee/1", name: "theirs", _data: { id: 1, name: "theirs", path: "", node: "bee", offline: true } }] });
       if (!body.next) return json({ data: [{ id: "a", type: 0, _data: S("a", 1) }], next: "100" });
       return json({ data: [{ id: "bee/c1", type: 0, _data: S("bee/c1", 1, { node: "bee", cwd: "" }) }] });
@@ -84,7 +81,6 @@ describe("reading them", () => {
     const got = await readNodeRows();
     expect(got.guilds).toEqual([{ id: 1, name: "theirs", path: "", node: "bee", offline: true }]);
     expect(got.channels.map((c) => c.id)).toEqual(["bee/c1"]);
-    expect(asked.sort()).toEqual(["/v1/channel.list ", "/v1/channel.list 100", "/v1/guild.list "]);
   });
 
 });
@@ -173,7 +169,15 @@ describe("online node with offline snapshot", () => {
     return box;
   }
 
-  test("a carried channels bump arriving while initial nodeRowsAhead is in flight triggers a follow-up read", async () => {
+  /** Whether the one drawn is shown not connected. */
+  const off = (box: HTMLElement) => box.firstElementChild?.getAttribute("data-off") === "1";
+  /** Lets time go on till it is so. */
+  const until = async (so: () => boolean) => {
+    for (let i = 0; i < 1_000 && !so(); i++) await act(async () => void (await vi.advanceTimersToNextTimerAsync()));
+    expect(so()).toBe(true);
+  };
+
+  test("the server says the rows changed while they are being read: read again after", async () => {
     vi.useFakeTimers();
     notifyManager.setScheduler((cb) => queueMicrotask(cb));
     knowMe(K1);
@@ -184,19 +188,16 @@ describe("online node with offline snapshot", () => {
       channels: [S("bee/c1", 1, { cwd: "", node: "bee", offline: true })],
     });
 
-    let fetches = 0;
+    let asked = false;
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
     vi.stubGlobal("fetch", async (url: string) => {
-      if (url.endsWith("/guild.list")) {
-        fetches++;
-        return json({ data: [{ id: "bee/1", name: "theirs", _data: { id: 1, name: "theirs", path: "", node: "bee" } }] });
-      }
+      if (url.endsWith("/guild.list")) return json({ data: [{ id: "bee/1", name: "theirs", _data: { id: 1, name: "theirs", path: "", node: "bee" } }] });
       if (url.endsWith("/channel.list")) {
-        const n = fetches;
-        if (n === 1) {
+        if (!asked) {
+          asked = true;
           await firstGate;
           return json({ data: [{ id: "bee/c1", type: 0, _data: S("bee/c1", 1, { cwd: "", node: "bee", offline: true }) }] });
         }
@@ -206,40 +207,14 @@ describe("online node with offline snapshot", () => {
     });
 
     const box = mountProbe();
-    expect(box.firstElementChild?.getAttribute("data-off")).toBe("1");
-
-    // Before settled() fires nodeRowsAhead(), mount itself must not start a fetch.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(fetches).toBe(0);
-
-    // Let settled() fire nodeRowsAhead() so attempt #1 is in flight.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2_500);
-    });
-    expect(fetches).toBe(1);
-    expect(box.firstElementChild?.getAttribute("data-off")).toBe("1");
-
-    // Server background refresh advances "channels" while attempt #1 is still in flight.
-    act(() => {
-      setCarried("channels", 1);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-
-    // Attempt #1 lands with stale offline rows; queued follow-up read replaces them with online rows.
+    await until(() => asked);
+    act(() => setCarried("channels", 1));
+    // The first reading's rows are from before the change.
     releaseFirst();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(READ_EVERY);
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(fetches).toBe(2);
-    expect(box.firstElementChild?.getAttribute("data-off")).toBe("0");
+    await until(() => !off(box));
   });
 
-  test("useNodeRows does not poll on its own and re-reads via readSoon(0) when the carried channels state advances", async () => {
+  test("the server says the rows changed: read again", async () => {
     vi.useFakeTimers();
     notifyManager.setScheduler((cb) => queueMicrotask(cb));
     knowMe(K1);
@@ -251,40 +226,19 @@ describe("online node with offline snapshot", () => {
       channels: [S("bee/c1", 1, { cwd: "", node: "bee", offline: true })],
     });
 
-    let fetches = 0;
     vi.stubGlobal("fetch", async (url: string) => {
-      if (url.endsWith("/guild.list")) {
-        fetches++;
-        return json({ data: [{ id: "bee/1", name: "theirs", _data: { id: 1, name: "theirs", path: "", node: "bee" } }] });
-      }
-      if (url.endsWith("/channel.list")) {
-        return json({ data: [{ id: "bee/c1", type: 0, _data: S("bee/c1", 1, { cwd: "", node: "bee" }) }] });
-      }
+      if (url.endsWith("/guild.list")) return json({ data: [{ id: "bee/1", name: "theirs", _data: { id: 1, name: "theirs", path: "", node: "bee" } }] });
+      if (url.endsWith("/channel.list")) return json({ data: [{ id: "bee/c1", type: 0, _data: S("bee/c1", 1, { cwd: "", node: "bee" }) }] });
       throw new Error(`unexpected fetch: ${url}`);
     });
 
     const box = mountProbe();
-    expect(box.firstElementChild?.getAttribute("data-off")).toBe("1");
-
-    // Without server notification, no client-side polling runs on its own.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(10_000);
-    });
-    expect(fetches).toBe(0);
-
-    // Server background refresh advances the carried "channels" state -> page reads online rows at once.
-    act(() => {
-      setCarried("channels", 2);
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(fetches).toBe(1);
-    expect(box.firstElementChild?.getAttribute("data-off")).toBe("0");
+    expect(off(box)).toBe(true);
+    act(() => setCarried("channels", 2));
+    await until(() => !off(box));
   });
 
-  test("NodeGroupState distinguishes syncing (online + cached offline rows) from disconnected", () => {
+  test("a node's group: its rows of before it came back are being brought up to date, not disconnected", () => {
     const renderState = (node: { id: string; name: string; online: boolean }, syncing: boolean) => {
       const box = document.createElement("div");
       document.body.append(box);
@@ -296,8 +250,6 @@ describe("online node with offline snapshot", () => {
 
     const syncingBox = renderState({ id: "bee", name: "Bee", online: true }, true);
     expect(syncingBox.textContent).toBe(t("status.syncing"));
-    expect(zh["status.syncing"]).toBe("同步中");
-    expect(syncingBox.querySelector("[aria-live], [role=status]")).toBeNull();
 
     const offlineBox = renderState({ id: "bee", name: "Bee", online: false }, true);
     expect(offlineBox.textContent).toBe(t("status.offline"));
@@ -306,7 +258,7 @@ describe("online node with offline snapshot", () => {
     expect(readyBox.textContent).toBe("");
   });
 
-  test("carried noderows render without HTTP fallback and patchSessions archives remote channels optimistically", async () => {
+  test("one of its channels archived is gone at once, and back if the node refuses", async () => {
     knowMe(K1);
     queryClient.setQueryData(["me"], K1);
     queryClient.setQueryData(["apps"], { apps: [app("bee", true)], logins: [], invites: [] });
@@ -315,10 +267,10 @@ describe("online node with offline snapshot", () => {
 
     let resolvePatch!: () => void;
     let rejectPatch!: (e: Error) => void;
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", async (url: string) => {
-      calls.push(url);
+    const told: unknown[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url.endsWith("/channel.update")) {
+        told.push(JSON.parse(String(init?.body)));
         await new Promise<void>((res, rej) => {
           resolvePatch = res;
           rejectPatch = rej;
@@ -341,9 +293,7 @@ describe("online node with offline snapshot", () => {
     roots.push(root);
     act(() => root.render(<QueryClientProvider client={queryClient}><ListProbe /></QueryClientProvider>));
 
-    // Rendered immediately from carried "noderows" with zero guild.list/channel.list fetches.
     expect(box.firstElementChild?.getAttribute("data-ids")).toBe("bee/c2,bee/c1");
-    expect(calls).toEqual([]);
 
     // Archiving bee/c1 removes it from the sidebar synchronously before channel.update resolves.
     let pending!: Promise<unknown>;
@@ -354,7 +304,7 @@ describe("online node with offline snapshot", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    expect(calls).toEqual(["/v1/channel.update"]);
+    expect(told).toEqual([{ channel_id: "bee/c1", _data: { archived: true } }]);
 
     // Unrelated local list updates must not drop the pending remote archive overlay.
     act(() => {

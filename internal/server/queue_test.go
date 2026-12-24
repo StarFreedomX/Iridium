@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -292,14 +294,33 @@ func TestInterruptedBothQueues(t *testing.T) {
 			t.Fatal("the command never given")
 		}
 	}
-	time.Sleep(300 * time.Millisecond) // one told twice would be by now
+	// What is said after it is given after it: one told twice was told by then. It is not looked at
+	// itself: given while the command still runs, it is of that turn and then of the next.
+	mu.Lock()
+	inputs := slices.Collect(maps.Keys(taken))
+	mu.Unlock()
+	if code, last := sendAt(p.t, pageClient(p.s), p.base, ch, api.Send{Text: "@" + nick + " four"}); code != 200 || last.Seq == 0 {
+		t.Fatalf("said after the command: %d %+v", code, last)
+	}
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		mu.Lock()
+		got := len(taken)
+		mu.Unlock()
+		if got > len(inputs) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("what was said after the command never given")
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	if ts := taken[cmd.Input]; len(ts) != 1 || ts[0] == first {
 		t.Errorf("the command told taken: %v (the first turn %s)", ts, first)
 	}
 	again := 0
-	for in, ts := range taken {
+	for _, in := range inputs {
+		ts := taken[in]
 		if in != cmd.Input && len(ts) == 2 && ts[0] == first && ts[1] != first {
 			again++
 		} else if in != cmd.Input && len(ts) != 1 {

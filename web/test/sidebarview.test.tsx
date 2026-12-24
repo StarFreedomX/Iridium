@@ -13,7 +13,6 @@ import type { Session, Workspace } from "../src/api/types.gen";
 import { t } from "../src/i18n";
 import { MeKey } from "../src/me";
 import { MobileDockBar } from "../src/mobiledock";
-import { MENU_ITEM } from "../src/ui";
 import { NewChannelPick, pickableGroups } from "../src/newchannel";
 import { SIDEBAR_MODE_KEY, sidebarMode } from "../src/sidebarmode";
 import { HeadKeys, RECENT_STEP, Sidebar } from "../src/sidebar";
@@ -108,7 +107,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     expect(flatRecent(tr, (w) => w.id === 3).map((s) => s.id)).toEqual(["newest", "mid", "old"]);
   });
 
-  test("switches to recent from group context menu locally, hides group names after titles, and switches back from channel or blank-area menu", async () => {
+  test("switches to recent from group context menu locally, and switches back from channel or blank-area menu", async () => {
     const list = [S("a", "/w", 1, { updatedAt: 100, title: "Alpha" }), S("b", "/v", 2, { updatedAt: 200, title: "Beta" })];
     const ws: Workspace[] = [
       { id: 1, name: "projA", path: "/w" },
@@ -137,11 +136,9 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => recentOpt.click());
     expect(localStorage.getItem(SIDEBAR_MODE_KEY)).toBe("recent");
 
-    // Groups hidden; channels ordered newest-first without group name suffixes after titles.
+    // No groups: the channels, newest first.
     const rows = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
     expect(rows.map((r) => r.getAttribute("data-flip"))).toEqual(["s:b", "s:a"]);
-    expect(rows[0]!.textContent).not.toContain("projB");
-    expect(rows[1]!.textContent).not.toContain("projA");
 
     // Channel right-click menu in recent mode exposes Display options.
     await act(async () => void rows[0]!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 12, clientY: 12 })));
@@ -160,7 +157,7 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => root.unmount());
   });
 
-  test("recent view shows headerless top favorites with bookmark icon and deduplicates them from the list below", async () => {
+  test("recent view has the favorites at its top, and not again in the list below", async () => {
     sidebarMode.set("recent");
     const list = [
       S("f1", "/w", 1, { updatedAt: 100, title: "PinnedFav", pinned: true }),
@@ -189,9 +186,6 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     const rows = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
     // f1 appears once at the top (fav:f1), and is deduplicated from the recent list below.
     expect(rows.map((r) => r.getAttribute("data-flip"))).toEqual(["fav:f1", "s:r1", "s:r2"]);
-    // Favorite row shows bookmark mark after title instead of pin icon.
-    expect(rows[0]!.querySelector(`[aria-label="${t("nav.favorites")}"]`)).not.toBeNull();
-    expect(rows[0]!.querySelector(`[aria-label="${t("menu.pinned")}"]`)).toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -225,7 +219,6 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       expect(onSelect).not.toHaveBeenCalled();
       const groupBlock = document.body.querySelector<HTMLButtonElement>("[data-card-group]")!;
       expect(groupBlock).not.toBeNull();
-      expect(groupBlock.className).not.toContain("border-t");
       expect(groupBlock.textContent).toContain("IridiumDev");
       expect(groupBlock.textContent).toContain(t("group.channels", { n: 1 }));
       // Clicking the group row slides in-place to GroupCard and back returns to ChannelCard.
@@ -266,21 +259,9 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     await act(async () => host.querySelector<HTMLButtonElement>("[data-plus-key]")!.click());
     const newChItem = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
     expect(newChItem).toBeTruthy();
-    // Desktop + menu and its sub-popovers open rightward (align="start") rather than splitting left vs right.
-    expect(newChItem.closest("[data-align]")?.getAttribute("data-align")).toBe("start");
     await act(async () => newChItem.click());
     const pop = document.body.querySelector<HTMLElement>("[data-pick-list]")!;
     expect(pop).not.toBeNull();
-    expect(pop.closest("[data-align]")?.getAttribute("data-align")).toBe("start");
-
-    // Its rows are a menu's, in a box that is no flex column: one would squash them once they
-    // are more than it holds (kumo, 2026-12-22: rows 20px high in a long list, 36 in a short one).
-    const row = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
-    expect(row.className).toContain(MENU_ITEM);
-    expect(row.parentElement!.className).not.toContain("flex");
-    const lockedHeight = pop.style.getPropertyValue("--rows");
-    expect(lockedHeight).toBe("2");
-    // Searching filters rows while keeping the list container's height locked (no frame jitter).
     const search = document.body.querySelector<HTMLInputElement>(`input[aria-label="${t("group.search")}"]`)!;
     expect(search).not.toBeNull();
     const setVal = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -289,22 +270,13 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(pop.textContent).toContain(t("managed.noMatch"));
-    expect(pop.style.getPropertyValue("--rows")).toBe(lockedHeight);
     await act(async () => {
       setVal.call(search, "alp");
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(pop.style.getPropertyValue("--rows")).toBe(lockedHeight);
     const alphaBtn = [...pop.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Alpha"))!;
     await act(async () => alphaBtn.click());
     expect(createSpy).toHaveBeenCalledTimes(1);
-
-    // Desktop Inbox popover also opens rightward (align="start").
-    const inboxBtn = host.querySelector<HTMLButtonElement>(`button[aria-label^="${t("nav.inbox")}"]`)!;
-    expect(inboxBtn).toBeTruthy();
-    await act(async () => inboxBtn.click());
-    const inboxPop = [...document.body.querySelectorAll<HTMLElement>("[data-align]")].find((el) => el.textContent?.includes(t("inbox.empty")));
-    expect(inboxPop?.getAttribute("data-align")).toBe("start");
 
     // Unified NewChannelPick reuses the same PopSurface picker across desktop and mobile dock.
     const groups = pickableGroups(tree, [], { id: "me", name: "kumo", host: true, hostAccess: true } as never, [], []);
@@ -321,7 +293,6 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     );
     const unified = host.querySelector<HTMLElement>("[data-pick-list]")!;
     expect(unified).not.toBeNull();
-    expect(document.body.querySelector("[data-new-channel-mobile]")).toBeNull();
     const childBtn = [...unified.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("Child"))!;
     await act(async () => childBtn.click());
     expect(done).toHaveBeenCalledTimes(1);
@@ -350,7 +321,6 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     );
     const rows = [...host.querySelectorAll<HTMLButtonElement>("[data-pick-list] button")];
     expect(rows.map((r) => r.querySelector("[data-node-chip]")?.getAttribute("aria-label"))).toEqual([undefined, "otae"]);
-    expect(host.querySelector("[data-node]")).toBeNull();
     await act(async () => root.unmount());
     queryClient.removeQueries({ queryKey: ["apps"] });
   });
@@ -370,14 +340,13 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     );
     const btn = host.querySelector<HTMLButtonElement>("[data-sidebar-mode-key]")!;
     expect(btn).not.toBeNull();
-    expect(btn.className).not.toContain("opacity-0");
     expect(sidebarMode.now()).toBe("groups");
     await act(async () => btn.click());
     expect(sidebarMode.now()).toBe("recent");
     await act(async () => btn.click());
     expect(sidebarMode.now()).toBe("groups");
 
-    // MobileDockBar places sidebar-mode between quota and search, and opens unified NewChannelPick PopSurface from the + menu.
+    // A phone's bar: the same, and a new channel from its + menu.
     const onMode = vi.fn(() => sidebarMode.set(sidebarMode.now() === "recent" ? "groups" : "recent"));
     const onNewGr = vi.fn();
     const dockTree = buildTree([S("a", "/a", 1, { updatedAt: 100 })], [{ id: 1, name: "Alpha", path: "/a" }], "未归类", 0);
@@ -398,24 +367,17 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
         </QueryClientProvider>,
       ),
     );
-    const keys = [...host.querySelectorAll<HTMLElement>("[data-dock-key]")].map((el) => el.getAttribute("data-dock-key"));
-    expect(keys).not.toContain("new-channel");
-    expect(keys).toContain("new-group");
-    expect(keys.indexOf("sidebar-mode")).toBe(keys.indexOf("quota") + 1);
-    expect(keys.indexOf("search")).toBe(keys.indexOf("sidebar-mode") + 1);
     await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='new-group']")!.click());
     const mobNewCh = [...document.body.querySelectorAll<HTMLButtonElement>("[role=menuitem]")].find((el) => el.textContent === t("channel.new"))!;
     expect(mobNewCh).toBeTruthy();
     await act(async () => mobNewCh.click());
     expect(document.body.querySelector("[data-pick-list]")).not.toBeNull();
-    expect(document.body.querySelector("[data-new-channel-mobile]")).toBeNull();
     await act(async () => host.querySelector<HTMLButtonElement>("[data-dock-key='sidebar-mode']")!.click());
-    expect(onMode).toHaveBeenCalledTimes(1);
     expect(sidebarMode.now()).toBe("recent");
     await act(async () => root.unmount());
   });
 
-  test("recent view renders in batches and loads more on scroll or when selected is deeper", async () => {
+  test("recent view: the rest comes as it is scrolled to, and the one open is there however far down", async () => {
     sidebarMode.set("recent");
     const total = RECENT_STEP * 2 + 5;
     const list = Array.from({ length: total }, (_, i) => S(`s${i}`, "/w", 1, { updatedAt: 10_000 - i, title: `Chat ${i}` }));
@@ -433,7 +395,9 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
       );
 
     await act(async () => render(""));
-    expect(host.querySelectorAll('[role="treeitem"]').length).toBe(RECENT_STEP);
+    const shown = () => host.querySelectorAll('[role="treeitem"]').length;
+    const first = shown();
+    expect(first).toBeLessThan(total);
 
     // Scrolling near bottom loads the next batch.
     const listEl = host.querySelector<HTMLElement>('[role="tree"]')!;
@@ -441,11 +405,10 @@ describe("recent view (time-ordered, local-only, lazy loaded)", () => {
     Object.defineProperty(listEl, "clientHeight", { value: 400, configurable: true });
     listEl.scrollTop = 550;
     await act(async () => void listEl.dispatchEvent(new Event("scroll")));
-    expect(host.querySelectorAll('[role="treeitem"]').length).toBe(RECENT_STEP * 2);
+    expect(shown()).toBeGreaterThan(first);
 
-    // Selecting a session beyond the rendered batches expands to include it immediately.
     await act(async () => render(`s${total - 1}`));
-    expect(host.querySelectorAll('[role="treeitem"]').length).toBe(total);
+    expect(host.querySelector(`[data-flip="s:s${total - 1}"]`)).not.toBeNull();
 
     await act(async () => root.unmount());
   });

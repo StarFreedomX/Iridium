@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -98,14 +99,19 @@ func replay(t *testing.T, name string, s setup) *harness {
 		h.d.Detach()
 	}
 	h.ops.Wait()
-	time.Sleep(20 * time.Millisecond)
-	select {
-	case extra := <-h.writes:
-		t.Fatalf("an extra write: %v", extra)
-	default:
-	}
 	if u := h.d.Unknown(); len(u) > 0 {
 		t.Errorf("unknown output: %v", u)
+	}
+	// Nothing more was written: the answer to a request made now is the next write.
+	h.d.Feed([]byte(`{"jsonrpc":"2.0","id":"last","method":"test/last"}`), false)
+	if s.exit {
+		select {
+		case extra := <-h.writes:
+			t.Fatalf("a write to a process gone: %v", extra)
+		default:
+		}
+	} else if got := h.next(); got["id"] != "last" {
+		t.Fatalf("an extra write: %v", got)
 	}
 	return h
 }
@@ -171,7 +177,7 @@ func (h *harness) next() map[string]any {
 	select {
 	case got := <-h.writes:
 		return got
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		h.t.Fatal("the driver wrote nothing")
 	}
 	return nil
@@ -195,7 +201,7 @@ func (h *harness) ownWrite() bool {
 		default:
 			return false
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(15 * time.Second):
 		h.t.Fatal("neither a write nor the handshake's end")
 	}
 	return false
@@ -348,6 +354,22 @@ func (h *harness) op(name string, f func() (any, error)) {
 		h.result[name] = v
 		h.mu.Unlock()
 	}()
+}
+
+// in checks that the driver knows the session to be in mode: a switch to it asks dsh nothing.
+func (h *harness) in(mode string) {
+	h.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	err := h.d.SetMode(ctx, mode)
+	select {
+	case w := <-h.writes:
+		h.t.Errorf("not known to be in %s: wrote %v (%v)", mode, w, err)
+	default:
+		if err != nil {
+			h.t.Errorf("mode %s: %v", mode, err)
+		}
+	}
 }
 
 func (h *harness) kinds() []string {
@@ -504,10 +526,8 @@ func TestPlan(t *testing.T) {
 	if hello := find[agent.Hello](h); hello[0].Mode != "plan" {
 		t.Errorf("hello %+v", hello)
 	}
-	// Approved: it goes on in the preset beneath, which a later switch starts from.
-	if h.d.mode != "danger-full-access" || h.d.plan {
-		t.Errorf("mode %s, plan %v", h.d.mode, h.d.plan)
-	}
+	// Approved: it goes on in the preset beneath.
+	h.in("danger-full-access")
 	if n := len(find[agent.TurnEnd](h)); n != 2 {
 		t.Errorf("%d turns", n)
 	}
@@ -516,10 +536,14 @@ func TestPlan(t *testing.T) {
 func TestCompact(t *testing.T) {
 	h := replay(t, "compact", newSetup("5f0c1d2e-0006-4000-8000-000000000006"))
 	k := h.kinds()
-	i := slices.Index(k, "TurnEnd")
-	want := []string{"Taken", "TurnStart", "StateChange:compacting", "Compacted", "StateChange:idle", "TurnEnd"}
-	if got := k[i+1:]; !reflect.DeepEqual(got, want) {
+	// Taken is told by Send as it returns, which dsh's first words may come before.
+	got := slices.DeleteFunc(k[slices.Index(k, "TurnEnd")+1:], func(k string) bool { return k == "Taken" })
+	want := []string{"TurnStart", "StateChange:compacting", "Compacted", "StateChange:idle", "TurnEnd"}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("events after the first turn\n  %v\nwant\n  %v", got, want)
+	}
+	if tk := find[agent.Taken](h); len(tk) != 2 || tk[1].InputID != "in-4" {
+		t.Errorf("taken %+v", tk)
 	}
 	ends := find[agent.TurnEnd](h)
 	if !ends[1].CompactOnly || find[agent.Compacted](h)[0].Failed || find[agent.TurnStart](h)[1].Input != "in-4" {
@@ -528,9 +552,7 @@ func TestCompact(t *testing.T) {
 	if _, err := h.d.Context(context.Background()); err == nil {
 		t.Error("a context known right after the compaction")
 	}
-	if h.d.perm != "read-only" || h.d.plan {
-		t.Errorf("perm %s plan %v", h.d.perm, h.d.plan)
-	}
+	h.in("read-only")
 }
 
 // An interrupt shuts the process down: the turn ends at once, and Interrupt returns once the
@@ -589,35 +611,38 @@ func TestAdopt(t *testing.T) {
 	}
 	lines := bytes.Split(bytes.TrimSuffix(out, []byte("\n")), []byte("\n"))
 	cut := slices.IndexFunc(lines, func(l []byte) bool { return bytes.Contains(l, []byte(`"approval/request"`)) })
-	var evs []agent.Event
-	var mu sync.Mutex
-	d := New(Options{Emit: func(e agent.Event) { mu.Lock(); evs = append(evs, e); mu.Unlock() }, Logf: t.Logf})
-	var wrote [][]byte
-	d.Attach(func(l []byte) error { wrote = append(wrote, l); return nil }, 3)
-	for _, l := range lines[:cut+1] {
-		d.Feed(l, true)
-	}
-	time.Sleep(20 * time.Millisecond)
-	if len(wrote) != 0 {
-		t.Fatalf("wrote %q", wrote)
-	}
-	if d.State() != agent.Waiting || len(d.asks) != 1 || d.session != "5f0c1d2e-0003-4000-8000-000000000003" || d.perm != "read-only" || d.model != "deepseek-official/deepseek-flash" {
-		t.Fatalf("state %s, asks %d, session %s, perm %s, model %s", d.State(), len(d.asks), d.session, d.perm, d.model)
-	}
-	// The ask is still answerable on the same process.
-	if err := d.Answer(context.Background(), api.Answer{RequestID: d.asks[0].RequestID, Allow: true}); err != nil {
-		t.Fatal(err)
-	}
-	var res map[string]any
-	if len(wrote) != 1 || json.Unmarshal(wrote[0], &res) != nil || res["result"].(map[string]any)["outcome"] != "allowed-once" {
-		t.Errorf("wrote %q", wrote)
-	}
-	for _, l := range lines[cut+1:] {
-		d.Feed(l, false)
-	}
-	if d.State() != agent.Idle {
-		t.Errorf("state %s", d.State())
-	}
+	synctest.Test(t, func(t *testing.T) {
+		h := &harness{t: t, writes: make(chan map[string]any, 64)}
+		h.d = New(Options{Emit: h.record, Logf: t.Logf})
+		h.d.Attach(h.write, 3)
+		for _, l := range lines[:cut+1] {
+			h.d.Feed(l, true)
+		}
+		synctest.Wait()
+		if len(h.writes) != 0 {
+			t.Fatalf("wrote %v", <-h.writes)
+		}
+		asks := find[agent.AskOpen](h)
+		if h.d.State() != agent.Waiting || len(asks) != 1 {
+			t.Fatalf("state %s, asks %+v", h.d.State(), asks)
+		}
+		if st := find[agent.Started](h); len(st) == 0 || st[len(st)-1].Session != "5f0c1d2e-0003-4000-8000-000000000003" || st[len(st)-1].Model != "deepseek-official/deepseek-flash" {
+			t.Errorf("started %+v", st)
+		}
+		// The ask is still answerable on the same process.
+		if err := h.d.Answer(t.Context(), api.Answer{RequestID: asks[0].Ask.RequestID, Allow: true}); err != nil {
+			t.Fatal(err)
+		}
+		if res, _ := h.next()["result"].(map[string]any); res["outcome"] != "allowed-once" {
+			t.Errorf("answered %v", res)
+		}
+		for _, l := range lines[cut+1:] {
+			h.d.Feed(l, false)
+		}
+		if h.d.State() != agent.Idle {
+			t.Errorf("state %s", h.d.State())
+		}
+	})
 }
 
 func TestAnswers(t *testing.T) {
@@ -643,6 +668,34 @@ func fakeDsh(t *testing.T) (bin string) {
 	return bin
 }
 
+// launched attaches d, just spawned, to a dsh that takes everything: what d said to open the
+// session, and what it told of it.
+func launched(t *testing.T, d *Driver) (frames []map[string]any, hello agent.Hello) {
+	t.Helper()
+	h := &harness{t: t, writes: make(chan map[string]any, 64)}
+	d.Init(&d.mu, "dsh", h.record, "", t.Logf)
+	d.Attach(h.write, 1)
+	defer d.Detach()
+	for {
+		select {
+		case m := <-h.writes:
+			frames = append(frames, m)
+			d.Feed([]byte(fmt.Sprintf(`{"jsonrpc":"2.0","id":%q,"result":{"kind":"command","execution":{"result":{"kind":"success"}}}}`, m["id"])), false)
+			continue
+		case <-d.ready:
+		case <-time.After(15 * time.Second):
+			t.Fatalf("the session did not open: %v", frames)
+		}
+		if err := d.waitReady(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for len(find[agent.Hello](h)) == 0 { // delivered right after
+			time.Sleep(time.Millisecond)
+		}
+		return frames, find[agent.Hello](h)[0]
+	}
+}
+
 func TestSpawn(t *testing.T) {
 	bin := fakeDsh(t)
 	state := t.TempDir()
@@ -655,26 +708,34 @@ func TestSpawn(t *testing.T) {
 		t.Fatal(err)
 	}
 	patch := filepath.Join(state, PatchFile)
-	if want := []string{filepath.Join(bin, "dsh"), "--profile", "sdk", "--patch", patch}; !reflect.DeepEqual(spec.Argv, want) || spec.Cwd != "/w" {
+	if spec.Argv[0] != filepath.Join(bin, "dsh") || !hasArgPair(spec.Argv, "--profile", "sdk") || !hasArgPair(spec.Argv, "--patch", patch) || spec.Cwd != "/w" {
 		t.Errorf("spec %+v", spec)
 	}
-	slices.Sort(spec.Env)
-	if w := []string{"DEEPSEEK_API_KEY=d", "DEEPSEEK_BASE_URL=u", "DSH_HOME=/h", "IRIDIUM_SESSION=s1", "PATH=" + bin}; !reflect.DeepEqual(spec.Env, w) {
-		t.Errorf("env %v", spec.Env)
+	// Claude's keys and what a parent session hands down are dropped, dsh's own kept.
+	for k, want := range map[string]string{"ANTHROPIC_API_KEY": "", "CLAUDE_CODE_OAUTH_TOKEN": "", "CLAUDECODE": "", "IRIDIUM_SESSION": "s1", "DEEPSEEK_API_KEY": "d", "DEEPSEEK_BASE_URL": "u", "DSH_HOME": "/h"} {
+		if got := agent.GetEnv(spec.Env, k); got != want {
+			t.Errorf("env %s=%q, want %q", k, got, want)
+		}
 	}
 	b, _ := os.ReadFile(patch)
 	if !bytes.Contains(b, []byte(`"minimal" Agent preset`)) || !bytes.Contains(b, []byte("    personaSuffix: |-\n      Use ir { {name}}.\n")) {
 		t.Errorf("patch %s", b)
 	}
-	if n := d.next; n.session != "s1" || n.cwd != "/w" || n.model != "deepseek-official/deepseek-v4-pro" || n.provider != DefaultProvider || n.modelID != "deepseek-v4-pro" || n.effort != "max" || n.version != "0.2.2-rc.1" || !n.resume || d.mode != "plan" {
-		t.Errorf("launch %+v, mode %s", d.next, d.mode)
+	params := func(m map[string]any) map[string]any { p, _ := m["params"].(map[string]any); return p }
+	fr, hello := launched(t, d)
+	if p := params(fr[0]); p["cwd"] != "/w" || p["provider"] != DefaultProvider || p["model"] != "deepseek-v4-pro" || p["reasoningEffort"] != "max" {
+		t.Errorf("initialize %v", p)
+	}
+	if fr[1]["method"] != "session/resume" || params(fr[1])["sessionId"] != "s1" || text(fr[2]) != "/plan" || hello.Mode != "plan" || hello.Version != "0.2.2-rc.1" {
+		t.Errorf("opened by %v: %+v", fr[1:], hello)
 	}
 	// The defaults: the standard preset, Iridium's default mode, dsh's default model.
 	if _, err := d.Spawn(agent.SpawnOptions{Session: "s2", Env: env, Program: "dsh", SystemPromptFile: pf}); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(patch); !bytes.Contains(b, []byte(`"standard" Agent preset`)) || d.next.model != DefaultModel || d.next.effort != "" || d.mode != DefaultMode {
-		t.Errorf("defaults: %+v %s", d.next, d.mode)
+	fr, hello = launched(t, d)
+	if b, _ := os.ReadFile(patch); !bytes.Contains(b, []byte(`"standard" Agent preset`)) || DefaultProvider+"/"+fmt.Sprint(params(fr[0])["model"]) != DefaultModel || fr[1]["method"] == "session/resume" || hello.Mode != DefaultMode {
+		t.Errorf("defaults: %v %+v", fr, hello)
 	}
 	for name, o := range map[string]agent.SpawnOptions{
 		"preset":    {Preset: "cordis"},
@@ -766,9 +827,8 @@ func TestScalar(t *testing.T) {
 // A subagent's tokens count to the turn; spent after the turn, they count by themselves once it
 // finished or before the next turn begins. The context stays the session's own.
 func TestSubagentTokens(t *testing.T) {
-	var mu sync.Mutex
 	var evs []agent.Event
-	d := New(Options{Emit: func(e agent.Event) { mu.Lock(); evs = append(evs, e); mu.Unlock() }, Logf: t.Logf})
+	d := New(Options{Emit: func(e agent.Event) { evs = append(evs, e) }, Logf: t.Logf})
 	d.Attach(func([]byte) error { return nil }, 1)
 	status := func(s string) string {
 		return fmt.Sprintf(`{"jsonrpc":"2.0","method":"session.status","params":{"sessionId":"S","status":%q}}`, s)
@@ -795,9 +855,6 @@ func TestSubagentTokens(t *testing.T) {
 	} {
 		d.Feed([]byte(l), false)
 	}
-	time.Sleep(50 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
 	var got []string
 	for _, e := range evs {
 		switch e := e.(type) {
@@ -820,11 +877,8 @@ func TestSubagentTokens(t *testing.T) {
 // What the model writes as it comes, told by the dsh plugin (session.stream): its thoughts and
 // its words, of its own session while its turn runs; the step's message seals the words.
 func TestStream(t *testing.T) {
-	var mu sync.Mutex
 	var got []string
 	d := New(Options{Emit: func(e agent.Event) {
-		mu.Lock()
-		defer mu.Unlock()
 		switch e := e.(type) {
 		case agent.ThinkingDelta:
 			got = append(got, "think "+e.Text)
@@ -851,15 +905,7 @@ func TestStream(t *testing.T) {
 		d.Feed([]byte(l), false)
 	}
 	want := []string{"think Let me ", "think look.", "text Hi", "done Hi"}
-	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		mu.Lock()
-		ok := slices.Equal(got, want)
-		mu.Unlock()
-		if ok {
-			return
-		}
+	if !slices.Equal(got, want) {
+		t.Errorf("events %q, want %q", got, want)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	t.Errorf("events %q, want %q", got, want)
 }

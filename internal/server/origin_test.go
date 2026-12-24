@@ -45,20 +45,16 @@ func newRestartRig(t *testing.T) *restartRig {
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Socket = filepath.Join(root, "run", "ir.sock")
+	cfg.Socket = testagent.Socket(t)
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.Public.Origin = "https://ir.example.com"
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
 	r := &restartRig{t: t, cfg: cfg, st: st, l: &platform.Direct{}, work: work}
-	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-") })
+	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-", session.HoldRoot(cfg.StatePath())) })
 	return r
 }
 
@@ -69,14 +65,15 @@ func (r *restartRig) upWith(hook func(*Server)) (*live, func()) {
 	t := r.t
 	h := hub.New()
 	var srv *Server
-	m, err := session.New(session.Options{Config: r.cfg, Store: r.st, Hub: h, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
+	logf := testagent.Logf(t)
+	m, err := session.New(session.Options{Config: r.cfg, Store: r.st, Hub: h, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: func(id string) string { return srv.Tag(id) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Start(); err != nil {
 		t.Fatal(err)
 	}
-	srv = New(r.cfg, m, h, t.Logf)
+	srv = New(r.cfg, m, h, logf)
 	srv.relay.RequireTurnMark = false // The restart fixture echoes messages without calling ir, as in start.
 	srv.ch.GiveName = testNames(srv)
 	if hook != nil {
@@ -173,11 +170,10 @@ func TestOriginAcrossRestarts(t *testing.T) {
 			}
 		}
 	}
-	// Back after a restart: past the replayed output and the new handshake (an ask answered before
-	// it is told open again by it: TestRestartOverHTTP waits the same), the ask there again.
+	// Back after a restart: the agent taken up, the ask there again.
 	back := func(l *live) {
 		t.Helper()
-		time.Sleep(300 * time.Millisecond)
+		handshaken(t, l.s, agent)
 		for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			if st, err := l.s.m.State(agent); err == nil && st.Live && len(st.Asks) == 1 && st.Asks[0].Card != nil {
 				return
@@ -331,9 +327,7 @@ func TestOriginHostTermWakeAcrossRestart(t *testing.T) {
 	if after.Running || after.Exit != nil || !strings.Contains(after.Text, "step 30/48") || after.Error != restartCutOff {
 		t.Fatalf("unexpected screen after restart: %+v", after)
 	}
-	if !strings.Contains(strings.Join(l.said("socket", ch), "\n"), "Command in "+termID+" ended") {
-		t.Fatalf("wake message missing in channel %s: %v", ch, l.said("socket", ch))
-	}
+	l.waitSaid("socket", ch, "Command in "+termID+" ended")
 }
 
 func TestOriginComputerTermWakeAcrossRestart(t *testing.T) {

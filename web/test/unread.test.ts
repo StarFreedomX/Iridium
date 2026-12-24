@@ -108,8 +108,7 @@ test("read in another tab of this browser: read here too", async () => {
   const other = new BroadcastChannel("ir-unread");
   other.postMessage({});
   other.close();
-  await new Promise((r) => setTimeout(r, 20));
-  expect(unreadOf("a")).toBe(0);
+  await vi.waitFor(() => expect(unreadOf("a")).toBe(0), { timeout: 10_000 });
 });
 
 test("a channel the daemon counts: its count on every device; a turn's end one here; read there, read here", async () => {

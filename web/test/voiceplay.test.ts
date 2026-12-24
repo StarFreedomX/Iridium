@@ -103,7 +103,9 @@ test("seconds behind, nothing is dropped: speech plays faster, its pitch kept, w
 
 test("noise has no period to cut: it is not sped up", () => {
   const p = new Play();
-  const x = new Float32Array(2 * RATE).map(() => (Math.random() * 2 - 1) * 0.35);
+  // The same noise each time.
+  let seed = 1;
+  const x = new Float32Array(2 * RATE).map(() => (((seed = (seed * 48271) % 0x7fffffff) / 0x7fffffff) * 2 - 1) * 0.35);
   burst(p, x);
   const heard = run(p, 375);
   expect(x.length - p.speakers.get(1)!.n).toBe(heard.length);

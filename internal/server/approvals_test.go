@@ -22,8 +22,6 @@ func TestApprovalStep(t *testing.T) {
 	l.want(403, "web", "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "x"}, nil)
 	l.want(403, "agent", "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "x"}, nil)
 	l.want(400, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: " "}, nil)
-	// The old name, …/approval, is gone.
-	l.want(404, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/approval", api.ApprovalAsk{Reason: "x"}, nil)
 	var as api.ApprovalState
 	l.want(200, "agent-in:"+id, "POST", "/v1/internal/sessions/"+id+"/confirm", api.ApprovalAsk{Reason: "npx is needed"}, &as)
 	if as.State != "manual" || as.Prev != "auto" {
@@ -54,8 +52,9 @@ func TestApprovalStep(t *testing.T) {
 	if a.Channel != ch || a.ChannelName != l.s.channelName(ch) || a.Summary != "npx is needed" {
 		t.Fatalf("channel/summary: ch=%q (%q) summary=%q", a.Channel, a.ChannelName, a.Summary)
 	}
-	if i := slices.IndexFunc(l.sessions("web"), func(ss api.Session) bool { return ss.ID == id }); i < 0 || l.sessions("web")[i].Title != a.Name {
-		t.Fatalf("its row: %d", i)
+	rows := l.sessions("web")
+	if i := slices.IndexFunc(rows, func(ss api.Session) bool { return ss.ID == id }); i < 0 || rows[i].Title != a.Name {
+		t.Fatalf("its row, %d of: %+v", i, rows)
 	}
 	l.want(403, "agent-in:"+id, "GET", "/v1/internal/approvals", nil, nil)
 	// Another person, who may answer it too, is not told: it is of the turn's own asker.

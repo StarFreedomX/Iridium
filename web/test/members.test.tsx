@@ -53,10 +53,6 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
   );
   const card = host.querySelector<HTMLElement>('[data-member="home/oc"]')!;
   await act(async () => card.querySelector<HTMLElement>('[role="button"]')!.click());
-  // Bash switch and Bash summary text are completely gone (kumo #897, #930).
-  expect(card.textContent).not.toContain("Bash");
-  expect(card.querySelector('[role="switch"][aria-label="Bash"]')).toBeNull();
-
   const chip = (group: string, name: string) => [...card.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${group}"] button`)].find((b) => b.textContent === name)!;
   await act(async () => chip("Harness", "Claude").click());
   expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ harness: ["codex", "pi", "dsh", "agy", "opencode"] }));
@@ -83,14 +79,11 @@ test("a chip pressed writes the row; with 全部 on, all but it", async () => {
   await act(async () => chip(groups, "proj").click());
   expect(set).toHaveBeenLastCalledWith("host", "home/oc", expect.objectContaining({ admin: true, all: false, guilds: [2] }));
 
-  // Chips have hover classes in both states and flip aria-checked optimistically before the network returns (kumo #950).
+  // Lit as it is pressed, before the server has answered (kumo #950).
   let resolveSlow!: (v: { who: string; admin: boolean; bash: boolean }) => void;
   set.mockImplementationOnce(() => new Promise((r) => (resolveSlow = r)));
-  expect(chip(groups, "proj").className).toContain("enabled:hover:bg-(--fill)");
-  expect(chip(groups, "side").className).toContain("g-chip-on");
   expect(chip(groups, "proj").getAttribute("aria-checked")).toBe("false");
   await act(async () => chip(groups, "proj").click());
-  // Lit immediately while the PUT promise is still pending!
   expect(chip(groups, "proj").getAttribute("aria-checked")).toBe("true");
   await act(async () => resolveSlow({ who: "home/oc", admin: true, bash: true }));
   act(() => root.unmount());

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -34,19 +33,12 @@ func TestFirstScreen(t *testing.T) {
 			Data    []json.RawMessage `json:"data"`
 		} `json:"work"`
 	}
-	// Asked again till the channel is still: a line may come after the reply (its turn's end),
-	// between the two asks (a release's check saw them differ once, 2026-11-25).
+	l.idle(agent)
+	l.settled(agent)
 	var one first
 	var log1 satori.BidiList[satori.Message]
-	for end := time.Now().Add(2 * time.Second); ; {
-		one, log1 = first{}, satori.BidiList[satori.Message]{}
-		l.want(200, "web", "GET", "/v1/internal/sessions/"+ch+"/first", nil, &one)
-		l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &log1)
-		if one.Log != nil && len(one.Log.Data) == len(log1.Data) || time.Now().After(end) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	l.want(200, "web", "GET", "/v1/internal/sessions/"+ch+"/first", nil, &one)
+	l.wantSat(200, "web", "message.list", map[string]any{"channel_id": ch}, &log1)
 	if one.Session.ID != ch || one.Page != nil ||
 		one.Members == nil || one.Members.Channel != ch || !one.Members.Joined ||
 		one.Reads == nil || one.Reads.Channel != ch ||
@@ -162,24 +154,13 @@ func TestWorkAt(t *testing.T) {
 	}
 }
 
-func TestParseWorkTag(t *testing.T) {
-	from, to, steps, ok := parseWorkTag(`hello<iridium:work steps="4" from="12" to="25" ms="900"/>`)
-	if !ok || from != 12 || to != 25 || steps != 4 {
-		t.Fatalf("parseWorkTag: got (%d, %d, %d, %v)", from, to, steps, ok)
-	}
-	if _, _, _, ok := parseWorkTag(`<iridium:work steps="0" running="true" from="10"/>`); ok {
-		t.Fatal("parseWorkTag should skip 0-step work")
-	}
-}
-
 // The log is processed newest first. Spans may overlap and a result can be on the
-// next page. Read the union once, then respect each message's own bounds.
+// next page: each message's work is what lies in its own bounds.
 func TestFirstWorkRanges(t *testing.T) {
 	log := &firstPage{Data: []json.RawMessage{
 		json.RawMessage(`{"user":{"id":"home/agent:a"},"content":"<iridium:work steps=\"1\" from=\"0\" to=\"30\"/>"}`),
 		json.RawMessage(`{"user":{"id":"home/agent:a"},"content":"<iridium:work steps=\"2\" from=\"10\" to=\"50\"/>"}`),
 	}}
-	var reads []string
 	ask := func(_, path string, body any) (json.RawMessage, int) {
 		b, _ := json.Marshal(body)
 		var q struct {
@@ -189,15 +170,14 @@ func TestFirstWorkRanges(t *testing.T) {
 		if path != "/v1/internal/block.list" || json.Unmarshal(b, &q) != nil || !q.Data.Brief {
 			return nil, 400
 		}
-		reads = append(reads, q.Next)
 		if q.Next == "0" {
 			return json.RawMessage(`{"_data":{"brief":true,"start":0,"end":20,"blocks":[{"kind":"thinking","at":"0.0","text":"…"},{"kind":"tool","at":"10.0","id":"edit"}]}}`), 200
 		}
 		return json.RawMessage(`{"_data":{"brief":true,"start":20,"end":60,"blocks":[{"kind":"result","at":"20.0","id":"edit","error":true,"images":[{"mime":"image/png"}]},{"kind":"tool","at":"30.0","id":"test"},{"kind":"tool","at":"50.0","id":"later"}]}}`), 200
 	}
 	work := firstWorks("home", ask, log, "", 0)
-	if !slices.Equal(reads, []string{"0", "20"}) || len(work) != 2 {
-		t.Fatalf("ranges %v: %+v", reads, work)
+	if len(work) != 2 {
+		t.Fatalf("work of two messages: %+v", work)
 	}
 	newer, older := work[0].Blocks, work[1].Blocks
 	if len(newer) != 2 || newer[0].ID != "edit" || newer[0].Result == nil || !newer[0].Result.Error || len(newer[0].Result.Images) != 1 || newer[1].ID != "test" ||

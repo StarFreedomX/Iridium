@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { agentModelCards, applyDecor, fanOf, handOf, kindsUsed, serverRoleCards, stageOf, wheelArc } from "../src/chat/channel/hand";
+import { agentModelCards, applyDecor, handOf, kindsUsed, serverRoleCards } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string, persona?: string): Role => ({ id, name: id, agent, used, model, persona });
 const name = (k: Agent) => k;
@@ -73,36 +73,6 @@ test("mixes local and linked node roles and kinds by recent use, then roles befo
   expect(cards[0]!.node).toEqual({ id: "n1", name: "otae" });
   expect(cards[2]!.body).toEqual({ node: "n1", agent: "dsh" });
   expect(cards[2]!.node).toEqual({ id: "n1", name: "otae" });
-});
-
-test("fanOf keeps >80% of every card uncovered, overflows right from rest=0, and rotates along a wheel on scroll", () => {
-  const phone = fanOf(6, 390, 140);
-  expect(phone.pitch / 140).toBeGreaterThanOrEqual(0.86);
-  expect(phone.overflow).toBe(true);
-  expect(phone.rest).toBe(0);
-  expect(phone.track).toBeGreaterThan(390);
-  // First card starts near the left edge; later cards overflow past the right edge.
-  expect(phone.slot(0, 0).x).toBe(20);
-  expect(phone.slot(5, 0).x + 140).toBeGreaterThan(390);
-  // Rotating the wheel by scrolling brings card 3 upright to the center of the arc.
-  const c3Center = phone.slot(3, 0).x + 70;
-  const scrollToC3 = c3Center - 390 / 2;
-  const before = phone.slot(3, 0);
-  const centered = phone.slot(3, scrollToC3);
-  expect(before.r).toBeGreaterThan(8);
-  expect(Math.abs(centered.r)).toBeLessThan(0.01);
-  expect(centered.y).toBeCloseTo(0, 5);
-
-  // When all cards fit on a wide screen, the fan stays centered and symmetric.
-  const desk = fanOf(4, 1200, 164);
-  expect(desk.overflow).toBe(false);
-  expect(desk.pitch / 164).toBeGreaterThanOrEqual(0.86);
-  expect(desk.slot(0).r).toBeCloseTo(-desk.slot(3).r, 4);
-  expect(desk.slot(0).y).toBeCloseTo(desk.slot(3).y, 4);
-
-  // wheelArc clamps extreme angles gracefully.
-  expect(wheelArc(10000, 0, 1100, 11).r).toBe(11);
-  expect(wheelArc(-10000, 0, 1100, 11).r).toBe(-11);
 });
 
 test("serverRoleCards lists all shared roles sorted by recent use and falls back to kinds when empty", () => {
@@ -265,58 +235,6 @@ test("handOf excludes decor cards while including unbound behaviour role cards o
   expect(gen).toBeDefined();
   expect(gen.agent).toBe("codex");
   expect(gen.body).toEqual({ agent: "codex", role: "r-gen" });
-});
-
-test("stageOf preserves the single continuous original fanOf arc across both independent panes", () => {
-  const desk = stageOf(6, 6, 1000, 164, false);
-  const fan = fanOf(6, 1000, 164);
-  expect(desk.leftW).toBe(500);
-  expect(desk.rightW).toBe(500);
-  expect(desk.liftY).toBe(0);
-  expect(desk.dropY).toBe(0);
-  // Exact same radius and maxDeg as the original full-width fanOf arc.
-  expect(desk.radius).toBe(fan.radius);
-  expect(desk.maxDeg).toBe(fan.maxDeg);
-  expect(desk.leftOverflow).toBe(true);
-  expect(desk.rightOverflow).toBe(true);
-
-  const left0 = desk.leftSlot(0, 0);
-  const right0 = desk.rightSlot(0, 0);
-  expect(left0.x).toBe(desk.leftPad);
-  expect(right0.x).toBe(desk.rightPad);
-  // Left half curves up toward screen center (negative tilt), right half curves down from center (positive tilt).
-  expect(left0.r).toBeLessThan(0);
-  expect(right0.r).toBeGreaterThan(0);
-  // Both leftSlot and rightSlot lie on the exact same continuous arc centered at w / 2.
-  expect(desk.leftSlot(2, 0).y).toBeLessThan(left0.y);
-  expect(desk.rightSlot(2, 0).y).toBeGreaterThan(right0.y);
-  // Scrolling one pane slides only that pane along the fixed arc without moving the other.
-  const leftScrolled = desk.leftSlot(0, 180);
-  expect(leftScrolled.r).not.toBe(left0.r);
-  expect(desk.rightSlot(0, 0)).toEqual(right0);
-  const rightScrolled = desk.rightSlot(0, 180);
-  expect(rightScrolled.r).not.toBe(right0.r);
-  expect(desk.leftSlot(0, 0)).toEqual(left0);
-
-  const phone = stageOf(4, 4, 390, 112, true);
-  const phoneFan = fanOf(4, 390, 112);
-  expect(phone.leftW + phone.rightW).toBe(390);
-  expect(phone.radius).toBe(phoneFan.radius);
-  expect(phone.maxDeg).toBe(phoneFan.maxDeg);
-  expect(phone.leftOverflow).toBe(true);
-  expect(phone.rightOverflow).toBe(true);
-  // Dragging the split ratio resizes leftW/rightW within [minLeftW, maxLeftW] while keeping the
-  // continuous rainbow arc centered at w / 2, and phone compact cards (112px) fit 2 full cards when dragged.
-  const phoneWideLeft = stageOf(4, 4, 390, 112, true, 0.65);
-  expect(phoneWideLeft.leftW).toBeGreaterThanOrEqual(phoneWideLeft.leftPad + phoneWideLeft.leftPitch + 112);
-  expect(phoneWideLeft.leftW + phoneWideLeft.rightW).toBe(390);
-  expect(phoneWideLeft.leftSlot(0, 0)).toEqual(phone.leftSlot(0, 0));
-  // Extreme ratios clamp cleanly within minLeftW..maxLeftW.
-  const clampedLow = stageOf(4, 4, 1000, 164, false, 0.01);
-  const clampedHigh = stageOf(4, 4, 1000, 164, false, 0.99);
-  expect(clampedLow.leftW).toBe(clampedLow.minLeftW);
-  expect(clampedHigh.leftW).toBe(clampedHigh.maxLeftW);
-  expect(clampedLow.leftSlot(0, 0)).toEqual(desk.leftSlot(0, 0));
 });
 
 test("applyDecor overlays appearance without touching role, agent, model or effort", () => {

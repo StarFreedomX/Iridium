@@ -158,14 +158,21 @@ func TestUsageWaitsForWired(t *testing.T) {
 	})
 	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "hello"}, api.SourceIridium)
 	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil })
-	time.Sleep(100 * time.Millisecond)
+	if _, err := r.m.Send(context.Background(), id, "again", api.SourceIridium); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "the second reply", func(s *api.SessionState) bool {
+		return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: again"
+	})
 	if u, _ := r.store.UsageSince(0); len(u) != 0 {
 		t.Fatalf("usage before the server: %+v", u)
 	}
 	close(wired)
-	u := r.usageOf(1)
-	if u[0].Terminal != "kumo" || u[0].Channel != "ch" || early.Load() {
-		t.Fatalf("row %+v (asked early: %v)", u[0], early.Load())
+	// Both may be in one row: whose they are is asked, not how many.
+	for _, u := range r.usageOf(1) {
+		if u.Terminal != "kumo" || u.Channel != "ch" || early.Load() {
+			t.Fatalf("row %+v (asked early: %v)", u, early.Load())
+		}
 	}
 }
 
@@ -277,6 +284,8 @@ func TestUsageAsATurnGoes(t *testing.T) {
 			}
 			id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "first"}, "alice")
 			is("the first turn", 0.01, 1)
+			// Counted, it may still be at work: over, or it is taken for the next one.
+			r.waitState(id, "the first turn's end", func(s *api.SessionState) bool { return s.Status == api.StatusIdle })
 			if _, err := r.m.Send(context.Background(), id, "SPENDING BUSY", "bob"); err != nil {
 				t.Fatal(err)
 			}
@@ -330,7 +339,7 @@ func TestUsageAsATurnGoes(t *testing.T) {
 // dropOpenUsage takes the rows of session's running turn away.
 func (r *rig) dropOpenUsage(session string) {
 	r.t.Helper()
-	db, err := sql.Open("sqlite", filepath.Join(r.cfg.StatePath(), "iridium.db"))
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(r.cfg.StatePath(), "iridium.db")+"?_pragma=busy_timeout(10000)")
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -182,9 +182,8 @@ func TestCUCallingNode(t *testing.T) {
 
 type liveTestScreen struct {
 	cu.Backend
-	mu       sync.Mutex
-	img      *image.RGBA
-	captures atomic.Int64
+	mu  sync.Mutex
+	img *image.RGBA
 }
 
 func (b *liveTestScreen) Displays() ([]cu.Display, error) {
@@ -195,7 +194,6 @@ func (b *liveTestScreen) Displays() ([]cu.Display, error) {
 }
 
 func (b *liveTestScreen) Capture(context.Context, cu.Display) (image.Image, error) {
-	b.captures.Add(1)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	cp := image.NewRGBA(b.img.Bounds())
@@ -235,9 +233,64 @@ func readOneCUPacket(t *testing.T, rd io.Reader) (api.CUStreamHeader, [][]byte) 
 	return hdr, slices
 }
 
-// Verifies single-producer fan-out, dirty-tile delta patching, channel activity
-// recording, and clean producer shutdown when all viewers disconnect.
-func TestCULiveStreamDeltaAndFanout(t *testing.T) {
+// openCUStream opens l's live view with query as its page: the packets, and the way to leave it.
+func openCUStream(t *testing.T, l *live, query string) (packets io.Reader, leave func()) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, "GET", l.base+"/v1/internal/cu/stream?"+query, nil)
+	req.Header.Set("Cookie", pageCookie(l.s))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("stream %s: err=%v resp=%v", query, err, resp)
+	}
+	return resp.Body, func() { cancel(); resp.Body.Close() }
+}
+
+// wantFullFrame reads the first packet of a viewer: the whole screen, the colour of its top left
+// corner given back.
+func wantFullFrame(t *testing.T, packets io.Reader) (api.CUStreamHeader, color.RGBA) {
+	t.Helper()
+	hdr, patches := readOneCUPacket(t, packets)
+	if hdr.Kind != "full" || len(patches) != 1 {
+		t.Fatalf("the first packet is not a full frame: %+v", hdr)
+	}
+	return hdr, decodePatchRGB(t, patches[0])
+}
+
+// waitPatch reads until a change of the screen comes as a patch.
+func waitPatch(t *testing.T, packets io.Reader) {
+	t.Helper()
+	for {
+		hdr, patches := readOneCUPacket(t, packets)
+		if hdr.Kind != "patch" {
+			continue
+		}
+		if len(patches) == 0 {
+			t.Fatalf("an empty patch: %+v", hdr)
+		}
+		decodePatchRGB(t, patches[0])
+		return
+	}
+}
+
+// waitCUAsleep waits until l's host captures no more, nobody watching it.
+func waitCUAsleep(t *testing.T, l *live) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		state, _ := l.s.cu.host.State()
+		if state == "sleeping" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("nobody watches, the screen is still captured: %s", state)
+		}
+	}
+}
+
+// Every viewer of the live view gets the whole screen first, one coming later too, then what
+// changes as patches; the screen is captured no more once they all left.
+func TestCULiveStream(t *testing.T) {
 	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
 	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{245, 245, 245, 255}}, image.Point{}, draw.Src)
@@ -245,91 +298,26 @@ func TestCULiveStreamDeltaAndFanout(t *testing.T) {
 	l := startWith(t, func(s *Server, _ config.Config, _ string) {
 		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
 	})
-
-	// 1. Hosts endpoint reports local host supported.
 	var hosts []api.CUHostInfo
 	l.want(200, "socket", "GET", "/v1/internal/cu/hosts", nil, &hosts)
 	if len(hosts) == 0 || !hosts[0].Local || !hosts[0].Supported {
 		t.Fatalf("expected local supported host, got %+v", hosts)
 	}
-
-	// 2. Open two concurrent viewers on the same tier -> single producer, both get full keyframe.
-	ctx1, cancel1 := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel1()
-	req1, _ := http.NewRequestWithContext(ctx1, "GET", l.base+"/v1/internal/cu/stream?tier=mini", nil)
-	req1.Header.Set("Cookie", pageCookie(l.s))
-	resp1, err := http.DefaultClient.Do(req1)
-	if err != nil || resp1.StatusCode != 200 {
-		t.Fatalf("stream1: err=%v status=%v", err, resp1)
-	}
-	defer resp1.Body.Close()
-
-	h1, p1 := readOneCUPacket(t, resp1.Body)
-	if h1.Kind != "full" || len(p1) != 1 || h1.W != 480 {
-		t.Fatalf("stream1 first packet: %+v", h1)
-	}
-	if _, err := jpeg.Decode(bytes.NewReader(p1[0])); err != nil {
-		t.Fatalf("stream1 invalid jpeg: %v", err)
-	}
-
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel2()
-	req2, _ := http.NewRequestWithContext(ctx2, "GET", l.base+"/v1/internal/cu/stream?tier=mini", nil)
-	req2.Header.Set("Cookie", pageCookie(l.s))
-	resp2, err := http.DefaultClient.Do(req2)
-	if err != nil || resp2.StatusCode != 200 {
-		t.Fatalf("stream2: err=%v status=%v", err, resp2)
-	}
-	defer resp2.Body.Close()
-	h2, _ := readOneCUPacket(t, resp2.Body)
-	if h2.Kind != "full" || h2.W != 480 {
-		t.Fatalf("stream2 late-join packet should be full keyframe: %+v", h2)
-	}
-
-	// Verify only 1 producer exists for 2 subscribers.
-	prodCount := l.s.cu.host.ProducerCount()
-	if prodCount != 1 {
-		t.Fatalf("expected 1 shared producer for 2 viewers, got %d", prodCount)
-	}
-
-	// 3. Mutate a localized region -> subscriber receives a compact dirty patch.
+	first, leaveFirst := openCUStream(t, l, "tier=mini")
+	wantFullFrame(t, first)
+	second, leaveSecond := openCUStream(t, l, "tier=mini")
+	wantFullFrame(t, second)
 	scr.setPatch(image.Rect(64, 64, 160, 128), color.RGBA{20, 120, 240, 255})
 	l.s.cu.host.NotifyProducers()
-	var patchHdr api.CUStreamHeader
-	var patchSlices [][]byte
-	for range 4 {
-		patchHdr, patchSlices = readOneCUPacket(t, resp1.Body)
-		if patchHdr.Kind == "patch" {
-			break
-		}
-	}
-	if patchHdr.Kind != "patch" || len(patchSlices) == 0 {
-		t.Fatalf("expected dirty patch after localized change, got %+v", patchHdr)
-	}
-	if _, err := jpeg.Decode(bytes.NewReader(patchSlices[0])); err != nil {
-		t.Fatalf("patch jpeg decode: %v", err)
-	}
-
-	// 4. Close both viewers -> producer tears down cleanly and stops capturing.
-	cancel1()
-	cancel2()
-	resp1.Body.Close()
-	resp2.Body.Close()
-
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		prodCount = l.s.cu.host.ProducerCount()
-		if prodCount == 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if prodCount != 0 {
-		t.Fatalf("producer leaked after all viewers closed: %d", prodCount)
-	}
+	waitPatch(t, first)
+	waitPatch(t, second)
+	leaveFirst()
+	leaveSecond()
+	waitCUAsleep(t, l)
 }
 
-// Verifies binary live stream forwarding across a Link pair and permission enforcement.
+// The live view of a linked host is for a login that may use that host: refused once its right
+// is taken.
 func TestCULiveStreamLink(t *testing.T) {
 	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
@@ -337,25 +325,14 @@ func TestCULiveStreamLink(t *testing.T) {
 	provider := startWith(t, cuDisplay(img))
 	client := start(t)
 	_, node := pairBoth(t, provider, client)
-
-	hostRef := place.At(place.Host, client.s.nodeName(node))
-	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", client.base+"/v1/internal/cu/stream?computer="+hostRef+"&tier=mini", nil)
-	req.Header.Set("Cookie", pageCookie(client.s))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("linked stream: err=%v resp=%v", err, resp)
-	}
-	defer resp.Body.Close()
-	hdr, slices := readOneCUPacket(t, resp.Body)
-	if hdr.Kind != "full" || len(slices) != 1 || hdr.W != 480 {
-		t.Fatalf("unexpected linked stream packet: %+v", hdr)
-	}
-	if _, err := jpeg.Decode(bytes.NewReader(slices[0])); err != nil {
-		t.Fatalf("linked stream invalid jpeg: %v", err)
-	}
-	cancel()
+	query := "tier=mini&computer=" + place.At(place.Host, client.s.nodeName(node))
+	packets, leave := openCUStream(t, client, query)
+	wantFullFrame(t, packets)
+	leave()
+	waitCUAsleep(t, provider) // what is still given on to one who watches is given to a second too
+	lid, _ := provider.s.links.Of(client.s.self)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{All: true, Harness: []string{"*"}}, nil)
+	client.want(http.StatusForbidden, "web", "GET", "/v1/internal/cu/stream?"+query, nil, nil)
 }
 
 type inputTestInput struct {
@@ -425,15 +402,6 @@ func TestCUInputLocalAndLink(t *testing.T) {
 	}
 }
 
-func TestCUInputValidatesKindBeforeUsable(t *testing.T) {
-	t.Parallel()
-	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.cu.host = cuhost.NewWith(nil, func() bool { return false })
-	})
-	l.want(http.StatusBadRequest, "web", "POST", "/v1/internal/cu/input", api.CUInput{}, nil)
-	l.want(http.StatusNotImplemented, "web", "POST", "/v1/internal/cu/input", api.CUInput{Kind: "click"}, nil)
-}
-
 func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
 	t.Helper()
 	a.s.linkOrigin = a.base
@@ -485,56 +453,46 @@ func pairBothNamed(t *testing.T, a, b *live, linkName, asName string) string {
 	return ""
 }
 
-func TestCUHostsProbesAndFiltersLinks(t *testing.T) {
+// The linked hosts offered for Computer Use are those that can: in the list, and in the words that
+// tell an agent where it may go instead.
+func TestCUHostsOfLinks(t *testing.T) {
 	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
-	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{40, 120, 220, 255}}, image.Point{}, draw.Src)
-
 	supported := startWith(t, cuDisplay(img))
-	unsupported := startWith(t, func(s *Server, _ config.Config, _ string) {
+	noScreen := func(s *Server, _ config.Config, _ string) {
 		s.cu.host = cuhost.NewWith(nil, func() bool { return false })
-	})
-	client := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.cu.host = cuhost.NewWith(nil, func() bool { return false })
-	})
-
+	}
+	unsupported, client := startWith(t, noScreen), startWith(t, noScreen)
 	supNode := pairBothNamed(t, supported, client, "SupPeer", "mac-node")
 	unsupNode := pairBothNamed(t, unsupported, client, "UnsupPeer", "box-node")
-	supName := client.s.nodeName(supNode)
-	unsupName := client.s.nodeName(unsupNode)
+	supName, unsupName := client.s.nodeName(supNode), client.s.nodeName(unsupNode)
 
-	webCaller := caller{App: client.s.self, Login: client.s.meID()}
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if client.s.receivedNodeAdmin(webCaller, supNode) == nil && client.s.receivedNodeAdmin(webCaller, unsupNode) == nil {
+	// Both have told the client that its login may use them.
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var apps api.Apps
+		client.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+		granted := 0
+		for _, x := range apps.Apps {
+			if (x.ID == supNode || x.ID == unsupNode) && x.LinkGrant != nil && x.LinkGrant.Bash {
+				granted++
+			}
+		}
+		if granted == 2 {
 			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the grants did not arrive: %+v", apps.Apps)
+		}
 	}
-
 	var hosts []api.CUHostInfo
 	client.want(200, "web", "GET", "/v1/internal/cu/hosts", nil, &hosts)
 	if len(hosts) != 1 || hosts[0].Name != supName || hosts[0].OS != runtime.GOOS || !hosts[0].Supported || hosts[0].Local {
 		t.Fatalf("expected only supported link %q with os=%q, got %+v", supName, runtime.GOOS, hosts)
 	}
-
-	// Unsupported peer must also be excluded from cuAvailableHosts hints once cached.
-	hints := client.s.cuAvailableHosts(caller{App: client.s.self, Login: client.s.meID()})
-	for _, h := range hints {
-		if strings.Contains(h, unsupName) {
-			t.Fatalf("expected unsupported link %q excluded from hints, got %+v", unsupName, hints)
-		}
-	}
-	if _, known := client.s.cu.live.cachedLinkCUSupported(unsupNode); !known {
-		t.Fatalf("expected unsupported link probe cached for %q", unsupNode)
-	}
-	if sup, known := client.s.cu.live.cachedLinkCUSupported(supNode); !known || !sup {
-		t.Fatalf("expected supported link probe cached for %q (got sup=%v known=%v)", supNode, sup, known)
-	}
-
-	// A second immediate request stays filtered via cache.
-	var hosts2 []api.CUHostInfo
-	client.want(200, "web", "GET", "/v1/internal/cu/hosts", nil, &hosts2)
-	if len(hosts2) != 1 || hosts2[0].Name != supName {
-		t.Fatalf("expected cached supported link %q, got %+v", supName, hosts2)
+	var e api.Error
+	client.want(http.StatusNotImplemented, "web", "POST", cuEndpoint, api.CURun{Script: "status"}, &e)
+	if !strings.Contains(e.Message, place.At(place.Host, supName)) || strings.Contains(e.Message, unsupName) {
+		t.Fatalf("where it may go instead: %+v", e)
 	}
 }
 
@@ -548,122 +506,101 @@ func decodePatchRGB(t *testing.T, jpg []byte) color.RGBA {
 	return color.RGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 255}
 }
 
-func TestCULiveStreamLinkFanoutSeedAndFarChannel(t *testing.T) {
+// windowScreen is a screen with one window (77), red.
+type windowScreen struct{ *liveTestScreen }
+
+func (windowScreen) Windows() ([]cu.Window, error) {
+	return []cu.Window{{ID: 77, LogicalW: 320, LogicalH: 200}}, nil
+}
+
+func (windowScreen) CaptureWindow(context.Context, cu.Window) (image.Image, error) {
+	img := image.NewRGBA(image.Rect(0, 0, 320, 200))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{240, 20, 20, 255}}, image.Point{}, draw.Src)
+	return img, nil
+}
+
+// The live view of a linked host, for several here: each gets its frames, one leaving takes
+// nothing from the others, and that host captures no more once all left. A computer named goes
+// before the channel's own, with none of the channel's window; a linked Iridium's channel is
+// seen there.
+func TestCULiveStreamLinkViewers(t *testing.T) {
 	t.Parallel()
 	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
 	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{20, 100, 230, 255}}, image.Point{}, draw.Src)
+	scr := &liveTestScreen{img: img}
+	provider := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return windowScreen{scr}, nil }, nil)
+	})
+	client := start(t)
+	_, node := pairBoth(t, provider, client)
+	hostRef := place.At(place.Host, client.s.nodeName(node))
+	blue := func(c color.RGBA) bool { return c.B > 180 && c.R < 80 }
+
+	// An agent of this channel worked in a window of the client's own host; the other has one of
+	// that number too.
+	if err := client.s.ch.Create(store.Channel{ID: "local-ch"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.s.ch.Join("local-ch", "local-agent", nil, "Agent", false); err != nil {
+		t.Fatal(err)
+	}
+	client.s.recordCUActivity(caller{session: "local-agent"}, api.CURun{Script: "shot"}, place.At(place.Host, client.s.ownName()), api.CUResult{OK: true, WindowID: 77})
+	first, leaveFirst := openCUStream(t, client, "channel=local-ch&computer="+hostRef+"&tier=mini")
+	if hdr, c := wantFullFrame(t, first); !blue(c) || hdr.WindowID != 0 {
+		t.Fatalf("not the linked host's screen: %+v %+v", hdr, c)
+	}
+	second, leaveSecond := openCUStream(t, client, "computer="+hostRef+"&tier=mini")
+	wantFullFrame(t, second)
+
+	scr.setPatch(image.Rect(64, 64, 160, 128), color.RGBA{20, 220, 80, 255})
+	provider.s.cu.host.NotifyProducers()
+	waitPatch(t, first)
+	waitPatch(t, second)
+	leaveFirst()
+	scr.setPatch(image.Rect(192, 64, 288, 128), color.RGBA{240, 220, 20, 255})
+	provider.s.cu.host.NotifyProducers()
+	waitPatch(t, second)
+	leaveSecond()
+	waitCUAsleep(t, provider)
+
+	far, _ := openCUStream(t, client, "channel="+node+"/ch-far&tier=mini")
+	if _, c := wantFullFrame(t, far); !blue(c) {
+		t.Fatalf("a linked Iridium's channel: %+v", c)
+	}
+}
+
+// Who opens the live view of a linked host after more changes than are kept for it sees the
+// screen as it is now.
+func TestCULinkedLateViewer(t *testing.T) {
+	t.Parallel()
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
 	scr := &liveTestScreen{img: img}
 	provider := startWith(t, func(s *Server, _ config.Config, _ string) {
 		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
 	})
 	client := start(t)
 	_, node := pairBoth(t, provider, client)
-	hostRef := place.At(place.Host, client.s.nodeName(node))
-
-	// Record a local channel bound to client's own host and a specific window ID.
-	client.s.cu.live.mu.Lock()
-	client.s.cu.live.ensureInitLocked()
-	client.s.cu.live.channels["local-ch"] = &cuChannelRecord{
-		state: api.CULiveState{Channel: "local-ch", Active: true, Host: place.At(place.Host, client.s.ownName()), WindowID: 77},
+	query := "tier=mini&computer=" + place.At(place.Host, client.s.nodeName(node))
+	corner := image.Rect(0, 0, 96, 64)
+	first, _ := openCUStream(t, client, query)
+	wantFullFrame(t, first)
+	for i := range cuRelayMaxDeltas + 1 {
+		scr.setPatch(corner, color.RGBA{uint8(255 * (i % 2)), 20, 20, 255})
+		provider.s.cu.host.NotifyProducers()
+		waitPatch(t, first)
 	}
-	client.s.cu.live.mu.Unlock()
-
-	// Viewer 1 requests local-ch while explicitly overriding computer=host@<provider>.
-	// It must stream directly from provider without inheriting local-ch's windowID 77.
-	ctx1, cancel1 := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel1()
-	req1, _ := http.NewRequestWithContext(ctx1, "GET", client.base+"/v1/internal/cu/stream?channel=local-ch&computer="+hostRef+"&tier=mini", nil)
-	req1.Header.Set("Cookie", pageCookie(client.s))
-	resp1, err := http.DefaultClient.Do(req1)
-	if err != nil || resp1.StatusCode != 200 {
-		t.Fatalf("viewer1: err=%v resp=%v", err, resp1)
-	}
-	defer resp1.Body.Close()
-	h1, p1 := readOneCUPacket(t, resp1.Body)
-	if h1.Kind != "full" || len(p1) != 1 || h1.W != 480 {
-		t.Fatalf("viewer1 first packet: %+v", h1)
-	}
-	rgb1 := decodePatchRGB(t, p1[0])
-	if rgb1.R > rgb1.B {
-		t.Fatalf("viewer1 got wrong local red seed frame instead of provider blue frame: %+v", rgb1)
-	}
-
-	// Viewer 2 opens the same linked host/tier -> shares 1 relay on client.
-	ctx2, cancel2 := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel2()
-	req2, _ := http.NewRequestWithContext(ctx2, "GET", client.base+"/v1/internal/cu/stream?computer="+hostRef+"&tier=mini", nil)
-	req2.Header.Set("Cookie", pageCookie(client.s))
-	resp2, err := http.DefaultClient.Do(req2)
-	if err != nil || resp2.StatusCode != 200 {
-		t.Fatalf("viewer2: err=%v resp=%v", err, resp2)
-	}
-	defer resp2.Body.Close()
-	h2, _ := readOneCUPacket(t, resp2.Body)
-	if h2.Kind != "full" || h2.W != 480 {
-		t.Fatalf("viewer2 late-join packet should be full: %+v", h2)
-	}
-	if got := client.s.cu.live.relayCount(); got != 1 {
-		t.Fatalf("expected 1 shared relay for 2 viewers, got %d", got)
-	}
-	if got := provider.s.cu.host.ProducerCount(); got != 1 {
-		t.Fatalf("expected 1 producer on provider, got %d", got)
-	}
-
-	// Patch propagates to both viewers.
-	scr.setPatch(image.Rect(64, 64, 160, 128), color.RGBA{20, 220, 80, 255})
+	scr.setPatch(corner, color.RGBA{20, 220, 80, 255})
 	provider.s.cu.host.NotifyProducers()
-	waitPatch := func(rd io.Reader, name string) {
-		t.Helper()
-		for range 6 {
-			hdr, _ := readOneCUPacket(t, rd)
-			if hdr.Kind == "patch" {
-				return
-			}
-		}
-		t.Fatalf("%s did not receive dirty patch", name)
-	}
-	waitPatch(resp1.Body, "viewer1")
-	waitPatch(resp2.Body, "viewer2")
-
-	// Closing viewer 1 must keep viewer 2 alive.
-	cancel1()
-	_ = resp1.Body.Close()
-	scr.setPatch(image.Rect(192, 64, 288, 128), color.RGBA{240, 220, 20, 255})
-	provider.s.cu.host.NotifyProducers()
-	waitPatch(resp2.Body, "viewer2-after-v1-close")
-
-	// Closing viewer 2 tears down client relay and provider producer.
-	cancel2()
-	_ = resp2.Body.Close()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if client.s.cu.live.relayCount() == 0 && provider.s.cu.host.ProducerCount() == 0 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if client.s.cu.live.relayCount() != 0 || provider.s.cu.host.ProducerCount() != 0 {
-		t.Fatalf("relay/producer leaked: relays=%d producers=%d", client.s.cu.live.relayCount(), provider.s.cu.host.ProducerCount())
-	}
-
-	// Cross-Link channel ID without explicit computer routes directly to provider.
-	ctx3, cancel3 := context.WithTimeout(context.Background(), 6*time.Second)
-	defer cancel3()
-	farCh := node + "/ch-far"
-	req3, _ := http.NewRequestWithContext(ctx3, "GET", client.base+"/v1/internal/cu/stream?channel="+farCh+"&tier=mini", nil)
-	req3.Header.Set("Cookie", pageCookie(client.s))
-	resp3, err := http.DefaultClient.Do(req3)
-	if err != nil || resp3.StatusCode != 200 {
-		t.Fatalf("far channel stream: err=%v resp=%v", err, resp3)
-	}
-	defer resp3.Body.Close()
-	h3, p3 := readOneCUPacket(t, resp3.Body)
-	if h3.Kind != "full" || len(p3) != 1 || h3.W != 480 {
-		t.Fatalf("far channel first packet: %+v", h3)
+	waitPatch(t, first)
+	late, _ := openCUStream(t, client, query)
+	if _, c := wantFullFrame(t, late); c.G < 160 || c.R > 80 {
+		t.Fatalf("the late viewer sees an old screen: %+v", c)
 	}
 }
 
-func TestCUPacketParserAndRelayOverflowResync(t *testing.T) {
+// The packets of a live view come over a Link cut anywhere: each is given on whole, one saying a
+// header too large ends it.
+func TestCUPacketParser(t *testing.T) {
 	t.Parallel()
 	fullWire, err := cuhost.EncodePacket(api.CUStreamHeader{Seq: 1, Kind: "full", MIME: "image/jpeg", W: 16, H: 16}, cu.DeltaPatch{X: 0, Y: 0, W: 16, H: 16, Data: []byte("abc")})
 	if err != nil {
@@ -684,7 +621,7 @@ func TestCUPacketParserAndRelayOverflowResync(t *testing.T) {
 		}
 		got = append(got, pkts...)
 	}
-	if len(got) != 2 || got[0].kind != "full" || got[1].kind != "patch" {
+	if len(got) != 2 || got[0].kind != "full" || !bytes.Equal(got[0].wire, fullWire) || got[1].kind != "patch" || !bytes.Equal(got[1].wire, patchWire) {
 		t.Fatalf("unexpected parsed packets: %+v", got)
 	}
 
@@ -693,98 +630,6 @@ func TestCUPacketParserAndRelayOverflowResync(t *testing.T) {
 	if _, perr := parser.push(bad); perr == nil {
 		t.Fatal("expected invalid header length error")
 	}
-
-	// Verify relay sets deltaOverflow beyond cap and requests resync on late join.
-	r := &cuRelay{
-		subs:     map[*cuRelaySub]struct{}{},
-		resyncCh: make(chan struct{}, 1),
-	}
-	r.broadcast(cuRelayPacket{kind: "full", wire: fullWire})
-	for range cuRelayMaxDeltas + 1 {
-		r.broadcast(cuRelayPacket{kind: "patch", wire: patchWire})
-	}
-	late := newCURelaySub()
-	if !r.attach(late) {
-		t.Fatal("attach failed")
-	}
-	select {
-	case <-r.resyncCh:
-	default:
-		t.Fatal("expected resync signal when late viewer attaches after delta overflow")
-	}
-}
-
-func TestCULiveStreamNeverSeedsMarkedSnapshotAcrossTiers(t *testing.T) {
-	t.Parallel()
-	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
-	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{20, 100, 230, 255}}, image.Point{}, draw.Src)
-	scr := &liveTestScreen{img: img}
-	l := startWith(t, func(s *Server, _ config.Config, _ string) {
-		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
-	})
-
-	// Record channel activity via a real channel member session with a distinct red
-	// marked screenshot (simulating an annotated agent shot). Preview streams must
-	// record the channel state yet never emit the marked image.
-	if err := l.s.ch.Create(store.Channel{ID: "ch-cu"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.ch.Join("ch-cu", "sess-cu", nil, "Agent", false); err != nil {
-		t.Fatal(err)
-	}
-	red := image.NewRGBA(image.Rect(0, 0, 320, 200))
-	draw.Draw(red, red.Bounds(), &image.Uniform{C: color.RGBA{240, 20, 20, 255}}, image.Point{}, draw.Src)
-	var redBuf bytes.Buffer
-	if err := jpeg.Encode(&redBuf, red, &jpeg.Options{Quality: 85}); err != nil {
-		t.Fatal(err)
-	}
-	l.s.recordCUActivity(caller{session: "sess-cu"}, api.CURun{Script: "shot"}, place.At(place.Host, l.s.ownName()), api.CUResult{
-		OK:           true,
-		MarkedBase64: base64.StdEncoding.EncodeToString(redBuf.Bytes()),
-	})
-	st, ok := l.s.cu.live.channelSnapshot("ch-cu")
-	if !ok || !st.Active || st.Seq != 1 || len(st.Actions) != 1 {
-		t.Fatalf("expected recorded channel activity metadata, got ok=%v st=%+v", ok, st)
-	}
-
-	checkAllTiers := func(wantColor string, check func(color.RGBA) bool) {
-		t.Helper()
-		for _, tc := range []struct {
-			tier  string
-			wantW int
-		}{
-			{"mini", 480},
-			{"large", 640},
-			{"high", 640},
-		} {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			req, _ := http.NewRequestWithContext(ctx, "GET", l.base+"/v1/internal/cu/stream?channel=ch-cu&tier="+tc.tier, nil)
-			req.Header.Set("Cookie", pageCookie(l.s))
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil || resp.StatusCode != 200 {
-				cancel()
-				t.Fatalf("tier=%s: err=%v resp=%v", tc.tier, err, resp)
-			}
-			hdr, patches := readOneCUPacket(t, resp.Body)
-			cancel()
-			_ = resp.Body.Close()
-			if hdr.Kind != "full" || len(patches) != 1 || hdr.W != tc.wantW {
-				t.Fatalf("tier=%s: unexpected first packet: %+v", tc.tier, hdr)
-			}
-			rgb := decodePatchRGB(t, patches[0])
-			if !check(rgb) {
-				t.Fatalf("tier=%s: expected %s live frame, got %+v", tc.tier, wantColor, rgb)
-			}
-		}
-	}
-
-	// All tiers (mini, large, high) must stream the same clean live blue screen.
-	checkAllTiers("blue", func(c color.RGBA) bool { return c.B > 180 && c.R < 80 })
-
-	// After the real screen changes to green, all tiers must reflect the same live green screen.
-	scr.setPatch(image.Rect(0, 0, 640, 400), color.RGBA{20, 210, 80, 255})
-	l.s.cu.host.NotifyProducers()
-	checkAllTiers("green", func(c color.RGBA) bool { return c.G > 160 && c.R < 80 })
 }
 
 type multiDisplayScreen struct {
@@ -832,22 +677,9 @@ func TestCUStreamInheritsChannelDisplayID(t *testing.T) {
 		DisplayID: 42,
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", l.base+"/v1/internal/cu/stream?channel=ch-vd&tier=large", nil)
-	req.Header.Set("Cookie", pageCookie(l.s))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("stream err=%v resp=%v", err, resp)
-	}
-	defer resp.Body.Close()
-	hdr, patches := readOneCUPacket(t, resp.Body)
-	if hdr.DisplayID != 42 || len(patches) != 1 {
-		t.Fatalf("expected displayId=42 packet, got %+v", hdr)
-	}
-	rgb := decodePatchRGB(t, patches[0])
-	if rgb.G < 160 || rgb.R > 80 {
-		t.Fatalf("expected virtual display green frame, got %+v", rgb)
+	packets, _ := openCUStream(t, l, "channel=ch-vd&tier=large")
+	if hdr, c := wantFullFrame(t, packets); hdr.DisplayID != 42 || c.G < 160 || c.R > 80 {
+		t.Fatalf("not the agent's display: %+v %+v", hdr, c)
 	}
 }
 

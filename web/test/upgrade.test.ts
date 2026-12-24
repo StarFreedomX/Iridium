@@ -188,7 +188,9 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
   });
 
   test("a page that saw neither the restart nor the gap loads once the daemon says a newer version, its scripts the same", async () => {
-    vi.stubGlobal("fetch", up("/assets/index-old.js"));
+    const there = up("/assets/index-old.js");
+    let looks = 0;
+    vi.stubGlobal("fetch", (url: string) => (url === "/" && looks++, there(url)));
     let reloads = 0;
     setReloadForTest(() => { reloads++; });
     watchUpgrade();
@@ -196,10 +198,11 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     setCarried("update", { current: "v1.0.0", phase: "idle", available: true, source: true } satisfies UpdateState);
     beginUpgrade();
     const done = waitReadyAndReload({ pollMs: 5, gapMs: 1 });
-    await new Promise((r) => setTimeout(r, 600));
-    expect(reloads).toBe(0); // not begun yet: the old daemon is as ready
+    // The old daemon is as ready, looked at again and again: not begun yet.
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(3), { timeout: 10_000 });
+    expect(reloads).toBe(0);
     setCarried("update", { current: "v1.1.0", phase: "idle", available: false, source: true } satisfies UpdateState);
-    expect(await Promise.race([done, new Promise((r) => setTimeout(() => r("stuck"), 2_000))])).toBe(true);
+    expect(await done).toBe(true);
     expect(reloads).toBe(1);
   });
 
@@ -212,9 +215,11 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
   test("the new build's files come before the load, and the stream stays shut from the gap till then", async () => {
     const socks: { onclose: (() => void) | null; close: () => void }[] = [];
     vi.stubGlobal("WebSocket", class { static OPEN = 1; static CONNECTING = 0; static CLOSED = 3; readyState = 0; onclose = null; constructor() { socks.push(this); } close() {} });
-    let back = false;
+    let back = false, looks = 0;
     let came: ((r: Response) => void) | undefined;
+    const order: string[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
+      looks++;
       if (!back) return new Response('{"code":"starting"}', { status: 503 });
       if (url === "/") return new Response(page("/assets/index-new.js").replace("</head>", '<link rel="modulepreload" crossorigin href="/assets/lib-new.js"><meta name="later" content="/assets/chat-new.js"></head>'), { status: 200, headers: { "content-type": "text/html" } });
       if (url === "/assets/lib-new.js") return new Promise<Response>((r) => (came = r));
@@ -223,8 +228,7 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     vi.resetModules();
     const { beginUpgrade, setReloadForTest, waitReadyAndReload, watchUpgrade } = await import("../src/upgrade");
     const { follow, beat } = await import("../src/stream");
-    let reloads = 0;
-    setReloadForTest(() => { reloads++; });
+    setReloadForTest(() => order.push("load"));
     follow(null);
     expect(socks.length).toBe(1);
     watchUpgrade();
@@ -233,14 +237,14 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     socks[0]!.onclose!();
     beat();
     follow("c1");
-    await new Promise((r) => setTimeout(r, 100));
+    const from = looks;
+    await vi.waitFor(() => expect(looks).toBeGreaterThan(from + 1), { timeout: 10_000 });
     back = true;
-    await vi.waitFor(() => expect(came).toBeDefined(), 3_000);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(reloads).toBe(0); // lib-new.js still on its way
+    await vi.waitFor(() => expect(came).toBeDefined(), { timeout: 10_000 });
+    order.push("lib");
     came!(new Response("", { status: 200 }));
     expect(await done).toBe(true);
-    expect(reloads).toBe(1);
+    expect(order).toEqual(["lib", "load"]);
     expect(socks.length).toBe(1);
     vi.resetModules();
   });
@@ -254,7 +258,7 @@ describe("in-SPA upgrade curtain and readiness-gated reload", () => {
     });
     let got: unknown = "stuck";
     void checkServerReady(1).then((r) => (got = r));
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.runAllTimersAsync();
     expect(got).toEqual({ ready: false, nextEntry: null });
   });
 });

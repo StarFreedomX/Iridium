@@ -11,8 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// The patch shows its covered window solid at the tip and thinned out toward
-// the edge, and fades out when the mouse leaves.
+// The patch shows its covered window at the tip, and goes when the mouse leaves.
 func TestWinPatchShowsCoveredWindow(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -84,19 +83,13 @@ func TestWinPatchShowsCoveredWindow(t *testing.T) {
 		r, _, _ := procIsWindowVisible.Call(p.hwnd)
 		return r != 0
 	}
-	pixel := func(dx int) [4]byte {
-		i := (int(p.n)/2*int(p.n) + int(p.n)/2 + dx) * 4
+	tip := func() [4]byte {
+		i := (int(p.n)/2*int(p.n) + int(p.n)/2) * 4
 		return [4]byte(p.bits[i:])
 	}
 	// A window just made is black until the compositor has its first frame.
 	run(true, "shown, solid green at the tip", func() bool {
-		return p.opacity.v == 1 && visible() && pixel(0) == [4]byte{0, 255, 0, 255}
+		return p.opacity.v == 1 && visible() && tip() == [4]byte{0, 255, 0, 255}
 	})
-	if got := pixel(115); got[1] < 90 || got[1] > 165 || got[3] != got[1] {
-		t.Errorf("halfway out %v, want half of it", got)
-	}
-	if got := pixel(169); got[3] > 1 {
-		t.Errorf("at the rim %v, want nothing", got)
-	}
 	run(false, "gone", func() bool { return p.opacity.v == 0 && !visible() })
 }

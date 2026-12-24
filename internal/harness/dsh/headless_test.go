@@ -68,7 +68,7 @@ func (r *headlessRig) options() HeadlessOptions {
 			return f, nil
 		},
 		Yield:   func(context.Context) error { r.mu.Lock(); r.yields++; r.mu.Unlock(); return nil },
-		Connect: 2 * time.Second, Idle: time.Hour, Grace: time.Hour, Logf: r.t.Logf,
+		Connect: time.Minute, Idle: time.Hour, Grace: time.Hour, Logf: r.t.Logf,
 	}
 }
 
@@ -81,7 +81,7 @@ func (r *headlessRig) count() (started, yields int) {
 // host waits for the n-th host started.
 func (r *headlessRig) host(n int) *fakeHost {
 	r.t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 		r.mu.Lock()
 		if len(r.hosts) > n {
 			defer r.mu.Unlock()
@@ -128,7 +128,10 @@ func TestHeadlessStart(t *testing.T) {
 	}
 	// It ended by itself: the next session starts another.
 	r.host(0).Kill()
-	for deadline := time.Now().Add(2 * time.Second); h.Up() && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); h.Up(); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("up after its end")
+		}
 	}
 	go func() { errs <- h.Ensure(context.Background()) }()
 	r.host(1)
@@ -206,7 +209,7 @@ func TestHeadlessNone(t *testing.T) {
 	}
 	select {
 	case <-r.host(0).end:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Error("not stopped")
 	}
 }
@@ -247,14 +250,18 @@ func TestHeadlessYieldsToDesktop(t *testing.T) {
 	if n, _ := r.count(); n != 1 {
 		t.Errorf("started %d", n)
 	}
-	// Desktop gone again before the yielding one ended: the next session waits for its end, then
-	// starts a new one.
+	// Desktop gone again before the yielding one ended: a session waits for its end (this one will
+	// not), then a new one is started.
 	h.Bye(false)
-	go func() { errs <- h.Ensure(context.Background()) }()
-	time.Sleep(30 * time.Millisecond)
+	given, giveUp := context.WithCancel(context.Background())
+	giveUp()
+	if err := h.Ensure(given); !errors.Is(err, context.Canceled) {
+		t.Fatalf("beside the yielding one: %v", err)
+	}
 	if n, _ := r.count(); n != 1 {
 		t.Fatalf("started beside the yielding one: %d", n)
 	}
+	go func() { errs <- h.Ensure(context.Background()) }()
 	r.host(0).Kill()
 	r.host(1)
 	h.Hello(true)

@@ -62,8 +62,9 @@ func TestTermGitHubForwarding(t *testing.T) {
 		b.idle(liveSID)
 	}()
 
+	// No PATH: a gh this computer has, and may be signed in, is not one of the test.
 	irCmd := func(home, args string) string {
-		return fmt.Sprintf("env -u IRIDIUM_URL -u DSH_IRIDIUM_URL -u IRIDIUM_TOKEN HOME=%q GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null %q -test.run=^%s$ -- gh-ir %s", home, os.Args[0], t.Name(), args)
+		return fmt.Sprintf("env -u IRIDIUM_URL -u DSH_IRIDIUM_URL -u IRIDIUM_TOKEN PATH= HOME=%q GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null %q -test.run=^%s$ -- gh-ir %s", home, os.Args[0], t.Name(), args)
 	}
 	runTermAny := func(on *live, as, computer, line string) api.TermScreen {
 		t.Helper()

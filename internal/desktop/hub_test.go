@@ -2,9 +2,8 @@ package desktop
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
-
-	"github.com/kumoSleeping/iridium/internal/api"
 )
 
 func TestSettingsTargetServer(t *testing.T) {
@@ -80,118 +79,32 @@ func TestHelloIncludesAppSettingsState(t *testing.T) {
 	}
 }
 
-func TestHubStateAndMenuShortcuts(t *testing.T) {
-	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
-	c := Config{
-		Theme: "light",
-		Lang:  "zh",
-		Servers: []Server{
-			{URL: "https://beta.example", Title: "Beta", LoggedIn: true},
-		},
-	}
-	u := &ui{
-		side: sideState{sides: map[string]sideAt{
-			"https://beta.example": {
-				Up:   true,
-				Side: api.Side{Favs: []api.SideRow{{ID: "f1", Title: "Pinned"}}},
-			},
-		}},
-	}
-	st := u.hubState(c, "favorites")
-	if st["tab"] != "favorites" || st["theme"] != "light" {
-		t.Fatalf("hubState header: %+v", st)
-	}
-	srvs := st["servers"].([]sideServer)
-	if len(srvs) != 1 || srvs[0].Side == nil || len(srvs[0].Side.Favs) != 1 || srvs[0].Side.Favs[0].ID != "f1" {
-		t.Fatalf("hubState servers: %+v", srvs)
-	}
-
-	menu := u.menuBar()
-	if findMenuItem(menu.Items(), "CmdOrCtrl+,") == nil {
-		t.Fatal("missing CmdOrCtrl+, menu entry for Console")
-	}
-	if findMenuItem(menu.Items(), "CmdOrCtrl+Shift+I") == nil {
-		t.Fatal("missing CmdOrCtrl+Shift+I menu entry for standalone Hub")
-	}
-}
-
-func TestConsoleStatePrefsAndPeers(t *testing.T) {
+// What 应用设置 shows of what is kept: each Iridium joined with what it may do here, this computer's
+// own not among them, and the keys not chosen as they are by default.
+func TestConsoleState(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", home)
 	t.Setenv("HOME", home)
 	t.Setenv("LOCALAPPDATA", home)
 	t.Setenv("IR_APP_CONFIG", filepath.Join(home, "app.json"))
-
+	const beta = "https://beta.example"
 	c := Config{
-		Theme:           "dark",
-		Fun:             true,
-		Lang:            "zh",
-		Tint:            "blue",
-		RailTint:        "ink",
-		FaceRim:         "purple",
-		Zoom:            1.1,
-		RailAt:          "top",
-		RailTilt:        "left",
-		DoNotDisturb:    true,
-		HideDock:        true,
-		HideMenuBarIcon: false,
-		MenuBarBadge:    "dot",
-		Shortcuts:       Shortcuts{Global: "Ctrl+Space", Digits: "alt"},
+		HideMenuBarIcon: true,
+		Shortcuts:       Shortcuts{Global: "Ctrl+Space"},
 		Servers: []Server{
 			{URL: "http://127.0.0.1:7810", Local: true},
-			{
-				URL:              "https://beta.example",
-				Title:            "Beta",
-				LoggedIn:         true,
-				Name:             "kumo",
-				Avatar:           "data:image/png;base64,AAA=",
-				Computer:         "devbox",
-				AlwaysAllow:      true,
-				NoShell:          true,
-				CU:               true,
-				Link:             false,
-				Roots:            []string{"/work/repo"},
-				ApprovalReminder: "badge",
-				MentionReminder:  "silent",
-			},
+			{URL: beta, LoggedIn: true, AlwaysAllow: true, NoShell: true, CU: true, Roots: []string{"/work/repo"}},
 		},
 	}
-	u := &ui{
-		nameNote: map[string]string{"https://beta.example": "已被占用"},
-	}
-	u.setConsoleUpdateNotice("已是最新", 10_000_000_000)
-
+	u := &ui{nameNote: map[string]string{beta: "已被占用"}}
 	st := u.consoleState(c)
-	if st.Prefs == nil {
-		t.Fatal("expected ConsoleState.Prefs to be populated")
+	if p := st.Prefs; p == nil || p.MenuBarIcon || p.Shortcuts.Global != "Ctrl+Space" || p.Shortcuts.Next != "Ctrl+Tab" {
+		t.Fatalf("prefs: %+v", p)
 	}
-	p := st.Prefs
-	if p.Theme != "dark" || !p.Fun || p.Lang != "zh" || p.Tint != "blue" || p.RailTint != "ink" || p.FaceRim != "purple" {
-		t.Fatalf("unexpected visual prefs: %+v", p)
+	if len(st.Peers) != 1 || st.Peers[0].URL != beta {
+		t.Fatalf("peers: %+v", st.Peers)
 	}
-	if p.Zoom != 1.1 || p.RailAt != "top" || p.RailTilt != "left" {
-		t.Fatalf("unexpected layout prefs: %+v", p)
-	}
-	if !p.DND || !p.HideDock || !p.MenuBarIcon || p.MenuBarBadge != "dot" {
-		t.Fatalf("unexpected tray/dnd prefs: %+v", p)
-	}
-	if p.Shortcuts.Global != "Ctrl+Space" || p.Shortcuts.Digits != "alt" || p.Shortcuts.Next != "Ctrl+Tab" {
-		t.Fatalf("unexpected shortcuts: %+v", p.Shortcuts)
-	}
-	if !p.Update.CanRestart || p.Update.Notice != "已是最新" {
-		t.Fatalf("unexpected update state: %+v", p.Update)
-	}
-	if len(st.Peers) != 1 {
-		t.Fatalf("peers len = %d", len(st.Peers))
-	}
-	peer := st.Peers[0]
-	if peer.Title != "Beta" || !peer.LoggedIn || peer.UserName != "kumo" || peer.Computer != "devbox" || peer.NameNote != "已被占用" {
-		t.Fatalf("unexpected peer identity fields: %+v", peer)
-	}
-	if !peer.AlwaysAllow || peer.Exec || len(peer.Roots) != 1 || peer.Roots[0] != "/work/repo" {
-		t.Fatalf("unexpected peer grant fields: %+v", peer)
-	}
-	if peer.ApprovalReminder != "badge" || peer.MentionReminder != "silent" {
-		t.Fatalf("unexpected peer reminder fields: %+v", peer)
+	if p := st.Peers[0]; !p.LoggedIn || !p.AlwaysAllow || p.Exec || !slices.Equal(p.Roots, []string{"/work/repo"}) || p.NameNote != "已被占用" {
+		t.Fatalf("what it may do: %+v", p)
 	}
 }

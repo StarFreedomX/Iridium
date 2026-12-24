@@ -33,9 +33,14 @@ func asPerson(t *testing.T) (runDir string) {
 	was, settle, poll, limit := ensureRuntimeFn, joinSettle, joinPoll, joinLimit
 	t.Cleanup(func() { ensureRuntimeFn, joinSettle, joinPoll, joinLimit = was, settle, poll, limit })
 	ensureRuntimeFn = func(string) error { return nil }
-	joinSettle, joinPoll, joinLimit = 0, 10*time.Millisecond, 2*time.Second
+	joinSettle, joinPoll, joinLimit = 0, 10*time.Millisecond, 30*time.Second
 	return filepath.Join(d, "run")
 }
+
+// lines is a writer giving each line written to it as it comes.
+type lines chan string
+
+func (l lines) Write(b []byte) (int, error) { l <- string(b); return len(b), nil }
 
 // runtimeSays writes the runtime's record (this process's, so taken as running): what each join
 // said last, and which are up.
@@ -60,7 +65,7 @@ func TestComputerJoinLsLeave(t *testing.T) {
 	if code := computerJoin([]string{"ir.example.com", "--name", "主机"}, &out, &errs); code != 2 || len(desktop.Joined()) != 0 {
 		t.Fatalf("a reserved name: %d %s", code, errs.String())
 	}
-	runtimeSays(t, run, map[string]string{a: "名字已被占用"}, nil)
+	runtimeSays(t, run, map[string]string{a: join.ErrNameTaken.Error()}, nil)
 	if code := computerJoin([]string{"ir.example.com", "--name", "box", "--roots", "/x,/y", "--no-shell"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "--name") || !strings.Contains(errs.String(), "box") {
 		t.Fatalf("name taken: %d %q %q", code, out.String(), errs.String())
 	}
@@ -69,20 +74,29 @@ func TestComputerJoinLsLeave(t *testing.T) {
 		t.Fatalf("the settings: %+v %v", st, ok)
 	}
 	// Asked again with another name, a person there allows it: connected, by that name.
-	out.Reset()
 	runtimeSays(t, run, map[string]string{a: "配对码 1234：在 https://ir.example.com 的网页上核对后允许"}, nil)
-	done := make(chan int)
-	go func() { done <- waitJoin(context.Background(), a, &out, &errs) }()
-	time.Sleep(100 * time.Millisecond)
+	said, done := make(lines, 8), make(chan int, 1)
+	go func() { done <- waitJoin(context.Background(), a, said, &errs) }()
+	select {
+	case l := <-said:
+		if !strings.Contains(l, "1234") {
+			t.Fatalf("the code to compare: %q", l)
+		}
+	case code := <-done:
+		t.Fatalf("ended before it was allowed: %d %q", code, errs.String())
+	}
 	if err := desktop.Join(desktop.Terms{Addrs: []string{a}, Name: "box2", Card: true}); err != nil {
 		t.Fatal(err)
 	}
 	runtimeSays(t, run, map[string]string{a: "已配对"}, map[string]desktop.Link{a: {Up: true, RTT: 12, Since: time.Now()}})
-	if code := <-done; code != 0 || !strings.Contains(out.String(), "配对码 1234") || !strings.Contains(out.String(), "已连接 "+a+"，名字 box2") {
-		t.Fatalf("connected: %d %q", code, out.String())
+	if code := <-done; code != 0 {
+		t.Fatalf("connected: %d %q", code, errs.String())
+	}
+	if l := <-said; !strings.Contains(l, a) || !strings.Contains(l, "box2") {
+		t.Fatalf("connected: %q", l)
 	}
 	out.Reset()
-	if computerLs(&out); !strings.Contains(out.String(), a) || !strings.Contains(out.String(), "box2") || !strings.Contains(out.String(), "已连接 12 ms") {
+	if computerLs(&out); !strings.Contains(out.String(), a) || !strings.Contains(out.String(), "box2") || !strings.Contains(out.String(), "12 ms") {
 		t.Fatalf("ls: %s", out.String())
 	}
 	out.Reset()
@@ -90,7 +104,7 @@ func TestComputerJoinLsLeave(t *testing.T) {
 		t.Fatalf("leave: %d %s", code, errs.String())
 	}
 	out.Reset()
-	if computerLs(&out); !strings.Contains(out.String(), "未接入") {
+	if computerLs(&out); strings.Contains(out.String(), a) {
 		t.Fatalf("ls after leave: %s", out.String())
 	}
 	if code := computerLeave([]string{"ir.example.com"}, &out, &errs); code != 1 {

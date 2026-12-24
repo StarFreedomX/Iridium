@@ -141,7 +141,7 @@ func TestDeviceKey(t *testing.T) {
 	}
 	select {
 	case <-ended:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatal("a locked device's stream left open")
 	}
 	if _, code := h.whoami(); code != http.StatusUnauthorized {

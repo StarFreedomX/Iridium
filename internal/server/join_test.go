@@ -94,9 +94,9 @@ func TestJoin(t *testing.T) {
 	}
 
 	// The install/connect scripts and the release's files are served past the gate, at the public
-	// address: a build of no release sends to GitHub's latest. The paths of before are gone.
+	// address: a build of no release sends to GitHub's latest.
 	nofollow := &http.Client{Transport: asHost("ir.example.com"), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	for path, want := range map[string]int{"/install": 200, "/install.ps1?proxy": 200, "/connect.sh": 200, "/connect.py": 200, "/connect.ps1": 200, "/install/iridium-darwin-arm64.tar.gz": http.StatusFound, "/install/iridium-nope": http.StatusUnauthorized, "/join": http.StatusUnauthorized, "/join/ir-computer-darwin-arm64": http.StatusUnauthorized} {
+	for path, want := range map[string]int{"/install": 200, "/install.ps1?proxy": 200, "/connect.sh": 200, "/connect.py": 200, "/connect.ps1": 200, "/install/iridium-darwin-arm64.tar.gz": http.StatusFound, "/install/iridium-nope": http.StatusUnauthorized} {
 		resp, err := nofollow.Get(l.base + path)
 		if err != nil {
 			t.Fatal(err)

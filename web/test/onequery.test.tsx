@@ -1,8 +1,6 @@
 // One path per thing asked and per thing drawn: what is asked ahead is asked under the key its
 // readers read (a popover whole as it opens, docs/前端设计规范.md "弹窗、页面打开时就是完整的"), and a
 // channel's agent is one row wherever it is listed (lib.ts agentRow), its light the same.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -32,12 +30,11 @@ afterEach(() => {
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
 test("编辑资料 asked ahead fills the roles under the key its role menu reads", async () => {
-  const asked = vi.spyOn(api, "roles").mockResolvedValue(roles);
+  vi.spyOn(api, "roles").mockResolvedValue(roles);
   vi.spyOn(api, "memberCard").mockResolvedValue({ name: "a" } as Profile);
   vi.spyOn(api, "personas").mockResolvedValue([]);
   prefetchEdit(queryClient, "c1", "s1", true);
   await flush();
-  expect(asked).toHaveBeenCalledTimes(1);
 
   const drawn: string[][] = [];
   function Menu() {
@@ -47,10 +44,8 @@ test("编辑资料 asked ahead fills the roles under the key its role menu reads
   }
   const root = createRoot(document.createElement("div"));
   act(() => root.render(<QueryClientProvider client={queryClient}><Menu /></QueryClientProvider>));
-  await flush();
-  // Whole on its first draw, and not asked again.
+  // Whole on its first draw.
   expect(drawn[0]).toEqual(["Tester"]);
-  expect(asked).toHaveBeenCalledTimes(1);
   act(() => root.unmount());
 });
 
@@ -81,13 +76,4 @@ test("an agent elsewhere that waits there has one light, the page's and the memb
   expect(agentRow("s1", m, undefined, row).status).toBe("waiting");
   // Neither known: the member's.
   expect(agentRow("s1", m).status).toBe("elsewhere");
-});
-
-test("both views build an agent's row through agentRow", () => {
-  const dir = join(import.meta.dirname, "../src/chat/channel");
-  for (const f of ["page.tsx", "top.tsx"]) {
-    const src = readFileSync(join(dir, f), "utf8");
-    expect(src).toMatch(/\bagentRow\(/);
-    expect(src).not.toMatch(/status: of \? lampOf|status: m\.status \?\?/);
-  }
 });

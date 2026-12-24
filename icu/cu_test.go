@@ -156,7 +156,6 @@ type fakeBackend struct {
 	cursor  FloatPoint
 	target  Window
 	events  []string
-	points  int
 	mods    []Modifier
 	pressed bool // a Presser: Press reports a control under the point
 	display Display
@@ -188,11 +187,7 @@ func (f *fakeBackend) Input(w Window, _ bool) (Input, error) {
 	return f, nil
 }
 
-func (f *fakeBackend) Point(FloatPoint, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.points++
-}
+func (f *fakeBackend) Point(FloatPoint, bool) {}
 
 func (f *fakeBackend) Done() {}
 
@@ -333,7 +328,7 @@ func TestEngineShotClickZoomWait(t *testing.T) {
 		t.Fatalf("NewEngine: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	shot, err := eng.Shot(ctx, 0)
@@ -351,7 +346,7 @@ func TestEngineShotClickZoomWait(t *testing.T) {
 	}
 
 	// Click midpoint between marks 1 and 2; screen changes from light to dark and settles quickly.
-	clickRes, err := eng.Click(ctx, "1-2", Press{}, WaitSpec{Until: WaitChange, Seconds: 2})
+	clickRes, err := eng.Click(ctx, "1-2", Press{}, WaitSpec{Until: WaitChange, Seconds: 10})
 	if err != nil {
 		t.Fatalf("Click 1-2: %v", err)
 	}
@@ -427,7 +422,7 @@ func TestScreenTargetChangeAndSessionPointer(t *testing.T) {
 		t.Fatalf("Shot: %v", err)
 	}
 	// Same app still on top even though pixels changed wildly -> MUST allow in-app click.
-	resSame, err := engWin.Click(ctx, "1", Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	resSame, err := engWin.Click(ctx, "1", Press{}, WaitSpec{Until: WaitFixed})
 	if err != nil {
 		t.Fatalf("in-app click: %v", err)
 	}
@@ -516,7 +511,7 @@ func TestVisualRetargetOnScrollDrift(t *testing.T) {
 	if err != nil || shot.MarksCount == 0 {
 		t.Fatalf("Shot failed: count=%d err=%v", shot.MarksCount, err)
 	}
-	res, err := eng.Click(ctx, "1", Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	res, err := eng.Click(ctx, "1", Press{}, WaitSpec{Until: WaitFixed})
 	if err != nil {
 		t.Fatalf("Click: %v", err)
 	}
@@ -629,7 +624,7 @@ func TestZonedMarkingZoomAndDirectWindowClick(t *testing.T) {
 	}
 
 	// Direct main-display click after ShotWindow must succeed without forcing a virtual display.
-	cres, err := eng.Click(ctx, "E1", Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	cres, err := eng.Click(ctx, "E1", Press{}, WaitSpec{Until: WaitFixed})
 	if err != nil {
 		t.Fatalf("direct main-display window click should succeed: %v", err)
 	}
@@ -668,7 +663,7 @@ func TestFovealROIDetectsSmallLocalChange(t *testing.T) {
 		img := frames[min(idx, len(frames)-1)]
 		idx++
 		return img, nil
-	}, baseThumb, baseROI, &roiPt, WaitSpec{Until: WaitChange, Seconds: 2})
+	}, baseThumb, baseROI, &roiPt, WaitSpec{Until: WaitChange, Seconds: 10})
 	if err != nil {
 		t.Fatalf("WaitForScreenROI: %v", err)
 	}
@@ -727,7 +722,7 @@ func TestDragPreservesWindowBinding(t *testing.T) {
 	if _, err := eng.ShotWindow(ctx, "Safari"); err != nil {
 		t.Fatalf("ShotWindow: %v", err)
 	}
-	res, err := eng.Drag(ctx, []string{"%150,240", "%550,240"}, Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5})
+	res, err := eng.Drag(ctx, []string{"%150,240", "%550,240"}, Press{}, WaitSpec{Until: WaitFixed})
 	if err != nil {
 		t.Fatalf("Drag: %v", err)
 	}
@@ -865,12 +860,12 @@ func TestScriptMarksKeepTheirMeaning(t *testing.T) {
 			t.Fatalf("marks %v", at)
 		}
 		eng.BeginScript()
-		if _, err := eng.Click(ctx, at["box"], Press{}, WaitSpec{Until: WaitFixed, Seconds: 0.5}); err != nil {
+		if _, err := eng.Click(ctx, at["box"], Press{}, WaitSpec{Until: WaitFixed}); err != nil {
 			t.Fatal(err)
 		}
 		return eng, fb, at
 	}
-	quick := WaitSpec{Until: WaitFixed, Seconds: 0.5}
+	quick := WaitSpec{Until: WaitFixed}
 
 	eng, fb, at := start(after)
 	if m, err := findMarkRef(eng.lastState, at["second"]); err == nil && absInt(m.Center.Y-360) <= 6 {

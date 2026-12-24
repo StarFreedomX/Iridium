@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -228,14 +229,41 @@ func TestNetChangeActionTableAndWake(t *testing.T) {
 		t.Fatal("initial attach offer not received")
 	}
 
-	// Row 3 (public + listening): incremental listener sync keeps unchanged 127.0.0.1 listener,
-	// closes removed second address, re-binds it when re-added, clears backoff, and sends Ask=false offer.
+	offered := func(what string) []string {
+		t.Helper()
+		select {
+		case msg := <-msgs:
+			if msg.Ask {
+				t.Fatalf("%s: asked for an offer, made none: %+v", what, msg)
+			}
+			return msg.Addrs
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: no offer", what)
+		}
+		return nil
+	}
+	listening := func(addr string) bool {
+		c, err := net.DialTimeout("tcp", addr, 5*time.Second)
+		if err != nil {
+			return false
+		}
+		c.Close()
+		return true
+	}
+
+	// Row 3 (public + listening): a change is offered at once and clears the backoff. An address
+	// gone is no longer listened on, one that comes is; the port of the others stays as it was.
 	lo1 := netip.AddrFrom4([4]byte{127, 0, 0, 1})
-	second := pickBindableAddr(lo1)
+	both := []netip.Addr{lo1}
+	if second := pickBindableAddr(lo1); second.IsValid() {
+		both = append(both, second)
+	}
 	var listenMu sync.Mutex
-	curListen := []netip.Addr{lo1}
-	if second.IsValid() {
-		curListen = append(curListen, second)
+	curListen := both
+	listenOn := func(ips []netip.Addr) {
+		listenMu.Lock()
+		curListen = ips
+		listenMu.Unlock()
 	}
 	d.mu.Lock()
 	d.listenAddrs = func() []netip.Addr {
@@ -244,86 +272,56 @@ func TestNetChangeActionTableAndWake(t *testing.T) {
 		return slices.Clone(curListen)
 	}
 	d.backoff["pub"] = 8 * time.Minute
-	_, err = d.syncListenersLocked(d.cfg.Port)
-	keptBefore := d.listeners[lo1]
-	secondBefore := d.listeners[second]
 	d.mu.Unlock()
-	if err != nil || keptBefore == nil {
-		t.Fatalf("seed incremental listeners failed: err=%v kept=%v", err, keptBefore)
-	}
-	if second.IsValid() && secondBefore == nil {
-		t.Fatalf("expected bindable second address %s to be listening", second)
-	}
-
-	// Remove second address: lo1 stays same pointer, second closes, offer fires with Ask=false.
-	listenMu.Lock()
-	curListen = []netip.Addr{lo1}
-	listenMu.Unlock()
 	setState(home, 5*time.Second)
 	d.pollOnce()
-
+	all := offered("a new network")
+	if len(all) != len(both) {
+		t.Fatalf("offered %v, want both of %v", all, both)
+	}
+	for _, addr := range all {
+		if !listening(addr) {
+			t.Fatalf("offered %s, not listened on", addr)
+		}
+	}
 	d.mu.Lock()
-	keptAfter := d.listeners[lo1]
-	_, hasSecondAfterRemove := d.listeners[second]
 	b := d.backoff["pub"]
 	d.mu.Unlock()
-	if keptAfter != keptBefore || (second.IsValid() && hasSecondAfterRemove) {
-		t.Fatalf("incremental remove wrong: sameLo1=%v hasSecond=%v", keptAfter == keptBefore, hasSecondAfterRemove)
-	}
 	if b != 0 {
 		t.Fatalf("expected row 3 to clear backoff, got %v", b)
 	}
-	select {
-	case msg := <-msgs:
-		if msg.Ask || len(msg.Addrs) == 0 {
-			t.Fatalf("row 3 expected offer with Ask=false and addrs, got %+v", msg)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("row 3 offer not received")
+
+	listenOn(both[:1])
+	setState(cafe, 5*time.Second)
+	d.pollOnce()
+	if got := offered("an address gone"); !slices.Equal(got, all[:1]) || !listening(all[0]) {
+		t.Fatalf("offered %v, want %v, still listened on", got, all[:1])
+	}
+	if len(all) > 1 && listening(all[1]) {
+		t.Fatalf("%s is gone and still listened on", all[1])
 	}
 
-	// Re-add second address: lo1 still stays same pointer and second binds again.
-	if second.IsValid() {
-		listenMu.Lock()
-		curListen = []netip.Addr{lo1, second}
-		listenMu.Unlock()
-		setState(cafe, 5*time.Second)
-		d.pollOnce()
-
-		d.mu.Lock()
-		keptReadd := d.listeners[lo1]
-		secondAfter := d.listeners[second]
-		d.mu.Unlock()
-		if keptReadd != keptBefore || secondAfter == nil {
-			t.Fatalf("incremental re-add wrong: sameLo1=%v hasSecond=%v", keptReadd == keptBefore, secondAfter != nil)
-		}
-		select {
-		case msg := <-msgs:
-			if msg.Ask || len(msg.Addrs) == 0 {
-				t.Fatalf("row 3 re-add expected offer with Ask=false and addrs, got %+v", msg)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("row 3 re-add offer not received")
-		}
+	listenOn(both)
+	setState(home, 5*time.Second)
+	d.pollOnce()
+	if got := offered("an address back"); !slices.Equal(got, all) || !listening(all[len(all)-1]) {
+		t.Fatalf("offered %v, want %v, all listened on", got, all)
 	}
 
 	// Row 4 (public + dial-only / no listener) + sleep/wake gap (>10s wall clock) clears backoff and sends Ask=true.
-	listenMu.Lock()
-	curListen = nil
-	listenMu.Unlock()
+	listenOn(nil)
 	d.mu.Lock()
 	d.backoff["pub"] = 8 * time.Minute
 	d.mu.Unlock()
 
-	setState(cafe, 30*time.Second) // identical fingerprint, wake gap triggers re-evaluation
+	setState(home, 30*time.Second) // identical fingerprint, wake gap triggers re-evaluation
 	d.pollOnce()
 
 	d.mu.Lock()
 	b = d.backoff["pub"]
-	leftListeners := len(d.listeners)
 	d.mu.Unlock()
-	if leftListeners != 0 {
-		t.Fatalf("expected no listeners in dial-only mode, got %d", leftListeners)
+	if listening(all[0]) {
+		t.Fatalf("%s listened on in dial-only mode", all[0])
 	}
 	if b != 0 {
 		t.Fatalf("expected wake gap in row 4 to clear backoff, got %v", b)
@@ -442,6 +440,7 @@ func TestCurrentNetsFieldsSortMergeAndPeerVia(t *testing.T) {
 	attach := func(app string, direct bool, localIP netip.Addr) {
 		here, there := net.Pipe()
 		t.Cleanup(func() { _ = there.Close() })
+		go func() { _, _ = io.Copy(io.Discard, there) }()
 		next := m.peerNext()
 		go func() { _ = m.attachPeer(app, "node-"+app, here, false, direct) }()
 		<-next

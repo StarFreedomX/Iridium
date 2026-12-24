@@ -12,7 +12,7 @@ import (
 
 func waitSessionStatus(t *testing.T, l *live, id string, want api.Status) {
 	t.Helper()
-	for d := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for d := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var st api.SessionState
 		l.want(200, "web", "GET", "/v1/internal/sessions/"+id, nil, &st)
 		if st.Status == want {
@@ -74,23 +74,21 @@ func TestChannelRunningHearsOnlyWhatWakesIt(t *testing.T) {
 		}
 		return nil
 	}
-	time.Sleep(300 * time.Millisecond)
-	if in := gave(r.Seq); in != nil {
-		t.Fatalf("worker was given a message calling another at work: %+v", in)
-	}
-	waitSessionStatus(t, l, worker, api.StatusRunning)
-
 	// Called: into its turn, the message it did not get before among what it has not read.
 	code, r2 := l.send("web", ch, api.Send{Text: "@worker go on"})
 	if code != 200 || r2.Seq == 0 {
 		t.Fatalf("call worker: %d %+v", code, r2)
 	}
 	var at *store.Injection
-	for d := time.Now().Add(5 * time.Second); at == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
+	for d := time.Now().Add(10 * time.Second); at == nil && time.Now().Before(d); time.Sleep(20 * time.Millisecond) {
 		at = gave(r2.Seq)
 	}
 	if at == nil {
 		t.Fatalf("worker was not given its call, seq %d", r2.Seq)
+	}
+	// What it was not called by was not given to it before that, its turn still at work.
+	if in := gave(r.Seq); in != nil {
+		t.Fatalf("worker was given a message calling another at work: %+v", in)
 	}
 	if rec := at.Record; !strings.Contains(rec, "do something else") || !strings.Contains(rec, "go on") || !strings.Contains(rec, "shot.png") || strings.Contains(rec, "/tmp/secret") {
 		t.Errorf("given with its call: %s", rec)

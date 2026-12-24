@@ -18,6 +18,13 @@ import { notifyNodeOpened, opened } from "../src/stream";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
+
 const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: false, usedToday: 0, ...more });
 const ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, admin: true, bash: true, usedToday: 0 };
 knowMe(ME);
@@ -91,9 +98,8 @@ describe("Link peer reconnect auto-resume", () => {
           logins: [] as Login[],
           invites: [],
         });
-        await new Promise((r) => setTimeout(r, 10));
       });
-      expect(seen).toEqual(["otae-trans"]);
+      await until(() => expect(seen).toEqual(["otae-trans"]));
     } finally {
       opened.delete(listener);
     }
@@ -160,21 +166,14 @@ describe("Link peer reconnect auto-resume", () => {
 
     await draw(<ChannelPage id={chId} record={() => {}} />);
 
-    // Another node reconnecting must NOT retry this channel's failed send.
-    await act(async () => {
-      notifyNodeOpened("other");
-    });
+    // Another node's coming back sends nothing; its own does, under the same ID, once.
+    await act(async () => notifyNodeOpened("other"));
     expect(sentPayloads).toHaveLength(0);
-
-    // Its own node reconnecting retries via existing retry(x) with the exact same _data.id.
-    await act(async () => {
-      notifyNodeOpened("otae");
-      await Promise.resolve();
-    });
+    await act(async () => notifyNodeOpened("otae"));
+    await until(() => expect(entry.log.sent[0]?.seq).toBe(42));
     expect(sentPayloads).toHaveLength(1);
     expect((sentPayloads[0]!.body._data as { id?: string }).id).toBe("uuid-retry-1");
     expect(entry.log.sent[0]?.failed).toBeUndefined();
-    expect(entry.log.sent[0]?.seq).toBe(42);
   });
 
   test("FileBrowser refreshes its listing when its linked node reconnects via opened(node)", async () => {
@@ -185,7 +184,7 @@ describe("Link peer reconnect auto-resume", () => {
       invites: [],
     };
     queryClient.setQueryData(["apps"], appsData);
-    let browseCalls = 0;
+    let name = "before.txt";
     globalThis.fetch = (async (u: RequestInfo | URL) => {
       if (String(u).includes("/v1/internal/apps")) {
         return new Response(JSON.stringify(appsData), {
@@ -194,8 +193,7 @@ describe("Link peer reconnect auto-resume", () => {
         });
       }
       if (String(u).includes("/v1/internal/web/files?")) {
-        browseCalls++;
-        return new Response(JSON.stringify({ path: "/@ir/host@otae/repo", open: true, readOnly: true, entries: [] }), {
+        return new Response(JSON.stringify({ path: "/@ir/host@otae/repo", open: true, readOnly: true, entries: [{ name, type: "file", size: 1, mtime: 1 }] }), {
           status: 200,
           headers: { "content-type": "application/json" },
         });
@@ -203,37 +201,17 @@ describe("Link peer reconnect auto-resume", () => {
       return new Response("{}", { status: 404 });
     }) as typeof fetch;
 
-    await draw(<FileBrowser machine="otae" path="/repo" embedded />, queryClient);
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    expect(browseCalls).toBe(1);
-
-    await act(async () => {
-      notifyNodeOpened("other");
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    expect(browseCalls).toBe(1);
-
-    // Local stream reconnect (node === undefined) must NOT refetch FileBrowser.
-    await act(async () => {
-      opened.forEach((f) => f());
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    expect(browseCalls).toBe(1);
-
-    await act(async () => {
-      notifyNodeOpened("otae");
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    expect(browseCalls).toBe(2);
+    const host = await draw(<FileBrowser machine="otae" path="/repo" embedded />, queryClient);
+    await until(() => expect(host.textContent).toContain("before.txt"));
+    name = "after.txt";
+    await act(async () => notifyNodeOpened("otae"));
+    await until(() => expect(host.textContent).toContain("after.txt"));
   });
 
-  test("upload pauses on 503 node_updating without exhausting fails, and stops on 409 offline", async () => {
+  test("an upload waits out its node's update, however often it is refused, and stops where the node is away", async () => {
     vi.useFakeTimers();
     const file = new File(["hello world"], "note.txt", { type: "text/plain", lastModified: 1 });
     let chunkCalls = 0;
-    let atCalls = 0;
     globalThis.fetch = (async (u: RequestInfo | URL, init?: RequestInit) => {
       const url = String(u);
       const method = init?.method ?? "GET";
@@ -252,7 +230,6 @@ describe("Link peer reconnect auto-resume", () => {
         return new Response(JSON.stringify({ id: "u1", received: file.size }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (url.endsWith("/uploads/u1") && method === "GET") {
-        atCalls++;
         return new Response(JSON.stringify({ id: "u1", received: 0 }), { status: 200, headers: { "content-type": "application/json" } });
       }
       if (url.endsWith("/uploads/u1/complete") && method === "POST") {
@@ -265,25 +242,16 @@ describe("Link peer reconnect auto-resume", () => {
     }) as typeof fetch;
 
     const doneP = upload("otae/ch1", file, () => {});
-    for (let i = 0; i < 5; i++) {
-      await vi.advanceTimersByTimeAsync(1000);
-    }
-    const ref = await doneP;
-    expect(ref.ref).toBe("f1");
-    expect(chunkCalls).toBe(5);
-    expect(atCalls).toBe(4);
+    await vi.runAllTimersAsync();
+    expect((await doneP).ref).toBe("f1");
 
-    // Plain 409 offline fails immediately without retrying.
-    let offlineCalls = 0;
+    // Away: said at once, no timer waited out.
     const file2 = new File(["bye"], "bye.txt", { type: "text/plain", lastModified: 2 });
-    globalThis.fetch = (async () => {
-      offlineCalls++;
-      return new Response(JSON.stringify({ code: "offline", message: "not connected" }), {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ code: "offline", message: "not connected" }), {
         status: 409,
         headers: { "content-type": "application/json" },
-      });
-    }) as typeof fetch;
+      })) as typeof fetch;
     await expect(upload("dead/ch1", file2, () => {})).rejects.toBeInstanceOf(ApiError);
-    expect(offlineCalls).toBe(1);
   });
 });

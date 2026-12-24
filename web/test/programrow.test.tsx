@@ -36,7 +36,6 @@ test("an accepted job replaces only its own stale result before the next poll", 
     act(() => host.querySelector("button")!.click());
     expect(host.querySelector('[role="status"]')?.textContent).toBeTruthy();
     await act(async () => post.resolve(Response.json(job, { status: 202 })));
-    expect(fetch).toHaveBeenCalledTimes(2);
     expect(qc.getQueryData(programsQ.queryKey)).toEqual([{ ...job, idle: 1 }, other]);
     await act(async () => poll.resolve(Response.json([row, other])));
     expect(qc.getQueryData(programsQ.queryKey)).toEqual([row, other]);

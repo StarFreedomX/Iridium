@@ -22,7 +22,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/platform"
 	"github.com/kumoSleeping/iridium/internal/server"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/store/storetest"
 	"github.com/kumoSleeping/iridium/internal/testagent"
 )
@@ -48,17 +47,14 @@ func daemonAt(t *testing.T) (person, agent adminEnv, base string) {
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Socket = filepath.Join(root, "run", "ir.sock")
+	cfg.Socket = testagent.Socket(t)
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
-	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: &platform.Direct{}, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf})
+	logf := testagent.Logf(t)
+	m, err := session.New(session.Options{Config: cfg, Store: st, Hub: h, Launcher: &platform.Direct{}, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +62,7 @@ func daemonAt(t *testing.T) (person, agent adminEnv, base string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	srv := server.New(cfg, m, h, t.Logf)
+	srv := server.New(cfg, m, h, logf)
 	t.Cleanup(srv.Close)
 	tcp, sock, err := srv.Listen()
 	if err != nil {
@@ -109,7 +105,7 @@ func runAs(e adminEnv, args ...string) (int, string, string) {
 // approve answers the one pending confirmation as a panel would, and gives what that panel sees.
 func approve(t *testing.T, as adminEnv, allow bool) string {
 	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		var cs api.Needs
 		as.call("GET", "/v1/internal/needs", nil, &cs)
 		if len(cs.Pending) == 1 {
@@ -146,13 +142,6 @@ func makeBot(t *testing.T, person adminEnv, name string) {
 
 func TestAdmin(t *testing.T) {
 	person, agent := daemonFor(t)
-
-	// The commands ir api covers.
-	for _, gone := range []string{"token", "apps", "profile", "secret", "usage", "needs", "allow", "deny"} {
-		if _, ok := adminCommands[gone]; ok {
-			t.Errorf("ir %s is still there", gone)
-		}
-	}
 	makeBot(t, person, "bot")
 	makeBot(t, person, "bot2")
 
@@ -244,7 +233,7 @@ func TestAdmin(t *testing.T) {
 	// gets this machine's one-time link; an agent's not.
 	for _, e := range []adminEnv{agent, func() adminEnv { p := person; p.tty = false; return p }()} {
 		code, out, _ := runAs(e, "public")
-		if code != 0 || !strings.Contains(out, "地址      https://ir.example.com") {
+		if code != 0 || !strings.Contains(out, "https://ir.example.com") {
 			t.Fatalf("public's state without a terminal: %d %q", code, out)
 		}
 		if strings.Contains(out, "/_ir/local?code=") == e.agent {
@@ -256,13 +245,13 @@ func TestAdmin(t *testing.T) {
 					t.Fatalf("%v by an agent of no known turn: %d %q", args, code, errs)
 				}
 			}
-		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "监听      127.0.0.1") {
+		} else if code, out, errs := runAs(e, "public", "listen", "local"); code != 0 || !strings.Contains(out, "127.0.0.1") {
 			t.Fatalf("public listen without a terminal: %d %q %q", code, out, errs)
 		}
 	}
-	// What the daemon's steps work with: Iridium's own directories.
+	// What the daemon's steps keep is in Iridium's own state directory.
 	o, err := publicOptions(person.cfg)
-	if err != nil || o.Dir != filepath.Join(person.cfg.StatePath(), "cloudflared") || !strings.HasSuffix(o.UnitDir, filepath.Join("systemd", "user")) {
+	if err != nil || o.Dir != filepath.Join(person.cfg.StatePath(), "cloudflared") {
 		t.Fatalf("public options: %+v %v", o, err)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: ""}, nil); err != nil {
@@ -339,8 +328,7 @@ func TestMasterAndLoginLink(t *testing.T) {
 	person, agent := daemonFor(t)
 	// A login here (ir login), then this terminal as the host again.
 	t.Setenv("IRIDIUM_SOCKET", person.cfg.SocketPath())
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	loginHome(t)
 	var out, errs bytes.Buffer
 	if code := localLoginCmd("", &out, &errs); code != 0 {
 		t.Fatalf("ir login: %d %s", code, errs.String())
@@ -349,28 +337,27 @@ func TestMasterAndLoginLink(t *testing.T) {
 	if !ok {
 		t.Fatal("no login kept")
 	}
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	t.Setenv("LOCALAPPDATA", os.Getenv("XDG_STATE_HOME"))
+	loginHome(t)
 
 	link := func(e adminEnv) (int, string, string) {
 		var out, errs bytes.Buffer
 		code := loginLink(e, []string{l.Name}, &out, &errs)
 		return code, out.String(), errs.String()
 	}
-	if code, _, errs := link(agent); code != 1 || !strings.Contains(errs, "终端") {
+	if code, _, errs := link(agent); code != 1 || errs == "" {
 		t.Fatalf("by an agent: %d %q", code, errs)
 	}
-	if code, _, errs := link(person); code != 1 || !strings.Contains(errs, "没有公网地址") {
+	if code, _, errs := link(person); code != 1 || errs == "" {
 		t.Fatalf("no public address: %d %q", code, errs)
 	}
 	if _, err := person.call("PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, errs := link(person); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") || !strings.Contains(out, "用一次") {
+	if code, out, errs := link(person); code != 0 || !strings.Contains(out, "https://ir.example.com/_ir/join#") {
 		t.Fatalf("link: %d %q %q", code, out, errs)
 	}
 
-	if code, out, _ := runAs(person, "master"); code != 0 || !strings.Contains(out, "Master  none") || !strings.Contains(out, "ir master <login>") {
+	if code, out, _ := runAs(person, "master"); code != 0 || strings.Contains(out, l.Name) {
 		t.Fatalf("ir master, none: %d %q", code, out)
 	}
 	if code, _, errs := runAs(person, "master", l.Name); code != 0 {

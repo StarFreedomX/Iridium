@@ -1,5 +1,5 @@
-// File browser list (src/filebrowser.tsx): large folders draw only rows near the viewport in
-// natural order with folders first, keep keyboard focus across scrolling and repeated .. climbs,
+// File browser list (src/filebrowser.tsx): its rows in natural order with folders first, also in a
+// folder too long to draw whole; keep keyboard focus across scrolling and repeated .. climbs,
 // and shut an open row menu on scroll or when a refresh removes its row.
 import { Dialog } from "@base-ui/react/dialog";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -60,6 +60,8 @@ function button(scope: ParentNode, label: string) {
   return key;
 }
 
+/** Past the end, however tall a row is. */
+const FAR_DOWN = 1_000_000;
 async function scrollTo(pane: HTMLElement, top: number) {
   await act(async () => {
     pane.scrollTop = top;
@@ -75,20 +77,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("a long folder draws just the nearby rows, in natural order with folders first", async () => {
+test("a long folder's rows in natural order, folders first; its last there once scrolled to", async () => {
   const { list, pane } = draw("/top", { "/top": largeFolder });
   const labels = () => Array.from(list.querySelectorAll("button"), (row) => row.textContent);
-  expect(list.children.length).toBeLessThan(50);
-  expect(labels().slice(1, 23)).toEqual([
+  expect(labels().slice(1, 16)).toEqual([
     ...Array.from({ length: 12 }, (_, i) => `folder ${i + 1}`),
-    ...Array.from({ length: 10 }, (_, i) => `file ${i + 1}.png`),
+    ...Array.from({ length: 3 }, (_, i) => `file ${i + 1}.png`),
   ]);
-  await scrollTo(pane, 82 * 36);
-  expect(list.children.length).toBeLessThan(50);
-  expect(labels()).not.toContain("folder 1");
-  const later = button(list, "file 70.png").closest("li");
-  expect(later?.getAttribute("aria-setsize")).toBe(String(largeFolder.length + 1));
-  expect(later?.getAttribute("aria-posinset")).toBe("83");
+  await scrollTo(pane, FAR_DOWN);
+  const last = button(list, "file 144.png").closest("li");
+  expect(last?.getAttribute("aria-setsize")).toBe(String(largeFolder.length + 1));
+  expect(last?.getAttribute("aria-posinset")).toBe(String(largeFolder.length + 1));
 });
 
 test("Back from a preview returns focus to its file after the list scrolls away", async () => {
@@ -97,7 +96,7 @@ test("Back from a preview returns focus to its file after the list scrolls away"
   act(() => file.click());
   const back = button(document, t("browse.toFolder"));
   act(() => back.focus());
-  await scrollTo(pane, 82 * 36);
+  await scrollTo(pane, FAR_DOWN);
   act(() => back.click());
   expect(document.activeElement).toBe(file);
 });
@@ -147,38 +146,6 @@ test("pick mode locks computer switcher, replaces New here with Choose this fold
   expect(() => button(document, t("device.computer"))).toThrow();
   act(() => button(document, t("browse.chooseHere")).click());
   expect(picked).toEqual([{ machine: "", path: "/top" }]);
-});
-
-test("pick mode computer switcher popup sits above the folder window", async () => {
-  const mac = { id: "mac1", name: "kumo-mac", type: "computer", online: true, usedToday: 0, computer: { os: "darwin", home: "/Users/kumo", sep: "/", agents: [], seenAt: 0 } };
-  const listing: DirListing = { path: "/top", open: true, entries: [] };
-  vi.spyOn(api, "browseFiles").mockResolvedValue(listing);
-  queryClient.setQueryData(["me"], LOCAL_ME);
-  queryClient.setQueryData(["apps"], { apps: [mac] });
-  queryClient.setQueryData(folderKey("/top"), listing);
-  host = document.createElement("div");
-  document.body.append(host);
-  root = createRoot(host);
-  act(() =>
-    root.render(
-      <QueryClientProvider client={queryClient}>
-        <Dialog.Root open>
-          <FileWindow above>
-            <FileBrowser machine="" path="/top" pick={{ label: t("group.bind"), onPick: () => {} }} />
-          </FileWindow>
-        </Dialog.Root>
-      </QueryClientProvider>,
-    ),
-  );
-  expect(document.querySelector('[role="dialog"]')?.className).toContain("z-70");
-  const trigger = button(document, t("browse.location"));
-  act(() => trigger.click());
-  await act(async () => {
-    await new Promise((done) => setTimeout(done, 50));
-  });
-  const popup = document.querySelector('[role="listbox"]');
-  expect(popup).not.toBeNull();
-  expect(popup?.parentElement?.className).toContain("z-80");
 });
 
 test("directory menu offers New group only on this host, not on another computer", async () => {

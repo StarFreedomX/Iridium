@@ -2,6 +2,7 @@ package webapp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -776,26 +777,23 @@ func TestSweeperClosesExpiredConnections(t *testing.T) {
 	r := httptest.NewRequest("GET", "/v1/internal/events", nil)
 	r.Host = "ir.example.com"
 	r.AddCookie(&http.Cookie{Name: CookieName, Value: h.cookie})
-	streaming, ended := make(chan struct{}), make(chan struct{})
+	streaming := make(chan context.Context, 1)
 	go h.chain(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		close(streaming)
+		streaming <- r.Context()
 		<-r.Context().Done()
-		close(ended)
 	})).ServeHTTP(httptest.NewRecorder(), r)
-	<-streaming
+	stream := <-streaming
 	h.w.sweep()
-	select {
-	case <-ended:
+	if stream.Err() != nil {
 		t.Fatal("closed a live session's connection")
-	case <-time.After(20 * time.Millisecond):
 	}
 	h.clock.Advance(CookieTTL / 2)
 	wantStatus(t, h.renew(h.dev), http.StatusOK)
 	h.clock.Advance(CookieTTL / 2)
 	h.w.sweep()
 	select {
-	case <-ended:
-	case <-time.After(2 * time.Second):
+	case <-stream.Done():
+	case <-time.After(10 * time.Second):
 		t.Fatal("a connection left open past its cookie")
 	}
 }
@@ -949,8 +947,6 @@ func cmp(a, b string) string {
 	return b
 }
 
-// No lockout for failures (kumo, 2026-11-18): each bad invite is refused as itself, however
-// many came before, and a good one from the same client is not held off.
 // The ways in count each client's failures: past maxTries in a while it is turned away, others
 // not (kumo, 2026-12-02; there was no limit before).
 func TestLimiter(t *testing.T) {

@@ -93,7 +93,8 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, errs, last := runAll(t, run)
-	if out != "out\né"+r.state+"\n" || errs != "err\n" || last.Exit == nil || last.Exit.Code == nil || *last.Exit.Code != 3 {
+	at, _ := filepath.EvalSymlinks(r.state) // as pwd says it
+	if out != "out\né"+at+"\n" || errs != "err\n" || last.Exit == nil || last.Exit.Code == nil || *last.Exit.Code != 3 {
 		t.Errorf("run: %q %q %+v", out, errs, last.Exit)
 	}
 	home, _ := os.UserHomeDir()

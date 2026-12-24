@@ -39,19 +39,13 @@ afterEach(() => {
 });
 
 describe("AddComputer", () => {
-  test("renders options and both OS connect scripts on one page without an OS switcher", async () => {
+  test("the command of each OS follows what is chosen: as a service, with a shell, by a name", async () => {
     const el = await draw(<AddComputer />);
     const at = location.origin;
     const unix = connectLine("unix", at, "ABCD-1234");
     const win = connectLine("win", at, "ABCD-1234");
 
-    expect(el.querySelector('[role="radiogroup"]')).toBeNull();
-    expect(el.querySelectorAll(".settings-group").length).toBe(0);
-    expect(el.querySelectorAll("section").length).toBe(2);
-    expect(el.textContent).toContain("macOS / Linux");
-    expect(el.textContent).toContain("Windows");
     expect([...el.querySelectorAll("pre")].map((p) => p.textContent)).toEqual([unix, win]);
-    expect(el.textContent).toContain(t("apps.connectHint"));
 
     const serviceSw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.registerService")}"]`);
     const shellSw = el.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${t("apps.shell")}"]`);

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -39,58 +40,81 @@ func (c slowConn) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// A big message goes in frames: a ping waits for one of them, not for the whole message, which
-// on a slow uplink takes longer than websocket gives a ping or a pong to be written (5 s).
+// oneConn is a listener of the one connection c, there already.
+type oneConn struct {
+	c    chan net.Conn
+	done chan struct{}
+}
+
+func (l oneConn) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.c:
+		return c, nil
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+}
+func (l oneConn) Close() error   { close(l.done); return nil }
+func (l oneConn) Addr() net.Addr { return &net.TCPAddr{} }
+
+// A big message goes in frames (docs/link.md): a ping goes out between two of them, not after the
+// whole message, which on a slow uplink takes longer than websocket gives a ping or a pong to be
+// written (5 s). The seconds here are synctest's.
 func TestWSPingBetweenFrames(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ws, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer ws.CloseNow()
-		ws.SetReadLimit(64 << 20)
-		for {
-			if _, _, err := ws.Read(r.Context()); err != nil {
+	synctest.Test(t, func(t *testing.T) {
+		near, far := net.Pipe()
+		got := make(chan int, 1)
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ws, err := websocket.Accept(w, r, nil)
+			if err != nil {
 				return
 			}
-		}
-	}))
-	defer srv.Close()
-	const rate = 1 << 20
-	hc := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			defer ws.CloseNow()
+			ws.SetReadLimit(64 << 20)
+			for {
+				_, b, err := ws.Read(r.Context())
+				if err != nil {
+					return
+				}
+				got <- len(b)
+			}
+		})}
+		ln := oneConn{c: make(chan net.Conn, 1), done: make(chan struct{})}
+		ln.c <- far
+		go srv.Serve(ln)
+		defer srv.Close()
+		const rate = 64 << 10
+		hc := &http.Client{Transport: &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+			return slowConn{Conn: near, rate: rate}, nil
+		}}}
+		ctx := t.Context()
+		c, _, err := websocket.Dial(ctx, "ws://peer/", &websocket.DialOptions{HTTPClient: hc})
 		if err != nil {
-			return nil, err
+			t.Fatal(err)
 		}
-		return slowConn{Conn: c, rate: rate}, nil
-	}}}
-	ctx := t.Context()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPClient: hc})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.CloseNow()
-	go func() { _, _, _ = c.Read(ctx) }() // a pong is read by a Read going on
-	w := &WS{C: c}
+		defer c.CloseNow()
+		go func() { _, _, _ = c.Read(ctx) }() // a pong is read by a Read going on
+		w := &WS{C: c}
 
-	big := json.RawMessage(`"` + strings.Repeat("x", 2*rate) + `"`) // two seconds to send
-	start := time.Now()
-	wrote := make(chan error, 1)
-	go func() { wrote <- w.Write(ctx, Msg{M: "UploadPart", A: []json.RawMessage{big}}) }()
-	time.Sleep(200 * time.Millisecond)
-	pinged := time.Now()
-	if err := w.Ping(ctx); err != nil {
-		t.Fatal(err)
-	}
-	ping := time.Since(pinged)
-	if err := <-wrote; err != nil {
-		t.Fatal(err)
-	}
-	took := time.Since(start)
-	if took < 3*time.Second/2 || ping > took/4 {
-		t.Fatalf("a ping took %v while a message took %v", ping, took)
-	}
-	t.Logf("a ping took %v while a message took %v", ping, took)
+		big := json.RawMessage(`"` + strings.Repeat("x", 20*rate) + `"`) // twenty seconds to send
+		wrote := make(chan error, 1)
+		go func() { wrote <- w.Write(ctx, Msg{M: "UploadPart", A: []json.RawMessage{big}}) }()
+		time.Sleep(time.Second)
+		if err := w.Ping(ctx); err != nil {
+			t.Fatalf("a ping while a message was being written: %v", err)
+		}
+		select {
+		case err := <-wrote:
+			t.Fatalf("the ping waited for the whole message (%v)", err)
+		default:
+		}
+		if err := <-wrote; err != nil {
+			t.Fatal(err)
+		}
+		if n := <-got; n < len(big) {
+			t.Fatalf("%d bytes came of a message of %d", n, len(big))
+		}
+	})
 }
 
 // An Iridium refused as older (B's Attach: ErrPeerOld) is told B's hello first, its release

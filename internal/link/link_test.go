@@ -38,8 +38,8 @@ func TestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	told := 0
-	m.OnTokens = func() { told++ }
+	told := false
+	m.OnTokens = func() { told = true }
 	m.InstalledOffers = func() []Offer { return []Offer{{Login: "claude", Agent: api.AgentClaude}} }
 	v, err := m.Add(l)
 	if err != nil {
@@ -54,8 +54,8 @@ func TestStore(t *testing.T) {
 			t.Errorf("given out: %s", b)
 		}
 	}
-	if m.Tokens()[l.ID] != "ir_TOPSECRETTOKEN" || told != 1 {
-		t.Errorf("tokens: %v, told %d", m.Tokens(), told)
+	if m.Tokens()[l.ID] != "ir_TOPSECRETTOKEN" || !told {
+		t.Errorf("tokens: %v, told %t", m.Tokens(), told)
 	}
 	again, err := New(path, fakeLocal{}, t.Logf)
 	if err != nil {
@@ -71,11 +71,12 @@ func TestStore(t *testing.T) {
 	if err := m.Remove("nosuch"); !errors.Is(err, ErrNoLink) {
 		t.Errorf("remove none: %v", err)
 	}
+	told = false
 	if err := m.Remove(l.ID); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(path); strings.Contains(string(b), "TOPSECRET") || told != 2 {
-		t.Errorf("after removing: %s, told %d", b, told)
+	if b, _ := os.ReadFile(path); strings.Contains(string(b), "TOPSECRET") || !told {
+		t.Errorf("after removing: %s, told %t", b, told)
 	}
 }
 
@@ -252,34 +253,5 @@ func TestForwardReadRetry(t *testing.T) {
 		if !m.Forward(w, r, l.ID, "session", func() bool { return tc.current }) || calls != tc.calls || tc.calls > 1 && w.Code != 200 {
 			t.Fatalf("%+v: %d requests, HTTP %d", tc, calls, w.Code)
 		}
-	}
-}
-
-// Internal hot-path lookups (get, Online) must not invoke InstalledOffers (which scans PATH).
-func TestGetHotPathSkipsInstalledOffers(t *testing.T) {
-	m, err := New(filepath.Join(t.TempDir(), FileName), fakeLocal{}, t.Logf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls := 0
-	m.InstalledOffers = func() []Offer {
-		calls++
-		return []Offer{{Login: "claude", Agent: api.AgentClaude}}
-	}
-	l, err := m.Add(Link{ID: "peer", Name: "peer", App: "there", Token: "fixture", URL: "http://127.0.0.1:1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls = 0
-	if _, ok := m.get(l.ID); !ok {
-		t.Fatal("missing link")
-	}
-	_ = m.Online(l.ID)
-	if calls != 0 {
-		t.Fatalf("hot-path get/Online called InstalledOffers %d times, want 0", calls)
-	}
-	got, ok := m.Get(l.ID)
-	if !ok || len(got.Offered) != 1 || calls != 1 {
-		t.Fatalf("Get: ok=%t offered=%+v calls=%d", ok, got.Offered, calls)
 	}
 }

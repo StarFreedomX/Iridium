@@ -25,16 +25,16 @@ func TestWindows(t *testing.T) {
 		t.Errorf("quoted on the way: %q", got[len(want)])
 	}
 	script, err := Unwrap(got[len(want)])
-	if err != nil || script != prelude+ps+coda || !strings.Contains(script, "\n"+ps+"\n") {
+	if err != nil || script != Script(ps) {
 		t.Errorf("round trip: %q %v", script, err)
 	}
-	// The coda on a line of its own: a line ending in a comment does not swallow it.
-	if s := Script("Get-Item nope # why"); !strings.HasSuffix(s, "# why\nif(-not $?){if($LASTEXITCODE){exit $LASTEXITCODE};exit 1}") {
-		t.Errorf("coda: %q", s)
+	// The line stands on its own: one ending in a comment does not swallow what follows it.
+	if s := Script("Get-Item nope # why"); !strings.Contains(s, "\nGet-Item nope # why\n") {
+		t.Errorf("not a line of its own: %q", s)
 	}
-	// UTF-16LE: "tr", the prelude's start, is 74 00 72 00.
-	if !strings.HasPrefix(Encode(prelude), "dABy") {
-		t.Errorf("not UTF-16LE: %q", Encode(prelude)[:8])
+	// UTF-16LE: "tr" is 74 00 72 00.
+	if got := Encode("tr"); got != "dAByAA==" {
+		t.Errorf("not UTF-16LE: %q", got)
 	}
 }
 
@@ -76,35 +76,8 @@ func TestTooLong(t *testing.T) {
 	}
 }
 
-func TestPowerShell(t *testing.T) {
-	if got := PowerShell(func(string) string { return "" }); got != "powershell.exe" {
-		t.Errorf("no pwsh: %q", got)
-	}
-	if got := PowerShell(nil); got != "powershell.exe" {
-		t.Errorf("none looked up: %q", got)
-	}
-	if got := PowerShell(func(n string) string {
-		if n == "pwsh" {
-			return `C:\pwsh\pwsh.exe`
-		}
-		return ""
-	}); got != `C:\pwsh\pwsh.exe` {
-		t.Errorf("pwsh: %q", got)
-	}
-}
-
-func TestKnown(t *testing.T) {
-	for _, w := range []string{"", Sh, Cmd, PS} {
-		if !Known(w) {
-			t.Errorf("%q not known", w)
-		}
-	}
-	if Known("bash") || Known("powershell") {
-		t.Error("an unknown shell is known")
-	}
-	if ForWindows("") || ForWindows(Sh) || !ForWindows(Cmd) || !ForWindows(PS) {
-		t.Error("ForWindows")
-	}
+// Which shell which system takes (ir sh, ir cmd, ir ps): one not known takes any.
+func TestFits(t *testing.T) {
 	for _, c := range []struct {
 		goos, with string
 		want       error

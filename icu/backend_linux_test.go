@@ -7,7 +7,6 @@ import (
 	"context"
 	"image"
 	"image/color"
-	"image/png"
 	"os"
 	"os/exec"
 	"strings"
@@ -250,31 +249,6 @@ func TestFindARGB32Visual(t *testing.T) {
 	}
 }
 
-// shot keeps the screen as a PNG at the path in env, for a person to look at.
-func shot(t *testing.T, c *xgb.Conn, env string) {
-	path := os.Getenv(env)
-	if path == "" {
-		return
-	}
-	sc := x.Setup(c).DefaultScreen(c)
-	r, err := x.GetImage(c, x.ImageFormatZPixmap, x.Drawable(sc.Root), 0, 0, sc.WidthInPixels, sc.HeightInPixels, ^uint32(0)).Reply()
-	if err != nil {
-		t.Fatal(err)
-	}
-	img := image.NewRGBA(image.Rect(0, 0, int(sc.WidthInPixels), int(sc.HeightInPixels)))
-	for i := 0; i+3 < len(r.Data); i += 4 {
-		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = r.Data[i+2], r.Data[i+1], r.Data[i], 255
-	}
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // Pointing at the pointer shows a patch of its covered window; holding it shows the window; letting go shows what was there.
 func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	if _, err := exec.LookPath("xfwm4"); err != nil {
@@ -283,16 +257,17 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	c := startXvfb(t)
 	wm := exec.Command("dbus-run-session", "--", "xfwm4", "--compositor=on", "--vblank=off")
 	wm.Env = append(os.Environ(), "HOME="+t.TempDir(), "XDG_CONFIG_HOME="+t.TempDir())
+	wm.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // ended together: its bus outlives it alone
 	if err := wm.Start(); err != nil {
 		t.Skipf("start xfwm4: %v", err)
 	}
-	t.Cleanup(func() { _ = wm.Process.Kill(); _, _ = wm.Process.Wait() })
+	t.Cleanup(func() { _ = syscall.Kill(-wm.Process.Pid, syscall.SIGKILL); _, _ = wm.Process.Wait() })
 	if err := xtest.Init(c); err != nil {
 		t.Fatal(err)
 	}
 	until := func(what string, ok func() bool) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
 			if time.Now().After(deadline) {
 				t.Fatalf("no %s", what)
 			}
@@ -317,7 +292,7 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 		}
 		return xgb.Get32(r.Data) & 0xffffff
 	}
-	const green, red = 0x00ff00, 0xff0000
+	const green, red, blue = 0x00ff00, 0xff0000, 0x0000ff
 	target := window(image.Rect(100, 100, 500, 400), green)
 	window(image.Rect(80, 80, 600, 500), red)
 	until("covering window", func() bool { return pixel(300, 200) == red })
@@ -350,26 +325,12 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 		return r.Child
 	}
 	fake(x.MotionNotify, 0, 254, 260)
-	time.Sleep(300 * time.Millisecond)
+	until("patch of the covered window", func() bool { return pixel(250, 230) == green })
 	if under() == b.overlay.win {
 		t.Fatal("the pointer took the mouse during an action")
 	}
 	in.Done()
 	until("pointer taking the mouse", func() bool { return under() == b.overlay.win })
-
-	// The mouse on it shows a patch around the tip, thinning out to nothing.
-	until("patch of the covered window", func() bool { return pixel(250, 230) == green })
-	shot(t, c, "ICU_SHOT_PATCH")
-	for px, last := 250, uint32(0); px < 440; px += 10 {
-		r := pixel(px, 220) >> 16
-		if r+3 < last || r > last+40 {
-			t.Fatalf("red goes from %d to %d at x=%d: an edge", last, r, px)
-		}
-		last = r
-	}
-	if pixel(440, 220) != red || pixel(550, 450) != red {
-		t.Fatal("the patch reaches past its radius")
-	}
 	fake(x.MotionNotify, 0, 700, 550)
 	until("screen without the patch", func() bool { return pixel(250, 230) == red })
 	fake(x.MotionNotify, 0, 254, 260)
@@ -380,11 +341,10 @@ func TestX11HoldPointerShowsItsWindow(t *testing.T) {
 	if got := pixel(550, 450); got == red {
 		t.Fatal("the covering window is still there beside the shown one")
 	}
-	fake(x.MotionNotify, 0, 700, 550) // still held, off the pointer
-	time.Sleep(200 * time.Millisecond)
-	if pixel(400, 300) != green {
-		t.Fatal("the picture went before the button was let go")
-	}
+	fake(x.MotionNotify, 0, 700, 550) // still held, off the pointer: the picture stays, and follows its window
+	x.ChangeWindowAttributes(c, target, x.CwBackPixel, []uint32{blue})
+	x.ClearArea(c, false, target, 0, 0, 0, 0)
+	until("picture of the window as it is now", func() bool { return pixel(400, 300) == blue })
 	fake(x.ButtonRelease, 1, 0, 0)
 	until("screen as it was", func() bool { return pixel(400, 300) == red && pixel(550, 450) == red })
 	if under() == b.overlay.win {

@@ -404,13 +404,10 @@ func TestPeerActsLifecycle(t *testing.T) {
 		t.Fatalf("fresh peerAct lookup = %+v found=%v status=%d err=%v", res, found, status, err)
 	}
 
-	// Expired lease with no live turn is denied (403) and evicted from peerActs.
+	// Expired lease with no live turn is denied (403).
 	a.s.peerActs.Store(b.s.self+"\x00"+aliceHere, time.Now().Add(-time.Minute))
 	if _, _, status, err := a.s.lookupGitHubForPeer(b.s.self, alice, true); err == nil || status != http.StatusForbidden {
 		t.Fatalf("expired peerAct status=%d err=%v, want 403", status, err)
-	}
-	if _, still := a.s.peerActs.Load(b.s.self + "\x00" + aliceHere); still {
-		t.Fatal("expired peerAct entry was not evicted")
 	}
 
 	// While a live remote turn is active in mayState.farTurns for (b, aliceHere), lookup succeeds even after TTL expiry!

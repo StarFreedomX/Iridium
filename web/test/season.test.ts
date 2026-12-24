@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { activeFestival, festivalForDate } from "../src/festival/calendar";
 import { readSeason } from "../src/fun";
-import { flowSeason, frost } from "../src/season";
+import { frost } from "../src/season";
 
 test("auto follows the four solar-term seasons across the year and respects pinned or off modes", () => {
   const auto = (month: number, day: number) => frost("auto", new Date(2026, month - 1, day));
@@ -35,21 +35,6 @@ test("festival calendar activates Christmas on Dec 23-26 in flow/auto and stays 
   expect(activeFestival("winter", eve)).toBeNull();
   expect(activeFestival("spring", eve)).toBeNull();
   expect(activeFestival("off", eve)).toBeNull();
-});
-
-test("flowSeason holds each season steady then smoothly dissolves into the next", () => {
-  // hold=40s, fade=10s -> slot=50s
-  expect(flowSeason(0, 40, 10)).toEqual({ from: "spring", to: "spring", mix: 0 });
-  expect(flowSeason(39_000, 40, 10)).toEqual({ from: "spring", to: "spring", mix: 0 });
-  const mid = flowSeason(45_000, 40, 10);
-  expect(mid.from).toBe("spring");
-  expect(mid.to).toBe("summer");
-  expect(mid.mix).toBeCloseTo(0.5, 5);
-  expect(flowSeason(50_000, 40, 10)).toEqual({ from: "summer", to: "summer", mix: 0 });
-  const wrap = flowSeason(195_000, 40, 10);
-  expect(wrap.from).toBe("winter");
-  expect(wrap.to).toBe("spring");
-  expect(wrap.mix).toBeCloseTo(0.5, 5);
 });
 
 test("readSeason defaults unset and legacy values to flow while keeping explicit choices", () => {

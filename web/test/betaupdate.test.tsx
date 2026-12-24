@@ -47,7 +47,7 @@ afterEach(() => {
 // Till the switch is drawn, or shows what it was turned to (the settings fetched or saved): a fixed
 // wait fell short on a loaded machine.
 const drawn = (host: HTMLElement, on: string) =>
-  vi.waitFor(() => expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe(on));
+  vi.waitFor(() => expect(host.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe(on), 10_000);
 
 test("Beta 更新: off at first, turned on saves beta", async () => {
   setCarried("update", { current: "v0.2.122", available: false, source: true, phase: "idle" });

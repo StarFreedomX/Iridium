@@ -68,15 +68,23 @@ func startBoxNamed(t *testing.T, name string) *grantBox {
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
 	b.id, b.token = tok.App.ID, tok.Token
+	b.l.joined(hub, b.id)
+	return b
+}
+
+// joined waits till app id's executor is connected to hub, and the server has it down as a computer,
+// so found by its name among them: a moment after the hub has it.
+func (l *live) joined(hub *remote.Hub, id string) {
+	l.t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, ok := hub.Machine(b.id).Hello(); ok {
-			break
+		_, on := hub.Machine(id).Hello()
+		if info, ok := l.s.gate().Endpoint(id); on && ok && l.s.isComputer(info) {
+			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("no executor")
+			l.t.Fatal("no executor")
 		}
 	}
-	return b
 }
 
 // join connects another computer called name to the same Iridium, serving a folder of its own
@@ -98,14 +106,7 @@ func (b *grantBox) join(name string) (id, root string) {
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, ok := b.hub.Machine(tok.App.ID).Hello(); ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no executor")
-		}
-	}
+	b.l.joined(b.hub, tok.App.ID)
 	return tok.App.ID, root
 }
 

@@ -3,8 +3,6 @@ package server
 import (
 	"encoding/json"
 	"fmt"
-	"math/rand"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -101,73 +99,5 @@ func TestExcerpt(t *testing.T) {
 		if c.want == "…" && !strings.Contains(got, "上下文") {
 			t.Errorf("excerpt(%q) = %q: not around it", c.q, got)
 		}
-	}
-}
-
-// The search at a size like a long-used Iridium's: IR_SEARCH_SCALE=1 go test -run
-// TestSearchScale -v ./internal/server. Channels, messages each, what a query takes.
-func TestSearchScale(t *testing.T) {
-	if os.Getenv("IR_SEARCH_SCALE") == "" {
-		t.Skip("IR_SEARCH_SCALE unset")
-	}
-	l := start(t)
-	const chans, each = 300, 60
-	words := strings.Fields("context store channel index search agent reply build deploy passkey sidebar folder machine token stream record transcript query cache paging 上下文 权限 频道 搜索 记录 回复 部署 文件夹")
-	rnd := rand.New(rand.NewSource(1))
-	say := func(n int) string {
-		var b strings.Builder
-		for range n {
-			b.WriteString(words[rnd.Intn(len(words))] + " ")
-		}
-		return b.String()
-	}
-	made := time.Now()
-	for i := range chans {
-		ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
-		for j := range each {
-			kind, author, data := channel.KindUser, "web/kumo", ""
-			switch j % 3 {
-			case 1:
-				kind, author, data = channel.KindSaid, ident.AgentOf(l.s.self, fmt.Sprintf("s%d", i)), `{"session":"x"}`
-			case 2:
-				kind, author, data = channel.KindSaid, ident.AgentOf(l.s.self, fmt.Sprintf("s%d", i)), `{"session":"x","final":true}`
-			}
-			text := say(40)
-			if i == chans/2 && j == each/2 {
-				text += " needle-in-progress 进度里的话"
-				kind, data = channel.KindSaid, `{"session":"x"}`
-			}
-			if _, _, err := l.s.st.AddChannelMessage(store.ChannelMessage{Channel: ch, Author: author, Kind: kind, Text: text, Data: data}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	t.Logf("%d channels, %d messages made in %v", chans, chans*each, time.Since(made).Round(time.Millisecond))
-	time.Sleep(5 * time.Second) // the list and the faces made again for the new channels
-	{
-		at := time.Now()
-		chs := l.s.recallChannels(caller{}, "", true)
-		t.Logf("channels: %d in %v", len(chs), time.Since(at))
-		at = time.Now()
-		list, _ := l.s.m.List(t.Context())
-		t.Logf("list: %d in %v", len(list), time.Since(at))
-		at = time.Now()
-		f, err := l.s.ch.Find(chs, "context", 0, 30)
-		t.Logf("find: %d in %v %v", len(f), time.Since(at), err)
-		at = time.Now()
-		f, err = l.s.ch.Find(nil, "context", 0, 30)
-		t.Logf("find all: %d in %v %v", len(f), time.Since(at), err)
-	}
-	for _, q := range []string{"context", "上下文", "needle", "进度里", "zzznothing", "s"} {
-		var hits []api.RecallHit
-		at := time.Now()
-		runs := 5
-		if os.Getenv("IR_SEARCH_RUNS") != "" {
-			runs = 100
-		}
-		for range runs {
-			l.want(200, "web", "POST", "/v1/internal/recall", api.Recall{Q: q, All: true, Limit: 30}, &hits)
-		}
-		t.Logf("q=%-12q %3d hits  %v a query", q, len(hits), (time.Since(at) / time.Duration(runs)).Round(time.Microsecond))
 	}
 }

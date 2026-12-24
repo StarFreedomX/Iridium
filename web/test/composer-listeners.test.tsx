@@ -80,11 +80,11 @@ afterEach(() => {
 const ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, admin: true, bash: true, usedToday: 0 };
 
 describe("Composer empty listener hint", () => {
-  test("renders `→ Yoru, Mina` while empty and hides immediately once the user types", () => {
+  test("names who wakes while the box is empty, gone once the user types", () => {
     const el = draw(LISTENERS);
     const hint = el.querySelector<HTMLElement>("[data-composer-listeners]")!;
-    expect(hint).not.toBeNull();
-    expect(hint.textContent).toBe("→Yoru,Mina");
+    expect(hint.textContent).toContain("Yoru");
+    expect(hint.textContent).toContain("Mina");
 
     const box = el.querySelector<HTMLTextAreaElement>("textarea")!;
     expect(box.value).toBe("");
@@ -131,6 +131,8 @@ describe("Composer empty listener hint", () => {
       ),
     );
     expect(queryClient.getQueryData(["members", id])).toBeUndefined();
-    expect(host.querySelector("[data-composer-listeners]")?.textContent).toBe("→Heihachi");
+    const hint = host.querySelector("[data-composer-listeners]")!.textContent;
+    expect(hint).toContain("Heihachi");
+    expect(hint).not.toMatch(/Yoru|Mina/);
   });
 });

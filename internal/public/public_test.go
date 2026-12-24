@@ -1,7 +1,9 @@
 package public
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -201,7 +203,18 @@ func (r *rig) calls() string { b, _ := os.ReadFile(filepath.Join(r.state, "calls
 
 func TestDownload(t *testing.T) {
 	bin := []byte("#!/bin/sh\necho 'cloudflared version 2026.10.0 (built 2026-10-05)'\n")
-	sum := sha256.Sum256(bin)
+	sent := bin
+	if strings.HasSuffix(AssetName(), ".tgz") {
+		var b bytes.Buffer
+		zw := gzip.NewWriter(&b)
+		tw := tar.NewWriter(zw)
+		tw.WriteHeader(&tar.Header{Name: "cloudflared", Mode: 0o755, Size: int64(len(bin))})
+		tw.Write(bin)
+		tw.Close()
+		zw.Close()
+		sent = b.Bytes()
+	}
+	sum := sha256.Sum256(sent)
 	digest := "sha256:" + hex.EncodeToString(sum[:])
 	notes := ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -212,7 +225,7 @@ func TestDownload(t *testing.T) {
 				map[string]any{"name": "cloudflared-windows-amd64.exe", "browser_download_url": "http://" + r.Host + "/no"},
 			}})
 		case "/dl":
-			w.Write(bin)
+			w.Write(sent)
 		}
 	}))
 	defer srv.Close()

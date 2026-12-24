@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -40,14 +39,7 @@ func TestTermRunShells(t *testing.T) {
 		done := make(chan struct{})
 		go func() { _ = exe.Run(ctx); close(done) }()
 		t.Cleanup(func() { cancel(); <-done; exe.Close() })
-		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-			if _, ok := hub.Machine(tok.App.ID).Hello(); ok {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatal("no executor")
-			}
-		}
+		l.joined(hub, tok.App.ID)
 	}
 	join("win", executor.Options{Shell: true, OS: "windows", Exe: "the-iridium"})
 	join("shless", executor.Options{Shell: true, OS: "windows", NoRunSh: true})

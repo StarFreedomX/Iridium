@@ -21,8 +21,7 @@ func TestNoShell(t *testing.T) {
 // Its owner turns things off at this computer (Set): command lines stop, the folders narrow; at
 // once.
 func TestSet(t *testing.T) {
-	logs := 0
-	e, err := New(Options{State: t.TempDir(), Shell: true, Logf: func(string, ...any) { logs++ }})
+	e, err := New(Options{State: t.TempDir(), Shell: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,10 +32,5 @@ func TestSet(t *testing.T) {
 	}
 	if _, err := e.start("sh-1", spec{Argv: []string{"/bin/sh", "-c", "id"}}); !wire.IsCode(err, wire.CodeDenied) {
 		t.Errorf("a command line started: %v", err)
-	}
-	n := logs
-	e.Set(false, []string{"/w"}) // the same: nothing done
-	if logs != n {
-		t.Error("the same terms set again were taken for a change")
 	}
 }

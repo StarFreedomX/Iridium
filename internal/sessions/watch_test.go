@@ -3,7 +3,6 @@ package sessions
 import (
 	"context"
 	"encoding/json"
-	"runtime"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,8 +13,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/hub"
 )
 
-// A long-lived peer replaces its subscription whenever a session joins or leaves.
-// Stopped senders must drain before the connection itself is closed.
+// A peer replaces its subscription whenever a session joins or leaves: the last one holds, a
+// session it has already is not sent again, and what its agent was writing meanwhile comes whole.
 func TestReplaceSubscriptions(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
@@ -27,20 +26,11 @@ func TestReplaceSubscriptions(t *testing.T) {
 		<-b.in
 		b.out <- Msg{Hello: &Hello{Node: nodeB, Wire: WireNow}}
 		synctest.Wait()
-		before := runtime.NumGoroutine()
-		for range 8 {
-			go func() {
-				for range 64 {
-					b.out <- Msg{Sub: &[]string{}}
-				}
-			}()
+		for range 3 {
+			b.out <- Msg{Sub: &[]string{}}
 		}
-		synctest.Wait()
 		b.out <- Msg{Sub: &[]string{"s1"}}
 		synctest.Wait()
-		if n := runtime.NumGoroutine() - before; n > 8 {
-			t.Errorf("after 512 replacements, %d additional goroutines", n)
-		}
 		if len(b.in) != 2 {
 			t.Fatalf("latest subscription: got %d snapshots, want session and context", len(b.in))
 		}

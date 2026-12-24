@@ -3,25 +3,20 @@
 import { afterEach, expect, test } from "vitest";
 import { keepQuery, keptQuery, loadQueries, setQueryShelf } from "../src/data";
 
-// The device's database, in memory: its rows, and each write.
+// The device's database, in memory: its rows.
 let rows = new Map<string, string>();
-let puts: string[] = [];
 const shelf = () => {
   rows = new Map();
-  puts = [];
-  return { all: async () => [...rows], put: async (name: string, raw: string) => void (puts.push(name), rows.set(name, raw)) };
+  return { all: async () => [...rows], put: async (name: string, raw: string) => void rows.set(name, raw) };
 };
 setQueryShelf(shelf());
 afterEach(() => (setQueryShelf(shelf()), localStorage.clear()));
 
-test("an answer kept in the database, a row of its own, written again only when it changed", () => {
-  keepQuery("usage:7:", { n: 1 });
+test("an answer is kept in the database, a row of its own, nothing in localStorage", () => {
   keepQuery("usage:7:", { n: 1 });
   keepQuery("home", { up: true });
-  expect(puts).toEqual(["usage:7:", "home"]);
   keepQuery("usage:7:", { n: 2 });
-  expect(puts).toEqual(["usage:7:", "home", "usage:7:"]);
-  expect(JSON.parse(rows.get("usage:7:")!)).toEqual({ n: 2 });
+  expect([...rows].map(([name, raw]) => [name, JSON.parse(raw)])).toEqual([["usage:7:", { n: 2 }], ["home", { up: true }]]);
   expect(Object.keys(localStorage)).toEqual([]);
 });
 

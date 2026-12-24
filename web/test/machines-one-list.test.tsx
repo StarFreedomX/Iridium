@@ -15,6 +15,13 @@ import { ServerPick } from "../src/serverswitch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
+
 const HERE = "mtpequv7ss2tfzzv";
 const FAR = "qcucng4ctbuimkpy";
 const ME: Me = { id: `${HERE}/kumo`, name: "kumo", app: HERE, node: HERE, login: "kumo", web: true, admin: true, bash: true, public: true, usedToday: 0 };
@@ -89,7 +96,7 @@ test("a computer with no Link opens at its members, and has no page only an Irid
   const el = await draw(<Dialog.Root open><SettingsWindow tab="ir" theme="auto" setTheme={() => {}} /></Dialog.Root>);
   await press(el.querySelector("[data-server-pick]"));
   await press(item("menuitem", "Neo"));
-  await vi.waitFor(() => expect(row(el, `${HERE}/win`)).toBeTruthy());
+  await until(() => expect(row(el, `${HERE}/win`)).toBeTruthy());
   const has = (x: string) => !!el.querySelector(`[data-flip="settings:${x}"]`);
   expect(el.querySelector('[data-flip="settings:members"]')!.getAttribute("aria-selected")).toBe("true");
   expect(["ir", "members", "looks", "cache"].map(has)).toEqual([true, true, true, true]);
@@ -100,36 +107,36 @@ test("a computer with no Link opens at its members, and has no page only an Irid
   expect(row(el, `${HERE}/win`)).toBeNull();
   // Disconnected for good: this Iridium's settings again.
   await act(async () => give([]));
-  await act(async () => void (await vi.waitFor(() => expect(el.textContent).toContain("Kumo-2"))));
+  await until(() => expect(el.textContent).toContain("Kumo-2"));
   expect(has("harness")).toBe(true);
 });
 
 test("its members: every login with its tier, by Iridium; another's everyone may only be taken off", async () => {
   give([node(), mac()]);
   const el = await draw(<ComputerMembers machine="neo" manage />);
-  await vi.waitFor(() => expect(row(el, `${HERE}/win`)?.textContent).toContain("Computer Use"));
+  await until(() => expect(row(el, `${HERE}/win`)?.textContent).toContain("Computer Use"));
   expect(el.textContent).toContain("来自 Kumo-2 的成员");
   expect(el.textContent).toContain("来自 otae 的成员");
   expect(row(el, `${HERE}/kumo`)!.textContent).toContain("Master");
   expect(row(el, `${HERE}/oc`)!.textContent).toContain("无权限");
-  await vi.waitFor(() => expect(row(el, `${FAR}/dream`)?.textContent).toContain("无权限"));
+  await until(() => expect(row(el, `${FAR}/dream`)?.textContent).toContain("无权限"));
   const all = row(el, `${FAR}/*`)!;
   expect(all.textContent).toContain("otae 全体成员");
   await press([...all.querySelectorAll("button")].at(-1));
   expect(item("menuitemradio", "终端与文件")).toBeUndefined();
   await press(item("menuitem", "移出名单"));
-  await vi.waitFor(() => expect(sent).toEqual([`DELETE /v1/internal/machines/neo/access/${FAR}/*`]));
+  await until(() => expect(sent).toEqual([`DELETE /v1/internal/machines/neo/access/${FAR}/*`]));
   // One with nothing yet is given it in a press.
   await press([...row(el, `${HERE}/oc`)!.querySelectorAll("button")].at(-1));
   await press(item("menuitemradio", "终端与文件"));
-  await vi.waitFor(() => expect(sent.at(-1)).toBe(`PUT /v1/internal/machines/neo/access/${HERE}/oc`));
+  await until(() => expect(sent.at(-1)).toBe(`PUT /v1/internal/machines/neo/access/${HERE}/oc`));
 });
 
 test("one who does not manage it sees the rows it is shown, and changes none", async () => {
   roster = { master: "", users: [{ who: `${HERE}/win`, admin: false, bash: true, icu: true }] };
   give([node(), mac()]);
   const el = await draw(<ComputerMembers machine="neo" manage={false} />);
-  await vi.waitFor(() => expect(row(el, `${HERE}/win`)).toBeTruthy());
+  await until(() => expect(row(el, `${HERE}/win`)).toBeTruthy());
   expect(row(el, `${HERE}/oc`)).toBeNull();
   expect(el.textContent).not.toContain("otae");
   expect(el.querySelectorAll('button:not([disabled])')).toHaveLength(0);

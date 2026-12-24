@@ -7,10 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,9 +25,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 )
 
-// acrossRig is a server with one executor joined as "pc" (old: one from before fs.write.part),
-// and copyLast, a copy's status and its last line.
-func acrossRig(t *testing.T, old bool, ready func(*Server)) (l *live, there string, copyLast func(api.Copy) (int, api.CopyProgress), copyCtx func(context.Context, api.Copy) (int, api.CopyProgress)) {
+// acrossRig is a server with one executor joined as "pc", and copyLast, a copy's status and its
+// last line.
+func acrossRig(t *testing.T, ready func(*Server)) (l *live, there string, copyLast func(api.Copy) (int, api.CopyProgress)) {
 	t.Helper()
 	hub := &remote.Hub{}
 	l = startWith(t, func(s *Server, _ config.Config, _ string) {
@@ -37,7 +40,7 @@ func acrossRig(t *testing.T, old bool, ready func(*Server)) (l *live, there stri
 	tok := l.newComputer("pc")
 	l.mine(tok.App.ID)
 	there = t.TempDir()
-	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(there, "state"), Home: filepath.Join(there, "home"), Logf: t.Logf, NoWritePart: old})
+	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(there, "state"), Home: filepath.Join(there, "home"), Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,21 +48,13 @@ func acrossRig(t *testing.T, old bool, ready func(*Server)) (l *live, there stri
 	done := make(chan struct{})
 	go func() { _ = exe.Run(ctx); close(done) }()
 	t.Cleanup(func() { cancel(); <-done; exe.Close() })
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, ok := hub.Machine(tok.App.ID).Hello(); ok {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no executor")
-		}
-	}
-	copyCtx = func(ctx context.Context, req api.Copy) (int, api.CopyProgress) {
+	l.joined(hub, tok.App.ID)
+	copyLast = func(req api.Copy) (int, api.CopyProgress) {
 		t.Helper()
 		b, _ := json.Marshal(req)
-		r, _ := http.NewRequestWithContext(ctx, "POST", "http://ir/v1/internal/files/copy", bytes.NewReader(b))
-		resp, err := l.sock.Do(r)
+		resp, err := l.sock.Post("http://ir/v1/internal/files/copy", "application/json", bytes.NewReader(b))
 		if err != nil {
-			return 0, api.CopyProgress{Error: err.Error()}
+			t.Fatal(err)
 		}
 		defer resp.Body.Close()
 		var last api.CopyProgress
@@ -69,17 +64,16 @@ func acrossRig(t *testing.T, old bool, ready func(*Server)) (l *live, there stri
 		}
 		return resp.StatusCode, last
 	}
-	copyLast = func(req api.Copy) (int, api.CopyProgress) { return copyCtx(context.Background(), req) }
 	return
 }
 
-// To a machine that writes in pieces (wire.CapWritePart): a file of 20 MB arrives whole, its
+// To a machine that writes in pieces (wire.CapWritePart): a file of several arrives whole, its
 // sha256 the same; not over a file there, nor one made there meanwhile; a copy whose asker goes
 // away goes on, whole at the place, no part beside it.
 func TestCopyAcrossInPieces(t *testing.T) {
 	t.Parallel()
 	var hook atomic.Pointer[func(int64)]
-	l, there, copyLast, copyCtx := acrossRig(t, false, func(s *Server) {
+	l, there, copyLast := acrossRig(t, func(s *Server) {
 		s.copies.Piece = func(done int64) {
 			if f := hook.Load(); f != nil {
 				(*f)(done)
@@ -89,7 +83,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 	box := filepath.Join(there, "box")
 	os.MkdirAll(box, 0o700)
 	big := filepath.Join(l.work, "big.bin")
-	data := make([]byte, 20<<20+12345)
+	data := make([]byte, 2*wire.MaxRead+12345)
 	for i := range data {
 		data[i] = byte(i*7 + i>>13)
 	}
@@ -102,7 +96,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 
 	code, res := copyLast(api.Copy{From: atHost(big), To: atComputer("pc", box)})
 	if code != 200 || res.Error != "" || res.Path != filepath.Join(box, "big.bin") || res.Size != int64(len(data)) || res.Sha256 != hex.EncodeToString(sum[:]) {
-		t.Fatalf("20 MB to pc: %d %+v", code, res)
+		t.Fatalf("to pc: %d %+v", code, res)
 	}
 	if got, _ := os.ReadFile(filepath.Join(box, "big.bin")); sha256.Sum256(got) != sum {
 		t.Fatalf("there: %d bytes, not the same", len(got))
@@ -128,19 +122,33 @@ func TestCopyAcrossInPieces(t *testing.T) {
 	if b, _ := os.ReadFile(other); string(b) != "mine" {
 		t.Errorf("the one made meanwhile: %d bytes", len(b))
 	}
-	// Its asker gone after its first piece: the copy goes on, the file arrives whole; no part
-	// left.
-	ctx, cancel := context.WithCancel(context.Background())
+	// Its asker gone at its first piece (the copy held there till the server has let the asker go):
+	// the copy goes on, the file arrives whole; no part left.
 	cut := filepath.Join(box, "cut.bin")
-	g := func(done int64) {
-		if done <= wire.MaxRead {
-			cancel()
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
+	gone := make(chan struct{})
+	g := func(int64) { <-gone }
 	hook.Store(&g)
-	copyCtx(ctx, api.Copy{From: atHost(big), To: atComputer("pc", cut)})
-	hook.Store(nil)
+	letGo := sync.OnceFunc(func() { close(gone) })
+	defer letGo()
+	var conn *net.UnixConn
+	asker := &http.Client{Timeout: 20 * time.Second, Transport: loggedIn{state: l.cfg.StatePath(), socket: true, rt: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		c, err := (&net.Dialer{}).DialContext(ctx, "unix", l.cfg.SocketPath())
+		if err == nil {
+			conn = c.(*net.UnixConn)
+		}
+		return c, err
+	}}}}
+	b, _ := json.Marshal(api.Copy{From: atHost(big), To: atComputer("pc", cut)})
+	resp, err := asker.Post("http://ir/v1/internal/files/copy", "application/json", bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.CloseWrite()
+	if said, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != 200 || !bytes.Contains(said, []byte(context.Canceled.Error())) {
+		t.Fatalf("its asker not let go: %d %v %s", resp.StatusCode, err, said)
+	}
+	resp.Body.Close()
+	letGo()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(20 * time.Millisecond) {
 		if got, _ := os.ReadFile(cut); sha256.Sum256(got) == sum && len(parts()) == 0 {
 			break
@@ -156,7 +164,7 @@ func TestCopyAcrossInPieces(t *testing.T) {
 // left out. Places as name:path.
 func TestCopyFolders(t *testing.T) {
 	t.Parallel()
-	l, there, copyLast, _ := acrossRig(t, false, nil)
+	l, there, copyLast := acrossRig(t, nil)
 	tree := filepath.Join(l.work, "tree")
 	os.MkdirAll(filepath.Join(tree, "sub", "deeper"), 0o700)
 	os.MkdirAll(filepath.Join(tree, "empty"), 0o700)

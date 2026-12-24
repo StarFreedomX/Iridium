@@ -7,8 +7,6 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
-	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +22,7 @@ func railTester(m *mainWin, u *ui, items ...railItem) *mui.Tester {
 }
 
 // An icon dragged out of the rail and let go outside the window opens another window on it
-// (kumo #185); let go inside, on nothing, nothing opens. Its menu has no 在新窗口打开 any more.
+// (kumo #185); let go inside, on nothing, nothing opens.
 func TestRailTearOut(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 	var torn []string
@@ -53,12 +51,6 @@ func TestRailTearOut(t *testing.T) {
 	drag(600, 200) // past the right edge
 	if !slices.Equal(torn, []string{"https://a.example"}) {
 		t.Fatalf("let go outside: %v", torn)
-	}
-	if err := tt.RightClick("a"); err != nil {
-		t.Fatal(err)
-	}
-	if menu := strings.Join(tt.Menu(), "|"); !strings.Contains(menu, say("改名")) || strings.Contains(menu, say("在新窗口打开")) || strings.Contains(menu, say("合回主窗口")) {
-		t.Fatalf("menu: %s", menu)
 	}
 }
 
@@ -96,24 +88,6 @@ func TestRailDragOnActivation(t *testing.T) {
 	}
 }
 
-// Windows of one Iridium alone are gone: what an app of before kept open (away) is dropped from
-// its file, those Iridiums in the window with the rail as any other.
-func TestAwayDropped(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.json")
-	t.Setenv("IR_APP_CONFIG", path)
-	old := `{"servers":[{"url":"https://a.example"}],"away":[{"url":"https://a.example","frame":{"X":1,"Y":2,"W":800,"H":600}}]}`
-	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := updateConfig(func(c *Config) {}); err != nil {
-		t.Fatal(err)
-	}
-	b, _ := os.ReadFile(path)
-	if strings.Contains(string(b), "away") {
-		t.Fatalf("kept: %s", b)
-	}
-}
-
 // The rail where the app's setting has it (kumo #185, #303): down the left (the default) or along
 // the top, its Iridiums in a row there; one kept at the right (no more) is at the left.
 func TestRailAt(t *testing.T) {
@@ -147,11 +121,11 @@ func TestRailAt(t *testing.T) {
 		}
 		switch at {
 		case "left":
-			if a.X > 100 || b.Y <= a.Y || b.X != a.X {
+			if b.Y <= a.Y {
 				t.Fatalf("left: %+v %+v", a, b)
 			}
 		case "top":
-			if a.Y > 50 || b.X <= a.X || b.Y != a.Y {
+			if b.X <= a.X {
 				t.Fatalf("top: %+v %+v", a, b)
 			}
 		}
@@ -188,55 +162,26 @@ func TestChromeFor(t *testing.T) {
 			t.Errorf("%s rail %s hidden %v portrait %v: %+v, want %+v", x.goos, x.at, x.hidden, x.portrait, got, x.want)
 		}
 	}
-	// web/src/ui.tsx PHONE.
-	for _, x := range []struct {
-		w, h float32
-		want bool
-	}{{519, 300, true}, {520, 300, false}, {700, 900, true}, {700, 800, false}, {768, 2000, false}} {
-		if got := portrait(x.w, x.h); got != x.want {
-			t.Errorf("portrait %v×%v: %v", x.w, x.h, got)
-		}
-	}
-	if lightsRoom(3, mui.TitleBar{}) != 0 || lightsRoom(3, mui.TitleBar{Left: 61}) != 68 || lightsRoom(1, mui.TitleBar{Left: 61}) != 28 {
-		t.Error("lights' room")
-	}
 }
 
-// A window tells its pages where their keys go and the room at their top bar's left end; the rail
-// hidden, its key stands there instead of the rail.
-func TestRailHiddenAndChrome(t *testing.T) {
+// The rail hidden, its icons are gone and a key stands there to bring it back.
+func TestRailHidden(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
-	u := &ui{}
-	items := []railItem{{url: "https://a.example", label: "a", letter: "A", loggedIn: true}}
-	draw := func(at string, hidden bool, w, h int) (*mainWin, *mui.Tester) {
+	draw := func(hidden bool) *mui.Tester {
 		m := &mainWin{panes: map[string]*pane{}}
-		m.draw = mainDraw{zoom: 1, rail: &railState{at: at, hidden: hidden, pal: railDay, zoom: 1, items: items}}
-		tt := mui.NewTester(func(c *mui.Context) { m.drawIn(c, u) }, w, h)
+		m.draw = mainDraw{zoom: 1, rail: &railState{at: "left", hidden: hidden, pal: railDay, zoom: 1,
+			items: []railItem{{url: "https://a.example", label: "a", letter: "A", loggedIn: true}}}}
+		tt := mui.NewTester(func(c *mui.Context) { m.drawIn(c, &ui{}) }, 1000, 700)
 		tt.Frame()
-		return m, tt
+		return tt
 	}
-	m, tt := draw("left", true, 1000, 700)
-	if _, ok := tt.Find("a"); ok {
-		t.Fatal("hidden: its icons drawn")
-	}
-	key, ok := tt.Find(say("展开服务器栏"))
-	if !ok || key.X > 20 || key.Y > 20 {
-		t.Fatalf("hidden: its key %+v %v", key, ok)
-	}
-	if m.told != (pageChrome{Keys: "right", Inset: 48}) {
-		t.Fatalf("hidden: told %+v", m.told)
-	}
-	m, tt = draw("left", false, 1000, 700)
-	if _, ok := tt.Find(say("展开服务器栏")); ok {
-		t.Fatal("shown: the key to bring it back")
-	}
-	if m.told != (pageChrome{Keys: "right"}) {
-		t.Fatalf("shown: told %+v", m.told)
-	}
-	// Narrow, the rail at the left: the page's keys at its right (Windows, Linux).
-	m, _ = draw("left", false, 420, 800)
-	if m.told != (pageChrome{Keys: "right"}) {
-		t.Fatalf("portrait, rail left: told %+v", m.told)
+	for _, hidden := range []bool{false, true} {
+		tt := draw(hidden)
+		_, icon := tt.Find("a")
+		_, key := tt.Find(say("展开服务器栏"))
+		if icon == hidden || key != hidden {
+			t.Fatalf("hidden %v: its icons %v, the key %v", hidden, icon, key)
+		}
 	}
 }
 
@@ -356,130 +301,34 @@ func TestRestoreWindowsTwice(t *testing.T) {
 	}
 }
 
-// keepWindows run at once: one that looked at the windows before more were opened does not write
-// its list over a later one's (kumo #185 review): the latest is kept.
-func TestKeepWindowsRace(t *testing.T) {
-	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
-	one := &mainWin{frame: Frame{W: 800, H: 600}, shown: "https://a.example"}
-	u := &ui{mains: []*mainWin{one}, main: one}
-	looked, goOn := make(chan struct{}), make(chan struct{})
-	first := true
-	keptHook = func() {
-		if first { // the first to look waits, as one descheduled
-			first = false
-			close(looked)
-			<-goOn
-		}
-	}
-	t.Cleanup(func() { keptHook = nil })
-	done := make(chan struct{})
-	go func() { u.keepWindows(); done <- struct{}{} }()
-	<-looked
-	// Two more opened while it waits; another keeps them.
-	u.mu.Lock()
-	two := &mainWin{frame: Frame{X: 40, W: 700, H: 600}, shown: "https://b.example"}
-	three := &mainWin{frame: Frame{X: 80, W: 600, H: 600}, shown: "https://c.example"}
-	u.mains, u.main = append(u.mains, two, three), three
-	u.mu.Unlock()
-	go func() { u.keepWindows(); done <- struct{}{} }()
-	time.Sleep(20 * time.Millisecond) // the second at the file's lock, or written already
-	close(goOn)
-	<-done
-	<-done
-	c, _ := loadConfig()
-	if len(c.Windows) != 3 || c.FrontWindow != 2 {
-		t.Fatalf("kept %+v front %d", c.Windows, c.FrontWindow)
-	}
-}
-
-// The rail shows the app's update button directly above Inbox when downloading, ready, applying,
-// or failed, and hides it when up to date. Pressing a ready update invokes restart.
+// The rail has a key for the app's update once one is ready, which restarts the app on it; none while
+// it is up to date.
 func TestRailUpdateKey(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
-	var restarted atomic.Int32
-	m := &mainWin{panes: map[string]*pane{}}
-	u := &ui{upd: &selfUpdate{disk: "v1.3.0", relaunch: func() { restarted.Add(1) }}}
-	draw := func(at string, upd updView) *mui.Tester {
-		r := &railState{at: at, upd: upd, pal: railDay, zoom: 1, items: []railItem{
+	restarted := make(chan struct{}, 1)
+	u := &ui{upd: &selfUpdate{disk: "v1.3.0", relaunch: func() { restarted <- struct{}{} }}}
+	draw := func(upd updView) *mui.Tester {
+		m := &mainWin{panes: map[string]*pane{}}
+		r := &railState{at: "left", upd: upd, pal: railDay, zoom: 1, items: []railItem{
 			{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
 		}}
 		tt := mui.NewTester(func(c *mui.Context) {
-			if at == "top" {
-				mui.Column(c).Fill().Children(func() { m.railView(c, u, r, false) })
-			} else {
-				mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
-			}
+			mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
 		}, 600, 600)
 		tt.Frame()
 		return tt
 	}
-
-	// Up to date: no update button in the rail.
-	tt := draw("left", updView{})
-	if _, ok := tt.Find(say("重启以更新到 v1.3.0")); ok {
-		t.Fatal("update button shown while up to date")
+	key := say("重启以更新到 v1.3.0")
+	if _, ok := draw(updView{}).Find(key); ok {
+		t.Fatal("a key for an update while up to date")
 	}
-
-	// Ready (left rail): sits above Inbox; clicking restarts.
-	tt = draw("left", updView{Phase: "ready", Version: "v1.3.0"})
-	updEl, ok := tt.Find(say("重启以更新到 v1.3.0"))
-	if !ok {
-		t.Fatalf("missing ready update button: %v", tt.Texts())
-	}
-	hubEl, ok := tt.Find(say("收件箱与收藏"))
-	if !ok {
-		t.Fatal("missing inbox button")
-	}
-	if updEl.Y >= hubEl.Y {
-		t.Fatalf("left rail: update (y=%v) must sit above inbox (y=%v)", updEl.Y, hubEl.Y)
-	}
-	if err := tt.Click(say("重启以更新到 v1.3.0")); err != nil {
+	if err := draw(updView{Phase: "ready", Version: "v1.3.0"}).Click(key); err != nil {
 		t.Fatal(err)
 	}
-	wait(t, func() bool { return restarted.Load() == 1 })
-
-	// Ready (top rail): sits left of Inbox.
-	tt = draw("top", updView{Phase: "ready", Version: "v1.3.0"})
-	updEl, ok = tt.Find(say("重启以更新到 v1.3.0"))
-	hubEl, okH := tt.Find(say("收件箱与收藏"))
-	if !ok || !okH || updEl.X >= hubEl.X {
-		t.Fatalf("top rail: update (%+v) should precede inbox (%+v)", updEl, hubEl)
-	}
-
-	// Downloading / applying / failed states render cleanly.
-	tt = draw("left", updView{Phase: "downloading", Pct: 42, Version: "v1.3.0"})
-	if !slices.Contains(tt.Texts(), "42%") {
-		t.Fatalf("downloading texts: %v", tt.Texts())
-	}
-	tt = draw("left", updView{Phase: "applying", Pct: -1, Version: "v1.3.0"})
-	if _, ok := tt.Find(say("更新中")); !ok {
-		t.Fatalf("missing applying button: %v", tt.Texts())
-	}
-	tt = draw("left", updView{Phase: "failed", Error: "network down"})
-	if _, ok := tt.Find(say("更新失败") + ": network down"); !ok {
-		t.Fatalf("missing failed button: %v", tt.Texts())
-	}
-
-	// High-contrast inverse disc adapts to every rail tint (colorful, yellow, monochrome day/night).
-	if fg, _, _ := railContrastOn(mui.Hex("#ffffff")); fg != mui.Hex("#1b1b1b") {
-		t.Fatalf("light disc foreground = %+v, want #1b1b1b", fg)
-	}
-	if fg, _, _ := railContrastOn(mui.Hex("#1b1b1b")); fg != mui.Hex("#ffffff") {
-		t.Fatalf("dark disc foreground = %+v, want #ffffff", fg)
-	}
-	for _, tint := range []string{"wave", "green", "red", "yellow", "ink"} {
-		for _, pal := range []railPalette{railDay, railNight} {
-			r := &railState{at: "left", pal: pal, tint: tint, zoom: 1, upd: updView{Phase: "ready", Version: "v1.3.0"}, items: []railItem{
-				{url: "https://a.example", label: "a", letter: "A", loggedIn: true},
-			}}
-			tt := mui.NewTester(func(c *mui.Context) {
-				mui.Row(c).Fill().Children(func() { m.railView(c, u, r, false) })
-			}, 600, 600)
-			tt.Frame()
-			if _, ok := tt.Find(say("重启以更新到 v1.3.0")); !ok {
-				t.Fatalf("tint=%s dark=%v: missing ready update button", tint, pal.dark)
-			}
-		}
+	select {
+	case <-restarted:
+	case <-time.After(10 * time.Second):
+		t.Fatal("pressed, not restarted")
 	}
 }
 

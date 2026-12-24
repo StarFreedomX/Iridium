@@ -2,7 +2,7 @@
 // is gone from the page, and the sheet stands where the page has it once the glide is over.
 import { act, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { glideSheet, PULL, Sheet } from "../src/sheet";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -21,10 +21,9 @@ function Page() {
   );
 }
 const sheet = () => box.querySelector<HTMLElement>("[role=region]")!;
-const at = () => sheet().style.transform.replace(/\s/g, "");
-/** The glide begun, the page told, and looked at again. */
-const settled = () => act(() => new Promise((r) => setTimeout(r, 200)));
-const SHUT = "translateY(calc(100%+20px))", OUT = "translateY(calc(0%+0px))";
+/** Where it stands. */
+const at = () => sheet().style.transform;
+const until = (so: () => void) => vi.waitFor(async () => (await act(async () => {}), so()), { timeout: 10_000 });
 const touch = (el: Element, type: string, y?: number) =>
   act(() => {
     const e = new Event(type, { bubbles: true, cancelable: true });
@@ -53,16 +52,14 @@ test("what the finger went down on is taken away: its moves and its end are hear
   row.remove();
   touch(row, "touchmove", 200);
   touch(row, "touchend");
-  await settled();
-  expect(sheet().inert).toBe(false);
-  expect(at()).toBe(OUT);
+  await until(() => expect(sheet().inert).toBe(false));
 });
 
 test("told, and the page keeps it shut: it goes back down", async () => {
   keep = false;
+  const shut = at();
   act(() => glideSheet("phone", true, () => {}));
-  expect(at()).toBe(OUT);
-  await settled();
-  expect(at()).toBe(SHUT);
+  expect(at()).not.toBe(shut);
+  await until(() => expect(at()).toBe(shut));
   expect(sheet().inert).toBe(true);
 });

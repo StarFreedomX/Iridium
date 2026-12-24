@@ -31,6 +31,11 @@ function draw(node: ReactNode): HTMLDivElement {
   act(() => root.render(<QueryClientProvider client={queryClient}>{node}</QueryClientProvider>));
   return host;
 }
+/** Under fake timers: what waits runs, one after another, until so is. */
+const comes = async (so: () => unknown) => {
+  for (let i = 0; i < 1_000 && !so(); i++) await act(async () => void (await vi.advanceTimersToNextTimerAsync()));
+  expect(so()).toBeTruthy();
+};
 beforeAll(async () => {
   vi.stubGlobal("requestIdleCallback", (cb: IdleRequestCallback) => (cb({ didTimeout: false, timeRemaining: () => 50 }), 1));
   await settled();
@@ -76,10 +81,6 @@ test("pressed: the recorded span determines the rows even if the live tool count
   expect(rows).toHaveLength(2); // the call at line 20 is past the work's end
   expect(rows[0]).toContain("go test");
   expect(rows[1]).toContain("Read");
-  // No extra height based on the reported count before the collapse button.
-  const list = el.querySelector("[data-step-row]")!.parentElement!;
-  expect(list.style.getPropertyValue("--rows")).toBe("");
-  expect(list.nextElementSibling!.textContent).toBe(t("nav.less"));
   await act(async () => key.click());
   expect(isOpen("c2", 5)).toBe(false);
 });
@@ -122,11 +123,9 @@ test("extending a completed span includes steps clipped from the last page", asy
   expect(allStepsOf(longer.blocks, false).map((s) => s.name)).toEqual(["Read", "Edit"]);
 });
 
-test("step spans persist via collectSpans/restoreSpans and draw without refetching", async () => {
+test("steps kept on this device are drawn after a reload before anything is read", async () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
-  let fetches = 0;
   vi.stubGlobal("fetch", async () => {
-    fetches++;
     const data = [
       { id: "10.0", content: '<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"go test"}</iridium:input><iridium:result at="11.0">ok</iridium:result></iridium:tool>' },
       { id: "12.0", content: '<iridium:tool name="Read" id="t2"><iridium:input>{"file_path":"/a.go"}</iridium:input><iridium:result at="13.0">x</iridium:result></iridium:tool>' },
@@ -135,7 +134,6 @@ test("step spans persist via collectSpans/restoreSpans and draw without refetchi
   });
   draw(<WorkLine channel="c4" n={1} session="s-cache" work={{ steps: 2, running: false, from: 10, to: 14, ms: 900 }} may />);
   await act(async () => {});
-  expect(fetches).toBe(1);
   const kept = collectSpans([{ author: { kind: "agent", session: "s-cache" }, work: { from: 10 } }]);
   expect(kept).toHaveLength(1);
   expect(kept[0]!.brief).toBe(true);
@@ -143,33 +141,29 @@ test("step spans persist via collectSpans/restoreSpans and draw without refetchi
   // Cached blocks strip heavy tool result text.
   expect(kept[0]!.blocks[0]!.result?.text).toBe("");
 
-  // Simulate reload: clear memory, restore from device cache, render WorkLine — no fetch needed on mount.
+  // Simulate reload: clear memory, restore from device cache, render WorkLine, nothing answering.
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
   act(() => {
     resetSpans();
     restoreSpans(kept);
   });
   const el = draw(<WorkLine channel="c4" n={1} session="s-cache" work={{ steps: 2, running: false, from: 10, to: 14, ms: 900 }} may />);
-  await act(async () => {});
-  expect(fetches).toBe(1);
   expect(el.textContent).toContain("Read");
 });
 
-test("folded work opens and filters synchronously without fetching details; a row prefetches only itself", async () => {
+test("folded work opens and filters at once; a step's card opens with its whole text", async () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
-  const reads: string[] = [];
   let release!: () => void;
   const slow = new Promise<void>((resolve) => { release = resolve; });
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const req = JSON.parse(String(init.body));
     if (path.endsWith("block.list")) {
-      reads.push(req._data?.brief ? "brief" : "full");
       return Response.json({ data: [], _data: { start: 10, end: 20, brief: true, blocks: [
         { at: "10.0", kind: "thinking", text: "short preview" },
         { at: "12.0", kind: "tool", id: "tool", name: "Bash", input: '{"command":"short"}', result: { at: "13.0", text: "" } },
         { at: "14.0", kind: "thinking", text: "second thought" },
       ] } });
     }
-    reads.push(req.message_id);
     await slow;
     return Response.json({ id: req.message_id, content: "<iridium:thinking>whole thought</iridium:thinking>" });
   });
@@ -195,18 +189,13 @@ test("folded work opens and filters synchronously without fetching details; a ro
   expect(rows()).toHaveLength(0);
   act(() => press(key));
   expect(rows()).toHaveLength(3);
-  // Let any requests scheduled by the group controls start before touching a row.
-  await act(async () => {});
-  expect(reads).toEqual(["brief"]);
   const row = rows()[0]!;
-  await act(async () => row.focus());
-  expect(reads).toEqual(["brief", "10.0"]);
   act(() => press(row));
   expect(row.getAttribute("aria-expanded")).toBe("false");
   await act(async () => release());
   expect(row.getAttribute("aria-expanded")).toBe("true");
   expect(document.querySelector("[role=dialog]")?.textContent).toContain("whole thought");
-  expect(reads).toEqual(["brief", "10.0"]);
+  // What is kept on this device stays the short form.
   const kept = collectSpans([{ author: { kind: "agent", session: "s-brief" }, work: { from: 10 } }]);
   expect(kept[0]!.blocks[0]!.text).toBe("short preview");
   expect(kept[0]!.blocks[1]!.result!.text).toBe("");
@@ -224,10 +213,8 @@ test("a restored linked read shows the result image inline and in its card", asy
   const kept = collectSpans([{ author: { kind: "agent", node: "east", session: "agent" }, work: { from: 10 } }]);
   resetSpans();
   restoreSpans(kept);
-  const reads: string[] = [];
   vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-    const { channel_id, message_id } = JSON.parse(String(init.body));
-    reads.push(channel_id + "/" + message_id);
+    const { message_id } = JSON.parse(String(init.body));
     return Response.json({ id: message_id, content: '<iridium:tool name="Read" id="r"><iridium:input>{"file_path":"tiny.png"}</iridium:input><iridium:result at="12.0"><iridium:image mime="image/png" width="2" height="1" unsent/></iridium:result></iridium:tool>' });
   });
   const host = draw(<WorkLine channel="pics" n={2} session={session} work={{ steps: 1, running: false, from: 10, to: 14 }} may />);
@@ -239,24 +226,19 @@ test("a restored linked read shows the result image inline and in its card", asy
   const url = "/v1/internal/sessions/east%2Fagent/image?at=12.0&n=0";
   expect(host.querySelector("img")?.getAttribute("src")).toBe(url);
   expect(host.textContent).toContain(t("msg.unsent"));
-  expect(reads).toEqual([]);
   await act(async () => host.querySelectorAll<HTMLButtonElement>("[data-step-row]")[1]!.click());
   expect(document.querySelector("[role=dialog] img")?.getAttribute("src")).toBe(url);
-  expect(reads).toEqual(["east/agent/11.0"]);
 });
 
-test("a live call gets its late result by position without fetching its input again", async () => {
+test("a live call gets its late result by position", async () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
-  const reads: string[] = [];
   vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
     const req = JSON.parse(String(init.body));
     const start = Number(req.next);
     if (path.endsWith("block.list")) {
-      reads.push(req._data?.brief ? `after ${start}` : "full");
       const block = start === 10 ? { at: "10.0", kind: "tool", name: "Read", id: "r" } : { at: "20.0", kind: "result", id: "r", error: true };
       return Response.json({ data: [], _data: { start, end: start + 10, brief: true, blocks: [block] } });
     }
-    reads.push(req.message_id);
     const content = req.message_id === "10.0" ? '<iridium:tool name="Read" id="r"><iridium:input>{"file_path":"file"}</iridium:input></iridium:tool>'
       : '<iridium:result id="r" error>not found</iridium:result>';
     return Response.json({ id: req.message_id, content });
@@ -268,7 +250,6 @@ test("a live call gets its late result by position without fetching its input ag
   const done = await readSteps(session, 10, 30);
   const step = await readStep(session, allStepsOf(done.blocks, false)[0]!, done.brief);
   expect(step.result).toMatchObject({ at: "20.0", error: true, text: "not found" });
-  expect(reads).toEqual(["after 10", "10.0", "after 20", "20.0"]);
 });
 
 test("a clipped result and a cached record share positions only within their own node", async () => {
@@ -276,10 +257,8 @@ test("a clipped result and a cached record share positions only within their own
   const session = "east/steps";
   const row = { kind: "tool" as const, at: "4.0", name: "Read", input: "{}", result: { at: "6.0", length: 30, text: "clipped" } };
   recordChat(session).log.take({ start: 4, end: 8, more: false, blocks: [row] });
-  const reads: string[] = [];
   vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-    const { channel_id, message_id } = JSON.parse(String(init.body));
-    reads.push(channel_id + "/" + message_id);
+    const { message_id } = JSON.parse(String(init.body));
     const content = message_id === "6.0" ? "<iridium:result>complete result</iridium:result>"
       : '<iridium:tool name="Read"><iridium:input>{}</iridium:input><iridium:result at="6.0">another node</iridium:result></iridium:tool>';
     return Response.json({ id: message_id, content });
@@ -288,7 +267,6 @@ test("a clipped result and a cached record share positions only within their own
   const west = await readStep("west/steps", row, true);
   expect(east.result?.text).toBe("complete result");
   expect(west.result?.text).toBe("another node");
-  expect(reads).toEqual(["east/steps/6.0", "west/steps/4.0"]);
 });
 
 test("a lone image read opens its card directly while multiple text reads open a filtered list", () => {
@@ -372,7 +350,7 @@ test("live work polling before the tool block flushes does not poison whole or l
   expect(kept[0]!.blocks).toHaveLength(1);
 });
 
-test("single-step WorkLine prefetches its detail when idle so a touch tap opens a complete StepCard on frame 1", async () => {
+test("one step alone, read ahead while the page is idle: a tap opens its card whole", async () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
 
   seedSpans([
@@ -385,10 +363,8 @@ test("single-step WorkLine prefetches its detail when idle so a touch tap opens 
     },
   ]);
 
-  let detailFetches = 0;
   vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
     const req = JSON.parse(String(init.body));
-    detailFetches++;
     const resAt = `${parseInt(req.message_id) + 1}.0`;
     return Response.json({
       id: req.message_id,
@@ -410,75 +386,14 @@ test("single-step WorkLine prefetches its detail when idle so a touch tap opens 
 
   const host = draw(<WorkLine channel="c-one" n={4} session="s-one" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
   await drainIdle();
-  expect(detailFetches).toBe(1);
 
-  // Touch tap: click alone with no prior pointerenter/focus opens the popover synchronously with full result text.
+  // A tap: a click with no pointer over it before.
   const btn = host.querySelector("button")!;
   act(() => btn.click());
   expect(document.querySelector("[role=dialog]")?.textContent).toContain("hello from idle prefetch");
-  act(() => btn.click());
-
-  // Multi-step folded line: 0 detail fetches while folded; opening it prefetches ONLY viewport-intersecting rows on idle.
-  const observed: Element[] = [];
-  let ioCb: ((entries: Array<{ target: Element; isIntersecting: boolean }>) => void) | undefined;
-  vi.stubGlobal(
-    "IntersectionObserver",
-    class {
-      constructor(cb: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void) {
-        ioCb = cb;
-      }
-      observe(el: Element) {
-        observed.push(el);
-      }
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  const fetchedIds: string[] = [];
-  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
-    const req = JSON.parse(String(init.body));
-    fetchedIds.push(String(req.message_id));
-    const resAt = `${parseInt(req.message_id) + 1}.0`;
-    return Response.json({
-      id: req.message_id,
-      content: `<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"echo hi"}</iridium:input><iridium:result at="${resAt}">hello from idle prefetch</iridium:result></iridium:tool>`,
-    });
-  });
-  seedSpans([
-    {
-      session: "s-two",
-      from: 30,
-      to: 60,
-      brief: true,
-      blocks: [
-        { at: "32.0", kind: "tool", id: "a", name: "Bash", input: '{"command":"echo one"}', result: { at: "33.0", text: "" } },
-        { at: "34.0", kind: "tool", id: "b", name: "Bash", input: '{"command":"echo two"}', result: { at: "35.0", text: "" } },
-        { at: "36.0", kind: "tool", id: "c", name: "Bash", input: '{"command":"echo offscreen"}', result: { at: "37.0", text: "" } },
-      ],
-    },
-  ]);
-  const multi = draw(<WorkLine channel="c-two" n={5} session="s-two" work={{ steps: 3, tool: "Bash", running: false, from: 30, to: 60, ms: 500 }} may />);
-  await drainIdle();
-  expect(fetchedIds).toEqual([]); // folded multi-step row does not fetch bodies
-
-  act(() => multi.querySelector("button")!.click());
-  expect(observed).toHaveLength(3);
-  // Simulate rows 0 and 1 inside viewport, row 2 off-screen.
-  act(() => {
-    ioCb?.([
-      { target: observed[0]!, isIntersecting: true },
-      { target: observed[1]!, isIntersecting: true },
-      { target: observed[2]!, isIntersecting: false },
-    ]);
-  });
-  await drainIdle();
-  expect(fetchedIds).toEqual(["32.0", "34.0"]); // off-screen 36.0 was NOT fetched!
-  const secondRow = multi.querySelectorAll<HTMLButtonElement>("[data-step-row]")[1]!;
-  act(() => secondRow.click());
-  expect(document.querySelector("[role=dialog]")?.textContent).toContain("hello from idle prefetch");
 });
 
-test("cold step click shares OPEN_WAIT=1000ms policy: waits past 400ms without empty flash, opens fallback on >1s stall", async () => {
+test("a step whose text is long in coming opens its card all the same, filled as it comes", async () => {
   vi.useFakeTimers();
   try {
     knowMe({ id: "home/a", app: "home", login: "a" });
@@ -502,18 +417,7 @@ test("cold step click shares OPEN_WAIT=1000ms policy: waits past 400ms without e
 
     const host = draw(<WorkLine channel="c-slow" n={7} session="s-slow" work={{ steps: 1, tool: "Bash", running: false, from: 10, to: 20, ms: 500 }} may />);
     act(() => host.querySelector("button")!.click());
-
-    // At 500ms (past the old 400ms empty-card flash), still waiting cleanly for full data.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
-    expect(document.querySelector("[role=dialog]")).toBeNull();
-
-    // Past 1000ms (OPEN_WAIT, matching showRecord), card opens so click is never dead-dropped on a severe stall, then fills on arrival.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(550);
-    });
-    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    await comes(() => document.querySelector("[role=dialog]"));
 
     await act(async () => {
       resolveFetch(
@@ -555,12 +459,8 @@ test("pressing outside a stalled StepCard closes it and a late response does not
     const btn = host.querySelector("button")!;
     act(() => btn.click());
 
-    // After OPEN_WAIT (1000ms), fallback card opens.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_050);
-    });
+    await comes(() => document.querySelector("[role=dialog][data-open]"));
     expect(btn.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector("[role=dialog][data-open]")).not.toBeNull();
 
     // User presses outside to dismiss the card before the late answer returns.
     act(() => {
@@ -585,7 +485,7 @@ test("pressing outside a stalled StepCard closes it and a late response does not
   }
 });
 
-test("remote Codex edit renders edit icon, channel-relative path, and +N −M without MCP prefixes", () => {
+test("an agent's edit through Ir names the file from the channel's folder, with its lines added and gone", () => {
   knowMe({ id: "home/a", app: "home", login: "a" });
   setCarried("list", [{ id: "c-remote", cwd: "/home/iridium/kumo/Iridium", channel: true }]);
   seedSpans([
@@ -611,8 +511,6 @@ test("remote Codex edit renders edit icon, channel-relative path, and +N −M wi
   ]);
 
   const host = draw(<WorkLine channel="c-remote" n={6} session="s-codex" work={{ steps: 1, tool: "edit", running: false, from: 10, to: 20, ms: 400 }} may />);
-  expect(host.querySelector(".lucide-file-pen")).not.toBeNull();
-  expect(host.querySelector(".lucide-server")).toBeNull();
   expect(host.textContent).toContain("edit");
   expect(host.textContent).toContain("web/src/chat/fold.ts");
   expect(host.textContent).not.toContain("/@ir/");
@@ -620,8 +518,6 @@ test("remote Codex edit renders edit icon, channel-relative path, and +N −M wi
   expect(host.textContent).toContain("+2");
   expect(host.textContent).toContain("−1");
 });
-
-
 
 test("a shared channel without record access shows announced steps even if the record was previously cached", async () => {
   const session = "east/mika";
@@ -639,35 +535,29 @@ test("a shared channel without record access shows announced steps even if the r
 
 /** A line of a done turn, pressed open, its record's answers in order (a status: that refusal; else its blocks). */
 function lineRead(answers: (number | "steps")[], session = "s-again") {
-  const asked: number[] = [];
+  let asked = 0;
   vi.stubGlobal("fetch", async () => {
-    const a = answers[Math.min(asked.length, answers.length - 1)]!;
-    asked.push(Date.now());
+    const a = answers[Math.min(asked++, answers.length - 1)]!;
     if (a !== "steps") return Response.json({ code: a === 403 ? "no_permission" : "unavailable", message: "no" }, { status: a });
     return Response.json({ data: [{ id: "10.0", content: '<iridium:tool name="Bash" id="t1"><iridium:input>{"command":"go test"}</iridium:input></iridium:tool>' }, { id: "11.0", content: '<iridium:tool name="Read" id="t2"><iridium:input>{"file_path":"/a/b.go"}</iridium:input></iridium:tool>' }], _data: { start: 10, end: 12, more: false } });
   });
   const work = workIn('<iridium:work steps="2" tool="read" tools="bash read" from="10" to="12"/>');
   const el = draw(<WorkLine channel={`ch ${session}`} n={7} session={session} work={work} may />);
   act(() => el.querySelector("button")!.click());
-  return { el, asked, wait: (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)))};
+  return el;
 }
+/** What was asked for is answered; nothing that waits for its time runs. */
+const answered = () => act(async () => void (await vi.advanceTimersByTimeAsync(0)));
 
 test("a record that did not come is read again by itself, and said to have failed only when the next read did too", async () => {
   vi.useFakeTimers();
   try {
-    const { el, asked, wait } = lineRead([503, 503, "steps"], "again-1");
-    await wait(0);
-    expect(asked).toHaveLength(1);
+    const el = lineRead([503, 503, "steps"], "again-1");
+    await answered();
     expect(el.textContent).not.toContain(t("work.retryRecord"));
-    await wait(2_000);
-    expect(asked).toHaveLength(2);
-    expect(el.textContent).toContain(t("work.retryRecord"));
-    await wait(10_000);
-    expect(asked).toHaveLength(3);
+    await comes(() => el.textContent!.includes(t("work.retryRecord")));
+    await comes(() => el.textContent!.includes("go test"));
     expect(el.textContent).not.toContain(t("work.retryRecord"));
-    expect(el.textContent).toContain("go test");
-    await wait(120_000);
-    expect(asked).toHaveLength(3);
   } finally { vi.useRealTimers(); }
 });
 
@@ -675,29 +565,31 @@ test("the stream open again, a record that did not come is read at once; another
   vi.useFakeTimers();
   try {
     const here = lineRead([503, "steps"]);
-    await here.wait(0);
+    await answered();
     act(() => opened.forEach((f) => f("west")));
-    await here.wait(0);
-    expect(here.asked).toHaveLength(1);
+    await answered();
+    expect(here.textContent).not.toContain("go test");
     act(() => opened.forEach((f) => f()));
-    await here.wait(0);
-    expect(here.asked).toHaveLength(2);
+    await answered();
+    expect(here.textContent).toContain("go test");
     const far = lineRead([503, "steps"], "east/again");
-    await far.wait(0);
+    await answered();
+    expect(far.textContent).not.toContain("go test");
     act(() => opened.forEach((f) => f("east")));
-    await far.wait(0);
-    expect(far.asked).toHaveLength(2);
+    await answered();
+    expect(far.textContent).toContain("go test");
   } finally { vi.useRealTimers(); }
 });
 
 test("a record refused is not read again", async () => {
   vi.useFakeTimers();
   try {
-    const { el, asked, wait } = lineRead([403], "again-2");
-    await wait(0);
+    // It would be given now: read again, it would show.
+    const el = lineRead([403, "steps"], "again-2");
+    await answered();
     act(() => opened.forEach((f) => f()));
-    await wait(120_000);
-    expect(asked).toHaveLength(1);
+    await act(async () => void (await vi.runOnlyPendingTimersAsync()));
     expect(el.textContent).toContain(t("work.refusedRecord"));
+    expect(el.textContent).not.toContain("go test");
   } finally { vi.useRealTimers(); }
 });

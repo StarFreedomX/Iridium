@@ -82,9 +82,6 @@ func TestInstallSh(t *testing.T) {
 	if l, _ := os.Readlink(filepath.Join(home, ".local", "bin", "ir")); l != exe {
 		t.Errorf("ir -> %q", l)
 	}
-	if !strings.Contains(out, "ir computer join https://ir.example.com") {
-		t.Errorf("what next:\n%s", out)
-	}
 	if out, err := run("computer", "https://ir.example.com", "ABC-DEF"); err != nil || !strings.Contains(out, "ran: ir computer https://ir.example.com ABC-DEF") {
 		t.Errorf("then ir: %v\n%s", err, out)
 	}

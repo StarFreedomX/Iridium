@@ -4,6 +4,7 @@ import vm from "node:vm";
 import { afterEach, expect, it, vi } from "vitest";
 
 const web = path.resolve(import.meta.dirname, "../../internal/webapp/web");
+const until = (f: () => void) => vi.waitFor(f, 10_000);
 const ends: (() => void)[] = [];
 afterEach(() => ends.splice(0).forEach((f) => f()));
 
@@ -57,35 +58,35 @@ it("applies for a login by name, waits on once opened again, and is in as it is 
 
   // Nobody has logged in here: 申请账号 first.
   let page = open(store, server);
-  await vi.waitFor(() => expect(page.$("tab-ask").getAttribute("aria-selected")).toBe("true"));
+  await until(() => expect(page.$("tab-ask").getAttribute("aria-selected")).toBe("true"));
   page.type("https://ir.example.com/settings");
   expect(page.$("status").textContent).toBe("不是邀请链接");
   page.type("https://other.example/_ir/join#abcdef0123456789abcdef");
   expect(page.assign).toHaveBeenCalledWith("https://other.example/_ir/join#abcdef0123456789abcdef");
   expect(started).toHaveLength(0);
   page.type("kumo");
-  await vi.waitFor(() => expect(page.$("status").textContent).toBe("已被占用"));
-  await vi.waitFor(() => expect(page.$("link-go").disabled).toBe(false));
+  await until(() => expect(page.$("status").textContent).toBe("已被占用"));
+  await until(() => expect(page.$("link-go").disabled).toBe(false));
   page.type("ran");
-  await vi.waitFor(() => expect(page.$("ask-code").textContent).toBe("4821"));
+  await until(() => expect(page.$("ask-code").textContent).toBe("4821"));
   expect(started.at(-1)).toMatchObject({ device: true, ask: { name: "ran", way: "use" } });
   expect(page.$("link-form").hidden).toBe(true);
 
   // Turned down: the name there to apply again.
   state = "denied";
-  await vi.waitFor(() => expect(page.$("status").textContent).toBe("申请已拒绝"));
+  await until(() => expect(page.$("status").textContent).toBe("申请已拒绝"));
   expect([page.$("link-form").hidden, page.$("link").value, denied, store.has("ir-ask")]).toEqual([false, "ran", 1, false]);
 
   state = "pending";
   page.type("ran");
-  await vi.waitFor(() => expect(store.has("ir-ask")).toBe(true));
+  await until(() => expect(store.has("ir-ask")).toBe(true));
   state = "allowed";
   page = open(store, server);
-  await vi.waitFor(() => expect(page.replace).toHaveBeenCalledWith("/"));
+  await until(() => expect(page.replace).toHaveBeenCalledWith("/"));
   expect(store.has("ir-ask")).toBe(false);
 
   // One who has logged in here starts at 登录.
   page = open(store, server);
-  await vi.waitFor(() => expect(page.$("tab-login").getAttribute("aria-selected")).toBe("true"));
+  await until(() => expect(page.$("tab-login").getAttribute("aria-selected")).toBe("true"));
   expect([page.$("login").hidden, page.$("link-form").hidden]).toEqual([false, true]);
 });

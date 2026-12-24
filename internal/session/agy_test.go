@@ -8,7 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
@@ -70,15 +69,13 @@ func agyRecord(t *testing.T) {
 		t.Fatalf("blocks after resume: %+v\nin %s\nout %s\nrecord %s", b, in, out, rec)
 	}
 
-	r.m.Close() // the daemon goes; the holder and agy stay
-	time.Sleep(300 * time.Millisecond)
-	r.start(r.options())
+	r.again() // the daemon goes; the holder and agy stay
 	r.waitState(id, "the session taken up", func(s *api.SessionState) bool { return s.Live && s.Model == "fake-flash" })
 	if _, err := r.m.Send(context.Background(), id, "three", "网页"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the third reply", func() bool { return len(r.messages(id)) >= 6 })
-	time.Sleep(100 * time.Millisecond)
+	r.usageOf(3) // its turn over: nothing more is written
 	if b := r.messages(id); len(b) != 6 || b[4].Text != "three" {
 		t.Errorf("blocks after the restart: %+v", b)
 	}
@@ -88,7 +85,7 @@ func agyRecord(t *testing.T) {
 // came to no one, and every message after failed with "agy: no session open". A process taken up
 // before its session opened is started again, in the model, level and mode asked.
 func TestAgyTakenUpOpening(t *testing.T) {
-	t.Setenv(testagent.AgySlowOpen, "1s")
+	t.Setenv(testagent.AgySlowOpen, "1m") // not open however late the daemon goes
 	r := newRig(t, nil)
 	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentAgy, Cwd: r.cwd, Mode: "default"}, "网页")
 	if err != nil {
@@ -100,6 +97,7 @@ func TestAgyTakenUpOpening(t *testing.T) {
 		return strings.Count(string(in), `"method":"session/new"`)
 	}
 	waitFor(t, "session/new asked", func() bool { return asked() == 1 })
+	t.Setenv(testagent.AgySlowOpen, "")
 	r.again()
 	if _, err := r.m.Send(context.Background(), id, "hello", "网页"); err != nil {
 		t.Fatal(err)
@@ -139,8 +137,11 @@ func TestAgyJoinedMidMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	time.Sleep(200 * time.Millisecond) // the block's start written
+	waitFor(t, "the block's start", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.ContainsFunc(notes, func(n Notice) bool { return n.Kind == NoticeWriting })
+	})
 	if _, _, err := r.m.SendWith(context.Background(), id, "@Neon also check", "网页", true); err != nil {
 		t.Fatal(err)
 	}
@@ -171,68 +172,67 @@ func TestAgyJoinedMidMessage(t *testing.T) {
 	}
 }
 
-// SendIfRunning steers internal tool images (ir icm / ir icu / ir see) without emitting
-// NoticeUserRecorded, so the channel's live work carrier is not split into a new message on every
-// screenshot. A real human interjection in the same turn still emits NoticeUserRecorded.
+// What Iridium itself puts into a running turn (SendIfRunning: tool images, notes) is not told as a
+// user's message (NoticeUserRecorded), so the channel's live work carrier is not split into a new
+// message on every screenshot. What a person says next is, whether Iridium keeps the record (agy)
+// or reads the agent's own (Claude).
 func TestSendIfRunningSuppressesUserRecorded(t *testing.T) {
-	t.Setenv(testagent.AgyNoEcho, "1")
-	r := newRig(t, nil)
-
-	var mu sync.Mutex
-	var userNotes []string
-	r.m.Watch(func(n Notice) {
-		if n.Kind == NoticeUserRecorded {
+	hint := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{"auto-denied hint"}}))
+	begin := func(t *testing.T, agent api.Agent, text string) (r *rig, before *api.SessionState, recorded func() []string) {
+		r = newRig(t, nil)
+		var mu sync.Mutex
+		var told []string
+		r.m.Watch(func(n Notice) {
+			if n.Kind == NoticeUserRecorded {
+				mu.Lock()
+				defer mu.Unlock()
+				told = append(told, n.Text)
+			}
+		})
+		id, err := r.m.Create(context.Background(), api.NewSession{Agent: agent, Cwd: r.cwd, Text: text}, "网页")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Its turn runs, and its message is in the record.
+		before = r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning && s.Last != nil })
+		if ok, err := r.m.SendIfRunning(context.Background(), id, "", hint); err != nil || !ok {
+			t.Fatalf("SendIfRunning = (%v, %v), want (true, nil)", ok, err)
+		}
+		return r, before, func() []string {
 			mu.Lock()
-			userNotes = append(userNotes, n.Text)
-			mu.Unlock()
+			defer mu.Unlock()
+			return slices.Clone(told)
+		}
+	}
+
+	t.Run("agy", func(t *testing.T) {
+		t.Setenv(testagent.AgyNoEcho, "1")
+		r, before, recorded := begin(t, api.AgentAgy, testagent.AgySteer+" write it")
+		id := before.ID
+		r.waitState(id, "the hint answered", func(s *api.SessionState) bool {
+			return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok"
+		})
+		next, err := r.m.Send(context.Background(), id, "real follow-up", "网页")
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the next message told", func() bool { return slices.Contains(recorded(), next) })
+		if got := recorded(); len(got) != 2 {
+			t.Fatalf("told as a user's: %q, want the first message and %s", got, next)
 		}
 	})
 
-	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentAgy, Cwd: r.cwd, Text: testagent.AgySteer + " write it"}, "网页")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.waitState(id, "running", func(s *api.SessionState) bool {
-		return s.Status == api.StatusRunning
+	t.Run("claude", func(t *testing.T) {
+		r, before, recorded := begin(t, api.AgentClaude, filepath.Join(t.TempDir(), "never")+" UNTIL")
+		id := before.ID
+		r.waitState(id, "the hint in the record", func(s *api.SessionState) bool { return s.End > before.End })
+		next, _, err := r.m.SendWith(context.Background(), id, "real follow-up", "网页", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "the next message told", func() bool { return slices.Contains(recorded(), next) })
+		if got := recorded(); !slices.Equal(got, []string{next}) {
+			t.Fatalf("told as a user's: %q, want only %s", got, next)
+		}
 	})
-	time.Sleep(150 * time.Millisecond)
-
-	// Internal hint injection via SendIfRunning must not emit NoticeUserRecorded.
-	hintLine := assemble.Of(assemble.IridiumPart(assemble.Iridium{Events: []string{"auto-denied hint"}}))
-	ok, err := r.m.SendIfRunning(context.Background(), id, "", hintLine)
-	if err != nil || !ok {
-		t.Fatalf("SendIfRunning = (%v, %v), want (true, nil)", ok, err)
-	}
-	r.waitState(id, "done", func(s *api.SessionState) bool {
-		return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok"
-	})
-	time.Sleep(100 * time.Millisecond)
-
-	mu.Lock()
-	gotOwn := slices.Clone(userNotes)
-	mu.Unlock()
-	if len(gotOwn) != 1 {
-		t.Fatalf("OwnRecord NoticeUserRecorded = %q, want only the initial human turn input (1)", gotOwn)
-	}
-
-	// File-tailed harness path (notifyTailUsers): skip internal injections, keep real user blocks.
-	h, err := r.m.get(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.markInternalInput("internal-1", "<iridium>\nicm image attached\n</iridium>")
-	h.notifyTailUsers([]api.Block{
-		{Kind: api.BlockKindUser, ID: "harness-id-1", Text: "<iridium>\nicm image attached\n</iridium>", At: "100"},
-	}, 100, 200)
-	h.notifyTailUsers([]api.Block{
-		{Kind: api.BlockKindUser, ID: "human-2", Text: "real follow-up", At: "200"},
-	}, 200, 300)
-	time.Sleep(50 * time.Millisecond)
-
-	mu.Lock()
-	gotTail := slices.Clone(userNotes)
-	mu.Unlock()
-	if len(gotTail) != 2 || gotTail[1] != "human-2" {
-		t.Fatalf("notifyTailUsers NoticeUserRecorded = %q, want [initial, human-2]", gotTail)
-	}
 }

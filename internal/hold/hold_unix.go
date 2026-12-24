@@ -85,12 +85,16 @@ func lookPath(name string, env []string) (string, error) {
 	return "", fmt.Errorf("%s not found on PATH %q", name, path)
 }
 
-// prepareInput makes the input pipe before the holder starts.
+// prepareInput makes the input pipe before the holder starts: a new one each time. On macOS a read
+// of the last one may wait on it still (Close does not end it there: Go does not poll a FIFO), and
+// took the new process's first line, its initialize: a session at another computer, started again,
+// said starting for good.
 func prepareInput(dir string) error {
-	if err := unix.Mkfifo(filepath.Join(dir, FileIn), 0o600); err != nil && !errors.Is(err, os.ErrExist) {
+	pipe := filepath.Join(dir, FileIn)
+	if err := os.Remove(pipe); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return nil
+	return unix.Mkfifo(pipe, 0o600)
 }
 
 // openWriter opens the pipe for writing without waiting for a reader: none (ENXIO) is ErrNoHolder.

@@ -74,6 +74,10 @@ test("a new login can skip passkey setup even on this machine's own page", async
   const skip = [...el.querySelectorAll("button")].find((b) => b.textContent === t("welcome.skip"));
   await act(async () => skip!.click());
   expect(api.finishWelcome).toHaveBeenCalledTimes(1);
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(el.childElementCount).toBe(0);
+  });
 });
 
 test("a cached login cannot dismiss onboarding before me resolves, then zero steps finish silently", async () => {

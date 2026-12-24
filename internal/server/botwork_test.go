@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -331,12 +334,12 @@ func TestBotWorkLinkRevokedDuringRun(t *testing.T) {
 	var g botGrant
 	b.want(200, "web", "POST", workRoute, spec, &g)
 	done := make(chan int, 1)
-	op := botOperation{Op: "run", Cwd: a.work, Line: "printf ready > started && sleep 12 && printf finished > finished"}
+	op := botOperation{Op: "run", Cwd: a.work, Line: "echo $$ > pid && mv pid started && exec sleep 60"}
 	go func() { done <- b.asLogin(token, "", "POST", workRoute+"/"+g.ID, op, nil) }()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(a.work, "started")); err == nil {
-			break
-		}
+	pid := 0
+	for deadline := time.Now().Add(10 * time.Second); pid == 0; time.Sleep(10 * time.Millisecond) {
+		raw, _ := os.ReadFile(filepath.Join(a.work, "started"))
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(raw)))
 		if time.Now().After(deadline) {
 			t.Fatal("command did not start")
 		}
@@ -348,11 +351,13 @@ func TestBotWorkLinkRevokedDuringRun(t *testing.T) {
 		if code != 409 {
 			t.Errorf("cancelled execution: %d, want 409", code)
 		}
-	case <-time.After(4 * time.Second):
-		t.Fatal("provider did not stop the command")
+	case <-time.After(30 * time.Second):
+		t.Fatal("the request did not end")
 	}
-	if _, err := os.Stat(filepath.Join(a.work, "finished")); !os.IsNotExist(err) {
-		t.Fatal("command finished after revocation")
+	for deadline := time.Now().Add(10 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the command runs on after revocation")
+		}
 	}
 }
 

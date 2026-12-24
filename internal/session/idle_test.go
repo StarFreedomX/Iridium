@@ -42,7 +42,7 @@ func TestRemoteIdleEnd(t *testing.T) {
 		exe, err = executor.New(executor.Options{
 			URL: "ws" + strings.TrimPrefix(srv.URL, "http"), State: filepath.Join(there, "executor"), Logf: t.Logf, Shell: true,
 			Env:         append(os.Environ(), "CLAUDE_CONFIG_DIR="+home),
-			WrittenBusy: 50 * time.Millisecond,
+			WrittenBusy: time.Nanosecond, // busy or not as it is told from here alone
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -65,14 +65,16 @@ func TestRemoteIdleEnd(t *testing.T) {
 		return s.Live && s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: hello"
 	})
 	waitFor(t, "idle there", func() bool { return exe.Busy() == 0 })
-	if _, err := r.m.Send(bg, id, "LONGWAIT", "web"); err != nil {
+	release := filepath.Join(there, "release") // the turn goes on till it is there
+	if _, err := r.m.Send(bg, id, release+" UNTIL", "web"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })
-	if n := exe.Busy(); n != 1 {
-		t.Fatalf("in a turn: %d busy there", n)
-	}
-	r.waitState(id, "its end", func(s *api.SessionState) bool { return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: LONGWAIT" })
+	waitFor(t, "busy there", func() bool { return exe.Busy() == 1 })
+	os.WriteFile(release, nil, 0o600)
+	r.waitState(id, "its end", func(s *api.SessionState) bool {
+		return s.Status == api.StatusIdle && s.Last != nil && s.Last.Text == "ok: "+release+" UNTIL"
+	})
 	waitFor(t, "idle there again", func() bool { return exe.Busy() == 0 })
 
 	// The executor restarts (into an update) with the agent idle: ended, no crash.
@@ -95,13 +97,13 @@ func TestRemoteIdleEnd(t *testing.T) {
 	for _, b := range r.messages(id) {
 		said = append(said, b.Text)
 	}
-	if got := strings.Join(said, "|"); got != "hello|ok: hello|LONGWAIT|ok: LONGWAIT|again|ok: again" {
+	if got := strings.Join(said, "|"); got != "hello|ok: hello|"+release+" UNTIL|ok: "+release+" UNTIL|again|ok: again" {
 		t.Errorf("resumed: %s", got)
 	}
 
 	// In a turn, the same is a crash.
 	waitFor(t, "idle there", func() bool { return exe.Busy() == 0 })
-	if _, err := r.m.Send(bg, id, "LONGWAIT", "web"); err != nil {
+	if _, err := r.m.Send(bg, id, filepath.Join(there, "never")+" UNTIL", "web"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the turn", func(s *api.SessionState) bool { return s.Status == api.StatusRunning })

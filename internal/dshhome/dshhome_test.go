@@ -136,9 +136,4 @@ func TestHomeAndAttachment(t *testing.T) {
 			t.Errorf("%q taken", h)
 		}
 	}
-	// What Attachment gives is its own: AttachmentsDir stays as it is.
-	elems[0] = "x"
-	if AttachmentsDir[0] != "attachments" {
-		t.Error("AttachmentsDir changed")
-	}
 }

@@ -137,10 +137,10 @@ func TestLinkCwdAllowsAdminWithoutSharedFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{Guilds: []int64{g}}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{Guilds: []int64{g}, Harness: []string{"*"}}, nil)
 	code := client.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: node, Agent: api.AgentClaude, Cwd: dir}, &raw)
-	if code == 200 {
-		t.Fatalf("non-admin remote agent with explicit cwd unexpectedly succeeded: %s", raw)
+	if code != 403 {
+		t.Fatalf("non-admin remote agent with explicit cwd: %d %s, want 403", code, raw)
 	}
 }
 

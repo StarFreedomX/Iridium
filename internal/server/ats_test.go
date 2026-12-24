@@ -2,7 +2,6 @@ package server
 
 import (
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,11 +9,8 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
-	"github.com/kumoSleeping/iridium/internal/store"
-	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 func TestNamedIn(t *testing.T) {
@@ -43,29 +39,32 @@ func TestNamedIn(t *testing.T) {
 	}
 }
 
-// The Link reader refreshes mentions on a grant change. It cannot also
-// answer a session lookup, so only local channel membership is available.
-func TestMentionVisibilityWithoutSessions(t *testing.T) {
+// A guest taken out of a channel is told of no mention there any more.
+func TestMentionGoneWithAccess(t *testing.T) {
 	t.Parallel()
-	st := storetest.Open(t, filepath.Join(t.TempDir(), "iridium.db"))
-	s := &Server{self: st.Node(), st: st, ch: channel.New(st, nil, t.Logf)}
-	p := person{app: s.self, login: "ann", member: s.personID("ann")}
-	if err := s.ch.Create(store.Channel{ID: "room"}); err != nil {
-		t.Fatal(err)
+	l := start(t)
+	ann := l.addGuest("ann")
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	path := "/v1/internal/channels/" + ch + "/people"
+	me := l.s.personID(l.s.meID())
+	l.want(200, "web", "PUT", path, api.People{People: []string{me, l.s.personID(ann)}}, nil)
+	code, r := l.send("web", ch, api.Send{Text: "@ann look"})
+	if code != 200 {
+		t.Fatalf("send: %d", code)
 	}
-	if err := s.ch.SetPeople("room", []string{p.member}); err != nil {
-		t.Fatal(err)
+	ats := func() api.ChannelAts {
+		t.Helper()
+		var out api.ChannelAts
+		if code := l.asLogin(l.s.webToken, ann, "GET", "/v1/internal/ats", nil, &out); code != 200 {
+			t.Fatalf("ats: %d", code)
+		}
+		return out
 	}
-	if err := st.AddChannelAt("room", p.member, 3, false); err != nil {
-		t.Fatal(err)
+	if got := ats()[ch].Seq; got != r.Seq {
+		t.Fatalf("mention: got %d, want %d", got, r.Seq)
 	}
-	if got := s.atsOf(p)["room"].Seq; got != 3 {
-		t.Fatalf("visible mention: got %d, want 3", got)
-	}
-	if err := s.ch.SetPeople("room", []string{s.personID("bob")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := s.atsOf(p)["room"]; ok {
+	l.want(200, "web", "PUT", path, api.People{People: []string{me}}, nil)
+	if _, ok := ats()[ch]; ok {
 		t.Error("mention still visible after losing channel access")
 	}
 }
@@ -110,17 +109,18 @@ func TestChannelAts(t *testing.T) {
 			t.Fatalf("read as %s: %d", as, code)
 		}
 	}
-	// settle reads the channel whole as each of them, till no mark of something said a moment
-	// ago (the agent says the words back) comes after.
-	settle := func(as ...string) {
+	// replied waits for the agent's whole reply after message seq: it says the words back, and
+	// names whom they name. One who then reads to the end has read it too.
+	replied := func(seq int64) {
 		t.Helper()
-		for quiet := 0; quiet < 5; time.Sleep(50 * time.Millisecond) {
-			quiet++
-			for _, a := range as {
-				if ats(a).Seq != 0 {
-					read(a, 1<<40)
-					quiet = 0
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			for q := seq + 1; q <= l.s.ch.End(ch); q++ {
+				if m, ok := l.s.ch.Get(ch, q); ok && m.Author == ident.AgentOf(l.s.self, first) && m.D.Final {
+					return
 				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("no whole reply of the agent after #%d", seq)
 			}
 		}
 	}
@@ -141,20 +141,7 @@ func TestChannelAts(t *testing.T) {
 		t.Fatalf("send: %d %+v", code, r)
 	}
 	l.waitReply("web", ch, `ok: ping <at name="Ann"/>, here`)
-	// The agent's own words name her too, once they are told as its reply: a moment after its
-	// turn's end is seen. Waited for, so that it is not after she has read (below).
-	told := false
-	for deadline := time.Now().Add(10 * time.Second); !told && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		for q := r.Seq + 1; q <= l.s.ch.End(ch); q++ {
-			if m, ok := l.s.ch.Get(ch, q); ok && m.Author == ident.AgentOf(l.s.self, first) && m.D.Final {
-				told = true
-			}
-		}
-	}
-	if !told {
-		t.Fatalf("the agent's reply to #%d was not told as its turn's last", r.Seq)
-	}
-	time.Sleep(100 * time.Millisecond)
+	replied(r.Seq)
 	if a := ats("ann"); a.Seq != r.Seq || a.Everyone {
 		t.Errorf("named: %+v, want #%d", a, r.Seq)
 	}
@@ -184,7 +171,7 @@ func TestChannelAts(t *testing.T) {
 		t.Errorf("all the members: %+v, want #%d", a, all)
 	}
 	// The agent's words reach the channel a moment after its turn's end is seen.
-	for deadline := time.Now().Add(5 * time.Second); ats("ann").Seq == 0 && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(10 * time.Second); ats("ann").Seq == 0 && time.Now().Before(deadline); {
 		time.Sleep(20 * time.Millisecond)
 	}
 	if a := ats("ann"); a.Seq <= all || !a.Everyone {
@@ -196,7 +183,8 @@ func TestChannelAts(t *testing.T) {
 		t.Errorf("named after all were: %+v", a)
 	}
 	// Hers to the owner alone: no agent is woken by it.
-	settle("web", "ann")
+	read("web", 1<<40)
+	read("ann", 1<<40)
 
 	// An answer to her message does not name her (kumo, 2026-11-21: a quote is no @); <at id>
 	// does.
@@ -208,8 +196,9 @@ func TestChannelAts(t *testing.T) {
 	if a := ats("ann"); a.Seq != 0 {
 		t.Errorf("answered: %+v, want none", a)
 	}
-	l.waitSaid("web", ch, "ok: ", "about that")
-	settle("ann")
+	quoted, _ := strconv.ParseInt(sent[0].ID, 10, 64)
+	replied(quoted)
+	read("ann", 1<<40)
 	code, r = l.send("web", ch, api.Send{Text: `see <at id="` + l.s.personID(bot.App.ID) + `"/>`})
 	if code != 200 {
 		t.Fatalf("send: %d", code)

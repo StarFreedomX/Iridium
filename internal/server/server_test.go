@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -40,7 +41,31 @@ func TestMain(m *testing.M) {
 	if code, ok := testagent.Main(); ok {
 		os.Exit(code)
 	}
-	os.Exit(m.Run())
+	removed := ownHome()
+	code := m.Run()
+	removed()
+	os.Exit(code)
+}
+
+// ownHome gives the tests a home folder of their own: the shells they start read no settings of
+// whoever runs them, and a folder made in it is not made in theirs. This binary started by a test
+// keeps the home it is given (ownHomeMark). removed: takes it away again.
+func ownHome() (removed func()) {
+	const ownHomeMark = "SERVER_TEST_HOME"
+	if runtime.GOOS == "windows" || os.Getenv(ownHomeMark) != "" {
+		return func() {}
+	}
+	dir, err := os.MkdirTemp("", "irhome")
+	if err == nil {
+		// With none, zsh asks what it should have in it before anything else.
+		err = os.WriteFile(filepath.Join(dir, ".zshrc"), nil, 0o600)
+	}
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv(ownHomeMark, "1")
+	os.Setenv("HOME", dir)
+	return func() { os.RemoveAll(dir) }
 }
 
 func setup(t *testing.T) (*Server, config.Config, string) {
@@ -51,22 +76,23 @@ func setup(t *testing.T) (*Server, config.Config, string) {
 // setupWith is setup with the session manager's options changed by edit first.
 func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Config, string) {
 	t.Helper()
-	root := t.TempDir()
+	root, _ := filepath.EvalSymlinks(t.TempDir()) // as a shell in it says it
 	bin := filepath.Join(root, "bin")
 	os.MkdirAll(bin, 0o700)
 	cfg := config.Default()
 	cfg.Listen = "127.0.0.1:0"
 	cfg.StateDir = filepath.Join(root, "state")
-	cfg.Socket = filepath.Join(root, "run", "ir.sock")
+	cfg.Socket = testagent.Socket(t)
 	cfg.ClaudeHome = filepath.Join(root, "claude")
 	cfg.Programs = testagent.Programs(t, bin)
 	os.MkdirAll(cfg.StateDir, 0o700)
 	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
 	h := hub.New()
 	l := &platform.Direct{}
+	logf := testagent.Logf(t)
 	var srv *Server
 	tag := func(id string) string { return srv.Tag(id) }
-	o := session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: tag, LoginHome: t.TempDir()}
+	o := session.Options{Config: cfg, Store: st, Hub: h, Launcher: l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond, Tag: tag, LoginHome: t.TempDir()}
 	if edit != nil {
 		edit(&o)
 	}
@@ -79,11 +105,11 @@ func setupWith(t *testing.T, edit func(*session.Options)) (*Server, config.Confi
 	}
 	t.Cleanup(func() {
 		m.Close()
-		testagent.KillAll(l, "iridium-test-")
+		testagent.KillAll(l, "iridium-test-", session.HoldRoot(cfg.StatePath()))
 	})
 	work := filepath.Join(root, "work")
 	os.MkdirAll(work, 0o700)
-	srv = New(cfg, m, h, t.Logf)
+	srv = New(cfg, m, h, logf)
 	// Its home in the test's directory: the scratch folder made there, never in the user's.
 	srv.Home = filepath.Join(root, "home")
 	os.MkdirAll(srv.Home, 0o700)

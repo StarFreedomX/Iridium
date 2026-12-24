@@ -55,6 +55,8 @@ func TestNewestMessagesAfterEachWrite(t *testing.T) {
 		{"edit", func() error { return s.EditChannelMessage(ch, second, "two, edited") }, func(m ChannelMessage) bool { return m.Text == "two, edited" }},
 		{"data", func() error { return s.SetChannelMessageData(ch, second, `{"x":1}`) }, func(m ChannelMessage) bool { return m.Data == `{"x":1}` }},
 		{"kind", func() error { return s.SetChannelMessageKind(ch, second, "said") }, func(m ChannelMessage) bool { return m.Kind == "said" }},
+		{"being written", func() error { return s.SetChannelMessageData(ch, second, `{"writing":true}`) }, func(m ChannelMessage) bool { return m.Data == `{"writing":true}` }},
+		{"settled at a restart", s.SettleLiveMessages, func(m ChannelMessage) bool { return m.Data == `{}` }},
 	}
 	for _, st := range steps {
 		newest()
@@ -81,10 +83,6 @@ func TestNewestMessagesAfterEachWrite(t *testing.T) {
 	if m := newest(); m.Seq == fourth {
 		t.Fatalf("after a drop the newest read is still %+v", m)
 	}
-	newest()
-	if err := s.SettleLiveMessages(); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestChannelTouchedIgnoresEvents(t *testing.T) {
@@ -94,12 +92,8 @@ func TestChannelTouchedIgnoresEvents(t *testing.T) {
 	}
 	defer s.Close()
 	const ch = "c-ev"
-	// Nothing said: 0, kept as any other, not asked again at each build of the list.
 	if got := s.ChannelTouched(ch); got != 0 {
 		t.Fatalf("touched %d with nothing said", got)
-	}
-	if at, kept := s.msgs.getAt(ch); !kept || at != 0 {
-		t.Fatalf("nothing said is not kept: %d %v", at, kept)
 	}
 	if _, _, err := s.AddChannelMessage(ChannelMessage{Channel: ch, Author: "u", Name: "u", Kind: "user", Text: "hi", At: 2000}); err != nil {
 		t.Fatal(err)

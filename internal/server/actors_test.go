@@ -90,7 +90,7 @@ func TestScriptAndCronTriggerPermissionsAndHolder(t *testing.T) {
 	if code := l.satAs(visitor, "message.create", map[string]any{"channel_id": ch, "content": "/deploy"}, nil); code != 200 {
 		t.Fatalf("visitor message: %d", code)
 	}
-	for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		runs, _ := l.s.st.ScriptRuns(ch, "deploy", 5)
 		if len(runs) > 0 {
 			if runs[0].Code == 0 || !strings.Contains(runs[0].Err, "no host shell permission") {

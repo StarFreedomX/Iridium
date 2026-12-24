@@ -94,12 +94,12 @@ func helper() {
 }
 
 func ask(network, addr, msg string) (string, error) {
-	c, err := net.DialTimeout(network, addr, 5*time.Second)
+	c, err := net.DialTimeout(network, addr, 15*time.Second)
 	if err != nil {
 		return "", err
 	}
 	defer c.Close()
-	c.SetDeadline(time.Now().Add(5 * time.Second))
+	c.SetDeadline(time.Now().Add(15 * time.Second))
 	io.WriteString(c, msg+"\n")
 	b, err := bufio.NewReader(c).ReadString('\n')
 	return strings.TrimSpace(b), err
@@ -133,17 +133,19 @@ func TestExecKeepsTheSockets(t *testing.T) {
 	}
 	io.WriteString(c, "restart\n")
 	c.Close()
-	// Asked while the new image is not accepting yet: they wait, and the new one answers.
-	start := time.Now()
-	for i := 0; i < 5; i++ {
+	// Asked all the while, also while the new image is not accepting yet: none is refused or
+	// dropped, and in the end the new one answers.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		got, err := ask("tcp", addr, "hi")
 		if err != nil {
-			t.Fatalf("tcp #%d during the restart: %v", i, err)
+			t.Fatalf("during the restart: %v", err)
 		}
 		if got == "gen 1" {
 			break
 		}
-		time.Sleep(50 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatalf("no new image: still %q", got)
+		}
 	}
 	if got, err := ask("unix", sock, "hi"); got != "gen 1" || err != nil {
 		t.Fatalf("unix after: %q %v", got, err)
@@ -154,5 +156,4 @@ func TestExecKeepsTheSockets(t *testing.T) {
 	if got, err := ask("tcp", addr, "next"); got != `1 "" "/next"` {
 		t.Fatalf("%s after: %s %v", NextEnv, got, err)
 	}
-	t.Logf("handed over in %v", time.Since(start).Round(time.Millisecond))
 }

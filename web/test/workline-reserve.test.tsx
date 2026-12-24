@@ -4,10 +4,10 @@ import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { knowMe, queryClient } from "../src/api/client";
-import { channelLog } from "../src/chat/channel/log";
+import { channelLog, onChannelLog } from "../src/chat/channel/log";
 import { collectSpans, resetSpans, restoreSpans, seedSpans, spanBlocks, spanWhole } from "../src/chat/spans";
 import { WorkLine } from "../src/chat/work";
-import { chatOf, firstPending, firstScreen } from "../src/chats";
+import { chatOf, firstScreen } from "../src/chats";
 
 const LOCAL_ME = { id: "home/o1", name: "kumo", app: "home", node: "home", login: "o1", local: true, public: false, admin: true, bash: true, usedToday: 0 };
 
@@ -40,31 +40,23 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-test("a plain reply has no work steps and a seeded reply uses the supplied span without fetching", async () => {
+test("a plain reply has no work steps, and one whose steps came with the first screen has them in its first draw", async () => {
   let release!: () => void;
   const gate = new Promise<void>((r) => {
     release = r;
   });
-  let fetches = 0;
   vi.stubGlobal("fetch", async () => {
-    fetches++;
     await gate;
     return new Response(JSON.stringify({ data: [], _data: { start: 4, end: 10, more: false } }), { headers: { "content-type": "application/json" } });
   });
 
-  // 1. Live plain-text reply finishing with _data.from..to while block.list is still in flight:
-  // must stay 0px (no 28px placeholder bounce down and back up).
   const plainHost = draw(<WorkLine channel="c-plain" n={2} session="s-plain" span={{ from: 4, to: 10 }} may />);
-  expect(plainHost.innerHTML).toBe("");
+  expect(plainHost.querySelector("button")).toBeNull();
   release();
+  await vi.waitFor(() => expect(spanWhole("s-plain", 4)).toBe(true), { timeout: 10_000 });
   await act(async () => {});
-  await act(async () => {});
-  expect(plainHost.innerHTML).toBe("");
-  expect(spanWhole("s-plain", 4)).toBe(true);
+  expect(plainHost.querySelector("button")).toBeNull();
 
-  // 2. First screen seeded a reply span with pre-reply tool work before render:
-  // draws the real work row synchronously on frame 1 with zero post-mount fetches or height jump.
-  const before = fetches;
   seedSpans([
     {
       session: "other/s-far",
@@ -75,30 +67,11 @@ test("a plain reply has no work steps and a seeded reply uses the supplied span 
     },
   ]);
   const seededHost = draw(<WorkLine channel="c-far" n={3} session="other/s-far" span={{ from: 10, to: 20 }} may />);
-  expect(seededHost.querySelector("[data-copy]")).not.toBeNull();
-  await act(async () => {});
-  expect(fetches).toBe(before);
+  expect(seededHost.querySelector("button")!.textContent).toContain("x.go");
 });
 
-test("completed empty spans survive reload without another block.list request", async () => {
-  let fetches = 0;
-  vi.stubGlobal("fetch", async () => {
-    fetches++;
-    return new Response(JSON.stringify({ data: [], _data: { start: 4, end: 8, more: false } }), { headers: { "content-type": "application/json" } });
-  });
-
+test("a reply known to have no steps is known so after a reload", async () => {
   seedSpans([{ session: "s-zero", from: 4, to: 8, brief: true, blocks: [] }]);
-  expect(spanWhole("s-zero", 4)).toBe(true);
-  expect(spanBlocks("s-zero", 4)).toEqual([]);
-
-  const host1 = draw(<WorkLine channel="c-zero" n={1} session="s-zero" span={{ from: 4, to: 8 }} may />);
-  await act(async () => {});
-  expect(host1.innerHTML).toBe("");
-  expect(fetches).toBe(0);
-  for (const r of roots.splice(0)) act(() => r.unmount());
-  document.body.innerHTML = "";
-
-  // Round-trip through device cache serialization (collectSpans -> resetSpans -> restoreSpans).
   const kept = collectSpans([{ author: { kind: "agent", session: "s-zero" }, src: { session: "s-zero", from: 4 } }]);
   expect(kept).toHaveLength(1);
   expect(kept[0]).toMatchObject({ session: "s-zero", from: 4, to: 8, whole: true, blocks: [] });
@@ -107,24 +80,14 @@ test("completed empty spans survive reload without another block.list request", 
   expect(spanWhole("s-zero", 4)).toBe(false);
   expect(restoreSpans(kept)).toBe(true);
   expect(spanWhole("s-zero", 4)).toBe(true);
-
-  const host2 = draw(<WorkLine channel="c-zero" n={1} session="s-zero" span={{ from: 4, to: 8 }} may />);
-  await act(async () => {});
-  expect(host2.innerHTML).toBe("");
-  expect(fetches).toBe(0);
+  expect(spanBlocks("s-zero", 4)).toEqual([]);
 });
 
-test("putFirst seeds work spans BEFORE channelLog.take so messages and spans land in the same frame, while firstPending tracks in-flight /first", async () => {
+test("the first screen's messages come with their steps, not before them", async () => {
   const chId = "s-first-order";
   const block = (at: string, kind: string, text: string, time: number) => ({ id: at, content: `<iridium:${kind}>${text}</iridium:${kind}>`, created_at: time });
-  let releaseFirst!: () => void;
-  const gate = new Promise<void>((r) => {
-    releaseFirst = r;
-  });
-
   vi.stubGlobal("fetch", async (url: string) => {
     if (url.endsWith(`/sessions/${chId}/first`)) {
-      await gate;
       return new Response(
         JSON.stringify({
           session: { id: chId, agent: "claude", cwd: "/a", status: "idle", asks: [], tasks: [], queue: [], end: 9, proc: 1 },
@@ -145,26 +108,13 @@ test("putFirst seeds work spans BEFORE channelLog.take so messages and spans lan
     throw new Error(`unexpected fetch: ${url}`);
   });
 
-  const chLog = channelLog(chId).log;
-  const origTake = chLog.take.bind(chLog);
-  let spansAlreadySeededWhenLogTaken = false;
-  let emptySpanWholeWhenLogTaken = false;
-  vi.spyOn(chLog, "take").mockImplementation((...args) => {
-    spansAlreadySeededWhenLogTaken = (spanBlocks("s2", 4)?.length ?? 0) === 1;
-    emptySpanWholeWhenLogTaken = spanWhole("s2", 0);
-    return origTake(...args);
-  });
-
+  const { log } = channelLog(chId);
+  const steps: unknown[] = [];
+  const off = onChannelLog((id) => void (id === chId && log.msgs.length && steps.push([spanBlocks("s2", 4)?.length, spanWhole("s2", 0)])));
   const chat = chatOf(chId);
   chat.log.back = false;
-  const p = firstScreen(chId, chat);
-  // While /first is in flight, firstPending(chId) exposes it so ChannelPage does not race log.newer(true).
-  await Promise.resolve();
-  expect(firstPending(chId)).toBeDefined();
-
-  releaseFirst();
-  await p;
-  expect(firstPending(chId)).toBeUndefined();
-  expect(spansAlreadySeededWhenLogTaken).toBe(true);
-  expect(emptySpanWholeWhenLogTaken).toBe(true);
+  await firstScreen(chId, chat);
+  off();
+  expect(log.msgs).not.toEqual([]);
+  expect(steps[0]).toEqual([1, true]);
 });

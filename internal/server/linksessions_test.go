@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ident"
@@ -474,7 +473,7 @@ func TestFarMemberFiles(t *testing.T) {
 	}
 }
 
-// A file of an agent A runs for B crosses in pieces (sessions.ReadFile, PutFile), of any size:
+// A file of an agent A runs for B larger than one piece (sessions.ReadFile, PutFile) crosses whole:
 // A's served at B whole and by its ranges, B's put into its uploads at A.
 func TestFarFilesLarge(t *testing.T) {
 	t.Parallel()
@@ -489,7 +488,7 @@ func TestFarFilesLarge(t *testing.T) {
 		t.Fatalf("members: %+v", ms.Members)
 	}
 	far := ms.Members[i].Session
-	big := make([]byte, 37<<20+7)
+	big := make([]byte, 2*sessions.MaxFolderRead+7) // three pieces
 	for i := range big {
 		big[i] = byte(i / 1000)
 	}
@@ -1215,6 +1214,11 @@ func TestFarRecordByChannel(t *testing.T) {
 	}
 }
 
+// unwaited is more than anything takes here that does not wait for another Iridium's answer: a call
+// to one that never answers is given longer (30 s, sessions' callTimeout).
+const unwaited = 20 * time.Second
+
+// hangingStateConn is another Iridium that answers a session's State once released.
 type hangingStateConn struct {
 	ctx           context.Context
 	hello         *sessions.Hello
@@ -1507,7 +1511,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	})
 	select {
 	case <-conn.ready:
-	case <-time.After(5 * time.Second):
+	case <-time.After(unwaited):
 		t.Fatal("remote stub failed to connect")
 	}
 
@@ -1520,9 +1524,9 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// While remote State hangs, inviting with Text and sending an ordinary message must finish within 2s.
+	// While remote State hangs, inviting with Text and sending an ordinary message do not wait for it.
 	var ms api.ChannelMembers
-	code, err := postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chWithFar+"/members", api.NewMember{
+	code, err := postSocketTimeout(t, l, unwaited, "/v1/internal/channels/"+chWithFar+"/members", api.NewMember{
 		Agent: api.AgentClaude,
 		Text:  "please check in",
 		On:    []api.Trigger{{Message: &api.MessageTrigger{}}},
@@ -1551,7 +1555,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 		if got != farBlank {
 			t.Errorf("background State asked for %s, want %s", got, farBlank)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(unwaited):
 		t.Errorf("expected background State warm request for farBlank")
 	}
 
@@ -1574,14 +1578,14 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	}
 
 	l.waitSaid("web", chWithFar, "ok: #", "please check in")
-	code, err = sendMessageTimeout(t, l, 2*time.Second, chWithFar, "ordinary hello")
+	code, err = sendMessageTimeout(t, l, unwaited, chWithFar, "ordinary hello")
 	if err != nil || code != http.StatusOK {
 		t.Errorf("send message into chWithFar while remote State hangs: code=%d err=%v", code, err)
 	}
 	l.waitSaid("web", chWithFar, "ok: #", "ordinary hello")
 
 	var msLocal api.ChannelMembers
-	code, err = postSocketTimeout(t, l, 2*time.Second, "/v1/internal/channels/"+chLocalOnly+"/members", api.NewMember{Agent: api.AgentClaude}, &msLocal)
+	code, err = postSocketTimeout(t, l, unwaited, "/v1/internal/channels/"+chLocalOnly+"/members", api.NewMember{Agent: api.AgentClaude}, &msLocal)
 	if err != nil || code != http.StatusOK {
 		t.Errorf("invite into chLocalOnly while remote State hangs: code=%d err=%v", code, err)
 	}
@@ -1595,7 +1599,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 
 	// Releasing State completes background warming and notifies faces/members for the first state arrival.
 	close(conn.release)
-	waitUntil(t, 5*time.Second, "farBlank warmed in faces and members", func() bool {
+	waitUntil(t, unwaited, "farBlank warmed in faces and members", func() bool {
 		if l.s.facesSaid()[farBlank] != "vblank1" {
 			return false
 		}
@@ -1612,7 +1616,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	val, _ := json.Marshal(updated)
 	ev, _ := json.Marshal(map[string]any{"key": "session:" + farKnown, "value": json.RawMessage(val)})
 	conn.in <- sessions.Msg{S: farKnown, State: ev}
-	waitUntil(t, 5*time.Second, "farKnown update in faces and members", func() bool {
+	waitUntil(t, unwaited, "farKnown update in faces and members", func() bool {
 		if l.s.facesSaid()[farKnown] != "vknown2" {
 			return false
 		}
@@ -1641,7 +1645,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 	drainSendAs := func(wantFresh, wantMissing int, what string) {
 		t.Helper()
 		var freshN, missingN int
-		waitUntil(t, 5*time.Second, what, func() bool {
+		waitUntil(t, unwaited, what, func() bool {
 			for {
 				select {
 				case id := <-conn.sendAs:
@@ -1662,13 +1666,13 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 			t.Fatalf("%s: SendAs counts fresh=%d missing=%d, want %d/%d", what, freshN, missingN, wantFresh, wantMissing)
 		}
 	}
-	code, err = sendMessageTimeout(t, l, 2*time.Second, chWithFar, "first normal")
+	code, err = sendMessageTimeout(t, l, unwaited, chWithFar, "first normal")
 	if err != nil || code != http.StatusOK {
 		t.Fatalf("first normal send: code=%d err=%v", code, err)
 	}
 	drainSendAs(1, 1, "first normal SendAs")
 	l.waitSaid("web", chWithFar, "未送达")
-	waitUntil(t, 3*time.Second, "farMissing marked absent", func() bool {
+	waitUntil(t, unwaited, "farMissing marked absent", func() bool {
 		return rm.Absent(farMissing)
 	})
 	undeliveredBefore := 0
@@ -1677,7 +1681,7 @@ func TestInviteLocalAgentWhileRemoteStateHangs(t *testing.T) {
 			undeliveredBefore++
 		}
 	}
-	code, err = sendMessageTimeout(t, l, 2*time.Second, chWithFar, "second normal")
+	code, err = sendMessageTimeout(t, l, unwaited, chWithFar, "second normal")
 	if err != nil || code != http.StatusOK {
 		t.Fatalf("second normal send: code=%d err=%v", code, err)
 	}
@@ -1746,7 +1750,7 @@ func TestRemoteWakeDoesNotBlockLocalAgentAndKeepsKindCheck(t *testing.T) {
 		})
 		select {
 		case <-conn.ready:
-		case <-time.After(5 * time.Second):
+		case <-time.After(unwaited):
 			t.Fatalf("stub %s failed to connect", name)
 		}
 		return peer.ID, conn, openState, openSend
@@ -1770,7 +1774,7 @@ func TestRemoteWakeDoesNotBlockLocalAgentAndKeepsKindCheck(t *testing.T) {
 		err  error
 	}, 1)
 	go func() {
-		code, err := sendMessageTimeout(t, l, 4*time.Second, chA, "@remotea @locala pingA")
+		code, err := sendMessageTimeout(t, l, unwaited, chA, "@remotea @locala pingA")
 		sendADone <- struct {
 			code int
 			err  error
@@ -1782,7 +1786,7 @@ func TestRemoteWakeDoesNotBlockLocalAgentAndKeepsKindCheck(t *testing.T) {
 		if got != farA {
 			t.Fatalf("scenario A: stateAsked = %s, want %s", got, farA)
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(unwaited):
 		t.Fatal("scenario A: remote State never asked")
 	}
 	l.waitSaid("web", chA, "pingA")
@@ -1805,7 +1809,6 @@ func TestRemoteWakeDoesNotBlockLocalAgentAndKeepsKindCheck(t *testing.T) {
 	}, true, false)
 	guest := l.addGuest("guest")
 	l.want(200, "socket", "PUT", grantPath(store.Host, s.personID(guest)), api.MachineGrant{Guilds: []int64{group}, Harness: []string{"codex"}}, nil)
-	c := caller{Identity: s.webWho(guest, "guest")}
 	if err := s.keepFar(farCached, farRow{App: peerKind, Login: "claude"}); err != nil {
 		t.Fatal(err)
 	}
@@ -1821,34 +1824,19 @@ func TestRemoteWakeDoesNotBlockLocalAgentAndKeepsKindCheck(t *testing.T) {
 	if _, err := s.ch.Join(chA, farUncached, nil, "uncacheda", false); err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []struct {
-		id, nick string
-	}{
-		{farCached, "cacheda"},
-		{farUncached, "uncacheda"},
-	} {
-		checkDone := make(chan error, 1)
-		go func() { checkDone <- s.wakeCheck(c, chA, target.id) }()
-		select {
-		case err := <-checkDone:
-			if !access.IsDenied(err) {
-				t.Fatalf("wakeCheck(%s): got %v, want denied", target.nick, err)
-			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("wakeCheck(%s) blocked while remote State hangs", target.nick)
-		}
+	for _, nick := range []string{"cacheda", "uncacheda"} {
 		httpDone := make(chan int, 1)
 		go func() {
 			var out map[string]any
-			httpDone <- l.satAs(guest, "message.create", map[string]any{"channel_id": chA, "content": "@" + target.nick + " forbidden"}, &out)
+			httpDone <- l.satAs(guest, "message.create", map[string]any{"channel_id": chA, "content": "@" + nick + " forbidden"}, &out)
 		}()
 		select {
 		case code := <-httpDone:
 			if code != http.StatusForbidden {
-				t.Fatalf("@%s as codex-only member: got %d, want 403", target.nick, code)
+				t.Fatalf("@%s as codex-only member: got %d, want 403", nick, code)
 			}
-		case <-time.After(2 * time.Second):
-			t.Fatalf("@%s as codex-only member blocked while remote State hangs", target.nick)
+		case <-time.After(unwaited):
+			t.Fatalf("@%s as codex-only member blocked while remote State hangs", nick)
 		}
 	}
 	for {
@@ -1913,7 +1901,7 @@ checkedUnknown:
 		err  error
 	}, 1)
 	go func() {
-		code, err := sendMessageTimeout(t, l, 10*time.Second, chB, "@remoteb @localb pingB")
+		code, err := sendMessageTimeout(t, l, unwaited, chB, "@remoteb @localb pingB")
 		sendBDone <- struct {
 			code int
 			err  error
@@ -1921,7 +1909,7 @@ checkedUnknown:
 	}()
 	select {
 	case <-connB.sendAsStarted:
-	case <-time.After(2 * time.Second):
+	case <-time.After(unwaited):
 		t.Fatal("scenario B: remote SendAs never started")
 	}
 	l.waitSaid("web", chB, "pingB")
@@ -1975,7 +1963,7 @@ func TestChannelReadWhileRemoteStateHangs(t *testing.T) {
 	})
 	select {
 	case <-conn.ready:
-	case <-time.After(5 * time.Second):
+	case <-time.After(unwaited):
 		t.Fatal("remote stub failed to connect")
 	}
 	read := make(chan []string, 1)
@@ -1985,7 +1973,7 @@ func TestChannelReadWhileRemoteStateHangs(t *testing.T) {
 		if !slices.ContainsFunc(all, func(m string) bool { return strings.Contains(m, "KnownFar") && strings.Contains(m, "from afar") }) {
 			t.Fatalf("the far agent's message: %q", all)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(unwaited):
 		t.Fatal("the channel is not read while the far agent's Iridium does not answer")
 	}
 }

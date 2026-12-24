@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
-import type { AgentChoices, Role } from "../src/api/types.gen";
+import type { Agent, AgentChoices, Role } from "../src/api/types.gen";
 import { Dialog } from "@base-ui/react/dialog";
 import { Menu } from "@base-ui/react/menu";
 import { FileBrowserHandle } from "../src/filebrowser-trigger";
@@ -16,18 +16,16 @@ import { AddAgents, AgentLocationRow, Kind, RoleConfirm, useAdd } from "../src/c
 import { DraftModels } from "../src/chat/channel/pick";
 import { choicesQ, notePickedModel, rememberedModel } from "../src/chat/choices";
 import { setCarried } from "../src/store";
-import type { Machine } from "../src/machines";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const box = {
-  id: "m1",
-  name: "box",
-  online: true,
-  agents: [{ agent: "claude", version: "2" }],
-  home: "/home/box",
-  sep: "/",
-} as unknown as Machine;
+/** Waits for what f says, the page's own timers and promises let through meanwhile. */
+const until = (f: () => void) =>
+  vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r)));
+    f();
+  }, 10_000);
+
 const models: AgentChoices = {
   models: [
     {
@@ -117,35 +115,6 @@ describe("a kind's row", () => {
     await act(async () => invite.click());
     expect(sent).toHaveBeenCalledTimes(1);
     expect(sent).toHaveBeenCalledWith("c1", expect.objectContaining({ agent: "claude", model: "sonnet", effort: "high" }));
-  });
-});
-
-// A channel whose folder is at another computer (a group there): one added from the + panel runs
-// at Iridium's own computer, its scratch folder, the server's default for it. The body says
-// nothing of where: the old "machine": "host" went with 0.3 (drop-old), and the server refuses a
-// body with a field it does not know, so every agent added there failed (kumo, 2026-12-09).
-describe("adding one to a channel at another computer", () => {
-  test("its body only what the server knows: no machine", async () => {
-    vi.spyOn(api, "members").mockResolvedValue({ channel: "c1", members: [] } as never);
-    const sent = vi.spyOn(api, "addMember").mockResolvedValue({ channel: "c1", members: [] } as never);
-    let add!: ReturnType<typeof useAdd>["add"];
-    function Probe() {
-      add = useAdd("c1", "all").add;
-      return null;
-    }
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Probe />
-        </QueryClientProvider>,
-      ),
-    );
-    await act(async () => void (await add("claude", "default", "high", "", undefined, box)));
-    expect(sent).toHaveBeenCalledTimes(1);
-    const [ch, body] = sent.mock.calls[0]!;
-    expect(ch).toBe("c1");
-    expect(body).not.toHaveProperty("machine");
-    expect(body).toMatchObject({ agent: "claude", model: "default", effort: "high", greet: true });
   });
 });
 
@@ -318,23 +287,15 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
     await act(async () => sonnetItem.click());
     expect(added).toHaveLength(0);
 
-    // 2. Top picker button has hover styling and opens in-box Recommended + Refresh + Folders view.
+    // 2. The card at the top opens the decor cards: some drawn at random, drawn again, or by folder.
     const trigger = document.body.querySelector<HTMLButtonElement>("[data-card-pick-trigger]")!;
-    expect(trigger).not.toBeNull();
-    expect(trigger.className).toContain("hover:g-picked-in");
     await act(async () => trigger.click());
-    expect(document.body.querySelector("[data-card-pick-recommended]")).not.toBeNull();
-    expect(document.body.querySelector("[data-card-pick-refresh]")).not.toBeNull();
-    expect(document.body.querySelector("[data-card-pick-folders]")).not.toBeNull();
-    // Refresh shuffles without crashing; held card d1 is disabled.
     await act(async () => document.body.querySelector<HTMLButtonElement>("[data-card-pick-refresh]")!.click());
-    const d1Btn = document.body.querySelector<HTMLButtonElement>('[data-card-pick-item="d1"]');
-    if (d1Btn) expect(d1Btn.disabled).toBe(true);
 
     // Drill into folder 765PRO and pick d2 (Chihaya) -> returns to confirm view with Chihaya applied.
     await act(async () => document.body.querySelector<HTMLButtonElement>('[data-card-pick-folder="765PRO"]')!.click());
+    expect(document.body.querySelector<HTMLButtonElement>('[data-card-pick-item="d1"]')!.disabled).toBe(true); // held
     const d2Btn = document.body.querySelector<HTMLButtonElement>('[data-card-pick-item="d2"]')!;
-    expect(d2Btn).not.toBeNull();
     await act(async () => d2Btn.click());
     expect(document.body.querySelector("[data-card-pick-view]")).toBeNull();
     expect(document.body.querySelector("[data-card-pick-trigger]")!.textContent).toContain("Chihaya");
@@ -355,7 +316,7 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
     expect(genericHeld(generic, pool)).toBe(true);
   });
 
-  test("DraftModels, RoleConfirm and AddAgents auto-probe cold or stale catalogs without looping on empty replies", async () => {
+  test("DraftModels, RoleConfirm and AddAgents ask an agent for its models as they open with none known, and one that gives none not again at once", async () => {
     const probedAgy: AgentChoices = {
       models: [
         { value: "gemini-4-neon", name: "Gemini Neon", efforts: ["low", "high"] },
@@ -366,15 +327,9 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
     const calls: string[] = [];
     vi.spyOn(api, "agentChoices").mockImplementation(async (agent, _at, probe) => {
       calls.push(`${agent}:${!!probe}`);
-      if (agent === "agy" && probe) return probedAgy;
+      if (agent !== "pi" && probe) return probedAgy;
       return { models: [], efforts: [] };
     });
-
-    const waitUntil = async (pred: () => boolean) => {
-      for (let i = 0; i < 60 && !pred(); i++) {
-        await act(async () => new Promise((r) => setTimeout(r, 10)));
-      }
-    };
 
     // 1. RoleConfirm opened when agy catalog is cold (models: []) auto-probes and mounts DraftModels.
     const agyRole: Role = { id: "r-agy", name: "Reviewer", agent: "agy", persona: "Check." };
@@ -393,30 +348,32 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
         </QueryClientProvider>,
       ),
     );
-    await waitUntil(() => document.body.querySelectorAll('[role="menuitemradio"]').length >= 2);
-    expect(calls).toContain("agy:true");
-    const items = [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
-    expect(items.map((el) => el.textContent)).toEqual(expect.arrayContaining([expect.stringContaining("Gemini Hydrogen"), expect.stringContaining("Gemini Neon")]));
+    const items = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].map((el) => el.textContent);
+    await until(() => expect(items()).toEqual(expect.arrayContaining([expect.stringContaining("Gemini Hydrogen"), expect.stringContaining("Gemini Neon")])));
 
-    // 2. Uninstalled agent returning empty models on probe is guarded by cooldown (no infinite probe loop).
+    // 2. One with no models to give (not installed) is asked as its picker is first opened, not
+    // again as it is opened once more; the other kind there, asked for the first time, is.
     calls.length = 0;
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Menu.Root open>
-            <Menu.Portal>
-              <Menu.Positioner>
-                <Menu.Popup>
-                  <DraftModels agent="pi" at={{ channel: "c1" }} model="" effort="" attach="" set={() => {}} />
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
-        </QueryClientProvider>,
-      ),
-    );
-    await waitUntil(() => calls.includes("pi:true"));
-    await act(async () => Promise.resolve());
+    const pickers = (n: number, ...kinds: Agent[]) =>
+      act(async () =>
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Menu.Root key={n} open>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    {kinds.map((k) => <DraftModels key={k} agent={k} at={{ channel: "c1" }} model="" effort="" attach="" set={() => {}} />)}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </QueryClientProvider>,
+        ),
+      );
+    await pickers(1, "pi");
+    await until(() => expect(calls).toContain("pi:true"));
+    await pickers(2, "pi", "dsh");
+    await until(() => expect(items()).toEqual(expect.arrayContaining([expect.stringContaining("Gemini Neon")])));
     expect(calls.filter((c) => c === "pi:true")).toHaveLength(1);
 
     // 3. AddAgents mounted directly (e.g. mobile Members -> + or reopened panel) auto-probes active tab.
@@ -440,7 +397,6 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
         </QueryClientProvider>,
       ),
     );
-    await waitUntil(() => calls.includes("agy:true"));
-    expect(calls).toContain("agy:true");
+    await until(() => expect(calls).toContain("agy:true"));
   });
 });

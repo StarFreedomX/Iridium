@@ -80,7 +80,7 @@ describe("a send lost on the way", () => {
       let n = 0;
       answer = () => (++n === 1 ? Promise.reject(new TypeError("dropped")) : json([{ _data: { input: "i-1" } }]));
       const p = api.send("s1", "hi", undefined, "i-1");
-      await vi.advanceTimersByTimeAsync(1000);
+      await vi.runAllTimersAsync(); // whatever it waits before the next try
       expect(await p).toEqual({ input: "i-1" });
       expect(calls.map((c) => (c.body as { _data: unknown })._data)).toEqual([{ id: "i-1" }, { id: "i-1" }]);
       calls = [];
@@ -94,8 +94,7 @@ describe("a send lost on the way", () => {
 });
 
 describe("the event stream", () => {
-  test("names the list, the update, the confirmations and the open session with its context", () => {
-    expect(keysFor(null)).toEqual(["faces", "live", "archived", "guilds", "noderows", "update", "needs", "terminals", "channels", "avatars", "cards", "voice", "ats", "unread", "roles", "scripts", "favorites", "packs", "public", "terms", "side", "binds"]);
+  test("names the open session's own, then its other agents', never more than the server takes", () => {
     // A channel's other agents after the open session's own, never past what a stream carries
     // (the server's api.MaxWatch, 512: 40 here once, a channel of many agents missed states).
     expect(keysFor("a", ["session:b", "session:a"]).slice(-6)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a", "session:b"]);

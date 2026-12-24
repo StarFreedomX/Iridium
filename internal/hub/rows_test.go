@@ -1,12 +1,15 @@
 package hub
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 type row struct {
@@ -55,50 +58,65 @@ func rowsSub() *Sub {
 }
 
 func TestRowsAfterTheFirst(t *testing.T) {
-	list := []row{{"a", ""}, {"b", ""}, {"c", ""}, {"d", ""}}
-	s := rowsSub()
-	send := func(l []row) []byte { b, _ := json.Marshal(l); return s.stateFor("live", b) }
-	if got := send(list); !bytes.HasPrefix(got, []byte(`{"key":"live","value":[`)) {
-		t.Fatalf("first: %s", got)
-	}
-	if got := send(list); got != nil {
-		t.Fatalf("nothing changed: %s", got)
-	}
-	for _, c := range []struct {
-		now  []row
-		want string
-	}{
-		{[]row{{"d", "hi"}, {"a", ""}, {"b", ""}, {"c", ""}}, `{"key":"live","rows":{"set":[{"at":0,"row":{"id":"d","last":"hi"}}]}}`},
-		{[]row{{"d", "hi"}, {"a", ""}, {"c", ""}}, `{"key":"live","rows":{"gone":["b"]}}`},
-		// Those that did not change in another order, more changed than not, none left: whole.
-		{[]row{{"a", ""}, {"d", "hi"}, {"c", ""}}, `{"key":"live","value":[{"id":"a"},{"id":"d","last":"hi"},{"id":"c"}]}`},
-		{[]row{{"a", "1"}, {"d", "2"}, {"c", ""}}, `{"key":"live","value":[{"id":"a","last":"1"},{"id":"d","last":"2"},{"id":"c"}]}`},
-		{[]row{}, `{"key":"live","rows":{"gone":["a","d","c"]}}`},
-	} {
-		if got := string(send(c.now)); got != c.want {
-			t.Fatalf("got %s\nwant %s", got, c.want)
+	synctest.Test(t, func(t *testing.T) {
+		h := New()
+		s := h.Subscribe([]string{"live"})
+		defer s.Close()
+		s.Rows = func(key string) bool { return key == "live" }
+		// What the stream is sent as key becomes v, "" for nothing.
+		send := func(key string, v any) (sent string) {
+			h.Set(key, v)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			nothing := func() {}
+			_ = s.Run(ctx, func(_ string, data []byte) error { sent += string(data); return nil }, func() error { return nil }, nothing)
+			return sent
 		}
-	}
-	// No list: as it is; the next list whole.
-	if got := string(s.stateFor("live", []byte("null"))); got != `{"key":"live","value":null}` {
-		t.Fatal(got)
-	}
-	if got := string(send(list[:1])); got != `{"key":"live","value":[{"id":"a"}]}` {
-		t.Fatal(got)
-	}
-	// Left and asked for again: the page dropped it, whole.
-	s.sent["live"] = s.drafted
-	s.SetKeys(nil)
-	s.SetKeys([]string{"live"})
-	if got := string(send(list[:1])); got != `{"key":"live","value":[{"id":"a"}]}` {
-		t.Fatal(got)
-	}
-	// Another state goes whole each time.
-	for range 2 {
-		if got := string(s.stateFor("guilds", []byte("[]"))); got != `{"key":"guilds","value":[]}` {
+		list := []row{{"a", ""}, {"b", ""}, {"c", ""}, {"d", ""}}
+		if got := send("live", list); !strings.HasPrefix(got, `{"key":"live","value":[`) {
+			t.Fatalf("first: %s", got)
+		}
+		if got := send("live", list); got != "" {
+			t.Fatalf("nothing changed: %s", got)
+		}
+		for _, c := range []struct {
+			now  []row
+			want string
+		}{
+			{[]row{{"d", "hi"}, {"a", ""}, {"b", ""}, {"c", ""}}, `{"key":"live","rows":{"set":[{"at":0,"row":{"id":"d","last":"hi"}}]}}`},
+			{[]row{{"d", "hi"}, {"a", ""}, {"c", ""}}, `{"key":"live","rows":{"gone":["b"]}}`},
+			// Those that did not change in another order, or more changed than not: whole.
+			{[]row{{"a", ""}, {"d", "hi"}, {"c", ""}}, `{"key":"live","value":[{"id":"a"},{"id":"d","last":"hi"},{"id":"c"}]}`},
+			{[]row{{"a", "1"}, {"d", "2"}, {"c", ""}}, `{"key":"live","value":[{"id":"a","last":"1"},{"id":"d","last":"2"},{"id":"c"}]}`},
+			// None left.
+			{[]row{}, `{"key":"live","rows":{"gone":["a","d","c"]}}`},
+		} {
+			if got := send("live", c.now); got != c.want {
+				t.Fatalf("got %s\nwant %s", got, c.want)
+			}
+		}
+		// No list: as it is; the next list whole.
+		if got := send("live", nil); got != `{"key":"live","value":null}` {
 			t.Fatal(got)
 		}
-	}
+		if got := send("live", list[:1]); got != `{"key":"live","value":[{"id":"a"}]}` {
+			t.Fatal(got)
+		}
+		// Left and asked for again: the page dropped it, whole.
+		s.SetKeys(nil)
+		s.SetKeys([]string{"live"})
+		if got := send("live", list[:1]); got != `{"key":"live","value":[{"id":"a"}]}` {
+			t.Fatal(got)
+		}
+		// Another state goes whole each time.
+		s.SetKeys([]string{"guilds"})
+		for _, v := range [][]row{{}, {{"g", ""}}, {{"g", ""}, {"h", ""}}} {
+			b, _ := json.Marshal(v)
+			if got := send("guilds", v); got != `{"key":"guilds","value":`+string(b)+`}` {
+				t.Fatal(got)
+			}
+		}
+	})
 }
 
 // Whatever happens to a list, what the page makes of the changes is the list.

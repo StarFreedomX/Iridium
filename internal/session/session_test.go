@@ -43,6 +43,7 @@ type rig struct {
 	cfg   config.Config
 	l     *platform.Direct
 	cwd   string
+	logf  func(string, ...any)
 }
 
 func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
@@ -56,12 +57,8 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	cfg.Programs = testagent.Programs(t, bin)
 	cfg.StopGrace = config.Duration(time.Second)
 	os.MkdirAll(cfg.StateDir, 0o700)
-	st, err := store.Open(storetest.Seeded(t, filepath.Join(cfg.StateDir, "iridium.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { st.Close() })
-	r := &rig{t: t, store: st, cfg: cfg, l: &platform.Direct{}, cwd: filepath.Join(root, "work")}
+	st := storetest.Open(t, filepath.Join(cfg.StateDir, "iridium.db"))
+	r := &rig{t: t, store: st, cfg: cfg, l: &platform.Direct{}, cwd: filepath.Join(root, "work"), logf: testagent.Logf(t)}
 	os.MkdirAll(r.cwd, 0o700)
 	o := r.options()
 	if edit != nil {
@@ -72,7 +69,7 @@ func newRig(t *testing.T, edit func(*config.Config, *Options)) *rig {
 	}
 	r.cfg = o.Config
 	// Every agent this test started, once its managers closed (cleanups run last first).
-	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-") })
+	t.Cleanup(func() { testagent.KillAll(r.l, "iridium-test-", HoldRoot(cfg.StatePath())) })
 	r.start(o)
 	return r
 }
@@ -124,7 +121,7 @@ func TestDesktopCLIFallback(t *testing.T) {
 
 // options are a manager's on this rig's state: the test's units, quick polls.
 func (r *rig) options() Options {
-	return Options{Config: r.cfg, Store: r.store, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: r.t.Logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond}
+	return Options{Config: r.cfg, Store: r.store, Launcher: r.l, Exe: os.Args[0], UnitPrefix: "iridium-test-", Logf: r.logf, Poll: 10 * time.Millisecond, ReadEvery: 20 * time.Millisecond}
 }
 
 // start starts a manager of o; watch, given, hears its notices from its first (the take-ups').
@@ -147,7 +144,7 @@ func (r *rig) start(o Options, watch ...func(Notice)) {
 
 func (r *rig) waitState(id string, what string, ok func(*api.SessionState) bool) *api.SessionState {
 	r.t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		s, err := r.m.State(id)
 		if err != nil {
 			r.t.Fatal(err)
@@ -318,15 +315,11 @@ func TestResumeInNewDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.waitState(id, "exit", func(st *api.SessionState) bool { return !st.Live })
-	r.m.Close()
-	r.start(r.options())
-	h, err := r.m.get(id)
-	if err != nil {
+	r.again()
+	if _, err := r.m.Send(ctx, id, "after", "web"); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.start(ctx, h.archives()); err != nil {
-		t.Fatal(err)
-	}
+	r.usageOf(2) // answered there
 	raw, err := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileSpec))
 	if err != nil {
 		t.Fatal(err)
@@ -343,11 +336,11 @@ func TestResumeInNewDirectory(t *testing.T) {
 // pendingStops accepts stops but keeps the processes live until test cleanup.
 type pendingStops struct {
 	platform.Launcher
-	calls atomic.Int32
+	asked sync.Map // by unit
 }
 
-func (l *pendingStops) Stop(context.Context, string) error {
-	l.calls.Add(1)
+func (l *pendingStops) Stop(_ context.Context, unit string) error {
+	l.asked.Store(unit, true)
 	return nil
 }
 
@@ -376,8 +369,10 @@ func TestArchivePendingChild(t *testing.T) {
 	if err := r.m.ArchiveTree(bg, child, true); err != nil {
 		t.Fatalf("repeated child archive: %v", err)
 	}
-	if n := stops.calls.Load(); n != 2 {
-		t.Fatalf("got %d stop requests for two agents", n)
+	for _, id := range []string{parent, child} {
+		if _, ok := stops.asked.Load("iridium-test-" + id); !ok {
+			t.Errorf("%s was not asked to stop", id)
+		}
 	}
 }
 
@@ -418,12 +413,10 @@ func TestDaemonRestart(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
 	id, _ := r.m.Create(context.Background(), api.NewSession{Cwd: r.cwd, Text: "before"}, "网页")
-	before := r.waitState(id, "the reply", func(s *api.SessionState) bool {
-		return s.Last != nil && s.Last.Text == "ok: before" && s.Status == api.StatusIdle
-	})
-	waitFor(t, "the usage row", func() bool { u, _ := r.store.UsageSince(0); return len(u) == 1 })
+	r.waitState(id, "the reply", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: before" })
+	r.usageOf(1)
 	r.m.Close() // the daemon goes; the holder and the agent stay
-	time.Sleep(300 * time.Millisecond)
+	closed := time.Now().UnixMilli()
 
 	// Its record read to now as it is taken up: told once (the relay settles calls from before).
 	var caught atomic.Int32
@@ -438,17 +431,15 @@ func TestDaemonRestart(t *testing.T) {
 	}
 	waitFor(t, "its record read", func() bool { return caught.Load() > 0 })
 	// Taken up is not activity: the list's time stays when its turn was, not the restart's.
-	time.Sleep(100 * time.Millisecond)
-	if got, err := r.m.State(id); err != nil || got.UpdatedAt > before.UpdatedAt+150 {
-		t.Errorf("updated at %d after the restart, %d before (%v)", got.UpdatedAt, before.UpdatedAt, err)
+	if got, err := r.m.State(id); err != nil || got.UpdatedAt > closed {
+		t.Errorf("updated at %d after the restart at %d (%v)", got.UpdatedAt, closed, err)
 	}
-	if _, err := r.m.Send(context.Background(), id, "after", "网页"); err != nil {
+	if _, err := r.m.Send(context.Background(), id, "after", "本机"); err != nil {
 		t.Fatal(err)
 	}
 	r.waitState(id, "the reply after", func(s *api.SessionState) bool { return s.Last != nil && s.Last.Text == "ok: after" })
-	waitFor(t, "the second usage row", func() bool { u, _ := r.store.UsageSince(0); return len(u) >= 2 })
-	time.Sleep(100 * time.Millisecond)
-	if u, _ := r.store.UsageSince(0); len(u) != 2 {
+	// Counted twice, the first turn would have a row more before the second's.
+	if u := r.usageOf(2); u[0].Terminal != "网页" || u[1].Terminal != "本机" {
 		t.Errorf("usage rows: %+v", u)
 	}
 	if n := caught.Load(); n != 1 {
@@ -458,7 +449,7 @@ func TestDaemonRestart(t *testing.T) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		if ok() {
 			return
 		}
@@ -478,13 +469,10 @@ func testChannels(t *testing.T, remote *remote.Hub) harness.Set {
 func TestThinkingDrafts(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, nil)
-	var nmu sync.Mutex
-	noticed := 0
+	var noticed atomic.Int32
 	r.m.Watch(func(n Notice) {
 		if n.Kind == NoticeThinking {
-			nmu.Lock()
-			noticed++
-			nmu.Unlock()
+			noticed.Add(1)
 		}
 	})
 	id, err := r.m.Create(context.Background(), api.NewSession{Agent: api.AgentClaude, Cwd: r.cwd, Text: "hello"}, "网页")
@@ -509,29 +497,17 @@ func TestThinkingDrafts(t *testing.T) {
 	if _, err := r.m.Send(context.Background(), id, "again", "网页"); err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.After(5 * time.Second); ; {
-		select {
-		case d := <-drafts:
-			if !d.Thinking {
-				t.Fatalf("words before the thought: %+v", d)
-			}
-			// The second turn's stretch: the second, begun as it was.
-			if d.N != 2 || d.At < before || d.Text != "" {
-				t.Fatalf("thought %+v (sent at %d)", d, before)
-			}
-			for end := time.Now().Add(time.Second); ; time.Sleep(5 * time.Millisecond) {
-				nmu.Lock()
-				n := noticed
-				nmu.Unlock()
-				if n == 2 {
-					return
-				}
-				if time.Now().After(end) {
-					t.Fatalf("noticed %d", n)
-				}
-			}
-		case <-deadline:
-			t.Fatal("no thought")
+	select {
+	case d := <-drafts:
+		if !d.Thinking {
+			t.Fatalf("words before the thought: %+v", d)
 		}
+		// The second turn's stretch: the second, begun as it was.
+		if d.N != 2 || d.At < before || d.Text != "" {
+			t.Fatalf("thought %+v (sent at %d)", d, before)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no thought")
 	}
+	waitFor(t, "each thought told", func() bool { return noticed.Load() == 2 })
 }

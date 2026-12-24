@@ -33,13 +33,17 @@ func TestDesktopInstallPriorityAndPersistence(t *testing.T) {
 	procExe, procEntry := makeFakeDesktopRoot(t, procRoot, "deepseek-harness")
 	manualExe, _ := makeFakeDesktopRoot(t, manualRoot, "deepseek-harness")
 
-	// 1. Manual fallback when nothing persisted and no proc.
+	// 1. Manual fallback when nothing persisted and no proc: after an install of this machine's own.
+	want, ok := DiscoverDesktop(DesktopDiscoverOptions{})
+	if !ok {
+		want = DesktopInstall{Exe: manualExe, Source: "manual"}
+	}
 	inst, ok := DiscoverDesktop(DesktopDiscoverOptions{
 		StateDir:   state,
 		ManualPath: manualRoot,
 	})
-	if !ok || inst.Exe != manualExe || inst.Source != "manual" {
-		t.Fatalf("expected manual install, got ok=%v inst=%+v", ok, inst)
+	if !ok || inst.Exe != want.Exe || inst.Source != want.Source {
+		t.Fatalf("expected %+v, got ok=%v inst=%+v", want, ok, inst)
 	}
 
 	// 2. Running process beats manual and persists to StateDir.

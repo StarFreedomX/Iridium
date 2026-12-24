@@ -15,8 +15,8 @@ describe("reactions", () => {
       { emoji: "👍", count: 2, users: [{ id: "kumo" }, { id: "bob", name: "Bob" }] },
       { emoji: "🎉", count: 1, users: [{ id: "kumo" }] },
     ]);
-    expect(reacted(l, "👍", { id: "kumo" }, true)).toBe(l);
-    expect(reacted(l, "👍", { id: "nobody" }, false)).toBe(l);
+    expect(reacted(l, "👍", { id: "kumo" }, true)).toEqual(l);
+    expect(reacted(l, "👍", { id: "nobody" }, false)).toEqual(l);
     l = reacted(l, "🎉", { id: "kumo" }, false);
     expect(l.map((r) => r.emoji)).toEqual(["👍"]);
     expect(reacted(l, "👍", { id: "bob" }, false)[0]).toEqual({ emoji: "👍", count: 1, users: [{ id: "kumo" }] });

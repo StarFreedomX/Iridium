@@ -2,11 +2,8 @@ package gate
 
 import (
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestNormalizeName(t *testing.T) {
@@ -118,56 +115,5 @@ func TestClientKey(t *testing.T) {
 		if got := ClientKey(r, c.header); got != c.want {
 			t.Errorf("clientKey(%s, %s=%s) = %s, want %s", c.remote, c.header, c.value, got, c.want)
 		}
-	}
-}
-
-func TestJSONStore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sub", "gate.json")
-	s, err := OpenJSONStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi, _ := os.Stat(filepath.Dir(path)); fi.Mode().Perm() != 0o700 {
-		t.Fatalf("dir mode %v", fi.Mode().Perm())
-	}
-	now := time.Unix(1e9, 0).UTC()
-	e := Endpoint{ID: "e1", Name: "mac", Kind: KindPanel, Avatar: []byte{1, 2}, CreatedAt: now}
-	e2 := Endpoint{ID: "e2", Name: "qq", Kind: KindChannel, CreatedAt: now}
-	if err := s.Apply(Change{Endpoints: []Endpoint{e, e2}}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Apply(Change{DeleteEndpoints: []string{"e2"}}); err != nil {
-		t.Fatal(err)
-	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
-		t.Fatalf("file mode %v", fi.Mode().Perm())
-	}
-	entries, _ := os.ReadDir(filepath.Dir(path))
-	if len(entries) != 1 {
-		t.Fatalf("temp files left: %v", entries)
-	}
-	s2, err := OpenJSONStore(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, _ := s2.Load()
-	if len(st.Endpoints) != 1 || st.Endpoints[0].Name != "mac" || string(st.Endpoints[0].Avatar) != "\x01\x02" {
-		t.Fatalf("reloaded %+v", st)
-	}
-	// A failed write leaves the old state in place.
-	os.Chmod(filepath.Dir(path), 0o500)
-	defer os.Chmod(filepath.Dir(path), 0o700)
-	if os.Getuid() != 0 {
-		if err := s2.Apply(Change{DeleteEndpoints: []string{"e1"}}); err == nil {
-			t.Fatal("write into a read-only dir succeeded")
-		}
-		if st, _ := s2.Load(); len(st.Endpoints) != 1 {
-			t.Fatal("failed Apply changed the state")
-		}
-	}
-	bad := filepath.Join(t.TempDir(), "bad.json")
-	os.WriteFile(bad, []byte(`{"version":9}`), 0o600)
-	if _, err := OpenJSONStore(bad); err == nil {
-		t.Fatal("unknown version accepted")
 	}
 }

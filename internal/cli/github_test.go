@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -53,6 +54,11 @@ func TestGitHubMachineLogin(t *testing.T) {
 	t.Setenv(ghenv.ShimVar, "")
 	t.Setenv(ghenv.UserVar, "")
 	t.Setenv("GH_TOKEN", "")
+	// Run once first: macOS looks a program just written over before it runs, which may take
+	// longer than gh is given to answer.
+	if err := exec.Command(filepath.Join(dir, "gh"), "auth", "token").Run(); err != nil {
+		t.Fatal(err)
+	}
 
 	all := "gist, read:org, repo, workflow"
 	for name, c := range map[string]struct {
