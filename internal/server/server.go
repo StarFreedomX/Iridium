@@ -418,6 +418,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
+	s.loadTerms()
 	parts.End("turns")
 	// The calls, what the agents write, their turns' ends (internal/relay).
 	s.ss.Watch(s.relay.Notice)
@@ -538,6 +539,7 @@ func (s *Server) Close() {
 	if s.Procs != nil {
 		s.Procs.Close()
 	}
+	s.saveTerms()
 	s.terms.CloseLocal(3 * time.Second)
 }
 

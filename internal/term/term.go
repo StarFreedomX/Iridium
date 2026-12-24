@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // rawMax: the most of a terminal's bytes kept for a page that opens it later.
@@ -78,8 +79,21 @@ type Info struct {
 	Via         string
 	LinkCommand *LinkCommand
 	Agent       bool   // also true for a command from a linked node without a local session
-	Changed     func() // tell subscribers of an exit or expiry
+	Changed     func() `json:"-"` // tell subscribers of an exit or expiry
 	Started     time.Time
+}
+
+// Snapshot is the state of a command terminal kept across a server restart.
+// Turn and Via are cleared so an old host command cannot reuse turn authority.
+type Snapshot struct {
+	Info   Info
+	Pinned bool      `json:",omitempty"`
+	Cols   int
+	Rows   int
+	Base   int64     `json:",omitempty"`
+	Raw    []byte    `json:",omitempty"`
+	Exit   *Exit
+	EndAt  time.Time `json:",omitzero"`
 }
 
 // Terminal is one terminal: its program's bytes as they came (for a page to draw) and the screen
@@ -90,6 +104,7 @@ type Terminal struct {
 	mu       sync.Mutex
 	be       Backend
 	pinned   bool // shown as a tab while running
+	kept     bool // left running by ir sh; saved across a server restart
 	registry *Registry
 	expiry   *time.Timer // under registry.mu
 	raw      []byte
@@ -164,14 +179,67 @@ func (t *Terminal) Feed(at int64, p []byte, replay bool) {
 	}
 }
 
+// KeepAcrossRestart marks a command terminal left running by ir sh so a server
+// restart keeps its screen (and computer terminals wait for reconnect).
+func (t *Terminal) KeepAcrossRestart() {
+	t.mu.Lock()
+	t.kept = true
+	t.mu.Unlock()
+}
+
+// Snapshot returns a serializable copy of a kept command terminal, capped at
+// Whole bytes of trailing output aligned on a UTF-8 rune boundary.
+func (t *Terminal) Snapshot() (Snapshot, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.kept {
+		return Snapshot{}, false
+	}
+	in := t.Info
+	in.Changed = nil
+	in.Turn, in.Via = "", ""
+	cols, rows := t.scr.Size()
+	raw, base := t.raw, t.base
+	if over := len(raw) - Whole; over > 0 {
+		for over < len(raw) && !utf8.RuneStart(raw[over]) {
+			over++
+		}
+		raw = raw[over:]
+		base += int64(over)
+	}
+	raw = append([]byte(nil), raw...)
+	snap := Snapshot{
+		Info: in,
+		Cols: cols,
+		Rows: rows,
+		Base: base,
+		Raw:  raw,
+	}
+	if t.ended {
+		x := t.exit
+		snap.Exit = &x
+		snap.EndAt = t.endAt
+	} else {
+		snap.Pinned = t.pinned
+	}
+	return snap, true
+}
+
 // End is the program's end.
-func (t *Terminal) End(x Exit) {
+func (t *Terminal) End(x Exit) { t.EndAt(x, time.Now()) }
+
+// EndAt records the program's end with an explicit timestamp while starting a
+// fresh Keep retention window (used when restoring ended terminals after a restart).
+func (t *Terminal) EndAt(x Exit, at time.Time) {
+	if at.IsZero() {
+		at = time.Now()
+	}
 	t.mu.Lock()
 	if t.ended {
 		t.mu.Unlock()
 		return
 	}
-	t.ended, t.exit, t.endAt, t.pinned = true, x, time.Now(), false
+	t.ended, t.exit, t.endAt, t.pinned = true, x, at, false
 	t.ver++
 	if t.registry != nil {
 		t.registry.ended(t)

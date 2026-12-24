@@ -331,6 +331,13 @@ func (s *Server) revoked(id string) {
 	if s.Remote != nil {
 		s.Remote.Drop(id)
 	}
+	if s.terms != nil {
+		for _, t := range s.terms.List() {
+			if t.Computer == id {
+				s.dropTerm(t)
+			}
+		}
+	}
 	if s.st == nil {
 		return
 	}
