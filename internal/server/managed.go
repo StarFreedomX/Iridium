@@ -458,10 +458,12 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 		s.farLeft(ctx, id)
 	}
 	// If an in-flight channel relay delivered to a leaving agent before leaveAgent dropped its
-	// subscription (unarchiving it), re-archive it now that it is detached from the channel.
+	// subscription (unarchiving it), re-archive it now that it is detached from the channel: once
+	// what was on its way to it is there, as nothing more is given to one that is no member.
 	if archive && len(agentIDs) > 0 {
 		var woke []string
 		for _, id := range agentIDs {
+			s.relay.Lock(id)()
 			if st, err := s.ss.State(id); err == nil && !st.Archived {
 				woke = append(woke, id)
 			}
