@@ -2678,7 +2678,7 @@ async function continueInChannel(s: Session) {
 }
 
 /** 全部已读 (otae, 2026-11-30): every channel I see read to its end, on every device; pressed twice
- *  (docs/前端设计规范.md "确认在原处"). In the top bar's ⋯, the chat's and the empty pane's. */
+ *  (docs/前端设计规范.md "确认在原处"). In the top bar's ⋯ (the empty pane's, the settings', and a phone chat's) and the settings panel. */
 export function allReadItem(): MenuItem {
   return { icon: <CheckCheck size={15} />, label: t("menu.allRead"), sure: t("menu.allReadSure"), run: () => void markAllRead().catch((e) => toast(t("err.action"), { error: true, description: errText(e) })) };
 }
