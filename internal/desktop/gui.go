@@ -94,7 +94,9 @@ type settingsIntent struct {
 
 func gui(o Options) int {
 	logf := appLog()
-	loginEnv(logf)
+	if runtime.GOOS != "darwin" {
+		loginEnv(logf) // before GTK, which takes variables of its own (GTK_IM_MODULE) as it starts
+	}
 	// The app's own pages: web/src/appwin, built into assets/ui (npm run build:app).
 	page, _ := fs.Sub(assets, "assets/ui")
 	icon, _ := assets.ReadFile("assets/icon.png")
@@ -131,6 +133,11 @@ func gui(o Options) int {
 	// A second start (the app opened again) shows this one's window.
 	if !mygo.App.RequestSingleInstanceLock() {
 		return 0
+	}
+	if runtime.GOOS == "darwin" {
+		// Beside the window, which opened only once the shell was done: seconds, with nvm and conda in
+		// its files (StarFreedomX, 2026-12-24).
+		envRead.Go(func() { loginEnv(logf) })
 	}
 	mygo.App.OnNotificationClick(func(id string) { go u.noticePressed(id, "") })
 	mygo.App.OnSecondInstance(func([]string, string) { go u.show() })
