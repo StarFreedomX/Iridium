@@ -39,7 +39,7 @@ func TestProgramMaintenance(t *testing.T) {
 			t.Fatal("not stopped", err)
 		}
 		h, _ := r.m.get(id)
-		if err := h.start(ctx); err != errMaintaining {
+		if err := h.start(ctx, h.archives()); err != errMaintaining {
 			t.Fatal("restart during maintenance", err)
 		}
 		return nil

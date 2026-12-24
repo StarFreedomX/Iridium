@@ -324,7 +324,7 @@ func TestResumeInNewDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.start(ctx); err != nil {
+	if err := h.start(ctx, h.archives()); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(filepath.Join(r.cfg.StatePath(), "hold", id, hold.FileSpec))

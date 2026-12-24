@@ -69,6 +69,7 @@ func (w *WS) writePart(ctx context.Context, header []byte, p *binaryPart) error 
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	ctx = context.WithoutCancel(ctx) // as in Write
 	begin := make([]byte, 5+len(header))
 	begin[0] = byte(p.slot)
 	binary.BigEndian.PutUint32(begin[1:], uint32(len(p.data)))

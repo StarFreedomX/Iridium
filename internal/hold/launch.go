@@ -141,10 +141,6 @@ func Alive(dir string) bool {
 	if err != nil || !st.Mode().IsRegular() {
 		return false
 	}
-	unlock, err := platform.TryLock(lock)
-	if err != nil {
-		return true
-	}
-	unlock()
-	return false
+	held, err := platform.Locked(lock)
+	return held || err != nil && !os.IsNotExist(err)
 }

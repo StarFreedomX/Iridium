@@ -184,6 +184,7 @@ func (h *Hosted) restartForMode() {
 func (h *Hosted) restart() {
 	ctx, cancel := context.WithTimeout(h.m.ctx, 2*h.m.o.Config.StopGrace.D()+30*time.Second)
 	defer cancel()
+	asked := h.archives()
 	h.mu.Lock()
 	h.restarting = true
 	h.mu.Unlock()
@@ -209,7 +210,7 @@ func (h *Hosted) restart() {
 	h.mu.Unlock()
 	// start waits for the process asked to stop to end (stopped), restarting still set: its end
 	// pauses nothing.
-	if err := h.start(ctx); err != nil {
+	if err := h.start(ctx, asked); err != nil {
 		h.logf("restarting: %v", err)
 		return
 	}

@@ -115,6 +115,10 @@ func Run(dir string) int {
 
 	// One holder per directory: a second would interleave two agents' output.
 	unlock, err := platform.TryLock(filepath.Join(dir, FileLock))
+	for i := 0; err != nil && i < 50 && !Alive(dir); i++ { // somebody only looks (Alive)
+		time.Sleep(time.Millisecond)
+		unlock, err = platform.TryLock(filepath.Join(dir, FileLock))
+	}
 	if err != nil {
 		logf("another holder holds %s: %v", dir, err)
 		return 1
