@@ -138,7 +138,7 @@ func (r *Remote) Gives(what string) bool // A 说过 Gives
 type irAt interface {
 	Serve(w http.ResponseWriter, r *http.Request, ir, session string) bool // false：在本机答
 }
-func callerSelf(r *http.Request) bool // GET internal/self、POST internal/sessions/<id>/interrupt（PATCH internal/self 不转：名字在跑它的那台）
+func callerSelf(r *http.Request) bool // GET internal/self、POST internal/self/ran-away、POST internal/sessions/<id>/interrupt（PATCH internal/self 不转：名字在跑它的那台）
 
 // internal/link
 const HeaderSession = "X-Iridium-Session"

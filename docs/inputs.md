@@ -128,6 +128,15 @@ kumo 2026-12-08：agent 不用自己查这个人有哪些机器、是什么系�
   - 重启后，原进程已退出、没有回复也没有停止或报错的调用，先保存续跑记录再关闭旧调用。原进程仍由 holder 托管时照常补发遗漏的回复。
   - 续跑使用固定输入 ID。忙碌、等审批、离线或发送失败时保留记录，接收后清除。重启从会话账恢复。输入去重只覆盖消息投递，外部动作要另行核对执行结果。
 
+### 在别的电脑上干活
+
+kumo #220，2026-12-24：频道的目录在别的电脑上时，活留在那台做。之前 7 天里，Kumo-2 上的 Claude 在这类频道里跑的编译和测试，约 620 次在 Kumo-2，约 990 次在频道那台；用户写明了那台的路径，也有被拉到 Kumo-2 改的。
+
+- `<rules>` 第一行：`<guild folder>` 是做活的地方，草稿副本、编译、测试也留在它那台电脑（`ir sh`）。之前写的是“usually where work starts”。
+- 提示：Claude 在自己的电脑上跑编译或测试时，命令结果旁边附一行 `This ran on your computer; this channel's folder is on host@Otae-1.`（`channel.tmpl` 的 `ran-away`）。一轮一次，不拦命令；目录就在它自己那台时不说。
+  - 只陈述事实，不写“去那边跑”：写成要求时，用户明说在 agent 那台做的活，haiku 8 次里 8 次被推回去；只写事实，8 次都留下，而已经克隆到自己这台的 8 次里 7 次回到频道那台。
+  - 走 Claude 的 `PreToolUse` 钩子（`ir _claude-hook`，`internal/cli/builds.go` 认命令，heredoc 和引号里的不算），问 `POST internal/self/ran-away`（`api.md`）。别的 agent 还没有。
+
 ### 账（校对）
 
 两层，和话的两层对应：

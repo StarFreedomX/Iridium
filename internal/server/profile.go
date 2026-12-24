@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -46,6 +47,7 @@ import (
 func (s *Server) profileRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/self", s.selfGet)
 	mux.HandleFunc("PATCH /v1/internal/self", s.selfPatch)
+	mux.HandleFunc("POST /v1/internal/self/ran-away", s.ranAway)
 	mux.HandleFunc("GET /v1/internal/members/{who...}", s.memberCardGet)
 	mux.HandleFunc("PATCH /v1/internal/members/{who...}", s.nonGuestOr(func(c caller, r *http.Request) bool {
 		return s.panel(c) || s.itselfOrLinked("who")(c, r)
@@ -1051,6 +1053,26 @@ func (s *Server) selfGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, s.selfOf(c.session))
+}
+
+// ranAway is POST /v1/internal/self/ran-away: a build or a test ran on the computer the calling
+// agent runs at (its hook: cli.runClaudeHook). Where the folder of the channel its turn is for is
+// on another, as the channel's words name it (relayFacts.Guild), it is told so once a turn.
+func (s *Server) ranAway(w http.ResponseWriter, r *http.Request) {
+	id, out := callerOf(r).session, api.RanAway{}
+	if call, ok := s.route.WorkChannel(id); ok && call.Ir == "" {
+		app, _ := relayHost{s}.Far(id)
+		if app == "" {
+			app, _, _ = s.base(callerOf(r))
+		}
+		g, _ := relayFacts{s}.Guild(call.Channel)
+		if at, _, ok := place.Split(g.Folder); ok && at != s.placePrefix(app) {
+			if told, _ := s.toldAway.Swap(id, call.Turn); told != call.Turn {
+				out.Line = assemble.RanAway(at)
+			}
+		}
+	}
+	reply(w, http.StatusOK, out)
 }
 
 func (s *Server) selfPatch(w http.ResponseWriter, r *http.Request) {

@@ -92,6 +92,7 @@ type Server struct {
 	feed            *sessions.Feed
 	farSaved        farSaved
 	farPage         sync.Mutex // what the pages are told of a far session, with whether its work goes on as it is then (sayFar)
+	toldAway        sync.Map   // a session's id → the turn ranAway last told it in (profile.go)
 	farListed       sync.Map   // a far session's id → what the list showed of it last (linksessions.go)
 	embeds          sync.Map   // a session's id → its agent's last words with their files linked (embed.go)
 	farNamed        sync.Map   // a far session's id → its member fields (agent, name, model, effort, cwd) as last said (linksessions.go)

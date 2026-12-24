@@ -94,6 +94,13 @@ type Self struct {
 	Before   []MeBefore  `json:"before,omitempty"`
 }
 
+// RanAway is what an agent is told beside the result of a build or a test it ran on its own
+// computer (POST internal/self/ran-away): Line, once a turn; "" its channel's folder is there too,
+// or it was told in this turn.
+type RanAway struct {
+	Line string `json:"line,omitempty"`
+}
+
 // MeChannel is a channel the agent is a member of: when it last spoke there (ms; 0 never), the others
 // who spoke around then, the head of what it said.
 type MeChannel struct {

@@ -197,7 +197,7 @@ func (s *Server) drives(id string) string {
 }
 
 // callerSelf: r is one of Iridium's own routes an agent's ir asks of itself in the channels it is
-// in, sent on with its Satori calls (toCaller): GET internal/self, POST
+// in, sent on with its Satori calls (toCaller): GET internal/self, POST internal/self/ran-away, POST
 // internal/sessions/<id>/interrupt (the ids, the nicks, the channel's prompt gave it are that
 // Iridium's), and internal/utils/names (the calling node's pool by default, resolving any ?node=
 // against the calling node's links). Not PATCH internal/self: its nick and its card are this
@@ -209,6 +209,9 @@ func callerSelf(r *http.Request) bool {
 	}
 	if rest == "self" {
 		return r.Method == http.MethodGet
+	}
+	if rest == "self/ran-away" {
+		return r.Method == http.MethodPost
 	}
 	if rest == "utils/names" || rest == "utils/names/groups" {
 		return r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete

@@ -250,6 +250,11 @@ func TakePrompt(in Injection) (prompt string, rest Injection) {
 // confirm it (POST internal/sessions/<id>/confirm), rather than the agent stopping to explain.
 func AutoDenied(id string) string { return prompts.Must("event-denied", id) }
 
+// RanAway is the line beside the result of a build or a test an agent ran on its own computer,
+// where its work channel's folder is on another, computer (as it writes it). The fact alone:
+// told to run it there, an agent took the work back from where the user had asked for it.
+func RanAway(computer string) string { return prompts.Must("ran-away", computer) }
+
 // WorkMoved is the event told an agent whose turn's work channel (now, its name) is another than
 // its last turn's (old, its name; oldID, its id): how to post there.
 func WorkMoved(now, old, oldID string) string {

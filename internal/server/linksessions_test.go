@@ -693,6 +693,22 @@ func TestFarAgentIr(t *testing.T) {
 	var sent []map[string]any
 	a.wantSat(200, "agent-in:"+far, "message.create", map[string]any{"channel_id": ch, "content": "from its ir"}, &sent)
 	b.waitSaid("web", ch, "@"+b.s.ch.Shown(far), "from its ir") // its model's name, as A tells it now
+	// A build it ran at A: the channel's folder is at B, said once in this turn.
+	var away api.RanAway
+	a.want(200, "agent-in:"+far, "POST", "/v1/internal/self/ran-away", nil, &away)
+	if !strings.Contains(away.Line, "folder is on host@"+b.s.ownName()+".") {
+		t.Fatalf("a build at A: %q", away.Line)
+	}
+	away = api.RanAway{}
+	if a.want(200, "agent-in:"+far, "POST", "/v1/internal/self/ran-away", nil, &away); away.Line != "" {
+		t.Fatalf("said again: %q", away.Line)
+	}
+	// B's own agent runs where the folder is: nothing.
+	b.send("web", ch, api.Send{Text: "@" + b.s.ch.Shown(own) + " HOLD"})
+	waitUntil(t, 10*time.Second, "a turn of B's own", func() bool { _, ok := b.s.route.WorkChannel(own); return ok })
+	if b.want(200, "agent-in:"+own, "POST", "/v1/internal/self/ran-away", nil, &away); away.Line != "" {
+		t.Fatalf("B's own: %q", away.Line)
+	}
 	// What it reads is B's channel too.
 	var page struct {
 		Data []struct {

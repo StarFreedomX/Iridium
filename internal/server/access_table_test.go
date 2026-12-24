@@ -148,6 +148,7 @@ var accessTable = map[string]accessRow{
 	"PATCH internal/members/{who}":                   {who: "HMSAL", body: `{"intro":"x"}`}, // an agent: itself; another Iridium's person: an agent of a channel shared with it
 	"GET internal/self":                              {who: "HMSGNAPLKR"},
 	"PATCH internal/self":                            {who: "HMSGNAPLKR", body: `{"intro":"x"}`},
+	"POST internal/self/ran-away":                    {who: "HMSGNAPLKR"},
 	"POST internal/recall":                           {who: "HMSGNAPLKR", body: `{"q":"x"}`},
 	"GET internal/favorites":                         {who: "HMSGNAPLKR"},
 	"PUT internal/favorites":                         {who: "HMSGNAPLKR", body: `{"channels":[]}`},
