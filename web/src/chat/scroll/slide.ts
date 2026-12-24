@@ -35,6 +35,15 @@ const NEAR = 0.2;
 /** How far, px, words may reach into the place of those under them: a line's own room over and under it. */
 const LEAD = 3;
 
+/** Where el is laid out, whatever it is drawn off that; to a whole px for each box it is in, which come to
+ *  less than ROUNDED. */
+const laid = (el: HTMLElement) => {
+  let y = 0;
+  for (let x: Element | null = el; x instanceof HTMLElement; x = x.offsetParent) y += x.offsetTop + (x.offsetParent?.clientTop ?? 0);
+  return y;
+};
+const ROUNDED = 3;
+
 /** px off its place, from at (ms on the slide's clock) on less and less. */
 export type Move = { px: number; at: number; way: Way };
 /** What a sum is at each of at, as the browser plays it: straight from one keyframe to the next, no
@@ -262,9 +271,15 @@ export class Slide {
   left(el: HTMLElement) {
     return sum(this.on.get(el)?.moves ?? [], this.clock().now);
   }
-  /** px a piece is drawn off its place. */
-  own(el: Element) {
-    return this.on.get(el as HTMLElement)?.play ? new DOMMatrixReadOnly(getComputedStyle(el).transform).m42 : 0;
+  /** px a piece is drawn off its place, as its rect has it. By its transform, unless that is another
+   *  moment's: before the first frame of a way begun midway WebKit tells it as of now, and the rect as of
+   *  its beginning. On a busy page all that is seen was taken to have moved by the difference, and back
+   *  again at the next look (80px, twenty agents writing at once; kumo, 2026-12-24). */
+  own(el: HTMLElement, top = el.getBoundingClientRect().top) {
+    if (!this.on.get(el)?.play) return 0;
+    const told = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42, { col } = this;
+    const real = top - col.getBoundingClientRect().top - laid(el) + laid(col);
+    return Math.abs(real - told) < ROUNDED ? told : real;
   }
   /** A piece taken in parts from here on: what it still has to go, for each of them (give), before the
    *  next step. */

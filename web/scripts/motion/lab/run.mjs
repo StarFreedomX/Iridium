@@ -1,6 +1,7 @@
 // run.mjs <deploy dir> [scene ids or prefixes ...]: LANES at once, each on its own channel. -v: every height that changed.
 import { writeFileSync } from "node:fs";
-import { judge, lab, sleep } from "./lab.mjs";
+import { judge } from "./judge.mjs";
+import { lab, sleep } from "./lab.mjs";
 import { scenes } from "./scenes.mjs";
 const args = process.argv.slice(2), v = args.includes("-v"), [dir, ...want] = args.filter((a) => a !== "-v");
 const L = await lab(dir), todo = scenes.filter((x) => !want.length || want.some((w) => x.id === w || (w.length === 1 && x.id.startsWith(w)))), lanes = (process.env.CH ?? "link,procs,table,html").split(","), res = [];

@@ -43,6 +43,10 @@ const RESTING = 4;
 /** What gets shorter this soon after a press is the reader's own doing (a picture put away, an ask
  *  answered): it goes down and leaves no room. */
 const PRESSED = 500;
+/** Its first frame drawn this long, it is no page still settling: what grows is eased, new words at its end
+ *  or not (agents writing on further up, the last message done: every line of theirs came at once, for half
+ *  a minute; kumo, 2026-12-24). */
+const OPENING = 1000;
 /** No more than this much of the pane is left empty under the last row for what comes: what gets
  *  shorter by more (a long message changed to a word) brings down what is over it. */
 const HOLE = 0.25;
@@ -112,6 +116,8 @@ export class Engine {
   private slide: Slide | null = null;
   /** The pieces seen or nearly, each where it was in the page when last looked at; the scroll then. */
   private was = new Map<HTMLElement, { y: number; of: Element | null }>();
+  /** The boxes whose parts were among them. */
+  private boxes = new Set<Element>();
   private looked = 0;
   /** What is at its place at once has not been painted yet (now). */
   private fresh = false;
@@ -124,8 +130,9 @@ export class Engine {
   /** New words have come since it was opened: what grows is eased. Before, it is a page still
    *  settling (images, folds), put at its end before it is seen. */
   private live = false;
-  /** Its first frame was drawn. */
+  /** Its first frame was drawn; and when. */
   private shown = false;
+  private opened = Infinity;
   private hand = -Infinity;
   private pressed = -Infinity;
   private drag = false;
@@ -330,11 +337,15 @@ export class Engine {
   private look(by?: number[]) {
     const el = this.pane, col = this.column, b = el.getBoundingClientRect(), top = b.top - this.tall, bottom = b.bottom + this.tall, down = el.scrollTop - b.top;
     const was = this.was, now = (this.was = new Map<HTMLElement, { y: number; of: Element | null }>()), out: Spot[] = [];
+    const boxes = this.boxes, inParts = (this.boxes = new Set<Element>());
     let old: Map<unknown, HTMLElement | undefined> | undefined, row: Element;
     // Drawn anew (its run's first message taken back), or in the place of the one thing gone from there
     // (a message for its bubble sent from here, words for 思考中): what was there before it.
     const before = (x: HTMLElement) => {
       if (was.has(x)) return x;
+      // There already, in parts: in nobody's place (the words over a line of work that takes another form
+      // took what that line had left of its way, and the line itself was at its end before them).
+      if (boxes.has(x)) return undefined;
       if (!old) {
         old = new Map();
         for (const [o, { of }] of was) if (!o.isConnected) (old.set(nameOf(o), o), of && old.set(of, old.has(of) ? undefined : o));
@@ -346,11 +357,12 @@ export class Engine {
       if (!(x instanceof HTMLElement)) return;
       const r = x.getBoundingClientRect(), bare = !r.width && !r.height;
       if (!bare && (r.bottom < top || r.top > bottom)) return;
-      const y = r.top + down - (bare ? 0 : (this.slide?.own(x) ?? 0)), it = bare ? undefined : before(x);
+      const y = r.top + down - (bare ? 0 : (this.slide?.own(x, r.top) ?? 0)), it = bare ? undefined : before(x);
       if (it) moved = was.get(it)!.y - y;
       if (it && it !== x) moves = this.slide?.take(it) ?? moves;
       if (x.firstElementChild && deep < 12 && (bare || x.hasAttribute("data-parts") || (r.height > this.tall * 2 && onlyABox(x)))) {
         moves = this.slide?.take(x) ?? moves;
+        inParts.add(x);
         for (const c of x.children) take(c, moved, moves, deep + 1, bare ? undefined : { el: x, end: r.bottom + down });
       } else if (!bare && (r.height || x.scrollHeight)) {
         // Of no height, and something is drawn in it: on its way out (g-depart). Nothing: an empty row.
@@ -405,7 +417,7 @@ export class Engine {
     if (!this.room) this.giving = false;
     this.goal = Math.max(0, end + this.room);
     const down = top - this.goal;
-    const still = !this.live && (up || Math.abs(down) > PX);
+    const still = !this.live && performance.now() - this.opened < OPENING && (up || Math.abs(down) > PX);
     const pin = at || (resized ? "pane" : own ? "own" : document.hidden || reduced() ? "reduced" : still && !hands && !giving ? "open" : far(this.goal - top + (sent || !this.hold ? 0 : (this.slide?.off(this.hold.el) ?? 0)), this.tall) && !hands ? "far" : "");
     if (pin) {
       if (-down > PX) moveLog("scroll.pin", pin, { dy: Math.round(down) });
@@ -588,12 +600,13 @@ export class Engine {
     }
     if (!this.following || this.fold) return;
     this.live = this.shown = false;
+    this.opened = Infinity;
     this.settle("open");
     // Told in the frame after the one it is drawn in: a first layout that comes out shorter leaves
     // no room for what was never seen (kumo, 2026-12-23: 一进来底下一大片空白). From then on it is as
     // pressed: its rows go on settling to their heights a moment more, and leave none either (a chat
     // an agent works in, opened by a reload, was empty to its top: 1118px of it).
-    requestAnimationFrame(() => requestAnimationFrame(() => void ((this.shown = true), (this.pressed = performance.now()))));
+    requestAnimationFrame(() => requestAnimationFrame(() => void ((this.shown = true), (this.opened = this.pressed = performance.now()))));
   }
   /** New words at the end. Says whether they come under what the reader is at. */
   came(): boolean {
@@ -658,8 +671,9 @@ export class Engine {
       const how = this.toRow(false);
       if (this.slide || el.scrollTop !== top || Math.abs(top - this.looked) > this.tall / 2) this.ease(top, how);
     }
-    // Gone down by hand while it follows: that is where it is kept.
-    if (this.following && top > this.pos + 1) this.pos = top;
+    // Gone down by hand while it follows: that is where it is kept. Not where it was before its rows were
+    // measured: one shorter since had it gone down again by as much, and back (441px; kumo, 2026-12-24).
+    if (this.following && el.scrollTop > this.pos + 1) this.pos = el.scrollTop;
     // A preview's wheel stays in its document. Only when scrolling chains
     // out of it does the log move. Treat that move like a scrollbar drag,
     // before the opening correction can pull the reader back to the end.

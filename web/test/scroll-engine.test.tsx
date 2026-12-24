@@ -377,6 +377,8 @@ describe("a chat at its end", () => {
       const [f, g] = [a.frames[j - 1]!, a.frames[j]!], [from, to] = [px(f[k]!), px(g[k]!)];
       return from + ((to - from) * (at - f.offset)) / (g.offset - f.offset || 1);
     };
+    /** What a rect says of that instead: another moment's. */
+    let stale: number | undefined;
     /** How far off its place el is drawn now. */
     const off = (el: Element) => played(el, "transform", px) ?? 0;
     /** How far down el is drawn: to its end, or to where it, or one it is in, is cut. */
@@ -406,9 +408,11 @@ describe("a chat at its end", () => {
       proto.getBoundingClientRect = function () {
         const log = this.closest('[role="log"]')!, at = this.dataset.at ? this.dataset.at.split(" ").map(Number) : this.matches("[data-box]") ? [1900, 40] : undefined;
         if (this === log) return { top: 0, bottom: PANE, width: 300, height: PANE } as DOMRect;
-        const top = (at?.[0] ?? 0) - log.scrollTop + (at ? off(this) : 0), height = at?.[1] ?? 0;
+        const top = (at?.[0] ?? 0) - log.scrollTop + (at && off(this) ? (stale ?? off(this)) : 0), height = at?.[1] ?? 0;
         return { top, bottom: top + height, width: at ? 300 : 0, height } as DOMRect;
       };
+      Object.defineProperty(proto, "offsetTop", { configurable: true, get(this: HTMLElement) { return this.dataset.at ? parseFloat(this.dataset.at) : this.matches("[data-box]") ? 1900 : 0; } });
+      Object.defineProperty(proto, "offsetParent", { configurable: true, get: () => null });
       proto.animate = function (frames: Keyframe[], o: KeyframeAnimationOptions) {
         const a: Play = { el: this, frames: frames as Play["frames"], ms: o.duration as number, startTime: null, over: false };
         plays.push(a);
@@ -418,7 +422,8 @@ describe("a chat at its end", () => {
     afterEach(() => {
       vi.useRealTimers();
       proto.getBoundingClientRect = rect;
-      delete (proto as { animate?: unknown }).animate;
+      for (const k of ["animate", "offsetTop", "offsetParent"]) delete (proto as unknown as Record<string, unknown>)[k];
+      stale = undefined;
     });
 
     /** The chat at its end, its row followed on the screen: seen() is where it is, from where it stood. */
@@ -448,6 +453,17 @@ describe("a chat at its end", () => {
       at.push(...c.drawn());
       onlyUp(at);
       expect(at.at(-1)).toBe(-46);
+    });
+
+    test("opened a while ago, another message than the last written on: it goes up, not at once", () => {
+      const c = watched();
+      grew(23);
+      expect(c.seen()).toBe(-23);
+      painted();
+      on(1100);
+      grew(23);
+      expect([c.el.scrollTop, c.seen()]).toEqual([c.max(), -23]);
+      expect(c.drawn().at(-1)).toBe(-46);
     });
 
     test("more in each frame of a busy page, before any of it has begun: it goes up all the same", () => {
@@ -493,7 +509,7 @@ describe("a chat at its end", () => {
     describe("each piece by as much as its own place changed", () => {
       /** Words being written over others said meanwhile: a head, the words, its line of work; then the
        *  last ones. grown: px the words are longer by; more: what has come over the last ones, 40px. */
-      const two = (grown = 0, more?: ReactNode, last = (more ? 1700 : 1660) + grown) => (
+      const two = (grown = 0, more?: ReactNode, last = (more ? 1700 : 1660) + grown, work: ReactNode = <div data-at={`${1626 + grown} 28`} id="work" />) => (
         <div data-box="" data-parts="">
           <div data-parts="">
             <div data-at="1500 16" id="head" />
@@ -501,7 +517,7 @@ describe("a chat at its end", () => {
               <div data-parts="" data-said="a" data-at={`1520 ${100 + grown}`} id="box">
                 <div data-at={`1520 ${100 + grown}`} id="words" />
               </div>
-              <div data-at={`${1626 + grown} 28`} id="work" />
+              {work}
             </div>
             {more}
             <div data-seq="2" data-at={`${last} 40`} id="last"><div data-said="b" data-at={`${last} 40`}>last</div></div>
@@ -544,6 +560,35 @@ describe("a chat at its end", () => {
         grew(40);
         expect(["new", "work", "last"].map((id) => off(c.el.querySelector("#" + id)!))).toEqual([40, 40, 0]);
         expect(c.y("last")).toBe(was);
+      });
+
+      // WebKit, a way begun midway and no frame drawn since: 80px down and up again (kumo, 2026-12-24).
+      test("a rect told as of another moment than the transform: nothing has moved by the difference", () => {
+        const c = begin();
+        c.draw(two(23), 2);
+        grew(23);
+        on(64);
+        const was = c.y("words"), ways = plays.length;
+        stale = 23;
+        grew(0);
+        stale = undefined;
+        grew(0);
+        expect([c.y("words"), plays.length]).toEqual([was, ways]);
+      });
+
+      test("the line of work in another form midway: it goes on, not the words over it in its place", () => {
+        const c = begin();
+        c.draw(two(0, undefined, 1660, <div data-at="1626 28" id="work" key="other" />), 2);
+        grew(0);
+        plays = [];
+        c.draw(two(0, <div data-at="1660 34" id="new" />, 1700, <div data-at="1626 28" id="work" key="other" />), 2);
+        grew(40);
+        on(48);
+        const was = c.y("work");
+        expect(off(c.el.querySelector("#work")!)).toBeGreaterThan(3);
+        c.draw(two(0, <div data-at="1660 34" id="new" />, 1700, <div data-at="1626 28" id="work" key="third" />), 2);
+        grew(0);
+        expect(c.y("work")).toBeCloseTo(was, 0);
       });
 
       test("drawn anew under another key midway: it goes on as it did", async () => {
