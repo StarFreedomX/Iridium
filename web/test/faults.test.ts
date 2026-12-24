@@ -35,7 +35,7 @@ test("one status, many causes: the code decides, not the status", () => {
 
 // A status chosen for words is a guess at the cause. What a status alone tells stays: whether to
 // ask again, that a range is past the end, that a picture is still being written.
-const ALLOWED = new Set(["401", "404", "405", "410", "416", "425", "429", "501", "502", "503", "504", "200", "204", "206", "500"]);
+const ALLOWED = new Set(["401", "404", "405", "410", "416", "425", "429", "501", "502", "503", "504", "200", "202", "204", "206", "500"]);
 const FILES = new Map([["devicekey.ts", ["400", "403"]], ["chat/pictures.tsx", ["422"]], ["chat/channel/cuscreen.tsx", ["403"]]]);
 
 test("no page guesses a cause from a status", () => {

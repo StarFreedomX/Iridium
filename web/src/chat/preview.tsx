@@ -13,6 +13,7 @@ import { parseTable, PREVIEW_ROWS, type PreviewKind } from "./preview-lib";
 import { cameText, getText, type Got } from "./preview-text";
 import { type Lost, lostText, lostWhy } from "./files";
 import { HTMLPreview } from "./html-preview";
+import { Sound, Video } from "./player";
 
 /** The preview of the file at url (served inline), of kind. */
 export default function PreviewBody({ url, name, kind }: { url: string; name: string; kind: PreviewKind }) {
@@ -29,31 +30,13 @@ function PDFPreview({ url, name }: { url: string; name: string }) {
 }
 
 function MediaPreview({ url, name, kind }: { url: string; name: string; kind: "video" | "audio" }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    setFailed(false);
-  }, [url]);
-  if (failed) return <div className="grid min-h-40 place-items-center text-sm text-ink-3">{t("msg.noPreview")}</div>;
-  if (kind === "video") {
-    return (
-      <div className="grid min-h-48 place-items-center p-4">
-        <video
-          controls
-          playsInline
-          preload="metadata"
-          width={960}
-          height={540}
-          src={url}
-          onError={() => setFailed(true)}
-          className="block max-h-[76vh] max-w-full rounded-lg bg-fill shadow-[0_0_0_0.5px_var(--edge)]"
-          aria-label={name}
-        />
-      </div>
-    );
-  }
-  return (
+  return kind === "video" ? (
+    <div className="grid min-h-48 place-items-center p-4">
+      <Video key={url} fit url={url} name={name} />
+    </div>
+  ) : (
     <div className="grid min-h-40 place-items-center px-6 py-8">
-      <audio controls preload="metadata" src={url} onError={() => setFailed(true)} className="w-full max-w-md" aria-label={name} />
+      <Sound key={url} url={url} name={name} />
     </div>
   );
 }

@@ -30,38 +30,31 @@ function mount(node: React.ReactNode) {
 }
 
 describe("a file's preview (media, SVG)", () => {
-  test("a video and a recording play from a copy made to be played; what is downloaded is the file itself", async () => {
-    const { host, render } = mount(
-      <Files
-        session="ch-1"
-        files={[
-          { ref: "v1", name: "demo.mp4", path: "/w/demo.mp4", size: 2_000_000, mime: "video/mp4", kind: "video", mtime: 42, thumb: true, w: 1280, h: 720 },
-          { ref: "a1", name: "voice.wav", path: "/w/voice.wav", size: 600_000, mime: "audio/wav", kind: "audio", mtime: 43 },
-        ]}
-      />,
-    );
-    await render();
+  const VIDEO = { ref: "v1", name: "demo.mp4", path: "/w/demo.mp4", size: 2_000_000, mime: "video/mp4", kind: "video", mtime: 42, thumb: true, w: 1280, h: 720 } as const;
+  const file = "/v1/internal/sessions/ch-1/files/v1";
 
-    expect(host.querySelector("video")!.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/v1?preview=media&v=42");
-    expect(host.querySelector('a[download="demo.mp4"]')!.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/v1?download&v=42");
-
-    expect(host.querySelector("audio")!.getAttribute("src")).toBe("/v1/internal/sessions/ch-1/files/a1?preview=media&v=43");
-    expect(host.querySelector('a[download="voice.wav"]')!.getAttribute("href")).toBe("/v1/internal/sessions/ch-1/files/a1?download&v=43");
+  // Its copy made to be played takes the server a while: never waited for where the file itself plays.
+  test("a video plays from the file itself till its copy is there; what is downloaded is the file", async () => {
+    for (const [status, src] of [[202, `${file}?v=42`], [200, `${file}?preview=media&v=42`]] as const) {
+      const asked = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status }));
+      vi.stubGlobal("fetch", asked);
+      const { host, render } = mount(<Files session="ch-1" files={[VIDEO]} />);
+      await render();
+      await vi.waitFor(() => expect(host.querySelector("video")!.getAttribute("src")).toBe(src));
+      expect(asked.mock.calls[0]).toMatchObject([`${file}?preview=media&v=42`, { method: "HEAD" }]);
+      expect(host.querySelector('a[download="demo.mp4"]')!.getAttribute("href")).toBe(`${file}?download&v=42`);
+      await act(async () => roots.pop()!.unmount());
+    }
   });
 
-  test("Files removes download link when video or audio fails and enters Missing state", async () => {
+  test("a video that is gone fails on the file, then on its copy, and enters the Missing state", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ code: "no_such_file" }), { status: 404 }));
-    const { host, render } = mount(
-      <Files
-        session="ch-1"
-        files={[{ ref: "v2", name: "gone.mp4", path: "/w/gone.mp4", size: 1_000_000, mime: "video/mp4", kind: "video", mtime: 44 }]}
-      />,
-    );
+    const { host, render } = mount(<Files session="ch-1" files={[{ ...VIDEO, ref: "v2", name: "gone.mp4", mtime: 44 }]} />);
     await render();
-    expect(host.querySelector('a[download="gone.mp4"]')).not.toBeNull();
-    await act(async () => {
-      host.querySelector("video")!.dispatchEvent(new Event("error"));
-    });
+    await vi.waitFor(() => expect(host.querySelector("video")!.getAttribute("src")).toContain("/files/v2?v=44"));
+    await act(async () => void host.querySelector("video")!.dispatchEvent(new Event("error")));
+    expect(host.querySelector("video")!.getAttribute("src")).toContain("preview=media");
+    await act(async () => void host.querySelector("video")!.dispatchEvent(new Event("error")));
     await vi.waitFor(() => {
       expect(host.querySelector("video")).toBeNull();
       expect(host.querySelector('a[download="gone.mp4"]')).toBeNull();
@@ -70,6 +63,7 @@ describe("a file's preview (media, SVG)", () => {
   });
 
   test("a video linked in the words opens in a window, played from its copy, the file itself to download", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 200 }));
     const { host, render } = mount(
       <LinkFiles
         session="ch-1"

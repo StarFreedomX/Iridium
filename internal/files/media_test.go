@@ -130,6 +130,30 @@ func TestMediaPreviewCompressionAndVideoThumb(t *testing.T) {
 		t.Fatalf("video preview range: %d len=%d", wr.Code, wr.Body.Len())
 	}
 
+	// Another video, not asked for yet: a HEAD does not wait for its copy, it begins it.
+	other := filepath.Join(dir, "other.mp4")
+	b, err := os.ReadFile(videoPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(other, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(method, path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		s.ServeFile(w, httptest.NewRequest(method, "/files/x?preview=media", nil), path)
+		return w
+	}
+	if w := ask(http.MethodHead, other); w.Code != http.StatusAccepted {
+		t.Fatalf("asked ahead: %d, want 202 while it is made", w.Code)
+	}
+	if w := ask(http.MethodGet, other); w.Code != http.StatusOK || int64(w.Body.Len()) >= vst.Size() {
+		t.Fatalf("waited for: %d len=%d", w.Code, w.Body.Len())
+	}
+	if w := ask(http.MethodHead, other); w.Code != http.StatusOK {
+		t.Fatalf("asked once made: %d", w.Code)
+	}
+
 	// Download always returns the original lossless bytes.
 	wd := httptest.NewRecorder()
 	s.ServeFile(wd, httptest.NewRequest(http.MethodGet, "/files/big.mp4?download", nil), videoPath)
@@ -165,6 +189,26 @@ func TestMediaPreviewCompressionAndVideoThumb(t *testing.T) {
 	}
 	if wa.Body.Len() == 0 || int64(wa.Body.Len()) >= ast.Size() {
 		t.Fatalf("expected a preview smaller than %d bytes, got %d", ast.Size(), wa.Body.Len())
+	}
+
+	// 3. A sound compressed already is its own preview, whatever its size: at once, as it is.
+	m4aPath := filepath.Join(dir, "song.m4a")
+	if out, err := exec.Command(ffmpegPath(), "-nostdin", "-y", "-loglevel", "error",
+		"-f", "lavfi", "-i", "anoisesrc=duration=12", "-c:a", "aac", "-b:a", "256k", m4aPath).CombinedOutput(); err != nil {
+		t.Fatalf("generate test m4a: %v (%s)", err, out)
+	}
+	song, err := os.ReadFile(m4aPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(song) <= audioTranscodeMin {
+		t.Fatalf("test sound too small (%d bytes)", len(song))
+	}
+	if w := ask(http.MethodHead, m4aPath); w.Code != http.StatusOK {
+		t.Fatalf("a compressed sound asked ahead: %d", w.Code)
+	}
+	if w := ask(http.MethodGet, m4aPath); !bytes.Equal(w.Body.Bytes(), song) {
+		t.Fatalf("a compressed sound was compressed again: %d bytes of %d", w.Body.Len(), len(song))
 	}
 }
 

@@ -460,7 +460,9 @@ func (s *Server) nodeFile(w http.ResponseWriter, r *http.Request, sub string) bo
 	}
 	files.ProxyFileHeaders(w.Header(), r, sub, resp.StatusCode, resp.Header)
 	w.WriteHeader(resp.StatusCode)
-	_, _ = io.Copy(w, resp.Body)
+	if r.Method != http.MethodHead { // asked there as a GET (Fetch): its bytes are not read
+		_, _ = io.Copy(w, resp.Body)
+	}
 	return true
 }
 

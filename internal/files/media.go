@@ -28,7 +28,7 @@ const (
 	mediaKeepDen = 10
 
 	mediaProfileV = "v1"
-	mediaProfileA = "a1"
+	mediaProfileA = "a2"
 
 	videoTranscodeTimeout = 90 * time.Second
 	audioTranscodeTimeout = 30 * time.Second
@@ -41,7 +41,14 @@ type mediaJob struct {
 	typ  string
 	ok   bool
 	err  error
+
+	// Closed once a request waits for it: it is then made without a turn (aheadTurn).
+	wanted chan struct{}
+	want   sync.Once
 }
+
+// aheadTurn: the copies made before anyone plays them (a HEAD) are made one at a time.
+var aheadTurn = make(chan struct{}, 1)
 
 var (
 	ffmpegOnce sync.Once
@@ -76,17 +83,30 @@ func browserPlayableVideo(typ string) bool {
 	return false
 }
 
-func browserPlayableAudio(typ string) bool {
+// compressedAudio: a sound compressed already. It plays as it is: compressed again it loses what is
+// heard in music (its highs), for a few KB a second.
+func compressedAudio(typ string) bool {
 	switch baseType(typ) {
-	case "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm":
+	case "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm", "audio/aac":
 		return true
 	}
 	return false
 }
 
-// ServeMediaPreview serves a strongly compressed preview copy of a video or audio file when
-// ffmpeg is available (cached in thumbsDir, with Range + faststart), falling back to the
+func browserPlayableAudio(typ string) bool {
+	switch baseType(typ) {
+	case "audio/wav", "audio/wave", "audio/flac":
+		return true
+	}
+	return compressedAudio(typ)
+}
+
+// ServeMediaPreview serves a strongly compressed preview copy of a video or uncompressed audio file
+// when ffmpeg is available (cached in thumbsDir, with Range + faststart), falling back to the
 // original file when ffmpeg is absent, the file is already tiny, or transcoding fails.
+//
+// A GET waits for the copy. A HEAD does not: 202 while the copy is being made (begun by it), 200
+// once a GET is answered at once. A player asks it ahead and plays the original till then.
 func (s *Service) ServeMediaPreview(w http.ResponseWriter, r *http.Request, path string) {
 	if st, err := os.Stat(path); err == nil {
 		v := r.URL.Query().Get("v")
@@ -95,36 +115,52 @@ func (s *Service) ServeMediaPreview(w http.ResponseWriter, r *http.Request, path
 			r = r.WithContext(context.WithValue(r.Context(), keptKey{}, true))
 		}
 	}
-	if out, typ, ok := s.mediaPreviewFile(r.Context(), path); ok {
-		s.serve(w, r, out, typ, false)
+	job, out, typ := s.mediaPreview(path)
+	if job != nil && r.Method == http.MethodHead {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	s.serve(w, r, path, sniff(path), false)
+	if job != nil {
+		job.want.Do(func() { close(job.wanted) })
+		select {
+		case <-job.done:
+			out, typ = job.path, job.typ
+		case <-r.Context().Done():
+			return
+		}
+	}
+	if out == "" {
+		out, typ = path, sniff(path)
+	}
+	s.serve(w, r, out, typ, false)
 }
 
-func (s *Service) mediaPreviewFile(ctx context.Context, path string) (string, string, bool) {
+// mediaPreview is path's preview copy and its type, or the job making it. Neither: the original is
+// its own preview.
+func (s *Service) mediaPreview(path string) (*mediaJob, string, string) {
 	if !hasFFmpeg() {
-		return "", "", false
+		return nil, "", ""
 	}
 	typ := sniff(path)
 	k := kind(typ)
 	if k != api.FileKindVideo && k != api.FileKindAudio {
-		return "", "", false
+		return nil, "", ""
 	}
 	st, err := os.Stat(path)
 	if err != nil || !st.Mode().IsRegular() {
-		return "", "", false
+		return nil, "", ""
 	}
 	native := (k == api.FileKindVideo && browserPlayableVideo(typ)) || (k == api.FileKindAudio && browserPlayableAudio(typ))
 	if k == api.FileKindVideo && native && st.Size() <= videoTranscodeMin {
-		return "", "", false
+		return nil, "", ""
 	}
-	if k == api.FileKindAudio && native && st.Size() <= audioTranscodeMin {
-		return "", "", false
+	if k == api.FileKindAudio && (compressedAudio(typ) || native && st.Size() <= audioTranscodeMin) {
+		return nil, "", ""
 	}
 	dir := s.thumbsDir()
 	if dir == "" {
-		return "", "", false
+		return nil, "", ""
 	}
 	profile, ext, outTyp := mediaProfileA, ".m4a", "audio/mp4"
 	if k == api.FileKindVideo {
@@ -136,11 +172,11 @@ func (s *Service) mediaPreviewFile(ctx context.Context, path string) (string, st
 	origMark := filepath.Join(dir, key+".orig")
 
 	if fi, err := os.Lstat(target); err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
-		return target, outTyp, true
+		return nil, target, outTyp
 	}
 	if native {
 		if _, err := os.Lstat(origMark); err == nil {
-			return "", "", false
+			return nil, "", ""
 		}
 	}
 
@@ -148,17 +184,15 @@ func (s *Service) mediaPreviewFile(ctx context.Context, path string) (string, st
 	if leader {
 		go func() {
 			defer s.finishMediaJob(key, job)
-			out, otyp, ok, err := s.runMediaTranscode(path, st.Size(), dir, target, origMark, ext, outTyp, k, native)
-			job.path, job.typ, job.ok, job.err = out, otyp, ok, err
+			select {
+			case aheadTurn <- struct{}{}:
+				defer func() { <-aheadTurn }()
+			case <-job.wanted:
+			}
+			job.path, job.typ, job.ok, job.err = s.runMediaTranscode(path, st.Size(), dir, target, origMark, ext, outTyp, k, native)
 		}()
 	}
-
-	select {
-	case <-job.done:
-		return job.path, job.typ, job.ok
-	case <-ctx.Done():
-		return "", "", false
-	}
+	return job, "", ""
 }
 
 func (s *Service) joinMediaJob(key string) (*mediaJob, bool) {
@@ -170,7 +204,7 @@ func (s *Service) joinMediaJob(key string) (*mediaJob, bool) {
 	if j, ok := s.mediaJobs[key]; ok {
 		return j, false
 	}
-	j := &mediaJob{done: make(chan struct{})}
+	j := &mediaJob{done: make(chan struct{}), wanted: make(chan struct{})}
 	s.mediaJobs[key] = j
 	return j, true
 }
@@ -216,7 +250,7 @@ func (s *Service) runMediaTranscode(path string, origSize int64, dir, target, or
 			"-nostdin", "-y", "-loglevel", "error", "-threads", "2",
 			"-i", path,
 			"-vn", "-map", "0:a:0",
-			"-c:a", "aac", "-b:a", "64k", "-ac", "2",
+			"-c:a", "aac", "-b:a", "192k", "-ac", "2",
 			"-movflags", "+faststart",
 			tmpName,
 		}
@@ -228,6 +262,9 @@ func (s *Service) runMediaTranscode(path string, origSize int64, dir, target, or
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if s.o.Logf != nil {
 			s.o.Logf("files: media preview transcode %s failed: %v (%s)", filepath.Base(path), err, strings.TrimSpace(string(out)))
+		}
+		if native {
+			_ = os.WriteFile(origMark, nil, 0o600) // plays as it is, not tried again at each play
 		}
 		return "", "", false, err
 	}

@@ -19,6 +19,7 @@ import { LonePicture, spaceShuts, useGallery } from "./gallery";
 import type { Shot } from "./gallery-lib";
 import { wantDiagrams } from "./diagram";
 import { ahead, lazyAhead } from "../prefetch";
+import { Sound, Video } from "./player";
 import { knownPicDims, pictureBox, rememberPicDims, thumbSide } from "./picdims";
 import { previewKind, previewURL, type PreviewKind } from "./preview-lib";
 
@@ -68,20 +69,7 @@ function Bare({ session, f }: { session: string; f: FileRef }) {
     const poster = f.thumb ? api.thumbURL(session, f.ref, 1024, f.mtime) : undefined;
     return (
       <div className="flex w-full max-w-120 flex-col overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]">
-        <video
-          controls
-          playsInline
-          preload={poster ? "none" : "metadata"}
-          poster={poster}
-          width={f.w || 480}
-          height={f.h || 270}
-          src={mediaSrc}
-          onError={onLost}
-          style={{ aspectRatio: f.w && f.h ? `${f.w} / ${f.h}` : "16 / 9" }}
-          className="block w-full bg-fill"
-          aria-label={name}
-          {...({ loading: "lazy" } as Record<string, string>)}
-        />
+        <Video url={mediaSrc} name={name} poster={poster} w={f.w} h={f.h} onLost={onLost} />
         <MediaFoot name={name} detail={size(f.size)} href={href} />
       </div>
     );
@@ -89,20 +77,7 @@ function Bare({ session, f }: { session: string; f: FileRef }) {
   if (f.kind === "audio") {
     const mediaSrc = api.fileURL(session, f.ref, false, f.mtime, "media");
     const href = api.fileURL(session, f.ref, true, f.mtime);
-    return (
-      <div className="flex w-full max-w-85 flex-col overflow-hidden rounded-lg shadow-[0_0_0_0.5px_var(--edge)]">
-        <audio
-          controls
-          preload="none"
-          src={mediaSrc}
-          onError={onLost}
-          className="block w-full px-2 pt-2"
-          aria-label={name}
-          {...({ loading: "lazy" } as Record<string, string>)}
-        />
-        <MediaFoot name={name} detail={size(f.size)} href={href} />
-      </div>
-    );
+    return <Sound url={mediaSrc} name={name} detail={size(f.size)} href={href} onLost={onLost} />;
   }
   return <FileCard name={name} detail={size(f.size)} href={api.fileURL(session, f.ref, true, f.mtime)} view={url} mime={f.mime} code={CODE.test(f.name)} />;
 }
@@ -355,7 +330,7 @@ function DownloadKey({ href, name }: { href: string; name: string }) {
   );
 }
 
-/** Name, size and original-file download key below inline video/audio controls. */
+/** Name, size and original-file download key below a video. */
 function MediaFoot({ name, detail, href }: { name: string; detail: string; href: string }) {
   return (
     <div data-nopick="" className="flex items-center gap-2 py-1 pr-1.5 pl-3">
