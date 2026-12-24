@@ -39,6 +39,22 @@ func TestFit(t *testing.T) {
 	if out[0].Left != 1000 {
 		t.Fatalf("cut: %d left", out[0].Left)
 	}
+	// What was said on the way fills the room people's words and replies leave, in order; it is
+	// not counted as left out.
+	mixed := []Msg{{Seq: 1, Body: "use green"}}
+	for i := 2; i <= 40; i++ {
+		mixed = append(mixed, Msg{Seq: int64(i), Body: "running the tests", Passing: true})
+	}
+	mixed = append(mixed, Msg{Seq: 41, Body: "all pass"}, Msg{Seq: 42, Body: "go on"})
+	out, more = Fit(mixed, true)
+	if len(out) != MaxMsgs || more != 0 || out[0].Seq != 1 || out[1].Seq != 24 || out[17].Seq != 40 || out[18].Seq != 41 || out[19].Seq != 42 {
+		t.Fatalf("mixed: %d more %d: %+v", len(out), more, out)
+	}
+	// Words that take all the room leave none to what was said on the way.
+	out, more = Fit([]Msg{{Seq: 1, Body: strings.Repeat("a", 3000)}, {Seq: 2, Body: strings.Repeat("b", 3900)}, {Seq: 3, Body: strings.Repeat("c", 200), Passing: true}}, false)
+	if len(out) != 1 || more != 1 || out[0].Seq != 2 {
+		t.Fatalf("no room: %d more %d", len(out), more)
+	}
 	// Not inside an escape.
 	if s, _ := cutBody("ab&amp;cd", 4); s != "ab" {
 		t.Fatalf("cut in an escape: %q", s)
