@@ -129,3 +129,14 @@ export function qingmingDay(year: number): number {
   }
   return 5;
 }
+
+/** Day of December (21 or 22) on which Winter Solstice (冬至) falls in China Standard Time (UTC+8).
+ *  Uses the 21st-century solar-term formula with the 2021 ShouXing correction (verified 2020-2040). */
+export function dongzhiDay(year: number): number {
+  if (year === 2021) return 21;
+  if (year >= 2000 && year <= 2099) {
+    const yy = year % 100;
+    return Math.floor(yy * 0.2422 + 21.94) - Math.floor(yy / 4);
+  }
+  return 22;
+}

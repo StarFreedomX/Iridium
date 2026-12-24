@@ -146,6 +146,21 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
             <Switch label={t(`flavor.${k}`)} on={choices[k]} onChange={(v) => chooseFun(k, v)} />
           </Field>
         ))}
+        <Field label={t("flavor.dongzhiFood")}>
+          <div className="flex items-center gap-1">
+            {(["dumpling", "tangyuan"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={choices.dongzhiFood === v}
+                onClick={() => chooseFun("dongzhiFood", v)}
+                className={cn("g-press min-h-7 rounded-md px-2.5 text-xs pointer-coarse:min-h-9", choices.dongzhiFood === v ? "g-picked text-ink" : "text-ink-3 hover:g-picked")}
+              >
+                {t(`flavor.${v}`)}
+              </button>
+            ))}
+          </div>
+        </Field>
       </Block>
       <PackShelf />
     </div>

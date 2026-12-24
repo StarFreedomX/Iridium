@@ -1716,3 +1716,159 @@
     animation: none;
   }
 }
+/* === Winter Solstice (Dongzhi) === */
+.fx-dz-hearth {
+  position: absolute;
+  left: 22px;
+  top: -27.5px;
+  width: 38px;
+  height: 30px;
+  pointer-events: none;
+  z-index: 6;
+}
+.fx-dz-hearth svg {
+  display: block;
+  width: 38px;
+  height: 30px;
+  overflow: visible;
+  filter: drop-shadow(0 1px 3px rgba(52, 22, 16, 0.2));
+}
+[data-theme="dark"] .fx-dz-hearth svg {
+  filter: drop-shadow(0 0 7px rgba(255, 138, 62, 0.24)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.48));
+}
+.fx-dz-hearth .hearth-ember {
+  transition: filter 200ms ease, opacity 200ms ease;
+}
+.fx-dz-hearth.stoked .hearth-ember {
+  filter: brightness(1.38) drop-shadow(0 0 6px rgba(255, 168, 72, 0.95));
+}
+
+.fx-dz-plum-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  will-change: opacity, mask-image;
+}
+.fx-dz-plum-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 176px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.fx-dz-plum-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -14px -72px;
+  background: radial-gradient(ellipse 136px 26px at 52% 52%, rgba(252, 232, 234, 0.22), rgba(204, 218, 236, 0.14) 56%, transparent 100%);
+  pointer-events: none;
+}
+[data-theme="dark"] .fx-dz-plum-wrap::before {
+  background: radial-gradient(ellipse 138px 26px at 52% 52%, rgba(236, 178, 178, 0.18), rgba(168, 196, 232, 0.11) 56%, transparent 100%);
+}
+.fx-dz-plum-inner {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fx-dz-plum-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fx-dz-plum-wrap .winter-bird {
+  transform-origin: 0px 0px;
+}
+.fx-dz-plum-stage.lit .winter-bird {
+  animation: fx-bird-tilt 4.2s ease-in-out infinite;
+}
+.fx-dz-plum-stage.lit .fx-dz-plum-wrap.chirping .winter-bird {
+  animation: fx-bird-chirp 0.72s cubic-bezier(0.22, 1, 0.36, 1) 2;
+}
+.fx-dz-plum-wrap .plum-flower {
+  transition: filter 260ms ease, opacity 260ms ease;
+}
+.fx-dz-plum-wrap .plum-flower.lit {
+  filter: brightness(1.34) drop-shadow(0 0 5px rgba(255, 112, 124, 0.92));
+}
+@keyframes fx-bird-tilt {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(2.6deg);
+  }
+}
+@keyframes fx-bird-chirp {
+  0%, 100% {
+    transform: rotate(0deg) translateY(0px);
+  }
+  35% {
+    transform: rotate(-5.8deg) translateY(-1.8px);
+  }
+  70% {
+    transform: rotate(4.2deg) translateY(-0.6px);
+  }
+}
+@container (max-width: 360px) {
+  .fx-dz-hearth {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-dz-plum-stage.lit .winter-bird,
+  .fx-dz-plum-stage.lit .fx-dz-plum-wrap.chirping .winter-bird {
+    animation: none;
+  }
+}
+[data-still] .fx-dz-plum-stage.lit .winter-bird,
+[data-still] .fx-dz-plum-stage.lit .fx-dz-plum-wrap.chirping .winter-bird {
+  animation: none;
+}
+
+.fx-send-hook[data-festival="dongzhi"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 4px rgba(32, 62, 74, 0.22));
+  animation: fx-bowl-bob 3.6s ease-in-out infinite;
+}
+[data-theme="dark"] .fx-send-hook[data-festival="dongzhi"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 6px rgba(176, 224, 228, 0.22)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+.fx-dz-hearth .hearth-ember {
+  animation: fx-ember-breathe 2.8s ease-in-out infinite;
+}
+@keyframes fx-bowl-bob {
+  0%, 100% {
+    transform: translateY(0.3px);
+  }
+  50% {
+    transform: translateY(-0.9px);
+  }
+}
+@keyframes fx-ember-breathe {
+  0%, 100% {
+    opacity: 0.84;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-read-back] .fx-dz-hearth .hearth-ember,
+[data-fx-paused="1"] .fx-send-hook[data-festival="dongzhi"] .fx-send-emblem,
+[data-fx-paused="1"] .fx-dz-hearth .hearth-ember,
+[data-fx-paused="1"] .fx-dz-plum-stage.lit .winter-bird,
+[data-fx-paused="1"] .fx-dz-plum-stage.lit .fx-dz-plum-wrap.chirping .winter-bird,
+[data-still] .fx-send-hook[data-festival="dongzhi"] .fx-send-emblem,
+[data-still] .fx-dz-hearth .hearth-ember {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-send-hook[data-festival="dongzhi"] .fx-send-emblem,
+  .fx-dz-hearth .hearth-ember {
+    animation: none;
+  }
+}

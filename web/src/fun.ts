@@ -5,12 +5,17 @@ import type { Season } from "./season";
 import { keep, kept } from "./ui";
 
 const KEY = "fun";
+export type DongzhiFood = "dumpling" | "tangyuan";
 type Choices = {
   wine: boolean;
   walkers: boolean;
   rainbow: boolean;
   season: Season;
+  dongzhiFood: DongzhiFood;
 };
+export function readDongzhiFood(raw: string | null): DongzhiFood {
+  return raw === "tangyuan" ? "tangyuan" : "dumpling";
+}
 export function readSeason(raw: string | null): Season {
   if (raw === "off" || raw === "auto" || raw === "flow" || raw === "spring" || raw === "summer" || raw === "autumn" || raw === "winter") {
     return raw;
@@ -24,6 +29,7 @@ function read(): Choices {
     walkers: kept("fun:walkers") !== "0",
     rainbow: kept("fun:rainbow") !== "0",
     season: readSeason(kept("fun:season")),
+    dongzhiFood: readDongzhiFood(kept("fun:dongzhiFood")),
   };
 }
 

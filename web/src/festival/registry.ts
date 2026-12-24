@@ -10,6 +10,7 @@ const LOADERS: Record<FestivalId, () => Promise<{ default: FestivalSceneDef }>> 
   midautumn: () => import("./scenes/midautumn"),
   chongyang: () => import("./scenes/chongyang"),
   halloween: () => import("./scenes/halloween"),
+  dongzhi: () => import("./scenes/dongzhi"),
   christmas: () => import("./scenes/christmas"),
 };
 

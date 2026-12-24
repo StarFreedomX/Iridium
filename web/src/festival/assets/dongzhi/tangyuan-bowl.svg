@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 84 84">
+  <defs>
+    <linearGradient id="dzt-bowl" x1="0" y1=".36" x2=".98" y2=".54">
+      <stop offset="0" stop-color="#397481"/>
+      <stop offset="0.2" stop-color="#84bcc4"/>
+      <stop offset="0.4" stop-color="#d9f4ef"/>
+      <stop offset="0.6" stop-color="#b1e0e0"/>
+      <stop offset="0.8" stop-color="#69a6ac"/>
+      <stop offset="1" stop-color="#285966"/>
+    </linearGradient>
+    <linearGradient id="dzt-blue" x1="0" y1=".46" x2=".93" y2=".28">
+      <stop offset="0" stop-color="#184660"/>
+      <stop offset="0.25" stop-color="#306787"/>
+      <stop offset="0.5" stop-color="#25567d"/>
+      <stop offset="0.75" stop-color="#1c4968"/>
+      <stop offset="1" stop-color="#0f394b"/>
+    </linearGradient>
+    <linearGradient id="dzt-metal" x1=".2" y1=".3" x2=".78" y2=".8">
+      <stop offset="0" stop-color="#985d21"/>
+      <stop offset="0.5" stop-color="#edbf6d"/>
+      <stop offset="1" stop-color="#d48925"/>
+    </linearGradient>
+    <linearGradient id="dzt-rim" x1=".28" y1=".05" x2=".3" y2=".9">
+      <stop offset="0" stop-color="#749eaf"/>
+      <stop offset="0.25" stop-color="#a1c4cc"/>
+      <stop offset="0.5" stop-color="#cff0f1"/>
+      <stop offset="0.75" stop-color="#edfffb"/>
+      <stop offset="1" stop-color="#78acb2"/>
+    </linearGradient>
+    <linearGradient id="dzt-inside" x1=".32" y1="0" x2=".5" y2="1">
+      <stop offset="0" stop-color="#306076"/>
+      <stop offset="0.333" stop-color="#5d898d"/>
+      <stop offset="0.667" stop-color="#b9d9cf"/>
+      <stop offset="1" stop-color="#e4f4ee"/>
+    </linearGradient>
+    <linearGradient id="dzt-spoon" x1="0" y1=".06" x2=".9" y2=".8">
+      <stop offset="0" stop-color="#89b5b7"/>
+      <stop offset="0.333" stop-color="#fffdf4"/>
+      <stop offset="0.667" stop-color="#e6e8e0"/>
+      <stop offset="1" stop-color="#b2c5cf"/>
+    </linearGradient>
+    <linearGradient id="dzt-soup" x1=".3" y1=".07" x2=".4" y2=".94">
+      <stop offset="0" stop-color="#c58639"/>
+      <stop offset="0.25" stop-color="#f6ca80"/>
+      <stop offset="0.5" stop-color="#fce5af"/>
+      <stop offset="0.75" stop-color="#ffe5b4"/>
+      <stop offset="1" stop-color="#f2ba6e"/>
+    </linearGradient>
+    <radialGradient id="dzt-rice" cx=".39" cy=".3" r=".65">
+      <stop stop-color="#ffffff"/><stop offset=".44" stop-color="#fffef8"/>
+      <stop offset=".6" stop-color="#f8f2e2"/><stop offset=".88" stop-color="#c8b28d"/>
+      <stop offset="1" stop-color="#c6aa89"/>
+    </radialGradient>
+    <radialGradient id="dzt-riceb" cx=".58" cy=".25" r=".68">
+      <stop stop-color="#fff"/><stop offset=".52" stop-color="#fffefc"/>
+      <stop offset=".81" stop-color="#e4ddcc"/><stop offset="1" stop-color="#b19981"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path fill="url(#dzt-bowl)" stroke="#25495d" stroke-width="1.75" d="M26 68H58L57 77Q42 82 27 77Z"/>
+    <path fill="none" stroke="url(#dzt-blue)" stroke-width="1.7" d="M27 75Q42 79 57 75"/>
+    <path fill="url(#dzt-bowl)" stroke="#356070" stroke-width="1.5" d="M3 34Q6 73 42 75Q78 73 81 34Z"/>
+    <path fill="url(#dzt-blue)" d="M5 43C15 59 69 59 79 43Q78 46 76 50C60 62 24 62 8 50Z"/>
+    <path fill="url(#dzt-blue)" d="M42 72Q33 67 42 59Q51 67 42 72ZM39 71Q28 72 24 61Q35 60 39 71ZM45 71Q49 61 60 61Q54 72 45 71ZM26 67Q18 66 13 55Q22 57 26 67ZM58 67Q62 57 71 55Q66 66 58 67Z"/>
+    <path fill="#d9f8f3" d="M27 70Q17 67 12 56Q22 66 27 70Z"/>
+    <ellipse cx="42" cy="34" rx="39.6" ry="19.7" fill="url(#dzt-rim)" stroke="#376674" stroke-width="1.5"/>
+    <ellipse cx="42" cy="33" rx="36.5" ry="16.7" fill="url(#dzt-inside)"/>
+    <path fill="url(#dzt-soup)" d="M8 37C10 17 73 18 76 37C71 54 14 54 8 37Z"/>
+    <g class="porcelain-spoon">
+      <g fill="#183c4d" transform="translate(75.5 24.6) rotate(38)">
+        <ellipse rx="4.4" ry="1.75" opacity=".11"/>
+        <ellipse rx="3.75" ry="1.4" opacity=".19"/>
+        <ellipse rx="3" ry="1.12" opacity=".17"/>
+      </g>
+      <path fill="#d59d58" opacity=".43" d="M65.45 31.5L63.25 34.5Q67.8 36.4 71.18 31.5Z"/>
+      <path fill="#fff2cd" opacity=".6" d="M65.75 31.4L64.66 33.1Q68.3 34.34 70.5 31.4Z"/>
+      <path fill="#789da9" stroke="#4e7383" stroke-width=".76" d="M65.36 31.4L74.98 13.98A4.15 4.15 0 0 1 81.82 18.68L71.38 31.4Z"/>
+      <path fill="url(#dzt-spoon)" d="M65.49 31.4L75.11 14.1A3.39 3.39 0 0 1 80.72 17.92L69.66 31.4Z"/>
+      <path fill="#fffefa" d="M66.76 30.5L75.97 14.75Q77.67 11.8 80.31 14.3Q78.85 13.52 77.26 15.48Z"/>
+      <path fill="#ffe1a8" opacity=".61" d="M64.78 31.89L65.44 30.45Q67.85 31.05 72.59 30.45L71.44 31.89Z"/>
+      <path fill="#fff6d8" d="M64.19 31.17Q67.45 31.31 72.4 31.11Q71.92 32.63 67.94 32.27Q65.13 32.24 64.19 31.17Z"/>
+    </g>
+    <g>
+      <ellipse cx="26.5" cy="33.3" rx="11.9" ry="5.8" fill="#c78236" opacity=".37"/>
+      <ellipse transform="translate(-3 0)" cx="54.5" cy="32.7" rx="12.1" ry="5.9" fill="#bb762f" opacity=".37"/>
+      <path fill="url(#dzt-riceb)" d="M15.8 32.9C15.9 26.8 20.3 21.9 26.4 21.9C32.4 21.9 37.1 26.6 37.1 32.8C37 39.4 16.1 39.5 15.8 32.9Z"/>
+      <path transform="translate(-3 0)" fill="url(#dzt-rice)" d="M43.6 32C43.6 25.6 48.5 20.8 54.5 20.8C60.6 20.8 65.5 25.4 65.5 31.7C65.4 38.5 43.8 38.5 43.6 32Z"/>
+      <path fill="#ffca76" opacity=".45" d="M15.8 32Q25.8 39.6 37.2 32C37 39.9 16.3 39.9 15.8 32Z"/>
+      <path fill="#ffca76" opacity=".45" transform="translate(-3 0)" d="M43.6 31.3Q54.6 38 65.6 31.4C65.6 39.2 43.7 39.1 43.6 31.3Z"/>
+      <path fill="none" stroke="#fff9d8" stroke-width=".85" d="M14 33Q15 37 24 37.4"/>
+      <path fill="none" stroke="#fff9d8" stroke-width=".85" transform="translate(-3 0)" d="M55 36.8Q64 36.8 67 32.6"/>
+      <ellipse cx="40.5" cy="41" rx="12.7" ry="6.15" fill="#c57f30" opacity=".39"/>
+      <path fill="url(#dzt-rice)" d="M29.1 40.8C29 34.6 34.3 29.4 40.5 29.4C46.8 29.4 52.1 34.4 52 40.8C51.8 48.4 29.7 48.4 29.1 40.8Z"/>
+      <path fill="#ffcc75" opacity=".50" d="M29.1 40Q39.5 47.1 52 40.1C51.6 48.3 30.1 48.4 29.1 40Z"/>
+      <path fill="none" stroke="#fffae3" stroke-width="1" d="M27.6 40.8Q29.6 46.6 40.2 46.7M49.6 45.2Q53.1 43.5 53.4 40.6"/>
+      <path fill="#fff" d="M18 31Q18 25 25 24Q21 26 18 31Z"/>
+      <path fill="#fff" transform="translate(-3 0)" d="M46 30Q46 24 53 23Q48 25 46 30Z"/>
+      <path fill="#fff" d="M32 39Q32 33 39 32Q34 33 32 39Z"/>
+    </g>
+    <path fill="none" stroke="#fffae1" stroke-width="1.1" d="M11 37Q12 40 18 42M67 41L72 38M36 25Q39 24 42 25M56 44Q59 44 61 43"/>
+    <g fill="url(#dzt-metal)">
+      <path transform="translate(4 16) scale(.77)" d="M18 30C13 24 22 23 19 29C25 25 25 34 19 31C23 37 14 37 18 31C11 35 12 26 18 30Z"/>
+      <path transform="translate(18 13) scale(.77)" d="M58 34C52 28 62 27 59 33C65 29 65 38 59 35C63 41 54 41 58 35C51 39 52 30 58 34Z"/>
+      <path transform="translate(18 15) scale(.7)" d="M40 40C35 35 43 34 41 39C46 36 46 43 41 41C44 46 37 46 40 41C35 44 35 36 40 40Z"/>
+      <path d="M25 43Q21 39 20 42Q22 44 25 43ZM53 40Q54 37 57 38Q56 41 53 40Z"/>
+    </g>
+    <path d="M6 37Q21 58 70 45Q48 57 29 52Q10 48 6 37Z" fill="#fcfffd"/>
+  </g>
+</svg>
+

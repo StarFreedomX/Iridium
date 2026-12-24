@@ -31,6 +31,6 @@ export type FestivalInstance = {
 export type FestivalSceneDef = {
   id: FestivalId;
   /** Returns scoped SVG markup for the empty-state 28x28 send button ornament. */
-  sendEmblem: (scope: string) => string;
+  sendEmblem: (scope: string, variant?: string) => string;
   mount: (ctx: FestivalMountContext) => FestivalInstance;
 };

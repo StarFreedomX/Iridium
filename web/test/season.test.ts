@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { activeFestival, festivalForDate } from "../src/festival/calendar";
-import { qingmingDay, springZodiacIndex, toLunarDate } from "../src/festival/lunar";
-import { readSeason } from "../src/fun";
+import { dongzhiDay, qingmingDay, springZodiacIndex, toLunarDate } from "../src/festival/lunar";
+import { readDongzhiFood, readSeason } from "../src/fun";
 import { frost } from "../src/season";
 
 test("auto follows the four solar-term seasons across the year and respects pinned or off modes", () => {
@@ -23,7 +23,8 @@ test("auto follows the four solar-term seasons across the year and respects pinn
 });
 
 test("festival calendar activates Christmas on Dec 23-26 in flow/auto and stays off for pinned seasons or off", () => {
-  expect(festivalForDate(new Date(2026, 11, 22))).toBeNull();
+  expect(festivalForDate(new Date(2026, 11, 20))).toBeNull();
+  expect(festivalForDate(new Date(2026, 11, 22))).toBe("dongzhi");
   expect(festivalForDate(new Date(2026, 11, 23))).toBe("christmas");
   expect(festivalForDate(new Date(2026, 11, 24))).toBe("christmas");
   expect(festivalForDate(new Date(2026, 11, 25))).toBe("christmas");
@@ -218,4 +219,32 @@ test("festival calendar activates Halloween Oct 30-Nov 1 with lunar Chongyang pr
   expect(festivalForDate(new Date(2025, 10, 1))).toBe("halloween");
   expect(activeFestival("flow", new Date(2026, 9, 31))).toBe("halloween");
   expect(activeFestival("autumn", new Date(2026, 9, 31))).toBeNull();
+});
+
+test("festival calendar activates Dongzhi for 2 days ending Dec 21/22 with zero overlap with Christmas", () => {
+  expect(dongzhiDay(2021)).toBe(21);
+  expect(dongzhiDay(2025)).toBe(21);
+  expect(dongzhiDay(2026)).toBe(22);
+  expect(dongzhiDay(2027)).toBe(22);
+  expect(dongzhiDay(2028)).toBe(21);
+
+  // 2025: Dec 21 -> Dec 20..21
+  expect(festivalForDate(new Date(2025, 11, 19))).toBeNull();
+  expect(festivalForDate(new Date(2025, 11, 20))).toBe("dongzhi");
+  expect(festivalForDate(new Date(2025, 11, 21))).toBe("dongzhi");
+  expect(festivalForDate(new Date(2025, 11, 22))).toBeNull();
+
+  // 2026: Dec 22 -> Dec 21..22, then Dec 23 -> Christmas (clean handoff)
+  expect(festivalForDate(new Date(2026, 11, 20))).toBeNull();
+  expect(festivalForDate(new Date(2026, 11, 21))).toBe("dongzhi");
+  expect(festivalForDate(new Date(2026, 11, 22))).toBe("dongzhi");
+  expect(festivalForDate(new Date(2026, 11, 23))).toBe("christmas");
+  expect(activeFestival("flow", new Date(2026, 11, 22))).toBe("dongzhi");
+  expect(activeFestival("winter", new Date(2026, 11, 22))).toBeNull();
+
+  // North/South preference defaults to dumpling and accepts tangyuan
+  expect(readDongzhiFood(null)).toBe("dumpling");
+  expect(readDongzhiFood("")).toBe("dumpling");
+  expect(readDongzhiFood("dumpling")).toBe("dumpling");
+  expect(readDongzhiFood("tangyuan")).toBe("tangyuan");
 });

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 84 84">
+  <defs>
+    <linearGradient id="dzd-glaze" x1="0" y1=".36" x2=".98" y2=".54">
+      <stop stop-color="#397481"/><stop offset=".2" stop-color="#84bcc4"/><stop offset=".4" stop-color="#d9f4ef"/><stop offset=".6" stop-color="#b1e0e0"/><stop offset=".8" stop-color="#69a6ac"/><stop offset="1" stop-color="#285966"/>
+    </linearGradient>
+    <linearGradient id="dzd-blue" x1="0" y1=".46" x2=".93" y2=".28">
+      <stop stop-color="#184660"/><stop offset=".25" stop-color="#306787"/><stop offset=".5" stop-color="#25567d"/><stop offset=".75" stop-color="#1c4968"/><stop offset="1" stop-color="#0f394b"/>
+    </linearGradient>
+    <linearGradient id="dzd-rim" x1=".28" y1=".05" x2=".3" y2=".9">
+      <stop stop-color="#749eaf"/><stop offset=".32" stop-color="#cbe5ea"/><stop offset=".78" stop-color="#edfdfb"/><stop offset="1" stop-color="#90bfc5"/>
+    </linearGradient>
+    <radialGradient id="dzd-dish" cx=".5" cy=".69" r=".69">
+      <stop stop-color="#f3ffff"/><stop offset=".64" stop-color="#c1e3e3"/><stop offset=".93" stop-color="#679a9f"/><stop offset="1" stop-color="#548894"/>
+    </radialGradient>
+    <radialGradient id="dzd-shade"><stop stop-color="#5c422f" stop-opacity=".83"/><stop offset=".69" stop-color="#634938" stop-opacity=".48"/><stop offset="1" stop-color="#523e30" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dzd-skin" cx=".4" cy=".36" r=".69">
+      <stop stop-color="#fffdf8"/><stop offset=".47" stop-color="#fffaf2"/><stop offset=".73" stop-color="#ecdbbf"/><stop offset=".92" stop-color="#ceb998"/><stop offset="1" stop-color="#aa8a66"/>
+    </radialGradient>
+    <linearGradient id="dzd-seam" x1=".45" y1="0" x2=".56" y2=".86">
+      <stop stop-color="#fffefb"/><stop offset=".35" stop-color="#f8ecd5"/><stop offset=".64" stop-color="#f3dfbf"/><stop offset="1" stop-color="#c29465"/>
+    </linearGradient>
+    <linearGradient id="dzd-fold" x1=".18" y1=".1" x2=".9" y2=".34">
+      <stop stop-color="#996840"/><stop offset=".41" stop-color="#d9b691"/><stop offset="1" stop-color="#fbe5bf"/>
+    </linearGradient>
+    <linearGradient id="dzd-tuck" x1=".23" y1=".1" x2=".78" y2=".91">
+      <stop stop-color="#fff"/><stop offset=".56" stop-color="#f6e9c8"/><stop offset="1" stop-color="#ad875b"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path fill="url(#dzd-glaze)" stroke="#25495d" stroke-width="1.5" d="M23 62H61L59 69Q42 74 25 69Z"/>
+    <path fill="none" stroke="url(#dzd-blue)" stroke-width="1.4" d="M25 67.5Q42 72 59 67.5"/>
+    <path fill="url(#dzd-glaze)" stroke="#356070" stroke-width="1.5" d="M2 40.5C3 55 16 67 42 67S81 55 82 40.5Z"/>
+    <path fill="url(#dzd-blue)" d="M3.5 46C11 62 73 62 80.5 46Q78 53 73 56C60 65 24 65 11 56Q5 52 3.5 46Z"/>
+    <ellipse cx="42" cy="40.5" rx="40" ry="19.9" fill="url(#dzd-rim)" stroke="#285868" stroke-width="1.6"/>
+    <ellipse cx="42" cy="40.5" rx="36.95" ry="17.5" fill="url(#dzd-dish)" stroke="url(#dzd-blue)" stroke-width="1.33"/>
+    <path fill="#e8ffff" d="M6 46Q14 55 36 59Q16 58 6 46Z"/>
+    <path fill="none" stroke="#36697c" stroke-width=".6" d="M9 42C16 60 68 60 75 42" opacity=".5"/>
+    <g transform="translate(26.2 34) rotate(-25) scale(0.717 0.91)">
+      <ellipse cy="6" rx="21" ry="7" fill="url(#dzd-shade)"/>
+      <path fill="url(#dzd-skin)" stroke="#af8e68" stroke-width=".77" d="M-23 -6.7Q-24 -9 -20 -8Q-16 -8 -13 -11C-11 -13.5 -9 -11.7 -7 -14Q-4 -16 0 -14.5Q4 -16.3 7 -14Q11 -14 13 -11C16 -11 17 -8 21 -10Q26 -11 23 -6Q20 -3 19.5 1C15 13 -8 14 -17 5C-20 2 -19 -2 -23 -6.7Z"/>
+      <path fill="url(#dzd-tuck)" d="M-23 -8Q-13 -5 -12 3L-16 5Q-19 3 -20 -2ZM13 -4L22 -9L21 -4Q18 1 17 5Q15 -2 13 -4Z"/>
+      <path fill="url(#dzd-seam)" d="M-23 -7.9Q-16 -7 -13 -11C-11 -13.5 -9 -11.7 -7 -14Q-4 -16 0 -14.5Q4 -16.3 7 -14Q11 -14 13 -11C16 -11 17 -8 22 -10C19 -6 16 -1 13 .2C11 -2 6 -6 0 -6Q-8 -6 -14 1Q-17 -4 -23 -7.9Z"/>
+      <path fill="url(#dzd-fold)" d="M-21 -7Q-16 -7 -13 -10Q-16 -7 -11 -2Q-16 -4 -21 -7ZM-13 -10Q-11 -12 -8 -12Q-11 -10 -6 -4Q-11 -5 -13 -10ZM-6 -12Q-1 -14 0 -13C-3 -11 -1 -8 2 -5Q-5 -7 -6 -12ZM3 -13Q10 -13 9 -10Q9 -7 6 -4Q7 -11 3 -13ZM11 -11Q14 -10 16 -8L12 -1Q12 -8 11 -11ZM16 -7L23 -9L18 -5L15 -2Z"/>
+      <path fill="#fffdf9" d="M-23 -8Q-17 -7.5 -13 -11Q-15 -8 -19 -7L-14 -2ZM-13 -11Q-11 -13 -8 -12Q-11 -12 -12 -9ZM-9 -10Q-9 -13.5 -4 -14L-6 -12Q-6 -10 -3 -6Q-8 -6 -9 -10ZM0 -14C6 -16 8 -10 5 -6Q5 -12 0 -14ZM7 -13C13 -12 13 -9 10 -4Q11 -11 7 -13ZM13 -10Q16 -8 20 -9L15 -6Z"/>
+      <path fill="#fff" opacity=".94" d="M-11 1Q-6 -5 2 -4Q-6 -3 -11 1ZM6 -2Q11 -2 12 2Q9 -1 6 -2Z"/>
+      <path fill="#ad885c" opacity=".26" d="M-16 5Q-3 12 14 6.5Q4 15 -11 8Z"/>
+    </g>
+    <g transform="translate(57.2 32.1) rotate(28) scale(0.795 0.97)">
+      <ellipse cy="6" rx="21" ry="7" fill="url(#dzd-shade)"/>
+      <path fill="url(#dzd-skin)" stroke="#b29271" stroke-width=".82" d="M-22 -3Q-18 -4 -17 -7Q-15 -11 -12 -10Q-10 -14 -4 -13Q-2 -16 3 -15Q5 -14 8 -14Q12 -12 14 -9C17 -8 22 -7 22 -3Q19 -1 19 1Q15 11 0 11C-10 11 -15 7 -18 3Q-21 2 -22 -3Z"/>
+      <path fill="url(#dzd-seam)" d="M-22 -3Q-18 -4 -17 -7Q-15 -11 -12 -10Q-10 -14 -4 -13Q-2 -16 3 -15Q5 -14 8 -14Q12 -12 14 -9C17 -8 22 -7 22 -3Q19 -4 16 3C10 -9 -6 -10 -16 2Z"/>
+      <path fill="url(#dzd-fold)" d="M-19 -3Q-17 -5 -15 -8Q-15 -3 -12 -2Q-16 -1 -19 -3ZM-12 -9Q-12 -10 -7 -12Q-10 -8 -5 -4Q-11 -5 -12 -9ZM-4 -12Q-2 -14 3 -13Q-2 -11 1 -6C-2 -6 -3 -8 -4 -12ZM5 -13C9 -13 11 -10 8 -5Q8 -10 5 -13ZM13 -9L17 -7Q15 -5 16 0Q11 -4 13 -9Z"/>
+      <path fill="#fff" d="M-17 -7L-15 -9L-13 -9Q-16 -8 -17 -6ZM-10 -9Q-8 -13 -4 -12Q-8 -9 -5 -6Q-9 -6 -10 -9ZM1 -11Q2 -14 6 -11Q4 -8 6 -6Q1 -7 1 -11ZM10 -11Q13 -9 10 -5Q12 -6 10 -11Z"/>
+      <path fill="#fff" d="M-10 1Q-7 -4 0 -4Q-6 -3 -10 1ZM4 -4Q10 -3 13 2Q10 -2 4 -4Z"/>
+    </g>
+    <g transform="translate(42 45.5) rotate(-4) scale(1.045 0.97)">
+      <ellipse cy="6" rx="21" ry="7" fill="url(#dzd-shade)"/>
+      <ellipse rx="21.8" ry="12.8" cy="-3" opacity=".40" fill="url(#dzd-shade)"/>
+      <path fill="url(#dzd-tuck)" stroke="#a2896b" stroke-width=".97" d="M-24 -10Q-25 -13 -21 -11Q-17 -8 -13 -11L-8 -12Q-5 -17 -1 -15Q3 -17 6 -14Q9 -14 12 -11C17 -7 20 -12 23 -12Q25 -12 24 -9L19 1C13 14 -10 15 -18 3Z"/>
+      <path fill="url(#dzd-skin)" d="M-18 -.7C-12 -10 -1 -10 7 -9Q14 -6 18 0C16 9 6 11 0 11Q-14 10 -18 -.7Z"/>
+      <path fill="url(#dzd-seam)" d="M-24 -10Q-25 -13 -21 -11Q-17 -8 -13 -11L-8 -12Q-5 -17 -1 -15Q3 -17 6 -14Q9 -14 12 -11C17 -7 20 -12 23 -12Q25 -12 24 -9Q18 -6 16 0Q14 -4 10 -4Q8 -5 4 -5Q-2 -7 -8 -4Q-13 -4 -16 0Q-17 -4 -24 -10Z"/>
+      <path fill="url(#dzd-fold)" d="M-22 -10Q-18 -8 -14 -10Q-17 -7 -13 -3Q-18 -5 -22 -10ZM-14 -9Q-12 -12 -8 -12C-13 -7 -6 -8 -7 -3Q-14 -5 -14 -9ZM-7 -13Q-4 -16 -2 -14C-6 -11 -1 -10 -2 -5Q-7 -8 -9 -8Z M-1 -14Q1 -16 4 -14Q1 -12 4 -6Q-1 -8 -1 -14ZM6 -13Q10 -13 10 -8Q8 -7 8 -3Q5 -9 6 -13ZM12 -11Q16 -9 18 -10Q14 -8 14 -2Q10 -5 12 -11ZM22 -10Q22 -6 17 -2Q17 -7 22 -10Z"/>
+      <path fill="#fff" d="M-24 -10Q-23 -12 -17 -9Q-21 -9 -19 -5ZM-16 -7Q-17 -10 -12 -10Q-15 -9 -13 -4ZM-11 -8Q-9 -14 -6 -13Q-9 -10 -6 -6Q-9 -6 -11 -8ZM-5 -12Q-4 -15 1 -15Q-1 -13 -1 -9Q-4 -11 -5 -12ZM3 -12Q5 -15 7 -13Q5 -10 7 -5Q4 -6 3 -12ZM10 -12Q13 -11 10 -4Q12 -7 10 -12ZM15 -5Q14 -9 21 -10Q17 -9 15 -5Z"/>
+      <path fill="#fff" d="M-14 2Q-9 -5 -1 -3Q-8 -2 -14 2ZM4 -4Q11 -5 13 0Q11 -3 4 -4Z"/>
+      <path fill="#af8c66" opacity=".22" d="M-16 2Q-5 14 16 3Q12 11 -1 11Q-11 11 -16 2Z"/>
+    </g>
+    <path fill="url(#dzd-blue)" d="M42 66.25Q38 64 42 62.4Q46 64 42 66.25ZM38.6 65.8Q33 65.7 31 62.3Q36 62.5 38.6 65.8ZM45.4 65.8Q48 62.5 53 62.3Q51 65.7 45.4 65.8Z"/>
+  </g>
+</svg>

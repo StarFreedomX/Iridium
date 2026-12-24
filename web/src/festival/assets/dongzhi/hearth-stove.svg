@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="38" height="30" viewBox="0 0 114 90">
+  <defs>
+    <linearGradient id="dzs-clay" x1=".03" y1=".4" x2=".93" y2=".5">
+      <stop offset="0" stop-color="#6e291e"/>
+      <stop offset="0.2" stop-color="#ac4830"/>
+      <stop offset="0.4" stop-color="#df7045"/>
+      <stop offset="0.6" stop-color="#bc482d"/>
+      <stop offset="0.8" stop-color="#81281d"/>
+      <stop offset="1" stop-color="#5b221f"/>
+    </linearGradient>
+    <linearGradient id="dzs-ember" x1=".13" y1=".02" x2=".68" y2=".93">
+      <stop offset="0" stop-color="#500f08"/>
+      <stop offset="0.25" stop-color="#b6280d"/>
+      <stop offset="0.5" stop-color="#f85910"/>
+      <stop offset="0.75" stop-color="#ffbc3b"/>
+      <stop offset="1" stop-color="#ffe7a3"/>
+    </linearGradient>
+    <linearGradient id="dzs-lid" x1=".08" y1=".2" x2=".97" y2=".34">
+      <stop offset="0" stop-color="#7c3021"/>
+      <stop offset="0.25" stop-color="#d4603f"/>
+      <stop offset="0.5" stop-color="#ed9156"/>
+      <stop offset="0.75" stop-color="#b64425"/>
+      <stop offset="1" stop-color="#6d2616"/>
+    </linearGradient>
+    <linearGradient id="dzs-band" x1="0" y1="0" x2=".97" y2=".01">
+      <stop offset="0" stop-color="#a95125"/>
+      <stop offset="0.25" stop-color="#ffcb72"/>
+      <stop offset="0.5" stop-color="#ffdf8a"/>
+      <stop offset="0.75" stop-color="#d79037"/>
+      <stop offset="1" stop-color="#994721"/>
+    </linearGradient>
+    <linearGradient id="dzs-glaze" x1=".2" y1="0" x2=".75" y2="1">
+      <stop offset="0" stop-color="#c4e1db"/>
+      <stop offset="0.333" stop-color="#84c4ba"/>
+      <stop offset="0.667" stop-color="#539c97"/>
+      <stop offset="1" stop-color="#2a645f"/>
+    </linearGradient>
+    <linearGradient id="dzs-celadon" x1=".08" y1=".2" x2=".87" y2=".97">
+      <stop offset="0" stop-color="#e9f6e9"/>
+      <stop offset="0.333" stop-color="#95cac2"/>
+      <stop offset="0.667" stop-color="#498c87"/>
+      <stop offset="1" stop-color="#285553"/>
+    </linearGradient>
+    <linearGradient id="dzs-green" x1=".5" y1="0" x2=".6" y2="1">
+      <stop offset="0" stop-color="#629890"/>
+      <stop offset="0.5" stop-color="#367872"/>
+      <stop offset="1" stop-color="#193e41"/>
+    </linearGradient>
+    <radialGradient id="dzs-coal" cx=".47" cy=".7" r=".75">
+      <stop stop-color="#fff1ac"/><stop offset=".32" stop-color="#ffb42a"/><stop offset=".7" stop-color="#dd3609"/><stop offset="1" stop-color="#6e180a"/>
+    </radialGradient>
+    <radialGradient id="dzs-bloom">
+      <stop stop-color="#ffcf51" stop-opacity=".58"/><stop offset=".5" stop-color="#ff6a16" stop-opacity=".37"/><stop offset="1" stop-color="#ff6a16" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dzs-porcelain" cx=".45" cy=".37" r=".65" fx=".32" fy=".15">
+      <stop stop-color="#dbf6e9"/><stop offset=".53" stop-color="#94d0cb"/><stop offset=".83" stop-color="#539990"/><stop offset="1" stop-color="#2b6569"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <g>
+      <path fill="#64251c" d="M30 74H45L41 86H29ZM67 75L81 74L82 86H71Z"/>
+      <path fill="url(#dzs-clay)" stroke="#5b281e" stroke-width="1.7" d="M26 46Q16 60 23 73C29 88 80 88 88 74Q97 60 86 46Z"/>
+      <path fill="#ef8656" opacity=".7" d="M27 53Q19 71 36 79Q24 69 31 54Z"/>
+      <path fill="#381d1c" stroke="#ed8550" stroke-width="2.1" d="M37 78C38 49 73 47 74 78Q55 82 37 78Z"/>
+      <path fill="#651e12" d="M40 76C43 55 69 57 71 76Z"/>
+      <g class="hearth-ember">
+        <ellipse cx="55" cy="71" rx="30" ry="16" fill="url(#dzs-bloom)"/>
+        <path fill="url(#dzs-coal)" d="M39 76Q40 69 44 65Q42 74 48 70Q55 68 52 59Q63 61 60 70Q65 66 64 62Q71 66 71 76Z"/>
+        <path fill="#fff7b0" d="M47 76Q56 72 56 66Q59 70 58 74L63 72L64 76Z"/>
+        <path fill="#6c2317" d="M39 76Q42 72 46 74L50 78L45 78ZM50 78L58 76Q61 76 63 78ZM62 78L67 73L71 76Z"/>
+      </g>
+      <g fill="#692617">
+        <circle cx="32" cy="60" r="2.5"/><circle cx="80" cy="60" r="2.5"/>
+        <path d="M29 67L32 64L35 67L32 70ZM77 67L80 64L83 67L80 70Z"/>
+      </g>
+      <path fill="url(#dzs-lid)" stroke="#703023" stroke-width="1.2" d="M22 43Q57 45 91 43L88 51Q53 59 23 51Z"/>
+      <ellipse fill="#57211b" cx="56" cy="44" rx="35" ry="5.3" stroke="url(#dzs-band)" stroke-width="2.5"/>
+      <ellipse fill="url(#dzs-ember)" cx="56" cy="44" rx="29" ry="3"/>
+    </g>
+    <g class="celadon-pot">
+      <path d="M34 24Q15 8 9 22C2 40 29 42 37 37" stroke="#315652" fill="none" stroke-width="9.5"/>
+      <path d="M34 24Q15 8 9 22C2 40 29 42 37 37" stroke="url(#dzs-glaze)" fill="none" stroke-width="6.4"/>
+      <path fill="#f7fff3" d="M8 24Q10 14 22 17Q13 17 8 24Z"/>
+      <path fill="url(#dzs-celadon)" stroke="#376967" stroke-width="1.7" d="M75 30C95 32 88 15 100 13L110 16C102 18 102 27 95 33Q88 40 77 41Z"/>
+      <path fill="#cdf0de" d="M83 31Q89 31 94 22Q91 34 84 35Z"/>
+      <path fill="url(#dzs-green)" d="M96 14Q100 8 111 15Q109 19 96 14Z"/>
+      <path fill="#274747" d="M99 13Q105 12 109 15Q104 15 99 13Z"/>
+      <path fill="url(#dzs-porcelain)" stroke="#31645f" stroke-width="1.6" d="M32 18Q25 21 24 30C23 53 87 54 87 31C87 24 83 20 78 18Z"/>
+      <path fill="#e0f6e7" d="M30 32Q29 22 41 22Q34 26 30 32ZM37 14Q47 11 50 11Q42 14 37 14Z"/>
+      <path fill="none" stroke="#498e88" stroke-width="1.05" opacity=".52" d="M49 41Q46 31 50 21M40 39Q36 29 43 21M64 42Q67 31 63 22M74 39Q80 26 71 20"/>
+      <path fill="none" d="M42 45Q54 47 68 45" stroke="#366764" stroke-width="2.6"/>
+      <path fill="url(#dzs-glaze)" stroke="#336b6b" stroke-width="1.75" d="M31 17Q44 10 52 10L61 10Q70 10 80 17Q61 23 31 17Z"/>
+      <path fill="none" stroke="url(#dzs-band)" stroke-width="2.2" d="M32 17Q55 21 79 17"/>
+      <path fill="url(#dzs-green)" d="M51 13L50 6Q55 0 62 6L60 13Z"/>
+      <ellipse cx="56" cy="6" rx="6" ry="3.5" fill="url(#dzs-glaze)" stroke="#42736e" stroke-width="1.25"/>
+    </g>
+  </g>
+</svg>
+

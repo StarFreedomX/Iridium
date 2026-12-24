@@ -1,5 +1,6 @@
 import { LoaderCircle } from "lucide-react";
 import { memo, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
+import { useChoices } from "../fun";
 import { cn } from "../ui";
 import type { FestivalId } from "./calendar";
 import { getCachedScene, loadFestivalScene } from "./registry";
@@ -39,6 +40,7 @@ export const SendEmblem = memo(function SendEmblem({
   icon: ReactNode;
   arrowClassName?: string;
 }) {
+  const { dongzhiFood } = useChoices();
   const rawId = useId();
   const scope = `fxs${rawId.replace(/[^a-zA-Z0-9]/g, "")}`;
   const [scene, setScene] = useState<FestivalSceneDef | null>(() => (festival ? (getCachedScene(festival) ?? null) : null));
@@ -62,9 +64,10 @@ export const SendEmblem = memo(function SendEmblem({
     };
   }, [festival]);
 
+  const variant = festival === "dongzhi" ? dongzhiFood : undefined;
   const emblemMarkup = useMemo(
-    () => (scene && festival ? scene.sendEmblem(scope) : ""),
-    [scene, festival, scope],
+    () => (scene && festival ? scene.sendEmblem(scope, variant) : ""),
+    [scene, festival, scope, variant],
   );
 
   const arrowPill = (
