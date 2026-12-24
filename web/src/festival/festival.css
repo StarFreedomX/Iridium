@@ -1411,3 +1411,191 @@
     animation: none;
   }
 }
+/* === Double Ninth Festival (Chongyang) === */
+.fx-cy-geese-stage {
+  position: absolute;
+  left: -24px;
+  top: -168px;
+  width: calc(100% + 48px);
+  height: 220px;
+  pointer-events: none;
+  z-index: 5;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%);
+}
+.fx-cy-geese-runner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 126px;
+  height: 40px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: 63px 20px;
+}
+.fx-cy-geese-runner svg {
+  display: block;
+  width: 126px;
+  height: 40px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(48, 30, 14, 0.16));
+}
+[data-theme="dark"] .fx-cy-geese-runner svg {
+  filter: drop-shadow(0 0 8px rgba(244, 202, 130, 0.22)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42));
+}
+.fx-cy-geese-runner.flying .goose-wing {
+  transform-origin: 0px 0px;
+  animation: fx-goose-flap 0.62s ease-in-out infinite;
+}
+.fx-cy-geese-runner.flying .goose:nth-of-type(2) .goose-wing {
+  animation-delay: -0.14s;
+}
+.fx-cy-geese-runner.flying .goose:nth-of-type(3) .goose-wing {
+  animation-delay: -0.28s;
+}
+.fx-cy-geese-runner.flying .goose:nth-of-type(4) .goose-wing {
+  animation-delay: -0.4s;
+}
+.fx-cy-geese-runner.flying .goose:nth-of-type(5) .goose-wing {
+  animation-delay: -0.52s;
+}
+@keyframes fx-goose-flap {
+  0%, 100% {
+    transform: rotate(-5.5deg);
+  }
+  50% {
+    transform: rotate(5.5deg);
+  }
+}
+
+.fx-cy-zhuyu {
+  position: absolute;
+  left: 21px;
+  top: -24.5px;
+  width: 64px;
+  height: 26px;
+  pointer-events: none;
+  z-index: 6;
+}
+.fx-cy-zhuyu svg {
+  display: block;
+  width: 64px;
+  height: 26px;
+  overflow: visible;
+  filter: drop-shadow(0 1px 3px rgba(64, 34, 14, 0.18));
+}
+[data-theme="dark"] .fx-cy-zhuyu svg {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+.fx-cy-zhuyu .zhuyu-twig {
+  transform-origin: 0px 0px;
+}
+.fx-cy-zhuyu.gust .zhuyu-twig {
+  animation: fx-zhuyu-gust 0.82s ease-in-out 2;
+}
+@keyframes fx-zhuyu-gust {
+  0%, 100% {
+    transform: rotate(-1.2deg);
+  }
+  45% {
+    transform: rotate(3.6deg);
+  }
+}
+
+.fx-cy-peaks-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  will-change: opacity, mask-image;
+}
+.fx-cy-peaks-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 176px;
+  height: 38px;
+  transform: translate(-50%, -46%);
+  pointer-events: none;
+}
+.fx-cy-peaks-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -14px -72px;
+  background: radial-gradient(ellipse 136px 26px at 50% 56%, rgba(238, 198, 126, 0.24), rgba(196, 138, 72, 0.11) 56%, transparent 100%);
+  pointer-events: none;
+}
+[data-theme="dark"] .fx-cy-peaks-wrap::before {
+  background: radial-gradient(ellipse 138px 26px at 50% 56%, rgba(232, 182, 102, 0.22), rgba(176, 102, 54, 0.11) 56%, transparent 100%);
+}
+.fx-cy-peaks-inner {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fx-cy-peaks-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+@container (max-width: 360px) {
+  .fx-cy-zhuyu {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-cy-geese-runner.flying .goose-wing,
+  .fx-cy-zhuyu.gust .zhuyu-twig {
+    animation: none;
+  }
+}
+[data-still] .fx-cy-geese-runner.flying .goose-wing,
+[data-still] .fx-cy-zhuyu.gust .zhuyu-twig {
+  animation: none;
+}
+
+.fx-send-hook[data-festival="chongyang"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 4px rgba(102, 62, 14, 0.24));
+  animation: fx-chrys-breathe 3.8s ease-in-out infinite;
+}
+[data-theme="dark"] .fx-send-hook[data-festival="chongyang"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 7px rgba(244, 194, 86, 0.26)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.46));
+}
+
+.fx-cy-zhuyu.gust .zhuyu-twig {
+  animation: fx-zhuyu-gust 0.82s ease-in-out 2;
+}
+@keyframes fx-chrys-breathe {
+  0%, 100% {
+    transform: scale(1) rotate(-1.5deg);
+  }
+  50% {
+    transform: scale(1.035) rotate(1.8deg);
+  }
+}
+@keyframes fx-zhuyu-sway {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  50% {
+    transform: rotate(2.1deg);
+  }
+}
+[data-read-back] .fx-cy-zhuyu .zhuyu-twig,
+[data-fx-paused="1"] .fx-send-hook[data-festival="chongyang"] .fx-send-emblem,
+[data-fx-paused="1"] .fx-cy-zhuyu .zhuyu-twig,
+[data-fx-paused="1"] .fx-cy-geese-runner.flying .goose-wing,
+[data-still] .fx-send-hook[data-festival="chongyang"] .fx-send-emblem,
+[data-still] .fx-cy-zhuyu .zhuyu-twig {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-send-hook[data-festival="chongyang"] .fx-send-emblem,
+  .fx-cy-zhuyu .zhuyu-twig {
+    animation: none;
+  }
+}

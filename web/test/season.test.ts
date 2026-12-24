@@ -184,3 +184,21 @@ test("festival calendar activates Mid-Autumn from 八月十四 through 八月十
   expect(activeFestival("flow", new Date(2026, 8, 25))).toBe("midautumn");
   expect(activeFestival("autumn", new Date(2026, 8, 25))).toBeNull();
 });
+
+test("festival calendar activates Chongyang from 九月初八 through 九月初十", () => {
+  // 2026: 九月初九 is Oct 18 -> Oct 17..19
+  expect(festivalForDate(new Date(2026, 9, 16))).toBeNull();
+  expect(festivalForDate(new Date(2026, 9, 17))).toBe("chongyang");
+  expect(festivalForDate(new Date(2026, 9, 18))).toBe("chongyang");
+  expect(festivalForDate(new Date(2026, 9, 19))).toBe("chongyang");
+  expect(festivalForDate(new Date(2026, 9, 20))).toBeNull();
+
+  // 2027: 九月初九 is Oct 8 -> Oct 7..9
+  expect(festivalForDate(new Date(2027, 9, 6))).toBeNull();
+  expect(festivalForDate(new Date(2027, 9, 7))).toBe("chongyang");
+  expect(festivalForDate(new Date(2027, 9, 8))).toBe("chongyang");
+  expect(festivalForDate(new Date(2027, 9, 9))).toBe("chongyang");
+  expect(festivalForDate(new Date(2027, 9, 10))).toBeNull();
+  expect(activeFestival("flow", new Date(2026, 9, 18))).toBe("chongyang");
+  expect(activeFestival("autumn", new Date(2026, 9, 18))).toBeNull();
+});

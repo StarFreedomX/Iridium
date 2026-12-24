@@ -1,7 +1,7 @@
 import type { Season } from "../season";
 import { isLunarNewYearsEve, qingmingDay, toLunarDate } from "./lunar";
 
-export type FestivalId = "spring-festival" | "lantern" | "qingming" | "duanwu" | "qixi" | "midautumn" | "christmas";
+export type FestivalId = "spring-festival" | "lantern" | "qingming" | "duanwu" | "qixi" | "midautumn" | "chongyang" | "christmas";
 
 /** Returns the active festival for a local calendar date, or null outside festival windows.
  *  - Spring Festival (春节): Chinese New Year's Eve (除夕, final day of 12th lunar month) through 正月初七 (8 days).
@@ -10,6 +10,7 @@ export type FestivalId = "spring-festival" | "lantern" | "qingming" | "duanwu" |
  *  - Dragon Boat Festival (端午): 五月初四 – 五月初六 (3 days).
  *  - Qixi (七夕): 七月初六 – 七月初八 (3 days).
  *  - Mid-Autumn (中秋): 八月十四 – 八月十六 (3 days).
+ *  - Chongyang (重阳): 九月初八 – 九月初十 (3 days).
  *  - Christmas (圣诞): Dec 23 – Dec 26 (4 days).
  */
 export function festivalForDate(date: Date): FestivalId | null {
@@ -31,6 +32,9 @@ export function festivalForDate(date: Date): FestivalId | null {
   }
   if (lunar && !lunar.isLeap && lunar.month === 8 && lunar.day >= 14 && lunar.day <= 16) {
     return "midautumn";
+  }
+  if (lunar && !lunar.isLeap && lunar.month === 9 && lunar.day >= 8 && lunar.day <= 10) {
+    return "chongyang";
   }
 
   const qm = qingmingDay(date.getFullYear());
