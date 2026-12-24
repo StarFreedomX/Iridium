@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -73,12 +74,33 @@ func (s Systemd) Scope(u Unit) []string {
 	if s.Slice == "" || u.Work == WorkNone {
 		return u.Argv
 	}
-	return append([]string{
+	args := []string{
 		"/bin/sh", "-c", fmt.Sprintf(`echo %d 2>/dev/null >/proc/self/oom_score_adj; exec "$@"`, oomScore[u.Work]), "sh",
 		"systemd-run", "--user", "--scope", "--quiet", "--collect", "--unit=" + u.Name,
-		"--slice=" + s.personSlice(u.For), "-p", "CPUWeight=100", "--",
-	}, u.Argv...)
+		"--slice=" + s.personSlice(u.For), "-p", "CPUWeight=100",
+	}
+	return append(append(append(args, literalArgs(systemdVersion())...), "--"), u.Argv...)
 }
+
+// literalArgs has systemd-run --scope of version v leave the $ in a command line alone. From 258 on
+// it expands them unless told not to; before 254 it neither does nor knows the option.
+func literalArgs(v int) []string {
+	if v < 254 {
+		return nil
+	}
+	return []string{"--expand-environment=no"}
+}
+
+// systemdVersion is systemd-run's own ("systemd 257 (257.13-1)" is 257), 0 where it does not say.
+var systemdVersion = sync.OnceValue(func() int {
+	out, _ := exec.Command("systemd-run", "--version").Output()
+	f := strings.Fields(string(out))
+	if len(f) < 2 {
+		return 0
+	}
+	v, _ := strconv.Atoi(f[1])
+	return v
+})
 
 // Limit sets the slice's MemoryMax and CPUQuota, till this account's systemd ends (--runtime).
 func (s Systemd) Limit(ctx context.Context, l Limits) error {

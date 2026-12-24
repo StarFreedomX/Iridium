@@ -100,6 +100,14 @@ func TestLimitHolds(t *testing.T) {
 	}
 }
 
+func TestLiteralArgs(t *testing.T) {
+	for v, want := range map[int]int{0: 0, 252: 0, 253: 0, 254: 1, 257: 1, 259: 1} {
+		if got := literalArgs(v); len(got) != want {
+			t.Errorf("systemd %d: %q", v, got)
+		}
+	}
+}
+
 // With this machine's systemd: what Scope runs is the process it was started as, in the slice, and
 // has its environment and its end.
 func TestScope(t *testing.T) {
@@ -108,7 +116,7 @@ func TestScope(t *testing.T) {
 	}
 	id := fmt.Sprintf("iridium-test-scope-%d", time.Now().UnixNano())
 	s := Systemd{Slice: id + ".slice"}
-	argv := s.Scope(Unit{Name: id, Work: WorkAgent, For: "kumo", Argv: []string{"/bin/sh", "-c", `echo "$$ $MARK $(tail -1 /proc/self/cgroup) $(cat /proc/self/oom_score_adj)"; exit 7`}})
+	argv := s.Scope(Unit{Name: id, Work: WorkAgent, For: "kumo", Argv: []string{"/bin/sh", "-c", `echo "$$ ${MARK} $(tail -1 /proc/self/cgroup) $(cat /proc/self/oom_score_adj)"; exit 7`}})
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env = append(os.Environ(), "MARK=here")
 	out, err := cmd.Output()
