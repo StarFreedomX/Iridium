@@ -155,6 +155,7 @@ type relay struct {
 	mu     sync.Mutex
 	meta   relayMeta
 	sent   int64      // in.log offset of the next line to send
+	begun  *wire.Conn // the connection hold.start was asked on, by this process
 	tailed *wire.Conn // the connection hold.tail was asked on
 	ended  bool
 	wake   chan struct{}
@@ -325,7 +326,7 @@ func (r *relay) send(c *wire.Conn) error {
 			return err
 		}
 		r.mu.Lock()
-		r.meta.Started = true
+		r.meta.Started, r.begun = true, c
 		rm = r.meta
 		r.mu.Unlock()
 		if err := writeJSON(filepath.Join(r.dir, FileRemote), rm); err != nil {
@@ -443,9 +444,10 @@ func (r *relay) connected(c *wire.Conn, states map[string]wire.HoldState) {
 	r.mu.Lock()
 	rm := r.meta
 	st, ok := states[rm.Hold]
+	here := r.begun == c // started since c came up, so not in what the executor said it holds then
 	r.tailed = nil
 	r.mu.Unlock()
-	if rm.Started && !ok {
+	if rm.Started && !ok && !here {
 		r.end(hold.Exit{From: "holder"}, "the executor no longer has the agent process")
 		return
 	}
