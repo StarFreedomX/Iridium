@@ -1599,3 +1599,120 @@
     animation: none;
   }
 }
+/* === Halloween === */
+.fx-hw-hat {
+  position: absolute;
+  left: -12px;
+  top: -25.5px;
+  width: 44px;
+  height: 34px;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: 50% 81%;
+  transform: rotate(-19.5deg);
+  will-change: transform;
+}
+.fx-hw-hat svg {
+  display: block;
+  width: 44px;
+  height: 34px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(18, 12, 34, 0.24));
+}
+[data-theme="dark"] .fx-hw-hat svg {
+  filter: drop-shadow(0 0 6px rgba(120, 224, 212, 0.16)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.52));
+}
+.fx-send-emblem .pk-face {
+  display: none;
+}
+.fx-send-emblem .pk-face-0 {
+  display: inline;
+}
+[data-hw-face="1"] .fx-send-emblem .pk-face-0,
+[data-hw-face="2"] .fx-send-emblem .pk-face-0,
+[data-hw-face="3"] .fx-send-emblem .pk-face-0 {
+  display: none;
+}
+[data-hw-face="1"] .fx-send-emblem .pk-face-1,
+[data-hw-face="2"] .fx-send-emblem .pk-face-2,
+[data-hw-face="3"] .fx-send-emblem .pk-face-3 {
+  display: inline;
+}
+
+.fx-send-hook[data-festival="halloween"] .fx-send-emblem svg {
+  width: 30px;
+  height: 30px;
+}
+.fx-send-hook[data-festival="halloween"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 5px rgba(138, 42, 6, 0.36));
+}
+[data-theme="dark"] .fx-send-hook[data-festival="halloween"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 9px rgba(255, 146, 32, 0.44)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.5));
+}
+/* Dark-mode carved pumpkin candle glow: static warm halo + compositor-only opacity flicker (zero per-frame filter repaint) */
+[data-theme="dark"] .fx-send-hook[data-festival="halloween"][data-emblem="1"] .pk-face {
+  filter: drop-shadow(0 0 4.5px rgba(255, 186, 48, 0.85));
+  animation: fx-pk-candle 2.6s ease-in-out infinite;
+}
+.fx-hw-hat .hat-star {
+  animation: fx-hat-star-twinkle 2.4s ease-in-out infinite;
+}
+@keyframes fx-pk-candle {
+  0%, 100% {
+    opacity: 0.94;
+  }
+  45% {
+    opacity: 1;
+  }
+  72% {
+    opacity: 0.8;
+  }
+}
+@keyframes fx-hat-star-twinkle {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-read-back] .fx-hw-hat .hat-star,
+[data-fx-paused="1"] .fx-hw-hat .hat-star,
+[data-fx-paused="1"] .fx-send-hook[data-festival="halloween"] .pk-face,
+[data-still] .fx-hw-hat .hat-star,
+[data-still] .fx-send-hook[data-festival="halloween"] .pk-face {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-hw-hat .hat-star,
+  .fx-send-hook[data-festival="halloween"] .pk-face {
+    animation: none;
+  }
+}
+
+.fx-hw-pop .fx-send-hook[data-festival="halloween"][data-emblem="1"] .fx-send-emblem {
+  animation: fx-hw-pumpkin-bounce 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes fx-hw-pumpkin-bounce {
+  0% {
+    transform: scale(1) translateY(0) rotate(0deg);
+  }
+  28% {
+    transform: scale(1.14, 0.9) translateY(-5px) rotate(-8deg);
+  }
+  58% {
+    transform: scale(0.95, 1.06) translateY(1px) rotate(6deg);
+  }
+  100% {
+    transform: scale(1) translateY(0) rotate(0deg);
+  }
+}
+[data-fx-paused="1"].fx-hw-pop .fx-send-hook[data-festival="halloween"] .fx-send-emblem,
+[data-still] .fx-hw-pop .fx-send-hook[data-festival="halloween"] .fx-send-emblem {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-hw-pop .fx-send-hook[data-festival="halloween"] .fx-send-emblem {
+    animation: none;
+  }
+}

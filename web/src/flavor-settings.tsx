@@ -1,6 +1,6 @@
 import { ArrowUp, CalendarDays, Paperclip, Waves } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { FestivalBackdrop, SendEmblem, usePreviewFestival } from "./festival";
+import { emblemAction, FestivalBackdrop, SendEmblem, usePreviewFestival } from "./festival";
 import { chooseFun, setFun, useChoices, useFun } from "./fun";
 import { t } from "./i18n";
 import { tellFun } from "./irapp";
@@ -79,19 +79,25 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
                 }
               }}
             />
-            <button
-              type="button"
-              aria-label={t("composer.send")}
-              onClick={sendPreview}
-              className="grid size-8 place-items-center pointer-coarse:size-10"
-            >
-              <SendEmblem
-                festival={festival}
-                showEmblem={Boolean(festival && !draft.trim())}
-                icon={<ArrowUp size={16} />}
-                arrowClassName={draft.trim() ? "opacity-100" : "opacity-25"}
-              />
-            </button>
+            {(() => {
+              const showEmblem = Boolean(festival && !draft.trim());
+              const send = emblemAction(festival, showEmblem, sendPreview);
+              return (
+                <button
+                  type="button"
+                  aria-label={t("composer.send")}
+                  onClick={send.onClick}
+                  className="grid size-8 place-items-center pointer-coarse:size-10"
+                >
+                  <SendEmblem
+                    festival={festival}
+                    showEmblem={showEmblem}
+                    icon={<ArrowUp size={16} />}
+                    arrowClassName={draft.trim() ? "opacity-100" : "opacity-25"}
+                  />
+                </button>
+              );
+            })()}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1 px-1 pt-2">

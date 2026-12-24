@@ -4,10 +4,10 @@ import { useChoices, useFun } from "../fun";
 import { useMinute } from "../ui";
 import { FestivalBackdrop } from "./backdrop";
 import { activeFestival, festivalForDate, type FestivalId } from "./calendar";
-import { SendEmblem } from "./emblem";
+import { emblemAction, SendEmblem } from "./emblem";
 
 export { activeFestival, festivalForDate, type FestivalId };
-export { FestivalBackdrop, SendEmblem };
+export { emblemAction, FestivalBackdrop, SendEmblem };
 
 /** Returns the active festival for live composers (null when master switch is off or season is not showing a festival). */
 export function useActiveFestival(): FestivalId | null {

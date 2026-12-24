@@ -1,9 +1,28 @@
 import { LoaderCircle } from "lucide-react";
-import { memo, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../ui";
 import type { FestivalId } from "./calendar";
 import { getCachedScene, loadFestivalScene } from "./registry";
 import type { FestivalSceneDef } from "./types";
+
+/** Shared Send-button behavior for festivals whose empty-state emblem is playful (Halloween pumpkin face cycle). */
+export function emblemAction(
+  festival: FestivalId | null,
+  showEmblem: boolean,
+  onSend: () => void,
+): { playable: boolean; onClick: (e: MouseEvent<HTMLButtonElement>) => void } {
+  const playable = festival === "halloween" && showEmblem;
+  return {
+    playable,
+    onClick: (e) => {
+      if (playable) {
+        e.currentTarget.dispatchEvent(new CustomEvent("fx:emblem-click", { bubbles: true }));
+        return;
+      }
+      onSend();
+    },
+  };
+}
 
 /** Renders the native composer Send pill, smoothly showing the active festival's 28x28 emblem
  *  only when `showEmblem` is true (strictly empty composer, no attachments, not composing, not busy). */

@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="44" height="34" viewBox="0 0 132 102">
+  <defs>
+    <linearGradient id="hwH-night" x1="0" y1="0" x2=".16" y2=".97">
+      <stop offset="0" stop-color="#545079"/>
+      <stop offset="0.333" stop-color="#332948"/>
+      <stop offset="0.667" stop-color="#161327"/>
+      <stop offset="1" stop-color="#0c0b18"/>
+    </linearGradient>
+    <linearGradient id="hwH-brim" x1=".05" y1=".35" x2=".95" y2=".55">
+      <stop offset="0" stop-color="#403853"/>
+      <stop offset="0.167" stop-color="#312844"/>
+      <stop offset="0.333" stop-color="#130e23"/>
+      <stop offset="0.5" stop-color="#201637"/>
+      <stop offset="0.667" stop-color="#473666"/>
+      <stop offset="0.833" stop-color="#231831"/>
+      <stop offset="1" stop-color="#57426f"/>
+    </linearGradient>
+    <linearGradient id="hwH-velvet" x1=".08" y1=".36" x2=".92" y2=".63">
+      <stop offset="0" stop-color="#332444"/>
+      <stop offset="0.2" stop-color="#6c5596"/>
+      <stop offset="0.4" stop-color="#48346c"/>
+      <stop offset="0.6" stop-color="#2e2450"/>
+      <stop offset="0.8" stop-color="#1a142e"/>
+      <stop offset="1" stop-color="#100e21"/>
+    </linearGradient>
+    <linearGradient id="hwH-peak" x1="0" y1="0" x2=".25" y2=".8">
+      <stop offset="0" stop-color="#9672c1"/>
+      <stop offset="0.333" stop-color="#4a3a74"/>
+      <stop offset="0.667" stop-color="#241b42"/>
+      <stop offset="1" stop-color="#342442"/>
+    </linearGradient>
+    <linearGradient id="hwH-drape" x1=".42" y1="0" x2=".58" y2="1">
+      <stop offset="0" stop-color="#a085c5"/>
+      <stop offset="0.333" stop-color="#624c97"/>
+      <stop offset="0.667" stop-color="#3a305f"/>
+      <stop offset="1" stop-color="#1a122a"/>
+    </linearGradient>
+    <linearGradient id="hwH-under" x1=".5" y1="0" x2=".52" y2="1">
+      <stop offset="0" stop-color="#110d20"/>
+      <stop offset="0.333" stop-color="#3c3059"/>
+      <stop offset="0.667" stop-color="#534479"/>
+      <stop offset="1" stop-color="#211932"/>
+    </linearGradient>
+    <linearGradient id="hwH-gold" x1=".08" y1="0" x2=".9" y2=".42">
+      <stop offset="0" stop-color="#89501c"/>
+      <stop offset="0.167" stop-color="#c07d28"/>
+      <stop offset="0.333" stop-color="#fbe092"/>
+      <stop offset="0.5" stop-color="#d69841"/>
+      <stop offset="0.667" stop-color="#9d5215"/>
+      <stop offset="0.833" stop-color="#73400e"/>
+      <stop offset="1" stop-color="#d7a455"/>
+    </linearGradient>
+    <linearGradient id="hwH-edge" x1=".12" y1=".45" x2=".89" y2=".6">
+      <stop offset="0" stop-color="#a87835"/>
+      <stop offset="0.25" stop-color="#ffe3a1"/>
+      <stop offset="0.5" stop-color="#d68227"/>
+      <stop offset="0.75" stop-color="#ffe594"/>
+      <stop offset="1" stop-color="#984810"/>
+    </linearGradient>
+    <linearGradient id="hwH-metal" x1=".16" y1=".05" x2=".75" y2=".86">
+      <stop offset="0" stop-color="#955323"/>
+      <stop offset="0.2" stop-color="#fed887"/>
+      <stop offset="0.4" stop-color="#fff1ab"/>
+      <stop offset="0.6" stop-color="#b46120"/>
+      <stop offset="0.8" stop-color="#f7bf54"/>
+      <stop offset="1" stop-color="#875025"/>
+    </linearGradient>
+    <linearGradient id="hwH-teal" x1=".44" y1=".02" x2=".3" y2=".92">
+      <stop offset="0" stop-color="#e6fff4"/>
+      <stop offset="0.5" stop-color="#8dfada"/>
+      <stop offset="1" stop-color="#359d9d"/>
+    </linearGradient>
+    <radialGradient id="hwH-glow">
+      <stop stop-color="#7effdf" stop-opacity=".7"/><stop offset="1" stop-color="#3fecd1" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path fill="url(#hwH-night)" d="M5 76Q19 59 70 61C95 62 114 81 130 65C129 97 36 111 5 76Z"/>
+    <path fill="url(#hwH-brim)" d="M5 76Q26 58 52 58Q74 57 104 69Q119 77 130 65Q128 88 92 90C68 93 26 72 5 76Z"/>
+    <path fill="#77679d" d="M5 76Q16 65 41 64Q22 67 16 73Z"/>
+    <path fill="#17112a" d="M19 72Q52 56 89 68L117 78C100 95 38 88 19 72Z"/>
+    <path fill="url(#hwH-velvet)" d="M26 70C38 56 30 56 40 46Q46 38 44 30Q42 16 70 8Q88 3 109 23C98 21 93 28 87 24L80 31Q88 39 85 46C82 52 90 59 101 74Q61 93 26 70Z"/>
+    <path fill="url(#hwH-peak)" d="M44 32C43 9 80 -8 108 23Q93 19 81 20Q61 21 44 32Z"/>
+    <path fill="#a789cf" opacity=".7" d="M45 28Q55 8 78 7Q55 11 45 28Z"/>
+    <path fill="#190f2f" d="M109 23C92 12 77 18 66 30Q76 28 84 25Q96 21 109 23Z"/>
+    <path fill="url(#hwH-drape)" d="M44 38Q53 21 77 24Q70 27 63 34Q72 28 81 30C52 41 52 33 44 38Z"/>
+    <path fill="#110d22" d="M43 43Q56 37 73 39L55 41L45 53L59 45Q57 55 44 60Q36 56 39 50Z" opacity=".48"/>
+    <path fill="url(#hwH-drape)" d="M35 57Q33 44 51 41Q40 47 43 53Q55 44 65 44Q45 51 43 60Z"/>
+    <path fill="url(#hwH-under)" d="M84 45Q83 49 68 48Q85 52 88 59Q81 55 75 55C83 62 96 66 100 71Q80 51 84 45Z"/>
+    <path fill="#917ac4" opacity=".56" d="M36 51Q40 46 44 45L34 62L28 67Z"/>
+    <path fill="#210f27" d="M34 52Q57 63 88 53L100 71C72 84 53 78 26 69Z"/>
+    <path fill="url(#hwH-gold)" stroke="url(#hwH-edge)" stroke-width="1.2" d="M34 50Q58 62 87 51L95 65C70 76 48 74 27 65Z"/>
+    <path fill="none" stroke="#ffe1a4" stroke-width=".86" opacity=".89" d="M34 52Q61 64 87 53M28 64Q60 77 95 63"/>
+    <path fill="#7b411c" opacity=".59" d="M48 68L52 57L75 57L84 70L73 73L56 72Z"/>
+    <g transform="translate(64 65) rotate(-3)">
+      <rect x="-13" y="-10" width="28" height="21" rx="3" fill="#432217" transform="translate(1 1.7)"/>
+      <rect x="-13" y="-10" width="26" height="20" rx="3" fill="url(#hwH-metal)" stroke="#965722" stroke-width="1"/>
+      <rect x="-8.8" y="-6" width="17.6" height="12" rx="1.2" fill="#281b30" stroke="#ffda77" stroke-width="1"/>
+      <path fill="url(#hwH-metal)" d="M-11 -1.7H1L3 0L1 1.7H-11Z"/>
+      <path fill="none" stroke="#fff1b3" stroke-width="1" d="M-11 -1V-7Q-11 -9 -9 -9H3M9 5V-5"/>
+    </g>
+    <path fill="url(#hwH-brim)" d="M5 76Q20 67 48 77C91 90 118 77 130 65Q128 91 100 92Q76 102 44 90Q19 78 6 83Q-1 80 5 76Z"/>
+    <path fill="url(#hwH-night)" d="M5 76Q20 78 43 89Q63 99 82 94C46 110 26 86 8 84Q1 82 5 76Z"/>
+    <path fill="none" stroke="url(#hwH-drape)" stroke-width="2.3" d="M5 76C36 65 39 91 91 82Q120 79 129 66"/>
+    <path fill="#937cba" d="M8 75Q19 71 45 80Q35 75 8 75ZM76 86Q115 83 128 70Q118 85 76 86Z"/>
+    <path fill="none" stroke="#dca863" stroke-width="1.1" stroke-dasharray="2 3.6" d="M10 78Q25 77 46 86C75 98 117 89 123 78" opacity=".72"/>
+    <path fill="#edbd67" d="M64 12L65 15L69 16L65 17L64 21L63 17L59 16L63 15ZM72 36L73 39L76 40L73 41L72 44L71 41L68 40L71 39Z"/>
+    <g class="hat-star">
+      <circle cx="107" cy="24" r="16" fill="url(#hwH-glow)"/>
+      <path fill="url(#hwH-teal)" d="M107 11Q108 22 117 24Q108 26 107 37Q106 26 97 24Q106 22 107 11Z"/>
+      <circle cx="107" cy="24" r="2.3" fill="#f1fff4"/>
+    </g>
+  </g>
+</svg>
+

@@ -15,7 +15,7 @@
 import { inviteOnly, sentWith } from "./channel/hand";
 import { HandPickChips } from "./channel/handpicks";
 import { takePicks, usePicks } from "./channel/picks";
-import { ComposerScene, SendEmblem, useActiveFestival } from "../festival";
+import { ComposerScene, emblemAction, SendEmblem, useActiveFestival } from "../festival";
 import { PackComposer, useMyLook } from "../packs";
 import { MenuKey, useOffer, useOffered, useMenuKey } from "../menukey";
 import { ArrowUp, Box, Brain, ChartPie, Circle, CircleCheck, Copy, Eraser, FileCode2, FileText, FoldVertical, Gauge, Paperclip, PencilLine, RotateCw, ShieldCheck, Trash2, X, type LucideIcon } from "lucide-react";
@@ -1174,22 +1174,28 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
           {tools}
         </div>
         <Tip label={label}>
-          <button
-            type="button"
-            aria-label={label}
-            disabled={empty || busy || uploadFailed}
-            onClick={() => void go()}
-            className="group/send g-press grid size-8 shrink-0 place-items-center pointer-coarse:size-10"
-          >
-            {/* A rounded square the size of the attach key's glyph area, not a large disc; the
-                whole key still takes the press (the user, 2026-11-08). */}
-            <SendEmblem
-              festival={festival}
-              showEmblem={Boolean(festival && empty && !composing && !busy && !uploadFailed)}
-              busy={busy}
-              icon={icon}
-            />
-          </button>
+          {(() => {
+            const showEmblem = Boolean(festival && empty && !composing && !busy && !uploadFailed);
+            const send = emblemAction(festival, showEmblem, () => void go());
+            return (
+              <button
+                type="button"
+                aria-label={label}
+                disabled={!send.playable && (empty || busy || uploadFailed)}
+                onClick={send.onClick}
+                className="group/send g-press grid size-8 shrink-0 place-items-center pointer-coarse:size-10"
+              >
+                {/* A rounded square the size of the attach key's glyph area, not a large disc; the
+                    whole key still takes the press (the user, 2026-11-08). */}
+                <SendEmblem
+                  festival={festival}
+                  showEmblem={showEmblem}
+                  busy={busy}
+                  icon={icon}
+                />
+              </button>
+            );
+          })()}
         </Tip>
       </div>
     </div>

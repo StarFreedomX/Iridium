@@ -167,6 +167,11 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
       wake(0.9);
     };
     host.addEventListener("input", onInput, { passive: true });
+    const onEmblemClick = () => {
+      inst?.onEmblemClick?.();
+      if (!isMotionPaused(host)) wake(0.8);
+    };
+    host.addEventListener("fx:emblem-click", onEmblemClick);
 
     void loadFestivalScene(id).then((def) => {
       if (dead) return;
@@ -207,6 +212,7 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
       reduceMq?.removeEventListener?.("change", onReduceChange);
       document.removeEventListener("visibilitychange", onVis);
       host.removeEventListener("input", onInput);
+      host.removeEventListener("fx:emblem-click", onEmblemClick);
       host.removeAttribute("data-fx-paused");
       skyCanvas.width = 0;
       skyCanvas.height = 0;

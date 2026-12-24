@@ -202,3 +202,20 @@ test("festival calendar activates Chongyang from 九月初八 through 九月初�
   expect(activeFestival("flow", new Date(2026, 9, 18))).toBe("chongyang");
   expect(activeFestival("autumn", new Date(2026, 9, 18))).toBeNull();
 });
+
+test("festival calendar activates Halloween Oct 30-Nov 1 with lunar Chongyang precedence on 2025-10-30", () => {
+  // Normal year 2026: Oct 30..Nov 1
+  expect(festivalForDate(new Date(2026, 9, 29))).toBeNull();
+  expect(festivalForDate(new Date(2026, 9, 30))).toBe("halloween");
+  expect(festivalForDate(new Date(2026, 9, 31))).toBe("halloween");
+  expect(festivalForDate(new Date(2026, 10, 1))).toBe("halloween");
+  expect(festivalForDate(new Date(2026, 10, 2))).toBeNull();
+
+  // Rare overlap year 2025: Chongyang is Oct 29 (9/9) -> 9/10 is Oct 30 (lunar precedence)
+  expect(festivalForDate(new Date(2025, 9, 29))).toBe("chongyang");
+  expect(festivalForDate(new Date(2025, 9, 30))).toBe("chongyang");
+  expect(festivalForDate(new Date(2025, 9, 31))).toBe("halloween");
+  expect(festivalForDate(new Date(2025, 10, 1))).toBe("halloween");
+  expect(activeFestival("flow", new Date(2026, 9, 31))).toBe("halloween");
+  expect(activeFestival("autumn", new Date(2026, 9, 31))).toBeNull();
+});

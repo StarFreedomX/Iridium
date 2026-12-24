@@ -20,6 +20,7 @@ export type FestivalInstance = {
   onBurst: () => void;
   onThemeChange?: (dark: boolean) => void;
   onInput?: () => void;
+  onEmblemClick?: () => void;
   /** Returns true while transient interactive/burst animations require 60fps; idle runs at 30fps. */
   isInteractive?: () => boolean;
   /** Clears transient motion (bursts, flights, springs) when entering reduced-motion or [data-still]. */
