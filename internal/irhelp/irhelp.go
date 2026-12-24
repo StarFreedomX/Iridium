@@ -22,7 +22,7 @@ Access & Accounts:
   ir logout       Sign this terminal out
   ir master       Show or change this node's Master
   ir computer     Join, list, or leave another Iridium (Lite Bash)
-  ir pair         Pair an app and save its token to a file
+  ir bot          List, make, connect a Bot; put it in a channel
   ir cli          Open terminal chat (experimental)
 
 Tools & Automation:
@@ -52,6 +52,7 @@ const agentHelp = `ir: the host's Iridium on the command line.
   ir cp <from>... <to>                                                          copy files or folders between computers (/@ir/...)
   ir icu [host@<node>] [--save path] <script|stdin> | ir see [options] <path…>  desktop control | inspect/save images
   ir run [--secret name,…] -- command …                                         run a command with masked secrets
+  ir bot [new|connect|disconnect|join|leave] …                                  Bots: list, make, connect a program, put in a channel (ir bot --help)
   ir pack [--check] <folder|zip>                                                check and import an appearance pack (ir api help packs)
 `
 

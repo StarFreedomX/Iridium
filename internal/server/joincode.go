@@ -120,7 +120,7 @@ func (s *Server) pairByCode(w http.ResponseWriter, r *http.Request, m api.PairRe
 		return
 	}
 	owner := jc.owner
-	p, err := s.pairAllowed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}, api.NeedAnswer{}, owner)
+	p, err := s.pairAllowed(api.Need{Kind: api.NeedAppJoin, Name: m.Name, Pair: &m}, owner)
 	if err != nil {
 		// Nothing made (its name taken meanwhile, as likely as not): the code is not spent.
 		s.joins.give(code, jc)

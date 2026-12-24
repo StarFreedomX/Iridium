@@ -164,15 +164,19 @@ Bot 是这台 Iridium 的一个用户（kumo，2026-12-24）：先建（名字�
 
 名字和头像由 Iridium 定（kumo，2026-12-02，同 Discord、QQ）：`login.user` 带 `name`、`avatar`（`data:` URL，只在 READY、`login.get`、`login-*` 事件里带）、`is_bot`。创建者或管理员用 `PUT /v1/internal/apps/{id}/profile` 改，Bot 收到 `login-updated`。同一个 TOKEN 可以有几条连接，任一条在线即在线。
 
-Koishi（`adapter-satori`）、NoneBot（`nonebot-adapter-satori`）、satori-python 这类客户端把登录当作 bot 自己：会话是频道，agent（`claude`…）和人是频道里的用户，bot 用 `message.create` 回话，bot 先要被放进频道的人里才能在那里读和说话；它不能自己建频道，也叫不起频道里没有的 agent。
+Koishi（`adapter-satori`）、NoneBot（`nonebot-adapter-satori`）、satori-python 这类客户端把登录当作 bot 自己：会话是频道，agent（`claude`…）和人是频道里的用户，bot 用 `message.create` 回话，bot 先要被放进频道的人里才能在那里读和说话（`ir bot join`、频道成员菜单、Bot 卡片的「已加入频道」）；它叫起的 agent 用的是创建者的权限；它不能自己建频道，也叫不起频道里没有的 agent。
 
-手填（kumo，2026-12-02，标准的 Satori 接法）：设置 › Bot › 新建 Bot，建好后打开它的「接入」，给出地址和 TOKEN（只显示这一次；「重新生成」后旧的当场作废、连接断开；「取消接入」后没有 TOKEN，Bot 保留）。Koishi 里 `adapter-satori` 的 `endpoint` 填地址，`token` 填 TOKEN。agent 也能替人建：`ir api POST internal/apps name=koishi secret=KOISHI_TOKEN --wait`，非访客在卡片上允许后 TOKEN 存成凭据，agent 只拿到凭据名和地址，用 `ir run --secret KOISHI_TOKEN -- …` 填进配置（kumo，2026-12-02）。
+手填（kumo，2026-12-02，标准的 Satori 接法）：设置 › Bot › 新建 Bot，建好后打开它的「接入」，给出地址和 TOKEN（只显示这一次；「重新生成」后旧的当场作废、连接断开；「取消接入」后没有 TOKEN，Bot 保留）。Koishi 里 `adapter-satori` 的 `endpoint` 填地址，`token` 填 TOKEN。
 
-也可以由程序来申请（本机或别的程序，TOKEN 直接写进文件）。允许的人选它接到哪个还没有 TOKEN 的 Bot，申请本身不建 Bot：
+命令（人和 agent 同一套，TOKEN 直接写进文件，不打印）：
 
 ```
-ir pair --name koishi --env ~/koishi/.env:IR_TOKEN   # 本机；网页上选 Bot 并允许，打印那个 Bot 的 ID
+ir bot new koishi --env ~/koishi/.env:IR_TOKEN --channel 闲聊   # 新建、接入、加入频道
+ir bot connect koishi --env ~/koishi/.env:IR_TOKEN             # 接到已有的、还没有程序连过的 Bot
+ir bot join|leave koishi 闲聊；ir bot disconnect koishi；ir bot   # 列出
 ```
+
+管理员、Bot 的创建者，以及他们回合里的 agent 直接完成（新建归 `Admin`），新 Bot 的创建者就是那个人。别人、没登录的（`--at <地址>` 接到别的 Iridium）打印配对码，由人在请求卡片上允许：接到一个还没有程序连过的 Bot，或填名字新建，再选加入的频道；默认照申请填好。
 
 Koishi 的 `koishi.yml`：`adapter-satori` 的 `endpoint` 是打印出的地址（本机 `http://127.0.0.1:7810`，不带 `/v1`），`token: ${{ env.IR_TOKEN }}`。命令要带前缀（频道 `type` 0，按群聊）。
 

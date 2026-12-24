@@ -83,7 +83,7 @@ import { errText, failed, nameError, toast } from "./toast";
 import { writeText } from "./clipboard";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, usePhone, useSure } from "./ui";
 import { useQuery } from "./api/query";
-import { BindPicker, type BindTo, canEditAccess, GroupChip, useShownGroups } from "./guest";
+import { BindPicker, type BindTo, canEditAccess, ChannelPicker, GroupChip, useShownGroups } from "./guest";
 import { actorsQ } from "./actors";
 import { AccessRights, FoldCard, grantOfRow, inviteRow, keepInviteRow, KindChip, LinkMembers, LocalMembers, Rights, RunPill, useLinkPeople, type Row } from "./members";
 import { ComputerFace, LINK_COLOR } from "./machines";
@@ -109,7 +109,7 @@ import { computerOf, serverOff, ServerPick, useGone, useServers } from "./server
 import { useMoves } from "./motion";
 import { listDrop, type Edge } from "./reorder";
 import { DropLine, useRowDrag } from "./rowdrag";
-import { loginID, personPattern, useBinds } from "./who";
+import { appPrefix, loginID, personPattern, useBinds } from "./who";
 import { NavGroup, NavRow, SettingsBar, UNDER_BAR } from "./setnav";
 import { cell, settingsSlot } from "./sideshut";
 
@@ -654,7 +654,7 @@ export function SettingsView({
     ) : cur === "scripts" ? (
       <ScriptsPage />
     ) : cur === "requests" ? (
-      <RequestsList needs={needs} newBot={() => pick(NEW_BOT)} />
+      <RequestsList needs={needs} />
     ) : cur === "secrets" ? (
       <SecretsList />
     ) : cur === "members" && lite ? (
@@ -1575,14 +1575,14 @@ function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; can
 /** 请求: what waits on a person, each its card as the chat and the sidebar's 需要你 draw it (kumo,
  *  2026-12-08: one family, an app asking to join too: icon, title, what it waits on, 拒绝 and 允许,
  *  its details folded the same way). */
-function RequestsList({ needs, newBot }: { needs: Need[]; newBot: () => void }) {
+function RequestsList({ needs }: { needs: Need[] }) {
   return (
     <div className="flex flex-col">
       <Head name={t("manage.requests")} />
       <SecretHere at={NEED_HERE} />
       <div className="@container flex flex-col gap-2 pb-2">
         {needs.map((c) => (
-          <ConfirmCard key={c.id} c={c} at={NEED_HERE} newBot={newBot} />
+          <ConfirmCard key={c.id} c={c} at={NEED_HERE} />
         ))}
       </div>
     </div>
@@ -1988,6 +1988,14 @@ function BotCard({ a, defaultOpen }: { a: App; defaultOpen?: boolean }) {
     if (a.hasToken || (await token.make())) nav.open(`j:${a.id}`);
   };
   const channels = a.channels ?? [];
+  const into = async (ids: string[]) => {
+    try {
+      for (const id of ids) await api.addPerson(id, appPrefix(a));
+    } catch (e) {
+      toast(t("bot.channels"), { error: true, description: errText(e) });
+    }
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+  };
   const shownChannels = allChannels ? channels : channels.slice(0, 4);
   const owner = (useApps().data?.logins ?? []).find((l) => l.id === a.owner?.id);
   return (
@@ -2046,6 +2054,7 @@ function BotCard({ a, defaultOpen }: { a: App; defaultOpen?: boolean }) {
             {a.hasToken ? t("bot.joinSet") : t("bot.joinUnset")}
           </Field>
         )}
+        {canEdit && !far && !channels.length && <ChannelPicker label={t("bot.channels")} picked={[]} set={(ids) => void into(ids)} />}
         {channels.length > 0 && (
           <Field label={t("bot.channels")}>
             <div className="flex min-w-0 flex-wrap items-center gap-1">

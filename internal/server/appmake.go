@@ -48,7 +48,7 @@ func (s *Server) keepAppColor(id string, c api.Color) error {
 func (s *Server) setAppColor(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	id := r.PathValue("id")
-	if c.byAgent() || c.script != "" || (!s.manager(c) && !s.ownBot(c, id)) {
+	if !s.panel(c) && !s.ownBot(c, id) {
 		s.forbid(w, r, errManageApps)
 		return
 	}
@@ -90,7 +90,7 @@ func (s *Server) appOwnerLogin(c caller) string {
 	if c.member {
 		return s.loginFor(c)
 	}
-	if webPerson(c) && c.Login != "" {
+	if s.inPerson(c) && c.Web() && c.Login != "" {
 		return c.Login
 	}
 	if c.Host() {
@@ -193,7 +193,9 @@ func (s *Server) renewBotToken(w http.ResponseWriter, r *http.Request) {
 		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppToken, Name: info.Name, App: &app}, req.Secret)
 		return
 	}
-	info, tok, err := s.renewBotAs(info.ID)
+	s.accessMu.Lock()
+	info, tok, err := s.newToken(c, info.ID)
+	s.accessMu.Unlock()
 	if err != nil {
 		s.gateDone(w, r, err)
 		return
@@ -228,10 +230,17 @@ func (s *Server) dropBotToken(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, s.appOf(info))
 }
 
-// Renewing a TOKEN confers what the Bot may do on whoever holds it.
-func (s *Server) renewBotAs(id string) (gate.EndpointInfo, string, error) {
-	s.accessMu.Lock()
-	defer s.accessMu.Unlock()
+// newToken gives Bot id a new TOKEN, as c: it confers what the Bot may do on whoever holds it. One
+// with no creator becomes c's person's: a Bot has its creator's rights, and with none enters no
+// channel. The caller holds accessMu.
+func (s *Server) newToken(c caller, id string) (gate.EndpointInfo, string, error) {
+	if owner := s.appOwnerLogin(c); owner != "" {
+		if info, ok := s.appRef(id); ok && info.Owner == "" {
+			if _, err := s.gate().SetOwner(id, owner); err != nil {
+				return gate.EndpointInfo{}, "", err
+			}
+		}
+	}
 	return s.gate().RenewToken(id)
 }
 
@@ -273,7 +282,7 @@ func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 		err = errors.New("no Bot")
 	}
 	if err == nil {
-		info, tok, err = s.gate().RenewToken(info.ID)
+		info, tok, err = s.newToken(c, info.ID)
 	}
 	if err != nil {
 		return err

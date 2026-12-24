@@ -64,7 +64,7 @@ func (o *Options) newer(ctx context.Context, ex *executor.Executor, r wire.Hello
 	offered.v = r.Version
 	offered.Unlock()
 	go func() {
-		o.say("%s 已是 %s（这里 %s），更新 %s", o.where(), r.Version, version.Version, selfName)
+		o.say("%s 已是 %s（这里 %s），更新 %s", o.URL, r.Version, version.Version, selfName)
 		if err := o.fetchSelf(ctx, selfExe(), r.Version); err != nil {
 			if ctx.Err() == nil {
 				o.say("更新失败：%v", err)

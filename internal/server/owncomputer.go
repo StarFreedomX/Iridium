@@ -66,9 +66,10 @@ func (s *Server) owns(param string) func(c caller, r *http.Request) bool {
 	return func(c caller, r *http.Request) bool { return s.ownComputer(c, r.PathValue(param)) }
 }
 
-// ownBot reports whether c, a local login in person, is the creator (owner) of Bot ref.
+// ownBot reports whether c is the creator (owner) of Bot ref, or an agent in a turn of theirs
+// (inPerson).
 func (s *Server) ownBot(c caller, ref string) bool {
-	if !webPerson(c) || c.script != "" || ref == "" {
+	if !s.actsInPerson(c) || c.Login == "" || ref == "" {
 		return false
 	}
 	info, ok := s.appRef(ref)
@@ -79,19 +80,6 @@ func (s *Server) ownBot(c caller, ref string) bool {
 func (s *Server) ownBotMember(c caller, who string) bool {
 	node, bot, ok := ident.BotLogin(who)
 	return ok && node == s.self && s.ownBot(c, bot)
-}
-
-// ownsAnyBot reports whether c in person owns at least one Bot on this node.
-func (s *Server) ownsAnyBot(c caller) bool {
-	if !webPerson(c) || c.script != "" {
-		return false
-	}
-	for _, e := range s.gate().Access().Endpoints {
-		if isBot(e) && e.Owner == c.Login {
-			return true
-		}
-	}
-	return false
 }
 
 // ownsApp: param names a computer or Bot owned by c.

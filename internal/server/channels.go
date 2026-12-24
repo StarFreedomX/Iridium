@@ -68,6 +68,8 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/internal/channels/{id}/members/{member...}", s.nonGuestOr(s.guestHereOr(s.itself("member")), s.memberRemove))
 	mux.HandleFunc("POST /v1/internal/channels/{id}/archived/{member...}", s.nonGuestOr(s.guestHere, s.memberRestore))
 	mux.HandleFunc("PUT /v1/internal/channels/{id}/people", s.nonGuestOr(s.linkNonGuest, s.peoplePut))
+	mux.HandleFunc("PUT /v1/internal/channels/{id}/people/{person...}", s.nonGuestOr(s.linkNonGuest, s.personPut))
+	mux.HandleFunc("DELETE /v1/internal/channels/{id}/people/{person...}", s.nonGuestOr(s.linkNonGuest, s.personPut))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/avatar", s.avatarGet)
 	mux.HandleFunc("PUT /v1/internal/channels/{id}/avatar", s.nonGuestOr(s.guestHere, s.avatarPut))
 	mux.HandleFunc("DELETE /v1/internal/channels/{id}/avatar", s.nonGuestOr(s.guestHere, s.avatarPut))
@@ -257,7 +259,7 @@ func (s *Server) answersIn(c caller, id string) bool {
 		st, err := s.ss.State(id)
 		if err != nil || !slices.ContainsFunc(st.Asks, func(a api.Ask) bool {
 			o, ok := s.askOriginOf(id, a.RequestID)
-			return ok && s.isOrigin(o, c)
+			return ok && s.ownTurn(o, c)
 		}) {
 			return false
 		}
@@ -1224,7 +1226,36 @@ func parseSpawned(kept string) *api.Spawned {
 // peoplePut sets who the channel's people are; the one who sets them stays one. Another
 // Iridium's channel's, set there (nodeChannel), as its own people set them.
 func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
-	if s.nodeChannel(w, r, "people") {
+	s.setPeopleOf(w, r, "people", func([]string) ([]string, bool) {
+		var req api.People
+		ok := readJSON(w, r, &req)
+		return req.People, ok
+	})
+}
+
+// personPut is PUT and DELETE /v1/internal/channels/{id}/people/{person}: that one (its whole ID)
+// among the channel's people, or no longer, the others as they are.
+func (s *Server) personPut(w http.ResponseWriter, r *http.Request) {
+	who := r.PathValue("person")
+	s.setPeopleOf(w, r, "people/"+url.PathEscape(who), func(now []string) ([]string, bool) {
+		if slices.Contains(now, who) == (r.Method == http.MethodPut) {
+			return now, true
+		}
+		if r.Method == http.MethodPut {
+			return append(now, who), true
+		}
+		now = slices.DeleteFunc(now, func(p string) bool { return p == who })
+		if len(now) == 0 {
+			now = append(now, s.memberOf(callerOf(r))) // none would be everyone
+		}
+		return now, true
+	})
+}
+
+// setPeopleOf sets the people of channel {id} to what people makes of those now (false: answered
+// already); sub: the route's end, for another Iridium's channel.
+func (s *Server) setPeopleOf(w http.ResponseWriter, r *http.Request, sub string, people func(now []string) ([]string, bool)) {
+	if s.nodeChannel(w, r, sub) {
 		return
 	}
 	c := callerOf(r)
@@ -1233,7 +1264,7 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	if c.byAgent() {
+	if !s.inPerson(c) {
 		s.forbid(w, r, &access.Denied{What: "changing a channel's people", Need: access.NeedPerson})
 		return
 	}
@@ -1241,14 +1272,27 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	var req api.People
-	if !readJSON(w, r, &req) {
+	to, ok := people(slices.Clone(s.ch.People(ch)))
+	if !ok {
 		return
 	}
-	before := s.ch.People(ch)
-	if err := s.setPeople(c, ch, req.People); err != nil {
+	if err := s.changePeople(c, ch, to); err != nil {
 		s.error(w, r, err)
 		return
+	}
+	out, err := s.membersOf(c, ch)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, out)
+}
+
+// changePeople makes channel ch's people people, as c, its members told.
+func (s *Server) changePeople(c caller, ch string, people []string) error {
+	before := s.ch.People(ch)
+	if err := s.setPeople(c, ch, people); err != nil {
+		return err
 	}
 	after := s.ch.People(ch)
 	ev := channel.Event{Type: "people", Everyone: slices.Contains(after, channel.Everyone)}
@@ -1274,12 +1318,7 @@ func (s *Server) peoplePut(w http.ResponseWriter, r *http.Request) {
 		s.tellMembers(c, ch, text, ev)
 	}
 	s.membersChanged()
-	out, err := s.membersOf(c, ch)
-	if err != nil {
-		s.error(w, r, err)
-		return
-	}
-	reply(w, http.StatusOK, out)
+	return nil
 }
 
 // setUp makes new channel id as setup says: its people, its agents; then first, its first words,
@@ -2718,18 +2757,15 @@ func (s *Server) sendChannel(ctx context.Context, c caller, from, ch string, req
 		u.Name = tag
 	}
 	origin := s.originFor(c, c.session)
-	var endBotCall func()
-	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, cmp.Or(req.Quote, req.Choice)); hasBotHolder {
-		// Track the triggering holder for Settings › Bot's RunPill while keeping the turn's
-		// origin as the Bot itself so a Bot never escalates into its creator's admin/bash rights.
-		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
+	endBotCall, isBotCall := s.botCall(c, ch)
+	if isBotCall {
 		defer endBotCall()
 	}
 	return s.relay.Post(ctx, relay.Post{Channel: ch, Text: req.Text, Given: text, Images: images, Files: s.files.Refs(ch, req.Attachments),
 		ID: req.ID, Quote: req.Quote, Choice: req.Choice, From: from, User: u, Member: s.readerOf(c), Session: c.session, By: c.ID(),
 		Origin: origin, Device: s.deviceOfCaller(c), May: func(t string) error {
 			err := s.wakeCheck(c, ch, t)
-			if err == nil && endBotCall != nil {
+			if err == nil && isBotCall {
 				s.noteBotWokenSession(c.App, ch, t)
 			}
 			return err
@@ -2775,14 +2811,13 @@ func (s *Server) goOn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	origin := s.originFor(c, "")
-	var endBotCall func()
-	if botOrigin, hasBotHolder := s.resolveBotOrigin(c, ch, req.Seq); hasBotHolder {
-		endBotCall = s.beginBotCall(c.App, ch, botOrigin)
+	endBotCall, isBotCall := s.botCall(c, ch)
+	if isBotCall {
 		defer endBotCall()
 	}
 	switch err := s.relay.GoOn(ch, req.Seq, c.ID(), s.actorOf(c), origin, func(t string) error {
 		err := s.wakeCheck(c, ch, t)
-		if err == nil && endBotCall != nil {
+		if err == nil && isBotCall {
 			s.noteBotWokenSession(c.App, ch, t)
 		}
 		return err
@@ -2950,7 +2985,7 @@ func (s *Server) memberRestore(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	if c.byAgent() {
+	if !s.inPerson(c) {
 		s.forbid(w, r, &access.Denied{What: "changing a channel's members", Need: access.NeedPerson})
 		return
 	}

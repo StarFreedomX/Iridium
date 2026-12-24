@@ -2,12 +2,11 @@
 // a join code (the line a person's own page gives, or the desktop app logged in there), or, when
 // an agent here asked for it, by a pairing a person there allows; then it keeps the TOKEN and
 // runs the executor (internal/remote/executor), connecting again whenever the connection ends.
-// The runtime runs it (internal/desktop); ir pair pairs an app that is no computer.
+// The runtime runs it (internal/desktop).
 package join
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -58,12 +57,6 @@ type Options struct {
 	HTTP *http.Client // nil: a client with timeouts
 	Out  io.Writer    // what a person reads
 	Logf func(string, ...any)
-	// Bot: pair as a program that is no computer (ir pair): its name, Type and Program only.
-	Bot     bool
-	Type    string
-	Program string
-	As      string // once allowed, the ID of the Bot it connects as (ir pair)
-	Where   string // the Iridium as a person reads it; "": URL
 	// Prog is the program that runs it: the zero value is ir computer join.
 	Prog Program
 	// Ask asks the person here about a grant from the Iridium's page; nil: its terminal (ask).
@@ -181,8 +174,6 @@ func (o *Options) logf(format string, a ...any) {
 		o.Logf(format, a...)
 	}
 }
-
-func (o *Options) where() string { return cmp.Or(o.Where, o.URL) }
 
 func (o *Options) client() *http.Client {
 	if o.HTTP != nil {
@@ -366,21 +357,17 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 	if name == "" {
 		name = MachineName()
 	}
-	if !o.Bot && o.Code == "" && !o.Card {
+	if o.Code == "" && !o.Card {
 		return "", ErrNoCode
 	}
 	who := api.PairRequest{Name: name, Type: api.TypeComputer, OS: runtime.GOOS, Arch: runtime.GOARCH, Program: o.program(), Shell: &o.Shell}
 	const path = "/v1/internal/pair"
-	if o.Bot {
-		who = api.PairRequest{Name: name, Type: o.Type, Program: o.Program}
-	} else {
-		// Its home, as its hello will say it.
-		who.Home, _ = os.UserHomeDir()
-	}
+	// Its home, as its hello will say it.
+	who.Home, _ = os.UserHomeDir()
 	full := false
 	for {
 		var p api.Pairing
-		byCode := !o.Bot && o.Code != ""
+		byCode := o.Code != ""
 		who.JoinCode = ""
 		if byCode {
 			who.JoinCode = o.Code
@@ -398,7 +385,7 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 		}
 		if err == nil && code == http.StatusForbidden && refusal.Code == "too_many_pending" {
 			if !full {
-				o.say("%s 待批的配对太多：等待中", o.where())
+				o.say("%s 待批的配对太多：等待中", o.URL)
 				full = true
 			}
 			if !sleep(ctx, pairFullWait) {
@@ -423,14 +410,14 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 			if ctx.Err() != nil {
 				return "", ctx.Err()
 			}
-			o.say("无法配对 %s：%v，%d 秒后重试", o.where(), err, int(pairWait/time.Second))
+			o.say("无法配对 %s：%v，%d 秒后重试", o.URL, err, int(pairWait/time.Second))
 			if !sleep(ctx, pairWait) {
 				return "", ctx.Err()
 			}
 			continue
 		}
 		if !byCode {
-			o.say("配对码 %s：在 %s 的网页上核对后允许", p.Code, o.where())
+			o.say("配对码 %s：在 %s 的网页上核对后允许", p.Code, o.URL)
 		}
 	poll:
 		for first := true; ; first = false {
@@ -447,7 +434,6 @@ func (o *Options) pair(ctx context.Context) (string, error) {
 				o.say("配对码已过期，重新申请")
 				break poll
 			case st.Status == "allowed" && st.Token != "":
-				o.As = st.Login
 				return st.Token, nil
 			case st.Status == "denied":
 				return "", ErrDenied

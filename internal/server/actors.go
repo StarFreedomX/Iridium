@@ -216,21 +216,17 @@ func (s *Server) notifyBotsOfOwner(login string) {
 	}
 }
 
-// resolveBotOrigin determines whose permissions a Satori Bot runs with when posting in channel ch:
-// if replying directly to a human member's message (quoteSeq > 0), that person; otherwise the Bot's
-// creator (Owner), if set.
-func (s *Server) resolveBotOrigin(c caller, ch string, quoteSeq int64) (gate.Identity, bool) {
-	if !c.Bot || c.byAgent() || !s.isBotApp(c.App) {
-		return gate.Identity{}, false
+// botCall is Bot c's call in channel ch, begun: agents it wakes run as its creator (originFor),
+// and Settings › Bot says so till end is called. ok false where c is no Bot with a creator.
+func (s *Server) botCall(c caller, ch string) (end func(), ok bool) {
+	if !c.Bot || c.byAgent() {
+		return nil, false
 	}
-	if quoteSeq > 0 && s.ch != nil {
-		if m, exists := s.ch.Get(ch, quoteSeq); exists {
-			if app, login, isPerson := ident.Login(m.Author); isPerson {
-				return s.identity(app, login, s.nameOfAuthor(m)), true
-			}
-		}
+	owner, ok := s.botOwnerIdentity(c.App)
+	if !ok {
+		return nil, false
 	}
-	return s.botOwnerIdentity(c.App)
+	return s.beginBotCall(c.App, ch, owner), true
 }
 
 func (s *Server) beginBotCall(appID, ch string, holder gate.Identity) func() {

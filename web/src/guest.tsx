@@ -852,10 +852,10 @@ export function LinkGroupStrip({
 /** The channels offered (offered), as the picker's rows. */
 export const channelGrants = (list: Session[], picked: readonly string[]): Grant[] => offered(list, picked).map((s) => ({ id: s.id, name: titleOf(s), face: <ChannelMark s={s} size={18} />, gone: !grantable(s) || !!s.archived }));
 
-/** The channels a guest may be given (ChannelPicker over the list as carried). */
-export function ChannelPicker({ picked, set }: { picked: readonly string[]; set: (ids: string[]) => void }) {
+/** The channels a guest may be given, or a Bot joins (label; ChannelPicker over the list as carried). */
+export function ChannelPicker({ label = t("guest.channels"), picked, set }: { label?: string; picked: readonly string[]; set: (ids: string[]) => void }) {
   const list = useList() ?? [];
-  return <GrantPicker label={t("guest.channels")} none={t("guest.noChannels")} options={channelGrants(list, picked)} picked={picked} set={set} />;
+  return <GrantPicker label={label} none={t("guest.noChannels")} options={channelGrants(list, picked)} picked={picked} set={set} />;
 }
 
 const check = (on: boolean) => <span className="grid size-3.5 shrink-0 place-items-center text-ink">{on && <Check size={14} />}</span>;

@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
 
@@ -135,17 +136,28 @@ func (s *Service) session(c Caller, id string) (*api.SessionState, error) {
 		return nil, err
 	}
 	if !s.b.Sees(c, id) {
-		return nil, errNoSession
+		return nil, noSession(c)
 	}
 	st, err := s.b.Session(id)
 	if err != nil {
 		if s.b.Fault(err).Is(fault.NoSuchSession) {
-			return nil, errNoSession
+			return nil, noSession(c)
 		}
 		return nil, err
 	}
 	return st, nil
 }
+
+// noSession is errNoSession as c is told it: a Bot, what would let it in, whether the channel is
+// there or not.
+func noSession(c Caller) error {
+	if strings.HasPrefix(c.App, ident.BotPrefix) {
+		return errBotOutside
+	}
+	return errNoSession
+}
+
+var errBotOutside = refuse(fault.NoSuchSession, "no such channel, or this Bot is not in it (ir bot join <Bot> <channel>), or it has no creator (one who connects it anew becomes that)")
 
 // ErrSessionNoChannel: a channel's method was given a session's id.
 var ErrSessionNoChannel = refuse(fault.NoSuchChannel, "a session is no channel; speak in a channel it is a member of")

@@ -25,7 +25,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/apppath"
 	"github.com/kumoSleeping/iridium/internal/bash"
 	"github.com/kumoSleeping/iridium/internal/cli"
-	"github.com/kumoSleeping/iridium/internal/computer/join"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/handoff"
@@ -168,9 +167,6 @@ func main() {
 func irMain(args []string) int {
 	if code, ok := runtimeCmd(args); ok {
 		return code
-	}
-	if len(args) > 0 && args[0] == "pair" {
-		return join.PairMain(args[1:], os.Stdout, os.Stderr)
 	}
 	return cli.Main(args)
 }

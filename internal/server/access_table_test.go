@@ -97,8 +97,10 @@ var accessTable = map[string]accessRow{
 	"POST internal/channels/{id}/members":            {who: "HMSGALK", body: `{"agent":"claude"}`},   // a guest: a new agent in the channel's folder (TestGuestAddsAndRemovesAgent)
 	"PATCH internal/channels/{id}/members/{member}":  {who: "HMSGALK", body: `{"nick":"renamed"}`},   // a guest: an agent's
 	"DELETE internal/channels/{id}/members/{member}": {who: "HMSGALK"},                               // none there: a 422 of its own
-	"POST internal/channels/{id}/archived/{member}":  {who: "HMSGLK"},                                // none archived: a 422 of its own; an agent's ir brings none back
+	"POST internal/channels/{id}/archived/{member}":  {who: "HMSGALK"},                               // none archived: a 422 of its own
 	"PUT internal/channels/{id}/people":              {who: "HMSL", body: `{"people":["*","$BOT"]}`}, // The Bot stays in A.
+	"PUT internal/channels/{id}/people/{person}":     {who: "HMSL"},
+	"DELETE internal/channels/{id}/people/{person}":  {who: "HMSL"},
 	"GET internal/link/confirm":                      {who: "HMSGN"},
 	"POST internal/link/confirm":                     {who: "HMSGN"},
 	"GET internal/link/access":                       {},

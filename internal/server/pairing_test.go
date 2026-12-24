@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -312,51 +312,87 @@ func TestRevokeDropsExecutor(t *testing.T) {
 	}
 }
 
-// A program (Koishi and the like) asks by its own name (ir pair), known by it on the card alone:
-// it makes no Bot. Who allows it says which of this node's Bots it connects as, one no program is
-// behind yet; it then hears that Bot's TOKEN and ID, which speak Satori at once.
+// asksPair asks from outside, as no one, for a program to connect as m says: its pairing, the need.
+func (l *live) asksPair(m api.PairRequest) (api.Pairing, api.Need) {
+	l.t.Helper()
+	var p api.Pairing
+	if code := l.public("POST", "/v1/internal/pair", "", m, &p); code != 200 || p.Code == "" || p.Request == "" {
+		l.t.Fatalf("asking: %d %+v", code, p)
+	}
+	return p, l.pending() // asked again before it is answered: still one
+}
+
+// paired is what the program that asked as p is told, taken once.
+func (l *live) paired(as string, p api.Pairing) api.PairState {
+	l.t.Helper()
+	var st, again api.PairState
+	l.want(200, as, "GET", "/v1/internal/pair/"+p.Request, nil, &st)
+	if l.do(as, "GET", "/v1/internal/pair/"+p.Request, nil, &again); again.Token != "" {
+		l.t.Error("its TOKEN given twice")
+	}
+	return st
+}
+
+// A program that asks as no one waits on a person, who gives it a Bot nothing has connected to yet
+// or a new one, their own, and the channels it joins; the program is told its TOKEN, the Bot and
+// the channels.
 func TestPairProgram(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	var free, other api.App
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &free)
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "other"}, &other)
+	var free api.App
+	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "free"}, &free)
+	given := l.madeBot(api.NewApp{Name: "given"}) // a TOKEN nothing has used yet
 	taken := l.madeBot(api.NewApp{Name: "taken"})
+	if code := l.public("POST", "/v1/meta", taken.Token, nil, nil); code != 200 {
+		t.Fatalf("its program: %d", code)
+	}
 	pc := l.newComputer("pc")
+	ch := l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
 
-	var p api.Pairing
-	ask := func() api.Need {
-		t.Helper()
-		l.want(200, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Program: "Koishi"}, &p)
-		nd := l.pending() // asked again before it is answered: still one
-		if nd.Kind != api.NeedAppJoin || nd.Name != "koishi" || nd.Code != p.Code || nd.Pair == nil || nd.Pair.Type != "" || nd.Pair.Program != "Koishi" {
-			t.Fatalf("the need: %+v", nd)
-		}
-		return nd
+	m := api.PairRequest{Name: "koishi", Program: "Koishi", Channel: ch}
+	l.asksPair(m)
+	p, nd := l.asksPair(m)
+	if nd.Kind != api.NeedAppJoin || nd.Name != "koishi" || nd.Code != p.Code || nd.Pair == nil || nd.Pair.Type != "" || nd.Pair.Program != "Koishi" || nd.Pair.Channel != ch {
+		t.Fatalf("the need: %+v", nd)
 	}
-	ask()
-	nd := ask()
-	answer := func(want int, code, bot string) {
-		t.Helper()
+	for _, x := range []struct {
+		want int
+		code string
+		a    api.NeedAnswer
+	}{
+		{422, "no_such_app", api.NeedAnswer{}},
+		{422, "no_such_app", api.NeedAnswer{Bot: "bot:nobody"}},
+		{422, "no_such_app", api.NeedAnswer{Bot: pc.App.ID}},
+		{409, "bot_connected", api.NeedAnswer{Bot: taken.App.ID}},
+		{422, "bad_name", api.NeedAnswer{Make: "a/b"}},
+		{422, "no_such_channel", api.NeedAnswer{Bot: free.ID, Channels: []string{"nowhere"}}},
+	} {
+		x.a.Allow = true
 		var e api.Error
-		if l.want(want, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true, Bot: bot}, &e); e.Code != code {
-			t.Fatalf("allowed for %q: %+v", bot, e)
+		if code := l.do("socket", "POST", "/v1/internal/needs/"+nd.ID, x.a, &e); code != x.want || e.Code != x.code {
+			t.Errorf("answered %+v: %d %+v, want %d %s", x.a, code, e, x.want, x.code)
 		}
 	}
-	answer(422, "no_such_app", "")
-	answer(422, "no_such_app", "bot:nobody")
-	answer(422, "no_such_app", pc.App.ID)
-	answer(409, "bot_connected", taken.App.ID)
-	// Turned down as said, it still waits.
+	// Turned down as said, it still waits, and nothing was made.
 	if l.pending().ID != nd.ID {
 		t.Fatal("the request is gone")
 	}
-	answer(200, "", other.ID)
-	var st api.PairState
-	l.want(200, "socket", "GET", "/v1/internal/pair/"+p.Request, nil, &st)
-	if st.Status != "allowed" || !strings.HasPrefix(st.Token, "ir_") || st.Login != l.s.personID(other.ID) {
-		t.Fatalf("the state: %s, as %s", st.Status, st.Login)
+
+	answers := func(nd api.Need, p api.Pairing, a api.NeedAnswer) api.PairState {
+		t.Helper()
+		a.Allow = true
+		l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, a, nil)
+		st := l.paired("bare", p)
+		if st.Status != "allowed" || !strings.HasPrefix(st.Token, "ir_") || st.Endpoint == "" {
+			t.Fatalf("allowed by %+v: %s as %s at %q", a, st.Status, st.Login, st.Endpoint)
+		}
+		return st
+	}
+	st := answers(nd, p, api.NeedAnswer{Make: "春香", Channels: []string{ch}})
+	made, ok := l.s.appRef("春香")
+	if !ok || made.Owner != l.s.meID() || st.Name != "春香" || st.Login != l.s.personID(made.ID) || len(st.Channels) != 1 || st.Channels[0].ID != ch || !l.s.botIn(ch, st.Login) {
+		t.Fatalf("a new Bot: %+v, told %+v", made, st)
 	}
 	var meta struct {
 		Logins []struct {
@@ -368,25 +404,81 @@ func TestPairProgram(t *testing.T) {
 		t.Fatalf("meta: %d %+v", code, meta)
 	}
 	hdr := http.Header{"Satori-Platform": {meta.Logins[0].Platform}, "Satori-User-ID": {st.Login}, "Authorization": {"Bearer " + st.Token}}
-	if code := l.doWith("", "POST", "/v1/channel.list", map[string]any{}, nil, hdr); code != 200 {
-		t.Fatalf("channel.list: %d", code)
+	var chans struct{ Data []struct{ ID string } }
+	if code := l.doWith("", "POST", "/v1/channel.list", map[string]any{}, &chans, hdr); code != 200 || !slices.ContainsFunc(chans.Data, func(c struct{ ID string }) bool { return c.ID == ch }) {
+		t.Fatalf("channel.list: %d %+v", code, chans)
 	}
-	var all api.Apps
-	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &all)
-	connected := map[string]bool{}
-	for _, a := range all.Apps {
-		if a.Type == api.TypeBot {
-			connected[a.Name] = a.HasToken
-		}
+
+	var outside string
+	if code := l.doWith("", "POST", "/v1/message.create", map[string]any{"channel_id": l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)}), "content": "hi"}, &outside, hdr); code != 422 || !strings.Contains(outside, "ir bot join") {
+		t.Errorf("a channel it is not in: %d %s", code, outside)
 	}
-	if want := map[string]bool{"koishi": false, "other": true, "taken": true}; !maps.Equal(connected, want) {
-		t.Fatalf("the Bots, and which have a program: %v, want %v", connected, want)
+
+	// One with a TOKEN nothing used: a new TOKEN, the old one dead.
+	p, nd = l.asksPair(m)
+	if st = answers(nd, p, api.NeedAnswer{Bot: given.App.ID}); st.Login != l.s.personID(given.App.ID) || len(st.Channels) != 0 {
+		t.Fatalf("a Bot not connected yet: %+v", st.Login)
+	}
+	if code := l.public("POST", "/v1/meta", given.Token, nil, nil); code != 401 {
+		t.Errorf("its old TOKEN: %d", code)
+	}
+	// Nobody's: its creator is now who allowed it.
+	none := l.newBot("none")
+	p, nd = l.asksPair(m)
+	answers(nd, p, api.NeedAnswer{Bot: none.App.ID})
+	if info, _ := l.s.appRef(none.App.ID); info.Owner != l.s.meID() {
+		t.Errorf("a Bot with no creator, connected: %+v", info)
 	}
 	// Denied: nothing more.
-	nd = ask()
+	p, nd = l.asksPair(m)
 	l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{}, nil)
-	l.want(200, "socket", "GET", "/v1/internal/pair/"+p.Request, nil, &st)
-	if st.Status != "denied" {
+	if st = l.paired("bare", p); st.Status != "denied" {
 		t.Fatalf("denied: %s", st.Status)
+	}
+}
+
+// ir bot by one who may itself, in person or by an agent in a turn of theirs: connected at once,
+// no need, the Bot made its asker's person's; a Bot's creator who does not manage, their own only.
+func TestPairProgramAtOnce(t *testing.T) {
+	t.Parallel()
+	l, ch, second := two(t)
+	asks := func(as string, m api.PairRequest) api.PairState {
+		t.Helper()
+		var p api.Pairing
+		l.want(200, as, "POST", "/v1/internal/pair", m, &p)
+		var ns api.Needs
+		if l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns); p.Code != "" || p.Request == "" || len(ns.Pending) != 0 {
+			t.Fatalf("%s asks %+v: %+v, waiting %+v", as, m, p, ns.Pending)
+		}
+		return l.paired(as, p)
+	}
+	for i, as := range []string{"socket", "agent-in:" + second} {
+		name := fmt.Sprintf("bot%d", i)
+		st := asks(as, api.PairRequest{Name: name, Make: true, Channel: ch})
+		info, ok := l.s.appRef(name)
+		if !ok || info.Owner != l.s.meID() || st.Status != "allowed" || st.Token == "" || st.Login != l.s.personID(info.ID) || !l.s.botIn(ch, st.Login) {
+			t.Fatalf("%s makes %+v, told %s as %s", as, info, st.Status, st.Login)
+		}
+		// Nothing used its TOKEN: connected again, a new one. No Bot of a name is made unless asked.
+		if again := asks(as, api.PairRequest{Name: name}); again.Token == "" || again.Token == st.Token || again.Login != st.Login || len(again.Channels) != 1 || again.Channels[0].ID != ch {
+			t.Fatalf("%s connects it again: %s as %s in %+v", as, again.Status, again.Login, again.Channels)
+		}
+		var e api.Error
+		if l.want(422, as, "POST", "/v1/internal/pair", api.PairRequest{Name: "nobody"}, &e); e.Code != "no_such_app" {
+			t.Fatalf("no such Bot: %+v", e)
+		}
+	}
+	// Who does not manage: their own Bot at once, a new one only as a person allows it.
+	mate := l.addGuest("mate")
+	mine := l.newBot("mine")
+	l.setBotOwner(mine.App.ID, mate)
+	var p api.Pairing
+	if code := l.asLogin(l.s.webToken, mate, "POST", "/v1/internal/pair", api.PairRequest{Name: "mine"}, &p); code != 200 || p.Code != "" {
+		t.Fatalf("a Bot's creator: %d %+v", code, p)
+	}
+	for _, m := range []api.PairRequest{{Name: "bot0"}, {Name: "new", Make: true}} {
+		if code := l.asLogin(l.s.webToken, mate, "POST", "/v1/internal/pair", m, &p); code != 200 || p.Code == "" {
+			t.Errorf("one who does not manage asks %+v: %d, its code %q", m, code, p.Code)
+		}
 	}
 }

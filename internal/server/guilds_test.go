@@ -76,7 +76,7 @@ func TestCreateGuild(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, me.Login)
+	tok, err := l.s.pairAllowed(nd, me.Login)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +175,7 @@ func TestCreateGuild(t *testing.T) {
 	}
 	ndWin := l.pending()
 	l.s.asks.take(ndWin.ID)
-	tokWin, err := l.s.pairAllowed(ndWin, api.NeedAnswer{Allow: true}, goMe.Login)
+	tokWin, err := l.s.pairAllowed(ndWin, goMe.Login)
 	if err != nil {
 		t.Fatal(err)
 	}

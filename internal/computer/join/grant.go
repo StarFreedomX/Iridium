@@ -60,7 +60,7 @@ func (o *Options) denied(d executor.Denial) {
 		return
 	}
 	term.hintOnce.Do(func() {
-		o.say("  放开：在 %s 的会话卡片或设置里这台电脑的页面上点“放开”，再在此窗口确认", o.where())
+		o.say("  放开：在 %s 的会话卡片或设置里这台电脑的页面上点“放开”，再在此窗口确认", o.URL)
 	})
 }
 

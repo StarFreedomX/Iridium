@@ -727,9 +727,11 @@ type NeedAnswer struct {
 	Allow bool `json:"allow"`
 	// Back: an earlier Iridium's pairing (app_join) allowed with a Link back to it.
 	Back bool `json:"back,omitempty"`
-	// Bot: a program's pairing (app_join) allowed: the ID of the Bot it connects as, one with no
-	// TOKEN yet.
+	// Bot: a program's pairing (app_join) allowed: the ID of the Bot it connects as, one no
+	// program has connected to yet.
 	Bot string `json:"bot,omitempty"`
+	// Make: in place of Bot, the name of a new one, made as it is allowed.
+	Make string `json:"make,omitempty"`
 	// Member: allowing a Link request, or an application for a login, also gives who asked Member
 	// on this Iridium.
 	Member bool `json:"member,omitempty"`
@@ -739,7 +741,7 @@ type NeedAnswer struct {
 	Value string `json:"value,omitempty"`
 	// ForSession: secret_use allowed for the rest of the session (till it stops).
 	ForSession bool `json:"forSession,omitempty"`
-	// Invite approvals may also name the channel that initiated the request.
+	// Channels: an invite's, the ones a guest it makes enters; a program's, the ones its Bot joins.
 	Admin    bool     `json:"admin,omitempty"`
 	Bash     bool     `json:"bash,omitempty"`
 	Guilds   []int64  `json:"guilds,omitempty"`
@@ -766,6 +768,10 @@ type PairRequest struct {
 	AgentShell bool        `json:"agentShell,omitempty"`
 	Home       string      `json:"home,omitempty"`
 	MachineID  string      `json:"machineId,omitempty"`
+	// Make: a program's: a new Bot by Name is meant, not one there. Channel: the channel its Bot is
+	// to join, by its ID or as its person wrote it.
+	Make    bool   `json:"make,omitempty"`
+	Channel string `json:"channel,omitempty"`
 	// Login: the person of another Iridium who asks for the Link.
 	Login *PairLogin `json:"login,omitempty"`
 	// JoinCode: a computer's join code (POST /v1/internal/computers/code, in the line the page
@@ -859,8 +865,11 @@ type PairState struct {
 	Master *PairLogin `json:"master,omitempty"`
 	Status string     `json:"status"`
 	Token  string     `json:"token,omitempty"`
-	// Login: allowed, a program: the ID of the Bot it connects as.
-	Login string `json:"login,omitempty"`
+	// Login: allowed, a program: the ID of the Bot it connects as (Name: its name), Endpoint: the
+	// address it connects at, Channels: those that Bot is in.
+	Login    string       `json:"login,omitempty"`
+	Endpoint string       `json:"endpoint,omitempty"`
+	Channels []BotChannel `json:"channels,omitempty"`
 	// LinkBack: allowed, the Iridium that allowed it links back (docs/link.md "双向"): it is
 	// handed a TOKEN for that (POST /v1/internal/pair/back). Back: the logins it offers in turn
 	// (none: linked all the same).

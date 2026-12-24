@@ -1032,8 +1032,8 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 			refuse(w, fault.BadValue, "type the value (64 KiB at most)")
 			return
 		case cf.Kind == api.NeedAppJoin && cf.Pair != nil && forBot(*cf.Pair):
-			if _, err := s.botToPair(a); err != nil {
-				s.error(w, r, err)
+			if err := s.checkBotAnswer(c, a); err != nil {
+				s.appNameDone(w, r, err)
 				return
 			}
 		case cf.Kind == api.NeedAppJoin && !s.checkBackOffer(w, cf, a):
@@ -1071,10 +1071,18 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 		err = s.allowReturn(cf, a)
 	case cf.Kind == api.NeedAppJoin:
 		// The TOKEN goes to the asker alone, by its request; the person never sees it.
+		if forBot(*cf.Pair) {
+			var bot *api.PairState
+			if bot, err = s.botPaired(c, cf.Name, a); err == nil {
+				s.pairToken(id, bot.Token, bot)
+				st.Name = bot.Name
+			}
+			break
+		}
 		var p paired
-		if p, err = s.pairAllowed(cf, a, s.pairerOf(c)); err == nil {
+		if p, err = s.pairAllowed(cf, s.pairerOf(c)); err == nil {
 			s.pairBacked(cf, a, p.app.ID, s.ownName())
-			s.pairToken(id, p.token, p.login)
+			s.pairToken(id, p.token, nil)
 			st.Name = p.app.Name
 		}
 	case cf.Kind == api.NeedComputerJoin, cf.Kind == api.NeedComputerLeave:
@@ -1106,6 +1114,9 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 func (s *Server) needState(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	n, found := s.asks.lookup(r.PathValue("id"), false)
+	if !found && s.toCaller(w, r) {
+		return // asked at the Iridium that called the turn (callerSelf)
+	}
 	// An agent can poll its own request but cannot decide it.
 	readsOwn := (c.socket || c.commandSocket) && c.byAgent() &&
 		(!found || c.session == n.Session && (n.CommandTerm == "" || n.CommandTerm == c.commandTerm))

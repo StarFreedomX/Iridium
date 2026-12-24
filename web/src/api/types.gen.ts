@@ -1867,10 +1867,14 @@ export interface NeedAnswer {
    */
   back?: boolean;
   /**
-   * Bot: a program's pairing (app_join) allowed: the ID of the Bot it connects as, one with no
-   * TOKEN yet.
+   * Bot: a program's pairing (app_join) allowed: the ID of the Bot it connects as, one no
+   * program has connected to yet.
    */
   bot?: string;
+  /**
+   * Make: in place of Bot, the name of a new one, made as it is allowed.
+   */
+  make?: string;
   /**
    * Member: allowing a Link request, or an application for a login, also gives who asked Member
    * on this Iridium.
@@ -1889,7 +1893,7 @@ export interface NeedAnswer {
    */
   forSession?: boolean;
   /**
-   * Invite approvals may also name the channel that initiated the request.
+   * Channels: an invite's, the ones a guest it makes enters; a program's, the ones its Bot joins.
    */
   admin?: boolean;
   bash?: boolean;
@@ -1918,6 +1922,12 @@ export interface PairRequest {
   agentShell?: boolean;
   home?: string;
   machineId?: string;
+  /**
+   * Make: a program's: a new Bot by Name is meant, not one there. Channel: the channel its Bot is
+   * to join, by its ID or as its person wrote it.
+   */
+  make?: boolean;
+  channel?: string;
   /**
    * Login: the person of another Iridium who asks for the Link.
    */
@@ -2032,9 +2042,12 @@ export interface PairState {
   status: string;
   token?: string;
   /**
-   * Login: allowed, a program: the ID of the Bot it connects as.
+   * Login: allowed, a program: the ID of the Bot it connects as (Name: its name), Endpoint: the
+   * address it connects at, Channels: those that Bot is in.
    */
   login?: string;
+  endpoint?: string;
+  channels?: BotChannel[];
   /**
    * LinkBack: allowed, the Iridium that allowed it links back (docs/link.md "双向"): it is
    * handed a TOKEN for that (POST /v1/internal/pair/back). Back: the logins it offers in turn

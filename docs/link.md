@@ -43,8 +43,9 @@
 
 - Bot 不随 Link 向外共享；创建者有权访问对端共享频道时，可将该本机 Bot 显式加入该共享频道（`PUT /v1/internal/channels/<对端>/<ch>/people`）。
 - 成员 ID 就是它在自己那台的 ID `<源节点>/bot:<ID>`，两边同一个字符串。
-- `_data.for` 携带创建者 ID 仅用于对端权限上限判定（默认剥离 `admin`、`bash`、`ShareLink`）；消息作者、成员卡片和头像保持 Bot 自身独立身份与头像（不冒用创建者），`UserOf` 标 `is_bot: true`。
+- `_data.for` 是创建者的 ID：这条消息叫起的回合在对端就是创建者的，权限同创建者本人在那边发话。消息作者、成员卡片和头像保持 Bot 自身独立身份与头像（不冒用创建者），`UserOf` 标 `is_bot: true`。
 - 频道 `satori.Audience.bots` 同步显式加入的远端 Bot 列表；源节点对端事件按该列表与创建者可见性过滤（`Sees` + `Member`）。
+- 对端的 agent 在这边的人叫起的回合里管 Bot（`ir bot`、`internal/apps`、`internal/pair`），做在叫它的这台上，请求卡片也出在这台。
 - 另一台 Iridium 的登录各按自己的名字叫（`@claude`），不套“应用只有一个登录时按应用名叫”那条（`shownNames`）：否则刚配对完只有一个登录时 `@claude` 叫不到它。
 
 ## 重新设计（kumo，2026-12-08，取代下面“共享”里经会话连接读、说的做法）

@@ -199,8 +199,9 @@ func (s *Server) drives(id string) string {
 // callerSelf: r is one of Iridium's own routes an agent's ir asks of itself in the channels it is
 // in, sent on with its Satori calls (toCaller): GET internal/self, POST internal/self/ran-away, POST
 // internal/sessions/<id>/interrupt (the ids, the nicks, the channel's prompt gave it are that
-// Iridium's), and internal/utils/names (the calling node's pool by default, resolving any ?node=
-// against the calling node's links). Not PATCH internal/self: its nick and its card are this
+// Iridium's), what changes internal/apps (their list there is that Iridium's: farApps) and
+// internal/pair (a Bot connected), and internal/utils/names (the calling node's pool by default,
+// resolving any ?node= against the calling node's links). Not PATCH internal/self: its nick and its card are this
 // Iridium's, which runs it (docs/link.md); the other shows what this one gives.
 func callerSelf(r *http.Request) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/")
@@ -212,6 +213,12 @@ func callerSelf(r *http.Request) bool {
 	}
 	if rest == "self/ran-away" {
 		return r.Method == http.MethodPost
+	}
+	if rest == "apps" || strings.HasPrefix(rest, "apps/") {
+		return r.Method != http.MethodGet
+	}
+	if rest == "pair" || strings.HasPrefix(rest, "pair/") {
+		return true
 	}
 	if rest == "utils/names" || rest == "utils/names/groups" {
 		return r.Method == http.MethodGet || r.Method == http.MethodPost || r.Method == http.MethodDelete

@@ -149,8 +149,8 @@ func TestSecrets(t *testing.T) {
 		t.Fatalf("uses: %+v", list)
 	}
 
-	// A turn an app started, in a channel that names it: as a guest's turn (kumo, 2026-12-04:
-	// every app limited): each use asks, "this session" does not hold.
+	// A turn a Bot started, in a channel that names it: its creator's, at once. A guest's: each use
+	// asks, "this session" does not hold.
 	its := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", its, "ok: first")
 	agent := l.agentOf(its)
@@ -163,6 +163,13 @@ func TestSecrets(t *testing.T) {
 	l.waitReply("web", its, "ok: token [secret:GITHUB_TOKEN] here") // masked already
 	in := "agent-in:" + agent
 	one := api.UseSecrets{Names: []string{"GITHUB_TOKEN"}, Command: "gh auth"}
+	l.want(200, in, "POST", "/v1/internal/secrets/use", one, nil)
+	visitor := l.addGuest("visitor")
+	l.nameLogin(its, visitor)
+	if code := l.satAs(visitor, "message.create", map[string]any{"channel_id": its, "content": "token " + val + " again"}, nil); code != 200 {
+		t.Fatalf("the guest speaks: %d", code)
+	}
+	l.waitReply("web", its, "ok: token [secret:GITHUB_TOKEN] again")
 	l.want(202, in, "POST", "/v1/internal/secrets/use", one, &p)
 	if p.Need.Kind != api.NeedSecretUse || p.Need.Session != agent || p.Need.Command != "gh auth" || len(p.Need.Secrets) != 1 || !p.Need.Always {
 		t.Fatalf("use pending: %+v", p.Need)
@@ -173,7 +180,7 @@ func TestSecrets(t *testing.T) {
 	l.want(200, in, "POST", "/v1/internal/secrets/use", once, &vals)
 	l.want(202, in, "POST", "/v1/internal/secrets/use", once, &p) // spent
 	if !p.Need.Always {
-		t.Fatalf("a turn of an app, not every time: %+v", p.Need)
+		t.Fatalf("a guest's turn, not every time: %+v", p.Need)
 	}
 	l.want(200, "socket", "POST", "/v1/internal/needs/"+p.Need.ID, api.NeedAnswer{Allow: true, ForSession: true}, nil)
 	l.want(202, in, "POST", "/v1/internal/secrets/use", one, nil)

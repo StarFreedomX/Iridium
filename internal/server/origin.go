@@ -189,9 +189,13 @@ func (s *Server) keptOriginOf(key string) (gate.Identity, bool) {
 }
 
 // originFor is whose an input c gives now is: c's, or for an agent's ir (via: the session it runs
-// in, c.session or the request's caller) that session's turn's.
+// in, c.session or the request's caller) that session's turn's. A Bot's is its creator's: what it
+// begins has their rights exactly (kumo, 2026-12-20), whatever message it answers.
 func (s *Server) originFor(c caller, via string) gate.Identity {
 	o := c.Identity
+	if owner, ok := s.botOwnerIdentity(c.App); ok && c.Bot && !c.byAgent() {
+		o = owner
+	}
 	if via == "" {
 		via = c.session
 	}

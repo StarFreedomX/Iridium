@@ -117,7 +117,9 @@ ir needs | allow <id> | deny <id>   等人决定的事：接入、更新配对�
 ir invite [名字]             网页的一次性邀请链接
 ir login [地址] [--as 名字] | login link <登录> | logout [地址]   终端里的 ir 登录一个 Iridium：别的那台由已登录的设备选中终端显示的数字后允许；不写地址是这台自己（本机登录）；link 给那个登录发添加设备的一次性链接
 ir master [登录]             不写登录：现在的本机 Master；写了：设为 Master（本机终端）
-ir pair [地址] --name 名字 --into 文件|--env 文件:变量   替程序申请接到一个 Bot，允许后 TOKEN 写进文件，不打印；不给地址是本机
+ir bot                       列出 Bot、接入状态和所在频道
+ir bot new|connect <名称> --env 文件:变量|--into 文件 [--channel 频道] [--at 地址]   新建 Bot（connect：用已有的）并接入程序，TOKEN 写进文件，不打印；有权的人和他回合里的 agent 直接完成，别的打印配对码，等人允许
+ir bot disconnect <名称> | join|leave <名称> <频道>
 ir profile <名字> [--name 新名] [--avatar 图片] [--device computer|laptop|phone|none]
 ```
 

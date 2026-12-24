@@ -13,6 +13,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -213,7 +214,7 @@ func (s *Server) mayAnswerAsGuest(c caller, id, request string) error {
 	if c.byAgent() || !guestAnswers(s.ss.AskKind(id, request)) {
 		return &access.Denied{What: "answering this ask", Need: access.NeedBash, Rule: "without it, a person answers questions in person, not a tool's or a plan's approval"}
 	}
-	if o, ok := s.askOriginOf(id, request); !ok || o.App != c.App || o.Login != c.Login {
+	if o, ok := s.askOriginOf(id, request); !ok || !s.ownTurn(o, c) {
 		return errGuest
 	}
 	for _, ch := range s.ch.Of(id) {
@@ -222,6 +223,16 @@ func (s *Server) mayAnswerAsGuest(c caller, id, request string) error {
 		}
 	}
 	return errNoSession
+}
+
+// ownTurn: a turn of o is c's own: c's person's, or for a Bot its creator's, whose each turn it
+// begins is (originFor).
+func (s *Server) ownTurn(o gate.Identity, c caller) bool {
+	if s.isOrigin(o, c) {
+		return true
+	}
+	owner, ok := s.botOwnerIdentity(c.App)
+	return ok && c.Bot && !c.byAgent() && o.App == owner.App && o.Login == owner.Login
 }
 
 // guildThere: folder group g is there.

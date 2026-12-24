@@ -119,7 +119,7 @@ func (s *Server) decideLink(w http.ResponseWriter, r *http.Request, req api.Conf
 		s.forbid(w, r, errApprove)
 		return
 	}
-	p, err := s.pairAllowed(nd, api.NeedAnswer{}, login)
+	p, err := s.pairAllowed(nd, login)
 	if err != nil {
 		s.nameRefused(w, r, v.pair.Name, err)
 		return

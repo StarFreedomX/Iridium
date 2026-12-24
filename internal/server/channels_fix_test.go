@@ -61,7 +61,8 @@ func TestRetryNamedInvitation(t *testing.T) {
 }
 
 // An agent woken in a channel acts for whoever woke it: its ir has that login's rights, not
-// those of whoever its last turn was for; the channel's first agent, not woken, is as it was.
+// those of whoever its last turn was for; woken by a Bot, its creator's. The
+// channel's first agent, not woken, is as it was.
 func TestChannelWakeOrigin(t *testing.T) {
 	t.Parallel()
 	l := start(t)
@@ -76,16 +77,14 @@ func TestChannelWakeOrigin(t *testing.T) {
 	}
 	tok := l.newBot("bot")
 	l.setBotOwner(tok.App.ID)
-	bot := tok.Token
 	l.nameIn(ch, tok.App.ID)
-	code, r := l.send(bot, ch, api.Send{Text: "@claude2 from the bot"})
-	if code != 200 {
+	if code, r := l.send(tok.Token, ch, api.Send{Text: "@claude2 from the bot"}); code != 200 {
 		t.Fatalf("the bot names the second agent: %d %+v", code, r)
 	}
 	// The input can be recorded before its turn starts. Wait for the reply.
 	l.waitReply("web", ch, "ok: from the bot")
-	if o, ok := l.s.originOf(second); !ok || o.Host() || o.App != tok.App.ID {
-		t.Errorf("the woken agent's turn is for %+v, not the bot", o)
+	if o, ok := l.s.originOf(second); !ok || o.Host() || o.App != l.s.self || o.Login != l.s.meID() {
+		t.Errorf("the woken agent's turn is for %+v, not the bot's creator", o)
 	}
 	if o, ok := l.s.originOf(first); !ok || !o.Host() {
 		t.Errorf("the channel's first agent, not woken, is now for %+v", o)
@@ -433,21 +432,37 @@ func (l *live) turnAhead(id string) bool {
 	return l.s.turns.turn[id] != nil || len(l.s.turns.pending[id]) > 0
 }
 
-// Who may change a channel's members: a person among its people; an agent of it takes an agent
-// out, never changes the people, however its request names itself. A nick, which is the session's everywhere, by whoever may use that
+// Who may change a channel's members: a person among its people, and an agent of it in a turn of
+// such a person's, the people too; one not of it, neither. An agent of it takes an agent out. A nick, which is the session's everywhere, by whoever may use that
 // session; a person is not taken out one by one.
 func TestChannelMemberRights(t *testing.T) {
 	t.Parallel()
 	l, ch, second := two(t)
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+ch+"/people", api.People{People: []string{"*"}}, nil)
-	// An agent, with or without the agent flag: not the people. A nick it
+	// An agent, with or without the agent flag: the people as whom its turn is for may. A nick it
 	// may change: a card is any member's to change (docs/channels.md "资料").
 	nick := "renamed"
+	bot := l.s.personID(l.newBot("bot").App.ID)
+	apart := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "apart"}))
+	people := "/v1/internal/channels/" + ch + "/people"
 	for _, as := range []string{"agent-in:" + second, "ir-in:" + second} {
-		l.want(403, as, "PUT", "/v1/internal/channels/"+ch+"/people", api.People{People: []string{"*"}}, nil)
+		l.want(200, as, "PUT", people+"/"+bot, nil, nil)
+		if got := l.s.ch.People(ch); !slices.Contains(got, bot) || !slices.Contains(got, "*") {
+			t.Errorf("%s names a Bot: the people are %v", as, got)
+		}
+		l.want(200, as, "DELETE", people+"/"+bot, nil, nil)
+		if got := l.s.ch.People(ch); slices.Contains(got, bot) || !slices.Contains(got, "*") {
+			t.Errorf("%s takes it out: the people are %v", as, got)
+		}
+		l.want(200, as, "PUT", people, api.People{People: []string{"*"}}, nil)
 		l.want(200, as, "PATCH", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), api.MemberPatch{Nick: &nick}, nil)
 		// Another's session is not an agent's to archive.
 		l.want(403, as, "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second)+"?archive=1", nil, nil)
+	}
+	// An agent of another channel, and one no session is known of.
+	for _, as := range []string{"agent-in:" + apart, "ir-in:" + apart, "agent"} {
+		l.want(403, as, "PUT", people+"/"+bot, nil, nil)
+		l.want(403, as, "PUT", people, api.People{People: []string{"*"}}, nil)
 	}
 	// A guest the channel was not given to sees neither the channel nor the session: it renames
 	// neither.

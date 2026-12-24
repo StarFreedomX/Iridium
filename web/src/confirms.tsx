@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useApi } from "./api/useapi";
 import { useQuery } from "./api/query";
-import { TypeBot, type App, type Need } from "./api/types.gen";
+import { TypeBot, type App, type Need, type Session } from "./api/types.gen";
 import { CardDetails, CardFrame, CardHead, Facts, MainKey, SecondKey } from "./card";
 import { secretsQ, useApps, useWhoList } from "./data";
 import { region } from "./devices";
@@ -18,7 +18,7 @@ import { bindGitHubsQ, GitHubChoice, githubsDiffer } from "./github";
 import { Choice } from "./choice";
 import { Choose } from "./choose";
 import { ComputerChip, linkAsks, MemberGrant, useOwnName } from "./linkgrant";
-import { KEY, Unfold } from "./rows";
+import { Unfold } from "./rows";
 import { ChannelPicker, useShownGroups } from "./guest";
 import { grantOfRow, inviteRow, keepInviteRow, Rights, type Row } from "./members";
 import { t, useLang } from "./i18n";
@@ -32,16 +32,15 @@ import { AGENTS, agentName, Avatar, cn, Logo, Switch, TerminalIcon, titleOf } fr
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
-/** at: where it is drawn (the asking session's id, or the settings' 请求): the secret shows there.
- *  newBot: 新建 Bot's page, for a program with no Bot to connect as. */
-export function ConfirmCard({ c, at: here, newBot }: { c: Need; at: string; newBot?: () => void }) {
+/** at: where it is drawn (the asking session's id, or the settings' 请求): the secret shows there. */
+export function ConfirmCard({ c, at: here }: { c: Need; at: string }) {
   if (c.kind === "ask") return <AskNeedCard c={c} />;
   if (c.kind === "secret_set") return <SecretSetCard c={c} />;
   if (c.kind === "secret_use") return <SecretUseCard c={c} />;
   if (c.kind === "app_make" || c.kind === "app_token") return <AppTokenCard c={c} />;
   if (c.kind === "computer_grant") return <ComputerGrantCard c={c} />;
   if (c.kind === "computer_join" || c.kind === "computer_leave") return <JoinedNeedCard c={c} />;
-  if (isPair(c) || c.kind === "link_confirm") return <PairCard c={c} newBot={newBot} />;
+  if (isPair(c) || c.kind === "link_confirm") return <PairCard c={c} />;
   if (c.kind === "invite") return <InviteNeedCard c={c} at={here} />;
   if (c.kind === "link_bind") return <BindNeedCard c={c} />;
   if (c.kind === "link_access") return <LinkAccessNeedCard c={c} />;
@@ -790,11 +789,19 @@ function AppTokenCard({ c }: { c: Need }) {
   );
 }
 
-/** The Bots no program connects to yet, the newest first. */
-const useFreeBots = () => (useApps().data?.apps ?? []).filter((a) => a.type === TypeBot && !a.hasToken).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
+/** The Bots no program has connected to yet, the newest first. */
+const useFreeBots = () => (useApps().data?.apps ?? []).filter((a) => a.type === TypeBot && !(a.hasToken && a.lastSeenAt)).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id));
 
 /** 接到's last row: no Bot's ID. */
 const NEW_BOT = "+";
+
+/** The channel a program asked for by ref (its ID, its start or its title), if ref names one. */
+function askedChannel(list: Session[], ref?: string): string[] {
+  if (!ref) return [];
+  const named = list.filter((s) => s.id === ref || titleOf(s).toLowerCase() === ref.toLowerCase());
+  const hits = named.length ? named : ref.length < 4 ? [] : list.filter((s) => s.id.startsWith(ref));
+  return hits.length === 1 ? [hits[0]!.id] : [];
+}
 
 function BotName({ b }: { b: App }) {
   return (
@@ -822,8 +829,9 @@ export const machineLine = (c: Need) =>
 
 /** Who asks to connect (草稿二「接入」): allowed when its code matches the one shown there; the TOKEN
  *  goes to it, never to this page. A computer or another Iridium by the name it asked by; a program
- *  as the Bot picked here (接到), one no program connects to yet (kumo, 2026-12-24). */
-function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
+ *  as the Bot picked here (接到), one no program has connected to yet or a new one named here (kumo,
+ *  2026-12-24), in the channels picked. */
+function PairCard({ c }: { c: Need }) {
   const api = useApi();
   const computer = !!c.pair?.os;
   const { facts } = useAsked(c);
@@ -836,14 +844,20 @@ function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
   const uses = !!c.returnLink || !!c.returnScope;
   const own = useOwnName();
   const [member, setMember] = useState(false);
-  const program = !link && !computer && c.pair?.type !== NODE_TYPE;
+  const m = c.pair;
+  const program = !link && !computer && m?.type !== NODE_TYPE;
   const free = useFreeBots();
+  // As it asked till picked otherwise: the free Bot of that name, else a new one by it.
   const [picked, setPicked] = useState("");
-  const bot = free.find((b) => b.id === picked) ?? free[0];
+  const [name, setName] = useState(c.name ?? "");
+  const bot = free.find((b) => (picked ? b.id === picked : !m?.make && b.name.toLowerCase() === c.name?.toLowerCase()));
+  const list = useList();
+  const [into, setInto] = useState<string[] | null>(null);
+  const channels = into ?? askedChannel((list ?? []).filter((s) => s.grantable), m?.channel);
   const answer = async (allow: boolean) => {
     setBusy(allow ? "allow" : "deny");
     try {
-      const r = await api.answerConfirm(c.id, allow, !allow ? undefined : program && bot ? { bot: bot.id } : uses && member ? { member } : undefined);
+      const r = await api.answerConfirm(c.id, allow, !allow ? undefined : program ? { ...(bot ? { bot: bot.id } : { make: name.trim() }), channels } : uses && member ? { member } : undefined);
       setLeaving(true);
       if (r.state === "failed") toast(t("err.confirm"), { error: true, description: r.error });
       else toast(allow ? t("confirm.pairDone", { name: r.name ?? c.name ?? "" }) : t("toast.denied"));
@@ -853,7 +867,6 @@ function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
       setBusy(null);
     }
   };
-  const m = c.pair;
   return (
     <CardFrame label={confirmTitle(c)} leaving={leaving}>
       <CardHead
@@ -881,7 +894,7 @@ function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
             <SecondKey disabled={!!busy} onClick={() => void answer(false)}>
               {t("ask.deny")}
             </SecondKey>
-            <MainKey busy={busy === "allow"} disabled={!!busy || (program && !bot)} onClick={() => void answer(true)}>
+            <MainKey busy={busy === "allow"} disabled={!!busy || (program && !bot && !name.trim())} onClick={() => void answer(true)}>
               {t(link ? "link.accept" : "confirm.allow")}
             </MainKey>
           </>
@@ -889,25 +902,41 @@ function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
         extra={
           <>
             {program && (
-              <div className="flex h-9 items-center gap-2 text-sm pointer-coarse:h-11">
-                <span className="text-ink-3">{t("confirm.toBot")}</span>
-                {bot ? (
-                  <Choose
-                    value={bot.id}
-                    label={t("confirm.toBot")}
-                    align="start"
-                    disabled={!!busy}
-                    onChange={(v) => (v === NEW_BOT ? newBot?.() : setPicked(v))}
-                    options={[...free.map((b) => ({ value: b.id, label: <BotName b={b} /> })), ...(newBot ? [{ value: NEW_BOT, label: <span className="text-ink-3">{t("bot.newTitle")}</span> }] : [])]}
-                  />
-                ) : (
-                  newBot && (
-                    <button type="button" onClick={newBot} className={KEY}>
-                      {t("bot.newTitle")}
-                    </button>
-                  )
-                )}
-              </div>
+              <>
+                <div className="flex h-9 items-center gap-2 px-2.5 text-sm pointer-coarse:h-11">
+                  <span className="shrink-0">{t(free.length ? "confirm.toBot" : "bot.newTitle")}</span>
+                  {free.length > 0 && (
+                    <Choose
+                      value={bot?.id ?? NEW_BOT}
+                      label={t("confirm.toBot")}
+                      align="start"
+                      disabled={!!busy}
+                      onChange={setPicked}
+                      options={[...free.map((b) => ({ value: b.id, label: <BotName b={b} /> })), { value: NEW_BOT, label: t("bot.newTitle") }]}
+                    />
+                  )}
+                  {!bot && (
+                    <form
+                      className="flex min-w-0 flex-1"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (name.trim() && !busy) void answer(true);
+                      }}
+                    >
+                      <input
+                        value={name}
+                        maxLength={32}
+                        placeholder={t("term.name")}
+                        aria-label={t("term.name")}
+                        disabled={!!busy}
+                        onChange={(e) => setName(e.target.value)}
+                        className="no-ring g-field h-8 w-full min-w-0 rounded-md px-2.5 text-sm placeholder:text-ink-3 pointer-coarse:h-10"
+                      />
+                    </form>
+                  )}
+                </div>
+                <ChannelPicker label={t("confirm.intoChannels")} picked={channels} set={setInto} />
+              </>
             )}
             {uses && (
               <div className="-mx-2.5 mt-2 pt-2 shadow-[inset_0_1px_0_var(--edge)]">
@@ -924,6 +953,7 @@ function PairCard({ c, newBot }: { c: Need; newBot?: () => void }) {
               ...(computer ? ([[t("confirm.system"), [systems[m?.os ?? ""], m?.arch].filter(Boolean).join(" ") || "—"]] as [string, ReactNode][]) : []),
               ...(computer ? ([[t("confirm.commands"), t(`confirm.commands.${shellOf(c)}`)]] as [string, ReactNode][]) : []),
               ...(m?.program ? ([[t("confirm.program"), m.program]] as [string, ReactNode][]) : []),
+              ...(m?.channel ? ([[t("confirm.askedChannel"), m.channel]] as [string, ReactNode][]) : []),
               ...facts.slice(-1),
             ]}
           />

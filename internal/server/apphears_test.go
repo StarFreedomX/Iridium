@@ -79,7 +79,7 @@ func TestAppHearsItsChannels(t *testing.T) {
 	}
 }
 
-// An agent woken by an app in its channel brings a new agent into that channel, as a guest's
+// An agent woken by an app in its channel brings a new agent into that channel, as its creator's
 // does: the new one's session is not the app's (its people do not name it), and the app sees
 // it only as a member of the channel it is in (kumo, 2026-12-04: every app limited).
 func TestAppTurnLaunch(t *testing.T) {
@@ -99,7 +99,7 @@ func TestAppTurnLaunch(t *testing.T) {
 	}
 	l.waitSaid("web", agent, `<at name="`+nick+`"/> hi`)
 	l.idle(agent)
-	if o, ok := l.s.originOf(agent); !ok || o.App != bot.App.ID {
+	if o, ok := l.s.originOf(agent); !ok || o.Login != l.s.meID() {
 		t.Fatalf("the agent's turn: %+v %v", o, ok)
 	}
 	l.want(200, "agent-in:"+agent, "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "pal"}, &ms)

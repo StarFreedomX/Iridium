@@ -674,7 +674,7 @@ func (s *Server) nodeChannel(w http.ResponseWriter, r *http.Request, sub string)
 		path += "/" + sub
 	}
 	s.nodeSend(w, r, app, path, func(n nodeIDs, raw []byte) []byte {
-		if sub == "people" {
+		if sub == "people" || strings.HasPrefix(sub, "people/") {
 			var ms api.ChannelMembers
 			if json.Unmarshal(raw, &ms) == nil && ms.Channel != "" {
 				out, _ := json.Marshal(s.ownBots(n.members(ms)))

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -286,7 +287,7 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 		t.Fatalf("Bot avatar on A did not match botImg (exists=%v err=%v len=%d want=%d)", exists, err, len(gotAvatar), len(wantBotImg))
 	}
 
-	// Verify Link Bot receives zero admin/bash/share rights on A even if its owner has full Link rights.
+	// What the Bot calls on A by itself holds no admin, bash or share there.
 	lid, _ := a.s.links.Of(b.s.self)
 	lk, _ := a.s.links.Get(lid)
 	botGrant := a.s.linkGrant(lk, a.s.identity(b.s.self, botTok.App.ID, "scout"), true)
@@ -294,7 +295,7 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 		t.Fatalf("cross-Link Bot received privileged grant on A: %+v", botGrant)
 	}
 
-	// A turn the Bot begins on A is the Bot's own, not its creator's: capped, no admin/bash/share.
+	// A turn the Bot begins on A is its creator's, with what they may do there.
 	var ms api.ChannelMembers
 	a.want(200, "web", "POST", "/v1/internal/channels/"+chShared+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 	agent, nick := ms.Members[len(ms.Members)-1].Session, ms.Members[len(ms.Members)-1].Nick
@@ -302,11 +303,11 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	a.waitSaid("web", agent, `<at name="`+nick+`"/> hi`)
 	a.idle(agent)
 	o, ok := a.s.originOf(agent)
-	if !ok || o.App != b.s.self || o.Login != botTok.App.ID {
-		t.Fatalf("turn begun by the cross-Link Bot is %+v %v, want %s/%s", o, ok, b.s.self, botTok.App.ID)
+	if !ok || o.App != b.s.self || o.Login != ownerB {
+		t.Fatalf("turn begun by the cross-Link Bot is %+v %v, want %s/%s", o, ok, b.s.self, ownerB)
 	}
-	if g := a.s.linkGrant(lk, o, true); g.Admin || g.Bash || g.ShareLink {
-		t.Fatalf("the Bot's turn holds a privileged grant on A: %+v", g)
+	if g, want := a.s.linkGrant(lk, o, true), a.s.linkGrant(lk, a.s.identity(b.s.self, ownerB, ""), true); g.Admin != want.Admin || g.Bash != want.Bash || g.All != want.All {
+		t.Fatalf("the Bot's turn holds %+v on A, its creator %+v", g, want)
 	}
 
 	// What the Bot says in the channel may wake the agent; a Bot not in it may not be named for that.
@@ -408,5 +409,67 @@ func TestBotColorAndDecor(t *testing.T) {
 	l.want(200, "web", "DELETE", "/v1/internal/apps/"+other.ID, nil, nil)
 	if v := l.s.st.Kept(appColorPrefix + other.ID); v != "" {
 		t.Fatalf("a deleted Bot's colour is kept: %q", v)
+	}
+}
+
+// A Bot of an agent another Iridium runs, in a turn called here, is here, and as whose turn it is:
+// one who manages makes, connects and moves it at once, a guest's word waits on a person here.
+func TestFarAgentBots(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	ask := func(m api.PairRequest) (p api.Pairing) {
+		t.Helper()
+		code, raw := r.ir("POST", "/v1/internal/pair", m)
+		if json.Unmarshal([]byte(raw), &p); code != 200 || p.Request == "" {
+			t.Fatalf("asking %+v: %d %s", m, code, raw)
+		}
+		return p
+	}
+	needs := func(l *live) []api.Need {
+		t.Helper()
+		var ns api.Needs
+		l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns)
+		return ns.Pending
+	}
+	r.call(r.kumo)
+	p := ask(api.PairRequest{Name: "koishi", Make: true, Channel: r.ch})
+	var st api.PairState
+	code, raw := r.ir("GET", "/v1/internal/pair/"+p.Request, nil)
+	json.Unmarshal([]byte(raw), &st)
+	bot, ok := r.b.s.appRef("koishi")
+	if !ok || bot.Owner != r.kumo || p.Code != "" || code != 200 || st.Token == "" || st.Login != r.b.s.personID(bot.ID) || !r.b.s.botIn(r.ch, st.Login) {
+		t.Fatalf("connected: %+v, told %d %s as %s, in %+v", bot, code, st.Status, st.Login, st.Channels)
+	}
+	if code, raw := r.ir("POST", "/v1/internal/apps", api.NewApp{Name: "two"}); code != 200 {
+		t.Fatalf("a Bot made: %d %s", code, raw)
+	}
+	if two, ok := r.b.s.appRef("two"); !ok || two.Owner != r.kumo {
+		t.Fatalf("it is %+v", two)
+	}
+	in := "/v1/internal/channels/" + r.ch + "/people/" + st.Login
+	if code, raw := r.ir("DELETE", in, nil); code != 200 || r.b.s.botIn(r.ch, st.Login) {
+		t.Fatalf("taken out: %d %s", code, raw)
+	}
+	if code, raw := r.ir("PUT", in, nil); code != 200 || !r.b.s.botIn(r.ch, st.Login) {
+		t.Fatalf("put in: %d %s", code, raw)
+	}
+	r.done(r.kumo)
+	r.call(r.guest)
+	if p := ask(api.PairRequest{Name: "third", Make: true}); p.Code == "" {
+		t.Fatalf("a guest's: %+v", p)
+	}
+	if ns := needs(r.b); len(ns) != 1 || ns[0].Name != "third" {
+		t.Errorf("waiting here: %+v", ns)
+	}
+	if code, raw := r.ir("DELETE", in, nil); code != 403 {
+		t.Errorf("a guest's agent takes one out: %d %s", code, raw)
+	}
+	for _, name := range []string{"koishi", "two", "third"} {
+		if _, ok := r.a.s.appRef(name); ok {
+			t.Errorf("%s is made where the agent runs", name)
+		}
+	}
+	if ns := needs(r.a); len(ns) != 0 {
+		t.Errorf("waiting where the agent runs: %+v", ns)
 	}
 }

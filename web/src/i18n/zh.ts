@@ -1357,6 +1357,8 @@ export const zh = {
   "confirm.pairHint": "与那台电脑上显示的配对码一致再允许。允许后 TOKEN 只发给它",
   "confirm.pairDone": "{name} 已接入",
   "confirm.toBot": "接到",
+  "confirm.intoChannels": "加入频道",
+  "confirm.askedChannel": "申请的频道",
   "confirm.system": "系统",
   "confirm.program": "程序",
   "confirm.commands": "命令",

@@ -38,7 +38,7 @@ func TestDesktopComputerOwner(t *testing.T) {
 		}
 		nd := l.pending()
 		l.s.asks.take(nd.ID)
-		tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, pairer)
+		tok, err := l.s.pairAllowed(nd, pairer)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -292,7 +292,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, me.Login)
+	tok, err := l.s.pairAllowed(nd, me.Login)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestComputerUsedByItsOwnerAlone(t *testing.T) {
 	}
 	padNd := l.pending()
 	l.s.asks.take(padNd.ID)
-	padTok, err := l.s.pairAllowed(padNd, api.NeedAnswer{Allow: true}, guest.Login)
+	padTok, err := l.s.pairAllowed(padNd, guest.Login)
 	if err != nil {
 		t.Fatal(err)
 	}

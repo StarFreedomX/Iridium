@@ -1088,7 +1088,7 @@ func TestArchivedBack(t *testing.T) {
 	if len(ms.Archived) != 1 || ms.Archived[0].Session != second || ms.Archived[0].Nick != nick || nick != "Kiri" {
 		t.Fatalf("archived: %+v (nick %q)", ms.Archived, nick)
 	}
-	l.want(403, "agent-in:"+l.agentOf(ch), "POST", "/v1/internal/channels/"+ch+"/archived/"+ident.AgentOf(l.s.self, second), nil, nil)
+	l.want(403, "agent", "POST", "/v1/internal/channels/"+ch+"/archived/"+ident.AgentOf(l.s.self, second), nil, nil) // an agent of no known turn
 	other := l.agentOf(ch)
 	// Its name is free while archived. Name lookups follow the active owner.
 	taken := l.s.ch.Name(second)

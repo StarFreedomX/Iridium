@@ -1357,6 +1357,8 @@ export const en: Dict = {
   "confirm.pairHint": "Allow only if the code matches the one on that computer. The TOKEN goes to it alone",
   "confirm.pairDone": "{name} joined",
   "confirm.toBot": "As",
+  "confirm.intoChannels": "Join channels",
+  "confirm.askedChannel": "Channel asked for",
   "confirm.system": "System",
   "confirm.program": "Program",
   "confirm.commands": "Commands",

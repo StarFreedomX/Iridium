@@ -341,7 +341,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `POST /v1/internal/channels/{id}/read` | `Read {seq}`：我读到这条了；只给人。读到的位置之前点到我的标记一并清掉 |
 | `GET /v1/internal/ats` | `ChannelAts`：`{频道ID: ChannelAt {seq, everyone}}`，各频道里第一条点到我、我还没读的消息（`docs/channels.md`“有人 @ 我”）；`everyone`：只是 `@全体成员`。agent 的 `ir` 得到空的 |
 | `GET /v1/internal/side` | `Side`：我的收件箱（`needs` 需要你（含 @ 我未读的；`asked` 表示有待处理的请求，`mine` 表示本行有我发起的工作或未读的直接 @我，折叠时应保留）、`done` 已完成、`running` 运行中：正在干的这一轮是我发起的，各自新的在上；`asks` 不在任何一行上的待确认数）和收藏（`favs`，我的顺序），每行是侧栏画它要的：标题、状态灯、未读、@我、最后一句、颜色、头像地址（带版本）、所在工作区。桌面应用拿它显示别台的（`docs/app.md`“跨服”）；agent 的 `ir` 得到空的 |
-| `PUT /v1/internal/channels/{id}/people` | `People {people}`：谁能在频道里说话，`["*"]` 或不给是所有人；只给人，要在群里 |
+| `PUT /v1/internal/channels/{id}/people` | `People {people}`：谁能在频道里说话，`["*"]` 或不给是所有人；人，或他回合里在这个频道的 agent，要在群里 |
+| `PUT`、`DELETE /v1/internal/channels/{id}/people/{person}` | → `ChannelMembers`：加一个、去一个，全写的 ID（Bot 是 `<节点>/bot:<ID>`）；同上 |
 | `PATCH /v1/internal/channels/{id}/members/{member}` | `MemberPatch {nick?, on?}`；`nick` 是 agent 在这个频道里的名字（`{member}` 写 `self` 是调用的 agent 自己），人要用得了那个会话；这个频道里别的成员或人、应用的名字 409 `nick_taken`，`""` 回到它自己的名字；`on` 是唤醒（整份替换，`docs/channels.md`“唤醒”），频道里任何成员都能改任何 agent 的；回答的 `warn` 是订阅连成的圈 |
 | `DELETE /v1/internal/channels/{id}/members/{member}` | 移出（退订）一个 agent（`<节点>/agent:<会话>`；写得不全 422 `bad_id`，别的 400），它的会话照旧；频道自己的 agent 移不出（422 `no_such_member`）；只给人 |
 | `GET /v1/internal/sessions/{id}/injections` | 频道给过这个 agent 什么，新的在前：`Injection {id, seq, input, at, record}`；`record` 是 `{kind, parts: [{kind, sections: [{name, chars}], chars}], chars, text}`（`docs/inputs.md`“记账”） |
@@ -383,8 +384,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机的路子登录了改的是那个人的，没登录 403。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。Bot 的改了，它收到 `login-updated`（kumo，2026-12-02） |
 | `PUT /v1/internal/me/device`、`PUT /v1/internal/apps/{id}/device` | `SetDevice` | 设备 |
 | `GET /v1/internal/apps` | → `Apps` | 按调用者权限列出登录和连接。能管理时 `full: true`，同时返回成员权限和待处理的邀请；Iridium 的 `inOnly`：只有它连过来，这边问不到它；电脑的 `node` 是同一台机器上那个连着的 Iridium（见 `docs/access.md`「同一台机器」）。 |
-| `POST /v1/internal/apps` | `NewApp {name, color?, decor?}` → `App` | 新建 Bot（kumo，2026-12-24），创建者是调用者；还没有 TOKEN（`hasToken` 不给）。`Apps` 里它是 `type: "bot"` 的一行应用加同 ID 的一行登录。名字不合法 422 `bad_name`，已占用 409 `name_taken`。非访客本人或主机；访客 403。agent 调的（`{name, secret?}`）回 202 `Pending`（需要 `app_make`），非访客本人允许后才建，TOKEN 存成凭据 `secret`（不给就是 `<名字>_TOKEN`，存的人算允许的那个人），`--wait` 拿到 `{app, secret, endpoint}`，从不给 agent TOKEN（kumo，2026-12-02） |
-| `POST /v1/internal/apps/{id}/token` | → `AppToken {token}` | 给 Bot 一个新 TOKEN，只给这一次；旧的当场作废、连接断开。只有 Bot 有（别的 422 `no_such_app`）。同上，非访客本人或主机；agent 的（`{secret?}`）同上，需要 `app_token`，允许后换掉凭据的值 |
+| `POST /v1/internal/apps` | `NewApp {name, color?, decor?}` → `App` | 新建 Bot（kumo，2026-12-24），创建者是调用者；还没有 TOKEN（`hasToken` 不给）。`Apps` 里它是 `type: "bot"` 的一行应用加同 ID 的一行登录。名字不合法 422 `bad_name`，已占用 409 `name_taken`。`Admin`、主机，和他们回合里的 agent；访客 403。别人回合里的 agent（`{name, secret?}`）回 202 `Pending`（需要 `app_make`），`Admin` 本人允许后才建，TOKEN 存成凭据 `secret`（不给就是 `<名字>_TOKEN`，存的人算允许的那个人），`--wait` 拿到 `{app, secret, endpoint}`，从不给 agent TOKEN（kumo，2026-12-02） |
+| `POST /v1/internal/apps/{id}/token` | → `AppToken {token}` | 给 Bot 一个新 TOKEN，只给这一次；旧的当场作废、连接断开。只有 Bot 有（别的 422 `no_such_app`）。`Admin`、它的创建者，和他们回合里的 agent；别人的 agent（`{secret?}`）同上，需要 `app_token`，允许后换掉凭据的值。没有创建者的 Bot，创建者从此是这个人 |
 | `DELETE /v1/internal/apps/{id}/token` | → `App` | 取消接入：TOKEN 作废、连接断开，Bot 保留 |
 | `DELETE /v1/internal/apps/{id}` | → `{ok}` | 删 Bot、应用（连同 TOKEN、连接）或网页的登录、未用的邀请。只有人（主机、网页登录），agent 不行 |
 | `DELETE /v1/internal/apps/{id}/logins/{login}` | → `{ok}` | 删一个登录 |
@@ -405,12 +406,12 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## 配对
 
-配对是应用唯一的来路（电脑接入、轻量 Bash 连接、`ir pair`、dsh 插件、Link 都走它）。电脑带接入码（`joinCode`）来的不出配对卡：直接归要码的人，`GET …/pair/{request}` 第一次就给 TOKEN；码不对 403 `bad_code`，不是电脑带码 422 `bad_code`（码不消耗）。接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，人本人（访客也行），一次，10 分钟。这台机器接到了哪些 Iridium：`GET /v1/internal/joined`、`POST /v1/internal/joined {address}`、`DELETE /v1/internal/joined/{host}`（非访客；agent 的得 202 和请求 `computer_join`、`computer_leave`），见 `docs/exec.md`“接入码”。
+配对是应用唯一的来路（电脑接入、轻量 Bash 连接、`ir bot`、dsh 插件、Link 都走它）。电脑带接入码（`joinCode`）来的不出配对卡：直接归要码的人，`GET …/pair/{request}` 第一次就给 TOKEN；码不对 403 `bad_code`，不是电脑带码 422 `bad_code`（码不消耗）。接入码：`POST /v1/internal/computers/code` → `{code, expiresAt}`，人本人（访客也行），一次，10 分钟。这台机器接到了哪些 Iridium：`GET /v1/internal/joined`、`POST /v1/internal/joined {address}`、`DELETE /v1/internal/joined/{host}`（非访客；agent 的得 202 和请求 `computer_join`、`computer_leave`），见 `docs/exec.md`“接入码”。
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `POST /v1/internal/pair` | `PairRequest` → `Pairing` | 不用登录。Iridium 来配对可带 `back`（它自己的公网地址，允许的一方可回连）。配对一直开着，没有开关（kumo，2026-12-02：以前的开关、`pair_closed`、hub 键 `pairing`、配置 `pairing` 都没了；旧配置里的照旧读得进）；带 `logins [{id, name?}]` 的（另一个 Iridium 提供的登录，`link.md`“建立”；至多 20 个，电脑的不收），批准时各按它说的 ID 建好、已批准；每来源（IP，IPv6 按 /64）最多 4 个待批、总共 20 个，多了 403 `too_many_pending`；名字由申请方定（kumo，2026-12-06）：已被占用当即 409 `name_taken`（带 `nameError: "taken"`），不合法 422 `bad_name`，都不出卡、不消耗接入码，换个名字再申请。回配对码 `code` 和 `request` |
-| `GET /v1/internal/pair/{request}` | → `PairState` | `pending`、`allowed`（带 `token`，只给一次；Bot 的程序另带 `login`：它接到的 Bot 的 ID）、`denied`、`expired`；允许它的 Iridium 要回连时带 `back`（它提供过来的登录，`link.md`“双向”）；不认识的 422 `no_such_request` |
+| `POST /v1/internal/pair` | `PairRequest` → `Pairing` | 不用登录。Iridium 来配对可带 `back`（它自己的公网地址，允许的一方可回连）。配对一直开着，没有开关（kumo，2026-12-02：以前的开关、`pair_closed`、hub 键 `pairing`、配置 `pairing` 都没了；旧配置里的照旧读得进）；带 `logins [{id, name?}]` 的（另一个 Iridium 提供的登录，`link.md`“建立”；至多 20 个，电脑的不收），批准时各按它说的 ID 建好、已批准；每来源（IP，IPv6 按 /64）最多 4 个待批、总共 20 个，多了 403 `too_many_pending`；名字由申请方定（kumo，2026-12-06）：已被占用当即 409 `name_taken`（带 `nameError: "taken"`），不合法 422 `bad_name`，都不出卡、不消耗接入码，换个名字再申请。程序来接 Bot：`{name, make?, channel?, program?}`，`name` 是 Bot 的名字，`make` 新建，`channel` 要加入的频道；`Admin`、Bot 的创建者或他们回合里的 agent 当场完成，不给 `code`，做不到时直接报错（422 `no_such_app`、409 `bot_connected`、`name_taken`）。回配对码 `code` 和 `request` |
+| `GET /v1/internal/pair/{request}` | → `PairState` | `pending`、`allowed`（带 `token`，只给一次；Bot 的程序另带 `login`、`name`：它接到的 Bot，`endpoint`：连接地址，`channels`：加入了的频道）、`denied`、`expired`；允许它的 Iridium 要回连时带 `back`（它提供过来的登录，`link.md`“双向”）；不认识的 422 `no_such_request` |
 | `POST /v1/internal/pair/back` | `{token}` → `{ok}` | 另一个 Iridium（类型 `iridium` 的应用，用它自己的 TOKEN）把“这台连回去用的 TOKEN”交过来：这台建好回连的连接（`link.md`“双向”）。没有欠它回连 422 `no_link_back`；别的调用者 403 |
 | `PUT /v1/internal/me/logins/{login}/avatar` | 图片或 `{avatar}` → `{ok}` | 应用用自己的 TOKEN 给自己的一个登录头像；不是应用 403，没有这个登录 422 `no_such_login` |
 
@@ -493,7 +494,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
 | `GET /v1/internal/needs` | → `Needs` | 按调用方过滤（见上）；agent 的 `ir` 403。hub 键 `needs` 每条流也按它的调用方过滤 |
-| `POST /v1/internal/needs/{id}` | `NeedAnswer` → `NeedReply` | 允许或拒绝。只有能批的：主机上的人，或非访客的网页登录本人；agent 的 `ir` 一律 403。`name`：配对时改名；`bot`：程序来配对时接到哪个 Bot（它的 ID，必须给；没有或没给 422 `no_such_app`，已有 TOKEN 409 `bot_connected`）；`value`、`forSession`：凭据用；`offered`、`groups`：另一个 Iridium 配对时，回连提供的 agent 和共享的文件夹组 |
+| `POST /v1/internal/needs/{id}` | `NeedAnswer` → `NeedReply` | 允许或拒绝。只有能批的：主机上的人，或非访客的网页登录本人；agent 的 `ir` 一律 403。`name`：配对时改名；程序来接 Bot 时：`bot` 接到哪个（它的 ID；都没给或没有 422 `no_such_app`，已有程序连过 409 `bot_connected`），或 `make` 新建的名字，`channels` 加入的频道；`value`、`forSession`：凭据用；`offered`、`groups`：另一个 Iridium 配对时，回连提供的 agent 和共享的文件夹组 |
 | `GET /v1/internal/needs/{id}?wait=<秒>` | → `NeedState` | 结果，从不带秘密 |
 
 agent 调 `ir invite`、`ir secret set` 时秘密不进它的对话：变成一条需要，允许后链接只给点允许的那一处，agent 只拿到结果。

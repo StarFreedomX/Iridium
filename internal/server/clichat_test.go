@@ -32,7 +32,7 @@ func TestComputerTokenSpeaksForNobody(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	mac, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, kumo.ID)
+	mac, err := l.s.pairAllowed(nd, kumo.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

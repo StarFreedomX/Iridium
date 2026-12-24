@@ -42,6 +42,7 @@ var commands = map[string]func(e *env, args []string) int{
 	"say":   cmdSay,   // said.go: words said in a channel, joined first
 	"read":  cmdRead,  // said.go: what was said in a channel
 	"find":  cmdFind,  // said.go: messages by their words
+	"bot":   cmdBot,   // bot.go: a Bot made, connected, in and out of a channel
 	"pack":  cmdPack,  // pack.go: check and import an appearance pack
 	"utils": cmdUtils, // utils.go: maintenance tools (name pool, etc.)
 	"sh":    cmdSh,    // shcp.go: a command line at a computer (ir api's shell, short)
@@ -65,6 +66,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 0
 		case "find":
 			fmt.Fprint(stdout, findUsage)
+			return 0
+		case "bot":
+			fmt.Fprint(stdout, botUsage)
 			return 0
 		case "sh":
 			fmt.Fprint(stdout, shUsage)
@@ -140,7 +144,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 // knownCommands lists all top-level ir commands for typo suggestions.
 var knownCommands = []string{
 	"app", "start", "stop", "status", "server", "serve",
-	"public", "invite", "link", "login", "logout", "master", "computer", "pair", "cli",
+	"public", "invite", "link", "login", "logout", "master", "computer", "bot", "cli",
 	"api", "say", "read", "find", "sh", "cmd", "ps", "cp", "run", "icu", "cu", "see", "github", "pack", "utils",
 	"help",
 }

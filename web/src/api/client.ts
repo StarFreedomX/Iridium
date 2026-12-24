@@ -605,6 +605,8 @@ function makeApi(node: string) {
   readAll: () => write<ReadsDone>("POST", "/v1/internal/reads", {}),
   /** Go on where agents passing message seq on were paused (已暂停): the count begins anew. */
   goOn: (id: string, seq: number) => write<{ ok: boolean }>("POST", `/v1/internal/channels/${enc(id)}/continue`, { seq }),
+  /** One more of the channel's people, by its whole ID. */
+  addPerson: (id: string, who: string) => write<ChannelMembers>("PUT", `/v1/internal/channels/${enc(id)}/people/${enc(who)}`),
   setPeople: (id: string, people: string[]) => write<ChannelMembers>("PUT", `/v1/internal/channels/${enc(id)}/people`, { people }),
   /** What the channel gave session id's agent, the newest first. */
   injections: (id: string) => get<Injection[]>(`${S(id)}/injections`),

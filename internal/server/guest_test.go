@@ -936,8 +936,8 @@ func TestFolderGrants(t *testing.T) {
 	}
 }
 
-// Two Bots are two callers: a question of a turn one of them began is that one's to answer, not
-// the other's.
+// A question of a turn a Bot began is that Bot's to answer; a Bot not in the channel, its creator's
+// too, answers none there.
 func TestBotsAnswerApart(t *testing.T) {
 	t.Parallel()
 	w := newAccessWorld(t)
