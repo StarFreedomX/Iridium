@@ -86,7 +86,7 @@ export function Scroll({ tail, older, ahead, latest, draw, place, top = 0, botto
   const worked = useRef(false);
   // The composer taller or shorter, in the frame it is.
   useLayoutEffect(() => {
-    if (was.drawn) engine.settle();
+    if (was.drawn) engine.after(() => engine.settle("composer"));
   }, [top, bottom, foot]);
   // A turn begun keeps the room there is; over, it is given up a moment later.
   useEffect(() => {

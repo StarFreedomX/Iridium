@@ -97,6 +97,9 @@ import { nodeRowOf, nodeRowsRead, useNodeRow } from "../../noderows";
 // At work: in a turn. Not "starting" (its harness coming up, no turn yet: an invited agent's face
 // flashed up as if to speak and went; kumo, 2026-11-16).
 const WORKING = new Set(["running", "compacting"]);
+/** Whether an agent is in a turn: by its state, not its lamp, which is green too for work that goes on
+ *  past the turn (ui.tsx lampOf). */
+const inTurn = (a: AgentRow, st?: { status: string }) => WORKING.has(st?.status ?? a.status);
 const BUSY = new Set(["running", "compacting", "starting", "waiting"]);
 const turning = (s?: { status: string }) => !!s && BUSY.has(s.status);
 
@@ -292,7 +295,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   const toLatest = () => void log.latest().then(() => (changed(), toEnd(scroller.current)), () => {});
   const onSent = (x: Sent) => {
     if (log.behind) toLatest();
-    x.mid = agents.some((a) => WORKING.has(a.status));
+    x.mid = agents.some((a, i) => inTurn(a, states[i]));
     log.send(x);
     arriving.add(x);
     sentNow.current = true;
@@ -819,7 +822,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
        {/* A forward pressed opens as a page over all of it (forwardcard.tsx). */}
         {(mayDeal || emptyHand) && <Hand channel={id} show={emptyHand} />}
         {overlays}
-        <Scroll key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={workers.some((a) => WORKING.has(a.status))} onFollow={setAtEnd} bottom={stackH + trimRoom} quiet={asking} top={padTop}>
+        <Scroll key={hold ? "hold" : "whole"} scroller={scroller} tail={grew} older={() => log.older()} ahead={log.behind ? () => log.ahead() : undefined} latest={log.behind ? toLatest : undefined} draw={changed} snapshot={log.snapshot} busy={agents.some((a, i) => inTurn(a, states[i])) || farAgents.some((a, i) => inTurn(a, farStates[i]))} onFollow={setAtEnd} bottom={stackH + trimRoom} quiet={asking} top={padTop}>
           <div data-column className="chat-scope relative isolate mx-auto flex max-w-(--chat-w) flex-col gap-5 px-4 [--depart-gap:1.25rem] sm:px-6 phone:px-3.5">
             {/* What is picked: a plate under each run of it (pickplates.tsx). */}
             {picked && <PickPlates picked={picked} />}
@@ -1194,7 +1197,7 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
           const sent = l.sent;
           const leaving = sent?.leaving && !goes(g);
           return (
-            <div key={l.key} aria-hidden={leaving || undefined} className={leaving ? "g-depart [--depart-gap:0.375rem]" : undefined}
+            <div key={l.key} data-parts="" aria-hidden={leaving || undefined} className={leaving ? "g-depart [--depart-gap:0.375rem]" : undefined}
               ref={sent ? (el) => { if (el && arriving.delete(sent)) fly(el); } : undefined}>
               {l.m && l.m.author.kind === "person" ? (
                 <PersonLine m={l.m} a={l.m.author} bare={i > 0 || !!g.bare} channel={channel} who={who} call={call} may={may} quote={quote} edit={edit} quoted={quoted} old={old} jump={jump} waits={!!waits?.has(l.m.n)} withdraw={withdraw} />
@@ -1337,7 +1340,7 @@ const AgentLine = memo(function AgentLine({ m, channel, session, own, author, na
       {said && m.kind !== "error" && m.kind !== "ask" && (
         <Foldable scope={channel} id={`m${m.n}`} auto={auto} lines={linesOf(w.words)}>
           {(wrap) => (
-            <Copyable copy={withForwards(w.words, w.forwards)} who={name} quote={quote && (() => quote(m))} act={m.kind === "error" || m.kind === "ask" ? undefined : { channel, seq: m.n, may }}>
+            <Copyable copy={withForwards(w.words, w.forwards)} who={name} parts quote={quote && (() => quote(m))} act={m.kind === "error" || m.kind === "ask" ? undefined : { channel, seq: m.n, may }}>
               {wrap(
                 <>
                   <Assistant b={blockFor(m)} session={channel} draft={seen ? (m.writing ? WRITING : WRITTEN) : undefined} />
@@ -1403,10 +1406,10 @@ function PersonLine({ m, a, bare, channel, who, call, may, quote, edit, quoted, 
   const flow = asks ? <AskLine session={channel} m={m} cwd="" off={!may} far={{ mine: !!m.askFor && who({ kind: "person", id: m.askFor, name: "" }).mine }} /> : far ? (said ? <Assistant b={blockFor(m)} session={channel} draft={wrote.current ? { live: !!m.writing } : undefined} /> : null) : undefined;
   const foot = far && (m.work || m.writing) ? <WorkLine channel={channel} n={m.n} session={`far:${channel}:${m.n}`} work={m.work} writing={m.writing} may={may} can={FAR_LINE} away={node && node !== farNode(channel) ? { node, path: "" } : undefined} stop={() => api.button(`far:${channel}:${m.n}:stop`)} /> : undefined;
   return (
-    <div data-seq={m.n}>
+    <div data-seq={m.n} data-parts="">
       <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
         {(wrap) => (
-          <Copyable copy={withForwards(w.words, w.forwards)} who={by.who.name} quote={quote && (() => quote(m))} edit={edit && by.mine && w.words.trim() ? () => edit(m) : undefined} act={{ channel, seq: m.n, may, botTask: by.mine && m.kind === "user", side: by.mine ? "right" : "left" }}>
+          <Copyable copy={withForwards(w.words, w.forwards)} who={by.who.name} parts quote={quote && (() => quote(m))} edit={edit && by.mine && w.words.trim() ? () => edit(m) : undefined} act={{ channel, seq: m.n, may, botTask: by.mine && m.kind === "user", side: by.mine ? "right" : "left" }}>
             {by.who.kind === "letter" ? (
               <Letter
                 src={by.who}
@@ -1514,7 +1517,7 @@ function ScriptGroup({ msgs, bare, channel, quote, quoted, old, jump }: { msgs: 
               )}
               <Foldable scope={channel} id={`m${m.n}`} auto={old?.(m) ?? false} lines={linesOf(w.words)}>
                 {(wrap) => (
-                  <Copyable copy={withForwards(w.words, w.forwards)} who={scriptName(m)} quote={quote && (() => quote(m))} act={{ channel, seq: m.n, may: !!quote }}>
+                  <Copyable copy={withForwards(w.words, w.forwards)} who={scriptName(m)} parts quote={quote && (() => quote(m))} act={{ channel, seq: m.n, may: !!quote }}>
                     {wrap(
                       <>
                         <Assistant b={blockFor(m)} session={channel} plainNicks />
