@@ -3,10 +3,10 @@ import { SeasonalBackdrop } from "../frost";
 import { useChoices, useFun } from "../fun";
 import { useMinute } from "../ui";
 import { FestivalBackdrop } from "./backdrop";
-import { activeFestival, FESTIVALS, festivalForDate, isFestival, type FestivalId } from "./calendar";
+import { activeFestival, festivalForDate, type FestivalId } from "./calendar";
 import { SendEmblem } from "./emblem";
 
-export { activeFestival, FESTIVALS, festivalForDate, isFestival, type FestivalId };
+export { activeFestival, festivalForDate, type FestivalId };
 export { FestivalBackdrop, SendEmblem };
 
 /** Returns the active festival for live composers (null when master switch is off or season is not showing a festival). */
@@ -24,7 +24,7 @@ export function usePreviewFestival(): FestivalId | null {
   return activeFestival(season, new Date(now));
 }
 
-/** Unified composer backdrop: renders the active festival scene during festival windows or pins,
+/** Unified composer backdrop: renders the active festival scene during festival windows,
  *  and otherwise delegates completely unchanged to the four-season SeasonalBackdrop (frost.tsx). */
 export const ComposerScene = memo(function ComposerScene({ quiet, burst }: { quiet: boolean; burst?: boolean }) {
   const festival = useActiveFestival();

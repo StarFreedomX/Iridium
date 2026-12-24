@@ -1,6 +1,6 @@
 import { ArrowUp, CalendarDays, Paperclip, Waves } from "lucide-react";
 import { useState, type ComponentType, type ReactNode } from "react";
-import { FestivalBackdrop, FESTIVALS, SendEmblem, usePreviewFestival } from "./festival";
+import { FestivalBackdrop, SendEmblem, usePreviewFestival } from "./festival";
 import { chooseFun, setFun, useChoices, useFun } from "./fun";
 import { t } from "./i18n";
 import { tellFun } from "./irapp";
@@ -114,17 +114,6 @@ export function FlavorSettings({ Head }: { Head: ComponentType<{ name: ReactNode
             {t("flavor.auto")}
           </button>
           {SEASONS.map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={season === v}
-              onClick={() => chooseFun("season", v)}
-              className={cn("g-press min-h-8 rounded-md px-2.5 text-xs pointer-coarse:min-h-10", season === v ? "g-picked text-ink" : "text-ink-3 hover:g-picked")}
-            >
-              {t(`flavor.${v}`)}
-            </button>
-          ))}
-          {FESTIVALS.map((v) => (
             <button
               key={v}
               type="button"

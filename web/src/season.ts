@@ -1,10 +1,7 @@
 // Four seasonal composer themes mapped by Northern Hemisphere solar terms (立春/立夏/立秋/立冬),
-// plus a calm wall-clock "flow" cycle that smoothly cross-dissolves across all four seasons,
-// and pinned festival modes handled by web/src/festival/.
-import { isFestival, type FestivalId } from "./festival/calendar";
-
+// plus a calm wall-clock "flow" cycle that smoothly cross-dissolves across all four seasons.
 export type Frost = "spring" | "summer" | "autumn" | "winter";
-export type Season = "auto" | "flow" | Frost | FestivalId | "off";
+export type Season = "auto" | "flow" | Frost | "off";
 
 export const SEASONS: readonly Frost[] = ["spring", "summer", "autumn", "winter"];
 
@@ -22,7 +19,7 @@ export type FlowState = {
 };
 
 export function frost(mode: Season, date: Date): Frost | null {
-  if (mode === "off" || isFestival(mode)) return null;
+  if (mode === "off") return null;
   if (mode === "flow") return flowSeason(date.getTime()).to;
   if (mode !== "auto") return mode;
   const day = (date.getMonth() + 1) * 100 + date.getDate();

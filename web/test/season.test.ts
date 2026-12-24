@@ -18,11 +18,10 @@ test("auto follows the four solar-term seasons across the year and respects pinn
   expect(frost("summer", new Date(2026, 11, 22))).toBe("summer");
   expect(frost("autumn", new Date(2026, 11, 22))).toBe("autumn");
   expect(frost("winter", new Date(2026, 5, 1))).toBe("winter");
-  expect(frost("christmas", new Date(2026, 5, 1))).toBeNull();
   expect(frost("off", new Date(2026, 11, 22))).toBeNull();
 });
 
-test("festival calendar activates Christmas on Dec 23-26 in flow/auto and respects pins and off", () => {
+test("festival calendar activates Christmas on Dec 23-26 in flow/auto and stays off for pinned seasons or off", () => {
   expect(festivalForDate(new Date(2026, 11, 22))).toBeNull();
   expect(festivalForDate(new Date(2026, 11, 23))).toBe("christmas");
   expect(festivalForDate(new Date(2026, 11, 24))).toBe("christmas");
@@ -36,7 +35,6 @@ test("festival calendar activates Christmas on Dec 23-26 in flow/auto and respec
   expect(activeFestival("winter", eve)).toBeNull();
   expect(activeFestival("spring", eve)).toBeNull();
   expect(activeFestival("off", eve)).toBeNull();
-  expect(activeFestival("christmas", new Date(2026, 5, 1))).toBe("christmas");
 });
 
 test("flowSeason holds each season steady then smoothly dissolves into the next", () => {
@@ -59,7 +57,7 @@ test("readSeason defaults unset and legacy values to flow while keeping explicit
   expect(readSeason("")).toBe("flow");
   expect(readSeason("solstice")).toBe("flow");
   expect(readSeason("mixed")).toBe("flow");
-  expect(readSeason("christmas")).toBe("christmas");
+  expect(readSeason("christmas")).toBe("flow");
   expect(readSeason("auto")).toBe("auto");
   expect(readSeason("flow")).toBe("flow");
   expect(readSeason("spring")).toBe("spring");
