@@ -102,7 +102,9 @@ export function Scroll({ tail, older, ahead, latest, draw, place, top = 0, botto
           centred, in line with the composer and the top bar (the user, 2026-11-06). */}
       {/* No bounce at its ends with a mouse or a trackpad (kumo, 2026-12-22). A touch screen keeps
           its own. */}
-      <div ref={list} role="log" aria-label={t("chat.log")} onScroll={engine.scrolled} className="gapless absolute inset-0 overflow-y-auto [overflow-anchor:none] pointer-fine:overscroll-y-none [scrollbar-gutter:stable_both-edges]" style={{ paddingTop: top, paddingBottom: bottom + foot }}>
+      {/* Never sideways: a line of work a little too wide for a narrow window had a bar come and go under it,
+          and all of it up and down by its 8px. */}
+      <div ref={list} role="log" aria-label={t("chat.log")} onScroll={engine.scrolled} className="gapless absolute inset-0 overflow-x-hidden overflow-y-auto [overflow-anchor:none] pointer-fine:overscroll-y-none [scrollbar-gutter:stable_both-edges]" style={{ paddingTop: top, paddingBottom: bottom + foot }}>
         {children}
         {/* The room under the last row, its height the engine's. An element, not a variable a
             pseudo-element takes from the scroller: WebKit does not draw that one anew. */}
