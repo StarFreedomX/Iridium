@@ -5,7 +5,7 @@ package server
 // triggers fires: a message, a command, a time, a line of the channel's own. What a script
 // prints is said in the channel under its name; with ir (IRIDIUM_SCRIPT) it says what it likes
 // as itself. Its words wake only the agents they name, and go on the run that set it off: they
-// count towards deliver.MaxHops as an agent's do.
+// go no further than it may (deliver.MaxIdle).
 
 import (
 	"bytes"
@@ -717,9 +717,9 @@ func (s *Server) scriptSay(x store.Script, text string, lk relay.Link, quote int
 	s.names(ch, seq, text, "")
 	list, _ := s.relay.Agents(ch)
 	who := deliver.From{Member: s.scriptMember(x.Name), Quiet: true}
-	wake, _, _, limit := s.relay.Wakes(text, who, lk, list)
-	if limit != 0 {
-		s.relay.Stopped(ch, seq, limit, lk.Origin)
+	wake, _, _, paused := s.relay.Wakes(text, who, lk, list)
+	if paused {
+		s.relay.Stopped(ch, seq, lk.Origin)
 		return seq, nil
 	}
 	if cause != nil && cause.seq > 0 && cause.member != "" && (cause.trigger == "message" || cause.trigger == "command") {
@@ -837,12 +837,8 @@ func (s *Server) heard(ch string, seq int64, text, member, name string, lk relay
 		}
 	}
 	// Past the limit, an agent's words set no script off: the channel says so.
-	if len(due) > 0 && relay.Passes(deliver.From{Member: member, Session: s.sessionOfMember(member)}) && (lk.Hop >= deliver.MaxHops || lk.Idle >= deliver.MaxIdle) {
-		limit := deliver.MaxHops
-		if lk.Hop < deliver.MaxHops {
-			limit = -deliver.MaxIdle
-		}
-		s.relay.Stopped(ch, seq, limit, lk.Origin)
+	if len(due) > 0 && relay.Passes(deliver.From{Member: member, Session: s.sessionOfMember(member)}) && lk.Idle >= deliver.MaxIdle {
+		s.relay.Stopped(ch, seq, lk.Origin)
 		return
 	}
 	for _, f := range due {

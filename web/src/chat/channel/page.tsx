@@ -1664,8 +1664,8 @@ function EventLines({ msgs, channel, may }: { msgs: Msg[]; channel: string; may?
   );
 }
 
-/** Agents passing a message on paused (internal/server stopped: MaxHops in a row, or MaxIdle
- *  turns of words alone; kumo, 2026-11-26), and 继续 for one of its people: the count begins
+/** Agents passing a message on paused (relay Stopped: MaxIdle turns in a row of words alone; a
+ *  line before 2026-12-24 may be of turns of any kind), and 继续 for one of its people: the count begins
  *  anew and the message is passed on, once (one gone on with already: the key goes). */
 function PausedLine({ m, channel, may }: { m: Msg; channel: string; may?: boolean }) {
   useLang();

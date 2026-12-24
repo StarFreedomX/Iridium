@@ -11,7 +11,7 @@ import (
 // Link is where a session's turn stands in a channel's run: the agents passing what is said
 // there on to each other since a person last spoke in it. Origin: that person; Epoch: which run
 // of the channel (a person speaking begins the next); Hop: how many agents (or scripts) in a row
-// passed it on to reach this turn.
+// passed it on to reach this turn, which of two lines is the further on (pass).
 type Link struct {
 	Origin string
 	Epoch  int64

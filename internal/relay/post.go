@@ -168,9 +168,9 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	var wake []string
 	var texts map[string][]api.Trigger
 	route := func() error {
-		routed, named, ts, limit := r.wakes(text, who, lk, list, wakeAgents)
-		if limit != 0 {
-			return errTooFar(limit)
+		routed, named, ts, paused := r.wakes(text, who, lk, list, wakeAgents)
+		if paused {
+			return errPaused()
 		}
 		texts = ts
 		if ident.IsAgent(who.Member) && waitNote != nil {
@@ -363,7 +363,7 @@ func (r *Relay) IsCommand(id, text string) bool {
 	return strings.HasPrefix(strings.TrimSpace(text), "/") && (session.IsClear(text) || r.ss.IsCommand(id, text))
 }
 
-// goOns are the messages paused at the hop/idle limit (stopped) and those a person went on with
+// goOns are the messages paused at deliver.MaxIdle (stopped) and those a person went on with
 // (done), by "<channel> <seq>": once each.
 type goOns struct {
 	mu      sync.Mutex
@@ -655,9 +655,9 @@ func (r *Relay) passOnWith(m channel.Message, sender string, overrideOrigin *gat
 	}
 	who := deliver.From{Member: m.Author, Session: sender}
 	waitAgents := r.waitAgentSessions(m, sender, list)
-	wake, _, _, limit := r.wakes(m.Text, who, lk, list, waitAgents)
-	if limit != 0 {
-		r.Stopped(m.Channel, m.Seq, limit, lk.Origin)
+	wake, _, _, paused := r.wakes(m.Text, who, lk, list, waitAgents)
+	if paused {
+		r.Stopped(m.Channel, m.Seq, lk.Origin)
 		r.handoffResult(m.Channel, m.Seq, sender, lk.Origin, m.D.Wait, nil, nil)
 		return
 	}
