@@ -28,7 +28,7 @@ import { openChat } from "./route";
 import { showSecret } from "./secrets";
 import { rowIn, useList } from "./store";
 import { errText, nameError, toast } from "./toast";
-import { AGENTS, agentName, Avatar, Logo, Switch, TerminalIcon, titleOf } from "./ui";
+import { AGENTS, agentName, Avatar, cn, Logo, Switch, TerminalIcon, titleOf } from "./ui";
 
 export { confirmTitle, confirmName, ConfirmIcon };
 
@@ -52,8 +52,9 @@ export function ConfirmCard({ c, at: here, newBot }: { c: Need; at: string; newB
 }
 
 /** One with no login here applies, from the desktop app (docs/app.md "申请连接") or the login page
- *  (docs/web.md "申请账号"): who, by which computer or browser, for what, the code it shows; whether the login made is a Member. */
-function ConnectCard({ c }: { c: Need }) {
+ *  (docs/web.md "申请账号"): who, by which computer or browser, for what, the code it shows; whether the login made is a Member.
+ *  closed: 允许申请 is off, it can only be deleted. */
+export function ConnectCard({ c, closed }: { c: Need; closed?: boolean }) {
   const api = useApi();
   const qc = useQueryClient();
   const [member, setMember] = useState(false);
@@ -67,7 +68,7 @@ function ConnectCard({ c }: { c: Need }) {
     try {
       await api.answerConfirm(c.id, allow, allow && member ? { member } : undefined);
       setLeaving(true);
-      toast(allow ? t("confirm.pairDone", { name }) : t("toast.denied"));
+      toast(allow ? t("confirm.pairDone", { name }) : t(closed ? "toast.deleted" : "toast.denied"));
       void qc.invalidateQueries({ queryKey: ["apps"] });
     } catch (e) {
       toast(t("err.confirm"), { error: true, description: nameError(e) || errText(e) });
@@ -98,11 +99,17 @@ function ConnectCard({ c }: { c: Need }) {
             </>
           )}
         </p>
-        {a.way !== "share" && <MemberGrant name={name} on={member} onChange={setMember} className="mt-4 pt-3 text-md shadow-[inset_0_0.5px_0_var(--edge)]" />}
+        {a.way !== "share" && (
+          <div inert={closed} className={cn("grid transition-[grid-template-rows,opacity] duration-(--dur-3) ease-(--ease-out)", closed ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]")}>
+            <div className="min-h-0 overflow-hidden">
+              <MemberGrant name={name} on={member} onChange={setMember} className="mt-4 pt-3 text-md shadow-[inset_0_0.5px_0_var(--edge)]" />
+            </div>
+          </div>
+        )}
         <Choice
           className="mt-4"
-          no={{ children: t("ask.deny"), onClick: () => void answer(false), disabled: !!busy }}
-          go={{ children: t("link.accept"), onClick: () => void answer(true), disabled: !!busy, busy: busy === "allow" }}
+          no={{ children: t(closed ? "apply.delete" : "ask.deny"), onClick: () => void answer(false), disabled: !!busy }}
+          go={{ children: t("link.accept"), onClick: () => void answer(true), disabled: closed || !!busy, busy: busy === "allow" }}
         />
       </div>
     </CardFrame>

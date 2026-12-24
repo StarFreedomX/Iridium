@@ -331,6 +331,64 @@ func TestTwentyMessages(t *testing.T) {
 	}
 }
 
+// What another agent said on the way to its reply is not given with the reply, but for a line
+// that names the agent or has a file; while its turn goes on its lines are, in the room people's
+// words leave.
+func TestLinesOnTheWay(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 0, "a", "b")
+	person := func(text string) { g.ev.Input("c1", "", text, satori.User{ID: "n1/u1", Name: "u1"}, "") }
+	lines := func(n int, word string) {
+		for i := range n {
+			g.ev.Said("c1", "b", fmt.Sprintf("%s %d.", word, i), "", channel.Data{})
+		}
+	}
+	person("use green")
+	lines(25, "step")
+	g.ev.Said("c1", "b", `<at id="n1/agent:a" name="a"/> leave form.css to me`, "", channel.Data{})
+	g.ev.Said("c1", "b", "here it is", "", channel.Data{Files: []api.FileRef{{Name: "shot.png"}}})
+	g.ev.Said("c1", "b", "layout done", "", channel.Data{Final: true})
+	got := g.call("c1", "a", "go on")
+	for _, want := range []string{"use green", "leave form.css to me", "shot.png", "layout done"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("without %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "step ") || strings.Contains(got, "<more") {
+		t.Errorf("lines of a turn that is over:\n%s", got)
+	}
+	// At work still: the latest of its lines, after a person's words.
+	person("make it dark")
+	lines(30, "next")
+	got = g.call("c1", "a", "where is it")
+	if n := strings.Count(got, "<message "); n != assemble.MaxMsgs || !strings.Contains(got, "make it dark") || !strings.Contains(got, "next 29.") || !strings.Contains(got, "next 12.") || strings.Contains(got, "next 11.") {
+		t.Errorf("a turn going on, %d messages:\n%s", n, got)
+	}
+	// Called by its reply: the lines before it are of the turn it ends.
+	lines(3, "last")
+	m, _ := g.ev.Said("c1", "b", "over to you", "", channel.Data{Final: true})
+	c, _, _, _, _, err := g.r.channelWords("c1", member(t, g, "c1", "a"), nil, nil, wordsOf{Before: m.Seq, Calling: &assemble.Msg{Seq: m.Seq, From: m.Author, Body: "over to you"}})
+	if err != nil || len(c.Msgs) != 1 || c.Msgs[0].Body != "over to you" {
+		t.Errorf("called by its reply: %v %+v", err, c.Msgs)
+	}
+}
+
+// member is session's row in channel ch.
+func member(t *testing.T, g *rig, ch, session string) channel.Member {
+	t.Helper()
+	ms, err := g.log.Members(ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range ms {
+		if m.Session == session {
+			return m
+		}
+	}
+	t.Fatalf("%s is not in %s", session, ch)
+	return channel.Member{}
+}
+
 // Across Iridiums (docs/inputs.md "跨 Ir"): an agent another Iridium runs is given the channel's
 // words alone, on this one's (ir), its events carried by the call (Kind, Events); the session's
 // words that Iridium's (Linked there: one <iridium> with this one's events, its work channel this

@@ -35,6 +35,7 @@ func (s *Server) settingsFor(c caller) api.Settings {
 	t := s.m.Tuned()
 	s.cmu.Lock()
 	beta, sync, linkOrder := s.cfg.Update.Beta, slices.Clone(s.cfg.Update.Sync), slices.Clone(s.cfg.LinkOrder)
+	apply := s.cfg.Public.Apply
 	ld := s.cfg.LinkDirect
 	ld.Nets = slices.Clone(ld.Nets)
 	s.cmu.Unlock()
@@ -56,7 +57,7 @@ func (s *Server) settingsFor(c caller) api.Settings {
 		}
 		direct = api.LinkDirectSettings{On: ld.On, Port: ld.Port, Nets: nets, AnyNet: ld.AnyNet, Current: s.links.CurrentNets()}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct, Reserve: s.reserveNow(t.Reserve)}
+	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Apply: apply, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct, Reserve: s.reserveNow(t.Reserve)}
 }
 
 // reserveNow is c on this machine; nil where work cannot be limited.
@@ -180,6 +181,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if p.Beta != nil {
 			c.Update.Beta = *p.Beta
 		}
+		if p.Apply != nil {
+			c.Public.Apply = *p.Apply
+		}
 		if p.LinkOrder != nil {
 			c.LinkOrder = cleanLinkOrder(*p.LinkOrder)
 		}
@@ -215,6 +219,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.LinkOrder != nil {
 		s.terminalsChanged()
+	}
+	if p.Apply != nil {
+		s.asks.poke()
 	}
 	if p.LinkDirect != nil {
 		s.cmu.Lock()

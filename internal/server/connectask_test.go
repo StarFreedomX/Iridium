@@ -72,6 +72,33 @@ func TestConnectAsk(t *testing.T) {
 	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "pad"}, &inv)
 	pad := enter(l, inv.URL)
 
+	// 允许申请 off, as at first: the application is kept, among no one's requests and seen by an
+	// admin alone, and is not allowed, only deleted.
+	a, _ := l.apply("ran's", webapp.Ask{Name: "ran", Way: "use"})
+	var quiets api.Needs
+	if kumo.do("GET", "/v1/internal/needs", nil, &quiets); len(quiets.Pending) != 0 || len(quiets.Applied) != 1 {
+		t.Fatalf("applied with it off: %+v", quiets)
+	}
+	quiet := "/v1/internal/needs/" + quiets.Applied[0].ID
+	quiets = api.Needs{}
+	if pad.do("GET", "/v1/internal/needs", nil, &quiets); len(quiets.Applied) != 0 {
+		t.Fatalf("told to a guest: %+v", quiets)
+	}
+	if code := kumo.do("POST", quiet, api.NeedAnswer{Allow: true}, nil); code != 409 {
+		t.Fatalf("allowed with it off: %d", code)
+	}
+	on := true
+	if code := pad.do("PUT", "/v1/internal/settings", api.SettingsPatch{Apply: &on}, nil); code != 403 {
+		t.Fatalf("turned on by a guest: %d", code)
+	}
+	if code := kumo.do("POST", quiet, api.NeedAnswer{}, nil); code != 200 {
+		t.Fatalf("deleted: %d", code)
+	}
+	if st, _ := a.poll("ran's"); st.Status != "denied" {
+		t.Fatalf("deleted: %+v", st)
+	}
+	l.want(200, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{Apply: &on}, nil)
+
 	if a, code := l.apply("s", webapp.Ask{Name: "KUMO", Way: "use"}); code != 409 || a.denied != "taken" {
 		t.Fatalf("a taken name: %d %q", code, a.denied)
 	}
@@ -80,7 +107,7 @@ func TestConnectAsk(t *testing.T) {
 	}
 
 	// A login alone, given nothing.
-	a, _ := l.apply("ran's", webapp.Ask{Name: "ran", Way: "use", OS: "darwin"})
+	a, _ = l.apply("ran's", webapp.Ask{Name: "ran", Way: "use", OS: "darwin"})
 	n := l.pending()
 	if n.Kind != api.NeedConnect || n.Name != "ran" || n.Code != a.code || n.Connect == nil || *n.Connect != (api.ConnectAsk{Way: "use", Computer: "box-of-ran", OS: "darwin"}) {
 		t.Fatalf("the card: %+v %+v", n, n.Connect)

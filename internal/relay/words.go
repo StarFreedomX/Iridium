@@ -404,6 +404,17 @@ func runBefore(rows []channel.Message, author string) int64 {
 	return first
 }
 
+// repliedAt is, by agent, the last reply among rows that ended a turn of its: 0 none.
+func repliedAt(rows []channel.Message) map[string]int64 {
+	at := map[string]int64{}
+	for _, m := range rows {
+		if m.D.Final {
+			at[m.Author] = m.Seq
+		}
+	}
+	return at
+}
+
 // channelWords are what channel ch gives agent me (of by, list) now, its ledger as it is once
 // given (to keep after it was given), upTo: the number of the last message looked at (me's place
 // if none), count: how many it had not seen that weigh, named: one of them mentions it. Only what
@@ -420,6 +431,12 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 	base := len(t.rows) // the facts' rows; after them, authors the facts have not
 	upTo = me.Seen
 	run := runBefore(rows, o.Run)
+	over := repliedAt(rows)
+	if o.Calling != nil {
+		if m, ok := r.log.Get(ch, o.Calling.Seq); ok && m.D.Final {
+			over[m.Author] = m.Seq
+		}
+	}
 	var msgs []assemble.Msg
 	for _, m := range rows {
 		// One an agent is writing now is not said yet: it, and what came after it, is given once
@@ -444,6 +461,11 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 			continue
 		}
 		person := isPerson(m.Author)
+		// What an agent said on the way to a reply since is in that reply.
+		passing := !Weighs(m)
+		if passing && m.Seq < over[m.Author] && len(m.D.Files) == 0 && !slices.Contains(r.named(m.Text, person, list), to) {
+			continue
+		}
 		// By the name the members table has for it (one name an input through); a bound pair's
 		// login by the one it is with the other (Host.Same).
 		who, author := WhoOf(m, by), m.Author
@@ -459,7 +481,7 @@ func (r *Relay) channelWords(ch string, me channel.Member, by map[string]channel
 				*o.Files = append(*o.Files, m.D.Files...)
 			}
 		}
-		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Choice: m.D.Choice, ChoiceBy: r.choiceAuthor(ch, m.D.Choice, by), Body: agentWords(body, person, t)})
+		msgs = append(msgs, assemble.Msg{Seq: m.Seq, Author: who, Platform: r.Platform(author), From: author, Quote: m.D.Quote, Choice: m.D.Choice, ChoiceBy: r.choiceAuthor(ch, m.D.Choice, by), Body: agentWords(body, person, t), Passing: passing})
 		if m.At < me.Joined {
 			continue
 		}

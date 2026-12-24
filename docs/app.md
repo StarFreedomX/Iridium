@@ -142,7 +142,7 @@ curl 只装程序，`sh -s --` 后面的交给 `ir`。见 `docs/exec.md`。
 从没登录过的服务器，点它先到它自己的页面：「登录」（上面的流程）或「申请连接」。登录过又掉线的仍直接登录。代码在 `internal/desktop/connectask.go`、`internal/webapp/ask.go`、`internal/server/connectask.go`。
 
 1. 填名字，选使用对方、共享本机或双向；安卓应用没有本机 Iridium，只有使用对方。`app/start` 多带 `ask: {name, way: "use"|"share"|"both", os, node}`，回 `{id, code, asked: true}`；`code` 是两边都显示的四位配对码。
-2. 对方的管理员在设置 › 请求里接受或拒绝（`Need` 的 `connect`），默认不给管理权限。
+2. 对方的管理员在设置 › 请求里接受或拒绝（`Need` 的 `connect`），默认不给管理权限。对方的「允许申请」关着时（默认）没有提醒，也不能接受（`docs/web.md`“申请账号”）。
 3. 应用用 `app/poll {id, secret, name}` 查询，前 10 分钟每 3 秒，之后每 30 秒，重开应用后继续。接受后得到 `{ticket, name, who, member}`（使用对方、双向）和 `{link: {node, token}, by}`（共享本机、双向），本机随即建 Link。
 4. 点「打开」用凭证登录。`app/close {id, secret}` 撤回申请，或在取完后结束它。
 

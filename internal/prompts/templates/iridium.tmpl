@@ -74,6 +74,9 @@ Credential {{body .Name}} was stored on {{body .Host}}. Continue your task in ch
 {{define "event-terminal-ended" -}}
 Command in {{.Terminal}} ended{{if .Gone}}, but its output can no longer be read{{end}}. If you have its result already, reply with the status tag alone; else {{if .Gone}}check what it did another way before running it again, then{{else}}run ir sh {{.Terminal}} to read its output and{{end}} continue your task in channel {{.Channel}}.
 {{- end}}
+{{define "event-terminals-ended" -}}
+Commands in {{join .Terminals ", "}} ended{{if .Gone}}, but their output can no longer be read{{end}}. If you have their results already, reply with the status tag alone; else {{if .Gone}}check what they did another way before running any of them again, then{{else}}run ir sh with each ID to read its output and{{end}} continue your task in channel {{.Channel}}.
+{{- end}}
 {{define "event-quota" -}}
 Your quota is back; go on with the work you were doing in channel {{.}}.
 {{- end}}

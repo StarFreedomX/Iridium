@@ -1,6 +1,8 @@
 package assemble
 
 import (
+	"cmp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -9,7 +11,8 @@ import (
 )
 
 // The caps of a channel's words (docs/inputs.md): at most MaxMsgs messages and MaxChars of their
-// words, the latest kept, the rest counted in <more>. The message that calls the agent is not cut
+// words, people's words and replies before what is said on the way (Msg.Passing), the latest kept,
+// the rest of the words counted in <more>. The message that calls the agent is not cut
 // unless it has more than CallMax characters; then the rest is pointed to.
 const (
 	MaxMsgs  = 20
@@ -35,6 +38,8 @@ type Msg struct {
 	ChoiceBy string
 	Body     string
 	Left     int
+	// Passing: said by an agent on the way in a turn, not its reply.
+	Passing bool
 	// Event: not words but something that happened (an <event>; Author, Body, Quote none).
 	Event *Event
 }
@@ -111,8 +116,10 @@ func Behind(c Channel, count int, named bool) Injection {
 }
 
 // Fit chooses of msgs (oldest first, none of them the agent's own) what is given (docs/inputs.md):
-// the latest, at most MaxMsgs and MaxChars of words; calling: the last is the message that calls
-// the agent, given whole up to CallMax characters and not counted. more: how many are left out.
+// at most MaxMsgs and MaxChars of words, the latest people's words and replies, then in the room
+// left the latest of what was said on the way (kumo, 2026-12-24: twenty of one agent's lines had
+// put a person's words out); calling: the last is the message that calls the agent, given whole
+// up to CallMax characters and not counted. more: how many words and replies are left out.
 func Fit(msgs []Msg, calling bool) (out []Msg, more int) {
 	var last *Msg
 	if calling && len(msgs) > 0 {
@@ -120,28 +127,35 @@ func Fit(msgs []Msg, calling bool) (out []Msg, more int) {
 		m.Body, m.Left = cutBody(m.Body, CallMax)
 		last, msgs = &m, msgs[:len(msgs)-1]
 	}
-	left := MaxChars
-	i := len(msgs)
-	for i > 0 && len(msgs)-i < MaxMsgs-btoi(last != nil) {
-		m := msgs[i-1]
-		n := Chars(m.Body)
-		if n > left {
-			if i == len(msgs) && left > 0 {
+	left, room := MaxChars, MaxMsgs-btoi(last != nil)
+	for _, passing := range []bool{false, true} {
+		full := false
+		for _, m := range slices.Backward(msgs) {
+			if m.Passing != passing {
+				continue
+			}
+			n := Chars(m.Body)
+			switch {
+			case full:
+			case room > 0 && n <= left:
+				out, left, room = append(out, m), left-n, room-1
+				continue
+			case len(out) == 0 && left > 0:
 				// The latest alone is more than all may be: it is given cut.
 				m.Body, m.Left = cutBody(m.Body, left)
-				msgs[i-1] = m
-				i--
+				out, left, full = append(out, m), 0, true
+				continue
+			default:
+				full = true
 			}
-			break
+			more += btoi(!passing)
 		}
-		left -= n
-		i--
 	}
-	out = append(out, msgs[i:]...)
+	slices.SortStableFunc(out, func(a, b Msg) int { return cmp.Compare(a.Seq, b.Seq) })
 	if last != nil {
 		out = append(out, *last)
 	}
-	return out, i
+	return out, more
 }
 
 func btoi(b bool) int {

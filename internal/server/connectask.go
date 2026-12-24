@@ -28,6 +28,9 @@ const (
 	connectNeed   = "connect:"
 	// connectKept is how long an answered application waits for its app.
 	connectKept = 30 * 24 * time.Hour
+	// connectPending is how many wait at once: more than pairings, for with 允许申请 off no one is
+	// told of them.
+	connectPending = 200
 )
 
 // connectAsk is an application as kept. No secret is: its app's secret by its hash, the Link's
@@ -134,7 +137,7 @@ func (x *connects) Ask(a webapp.Ask) (string, string, error) {
 		}
 		pending++
 	}
-	if mine >= pairPendingSource || pending >= pairPending {
+	if mine >= pairPendingSource || pending >= connectPending {
 		return "", "", webapp.ErrTooManyAsks
 	}
 	id := gate.NewID(10)
@@ -196,6 +199,13 @@ func connectOffers() []api.PairLogin {
 	return out
 }
 
+// open reports whether an application may be allowed (Settings.Apply).
+func (x *connects) open() bool {
+	x.s.cmu.Lock()
+	defer x.s.cmu.Unlock()
+	return x.s.cfg.Public.Apply
+}
+
 func (s *Server) connectNeeds() []api.Need {
 	var out []api.Need
 	for id, a := range s.connects.all() {
@@ -226,6 +236,10 @@ func (s *Server) answerConnect(w http.ResponseWriter, r *http.Request, c caller,
 	}
 	st := api.NeedState{ID: need, Kind: api.NeedConnect, Name: a.Name, State: "denied"}
 	if ans.Allow {
+		if !x.open() {
+			refuse(w, fault.ApplyOff, "允许申请 is off: the application can be deleted, not allowed")
+			return
+		}
 		row := store.Access{Admin: ans.Member, Bash: ans.Member, Harness: []string{}}
 		slot, err := s.slotOf(c, row, nil)
 		if err != nil {

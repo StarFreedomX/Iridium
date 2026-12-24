@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   Trash2,
   type LucideIcon,
+  UserPlus,
   Users,
   VenetianMask,
   Paperclip,
@@ -43,7 +44,7 @@ import { useApi } from "./api/useapi";
 import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
-import { ConfirmCard } from "./confirms";
+import { ConfirmCard, ConnectCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
 import { adminBash, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
@@ -77,7 +78,7 @@ import { ReserveBlock } from "./reserve";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useComputers, useSettingsSight } from "./settingssight";
-import { useConfirms } from "./store";
+import { useApplied, useConfirms } from "./store";
 import { errText, failed, nameError, toast } from "./toast";
 import { writeText } from "./clipboard";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, usePhone, useSure } from "./ui";
@@ -1803,6 +1804,7 @@ function MembersOverviewPage({
             ))}
             {invite && <AddItemRow id="invite-add" label={t("manage.newInvite")} onClick={() => nav.open(NEW_INVITE)} />}
           </FoldCard>
+          <ApplyCard />
           {pairedLinks.map((l) => (
             <LinkMemberFoldCard
               key={`m:${l.id}`}
@@ -1815,6 +1817,63 @@ function MembersOverviewPage({
         </div>
       </Block>
     </div>
+  );
+}
+
+/** 允许申请 (kumo, 2026-12-24; config public.apply), off at first: who applies for an account or a
+ *  connection is told of nowhere but in this card's count, and can only be deleted; on, each is a
+ *  request (请求) as any other, answered there or here. */
+function ApplyCard() {
+  const api = useApi();
+  const qc = useQueryClient();
+  const s = useSettings().data;
+  const bash = !!useMe().data?.bash;
+  const { list, closed } = useApplied();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (open && !list.length) setOpen(false);
+  // One answered is drawn on, as it was, while it folds away (Unfold).
+  const seen = useRef(new Map<string, { c: Need; closed: boolean }>());
+  for (const c of list) seen.current.set(c.id, { c, closed });
+  const cards = [...seen.current.values()].sort((a, b) => a.c.createdAt - b.c.createdAt);
+  if (s?.apply === undefined) return null; // another Iridium's, of a version without it
+  const set = (apply: boolean) => {
+    setBusy(true);
+    void api.putSettings({ apply }).then(
+      (got) => (setBusy(false), qc.setQueryData(["settings"], got), void qc.invalidateQueries({ queryKey: ["needs"] })),
+      (e) => (setBusy(false), toast(t("apply.allow"), { error: true, description: errText(e) })),
+    );
+  };
+  return (
+    <FoldCard
+      who="apply"
+      open={open && list.length > 0}
+      onOpenChange={(o) => setOpen(o && list.length > 0)}
+      bare={!list.length}
+      bodyClass="pr-3 pb-3 pl-3 sm:pl-[52px]"
+      head={
+        <>
+          <Disc>
+            <UserPlus size={18} />
+          </Disc>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate text-md font-medium text-ink">{t("apply.allow")}</span>
+            <span className="truncate text-xs text-ink-3">{list.length ? t("apply.count", { n: list.length }) : t("apply.none")}</span>
+          </div>
+          <span className="flex shrink-0" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <Switch label={t("apply.allow")} on={s.apply} disabled={busy || !bash} onChange={set} />
+          </span>
+        </>
+      }
+    >
+      <div className="@container flex flex-col">
+        {cards.map((x) => (
+          <Unfold key={x.c.id} open={list.includes(x.c)}>
+            <ConnectCard {...x} />
+          </Unfold>
+        ))}
+      </div>
+    </FoldCard>
   );
 }
 

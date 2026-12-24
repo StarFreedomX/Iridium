@@ -1834,6 +1834,11 @@ export interface PeerLinkAccess {
 export interface Needs {
   pending: Need[];
   /**
+   * Applied: the applications (NeedConnect) made while Settings.Apply is off, for who would answer
+   * them: not among Pending, so nothing counts or tells of them; denied (deleted), never allowed.
+   */
+  applied?: Need[];
+  /**
    * EscalatedAt: latest timestamp (ms) an agent approver escalated a permission ask, so clients
    * refresh GET internal/approvals immediately.
    */
@@ -4698,6 +4703,11 @@ export interface Settings {
    */
   beta: boolean;
   /**
+   * Apply: 允许申请, off at first (config public.apply; kumo, 2026-12-24): off, applications for
+   * an account or a connection are kept in Needs.Applied, to be deleted only.
+   */
+  apply: boolean;
+  /**
    * Sync: 同步更新, the linked Iridiums (their apps here) this one updates with, both ways (config
    * update.sync; docs/link.md "同步更新"); set by PUT internal/apps/{id}/sync, never here.
    */
@@ -4788,6 +4798,7 @@ export interface SettingsPatch {
   modes?: { [key: string]: string};
   lang?: string;
   beta?: boolean;
+  apply?: boolean;
   linkOrder?: string[];
   linkDirect?: LinkDirectPatch;
   reserve?: ReservePatch;

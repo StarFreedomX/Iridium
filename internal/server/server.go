@@ -364,7 +364,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.relay.GrantEvent = func(computer, channel, outcome string) string {
 		return assemble.ComputerGrant(s.computerName(computer), channel, outcome)
 	}
-	s.relay.TermEvent = assemble.TerminalEnded
+	s.relay.TermEvent = assemble.TerminalsEnded
 	s.asks.onGrantExpired = func(n api.Need) { s.relay.GrantResolved(n, "expired") }
 	s.asks.bindApproval = s.bindApproval
 	s.asks.onApprovalResolved = s.relay.GrantResolved
