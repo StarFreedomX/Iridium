@@ -1314,3 +1314,100 @@
     animation: none;
   }
 }
+/* === Mid-Autumn Festival === */
+.fx-ma-lotus {
+  position: absolute;
+  left: 35px;
+  top: -23.5px;
+  width: 38px;
+  height: 26px;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: 19px 24px;
+  will-change: transform;
+}
+.fx-ma-lotus svg {
+  display: block;
+  width: 38px;
+  height: 26px;
+  overflow: visible;
+  filter: drop-shadow(0 1px 3px rgba(64, 38, 18, 0.16));
+}
+[data-theme="dark"] .fx-ma-lotus svg {
+  filter: drop-shadow(0 0 7px rgba(255, 206, 134, 0.28)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.44));
+}
+.fx-ma-rabbit {
+  position: absolute;
+  right: 40px;
+  bottom: 1px;
+  width: 92px;
+  height: 38px;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.84;
+  transition: opacity 160ms ease;
+  will-change: opacity;
+}
+.fx-ma-rabbit svg {
+  display: block;
+  width: 92px;
+  height: 38px;
+  overflow: visible;
+}
+@container (max-width: 360px) {
+  .fx-ma-lotus {
+    display: none;
+  }
+}
+
+/* Exact porcelain full moon disc matching midautumn-v8.html (30px round disc, warm radial glow, zero crimson shadow) */
+.fx-ma-moon {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: radial-gradient(circle at 35% 30%, #fffef6 0%, #f9ebc6 52%, #e2c588 86%, #caa766 100%);
+  box-shadow:
+    0 0 0 0.75px rgba(255, 245, 214, 0.78),
+    0 0 12px rgba(244, 214, 138, 0.58),
+    inset -2px -2px 5px rgba(146, 108, 48, 0.22);
+}
+[data-theme="dark"] .fx-ma-moon {
+  box-shadow:
+    0 0 0 0.75px rgba(255, 248, 224, 0.85),
+    0 0 15px rgba(252, 226, 152, 0.65),
+    inset -2px -2px 5px rgba(132, 98, 44, 0.24);
+}
+.fx-ma-moon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 64% 40%, rgba(168, 138, 86, 0.16) 0%, transparent 36%),
+    radial-gradient(circle at 38% 68%, rgba(154, 126, 78, 0.13) 0%, transparent 32%);
+}
+.fx-ma-lotus .lotus-flame {
+  transform-origin: 0px 0px;
+  animation: fx-lotus-candle 2.6s ease-in-out infinite;
+}
+@keyframes fx-lotus-candle {
+  0%, 100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-read-back] .fx-ma-lotus .lotus-flame,
+[data-fx-paused="1"] .fx-ma-lotus .lotus-flame,
+[data-still] .fx-ma-lotus .lotus-flame {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-ma-lotus .lotus-flame {
+    animation: none;
+  }
+}

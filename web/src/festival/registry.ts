@@ -7,6 +7,7 @@ const LOADERS: Record<FestivalId, () => Promise<{ default: FestivalSceneDef }>> 
   qingming: () => import("./scenes/qingming"),
   duanwu: () => import("./scenes/duanwu"),
   qixi: () => import("./scenes/qixi"),
+  midautumn: () => import("./scenes/midautumn"),
   christmas: () => import("./scenes/christmas"),
 };
 

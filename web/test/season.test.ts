@@ -166,3 +166,21 @@ test("festival calendar activates Qixi from 七月初六 through 七月初八", 
   expect(activeFestival("flow", new Date(2026, 7, 19))).toBe("qixi");
   expect(activeFestival("autumn", new Date(2026, 7, 19))).toBeNull();
 });
+
+test("festival calendar activates Mid-Autumn from 八月十四 through 八月十六 including 2033", () => {
+  // 2026: 八月十五 is Sep 25 -> Sep 24..26
+  expect(festivalForDate(new Date(2026, 8, 23))).toBeNull();
+  expect(festivalForDate(new Date(2026, 8, 24))).toBe("midautumn");
+  expect(festivalForDate(new Date(2026, 8, 25))).toBe("midautumn");
+  expect(festivalForDate(new Date(2026, 8, 26))).toBe("midautumn");
+  expect(festivalForDate(new Date(2026, 8, 27))).toBeNull();
+
+  // 2033: verified leap-11th-month year -> 八月十五 is Sep 8 -> Sep 7..9
+  expect(festivalForDate(new Date(2033, 8, 6))).toBeNull();
+  expect(festivalForDate(new Date(2033, 8, 7))).toBe("midautumn");
+  expect(festivalForDate(new Date(2033, 8, 8))).toBe("midautumn");
+  expect(festivalForDate(new Date(2033, 8, 9))).toBe("midautumn");
+  expect(festivalForDate(new Date(2033, 8, 10))).toBeNull();
+  expect(activeFestival("flow", new Date(2026, 8, 25))).toBe("midautumn");
+  expect(activeFestival("autumn", new Date(2026, 8, 25))).toBeNull();
+});
