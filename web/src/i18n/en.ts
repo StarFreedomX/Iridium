@@ -1188,6 +1188,7 @@ export const en: Dict = {
   "flavor.lantern": "Lantern Festival",
   "flavor.qingming": "Qingming",
   "flavor.duanwu": "Dragon Boat",
+  "flavor.qixi": "Qixi",
   "flavor.christmas": "Christmas",
   "flavor.other": "Other touches",
   "flavor.wine": "Avatar bounce during compaction",

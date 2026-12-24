@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="34" viewBox="0 0 650 180">
+  <defs>
+    <linearGradient id="qxm-body" x1=".42" y1=".08" x2=".6" y2=".98">
+      <stop offset="0" stop-color="#38415f"/>
+      <stop offset="0.25" stop-color="#1b2035"/>
+      <stop offset="0.5" stop-color="#080f20"/>
+      <stop offset="0.75" stop-color="#151a29"/>
+      <stop offset="1" stop-color="#050d18"/>
+    </linearGradient>
+    <linearGradient id="qxm-moon" x1=".5" y1=".34" x2=".6" y2=".98">
+      <stop offset="0" stop-color="#9da7c5"/>
+      <stop offset="0.25" stop-color="#cfd7e8"/>
+      <stop offset="0.5" stop-color="#fefefa"/>
+      <stop offset="0.75" stop-color="#fffff9"/>
+      <stop offset="1" stop-color="#d8dcf3"/>
+    </linearGradient>
+    <linearGradient id="qxm-tail" x1=".84" y1=".28" x2=".14" y2=".62">
+      <stop offset="0" stop-color="#101425"/>
+      <stop offset="0.25" stop-color="#284960"/>
+      <stop offset="0.5" stop-color="#295670"/>
+      <stop offset="0.75" stop-color="#172b50"/>
+      <stop offset="1" stop-color="#1a182e"/>
+    </linearGradient>
+    <linearGradient id="qxm-wing" x1=".52" y1=".11" x2=".36" y2=".84">
+      <stop offset="0" stop-color="#0f1628"/>
+      <stop offset="0.2" stop-color="#242c46"/>
+      <stop offset="0.4" stop-color="#123756"/>
+      <stop offset="0.6" stop-color="#24677c"/>
+      <stop offset="0.8" stop-color="#182e53"/>
+      <stop offset="1" stop-color="#0a152d"/>
+    </linearGradient>
+    <linearGradient id="qxm-cobalt" x1=".65" y1=".14" x2=".29" y2=".77">
+      <stop offset="0" stop-color="#161a31"/>
+      <stop offset="0.25" stop-color="#164960"/>
+      <stop offset="0.5" stop-color="#387d92"/>
+      <stop offset="0.75" stop-color="#293c67"/>
+      <stop offset="1" stop-color="#13172c"/>
+    </linearGradient>
+    <linearGradient id="qxm-edge" x1=".19" y1=".01" x2=".71" y2=".93">
+      <stop offset="0" stop-color="#cfd9fb"/>
+      <stop offset="0.25" stop-color="#92accc"/>
+      <stop offset="0.5" stop-color="#6878a4"/>
+      <stop offset="0.75" stop-color="#66799b"/>
+      <stop offset="1" stop-color="#a2a9ce"/>
+    </linearGradient>
+    <linearGradient id="qxm-ribbon" x1="0" y1=".3" x2="1" y2=".22">
+      <stop offset="0" stop-color="#ad5378"/>
+      <stop offset="0.167" stop-color="#f2b9b9"/>
+      <stop offset="0.333" stop-color="#d18498"/>
+      <stop offset="0.5" stop-color="#f9d6af"/>
+      <stop offset="0.667" stop-color="#c2688b"/>
+      <stop offset="0.833" stop-color="#eda9b6"/>
+      <stop offset="1" stop-color="#b85078"/>
+    </linearGradient>
+    <linearGradient id="qxm-gold" x1="0" y1="0" x2=".35" y2=".96">
+      <stop offset="0" stop-color="#c8976b"/>
+      <stop offset="0.333" stop-color="#ffe4ac"/>
+      <stop offset="0.667" stop-color="#fff7d4"/>
+      <stop offset="1" stop-color="#d4966a"/>
+    </linearGradient>
+  </defs>
+  <defs>
+    <linearGradient id="qxm-redthread" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f2a8be" stop-opacity="0.25"/>
+      <stop offset="32%" stop-color="#de607e" stop-opacity="0.92"/>
+      <stop offset="72%" stop-color="#c93852" stop-opacity="0.96"/>
+      <stop offset="100%" stop-color="#e8946e" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="qxm-goldwire" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffe7b6" stop-opacity="0.15"/>
+      <stop offset="45%" stop-color="#ffd99a" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#f5be6c" stop-opacity="0.72"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <!-- Delicate gossamer trailing silk ribbon curving gently under the magpie toward the right 同心锁 -->
+    <g>
+      <path fill="url(#qxm-ribbon)" opacity="0.86" d="M328 84C352 126 306 150 258 143Q226 138 202 158C226 132 252 135 276 139C310 144 338 128 328 84Z"/>
+      <path fill="none" stroke="url(#qxm-redthread)" stroke-width="4.8" d="M330 83C392 134 472 52 548 92C584 111 618 106 648 94"/>
+      <path fill="none" stroke="url(#qxm-goldwire)" stroke-width="1.9" d="M330 83C392 130 472 48 548 89C584 108 618 103 648 92"/>
+      <path fill="none" stroke="url(#qxm-redthread)" stroke-width="2.1" opacity="0.58" d="M330 85C384 146 476 74 552 104C588 118 620 110 648 97"/>
+    </g>
+    <!-- Toshiko's authentic right-facing Oriental Magpie -->
+    <g transform="translate(8 0)">
+    <g stroke-linejoin="round" stroke-linecap="round">
+      <g transform="translate(223 94)">
+        <g class="magpie-wing">
+          <g transform="scale(.96 .9) translate(-223 -94)">
+            <path fill="url(#qxm-body)" d="M195 105Q180 52 198 20L201 33Q209 10 220 3Q221 15 216 27Q229 9 243 6Q242 15 228 34Q248 19 257 24Q255 34 234 48Q260 33 263 43Q243 55 236 76L244 91Z"/>
+            <path fill="#cad2e5" d="M197 90Q192 70 199 37L204 48L216 21L212 44L237 17L222 46L249 32L223 58Q200 69 221 84Z"/>
+            <path fill="url(#qxm-wing)" d="M202 95Q211 48 243 67L241 95Z"/>
+          </g>
+        </g>
+      </g>
+      <g>
+        <path fill="url(#qxm-tail)" d="M189 126C149 132 40 164 9 154Q1 151 15 146Q113 123 165 104Z"/>
+        <path fill="url(#qxm-body)" d="M163 127C132 132 61 161 16 155Q171 120 167 111Z"/>
+        <path fill="url(#qxm-wing)" d="M172 103C129 115 82 131 33 131C17 132 21 140 37 141Q122 140 186 120Z"/>
+        <path fill="#6597ac" opacity=".6" d="M32 132Q85 131 173 102C137 117 84 134 32 132Z"/>
+        <path fill="url(#qxm-tail)" d="M177 129Q126 153 54 164C40 166 42 159 52 156L163 119Z"/>
+        <path fill="#3d627d" d="M175 118Q131 140 82 152Q143 132 175 118Z"/>
+      </g>
+      <path fill="url(#qxm-body)" d="M128 118C163 113 187 77 237 75C251 75 257 53 279 54Q297 54 304 72Q309 90 286 96Q275 100 265 117C238 146 199 150 171 136L134 141L146 129Z"/>
+      <path fill="url(#qxm-moon)" d="M160 119C188 119 212 91 229 95L270 110Q257 139 212 142C178 144 184 128 160 119Z"/>
+      <path fill="#111528" d="M217 86Q267 48 301 86Q274 97 266 117L268 110Q248 124 227 121L236 117Q217 112 217 86Z"/>
+      <path fill="#0f1729" d="M295 70Q318 72 332 82L300 82Q316 82 332 85Q312 89 295 88Z"/>
+      <path fill="#667193" d="M302 73Q319 74 332 82Q313 75 303 77ZM298 88Q319 87 332 85Q312 91 298 89Z"/>
+      <path fill="#42506a" d="M251 72Q272 48 293 62Q272 55 251 72Z"/>
+      <circle cx="289" cy="71" r="4.8" fill="#080a13" stroke="#927d70" stroke-width="1.25"/>
+      <circle cx="290.5" cy="69" r="1.7" fill="#fff8eb"/>
+      <g transform="translate(227 91)">
+        <g class="magpie-wing">
+          <g transform="scale(1 .94) translate(-227 -91)">
+            <path fill="url(#qxm-wing)" d="M243 95C215 22 140 38 70 7Q69 19 105 30Q73 27 46 14Q43 29 89 43Q59 42 31 30Q28 48 84 57Q48 58 25 48Q25 68 87 71L34 69Q38 88 99 86L58 90Q65 109 121 99L91 107Q105 122 146 112L133 118Q165 133 201 115Q221 110 243 95Z"/>
+            <path fill="#090e1f" d="M77 13Q128 28 163 41Q143 39 112 35Q126 45 148 48L94 46Q118 54 150 58Q132 62 89 60Q112 65 126 67L80 73C128 88 160 60 186 74Q174 47 153 36Z"/>
+            <path fill="url(#qxm-moon)" d="M105 30Q143 34 178 58L169 93Q122 105 79 96L106 87L77 83L111 73L82 69L123 60L99 52L131 49Z"/>
+            <path fill="#364262" d="M83 41L155 55L146 57ZM70 55L153 66L137 69ZM63 71L156 74L137 78ZM77 88L156 82L133 88Z"/>
+            <path fill="url(#qxm-cobalt)" d="M111 32C168 40 210 44 239 93Q193 116 145 110Q173 102 183 92Q158 104 123 104L151 90Q172 80 141 68L155 65Q151 55 111 32Z"/>
+            <path fill="#0b172b" d="M117 31Q212 39 244 95L220 100Q198 81 169 80L186 78Q168 68 138 63L159 60Q145 44 117 31Z"/>
+            <path fill="#506783" d="M143 35Q197 43 215 68Q191 50 143 35Z"/>
+            <path fill="#8fcbd1" opacity=".48" d="M146 72Q183 82 190 92Q165 79 146 72ZM121 106L170 90Q153 101 121 106Z"/>
+            <path fill="url(#qxm-moon)" d="M166 61C202 58 231 75 242 94Q219 112 180 104Q199 101 207 93Q197 76 166 61Z"/>
+            <path fill="#0a172b" d="M161 117Q215 110 239 96Q225 122 161 117Z"/>
+          </g>
+        </g>
+      </g>
+    </g>
+    </g>
+    <!-- Two tiny twinkling twin-star glints cradling the silk ribbon -->
+    <g transform="translate(466 56)">
+      <path class="star-glint" fill="url(#qxm-gold)" stroke="#c88d74" stroke-width="1" d="M0 -15Q2 -2 12 0Q2 2 0 15Q-2 2 -12 0Q-2 -2 0 -15Z"/>
+    </g>
+    <g transform="translate(534 118)">
+      <path class="star-glint" fill="#dfe8ff" stroke="#8ea2d6" stroke-width="0.9" d="M0 -11Q1.5 -1.5 9 0Q1.5 1.5 0 11Q-1.5 1.5 -9 0Q-1.5 -1.5 0 -11Z"/>
+    </g>
+    <g transform="translate(414 118)">
+      <path class="star-glint" fill="url(#qxm-gold)" d="M0 -7Q1 -1 6 0Q1 1 0 7Q-1 1 -6 0Q-1 -1 0 -7Z"/>
+    </g>
+  </g>
+</svg>

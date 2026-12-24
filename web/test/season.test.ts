@@ -148,3 +148,21 @@ test("festival calendar activates Dragon Boat Festival from 五月初四 through
   expect(activeFestival("flow", new Date(2026, 5, 19))).toBe("duanwu");
   expect(activeFestival("summer", new Date(2026, 5, 19))).toBeNull();
 });
+
+test("festival calendar activates Qixi from 七月初六 through 七月初八", () => {
+  // 2026: 七月初七 is Aug 19 -> Aug 18..20
+  expect(festivalForDate(new Date(2026, 7, 17))).toBeNull();
+  expect(festivalForDate(new Date(2026, 7, 18))).toBe("qixi");
+  expect(festivalForDate(new Date(2026, 7, 19))).toBe("qixi");
+  expect(festivalForDate(new Date(2026, 7, 20))).toBe("qixi");
+  expect(festivalForDate(new Date(2026, 7, 21))).toBeNull();
+
+  // 2027: 七月初七 is Aug 8 -> Aug 7..9
+  expect(festivalForDate(new Date(2027, 7, 6))).toBeNull();
+  expect(festivalForDate(new Date(2027, 7, 7))).toBe("qixi");
+  expect(festivalForDate(new Date(2027, 7, 8))).toBe("qixi");
+  expect(festivalForDate(new Date(2027, 7, 9))).toBe("qixi");
+  expect(festivalForDate(new Date(2027, 7, 10))).toBeNull();
+  expect(activeFestival("flow", new Date(2026, 7, 19))).toBe("qixi");
+  expect(activeFestival("autumn", new Date(2026, 7, 19))).toBeNull();
+});
