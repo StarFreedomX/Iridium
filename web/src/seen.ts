@@ -2,7 +2,8 @@
 // what it is on drawn, seen or not: WebKit by its size, so a conversation gliding as one thing
 // took 1.3 GB more than at rest, each glide again, till the page was killed (kumo, 2026-11-23). So
 // nothing that may be taller than the screen a few times over is moved whole: what is seen of it
-// is, and what is not seen is not moved at all. For rows changing places (moves.ts).
+// is, and what is not seen is not moved at all. For rows changing places (moves.ts); a conversation
+// (chat/scroll/engine.ts look) takes its rows apart itself.
 
 /** What of box is seen between top and bottom (the viewport's px): its rows; of a row taller than
  *  tall, what is seen of its own rows, as far down as it is only a box around them. ordered: box's
@@ -41,7 +42,7 @@ export function movedFor(el: HTMLElement, top: number, bottom: number, tall: num
 
 /** Whether el is only a box around its rows: they can be moved in its stead (nothing drawn of its
  *  own, nothing clipped). */
-function onlyABox(el: HTMLElement): boolean {
+export function onlyABox(el: HTMLElement): boolean {
   if (!el.firstElementChild) return false;
   for (const n of el.childNodes) if (n.nodeType === Node.TEXT_NODE && n.nodeValue?.trim()) return false;
   const cs = getComputedStyle(el);

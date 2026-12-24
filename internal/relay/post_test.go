@@ -408,16 +408,23 @@ func TestMentionDuringParallelWork(t *testing.T) {
 }
 
 func TestProgressMentionLimits(t *testing.T) {
-	for _, limit := range []Link{{Idle: deliver.MaxIdle}, {Hop: deliver.MaxHops}} {
+	// Words alone pause; turns at work go on, however many in a row.
+	for _, at := range []struct {
+		Link
+		pauses int
+	}{{Link{Idle: deliver.MaxIdle}, 1}, {Link{Hop: 1000}, 0}} {
 		g := newRig(t)
 		g.channel("c1", 1, "a", "b")
 		g.withFacts("a", "b")
 		g.called("a", "t1", "c1", 1)
 		g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-		limit.Epoch = g.r.Chain.Of("c1", "a").Epoch
-		g.r.Chain.pass("c1", "a", limit)
+		at.Epoch = g.r.Chain.Of("c1", "a").Epoch
+		g.r.Chain.pass("c1", "a", at.Link)
 		for _, text := range []string{`Check <at name="b"/>`, `Check <at name="b"/>`} {
 			g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: text})
+		}
+		if at.pauses == 0 {
+			g.wait("b woken", func() bool { return len(g.ss.given("b")) > 0 })
 		}
 		ms, _ := g.log.List("c1", 0, -1, 20)
 		pauses := 0
@@ -426,8 +433,8 @@ func TestProgressMentionLimits(t *testing.T) {
 				pauses++
 			}
 		}
-		if pauses != 1 || len(g.ss.given("b")) != 0 {
-			t.Fatalf("limit %+v: %d pauses, calls %v", limit, pauses, g.ss.given("b"))
+		if pauses != at.pauses || at.pauses > 0 && len(g.ss.given("b")) != 0 {
+			t.Fatalf("at %+v: %d pauses, calls %v", at, pauses, g.ss.given("b"))
 		}
 	}
 }
@@ -523,10 +530,10 @@ func TestGoOnUsesCallerOriginEnforcesMayAndRejectsUnpaused(t *testing.T) {
 		t.Fatalf("GoOn on unpaused message = %v, want ErrNotAgents", err)
 	}
 
-	// Hit hop limit so collaboration pauses on a new agent message.
+	// Hit the limit of words alone so collaboration pauses on a new agent message.
 	g.called("a", "t1", "c1", 1)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
-	limit := Link{Hop: deliver.MaxHops, Epoch: g.r.Chain.Of("c1", "a").Epoch}
+	limit := Link{Idle: deliver.MaxIdle, Epoch: g.r.Chain.Of("c1", "a").Epoch}
 	g.r.Chain.pass("c1", "a", limit)
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: `Hand off to <at name="b"/>`})
 	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnEnd})

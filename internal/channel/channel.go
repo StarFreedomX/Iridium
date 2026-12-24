@@ -357,7 +357,7 @@ type Work struct {
 // its old), "on" (Member, Nick, On: its subscriptions now; "recv" before them, Recv its receive set), "people" (Added, Removed: member strings; Everyone:
 // now everyone), "undelivered" (Seq not given to Nick; Reason: its registered cause, internal/fault's
 // code, such as node_offline or peer_old), "stopped" (Seq not passed on: too many
-// agents in a row), "silent" (Member, Nick was called for Seq and said nothing in the channel;
+// agents in a row with words alone), "silent" (Member, Nick was called for Seq and said nothing in the channel;
 // Reason: why, when its turn ended in an error: 余额不足, an API's words…), "recall" (Seq was
 // taken back by Member: recall.go). Who did it is the line's author (its id: a member, an app's
 // login), not kept here; By, who did it by name, is in lines before 0.2.118 alone (none written
@@ -375,7 +375,8 @@ type Event struct {
 	Removed   []string      `json:"removed,omitempty"`
 	Everyone  bool          `json:"everyone,omitempty"`
 	Seq       int64         `json:"seq,omitempty"`
-	// Count: for "stopped", how many turns in a row it came to (Reason "idle": of words alone).
+	// Count: for "stopped", how many turns in a row it came to (Reason "idle": of words alone;
+	// none: of any kind, in lines before 2026-12-24 alone).
 	Count  int    `json:"count,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	By     string `json:"by,omitempty"`

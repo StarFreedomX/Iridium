@@ -70,7 +70,7 @@ func (b satoriBackend) Reacted(c satori.Caller, who satori.User, ch string, seq 
 
 // giveReaction gives a reaction to the agents of channel ch whose receive set has its author
 // (deliver.Reacts): an agent's counts in the run as its words do, and goes nowhere past
-// MaxHops.
+// MaxIdle.
 func (s *Server) giveReaction(c caller, who satori.User, ch string, seq int64, emoji string) {
 	m, ok := s.ch.Get(ch, seq)
 	if !ok {
@@ -89,7 +89,7 @@ func (s *Server) giveReaction(c caller, who satori.User, ch string, seq int64, e
 	}
 	lk := s.relay.Chain.Of(ch, from.Session)
 	lk.Origin = cmp.Or(lk.Origin, c.ID())
-	if relay.Passes(from) && (lk.Hop >= deliver.MaxHops || lk.Idle >= deliver.MaxIdle) {
+	if relay.Passes(from) && lk.Idle >= deliver.MaxIdle {
 		return
 	}
 	r := relay.Reaction{Seq: seq, Who: cmp.Or(who.Name, who.ID), By: from.Member, Emoji: emoji, Text: m.Text}

@@ -49,7 +49,7 @@ const box = (inside: Node) => {
 
 /** words: the copy that stands in the composer, and its first letter, or, where the box was scrolled
  *  down to its end, its last. */
-type Held = { from: number | null; words?: { el: HTMLElement; at: Point; last: boolean }; pictures: { src: string; box: DOMRect }[]; empty: Element | null; timer: ReturnType<typeof setTimeout> };
+type Held = { words?: { el: HTMLElement; at: Point; last: boolean }; pictures: { src: string; box: DOMRect }[]; empty: Element | null; timer: ReturnType<typeof setTimeout> };
 let held: Held | null = null;
 const drop = () => {
   if (!held) return;
@@ -63,9 +63,8 @@ export function lift(shell: HTMLElement | null) {
   drop();
   if (!shell || reduced()) return;
   const box = shell.querySelector<HTMLTextAreaElement>("textarea[data-draft]");
-  const log = engineOf(shell.closest("[data-chat-pane]")?.querySelector('[role="log"]'));
   const pictures = [...shell.querySelectorAll<HTMLImageElement>("[data-attachments] img")].map((i) => ({ src: i.currentSrc || i.src, box: i.getBoundingClientRect() }));
-  held = { from: log ? log.pane.scrollTop : null, pictures, empty: shell, timer: setTimeout(drop, LOST) };
+  held = { pictures, empty: shell, timer: setTimeout(drop, LOST) };
   if (!box?.value.trim() || !box.offsetParent) return;
   const r = box.getBoundingClientRect(), cs = getComputedStyle(box), text = document.createElement("div");
   text.textContent = box.value.trimEnd();
@@ -85,21 +84,23 @@ const BUBBLE = ":has(> [data-bubble-bg])", PICTURE = "[data-picture]";
  *  place's corner. landed: as it is there. */
 function go(slide: Slide, el: HTMLElement, across: HTMLElement, to: () => Element | null | undefined, start: Point, landed: () => void) {
   const guest = {
-    aim() {
+    place() {
       const at = to(), r = at?.getBoundingClientRect();
-      if (!r?.width) return slide.drop(el), guest.land();
+      if (!r?.width) return null;
       el.style.left = r.left + "px";
-      el.style.top = r.top - slide.off(at!) + "px";
+      return r.top - slide.off(at!);
     },
     land() {
       el.remove();
       landed();
     },
   };
-  guest.aim();
-  slide.put(el, start.y - parseFloat(el.style.top), guest);
+  const y = guest.place();
+  if (y === null) return guest.land();
+  el.style.top = y + "px";
+  slide.put(el, start.y - y, guest);
   across.animate([{ transform: `translateX(${start.x - parseFloat(el.style.left)}px)` }, { transform: "none" }], { duration: motion.send(), easing: ACROSS }).addEventListener("finish", () => {
-    if (el.isConnected) slide.drop(el), guest.land();
+    if (el.isConnected) slide.gone(el), guest.land();
   });
 }
 
@@ -141,7 +142,6 @@ export function fly(row: HTMLElement) {
   const lost = () => from?.words?.el.remove();
   if (!engine || reduced()) return void (lost(), pushIn(row));
   engine.sent = {
-    from: from?.from ?? null,
     lost,
     go(slide) {
       // Taller than most of the pane: read from its top, it comes with the conversation.

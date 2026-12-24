@@ -106,6 +106,28 @@ function Stop-PriorConnect([string]$Key, [bool]$DeleteTask) {
   } catch {}
 }
 
+# ir sh's bash (cmd/ir-bash), through the Iridium. Without it all but ir sh works.
+function Get-Bash([string]$Dir, [string]$Arch) {
+  $exe = Join-Path $Dir 'ir-bash.exe'
+  try {
+    Invoke-WebRequest -UseBasicParsing -UserAgent $UserAgent -Uri "$Origin/install/iridium-bash-windows-$Arch.exe.gz" -OutFile "$exe.gz"
+    $from = [System.IO.File]::OpenRead("$exe.gz")
+    try {
+      $gz = New-Object System.IO.Compression.GZipStream($from, [System.IO.Compression.CompressionMode]::Decompress)
+      $to = [System.IO.File]::Create("$exe.new")
+      try { $gz.CopyTo($to) } finally { $to.Dispose() }
+    } finally {
+      $from.Dispose()
+    }
+    # One running keeps its file: moved aside, it goes the next time.
+    if (Test-Path -LiteralPath $exe) { Move-Item -LiteralPath $exe -Destination "$exe.old.$([DateTime]::UtcNow.Ticks)" }
+    Move-Item -LiteralPath "$exe.new" -Destination $exe
+  } catch {
+    Write-Host "ir sh is not available here ($($_.Exception.Message)). ir ps and ir cmd are. Connect again to retry."
+  }
+  Remove-Item -Path "$exe.gz", "$exe.new", "$exe.old.*" -Force -ErrorAction SilentlyContinue
+}
+
 $AgentSource = @'
 using System;
 using System.Collections;
@@ -467,6 +489,7 @@ public sealed class IrConnectAgent {
     const int MaxRead = 4 * 1024 * 1024;
     const int TermRingMax = 256 * 1024;
     const long TermExitedTtlMs = 600000L;
+    const int RunLingerMs = 2000;
     const string SecretPlaceholder = "(secret kept at the executor)";
     const string ChangedMsg = "remote file changed; read it again before editing";
     const uint MOVEFILE_REPLACE_EXISTING = 0x1;
@@ -515,6 +538,7 @@ public sealed class IrConnectAgent {
     readonly string _name;
     readonly string _home;
     readonly string _stateDir;
+    readonly string _bash; // ir sh's (Get-Bash); may not be there
     bool _shellOn;
     List<string> _roots;
     readonly object _cfgLock = new object();
@@ -538,6 +562,7 @@ public sealed class IrConnectAgent {
         _roots = GetStrList(cfg, "roots");
         _home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         _stateDir = Path.GetDirectoryName(cfgPath) ?? _home;
+        _bash = Path.Combine(_stateDir, "ir-bash.exe");
         _commitLocks = new object[64];
         for (int i = 0; i < 64; i++) _commitLocks[i] = new object();
     }
@@ -846,9 +871,11 @@ public sealed class IrConnectAgent {
                 helloParams["holds"] = new List<object>();
                 helloParams["shell"] = shellVal;
                 helloParams["roots"] = rootsCopy;
-                helloParams["caps"] = new List<object> {
+                var caps = new List<object> {
                     "run", "run.ps", "term", "grant", "grant.only", "fs.write.part", "fs.write.scope"
                 };
+                if (File.Exists(_bash)) caps.Add("run.sh");
+                helloParams["caps"] = caps;
                 var hello = new Dictionary<string, object>(StringComparer.Ordinal);
                 hello["id"] = 1;
                 hello["method"] = "hello";
@@ -1342,7 +1369,11 @@ public sealed class IrConnectAgent {
         if (!Directory.Exists(cwd)) throw new WireEx("not_found", "no such directory: " + cwd);
 
         var psi = new ProcessStartInfo();
-        if (shell.Equals("ps", StringComparison.OrdinalIgnoreCase)) {
+        bool sh = shell.Equals("sh", StringComparison.OrdinalIgnoreCase);
+        if (sh) {
+            psi.FileName = _bash; // the line on its stdin
+            psi.RedirectStandardInput = true;
+        } else if (shell.Equals("ps", StringComparison.OrdinalIgnoreCase)) {
             psi.FileName = FindPowerShell();
             psi.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -Command " + BuildPowerShellCommand(line);
         } else {
@@ -1372,8 +1403,16 @@ public sealed class IrConnectAgent {
             try {
                 Task tOut = Task.Run(delegate { PumpStream(proc.StandardOutput.BaseStream, rid, false); });
                 Task tErr = Task.Run(delegate { PumpStream(proc.StandardError.BaseStream, rid, true); });
-                Task.WaitAll(tOut, tErr);
+                if (sh) {
+                    try {
+                        byte[] b = new UTF8Encoding(false).GetBytes(line);
+                        proc.StandardInput.BaseStream.Write(b, 0, b.Length);
+                    } catch {}
+                    try { proc.StandardInput.Close(); } catch {}
+                }
                 proc.WaitForExit();
+                // What it left in the background may hold its output: not waited for longer.
+                Task.WaitAll(new Task[] { tOut, tErr }, RunLingerMs);
                 int rc = proc.ExitCode;
                 lock (_runsLock) { _runs.Remove(rid); }
                 var ev = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -1643,6 +1682,8 @@ $shellEnabled = -not $NoShell
 $arch = if ([Environment]::Is64BitOperatingSystem) {
   if (@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE) -contains 'ARM64') { 'arm64' } else { 'amd64' }
 } else { '386' }
+
+Get-Bash $stateDir $arch
 
 $reqId = $null
 $chosen = $baseName

@@ -24,12 +24,15 @@ import (
 // computer that cannot reach GitHub, <origin>/install/<file> serves this Iridium's release's
 // iridium archives, the macOS app and SHA256SUMS. This Iridium fetches each from GitHub when first
 // asked, checks it against SHA256SUMS and keeps it (Binaries.Dir); a build of no release sends the
-// computer to the latest release.
+// computer to the latest release. A beta serves its own bash for connect.ps1, which is its own too.
 
 // BinaryPrefix is where they are served.
 const BinaryPrefix = "/install/"
 
-var binaryName = regexp.MustCompile(`^iridium-(darwin|linux|windows)-(amd64|arm64)\.tar\.gz$|^iridium-app-darwin-(amd64|arm64)\.zip$|^SHA256SUMS$`)
+var binaryName = regexp.MustCompile(`^iridium-(darwin|linux|windows)-(amd64|arm64)\.tar\.gz$|^iridium-app-darwin-(amd64|arm64)\.zip$|^iridium-bash-windows-(amd64|arm64)\.exe\.gz$|^SHA256SUMS$`)
+
+// bashPrefix begins the names of ir sh's bash (cmd/ir-bash), which connect.ps1 takes.
+const bashPrefix = "iridium-bash-"
 
 // BinaryPath reports whether p is one of them.
 func BinaryPath(p string) bool {
@@ -98,12 +101,18 @@ func (b *Binaries) Serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := b.version()
-	if !version.IsRelease(v) {
-		http.Redirect(w, r, b.base()+"latest/download/"+name, http.StatusFound)
+	own := version.IsRelease(v) || version.IsBeta(v) && strings.HasPrefix(name, bashPrefix)
+	latest := func() { http.Redirect(w, r, b.base()+"latest/download/"+name, http.StatusFound) }
+	if !own {
+		latest()
 		return
 	}
 	// The first fetch goes on for the next one if this one leaves.
 	path, err := b.Fetch(context.WithoutCancel(r.Context()), name)
+	if err != nil && version.IsBeta(v) {
+		latest() // betas are deleted from GitHub in time
+		return
+	}
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -148,7 +157,10 @@ func (b *Binaries) Fetch(ctx context.Context, name string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	tag := "v" + strings.TrimPrefix(v, "v")
+	tag := v
+	if !version.IsBeta(v) {
+		tag = "v" + strings.TrimPrefix(v, "v")
+	}
 	raw, sums, err := b.sums(ctx, tag)
 	if err != nil {
 		return "", err

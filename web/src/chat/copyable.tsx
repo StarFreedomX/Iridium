@@ -62,8 +62,9 @@ function scrollsAcross(el: EventTarget, within: Element): boolean {
 
 /** children with 复制 (copy) in a menu of their own, and 引用 (quote) first given quote; with
  *  nothing to copy, children alone. who: a message's speaker's name (data-said: its words may be
- *  picked, 选择文字, and copied under it with others'). */
-export function Copyable({ copy, children, className, quote, edit, act, who, touch = true }: { copy?: string | { image: string }; children: ReactNode; className?: string; quote?: () => void; edit?: () => void; act?: Act; who?: string; touch?: boolean }) {
+ *  picked, 选择文字, and copied under it with others'). parts: what is in it goes its own way when the
+ *  conversation moves, part by part (scroll/engine.ts). */
+export function Copyable({ copy, children, className, parts, quote, edit, act, who, touch = true }: { copy?: string | { image: string }; children: ReactNode; className?: string; parts?: boolean; quote?: () => void; edit?: () => void; act?: Act; who?: string; touch?: boolean }) {
   const [at, setAt] = useState<MenuPoint | null>(null);
   const down = useRef<MenuPoint>({ x: 0, y: 0 });
   // Words chosen before the right button went down: WebKit (Safari, the desktop app on a Mac)
@@ -90,7 +91,7 @@ export function Copyable({ copy, children, className, quote, edit, act, who, tou
   const pointer = useRef("mouse");
   const first = useRef<{ x: number; y: number } | null>(null);
   const anchor = usePointAnchor(at);
-  if (copy === undefined) return <div className={className}>{children}</div>;
+  if (copy === undefined) return <div data-parts={parts ? "" : undefined} className={className}>{children}</div>;
   const target = at?.image ? { image: at.image } : copy;
   const seq = act?.seq;
   const picking = !!pick?.on && seq !== undefined;
@@ -121,6 +122,7 @@ export function Copyable({ copy, children, className, quote, edit, act, who, tou
       <div
         ref={self}
         data-said={who}
+        data-parts={parts ? "" : undefined}
         data-message-menu={act || quote ? "" : undefined}
         data-copy-image={typeof copy === "object" ? copy.image : undefined}
         {...(pick && seq !== undefined ? { [PICK_SEQ]: seq } : {})}

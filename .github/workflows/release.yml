@@ -1,6 +1,7 @@
 # A tag v* builds the release: the web app embedded, one static binary per platform packed as
 # iridium-<os>-<arch>.tar.gz, the desktop app's downloads (iridium-app-*: the binary on Linux and
-# Windows, Iridium.app zipped on macOS, signed with rcodesign; Android's APK), SHA256SUMS, and the
+# Windows, Iridium.app zipped on macOS, signed with rcodesign; Android's APK), Windows' bash for
+# connect.ps1 (iridium-bash-*), SHA256SUMS, and the
 # notes: the changelog, then the sizes. `ir update` and the settings page read the latest release
 # (internal/update).
 #
@@ -243,7 +244,7 @@ jobs:
           # releases/latest, so neither an Iridium with Beta 更新 off nor the install scripts take it.
           pre="--latest"
           case "$VERSION" in b.*) pre="--prerelease --latest=false --target $GITHUB_SHA" ;; esac
-          gh release create "$VERSION" dist/*.tar.gz dist/iridium-app-* dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/*.patch \
+          gh release create "$VERSION" dist/*.tar.gz dist/iridium-app-* dist/iridium-bash-* dist/install.sh dist/install.ps1 dist/SHA256SUMS dist/*.patch \
             --title "$VERSION" --notes-file dist/notes.md $pre
       - name: prune betas
         if: github.ref_type == 'branch'

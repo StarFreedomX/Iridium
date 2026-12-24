@@ -845,7 +845,7 @@ func (s *Server) termError(w http.ResponseWriter, r *http.Request, computer stri
 		refuse(w, fault.NoTerminal, "no terminal opens at that computer (its Iridium is older): only a command line run to its end, ir sh <computer> -- <command line>")
 	case errors.Is(err, session.ErrNoSh):
 		name := s.termName(computer)
-		refuse(w, fault.UseCmdOrPS, fmt.Sprintf("%s is Windows, and what connects it runs no sh (an older Iridium, or Lite Bash): ir ps %s -- <command line> runs by PowerShell, ir cmd %s -- <command line> by cmd.exe", name, name, name))
+		refuse(w, fault.UseCmdOrPS, fmt.Sprintf("%s is Windows, and what connects it runs no sh (an older Iridium, or a Lite Bash connected before it had one: connect it again): ir ps %s -- <command line> runs by PowerShell, ir cmd %s -- <command line> by cmd.exe", name, name, name))
 	case errors.Is(err, cmdline.ErrNotWindows):
 		name := s.termName(computer)
 		refuse(w, fault.UseSh, fmt.Sprintf("%s is not Windows (%s): ir cmd and ir ps are for Windows; ir sh %s -- <command line>", name, cmp.Or(s.systemOf(computer), "not known"), name))

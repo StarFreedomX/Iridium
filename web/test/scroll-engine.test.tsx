@@ -2,7 +2,7 @@
 // so what came meanwhile was followed by nothing and eased through, top to bottom, as the tab came
 // back (kumo, 2026-11-26: Zen). Back in front it is at its end at once; so is more than a pane's
 // height come in one frame; what a line written pushes up is still seen on its way.
-import { act, type ReactNode } from "react";
+import { act, Fragment, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { expandDown, toEnd } from "../src/chat/scroll/engine";
@@ -105,6 +105,32 @@ describe("a chat at its end", () => {
     expect(c.el.scrollTop).toBe(c.max());
   });
 
+  test("a wheel up as a line is written: neither its scroll to the end, told after the wheel, nor what is said next takes the reader back", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const c = open(<p>one</p>), scrolled = () => act(() => void c.el.dispatchEvent(new Event("scroll")));
+      vi.advanceTimersByTime(1000);
+      grew(23);
+      act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -200 })));
+      scrolled();
+      // More is said before the wheel has moved it.
+      c.draw(<p>one, two</p>, 2);
+      c.el.scrollTop -= 200;
+      scrolled();
+      const at = c.el.scrollTop;
+      act(() => void vi.advanceTimersByTime(400));
+      grew(23);
+      expect(c.el.scrollTop).toBe(at);
+      // Down to the end again: it follows.
+      c.el.scrollTop = c.max();
+      scrolled();
+      grew(23);
+      expect(c.el.scrollTop).toBe(c.max());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("a server snapshot opens at the bottom unless the reader has moved away", () => {
     const c = open(<p>cached</p>);
     high += 200;
@@ -165,10 +191,9 @@ describe("a chat at its end", () => {
 
   // Where the last words begin in the column, set by the test (no layout here).
   const run = <div data-row><div data-seq="1"><div data-said="a">before</div></div><div data-seq="2"><p>line</p><div data-said="a">last</div></div></div>;
-  const last = (el: HTMLElement, whole = false) => {
+  const last = (el: HTMLElement) => {
     const at = { top: 0 };
-    const moved = [[...el.querySelectorAll<HTMLElement>("[data-said]")].at(-1)!, ...(whole ? [el.querySelector<HTMLElement>("[data-row]")!] : [])];
-    for (const x of moved) x.getBoundingClientRect = () => ({ top: at.top }) as DOMRect;
+    [...el.querySelectorAll<HTMLElement>("[data-said]")].at(-1)!.getBoundingClientRect = () => ({ top: at.top }) as DOMRect;
     return at;
   };
 
@@ -327,12 +352,12 @@ describe("a chat at its end", () => {
     await vi.waitFor(() => expect(c.el.scrollTop).toBe(c.max()), { timeout: 10_000 });
   });
 
-  test("a message sent from further up goes to the end, and what comes next is followed", () => {
+  test("a message sent from further up goes to the end, and what comes next is followed", async () => {
     const c = open(<p>one</p>);
     act(() => void c.el.dispatchEvent(new WheelEvent("wheel", { deltaY: -50 })));
     c.el.scrollTop = 300;
     high += 100;
-    act(() => toEnd(c.el));
+    await act(async () => toEnd(c.el));
     expect(c.el.scrollTop).toBe(c.max());
     grew(60);
     expect(c.el.scrollTop).toBe(c.max());
@@ -341,23 +366,49 @@ describe("a chat at its end", () => {
   // What is seen goes to its place by animations of the browser's (docs/动画.md "走到位"): each is
   // kept here as it was made, on a clock of its own, and read as the browser would draw it.
   describe("on the way to its place", () => {
-    type Play = { el: Element; frames: { offset: number; transform: string }[]; ms: number; startTime: number | null; over: boolean; end?: () => void };
+    type Play = { el: Element; frames: { offset: number; transform?: string; clipPath?: string }[]; ms: number; startTime: number | null; over: boolean; end?: () => void };
     let plays: Play[] = [];
     const px = (t: string) => (t === "none" ? 0 : parseFloat(t.slice("translateY(".length)));
+    /** px el's k is off by now, as the animation under way of it has it; undefined: there is none. */
+    const played = (el: Element, k: "transform" | "clipPath", px: (css: string) => number) => {
+      const a = plays.findLast((a) => a.el === el && !a.over && a.frames[0]![k] && (a.startTime === null || performance.now() - a.startTime < a.ms));
+      if (!a) return undefined;
+      const at = a.startTime === null ? 0 : (performance.now() - a.startTime) / a.ms, j = Math.max(1, a.frames.findIndex((f) => f.offset >= at));
+      const [f, g] = [a.frames[j - 1]!, a.frames[j]!], [from, to] = [px(f[k]!), px(g[k]!)];
+      return from + ((to - from) * (at - f.offset)) / (g.offset - f.offset || 1);
+    };
     /** How far off its place el is drawn now. */
-    const off = (el: Element) => {
-      const a = plays.findLast((a) => a.el === el && !a.over);
-      if (!a) return 0;
-      const at = a.startTime === null ? 0 : Math.min(1, (performance.now() - a.startTime) / a.ms), j = Math.max(1, a.frames.findIndex((f) => f.offset >= at));
-      const [f, g] = [a.frames[j - 1]!, a.frames[j]!];
-      return px(f.transform) + ((px(g.transform) - px(f.transform)) * (at - f.offset)) / (g.offset - f.offset || 1);
+    const off = (el: Element) => played(el, "transform", px) ?? 0;
+    /** How far down el is drawn: to its end, or to where it, or one it is in, is cut. */
+    const drawnTo = (el: HTMLElement) => {
+      const inset = (css: string) => parseFloat(css.split(" ")[2]!);
+      let to = Infinity;
+      for (let x = el; x.getAttribute("role") !== "log"; x = x.parentElement!) {
+        const cut = played(x, "clipPath", inset) ?? (x.style.clipPath ? inset(x.style.clipPath) : x === el ? 0 : -Infinity);
+        to = Math.min(to, x.getBoundingClientRect().bottom - (x === el ? Math.max(0, cut) : cut));
+      }
+      return to;
+    };
+    /** ms on, the first frame drawn. */
+    const on = (ms: number) => {
+      for (const a of plays) a.startTime ??= performance.now();
+      vi.advanceTimersByTime(ms);
+      for (const a of plays) if (!a.over && performance.now() - a.startTime! >= a.ms) act(() => a.end?.());
     };
     const proto = HTMLElement.prototype, rect = proto.getBoundingClientRect;
     beforeEach(() => {
       plays = [];
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-      vi.stubGlobal("DOMMatrixReadOnly", class { m42 = 0; });
-      proto.getBoundingClientRect = function () { return (this.matches("[data-box]") ? { top: 500, bottom: 540, width: 300, height: 40 } : this.getAttribute("role") === "log" ? { top: 0, bottom: PANE, width: 300, height: PANE } : { top: 0, bottom: 0, width: 0, height: 0 }) as DOMRect; };
+      vi.stubGlobal("DOMMatrixReadOnly", class { m42: number; constructor(t: string) { this.m42 = px(t); } });
+      const styles = getComputedStyle;
+      vi.stubGlobal("getComputedStyle", (el: Element) => new Proxy(styles(el), { get: (s, k) => (k === "transform" ? `translateY(${off(el)}px)` : Reflect.get(s, k)) }));
+      // Where a row, or a piece of one (data-at), is in the page: drawn there but for its way.
+      proto.getBoundingClientRect = function () {
+        const log = this.closest('[role="log"]')!, at = this.dataset.at ? this.dataset.at.split(" ").map(Number) : this.matches("[data-box]") ? [1900, 40] : undefined;
+        if (this === log) return { top: 0, bottom: PANE, width: 300, height: PANE } as DOMRect;
+        const top = (at?.[0] ?? 0) - log.scrollTop + (at ? off(this) : 0), height = at?.[1] ?? 0;
+        return { top, bottom: top + height, width: at ? 300 : 0, height } as DOMRect;
+      };
       proto.animate = function (frames: Keyframe[], o: KeyframeAnimationOptions) {
         const a: Play = { el: this, frames: frames as Play["frames"], ms: o.duration as number, startTime: null, over: false };
         plays.push(a);
@@ -377,12 +428,7 @@ describe("a chat at its end", () => {
       /** Drawn on, a frame each 16 ms, till nothing is on its way: where it was seen in each. */
       const drawn = (frames = 1_000) => {
         const at = [seen()];
-        for (let i = 0; i < frames && plays.some((a) => !a.over); i++) {
-          for (const a of plays) a.startTime ??= performance.now();
-          vi.advanceTimersByTime(16);
-          for (const a of plays) if (!a.over && performance.now() - a.startTime! >= a.ms) act(() => a.end?.());
-          at.push(seen());
-        }
+        for (let i = 0; i < frames && plays.some((a) => !a.over); i++) (on(16), at.push(seen()));
         return at;
       };
       return { ...c, row, seen, drawn };
@@ -404,6 +450,19 @@ describe("a chat at its end", () => {
       expect(at.at(-1)).toBe(-46);
     });
 
+    test("more in each frame of a busy page, before any of it has begun: it goes up all the same", () => {
+      const c = watched(), at: number[] = [];
+      c.draw(<Row><p>one, and</p></Row>, 2);
+      for (let i = 0; i < 6; i++) {
+        grew(23);
+        act(() => frames.splice(0).forEach((f) => f(performance.now())));
+        vi.advanceTimersByTime(100);
+        at.push(c.seen());
+      }
+      expect(at[0]).toBe(0);
+      expect(at.at(-1)).toBeLessThan(-80);
+    });
+
     test("shorter midway: it goes less far, never back down", () => {
       const c = watched();
       c.draw(<Row><p>one, and</p></Row>, 2);
@@ -416,10 +475,12 @@ describe("a chat at its end", () => {
       expect(at.at(-1)).toBe(-40);
     });
 
-    test("a message sent: up from where it stood, the composer a line again on the way joining with no jump", () => {
+    test("a message sent: up from where it stood, the composer a line again on the way joining with no jump", async () => {
       const c = watched();
+      // What the draw left for after it is done.
+      await act(async () => {});
       high += 100;
-      act(() => toEnd(c.el));
+      await act(async () => toEnd(c.el));
       expect([c.el.scrollTop, c.seen()]).toEqual([c.max(), 0]);
       const at = c.drawn(3), was = c.seen();
       grew(-60);
@@ -427,6 +488,75 @@ describe("a chat at its end", () => {
       at.push(...c.drawn().slice(1));
       onlyUp(at);
       expect(at.at(-1)).toBe(-40);
+    });
+
+    describe("each piece by as much as its own place changed", () => {
+      /** Words being written over others said meanwhile: a head, the words, its line of work; then the
+       *  last ones. grown: px the words are longer by; more: what has come over the last ones, 40px. */
+      const two = (grown = 0, more?: ReactNode, last = (more ? 1700 : 1660) + grown) => (
+        <div data-box="" data-parts="">
+          <div data-parts="">
+            <div data-at="1500 16" id="head" />
+            <div data-parts="" data-seq="1">
+              <div data-parts="" data-said="a" data-at={`1520 ${100 + grown}`} id="box">
+                <div data-at={`1520 ${100 + grown}`} id="words" />
+              </div>
+              <div data-at={`${1626 + grown} 28`} id="work" />
+            </div>
+            {more}
+            <div data-seq="2" data-at={`${last} 40`} id="last"><div data-said="b" data-at={`${last} 40`}>last</div></div>
+          </div>
+        </div>
+      );
+      const at = (c: { el: HTMLElement }) => (id: string) => c.el.querySelector("#" + id)!.getBoundingClientRect().top;
+      const begin = () => {
+        const c = open(two());
+        c.draw(two(), 2);
+        grew(0);
+        return { ...c, y: at(c) };
+      };
+
+      test("longer over the last words: they stay, what is over the change goes up from where it was", () => {
+        const c = begin(), was = ["head", "words", "work", "last"].map(c.y);
+        c.draw(two(23), 2);
+        grew(23);
+        expect(["head", "words", "work", "last"].map(c.y)).toEqual(was);
+        const words = [c.y("words")], still = new Set<number>();
+        for (let i = 0; i < 24; i++) (on(16), words.push(c.y("words")), still.add(c.y("work")).add(c.y("last")));
+        expect([...words].sort((a, b) => b - a)).toEqual(words);
+        expect([words.at(-1), c.y("head")]).toEqual([was[1]! - 23, was[0]! - 23]);
+        expect([...still].sort()).toEqual([was[2], was[3]].sort());
+      });
+
+      test.each([["stays", 0], ["goes up too", 40]])("words longer over a line that %s: what of them is under it is not drawn, till they are over it", (_, more) => {
+        const c = begin(), words = c.el.querySelector<HTMLElement>("#words")!, end = () => words.getBoundingClientRect().bottom;
+        c.draw(two(23, undefined, 1683 + more), 2);
+        grew(23 + more);
+        expect(end()).toBeGreaterThan(c.y("work") + 10);
+        // They may reach into a line's own room, 3px.
+        for (let i = 0; i < 40; i++) (expect(drawnTo(words)).toBeLessThanOrEqual(c.y("work") + 3), on(16));
+        expect(drawnTo(words)).toBe(end());
+      });
+
+      test("one come between others goes with what is over it", () => {
+        const c = begin(), was = c.y("last");
+        c.draw(two(0, <div data-at="1660 34" id="new" />), 2);
+        grew(40);
+        expect(["new", "work", "last"].map((id) => off(c.el.querySelector("#" + id)!))).toEqual([40, 40, 0]);
+        expect(c.y("last")).toBe(was);
+      });
+
+      test("drawn anew under another key midway: it goes on as it did", async () => {
+        const c = begin(), old = two(23);
+        c.draw(old, 2);
+        grew(23);
+        on(64);
+        const was = c.y("words");
+        expect(off(c.el.querySelector("#words")!)).toBeGreaterThan(3);
+        c.draw(<Fragment key="again">{old}</Fragment>, 2);
+        await Promise.resolve();
+        expect(c.y("words")).toBeCloseTo(was, 0);
+      });
     });
   });
 });

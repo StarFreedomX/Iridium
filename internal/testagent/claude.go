@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"cmp"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -126,6 +127,9 @@ func Main() (code int, ok bool) {
 //   - STREAM writes a turn as a real one comes: words, two calls and a long answer, piece by piece.
 //     FASTSTREAM writes the same pieces without the pauses between the letters (for tests); a
 //     call still takes its time.
+//   - "<file> SCRIPT" plays a turn told in that file (web/scripts/motion/lab): a JSON list of steps,
+//     {"say": words, "cps": letters a second}, {"call": tool, "input": {…}, "result": text, "ms": how
+//     long it runs, "picture": a file its result shows}, {"wait": ms}.
 //   - QUOTA is refused for the quota, which comes back in an hour.
 //   - BACKGROUND sends a subagent and a shell command to the background and ends the turn: the
 //     subagent goes on till stop_task stops it, the command ends after bgBash.
@@ -752,6 +756,15 @@ func Claude(markDone func(channel, reply string)) int {
 				words(long.String())
 				end(f, "success")
 				continue
+			case strings.HasSuffix(text, " SCRIPT"):
+				fields := strings.Fields(text)
+				play(fields[len(fields)-2], say, func(role string, content map[string]any) {
+					m := map[string]any{"role": role, "content": []any{content}}
+					say(map[string]any{"type": role, "parent_tool_use_id": nil, "message": m})
+					note(map[string]any{"type": role, "timestamp": stamp(), "message": m})
+				})
+				end(f, "success")
+				continue
 			case strings.HasSuffix(text, "BACKGROUND"):
 				// A subagent and a shell command sent to the background, the turn over at once: the
 				// subagent (its record under subagents/, as Claude's) goes on till stopped, the
@@ -842,6 +855,57 @@ func Claude(markDone func(channel, reply string)) int {
 				continue
 			}
 			finish(f, nil)
+		}
+	}
+}
+
+// play writes the turn told in file (SCRIPT): say sends a line as the CLI does, done a whole block.
+func play(file string, say func(any), done func(role string, content map[string]any)) {
+	var steps []struct {
+		Say     string         `json:"say"`
+		CPS     int            `json:"cps"`
+		Call    string         `json:"call"`
+		Input   map[string]any `json:"input"`
+		Result  string         `json:"result"`
+		Picture string         `json:"picture"`
+		MS      int            `json:"ms"`
+		Wait    int            `json:"wait"`
+	}
+	b, err := os.ReadFile(file)
+	if err == nil {
+		err = json.Unmarshal(b, &steps)
+	}
+	if err != nil {
+		done("assistant", map[string]any{"type": "text", "text": "SCRIPT: " + err.Error()})
+		return
+	}
+	event := func(e map[string]any) {
+		say(map[string]any{"type": "stream_event", "parent_tool_use_id": nil, "event": e})
+	}
+	const every = 20 * time.Millisecond
+	for i, s := range steps {
+		switch {
+		case s.Say != "":
+			n := max(1, cmp.Or(s.CPS, 300)*int(every/time.Millisecond)/1000)
+			for r := []rune(s.Say); len(r) > 0; r = r[min(n, len(r)):] {
+				event(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "text_delta", "text": string(r[:min(n, len(r))])}})
+				time.Sleep(every)
+			}
+			done("assistant", map[string]any{"type": "text", "text": s.Say})
+		case s.Call != "":
+			id := fmt.Sprintf("toolu_play%d_%d", i, time.Now().UnixNano())
+			event(map[string]any{"type": "content_block_start", "content_block": map[string]any{"type": "tool_use", "id": id, "name": s.Call}})
+			done("assistant", map[string]any{"type": "tool_use", "id": id, "name": s.Call, "input": s.Input})
+			time.Sleep(time.Duration(cmp.Or(s.MS, 300)) * time.Millisecond)
+			var result any = s.Result
+			if pic, err := os.ReadFile(s.Picture); s.Picture != "" && err == nil {
+				result = []any{map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": "image/png", "data": base64.StdEncoding.EncodeToString(pic)}}}
+			}
+			done("user", map[string]any{"type": "tool_result", "tool_use_id": id, "content": result})
+		default:
+			// It thinks, telling no words of it.
+			event(map[string]any{"type": "content_block_delta", "delta": map[string]any{"type": "thinking_delta", "thinking": "", "estimated_tokens": 50}})
+			time.Sleep(time.Duration(s.Wait) * time.Millisecond)
 		}
 	}
 }

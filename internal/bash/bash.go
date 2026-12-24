@@ -104,7 +104,7 @@ func (sh *shell) run(ctx context.Context, script string, o Options, stdout, stde
 	if name == "" {
 		name = "bash"
 	}
-	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(strings.ReplaceAll(script, "\r\n", "\n")), name)
+	file, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(strings.ReplaceAll(strings.TrimPrefix(script, "\ufeff"), "\r\n", "\n")), name)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2

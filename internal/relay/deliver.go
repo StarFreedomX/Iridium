@@ -79,49 +79,38 @@ var ErrNoMention = fault.New(fault.NoSuchMember, "no such member")
 // whose turn (an agent's, a script's) stands at l in the channel's run. Whom it names is read from
 // its mentions (named: an agent's <at> elements alone, a person's plain "@name" too); a person's
 // that names people and no agent wakes none. A person's
-// begins a run and wakes whom the rules give it; past MaxHops in a row, or MaxIdle of words
-// alone, nobody is woken. limit: someone was to be woken and nobody is, for the limit reached (0:
-// none was).
-func (r *Relay) Wakes(text string, from deliver.From, l Link, list []deliver.Agent) (wake, named []string, texts map[string][]api.Trigger, limit int) {
+// begins a run and wakes whom the rules give it; past MaxIdle turns in a row of words alone,
+// nobody is woken. paused: someone was to be woken and nobody is, for that.
+func (r *Relay) Wakes(text string, from deliver.From, l Link, list []deliver.Agent) (wake, named []string, texts map[string][]api.Trigger, paused bool) {
 	return r.wakes(text, from, l, list, nil)
 }
 
 // Route inline mentions and handoffs together so each target is called once.
-func (r *Relay) wakes(text string, from deliver.From, l Link, list []deliver.Agent, handoffs []string) (wake, named []string, texts map[string][]api.Trigger, limit int) {
+func (r *Relay) wakes(text string, from deliver.From, l Link, list []deliver.Agent, handoffs []string) (wake, named []string, texts map[string][]api.Trigger, paused bool) {
 	mentions := r.named(text, from.Session == "" && !ident.IsAgent(from.Member), list)
 	d := deliver.Route(text, append(mentions, handoffs...), from, list)
 	// A person's words that name a person and no agent are said to that person: no agent's
 	// subscription wakes it (kumo, 2026-12-07: "@麻婆豆腐 …" woke the agent that hears kumo).
 	if from.Session == "" && !from.Quiet && len(d.Named) == 0 && len(d.Wake) > 0 && r.host.NamesPerson(text) {
-		return nil, nil, nil, 0
+		return nil, nil, nil, false
 	}
-	if !Passes(from) || len(d.Wake) == 0 || (l.Hop < deliver.MaxHops && l.Idle < deliver.MaxIdle) {
-		return d.Wake, d.Named, d.Texts, 0
+	if !Passes(from) || len(d.Wake) == 0 || l.Idle < deliver.MaxIdle {
+		return d.Wake, d.Named, d.Texts, false
 	}
-	if l.Hop >= deliver.MaxHops {
-		return nil, d.Named, nil, deliver.MaxHops
-	}
-	return nil, d.Named, nil, -deliver.MaxIdle
+	return nil, d.Named, nil, true
 }
 
-// errTooFar refuses an agent's ir: limit agents in a row passed the message on (a negative
-// limit: that many with words alone).
-func errTooFar(limit int) error {
-	if limit < 0 {
-		return fmt.Errorf("%w: agents have woken one another %d times in a row with words alone; paused till a person goes on (继续)", session.ErrBadRequest, -limit)
-	}
-	return fmt.Errorf("%w: agents have woken one another %d times in a row; paused till a person goes on (继续)", session.ErrBadRequest, limit)
+// errPaused refuses an agent's ir: MaxIdle agents in a row passed the message on with words alone.
+func errPaused() error {
+	return fmt.Errorf("%w: agents have woken one another %d times in a row with words alone; paused till a person goes on (继续)", session.ErrBadRequest, deliver.MaxIdle)
 }
 
-// Stopped says in channel ch that message seq was not passed on: limit agents in a row had (a
-// negative limit: that many with words alone). A person goes on with 继续 (goOn).
-func (r *Relay) Stopped(ch string, seq int64, limit int, origin string) {
+// Stopped says in channel ch that message seq was not passed on: MaxIdle agents in a row had,
+// with words alone. A person goes on with 继续 (goOn).
+func (r *Relay) Stopped(ch string, seq int64, origin string) {
 	r.noteStopped(ch, seq)
-	text, ev := fmt.Sprintf("已连续协作 %d 轮，已暂停 #%d", limit, seq), &channel.Event{Type: "stopped", Seq: seq, Count: limit}
-	if limit < 0 {
-		text, ev.Count, ev.Reason = fmt.Sprintf("已连续 %d 轮只有对话，已暂停 #%d", -limit, seq), -limit, "idle"
-	}
-	r.out.Happened(ch, satori.User{}, text, origin, ev)
+	r.out.Happened(ch, satori.User{}, fmt.Sprintf("已连续 %d 轮只有对话，已暂停 #%d", deliver.MaxIdle, seq), origin,
+		&channel.Event{Type: "stopped", Seq: seq, Count: deliver.MaxIdle, Reason: "idle"})
 }
 
 // irGiven keeps what session's ir was answered with in channel ch (what was said there since it

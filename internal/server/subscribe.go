@@ -151,27 +151,19 @@ func eventFires(on []api.Trigger, kinds []string) (texts []api.Trigger, ok bool)
 }
 
 // eventWakes: a line of channel ch (number seq, words text) told of ev: the agents subscribed
-// to an event of its kinds are woken, not the one it is about. What an agent's doing set off goes on its run, and counts toward the agents in a row.
+// to an event of its kinds are woken, not the one it is about. What an agent's doing set off goes on its run.
 func (s *Server) eventWakes(ch string, seq int64, ev *channel.Event, text string, kinds []string) {
 	list, _ := s.relay.Agents(ch)
 	who, lk := deliver.From{}, s.relay.Chain.Of(ch, "")
 	if id, ok := s.sessionOf(ev.Member); ok {
 		who, lk = deliver.From{Member: ev.Member, Session: id}, s.relay.Chain.Of(ch, id)
 	}
-	stopped := false
 	for _, a := range list {
 		if ident.AgentOf(s.self, a.Session) == ev.Member {
 			continue
 		}
 		texts, ok := eventFires(a.On, kinds)
 		if !ok {
-			continue
-		}
-		if relay.Passes(who) && lk.Hop >= deliver.MaxHops {
-			if !stopped {
-				s.relay.Stopped(ch, seq, deliver.MaxHops, lk.Origin)
-				stopped = true
-			}
 			continue
 		}
 		go s.wakeFor(ch, a.Session, seq, text+s.onText(texts), s.relay.Chain.Reach(who, lk), nil)
@@ -252,7 +244,7 @@ func (s *Server) cronAgents(at time.Time) {
 
 // loops are the rings of channel ch's subscriptions through a command (warnings, a line each),
 // those through member first: a script that names an agent whose words run it… Each goes round
-// till MaxHops in a row. Agents wake each other by explicit mentions or handoffs.
+// till MaxIdle turns in a row are of words alone. Agents wake each other by explicit mentions or handoffs.
 func (s *Server) loops(ch, member string) []string {
 	ms, err := s.ch.Named(ch)
 	if err != nil {
@@ -314,7 +306,7 @@ func (s *Server) loops(ch, member string) []string {
 				key := strings.Join(slices.Sorted(slices.Values(names)), " ")
 				if !seen[key] {
 					seen[key] = true
-					out = append(out, fmt.Sprintf("loop: %s → %s (stops after %d in a row)", strings.Join(names, " → "), nodes[path[0]].name, deliver.MaxHops))
+					out = append(out, fmt.Sprintf("loop: %s → %s (stops only after %d agent turns in a row with no tool called)", strings.Join(names, " → "), nodes[path[0]].name, deliver.MaxIdle))
 				}
 				return true
 			}

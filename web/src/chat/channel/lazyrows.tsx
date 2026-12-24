@@ -349,9 +349,9 @@ export function LazyRows<G extends { key: string }>({ owner, channel, rows, same
       {rows.map((g) => {
         const h = left?.get(g.key), { box, drawn } = refOf(g.key), goes = leaving?.(g);
         return (
-          <div key={g.key} data-group={g.key} ref={box} aria-hidden={goes || h !== undefined || undefined} className={cn("relative min-w-0", goes && "g-depart")} style={goes ? GONE : h !== undefined ? { height: h } : undefined}>
+          <div key={g.key} data-group={g.key} data-parts="" ref={box} aria-hidden={goes || h !== undefined || undefined} className={cn("relative min-w-0", goes && "g-depart")} style={goes ? GONE : h !== undefined ? { height: h } : undefined}>
             {(goes || h === undefined) && (
-              <div ref={goes ? undefined : drawn} className="flex min-w-0 flex-col">
+              <div ref={goes ? undefined : drawn} data-parts="" className="flex min-w-0 flex-col">
                 {children(g)}
               </div>
             )}

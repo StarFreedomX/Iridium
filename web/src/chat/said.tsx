@@ -97,7 +97,7 @@ export function Run({ className, children }: { className?: string; children: Rea
   const value = useMemo(() => ({ hot, set }), [hot]);
   return (
     <RunCtx.Provider value={value}>
-      <div className={className} onPointerLeave={() => set(undefined)}>
+      <div data-parts="" className={className} onPointerLeave={() => set(undefined)}>
         {children}
       </div>
     </RunCtx.Provider>
@@ -124,7 +124,7 @@ export function runLine(run: ReturnType<typeof useRun>, time?: number, n?: numbe
 export const RunLine = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement> & { time?: number; n?: number }>(function RunLine({ time, n, children, className, ...rest }, ref) {
   const run = runLine(useRun(), time, n);
   return (
-    <div ref={ref} {...rest} className={className} {...run}>
+    <div ref={ref} data-parts="" {...rest} className={className} {...run}>
       {children}
     </div>
   );
@@ -216,7 +216,7 @@ export function pressWhen(target: Element, touch: boolean): "none" | "line" | "r
 export function MsgRow({ children }: { children: ReactNode }) {
   const row = useWhenRow();
   return (
-    <div {...row} data-row="" className={cn(row.className, "msg-row flex min-w-0 items-start gap-2.5")}>
+    <div {...row} data-row="" data-parts="" className={cn(row.className, "msg-row flex min-w-0 items-start gap-2.5")}>
       {children}
     </div>
   );
@@ -291,7 +291,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
   // Only the one looking on the right; everyone else, a letter too, on the left with the agents
   // (kumo, 2026-11-16; before, every sender was on the right).
   return (
-    <div ref={ref} {...row} data-mine={left ? undefined : ""} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
+    <div ref={ref} {...row} data-parts="" data-mine={left ? undefined : ""} onPointerEnter={run.onPointerEnter} onClick={(e) => (row.onClick(e), run.onClick?.(e))} className={cn(row.className, "msg-row flex items-start gap-2.5", left ? (wide ? "pr-6 sm:pr-10 phone:pr-0" : "pr-6 sm:pr-10") : "flex-row-reverse pl-6 sm:pl-10")}>
       {bare ? (
         <span className="msg-gap shrink-0" style={{ width: size }} />
       ) : card ? (
@@ -321,7 +321,7 @@ const Sender = forwardRef<HTMLDivElement, { who: You | From; time?: number; n?: 
       </Tip>
       )}
       {/* wide: its column as wide as the row lets it (an agent's words of another Iridium, drawn as an agent's). */}
-      <div className={cn("msg-col flex min-w-0 flex-col gap-1", left ? "items-start" : "items-end", wide && "flex-1")}>
+      <div data-parts="" className={cn("msg-col flex min-w-0 flex-col gap-1", left ? "items-start" : "items-end", wide && "flex-1")}>
         <div data-nopick className={cn("msg-head flex max-w-full min-w-0 items-center gap-1.5", bare && "hidden")}>
           {/* The time on the inner side: after the name on the left, before it on the right. */}
           {!left && <When time={time} n={n} />}

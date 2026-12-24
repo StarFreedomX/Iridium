@@ -12,15 +12,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-// MaxHops is how many times in a row agents (and the scripts they set off) may wake one another
-// since a person last spoke, by naming or by a subscription alike: a backstop, far past what
-// work handed on among agents comes to, with a person away (kumo, 2026-11-26; 4 from 2026-11-23,
-// which stopped a run of work one led). Reached, the channel says it is paused and a person may
-// go on (继续).
-const MaxHops = 30
-
 // MaxIdle is how many times in a row agents may wake one another with turns of words alone, no
-// tool called: talk going round (thanks back and forth, asking again), paused as MaxHops is.
+// tool called, since a person last spoke: talk going round (thanks back and forth, asking
+// again). Reached, the channel says it is paused and a person may go on (继续). Turns at work
+// have no limit (kumo, 2026-12-24).
 const MaxIdle = 4
 
 // Agent is an agent of the channel: the session it is, what calls it there (Call: "@" and its
@@ -112,7 +107,7 @@ func Reserved(n string) bool {
 // them alone; one that names nobody wakes the agents one of whose subscriptions it fires (Fires),
 // unless it is quiet. Each is woken once, whatever woke it. The sender is never woken by its own
 // words. Agents wake only explicit targets, never subscribers. The channel counts
-// how many in a row may pass a message on (MaxHops).
+// how many in a row pass a message on with words alone (MaxIdle).
 func Route(text string, named []string, from From, agents []Agent) Decision {
 	var d Decision
 	if from.Session != "" || ident.IsAgent(from.Member) {

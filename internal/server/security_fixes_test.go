@@ -100,7 +100,7 @@ func TestContinueCallerIdentity(t *testing.T) {
 		t.Fatalf("continue on unpaused reply = %d, want 422", got)
 	}
 
-	// Drive collaboration to pause at MaxHops (started by Master "web"). While untilFile exists,
+	// Drive collaboration to pause at MaxIdle (started by Master "web"). While untilFile exists,
 	// testagent does not block on UNTIL; removing untilFile before Continue holds targetSID live in
 	// the resumed turn so we can test live agent authorization deterministically.
 	untilFile := filepath.Join(t.TempDir(), "release")
