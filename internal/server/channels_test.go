@@ -456,6 +456,24 @@ func TestChannelOfSeveral(t *testing.T) {
 	if code := l.sat("agent-in:"+second, "message.list", map[string]any{"channel_id": ch}, nil); code != 200 {
 		t.Errorf("an agent reading a channel it is in: %d", code)
 	}
+}
+
+// An agent that leaves its last channel is archived, and joins again as it was.
+func TestLeavingLastChannel(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
+	l.waitReply("web", ch, "ok: first")
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", atOnly, &ms)
+	second := ms.Members[len(ms.Members)-1].Session
+	if code, _ := l.send("web", ch, api.Send{Text: "@claude2 look"}); code != 200 {
+		t.Fatalf("send: %d", code)
+	}
+	l.waitSaid("web", second, "look")
+	l.idle(second)
+	l.settled(second)
+
 	// An agent leaves its only channel: archived automatically so no orphan agent survives outside channels.
 	ms = api.ChannelMembers{}
 	l.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), nil, &ms)
@@ -468,7 +486,7 @@ func TestChannelOfSeveral(t *testing.T) {
 	}
 	// Out of it, it is no member to take out.
 	l.want(422, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(l.s.self, second), nil, nil)
-	code, r = l.send("web", ch, api.Send{Text: "alone again"})
+	code, r := l.send("web", ch, api.Send{Text: "alone again"})
 	if code != 200 {
 		t.Fatalf("send alone: %d", code)
 	}
