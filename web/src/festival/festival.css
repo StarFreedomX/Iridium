@@ -631,3 +631,254 @@
   transition: none;
   transform: none;
 }
+/* === Qingming === */
+.fx-qm-kite-stage {
+  position: absolute;
+  left: -24px;
+  top: -168px;
+  width: calc(100% + 48px);
+  height: 220px;
+  pointer-events: none;
+  z-index: 5;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 12%, #000 26%, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 12%, #000 26%, #000 100%);
+}
+.fx-qm-kite-runner {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 58px;
+  height: 46px;
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform-origin: 20.79px 20.12px;
+}
+.fx-qm-kite-runner svg {
+  display: block;
+  width: 58px;
+  height: 46px;
+  overflow: visible;
+  filter: drop-shadow(0 3px 6px rgba(18, 52, 46, 0.22));
+}
+[data-theme="dark"] .fx-qm-kite-runner svg {
+  filter: drop-shadow(0 0 8px rgba(146, 224, 206, 0.22)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.44));
+}
+.fx-qm-kite-runner.flying .kite-tail-1 {
+  animation: fx-kite-tail-a 0.42s ease-in-out infinite;
+}
+.fx-qm-kite-runner.flying .kite-tail-2 {
+  animation: fx-kite-tail-b 0.48s ease-in-out -0.18s infinite;
+}
+@keyframes fx-kite-tail-a {
+  0%, 100% {
+    transform: rotate(-3.2deg);
+  }
+  50% {
+    transform: rotate(3.4deg);
+  }
+}
+@keyframes fx-kite-tail-b {
+  0%, 100% {
+    transform: rotate(3deg);
+  }
+  50% {
+    transform: rotate(-3.4deg);
+  }
+}
+
+.fx-qm-willow {
+  position: absolute;
+  left: -5px;
+  top: -7px;
+  width: 48px;
+  height: 38px;
+  pointer-events: none;
+  z-index: 6;
+}
+.fx-qm-willow svg {
+  display: block;
+  width: 48px;
+  height: 38px;
+  overflow: visible;
+  filter: drop-shadow(0 1px 3px rgba(20, 56, 46, 0.16));
+}
+[data-theme="dark"] .fx-qm-willow svg {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.42));
+}
+.fx-qm-willow .willow-twig-1,
+.fx-qm-willow .willow-twig-2 {
+  transform-origin: 0px 0px;
+}
+.fx-qm-willow.gust .willow-twig-1 {
+  animation: fx-willow-gust-a 0.85s ease-in-out 2;
+}
+.fx-qm-willow.gust .willow-twig-2 {
+  animation: fx-willow-gust-b 0.92s ease-in-out 2;
+}
+@keyframes fx-willow-gust-a {
+  0%, 100% {
+    transform: rotate(-1.5deg);
+  }
+  45% {
+    transform: rotate(4.2deg);
+  }
+}
+@keyframes fx-willow-gust-b {
+  0%, 100% {
+    transform: rotate(1.2deg);
+  }
+  45% {
+    transform: rotate(-3.8deg);
+  }
+}
+
+.fx-qm-swallow-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  will-change: opacity, mask-image;
+}
+.fx-qm-swallow-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 176px;
+  height: 38px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.fx-qm-swallow-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -14px -72px;
+  background: radial-gradient(ellipse 132px 26px at 52% 52%, rgba(244, 214, 218, 0.22), rgba(146, 204, 188, 0.14) 56%, transparent 100%);
+  pointer-events: none;
+}
+[data-theme="dark"] .fx-qm-swallow-wrap::before {
+  background: radial-gradient(ellipse 136px 26px at 52% 52%, rgba(162, 224, 208, 0.18), rgba(226, 178, 186, 0.1) 56%, transparent 100%);
+}
+.fx-qm-swallow-inner {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.fx-qm-swallow-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.fx-qm-swallow-wrap .swallow-wing {
+  transform-origin: 0px 0px;
+}
+.fx-qm-swallow-stage.lit .fx-qm-swallow-inner {
+  animation: fx-swallow-float 3.6s ease-in-out infinite;
+}
+.fx-qm-swallow-stage.lit .swallow-wing {
+  animation: fx-wing-beat 1.55s ease-in-out infinite;
+}
+.fx-qm-swallow-stage.lit .swallow-wing:nth-of-type(2) {
+  animation-delay: -0.14s;
+}
+.fx-qm-swallow-stage.lit .swallow-wing:nth-of-type(3) {
+  animation-delay: -0.45s;
+}
+.fx-qm-swallow-stage.lit .swallow-wing:nth-of-type(4) {
+  animation-delay: -0.58s;
+}
+@keyframes fx-swallow-float {
+  0%, 100% {
+    transform: translateY(0.5px);
+  }
+  50% {
+    transform: translateY(-1px);
+  }
+}
+@keyframes fx-wing-beat {
+  0%, 100% {
+    transform: rotate(-2.8deg);
+  }
+  50% {
+    transform: rotate(2.8deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-qm-kite-runner.flying .kite-tail-1,
+  .fx-qm-kite-runner.flying .kite-tail-2,
+  .fx-qm-willow.gust .willow-twig-1,
+  .fx-qm-willow.gust .willow-twig-2,
+  .fx-qm-swallow-stage.lit .fx-qm-swallow-inner,
+  .fx-qm-swallow-stage.lit .swallow-wing {
+    animation: none;
+  }
+}
+[data-still] .fx-qm-kite-runner.flying .kite-tail-1,
+[data-still] .fx-qm-kite-runner.flying .kite-tail-2,
+[data-still] .fx-qm-willow.gust .willow-twig-1,
+[data-still] .fx-qm-willow.gust .willow-twig-2,
+[data-still] .fx-qm-swallow-stage.lit .fx-qm-swallow-inner,
+[data-still] .fx-qm-swallow-stage.lit .swallow-wing {
+  animation: none;
+}
+
+.fx-send-hook[data-festival="qingming"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 4px rgba(16, 48, 46, 0.24));
+  animation: fx-kite-bob 3.2s ease-in-out infinite;
+}
+[data-theme="dark"] .fx-send-hook[data-festival="qingming"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 6px rgba(142, 224, 206, 0.2)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+
+.fx-qm-willow.gust .willow-twig-1 {
+  animation: fx-willow-gust-a 0.85s ease-in-out 2;
+}
+.fx-qm-willow.gust .willow-twig-2 {
+  animation: fx-willow-gust-b 0.92s ease-in-out 2;
+}
+@keyframes fx-kite-bob {
+  0%, 100% {
+    transform: translateY(0.5px) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateY(-1.4px) rotate(1.8deg);
+  }
+}
+@keyframes fx-willow-sway-a {
+  0%, 100% {
+    transform: rotate(-1.8deg);
+  }
+  50% {
+    transform: rotate(2.4deg);
+  }
+}
+@keyframes fx-willow-sway-b {
+  0%, 100% {
+    transform: rotate(1.6deg);
+  }
+  50% {
+    transform: rotate(-2.2deg);
+  }
+}
+[data-read-back] .fx-qm-willow .willow-twig-1,
+[data-read-back] .fx-qm-willow .willow-twig-2,
+[data-fx-paused="1"] .fx-send-hook[data-festival="qingming"] .fx-send-emblem,
+[data-fx-paused="1"] .fx-qm-willow .willow-twig-1,
+[data-fx-paused="1"] .fx-qm-willow .willow-twig-2,
+[data-fx-paused="1"] .fx-qm-swallow-stage.lit .fx-qm-swallow-inner,
+[data-fx-paused="1"] .fx-qm-swallow-stage.lit .swallow-wing,
+[data-still] .fx-send-hook[data-festival="qingming"] .fx-send-emblem,
+[data-still] .fx-qm-willow .willow-twig-1,
+[data-still] .fx-qm-willow .willow-twig-2 {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-send-hook[data-festival="qingming"] .fx-send-emblem,
+  .fx-qm-willow .willow-twig-1,
+  .fx-qm-willow .willow-twig-2 {
+    animation: none;
+  }
+}

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 84 84">
+  <defs>
+    <linearGradient id="qme-ink" x1="0" y1=".06" x2=".2" y2="1">
+      <stop offset="0" stop-color="#335968"/>
+      <stop offset="0.25" stop-color="#142939"/>
+      <stop offset="0.5" stop-color="#081c2a"/>
+      <stop offset="0.75" stop-color="#174556"/>
+      <stop offset="1" stop-color="#10303d"/>
+    </linearGradient>
+    <linearGradient id="qme-jade" x1=".18" y1=".1" x2=".69" y2=".88">
+      <stop offset="0" stop-color="#8bc1af"/>
+      <stop offset="0.333" stop-color="#458e88"/>
+      <stop offset="0.667" stop-color="#255e69"/>
+      <stop offset="1" stop-color="#133644"/>
+    </linearGradient>
+    <linearGradient id="qme-paper" x1=".2" y1=".13" x2=".55" y2=".95">
+      <stop offset="0" stop-color="#fffae5"/>
+      <stop offset="0.25" stop-color="#fff3d9"/>
+      <stop offset="0.5" stop-color="#ffe5c7"/>
+      <stop offset="0.75" stop-color="#ffd0b9"/>
+      <stop offset="1" stop-color="#e78c7b"/>
+    </linearGradient>
+    <linearGradient id="qme-gilt" x1=".23" y1="0" x2=".4" y2="1">
+      <stop offset="0" stop-color="#d99844"/>
+      <stop offset="0.333" stop-color="#fff2b6"/>
+      <stop offset="0.667" stop-color="#f1bf61"/>
+      <stop offset="1" stop-color="#bd7428"/>
+    </linearGradient>
+    <linearGradient id="qme-peach" x1=".1" y1=".12" x2=".4" y2="1">
+      <stop offset="0" stop-color="#fdd4b1"/>
+      <stop offset="0.333" stop-color="#f58c78"/>
+      <stop offset="0.667" stop-color="#e35c55"/>
+      <stop offset="1" stop-color="#ab3338"/>
+    </linearGradient>
+    <linearGradient id="qme-rib" x1="0" y1=".1" x2="1" y2=".04">
+      <stop offset="0" stop-color="#995e32"/>
+      <stop offset="0.25" stop-color="#f6dea1"/>
+      <stop offset="0.5" stop-color="#c08a45"/>
+      <stop offset="0.75" stop-color="#f4dd9d"/>
+      <stop offset="1" stop-color="#93643c"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <g transform="translate(41 37) rotate(-18)">
+    <path fill="url(#qme-ink)" stroke="#142c37" stroke-width=".9" d="M7 -16C15 -15 26 -15 34 -12Q40 -10 38 -2L36 3Q35 11 8 11Z"/>
+    <path fill="url(#qme-paper)" d="M8 3C16 8 25 5 29 -.5Q32 -3 37 0Q35 9 8 10Z"/>
+    <path fill="url(#qme-gilt)" d="M7 -16Q27 -16 34 -12Q40 -10 38 -2Q37 -11 30 -12Q18 -13 7 -16Z"/>
+    <path fill="url(#qme-jade)" d="M8 -14Q18 -11 29 -12Q26 -7 32 -5Q30 1 21 3Q12 5 8 2Z"/>
+    <path fill="none" stroke="#152f3e" stroke-width=".95" d="M11 4L12 10M15 5L17 9M19 4L22 9M23 3L27 8M27 1L32 6M30 -1L36 2"/>
+    <path fill="#0d2e3c" d="M11 1Q18 -3 15 -11Q18 -10 20 -8Q24 -15 26 -10Q31 -11 28 -6Q31 -4 28 -2Q25 4 19 3Q15 4 11 1Z"/>
+    <path fill="url(#qme-peach)" d="M32 -9C38 -7 37 -2 34 -2Q30 -2 30 -5Q32 -4 33 -6Z"/>
+    <path fill="url(#qme-gilt)" d="M14 1Q18 -1 17 -6C17 -9 18 -11 21 -10Q24 -13 26 -10C29 -11 30 -8 28 -6C31 -4 28 -2 26 -2Q25 1 22 0Q18 2 14 1Z"/>
+    <circle cx="22.7" cy="-6" r="4.2" fill="url(#qme-peach)"/>
+    <path fill="#142f36" d="M20 -6A2.75 2.75 0 1 0 25.5 -6A2.75 2.75 0 1 0 20 -6"/>
+    <circle cx="23.6" cy="-6.9" r="1" fill="#fff4be"/>
+    <path d="M25.5 -.9Q24 2 19 2.6" fill="none" stroke="#65afa0" stroke-width="1.3"/>
+    <g transform="scale(-1 1)">
+    <path fill="url(#qme-ink)" stroke="#142c37" stroke-width=".9" d="M7 -16C15 -15 26 -15 34 -12Q40 -10 38 -2L36 3Q35 11 8 11Z"/>
+    <path fill="url(#qme-paper)" d="M8 3C16 8 25 5 29 -.5Q32 -3 37 0Q35 9 8 10Z"/>
+    <path fill="url(#qme-gilt)" d="M7 -16Q27 -16 34 -12Q40 -10 38 -2Q37 -11 30 -12Q18 -13 7 -16Z"/>
+    <path fill="url(#qme-jade)" d="M8 -14Q18 -11 29 -12Q26 -7 32 -5Q30 1 21 3Q12 5 8 2Z"/>
+    <path fill="none" stroke="#152f3e" stroke-width=".95" d="M11 4L12 10M15 5L17 9M19 4L22 9M23 3L27 8M27 1L32 6M30 -1L36 2"/>
+    <path fill="#0d2e3c" d="M11 1Q18 -3 15 -11Q18 -10 20 -8Q24 -15 26 -10Q31 -11 28 -6Q31 -4 28 -2Q25 4 19 3Q15 4 11 1Z"/>
+    <path fill="url(#qme-peach)" d="M32 -9C38 -7 37 -2 34 -2Q30 -2 30 -5Q32 -4 33 -6Z"/>
+    <path fill="url(#qme-gilt)" d="M14 1Q18 -1 17 -6C17 -9 18 -11 21 -10Q24 -13 26 -10C29 -11 30 -8 28 -6C31 -4 28 -2 26 -2Q25 1 22 0Q18 2 14 1Z"/>
+    <circle cx="22.7" cy="-6" r="4.2" fill="url(#qme-peach)"/>
+    <path fill="#142f36" d="M20 -6A2.75 2.75 0 1 0 25.5 -6A2.75 2.75 0 1 0 20 -6"/>
+    <circle cx="23.6" cy="-6.9" r="1" fill="#fff4be"/>
+    <path d="M25.5 -.9Q24 2 19 2.6" fill="none" stroke="#65afa0" stroke-width="1.3"/>
+    </g>
+    <path fill="url(#qme-ink)" stroke="#172f35" stroke-width=".9" d="M-8 -14L-8 -26Q-8 -34 0 -34Q8 -34 8 -26L8 -14Q14 -1 7 10L30 36L0 22L-30 36L-7 10Q-14 -1 -8 -14Z"/>
+    <path fill="url(#qme-paper)" d="M-26 33L-11 17Q0 20 11 17L26 33L0 21Z"/>
+    <path fill="url(#qme-jade)" d="M-29 35L-15 21L-14 23L-20 28L-17 27ZM29 35L15 21L14 23L20 28L17 27Z"/>
+    <path fill="url(#qme-paper)" stroke="#162e36" stroke-width=".9" d="M0 -19C-4 -22 -8 -20 -8 -14Q-17 -6 -8 3L-7 12H7L8 3Q17 -6 8 -14Q8 -20 0 -19Z"/>
+    <path fill="url(#qme-peach)" d="M0 -17Q-7 -17 -8 -8Q-3 -10 0 4Q3 -10 8 -8Q7 -17 0 -17Z" opacity=".72"/>
+    <path fill="#173040" d="M-10 1Q-8 -5 -4 -4C1 -3 -1 4 -4 2Q-5 1 -4 0Q-2 1 -3 -1C-7 -3 -7 3 -2 5Q-9 4 -10 1ZM10 1Q8 -5 4 -4C-1 -3 1 4 4 2Q5 1 4 0Q2 1 3 -1C7 -3 7 3 2 5Q9 4 10 1Z"/>
+    <path stroke="url(#qme-rib)" stroke-width=".42" opacity=".49" fill="none" d="M0 -33V20M-8 -15L8 10M8 -15L-8 10"/>
+    <path fill="none" stroke="url(#qme-gilt)" stroke-width=".65" d="M-7.8 -22Q-9 -34 0 -34Q9 -34 7.8 -22M-7 10L-29 35M7 10L29 35"/>
+    <path d="M-6 -32Q-2 -32 0 -26Q2 -32 6 -32Q4 -29 6 -26C9 -20 1 -22 0 -24C-1 -22 -9 -20 -6 -26Q-4 -29 -6 -32Z" fill="url(#qme-paper)"/>
+    <path d="M-5 -30Q-2 -28 -3 -25L-6 -23ZM5 -30Q2 -28 3 -25L6 -23Z" fill="#58bcab"/>
+    <g stroke="#d88858" stroke-width=".55" fill="#f4ba61">
+      <circle cx="-3.5" cy="-24" r="2.9"/><circle cx="3.5" cy="-24" r="2.9"/>
+    </g>
+    <g fill="#102434"><circle cx="-3" cy="-23.6" r="1.7"/><circle cx="3" cy="-23.6" r="1.7"/></g>
+    <path fill="#ee7356" d="M-2.6 -21Q0 -23 2.6 -21L0 -18.5Z"/>
+    <path fill="url(#qme-ink)" d="M-8 5Q0 7 8 5L10 13L14 18Q0 22 -14 18L-10 13Z"/>
+    <path fill="url(#qme-peach)" d="M-7 6Q0 8 7 6L8 10Q0 12 -8 10Z"/>
+    <path fill="none" stroke="url(#qme-gilt)" stroke-width="1.1" d="M-8 5Q0 7 8 5M-8 10Q0 12 8 10M-13 17Q0 21 13 17"/>
+    <path stroke="#67bfa6" fill="none" stroke-width="2" d="M-10 14Q0 17 10 14"/>
+    <path fill="none" stroke="#193845" stroke-width="1" d="M-7 19L-13 26M-4 19L-7 24M-1 19L-2 22M7 19L13 26M4 19L7 24M1 19L2 22"/>
+    <circle cy="8" r="1.6" fill="#ffedae"/>
+    <path fill="url(#qme-gilt)" d="M-5 6.8L-3.5 8.3L-5 9.8L-6.4 8.3ZM5 6.8L3.5 8.3L5 9.8L6.4 8.3Z"/>
+    </g>
+  </g>
+</svg>
+

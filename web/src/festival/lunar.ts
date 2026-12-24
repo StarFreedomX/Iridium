@@ -119,3 +119,13 @@ export function springZodiacIndex(date: Date): number {
   const year = lunar ? (isLunarNewYearsEve(lunar) ? lunar.year + 1 : lunar.year) : date.getFullYear();
   return (((year - 4) % 12) + 12) % 12;
 }
+
+/** Day of April (4 or 5) on which Qingming (清明) falls in China Standard Time (UTC+8).
+ *  Uses the standard 21st-century solar-term formula (verified against PMO/HKO 2020-2040). */
+export function qingmingDay(year: number): number {
+  if (year >= 2000 && year <= 2099) {
+    const yy = year % 100;
+    return Math.floor(yy * 0.2422 + 4.81) - Math.floor(yy / 4);
+  }
+  return 5;
+}

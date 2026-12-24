@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { activeFestival, festivalForDate } from "../src/festival/calendar";
-import { springZodiacIndex, toLunarDate } from "../src/festival/lunar";
+import { qingmingDay, springZodiacIndex, toLunarDate } from "../src/festival/lunar";
 import { readSeason } from "../src/fun";
 import { frost } from "../src/season";
 
@@ -105,4 +105,28 @@ test("festival calendar activates Lantern Festival from 正月十四 through 正
   expect(activeFestival("flow", new Date(2027, 1, 20))).toBe("lantern");
   expect(activeFestival("auto", new Date(2027, 1, 20))).toBe("lantern");
   expect(activeFestival("spring", new Date(2027, 1, 20))).toBeNull();
+});
+
+test("festival calendar activates Qingming across solar-term April 4/5 years", () => {
+  expect(qingmingDay(2025)).toBe(4);
+  expect(qingmingDay(2026)).toBe(5);
+  expect(qingmingDay(2027)).toBe(5);
+  expect(qingmingDay(2028)).toBe(4);
+  expect(qingmingDay(2030)).toBe(5);
+
+  // 2025: Apr 4 -> Apr 3..5
+  expect(festivalForDate(new Date(2025, 3, 2))).toBeNull();
+  expect(festivalForDate(new Date(2025, 3, 3))).toBe("qingming");
+  expect(festivalForDate(new Date(2025, 3, 4))).toBe("qingming");
+  expect(festivalForDate(new Date(2025, 3, 5))).toBe("qingming");
+  expect(festivalForDate(new Date(2025, 3, 6))).toBeNull();
+
+  // 2026: Apr 5 -> Apr 4..6
+  expect(festivalForDate(new Date(2026, 3, 3))).toBeNull();
+  expect(festivalForDate(new Date(2026, 3, 4))).toBe("qingming");
+  expect(festivalForDate(new Date(2026, 3, 5))).toBe("qingming");
+  expect(festivalForDate(new Date(2026, 3, 6))).toBe("qingming");
+  expect(festivalForDate(new Date(2026, 3, 7))).toBeNull();
+  expect(activeFestival("flow", new Date(2026, 3, 5))).toBe("qingming");
+  expect(activeFestival("spring", new Date(2026, 3, 5))).toBeNull();
 });

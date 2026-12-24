@@ -1,11 +1,12 @@
 import type { Season } from "../season";
-import { isLunarNewYearsEve, toLunarDate } from "./lunar";
+import { isLunarNewYearsEve, qingmingDay, toLunarDate } from "./lunar";
 
-export type FestivalId = "spring-festival" | "lantern" | "christmas";
+export type FestivalId = "spring-festival" | "lantern" | "qingming" | "christmas";
 
 /** Returns the active festival for a local calendar date, or null outside festival windows.
  *  - Spring Festival (春节): Chinese New Year's Eve (除夕, final day of 12th lunar month) through 正月初七 (8 days).
  *  - Lantern Festival (元宵): 正月十四 – 正月十六 (3 days).
+ *  - Qingming (清明): day before Qingming through day after (3 days, April 3-6).
  *  - Christmas (圣诞): Dec 23 – Dec 26 (4 days).
  */
 export function festivalForDate(date: Date): FestivalId | null {
@@ -19,6 +20,9 @@ export function festivalForDate(date: Date): FestivalId | null {
   if (lunar && !lunar.isLeap && lunar.month === 1 && lunar.day >= 14 && lunar.day <= 16) {
     return "lantern";
   }
+
+  const qm = qingmingDay(date.getFullYear());
+  if (month === 4 && day >= qm - 1 && day <= qm + 1) return "qingming";
 
   if (month === 12 && day >= 23 && day <= 26) return "christmas";
   return null;
