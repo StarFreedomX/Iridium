@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { activeFestival, festivalForDate } from "../src/festival/calendar";
+import { springZodiacIndex, toLunarDate } from "../src/festival/lunar";
 import { readSeason } from "../src/fun";
 import { frost } from "../src/season";
 
@@ -50,4 +51,39 @@ test("readSeason defaults unset and legacy values to flow while keeping explicit
   expect(readSeason("autumn")).toBe("autumn");
   expect(readSeason("winter")).toBe("winter");
   expect(readSeason("off")).toBe("off");
+});
+
+test("lunar calendar matches HKO/PMO dates including 2027 CNY, small/large 除夕, and 2033 leap 11th month", () => {
+  // 2026 CNY Feb 17 (丙午马年), 除夕 Feb 16 (腊月廿九, 29-day small month)
+  expect(toLunarDate(new Date(2026, 1, 16))).toEqual({ year: 2025, month: 12, day: 29, isLeap: false, monthDays: 29 });
+  expect(toLunarDate(new Date(2026, 1, 17))).toEqual({ year: 2026, month: 1, day: 1, isLeap: false, monthDays: 30 });
+  expect(springZodiacIndex(new Date(2026, 1, 16))).toBe(6); // 除夕 welcomes 马年
+  expect(springZodiacIndex(new Date(2026, 1, 17))).toBe(6);
+
+  // 2027 CNY Feb 6 (丁未羊年), 除夕 Feb 5
+  expect(toLunarDate(new Date(2027, 1, 5))).toEqual({ year: 2026, month: 12, day: 29, isLeap: false, monthDays: 29 });
+  expect(toLunarDate(new Date(2027, 1, 6))).toEqual({ year: 2027, month: 1, day: 1, isLeap: false, monthDays: 30 });
+  expect(springZodiacIndex(new Date(2027, 1, 5))).toBe(7); // 羊年
+
+  // 2030 CNY Feb 3 (庚戌狗年), 除夕 Feb 2 (腊月三十, 30-day large month)
+  expect(toLunarDate(new Date(2030, 1, 2))).toEqual({ year: 2029, month: 12, day: 30, isLeap: false, monthDays: 30 });
+  expect(toLunarDate(new Date(2030, 1, 3))).toEqual({ year: 2030, month: 1, day: 1, isLeap: false, monthDays: 29 });
+
+  // 2033 leap 11th month (0x04afb): Mid-Autumn is Sep 8, 2033 (not Oct 7!)
+  expect(toLunarDate(new Date(2033, 8, 8))).toEqual({ year: 2033, month: 8, day: 15, isLeap: false, monthDays: 29 });
+  expect(toLunarDate(new Date(2033, 11, 22))?.isLeap).toBe(true);
+  expect(toLunarDate(new Date(2033, 11, 22))?.month).toBe(11);
+});
+
+test("festival calendar activates Spring Festival from 除夕 through 正月初七", () => {
+  // 2027: 除夕 Feb 5 -> 初七 Feb 12
+  expect(festivalForDate(new Date(2027, 1, 4))).toBeNull();
+  expect(festivalForDate(new Date(2027, 1, 5))).toBe("spring-festival");
+  expect(festivalForDate(new Date(2027, 1, 6))).toBe("spring-festival");
+  expect(festivalForDate(new Date(2027, 1, 12))).toBe("spring-festival");
+  expect(festivalForDate(new Date(2027, 1, 13))).toBeNull();
+  expect(activeFestival("flow", new Date(2027, 1, 6))).toBe("spring-festival");
+  expect(activeFestival("auto", new Date(2027, 1, 6))).toBe("spring-festival");
+  expect(activeFestival("winter", new Date(2027, 1, 6))).toBeNull();
+  expect(activeFestival("off", new Date(2027, 1, 6))).toBeNull();
 });

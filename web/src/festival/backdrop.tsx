@@ -39,6 +39,7 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
   }, [burst]);
 
   useEffect(() => {
+    instRef.current?.onInput?.();
     wakeRef.current?.(0);
   }, [quiet]);
 
@@ -105,17 +106,25 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
       inst.step(dt);
     };
 
+    const syncPausedAttr = (pausedNow: boolean) => {
+      if (pausedNow) host.setAttribute("data-fx-paused", "1");
+      else host.removeAttribute("data-fx-paused");
+    };
+
     const wake = (boost = 0) => {
       if (dead || !inst) return;
       if (boost > 0) activeBoost = Math.max(activeBoost, boost);
-      if (!visible || isMotionPaused(host)) {
+      const motionPaused = isMotionPaused(host);
+      if (!visible || motionPaused) {
+        syncPausedAttr(true);
         stop();
-        if (isMotionPaused(host)) {
+        if (motionPaused) {
           inst.resetMotion?.();
           if (visible && lastW > 0) inst.step(0);
         }
         return;
       }
+      syncPausedAttr(false);
       if (!raf) {
         lastDraw = 0;
         raf = requestAnimationFrame(tick);
@@ -165,6 +174,7 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
         host,
         skyCanvas,
         glassCanvas,
+        clip: clipEl,
         overlay,
         scope,
         getDark: isDarkTheme,
@@ -173,9 +183,11 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
       instRef.current = inst;
       syncSize();
       if (isMotionPaused(host)) {
+        syncPausedAttr(true);
         inst.resetMotion?.();
         if (lastW > 0) inst.step(0);
       } else {
+        syncPausedAttr(!visible);
         if (lastW > 0) inst.step(0.016);
         wake();
       }
@@ -194,11 +206,13 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
       reduceMq?.removeEventListener?.("change", onReduceChange);
       document.removeEventListener("visibilitychange", onVis);
       host.removeEventListener("input", onInput);
+      host.removeAttribute("data-fx-paused");
       skyCanvas.width = 0;
       skyCanvas.height = 0;
       glassCanvas.width = 0;
       glassCanvas.height = 0;
       overlay.innerHTML = "";
+      clipEl.querySelectorAll(":scope > :not(.fx-glass)").forEach((el) => el.remove());
     };
   }, [id, scope]);
 

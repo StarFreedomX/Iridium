@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="34" viewBox="0 0 66 102">
+  <defs>
+    <linearGradient id="pl-gold" x1=".65" y1=".05" x2=".45" y2=".93">
+      <stop offset="0" stop-color="#fff1b7"/>
+      <stop offset="0.2" stop-color="#f5c869"/>
+      <stop offset="0.4" stop-color="#b9792f"/>
+      <stop offset="0.6" stop-color="#f8cf7a"/>
+      <stop offset="0.8" stop-color="#fff3c8"/>
+      <stop offset="1" stop-color="#b6752c"/>
+    </linearGradient>
+    <linearGradient id="pl-brass" x1="0" y1=".55" x2="1" y2=".44">
+      <stop offset="0" stop-color="#704221"/>
+      <stop offset="0.143" stop-color="#c88c39"/>
+      <stop offset="0.286" stop-color="#f9cd68"/>
+      <stop offset="0.429" stop-color="#fff0bd"/>
+      <stop offset="0.571" stop-color="#e6a444"/>
+      <stop offset="0.714" stop-color="#ac6029"/>
+      <stop offset="0.857" stop-color="#81441b"/>
+      <stop offset="1" stop-color="#f9c155"/>
+    </linearGradient>
+    <linearGradient id="pl-bright" x1=".4" y1=".02" x2=".64" y2="1">
+      <stop offset="0" stop-color="#fff5c9"/>
+      <stop offset="0.2" stop-color="#fed670"/>
+      <stop offset="0.4" stop-color="#d98114"/>
+      <stop offset="0.6" stop-color="#985223"/>
+      <stop offset="0.8" stop-color="#f6b343"/>
+      <stop offset="1" stop-color="#ffee96"/>
+    </linearGradient>
+    <linearGradient id="pl-bronze" x1="0" y1=".51" x2="1" y2=".49">
+      <stop offset="0" stop-color="#48231c"/>
+      <stop offset="0.167" stop-color="#885128"/>
+      <stop offset="0.333" stop-color="#c78c49"/>
+      <stop offset="0.5" stop-color="#b87334"/>
+      <stop offset="0.667" stop-color="#8f4825"/>
+      <stop offset="0.833" stop-color="#481f14"/>
+      <stop offset="1" stop-color="#a55f35"/>
+    </linearGradient>
+    <linearGradient id="pl-redcord" x1="0" y1=".18" x2="1" y2=".26">
+      <stop offset="0" stop-color="#8e0616"/>
+      <stop offset="0.25" stop-color="#db1425"/>
+      <stop offset="0.5" stop-color="#ff5b3f"/>
+      <stop offset="0.75" stop-color="#c80716"/>
+      <stop offset="1" stop-color="#9e1010"/>
+    </linearGradient>
+    <linearGradient id="pl-rib" x1="0" y1="0" x2=".06" y2="1">
+      <stop offset="0" stop-color="#864014"/>
+      <stop offset="0.2" stop-color="#e0963d"/>
+      <stop offset="0.4" stop-color="#fff0a0"/>
+      <stop offset="0.6" stop-color="#efad47"/>
+      <stop offset="0.8" stop-color="#b56115"/>
+      <stop offset="1" stop-color="#8c3515"/>
+    </linearGradient>
+    <linearGradient id="pl-shade" x1=".53" y1="0" x2=".51" y2="1">
+      <stop offset="0" stop-color="#67101c"/>
+      <stop offset="0.333" stop-color="#c11117"/>
+      <stop offset="0.667" stop-color="#760610"/>
+      <stop offset="1" stop-color="#b30c13"/>
+    </linearGradient>
+    <linearGradient id="pl-knot" x1=".13" y1=".05" x2=".77" y2=".81">
+      <stop offset="0" stop-color="#ff8c31"/>
+      <stop offset="0.333" stop-color="#dd1711"/>
+      <stop offset="0.667" stop-color="#9e0912"/>
+      <stop offset="1" stop-color="#660817"/>
+    </linearGradient>
+    <radialGradient id="pl-lantern" cx=".5" cy=".46" r=".57">
+      <stop stop-color="#ffeca5"/>
+      <stop offset=".28" stop-color="#ff9635"/>
+      <stop offset=".51" stop-color="#fd5021"/>
+      <stop offset=".76" stop-color="#d71418"/>
+      <stop offset="1" stop-color="#84091a"/>
+    </radialGradient>
+    <radialGradient id="pl-inside" cx=".47" cy=".5" r=".51">
+      <stop stop-color="#fffbc4" stop-opacity=".76"/>
+      <stop offset=".56" stop-color="#ffcb59" stop-opacity=".52"/>
+      <stop offset="1" stop-color="#ff7026" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="33" cy="6" r="4.6" stroke="#b26116" stroke-width="2.5" fill="none"/>
+    <path fill="none" stroke="#ffde7c" stroke-width="1.4" d="M29 7Q29 .6 35 1.9M33 10V14"/>
+    <g>
+      <path fill="url(#pl-lantern)" stroke="#871012" stroke-width="1.7" d="M16 18C1 25 -3 51 16 59Q33 66 50 59C69 51 65 25 50 18Q33 11 16 18Z"/>
+      <path fill="url(#pl-shade)" opacity=".46" d="M17 18Q7 29 9 43Q12 60 25 61C6 61 0 36 17 18ZM49 18C68 31 65 58 41 61Q60 50 49 18Z"/>
+      <path fill="none" stroke="#a1190c" stroke-width="3.2" opacity=".77" d="M18 18C5 30 6 50 21 60M26 17C18 25 16 49 27 61M48 18C61 30 60 50 45 60M40 17C48 25 50 49 39 61"/>
+      <path fill="none" stroke="url(#pl-rib)" stroke-width="1.65" d="M17 18C4 30 5 50 20 60M25 17C17 25 15 49 26 61M49 18C62 30 61 50 46 60M41 17C49 25 51 49 40 61"/>
+      <path fill="none" stroke="#ff9e43" stroke-width="1.05" d="M12 22Q-4 41 14 56M54 22Q70 41 52 56"/>
+      <ellipse class="lantern-light" cx="33" cy="38" rx="16" ry="21" fill="url(#pl-inside)"/>
+      <path fill="none" stroke="#ffe38c" stroke-width="1.5" d="M12 23Q15 28 22 22Q28 29 33 25Q38 29 44 22Q51 28 54 23M12 54Q15 49 22 55Q28 48 33 52Q38 48 44 55Q51 49 54 54"/>
+      <g fill="#ffd06a"><circle cx="15.5" cy="27.8" r="1.1"/><circle cx="50.5" cy="27.8" r="1.1"/><circle cx="15.5" cy="49" r="1.1"/><circle cx="50.5" cy="49" r="1.1"/></g>
+      <path fill="url(#pl-bright)" d="M33 26Q34 35 43 38Q34 41 33 50Q32 41 23 38Q32 35 33 26Z"/>
+      <path fill="#fff9b5" d="M33 32L38 38L33 44L28 38Z"/>
+      <path fill="#b8200e" d="M33 35L35 38L33 41L31 38Z"/>
+    </g>
+    <g>
+      <path fill="url(#pl-bronze)" d="M19 17V11Q32 8 47 11V17Z"/>
+      <rect x="15" y="14" width="36" height="6" rx="2.1" fill="url(#pl-brass)" stroke="#953f10" stroke-width="1"/>
+      <path stroke="#ffeda8" stroke-width="1.6" d="M19 11H47M16 16H49"/>
+      <path fill="url(#pl-bronze)" d="M20 60H46V66Q31 69 20 66Z"/>
+      <rect x="16" y="58" width="34" height="6" rx="2" fill="url(#pl-brass)" stroke="#9c3e0c" stroke-width="1"/>
+      <path stroke="#ffeda8" stroke-width="1.35" d="M19 59H46M21 66H45"/>
+      <path fill="url(#pl-bright)" d="M27 17L33 12L39 17L33 22ZM27 61L33 56L39 61L33 66Z"/>
+      <path fill="#aa1510" d="M30 17L33 15L36 17L33 19ZM30 61L33 59L36 61L33 63Z"/>
+    </g>
+    <g transform="translate(33 66)">
+      <g class="lantern-tassel">
+        <path fill="none" stroke="#9f1513" stroke-width="2.4" d="M0 0V11M-4 12Q-5 24 -11 30M4 12Q5 26 11 30"/>
+        <path fill="url(#pl-redcord)" d="M-4 12C-4 22 -5 25 -8 32Q0 36 8 32Q4 24 4 12Z"/>
+        <path fill="none" stroke="#ffc553" stroke-width="1.15" d="M-1 13Q0 25 -4 33M2.5 13Q2.5 24 5 32M-4 15Q-6 24 -10 28M4 15Q6 24 10 28"/>
+        <path fill="url(#pl-knot)" stroke="#92120a" stroke-width=".85" d="M0 1Q-10 -3 -4 6L0 9L4 6Q10 -3 0 1Z"/>
+        <circle cy="3.6" r="3.1" fill="url(#pl-gold)"/>
+        <path fill="url(#pl-brass)" stroke="#9e2e10" stroke-width=".8" d="M-3 8H3L5 13H-5Z"/>
+      </g>
+    </g>
+  </g>
+</svg>
+

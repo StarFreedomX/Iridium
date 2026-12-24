@@ -6,6 +6,7 @@ export type FestivalMountContext = {
   host: HTMLElement;
   skyCanvas: HTMLCanvasElement;
   glassCanvas: HTMLCanvasElement;
+  clip: HTMLElement;
   overlay: HTMLElement;
   scope: string;
   getDark: () => boolean;

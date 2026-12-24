@@ -64,7 +64,7 @@ export const SendEmblem = memo(function SendEmblem({
   }
 
   return (
-    <span className="fx-send-hook" data-emblem={showEmblem ? "1" : "0"}>
+    <span className="fx-send-hook" data-festival={festival} data-emblem={showEmblem ? "1" : "0"}>
       <span aria-hidden="true" className="fx-send-emblem" dangerouslySetInnerHTML={{ __html: emblemMarkup }} />
       <span className="fx-send-arrow">{arrowPill}</span>
     </span>

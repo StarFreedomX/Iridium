@@ -1184,6 +1184,7 @@ export const zh = {
   "flavor.summer": "夏",
   "flavor.autumn": "秋",
   "flavor.winter": "冬",
+  "flavor.spring-festival": "春节",
   "flavor.christmas": "圣诞",
   "flavor.other": "其他装饰",
   "flavor.wine": "压缩时头像弹跳",

@@ -82,6 +82,8 @@
 .fx-send-hook[data-emblem="1"] .fx-send-emblem {
   opacity: 1;
   transform: scale(1) rotate(0deg);
+}
+.fx-send-hook[data-festival="christmas"][data-emblem="1"] .fx-send-emblem {
   filter: drop-shadow(0 2px 5px rgba(105, 16, 26, 0.28));
 }
 .fx-send-hook[data-emblem="1"] .fx-send-arrow {
@@ -242,4 +244,132 @@
 [data-still] .fx-xmas-sleigh.flying .reindeer-rear,
 [data-still] .fx-xmas-sleigh.flying .rudolph-nose {
   animation: none;
+}
+
+/* === Spring Festival === */
+.fx-sf-clouds,
+.fx-sf-clouds > span {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  overflow: hidden;
+}
+.fx-sf-clouds {
+  z-index: 1;
+}
+.fx-sf-plume {
+  position: absolute;
+  display: block;
+}
+.fx-sf-plume svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+[data-theme="light"] .fx-sf-plume.far {
+  filter: saturate(0.88) brightness(1.02);
+}
+[data-theme="dark"] .fx-sf-plume.far {
+  filter: saturate(0.92) brightness(0.96);
+}
+.fx-sf-seal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+}
+.fx-sf-lantern {
+  position: absolute;
+  top: 0.5px;
+  width: 22px;
+  height: 34px;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: 11px 2px;
+}
+.fx-sf-lantern.left {
+  left: -13.5px;
+}
+.fx-sf-lantern.right {
+  right: -13.5px;
+}
+@container (max-width: 440px) {
+  .fx-sf-lantern.left {
+    left: -8px;
+  }
+  .fx-sf-lantern.right {
+    right: -8px;
+  }
+}
+.fx-sf-lantern svg {
+  display: block;
+  width: 22px;
+  height: 34px;
+  overflow: visible;
+  filter: drop-shadow(0 2px 4px rgba(120, 18, 12, 0.26));
+}
+[data-theme="dark"] .fx-sf-lantern svg {
+  filter: drop-shadow(0 0 8px rgba(255, 118, 62, 0.36)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.48));
+}
+.fx-sf-lantern .lantern-tassel {
+  transform-origin: 0px 0px;
+}
+
+.fx-send-hook[data-festival="spring-festival"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 6px rgba(196, 22, 26, 0.34));
+}
+[data-theme="dark"] .fx-send-hook[data-festival="spring-festival"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 9px rgba(255, 76, 52, 0.42)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.45));
+}
+.fx-sf-plume-inner {
+  display: block;
+  width: 100%;
+  will-change: transform;
+}
+.fx-sf-drift-0 {
+  animation: fx-sf-cloud-0 15s ease-in-out infinite;
+}
+.fx-sf-drift-1 {
+  animation: fx-sf-cloud-1 18s ease-in-out -4s infinite;
+}
+.fx-sf-drift-2 {
+  animation: fx-sf-cloud-2 21s ease-in-out -9s infinite;
+}
+.fx-sf-clouds.covered .fx-sf-plume-inner,
+[data-fx-paused="1"] .fx-sf-plume-inner,
+[data-still] .fx-sf-plume-inner {
+  animation: none;
+}
+@keyframes fx-sf-cloud-0 {
+  0%, 100% {
+    transform: translate3d(-1.5px, -0.7px, 0);
+  }
+  50% {
+    transform: translate3d(1.5px, 0.7px, 0);
+  }
+}
+@keyframes fx-sf-cloud-1 {
+  0%, 100% {
+    transform: translate3d(1.2px, -0.6px, 0);
+  }
+  50% {
+    transform: translate3d(-1.2px, 0.6px, 0);
+  }
+}
+@keyframes fx-sf-cloud-2 {
+  0%, 100% {
+    transform: translate3d(-1px, 0.5px, 0);
+  }
+  50% {
+    transform: translate3d(1px, -0.5px, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-sf-plume-inner {
+    animation: none;
+  }
 }

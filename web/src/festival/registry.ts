@@ -2,6 +2,7 @@ import type { FestivalId } from "./calendar";
 import type { FestivalSceneDef } from "./types";
 
 const LOADERS: Record<FestivalId, () => Promise<{ default: FestivalSceneDef }>> = {
+  "spring-festival": () => import("./scenes/spring-festival"),
   christmas: () => import("./scenes/christmas"),
 };
 
