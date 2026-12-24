@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -582,7 +583,8 @@ func (r *Relay) quotaBack(id string) {
 				ev := assemble.QuotaBack(name)
 				switch {
 				case b.Terminal != "":
-					ev = r.TermEvent(b.Terminal, name, r.screenGone(id, b).GrantOutcome == terminalGone)
+					ends, gone := r.endsTogether(id, b)
+					ev = r.TermEvent(ends, name, gone)
 				case b.Grant != "" && !b.Received && (b.ApprovalKind == "" || b.ApprovalKind == string(api.NeedComputerGrant)):
 					ev = r.GrantEvent(b.Computer, name, cmp.Or(b.GrantOutcome, "allowed"))
 				case b.Credential != "" && r.CredentialEvent != nil:
@@ -669,6 +671,47 @@ func (r *Relay) screenGone(id string, b ledger.Back) ledger.Back {
 		b.GrantOutcome = terminalGone
 	}
 	return b
+}
+
+// endsTogether are the terminals told of with b, a command's end reserved to be told now (first of
+// session id's): its own, and those of its task in the same channel seen to end as well, their
+// outputs both there to read or both gone. They are kept with b from here on: one notice, one turn
+// (kumo, 2026-12-24: 101 of 324 notices came within half a minute of the one before).
+func (r *Relay) endsTogether(id string, b ledger.Back) (terminals []string, gone bool) {
+	outcome := r.screenGone(id, b).GrantOutcome
+	gone = outcome == terminalGone
+	alike := map[string]bool{}
+	r.lmu.Lock()
+	l, _ := r.ledger.SessionLedger(id)
+	r.lmu.Unlock()
+	for x := l.Back; x != nil; x = x.Next {
+		if b.Task != "" && x.Terminal != "" && x.ResumeInput != b.ResumeInput && x.Ir == "" && x.Task == b.Task && x.Channel == b.Channel && r.screenGone(id, *x).GrantOutcome == outcome {
+			alike[x.ResumeInput] = true
+		}
+	}
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, _ = r.ledger.SessionLedger(id)
+	if l.Back == nil || l.Back.ResumeInput != b.ResumeInput {
+		return append([]string{b.Terminal}, b.With...), gone
+	}
+	head := *l.Back
+	task := l.Tasks[head.Task]
+	joined, _ := dropBacks(&l, func(x ledger.Back) bool {
+		if !alike[x.ResumeInput] {
+			return false
+		}
+		head.With = append(slices.Clone(head.With), x.Terminal)
+		task.Inputs = append(slices.Clone(task.Inputs), x.ResumeInput)
+		return true
+	})
+	if joined {
+		head.Next, l.Back = l.Back.Next, &head
+		l.Tasks = maps.Clone(l.Tasks)
+		l.Tasks[head.Task] = task
+		r.putLedger(id, l)
+	}
+	return append([]string{head.Terminal}, head.With...), gone
 }
 
 // dropBack: the continuation of input is no more.

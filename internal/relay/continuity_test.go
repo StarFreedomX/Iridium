@@ -168,7 +168,7 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	g.r.backs.close()
 	g.r.ledger = g.st
 	g.r.GrantEvent = func(string, string, string) string { return "granted" }
-	g.r.TermEvent = func(string, string, bool) string { return "ended" }
+	g.r.TermEvent = func([]string, string, bool) string { return "ended" }
 	g.r.EndGrants = func(string, string, string, int64) {}
 	g.r.GrantCanResume = func(id, turn, grant, outcome string) bool {
 		return id == "a" && turn == "t1" && grant == "allowed"
@@ -248,8 +248,8 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 			g.r.backs.close()
 			g.r.ledger = g.st
 			var told []string
-			g.r.TermEvent = func(terminal, _ string, gone bool) string {
-				told = append(told, fmt.Sprintf("%s %v", terminal, gone))
+			g.r.TermEvent = func(terminals []string, _ string, gone bool) string {
+				told = append(told, fmt.Sprintf("%s %v", strings.Join(terminals, " "), gone))
 				return "ended"
 			}
 			g.r.ReturnResult = func(_ context.Context, _ string, result ContinuationResult) bool {
@@ -295,7 +295,7 @@ func TestTerminalContinuationWaitAcrossRestart(t *testing.T) {
 	g.channel("room", 1, "agent")
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string, bool) string {
+	g.r.TermEvent = func([]string, string, bool) string {
 		t.Fatal("a terminal with no exit result woke the agent")
 		return ""
 	}
@@ -412,7 +412,7 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string, bool) string { return "ended" }
+	g.r.TermEvent = func([]string, string, bool) string { return "ended" }
 	state := TerminalExited
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return state }
 	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
@@ -453,6 +453,55 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 	}
 }
 
+// Commands of one task that have ended by the time their agent is told are told in one notice, one
+// turn; one of another task, one still running and one whose output is gone apart. Told again after
+// a failure, the notice names the same ones.
+func TestCommandsEndedTogether(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 2, "a")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	var told []string
+	g.r.TermEvent = func(terminals []string, _ string, gone bool) string {
+		told = append(told, fmt.Sprintf("%s %v", strings.Join(terminals, " "), gone))
+		return "ended"
+	}
+	state := map[string]TerminalState{"t-0001": TerminalExited, "t-0002": TerminalExited, "t-0003": TerminalRunning, "t-0004": TerminalExited, "t-0005": TerminalExited}
+	g.r.CheckTerminal = func(_ string, b ledger.Back) TerminalState { return state[b.Terminal] }
+	for i, terms := range [][]string{{"t-0001", "t-0002", "t-0003", "t-0004"}, {"t-0005"}} {
+		c := route.Call{Session: "a", Turn: fmt.Sprint("t", i), Input: fmt.Sprint("in", i), Channel: "c1", Seq: int64(i + 1)}
+		g.rt.Watch(session.Notice{Session: "a", Turn: c.Turn, Kind: session.NoticeTurnStart})
+		if _, err := g.rt.Add(c); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range terms {
+			g.r.WaitTerminal(c, id, 1)
+		}
+		g.rt.Watch(session.Notice{Session: "a", Turn: c.Turn, Kind: session.NoticeTurnEnd})
+	}
+	g.r.checkTerminals("a")
+	delete(state, "t-0004") // its screen is kept for a while only
+	g.ss.fail["a"] = errors.New("not now")
+	g.r.quotaBack("a")
+	if len(g.ss.given("a")) != 0 {
+		t.Fatal("given though it failed")
+	}
+	delete(g.ss.fail, "a")
+	for range 5 {
+		g.r.quotaBack("a")
+	}
+	if want := []string{"t-0001 t-0002 false", "t-0001 t-0002 false", "t-0004 true", "t-0005 false"}; !slices.Equal(told, want) {
+		t.Fatalf("told %q, want %q", told, want)
+	}
+	if n := len(g.ss.given("a")); n != 3 {
+		t.Fatalf("%d inputs, want 3", n)
+	}
+	l, _ := g.st.SessionLedger("a")
+	if l.Back == nil || l.Back.Terminal != "t-0003" || l.Back.Next != nil {
+		t.Fatalf("left waiting: %+v", l.Back)
+	}
+}
+
 // The end of a command read in the turn that ran it is not told again; read in another turn, or
 // another command's, it is.
 func TestTerminalSeenIsNotTold(t *testing.T) {
@@ -460,7 +509,7 @@ func TestTerminalSeenIsNotTold(t *testing.T) {
 	g.channel("c1", 1, "a")
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string, bool) string { return "ended" }
+	g.r.TermEvent = func([]string, string, bool) string { return "ended" }
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
 	waiting := func() (out []string) {
 		l, _ := g.st.SessionLedger("a")
@@ -527,7 +576,7 @@ func TestCommandEndedTagAlone(t *testing.T) {
 			g.channel("c1", 0, "a")
 			g.r.backs.close()
 			g.r.ledger = g.st
-			g.r.TermEvent = func(string, string, bool) string { return "ended" }
+			g.r.TermEvent = func([]string, string, bool) string { return "ended" }
 			g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalExited }
 			turn := func(id, text string, tool bool) {
 				gs := g.ss.given("a")
@@ -652,7 +701,7 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 	g := newRig(t)
 	g.r.backs.close()
 	g.r.ledger = g.st
-	g.r.TermEvent = func(string, string, bool) string { return "ended" }
+	g.r.TermEvent = func([]string, string, bool) string { return "ended" }
 	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalUnreachable }
 	c := route.Call{Session: "agent", Channel: "peer-room", Seq: 1, Ir: "link", Input: "original", Turn: "peer-turn"}
 	g.rt.Watch(session.Notice{Kind: session.NoticeTurnStart, Session: c.Session, Turn: c.Turn})

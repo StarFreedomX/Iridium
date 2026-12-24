@@ -90,6 +90,9 @@ type Back struct {
 	Attempts           int    `json:"attempts,omitempty"`
 	OfflineSince       int64  `json:"offlineSince,omitempty"`       // first unreachable executor check in this outage (ms)
 	ReturnOfflineSince int64  `json:"returnOfflineSince,omitempty"` // first failed return to the channel host (ms)
+
+	// With: other terminals of the task whose commands ended too, told in one notice with Terminal.
+	With []string `json:"with,omitempty"`
 }
 
 // Channel is a channel's ledger of one agent: the members table it was given (its hash), the
