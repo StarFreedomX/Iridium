@@ -3,6 +3,7 @@ import type { FestivalSceneDef } from "./types";
 
 const LOADERS: Record<FestivalId, () => Promise<{ default: FestivalSceneDef }>> = {
   "spring-festival": () => import("./scenes/spring-festival"),
+  lantern: () => import("./scenes/lantern"),
   christmas: () => import("./scenes/christmas"),
 };
 

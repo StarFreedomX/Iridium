@@ -1,10 +1,11 @@
 import type { Season } from "../season";
 import { isLunarNewYearsEve, toLunarDate } from "./lunar";
 
-export type FestivalId = "spring-festival" | "christmas";
+export type FestivalId = "spring-festival" | "lantern" | "christmas";
 
 /** Returns the active festival for a local calendar date, or null outside festival windows.
  *  - Spring Festival (春节): Chinese New Year's Eve (除夕, final day of 12th lunar month) through 正月初七 (8 days).
+ *  - Lantern Festival (元宵): 正月十四 – 正月十六 (3 days).
  *  - Christmas (圣诞): Dec 23 – Dec 26 (4 days).
  */
 export function festivalForDate(date: Date): FestivalId | null {
@@ -14,6 +15,9 @@ export function festivalForDate(date: Date): FestivalId | null {
   const lunar = toLunarDate(date);
   if (lunar && (isLunarNewYearsEve(lunar) || (!lunar.isLeap && lunar.month === 1 && lunar.day <= 7))) {
     return "spring-festival";
+  }
+  if (lunar && !lunar.isLeap && lunar.month === 1 && lunar.day >= 14 && lunar.day <= 16) {
+    return "lantern";
   }
 
   if (month === 12 && day >= 23 && day <= 26) return "christmas";

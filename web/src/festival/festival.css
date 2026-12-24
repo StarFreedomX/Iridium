@@ -43,6 +43,9 @@
   opacity: 0;
   visibility: hidden;
 }
+[data-read-back] .fx-overlay * {
+  pointer-events: none;
+}
 
 /* Shared Send Button Hook: empty-state 28x28 festival ornament <-> native rounded-square arrow */
 .fx-send-hook {
@@ -372,4 +375,259 @@
   .fx-sf-plume-inner {
     animation: none;
   }
+}
+/* === Lantern Festival === */
+.fx-lantern-fish-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  will-change: opacity, mask-image;
+}
+.fx-lantern-fish-light {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 92px;
+  height: 33px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.fx-lantern-fish-light::before {
+  content: "";
+  position: absolute;
+  inset: -16px -54px;
+  background: radial-gradient(ellipse 84px 28px at 54% center, rgba(242, 152, 54, 0.3), rgba(232, 108, 42, 0.1) 55%, transparent 100%);
+  pointer-events: none;
+}
+[data-theme="dark"] .fx-lantern-fish-light::before {
+  background: radial-gradient(ellipse 84px 28px at 54% center, rgba(255, 184, 72, 0.34), rgba(248, 120, 42, 0.12) 55%, transparent 100%);
+}
+.fx-lantern-fish {
+  position: relative;
+  display: block;
+  overflow: visible;
+  opacity: 0.82;
+  filter: drop-shadow(0 1px 4px rgba(212, 82, 34, 0.28));
+}
+[data-theme="dark"] .fx-lantern-fish {
+  opacity: 0.86;
+  filter: drop-shadow(0 0 6px rgba(255, 134, 48, 0.42));
+}
+.fx-lantern-fish .tail,
+.fx-lantern-fish .fringe {
+  transform-origin: 150px 82px;
+}
+.fx-lantern-fish .fin {
+  transform-origin: 276px 84px;
+}
+.fx-lantern-fish-stage.lit .fx-lantern-fish {
+  animation: fx-fish-float 3.8s ease-in-out infinite;
+}
+.fx-lantern-fish-stage.lit .fx-lantern-fish-light::before {
+  animation: fx-fish-light 3.8s ease-in-out infinite;
+}
+.fx-lantern-fish-stage.lit .fx-lantern-fish .tail {
+  animation: fx-fish-tail 3.6s ease-in-out infinite;
+}
+.fx-lantern-fish-stage.lit .fx-lantern-fish .fringe {
+  animation: fx-fish-tail 3.6s -0.92s ease-in-out infinite;
+}
+.fx-lantern-fish-stage.lit .fx-lantern-fish .fin {
+  animation: fx-fish-fin 3.6s -0.65s ease-in-out infinite;
+}
+@keyframes fx-fish-float {
+  0%, 100% {
+    transform: translateY(0.7px) rotate(0.9deg);
+  }
+  50% {
+    transform: translateY(-0.7px) rotate(-0.9deg);
+  }
+}
+@keyframes fx-fish-light {
+  0%, 100% {
+    opacity: 0.68;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes fx-fish-tail {
+  0%, 100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes fx-fish-fin {
+  0%, 100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-lantern-fish-stage.lit .fx-lantern-fish,
+  .fx-lantern-fish-stage.lit .fx-lantern-fish-light::before,
+  .fx-lantern-fish-stage.lit .fx-lantern-fish .tail,
+  .fx-lantern-fish-stage.lit .fx-lantern-fish .fringe,
+  .fx-lantern-fish-stage.lit .fx-lantern-fish .fin {
+    animation: none;
+  }
+}
+[data-still] .fx-lantern-fish-stage.lit .fx-lantern-fish,
+[data-still] .fx-lantern-fish-stage.lit .fx-lantern-fish-light::before,
+[data-still] .fx-lantern-fish-stage.lit .fx-lantern-fish .tail,
+[data-still] .fx-lantern-fish-stage.lit .fx-lantern-fish .fringe,
+[data-still] .fx-lantern-fish-stage.lit .fx-lantern-fish .fin {
+  animation: none;
+}
+
+.fx-send-hook[data-festival="lantern"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 6px rgba(206, 98, 18, 0.36));
+  animation: fx-lantern-bob 3.6s ease-in-out infinite;
+}
+[data-theme="dark"] .fx-send-hook[data-festival="lantern"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 8px rgba(255, 178, 66, 0.56));
+}
+.fx-send-hook[data-festival="lantern"][data-emblem="1"] .kl-flame {
+  transform-origin: 0px 9.4px;
+  animation: fx-kl-flame 2.2s ease-in-out infinite;
+}
+@keyframes fx-lantern-bob {
+  0%, 100% {
+    transform: translateY(0.4px) rotate(-0.8deg);
+  }
+  50% {
+    transform: translateY(-1.2px) rotate(0.8deg);
+  }
+}
+@keyframes fx-kl-flame {
+  0%, 100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-fx-paused="1"] .fx-send-hook[data-festival="lantern"] .fx-send-emblem,
+[data-fx-paused="1"] .fx-send-hook[data-festival="lantern"] .kl-flame,
+[data-fx-paused="1"] .fx-lantern-fish-stage.lit .fx-lantern-fish,
+[data-fx-paused="1"] .fx-lantern-fish-stage.lit .fx-lantern-fish-light::before,
+[data-fx-paused="1"] .fx-lantern-fish-stage.lit .fx-lantern-fish .tail,
+[data-fx-paused="1"] .fx-lantern-fish-stage.lit .fx-lantern-fish .fringe,
+[data-fx-paused="1"] .fx-lantern-fish-stage.lit .fx-lantern-fish .fin,
+[data-still] .fx-send-hook[data-festival="lantern"] .fx-send-emblem,
+[data-still] .fx-send-hook[data-festival="lantern"] .kl-flame {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-send-hook[data-festival="lantern"] .fx-send-emblem,
+  .fx-send-hook[data-festival="lantern"] .kl-flame {
+    animation: none;
+  }
+}
+
+.fx-lantern-riddle-hit {
+  position: absolute;
+  left: -10px;
+  top: -4px;
+  width: 18px;
+  height: 48px;
+  z-index: 7;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+.fx-lantern-riddle-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 5px);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  background: color-mix(in oklab, var(--paper) 90%, transparent);
+  border: 1px solid var(--hair);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 160ms ease, transform 160ms ease, visibility 160ms;
+}
+.fx-lantern-riddle-bar.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+[data-read-back] .fx-lantern-riddle-bar.open {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.fx-lantern-riddle-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.32;
+}
+.fx-lantern-riddle-text strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.fx-lantern-riddle-ans {
+  flex-shrink: 0;
+  border: 0;
+  padding: 2px 3px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.fx-lantern-riddle-ans:hover {
+  color: var(--ink);
+}
+@container (max-width: 520px) {
+  .fx-lantern-riddle-prefix {
+    display: none;
+  }
+  .fx-lantern-riddle-bar {
+    left: 4px;
+    right: 4px;
+    bottom: calc(100% + 4px);
+    font-size: 11px;
+    line-height: 1.28;
+    padding: 3px 8px;
+    gap: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-lantern-riddle-bar {
+    transition: none;
+    transform: none;
+  }
+}
+[data-still] .fx-lantern-riddle-bar {
+  transition: none;
+  transform: none;
 }

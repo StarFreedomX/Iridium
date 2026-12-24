@@ -11,6 +11,7 @@ export type FestivalMountContext = {
   scope: string;
   getDark: () => boolean;
   getQuiet: () => boolean;
+  wake?: (boost?: number) => void;
 };
 
 export type FestivalInstance = {

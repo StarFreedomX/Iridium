@@ -179,6 +179,7 @@ export const FestivalBackdrop = memo(function FestivalBackdrop({
         scope,
         getDark: isDarkTheme,
         getQuiet: () => quietRef.current,
+        wake,
       });
       instRef.current = inst;
       syncSize();

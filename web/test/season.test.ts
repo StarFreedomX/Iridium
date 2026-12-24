@@ -87,3 +87,22 @@ test("festival calendar activates Spring Festival from 除夕 through 正月初�
   expect(activeFestival("winter", new Date(2027, 1, 6))).toBeNull();
   expect(activeFestival("off", new Date(2027, 1, 6))).toBeNull();
 });
+
+test("festival calendar activates Lantern Festival from 正月十四 through 正月十六", () => {
+  // 2026: 正月十五 is Mar 3 -> Mar 2..4
+  expect(festivalForDate(new Date(2026, 2, 1))).toBeNull();
+  expect(festivalForDate(new Date(2026, 2, 2))).toBe("lantern");
+  expect(festivalForDate(new Date(2026, 2, 3))).toBe("lantern");
+  expect(festivalForDate(new Date(2026, 2, 4))).toBe("lantern");
+  expect(festivalForDate(new Date(2026, 2, 5))).toBeNull();
+
+  // 2027: 正月初一 is Feb 6 -> 正月十五 is Feb 20 -> Feb 19..21
+  expect(festivalForDate(new Date(2027, 1, 18))).toBeNull();
+  expect(festivalForDate(new Date(2027, 1, 19))).toBe("lantern");
+  expect(festivalForDate(new Date(2027, 1, 20))).toBe("lantern");
+  expect(festivalForDate(new Date(2027, 1, 21))).toBe("lantern");
+  expect(festivalForDate(new Date(2027, 1, 22))).toBeNull();
+  expect(activeFestival("flow", new Date(2027, 1, 20))).toBe("lantern");
+  expect(activeFestival("auto", new Date(2027, 1, 20))).toBe("lantern");
+  expect(activeFestival("spring", new Date(2027, 1, 20))).toBeNull();
+});
