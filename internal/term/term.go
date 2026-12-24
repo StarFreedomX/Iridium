@@ -87,11 +87,11 @@ type Info struct {
 // Turn and Via are cleared so an old host command cannot reuse turn authority.
 type Snapshot struct {
 	Info   Info
-	Pinned bool      `json:",omitempty"`
+	Pinned bool `json:",omitempty"`
 	Cols   int
 	Rows   int
-	Base   int64     `json:",omitempty"`
-	Raw    []byte    `json:",omitempty"`
+	Base   int64  `json:",omitempty"`
+	Raw    []byte `json:",omitempty"`
 	Exit   *Exit
 	EndAt  time.Time `json:",omitzero"`
 }

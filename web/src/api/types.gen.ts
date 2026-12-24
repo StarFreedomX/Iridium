@@ -2446,8 +2446,9 @@ export interface ChannelBot {
 /**
  * ChannelApp is an app among a channel's people, by its ID (a node's is its node ID: docs/node.md
  * "身份"). Web: this node's own, its people. Member: all of its logins
- * as a member and as a sender a wake-up names ("<id>/*"); Whole: they are among the people
- * (everyone is, or its all are named), else only its Logins named are.
+ * as a member and as a sender a wake-up names ("<id>/*"); Whole: everyone or "<id>/*" is
+ * among the channel's people, or the Link's default row grants its group (a login whose own
+ * row omits the group is still excluded from Logins).
  */
 export interface ChannelApp {
   id: string;

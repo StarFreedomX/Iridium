@@ -379,7 +379,7 @@ func (s *Server) readsShared(c caller, app string) error {
 			}
 			// Given there, on that Iridium's Link to this one: its Admin's to give.
 			name := s.nodeName(app)
-			return &access.Denied{What: "reading what " + name + " shares", Rule: name + " gives you no role on its Link to " + s.ownName() + "; the Master or a Member of " + name + " can give one in its Settings › Link › " + s.ownName()}
+			return &access.Denied{What: "reading what " + name + " shares", Rule: name + " gives you no access on its Link for " + s.ownName() + "; an Admin of " + name + " can give you access in its Settings › 成员 › 来自 " + s.ownName() + " 的成员"}
 		}
 	}
 	if s.hasAll(c) {

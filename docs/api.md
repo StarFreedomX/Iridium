@@ -319,7 +319,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 | 接口 | 做什么 |
 | --- | --- |
-| `GET /v1/internal/channels/{id}/members` | `ChannelMembers {channel, members}`：成员（`member`、`session`、`agent`、`name`（在跑什么）、`nick`（它在这个频道里的名字，`<at name>` 按它叫；没起名字时空）、`shown`（显示的：`nick`，没有是模型名；`channels.md`“称呼”）、`on`、`approvers`（审批转发名单，空为默认）、`seen`、`status`）；`apps`、`logins`：频道的人里的应用（`id`、`name`、`type`、`avatar`、`web`、`member`（它的全部登录，`<id>/*`）、`whole`（全部登录都在））和登录（`app`、`id`、`name`、`avatar`、`member`、`node`），不含电脑；唤醒列表按它们分行，另一个 Ir 的频道由那边给，id 换成这边的 |
+| `GET /v1/internal/channels/{id}/members` | `ChannelMembers {channel, members}`：成员（`member`、`session`、`agent`、`name`（在跑什么）、`nick`（它在这个频道里的名字，`<at name>` 按它叫；没起名字时空）、`shown`（显示的：`nick`，没有是模型名；`channels.md`“称呼”）、`on`、`approvers`（审批转发名单，空为默认）、`seen`、`status`）；`apps`、`logins`：频道的人里的应用（`id`、`name`、`type`、`avatar`、`web`、`member`（它的全部登录，`<id>/*`）、`whole`（频道的人写了 `*` 或 `<id>/*`，或 Link 默认配置给了该频道的组；个人行未给该组的账号仍不列入 `logins`））和登录（`app`、`id`、`name`、`avatar`、`member`、`node`），不含电脑；唤醒列表按它们分行，另一个 Ir 的频道由那边给，id 换成这边的 |
 | `POST /v1/internal/channels/{id}/members` | `NewMember {session? | agent, node?, cwd?, model?, mode?, effort?, preset?, nick?, on?}`：邀请一个已有的会话（`session`，要能用它；已在里面 409 `member`），或新开一个会话再邀请（不给 `cwd` 就在频道的文件夹）。`node` 是另一个 Ir 时开在那边（`agent` 是它分享过来的种类或角色，`docs/link.md`）；省略是本节点。agent 只在节点上开（kumo，2026-12-04），不给 `cwd` 而频道的文件夹在别的电脑上时开在本节点的临时文件夹。能起这个 agent 的调用方都行，频道里的 agent 也行。满 8 个回 409 `full` |
 | `GET`、`POST /v1/internal/channels/{id}/scripts`；`PATCH`、`DELETE …/scripts/{name}`；`GET …/scripts/{name}/runs`；`POST …/scripts/{name}/run {text?}` | 频道的脚本（`Script`、`NewScript`、`ScriptPatch`、`ScriptRun`），见 `docs/channels.md`“脚本”；频道里的人和 agent 都能改；携带状态 `scripts` 在脚本变了、跑了一次时加一 |
 | `GET`、`PUT`、`DELETE /v1/internal/channels/{id}/avatar` | 频道（会话）的头像，见 `docs/channels.md`“头像” |
@@ -418,7 +418,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `PATCH /v1/internal/serverlinks/{id}` | `ServerLinkPatch {groups?}` → `ServerLink` | 改这条 Link 共享给对方的文件夹组（`[]` 是不共享）；没有的组 400，没有这条 Link 422 `no_such_link`。建 Link（`POST …/serverlinks`）、允许对方的配对（`POST …/needs/{id}`）时也可带 `groups` |
+| `PATCH /v1/internal/serverlinks/{id}` | `ServerLinkPatch {on?, declined?}` → `ServerLink` | 开关这条 Link 或更新拒绝接受的组；没有这条 Link 422 `no_such_link`。按账号（或默认配置 `<对方>/*`）授群组与 Harness 用 `PUT /v1/internal/machines/link:{id}/access/{who}` |
 | `GET /v1/internal/nodes/{node}/avatar?src=<路径>&v=<版本>` | → 图 | 那个 Iridium 用它自己的路径给的头像，经 Link 取、存在这台；远端的用户、频道里的头像已改写成这个地址 |
 | `POST /v1/internal/nodes/{node}/guilds/{guild}/decline` | → `{ok}` | 不接受此共享：经 Link 请那个 Iridium 把组 `guild`（它那边的 ID）从这条 Link 的共享里去掉（`docs/link.md`“不接受此共享”） |
 
@@ -432,8 +432,8 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 
 ## Link 范围
 
-- 用 `PATCH internal/serverlinks/{id}` 改 `on`、`all` 或 `groups`。关闭保留配对和名单，重新开启后恢复。选整台时清空组，包含以后新建的组。
-- 提供方按范围和登录名单判断。组成员可读写频道消息，添加或管理 Agent、查看记录、执行命令和操作文件需要 `bash`。
+- 用 `PATCH internal/serverlinks/{id}` 改 `on` 或 `declined`；关闭保留配对和名单，重新开启后恢复。群组与 Harness 在 `machines/link:{id}/access` 按账号（或默认配置 `<对方>/*`）配置。
+- 提供方按登录自己的行（无个人行时看默认配置）和 `declined` 判断。组成员可读写频道消息；将 A 的 Agent 加入 B 的频道只需个人 `Harness`；移出或管理 Agent、查看记录、执行命令和操作文件需要 `bash`（Link 上的 `Admin`）。
 - A 给 B 的 Link 开启时，A 上有本机 `bash` 的登录可进入 B 上有 A 的 Agent 在场的频道，读消息、发言和 @。关闭 Link 或最后一名 A 的 Agent 离开该频道后，回程权限消失。回程不能管理成员、执行命令、读写机器文件或再转发到其他节点。
 - 对端用连接凭据读取 `GET internal/link/access`。连接后的范围和名单变更随会话连接下发。
 

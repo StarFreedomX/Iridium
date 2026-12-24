@@ -359,14 +359,14 @@ func TestOriginComputerTermWakeAcrossRestart(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	tok, err := l.s.pairAllowed(nd, owner)
+	tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, owner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	boxID := tok.App.ID
+	boxID := tok.app.ID
 	exe, err := executor.New(executor.Options{
 		URL:       "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec",
-		Token:     tok.Token,
+		Token:     tok.token,
 		State:     t.TempDir(),
 		Logf:      t.Logf,
 		MachineID: "box-hash",

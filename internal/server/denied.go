@@ -22,15 +22,17 @@ import (
 
 // rightsOf is where caller c's rights are held, and whose they are.
 type rightsOf struct {
-	node   string // this Iridium's name
-	linked bool   // c's rights are held in this Iridium's Link roster for another Iridium
-	peer   string // that Iridium's name
-	origin string // origin Iridium's name when forwarded across a 3-node Link (origin != peer)
-	back   bool   // a person of this Iridium, come back through that Iridium's Link
-	local  bool   // the person logged in at this machine, the host's rights theirs
-	person string // whose rights: the person of c (of its turn, for an agent)
-	bound  string // of a Link's person, its pair here (docs/link.md "账号绑定"): the higher grant counts
-	tier   string // what that person is here: Master, Admin, Member, Restricted, no access; "" none of a person's
+	node    string // this Iridium's name
+	linked  bool   // c's rights are held in this Iridium's Link roster for another Iridium
+	peer    string // that Iridium's name
+	origin  string // origin Iridium's name when forwarded across a 3-node Link (origin != peer)
+	back    bool   // a person of this Iridium, come back through that Iridium's Link
+	local   bool   // the person logged in at this machine, the host's rights theirs
+	person  string // whose rights: the person of c (of its turn, for an agent)
+	noLogin bool   // peer sent no concrete account login (empty, local, or unknown)
+	noCard  string // full ID (<node>/<login>) when a 3-node account has no card in the Link roster yet
+	bound   string // of a Link's person, its pair here (docs/link.md "账号绑定"): the higher grant counts
+	tier    string // what that person is here: Master, Admin, Member, Restricted, no access; "" none of a person's
 }
 
 // rightsAt is where c's rights are held (rightsOf).
@@ -70,7 +72,16 @@ func (s *Server) rightsAt(c caller) rightsOf {
 			at.person = cmp.Or(s.webName(login), login)
 		}
 		// A bound pair: its grant is the higher of the Link's and the host's to its login here.
-		if b, ok := s.boundOf(ident.PersonOf(originNode, login)); ok && !at.back && b.Peer == originNode {
+		at.noLogin = !at.back && (login == "" || login == gate.HostID || login == unknownOrigin)
+		if !at.back && !at.noLogin && originNode != l.App && s.st != nil {
+			who := ident.PersonOf(originNode, login)
+			if m, err := s.st.AccessList("link:" + l.ID); err == nil {
+				if _, ok := m.Users[who]; !ok {
+					at.noCard = who
+				}
+			}
+		}
+		if b, ok := s.boundOf(ident.PersonOf(originNode, login)); ok && !at.noLogin && originNode == l.App && !at.back && b.Peer == originNode {
 			at.bound = s.loginName(b.Here)
 		}
 		rights := s.linkRights(c)
@@ -177,6 +188,10 @@ func (s *Server) actingAs(c caller, at rightsOf) string {
 	switch {
 	case at.back:
 		who = at.node + "'s own " + at.person + ", through the Link of " + at.peer
+	case at.linked && at.person == "" && at.origin != "":
+		who = "app " + at.origin + " via " + at.peer + "'s Link, with " + at.tier
+	case at.linked && at.person == "":
+		who = "app " + at.peer + " through its Link, with " + at.tier
 	case at.linked && at.origin != "":
 		who = at.person + " of " + at.origin + " via " + at.peer + "'s Link, with " + at.tier
 	case at.linked:
@@ -228,41 +243,61 @@ func lacking(need access.Need, at rightsOf) string {
 	case access.NeedGroups:
 		return "the channel's folder group given" + on
 	case access.NeedUser:
+		if at.linked {
+			return "Restricted (all groups) or Admin" + on
+		}
 		return "Restricted (all groups) or Member" + on
 	case access.NeedBash:
+		if at.linked {
+			return "Admin" + on
+		}
 		return "Member" + on
 	case access.NeedAdmin:
 		return "Admin" + on
 	case access.NeedShared:
-		return "the channel's folder group shared on " + at.node + "'s Link for " + at.peer
+		return "the channel's folder group given" + on
 	case access.NeedOwner:
 		return "the computer's owner"
 	}
 	return ""
 }
 
-// granting is who can grant c need, and where.
-func granting(c caller, need access.Need, at rightsOf) string {
+func (at rightsOf) where() string {
+	if !at.linked {
+		return "Settings › 成员"
+	}
+	w := "Settings › 成员 › 来自 " + at.peer + " 的成员"
+	if at.noCard != "" {
+		w += " (no card there: 添加成员 " + at.noCard + ")"
+	}
+	return w
+}
+
+func (at rightsOf) give(right, hostRight string) string {
 	if at.back {
 		return at.node + " takes no other Iridium's call for its own people: " + at.person + " acts on " + at.node + " directly"
 	}
 	if at.tier == "" && !at.linked {
-		// An app, a computer: no role of a person's to give.
-		switch need {
-		case access.NeedGroups, access.NeedUser, access.NeedAdmin, access.NeedBash, access.NeedShared:
-			return ""
-		}
+		return ""
 	}
-	where := " in Settings › 成员"
-	if at.linked {
-		where = " in Settings › Link › " + at.peer
+	if at.noLogin {
+		return cmp.Or(at.origin, at.peer) + " sent no account for who this is: act in person from an account login, or bind accounts first"
 	}
-	give := func(right string) string {
-		g := "an Admin of " + at.node + " can give " + at.person + " " + right + where
-		if at.bound != "" {
-			g += ", or give " + at.bound + " (the same person here) " + right + " in Settings › 成员"
-		}
-		return g
+	g := "an Admin of " + at.node + " can give " + at.person + " " + right + " in " + at.where()
+	if at.bound != "" && hostRight != "" {
+		g += ", or give " + at.bound + " (the same person here) " + hostRight + " in Settings › 成员"
+	}
+	return g
+}
+
+func (s *Server) grantHarness(c caller, kind string) string {
+	return s.rightsAt(c).give(kind+" in Harness", "")
+}
+
+// granting is who can grant c need, and where.
+func granting(c caller, need access.Need, at rightsOf) string {
+	if at.back {
+		return at.give("", "")
 	}
 	switch need {
 	case access.NeedLogin:
@@ -276,15 +311,24 @@ func granting(c caller, need access.Need, at rightsOf) string {
 	case access.NeedHost:
 		return "do it at " + at.node + "'s own machine"
 	case access.NeedGroups:
-		return give("that folder group")
+		if at.linked {
+			return at.give("that folder group", "")
+		}
+		return at.give("that folder group", "that folder group")
 	case access.NeedUser:
-		return give("all-group Restricted access")
+		if at.linked {
+			return at.give("all-group Restricted access", "")
+		}
+		return at.give("all-group Restricted access", "all-group Restricted access")
 	case access.NeedBash:
-		return give("Member")
+		if at.linked {
+			return at.give("Admin", "Member")
+		}
+		return at.give("Member", "Member")
 	case access.NeedAdmin:
-		return give("Admin")
+		return at.give("Admin", "Admin")
 	case access.NeedShared:
-		return "an Admin of " + at.node + " can share that folder group with " + at.peer + " in Settings › Link › " + at.peer
+		return at.give("that folder group", "")
 	}
 	return ""
 }
@@ -312,7 +356,7 @@ func (s *Server) deny(c caller, err error) error {
 	if need == access.NeedRule && d.Need != access.NeedRule {
 		lacks = lacking(d.Need, at) // what it is, said; none to grant
 	}
-	told := d.For(lacks, s.actingAs(c, at), grant)
+	told := d.For(lacks, s.actingAs(c, at), cmp.Or(grant, d.Grant))
 	s.logWatchdogDeny(c, cmp.Or(d.What, "access"), told)
 	return told
 }

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -239,6 +240,46 @@ func (s *Server) usesAgent(c caller, ch, id string) (*api.SessionState, error) {
 	return s.using(c, id)
 }
 
+// linkNamedSession checks a Link caller that names a session's node explicitly
+// (session=<node>/<session>, or node with session). Only a session this node
+// already holds on that node, visible and usable by the caller, proceeds; an
+// agent naming its own node is refused here too so it cannot bypass joinsThere.
+func (s *Server) linkNamedSession(ctx context.Context, c caller, ch string, req *api.NewMember) error {
+	refused := &access.Denied{
+		What: "adding an existing session to a channel",
+		Rule: "over a Link an agent brings in only itself or one beside it in its channel, by its ID alone; any other session is brought in from " +
+			s.ownName() + ", by one of its own people or an agent in a turn they called there (POST internal/channels/" + ch + "/members session=<node>/<session>)",
+	}
+	if strings.HasPrefix(c.Login, ident.AgentPrefix) && req.App == c.App {
+		return refused
+	}
+	id, err := s.sessionArg(ctx, c, req.Session)
+	if err != nil || id == "" {
+		return refused
+	}
+	if _, is := s.ch.Channel(id); is {
+		return refused
+	}
+	r, far := s.farOf(id)
+	if req.App != "" {
+		if !far || r.App != req.App {
+			return refused
+		}
+	} else if far {
+		return refused
+	}
+	if !slices.ContainsFunc(s.ch.Of(s.st.Now(id)), func(inCh string) bool { return s.entersHere(c, inCh) }) &&
+		s.st.Kept(archivedKey(ch, ident.AgentOf(s.self, id))) == "" {
+		return refused
+	}
+	agentSt, err := s.usesAgent(c, ch, id)
+	if err != nil || agentSt.Channel {
+		return refused
+	}
+	req.Session, req.Node, req.App = id, "", ""
+	return nil
+}
+
 // joinsItself is c, another Iridium's agent by its login there ("agent:<session>"), putting its
 // own session in channel ch, one its link shares (nonGuestAt; docs/link.md "加入"), as that agent's
 // ir here is (linkAgent): its session kept as that Iridium's (far:), a member here as one that
@@ -268,13 +309,19 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 	} else if r.App != c.App {
 		return caller{}, false
 	}
-	return s.linkAgent(c.Identity, target, "")
+	if _, ok := s.linkAgent(c.Identity, target, ""); !ok {
+		return caller{}, false
+	}
+	a := c
+	a.agent, a.session, a.via = true, target, c.App
+	a.Identity.Session = target
+	return a, true
 }
 
 // guestMember checks a new member c, not Member here, adds to a channel (memberAdd, a new
 // channel's): a new agent of this node in the channel's folder; with User here, an agent offered
 // by a linked node too (checked via readsShared).
-func (s *Server) guestMember(c caller, req api.NewMember) error {
+func (s *Server) guestMember(c caller, ch string, req api.NewMember) error {
 	// memberNode converts a kind to a Link login before a channel invite.
 	// Accept only a new agent explicitly offered to this person. The provider
 	// checks the live grant again on Open. A custom directory also needs Bash.
@@ -295,7 +342,11 @@ func (s *Server) guestMember(c caller, req api.NewMember) error {
 			}
 		}
 	}
-	d := &access.Denied{Need: access.NeedBash, Rule: "without it, a new agent of this Iridium is added, started in the channel's folder"}
+	rule := "without it, a new agent of this Iridium is added, started in the channel's folder"
+	if req.Session != "" && s.isLinkCaller(c) {
+		rule = "without it, bring the session in from " + s.ownName() + ", by one of its own people or an agent in a turn they called there (POST internal/channels/" + cmp.Or(ch, "<channel>") + "/members session=<node>/<session>)"
+	}
+	d := &access.Denied{Need: access.NeedBash, Rule: rule}
 	switch {
 	case req.Session != "":
 		d.What = "adding an existing session to a channel"
@@ -440,7 +491,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 			return nil
 		}
 		for _, a := range req.Members.Agents {
-			if err := s.guestMember(c, a); err != nil {
+			if err := s.guestMember(c, "", a); err != nil {
 				return err
 			}
 		}

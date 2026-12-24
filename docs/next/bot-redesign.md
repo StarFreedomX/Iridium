@@ -42,7 +42,7 @@
 要点：
 - **可见且可说**收敛为一条判断：`ownerHasGroup(channel) && explicitChannelMember(bot, channel)`。
 - `internal/server/channels.go:171-213`（`inChannel`）与 `internal/server/perms.go:320-351`（`enters`、`named`）对 Bot 统一按上面公式校验；`people` 为 `["*"]` 的旧频道默认不包含 Bot。
-- `internal/server/actors.go` / `web/src/actors.tsx` 与「设置 › 成员与 Bot」中移除 Bot 独立权限编辑（脚本与定时唤醒保持不变）。
+- `internal/server/actors.go` / `web/src/actors.tsx` 与「设置 › 成员」中移除 Bot 独立权限编辑（脚本与定时唤醒保持不变）。
 
 ## 4. 跨 Link 访问（独立身份档）
 

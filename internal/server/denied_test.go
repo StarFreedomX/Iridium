@@ -18,6 +18,7 @@ func TestDeniedWords(t *testing.T) {
 	back := rightsOf{node: "otae", linked: true, back: true, peer: "Kumo-2", person: "kumo"}
 	app := rightsOf{node: "otae", person: "app bot"}
 	pair := rightsOf{node: "otae", linked: true, peer: "Kumo-2", person: "kumo", bound: "natsu", tier: "Restricted"}
+	noLogin := rightsOf{node: "otae", linked: true, peer: "Kumo-2", noLogin: true, tier: "no access"}
 	agent := caller{agent: true, session: "s1"}
 	for _, tc := range []struct {
 		need         access.Need
@@ -27,12 +28,13 @@ func TestDeniedWords(t *testing.T) {
 	}{
 		{access.NeedAdmin, here, caller{}, "Admin on otae", "an Admin of otae can give natsu Admin in Settings › 成员"},
 		{access.NeedBash, here, caller{}, "Member on otae", "an Admin of otae can give natsu Member in Settings › 成员"},
-		{access.NeedBash, link, caller{}, "Member on otae's Link for Kumo-2", "an Admin of otae can give kumo Member in Settings › Link › Kumo-2"},
-		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › Link › Kumo-2, or give natsu (the same person here) Admin in Settings › 成员"},
-		{access.NeedShared, link, caller{}, "the channel's folder group shared on otae's Link for Kumo-2", "an Admin of otae can share that folder group with Kumo-2 in Settings › Link › Kumo-2"},
-		{access.NeedBash, back, caller{}, "Member on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
+		{access.NeedBash, link, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › 成员 › 来自 Kumo-2 的成员"},
+		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › 成员 › 来自 Kumo-2 的成员, or give natsu (the same person here) Admin in Settings › 成员"},
+		{access.NeedShared, link, caller{}, "the channel's folder group given on otae's Link for Kumo-2", "an Admin of otae can give kumo that folder group in Settings › 成员 › 来自 Kumo-2 的成员"},
+		{access.NeedBash, back, caller{}, "Admin on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},
 		{access.NeedAdmin, app, caller{}, "Admin on otae", ""},
+		{access.NeedBash, noLogin, caller{}, "Admin on otae's Link for Kumo-2", "Kumo-2 sent no account for who this is: act in person from an account login, or bind accounts first"},
 		{access.NeedRule, here, caller{}, "", ""},
 	} {
 		if got := lacking(tc.need, tc.at); got != tc.lacks {
@@ -81,9 +83,10 @@ func TestLinkAgentJoinRefusalSaysWhy(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"code":"no_permission"`,
-		"Adding an existing session to a channel is refused: it needs Member on " + b.s.ownName() + "'s Link for " + b.s.nodeName(a.s.self),
+		"Adding an existing session to a channel is refused: it needs Admin on " + b.s.ownName() + "'s Link for " + b.s.nodeName(a.s.self),
+		"without it, bring the session in from " + b.s.ownName() + ", by one of its own people or an agent in a turn they called there (POST internal/channels/" + room.ID + "/members session=\\u003cnode\\u003e/\\u003csession\\u003e)",
 		"through its Link, with Restricted",
-		"can give ", "Member in Settings › Link › " + b.s.nodeName(a.s.self),
+		"can give ", "Admin in Settings › 成员 › 来自 " + b.s.nodeName(a.s.self) + " 的成员",
 	} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("the refusal says no %q: %s", want, raw)

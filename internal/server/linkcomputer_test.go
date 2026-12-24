@@ -431,7 +431,7 @@ func TestFarAgentCallersFiles(t *testing.T) {
 		}
 		wantMsg := "the computer's owner"
 		if who == r.guest {
-			wantMsg = "needs Member"
+			wantMsg = "needs Admin"
 		}
 		if code, raw := cp(place.Join("box@Bee", filepath.Join(r.g.root, "note.txt")), r.atA(filepath.Join(here, "theirs.txt"))); code != http.StatusForbidden || !strings.Contains(raw, wantMsg) {
 			t.Fatalf("%s's turn, ir cp from box: %d %s", who, code, raw)
@@ -1059,7 +1059,7 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	// Said why (kumo #895): not shared, as of one that is not there.
 	for _, ch := range []string{apart, "nosuch"} {
 		var raw string
-		if code := a.do("web", "POST", "/v1/internal/channels/"+at(ch)+"/members", api.NewMember{Node: c.s.self, Agent: "claude"}, &raw); code != 403 || !strings.Contains(raw, "can share that folder group with") {
+		if code := a.do("web", "POST", "/v1/internal/channels/"+at(ch)+"/members", api.NewMember{Node: c.s.self, Agent: "claude"}, &raw); code != 403 || !strings.Contains(raw, "that folder group in Settings › 成员 › 来自") {
 			t.Fatalf("a member into %s: %d %s", ch, code, raw)
 		}
 	}
