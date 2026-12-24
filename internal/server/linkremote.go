@@ -2080,7 +2080,10 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 				if text != "" {
 					d.Last = &api.LastSaid{Role: "user", Text: text, At: m.CreatedAt}
 					if m.User != nil {
-						d.Last.Nick = cmp.Or(m.User.Name, m.User.ID)
+						d.Last.Nick = m.User.Name
+					}
+					if m.Member != nil {
+						d.Last.Nick = cmp.Or(m.Member.Nick, d.Last.Nick)
 					}
 					if kind != channel.KindUser {
 						d.Last.Role = "assistant"
@@ -2090,7 +2093,8 @@ func (s *Server) remoteEvent(app string, ev satori.Event) {
 						}
 						for _, ag := range d.Agents {
 							if (sess != "" && ag.Session == sess) || (sess == "" && d.Last.Nick != "" && ag.Nick == d.Last.Nick) {
-								d.Last.Session, d.Last.Color = ag.Session, ag.Color
+								// One that has chosen no name: what its node's row shows it as.
+								d.Last.Session, d.Last.Color, d.Last.Nick = ag.Session, ag.Color, cmp.Or(d.Last.Nick, ag.Nick)
 								break
 							}
 						}

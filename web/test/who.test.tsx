@@ -115,7 +115,7 @@ describe("its turn, as this one's agents' are", () => {
   test("its asks are not answered here; quoting it calls it by its nick", () => {
     const ask: Msg = { ...msgs[1]!, kind: "ask", ask: { requestId: "r1", kind: "permission", tool: "Bash" } as Msg["ask"] };
     expect(openAsks([ask], []).size).toBe(0);
-    expect(quoteAt(msgs[1]!, false, [{ session: "k1", nick: "here", call: "here" }])).toBe("Kaede");
+    expect(quoteAt(msgs[1]!, false, [{ member: "home/agent:k1", nick: "here", call: "here" }, { member: "otae/agent:k1", nick: "Kaede", call: "Kaede" }])).toBe("Kaede");
   });
   test("words between it and another agent of its node fold as between this one's", () => {
     const other = msgOf(cm(5, { id: "otae/agent:r1", name: "Ren", is_bot: true, _data: { node: "otae" } }, '<at id="otae/agent:k1"/> over to you', { kind: "reply" }))!;

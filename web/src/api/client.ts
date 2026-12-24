@@ -373,7 +373,7 @@ async function farMembers(id: string): Promise<ChannelMembers> {
       const u = m.user;
       if (!u?.id) continue;
       const avatar = m.avatar || u.avatar;
-      raw.push({ member: u.id, name: m.nick || u.nick || u.name || u.id, ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
+      raw.push({ member: u.id, name: m.nick || u.nick || u.name || u._data?.runs || u.id, ...(m.nick ? { nick: m.nick } : {}), ...(avatar ? { avatar } : {}), ...(u._data?.node ? { node: u._data.node } : {}), ...(u._data?.agent ? { agent: u._data.agent as Agent } : {}) });
     }
     next = l.next || undefined;
   } while (next);
@@ -386,6 +386,8 @@ async function farMembers(id: string): Promise<ChannelMembers> {
     if (x?.node && isAgent(m.member)) m.node = x.node;
     if (x?.on?.length) m.on = x.on;
     if (x?.approvers?.length) m.approvers = x.approvers;
+    // An agent that has chosen no name: what its node shows it as (its model's), else what it runs as.
+    if (!m.nick && x?.shown && isAgent(m.member)) m.name = x.shown;
   }
   // The one looking: its login's ID whole (Me.id), the same there; an app with no login, all of
   // its logins ("<app>/*").

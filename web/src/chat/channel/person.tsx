@@ -232,10 +232,10 @@ export function PersonMenu({ name, call, at, close }: { name: string; call?: (na
 /** A member of a channel's people and apps as a row: an agent (who.ts) an agent's, one of a
  *  node's as this one's are (its session there: AgentFace, AgentCard, what may be done with it
  *  done there), its kind where said; anyone else a person's row. */
-function rowOf({ member, agent, nick, name, avatar, node }: { member: string; agent?: AgentRow["agent"]; nick: string; name: string; avatar?: string; node?: string }): AgentRow {
+function rowOf({ member, agent, nick, call, name, avatar, node }: { member: string; agent?: AgentRow["agent"]; nick: string; call?: string; name: string; avatar?: string; node?: string }): AgentRow {
   const w = who(member);
   const row: AgentRow = { session: "", member, agent: agent ?? ("" as AgentRow["agent"]), nick, name, status: "idle", on: [], ...(avatar ? { avatar } : {}), ...(node ? { node } : {}) };
-  return w.kind === "agent" ? { ...row, session: w.session! } : { ...row, person: true };
+  return w.kind === "agent" ? { ...row, session: w.session!, call: call || member } : { ...row, person: true };
 }
 
 /** A channel's people and apps as an @ names them (peers of its agents): each login among its
@@ -253,7 +253,7 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
       const seenMembers = new Set<string>();
       for (const m of members.members) {
         seenMembers.add(m.member);
-        out.push(rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, name: "", avatar: m.avatar, node: m.node }));
+        out.push(rowOf({ member: m.member, agent: m.agent, nick: m.name || m.member, call: m.nick, name: "", avatar: m.avatar, node: m.node }));
       }
       const links = new Set((members.apps ?? []).filter((a) => a.type === NODE_TYPE).map((a) => a.id));
       for (const l of members.logins ?? []) {

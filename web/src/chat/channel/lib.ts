@@ -544,15 +544,15 @@ export const callOf = (r: Pick<AgentRow, "nick" | "call">) => r.call || r.nick;
 /** What @ may name in the composer's box (boxed.ts Name), one a line, an id and what it is shown
  *  as split by a tab: each agent by its id, shown as it is shown now (one called by its id while it
  *  had no name shows the name it has chosen since), and by its nick where it has one; each person
- *  by name. */
-export function atNamesKey(agents: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[], people: readonly Pick<AgentRow, "nick">[]): string {
+ *  by name. A node's channel's agents are among people (person.tsx usePeople). */
+export function atNamesKey(agents: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[], people: readonly Pick<AgentRow, "member" | "nick" | "call" | "name">[]): string {
   const out: string[] = [];
-  for (const a of agents) {
+  for (const a of [...agents, ...people]) {
     if (isAgent(a.member)) out.push(`${a.member}\t${a.nick || a.name}`);
     const call = callOf(a);
     if (call && !isAgent(call)) out.push(call);
   }
-  return [...out, ...people.map((p) => p.nick)].join("\n");
+  return out.join("\n");
 }
 
 /** The words that call nick (atWords) put into text over [a, b), as insertWords. */
@@ -569,10 +569,10 @@ export const plain = (text: string) => text.replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+
 /** What a quote of m calls at the composer's start (kumo, 2026-11-21: as QQ does): an agent by
  *  what calls it in the channel (callOf, its row of agents), a person or an app by its name;
  *  none for one's own words (mine), a script's, Iridium's. */
-export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<AgentRow, "session" | "nick" | "call">[] = []): string | undefined {
+export function quoteAt(m: Pick<Msg, "author">, mine: boolean, agents: Pick<AgentRow, "member" | "nick" | "call">[] = []): string | undefined {
   const a = m.author;
   if (a.kind === "agent") {
-    const row = a.node ? undefined : agents.find((x) => x.session === a.session);
+    const row = agents.find((x) => x.member === agentID(a));
     return (row ? callOf(row) : a.nick) || undefined;
   }
   if (a.kind === "person" && !mine) return a.name || undefined;
@@ -607,7 +607,7 @@ type Lit = { agent?: string; status: Status; needs?: string; node?: string | nul
  *  state says (st: carried by where its record is, who.ts recordOf), else idle. */
 export function farAgentRow(m: ChannelMember, st?: Lit): AgentRow {
   const session = who(m.member).session ?? "";
-  return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.approvers?.length ? { approvers: m.approvers } : {}), ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
+  return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, call: m.nick || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.approvers?.length ? { approvers: m.approvers } : {}), ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
 }
 
 /** Whose card a person's member string opens: a login's, the member itself (its ID: a person

@@ -8,6 +8,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, knowMe, queryClient } from "../src/api/client";
+import { farAgentRow } from "../src/chat/channel/lib";
 import { keepQuery } from "../src/data";
 import type { App, Session, Workspace } from "../src/api/types.gen";
 import { t } from "../src/i18n";
@@ -100,10 +101,10 @@ describe("a node's channel", () => {
       { app: "home", id: "k1", name: "kumo", member: "home/k1" },
     ];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      if (url === "/v1/internal/channels/bee%2Fc1/members") return json({ channel: "bee/c1", joined: true, members: [{ member: "bee/agent:s1", node: "home" }], apps, logins });
+      if (url === "/v1/internal/channels/bee%2Fc1/members") return json({ channel: "bee/c1", joined: true, members: [{ member: "bee/agent:s1", node: "home" }, { member: "bee/agent:s2", shown: "Gemini Neon" }], apps, logins });
       expect(url).toBe("/v1/guild.member.list");
       body = JSON.parse(String(init.body));
-      return json({ data: [{ user: { id: "bee/agent:s1", name: "Mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", _data: { node: "bee" } }, nick: "mio" }, { user: { id: "bee/ann", name: "Ann", _data: { node: "bee" } } }, { user: { id: "home/k1", name: "kumo" } }, { user: { id: "home/codex", name: "codex" } }, { user: { id: "home/agent:other", name: "Other" } }] });
+      return json({ data: [{ user: { id: "bee/agent:s1", name: "Mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", _data: { node: "bee" } }, nick: "mio" }, { user: { id: "bee/agent:s2", _data: { node: "bee", runs: "Gemini Neon High" } } }, { user: { id: "bee/ann", name: "Ann", _data: { node: "bee" } } }, { user: { id: "home/k1", name: "kumo" } }, { user: { id: "home/codex", name: "codex" } }, { user: { id: "home/agent:other", name: "Other" } }] });
     });
     const ms = await api.members("bee/c1");
     expect(body).toEqual({ _data: { channel_id: "bee/c1" } });
@@ -112,13 +113,16 @@ describe("a node's channel", () => {
       joined: true,
       me: "home/k1",
       members: [
-        { member: "bee/agent:s1", name: "mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", node: "home" },
+        { member: "bee/agent:s1", name: "mio", nick: "mio", avatar: "/v1/internal/nodes/bee/avatar?src=x", node: "home" },
+        { member: "bee/agent:s2", name: "Gemini Neon", node: "bee" },
         { member: "bee/ann", name: "Ann", node: "bee" },
         { member: "home/k1", name: "kumo" },
       ],
       apps,
       logins,
     });
+    // One that has chosen no name is shown as its node shows it, called by its ID.
+    expect(farAgentRow(ms.members[1]!)).toMatchObject({ member: "bee/agent:s2", nick: "Gemini Neon", call: "bee/agent:s2" });
     // How far each has read is the node's: none asked here.
     expect(await api.reads("bee/c1")).toEqual({ channel: "bee/c1", end: 0, readers: [] });
   });

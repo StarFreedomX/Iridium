@@ -1,6 +1,7 @@
 package satori
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -298,11 +299,12 @@ func (s *Service) reactionList(_ context.Context, c Caller, body []byte) (any, e
 	return out, nil
 }
 
-// reactor is who put r on: an agent as its user (its name, its nick, its face), anyone else as
-// kept.
+// reactor is who put r on: an agent as its user (its name, its nick, its face; one that has chosen
+// no name, what it was shown as when it did), anyone else as kept.
 func (s *Service) reactor(r store.Reaction) User {
 	if _, ok := s.sessionOf(r.Member); ok {
 		u := s.authorOf(channel_.Message{ChannelMessage: store.ChannelMessage{Author: r.Member}}, nil)
+		u.Name = cmp.Or(u.Name, r.Name)
 		return *u
 	}
 	u := User{ID: r.Member, Name: r.Name}
