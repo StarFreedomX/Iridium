@@ -157,3 +157,19 @@ describe("an input method's letters making @mio", () => {
   });
 
 });
+
+// Brought into view at each draw, the picked row took the list back from who scrolled it, as long as an
+// agent wrote (kumo, 2026-12-24).
+test("the open list goes to its picked row by a key, not by the mouse nor a draw", async () => {
+  const c = await composer(), shown = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
+  await c.input("@", { inputType: "insertText", data: "@" });
+  shown.mockClear();
+  const at = () => document.querySelector('[role="option"][aria-selected="true"]')?.textContent;
+  await act(async () => void document.querySelectorAll('[role="option"]')[1]!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true })));
+  expect(at()).toContain("Mio");
+  expect(shown).not.toHaveBeenCalled();
+  await c.key("keydown", "ArrowUp", 38);
+  expect(at()).toContain("Ann");
+  expect(shown).toHaveBeenCalledOnce();
+  await c.unmount();
+});

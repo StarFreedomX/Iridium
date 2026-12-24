@@ -412,6 +412,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   // The row pointed at in the open list; null: its first (in a typed path with a name begun, the
   // first folder that name finds).
   const [at, setAt] = useState<number | null>(null);
+  const [stepped, setStepped] = useState(0);
   const [shut, setShut] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
   // When an input method last ended its composing (an event's timeStamp), till that key is let
@@ -425,6 +426,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const [caret, setCaret] = useState<number | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const shell = useRef<HTMLDivElement>(null);
+  const lists = useRef<HTMLDivElement>(null);
   const boxKey = `composer:${s.id}`;
   const picker = useRef<HTMLInputElement>(null);
   // The system's chooser asked for once: not again within a moment of its being asked for, nor of
@@ -460,6 +462,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     box.current?.focus();
     box.current?.setSelectionRange(at, at);
   });
+
+  // The row picked in the open list is brought into its view by a key or by words typed alone. Brought
+  // at each draw, the list went back to it whenever the page was drawn (an agent writing), and could
+  // not be scrolled (kumo, 2026-12-24).
+  useLayoutEffect(() => {
+    lists.current?.querySelector('[role="option"][aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [stepped, text]);
 
   const type = (v: string, debounce = false) => {
     setPicked(null);
@@ -846,7 +855,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
 
   // The palette beside the composer, not in it: a frosted layer inside another sees only that one.
   return (
-    <div className="relative">
+    <div ref={lists} className="relative">
       {<Palette open={list.length > 0} list={list} at={Math.min(at ?? 0, list.length - 1)} agent={solo?.agent ?? s.agent} grouped={text === "/"} point={setAt} pick={(c) => (!c.script && own(`/${c.name}`) ? undefined : (type(`/${c.name} `), box.current?.focus()))} />}
       {<AtList open={atOpen} sections={sections} at={sel} point={setAt} pick={name} />}
       {<NickList open={nickOpts.length > 0} rows={nickOpts} at={nickSel} point={setAt} pick={call} />}
@@ -1133,7 +1142,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             if (composes) return;
             const move = shown ? { ArrowDown: 1, ArrowUp: -1 }[e.key] : undefined;
             const now = list.length ? Math.min(at ?? 0, list.length - 1) : nickOpts.length ? nickSel : sel;
-            if (move) setAt((now + move + shown) % shown);
+            if (move) (setAt((now + move + shown) % shown), setStepped((n) => n + 1));
             else if (list.length && (e.key === "Enter" || e.key === "Tab") && !e.shiftKey) {
               const c = list[now]!;
               if (c.script || !own(`/${c.name}`)) type(`/${c.name} `);
@@ -1216,7 +1225,6 @@ function AtList({ open, sections, at, pick, point }: { open: boolean; sections: 
                   aria-selected={on}
                   aria-disabled={r.off || undefined}
                   disabled={r.off}
-                  ref={(el) => void (on && el?.scrollIntoView({ block: "nearest" }))}
                   onPointerDown={(e) => e.preventDefault()}
                   onPointerMove={() => r.off || on || point(idx)}
                   onClick={() => r.off || pick(r)}
@@ -1302,7 +1310,6 @@ function Palette({ open, list, at, agent, grouped, pick, point }: { open: boolea
                 type="button"
                 role="option"
                 aria-selected={i === at}
-                ref={(el) => void (i === at && el?.scrollIntoView({ block: "nearest" }))}
                 onPointerDown={(e) => e.preventDefault()}
                 onPointerMove={() => i === at || point(i)}
                 onClick={() => pick(c)}

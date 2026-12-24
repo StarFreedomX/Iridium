@@ -18,7 +18,6 @@ function NickRow({ r, i, active, pick, point }: { r: AgentRow; i: number; active
       type="button"
       role="option"
       aria-selected={active}
-      ref={(el) => void (active && el?.scrollIntoView({ block: "nearest" }))}
       onPointerDown={(e) => e.preventDefault()}
       onPointerMove={() => active || point(i)}
       onClick={() => pick(r)}
