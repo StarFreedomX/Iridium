@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -320,7 +321,7 @@ func (s *Server) joinsItself(c caller, ch string, req api.NewMember) (caller, bo
 // guestMember checks a new member c, not Member here, adds to a channel (memberAdd, a new
 // channel's): a new agent of this node in the channel's folder; with User here, an agent offered
 // by a linked node too (checked via readsShared).
-func (s *Server) guestMember(c caller, req api.NewMember) error {
+func (s *Server) guestMember(c caller, ch string, req api.NewMember) error {
 	// memberNode converts a kind to a Link login before a channel invite.
 	// Accept only a new agent explicitly offered to this person. The provider
 	// checks the live grant again on Open. A custom directory also needs Bash.
@@ -341,7 +342,11 @@ func (s *Server) guestMember(c caller, req api.NewMember) error {
 			}
 		}
 	}
-	d := &access.Denied{Need: access.NeedBash, Rule: "without it, a new agent of this Iridium is added, started in the channel's folder"}
+	rule := "without it, a new agent of this Iridium is added, started in the channel's folder"
+	if req.Session != "" && s.isLinkCaller(c) {
+		rule = "without it, bring the session in from " + s.ownName() + ", by one of its own people or an agent in a turn they called there (POST internal/channels/" + cmp.Or(ch, "<channel>") + "/members session=<node>/<session>)"
+	}
+	d := &access.Denied{Need: access.NeedBash, Rule: rule}
 	switch {
 	case req.Session != "":
 		d.What = "adding an existing session to a channel"
@@ -486,7 +491,7 @@ func (s *Server) guestChannel(c caller, req *api.NewSession) error {
 			return nil
 		}
 		for _, a := range req.Members.Agents {
-			if err := s.guestMember(c, a); err != nil {
+			if err := s.guestMember(c, "", a); err != nil {
 				return err
 			}
 		}

@@ -66,9 +66,9 @@ func TestDeniedText(t *testing.T) {
 		want string
 	}{
 		{join, "Adding an existing session to a channel is refused: without it, a new agent of this Iridium is added."},
-		{join.For("Member on otae's Link for Kumo-2", "kumo of Kumo-2 through its Link, with User", "a Member of otae can give kumo Member in Settings › Link › Kumo-2"),
-			"Adding an existing session to a channel is refused: it needs Member on otae's Link for Kumo-2; without it, a new agent of this Iridium is added. " +
-				"You act here as kumo of Kumo-2 through its Link, with User; a Member of otae can give kumo Member in Settings › Link › Kumo-2."},
+		{join.For("Admin on otae's Link for Kumo-2", "kumo of Kumo-2 through its Link, with User", "an Admin of otae can give kumo Admin in Settings › 成员 › 来自 Kumo-2 的成员"),
+			"Adding an existing session to a channel is refused: it needs Admin on otae's Link for Kumo-2; without it, a new agent of this Iridium is added. " +
+				"You act here as kumo of Kumo-2 through its Link, with User; an Admin of otae can give kumo Admin in Settings › 成员 › 来自 Kumo-2 的成员."},
 		{(&Denied{Need: NeedBash}).Doing("PUT internal/update").For("Member on otae", "natsu, with Admin", "the Master or a Member of otae can give natsu Member in Settings › 成员"),
 			"PUT internal/update is refused: it needs Member on otae. You act here as natsu, with Admin; the Master or a Member of otae can give natsu Member in Settings › 成员."},
 		{(&Denied{What: "going on to a third Iridium", Rule: "another Iridium's call goes no further than this one"}).For("", "app Kumo-2", ""),

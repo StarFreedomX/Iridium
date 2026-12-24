@@ -562,7 +562,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 		} else if !s.guestActs(c, ch) && !s.launchIn(c, ch) {
 			s.error(w, r, errGuest)
 			return
-		} else if err := s.guestMember(c, req); err != nil {
+		} else if err := s.guestMember(c, ch, req); err != nil {
 			s.error(w, r, err)
 			return
 		}
@@ -1529,7 +1529,7 @@ func (s *Server) agentModelFacePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(callerOf(r)); linked && !s.linkUsesAgent(callerOf(r), l, string(kind)) {
-		s.forbid(w, r, errRoleNotOffered)
+		s.forbid(w, r, s.roleNotOffered(r, string(kind)))
 		return
 	}
 	model := strings.TrimSpace(r.URL.Query().Get("model"))

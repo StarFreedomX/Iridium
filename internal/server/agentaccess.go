@@ -118,7 +118,12 @@ func (s *Server) mayStart(c caller, kind api.Agent) error {
 		return nil
 	}
 	if use, _ := s.agentRights(c, kind); !use {
-		return &access.Denied{What: "starting " + string(kind) + " on " + s.ownName(), Need: access.NeedRule, Rule: "it needs " + string(kind) + " in its Harness on " + s.ownName() + " (Settings › 成员与 Bot)"}
+		return &access.Denied{
+			What:  "starting " + string(kind) + " on " + s.ownName(),
+			Need:  access.NeedRule,
+			Rule:  "it needs " + string(kind) + " in Harness on " + s.ownName(),
+			Grant: s.grantHarness(c, string(kind)),
+		}
 	}
 	return nil
 }

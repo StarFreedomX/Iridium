@@ -172,7 +172,13 @@ func (s *Server) roleBy(ref string) (store.Role, error) {
 // roleRefFault answers with what roleBy found wrong.
 // errRoleNotOffered: another Iridium's person sets a role here of an agent this Iridium's Link
 // does not offer it.
-var errRoleNotOffered = &access.Denied{What: "a role of an agent this Link does not offer", Rule: "the Master or an Admin here offers agents in Settings › Link"}
+var errRoleNotOffered = &access.Denied{What: "a role of an agent this Link does not offer"}
+
+func (s *Server) roleNotOffered(r *http.Request, kind string) error {
+	d := errRoleNotOffered.Because("it needs " + kind + " in Harness on " + s.ownName())
+	d.Grant = s.grantHarness(callerOf(r), kind)
+	return d
+}
 
 func (s *Server) roleRefFault(w http.ResponseWriter, r *http.Request, err error) {
 	if errors.Is(err, errNoRole) {
@@ -512,7 +518,7 @@ func (s *Server) rolePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !s.linkUsesAgent(c, l, role.Agent) {
-		s.forbid(w, r, errRoleNotOffered)
+		s.forbid(w, r, s.roleNotOffered(r, role.Agent))
 		return
 	}
 	if err := s.roleRuns(role); err != nil && req.Session == "" {
@@ -741,7 +747,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !s.linkUsesAgent(c, l, role.Agent) {
-		s.forbid(w, r, errRoleNotOffered)
+		s.forbid(w, r, s.roleNotOffered(r, role.Agent))
 		return
 	}
 	var p api.RolePatch
@@ -774,7 +780,7 @@ func (s *Server) rolePatch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if l, _, linked := s.turnLink(c); linked && *p.Agent != "" && !s.linkUsesAgent(c, l, string(*p.Agent)) {
-			s.forbid(w, r, errRoleNotOffered)
+			s.forbid(w, r, s.roleNotOffered(r, string(*p.Agent)))
 			return
 		}
 		// Each agent has its own models, effort levels, presets and launch keys; a generic card none.
@@ -883,7 +889,7 @@ func (s *Server) roleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if l, _, linked := s.turnLink(c); linked && role.Agent != "" && !s.linkUsesAgent(c, l, role.Agent) {
-		s.forbid(w, r, errRoleNotOffered)
+		s.forbid(w, r, s.roleNotOffered(r, role.Agent))
 		return
 	}
 	affected := s.roleFaceSessions(role.ID)
