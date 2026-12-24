@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 168 168">
+  <defs>
+    <linearGradient id="zm-dwz-crown" x1=".05" y1=".12" x2=".92" y2=".9">
+      <stop offset="0" stop-color="#c0ce87"/>
+      <stop offset="0.25" stop-color="#87a653"/>
+      <stop offset="0.5" stop-color="#60854a"/>
+      <stop offset="0.75" stop-color="#467143"/>
+      <stop offset="1" stop-color="#263f2a"/>
+    </linearGradient>
+    <linearGradient id="zm-dwz-east" x1=".1" y1=".1" x2=".9" y2=".76">
+      <stop offset="0" stop-color="#94a761"/>
+      <stop offset="0.25" stop-color="#5c743c"/>
+      <stop offset="0.5" stop-color="#304f2a"/>
+      <stop offset="0.75" stop-color="#1a3c2a"/>
+      <stop offset="1" stop-color="#183122"/>
+    </linearGradient>
+    <linearGradient id="zm-dwz-fold" x1=".85" y1=".12" x2=".08" y2=".94">
+      <stop offset="0" stop-color="#a6b660"/>
+      <stop offset="0.25" stop-color="#678346"/>
+      <stop offset="0.5" stop-color="#375e38"/>
+      <stop offset="0.75" stop-color="#24432d"/>
+      <stop offset="1" stop-color="#1b3724"/>
+    </linearGradient>
+    <linearGradient id="zm-dwz-face" x1=".1" y1=".62" x2=".95" y2=".3">
+      <stop offset="0" stop-color="#507d45"/>
+      <stop offset="0.25" stop-color="#76934a"/>
+      <stop offset="0.5" stop-color="#93a75a"/>
+      <stop offset="0.75" stop-color="#607b43"/>
+      <stop offset="1" stop-color="#305538"/>
+    </linearGradient>
+    <linearGradient id="zm-dwz-shade" x1=".1" y1=".1" x2=".75" y2=".88">
+      <stop offset="0" stop-color="#526335"/>
+      <stop offset="0.25" stop-color="#334920"/>
+      <stop offset="0.5" stop-color="#183622"/>
+      <stop offset="0.75" stop-color="#264b2b"/>
+      <stop offset="1" stop-color="#56743b"/>
+    </linearGradient>
+    <linearGradient id="zm-dwz-hemp" x1="0" y1="0" x2=".8" y2=".6">
+      <stop offset="0" stop-color="#e3c581"/>
+      <stop offset="0.25" stop-color="#f0dca4"/>
+      <stop offset="0.5" stop-color="#b7925a"/>
+      <stop offset="0.75" stop-color="#ddbe7e"/>
+      <stop offset="1" stop-color="#c89754"/>
+    </linearGradient>
+    <linearGradient id="zm-dwz-tie" x1=".2" y1="0" x2=".3" y2="1">
+      <stop offset="0" stop-color="#f2dfa9"/>
+      <stop offset="0.333" stop-color="#dab16a"/>
+      <stop offset="0.667" stop-color="#97672c"/>
+      <stop offset="1" stop-color="#e6c282"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <path fill="url(#zm-dwz-crown)" d="M6 109Q24 71 71 14Q77 7 89 6L110 11Q118 16 124 31Q153 80 162 109Q164 115 154 123L107 157Q101 161 91 159Q44 146 10 124Q2 119 6 109Z"/>
+    <path fill="url(#zm-dwz-east)" d="M88 6L110 11Q121 18 144 69L159 106L106 154Q105 81 88 6Z"/>
+    <path fill="#bfd184" opacity=".69" d="M10 105Q35 56 73 13Q77 7 91 6L106 10L100 14Q89 12 77 18Z"/>
+    <path fill="#e6dc99" opacity=".45" d="M84 13L89 7Q100 38 103 86Q95 49 84 13Z"/>
+    <path fill="none" stroke="#d8d694" stroke-width="1.35" opacity=".43" d="M50 65Q63 35 77 18M65 76L81 16M74 79L84 16M86 90L87 34M99 21Q121 49 129 83M100 14Q124 42 145 87M98 34L115 82"/>
+    <path fill="#162f1b" opacity=".58" d="M38 55Q78 81 102 83L142 67L155 109L26 125L9 110Z"/>
+    <path fill="url(#zm-dwz-fold)" d="M6 109Q21 78 38 56Q74 82 135 99L137 133L93 159Q49 151 10 124Q2 120 6 109Z"/>
+    <path fill="#c4c876" d="M23 79L38 56Q75 83 125 96Q79 89 39 61Z"/>
+    <path fill="none" stroke="#b6b86a" stroke-width="1.3" opacity=".44" d="M36 65Q65 84 109 98M33 69Q59 86 99 100M30 73L89 101M23 84L72 105M20 90L57 108M12 103L47 117M9 111L32 120"/>
+    <path fill="#14291f" opacity=".74" d="M15 123Q82 108 143 68L161 114L91 157Z"/>
+    <path fill="url(#zm-dwz-face)" d="M16 128Q59 120 102 95L143 68Q154 84 162 110L155 119Q128 147 102 159Q75 157 16 128Z"/>
+    <path fill="url(#zm-dwz-shade)" d="M107 94L144 68Q156 92 162 109Q164 115 154 123L105 158L98 159Z"/>
+    <path fill="#c5c878" opacity=".85" d="M15 128Q89 106 143 67L145 72L108 96Q62 119 15 128Z"/>
+    <path fill="#c5c879" opacity=".72" d="M103 97L98 155L109 93Z"/>
+    <path fill="none" stroke="#d2d585" stroke-width="1.3" opacity=".38" d="M32 132L95 104M47 139L101 112M57 144L101 117M70 147L99 126M78 150L99 135M111 103L146 77M108 116L150 81M107 124L154 89M105 133L156 97M103 145L157 103"/>
+    <path fill="#79954e" opacity=".73" d="M100 158L161 105Q165 114 155 120Q125 143 100 158Z"/>
+    <g fill="none">
+      <path stroke="#1d2914" opacity=".58" stroke-width="7" d="M16 94Q50 100 104 92L148 80M18 89Q51 89 104 105L154 96M63 31Q46 81 43 138"/>
+      <path stroke="url(#zm-dwz-hemp)" stroke-width="5.5" d="M16 90Q52 98 105 88L149 77M18 85Q52 85 105 100L156 92M62 27Q45 78 41 138"/>
+      <path stroke="#ffeecc" opacity=".76" stroke-width="1.3" d="M16 88Q52 95 105 86L149 75M18 84Q53 84 105 99L156 91M61 27Q43 77 40 137"/>
+      <path stroke="#523317" opacity=".8" stroke-width="6" d="M47 91Q52 110 28 125M45 90Q55 99 63 122"/>
+      <path stroke="url(#zm-dwz-tie)" stroke-width="4.8" d="M46 91Q50 108 26 122M46 90Q55 97 64 120M42 93C19 65 37 57 46 84"/>
+      <path stroke="#846135" stroke-width="7" d="M41 89L49 95M42 95L51 87"/>
+      <path stroke="#e1bd7d" stroke-width="5" d="M42 87L49 93M41 93L50 85"/>
+    </g>
+  </g>
+</svg>

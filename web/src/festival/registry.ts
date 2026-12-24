@@ -5,6 +5,7 @@ const LOADERS: Record<FestivalId, () => Promise<{ default: FestivalSceneDef }>> 
   "spring-festival": () => import("./scenes/spring-festival"),
   lantern: () => import("./scenes/lantern"),
   qingming: () => import("./scenes/qingming"),
+  duanwu: () => import("./scenes/duanwu"),
   christmas: () => import("./scenes/christmas"),
 };
 

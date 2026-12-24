@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="34" viewBox="0 0 120 204">
+  <defs>
+    <linearGradient id="sm-dws-cloth" x1=".15" y1=".05" x2=".76" y2=".94">
+      <stop offset="0" stop-color="#70d693"/>
+      <stop offset="0.25" stop-color="#20ad79"/>
+      <stop offset="0.5" stop-color="#008364"/>
+      <stop offset="0.75" stop-color="#005645"/>
+      <stop offset="1" stop-color="#002f32"/>
+    </linearGradient>
+    <linearGradient id="sm-dws-gold" x1="0" y1=".12" x2=".35" y2=".9">
+      <stop offset="0" stop-color="#fff1a2"/>
+      <stop offset="0.25" stop-color="#f1ae37"/>
+      <stop offset="0.5" stop-color="#ffee86"/>
+      <stop offset="0.75" stop-color="#d9841c"/>
+      <stop offset="1" stop-color="#ffce51"/>
+    </linearGradient>
+    <linearGradient id="sm-dws-cord" x1="0" y1=".2" x2="1" y2=".52">
+      <stop offset="0" stop-color="#a61220"/>
+      <stop offset="0.333" stop-color="#ef2d13"/>
+      <stop offset="0.667" stop-color="#ff6e31"/>
+      <stop offset="1" stop-color="#c2151b"/>
+    </linearGradient>
+    <linearGradient id="sm-dws-leaf" x1="0" y1=".1" x2=".79" y2=".7">
+      <stop offset="0" stop-color="#e7eb62"/>
+      <stop offset="0.333" stop-color="#9acb3c"/>
+      <stop offset="0.667" stop-color="#31ac50"/>
+      <stop offset="1" stop-color="#077c54"/>
+    </linearGradient>
+    <linearGradient id="sm-dws-jade" x1="0" y1="0" x2=".83" y2=".8">
+      <stop offset="0" stop-color="#c1ffd3"/>
+      <stop offset="0.333" stop-color="#33ddb0"/>
+      <stop offset="0.667" stop-color="#07906f"/>
+      <stop offset="1" stop-color="#014e41"/>
+    </linearGradient>
+  </defs>
+  <g stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="60" cy="10" r="8" fill="none" stroke="#ca740f" stroke-width="4"/>
+    <path d="M54 14A7.9 7.9 0 0 1 67 6" stroke="#ffdb66" stroke-width="3.6" fill="none"/>
+    <path d="M60 18V48M60 132V166" fill="none" stroke="#bb2518" stroke-width="5"/>
+    <g class="sachet-tassel">
+      <path fill="none" stroke-width="4.5" stroke="#e3361c" d="M56 156Q56 175 43 192M64 156Q65 174 77 193"/>
+      <path fill="#c31929" d="M54 151Q55 177 48 197L61 202L72 197Q65 175 66 151Z"/>
+      <path fill="#fa5027" d="M54 162Q56 182 51 197L60 201L60 163Z"/>
+      <path fill="none" stroke-width="3.6" stroke="#ffbb39" d="M59 162Q60 185 56 197M69 194L64 169"/>
+      <path fill="none" stroke-width="3.6" stroke="#16abab" d="M65 157Q68 175 78 187"/>
+      <path fill="url(#sm-dws-gold)" d="M51 158L54 150H66L69 158L66 162H54Z"/>
+      <circle cx="60" cy="145" r="7.3" fill="url(#sm-dws-jade)" stroke="#f6b536" stroke-width="3"/>
+    </g>
+    <g>
+      <path fill="url(#sm-dws-leaf)" stroke="#498334" stroke-width="2" d="M57 48C34 52 20 44 8 10C27 16 47 17 57 48Z"/>
+      <path fill="#e9ef6f" d="M13 16L52 44L30 34Z"/>
+      <path fill="url(#sm-dws-leaf)" stroke="#417b39" stroke-width="2" d="M62 48C76 17 91 29 114 16C104 47 81 52 62 48Z"/>
+      <path fill="#ace457" d="M66 46L105 24L89 37Z"/>
+    </g>
+    <path fill="url(#sm-dws-cloth)" stroke="#814623" stroke-width="3" d="M60 40L108 82Q118 94 106 105L70 135Q60 144 50 135L13 104Q3 95 12 83Z"/>
+    <path fill="none" stroke="url(#sm-dws-gold)" stroke-width="5" d="M60 43L106 84Q114 93 104 103L68 133Q60 140 52 133L15 103Q6 94 14 85Z"/>
+    <path fill="none" stroke="#c0f28f" stroke-width="2" d="M60 54L99 91Q102 94 99 97L60 128L21 97Q18 94 21 91Z"/>
+    <path fill="url(#sm-dws-gold)" d="M60 66Q42 83 60 97Q78 83 60 66ZM33 82Q33 103 58 104Q53 85 33 82ZM87 82Q86 103 62 104Q67 85 87 82ZM39 108Q52 104 60 110Q68 104 81 108Q73 118 60 113Q48 118 39 108Z"/>
+    <circle cx="60" cy="104" r="6" fill="#ed311b" stroke="#ffd467" stroke-width="2.5"/>
+    <path fill="url(#sm-dws-cord)" stroke="#ffbe49" stroke-width="2" d="M60 40C32 19 24 56 55 49L47 64L60 52L72 64L65 49C96 55 89 20 60 40Z"/>
+    <path fill="#682622" d="M53 44Q37 34 41 44ZM67 44Q82 35 79 44Z"/>
+    <circle cx="60" cy="27" r="7" fill="url(#sm-dws-jade)" stroke="url(#sm-dws-gold)" stroke-width="3"/>
+    <circle cx="60" cy="44" r="6.8" fill="url(#sm-dws-gold)"/>
+  </g>
+</svg>

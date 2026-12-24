@@ -130,3 +130,21 @@ test("festival calendar activates Qingming across solar-term April 4/5 years", (
   expect(activeFestival("flow", new Date(2026, 3, 5))).toBe("qingming");
   expect(activeFestival("spring", new Date(2026, 3, 5))).toBeNull();
 });
+
+test("festival calendar activates Dragon Boat Festival from 五月初四 through 五月初六", () => {
+  // 2026: 五月初五 is Jun 19 -> Jun 18..20
+  expect(festivalForDate(new Date(2026, 5, 17))).toBeNull();
+  expect(festivalForDate(new Date(2026, 5, 18))).toBe("duanwu");
+  expect(festivalForDate(new Date(2026, 5, 19))).toBe("duanwu");
+  expect(festivalForDate(new Date(2026, 5, 20))).toBe("duanwu");
+  expect(festivalForDate(new Date(2026, 5, 21))).toBeNull();
+
+  // 2027: 五月初五 is Jun 9 -> Jun 8..10
+  expect(festivalForDate(new Date(2027, 5, 7))).toBeNull();
+  expect(festivalForDate(new Date(2027, 5, 8))).toBe("duanwu");
+  expect(festivalForDate(new Date(2027, 5, 9))).toBe("duanwu");
+  expect(festivalForDate(new Date(2027, 5, 10))).toBe("duanwu");
+  expect(festivalForDate(new Date(2027, 5, 11))).toBeNull();
+  expect(activeFestival("flow", new Date(2026, 5, 19))).toBe("duanwu");
+  expect(activeFestival("summer", new Date(2026, 5, 19))).toBeNull();
+});

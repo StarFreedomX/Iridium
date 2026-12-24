@@ -882,3 +882,203 @@
     animation: none;
   }
 }
+/* === Dragon Boat Festival (Duanwu) === */
+.fx-dw-sachet {
+  position: absolute;
+  left: -10px;
+  top: 5px;
+  width: 22px;
+  height: 37px;
+  pointer-events: none;
+  z-index: 6;
+  transform-origin: 50% 4.9%;
+  will-change: transform;
+}
+.fx-dw-sachet svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 2px 5px rgba(8, 42, 32, 0.34));
+}
+[data-theme="dark"] .fx-dw-sachet svg {
+  filter: drop-shadow(0 2px 7px rgba(0, 0, 0, 0.56)) drop-shadow(0 0 6px rgba(96, 224, 174, 0.2));
+}
+.fx-dw-sachet .sachet-tassel {
+  transform-origin: 60px 145px;
+}
+
+.fx-dw-boat-stage {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+  will-change: opacity, mask-image;
+}
+.fx-dw-boat-wrap {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 162px;
+  height: 36px;
+  transform: translate(-50%, -48%);
+  pointer-events: none;
+}
+.fx-dw-boat-wrap::before {
+  content: "";
+  position: absolute;
+  inset: -14px -62px;
+  background: radial-gradient(ellipse 124px 25px at 50% 56%, rgba(196, 168, 96, 0.2), rgba(46, 146, 142, 0.13) 56%, transparent 100%);
+  pointer-events: none;
+}
+[data-theme="dark"] .fx-dw-boat-wrap::before {
+  background: radial-gradient(ellipse 128px 26px at 50% 56%, rgba(218, 176, 92, 0.22), rgba(54, 168, 162, 0.16) 56%, transparent 100%);
+}
+.fx-dw-boat-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transition: transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.fx-dw-boat-wrap.surging .fx-dw-boat-inner {
+  transform: translateX(12px);
+}
+.fx-dw-boat-wrap svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 2px 5px rgba(8, 66, 52, 0.22));
+}
+[data-theme="dark"] .fx-dw-boat-wrap svg {
+  filter: drop-shadow(0 0 8px rgba(232, 184, 92, 0.24)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.48));
+}
+.fx-dw-boat-wrap .boat-oar {
+  transform-origin: 0px 0px;
+}
+.fx-dw-boat-wrap .boat-flag {
+  transform-origin: 156px 32px;
+}
+.fx-dw-boat-stage.lit .fx-dw-boat-inner {
+  animation: fx-boat-heave 3.4s ease-in-out infinite;
+}
+.fx-dw-boat-stage.lit .boat-oar {
+  animation: fx-oar-row 1.75s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+.fx-dw-boat-stage.lit .fx-dw-boat-wrap.surging .boat-oar {
+  animation-duration: 0.56s;
+}
+.fx-dw-boat-stage.lit .boat-oars > g:nth-child(2) .boat-oar {
+  animation-delay: -0.05s;
+}
+.fx-dw-boat-stage.lit .boat-oars > g:nth-child(3) .boat-oar {
+  animation-delay: -0.1s;
+}
+.fx-dw-boat-stage.lit .boat-oars > g:nth-child(4) .boat-oar {
+  animation-delay: -0.15s;
+}
+.fx-dw-boat-stage.lit .boat-oars > g:nth-child(5) .boat-oar {
+  animation-delay: -0.2s;
+}
+.fx-dw-boat-stage.lit .boat-oars > g:nth-child(6) .boat-oar {
+  animation-delay: -0.25s;
+}
+.fx-dw-boat-stage.lit .boat-flag {
+  animation: fx-flag-wave 1.9s ease-in-out infinite;
+}
+.fx-dw-boat-stage.lit .boat-wake {
+  animation: fx-wake-glide 2.4s ease-in-out infinite;
+}
+@keyframes fx-boat-heave {
+  0%, 100% {
+    transform: translateY(0.5px);
+  }
+  50% {
+    transform: translateY(-0.9px);
+  }
+}
+@keyframes fx-oar-row {
+  0%, 100% {
+    transform: rotate(-9deg);
+  }
+  46% {
+    transform: rotate(11deg);
+  }
+}
+@keyframes fx-flag-wave {
+  0%, 100% {
+    transform: rotate(-2.5deg) skewX(0deg);
+  }
+  50% {
+    transform: rotate(3.2deg) skewX(-4deg);
+  }
+}
+@keyframes fx-wake-glide {
+  0%, 100% {
+    transform: translateX(0px);
+    opacity: 0.88;
+  }
+  50% {
+    transform: translateX(-4px);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-dw-boat-stage.lit .fx-dw-boat-inner,
+  .fx-dw-boat-stage.lit .boat-oar,
+  .fx-dw-boat-stage.lit .boat-flag,
+  .fx-dw-boat-stage.lit .boat-wake {
+    animation: none;
+  }
+}
+[data-still] .fx-dw-boat-stage.lit .fx-dw-boat-inner,
+[data-still] .fx-dw-boat-stage.lit .boat-oar,
+[data-still] .fx-dw-boat-stage.lit .boat-flag,
+[data-still] .fx-dw-boat-stage.lit .boat-wake {
+  animation: none;
+}
+
+.fx-send-hook[data-festival="duanwu"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 2px 5px rgba(14, 96, 68, 0.32));
+  animation: fx-zongzi-bob 3.8s ease-in-out infinite;
+}
+[data-theme="dark"] .fx-send-hook[data-festival="duanwu"][data-emblem="1"] .fx-send-emblem {
+  filter: drop-shadow(0 0 7px rgba(108, 196, 146, 0.3)) drop-shadow(0 2px 5px rgba(0, 0, 0, 0.48));
+}
+@keyframes fx-zongzi-bob {
+  0%, 100% {
+    transform: translateY(0.3px) rotate(-0.7deg);
+  }
+  50% {
+    transform: translateY(-1px) rotate(0.9deg);
+  }
+}
+[data-fx-paused="1"] .fx-send-hook[data-festival="duanwu"] .fx-send-emblem,
+[data-fx-paused="1"] .fx-dw-boat-stage.lit .fx-dw-boat-inner,
+[data-fx-paused="1"] .fx-dw-boat-stage.lit .boat-oar,
+[data-fx-paused="1"] .fx-dw-boat-stage.lit .boat-flag,
+[data-fx-paused="1"] .fx-dw-boat-stage.lit .boat-wake,
+[data-still] .fx-send-hook[data-festival="duanwu"] .fx-send-emblem {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-send-hook[data-festival="duanwu"] .fx-send-emblem {
+    animation: none;
+  }
+}
+
+.fx-dw-sachet-hit {
+  position: absolute;
+  left: -10px;
+  top: 2px;
+  width: 18px;
+  height: 42px;
+  z-index: 7;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
