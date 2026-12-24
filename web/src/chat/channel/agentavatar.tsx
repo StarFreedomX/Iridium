@@ -74,7 +74,7 @@ export function AgentAvatarDialog({
   const faces = useCarried<Record<string, string>>("faces");
   const liveFace = useFaceSrc(local ?? "");
   const hasLiveFaceKey = local !== undefined && faces !== undefined && Object.prototype.hasOwnProperty.call(faces, local);
-  const loginFallback = appsData?.logins.find((l) => loginID(l, appsData.apps) === a.member)?.avatar ?? "";
+  const loginFallback = appsData?.logins.find((l) => loginID(l) === a.member)?.avatar ?? "";
   const isAndroidApp = inApp() && (app?.os === "android" || /Android/i.test(navigator.userAgent));
 
   const face = profile?.face;

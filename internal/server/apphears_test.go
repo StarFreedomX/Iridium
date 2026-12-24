@@ -18,9 +18,8 @@ import (
 func TestAppHearsItsChannels(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	var tok api.Token
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &tok)
-	bot := l.botOf(tok.App.ID)
+	tok := l.madeBot(api.NewApp{Name: "koishi"})
+	bot := l.s.personID(tok.App.ID)
 	w := l.satoriDial(nil)
 	w.send(satori.OpIdentify, satori.Identify{Token: tok.Token})
 	var ready satori.Ready
@@ -29,7 +28,7 @@ func TestAppHearsItsChannels(t *testing.T) {
 	}
 
 	open := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{"*"}, On: onFrom("*")}})
-	room := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{l.s.self + "/*", l.s.loginID(tok.App.ID, bot)}, On: onFrom("*")}})
+	room := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{l.s.self + "/*", bot}, On: onFrom("*")}})
 	added := w.event(func(ev satori.Event) bool { return strings.HasPrefix(ev.Type, "guild-member-") })
 	if added.Type != "guild-member-added" || added.Channel == nil || added.Channel.ID != room || added.User == nil || added.User.ID != bot || added.Guild == nil {
 		t.Fatalf("added: %+v", added)
@@ -92,7 +91,7 @@ func TestAppTurnLaunch(t *testing.T) {
 	var ms api.ChannelMembers
 	l.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude}, &ms)
 	agent, nick := ms.Members[len(ms.Members)-1].Session, ms.Members[len(ms.Members)-1].Nick
-	bot := l.newApp("bot")
+	bot := l.newBot("bot")
 	l.setBotOwner(bot.App.ID)
 	l.nameIn(room, bot.App.ID)
 	if code, _ := l.send(bot.Token, room, api.Send{Text: "@" + nick + " hi"}); code != 200 {
@@ -109,7 +108,7 @@ func TestAppTurnLaunch(t *testing.T) {
 		t.Fatalf("members: %+v", ms)
 	}
 	for _, p := range l.s.ch.People(pal) {
-		if strings.HasPrefix(p, bot.App.ID+"/") {
+		if p == l.s.personID(bot.App.ID) {
 			t.Errorf("the new one's people name the app: %v", l.s.ch.People(pal))
 		}
 	}
@@ -119,20 +118,4 @@ func TestAppTurnLaunch(t *testing.T) {
 	if code := l.sat(bot.Token, "channel.get", map[string]any{"channel_id": room}, nil); code != 200 {
 		t.Errorf("the app's channel: %d", code)
 	}
-}
-
-// botOf is the one login of app (an app made by hand: bot).
-func (l *live) botOf(app string) string {
-	l.t.Helper()
-	ls, err := l.s.st.Logins()
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	for _, x := range ls {
-		if x.App == app {
-			return x.ID
-		}
-	}
-	l.t.Fatalf("no login of %s", app)
-	return ""
 }

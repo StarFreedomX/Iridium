@@ -12,10 +12,8 @@ const (
 
 func known() Known {
 	return Known{
-		Self:   self,
-		Linked: func(n string) bool { return n == peer },
-		Bot:    func(app string) bool { return app == "bot1" },
-		Login:  func(l string) bool { return l == "kumo" },
+		Self:  self,
+		Login: func(l string) bool { return l == "kumo" || l == "bot:1" },
 	}
 }
 
@@ -42,12 +40,14 @@ func TestForms(t *testing.T) {
 		self + "/kumo":          Person,
 		self + "/agent:s1":      Agent,
 		self + "/script:build":  Script,
-		self + "/bot1/u1":       Bot,
+		self + "/bot:1":         Bot,
+		peer + "/bot:1":         Bot,
+		self + "/bot:":          None,
+		self + "/bot1/u1":       None,
 		peer + "/agent:s2":      Agent,
 		"*":                     None,
 		"agent:*":               None,
 		self + "/*":             None,
-		self + "/bot1/*":        None,
 		"local":                 None,
 		"system":                None,
 		"agent:s1":              None,
@@ -58,11 +58,20 @@ func TestForms(t *testing.T) {
 			t.Errorf("KindOf(%q) = %v, want %v", id, got, want)
 		}
 	}
-	if app, login, ok := AppLogin(self, self+"/bot1/u1"); !ok || app != "bot1" || login != "u1" || known().LoginID(app, login) != self+"/bot1/u1" {
-		t.Errorf("a bot's login: %q %q %v", app, login, ok)
+	// The app a login speaks by here, and back: a node's by the node, a Bot of this one by itself.
+	for id, want := range map[string][2]string{
+		self + "/kumo":     {self, "kumo"},
+		self + "/bot:1":    {"bot:1", "bot:1"},
+		peer + "/kumo":     {peer, "kumo"},
+		peer + "/bot:1":    {peer, "bot:1"},
+		peer + "/agent:s2": {peer, "agent:s2"},
+	} {
+		if app, login, ok := AppLogin(self, id); !ok || app != want[0] || login != want[1] || LoginID(self, app, login) != id {
+			t.Errorf("AppLogin(%q) = %q %q %v", id, app, login, ok)
+		}
 	}
-	if app, login, ok := AppLogin(self, peer+"/kumo"); !ok || app != peer || login != "kumo" || known().LoginID(app, login) != peer+"/kumo" {
-		t.Errorf("another node's person: %q %q %v", app, login, ok)
+	if node, login, ok := BotLogin(peer + "/bot:1"); !ok || node != peer || login != "bot:1" {
+		t.Errorf("another node's Bot: %q %q %v", node, login, ok)
 	}
 	if _, _, ok := AppLogin(self, self+"/agent:s1"); ok {
 		t.Error("an agent of this node as a login")
@@ -78,14 +87,14 @@ func TestForms(t *testing.T) {
 		want    bool
 	}{
 		{"*", self + "/kumo", true},
-		{"*", self + "/bot1/u1", true},
+		{"*", self + "/bot:1", false},
 		{"*", self + "/agent:s1", false},
 		{"agent:*", peer + "/agent:s2", true},
 		{self + "/*", self + "/kumo", true},
 		{self + "/*", peer + "/kumo", false},
-		{self + "/*", self + "/bot1/u1", false},
-		{self + "/bot1/*", self + "/bot1/u1", true},
-		{self + "/bot1/*", self + "/bot2/u1", false},
+		{self + "/*", self + "/bot:1", false},
+		{peer + "/*", peer + "/bot:1", false},
+		{self + "/bot:1", self + "/bot:1", true},
 	} {
 		if got := Matches(c.set, c.id); got != c.want {
 			t.Errorf("Matches(%q, %q) = %v", c.set, c.id, got)
@@ -97,8 +106,8 @@ func TestForms(t *testing.T) {
 // ShortError (bad_id) that says the whole one where there is one.
 func TestParse(t *testing.T) {
 	k := known()
-	for _, id := range []string{self + "/kumo", self + "/agent:s1", peer + "/kumo", peer + "/agent:s2", self + "/bot1/u1",
-		self + "/script:build", "*", "agent:*", self + "/*", self + "/bot1/*", "local", "system"} {
+	for _, id := range []string{self + "/kumo", self + "/agent:s1", peer + "/kumo", peer + "/agent:s2", self + "/bot:1", peer + "/bot:1",
+		self + "/script:build", "*", "agent:*", self + "/*", "local", "system"} {
 		if got, err := k.Parse(id); err != nil || got != id {
 			t.Errorf("Parse(%q) = %q, %v", id, got, err)
 		}
@@ -108,7 +117,7 @@ func TestParse(t *testing.T) {
 		"script:build": self + "/script:build",
 		"kumo":         self + "/kumo",
 		"ir_web/kumo":  self + "/kumo",
-		"bot1/u1":      self + "/bot1/u1",
+		"bot:1":        self + "/bot:1",
 	} {
 		_, err := k.Parse(id)
 		var e *ShortError

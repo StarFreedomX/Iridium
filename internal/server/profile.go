@@ -420,10 +420,10 @@ func (s *Server) channelProfile(ch string) api.Profile {
 }
 
 // personProfile is the card of the login or the app id; ok false if there is none such.
-// cardID is the ID a person's or an app's card is by (docs/node.md "身份"): a person of this
-// node "<self>/<login>", an app its own ID, the host "local".
+// cardID is the ID a person's or an app's card is by (docs/node.md "身份"): a person or Bot of
+// this node "<self>/<login>", an app its own ID, the host "local".
 func (s *Server) cardID(info gate.EndpointInfo) string {
-	if info.Kind == gate.KindPanel {
+	if info.Kind != gate.KindChannel {
 		return s.personID(info.ID)
 	}
 	return info.ID
@@ -826,7 +826,7 @@ func (s *Server) waitPersonOf(ch, member string) channel.WaitWho {
 				who.Avatar = p.Avatar
 			}
 		} else {
-			who.Avatar = s.botFace(app, login)
+			who.Avatar = s.loginAvatarURL(app, login)
 		}
 	}
 	if who.Name == "" {

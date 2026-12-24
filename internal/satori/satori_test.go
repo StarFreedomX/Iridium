@@ -926,8 +926,8 @@ func TestAskButtons(t *testing.T) {
 		t.Errorf("what it asked: %+v", a)
 	}
 	w.want(OpEvent, &ev)
-	if ev.Type != "interaction/button" || ev.Button.ID != card+"#allow" || ev.User.ID != "u2" {
-		t.Fatalf("interaction/button: %+v", ev)
+	if ev.Type != "interaction/button" || ev.Button.ID != card+"#allow" || ev.User.ID != "app1/u2" {
+		t.Fatalf("interaction/button: %+v by %+v", ev, ev.User)
 	}
 	w.want(OpEvent, nil)
 	r.s.AskOver("s1", "r1")

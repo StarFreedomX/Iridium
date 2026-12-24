@@ -76,17 +76,13 @@ func TestAccessRoles(t *testing.T) {
 		kind    api.NeedKind
 		yes, no []byte
 	}{
-		{api.NeedInvite, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppJoin, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedLoginJoin, []byte{'D', 'S'}, []byte{'G'}},
+		{api.NeedInvite, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppJoin, []byte{'D', 'S'}, []byte{'G'}},
 		{api.NeedSecretSet, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedSecretUse, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppMake, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedAppToken, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedComputerJoin, []byte{'D', 'S'}, []byte{'G'}}, {api.NeedComputerLeave, []byte{'D', 'S'}, []byte{'G'}},
 	} {
 		req := api.Need{Kind: tc.kind, Name: "test", Asker: "tester"}
 		if tc.kind == api.NeedSecretUse {
 			// One every login with host bash uses, in the host's turn.
 			req.Secrets, req.Origin = []string{"ROLES"}, gate.HostID
-		}
-		if tc.kind == api.NeedLoginJoin {
-			req.App = &w.bot.App
-			req.Login = "pending"
 		}
 		n := s.asks.addNeed(req)
 		path := "/v1/internal/needs/" + n.ID

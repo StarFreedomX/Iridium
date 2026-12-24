@@ -174,14 +174,7 @@ func (s *Service) render(e entry, app, login string) Event {
 		m.Content = nodeFiles(s.forApp(app, e.session, m.Content, cev), app, login)
 		m.Content += fileElements(app, login, cmp.Or(e.of, e.session), e.files)
 		m.Content = s.unthought(Caller{App: app, Login: login}, m.Content)
-		m.User = s.ownUser(app, m.User)
 		ev.Message = &m
-	}
-	ev.User, ev.Operator = s.ownUser(app, ev.User), s.ownUser(app, ev.Operator)
-	if d := ev.XData; d != nil && (d.User != nil || d.Operator != nil) {
-		x := *d
-		x.User, x.Operator = s.ownUser(app, d.User), s.ownUser(app, d.Operator)
-		ev.XData = &x
 	}
 	return ev
 }

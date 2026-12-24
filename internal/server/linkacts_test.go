@@ -378,21 +378,16 @@ func TestLinkRemoteFree(t *testing.T) {
 
 // The apps and logins among the people of a channel another Iridium shares (kumo #5108: 唤醒's
 // list there is made as here), read from B by the members' route A answers for its own page too:
-// those among that channel's people and no other app of A's, by their ids (an app its own, its
-// login "<node>/<app>/<login>", B itself A's Link "<node>/<B there>/*"); a sender named by them is
+// those among that channel's people and no other app of A's, by their ids (a Bot
+// "<node>/bot:<id>", B itself A's Link "<node>/<B there>/*"); a sender named by them is
 // the one A has.
 func TestLinkRemotePeopleApps(t *testing.T) {
 	t.Parallel()
 	b, a := start(t), start(t)
 	node, room, whose := remoteRoom(t, a, b)
 	a.want(200, "web", "POST", "/v1/internal/channels/"+room+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "Mio"}, nil)
-	bot, other := a.newApp("QQ").App.ID, a.newApp("Other").App.ID
+	bot, other := a.newBot("QQ").App.ID, a.newBot("Other").App.ID
 	now := time.Now()
-	for _, l := range [][2]string{{bot, "u1"}, {bot, "u2"}, {other, "x"}} {
-		if _, err := a.s.st.AddApprovedLogin(l[0], l[1], l[1]+"_name", now); err != nil {
-			t.Fatal(err)
-		}
-	}
 	ch := url.PathEscape(node + "/" + room)
 	app := func(ms api.ChannelMembers, id string) (api.ChannelApp, bool) {
 		i := slices.IndexFunc(ms.Apps, func(x api.ChannelApp) bool { return x.ID == id })
@@ -462,18 +457,17 @@ func TestLinkRemotePeopleApps(t *testing.T) {
 	same("*")
 	same(a.s.self + "/*")
 
-	// People chosen: the Bot's one login and B. The Bot by that login alone; the other app, not
-	// among them, is not told.
-	a.want(200, "web", "PUT", "/v1/internal/channels/"+room+"/people", api.People{People: []string{a.s.loginID(bot, "u1"), whose + "/*"}}, nil)
+	// People chosen: the Bot and B. The other Bot, not among them, is not told.
+	a.want(200, "web", "PUT", "/v1/internal/channels/"+room+"/people", api.People{People: []string{a.s.personID(bot), whose + "/*"}}, nil)
 	var here api.ChannelMembers
 	a.want(200, "web", "GET", "/v1/internal/channels/"+room+"/members", nil, &here)
-	if x, ok := app(here, bot); !ok || x.Whole || x.Member != a.s.appMember(bot) || !slices.Equal(logins(here, bot), []string{a.s.loginID(bot, "u1") + " u1_name "}) {
+	if x, ok := app(here, bot); !ok || x.Whole || x.Member != a.s.personID(bot) || !slices.Equal(logins(here, bot), []string{a.s.personID(bot) + " QQ "}) {
 		t.Fatalf("the Bot at A: %+v %+v", here.Apps, here.Logins)
 	}
 	got = api.ChannelMembers{}
 	b.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &got)
-	if x, ok := app(got, bot); !ok || x.Whole || !slices.Equal(logins(got, bot), []string{node + "/" + bot + "/u1 u1_name " + node}) {
-		t.Fatalf("the Bot at B, one login named: %+v %+v", got.Apps, got.Logins)
+	if x, ok := app(got, bot); !ok || x.Whole || !slices.Equal(logins(got, bot), []string{node + "/" + bot + " QQ " + node}) {
+		t.Fatalf("the Bot at B: %+v %+v", got.Apps, got.Logins)
 	}
 	if _, ok := app(got, other); ok || len(logins(got, other)) != 0 {
 		t.Fatalf("an app not among its people told to B: %+v %+v", got.Apps, got.Logins)
@@ -482,14 +476,14 @@ func TestLinkRemotePeopleApps(t *testing.T) {
 		t.Fatalf("B's %+v %+v, A's %+v %+v", got.Apps, got.Logins, here.Apps, here.Logins)
 	}
 
-	// Named as senders of a wake-up from B: at A the Bot's login and B's app whole, and back.
+	// Named as senders of a wake-up from B: at A the Bot and B's app whole, and back.
 	worker := ""
 	for _, m := range here.Members {
 		if m.Session != "" {
 			worker = m.Session
 		}
 	}
-	from := []string{node + "/" + bot + "/u1", whose + "/*"}
+	from := []string{node + "/" + bot, whose + "/*"}
 	on := []api.Trigger{{Message: &api.MessageTrigger{From: from}}}
 	got, here = api.ChannelMembers{}, api.ChannelMembers{}
 	b.want(200, "web", "PATCH", "/v1/internal/channels/"+ch+"/members/"+url.PathEscape(node+"/agent:"+worker), api.MemberPatch{On: &on}, &got)

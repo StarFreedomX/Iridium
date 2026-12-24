@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, type CSSProperties, type ReactNode } from "
 import { api } from "../../api/client";
 import { t } from "../../i18n";
 import { isComputer, useApps, useMe } from "../../data";
-import type { Agent, ChannelMembers, MemberAccess } from "../../api/types.gen";
+import { TypeBot, type Agent, type ChannelMembers, type MemberAccess } from "../../api/types.gen";
 import { useShownGroups } from "../../guest";
 import { accessQ } from "../../machineroster";
 import { ALL } from "../../memberparts";
@@ -27,7 +27,7 @@ import { hasApp, hasLogin, isLinkPerson, peopleOf } from "./setup";
 import { isFar, NODE_TYPE } from "../../node";
 import { NodeChip, stripNodePrefix, useNode, useNodeByID } from "../../nodebadge";
 
-/** user: their Satori user id (a login's, an app's login's); app: the app they came by. The one card (profilecard.tsx): their
+/** user: their Satori user id (a login's); app: the app they came by. The one card (profilecard.tsx): their
  *  face, name, what they may do here, their accounts bound on other Iridiums. One's own, and a bot's one manages: its name and face changed in place. */
 export function PersonCard({ user, name, avatar, app, call }: { user: string; name: string; avatar?: string; app?: string; call?: (name: string) => void }) {
   const qc = useQueryClient();
@@ -39,7 +39,7 @@ export function PersonCard({ user, name, avatar, app, call }: { user: string; na
   const w = who(user);
   const id = oneID(user);
   const isBotUser = isBotID(user);
-  const localBot = isBotUser && !w.node ? (appsData?.apps ?? []).find((a) => a.id === w.app) : undefined;
+  const localBot = isBotUser && !w.node ? (appsData?.apps ?? []).find((a) => a.id === w.login) : undefined;
   const botEditable = !!localBot && !!me && (me.admin || localBot.owner?.id === me.login);
   const self = !!me && id === me.id && editsSelf(me);
   const saveBot = async (p: { name?: string; avatar?: Blob }) => {
@@ -238,8 +238,8 @@ function rowOf({ member, agent, nick, call, name, avatar, node }: { member: stri
   return w.kind === "agent" ? { ...row, session: w.session!, call: call || member } : { ...row, person: true };
 }
 
-/** A channel's people and apps as an @ names them (peers of its agents): each login among its
- *  people, each app whose all are, each by its ID (who.ts loginID; an app's all "<prefix>/*", appPrefix); no computer (not
+/** A channel's people and Bots as an @ names them (peers of its agents): each login among its
+ *  people, each node whose all are, each by its ID (who.ts loginID; a node's all "<node>/*"); no computer (not
  *  invited, the owner, 2026-11-14). A login of this page's own app has no app named beside it
  *  (kumo, 2026-12-07: Ir-Web on every row). A node's agents among them are agents' rows (rowOf;
  *  kumo, 2026-12-08: Kaede was a person). */
@@ -264,7 +264,7 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
     } else {
       const ps = peopleOf(members);
       for (const a of apps?.apps ?? []) {
-        if (isComputer(a)) continue;
+        if (isComputer(a) || a.type === TypeBot) continue;
         // All of this page's logins are no one to name: each of them is here (kumo, 2026-12-08:
         // never Ir-Web).
         const app = appPrefix(a);
@@ -281,6 +281,8 @@ export function usePeople(members?: ChannelMembers): AgentRow[] {
         }
       }
     }
+    // The Bots in it, this Iridium's and another's: members by their own IDs, none of everyone.
+    for (const b of members.bots ?? []) if (!out.some((r) => r.member === b.member)) out.push(rowOf({ member: b.member, nick: b.name, name: "", avatar: b.avatar, node: b.node }));
     // A bound pair's two logins are one row (docs/link.md "账号绑定"): its name and face, no node.
     const seen = new Set<string>();
     return out.flatMap((r) => {

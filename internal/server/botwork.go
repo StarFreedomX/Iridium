@@ -17,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -106,21 +107,14 @@ func (s *Server) botAdmin(c caller) bool {
 	return c.person() && !c.byAgent() && c.script == "" && s.adminBash(c)
 }
 
-// Bind to an approval, not just a reusable login name.
+// botApproval is when Bot id of this node was made; zero, there is none. A grant is bound to it.
 func (s *Server) botApproval(id string) time.Time {
-	app, login, ok := s.appLoginOf(id)
-	if !ok || id != s.self+"/"+app+"/"+login || !validLogin(login) || login == "*" || app == s.self {
+	node, bot, ok := ident.BotLogin(id)
+	if !ok || node != s.self {
 		return time.Time{}
 	}
-	info, ok := s.gate().Endpoint(app)
-	if !ok || info.Kind != gate.KindChannel || info.Host() || isNode(info) || s.isComputer(info) {
-		return time.Time{}
-	}
-	l, ok, err := s.st.Login(app, login)
-	if err != nil || !ok {
-		return time.Time{}
-	}
-	return l.ApprovedAt
+	info, _ := s.gate().Endpoint(bot)
+	return info.ApprovedAt
 }
 
 func (s *Server) botPrincipal(by string) (caller, bool) {
@@ -323,24 +317,10 @@ type botPanel struct {
 
 func (s *Server) botOptions(c caller, ch string, grants []botGrant) (botPanel, error) {
 	out := botPanel{Bots: []botOption{}, Targets: []string{place.At("", s.ownName())}, Grants: grants}
-	logins, err := s.st.Logins()
-	if err != nil {
-		return out, err
-	}
-	for _, l := range logins {
-		id := s.loginID(l.App, l.ID)
-		if l.ApprovedAt.IsZero() || s.botApproval(id).IsZero() {
-			continue
+	for _, e := range s.gate().Access().Endpoints {
+		if id := s.personID(e.ID); isBot(e) && (ch == "" || s.botIn(ch, id)) {
+			out.Bots = append(out.Bots, botOption{id, e.Name})
 		}
-		if ch != "" && !s.named(caller{Identity: s.identity(l.App, l.ID, l.Name)}, ch) {
-			continue
-		}
-		info, _ := s.gate().Endpoint(l.App)
-		name := info.Name
-		if l.Name != "" && l.Name != name {
-			name += " " + l.Name
-		}
-		out.Bots = append(out.Bots, botOption{id, name})
 	}
 	add := func(target string) {
 		if _, _, ok := s.botTarget(c, target); ok {
@@ -589,8 +569,7 @@ func (s *Server) botWorkUse(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, linked := s.linkOf(c); linked {
 		// One hop. Check the provider's live grant before touching the target.
-		_, login, valid := strings.Cut(strings.TrimPrefix(op.Bot, c.App+"/"), "/")
-		if !strings.HasPrefix(op.Bot, c.App+"/") || !valid || !validLogin(login) {
+		if node, _, bot := ident.BotLogin(op.Bot); !bot || node != c.App {
 			s.forbid(w, r, errNonGuestOnly)
 			return
 		}
@@ -617,7 +596,7 @@ func (s *Server) botWorkUse(w http.ResponseWriter, r *http.Request) {
 		s.logf("bot work: %s %q by %s for %s at %s", g.ID, op.Op, g.Bot, g.By, g.Target)
 		if g.Node != "" {
 			setJSON(r, op)
-			s.nodeSent(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, p)), g.Node, "/v1/internal/bot-work/"+g.ID, nil, nil)
+			s.nodeSent(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, p)), g.Node, "/v1/internal/bot-work/"+g.ID, nil)
 			return
 		}
 		c = p

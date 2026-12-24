@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
 
@@ -26,11 +27,13 @@ var (
 type EndpointInfo struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
-	Kind        string `json:"kind"`             // KindPanel (a login of this node) or KindChannel (an app)
+	Kind        string `json:"kind"`             // KindPanel (a person), KindBot (a Bot) or KindChannel (an app)
 	Type        string `json:"type,omitempty"`   // an app's type, display only
 	Avatar      string `json:"avatar,omitempty"` // URL with a version, for <img src>
 	Owner       string `json:"owner,omitempty"`  // an app's owner, a login of this node (Endpoint.Owner)
 	OwnerManual bool   `json:"-"`
+	// Token: it has a TOKEN (a Bot without one: no program connects to it).
+	Token bool `json:"-"`
 
 	Aliases    []string  `json:"aliases,omitempty"` // an app's old names (Endpoint.Aliases)
 	Online     int       `json:"online,omitempty"`  // tracked live connections
@@ -49,6 +52,8 @@ func (g *Gate) IdentityOf(e EndpointInfo) Identity {
 		return g.Host()
 	case e.Kind == KindPanel:
 		return Identity{App: g.cfg.Self, Login: e.ID, Name: e.Name, Self: g.cfg.Self, Node: true}
+	case e.Kind == KindBot:
+		return Identity{App: e.ID, Login: e.ID, Name: e.Name, Self: g.cfg.Self, Bot: true}
 	}
 	return Identity{App: e.ID, Name: e.Name, Self: g.cfg.Self, Node: e.ID == g.cfg.Self || e.Type == TypeIridium}
 }
@@ -66,7 +71,7 @@ type Profile struct {
 }
 
 func infoOf(e Endpoint) EndpointInfo {
-	info := EndpointInfo{ID: e.ID, Name: e.Name, Kind: e.Kind, Type: e.Type, Owner: e.Owner, OwnerManual: e.OwnerManual, Aliases: slices.Clone(e.Aliases),
+	info := EndpointInfo{ID: e.ID, Name: e.Name, Kind: e.Kind, Type: e.Type, Owner: e.Owner, OwnerManual: e.OwnerManual, Token: e.TokenHash != "", Aliases: slices.Clone(e.Aliases),
 		CreatedAt: e.CreatedAt, LastSeenAt: e.LastSeenAt, ApprovedAt: e.ApprovedAt}
 	if e.AvatarVersion != "" {
 		info.Avatar = "/_ir/avatar/" + e.ID + "?v=" + e.AvatarVersion
@@ -89,6 +94,49 @@ func (g *Gate) CreateWebLogin(name string) (EndpointInfo, error) {
 		return EndpointInfo{}, err
 	}
 	g.log.Info("gate: person added", "endpoint", e.ID, "name", e.Name)
+	return infoOf(e), nil
+}
+
+// CreateBot registers a new Bot of this node named name (unique among them), made by owner (a
+// person of this node, "" none): a login as a person is, with no TOKEN yet (RenewToken gives one).
+func (g *Gate) CreateBot(name, owner string) (EndpointInfo, error) {
+	now, held := g.now(), g.nameHeld(name)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n, err := g.checkNameLocked(name, KindBot, "", "")
+	if err != nil {
+		return EndpointInfo{}, err
+	}
+	if held {
+		return EndpointInfo{}, ErrNameTaken
+	}
+	if o, ok := g.st.endpoints[owner]; owner != "" && (!ok || o.Kind != KindPanel) {
+		return EndpointInfo{}, ErrNotFound
+	}
+	e := Endpoint{ID: ident.BotPrefix + g.newEndpointIDLocked(), Name: n, Kind: KindBot, Owner: owner, CreatedAt: now, ApprovedAt: now}
+	if err := g.commitLocked(Change{Endpoints: []Endpoint{e}}); err != nil {
+		return EndpointInfo{}, err
+	}
+	g.log.Info("gate: Bot added", "endpoint", e.ID, "name", e.Name)
+	return infoOf(e), nil
+}
+
+// DropToken takes Bot id's TOKEN away: its connections are closed, itself stays.
+func (g *Gate) DropToken(id string) (EndpointInfo, error) {
+	g.mu.Lock()
+	e, ok := g.st.endpoints[id]
+	if !ok || e.Kind != KindBot {
+		g.mu.Unlock()
+		return EndpointInfo{}, ErrNotFound
+	}
+	e.TokenHash = ""
+	err := g.commitLocked(Change{Endpoints: []Endpoint{e}})
+	g.mu.Unlock()
+	if err != nil {
+		return EndpointInfo{}, err
+	}
+	g.closeConns(func(c *conn) bool { return c.of(e.ID) })
+	g.log.Info("gate: Bot TOKEN dropped", "endpoint", e.ID, "name", e.Name)
 	return infoOf(e), nil
 }
 
@@ -135,19 +183,9 @@ func (g *Gate) SetAppToken(id, token string) error {
 	return g.commitLocked(Change{Endpoints: []Endpoint{e}})
 }
 
-// CreateToken makes a new app by name and gives its TOKEN: ErrNameTaken if an app has name. Each
-// pairing is a new app: none is found again by its name (docs/node.md "名字").
-func (g *Gate) CreateToken(name string) (EndpointInfo, string, error) {
-	return g.createToken("", name, "")
-}
-
-// CreateNewToken is CreateToken.
-func (g *Gate) CreateNewToken(name string) (EndpointInfo, string, error) {
-	return g.createToken("", name, "")
-}
-
-// CreateApp makes a new app by name, shown as typ (display only), and gives its TOKEN: a pairing
-// allowed. ErrNameTaken if an app has name.
+// CreateApp makes a new app of type typ by name and gives its TOKEN: a pairing allowed.
+// ErrNameTaken if an app of that type has name. Each pairing is a new app: none is found again by
+// its name (docs/node.md "名字").
 func (g *Gate) CreateApp(name, typ string) (EndpointInfo, string, error) {
 	return g.createToken("", name, typ)
 }
@@ -189,7 +227,7 @@ func (g *Gate) SetType(id, typ string) (EndpointInfo, error) {
 	return infoOf(e), nil
 }
 
-// SetOwner sets the owner at pairing. An empty login clears the owner.
+// SetOwner sets the owner of an app at pairing, or of a Bot. An empty login clears the owner.
 func (g *Gate) SetOwner(id, login string) (EndpointInfo, error) {
 	return g.setOwner(id, login, nil)
 }
@@ -203,7 +241,7 @@ func (g *Gate) setOwner(id, login string, previous *string) (EndpointInfo, error
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	e, ok := g.st.endpoints[id]
-	if !ok || e.Kind != KindChannel {
+	if !ok || !e.speaks() {
 		return EndpointInfo{}, ErrNotFound
 	}
 	if previous != nil && e.Owner != *previous {
@@ -227,13 +265,13 @@ func (g *Gate) setOwner(id, login string, previous *string) (EndpointInfo, error
 	return infoOf(e), nil
 }
 
-// RenewToken gives app id a new TOKEN (an update pairing allowed): the old one stops working and
-// its connections are closed; its name, usage and permissions stay.
+// RenewToken gives app or Bot id a new TOKEN: the old one, if any, stops working and its
+// connections are closed; its name, usage and permissions stay.
 func (g *Gate) RenewToken(id string) (EndpointInfo, string, error) {
 	token := newChannelToken()
 	g.mu.Lock()
 	e, ok := g.st.endpoints[id]
-	if !ok || e.Kind != KindChannel {
+	if !ok || !e.speaks() {
 		g.mu.Unlock()
 		return EndpointInfo{}, "", ErrNotFound
 	}
@@ -348,8 +386,8 @@ func (g *Gate) endpointLocked(id string) (Endpoint, bool) {
 		return e, true
 	}
 	if rest, ok := strings.CutPrefix(id, g.cfg.Self+"/"); ok {
-		if e, ok := g.st.endpoints[rest]; ok && e.Kind == KindPanel {
-			return e, true // a person of this node
+		if e, ok := g.st.endpoints[rest]; ok && e.login() {
+			return e, true
 		}
 	}
 	return Endpoint{}, false
@@ -375,7 +413,7 @@ func (g *Gate) ByToken(tok string) (EndpointInfo, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	for _, e := range g.st.endpoints {
-		if e.Kind == KindChannel && e.ID != g.cfg.Self && e.TokenHash != "" && hashEqual(e.TokenHash, h) {
+		if e.speaks() && e.ID != g.cfg.Self && e.TokenHash != "" && hashEqual(e.TokenHash, h) {
 			return infoOf(e), true
 		}
 	}
@@ -421,12 +459,29 @@ func (g *Gate) CheckName(name, typ string) (string, error) {
 	return g.checkNameLocked(name, KindChannel, typ, "")
 }
 
+// CheckBotName returns the stored form of name if no login of this node has it, for a Bot.
+func (g *Gate) CheckBotName(name string) (string, error) {
+	if g.nameHeld(name) {
+		return "", ErrNameTaken
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.checkNameLocked(name, KindBot, "", "")
+}
+
 // CheckLoginName returns the stored form of name if no login of this node has it (an invite's names
 // are package webapp's to check).
 func (g *Gate) CheckLoginName(name string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.checkNameLocked(name, KindPanel, "", "")
+}
+
+// nameHeld: an invite of this node holds name. Asked before the lock: the web layer calls in here
+// holding its own.
+func (g *Gate) nameHeld(name string) bool {
+	n, err := NormalizeName(name)
+	return err == nil && g.cfg.LoginNameTaken != nil && g.cfg.LoginNameTaken(n)
 }
 
 // UpdateProfile changes the name and/or avatar of the endpoint ref (ID or name):
@@ -440,12 +495,7 @@ func (g *Gate) UpdateProfile(ref string, p Profile) (EndpointInfo, error) {
 			return EndpointInfo{}, err
 		}
 	}
-	// A name an invite of this node holds, asked before the lock: the web layer calls in here
-	// holding its own.
-	held := false
-	if n, err := NormalizeName(deref(p.Name)); p.Name != nil && err == nil && g.cfg.LoginNameTaken != nil {
-		held = g.cfg.LoginNameTaken(n)
-	}
+	held := p.Name != nil && g.nameHeld(*p.Name)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if IsHostRef(ref) || g.isHostNameLocked(ref) {
@@ -461,7 +511,7 @@ func (g *Gate) UpdateProfile(ref string, p Profile) (EndpointInfo, error) {
 		if err != nil {
 			return EndpointInfo{}, err
 		}
-		if held && e.Kind == KindPanel {
+		if held && e.login() {
 			return EndpointInfo{}, ErrNameTaken
 		}
 		if e.Kind == KindChannel {
@@ -534,9 +584,9 @@ func (g *Gate) findLocked(ref string) (Endpoint, bool) {
 	if e, ok := g.st.endpoints[ref]; ok {
 		return e, true
 	}
-	// By its ID here: a person "<self>/<login>" (or its name).
+	// By its ID here: a login "<self>/<login>" (or a person's name).
 	if rest, ok := strings.CutPrefix(ref, g.cfg.Self+"/"); ok {
-		if e, ok := g.st.endpoints[rest]; ok && e.Kind == KindPanel {
+		if e, ok := g.st.endpoints[rest]; ok && e.login() {
 			return e, true
 		}
 		return g.byNameLocked(rest, KindPanel)
@@ -563,7 +613,7 @@ func (g *Gate) appNamedLocked(name string) (e Endpoint, ok, done bool) {
 	return Endpoint{}, false, true
 }
 
-// matchLocked are the apps whose name is name.
+// matchLocked are the apps and Bots whose name is name.
 func (g *Gate) matchLocked(name string) []Endpoint {
 	n, err := NormalizeName(name)
 	if err != nil {
@@ -572,7 +622,7 @@ func (g *Gate) matchLocked(name string) []Endpoint {
 	k := nameKey(n)
 	var out []Endpoint
 	for _, e := range g.st.endpoints {
-		if e.Kind == KindChannel && nameKey(e.Name) == k {
+		if e.speaks() && nameKey(e.Name) == k {
 			out = append(out, e)
 		}
 	}
@@ -601,7 +651,7 @@ func (g *Gate) FindAppWhere(ref string, ok func(EndpointInfo) bool) (EndpointInf
 	g.mu.Lock()
 	apps := make([]Endpoint, 0, len(g.st.endpoints))
 	for _, e := range g.st.endpoints {
-		if e.Kind == KindChannel {
+		if e.speaks() {
 			apps = append(apps, e)
 		}
 	}
@@ -643,11 +693,11 @@ func (g *Gate) FindAppWhere(ref string, ok func(EndpointInfo) bool) (EndpointInf
 	return EndpointInfo{}, false
 }
 
-// FindApp is the app ref names: its ID, its name, or a name it had (an alias); never a login.
+// FindApp is the app or Bot ref names: its ID, its name, or a name it had (an alias); never a person.
 func (g *Gate) FindApp(ref string) (EndpointInfo, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if e, ok := g.st.endpoints[ref]; ok && e.Kind == KindChannel {
+	if e, ok := g.st.endpoints[ref]; ok && e.speaks() {
 		return infoOf(e), true
 	}
 	if e, ok, done := g.appNamedLocked(ref); done {
@@ -675,7 +725,8 @@ func (g *Gate) byNameLocked(name, kind string) (Endpoint, bool) {
 }
 
 // checkNameLocked normalizes raw and checks that no other of its kind (but exceptEndpoint) holds
-// it: names are unique among apps, and among this node's logins.
+// it: names are unique among apps, and among this node's logins, its people and Bots together
+// (words call either by it).
 func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, error) {
 	n, err := NormalizeName(raw)
 	if err != nil {
@@ -684,7 +735,7 @@ func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, e
 	k := nameKey(n)
 	class := nameClass(typ)
 	for _, e := range g.st.endpoints {
-		if e.Kind == kind && e.ID != exceptEndpoint && nameKey(e.Name) == k && (kind != KindChannel || nameClass(e.Type) == class) {
+		if e.login() == (kind != KindChannel) && e.ID != exceptEndpoint && nameKey(e.Name) == k && (e.login() || nameClass(e.Type) == class) {
 			return "", ErrNameTaken
 		}
 	}
@@ -696,7 +747,7 @@ func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, e
 		return "", ErrNameTaken
 	}
 	// This node's own name: a node's is unique among the nodes, this one too.
-	if kind == KindChannel && g.cfg.NodeName != nil {
+	if kind != KindPanel && g.cfg.NodeName != nil {
 		if own := g.cfg.NodeName(); own != "" && nameKey(own) == k {
 			return "", fmt.Errorf("%w (%w)", ErrNameTaken, ErrOwnName)
 		}
@@ -731,11 +782,4 @@ func (g *Gate) newEndpointIDLocked() string {
 			return id
 		}
 	}
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }

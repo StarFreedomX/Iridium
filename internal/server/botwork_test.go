@@ -21,18 +21,14 @@ const workRoute = "/v1/internal/bot-work"
 
 func workBot(t *testing.T, l *live) (string, string) {
 	t.Helper()
-	app := l.newApp("build")
-	for _, login := range []string{"main", "other"} {
-		if ok, err := l.s.st.AddApprovedLogin(app.App.ID, login, login, time.Now()); !ok || err != nil {
-			t.Fatal(err)
-		}
-	}
-	return app.Token, l.s.loginID(app.App.ID, "main")
+	app := l.newBot("build")
+	return app.Token, l.s.personID(app.App.ID)
 }
 
 func TestBotWork(t *testing.T) {
 	l := start(t)
 	token, bot := workBot(t, l)
+	tokens := map[string]string{"main": token, "other": l.newBot("other").Token}
 	spec := botWorkSpec{Access: "shell", Bot: bot, Target: atRef("")}
 	l.want(400, "web", "POST", workRoute, spec, nil)
 	spec.Channel = l.create(200, "web", api.NewSession{Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{l.s.self + "/*", bot}}})
@@ -52,7 +48,7 @@ func TestBotWork(t *testing.T) {
 		e := ws.event(func(e satori.Event) bool {
 			return e.Type == "internal" && e.XData != nil && e.XData.Type == "bot-work-changed"
 		})
-		if e.Login == nil || e.Login.User.ID != "main" || e.Message != nil {
+		if e.Login == nil || e.Login.User.ID != bot || e.Message != nil {
 			t.Fatal("wrong notification")
 		}
 	}
@@ -67,17 +63,17 @@ func TestBotWork(t *testing.T) {
 	if g.Permanent || g.Expires.IsZero() {
 		t.Fatalf("task: %+v", g)
 	}
-	call := func(code int, login, method, path string, body, out any) {
+	call := func(code int, who, method, path string, body, out any) {
 		t.Helper()
-		if got := l.asLogin(token, login, method, workRoute+path, body, out); got != code {
-			t.Fatalf("%s %s by %s: %d want %d", method, path, login, got, code)
+		if got := l.asLogin(tokens[who], "", method, workRoute+path, body, out); got != code {
+			t.Fatalf("%s %s by %s: %d want %d", method, path, who, got, code)
 		}
 	}
 	call(403, "main", "POST", "", spec, nil)
 	var grants []botGrant
 	call(200, "other", "GET", "", nil, &grants)
 	if len(grants) != 0 {
-		t.Fatal("visible to another login")
+		t.Fatal("visible to another Bot")
 	}
 	call(200, "main", "GET", "", nil, &grants)
 	if len(grants) != 1 || grants[0].ID != g.ID {
@@ -85,9 +81,7 @@ func TestBotWork(t *testing.T) {
 	}
 	run := botOperation{Channel: spec.Channel, Message: spec.Message, Op: "run", Line: "printf 'ok'", Cwd: l.work}
 	path := "/" + g.ID
-	for _, login := range []string{"", "other"} {
-		call(403, login, "POST", path, run, nil)
-	}
+	call(403, "other", "POST", path, run, nil)
 	var duplicate botGrant
 	l.want(200, "web", "POST", workRoute, spec, &duplicate)
 	if g.ID != duplicate.ID || !duplicate.Expires.Equal(g.Expires) {
@@ -117,7 +111,7 @@ func TestBotWork(t *testing.T) {
 	appID, _, _ := l.s.appLoginOf(bot)
 	r := httptest.NewRequest("POST", workRoute+path, nil)
 	r.SetPathValue("id", g.ID)
-	r = r.WithContext(gate.NewContext(r.Context(), l.s.identity(appID, "main", "main")))
+	r = r.WithContext(gate.NewContext(r.Context(), l.s.identity(appID, appID, "build")))
 	_, _, admitted, done := l.s.admitBot(r)
 	if done == nil {
 		t.Fatal("not admitted")
@@ -159,14 +153,9 @@ func TestBotWork(t *testing.T) {
 	path = "/" + long.ID
 	call(200, "main", "POST", path, run, nil)
 	call(403, "main", "DELETE", path, nil, nil)
-	app, login, _ := l.s.appLoginOf(bot)
-	if _, err := l.s.st.DeleteLogin(app, login); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.st.AddApprovedLogin(app, login, login, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	call(403, "main", "POST", path, run, nil)
+	// The Bot deleted, its TOKEN is void; the grant is listed till it is ended.
+	l.want(200, "web", "DELETE", "/v1/internal/apps/"+appID, nil, nil)
+	call(401, "main", "POST", path, run, nil)
 	l.want(200, "web", "DELETE", workRoute+path, nil, nil)
 }
 
@@ -195,14 +184,14 @@ func TestBotWorkLink(t *testing.T) {
 	op := botOperation{Op: "run", Cwd: a.work, Line: "pwd", Computer: "ignored"}
 	var sc api.TermScreen
 	path := workRoute + "/" + g.ID
-	if got := b.asLogin(token, "main", "POST", path, op, &sc); got != 200 || sc.Text != a.work {
+	if got := b.asLogin(token, "", "POST", path, op, &sc); got != 200 || sc.Text != a.work {
 		t.Fatalf("remote: %d %+v", got, sc)
 	}
 	lid, _ := a.s.links.Of(b.s.self)
 	if err := a.s.st.ChangeAccess("link:"+lid, g.By, "", &store.Access{All: true, Harness: []string{"*"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.asLogin(token, "main", "POST", path, op, nil); got != 403 {
+	if got := b.asLogin(token, "", "POST", path, op, nil); got != 403 {
 		t.Fatalf("remote after revoke: %d", got)
 	}
 }
@@ -215,20 +204,20 @@ func TestBotWorkComputer(t *testing.T) {
 	spec := botWorkSpec{Access: "shell", Bot: bot, Target: atRef("box"), Permanent: true}
 	l.want(200, "web", "POST", workRoute, spec, &g)
 	op := botOperation{Op: "commit", FileRequest: passthrough.FileRequest{Path: filepath.Join(box.root, "result"), Base: "new", Data: []byte("ok")}}
-	if got := l.asLogin(token, "main", "POST", workRoute+"/"+g.ID, op, nil); got != 200 {
+	if got := l.asLogin(token, "", "POST", workRoute+"/"+g.ID, op, nil); got != 200 {
 		t.Fatalf("commit: %d", got)
 	}
 	if _, err := l.s.gate().SetOwner(box.id, l.addGuest("newowner")); err != nil {
 		t.Fatal(err)
 	}
-	if got := l.asLogin(token, "main", "POST", workRoute+"/"+g.ID, op, nil); got != 403 {
+	if got := l.asLogin(token, "", "POST", workRoute+"/"+g.ID, op, nil); got != 403 {
 		t.Fatalf("transfer: %d", got)
 	}
 	if err := l.s.gate().Revoke(box.id); err != nil {
 		t.Fatal(err)
 	}
 	box.join("box")
-	if got := l.asLogin(token, "main", "POST", workRoute+"/"+g.ID, op, nil); got != 403 {
+	if got := l.asLogin(token, "", "POST", workRoute+"/"+g.ID, op, nil); got != 403 {
 		t.Fatalf("replacement: %d", got)
 	}
 }
@@ -251,7 +240,7 @@ func TestBotWorkGrantor(t *testing.T) {
 		t.Fatalf("create: %d", got)
 	}
 	set(false)
-	if got := l.asLogin(token, "main", "POST", workRoute+"/"+g.ID, botOperation{Op: "run", Line: "true"}, nil); got != 403 {
+	if got := l.asLogin(token, "", "POST", workRoute+"/"+g.ID, botOperation{Op: "run", Line: "true"}, nil); got != 403 {
 		t.Fatalf("grantor lost Bash: %d", got)
 	}
 }
@@ -282,13 +271,13 @@ func TestBotWorkLinkedComputer(t *testing.T) {
 	}
 	op := botOperation{Op: "commit", FileRequest: passthrough.FileRequest{Path: filepath.Join(box.root, "result"), Base: "new", Data: []byte("ok")}}
 	path := workRoute + "/" + g.ID
-	if got := b.asLogin(token, "main", "POST", path, op, nil); got != 200 {
+	if got := b.asLogin(token, "", "POST", path, op, nil); got != 200 {
 		t.Fatalf("commit: %d", got)
 	}
 	if _, err := a.s.st.DropBind(there, here); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.asLogin(token, "main", "POST", path, op, nil); got != 403 {
+	if got := b.asLogin(token, "", "POST", path, op, nil); got != 403 {
 		t.Fatalf("unbound: %d", got)
 	}
 }
@@ -309,7 +298,7 @@ func TestBotWorkLevels(t *testing.T) {
 		file := botOperation{Op: "read", FileRequest: passthrough.FileRequest{Path: filepath.Join(l.work, "test-"+level)}}
 		check := func(op botOperation, code int) {
 			t.Helper()
-			if got := l.asLogin(token, "main", "POST", route, op, nil); got != code {
+			if got := l.asLogin(token, "", "POST", route, op, nil); got != code {
 				t.Fatalf("%q %s: %d want %d", level, op.Op, got, code)
 			}
 		}
@@ -343,7 +332,7 @@ func TestBotWorkLinkRevokedDuringRun(t *testing.T) {
 	b.want(200, "web", "POST", workRoute, spec, &g)
 	done := make(chan int, 1)
 	op := botOperation{Op: "run", Cwd: a.work, Line: "printf ready > started && sleep 12 && printf finished > finished"}
-	go func() { done <- b.asLogin(token, "main", "POST", workRoute+"/"+g.ID, op, nil) }()
+	go func() { done <- b.asLogin(token, "", "POST", workRoute+"/"+g.ID, op, nil) }()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, err := os.Stat(filepath.Join(a.work, "started")); err == nil {
 			break
@@ -390,7 +379,7 @@ func TestBotWorkDoesNotGrantPanel(t *testing.T) {
 			body["line"] = "pwd"
 			body["computer"] = atRef("")
 		}
-		if code := l.asLogin(token, "main", r.method, r.path, body, nil); code != 403 {
+		if code := l.asLogin(token, "", r.method, r.path, body, nil); code != 403 {
 			t.Errorf("%s %s: %d", r.method, r.path, code)
 		}
 	}

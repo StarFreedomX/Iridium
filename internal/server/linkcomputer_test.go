@@ -1044,7 +1044,7 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	}
 
 	// One of B's Bots among its people, as B names it.
-	bot := b.newApp("bot")
+	bot := b.newBot("bot")
 	bots := []string{b.s.self + "/*", b.s.appMember(bot.App.ID)}
 	a.want(200, "web", "PUT", "/v1/internal/channels/"+at(shared)+"/people", api.People{People: bots}, nil)
 	if got := b.s.ch.People(shared); !slices.Contains(got, b.s.appMember(bot.App.ID)) {

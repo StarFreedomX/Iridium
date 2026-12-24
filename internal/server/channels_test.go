@@ -543,7 +543,7 @@ func TestChannelPeople(t *testing.T) {
 	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
 	l.waitReply("web", ch, "ok: first")
 	first := l.agentOf(ch)
-	tok := l.newApp("bot")
+	tok := l.newBot("bot")
 	l.setBotOwner(tok.App.ID)
 	bot := tok.Token
 	// New: the panel's and the host's, no Bot's (the user, 2026-11-13); the Bot, once named.

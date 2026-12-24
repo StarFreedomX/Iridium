@@ -27,7 +27,7 @@ func TestTermRunShells(t *testing.T) {
 	l := serveLive(t, s, cfg, work, func(s *Server, _ config.Config, _ string) { s.Remote = hub; s.WatchMachines() })
 	join := func(name string, o executor.Options) {
 		t.Helper()
-		tok := l.newApp(name)
+		tok := l.newComputer(name)
 		l.mine(tok.App.ID)
 		o.URL, o.Token, o.State, o.Logf = "ws"+strings.TrimPrefix(l.base, "http")+"/v1/internal/exec", tok.Token, filepath.Join(t.TempDir(), "state"), t.Logf
 		// Nothing of Windows on its PATH: no pwsh.

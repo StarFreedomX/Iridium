@@ -173,8 +173,7 @@ func (s *Server) nameOfAuthor(m channel.Message) string {
 }
 
 // nameOfMember is the name member goes by: an agent's own (channel.Service.Shown); Iridium's
-// own words, Iridium; the host, this machine's tag; an app's login, as shownNames has it,
-// else its own.
+// own words, Iridium; the host, this machine's tag; a login, its own.
 func (s *Server) nameOfMember(member string) string {
 	if id, ok := s.sessionOf(member); ok {
 		return cmp.Or(s.ch.Shown(id), member)
@@ -185,11 +184,8 @@ func (s *Server) nameOfMember(member string) string {
 	if member == gate.HostID {
 		return s.Tag(gate.HostID)
 	}
-	if e, ok := s.gate().Endpoint(member); ok && e.Kind == gate.KindPanel && e.Name != "" {
+	if e, ok := s.gate().Endpoint(member); ok && e.Kind != gate.KindChannel && e.Name != "" {
 		return e.Name
-	}
-	if n, ok := s.shownNames()[member]; ok {
-		return n
 	}
 	if app, login, ok := strings.Cut(member, "/"); ok {
 		if l, ok, _ := s.st.Login(app, login); ok && l.Name != "" {

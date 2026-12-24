@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -59,10 +58,7 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 	}
 
 	// Ownerless legacy Bot: zero visibility and zero speak access even when explicitly named.
-	legacy := l.newApp("legacy")
-	if _, err := l.s.st.AddApprovedLogin(legacy.App.ID, "main", "legacy", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	legacy := l.newBot("legacy")
 	l.nameIn(chA, legacy.App.ID)
 	if list := l.sessions(legacy.Token); len(list) != 0 {
 		t.Fatalf("ownerless Bot sees channels: %+v", list)
@@ -72,21 +68,18 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 	}
 
 	// Owned Bot: explicitly named in A and B, and NOT named in chAOpen (which has "*").
-	tok := l.newApp("helper")
-	if _, err := l.s.st.AddApprovedLogin(tok.App.ID, "main", "helper", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	tok := l.newBot("helper")
 	l.setBotOwner(tok.App.ID, owner)
-	botMember := l.s.loginID(tok.App.ID, "main")
+	botMember := l.s.personID(tok.App.ID)
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+chA+"/people", api.People{People: []string{l.s.self + "/*", botMember}}, nil)
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+chB+"/people", api.People{People: []string{l.s.self + "/*", botMember}}, nil)
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+chAOpen+"/people", api.People{People: []string{"*"}}, nil)
 
-	// Even a legacy direct store.Host row for the Bot grants no admin/bash/all rights.
-	if err := l.s.st.ChangeAccess(store.Host, botMember, "", &store.Access{Admin: true, Bash: true, All: true}); err != nil {
-		t.Fatal(err)
+	// It holds no role on the host, nor can one be written for it.
+	if err := l.s.st.ChangeAccess(store.Host, botMember, "", &store.Access{Admin: true, Bash: true, All: true}); err == nil {
+		t.Fatal("a host role written for a Bot")
 	}
-	if got := l.s.can(l.s.identity(tok.App.ID, "main", "helper"), store.Host); got.Admin || got.Bash || got.All {
+	if got := l.s.can(l.botWho(tok), store.Host); got.Admin || got.Bash || got.All {
 		t.Fatalf("Bot retained host rights: %+v", got)
 	}
 
@@ -140,11 +133,7 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 		t.Fatalf("expected 1 connection left online, got %d", n)
 	}
 
-	// Seed a stale login avatar override, then let the non-admin owner update the Bot's app profile.
-	stale := botTestPNG(color.RGBA{R: 255, A: 255})
-	if err := l.s.st.PutAvatar(l.s.loginAvatarKey(tok.App.ID, "main"), stale, "stale1"); err != nil {
-		t.Fatal(err)
-	}
+	// The non-admin owner changes the Bot's face.
 	fresh := botTestPNG(color.RGBA{G: 200, B: 255, A: 255})
 	jsonHdr := http.Header{"Content-Type": {"application/json"}}
 	if code := l.doWith(l.s.webToken, "PUT", "/v1/internal/apps/"+tok.App.ID+"/profile", map[string]string{
@@ -156,9 +145,6 @@ func TestBotOwnerCeilingAndRevocation(t *testing.T) {
 	ev := ws2.event(func(ev satori.Event) bool { return ev.Type == "login-updated" })
 	if ev.Login == nil || ev.Login.User == nil || ev.Login.User.Avatar == "" {
 		t.Fatalf("login-updated missing avatar: %+v", ev)
-	}
-	if _, _, exists, _ := l.s.st.Avatar(l.s.loginAvatarKey(tok.App.ID, "main")); exists {
-		t.Fatalf("stale single-login avatar override was not cleared")
 	}
 	u, ok := (satoriBackend{l.s}).UserOf(botMember)
 	if !ok || !u.IsBot || u.Avatar == "" {
@@ -189,10 +175,7 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 
 	// Give B's Bot an owner who has access to A's shared group, and give the Bot its own avatar.
 	ownerB := b.s.meID()
-	botTok := b.newApp("scout")
-	if _, err := b.s.st.AddApprovedLogin(botTok.App.ID, "main", "scout", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	botTok := b.newBot("scout")
 	b.setBotOwner(botTok.App.ID, ownerB)
 	botImg := botTestPNG(color.RGBA{R: 40, G: 180, B: 90, A: 255})
 	if code := b.doWith(b.s.webToken, "PUT", "/v1/internal/apps/"+botTok.App.ID+"/profile", map[string]string{
@@ -220,28 +203,26 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	}
 
 	// Add B's local Bot to A's shared channel via B's forwarded PUT .../people.
-	localBotMember := b.s.loginID(botTok.App.ID, "main")
+	botID := b.s.personID(botTok.App.ID)
 	b.want(200, "web", "PUT", "/v1/internal/channels/"+url.PathEscape(remoteCh)+"/people", api.People{
-		People: []string{a.s.self + "/*", b.s.self + "/*", localBotMember},
+		People: []string{a.s.self + "/*", b.s.self + "/*", botID},
 	}, nil)
 
-	// On A, the Bot must be stored with Link-safe ID "bot:<app>.<login>" and listed in Bots, not Logins.
-	wantLinkLogin := ident.BotLinkPrefix + botTok.App.ID + ".main"
-	wantLinkMember := b.s.self + "/" + wantLinkLogin
+	// On A the Bot goes by the ID it has on B, listed in Bots, not Logins.
 	var msA api.ChannelMembers
 	a.want(200, "web", "GET", "/v1/internal/channels/"+chShared+"/members", nil, &msA)
-	if slices.ContainsFunc(msA.Logins, func(l api.ChannelLogin) bool { return l.Member == wantLinkMember }) {
+	if slices.ContainsFunc(msA.Logins, func(l api.ChannelLogin) bool { return l.Member == botID }) {
 		t.Fatalf("cross-Link Bot leaked into human Logins: %+v", msA.Logins)
 	}
-	if !slices.ContainsFunc(msA.Bots, func(x api.ChannelBot) bool { return x.Member == wantLinkMember }) {
+	if !slices.ContainsFunc(msA.Bots, func(x api.ChannelBot) bool { return x.Member == botID }) {
 		t.Fatalf("cross-Link Bot missing from A's Bots: %+v", msA.Bots)
 	}
 
-	// On B, GET .../members translates the Bot back to its local ID and live state.
+	// On B, GET .../members says it as B's own.
 	var msB api.ChannelMembers
 	b.want(200, "web", "GET", "/v1/internal/channels/"+url.PathEscape(remoteCh)+"/members", nil, &msB)
-	if !slices.ContainsFunc(msB.Bots, func(x api.ChannelBot) bool { return x.Member == localBotMember && x.Node == "" }) {
-		t.Fatalf("B did not translate its cross-Link Bot back to local ID: %+v", msB.Bots)
+	if !slices.ContainsFunc(msB.Bots, func(x api.ChannelBot) bool { return x.Member == botID && x.Node == "" }) {
+		t.Fatalf("B's own Bot at A is not as its own: %+v", msB.Bots)
 	}
 
 	// Connect B's Bot to Satori WS and send a message into A's shared channel.
@@ -268,21 +249,21 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	for _, m := range page.Data {
 		if strings.Contains(m.Content, "hello across link") {
 			found = true
-			if m.User == nil || m.User.ID != wantLinkMember || !m.User.IsBot {
-				t.Fatalf("message user on A = %+v, want %s IsBot=true", m.User, wantLinkMember)
+			if m.User == nil || m.User.ID != botID || !m.User.IsBot {
+				t.Fatalf("message user on A = %+v, want %s IsBot=true", m.User, botID)
 			}
 		}
 	}
 	if !found {
 		t.Fatalf("message missing on A: %+v", page.Data)
 	}
-	u, ok := (satoriBackend{a.s}).UserOf(wantLinkMember)
+	u, ok := (satoriBackend{a.s}).UserOf(botID)
 	if !ok || !u.IsBot || u.Avatar == "" {
 		t.Fatalf("UserOf cross-Link Bot on A = %+v %v", u, ok)
 	}
 	wantBotImg, _ := b.s.gate().AvatarOf(botTok.App.ID)
 	ownerNormImg, _ := b.s.gate().AvatarOf(ownerB)
-	gotAvatar, _, exists, err := a.s.st.Avatar(a.s.loginAvatarKey(b.s.self, wantLinkLogin))
+	gotAvatar, _, exists, err := a.s.st.Avatar(a.s.loginAvatarKey(b.s.self, botTok.App.ID))
 	if err != nil || !exists || !bytes.Equal(gotAvatar, wantBotImg) || bytes.Equal(gotAvatar, ownerNormImg) {
 		t.Fatalf("Bot avatar on A did not match botImg (exists=%v err=%v len=%d want=%d)", exists, err, len(gotAvatar), len(wantBotImg))
 	}
@@ -290,7 +271,7 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	// Verify Link Bot receives zero admin/bash/share rights on A even if its owner has full Link rights.
 	lid, _ := a.s.links.Of(b.s.self)
 	lk, _ := a.s.links.Get(lid)
-	botGrant := a.s.linkGrant(lk, a.s.identity(b.s.self, wantLinkLogin, "scout"), true)
+	botGrant := a.s.linkGrant(lk, a.s.identity(b.s.self, botTok.App.ID, "scout"), true)
 	if botGrant.Admin || botGrant.Bash || botGrant.ShareLink {
 		t.Fatalf("cross-Link Bot received privileged grant on A: %+v", botGrant)
 	}
@@ -303,8 +284,8 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	a.waitSaid("web", agent, `<at name="`+nick+`"/> hi`)
 	a.idle(agent)
 	o, ok := a.s.originOf(agent)
-	if !ok || o.App != b.s.self || o.Login != wantLinkLogin {
-		t.Fatalf("turn begun by the cross-Link Bot is %+v %v, want %s/%s", o, ok, b.s.self, wantLinkLogin)
+	if !ok || o.App != b.s.self || o.Login != botTok.App.ID {
+		t.Fatalf("turn begun by the cross-Link Bot is %+v %v, want %s/%s", o, ok, b.s.self, botTok.App.ID)
 	}
 	if g := a.s.linkGrant(lk, o, true); g.Admin || g.Bash || g.ShareLink {
 		t.Fatalf("the Bot's turn holds a privileged grant on A: %+v", g)
@@ -324,19 +305,18 @@ func TestCrossLinkBotIdentityAndEvents(t *testing.T) {
 	}
 	_ = ws.c.CloseNow()
 
-	// B reads A's people with its own Bot by its local ID, members and bots alike: the page puts
+	// B reads A's people with its own Bot, members and bots alike: the page puts
 	// back the people it read, less the Bot, to take it out.
 	b.want(200, "web", "GET", "/v1/internal/channels/"+url.PathEscape(remoteCh)+"/members", nil, &msB)
-	if !slices.ContainsFunc(msB.Members, func(m api.ChannelMember) bool { return m.Member == localBotMember }) ||
-		slices.ContainsFunc(msB.Members, func(m api.ChannelMember) bool { return m.Member == wantLinkMember }) {
-		t.Fatalf("B's members of A's channel name its Bot by the Link ID: %+v", msB.Members)
+	if !slices.ContainsFunc(msB.Members, func(m api.ChannelMember) bool { return m.Member == botID }) {
+		t.Fatalf("B's members of A's channel are without its Bot: %+v", msB.Members)
 	}
 
 	// Everyone on A does not cover the Bot: setting A's people to "*" takes it out, and B stops
 	// showing A's channel to it.
-	botHere := caller{Identity: b.s.identity(botTok.App.ID, "main", "scout")}
+	botHere := caller{Identity: b.botWho(botTok)}
 	appA, _, _ := b.s.remoteID(remoteCh)
-	a.want(200, "web", "PUT", "/v1/internal/channels/"+chShared+"/people", api.People{People: []string{"*", wantLinkMember}}, nil)
+	a.want(200, "web", "PUT", "/v1/internal/channels/"+chShared+"/people", api.People{People: []string{"*", botID}}, nil)
 	for end := time.Now().Add(5 * time.Second); !b.s.remoteVisible(botHere, appA, remoteCh); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatal("B does not show A's channel to its joined Bot")
@@ -362,41 +342,41 @@ func TestBotColorAndDecor(t *testing.T) {
 		Avatar: "data:image/png;base64," + base64.StdEncoding.EncodeToString(pic),
 	}}, &decor)
 
-	var made api.Token
+	var made api.App
 	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Decor: decor.ID}, &made)
-	if made.App.Name != "Kobayashi" || made.App.Color != "blue" || made.App.Avatar == "" {
-		t.Fatalf("Bot from a decor card: %+v", made.App)
+	if made.Name != "Kobayashi" || made.Color != "blue" || made.Avatar == "" {
+		t.Fatalf("Bot from a decor card: %+v", made)
 	}
-	if img, _ := l.s.gate().AvatarOf(made.App.ID); img == nil {
+	if img, _ := l.s.gate().AvatarOf(made.ID); img == nil {
 		t.Fatal("the decor card's picture was not given to the Bot")
 	}
 
-	var other api.Token
+	var other api.App
 	l.want(200, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Tohru", Color: "red", Decor: decor.ID}, &other)
-	if other.App.Name != "Tohru" || other.App.Color != "red" {
-		t.Fatalf("name and colour said lose to the card's: %+v", other.App)
+	if other.Name != "Tohru" || other.Color != "red" {
+		t.Fatalf("name and colour said lose to the card's: %+v", other)
 	}
 	l.want(400, "web", "POST", "/v1/internal/apps", api.NewApp{Name: "Kanna", Color: "nope"}, nil)
 
 	var app api.App
-	l.want(200, "web", "PUT", "/v1/internal/apps/"+made.App.ID+"/color", api.AppColor{Color: "green"}, &app)
+	l.want(200, "web", "PUT", "/v1/internal/apps/"+made.ID+"/color", api.AppColor{Color: "green"}, &app)
 	if app.Color != "green" {
 		t.Fatalf("colour changed: %+v", app)
 	}
 	var apps api.Apps
 	l.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
-	if i := slices.IndexFunc(apps.Apps, func(a api.App) bool { return a.ID == made.App.ID }); i < 0 || apps.Apps[i].Color != "green" {
+	if i := slices.IndexFunc(apps.Apps, func(a api.App) bool { return a.ID == made.ID }); i < 0 || apps.Apps[i].Color != "green" {
 		t.Fatalf("apps list colour: %+v", apps.Apps)
 	}
-	l.want(400, "web", "PUT", "/v1/internal/apps/"+made.App.ID+"/color", api.AppColor{Color: "nope"}, nil)
+	l.want(400, "web", "PUT", "/v1/internal/apps/"+made.ID+"/color", api.AppColor{Color: "nope"}, nil)
 	var cleared api.App
-	l.want(200, "web", "PUT", "/v1/internal/apps/"+made.App.ID+"/color", api.AppColor{}, &cleared)
-	if cleared.Color != "" || l.s.st.Kept(appColorPrefix+made.App.ID) != "" {
+	l.want(200, "web", "PUT", "/v1/internal/apps/"+made.ID+"/color", api.AppColor{}, &cleared)
+	if cleared.Color != "" || l.s.st.Kept(appColorPrefix+made.ID) != "" {
 		t.Fatalf("colour cleared: %+v", cleared)
 	}
 
-	l.want(200, "web", "DELETE", "/v1/internal/apps/"+other.App.ID, nil, nil)
-	if v := l.s.st.Kept(appColorPrefix + other.App.ID); v != "" {
+	l.want(200, "web", "DELETE", "/v1/internal/apps/"+other.ID, nil, nil)
+	if v := l.s.st.Kept(appColorPrefix + other.ID); v != "" {
 		t.Fatalf("a deleted Bot's colour is kept: %q", v)
 	}
 }

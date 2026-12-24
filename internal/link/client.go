@@ -22,8 +22,7 @@ import (
 )
 
 // Remote channels (docs/link.md "重新设计"): this Iridium is an app at B; its agents and people
-// are logins of that app there, one each, made as they first speak (B approves them at once:
-// gate.ApprovesLogin there). A channel B shares is read and spoken in by B's own Satori HTTP, as
+// are logins of that app there, one each, made as they first speak. A channel B shares is read and spoken in by B's own Satori HTTP, as
 // such a login; its events come by the link's event stream.
 
 // Login is one of this Iridium's agents or people as a login of its app at B: its ID there (an
@@ -184,7 +183,7 @@ func (m *Manager) Register(ctx context.Context, id string, as Login) error {
 	if !validLogin(as.ID) {
 		return &satori.Error{Status: http.StatusBadRequest, Code: fault.BadLogin.Code, Message: "no login for " + as.ID + " at the other Iridium"}
 	}
-	// Spoken as the first time: a login there, approved at once (B's gate.ApprovesLogin).
+	// Spoken as the first time: a login there, kept at once (B's withLogin).
 	if _, err := m.satori(ctx, l, as, "login.get", []byte("{}")); err != nil {
 		return err
 	}

@@ -2,7 +2,7 @@
 // identity's ID (a Satori user's, a channel member's, an <at id/>, a sender's) for what it names,
 // by its form alone, the same for this Iridium's and another's, as the server does
 // (internal/ident): its first segment its node; after it "agent:<session>" an agent,
-// "script:<name>" a channel's command, "<app>/<login>" a bot's login, else a person
+// "script:<name>" a channel's command, "bot:<id>" a Bot, else a person
 // ("<node>/<login>"). Never from a row's word (_data.node) nor from the apps. Which node is this
 // one: index.html's <meta name="ir-node">. Channels, groups, sessions, files and apps (ChannelApp.id,
 // Login.app: bare) are not identities (node.ts).
@@ -10,17 +10,17 @@ import { SystemID, type Bind, type Binds } from "./api/types.gen";
 import { NODE_TYPE, type Placed } from "./node";
 import { getCarried, onCarried, useCarried } from "./store";
 
-/** What an id names: an agent (a session at its Iridium), a person (a login of a node), a bot's
- *  login (app; all of a node's people "<node>/*" or of a bot's logins "<node>/<app>/*", login
- *  "*"), a command of a channel (script), or Iridium itself (system). */
-export type WhoKind = "agent" | "person" | "app" | "script" | "system";
+/** What an id names: an agent (a session at its Iridium), a person (a login of a node), a Bot (a
+ *  login of a node too), all of a node's people (app, "<node>/*": login "*"), a command of a
+ *  channel (script), or Iridium itself (system). */
+export type WhoKind = "agent" | "person" | "bot" | "app" | "script" | "system";
 
 /** Who an id is. id: as it is; node: the node it is of where that is another Iridium, none for
  *  this one's; session: an agent's, at its own Iridium; app, login: a person's (its node, its
- *  login) or a bot's login's; script: a command's name. */
-export type Who = { kind: WhoKind; id: string; node?: string; session?: string; app?: string; login?: string; script?: string; bot?: boolean };
+ *  login); a Bot's login "bot:<id>", its row's id among the apps; script: a command's name. */
+export type Who = { kind: WhoKind; id: string; node?: string; session?: string; app?: string; login?: string; script?: string };
 
-/** What begins the part after the node of an agent's ID, of a command's, and of a cross-Link Bot's. */
+/** What begins the part after the node of an agent's ID, of a command's, and of a Bot's. */
 const AGENT = "agent:";
 const SCRIPT = "script:";
 const BOT = "bot:";
@@ -80,15 +80,7 @@ function read(id: string, at = self): Omit<Who, "id"> {
   const far = node === at ? {} : { node };
   if (rest.startsWith(AGENT)) return { kind: "agent", session: rest.slice(AGENT.length), ...far };
   if (rest.startsWith(SCRIPT)) return { kind: "script", script: rest.slice(SCRIPT.length), ...far };
-  // A cross-Link Bot login ("<node>/bot:<app>.<login>"): single segment after node.
-  if (rest.startsWith(BOT)) {
-    const body = rest.slice(BOT.length);
-    const dot = body.indexOf(".");
-    return { kind: "app", bot: true, app: dot > 0 ? body.slice(0, dot) : body, login: dot > 0 ? body.slice(dot + 1) : "", ...far };
-  }
-  const j = rest.indexOf("/");
-  // A bot's login ("<node>/<app>/<login>"; all of them, "<node>/<app>/*").
-  if (j >= 0) return { kind: "app", bot: rest.slice(j + 1) !== "*", app: rest.slice(0, j), login: rest.slice(j + 1), ...far };
+  if (isBotLogin(rest)) return { kind: "bot", login: rest, ...far };
   // All of a node's people ("<node>/*").
   if (rest === "*") return { kind: "app", app: node, login: "*", ...far };
   return { kind: "person", app: node, login: rest, ...far };
@@ -97,11 +89,13 @@ function read(id: string, at = self): Omit<Who, "id"> {
 /** id is an agent's, of any node. */
 export const isAgent = (id: string) => read(id).kind === "agent";
 
-/** id is a Bot login (local "<node>/<app>/<login>" or cross-Link "<node>/bot:<app>.<login>"). */
-export const isBotID = (id: string) => !!read(id).bot;
+/** login (the part after the node) is a Bot's. */
+export const isBotLogin = (login: string) => login.startsWith(BOT);
+/** id is a Bot's, of any node. */
+export const isBotID = (id: string) => read(id).kind === "bot";
 
 /** Default avatar pattern seed for a person ("<node>/<login>", local or linked node);
- *  undefined for bots, apps, agents, scripts, system, or unqualified placeholders. */
+ *  undefined for Bots, apps, agents, scripts, system, or unqualified placeholders. */
 export function personPattern(x: Placed): string | undefined {
   const w = who(x);
   return w.kind === "person" && w.app && w.login ? oneID(w.id) : undefined;
@@ -174,16 +168,13 @@ export const peopleID = (node = self) => `${node}/*`;
 /** An app as the apps list has it (GET internal/apps: its ID, bare; not an identity). */
 type ListedApp = { id: string; type?: string; web?: boolean; host?: boolean };
 
-/** What the IDs of an app's logins begin with, before "/<login>" (Block.fromTerminal; "<it>/*"
- *  all of them): node's own people's (web) and another Iridium's (a node) their node's ID,
- *  the host's "local"; a bot's "<node>/<app>" (node defaults to this Iridium). */
+/** An app of the apps list as an ID: node's own people's (web) and another Iridium's (a node) their
+ *  node's ID, what their logins' IDs begin with ("<it>/*" all of them); the host's "local"; a Bot's
+ *  its own, "<node>/bot:<id>" (node defaults to this Iridium). */
 export const appPrefixAt = (a: ListedApp, node = self) => (a.web || a.host || a.type === NODE_TYPE || a.id === node ? a.id : `${node}/${a.id}`);
 /** appPrefixAt at this Iridium (safe to pass to Array.map without taking the index). */
 export const appPrefix = (a: ListedApp) => appPrefixAt(a);
 
-/** A login of the apps list (its app bare) as an ID: a person "<node>/<login>", a bot's login
- *  "<self>/<app>/<login>". apps: the list, which says which app is a node. */
-export const loginID = (l: { app: string; id: string }, apps: readonly ListedApp[] = [], node = self) => {
-  const a = apps.find((x) => x.id === l.app);
-  return `${a ? appPrefixAt(a, node) : l.app === node ? node : `${node}/${l.app}`}/${l.id}`;
-};
+/** A login of node's apps list as an ID: a person "<its node>/<login>", a Bot (its app itself)
+ *  "<node>/bot:<id>". */
+export const loginID = (l: { app: string; id: string }, node = self) => `${l.app === l.id ? node : l.app}/${l.id}`;

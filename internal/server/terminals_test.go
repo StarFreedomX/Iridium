@@ -23,6 +23,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -204,7 +205,7 @@ func TestAppsAndClaude(t *testing.T) {
 	mine := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "mine"})
 	l.waitReply("web", mine, "ok: mine")
 
-	tok := l.newApp("bot")
+	tok := l.newBot("bot")
 	l.setBotOwner(tok.App.ID)
 	bot, botID := tok.Token, tok.App.ID
 	if !strings.HasPrefix(bot, "ir_") {
@@ -212,7 +213,7 @@ func TestAppsAndClaude(t *testing.T) {
 	}
 	var me api.Me
 	l.want(200, bot, "GET", "/v1/internal/me", nil, &me)
-	if me.ID != botID || me.App != botID || me.Login != "" || me.Name != "bot" || me.Web || me.Local || me.Bash {
+	if me.ID != l.s.personID(botID) || me.App != botID || me.Login != botID || me.Name != "bot" || me.Web || me.Local || me.Bash {
 		t.Fatalf("me: %+v", me)
 	}
 
@@ -243,7 +244,7 @@ func TestAppsAndClaude(t *testing.T) {
 	}
 
 	// Another app wakes Claude in a channel that names it; it makes none.
-	own := l.newApp("mybot")
+	own := l.newBot("mybot")
 	l.setBotOwner(own.App.ID)
 	l.create(403, own.Token, api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "hello"})
 	its := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "first"})
@@ -259,18 +260,18 @@ func TestAppsAndClaude(t *testing.T) {
 	// is on the agent's record of that turn, and the agent reads it as the message's author.
 	agent := l.agentOf(its)
 	page := l.page("web", agent)
-	mybotID := regexp.QuoteMeta(l.s.loginID(own.App.ID, "main"))
-	hello := regexp.MustCompile(`<message id="\d+"><author name="mybot" platform="mybot" id="` + mybotID + `"/>hello</message>\n</channel>$`)
+	mybotID := regexp.QuoteMeta(l.s.personID(own.App.ID))
+	hello := regexp.MustCompile(`<message id="\d+"><author name="mybot" id="` + mybotID + `"/>hello</message>\n</channel>$`)
 	if i := slices.IndexFunc(page.Blocks, func(b api.Block) bool { return b.Kind == "user" && hello.MatchString(b.Text) }); i < 0 || page.Blocks[i].From != "mybot" ||
-		api.Sender(page.Blocks[i].FromTerminal, page.Blocks[i].FromLogin) != l.s.loginID(own.App.ID, "main") {
+		api.Sender(page.Blocks[i].FromTerminal, page.Blocks[i].FromLogin) != l.s.personID(own.App.ID) {
 		t.Fatalf("blocks: %+v", page.Blocks)
 	}
 	inLog, _ := os.ReadFile(filepath.Join(l.cfg.StatePath(), "hold", agent, "in.log"))
-	if !regexp.MustCompile(`\\u003cauthor name=\\"mybot\\" platform=\\"mybot\\" id=\\"` + mybotID + `\\"/\\u003ehello`).Match(inLog) {
+	if !regexp.MustCompile(`\\u003cauthor name=\\"mybot\\" id=\\"` + mybotID + `\\"/\\u003ehello`).Match(inLog) {
 		t.Errorf("the agent did not see the tag: %s", inLog)
 	}
 	st := l.s.st
-	waitUsage(t, st, l.s.loginID(own.App.ID, "main"))
+	waitUsage(t, st, l.s.personID(own.App.ID))
 	// The first app, not named there, does not see it, nor its agent's session.
 	l.want(422, bot, "GET", "/v1/internal/sessions/"+its, nil, nil)
 	l.want(422, bot, "GET", "/v1/internal/sessions/"+agent, nil, nil)
@@ -477,15 +478,49 @@ func TestPublicOrigin(t *testing.T) {
 	l.want(200, "web", "GET", "/v1/internal/agents", nil, nil)
 }
 
-// newApp makes app name as a pairing allowed would: its TOKEN. Pairing is the one way in
-// (docs/next/decisions.md 9); tests take this short cut.
-func (l *live) newApp(name string) api.Token {
+// testApp is an app of a test (a Bot, a computer, a linked Iridium) and its TOKEN.
+type testApp struct {
+	App   api.App
+	Token string
+}
+
+// newBot makes the Bot name with a TOKEN, nobody's.
+func (l *live) newBot(name string) testApp {
 	l.t.Helper()
-	info, tok, err := l.s.gate().CreateNewToken(name)
+	info, err := l.s.gate().CreateBot(name, "")
+	if err == nil {
+		var tok string
+		if info, tok, err = l.s.gate().RenewToken(info.ID); err == nil {
+			return testApp{l.s.appOf(info), tok}
+		}
+	}
+	l.t.Fatal(err)
+	return testApp{}
+}
+
+// madeBot is newBot over HTTP, as a person at the host does both: the Bot made, then its TOKEN.
+func (l *live) madeBot(app api.NewApp) testApp {
+	l.t.Helper()
+	var made api.App
+	l.want(200, "socket", "POST", "/v1/internal/apps", app, &made)
+	var tok api.AppToken
+	l.want(200, "socket", "POST", "/v1/internal/apps/"+made.ID+"/token", nil, &tok)
+	return testApp{made, tok.Token}
+}
+
+// botWho is who tok's Bot is, speaking by its TOKEN.
+func (l *live) botWho(tok testApp) gate.Identity {
+	return l.s.identity(tok.App.ID, tok.App.ID, tok.App.Name)
+}
+
+// newComputer makes computer name as a pairing allowed would: its TOKEN.
+func (l *live) newComputer(name string) testApp {
+	l.t.Helper()
+	info, tok, err := l.s.gate().CreateApp(name, api.TypeComputer)
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	return api.Token{App: l.s.appOf(info), Token: tok}
+	return testApp{l.s.appOf(info), tok}
 }
 
 // setBotOwner assigns Bot app id to this node's local login (meID) or login if given.

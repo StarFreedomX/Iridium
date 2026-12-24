@@ -19,7 +19,7 @@ import { agentID, agentOfRecord, appPrefix, canOf, CAN_ALL, CAN_NODE, CAN_NONE, 
 
 
 const app = (id: string, more: Partial<App>): App => ({ id, name: id, online: true, usedToday: 0, ...more });
-const APPS = [app("otae", { type: "iridium", name: "otae" }), app("koishi", { type: "bot" }), app("home", { web: true })];
+const APPS = [app("otae", { type: "iridium", name: "otae" }), app("bot:k1", { type: "bot" }), app("home", { web: true })];
 
 describe("who", () => {
   test("another Iridium's agent: its node its ID's first segment, its session there", () => {
@@ -39,11 +39,9 @@ describe("who", () => {
     expect(who("home/script:日报")).toMatchObject({ kind: "script", script: "日报" });
     expect(canOf("home/kumo")).toBe(CAN_NONE);
   });
-  test("a bot's login: three segments; a node's people: its ID and *", () => {
-    expect(who("home/koishi/alice")).toEqual({ kind: "app", bot: true, id: "home/koishi/alice", app: "koishi", login: "alice" });
-    expect(who("otae/koishi/alice")).toMatchObject({ kind: "app", node: "otae", app: "koishi", login: "alice" });
-    // "agent:" after an app is a login's name, not an agent.
-    expect(who("home/koishi/agent:x").kind).toBe("app");
+  test("a Bot: bot: and its login; a node's people: its ID and *", () => {
+    expect(who("home/bot:k1")).toEqual({ kind: "bot", id: "home/bot:k1", login: "bot:k1" });
+    expect(who("otae/bot:k1")).toMatchObject({ kind: "bot", node: "otae", login: "bot:k1" });
     expect(who("otae/*")).toMatchObject({ kind: "app", node: "otae", app: "otae", login: "*" });
     expect(who("otae/mio")).toMatchObject({ kind: "person", node: "otae", app: "otae", login: "mio" });
     // Words, not IDs of a node: as before.
@@ -52,7 +50,7 @@ describe("who", () => {
     // Default pattern face seed: canonical "<node>/<login>" for local and linked-node people alike; none for bots, agents, system, or bare words.
     expect(personPattern("home/kumo")).toBe("home/kumo");
     expect(personPattern("starfx/kumo")).toBe("starfx/kumo");
-    expect(personPattern("home/koishi/alice")).toBeUndefined();
+    expect(personPattern("home/bot:k1")).toBeUndefined();
     expect(personPattern("otae/agent:k1")).toBeUndefined();
     expect(personPattern("otae/*")).toBeUndefined();
     expect(personPattern("local")).toBeUndefined();
@@ -64,15 +62,16 @@ describe("who", () => {
     expect(agentOfRecord("otae/k1")).toBe("otae/agent:k1");
     expect(agentOfRecord("s1")).toBe("home/agent:s1");
     // What an app's logins' IDs begin with (the app itself bare: its ID in the list).
-    expect(APPS.map(appPrefix)).toEqual(["otae", "home/koishi", "home"]);
-    expect(loginID({ app: "home", id: "kumo" }, APPS)).toBe("home/kumo");
-    expect(loginID({ app: "koishi", id: "alice" }, APPS)).toBe("home/koishi/alice");
-    expect(loginID({ app: "otae", id: "mio" }, APPS)).toBe("otae/mio");
+    expect(APPS.map(appPrefix)).toEqual(["otae", "home/bot:k1", "home"]);
+    expect(loginID({ app: "home", id: "kumo" })).toBe("home/kumo");
+    expect(loginID({ app: "bot:k1", id: "bot:k1" })).toBe("home/bot:k1");
+    expect(loginID({ app: "bot:k1", id: "bot:k1" }, "otae")).toBe("otae/bot:k1");
+    expect(loginID({ app: "otae", id: "mio" })).toBe("otae/mio");
     // Its record here: a node's "<node>/<session>" (chats.ts nodeStateAhead), this one's its session.
     expect(recordOf({ member: "otae/agent:k1", session: "k1" })).toBe("otae/k1");
     expect(recordOf({ member: "home/agent:s1", session: "s1" })).toBe("s1");
-    // Whose card a person's member opens: a login's its ID; an app's all its app's (bare ID).
-    expect(["home/kumo", "home/koishi/alice", "home/*", "home/koishi/*", "otae/*", "otae/qq/*"].map(userOf)).toEqual(["home/kumo", "home/koishi/alice", "home", "koishi", "otae", "otae/qq/*"]);
+    // Whose card a member opens: a person's or a Bot's its ID; all of a node's people, the node.
+    expect(["home/kumo", "home/bot:koishi", "home/*", "otae/*"].map(userOf)).toEqual(["home/kumo", "home/bot:koishi", "home", "otae"]);
   });
 });
 

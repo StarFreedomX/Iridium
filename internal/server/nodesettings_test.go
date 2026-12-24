@@ -77,10 +77,16 @@ func TestNodeSettings(t *testing.T) {
 		t.Errorf("made a Member from here: %+v", g)
 	}
 	a.want(200, "web", "DELETE", at+"machines/host/access/"+url.PathEscape(other), nil, nil)
-	var made api.Token
+	var made api.App
+	var tok api.AppToken
 	a.want(200, "web", "POST", at+"apps", api.NewApp{Name: "FarBot"}, &made)
-	if info, ok := b.s.gate().Endpoint(made.App.ID); !ok || info.Owner != b.s.hostMasterLogin() || made.Token == "" {
-		t.Errorf("a Bot made from here: %+v %v", info, ok)
+	a.want(200, "web", "POST", at+"apps/"+made.ID+"/token", nil, &tok)
+	if info, ok := b.s.gate().Endpoint(made.ID); !ok || info.Owner != b.s.hostMasterLogin() || tok.Token == "" || !info.Token {
+		t.Errorf("a Bot made and connected from here: %+v %v", info, ok)
+	}
+	a.want(200, "web", "DELETE", at+"apps/"+made.ID+"/token", nil, nil)
+	if info, _ := b.s.gate().Endpoint(made.ID); info.Token {
+		t.Errorf("its program taken away from here: %+v", info)
 	}
 	if code := a.do("web", "PUT", at+"machines/host/master", map[string]string{"who": other}, nil); code != 403 {
 		t.Errorf("the Master from here: %d, want 403", code)

@@ -16,7 +16,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
@@ -303,35 +302,32 @@ var accessTable = map[string]accessRow{
 	"PUT internal/apps/{id}/owner":              {who: "HMS", body: `{"clear":true}`},
 	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Member).
 
-	"POST internal/apps":                              {who: "HMSA", body: `{"name":""}`}, // an agent: a need
-	"POST internal/apps/{id}/token":                   {who: "HMSA"},
-	"DELETE internal/apps/{id}":                       {who: "HMS"},
-	"DELETE internal/apps/{id}/logins/{login}":        {who: "HMS"},
-	"PUT internal/apps/{id}/managed-logins":           {who: "HMS", body: `{"on":true}`},
-	"PUT internal/apps/{id}/color":                    {who: "HMS", body: `{"color":"blue"}`},
-	"GET internal/apps/{id}/logins/{login}/avatar":    {who: "HMSGNAPLKR", nf: true},
-	"PUT internal/apps/{id}/logins/{login}/avatar":    {who: "HMS"},
-	"DELETE internal/apps/{id}/logins/{login}/avatar": {who: "HMS"},
-	"PUT internal/me/logins/{login}/avatar":           {who: "PLKR"},
-	"PUT internal/me/logins/{login}/profile":          {who: "PLKR"},
-	"POST internal/pair/back":                         {who: "LKR"},
-	"GET internal/apps":                               {who: "HMSGNAPLKR"},
-	"GET internal/nodes":                              {who: "HMSGNAPLKR"},
-	"GET internal/usage":                              {who: "HMSGNAPLKR"},
-	"GET internal/home":                               {who: "HMSGNAPLKR"},
-	"POST internal/quota/refresh":                     {who: "HMS", body: `{"agent":"pi"}`},
-	"POST internal/usage/reassign":                    {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
-	"GET internal/quota":                              {who: "HMS"},
-	"GET internal/sessions/{id}/quota":                {who: "HMSGALK", nf: true, agents: "GALK"},
-	"POST internal/invites":                           {who: "HMS"}, // a new login; {login}: the Master alone (TestIssueForLogin)
-	"PATCH internal/invites/{id}":                     {who: "HMS", nf: true},
-	"GET internal/needs":                              {who: "HMSGNPLKR"},
-	"GET internal/needs/{id}":                         {who: "HMSA"},
-	"POST internal/needs/{id}":                        {who: "HMS", body: `{"allow":false}`},
-	"POST internal/pair":                              {who: "HMSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
-	"GET internal/pair/{request}":                     {who: "HMSGNAPLKR"},
-	"GET internal/storage":                            {who: "HMSL"},
-	"POST internal/storage":                           {who: "HMSL"},
+	"POST internal/apps":                           {who: "HMSA", body: `{"name":""}`}, // an agent: a need
+	"POST internal/apps/{id}/token":                {who: "HMSA"},
+	"DELETE internal/apps/{id}/token":              {who: "HMS"},
+	"DELETE internal/apps/{id}":                    {who: "HMS"},
+	"DELETE internal/apps/{id}/logins/{login}":     {who: "HMS"},
+	"PUT internal/apps/{id}/color":                 {who: "HMS", body: `{"color":"blue"}`},
+	"GET internal/apps/{id}/logins/{login}/avatar": {who: "HMSGNAPLKR", nf: true},
+	"PUT internal/me/logins/{login}/profile":       {who: "LKR"},
+	"POST internal/pair/back":                      {who: "LKR"},
+	"GET internal/apps":                            {who: "HMSGNAPLKR"},
+	"GET internal/nodes":                           {who: "HMSGNAPLKR"},
+	"GET internal/usage":                           {who: "HMSGNAPLKR"},
+	"GET internal/home":                            {who: "HMSGNAPLKR"},
+	"POST internal/quota/refresh":                  {who: "HMS", body: `{"agent":"pi"}`},
+	"POST internal/usage/reassign":                 {who: "HMS", body: `{"from":["gone"],"to":"$KUMO"}`},
+	"GET internal/quota":                           {who: "HMS"},
+	"GET internal/sessions/{id}/quota":             {who: "HMSGALK", nf: true, agents: "GALK"},
+	"POST internal/invites":                        {who: "HMS"}, // a new login; {login}: the Master alone (TestIssueForLogin)
+	"PATCH internal/invites/{id}":                  {who: "HMS", nf: true},
+	"GET internal/needs":                           {who: "HMSGNPLKR"},
+	"GET internal/needs/{id}":                      {who: "HMSA"},
+	"POST internal/needs/{id}":                     {who: "HMS", body: `{"allow":false}`},
+	"POST internal/pair":                           {who: "HMSGNAPLKR", body: `{"name":""}`}, // always open (kumo, 2026-12-02): past the guards, a bad name
+	"GET internal/pair/{request}":                  {who: "HMSGNAPLKR"},
+	"GET internal/storage":                         {who: "HMSL"},
+	"POST internal/storage":                        {who: "HMSL"},
 
 	// Managed processes (prochost).
 	"GET internal/procs":                  {who: "HMSL"},
@@ -426,7 +422,7 @@ type accessWorld struct {
 	delS, delK          string // separate channel.delete targets for S and K
 	task                string // a live task of helperA2
 	kumo, guest         string // a login not a guest, the guest
-	bot, pc, peer, back api.Token
+	bot, pc, peer, back testApp
 	local               map[byte]string // table logins by role
 	webTok              string
 	meta                map[string]http.Header
@@ -483,16 +479,9 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	w.delL = l.create(200, "socket", api.NewSession{Cwd: atHost(l.work)})
 	w.otherAgent = l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Text: "alone"})
 	l.waitReply("socket", w.otherAgent, "ok: alone")
-	w.bot = l.newApp("bot")
-	now := time.Now()
-	if ok, err := l.s.st.AddApprovedLogin(w.bot.App.ID, "main", "main", now); err != nil || !ok {
-		t.Fatalf("Bot login: %v, %v", ok, err)
-	}
-	w.pc = l.newApp("pc")
+	w.bot = l.newBot("bot")
+	w.pc = l.newComputer("pc")
 	if err := l.s.st.SetMachine(w.pc.App.ID, []byte(`{}`)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := l.s.gate().SetType(w.pc.App.ID, api.TypeComputer); err != nil {
 		t.Fatal(err)
 	}
 	l.want(200, "socket", "PUT", "/v1/internal/channels/"+w.a+"/people", api.People{People: []string{w.l.s.self + "/*", w.l.s.appMember(w.bot.App.ID)}}, nil)
@@ -556,7 +545,7 @@ func newAccessWorldWith(t *testing.T, folders bool, ready func(*Server, config.C
 	if _, err := l.s.links.Add(serverlink.Link{ID: "peerlink", Name: "east", URL: "http://127.0.0.1:1", Token: "x", App: peer.ID}); err != nil {
 		t.Fatal(err)
 	}
-	w.peer = api.Token{App: l.s.appOf(peer), Token: tok}
+	w.peer = testApp{App: l.s.appOf(peer), Token: tok}
 	// The agent of A works for the guest.
 	l.s.noteOrigin(caller{Identity: l.s.webWho(w.guest, "guest")}, w.helperA, "")
 	return w
@@ -605,8 +594,7 @@ func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string)
 		req.Header.Set(satori.HeaderPlatform, w.l.s.self)
 	case 'P':
 		req.Header.Set("Authorization", "Bearer "+w.bot.Token)
-		req.Header.Set(HeaderLogin, "main")
-		req.Header.Set(satori.HeaderPlatform, w.bot.App.ID)
+		req.Header.Set(HeaderLogin, w.bot.App.ID)
 	case 'C':
 		req.Header.Set("Authorization", "Bearer "+w.pc.Token)
 	case 'L', 'K', 'R', 'E':
@@ -878,7 +866,7 @@ func (w *accessWorld) roles() string {
 		t.Fatal(err)
 	}
 	s.receivedAccess.Store(peer.ID, api.LinkAccess{On: true})
-	w.back = api.Token{App: s.appOf(peer), Token: token}
+	w.back = testApp{App: s.appOf(peer), Token: token}
 	far := session.NewInputID()
 	if err := s.keepFar(far, farRow{App: peer.ID, Login: "claude"}); err != nil {
 		t.Fatal(err)
@@ -927,7 +915,7 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 	w := &accessWorld{
 		l: l, webTok: s.webToken, kumo: owner, guest: l.addGuest("shared"), helperA: previous,
 		local: map[byte]string{'N': l.addGuest("other"), 'D': l.addGuest("admin")},
-		pc:    api.Token{Token: b.token},
+		pc:    testApp{Token: b.token},
 	}
 	if err := s.setHostAccess(w.login('D'), store.Access{Admin: true}); err != nil {
 		t.Fatal(err)
@@ -964,7 +952,7 @@ func testComputerAccess(t *testing.T, tc computerCase) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.peer = api.Token{App: s.appOf(peer), Token: token}
+		w.peer = testApp{App: s.appOf(peer), Token: token}
 		if _, err := s.links.Add(serverlink.Link{ID: "desk-link", App: peer.ID, Name: "desk"}); err != nil {
 			t.Fatal(err)
 		}

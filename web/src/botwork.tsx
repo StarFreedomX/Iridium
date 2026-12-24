@@ -92,7 +92,7 @@ function GrantForm({ panel, channel, seq, close }: { panel: Panel; channel?: str
     <>
       <Field label={t("settings.apps")}>
         <Choose value={bot.id} label={t("settings.apps")} disabled={busy} onChange={(id) => setDraft({ bot: id, access: "read", selection: [] })}
-          options={panel.bots.map((b) => ({ value: b.id, label: b.name, hint: b.id.split("/").at(-1) }))} />
+          options={panel.bots.map((b) => ({ value: b.id, label: b.name }))} />
       </Field>
       <div className="mx-2.5 mt-2 flex flex-wrap gap-1" role="group" aria-label={t("bot.access")}>
         {levels.map((level) => (

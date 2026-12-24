@@ -24,18 +24,18 @@ func TestLinkCallerNamedAsPerson(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot, _, err := s.gate().CreateApp("koishi", "")
+	bot, err := s.gate().CreateBot("koishi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range [][3]string{{peer.ID, "p1", "ir_web"}, {peer.ID, "p2", "ir_web"}, {peer.ID, "p3", "ir_web"}, {peer.ID, "claude", "claude"}, {bot.ID, "u1", "ir_web"}} {
+	for _, l := range [][3]string{{peer.ID, "p1", "ir_web"}, {peer.ID, "p2", "ir_web"}, {peer.ID, "p3", "ir_web"}, {peer.ID, "claude", "claude"}} {
 		if _, err := s.st.AddApprovedLogin(l[0], l[1], l[2], time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// What the calls of the sessions run for it named them, before this Iridium kept it on the login.
 	_ = s.st.Keep(usageNameKey(api.Sender(peer.ID, "p1")), "kumo")
-	_ = s.st.Keep(usageNameKey(api.Sender(bot.ID, "u1")), "Uno")
+	_ = s.st.Keep(usageNameKey(s.personID(bot.ID)), "Uno")
 	if w, _ := s.usageWho(api.Sender(peer.ID, "p1")); w.Name != "ir_web" {
 		t.Fatalf("before: %+v", w)
 	}
@@ -46,8 +46,8 @@ func TestLinkCallerNamedAsPerson(t *testing.T) {
 			t.Errorf("%s after the upgrade: %+v, want %q", id, w, want)
 		}
 	}
-	if w, _ := s.usageWho(api.Sender(bot.ID, "u1")); w.Name != "ir_web" {
-		t.Errorf("an app's login not another Iridium's, renamed: %+v", w)
+	if w, _ := s.usageWho(s.personID(bot.ID)); w.Name != "koishi" {
+		t.Errorf("a Bot of this one, renamed: %+v", w)
 	}
 	// A call that names its caller (linkPeer.From) names their login as it names them.
 	s.keepUsageName(peer.ID, "p2", "kumo")

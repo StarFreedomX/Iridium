@@ -88,9 +88,6 @@ func TestUpgradeShares(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := b.s.st.AddLogin(old.ID, "codex", "codex", 10, now); err != nil {
-		t.Fatal(err)
-	}
 	b.s.st.AddApprovedLogin(noted.ID, "claude", "claude", now)
 	b.s.st.Keep(sharesKey(noted.ID), `["pi"]`)
 	b.s.st.Keep(upgradePrefix+"0.2.109-shares", "")
@@ -230,11 +227,11 @@ func TestUpgradeLinkLogins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bot, _, err := s.gate().CreateApp("koishi", "")
+	bot, err := s.gate().CreateBot("koishi", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range [][2]string{{info.ID, "claude"}, {info.ID, "Fable"}, {info.ID, "Claude"}, {bot.ID, "Fable"}} {
+	for _, l := range [][2]string{{info.ID, "claude"}, {info.ID, "Fable"}, {info.ID, "Claude"}} {
 		if _, err := s.st.AddApprovedLogin(l[0], l[1], l[1], time.Now()); err != nil {
 			t.Fatal(err)
 		}
@@ -242,7 +239,7 @@ func TestUpgradeLinkLogins(t *testing.T) {
 	if err := s.ch.Create(store.Channel{ID: "x"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, m := range []string{info.ID + "/claude", info.ID + "/Fable", info.ID + "/Claude", bot.ID + "/Fable", bot.ID + "/*", "gonegonegone/pi", "gonegonegone/*"} {
+	for _, m := range []string{info.ID + "/claude", info.ID + "/Fable", info.ID + "/Claude", s.personID(bot.ID), "gonegonegone/pi", "gonegonegone/*"} {
 		if err := s.st.PutChannelMember(store.ChannelMember{Channel: "x", Member: m}); err != nil {
 			t.Fatal(err)
 		}
@@ -255,10 +252,10 @@ func TestUpgradeLinkLogins(t *testing.T) {
 	for _, m := range ms {
 		left = append(left, m.Member)
 	}
-	if want := []string{info.ID + "/claude", bot.ID + "/Fable", bot.ID + "/*"}; !slices.Equal(left, want) {
+	if want := []string{info.ID + "/claude", s.personID(bot.ID)}; !slices.Equal(left, want) {
 		t.Errorf("members %v, want %v", left, want)
 	}
-	for _, l := range [][3]string{{info.ID, "claude", "y"}, {info.ID, "Fable", ""}, {info.ID, "Claude", ""}, {bot.ID, "Fable", "y"}} {
+	for _, l := range [][3]string{{info.ID, "claude", "y"}, {info.ID, "Fable", ""}, {info.ID, "Claude", ""}, {s.self, bot.ID, "y"}} {
 		if _, there, _ := s.st.Login(l[0], l[1]); there != (l[2] == "y") {
 			t.Errorf("login %s/%s there: %v", l[0], l[1], there)
 		}

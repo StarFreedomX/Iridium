@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -22,12 +21,6 @@ func (l *live) sat(as, method string, body, out any) int {
 	l.t.Helper()
 	var m satori.Meta
 	l.do(as, "POST", "/v1/meta", map[string]any{}, &m)
-	if len(m.Logins) == 0 && strings.HasPrefix(as, "ir_") {
-		// An app with no login yet: one, "main", approved at the host.
-		l.asLogin(as, "main", "GET", "/v1/internal/me", nil, nil)
-		l.want(200, "socket", "POST", "/v1/internal/needs/"+l.pending().ID, api.NeedAnswer{Allow: true}, nil)
-		l.do(as, "POST", "/v1/meta", map[string]any{}, &m)
-	}
 	if len(m.Logins) == 0 || m.Logins[0].User == nil {
 		l.t.Fatalf("meta as %.8s: %+v", as, m)
 	}

@@ -68,11 +68,8 @@ func TestContinueCallerIdentity(t *testing.T) {
 	guest := l.addGuest("guest")
 	l.nameLogin(ch, guest)
 
-	bot := l.newApp("bot")
+	bot := l.newBot("bot")
 	l.setBotOwner(bot.App.ID)
-	if ok, err := l.s.st.AddApprovedLogin(bot.App.ID, "main", "main", time.Now()); err != nil || !ok {
-		t.Fatalf("approve bot login: %v %v", ok, err)
-	}
 	l.want(200, "web", "PUT", "/v1/internal/channels/"+ch+"/people", api.People{
 		People: []string{l.s.personID(l.s.meID()), l.s.personID(guest), l.s.appMember(bot.App.ID)},
 	}, nil)

@@ -2,10 +2,10 @@
 // "消息来源"), and the files a reply names (plan "网页": `![](路径)`, `[名](路径)` and absolute paths
 // in inline code).
 import { codeFences, codeParts } from "./codeparts";
-import { type Agent, type Device, type Session, SourceIridium } from "../api/types.gen";
+import { type Agent, type Device, type Session, SourceIridium, TypeBot } from "../api/types.gen";
 import { cutAt, joinPlace, splitPlace } from "../places";
 import { titleOf } from "../ui";
-import { personPattern } from "../who";
+import { isBotID, personPattern } from "../who";
 import { LINK } from "./gallery-lib";
 
 /** A user block's source as the page draws it (QQ-like: a face, a name, a badge on the face):
@@ -20,8 +20,7 @@ export type Source =
   | { kind: "iridium" };
 
 /** What sourceOf needs to know of who sent a message: an app (host: the node's row, this Iridium),
- *  or a login (web: a person of this node, a bot's login). */
-/** color: a Bot's (App.color), drawn over its name. */
+ *  a person of this node (web), or a Bot (type; color: App.color, drawn over its name). */
 export type Who = { id: string; name: string; avatar?: string; device?: Device; host?: boolean; web?: boolean; type?: string; color?: string };
 
 /** Your words from terminal x. */
@@ -74,9 +73,10 @@ export function sourceOf(from: string | undefined, terminal: string | undefined,
   if (e?.host) return machine();
   if (e?.web) return yours(e);
   if (!e && (from === "Iridium" || from === "主机" || from === "本机")) return machine();
-  // A plugin writes "[name·sender]": the plugin's avatar, the whole tag as the name.
+  // A Bot, here or another Iridium's: under its robot. A plugin writes "[name·sender]": the plugin's avatar, the whole tag as the name.
   const pattern = personPattern(e?.id ?? terminal);
-  return { kind: "letter", name: from, avatar: e?.avatar, channel: true, ...(e?.type ? { type: e.type } : {}), ...(pattern ? { pattern } : {}), ...(e?.color ? { color: e.color } : {}) };
+  const type = e?.type ?? (terminal && isBotID(terminal) ? TypeBot : undefined);
+  return { kind: "letter", name: from, avatar: e?.avatar, channel: true, ...(type ? { type } : {}), ...(pattern ? { pattern } : {}), ...(e?.color ? { color: e.color } : {}) };
 }
 
 /** src with the device its words were sent from (a browser's passkey's), when it is a person's

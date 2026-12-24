@@ -71,7 +71,7 @@ function ForwardMsg({ m, open, at }: { m: FwdMsg; open: (f: Fwd) => void; at?: F
   // A person's: its face and its bubble, its files' names in its words.
   // A person's (one with no id among them, as forwards before wrote it), not Iridium's or a command's.
   if (!agent && w.kind !== "script" && !(m.user && w.kind === "system")) {
-    const login = d?.logins.find((l) => loginID(l, d.apps) === m.user);
+    const login = d?.logins.find((l) => loginID(l) === m.user);
     return (
       <Run>
         <YouBubble text={m.text} who={{ kind: "you", name: m.who || login?.name || "?", avatar: login?.avatar, device: "none" }} left>

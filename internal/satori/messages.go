@@ -558,7 +558,7 @@ func (s *Service) sendOne(ctx context.Context, c Caller, st *api.SessionState, e
 		id = strconv.FormatInt(r.Seq, 10)
 	}
 	return []Message{{ID: id, Content: String(els), Channel: s.channelMasked(ss), Guild: s.guildOf(ss),
-		User: s.ownUser(c.App, s.callerUser(c)), Data: r}}, nil
+		User: s.callerUser(c), Data: r}}, nil
 }
 
 // MaxForwardFiles is the most files a message's forwards carry.

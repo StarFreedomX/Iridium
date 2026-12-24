@@ -58,7 +58,7 @@ func (s *Server) rightsAt(c caller) rightsOf {
 				}
 			}
 			// Its person by the name that Iridium gave with its calls (keepLinkFor).
-			if f, ok := s.linkForOf(s.botUser(c.App, c.Login)); ok && f.ID == c.linkFor {
+			if f, ok := s.linkForOf(s.loginID(c.App, c.Login)); ok && f.ID == c.linkFor {
 				name = f.Name
 			}
 		} else if id.App != "" && id.App != l.App && id.App != s.self {
@@ -97,6 +97,8 @@ func (s *Server) rightsAt(c caller) rightsOf {
 		switch {
 		case ok && s.isComputer(info):
 			at.person = "computer " + name
+		case c.Bot:
+			at.person = "Bot " + name
 		case c.Login != "":
 			at.person = cmp.Or(c.Name, c.Login) + " of app " + name
 		default:

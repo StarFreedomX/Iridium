@@ -83,9 +83,8 @@ func (s *Service) named(session string) []Mention {
 	return ms
 }
 
-// forApp is content as app reads it in session: the names it calls as <at>, its own logins by
-// their own ids (ownIDs), but for another Iridium (Peers), which maps their whole ids back to its
-// own as it does a user's (ownUser); the page's and the host's as they are. ev: of an event's
+// forApp is content as app reads it in session: the names it calls as <at>; the page's and the
+// host's as they are. ev: of an event's
 // words, the event: the names it says of its member are that member (eventAts).
 func (s *Service) forApp(app, session, content string, ev *channel.Event) string {
 	if s.person(app) {
@@ -98,10 +97,7 @@ func (s *Service) forApp(app, session, content string, ev *channel.Event) string
 	if strings.Contains(content, "<at ") {
 		content = WithIDs(content, s.named(session))
 	}
-	if s.peer(app) {
-		return content
-	}
-	return strings.ReplaceAll(content, `<at id="`+Escape(s.node()+"/"+app)+`/`, `<at id="`)
+	return content
 }
 
 // eventAts are the names event ev's words call its member by ("@Claude 加入了频道", "@a 改名为
@@ -122,21 +118,6 @@ func eventAts(ev *channel.Event) []Mention {
 		}
 	}
 	return out
-}
-
-// ownUser is u as app sees it: a bot its own login "<node>/<app>/<login>" by the login's id alone
-// (its self_id); anyone else as they are (kumo #270), and every user to a node (this one's
-// people, another Iridium) whole (docs/node.md "身份").
-func (s *Service) ownUser(app string, u *User) *User {
-	if u == nil || s.nodeApp(app) {
-		return u
-	}
-	if id, ok := strings.CutPrefix(u.ID, s.node()+"/"+app+"/"); ok {
-		v := *u
-		v.ID = id
-		return &v
-	}
-	return u
 }
 
 // WithAts writes each "@name" of content (a message's, its words escaped, elements in it) that
@@ -246,9 +227,6 @@ func (s *Service) PeopleChanged(ch string, before, after []string) {
 			}
 		}
 		u := &User{ID: s.loginID(k[0], k[1]), Name: name}
-		if !s.nodeApp(k[0]) {
-			u.ID = k[1] // its own login, as the bot sees itself
-		}
 		ev := Event{Type: typ, Timestamp: time.Now().UnixMilli(), Channel: s.channelMasked(ss), Guild: s.guildOf(ss), User: u,
 			Member: &GuildMember{User: u}}
 		s.out.add(entry{at: time.Now(), session: ch, ev: ev, app: k[0], login: k[1]})

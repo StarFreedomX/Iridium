@@ -803,6 +803,10 @@ var schema = []string{
 	// 118: the messages marked as being written or as carrying work that runs, a few at any time,
 	// found at a start without reading every message there is (SettleLiveMessages).
 	`CREATE INDEX channel_messages_live ON channel_messages(channel, seq) WHERE ` + liveMessage + `;`,
+	// 119: a Bot is a login of this node ("bot:<id>", logins), made by a person (owner), its
+	// TOKEN apart (kumo, 2026-12-24). UpgradeBotUsers moves the ones that were apps.
+	`ALTER TABLE logins ADD COLUMN owner TEXT NOT NULL DEFAULT '';
+	CREATE TABLE bot_tokens (bot TEXT PRIMARY KEY, hash TEXT NOT NULL);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

@@ -9,7 +9,7 @@ import { blockOf } from "../../satori";
 import { fencedAt, inlineCodeSpans, type InlineCodeSpan } from "../codeparts";
 import { seeMath } from "../mathload";
 import { onOf, recvOf } from "./scripts";
-import { agentID, appPrefix, isAgent, loginID, pairOf, selfNode, who } from "../../who";
+import { agentID, appPrefix, isAgent, loginID, pairOf, who } from "../../who";
 import { agentName, lampOf } from "../../ui";
 import type { LiveLamps } from "../../store";
 import { nodeOf } from "../../node";
@@ -206,11 +206,11 @@ function scriptDone(e: ChEvent): ScriptDone {
   return "changed";
 }
 
-/** A person's entry by name, by its ID (who.ts): an app's all ("<node>/*", "<node>/<app>/*") its
- *  name, a login its own; not known, as written. apps, logins: as the apps list has them. */
+/** A person's or Bot's entry by name, by its ID (who.ts): all of a node's people ("<node>/*") the
+ *  node's name, a login its own; not known, as written. apps, logins: as the apps list has them. */
 export function personName(member: string, apps: { id: string; name: string; type?: string; web?: boolean; host?: boolean }[], logins: { app: string; id: string; name: string }[]): string {
   if (member.endsWith("/*")) return apps.find((a) => `${appPrefix(a)}/*` === member)?.name ?? member;
-  return logins.find((l) => loginID(l, apps) === member)?.name ?? member;
+  return logins.find((l) => loginID(l) === member)?.name ?? member;
 }
 
 /** What an agent did before it said a message (docs/channels.md "活动"): its tool calls counted,
@@ -610,17 +610,9 @@ export function farAgentRow(m: ChannelMember, st?: Lit): AgentRow {
   return { session, member: m.member, agent: (m.agent ?? "") as Agent, nick: m.name || m.member, call: m.nick || m.member, name: "", status: st ? lampOf(st) : "idle", on: m.on ?? [], ...(m.approvers?.length ? { approvers: m.approvers } : {}), ...(m.avatar ? { avatar: m.avatar } : {}), ...(m.node ? { node: m.node } : {}) };
 }
 
-/** Whose card a person's member string opens: a login's, the member itself (its ID: a person
- *  "<node>/<login>", a bot's login "<node>/<app>/<login>"); all of an app's logins, the app's by
- *  its ID (bare): a node's people's "<node>/*" the node's, a bot's of this one's "<self>/<app>/*"
- *  the bot's; another node's bot's all as it is (its card is its node's). */
-export function userOf(member: string): string {
-  if (!member.endsWith("/*")) return member;
-  const rest = member.slice(0, -2);
-  const i = rest.indexOf("/");
-  if (i < 0) return rest;
-  return rest.slice(0, i) === selfNode() ? rest.slice(i + 1) : member;
-}
+/** Whose card a member string opens: a person's or a Bot's, itself (its ID); a node's people's
+ *  ("<node>/*"), the node's. */
+export const userOf = (member: string) => (member.endsWith("/*") ? member.slice(0, -2) : member);
 
 /** The agents an @q may call: nicks that start with it first, then nicks and names that have it. */
 export function matchAgents<T extends { nick: string; name: string }>(rows: T[], q: string): T[] {

@@ -146,8 +146,6 @@ func (s *Server) mayHandleNeed(c caller, n api.Need) bool {
 		return s.panel(c) || webPerson(c) && computerJoin(n)
 	case api.NeedInvite:
 		return c.person() && s.panel(c)
-	case api.NeedLoginJoin:
-		return s.panel(c)
 	case api.NeedLinkBind:
 		return webPerson(c) && n.Bind != nil && c.ID() == n.Bind.Here
 	case api.NeedLinkAccess, api.NeedLinkOffer, api.NeedConnect:

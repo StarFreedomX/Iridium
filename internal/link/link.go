@@ -988,8 +988,8 @@ func (m *Manager) waiting(id string) bool {
 	return false
 }
 
-// askLogins speaks at B as each offered login of link id not approved there yet (login.get): a
-// new one is a login B's people approve once (login_pending); each one's state kept.
+// askLogins speaks at B as each offered login of link id not known there yet (login.get), which
+// makes it a login there; each one's state kept.
 func (m *Manager) askLogins(ctx context.Context, id string) {
 	l, ok := m.Get(id)
 	if !ok {
@@ -1006,10 +1006,6 @@ func (m *Manager) askLogins(ctx context.Context, id string) {
 		state := "ok"
 		if err := m.call(ctx, l, o.Login, "login.get", map[string]any{}, nil); err != nil {
 			state = err.Error()
-			var e *apiError
-			if errors.As(err, &e) && e.Code == "login_pending" {
-				state = "pending"
-			}
 		}
 		m.state(id, func(st *status) { st.logins[o.Login] = state })
 	}

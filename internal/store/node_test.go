@@ -1,8 +1,11 @@
 package store
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -189,6 +192,93 @@ func TestNodeIDs(t *testing.T) {
 	if s.Kept(githubKey+kumo) != binding {
 		t.Fatal("running the upgrade again changed the binding")
 	}
+}
+
+// The upgrade 0.3.2-bot-users: a Bot, an app with a login of its own till then, is a login of this
+// node: the app's name, owner and times, its login's own face, its TOKEN apart; every place that
+// named the app, its login or all of them names it, once each; its grants go. The computer, the
+// linked Iridium and the people stay as they are; run again, nothing changes.
+func TestBotUsers(t *testing.T) {
+	s := nodeFixture(t)
+	if _, err := s.NodeIDs(); err != nil {
+		t.Fatal(err)
+	}
+	self := s.Node()
+	old, bot := self+"/"+fxBot, self+"/bot:"+fxBot
+	for _, q := range []struct {
+		q    string
+		args []any
+	}{
+		{`UPDATE apps SET token_hash = 'hash-of-it', owner = ?, avatar = x'01', avatar_version = 'app' WHERE id = ?`, []any{fxKumo, fxBot}},
+		{`INSERT INTO channel_members (channel, member, triggers, joined_at) VALUES ('c1', ?, '', 1), ('c1', ?, ?, 1)`,
+			[]any{old + "/u1", self + "/agent:sess-0003cc", `[{"message":{"from":["` + old + `/*"]}}]`}},
+		{`INSERT INTO channel_messages (channel, seq, author, kind, text, origin, at) VALUES ('c1', 7, ?, 'said', ?, '', 1)`,
+			[]any{self + "/" + fxKumo, `<at id="` + old + `/u1"/> hi`}},
+		{`INSERT INTO access (machine, who, admin) VALUES (?, ?, 1), (?, ?, 1)`, []any{Host, old + "/u1", Host, self + "/" + fxOtae}},
+		{`INSERT INTO meta (key, value) VALUES (?, 'blue'), (?, '1')`, []any{"app-color:" + fxBot, "app-managed-logins:" + fxBot}},
+	} {
+		if _, err := s.db.Exec(q.q, q.args...); err != nil {
+			t.Fatalf("%s: %v", q.q, err)
+		}
+	}
+	if n, err := s.BotUsers(); err != nil || n != 1 {
+		t.Fatalf("%d Bots, %v", n, err)
+	}
+	check := func() {
+		t.Helper()
+		for _, c := range []struct{ q, want string }{
+			{`SELECT group_concat(id) FROM (SELECT id FROM apps ORDER BY id)`, strings.Join(sorted(self, fxDesk, fxPeer), ",")},
+			{`SELECT app || ' ' || name || ' ' || owner || ' ' || avatar_version || ' ' || (approved_at > 0) FROM logins WHERE id = 'bot:` + fxBot + `'`, self + " koishi " + fxKumo + " v 1"},
+			{`SELECT COUNT(*) FROM logins`, "4"},
+			{`SELECT bot || ' ' || hash FROM bot_tokens`, "bot:" + fxBot + " hash-of-it"},
+			{`SELECT author || ' ' || origin FROM channel_messages WHERE seq = 2`, bot + " " + bot},
+			{`SELECT text FROM channel_messages WHERE seq = 7`, `<at id="` + bot + `"/> hi`},
+			{`SELECT COUNT(*) FROM channel_members WHERE member = '` + bot + `'`, "1"},
+			{`SELECT triggers FROM channel_members WHERE member LIKE '%sess-0003cc'`, `[{"message":{"from":["` + bot + `"]}}]`},
+			{`SELECT terminal || ' ' || via FROM usage WHERE via LIKE 'bot:%'`, bot + " bot:" + fxBot},
+			{`SELECT terminal FROM inputs WHERE id = 'i2'`, bot},
+			{`SELECT group_concat(who) FROM access WHERE machine = '` + Host + `'`, self + "/" + fxOtae},
+			{`SELECT value FROM meta WHERE key = 'app-color:bot:` + fxBot + `'`, "blue"},
+			{`SELECT COUNT(*) FROM meta WHERE key LIKE 'app-managed-logins:%'`, "0"},
+			{`SELECT COUNT(*) FROM avatars WHERE key LIKE 'login:%'`, "1"},
+		} {
+			if got := s.value(t, c.q); got != c.want {
+				t.Errorf("%s: %q, want %q", c.q, got, c.want)
+			}
+		}
+		for _, tb := range []string{"channel_members", "channel_messages", "usage", "inputs", "openers", "meta"} {
+			rows, err := s.db.Query(`SELECT * FROM "` + tb + `"`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cols, _ := rows.Columns()
+			for rows.Next() {
+				vals := make([]any, len(cols))
+				for i := range vals {
+					vals[i] = new(sql.NullString)
+				}
+				if err := rows.Scan(vals...); err != nil {
+					t.Fatal(err)
+				}
+				for i, v := range vals {
+					if x := v.(*sql.NullString).String; strings.Contains(x, old) || strings.Contains(strings.ReplaceAll(x, "bot:"+fxBot, ""), fxBot) {
+						t.Errorf("%s.%s still names the app: %q", tb, cols[i], x)
+					}
+				}
+			}
+			rows.Close()
+		}
+	}
+	check()
+	if n, err := s.BotUsers(); err != nil || n != 0 {
+		t.Fatalf("again: %d Bots, %v", n, err)
+	}
+	check()
+}
+
+func sorted(xs ...string) []string {
+	slices.Sort(xs)
+	return xs
 }
 
 func gateID(s string) bool {

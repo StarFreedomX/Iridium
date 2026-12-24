@@ -127,7 +127,7 @@ func TestLinkRemoteUploads(t *testing.T) {
 		t.Fatalf("a task taken back: %d", code)
 	}
 	// An app of B's: none of it.
-	if code := b.do(b.newApp("qq").Token, "POST", "/v1/internal/sessions/"+esc(here)+"/uploads", api.NewUpload{Name: "x", Size: 1}, nil); code != 403 {
+	if code := b.do(b.newBot("qq").Token, "POST", "/v1/internal/sessions/"+esc(here)+"/uploads", api.NewUpload{Name: "x", Size: 1}, nil); code != 403 {
 		t.Fatalf("an app's upload: %d", code)
 	}
 

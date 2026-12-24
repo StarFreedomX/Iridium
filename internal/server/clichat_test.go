@@ -32,17 +32,17 @@ func TestComputerTokenSpeaksForNobody(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	mac, err := l.s.pairAllowed(nd, kumo.ID)
+	mac, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, kumo.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range [][2]string{{"POST", "/v1/meta"}, {"POST", "/v1/channel.list"}, {"GET", "/v1/internal/me"}, {"GET", "/v1/internal/needs"}} {
 		var e api.Error
-		if code := l.do(mac.Token, p[0], p[1], map[string]any{}, &e); code != http.StatusForbidden || e.Code != "no_permission" {
+		if code := l.do(mac.token, p[0], p[1], map[string]any{}, &e); code != http.StatusForbidden || e.Code != "no_permission" {
 			t.Errorf("%s %s by kumo's computer's TOKEN: %d %+v", p[0], p[1], code, e)
 		}
 	}
-	if code := l.doWith(mac.Token, "POST", "/v1/channel.list", map[string]any{}, nil, http.Header{HeaderLogin: {kumo.ID}}); code != http.StatusForbidden {
+	if code := l.doWith(mac.token, "POST", "/v1/channel.list", map[string]any{}, nil, http.Header{HeaderLogin: {kumo.ID}}); code != http.StatusForbidden {
 		t.Errorf("naming its owner: %d", code)
 	}
 

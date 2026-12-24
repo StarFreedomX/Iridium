@@ -210,7 +210,7 @@ function ReactorFace({ u }: { u: Reactor }) {
       </span>
     );
   }
-  const login = d?.logins.find((l) => loginID(l, d.apps) === u.id);
+  const login = d?.logins.find((l) => loginID(l) === u.id);
   return <Avatar src={login?.avatar} name={u.name || login?.name || u.id} size={20} pattern={personPattern(u.id)} />;
 }
 

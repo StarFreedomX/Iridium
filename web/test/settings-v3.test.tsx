@@ -297,9 +297,9 @@ describe("Settings v3 (S2)", () => {
       received: { on: true, offered: ["claude"], all: false, groups: [], folders: [], users: [] },
     } as App;
     const runningBot: App = {
-      id: "bot_k",
+      id: "bot:k",
       name: "koishi",
-      type: "app",
+      type: "bot",
       online: true,
       owner: { id: "k1", name: "kumo" },
       runAs: { who: "home/k1", name: "kumo", channel: "general" },

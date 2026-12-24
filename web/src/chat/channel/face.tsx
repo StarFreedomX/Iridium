@@ -189,7 +189,7 @@ type MemberOf = { member: string; name?: string; agent?: Agent; node?: string; a
 
 /** MemberFace with no badge, by its ID (who.ts): an agent's (this Iridium's, its Face; another
  *  Iridium's, its face as that one gave it, AgentPic), a login's avatar ("<node>/<login>",
- *  "<node>/<app>/<login>"), an app's for one that names no login (its all, "<prefix>/*"). */
+ *  "<node>/bot:<id>"), an app's for one that names no login (its all, "<prefix>/*"). */
 export function MemberPic({ member, name, agent, avatar, size }: MemberOf & { size: number }) {
   const d = useApps().data;
   const w = who(member);
@@ -205,7 +205,7 @@ export function MemberPic({ member, name, agent, avatar, size }: MemberOf & { si
         <Face id={w.session!} agent={agent} src={avatar} size={size} logo={Math.round(size * 0.64)} />
       </span>
     );
-  const login = d?.logins.find((l) => loginID(l, d.apps) === member);
+  const login = d?.logins.find((l) => loginID(l) === member);
   const of = member.slice(0, Math.max(0, member.lastIndexOf("/")));
   const app = d?.apps.find((a) => appPrefix(a) === member) ?? d?.apps.find((a) => appPrefix(a) === of);
   return <Avatar src={avatar ?? (login ? login.avatar : app?.avatar)} name={name || login?.name || app?.name || member} size={size} host={!!app?.host} pattern={personPattern(member)} />;
@@ -216,7 +216,7 @@ export function MemberPic({ member, name, agent, avatar, size }: MemberOf & { si
  *  (agent; not said, an Iridium's mark). Nothing of it is asked of this Iridium's own faces. */
 export function AgentPic({ member, avatar, agent, size, logo }: { member: string; avatar?: string; agent?: Agent; size: number; logo?: number }) {
   const d = useApps().data;
-  const src = avatar ?? d?.logins.find((l) => loginID(l, d.apps) === member)?.avatar ?? "";
+  const src = avatar ?? d?.logins.find((l) => loginID(l) === member)?.avatar ?? "";
   return <Face id={member} agent={agent ?? ("link" as Agent)} size={size} logo={logo} src={src} />;
 }
 

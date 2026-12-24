@@ -865,7 +865,7 @@ export interface Answer {
 /**
  * Error is every failed request's body: Message for a person; Code, what went wrong, for a
  * program (decision 8: 401 only for a TOKEN that is not valid; any other refusal 403 with its
- * code, such as too_many_pending, login_pending, no_permission; decision 28: 422 for what is not
+ * code, such as too_many_pending, no_permission; decision 28: 422 for what is not
  * there, such as no_such_need). NameError: bad_name's, which rule the name broke.
  */
 export interface Error {
@@ -1018,7 +1018,7 @@ export interface App {
   runAs?: RunHolder; // live permission holder while this Bot is running work
   id: string;
   name: string;
-  type?: string; // computer (it paired as one, saying its system), else what it is shown as (bot…)
+  type?: string; // computer (it paired as one, saying its system), iridium (a linked one) or bot (a Bot of this node)
   avatar?: string; // URL for <img src>
   /**
    * Host: the host, listed with the apps but not managed. Web: this node's app, the built-in one
@@ -1095,7 +1095,10 @@ export interface App {
    * here, so its settings cannot be shown.
    */
   inOnly?: boolean;
-  managedLogins?: boolean;
+  /**
+   * HasToken: a Bot with a TOKEN, which a program connects as it with; without, none does.
+   */
+  hasToken?: boolean;
   /**
    * Channels lists caller-visible channels this Bot is explicitly joined to (settings view).
    */
@@ -1278,13 +1281,17 @@ export interface Computer {
    */
   stale?: string;
 }
-/**
- * TypeComputer is the type of an app that paired as a computer (PairRequest.OS said).
- */
 export const TypeComputer = "computer";
+export const TypeBot = "bot";
 /**
- * Login is a login of an app as listed: this node's (a person), a browser with a passkey; another
- * app's, as it spoke (Satori-User-ID), waiting till approved (ApprovedAt 0). No secrets.
+ * TypeComputer is the type of an app that paired as a computer (PairRequest.OS said); TypeBot, a
+ * Bot's of this node, listed with the apps as what a program connects as: its ID its login's
+ * ("bot:<id>"), "<node>/bot:<id>" its own (docs/node.md "身份").
+ */
+export type Type = typeof TypeComputer | typeof TypeBot;
+/**
+ * Login is a login of an app as listed: this node's, a person (a browser with a passkey) or a Bot
+ * (App its own ID too); a linked Iridium's, as it spoke here. No secrets.
  */
 export interface Login {
   app: string;
@@ -1306,7 +1313,7 @@ export interface Login {
   connections?: number /* int */;
   createdAt?: number /* int64 */;
   lastSeenAt?: number /* int64 */;
-  approvedAt?: number /* int64 */; // 0: waits to be approved
+  approvedAt?: number /* int64 */;
   usedToday: number /* int64 */;
   device?: Device;
   /**
@@ -1543,8 +1550,8 @@ export interface Invite {
   expiresAt: number /* int64 */;
 }
 /**
- * NewApp is POST /v1/internal/apps: an app made by hand (a Bot connecting the standard Satori
- * way, its TOKEN filled in there; kumo, 2026-12-02), answered with its Token, shown this once.
+ * NewApp is POST /v1/internal/apps: a new Bot, a login of this node as a person's is, the caller
+ * its owner (kumo, 2026-12-24); answered with the App, no TOKEN yet (AppToken gives it one).
  */
 export interface NewApp {
   name: string;
@@ -1555,8 +1562,8 @@ export interface NewApp {
   color?: Color;
   decor?: string;
   /**
-   * Secret: an agent's call (202, a need a person allows): the credential its TOKEN is stored
-   * as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
+   * Secret: an agent's call (202, a need a person allows): the credential the Bot's TOKEN is
+   * stored as, never shown to it (ir run --secret); none said: <NAME>_TOKEN.
    */
   secret?: string;
 }
@@ -1568,36 +1575,23 @@ export interface RenewAppToken {
   secret?: string;
 }
 /**
- * AppToken answers POST /v1/internal/apps/{id}/token: the app's new TOKEN, shown this once; the
- * old one is void and its connections are closed.
+ * AppToken answers POST /v1/internal/apps/{id}/token: the Bot's new TOKEN, shown this once; the
+ * old one, if any, is void and its connections are closed. DELETE takes the TOKEN away.
  */
 export interface AppToken {
   token: string;
 }
 /**
- * Token is an app's new TOKEN, as a pairing allowed gives it to the app alone, or as an app made
- * by hand is answered (NewApp).
- */
-export interface Token {
-  app: App;
-  token?: string;
-  /**
-   * Login: the ID of the login it was given (Iridium's), the one it speaks as.
-   */
-  login?: string;
-}
-/**
  * NeedKind is what a Need waits for a person to decide.
  */
 export type NeedKind = string;
-export const NeedAppJoin: NeedKind = "app_join"; // an app asks to pair (by a name no app has: docs/api.md)
-export const NeedLoginJoin: NeedKind = "login_join"; // a login an app spoke as the first time
+export const NeedAppJoin: NeedKind = "app_join"; // an app asks to pair: a computer, or a program for a Bot (NeedAnswer.Bot)
 export const NeedInvite: NeedKind = "invite"; // an agent's ir invite
 export const NeedSecretSet: NeedKind = "secret_set"; // an agent's ir secret set: a person types the value
 export const NeedSecretUse: NeedKind = "secret_use"; // an agent's ir run with credentials
 /**
- * An agent's app made by hand, or its new TOKEN: the TOKEN stored as the credential
- * Need.Secrets[0], never shown to it (kumo, 2026-12-02). Need.App: app_token's app.
+ * An agent's new Bot, or a Bot's new TOKEN: the TOKEN stored as the credential
+ * Need.Secrets[0], never shown to it (kumo, 2026-12-02). Need.App: app_token's Bot.
  */
 export const NeedAppMake: NeedKind = "app_make";
 export const NeedAppToken: NeedKind = "app_token";
@@ -1660,8 +1654,7 @@ export interface Need {
   id: string;
   kind: NeedKind;
   /**
-   * Name: the invite's name; secret_set: the secret's; app_join: the name the app asks for;
-   * login_join: the login's.
+   * Name: the invite's name; secret_set: the secret's; app_join: the name the asker says.
    */
   name?: string;
   asker: string; // who asked (the app or login, or 主机)
@@ -1694,11 +1687,11 @@ export interface Need {
   shell?: boolean;
   path?: string;
   /**
-   * App: login_join, app_token: the app asking, the app whose TOKEN.
+   * App: app_token, the Bot whose TOKEN.
    */
   app?: App;
   /**
-   * Login: login_join, the login's ID within App.
+   * Login: link_bind, the login of this node asked.
    */
   login?: string;
   /**
@@ -1869,6 +1862,11 @@ export interface NeedAnswer {
    */
   back?: boolean;
   /**
+   * Bot: a program's pairing (app_join) allowed: the ID of the Bot it connects as, one with no
+   * TOKEN yet.
+   */
+  bot?: string;
+  /**
    * Member: allowing a Link request, or an application for a login, also gives who asked Member
    * on this Iridium.
    */
@@ -1905,7 +1903,7 @@ export interface NeedAnswer {
  */
 export interface PairRequest {
   name: string;
-  type?: string; // bot, script…: what an app is shown as; one that says OS is a computer
+  type?: string; // iridium: another Iridium; one that says OS is a computer; any other, a program for a Bot
   os?: string; // windows | darwin | linux
   arch?: string;
   program?: string;
@@ -1916,7 +1914,7 @@ export interface PairRequest {
   home?: string;
   machineId?: string;
   /**
-   * Login: the login it speaks as (Satori-User-ID), approved with it; nil: none (Lite Bash).
+   * Login: the person of another Iridium who asks for the Link.
    */
   login?: PairLogin;
   /**
@@ -1926,7 +1924,7 @@ export interface PairRequest {
   joinCode?: string;
   /**
    * Logins: the logins another Iridium offers (docs/link.md), approved with it, each by the
-   * ID it says (as a login an app first speaks as later is); not a computer's.
+   * ID it says; not a computer's.
    */
   logins?: PairLogin[];
   /**
@@ -1941,7 +1939,7 @@ export interface PairRequest {
   back?: string;
 }
 /**
- * PairLogin is the login a pairing app speaks as. Name: ID when not given.
+ * PairLogin is a login a pairing Iridium says. Name: ID when not given.
  */
 export interface PairLogin {
   id: string;
@@ -2029,7 +2027,7 @@ export interface PairState {
   status: string;
   token?: string;
   /**
-   * Login: allowed, the ID Iridium gave the login it asked for (its name what it asked).
+   * Login: allowed, a program: the ID of the Bot it connects as.
    */
   login?: string;
   /**
@@ -3358,7 +3356,7 @@ export interface FolderReply {
   path: string;
 }
 /**
- * ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots, channel
+ * ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of the Bots, channel
  * scripts, and cron triggers on a node (kumo #202, #216).
  */
 export interface ActorList {
@@ -3369,12 +3367,11 @@ export interface ActorList {
   crons: ActorInfo[];
 }
 /**
- * ActorInfo describes one bot login, script, or cron trigger without secrets or script source.
+ * ActorInfo describes one Bot, script, or cron trigger without secrets or script source.
  */
 export interface ActorInfo {
   who: string;
   name: string;
-  app?: string;
   channel?: string;
   cron?: string;
   enabled: boolean;

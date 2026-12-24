@@ -1,6 +1,6 @@
 // What the sidebar's 需要你 shows of a need (confirms.tsx draws its card): its title, the name it
 // is for, its icon. Apart from the cards, so the first screen does not carry them.
-import { ArrowLeftRight, Bot, FolderLock, KeyRound, Laptop, ShieldQuestion, Link2, LockKeyhole, Monitor, RefreshCw, UserPlus } from "lucide-react";
+import { ArrowLeftRight, Bot, FolderLock, KeyRound, Laptop, ShieldQuestion, Link2, LockKeyhole, Monitor, RefreshCw } from "lucide-react";
 import type { Need } from "./api/types.gen";
 import { t } from "./i18n";
 import { IrMark, TerminalIcon } from "./ui";
@@ -14,8 +14,6 @@ export const confirmTitle = (c: Need) => {
     case "link_confirm":
     case "app_join":
       return t("confirm.pair", { name });
-    case "login_join":
-      return t("confirm.login", { name: `${c.app?.name ?? ""}/${name}` });
     case "invite":
       return t("confirm.invite");
     case "secret_set":
@@ -49,7 +47,7 @@ export const confirmTitle = (c: Need) => {
 };
 
 /** What a need names: the invite's or secret's name, the secrets a use wants, a pairing's code. */
-export const confirmName = (c: Need) => (c.kind === "link_bind" ? t("bind.who", { node: c.bind?.node ?? "", name: c.bind?.name ?? "" }) : c.kind === "link_access" ? `${c.linkAccess?.whoName || c.name || ""}${c.linkAccess?.node ? ` · ${c.linkAccess.node}` : ""}` : c.kind === "link_offer" ? (c.linkOffer?.node || c.name) : c.kind === "computer_node" ? c.computerNode?.nodeName || c.computerNode?.node : c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) || c.kind === "connect" ? c.code : c.kind === "login_join" ? undefined : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
+export const confirmName = (c: Need) => (c.kind === "link_bind" ? t("bind.who", { node: c.bind?.node ?? "", name: c.bind?.name ?? "" }) : c.kind === "link_access" ? `${c.linkAccess?.whoName || c.name || ""}${c.linkAccess?.node ? ` · ${c.linkAccess.node}` : ""}` : c.kind === "link_offer" ? (c.linkOffer?.node || c.name) : c.kind === "computer_node" ? c.computerNode?.nodeName || c.computerNode?.node : c.kind === "computer_grant" ? c.path : c.kind === "secret_use" || c.kind === "app_make" || c.kind === "app_token" ? (c.secrets ?? []).join(", ") : isPair(c) || c.kind === "connect" ? c.code : c.kind === "computer_join" || c.kind === "computer_leave" ? hostOf(c.name ?? "") : c.name);
 
 /** An address's host. */
 const hostOf = (address: string) => address.replace(/^[a-z]+:\/\//, "");
@@ -78,8 +76,6 @@ export function ConfirmIcon({ c, size, className }: { c: Need; size: number; cla
     ? c.pair?.os
       ? Monitor
       : Bot
-    : c.kind === "login_join"
-        ? UserPlus
         : c.kind === "invite"
           ? Link2
           : c.kind === "secret_set"

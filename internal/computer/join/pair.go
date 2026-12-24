@@ -19,18 +19,18 @@ import (
 )
 
 // PairUsage is ir pair's help.
-const PairUsage = `ir pair [<地址>] --name <名字> (--into <文件> | --env <文件>:<变量>) [--login <ID>] [--type <类型>] [--program <程序>]
-  替一个程序向 Iridium 申请接入：打印配对码，对方核对后允许，TOKEN 写进文件（0600），不打印。
-  之后程序带 Authorization: Bearer <TOKEN> 访问，以打印出的登录 ID 说话（Satori-User-ID，也在 READY 的 logins 里）。
+const PairUsage = `ir pair [<地址>] --name <名字> (--into <文件> | --env <文件>:<变量>) [--type <类型>] [--program <程序>]
+  替一个程序向 Iridium 申请接入：打印配对码，对方核对、选定接到哪个 Bot 后允许，TOKEN 写进文件（0600），不打印。
+  之后程序带 Authorization: Bearer <TOKEN> 访问，即以该 Bot 的身份说话；Bot 的 ID 随后打印，也在 READY 的 logins 里。
   不给地址：本机的 Iridium（经 socket）。配对一直开着；待批的太多时一直等。
   --into   文件里只有 TOKEN
   --env    在 .env 文件里写入或替换一行 <变量>=<TOKEN>，如 --env .env:IR_TOKEN
-  --login  随应用一并批准的登录的名字，默认同 --name；ID 由 Iridium 分配；--login= 不带登录
-  --type   显示用的类型，如 bot、script
+  --name   程序的名字，显示在申请上；Bot 的名字不变
+  --type   显示用的类型，如 script
 `
 
-// PairMain runs ir pair with args (after "pair"): an app's TOKEN by pairing (POST /v1/internal/pair), into
-// a file; never printed, so an agent that runs it does not see it. No address: this host's Iridium,
+// PairMain runs ir pair with args (after "pair"): a program's TOKEN by pairing (POST /v1/internal/pair), the
+// Bot's it connects as, into a file; never printed, so an agent that runs it does not see it. No address: this host's Iridium,
 // through its socket.
 func PairMain(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
@@ -38,7 +38,6 @@ func PairMain(args []string, stdout, stderr io.Writer) int {
 	name := fs.String("name", "", "")
 	into := fs.String("into", "", "")
 	envTo := fs.String("env", "", "")
-	login := fs.String("login", "", "")
 	program := fs.String("program", "", "")
 	typ := fs.String("type", "", "")
 	var pos []string
@@ -55,12 +54,6 @@ func PairMain(args []string, stdout, stderr io.Writer) int {
 			break
 		}
 		pos, args = append(pos, fs.Arg(0)), fs.Args()[1:]
-	}
-	// No --login: the login is called as the app is; --login= alone: none.
-	loginSet := false
-	fs.Visit(func(f *flag.Flag) { loginSet = loginSet || f.Name == "login" })
-	if !loginSet {
-		*login = *name
 	}
 	if len(pos) > 1 || *name == "" || (*into == "") == (*envTo == "") {
 		fmt.Fprint(stderr, PairUsage)
@@ -83,7 +76,7 @@ func PairMain(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "ir pair: %v\n", err)
 		return 2
 	}
-	o := Options{Name: *name, Bot: true, Type: *typ, Program: *program, Login: *login, Out: stdout}
+	o := Options{Name: *name, Bot: true, Type: *typ, Program: *program, Out: stdout}
 	endpoint := ""
 	if len(pos) == 1 {
 		if o.URL, err = Address(pos[0]); err != nil {
@@ -103,10 +96,6 @@ func PairMain(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	tok, err := o.pair(ctx)
-	if errors.Is(err, ErrNameTaken) {
-		fmt.Fprintf(stderr, "ir pair: 名字 %s 已被占用：换一个（--name）\n", *name)
-		return 1
-	}
 	if err != nil {
 		fmt.Fprintf(stderr, "ir pair: %v\n", err)
 		return 1
@@ -124,11 +113,7 @@ func PairMain(args []string, stdout, stderr io.Writer) int {
 	if envName != "" {
 		where = path + " 的 " + envName
 	}
-	fmt.Fprintf(stdout, "已接入。地址 %s，TOKEN 在 %s", endpoint, where)
-	if o.Login != "" {
-		fmt.Fprintf(stdout, "，登录 %s", o.Login)
-	}
-	fmt.Fprintln(stdout)
+	fmt.Fprintf(stdout, "已接入 %s。地址 %s，TOKEN 在 %s\n", o.As, endpoint, where)
 	return 0
 }
 

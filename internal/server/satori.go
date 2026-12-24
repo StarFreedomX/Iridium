@@ -72,7 +72,7 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 					refuse(w, fault.LoginMismatch, satori.HeaderPlatform+" does not match this caller on "+s.ownName())
 					return
 				}
-				if u := r.Header.Get(satori.HeaderUser); u != "" && c.Login != "" && u != c.Login {
+				if u := r.Header.Get(satori.HeaderUser); u != "" && c.Login != "" && u != c.Login && u != s.loginID(c.App, c.Login) {
 					refuse(w, fault.LoginMismatch, satori.HeaderUser+" does not match this caller on "+s.ownName())
 					return
 				}
@@ -189,10 +189,11 @@ func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 
 func (b satoriBackend) AppByToken(r *http.Request, tok string) (satori.Caller, bool) {
 	info, ok := b.s.gate().ByTokenFrom(r, tok)
-	if !ok || info.Host() || info.Kind != gate.KindChannel || b.s.isComputer(info) {
+	if !ok || !isBot(info) && !isNode(info) {
 		return satori.Caller{}, false
 	}
-	return satori.Caller{App: info.ID, AppName: info.Name}, true
+	id := b.s.gate().IdentityOf(info)
+	return satori.Caller{App: id.App, AppName: info.Name, Login: id.Login}, true
 }
 
 func (b satoriBackend) Logins(app string) []satori.LoginInfo {
@@ -208,41 +209,32 @@ func (b satoriBackend) Logins(app string) []satori.LoginInfo {
 		}
 		return out
 	}
-	return b.appLogins(app, "")
-}
-
-func (b satoriBackend) LoginsIn(app, ch string) []satori.LoginInfo {
-	link := b.s.isNodeApp(app)
-	g, _ := b.s.guildOf(ch)
-	among := b.s.amongPeople(ch, app, link, !link && b.s.isBotApp(app), link && b.s.linkShares(app, g))
-	return slices.DeleteFunc(b.Logins(app), func(l satori.LoginInfo) bool { return !among(l.ID) })
-}
-
-func (b satoriBackend) appLogins(app, only string) []satori.LoginInfo {
+	if ident.IsBotLogin(app) {
+		info, ok := b.s.gate().Endpoint(app)
+		if !ok {
+			return nil
+		}
+		return []satori.LoginInfo{{ID: info.ID, Name: info.Name, Avatar: b.s.botFace(info.ID)}}
+	}
 	l, err := b.s.st.Logins()
 	if err != nil {
 		b.s.logf("server: logins: %v", err)
 		return nil
 	}
 	var out []satori.LoginInfo
-	approved := 0
 	for _, x := range l {
-		if x.App == app && !x.ApprovedAt.IsZero() {
-			approved++
-			if only != "" && x.ID != only {
-				continue
-			}
-			out = append(out, satori.LoginInfo{ID: x.ID, Name: x.Name, Avatar: b.s.botFace(app, x.ID)})
-		}
-	}
-	// A bot's name is Iridium's to say, as a platform's (kumo, 2026-12-02): the app's for its one
-	// login (an app made by hand is one bot), the login's own among several.
-	if approved == 1 && len(out) == 1 {
-		if info, ok := b.s.gate().Endpoint(app); ok {
-			out[0].Shown, out[0].Name = info.Name, info.Name
+		if x.App == app {
+			out = append(out, satori.LoginInfo{ID: x.ID, Name: x.Name})
 		}
 	}
 	return out
+}
+
+func (b satoriBackend) LoginsIn(app, ch string) []satori.LoginInfo {
+	link := b.s.isNodeApp(app)
+	g, _ := b.s.guildOf(ch)
+	among := b.s.amongPeople(ch, app, link, link && b.s.linkShares(app, g))
+	return slices.DeleteFunc(b.Logins(app), func(l satori.LoginInfo) bool { return !among(l.ID) })
 }
 
 func (b satoriBackend) Track(r *http.Request, app string, closeFn func()) func() {
@@ -337,26 +329,12 @@ func (s *Server) watchList(ctx context.Context) {
 func (s *Server) satoriUser(c caller) satori.User {
 	switch {
 	case c.Login != "" && !c.Web():
-		name := s.shownName(c.App, c.Login, c.Name)
 		// Another Iridium's person: by their own name, not the node's they came by (c.Name is
 		// the app's): every one of otae's was "otae" among those looking (kumo, 2026-12-18).
-		if s.isNodeApp(c.App) {
-			if l, ok, err := s.st.Login(c.App, c.Login); err == nil && ok && l.Name != "" {
-				name = l.Name
-			}
-		}
-		u := satori.User{ID: s.botUser(c.App, c.Login), Name: name}
-		if s.isNodeApp(c.App) && strings.HasPrefix(c.Login, ident.BotLinkPrefix) {
-			u.IsBot = true
-			u.Avatar = s.loginAvatarURL(c.App, c.Login)
-		} else if s.isBotApp(c.App) {
-			u.IsBot = true
-			u.Avatar = s.loginAvatarURL(c.App, c.Login)
-			if u.Avatar == "" {
-				if info, ok := s.gate().Endpoint(c.App); ok {
-					u.Avatar = info.Avatar
-				}
-			}
+		name, avatar, _ := s.loginNow(c.App, c.Login)
+		u := satori.User{ID: s.loginID(c.App, c.Login), Name: cmp.Or(name, c.Name)}
+		if ident.IsBotLogin(c.Login) {
+			u.IsBot, u.Avatar = true, avatar
 		}
 		return u
 	case c.Login != "":
@@ -667,10 +645,10 @@ func (b satoriBackend) Named(id string) []satori.Mention {
 	return out
 }
 
-// UserOf is who an app's login ("<app>/<login>") is now (satori.Users): an app's one login by its
-// app's name; another Iridium's (a node's app) as it told with its profile (link.Client.Register):
-// its name and face, its node, an agent of its a bot of the kind and model it said. This node's
-// people and agents are not asked for.
+// UserOf is who login id ("<node>/<login>") is now (satori.Users): a Bot of this node by its name
+// and face; another Iridium's (a node's app) as it told with its profile (link.Client.Register):
+// its name and face, its node, a Bot, or an agent of its a bot of the kind and model it said. This
+// node's people and agents are not asked for.
 func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 	app, login, ok := b.s.appLoginOf(id)
 	if ok && app == b.s.self && login != "" {
@@ -684,20 +662,12 @@ func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 	if !ok || login == "" || b.s.gate() == nil {
 		return satori.User{}, false
 	}
-	info, found := b.s.gate().Endpoint(app)
-	if !found || info.Kind != gate.KindChannel {
-		return satori.User{}, false
+	if ident.IsBotLogin(app) {
+		name, face, there := b.s.loginNow(app, login)
+		return satori.User{ID: id, Name: name, Avatar: face, IsBot: true}, there
 	}
-	if !isNode(info) {
-		n, ok := b.s.shownNames()[app+"/"+login]
-		if !ok {
-			return satori.User{}, false
-		}
-		face := b.s.loginAvatarURL(app, login)
-		if face == "" {
-			face = info.Avatar
-		}
-		return satori.User{ID: id, Name: n, Avatar: face, IsBot: true}, true
+	if info, found := b.s.gate().Endpoint(app); !found || !isNode(info) {
+		return satori.User{}, false
 	}
 	u := satori.User{ID: id, XData: &satori.UserData{Node: app}}
 	l, there, err := b.s.st.Login(app, login)
@@ -713,7 +683,7 @@ func (b satoriBackend) UserOf(id string) (satori.User, bool) {
 	if strings.HasPrefix(login, "agent:") {
 		u.IsBot = true
 		u.XData.Agent, u.XData.Runs = l.Agent, l.Runs
-	} else if strings.HasPrefix(login, ident.BotLinkPrefix) {
+	} else if ident.IsBotLogin(login) {
 		u.IsBot = true
 	}
 	return u, true

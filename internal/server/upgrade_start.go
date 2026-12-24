@@ -36,6 +36,13 @@ func BeforeLoad(cfg config.Config, st *store.Store, l platform.Launcher, logf fu
 			return err
 		}},
 		{Name: "0.3.2-quota-providers", Run: func() error { return session.UpgradeBalanceProviders(cfg.StatePath()) }},
+		{Name: "0.3.2-bot-users", Run: func() error {
+			n, err := st.BotUsers()
+			if err == nil && n > 0 {
+				logf("server: upgrade: %d Bots are logins of this node now", n)
+			}
+			return err
+		}},
 	}, logf)
 }
 

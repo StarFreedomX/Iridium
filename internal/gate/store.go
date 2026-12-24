@@ -12,10 +12,11 @@ import (
 	"time"
 )
 
-// Endpoint kinds: what the gate holds, a person (a login of this node) or an app. Not stored as
-// such: the store keeps logins and apps in tables of their own (docs/next/decisions.md 1-4).
+// Endpoint kinds: what the gate holds, a login of this node (a person, or a Bot) or an app. The
+// store keeps logins and apps in tables of their own (docs/next/decisions.md 1-4).
 const (
-	KindPanel   = "panel"   // a login of this node: one browser, logs in with a passkey
+	KindPanel   = "panel"   // a person: one browser, logs in with a passkey
+	KindBot     = "bot"     // a Bot: a program speaks as it, by its TOKEN (none: nothing connects)
 	KindChannel = "channel" // an app: authenticates with its own TOKEN
 )
 
@@ -23,10 +24,10 @@ const (
 type Endpoint struct {
 	ID   string `json:"id"`   // stable internal ID; names can change
 	Name string `json:"name"` // unique, case-insensitive, among its kind; see NormalizeName
-	Kind string `json:"kind"` // KindPanel or KindChannel
+	Kind string `json:"kind"` // KindPanel, KindBot or KindChannel
 	// Type: an app's type as shown (computer, bot, script…); display only, no rights.
 	Type string `json:"type,omitempty"`
-	// Owner is the ID of the login of this node that owns the app.
+	// Owner is the ID of the person of this node that owns the app, or made the Bot.
 	Owner string `json:"owner,omitempty"`
 	// OwnerManual records an explicit assignment or clear.
 	OwnerManual bool `json:"ownerManual,omitempty"`
@@ -34,7 +35,7 @@ type Endpoint struct {
 	// finds it, till another app takes it.
 	Aliases []string `json:"aliases,omitempty"`
 
-	TokenHash string `json:"tokenHash,omitempty"` // channel: SHA-256 (hex) of its bearer token
+	TokenHash string `json:"tokenHash,omitempty"` // an app's or a Bot's: SHA-256 (hex) of its bearer token
 
 	Avatar        []byte `json:"avatar,omitempty"`        // 128×128 PNG or JPEG, re-encoded by the gate
 	AvatarVersion string `json:"avatarVersion,omitempty"` // short hash of Avatar, for cache busting
@@ -65,12 +66,18 @@ func (c Change) empty() bool { return len(c.DeleteEndpoints)+len(c.Endpoints) ==
 // so a Store needs no locking for the gate's sake.
 //
 // The SQLite store (package store) keeps apps (KindChannel) in apps and this node's logins
-// (KindPanel) in logins. Apply is one transaction: deletes, then INSERT ... ON CONFLICT DO UPDATE.
+// (KindPanel, KindBot) in logins, a Bot's TOKEN apart (bot_tokens). Apply is one transaction: deletes, then INSERT ... ON CONFLICT DO UPDATE.
 // What the web layer keeps of the people (passkeys, web sessions, invites) is package webapp's.
 type Store interface {
 	Load() (State, error)
 	Apply(Change) error
 }
+
+// login: e is a login of this node, a person or a Bot.
+func (e Endpoint) login() bool { return e.Kind == KindPanel || e.Kind == KindBot }
+
+// speaks: e comes by a TOKEN of its own, an app or a Bot.
+func (e Endpoint) speaks() bool { return e.Kind == KindChannel || e.Kind == KindBot }
 
 // memState is the in-memory form of State, shared by the gate and JSONStore.
 type memState struct {

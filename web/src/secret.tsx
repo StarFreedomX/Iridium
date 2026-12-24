@@ -1,12 +1,13 @@
-// The secret's card (src/secrets.ts): an invite's link (no QR code: kumo, 2026-12-02), or a token, with a copy
-// key, said to be shown once. In the page where it was made or allowed, among the cards there (the
+// An invite's card (src/secrets.ts): its link (no QR code: kumo, 2026-12-02), with a copy key, said
+// to be shown once. In the page where it was made or allowed, among the cards there (the
 // chat's, above the composer; the 终端 page's), not a dialog over everything (the user,
 // 2026-11-06). Closing it forgets it.
-import { Check, Copy, KeyRound, Link2, X } from "lucide-react";
+import { Check, Copy, Link2, X } from "lucide-react";
 import { useState } from "react";
 import { CardFrame } from "./card";
 import { t, useLang } from "./i18n";
-import { showSecret, useSecret, type Secret } from "./secrets";
+import type { Invite } from "./api/types.gen";
+import { showSecret, useSecret } from "./secrets";
 import { cn, IconKey } from "./ui";
 import { failed } from "./toast";
 import { writeText } from "./clipboard";
@@ -14,28 +15,26 @@ import { writeText } from "./clipboard";
 /** The secret made or allowed here (at: a session's id, or "terminals"), if there is one. */
 export function SecretHere({ at }: { at: string }) {
   const secret = useSecret();
-  return secret?.at === at ? <SecretCard key={secret.key} secret={secret} /> : null;
+  return secret?.at === at && "invite" in secret ? <InviteLink key={secret.key} invite={secret.invite} /> : null;
 }
 
-function SecretCard({ secret }: { secret: Secret }) {
+function InviteLink({ invite }: { invite: Invite }) {
   const lang = useLang();
   const [copied, setCopied] = useState(false);
   const [leaving, setLeaving] = useState(false);
-  const invite = "invite" in secret ? secret.invite : null;
-  const token = "token" in secret ? secret.token : null;
-  const value = invite?.url ?? token?.token ?? "";
+  const value = invite.url;
   const copy = () => void writeText(value).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), failed);
-  const until = invite ? new Date(invite.expiresAt).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" }) : "";
+  const until = new Date(invite.expiresAt).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en", { hour: "2-digit", minute: "2-digit" });
   const close = () => (setLeaving(true), setTimeout(() => showSecret(null), 140));
-  const title = invite ? t("secret.invite") : t("secret.token");
+  const title = t("secret.invite");
   return (
     <CardFrame label={title} leaving={leaving}>
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 shrink-0 text-ink-2">{invite ? <Link2 size={16} /> : <KeyRound size={16} />}</span>
+        <span className="mt-0.5 shrink-0 text-ink-2"><Link2 size={16} /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex min-h-6 items-center gap-1.5 text-sm font-semibold">
             <span className="truncate">{title}</span>
-            {(invite?.name || token?.app.name) && <span className="min-w-0 flex-1 truncate font-normal text-ink-3">{invite?.name || token?.app.name}</span>}
+            {invite.name && <span className="min-w-0 flex-1 truncate font-normal text-ink-3">{invite.name}</span>}
             <IconKey label={t("secret.done")} onClick={close} className="-my-1 -mr-1 ml-auto size-7 shrink-0">
               <X size={15} />
             </IconKey>
@@ -50,7 +49,7 @@ function SecretCard({ secret }: { secret: Secret }) {
                   {copied ? <Check size={15} /> : <Copy size={15} />}
                 </button>
               </div>
-              <p className="m-0 text-xs text-ink-3">{invite ? t("secret.inviteHint", { time: until }) : t("secret.tokenHint")}</p>
+              <p className="m-0 text-xs text-ink-3">{t("secret.inviteHint", { time: until })}</p>
             </div>
           </div>
         </div>

@@ -8,26 +8,26 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// Apps made by hand (kumo, 2026-12-02): a Bot (Koishi and the like) connects the standard Satori
-// way, an address and a TOKEN filled in there, besides pairing (ir pair, the dsh plugin, Lite Bash).
-// A non-guest person in person, or the host, makes one and renews its TOKEN; each TOKEN is
-// shown once. An agent asks for either as it asks for a credential: a need a non-guest person
-// allows, the TOKEN then stored as a credential (ir run --secret), never shown to the agent. A
-// new app is as a paired one, its one login approved with it, so that
-// its READY lists one to speak as.
+// Bots (kumo, 2026-12-24): a Bot is made as a user is, by its name, colour and decor card, a login
+// of this node ("bot:<id>") whose creator is its owner; only then is a program (Koishi and the
+// like) put behind it, the standard Satori way: an address and a TOKEN filled in there, or by
+// pairing (pairing.go). Each TOKEN is shown once; taken away, the Bot stays. An agent asks for a
+// Bot or its TOKEN as it asks for a credential: a need a host admin allows, the TOKEN then stored
+// as a credential (ir run --secret), never shown to the agent.
 
 func (s *Server) appMakeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /v1/internal/apps", s.makeApp)
-	mux.HandleFunc("POST /v1/internal/apps/{id}/token", s.renewAppToken)
+	mux.HandleFunc("POST /v1/internal/apps", s.makeBot)
+	mux.HandleFunc("POST /v1/internal/apps/{id}/token", s.renewBotToken)
+	mux.HandleFunc("DELETE /v1/internal/apps/{id}/token", s.dropBotToken)
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/color", s.setAppColor)
 }
 
@@ -61,8 +61,8 @@ func (s *Server) setAppColor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, ok := s.appRef(id)
-	if !ok || !s.appMayManageLogins(info) {
-		refuse(w, fault.NoSuchApp, "no such app")
+	if !ok || !isBot(info) {
+		refuse(w, fault.NoSuchApp, "no such Bot")
 		return
 	}
 	if err := s.keepAppColor(info.ID, req.Color); err != nil {
@@ -102,9 +102,9 @@ func (s *Server) appOwnerLogin(c caller) string {
 	return ""
 }
 
-// makeApp is POST /v1/internal/apps {name, secret?}: the app and its TOKEN, once; an agent's, a
-// need (app_make).
-func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
+// makeBot is POST /v1/internal/apps {name, color?, decor?, secret?}: the Bot, with no TOKEN yet; an
+// agent's, a need (app_make).
+func (s *Server) makeBot(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	agent, ok := s.madeBy(w, r, c)
 	if !ok {
@@ -131,19 +131,19 @@ func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
 		face, _, _, _ = s.st.Avatar(store.RoleProfileKey(d.ID))
 	}
 	if agent {
-		if _, err := s.gate().CheckName(req.Name, ""); err != nil {
+		if _, err := s.gate().CheckBotName(req.Name); err != nil {
 			s.appNameDone(w, r, err)
 			return
 		}
 		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppMake, Name: strings.TrimSpace(req.Name)}, req.Secret)
 		return
 	}
-	info, tok, login, err := s.newApp(req.Name, s.appOwnerLogin(c))
+	info, err := s.gate().CreateBot(req.Name, s.appOwnerLogin(c))
 	if err != nil {
 		s.appNameDone(w, r, err)
 		return
 	}
-	s.logf("server: %s made the app %s by hand", c.Name, info.Name)
+	s.logf("server: %s made the Bot %s", c.Name, info.Name)
 	if req.Color != "" {
 		if err := s.keepAppColor(info.ID, req.Color); err != nil {
 			s.logf("server: %s's colour: %v", info.Name, err)
@@ -152,52 +152,23 @@ func (s *Server) makeApp(w http.ResponseWriter, r *http.Request) {
 	if face != nil {
 		if made, err := s.gate().UpdateProfile(info.ID, gate.Profile{Avatar: face}); err == nil {
 			info = made
-			s.botChanged(info.ID)
 		} else {
 			s.logf("server: %s's picture from its decor card: %v", info.Name, err)
 		}
 	}
-	app := s.appOf(info)
-	if info.Owner != "" {
-		if o, ok := s.gate().Endpoint(info.Owner); ok && o.Kind == gate.KindPanel {
-			app.Owner = &api.AppOwner{ID: o.ID, Name: o.Name}
-		}
-	}
-	reply(w, http.StatusOK, api.Token{App: app, Token: tok, Login: login})
-}
-
-// newApp makes app name with its TOKEN, as a paired one is, and its one login (its
-// ID, the last).
-func (s *Server) newApp(name, owner string) (gate.EndpointInfo, string, string, error) {
-	info, tok, err := s.gate().CreateApp(name, "")
-	if err != nil {
-		return info, "", "", err
-	}
-	if owner != "" {
-		if owned, ownErr := s.gate().SetOwner(info.ID, owner); ownErr == nil {
-			info = owned
-		}
-	}
-	// Its one login: its ID Iridium's (newLoginID), its name the app's. The app is one bot (kumo,
-	// 2026-12-02): Satori says the login by the app's name and face.
-	login := newLoginID()
-	added, err := s.st.AddApprovedLogin(info.ID, login, info.Name, time.Now())
-	if err != nil {
-		return info, "", "", err
-	}
-	if added {
-		for _, l := range (satoriBackend{s}).Logins(info.ID) {
-			s.sat.LoginEvent(info.ID, "login-added", l)
-		}
-	}
 	s.terminalsChanged()
-	return info, tok, login, nil
+	app := s.appOf(info)
+	if err := s.fillApp(&app, info); err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, app)
 }
 
-// renewAppToken is POST /v1/internal/apps/{id}/token: a new TOKEN for app {id}, once; the old one
-// void and its connections closed now; an agent's, a need (app_token). Not the host, this node's
-// app or a computer (its TOKEN is its executor's: it pairs again).
-func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
+// renewBotToken is POST /v1/internal/apps/{id}/token: a new TOKEN for Bot {id}, once, its first or
+// in place of the old one, which is void and its connections closed now; an agent's, a need
+// (app_token).
+func (s *Server) renewBotToken(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	info, found := s.appRef(r.PathValue("id"))
 	owner := found && s.ownBot(c, info.ID)
@@ -209,8 +180,8 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !found || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) {
-		refuse(w, fault.NoSuchApp, "no such app")
+	if !found || !isBot(info) {
+		refuse(w, fault.NoSuchApp, "no such Bot")
 		return
 	}
 	if agent {
@@ -222,25 +193,45 @@ func (s *Server) renewAppToken(w http.ResponseWriter, r *http.Request) {
 		s.askForToken(w, r, c, api.Need{Kind: api.NeedAppToken, Name: info.Name, App: &app}, req.Secret)
 		return
 	}
-	info, tok, err := s.renewAppAs(c, info.ID)
+	info, tok, err := s.renewBotAs(info.ID)
 	if err != nil {
 		s.gateDone(w, r, err)
 		return
 	}
-	s.logf("server: %s renewed %s's TOKEN", c.Name, info.Name)
+	s.logf("server: %s gave %s a new TOKEN", c.Name, info.Name)
 	s.terminalsChanged()
 	reply(w, http.StatusOK, api.AppToken{Token: tok})
 }
 
-// Renewing a token also confers access to every role assigned to the app's logins.
-func (s *Server) renewAppAs(c caller, id string) (gate.EndpointInfo, string, error) {
+// dropBotToken is DELETE /v1/internal/apps/{id}/token: Bot {id}'s TOKEN void and its connections
+// closed now; the Bot stays as it is.
+func (s *Server) dropBotToken(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	info, found := s.appRef(r.PathValue("id"))
+	if !(found && s.ownBot(c, info.ID)) && !s.panel(c) {
+		s.forbid(w, r, errApprove)
+		return
+	}
+	if !found || !isBot(info) {
+		refuse(w, fault.NoSuchApp, "no such Bot")
+		return
+	}
 	s.accessMu.Lock()
-	defer s.accessMu.Unlock()
-	return s.renewAppLocked(c, id)
+	info, err := s.gate().DropToken(info.ID)
+	s.accessMu.Unlock()
+	if err != nil {
+		s.gateDone(w, r, err)
+		return
+	}
+	s.logf("server: %s took %s's TOKEN away", c.Name, info.Name)
+	s.terminalsChanged()
+	reply(w, http.StatusOK, s.appOf(info))
 }
 
-// The caller holds accessMu for the role check and token change.
-func (s *Server) renewAppLocked(c caller, id string) (gate.EndpointInfo, string, error) {
+// Renewing a TOKEN confers what the Bot may do on whoever holds it.
+func (s *Server) renewBotAs(id string) (gate.EndpointInfo, string, error) {
+	s.accessMu.Lock()
+	defer s.accessMu.Unlock()
 	return s.gate().RenewToken(id)
 }
 
@@ -267,25 +258,27 @@ func (s *Server) askForToken(w http.ResponseWriter, r *http.Request, c caller, n
 }
 
 // tokenAllowed does what an allowed app_make or app_token need nd asks, as person c allowing it:
-// the app made or its TOKEN renewed, the TOKEN stored as the credential, c's as a credential c
-// stored is. The caller holds accessMu. st, the need's state, says the app, the
+// the Bot made or not, a new TOKEN for it, the TOKEN stored as the credential, c's as a credential c
+// stored is. The caller holds accessMu. st, the need's state, says the Bot, the
 // credential and the address; never the TOKEN.
 func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 	var info gate.EndpointInfo
 	var tok string
 	var err error
 	if nd.Kind == api.NeedAppMake {
-		info, tok, _, err = s.newApp(nd.Name, s.appOwnerLogin(c))
+		info, err = s.gate().CreateBot(nd.Name, s.appOwnerLogin(c))
+	} else if nd.App != nil {
+		info = gate.EndpointInfo{ID: nd.App.ID}
 	} else {
-		if nd.App == nil {
-			return errors.New("no app")
-		}
-		info, tok, err = s.renewAppLocked(c, nd.App.ID)
-		s.terminalsChanged()
+		err = errors.New("no Bot")
+	}
+	if err == nil {
+		info, tok, err = s.gate().RenewToken(info.ID)
 	}
 	if err != nil {
 		return err
 	}
+	s.terminalsChanged()
 	name := nd.Secrets[0]
 	sec, err := s.st.Secret(name)
 	if errors.Is(err, store.ErrNoSecret) {
@@ -304,7 +297,7 @@ func (s *Server) tokenAllowed(nd api.Need, c caller, st *api.NeedState) error {
 	return nil
 }
 
-// tokenSecretName is the credential an app's TOKEN is stored as when the agent names none:
+// tokenSecretName is the credential a Bot's TOKEN is stored as when the agent names none:
 // <NAME>_TOKEN, its name in capitals, digits and _ (APP_TOKEN when nothing of it is left).
 func tokenSecretName(app string) string {
 	var b strings.Builder
@@ -329,7 +322,7 @@ func tokenSecretName(app string) string {
 	return n + "_TOKEN"
 }
 
-// satoriEndpoint is the address an app connects at: the public origin, else this machine's
+// satoriEndpoint is the address a program connects at: the public origin, else this machine's
 // listening address (a loopback one for an unspecified host).
 func (s *Server) satoriEndpoint() string {
 	if o := s.origin(); o != "" {
@@ -354,95 +347,49 @@ func (s *Server) appNameDone(w http.ResponseWriter, r *http.Request, err error) 
 	s.gateDone(w, r, err)
 }
 
-type botFaceKey struct{ app, login string }
 type botFaceData struct{ version, url string }
 
-func (s *Server) forgetBotFaces(app string) {
-	s.botFaces.Range(func(key, _ any) bool {
-		if key.(botFaceKey).app == app {
-			s.botFaces.Delete(key)
-		}
-		return true
-	})
-}
-
-// botFace is login of app's face as its bot shows it (a data: URL): the login's own, else the
-// app's; "" none. Every event sent asks for one of each login: the image is read as its version
-// changes only.
-func (s *Server) botFace(app, login string) string {
-	key, at := botFaceKey{app, login}, s.loginAvatarKey(app, login)
-	f, err := s.st.Faces()
-	v, ok := f.Versions[at]
-	if u, had := s.botFaces.Load(key); ok && had && u.(botFaceData).version == v {
-		return u.(botFaceData).url
-	}
-	var img []byte
-	if err != nil || ok {
-		img, v, ok, err = s.st.Avatar(at)
-	}
-	if err != nil || !ok || len(img) == 0 {
-		s.botFaces.Delete(key)
-		img, v = s.gate().AvatarOf(app)
-		key = botFaceKey{app: app}
-	}
+// botFace is Bot id's face as Satori says it (a data: URL); "" none. Every event sent asks for
+// it: the image is read as its version changes only.
+func (s *Server) botFace(id string) string {
+	img, v := s.gate().AvatarOf(id)
 	if len(img) == 0 {
-		s.botFaces.Delete(key)
 		return ""
 	}
-	if u, ok := s.botFaces.Load(key); ok && u.(botFaceData).version == v {
+	if u, ok := s.botFaces.Load(id); ok && u.(botFaceData).version == v {
 		return u.(botFaceData).url
 	}
 	u := "data:" + http.DetectContentType(img) + ";base64," + base64.StdEncoding.EncodeToString(img)
-	s.botFaces.Store(key, botFaceData{v, u})
+	s.botFaces.Store(id, botFaceData{v, u})
 	return u
 }
 
-// singleBotLogin returns the sole approved login ID of Bot app, if it has exactly one.
-func (s *Server) singleBotLogin(app string) (string, bool) {
-	if !s.isBotApp(app) || s.st == nil {
-		return "", false
-	}
-	ls, err := s.st.Logins()
-	if err != nil {
-		return "", false
-	}
-	found := ""
-	for _, l := range ls {
-		if l.App == app && !l.ApprovedAt.IsZero() {
-			if found != "" {
-				return "", false
-			}
-			found = l.ID
-		}
-	}
-	return found, found != ""
-}
-
-// App-wide changes also tell linked peers to refresh the server face. For a single-login Bot,
-// clear any divergent login avatar override so the app profile avatar stays the single source of truth.
-func (s *Server) botChanged(id string) {
-	if login, ok := s.singleBotLogin(id); ok {
-		key := s.loginAvatarKey(id, login)
-		if _, _, exists, err := s.st.Avatar(key); err == nil && exists {
-			_ = s.st.DeleteAvatar(key)
-			s.botFaces.Delete(botFaceKey{id, login})
-		}
-	}
-	s.tellLogins(id, "")
-}
-
-func (s *Server) tellLogins(id, only string) {
+// appChanged tells of the name or face of app id changed, by its own page or a manager's: a
+// computer's folder groups say its name (api.Workspace.ComputerName); a Bot's program, or a linked
+// Iridium, hears of its logins (login-updated).
+func (s *Server) appChanged(id string) {
 	info, ok := s.gate().Endpoint(id)
-	// A computer renamed: its folder groups say its name (api.Workspace.ComputerName).
-	if ok && s.isComputer(info) {
+	switch {
+	case !ok:
+	case s.isComputer(info):
 		s.m.PublishGuilds()
 		s.placesChanged(id)
+	case s.sat != nil && (isBot(info) || isNode(info)):
+		for _, l := range (satoriBackend{s}).Logins(id) {
+			s.sat.LoginEvent(id, "login-updated", l)
+		}
 	}
-	if !ok || info.Kind != gate.KindChannel || info.Host() || s.isComputer(info) || s.sat == nil {
+}
+
+// tellLogin tells app's connections that its login changed.
+func (s *Server) tellLogin(app, login string) {
+	if s.sat == nil {
 		return
 	}
-	for _, l := range (satoriBackend{s}).appLogins(id, only) {
-		s.sat.LoginEvent(id, "login-updated", l)
+	for _, l := range (satoriBackend{s}).Logins(app) {
+		if l.ID == login {
+			s.sat.LoginEvent(app, "login-updated", l)
+		}
 	}
 }
 
@@ -493,63 +440,33 @@ func (s *Server) changeLogin(app, login string, change loginChange) error {
 		if err != nil {
 			return err
 		}
-		if face {
-			s.botFaces.Delete(botFaceKey{app, login})
-		}
 	}
 	if renamed || face || metadata {
 		s.terminalsChanged()
 	}
 	if renamed || face {
-		s.tellLogins(app, login)
+		s.tellLogin(app, login)
 	}
 	return nil
 }
 
-// A bot is its app to the people too (kumo #270, 2026-12-02: several bots read as one when each
-// was its login "bot"): an app's login is the user "<app>/<login>" wherever a person or another
-// app sees it (a message's author, @, a reaction, a card), its own app alone seeing its own id
-// (Satori's self_id); an app's one login goes by the app's name and face.
-
-// botUser is the Satori user id of login of app: its ID (loginID: "<self>/<app>/<login>" a
-// bot's, "<node>/<login>" a node's person); the host's its login.
-func (s *Server) botUser(app, login string) string {
-	if login == "" || app == gate.HostID {
-		return login
+// loginNow is the name and face (a URL) login of app has now: a person of this node or a Bot, by
+// the gate; a linked Iridium's, as it told. ok false: there is none.
+func (s *Server) loginNow(app, login string) (name, avatar string, ok bool) {
+	if app == s.self || ident.IsBotLogin(app) {
+		info, ok := s.gate().Endpoint(login)
+		return info.Name, info.Avatar, ok && info.Kind != gate.KindChannel
 	}
-	return s.loginID(app, login)
+	if s.st == nil {
+		return "", "", false
+	}
+	l, ok, err := s.st.Login(app, login)
+	return l.Name, s.loginAvatarURL(app, login), err == nil && ok
 }
 
-// shownNames are, by "<app>/<login>", the names apps' logins go by where it is not their own:
-// the app's name for an app's one approved login. Not another Iridium's (docs/link.md): its
-// logins are the agents it offers and its people who spoke, each by its own name from the first
-// (by the app's name, "@claude" called nobody till the app had a second login; 2026-12-05).
-func (s *Server) shownNames() map[string]string {
-	out := map[string]string{}
-	ls, err := s.st.Logins()
-	if err != nil {
-		return out
-	}
-	n := map[string]int{}
-	for _, l := range ls {
-		if !l.ApprovedAt.IsZero() {
-			n[l.App]++
-		}
-	}
-	for _, l := range ls {
-		if l.ApprovedAt.IsZero() || n[l.App] != 1 {
-			continue
-		}
-		if info, ok := s.gate().Endpoint(l.App); ok && info.Type != linkAppType {
-			out[l.App+"/"+l.ID] = info.Name
-		}
-	}
-	return out
-}
-
-// shownName is the name login of app goes by (shownNames), else name.
-func (s *Server) shownName(app, login, name string) string {
-	if n, ok := s.shownNames()[app+"/"+login]; ok {
+// nameNow is loginNow's name, else name.
+func (s *Server) nameNow(app, login, name string) string {
+	if n, _, ok := s.loginNow(app, login); ok && n != "" {
 		return n
 	}
 	return name

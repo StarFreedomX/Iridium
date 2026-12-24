@@ -374,8 +374,7 @@ func TestApproversLocalSocketOwnTurn(t *testing.T) {
 				}
 			}
 
-			var tok api.Token
-			l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "peer"}, &tok)
+			tok := l.madeBot(api.NewApp{Name: "peer"})
 			setNoLoginOrigin := func(sid string) {
 				l.s.turns.mu.Lock()
 				delete(l.s.turns.turn, sid)

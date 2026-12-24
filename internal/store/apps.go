@@ -156,7 +156,8 @@ func (g gateStore) Load() (gate.State, error) {
 			SELECT id, name, 'channel' AS kind, type, owner, IFNULL(token_hash, '') AS token_hash, avatar, avatar_version, created_at, last_seen_at, 0 AS approved_at, aliases,
 
 				EXISTS(SELECT 1 FROM meta WHERE key = 'ownerManual:' || apps.id) AS owner_manual FROM apps
-			UNION ALL SELECT id, name, 'panel', '', '', '', avatar, avatar_version, created_at, last_active, IFNULL(approved_at, 0), '', 0 FROM logins WHERE app = ?
+			UNION ALL SELECT id, name, CASE WHEN `+isBot+` THEN 'bot' ELSE 'panel' END, '', owner, IFNULL((SELECT hash FROM bot_tokens WHERE bot = id), ''),
+				avatar, avatar_version, created_at, last_active, IFNULL(approved_at, 0), '', 0 FROM logins WHERE app = ?
 		) ORDER BY created_at, id`, g.s.Node())
 	if err != nil {
 		return st, err
@@ -178,11 +179,13 @@ func (g gateStore) Load() (gate.State, error) {
 	return st, rows.Err()
 }
 
+// isBot: a row of logins is a Bot's (ident.BotPrefix).
+const isBot = `id GLOB '` + ident.BotPrefix + `*'`
+
 // Apply is one transaction: the deletions, then the upserts. An app or login deleted takes its
-// permissions (kept by its ID: a person "<node>/<login>", a bot's login "<node>/<app>/<login>",
-// an app with no login and a linked Iridium by their own), the credentials it is Master of (none
-// then) and channels, and an app its logins,
-// with it; a login of the node its passkeys (in its row).
+// permissions (kept by its ID: a login of the node "<node>/<login>", an app with no login and a
+// linked Iridium by their own), the credentials it is Master of (none then) and channels, and an
+// app its logins, with it; a person its passkeys (in its row), a Bot its TOKEN.
 func (g gateStore) Apply(c gate.Change) error {
 	self := g.s.Node()
 	defer g.s.accessChanged()
@@ -191,11 +194,12 @@ func (g gateStore) Apply(c gate.Change) error {
 		for _, id := range c.DeleteEndpoints {
 			for _, q := range []string{
 				`DELETE FROM apps WHERE id = ?1`,
-				`DELETE FROM meta WHERE key IN ('ownerManual:' || ?1, 'app-managed-logins:' || ?1, 'app-color:' || ?1) OR (key='master' AND value=?2 || '/' || ?1)`,
-				`DELETE FROM access WHERE machine=?1 OR who=?2 || '/' || ?1 OR (machine='host' AND substr(who, 1, length(?2) + length(?1) + 2)=?2 || '/' || ?1 || '/')`,
+				`DELETE FROM bot_tokens WHERE bot = ?1`,
+				`DELETE FROM meta WHERE key IN ('ownerManual:' || ?1, 'app-color:' || ?1) OR (key='master' AND value=?2 || '/' || ?1)`,
+				`DELETE FROM access WHERE machine=?1 OR who=?2 || '/' || ?1`,
 				`UPDATE secrets SET master='' WHERE master=?2 || '/' || ?1`,
 				`DELETE FROM logins WHERE app = ?1 OR (app = ?2 AND id = ?1)`,
-				`DELETE FROM permissions WHERE terminal IN (?1, ?2 || '/' || ?1) OR substr(terminal, 1, length(?2) + length(?1) + 2) = ?2 || '/' || ?1 || '/'`,
+				`DELETE FROM permissions WHERE terminal IN (?1, ?2 || '/' || ?1)`,
 			} {
 				if _, err := tx.Exec(q, id, self); err != nil {
 					return err
@@ -204,22 +208,35 @@ func (g gateStore) Apply(c gate.Change) error {
 		}
 		for _, e := range c.Endpoints {
 			var err error
-			if e.Kind == gate.KindPanel {
-				if err := g.s.checkName(tx, ident.PersonOf(self, e.ID), e.Name); err != nil {
-					if errors.Is(err, ErrNickTaken) {
+			if e.Kind != gate.KindChannel {
+				var had string
+				if err := tx.QueryRow(`SELECT name FROM logins WHERE app = ? AND id = ?`, self, e.ID).Scan(&had); err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				if e.Name != had {
+					if err := g.s.checkName(tx, ident.PersonOf(self, e.ID), e.Name); errors.Is(err, ErrNickTaken) {
 						return gate.ErrNameTaken
+					} else if err != nil {
+						return err
 					}
+				}
+				if e.Kind == gate.KindBot && e.TokenHash != "" {
+					_, err = tx.Exec(`INSERT INTO bot_tokens (bot, hash) VALUES (?, ?) ON CONFLICT (bot) DO UPDATE SET hash = excluded.hash`, e.ID, e.TokenHash)
+				} else if e.Kind == gate.KindBot {
+					_, err = tx.Exec(`DELETE FROM bot_tokens WHERE bot = ?`, e.ID)
+				}
+				if err != nil {
 					return err
 				}
 				var approved any
 				if !e.ApprovedAt.IsZero() {
 					approved = nanos(e.ApprovedAt)
 				}
-				_, err = tx.Exec(`INSERT INTO logins (app, id, name, avatar, avatar_version, created_at, approved_at, last_active)
-					VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-					ON CONFLICT (app, id) DO UPDATE SET name = excluded.name, avatar = excluded.avatar, avatar_version = excluded.avatar_version,
+				_, err = tx.Exec(`INSERT INTO logins (app, id, name, owner, avatar, avatar_version, created_at, approved_at, last_active)
+					VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+					ON CONFLICT (app, id) DO UPDATE SET name = excluded.name, owner = excluded.owner, avatar = excluded.avatar, avatar_version = excluded.avatar_version,
 						created_at = excluded.created_at, approved_at = excluded.approved_at, last_active = excluded.last_active`,
-					g.s.Node(), e.ID, e.Name, e.Avatar, e.AvatarVersion, nanos(e.CreatedAt), approved, nanos(e.LastSeenAt))
+					g.s.Node(), e.ID, e.Name, e.Owner, e.Avatar, e.AvatarVersion, nanos(e.CreatedAt), approved, nanos(e.LastSeenAt))
 			} else {
 				var token any
 				if e.TokenHash != "" {
@@ -260,7 +277,7 @@ func (g gateStore) Apply(c gate.Change) error {
 func (w webStore) Load() (webapp.State, error) {
 	st := webapp.State{Creds: []webapp.Cred{}, Invites: []webapp.Invite{}, Sessions: []webapp.Session{}}
 	db := w.s.db
-	rows, err := db.Query(`SELECT id, user_handle, passkeys FROM logins WHERE app = ? ORDER BY created_at, id`, w.s.Node())
+	rows, err := db.Query(`SELECT id, user_handle, passkeys FROM logins WHERE app = ? AND NOT `+isBot+` ORDER BY created_at, id`, w.s.Node())
 	if err != nil {
 		return st, err
 	}

@@ -8,7 +8,8 @@ TCP 上的请求先过网页层（`internal/webapp`），再到核心的 `gate.W
 
 - **应用的 TOKEN**：`Authorization: Bearer ir_…`。坏的 401。
 - **会话 TOKEN**：`irs_…`，那台电脑上 agent 的 `ir`，代那个应用、那个会话（`Identity.Session`）。
-- **登录**：应用用 `Satori-User-ID` 指明在替哪个登录说话；第一次说话要批（403 `login_pending`），见服务端 `withLogin`。网页也一样：网页层带着本机节点应用自己的 TOKEN 和登录 ID 转发；本机的人只认已有的（入邀请时就批了），别的 403 `no_such_login`。
+- **Bot 的 TOKEN**：就是那个 Bot（一个登录），没有 TOKEN 的 Bot 没有程序能连。
+- **登录**：另一个 Iridium 用 `Satori-User-ID` 指明在替哪个登录说话。网页也一样：网页层带着本机节点应用自己的 TOKEN 和登录 ID 转发；本机的人只认已有的（入邀请时就批了），别的 403 `no_such_login`。
 - **电脑的 TOKEN**：只连执行端 `/v1/internal/exec`，别的一律 403，不代表任何人（kumo，2026-12-04；2026-12-03 那版让有主人的电脑的 TOKEN 以主人身份聊天，撤了：TOKEN 在那台电脑的磁盘上，没人批过它替人说话）。终端里的 `ir` 要连别的 Iridium 就登录：`ir login <地址>`，见 `docs/web.md`“命令行”。
 - **主机**：unix socket（本机的 `ir`；agent 的 `ir` 照旧按会话的发起人）；或下面那条信任边。
 - `Config.Open` 放行的路径（配对、`/v1/events` 由 IDENTIFY 带 TOKEN、图标和 manifest）：没 TOKEN 也进，算没人。
@@ -20,7 +21,7 @@ TCP 上的请求先过网页层（`internal/webapp`），再到核心的 `gate.W
 
 ## 应用和登录
 
-- 一张表：`Kind` 为 `channel` 的是应用（`apps`），`panel` 的是本机的人（`logins` 里 `app` 是本机节点 ID）。ID 的写法见 `docs/node.md`“身份”：`Identity.ID()` 给人 `<node>/<登录>`、Bot 的登录 `<node>/<应用>/<登录>`，不带登录的应用是它的应用 ID；gate 的键（`Endpoint()`）照旧是登录 ID、应用 ID。`local`（`HostID`）是本机的路子没登录时的身份（谁也不是，不在频道说话），也是旧数据的别名；登录了的本机路子是那个人（`Identity.Local` 为真，`docs/node.md`“本机”）。
+- 一张表：`Kind` 为 `channel` 的是应用（`apps`：电脑、另一个 Iridium），`panel` 的是本机的人，`bot` 的是本机的 Bot（两种都在 `logins`，`app` 是本机节点 ID；Bot 的 ID 以 `bot:` 开头，TOKEN 的哈希另存 `bot_tokens`）。ID 的写法见 `docs/node.md`“身份”：`Identity.ID()` 给人和 Bot `<node>/<登录>`，不带登录的应用是它的应用 ID；gate 的键（`Endpoint()`）照旧是登录 ID、应用 ID。`local`（`HostID`）是本机的路子没登录时的身份（谁也不是，不在频道说话），也是旧数据的别名；登录了的本机路子是那个人（`Identity.Local` 为真，`docs/node.md`“本机”）。
 - `Identity{App, Login, Name, Session, Local}`：`Host()` 本机的路子（`Local`，或没登录的主机身份），`Web()` 网页的登录，`ID()` 存访客模式、用量的 ID。
 - 本机节点自己是一行应用（ID 是节点 ID，`Config.Self`，有 TOKEN 哈希），不列出、不能按名字找、不能改名或删除；TOKEN 每次启动重新生成（网页和核心在同一个进程，旧的没人用），只在内存里（`webapp.AppToken` → `SetAppToken`）。Satori 的 IDENTIFY 不收它。
 - 应用只经配对进来：`CreateApp`、`RenewToken`（更新配对，旧连接断开）；别的 Iridium 是 `CreateAppID`（ID 是它的节点 ID，再配对沿用这个应用、换 TOKEN；ID 被本机、本机的人或别种应用占着：`ErrIDTaken`）。本机的人只经邀请：`CreateWebLogin`（网页层调）。

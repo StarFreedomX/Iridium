@@ -34,7 +34,7 @@ func acrossRig(t *testing.T, old bool, ready func(*Server)) (l *live, there stri
 			ready(s)
 		}
 	})
-	tok := l.newApp("pc")
+	tok := l.newComputer("pc")
 	l.mine(tok.App.ID)
 	there = t.TempDir()
 	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: filepath.Join(there, "state"), Home: filepath.Join(there, "home"), Logf: t.Logf, NoWritePart: old})

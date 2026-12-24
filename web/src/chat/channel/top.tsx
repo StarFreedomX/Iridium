@@ -9,7 +9,7 @@ import { useQuery } from "../../api/query";
 import { Archive, Bot, Check, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
-import type { Agent, AgentChoices, App, ChannelBot, ChannelMember, ChannelMembers, Login, Script, Viewer } from "../../api/types.gen";
+import { TypeBot, type Agent, type AgentChoices, type App, type ChannelBot, type ChannelMember, type ChannelMembers, type Script, type Viewer } from "../../api/types.gen";
 import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
@@ -23,7 +23,7 @@ import { change } from "../../pending";
 import { agentName, Avatar, cn, PeerFace, Tip, MenuPortal } from "../../ui";
 import { Marked, useAgentColor } from "../../colors";
 import { Face, MemberFace, MemberPic } from "./face";
-import { appPrefixAt, isAgent, localSession, oneID, pairOf, recordOf, selfNode } from "../../who";
+import { appPrefixAt, isAgent, localSession, oneID, pairOf, recordOf } from "../../who";
 import { nodeStateAhead, sessionQuotaQ } from "../../chats";
 import { ContextMark } from "../meters";
 import { mayAct, useMembers, useStates } from "./gate";
@@ -42,7 +42,7 @@ import { useChannelWork, WorkFaces, WorkGroups, WorkKey } from "./workkey";
 import { CUScreenKey } from "./cuscreen";
 import { StageKey } from "./stage";
 import { actsOf } from "./menu";
-import { appAll, loginOf, peopleOf } from "./setup";
+import { peopleOf } from "./setup";
 import { farNode, isFar, nodeIn, type Placed } from "../../node";
 import { NodeChip, NodeChipOf, stripNodePrefix, useNode } from "../../nodebadge";
 import { PersonCard, PersonItems, usePersonActs } from "./person";
@@ -576,43 +576,14 @@ function Invite({ id, done }: { id: string; done: () => void }) {
 
 const check = (on: boolean) => <span className="grid size-3.5 place-items-center text-ink">{on && <Check size={14} />}</span>;
 
-type BotEntry = {
-  key: string;
-  app: App;
-  prefix: string;
-  member: string;
-  name: string;
-  avatar?: string;
-  online: boolean;
-  hasOwner: boolean;
-  createdAt: number;
-  group: string;
-};
+type BotEntry = { id: string; name: string; avatar?: string; online: boolean; hasOwner: boolean; group: string };
 
-const isBot = (a: App) => !isComputer(a) && a.type !== "iridium" && !a.web && !a.host;
-
-function botEntriesOf(apps: App[], logins: Login[], node: string | undefined, group: string): BotEntry[] {
-  return apps
-    .filter(isBot)
+/** node's Bots (none: this Iridium's), newest first, each by its ID. */
+const botEntriesOf = (apps: App[], node: string | undefined, group: string): BotEntry[] =>
+  apps
+    .filter((a) => a.type === TypeBot)
     .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0) || a.id.localeCompare(b.id))
-    .map((a) => {
-      const prefix = appPrefixAt(a, node);
-      const ls = logins.filter((l) => l.app === a.id);
-      const sole = ls.length >= 1 ? ls[0] : undefined;
-      return {
-        key: `${node ?? selfNode()}:${a.id}`,
-        app: a,
-        prefix,
-        member: sole ? loginOf(prefix, sole.id) : appAll(prefix),
-        name: a.name,
-        avatar: a.avatar || sole?.avatar,
-        online: a.online,
-        hasOwner: !!a.owner,
-        createdAt: a.createdAt ?? 0,
-        group,
-      };
-    });
-}
+    .map((a) => ({ id: appPrefixAt(a, node), name: a.name, avatar: a.avatar, online: a.online, hasOwner: !!a.owner, group }));
 
 /** Fixed Bot section at the foot of the + panel (visible across node tabs): flat direct toggle rows,
  *  sorted newest→oldest, no search box, capped at 5 inline before "全部 Bot ›". */
@@ -634,31 +605,22 @@ export function BotList({ id }: { id: string }) {
   const run = (f: () => Promise<ChannelMembers>) => void f().then(set, (e) => toast(errText(e), { error: true }));
   const people = peopleOf(members, farPeopleOf(members));
   const hostLabel = far ? nodeIn(node!, localData?.apps).name : t("bot.local");
-  const remoteBots = botEntriesOf(d?.apps ?? [], d?.logins ?? [], node, hostLabel);
-  const localBots = far ? botEntriesOf(localData?.apps ?? [], localData?.logins ?? [], selfNode(), t("bot.local")) : [];
+  const remoteBots = botEntriesOf(d?.apps ?? [], node, hostLabel);
+  const localBots = far ? botEntriesOf(localData?.apps ?? [], undefined, t("bot.local")) : [];
   const entries = [...remoteBots, ...localBots];
   if (!entries.length) return null;
 
-  const isJoined = (e: BotEntry) =>
-    people.includes(e.member) ||
-    people.includes(appAll(e.prefix)) ||
-    (members?.bots ?? []).some((b) => b.member === e.member || (b.app === e.app.id && (far ? b.node === node || (!b.node && e.prefix.startsWith(`${selfNode()}/`)) : !b.node)));
+  const isJoined = (e: BotEntry) => (members?.bots ?? []).some((b) => b.member === e.id);
 
-  const toggle = (e: BotEntry) => {
-    const on = isJoined(e);
-    // Preserve "*" and all other human/Bot entries; "*" never grants Bot membership.
-    const next = on
-      ? people.filter((p) => p !== e.member && p !== appAll(e.prefix) && !p.startsWith(`${e.prefix}/`))
-      : [...people.filter((p) => p !== e.member), e.member];
-    run(() => api.setPeople(id, next));
-  };
+  // Everyone else stays as they are, "*" too: it brings no Bot in.
+  const toggle = (e: BotEntry) => run(() => api.setPeople(id, isJoined(e) ? people.filter((p) => p !== e.id) : [...people, e.id]));
 
   const renderRow = (e: BotEntry) => {
     const joined = isJoined(e);
     const faded = !e.hasOwner || !e.online;
     const status = !e.hasOwner ? t("bot.noOwner") : e.online ? t("bot.online") : t("bot.offline");
     return (
-      <Menu.Item key={e.key} closeOnClick={false} disabled={!e.hasOwner} onClick={() => toggle(e)} className={ITEM}>
+      <Menu.Item key={e.id} closeOnClick={false} disabled={!e.hasOwner} onClick={() => toggle(e)} className={ITEM}>
         {check(joined)}
         <span className={cn("flex min-w-0 flex-1 items-center gap-2", faded && "opacity-50 grayscale")}>
           <Avatar src={e.avatar} name={e.name} size={16} type="bot" />

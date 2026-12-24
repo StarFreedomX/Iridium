@@ -221,7 +221,7 @@ func (s *Server) inChannel(c caller, ch string) error {
 		return errLoginNeeded
 	case c.Host():
 		return nil
-	case !c.Host() && !c.Web() && s.isBotApp(c.App):
+	case c.Bot:
 		if s.named(c, ch) && s.botOwnerAllowsChannel(c, ch, func() (int64, bool) { return s.guildOf(ch) }) {
 			return nil
 		}
@@ -329,39 +329,21 @@ func (s *Server) membersOf(c caller, ch string) (api.ChannelMembers, error) {
 	return out, nil
 }
 
-// botExplicitlyIn reports whether Bot app (or login) is explicitly named in ch's people list,
-// ignoring Everyone ("*").
-func (s *Server) botExplicitlyIn(ch, app, login string) bool {
-	if s.ch == nil {
-		return false
-	}
-	for _, m := range s.ch.People(ch) {
-		if m == s.appMember(app) || (login != "" && m == s.loginID(app, login)) {
-			return true
-		}
-	}
-	return false
+// botIn reports whether who, a Bot's ID (of this node or a linked one), is named among ch's people:
+// a Bot is in by name alone, never by Everyone ("*").
+func (s *Server) botIn(ch, who string) bool {
+	return s.ch != nil && slices.Contains(s.ch.People(ch), who)
 }
 
-// botJoinedChannels returns caller-visible channels where Bot appID is explicitly joined.
-func (s *Server) botJoinedChannels(c caller, appID string) []api.BotChannel {
+// botJoinedChannels returns caller-visible channels Bot id is in.
+func (s *Server) botJoinedChannels(c caller, id string) []api.BotChannel {
 	if s.ch == nil {
 		return nil
 	}
 	var out []api.BotChannel
 	for _, ch := range s.ch.Channels() {
-		if !s.botExplicitlyIn(ch.ID, appID, "") {
-			// Check whether any approved login of appID is named explicitly.
-			named := false
-			for _, m := range s.ch.People(ch.ID) {
-				if node, app, _, ok := ident.BotLogin(m); ok && node == s.self && app == appID {
-					named = true
-					break
-				}
-			}
-			if !named {
-				continue
-			}
+		if !s.botIn(ch.ID, s.personID(id)) {
+			continue
 		}
 		if st, err := s.ss.State(ch.ID); err == nil && s.seenBy(c, st.Session) {
 			var avatar string
@@ -386,11 +368,11 @@ func (s *Server) linkShares(app string, g int64) bool {
 
 // amongPeople tells which logins of app are among channel ch's people: one rule for the page's
 // members (peopleOf) and Satori's guild.member.list of a channel (satoriBackend.LoginsIn). link:
-// app is another Iridium's; bot: a Bot's; shared: linkShares of the channel's group.
-func (s *Server) amongPeople(ch, app string, link, bot, shared bool) func(login string) bool {
+// app is another Iridium's; shared: linkShares of the channel's group.
+func (s *Server) amongPeople(ch, app string, link, shared bool) func(login string) bool {
 	return func(login string) bool {
-		if bot || link && strings.HasPrefix(login, ident.BotLinkPrefix) {
-			return s.botExplicitlyIn(ch, app, login) // a Bot is in by name alone, never by Everyone
+		if ident.IsBotLogin(login) {
+			return s.botIn(ch, s.loginID(app, login))
 		}
 		// A Link app's logins are also the agent kinds it is offered and its agents' sessions, no
 		// people: an agent in the channel is a member of its own.
@@ -403,33 +385,32 @@ func (s *Server) amongPeople(ch, app string, link, bot, shared bool) func(login 
 
 // peopleOf are the apps, logins and Bots among channel ch's people (api.ChannelMembers' Apps,
 // Logins, Bots), named and faced as the apps' list has them (publicApps): an app with a login of
-// the people, or all of whose logins are; no computer. Local Bots never match Everyone ("*") or
-// shared-group wildcards; cross-Link Bots ("bot:") appear in Bots, not Logins.
+// the people, or all of whose logins are; no computer. A linked Iridium's Bots appear in Bots, not
+// Logins.
 func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []api.ChannelBot, error) {
 	apps, logins, bots := []api.ChannelApp{}, []api.ChannelLogin{}, []api.ChannelBot{}
 	all, err := s.appList(false)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	all = publicApps(all, s.self)
+	all = publicApps(all)
 	g, _ := s.guildOf(ch)
 	seenBot := map[string]bool{}
 	for _, a := range all.Apps {
 		if a.Host || a.Computer != nil || a.Type == api.TypeComputer {
 			continue
 		}
-		isBot := !a.Web && a.Type != linkAppType && s.isBotApp(a.ID)
-		link := a.Type == linkAppType
+		isBot, link := a.Type == api.TypeBot, a.Type == linkAppType
 		shared := link && s.linkShares(a.ID, g)
-		among := s.amongPeople(ch, a.ID, link, isBot, shared)
-		whole, n := (isBot && s.botExplicitlyIn(ch, a.ID, "")) || (!isBot && (s.has(ch, a.ID, "") || shared)), len(logins)
+		among := s.amongPeople(ch, a.ID, link, shared)
+		whole, n := !isBot && (s.has(ch, a.ID, "") || shared), len(logins)
 		for _, l := range all.Logins {
 			if l.App != a.ID || !among(l.ID) {
 				continue
 			}
 			member := s.loginID(a.ID, l.ID)
 			switch {
-			case link && strings.HasPrefix(l.ID, ident.BotLinkPrefix):
+			case link && ident.IsBotLogin(l.ID):
 				seenBot[member] = true
 				bots = append(bots, api.ChannelBot{
 					App: a.ID, ID: l.ID, Name: l.Name, Avatar: l.Avatar,
@@ -450,11 +431,10 @@ func (s *Server) peopleOf(ch string) ([]api.ChannelApp, []api.ChannelLogin, []ap
 				if seenBot[p] {
 					continue
 				}
-				node, login, ok := ident.Login(p)
-				if ok && node == a.ID && strings.HasPrefix(login, ident.BotLinkPrefix) {
+				if node, login, ok := ident.BotLogin(p); ok && node == a.ID {
 					seenBot[p] = true
 					bots = append(bots, api.ChannelBot{
-						App: a.ID, ID: login, Name: strings.TrimPrefix(login, ident.BotLinkPrefix),
+						App: a.ID, ID: login, Name: strings.TrimPrefix(login, ident.BotPrefix),
 						Member: p, Node: a.ID, Online: a.Online,
 					})
 				}
@@ -837,8 +817,6 @@ func (s *Server) lastSaid(m channel.Message, over map[string]store.Overlay) *api
 	last := &api.LastSaid{Role: "user", Text: text, From: m.Name, At: m.At, Writing: m.D.Writing}
 	if id, agent := s.sessionOf(m.Author); agent {
 		last.Role, last.From, last.Nick, last.Session, last.Color = "assistant", "", s.ch.Shown(id), id, s.agentColor(id, over)
-	} else if app, login, ok := strings.Cut(m.Author, "/"); ok {
-		last.FromTerminal = s.botUser(app, login) // another app's login: "<app>/<login>" (kumo #270)
 	} else {
 		last.FromTerminal = m.Author
 	}
@@ -1074,7 +1052,7 @@ func (s *Server) needNamesOf(ch string, members []string) []string {
 						}
 					}
 					if name == "" {
-						name = s.shownName(app, login, "")
+						name = s.nameNow(app, login, "")
 					}
 				}
 			}
@@ -1343,7 +1321,7 @@ func (s *Server) agentChoices(w http.ResponseWriter, r *http.Request) {
 	// ?channel= another Iridium's: what an agent of kind runs with there, that one says (the model
 	// menu of an agent of its channel; linknode.go).
 	if app, _, ok := s.remoteID(r.URL.Query().Get("channel")); ok {
-		s.nodeSend(w, r, app, "/v1/internal/agents/"+url.PathEscape(string(kind))+"/choices", nil, nil)
+		s.nodeSend(w, r, app, "/v1/internal/agents/"+url.PathEscape(string(kind))+"/choices", nil)
 		return
 	}
 	if ch := r.URL.Query().Get("channel"); ch != "" {

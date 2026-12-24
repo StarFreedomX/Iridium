@@ -1,11 +1,9 @@
 // 唤醒's list (wakelist.tsx, recv.tsx useRecvGroups) of a channel as it was when kumo #5108 was
 // seen: a channel of another Iridium (otae) read from this one (kumo's), whose people are a few
-// logins of otae's pages, a QQ Bot of two logins (kumo_QQ, otae_QQ), a Bot of one login (Koishi), a
-// Bot taken whole (Webhook) and this Iridium itself, otae's Link, named "kumo" as a person there
-// is; its agents otae's own and one this Iridium runs. The rows are those otae's own page draws
+// logins of otae's pages, two Bots (QQ, Koishi) and this Iridium itself, otae's Link, named "kumo"
+// as a person there is; its agents otae's own and one this Iridium runs. The rows are those otae's own page draws
 // for the same channel: the agents (@), the people (the one looking first; no 全体成员, kumo,
-// 2026-12-15), then each app once by its own name, QQ's logins folded under it, never a row
-// titled by a login. Drawn from the members' answer in
+// 2026-12-15), then the Link and each Bot once by its own name. Drawn from the members' answer in
 // both, ids as the server gives them here (linknode.go nodeIDs.members).
 import { Menu } from "@base-ui/react/menu";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -27,24 +25,22 @@ const FAR = "otae/c1";
 const APPS: ChannelMembers["apps"] = [
   { id: "otae", name: "ir_web", web: true, member: "otae/*", whole: true },
   { id: "home", name: "kumo", type: "iridium", member: "home/*", whole: true },
-  { id: "qq", name: "QQ", type: "bot", member: "otae/qq/*", whole: true },
-  { id: "koishi", name: "Koishi", type: "bot", member: "otae/koishi/*" },
-  { id: "hook", name: "Webhook", type: "bot", member: "otae/hook/*", whole: true },
+  { id: "bot:q1", name: "QQ", type: "bot", member: "otae/bot:q1/*" },
+  { id: "bot:k1", name: "Koishi", type: "bot", member: "otae/bot:k1/*" },
 ];
 const far: ChannelMembers = {
   channel: FAR,
   joined: true,
   me: "home/me1",
   // guild.member.list of it (api.ts farMembers): otae's agents, the agent this Iridium runs there,
-  // this Iridium's own logins (a person, its own QQ Bot's two: the rows that were drawn as apps).
+  // this Iridium's own logins (a person, a Bot of its own: a row that was drawn as an app).
   members: [
     { member: "otae/agent:a1", name: "Kaede", node: "otae", agent: "claude" },
     { member: "otae/agent:a2", name: "Mio", node: "otae", agent: "codex" },
     { member: "otae/agent:a3", name: "Rin", node: "otae", agent: "claude" },
     { member: "home/agent:s9", name: "Sora", agent: "claude" },
     { member: "home/me1", name: "kumo" },
-    { member: "home/hereqq/7", name: "kumo_QQ" },
-    { member: "home/hereqq/8", name: "otae_QQ" },
+    { member: "home/bot:h1", name: "kumo_QQ" },
   ],
   apps: APPS,
   logins: [
@@ -53,9 +49,8 @@ const far: ChannelMembers = {
     { app: "otae", id: "u3", name: "WindowsSov8", member: "otae/u3", node: "otae" },
     { app: "home", id: "me1", name: "kumo", member: "home/me1" },
     { app: "home", id: "agent:s9", name: "Sora", member: "home/agent:s9" },
-    { app: "qq", id: "1", name: "kumo_QQ", member: "otae/qq/1", node: "otae" },
-    { app: "qq", id: "2", name: "otae_QQ", member: "otae/qq/2", node: "otae" },
-    { app: "koishi", id: "k1", name: "Koishi", member: "otae/koishi/k1", node: "otae" },
+    { app: "bot:q1", id: "bot:q1", name: "QQ", member: "otae/bot:q1", node: "otae" },
+    { app: "bot:k1", id: "bot:k1", name: "Koishi", member: "otae/bot:k1", node: "otae" },
   ],
 };
 
@@ -81,9 +76,8 @@ const local: ChannelMembers = {
     { app: "otae", id: "u3", name: "WindowsSov8", member: "otae/u3" },
     { app: "home", id: "me1", name: "kumo", member: "home/me1" },
     { app: "home", id: "agent:s9", name: "Sora", member: "home/agent:s9" },
-    { app: "qq", id: "1", name: "kumo_QQ", member: "otae/qq/1" },
-    { app: "qq", id: "2", name: "otae_QQ", member: "otae/qq/2" },
-    { app: "koishi", id: "k1", name: "Koishi", member: "otae/koishi/k1" },
+    { app: "bot:q1", id: "bot:q1", name: "QQ", member: "otae/bot:q1" },
+    { app: "bot:k1", id: "bot:k1", name: "Koishi", member: "otae/bot:k1" },
   ],
 };
 
@@ -138,20 +132,16 @@ const there = (e: string) => SEAT[e] ?? e;
 const EVERYONE = () => t("channel.recvEveryone");
 
 describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
-  test("the agents, the people, then each app once by its own name; QQ's logins under QQ", async () => {
+  test("the agents, the people, then the Link and each Bot once by its own name", async () => {
     const g = await groupsOf(FAR, "otae/agent:a1");
     expect(shape(g)).toEqual({
       main: [`* ${EVERYONE()}`, "otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "home/agent:s9 @Sora", "otae/u1 kumo", "otae/u2 otae", "otae/u3 WindowsSov8"],
       apps: [
         { name: "kumo", direct: undefined, all: "home/*", logins: ["home/me1 kumo"] },
-        { name: "QQ", direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
-        { name: "Koishi", direct: "otae/koishi/k1", all: undefined, logins: [] },
-        { name: "Webhook", direct: "otae/hook/*", all: undefined, logins: [] },
+        { name: "QQ", direct: "otae/bot:q1", all: undefined, logins: [] },
+        { name: "Koishi", direct: "otae/bot:k1", all: undefined, logins: [] },
       ],
     });
-    // No row titled by a login of QQ's, at either level of rows.
-    const titles = [...g.main.map((o) => o.label), ...g.apps.map((a) => a.name)];
-    expect(titles.filter((x) => /_QQ$/.test(x))).toEqual([]);
     // Nothing twice, and not the agent whose menu it is.
     const entries = [...g.main.map((o) => o.entry), ...g.apps.flatMap((a) => [a.direct, a.all, ...a.logins.map((l) => l.entry)].filter((x): x is string => !!x))];
     expect(new Set(entries).size).toBe(entries.length);
@@ -163,13 +153,13 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     const here = shape(await groupsOf(FAR, "otae/agent:a1", false), there);
     const home = shape(await groupsOf(LOCAL, "otae/agent:a1", false));
     expect(here).toEqual(home);
-    expect(home.apps.map((a) => a.name)).toEqual(["kumo", "QQ", "Koishi", "Webhook"]);
+    expect(home.apps.map((a) => a.name)).toEqual(["kumo", "QQ", "Koishi"]);
     expect(home.main[0]).toBe(`* ${EVERYONE()}`);
     // 唤醒 there: everyone first, then other agents, then the one looking (otae) first among the people.
     expect(shape(await groupsOf(LOCAL, "otae/agent:a1")).main).toEqual([`* ${EVERYONE()}`, "otae/agent:a2 @Mio", "otae/agent:a3 @Rin", "otae/agent:x9 @Sora", "otae/u2 otae", "otae/u1 kumo", "otae/u3 WindowsSov8"]);
   });
 
-  test("drawn: the rows in order, QQ one row that unfolds to its two logins", async () => {
+  test("drawn: the rows in order, a Bot ticked on its row, the Link unfolding to its people", async () => {
     function List() {
       const { main, apps } = useRecvGroups(FAR, "otae/agent:a1", true);
       return (
@@ -177,7 +167,7 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
           <Menu.Portal>
             <Menu.Positioner>
               <Menu.Popup>
-                <WakeList main={main} apps={apps} from={["otae/qq/2"]} flip={() => () => {}} />
+                <WakeList main={main} apps={apps} from={["otae/bot:q1", "home/me1"]} flip={() => () => {}} />
               </Menu.Popup>
             </Menu.Positioner>
           </Menu.Portal>
@@ -186,26 +176,28 @@ describe("唤醒 of a channel of another Iridium (kumo #5108)", () => {
     }
     await draw(<List />);
     await act(async () => new Promise((r) => setTimeout(r, 20)));
-    // The rows one sees: not those of a Bot's logins still folded (inert).
+    // The rows one sees: not those of a Link's people still folded (inert).
     // Each by its name (its face may be a letter).
     const label = (x: Element) => x.querySelector(":scope > span.truncate")?.textContent ?? "";
     const seen = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter((x) => !x.closest("[inert]")).map(label);
-    const top = [EVERYONE(), "@Mio", "@Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi", "Webhook"];
+    const top = [EVERYONE(), "@Mio", "@Rin", "@Sora", "otae/kumo", "otae/otae", "otae/WindowsSov8", "kumo", "QQ", "Koishi"];
     expect(seen()).toEqual(top);
     // Told apart by text prefix: the person of otae is "otae/kumo", the Link is "kumo", with no corner node badges on member faces.
     expect(document.querySelector(`[data-wake="otae/u1"] [data-node]`)).toBeNull();
     expect(document.querySelector(`[data-wake="home/*"] [data-node]`)).toBeNull();
-    // Both Link "kumo" (has user kumo) and Bot "QQ" (has two logins) unfold in place.
-    const fold = document.querySelector<HTMLElement>('[data-fold="qq"]')!;
+    expect(document.querySelector<HTMLElement>('[data-wake="otae/bot:q1"]')!.dataset.on).toBeDefined();
+    expect(document.querySelector<HTMLElement>('[data-wake="otae/bot:k1"]')!.dataset.on).toBeUndefined();
+    // The Link "kumo" (has user kumo) alone unfolds, in place.
+    const fold = document.querySelector<HTMLElement>('[data-fold="home"]')!;
     const head = fold.querySelector<HTMLElement>("[aria-expanded]")!;
-    expect(document.querySelectorAll("[data-fold]")).toHaveLength(2);
-    expect(label(head)).toBe("QQ");
+    expect(document.querySelectorAll("[data-fold]")).toHaveLength(1);
+    expect(label(head)).toBe("kumo");
     expect(head.getAttribute("aria-expanded")).toBe("false");
     expect(head.dataset.on).toBeDefined();
     await act(async () => head.click());
     expect(head.getAttribute("aria-expanded")).toBe("true");
-    expect(seen()).toEqual([...top.slice(0, 9), t("channel.everyone"), "kumo_QQ", "otae_QQ", ...top.slice(9)]);
-    expect([...fold.querySelectorAll<HTMLElement>("[data-wake]")].map((x) => `${x.dataset.wake}${x.dataset.on !== undefined ? " on" : ""}`)).toEqual(["otae/qq/*", "otae/qq/1", "otae/qq/2 on"]);
+    expect(seen()).toEqual([...top.slice(0, 8), t("channel.everyone"), "kumo", ...top.slice(8)]);
+    expect([...fold.querySelectorAll<HTMLElement>("[data-wake]")].map((x) => `${x.dataset.wake}${x.dataset.on !== undefined ? " on" : ""}`)).toEqual(["home/*", "home/me1 on"]);
   });
 });
 

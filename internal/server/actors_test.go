@@ -134,9 +134,7 @@ func TestActorsCrossNodeReadOnly(t *testing.T) {
 	provider.want(200, "socket", "POST", "/v1/internal/channels/"+pubCh.ID+"/scripts", api.NewScript{Name: "pub-job", Run: "echo SECRET_PAYLOAD", On: []api.Trigger{{Command: "p"}}}, nil)
 	provider.want(200, "socket", "POST", "/v1/internal/channels/"+secCh.ID+"/scripts", api.NewScript{Name: "sec-job", Run: "echo hidden", On: []api.Trigger{{Command: "s"}}}, nil)
 
-	bot := provider.newApp("mybot")
-	provider.want(200, "socket", "PUT", "/v1/internal/apps/"+bot.App.ID+"/managed-logins", map[string]bool{"on": true}, nil)
-	_, _ = provider.s.st.AddApprovedLogin(bot.App.ID, "worker", "Worker", time.Now())
+	bot := provider.newBot("mybot")
 
 	provider.want(200, "socket", "PUT", grantPath("link:"+lid, client.s.personID(client.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{"*"}}, nil)
 	waitLinkGrant(t, client, client.s.meID(), provider.s.self)
@@ -145,7 +143,7 @@ func TestActorsCrossNodeReadOnly(t *testing.T) {
 	if code := client.do("web", "GET", "/v1/internal/actors?node="+url.QueryEscape(provider.s.self), nil, &raw); code != 200 {
 		t.Fatalf("GET remote actors: %d %s", code, raw)
 	}
-	if !strings.Contains(raw, "pub-job") || !strings.Contains(raw, "mybot") || !strings.Contains(raw, "/worker") || !strings.Contains(raw, "sec-job") || strings.Contains(raw, "SECRET_PAYLOAD") {
+	if !strings.Contains(raw, "pub-job") || !strings.Contains(raw, "mybot") || !strings.Contains(raw, provider.s.personID(bot.App.ID)) || !strings.Contains(raw, "sec-job") || strings.Contains(raw, "SECRET_PAYLOAD") {
 		t.Fatalf("unexpected remote actors payload: %s", raw)
 	}
 	// Strictly read-only.

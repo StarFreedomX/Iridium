@@ -1669,8 +1669,8 @@ const flip = (set: ReadonlySet<string>, id: string) => {
   return n;
 };
 
-/** A group of sources' head (usagevia.ts): Iridium's face, or the app's (a computer's, a Bot's,
- *  another Iridium's linked: PeerFace),
+/** A group of sources' head (usagevia.ts): Iridium's face, or the app's (a computer's, another
+ *  Iridium's linked: PeerFace),
  *  its name, how many under it, their sum; pressed, they fold or open under it; right-clicked or
  *  held, they alone are in the chart. */
 function GroupHead({ group: { id, xs }, u, name, metric, whole, color, on, open, onOpen, onOnly }: { group: { id: string; xs: LoginSum[] }; u: Usage | undefined; name: string; metric: Metric; whole: number; color?: string; on: boolean; open: boolean; onOpen: () => void; onOnly: () => void }) {

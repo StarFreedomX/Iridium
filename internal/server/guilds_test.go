@@ -76,12 +76,12 @@ func TestCreateGuild(t *testing.T) {
 	}
 	nd := l.pending()
 	l.s.asks.take(nd.ID)
-	tok, err := l.s.pairAllowed(nd, me.Login)
+	tok, err := l.s.pairAllowed(nd, api.NeedAnswer{Allow: true}, me.Login)
 	if err != nil {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: t.TempDir(),
+	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.token, State: t.TempDir(),
 		Logf: t.Logf, MachineID: "mac-hash", Home: home, Shell: true})
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestCreateGuild(t *testing.T) {
 			stop()
 		}
 	})
-	mac := tok.App.ID
+	mac := tok.app.ID
 	online := func() bool {
 		if mc := l.s.Remote.Find(mac); mc != nil {
 			_, ok := mc.Hello()
@@ -175,12 +175,12 @@ func TestCreateGuild(t *testing.T) {
 	}
 	ndWin := l.pending()
 	l.s.asks.take(ndWin.ID)
-	tokWin, err := l.s.pairAllowed(ndWin, goMe.Login)
+	tokWin, err := l.s.pairAllowed(ndWin, api.NeedAnswer{Allow: true}, goMe.Login)
 	if err != nil {
 		t.Fatal(err)
 	}
 	homeWin := t.TempDir()
-	exeWin, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tokWin.Token, State: t.TempDir(),
+	exeWin, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tokWin.token, State: t.TempDir(),
 		Logf: t.Logf, MachineID: "win-hash", Home: homeWin, Shell: true})
 	if err != nil {
 		t.Fatal(err)
@@ -189,7 +189,7 @@ func TestCreateGuild(t *testing.T) {
 	doneWin := make(chan struct{})
 	go func() { _ = exeWin.Run(ctxWin); close(doneWin) }()
 	t.Cleanup(func() { cancelWin(); <-doneWin; exeWin.Close() })
-	winID := tokWin.App.ID
+	winID := tokWin.app.ID
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if mc := l.s.Remote.Find(winID); mc != nil {
 			if _, ok := mc.Hello(); ok {

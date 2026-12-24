@@ -1,7 +1,6 @@
 // The senders a channel's subscriptions may name (docs/channels.md "订阅事件"), each with its name
 // and face, and an agent's subscriptions in a few words. The entries, by ID (docs/node.md "身份"):
-// "*" every person, a node's people ("<node>/*"), a bot's logins ("<node>/<app>/*"; an app of one
-// login is the app alone, docs/前端设计规范.md "一个登录的应用合成一行"), a login, another agent.
+// "*" every person, a node's people ("<node>/*"), a login (a person's, a Bot's), another agent.
 import { UsersRound } from "lucide-react";
 import type { ReactNode } from "react";
 import type { App, ChannelApp, ChannelLogin, Trigger } from "../../api/types.gen";
@@ -29,9 +28,8 @@ export type RecvSplit = { webLogins: RecvLogin[]; apps: RecvAppEntry[] };
 /** Splits a channel's people, the apps and logins among them as its Iridium gives them with its
  *  members (ChannelMembers.apps, logins: this Iridium's channel and another's alike), into web
  *  logins (rows of 唤醒 as they are; "<node>/*" itself is dropped as it duplicates 全体成员) and the
- *  other apps, each a row of its own after the people and agents (kumo, 2026-12-08: no Satori
- *  page): ticked by a press when at most one login of it is in the channel, else its logins
- *  unfolded under it; a Link (another Iridium) is one row, all of it. Pure, for tests. */
+ *  others, each a row of its own after the people and agents: a Bot, ticked by a press; a Link
+ *  (another Iridium), its people unfolded under it. Pure, for tests. */
 export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): RecvSplit {
   const webLogins: RecvLogin[] = [];
   const outApps: RecvAppEntry[] = [];
@@ -49,8 +47,7 @@ export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): Rec
     if (a.type === NODE_TYPE) {
       if (appLogins.length > 0) outApps.push({ ...app, node: true, all: a.whole ? a.member : undefined, logins: appLogins });
       else outApps.push({ ...app, node: true, direct: a.member, logins: [] });
-    } else if (appLogins.length <= 1) outApps.push({ ...app, direct: a.whole ? a.member : appLogins[0]!.entry, logins: [] });
-    else outApps.push({ ...app, all: a.whole ? a.member : undefined, logins: appLogins });
+    } else for (const l of appLogins) outApps.push({ ...app, direct: l.entry, logins: [] });
   }
   return { webLogins, apps: outApps };
 }
@@ -134,11 +131,11 @@ export function useRecvOptions(channel: string, skip?: string): RecvOption[] {
   const webIds = new Set(apps.filter((a) => a.web).map((a) => a.id));
   const out: RecvOption[] = [{ entry: "*", label: t("channel.recvEveryone"), face: <UsersRound size={16} className="shrink-0 text-ink-2" /> }];
   for (const p of people) {
-    // Its app, as its IDs begin (who.ts appPrefix): what is before its login ("<node>", "<node>/<app>").
+    // Its node: what is before its login.
     const app = p.member.slice(0, p.member.lastIndexOf("/"));
     if (p.member.endsWith("/*") && webIds.has(app)) continue;
     // A login of an app listed whole that has no other: the app's row is it.
-    if (!p.member.endsWith("/*") && people.some((x) => x.member === `${app}/*`) && logins.filter((l) => loginID(l, apps) === `${app}/${l.id}`).length <= 1) continue;
+    if (!p.member.endsWith("/*") && people.some((x) => x.member === `${app}/*`) && logins.filter((l) => loginID(l) === `${app}/${l.id}`).length <= 1) continue;
     out.push({ entry: p.member, label: p.nick, face: <MemberFace member={p.member} name={p.nick} size={16} /> });
   }
   for (const m of members?.members ?? []) {

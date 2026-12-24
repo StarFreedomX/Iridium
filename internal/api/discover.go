@@ -152,7 +152,7 @@ type FolderReply struct {
 	Path string `json:"path"`
 }
 
-// ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of approved bots, channel
+// ActorList is GET /v1/internal/actors[?node=<ref>]: read-only listing of the Bots, channel
 // scripts, and cron triggers on a node (kumo #202, #216).
 type ActorList struct {
 	Node    string      `json:"node"`
@@ -162,11 +162,10 @@ type ActorList struct {
 	Crons   []ActorInfo `json:"crons"`
 }
 
-// ActorInfo describes one bot login, script, or cron trigger without secrets or script source.
+// ActorInfo describes one Bot, script, or cron trigger without secrets or script source.
 type ActorInfo struct {
 	Who     string     `json:"who"`
 	Name    string     `json:"name"`
-	App     string     `json:"app,omitempty"`
 	Channel string     `json:"channel,omitempty"`
 	Cron    string     `json:"cron,omitempty"`
 	Enabled bool       `json:"enabled"`

@@ -330,19 +330,18 @@ describe("a node's channel's 唤醒", () => {
         { member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", avatar: AVATAR },
         { member: "otae/agent:k2", name: "Mio", node: "otae", agent: "claude" },
         { member: "home/o1", name: "kumo" },
-        { member: "otae/qq/1", name: "kumo_QQ", node: "otae" },
+        { member: "otae/bot:q1", name: "QQ", node: "otae" },
       ],
       // Each app by its ID at otae (bare; docs/node.md "身份"): its own people's its node's ID,
       // this one (a node linked there) its own; their logins by their IDs whole.
       apps: [
         { id: "otae", name: "otae", web: true, member: "otae/*", whole: true },
         { id: "home", name: "kumo", type: "iridium", member: "home/*", whole: true },
-        { id: "qq", name: "QQ", type: "bot", member: "otae/qq/*", whole: true },
+        { id: "bot:q1", name: "QQ", type: "bot", member: "otae/bot:q1/*" },
       ],
       logins: [
         { app: "otae", id: "u1", name: "otae", member: "otae/u1", node: "otae" },
-        { app: "qq", id: "1", name: "kumo_QQ", member: "otae/qq/1", node: "otae" },
-        { app: "qq", id: "2", name: "otae_QQ", member: "otae/qq/2", node: "otae" },
+        { app: "bot:q1", id: "bot:q1", name: "QQ", member: "otae/bot:q1", node: "otae" },
       ],
     };
     client.setQueryData(["members", "otae/c1"], members);
@@ -355,7 +354,7 @@ describe("a node's channel's 唤醒", () => {
     expect(got!.main.map((o) => `${o.entry} ${o.label}`)).toEqual([`* ${t("channel.recvEveryone")}`, "otae/u1 otae", "otae/agent:k2 @Mio"]);
     expect(got!.apps.map((a) => ({ name: a.name, direct: a.direct, all: a.all, logins: a.logins.map((l) => `${l.entry} ${l.label}`) }))).toEqual([
       { name: "kumo", direct: "home/*", all: undefined, logins: [] },
-      { name: "QQ", direct: undefined, all: "otae/qq/*", logins: ["otae/qq/1 kumo_QQ", "otae/qq/2 otae_QQ"] },
+      { name: "QQ", direct: "otae/bot:q1", all: undefined, logins: [] },
     ]);
   });
 });
@@ -524,7 +523,7 @@ describe("a node's channel", () => {
       joined: true,
       members: [
         { member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] },
-        { member: "otae/qq/*", name: "QQ", node: "otae" },
+        { member: "otae/bot:q1", name: "QQ", node: "otae" },
         { member: "otae/tg/a", name: "Ann", node: "otae" },
         { member: "otae/tg/b", name: "Bob", node: "otae" },
       ],

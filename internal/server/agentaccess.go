@@ -64,7 +64,7 @@ func (s *Server) harnessOf(h caller) store.Access {
 		}
 		return store.Access{Harness: offeredHarness(l, s.linkRights(h))}
 	}
-	if h.App != "" && s.isBotApp(h.App) {
+	if h.Bot {
 		if owner, ok := s.botOwnerIdentity(h.App); ok {
 			return s.can(owner, store.Host)
 		}
@@ -76,7 +76,7 @@ func (s *Server) harnessOf(h caller) store.Access {
 	return everyKind // an app with no row: its own Perms say
 }
 
-// hostRow is id's own row on the host roster, a Bot's or a script's.
+// hostRow is id's own row on the host roster, a script's.
 func (s *Server) hostRow(id gate.Identity) (store.Access, bool) {
 	if s.st == nil {
 		return store.Access{}, false

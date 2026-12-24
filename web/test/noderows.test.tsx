@@ -94,7 +94,7 @@ describe("a node's channel", () => {
 
   test("its members by guild.member.list (_data.channel_id), each a person with its node; the apps and logins among its people as its node gives them", async () => {
     let body: unknown;
-    const apps = [{ id: "qq", name: "QQ", type: "bot", member: "bee/qq/*", whole: true }];
+    const apps = [{ id: "bot:q1", name: "QQ", type: "bot", member: "bee/bot:q1/*" }];
     const logins = [
       { app: "qq", id: "1", name: "ann_QQ", member: "bee/qq/1", node: "bee" },
       { app: "bee", id: "ann", name: "Ann", member: "bee/ann", node: "bee" },

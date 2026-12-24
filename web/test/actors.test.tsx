@@ -37,7 +37,7 @@ test("PeerActors is strictly read-only while LocalScriptsBlock exposes AccessPop
   const list: ActorList = {
     node: "peer",
     name: "Otae",
-    bots: [{ who: "peer/b1/w", name: "mybot", app: "mybot", enabled: true, all: true }],
+    bots: [{ who: "peer/bot:b1", name: "mybot", enabled: true, all: true }],
     scripts: [{ who: "peer/script:c1:s1", name: "s1", channel: "general", enabled: true, admin: true }],
     crons: [{ who: "peer/script:cron:c1:a:1", name: "nightly", channel: "general", cron: "0 2 * * *", enabled: false }],
   };

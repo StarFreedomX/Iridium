@@ -332,14 +332,6 @@ func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
 		if ident.KindOf(who) == ident.Script {
 			return s.actorExists(who)
 		}
-		if node, app, login, ok := ident.BotLogin(who); ok && node == t.node {
-			info, exists := s.gate().Endpoint(app)
-			if !exists || !s.appMayManageLogins(info) {
-				return false
-			}
-			l, exists, err := s.st.Login(app, login)
-			return err == nil && exists && !l.ApprovedAt.IsZero()
-		}
 	}
 	node, id, ok := ident.Login(who)
 	if !ok {
@@ -449,13 +441,9 @@ func (s *Server) accessUpdated(machine, who string) {
 		}
 		return
 	case machine == store.Host:
-		if node, app, _, ok := ident.BotLogin(who); ok && node == s.self {
-			s.watching.again(app)
-		} else {
-			login := strings.TrimPrefix(who, s.self+"/")
-			s.watching.again(login)
-			s.notifyBotsOfOwner(login)
-		}
+		login := strings.TrimPrefix(who, s.self+"/")
+		s.watching.again(login)
+		s.notifyBotsOfOwner(login)
 		s.publishList()
 	case strings.HasPrefix(machine, "link:"):
 		id := strings.TrimPrefix(machine, "link:")

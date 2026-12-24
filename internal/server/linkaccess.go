@@ -42,11 +42,12 @@ func hasDefault(login string, limited bool) bool {
 }
 
 func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) store.Access {
-	if !l.On || !id.Node || !ident.IsPerson(id.ID()) {
+	kind := ident.KindOf(id.ID())
+	if !l.On || !id.Node || kind != ident.Person && kind != ident.Bot {
 		return store.Access{}
 	}
-	if strings.HasPrefix(id.Login, ident.BotLinkPrefix) {
-		f, ok := s.linkForOf(s.botUser(id.App, id.Login))
+	if kind == ident.Bot {
+		f, ok := s.linkForOf(id.ID())
 		if !ok || f.ID == "" {
 			return store.Access{}
 		}
@@ -299,7 +300,7 @@ func (s *Server) nodeLogins(w http.ResponseWriter, r *http.Request) {
 	byID := map[string]api.Login{}
 	if others, err := s.st.Logins(); err == nil {
 		for _, l := range others {
-			if l.App != app || l.ID == "" || l.ID == gate.HostID || api.Agent(l.ID).Known() || strings.HasPrefix(l.ID, ident.AgentPrefix) || strings.HasPrefix(l.ID, "script:") {
+			if l.App != app || l.ID == "" || l.ID == gate.HostID || api.Agent(l.ID).Known() || strings.HasPrefix(l.ID, ident.AgentPrefix) || strings.HasPrefix(l.ID, "script:") || ident.IsBotLogin(l.ID) {
 				continue
 			}
 			byID[l.ID] = api.Login{
@@ -323,7 +324,7 @@ func (s *Server) nodeLogins(w http.ResponseWriter, r *http.Request) {
 						var remote []api.Login
 						if raw, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20)); err == nil && json.Unmarshal(raw, &remote) == nil {
 							for _, l := range remote {
-								if l.ID == "" || l.ID == gate.HostID || api.Agent(l.ID).Known() || strings.HasPrefix(l.ID, ident.AgentPrefix) || strings.HasPrefix(l.ID, "script:") {
+								if l.ID == "" || l.ID == gate.HostID || api.Agent(l.ID).Known() || strings.HasPrefix(l.ID, ident.AgentPrefix) || strings.HasPrefix(l.ID, "script:") || ident.IsBotLogin(l.ID) {
 									continue
 								}
 								l.App = app
@@ -379,7 +380,7 @@ func (s *Server) publishLinkAccess(id string) {
 	s.watching.again(l.App)
 	if s.gate() != nil {
 		for _, e := range s.gate().Access().Endpoints {
-			if s.appMayManageLogins(e) {
+			if isBot(e) {
 				s.watching.again(e.ID)
 			}
 		}
@@ -642,9 +643,8 @@ func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience
 	peer := caller{Identity: gate.Identity{App: l.App}}
 	var bots []string
 	if b.s.ch != nil {
-		prefix := l.App + "/" + ident.BotLinkPrefix
 		for _, p := range b.s.ch.People(id) {
-			if strings.HasPrefix(p, prefix) {
+			if node, _, ok := ident.BotLogin(p); ok && node == l.App {
 				bots = append(bots, p)
 			}
 		}
@@ -655,7 +655,7 @@ func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience
 
 func (s *Server) seesRemote(c caller, app string, a satori.Audience) bool {
 	if !c.Web() && !c.Host() {
-		if s.isBotApp(c.App) {
+		if c.Bot {
 			owner, ok := s.botOwnerCaller(c)
 			return ok && s.seesRemote(owner, app, a)
 		}

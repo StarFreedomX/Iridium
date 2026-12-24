@@ -91,7 +91,7 @@ func TestLinkUpdatingNoticeAndForwardErrors(t *testing.T) {
 	}
 
 	// Verify publicApps also preserves Updating.
-	pub := publicApps(apps, b.s.self)
+	pub := publicApps(apps)
 	var gotPub *api.App
 	for i := range pub.Apps {
 		if pub.Apps[i].ID == a.s.self {

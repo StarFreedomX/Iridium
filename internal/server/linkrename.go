@@ -94,8 +94,6 @@ func (s *Server) forgetApp(old, next string) {
 			}
 		}
 	}
-	s.forgetBotFaces(old)
-	s.forgetBotFaces(next)
 	s.forgetNodeFaces(old)
 	s.forgetPeerActsOfPeer(old, next)
 	s.remotes.forget(old, next)

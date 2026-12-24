@@ -10,6 +10,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -91,18 +92,16 @@ func TestLinkTurnRoles(t *testing.T) {
 
 func TestBotChannelScope(t *testing.T) {
 	l := start(t)
-	var bot api.Token
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "reader"}, &bot)
-	name := l.botOf(bot.App.ID)
-	login := l.s.loginID(bot.App.ID, name)
-	l.want(422, "socket", "PUT", grantPath(store.Host, l.s.loginID(bot.App.ID, "unapproved")), api.MachineGrant{All: true}, nil)
+	bot, other := l.madeBot(api.NewApp{Name: "reader"}), l.newBot("other")
+	login := l.s.personID(bot.App.ID)
+	l.want(422, "socket", "PUT", grantPath(store.Host, l.s.personID(ident.BotPrefix+"unknown")), api.MachineGrant{All: true}, nil)
 	room := l.create(200, "socket", api.NewSession{Agent: "claude", Cwd: atHost(l.work), Members: &api.ChannelSetup{People: []string{login}}})
-	o := l.s.identity(bot.App.ID, name, "reader")
+	o := l.botWho(bot)
 	if !l.s.entersHere(caller{Identity: o}, room) {
 		t.Fatal("named bot cannot enter its channel")
 	}
-	if l.s.entersHere(caller{Identity: l.s.identity(bot.App.ID, "other", "")}, room) {
-		t.Fatal("another login inherited bot membership")
+	if l.s.entersHere(caller{Identity: l.botWho(other)}, room) {
+		t.Fatal("another bot inherited its membership")
 	}
 	const sid = "caller-session"
 	input := session.NewInputID()
@@ -159,91 +158,39 @@ func TestPendingComputerGrantRestarts(t *testing.T) {
 	}
 }
 
-func TestManagedAppRoles(t *testing.T) {
+// A Bot is given no role on the host, and its TOKEN manages nothing there.
+func TestBotHasNoHostRole(t *testing.T) {
 	l := start(t)
-	var app, other api.Token
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "client"}, &app)
-	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "other"}, &other)
+	app := l.madeBot(api.NewApp{Name: "client"})
 	admin := l.addGuest("admin")
 	l.want(200, "socket", "PUT", grantPath(store.Host, l.s.personID(admin)), api.MachineGrant{Admin: true}, nil)
-	appPath := "/v1/internal/apps/" + app.App.ID
-	toggle := func(login string, path string, on bool, want int) {
-		t.Helper()
-		if code := l.asLogin(l.s.webToken, login, "PUT", path+"/managed-logins", map[string]bool{"on": on}, nil); code != want {
-			t.Fatalf("setting login policy: status %d, want %d", code, want)
-		}
-	}
-	get := func(token, login string, want int) api.Me {
-		t.Helper()
-		var me api.Me
-		h := http.Header{HeaderLogin: {login}, "Authorization": {"Bearer " + token}}
-		if code := l.doWith("", "GET", "/v1/internal/me", nil, &me, h); code != want {
-			t.Fatalf("login %q: status %d, want %d", login, code, want)
-		}
-		return me
-	}
-	get(app.Token, "pending", 403)
-	toggle(admin, appPath, true, 200)
-	get(app.Token, "pending", 403)
-	if me := get(app.Token, "member", 200); me.All || me.Admin || me.Bash {
-		t.Fatal("automatic approval granted host access")
-	}
-	get(other.Token, "member", 403)
-	who := l.s.loginID(app.App.ID, "member")
-	role := grantPath(store.Host, who)
-	put := func(grant api.MachineGrant, want int) {
-		t.Helper()
-		if code := l.asLogin(l.s.webToken, admin, "PUT", role, grant, nil); code != want {
-			t.Fatalf("ordinary admin granting app role: status %d, want %d", code, want)
-		}
-	}
-	// Bots carry no independent host permissions even if a legacy direct host row is written.
-	put(api.MachineGrant{All: true}, 200)
-	if me := get(app.Token, "member", 200); me.All || me.Admin || me.Bash || me.Master {
-		t.Fatalf("Bot login received independent host role: %+v", me)
-	}
-	put(api.MachineGrant{Admin: true, Bash: true}, 200)
-	put(api.MachineGrant{Admin: true}, 200)
-	if me := get(app.Token, "member", 200); me.Admin || me.Bash || me.Master {
-		t.Fatalf("Bot login received independent Admin role: %+v", me)
-	}
-	target := grantPath(store.Host, l.s.personID(l.addGuest("target")))
-	appCannotEditRoster := func() {
-		t.Helper()
-		for _, method := range []string{"PUT", "DELETE"} {
-			if code := l.asLogin(app.Token, "member", method, target, api.MachineGrant{Admin: true}, nil); code != http.StatusForbidden {
-				t.Fatalf("app login editing host roster with %s: status %d, want 403", method, code)
-			}
-		}
-	}
-	appCannotEditRoster()
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	if code := l.asLogin(app.Token, "member", "POST", "/v1/internal/invites", api.NewInvite{Name: "guest"}, nil); code != http.StatusForbidden {
-		t.Fatalf("app login issuing a web invite: status %d, want 403", code)
-	}
+	role := grantPath(store.Host, l.s.personID(app.App.ID))
+	target := grantPath(store.Host, l.s.personID(l.addGuest("target")))
 	need := l.s.asks.add(api.NeedInvite, "native", "agent", "")
-	if code := l.asLogin(app.Token, "member", "POST", "/v1/internal/needs/"+need.ID, api.NeedAnswer{Allow: true}, nil); code != http.StatusForbidden {
-		t.Fatalf("app login approving a web invite: status %d, want 403", code)
+	for _, grant := range []api.MachineGrant{{All: true}, {Admin: true, Bash: true}, {Admin: true}} {
+		if code := l.asLogin(l.s.webToken, admin, "PUT", role, grant, nil); code != 422 {
+			t.Fatalf("a role for the Bot: %d, want 422", code)
+		}
 	}
-	toggle(admin, appPath, false, 200)
-	get(app.Token, "after-disable", 403)
-	if me := get(app.Token, "member", 200); me.Admin || me.Bash {
-		t.Fatal("disabling login policy revoked an independent role")
+	var me api.Me
+	if l.want(200, app.Token, "GET", "/v1/internal/me", nil, &me); me.All || me.Admin || me.Bash || me.Master {
+		t.Fatalf("the Bot has a host role: %+v", me)
 	}
-	l.want(200, "socket", "PUT", role, api.MachineGrant{Admin: true, Bash: true}, nil)
-	appCannotEditRoster()
-	put(api.MachineGrant{Admin: true}, 200)
+	for _, r := range []struct {
+		method, path string
+		body         any
+	}{
+		{"PUT", target, api.MachineGrant{Admin: true}},
+		{"DELETE", target, nil},
+		{"POST", "/v1/internal/invites", api.NewInvite{Name: "guest"}},
+		{"POST", "/v1/internal/needs/" + need.ID, api.NeedAnswer{Allow: true}},
+	} {
+		l.want(http.StatusForbidden, app.Token, r.method, r.path, r.body, nil)
+	}
 	var renewed api.AppToken
-	if code := l.asLogin(l.s.webToken, admin, "POST", appPath+"/token", nil, &renewed); code != 200 || renewed.Token == "" {
-		t.Fatalf("member renewing privileged app token: %d (%+v), want 200", code, renewed)
-	}
-	app.Token = renewed.Token
-	if code := l.asLogin(l.s.webToken, admin, "DELETE", appPath+"/logins/member", nil, nil); code != 200 {
-		t.Fatalf("member deleting privileged app login: %d, want 200", code)
-	}
-	toggle(admin, appPath, true, 200)
-	if me := get(app.Token, "member", 200); me.Admin || me.Bash {
-		t.Fatal("re-created login inherited its removed role")
+	if code := l.asLogin(l.s.webToken, admin, "POST", "/v1/internal/apps/"+app.App.ID+"/token", nil, &renewed); code != 200 || renewed.Token == "" {
+		t.Fatalf("an admin renewing the Bot's TOKEN: %d", code)
 	}
 }
 

@@ -7,7 +7,7 @@ import { useQuery, useShared } from "./api/query";
 import { useEffect, useMemo, useRef } from "react";
 import { api, type Api, ApiError, apiOf, catalogScope, knowMe, missing, serverOf } from "./api/client";
 import { carriedAt, useFar, useServer } from "./at";
-import { type AgentInfo, type App, type Apps, type LastSaid, type Me, type Session, type Settings, SourceIridium, type UpdateState, type Workspace } from "./api/types.gen";
+import { type AgentInfo, type App, type Apps, type LastSaid, type Me, type Session, type Settings, SourceIridium, TypeBot, type UpdateState, type Workspace } from "./api/types.gen";
 import type { Machine } from "./machines";
 import { sourceOf, type Who } from "./chat/refs";
 import { t } from "./i18n";
@@ -19,7 +19,7 @@ import { notifyNodeOpened, opened } from "./stream";
 import { scratchNamed } from "./tree";
 import { isFar, farNode, NODE_TYPE } from "./node";
 import { knowApps } from "./places";
-import { appPrefixAt, loginID } from "./who";
+import { appPrefixAt, isBotLogin, loginID } from "./who";
 
 /** null on a 404: the route is not there. */
 const orNone =
@@ -394,9 +394,9 @@ export function useMachines(includeHost = false): Machine[] {
   return includeHost ? ms.all : ms.paired;
 }
 
-/** Everyone a message may come from, each by its ID (docs/node.md "身份"): the apps (a bot
- *  "<self>/<app>", another Iridium its node's ID) and the host, and the logins (web: a person's
- *  words, a bot's login's too, as in a channel). */
+/** Everyone a message may come from, each by its ID (docs/node.md "身份"): the apps (another
+ *  Iridium its node's ID) and the host, and the logins (web: a person's words, a Bot's too, as in a
+ *  channel). */
 /** None: the same one each time. */
 const NO_WHO: Who[] = [];
 
@@ -406,14 +406,14 @@ export function useWhoList(): Who[] {
   // Not come yet: the one kept from the page before.
   const was = useMemo(() => (server ? undefined : kept<Who[]>(WHO_KEY)) ?? NO_WHO, [server]);
   // The same list while the apps are the same: what is drawn from it is not drawn again each time.
-  // A Bot's colour, on its app and on its logins.
+  // A Bot is its login: its mark a robot, no device; its colour its app's.
   const now = useMemo(() => {
     if (!d) return undefined;
     const color = new Map(d.apps.flatMap((a) => (a.color ? [[a.id, a.color] as const] : [])));
     const tint = (app?: string) => (app && color.get(app) ? { color: color.get(app) } : {});
     return [
-      ...d.apps.filter((a) => !a.web).map((a) => ({ id: appPrefixAt(a, server || undefined), name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type, ...tint(a.id) })),
-      ...d.logins.map((l) => ({ id: loginID(l, d.apps, server || undefined), name: l.name, avatar: l.avatar, device: l.device, web: true, ...tint(l.app) })),
+      ...d.apps.filter((a) => !a.web && a.type !== TypeBot).map((a) => ({ id: appPrefixAt(a, server || undefined), name: a.name, avatar: a.avatar, device: a.device, host: a.host, type: a.type })),
+      ...d.logins.map((l) => ({ id: loginID(l, server || undefined), name: l.name, avatar: l.avatar, ...(isBotLogin(l.id) ? { type: TypeBot } : { device: l.device, web: true }), ...tint(l.app) })),
     ];
   }, [d, server]);
   useEffect(() => void (now && !server && keep(WHO_KEY, now)), [now, server]);

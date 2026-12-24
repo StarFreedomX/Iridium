@@ -65,10 +65,10 @@ func (s *Server) enforce(change accessChange) {
 			return machineDenied(caller{}, machine, sessionID)
 		}
 		n, login, ok := ident.Login(who)
-		app := n
 		if !ok && !link && !computer {
-			n, app, login, ok = ident.BotLogin(who)
+			n, login, ok = ident.BotLogin(who)
 		}
+		app := n
 		if !ok || login == unknownOrigin {
 			return false
 		}

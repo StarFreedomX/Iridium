@@ -32,7 +32,7 @@ const ME: Me = {
 };
 
 const HOST: App = { id: "host", name: "Host", type: "host", host: true, online: true, usedToday: 0 } as App;
-const BOT: App = { id: "bot1", name: "HelperBot", type: "bot", online: true, usedToday: 0 } as App;
+const BOT: App = { id: "bot:b1", name: "HelperBot", type: "bot", online: true, usedToday: 0 } as App;
 const PEER_A: App = { id: "node_a", name: "Alpha", type: "iridium", far: true, online: true, shares: ["claude"], usedToday: 0 } as App;
 const PEER_B: App = { id: "node_b", name: "Beta", type: "iridium", far: true, online: true, shares: ["codex"], usedToday: 0 } as App;
 const PEER_C: App = { id: "node_c", name: "Gamma", type: "iridium", far: true, online: true, shares: ["pi"], usedToday: 0 } as App;
@@ -98,7 +98,7 @@ describe("linkorder helpers", () => {
   test("reorderAppsData reorders only iridium apps in place and reorders links", () => {
     const data: Apps = { apps: [HOST, PEER_A, BOT, PEER_B, PEER_C], logins: LOGINS, invites: [], links: [LINK_A, LINK_B, LINK_C], full: true };
     const next = reorderAppsData(data, ["node_c", "node_a", "node_b"]);
-    expect(next.apps.map((a) => a.id)).toEqual(["host", "node_c", "bot1", "node_a", "node_b"]);
+    expect(next.apps.map((a) => a.id)).toEqual(["host", "node_c", "bot:b1", "node_a", "node_b"]);
     expect(next.links?.map((l) => l.app)).toEqual(["node_c", "node_a", "node_b"]);
   });
 

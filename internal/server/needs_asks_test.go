@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -15,15 +14,10 @@ import (
 func TestNeedsAsks(t *testing.T) {
 	t.Parallel()
 	l := start(t)
-	now := time.Now()
-	// u1 a User (no host access), u2 a login of an app (limited as a guest), u3 an Admin.
-	bot := l.newApp("bot")
-	l.s.st.AddLogin(bot.App.ID, "u", "u", 20, now)
-	if ok, err := l.s.st.ApproveLogin(bot.App.ID, "u", now); !ok || err != nil {
-		t.Fatal(ok, err)
-	}
+	// u1 a User (no host access), u2 a Bot (limited as a guest), u3 an Admin.
+	bot := l.newBot("bot")
 	u1 := caller{Identity: l.s.webWho(l.addGuest("narrow"), "")}
-	u2 := caller{Identity: gate.Identity{App: bot.App.ID, Login: "u"}}
+	u2 := caller{Identity: l.botWho(bot)}
 	u3 := caller{Identity: l.s.webWho(l.addGuest("pad"), "")}
 	if err := l.s.setHostAccess(u3.Login, store.Access{Admin: true, Bash: true}); err != nil {
 		t.Fatal(err)

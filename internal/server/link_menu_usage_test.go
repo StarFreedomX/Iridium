@@ -172,6 +172,6 @@ func TestUsageRemoteSession(t *testing.T) {
 	}
 
 	// A non-manager app on a is forbidden from reading remote node usage.
-	bot := a.newApp("usage-bot")
+	bot := a.newBot("usage-bot")
 	a.want(403, bot.Token, "GET", "/v1/internal/usage?days=7&session="+url.QueryEscape(b.s.self+"/s-at-b"), nil, nil)
 }

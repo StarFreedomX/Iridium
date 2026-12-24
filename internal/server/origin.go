@@ -1068,6 +1068,9 @@ func (s *Server) identityDisplay(o gate.Identity) (who, name, avatar string) {
 				avatar = info.Avatar
 			}
 		}
+	case o.Bot:
+		name, avatar, _ = s.loginNow(o.App, o.Login)
+		name = cmp.Or(name, o.Name)
 	case o.Login != "":
 		name = cmp.Or(s.peerLoginName(o.App, o.Login, caller{Identity: o}), o.Name, o.Login)
 		if s.st != nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -93,7 +94,7 @@ func TestExecPair(t *testing.T) {
 	if code := l.public("GET", "/v1/internal/agents", "", nil, nil); code != 401 {
 		t.Fatalf("no login: %d", code)
 	}
-	old := l.newApp("home-pc")
+	old := l.newBot("home-pc")
 	// A computer by that name already: names are unique among computers (an app's, not a
 	// computer, is another's: kumo #4310).
 	if _, _, err := l.s.gate().CreateApp("taken-pc", api.TypeComputer); err != nil {
@@ -281,8 +282,8 @@ func TestRevokeDropsExecutor(t *testing.T) {
 	hub := &remote.Hub{}
 	l := startWith(t, func(s *Server, _ config.Config, _ string) { s.Remote = hub; s.WatchMachines() })
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	var tok api.Token
-	tok = l.newApp("pc")
+	var tok testApp
+	tok = l.newComputer("pc")
 	exe, err := executor.New(executor.Options{URL: "ws" + strings.TrimPrefix(l.base, "http") + "/v1/internal/exec", Token: tok.Token, State: t.TempDir(), Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
@@ -309,30 +310,51 @@ func TestRevokeDropsExecutor(t *testing.T) {
 	}
 }
 
-// An app may ask with the login it speaks as (ir pair --login): allowed, the login comes approved
-// with it, so its first Satori request goes through and READY/meta has it. Its ID is Iridium's,
-// told with the TOKEN; what it asked, its name (kumo, 2026-12-04). A bad login is refused at
-// once; an update leaves a login there as it is.
-func TestPairLogin(t *testing.T) {
+// A program (Koishi and the like) asks by its own name (ir pair), known by it on the card alone:
+// it makes no Bot. Who allows it says which of this node's Bots it connects as, one no program is
+// behind yet; it then hears that Bot's TOKEN and ID, which speak Satori at once.
+func TestPairProgram(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
-	var e api.Error
-	l.want(422, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Login: &api.PairLogin{ID: "a/b"}}, &e)
-	if e.Code != "bad_login" {
-		t.Fatalf("a bad login: %+v", e)
-	}
+	var free, other api.App
+	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "koishi"}, &free)
+	l.want(200, "socket", "POST", "/v1/internal/apps", api.NewApp{Name: "other"}, &other)
+	taken := l.madeBot(api.NewApp{Name: "taken"})
+	pc := l.newComputer("pc")
+
 	var p api.Pairing
-	l.want(200, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Program: "Koishi", Login: &api.PairLogin{ID: "bot"}}, &p)
-	nd := l.pending()
-	if nd.Kind != api.NeedAppJoin || nd.Pair == nil || nd.Pair.Login == nil || nd.Pair.Login.ID != "bot" || nd.Pair.Login.Name != "bot" {
-		t.Fatalf("the need: %+v", nd)
+	ask := func() api.Need {
+		t.Helper()
+		l.want(200, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Program: "Koishi"}, &p)
+		nd := l.pending() // asked again before it is answered: still one
+		if nd.Kind != api.NeedAppJoin || nd.Name != "koishi" || nd.Code != p.Code || nd.Pair == nil || nd.Pair.Type != "" || nd.Pair.Program != "Koishi" {
+			t.Fatalf("the need: %+v", nd)
+		}
+		return nd
 	}
-	l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true}, nil)
+	ask()
+	nd := ask()
+	answer := func(want int, code, bot string) {
+		t.Helper()
+		var e api.Error
+		if l.want(want, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{Allow: true, Bot: bot}, &e); e.Code != code {
+			t.Fatalf("allowed for %q: %+v", bot, e)
+		}
+	}
+	answer(422, "no_such_app", "")
+	answer(422, "no_such_app", "bot:nobody")
+	answer(422, "no_such_app", pc.App.ID)
+	answer(409, "bot_connected", taken.App.ID)
+	// Turned down as said, it still waits.
+	if l.pending().ID != nd.ID {
+		t.Fatal("the request is gone")
+	}
+	answer(200, "", other.ID)
 	var st api.PairState
 	l.want(200, "socket", "GET", "/v1/internal/pair/"+p.Request, nil, &st)
-	if st.Status != "allowed" || st.Token == "" || st.Login == "" || st.Login == "bot" {
-		t.Fatalf("the state: %+v", st)
+	if st.Status != "allowed" || !strings.HasPrefix(st.Token, "ir_") || st.Login != l.s.personID(other.ID) {
+		t.Fatalf("the state: %s, as %s", st.Status, st.Login)
 	}
 	var meta struct {
 		Logins []struct {
@@ -345,28 +367,24 @@ func TestPairLogin(t *testing.T) {
 	}
 	hdr := http.Header{"Satori-Platform": {meta.Logins[0].Platform}, "Satori-User-ID": {st.Login}, "Authorization": {"Bearer " + st.Token}}
 	if code := l.doWith("", "POST", "/v1/channel.list", map[string]any{}, nil, hdr); code != 200 {
-		t.Fatalf("channel.list as bot: %d", code)
+		t.Fatalf("channel.list: %d", code)
 	}
-	var ns api.Needs
-	if l.want(200, "socket", "GET", "/v1/internal/needs", nil, &ns); len(ns.Pending) != 0 {
-		t.Fatalf("no login_join need: %+v", ns.Pending)
-	}
-	// Asked again by its name: refused at once, its login as it was.
-	l.want(409, "socket", "POST", "/v1/internal/pair", api.PairRequest{Name: "koishi", Login: &api.PairLogin{ID: "bot", Name: "Bot 2"}}, nil)
-	ls, err := l.s.st.Logins()
-	if err != nil {
-		t.Fatal(err)
-	}
-	n := 0
-	for _, x := range ls {
-		if x.ID == st.Login {
-			n++
-			if x.Name != "bot" || x.ApprovedAt.IsZero() {
-				t.Fatalf("bot changed: %+v", x)
-			}
+	var all api.Apps
+	l.want(200, "socket", "GET", "/v1/internal/apps", nil, &all)
+	connected := map[string]bool{}
+	for _, a := range all.Apps {
+		if a.Type == api.TypeBot {
+			connected[a.Name] = a.HasToken
 		}
 	}
-	if n != 1 || len(ls) != 1 {
-		t.Fatalf("logins: %+v", ls)
+	if want := map[string]bool{"koishi": false, "other": true, "taken": true}; !maps.Equal(connected, want) {
+		t.Fatalf("the Bots, and which have a program: %v, want %v", connected, want)
+	}
+	// Denied: nothing more.
+	nd = ask()
+	l.want(200, "socket", "POST", "/v1/internal/needs/"+nd.ID, api.NeedAnswer{}, nil)
+	l.want(200, "socket", "GET", "/v1/internal/pair/"+p.Request, nil, &st)
+	if st.Status != "denied" {
+		t.Fatalf("denied: %s", st.Status)
 	}
 }
