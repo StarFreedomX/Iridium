@@ -358,9 +358,36 @@ func (m *Manager) whenWired(f func()) {
 	f()
 }
 
+// count runs f, which writes the session's use, once Owner and For can answer (whenWired): one
+// after another, in the order asked, so that a turn's end closes its own rows and no other's.
+func (h *Hosted) count(f func()) {
+	h.countMu.Lock()
+	h.counts = append(h.counts, f)
+	at := len(h.counts) > 1
+	h.countMu.Unlock()
+	if at {
+		return // done after those before it, by who is at them
+	}
+	h.m.whenWired(func() {
+		for {
+			h.countMu.Lock()
+			f := h.counts[0]
+			h.countMu.Unlock()
+			f()
+			h.countMu.Lock()
+			h.counts = h.counts[1:]
+			over := len(h.counts) == 0
+			h.countMu.Unlock()
+			if over {
+				return
+			}
+		}
+	})
+}
+
 // endUsage: the turn whose use was counted as it went ended, or its process did.
 func (h *Hosted) endUsage() {
-	h.m.whenWired(func() {
+	h.count(func() {
 		if err := h.m.o.Store.EndTurnUsage(h.id); err != nil {
 			h.logf("usage: %v", err)
 		}
@@ -422,7 +449,7 @@ func (h *Hosted) recordUsage(e agent.TurnUsage, from, login, model, input string
 		h.publish()
 		return
 	}
-	h.m.whenWired(func() {
+	h.count(func() {
 		who, via := h.m.payer(h.id, from, login, input)
 		channel := ""
 		if h.m.o.For != nil {
