@@ -31,7 +31,7 @@ test("drawn along, the planets follow, back too, and the nearest stays", () => {
   at("pointermove", 1.7, 200);
   expect(planet.scrub.mock.lastCall![0]).toBeCloseTo(1.7);
   at("pointerup", 1.7, 600);
-  expect(planet.settle).toHaveBeenCalledWith(2, 0);
+  expect(planet.settle).toHaveBeenCalledWith(2);
   expect(planet.set).not.toHaveBeenCalled();
 });
 
@@ -58,7 +58,7 @@ test("the pointer taken away by the system lets go; a dot's own given over to th
   lost(keys[1]!);
   expect(planet.settle).not.toHaveBeenCalled();
   lost(host);
-  expect(planet.settle).toHaveBeenCalledWith(3, 0);
+  expect(planet.settle).toHaveBeenCalledWith(3);
 });
 
 test("a press alone, the hand a little unsteady, chooses", () => {

@@ -1008,7 +1008,7 @@ export function Sidebar(p: Props) {
   // On a phone no head of its own: its keys stand by the sheet's tabs (app.tsx, pager.tsx).
   const ground = useGround("side", !p.phone);
   const head = !p.phone && (
-    <div data-app-drag className="flex h-12 shrink-0 items-center gap-0.5 px-2">
+    <div data-app-drag className="@container/side-head flex h-12 shrink-0 items-center gap-0.5 px-2">
       {/* In the app, what of the window stands over its left end (appkey.tsx AppLead). */}
       <AppLead />
       {/* The name at the left, the keys at the right (the user, 2026-11-06); no switch of machines
@@ -1335,7 +1335,7 @@ export function PlusKey(p: Pick<Props, "panelsCode"> & { dock?: boolean; searchi
                   p.dock
                     ? "g-press relative flex h-8 min-w-8 shrink-0 items-center justify-center rounded-lg px-2 text-ink-2 outline-none transition-colors duration-(--dur-1) hover:text-ink data-popup-open:g-picked data-popup-open:text-ink focus-visible:ring-2 focus-visible:ring-ink/25 pointer-coarse:h-9 pointer-coarse:min-w-9"
                     : cn(
-                        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-10",
+                        "g-press relative grid size-8 shrink-0 place-items-center rounded-md text-ink-3 hover:g-picked hover:text-ink data-popup-open:g-picked data-popup-open:text-ink pointer-coarse:size-9",
                         p.searching && "g-picked text-ink",
                       )
                 }

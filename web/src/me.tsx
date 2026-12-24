@@ -36,7 +36,8 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
   const recent = sidebarMode.use() === "recent";
   const mine = useOnlyMine();
   // The sidebar mode toggle and settings key at the pill's right end, over it (kumo, 2026-11-27,
-  // 2026-12-17): keys of their own, not inside the button.
+  // 2026-12-17): keys of their own, not inside the button. Under a finger taller, not wider: the
+  // name's end (pr) is before them, and a narrow sidebar has room for a name.
   return (
     <div className="group/me relative flex w-full min-w-0">
     <Tip label={dot ? `${name} · ${t(needs ? "nav.needsYou" : "settings.updateReady")}` : name} align="start">
@@ -65,7 +66,7 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
           label={t("menu.onlyMine")}
           aria-pressed={mine.on}
           onClick={toggleMine}
-          className={cn("size-8 transition-colors duration-(--dur-2) pointer-coarse:size-9", mine.on ? "g-picked text-ink" : "text-ink-4 hover:text-ink-2")}
+          className={cn("size-8 transition-colors duration-(--dur-2) pointer-coarse:h-9 pointer-coarse:w-8", mine.on ? "g-picked text-ink" : "text-ink-4 hover:text-ink-2")}
         >
           <UserRound size={16} />
         </IconKey>
@@ -75,12 +76,12 @@ export function MeKey({ open, onOpen, dot, code, settings }: { open: boolean; on
         label={t(recent ? "menu.viewGroups" : "menu.viewRecent")}
         aria-pressed={recent}
         onClick={() => sidebarMode.set(recent ? "groups" : "recent")}
-        className="size-8 text-ink-4 transition-colors hover:text-ink-2 duration-(--dur-2) pointer-coarse:size-9"
+        className="size-8 text-ink-4 transition-colors hover:text-ink-2 duration-(--dur-2) pointer-coarse:h-9 pointer-coarse:w-8"
       >
         {recent ? <Clock size={16} /> : <FolderTree size={16} />}
       </IconKey>
       {settings && (
-        <IconKey label={t("nav.me")} onClick={settings} onPointerEnter={code} onPointerDown={code} className="size-8 text-ink-4 transition-colors hover:text-ink-2 duration-(--dur-2) pointer-coarse:size-9">
+        <IconKey label={t("nav.me")} onClick={settings} onPointerEnter={code} onPointerDown={code} className="size-8 text-ink-4 transition-colors hover:text-ink-2 duration-(--dur-2) pointer-coarse:h-9 pointer-coarse:w-8">
           <Settings size={16} />
         </IconKey>
       )}

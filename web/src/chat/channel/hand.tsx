@@ -785,6 +785,10 @@ export function fanOf(all: number, w: number, cw: number) {
   return { track, rest: 0, pitch, radius, maxDeg, overflow, slot };
 }
 
+/** Whether a pane w wide with h over its composer is too little for the large cards: two on each side of a split want
+ *  640, the title, the cards in their arc and the keys under them 430. Exported for its test. */
+export const smallHand = (w: number, h?: number) => (w > 0 && w < 640) || (h !== undefined && h < 430);
+
 /** Persisted split ratio for the two-pane hand stage (desktop and phone stored separately so
  *  resizing on a phone never disturbs desktop layout, matching sidebar.tsx's WIDTH_KEY pattern). */
 export const HAND_SPLIT_KEY = ["ir.handSplit", "ir.handSplit.phone"] as const;
@@ -1184,9 +1188,11 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   // the room had, its foot on the composer, so the keyboard and the composer push it up whole.
   const roomRef = useRef<HTMLDivElement>(null);
   const room = useSteadyRoom(roomRef, there);
-  // Compact cards on phone (112x152) so at least 2 fit comfortably on a dragged split; desktop unchanged (164x212).
-  const cw = phone ? 112 : 164;
-  const ch = phone ? 152 : 212;
+  // Small cards (112x152) where the pane has little room, so at least 2 fit on each side of a split: a phone's, and one
+  // beside the sidebar on an unfolded foldable (kumo, 2026-12-24); else 164x212.
+  const small = phone || smallHand(w, room?.h);
+  const cw = small ? 112 : 164;
+  const ch = small ? 152 : 212;
   // User-dragged split divider ratio, remembered per viewport class (kumo #144).
   const [splitRatio, setSplitRatio] = useState(() => readHandSplit(phone));
   const prevPhoneSplitRef = useRef(phone);
@@ -1351,13 +1357,13 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     if (!expand) return null;
     const lastPrefix = expand.prefixSlots[expand.prefixSlots.length - 1] ?? { x: 24, y: 0, r: 0 };
     const pitch = fan.pitch || Math.round(cw * 0.9);
-    const gap = phone ? 12 : 16;
+    const gap = small ? 12 : 16;
     const startX = lastPrefix.x + pitch + gap;
     const pad = w < 520 ? 20 : 32;
     const endX = expandCount > 0 ? startX + (expandCount - 1) * pitch + cw + pad : lastPrefix.x + cw + pad;
     const track = Math.max(w, fan.track, endX);
     return { pitch, startX, track, overflow: track > w };
-  }, [expand, expandCount, fan.pitch, fan.track, cw, w, phone]);
+  }, [expand, expandCount, fan.pitch, fan.track, cw, w, small]);
 
   const leftActiveTrack = expandLayout ? expandLayout.track : stage ? stage.leftTrack : fan.track;
   const leftActiveOverflow = expandLayout ? expandLayout.overflow : stage ? stage.leftOverflow : fan.overflow;
@@ -2088,8 +2094,8 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   // the hand vertically (kumo #38): depends only on viewport width and resting wheel arc.
   const edge = wheelArc(w, w / 2, fan.radius, fan.maxDeg);
   const arcLow = edge.y + (cw / 2) * Math.sin((Math.abs(edge.r) * Math.PI) / 180);
-  const foot = (phone ? 12 : 20) + Math.min(Math.max(arcLow, phone ? 22 : 28), phone ? 44 : 56);
-  const stripH = ch + foot + (phone ? 22 : 30);
+  const foot = (small ? 12 : 20) + Math.min(Math.max(arcLow, small ? 22 : 28), small ? 44 : 56);
+  const stripH = ch + foot + (small ? 22 : 30);
   // React owns only static positioning on the slot; transform is updated exclusively by syncLeftWheel/syncRightWheel.
   const slotBox = (i: number): CSSProperties => ({ position: "absolute", left: 0, bottom: foot, zIndex: i + 1 });
   const hoverCard = (c: Card) => {
@@ -2118,7 +2124,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       style={room ? { bottom: HAND_BOTTOM, height: room.h, paddingTop: phone ? Math.round(room.top * 0.65) : undefined } : { bottom: HAND_BOTTOM }}
     >
       {/* Only the I and the r in the page's ink (kumo, 2026-12-07: in every language as written). */}
-      <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : "mb-8 text-[calc(26px*var(--s))]")}>
+      <p className={cn("m-0 px-4 text-center tracking-[0.01em] text-ink-4", phone ? "mb-2 text-[calc(19px*var(--s))]" : small ? "mb-4 text-[calc(22px*var(--s))]" : "mb-8 text-[calc(26px*var(--s))]")}>
         <b className="font-bold text-ink">I</b>nvite any harness, <b className="font-bold text-ink">r</b>un anywhere.
       </p>
       {/* Card strip + bottom selector share one wrapper so the split divider connects continuously
@@ -2126,7 +2132,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
       <div className="relative flex w-full shrink-0 flex-col items-center">
         {/* Card strip row: full-width wheel in fan/expand mode; two completely independent horizontal
             scroll panes (left capability hand + right decor hand) in split stage (kumo #38, #40). */}
-        <div className="relative flex w-full shrink-0 items-end" style={{ height: stripH, marginTop: phone ? 0 : 8 }}>
+        <div className="relative flex w-full shrink-0 items-end" style={{ height: stripH, marginTop: small ? 0 : 8 }}>
           {fading.length > 0 && (
             <div
               aria-hidden
@@ -2151,14 +2157,14 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                       } as CSSProperties}
                       className={cn(
                         "relative flex shrink-0 flex-col overflow-hidden rounded-[16px] bg-paper text-left text-ink shadow-[0_3px_10px_rgba(0,0,0,0.12),0_0_0_0.5px_var(--edge)]",
-                        CARD_BOX[phone ? 1 : 0],
+                        CARD_BOX[small ? 1 : 0],
                       )}
                     >
                       <span className={cn(CARD_BAND, "bg-[color-mix(in_srgb,var(--tint)_22%,var(--paper))]")} />
-                      <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[phone ? 1 : 0])}>
-                        {face ? <img src={face} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={phone ? 22 : 32} />}
+                      <span className={cn(FACE_RING, "grid place-items-center overflow-hidden rounded-face bg-paper text-ink", CARD_FACE[small ? 1 : 0])}>
+                        {face ? <img src={face} alt="" draggable={false} className="size-full object-cover" /> : <Logo agent={exiting.card.agent} size={small ? 22 : 32} />}
                       </span>
-                      <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[phone ? 1 : 0])}>{title}</span>
+                      <span className={cn("relative block shrink-0 truncate font-semibold", CARD_TITLE[small ? 1 : 0])}>{title}</span>
                     </div>
                   </div>
                 );
@@ -2195,7 +2201,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                       at={where}
                       hue={hues.get(c.key) ?? 250}
                       on={!!pCard}
-                      phone={phone}
+                      phone={small}
                       inRecommended={drill.level === "recommended"}
                       held={!!c.role?.agentName && nameHeld(ownPoolFor(c.node?.id ?? basePoolNode), c.role.agentName)}
                       near={() => hoverCard(c)}
@@ -2212,12 +2218,12 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                 namingItems.map((e, j) => (
                   <div key={e.key} ref={(el) => setSlotRef(e.key, el)} style={slotBox(prefixCards.length + j)} className={cn("g-fade", WHEEL_SLOT)}>
                     {e.generic ? (
-                      <GenericHandCard role={e.generic} current={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) === e.generic.id} held={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) !== e.generic.id && namingHeld(e.generic)} phone={phone} onPick={() => putGeneric(e.generic!)} />
+                      <GenericHandCard role={e.generic} current={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) === e.generic.id} held={(namingPicked?.decor?.id ?? namingPicked?.generic?.id) !== e.generic.id && namingHeld(e.generic)} phone={small} onPick={() => putGeneric(e.generic!)} />
                     ) : (
                       <NameHandCard
                         entry={e.entry!}
                         current={!namingPicked?.decor && !namingPicked?.generic && !!namingNick && namingNick.toLowerCase() === e.entry!.name.toLowerCase()}
-                        phone={phone}
+                        phone={small}
                         onPick={() => pickNameCandidate(e.entry!)}
                       />
                     )}
@@ -2225,7 +2231,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                 ))}
               {showMore && (
                 <div ref={(el) => setSlotRef("__more__", el)} style={slotBox(prefixCards.length)} className={WHEEL_SLOT}>
-                  <MoreCard phone={phone} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
+                  <MoreCard phone={small} channel={channel} near={near && !near.node && cards.some((c) => c.key === near.key) ? near : null} hue={near ? (hues.get(near.key) ?? 250) : 250} />
                 </div>
               )}
             </div>
@@ -2244,7 +2250,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                       role={d}
                       current={stageTarget?.decor?.id === d.id}
                       held={stageTarget?.decor?.id !== d.id && decorHeld(d)}
-                      phone={phone}
+                      phone={small}
                       onPick={() => pickDecorCandidate(d)}
                     />
                   </div>
@@ -2266,7 +2272,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             <div
               data-hand-left-bar=""
               style={{ width: stage.leftW }}
-              className={cn("flex h-full shrink-0 items-center justify-center overflow-hidden", phone ? "pr-3.5 pl-1.5 pointer-coarse:pr-4" : "pr-3.5 pl-3 pointer-coarse:pr-4")}
+              className={cn("flex h-full shrink-0 items-center justify-center overflow-hidden", small ? "pr-3.5 pl-1.5 pointer-coarse:pr-4" : "pr-3.5 pl-3 pointer-coarse:pr-4")}
             >
               <HandDrillBar
                 compact
@@ -2286,7 +2292,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
                 onAttach={setDrillAttach}
               />
             </div>
-            <div data-hand-right-bar="" className={cn("flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden", phone ? "pr-1.5 pl-3.5 pointer-coarse:pl-4" : "pr-3 pl-3.5 pointer-coarse:pl-4")}>
+            <div data-hand-right-bar="" className={cn("flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden", small ? "pr-1.5 pl-3.5 pointer-coarse:pl-4" : "pr-3 pl-3.5 pointer-coarse:pl-4")}>
               <HandDecorBar
                 compact
                 tab={decorView.tab}
@@ -2320,7 +2326,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
             minLeftW={stage.minLeftW}
             maxLeftW={stage.maxLeftW}
             totalW={w}
-            top={phone ? 8 : 16}
+            top={small ? 8 : 16}
             onResize={onSplitResize}
           />
         )}

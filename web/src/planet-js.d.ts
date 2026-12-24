@@ -16,9 +16,9 @@ declare module "*/planet.js" {
     readonly name: Name;
     readonly ready: Promise<void>;
     set(name: Name): void;
-    /** The dots drawn along by a hand: how far along the eight (0 to 7); let go, the one it stops at, how many a second. */
+    /** The dots drawn along by a hand: how far along the eight (0 to 7); let go, the one it stops at. */
     scrub(at: number): void;
-    settle(to: number, v: number): void;
+    settle(to: number): void;
     onName(f: () => void): () => void;
     layout(): void;
     pause(on: boolean): void;
@@ -59,6 +59,6 @@ declare module "*/planet.js" {
   export function dwell(reach: number, ms?: number): { at(x: number, y: number, t: number, on: boolean): number };
 }
 declare module "*/planet-engine.js" {
-  export const run: unknown;
+  export const run: (canvas: HTMLCanvasElement | OffscreenCanvas, say: (m: object) => void) => ((m: object) => void) | null;
   export const planet: unknown;
 }

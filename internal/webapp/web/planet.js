@@ -406,10 +406,10 @@ export function mount(host, { layout, worker, engine, level = 1, hand = host, bu
       subs.forEach((f) => f());
     },
     /** The dots under a hand: how far along the eight it is (1.4: Venus going, Earth coming), back as well as on;
-     *  let go, the one it stops at and how many a second it was going by. */
+     *  let go, the one it stops at. */
     scrub(at) { tell({ scrub: { at } }); },
-    settle(to, v) {
-      tell({ settle: { to, v } });
+    settle(to) {
+      tell({ settle: { to } });
       if (PLANETS[to] === name) return;
       name = keep(PLANETS[to]);
       ground();
@@ -522,7 +522,7 @@ export function dots(host, planet, zh) {
     const near = trail.filter((k) => e.timeStamp - k.t < 90), end = trail.at(-1), v = near.length > 1 ? (end.at - near[0].at) / (Math.max(12, end.t - near[0].t) / 1000) : 0;
     host.classList.remove("drawn");
     for (const b of keys) b.style.removeProperty("--k");
-    planet.settle(Math.max(0, Math.min(last, Math.round(end.at + Math.max(-0.6, Math.min(0.6, v * 0.12))))), v);
+    planet.settle(Math.max(0, Math.min(last, Math.round(end.at + Math.max(-0.6, Math.min(0.6, v * 0.12))))));
   };
   // A finger on them draws them, never the page.
   const touch = (e) => { if (held && e.cancelable) (e.preventDefault(), e.stopPropagation()); };

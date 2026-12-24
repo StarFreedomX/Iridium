@@ -189,6 +189,12 @@ export function planet(canvas, say = () => {}) {
   // Under a hand on the dots it goes with it, back too: `hand`, the place on the wheel it is drawn to, the planets
   // seated in their order from `base`.
   const wheel = { at: 0, v: 0, to: 0, seats: new Map(), hand: null, base: 0 };
+  // The most it goes, planets a second: what a dot pressed turns it at (kumo, 2026-12-24: under a quick hand they
+  // rushed in). Drawn, thrown or pressed again and again, it is pulled no harder than holds that against its drag c.
+  const MOST = 2.2;
+  const ride = (to, k, c, dt) => ((wheel.v += (Math.max(-c * MOST, Math.min(c * MOST, k * (to - wheel.at))) - c * wheel.v) * dt), (wheel.at += wheel.v * dt));
+  // The nearest place on it not in sight yet, ahead of it or behind.
+  const unseen = (way) => (way > 0 ? Math.ceil(wheel.at - 0.01) + 1 : Math.floor(wheel.at + 0.01) - 1);
   // The hand's: how far each is turned past its own pace (degrees; loops of the belt), its speed; nod, the
   // planet's lean under a hand, sprung back.
   // The update's page spins all of it up from where it was, and lets it down after: how much of RUSH is on, which way.
@@ -435,11 +441,9 @@ export function planet(canvas, say = () => {}) {
       if (left < 0.05) ((places = goal), (goal = null));
     }
     if (still) ((wheel.at = wheel.hand === null ? wheel.to : Math.round(wheel.hand)), (wheel.v = 0));
-    else if (wheel.hand !== null) {
-      const go = (wheel.hand - wheel.at) * (1 - Math.exp(-dt / 0.045));
-      ((wheel.at += go), dt && (wheel.v = go / dt));
-    } else if (wheel.at !== wheel.to) {
-      ((wheel.v += (30 * (wheel.to - wheel.at) - 10.5 * wheel.v) * dt), (wheel.at += wheel.v * dt));
+    else if (wheel.hand !== null) ride(wheel.hand, 250, 31, dt);
+    else if (wheel.at !== wheel.to) {
+      ride(wheel.to, 30, 10.5, dt);
       if (Math.abs(wheel.to - wheel.at) + Math.abs(wheel.v) < 0.001) ((wheel.at = wheel.to), (wheel.v = 0));
     }
     if (held && held.face && !held.sent && now - held.from > 900 && held.moved < 12) {
@@ -488,9 +492,9 @@ export function planet(canvas, say = () => {}) {
     faces(n, p, cx, cy, wall);
     tiles(n, p, cx, cy, wall, speed, true);
   };
-  /** Under a hand: the planets from where the wheel is to `to` have their seats. */
-  const seat = (wall, to = wheel.at) => {
-    for (let s = Math.floor(Math.min(wheel.at, to)); s <= Math.ceil(Math.max(wheel.at, to)); s++) {
+  /** Under a hand: the planets where the wheel is have their seats. */
+  const seat = (wall) => {
+    for (let s = Math.floor(wheel.at); s <= Math.ceil(wheel.at); s++) {
       const n = GLOBE.names[s - wheel.base];
       if (!n || wheel.seats.has(s)) continue;
       wheel.seats.set(s, n);
@@ -538,22 +542,22 @@ export function planet(canvas, say = () => {}) {
       if (m.still !== undefined) still = m.still;
       if (m.on !== undefined) on = m.on;
       // The dots under a hand: {at} how far along the eight it is (1.4: Venus going, Earth coming); let go, {to} the
-      // one it stops at, {v} how many a second it was going by.
+      // one it stops at.
       if (m.scrub) {
         if (wheel.hand === null) ((wheel.base = wheel.to - GLOBE.names.indexOf(cur)), (held = null));
         wheel.hand = wheel.base + m.scrub.at;
       }
       if (m.settle && wheel.hand !== null) {
-        wheel.to = wheel.base + m.settle.to;
-        ((wheel.hand = null), (wheel.v = Math.max(-6, Math.min(6, m.settle.v))));
+        // A quick hand is some way ahead of the wheel: the one it stopped at is the next to come, those between left out.
+        const to = wheel.base + m.settle.to, way = to - wheel.at;
+        wheel.to = way > 0 ? Math.min(to, unseen(1)) : Math.max(to, unseen(-1));
+        wheel.hand = null;
         cur = GLOBE.names[m.settle.to];
-        // A quick hand is some way ahead of the wheel: those it has yet to go by come by.
-        seat(wallNow, wheel.to);
         if (wheel.seats.get(wheel.to) !== cur) (wheel.seats.set(wheel.to, cur), (begun[cur] = wallNow + ball.a / GLOBE.spec(cur).spin));
         if (goal) ((places = goal), (goal = null));
       }
       if (m.name) wheel.hand = null;
-      if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (cur = m.name), m.anew || wheel.seats.set(++wheel.to, cur), (held = null), (begun[cur] = (m.since ?? 0) + ball.a / GLOBE.spec(cur).spin));
+      if (m.name && m.name !== cur) (goal && ((places = goal), (goal = null)), (cur = m.name), m.anew || wheel.seats.set((wheel.to = unseen(1)), cur), (held = null), (begun[cur] = (m.since ?? 0) + ball.a / GLOBE.spec(cur).spin));
       for (const k of ["grab", "drag", "drop", "stick", "restore", "peel"]) if (m[k]) hand[k](m[k]);
     },
   };

@@ -86,7 +86,8 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
       {link.live === false ? (
         updating ? t("top.updating") : t("top.offlineShort")
       ) : link.rtt !== null ? (
-        <span className="flex items-baseline">
+        // In a narrow sidebar's head its room is the name's (kumo, 2026-12-24): the dot alone, the number in its hint.
+        <span className="flex items-baseline @max-[250px]/side-head:hidden">
           {link.rtt}
           <span className="text-[length:calc(9px*var(--s))]">ms</span>
         </span>
@@ -107,7 +108,7 @@ export function LinkDot({ className, side = "bottom" }: { className?: string; si
           onPointerDown={procsAhead}
           onClick={toggleProcs}
           className={cn(
-            "g-press -ml-0.5 flex h-6.5 items-center gap-1 rounded-md px-1.5 text-[length:calc(11px*var(--s))] leading-none text-ink-3 tabular-nums hover:g-picked hover:text-ink",
+            "g-press -ml-0.5 flex h-6.5 items-center gap-1 rounded-md px-1.5 @max-[250px]/side-head:px-1 text-[length:calc(11px*var(--s))] leading-none text-ink-3 tabular-nums hover:g-picked hover:text-ink",
             procsOpen && "g-picked text-ink",
             className,
           )}

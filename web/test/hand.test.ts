@@ -3,7 +3,7 @@
 // than three, a kind again with another of its models.
 import { expect, test } from "vitest";
 import type { Agent, AgentChoices, Role, Session } from "../src/api/types.gen";
-import { agentModelCards, applyDecor, handOf, kindsUsed, serverRoleCards } from "../src/chat/channel/hand";
+import { agentModelCards, applyDecor, handOf, kindsUsed, serverRoleCards, smallHand, stageOf } from "../src/chat/channel/hand";
 
 const role = (id: string, agent: Agent, used?: number, model?: string, persona?: string): Role => ({ id, name: id, agent, used, model, persona });
 const name = (k: Agent) => k;
@@ -283,4 +283,15 @@ test("handOf always binds a concrete fixed model (last used, else catalog defaul
   const claudeCard = cards.find((c) => c.key === "kind:claude")!;
   expect(claudeCard.body.model).toBe("claude-sonnet");
   expect(claudeCard.model).toBe("Claude Sonnet");
+});
+
+test("the small cards where the pane has little room, two whole on each side of a split", () => {
+  expect(smallHand(0)).toBe(false); // not measured yet
+  expect(smallHand(498, 460)).toBe(true); // an unfolded foldable, the sidebar beside it
+  expect(smallHand(900, 380)).toBe(true); // a low window
+  expect(smallHand(900, 700)).toBe(false);
+  for (const w of [498, 592, 640, 900]) {
+    const cw = smallHand(w, 700) ? 112 : 164, s = stageOf(6, 6, w, cw);
+    expect(s.leftSlot(1).x + cw).toBeLessThanOrEqual(s.leftW + (smallHand(w, 700) ? 0 : 25));
+  }
 });
