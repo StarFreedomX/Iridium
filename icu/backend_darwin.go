@@ -625,6 +625,11 @@ func (b *darwinInput) TypeText(text string, paste bool) error {
 		return b.pasteText(text)
 	}
 	b.lastMethod = "cg_event"
+	return b.typeKeys(text)
+}
+
+// typeKeys sends text as key events to the window's process.
+func (b *darwinInput) typeKeys(text string) error {
 	b.prime()
 	norm := strings.ReplaceAll(text, "\r\n", "\n")
 	for _, r := range norm {

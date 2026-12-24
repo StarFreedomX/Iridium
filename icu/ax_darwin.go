@@ -64,6 +64,7 @@ type axSession struct {
 	app       uintptr
 	targetWin uintptr
 	held      []uintptr
+	fresh     bool // the app was never asked before
 }
 
 func (b *darwinInput) openAXSession() *axSession {
@@ -98,6 +99,7 @@ func (b *darwinInput) openAXSession() *axSession {
 		for _, name := range []string{"AXManualAccessibility", "AXEnhancedUserInterface"} {
 			s.vapi.axSetAttr(app, s.str(name), uintptr(yes))
 		}
+		s.fresh = true
 	}
 	if wins := s.attr(app, "AXWindows"); wins != 0 {
 		for i := range wapi.cfArrayGetCount(wins) {
@@ -231,6 +233,12 @@ func (s *axSession) belongs(cand uintptr) bool {
 // first, fall back to AXApplication, and finally fall back to a bounded geometry
 // walk on the target AXWindow when another window covers pt.
 func (s *axSession) elementAt(pt FloatPoint) uintptr {
+	if s.fresh {
+		// A web page builds its tree once first looked at, after it has answered.
+		s.fresh = false
+		s.elementAt(pt)
+		time.Sleep(300 * time.Millisecond)
+	}
 	if s.targetWin != 0 {
 		var cand uintptr
 		if s.ax.elementAtPosition(s.targetWin, float32(pt.X), float32(pt.Y), &cand) == 0 && cand != 0 {
@@ -267,15 +275,23 @@ func (s *axSession) bounds(el uintptr) (at cgPoint, size cgSize, ok bool) {
 	return cgPoint{}, cgSize{}, false
 }
 
+func (s *axSession) setFocused(el uintptr) bool {
+	yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
+	return s.set(el, "AXFocused", uintptr(yes))
+}
+
+func (s *axSession) focused(el uintptr) bool {
+	v := s.attr(el, "AXFocused")
+	return v != 0 && objc.Send[bool](objc.ID(v), objc.RegisterName("boolValue"))
+}
+
+// focus puts the focus on el. One that has it is left alone: a page given it
+// again drops its selection.
 func (s *axSession) focus(el uintptr) bool {
 	if el == 0 {
 		return false
 	}
-	yes := objc.ID(objc.GetClass("NSNumber")).Send(objc.RegisterName("numberWithBool:"), true)
-	k := s.in.cfStr(s.wapi, "AXFocused")
-	rc := s.vapi.axSetAttr(el, k, uintptr(yes))
-	s.in.cg.cfRelease(k)
-	if rc == 0 {
+	if s.focused(el) || s.setFocused(el) {
 		return true
 	}
 	if s.can(el, "AXPress") && s.perform(el, "AXPress") {
@@ -285,22 +301,25 @@ func (s *axSession) focus(el uintptr) bool {
 }
 
 func (s *axSession) editableFrom(start uintptr, maxUp int) uintptr {
+	// A group can be the inside of a field: WebKit focuses that of a text area, and
+	// it reads as empty. So the field around it goes first.
+	var group uintptr
 	for cur, depth := start, 0; cur != 0 && depth < maxUp; cur, depth = s.attr(cur, "AXParent"), depth+1 {
 		role := s.role(cur)
 		if axTextRoles[role] {
 			if !s.settable(cur, "AXValue") && !s.settable(cur, "AXSelectedText") {
-				return 0
+				return group
 			}
 			return cur
 		}
-		if role == "AXGroup" && (s.settable(cur, "AXSelectedText") || s.settable(cur, "AXValue")) {
-			return cur
+		if group == 0 && role == "AXGroup" && (s.settable(cur, "AXSelectedText") || s.settable(cur, "AXValue")) {
+			group = cur
 		}
 		if axWholeRoles[role] {
 			break
 		}
 	}
-	return 0
+	return group
 }
 
 func (s *axSession) focusedEditable() uintptr {
@@ -373,8 +392,16 @@ func (s *axSession) took(field uintptr, before, want string) bool {
 	}
 }
 
-// writeText types text into field and names how: "ax_value", or
+// webKit reports whether el is of a WebKit page, by an attribute only WebKit has.
+// WebKit answers success to AXSelectedText and does nothing.
+func (s *axSession) webKit(el uintptr) bool {
+	return s.attr(el, "_AXPrimaryScreenHeight") != 0
+}
+
+// writeText types text into field and names how: "ax_value", "cg_event" (keys), or
 // "ax_unverified" when the field took it but still reads as before.
+// A WebKit page gets keys, covered or not: a list that searches as one types and
+// a field that filters its input listen for those.
 // AXSelectedText inserts at the selection; where the app does not tell one it
 // inserts at the very front, so there the whole text is written instead.
 func (s *axSession) writeText(field uintptr, text string) (string, bool) {
@@ -388,8 +415,17 @@ func (s *axSession) writeText(field uintptr, text string) (string, bool) {
 	rng, known := s.selection(field)
 	next, caret := nextFieldText(cur, rng.Location, rng.Length, known, all, text)
 	whole := s.settable(field, "AXValue")
+	webKit := s.webKit(field)
 
-	if !all && (known || cur == "") && s.settable(field, "AXSelectedText") && s.set(field, "AXSelectedText", s.str(text)) {
+	if webKit && !all && typedAsKeys(text, whole) && s.in.checkKeyboard() == nil && s.focused(field) {
+		if s.in.typeKeys(text) == nil {
+			return "cg_event", true
+		}
+	}
+	if webKit && !whole {
+		return "ax_unverified", true // not left to keys: a line break there is Return
+	}
+	if !webKit && !all && (known || cur == "") && s.settable(field, "AXSelectedText") && s.set(field, "AXSelectedText", s.str(text)) {
 		if s.took(field, cur, next) {
 			return "ax_value", true
 		}
@@ -534,6 +570,46 @@ func (s *axSession) toggleAt(chain []uintptr, pt FloatPoint) uintptr {
 	return 0
 }
 
+// fieldUnder is the text field pt falls in though text drawn over it, such as a
+// page's own placeholder, was hit. It is looked for beside that text and beside
+// what holds it.
+func (s *axSession) fieldUnder(text uintptr, pt FloatPoint) uintptr {
+	left := 200
+	var found uintptr
+	best := math.MaxFloat64
+	var walk func(el uintptr, depth int)
+	walk = func(el uintptr, depth int) {
+		kids := s.attr(el, "AXChildren")
+		if kids == 0 {
+			return
+		}
+		for i := range s.wapi.cfArrayGetCount(kids) {
+			if left--; left < 0 {
+				return
+			}
+			kid := s.wapi.cfArrayGetValueAtIndex(kids, i)
+			at, size, ok := s.bounds(kid)
+			if !ok || pt.X < at.X || pt.Y < at.Y || pt.X > at.X+size.W || pt.Y > at.Y+size.H {
+				continue
+			}
+			if axTextRoles[s.role(kid)] {
+				if size.W*size.H < best && s.settable(kid, "AXFocused") {
+					found, best = kid, size.W*size.H
+				}
+			} else if depth < 3 {
+				walk(kid, depth+1)
+			}
+		}
+	}
+	for cur, up := s.attr(text, "AXParent"), 0; cur != 0 && up < 3 && found == 0; cur, up = s.attr(cur, "AXParent"), up+1 {
+		walk(cur, 0)
+		if axWholeRoles[s.role(cur)] {
+			break
+		}
+	}
+	return found
+}
+
 // Press performs AXPress on the control under pt in the bound window.
 func (b *darwinInput) Press(pt FloatPoint) (bool, error) {
 	_, ok, err := b.PressNamed(pt)
@@ -545,6 +621,8 @@ func (b *darwinInput) Press(pt FloatPoint) (bool, error) {
 // them bigger than a quarter of the window. On background windows where
 // synthetic CGEvent mouse clicks are ignored by toolkits such as Gecko (Zen),
 // clicking an editable text control focuses it via AXFocused ("ax_focus").
+// AXPress moves no focus, as a mouse press does: in a background window what is
+// no control is focused before it is pressed.
 func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 	s := b.openAXSession()
 	if s == nil {
@@ -589,6 +667,23 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 
 	limit := b.window.LogicalW * b.window.LogicalH / 4
 	idx := pickAXPressIndex(nodes, pt, limit)
+	background := frontPID() != b.window.PID
+	focused := false
+	if background && !b.flutter && textEl == 0 && (idx < 0 || !axControlRoles[nodes[idx].Role]) {
+		if nodes[0].Role == "AXStaticText" {
+			textEl = s.fieldUnder(el, pt)
+		}
+		if textEl != 0 {
+			focused = idx >= 0 && s.focus(textEl)
+		} else {
+			for i := range pressReach(nodes, pt, limit) {
+				if s.settable(elems[i], "AXFocused") {
+					focused = s.focused(elems[i]) || s.setFocused(elems[i])
+					break
+				}
+			}
+		}
+	}
 	if idx >= 0 && idx < len(elems) {
 		first := elems[idx]
 		if !axControlRoles[nodes[idx].Role] || axCellRoles[nodes[idx].Role] {
@@ -600,6 +695,10 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 			s.perform(first, "AXScrollToVisible")
 		}
 		if !s.perform(first, "AXPress") {
+			// The page may have put something else there as it was focused.
+			if focused {
+				return "ax_focus", true, nil
+			}
 			return "", false, nil
 		}
 		b.Point(pt, true)
@@ -607,7 +706,7 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 		return "ax_press", true, nil
 	}
 
-	if textEl != 0 && frontPID() != b.window.PID {
+	if textEl != 0 && background {
 		if at, size, ok := s.bounds(textEl); ok {
 			if pt.X < at.X-2 || pt.Y < at.Y-2 || pt.X > at.X+size.W+2 || pt.Y > at.Y+size.H+2 {
 				return "", false, nil

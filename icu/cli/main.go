@@ -670,8 +670,9 @@ func finish(res any, err error, plain bool) int {
 }
 
 const (
-	offscreenNote = "note: the window is not on the screen now (on another Space, minimized or hidden); its picture can be an old one, and changed=false does not mean the action failed"
-	coveredNote   = "note: other windows cover the window; some apps stop drawing then, so its picture can be an old one, and changed=false does not mean the action failed"
+	offscreenNote  = "note: the window is not on the screen now (on another Space, minimized or hidden); its picture can be an old one, and changed=false does not mean the action failed"
+	unverifiedNote = "note: ax_unverified: the text was handed to the field, which still reads as before; it can be read-only, or take single keys alone (key 1)"
+	coveredNote    = "note: other windows cover the window; some apps stop drawing then, so its picture can be an old one, and changed=false does not mean the action failed"
 )
 
 func printPlain(w io.Writer, res any) {
@@ -751,6 +752,9 @@ func printPlain(w io.Writer, res any) {
 		if v.Window != nil && v.Window.Covered && v.Changed != nil && !*v.Changed {
 			fmt.Fprintln(w, coveredNote)
 		}
+		if v.InputMethod == "ax_unverified" {
+			fmt.Fprintln(w, unverifiedNote)
+		}
 		if v.Raw != "" {
 			fmt.Fprintf(w, "raw=%s\n", v.Raw)
 		}
@@ -795,6 +799,9 @@ func printPlain(w io.Writer, res any) {
 		}
 		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Covered && s.Changed != nil && !*s.Changed }) {
 			fmt.Fprintln(w, coveredNote)
+		}
+		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.InputMethod == "ax_unverified" }) {
+			fmt.Fprintln(w, unverifiedNote)
 		}
 		if v.FinalMarked != "" {
 			fmt.Fprintf(w, "final_marked=%s\n", v.FinalMarked)

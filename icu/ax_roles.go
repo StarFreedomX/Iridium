@@ -1,6 +1,11 @@
 package icu
 
-import "unicode/utf16"
+import (
+	"strings"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
+)
 
 const axMaxAscentDepth = 12
 
@@ -45,23 +50,33 @@ func (n axAncestorNode) sameBounds(o axAncestorNode) bool {
 	return n.X == o.X && n.Y == o.Y && n.W == o.W && n.H == o.H
 }
 
+// pressReach is how many elements of chain, from the leaf up, a press at pt can
+// mean: up to the first whole or text role, or one too big or beside pt.
+func pressReach(chain []axAncestorNode, pt FloatPoint, areaLimit float64) int {
+	for i, n := range chain {
+		if i >= axMaxAscentDepth || axWholeRoles[n.Role] || axTextRoles[n.Role] {
+			return i
+		}
+		if n.HasBounds && (n.W*n.H > areaLimit || pt.X < n.X-1 || pt.Y < n.Y-1 || pt.X > n.X+n.W+1 || pt.Y > n.Y+n.H+1) {
+			return i
+		}
+	}
+	return len(chain)
+}
+
+// typedAsKeys reports whether text can go in as keys: a line break would send a
+// message or a form, a tab leave the field. A long text takes too long that way,
+// where it can be written whole.
+func typedAsKeys(text string, whole bool) bool {
+	return text != "" && (!whole || utf8.RuneCountInString(text) <= 200) && !strings.ContainsFunc(text, unicode.IsControl)
+}
+
 // pickAXPressIndex chooses which ancestor in an AXParent chain (starting at the
 // hit-tested leaf at index 0) should receive AXPress for a click at pt.
 // Returns -1 when no suitable bounded control or pressable leaf exists.
 func pickAXPressIndex(chain []axAncestorNode, pt FloatPoint, areaLimit float64) int {
 	first := -1
-	for i, n := range chain {
-		if i >= axMaxAscentDepth {
-			break
-		}
-		if axWholeRoles[n.Role] || axTextRoles[n.Role] {
-			break
-		}
-		if n.HasBounds {
-			if n.W*n.H > areaLimit || pt.X < n.X-1 || pt.Y < n.Y-1 || pt.X > n.X+n.W+1 || pt.Y > n.Y+n.H+1 {
-				break
-			}
-		}
+	for i, n := range chain[:pressReach(chain, pt, areaLimit)] {
 		if !n.CanPress || !n.HasBounds {
 			continue
 		}

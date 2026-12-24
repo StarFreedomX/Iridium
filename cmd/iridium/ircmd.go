@@ -79,7 +79,11 @@ func runtimeCmd(args []string) (int, bool) {
 	case "cu":
 		return cucli.Main(args[1:]), true
 	case "icu":
-		return icuCmd(args[1:]), true
+		// With anything else it is the cli's: a script for a window.
+		if len(args) == 2 && (args[1] == "on" || args[1] == "off") {
+			return icuCmd(args[1] == "on"), true
+		}
+		return 0, false
 	case "app":
 		return appCmd(), true
 	case "start":
@@ -233,15 +237,11 @@ func serverCmd(args []string) int {
 }
 
 // icuCmd is ir icu on|off.
-func icuCmd(args []string) int {
-	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
-		fmt.Fprintln(os.Stderr, "usage: ir icu on|off")
-		return 2
-	}
+func icuCmd(on bool) int {
 	if refuseAgent("icu") {
 		return 2
 	}
-	if err := desktop.SetICU(args[0] == "on"); err != nil {
+	if err := desktop.SetICU(on); err != nil {
 		return failedCmd("icu", err)
 	}
 	return applied("icu", config.DefaultPath())

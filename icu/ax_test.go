@@ -1,6 +1,9 @@
 package icu
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestPickAXPressIndex(t *testing.T) {
 	pt := FloatPoint{X: 200, Y: 300}
@@ -169,5 +172,38 @@ func TestSpliceUTF16Range(t *testing.T) {
 	// Out-of-bounds rejection
 	if _, _, ok := spliceUTF16Range("abc", 2, 3, "x"); ok {
 		t.Fatal("expected out-of-bounds CFRange to return ok=false")
+	}
+}
+
+func TestPressReach(t *testing.T) {
+	pt := FloatPoint{X: 15, Y: 15}
+	in := axAncestorNode{Role: "AXGroup", HasBounds: true, X: 10, Y: 10, W: 20, H: 20}
+	beside := in
+	beside.X = 100
+	big := in
+	big.W, big.H = 1000, 1000
+	for name, c := range map[string]struct {
+		last axAncestorNode
+		want int
+	}{
+		"inside": {in, 3}, "beside": {beside, 2}, "too big": {big, 2},
+		"page": {axAncestorNode{Role: "AXWebArea"}, 2}, "field": {axAncestorNode{Role: "AXTextArea"}, 2},
+	} {
+		if got := pressReach([]axAncestorNode{{Role: "AXStaticText"}, in, c.last}, pt, 5000); got != c.want {
+			t.Errorf("%s: %d, want %d", name, got, c.want)
+		}
+	}
+}
+
+func TestTypedAsKeys(t *testing.T) {
+	for text, want := range map[string]bool{
+		"谦哲": true, "14:00": true, "": false, "a\nb": false, "a\tb": false, strings.Repeat("字", 201): false,
+	} {
+		if got := typedAsKeys(text, true); got != want {
+			t.Errorf("%.10q: %v", text, got)
+		}
+	}
+	if !typedAsKeys(strings.Repeat("字", 201), false) || typedAsKeys("a\nb", false) {
+		t.Error("a field that cannot be written whole")
 	}
 }
