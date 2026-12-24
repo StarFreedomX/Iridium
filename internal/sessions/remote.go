@@ -592,9 +592,23 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		m.A = append(m.A, b)
 	}
 	// Never replay a call once writing it has begun: the peer may have accepted it.
-	if err := c.Write(ctx, m); err != nil {
+	wrote := make(chan error, 1)
+	go func() { wrote <- c.Write(ctx, m) }()
+	// It goes out whole though this call is given up (WS.Write), which does not wait for that; only
+	// the caller's own bytes are its again once they are out.
+	gone := ctx.Done()
+	if m.part != nil && m.part.data != nil {
+		gone = nil
+	}
+	select {
+	case err := <-wrote:
+		if err != nil {
+			drop()
+			return fmt.Errorf("%w: %w", ErrUnanswered, cmp.Or(ctx.Err(), ErrOffline))
+		}
+	case <-gone:
 		drop()
-		return fmt.Errorf("%w: %w", ErrUnanswered, cmp.Or(ctx.Err(), ErrOffline))
+		return fmt.Errorf("%w: %w", ErrUnanswered, ctx.Err())
 	}
 	select {
 	case <-ctx.Done():

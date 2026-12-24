@@ -328,6 +328,8 @@ func (w *WS) Ping(ctx context.Context) error { return w.C.Ping(ctx) }
 // message).
 const frame = 32 << 10
 
+// Write sends m. Once it has begun it goes out whole, whatever becomes of ctx: a message cut short
+// ends the connection, and with it all that others do over it.
 func (w *WS) Write(ctx context.Context, m Msg) error {
 	b, err := json.Marshal(m)
 	if err != nil {
@@ -336,8 +338,11 @@ func (w *WS) Write(ctx context.Context, m Msg) error {
 	if m.part != nil && len(m.part.data) > 0 {
 		return w.writePart(ctx, b, m.part)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	// websocket.Conn serializes writers with the call's context.
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	mw, err := w.C.Writer(ctx, websocket.MessageText)
 	if err != nil {
