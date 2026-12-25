@@ -807,6 +807,9 @@ var schema = []string{
 	// TOKEN apart (kumo, 2026-12-24). UpgradeBotUsers moves the ones that were apps.
 	`ALTER TABLE logins ADD COLUMN owner TEXT NOT NULL DEFAULT '';
 	CREATE TABLE bot_tokens (bot TEXT PRIMARY KEY, hash TEXT NOT NULL);`,
+	// 120: the faces' versions, read off the index alone (AvatarVersions): in the table each is behind
+	// its images, and a start read all of those from the disk to reach it.
+	`CREATE INDEX avatars_version ON avatars(key, version);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
