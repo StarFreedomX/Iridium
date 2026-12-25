@@ -157,8 +157,8 @@ type Host interface {
 	// Same is the one person author is with another login, bound across a Link (docs/link.md
 	// "账号绑定"): the ID it is one by here and the name it shows; ok false: no pair.
 	Same(author string) (one, name string, ok bool)
-	// Pairs are the logins bound across a Link, each to the other of its pair, both ways.
-	Pairs() map[string]string
+	// Pairs are the logins bound across Links, each to the others of its bound set.
+	Pairs() map[string][]string
 	// NameOf is the name a member (a whole ID: an agent, a person of this Iridium or another)
 	// goes by now; "": none known. What is said is kept with it on each <at id> that has none.
 	NameOf(id string) string

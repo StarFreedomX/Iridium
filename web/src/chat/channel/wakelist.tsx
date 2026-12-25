@@ -11,11 +11,11 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { t } from "../../i18n";
 import { nodeName, useNode } from "../../nodebadge";
 import { cn, MENU_ITEM as ITEM } from "../../ui";
-import { isAgent, otherOf } from "../../who";
+import { isAgent, othersOf } from "../../who";
 import type { RecvApp, RecvOption } from "./recv";
 
-/** from has entry, or the other login of its bound pair (who.ts otherOf): one person's row. */
-const ticks = (from: string[], entry: string) => from.includes(entry) || from.includes(otherOf(entry) ?? "");
+/** from has entry, or any other login of its bound set (who.ts othersOf): one person's row. */
+const ticks = (from: string[], entry: string) => from.includes(entry) || othersOf(entry).some((o) => from.includes(o));
 
 /** A row of it: its tick (room kept for it unticked), its face, its name; run: what a press does
  *  (none: not to be pressed, read as any ticked row, not greyed). */

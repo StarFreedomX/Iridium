@@ -41,7 +41,7 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineMembers, member
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
-import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
+import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConnectCard } from "./confirms";
@@ -78,7 +78,7 @@ import { ReserveBlock } from "./reserve";
 import { secretNow, showSecret, useSecret } from "./secrets";
 import { SecretHere } from "./secret";
 import { useComputers, useSettingsSight } from "./settingssight";
-import { useApplied, useConfirms } from "./store";
+import { getCarried, setCarried, useApplied, useConfirms } from "./store";
 import { errText, failed, nameError, toast } from "./toast";
 import { writeText } from "./clipboard";
 import { AGENTS, agentName, ago, Avatar, AvatarKey, Bars, cn, CopyKey, FaceChangeOver, fine, IconKey, Logo, PeerFace, PHONE, ServerFace, SureKey, Switch, Tip, useMedia, usePhone, useSure } from "./ui";
@@ -2452,11 +2452,21 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
   const full = managesApps(me);
   const bindings = useQuery(githubQ).data?.bindings ?? [];
   const member = `${l.app}/${l.id}`;
-  // One of a bound pair is shown by the pair's look; its profile edits its own (docs/link.md "账号绑定").
-  const ownName = l.ownName ?? l.name;
-  const ownAvatar = l.ownName !== undefined ? l.ownAvatar : l.avatar;
+  // A bound account is one person across its set: show its effective name and face in the head so
+  // the page matches the rest of the UI; editing either here updates this node's and adopts it.
   const mine = l.id === me?.login;
-  const face = useFacePick((b) => api.profile({ avatar: b }, full ? l.id : undefined).then(() => Promise.all([qc.invalidateQueries({ queryKey: ["apps"] }), mine && qc.invalidateQueries({ queryKey: ["me"] })])));
+  const shownName = mine ? (me?.name || l.name) : l.name;
+  const shownAvatar = mine ? (me?.avatar ?? l.avatar) : l.avatar;
+  const face = useFacePick((b) =>
+    api.profile({ avatar: b }, full ? l.id : undefined).then((next) => {
+      if (mine) qc.setQueryData<Me>(["me"], (cur) => cur && { ...cur, avatar: next.avatar });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ["apps"] }),
+        qc.invalidateQueries({ queryKey: ["card"] }),
+        mine && qc.invalidateQueries({ queryKey: ["me"] }),
+      ]);
+    }),
+  );
   const editable = canEditAccess(me, member, l);
   const removable = full && !mine && !l.master;
   return (
@@ -2466,15 +2476,15 @@ export function LoginDetail({ l, computers = [], add }: { l: Login; computers?: 
           mine ? (
             // One's own: on its corner the device this page runs on, its messages' badge (profile.tsx).
             <span className="relative grid">
-              <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={size} pattern={personPattern(me?.id) ?? personPattern(member)} />
+              <AvatarKey label={t("term.avatar")} onClick={face.open} src={shownAvatar} name={shownName} size={size} pattern={personPattern(me?.id) ?? personPattern(member)} />
               <DeviceKey />
             </span>
           ) : (
-            <AvatarKey label={t("term.avatar")} onClick={face.open} src={ownAvatar} name={ownName} size={size} pattern={personPattern(member)} />
+            <AvatarKey label={t("term.avatar")} onClick={face.open} src={shownAvatar} name={shownName} size={size} pattern={personPattern(member)} />
           )
         }
-        title={mine ? t("manage.accounts") : ownName}
-        name={<Name id={l.id} name={ownName} fixed={!full && !mine} self={mine && !full} />}
+        title={mine ? t("manage.accounts") : shownName}
+        name={<Name id={l.id} name={shownName} fixed={!full && !mine} self={mine && !full} />}
         figures={
           <>
             {!l.approvedAt && <span>{t("apps.pending")}</span>}
@@ -3426,13 +3436,73 @@ export function LinkDetail({ l, peer }: { l?: ServerLink; peer?: App; peerLogins
 /** 我的账号 (docs/link.md "账号绑定"; kumo #739, #858): one card, one's own, a line for each other
  *  Iridium: bound (whom, 已绑定 N, 解绑, whose name and face are shown), waiting, or 绑定. */
 function MyAccounts({ peers }: { peers: { peer: App; url?: string; people: Login[] }[] }) {
+  const api = useApi();
+  const qc = useQueryClient();
   const me = useMe().data;
+  const own = useApps().data?.ownName ?? "";
+  const [open, setOpen] = useState(false);
   const binds = useBinds().filter((x) => x.here === me?.id);
   if (!me || !peers.length || (!me.web && !binds.length)) return null;
-  const bound = peers.filter(({ peer }) => binds.some((b) => b.peer === peer.id && b.state === "bound"));
+  const boundRows = binds.filter((b) => b.state === "bound");
+  const first = boundRows[0];
+  const bound = peers.filter(({ peer }) => boundRows.some((b) => b.peer === peer.id));
+  const sides: { value: string; label: string }[] = [{ value: me.node, label: own || me.node }];
+  for (const { peer } of bound) {
+    if (!sides.some((s) => s.value === peer.id)) sides.push({ value: peer.id, label: peer.name });
+  }
+  for (const b of boundRows) {
+    if (!sides.some((s) => s.value === b.peer)) sides.push({ value: b.peer, label: b.peerName });
+  }
+  const prefetchPeers = () => {
+    for (const { peer } of peers) {
+      if (peer.online && !boundRows.some((b) => b.peer === peer.id)) void qc.prefetchQuery(peerLoginsQ(peer.id));
+    }
+  };
+  const setLooks = (looks: { nameNode?: string; faceNode?: string }) => {
+    if (!first) return;
+    const prevCarried = getCarried<Binds>("binds");
+    const prevMe = qc.getQueryData<Me>(["me"]);
+    const prevApps = qc.getQueryData<Apps>(["apps"]);
+    const nextNameNode = looks.nameNode ?? first.nameNode ?? me.node;
+    const nextFaceNode = looks.faceNode ?? first.faceNode ?? me.node;
+    const nextName = nextNameNode === me.node ? first.hereName : (boundRows.find((r) => r.peer === nextNameNode)?.thereName ?? first.name);
+    const nextAvatar = nextFaceNode === me.node ? first.hereAvatar : boundRows.find((r) => r.peer === nextFaceNode)?.thereAvatar;
+    const applyLooks = (nameNode: string, faceNode: string, name: string, avatar: string | undefined) => {
+      const curCarried = getCarried<Binds>("binds");
+      if (curCarried?.binds) {
+        setCarried("binds", {
+          binds: curCarried.binds.map((x): Bind =>
+            x.here === me.id && x.state === "bound" ? { ...x, nameNode, faceNode, name, avatar } : x,
+          ),
+        });
+      }
+      qc.setQueryData<Me>(["me"], (cur) => cur && { ...cur, name, avatar });
+      qc.setQueryData<Apps>(["apps"], (cur) =>
+        cur && {
+          ...cur,
+          logins: (cur.logins ?? []).map((l) => (l.app === me.node && l.id === me.login ? { ...l, name, avatar } : l)),
+        },
+      );
+    };
+    applyLooks(nextNameNode, nextFaceNode, nextName, nextAvatar);
+    void api.bindLooks(looks).then(
+      (got) => {
+        if (got?.name) applyLooks(got.nameNode ?? nextNameNode, got.faceNode ?? nextFaceNode, got.name, got.avatar);
+      },
+      (e) => {
+        if (prevCarried) setCarried("binds", prevCarried);
+        if (prevMe) qc.setQueryData(["me"], prevMe);
+        if (prevApps) qc.setQueryData(["apps"], prevApps);
+        toast(t("guest.failed"), { error: true, description: errText(e) });
+      },
+    );
+  };
   return (
     <Block title={t("bind.account")}>
       <FoldCard
+        open={open}
+        onOpenChange={setOpen}
+        extra={ahead(prefetchPeers)}
         head={
           <>
             <Avatar src={me.avatar} name={me.name} size={32} pattern={me.id} />
@@ -3446,23 +3516,63 @@ function MyAccounts({ peers }: { peers: { peer: App; url?: string; people: Login
         }
       >
         {peers.map(({ peer, url, people }) => (
-          <PeerBindLine key={peer.id} peer={peer} people={people} {...(url ? { url } : {})} />
+          <PeerBindLine key={peer.id} peer={peer} people={people} open={open} {...(url ? { url } : {})} />
         ))}
+        {first && (
+          <div className="flex flex-col pt-1">
+            <div className="flex min-h-8 items-center gap-2.5 pl-8">
+              <span className="shrink-0 text-xs text-ink-2">{t("bind.name")}</span>
+              <span className="ml-auto">
+                <Pills wrap label={t("bind.name")} value={first.nameNode || me.node} onChange={(nameNode) => setLooks({ nameNode })} options={sides} />
+              </span>
+            </div>
+            <div className="flex min-h-8 items-center gap-2.5 pl-8">
+              <span className="shrink-0 text-xs text-ink-2">{t("bind.face")}</span>
+              <span className="ml-auto">
+                <Pills wrap label={t("bind.face")} value={first.faceNode || me.node} onChange={(faceNode) => setLooks({ faceNode })} options={sides} />
+              </span>
+            </div>
+          </div>
+        )}
       </FoldCard>
     </Block>
   );
 }
 
 /** 我的账号's line for one other Iridium. */
-function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?: string }) {
+function PeerBindLine({ peer, people, url, open }: { peer: App; people: Login[]; url?: string; open: boolean }) {
   const api = useApi();
+  const qc = useQueryClient();
   const me = useMe().data;
-  const own = useApps().data?.ownName ?? "";
   const binds = useBinds().filter((x) => x.here === me?.id && x.peer === peer.id);
   const b = binds.find((x) => x.state === "bound");
   const sent = binds.find((x) => x.state === "sent");
-  const gits = useQuery({ ...bindGitHubsQ(b?.there ?? ""), enabled: !!b && !!peer.online }).data;
-  const sure = useSure(() => b && void api.dropBind(b.there).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) })));
+  const livePeople = useQuery({ ...peerLoginsQ(peer.id), enabled: open && !b && !!peer.online }).data;
+  const gits = useQuery({ ...bindGitHubsQ(b?.there ?? ""), enabled: !!b && !b.via && !!peer.online }).data;
+  const sure = useSure(() => {
+    if (!b || b.via || !me) return;
+    const prevCarried = getCarried<Binds>("binds");
+    const prevMe = qc.getQueryData<Me>(["me"]);
+    const prevApps = qc.getQueryData<Apps>(["apps"]);
+    const kept = (prevCarried?.binds ?? []).filter((x) => !(x.here === me.id && (x.there === b.there || x.via === peer.name)));
+    if (prevCarried?.binds) setCarried("binds", { binds: kept });
+    const leftBound = kept.filter((x) => x.here === me.id && x.state === "bound");
+    const nextName = leftBound.some((x) => x.peer === b.nameNode) ? b.name : (me.ownName || b.hereName || me.name);
+    const nextAvatar = leftBound.some((x) => x.peer === b.faceNode) ? b.avatar : (me.ownAvatar ?? b.hereAvatar);
+    qc.setQueryData<Me>(["me"], (cur) => cur && { ...cur, name: nextName, avatar: nextAvatar });
+    qc.setQueryData<Apps>(["apps"], (cur) =>
+      cur && {
+        ...cur,
+        logins: (cur.logins ?? []).map((l) => (l.app === me.node && l.id === me.login ? { ...l, name: nextName, avatar: nextAvatar } : l)),
+      },
+    );
+    void api.dropBind(b.there).catch((e) => {
+      if (prevCarried) setCarried("binds", prevCarried);
+      if (prevMe) qc.setQueryData(["me"], prevMe);
+      if (prevApps) qc.setQueryData(["apps"], prevApps);
+      toast(t("guest.failed"), { error: true, description: errText(e) });
+    });
+  });
   if (!me) return null;
   const head = (end: ReactNode) => (
     <div className="flex h-10 items-center gap-2.5">
@@ -3481,7 +3591,10 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
         <ArrowUpRight size={14} aria-hidden />
       </a>
     );
-    const pick: BindTo[] = people.filter((l) => isPersonLogin(peer.id, l.id)).map((l) => ({ there: peer.id + "/" + l.id, name: l.name, ...(l.avatar ? { avatar: l.avatar } : {}), node: peer.name }));
+    const merged = new Map<string, Login>();
+    for (const l of people) if (isPersonLogin(peer.id, l.id)) merged.set(l.id, l);
+    for (const l of livePeople ?? []) if (isPersonLogin(peer.id, l.id)) merged.set(l.id, l);
+    const pick: BindTo[] = [...merged.values()].map((l) => ({ there: peer.id + "/" + l.id, name: l.name, ...(l.avatar ? { avatar: l.avatar } : {}), node: peer.name }));
     return head(
       <>
         <span className="truncate text-xs text-ink-3">{sent ? t("bind.waiting", { node: sent.peerName || peer.name }) : pick.length ? t("bind.unbound") : t("bind.thereShort")}</span>
@@ -3499,11 +3612,15 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
       </>,
     );
   }
-  const sides = [
-    { value: me.node, label: own || me.node },
-    { value: b.peer, label: b.peerName },
-  ];
-  const set = (looks: { nameNode?: string; faceNode?: string; githubNode?: string }) => void api.bindLooks({ there: b.there, ...looks }).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) }));
+  if (b.via) {
+    return head(
+      <span className="flex shrink-0 items-center gap-2">
+        <span className="truncate text-xs text-ink-2">{b.thereName}</span>
+        <span className="shrink-0 text-xs text-ink-3">{t("bind.via", { node: b.via })}</span>
+      </span>,
+    );
+  }
+  const setGitHub = (githubNode: string) => void api.bindLooks({ there: b.there, githubNode }).catch((e) => toast(t("guest.failed"), { error: true, description: errText(e) }));
   return (
     <>
       {head(
@@ -3514,17 +3631,9 @@ function PeerBindLine({ peer, people, url }: { peer: App; people: Login[]; url?:
           </button>
         </>,
       )}
-      <div className="flex h-8 items-center gap-2.5 pl-8">
-        <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{t("bind.name")}</span>
-        <Pills label={t("bind.name")} value={b.nameNode || me.node} onChange={(nameNode) => set({ nameNode })} options={sides} />
-      </div>
-      <div className="flex h-8 items-center gap-2.5 pl-8">
-        <span className="min-w-0 flex-1 truncate text-xs text-ink-2">{t("bind.face")}</span>
-        <Pills label={t("bind.face")} value={b.faceNode || me.node} onChange={(faceNode) => set({ faceNode })} options={sides} />
-      </div>
       <Unfold open={githubsDiffer(gits)}>
         <div className="flex min-h-8 pl-8">
-          <GitHubChoice gits={gits} here={me.node} there={b.peer} value={b.githubNode ?? ""} onChange={(githubNode) => set({ githubNode })} />
+          <GitHubChoice gits={gits} here={me.node} there={b.peer} value={b.githubNode ?? ""} onChange={setGitHub} />
         </div>
       </Unfold>
     </>

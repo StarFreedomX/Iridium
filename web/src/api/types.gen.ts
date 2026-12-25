@@ -2254,9 +2254,11 @@ export interface Bind {
   peer: string;
   peerName: string;
   state: BindState;
+  via?: string;
   nameNode?: string;
   faceNode?: string;
   githubNode?: string;
+  looksAt?: number /* int64 */;
   name: string;
   avatar?: string;
   hereName: string;
@@ -2278,14 +2280,29 @@ export interface NewBind {
   there: string;
 }
 /**
- * BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's pair with There
- * shows, whose GitHub account it acts by (a node ID of the two; "" as it is). The same at both nodes.
+ * BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's bound set shows
+ * (a node ID of the set; "" as it is), and whose GitHub account the pair with There acts by.
  */
 export interface BindLooks {
-  there: string;
+  there?: string;
   nameNode?: string;
   faceNode?: string;
   githubNode?: string;
+}
+/**
+ * BindEdge is one direct bound pair of the reporting node's own login Here ("<node>/<login>")
+ * with There ("<other>/<login>"), told to linked peers (PeerBind Op "edges") so a node linked
+ * to both ends verifies the edge from both and closes the person's bound set.
+ */
+export interface BindEdge {
+  here: string;
+  there: string;
+  name?: string;
+  avatar?: string;
+  nameNode?: string;
+  faceNode?: string;
+  githubNode?: string;
+  looksAt?: number /* int64 */;
 }
 /**
  * BindGitHub is GET /v1/internal/binds/github?there=: the GitHub account of each login of the
@@ -2348,6 +2365,10 @@ export interface PeerBind {
    * GitHubNode is left out where none is chosen: an Iridium before it refuses the field.
    */
   githubNode?: string;
+  /**
+   * Edges: Op "edges" alone, the direct bound pairs of the sending node's own logins.
+   */
+  edges?: BindEdge[];
 }
 
 //////////

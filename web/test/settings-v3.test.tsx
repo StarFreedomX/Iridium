@@ -375,6 +375,87 @@ describe("Settings v3 (S2)", () => {
     expect(el.textContent).toContain(t("bind.boundTo", { names: "StarFX-GServ" }));
   });
 
+  test("bound topology: indirect peer via intermediate node, unified group looks with instant head refresh, and live peer people fetch", async () => {
+    const peerKumo: App = { id: "ir_kumo2", name: "Kumo-2", type: "iridium", online: true, usedToday: 0 };
+    const peerFx: App = { id: "ir_starfx", name: "StarFX-GServ", type: "iridium", online: true, usedToday: 0 };
+    const peerMac: App = { id: "ir_mac", name: "luomansideM", type: "iridium", online: true, usedToday: 0 };
+    const appsPayload = {
+      ownName: "Winsov8-2",
+      apps: [HOST, peerKumo, peerFx, peerMac],
+      logins: [{ ...LOGINS[0]!, name: "kumo", ownName: "kumo-neo", avatar: "/kumo2.png", ownAvatar: undefined }],
+      invites: [],
+      links: [
+        { ...OUT_LINK, id: "lk_k", app: "ir_kumo2", name: "Kumo-2" },
+        { ...OUT_LINK, id: "lk_fx", app: "ir_starfx", name: "StarFX-GServ" },
+      ],
+    };
+    queryClient.setQueryData(["apps"], appsPayload);
+    vi.spyOn(api, "apps").mockResolvedValue(appsPayload as never);
+    queryClient.setQueryData(["me"], { ...ME, name: "kumo", ownName: "kumo-neo", avatar: "/kumo2.png" });
+    setCarried("binds", {
+      binds: [
+        {
+          here: "home/k1",
+          there: "ir_kumo2/kumo",
+          peer: "ir_kumo2",
+          peerName: "Kumo-2",
+          state: "bound",
+          nameNode: "ir_kumo2",
+          faceNode: "ir_kumo2",
+          name: "kumo",
+          avatar: "/kumo2.png",
+          hereName: "kumo-neo",
+          thereName: "kumo",
+          thereAvatar: "/kumo2.png",
+        },
+        {
+          here: "home/k1",
+          there: "ir_starfx/kumo_fx",
+          peer: "ir_starfx",
+          peerName: "StarFX-GServ",
+          state: "bound",
+          via: "Kumo-2",
+          nameNode: "ir_kumo2",
+          faceNode: "ir_kumo2",
+          name: "kumo",
+          avatar: "/kumo2.png",
+          hereName: "kumo-neo",
+          thereName: "kumo-fx",
+          thereAvatar: "/fx.png",
+        },
+      ],
+    } as never);
+    vi.spyOn(api, "nodeLogins").mockImplementation(async (node) =>
+      node === "ir_mac" ? ([{ app: "ir_mac", id: "m1", name: "mac-kumo" }] as Login[]) : [],
+    );
+    const bindLooks = vi.spyOn(api, "bindLooks").mockResolvedValue({} as never);
+
+    const el = await draw(<SettingsWindow theme="auto" setTheme={() => {}} />);
+
+    // Head shows effective bound name ("kumo"), not stale local ownName ("kumo-neo").
+    expect(el.textContent).toContain(t("bind.boundTo", { names: "Kumo-2 StarFX-GServ" }));
+    expect(el.textContent).not.toContain("kumo-neo");
+
+    // Unfold 我的账号: indirect peer shows "经 Kumo-2", unbound online peer fetches live logins for 绑定,
+    // and only ONE unified pair of Name/Avatar switches is rendered across all bound peers.
+    const fold = [...el.querySelectorAll<HTMLElement>('[role="button"][aria-expanded]')].find((b) =>
+      b.textContent?.includes(t("bind.boundTo", { names: "Kumo-2 StarFX-GServ" })),
+    )!;
+    await click(fold);
+    await flush();
+
+    expect(el.textContent).toContain(t("bind.via", { node: "Kumo-2" }));
+    expect(el.querySelectorAll(`[role="radiogroup"][aria-label="${t("bind.name")}"]`).length).toBe(1);
+    expect(el.querySelectorAll(`[role="radiogroup"][aria-label="${t("bind.face")}"]`).length).toBe(1);
+    expect([...el.querySelectorAll("button")].some((b) => b.textContent === t("bind.start"))).toBe(true);
+
+    // Switching name source to StarFX-GServ updates header and card optimistically in 0ms.
+    const fxNameRadio = el.querySelector<HTMLElement>(`[role="radiogroup"][aria-label="${t("bind.name")}"] [role="radio"][aria-label="StarFX-GServ"]`)!;
+    await click(fxNameRadio);
+    expect(bindLooks).toHaveBeenCalledWith({ nameNode: "ir_starfx" });
+    expect(el.textContent).toContain("kumo-fx");
+  });
+
   test("the networks a direct way may go by: how many, and which once unfolded; a direct Link says so", async () => {
     const directLink: ServerLink = { ...OUT_LINK, path: "direct", latency: 3, via: { addr: "192.168.50.12", if: "en0" } };
     const appsPayload = { apps: [HOST, MAC, PEER], logins: LOGINS, invites: [], links: [directLink] };

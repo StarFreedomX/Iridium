@@ -275,7 +275,7 @@ POST internal/nodes/{node}/offer-link {member?} -> LinkOfferAsk  offer an outbou
 DELETE internal/nodes/{node}/offer-link - -> {ok}  withdraw a pending outbound Link offer to {node}; admin only
 POST internal/binds {there} -> {}  ask <node>/<login> of a linked Iridium to be the caller there (its 请求 there, that login alone answers); person only
 DELETE internal/binds?there - -> 204  unbind the caller's pair with there on both Iridiums (or take its ask back); person only
-PUT internal/binds/looks {there, nameNode?, faceNode?, githubNode?} -> Bind  whose name and face the caller's pair shows, whose GitHub account it acts by, the same on both; person only
+PUT internal/binds/looks {there?, nameNode?, faceNode?, githubNode?} -> Bind  whose name and face the caller's bound accounts show, whose GitHub account the pair with there acts by, the same across the set; person only
 GET internal/binds/github?there - -> BindGitHub  the GitHub account of each login of the caller's pair with there; two that differ need one chosen (githubNode here, or in the answer to the link_bind); person only
 GET internal/channels/{id}/viewers - -> NDJSON  watch the viewers of a shared channel as a linked person, counted until the stream closes (Link login only)
 ! POST internal/link/continuation {session, input, id, kind, outcome, terminal?} -> {}  continuation receipt from the linked node running the session

@@ -367,7 +367,7 @@ func TestWakeListBoundPair(t *testing.T) {
 	if wake, _, _, _ := g.r.Wakes("hi", deliver.From{Member: there}, Link{}, list); len(wake) != 0 {
 		t.Fatalf("woken with no pair: %v", wake)
 	}
-	g.h.pairs = map[string]string{here: there, there: here}
+	g.h.pairs = map[string][]string{here: {there}, there: {here}}
 	list, _ = g.r.Agents("c1")
 	for _, from := range []string{here, there} {
 		if wake, _, _, _ := g.r.Wakes("hi", deliver.From{Member: from}, Link{}, list); !slices.Equal(wake, []string{"a"}) {

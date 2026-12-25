@@ -66,6 +66,7 @@ type Server struct {
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
 	connects       connects   // applications for a connection (connectask.go)
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
+	edges          bindDrops  // the bound edges here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the people's computers at the other nodes (binds.go)
 	linkCbMu       sync.Mutex
@@ -416,7 +417,7 @@ func New(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(string, ..
 	s.sat.Keep(satoriKeeper{s.st})
 	// What a link's change starts resolves identities: from here on, not while loadFar restores
 	// the peers that were updating.
-	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
+	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.edgesSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
 	s.loadTerms()

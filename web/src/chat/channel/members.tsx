@@ -37,7 +37,7 @@ import { cardAhead, cardQ, patchChannelMember, prefetchEdit, profileQ, useMember
 import { useAhead } from "../../prefetch";
 import { recordAhead, showRecord } from "../recordopen";
 import { callOf, validNick, type AgentRow } from "./lib";
-import { agentOfRecord, canOf, isAgent, localSession, otherOf, recordOf, who, type Can } from "../../who";
+import { agentOfRecord, canOf, isAgent, localSession, othersOf, recordOf, who, type Can } from "../../who";
 import { nodeStateAhead, sessionQuotaQ } from "../../chats";
 import { openUsage, type UsageAt } from "../../route";
 import { memberMenu, type MenuKey } from "./menu";
@@ -273,10 +273,10 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
   const liveRow = members?.members.find((x) => x.member === a.member);
   const triggers = liveRow ? onOf(liveRow.on) : a.on;
   const from = fromOf(triggers);
-  const other = me ? otherOf(me) : undefined;
-  const broad = me ? broadWakeFor(from, me, other) : undefined;
+  const others = me ? othersOf(me) : [];
+  const broad = me ? broadWakeFor(from, me, others) : undefined;
   const broadLabel = broad ? (broad === "*" ? t("channel.recvEveryone") : members?.apps?.find((x) => x.member === broad && !x.web)?.name || t("channel.recvEveryone")) : undefined;
-  const wakesMe = !!me && (from.includes(me) || (!!other && from.includes(other)) || !!broad);
+  const wakesMe = !!me && (from.includes(me) || others.some((o) => from.includes(o)) || !!broad);
 
   if (viewRole && role) {
     return (
@@ -387,7 +387,7 @@ export function AgentCard({ channel, a, can = canOf(a), call, record, may, done 
                           label={t("channel.wakeSelf")}
                           on={wakesMe}
                           disabled={!!broad}
-                          onChange={() => setMemberOn(qc, channel, a.member, withFrom(triggers, togglePair(from, me, other)))}
+                          onChange={() => setMemberOn(qc, channel, a.member, withFrom(triggers, togglePair(from, me, others)))}
                         />
                       </span>
                     </Tip>
@@ -454,7 +454,7 @@ function WakePick({ channel, a, set, i }: { channel: string; a: AgentRow; set: (
   const m = useMembers(channel)?.members.find((x) => x.member === a.member);
   const on = m ? onOf(m.on) : a.on;
   const from = fromOf(on);
-  const flip = (entry: string) => () => set(withFrom(on, togglePair(from, entry, otherOf(entry))));
+  const flip = (entry: string) => () => set(withFrom(on, togglePair(from, entry, othersOf(entry))));
   return (
     <Deeper
       row={
@@ -488,7 +488,7 @@ export function ApprovePick({ channel, a, set, i }: { channel: string; a: AgentR
   const m = useMembers(channel)?.members.find((x) => x.member === a.member);
   const approvers = m?.approvers ?? a.approvers ?? [];
   const links = apps.filter((x) => x.node);
-  const flip = (entry: string) => () => set(togglePair(approvers, entry, otherOf(entry)));
+  const flip = (entry: string) => () => set(togglePair(approvers, entry, othersOf(entry)));
   const isDefault = approvers.length === 0;
   const label = recvLabel(approvers, name, { ...recvWords(), at: t("channel.approveDefault") });
   return (

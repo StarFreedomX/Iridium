@@ -807,6 +807,23 @@ var schema = []string{
 	// TOKEN apart (kumo, 2026-12-24). UpgradeBotUsers moves the ones that were apps.
 	`ALTER TABLE logins ADD COLUMN owner TEXT NOT NULL DEFAULT '';
 	CREATE TABLE bot_tokens (bot TEXT PRIMARY KEY, hash TEXT NOT NULL);`,
+	// 120: bound accounts as one person across a topology of Links: when a pair's looks were
+	// last set (looks_at, the latest across the person's bound set winning), and the direct
+	// bound edges each linked peer attested of its own logins (peer_binds, verified from both
+	// ends).
+	`ALTER TABLE binds ADD COLUMN looks_at INTEGER NOT NULL DEFAULT 0;
+	UPDATE binds SET looks_at = at WHERE looks_at = 0;
+	CREATE TABLE peer_binds (
+		peer TEXT NOT NULL,
+		here TEXT NOT NULL,
+		there TEXT NOT NULL,
+		name_node TEXT NOT NULL DEFAULT '',
+		face_node TEXT NOT NULL DEFAULT '',
+		github_node TEXT NOT NULL DEFAULT '',
+		looks_at INTEGER NOT NULL DEFAULT 0,
+		name TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (peer, here, there)
+	);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

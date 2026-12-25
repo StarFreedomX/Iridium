@@ -1858,6 +1858,7 @@ export const zh = {
   "bind.face": "头像",
   "bind.unbind": "解绑",
   "bind.unbindSure": "两边都解绑",
+  "bind.via": "经 {node}",
   "link.dirOut": "本机 → {name}",
   "link.dirIn": "本机 ← {name}",
   "link.dirBoth": "本机 ↔ {name}",

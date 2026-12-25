@@ -148,8 +148,8 @@ func (s *Server) linkHasAgent(l serverlink.Link, agent string) bool {
 			return true
 		}
 	}
-	for _, b := range s.bindRows() {
-		if b.State == store.BindBound && b.Peer == l.App {
+	for _, b := range s.boundAll() {
+		if b.Peer == l.App {
 			if _, had := a.Users[b.There]; !had && api.MachineGrant(s.boundLink(l, b.There, store.Access{})).Uses(kind) {
 				return true
 			}
@@ -171,8 +171,8 @@ func (s *Server) linkHasGroup(l serverlink.Link, g int64) bool {
 			return true
 		}
 	}
-	for _, b := range s.bindRows() {
-		if b.State == store.BindBound && b.Peer == l.App {
+	for _, b := range s.boundAll() {
+		if b.Peer == l.App {
 			if _, had := a.Users[b.There]; !had && s.boundLink(l, b.There, store.Access{}).Allows(g) {
 				return true
 			}
@@ -196,8 +196,8 @@ func (s *Server) linkAccess(l serverlink.Link) (api.LinkAccess, error) {
 		out.Users = append(out.Users, accessMember(who, eff))
 	}
 	// A bound pair's login there with no row of its own: by its pair (docs/link.md "账号绑定").
-	for _, b := range s.bindRows() {
-		if _, had := a.Users[b.There]; b.State == store.BindBound && b.Peer == l.App && !had {
+	for _, b := range s.boundAll() {
+		if _, had := a.Users[b.There]; b.Peer == l.App && !had {
 			if g := s.linkGrant(l, gate.Identity{Self: s.self, Node: true, App: l.App, Login: strings.TrimPrefix(b.There, l.App+"/")}, true); g.Admin || g.Bash || g.All || len(g.Guilds) > 0 || hasOfferedHarness(l, g) {
 				out.Users = append(out.Users, accessMember(b.There, g))
 			}

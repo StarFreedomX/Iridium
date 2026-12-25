@@ -177,16 +177,20 @@ func TestFires(t *testing.T) {
 }
 
 func TestPairedOn(t *testing.T) {
-	pair := map[string]string{"me/kumo": "far/kumo", "far/kumo": "me/kumo"}
-	if got := Paired([]string{"*", "far/kumo"}, pair); !slices.Equal(got, []string{"*", "far/kumo", "me/kumo"}) {
+	pair := map[string][]string{
+		"me/kumo":  {"far/kumo", "fx/kumo"},
+		"far/kumo": {"me/kumo", "fx/kumo"},
+		"fx/kumo":  {"me/kumo", "far/kumo"},
+	}
+	if got := Paired([]string{"*", "far/kumo"}, pair); !slices.Equal(got, []string{"*", "far/kumo", "me/kumo", "fx/kumo"}) {
 		t.Fatalf("Paired: %v", got)
 	}
-	if got := Paired([]string{"me/kumo", "far/kumo"}, pair); len(got) != 2 {
-		t.Fatalf("both halves twice: %v", got)
+	if got := Paired([]string{"me/kumo", "far/kumo", "fx/kumo"}, pair); len(got) != 3 {
+		t.Fatalf("halves twice: %v", got)
 	}
 	on := []api.Trigger{{Command: "x"}, {Message: &api.MessageTrigger{From: []string{"me/kumo"}}}}
 	got := PairedOn(on, pair)
-	if !Receives(got[1].Message.From, "far/kumo") || Receives(on[1].Message.From, "far/kumo") {
+	if !Receives(got[1].Message.From, "far/kumo") || !Receives(got[1].Message.From, "fx/kumo") || Receives(on[1].Message.From, "far/kumo") {
 		t.Fatalf("PairedOn: %+v, on changed: %+v", got[1].Message, on[1].Message)
 	}
 }

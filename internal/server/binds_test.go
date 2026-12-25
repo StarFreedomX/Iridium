@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
@@ -475,6 +477,124 @@ func TestBoundLoginListed(t *testing.T) {
 	for _, l := range apps.Logins {
 		if l.App == b.s.self && l.Bound != "" {
 			t.Errorf("a login here says %q", l.Bound)
+		}
+	}
+}
+
+// A bound set closes transitively across doubly-attested peer edges, rejects single-node forgery,
+// shares one group-wide NameNode and FaceNode (editing one's profile adopts that node), and detaches
+// cleanly on unbind.
+func TestBindTransitiveTopologyAndGroupLooks(t *testing.T) {
+	t.Parallel()
+	a, b, c := start(t), start(t), start(t)
+	a.want(200, "socket", "PUT", "/v1/internal/name", api.OwnName{Name: "Winsov8"}, nil)
+	b.want(200, "socket", "PUT", "/v1/internal/name", api.OwnName{Name: "Kumo2"}, nil)
+	c.want(200, "socket", "PUT", "/v1/internal/name", api.OwnName{Name: "StarFX"}, nil)
+	pairBothNamed(t, a, b, "Kumo2", "Winsov8")
+	pairBothNamed(t, b, c, "StarFX", "Kumo2")
+	pairBothNamed(t, a, c, "StarFX", "Winsov8")
+	aLogin, bLogin, cLogin := a.s.meID(), b.s.meID(), c.s.meID()
+	setOwnName := func(l *live, login, name string) {
+		t.Helper()
+		hdr := http.Header{"Content-Type": {"application/json"}, satori.HeaderUser: {login}}
+		if code := l.doWith(l.s.webToken, "PUT", "/v1/internal/me/profile", map[string]string{"name": name}, nil, hdr); code != 200 {
+			t.Fatalf("PUT /v1/internal/me/profile at %s: %d", l.s.self, code)
+		}
+	}
+	setOwnName(a, aLogin, "kumo-neo")
+	setOwnName(b, bLogin, "kumo")
+	setOwnName(c, cLogin, "kumo-fx")
+
+	aMe, bMe, cMe := a.s.personID(aLogin), b.s.personID(bLogin), c.s.personID(cLogin)
+
+	// Bind B <-> C directly, then A <-> B directly.
+	bindDirect := func(from, to *live, there string) {
+		t.Helper()
+		from.want(200, "web", "POST", "/v1/internal/binds", api.NewBind{There: there}, nil)
+		var needs api.Needs
+		to.want(200, "web", "GET", "/v1/internal/needs", nil, &needs)
+		i := slices.IndexFunc(needs.Pending, func(n api.Need) bool { return n.Kind == api.NeedLinkBind })
+		if i < 0 {
+			t.Fatalf("no bind need at %s", to.s.self)
+		}
+		to.want(200, "web", "POST", "/v1/internal/needs/"+needs.Pending[i].ID, api.NeedAnswer{Allow: true}, nil)
+	}
+	bindDirect(b, c, cMe)
+	bindDirect(a, b, bMe)
+
+	// Wait for doubly-attested edges to close A <-> C on both A and C.
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if a.s.samePerson(aMe, cMe) && c.s.samePerson(cMe, aMe) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("transitive closure did not converge: A=%v C=%v", a.s.samePerson(aMe, cMe), c.s.samePerson(cMe, aMe))
+		}
+	}
+
+	effAC, ok := a.s.effectiveBindRow(aMe, c.s.self)
+	if !ok || effAC.There != cMe || effAC.Via != a.s.nodeName(b.s.self) {
+		t.Fatalf("A's indirect bind to C: ok=%v row=%+v, want via %q", ok, effAC, a.s.nodeName(b.s.self))
+	}
+
+	// Single-node forgery must NOT merge an unattested login on C into A's person.
+	cOther := c.s.personID(c.addGuest("mallory"))
+	bOther := b.s.personID(b.addGuest(" accomplice"))
+	_ = bOther
+	if err := a.s.receivePeerEdges(b.s.self, append(b.s.localBindEdges(), api.BindEdge{
+		Here:  bMe,
+		There: cOther,
+		Name:  "kumo",
+	})); err != nil {
+		t.Fatal(err)
+	}
+	if a.s.samePerson(aMe, cOther) {
+		t.Fatalf("single-node unattested edge forged %s into %s", cOther, aMe)
+	}
+	// Restore B's true edges.
+	if err := a.s.receivePeerEdges(b.s.self, b.s.localBindEdges()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Group-wide looks: choosing C's name from A (3rd node, no There required) converges A, B and C.
+	a.want(200, "web", "PUT", "/v1/internal/binds/looks", api.BindLooks{NameNode: c.s.self, FaceNode: b.s.self}, nil)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		pa, _ := a.s.personProfile(aMe)
+		pb, _ := b.s.personProfile(bMe)
+		pc, _ := c.s.personProfile(cMe)
+		if pa.Name == "kumo-fx" && pb.Name == "kumo-fx" && pc.Name == "kumo-fx" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("3-node looks did not converge: A=%q B=%q C=%q", pa.Name, pb.Name, pc.Name)
+		}
+	}
+
+	// Editing one's own name at A automatically adopts A as NameNode across the set.
+	setOwnName(a, aLogin, "kumo-win")
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		pa, _ := a.s.personProfile(aMe)
+		pb, _ := b.s.personProfile(bMe)
+		pc, _ := c.s.personProfile(cMe)
+		if pa.Name == "kumo-win" && pb.Name == "kumo-win" && pc.Name == "kumo-win" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("profile edit did not adopt A's name across set: A=%q B=%q C=%q", pa.Name, pb.Name, pc.Name)
+		}
+	}
+
+	// Unbinding A <-> B detaches A from both B and C at once, while B <-> C stays bound.
+	a.want(204, "web", "DELETE", "/v1/internal/binds?there="+bMe, nil, nil)
+	if a.s.samePerson(aMe, bMe) || a.s.samePerson(aMe, cMe) {
+		t.Fatalf("A still bound after unbinding B: B=%v C=%v", a.s.samePerson(aMe, bMe), a.s.samePerson(aMe, cMe))
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if !b.s.samePerson(bMe, aMe) && !c.s.samePerson(cMe, aMe) && b.s.samePerson(bMe, cMe) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("after A detached: B-A=%v C-A=%v B-C=%v", b.s.samePerson(bMe, aMe), c.s.samePerson(cMe, aMe), b.s.samePerson(bMe, cMe))
 		}
 	}
 }

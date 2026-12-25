@@ -380,6 +380,10 @@ func (s *Server) appChanged(id string) {
 	info, ok := s.gate().Endpoint(id)
 	switch {
 	case !ok:
+	case info.Kind == gate.KindPanel:
+		s.publishBinds()
+		s.cardsChanged(true)
+		s.edgesSoon()
 	case s.isComputer(info):
 		s.m.PublishGuilds()
 		s.placesChanged(id)

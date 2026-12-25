@@ -1,12 +1,14 @@
 package server
 
-// A login of this node bound to a login of a linked node (docs/link.md "账号绑定"): one person on
-// both. Asked by the login here (POST internal/binds), told the other node over their Link
-// (POST internal/link/binds, op ask), answered there by that login alone (its 请求: a link_bind
-// need), told back (yes, no); both nodes keep the pair. Either login unbinds it on both (drop),
-// and sets whose name and face the pair shows (looks), the same on both. On each machine the pair
-// has the higher grant of the two logins' (can, linkGrant); everywhere it is one person by the
-// login here (oneID), its chosen name and face (personProfile).
+// A login of this node bound to logins of linked nodes (docs/link.md "账号绑定"): one person across
+// the connected component of direct pairs and doubly-attested peer edges. Asked by the login here
+// (POST internal/binds), told the other node over their Link (POST internal/link/binds, op ask),
+// answered there by that login alone (its 请求: a link_bind need), told back (yes, no); each node
+// keeps its own direct pairs and tells its linked peers of them (op edges), accepting a remote pair
+// only when both of its linked endpoints attest it. Either side of a direct pair unbinds it on both
+// (drop), detaching its branch cleanly. The bound set shares one chosen name and face (the latest
+// LooksAt across the component), has on each machine the higher grant of its logins', and is one
+// person everywhere by the login here (oneID, personProfile).
 
 import (
 	"bytes"
@@ -48,7 +50,7 @@ func (s *Server) bindRoutes(mux *http.ServeMux) {
 	s.linkAskRoutes(mux)
 }
 
-// bindRows is every pair as kept (asked, sent and bound).
+// bindRows is every direct pair as kept here (asked, sent, bound and drop).
 func (s *Server) bindRows() []store.Bind {
 	if s.st == nil {
 		return nil
@@ -61,13 +63,329 @@ func (s *Server) bindRows() []store.Bind {
 	return rows
 }
 
-// boundOf is the bound pair id (a whole ID) is one of.
+// peerBindRows is every direct bound pair attested by linked peers.
+func (s *Server) peerBindRows() []store.PeerBind {
+	if s.st == nil {
+		return nil
+	}
+	rows, err := s.st.PeerBinds()
+	if err != nil {
+		s.logf("server: peer binds: %v", err)
+		return nil
+	}
+	return rows
+}
+
+// peerBoundName is the display name a peer attested for login id ("<peer>/<login>"), or "".
+func (s *Server) peerBoundName(id string) string {
+	if id == "" {
+		return ""
+	}
+	for _, e := range s.peerBindRows() {
+		if e.Here == id && e.Name != "" {
+			return e.Name
+		}
+	}
+	return ""
+}
+
+type verifiedBindEdge struct {
+	a, b               string
+	nameNode, faceNode string
+	looksAt            int64
+	direct             *store.Bind
+}
+
+type boundTopology struct {
+	all      []store.Bind
+	byMember map[string]store.Bind
+	memberAt map[[2]string]string
+	pairs    map[string][]string
+}
+
+// boundGraph closes direct local BindBound pairs with remote pairs attested by both of their
+// linked endpoint nodes, keeping at most one login per node in each person's component and picking
+// the latest LooksAt across the component for NameNode and FaceNode.
+func (s *Server) boundGraph() boundTopology {
+	out := boundTopology{
+		byMember: map[string]store.Bind{},
+		memberAt: map[[2]string]string{},
+	}
+	rows := s.bindRows()
+	peers := s.peerBindRows()
+	if len(rows) == 0 && len(peers) == 0 {
+		return out
+	}
+
+	validPeer := func(node string) bool {
+		return node != "" && node != s.self && s.isNodeApp(node)
+	}
+
+	reported := make(map[[3]string]store.PeerBind, len(peers))
+	for _, e := range peers {
+		if validPeer(e.Peer) && ident.Node(e.Here) == e.Peer && ident.IsPerson(e.Here) && ident.IsPerson(e.There) {
+			reported[[3]string{e.Peer, e.Here, e.There}] = e
+		}
+	}
+
+	var edges []verifiedBindEdge
+	for i := range rows {
+		b := rows[i]
+		if b.State != store.BindBound {
+			continue
+		}
+		looksAt := cmp.Or(b.LooksAt, b.At)
+		nameNode, faceNode := b.NameNode, b.FaceNode
+		if pe, ok := reported[[3]string{b.Peer, b.There, b.Here}]; ok && pe.LooksAt > looksAt {
+			nameNode, faceNode, looksAt = pe.NameNode, pe.FaceNode, pe.LooksAt
+		}
+		cp := b
+		edges = append(edges, verifiedBindEdge{
+			a:        b.Here,
+			b:        b.There,
+			nameNode: nameNode,
+			faceNode: faceNode,
+			looksAt:  looksAt,
+			direct:   &cp,
+		})
+	}
+
+	var remoteEdges []verifiedBindEdge
+	for _, e1 := range peers {
+		p, q := e1.Peer, ident.Node(e1.There)
+		if p >= q || !validPeer(p) || !validPeer(q) || ident.Node(e1.Here) != p || !ident.IsPerson(e1.Here) || !ident.IsPerson(e1.There) {
+			continue
+		}
+		e2, ok := reported[[3]string{q, e1.There, e1.Here}]
+		if !ok {
+			continue
+		}
+		best := e1
+		if e2.LooksAt > e1.LooksAt {
+			best = e2
+		}
+		remoteEdges = append(remoteEdges, verifiedBindEdge{
+			a:        e1.Here,
+			b:        e1.There,
+			nameNode: best.NameNode,
+			faceNode: best.FaceNode,
+			looksAt:  best.LooksAt,
+		})
+	}
+	slices.SortFunc(remoteEdges, func(x, y verifiedBindEdge) int {
+		return cmp.Or(cmp.Compare(x.a, y.a), cmp.Compare(x.b, y.b))
+	})
+	edges = append(edges, remoteEdges...)
+	if len(edges) == 0 {
+		return out
+	}
+
+	type comp struct {
+		parent string
+		byNode map[string]string
+		edges  []verifiedBindEdge
+	}
+	comps := map[string]*comp{}
+	ensure := func(u string) string {
+		if _, ok := comps[u]; !ok {
+			comps[u] = &comp{parent: u, byNode: map[string]string{ident.Node(u): u}}
+		}
+		r := u
+		for comps[r].parent != r {
+			r = comps[r].parent
+		}
+		for cur := u; cur != r; {
+			next := comps[cur].parent
+			comps[cur].parent = r
+			cur = next
+		}
+		return r
+	}
+
+	adj := map[string][]string{}
+	directByPair := map[[2]string]store.Bind{}
+	addAdj := func(u, v string) {
+		if !slices.Contains(adj[u], v) {
+			adj[u] = append(adj[u], v)
+		}
+		if !slices.Contains(adj[v], u) {
+			adj[v] = append(adj[v], u)
+		}
+	}
+
+	for _, e := range edges {
+		if e.a == "" || e.b == "" || e.a == e.b {
+			continue
+		}
+		ra, rb := ensure(e.a), ensure(e.b)
+		if ra == rb {
+			comps[ra].edges = append(comps[ra].edges, e)
+			addAdj(e.a, e.b)
+			if e.direct != nil {
+				directByPair[[2]string{e.a, e.b}] = *e.direct
+			}
+			continue
+		}
+		conflict := false
+		for node := range comps[rb].byNode {
+			if _, exists := comps[ra].byNode[node]; exists {
+				conflict = true
+				break
+			}
+		}
+		if conflict {
+			continue
+		}
+		for node, member := range comps[rb].byNode {
+			comps[ra].byNode[node] = member
+		}
+		comps[ra].edges = append(comps[ra].edges, comps[rb].edges...)
+		comps[ra].edges = append(comps[ra].edges, e)
+		comps[rb].parent = ra
+		addAdj(e.a, e.b)
+		if e.direct != nil {
+			directByPair[[2]string{e.a, e.b}] = *e.direct
+		}
+	}
+
+	seenRoots := map[string]bool{}
+	var roots []string
+	for u := range comps {
+		r := ensure(u)
+		if !seenRoots[r] {
+			seenRoots[r] = true
+			roots = append(roots, r)
+		}
+	}
+	slices.Sort(roots)
+
+	for _, r := range roots {
+		c := comps[r]
+		here := c.byNode[s.self]
+		if here == "" || len(c.byNode) < 2 {
+			continue
+		}
+		for node, member := range c.byNode {
+			out.memberAt[[2]string{here, node}] = member
+		}
+		var best verifiedBindEdge
+		hasBest := false
+		for _, e := range c.edges {
+			if !hasBest || e.looksAt >= best.looksAt {
+				best = e
+				hasBest = true
+			}
+		}
+		nameNode := best.nameNode
+		if c.byNode[nameNode] == "" {
+			nameNode = s.self
+		}
+		faceNode := best.faceNode
+		if c.byNode[faceNode] == "" {
+			faceNode = s.self
+		}
+		looksAt := best.looksAt
+
+		// BFS from here for direct rows and shortest-path intermediate node (Via).
+		dist := map[string]int{here: 0}
+		firstHop := map[string]string{}
+		q := []string{here}
+		for len(q) > 0 {
+			u := q[0]
+			q = q[1:]
+			for _, v := range adj[u] {
+				if _, visited := dist[v]; visited {
+					continue
+				}
+				dist[v] = dist[u] + 1
+				if u == here {
+					firstHop[v] = v
+				} else {
+					firstHop[v] = firstHop[u]
+				}
+				q = append(q, v)
+			}
+		}
+
+		members := make([]string, 0, len(c.byNode))
+		for _, m := range c.byNode {
+			members = append(members, m)
+		}
+		slices.Sort(members)
+		if out.pairs == nil {
+			out.pairs = map[string][]string{}
+		}
+		for _, m := range members {
+			others := make([]string, 0, len(members)-1)
+			for _, o := range members {
+				if o != m {
+					others = append(others, o)
+				}
+			}
+			out.pairs[m] = others
+		}
+
+		// Preserve direct rows' At order first, then indirect members sorted by peer/there.
+		var compBinds []store.Bind
+		for _, b := range rows {
+			if b.State != store.BindBound || b.Here != here || c.byNode[b.Peer] != b.There {
+				continue
+			}
+			b.NameNode = nameNode
+			b.FaceNode = faceNode
+			b.LooksAt = looksAt
+			b.Via = ""
+			compBinds = append(compBinds, b)
+		}
+		for _, m := range members {
+			if m == here || dist[m] <= 1 {
+				continue
+			}
+			if _, direct := directByPair[[2]string{here, m}]; direct {
+				continue
+			}
+			peer := ident.Node(m)
+			viaNode := ident.Node(firstHop[m])
+			compBinds = append(compBinds, store.Bind{
+				Here:     here,
+				Peer:     peer,
+				There:    m,
+				State:    store.BindBound,
+				Via:      s.nodeName(viaNode),
+				NameNode: nameNode,
+				FaceNode: faceNode,
+				LooksAt:  looksAt,
+			})
+		}
+		for _, b := range compBinds {
+			out.all = append(out.all, b)
+			out.byMember[b.There] = b
+			if _, had := out.byMember[b.Here]; !had {
+				out.byMember[b.Here] = b
+			}
+		}
+	}
+	return out
+}
+
+// boundAll is every effective bound pair here (direct and doubly-attested indirect).
+func (s *Server) boundAll() []store.Bind {
+	return s.boundGraph().all
+}
+
+// boundOf is the effective bound pair id (a whole ID) is one of.
 func (s *Server) boundOf(id string) (store.Bind, bool) {
 	if id == "" {
 		return store.Bind{}, false
 	}
-	for _, b := range s.bindRows() {
-		if b.State == store.BindBound && (b.Here == id || b.There == id) {
+	b, ok := s.boundGraph().byMember[id]
+	return b, ok
+}
+
+// effectiveBindRow is the effective bound pair of here (a login of this node) with peer.
+func (s *Server) effectiveBindRow(here, peer string) (store.Bind, bool) {
+	for _, b := range s.boundAll() {
+		if b.Here == here && b.Peer == peer {
 			return b, true
 		}
 	}
@@ -92,23 +410,13 @@ func (s *Server) Person(who string) string {
 	return who
 }
 
-// boundPairs are the bound pairs' logins, each to the other of its pair, both ways: a set of people
-// (a wake list, approvers) naming one names the other too (deliver.Paired).
-func (s *Server) boundPairs() map[string]string {
-	var out map[string]string
-	for _, b := range s.bindRows() {
-		if b.State != store.BindBound {
-			continue
-		}
-		if out == nil {
-			out = map[string]string{}
-		}
-		out[b.Here], out[b.There] = b.There, b.Here
-	}
-	return out
+// boundPairs are the bound sets' logins, each to the others of its set: a set of people
+// (a wake list, approvers) naming one names the others too (deliver.Paired).
+func (s *Server) boundPairs() map[string][]string {
+	return s.boundGraph().pairs
 }
 
-// oneID is the ID person id is one by here: a bound pair's login here, else id itself.
+// oneID is the ID person id is one by here: a bound set's login here, else id itself.
 func (s *Server) oneID(id string) string {
 	if b, ok := s.boundOf(id); ok {
 		return b.Here
@@ -116,17 +424,17 @@ func (s *Server) oneID(id string) string {
 	return id
 }
 
-// samePerson: a and b are one person here (the same ID, or a bound pair).
+// samePerson: a and b are one person here (the same ID, or in the same bound set).
 func (s *Server) samePerson(a, b string) bool {
 	return a == b || a != "" && b != "" && s.oneID(a) == s.oneID(b)
 }
 
-// isOrigin: c is the person o (a turn's origin) is, by the same login or the other of its bound pair.
+// isOrigin: c is the person o (a turn's origin) is, by the same login or another of its bound set.
 func (s *Server) isOrigin(o gate.Identity, c caller) bool {
 	return o.App == c.App && o.Login == c.Login || o.Login != "" && c.Login != "" && s.samePerson(o.ID(), c.ID())
 }
 
-// pairShown gives l, a login listed, its bound pair's name and face, its own beside, and another
+// pairShown gives l, a login listed, its bound set's name and face, its own beside, and another
 // Iridium's the login here it is bound to; one of no pair stays as it is.
 func (s *Server) pairShown(l *api.Login) {
 	b, ok := s.boundOf(l.App + "/" + l.ID)
@@ -140,14 +448,24 @@ func (s *Server) pairShown(l *api.Login) {
 	}
 }
 
-// bindLooks is what pair b shows: the chosen node's login's name and face.
+// bindShown is what pair b shows: the chosen node's login's name and face across b.Here's bound set.
 func (s *Server) bindShown(b store.Bind) (name, avatar string) {
-	nameID, faceID := b.Here, b.Here
-	if b.NameNode == b.Peer {
-		nameID = b.There
+	g := s.boundGraph()
+	nameID := g.memberAt[[2]string{b.Here, b.NameNode}]
+	if nameID == "" {
+		if b.NameNode == b.Peer {
+			nameID = b.There
+		} else {
+			nameID = b.Here
+		}
 	}
-	if b.FaceNode == b.Peer {
-		faceID = b.There
+	faceID := g.memberAt[[2]string{b.Here, b.FaceNode}]
+	if faceID == "" {
+		if b.FaceNode == b.Peer {
+			faceID = b.There
+		} else {
+			faceID = b.Here
+		}
 	}
 	n, _ := s.ownProfile(nameID)
 	f, _ := s.ownProfile(faceID)
@@ -155,7 +473,7 @@ func (s *Server) bindShown(b store.Bind) (name, avatar string) {
 	return cmp.Or(n.Name, login), f.Avatar
 }
 
-// personProfile is person id's name and face here: a bound pair's as it chose (bindShown).
+// personProfile is person id's name and face here: a bound set's as it chose (bindShown).
 func (s *Server) personProfile(id string) (api.Profile, bool) {
 	p, ok := s.ownProfile(id)
 	if b, bound := s.boundOf(id); bound {
@@ -164,6 +482,69 @@ func (s *Server) personProfile(id string) (api.Profile, bool) {
 		return p, true
 	}
 	return p, ok
+}
+
+// serveProfile wraps gate.ServeProfile / ServeProfileOf so a bound person editing their own name or
+// face on this node automatically makes this node the bound set's chosen name/face source and syncs it.
+func (s *Server) serveProfile(w http.ResponseWriter, r *http.Request, id string, of bool) {
+	c := callerOf(r)
+	target := cmp.Or(id, c.Endpoint())
+	was, had := s.gate().Endpoint(target)
+	if of {
+		s.gate().ServeProfileOf(w, r, id)
+	} else {
+		s.gate().ServeProfile(w, r, id)
+	}
+	now, ok := s.gate().Endpoint(target)
+	if !had || !ok || now.Kind != gate.KindPanel {
+		return
+	}
+	nameChanged := now.Name != was.Name
+	faceChanged := now.Avatar != was.Avatar
+	if nameChanged || faceChanged {
+		s.personProfileEdited(s.personID(now.ID), nameChanged, faceChanged)
+	}
+}
+
+func (s *Server) nextLooksAt(here string) int64 {
+	var cur int64
+	if b, ok := s.boundOf(here); ok {
+		cur = b.LooksAt
+	}
+	return max(time.Now().UnixMilli(), cur+1)
+}
+
+func (s *Server) personProfileEdited(here string, nameChanged, faceChanged bool) {
+	if b, bound := s.boundOf(here); bound {
+		nameNode, faceNode := cmp.Or(b.NameNode, s.self), cmp.Or(b.FaceNode, s.self)
+		if nameChanged {
+			nameNode = s.self
+		}
+		if faceChanged {
+			faceNode = s.self
+		}
+		looksAt := s.nextLooksAt(here)
+		_, _ = s.st.SetPersonLooks(here, nameNode, faceNode, looksAt)
+		for _, row := range s.bindRows() {
+			if row.Here != here || row.State != store.BindBound {
+				continue
+			}
+			if (nameNode == s.self || nameNode == row.Peer) && (faceNode == s.self || faceNode == row.Peer) {
+				_, from, _ := ident.Login(row.Here)
+				_, to, _ := ident.Login(row.There)
+				peer, hub := row.Peer, row.GitHubNode
+				go func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+					defer cancel()
+					_ = s.tellPeer(ctx, caller{}, peer, api.PeerBind{Op: "looks", From: from, To: to, NameNode: nameNode, FaceNode: faceNode, GitHubNode: hub})
+				}()
+			}
+		}
+		s.edgesSoon()
+	}
+	s.publishBinds()
+	s.cardsChanged(faceChanged)
+	s.terminalsChanged()
 }
 
 // hostGrantOf is what the host gives who (a whole ID) by itself: whether it is the Master, its grant.
@@ -191,16 +572,16 @@ func (s *Server) linkRow(l serverlink.Link, who string, wildcard bool) store.Acc
 	return store.Access{}
 }
 
-// boundHost is the host's grant to the login here of a bound pair, raised to what this node's
-// Link to the other node gives the login there, as the host has it (access.ToHost: the groups the
+// boundHost is the host's grant to the login here of a bound set, raised to what this node's
+// Links to the other nodes give the logins there, as the host has it (access.ToHost: the groups the
 // Link shares, never admin or bash).
 func (s *Server) boundHost(who string, a store.Access) store.Access {
 	if who == "" {
 		return a
 	}
 	cur := api.MachineGrant(a)
-	for _, b := range s.bindRows() {
-		if b.State != store.BindBound || b.Here != who {
+	for _, b := range s.boundAll() {
+		if b.Here != who {
 			continue
 		}
 		l, ok := s.linkOfWhose(b.Peer)
@@ -217,7 +598,7 @@ func (s *Server) linkAsHost(l serverlink.Link, who string) api.MachineGrant {
 	return access.ToHost(api.MachineGrant(s.linkRow(l, who, true)), l.Declined)
 }
 
-// boundLink is link l's grant to the login there of a bound pair, raised to the host's to the
+// boundLink is link l's grant to the login there of a bound set, raised to the host's to the
 // login here (the Master's as Member).
 func (s *Server) boundLink(l serverlink.Link, who string, a store.Access) store.Access {
 	b, ok := s.boundOf(who)
@@ -268,17 +649,35 @@ func (s *Server) bindView(b store.Bind) api.Bind {
 	hp, _ := s.ownProfile(b.Here)
 	tp, _ := s.ownProfile(b.There)
 	name, avatar := s.bindShown(b)
-	return api.Bind{Here: b.Here, There: b.There, Peer: b.Peer, PeerName: s.nodeName(b.Peer), State: api.BindState(b.State),
-		NameNode: b.NameNode, FaceNode: b.FaceNode, GitHubNode: b.GitHubNode, Name: name, Avatar: avatar,
-		HereName: s.loginName(b.Here), ThereName: s.loginName(b.There), HereAvatar: hp.Avatar, ThereAvatar: tp.Avatar}
+	return api.Bind{
+		Here:        b.Here,
+		There:       b.There,
+		Peer:        b.Peer,
+		PeerName:    s.nodeName(b.Peer),
+		State:       api.BindState(b.State),
+		Via:         b.Via,
+		NameNode:    b.NameNode,
+		FaceNode:    b.FaceNode,
+		GitHubNode:  b.GitHubNode,
+		LooksAt:     b.LooksAt,
+		Name:        name,
+		Avatar:      avatar,
+		HereName:    s.loginName(b.Here),
+		ThereName:   s.loginName(b.There),
+		HereAvatar:  hp.Avatar,
+		ThereAvatar: tp.Avatar,
+	}
 }
 
-// publishBinds carries the pairs (bound and sent; asked ones are needs), and tells what shows or
-// grants by them: the needs, the lists, the Links' rosters.
+// publishBinds carries the pairs (effective bound ones and direct sent ones; asked ones are needs),
+// and tells what shows or grants by them: the needs, the lists, the Links' rosters.
 func (s *Server) publishBinds() {
 	out := api.Binds{Binds: []api.Bind{}}
+	for _, b := range s.boundAll() {
+		out.Binds = append(out.Binds, s.bindView(b))
+	}
 	for _, b := range s.bindRows() {
-		if b.State == store.BindSent || b.State == store.BindBound {
+		if b.State == store.BindSent {
 			out.Binds = append(out.Binds, s.bindView(b))
 		}
 	}
@@ -288,19 +687,138 @@ func (s *Server) publishBinds() {
 	}
 }
 
-// bindsChanged: pair here–there was made, changed or ended: its grants and what shows it.
+// topologyChanged refreshes grants, rosters, cards and views when peer-attested bound edges change.
+func (s *Server) topologyChanged() {
+	s.publishBinds()
+	s.pairPlacesSoon()
+	s.publishAllLinkAccess()
+	s.accessUpdated(store.Host, "")
+	s.membersChanged()
+	s.cardsChanged(true)
+	s.listSoon()
+}
+
+// bindsChanged: pair here–there was made, changed or ended: its grants, its peer attestations and what shows it.
 func (s *Server) bindsChanged(here, there string) {
 	s.publishBinds()
+	s.edgesSoon()
 	s.pairPlacesSoon()
 	if s.links != nil {
 		if l, ok := s.linkOfWhose(ident.Node(there)); ok {
 			s.accessUpdated("link:"+l.ID, there)
 		}
+		s.publishAllLinkAccess()
 	}
 	s.accessUpdated(store.Host, here)
 	s.membersChanged()
 	s.cardsChanged(true)
 	s.listSoon()
+}
+
+// localBindEdges are this node's direct BindBound pairs, carrying their bound set's winning looks
+// and this login's own name and face so linked peers can verify edges and fetch faces.
+func (s *Server) localBindEdges() []api.BindEdge {
+	g := s.boundGraph()
+	var out []api.BindEdge
+	for _, b := range s.bindRows() {
+		if b.State != store.BindBound {
+			continue
+		}
+		nameNode, faceNode, looksAt := b.NameNode, b.FaceNode, cmp.Or(b.LooksAt, b.At)
+		if eff, ok := g.byMember[b.Here]; ok {
+			nameNode, faceNode, looksAt = eff.NameNode, eff.FaceNode, eff.LooksAt
+		}
+		hp, _ := s.ownProfile(b.Here)
+		out = append(out, api.BindEdge{
+			Here:       b.Here,
+			There:      b.There,
+			Name:       s.loginName(b.Here),
+			Avatar:     hp.Avatar,
+			NameNode:   nameNode,
+			FaceNode:   faceNode,
+			GitHubNode: b.GitHubNode,
+			LooksAt:    looksAt,
+		})
+	}
+	return out
+}
+
+// linkedPeerApps are every Iridium app registered here.
+func (s *Server) linkedPeerApps() []string {
+	if s.g == nil {
+		return nil
+	}
+	var peers []string
+	for _, e := range s.gate().Access().Endpoints {
+		if e.ID != s.self && isNode(e) {
+			peers = append(peers, e.ID)
+		}
+	}
+	return peers
+}
+
+// tellEdges sends this node's direct bound edges to every connected linked peer. Older peers that
+// do not recognize Op "edges" (< 500) or offline peers are skipped silently.
+func (s *Server) tellEdges(ctx context.Context) {
+	if s.linkc == nil || s.closed.Load() {
+		return
+	}
+	peers := s.linkedPeerApps()
+	if len(peers) == 0 {
+		return
+	}
+	msg := api.PeerBind{Op: "edges", Edges: s.localBindEdges()}
+	var wg sync.WaitGroup
+	for _, peer := range peers {
+		id, ok := s.linkc.Of(peer)
+		if !ok || !s.linkc.Online(id) {
+			continue
+		}
+		wg.Add(1)
+		go func(p string) {
+			defer wg.Done()
+			pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			err := s.tellPeer(pctx, caller{}, p, msg)
+			var na *nodeAnswer
+			if err != nil && !notReached(err) && !(errors.As(err, &na) && na.status < 500) && !s.closed.Load() {
+				s.logf("server: edges to %s: %v", p, err)
+			}
+		}(peer)
+	}
+	wg.Wait()
+}
+
+// edgesSoon broadcasts this node's direct bound edges to connected peers off the caller's goroutine,
+// coalescing concurrent triggers into one follow-up pass.
+func (s *Server) edgesSoon() {
+	if s.linkc == nil || s.closed.Load() {
+		return
+	}
+	s.edges.mu.Lock()
+	if s.edges.busy {
+		s.edges.again = true
+		s.edges.mu.Unlock()
+		return
+	}
+	s.edges.busy = true
+	s.edges.mu.Unlock()
+	go func() {
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			s.tellEdges(ctx)
+			cancel()
+			s.edges.mu.Lock()
+			if !s.edges.again || s.closed.Load() {
+				s.edges.busy = false
+				s.edges.again = false
+				s.edges.mu.Unlock()
+				return
+			}
+			s.edges.again = false
+			s.edges.mu.Unlock()
+		}
+	}()
 }
 
 // bindsFor is the carried pairs as c sees them: the bound ones, and its own sent one.
@@ -352,7 +870,7 @@ func (s *Server) bindNeeds() []api.Need {
 	return out
 }
 
-// bindRow is the row of here (this node's login) with there's node.
+// bindRow is the direct stored row of here (this node's login) with there's node.
 func (s *Server) bindRow(here, peer string) (store.Bind, bool) {
 	for _, b := range s.bindRows() {
 		if b.Here == here && b.Peer == peer {
@@ -463,7 +981,12 @@ func (s *Server) bindAsk(w http.ResponseWriter, r *http.Request) {
 		s.bindFault(w, r, err)
 		return
 	}
-	if err := s.st.PutBind(store.Bind{Here: here, Peer: peer, There: req.There, State: store.BindSent, NameNode: s.self, FaceNode: s.self}); err != nil {
+	nameNode, faceNode := s.self, s.self
+	var looksAt int64
+	if cur, bound := s.boundOf(here); bound {
+		nameNode, faceNode, looksAt = cmp.Or(cur.NameNode, s.self), cmp.Or(cur.FaceNode, s.self), cur.LooksAt
+	}
+	if err := s.st.PutBind(store.Bind{Here: here, Peer: peer, There: req.There, State: store.BindSent, NameNode: nameNode, FaceNode: faceNode, LooksAt: looksAt}); err != nil {
 		s.bindFault(w, r, err)
 		return
 	}
@@ -476,7 +999,7 @@ func bindFaultConflict(w http.ResponseWriter) {
 	refuse(w, fault.Bound, "bound already")
 }
 
-// bindDrop is DELETE internal/binds?there=: the caller's pair with there unbound (or its ask
+// bindDrop is DELETE internal/binds?there=: the caller's direct pair with there unbound (or its ask
 // taken back), on both nodes.
 func (s *Server) bindDrop(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
@@ -569,6 +1092,13 @@ func (s *Server) dropsSoon() {
 // reached), or a linked node's app (its Link gone: nothing to tell).
 func (s *Server) dropBinds(who string) {
 	changed := false
+	if s.st != nil && !strings.Contains(who, "/") && who != "" && who != s.self {
+		if dropped, err := s.st.DropPeerBinds(who); err != nil {
+			s.logf("server: dropping peer binds of %s: %v", who, err)
+		} else if dropped {
+			changed = true
+		}
+	}
 	for _, b := range s.bindRows() {
 		switch {
 		case b.Here == who && b.State != store.BindDrop:
@@ -587,6 +1117,7 @@ func (s *Server) dropBinds(who string) {
 	if changed {
 		s.logf("server: the pairs of %s ended", who)
 		s.publishBinds()
+		s.edgesSoon()
 		s.membersChanged()
 		s.cardsChanged(true)
 		s.dropsSoon()
@@ -605,14 +1136,14 @@ func (s *Server) theirChannel(ch, peer string) string {
 	return s.self + "/" + ch
 }
 
-// tellPair tells the other login of reader's pair m (at, read) of channel ch, off the caller's
-// way: what names or is read by one of the pair here, the other's mark there.
+// tellPair tells the other logins of reader's bound set m (at, read) of channel ch, off the caller's
+// way: what names or is read by one of the set here, the others' mark there.
 func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 	if reader == "" {
 		return
 	}
-	for _, b := range s.bindRows() {
-		if b.State != store.BindBound || b.Here != reader {
+	for _, b := range s.boundAll() {
+		if b.Here != reader {
 			continue
 		}
 		msg := m
@@ -633,7 +1164,7 @@ func (s *Server) tellPair(reader, ch string, m api.PeerBind) {
 }
 
 // placesChanged: computer id here came, went, was renamed, given to another login or removed: its
-// owner's pairs and the people of other Iridiums on its roster are told (tellPlaces), so that a turn
+// owner's bound set and the people of other Iridiums on its roster are told (tellPlaces), so that a turn
 // there lists it as it is (pairComputers).
 func (s *Server) placesChanged(id string) {
 	a, err := s.st.AccessList(id)
@@ -650,8 +1181,8 @@ func (s *Server) rosterPlacesChanged(a store.MachineAccess) {
 	for u := range a.Users {
 		who[u] = true
 	}
-	for _, b := range s.bindRows() {
-		if b.State == store.BindBound && b.Here == a.Master {
+	for _, b := range s.boundAll() {
+		if b.Here == a.Master {
 			who[b.There] = true
 		}
 	}
@@ -727,10 +1258,10 @@ func (s *Server) linkedComputers(c caller) []assemble.Computer {
 	return slices.CompactFunc(out, func(a, b assemble.Computer) bool { return a.Name == b.Name })
 }
 
-// pairComputers are the computers at other nodes o, a person here, may use as their pair there or as
-// one on a computer's roster, each by its place there, as last read (pairPlaces): no network at a
-// turn's start. ir sh, files and terminals at them go there as o (linkLogin), whose they are there
-// (can).
+// pairComputers are the computers at other nodes o, a person here, may use as their bound set there
+// or as one on a computer's roster, each by its place there, as last read (pairPlaces): no network
+// at a turn's start. ir sh, files and terminals at them go there as o (linkLogin), whose they are
+// there (can).
 func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
 	who := o.ID()
 	s.pairPCs.mu.Lock()
@@ -758,8 +1289,8 @@ func (s *Server) pairComputers(o gate.Identity) []assemble.Computer {
 }
 
 // pairPlaces keeps, by (person here, peer node app ID), the computers at the other node that are the
-// person's to use: of each bound pair, and of each one the other node told of (op places: they are on
-// a computer's roster there, bound or not). Read there as that node lists them to the login here
+// person's to use: of each bound account, and of each one the other node told of (op places: they are
+// on a computer's roster there, bound or not). Read there as that node lists them to the login here
 // (GET internal/apps, as callerComputers does; computersOf), in the background as a Link's
 // connection, a pair or a computer there changes. One read at a time; asked meanwhile, once more.
 // Kept across a restart (pairPlacesKey). One in it is no right by that: that node decides each use,
@@ -828,7 +1359,7 @@ func (s *Server) pairPlace(c caller, node, comp string) (string, bool) {
 
 func (s *Server) pairPlacesSoon() {
 	s.pairPCs.mu.Lock()
-	if len(s.pairPCs.of) == 0 && len(s.pairPCs.told) == 0 && !slices.ContainsFunc(s.bindRows(), func(b store.Bind) bool { return b.State == store.BindBound }) {
+	if len(s.pairPCs.of) == 0 && len(s.pairPCs.told) == 0 && len(s.boundAll()) == 0 {
 		s.pairPCs.mu.Unlock()
 		return
 	}
@@ -869,11 +1400,9 @@ func (s *Server) readPairPlaces() {
 		keys[key] = true
 	}
 	bound := map[[2]string]bool{}
-	for _, b := range s.bindRows() {
-		if b.State == store.BindBound {
-			key := [2]string{b.Here, b.Peer}
-			keys[key], bound[key] = true, true
-		}
+	for _, b := range s.boundAll() {
+		key := [2]string{b.Here, b.Peer}
+		keys[key], bound[key] = true, true
 	}
 	next := map[[2]string]pairPlacesOf{}
 	for key := range keys {
@@ -917,13 +1446,14 @@ func (s *Server) readPairPlaces() {
 	}
 }
 
-// bindDrops: what tells the pairs ended here (dropsSoon) runs one at a time.
+// bindDrops: what tells the pairs ended here (dropsSoon) or edges changed here (edgesSoon) runs one at a time.
 type bindDrops struct {
 	mu          sync.Mutex
 	busy, again bool
 }
 
-// bindLooks is PUT internal/binds/looks: whose name and face the caller's pair shows, on both.
+// bindLooks is PUT internal/binds/looks: whose name and face the caller's bound set shows across all
+// bound nodes, and whose GitHub account a direct pair acts by.
 func (s *Server) bindLooks(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	var req api.BindLooks
@@ -934,29 +1464,81 @@ func (s *Server) bindLooks(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	peer, login, _ := ident.Login(req.There)
-	b, ok := s.bindRow(c.ID(), peer)
-	if !ok || b.There != req.There || b.State != store.BindBound {
+	here := c.ID()
+	g := s.boundGraph()
+	cur, bound := g.byMember[here]
+	if !bound {
 		refuse(w, fault.NoSuchBind, "no such pair")
 		return
 	}
-	name, face, hub := cmp.Or(req.NameNode, b.NameNode), cmp.Or(req.FaceNode, b.FaceNode), cmp.Or(req.GitHubNode, b.GitHubNode)
-	for _, n := range []string{name, face, cmp.Or(hub, s.self)} {
-		if n != s.self && n != peer {
+	var target store.Bind
+	if req.There != "" {
+		t, ok := g.byMember[req.There]
+		if !ok || t.Here != here || t.There != req.There {
+			refuse(w, fault.NoSuchBind, "no such pair")
+			return
+		}
+		target = t
+	} else {
+		target = cur
+	}
+	name := cmp.Or(req.NameNode, cur.NameNode, s.self)
+	face := cmp.Or(req.FaceNode, cur.FaceNode, s.self)
+	if g.memberAt[[2]string{here, name}] == "" || g.memberAt[[2]string{here, face}] == "" {
+		refuse(w, fault.BadNode, "a node of the bound set only")
+		return
+	}
+
+	var directRow store.Bind
+	var hasDirect bool
+	if req.There != "" {
+		peer, _, _ := ident.Login(req.There)
+		directRow, hasDirect = s.bindRow(here, peer)
+		hasDirect = hasDirect && directRow.State == store.BindBound && directRow.There == req.There
+	}
+	if req.GitHubNode != "" {
+		if !hasDirect || (req.GitHubNode != s.self && req.GitHubNode != directRow.Peer) {
 			refuse(w, fault.BadNode, "a node of the pair only")
 			return
 		}
 	}
-	if err := s.tellPeer(r.Context(), c, peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face, GitHubNode: hub}); err != nil {
-		s.bindFault(w, r, err)
-		return
+
+	looksAt := max(time.Now().UnixMilli(), cur.LooksAt+1)
+
+	// Direct pair whose looks stay within {self, peer}: notify peer synchronously so legacy peers and
+	// 2-node callers see the update immediately on return.
+	if hasDirect && (name == s.self || name == directRow.Peer) && (face == s.self || face == directRow.Peer) {
+		_, login, _ := ident.Login(directRow.There)
+		hub := cmp.Or(req.GitHubNode, directRow.GitHubNode)
+		if err := s.tellPeer(r.Context(), c, directRow.Peer, api.PeerBind{Op: "looks", From: c.Login, To: login, NameNode: name, FaceNode: face, GitHubNode: hub}); err != nil {
+			if req.There != "" {
+				s.bindFault(w, r, err)
+				return
+			}
+		}
 	}
-	if _, err := s.st.SetBindLooks(b.Here, b.There, name, face, hub); err != nil {
+
+	if _, err := s.st.SetPersonLooks(here, name, face, looksAt); err != nil {
 		s.error(w, r, err)
 		return
 	}
-	s.bindsChanged(b.Here, b.There)
-	reply(w, http.StatusOK, s.bindView(store.Bind{Here: b.Here, Peer: b.Peer, There: b.There, State: b.State, NameNode: name, FaceNode: face, GitHubNode: hub}))
+	if hasDirect && req.GitHubNode != "" {
+		if _, err := s.st.SetBindLooks(directRow.Here, directRow.There, name, face, req.GitHubNode, looksAt); err != nil {
+			s.error(w, r, err)
+			return
+		}
+		target.GitHubNode = req.GitHubNode
+	}
+
+	// Push updated edges with LooksAt to connected peers right away so 3-node sets converge immediately.
+	s.tellEdges(r.Context())
+	s.bindsChanged(here, target.There)
+	if updated, ok := s.effectiveBindRow(here, target.Peer); ok {
+		reply(w, http.StatusOK, s.bindView(updated))
+		return
+	}
+	target.NameNode, target.FaceNode, target.LooksAt = name, face, looksAt
+	reply(w, http.StatusOK, s.bindView(target))
 }
 
 // pairGitHubs are the GitHub accounts of b's two logins, the other's asked at its node. One of an
@@ -995,8 +1577,12 @@ func (s *Server) bindGitHubs(w http.ResponseWriter, r *http.Request) {
 	peer, _, _ := ident.Login(there)
 	b, ok := s.bindRow(c.ID(), peer)
 	if !ok || b.There != there || b.State != store.BindAsked && b.State != store.BindBound {
-		refuse(w, fault.NoSuchBind, "no such pair")
-		return
+		if eff, eok := s.effectiveBindRow(c.ID(), peer); eok && eff.There == there {
+			b, ok = eff, true
+		} else {
+			refuse(w, fault.NoSuchBind, "no such pair")
+			return
+		}
 	}
 	out, err := s.pairGitHubs(r.Context(), b)
 	if err != nil {
@@ -1039,7 +1625,11 @@ func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id
 	case allow && err != nil:
 		st.State, st.Error = "failed", err.Error()
 	case allow:
-		b.State, b.Ask, b.At = store.BindBound, "", 0
+		b.State, b.Ask, b.At, b.LooksAt = store.BindBound, "", 0, 0
+		// Keep an existing bound group's looks when joining a new branch into it.
+		if cur, bound := s.boundOf(c.ID()); bound {
+			b.NameNode, b.FaceNode, b.LooksAt = cur.NameNode, cur.FaceNode, cur.LooksAt
+		}
 		if err = s.st.PutBind(b); err != nil {
 			st.State, st.Error = "failed", err.Error()
 		} else {
@@ -1056,6 +1646,51 @@ func (s *Server) answerBind(w http.ResponseWriter, r *http.Request, c caller, id
 	reply(w, http.StatusOK, api.NeedReply{NeedState: st})
 }
 
+// receivePeerEdges stores peer's attested direct bound edges, refreshes peer login names/faces, and
+// advances local looks when a peer reports a newer LooksAt on a shared bound set.
+func (s *Server) receivePeerEdges(peer string, incoming []api.BindEdge) error {
+	var clean []store.PeerBind
+	localAdvanced := false
+	for _, e := range incoming {
+		if ident.Node(e.Here) != peer || !ident.IsPerson(e.Here) || !ident.IsPerson(e.There) {
+			continue
+		}
+		_, who, _ := ident.Login(e.Here)
+		if e.Name != "" {
+			s.keepUsageName(peer, who, e.Name)
+		}
+		s.keepCallerFace("", peer, who, e.Avatar)
+		clean = append(clean, store.PeerBind{
+			Peer:       peer,
+			Here:       e.Here,
+			There:      e.There,
+			NameNode:   e.NameNode,
+			FaceNode:   e.FaceNode,
+			GitHubNode: e.GitHubNode,
+			LooksAt:    e.LooksAt,
+			Name:       e.Name,
+		})
+		if ident.Node(e.There) == s.self && e.LooksAt > 0 {
+			if b, ok := s.bindRow(e.There, peer); ok && b.State == store.BindBound && b.There == e.Here && e.LooksAt > cmp.Or(b.LooksAt, b.At) {
+				if _, err := s.st.SetPersonLooks(e.There, cmp.Or(e.NameNode, b.NameNode), cmp.Or(e.FaceNode, b.FaceNode), e.LooksAt); err == nil {
+					localAdvanced = true
+				}
+			}
+		}
+	}
+	changed, err := s.st.PutPeerBinds(peer, clean)
+	if err != nil {
+		return err
+	}
+	if changed || localAdvanced {
+		s.topologyChanged()
+		if localAdvanced {
+			s.edgesSoon()
+		}
+	}
+	return nil
+}
+
 // peerBind is POST internal/link/binds: a linked node tells this one of a pair (api.PeerBind).
 func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
@@ -1069,6 +1704,14 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	peer := c.App
+	if m.Op == "edges" {
+		if err := s.receivePeerEdges(peer, m.Edges); err != nil {
+			s.bindFault(w, r, err)
+			return
+		}
+		reply(w, http.StatusOK, struct{}{})
+		return
+	}
 	there := ident.PersonOf(peer, m.From)
 	here := s.personID(m.To)
 	if !ident.IsPerson(there) || !ident.IsPerson(here) || strings.Contains(m.From+m.To, "/") {
@@ -1083,6 +1726,9 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 		if _, found, e := s.st.Login(s.self, m.To); e != nil || !found {
 			refuse(w, fault.NoSuchLogin.At(http.StatusNotFound), "no such person here")
 			return
+		}
+		if m.Name != "" {
+			s.keepUsageName(peer, m.From, m.Name)
 		}
 		raw, _ := json.Marshal(m)
 		err = s.st.PutBind(store.Bind{Here: here, Peer: peer, There: there, State: store.BindAsked, NameNode: peer, FaceNode: peer, Ask: string(raw)})
@@ -1102,7 +1748,8 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			_, err = s.st.DropBind(here, there)
 		}
 	case "at", "read":
-		if !had || b.State != store.BindBound || m.Channel == "" || m.Seq <= 0 {
+		eff, ok := s.effectiveBindRow(here, peer)
+		if (!ok || eff.There != there) && (!had || b.State != store.BindBound) || m.Channel == "" || m.Seq <= 0 {
 			refuse(w, fault.NoSuchBind, "not bound")
 			return
 		}
@@ -1142,7 +1789,11 @@ func (s *Server) peerBind(w http.ResponseWriter, r *http.Request) {
 			refuse(w, fault.NoSuchBind, "not bound")
 			return
 		}
-		_, err = s.st.SetBindLooks(here, there, m.NameNode, m.FaceNode, cmp.Or(m.GitHubNode, b.GitHubNode))
+		looksAt := s.nextLooksAt(here)
+		_, err = s.st.SetPersonLooks(here, m.NameNode, m.FaceNode, looksAt)
+		if err == nil {
+			_, err = s.st.SetBindLooks(here, there, m.NameNode, m.FaceNode, cmp.Or(m.GitHubNode, b.GitHubNode), looksAt)
+		}
 	default:
 		refuse(w, fault.BadOp, "bad op")
 		return

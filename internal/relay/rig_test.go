@@ -262,8 +262,8 @@ type fakeHost struct {
 	openers map[string]gate.Identity
 	// people: the persons' names "@name" calls (NamesPerson).
 	people []string
-	// pairs: logins bound across a Link, each to its other (Pairs).
-	pairs map[string]string
+	// pairs: logins bound across a Link, each to its others (Pairs).
+	pairs map[string][]string
 	// turns: whose each session's turn going on is (JoinedOrigin: it stays theirs); none, the
 	// input's.
 	turns    map[string]gate.Identity
@@ -294,7 +294,7 @@ func (h *fakeHost) FarCounts(string) (bool, bool)       { return false, false }
 func (h *fakeHost) FarGone(string) (string, bool, bool) { return "", false, false }
 func (h *fakeHost) OwnName() string                     { return "here" }
 func (h *fakeHost) Same(string) (string, string, bool)  { return "", "", false }
-func (h *fakeHost) Pairs() map[string]string            { return h.pairs }
+func (h *fakeHost) Pairs() map[string][]string          { return h.pairs }
 func (h *fakeHost) NameOf(id string) string             { return h.known[id] }
 func (h *fakeHost) TriggerWords([]api.Trigger) string   { return "" }
 func (h *fakeHost) OnText(ts []api.Trigger) string {

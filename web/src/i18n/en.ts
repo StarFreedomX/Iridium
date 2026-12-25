@@ -1858,6 +1858,7 @@ export const en: Dict = {
   "bind.face": "Avatar",
   "bind.unbind": "Unbind",
   "bind.unbindSure": "Unbind on both",
+  "bind.via": "via {node}",
   "link.dirOut": "Here → {name}",
   "link.dirIn": "Here ← {name}",
   "link.dirBoth": "Here ↔ {name}",
