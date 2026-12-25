@@ -30,7 +30,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -202,18 +204,20 @@ type Driver struct {
 	// sent: a prompt that begins a turn, being written: agy says nothing of a turn before it has
 	// it, so whatever it says next finds it in the conversation first (its answer may come before
 	// Send has the lock again).
-	sent    struct{ id, text string }
-	asks    []pendingAsk
-	tools   map[string]tool
-	text    strings.Builder // the message being written
-	thought strings.Builder // the thought being written
-	reply   string
-	title   string
-	context int
-	window  int
-	run     agent.Tokens     // cumulative turn tokens from usage_update
-	told    agent.Tokens     // what of them was told (TurnUsage)
-	subIdx  map[string]int64 // subagent conversationId -> next gen_metadata idx already accounted
+	sent         struct{ id, text string }
+	asks         []pendingAsk
+	tools        map[string]tool
+	text         strings.Builder // the message being written
+	thought      strings.Builder // the thought being written
+	reply        string
+	lastStepText string
+	lastStepAt   time.Time
+	title        string
+	context      int
+	window       int
+	run          agent.Tokens     // cumulative turn tokens from usage_update
+	told         agent.Tokens     // what of them was told (TurnUsage)
+	subIdx       map[string]int64 // subagent conversationId -> next gen_metadata idx already accounted
 	// compacting: the /compact sent (its id), from when and the context then: agy says nothing
 	// of a compaction but the prompt's answer (agy 1.5.10), so the turn is one until that.
 	compacting struct {
@@ -269,6 +273,8 @@ func (d *Driver) reset() {
 	d.text.Reset()
 	d.thought.Reset()
 	d.reply = ""
+	d.lastStepText = ""
+	d.lastStepAt = time.Time{}
 	d.run, d.told = agent.Tokens{}, agent.Tokens{}
 	d.subIdx = map[string]int64{}
 }
@@ -1463,6 +1469,15 @@ func (d *Driver) response(f *frame, replay bool) {
 		return
 	}
 	d.sealLocked()
+	if !d.openCode && !replay && !d.loading && s.StopReason == "end_turn" && d.state != agent.Compacting {
+		if dur, ok := parseAgyQuotaReset(d.lastStepText); ok {
+			at := d.lastStepAt
+			if at.IsZero() {
+				at = time.Now()
+			}
+			d.EmitLocked(agent.QuotaHit{Exhausted: true, ResetsAt: at.Add(dur).UnixMilli()})
+		}
+	}
 	if s.StopReason == "cancelled" {
 		d.record(transcript.Entry{Kind: string(api.BlockKindSystem), Event: string(api.SystemEventInterrupted), Text: "Interrupted"})
 	}
@@ -1495,6 +1510,8 @@ func (d *Driver) settled() {
 	d.EmitLocked(agent.StateChange{State: agent.Idle})
 	d.EmitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: only})
 	d.reply = ""
+	d.lastStepText = ""
+	d.lastStepAt = time.Time{}
 }
 
 // compactedLocked: the /compact's answer came, how it stopped: a compaction recorded, or one
@@ -1630,11 +1647,15 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			if len(d.echoes) > 0 && d.echoes[0] == c.Text {
 				d.echoes = d.echoes[1:]
 				d.sealLocked() // a prompt joined: it comes in here
+				d.lastStepText = ""
+				d.lastStepAt = time.Time{}
 				d.flushJoinedLocked(c.Text)
 				return
 			}
 		}
 		d.sealLocked()
+		d.lastStepText = ""
+		d.lastStepAt = time.Time{}
 		input := ""
 		if !d.loading {
 			if len(d.waiting) > 0 && !replay {
@@ -1686,6 +1707,8 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 		if parentID == "" {
 			d.sealLocked()
 			d.started()
+			d.lastStepText = ""
+			d.lastStepAt = time.Time{}
 		}
 		if cid := subagentCallID(u.ToolCallID); cid != "" {
 			d.noteSubagentLocked(cid)
@@ -1700,6 +1723,8 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			if parentID == "" {
 				d.sealLocked()
 				d.started()
+				d.lastStepText = ""
+				d.lastStepAt = time.Time{}
 			}
 			d.toolBegun(u, parentID, live) // only its update was said (a history replayed)
 		}
@@ -2006,6 +2031,8 @@ func (d *Driver) sealLocked() {
 		d.record(transcript.Entry{Kind: string(api.BlockKindAssistant), Text: text})
 		if !d.loading {
 			d.reply = text
+			d.lastStepText = text
+			d.lastStepAt = time.Now()
 			d.EmitLocked(agent.MessageDone{Text: text})
 		}
 	}
@@ -2038,6 +2065,8 @@ func (d *Driver) move(s agent.State, input string) {
 	d.state = s
 	if was == agent.Idle {
 		d.starting = false
+		d.lastStepText = ""
+		d.lastStepAt = time.Time{}
 		d.EmitLocked(agent.TurnStart{Input: input})
 	}
 	d.EmitLocked(agent.StateChange{State: s})
@@ -2058,4 +2087,56 @@ func Subagent(path string) *transcript.File {
 	return transcript.OpenAgySubagent(path, func(name string, in json.RawMessage) (string, any) {
 		return toolOf(&update{Name: name, RawInput: in})
 	})
+}
+
+var agyQuotaLine = regexp.MustCompile(`^⚠\x{fe0f}? Individual quota reached\.[^\r\n]*\bResets in ([0-9dhms]+(?: [0-9dhms]+)*)\.?$`)
+
+// parseAgyQuotaReset parses the standalone single-line quota exhaustion message agy emits before
+// ending a turn normally with end_turn. Quoted, multiline, or unparseable text returns false.
+func parseAgyQuotaReset(text string) (time.Duration, bool) {
+	line := strings.TrimSpace(text)
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return 0, false
+	}
+	m := agyQuotaLine.FindStringSubmatch(line)
+	if m == nil {
+		return 0, false
+	}
+	compact := strings.ReplaceAll(m[1], " ", "")
+	var total time.Duration
+	var seen [4]bool
+	for i := 0; i < len(compact); {
+		j := i
+		for j < len(compact) && compact[j] >= '0' && compact[j] <= '9' {
+			j++
+		}
+		if j == i || j >= len(compact) {
+			return 0, false
+		}
+		n, err := strconv.ParseInt(compact[i:j], 10, 64)
+		if err != nil || n < 0 {
+			return 0, false
+		}
+		var unit time.Duration
+		var idx int
+		switch compact[j] {
+		case 'd':
+			unit, idx = 24*time.Hour, 0
+		case 'h':
+			unit, idx = time.Hour, 1
+		case 'm':
+			unit, idx = time.Minute, 2
+		case 's':
+			unit, idx = time.Second, 3
+		default:
+			return 0, false
+		}
+		if seen[idx] {
+			return 0, false
+		}
+		seen[idx] = true
+		total += time.Duration(n) * unit
+		i = j + 1
+	}
+	return total, total > 0
 }
