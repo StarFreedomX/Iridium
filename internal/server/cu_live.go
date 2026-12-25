@@ -175,6 +175,10 @@ func (s *Server) cuChannelOf(sessionID string) string {
 // recordCUActivity records the latest model ICU step metadata on the channel,
 // broadcasting lightweight metadata via hub key "cu:<channel>".
 func (s *Server) recordCUActivity(c caller, req api.CURun, targetHost string, res api.CUResult) {
+	s.recordCUActivityWithKind(c, req, targetHost, "", res)
+}
+
+func (s *Server) recordCUActivityWithKind(c caller, req api.CURun, targetHost, kind string, res api.CUResult) {
 	ch := s.cuChannelOf(c.session)
 	if ch == "" {
 		if s.cu.host != nil {
@@ -213,6 +217,7 @@ func (s *Server) recordCUActivity(c caller, req api.CURun, targetHost string, re
 	if res.HostOS != "" {
 		rec.state.OS = res.HostOS
 	}
+	rec.state.Kind = kind
 	rec.state.LiveCap = true
 	if res.Target != "" {
 		rec.state.Target = res.Target
@@ -342,6 +347,25 @@ func (s *Server) cuHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		slices.SortFunc(comps, func(a, b api.CUHostInfo) int { return strings.Compare(a.Name, b.Name) })
 		out = append(out, comps...)
+	}
+	if s.st != nil {
+		if phones, err := s.st.Phones(); err == nil {
+			var phOut []api.CUHostInfo
+			for _, ph := range phones {
+				if s.may(c, store.PhoneMachine(ph.ID), access.NeedBash) != nil {
+					continue
+				}
+				phOut = append(phOut, api.CUHostInfo{
+					Host:      place.At(ph.Name, s.ownName()),
+					Name:      ph.Name,
+					OS:        "android",
+					Kind:      "phone",
+					Supported: true,
+				})
+			}
+			slices.SortFunc(phOut, func(a, b api.CUHostInfo) int { return strings.Compare(a.Name, b.Name) })
+			out = append(out, phOut...)
+		}
 	}
 	type linkCand struct {
 		id   string
@@ -477,6 +501,8 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch at.Kind {
+	case placePhone:
+		s.servePhoneStream(w, r, c, at.ID)
 	case placeNode:
 		if err := s.mayReachNode(c, at.ID); err != nil {
 			s.forbid(w, r, err)

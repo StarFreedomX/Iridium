@@ -1276,6 +1276,8 @@ func toolTagForInject(text string) string {
 	switch {
 	case strings.Contains(text, "icu image attached") || strings.Contains(text, "icu:"):
 		return passthrough.ToolICU
+	case strings.Contains(text, "ipo image attached") || strings.Contains(text, "ipo:"):
+		return passthrough.ToolIPO
 	case strings.Contains(text, "read image attached") || strings.Contains(text, "read:"):
 		return "read"
 	default:
@@ -1714,7 +1716,7 @@ func (d *Driver) update(raw json.RawMessage, replay bool) {
 			text := resultOf(u)
 			if t.parentID == "" {
 				pic := imagesOf(u)
-				if live && pic == nil && (t.name == passthrough.ToolICU || isSteeredRemoteRead(t, text)) {
+				if live && pic == nil && (t.name == passthrough.ToolICU || t.name == passthrough.ToolIPO || isSteeredRemoteRead(t, text)) {
 					pic = d.takeToolImagesLocked(t.name)
 				}
 				if live && pic == nil {

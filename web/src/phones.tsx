@@ -506,6 +506,8 @@ export function AddPhonePage({
             </p>
           )}
 
+          <p className="m-0 px-1 text-xs leading-5 text-ink-3">{t("phones.helperHint")}</p>
+
           <div className="flex justify-end px-1">
             <MainKey type="submit" busy={submitting} disabled={submitting}>
               {t("phones.submit")}
@@ -655,6 +657,12 @@ export function PhoneDetail({
         }
       />
 
+      {p.helperFallback && (
+        <p role="status" className="m-0 px-1 text-xs leading-5 text-ink-3">
+          {t("phones.helperFallback", { reason: fallbackText(p.helperFallback) })}
+        </p>
+      )}
+
       <Block>
         <Field
           label={t("phones.serial")}
@@ -724,4 +732,16 @@ export function PhoneDetail({
       {p.manage && <SureFoot label={t("phones.delete")} sure={t("phones.deleteSure")} run={() => void remove()} />}
     </div>
   );
+}
+
+const FALLBACK_KEYS: Record<string, "phones.fallback.not_built" | "phones.fallback.unsupported_abi" | "phones.fallback.no_write_root" | "phones.fallback.exec_denied" | "phones.fallback.deploy_failed"> = {
+  not_built: "phones.fallback.not_built",
+  unsupported_abi: "phones.fallback.unsupported_abi",
+  no_write_root: "phones.fallback.no_write_root",
+  exec_denied: "phones.fallback.exec_denied",
+  deploy_failed: "phones.fallback.deploy_failed",
+};
+
+function fallbackText(code: string): string {
+  return t(FALLBACK_KEYS[code] ?? "phones.fallback.deploy_failed");
 }

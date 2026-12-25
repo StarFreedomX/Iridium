@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +24,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ipo"
+	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/remote/wire"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -60,6 +65,9 @@ func (hostADBExec) run(ctx context.Context, adbPath string, args ...string) (str
 	cmd.Stderr = &stderr
 	err = cmd.Run()
 	if err != nil {
+		if ctx.Err() != nil {
+			return stdout.String() + "\n" + stderr.String(), ctx.Err()
+		}
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
 			return "", errNoADB
 		}
@@ -144,6 +152,9 @@ func (r remoteADBExec) run(ctx context.Context, adbPath string, args ...string) 
 			stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = run.Stop(stopCtx)
 			cancel()
+			if ctx.Err() != nil {
+				return stdout.String() + "\n" + stderr.String(), ctx.Err()
+			}
 			return "", err
 		}
 		if ev.Gone {
@@ -249,24 +260,8 @@ func probeDeviceProps(ctx context.Context, execer adbExec, adbPath, serial, fall
 	defer cancel()
 	out, err := execer.run(pctx, adbPath, "-s", serial, "shell", phonePropsExpr)
 	if err != nil {
-		var se adbStartError
-		low := strings.ToLower(out)
-		switch {
-		case errors.Is(err, session.ErrOffline):
-			return api.PhoneComputerOffline, "", fallbackModel
-		case errors.Is(err, session.ErrNoShell):
-			return api.PhoneNoShell, "", fallbackModel
-		case errors.Is(err, errNoADB):
-			return api.PhoneNoADB, "", fallbackModel
-		case errors.As(err, &se):
-			return api.PhoneDisconnected, "command_failed", fallbackModel
-		case strings.Contains(low, "unauthorized"):
-			return api.PhoneUnauthorized, "", fallbackModel
-		case strings.Contains(low, "no permissions"):
-			return api.PhoneDisconnected, "no_usb_permission", fallbackModel
-		default:
-			return api.PhoneDisconnected, "offline", fallbackModel
-		}
+		st, rsn, _ := classifyADBCommandError(out, err)
+		return st, rsn, fallbackModel
 	}
 	var vals []string
 	for _, l := range strings.Split(out, "\n") {
@@ -420,18 +415,19 @@ func (s *Server) phoneAPI(p store.Phone, state api.PhoneState, reason, model str
 		adb = p.ADB
 	}
 	return api.Phone{
-		ID:          p.ID,
-		Name:        p.Name,
-		Machine:     p.Machine,
-		MachineName: s.phoneMachineName(p.Machine),
-		Serial:      p.Serial,
-		Model:       model,
-		ADB:         adb,
-		State:       state,
-		Reason:      reason,
-		Master:      s.phoneMaster(p.Machine),
-		Use:         use,
-		Manage:      manage,
+		ID:             p.ID,
+		Name:           p.Name,
+		Machine:        p.Machine,
+		MachineName:    s.phoneMachineName(p.Machine),
+		Serial:         p.Serial,
+		Model:          model,
+		ADB:            adb,
+		State:          state,
+		Reason:         reason,
+		Master:         s.phoneMaster(p.Machine),
+		Use:            use,
+		Manage:         manage,
+		HelperFallback: s.ipo.FallbackReason(p.ID),
 	}
 }
 
@@ -711,6 +707,13 @@ func (s *Server) patchPhone(w http.ResponseWriter, r *http.Request) {
 		s.phoneError(w, r, err)
 		return
 	}
+	if serialChanged || adbChanged {
+		s.ipo.DropPhone(p.ID)
+		if serialChanged {
+			go s.cleanupPhoneHelper(p)
+		}
+	}
+	s.updatePhoneStream(updated)
 	if !serialChanged && !adbChanged {
 		outModel = updated.Model
 	}
@@ -736,7 +739,282 @@ func (s *Server) deletePhone(w http.ResponseWriter, r *http.Request) {
 		s.phoneError(w, r, err)
 		return
 	}
+	s.ipo.DropPhone(p.ID)
+	s.stopPhoneStream(p.ID)
+	go s.cleanupPhoneHelper(p)
 	s.recheckLeases()
 	s.terminalsChanged()
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) findPhoneByName(name string) (store.Phone, bool) {
+	if s.st == nil {
+		return store.Phone{}, false
+	}
+	all, err := s.st.Phones()
+	if err != nil {
+		return store.Phone{}, false
+	}
+	want := gate.NameKey(name)
+	for _, p := range all {
+		if gate.NameKey(p.Name) == want {
+			return p, true
+		}
+	}
+	return store.Phone{}, false
+}
+
+func (s *Server) phoneNoTermErr(ref, phoneID string) error {
+	label := ref
+	compRef := ""
+	if s.st != nil {
+		if ph, err := s.st.Phone(phoneID); err == nil {
+			label = place.At(ph.Name, s.ownName())
+			compRef = place.At(s.phoneMachineName(ph.Machine), s.ownName())
+		}
+	}
+	if compRef != "" {
+		return fault.New(fault.BadPlace, label+" 是手机，没有独立终端和文件目录；查看屏幕请用 ipo，如需直接运行 adb 请在 "+compRef+" 上操作")
+	}
+	return fault.New(fault.BadPlace, label+" 是手机，没有独立终端和文件目录；查看屏幕请用 ipo")
+}
+
+func (s *Server) phoneUseICUMsg(ref, phoneID string) string {
+	if s.st != nil {
+		if ph, err := s.st.Phone(phoneID); err == nil {
+			return place.At(ph.Name, s.ownName()) + " 是安卓手机，请改用 ipo"
+		}
+	}
+	return ref + " 是安卓手机，请改用 ipo"
+}
+
+func (s *Server) phoneExecTarget(p store.Phone) (ipo.Target, ipo.Runner) {
+	return ipo.Target{ID: p.ID, Name: p.Name, Serial: p.Serial, ADBPath: p.ADB}, s.phoneRunner(p.Machine)
+}
+
+func (s *Server) cleanupPhoneHelper(p store.Phone) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	target, runner := s.phoneExecTarget(p)
+	ipo.CleanupHelper(ctx, target, runner)
+}
+
+func (s *Server) phoneRunner(machine string) ipo.Runner {
+	if machine == store.Host {
+		return hostIPORunner{}
+	}
+	return remoteIPORunner{s: s, machine: machine}
+}
+
+type hostIPORunner struct{}
+
+// classifyADBCommandError maps connection/start errors and recognizable adb output to Step 1
+// phone states. matched is false when only a generic non-zero exit was returned.
+func classifyADBCommandError(out string, err error) (state api.PhoneState, reason string, matched bool) {
+	var se adbStartError
+	low := strings.ToLower(out)
+	switch {
+	case errors.Is(err, session.ErrOffline):
+		return api.PhoneComputerOffline, "", true
+	case errors.Is(err, session.ErrNoShell):
+		return api.PhoneNoShell, "", true
+	case errors.Is(err, errNoADB):
+		return api.PhoneNoADB, "", true
+	case errors.As(err, &se):
+		return api.PhoneDisconnected, "command_failed", true
+	case strings.Contains(low, "unauthorized"):
+		return api.PhoneUnauthorized, "", true
+	case strings.Contains(low, "no permissions"):
+		return api.PhoneDisconnected, "no_usb_permission", true
+	case strings.Contains(low, "device offline"):
+		return api.PhoneDisconnected, "offline", true
+	case isADBDeviceMissing(low):
+		return api.PhoneDisconnected, "", true
+	default:
+		return api.PhoneDisconnected, "offline", false
+	}
+}
+
+// isADBDeviceMissing reports whether adb itself said the target phone is missing,
+// avoiding false matches on phone-side shell errors such as "sh: foo: not found".
+func isADBDeviceMissing(low string) bool {
+	if strings.Contains(low, "no devices/emulators found") || strings.Contains(low, "no devices found") {
+		return true
+	}
+	for _, line := range strings.Split(low, "\n") {
+		t := strings.TrimSpace(line)
+		if (strings.HasPrefix(t, "adb:") || strings.HasPrefix(t, "error:")) &&
+			strings.Contains(t, "device ") && strings.Contains(t, " not found") {
+			return true
+		}
+	}
+	return false
+}
+
+// phoneStateCodeText returns the canonical error code and Chinese Step 1 text (matching zh.ts).
+func phoneStateCodeText(state api.PhoneState, reason string) (code, text string) {
+	switch state {
+	case api.PhoneComputerOffline:
+		return "computer_offline", "电脑离线"
+	case api.PhoneNoShell:
+		return "no_shell", "电脑未开命令行"
+	case api.PhoneUnauthorized:
+		return "unauthorized", "手机上还没允许调试"
+	case api.PhoneNoADB:
+		return "no_adb", "电脑上没有 adb"
+	}
+	switch reason {
+	case "no_usb_permission":
+		return "no_usb_permission", "手机没连上 · 没有 USB 权限"
+	case "offline":
+		return "offline", "手机没连上 · 设备离线"
+	case "command_failed":
+		return "command_failed", "电脑命令启动失败"
+	default:
+		return "disconnected", "手机没连上"
+	}
+}
+
+func classifyIPOFailure(ctx context.Context, execer adbExec, t ipo.Target, out string, err error) (string, string) {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout", "手机响应超时"
+	}
+	if st, rsn, matched := classifyADBCommandError(out, err); matched {
+		return phoneStateCodeText(st, rsn)
+	}
+	// Generic non-zero exit (e.g. shell exited 1 with no stderr): run one short devices -l probe.
+	dctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	devOut, devErr := execer.run(dctx, t.ADBPath, "devices", "-l")
+	if devErr != nil {
+		if errors.Is(devErr, context.DeadlineExceeded) {
+			return "timeout", "手机响应超时"
+		}
+		if st, rsn, matched := classifyADBCommandError(devOut, devErr); matched {
+			return phoneStateCodeText(st, rsn)
+		}
+		return phoneStateCodeText(api.PhoneDisconnected, "")
+	}
+	for _, row := range parseADBDevices(devOut) {
+		if row.serial == t.Serial {
+			if row.state == api.PhoneReady {
+				return "phone_command_failed", "手机上的命令执行失败"
+			}
+			return phoneStateCodeText(row.state, row.reason)
+		}
+	}
+	return phoneStateCodeText(api.PhoneDisconnected, "")
+}
+
+func (hostIPORunner) Run(ctx context.Context, adbPath string, args ...string) (string, error) {
+	return (hostADBExec{}).run(ctx, adbPath, args...)
+}
+
+func (hostIPORunner) ClassifyError(ctx context.Context, t ipo.Target, out string, err error) (string, string) {
+	return classifyIPOFailure(ctx, hostADBExec{}, t, out, err)
+}
+
+func (hostIPORunner) PushHelper(ctx context.Context, adbPath, serial string, gz []byte, remoteGzPath string) error {
+	f, err := os.CreateTemp("", ".iridium-ipo-*.gz")
+	if err != nil {
+		return err
+	}
+	path := f.Name()
+	defer os.Remove(path)
+	if _, err := f.Write(gz); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	_, err = (hostADBExec{}).run(ctx, adbPath, "-s", serial, "push", path, remoteGzPath)
+	return err
+}
+
+type remoteIPORunner struct {
+	s       *Server
+	machine string
+}
+
+func (r remoteIPORunner) Run(ctx context.Context, adbPath string, args ...string) (string, error) {
+	return (remoteADBExec{s: r.s, machine: r.machine}).run(ctx, adbPath, args...)
+}
+
+func (r remoteIPORunner) ClassifyError(ctx context.Context, t ipo.Target, out string, err error) (string, string) {
+	return classifyIPOFailure(ctx, remoteADBExec{s: r.s, machine: r.machine}, t, out, err)
+}
+
+func (r remoteIPORunner) PushHelper(ctx context.Context, adbPath, serial string, gz []byte, remoteGzPath string) error {
+	if r.s.Remote == nil {
+		return session.ErrOffline
+	}
+	mc := r.s.Remote.Find(r.machine)
+	if mc == nil {
+		return session.ErrOffline
+	}
+	hi, ok := mc.Hello()
+	if !ok || hi == nil {
+		return session.ErrOffline
+	}
+	if len(hi.Roots) == 1 && hi.Roots[0] == "" {
+		return ipo.ErrNoWriteRoot
+	}
+	var tok [6]byte
+	_, _ = rand.Read(tok[:])
+	fname := ".iridium-ipo-" + hex.EncodeToString(tok[:]) + ".gz"
+	var tmpPath string
+	var scope []string
+	if len(hi.Roots) == 0 {
+		if hi.OS == "windows" {
+			tmpPath = strings.TrimRight(hi.Home, "\\/") + "\\AppData\\Local\\Temp\\" + fname
+		} else {
+			tmpPath = "/tmp/" + fname
+		}
+	} else {
+		sep := cmp.Or(hi.Sep, "/")
+		tmpPath = strings.TrimRight(hi.Roots[0], "\\/") + sep + fname
+		scope = hi.Roots
+	}
+	if mc.Has(wire.CapWritePart) {
+		upload := "ipo-" + hex.EncodeToString(tok[:])
+		const chunkSize = 256 * 1024
+		for off := 0; off < len(gz); off += chunkSize {
+			end := min(off+chunkSize, len(gz))
+			if err := mc.WritePart(ctx, tmpPath, upload, int64(off), gz[off:end], scope...); err != nil {
+				_ = mc.WriteDrop(ctx, tmpPath, upload)
+				return err
+			}
+		}
+		sum := sha256.Sum256(gz)
+		if err := mc.WriteDone(ctx, tmpPath, upload, hex.EncodeToString(sum[:]), true, scope...); err != nil {
+			_ = mc.WriteDrop(ctx, tmpPath, upload)
+			return err
+		}
+	} else {
+		if err := mc.WriteFile(ctx, tmpPath, gz, true, scope...); err != nil {
+			return err
+		}
+	}
+	defer func() {
+		rmCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var shell, line string
+		if hi.OS == "windows" {
+			shell = cmdline.PS
+			line = "Remove-Item -LiteralPath " + psQuote(tmpPath) + " -Force -ErrorAction SilentlyContinue"
+		} else {
+			shell = cmdline.Sh
+			line = "rm -f " + shQuote(tmpPath)
+		}
+		if run, err := mc.Run(rmCtx, shell, line, "", nil); err == nil {
+			for {
+				if _, err := run.Next(rmCtx); err != nil {
+					break
+				}
+			}
+		}
+	}()
+	_, err := (remoteADBExec{s: r.s, machine: r.machine}).run(ctx, adbPath, "-s", serial, "push", tmpPath, remoteGzPath)
+	return err
 }

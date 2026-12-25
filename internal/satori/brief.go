@@ -237,6 +237,8 @@ func briefInput(name, raw string) string {
 		copyStr(1000, "code")
 	case "icu", "mcp__ir__icu", "mcp_ir_icu":
 		copyStr(240, "computer", "script")
+	case "ipo", "mcp__ir__ipo", "mcp_ir_ipo":
+		copyStr(240, "phone", "script")
 	case "see", "mcp__ir__see", "mcp_ir_see":
 		copyStr(64, "crop")
 		if ps, ok := in["paths"].([]any); ok {

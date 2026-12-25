@@ -302,11 +302,13 @@ var accessTable = map[string]accessRow{
 	"PUT internal/machines/{m}/access/{who}":    {who: "HMS"},
 	"DELETE internal/machines/{m}/access/{who}": {who: "HMS"},
 	"PUT internal/machines/{m}/master":          {who: "H", body: `{"who":"$KUMO"}`},
-	"GET internal/phones":                        {who: "HMSGNA"},
-	"GET internal/phones/attached":               {who: "HMSGN"},
-	"POST internal/phones":                       {who: "HMSGN"},
-	"PATCH internal/phones/{id}":                 {who: "HMSGN", nf: true},
-	"DELETE internal/phones/{id}":                {who: "HMSGN", nf: true},
+	"GET internal/phones":                       {who: "HMSGNA"},
+	"GET internal/phones/attached":              {who: "HMSGN"},
+	"POST internal/phones":                      {who: "HMSGN"},
+	"PATCH internal/phones/{id}":                {who: "HMSGN", nf: true},
+	"DELETE internal/phones/{id}":               {who: "HMSGN", nf: true},
+	"POST internal/phones/run":                  {who: "HMSGNALK"},
+	"GET internal/phones/stream":                {who: "HMSGNALK", skip: true},
 	"PUT internal/apps/{id}/owner":              {who: "HMS", body: `{"clear":true}`},
 	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Member).
 

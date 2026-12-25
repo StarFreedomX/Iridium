@@ -33,6 +33,7 @@ fi
 [ -f internal/webui/dist/index.html ] || { echo "push-test: no web build in internal/webui/dist" >&2; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+GO="$GO" sh scripts/build-ipo-helper.sh
 CGO_ENABLED=0 "$GO" build -trimpath \
 	-ldflags "-s -w -X github.com/kumoSleeping/iridium/internal/version.Version=$version" \
 	-o "$tmp/iridium" ./cmd/iridium

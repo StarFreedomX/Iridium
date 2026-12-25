@@ -146,6 +146,11 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
+	"ipo": `usage: ir ipo <phone>@<node> [--no-image] [--session name] [--no-zones] [--save path] [<script> | <<'EOF']
+  View the screen of an added Android phone (read-only for now; for computers use ir icu).
+  Runs the script the ipo tool takes and prints its text; --save writes the picture. An agent calls the ipo tool, which gives it the picture.
+  Script, one command a line: shot, zoom <A..F | label like C4 or U3 | x,y,w,h> [--size N], ui.
+`,
 	"icu": `usage: ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
        ir icu on|off
   Iridium Computer Use: see and operate app windows on macOS, Windows or Linux, on this computer, a Link node's host or a computer connection with Computer Use on. on|off: this computer's own.

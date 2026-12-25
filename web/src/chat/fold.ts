@@ -110,7 +110,7 @@ const NAMES: Record<string, Kind> = {
 export function kindOf(name = ""): Kind {
   const key = name.toLowerCase();
   if (key === "ir_code" || key === "mcp__ir__ir_code" || key === "mcp_ir_ir_code") return "code";
-  if (key === "icu" || key === "mcp__ir__icu" || key === "mcp_ir_icu") return "computer";
+  if (key === "icu" || key === "mcp__ir__icu" || key === "mcp_ir_icu" || key === "ipo" || key === "mcp__ir__ipo" || key === "mcp_ir_ipo") return "computer";
   if (key === "see" || key === "mcp__ir__see" || key === "mcp_ir_see") return "image";
   return key.startsWith("mcp__") ? "mcp" : (NAMES[key] ?? "other");
 }
@@ -120,6 +120,7 @@ export function kindOf(name = ""): Kind {
 export function toolLabel(name = ""): string {
   const key = name.toLowerCase();
   const kind = kindOf(name);
+  if (key === "ipo" || key === "mcp__ir__ipo" || key === "mcp_ir_ipo") return "ipo";
   if (kind === "computer") return "icu";
   if (kind === "code") return "";
   if (key === "see" || key === "mcp__ir__see" || key === "mcp_ir_see") return "see";
@@ -277,7 +278,7 @@ export function argOf(t: { name?: string; input?: string }, cwd?: string): { arg
     const first = source.split("\n").map((line) => line.trim()).find((line) => line && !line.startsWith("// @options:") && !line.startsWith("```"));
     return { arg: first ?? "", code: true };
   }
-  if (kindOf(name) === "computer") return { arg: [str("computer"), str("script")?.split("\n")[0]].filter(Boolean).join(" · "), code: true };
+  if (kindOf(name) === "computer") return { arg: [str("computer", "phone"), str("script")?.split("\n")[0]].filter(Boolean).join(" · "), code: true };
   if (toolLabel(t.name) === "see" && Array.isArray(i.paths)) {
     const paths = i.paths.filter((p): p is string => typeof p === "string" && p !== "").map((p) => rel(p, cwd));
     if (paths.length) {

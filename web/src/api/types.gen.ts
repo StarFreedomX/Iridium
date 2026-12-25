@@ -3080,6 +3080,7 @@ export interface CUHostInfo {
   host: string;
   name: string;
   os?: string;
+  kind?: string;
   supported: boolean;
   local?: boolean;
 }
@@ -3110,6 +3111,7 @@ export interface CULiveState {
   active: boolean;
   host?: string;
   os?: string;
+  kind?: string;
   liveCap: boolean;
   windowId?: number /* uint32 */;
   displayId?: number /* uint32 */;
@@ -3147,7 +3149,9 @@ export interface CUStreamHeader {
   fps?: number /* float64 */;
   bytes?: number /* int */;
   patches?: CUStreamPatch[];
+  errorCode?: string;
   error?: string;
+  clear?: boolean;
 }
 /**
  * CUMark coordinates are pixels of the returned image.
@@ -4044,6 +4048,15 @@ export const PhoneUnauthorized: PhoneState = "unauthorized";
 export const PhoneNoShell: PhoneState = "no_shell";
 export const PhoneNoADB: PhoneState = "no_adb";
 export const PhoneTooOld: PhoneState = "too_old";
+export const PhoneFallbackNotBuilt = "not_built";
+export const PhoneFallbackUnsupportedABI = "unsupported_abi";
+export const PhoneFallbackNoWriteRoot = "no_write_root";
+export const PhoneFallbackExecDenied = "exec_denied";
+export const PhoneFallbackDeployFailed = "deploy_failed";
+/**
+ * Language-neutral codes for Phone.HelperFallback (translated in web/src/i18n).
+ */
+export type PhoneFallback = typeof PhoneFallbackNotBuilt | typeof PhoneFallbackUnsupportedABI | typeof PhoneFallbackNoWriteRoot | typeof PhoneFallbackExecDenied | typeof PhoneFallbackDeployFailed;
 export interface Phone {
   id: string;
   name: string;
@@ -4057,6 +4070,7 @@ export interface Phone {
   master?: string;
   use?: boolean;
   manage?: boolean;
+  helperFallback?: string;
 }
 export interface Phones {
   phones: Phone[];
@@ -4082,6 +4096,14 @@ export interface PhonePatch {
   name?: string;
   serial?: string;
   adb?: string;
+}
+export interface PhoneRun {
+  phone: string;
+  script: string;
+  image?: boolean;
+  session?: string;
+  noZones?: boolean;
+  by?: CUBy;
 }
 
 //////////

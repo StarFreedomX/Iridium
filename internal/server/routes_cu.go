@@ -146,6 +146,8 @@ func (s *Server) cuRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch at.Kind {
+	case placePhone:
+		refuse(w, fault.BadPlace, s.phoneUseICUMsg(ref, at.ID))
 	case placeCaller:
 		// The node that called the turn holds the person's login (and routes 3-node places onward).
 		req.Computer = at.ID
@@ -409,6 +411,8 @@ func (s *Server) cuInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch at.Kind {
+	case placePhone:
+		refuse(w, fault.BadPlace, s.phoneUseICUMsg(ref, at.ID))
 	case placeCaller:
 		req.Computer = at.ID
 		setJSON(r, req)

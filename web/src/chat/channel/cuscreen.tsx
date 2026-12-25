@@ -18,6 +18,7 @@ import {
   MousePointerClick,
   Pause,
   Play,
+  Smartphone,
   ZoomIn,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -27,6 +28,7 @@ import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/
 import { Choose, type ChooseOption } from "../../choose";
 import { cuHostsQ, useApps, useHostAccess, useMachines } from "../../data";
 import { t, useLang } from "../../i18n";
+import { phoneStateText } from "../../phones";
 import { MachineFace, type Machine } from "../../machines";
 import { farNode, NODE_TYPE } from "../../node";
 import { useAhead } from "../../prefetch";
@@ -110,6 +112,7 @@ function warmKeepMs(docVisible?: boolean): number {
 interface StreamOpts {
   visible: boolean;
   paused: boolean;
+  isPhone?: boolean;
   computer?: string;
   channel?: string;
   windowId?: number;
@@ -125,6 +128,7 @@ interface SlotSubscriber {
 interface StreamSlot {
   key: string;
   targetKey: string;
+  isPhone: boolean;
   buffer: HTMLCanvasElement;
   stats: StreamStats;
   runningUrl: string;
@@ -163,6 +167,28 @@ function blitCanvas(src: HTMLCanvasElement, dst: HTMLCanvasElement): boolean {
 function publishSlotStats(slot: StreamSlot, next: StreamStats) {
   slot.stats = next;
   slot.subs.forEach((sub) => sub.onStats(next));
+}
+
+function clearSlotCanvas(slot: StreamSlot) {
+  slot.buffer.width = 0;
+  slot.buffer.height = 0;
+  slot.subs.forEach((sub) => {
+    const dst = sub.getCanvas();
+    if (dst) {
+      const ctx = dst.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, dst.width, dst.height);
+    }
+  });
+}
+
+function clearTargetFrames(slot: StreamSlot) {
+  clearSlotCanvas(slot);
+  if (!slot.targetKey) return;
+  for (const sl of slotPool.values()) {
+    if (sl === slot || sl.targetKey !== slot.targetKey) continue;
+    clearSlotCanvas(sl);
+    publishSlotStats(sl, { ...sl.stats, hasFrame: false, frameW: 0, frameH: 0, fps: 0 });
+  }
 }
 
 function stopSlotStream(slot: StreamSlot, nextStatus?: StreamStatus) {
@@ -225,6 +251,10 @@ function tightenHiddenWarmTimers() {
   const now = Date.now();
   for (const sl of slotPool.values()) {
     if (sl.subs.size === 0 && (sl.ac !== null || sl.retryTimer !== undefined)) {
+      if (sl.isPhone) {
+        stopSlotStream(sl, "idle");
+        continue;
+      }
       const elapsed = sl.lastDetachedAt > 0 ? Math.max(0, now - sl.lastDetachedAt) : 0;
       const delay = Math.max(0, CU_STREAM_HIDDEN_WARM_MS - elapsed);
       clearTimeout(sl.warmTimer);
@@ -241,11 +271,13 @@ function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarg
     slotPool.delete(key);
     slotPool.set(key, slot);
     slot.targetKey = tKey;
+    if (opts.isPhone) slot.isPhone = true;
   } else {
     const buf = typeof document !== "undefined" ? document.createElement("canvas") : ({ width: 0, height: 0, getContext: () => null } as unknown as HTMLCanvasElement);
     slot = {
       key,
       targetKey: tKey,
+      isPhone: !!opts.isPhone,
       buffer: buf,
       stats: {
         ...EMPTY_STATS,
@@ -320,8 +352,19 @@ function startSlotStream(slot: StreamSlot, url: string) {
         } catch {
           // Non-JSON error body.
         }
-        if (!isStale()) publishSlotStats(slot, { ...slot.stats, status: "error", error: msg, fps: 0 });
-        if (res.status === 401 || res.status === 403 || res.status === 501) {
+        const revoked = res.status === 401 || res.status === 403;
+        const clearFrame = revoked || (res.status === 501 && slot.isPhone);
+        if (!isStale()) {
+          if (clearFrame) clearTargetFrames(slot);
+          publishSlotStats(slot, {
+            ...slot.stats,
+            status: "error",
+            error: msg,
+            fps: 0,
+            ...(clearFrame ? { hasFrame: false, frameW: 0, frameH: 0 } : {}),
+          });
+        }
+        if (revoked || res.status === 501) {
           if (!isStale()) {
             slot.ac = null;
             slot.runningUrl = "";
@@ -344,8 +387,18 @@ function startSlotStream(slot: StreamSlot, url: string) {
           if (isStale()) break;
           const h = pkt.header;
           if (h.kind === "keepalive") continue;
+          if (h.os === "android") slot.isPhone = true;
           if (h.kind === "error") {
-            publishSlotStats(slot, { ...slot.stats, status: "error", error: h.error || t("cu.offline"), fps: 0 });
+            const clearFrame = !!h.clear || slot.isPhone || slot.stats.os === "android" || h.os === "android";
+            if (clearFrame) clearTargetFrames(slot);
+            publishSlotStats(slot, {
+              ...slot.stats,
+              status: "error",
+              error: h.errorCode ? phoneErrorText(h.errorCode, h.error) : h.error || t("cu.offline"),
+              fps: 0,
+              ...(clearFrame ? { hasFrame: false, frameW: 0, frameH: 0 } : {}),
+              ...(h.os ? { os: h.os } : {}),
+            });
             continue;
           }
           const painted = await paintCUPacket(slot.buffer, pkt, isStale);
@@ -457,11 +510,15 @@ function useCUStream(
     }
 
     if (!active) {
-      // Hidden due to session toggle or background tab: keep warm if already connected, schedule idle close.
-      if ((slot.ac !== null || slot.retryTimer !== undefined) && slot.subs.size === 0 && !slot.warmTimer) {
-        slot.lastDetachedAt = Date.now();
-        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible));
-        trimSlotCaches();
+      // Phones stop capturing immediately when detached/hidden; computers keep a short warm connection.
+      if (slot.subs.size === 0 && (slot.ac !== null || slot.retryTimer !== undefined)) {
+        if (slot.isPhone) {
+          stopSlotStream(slot, "idle");
+        } else if (!slot.warmTimer) {
+          slot.lastDetachedAt = Date.now();
+          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs(docVisible));
+          trimSlotCaches();
+        }
       }
       if (!docVisible) {
         tightenHiddenWarmTimers();
@@ -500,13 +557,17 @@ function useCUStream(
     return () => {
       slot.subs.delete(sub);
       if (slot.subs.size === 0 && (slot.ac !== null || slot.retryTimer !== undefined)) {
-        slot.lastDetachedAt = Date.now();
         clearTimeout(slot.warmTimer);
-        slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs());
-        trimSlotCaches();
+        if (slot.isPhone) {
+          stopSlotStream(slot, "idle");
+        } else {
+          slot.lastDetachedAt = Date.now();
+          slot.warmTimer = setTimeout(() => stopSlotStream(slot, "idle"), warmKeepMs());
+          trimSlotCaches();
+        }
       }
     };
-  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -592,6 +653,13 @@ function HostFace({
   apps?: readonly App[];
   machines: readonly Machine[];
 }) {
+  if (host.kind === "phone" || host.os === "android") {
+    return (
+      <span className="g-disc grid shrink-0 place-items-center rounded-full text-ink-2" style={{ width: size, height: size }}>
+        <Smartphone size={Math.round(size * 0.56)} aria-hidden="true" />
+      </span>
+    );
+  }
   if (host.local) return <ServerFace size={size} badge={false} />;
   if (host.host.startsWith("host@")) {
     const nodeApp = apps?.find((a) => a.type === NODE_TYPE && a.name === host.name);
@@ -861,16 +929,25 @@ export function CUScreenOverlay({
   const streamChannel = !effectivePicked && !!live?.host ? id : undefined;
   const hasTarget = !!(effectiveHost || streamChannel);
 
-  const tier: StreamTier = !expanded ? "mini" : controlling || highFps ? "high" : "large";
+  const selectedInfo = allHosts.find((h) => h.host === effectiveHost);
+  const knownPhone = selectedInfo?.kind === "phone" || (followChannelTarget && live?.kind === "phone");
+  const tier: StreamTier = !expanded ? "mini" : (controlling && !knownPhone) || (highFps && !knownPhone) ? "high" : "large";
   const stats = useCUStream(canvasRef, {
     visible,
     paused,
+    isPhone: knownPhone,
     computer: effectiveHost || undefined,
     channel: streamChannel,
     windowId: effectiveWindow,
     displayId: effectiveDisplay,
     tier,
   });
+  const isPhone = knownPhone || stats.os === "android";
+  const activeControl = controlling && !isPhone;
+  useEffect(() => {
+    if (isPhone && controlling) setControlling(false);
+    if (isPhone && highFps) setHighFps(false);
+  }, [isPhone, controlling, highFps]);
 
   // Measure the outer stage box so the inner image frame matches exact rendered pixels (zero cursor drift).
   useEffect(() => {
@@ -1367,7 +1444,7 @@ export function CUScreenOverlay({
   }));
 
   const rawRatio = stats.frameW > 0 && stats.frameH > 0 ? stats.frameW / stats.frameH : 16 / 10;
-  const stageAspect = !expanded ? Math.max(1.25, Math.min(2.1, rawRatio)) : Math.max(0.55, Math.min(2.5, rawRatio));
+  const stageAspect = !expanded ? Math.max(isPhone ? 0.5 : 1.25, Math.min(2.1, rawRatio)) : Math.max(isPhone ? 0.4 : 0.55, Math.min(2.5, rawRatio));
   const frameBoxStyle =
     stageSize.w > 0 && stageSize.h > 0
       ? (() => {
@@ -1419,10 +1496,16 @@ export function CUScreenOverlay({
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",
         !expanded
           ? phone
-            ? "inset-x-2 top-11.5 z-20"
+            ? isPhone
+            ? "inset-x-2 top-11.5 z-20 max-h-[min(58dvh,calc(100%-var(--phone-stage-foot)-3.125rem))]"
+            : "inset-x-2 top-11.5 z-20"
+            : isPhone
+            ? "top-13 right-3 z-20 w-[clamp(13.5rem,20%,17rem)] max-h-[calc(100%-3.75rem)] max-w-[calc(100%-1.5rem)]"
             : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
           : phone
-            ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
+            ? isPhone
+            ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-var(--phone-stage-foot)-3.125rem)]"
+            : "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
             : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
         controlling && "overscroll-none",
       )}
@@ -1444,7 +1527,7 @@ export function CUScreenOverlay({
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          {expanded && !phone && !controlling && (
+          {expanded && !phone && !isPhone && !activeControl && (
             <Tip label={t("cu.highFps")} side="bottom">
               <button
                 type="button"
@@ -1462,19 +1545,19 @@ export function CUScreenOverlay({
             </Tip>
           )}
 
-          {expanded ? (
+          {!isPhone && (expanded ? (
             <button
               type="button"
-              disabled={!hasTarget && !controlling}
-              aria-pressed={controlling}
+              disabled={!hasTarget && !activeControl}
+              aria-pressed={activeControl}
               onClick={() => toggleControl()}
               className={cn(
                 "g-press flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40 pointer-coarse:h-7",
-                controlling && "g-picked font-medium text-ink",
+                activeControl && "g-picked font-medium text-ink",
               )}
             >
-              {controlling ? <span aria-hidden className="size-1.5 rounded-full bg-run" /> : <MousePointerClick size={12} />}
-              <span>{controlling ? t("cu.exitControl") : t("cu.control")}</span>
+              {activeControl ? <span aria-hidden className="size-1.5 rounded-full bg-run" /> : <MousePointerClick size={12} />}
+              <span>{activeControl ? t("cu.exitControl") : t("cu.control")}</span>
             </button>
           ) : (
             <Tip label={t("cu.control")} side="bottom">
@@ -1488,7 +1571,7 @@ export function CUScreenOverlay({
                 <MousePointerClick size={11} />
               </button>
             </Tip>
-          )}
+          ))}
 
           {expanded && (
             <Tip label={paused ? t("cu.resume") : t("cu.pause")} side="bottom">
@@ -1529,27 +1612,27 @@ export function CUScreenOverlay({
       <div
         ref={stageRef}
         data-cu-stage=""
-        tabIndex={controlling ? 0 : -1}
+        tabIndex={isPhone ? undefined : activeControl ? 0 : -1}
         onDoubleClick={() => {
-          if (!controlling) setExpanded((v) => !v);
+          if (!activeControl) setExpanded((v) => !v);
         }}
-        onContextMenu={(e) => {
-          if (controlling) e.preventDefault();
+        onContextMenu={isPhone ? undefined : (e) => {
+          if (activeControl) e.preventDefault();
         }}
-        onPointerDown={onControlPointerDown}
-        onPointerMove={onControlPointerMove}
-        onPointerUp={onControlPointerUp}
-        onPointerCancel={onControlPointerCancel}
-        onKeyDown={(e) => void onStageKeyDown(e)}
-        onPaste={onStagePaste}
+        onPointerDown={isPhone ? undefined : onControlPointerDown}
+        onPointerMove={isPhone ? undefined : onControlPointerMove}
+        onPointerUp={isPhone ? undefined : onControlPointerUp}
+        onPointerCancel={isPhone ? undefined : onControlPointerCancel}
+        onKeyDown={isPhone ? undefined : (e) => void onStageKeyDown(e)}
+        onPaste={isPhone ? undefined : onStagePaste}
         style={{
           aspectRatio: String(stageAspect),
           background: "oklch(0.12 0 0)",
-          boxShadow: controlling ? "inset 0 0 0 1px var(--run)" : undefined,
+          boxShadow: activeControl ? "inset 0 0 0 1px var(--run)" : undefined,
         }}
         className={cn(
           "relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden outline-none",
-          controlling ? "touch-none cursor-crosshair" : "touch-manipulation cursor-pointer",
+          isPhone ? "cursor-default" : activeControl ? "touch-none cursor-crosshair" : "touch-manipulation cursor-pointer",
         )}
       >
         <div
@@ -1568,7 +1651,7 @@ export function CUScreenOverlay({
           <canvas ref={canvasRef} className="block size-full" />
 
           {/* Virtual RDP trackpad pointer on phone control mode. */}
-          {controlling && phone && touchMode === "trackpad" && (
+          {activeControl && phone && touchMode === "trackpad" && (
             <span
               aria-hidden
               data-cu-cursor=""
@@ -1592,7 +1675,7 @@ export function CUScreenOverlay({
           )}
 
           {/* Takes the desktop's keyboard; seen only while an input method composes in it. */}
-          {controlling && !phone && (
+          {activeControl && !phone && (
             <input
               ref={deskInputRef}
               type="text"
@@ -1612,17 +1695,28 @@ export function CUScreenOverlay({
         </div>
 
         {!stats.hasFrame && (
-          <span
-            className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
-            style={{ color: "oklch(0.86 0 0)" }}
-          >
-            {stats.status === "error" ? stats.error || t("cu.offline") : statusLabel(stats.status, hasTarget)}
-          </span>
+          stats.status === "error" ? (
+            <span
+              role="status"
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
+              style={{ color: "oklch(0.86 0 0)" }}
+            >
+              {stats.error || t("cu.offline")}
+            </span>
+          ) : (
+            <span
+              className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
+              style={{ color: "oklch(0.86 0 0)" }}
+            >
+              {statusLabel(stats.status, hasTarget)}
+            </span>
+          )
         )}
       </div>
 
       {/* Single-row horizontally scrollable touch toolbar on vertical screens while controlling. */}
-      {expanded && controlling && phone && (
+      {expanded && activeControl && phone && (
         <div
           data-cu-touchbar=""
           className="no-bar flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-t border-edge px-1.5 py-1.5 text-xs"
@@ -1768,4 +1862,17 @@ export function CUScreenOverlay({
       )}
     </aside>
   );
+}
+
+function phoneErrorText(code: string, fallback?: string): string {
+  if (code === "timeout" || code === "screen_off" || code === "secure" || code === "phone_command_failed") {
+    return t(`phones.state.${code}`);
+  }
+  if (code === "no_usb_permission" || code === "offline" || code === "command_failed") {
+    return phoneStateText("disconnected", code);
+  }
+  if (code === "disconnected" || code === "unauthorized" || code === "computer_offline" || code === "no_shell" || code === "no_adb") {
+    return phoneStateText(code);
+  }
+  return fallback || t("cu.offline");
 }

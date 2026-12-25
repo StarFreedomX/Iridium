@@ -63,6 +63,7 @@ type CUHostInfo struct {
 	Host      string `json:"host"`
 	Name      string `json:"name"`
 	OS        string `json:"os,omitempty"`
+	Kind      string `json:"kind,omitempty"`
 	Supported bool   `json:"supported"`
 	Local     bool   `json:"local,omitempty"`
 }
@@ -91,6 +92,7 @@ type CULiveState struct {
 	Active    bool       `json:"active"`
 	Host      string     `json:"host,omitempty"`
 	OS        string     `json:"os,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
 	LiveCap   bool       `json:"liveCap"`
 	WindowID  uint32     `json:"windowId,omitempty"`
 	DisplayID uint32     `json:"displayId,omitempty"`
@@ -126,7 +128,9 @@ type CUStreamHeader struct {
 	FPS       float64         `json:"fps,omitempty"`
 	Bytes     int             `json:"bytes,omitempty"`
 	Patches   []CUStreamPatch `json:"patches,omitempty"`
+	ErrorCode string          `json:"errorCode,omitempty"`
 	Error     string          `json:"error,omitempty"`
+	Clear     bool            `json:"clear,omitempty"`
 }
 
 // CUMark coordinates are pixels of the returned image.
