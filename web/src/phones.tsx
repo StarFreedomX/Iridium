@@ -264,10 +264,14 @@ function AttachedPhoneList({
                   </Disc>
                 }
                 name={
-                  <>
-                    <span className="truncate">{d.model || d.serial}</span>
-                    <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{d.serial}</span>
-                  </>
+                  d.model && d.model !== d.serial ? (
+                    <>
+                      <span className="truncate">{d.model}</span>
+                      <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{d.serial}</span>
+                    </>
+                  ) : (
+                    <span className="truncate font-mono text-ink">{d.serial}</span>
+                  )
                 }
                 line={
                   <>
