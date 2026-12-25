@@ -72,8 +72,8 @@ type App struct {
 	// Owner: whose computer or Bot it is, the login of this node that created or allowed its pairing
 	// (or set it later, PUT /v1/internal/apps/{id}/owner).
 	Owner *AppOwner `json:"owner,omitempty"`
-	// Users: the logins of this node (IDs) a computer is shared with besides its owner
-	// through the machine roster ("*": every login with host bash). The owner can see all shares.
+	// Users: the logins a computer is shared with besides its owner through the machine roster: this
+	// node's by their IDs ("*": every one), another's by its whole ID. The owner can see all shares.
 	Users []string `json:"users,omitempty"`
 	// Node: the linked Iridium (its app's ID) at the same machine as this computer, by the machine's
 	// own ID each said (internal/machineid); "" none, or several say so.
@@ -259,8 +259,11 @@ type Login struct {
 	// chosen name and face: its own, which its profile edits.
 	OwnName   string `json:"ownName,omitempty"`
 	OwnAvatar string `json:"ownAvatar,omitempty"`
-	Passkeys  int    `json:"passkeys,omitempty"`
-	Sessions  int    `json:"sessions,omitempty"` // browsers logged in
+	// Bound: the login here another Iridium's is bound to ("<self>/<login>"): it has that one's
+	// rights on this Iridium's computers and credentials (docs/access.md).
+	Bound    string `json:"bound,omitempty"`
+	Passkeys int    `json:"passkeys,omitempty"`
+	Sessions int    `json:"sessions,omitempty"` // browsers logged in
 	// Online: open in some browser now, Connections of them; false written out too.
 	Online      bool   `json:"online"`
 	Connections int    `json:"connections,omitempty"`

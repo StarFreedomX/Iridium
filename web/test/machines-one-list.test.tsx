@@ -10,7 +10,7 @@ import { queryClient } from "../src/api/client";
 import type { App, Apps, Login, Me, Settings } from "../src/api/types.gen";
 import { setLang } from "../src/i18n";
 import { SettingsWindow } from "../src/manage";
-import { ComputerMembers } from "../src/machineroster";
+import { MachineMembers } from "../src/machineroster";
 import { ServerPick } from "../src/serverswitch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -113,7 +113,7 @@ test("a computer with no Link opens at its members, and has no page only an Irid
 
 test("its members: every login with its tier, by Iridium; another's everyone may only be taken off", async () => {
   give([node(), mac()]);
-  const el = await draw(<ComputerMembers machine="neo" manage />);
+  const el = await draw(<MachineMembers machine="neo" manage />);
   await until(() => expect(row(el, `${HERE}/win`)?.textContent).toContain("Computer Use"));
   expect(el.textContent).toContain("来自 Kumo-2 的成员");
   expect(el.textContent).toContain("来自 otae 的成员");
@@ -135,7 +135,7 @@ test("its members: every login with its tier, by Iridium; another's everyone may
 test("one who does not manage it sees the rows it is shown, and changes none", async () => {
   roster = { master: "", users: [{ who: `${HERE}/win`, admin: false, bash: true, icu: true }] };
   give([node(), mac()]);
-  const el = await draw(<ComputerMembers machine="neo" manage={false} />);
+  const el = await draw(<MachineMembers machine="neo" manage={false} />);
   await until(() => expect(row(el, `${HERE}/win`)).toBeTruthy());
   expect(row(el, `${HERE}/oc`)).toBeNull();
   expect(el.textContent).not.toContain("otae");

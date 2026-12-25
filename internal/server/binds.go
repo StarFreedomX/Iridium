@@ -126,6 +126,20 @@ func (s *Server) isOrigin(o gate.Identity, c caller) bool {
 	return o.App == c.App && o.Login == c.Login || o.Login != "" && c.Login != "" && s.samePerson(o.ID(), c.ID())
 }
 
+// pairShown gives l, a login listed, its bound pair's name and face, its own beside, and another
+// Iridium's the login here it is bound to; one of no pair stays as it is.
+func (s *Server) pairShown(l *api.Login) {
+	b, ok := s.boundOf(l.App + "/" + l.ID)
+	if !ok {
+		return
+	}
+	l.OwnName, l.OwnAvatar = l.Name, l.Avatar
+	l.Name, l.Avatar = s.bindShown(b)
+	if l.App != s.self {
+		l.Bound = b.Here
+	}
+}
+
 // bindLooks is what pair b shows: the chosen node's login's name and face.
 func (s *Server) bindShown(b store.Bind) (name, avatar string) {
 	nameID, faceID := b.Here, b.Here

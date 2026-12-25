@@ -37,7 +37,7 @@ import {
 import { createContext, Fragment, use, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AppDownloadPage } from "./appsettings";
-import { accessQ, ComputerMembers, HostRoster, isPersonLogin, linkAccessQ, MachineRoster, membersAhead, peerLoginsQ } from "./machineroster";
+import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineMembers, membersAhead, peerLoginsQ, rosterAhead } from "./machineroster";
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
@@ -1656,7 +1656,7 @@ function SecretDetail({ s }: { s: SecretInfo }) {
         </Field>
       </Block>
       <Block title={t("link.whoUses")}>
-        <MachineRoster machine={`secret:${s.name}`} manage={!!s.manage} />
+        <MachineMembers machine={`secret:${s.name}`} manage={!!s.manage} />
       </Block>
       {s.manage && <SureFoot label={t("secrets.delete")} sure={t("secrets.deleteSure")} run={() => void deleteSecret(qc, s.name)} />}
     </div>
@@ -1728,7 +1728,7 @@ function ComputerMembersPage({ a }: { a: App }) {
     <div className="flex flex-col">
       <Head name={t("settings.members")} />
       <Block>
-        <ComputerMembers machine={a.id} manage />
+        <MachineMembers machine={a.id} manage />
       </Block>
     </div>
   );
@@ -1777,7 +1777,7 @@ function MembersOverviewPage({
       {computer && (
         <ServerScope node="">
           <Block title={t("roster.pc")}>
-            <ComputerMembers machine={computer.id} manage />
+            <MachineMembers machine={computer.id} manage />
           </Block>
         </ServerScope>
       )}
@@ -3592,7 +3592,7 @@ function ComputerRow({ a, owner }: { a: App; owner?: boolean }) {
       }
       end={<ChevronRight size={15} className="shrink-0 text-ink-4" />}
       onClick={() => nav.open(`c:${a.id}`)}
-      extra={a.host ? undefined : ahead(() => void qc.prefetchQuery(accessQ(a.id)))}
+      extra={a.host ? undefined : ahead(() => rosterAhead(qc, a.id))}
     />
   );
 }
@@ -3692,7 +3692,7 @@ export function ComputerDetail({ a, head = true, roster: listed = true }: { a: A
       {/* Who may use it: the one roster (machineroster.tsx), this Iridium's or the computer's own. */}
       {listed && (a.host ? !!me?.admin : !!m) && (
         <Block title={t("link.whoUses")}>
-          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <ComputerMembers machine={a.id} manage={canManage} />}
+          {a.host ? <HostRoster open={(id) => nav.open(`l:${id}`)} /> : <MachineMembers machine={a.id} manage={canManage} />}
           {!a.host && m && <p className="m-0 px-2.5 pt-1 text-[11.5px] text-ink-3">{t("computers.rosterHint")}</p>}
         </Block>
       )}

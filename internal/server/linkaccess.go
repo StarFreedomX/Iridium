@@ -343,10 +343,7 @@ func (s *Server) nodeLogins(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]api.Login, 0, len(byID))
 	for _, l := range byID {
-		if b, ok := s.boundOf(app + "/" + l.ID); ok {
-			l.OwnName, l.OwnAvatar = l.Name, l.Avatar
-			l.Name, l.Avatar = s.bindShown(b)
-		}
+		s.pairShown(&l)
 		out = append(out, l)
 	}
 	slices.SortFunc(out, func(a, b api.Login) int {

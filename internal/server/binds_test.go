@@ -239,6 +239,17 @@ func TestBindGrants(t *testing.T) {
 	if got := a.s.can(remote, pc.ID); got.Bash || got.All {
 		t.Fatalf("another there on the computer here: %+v", got)
 	}
+	// Given to one there and one here, the list says both.
+	for _, who := range []string{there, a.s.personID(g)} {
+		if err := a.s.st.ChangeAccess(pc.ID, who, a.s.personID(a.s.meID()), &store.Access{Bash: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var apps api.Apps
+	a.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+	if i := slices.IndexFunc(apps.Apps, func(x api.App) bool { return x.ID == pc.ID }); i < 0 || len(apps.Apps[i].Users) != 2 || !slices.Contains(apps.Apps[i].Users, there) || !slices.Contains(apps.Apps[i].Users, g) {
+		t.Fatalf("shared with: %+v", apps.Apps)
+	}
 	// The Link off: nothing by it.
 	off := false
 	a.want(200, "socket", "PATCH", "/v1/internal/serverlinks/"+lid, api.ServerLinkPatch{On: &off}, nil)
@@ -437,4 +448,33 @@ func TestSharedComputersListed(t *testing.T) {
 	lists(box2)
 	c.want(200, "web", "DELETE", row(pc2), nil, nil)
 	lists()
+}
+
+// Another Iridium's login bound to one here is listed with that one, whose rights it has on what is
+// here; a login here with none.
+func TestBoundLoginListed(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+	aMe, bMe := a.s.personID(a.s.meID()), b.s.personID(b.s.meID())
+	if err := b.s.st.PutBind(store.Bind{Here: bMe, Peer: a.s.self, There: aMe, State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	other := a.addGuest("Gina")
+	var there []api.Login
+	b.want(200, "web", "GET", "/v1/internal/nodes/"+a.s.self+"/logins", nil, &there)
+	got := map[string]string{}
+	for _, l := range there {
+		got[l.App+"/"+l.ID] = l.Bound
+	}
+	if bound, ok := got[a.s.personID(other)]; len(got) != 2 || got[aMe] != bMe || !ok || bound != "" {
+		t.Errorf("A's people at B: %+v", there)
+	}
+	var apps api.Apps
+	b.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+	for _, l := range apps.Logins {
+		if l.App == b.s.self && l.Bound != "" {
+			t.Errorf("a login here says %q", l.Bound)
+		}
+	}
 }

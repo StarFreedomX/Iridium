@@ -1081,8 +1081,8 @@ export interface App {
    */
   owner?: AppOwner;
   /**
-   * Users: the logins of this node (IDs) a computer is shared with besides its owner
-   * through the machine roster ("*": every login with host bash). The owner can see all shares.
+   * Users: the logins a computer is shared with besides its owner through the machine roster: this
+   * node's by their IDs ("*": every one), another's by its whole ID. The owner can see all shares.
    */
   users?: string[];
   /**
@@ -1304,6 +1304,11 @@ export interface Login {
    */
   ownName?: string;
   ownAvatar?: string;
+  /**
+   * Bound: the login here another Iridium's is bound to ("<self>/<login>"): it has that one's
+   * rights on this Iridium's computers and credentials (docs/access.md).
+   */
+  bound?: string;
   passkeys?: number /* int */;
   sessions?: number /* int */; // browsers logged in
   /**

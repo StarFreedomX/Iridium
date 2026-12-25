@@ -19,6 +19,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/secrets"
 	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/webapp"
@@ -544,11 +545,8 @@ func (s *Server) appList(full bool) (api.Apps, error) {
 		}
 	}
 	// A bound pair's two logins by the name and face it chose (docs/link.md "账号绑定").
-	for i, l := range out.Logins {
-		if b, ok := s.boundOf(l.App + "/" + l.ID); ok {
-			out.Logins[i].OwnName, out.Logins[i].OwnAvatar = l.Name, l.Avatar
-			out.Logins[i].Name, out.Logins[i].Avatar = s.bindShown(b)
-		}
+	for i := range out.Logins {
+		s.pairShown(&out.Logins[i])
 	}
 	return out, nil
 }
@@ -567,6 +565,8 @@ func (s *Server) fillApp(app *api.App, e gate.EndpointInfo) error {
 			for who := range grants.Users {
 				if login, ok := strings.CutPrefix(who, s.self+"/"); ok {
 					app.Users = append(app.Users, login)
+				} else if ident.KindOf(who) == ident.Person {
+					app.Users = append(app.Users, who)
 				}
 			}
 			slices.Sort(app.Users)

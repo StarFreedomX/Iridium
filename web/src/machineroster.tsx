@@ -18,7 +18,7 @@ import { isSeat } from "./chat/channel/setup";
 import { CHOOSE_KEY } from "./choose";
 import { personPattern, useBinds, who } from "./who";
 import { useFolderColors } from "./colors";
-import { canUseAll, isMaster, keptQuery, useApps, useMachines, useMe } from "./data";
+import { canUseAll, keptQuery, useApps, useMachines, useMe } from "./data";
 import { AccessPopover, canEditAccess, shownGroup, tierCaps, tierLabel, useLabel, type BindTo, type Shown, type UseRoster } from "./guest";
 import { useGuilds } from "./guilds";
 import { t } from "./i18n";
@@ -58,6 +58,13 @@ export function membersAhead(qc: QueryClient, idle = false) {
     const people = peerLoginsQ(l.app);
     if (!idle || !lately(qc, people.queryKey)) void qc.prefetchQuery(people);
   }
+}
+
+/** What MachineMembers draws of machine, asked ahead: its roster, and the people of each Iridium
+ *  connected now. */
+export function rosterAhead(qc: QueryClient, machine: string) {
+  void qc.prefetchQuery(accessQ(machine));
+  for (const a of qc.getQueryData<Apps>(["apps"])?.apps ?? []) if (a.type === "iridium" && a.online) void qc.prefetchQuery(peerLoginsQ(a.id));
 }
 
 /** The rows shown before "还有 N 个" (the wildcard row apart). */
@@ -128,6 +135,9 @@ export type Member = {
   login?: string;
   line?: ReactNode;
   grant?: MachineGrant & { master?: boolean };
+  /** With no row of its own, the tier it has all the same (a bound login's: the login's here); none:
+   *  the roster's inherit. */
+  inherit?: string;
   editable: boolean;
   bind?: BindTo;
   /** Pressed, its own page (a member of this Iridium). */
@@ -167,7 +177,7 @@ function RosterRows({
 }) {
   const [open, setOpen] = useState(false);
   const row = (m: Member) => {
-    const label = m.grant ? (use ? useLabel(m.grant, use) : tierLabel(m.grant)) : inherit;
+    const label = m.grant ? (use ? useLabel(m.grant, use) : tierLabel(m.grant)) : (m.inherit ?? inherit);
     const live = m.editable || !!m.bind;
     const face = m.wildcard || m.dropOnly ? (
       <Disc>
@@ -310,7 +320,7 @@ function AddMember({ machine, node, at = node, isLink, use, groups, known, taken
   const slash = target.indexOf("/");
   const targetNode = slash > 0 ? target.slice(0, slash) : "";
   const targetLogin = slash > 0 ? target.slice(slash + 1) : "";
-  const allowRemote = !!isLink || (machine !== "host" && !machine.startsWith("agent:"));
+  const allowRemote = !!isLink || machine !== "host";
   const nodeOk = targetNode === node || (allowRemote && /^[a-z2-7]{16}$/.test(targetNode) && targetNode !== (isLink ? meNode : node));
   const valid = !!target && nodeOk && !target.endsWith("/*") && !taken(target) && isPersonLogin(targetNode, targetLogin);
   const choices = known.filter((c) => !taken(full(c.id)));
@@ -381,90 +391,13 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
   return <RosterRows machine="host" rows={[...rows, ...extra]} inherit={t("access.none")} foot={add} />;
 }
 
-/** A credential's or an agent kind's roster (machine: secret:<NAME>, agent:<kind>; docs/access.md;
- *  a computer's: ComputerMembers): 本机全体成员 first (<本机>/*: 使用 alone), its Master, then each
- *  login given it, 使用 or 管理 (an agent kind's: 使用 or Link, Link the Master's to give and take);
- *  manage: the caller may change it. */
-export function MachineRoster({ machine, manage }: { machine: string; manage: boolean }) {
-  const server = useServer();
-  const use: UseRoster = machine.startsWith("agent:") ? "agent" : true;
-  const me = useMe().data;
-  const apps = useApps().data;
-  const people = (apps?.logins ?? []).filter((l) => ofWeb(l, server));
-  const { data } = useQuery(accessQ(machine));
-  if (!me) return null;
-  const wildcard = me.node + "/*";
-  // Credentials accept explicit remote logins of linked nodes. Ownership stays local.
-  const peers = new Map((apps?.apps ?? []).filter((a) => a.type === "iridium").map((a) => [a.id, a.name || a.id]));
-  const peerIds = use !== "agent" ? [...peers.keys()] : [];
-  const livePeerResults = useQueries({
-    queries: peerIds.map((pid) => ({ ...peerLoginsQ(pid), enabled: manage })),
-  });
-  const remoteByWho = new Map<string, Login>();
-  if (use !== "agent") {
-    for (const l of apps?.logins ?? []) {
-      if (peers.has(l.app) && l.approvedAt && l.id !== "local" && isPersonLogin(l.app, l.id)) {
-        remoteByWho.set(`${l.app}/${l.id}`, l);
-      }
-    }
-    for (const res of livePeerResults) {
-      for (const l of res.data ?? []) {
-        if (peers.has(l.app) && l.id !== "local" && isPersonLogin(l.app, l.id)) {
-          remoteByWho.set(`${l.app}/${l.id}`, l);
-        }
-      }
-    }
-  }
-  const remote = [...remoteByWho.values()];
-  const names = [...people, ...remote].map((l) => ({ ...l, name: ofWeb(l, server) ? l.name : `${l.name || l.id} @ ${peers.get(l.app)}` }));
-  const byWho = (id: string) => names.find((l) => `${l.app}/${l.id}` === id);
-  const member = (id: string, grant: Member["grant"]): Member => {
-    const l = byWho(id);
-    const login = id.slice(id.indexOf("/") + 1);
-    return {
-      who: id,
-      name: l?.name ?? login,
-      avatar: l?.avatar,
-      login: l ? undefined : id,
-      line: l ? <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} /> : undefined,
-      grant,
-      // Who may change it is the roster's own rule (its Master, a 管理 row, the host's own way in:
-      // manage); an agent kind's Link row, its Master alone.
-      editable: manage && !grant?.master && !(use === "agent" && grant?.admin && !isMaster(me)),
-    };
-  };
-  const wildGrant = data?.users.find((u) => u.who === wildcard);
-  const wild: Member = {
-    who: wildcard,
-    name: t("link.localEveryone"),
-    line: t("roster.hereEveryoneLine", { node: apps?.ownName || "Iridium" }),
-    ...(wildGrant ? { grant: wildGrant } : {}),
-    // An agent kind's: its Master's alone (Members do not change one another's).
-    editable: manage && (use !== "agent" || isMaster(me)),
-    wildcard: true,
-  };
-  // Its Master sees its own row's key: given to another login here (docs/access.md).
-  const give = use !== "agent" && data?.master && data.master === me.id ? people.filter((l) => `${l.app}/${l.id}` !== data.master).map((l) => ({ id: `${l.app}/${l.id}`, name: l.name })) : undefined;
-  const master = data?.master ? [{ ...member(data.master, { master: true }), ...(give ? { give } : {}) }] : [];
-  const users = (data?.users ?? []).filter((u) => u.who !== data?.master && u.who !== wildcard).map((u) => member(u.who, u));
-  const taken = (id: string) => id === data?.master || users.some((u) => u.who === id);
-  return (
-    <RosterRows
-      machine={machine}
-      use={use}
-      wild={wild}
-      rows={[...master, ...users, ...(data?.nodes ?? []).map((n) => ({ key: "node:" + n.id, node: <NodeRow machine={machine} n={n} /> }))]}
-      inherit={t("access.none")}
-      foot={manage && <AddMember machine={machine} node={me.node} use={use} known={names.map((l) => ({ id: ofWeb(l, server) ? l.id : `${l.app}/${l.id}`, name: l.name }))} taken={taken} />}
-    />
-  );
-}
-
-/** A computer's members (docs/access.md; kumo, 2026-12-23: every machine has its members, Link or
- *  no Link): a card for each Iridium whose logins may be let use it, this one's first, every login of
- *  it with its tier or 无权限; those given first, never folded away. One who does not manage it sees
- *  the rows it is shown. */
-export function ComputerMembers({ machine, manage }: { machine: string; manage: boolean }) {
+/** A computer's or a credential's members (docs/access.md; kumo, 2026-12-23: every machine has its
+ *  members, Link or no Link; a credential's, 2026-12-25): a card for each Iridium whose logins may be
+ *  let use it, this one's first, every login of it with its tier or 无权限; those given first, never
+ *  folded away. Another Iridium's login bound to one here has that one's tier, changed at that one's
+ *  row. manage: the caller may change it; one who may not sees the rows it is shown. */
+export function MachineMembers({ machine, manage }: { machine: string; manage: boolean }) {
+  const use: UseRoster = machine.startsWith("secret:") ? "secret" : "computer";
   const me = useMe().data;
   const apps = useApps().data;
   const { data } = useQuery(accessQ(machine));
@@ -476,15 +409,23 @@ export function ComputerMembers({ machine, manage }: { machine: string; manage: 
   const given = new Map((data?.users ?? []).map((u) => [u.who, u]));
   const nodes = [...new Set([me.node, ...peers.map((p) => p.id), ...[...given.keys()].map(nodeOf), ...(data?.nodes ?? []).map((n) => n.id)])];
   const wildHere = given.get(`${me.node}/*`);
+  const hereName = apps?.ownName || "Iridium";
   const cards = nodes.map((node) => {
     const here = node === me.node;
     const peer = peers.find((p) => p.id === node);
     const people = new Map<string, Login>();
     for (const l of apps?.logins ?? []) if (l.app === node && (here || (l.approvedAt && isPersonLogin(node, l.id)))) people.set(`${node}/${l.id}`, l);
     if (peer) for (const l of live[peers.indexOf(peer)]?.data ?? []) if (l.app === node && isPersonLogin(node, l.id)) people.set(`${node}/${l.id}`, l);
+    // The login here one of another Iridium is bound to, and what it is given through that one.
+    const boundTo = (id: string) => (here || given.has(id) ? undefined : people.get(id)?.bound);
+    const through = (id: string): Member["grant"] => {
+      const b = boundTo(id);
+      return !b ? undefined : b === data?.master ? { master: true, admin: true, bash: true } : (given.get(b) ?? wildHere);
+    };
     const member = (id: string): Member => {
       const l = people.get(id);
       const login = id.slice(id.indexOf("/") + 1);
+      const b = boundTo(id);
       const master = id === data?.master;
       const grant = master ? { master } : given.get(id);
       const give = master && id === me.id ? [...people].filter(([w]) => w !== id).map(([w, p]) => ({ id: w, name: p.name })) : undefined;
@@ -492,15 +433,21 @@ export function ComputerMembers({ machine, manage }: { machine: string; manage: 
         who: id,
         name: l?.name || login,
         avatar: l?.avatar,
-        line: l ? <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} /> : undefined,
+        line: l ? (
+          <>
+            <Seen online={l.online} at={l.lastSeenAt || l.createdAt || 0} />
+            {b && <span className="truncate">{t("roster.bound", { node: hereName, name: l.name })}</span>}
+          </>
+        ) : undefined,
         ...(grant ? { grant } : {}),
-        editable: manage && !master,
+        ...(b ? { inherit: useLabel(through(id), use) } : {}),
+        editable: manage && !master && !b,
         ...(give?.length ? { give } : {}),
       };
     };
     const all = `${node}/*`;
     const ids = [...new Set([...people.keys(), ...[...given.keys(), data?.master ?? ""].filter((id) => id && id !== all && nodeOf(id) === node)])];
-    const rank = (id: string) => (id === data?.master ? 0 : given.has(id) ? 1 : 2);
+    const rank = (id: string) => (id === data?.master ? 0 : given.has(id) || through(id) ? 1 : 2);
     const seen = ids.filter((id) => manage || rank(id) < 2).sort((a, b) => rank(a) - rank(b));
     const rows: (Member | { key: string; node: ReactNode })[] = seen.map(member);
     const wild = given.get(all);
@@ -508,7 +455,7 @@ export function ComputerMembers({ machine, manage }: { machine: string; manage: 
     const relay = data?.nodes?.find((n) => n.id === node);
     if (relay) rows.unshift({ key: `node:${node}`, node: <NodeRow machine={machine} n={relay} /> });
     const held = seen.filter((id) => rank(id) < 2).length + rows.length - seen.length;
-    return { node, here, peer, rows, held, count: seen.length, name: here ? apps?.ownName || "Iridium" : (peer?.name ?? relay?.name ?? node) };
+    return { node, here, peer, rows, held, count: seen.length, name: here ? hereName : (peer?.name ?? relay?.name ?? node) };
   });
   return (
     <div className="flex flex-col gap-1" aria-label={t("link.whoUses")}>
@@ -537,14 +484,14 @@ export function ComputerMembers({ machine, manage }: { machine: string; manage: 
             >
               <RosterRows
                 machine={machine}
-                use="computer"
+                use={use}
                 shown={Math.max(SHOWN, c.held)}
                 {...(c.here && (manage || wildHere)
                   ? { wild: { who: `${me.node}/*`, name: t("roster.everyone"), line: t("roster.hereEveryoneLine", { node: c.name }), ...(wildHere ? { grant: wildHere } : {}), editable: manage, wildcard: true } }
                   : {})}
                 rows={c.rows}
-                inherit={c.here && wildHere ? useLabel(wildHere, "computer") : t("access.none")}
-                foot={manage && <AddMember machine={machine} node={me.node} at={c.node} use="computer" known={[]} taken={(id) => given.has(id)} />}
+                inherit={c.here && wildHere ? useLabel(wildHere, use) : t("access.none")}
+                foot={manage && <AddMember machine={machine} node={me.node} at={c.node} use={use} known={[]} taken={(id) => given.has(id)} />}
               />
             </FoldCard>
           );

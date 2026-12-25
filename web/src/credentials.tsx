@@ -14,7 +14,7 @@ import { MainKey, SecondKey } from "./card";
 import { ConfirmCard } from "./confirms";
 import { secretsQ, useApps } from "./data";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
-import { accessQ } from "./machineroster";
+import { rosterAhead } from "./machineroster";
 import { ahead } from "./prefetch";
 import { personPattern } from "./who";
 import { t, useLang } from "./i18n";
@@ -152,7 +152,7 @@ function SecretRow({ s, open }: { s: SecretInfo; open: () => void }) {
   };
   const anchor = usePointAnchor(menuAt);
   // Its page's roster asked for as it is pointed at or pressed.
-  const pre = ahead(() => void qc.prefetchQuery(accessQ(`secret:${s.name}`)));
+  const pre = ahead(() => rosterAhead(qc, `secret:${s.name}`));
   return (
     <>
       <ItemRow
