@@ -821,8 +821,19 @@ export function CUScreenOverlay({
   const hosts = hostsQuery.data ?? [];
 
   const asideRef = useRef<HTMLElement>(null);
+  const boundsRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const phoneNavRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const lastPhoneRatioRef = useRef(9 / 19.5);
+  const lastPhoneHostRef = useRef("");
+  const [phoneBounds, setPhoneBounds] = useState<{ availW: number; availH: number; chromeH: number }>({
+    availW: 0,
+    availH: 0,
+    chromeH: 0,
+  });
   const mobileInputRef = useRef<HTMLInputElement>(null);
   const deskInputRef = useRef<HTMLInputElement>(null);
   const [composing, setComposing] = useState(false);
@@ -1054,6 +1065,33 @@ export function CUScreenOverlay({
     { kind: "recents", label: t("phones.recents"), icon: <Square size={11} aria-hidden="true" /> },
   ];
 
+
+  const hasLiveLastAction = expanded && !controlling && (live?.actions?.length ?? 0) > 0;
+  // Measure the single CSS-positioned bounds anchor and fixed chrome height (single source of truth for phone height/width).
+  useLayoutEffect(() => {
+    if (!visible || !isPhone) return;
+    const bounds = boundsRef.current;
+    if (!bounds) return;
+    const measure = () => {
+      const br = bounds.getBoundingClientRect();
+      const hh = headerRef.current?.getBoundingClientRect().height ?? 0;
+      const nh = phoneNavRef.current?.getBoundingClientRect().height ?? 0;
+      const fh = footRef.current?.getBoundingClientRect().height ?? 0;
+      const borderY = asideRef.current ? Math.max(0, asideRef.current.offsetHeight - asideRef.current.clientHeight) : 0;
+      const next = { availW: br.width, availH: br.height, chromeH: hh + nh + fh + borderY };
+      setPhoneBounds((prev) =>
+        Math.abs(prev.availW - next.availW) < 0.5 && Math.abs(prev.availH - next.availH) < 0.5 && Math.abs(prev.chromeH - next.chromeH) < 0.5 ? prev : next,
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(bounds);
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (phoneNavRef.current) ro.observe(phoneNavRef.current);
+    if (footRef.current) ro.observe(footRef.current);
+    return () => ro.disconnect();
+  }, [visible, isPhone, expanded, phone, controlling, hasLiveLastAction]);
 
   // Measure the outer stage box so the inner image frame matches exact rendered pixels (zero cursor drift).
   useEffect(() => {
@@ -1549,10 +1587,31 @@ export function CUScreenOverlay({
     ),
   }));
 
+  if (lastPhoneHostRef.current !== effectiveHost) {
+    lastPhoneHostRef.current = effectiveHost;
+    lastPhoneRatioRef.current = 9 / 19.5;
+  }
+  if (isPhone && stats.frameW > 0 && stats.frameH > 0) {
+    lastPhoneRatioRef.current = Math.max(0.3, Math.min(3.2, stats.frameW / stats.frameH));
+  }
+  const phoneBox = isPhone
+    ? (() => {
+        const maxW = Math.max(160, Math.floor(phoneBounds.availW > 0 ? phoneBounds.availW : 300));
+        const chromeH = phoneBounds.chromeH > 0 ? phoneBounds.chromeH : 0;
+        const maxStageH = Math.max(100, Math.floor((phoneBounds.availH > 0 ? phoneBounds.availH : 500) - chromeH));
+        const fitted = objectContainRect({ left: 0, top: 0, width: maxW, height: maxStageH }, lastPhoneRatioRef.current, 1);
+        const fitW = Math.max(1, Math.floor(fitted.width));
+        const fitH = Math.max(1, Math.floor(fitted.height));
+        const minPanelW = Math.min(maxW, 208);
+        return { panelW: Math.max(minPanelW, fitW), stageH: fitH, frameW: fitW, frameH: fitH };
+      })()
+    : null;
+
   const rawRatio = stats.frameW > 0 && stats.frameH > 0 ? stats.frameW / stats.frameH : 16 / 10;
-  const stageAspect = !expanded ? Math.max(isPhone ? 0.5 : 1.25, Math.min(2.1, rawRatio)) : Math.max(isPhone ? 0.4 : 0.55, Math.min(2.5, rawRatio));
-  const frameBoxStyle =
-    stageSize.w > 0 && stageSize.h > 0
+  const stageAspect = !expanded ? Math.max(1.25, Math.min(2.1, rawRatio)) : Math.max(0.55, Math.min(2.5, rawRatio));
+  const frameBoxStyle = phoneBox
+    ? { width: `${phoneBox.frameW}px`, height: `${phoneBox.frameH}px` }
+    : stageSize.w > 0 && stageSize.h > 0
       ? (() => {
           const fitted = objectContainRect(
             { left: 0, top: 0, width: stageSize.w, height: stageSize.h },
@@ -1595,29 +1654,50 @@ export function CUScreenOverlay({
     );
 
   return (
-    <aside
+    <>
+      {isPhone && (
+        <div
+          ref={boundsRef}
+          aria-hidden
+          className={cn(
+            "pointer-events-none invisible absolute",
+            phone
+              ? expanded
+                ? "inset-x-2 top-11.5 bottom-[calc(var(--phone-stage-foot)+0.375rem)]"
+                : "inset-x-2 top-11.5 h-[min(66dvh,calc(100%-var(--phone-stage-foot)-3.25rem))]"
+              : expanded
+                ? "inset-x-3 top-12.5 bottom-3 mx-auto max-w-5xl"
+                : "top-13 right-3 h-[min(68dvh,35rem,calc(100%-3.75rem))] w-[min(calc(100%-1.5rem),clamp(21.25rem,36%,27.5rem))]",
+          )}
+        />
+      )}
+      <aside
       ref={asideRef}
       aria-label={t("cu.screen")}
+      style={phoneBox ? { width: `${phoneBox.panelW}px` } : undefined}
       className={cn(
         "g-fade glass thick float absolute flex flex-col overflow-hidden rounded-lg select-none",
         !expanded
           ? phone
             ? isPhone
-            ? "inset-x-2 top-11.5 z-20 max-h-[min(58dvh,calc(100%-var(--phone-stage-foot)-3.125rem))]"
-            : "inset-x-2 top-11.5 z-20"
+              ? "inset-x-2 top-11.5 z-20 mx-auto"
+              : "inset-x-2 top-11.5 z-20"
             : isPhone
-            ? "top-13 right-3 z-20 w-[clamp(13.5rem,20%,17rem)] max-h-[calc(100%-3.75rem)] max-w-[calc(100%-1.5rem)]"
-            : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
+              ? "top-13 right-3 z-20"
+              : "top-13 right-3 z-20 w-[clamp(20rem,38%,34rem)] max-w-[calc(100%-1.5rem)]"
           : phone
             ? isPhone
-            ? "inset-x-2 top-11.5 z-45 max-h-[calc(100%-var(--phone-stage-foot)-3.125rem)]"
-            : "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
-            : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
+              ? "inset-x-2 top-11.5 z-45 mx-auto"
+              : "inset-x-2 top-11.5 z-45 max-h-[calc(100%-3.25rem)]"
+            : isPhone
+              ? "inset-x-3 top-12.5 z-30 mx-auto"
+              : cn("inset-x-3 top-12.5 z-30 mx-auto max-h-[calc(100%-3.75rem)]", controlling || highFps ? "max-w-7xl" : "max-w-5xl"),
         controlling && "overscroll-none",
       )}
     >
       {/* Compact single-row header: optional shared stage switcher + machine dropdown with trailing status dot. */}
       <div
+        ref={headerRef}
         className={cn(
           "flex shrink-0 items-center gap-1 border-b border-edge text-xs text-ink-2",
           expanded ? "h-8.5 px-1.5 pointer-coarse:h-9" : phone ? "h-8.5 px-1.5" : "h-7.5 px-1.5",
@@ -1735,11 +1815,18 @@ export function CUScreenOverlay({
         onPointerCancel={isPhone ? undefined : onControlPointerCancel}
         onKeyDown={isPhone ? undefined : (e) => void onStageKeyDown(e)}
         onPaste={isPhone ? undefined : onStagePaste}
-        style={{
-          aspectRatio: String(stageAspect),
-          background: "oklch(0.12 0 0)",
-          boxShadow: activeControl ? "inset 0 0 0 1px var(--run)" : undefined,
-        }}
+        style={
+          phoneBox
+            ? {
+                height: `${phoneBox.stageH}px`,
+                background: "oklch(0.12 0 0)",
+              }
+            : {
+                aspectRatio: String(stageAspect),
+                background: "oklch(0.12 0 0)",
+                boxShadow: activeControl ? "inset 0 0 0 1px var(--run)" : undefined,
+              }
+        }
         className={cn(
           "relative flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden outline-none",
           isPhone ? "cursor-default" : activeControl ? "touch-none cursor-crosshair" : "touch-manipulation cursor-pointer",
@@ -1857,6 +1944,7 @@ export function CUScreenOverlay({
       {/* Bottom 3-button Android navigation toolbar (always stays clickable on FLAG_SECURE). */}
       {isPhone && (
         <div
+          ref={phoneNavRef}
           role="toolbar"
           aria-label={t("phones.navBar")}
           data-phone-navbar=""
@@ -2019,7 +2107,7 @@ export function CUScreenOverlay({
 
       {/* Single-line model action summary in expanded preview mode only (keeps mini footprint small). */}
       {expanded && !controlling && lastAction && (
-        <div className="flex h-6 shrink-0 items-center gap-1.5 border-t border-edge px-2 text-[11px] text-ink-2">
+        <div ref={footRef} className="flex h-6 shrink-0 items-center gap-1.5 border-t border-edge px-2 text-[11px] text-ink-2">
           {lastAction.agent && <span className="shrink-0 font-medium text-ink">{lastAction.agent}</span>}
           <span className={cn("min-w-0 flex-1 truncate", !lastAction.ok && "text-err")}>
             {lastAction.summary}
@@ -2028,6 +2116,7 @@ export function CUScreenOverlay({
         </div>
       )}
     </aside>
+    </>
   );
 }
 

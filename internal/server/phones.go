@@ -59,7 +59,7 @@ func (hostADBExec) run(ctx context.Context, adbPath string, args ...string) (str
 	if err != nil {
 		return "", errNoADB
 	}
-	cmd := exec.CommandContext(ctx, prog, args...)
+	cmd := cmdline.Background(exec.CommandContext(ctx, prog, args...))
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
