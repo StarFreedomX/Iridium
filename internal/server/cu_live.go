@@ -526,6 +526,9 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 		if displayID != 0 {
 			fq.Set("display", strconv.FormatUint(uint64(displayID), 10))
 		}
+		if q.Get("video") == "1" {
+			fq.Set("video", "1")
+		}
 		s.serveLinkedCUStream(w, r, c, at.ID, fq)
 
 	case placeComputer:

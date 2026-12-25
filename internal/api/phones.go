@@ -22,19 +22,20 @@ const (
 )
 
 type Phone struct {
-	ID             string     `json:"id"`
-	Name           string     `json:"name"`
-	Machine        string     `json:"machine"`
-	MachineName    string     `json:"machineName"`
-	Serial         string     `json:"serial"`
-	Model          string     `json:"model,omitempty"`
-	ADB            string     `json:"adb,omitempty"`
-	State          PhoneState `json:"state,omitempty"`
-	Reason         string     `json:"reason,omitempty"`
-	Master         string     `json:"master,omitempty"`
-	Use            bool       `json:"use,omitempty"`
-	Manage         bool       `json:"manage,omitempty"`
-	HelperFallback string     `json:"helperFallback,omitempty"`
+	ID               string     `json:"id"`
+	Name             string     `json:"name"`
+	Machine          string     `json:"machine"`
+	MachineName      string     `json:"machineName"`
+	Serial           string     `json:"serial"`
+	Model            string     `json:"model,omitempty"`
+	ADB              string     `json:"adb,omitempty"`
+	State            PhoneState `json:"state,omitempty"`
+	Reason           string     `json:"reason,omitempty"`
+	Master           string     `json:"master,omitempty"`
+	Use              bool       `json:"use,omitempty"`
+	Manage           bool       `json:"manage,omitempty"`
+	HelperFallback   string     `json:"helperFallback,omitempty"`
+	VideoUnavailable bool       `json:"videoUnavailable,omitempty"`
 }
 
 type Phones struct {

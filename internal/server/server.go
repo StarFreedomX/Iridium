@@ -62,13 +62,14 @@ type Server struct {
 	botFaces sync.Map   // botFaceKey to the current botFaceData
 
 	linkFeed       *hub.Hub
-	receivedAccess sync.Map                     // app ID to api.LinkAccess
-	peerActs       sync.Map                     // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
-	accessMu       sync.Mutex                   // serialize roster authorization and writes on this node
-	adbExecFor     func(machine string) adbExec // test hook for phone adb commands (phones.go)
-	connects       connects                     // applications for a connection (connectask.go)
-	drops          bindDrops                    // the pairs ended here, told to the other nodes (binds.go)
-	edges          bindDrops                    // the bound edges here, told to the other nodes (binds.go)
+	receivedAccess sync.Map                        // app ID to api.LinkAccess
+	peerActs       sync.Map                        // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
+	accessMu       sync.Mutex                      // serialize roster authorization and writes on this node
+	adbExecFor     func(machine string) adbExec    // test hook for phone adb commands (phones.go)
+	phoneRunnerFor func(machine string) ipo.Runner // test hook for phone ipo commands (phones.go)
+	connects       connects                        // applications for a connection (connectask.go)
+	drops          bindDrops                       // the pairs ended here, told to the other nodes (binds.go)
+	edges          bindDrops                       // the bound edges here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the people's computers at the other nodes (binds.go)
 	linkCbMu       sync.Mutex

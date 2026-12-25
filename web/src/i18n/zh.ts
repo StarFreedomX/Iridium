@@ -2163,6 +2163,8 @@ export const zh = {
   "phones.recents": "最近任务",
   "phones.helperHint": "首次查看屏幕时，会在手机的 /data/local/tmp/ 放入截图辅助文件；移除手机时自动清理",
   "phones.helperFallback": "{reason}，仍可正常查看屏幕",
+  "phones.videoUnavailable": "手机录屏不可用，实时画面已退回截图",
+  "phones.videoUnsupported": "这个浏览器或非 HTTPS 的网页不支持视频，实时画面已退回截图",
   "phones.fallback.not_built": "当前版本未内置加速小程序，已退回系统截图",
   "phones.fallback.unsupported_abi": "当前手机架构不支持加速小程序，已退回系统截图",
   "phones.fallback.no_write_root": "对应电脑禁止写入临时文件，已退回系统截图",

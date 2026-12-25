@@ -54,26 +54,36 @@ type adbExec interface {
 
 type hostADBExec struct{}
 
-func (hostADBExec) run(ctx context.Context, adbPath string, args ...string) (string, error) {
-	prog, err := exec.LookPath(cmp.Or(adbPath, "adb"))
-	if err != nil {
-		return "", errNoADB
-	}
-	cmd := cmdline.Background(exec.CommandContext(ctx, prog, args...))
+func (h hostADBExec) run(ctx context.Context, adbPath string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	err = cmd.Run()
+	err := h.runStream(ctx, &stdout, &stderr, adbPath, args...)
 	if err != nil {
-		if ctx.Err() != nil {
-			return stdout.String() + "\n" + stderr.String(), ctx.Err()
-		}
-		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
-			return "", errNoADB
+		if errors.Is(err, errNoADB) {
+			return "", err
 		}
 		return stdout.String() + "\n" + stderr.String(), err
 	}
 	return stdout.String(), nil
+}
+
+func (hostADBExec) runStream(ctx context.Context, out, errOut io.Writer, adbPath string, args ...string) error {
+	prog, err := exec.LookPath(cmp.Or(adbPath, "adb"))
+	if err != nil {
+		return errNoADB
+	}
+	cmd := cmdline.Background(exec.CommandContext(ctx, prog, args...))
+	cmd.Stdout = out
+	cmd.Stderr = errOut
+	if err = cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) {
+			return errNoADB
+		}
+		return err
+	}
+	return nil
 }
 
 type remoteADBExec struct {
@@ -85,22 +95,38 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''")
 func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
 func (r remoteADBExec) run(ctx context.Context, adbPath string, args ...string) (string, error) {
+	var stdout, stderr strings.Builder
+	err := r.runStream(ctx, &stdout, &stderr, adbPath, args...)
+	if err != nil {
+		if errors.Is(err, session.ErrOffline) || errors.Is(err, session.ErrNoShell) || errors.Is(err, errNoADB) {
+			return "", err
+		}
+		var se adbStartError
+		if errors.As(err, &se) {
+			return "", err
+		}
+		return stdout.String() + "\n" + stderr.String(), err
+	}
+	return stdout.String(), nil
+}
+
+func (r remoteADBExec) runStream(ctx context.Context, out, errOut io.Writer, adbPath string, args ...string) error {
 	if r.s.Remote == nil {
-		return "", session.ErrOffline
+		return session.ErrOffline
 	}
 	mc := r.s.Remote.Find(r.machine)
 	if mc == nil {
-		return "", session.ErrOffline
+		return session.ErrOffline
 	}
 	hi, ok := mc.Hello()
 	if !ok || hi == nil {
-		return "", session.ErrOffline
+		return session.ErrOffline
 	}
 	if !hi.ShellOn() {
-		return "", session.ErrNoShell
+		return session.ErrNoShell
 	}
 	if !mc.Has(wire.CapRun) {
-		return "", adbStartError{errNoTerm}
+		return adbStartError{errNoTerm}
 	}
 	var shell, line string
 	if hi.OS != "windows" {
@@ -117,7 +143,7 @@ func (r remoteADBExec) run(ctx context.Context, adbPath string, args ...string) 
 		}
 	} else {
 		if !mc.Has(wire.CapRunPS) {
-			return "", adbStartError{session.ErrNoPS}
+			return adbStartError{session.ErrNoPS}
 		}
 		shell = cmdline.PS
 		qArgs := make([]string, len(args))
@@ -135,50 +161,56 @@ func (r remoteADBExec) run(ctx context.Context, adbPath string, args ...string) 
 	if err != nil {
 		switch {
 		case errors.Is(err, wire.ErrOffline):
-			return "", session.ErrOffline
+			return session.ErrOffline
 		case wire.IsCode(err, wire.CodeDenied):
-			return "", session.ErrNoShell
+			return session.ErrNoShell
 		default:
-			return "", adbStartError{err}
+			return adbStartError{err}
 		}
 	}
-	var stdout, stderr strings.Builder
 	for {
 		ev, err := run.Next(ctx)
 		if errors.Is(err, io.EOF) {
-			return stdout.String(), nil
+			return nil
 		}
 		if err != nil {
 			stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			_ = run.Stop(stopCtx)
 			cancel()
 			if ctx.Err() != nil {
-				return stdout.String() + "\n" + stderr.String(), ctx.Err()
+				return ctx.Err()
 			}
-			return "", err
+			return err
 		}
 		if ev.Gone {
-			return "", session.ErrOffline
+			return session.ErrOffline
 		}
 		if ev.Data != "" {
 			if ev.Err {
-				stderr.WriteString(ev.Data)
+				if errOut != nil {
+					_, _ = io.WriteString(errOut, ev.Data)
+				}
 			} else {
-				stdout.WriteString(ev.Data)
+				if _, werr := io.WriteString(out, ev.Data); werr != nil {
+					stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+					_ = run.Stop(stopCtx)
+					cancel()
+					return werr
+				}
 			}
 		}
 		if ev.Exit != nil {
 			if ev.Exit.Code != nil && *ev.Exit.Code == 127 {
-				return "", errNoADB
+				return errNoADB
 			}
 			if ev.Exit.Code == nil || *ev.Exit.Code != 0 {
 				code := -1
 				if ev.Exit.Code != nil {
 					code = *ev.Exit.Code
 				}
-				return stdout.String() + "\n" + stderr.String(), fmt.Errorf("adb exit %d", code)
+				return fmt.Errorf("adb exit %d", code)
 			}
-			return stdout.String(), nil
+			return nil
 		}
 	}
 }
@@ -415,19 +447,20 @@ func (s *Server) phoneAPI(p store.Phone, state api.PhoneState, reason, model str
 		adb = p.ADB
 	}
 	return api.Phone{
-		ID:             p.ID,
-		Name:           p.Name,
-		Machine:        p.Machine,
-		MachineName:    s.phoneMachineName(p.Machine),
-		Serial:         p.Serial,
-		Model:          model,
-		ADB:            adb,
-		State:          state,
-		Reason:         reason,
-		Master:         s.phoneMaster(p.Machine),
-		Use:            use,
-		Manage:         manage,
-		HelperFallback: s.ipo.FallbackReason(p.ID),
+		ID:               p.ID,
+		Name:             p.Name,
+		Machine:          p.Machine,
+		MachineName:      s.phoneMachineName(p.Machine),
+		Serial:           p.Serial,
+		Model:            model,
+		ADB:              adb,
+		State:            state,
+		Reason:           reason,
+		Master:           s.phoneMaster(p.Machine),
+		Use:              use,
+		Manage:           manage,
+		HelperFallback:   s.ipo.FallbackReason(p.ID),
+		VideoUnavailable: s.ipo.VideoUnavailable(p.ID),
 	}
 }
 
@@ -800,6 +833,9 @@ func (s *Server) cleanupPhoneHelper(p store.Phone) {
 }
 
 func (s *Server) phoneRunner(machine string) ipo.Runner {
+	if s.phoneRunnerFor != nil {
+		return s.phoneRunnerFor(machine)
+	}
 	if machine == store.Host {
 		return hostIPORunner{}
 	}
@@ -910,6 +946,10 @@ func (hostIPORunner) Run(ctx context.Context, adbPath string, args ...string) (s
 	return (hostADBExec{}).run(ctx, adbPath, args...)
 }
 
+func (hostIPORunner) RunStream(ctx context.Context, out io.Writer, adbPath string, args ...string) error {
+	return (hostADBExec{}).runStream(ctx, out, io.Discard, adbPath, args...)
+}
+
 func (hostIPORunner) ClassifyError(ctx context.Context, t ipo.Target, out string, err error) (string, string) {
 	return classifyIPOFailure(ctx, hostADBExec{}, t, out, err)
 }
@@ -939,6 +979,10 @@ type remoteIPORunner struct {
 
 func (r remoteIPORunner) Run(ctx context.Context, adbPath string, args ...string) (string, error) {
 	return (remoteADBExec{s: r.s, machine: r.machine}).run(ctx, adbPath, args...)
+}
+
+func (r remoteIPORunner) RunStream(ctx context.Context, out io.Writer, adbPath string, args ...string) error {
+	return (remoteADBExec{s: r.s, machine: r.machine}).runStream(ctx, out, io.Discard, adbPath, args...)
 }
 
 func (r remoteIPORunner) ClassifyError(ctx context.Context, t ipo.Target, out string, err error) (string, string) {

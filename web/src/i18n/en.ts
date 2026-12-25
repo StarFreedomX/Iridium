@@ -2163,6 +2163,8 @@ export const en: Dict = {
   "phones.recents": "Recents",
   "phones.helperHint": "The first screen view places a small capture helper in /data/local/tmp/ on the phone; it is removed when you delete the phone.",
   "phones.helperFallback": "{reason}",
+  "phones.videoUnavailable": "Screen recording is unavailable on this phone; live view uses screenshots",
+  "phones.videoUnsupported": "This browser or non-HTTPS page does not support video; live view uses screenshots",
   "phones.fallback.not_built": "Capture helper is not bundled in this build; using system screencap",
   "phones.fallback.unsupported_abi": "Phone CPU architecture is not supported by the capture helper; using system screencap",
   "phones.fallback.no_write_root": "The computer forbids writing temporary files; using system screencap",

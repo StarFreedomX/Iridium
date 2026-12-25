@@ -5,16 +5,21 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,6 +27,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/ipo"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -316,6 +322,7 @@ type hookIPORunner struct {
 func (h *hookIPORunner) Run(ctx context.Context, _ string, args ...string) (string, error) {
 	return h.onRun(ctx, args)
 }
+func (h *hookIPORunner) RunStream(context.Context, io.Writer, string, ...string) error    { return nil }
 func (h *hookIPORunner) PushHelper(context.Context, string, string, []byte, string) error { return nil }
 
 func TestIPOMidScriptRevokedStopsRemainingLines(t *testing.T) {
@@ -414,4 +421,161 @@ func TestIPOActionNoDoubleTapOnPostHelperFailure(t *testing.T) {
 			t.Fatalf("expected uncertain timeout and 1 call, got ok=%v calls=%d err=%q", res.OK, calls.Load(), res.Error)
 		}
 	})
+}
+
+func TestPhoneVideoSlowViewerNoBuildup(t *testing.T) {
+	s := &Server{ipo: ipo.NewEngine()}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	sub := &phoneStreamSub{ch: make(chan phoneStreamMsg, 24), stallWake: make(chan struct{}, 1), needKey: true}
+	hub := &phoneStreamHub{s: s, key: phoneStreamKey{id: "p-slow", video: true}, ctx: ctx, cancel: cancel, subs: map[*phoneStreamSub]struct{}{sub: {}}}
+	for i := 0; i < 30; i++ {
+		hub.broadcastVideo(0, []byte{byte(i)}, i == 0)
+	}
+	s.phoneStreams.mu.Lock()
+	stalled, qlen, needKey := sub.stalled, len(sub.ch), sub.needKey
+	s.phoneStreams.mu.Unlock()
+	if !stalled || qlen != 0 || !needKey || len(sub.stallWake) != 1 {
+		t.Fatalf("want stalled=true qlen=0 needKey=true wake=1, got %v %d %v %d", stalled, qlen, needKey, len(sub.stallWake))
+	}
+	// Hung viewer must neither accumulate frames nor request a restart.
+	hub.broadcastVideo(0, []byte("x"), true)
+	s.phoneStreams.mu.Lock()
+	if len(sub.ch) != 0 || hub.vRestart {
+		t.Fatalf("hung viewer should stay empty without restarting: qlen=%d restart=%v", len(sub.ch), hub.vRestart)
+	}
+	// First drained restart fires immediately; a second within 5s is deferred, not dropped.
+	vc1, vcancel1 := context.WithCancel(context.Background())
+	hub.inVideo, hub.vcancel = true, vcancel1
+	sub.stalled = false
+	hub.reqRestartLocked(true)
+	if !hub.vRestart || !hub.vDrop || vc1.Err() == nil {
+		t.Fatalf("want immediate first drop+restart, got vr=%v vd=%v err=%v", hub.vRestart, hub.vDrop, vc1.Err())
+	}
+	vc2, vcancel2 := context.WithCancel(context.Background())
+	hub.lastDrop, hub.vRestart, hub.vDrop, hub.vcancel = time.Now(), false, false, vcancel2
+	hub.reqRestartLocked(true)
+	deferred := hub.dropTimer != nil && hub.vDrop && vc2.Err() == nil
+	if hub.dropTimer != nil {
+		hub.dropTimer.Stop()
+	}
+	s.phoneStreams.mu.Unlock()
+	if !deferred {
+		t.Fatal("expected second drop inside 5s cooldown to be deferred without dropping the request")
+	}
+}
+
+type fakeVideoRunner struct {
+	started, stopped chan struct{}
+	onceStart        sync.Once
+	onceStop         sync.Once
+	jpegB64          string
+}
+
+func (r *fakeVideoRunner) Run(_ context.Context, _ string, args ...string) (string, error) {
+	joined := strings.Join(args, " ")
+	if strings.Contains(joined, "getprop ro.product.cpu.abi") {
+		return "arm64-v8a\n", nil
+	}
+	return "IPO_CUR_SIZE:720x1600\nIPO_FRONT_PKG:com.test\nIPO_FOCUS_WIN:w1\nIPO_HELPER_OK\n" +
+		`{"origW":720,"origH":1600,"outW":2,"outH":2,"captures":1,"settled":true,"marks":[]}` + "\n" + r.jpegB64 + "\n", nil
+}
+func (r *fakeVideoRunner) RunStream(ctx context.Context, out io.Writer, _ string, _ ...string) error {
+	payload := base64.StdEncoding.EncodeToString([]byte{0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x2a, 0, 0, 0, 1, 0x65, 0x88, 0x01})
+	_, _ = io.WriteString(out, "V 1 720 1600 10 "+payload+"\n")
+	r.onceStart.Do(func() { close(r.started) })
+	<-ctx.Done()
+	r.onceStop.Do(func() { close(r.stopped) })
+	return ctx.Err()
+}
+func (r *fakeVideoRunner) PushHelper(context.Context, string, string, []byte, string) error {
+	return nil
+}
+
+func TestPhoneVideoRevokeStopsStream(t *testing.T) {
+	w, ref, _, _, _ := setupControlWorld(t, "ctl-v", "CtlV", false)
+	var ph store.Phone
+	phones, err := w.l.s.st.Phones()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range phones {
+		if p.Name == "CtlV" {
+			ph = p
+		}
+	}
+	gCookie := w.login('G')
+	gID := w.l.s.personID(gCookie)
+	for _, m := range []string{store.Host, store.PhoneMachine(ph.ID)} {
+		if code, raw := w.do('M', http.MethodPut, grantPath(m, gID), []byte(`{"bash":true}`), "application/json"); code != http.StatusOK {
+			t.Fatalf("grant %s: %d %s", m, code, raw)
+		}
+	}
+	var gz bytes.Buffer
+	gw := gzip.NewWriter(&gz)
+	_, _ = gw.Write([]byte("fake-helper"))
+	_ = gw.Close()
+	w.l.s.ipo.SetHelperForTest("arm64", gz.Bytes())
+	var jbuf bytes.Buffer
+	_ = jpeg.Encode(&jbuf, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil)
+	runner := &fakeVideoRunner{started: make(chan struct{}), stopped: make(chan struct{}), jpegB64: base64.StdEncoding.EncodeToString(jbuf.Bytes())}
+	w.l.s.phoneRunnerFor = func(string) ipo.Runner { return runner }
+
+	req, _ := http.NewRequest(http.MethodGet, w.l.base+"/v1/internal/phones/stream?phone="+url.QueryEscape(ref)+"&video=1", nil)
+	req.Header.Set("Authorization", "Bearer "+w.webTok)
+	req.Header.Set(HeaderLogin, gCookie)
+	req.Header.Set(satori.HeaderPlatform, w.l.s.self)
+	resp, err := w.l.web.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("open real video stream: err=%v resp=%v", err, resp)
+	}
+	defer resp.Body.Close()
+
+	sawVideo := make(chan struct{})
+	eofCh := make(chan error, 1)
+	go func() {
+		var hdrLen [4]byte
+		signaled := false
+		for {
+			if _, err := io.ReadFull(resp.Body, hdrLen[:]); err != nil {
+				eofCh <- err
+				return
+			}
+			hdr := make([]byte, binary.BigEndian.Uint32(hdrLen[:]))
+			if _, err := io.ReadFull(resp.Body, hdr); err != nil {
+				eofCh <- err
+				return
+			}
+			var h api.CUStreamHeader
+			_ = json.Unmarshal(hdr, &h)
+			for _, p := range h.Patches {
+				if _, err := io.CopyN(io.Discard, resp.Body, int64(p.Len)); err != nil {
+					eofCh <- err
+					return
+				}
+			}
+			if h.Kind == "video" && !signaled {
+				signaled = true
+				close(sawVideo)
+			}
+		}
+	}()
+	select {
+	case <-sawVideo:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for first real video packet")
+	}
+	if code, raw := w.do('M', http.MethodDelete, grantPath(store.PhoneMachine(ph.ID), gID), nil, ""); code != http.StatusOK {
+		t.Fatalf("revoke: %d %s", code, raw)
+	}
+	select {
+	case <-eofCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("HTTP video stream did not disconnect within 2s after revoke")
+	}
+	select {
+	case <-runner.stopped:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RunStream context was not canceled within 2s after revoke")
+	}
 }

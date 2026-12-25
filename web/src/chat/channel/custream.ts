@@ -433,3 +433,25 @@ export function mapKeyboardEventToCU(
   }
   return null;
 }
+
+const videoFailedHosts = new Set<string>();
+const videoFailedListeners = new Set<() => void>();
+let videoFailedVer = 0;
+
+export function setPhoneVideoFailed(host: string, failed: boolean) {
+  if (!host) return;
+  const changed = failed ? !videoFailedHosts.has(host) && !!videoFailedHosts.add(host) : videoFailedHosts.delete(host);
+  if (changed) {
+    videoFailedVer++;
+    videoFailedListeners.forEach((fn) => fn());
+  }
+}
+
+export function usePhoneVideoFailed(host: string): boolean {
+  const ver = useSyncExternalStore(
+    (cb) => { videoFailedListeners.add(cb); return () => videoFailedListeners.delete(cb); },
+    () => videoFailedVer,
+  );
+  void ver;
+  return !!host && videoFailedHosts.has(host);
+}

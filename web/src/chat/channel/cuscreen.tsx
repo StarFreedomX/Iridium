@@ -41,6 +41,7 @@ import { cn, PeerFace, PHONE, ServerFace, Tip, useMedia } from "../../ui";
 import {
   clientToCanvasNorm,
   CUFrameDecoder,
+  setPhoneVideoFailed,
   dismissCUScreen,
   formatBytesCompact,
   isCUScreenShown,
@@ -145,6 +146,12 @@ interface StreamSlot {
   idleTimer?: ReturnType<typeof setTimeout>;
   warmTimer?: ReturnType<typeof setTimeout>;
   lastDetachedAt: number;
+  videoDecoder?: VideoDecoder | null;
+  videoCfg?: string;
+  videoFallback?: boolean;
+  lastVideoBytes: number;
+  lastStatsAt: number;
+  frameTimes: number[];
   subs: Set<SlotSubscriber>;
 }
 
@@ -176,7 +183,22 @@ function publishSlotStats(slot: StreamSlot, next: StreamStats) {
   slot.subs.forEach((sub) => sub.onStats(next));
 }
 
+function closeSlotVideo(slot: StreamSlot) {
+  if (slot.videoDecoder) {
+    try {
+      slot.videoDecoder.close();
+    } catch {
+      // Decoder may already be closed after an error.
+    }
+    slot.videoDecoder = null;
+    slot.videoCfg = "";
+  }
+  slot.lastVideoBytes = 0;
+  slot.frameTimes.length = 0;
+}
+
 function clearSlotCanvas(slot: StreamSlot) {
+  closeSlotVideo(slot);
   slot.buffer.width = 0;
   slot.buffer.height = 0;
   slot.subs.forEach((sub) => {
@@ -200,6 +222,8 @@ function clearTargetFrames(slot: StreamSlot) {
 
 function stopSlotStream(slot: StreamSlot, nextStatus?: StreamStatus) {
   slot.gen++;
+  closeSlotVideo(slot);
+  if (nextStatus === "idle" || nextStatus === "paused") slot.videoFallback = false;
   clearTimeout(slot.retryTimer);
   clearTimeout(slot.idleTimer);
   clearTimeout(slot.warmTimer);
@@ -295,6 +319,9 @@ function getOrCreateSlot(key: string, opts: StreamOpts, active: boolean, hasTarg
       gen: 0,
       ac: null,
       lastDetachedAt: 0,
+      lastVideoBytes: 0,
+      lastStatsAt: 0,
+      frameTimes: [],
       subs: new Set(),
     };
     slotPool.set(key, slot);
@@ -329,13 +356,13 @@ function startSlotStream(slot: StreamSlot, url: string) {
 
   const isStale = () => slot.gen !== myGen;
 
-  const resetIdle = () => {
+  const resetIdle = (ms = 3000) => {
     clearTimeout(slot.idleTimer);
     slot.idleTimer = setTimeout(() => {
       if (!isStale() && slot.stats.status === "live") {
-        publishSlotStats(slot, { ...slot.stats, status: "idle", fps: 0 });
+        publishSlotStats(slot, { ...slot.stats, status: "idle", fps: 0, lastBytes: slot.lastVideoBytes || slot.stats.lastBytes });
       }
-    }, 3000);
+    }, ms);
   };
 
   const connect = async () => {
@@ -399,6 +426,7 @@ function startSlotStream(slot: StreamSlot, url: string) {
           if (h.kind === "keepalive") continue;
           if (h.os === "android") slot.isPhone = true;
           if (h.kind === "error") {
+            closeSlotVideo(slot);
             const clearFrame = !!h.clear || slot.isPhone || slot.stats.os === "android" || h.os === "android";
             if (clearFrame) clearTargetFrames(slot);
             publishSlotStats(slot, {
@@ -413,6 +441,72 @@ function startSlotStream(slot: StreamSlot, url: string) {
             });
             continue;
           }
+          if (h.kind === "video") {
+            const data = pkt.slices[0];
+            if (!data || typeof VideoDecoder !== "function") continue;
+            const fallback = () => {
+              if (isStale()) return;
+              closeSlotVideo(slot);
+              slot.videoFallback = true;
+              setPhoneVideoFailed(slot.stats.host || slot.targetKey.split("\0")[0] || "", true);
+              startSlotStream(slot, url.replace(/[?&]video=1(&|$)/, "$1").replace(/[?&]$/, ""));
+            };
+            const cfg = `${h.mime || slot.videoCfg?.split(":")[0] || "avc1.420029"}:${h.w || 0}x${h.h || 0}`;
+            if (!slot.videoDecoder || slot.videoCfg !== cfg) {
+              if (!h.key) continue;
+              closeSlotVideo(slot);
+              try {
+                const dec = new VideoDecoder({
+                  output: (frame) => {
+                    try {
+                      if (isStale() || slot.videoDecoder !== dec) return;
+                      const dw = frame.displayWidth || frame.codedWidth;
+                      const dh = frame.displayHeight || frame.codedHeight;
+                      if (dw > 0 && dh > 0) {
+                        if (slot.buffer.width !== dw || slot.buffer.height !== dh) {
+                          slot.buffer.width = dw;
+                          slot.buffer.height = dh;
+                        }
+                        slot.buffer.getContext("2d")?.drawImage(frame, 0, 0, dw, dh);
+                        slot.subs.forEach((sub) => { const dst = sub.getCanvas(); if (dst) blitCanvas(slot.buffer, dst); });
+                        setPhoneVideoFailed(slot.stats.host || slot.targetKey.split("\0")[0] || "", false);
+                        const now = performance.now();
+                        slot.frameTimes.push(now);
+                        while (slot.frameTimes.length && now - slot.frameTimes[0]! > 1000) slot.frameTimes.shift();
+                        resetIdle(1600);
+                        if (!slot.stats.hasFrame || slot.stats.status !== "live" || slot.stats.frameW !== dw || slot.stats.frameH !== dh || now - slot.lastStatsAt >= 250) {
+                          slot.lastStatsAt = now;
+                          publishSlotStats(slot, {
+                            status: "live", fps: slot.frameTimes.length, lastBytes: slot.lastVideoBytes || slot.stats.lastBytes,
+                            target: h.target || slot.stats.target, host: h.host || slot.stats.host, os: h.os || slot.stats.os,
+                            error: "", errorCode: "", hasFrame: true, frameW: dw, frameH: dh,
+                          });
+                        }
+                      }
+                    } finally {
+                      frame.close();
+                    }
+                  },
+                  error: fallback,
+                });
+                dec.configure({ codec: h.mime || "avc1.420029", optimizeForLatency: true });
+                slot.videoDecoder = dec;
+                slot.videoCfg = cfg;
+              } catch {
+                fallback();
+                return;
+              }
+            }
+            slot.lastVideoBytes = h.bytes ?? pkt.wireBytes;
+            try {
+              slot.videoDecoder.decode(new EncodedVideoChunk({ type: h.key ? "key" : "delta", timestamp: h.seq * 16667, data }));
+            } catch {
+              fallback();
+              return;
+            }
+            continue;
+          }
+          closeSlotVideo(slot);
           const painted = await paintCUPacket(slot.buffer, pkt, isStale);
           if (painted && !isStale()) {
             resetIdle();
@@ -555,6 +649,7 @@ function useCUStream(
       window: opts.windowId,
       display: opts.displayId,
       tier: opts.tier,
+      video: opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback,
     });
 
     if (slot.runningUrl !== wantUrl || (slot.ac === null && slot.retryTimer === undefined)) {
@@ -1671,7 +1766,7 @@ export function CUScreenOverlay({
           )}
         />
       )}
-      <aside
+    <aside
       ref={asideRef}
       aria-label={t("cu.screen")}
       style={phoneBox ? { width: `${phoneBox.panelW}px` } : undefined}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/kumoSleeping/iridium/icu"
@@ -258,14 +260,14 @@ func phoneInputFaultKind(code string) *fault.Kind {
 
 func (s *Server) pokePhoneStream(phoneID string) {
 	s.phoneStreams.mu.Lock()
-	h := s.phoneStreams.m[phoneID]
-	s.phoneStreams.mu.Unlock()
-	if h == nil {
-		return
-	}
-	select {
-	case h.poke <- struct{}{}:
-	default:
+	defer s.phoneStreams.mu.Unlock()
+	for _, v := range []bool{false, true} {
+		if h := s.phoneStreams.m[phoneStreamKey{id: phoneID, video: v}]; h != nil {
+			select {
+			case h.poke <- struct{}{}:
+			default:
+			}
+		}
 	}
 }
 
@@ -302,6 +304,9 @@ func (s *Server) ipoStream(w http.ResponseWriter, r *http.Request) {
 		}
 		q := make(url.Values)
 		q.Set("phone", place.At(at.Computer, at.ID))
+		if r.URL.Query().Get("video") == "1" {
+			q.Set("video", "1")
+		}
 		fwdReq := r.Clone(r.Context())
 		fwdReq.URL.RawQuery = q.Encode()
 		resp := s.nodeResponse(w, fwdReq, at.ID, "/v1/internal/phones/stream")
@@ -345,9 +350,14 @@ func (s *Server) ipoStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+type phoneStreamKey struct {
+	id    string
+	video bool
+}
+
 type phoneStreamHubs struct {
 	mu sync.Mutex
-	m  map[string]*phoneStreamHub
+	m  map[phoneStreamKey]*phoneStreamHub
 }
 
 type phoneStreamMsg struct {
@@ -356,18 +366,30 @@ type phoneStreamMsg struct {
 }
 
 type phoneStreamSub struct {
-	ch       chan phoneStreamMsg
-	needFull bool
+	ch        chan phoneStreamMsg
+	stallWake chan struct{}
+	needFull  bool
+	needKey   bool
+	stalled   bool
 }
 
 type phoneStreamHub struct {
 	s           *Server
-	phoneID     string
+	key         phoneStreamKey
 	hostName    string
+	isHost      bool
 	target      ipo.Target
 	runner      ipo.Runner
 	ctx         context.Context
 	cancel      context.CancelFunc
+	vcancel     context.CancelFunc
+	bps         int
+	inVideo     bool
+	vRestart    bool
+	vDrop       bool
+	lastDrop    time.Time
+	dropTimer   *time.Timer
+	videoFailed bool
 	gen         uint64
 	poke        chan struct{}
 	subs        map[*phoneStreamSub]struct{}
@@ -375,23 +397,36 @@ type phoneStreamHub struct {
 	lastErrPkt  []byte
 }
 
-func (s *Server) joinPhoneStream(ph store.Phone) (*phoneStreamHub, *phoneStreamSub) {
+const phoneVideoReadTimeout = 8500 * time.Millisecond
+
+func defaultVideoBitrate(isHost bool) int {
+	if isHost {
+		return ipo.VideoHostBitrate
+	}
+	return ipo.VideoRemoteBitrate
+}
+
+func (s *Server) joinPhoneStream(ph store.Phone, wantVideo bool) (*phoneStreamHub, *phoneStreamSub) {
 	hostName := place.At(ph.Name, s.ownName())
 	target, runner := s.phoneExecTarget(ph)
+	key := phoneStreamKey{id: ph.ID, video: wantVideo}
 
 	s.phoneStreams.mu.Lock()
 	defer s.phoneStreams.mu.Unlock()
 	if s.phoneStreams.m == nil {
-		s.phoneStreams.m = map[string]*phoneStreamHub{}
+		s.phoneStreams.m = map[phoneStreamKey]*phoneStreamHub{}
 	}
-	h := s.phoneStreams.m[ph.ID]
+	h := s.phoneStreams.m[key]
 	start := false
 	if h == nil {
 		ctx, cancel := context.WithCancel(context.Background())
+		bps := defaultVideoBitrate(ph.Machine == store.Host)
 		h = &phoneStreamHub{
 			s:        s,
-			phoneID:  ph.ID,
+			key:      key,
 			hostName: hostName,
+			isHost:   ph.Machine == store.Host,
+			bps:      bps,
 			target:   target,
 			runner:   runner,
 			ctx:      ctx,
@@ -399,14 +434,22 @@ func (s *Server) joinPhoneStream(ph store.Phone) (*phoneStreamHub, *phoneStreamS
 			poke:     make(chan struct{}, 1),
 			subs:     map[*phoneStreamSub]struct{}{},
 		}
-		s.phoneStreams.m[ph.ID] = h
+		s.phoneStreams.m[key] = h
 		start = true
 	} else {
 		h.hostName = hostName
+		if h.isHost != (ph.Machine == store.Host) {
+			h.isHost = ph.Machine == store.Host
+			h.bps = defaultVideoBitrate(h.isHost)
+		}
 		h.target = target
 		h.runner = runner
 	}
-	sub := &phoneStreamSub{ch: make(chan phoneStreamMsg, 4)}
+	qcap := 4
+	if wantVideo {
+		qcap = 24
+	}
+	sub := &phoneStreamSub{ch: make(chan phoneStreamMsg, qcap), stallWake: make(chan struct{}, 1), needKey: true}
 	switch {
 	case h.lastErrPkt != nil:
 		sub.ch <- phoneStreamMsg{pkt: h.lastErrPkt, isErr: true}
@@ -419,8 +462,64 @@ func (s *Server) joinPhoneStream(ph store.Phone) (*phoneStreamHub, *phoneStreamS
 	h.subs[sub] = struct{}{}
 	if start {
 		go h.run()
+	} else if wantVideo && h.inVideo {
+		h.reqRestartLocked(false)
 	}
 	return h, sub
+}
+
+// reqRestartLocked restarts screenrecord to emit a fresh keyframe. New viewers
+// restart immediately without lowering bitrate; slow viewers and slow links
+// share one 5s cooldown, deferring (never dropping) requests made inside it.
+func (h *phoneStreamHub) reqRestartLocked(drop bool) {
+	if !h.inVideo || h.vcancel == nil {
+		return
+	}
+	if !drop || h.lastDrop.IsZero() || time.Since(h.lastDrop) >= 5*time.Second {
+		h.vDrop = h.vDrop || drop
+		h.stopDropTimerLocked()
+		h.vRestart = true
+		h.vcancel()
+		return
+	}
+	h.vDrop = true
+	wait := 5*time.Second - time.Since(h.lastDrop)
+	if h.dropTimer != nil {
+		return
+	}
+	h.dropTimer = time.AfterFunc(wait, func() {
+		h.s.phoneStreams.mu.Lock()
+		defer h.s.phoneStreams.mu.Unlock()
+		h.dropTimer = nil
+		if h.inVideo && h.vcancel != nil && h.vDrop {
+			h.vRestart = true
+			h.vcancel()
+		}
+	})
+}
+
+func (h *phoneStreamHub) stopDropTimerLocked() {
+	if h.dropTimer != nil {
+		h.dropTimer.Stop()
+		h.dropTimer = nil
+	}
+}
+
+func (s *Server) closeHubLocked(h *phoneStreamHub) {
+	delete(s.phoneStreams.m, h.key)
+	h.lastFullPkt, h.lastErrPkt = nil, nil
+	h.stopDropTimerLocked()
+	h.cancel()
+}
+
+func drainSubCh(ch chan phoneStreamMsg) {
+	for {
+		select {
+		case <-ch:
+		default:
+			return
+		}
+	}
 }
 
 func (s *Server) updatePhoneStream(ph store.Phone) {
@@ -429,47 +528,55 @@ func (s *Server) updatePhoneStream(ph store.Phone) {
 
 	s.phoneStreams.mu.Lock()
 	defer s.phoneStreams.mu.Unlock()
-	h := s.phoneStreams.m[ph.ID]
-	if h == nil {
-		return
-	}
-	h.hostName = hostName
-	h.target = target
-	h.runner = runner
-	h.gen++
-	h.lastFullPkt = nil
-	h.lastErrPkt = nil
-	for sub := range h.subs {
-		sub.needFull = true
-	}
-	select {
-	case h.poke <- struct{}{}:
-	default:
+	for _, v := range []bool{false, true} {
+		h := s.phoneStreams.m[phoneStreamKey{id: ph.ID, video: v}]
+		if h == nil {
+			continue
+		}
+		h.hostName = hostName
+		if h.isHost != (ph.Machine == store.Host) {
+			h.isHost = ph.Machine == store.Host
+			h.bps = defaultVideoBitrate(h.isHost)
+		}
+		h.target = target
+		h.runner = runner
+		h.gen++
+		h.lastFullPkt = nil
+		h.lastErrPkt = nil
+		for sub := range h.subs {
+			sub.needFull = true
+			sub.needKey = true
+			sub.stalled = false
+		}
+		if h.vcancel != nil {
+			h.vcancel()
+		}
+		select {
+		case h.poke <- struct{}{}:
+		default:
+		}
 	}
 }
 
 func (s *Server) stopPhoneStream(phoneID string) {
 	s.phoneStreams.mu.Lock()
 	defer s.phoneStreams.mu.Unlock()
-	h := s.phoneStreams.m[phoneID]
-	if h == nil {
-		return
+	for _, v := range []bool{false, true} {
+		key := phoneStreamKey{id: phoneID, video: v}
+		h := s.phoneStreams.m[key]
+		if h == nil {
+			continue
+		}
+		s.closeHubLocked(h)
 	}
-	delete(s.phoneStreams.m, phoneID)
-	h.lastFullPkt = nil
-	h.lastErrPkt = nil
-	h.cancel()
 }
 
-func (s *Server) leavePhoneStream(phoneID string, h *phoneStreamHub, sub *phoneStreamSub) {
+func (s *Server) leavePhoneStream(h *phoneStreamHub, sub *phoneStreamSub) {
 	s.phoneStreams.mu.Lock()
 	defer s.phoneStreams.mu.Unlock()
 	delete(h.subs, sub)
-	if len(h.subs) == 0 && s.phoneStreams.m[phoneID] == h {
-		delete(s.phoneStreams.m, phoneID)
-		h.lastFullPkt = nil
-		h.lastErrPkt = nil
-		h.cancel()
+	if len(h.subs) == 0 && s.phoneStreams.m[h.key] == h {
+		s.closeHubLocked(h)
 	}
 }
 
@@ -496,19 +603,11 @@ func (h *phoneStreamHub) broadcast(gen uint64, fullPkt, patchPkt []byte, isErr b
 		}
 		msg := phoneStreamMsg{pkt: pkt, isErr: isErr}
 		if isErr {
-			select {
-			case sub.ch <- msg:
-			default:
-				select {
-				case <-sub.ch:
-				default:
-				}
-				select {
-				case sub.ch <- msg:
-				default:
-				}
-			}
+			drainSubCh(sub.ch)
+			sub.ch <- msg
 			sub.needFull = true
+			sub.needKey = true
+			sub.stalled = false
 			continue
 		}
 		select {
@@ -520,26 +619,47 @@ func (h *phoneStreamHub) broadcast(gen uint64, fullPkt, patchPkt []byte, isErr b
 	}
 }
 
+func (h *phoneStreamHub) broadcastVideo(gen uint64, pkt []byte, key bool) {
+	h.s.phoneStreams.mu.Lock()
+	defer h.s.phoneStreams.mu.Unlock()
+	if h.ctx.Err() != nil || h.gen != gen {
+		return
+	}
+	for sub := range h.subs {
+		if sub.stalled {
+			continue
+		}
+		if sub.needKey {
+			if !key {
+				continue
+			}
+			sub.needKey = false
+		}
+		select {
+		case sub.ch <- phoneStreamMsg{pkt: pkt}:
+		default:
+			drainSubCh(sub.ch)
+			sub.needKey = true
+			sub.stalled = true
+			select {
+			case sub.stallWake <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
 func encodeCUStreamDelta(hostName string, seq int64, df *icu.DeltaFrame) ([]byte, error) {
 	kind := "patch"
 	if df.Full {
 		kind = "full"
 	}
 	hdr := api.CUStreamHeader{
-		Seq:   seq,
-		Kind:  kind,
-		MIME:  cmp.Or(df.MIME, "image/jpeg"),
-		W:     df.W,
-		H:     df.H,
-		Host:  hostName,
-		OS:    "android",
-		FPS:   1,
-		Bytes: df.TotalBytes,
+		Seq: seq, Kind: kind, MIME: cmp.Or(df.MIME, "image/jpeg"),
+		W: df.W, H: df.H, Host: hostName, OS: "android", FPS: 1, Bytes: df.TotalBytes,
 	}
 	for _, pt := range df.Patches {
-		hdr.Patches = append(hdr.Patches, api.CUStreamPatch{
-			X: pt.X, Y: pt.Y, W: pt.W, H: pt.H, Len: len(pt.Data),
-		})
+		hdr.Patches = append(hdr.Patches, api.CUStreamPatch{X: pt.X, Y: pt.Y, W: pt.W, H: pt.H, Len: len(pt.Data)})
 	}
 	return cuhost.EncodePacket(hdr, df.Patches...)
 }
@@ -547,16 +667,13 @@ func encodeCUStreamDelta(hostName string, seq int64, df *icu.DeltaFrame) ([]byte
 func (h *phoneStreamHub) run() {
 	var seq int64
 	var prev *image.RGBA
-	for {
-		if h.ctx.Err() != nil {
-			return
-		}
+	for h.ctx.Err() == nil {
 		start := time.Now()
 		h.s.phoneStreams.mu.Lock()
 		hostName, target, runner, gen := h.hostName, h.target, h.runner, h.gen
 		h.s.phoneStreams.mu.Unlock()
 
-		img, se, err := h.s.ipo.CaptureLiveFrame(h.ctx, target, runner)
+		img, se, usedHelper, err := h.s.ipo.CaptureLiveFrame(h.ctx, target, runner)
 		if h.ctx.Err() != nil {
 			return
 		}
@@ -572,13 +689,8 @@ func (h *phoneStreamHub) run() {
 		case se != nil:
 			prev = nil
 			if pkt, e := cuhost.EncodePacket(api.CUStreamHeader{
-				Seq:       seq,
-				Kind:      "error",
-				Host:      hostName,
-				OS:        "android",
-				ErrorCode: se.State,
-				Error:     se.Message,
-				Clear:     se.Clear,
+				Seq: seq, Kind: "error", Host: hostName, OS: "android",
+				ErrorCode: se.State, Error: se.Message, Clear: se.Clear,
 			}); e == nil {
 				h.broadcast(gen, pkt, pkt, true)
 			}
@@ -601,13 +713,8 @@ func (h *phoneStreamHub) run() {
 				code, msg = "timeout", "手机响应超时"
 			}
 			if pkt, e := cuhost.EncodePacket(api.CUStreamHeader{
-				Seq:       seq,
-				Kind:      "error",
-				Host:      hostName,
-				OS:        "android",
-				ErrorCode: code,
-				Error:     msg,
-				Clear:     true,
+				Seq: seq, Kind: "error", Host: hostName, OS: "android",
+				ErrorCode: code, Error: msg, Clear: true,
 			}); e == nil {
 				h.broadcast(gen, pkt, pkt, true)
 			}
@@ -640,6 +747,16 @@ func (h *phoneStreamHub) run() {
 				}
 				h.broadcast(gen, fullPkt, patchPkt, false)
 			}
+			if h.key.video && usedHelper {
+				h.s.phoneStreams.mu.Lock()
+				enterVideo := !h.videoFailed && h.gen == gen
+				h.s.phoneStreams.mu.Unlock()
+				if enterVideo {
+					h.runVideo(gen, hostName, target, runner, &seq)
+					prev = nil
+					continue
+				}
+			}
 		}
 		wait := time.Second - time.Since(start)
 		if wait <= 0 {
@@ -652,6 +769,135 @@ func (h *phoneStreamHub) run() {
 			prev = nil
 		case <-time.After(wait):
 		}
+	}
+}
+
+func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target, runner ipo.Runner, seq *int64) {
+	h.s.phoneStreams.mu.Lock()
+	bps := h.bps
+	// Drop the pre-video screenshot so late joiners never flash a stale image.
+	h.lastFullPkt = nil
+	h.s.phoneStreams.mu.Unlock()
+
+	for h.ctx.Err() == nil {
+		shell, ok := h.s.ipo.HelperStreamShell(h.key.id, bps)
+		if !ok {
+			return
+		}
+		vctx, vcancel := context.WithCancel(h.ctx)
+		h.s.phoneStreams.mu.Lock()
+		if h.gen != gen || h.videoFailed {
+			h.s.phoneStreams.mu.Unlock()
+			vcancel()
+			return
+		}
+		h.inVideo, h.vcancel = true, vcancel
+		h.vRestart, h.vDrop = false, false
+		for sub := range h.subs {
+			if !sub.stalled {
+				sub.needKey = true
+			}
+		}
+		h.s.phoneStreams.mu.Unlock()
+
+		pr, pw := io.Pipe()
+		var timedOut atomic.Bool
+		wd := time.AfterFunc(phoneVideoReadTimeout, func() {
+			if vctx.Err() == nil {
+				timedOut.Store(true)
+				vcancel()
+				_ = pr.Close()
+			}
+		})
+		runDone := make(chan struct{})
+		go func() {
+			defer close(runDone)
+			_ = pw.CloseWithError(runner.RunStream(vctx, pw, target.ADBPath, "-s", target.Serial, "shell", shell))
+		}()
+
+		segStart, minDelay, haveDelay := time.Now(), int64(0), false
+		sawFrame, sawStop := false, false
+		sc := bufio.NewScanner(pr)
+		sc.Buffer(make([]byte, 64*1024), 8<<20)
+		for sc.Scan() {
+			ev, ok := ipo.ParseVideoLine(sc.Text())
+			if !ok {
+				continue
+			}
+			if ev.Stop {
+				sawStop = true
+				vcancel()
+				break
+			}
+			if ev.Heartbeat {
+				if sawFrame {
+					wd.Reset(phoneVideoReadTimeout)
+				}
+				continue
+			}
+			wd.Reset(phoneVideoReadTimeout)
+			if !sawFrame {
+				sawFrame = true
+				h.s.ipo.SetVideoUnavailable(h.key.id, false)
+			}
+			delay := time.Since(segStart).Milliseconds() - ev.MS
+			if !haveDelay || delay < minDelay {
+				minDelay, haveDelay = delay, true
+			} else if delay-minDelay > 1000 {
+				h.s.phoneStreams.mu.Lock()
+				h.reqRestartLocked(true)
+				h.s.phoneStreams.mu.Unlock()
+			}
+			*seq++
+			pkt, pe := cuhost.EncodePacket(api.CUStreamHeader{
+				Seq: *seq, Kind: "video", Key: ev.Key, MIME: ev.Codec,
+				W: ev.W, H: ev.H, Host: hostName, OS: "android", Bytes: len(ev.Data),
+			}, icu.DeltaPatch{W: ev.W, H: ev.H, Data: ev.Data})
+			if pe == nil {
+				h.broadcastVideo(gen, pkt, ev.Key)
+			}
+		}
+		wd.Stop()
+		vcancel()
+		_ = pr.Close()
+		<-runDone
+
+		h.s.phoneStreams.mu.Lock()
+		h.inVideo, h.vcancel = false, nil
+		h.stopDropTimerLocked()
+		restart, drop := h.vRestart, h.vDrop
+		h.vRestart, h.vDrop = false, false
+		if restart && drop {
+			h.lastDrop = time.Now()
+			h.bps = max(ipo.VideoMinBitrate, h.bps/2)
+		}
+		bps = h.bps
+		changed := h.gen != gen
+		h.s.phoneStreams.mu.Unlock()
+
+		if changed || h.ctx.Err() != nil || sawStop {
+			return
+		}
+		if restart {
+			continue
+		}
+		if !sawFrame {
+			h.s.phoneStreams.mu.Lock()
+			h.videoFailed = true
+			h.s.phoneStreams.mu.Unlock()
+			h.s.ipo.SetVideoUnavailable(h.key.id, true)
+			return
+		}
+		if timedOut.Load() {
+			*seq++
+			if pkt, e := cuhost.EncodePacket(api.CUStreamHeader{
+				Seq: *seq, Kind: "error", Host: hostName, OS: "android",
+				ErrorCode: "timeout", Error: "手机响应超时", Clear: true,
+			}); e == nil {
+				h.broadcast(gen, pkt, pkt, true)
+			}
+		}
+		return
 	}
 }
 
@@ -673,15 +919,23 @@ func (s *Server) servePhoneStream(w http.ResponseWriter, r *http.Request, c call
 	s.beginCUStreamHeaders(w)
 	fl, _ := w.(http.Flusher)
 
-	hub, sub := s.joinPhoneStream(ph)
-	defer s.leavePhoneStream(ph.ID, hub, sub)
+	hub, sub := s.joinPhoneStream(ph, r.URL.Query().Get("video") == "1")
+	defer s.leavePhoneStream(hub, sub)
 
 	for {
+		s.phoneStreams.mu.Lock()
+		if sub.stalled && len(sub.ch) == 0 {
+			sub.stalled = false
+			hub.reqRestartLocked(true)
+		}
+		s.phoneStreams.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
 		case <-hub.ctx.Done():
 			return
+		case <-sub.stallWake:
+			continue
 		case msg := <-sub.ch:
 			if _, err := w.Write(msg.pkt); err != nil {
 				return

@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { usePhoneVideoFailed } from "./chat/channel/custream";
 import { Check, ChevronRight, RefreshCw, Smartphone } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "./api/query";
@@ -521,11 +522,13 @@ export function AddPhonePage({
 
 export function PhoneDetail({
   p,
+  nodeName,
   Head,
   Name,
   onDeleted,
 }: {
   p: Phone;
+  nodeName?: string;
   Head: PhoneHeadFn;
   Name: PhoneNameFn;
   onDeleted: () => void;
@@ -539,6 +542,7 @@ export function PhoneDetail({
   const [refreshing, setRefreshing] = useState(false);
   const [adbDraft, setAdbDraft] = useState(p.adb ?? "");
   const [savingAdb, setSavingAdb] = useState(false);
+  const videoDecodeFailed = usePhoneVideoFailed(nodeName ? `${p.name}@${nodeName}` : "");
   const [adbMsg, setAdbMsg] = useState("");
   const [picking, setPicking] = useState(false);
   const [pickKey, setPickKey] = useState(0);
@@ -660,6 +664,16 @@ export function PhoneDetail({
       {p.helperFallback && (
         <p role="status" className="m-0 px-1 text-xs leading-5 text-ink-3">
           {t("phones.helperFallback", { reason: fallbackText(p.helperFallback) })}
+        </p>
+      )}
+      {p.videoUnavailable && (
+        <p role="status" className="m-0 px-1 text-xs leading-5 text-ink-3">
+          {t("phones.videoUnavailable")}
+        </p>
+      )}
+      {!p.helperFallback && !p.videoUnavailable && (typeof VideoDecoder !== "function" || videoDecodeFailed) && (
+        <p role="status" className="m-0 px-1 text-xs leading-5 text-ink-3">
+          {t("phones.videoUnsupported")}
         </p>
       )}
 

@@ -80,6 +80,7 @@ type phoneState struct {
 	sem                      chan struct{}
 	abi, fallback            string
 	disabled                 bool
+	videoUnavailable         bool
 	retryAfter               time.Time
 	humanSeq                 uint64
 	scriptCancel, liveCancel context.CancelFunc
@@ -1233,7 +1234,7 @@ func (e *Engine) HumanInput(ctx context.Context, t Target, r Runner, in api.Phon
 // CaptureLiveFrame grabs a single 720px clean frame for the live stream.
 // Lock acquisition and each ordinary adb step use adbCmdTimeout, while first-time
 // helper push/install get their own longer budgets. Viewer disconnect cancels ctx immediately.
-func (e *Engine) CaptureLiveFrame(ctx context.Context, t Target, r Runner) (*image.RGBA, *ScreenStateError, error) {
+func (e *Engine) CaptureLiveFrame(ctx context.Context, t Target, r Runner) (*image.RGBA, *ScreenStateError, bool, error) {
 	liveCtx, liveCancel := context.WithCancel(ctx)
 	ps := e.phone(t.ID)
 	e.mu.Lock()
@@ -1249,18 +1250,18 @@ func (e *Engine) CaptureLiveFrame(ctx context.Context, t Target, r Runner) (*ima
 	err := ps.lock(lockCtx)
 	lockCancel()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	defer ps.unlock()
 	res, err := e.capture(liveCtx, t, r, 720, 75, false, true)
 	if err != nil {
 		var se *ScreenStateError
 		if errors.As(err, &se) {
-			return nil, se, nil
+			return nil, se, false, nil
 		}
-		return nil, nil, err
+		return nil, nil, false, err
 	}
-	return res.Img, nil, nil
+	return res.Img, nil, !res.UsedFB, nil
 }
 
 func errorResult(lines []string, err error) api.CUResult {

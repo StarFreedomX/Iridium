@@ -713,7 +713,7 @@ export function SettingsView({
     ) : secret ? (
       <SecretDetail key={secret.name} s={secret} />
     ) : phone ? (
-      <PhoneDetail key={phone.id} p={phone} Head={Head} Name={Name} onDeleted={() => made()} />
+      <PhoneDetail key={phone.id} p={phone} nodeName={data?.ownName} Head={Head} Name={Name} onDeleted={() => made()} />
     ) : guideTopic ? (
       <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} onTopic={openGuideTopic} onJump={pick} access={guideAccess} />
     ) : null;

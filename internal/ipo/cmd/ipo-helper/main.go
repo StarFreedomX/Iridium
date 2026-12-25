@@ -104,7 +104,13 @@ func main() {
 	ph := flag.Int("ph", 0, "patch height")
 	expW := flag.Int("expect-w", 0, "expected original width")
 	expH := flag.Int("expect-h", 0, "expected original height")
+	stream := flag.Bool("stream", false, "stream H.264 screenrecord frames")
+	bitrate := flag.Int("bitrate", 4_000_000, "video bitrate for -stream")
 	flag.Parse()
+	if *stream {
+		runStream(*bitrate)
+		return
+	}
 	if *q < 1 {
 		*q = 1
 	} else if *q > 100 {

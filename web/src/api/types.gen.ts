@@ -3137,7 +3137,8 @@ export interface CUStreamPatch {
  */
 export interface CUStreamHeader {
   seq: number /* int64 */;
-  kind: string; // "full", "patch", "keepalive", "error"
+  kind: string; // "full", "patch", "video", "keepalive", "error"
+  key?: boolean;
   mime?: string;
   w?: number /* int */;
   h?: number /* int */;
@@ -4071,6 +4072,7 @@ export interface Phone {
   use?: boolean;
   manage?: boolean;
   helperFallback?: string;
+  videoUnavailable?: boolean;
 }
 export interface Phones {
   phones: Phone[];

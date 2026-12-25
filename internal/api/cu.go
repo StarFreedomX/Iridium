@@ -116,7 +116,8 @@ type CUStreamPatch struct {
 // CUStreamHeader is the JSON header preceding raw image bytes in GET /v1/internal/cu/stream.
 type CUStreamHeader struct {
 	Seq       int64           `json:"seq"`
-	Kind      string          `json:"kind"` // "full", "patch", "keepalive", "error"
+	Kind      string          `json:"kind"` // "full", "patch", "video", "keepalive", "error"
+	Key       bool            `json:"key,omitempty"`
 	MIME      string          `json:"mime,omitempty"`
 	W         int             `json:"w,omitempty"`
 	H         int             `json:"h,omitempty"`
