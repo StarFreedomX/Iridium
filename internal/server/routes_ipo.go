@@ -390,6 +390,7 @@ type phoneStreamHub struct {
 	lastDrop    time.Time
 	dropTimer   *time.Timer
 	videoFailed bool
+	noSoftCodec bool
 	gen         uint64
 	poke        chan struct{}
 	subs        map[*phoneStreamSub]struct{}
@@ -774,13 +775,13 @@ func (h *phoneStreamHub) run() {
 
 func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target, runner ipo.Runner, seq *int64) {
 	h.s.phoneStreams.mu.Lock()
-	bps := h.bps
+	bps, noSoft := h.bps, h.noSoftCodec
 	// Drop the pre-video screenshot so late joiners never flash a stale image.
 	h.lastFullPkt = nil
 	h.s.phoneStreams.mu.Unlock()
 
 	for h.ctx.Err() == nil {
-		shell, ok := h.s.ipo.HelperStreamShell(h.key.id, bps)
+		shell, ok := h.s.ipo.HelperStreamShell(h.key.id, bps, noSoft)
 		if !ok {
 			return
 		}
@@ -829,6 +830,12 @@ func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target
 				vcancel()
 				break
 			}
+			if ev.NoSoft {
+				h.s.phoneStreams.mu.Lock()
+				h.noSoftCodec = true
+				h.s.phoneStreams.mu.Unlock()
+				continue
+			}
 			if ev.Heartbeat {
 				if sawFrame {
 					wd.Reset(phoneVideoReadTimeout)
@@ -871,7 +878,7 @@ func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target
 			h.lastDrop = time.Now()
 			h.bps = max(ipo.VideoMinBitrate, h.bps/2)
 		}
-		bps = h.bps
+		bps, noSoft = h.bps, h.noSoftCodec
 		changed := h.gen != gen
 		h.s.phoneStreams.mu.Unlock()
 

@@ -20,6 +20,7 @@ import (
 
 const (
 	screenrecordPath = "/system/bin/screenrecord"
+	softAVCEncoder   = "c2.android.avc.encoder"
 	streamMaxW       = 720
 	streamCheckEvery = 900 * time.Millisecond
 	streamRenewEvery = 170 * time.Second
@@ -43,8 +44,13 @@ type recProc struct {
 	wg          sync.WaitGroup
 }
 
-func startRec(ctx context.Context, w, h, bitrate int, boot time.Time) (*recProc, error) {
-	cmd := exec.CommandContext(ctx, screenrecordPath, "--output-format=h264", "--size", fmt.Sprintf("%dx%d", w, h), "--bit-rate", strconv.Itoa(bitrate), "-")
+func startRec(ctx context.Context, w, h, bitrate int, useSoft bool, boot time.Time) (*recProc, error) {
+	args := []string{"--output-format=h264", "--size", fmt.Sprintf("%dx%d", w, h), "--bit-rate", strconv.Itoa(bitrate)}
+	if useSoft {
+		args = append(args, "--codec-name", softAVCEncoder)
+	}
+	args = append(args, "-")
+	cmd := exec.CommandContext(ctx, screenrecordPath, args...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -91,13 +97,16 @@ func (rp *recProc) stop() {
 	})
 }
 
-func fitSize(ow, oh int) (int, int) {
+func fitSize(ow, oh, maxSide int) (int, int) {
 	if ow <= 0 || oh <= 0 {
 		return 0, 0
 	}
+	if maxSide <= 0 {
+		maxSide = streamMaxW
+	}
 	w, h, ss := ow, oh, min(ow, oh)
-	if ss > streamMaxW {
-		w, h = w*streamMaxW/ss, h*streamMaxW/ss
+	if ss > maxSide {
+		w, h = w*maxSide/ss, h*maxSide/ss
 	}
 	return max(2, w&^1), max(2, h&^1)
 }
@@ -126,10 +135,14 @@ func probeStream(parent context.Context) probeRes {
 	return res
 }
 
-func runStream(bitrate int) {
+func runStream(bitrate, maxSide int, noSoft bool) {
 	if bitrate <= 0 {
 		bitrate = 4_000_000
 	}
+	if maxSide <= 0 {
+		maxSide = streamMaxW
+	}
+	useSoft := !noSoft
 	// Never read os.Stdin (it may already be closed under Linux/macOS Lite Bash);
 	// rely on hangup/termination signals and stdout write errors to stop screenrecord.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGPIPE)
@@ -138,7 +151,7 @@ func runStream(bitrate int) {
 	var rp *recProc
 	defer func() { rp.stop() }()
 
-	written, dirty, emitted := 0, false, false
+	written, dirty, emitted, segEmitted := 0, false, false, false
 	lastWrite := time.Now()
 	writeAll := func(b []byte) {
 		for len(b) > 0 {
@@ -165,7 +178,7 @@ func runStream(bitrate int) {
 			base64.StdEncoding.Encode(line[len(hdr):], f.Data)
 			line[len(line)-1] = '\n'
 			writeAll(line)
-			dirty, emitted = true, true
+			dirty, emitted, segEmitted = true, true, true
 		}
 	}
 	boot := time.Now()
@@ -192,14 +205,35 @@ func runStream(bitrate int) {
 		writeAll([]byte("S\n"))
 		return
 	}
-	if curW, curH = fitSize(p0.w, p0.h); curW == 0 {
+	if curW, curH = fitSize(p0.w, p0.h, maxSide); curW == 0 {
 		os.Exit(1)
 	}
 	var err error
-	if rp, err = startRec(ctx, curW, curH, bitrate, boot); err != nil {
-		os.Exit(1)
+	var recStart time.Time
+	fallbackNoSoft := func() bool {
+		if !useSoft || ctx.Err() != nil {
+			return false
+		}
+		useSoft = false
+		segEmitted = false
+		framer = h264.Framer{}
+		writeAll([]byte("H\n"))
+		dirty = true
+		flushPad()
+		var ferr error
+		if rp, ferr = startRec(ctx, curW, curH, bitrate, false, boot); ferr != nil {
+			return false
+		}
+		recStart = time.Now()
+		return true
 	}
-	recStart := time.Now()
+	if rp, err = startRec(ctx, curW, curH, bitrate, useSoft, boot); err != nil {
+		if !fallbackNoSoft() {
+			os.Exit(1)
+		}
+	} else {
+		recStart = time.Now()
+	}
 	quiet := time.NewTimer(time.Hour)
 	quiet.Stop()
 	defer quiet.Stop()
@@ -220,6 +254,9 @@ func runStream(bitrate int) {
 			flushPad()
 			rp.stop()
 			rp = nil
+			if !segEmitted && fallbackNoSoft() {
+				continue
+			}
 			if !emitted && ctx.Err() == nil {
 				os.Exit(1)
 			}
@@ -237,7 +274,7 @@ func runStream(bitrate int) {
 				writeAll([]byte("S\n"))
 				return
 			}
-			nw, nh := fitSize(pr.w, pr.h)
+			nw, nh := fitSize(pr.w, pr.h, maxSide)
 			rotated := nw > 0 && (nw != curW || nh != curH)
 			if !rotated && time.Since(recStart) < streamRenewEvery {
 				if emitted && pr.ok && time.Since(lastWrite) >= 3500*time.Millisecond {
@@ -254,7 +291,11 @@ func runStream(bitrate int) {
 				curW, curH = nw, nh
 			}
 			framer = h264.Framer{}
-			if rp, err = startRec(ctx, curW, curH, bitrate, boot); err != nil {
+			segEmitted = false
+			if rp, err = startRec(ctx, curW, curH, bitrate, useSoft, boot); err != nil {
+				if fallbackNoSoft() {
+					continue
+				}
 				if !emitted && ctx.Err() == nil {
 					os.Exit(1)
 				}

@@ -12,15 +12,17 @@ import (
 const (
 	VideoHostBitrate   = 4_000_000
 	VideoRemoteBitrate = 1_500_000
-	VideoMinBitrate    = 600_000
+	VideoMinBitrate    = 750_000
+	VideoMaxSide       = 720
+	VideoLowMaxSide    = 480
 )
 
 type VideoEvent struct {
-	Stop, Key, Heartbeat bool
-	W, H                 int
-	MS                   int64
-	Codec                string
-	Data                 []byte
+	Stop, Key, Heartbeat, NoSoft bool
+	W, H                         int
+	MS                           int64
+	Codec                        string
+	Data                         []byte
 }
 
 func (e *Engine) VideoUnavailable(id string) bool {
@@ -38,7 +40,7 @@ func (e *Engine) SetVideoUnavailable(id string, v bool) {
 
 // HelperStreamShell returns a base64-wrapped shell command (safe on Windows PowerShell 5.1)
 // that verifies the deployed helper binary's full SHA-256 before exec'ing -stream.
-func (e *Engine) HelperStreamShell(id string, bitrate int) (string, bool) {
+func (e *Engine) HelperStreamShell(id string, bitrate int, noSoft bool) (string, bool) {
 	arch := e.cachedABI(id)
 	if arch == "" {
 		return "", false
@@ -47,8 +49,16 @@ func (e *Engine) HelperStreamShell(id string, bitrate int) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	body := fmt.Sprintf(`H=%s/%s%s; [ -x "$H" ] && [ "$(sha256sum "$H" 2>/dev/null | cut -d' ' -f1)" = "%s" ] || exit 91; exec "$H" -stream -bitrate %d`,
-		helperDir, helperPrefix, hash16, fullHash, bitrate)
+	maxSide := VideoMaxSide
+	if bitrate <= VideoMinBitrate {
+		maxSide = VideoLowMaxSide
+	}
+	extra := ""
+	if noSoft {
+		extra = " -no-soft"
+	}
+	body := fmt.Sprintf(`H=%s/%s%s; [ -x "$H" ] && [ "$(sha256sum "$H" 2>/dev/null | cut -d' ' -f1)" = "%s" ] || exit 91; exec "$H" -stream -bitrate %d -max-side %d%s`,
+		helperDir, helperPrefix, hash16, fullHash, bitrate, maxSide, extra)
 	return shellCmd(body), true
 }
 
@@ -59,6 +69,9 @@ func ParseVideoLine(line string) (VideoEvent, bool) {
 	}
 	if l == "P" {
 		return VideoEvent{Heartbeat: true}, true
+	}
+	if l == "H" {
+		return VideoEvent{NoSoft: true}, true
 	}
 	p := strings.SplitN(l, " ", 6)
 	if len(p) != 6 || p[0] != "V" {

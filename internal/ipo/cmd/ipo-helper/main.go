@@ -106,9 +106,11 @@ func main() {
 	expH := flag.Int("expect-h", 0, "expected original height")
 	stream := flag.Bool("stream", false, "stream H.264 screenrecord frames")
 	bitrate := flag.Int("bitrate", 4_000_000, "video bitrate for -stream")
+	maxSide := flag.Int("max-side", 720, "max short edge for -stream")
+	noSoft := flag.Bool("no-soft", false, "skip software AVC encoder for -stream")
 	flag.Parse()
 	if *stream {
-		runStream(*bitrate)
+		runStream(*bitrate, *maxSide, *noSoft)
 		return
 	}
 	if *q < 1 {
