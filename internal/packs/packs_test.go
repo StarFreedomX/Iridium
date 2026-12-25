@@ -74,26 +74,14 @@ func TestFrom(t *testing.T) {
 	}
 }
 
-// Iridium's own packs are all taken whole.
-func TestBuiltin(t *testing.T) {
-	dirs, _ := os.ReadDir("builtin")
-	for _, d := range dirs {
-		p, err := From(d.Name(), os.DirFS(filepath.Join("builtin", d.Name())))
-		if err != nil || len(p.Ignored) > 0 {
-			t.Errorf("%s: %v %+v", d.Name(), err, p)
-		}
-	}
-	if s := Open(""); len(s.List()) != len(dirs) {
-		t.Errorf("%d of %d", len(s.List()), len(dirs))
-	}
-}
-
 // The folder is the truth: a pack put there by hand, changed or taken away is so at the next look;
 // one imported over another replaces it whole.
 func TestShelf(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "packs")
 	s := Open(dir)
-	own := len(s.List())
+	if len(s.List()) != 0 {
+		t.Fatalf("empty shelf has %+v", s.List())
+	}
 	put := func(kv ...string) {
 		r, err := From("a", files(kv...))
 		if err != nil {
@@ -105,8 +93,8 @@ func TestShelf(t *testing.T) {
 	}
 	put("pack.json", `{"name":"a"}`, "mini.svg", svg, "frame.svg", svg)
 	put("pack.json", `{"name":"b"}`, "frame.svg", svg)
-	if l := s.List(); len(l) != own+1 || l[own].Name != "b" || len(l[own].Files) != 1 {
-		t.Fatalf("%+v", l[own:])
+	if l := s.List(); len(l) != 1 || l[0].Name != "b" || len(l[0].Files) != 1 {
+		t.Fatalf("%+v", l)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "a", "mini.svg")); err == nil {
 		t.Error("a file of the one before is left")
@@ -115,11 +103,11 @@ func TestShelf(t *testing.T) {
 	_ = os.MkdirAll(hand, 0o755)
 	_ = os.WriteFile(filepath.Join(hand, "pack.json"), []byte(`{"name":"c"}`), 0o644)
 	_ = os.WriteFile(filepath.Join(hand, "mini.svg"), []byte(svg), 0o644)
-	if l := s.List(); len(l) != own+2 || !s.Has("by-hand") {
+	if l := s.List(); len(l) != 2 || !s.Has("by-hand") {
 		t.Fatalf("%+v", l)
 	}
 	_ = os.RemoveAll(hand)
-	if ok, err := s.Drop("a"); !ok || err != nil || len(s.List()) != own || s.Has("by-hand") {
+	if ok, err := s.Drop("a"); !ok || err != nil || len(s.List()) != 0 || s.Has("by-hand") {
 		t.Errorf("%v %v %+v", ok, err, s.List())
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 0 {

@@ -36,8 +36,9 @@ export const tintNow = (): Tint => over ?? tint.now();
 
 /** Draws c in 颜色's place; none: 颜色 again. */
 export function overTint(c?: Color) {
-  if (over === c) return;
-  over = c;
+  const next = c && isColor(c) ? c : undefined;
+  if (over === next) return;
+  over = next;
   show(tintNow());
   tint.set(tint.now()); // who listens is told
 }

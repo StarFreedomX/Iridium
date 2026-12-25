@@ -323,7 +323,7 @@ export const FAULTS = {
   outside: { told: false },
   /** a web page cannot show this Iridium itself */
   own_port: { told: true },
-  /** the pack is Iridium's own, or another member's */
+  /** the pack is another member's */
   pack_taken: { told: false },
   /** another Iridium is older than what was asked takes */
   peer_old: { told: false },

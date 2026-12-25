@@ -3986,7 +3986,6 @@ export interface NamePoolRemoveResult {
  * images by name ("frame", "scene-dark"), each as it is fetched (GET internal/packs/{id}/{file}),
  * its version in it. Colors: a colour by place, whose hue alone is taken. Drift: which way "fall"
  * goes. By: who imported it (a person's or an agent's ID), "" for one put in the folder by hand.
- * Builtin: one of Iridium's own, which is not deleted.
  */
 export interface Pack {
   id: string;
@@ -3996,7 +3995,6 @@ export interface Pack {
   colors?: { [key: string]: string};
   drift?: string;
   by?: string;
-  builtin?: boolean;
 }
 /**
  * Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the

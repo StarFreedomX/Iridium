@@ -38,6 +38,7 @@ const FROM: Record<Exclude<Place, "accent">, string[]> = {
 
 export const fileURL = (p: Pack, file: string) => `/v1/internal/packs/${p.id}/${p.files[file]}`;
 function img(p: Pack, file: string): Img | undefined {
+  if (!p.files) return;
   const day = p.files[file] ? file : p.files[`${file}-dark`] ? `${file}-dark` : "";
   if (!day) return;
   return { day: fileURL(p, day), night: fileURL(p, p.files[`${file}-dark`] ? `${file}-dark` : day) };
@@ -66,12 +67,15 @@ export function lookOf(packs: readonly Pack[], place: Place): Look | undefined {
 // Worked out once for each state that comes and each one drawn: a list of faces asks at every draw.
 const looks = new WeakMap<Packs, Map<string, Look | undefined>>();
 function lookFor(s: Packs, who: string, place: Place): Look | undefined {
-  const worn = s.worn[who];
-  if (!worn) return;
+  const worn = s?.worn?.[who];
+  if (!Array.isArray(worn) || !worn.length) return;
   let at = looks.get(s);
   if (!at) looks.set(s, (at = new Map()));
   const key = `${place} ${who}`;
-  if (!at.has(key)) at.set(key, lookOf(worn.flatMap((id) => [...s.packs, ...(s.far ?? [])].find((p) => p.id === id) ?? []), place));
+  if (!at.has(key)) {
+    const all = [...(Array.isArray(s.packs) ? s.packs : []), ...(Array.isArray(s.far) ? s.far : [])];
+    at.set(key, lookOf(worn.flatMap((id) => all.find((p) => p.id === id) ?? []), place));
+  }
   return at.get(key);
 }
 

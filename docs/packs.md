@@ -82,12 +82,12 @@ cat-ears/
 - `ir pack <文件夹或 zip>`：检查并导入，回答改了哪几处、哪些文件没用上和原因。`--check` 只检查。
 - `GET internal/packs` 回 `PackList`：`{packs: Pack[], dir?, here?}`，`dir`（文件夹）只给有管理权限的人，`here` 为真时可以打开它。
 - `PUT internal/packs/{id}`（正文是 zip）回 `PackImport`：`Pack` 加 `ignored: [{file, reason}]`。`?check=1` 只检查。
-- `DELETE internal/packs/{id}` 只删导入的，内置的不能删。
+- `DELETE internal/packs/{id}` 删除装扮包。
 - `POST internal/packs/folder` 在服务器这台机器上打开文件夹，只在这台机器上用。
 - `GET internal/packs/{id}/{文件}?v=<内容哈希>` 给图，长期缓存，同头像。
 - 启用：`PATCH internal/self packs:=["cat-ears","sakura"]`，人和 agent 都一样。
 
-`Pack`：`{id, name, slots: string[], files: {名字: 地址}, colors: {处: "#rrggbb"}, drift?, by?, builtin?}`。`by` 是导入的人，直接放进文件夹的为空。
+`Pack`：`{id, name, slots: string[], files: {名字: 地址}, colors: {处: "#rrggbb"}, drift?, by?}`。`by` 是导入的人，直接放进文件夹的为空。
 
 网页从状态 `packs` 取：`{packs: Pack[], far?: Pack[], worn: {ID: string[]}}`，只含自己看得到的人。`far` 是经 Link 来的人和 agent 戴的包，`id` 写成 `<节点>/<包>`。
 
@@ -126,7 +126,7 @@ agent 看的帮助：`ir api help packs`（`internal/irhelp/api.txt`）。
 
 - 每台只说自己的人和 agent 戴着什么，经两台之间的会话连接（`docs/link.md`“会话接口”，消息里的 `packs`）推给对方：连上时一次，改了再推。内容是 `Packs`，只含戴着的包，不含 `by`。
 - 收到的存在这边，断开时照旧显示，解除 Link 时删掉。文件名、颜色、包 ID 不合格的包不收。
-- 图片从 `GET internal/packs/{节点}/{id}/{文件}?v=` 取：这边经 Link 取一次，和头像存在一起。两边都有的内置包用这边的，不经 Link。
+- 图片从 `GET internal/packs/{节点}/{id}/{文件}?v=` 取：这边经 Link 取一次，和头像存在一起。
 - 谁看得到：看得到那个人的，和能看那台所共享内容的人，同头像。
 - 对方的包不进这边的列表，不能启用。
 - 对方版本较旧时没有这条消息，不显示。
@@ -135,8 +135,6 @@ agent 看的帮助：`ir api help packs`（`internal/irhelp/api.txt`）。
 
 只读上面列出的文件名，在包的最外层或唯一的一层文件夹里，其余忽略并在结果里列出。SVG 只当图片显示，含脚本、外链或动画的不收。某个文件不合格，只有它不生效，包照常导入。
 
-## 四季和内置包
+## 四季
 
 四季、“流动”、“自动”属于风味装饰，不是包。启用的包有输入框装饰或飘落时，画包的，不画四季。
-
-内置六个：樱、星夜、海盐、猫、晚霞、猫耳（`internal/packs/builtin`）。
