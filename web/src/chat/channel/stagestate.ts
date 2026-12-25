@@ -365,8 +365,9 @@ export function useResolvedStage(id: string) {
   const { pages: rawPages, latestAt } = useChannelWebPages(id);
   const st = useStageState(id);
 
+  // A Link's mounted pages are not listed here; the HTML files opened from its messages are.
   const pages = far ? [] : rawPages;
-  const inlines = far ? [] : st.inlines;
+  const inlines = st.inlines;
   const channelPages = useMemo(() => pages.filter((p) => p.scope !== "guild"), [pages]);
   const guildPages = useMemo(() => pages.filter((p) => p.scope === "guild"), [pages]);
 
