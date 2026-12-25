@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -128,11 +129,12 @@ type Driver struct {
 	// startedBy: the message pi said it starts a run for (disposition started), until it starts.
 	startedBy string
 	// waiting: messages written and not yet in the conversation, oldest first.
-	waiting []string
-	asks    []api.Ask
-	tools   map[string]string // started, not ended: their names
+	waiting   []string
+	asks      []api.Ask
+	tools     map[string]string // started, not ended: their names
 	reply     string
-	turnErr   string // why the run's last model call failed (stopReason error); "" it did not
+	turnErr   string    // why the run's last model call failed (stopReason error); "" it did not
+	turnErrAt time.Time // when turnErr was received, for resets_in_seconds
 	run       agent.Tokens
 	runModels map[string]agent.ModelUsage
 	cost      float64
@@ -154,7 +156,7 @@ func (d *Driver) reset() {
 	d.tools = map[string]string{}
 	d.state = agent.Idle
 	d.starting, d.startedBy, d.waiting, d.asks = false, "", nil, nil
-	d.reply, d.run, d.cost, d.priced, d.context, d.compact, d.turnErr = "", agent.Tokens{}, 0, false, 0, false, ""
+	d.reply, d.run, d.cost, d.priced, d.context, d.compact, d.turnErr, d.turnErrAt = "", agent.Tokens{}, 0, false, 0, false, "", time.Time{}
 	d.runModels = map[string]agent.ModelUsage{}
 	d.effort, d.model, d.session = "", "", ""
 }
@@ -794,7 +796,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		delete(d.tools, m.ToolCallID)
 		d.EmitLocked(agent.ToolDone{ID: m.ToolCallID, Name: m.ToolName})
 	case "agent_settled":
-		d.settled()
+		d.settled(replay)
 	case "compaction_start":
 		if d.state == agent.Idle {
 			d.compact = true
@@ -809,7 +811,7 @@ func (d *Driver) feed(line []byte, replay bool) []byte {
 		d.EmitLocked(c)
 		if d.compact {
 			d.compact = false
-			d.end(true)
+			d.end(true, replay)
 		} else if d.state == agent.Compacting {
 			d.move(agent.Running, "")
 		}
@@ -913,9 +915,11 @@ func (d *Driver) message(m *record) {
 	switch msg.StopReason {
 	case "error":
 		d.turnErr = cmp.Or(msg.ErrorMessage, "pi: error")
+		d.turnErrAt = time.Now()
 	case "aborted":
 	default:
 		d.turnErr = ""
+		d.turnErrAt = time.Time{}
 	}
 	stepModel := d.model
 	if msg.Provider != "" && msg.Model != "" {
@@ -988,7 +992,7 @@ func (d *Driver) takeTurnUsageLocked() (agent.TurnUsage, bool) {
 
 // settled: the turn ends only here. pi withdraws nothing when a run is aborted: what it still
 // asks is void.
-func (d *Driver) settled() {
+func (d *Driver) settled(replay bool) {
 	for _, a := range d.asks {
 		d.EmitLocked(agent.AskCancel{RequestID: a.RequestID})
 	}
@@ -1001,21 +1005,71 @@ func (d *Driver) settled() {
 	if u, ok := d.takeTurnUsageLocked(); ok {
 		d.EmitLocked(u)
 	}
-	d.end(false)
+	d.end(false, replay)
 }
 
-func (d *Driver) end(compactOnly bool) {
+func (d *Driver) end(compactOnly, replay bool) {
 	if d.state == agent.Idle {
 		return
 	}
 	d.state = agent.Idle
 	d.EmitLocked(agent.StateChange{State: agent.Idle})
 	if d.turnErr != "" {
+		if !replay {
+			if resets, ok := parseQuotaReset(d.turnErr, d.turnErrAt); ok {
+				d.EmitLocked(agent.QuotaHit{Exhausted: true, ResetsAt: resets})
+			}
+		}
 		d.EmitLocked(agent.TurnFailed{Why: d.turnErr})
 		d.turnErr = ""
+		d.turnErrAt = time.Time{}
 	}
 	d.EmitLocked(agent.TurnEnd{Reply: d.reply, CompactOnly: compactOnly})
 	d.reply = ""
+}
+
+// parseQuotaReset extracts a usage_limit_reached JSON payload from pi's raw error message before
+// downstream truncation cuts off resets_at (epoch seconds) or resets_in_seconds.
+func parseQuotaReset(msg string, now time.Time) (int64, bool) {
+	if !strings.Contains(msg, "usage_limit_reached") {
+		return 0, false
+	}
+	type detail struct {
+		Type            string  `json:"type"`
+		ResetsAt        float64 `json:"resets_at"`
+		ResetsInSeconds float64 `json:"resets_in_seconds"`
+	}
+	for off := 0; off < len(msg); {
+		i := strings.IndexByte(msg[off:], '{')
+		if i < 0 {
+			break
+		}
+		start := off + i
+		var env struct {
+			detail
+			Error *detail `json:"error"`
+		}
+		if err := json.NewDecoder(strings.NewReader(msg[start:])).Decode(&env); err == nil {
+			d := env.detail
+			if d.Type != "usage_limit_reached" && env.Error != nil {
+				d = *env.Error
+			}
+			if d.Type == "usage_limit_reached" {
+				if d.ResetsAt > 0 {
+					return int64(math.Round(d.ResetsAt * 1000)), true
+				}
+				if d.ResetsInSeconds > 0 {
+					if now.IsZero() {
+						now = time.Now()
+					}
+					return now.Add(time.Duration(d.ResetsInSeconds * float64(time.Second))).UnixMilli(), true
+				}
+				return 0, true
+			}
+		}
+		off = start + 1
+	}
+	return 0, false
 }
 
 func (d *Driver) move(s agent.State, input string) {
@@ -1026,6 +1080,7 @@ func (d *Driver) move(s agent.State, input string) {
 	d.state = s
 	if was == agent.Idle {
 		d.turnErr = ""
+		d.turnErrAt = time.Time{}
 		d.reply = ""
 		d.EmitLocked(agent.TurnStart{Input: input})
 	}
