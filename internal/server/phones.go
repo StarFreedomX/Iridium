@@ -1004,9 +1004,10 @@ func (r remoteIPORunner) PushHelper(ctx context.Context, adbPath, serial string,
 	if len(hi.Roots) == 1 && hi.Roots[0] == "" {
 		return ipo.ErrNoWriteRoot
 	}
-	var tok [6]byte
+	var tok [16]byte
 	_, _ = rand.Read(tok[:])
-	fname := ".iridium-ipo-" + hex.EncodeToString(tok[:]) + ".gz"
+	upload := hex.EncodeToString(tok[:])
+	fname := ".iridium-ipo-" + upload[:12] + ".gz"
 	var tmpPath string
 	var scope []string
 	if len(hi.Roots) == 0 {
@@ -1021,18 +1022,22 @@ func (r remoteIPORunner) PushHelper(ctx context.Context, adbPath, serial string,
 		scope = hi.Roots
 	}
 	if mc.Has(wire.CapWritePart) {
-		upload := "ipo-" + hex.EncodeToString(tok[:])
+		drop := func() {
+			dropCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = mc.WriteDrop(dropCtx, tmpPath, upload)
+		}
 		const chunkSize = 256 * 1024
 		for off := 0; off < len(gz); off += chunkSize {
 			end := min(off+chunkSize, len(gz))
 			if err := mc.WritePart(ctx, tmpPath, upload, int64(off), gz[off:end], scope...); err != nil {
-				_ = mc.WriteDrop(ctx, tmpPath, upload)
+				drop()
 				return err
 			}
 		}
 		sum := sha256.Sum256(gz)
 		if err := mc.WriteDone(ctx, tmpPath, upload, hex.EncodeToString(sum[:]), true, scope...); err != nil {
-			_ = mc.WriteDrop(ctx, tmpPath, upload)
+			drop()
 			return err
 		}
 	} else {
