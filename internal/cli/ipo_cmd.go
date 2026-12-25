@@ -46,6 +46,7 @@ type ipoCLIOpts struct {
 	session string
 	noZones bool
 	noImage bool
+	force   bool
 	save    string
 }
 
@@ -65,6 +66,9 @@ func parseIPOArgs(args []string, stdin io.Reader) (ipoCLIOpts, error) {
 				continue
 			case a == "--no-zones":
 				o.noZones = true
+				continue
+			case a == "--force":
+				o.force = true
 				continue
 			case a == "--session" && i+1 < len(args):
 				i++
@@ -110,7 +114,7 @@ func parseIPOArgs(args []string, stdin io.Reader) (ipoCLIOpts, error) {
 	}
 	o.script = strings.TrimSpace(o.script)
 	if o.script == "" {
-		return o, errors.New("ir ipo: empty script (pass shot, zoom, or ui; see: ir help ipo)")
+		return o, errors.New("ir ipo: empty script (see: ir help ipo)")
 	}
 	return o, nil
 }
@@ -138,6 +142,7 @@ func runIPOCLIWith(
 		Image:   &wantImg,
 		Session: strings.TrimSpace(o.session),
 		NoZones: o.noZones,
+		Force:   o.force,
 	})
 	if err != nil {
 		return fmt.Errorf("ir ipo on %s: %w", o.phone, err)

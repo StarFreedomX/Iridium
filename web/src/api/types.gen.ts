@@ -4103,7 +4103,17 @@ export interface PhoneRun {
   image?: boolean;
   session?: string;
   noZones?: boolean;
+  force?: boolean;
   by?: CUBy;
+}
+export interface PhoneInput {
+  phone: string;
+  kind: string; // "tap", "hold", "swipe", "back", "home", "recents", "wake"
+  x?: number /* float64 */;
+  y?: number /* float64 */;
+  x2?: number /* float64 */;
+  y2?: number /* float64 */;
+  durationMs?: number /* int */;
 }
 
 //////////

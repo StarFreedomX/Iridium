@@ -98,3 +98,86 @@ func FramesAlike(a, b *image.RGBA) bool {
 	}
 	return total == 0 || changed*10000 <= total*15
 }
+
+func clampedBand(bounds image.Rectangle, x0, x1, cy int) image.Rectangle {
+	y0 := cy - 44
+	if cy >= 64 && y0 < 64 {
+		y0 = 64
+	}
+	return image.Rect(x0, y0, x1, cy+44).Intersect(bounds)
+}
+
+// TargetPatchRect returns a wide horizontal band around center (avoiding top status bar clock).
+func TargetPatchRect(bounds image.Rectangle, center image.Point) image.Rectangle {
+	return clampedBand(bounds, center.X-260, center.X+260, center.Y)
+}
+
+// TargetPatchRectForBox returns a wide band spanning the text side of a UI control box
+// so full-row controls do not fall solely on blank center padding when a list scrolls.
+func TargetPatchRectForBox(bounds, box image.Rectangle) image.Rectangle {
+	return clampedBand(bounds, box.Min.X, min(box.Max.X, box.Min.X+560), (box.Min.Y+box.Max.Y)/2)
+}
+
+// TargetPatchAt computes a 16x16 box-averaged luma grid over rect inside img.
+func TargetPatchAt(img *image.RGBA, rect image.Rectangle) (grid [256]byte, ok bool) {
+	rect = rect.Intersect(img.Bounds())
+	if rect.Empty() {
+		return grid, false
+	}
+	rw, rh := rect.Dx(), rect.Dy()
+	for gy := 0; gy < 16; gy++ {
+		y0 := rect.Min.Y + gy*rh/16
+		y1 := rect.Min.Y + max((gy+1)*rh/16, gy*rh/16+1)
+		if y1 > rect.Max.Y {
+			y1 = rect.Max.Y
+		}
+		for gx := 0; gx < 16; gx++ {
+			x0 := rect.Min.X + gx*rw/16
+			x1 := rect.Min.X + max((gx+1)*rw/16, gx*rw/16+1)
+			if x1 > rect.Max.X {
+				x1 = rect.Max.X
+			}
+			var sum, n int
+			for y := y0; y < y1; y++ {
+				row := img.Pix[(y-img.Rect.Min.Y)*img.Stride:]
+				for x := x0; x < x1; x++ {
+					i := (x - img.Rect.Min.X) * 4
+					sum += (77*int(row[i]) + 150*int(row[i+1]) + 29*int(row[i+2])) >> 8
+					n++
+				}
+			}
+			if n > 0 {
+				grid[gy*16+gx] = byte(sum / n)
+			}
+		}
+	}
+	return grid, true
+}
+
+// PatchChanged returns true when row text/icons shift across columns while tolerating
+// a narrow 1-2 column blinking text cursor.
+func PatchChanged(a, b [256]byte) bool {
+	var bad18, bad26, sum int
+	var cols [16]bool
+	for i := 0; i < 256; i++ {
+		d := int(a[i]) - int(b[i])
+		if d < 0 {
+			d = -d
+		}
+		sum += d
+		if d > 18 {
+			bad18++
+			cols[i%16] = true
+		}
+		if d > 26 {
+			bad26++
+		}
+	}
+	activeCols := 0
+	for _, c := range cols {
+		if c {
+			activeCols++
+		}
+	}
+	return (bad18 > 14 && activeCols >= 3) || bad26 > 24 || sum > 16*256
+}

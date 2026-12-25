@@ -2,13 +2,15 @@
 // Renders binary dirty-tile JPEG frames onto one persistent <canvas> inside ChannelPage (never portaled
 // into the phone bottom dock and never covering the desktop left sidebar).
 import { faultOf } from "../../faults";
-import { errText } from "../../toast";
+import { errText, failed } from "../../toast";
 import { writeText } from "../../clipboard";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Gauge,
+  Home,
   Keyboard,
   Laptop,
   Maximize2,
@@ -19,16 +21,18 @@ import {
   Pause,
   Play,
   Smartphone,
+  Square,
   ZoomIn,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
-import type { App, CUAction, CUHostInfo, CUInput, CULiveState } from "../../api/types.gen";
+import type { App, CUAction, CUHostInfo, CUInput, CULiveState, PhoneInput } from "../../api/types.gen";
 import { Choose, type ChooseOption } from "../../choose";
 import { cuHostsQ, useApps, useHostAccess, useMachines } from "../../data";
 import { t, useLang } from "../../i18n";
 import { phoneStateText } from "../../phones";
+import { KEY } from "../../rows";
 import { MachineFace, type Machine } from "../../machines";
 import { farNode, NODE_TYPE } from "../../node";
 import { useAhead } from "../../prefetch";
@@ -64,9 +68,11 @@ interface StreamStats {
   host: string;
   os: string;
   error: string;
+  errorCode?: string;
   hasFrame: boolean;
   frameW: number;
   frameH: number;
+  revoked?: boolean;
 }
 
 const EMPTY_STATS: StreamStats = {
@@ -77,6 +83,7 @@ const EMPTY_STATS: StreamStats = {
   host: "",
   os: "",
   error: "",
+  errorCode: "",
   hasFrame: false,
   frameW: 0,
   frameH: 0,
@@ -340,6 +347,7 @@ function startSlotStream(slot: StreamSlot, url: string) {
       ...slot.stats,
       status: slot.stats.hasFrame ? (slot.stats.status === "paused" || slot.stats.status === "error" ? "idle" : slot.stats.status) : "connecting",
       error: "",
+      errorCode: "",
     });
 
     try {
@@ -360,8 +368,10 @@ function startSlotStream(slot: StreamSlot, url: string) {
             ...slot.stats,
             status: "error",
             error: msg,
+            errorCode: "",
             fps: 0,
             ...(clearFrame ? { hasFrame: false, frameW: 0, frameH: 0 } : {}),
+            revoked,
           });
         }
         if (revoked || res.status === 501) {
@@ -395,9 +405,11 @@ function startSlotStream(slot: StreamSlot, url: string) {
               ...slot.stats,
               status: "error",
               error: h.errorCode ? phoneErrorText(h.errorCode, h.error) : h.error || t("cu.offline"),
+              errorCode: h.errorCode || "",
               fps: 0,
               ...(clearFrame ? { hasFrame: false, frameW: 0, frameH: 0 } : {}),
               ...(h.os ? { os: h.os } : {}),
+              revoked: false,
             });
             continue;
           }
@@ -416,6 +428,7 @@ function startSlotStream(slot: StreamSlot, url: string) {
               host: h.host || slot.stats.host,
               os: h.os || slot.stats.os,
               error: "",
+              errorCode: "",
               hasFrame: true,
               frameW: h.w && h.w > 0 ? h.w : slot.buffer.width || slot.stats.frameW,
               frameH: h.h && h.h > 0 ? h.h : slot.buffer.height || slot.stats.frameH,
@@ -948,6 +961,99 @@ export function CUScreenOverlay({
     if (isPhone && controlling) setControlling(false);
     if (isPhone && highFps) setHighFps(false);
   }, [isPhone, controlling, highFps]);
+
+  const [phoneInputRevoked, setPhoneInputRevoked] = useState(false);
+  const [phoneWaking, setPhoneWaking] = useState(false);
+  const phoneGestureRef = useRef<{ id: number; sx: number; sy: number; nx: number; ny: number; t0: number; moved: boolean; longFired: boolean; timer: ReturnType<typeof setTimeout> | null } | null>(null);
+  const phoneRevoked = phoneInputRevoked || !!stats.revoked;
+  const phoneRevokedRef = useRef(phoneRevoked);
+  phoneRevokedRef.current = phoneRevoked;
+  useEffect(() => { setPhoneInputRevoked(false); }, [effectiveHost]);
+  useEffect(() => { if (stats.hasFrame && !stats.revoked) setPhoneInputRevoked(false); }, [stats.hasFrame, stats.revoked]);
+  useEffect(() => () => { if (phoneGestureRef.current?.timer) clearTimeout(phoneGestureRef.current.timer); phoneGestureRef.current = null; }, [effectiveHost, paused, visible]);
+
+  const [queuePhoneInput] = useState(() =>
+    cuInputQueue<PhoneInput>(async (req) => {
+      if (phoneRevokedRef.current) return null;
+      try {
+        return await api.phoneInput(req);
+      } catch (err) {
+        const fc = faultOf(err);
+        if (fc === "no_permission" || fc === "forbidden" || fc === "unauthenticated") {
+          phoneRevokedRef.current = true;
+          setPhoneInputRevoked(true);
+        }
+        failed(err);
+        return null;
+      }
+    }),
+  );
+  const sendPhoneInput = useCallback(
+    (req: Omit<PhoneInput, "phone">) => {
+      if (!effectiveHost || paused || phoneRevoked) return Promise.resolve(null);
+      return queuePhoneInput({ phone: effectiveHost, ...req });
+    },
+    [queuePhoneInput, effectiveHost, paused, phoneRevoked],
+  );
+
+  const normCanvasPt = (canvas: HTMLCanvasElement, cx: number, cy: number, clampOnly = false) => {
+    const r = canvas.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    if (!clampOnly && (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom)) return null;
+    return { x: Math.max(0, Math.min(1, (cx - r.left) / r.width)), y: Math.max(0, Math.min(1, (cy - r.top) / r.height)) };
+  };
+  const clearPhoneGesture = () => {
+    const g = phoneGestureRef.current;
+    if (g?.timer) clearTimeout(g.timer);
+    phoneGestureRef.current = null;
+  };
+  const onPhonePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isPhone || !stats.hasFrame || paused || phoneRevoked || (e.pointerType === "mouse" && e.button !== 0)) return;
+    const canvas = canvasRef.current;
+    const pt = canvas && normCanvasPt(canvas, e.clientX, e.clientY);
+    if (!canvas || !pt) return;
+    e.stopPropagation();
+    clearPhoneGesture();
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore synthetic capture failures */ }
+    const g: NonNullable<typeof phoneGestureRef.current> = {
+      id: e.pointerId, sx: e.clientX, sy: e.clientY, nx: pt.x, ny: pt.y, t0: Date.now(), moved: false, longFired: false,
+      timer: setTimeout(() => {
+        if (phoneGestureRef.current !== g || g.moved) return;
+        g.longFired = true; g.timer = null;
+        void sendPhoneInput({ kind: "hold", x: g.nx, y: g.ny, durationMs: 600 });
+      }, 480),
+    };
+    phoneGestureRef.current = g;
+  };
+  const onPhonePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const g = phoneGestureRef.current;
+    if (!g || g.id !== e.pointerId || g.moved) return;
+    if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) >= 7) {
+      g.moved = true;
+      if (g.timer) { clearTimeout(g.timer); g.timer = null; }
+    }
+  };
+  const onPhonePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const g = phoneGestureRef.current;
+    if (!g || g.id !== e.pointerId) return;
+    clearPhoneGesture();
+    if (g.longFired || !canvasRef.current) return;
+    const end = normCanvasPt(canvasRef.current, e.clientX, e.clientY, true) ?? { x: g.nx, y: g.ny };
+    void sendPhoneInput(g.moved
+      ? { kind: "swipe", x: g.nx, y: g.ny, x2: end.x, y2: end.y, durationMs: Math.max(120, Math.min(1000, Date.now() - g.t0)) }
+      : { kind: "tap", x: end.x, y: end.y });
+  };
+  const onPhonePointerCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (phoneGestureRef.current?.id === e.pointerId) clearPhoneGesture();
+  };
+
+  const phoneNavDisabled = !effectiveHost || paused || phoneRevoked;
+  const phoneNavItems: { kind: "back" | "home" | "recents"; label: string; icon: ReactNode }[] = [
+    { kind: "back", label: t("phones.back"), icon: <ArrowLeft size={13} aria-hidden="true" /> },
+    { kind: "home", label: t("phones.home"), icon: <Home size={13} aria-hidden="true" /> },
+    { kind: "recents", label: t("phones.recents"), icon: <Square size={11} aria-hidden="true" /> },
+  ];
+
 
   // Measure the outer stage box so the inner image frame matches exact rendered pixels (zero cursor drift).
   useEffect(() => {
@@ -1613,9 +1719,13 @@ export function CUScreenOverlay({
         ref={stageRef}
         data-cu-stage=""
         tabIndex={isPhone ? undefined : activeControl ? 0 : -1}
-        onDoubleClick={() => {
-          if (!activeControl) setExpanded((v) => !v);
-        }}
+        onDoubleClick={
+          isPhone
+            ? undefined
+            : () => {
+                if (!activeControl) setExpanded((v) => !v);
+              }
+        }
         onContextMenu={isPhone ? undefined : (e) => {
           if (activeControl) e.preventDefault();
         }}
@@ -1648,7 +1758,14 @@ export function CUScreenOverlay({
           }}
           className="relative shrink-0"
         >
-          <canvas ref={canvasRef} className="block size-full" />
+          <canvas
+            ref={canvasRef}
+            onPointerDown={isPhone ? onPhonePointerDown : undefined}
+            onPointerMove={isPhone ? onPhonePointerMove : undefined}
+            onPointerUp={isPhone ? onPhonePointerUp : undefined}
+            onPointerCancel={isPhone ? onPhonePointerCancel : undefined}
+            className={cn("block size-full", isPhone && stats.hasFrame && !paused && !phoneRevoked && "touch-none cursor-pointer")}
+          />
 
           {/* Virtual RDP trackpad pointer on phone control mode. */}
           {activeControl && phone && touchMode === "trackpad" && (
@@ -1696,14 +1813,36 @@ export function CUScreenOverlay({
 
         {!stats.hasFrame && (
           stats.status === "error" ? (
-            <span
-              role="status"
-              aria-live="polite"
-              className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
-              style={{ color: "oklch(0.86 0 0)" }}
-            >
-              {stats.error || t("cu.offline")}
-            </span>
+            isPhone && stats.errorCode === "screen_off" && !phoneRevoked && !paused ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-3 text-center text-xs"
+                style={{ color: "oklch(0.86 0 0)" }}
+              >
+                <span>{stats.error || t("phones.state.screen_off")}</span>
+                <button
+                  type="button"
+                  disabled={phoneWaking}
+                  onClick={() => {
+                    setPhoneWaking(true);
+                    void sendPhoneInput({ kind: "wake" }).finally(() => setPhoneWaking(false));
+                  }}
+                  className={cn(KEY, "h-7 border border-edge bg-paper px-2.5 text-xs font-medium text-ink pointer-coarse:h-9")}
+                >
+                  {t("phones.wakeScreen")}
+                </button>
+              </div>
+            ) : (
+              <span
+                role="status"
+                aria-live="polite"
+                className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
+                style={{ color: "oklch(0.86 0 0)" }}
+              >
+                {stats.error || t("cu.offline")}
+              </span>
+            )
           ) : (
             <span
               className="pointer-events-none absolute inset-0 grid place-items-center px-3 text-center text-xs"
@@ -1714,6 +1853,34 @@ export function CUScreenOverlay({
           )
         )}
       </div>
+
+      {/* Bottom 3-button Android navigation toolbar (always stays clickable on FLAG_SECURE). */}
+      {isPhone && (
+        <div
+          role="toolbar"
+          aria-label={t("phones.navBar")}
+          data-phone-navbar=""
+          className="flex shrink-0 items-center justify-around gap-0.5 border-t border-edge px-1 py-1 text-xs"
+        >
+          {phoneNavItems.map((item) => (
+            <button
+              key={item.kind}
+              type="button"
+              disabled={phoneNavDisabled}
+              onClick={() => {
+                void sendPhoneInput({ kind: item.kind });
+              }}
+              className={cn(
+                "flex min-h-7 flex-auto items-center justify-center gap-1 rounded px-1.5 text-xs whitespace-nowrap text-ink-2 transition-colors pointer-coarse:min-h-11 disabled:cursor-default disabled:opacity-45",
+                !phoneNavDisabled && "hover:bg-hover hover:text-ink active:bg-hover",
+              )}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Single-row horizontally scrollable touch toolbar on vertical screens while controlling. */}
       {expanded && activeControl && phone && (

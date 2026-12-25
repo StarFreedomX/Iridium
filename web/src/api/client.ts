@@ -8,6 +8,7 @@ import type {
   CUHostInfo,
   CUInput,
   CUInputResult,
+  PhoneInput,
   ClearAgentsReply,
   ClearAgentsRequest,
   ManagedProc,
@@ -982,6 +983,7 @@ function makeApi(node: string) {
   // --- ICU live screen preview & interactive control ---
   cuHosts: () => get<CUHostInfo[]>("/v1/internal/cu/hosts"),
   cuInput: (body: CUInput) => write<CUInputResult>("POST", "/v1/internal/cu/input", body),
+  phoneInput: (body: PhoneInput) => write<CUInputResult>("POST", "/v1/internal/phones/input", body),
   cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high" }) => {
     const p = new URLSearchParams();
     if (opts.computer) p.set("computer", opts.computer);

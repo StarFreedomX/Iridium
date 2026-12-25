@@ -18,6 +18,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cuhost"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/ipo"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -25,6 +26,7 @@ import (
 
 func (s *Server) ipoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/phones/run", s.ipoRun)
+	mux.HandleFunc("POST /v1/internal/phones/input", s.ipoInput)
 	mux.HandleFunc("GET /v1/internal/phones/stream", s.ipoStream)
 }
 
@@ -141,7 +143,8 @@ func (s *Server) ipoRun(w http.ResponseWriter, r *http.Request) {
 		}
 		wantImage := req.Image == nil || *req.Image
 		target, runner := s.phoneExecTarget(ph)
-		res := s.ipo.Exec(r.Context(), target, runner, cuSession(c, req.Session), cmds, wantImage, req.NoZones)
+		auth := func() error { return s.may(c, store.PhoneMachine(at.ID), access.NeedBash) }
+		res := s.ipo.Exec(r.Context(), target, runner, cuSession(c, req.Session), cmds, wantImage, req.NoZones, req.Force, auth)
 		res.HostOS = "android"
 		targetHost := place.At(ph.Name, s.ownName())
 		if c.session != "" {
@@ -150,6 +153,119 @@ func (s *Server) ipoRun(w http.ResponseWriter, r *http.Request) {
 		reply(w, http.StatusOK, res)
 	default:
 		refuse(w, fault.NoSuchPhone, "no such phone: "+ref)
+	}
+}
+
+func (s *Server) ipoInput(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !s.ipoCallerOK(c) {
+		s.forbid(w, r, access.ErrManage)
+		return
+	}
+	if c.byAgent() || (c.Node && strings.HasPrefix(c.Login, ident.AgentPrefix)) {
+		s.forbid(w, r, errApprove)
+		return
+	}
+	var req api.PhoneInput
+	if !readJSON(w, r, &req) {
+		return
+	}
+	ref := strings.TrimSpace(req.Phone)
+	if ref == "" {
+		refuse(w, fault.BadRequest, "missing phone (<name>@<node>)")
+		return
+	}
+	at, err := s.placeID(c, ref)
+	if placeError(w, err) {
+		return
+	}
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	switch at.Kind {
+	case placeHere, placeComputer:
+		refuse(w, fault.BadPlace, ref+" 是电脑，请改用 icu")
+	case placeCaller:
+		req.Phone = at.ID
+		setJSON(r, req)
+		if !s.toCaller(w, r) {
+			placeError(w, s.callerDown(c))
+		}
+	case placeNode:
+		if err := s.mayReachNode(c, at.ID); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
+		if at.Computer == "" {
+			refuse(w, fault.BadPlace, ref+" 是节点，请指定手机 <手机>@<节点>")
+			return
+		}
+		fwd := req
+		fwd.Phone = place.At(at.Computer, at.ID)
+		setJSON(r, fwd)
+		resp := s.nodeResponse(w, r, at.ID, "/v1/internal/phones/input")
+		if resp == nil {
+			return
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if isIPOPeerOldResponse(resp.StatusCode, body) {
+			refuse(w, fault.PeerOld, s.ipoPeerOldMsg(at.ID))
+			return
+		}
+		w.Header().Set("Content-Type", cmp.Or(resp.Header.Get("Content-Type"), "application/json"))
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(body)
+	case placePhone:
+		if err := s.may(c, store.PhoneMachine(at.ID), access.NeedBash); err != nil {
+			s.forbid(w, r, err)
+			return
+		}
+		ph, err := s.st.Phone(at.ID)
+		if err != nil {
+			s.phoneError(w, r, err)
+			return
+		}
+		target, runner := s.phoneExecTarget(ph)
+		res, code := s.ipo.HumanInput(r.Context(), target, runner, req)
+		if !res.OK {
+			refuse(w, phoneInputFaultKind(code), res.Error)
+			return
+		}
+		s.pokePhoneStream(ph.ID)
+		reply(w, http.StatusOK, res)
+	default:
+		refuse(w, fault.NoSuchPhone, "no such phone: "+ref)
+	}
+}
+
+var phoneInputFaults = map[string]*fault.Kind{
+	"bad_request": fault.BadRequest, "bad_serial": fault.BadSerial,
+	"phone_screen_off": fault.PhoneScreenOff, "phone_locked": fault.PhoneLocked, "phone_secure": fault.PhoneSecure,
+	"computer_offline": fault.Offline, "no_shell": fault.PhoneNoShell, "unauthorized": fault.PhoneUnauthorized,
+	"no_adb": fault.PhoneNoADB, "timeout": fault.Timeout,
+	"disconnected": fault.PhoneDisconnected, "no_usb_permission": fault.PhoneDisconnected, "offline": fault.PhoneDisconnected,
+}
+
+func phoneInputFaultKind(code string) *fault.Kind {
+	if k := phoneInputFaults[code]; k != nil {
+		return k
+	}
+	return fault.PhoneCommandFailed
+}
+
+func (s *Server) pokePhoneStream(phoneID string) {
+	s.phoneStreams.mu.Lock()
+	h := s.phoneStreams.m[phoneID]
+	s.phoneStreams.mu.Unlock()
+	if h == nil {
+		return
+	}
+	select {
+	case h.poke <- struct{}{}:
+	default:
 	}
 }
 
@@ -466,6 +582,15 @@ func (h *phoneStreamHub) run() {
 			}); e == nil {
 				h.broadcast(gen, pkt, pkt, true)
 			}
+		case errors.Is(err, context.Canceled):
+			prev = nil
+			select {
+			case <-h.ctx.Done():
+				return
+			case <-h.poke:
+			case <-time.After(2 * time.Second):
+			}
+			continue
 		case err != nil:
 			prev = nil
 			var ae *ipo.ADBError

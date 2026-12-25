@@ -34,6 +34,7 @@ func runIPOWith(
 		Image:   &wantImg,
 		Session: strings.TrimSpace(req.Session),
 		NoZones: req.NoZones,
+		Force:   req.Force,
 	})
 	if err != nil {
 		return passthrough.Result{}, fmt.Errorf("ipo on %s: %w", phone, err)

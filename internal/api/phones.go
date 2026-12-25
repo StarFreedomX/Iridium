@@ -73,5 +73,16 @@ type PhoneRun struct {
 	Image   *bool  `json:"image,omitempty"`
 	Session string `json:"session,omitempty"`
 	NoZones bool   `json:"noZones,omitempty"`
+	Force   bool   `json:"force,omitempty"`
 	By      *CUBy  `json:"by,omitempty"`
+}
+
+type PhoneInput struct {
+	Phone      string  `json:"phone"`
+	Kind       string  `json:"kind"` // "tap", "hold", "swipe", "back", "home", "recents", "wake"
+	X          float64 `json:"x,omitempty"`
+	Y          float64 `json:"y,omitempty"`
+	X2         float64 `json:"x2,omitempty"`
+	Y2         float64 `json:"y2,omitempty"`
+	DurationMs int     `json:"durationMs,omitempty"`
 }

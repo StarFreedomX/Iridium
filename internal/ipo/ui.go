@@ -1,13 +1,18 @@
 package ipo
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/xml"
 	"fmt"
 	"image"
+	"image/jpeg"
+	"image/png"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/ipo/imgutil"
 )
@@ -27,8 +32,10 @@ type uiDumpResult struct {
 	Nodes   []uiNode
 	OrigW   int
 	OrigH   int
-	Locked  bool
-	LockSec bool
+	Meta    screenMeta
+	RefJPEG []byte
+	RefOutW int
+	RefOutH int
 }
 
 type xmlNode struct {
@@ -53,9 +60,33 @@ type uiDump struct {
 	Nodes []xmlNode `xml:"node"`
 }
 
-func dumpUI(ctx context.Context, t Target, r Runner) (uiDumpResult, error) {
+func (e *Engine) dumpUI(ctx context.Context, t Target, r Runner) (uiDumpResult, error) {
 	if err := validateSerial(t.Serial); err != nil {
 		return uiDumpResult{}, err
+	}
+	refSnapShell := `
+echo "IPO_UI_PNG_IMG"
+screencap -p | base64
+`
+	if !e.shouldSkipHelper(t.ID, time.Now()) {
+		if arch := e.cachedABI(t.ID); arch != "" {
+			if _, fullHash, hash16, ok := e.embeddedHelper(arch); ok {
+				dest := helperDir + "/" + helperPrefix + hash16
+				refSnapShell = fmt.Sprintf(`
+H=%s
+if [ -x "$H" ] && [ "$(sha256sum "$H" 2>/dev/null | cut -d' ' -f1)" = "%s" ]; then
+  UOUT=$("$H" -w 1080 -q 80 -no-marks 2>/dev/null)
+  if [ $? -eq 0 ] && [ -n "$UOUT" ]; then
+    echo "IPO_UI_HELPER_IMG"
+    echo "$UOUT"
+    exit 0
+  fi
+fi
+echo "IPO_UI_PNG_IMG"
+screencap -p | base64
+`, dest, fullHash)
+			}
+		}
 	}
 	script := screenCheckShell + `
 disp=$(dumpsys window displays 2>/dev/null | grep -oE 'cur=[0-9]+x[0-9]+' | head -n 1)
@@ -77,38 +108,51 @@ fi
 echo "IPO_UI_START"
 cat "$TMP"
 rm -f "$TMP"
-`
+` + refSnapShell
 	cctx, cancel := withADBTimeout(ctx, uiCmdTimeout)
 	out, err := r.Run(cctx, t.ADBPath, "-s", t.Serial, "shell", shellCmd(script))
 	cancel()
 	if err != nil {
 		return uiDumpResult{}, classifyADBError(ctx, t, r, out, err)
 	}
-	rest, locked, lockSec, stateErr := parseScreenPrefix(out)
+	rest, meta, stateErr := parseScreenMeta(out)
 	if stateErr != nil {
 		return uiDumpResult{}, stateErr
 	}
 	trimmed := strings.TrimSpace(rest)
 	if strings.Contains(trimmed, "IPO_UI_TIMEOUT") {
-		return uiDumpResult{Locked: locked, LockSec: lockSec}, fmt.Errorf("画面一直在动，无法在 5 秒内读取界面控件树，请改用 shot 查看画面")
+		return uiDumpResult{Meta: meta}, fmt.Errorf("画面一直在动，无法在 5 秒内读取界面控件树，请改用 shot 查看画面")
 	}
 	if i := strings.Index(trimmed, "IPO_UI_FAIL:"); i >= 0 {
 		code := strings.TrimSpace(strings.Split(trimmed[i+len("IPO_UI_FAIL:"):], "\n")[0])
-		return uiDumpResult{Locked: locked, LockSec: lockSec}, fmt.Errorf("读取界面控件树失败（%s），请改用 shot 查看画面", code)
+		return uiDumpResult{Meta: meta}, fmt.Errorf("读取界面控件树失败（%s），请改用 shot 查看画面", code)
 	}
-	before, xmlText, ok := strings.Cut(rest, "IPO_UI_START")
+	before, afterStart, ok := strings.Cut(rest, "IPO_UI_START")
 	if !ok {
-		return uiDumpResult{Locked: locked, LockSec: lockSec}, fmt.Errorf("界面控件树输出不完整")
+		return uiDumpResult{Meta: meta}, fmt.Errorf("界面控件树输出不完整")
+	}
+	xmlText := afterStart
+	var refJPEG []byte
+	var refOutW, refOutH int
+	if x, imgPart, found := strings.Cut(afterStart, "IPO_UI_HELPER_IMG"); found {
+		xmlText = x
+		refJPEG, refOutW, refOutH = decodeUIHelperRef(imgPart)
+	} else if x, imgPart, found := strings.Cut(afterStart, "IPO_UI_PNG_IMG"); found {
+		xmlText = x
+		refJPEG, refOutW, refOutH = decodeUIPNGRef(imgPart)
 	}
 	origW, origH := parseWMSize(before)
+	if origW <= 0 || origH <= 0 {
+		origW, origH = meta.CurW, meta.CurH
+	}
 	nodes, rootW, rootH, err := parseUIXMLWithSize(xmlText)
 	if err != nil {
-		return uiDumpResult{Locked: locked, LockSec: lockSec}, fmt.Errorf("解析界面控件树失败: %w", err)
+		return uiDumpResult{Meta: meta}, fmt.Errorf("解析界面控件树失败: %w", err)
 	}
 	if rootW > 0 && rootH > 0 && (origW <= 0 || origH <= 0 || !sameOrientation(origW, origH, rootW, rootH)) {
 		origW, origH = rootW, rootH
 	}
-	return uiDumpResult{Nodes: nodes, OrigW: origW, OrigH: origH, Locked: locked, LockSec: lockSec}, nil
+	return uiDumpResult{Nodes: nodes, OrigW: origW, OrigH: origH, Meta: meta, RefJPEG: refJPEG, RefOutW: refOutW, RefOutH: refOutH}, nil
 }
 
 func parseWMSize(header string) (int, int) {
@@ -296,4 +340,37 @@ func truncateRunes(s string, maxLen int) string {
 		return s
 	}
 	return string(r[:maxLen]) + "…"
+}
+
+func decodeUIHelperRef(part string) ([]byte, int, int) {
+	lines := strings.Split(strings.TrimSpace(part), "\n")
+	if len(lines) < 2 {
+		return nil, 0, 0
+	}
+	raw, err := base64.StdEncoding.DecodeString(stripWS(strings.Join(lines[1:], "")))
+	if err != nil {
+		return nil, 0, 0
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+		return nil, 0, 0
+	}
+	return raw, cfg.Width, cfg.Height
+}
+
+func decodeUIPNGRef(part string) ([]byte, int, int) {
+	raw, err := base64.StdEncoding.DecodeString(stripWS(part))
+	if err != nil {
+		return nil, 0, 0
+	}
+	src, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, 0, 0
+	}
+	scaled := imgutil.ShrinkRGBA(toRGBA(src), 1080)
+	var jbuf bytes.Buffer
+	if err := jpeg.Encode(&jbuf, scaled, &jpeg.Options{Quality: cleanCacheQual}); err != nil {
+		return nil, 0, 0
+	}
+	return jbuf.Bytes(), scaled.Rect.Dx(), scaled.Rect.Dy()
 }

@@ -46,6 +46,14 @@ PeerOld = register(Kind{Code: "peer_old", Status: 409, Means: "the other Iridium
 | `no_such_phone` | 404 | 没有这台手机 |
 | `phone_taken` | 409 | 这台手机已在这台电脑上添加 |
 | `bad_serial` | 422 | 序列号格式不合法 |
+| `phone_screen_off` | 409 | 手机屏幕已关闭 |
+| `phone_locked` | 409 | 手机处于有密码锁屏界面，请先在手机上解锁 |
+| `phone_secure` | 409 | 当前页面禁止触控（FLAG_SECURE），可使用下方三键离开 |
+| `phone_disconnected` | 409 | 手机没连上 |
+| `phone_unauthorized` | 409 | 手机上还没允许调试 |
+| `phone_no_adb` | 409 | 电脑上没有 adb |
+| `phone_no_shell` | 409 | 电脑未开命令行 |
+| `phone_command_failed` | 502 | 手机上的命令执行失败 |
 
 ## 新增原因
 

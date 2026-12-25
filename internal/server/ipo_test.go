@@ -3,16 +3,24 @@ package server
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/ipo"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -132,28 +140,20 @@ func TestIPOUnsupportedScriptZeroCommand(t *testing.T) {
 	dir := t.TempDir()
 	countFile := filepath.Join(dir, "calls")
 	fakeADB := writeRealShellFakeADB(t, filepath.Join(dir, "tmp"), countFile, "")
-
 	ph, err := w.l.s.st.CreatePhone(store.Phone{Machine: store.Host, Serial: "fake-emu-1", Name: "Emu", Model: "Fake Phone", ADB: fakeADB})
 	if err != nil {
 		t.Fatal(err)
 	}
 	phoneRef := place.At(ph.Name, w.l.s.ownName())
-
-	for _, script := range []string{
-		"tap C1",
-		"shot\nclick 10,20",
-		"wait 1",
-		"sleep 2",
-		"shot\nback",
-	} {
+	for _, script := range []string{"click C1", "wait 1", "key power", "unlock", "record start", "shot\nkey power"} {
 		body, _ := json.Marshal(api.PhoneRun{Phone: phoneRef, Script: script})
 		code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", body, "application/json")
-		if code != http.StatusBadRequest || !strings.Contains(raw, "现在只能看") {
-			t.Fatalf("unsupported %q: want 400 with 现在只能看, got %d %s", script, code, raw)
+		if code != http.StatusBadRequest {
+			t.Fatalf("unsupported %q: want 400, got %d %s", script, code, raw)
 		}
 	}
 	if n := ipoCountLines(t, countFile); n != 0 {
-		t.Fatalf("unsupported scripts ran %d adb commands, want 0", n)
+		t.Fatalf("expected 0 adb calls for unsupported scripts, got %d", n)
 	}
 }
 
@@ -230,6 +230,188 @@ func TestIPOHelperHashMismatchNeverExecutes(t *testing.T) {
 		}
 		if got := w.l.s.ipo.FallbackReason(ph.ID); got != api.PhoneFallbackDeployFailed {
 			t.Fatalf("expected fallback code %q, got %q", api.PhoneFallbackDeployFailed, got)
+		}
+	})
+}
+
+func makeSolidJPEG(t *testing.T, w, h int, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func setupControlWorld(t *testing.T, serial, name string, postHelperFail bool) (*accessWorld, string, string, string, string) {
+	t.Helper()
+	w := newAccessWorld(t)
+	dir := t.TempDir()
+	fakeTmp, pkgFile, tapFile, shellLog := filepath.Join(dir, "tmp"), filepath.Join(dir, "pkg"), filepath.Join(dir, "taps"), filepath.Join(dir, "adb.log")
+	_ = os.MkdirAll(fakeTmp, 0o755)
+	jpegFile := filepath.Join(dir, "frame.jpg")
+	_ = os.WriteFile(pkgFile, []byte("com.android.settings"), 0o644)
+	_ = os.WriteFile(jpegFile, makeSolidJPEG(t, 1080, 2400, color.RGBA{40, 80, 120, 255}), 0o644)
+	failCheck := ""
+	if postHelperFail {
+		failCheck = `if [ "$delay" -gt 0 ]; then exit 1; fi`
+	}
+	helperBin := []byte("#!/bin/sh\ndelay=0; chk=\"\"\nwhile [ $# -gt 0 ]; do case \"$1\" in -delay-ms) delay=\"$2\"; shift 2 ;; -check-patch) chk=1; shift 2 ;; -expect-w|-expect-h|-px|-py|-pw|-ph|-w|-q|-wait-ms) shift 2 ;; *) shift ;; esac; done\nif [ -n \"$chk\" ]; then echo IPO_CHECK_OK; exit 0; fi\n" + failCheck + "\necho '{\"origW\":1080,\"origH\":2400,\"outW\":1080,\"outH\":2400,\"captures\":1,\"settled\":true}'\nbase64 < " + shQuote(jpegFile) + " | tr -d '\\n'\necho\n")
+	w.l.s.ipo.SetHelperForTest("amd64", gzipBytes(t, helperBin))
+	binDir := t.TempDir()
+	const tinyPNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="
+	ws := func(n, b string) {
+		if err := os.WriteFile(filepath.Join(binDir, n), []byte(b), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws("getprop", "#!/bin/sh\necho x86_64\n")
+	ws("dumpsys", "#!/bin/sh\n[ \"$1\" = power ] && echo mWakefulness=Awake\n[ \"$1\" = window ] && [ \"$2\" = windows ] && { p=$(cat "+shQuote(pkgFile)+"); echo \"  mFocusedApp=ActivityRecord{1 u0 ${p}/.Main t1}\"; echo \"  mCurrentFocus=Window{a1 u0 ${p}/.Main}\"; }\n[ \"$1\" = window ] && [ \"$2\" = displays ] && echo '  cur=1080x2400'\nexit 0\n")
+	ws("screencap", "#!/bin/sh\necho '"+tinyPNG+"' | base64 -d\n")
+	ws("input", "#!/bin/sh\necho \"$*\" >> "+shQuote(tapFile)+"\n")
+	ws("sleep", "#!/bin/sh\nexit 0\n")
+	fakeADB := filepath.Join(binDir, "fake-adb")
+	ws("fake-adb", "#!/bin/sh\necho x >> "+shQuote(shellLog)+"\nFT="+shQuote(fakeTmp)+"\nexport PATH="+shQuote(binDir)+":\"$PATH\"\nif [ \"$1\" = -s ] && [ \"$3\" = push ]; then d=$(printf '%s' \"$5\" | sed \"s|/data/local/tmp|$FT|g\"); mkdir -p \"$(dirname \"$d\")\"; cp \"$4\" \"$d\"; exit 0; fi\nif [ \"$1\" = -s ] && [ \"$3\" = shell ]; then case \"$4\" in \"getprop ro.product.cpu.abi\") echo x86_64; exit 0 ;; \"echo \"*\" | base64 -d | sh\") b=$(printf '%s' \"$4\" | sed 's/^echo //; s/ | base64 -d | sh$//'); printf '%s' \"$b\" | base64 -d | sed \"s|/data/local/tmp|$FT|g\" | /bin/sh; exit $? ;; esac; fi\n")
+	ph, err := w.l.s.st.CreatePhone(store.Phone{Machine: store.Host, Serial: serial, Name: name, Model: "Fake", ADB: fakeADB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w, place.At(ph.Name, w.l.s.ownName()), pkgFile, tapFile, shellLog
+}
+
+func TestIPOFrontAppChangedBlocksEvenWithForce(t *testing.T) {
+	w, ref, pkgFile, tapFile, _ := setupControlWorld(t, "ctl-1", "Ctl1", false)
+	b1, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "shot"})
+	if code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", b1, "application/json"); code != http.StatusOK {
+		t.Fatalf("shot failed: %d %s", code, raw)
+	}
+	_ = os.WriteFile(pkgFile, []byte("com.android.chrome"), 0o644)
+	b2, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "tap 200,300", Force: true})
+	_, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", b2, "application/json")
+	var res api.CUResult
+	_ = json.Unmarshal([]byte(raw), &res)
+	if res.OK || !strings.Contains(res.Error, "前台应用已变化") || res.MarkedBase64 == "" || ipoCountLines(t, tapFile) != 0 {
+		t.Fatalf("expected front-app block with fresh image and 0 taps, got ok=%v err=%q img=%d taps=%d", res.OK, res.Error, len(res.MarkedBase64), ipoCountLines(t, tapFile))
+	}
+}
+
+func TestIPONonASCIIWholeScriptZeroCommand(t *testing.T) {
+	w, ref, _, _, shellLog := setupControlWorld(t, "ctl-2", "Ctl2", false)
+	body, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "tap 100,100\ntype \"你好\""})
+	if code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", body, "application/json"); code != http.StatusBadRequest || ipoCountLines(t, shellLog) != 0 {
+		t.Fatalf("expected 400 and 0 adb calls, got %d calls=%d %s", code, ipoCountLines(t, shellLog), raw)
+	}
+}
+
+type hookIPORunner struct {
+	onRun func(context.Context, []string) (string, error)
+}
+
+func (h *hookIPORunner) Run(ctx context.Context, _ string, args ...string) (string, error) {
+	return h.onRun(ctx, args)
+}
+func (h *hookIPORunner) PushHelper(context.Context, string, string, []byte, string) error { return nil }
+
+func TestIPOMidScriptRevokedStopsRemainingLines(t *testing.T) {
+	w, ref, _, tapFile, _ := setupControlWorld(t, "ctl-3", "Ctl3", false)
+	phones, err := w.l.s.st.Phones()
+	if err != nil || len(phones) == 0 {
+		t.Fatalf("list phones: %v (%d)", err, len(phones))
+	}
+	phID := phones[0].ID
+	for _, ph := range phones {
+		if ph.Name == "Ctl3" {
+			phID = ph.ID
+			break
+		}
+	}
+	gID := w.l.s.personID(w.login('G'))
+	if code, raw := w.do('M', "PUT", grantPath(store.Host, gID), []byte(`{"bash":true}`), "application/json"); code != http.StatusOK {
+		t.Fatalf("grant host bash: %d %s", code, raw)
+	}
+	if code, raw := w.do('M', "PUT", grantPath(store.PhoneMachine(phID), gID), []byte(`{"bash":true}`), "application/json"); code != http.StatusOK {
+		t.Fatalf("grant phone bash: %d %s", code, raw)
+	}
+	ph, err := w.l.s.st.Phone(phID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncDir := t.TempDir()
+	started, proceed, once := filepath.Join(syncDir, "started"), filepath.Join(syncDir, "proceed"), filepath.Join(syncDir, "once")
+	inputBin := filepath.Join(filepath.Dir(ph.ADB), "input")
+	hook := "#!/bin/sh\necho \"$*\" >> " + shQuote(tapFile) + "\nif [ ! -f " + shQuote(once) + " ]; then touch " + shQuote(once) + "; echo 1 > " + shQuote(started) + "; i=0; while [ ! -f " + shQuote(proceed) + " ] && [ $i -lt 500 ]; do i=$((i+1)); if [ -x /bin/sleep ]; then /bin/sleep 0.01; else /usr/bin/sleep 0.01; fi; done; fi\n"
+	if err := os.WriteFile(inputBin, []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan api.CUResult, 1)
+	go func() {
+		body, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "back\nhome"})
+		_, raw := w.do('G', http.MethodPost, "/v1/internal/phones/run", body, "application/json")
+		var res api.CUResult
+		_ = json.Unmarshal([]byte(raw), &res)
+		done <- res
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for line 1 input")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if code, raw := w.do('M', http.MethodDelete, grantPath(store.PhoneMachine(phID), gID), nil, ""); code != http.StatusOK {
+		t.Fatalf("revoke phone bash: %d %s", code, raw)
+	}
+	if err := os.WriteFile(proceed, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res := <-done
+	if res.OK || !strings.Contains(res.Error, "权限已收回") || ipoCountLines(t, tapFile) != 1 {
+		t.Fatalf("expected mid-script revocation after 1 action, got ok=%v taps=%d err=%q", res.OK, ipoCountLines(t, tapFile), res.Error)
+	}
+}
+
+func TestIPOActionNoDoubleTapOnPostHelperFailure(t *testing.T) {
+	t.Run("post_helper_fail_fallback_only", func(t *testing.T) {
+		w, ref, _, tapFile, _ := setupControlWorld(t, "ctl-4", "Ctl4", true)
+		b1, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "shot"})
+		if code, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", b1, "application/json"); code != http.StatusOK {
+			t.Fatalf("shot failed: %d %s", code, raw)
+		}
+		b2, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "tap 200,300"})
+		_, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", b2, "application/json")
+		var res api.CUResult
+		_ = json.Unmarshal([]byte(raw), &res)
+		if !res.OK || !strings.Contains(res.Text, "backend=screencap") || res.MarkedBase64 == "" || ipoCountLines(t, tapFile) != 1 {
+			t.Fatalf("expected screencap fallback and 1 tap, got ok=%v taps=%d text=%q", res.OK, ipoCountLines(t, tapFile), res.Text)
+		}
+	})
+	t.Run("inflight_timeout_uncertain_no_retry", func(t *testing.T) {
+		eng := ipo.NewEngine()
+		var calls atomic.Int32
+		runner := &hookIPORunner{onRun: func(ctx context.Context, args []string) (string, error) {
+			if len(args) >= 4 && args[3] == "getprop ro.product.cpu.abi" {
+				return "x86_64\n", nil
+			}
+			calls.Add(1)
+			<-ctx.Done()
+			return "", errors.Join(ctx.Err(), context.DeadlineExceeded)
+		}}
+		cmds, _ := ipo.ParseScript("back")
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
+		var sess [32]byte
+		res := eng.Exec(ctx, ipo.Target{ID: "p-to", Serial: "s1", ADBPath: "adb"}, runner, sess, cmds, false, false, false, nil)
+		if res.OK || !strings.Contains(res.Error, "无法确认操作是否已生效") || calls.Load() != 1 {
+			t.Fatalf("expected uncertain timeout and 1 call, got ok=%v calls=%d err=%q", res.OK, calls.Load(), res.Error)
 		}
 	})
 }

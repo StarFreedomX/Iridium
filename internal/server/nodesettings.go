@@ -21,7 +21,7 @@ import (
 var settingsRoots = []string{"actors", "agents", "apps", "changelog", "computers", "face", "github", "guilds", "harness", "invites", "machines", "me", "name", "needs", "nodes", "personas", "phones", "public", "quota", "roles", "secrets", "serverlinks", "settings", "storage", "update", "usage"}
 
 func settingsPath(path string) bool {
-	for _, blocked := range []string{"phones/run", "phones/stream"} {
+	for _, blocked := range []string{"phones/run", "phones/input", "phones/stream"} {
 		if path == blocked || strings.HasPrefix(path, blocked+"/") {
 			return false
 		}

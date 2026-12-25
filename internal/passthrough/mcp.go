@@ -18,7 +18,7 @@ const Server = "ir"
 // ToolICU is the internal tool name for visual computer use backed by ir-cu.
 const ToolICU = "icu"
 
-// ToolIPO is the internal tool name for read-only Android phone viewing.
+// ToolIPO is the internal tool name for Android phone viewing and control.
 const ToolIPO = "ipo"
 
 // ToolDocument reads what an agent's own file tool may not: Office files and PDF.
@@ -137,11 +137,12 @@ func tools() []object {
 				"type":                 "object",
 				"additionalProperties": false,
 				"properties": object{
-					"phone":    object{"type": "string", "description": "Android phone to view: <name>@<node>"},
-					"script":   object{"type": "string", "description": "Commands (one per line): shot, zoom <A..F|label|x,y,w,h> [--size N], ui"},
+					"phone":    object{"type": "string", "description": "Android phone: <name>@<node>"},
+					"script":   object{"type": "string", "description": ipo.ScriptText},
 					"image":    object{"type": "boolean", "default": true, "description": "return the picture (default true)"},
 					"session":  object{"type": "string", "description": "session name (default \"default\")"},
 					"no_zones": object{"type": "boolean", "description": "return picture without grid and zone marks"},
+					"force":    object{"type": "boolean", "description": "act even if the target patch or focused window changed (never overrides app switch, rotation, lockscreen, or FLAG_SECURE)"},
 				},
 				"required": []string{"phone", "script"},
 			},
@@ -285,6 +286,7 @@ func CallTool(name string, rawArgs json.RawMessage, run func(Request) (Result, e
 			NoImage: noImage,
 			Session: a.Session,
 			NoZones: a.NoZones,
+			Force:   a.Force,
 		})
 	}
 	return run(Request{

@@ -384,8 +384,9 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `POST /v1/internal/phones` | `NewPhone {machine, serial, name, adb?}` → `Phone` | 仅对应电脑手机管理者本人：添加手机（允许 `unauthorized` 先入库）；名称与电脑、手机共享命名空间，重名 409 `name_taken`，同机同序列号 409 `phone_taken`。 |
 | `PATCH /v1/internal/phones/{id}` | `PhonePatch {name?, serial?, adb?}` → `Phone` | 仅管理者本人：改名（不跑 `adb`，省略 `state`）、换序列号（保留名单）或改 `adb` 位置（空串恢复 `PATH`）；`state` 含 `ready`、`computer_offline`、`no_shell`、`disconnected`、`unauthorized`、`no_adb`、`too_old`。 |
 | `DELETE /v1/internal/phones/{id}` | → `{ok}` | 仅管理者本人：移除手机及 `phone:<ID>` 名单。 |
-| `POST /v1/internal/phones/run` | `{phone, script, image?, session?, noZones?}` → `CUResult` | 只读查看安卓手机（仅 `shot`、`zoom`、`ui`）：先判权后校验脚本，不支持的命令在执行任何 `adb` 前整段拒绝；经 Link 转发，对面版本较旧返回 409 `peer_old`。 |
-| `GET /v1/internal/phones/stream` | `?phone=<手机>@<节点>` → 二进制帧流 | 约 1fps、720px 宽的只读手机实时画面；同一手机共用帧源，最后一个观看者断开即停截；息屏或 `FLAG_SECURE` 发 `clear: true` 清屏错误帧，撤权立即断流。 |
+| `POST /v1/internal/phones/run` | `{phone, script, image?, session?, noZones?, force?}` → `CUResult` | 查看与操作安卓手机：先判权后校验整段脚本，每行执行前重查权限；含防点错、真人抢占停脚本与三态故障提示；经 Link 转发，旧节点返回 409 `peer_old`。 |
+| `POST /v1/internal/phones/input` | `PhoneInput {phone, kind, x?, y?, x2?, y2?, durationMs?}` → `CUInputResult` | 仅限本人从实时画面直接点击、长按、滑动或按返回/桌面/最近任务；立即中断正在运行的 agent 脚本与慢截图，不等 `1.2s` 稳定；旧节点返回 409 `peer_old`。 |
+| `GET /v1/internal/phones/stream` | `?phone=<手机>@<节点>` → 二进制帧流 | 约 1fps、720px 宽的手机实时画面；同一手机共用帧源，最后一个观看者断开即停截；息屏或 `FLAG_SECURE` 发 `clear: true` 清屏错误帧，撤权立即断流。 |
 | `POST /v1/internal/local/login` | `{login?, name?, avatar?, window?}` → `{login, name, device, token?}` | 本机的路子登录成一个人（本机登录，他的一台设备）：`login`（ID 或名字），否则 `name`（同名的，没有就新建），都没写就是唯一的非访客（几个 409 `several`）；socket 拿到 `token`，页面拿到 cookie。只给本机、本人，agent 的 `ir` 不行 |
 | `GET`、`DELETE /v1/internal/local/login` | → `{login, name, device}`、`{ok}` | 看现在的本机登录（没有 404 `not_logged_in`）；退出（那台设备的登录删掉，页面的 cookie 清掉） |
 | `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机的路子登录了改的是那个人的，没登录 403。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。Bot 的改了，它收到 `login-updated`（kumo，2026-12-02） |
