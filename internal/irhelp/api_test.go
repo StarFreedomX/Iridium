@@ -143,3 +143,48 @@ func TestMatchSlots(t *testing.T) {
 		}
 	}
 }
+
+func TestFAQFallback(t *testing.T) {
+	entries, heads := faqEntries()
+	if len(entries) != 51 || len(heads) != 8 {
+		t.Fatalf("faq parsed %d entries in %d sections, want 51 in 8", len(entries), len(heads))
+	}
+	index := Find([]string{"faq"})
+	if !strings.Contains(index, "Q1.1") || !strings.Contains(index, "Q8.2") || strings.Contains(index, "sudo loginctl enable-linger") {
+		t.Errorf("faq index should list titles without dumping full bodies:\n%s", index)
+	}
+	hit := Find([]string{"faq", "peer_old"})
+	if !strings.Contains(hit, "### Q3.1") || strings.Count(hit, "\n### Q") > faqLimit {
+		t.Errorf("faq search peer_old:\n%s", hit)
+	}
+	multi := Find([]string{"faq", "ir", "invite"})
+	if !strings.Contains(multi, "### Q2.1") || strings.Count(multi, "\n### Q") > faqLimit {
+		t.Errorf("faq search ir invite:\n%s", multi)
+	}
+	broad := Find([]string{"faq", "现行"})
+	if got := strings.Count(broad, "\n### Q"); got != faqLimit || !strings.Contains(broad, "more:") {
+		t.Errorf("broad faq search should cap at %d and list overflow (got %d):\n%s", faqLimit, got, broad)
+	}
+	miss := Find([]string{"faq", "nonexistentxyz"})
+	if !strings.Contains(miss, "no faq entry matches") || !strings.Contains(miss, heads[0]) {
+		t.Errorf("faq miss:\n%s", miss)
+	}
+	// Gating: fallback only, never in main CLI help, Topics, or system prompt.
+	for name, text := range map[string]string{"Help": Help, "Agent": Agent(), "Remote": Remote()} {
+		if strings.Contains(strings.ToLower(text), "faq") {
+			t.Errorf("%s should not mention faq", name)
+		}
+	}
+	if slices.Contains(Topics(), "faq") {
+		t.Errorf("Topics() should not include faq: %v", Topics())
+	}
+	if strings.Contains(Overview(), "Topics: guide, faq") {
+		t.Errorf("Overview() should not list faq as a main topic:\n%s", Overview())
+	}
+	if !strings.Contains(Overview(), faqFallback) || !strings.Contains(Find([]string{"nonexistentxyz"}), faqFallback) {
+		t.Errorf("Overview and help miss should carry the fallback pointer")
+	}
+	if b, err := os.ReadFile("../prompts/templates/ir.tmpl"); err == nil && strings.Contains(strings.ToLower(string(b)), "faq") {
+		t.Errorf("system prompt ir.tmpl should not reference faq")
+	}
+}

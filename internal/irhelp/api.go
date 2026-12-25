@@ -22,6 +22,136 @@ var API string
 //go:embed guide.md
 var Guide string
 
+// FAQ is the fallback historical troubleshooting Q&A (ir api help faq [keywords]), consulted only
+// when ir --help, ir api help, and error messages do not resolve the problem.
+//
+//go:embed faq.md
+var FAQ string
+
+const (
+	faqFallback = "Fallback only (when help and errors above do not resolve it): ir api help faq <keywords>"
+	faqLimit    = 3
+)
+
+type faqEntry struct {
+	head  string // "## ..." section heading
+	title string // "Q1.1 ..."
+	body  string // full "### Q..." block
+}
+
+func faqEntries() (entries []faqEntry, heads []string) {
+	parts := strings.Split("\n"+strings.TrimSpace(FAQ), "\n## ")
+	for _, p := range parts[1:] {
+		first, rest, _ := strings.Cut(p, "\n")
+		head := strings.TrimSpace(first)
+		heads = append(heads, head)
+		items := strings.Split("\n"+rest, "\n### ")
+		for _, item := range items[1:] {
+			tline, _, _ := strings.Cut(item, "\n")
+			body := "### " + strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(item), "---"))
+			entries = append(entries, faqEntry{head: head, title: strings.TrimSpace(tline), body: body})
+		}
+	}
+	return entries, heads
+}
+
+// FAQSection returns the compact FAQ index when words is empty, or up to faqLimit matching entries
+// (all-keyword matches preferred, title/section matches weighted over body matches).
+func FAQSection(words []string) string {
+	entries, heads := faqEntries()
+	if len(words) == 0 {
+		var b strings.Builder
+		b.WriteString("# 历史常见问题（仅 help 无法解决时查阅）\n")
+		b.WriteString("Search: ir api help faq <keywords>\n")
+		last := ""
+		for _, e := range entries {
+			if e.head != last {
+				fmt.Fprintf(&b, "\n## %s\n", e.head)
+				last = e.head
+			}
+			fmt.Fprintf(&b, "- %s\n", e.title)
+		}
+		return b.String()
+	}
+	var low []string
+	for _, w := range words {
+		if lw := strings.ToLower(strings.TrimSpace(w)); lw != "" {
+			low = append(low, lw)
+		}
+	}
+	if len(low) == 0 {
+		return FAQSection(nil)
+	}
+	type scored struct {
+		entry   faqEntry
+		matched int
+		score   int
+	}
+	var allHit, anyHit []scored
+	for _, e := range entries {
+		lh, lt, lb := strings.ToLower(e.head), strings.ToLower(e.title), strings.ToLower(e.body)
+		matched, score := 0, 0
+		for _, w := range low {
+			hit := false
+			if strings.Contains(lt, w) {
+				score += 4
+				hit = true
+			}
+			if strings.Contains(lh, w) {
+				score += 2
+				hit = true
+			}
+			if strings.Contains(lb, w) {
+				score++
+				hit = true
+			}
+			if hit {
+				matched++
+			}
+		}
+		if matched == 0 {
+			continue
+		}
+		s := scored{entry: e, matched: matched, score: score}
+		if matched == len(low) {
+			allHit = append(allHit, s)
+		} else {
+			anyHit = append(anyHit, s)
+		}
+	}
+	hits := allHit
+	if len(hits) == 0 {
+		hits = anyHit
+	}
+	if len(hits) == 0 {
+		return "no faq entry matches " + strings.Join(words, " ") + "; sections: " + strings.Join(heads, " | ") + "\n"
+	}
+	slices.SortStableFunc(hits, func(a, b scored) int {
+		if a.matched != b.matched {
+			return b.matched - a.matched
+		}
+		return b.score - a.score
+	})
+	shown := min(len(hits), faqLimit)
+	var b strings.Builder
+	b.WriteString("# 历史常见问题（仅 help 无法解决时查阅）\n\n")
+	for i := range shown {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(hits[i].entry.body)
+	}
+	b.WriteByte('\n')
+	if len(hits) > shown {
+		var more []string
+		for _, h := range hits[shown:] {
+			more = append(more, h.entry.title)
+		}
+		fmt.Fprintf(&b, "\n(+%d more: %s; narrow keywords)\n", len(hits)-shown, strings.Join(more, " | "))
+	}
+	return b.String()
+}
+
 // GuideSection returns the full Guide when words is empty, or the matching "## " sections when
 // filtered by topic/keywords (preferring heading matches over body matches).
 func GuideSection(words []string) string {
@@ -92,6 +222,7 @@ func Layers() string {
   ir api help <route>[, <route>…] (message.list, sessions/<id>, GET internal/self; METHOD and internal/ may be left out): its line and notes; ` + More + ` on a line in a list: notes on its fields, read them before its first call.
   ir api help <topic>: its routes, a line each; ir api help <words>: the routes and notes they are in; ir api help all: every route.
   Topics: guide, ` + strings.Join(ts, ", ") + `.
+  ` + faqFallback + `
 `
 }
 
@@ -353,6 +484,8 @@ func find(words []string) string {
 		return all()
 	case len(words) >= 1 && strings.EqualFold(words[0], "guide"):
 		return GuideSection(words[1:])
+	case len(words) >= 1 && strings.EqualFold(words[0], "faq"):
+		return FAQSection(words[1:])
 	}
 	if r := route(words); r != "" {
 		return r
@@ -380,12 +513,12 @@ func find(words []string) string {
 		}
 	}
 	if routeLike(words) {
-		return Closest(strings.Join(words, " ")) + "\n"
+		return Closest(strings.Join(words, " ")) + "\n" + faqFallback + "\n"
 	}
 	if l := lines(words, true); l != "" {
 		return l
 	}
-	return "no route has " + strings.Join(words, " ") + "; topics: " + strings.Join(Topics(), ", ") + "\n"
+	return "no route has " + strings.Join(words, " ") + "; topics: " + strings.Join(Topics(), ", ") + "\n" + faqFallback + "\n"
 }
 
 // routeLike: words are written as a route is ([METHOD] a/path, a satori.method), not words to find.
