@@ -54,8 +54,8 @@ type caller struct {
 	via string
 	// web: the browser's session of the web layer (webapp.SessionOf) the request came in.
 	web string
-	// record: another Iridium's login reads this session's record, an agent's of a channel
-	// shared with it (linkEntry): it sees that session, in this call alone.
+	// record: another Iridium's login or a Bot reads this session's record, an agent's of a channel
+	// it is in (satoriEntry): it sees that session, in this call alone.
 	record string
 	// ownTerm: the local ir runs in a terminal of this Iridium's own (HeaderTerm names one).
 	ownTerm       bool

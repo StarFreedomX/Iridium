@@ -78,25 +78,28 @@ func (s *Server) turnLink(c caller) (serverlink.Link, caller, bool) {
 // not a guest does, within what the link shares (nonGuestAt; docs/link.md "Link 互信"); that
 // Iridium's guests get none (errSharedGuest there).
 
-// linkRecordKey is the context's key of the session whose record a call of another Iridium's
-// reads (linkEntry, satoriBackend.Who): it sees that session, for that call alone.
-type linkRecordKey struct{}
+// recordKey is the context's key of the session whose record a call of another Iridium's or a
+// Bot's reads (satoriEntry, satoriBackend.Who): it sees that session, for that call alone.
+type recordKey struct{}
 
-// linkEntry takes a Satori call of method by another Iridium's login at the entry: the person
+// satoriEntry takes a Satori call of method at the entry. Another Iridium's login: the person
 // there it is for (_data.for) kept (keepLinkFor); a record read only of an agent of a channel the
-// link shares (linkRecord). It gives r as the call goes on; ok false: it was answered.
-func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
-	if strings.HasPrefix(method, "internal/block.") {
-		return s.linkRecordEntry(w, r, method)
-	}
-	if !strings.Contains(method, ".") || strings.Contains(method, "/") {
-		return r, true // the event stream, meta: as any app's
-	}
+// link shares (linkRecord). A Bot: the record of an agent it may read (botReads), and the files
+// in it. It gives r as the call goes on; ok false: it was answered.
+func (s *Server) satoriEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
 	c := callerOf(r)
-	if _, ok := s.linkOf(c); !ok {
+	l, linked := s.linkOf(c)
+	if raw, ok := strings.CutPrefix(r.URL.EscapedPath(), "/v1/proxy/"); ok && c.Bot {
+		if id := satori.FileSession(raw); s.botReads(c, id) {
+			return reading(r, id), true
+		}
 		return r, true
 	}
-	if c.Login == "" || r.Body == nil {
+	record := strings.HasPrefix(method, "internal/block.")
+	if !record && (!strings.Contains(method, ".") || strings.Contains(method, "/")) {
+		return r, true // the event stream, meta: as any app's
+	}
+	if !linked && !(record && c.Bot) || c.Login == "" && !record || r.Body == nil {
 		return r, true
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody))
@@ -106,45 +109,49 @@ func (s *Server) linkEntry(w http.ResponseWriter, r *http.Request, method string
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	var req struct {
-		Data struct {
+		ChannelID string `json:"channel_id"`
+		Data      struct {
 			For *linkFor `json:"for"`
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &req)
-	member := s.loginID(c.App, c.Login)
-	if req.Data.For != nil {
-		s.keepLinkFor(member, *req.Data.For)
+	if linked && c.Login != "" && req.Data.For != nil {
+		s.keepLinkFor(s.loginID(c.App, c.Login), *req.Data.For)
 	}
-	return r, true
-}
-
-// linkRecordEntry is linkEntry of a record's method (internal/block.*): another Iridium's login
-// reads, read only and its secrets masked as any reader of another's record, the record of an
-// agent that is a member of a channel the link shares (linkRecord), by its whole id; any other
-// session is none to it.
-func (s *Server) linkRecordEntry(w http.ResponseWriter, r *http.Request, method string) (*http.Request, bool) {
-	l, ok := s.linkOf(callerOf(r))
-	if !ok {
+	if !record {
 		return r, true
 	}
-	var body []byte
-	if r.Body != nil {
-		var err error
-		if body, err = io.ReadAll(http.MaxBytesReader(w, r.Body, satori.MaxBody)); err != nil {
-			refuse(w, fault.BadRequest, "the body: "+err.Error())
-			return r, false
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-	}
-	var req struct {
-		ChannelID string `json:"channel_id"`
-	}
-	_ = json.Unmarshal(body, &req)
-	if s.may(callerOf(r), store.Host, access.NeedBash) != nil || !s.linkRecord(l, req.ChannelID) {
+	// A record's method (internal/block.*): read only, its secrets masked as for any reader of
+	// another's record, of an agent by its whole id.
+	id := req.ChannelID
+	switch {
+	case s.botReads(c, id):
+	case !linked:
+		return r, true // refused where a record is read (MayReadRecord)
+	case s.may(c, store.Host, access.NeedBash) != nil || !s.linkRecord(l, id):
 		refuse(w, fault.NoSuchSession, "no such session")
 		return r, false
 	}
-	return r.WithContext(context.WithValue(r.Context(), linkRecordKey{}, req.ChannelID)), true
+	return reading(r, id), true
+}
+
+// reading is r reading the record of session id (recordKey).
+func reading(r *http.Request, id string) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), recordKey{}, id))
+}
+
+// botReads: c, a Bot by its own TOKEN (this node's, or another Iridium's by its link), reads the
+// record of session id, as its creator does (kumo, 2026-12-25): an agent of a channel the Bot is
+// in, a record its creator reads.
+func (s *Server) botReads(c caller, id string) bool {
+	if id == "" || c.byAgent() || s.ch == nil || s.st == nil {
+		return false
+	}
+	owner, ok := s.botOwnerCaller(c)
+	if _, linked := s.linkOf(c); linked && ident.IsBotLogin(c.Login) {
+		owner.Identity, ok = s.linkBotOwner(c.Identity)
+	}
+	return ok && s.nonGuestAt(owner, id) && slices.ContainsFunc(s.ch.Of(s.st.Now(id)), func(ch string) bool { return s.entersHere(c, ch) })
 }
 
 // linkRecord: session id (whole; or one it was cleared into since) is an agent of a channel in

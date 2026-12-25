@@ -44,7 +44,8 @@
 - Bot 不随 Link 向外共享；创建者有权访问对端共享频道时，可将该本机 Bot 显式加入该共享频道（`PUT /v1/internal/channels/<对端>/<ch>/people`）。
 - 成员 ID 就是它在自己那台的 ID `<源节点>/bot:<ID>`，两边同一个字符串。
 - `_data.for` 是创建者的 ID：这条消息叫起的回合在对端就是创建者的，权限同创建者本人在那边发话。消息作者、成员卡片和头像保持 Bot 自身独立身份与头像（不冒用创建者），`UserOf` 标 `is_bot: true`。
-- 频道 `satori.Audience.bots` 同步显式加入的远端 Bot 列表；源节点对端事件按该列表与创建者可见性过滤（`Sees` + `Member`）。
+- 频道 `satori.Audience.bots` 同步显式加入的远端 Bot 列表；源节点对端事件按该列表与创建者可见性过滤（`Sees` + `Member`）。对端的 `<源节点>/*` 不含 Bot，要显式加入才进得了频道。
+- 频道里 agent 的完整记录，Bot 按创建者在对端的权限读（`botReads`，`docs/satori.md`“Bot 读工具记录”）。
 - 对端的 agent 在这边的人叫起的回合里管 Bot（`ir bot`、`internal/apps`、`internal/pair`），做在叫它的这台上，请求卡片也出在这台。
 - 另一台 Iridium 的登录各按自己的名字叫（`@claude`），不套“应用只有一个登录时按应用名叫”那条（`shownNames`）：否则刚配对完只有一个登录时 `@claude` 叫不到它。
 
@@ -84,7 +85,7 @@
 ### 第一步（已做，2026-12-08）
 - 审批：`gate.Config.LoginApproved(应用)`，server 注入，是 Link 节点的应用就答是；`withLogin` 见到这样的新登录直接加上、放行（照常发 `login-added`）。别的审批不变。
 - `internal/link.Client`（`*Manager` 实现，server 里是 `Server.linkc`，测试可换）：`Of(应用)`、`Online`、`Self`（这边在对方的应用 ID，读 `GET me`）、`Call(节点, 登录, 方法, body)`、`Register`、`OnEvent`。`Call` 前先注册：资料（名字、头像、agent 的种类和跑的是什么）变了才再注册（`login.get`，再 `PUT /v1/internal/me/logins/{登录}/profile {name, avatar, agent, runs}`）；body 加 `_data.for {id, name}`。
-- 对方（答的一边）：入口（`linkEntry`）：2026-12-09 起没有 Link 专有的方法名单和改删限制，同本地的非访客（见“Link 互信”）；`_data.for` 记在 `linkfor:<成员>`（最新一条）。说话照外来应用的登录记，用登录自己的名字，撞了也不加后缀；agent 的登录（`agent:…`，应用里的登录名）带 `_data.seen` 做发送检查。`_data.for`（这一回合替谁）写全写 `<节点>/<登录>`，只认对方节点下的。用量里只写登录名，节点由头像角标标出。
+- 对方（答的一边）：入口（`satoriEntry`）：2026-12-09 起没有 Link 专有的方法名单和改删限制，同本地的非访客（见“Link 互信”）；`_data.for` 记在 `linkfor:<成员>`（最新一条）。说话照外来应用的登录记，用登录自己的名字，撞了也不加后缀；agent 的登录（`agent:…`，应用里的登录名）带 `_data.seen` 做发送检查。`_data.for`（这一回合替谁）写全写 `<节点>/<登录>`，只认对方节点下的。用量里只写登录名，节点由头像角标标出。
 - 这边（问的一边）：`satori.Forwarder`，`<节点>/<ID>` 交给它，访客拒绝；对方没答按原因回（`docs/faults.md`“节点没答”）。事件经 `Service.Put` 进事件流（不带对方的序号，这边自己编）。远端的用户、频道、组带 `_data.node`（节点应用 ID）；断开时列记着的行，频道、组的 `_data.offline` 为真。
 
 ### 第二步（已做，2026-12-08）
@@ -109,7 +110,7 @@
 - 对方的 agent 和这边的一样画：自己的头像和名字、一个回合的几条在一个头下、每条带它的工作行。头像是对方给的（`_data.agent` 是种类，没有头像时画种类的标志），消息头里头像不带角标，名字后面是服务器标（`NodeChip`；卡上也在名字右边；kumo，2026-12-22）；按下是它的卡（名字、跑的是什么、灯和状态、节点、提及、上下文）。会话在对方：这边不请求任何以它本地会话 ID 为参数的接口，读的、做的都以 `<节点>/<会话>` 经节点（见“对方 agent 的操作”）。
 - 状态、额度（kumo，2026-12-08：远端和本地一样）：`GET internal/sessions/{<节点>/<会话>}`、`…/quota` 这边经 Link 原样转给对方（`linkc.Fetch`，`nodeSession`），状态的 ID 改成 `<节点>/<会话>`、`node` 是节点，地方（目录、电脑、工作频道）不给。对方（`nonGuestAt`）只答这条 Link 共享的组里频道的 agent 成员（同 `linkRecord`），状态是全的（2026-12-09 起；之前是频道访客看到的那份 `guestView`），别的一律“没有这个会话”；停、改模型等见“对方 agent 的操作”。网页把它当本地的状态放在 `session:<节点>/<会话>`（`chats.ts` `nodeStateAhead`）：远端频道第一屏连成员一起取各 agent 的状态和额度，指到它的头像再取，它说话后 1.5 秒再取一次（灯）。于是头像的灯、卡上的状态、消息头模型名后的上下文环和额度条、成员列表里的上下文环和本地一样画；上下文窗口读它的记录（`block.list`），没有“给了它什么”（对方的）。额度条右键与弹窗底部「用量」打开本节点在该对端的用量（`GET /v1/internal/usage?session=<节点>/<会话>`，经 `PeerUsage` 查询，仅管理者可见，不泄露对端无关用户）。
 - 节点角标（kumo，2026-12-08）：节点自己的头像；没有就是节点名字的第一个字母，底色按节点 ID 定色相（`PeerFace`），不画 Ir 标（每个节点都是 Iridium，Ir 标分不出是哪个）；指上去是节点的名字。Link 列表、用量、频道顶栏里节点的脸同样。
-- 工作行能展开（kumo，2026-12-08）：和本地一样读它的记录（`block.list`、`block.get`），ID 写 `<节点>/<会话>`（`who.ts` `recordID`；能做什么是 `CAN_NODE`）。这边按 `<节点>/…` 转给对方（`satori.Forwarder`，以这个人在对方的登录）；对方入口（`linkRecordEntry`）只给这条 Link 共享的组里频道的 agent 成员的记录（清过的会话按现在的会话查），只读，打码同别的会话的读者；别的会话一律“没有这个会话”，对方的人 `block.outline` 也给（2026-12-09）；回答经 `nodeIDs` 改写。对方是旧版、读不到：工作行照消息说的画（几步、多久），不展开。
+- 工作行能展开（kumo，2026-12-08）：和本地一样读它的记录（`block.list`、`block.get`），ID 写 `<节点>/<会话>`（`who.ts` `recordID`；能做什么是 `CAN_NODE`）。这边按 `<节点>/…` 转给对方（`satori.Forwarder`，以这个人在对方的登录）；对方入口（`satoriEntry`）只给这条 Link 共享的组里频道的 agent 成员的记录（清过的会话按现在的会话查），只读，打码同别的会话的读者；别的会话一律“没有这个会话”，对方的人 `block.outline` 也给（2026-12-09）；回答经 `nodeIDs` 改写。对方是旧版、读不到：工作行照消息说的画（几步、多久），不展开。
 - 网页里不另写一套（kumo，2026-12-08：依赖注入，复用驱动器）：对方的 agent 和这边的是同一个 `AgentFace`、`AgentCard`、`WorkLine`，传入能做什么（`who.ts` `Can`，`canOf` 按 `localSession` 判断），对方的是对方给这个人的（`CAN_NODE`）；右键菜单和本地同一个（`Items`），数据在 `session:<节点>/<会话>`。远端频道的成员里对方的 agent 是 agent 的行，人是人的行（`usePeople`）。对方的人带对方给的名字和头像，和这边的人一样画。
 - 服务端：这边节点应用的登录做作者、放表情的人、成员时（对方的人 `<节点>/<登录>`，对方的 agent `<节点>/agent:<会话>`），名字、头像是登录的（对方注册时给的资料），带 `_data.node`；对方的 agent 是 bot（`is_bot`），`_data.agent` 是种类、`_data.runs` 是跑的是什么（`Opus 5.5 High`），都是登录的资料，存在登录上（`logins.agent`、`runs`；0.2.121 之前记在旁边 `linkagent:`，升级 `0.2.121-link-kinds` 挪过来），变了对方再注册。
 - 对方的人以自己的名字注册（`Tag`），不是来的应用的名字（以前网页的登录在对方叫 `ir_web`）；名字改了再注册，那边的登录跟着改名，旧消息照登录现在的名字显示。替它跑的会话的调用带着这个人的名字（`Call.Name`），也给那边的登录改名；0.2.122 的升级把以前留下、叫 `ir_web` 的登录改成调用记下的名字（没有记下的不动）。

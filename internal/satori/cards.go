@@ -363,7 +363,11 @@ func (s *Service) serveInternal(w http.ResponseWriter, r *http.Request, name str
 		}
 		if g, ok := s.b.(RecordGuard); ok && decode(body, &which) == nil && which.ChannelID != "" {
 			if id, err := s.idOf(c, which.ChannelID); err == nil && !g.MayReadRecord(c, id) {
-				s.fail(w, refuse(fault.NotYours, "another agent's record is its own: read the channel (message.list)"))
+				why := "another agent's record is its own: read the channel (message.list)"
+				if ident.IsBotLogin(c.App) {
+					why = "a Bot reads the record of an agent of a channel it is in, if the person who made it may read it"
+				}
+				s.fail(w, refuse(fault.NotYours, why))
 				return
 			}
 		}

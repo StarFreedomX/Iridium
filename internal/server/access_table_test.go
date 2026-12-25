@@ -87,9 +87,9 @@ var accessTable = map[string]accessRow{
 	"POST login.get":              {who: "HMSGNAPLKR"},
 	"POST user.get":               {who: "HMSGAPLKR", body: `{"user_id":"$KUMO"}`},
 	"POST upload.create":          {who: "HMSGAPLKR", body: "multipart"},
-	"POST internal/block.list":    {who: "HMSAL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁")
-	"POST internal/block.get":     {who: "HMSAL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
-	"POST internal/block.outline": {who: "HMSAL", body: `{"channel_id":"$AGENT"}`},
+	"POST internal/block.list":    {who: "HMSAPL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁"); a Bot, one of a channel it is in (botReads)
+	"POST internal/block.get":     {who: "HMSAPL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
+	"POST internal/block.outline": {who: "HMSAPL", body: `{"channel_id":"$AGENT"}`},
 	"POST internal/button":        {who: "HMSL", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
 
 	// Channels.
@@ -188,7 +188,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/sessions":                           {who: "HMSGNAPLKR"},
 	"GET internal/sessions/{id}":                      {who: "HMSGAPLKR", agents: "GALK"}, // an agent of A: what a guest sees of it (guestView); another Iridium all of it (nonGuestAt)
 	"GET internal/sessions/{id}/first":                {who: "HMSGAPLKR", agents: "AL"},   // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
-	"GET internal/sessions/{id}/image":                {who: "HMSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/image":                {who: "HMSGAPLKR", agents: "APL"},
 	"GET internal/sessions/{id}/commands":             {who: "HMSGAPLKR", agents: "AL"},
 	"GET internal/sessions/{id}/injections":           {who: "HMSGALK", agents: "GALK"},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
@@ -212,9 +212,9 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HMS", agents: "GALK"},
 	"POST internal/sessions/{id}/continue":            {who: "HMS", agents: "GALK"},
 	"POST internal/sessions/{id}/shell":               {who: "HMSL", body: `{"line":"true"}`, agents: "L"},
-	"GET internal/sessions/{id}/files/{ref}":          {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HMSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/files/{ref}":          {who: "HMSGAPLKR", agents: "APL"},
+	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HMSGAPLKR", agents: "APL"},
+	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HMSGAPLKR", agents: "APL"},
 	"POST internal/sessions/{id}/uploads":             {who: "HMSGAPLKR", agents: "L", body: `{"name":"a.txt","size":1}`},
 	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"$HOST:/nonexistent"}`},
 	"PUT internal/uploads/{upload}":                   {who: "HMSGNAPLKR"},

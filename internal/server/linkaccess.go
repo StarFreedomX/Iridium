@@ -47,19 +47,26 @@ func (s *Server) linkGrant(l serverlink.Link, id gate.Identity, wildcard bool) s
 		return store.Access{}
 	}
 	if kind == ident.Bot {
-		f, ok := s.linkForOf(id.ID())
-		if !ok || f.ID == "" {
-			return store.Access{}
-		}
-		ownerNode, ownerLogin, ok := ident.Login(f.ID)
+		owner, ok := s.linkBotOwner(id)
 		if !ok {
 			return store.Access{}
 		}
-		g := s.linkGrantNode(l, gate.Identity{Self: s.self, Node: true, App: ownerNode, Login: ownerLogin}, wildcard)
+		g := s.linkGrantNode(l, owner, wildcard)
 		g.Admin, g.Bash, g.ShareLink = false, false, false
 		return g
 	}
 	return s.linkGrantNode(l, id, wildcard)
+}
+
+// linkBotOwner is the person who made Bot id, another Iridium's, as its calls name them
+// (_data.for, keepLinkFor): one of that Iridium's, whoever it names.
+func (s *Server) linkBotOwner(id gate.Identity) (gate.Identity, bool) {
+	f, _ := s.linkForOf(id.ID())
+	node, login, ok := ident.Login(f.ID)
+	if !ok || node != id.App {
+		return gate.Identity{}, false
+	}
+	return gate.Identity{Self: s.self, Node: true, App: node, Login: login, Limited: id.Limited}, true
 }
 
 func (s *Server) linkGrantNode(l serverlink.Link, id gate.Identity, wildcard bool) store.Access {
