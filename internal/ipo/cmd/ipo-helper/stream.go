@@ -139,9 +139,6 @@ func runStream(bitrate, maxSide int, noSoft bool) {
 	if bitrate <= 0 {
 		bitrate = 4_000_000
 	}
-	if maxSide <= 0 {
-		maxSide = streamMaxW
-	}
 	useSoft := !noSoft
 	// Never read os.Stdin (it may already be closed under Linux/macOS Lite Bash);
 	// rely on hangup/termination signals and stdout write errors to stop screenrecord.

@@ -54,7 +54,7 @@ func (e *Engine) HelperStreamShell(id string, bitrate int, noSoft bool) (string,
 		maxSide = VideoLowMaxSide
 	}
 	extra := ""
-	if noSoft {
+	if noSoft || bitrate >= VideoHostBitrate {
 		extra = " -no-soft"
 	}
 	body := fmt.Sprintf(`H=%s/%s%s; [ -x "$H" ] && [ "$(sha256sum "$H" 2>/dev/null | cut -d' ' -f1)" = "%s" ] || exit 91; exec "$H" -stream -bitrate %d -max-side %d%s`,
