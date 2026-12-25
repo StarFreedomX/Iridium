@@ -79,7 +79,7 @@ func (r *Relay) quotaNotice(n session.Notice) {
 		now := time.Now().UnixMilli()
 		for link := &l.Back; *link != nil; {
 			b := **link
-			if b.At > now && !b.Restart && b.Grant == "" && b.Terminal == "" {
+			if b.At > now && isQuotaBack(b) {
 				*link = b.Next
 				r.putLedger(id, l)
 				r.scheduleBack(id, l.Back)
@@ -100,7 +100,53 @@ func (r *Relay) quotaNotice(n session.Notice) {
 	if !had {
 		l = r.continuationLedger(id)
 	}
+	// Replace earlier pure-quota waits in the same channel, keeping this turn's own entry so
+	// re-entering saveBack preserves its fixed ResumeInput; leave other channels and non-quota waits.
+	for link := &l.Back; *link != nil; {
+		b := **link
+		if isQuotaBack(b) && b.Channel == c.Channel && b.Turn != c.Turn {
+			*link = b.Next
+			continue
+		}
+		*link = &b
+		link = &b.Next
+	}
 	r.enqueueBack(id, l, c, n.Resets, false)
+}
+
+func isQuotaBack(b ledger.Back) bool {
+	return !b.Restart && b.Grant == "" && b.ApprovalKind == "" && b.Credential == "" && b.Terminal == "" && b.Ir == ""
+}
+
+// clearQuotaBacks removes pending pure-quota continuations for id in each channel of chs whose
+// Seq is at most the max Seq completed there by this normal non-quota turn. Other channels, newer
+// higher-Seq waits, and restart, approval, credential, terminal, or remote-origin waits remain intact.
+func (r *Relay) clearQuotaBacks(id, turn string, chs map[string]int64) {
+	if len(chs) == 0 {
+		return
+	}
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, had := r.ledger.SessionLedger(id)
+	if !had || l.Back == nil {
+		return
+	}
+	changed := false
+	for link := &l.Back; *link != nil; {
+		b := **link
+		maxSeq, ok := chs[b.Channel]
+		if isQuotaBack(b) && ok && b.Seq <= maxSeq && (turn == "" || b.Turn != turn) {
+			*link = b.Next
+			changed = true
+			continue
+		}
+		*link = &b
+		link = &b.Next
+	}
+	if changed {
+		r.putLedger(id, l)
+		r.scheduleBack(id, l.Back)
+	}
 }
 
 // enqueueBack records the successor before the previous call can be retired.

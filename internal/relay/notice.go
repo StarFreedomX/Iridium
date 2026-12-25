@@ -158,8 +158,8 @@ func (r *Relay) handle(n session.Notice) {
 		r.rest(n.Session, origin)
 		// Told the turn began first: the calls of before this process it does not answer are
 		// closed before this turn's first message is made.
-		id := n.Session
-		r.answers.add(id, func() { r.turnBegan(id) })
+		id, turn := n.Session, n.Turn
+		r.answers.add(id, func() { r.turnBegan(id, turn) })
 		st := r.sayingOf(n.Session)
 		st.turn, st.input = n.Turn, n.Input
 		if n.Input != "" {

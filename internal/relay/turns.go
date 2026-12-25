@@ -27,12 +27,12 @@ import (
 // turnBegan: a turn of session's agent began. Its old calls (kept from before this process,
 // their input given by then) were for a turn that ended while nobody listened: what this turn
 // says is not their answer. Each is closed as one nothing was said for.
-func (r *Relay) turnBegan(id string) {
+func (r *Relay) turnBegan(id, turn string) {
 	unlock := r.Chain.lock(id)
 	over := r.route.CloseOld(id)
 	unlock()
 	r.closeCalls(id, over, true)
-	r.halts.over(id)
+	r.halts.over(id, turn)
 }
 
 // turnEnded: turn of session id's agent ended (also one cut short, its process gone). The calls
@@ -193,6 +193,12 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		by, stopped = r.stoppedBy.LoadAndDelete(id)
 	}
 	qHit, qResets := r.halts.quotaOf(id, turn)
+	okChs := map[string]int64{}
+	recordOK := func(ch string, seq int64) {
+		if prev, ok := okChs[ch]; !ok || seq > prev {
+			okChs[ch] = seq
+		}
+	}
 	var nudge *route.Call
 	for i := range over {
 		c := over[i]
@@ -211,11 +217,14 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 					why = errorWords(r.host.Mask(rawErr))
 				}
 			}
-			if nudge == nil && !busyAfter && !stopped && why == "" && !qHit && r.RequireTurnMark && usedTool && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
-				if m, ok := r.log.Get(c.Channel, c.Seq); ok && m.Kind == channel.KindUser {
-					if r.turnError(id) == "" && !r.otherAgentWorking(c.Channel, id) {
-						cc := c
-						nudge = &cc
+			if !stopped && why == "" && !qHit {
+				recordOK(c.Channel, c.Seq)
+				if nudge == nil && !busyAfter && r.RequireTurnMark && usedTool && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
+					if m, ok := r.log.Get(c.Channel, c.Seq); ok && m.Kind == channel.KindUser {
+						if r.turnError(id) == "" && !r.otherAgentWorking(c.Channel, id) {
+							cc := c
+							nudge = &cc
+						}
 					}
 				}
 			}
@@ -243,6 +252,9 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		}
 		// Asked for its status tag, or told a command ended, and answered with the tag alone.
 		if !stopped && why == "" && wasAwaiting && marked[c.Channel] {
+			if !qHit {
+				recordOK(c.Channel, c.Seq)
+			}
 			continue
 		}
 		// Called by another agent and nothing to say: nothing is told either (kumo, 2026-11-16);
@@ -268,6 +280,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 			r.tellSilent(sp.By, id, nick, c)
 		}
 	}
+	r.clearQuotaBacks(id, turn, okChs)
 	if nudge != nil && r.tryStartMarkNudge(id, nudge.Channel, nudge.Seq) {
 		chName := cmp.Or(r.host.ChannelName(nudge.Channel), nudge.Channel)
 		ev := assemble.MarkRequired(nudge.Channel, chName)
@@ -706,12 +719,14 @@ func (h *halts) spokenErr(id string) bool {
 }
 
 // over: session id's next turn began.
-func (h *halts) over(id string) {
+func (h *halts) over(id, turn string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.failed, id)
 	delete(h.spoken, id)
-	delete(h.quota, id)
+	if q, ok := h.quota[id]; ok && (turn == "" || q.turn != turn) {
+		delete(h.quota, id)
+	}
 }
 
 // A turn that ended while no daemon listened (kumo, 2026-11-25: an update as an agent wrote its
