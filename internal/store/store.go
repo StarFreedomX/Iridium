@@ -807,6 +807,8 @@ var schema = []string{
 	// TOKEN apart (kumo, 2026-12-24). UpgradeBotUsers moves the ones that were apps.
 	`ALTER TABLE logins ADD COLUMN owner TEXT NOT NULL DEFAULT '';
 	CREATE TABLE bot_tokens (bot TEXT PRIMARY KEY, hash TEXT NOT NULL);`,
+	// 120: how each account's quota windows went (AddQuotaReadings), quota.json having the last read alone.
+	quotaReadingsSchema,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.
