@@ -1373,9 +1373,9 @@ func (m *Manager) readEnded() {
 	m.publishList()
 }
 
-// readEach reads each of hs's records as readEnded does, till the daemon goes; which says in the
-// log which of them these are. yield: after each, what is asked of the daemon meanwhile goes first
-// (yieldRead).
+// readEach reads each of hs's records that changed as readEnded does, till the daemon goes; which
+// says in the log which of them these are. yield: after each, what is asked of the daemon
+// meanwhile goes first (yieldRead).
 func (m *Manager) readEach(hs []*Hosted, which string, yield bool) {
 	began, n := time.Now(), 0
 	for _, h := range hs {
@@ -1396,8 +1396,8 @@ func (m *Manager) readEach(hs []*Hosted, which string, yield bool) {
 			m.yieldRead(time.Since(at))
 		}
 	}
-	if n > 0 {
-		m.o.Logf("session: read the records of %d ended sessions %s in %s", n, which, time.Since(began).Round(time.Millisecond))
+	if len(hs) > 0 {
+		m.o.Logf("session: read the records of %d of %d ended sessions %s in %s, the others unchanged", n, len(hs), which, time.Since(began).Round(time.Millisecond))
 	}
 }
 

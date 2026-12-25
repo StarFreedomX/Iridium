@@ -1720,7 +1720,7 @@ func (h *Hosted) endedRead(list bool) {
 // readEndedBefore is endedRead for a session found ended as this daemon began (readEnded),
 // unless it was started since: a live one's record is its own to read, and what an ended one
 // notes (hidden, said.json) is not so of it. Its start waits for the read. False: not read here,
-// started since or read as it was opened (readOpened).
+// started since or read as it was opened (readOpened), or unchanged.
 func (h *Hosted) readEndedBefore() bool {
 	h.startMu.Lock()
 	defer h.startMu.Unlock()
@@ -1740,11 +1740,31 @@ func (h *Hosted) readOpened() {
 
 // readUnreadLocked reads h's record as an ended one's, once, and says whether it did; startMu held.
 func (h *Hosted) readUnreadLocked() bool {
-	if !h.unread.Swap(false) || h.isLive() {
+	if !h.unread.Swap(false) || h.isLive() || h.unchanged() {
 		return false
 	}
 	h.endedRead(false)
 	return true
+}
+
+// unchanged: h's record is as long as it was as said.json was kept, so that what was read of it then
+// is still so. It is not read for that: a record read is indexed whole (transcript.File), and those
+// of some 500 ended sessions were 2 GB off the disk at each start, for minutes, which put out of the
+// cache the small files the next start reads (2026-12-25). It is as one let go of (trimRecord): its
+// end known, its tail made as it is opened.
+func (h *Hosted) unchanged() bool {
+	h.mu.Lock()
+	end := h.end
+	h.mu.Unlock()
+	if end == 0 {
+		return false
+	}
+	path, err := h.findTranscript()
+	if err != nil || path == "" {
+		return false
+	}
+	st, err := os.Stat(path)
+	return err == nil && st.Size() == end
 }
 
 // saidMeta: a session's title and last words as its record said them, its record's size then;
@@ -1767,7 +1787,7 @@ func (h *Hosted) saveSaid() {
 	}
 }
 
-// loadSaid lists h as said.json has it, till its record is read.
+// loadSaid lists h as said.json has it, its record's end as it was then, till that is looked at.
 func (h *Hosted) loadSaid() {
 	var sm saidMeta
 	b, err := os.ReadFile(filepath.Join(h.dir, fileSaid))
@@ -1776,7 +1796,7 @@ func (h *Hosted) loadSaid() {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.said = cached{size: sm.Size, title: sm.Title, last: sm.Last}
+	h.said, h.end = cached{size: sm.Size, title: sm.Title, last: sm.Last}, sm.Size
 	if sm.Last != nil && sm.Last.At > h.shownAt.UnixMilli() {
 		h.shownAt = time.UnixMilli(sm.Last.At)
 	}
