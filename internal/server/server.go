@@ -64,6 +64,7 @@ type Server struct {
 	receivedAccess sync.Map   // app ID to api.LinkAccess
 	peerActs       sync.Map   // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
 	accessMu       sync.Mutex // serialize roster authorization and writes on this node
+	adbExecFor     func(machine string) adbExec // test hook for phone adb commands (phones.go)
 	connects       connects   // applications for a connection (connectask.go)
 	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
 	edges          bindDrops  // the bound edges here, told to the other nodes (binds.go)
@@ -619,6 +620,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.pairRoutes(mux)
 	s.serverFaceRoutes(mux)
 	s.machineRoutes(mux)
+	s.phoneRoutes(mux)
 	s.discoverRoutes(mux)
 	s.fileRoutes(mux, local)
 	if !local {

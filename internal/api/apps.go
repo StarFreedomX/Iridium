@@ -166,6 +166,8 @@ type MachineAccess struct {
 	Users  []MachineMember `json:"users"`
 	// Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
 	Nodes []ComputerNode `json:"nodes,omitempty"`
+	// Eligible: a phone's, for those managing its roster: logins holding bash on its computer.
+	Eligible []string `json:"eligible,omitempty"`
 }
 
 type SetMaster struct {

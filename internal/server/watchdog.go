@@ -108,6 +108,14 @@ func (s *Server) machineLabel(machine string) string {
 	if strings.HasPrefix(machine, "secret:") {
 		return machine + " on " + own
 	}
+	if id, ok := strings.CutPrefix(machine, store.PhonePrefix); ok {
+		if s.st != nil {
+			if p, err := s.st.Phone(id); err == nil {
+				return p.Name
+			}
+		}
+		return machine + " on " + own
+	}
 	if info, ok := s.computerInfo(machine); ok {
 		return cmp.Or(info.Name, machine) + " on " + own
 	}

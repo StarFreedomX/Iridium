@@ -29,6 +29,9 @@ var (
 	// Computers and terminals.
 	Offline                = register(Kind{Code: "offline", Status: http.StatusConflict, Means: "a computer is not connected", Broad: true})
 	NoSuchComputer         = register(Kind{Code: "no_such_computer", Status: http.StatusUnprocessableEntity, Means: "no computer of that name"})
+	NoSuchPhone            = register(Kind{Code: "no_such_phone", Status: http.StatusNotFound, Means: "no such phone"})
+	PhoneTaken             = register(Kind{Code: "phone_taken", Status: http.StatusConflict, Means: "that phone is added on that computer already"})
+	BadSerial              = register(Kind{Code: "bad_serial", Status: http.StatusUnprocessableEntity, Means: "not an adb serial"})
 	NotHere                = register(Kind{Code: "not_here", Status: http.StatusUnprocessableEntity, Means: "this Iridium runs none of it", Told: true})
 	NoShell                = register(Kind{Code: "no_shell", Status: http.StatusForbidden, Means: "command lines are off at that computer", Told: true})
 	NoGrant                = register(Kind{Code: "no_grant", Status: http.StatusUnprocessableEntity, Means: "that computer takes no grant from here", Told: true})

@@ -220,6 +220,11 @@ func (g *Gate) SetType(id, typ string) (EndpointInfo, error) {
 	if e.Type == typ {
 		return infoOf(e), nil
 	}
+	if typ == TypeComputer {
+		if _, err := g.checkNameLocked(e.Name, e.Kind, typ, e.ID); err != nil {
+			return EndpointInfo{}, err
+		}
+	}
 	e.Type = typ
 	if err := g.commitLocked(Change{Endpoints: []Endpoint{e}}); err != nil {
 		return EndpointInfo{}, err
@@ -739,8 +744,11 @@ func (g *Gate) checkNameLocked(raw, kind, typ, exceptEndpoint string) (string, e
 			return "", ErrNameTaken
 		}
 	}
-	// A computer's is compared with computers' alone (a place names it apart: <computer>@<node>).
+	// A computer's is compared with computers' and phones' alone (a place names it apart: <computer>@<node>).
 	if kind == KindChannel && class == TypeComputer {
+		if g.cfg.ComputerNameTaken != nil && g.cfg.ComputerNameTaken(n) {
+			return "", ErrNameTaken
+		}
 		return n, nil
 	}
 	if g.isHostNameLocked(n) { // the host's own name (host.go)

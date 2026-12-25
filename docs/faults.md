@@ -39,6 +39,14 @@ PeerOld = register(Kind{Code: "peer_old", Status: 409, Means: "the other Iridium
 
 应用列表的 `App.why` 是同一个码（`far` 为假时）。电脑没连着是 `offline`。
 
+## 手机
+
+| 码 | 状态 | 情形 |
+|---|---|---|
+| `no_such_phone` | 404 | 没有这台手机 |
+| `phone_taken` | 409 | 这台手机已在这台电脑上添加 |
+| `bad_serial` | 422 | 序列号格式不合法 |
+
 ## 新增原因
 
 1. 在 `kinds.go` 登记，运行 `go generate ./internal/fault`。

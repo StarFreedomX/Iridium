@@ -69,6 +69,8 @@ export const FAULTS = {
   bad_pull: { told: false },
   /** what was asked is not right: the message says what */
   bad_request: { told: true },
+  /** not an adb serial */
+  bad_serial: { told: false },
   /** not a person of a linked Iridium */
   bad_there: { told: true },
   /** GitHub takes no such TOKEN */
@@ -249,6 +251,8 @@ export const FAULTS = {
   no_such_passkey: { told: false },
   /** no such path */
   no_such_path: { told: false },
+  /** no such phone */
+  no_such_phone: { told: false },
   /** no such process */
   no_such_proc: { told: false },
   /** no such request to pair */
@@ -327,6 +331,8 @@ export const FAULTS = {
   pack_taken: { told: false },
   /** another Iridium is older than what was asked takes */
   peer_old: { told: false },
+  /** that phone is added on that computer already */
+  phone_taken: { told: false },
   /** the scan is out of date */
   preview_expired: { told: false },
   /** the Iridium there is from before ir ps */

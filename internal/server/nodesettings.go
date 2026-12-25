@@ -18,7 +18,7 @@ import (
 // Member to the settings' routes there: what a Member does in that Iridium's own page, it does here.
 
 // settingsRoots are the settings' routes, by the first part of the path after /v1/internal/.
-var settingsRoots = []string{"actors", "agents", "apps", "changelog", "computers", "face", "github", "guilds", "harness", "invites", "machines", "me", "name", "needs", "nodes", "personas", "public", "quota", "roles", "secrets", "serverlinks", "settings", "storage", "update", "usage"}
+var settingsRoots = []string{"actors", "agents", "apps", "changelog", "computers", "face", "github", "guilds", "harness", "invites", "machines", "me", "name", "needs", "nodes", "personas", "phones", "public", "quota", "roles", "secrets", "serverlinks", "settings", "storage", "update", "usage"}
 
 func settingsPath(path string) bool {
 	first, _, _ := strings.Cut(path, "/")

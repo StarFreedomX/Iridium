@@ -379,6 +379,11 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `PUT /v1/internal/machines/{m}/access/{who}` | `{admin?, bash?, icu?, guilds?}` → `MachineMember` | 整行替换。只给组时传组 ID 数组，给 `bash` 时清空组。Link 上 `{who}` 为 `<对面节点>/*` 是默认配置（`docs/access.md`）。 |
 | `DELETE /v1/internal/machines/{m}/access/{who}` | → `{ok}` | 撤销该机器上的授权。 |
 | `PUT /v1/internal/machines/{m}/master` | `{who}` → `{ok}` | 本机入口指定本机机主（Master），也可运行 `ir master <登录>`；或指定接入电脑归属。对 `link:*` 返回 400 拒绝。 |
+| `GET /v1/internal/phones` | → `Phones` | 返回调用者可用或可管理的手机与实时 `adb` 状态；无可见手机时不执行任何 `adb` 命令。`adb` 字段仅对管理者返回。 |
+| `GET /v1/internal/phones/attached` | `?machine=<host\|电脑>&adb=<路径?>` → `AttachedPhones` | 仅对应电脑手机管理者本人：列出该电脑当前 `adb` 看到的设备与已添加标记；无权直接 403，不执行命令。 |
+| `POST /v1/internal/phones` | `NewPhone {machine, serial, name, adb?}` → `Phone` | 仅对应电脑手机管理者本人：添加手机（允许 `unauthorized` 先入库）；名称与电脑、手机共享命名空间，重名 409 `name_taken`，同机同序列号 409 `phone_taken`。 |
+| `PATCH /v1/internal/phones/{id}` | `PhonePatch {name?, serial?, adb?}` → `Phone` | 仅管理者本人：改名（不跑 `adb`，省略 `state`）、换序列号（保留名单）或改 `adb` 位置（空串恢复 `PATH`）；`state` 含 `ready`、`computer_offline`、`no_shell`、`disconnected`、`unauthorized`、`no_adb`、`too_old`。 |
+| `DELETE /v1/internal/phones/{id}` | → `{ok}` | 仅管理者本人：移除手机及 `phone:<ID>` 名单。 |
 | `POST /v1/internal/local/login` | `{login?, name?, avatar?, window?}` → `{login, name, device, token?}` | 本机的路子登录成一个人（本机登录，他的一台设备）：`login`（ID 或名字），否则 `name`（同名的，没有就新建），都没写就是唯一的非访客（几个 409 `several`）；socket 拿到 `token`，页面拿到 cookie。只给本机、本人，agent 的 `ir` 不行 |
 | `GET`、`DELETE /v1/internal/local/login` | → `{login, name, device}`、`{ok}` | 看现在的本机登录（没有 404 `not_logged_in`）；退出（那台设备的登录删掉，页面的 cookie 清掉） |
 | `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机的路子登录了改的是那个人的，没登录 403。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。Bot 的改了，它收到 `login-updated`（kumo，2026-12-02） |

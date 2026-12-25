@@ -1189,6 +1189,10 @@ export interface MachineAccess {
    * Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
    */
   nodes?: ComputerNode[];
+  /**
+   * Eligible: a phone's, for those managing its roster: logins holding bash on its computer.
+   */
+  eligible?: string[];
 }
 export interface SetMaster {
   who: string;
@@ -4027,6 +4031,57 @@ export interface PackImport extends Pack {
 export interface PackIgnored {
   file: string;
   reason: string;
+}
+
+//////////
+// source: phones.go
+
+export type PhoneState = string;
+export const PhoneReady: PhoneState = "ready";
+export const PhoneComputerOffline: PhoneState = "computer_offline";
+export const PhoneDisconnected: PhoneState = "disconnected";
+export const PhoneUnauthorized: PhoneState = "unauthorized";
+export const PhoneNoShell: PhoneState = "no_shell";
+export const PhoneNoADB: PhoneState = "no_adb";
+export const PhoneTooOld: PhoneState = "too_old";
+export interface Phone {
+  id: string;
+  name: string;
+  machine: string;
+  machineName: string;
+  serial: string;
+  model?: string;
+  adb?: string;
+  state?: PhoneState;
+  reason?: string;
+  master?: string;
+  use?: boolean;
+  manage?: boolean;
+}
+export interface Phones {
+  phones: Phone[];
+}
+export interface AttachedPhone {
+  serial: string;
+  model?: string;
+  state: PhoneState;
+  reason?: string;
+  phoneId?: string;
+}
+export interface AttachedPhones {
+  state: PhoneState;
+  devices: AttachedPhone[];
+}
+export interface NewPhone {
+  machine: string;
+  serial: string;
+  name: string;
+  adb?: string;
+}
+export interface PhonePatch {
+  name?: string;
+  serial?: string;
+  adb?: string;
 }
 
 //////////

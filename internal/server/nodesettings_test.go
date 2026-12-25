@@ -278,6 +278,7 @@ func TestLinkMemberSettingsTable(t *testing.T) {
 		"POST internal/nodes/{node}/offer-link", "DELETE internal/nodes/{node}/offer-link", "GET internal/nodes/{node}/logins",
 		"PUT internal/machines/{m}/access/{who}", "DELETE internal/machines/{m}/access/{who}", "DELETE internal/computers/nodes/{node}",
 		"GET internal/needs", "GET internal/needs/{id}", "POST internal/needs/{id}",
+		"GET internal/phones/attached", "POST internal/phones", "PATCH internal/phones/{id}", "DELETE internal/phones/{id}",
 	}
 	n := 0
 	for _, route := range routesOf() {

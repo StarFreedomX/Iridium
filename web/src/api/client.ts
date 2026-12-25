@@ -106,7 +106,7 @@ import type {
   ActorList,
 } from "./types.gen";
 import type { BindPasskey, Device, DeviceRenewed, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
-import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
+import type { Agent, AgentQuota, AttachedPhones, NewPhone, Phone, PhonePatch, Phones, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
 import type { Bind, BindGitHub, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
@@ -1024,6 +1024,15 @@ function makeApi(node: string) {
   upsertWebPage: (body: WebPageUpsert) => write<WebPage>("POST", "/v1/internal/webpages", body),
   patchWebPage: (id: string, body: WebPagePatch) => write<WebPage>("PATCH", `/v1/internal/webpages/${enc(id)}`, body),
   deleteWebPage: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/webpages/${enc(id)}`),
+  phones: () => get<Phones>("/v1/internal/phones"),
+  phonesAttached: (machine: string, adb?: string) => {
+    const p = new URLSearchParams({ machine });
+    if (adb?.trim()) p.set("adb", adb.trim());
+    return get<AttachedPhones>(`/v1/internal/phones/attached?${p.toString()}`);
+  },
+  createPhone: (body: NewPhone) => write<Phone>("POST", "/v1/internal/phones", body),
+  patchPhone: (id: string, body: PhonePatch) => write<Phone>("PATCH", `/v1/internal/phones/${enc(id)}`, body),
+  deletePhone: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/phones/${enc(id)}`),
   };
   return self;
 }
