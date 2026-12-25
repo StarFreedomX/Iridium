@@ -192,6 +192,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 	if len(over) > 0 {
 		by, stopped = r.stoppedBy.LoadAndDelete(id)
 	}
+	qHit, qResets := r.halts.quotaOf(id, turn)
 	var nudge *route.Call
 	for i := range over {
 		c := over[i]
@@ -200,15 +201,32 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		}
 		if c.Spoke {
 			_ = r.takeMarkAwaiting(id, c.Channel)
-			if nudge == nil && !busyAfter && !stopped && r.RequireTurnMark && usedTool && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
+			rawErr := r.halts.why(id)
+			spokenErr := rawErr != "" && r.halts.spokenErr(id)
+			why := ""
+			if rawErr != "" {
+				if qHit {
+					why = "额度用完"
+				} else {
+					why = errorWords(r.host.Mask(rawErr))
+				}
+			}
+			if nudge == nil && !busyAfter && !stopped && why == "" && !qHit && r.RequireTurnMark && usedTool && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
 				if m, ok := r.log.Get(c.Channel, c.Seq); ok && m.Kind == channel.KindUser {
-					why := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id))
-					if why == "" && !r.otherAgentWorking(c.Channel, id) {
+					if r.turnError(id) == "" && !r.otherAgentWorking(c.Channel, id) {
 						cc := c
 						nudge = &cc
 					}
 				}
 			}
+			if stopped || why == "" || spokenErr || done[c.Channel] {
+				continue
+			}
+			done[c.Channel] = true
+			nick := r.log.ShownIn(c.Channel, id)
+			ev := channel.Event{Type: "silent", Member: ident.AgentOf(r.st.Node(), id), Nick: nick, Seq: c.Seq, Reason: why}
+			words := silentWords(why, qResets, c.Seq, &ev)
+			r.out.Happened(c.Channel, satori.User{}, "@"+nick+" "+words, "", &ev)
 			continue
 		}
 		if done[c.Channel] {
@@ -220,6 +238,9 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		// Its turn ended in an error (no balance left, a key refused): the channel is told why
 		// (kumo, 2026-11-15: not a bare 无回复), as its agent told it, or its record has it.
 		why, words := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id)), ""
+		if qHit {
+			why = "额度用完"
+		}
 		// Asked for its status tag, or told a command ended, and answered with the tag alone.
 		if !stopped && why == "" && wasAwaiting && marked[c.Channel] {
 			continue
@@ -237,7 +258,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 			ev.Reason = "stopped"
 			words = fmt.Sprintf("已被 %s 停止（#%d）", stopper.Name, c.Seq)
 		case why != "":
-			words = fmt.Sprintf("出错：%s（#%d）", why, c.Seq)
+			words = silentWords(why, qResets, c.Seq, &ev)
 		default:
 			words = fmt.Sprintf("无回复（#%d）", c.Seq)
 		}
@@ -398,6 +419,110 @@ func (r *Relay) turnError(id string) string {
 	return ""
 }
 
+// shortFirstLine mirrors session.failedWords: first non-empty line, capped at 500 runes.
+func shortFirstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			if r := []rune(l); len(r) > 500 {
+				l = string(r[:500]) + "…"
+			}
+			return l
+		}
+	}
+	return ""
+}
+
+func (r *Relay) matchesSpoken(failed, spoken string) bool {
+	if failed == "" || spoken == "" {
+		return false
+	}
+	f := shortFirstLine(failed)
+	fm := shortFirstLine(r.host.Mask(failed))
+	s := shortFirstLine(spoken)
+	sm := shortFirstLine(r.host.Mask(spoken))
+	return (f != "" && (f == s || f == sm)) || (fm != "" && (fm == s || fm == sm))
+}
+
+func silentWords(why string, resets, seq int64, ev *channel.Event) string {
+	if why == "额度用完" {
+		if resets > 0 {
+			ev.Resets = resets
+			return fmt.Sprintf("额度用完，%s 恢复（#%d）", formatResetTime(resets, time.Now()), seq)
+		}
+		return fmt.Sprintf("额度用完（#%d）", seq)
+	}
+	return fmt.Sprintf("出错：%s（#%d）", why, seq)
+}
+
+func formatResetTime(ms int64, now time.Time) string {
+	t := time.UnixMilli(ms).In(now.Location())
+	_, offset := t.Zone()
+	zone := "UTC"
+	if offset != 0 {
+		sign := "+"
+		if offset < 0 {
+			sign = "-"
+			offset = -offset
+		}
+		h, m := offset/3600, (offset%3600)/60
+		if m != 0 {
+			zone = fmt.Sprintf("UTC%s%d:%02d", sign, h, m)
+		} else {
+			zone = fmt.Sprintf("UTC%s%d", sign, h)
+		}
+	}
+	if t.Year() == now.Year() && t.Month() == now.Month() && t.Day() == now.Day() {
+		return fmt.Sprintf("%s %s", t.Format("15:04"), zone)
+	}
+	return fmt.Sprintf("%s %s", t.Format("01-02 15:04"), zone)
+}
+
+// hasHTTPCode reports whether code appears as a standalone status code token, not embedded in a
+// longer number, decimal, timestamp, UUID segment, #seq reference, path, amount, percentage, or host:port.
+func hasHTTPCode(low, code string) bool {
+	isWord := func(b byte) bool {
+		return (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || b == '_' || b == '-'
+	}
+	isDigit := func(b byte) bool { return b >= '0' && b <= '9' }
+	for off := 0; off < len(low); {
+		i := strings.Index(low[off:], code)
+		if i < 0 {
+			return false
+		}
+		start := off + i
+		end := start + len(code)
+		okBefore := true
+		if start > 0 {
+			prev := low[start-1]
+			switch {
+			case isWord(prev), prev == '#', prev == '/', prev == '$':
+				okBefore = false
+			case prev == '.', prev == ',':
+				okBefore = !(start >= 2 && isDigit(low[start-2]))
+			case prev == ':':
+				if start >= 2 && isDigit(low[start-2]) {
+					okBefore = false
+				}
+			}
+		}
+		okAfter := true
+		if end < len(low) {
+			next := low[end]
+			switch {
+			case isWord(next), next == '/', next == '%':
+				okAfter = false
+			case next == '.', next == ',':
+				okAfter = !(end+1 < len(low) && isDigit(low[end+1]))
+			}
+		}
+		if okBefore && okAfter {
+			return true
+		}
+		off = start + 1
+	}
+	return false
+}
+
 // errorWords is an error said short: the usual ones by name (an API's 402, 401, 429), else its
 // first line, at most 80 characters.
 func errorWords(text string) string {
@@ -411,11 +536,13 @@ func errorWords(text string) string {
 		return false
 	}
 	switch {
-	case has("402", "insufficient balance", "insufficient_quota", "余额不足", "credit balance"):
+	case has("usage_limit_reached", "usage limit", "usage_limit_exceeded"):
+		return "额度用完"
+	case hasHTTPCode(low, "402") || has("insufficient balance", "insufficient_quota", "余额不足", "credit balance"):
 		return "余额不足"
-	case has("401", "unauthorized", "invalid api key", "authentication", "invalid_api_key"):
+	case hasHTTPCode(low, "401") || has("unauthorized", "invalid api key", "authentication", "invalid_api_key"):
 		return "认证失败"
-	case has("429", "rate limit", "too many requests", "rate_limit"):
+	case hasHTTPCode(low, "429") || has("rate limit", "too many requests", "rate_limit"):
 		return "请求太频繁"
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
@@ -501,6 +628,12 @@ func (a *answers) run(session string) {
 	}
 }
 
+type quotaMark struct {
+	hit    bool
+	turn   string
+	resets int64 // ms; 0 unknown
+}
+
 // halts are why each session's last turn failed, as its agent told it (session.Notice.Failed:
 // every agent but Claude, whose record has it): kept till its next turn begins. (Who stopped a
 // turn is stoppedBy.)
@@ -508,20 +641,55 @@ type halts struct {
 	mu sync.Mutex
 	// failed: session: why its turn failed, as its agent told it.
 	failed map[string]string
+	// spoken: session: whether failed's first line was already written as the turn's final reply.
+	spoken map[string]bool
+	// quota: session: whether this turn reported quota exhaustion and its reset time.
+	quota map[string]quotaMark
 }
 
-// fail: session id's turn just over failed, why ("" it did not).
-func (h *halts) fail(id, why string) {
+func (h *halts) quotaHit(id, turn string, resets int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if resets < 0 {
+		delete(h.quota, id)
+		return
+	}
+	if h.quota == nil {
+		h.quota = map[string]quotaMark{}
+	}
+	h.quota[id] = quotaMark{hit: true, turn: turn, resets: resets}
+}
+
+func (h *halts) quotaOf(id, turn string) (bool, int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	q, ok := h.quota[id]
+	if !ok || !q.hit {
+		return false, 0
+	}
+	if q.turn != "" && turn != "" && q.turn != turn {
+		return false, 0
+	}
+	return true, q.resets
+}
+
+// fail: session id's turn just over failed, why ("" it did not); spoken: whether that failure was already sent as its reply.
+func (h *halts) fail(id, why string, spoken bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if why == "" {
 		delete(h.failed, id)
+		delete(h.spoken, id)
 		return
 	}
 	if h.failed == nil {
 		h.failed = map[string]string{}
 	}
+	if h.spoken == nil {
+		h.spoken = map[string]bool{}
+	}
 	h.failed[id] = why
+	h.spoken[id] = spoken
 }
 
 // why is why session id's last turn failed, as its agent told it; "" it did not, or it is not told.
@@ -531,11 +699,19 @@ func (h *halts) why(id string) string {
 	return h.failed[id]
 }
 
+func (h *halts) spokenErr(id string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.spoken[id]
+}
+
 // over: session id's next turn began.
 func (h *halts) over(id string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	delete(h.failed, id)
+	delete(h.spoken, id)
+	delete(h.quota, id)
 }
 
 // A turn that ended while no daemon listened (kumo, 2026-11-25: an update as an agent wrote its

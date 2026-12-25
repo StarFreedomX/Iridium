@@ -48,7 +48,8 @@ type fakeSessions struct {
 	upload func(id, name string, data []byte) (api.FileRef, error)
 	parts  []byte
 	// reading: sessions whose record is not read to now yet (InTurn not known).
-	reading map[string]bool
+	reading  map[string]bool
+	msgReads map[string]int
 }
 
 // InTurn: a fake's state is as the test set it, its record read (relay.SettleMissed settles it
@@ -102,6 +103,10 @@ func (f *fakeSessions) End(id string) (int64, error) {
 func (f *fakeSessions) Messages(id string, before, after int64, view api.RecordView) (api.MessagePage, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.msgReads == nil {
+		f.msgReads = map[string]int{}
+	}
+	f.msgReads[id]++
 	if after > 0 {
 		return api.MessagePage{End: after}, nil
 	}
