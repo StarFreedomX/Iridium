@@ -104,7 +104,7 @@ func ParseScript(script string) ([]command, error) {
 				c, err = parseTargetCmd(c, cmdSwipe, args, 2, "--ms", 300, 100, 3000)
 			case "scroll":
 				if len(args) != 2 {
-					return nil, fmt.Errorf("第 %d 行：scroll 需要目标和格数（负数向下看更多，如 scroll C -5）", lineNo)
+					return nil, fmt.Errorf("第 %d 行：scroll 需要目标和格数（负数向下看更多，如 scroll C4 -5）", lineNo)
 				}
 				c.kind = cmdScroll
 				if c.target, err = parseTargetRef(lineNo, args[0]); err != nil {
