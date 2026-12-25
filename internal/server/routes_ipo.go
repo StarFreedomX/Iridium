@@ -817,6 +817,7 @@ func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target
 		}()
 
 		segStart, minDelay, haveDelay := time.Now(), int64(0), false
+		var lateSince time.Time
 		sawFrame, sawStop := false, false
 		sc := bufio.NewScanner(pr)
 		sc.Buffer(make([]byte, 64*1024), 8<<20)
@@ -837,6 +838,7 @@ func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target
 				continue
 			}
 			if ev.Heartbeat {
+				lateSince = time.Time{}
 				if sawFrame {
 					wd.Reset(phoneVideoReadTimeout)
 				}
@@ -850,10 +852,17 @@ func (h *phoneStreamHub) runVideo(gen uint64, hostName string, target ipo.Target
 			delay := time.Since(segStart).Milliseconds() - ev.MS
 			if !haveDelay || delay < minDelay {
 				minDelay, haveDelay = delay, true
+				lateSince = time.Time{}
 			} else if delay-minDelay > 1000 {
-				h.s.phoneStreams.mu.Lock()
-				h.reqRestartLocked(true)
-				h.s.phoneStreams.mu.Unlock()
+				if lateSince.IsZero() {
+					lateSince = time.Now()
+				} else if time.Since(lateSince) >= time.Second {
+					h.s.phoneStreams.mu.Lock()
+					h.reqRestartLocked(true)
+					h.s.phoneStreams.mu.Unlock()
+				}
+			} else {
+				lateSince = time.Time{}
 			}
 			*seq++
 			pkt, pe := cuhost.EncodePacket(api.CUStreamHeader{
