@@ -285,10 +285,18 @@ PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|n
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  a Bot's or computer's name, avatar; not a guest (its owner too)
 PUT internal/apps/{id}/color {color} -> App  a Bot's colour over its name: a preset, #rrggbb or "" none; who manages it or its creator
 PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's device (an app has none); not a guest
-GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID> or secret:<NAME> (members see their own grant)
+GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID>, secret:<NAME> or phone:<ID> (members see their own grant)
 PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only. On link:<ID>, <node>/* is the default of its logins with no row of their own: harness and groups, no admin. A Bot has none on host: what it may do is within its creator's.
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
 PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in the local terminal only; a Computer's or a credential's, by its Master (its roster cleared). Links have none
+GET internal/phones - -> Phones  phones the caller may use or manage, with live adb state (no adb runs when none are visible)
+GET internal/phones/attached - -> AttachedPhones  ?machine=<host|computer>&adb=<path?> list phones currently seen by adb there (in person, managers of that computer's phones)
+POST internal/phones {machine, serial, name, adb?} -> Phone  add a phone to the host or a computer (in person, managers of that computer's phones; names share computers' namespace)
+PATCH internal/phones/{id} {name?, serial?, adb?} -> Phone  rename a phone, pick another serial (keeps its roster), or change its adb path (in person, managers of its computer's phones)
+DELETE internal/phones/{id} - -> {ok}  remove a phone and its roster (in person, managers of its computer's phones)
+POST internal/phones/run {phone, script, image?, session?, noZones?, force?} -> CUResult  view and operate an Android phone (Bash access on that phone required)
+POST internal/phones/input {phone, kind, x?, y?, x2?, y2?, durationMs?} -> CUInputResult  direct human tap/hold/swipe/back/home/recents from live view (in person, preempts agent scripts)
+GET internal/phones/stream ?phone -> binary stream  1fps live stream of an Android phone (Bash access on that phone required)
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
 PUT internal/apps/{id}/owner {login} -> {ok}  give a computer to another login (its Master in person; its roster is cleared). As PUT machines/{id}/master
 GET internal/joined - -> Joined[]  this computer as a computer of other Iridiums: each one's address, whether connected, else what its join last said (配对码 ABC-DEF: a person there checks it and allows); not a guest  view=host,connected,status

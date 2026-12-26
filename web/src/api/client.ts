@@ -8,6 +8,7 @@ import type {
   CUHostInfo,
   CUInput,
   CUInputResult,
+  PhoneInput,
   ClearAgentsReply,
   ClearAgentsRequest,
   ManagedProc,
@@ -106,7 +107,7 @@ import type {
   ActorList,
 } from "./types.gen";
 import type { BindPasskey, Device, DeviceRenewed, Devices, PasskeyCeremony, Passkeys, PasskeyDevice, ShellOutput, ShellRun, ShellStarted } from "./types.gen";
-import type { Agent, AgentQuota, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
+import type { Agent, AgentQuota, AttachedPhones, NewPhone, Phone, PhonePatch, Phones, Quota, QuotaRefresh, SecretInfo, Secrets, SetSecret, Usage } from "./types.gen";
 import type { Bind, BindGitHub, BindLooks, JoinCode, NewBind, NewServerLink, ServerLink, ServerLinkPatch } from "./types.gen";
 import { farNode, isFar } from "../node";
 import { isAgent, selfNode } from "../who";
@@ -982,13 +983,15 @@ function makeApi(node: string) {
   // --- ICU live screen preview & interactive control ---
   cuHosts: () => get<CUHostInfo[]>("/v1/internal/cu/hosts"),
   cuInput: (body: CUInput) => write<CUInputResult>("POST", "/v1/internal/cu/input", body),
-  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high" }) => {
+  phoneInput: (body: PhoneInput) => write<CUInputResult>("POST", "/v1/internal/phones/input", body),
+  cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high"; video?: boolean }) => {
     const p = new URLSearchParams();
     if (opts.computer) p.set("computer", opts.computer);
     if (opts.channel) p.set("channel", opts.channel);
     if (opts.window) p.set("window", String(opts.window));
     if (opts.display) p.set("display", String(opts.display));
     if (opts.tier) p.set("tier", opts.tier);
+    if (opts.video) p.set("video", "1");
     const qs = p.toString();
     return qs ? `/v1/internal/cu/stream?${qs}` : "/v1/internal/cu/stream";
   },
@@ -1024,6 +1027,15 @@ function makeApi(node: string) {
   upsertWebPage: (body: WebPageUpsert) => write<WebPage>("POST", "/v1/internal/webpages", body),
   patchWebPage: (id: string, body: WebPagePatch) => write<WebPage>("PATCH", `/v1/internal/webpages/${enc(id)}`, body),
   deleteWebPage: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/webpages/${enc(id)}`),
+  phones: () => get<Phones>("/v1/internal/phones"),
+  phonesAttached: (machine: string, adb?: string) => {
+    const p = new URLSearchParams({ machine });
+    if (adb?.trim()) p.set("adb", adb.trim());
+    return get<AttachedPhones>(`/v1/internal/phones/attached?${p.toString()}`);
+  },
+  createPhone: (body: NewPhone) => write<Phone>("POST", "/v1/internal/phones", body),
+  patchPhone: (id: string, body: PhonePatch) => write<Phone>("PATCH", `/v1/internal/phones/${enc(id)}`, body),
+  deletePhone: (id: string) => write<{ ok: boolean }>("DELETE", `/v1/internal/phones/${enc(id)}`),
   };
   return self;
 }

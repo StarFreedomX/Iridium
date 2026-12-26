@@ -352,12 +352,14 @@ const DIRECT_PUNCT = new Set(["-", "=", "[", "]", "\\", ";", "'", ",", ".", "/",
 
 /** Sends live input one at a time, in the order made: what waits is joined where it may be
     (a move by the next, typed text and wheel steps added up), so a slow link does not fall behind. */
-export function cuInputQueue(send: (req: CUInput) => Promise<CUInputResult | null>) {
-  type Item = { req: CUInput; done: Promise<CUInputResult | null>; settle: (r: CUInputResult | null) => void };
+export function cuInputQueue<
+  T extends { kind: string; computer?: string; phone?: string; windowId?: number; displayId?: number; text?: string; dx?: number; dy?: number } = CUInput,
+>(send: (req: T) => Promise<CUInputResult | null>) {
+  type Item = { req: T; done: Promise<CUInputResult | null>; settle: (r: CUInputResult | null) => void };
   const waiting: Item[] = [];
   let busy = false;
-  const join = (a: CUInput, b: CUInput): CUInput | null => {
-    if (a.kind !== b.kind || a.computer !== b.computer || a.windowId !== b.windowId || a.displayId !== b.displayId) return null;
+  const join = (a: T, b: T): T | null => {
+    if (a.kind !== b.kind || a.computer !== b.computer || a.phone !== b.phone || a.windowId !== b.windowId || a.displayId !== b.displayId) return null;
     if (b.kind === "move") return b;
     if (b.kind === "type") return { ...b, text: (a.text ?? "") + (b.text ?? "") };
     if (b.kind === "scroll") return { ...b, dx: (a.dx ?? 0) + (b.dx ?? 0), dy: (a.dy ?? 0) + (b.dy ?? 0) };
@@ -368,7 +370,7 @@ export function cuInputQueue(send: (req: CUInput) => Promise<CUInputResult | nul
     for (let it = waiting.shift(); it; it = waiting.shift()) it.settle(await send(it.req));
     busy = false;
   };
-  return (req: CUInput): Promise<CUInputResult | null> => {
+  return (req: T): Promise<CUInputResult | null> => {
     const last = waiting.at(-1);
     const joined = last && join(last.req, req);
     if (last && joined) {
@@ -430,4 +432,26 @@ export function mapKeyboardEventToCU(
     return { kind: "type", text: k };
   }
   return null;
+}
+
+const videoFailedHosts = new Set<string>();
+const videoFailedListeners = new Set<() => void>();
+let videoFailedVer = 0;
+
+export function setPhoneVideoFailed(host: string, failed: boolean) {
+  if (!host) return;
+  const changed = failed ? !videoFailedHosts.has(host) && !!videoFailedHosts.add(host) : videoFailedHosts.delete(host);
+  if (changed) {
+    videoFailedVer++;
+    videoFailedListeners.forEach((fn) => fn());
+  }
+}
+
+export function usePhoneVideoFailed(host: string): boolean {
+  const ver = useSyncExternalStore(
+    (cb) => { videoFailedListeners.add(cb); return () => videoFailedListeners.delete(cb); },
+    () => videoFailedVer,
+  );
+  void ver;
+  return !!host && videoFailedHosts.has(host);
 }

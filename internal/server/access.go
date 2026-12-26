@@ -269,6 +269,7 @@ func (s *Server) openGate() error {
 		OnProfile:      s.appChanged,
 		Open:           openPath,
 		LoginNameTaken: func(name string) bool { w := s.web(); return w != nil && w.NameTaken(name) },
+		ComputerNameTaken: func(name string) bool { return s.st != nil && s.st.PhoneNameTaken(name, "") },
 		NodeName:       s.ownName,
 		Host:           hostStore{s},
 		Manager:        func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },

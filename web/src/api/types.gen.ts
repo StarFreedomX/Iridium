@@ -1189,6 +1189,10 @@ export interface MachineAccess {
    * Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
    */
   nodes?: ComputerNode[];
+  /**
+   * Eligible: a phone's, for those managing its roster: logins holding bash on its computer.
+   */
+  eligible?: string[];
 }
 export interface SetMaster {
   who: string;
@@ -3076,6 +3080,7 @@ export interface CUHostInfo {
   host: string;
   name: string;
   os?: string;
+  kind?: string;
   supported: boolean;
   local?: boolean;
 }
@@ -3106,6 +3111,7 @@ export interface CULiveState {
   active: boolean;
   host?: string;
   os?: string;
+  kind?: string;
   liveCap: boolean;
   windowId?: number /* uint32 */;
   displayId?: number /* uint32 */;
@@ -3131,7 +3137,8 @@ export interface CUStreamPatch {
  */
 export interface CUStreamHeader {
   seq: number /* int64 */;
-  kind: string; // "full", "patch", "keepalive", "error"
+  kind: string; // "full", "patch", "video", "keepalive", "error"
+  key?: boolean;
   mime?: string;
   w?: number /* int */;
   h?: number /* int */;
@@ -3143,7 +3150,9 @@ export interface CUStreamHeader {
   fps?: number /* float64 */;
   bytes?: number /* int */;
   patches?: CUStreamPatch[];
+  errorCode?: string;
   error?: string;
+  clear?: boolean;
 }
 /**
  * CUMark coordinates are pixels of the returned image.
@@ -4027,6 +4036,86 @@ export interface PackImport extends Pack {
 export interface PackIgnored {
   file: string;
   reason: string;
+}
+
+//////////
+// source: phones.go
+
+export type PhoneState = string;
+export const PhoneReady: PhoneState = "ready";
+export const PhoneComputerOffline: PhoneState = "computer_offline";
+export const PhoneDisconnected: PhoneState = "disconnected";
+export const PhoneUnauthorized: PhoneState = "unauthorized";
+export const PhoneNoShell: PhoneState = "no_shell";
+export const PhoneNoADB: PhoneState = "no_adb";
+export const PhoneTooOld: PhoneState = "too_old";
+export const PhoneFallbackNotBuilt = "not_built";
+export const PhoneFallbackUnsupportedABI = "unsupported_abi";
+export const PhoneFallbackNoWriteRoot = "no_write_root";
+export const PhoneFallbackExecDenied = "exec_denied";
+export const PhoneFallbackDeployFailed = "deploy_failed";
+/**
+ * Language-neutral codes for Phone.HelperFallback (translated in web/src/i18n).
+ */
+export type PhoneFallback = typeof PhoneFallbackNotBuilt | typeof PhoneFallbackUnsupportedABI | typeof PhoneFallbackNoWriteRoot | typeof PhoneFallbackExecDenied | typeof PhoneFallbackDeployFailed;
+export interface Phone {
+  id: string;
+  name: string;
+  machine: string;
+  machineName: string;
+  serial: string;
+  model?: string;
+  adb?: string;
+  state?: PhoneState;
+  reason?: string;
+  master?: string;
+  use?: boolean;
+  manage?: boolean;
+  helperFallback?: string;
+  videoUnavailable?: boolean;
+}
+export interface Phones {
+  phones: Phone[];
+}
+export interface AttachedPhone {
+  serial: string;
+  model?: string;
+  state: PhoneState;
+  reason?: string;
+  phoneId?: string;
+}
+export interface AttachedPhones {
+  state: PhoneState;
+  devices: AttachedPhone[];
+}
+export interface NewPhone {
+  machine: string;
+  serial: string;
+  name: string;
+  adb?: string;
+}
+export interface PhonePatch {
+  name?: string;
+  serial?: string;
+  adb?: string;
+}
+export interface PhoneRun {
+  phone: string;
+  script: string;
+  image?: boolean;
+  session?: string;
+  noZones?: boolean;
+  force?: boolean;
+  by?: CUBy;
+}
+export interface PhoneInput {
+  phone: string;
+  kind: string; // "tap", "hold", "swipe", "back", "home", "recents", "wake"
+  x?: number /* float64 */;
+  y?: number /* float64 */;
+  x2?: number /* float64 */;
+  y2?: number /* float64 */;
+  durationMs?: number /* int */;
 }
 
 //////////

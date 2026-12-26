@@ -179,7 +179,7 @@ function RosterRows({
   const row = (m: Member) => {
     const label = m.grant ? (use ? useLabel(m.grant, use) : tierLabel(m.grant)) : (m.inherit ?? inherit);
     const live = m.editable || !!m.bind;
-    const face = m.wildcard || m.dropOnly ? (
+    const face = m.wildcard || (m.dropOnly && m.who.endsWith("/*")) ? (
       <Disc>
         <UsersRound size={17} />
       </Disc>
@@ -397,8 +397,10 @@ export function HostRoster({ open, extra = [], add }: { open?: (login: string) =
  *  folded away. Another Iridium's login bound to one here has that one's tier, changed at that one's
  *  row. manage: the caller may change it; one who may not sees the rows it is shown. */
 export function MachineMembers({ machine, manage }: { machine: string; manage: boolean }) {
-  const use: UseRoster = machine.startsWith("secret:") ? "secret" : "computer";
+  const isPhone = machine.startsWith("phone:");
+  const use: UseRoster = isPhone ? "phone" : machine.startsWith("secret:") ? "secret" : "computer";
   const me = useMe().data;
+  const binds = useBinds();
   const apps = useApps().data;
   const { data } = useQuery(accessQ(machine));
   const [chosen, setChosen] = useState<Record<string, boolean>>({});
@@ -407,7 +409,8 @@ export function MachineMembers({ machine, manage }: { machine: string; manage: b
   if (!me) return null;
   const nodeOf = (id: string) => id.slice(0, id.indexOf("/"));
   const given = new Map((data?.users ?? []).map((u) => [u.who, u]));
-  const nodes = [...new Set([me.node, ...peers.map((p) => p.id), ...[...given.keys()].map(nodeOf), ...(data?.nodes ?? []).map((n) => n.id)])];
+  const eligible = new Set(data?.eligible ?? []);
+  const nodes = [...new Set([me.node, ...peers.map((p) => p.id), ...[...given.keys()].map(nodeOf), ...(isPhone ? (data?.eligible ?? []).map(nodeOf) : []), ...(data?.nodes ?? []).map((n) => n.id)])];
   const wildHere = given.get(`${me.node}/*`);
   const hereName = apps?.ownName || "Iridium";
   const cards = nodes.map((node) => {
@@ -428,7 +431,8 @@ export function MachineMembers({ machine, manage }: { machine: string; manage: b
       const b = boundTo(id);
       const master = id === data?.master;
       const grant = master ? { master } : given.get(id);
-      const give = master && id === me.id ? [...people].filter(([w]) => w !== id).map(([w, p]) => ({ id: w, name: p.name })) : undefined;
+      const give = !isPhone && master && id === me.id ? [...people].filter(([w]) => w !== id).map(([w, p]) => ({ id: w, name: p.name })) : undefined;
+      const dropOnly = isPhone && !master && given.has(id) && !eligible.has(id);
       return {
         who: id,
         name: l?.name || login,
@@ -441,17 +445,26 @@ export function MachineMembers({ machine, manage }: { machine: string; manage: b
         ) : undefined,
         ...(grant ? { grant } : {}),
         ...(b ? { inherit: useLabel(through(id), use) } : {}),
-        editable: manage && !master && !b,
+        editable:
+          manage &&
+          !master &&
+          !b &&
+          (!isPhone ||
+            (id !== me.id &&
+              people.get(id)?.bound !== me.id &&
+              !binds.some((x) => (x.here === me.id && x.there === id) || (x.there === me.id && x.here === id)))),
+        ...(dropOnly ? { dropOnly: true } : {}),
         ...(give?.length ? { give } : {}),
       };
     };
     const all = `${node}/*`;
-    const ids = [...new Set([...people.keys(), ...[...given.keys(), data?.master ?? ""].filter((id) => id && id !== all && nodeOf(id) === node)])];
+    const rawIds = [...new Set([...people.keys(), ...[...given.keys(), data?.master ?? "", ...(isPhone ? eligible : [])].filter((id) => id && id !== all && nodeOf(id) === node)])];
+    const ids = isPhone ? rawIds.filter((id) => id === data?.master || eligible.has(id) || given.has(id)) : rawIds;
     const rank = (id: string) => (id === data?.master ? 0 : given.has(id) || through(id) ? 1 : 2);
     const seen = ids.filter((id) => manage || rank(id) < 2).sort((a, b) => rank(a) - rank(b));
     const rows: (Member | { key: string; node: ReactNode })[] = seen.map(member);
     const wild = given.get(all);
-    if (!here && wild) rows.unshift({ who: all, name: t("roster.nodeEveryone", { node: peer?.name ?? node }), grant: wild, editable: manage, dropOnly: true });
+    if (!isPhone && !here && wild) rows.unshift({ who: all, name: t("roster.nodeEveryone", { node: peer?.name ?? node }), grant: wild, editable: manage, dropOnly: true });
     const relay = data?.nodes?.find((n) => n.id === node);
     if (relay) rows.unshift({ key: `node:${node}`, node: <NodeRow machine={machine} n={relay} /> });
     const held = seen.filter((id) => rank(id) < 2).length + rows.length - seen.length;
@@ -460,7 +473,7 @@ export function MachineMembers({ machine, manage }: { machine: string; manage: b
   return (
     <div className="flex flex-col gap-1" aria-label={t("link.whoUses")}>
       {cards
-        .filter((c) => c.rows.length > 0 || (manage && c.peer))
+        .filter((c) => c.rows.length > 0 || (!isPhone && manage && c.peer))
         .map((c) => {
           const off = !c.here && !c.peer?.online;
           return (
@@ -486,12 +499,12 @@ export function MachineMembers({ machine, manage }: { machine: string; manage: b
                 machine={machine}
                 use={use}
                 shown={Math.max(SHOWN, c.held)}
-                {...(c.here && (manage || wildHere)
+                {...(!isPhone && c.here && (manage || wildHere)
                   ? { wild: { who: `${me.node}/*`, name: t("roster.everyone"), line: t("roster.hereEveryoneLine", { node: c.name }), ...(wildHere ? { grant: wildHere } : {}), editable: manage, wildcard: true } }
                   : {})}
                 rows={c.rows}
-                inherit={c.here && wildHere ? useLabel(wildHere, use) : t("access.none")}
-                foot={manage && <AddMember machine={machine} node={me.node} at={c.node} use={use} known={[]} taken={(id) => given.has(id)} />}
+                inherit={!isPhone && c.here && wildHere ? useLabel(wildHere, use) : t("access.none")}
+                foot={!isPhone && manage && <AddMember machine={machine} node={me.node} at={c.node} use={use} known={[]} taken={(id) => given.has(id)} />}
               />
             </FoldCard>
           );

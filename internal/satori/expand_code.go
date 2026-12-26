@@ -1286,7 +1286,7 @@ func blocksFromStatic(orig api.Block, res *api.Result, code string) []api.Block 
 		if len(res.Images) > 0 {
 			imgTarget := len(blocks) - 1
 			for i := len(blocks) - 1; i >= 0; i-- {
-				if blocks[i].Name == passthrough.ToolICU || blocks[i].Name == "read" {
+				if blocks[i].Name == passthrough.ToolICU || blocks[i].Name == passthrough.ToolIPO || blocks[i].Name == "read" {
 					imgTarget = i
 					break
 				}

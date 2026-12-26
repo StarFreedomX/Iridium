@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -442,6 +443,42 @@ func (s *Server) rights(h caller, at string) (store.Access, *access.Denied) {
 	id, valid := s.turnIdentity(h)
 	l, _, linked := s.turnLink(h)
 	own := s.ownName()
+	if phoneID, isPhone := strings.CutPrefix(at, store.PhonePrefix); isPhone {
+		if s.st == nil {
+			return store.Access{}, &access.Denied{What: "using " + at + " on " + own, Rule: "no such phone"}
+		}
+		p, err := s.st.Phone(phoneID)
+		if err != nil {
+			return store.Access{}, &access.Denied{What: "using " + at + " on " + own, Rule: "no such phone"}
+		}
+		compGrant, denied := s.rights(h, p.Machine)
+		if !compGrant.Bash {
+			return store.Access{}, denied
+		}
+		list, err := s.st.AccessList(store.PhoneMachine(p.ID))
+		if err != nil {
+			return store.Access{}, &access.Denied{What: "using " + p.Name, Need: access.NeedBash}
+		}
+		if p.Machine == store.Host && h.Host() {
+			return store.Access{Bash: true, All: true, Harness: []string{}}, nil
+		}
+		if !valid {
+			return store.Access{}, &access.Denied{What: "using " + p.Name, Need: access.NeedBash}
+		}
+		if list.Master != "" && s.samePerson(id.ID(), list.Master) {
+			return store.Access{Bash: true, All: true, Harness: []string{}}, nil
+		}
+		for who := range list.Users {
+			if s.samePerson(id.ID(), who) {
+				return store.Access{Bash: true, All: true, Harness: []string{}}, nil
+			}
+		}
+		who := cmp.Or(id.Name, h.Name, id.ID())
+		if linked {
+			who = cmp.Or(s.peerLoginName(id.App, id.Login, caller{}), id.ID())
+		}
+		return store.Access{}, errNotOwner.Doing("using " + p.Name).Because(p.Name + " is not shared with " + who)
+	}
 	if at == "" || at == store.Host {
 		if linked {
 			peer := cmp.Or(s.nodeName(l.App), l.Name, l.App)
@@ -626,4 +663,128 @@ func (s *Server) checkMachine(c caller, machine string) error {
 
 func (s *Server) usesWhole(c caller, machine string) bool {
 	return s.may(c, machine, access.NeedBash) == nil
+}
+
+// personHasMachineBash reports whether person login who currently holds terminal (bash)
+// permission on machine (store.Host or a personal computer ID). Scripts, Bots, wildcards,
+// and agents never qualify for phone rosters.
+func (s *Server) personHasMachineBash(who, machine string) bool {
+	if s.st == nil || s.g == nil || strings.HasSuffix(who, "/*") {
+		return false
+	}
+	node, login, ok := ident.Login(who)
+	if !ok || ident.KindOf(who) == ident.Script || ident.KindOf(who) == ident.Bot || ident.IsBotLogin(login) {
+		return false
+	}
+	if node == s.self {
+		e, ok := s.gate().Endpoint(login)
+		if !ok || e.Kind != gate.KindPanel {
+			return false
+		}
+		return s.can(gate.Identity{Self: s.self, App: s.self, Login: login, Node: true}, machine).Bash
+	}
+	if !ident.ValidNode(node) {
+		return false
+	}
+	if machine == store.Host {
+		if b, ok := s.boundOf(who); ok && b.Here != "" && b.Here != who {
+			if s.personHasMachineBash(b.Here, store.Host) {
+				return true
+			}
+		}
+		if s.links != nil {
+			rem := gate.Identity{Self: s.self, App: node, Login: login, Node: true}
+			for _, v := range s.links.List() {
+				l, ok := s.links.Outgoing(v.ID)
+				if !ok || !l.On || l.App == "" {
+					continue
+				}
+				if s.linkGrant(l, rem, false).Bash {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return s.can(gate.Identity{Self: s.self, App: node, Login: login, Node: true}, machine).Bash
+}
+
+// phoneEligibleUsers returns every <node>/<login> currently holding terminal (bash)
+// permission on machine, sorted for deterministic roster rendering.
+func (s *Server) phoneEligibleUsers(machine string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(who string) {
+		if who == "" || seen[who] {
+			return
+		}
+		if s.personHasMachineBash(who, machine) {
+			seen[who] = true
+			out = append(out, who)
+		}
+	}
+	if s.g != nil {
+		for _, e := range s.gate().Access().Endpoints {
+			if e.Kind == gate.KindPanel {
+				add(s.personID(e.ID))
+			}
+		}
+	}
+	if machine == store.Host {
+		if s.st != nil {
+			for _, b := range s.bindRows() {
+				add(b.There)
+			}
+		}
+		if s.links != nil && s.st != nil {
+			for _, v := range s.links.List() {
+				l, ok := s.links.Outgoing(v.ID)
+				if !ok || !l.On || l.App == "" {
+					continue
+				}
+				if list, err := s.st.AccessList("link:" + l.ID); err == nil {
+					for who := range list.Users {
+						add(who)
+					}
+				}
+			}
+		}
+	} else if s.st != nil {
+		if list, err := s.st.AccessList(machine); err == nil {
+			for who := range list.Users {
+				add(who)
+			}
+		}
+		for _, b := range s.bindRows() {
+			add(b.There)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// canManageComputerPhones reports whether caller c may add, inspect attached devices on,
+// edit, remove, or manage rosters of phones attached to machine (in person only).
+func (s *Server) canManageComputerPhones(c caller, machine string) bool {
+	if c.byAgent() || !s.inPerson(c) || (!c.Host() && !c.Web()) {
+		return false
+	}
+	if machine == store.Host {
+		if c.Host() {
+			return true
+		}
+		if list, err := s.st.AccessList(store.Host); err == nil && list.Master != "" && s.samePerson(c.ID(), list.Master) {
+			return true
+		}
+		return s.canHost(c).Admin
+	}
+	info, ok := s.gate().Endpoint(machine)
+	if !ok || !s.isComputer(info) {
+		return false
+	}
+	return s.may(c, machine, access.NeedAdmin) == nil
+}
+
+func (s *Server) canManagePhone(c caller, p store.Phone) bool {
+	return s.canManageComputerPhones(c, p.Machine)
 }

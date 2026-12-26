@@ -108,7 +108,7 @@ plugin.apply({
     return null;
   },
 });
-assert.deepEqual([...tools.keys()].sort(), ["icu", "read_document"]);
+assert.deepEqual([...tools.keys()].sort(), ["icu", "ipo", "read_document"]);
 
 // 0. Registered icu tool invokes ir _tool and persists returned images as dsh attachments.
 const icuOut = await tools.get("icu").execute({ computer: "host@mac", script: "shot" }, { signal: new AbortController().signal, agent: { session: { header: { cwd: process.cwd() } } } });

@@ -87,12 +87,30 @@ func DetectZoned(src image.Image, limit int, zoomZone string) []ZonedMark {
 		return nil
 	}
 	const unlimited = 100000
-	if z, ok := ParseZoneName(zoomZone); ok {
+	if _, ok := ParseZoneName(zoomZone); ok {
 		lim := limit
 		if lim <= 0 {
 			lim = unlimited
 		}
-		rects := uimark.Detect(src, lim)
+		return AssignZones(b, uimark.Detect(src, lim), lim, zoomZone)
+	}
+	poolLimit := unlimited
+	if limit > 0 {
+		poolLimit = max(limit*3, 400)
+	}
+	return AssignZones(b, uimark.Detect(src, poolLimit), limit, zoomZone)
+}
+
+// AssignZones partitions detected rectangles into the 6 color zones (A-F) when zoomZone is empty,
+// or assigns all marks to zoomZone when zoomed. When limit <= 0, all rectangles are kept.
+func AssignZones(bounds image.Rectangle, rects []image.Rectangle, limit int, zoomZone string) []ZonedMark {
+	if bounds.Empty() {
+		return nil
+	}
+	if z, ok := ParseZoneName(zoomZone); ok {
+		if limit > 0 && len(rects) > limit {
+			rects = rects[:limit]
+		}
 		out := make([]ZonedMark, len(rects))
 		for i, r := range rects {
 			out[i] = ZonedMark{Zone: z, Label: fmt.Sprintf("%s%d", z.Name, i+1), Rect: r}
@@ -100,22 +118,16 @@ func DetectZoned(src image.Image, limit int, zoomZone string) []ZonedMark {
 		return out
 	}
 
-	poolLimit := unlimited
-	if limit > 0 {
-		poolLimit = max(limit*3, 400)
-	}
-	all := uimark.Detect(src, poolLimit)
-
 	buckets := make([][]image.Rectangle, len(Zones))
-	for _, r := range all {
+	for _, r := range rects {
 		c := r.Min.Add(r.Size().Div(2))
-		z := zoneForPoint(b, c)
+		z := zoneForPoint(bounds, c)
 		idx := z.Row*3 + z.Col
 		buckets[idx] = append(buckets[idx], r)
 	}
 
 	if limit <= 0 {
-		out := make([]ZonedMark, 0, len(all))
+		out := make([]ZonedMark, 0, len(rects))
 		for i, z := range Zones {
 			for j, r := range buckets[i] {
 				out = append(out, ZonedMark{

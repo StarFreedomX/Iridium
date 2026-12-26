@@ -719,7 +719,24 @@ func (s *Server) removeRef(c caller, ref string) error {
 			return err
 		}
 	}
-	return s.gate().Revoke(info.ID)
+	var droppedPhones []store.Phone
+	if s.st != nil {
+		if all, err := s.st.Phones(); err == nil {
+			for _, ph := range all {
+				if ph.Machine == info.ID {
+					droppedPhones = append(droppedPhones, ph)
+				}
+			}
+		}
+	}
+	if err := s.gate().Revoke(info.ID); err != nil {
+		return err
+	}
+	for _, ph := range droppedPhones {
+		s.ipo.DropPhone(ph.ID)
+		s.stopPhoneStream(ph.ID)
+	}
+	return nil
 }
 
 // removeLogin removes login {login} of this node ({id}).

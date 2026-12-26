@@ -193,6 +193,8 @@ func (g gateStore) Apply(c gate.Change) error {
 	return g.s.Tx(func(tx *sql.Tx) error {
 		for _, id := range c.DeleteEndpoints {
 			for _, q := range []string{
+				`DELETE FROM access WHERE machine IN (SELECT 'phone:' || id FROM phones WHERE machine = ?1)`,
+				`DELETE FROM phones WHERE machine = ?1`,
 				`DELETE FROM apps WHERE id = ?1`,
 				`DELETE FROM bot_tokens WHERE bot = ?1`,
 				`DELETE FROM meta WHERE key IN ('ownerManual:' || ?1, 'app-color:' || ?1) OR (key='master' AND value=?2 || '/' || ?1)`,
@@ -242,8 +244,8 @@ func (g gateStore) Apply(c gate.Change) error {
 				if e.TokenHash != "" {
 					token = e.TokenHash
 				}
-				// Changing the owner revokes all shares in the same transaction.
-				if _, err := tx.Exec(`DELETE FROM access WHERE machine=?1 AND EXISTS(SELECT 1 FROM apps WHERE id=?1 AND owner<>?2)`, e.ID, e.Owner); err != nil {
+				// Changing the owner revokes all shares (and phone rosters under it) in the same transaction.
+				if _, err := tx.Exec(`DELETE FROM access WHERE (machine=?1 OR machine IN (SELECT 'phone:' || id FROM phones WHERE machine=?1)) AND EXISTS(SELECT 1 FROM apps WHERE id=?1 AND owner<>?2)`, e.ID, e.Owner); err != nil {
 					return err
 				}
 				if e.OwnerManual {

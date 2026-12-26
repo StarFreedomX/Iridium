@@ -3,13 +3,11 @@ package cli
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -173,54 +171,5 @@ func runICUCLIWith(
 		target := cmp.Or(o.computer, "local")
 		return fmt.Errorf("ir icu on %s: %w", target, err)
 	}
-	if !rep.OK && rep.Text == "" && rep.MarkedBase64 == "" && rep.RawBase64 == "" {
-		return errors.New(cmp.Or(strings.TrimSpace(rep.Error), "cu command failed"))
-	}
-
-	text := strings.TrimSpace(rep.Text)
-	if rep.Error != "" && !strings.Contains(text, rep.Error) {
-		if text != "" {
-			text += "\n"
-		}
-		text += "error: " + rep.Error
-	}
-
-	if text, err = withVideo(text, rep.VideoBase64); err != nil {
-		return err
-	}
-
-	imgB64 := cmp.Or(rep.MarkedBase64, rep.RawBase64)
-	var note string
-	if imgB64 != "" {
-		raw, err := base64.StdEncoding.DecodeString(imgB64)
-		if err != nil {
-			return fmt.Errorf("ir icu: decode screenshot: %w", err)
-		}
-		if o.noImage {
-			note = "[screenshot skipped (--no-image)]"
-		} else if o.save != "" {
-			if err := os.MkdirAll(filepath.Dir(o.save), 0755); err != nil {
-				return fmt.Errorf("ir icu: save %s: %w", o.save, err)
-			}
-			if err := os.WriteFile(o.save, raw, 0644); err != nil {
-				return fmt.Errorf("ir icu: save %s: %w", o.save, err)
-			}
-			note = fmt.Sprintf("[screenshot saved to %s (%d KB)]", o.save, (len(raw)+1023)/1024)
-		} else {
-			ext := strings.TrimPrefix(cmp.Or(rep.MIME, "image/webp"), "image/")
-			if rep.OutW > 0 && rep.OutH > 0 {
-				note = fmt.Sprintf("[screenshot captured (%dx%d %s, %d KB); pass --save <path> to write to disk]", rep.OutW, rep.OutH, ext, (len(raw)+1023)/1024)
-			} else {
-				note = fmt.Sprintf("[screenshot captured (%s, %d KB); pass --save <path> to write to disk]", ext, (len(raw)+1023)/1024)
-			}
-		}
-	}
-
-	if text != "" {
-		fmt.Fprintln(out, text)
-	}
-	if note != "" {
-		fmt.Fprintln(out, note)
-	}
-	return nil
+	return writeScreenCLIResult("icu", rep, o.noImage, o.save, "image/webp", false, out)
 }

@@ -824,6 +824,16 @@ var schema = []string{
 		name TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (peer, here, there)
 	);`,
+	// 121: phones attached to the host or a computer.
+	`CREATE TABLE phones (
+		id TEXT PRIMARY KEY,
+		machine TEXT NOT NULL,
+		serial TEXT NOT NULL,
+		name TEXT NOT NULL,
+		model TEXT NOT NULL DEFAULT '',
+		adb TEXT NOT NULL DEFAULT '',
+		UNIQUE (machine, serial)
+	);`,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

@@ -16,3 +16,4 @@ node_modules/
 __pycache__/
 # MyGo's build work.
 .mygo/
+internal/ipo/assets/*.gz

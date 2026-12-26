@@ -318,6 +318,8 @@ export function useGuestFollow() {
 }
 
 export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone((api) => api.apps())) };
+export const phonesQ = { queryKey: ["phones"] as const, queryFn: asked((api) => api.phones()), staleTime: 10_000 };
+export const phonesAhead = (qc: QueryClient) => void qc.prefetchQuery(phonesQ);
 const appsOff = { ...appsQ, enabled: false };
 /** A linked Iridium's folder groups and what waits on a person there, as its stream would carry
  *  them (store.ts useCarried in its settings). */
@@ -364,6 +366,7 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
     void qc.invalidateQueries({ queryKey: ["apps"] });
     // The rosters with them: a login that joined has its row there, else its card shows no rights.
     void qc.invalidateQueries({ queryKey: ["machineAccess"] });
+    void qc.invalidateQueries({ queryKey: ["phones"] });
   }, [changed, qc]);
   // Notify opened(node) once when a linked node transitions from offline to online.
   useEffect(() => {

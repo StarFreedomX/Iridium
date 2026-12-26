@@ -41,12 +41,12 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineMembers, member
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
-import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
+import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type Phone, type SecretInfo, type ServerLink, type Color, type Role } from "./api/types.gen";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConnectCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, isMaster, manages as managesApps, NO_ME, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
+import { adminBash, isMaster, manages as managesApps, NO_ME, phonesAhead, phonesQ, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -55,6 +55,7 @@ import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
+import { AddPhonePage, PhoneDetail, PhonesBlock, useManageablePhoneComputers } from "./phones";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { bindGitHubsQ, GitHubChoice, GitHubFold, githubsDiffer, GitHubWho, githubQ, useOwn } from "./github";
 import { GuidePage, GuideTopicPage } from "./guide";
@@ -125,6 +126,7 @@ const BOT_HERE = "settings:bot";
  *  computer, or a form making one (NEW_*). */
 const NEW_INVITE = "new:invite";
 const NEW_COMPUTER = "new:computer";
+const NEW_PHONE = "new:phone";
 const NEW_BOT = "new:bot";
 const NEW_LINK = "new:link";
 /** The parts of the list by name and mark; 你 and the server are their faces. */
@@ -365,6 +367,8 @@ export function SettingsView({
     if (x === NEW_LINK) return manages ? ["links", NEW_LINK] : [];
     if (x === NEW_BOT) return manages ? ["bots", NEW_BOT] : [];
     if (x === "machines" || x === "computers") return lite ? [] : me ? ["computers"] : ["me"];
+    if (x === NEW_PHONE) return lite ? [] : me ? ["computers", NEW_PHONE] : [];
+    if (x.startsWith("o:")) return lite ? [] : me ? ["computers", x] : [];
     return tops.includes(x) ? [x] : [];
   };
   const pathOf = (x?: SettingsTab): string[] => (x ? resolvePath(x) : []);
@@ -397,6 +401,10 @@ export function SettingsView({
   // the bottom panel and pushes/flips into the selected page in place.
   const at = wide ? (asked.length ? asked : [lite ? "members" : far ? "ir" : "me"]) : asked;
   const cur = at[at.length - 1] ?? "";
+  const phoneTabActive = at.includes("computers") || cur === NEW_PHONE || cur.startsWith("o:");
+  const phoneChoices = useManageablePhoneComputers(computers, me, data?.ownName || "Iridium", !!me && !lite && phoneTabActive);
+  const phonesQuery = useQuery({ ...phonesQ, enabled: !!me && !lite && phoneTabActive });
+  const phones = phonesQuery.data?.phones;
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
   const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
@@ -406,6 +414,7 @@ export function SettingsView({
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
   const secret = k === "s" ? secrets?.find((x) => x.name === id) : undefined;
+  const phone = k === "o" ? phones?.find((x) => x.id === id) : undefined;
   const guideTopic = k === "g" ? id : "";
   // A credential's page stays while the credentials are still being read.
   if (
@@ -419,8 +428,10 @@ export function SettingsView({
     !link &&
     !computer &&
     !secret &&
+    !phone &&
     !guideTopic &&
-    !(k === "s" && !secrets)
+    !(k === "s" && !secrets) &&
+    !(k === "o" && !phones)
   ) {
     if (path.length > 1) {
       setPath(path.slice(0, -1));
@@ -461,6 +472,10 @@ export function SettingsView({
   const open = (x: string) => (setBack(false), x.startsWith("j:") && setFocusBot(x.slice(2)), setPath([...at, x]));
   const made = (x?: string) => {
     setBack(false);
+    if (x?.startsWith("o:")) {
+      setPath(["computers", x]);
+      return;
+    }
     if (x?.startsWith("k:")) {
       setFocusLink(x);
       setPath(["links"]);
@@ -582,7 +597,7 @@ export function SettingsView({
               n(linkRows.length),
               () => linkRows.forEach((m) => m.prefetch?.()),
             )}
-          {me && row("computers", n(remoteComputers.length), () => joinCodeAhead(qc))}
+          {me && row("computers", n(remoteComputers.length), () => (joinCodeAhead(qc), phonesAhead(qc)))}
         </NavGroup>
       )}
       {hasNodeGroup && (
@@ -619,7 +634,7 @@ export function SettingsView({
     cur === "me" ? (
       <MeDetail own={own} boundPeers={boundPeers} />
     ) : cur === "computers" ? (
-      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} canAdd={!!own} />
+      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} canAdd={!!own} phones={phones ?? []} phonesLoading={phonesQuery.isLoading} phonesError={phonesQuery.isError ? errText(phonesQuery.error) : ""} canAddPhone={phoneChoices.length > 0} />
     ) : cur === "guide" ? (
       <GuidePage Head={Head} onOpen={open} onJump={pick} access={guideAccess} />
     ) : cur === "looks" ? (
@@ -681,6 +696,8 @@ export function SettingsView({
       <NewInvite done={(x) => made(x ? `i:${x}` : undefined)} />
     ) : cur === NEW_COMPUTER ? (
       <AddComputerPage />
+    ) : cur === NEW_PHONE ? (
+      <AddPhonePage Head={Head} choices={phoneChoices} onCreated={(pid) => made(`o:${pid}`)} />
     ) : login ? (
       <LoginDetail key={login.id} l={login} computers={ownedBy(login.id)} add={login.id === me?.login} />
     ) : invite ? (
@@ -695,6 +712,8 @@ export function SettingsView({
       <ComputerDetail key={computer.id} a={computer} />
     ) : secret ? (
       <SecretDetail key={secret.name} s={secret} />
+    ) : phone ? (
+      <PhoneDetail key={phone.id} p={phone} nodeName={data?.ownName} Head={Head} Name={Name} onDeleted={() => made()} />
     ) : guideTopic ? (
       <GuideTopicPage key={guideTopic} id={guideTopic} Head={Head} onTopic={openGuideTopic} onJump={pick} access={guideAccess} />
     ) : null;
@@ -1551,7 +1570,24 @@ function MeDetail({ own, boundPeers }: { own?: Login; boundPeers: { peer: App; u
 }
 
 /** The script connections visible to this login. The host lives under Iridium. */
-function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; canAdd: boolean }) {
+function ComputersPage({
+  own,
+  shared,
+  canAdd,
+  phones,
+  phonesLoading,
+  phonesError,
+  canAddPhone,
+}: {
+  own: App[];
+  shared: App[];
+  canAdd: boolean;
+  phones: Phone[];
+  phonesLoading: boolean;
+  phonesError: string;
+  canAddPhone: boolean;
+}) {
+  const nav = useContext(Nav);
   return (
     <div className="flex flex-col">
       <Head name={t("manage.computers")} />
@@ -1568,6 +1604,7 @@ function ComputersPage({ own, shared, canAdd }: { own: App[]; shared: App[]; can
           <ComputerRows computers={shared} />
         </Block>
       )}
+      <PhonesBlock phones={phones} loading={phonesLoading} error={phonesError} canAdd={canAddPhone} open={(id) => nav.open(`o:${id}`)} add={() => nav.open(NEW_PHONE)} />
     </div>
   );
 }

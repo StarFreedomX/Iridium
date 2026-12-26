@@ -72,7 +72,13 @@ func (s *Store) AccessList(machine string) (MachineAccess, error) {
 	rows, err := s.db.Query(`SELECT who,admin,bash,icu,all_groups,guilds,harness,share_link FROM access WHERE machine=?1
  UNION ALL SELECT value,0,0,0,0,NULL,'[]',0 FROM meta WHERE ?1='host' AND key='master' AND value<>''
  UNION ALL SELECT ?2 || '/' || owner,0,0,0,0,NULL,'[]',0 FROM apps WHERE id=?1 AND (type='computer' OR (type='' AND EXISTS(SELECT 1 FROM machines WHERE terminal=?1))) AND owner<>''
- UNION ALL SELECT master,0,0,0,0,NULL,'[]',0 FROM secrets WHERE 'secret:' || name=?1 AND master<>''`, machine, s.Node())
+ UNION ALL SELECT master,0,0,0,0,NULL,'[]',0 FROM secrets WHERE 'secret:' || name=?1 AND master<>''
+ UNION ALL SELECT CASE WHEN p.machine='host' THEN (SELECT value FROM meta WHERE key='master')
+                       ELSE (SELECT ?2 || '/' || owner FROM apps WHERE id=p.machine AND (type='computer' OR (type='' AND EXISTS(SELECT 1 FROM machines WHERE terminal=p.machine))) AND owner<>'') END,
+                  0,0,0,0,NULL,'[]',0
+   FROM phones p WHERE 'phone:' || p.id = ?1
+     AND COALESCE(CASE WHEN p.machine='host' THEN (SELECT value FROM meta WHERE key='master')
+                       ELSE (SELECT ?2 || '/' || owner FROM apps WHERE id=p.machine AND (type='computer' OR (type='' AND EXISTS(SELECT 1 FROM machines WHERE terminal=p.machine))) AND owner<>'') END, '') <> ''`, machine, s.Node())
 	if err != nil {
 		return MachineAccess{}, err
 	}
@@ -119,7 +125,32 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 	defer s.accessChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		name, secret := strings.CutPrefix(machine, "secret:")
+		phoneID, isPhone := strings.CutPrefix(machine, PhonePrefix)
 		switch {
+		case isPhone:
+			var phoneMachine string
+			if err := tx.QueryRow(`SELECT machine FROM phones WHERE id=?`, phoneID).Scan(&phoneMachine); errors.Is(err, sql.ErrNoRows) {
+				return ErrNoPhone
+			} else if err != nil {
+				return err
+			}
+			if phoneMachine == Host {
+				var current string
+				if err := tx.QueryRow(`SELECT value FROM meta WHERE key='master'`).Scan(&current); err != nil && !errors.Is(err, sql.ErrNoRows) {
+					return err
+				}
+				if current != owner {
+					return gate.ErrComputerOwner
+				}
+			} else {
+				var current string
+				if err := tx.QueryRow(`SELECT owner FROM apps WHERE id=?1 AND (type='computer' OR (type='' AND EXISTS(SELECT 1 FROM machines WHERE terminal=?1)))`, phoneMachine).Scan(&current); err != nil {
+					return err
+				}
+				if current == "" || ident.PersonOf(s.Node(), current) != owner {
+					return gate.ErrComputerOwner
+				}
+			}
 		case secret:
 			var current string
 			if err := tx.QueryRow(`SELECT master FROM secrets WHERE name=?`, name).Scan(&current); errors.Is(err, sql.ErrNoRows) {
@@ -143,7 +174,10 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			_, err := tx.Exec(`DELETE FROM access WHERE machine=? AND who=?`, machine, who)
 			return err
 		}
-		if !strings.HasPrefix(machine, "link:") && (machine == Host || who != ident.People(s.Node())) {
+		if isPhone && (strings.HasSuffix(who, "/*") || who == ident.People(s.Node()) || ident.KindOf(who) == ident.Script || ident.KindOf(who) == ident.Bot) {
+			return gate.ErrNotFound
+		}
+		if !strings.HasPrefix(machine, "link:") && (isPhone || machine == Host || who != ident.People(s.Node())) {
 			if node, _, isScript := ident.ScriptName(who); machine == Host && isScript {
 				if node != s.Node() || owner == who {
 					return gate.ErrNotFound
@@ -171,6 +205,15 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 			}
 		}
 		hostOrLink := machine == Host || strings.HasPrefix(machine, "link:")
+		if isPhone {
+			a.Admin = false
+			a.ICU = false
+			a.Bash = true
+			a.All = true
+			a.Guilds = nil
+			a.Harness = []string{}
+			a.ShareLink = false
+		}
 		a.ICU = a.ICU && !hostOrLink && !secret
 		if a.Harness != nil && hostOrLink {
 			if machine == Host {
@@ -239,6 +282,9 @@ func (s *Store) SetHostMaster(who string) error {
 	defer s.accessChanged()
 	return s.Tx(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`DELETE FROM access WHERE machine='host' AND who=?`, who); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM access WHERE machine IN (SELECT 'phone:' || id FROM phones WHERE machine='host') AND who=?`, who); err != nil {
 			return err
 		}
 		_, err := tx.Exec(`INSERT OR REPLACE INTO meta(key,value) VALUES('master',?)`, who)
