@@ -7,7 +7,7 @@ import { useApi } from "./api/useapi";
 import type { App, AttachedPhone, Phone, PhonePatch, Phones } from "./api/types.gen";
 import { MainKey } from "./card";
 import { useMasterOf } from "./credentials";
-import { phonesQ } from "./data";
+import { cuHostsQ, phonesQ } from "./data";
 import { faultOf } from "./faults";
 import { t } from "./i18n";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
@@ -155,6 +155,56 @@ export function useManageablePhoneComputers(
   return out;
 }
 
+function AttachedPhoneRow({
+  d,
+  machine,
+  machineName,
+  selected,
+  taken,
+  onSelect,
+}: {
+  d: AttachedPhone;
+  machine: string;
+  machineName?: string;
+  selected: boolean;
+  taken: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <ItemRow
+      id={`attached:${machine}:${d.serial}`}
+      option={`attached-opt:${machine}:${d.serial}`}
+      faded={taken}
+      selected={selected}
+      face={
+        <Disc faint={taken}>
+          <Smartphone size={17} aria-hidden="true" />
+        </Disc>
+      }
+      name={
+        d.model && d.model !== d.serial ? (
+          <>
+            <span className="truncate">{d.model}</span>
+            <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{d.serial}</span>
+          </>
+        ) : (
+          <span className="truncate font-mono text-ink">{d.serial}</span>
+        )
+      }
+      line={
+        <>
+          <StateText state={d.state} reason={d.reason} />
+          {machineName && <span className="shrink-0 truncate">{machineName}</span>}
+          {taken && <span>{t("phones.alreadyAdded")}</span>}
+        </>
+      }
+      end={selected ? <Check size={16} className="mr-1 shrink-0 text-ink-2" aria-hidden="true" /> : undefined}
+      onClick={taken ? undefined : onSelect}
+      extra={{ tabIndex: taken ? -1 : 0, role: "option", "aria-selected": selected, "aria-disabled": taken || undefined }}
+    />
+  );
+}
+
 function AttachedPhoneList({
   machine,
   adb,
@@ -162,8 +212,6 @@ function AttachedPhoneList({
   selectedSerial,
   excludePhoneId,
   onSelect,
-  onProbingChange,
-  onProbeResult,
 }: {
   machine: string;
   adb: string;
@@ -171,8 +219,6 @@ function AttachedPhoneList({
   selectedSerial: string;
   excludePhoneId?: string;
   onSelect: (d: AttachedPhone) => void;
-  onProbingChange?: (probing: boolean) => void;
-  onProbeResult?: (devices: AttachedPhone[]) => void;
 }) {
   const api = useApi();
   const reqSeq = useRef(0);
@@ -188,22 +234,18 @@ function AttachedPhoneList({
       setProbeState("");
       setProbeError("");
       setDevices([]);
-      onProbingChange?.(false);
       return;
     }
     setProbing(true);
     setProbeError("");
     setProbeState("");
     setDevices([]);
-    onProbingChange?.(true);
     void api
       .phonesAttached(machine, adb)
       .then((res) => {
         if (seq !== reqSeq.current) return;
-        const list = res.devices ?? [];
         setProbeState(res.state);
-        setDevices(list);
-        onProbeResult?.(list);
+        setDevices(res.devices ?? []);
       })
       .catch((e) => {
         if (seq !== reqSeq.current) return;
@@ -212,9 +254,7 @@ function AttachedPhoneList({
         setProbeError(errText(e));
       })
       .finally(() => {
-        if (seq !== reqSeq.current) return;
-        setProbing(false);
-        onProbingChange?.(false);
+        if (seq === reqSeq.current) setProbing(false);
       });
     return () => {
       reqSeq.current++;
@@ -251,38 +291,14 @@ function AttachedPhoneList({
         <div role="listbox" aria-label={t("phones.attached")} className="flex flex-col">
           {devices.map((d) => {
             const taken = !!d.phoneId && d.phoneId !== excludePhoneId;
-            const current = d.serial === selectedSerial && !taken;
             return (
-              <ItemRow
+              <AttachedPhoneRow
                 key={d.serial}
-                id={`attached:${machine}:${d.serial}`}
-                option={`attached-opt:${machine}:${d.serial}`}
-                faded={taken}
-                selected={current}
-                face={
-                  <Disc faint={taken}>
-                    <Smartphone size={17} aria-hidden="true" />
-                  </Disc>
-                }
-                name={
-                  d.model && d.model !== d.serial ? (
-                    <>
-                      <span className="truncate">{d.model}</span>
-                      <span className="truncate font-mono text-[11.5px] font-normal text-ink-4">{d.serial}</span>
-                    </>
-                  ) : (
-                    <span className="truncate font-mono text-ink">{d.serial}</span>
-                  )
-                }
-                line={
-                  <>
-                    <StateText state={d.state} reason={d.reason} />
-                    {taken && <span>{t("phones.alreadyAdded")}</span>}
-                  </>
-                }
-                end={current ? <Check size={16} className="mr-1 shrink-0 text-ink-2" aria-hidden="true" /> : undefined}
-                onClick={taken ? undefined : () => onSelect(d)}
-                extra={{ tabIndex: taken ? -1 : 0, ...(taken ? { "aria-disabled": true } : {}) }}
+                d={d}
+                machine={machine}
+                taken={taken}
+                selected={d.serial === selectedSerial && !taken}
+                onSelect={() => onSelect(d)}
               />
             );
           })}
@@ -291,6 +307,8 @@ function AttachedPhoneList({
     </div>
   );
 }
+
+type ProbeEntry = { busy: boolean; done: boolean; state: string; error: string; devices: AttachedPhone[] };
 
 export function AddPhonePage({
   Head,
@@ -304,38 +322,101 @@ export function AddPhonePage({
   const api = useApi();
   const qc = useQueryClient();
   const formHeadingId = useId();
-  const adbId = useId();
   const nameId = useId();
   const nameHintId = useId();
   const nameErrId = useId();
   const nameInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const seqRef = useRef<Record<string, number>>({});
+  const probedRef = useRef<Set<string>>(new Set());
+  const userPickedRef = useRef(false);
+  const autoDoneRef = useRef(false);
 
-  const [machine, setMachine] = useState(choices[0]?.id ?? "");
-  const [adb, setAdb] = useState("");
-  const [probeKey, setProbeKey] = useState(0);
-  const [probing, setProbing] = useState(false);
-  const [serial, setSerial] = useState("");
+  const [probes, setProbes] = useState<Record<string, ProbeEntry>>({});
+  const [adbBy, setAdbBy] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<{ machine: string; serial: string } | null>(null);
+  const [openPc, setOpenPc] = useState("");
+  const [pcOpen, setPcOpen] = useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [nameEdited, setNameEdited] = useState(false);
-  const [formError, setFormError] = useState("");
-  const [nameErrMsg, setNameErrMsg] = useState("");
   const [serialError, setSerialError] = useState("");
+  const [nameErrMsg, setNameErrMsg] = useState("");
+  const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const activeMachine = choices.some((c) => c.id === machine) ? machine : (choices[0]?.id ?? "");
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
-  const switchComputer = (id: string) => {
-    if (id === activeMachine) return;
-    setMachine(id);
-    setAdb("");
-    setSerial("");
-    setSerialError("");
-    setFormError("");
-    setProbeKey((k) => k + 1);
+  const probeOne = (c: PhoneComputerChoice, adb?: string) => {
+    const seq = (seqRef.current[c.id] = (seqRef.current[c.id] ?? 0) + 1);
+    if (!c.online) {
+      setProbes((prev) => ({ ...prev, [c.id]: { busy: false, done: true, state: "computer_offline", error: "", devices: [] } }));
+      return;
+    }
+    const path = (adb ?? adbBy[c.id] ?? "").trim();
+    setProbes((prev) => ({
+      ...prev,
+      [c.id]: { busy: true, done: prev[c.id]?.state === "computer_offline" ? false : (prev[c.id]?.done ?? false), state: prev[c.id]?.state ?? "", error: "", devices: prev[c.id]?.devices ?? [] },
+    }));
+    void api
+      .phonesAttached(c.id, path)
+      .then((res) => {
+        if (!mountedRef.current || seqRef.current[c.id] !== seq) return;
+        setProbes((prev) => ({ ...prev, [c.id]: { busy: false, done: true, state: res.state, error: "", devices: res.devices ?? [] } }));
+      })
+      .catch((e) => {
+        if (!mountedRef.current || seqRef.current[c.id] !== seq) return;
+        setProbes((prev) => ({ ...prev, [c.id]: { busy: false, done: true, state: "", error: errText(e), devices: [] } }));
+      });
   };
 
-  const pickDevice = (d: AttachedPhone) => {
-    setSerial(d.serial);
+  const choiceKey = choices.map((c) => `${c.id}:${c.online ? 1 : 0}`).join(",");
+  useEffect(() => {
+    for (const c of choices) {
+      const key = `${c.id}:${c.online ? 1 : 0}`;
+      if (!c.online) probedRef.current.delete(`${c.id}:1`);
+      else if (probedRef.current.delete(`${c.id}:0`)) autoDoneRef.current = false;
+      if (probedRef.current.has(key)) continue;
+      probedRef.current.add(key);
+      probeOne(c);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [choiceKey]);
+
+  const found = choices.flatMap((c) => (probes[c.id]?.devices ?? []).map((d) => ({ c, d })));
+  const addable = found.filter((x) => !x.d.phoneId);
+  const noPhonePcs = choices.filter((c) => {
+    const p = probes[c.id];
+    return p?.done && p.devices.length === 0;
+  });
+  const anyBusy = choices.some((c) => c.online && (!probes[c.id] || probes[c.id]?.busy));
+  const roundDone = choices.length > 0 && choices.every((c) => !c.online || probes[c.id]?.done);
+
+  useEffect(() => {
+    if (picked) {
+      const p = probes[picked.machine];
+      if (p?.done && !p.busy && !p.devices.some((d) => d.serial === picked.serial && !d.phoneId)) {
+        setPicked(null);
+      }
+    }
+    if (!autoDoneRef.current && roundDone && addable.length > 0) {
+      autoDoneRef.current = true;
+      if (!userPickedRef.current && addable.length === 1) {
+        const only = addable[0]!;
+        setPicked({ machine: only.c.id, serial: only.d.serial });
+        if (!nameEdited) setName(suggestedName(only.d));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [probes, roundDone]);
+
+  const pickDevice = (machine: string, d: AttachedPhone) => {
+    userPickedRef.current = true;
+    setPicked({ machine, serial: d.serial });
     setSerialError("");
     setFormError("");
     if (!nameEdited) {
@@ -344,17 +425,18 @@ export function AddPhonePage({
     }
   };
 
+  const reDetectAll = () => {
+    setFormError("");
+    for (const c of choices) probeOne(c);
+  };
+
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (submitting) return;
-    setFormError("");
     setSerialError("");
     setNameErrMsg("");
-    if (!activeMachine) {
-      setFormError(t("phones.noComputer"));
-      return;
-    }
-    if (!serial) {
+    setFormError("");
+    if (!picked) {
       setSerialError(t("phones.pickPhone"));
       return;
     }
@@ -364,15 +446,17 @@ export function AddPhonePage({
       nameInputRef.current?.focus();
       return;
     }
+    const adb = (adbBy[picked.machine] ?? "").trim();
     setSubmitting(true);
     try {
       const created = await api.createPhone({
-        machine: activeMachine,
-        serial,
+        machine: picked.machine,
+        serial: picked.serial,
         name: trimmedName,
-        ...(adb.trim() ? { adb: adb.trim() } : {}),
+        ...(adb ? { adb } : {}),
       });
       await qc.invalidateQueries({ queryKey: phonesQ.queryKey });
+      await qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
       onCreated(created.id);
     } catch (err) {
       const code = faultOf(err);
@@ -387,6 +471,21 @@ export function AddPhonePage({
     }
   };
 
+  const showNoPhoneOpen = pcOpen ?? (roundDone && addable.length === 0);
+  const pcReason = (c: PhoneComputerChoice, p: ProbeEntry) =>
+    p.busy
+      ? t("phones.detecting")
+      : p.error ||
+        (p.state === "no_adb"
+          ? t("phones.state.no_adb")
+          : p.state === "no_shell"
+            ? t("phones.state.no_shell")
+            : !c.online || p.state === "computer_offline"
+              ? t("phones.state.computer_offline")
+              : p.state === "ready"
+                ? t("phones.noPhoneOnPc")
+                : t("phones.detectFailed"));
+
   return (
     <div className="flex flex-col">
       <Head name={<span id={formHeadingId}>{t("phones.add")}</span>} title={t("phones.add")} />
@@ -394,74 +493,42 @@ export function AddPhonePage({
         <p className="m-0 px-2.5 py-3 text-sm text-ink-3">{t("phones.noComputer")}</p>
       ) : (
         <form aria-labelledby={formHeadingId} noValidate onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3 pb-6">
-          <Block title={t("phones.computer")}>
-            <div role="listbox" aria-label={t("phones.computer")} className="flex flex-col">
-              {choices.map((c) => {
-                const picked = activeMachine === c.id;
-                return (
-                  <ItemRow
-                    key={c.id}
-                    id={`phone-pc:${c.id}`}
-                    option={`phone-pc-opt:${c.id}`}
-                    selected={picked}
-                    face={<ComputerFace a={c.app} size={36} />}
-                    name={<span className="truncate">{c.name}</span>}
-                    line={!c.online ? <span>{t("phones.state.computer_offline")}</span> : undefined}
-                    end={picked ? <Check size={16} className="mr-1 shrink-0 text-ink-2" aria-hidden="true" /> : undefined}
-                    onClick={() => switchComputer(c.id)}
-                    extra={{ tabIndex: 0 }}
-                  />
-                );
-              })}
-            </div>
-          </Block>
-
-          <div className="flex flex-col gap-1 px-1">
-            <label htmlFor={adbId} className="text-xs font-medium text-ink-2">
-              {t("phones.adb")}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id={adbId}
-                name="adb"
-                type="text"
-                value={adb}
-                placeholder={t("phones.adbPlaceholder")}
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                onChange={(e) => {
-                  setAdb(e.target.value);
-                  setFormError("");
-                }}
-                className="g-field no-ring min-h-10 min-w-0 flex-1 rounded-md px-2.5 font-mono text-[16px] sm:text-sm pointer-coarse:min-h-11"
-              />
+          <Block
+            title={t("phones.attached")}
+            end={
               <button
                 type="button"
-                disabled={probing}
-                onClick={() => setProbeKey((k) => k + 1)}
-                className={cn(KEY, "min-h-10 pointer-coarse:min-h-11")}
+                disabled={anyBusy}
+                onClick={reDetectAll}
+                className="g-press inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-ink-3 hover:g-picked hover:text-ink disabled:opacity-50"
               >
-                <RefreshCw size={14} className={cn(probing && "animate-spin")} aria-hidden="true" />
-                <span>{probing ? t("phones.detecting") : t("phones.detect")}</span>
+                <RefreshCw size={12} className={cn(anyBusy && "animate-spin")} aria-hidden="true" />
+                <span>{anyBusy ? t("phones.detecting") : t("phones.detect")}</span>
               </button>
-            </div>
-          </div>
-
-          <Block title={t("phones.attached")}>
-            <AttachedPhoneList
-              machine={activeMachine}
-              adb={adb}
-              probeKey={probeKey}
-              selectedSerial={serial}
-              onSelect={pickDevice}
-              onProbingChange={setProbing}
-              onProbeResult={(list) => {
-                if (serial && !list.some((d) => d.serial === serial && !d.phoneId)) {
-                  setSerial("");
-                }
-              }}
-            />
+            }
+          >
+            {found.length > 0 ? (
+              <div role="listbox" aria-label={t("phones.attached")} className="flex flex-col">
+                {found.map(({ c, d }) => {
+                  const taken = !!d.phoneId;
+                  return (
+                    <AttachedPhoneRow
+                      key={`${c.id}:${d.serial}`}
+                      d={d}
+                      machine={c.id}
+                      machineName={c.name}
+                      taken={taken}
+                      selected={!taken && picked?.machine === c.id && picked.serial === d.serial}
+                      onSelect={() => pickDevice(c.id, d)}
+                    />
+                  );
+                })}
+              </div>
+            ) : (
+              <p role="status" aria-live="polite" className="m-0 px-2.5 py-1.5 text-xs text-ink-3">
+                {roundDone ? t("phones.attachedEmpty") : t("phones.detecting")}
+              </p>
+            )}
             {serialError && (
               <p role="alert" className="m-0 px-2.5 py-1 text-xs text-err">
                 {serialError}
@@ -514,6 +581,74 @@ export function AddPhonePage({
               {t("phones.submit")}
             </MainKey>
           </div>
+
+          {noPhonePcs.length > 0 && (
+            <Block>
+              <Field label={t("phones.noPhoneComputers")} open={showNoPhoneOpen} onClick={() => setPcOpen(!showNoPhoneOpen)}>
+                <span className="min-w-0 flex-1 text-right text-xs text-ink-3">{noPhonePcs.length}</span>
+              </Field>
+              <Unfold open={showNoPhoneOpen}>
+                {showNoPhoneOpen && (
+                  <div className="flex flex-col pb-1">
+                    {noPhonePcs.map((c) => {
+                      const p = probes[c.id]!;
+                      const canEdit = c.online && p.state !== "no_shell";
+                      const open = canEdit && openPc === c.id;
+                      const draft = adbBy[c.id] ?? "";
+                      return (
+                        <div key={c.id} className="flex flex-col">
+                          <ItemRow
+                            id={`phone-pc-none:${c.id}`}
+                            faded={!c.online}
+                            face={<ComputerFace a={c.app} size={32} />}
+                            name={<span className="truncate">{c.name}</span>}
+                            line={<span className={cn(p.error && "text-err")}>{pcReason(c, p)}</span>}
+                            end={
+                              canEdit ? (
+                                <span className="inline-flex shrink-0 items-center gap-1 text-xs text-ink-3">
+                                  {p.state === "no_adb" && <span>{t("phones.enterAdb")}</span>}
+                                  <ChevronRight size={14} className={cn("transition-transform", open && "rotate-90")} aria-hidden="true" />
+                                </span>
+                              ) : undefined
+                            }
+                            onClick={canEdit ? () => setOpenPc(open ? "" : c.id) : undefined}
+                          />
+                          {canEdit && (
+                            <Unfold open={open}>
+                              {open && (
+                                <div className="flex items-center gap-2 px-2.5 pt-1 pb-2">
+                                  <input
+                                    type="text"
+                                    aria-label={t("phones.adb")}
+                                    value={draft}
+                                    placeholder={t("phones.adbPlaceholder")}
+                                    autoCorrect="off"
+                                    autoCapitalize="none"
+                                    spellCheck={false}
+                                    onChange={(e) => setAdbBy((prev) => ({ ...prev, [c.id]: e.target.value }))}
+                                    onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); if (!p.busy) probeOne(c, draft); } }}
+                                    className="g-field no-ring min-h-9 min-w-0 flex-1 rounded-md px-2.5 font-mono text-[16px] sm:text-xs pointer-coarse:min-h-11"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={p.busy}
+                                    onClick={() => probeOne(c, draft)}
+                                    className={cn(KEY, "min-h-9 pointer-coarse:min-h-11")}
+                                  >
+                                    {t("phones.detectOne")}
+                                  </button>
+                                </div>
+                              )}
+                            </Unfold>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Unfold>
+            </Block>
+          )}
         </form>
       )}
     </div>
