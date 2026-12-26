@@ -647,7 +647,7 @@ export function App() {
         <Pane under={under} phone={phone}>
           {(at) =>
             at.name === "chat" ? (
-              <ChatPage id={at.id} record={at.record} sheet={below} onSheet={phone ? onSheet : undefined} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
+              <ChatPage id={at.id} record={at.record} sheet={below} onSheet={phone ? onSheet : undefined} onSide={shut ? onUnshut : undefined} onInbox={phone ? onInboxSheet : undefined} />
             ) : (
               <Empty onSheet={phone ? onSheet : undefined} listOut={phone && sheetIsOut} onMe={phone || shut ? onMe : undefined} onSide={shut ? onUnshut : undefined} dockExtras={dockExtras} />
             )
