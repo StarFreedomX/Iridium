@@ -424,4 +424,37 @@ describe("CUScreenOverlay", () => {
       }
     });
   });
+
+  test("member without host access uses phones stream for own phone, ignores unauthorized live host, and no-pc guest makes zero requests", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(new ReadableStream(), { status: 200 }));
+    const gEl = document.createElement("div");
+    const mEl = document.createElement("div");
+    document.body.append(gEl, mEl);
+    const gRoot = createRoot(gEl);
+    const gqc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    gqc.setQueryData(["me"], { id: "node/guest", admin: false, bash: false });
+    gqc.setQueryData(["apps"], { apps: [], logins: [] });
+    await act(async () => { gRoot.render(<QueryClientProvider client={gqc}><CUScreenKey id="ch-1" /></QueryClientProvider>); });
+    expect(gEl.querySelector("[data-cu-trigger]")).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    act(() => gRoot.unmount());
+
+    const mRoot = createRoot(mEl);
+    const mqc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mqc.setQueryData(["me"], { id: "node/member", admin: false, bash: false });
+    mqc.setQueryData(["apps"], { ownName: "node", apps: [{ id: "pc-1", name: "PC", type: "computer", online: true, computer: { os: "linux", arch: "amd64", home: "/", sep: "/", agents: [], seenAt: 1 } }], logins: [] });
+    mqc.setQueryData(["phones"], { phones: [{ id: "ph1", name: "A56", machine: "pc-1", machineName: "PC", serial: "S1", state: "ready", use: true }] });
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    await act(async () => { mRoot.render(<QueryClientProvider client={mqc}><CUScreenKey id="ch-1" /><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+    expect(mEl.querySelector("[data-cu-trigger]")).not.toBeNull();
+    expect(mEl.querySelector("[data-cu-trigger] .bg-run")).toBeNull();
+    expect(mEl.querySelector("aside[aria-label]")).toBeNull();
+    await act(async () => { (mEl.querySelector("[data-cu-trigger]") as HTMLElement).click(); });
+    const urls = fetchSpy.mock.calls.map(([u]) => String(u));
+    expect(urls.some((u) => u.includes("/v1/internal/phones/stream?phone=A56%40node"))).toBe(true);
+    expect(urls.some((u) => u.includes("/v1/internal/cu/"))).toBe(false);
+    act(() => mRoot.unmount());
+    gEl.remove();
+    mEl.remove();
+  });
 });

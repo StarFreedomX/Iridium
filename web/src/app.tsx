@@ -21,7 +21,7 @@ import { firstScreen, mayPrefetch} from "./chats";
 import { NewHere } from "./create";
 import { onCreateAt, type BrowseAt } from "./places";
 import { listFromDevice } from "./device/first";
-import { adminBash, agentsQ, canUseHost, cuHostsQ, manages, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
+import { adminBash, agentsQ, canUseHost, cuHostsQ, manages, NO_ME, type Me, secretsQ, selfQ, useApps, useGuestFollow, useHome, useCUAccess, useHostAccess, useMachines, useMe, useSettings, useUpdate, useWorkspaces } from "./data";
 import { beginDockSwap, closeWindows, FileWindow, openWindows } from "./file-window";
 import { ChangelogMount } from "./home/version";
 import { SERVERS_H, ServerHead, useServersOut } from "./serverrail";
@@ -1079,7 +1079,7 @@ function HomeMenu({ onMe }: { onMe?: () => void }) {
 /** The main pane with nothing open: the home page (home/home.tsx; kumo, 2026-12-07: no code
  *  band, no box), under the bar a chat has. */
 function Empty({ onSheet, listOut, onMe, onSide, dockExtras }: { onSheet?: () => void; listOut?: boolean; onMe?: () => void; onSide?: () => void; dockExtras?: DockExtras }) {
-  const full = useHostAccess();
+  const full = useCUAccess();
   return (
     // The phone's sheet comes over the home page, which stays where it is (kumo, 2026-12-08: it was
     // shoved up as the list came); the sheet's foot key at the home's foot (home.tsx onList).

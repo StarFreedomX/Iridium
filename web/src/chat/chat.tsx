@@ -8,7 +8,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentProps }
 import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
 import type { Session } from "../api/types.gen";
-import { useHostAccess } from "../data";
+import { useCUAccess, useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
 import { LinkDot, useLinkStatus } from "../link";
 import { setCUScreenMode } from "./channel/custream";
@@ -140,6 +140,7 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
   // A guest sees only the channels it is in, where it adds agents and renames as a member does
   // (docs/access.md "成员"); its row's menu is its own (sessionActions).
   const full = useHostAccess();
+  const canCU = useCUAccess();
   // Desktop ⋯ holds only the session's own actions and colour tags; no 新建会话 here (kumo, 2026-12-05).
   // A phone's ⋯ puts 待办 first, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
   // ... 加个那个右上角的角标就行"), then 小电脑, 角色卡 and 全部已读 above them.
@@ -150,7 +151,7 @@ export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, o
     ...(onInbox ? [{ icon: <Inbox size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
     ...(onSheet
       ? [
-          ...(full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => setCUScreenMode(s.id, "open") }] : []),
+          ...(canCU && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => setCUScreenMode(s.id, "open") }] : []),
           ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
           allReadItem(),
         ]

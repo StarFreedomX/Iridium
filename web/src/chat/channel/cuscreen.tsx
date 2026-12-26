@@ -27,9 +27,9 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
-import type { App, CUAction, CUHostInfo, CUInput, CULiveState, PhoneInput } from "../../api/types.gen";
+import type { App, CUAction, Phones, CUHostInfo, CUInput, CULiveState, PhoneInput } from "../../api/types.gen";
 import { Choose, type ChooseOption } from "../../choose";
-import { cuHostsQ, useApps, useHostAccess, useMachines } from "../../data";
+import { phonesEntryQ, cuHostsQ, useApps, useCUAccess, useHostAccess, useMachines } from "../../data";
 import { t, useLang } from "../../i18n";
 import { phoneStateText } from "../../phones";
 import { KEY } from "../../rows";
@@ -121,6 +121,7 @@ interface StreamOpts {
   visible: boolean;
   paused: boolean;
   isPhone?: boolean;
+  usePhoneStream?: boolean;
   computer?: string;
   channel?: string;
   windowId?: number;
@@ -643,14 +644,10 @@ function useCUStream(
     };
     slot.subs.add(sub);
 
-    const wantUrl = api.cuStreamURL({
-      computer: opts.computer,
-      channel: opts.channel,
-      window: opts.windowId,
-      display: opts.displayId,
-      tier: opts.tier,
-      video: opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback,
-    });
+    const video = opts.isPhone && typeof VideoDecoder === "function" && !slot.videoFallback;
+    const wantUrl = opts.usePhoneStream && opts.computer
+      ? api.phoneStreamURL({ phone: opts.computer, video })
+      : api.cuStreamURL({ computer: opts.computer, channel: opts.channel, window: opts.windowId, display: opts.displayId, tier: opts.tier, video });
 
     if (slot.runningUrl !== wantUrl || (slot.ac === null && slot.retryTimer === undefined)) {
       startSlotStream(slot, wantUrl);
@@ -675,7 +672,7 @@ function useCUStream(
         }
       }
     };
-  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
+  }, [active, docVisible, hasTarget, slotKey, opts.visible, opts.paused, opts.isPhone, opts.usePhoneStream, opts.computer, opts.channel, opts.windowId, opts.displayId, opts.tier, canvasRef]);
 
   return stats;
 }
@@ -794,6 +791,10 @@ function HostFace({
   );
 }
 
+function phoneHostsOf(data: Phones | undefined, ownName: string): CUHostInfo[] {
+  return (data?.phones ?? []).filter((p) => p.use).map((p) => ({ host: ownName ? `${p.name}@${ownName}` : p.name, name: p.name, os: "android", kind: "phone", supported: true }));
+}
+
 /** Synthetic channel ID for toggling the live computer screen from the Home view. */
 export const CU_HOME = "__home__";
 
@@ -803,18 +804,22 @@ export function CUScreenKey({ id, hideIdleOnPhone = false }: { id: string; hideI
   useLang();
   const qc = useQueryClient();
   const full = useHostAccess();
+  const canCU = useCUAccess();
   const phone = useMedia(PHONE);
+  const appsData = useApps().data;
   const live = useCarried<CULiveState>(`cu:${id}`);
+  const memberPhones = useQuery({ ...phonesEntryQ, enabled: !full && canCU }).data;
   const mode = useCUScreenMode(id);
   const autoOn = useCUScreenAuto();
   const dismissedSeq = useCUDismissedSeq(id);
   const ahead = useAhead(() => {
     if (full) void qc.prefetchQuery(cuHostsQ);
   }, [qc, full]);
-  if (!full) return null;
+  if (!canCU) return null;
 
-  const shown = isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq);
-  const active = id !== CU_HOME && !!live?.active;
+  const canSeeLive = full || (!!live?.host && phoneHostsOf(memberPhones, appsData?.ownName ?? "").some((h) => h.host === live.host));
+  const active = id !== CU_HOME && !!live?.active && canSeeLive;
+  const shown = isCUScreenShown(mode, autoOn, active, live?.seq ?? 0, dismissedSeq);
   if (phone && hideIdleOnPhone && !shown && !active) return null;
 
   return (
@@ -868,8 +873,10 @@ export function CUScreenOverlay({
 }) {
   useLang();
   const full = useHostAccess();
+  const canCU = useCUAccess();
   const phone = useMedia(PHONE);
-  const apps = useApps().data?.apps;
+  const appsData = useApps().data;
+  const apps = appsData?.apps;
   const machines = useMachines();
   const live = useCarried<CULiveState>(`cu:${id}`);
   const mode = useCUScreenMode(id);
@@ -913,7 +920,10 @@ export function CUScreenOverlay({
   }
 
   const hostsQuery = useQuery({ ...cuHostsQ, enabled: full });
-  const hosts = hostsQuery.data ?? [];
+  const memberPhonesQ = useQuery({ ...phonesEntryQ, enabled: !full && canCU });
+  const hosts = useMemo(() => (full ? (hostsQuery.data ?? []) : phoneHostsOf(memberPhonesQ.data, appsData?.ownName ?? "")), [full, hostsQuery.data, memberPhonesQ.data, appsData?.ownName]);
+  const hostsFetched = full ? hostsQuery.isFetched : memberPhonesQ.isFetched;
+  const canSeeLive = full || (!!live?.host && hosts.some((h) => h.host === live.host));
 
   const asideRef = useRef<HTMLElement>(null);
   const boundsRef = useRef<HTMLDivElement>(null);
@@ -979,7 +989,7 @@ export function CUScreenOverlay({
     y: 0.5,
   });
 
-  const visible = full && (forceVisible || isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active, live?.seq ?? 0, dismissedSeq));
+  const visible = canCU && (forceVisible || isCUScreenShown(mode, autoOn, id !== CU_HOME && !!live?.active && canSeeLive, live?.seq ?? 0, dismissedSeq));
   const liveSeq = live?.seq ?? 0;
   const onOutsideDismissRef = useRef(onOutsideDismiss);
   onOutsideDismissRef.current = onOutsideDismiss;
@@ -1016,17 +1026,17 @@ export function CUScreenOverlay({
 
   // Build host list options for Choose (including live?.host when not yet probed or temporarily missing).
   const allHosts = useMemo<CUHostInfo[]>(() => {
-    if (!live?.host || hosts.some((h) => h.host === live.host)) return hosts;
+    if (!canSeeLive || !live?.host || hosts.some((h) => h.host === live.host)) return hosts;
     return [
       {
         host: live.host,
         name: hostShort(live.host),
         os: live.os,
-        supported: !hostsQuery.isFetched,
+        supported: !hostsFetched,
       },
       ...hosts,
     ];
-  }, [hosts, live?.host, live?.os, hostsQuery.isFetched]);
+  }, [canSeeLive, hosts, live?.host, live?.os, hostsFetched]);
 
   // Default host resolution: user pick -> channel's live host -> far channel's node host -> first supported host.
   const farNodeId = farNode(id);
@@ -1037,15 +1047,15 @@ export function CUScreenOverlay({
 
   const effectivePicked = pickedHost && allHosts.some((h) => h.host === pickedHost) ? pickedHost : "";
   const defaultHost =
-    live?.host ||
+    (canSeeLive && live?.host) ||
     (farNodeName ? hosts.find((h) => h.supported && h.host === `host@${farNodeName}`)?.host : "") ||
     hosts.find((h) => h.supported)?.host ||
     "";
   const effectiveHost = effectivePicked || defaultHost;
-  const followChannelTarget = !effectivePicked && (!live?.host || effectiveHost === live.host);
+  const followChannelTarget = !effectivePicked && canSeeLive && (!live?.host || effectiveHost === live.host);
   const effectiveWindow = followChannelTarget ? (live?.windowId ?? 0) : 0;
   const effectiveDisplay = followChannelTarget ? (live?.displayId ?? 0) : 0;
-  const streamChannel = !effectivePicked && !!live?.host ? id : undefined;
+  const streamChannel = !effectivePicked && canSeeLive && !!live?.host ? id : undefined;
   const hasTarget = !!(effectiveHost || streamChannel);
 
   const selectedInfo = allHosts.find((h) => h.host === effectiveHost);
@@ -1055,6 +1065,7 @@ export function CUScreenOverlay({
     visible,
     paused,
     isPhone: knownPhone,
+    usePhoneStream: !full,
     computer: effectiveHost || undefined,
     channel: streamChannel,
     windowId: effectiveWindow,

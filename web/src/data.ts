@@ -248,6 +248,12 @@ export const canUseAll = (me?: Partial<Pick<Me, "all" | "admin" | "bash" | "mast
 /** The names in the pool (GET utils/names; access.NeedUser): one given all the groups. */
 export const readsNames = (me?: Pick<Me, "all"> | null) => !!me?.all;
 export const useHostAccess = () => canUseHost(useMe().data);
+export function useCUAccess(): boolean {
+  const host = useHostAccess();
+  const hasPc = useMachines().length > 0;
+  const phones = useQuery({ ...phonesEntryQ, enabled: !host && hasPc }).data;
+  return host || (hasPc && !!phones?.phones.some((p) => p.use));
+}
 export const useAllAccess = () => canUseAll(useMe().data);
 
 /** 访客模式 changed while the page is open (docs/access.md "成员"; kumo, 2026-12-02: a login made a
@@ -319,6 +325,7 @@ export function useGuestFollow() {
 
 export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone((api) => api.apps())) };
 export const phonesQ = { queryKey: ["phones"] as const, queryFn: asked((api) => api.phones()), staleTime: 10_000 };
+export const phonesEntryQ = { ...phonesQ, staleTime: 5 * 60_000, refetchOnWindowFocus: false };
 export const phonesAhead = (qc: QueryClient) => void qc.prefetchQuery(phonesQ);
 const appsOff = { ...appsQ, enabled: false };
 /** A linked Iridium's folder groups and what waits on a person there, as its stream would carry
