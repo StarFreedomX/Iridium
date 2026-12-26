@@ -3,7 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -266,5 +270,41 @@ func TestPhoneFollowsComputerTransferAndDelete(t *testing.T) {
 	}
 	if len(pa.Users) != 0 || pa.Master != "" {
 		t.Fatalf("expected phone roster cleared after computer delete, got %+v", pa)
+	}
+}
+
+func TestADBCommonFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX host fallback test")
+	}
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "Android", "Sdk", "platform-tools")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	adbBin := filepath.Join(binDir, "adb")
+	if err := os.WriteFile(adbBin, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("HOME", dir)
+	got, err := resolveHostADB("")
+	if err != nil || got != adbBin {
+		t.Fatalf("auto fallback: got (%q, %v), want (%q, nil)", got, err, adbBin)
+	}
+	if _, err := resolveHostADB(filepath.Join(dir, "missing-adb")); !errors.Is(err, errNoADB) {
+		t.Fatalf("explicit missing path: got %v, want errNoADB", err)
+	}
+	if sh := remoteADBLine("linux", "", "shell", "echo a'b c"); !strings.Contains(sh, `"$HOME/"'Android/Sdk/platform-tools/adb'`) || !strings.Contains(sh, `'echo a'\''b c'`) {
+		t.Fatalf("unexpected posix line: %s", sh)
+	}
+	if ps := remoteADBLine("windows", "", "shell", "echo a'b c"); !strings.Contains(ps, "Test-Path -LiteralPath $x -PathType Leaf") || !strings.Contains(ps, "'echo a''b c'") {
+		t.Fatalf("unexpected ps line: %s", ps)
+	}
+	if shExp := remoteADBLine("linux", "/opt/my dir/it's/adb", "devices"); !strings.Contains(shExp, `'/opt/my dir/it'\''s/adb'`) || strings.Contains(shExp, "$HOME") {
+		t.Fatalf("unexpected explicit posix line: %s", shExp)
+	}
+	if psExp := remoteADBLine("windows", `C:\my dir\it's\adb.exe`, "devices"); !strings.Contains(psExp, `'C:\my dir\it''s\adb.exe'`) || strings.Contains(psExp, "LOCALAPPDATA") {
+		t.Fatalf("unexpected explicit ps line: %s", psExp)
 	}
 }
