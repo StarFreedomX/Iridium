@@ -16,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
+	"github.com/kumoSleeping/iridium/internal/ctx/ledger"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/route"
@@ -492,7 +493,7 @@ func TestQuotaBack(t *testing.T) {
 			t.Fatalf("woken %d times", n)
 		}
 		got := g.ss.given("a")[0]
-		if !strings.HasPrefix(got.text, "<iridium>\n") || !strings.Contains(got.text, "quota is back") || !strings.Contains(got.text, "room c1") {
+		if !strings.HasPrefix(got.text, "<iridium>\n") || !strings.Contains(got.text, "quota is back") || !strings.Contains(got.text, "ir read") || !strings.Contains(got.text, "do not repeat it") || !strings.Contains(got.text, "room c1") {
 			t.Errorf("woken with:\n%s", got.text)
 		}
 		if open := g.rt.Open("a"); len(open) != 1 || open[0].Channel != "c1" || open[0].Seq != 1 || open[0].Input != got.input {
@@ -507,6 +508,206 @@ func TestQuotaBack(t *testing.T) {
 		synctest.Wait()
 		if len(g.ss.given("a")) != n {
 			t.Errorf("woken though let go on: %+v", g.ss.given("a")[n:])
+		}
+
+		// Quota-exhausted turn that spoke (like agy/Claude) must not cancel its own pending wake.
+		g.channel("c2", 1, "a")
+		g.called("a", "t4", "c1", 1)
+		g.notice("a", "t4", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", "t4", session.Notice{Kind: session.NoticeMessage, Text: "quota reached"})
+		g.notice("a", "t4", session.Notice{Kind: session.NoticeQuota, Resets: time.Now().Add(time.Hour).UnixMilli()})
+		g.notice("a", "t4", session.Notice{Kind: session.NoticeTurnEnd})
+		synctest.Wait()
+		if l, _ := g.r.ledger.SessionLedger("a"); l.Back == nil || l.Back.Channel != "c1" {
+			t.Fatalf("quota turn canceled its own wake: %+v", l.Back)
+		}
+
+		// A normal turn in another channel (c2) must not cancel c1's pending quota wake.
+		g.called("a", "t5", "c2", 1)
+		g.notice("a", "t5", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", "t5", session.Notice{Kind: session.NoticeMessage, Text: "done in c2"})
+		g.notice("a", "t5", session.Notice{Kind: session.NoticeTurnEnd})
+		synctest.Wait()
+		if l, _ := g.r.ledger.SessionLedger("a"); l.Back == nil || l.Back.Channel != "c1" {
+			t.Fatalf("other channel turn canceled c1 wake: %+v", l.Back)
+		}
+
+		// Keep restart, approval, credential, and terminal continuations in c1 intact when a normal turn finishes.
+		future := time.Now().Add(2 * time.Hour).UnixMilli()
+		l, _ := g.r.ledger.SessionLedger("a")
+		extra := []*ledger.Back{
+			{Channel: "c1", Seq: 1, Turn: "r1", ResumeInput: "ri-r", At: future, Restart: true},
+			{Channel: "c1", Seq: 1, Turn: "g1", ResumeInput: "ri-g", At: future, Grant: "gr1"},
+			{Channel: "c1", Seq: 1, Turn: "a1", ResumeInput: "ri-a", At: future, ApprovalKind: "confirm"},
+			{Channel: "c1", Seq: 1, Turn: "k1", ResumeInput: "ri-k", At: future, Credential: "cred1"},
+			{Channel: "c1", Seq: 1, Turn: "m1", ResumeInput: "ri-m", At: future, Terminal: "t-1"},
+			{Channel: "c1", Seq: 1, Turn: "x1", ResumeInput: "ri-x", At: future, Ir: "peer-1"},
+		}
+		cur := l.Back
+		for cur.Next != nil {
+			cur = cur.Next
+		}
+		for _, e := range extra {
+			cur.Next = e
+			cur = e
+		}
+		if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
+			t.Fatal(err)
+		}
+
+		// A normal turn finishing in c1 cancels only the pure quota wake for c1.
+		g.called("a", "t6", "c1", 1)
+		g.notice("a", "t6", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", "t6", session.Notice{Kind: session.NoticeMessage, Text: "recovered in c1"})
+		g.notice("a", "t6", session.Notice{Kind: session.NoticeTurnEnd})
+		synctest.Wait()
+		l, _ = g.r.ledger.SessionLedger("a")
+		var kept []string
+		for b := l.Back; b != nil; b = b.Next {
+			if isQuotaBack(*b) && b.Channel == "c1" {
+				t.Fatalf("pure quota wake in c1 was not canceled: %+v", b)
+			}
+			kept = append(kept, b.Turn)
+		}
+		for _, want := range []string{"r1", "g1", "a1", "k1", "m1", "x1"} {
+			if !slices.Contains(kept, want) {
+				t.Fatalf("lost non-quota continuation %s: kept=%v", want, kept)
+			}
+		}
+
+		// Failing 3 times in the same channel before recovery keeps only the latest pure-quota wait;
+		// same-turn re-entry keeps its fixed ResumeInput; another channel's wait and non-quota waits stay.
+		n0 := len(g.ss.given("a"))
+		failAt := func(turn, ch string, d time.Duration) {
+			g.called("a", turn, ch, 1)
+			g.notice("a", turn, session.Notice{Kind: session.NoticeTurnStart})
+			g.notice("a", turn, session.Notice{Kind: session.NoticeQuota, Resets: time.Now().Add(d).UnixMilli()})
+			g.notice("a", turn, session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
+		}
+		failAt("c2q", "c2", 100*time.Minute)
+		failAt("f1", "c1", 20*time.Minute)
+		failAt("f2", "c1", 30*time.Minute)
+		failAt("f3", "c1", 40*time.Minute)
+		synctest.Wait()
+		var resumeID string
+		l, _ = g.r.ledger.SessionLedger("a")
+		for b := l.Back; b != nil; b = b.Next {
+			if b.Turn == "f3" {
+				resumeID = b.ResumeInput
+			}
+		}
+		if resumeID == "" {
+			t.Fatalf("missing f3 continuation: %+v", l.Back)
+		}
+		// Same-turn re-entry updates reset time without changing ResumeInput.
+		g.notice("a", "f3", session.Notice{Kind: session.NoticeQuota, Resets: time.Now().Add(42 * time.Minute).UnixMilli()})
+		synctest.Wait()
+		l, _ = g.r.ledger.SessionLedger("a")
+		var c1Quota []string
+		kept = nil
+		for b := l.Back; b != nil; b = b.Next {
+			kept = append(kept, b.Turn)
+			if isQuotaBack(*b) && b.Channel == "c1" {
+				c1Quota = append(c1Quota, b.Turn)
+				if b.ResumeInput != resumeID {
+					t.Fatalf("same-turn re-entry changed ResumeInput: got %q want %q", b.ResumeInput, resumeID)
+				}
+			}
+		}
+		if !slices.Equal(c1Quota, []string{"f3"}) {
+			t.Fatalf("expected only latest c1 pure-quota wait [f3], got %v (all=%v)", c1Quota, kept)
+		}
+		for _, want := range []string{"c2q", "r1", "g1", "a1", "k1", "m1", "x1"} {
+			if !slices.Contains(kept, want) {
+				t.Fatalf("dedup dropped unrelated continuation %s: kept=%v", want, kept)
+			}
+		}
+
+		// Past f1 and f2 reset times (+QuotaMargin): nothing wakes yet.
+		time.Sleep(35 * time.Minute)
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != n0 {
+			t.Fatalf("superseded waits woke early: %+v", got[n0:])
+		}
+		// Past f3 reset time (+QuotaMargin): wakes once, then hits quota again for +30m.
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != n0+1 {
+			t.Fatalf("expected 1 wake at f3 reset, got %d", len(got)-n0)
+		}
+		failAt("f4", "c1", 30*time.Minute)
+		time.Sleep(10 * time.Minute)
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != n0+1 {
+			t.Fatalf("expected still 1 wake before f4 reset, got %d", len(got)-n0)
+		}
+		time.Sleep(25 * time.Minute)
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != n0+2 {
+			t.Fatalf("expected 1 wake at f4 reset, got %d", len(got)-n0)
+		}
+		l, _ = g.r.ledger.SessionLedger("a")
+		kept = nil
+		for b := l.Back; b != nil; b = b.Next {
+			kept = append(kept, b.Turn)
+		}
+		for _, want := range []string{"c2q", "r1", "g1", "a1", "k1", "m1", "x1"} {
+			if !slices.Contains(kept, want) {
+				t.Fatalf("lost continuation %s after f4 wake: kept=%v", want, kept)
+			}
+		}
+
+		// A delayed normal turn end (seq 1) must not cancel a newer quota wait (seq 2) registered
+		// while the previous turn's finish callback was blocked on the answers queue.
+		n1 := len(g.ss.given("a"))
+		g.called("a", "prev", "c1", 1)
+		g.notice("a", "prev", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", "prev", session.Notice{Kind: session.NoticeMessage, Text: "done prev"})
+		holdStarted := make(chan struct{})
+		release := make(chan struct{})
+		g.r.answers.add("a", func() {
+			close(holdStarted)
+			<-release
+		})
+		<-holdStarted
+		g.notice("a", "prev", session.Notice{Kind: session.NoticeTurnEnd})
+		g.called("a", "nextQ", "c1", 2)
+		g.notice("a", "nextQ", session.Notice{Kind: session.NoticeQuota, Resets: time.Now().Add(10 * time.Minute).UnixMilli()})
+		close(release)
+		synctest.Wait()
+		l, _ = g.r.ledger.SessionLedger("a")
+		foundNext := false
+		for b := l.Back; b != nil; b = b.Next {
+			if b.Turn == "nextQ" && b.Seq == 2 {
+				foundNext = true
+			}
+		}
+		if !foundNext {
+			t.Fatalf("delayed prev turn end canceled higher-seq quota wait nextQ: %+v", l.Back)
+		}
+		// Seq 0 present in chs clears a seq 0 wait while keeping higher-seq waits (seq 2).
+		l.Back = &ledger.Back{Channel: "c1", Seq: 0, Turn: "z0", ResumeInput: "ri-z0", At: time.Now().Add(45 * time.Minute).UnixMilli(), Next: l.Back}
+		if err := g.r.ledger.PutSessionLedger("a", l); err != nil {
+			t.Fatal(err)
+		}
+		g.r.clearQuotaBacks("a", "turn0", map[string]int64{"c1": 0})
+		l, _ = g.r.ledger.SessionLedger("a")
+		foundNext = false
+		for b := l.Back; b != nil; b = b.Next {
+			if b.Turn == "z0" {
+				t.Fatalf("seq 0 wait was not cleared by chs[c1]=0")
+			}
+			if b.Turn == "nextQ" {
+				foundNext = true
+			}
+		}
+		if !foundNext {
+			t.Fatalf("chs[c1]=0 cleared higher-seq wait nextQ")
+		}
+		time.Sleep(12 * time.Minute)
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != n1+1 || !strings.Contains(got[n1].text, "room c1") {
+			t.Fatalf("expected nextQ (c1) to wake once after prev turn finished, got %+v", got[n1:])
 		}
 	})
 }

@@ -5,16 +5,14 @@ package api
 // images by name ("frame", "scene-dark"), each as it is fetched (GET internal/packs/{id}/{file}),
 // its version in it. Colors: a colour by place, whose hue alone is taken. Drift: which way "fall"
 // goes. By: who imported it (a person's or an agent's ID), "" for one put in the folder by hand.
-// Builtin: one of Iridium's own, which is not deleted.
 type Pack struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name"`
-	Slots   []string          `json:"slots"`
-	Files   map[string]string `json:"files"`
-	Colors  map[string]string `json:"colors,omitempty"`
-	Drift   string            `json:"drift,omitempty"`
-	By      string            `json:"by,omitempty"`
-	Builtin bool              `json:"builtin,omitempty"`
+	ID     string            `json:"id"`
+	Name   string            `json:"name"`
+	Slots  []string          `json:"slots"`
+	Files  map[string]string `json:"files"`
+	Colors map[string]string `json:"colors,omitempty"`
+	Drift  string            `json:"drift,omitempty"`
+	By     string            `json:"by,omitempty"`
 }
 
 // Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the

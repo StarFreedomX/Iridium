@@ -92,13 +92,14 @@ func TestOfflineSweep(t *testing.T) {
 func TestContinuationReceipts(t *testing.T) {
 	g := newRig(t)
 	g.channel("c1", 2, "a")
+	g.channel("c2", 1, "a")
 	g.withFacts("a")
 	g.r.backs.close()
 	g.r.ledger = g.st
 	for _, c := range []route.Call{
 		{Session: "a", Input: "first", Turn: "t1", Channel: "c1", Seq: 1},
 		{Session: "a", Input: "aside", Turn: "t1", Channel: "c1", Seq: 2},
-		{Session: "a", Input: "next", Turn: "t2", Channel: "c1", Seq: 3},
+		{Session: "a", Input: "next", Turn: "t2", Channel: "c2", Seq: 1},
 	} {
 		if _, err := g.rt.Add(c); err != nil {
 			t.Fatal(err)

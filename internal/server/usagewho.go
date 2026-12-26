@@ -188,14 +188,22 @@ func (s *Server) keepCallerFace(link, whose, who, ref string) {
 		defer s.faceTakes.Delete(id)
 		var img []byte
 		if ref != "" {
-			if s.links == nil {
-				return
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 			var err error
-			if img, err = s.links.Image(ctx, link, ref); err != nil {
-				s.logf("server: usage: the face of %s at link %s: %v", id, link, err)
+			if link != "" && s.links != nil {
+				img, err = s.links.Image(ctx, link, ref)
+			} else if s.linkc != nil {
+				if lid, ok := s.linkc.Of(whose); ok {
+					img, err = s.linkc.Image(ctx, lid, ref)
+				} else {
+					return
+				}
+			} else {
+				return
+			}
+			if err != nil {
+				s.logf("server: usage: the face of %s at link %s: %v", id, cmpOr(link, whose), err)
 				return // asked again with the next call
 			}
 		}
@@ -206,7 +214,7 @@ func (s *Server) keepCallerFace(link, whose, who, ref string) {
 		} else {
 			face, v, merr := gate.MakeAvatar(img)
 			if merr != nil {
-				s.logf("server: usage: the face of %s at link %s: %v", id, link, merr)
+				s.logf("server: usage: the face of %s at link %s: %v", id, cmpOr(link, whose), merr)
 			} else {
 				err = s.st.PutAvatar(key, face, v)
 			}
@@ -216,6 +224,12 @@ func (s *Server) keepCallerFace(link, whose, who, ref string) {
 		}
 		if err != nil {
 			s.logf("server: usage: keeping the face of %s: %v", id, err)
+			return
+		}
+		if !s.closed.Load() {
+			s.publishBinds()
+			s.cardsChanged(true)
+			s.terminalsChanged()
 		}
 	}()
 }

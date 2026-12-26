@@ -252,17 +252,19 @@ func Receives(set []string, sender string) bool {
 	return false
 }
 
-// Paired is set with the other login of each bound pair one of its entries is (pair: a login's
-// other, both ways; docs/link.md "账号绑定"), so either login of the one person is in it as the
-// other is. set itself where it names none.
-func Paired(set []string, pair map[string]string) []string {
+// Paired is set with the other logins of each bound set one of its entries is (pair: a login's
+// bound counterparts; docs/link.md "账号绑定"), so any login of the one person is in it as another
+// is. set itself where it names none.
+func Paired(set []string, pair map[string][]string) []string {
 	var out []string
 	for _, e := range set {
-		if o, ok := pair[e]; ok && !slices.Contains(set, o) && !slices.Contains(out, o) {
-			if out == nil {
-				out = slices.Clone(set)
+		for _, o := range pair[e] {
+			if !slices.Contains(set, o) && !slices.Contains(out, o) {
+				if out == nil {
+					out = slices.Clone(set)
+				}
+				out = append(out, o)
 			}
-			out = append(out, o)
 		}
 	}
 	if out == nil {
@@ -272,7 +274,7 @@ func Paired(set []string, pair map[string]string) []string {
 }
 
 // PairedOn is on with each message subscription's senders Paired. on itself where none changes.
-func PairedOn(on []api.Trigger, pair map[string]string) []api.Trigger {
+func PairedOn(on []api.Trigger, pair map[string][]string) []api.Trigger {
 	if len(pair) == 0 {
 		return on
 	}

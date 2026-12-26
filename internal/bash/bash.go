@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"mvdan.cc/sh/v3/expand"
@@ -97,6 +98,8 @@ type shell struct {
 
 	mu    sync.Mutex
 	subst map[string]chan struct{} // process substitutions' files, closed once written
+
+	echoes atomic.Bool // the script may have a function named echo
 }
 
 func (sh *shell) run(ctx context.Context, script string, o Options, stdout, stderr io.Writer) int {
@@ -116,6 +119,12 @@ func (sh *shell) run(ctx context.Context, script string, o Options, stdout, stde
 		return 2
 	}
 	splitNames(file, o.Env)
+	syntax.Walk(file, func(n syntax.Node) bool {
+		if f, ok := n.(*syntax.FuncDecl); ok && f.Name != nil && f.Name.Value == "echo" {
+			sh.echoes.Store(true)
+		}
+		return true
+	})
 	r, err := interp.New(
 		interp.Dir(o.Dir),
 		interp.Env(expand.ListEnviron(o.Env...)),
@@ -205,6 +214,13 @@ func (sh *shell) call(ctx context.Context, args []string) ([]string, error) {
 		if len(args) > 1 && args[1] != "-v" {
 			return append([]string{"/bin/printf"}, args[1:]...), nil
 		}
+	case "eval", "source", ".":
+		sh.echoes.Store(true) // not seen here
+	case "echo":
+		// The interpreter's own writes word by word: jobs that speak at once would mix theirs.
+		if text, ok := echoed(args[1:]); ok && !sh.echoes.Load() {
+			return []string{"builtin", "printf", "%s", text}, nil
+		}
 	case "wait":
 		return sh.jobs.named(args), nil
 	case "kill":
@@ -214,6 +230,22 @@ func (sh *shell) call(ctx context.Context, args []string) ([]string, error) {
 		}
 	}
 	return args, nil
+}
+
+var echoFlags = regexp.MustCompile(`^-[neE]+$`)
+
+// echoed is what echo writes; false with -e, which the interpreter writes at once itself.
+func echoed(args []string) (string, bool) {
+	end := "\n"
+	for ; len(args) > 0 && echoFlags.MatchString(args[0]); args = args[1:] {
+		if strings.Contains(args[0], "e") {
+			return "", false
+		}
+		if strings.Contains(args[0], "n") {
+			end = ""
+		}
+	}
+	return strings.Join(args, " ") + end, true
 }
 
 // exec runs what is no builtin and no function: this package's program by that name, else the

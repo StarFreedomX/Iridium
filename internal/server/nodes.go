@@ -183,6 +183,7 @@ const (
 	placeComputer                  // a computer's app here
 	placeNode                      // another Iridium linked here: what it shares (Server.nodeFolder)
 	placeCaller                    // a computer of the Iridium that called the caller's turn (callerFiles)
+	placePhone                     // an Android phone attached here or to a computer here
 )
 
 // placeAt is a place's prefix resolved (placeRef). ID: "" this node's host, a computer's app ID
@@ -257,6 +258,9 @@ func (s *Server) placeRef(c caller, ref string) (placeAt, error) {
 	case id == "":
 		cid, found := s.findComputer(comp)
 		if !found {
+			if ph, ok := s.findPhoneByName(comp); ok {
+				return placeAt{ID: ph.ID, Kind: placePhone}, nil
+			}
 			if info, ok := s.gate().FindAppWhere(comp, isNode); ok {
 				return placeAt{Kind: placeComputer}, place.Whole(ref, place.At("", info.Name))
 			}
@@ -373,6 +377,9 @@ func (s *Server) placeOf(c caller, p string) (placeAt, string, error) {
 		return placeAt{}, "", s.bareWhole(c, p)
 	}
 	at, err := s.placeRef(c, name)
+	if err == nil && at.Kind == placePhone {
+		return placeAt{}, "", s.phoneNoTermErr(name, at.ID)
+	}
 	return at, path, err
 }
 

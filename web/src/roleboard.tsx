@@ -166,7 +166,7 @@ export function RoleBoard({
               onScroll={(e) => {
                 roleScroll.current = e.currentTarget.scrollTop;
               }}
-              className={cn(!flat && "win-reach win-foot no-bar min-h-0 flex-1 overflow-y-auto overscroll-y-contain")}
+              className={cn(!flat && "min-h-0 flex-1")}
             >
               <OpenRole.Provider value={open}>
                 <DeckHeading

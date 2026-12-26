@@ -11,6 +11,8 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/hub"
+	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/store/storetest"
 )
 
 func TestOpenCodeGoQuotaByProvider(t *testing.T) {
@@ -342,5 +344,29 @@ func TestQuotaOfIsolatesMultiAccountLiveSessions(t *testing.T) {
 	qb, err := m.QuotaOf("sb")
 	if err != nil || qb == nil || qb.Account != "acct-b" || qb.Windows[0].Percent != 85 {
 		t.Fatalf("QuotaOf(sb) = %+v, %v; want acct-b 85%%", qb, err)
+	}
+}
+
+// Each read of an account's quota goes to the store's readings, under the login it was read of.
+func TestQuotaReadIsRecorded(t *testing.T) {
+	cfg := config.Default()
+	cfg.StateDir = t.TempDir()
+	path := filepath.Join(cfg.StateDir, "iridium.db")
+	st, err := store.Open(storetest.Seeded(t, path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := &Manager{o: Options{Config: cfg, Hub: hub.New(), Logf: t.Logf, Store: st}, quota: map[string]keptQuota{}}
+	m.setQuotaFor(api.AgentQuota{Agent: api.AgentAgy}, &agent.Usage{Windows: []api.QuotaWindow{{Group: "weekly", Model: "Gemini", Percent: 12.5}}}, "mark")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var login, model string
+	var percent float64
+	if err := db.QueryRow(`SELECT login, model, percent FROM quota_readings`).Scan(&login, &model, &percent); err != nil || login != "mark" || model != "Gemini" || percent != 12.5 {
+		t.Fatalf("reading %q %q %v: %v", login, model, percent, err)
 	}
 }

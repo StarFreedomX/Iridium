@@ -21,9 +21,11 @@ type Bind struct {
 	Peer        string    `json:"peer"`
 	PeerName    string    `json:"peerName"`
 	State       BindState `json:"state"`
+	Via         string    `json:"via,omitempty"`
 	NameNode    string    `json:"nameNode,omitempty"`
 	FaceNode    string    `json:"faceNode,omitempty"`
 	GitHubNode  string    `json:"githubNode,omitempty"`
+	LooksAt     int64     `json:"looksAt,omitempty"`
 	Name        string    `json:"name"`
 	Avatar      string    `json:"avatar,omitempty"`
 	HereName    string    `json:"hereName"`
@@ -43,13 +45,27 @@ type NewBind struct {
 	There string `json:"there"`
 }
 
-// BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's pair with There
-// shows, whose GitHub account it acts by (a node ID of the two; "" as it is). The same at both nodes.
+// BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's bound set shows
+// (a node ID of the set; "" as it is), and whose GitHub account the pair with There acts by.
 type BindLooks struct {
-	There      string `json:"there"`
+	There      string `json:"there,omitempty"`
 	NameNode   string `json:"nameNode,omitempty"`
 	FaceNode   string `json:"faceNode,omitempty"`
 	GitHubNode string `json:"githubNode,omitempty"`
+}
+
+// BindEdge is one direct bound pair of the reporting node's own login Here ("<node>/<login>")
+// with There ("<other>/<login>"), told to linked peers (PeerBind Op "edges") so a node linked
+// to both ends verifies the edge from both and closes the person's bound set.
+type BindEdge struct {
+	Here       string `json:"here"`
+	There      string `json:"there"`
+	Name       string `json:"name,omitempty"`
+	Avatar     string `json:"avatar,omitempty"`
+	NameNode   string `json:"nameNode,omitempty"`
+	FaceNode   string `json:"faceNode,omitempty"`
+	GitHubNode string `json:"githubNode,omitempty"`
+	LooksAt    int64  `json:"looksAt,omitempty"`
 }
 
 // BindGitHub is GET /v1/internal/binds/github?there=: the GitHub account of each login of the
@@ -106,4 +122,6 @@ type PeerBind struct {
 	FaceNode string       `json:"faceNode,omitempty"`
 	// GitHubNode is left out where none is chosen: an Iridium before it refuses the field.
 	GitHubNode string `json:"githubNode,omitempty"`
+	// Edges: Op "edges" alone, the direct bound pairs of the sending node's own logins.
+	Edges []BindEdge `json:"edges,omitempty"`
 }

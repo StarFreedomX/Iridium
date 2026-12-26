@@ -54,9 +54,7 @@ func (s *Server) packList() []api.Pack {
 		s.logf("packs: %v", err)
 	}
 	for i := range l {
-		if !l[i].Builtin {
-			l[i].By = bys[l[i].ID]
-		}
+		l[i].By = bys[l[i].ID]
 	}
 	return l
 }
@@ -70,7 +68,24 @@ func (s *Server) packsChanged() {
 		s.logf("packs: %v", err)
 		return
 	}
-	out := api.Packs{Packs: s.packList(), Worn: worn}
+	list := s.packList()
+	have := make(map[string]bool, len(list))
+	for _, x := range list {
+		have[x.ID] = true
+	}
+	clean := make(map[string][]string, len(worn))
+	for who, ids := range worn {
+		var kept []string
+		for _, id := range ids {
+			if have[id] {
+				kept = append(kept, id)
+			}
+		}
+		if len(kept) > 0 {
+			clean[who] = kept
+		}
+	}
+	out := api.Packs{Packs: list, Worn: clean}
 	s.linkFeed.Set(packsKey, s.ownPacks(out))
 	s.addFarPacks(&out)
 	s.hub.Set(packsKey, out)
@@ -116,8 +131,7 @@ func (s *Server) receivePacks(app string, p api.Packs) {
 	s.packsChanged()
 }
 
-// addFarPacks adds to p what the linked Iridiums' own have on: a pack built in here too is this
-// one's, any other "<node>/<id>".
+// addFarPacks adds to p what the linked Iridiums' own have on, each pack namespaced as "<node>/<id>".
 func (s *Server) addFarPacks(p *api.Packs) {
 	kept, err := s.st.KeptUnder(farPacks)
 	if err != nil {
@@ -128,16 +142,16 @@ func (s *Server) addFarPacks(p *api.Packs) {
 		if json.Unmarshal([]byte(kept[key]), &far) != nil {
 			continue
 		}
+		prefix := strings.TrimPrefix(key, farPacks) + "/"
 		as := map[string]string{}
 		for _, x := range far.Packs {
-			at := x.ID
-			if !x.Builtin || !s.packs.Own(at) {
-				at = strings.TrimPrefix(key, farPacks) + "/" + x.ID
+			at := prefix + x.ID
+			as[x.ID] = at
+			x.ID = at
+			if x.Files == nil {
+				x.Files = map[string]string{}
 			}
-			if as[x.ID] = at; at != x.ID {
-				x.ID = at
-				p.Far = append(p.Far, x)
-			}
+			p.Far = append(p.Far, x)
 		}
 		for who, ids := range far.Worn {
 			var on []string
@@ -146,7 +160,9 @@ func (s *Server) addFarPacks(p *api.Packs) {
 					on = append(on, at)
 				}
 			}
-			p.Worn[who] = on
+			if len(on) > 0 {
+				p.Worn[who] = on
+			}
 		}
 	}
 }
@@ -160,6 +176,12 @@ func (s *Server) packsFor(c caller, v []byte) []byte {
 	var p api.Packs
 	if json.Unmarshal(v, &p) != nil {
 		return v
+	}
+	if p.Packs == nil {
+		p.Packs = []api.Pack{}
+	}
+	if p.Worn == nil {
+		p.Worn = map[string][]string{}
 	}
 	sees := s.userFilter(c)
 	reads := map[string]bool{}
@@ -265,9 +287,6 @@ func (s *Server) packOwner(c caller) string {
 
 // changesPack is an error unless c may replace or delete pack id: who imported it, or a manager.
 func (s *Server) changesPack(c caller, id string) error {
-	if s.packs.Own(id) {
-		return fault.New(fault.PackTaken, id+" is Iridium's own pack; import yours by another id")
-	}
 	if s.panel(c) {
 		return nil
 	}
@@ -349,7 +368,7 @@ func (s *Server) packDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := s.packs.Drop(id)
-	if err = cmp.Or(err, s.st.SetPackBy(id, "")); err != nil {
+	if err = cmp.Or(err, s.st.SetPackBy(id, ""), s.st.DropWornPack(id)); err != nil {
 		s.error(w, r, err)
 		return
 	}

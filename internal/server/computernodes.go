@@ -65,8 +65,8 @@ func (s *Server) answersFor(node string, id gate.Identity) bool {
 
 // boundAt: who, a person here, has an account bound at node.
 func (s *Server) boundAt(who, node string) bool {
-	return slices.ContainsFunc(s.bindRows(), func(b store.Bind) bool {
-		return b.State == store.BindBound && b.Here == who && b.Peer == node
+	return slices.ContainsFunc(s.boundAll(), func(b store.Bind) bool {
+		return b.Here == who && b.Peer == node
 	})
 }
 

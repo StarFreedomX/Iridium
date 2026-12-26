@@ -36,6 +36,17 @@ func (s *Server) rosterRole(c caller, machine string, list store.MachineAccess) 
 	if machine == store.Host {
 		return c.Host() || list.Master != "" && who == list.Master, s.canHost(c)
 	}
+	if phoneID, isPhone := strings.CutPrefix(machine, store.PhonePrefix); isPhone {
+		if s.st == nil {
+			return false, store.Access{}
+		}
+		ph, err := s.st.Phone(phoneID)
+		if err != nil {
+			return false, store.Access{}
+		}
+		own := (ph.Machine == store.Host && c.Host()) || (list.Master != "" && s.samePerson(who, list.Master))
+		return own, store.Access{Admin: s.canManagePhone(c, ph), Bash: s.may(c, machine, access.NeedBash) == nil}
+	}
 	host := strings.HasPrefix(machine, "secret:")
 	return c.Host() && host || s.ownsRoster(c, list), s.can(c.Identity, machine)
 }
@@ -66,6 +77,9 @@ func (s *Server) canManageAccess(c caller, machine, user string, list store.Mach
 	if machine == store.Host && user == c.ID() && !c.Host() {
 		return false
 	}
+	if strings.HasPrefix(machine, store.PhonePrefix) && !c.Host() && s.samePerson(user, c.ID()) {
+		return false
+	}
 	return own || grant.Admin
 }
 
@@ -75,6 +89,7 @@ type roster struct {
 	store.MachineAccess
 	machine, node string
 	link          *serverlink.Link
+	phone         *store.Phone
 }
 
 func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
@@ -110,6 +125,17 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	case (writing || m != store.Host) && !c.Host() && !c.Web():
 		s.forbid(w, r, access.ErrManage)
 		return
+	case strings.HasPrefix(m, store.PhonePrefix):
+		ph, err := s.st.Phone(strings.TrimPrefix(m, store.PhonePrefix))
+		if err != nil {
+			s.gateDone(w, r, err)
+			return
+		}
+		if setMaster {
+			refuse(w, fault.BadRequest, "a phone's Master is its computer's")
+			return
+		}
+		target.phone = &ph
 	case strings.HasPrefix(m, "secret:"):
 		if _, err := s.st.Secret(strings.TrimPrefix(m, "secret:")); err != nil {
 			s.gateDone(w, r, err)
@@ -135,15 +161,22 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 	_, member := target.Users[who]
 	own, grant := s.rosterRole(c, target.machine, target.MachineAccess)
 	if !writing {
-		if !own && !grant.Admin && !member {
+		allowed := own || grant.Admin || member
+		if target.phone != nil {
+			allowed = own || grant.Admin || grant.Bash
+		}
+		if !allowed {
 			s.forbid(w, r, access.ErrManage)
 			return
 		}
 		out := api.MachineAccess{Users: []api.MachineMember{}}
 		if own || grant.Admin {
 			out.Master = target.Master
+			if target.phone != nil {
+				out.Eligible = s.phoneEligibleUsers(target.phone.Machine)
+			}
 		}
-		if own && webPerson(c) && useRoster(m) && !strings.HasPrefix(m, "secret:") {
+		if own && webPerson(c) && useRoster(m) && !strings.HasPrefix(m, "secret:") && target.phone == nil {
 			out.Nodes = s.computerNodes(s.loginHere(c))
 		}
 		for id, a := range target.Users {
@@ -164,6 +197,8 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			d.Need, d.Rule = access.NeedRule, "the Master's role on "+label+" cannot be changed here"
 		case m == store.Host && user == who:
 			d.Need, d.Rule = access.NeedRule, "ask another Member or the Master of "+s.ownName()+" to change your role"
+		case target.phone != nil && !c.Host() && s.samePerson(user, who):
+			d.Need, d.Rule = access.NeedRule, "ask the Master or another manager of its computer to change your access"
 		}
 		s.forbid(w, r, d)
 		return
@@ -220,6 +255,12 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		switch {
+		case target.phone != nil:
+			if !s.personHasMachineBash(user, target.phone.Machine) {
+				s.forbid(w, r, &access.Denied{What: "granting use of " + s.machineLabel(m), Rule: "only people with terminal access on its computer may be added"})
+				return
+			}
+			a = store.Access{Bash: true, All: true, Harness: []string{}}
 		case useRoster(m) && user == target.node+"/*" && a.Admin:
 			s.forbid(w, r, &access.Denied{What: "giving Manage to everyone on " + s.machineLabel(m), Rule: "a wildcard row on a computer or credential gives Use alone"})
 			return
@@ -335,6 +376,20 @@ func hasKey(m map[string]store.Access, k string) bool {
 }
 
 func (s *Server) rosterLogin(t roster, who string, wildcard bool) bool {
+	if t.phone != nil {
+		if strings.HasSuffix(who, "/*") {
+			return false
+		}
+		node, id, ok := ident.Login(who)
+		if !ok || ident.KindOf(who) == ident.Script || ident.KindOf(who) == ident.Bot || ident.IsBotLogin(id) {
+			return false
+		}
+		if node == t.node {
+			e, ok := s.gate().Endpoint(id)
+			return ok && e.Kind == gate.KindPanel
+		}
+		return ident.ValidNode(node) && node != s.self && serverlink.ValidLogin(id) && !api.Agent(id).Known() && !strings.HasPrefix(id, ident.AgentPrefix)
+	}
 	if wildcard && t.machine != store.Host && who == t.node+"/*" {
 		return true
 	}
@@ -444,6 +499,10 @@ func (s *Server) transferMaster(w http.ResponseWriter, r *http.Request, c caller
 
 func (s *Server) accessUpdated(machine, who string) {
 	switch {
+	case strings.HasPrefix(machine, store.PhonePrefix):
+		s.recheckLeases()
+		s.terminalsChanged()
+		return
 	case strings.HasPrefix(machine, "secret:"):
 		// What it lets each one use is asked as each uses it; the needs waiting on it change.
 		if s.asks != nil {

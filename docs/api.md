@@ -106,7 +106,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 
 - 托管目录 `seen.json` 记着上一个 Iridium 读 `out.log` 读到哪（每秒最多写一次，退出时写一次）。那之前的输出重放，只为恢复驱动的状态；之后的（停机期间回合结束、用量、提问）照新来的处理。没有这个文件的（旧版）当全读过。`parts`：上一个 Iridium 是边跑边记用量的；没有它的（只在回合结束时记），进行中那一轮已花的在接上时补记。
 - 再发一次握手。Claude 回 `initialize` 时带 `pending_permission_requests`（还在等答复的提问，原样的 `control_request`），挂着的提问以它为准：没答的回来，带卡片，照常能答；答过的不再出现。
-- 上下文（托管目录 `context.json`）和额度（状态目录 `quota.json`）是上次读到的值和读的时间（`at`）。上下文随回合读（回合结束、长回合里每隔一阵）；额度不随回合，每分钟单独读一次：每个 agent 和账号找一个在跑的进程问（Claude `get_usage`，Codex `account/rateLimits/read`，都不花额度），没有在跑的进程就不自己读（2026-11-06 定）；有人展开额度条、打开电脑的详情或为它打开用量时主动读一次（`POST /v1/internal/quota/refresh`，kumo，2026-12-04）：Claude、Codex 起一个不跑回合的进程问完就停，同一个 agent 一分钟至多一次；额度的 `live` 要等这个 agent 和账号又有进程在跑。额度只有 Iridium 这台的（kumo，2026-12-04：agent 只在这台跑），以前在别的电脑读到的不留。
+- 上下文（托管目录 `context.json`）和额度（状态目录 `quota.json`）是上次读到的值和读的时间（`at`）。上下文随回合读（回合结束、长回合里每隔一阵）；额度不随回合，每分钟单独读一次：每个 agent 和账号找一个在跑的进程问（Claude `get_usage`，Codex `account/rateLimits/read`，都不花额度），没有在跑的进程就不自己读（2026-11-06 定）；有人展开额度条、打开电脑的详情或为它打开用量时主动读一次（`POST /v1/internal/quota/refresh`，kumo，2026-12-04）：Claude、Codex 起一个不跑回合的进程问完就停，同一个 agent 一分钟至多一次；额度的 `live` 要等这个 agent 和账号又有进程在跑。额度只有 Iridium 这台的（kumo，2026-12-04：agent 只在这台跑），以前在别的电脑读到的不留。窗口的每次变动另记在库里（`quota_readings`，`docs/schema.md`），供估算用，接口还不给。
 - 托管进程在停机期间已经退出的：不补读它的输出，按它的退出处理。
 
 ## 状态灯（`Status`）
@@ -197,7 +197,7 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 - 会话 ID（服务端认，2026-11-11）：`/v1/internal/sessions/{id}/…` 和 Satori 的 `channel_id` 可写 ID 的开头（唯一即可，不足 32 位才查）。几个会话同一个开头 400。agent 的提示里直接写着它会话的 ID（系统提示 `Session:`）和频道的 ID（频道上下文），命令照抄。改名在会话里跑算 agent 起的（`byAgent`），见 `plan.md`“会话标题”。
 - 输出给 agent 看：只打最后一段回复（`new --wait` 先一行 ID）；`cp` 一行 `路径 大小 sha256`；需要你时每个提问一行 `需要你：…`。进度只在 stderr 是终端时画。
 - `message.create`、`new` 不带 `--wait` 时等到 agent 接了这条消息（最多 15 秒）再返回，所以紧接着的 `ir wait` 等的是这一回合。
-- 回合在跑时发的话插进这一回合（和网页回车一样；2026-11-19 起没有“排到回合结束”的选项，`_data.steer` 已去掉）；`--wait` 等到这一回合结束，打印最后一段回复（可能还在说别的事）。只有命令（`/compact` 等）和等额度时发的话进待发队列：不带 `--wait` 马上返回，带 `--wait` 等它发出去、再等它那一回合（队列暂停了就退出码 2）。
+- 回合在跑时发的话插进这一回合（和网页回车一样；2026-11-19 起没有“排到回合结束”的选项，`_data.steer` 已去掉）；`--wait` 等到这一回合结束，打印最后一段回复（可能还在说别的事）。只有命令（`/compact` 等）进待发队列：不带 `--wait` 马上返回，带 `--wait` 等它发出去、再等它那一回合（队列暂停了就退出码 2）。
 - 退出码：0 结束，2 需要你，1 出错（agent 出错退出、回合中被停、`ir` 自己出错）。
 
 - `NewSession.caller`、`Send.caller`：调用者会话，记成新会话的 `launcher`（谁开的；新会话进它所在的频道，`docs/channels.md`“拉起”；归档时一起归档）。不给时取请求所在的会话：socket 上 `X-Iridium-Session`（`ir` 从 `IRIDIUM_SESSION`、`CLAUDE_CODE_SESSION_ID`、`CODEX_THREAD_ID`… 取），远端是会话自己的 TOKEN；网页来的没有。不想挂：之后 `PATCH … detach:=true`（2026-11-11）。没给 `workspace` 时，调用者的组包含新会话的目录才进那个组，否则按自己的目录归组（2026-11-10）。
@@ -207,7 +207,6 @@ Iridium 自己的接口都在 `/v1/internal/` 下：Satori 规范的 internal �
 回合在跑时发的话直接插进这一回合，不进队列（kumo，2026-11-19：去掉“排队”发送方式）。队列只留给必须等的：
 
 - 回合在跑时发的命令（`/compact`、`/clear` 等，写进回合会被当成普通的话）：等回合正常结束，排着的一起作为下一个回合发出（第一条开回合，其余并进去）。
-- 等额度期间发的话和命令：额度回来时发。
 - 打断、停止、进程退出或崩溃：队列暂停（`queue[].paused`）。放开：下一条消息（没有回合在跑时，暂停的先按原顺序发出，再发这一条）、“继续”，或那一条的“插话”；别的回合结束都不放。
 - 队列存在库里（`inputs` 表），重启后还在。`SessionState.queue` 带着整份。
 
@@ -295,10 +294,8 @@ agent 用 `ir sh <电脑>[:目录] -- 命令`：2026-12-04 起在终端里跑（
 
 ## 崩溃和额度用完
 
-不自动续跑（kumo，2026-11-24：撤掉续跑和等额度的计时器）。
-
 - 崩溃：Iridium 没要求的退出（非 0、信号、托管进程没了），状态停在 `error`，挂着的提问作废，队列暂停；下一条消息再拉起。
-- 额度用完：agent 自己报的那句就是回合的结尾。之后的消息照常直接发给它，不等恢复时间。
+- 额度用完：之后的消息照常直接发给它，不进队列。本机会话在收到额度恢复时间后由 relay 登记定时续跑（Claude、Codex、pi、agy；跨节点和 dsh 不自动续跑，见 `docs/inputs.md`）。若同一频道后续已正常完成一轮，会撤掉该频道待触发的纯额度续跑。频道事件带 `reason: "额度用完"` 与可选 `resets`（毫秒时间戳），网页按浏览者时区显示恢复时间；已自行说出原因的（Claude、Codex、agy）不重复发提示。
 
 ## 卡片（`Card`）
 
@@ -379,6 +376,14 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `PUT /v1/internal/machines/{m}/access/{who}` | `{admin?, bash?, icu?, guilds?}` → `MachineMember` | 整行替换。只给组时传组 ID 数组，给 `bash` 时清空组。Link 上 `{who}` 为 `<对面节点>/*` 是默认配置（`docs/access.md`）。 |
 | `DELETE /v1/internal/machines/{m}/access/{who}` | → `{ok}` | 撤销该机器上的授权。 |
 | `PUT /v1/internal/machines/{m}/master` | `{who}` → `{ok}` | 本机入口指定本机机主（Master），也可运行 `ir master <登录>`；或指定接入电脑归属。对 `link:*` 返回 400 拒绝。 |
+| `GET /v1/internal/phones` | → `Phones` | 返回调用者可用或可管理的手机与实时 `adb` 状态；无可见手机时不执行任何 `adb` 命令。`adb` 字段仅对管理者返回。 |
+| `GET /v1/internal/phones/attached` | `?machine=<host\|电脑>&adb=<路径?>` → `AttachedPhones` | 仅对应电脑手机管理者本人：列出该电脑当前 `adb` 看到的设备与已添加标记；无权直接 403，不执行命令。 |
+| `POST /v1/internal/phones` | `NewPhone {machine, serial, name, adb?}` → `Phone` | 仅对应电脑手机管理者本人：添加手机（允许 `unauthorized` 先入库）；名称与电脑、手机共享命名空间，重名 409 `name_taken`，同机同序列号 409 `phone_taken`。 |
+| `PATCH /v1/internal/phones/{id}` | `PhonePatch {name?, serial?, adb?}` → `Phone` | 仅管理者本人：改名（不跑 `adb`，省略 `state`）、换序列号（保留名单）或改 `adb` 位置（空串恢复 `PATH`）；`state` 含 `ready`、`computer_offline`、`no_shell`、`disconnected`、`unauthorized`、`no_adb`、`too_old`。 |
+| `DELETE /v1/internal/phones/{id}` | → `{ok}` | 仅管理者本人：移除手机及 `phone:<ID>` 名单。 |
+| `POST /v1/internal/phones/run` | `{phone, script, image?, session?, noZones?, force?}` → `CUResult` | 查看与操作安卓手机：先判权后校验整段脚本，每行执行前重查权限；含防点错、真人抢占停脚本与三态故障提示；经 Link 转发，旧节点返回 409 `peer_old`。 |
+| `POST /v1/internal/phones/input` | `PhoneInput {phone, kind, x?, y?, x2?, y2?, durationMs?}` → `CUInputResult` | 仅限本人从实时画面直接点击、长按、滑动或按返回/桌面/最近任务；立即中断正在运行的 agent 脚本与慢截图，不等 `1.2s` 稳定；旧节点返回 409 `peer_old`。 |
+| `GET /v1/internal/phones/stream` | `?phone=<手机>@<节点>` → 二进制帧流 | 约 1fps、720px 宽的手机实时画面；同一手机共用帧源，最后一个观看者断开即停截；息屏或 `FLAG_SECURE` 发 `clear: true` 清屏错误帧，撤权立即断流。 |
 | `POST /v1/internal/local/login` | `{login?, name?, avatar?, window?}` → `{login, name, device, token?}` | 本机的路子登录成一个人（本机登录，他的一台设备）：`login`（ID 或名字），否则 `name`（同名的，没有就新建），都没写就是唯一的非访客（几个 409 `several`）；socket 拿到 `token`，页面拿到 cookie。只给本机、本人，agent 的 `ir` 不行 |
 | `GET`、`DELETE /v1/internal/local/login` | → `{login, name, device}`、`{ok}` | 看现在的本机登录（没有 404 `not_logged_in`）；退出（那台设备的登录删掉，页面的 cookie 清掉） |
 | `PUT /v1/internal/me/profile`、`PUT /v1/internal/apps/{id}/profile` | 资料 → `EndpointInfo` | 改名字、头像（见 `docs/gate.md`）。本机的路子登录了改的是那个人的，没登录 403。名字不合法 422 `bad_name`，带 `nameError`（`empty`、`too_long`、`invalid`、`reserved`、`letter`、`taken`）。Bot 的改了，它收到 `login-updated`（kumo，2026-12-02） |

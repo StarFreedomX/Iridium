@@ -152,8 +152,8 @@ func (h relayHost) Same(author string) (string, string, bool) {
 	return b.Here, name, true
 }
 
-// Pairs are the bound pairs' logins, each to its other (binds.go boundPairs).
-func (h relayHost) Pairs() map[string]string { return h.s.boundPairs() }
+// Pairs are the bound sets' logins, each to its others (binds.go boundPairs).
+func (h relayHost) Pairs() map[string][]string { return h.s.boundPairs() }
 
 // Person is the person or the Bot message author (the log's author ID) is: a login of this node or
 // an app (its endpoint), a login of another app ("<app>/<login>"); not the host, no one.

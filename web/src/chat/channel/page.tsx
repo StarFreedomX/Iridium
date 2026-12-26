@@ -45,7 +45,7 @@ import { useProcDragging, type DraggedProc } from "../../procsopen";
 import { shownAs } from "../files";
 import { Gallery } from "../gallery";
 import { shotsOf, type Said } from "../gallery-lib";
-import { Assistant, type AsDraft, Attached, ChoiceLine, clock, Compaction, EditedMark, Letter, Line, markDay, MsgRow, Pending, QUOTE_LINE, QuoteLine, Run, RunLine, When, YouBubble } from "../said";
+import { Assistant, type AsDraft, Attached, ChoiceLine, clock, Compaction, dayOf, EditedMark, Letter, Line, markDay, MsgRow, Pending, QUOTE_LINE, QuoteLine, Run, RunLine, When, YouBubble } from "../said";
 import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { toEnd } from "../scroll/engine";
@@ -1603,7 +1603,7 @@ function Chosen({ n, q, channel, jump }: { n: number; q?: QuotedPreview; channel
   );
 }
 
-const EVENT_KEYS = ["join", "joinBy", "leave", "leaveSelf", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredWhy", "stopped", "silent", "silentWhy", "silentStopped", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
+const EVENT_KEYS = ["join", "joinBy", "leave", "leaveSelf", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredWhy", "stopped", "silent", "silentWhy", "silentStopped", "silentQuota", "silentQuotaAt", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
 const SCRIPT_KEYS = { add: "scriptAdd", remove: "scriptRemove", enabled: "scriptEnabled", disabled: "scriptDisabled", changed: "scriptChanged", renamed: "scriptRenamed" } as const;
 const WHAT_KEYS = ["name", "nick", "persona", "avatar"] as const;
 
@@ -1710,7 +1710,7 @@ function EventLine({ m, also = [], channel }: { m: Msg; also?: Msg[]; channel: s
   useLang();
   const d = useApps().data;
   const { whole, onWhole } = useRecvLabel(channel);
-  const words = { ...Object.fromEntries(EVENT_KEYS.map((k) => [k, t(`channel.event.${k}`)])), script: Object.fromEntries(Object.entries(SCRIPT_KEYS).map(([k, v]) => [k, t(`channel.event.${v}`)])), what: Object.fromEntries(WHAT_KEYS.map((k) => [k, t(`channel.what.${k}`)])), whatSep: t("channel.what.sep"), cause: faultText, reasons: { 余额不足: t("channel.reason.balance"), 认证失败: t("channel.reason.auth"), 请求太频繁: t("channel.reason.rate") } } as unknown as EventWords;
+  const words = { ...Object.fromEntries(EVENT_KEYS.map((k) => [k, t(`channel.event.${k}`)])), script: Object.fromEntries(Object.entries(SCRIPT_KEYS).map(([k, v]) => [k, t(`channel.event.${v}`)])), what: Object.fromEntries(WHAT_KEYS.map((k) => [k, t(`channel.what.${k}`)])), whatSep: t("channel.what.sep"), cause: faultText, resetTime: (ms: number) => { const d = dayOf(ms); return d ? `${d} ${clock(ms)}` : clock(ms); }, reasons: { 余额不足: t("channel.reason.balance"), 认证失败: t("channel.reason.auth"), 请求太频繁: t("channel.reason.rate") } } as unknown as EventWords;
   // A message taken back: who did it (docs/channels.md "撤回").
   if (m.event?.type === "recall") return <Line>{byWords(m, "channel.event.recall")}</Line>;
   const parts = m.event && eventParts(m.event, words, actorName(m), actorID(m));

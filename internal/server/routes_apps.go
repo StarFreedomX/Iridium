@@ -34,16 +34,17 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/internal/local/login", s.localLogin)
 	mux.HandleFunc("GET /v1/internal/local/login", s.localLoginNow)
 	mux.HandleFunc("DELETE /v1/internal/local/login", s.localLogout)
-	mux.HandleFunc("PUT /v1/internal/me/profile", func(w http.ResponseWriter, r *http.Request) { s.gate().ServeProfile(w, r, "") })
+	mux.HandleFunc("PUT /v1/internal/me/profile", func(w http.ResponseWriter, r *http.Request) { s.serveProfile(w, r, "", false) })
 	// Another's: who manages only (the gate checks, by Config.Manager).
 	// A computer's or Bot's: its owner's too (owncomputer.go).
 	mux.HandleFunc("PUT /v1/internal/apps/{id}/profile", func(w http.ResponseWriter, r *http.Request) {
 		// A Link's Member at the settings: the gate, by its own logins alone, does not know it.
-		if c := callerOf(r); c.member || !s.manager(c) && (s.ownComputer(c, r.PathValue("id")) || s.ownBot(c, r.PathValue("id"))) {
-			s.gate().ServeProfileOf(w, r, r.PathValue("id"))
+		id := r.PathValue("id")
+		if c := callerOf(r); c.member || !s.manager(c) && (s.ownComputer(c, id) || s.ownBot(c, id)) {
+			s.serveProfile(w, r, id, true)
 			return
 		}
-		s.gate().ServeProfile(w, r, r.PathValue("id"))
+		s.serveProfile(w, r, id, false)
 	})
 	// The device it runs on: its own, or (who manages) another's.
 	mux.HandleFunc("PUT /v1/internal/me/device", func(w http.ResponseWriter, r *http.Request) { s.setDevice(w, r, "") })
@@ -718,7 +719,24 @@ func (s *Server) removeRef(c caller, ref string) error {
 			return err
 		}
 	}
-	return s.gate().Revoke(info.ID)
+	var droppedPhones []store.Phone
+	if s.st != nil {
+		if all, err := s.st.Phones(); err == nil {
+			for _, ph := range all {
+				if ph.Machine == info.ID {
+					droppedPhones = append(droppedPhones, ph)
+				}
+			}
+		}
+	}
+	if err := s.gate().Revoke(info.ID); err != nil {
+		return err
+	}
+	for _, ph := range droppedPhones {
+		s.ipo.DropPhone(ph.ID)
+		s.stopPhoneStream(ph.ID)
+	}
+	return nil
 }
 
 // removeLogin removes login {login} of this node ({id}).

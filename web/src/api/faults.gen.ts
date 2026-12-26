@@ -69,6 +69,8 @@ export const FAULTS = {
   bad_pull: { told: false },
   /** what was asked is not right: the message says what */
   bad_request: { told: true },
+  /** not an adb serial */
+  bad_serial: { told: false },
   /** not a person of a linked Iridium */
   bad_there: { told: true },
   /** GitHub takes no such TOKEN */
@@ -249,6 +251,8 @@ export const FAULTS = {
   no_such_passkey: { told: false },
   /** no such path */
   no_such_path: { told: false },
+  /** no such phone */
+  no_such_phone: { told: false },
   /** no such process */
   no_such_proc: { told: false },
   /** no such request to pair */
@@ -323,10 +327,28 @@ export const FAULTS = {
   outside: { told: false },
   /** a web page cannot show this Iridium itself */
   own_port: { told: true },
-  /** the pack is Iridium's own, or another member's */
+  /** the pack is another member's */
   pack_taken: { told: false },
   /** another Iridium is older than what was asked takes */
   peer_old: { told: false },
+  /** command failed on phone */
+  phone_command_failed: { told: false },
+  /** phone disconnected */
+  phone_disconnected: { told: false },
+  /** phone is locked with a passcode; unlock it on the phone first */
+  phone_locked: { told: false },
+  /** adb not found on computer */
+  phone_no_adb: { told: false },
+  /** command lines are off on computer */
+  phone_no_shell: { told: false },
+  /** phone screen is off */
+  phone_screen_off: { told: false },
+  /** touch is blocked on this screen (FLAG_SECURE); use the navigation buttons below */
+  phone_secure: { told: false },
+  /** that phone is added on that computer already */
+  phone_taken: { told: false },
+  /** allow USB debugging on the phone */
+  phone_unauthorized: { told: false },
   /** the scan is out of date */
   preview_expired: { told: false },
   /** the Iridium there is from before ir ps */

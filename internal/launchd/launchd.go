@@ -79,6 +79,10 @@ func (j Job) Plist() string {
 	return b.String()
 }
 
+// DefaultPath is the PATH launchd gives what it starts where none is set: an app opened from the
+// Finder or at login, a job whose plist has none.
+const DefaultPath = "/usr/bin:/bin:/usr/sbin:/sbin"
+
 // Dir is where the user's agents are: ~/Library/LaunchAgents.
 func Dir(home string) string { return filepath.Join(home, "Library", "LaunchAgents") }
 

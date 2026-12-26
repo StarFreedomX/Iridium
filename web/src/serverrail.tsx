@@ -1,17 +1,14 @@
-// The phone's sheet has a coloured top (kumo #55, #59): folded to its grip's line at first, its arrow
-// opens a row of the Iridiums over the list, and it stays as it was left on this device. In the
-// phone app it is what the rail is on a computer (internal/desktop/rail.go): the app's Iridiums
-// (irapp.ts AppState.servers), one pressed shown by the app in this page's place, swiped or paged
-// through where they are many; at the right the rail's own keys in one menu. Elsewhere this
-// Iridium alone, and at the right the app's download.
+// The phone's sheet has a coloured top (kumo #55, #59). In the phone app an arrow on it opens a row of
+// the Iridiums over the list: folded at first, it stays as it was left on this device. The row is what
+// the rail is on a computer (internal/desktop/rail.go): the app's Iridiums (irapp.ts AppState.servers),
+// one pressed shown by the app in this page's place, swiped or paged through where they are many; at
+// the right the rail's own keys in one menu. Anywhere else no other Iridium is switched to from here:
+// the grip's line alone, no arrow and no row (StarFreedomX, 2026-12-24).
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUp, ChevronDown, Download, Ellipsis, Inbox, Plus, SlidersHorizontal } from "lucide-react";
-import { appDownload, RELEASES_URL } from "./appdownload";
-import { useApps } from "./data";
+import { ArrowUp, ChevronDown, Ellipsis, Inbox, Plus, SlidersHorizontal } from "lucide-react";
 import { deviceSetting } from "./devicesetting";
-import { GitHubMark } from "./github";
 import { t } from "./i18n";
-import { ask, inApp, useApp, useChrome, type AppServer, type AppState } from "./irapp";
+import { ask, useApp, useChrome, type AppServer, type AppState } from "./irapp";
 import { PagedRow } from "./pagedrow";
 import { MenuItems } from "./sidebar";
 import { cn, MenuPortal, PeerFace, ServerFace } from "./ui";
@@ -19,7 +16,16 @@ import { cn, MenuPortal, PeerFace, ServerFace } from "./ui";
 /** The row's height, px: the sheet's head is as much taller while it is out (app.tsx). */
 export const SERVERS_H = 48;
 const out = deviceSetting<"" | "out">("servers", (v) => (v === "out" ? v : ""), "");
-export const useServersOut = () => out.use() === "out";
+/** The phone app, the one place with the row; null anywhere else, and while its own rail stands beside the page (unfolded). */
+const usePhoneApp = () => {
+  const app = useApp();
+  const beside = useChrome()?.rail;
+  return app?.os === "android" && !beside ? app : null;
+};
+export const useServersOut = () => {
+  const left = out.use() === "out";
+  return !!usePhoneApp() && left;
+};
 
 const label = (s: AppServer) => s.title || s.host;
 const Asks = ({ n, className }: { n: number | string; className?: string }) => <span className={cn("grid h-4 min-w-4 place-items-center rounded-full bg-need px-1 text-[10px] leading-none font-semibold text-[#fff] tabular-nums", className)}>{n}</span>;
@@ -65,38 +71,11 @@ function RailKeys({ app }: { app: AppState }) {
   );
 }
 
-/** The app's download, in light words on the ground (kumo #68), GitHub at the right end (#77): from the browser of
- *  a computer it fits at once, else its page. */
-function Get({ onDownload }: { onDownload: () => void }) {
-  const direct = appDownload();
-  const key = {
-    className: "g-press flex h-9 items-center gap-1.5 rounded-full px-2 text-sm outline-none",
-    "aria-label": t("settings.downloadApp"),
-    children: (
-      <>
-        APP
-        <Download size={16} aria-hidden />
-      </>
-    ),
-  };
-  return (
-    <span className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1 opacity-80">
-      {direct ? <a href={direct.url} {...key} /> : <button type="button" onClick={onDownload} {...key} />}
-      <a href={RELEASES_URL} target="_blank" rel="noreferrer" aria-label={t("app.githubReleases")} className="g-press grid size-9 place-items-center rounded-full outline-none">
-        <GitHubMark size={17} />
-      </a>
-    </span>
-  );
-}
-
-export function ServerHead({ onDownload }: { onDownload: () => void }) {
+export function ServerHead() {
   const open = useServersOut();
-  const app = useApp();
-  const own = useApps().data?.ownName || t("settings.local");
-  // A computer's app has its rail beside the page already, and a phone's unfolded: there, this Iridium alone.
-  const beside = useChrome()?.rail;
-  const phoneApp = app?.os === "android" && !beside ? app : null;
-  const asks = phoneApp?.servers.reduce((n, s) => n + (s.current ? 0 : (s.asks ?? 0)), 0) ?? 0;
+  const app = usePhoneApp();
+  if (!app) return null;
+  const asks = app.servers.reduce((n, s) => n + (s.current ? 0 : (s.asks ?? 0)), 0);
   return (
     <div className="text-(--wave-on,#fff)">
       <button type="button" aria-label={t(open ? "menu.fold" : "menu.unfold")} aria-expanded={open} data-servers-fold="" onClick={() => out.set(open ? "" : "out")} className="g-press absolute top-0 right-0 flex h-7 min-w-14 items-center justify-end gap-1.5 pr-4 outline-none">
@@ -105,23 +84,12 @@ export function ServerHead({ onDownload }: { onDownload: () => void }) {
       </button>
       <div inert={!open} className={cn("overflow-hidden transition-[height,opacity] duration-(--dur-2) ease-(--ease-out)", !open && "opacity-0")} style={{ height: open ? SERVERS_H : 0 }}>
         <nav aria-label="Iridium" data-server-rail="" className="flex items-center gap-1.5 px-3 pb-2" style={{ height: SERVERS_H }}>
-          {phoneApp ? (
-            <>
-              <PagedRow whole className="-my-1 -ml-1 min-w-0 flex-1 [&>button]:top-1/2 [&>button]:-translate-y-1/2 [&>button]:text-current" row="items-center gap-2 overscroll-contain py-1 pl-1" picked={phoneApp.servers.find((s) => s.current)?.url} labels={{ back: t("rail.prev"), on: t("rail.next") }}>
-                {phoneApp.servers.map((s) => (
-                  <Server key={s.url} s={s} />
-                ))}
-              </PagedRow>
-              <RailKeys app={phoneApp} />
-            </>
-          ) : (
-            <>
-              <span role="img" aria-current aria-label={own} className={HERE}>
-                <ServerFace here size={32} badge={false} />
-              </span>
-              {!inApp() && <Get onDownload={onDownload} />}
-            </>
-          )}
+          <PagedRow whole className="-my-1 -ml-1 min-w-0 flex-1 [&>button]:top-1/2 [&>button]:-translate-y-1/2 [&>button]:text-current" row="items-center gap-2 overscroll-contain py-1 pl-1" picked={app.servers.find((s) => s.current)?.url} labels={{ back: t("rail.prev"), on: t("rail.next") }}>
+            {app.servers.map((s) => (
+              <Server key={s.url} s={s} />
+            ))}
+          </PagedRow>
+          <RailKeys app={app} />
         </nav>
       </div>
     </div>

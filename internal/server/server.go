@@ -33,6 +33,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/ipo"
 	"github.com/kumoSleeping/iridium/internal/joinscript"
 	"github.com/kumoSleeping/iridium/internal/laps"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -61,11 +62,14 @@ type Server struct {
 	botFaces sync.Map   // botFaceKey to the current botFaceData
 
 	linkFeed       *hub.Hub
-	receivedAccess sync.Map   // app ID to api.LinkAccess
-	peerActs       sync.Map   // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
-	accessMu       sync.Mutex // serialize roster authorization and writes on this node
-	connects       connects   // applications for a connection (connectask.go)
-	drops          bindDrops  // the pairs ended here, told to the other nodes (binds.go)
+	receivedAccess sync.Map                        // app ID to api.LinkAccess
+	peerActs       sync.Map                        // "<peer>\x00<self>/<login>" -> time.Time expiry when a local person writes to peer
+	accessMu       sync.Mutex                      // serialize roster authorization and writes on this node
+	adbExecFor     func(machine string) adbExec    // test hook for phone adb commands (phones.go)
+	phoneRunnerFor func(machine string) ipo.Runner // test hook for phone ipo commands (phones.go)
+	connects       connects                        // applications for a connection (connectask.go)
+	drops          bindDrops                       // the pairs ended here, told to the other nodes (binds.go)
+	edges          bindDrops                       // the bound edges here, told to the other nodes (binds.go)
 	botWork        botWorkState
 	pairPCs        pairPlaces // the people's computers at the other nodes (binds.go)
 	linkCbMu       sync.Mutex
@@ -266,8 +270,10 @@ type Server struct {
 	// linkOrigin: a test's address another Iridium links back to, where there is no public origin.
 	linkOrigin string
 	// ir: where an agent's ir goes in a turn another Iridium called (agentir.go).
-	ir irAt
-	cu cuHost
+	ir           irAt
+	cu           cuHost
+	ipo          *ipo.Engine
+	phoneStreams phoneStreamHubs
 
 	// The channels' voice (routes_voice.go); voiceNow is the state "voice": the members of each
 	// room with someone in it.
@@ -296,6 +302,7 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	s.used.Store(time.Now().UnixMilli())
 	s.ir = linkIr{s: s, hello: &sync.Map{}}
 	s.cu = newCUHost()
+	s.ipo = ipo.NewEngine()
 	s.wireSessions()
 	s.files = newFiles(cfg, s.ss, m.Visualizations, m.EmbedDir, s.thumbsDir, logf)
 	h.Set("terms", 0)
@@ -421,7 +428,13 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	s.sat.Keep(satoriKeeper{s.st})
 	// What a link's change starts resolves identities: from here on, not while loadFar restores
 	// the peers that were updating.
-	s.links.OnChange = func() { s.terminalsChanged(); s.dropsSoon(); s.pairPlacesSoon(); go s.pushFarHoldersAll() }
+	s.links.OnChange = func() {
+		s.terminalsChanged()
+		s.dropsSoon()
+		s.edgesSoon()
+		s.pairPlacesSoon()
+		go s.pushFarHoldersAll()
+	}
 	m.SetTurnHolders(s.turnHolderInfos)
 	s.refreshAllTurnHolders()
 	s.loadTerms()
@@ -628,6 +641,8 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.pairRoutes(mux)
 	s.serverFaceRoutes(mux)
 	s.machineRoutes(mux)
+	s.phoneRoutes(mux)
+	s.ipoRoutes(mux)
 	s.discoverRoutes(mux)
 	s.fileRoutes(mux, local)
 	if !local {

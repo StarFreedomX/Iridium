@@ -71,6 +71,10 @@ func (s *Server) renameApp(old, next string) error {
 	}
 	s.logf("server: app %s renamed to its node ID %s (%d rows)", old, next, n)
 	s.forgetApp(old, next)
+	// An event of its old connection may have been saved by the old ID after the rows were renamed.
+	if err := s.st.ForgetKept("remote:" + old); err != nil {
+		s.logf("server: forgetting what app %s shared: %v", old, err)
+	}
 	if s.links != nil {
 		if _, err := s.links.RenameApp(old, next); err != nil {
 			s.logf("server: the links of app %s, now %s: %v", old, next, err)

@@ -134,6 +134,8 @@ func (s *Server) termComputer(c caller, ref string) (placeAt, error) {
 			}
 		}
 		err = fmt.Errorf("%w: %s is used in its owner's turns at %s only", errNoComputer, place.At(at.Computer, s.nodeName(at.ID)), s.nodeName(at.ID))
+	case at.Kind == placePhone:
+		err = s.phoneNoTermErr(ref, at.ID)
 	case at.Kind == placeCaller:
 		err = s.callerDown(c)
 	}

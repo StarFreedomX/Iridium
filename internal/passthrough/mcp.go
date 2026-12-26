@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kumoSleeping/iridium/icu"
+	"github.com/kumoSleeping/iridium/internal/ipo"
 )
 
 // Server names the internal stdio tool provider.
@@ -17,11 +18,14 @@ const Server = "ir"
 // ToolICU is the internal tool name for visual computer use backed by ir-cu.
 const ToolICU = "icu"
 
+// ToolIPO is the internal tool name for Android phone viewing and control.
+const ToolIPO = "ipo"
+
 // ToolDocument reads what an agent's own file tool may not: Office files and PDF.
 const ToolDocument = "read_document"
 
 // NativeTools are ir's tools for an agent whose own read, edit and write take /@ir/ paths.
-var NativeTools = []string{ToolICU, ToolDocument}
+var NativeTools = []string{ToolICU, ToolIPO, ToolDocument}
 
 // ToolSee is the historical internal tool name retained for transcript display.
 const ToolSee = "see"
@@ -64,7 +68,7 @@ func isFileOp(tool string) bool {
 }
 
 func isMCPTool(tool string) bool {
-	return isFileOp(tool) || tool == ToolICU || tool == ToolDocument
+	return isFileOp(tool) || tool == ToolICU || tool == ToolIPO || tool == ToolDocument
 }
 
 // isKnownTool includes historical tools (see/ir_code) so older transcripts keep rendering cleanly.
@@ -85,7 +89,7 @@ func tools() []object {
 	}
 	icuSpec := object{
 		"name":        ToolICU,
-		"description": icu.ToolText,
+		"description": icu.ToolText + " For Android phones, use ipo.",
 		"inputSchema": object{
 			"type":                 "object",
 			"additionalProperties": false,
@@ -126,6 +130,23 @@ func tools() []object {
 			},
 		},
 		icuSpec,
+		object{
+			"name":        ToolIPO,
+			"description": ipo.ToolText,
+			"inputSchema": object{
+				"type":                 "object",
+				"additionalProperties": false,
+				"properties": object{
+					"phone":    object{"type": "string", "description": "Android phone: <name>@<node>"},
+					"script":   object{"type": "string", "description": ipo.ScriptText},
+					"image":    object{"type": "boolean", "default": true, "description": "return the picture (default true)"},
+					"session":  object{"type": "string", "description": "session name (default \"default\")"},
+					"no_zones": object{"type": "boolean", "description": "return picture without grid and zone marks"},
+					"force":    object{"type": "boolean", "description": "act even if the target patch or focused window changed (never overrides app switch, rotation, lockscreen, or FLAG_SECURE)"},
+				},
+				"required": []string{"phone", "script"},
+			},
+		},
 	}
 }
 
@@ -222,6 +243,7 @@ type toolArgs struct {
 	ReplaceAll bool    `json:"replace_all,omitempty"`
 	Content    *string `json:"content,omitempty"`
 	Computer   string  `json:"computer,omitempty"`
+	Phone      string  `json:"phone,omitempty"`
 	Script     string  `json:"script,omitempty"`
 	Image      *bool   `json:"image,omitempty"`
 	Session    string  `json:"session,omitempty"`
@@ -256,6 +278,17 @@ func CallTool(name string, rawArgs json.RawMessage, run func(Request) (Result, e
 		return run(Request{Op: name, Path: a.FilePath, Pages: a.Pages, Offset: a.Offset, Limit: a.Limit})
 	}
 	noImage := a.Image != nil && !*a.Image
+	if name == ToolIPO {
+		return run(Request{
+			Op:      name,
+			Phone:   a.Phone,
+			Script:  a.Script,
+			NoImage: noImage,
+			Session: a.Session,
+			NoZones: a.NoZones,
+			Force:   a.Force,
+		})
+	}
 	return run(Request{
 		Op:       name,
 		Computer: a.Computer,

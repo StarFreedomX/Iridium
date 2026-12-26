@@ -84,7 +84,7 @@ export function apply(ctx) {
   }
 
   ctx.on("tools/pre-execute", async (exec, next) => {
-    if (exec?.name === "icu") {
+    if (exec?.name === "icu" || exec?.name === "ipo") {
       const decision = await next();
       if (decision.kind !== "allow") return decision;
       const session = exec.agent?.session;

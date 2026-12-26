@@ -447,7 +447,12 @@ func (s *Server) ownProfile(id string) (api.Profile, bool) {
 	}
 	if app, login, ok := s.appLoginOf(id); ok && app != s.self && s.st != nil {
 		if row, found, err := s.st.Login(app, login); err == nil && found {
-			return api.Profile{ID: id, Kind: api.CardKindPerson, Name: cmp.Or(row.Name, login), Avatar: s.loginAvatarURL(app, login)}, true
+			return api.Profile{ID: id, Kind: api.CardKindPerson, Name: cmp.Or(row.Name, s.peerBoundName(id), login), Avatar: s.loginAvatarURL(app, login)}, true
+		}
+		name := cmp.Or(s.peerBoundName(id), s.st.Kept(usageNameKey(api.Sender(app, login))))
+		face := s.loginAvatarURL(app, login)
+		if name != "" || face != "" {
+			return api.Profile{ID: id, Kind: api.CardKindPerson, Name: cmp.Or(name, login), Avatar: face}, true
 		}
 	}
 	return api.Profile{}, false

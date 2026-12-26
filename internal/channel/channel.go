@@ -358,7 +358,7 @@ type Work struct {
 // now everyone), "undelivered" (Seq not given to Nick; Reason: its registered cause, internal/fault's
 // code, such as node_offline or peer_old), "stopped" (Seq not passed on: too many
 // agents in a row with words alone), "silent" (Member, Nick was called for Seq and said nothing in the channel;
-// Reason: why, when its turn ended in an error: 余额不足, an API's words…), "recall" (Seq was
+// Reason: why, when its turn ended in an error: 余额不足, 额度用完, an API's words…; Resets: ms when quota resets, 0 omitted), "recall" (Seq was
 // taken back by Member: recall.go). Who did it is the line's author (its id: a member, an app's
 // login), not kept here; By, who did it by name, is in lines before 0.2.118 alone (none written
 // since), read by a page that has no author for them.
@@ -379,6 +379,7 @@ type Event struct {
 	// none: of any kind, in lines before 2026-12-24 alone).
 	Count  int    `json:"count,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	Resets int64  `json:"resets,omitempty"`
 	By     string `json:"by,omitempty"`
 	// What: for "profile" (a card changed: Member's, or the channel's when there is none), the
 	// fields that did: "name", "avatar".

@@ -38,7 +38,7 @@ func (r *Relay) Agents(ch string) ([]deliver.Agent, map[string]channel.Member) {
 	by := map[string]channel.Member{}
 	// A wake list naming one login of a pair bound across a Link names the other too: the one
 	// person said it from either side (docs/link.md "账号绑定").
-	var pairs map[string]string
+	var pairs map[string][]string
 	read := false
 	for _, m := range ms {
 		if m.Agent() {

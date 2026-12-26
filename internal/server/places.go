@@ -61,6 +61,9 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		if err != nil {
 			return err
 		}
+		if at.Kind == placePhone {
+			return s.phoneNoTermErr(req.Computer, at.ID)
+		}
 		if at.Kind != placeHere && at.Kind != placeComputer {
 			return fmt.Errorf("%w: computer %s: a computer of this Iridium's (<computer>@%s)", session.ErrBadRequest, req.Computer, s.ownName())
 		}
@@ -73,6 +76,8 @@ func (s *Server) where(ctx context.Context, c caller, req *api.NewSession) error
 		case at.Kind == placeNode:
 			// A folder at another node: its agents run there, joining a channel here.
 			return fmt.Errorf("%w: %s is another Iridium: its agents join a channel here in a folder there (POST internal/channels/{id}/members {node, agent, cwd})", session.ErrBadRequest, s.nodeName(at.ID))
+		case at.Kind == placePhone:
+			return s.phoneNoTermErr(name, at.ID)
 		case at.Kind == placeCaller:
 			return fmt.Errorf("%w: %s is at the Iridium this turn was called from: a session is started there", session.ErrBadRequest, name)
 		}

@@ -733,9 +733,12 @@ export function Rename({
     done();
     if (!to || to === was) return;
     try {
+      const mine = self || id === qc.getQueryData<{ login?: string }>(["me"])?.login;
       await (keep ? keep(to) : api.profile({ name: to }, self ? undefined : id));
+      if (mine && !keep) qc.setQueryData(["me"], (me: Record<string, unknown> | undefined) => me && { ...me, name: to });
       void qc.invalidateQueries({ queryKey: ["apps"] });
-      if (self) void qc.invalidateQueries({ queryKey: ["me"] });
+      void qc.invalidateQueries({ queryKey: ["card"] });
+      if (mine) void qc.invalidateQueries({ queryKey: ["me"] });
     } catch (e) {
       toast(t("term.renameIt"), { error: true, description: nameError(e) });
     }
