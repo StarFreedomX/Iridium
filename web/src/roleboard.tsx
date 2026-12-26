@@ -61,12 +61,14 @@ export function RoleBoard({
   readOnly,
   offeredAgents,
   flat,
+  active = true,
 }: {
   header?: (count: number) => ReactNode;
   node?: string;
   readOnly?: boolean;
   offeredAgents?: Agent[];
   flat?: { title: ReactNode; onOpen: () => void; create: boolean };
+  active?: boolean;
 } = {}) {
   useLang();
   // The settings' page (manage.tsx) scrolls the cards: how far it was as one of them was opened.
@@ -149,13 +151,17 @@ export function RoleBoard({
   // Cards come, go or are filtered: the others glide to their new places (motion.ts useMoves).
   useMoves(grid, true)([...folders.map((f) => "f:" + f), ...here.map((r) => r.id)].join(","), folder);
   useMoves(decorGrid, true)([...decorFolders.map((f) => "f:" + f), ...decorHere.map((r) => r.id)].join(","), decorFolder);
-  // Back from a card: the page as it was scrolled.
+  // Back from a card: the page as it was scrolled (not when another machine is opened or this one closes).
   useLayoutEffect(() => {
+    if (!active) {
+      leftAt.current = null;
+      return;
+    }
     const el = page();
     if (view || !el || leftAt.current === null) return;
     el.scrollTop = leftAt.current;
     leftAt.current = null;
-  }, [view]);
+  }, [active, view]);
   return (
     <div ref={root} key={`${node ?? ""}:${view}`} data-dir={dir === "back" ? "back" : undefined} className={cn("flex min-h-0 flex-1 flex-col", dir && "g-slide")}>
       {role ? (

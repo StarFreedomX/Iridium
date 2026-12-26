@@ -1074,7 +1074,7 @@ function RolesOverviewPage({ ownName, rolesCount, peers, focusKey = "" }: { ownN
             }
           >
             <div className="@container flex min-h-0 flex-col">
-              <RoleBoard readOnly={!me?.admin} />
+              <RoleBoard readOnly={!me?.admin} active={openKey === "r:local"} />
             </div>
           </FoldCard>
           {peers.map((p) => {
@@ -1106,7 +1106,7 @@ function RolesOverviewPage({ ownName, rolesCount, peers, focusKey = "" }: { ownN
                 }
               >
                 <div className="@container flex min-h-0 flex-col">
-                  <RoleBoard node={p.id} readOnly={readOnly} offeredAgents={offered} />
+                  <RoleBoard node={p.id} readOnly={readOnly} offeredAgents={offered} active={openKey === key} />
                 </div>
               </FoldCard>
             );

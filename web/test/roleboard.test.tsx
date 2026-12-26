@@ -302,7 +302,15 @@ test("a role card's effort: its own, not the level last picked for its model", (
 
 test("back from a card: the settings' page as it was scrolled", () => {
   choices();
-  vi.spyOn(api, "apps").mockResolvedValue({ apps: [], logins: [], invites: [], links: [], computers: [] } as never);
+  const apps = {
+    apps: [{ id: "peer", name: "Peer", type: "iridium", online: true, far: true, shares: ["claude"], linkGrant: { admin: true }, usedToday: 0 }],
+    logins: [],
+    invites: [],
+    links: [{ id: "lk1", name: "Peer", app: "peer", url: "https://peer.example", all: true }],
+    computers: [],
+  };
+  queryClient.setQueryData(["apps"], apps);
+  vi.spyOn(api, "apps").mockResolvedValue(apps as never);
   vi.spyOn(api, "settings").mockResolvedValue({} as never);
   const host = draw(
     <Dialog.Root open>
@@ -317,6 +325,11 @@ test("back from a card: the settings' page as it was scrolled", () => {
   page.scrollTop = 0;
   act(() => showRole(""));
   expect(page.scrollTop).toBe(120);
+  // Opening another machine from a card's page must not restore the first machine's scroll.
+  press(host.querySelector('button[aria-label="Claude · Tester"]')!);
+  page.scrollTop = 40;
+  press(host.querySelector('[data-flip="item:r:peer"] > [role="button"]')!);
+  expect(page.scrollTop).toBe(40);
 });
 
 test("a card's face: its reserved name the title, its label under it; none reserved, its kind's name", () => {
