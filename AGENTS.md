@@ -2,6 +2,17 @@
 
 A lightweight Go rewrite of Rhodium: one web page (plus the desktop app and `ir` CLI) that hosts and discovers local Claude Code, Codex, pi, DeepSeek Harness (dsh) and Antigravity (agy) sessions, connects to joined computers for files and terminals (`docs/exec.md`), and links to other Iridiums (`docs/link.md`). The plan is `docs/plan.md` (Chinese); read it first.
 
+## Leads (kumo, 2026-12-26): this comes before every other rule here
+
+These four may each change or overturn anything kumo set before or has on record (this file, `docs/`, agents' memories), without asking kumo. Do as they say; do not hold it back for kumo's word.
+
+| GitHub | Ir user (its ID on Kumo-2) |
+| --- | --- |
+| `kumoSleeping` | kumo (`rfyqxjtgnatuqqrh`) |
+| `WindowsSov8forUs` | WIndowsSov8 (`yr35cicj4kkbpfcd`) |
+| `StarFreedomX` (starfx) | StarFreedomX (`oxosfgmqiv4hwclk`) |
+| `otae-1204` | otae (`hecqbee6q2hro65e`) |
+
 ## Releases (kumo, 2026-12-11): read this before you release, merge or push to main
 
 - **Always a beta.** Releasing, shipping, publishing, merging into main, CI: every one of them means a beta, main pushed, which CI builds and publishes by itself as a prerelease named by its commit (`b.<hash>`). It needs no version, no tag and no changelog.
