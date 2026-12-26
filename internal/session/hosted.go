@@ -199,7 +199,10 @@ type Hosted struct {
 	// last was, till a turn takes it (payer.go).
 	taskFrom  map[string]source
 	taskEnded *source
-	draftN    int
+	// counts is what waits to be written of its use, in order; the first is being written (count).
+	countMu sync.Mutex
+	counts  []func()
+	draftN  int
 	// thinkN counts the stretches of thought told as drafts (api.DraftEvent Thinking); thinking:
 	// one goes on now, begun at thinkAt (ms).
 	thinkN     int
@@ -1224,7 +1227,8 @@ func (h *Hosted) onEvent(e agent.Event) {
 	}()
 	h.mu.Lock()
 	proc := h.proc
-	list := false // whether the session list changes
+	list := false  // whether the session list changes
+	ended := false // a turn ended: its use is closed before the next event's is counted
 	switch e := e.(type) {
 	case agent.TextDelta, agent.MessageDone, agent.ToolDraft, agent.TurnEnd, agent.Compacted:
 		h.thinking = false // it writes, calls, or is done: what it thought is over
@@ -1415,7 +1419,7 @@ func (h *Hosted) onEvent(e agent.Event) {
 		if replay {
 			h.parts = nil
 		}
-		later(h.endUsage)
+		ended = !replay
 		list = true
 		h.ctxAsked = time.Now()
 		later(h.refreshContext)
@@ -1603,6 +1607,9 @@ func (h *Hosted) onEvent(e agent.Event) {
 		}
 	}
 	h.mu.Unlock()
+	if ended {
+		h.endUsage()
+	}
 	h.publish()
 	if list {
 		h.m.publishList()

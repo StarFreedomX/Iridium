@@ -226,6 +226,15 @@ func (s *Store) ChangeAccess(machine, who, owner string, a *Access) error {
 	})
 }
 
+// GiveMember gives who Member of a Link, the rest of its row as it is: in one write, so that a
+// change of its groups made meanwhile stays. A new row has no groups and no Harness.
+func (s *Store) GiveMember(link, who string) error {
+	defer s.accessChanged()
+	_, err := s.db.Exec(`INSERT INTO access(machine,who,admin,bash,harness) VALUES(?,?,1,1,'[]')
+ ON CONFLICT(machine,who) DO UPDATE SET admin=1,bash=1`, link, who)
+	return err
+}
+
 func (s *Store) SetHostMaster(who string) error {
 	defer s.accessChanged()
 	return s.Tx(func(tx *sql.Tx) error {

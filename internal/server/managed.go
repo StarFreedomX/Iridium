@@ -279,7 +279,24 @@ func (s *Server) archiveChannelSet(ctx context.Context, c caller, channels []str
 		}
 		s.farLeft(ctx, id)
 	}
-	return nil
+	return s.archiveAgain(ctx, agents)
+}
+
+// archiveAgain archives those of agents, archived and out of their channels, that a message
+// on its way as they left unarchived: once what was on its way is there, as nothing more is given
+// to one that is no member.
+func (s *Server) archiveAgain(ctx context.Context, agents []string) error {
+	var woke []string
+	for _, id := range agents {
+		s.relay.Lock(id)()
+		if st, err := s.ss.State(id); err == nil && !st.Archived {
+			woke = append(woke, id)
+		}
+	}
+	if len(woke) == 0 {
+		return nil
+	}
+	return s.archiveSessionsBatch(ctx, woke, true)
 }
 
 // archiveSessionsBatch archives or restores local IDs in one store transaction
@@ -457,21 +474,9 @@ func (s *Server) removeAgents(ctx context.Context, c caller, ids []string, only 
 		}
 		s.farLeft(ctx, id)
 	}
-	// If an in-flight channel relay delivered to a leaving agent before leaveAgent dropped its
-	// subscription (unarchiving it), re-archive it now that it is detached from the channel: once
-	// what was on its way to it is there, as nothing more is given to one that is no member.
-	if archive && len(agentIDs) > 0 {
-		var woke []string
-		for _, id := range agentIDs {
-			s.relay.Lock(id)()
-			if st, err := s.ss.State(id); err == nil && !st.Archived {
-				woke = append(woke, id)
-			}
-		}
-		if len(woke) > 0 {
-			if err := s.archiveSessionsBatch(ctx, woke, true); err != nil {
-				return nil, err
-			}
+	if archive {
+		if err := s.archiveAgain(ctx, agentIDs); err != nil {
+			return nil, err
 		}
 	}
 	return archivedChList, nil

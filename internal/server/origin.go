@@ -55,6 +55,9 @@ type origins struct {
 	// initiators stay traceable even after NoticeTurnEnd (a turn others' words joined is its
 	// first's alone).
 	endedInputs map[string][]string
+	// changes: when each change of access was last made (enforce), for the inputs accepted before
+	// it whose turn begins after it.
+	changes map[accessChange]time.Time
 }
 
 // turnOf is a turn going on.
@@ -271,8 +274,33 @@ func (s *Server) noteInput(id, input string, o gate.Identity) bool {
 				delete(s.turns.inputs, k)
 			}
 		}
+		maps.DeleteFunc(s.turns.changes, func(_ accessChange, at time.Time) bool { return now.Sub(at) > 24*time.Hour })
 	}
 	return created
+}
+
+// changed notes a change of access, made now.
+func (o *origins) changed(c accessChange) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.changes == nil {
+		o.changes = map[accessChange]time.Time{}
+	}
+	o.changes[c] = time.Now()
+}
+
+// changedSince is the changes of access made since input was noted; one noted before a restart,
+// all made since the restart.
+func (o *origins) changedSince(input string) []accessChange {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	var out []accessChange
+	for c, at := range o.changes {
+		if !at.Before(o.inputs[input].at) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (s *Server) forgetInputOrigin(id, input string) {
@@ -484,6 +512,9 @@ func (s *Server) originNotice(n session.Notice) {
 			s.keepOrigin(lastOriginKey(id), t.base)
 		}
 		s.refreshTurnHolders(id)
+		if changes := s.turns.changedSince(n.Input); n.Input != "" && len(changes) > 0 {
+			go s.enforceBegun(changes, id, t) // interrupting waits for the agent: not here
+		}
 	case session.NoticeTurnEnd, session.NoticeEnded:
 		o, ok := s.originNow(id, true)
 		s.turns.mu.Lock()
