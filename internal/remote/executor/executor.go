@@ -242,11 +242,12 @@ func (e *Executor) session(ctx context.Context) error {
 	c := wire.NewConn(ws)
 	c.OnRequest = e.handle
 	c.OnEvent = e.event
-	done := make(chan error, 1)
-	go func() { done <- c.Run(ctx) }()
+	// Noted before it is read: what the Iridium asks at once is answered on it.
 	e.mu.Lock()
 	e.conn = c
 	e.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
 	defer func() {
 		e.mu.Lock()
 		if e.conn == c {
@@ -548,9 +549,12 @@ func (e *Executor) handle(ctx context.Context, method string, params json.RawMes
 			return h.write(p.Seq, p.Line)
 		case "hold.tail":
 			e.mu.Lock()
-			c := e.conn
+			if e.conn == nil {
+				e.mu.Unlock()
+				return nil, wire.ErrOffline // ended meanwhile
+			}
+			h.tail(e.conn, p.From)
 			e.mu.Unlock()
-			h.tail(c, p.From)
 		case "hold.stop":
 			h.stop(false)
 		case "hold.kill":
