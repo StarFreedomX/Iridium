@@ -17,6 +17,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/cmdline"
 	"github.com/kumoSleeping/iridium/internal/config"
+	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/hub"
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/launchd"
@@ -142,6 +143,7 @@ func (s service) register() (string, error) {
 	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
 		unitDir = filepath.Join(d, "systemd", "user")
 	}
+	desktop.LoginPath(context.Background(), log.Printf)
 	o := install.Options{Exe: exe, ConfigPath: cfgPath, Listen: s.listen, UnitDir: unitDir, Unit: s.unit, Path: os.Getenv("PATH"), Env: s.env,
 		Now: s.now, Restart: s.restart, Out: os.Stdout, Command: s.command, Args: s.args}
 	if runtime.GOOS == "windows" {
