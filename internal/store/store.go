@@ -834,6 +834,8 @@ var schema = []string{
 		adb TEXT NOT NULL DEFAULT '',
 		UNIQUE (machine, serial)
 	);`,
+	// 122: how each account's quota windows went (AddQuotaReadings), quota.json having the last read alone.
+	quotaReadingsSchema,
 }
 
 // steps run in Go after the migration of their version, in the same transaction.

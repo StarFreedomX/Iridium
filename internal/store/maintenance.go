@@ -311,7 +311,7 @@ func (s *Store) Vacuum(ctx context.Context) error {
 	return err
 }
 
-// AutoMaintain prunes the outbox (inputs stay: they are who said each message), runs a passive WAL checkpoint, and reclaims up to
+// AutoMaintain prunes the outbox and the quota readings (inputs stay: they are who said each message), runs a passive WAL checkpoint, and reclaims up to
 // 4096 freelist pages (~16 MiB) via non-blocking incremental_vacuum when incremental mode is active.
 func (s *Store) AutoMaintain(ctx context.Context) error {
 	return s.AutoMaintainAt(ctx, time.Now())
@@ -321,6 +321,9 @@ func (s *Store) AutoMaintain(ctx context.Context) error {
 func (s *Store) AutoMaintainAt(ctx context.Context, nowRef time.Time) error {
 	outboxBefore := nowRef.Add(-24 * time.Hour).UnixMilli()
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM outbox WHERE at < ?`, outboxBefore); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM quota_readings WHERE at < ?`, nowRef.Add(-quotaReadingsKeep).UnixMilli()); err != nil {
 		return err
 	}
 	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`)

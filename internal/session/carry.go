@@ -322,6 +322,16 @@ func (m *Manager) setQuotaFor(q api.AgentQuota, u *agent.Usage, login string) {
 		q.Provider = cmp.Or(u.QuotaProvider, q.Provider)
 		q.Windows, q.Credits, q.PlanType, partial = u.Windows, u.Credits, u.Plan, u.Partial
 	}
+	q = m.mergeQuota(q, partial, login)
+	if m.o.Store != nil && u != nil {
+		if err := m.o.Store.AddQuotaReadings(q, login); err != nil {
+			m.o.Logf("session: quota readings: %v", err)
+		}
+	}
+}
+
+// mergeQuota keeps q, just read under login, merged with what was kept of its account, and gives it so.
+func (m *Manager) mergeQuota(q api.AgentQuota, partial bool, login string) api.AgentQuota {
 	m.quotaMu.Lock()
 	defer m.quotaMu.Unlock()
 	var was *api.AgentQuota
@@ -334,6 +344,7 @@ func (m *Manager) setQuotaFor(q api.AgentQuota, u *agent.Usage, login string) {
 	}
 	m.quota[keyOf(q)] = keptQuota{q, login}
 	m.saveQuotaLocked()
+	return q
 }
 
 func directQuota(a api.Agent) bool {
