@@ -386,6 +386,83 @@ func TestIPOMidScriptRevokedStopsRemainingLines(t *testing.T) {
 	}
 }
 
+func TestIPOQueuedScriptRechecksAuthBeforeLine1(t *testing.T) {
+	w, ref, _, tapFile, _ := setupControlWorld(t, "ctl-q", "CtlQ", false)
+	phones, err := w.l.s.st.Phones()
+	if err != nil || len(phones) == 0 {
+		t.Fatalf("list phones: %v (%d)", err, len(phones))
+	}
+	phID := phones[0].ID
+	for _, ph := range phones {
+		if ph.Name == "CtlQ" {
+			phID = ph.ID
+			break
+		}
+	}
+	gID := w.l.s.personID(w.login('G'))
+	if code, raw := w.do('M', "PUT", grantPath(store.Host, gID), []byte(`{"bash":true}`), "application/json"); code != http.StatusOK {
+		t.Fatalf("grant host bash: %d %s", code, raw)
+	}
+	if code, raw := w.do('M', "PUT", grantPath(store.PhoneMachine(phID), gID), []byte(`{"bash":true}`), "application/json"); code != http.StatusOK {
+		t.Fatalf("grant phone bash: %d %s", code, raw)
+	}
+	ph, err := w.l.s.st.Phone(phID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	syncDir := t.TempDir()
+	started, proceed, once := filepath.Join(syncDir, "started"), filepath.Join(syncDir, "proceed"), filepath.Join(syncDir, "once")
+	inputBin := filepath.Join(filepath.Dir(ph.ADB), "input")
+	hook := "#!/bin/sh\necho \"$*\" >> " + shQuote(tapFile) + "\nif [ ! -f " + shQuote(once) + " ]; then touch " + shQuote(once) + "; echo 1 > " + shQuote(started) + "; i=0; while [ ! -f " + shQuote(proceed) + " ] && [ $i -lt 500 ]; do i=$((i+1)); if [ -x /bin/sleep ]; then /bin/sleep 0.01; else /usr/bin/sleep 0.01; fi; done; fi\n"
+	if err := os.WriteFile(inputBin, []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	firstDone := make(chan api.CUResult, 1)
+	go func() {
+		body, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "back"})
+		_, raw := w.do('M', http.MethodPost, "/v1/internal/phones/run", body, "application/json")
+		var res api.CUResult
+		_ = json.Unmarshal([]byte(raw), &res)
+		firstDone <- res
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for first request action")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	type reply struct {
+		code int
+		res  api.CUResult
+	}
+	secondDone := make(chan reply, 1)
+	go func() {
+		body, _ := json.Marshal(api.PhoneRun{Phone: ref, Script: "home"})
+		code, raw := w.do('G', http.MethodPost, "/v1/internal/phones/run", body, "application/json")
+		var res api.CUResult
+		_ = json.Unmarshal([]byte(raw), &res)
+		secondDone <- reply{code: code, res: res}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if code, raw := w.do('M', http.MethodDelete, grantPath(store.PhoneMachine(phID), gID), nil, ""); code != http.StatusOK {
+		t.Fatalf("revoke phone bash: %d %s", code, raw)
+	}
+	if err := os.WriteFile(proceed, []byte("go"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if res := <-firstDone; !res.OK {
+		t.Fatalf("first request failed: %+v", res)
+	}
+	got := <-secondDone
+	if got.code != http.StatusOK || got.res.OK || !strings.Contains(got.res.Error, "第 1 行") || !strings.Contains(got.res.Error, "权限已收回") || ipoCountLines(t, tapFile) != 1 {
+		t.Fatalf("expected queued script stopped before line 1, got code=%d ok=%v taps=%d err=%q", got.code, got.res.OK, ipoCountLines(t, tapFile), got.res.Error)
+	}
+}
+
 func TestIPOActionNoDoubleTapOnPostHelperFailure(t *testing.T) {
 	t.Run("post_helper_fail_fallback_only", func(t *testing.T) {
 		w, ref, _, tapFile, _ := setupControlWorld(t, "ctl-4", "Ctl4", true)

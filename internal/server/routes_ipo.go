@@ -145,7 +145,25 @@ func (s *Server) ipoRun(w http.ResponseWriter, r *http.Request) {
 		}
 		wantImage := req.Image == nil || *req.Image
 		target, runner := s.phoneExecTarget(ph)
-		auth := func() error { return s.may(c, store.PhoneMachine(at.ID), access.NeedBash) }
+		auth := func() error {
+			if err := s.may(c, store.PhoneMachine(at.ID), access.NeedBash); err != nil {
+				if _, pErr := s.st.Phone(at.ID); errors.Is(pErr, store.ErrNoPhone) {
+					return errors.New("手机已移除")
+				}
+				return errors.New("手机使用权限已收回")
+			}
+			cur, err := s.st.Phone(at.ID)
+			if err != nil {
+				if errors.Is(err, store.ErrNoPhone) {
+					return errors.New("手机已移除")
+				}
+				return err
+			}
+			if cur.Machine != ph.Machine || cur.Serial != ph.Serial || cur.ADB != ph.ADB {
+				return errors.New("手机已更换")
+			}
+			return nil
+		}
 		res := s.ipo.Exec(r.Context(), target, runner, cuSession(c, req.Session), cmds, wantImage, req.NoZones, req.Force, auth)
 		res.HostOS = "android"
 		targetHost := place.At(ph.Name, s.ownName())

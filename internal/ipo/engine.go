@@ -886,7 +886,7 @@ func (e *Engine) listApps(ctx context.Context, t Target, r Runner, filter string
 	return fmt.Sprintf("apps count=%d\n%s", len(pkgs), strings.Join(pkgs, "\n")), nil
 }
 
-// Exec runs a pre-validated ipo script on phone t, rechecking auth before each subsequent line
+// Exec runs a pre-validated ipo script on phone t, rechecking auth before each line
 // and yielding immediately when a human interacts via「小电脑」or hardware touch.
 func (e *Engine) Exec(ctx context.Context, t Target, r Runner, sess [sha256.Size]byte, cmds []command, wantImage, noZones, force bool, auth func() error) api.CUResult {
 	ps := e.phone(t.ID)
@@ -963,8 +963,10 @@ func (e *Engine) Exec(ctx context.Context, t Target, r Runner, sess [sha256.Size
 	}
 
 	for idx, c := range cmds {
-		if idx > 0 && auth != nil && auth() != nil {
-			return buildErr(fmt.Errorf("第 %d 行（%s）未执行：手机使用权限已收回", c.lineNo, c.raw))
+		if auth != nil {
+			if err := auth(); err != nil {
+				return buildErr(fmt.Errorf("第 %d 行（%s）未执行：%v", c.lineNo, c.raw, err))
+			}
 		}
 		if interrupted() {
 			return buildErr(fmt.Errorf("有人在「小电脑」中操作了手机，脚本已停在第 %d 行（%s，该行未执行）", c.lineNo, c.raw))
