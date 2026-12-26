@@ -96,7 +96,7 @@ export function StageKey({ id }: { id: string }) {
     if (!far && id) void qc.prefetchQuery(webpagesQ(id));
   }, [qc, far, id]);
 
-  if (far || !stage.hasWebPages) return null;
+  if (!stage.hasWebPages) return null;
 
   const defaultTab = stage.activeTab || stage.inlines[0]?.id || stage.channelPages[0]?.id || stage.guildPages[0]?.id || "";
   const label = stage.hasOnlyGuildPages ? `${t("stage.pages")} · ${t("stage.guildShared")}` : t("stage.pages");
