@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -157,8 +158,8 @@ func (r *Relay) handle(n session.Notice) {
 		r.rest(n.Session, origin)
 		// Told the turn began first: the calls of before this process it does not answer are
 		// closed before this turn's first message is made.
-		id := n.Session
-		r.answers.add(id, func() { r.turnBegan(id) })
+		id, turn := n.Session, n.Turn
+		r.answers.add(id, func() { r.turnBegan(id, turn) })
 		st := r.sayingOf(n.Session)
 		st.turn, st.input = n.Turn, n.Input
 		if n.Input != "" {
@@ -219,19 +220,21 @@ func (r *Relay) handle(n session.Notice) {
 		// Its reply as the turn's end gives it, where it was not heard said (an agent that tells
 		// its last words only so). The words it said last are never said again over a message
 		// it was writing after them: that one is as far as it got (rest).
-		if st := r.turnOf(n.Session, n.Turn, origin); n.Text != "" && !channel.Same(n.Text, held.m.Text) && !channel.Same(n.Text, st.last) && !st.said[sha256.Sum256([]byte(strings.TrimSpace(n.Text)))] {
+		st := r.turnOf(n.Session, n.Turn, origin)
+		if n.Text != "" && !channel.Same(n.Text, held.m.Text) && !channel.Same(n.Text, st.last) && !st.said[sha256.Sum256([]byte(strings.TrimSpace(n.Text)))] {
 			r.say(n.Session, st, n.Text, origin)
 		}
 		r.flush(n.Session, "reply", origin)
+		lastText := cmp.Or(st.last, held.m.Text)
 		r.rest(n.Session, origin)
 		r.turnStatusEnded(n.Session)
 		// Its turn failed (an API's error, as its agent told it): the channels it was called in
 		// are told by who called it there (closeCalls), where it said nothing.
-		r.ended(n.Session, n.Turn, n.Background, n.Failed)
+		r.ended(n.Session, n.Turn, n.Background, n.Failed, r.matchesSpoken(n.Failed, lastText))
 	case session.NoticeEnded:
 		r.rest(n.Session, origin)
 		// Cut short: nothing was its reply.
-		r.ended(n.Session, n.Turn, false, "")
+		r.ended(n.Session, n.Turn, false, "", false)
 	case session.NoticeAsk:
 		if n.Ask == nil {
 			return
@@ -254,6 +257,7 @@ func (r *Relay) handle(n session.Notice) {
 	case session.NoticeCompacted, session.NoticeStarted:
 		r.lifeNotice(n)
 	case session.NoticeQuota:
+		r.halts.quotaHit(n.Session, n.Turn, n.Resets)
 		r.home(n.Session).quota(n)
 	case session.NoticeAskDone:
 		r.out.AskOver(n.Session, n.RequestID)
@@ -268,9 +272,9 @@ func (r *Relay) handle(n session.Notice) {
 // on as it ended; failed: why it failed, "" it did not). A turn cut short by its process ending
 // is told too. Its start and end are done in order, so that the calls it closes are closed one
 // at a time.
-func (r *Relay) ended(id, turn string, background bool, failed string) {
+func (r *Relay) ended(id, turn string, background bool, failed string, spokenErr bool) {
 	r.answers.add(id, func() {
-		r.halts.fail(id, failed)
+		r.halts.fail(id, failed, spokenErr)
 		r.turnEnded(id, turn, background)
 	})
 }

@@ -730,6 +730,8 @@ export const zh = {
   "channel.event.silent": "#{seq} {nick} 无回复",
   "channel.event.silentWhy": "#{seq} {nick} 出错：{reason}",
   "channel.event.silentStopped": "#{seq} {nick} 已被 {by} 停止",
+  "channel.event.silentQuota": "#{seq} {nick} 额度用完",
+  "channel.event.silentQuotaAt": "#{seq} {nick} 额度用完，{time} 恢复",
   "channel.reason.balance": "余额不足",
   "channel.reason.auth": "认证失败",
   "channel.reason.rate": "请求太频繁",
