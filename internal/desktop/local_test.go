@@ -149,7 +149,6 @@ func TestLocalPathWaitsForEnvOverDefaultConfig(t *testing.T) {
 	t.Setenv("IR_APP_CONFIG", filepath.Join(t.TempDir(), "app.json"))
 
 	envRead.Add(1)
-	released := false
 	done := make(chan struct {
 		path string
 		addr string
@@ -171,10 +170,9 @@ func TestLocalPathWaitsForEnvOverDefaultConfig(t *testing.T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 	t.Setenv("XDG_CONFIG_HOME", alt)
-	released = true
 	envRead.Done()
 	got := <-done
-	if !released || got.err != nil || got.path != altCfg || got.addr != "http://127.0.0.1:7899" {
+	if got.err != nil || got.path != altCfg || got.addr != "http://127.0.0.1:7899" {
 		t.Fatalf("got %+v, want %q and http://127.0.0.1:7899", got, altCfg)
 	}
 	if c, err := setServer(true); err != nil || c.local() == nil || c.local().URL != "http://127.0.0.1:7899" {

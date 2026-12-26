@@ -201,7 +201,7 @@ func gui(o Options) int {
 	wantLocal := !o.NoServer && c.ServerMode != "off" && c.ServerMode != "link"
 	if o.NoServer {
 		c, err = setServer(false)
-	} else if wantLocal && runtime.GOOS != "darwin" {
+	} else if wantLocal && (runtime.GOOS != "darwin" || c.local() == nil) {
 		c, err = setServer(true)
 	}
 	if err != nil {
