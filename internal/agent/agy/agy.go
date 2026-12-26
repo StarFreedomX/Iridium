@@ -1028,12 +1028,6 @@ func (d *Driver) Quota(ctx context.Context) (*agent.Usage, error) {
 	d.mu.Lock()
 	version, argv, env := d.version, d.usage, d.usageEnv
 	d.mu.Unlock()
-	if argv == nil { // a process an earlier daemon started: agy as found here
-		env = agent.SetEnv(agent.ForeignEnv(os.Environ()), "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
-		if p, err := agent.LookPath("agy", env); err == nil {
-			argv = []string{p}
-		}
-	}
 	ws, err := Usage(ctx, argv, env)
 	if err != nil || len(ws) == 0 {
 		if err != nil {
