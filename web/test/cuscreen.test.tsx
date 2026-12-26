@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { CUHostInfo, CUInput } from "../src/api/types.gen";
 import { CUScreenKey, CUScreenOverlay } from "../src/chat/channel/cuscreen";
-import { paintCUPacket, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
+import { paintCUPacket, openCUScreenAt, resetCUScreenMemoryForTest } from "../src/chat/channel/custream";
 import { t } from "../src/i18n";
 import { setCarried } from "../src/store";
 
@@ -456,5 +456,32 @@ describe("CUScreenOverlay", () => {
     act(() => mRoot.unmount());
     gEl.remove();
     mEl.remove();
+  });
+
+  test("openCUScreenAt targets the phone before host list loads and switching channel clears it", async () => {
+    const urls: string[] = [];
+    let resolveHosts!: (r: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (u) => {
+      const s = String(u);
+      urls.push(s);
+      if (s.includes("/cu/hosts")) return new Promise<Response>((r) => { resolveHosts = r; });
+      return new Response(new ReadableStream(), { status: 200 });
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["me"], { id: "node/m", admin: true, bash: true });
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    act(() => openCUScreenAt("ch-1", "A56@node", "phone"));
+    await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+    expect(urls.some((u) => u.includes("/cu/stream") && u.includes("A56%40node"))).toBe(true);
+    expect(urls.some((u) => u.includes("host%40otae"))).toBe(false);
+    await act(async () => { resolveHosts(new Response(JSON.stringify([{ host: "A56@node", name: "A56", os: "android", kind: "phone", supported: true }, { host: "host@otae", name: "otae", os: "linux", supported: true }]), { status: 200, headers: { "Content-Type": "application/json" } })); });
+    await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-2" /></QueryClientProvider>); });
+    await act(async () => { root.render(<QueryClientProvider client={qc}><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
+    expect(urls.filter((u) => u.includes("/cu/stream")).at(-1)).toContain("host%40otae");
+    act(() => root.unmount());
+    el.remove();
   });
 });

@@ -5,7 +5,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { App, AttachedPhones, Phone } from "../src/api/types.gen";
 import { t } from "../src/i18n";
-import { AddPhonePage, type PhoneComputerChoice } from "../src/phones";
+import { AddPhonePage, type PhoneComputerChoice, PhoneDetail } from "../src/phones";
+import { ServerScope } from "../src/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -88,4 +89,31 @@ describe("AddPhonePage", () => {
     expect((el.querySelector('input[name="name"]') as HTMLInputElement).value).toBe("A56");
     act(() => root.unmount());
   });
+});
+
+test("PhoneDetail hides view screen in remote scope and shows the right no-use reason", async () => {
+  const mount = async (p: Phone, eligible: string[], far = false) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["me"], { id: "node/u", node: "node", admin: true, bash: false });
+    qc.setQueryData(["machineAccess", `phone:${p.id}`], { master: "node/m", eligible, users: [] });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const node = <PhoneDetail p={p} nodeName="node" Head={({ name }) => <h1>{name}</h1>} Name={({ name }) => <span>{name}</span>} onDeleted={() => {}} />;
+    await act(async () => { root.render(<QueryClientProvider client={qc}>{far ? <ServerScope node="far">{node}</ServerScope> : node}</QueryClientProvider>); });
+    return { text: el.textContent ?? "", unmount: () => { act(() => root.unmount()); el.remove(); } };
+  };
+  const base = { id: "p1", name: "A56", machine: "pc1", machineName: "PC", serial: "S1", state: "ready", master: "node/m" } as Phone;
+  const localView = await mount({ ...base, use: true }, ["node/u"]);
+  expect(localView.text).toContain(t("phones.viewScreen"));
+  localView.unmount();
+  const farView = await mount({ ...base, use: true }, ["node/u"], true);
+  expect(farView.text).not.toContain(t("phones.viewScreen"));
+  farView.unmount();
+  const noTerm = await mount({ ...base, use: false }, ["node/m"]);
+  expect(noTerm.text).toContain(t("phones.noUseTerm", { machine: "PC" }));
+  noTerm.unmount();
+  const noRoster = await mount({ ...base, use: false }, ["node/m", "node/u"]);
+  expect(noRoster.text).toContain(t("phones.noUseRoster"));
+  noRoster.unmount();
 });

@@ -50,8 +50,11 @@ import {
   objectContainRect,
   onCUScreenResetForTest,
   paintCUPacket,
+  CU_HOME,
   setCUScreenMode,
+  takeCUScreenTarget,
   useCUDismissedSeq,
+  useCUScreenTarget,
   useCUScreenAuto,
   useCUScreenMode,
 } from "./custream";
@@ -795,8 +798,7 @@ function phoneHostsOf(data: Phones | undefined, ownName: string): CUHostInfo[] {
   return (data?.phones ?? []).filter((p) => p.use).map((p) => ({ host: ownName ? `${p.name}@${ownName}` : p.name, name: p.name, os: "android", kind: "phone", supported: true }));
 }
 
-/** Synthetic channel ID for toggling the live computer screen from the Home view. */
-export const CU_HOME = "__home__";
+export { CU_HOME };
 
 /** Compact monitor toggle key in the channel top bar (TopRight) and Home header.
  *  Always keeps its pure Monitor icon, never hijacked by channel web pages. */
@@ -904,6 +906,7 @@ export function CUScreenOverlay({
   const [notice, setNotice] = useState("");
   const [cursor, setCursor] = useState<{ x: number; y: number }>({ x: 0.5, y: 0.5 });
   const [pickedHost, setPickedHost] = useState<string>("");
+  const [pickedKind, setPickedKind] = useState<"phone" | "">("");
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
   // Reset transient per-channel UI state synchronously when switching channels.
@@ -916,6 +919,7 @@ export function CUScreenOverlay({
     if (zoom2x) setZoom2x(false);
     if (rightArmed) setRightArmed(false);
     if (pickedHost) setPickedHost("");
+    if (pickedKind) setPickedKind("");
     if (notice) setNotice("");
   }
 
@@ -923,7 +927,18 @@ export function CUScreenOverlay({
   const memberPhonesQ = useQuery({ ...phonesEntryQ, enabled: !full && canCU });
   const hosts = useMemo(() => (full ? (hostsQuery.data ?? []) : phoneHostsOf(memberPhonesQ.data, appsData?.ownName ?? "")), [full, hostsQuery.data, memberPhonesQ.data, appsData?.ownName]);
   const hostsFetched = full ? hostsQuery.isFetched : memberPhonesQ.isFetched;
+  const hostsFetching = full ? hostsQuery.isFetching : memberPhonesQ.isFetching;
   const canSeeLive = full || (!!live?.host && hosts.some((h) => h.host === live.host));
+  const pendingTarget = useCUScreenTarget(id);
+  const wantHost = pendingTarget?.host ?? pickedHost;
+  const wantKind = pendingTarget ? (pendingTarget.kind ?? "") : pickedKind;
+  useEffect(() => {
+    if (!pendingTarget) return;
+    const t = takeCUScreenTarget(id);
+    if (!t) return;
+    setPickedHost(t.host);
+    setPickedKind(t.kind ?? "");
+  }, [id, pendingTarget]);
 
   const asideRef = useRef<HTMLElement>(null);
   const boundsRef = useRef<HTMLDivElement>(null);
@@ -1026,17 +1041,15 @@ export function CUScreenOverlay({
 
   // Build host list options for Choose (including live?.host when not yet probed or temporarily missing).
   const allHosts = useMemo<CUHostInfo[]>(() => {
-    if (!canSeeLive || !live?.host || hosts.some((h) => h.host === live.host)) return hosts;
-    return [
-      {
-        host: live.host,
-        name: hostShort(live.host),
-        os: live.os,
-        supported: !hostsFetched,
-      },
-      ...hosts,
-    ];
-  }, [canSeeLive, hosts, live?.host, live?.os, hostsFetched]);
+    const out = !canSeeLive || !live?.host || hosts.some((h) => h.host === live.host)
+      ? hosts
+      : [{ host: live.host, name: hostShort(live.host), os: live.os, supported: !hostsFetched }, ...hosts];
+    if (wantHost && wantKind === "phone" && !out.some((h) => h.host === wantHost) && (!hostsFetched || hostsFetching)) {
+      const at = wantHost.indexOf("@");
+      return [{ host: wantHost, name: at >= 0 ? wantHost.slice(0, at) : wantHost, os: "android", kind: "phone", supported: true }, ...out];
+    }
+    return out;
+  }, [canSeeLive, hosts, live?.host, live?.os, hostsFetched, hostsFetching, wantHost, wantKind]);
 
   // Default host resolution: user pick -> channel's live host -> far channel's node host -> first supported host.
   const farNodeId = farNode(id);
@@ -1045,7 +1058,7 @@ export function CUScreenOverlay({
     return apps?.find((a) => a.type === NODE_TYPE && a.id === farNodeId)?.name ?? "";
   }, [apps, farNodeId]);
 
-  const effectivePicked = pickedHost && allHosts.some((h) => h.host === pickedHost) ? pickedHost : "";
+  const effectivePicked = wantHost && allHosts.some((h) => h.host === wantHost) ? wantHost : "";
   const defaultHost =
     (canSeeLive && live?.host) ||
     (farNodeName ? hosts.find((h) => h.supported && h.host === `host@${farNodeName}`)?.host : "") ||
@@ -1745,6 +1758,7 @@ export function CUScreenOverlay({
           options={hostOptions}
           onChange={(v) => {
             setPickedHost(v);
+            setPickedKind("");
             setZoom2x(false);
             setRightArmed(false);
           }}

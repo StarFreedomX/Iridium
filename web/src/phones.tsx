@@ -1,19 +1,21 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { usePhoneVideoFailed } from "./chat/channel/custream";
-import { Check, ChevronRight, RefreshCw, Smartphone } from "lucide-react";
+import { CU_HOME, openCUScreenAt, usePhoneVideoFailed } from "./chat/channel/custream";
+import { Check, ChevronRight, Monitor, RefreshCw, Smartphone } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { useQueries, useQuery } from "./api/query";
 import { useApi } from "./api/useapi";
-import type { App, AttachedPhone, Phone, PhonePatch, Phones } from "./api/types.gen";
+import type { App, AttachedPhone, CUHostInfo, Phone, PhonePatch, Phones } from "./api/types.gen";
+import { useFar } from "./at";
 import { MainKey } from "./card";
 import { useMasterOf } from "./credentials";
-import { cuHostsQ, phonesQ } from "./data";
+import { cuHostsQ, phonesEntryQ, phonesQ, useHostAccess, useMe } from "./data";
 import { faultOf } from "./faults";
 import { t } from "./i18n";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
 import { ComputerFace } from "./machines";
 import { accessQ, MachineMembers, rosterAhead } from "./machineroster";
 import { ahead } from "./prefetch";
+import { close, openHome, useUnder } from "./route";
 import { Block, Field, KEY, SureFoot, Unfold } from "./rows";
 import { errText, nameError, toast } from "./toast";
 import { cn } from "./ui";
@@ -29,7 +31,7 @@ export function phoneStateText(state?: string, reason?: string): string {
   if (state === "no_adb") return t("phones.state.no_adb");
   if (state === "too_old") {
     const base = t("phones.state.too_old");
-    return reason ? `${base} · ${reason}` : base;
+    return reason ? `${base} ${reason}` : base;
   }
   if (reason === "no_usb_permission") return t("phones.state.no_usb_permission");
   if (reason === "offline") return t("phones.state.offline");
@@ -670,12 +672,17 @@ export function PhoneDetail({
 }) {
   const api = useApi();
   const qc = useQueryClient();
+  const far = useFar();
+  const under = useUnder();
+  const me = useMe().data;
+  const full = useHostAccess();
   const master = useMasterOf(p.master);
   const adbInputId = useId();
   const roster = useQuery(accessQ(`phone:${p.id}`)).data;
 
   const [refreshing, setRefreshing] = useState(false);
   const [adbDraft, setAdbDraft] = useState(p.adb ?? "");
+  const [adbOpen, setAdbOpen] = useState(false);
   const [savingAdb, setSavingAdb] = useState(false);
   const videoDecodeFailed = usePhoneVideoFailed(nodeName ? `${p.name}@${nodeName}` : "");
   const [adbMsg, setAdbMsg] = useState("");
@@ -690,6 +697,7 @@ export function PhoneDetail({
     const updated = await api.patchPhone(p.id, patch);
     await qc.cancelQueries({ queryKey: phonesQ.queryKey });
     qc.setQueryData<Phones>(phonesQ.queryKey, (prev) => mergePhoneCache(prev, updated));
+    void qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
     return updated;
   };
 
@@ -715,6 +723,7 @@ export function PhoneDetail({
     setAdbMsg("");
     try {
       await applyPatch({ adb: adbDraft.trim() });
+      setAdbOpen(false);
       toast(t("phones.adbSaved"));
     } catch (err) {
       setAdbMsg(errText(err));
@@ -747,6 +756,7 @@ export function PhoneDetail({
     try {
       await api.deletePhone(p.id);
       await qc.invalidateQueries({ queryKey: phonesQ.queryKey });
+      void qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
       toast(t("phones.deleted", { name: p.name }));
       onDeleted();
     } catch (err) {
@@ -756,6 +766,22 @@ export function PhoneDetail({
 
   const ready = p.state === "ready";
   const hasCandidates = (roster?.eligible ?? []).some((id) => id !== roster?.master);
+  const viewScreen = () => {
+    const phoneHost = nodeName ? `${p.name}@${nodeName}` : p.name;
+    if (full && !(qc.getQueryData<CUHostInfo[]>(cuHostsQ.queryKey) ?? []).some((h) => h.host === phoneHost)) {
+      void qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
+    } else if (!full && !(qc.getQueryData<Phones>(phonesEntryQ.queryKey)?.phones ?? []).some((x) => x.id === p.id && x.use)) {
+      void qc.invalidateQueries({ queryKey: phonesEntryQ.queryKey });
+    }
+    if (under.name === "chat" && !under.record) {
+      openCUScreenAt(under.id, phoneHost, "phone");
+      close(under);
+    } else {
+      openCUScreenAt(CU_HOME, phoneHost, "phone");
+      if (under.name === "home") close(under);
+      else openHome();
+    }
+  };
 
   return (
     <div className="flex flex-1 flex-col">
@@ -796,6 +822,19 @@ export function PhoneDetail({
         }
       />
 
+      {!far && p.use && (
+        <div className="px-1 pb-2">
+          <button type="button" disabled={!ready} onClick={viewScreen} className={KEY}>
+            <Monitor size={14} aria-hidden="true" />
+            <span>{t("phones.viewScreen")}</span>
+          </button>
+        </div>
+      )}
+      {!p.use && roster && me && (
+        <p role="status" className="m-0 px-1 pb-2 text-xs leading-5 text-ink-3">
+          {(roster.eligible ?? []).includes(me.id) ? t("phones.noUseRoster") : t("phones.noUseTerm", { machine: p.machineName })}
+        </p>
+      )}
       {p.helperFallback && (
         <p role="status" className="m-0 px-1 text-xs leading-5 text-ink-3">
           {t("phones.helperFallback", { reason: fallbackText(p.helperFallback) })}
@@ -813,12 +852,8 @@ export function PhoneDetail({
       )}
 
       <Block>
-        <Field
-          label={t("phones.serial")}
-          onClick={p.manage ? togglePick : undefined}
-          open={p.manage ? picking : undefined}
-        >
-          <span className="min-w-0 flex-1 truncate font-mono text-xs">{p.serial}</span>
+        <Field label={t("phones.serial")} onClick={p.manage ? togglePick : undefined} open={p.manage ? picking : undefined}>
+          <span className="min-w-0 truncate text-right font-mono text-xs">{p.serial}</span>
           {p.manage && <span className="shrink-0 text-xs text-ink-3">{t("phones.reselect")}</span>}
         </Field>
         {p.manage && (
@@ -838,36 +873,36 @@ export function PhoneDetail({
           </Unfold>
         )}
         {p.manage && (
-          <form onSubmit={(e) => void saveAdb(e)} className="flex flex-col gap-1.5 px-2.5 py-2">
-            <label htmlFor={adbInputId} className="text-xs text-ink-3">
-              {t("phones.adb")}
-            </label>
-            <div className="flex items-center gap-2">
-              <input
-                id={adbInputId}
-                name="adb"
-                type="text"
-                value={adbDraft}
-                placeholder={t("phones.adbPlaceholder")}
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                onChange={(e) => {
-                  setAdbDraft(e.target.value);
-                  setAdbMsg("");
-                }}
-                className="g-field no-ring min-h-9 min-w-0 flex-1 rounded-md px-2.5 font-mono text-[16px] sm:text-xs pointer-coarse:min-h-11"
-              />
-              <button type="submit" disabled={savingAdb} className={cn(KEY, "min-h-9 pointer-coarse:min-h-11")}>
-                {t("phones.adbSave")}
-              </button>
-            </div>
-            {adbMsg && (
-              <p role="alert" className="m-0 text-xs text-err">
-                {adbMsg}
-              </p>
-            )}
-          </form>
+          <>
+            <Field label={t("phones.adbLabel")} open={adbOpen} onClick={() => setAdbOpen(!adbOpen)}>
+              <span className={cn("min-w-0 truncate text-right text-xs", p.adb ? "font-mono" : "text-ink-3")}>
+                {p.adb || t("phones.adbAuto")}
+              </span>
+            </Field>
+            <Unfold open={adbOpen}>
+              {adbOpen && (
+                <form onSubmit={(e) => void saveAdb(e)} className="flex flex-col gap-1.5 px-2.5 pt-1 pb-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={adbInputId}
+                      aria-label={t("phones.adb")}
+                      name="adb"
+                      type="text"
+                      value={adbDraft}
+                      placeholder={t("phones.adbPlaceholder")}
+                      autoCorrect="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      onChange={(e) => { setAdbDraft(e.target.value); setAdbMsg(""); }}
+                      className="g-field no-ring min-h-9 min-w-0 flex-1 rounded-md px-2.5 font-mono text-[16px] sm:text-xs pointer-coarse:min-h-11"
+                    />
+                    <button type="submit" disabled={savingAdb} className={cn(KEY, "min-h-9 pointer-coarse:min-h-11")}>{t("phones.adbSave")}</button>
+                  </div>
+                  {adbMsg && <p role="alert" className="m-0 text-xs text-err">{adbMsg}</p>}
+                </form>
+              )}
+            </Unfold>
+          </>
         )}
       </Block>
 

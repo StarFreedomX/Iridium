@@ -135,9 +135,12 @@ const AUTO_KEY = "cu-screen-auto";
 const HIDDEN_KEY = "cu-screen-hidden";
 const MAX_HIDDEN_CHANNELS = 200;
 
+export const CU_HOME = "__home__";
+type CUTarget = { id: string; host: string; kind?: "phone" };
 const openChannels = new Set<string>();
 const dismissedSeqs = new Map<string, number>();
 let hiddenCache: string[] | null = null;
+let pendingTarget: CUTarget | null = null;
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
 
@@ -175,6 +178,7 @@ export function resetCUScreenMemoryForTest() {
   openChannels.clear();
   dismissedSeqs.clear();
   hiddenCache = null;
+  pendingTarget = null;
   resetHooks.forEach((fn) => fn());
 }
 
@@ -243,6 +247,21 @@ export function useCUDismissedSeq(channel: string): number {
     () => 0,
   );
 }
+
+export function openCUScreenAt(id: string, host: string, kind?: "phone") {
+  pendingTarget = { id, host, kind };
+  const wasOpen = openChannels.has(id) && !readHidden().includes(id) && !dismissedSeqs.has(id);
+  setCUScreenMode(id, "open");
+  if (wasOpen) notify();
+}
+export function takeCUScreenTarget(id: string): CUTarget | null {
+  if (pendingTarget?.id !== id) return null;
+  const target = pendingTarget;
+  pendingTarget = null;
+  return target;
+}
+export const useCUScreenTarget = (id: string) =>
+  useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => (pendingTarget?.id === id ? pendingTarget : null), () => null);
 
 export function getCUScreenMode(channel: string): CUScreenMode {
   if (openChannels.has(channel)) return "open";
