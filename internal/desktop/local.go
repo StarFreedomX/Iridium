@@ -37,15 +37,13 @@ var (
 // again.
 var envRead sync.WaitGroup
 
-// localPath is the daemon's config file: IRIDIUM_CONFIG (tests), else its default. None there, it may
-// be in a folder only the shell's files name (XDG_CONFIG_HOME), and the address it listens on with it.
+// localPath is the daemon's config file: IRIDIUM_CONFIG (tests), else its default. Always waits
+// for envRead so a shell-set XDG_CONFIG_HOME wins even when a stale file exists at the default path.
 func localPath() string {
 	if p := os.Getenv("IRIDIUM_CONFIG"); p != "" {
 		return p
 	}
-	if _, err := os.Stat(config.DefaultPath()); err != nil {
-		envRead.Wait()
-	}
+	envRead.Wait()
 	return config.DefaultPath()
 }
 
