@@ -74,6 +74,7 @@ func (s *Server) wireSessions() {
 			s.warmMissingFarStates(rm.App)
 			go s.pushFarHoldersFor(rm.App)
 			s.tellPlacesAt(rm.App)
+			s.edgesSoon()
 		}
 		rm.OnState = func(key string, v json.RawMessage) {
 			kind, id, _ := strings.Cut(key, ":")

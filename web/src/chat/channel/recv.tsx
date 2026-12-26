@@ -13,7 +13,7 @@ import { useMembers } from "./gate";
 import { personName } from "./lib";
 import { usePeople } from "./person";
 import { isLinkPerson } from "./setup";
-import { localSession, loginID, otherOf, who } from "../../who";
+import { localSession, loginID, othersOf, who } from "../../who";
 import { isFar } from "../../node";
 import { ANY_AGENT, EVENTS, recvWhole, triggerLine, type CronWords, type RecvWords, type TriggerWords } from "./scripts";
 
@@ -52,13 +52,14 @@ export function splitRecvPeople(apps: ChannelApp[], logins: ChannelLogin[]): Rec
   return { webLogins, apps: outApps };
 }
 
-/** split with a pair bound across a Link (who.ts otherOf) one row: its first, a web login before
+/** split with a bound set across Links (who.ts othersOf) one row: its first, a web login before
  *  a Link's (docs/link.md "账号绑定": one person in 唤醒). Pure, but for other. */
-export function onePerPair(split: RecvSplit, other: (id: string) => string | undefined = otherOf): RecvSplit {
+export function onePerPair(split: RecvSplit, other: (id: string) => string | readonly string[] | undefined = othersOf): RecvSplit {
   const seen = new Set<string>();
   const first = (l: RecvLogin) => {
-    const o = other(l.entry);
-    if (seen.has(l.entry) || (o && seen.has(o))) return false;
+    const raw = other(l.entry);
+    const os = typeof raw === "string" ? [raw] : (raw ?? []);
+    if (seen.has(l.entry) || os.some((o) => seen.has(o))) return false;
     seen.add(l.entry);
     return true;
   };

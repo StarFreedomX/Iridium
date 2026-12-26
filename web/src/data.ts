@@ -273,6 +273,38 @@ export function useGuestFollow() {
     return () => void opened.delete(again);
   }, [qc]);
   const me = useMe().data;
+  const binds = useCarried<{ binds?: { here: string; state: string; name: string; avatar?: string }[] }>("binds")?.binds;
+  const bindStamp = useMemo(() => {
+    if (!me?.id || !binds) return undefined;
+    const mine = binds.filter((b) => b.state === "bound" && b.here === me.id);
+    const first = mine[0];
+    return `${mine.length}:${first?.name ?? ""}:${first?.avatar ?? ""}`;
+  }, [binds, me?.id]);
+  const wasBind = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (bindStamp === undefined || !me?.id || !binds) return;
+    const first = binds.find((b) => b.state === "bound" && b.here === me.id);
+    if (first) {
+      if (me.name !== first.name || (me.avatar ?? "") !== (first.avatar ?? "")) {
+        qc.setQueryData<Me>(["me"], (cur) => cur && { ...cur, name: first.name, avatar: first.avatar });
+        qc.setQueryData<Apps>(["apps"], (cur) =>
+          cur && {
+            ...cur,
+            logins: (cur.logins ?? []).map((l) => (l.app === me.node && l.id === me.login ? { ...l, name: first.name, avatar: first.avatar } : l)),
+          },
+        );
+      }
+    } else if (wasBind.current && !wasBind.current.startsWith("0:")) {
+      qc.setQueryData<Me>(["me"], (cur) => cur && { ...cur, name: cur.ownName || cur.name, avatar: cur.ownAvatar });
+      qc.setQueryData<Apps>(["apps"], (cur) =>
+        cur && {
+          ...cur,
+          logins: (cur.logins ?? []).map((l) => (l.app === me.node && l.id === me.login ? { ...l, name: l.ownName || l.name, avatar: l.ownAvatar } : l)),
+        },
+      );
+    }
+    wasBind.current = bindStamp;
+  }, [bindStamp, binds, me?.avatar, me?.id, me?.login, me?.name, me?.node, qc]);
   // Who it is and whether a guest: either changed, everything asked as the other is asked again
   // (one kept from before and refused as another: otae-c #551).
   const full = me ? `${me.admin}:${me.bash}:${me.all}:${me.master}:${me.guilds}:${me.app}/${me.login ?? ""}` : undefined;
@@ -286,6 +318,8 @@ export function useGuestFollow() {
 }
 
 export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone((api) => api.apps())) };
+export const phonesQ = { queryKey: ["phones"] as const, queryFn: asked((api) => api.phones()), staleTime: 10_000 };
+export const phonesAhead = (qc: QueryClient) => void qc.prefetchQuery(phonesQ);
 const appsOff = { ...appsQ, enabled: false };
 /** A linked Iridium's folder groups and what waits on a person there, as its stream would carry
  *  them (store.ts useCarried in its settings). */
@@ -332,6 +366,7 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
     void qc.invalidateQueries({ queryKey: ["apps"] });
     // The rosters with them: a login that joined has its row there, else its card shows no rights.
     void qc.invalidateQueries({ queryKey: ["machineAccess"] });
+    void qc.invalidateQueries({ queryKey: ["phones"] });
   }, [changed, qc]);
   // Notify opened(node) once when a linked node transitions from offline to online.
   useEffect(() => {

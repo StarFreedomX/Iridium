@@ -33,6 +33,8 @@ var errNoExecutors = fault.New(fault.NotHere, "no executors here")
 // its file routes (callerFiles). The one place that tells them apart.
 func (s *Server) folder(ctx context.Context, c caller, at placeAt) (folder.Folder, error) {
 	switch at.Kind {
+	case placePhone:
+		return nil, s.phoneNoTermErr("", at.ID)
 	case placeHere:
 		return s.localFolder("")
 	case placeNode:
@@ -261,6 +263,8 @@ func (s *Server) mayReachNode(c caller, node string) error {
 // piece and final commit re-verifies s.checkMachine.
 func (s *Server) folderFor(ctx context.Context, c caller, at placeAt, own bool) (folder.Folder, error) {
 	switch at.Kind {
+	case placePhone:
+		return nil, s.phoneNoTermErr("", at.ID)
 	case placeCaller:
 		if s.calledAt(c) == "" {
 			return nil, s.callerDown(c)
@@ -347,6 +351,8 @@ func (s *Server) pathAt(c caller, fold folder.Folder, p string) (string, error) 
 		switch {
 		case err != nil:
 			return "", err
+		case at.Kind == placePhone:
+			return "", s.phoneNoTermErr(name, at.ID)
 		case at.ID != fold.App() || gate.NameKey(at.Computer) != gate.NameKey(folderComputer(fold)):
 			return "", fmt.Errorf("%w: %s is at %s, not here", session.ErrBadRequest, p, name)
 		}

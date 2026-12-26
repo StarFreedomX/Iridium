@@ -57,7 +57,7 @@ export type Work = { steps: number; running: boolean; tool?: string; tools?: str
  *  "nick", "persona", "avatar"; older lines "intro", "background" too, not drawn). by: who did it, by
  *  name, in lines before 0.2.118 alone (the host's as Iridium, however it was kept: 主机 before
  *  2026-11-15); now the message's author. */
-export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; approvers?: string[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; by?: string; what?: string[] };
+export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; approvers?: string[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; resets?: number; by?: string; what?: string[] };
 
 /** A piece of an event's line: words, an agent by its nick, who did it (by name), people by their
  *  member strings, a receive set (named as the page names its entries). */
@@ -71,6 +71,10 @@ export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" |
 export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "approvers" | "everyone" | "added" | "removed" | "undelivered" | "undeliveredWhy" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
   /** One joined, said with who brought it in ({by}). */
   joinBy?: string;
+  /** Quota exhaustion with or without a reset timestamp ({time}). */
+  silentQuota?: string;
+  silentQuotaAt?: string;
+  resetTime?: (ms: number) => string;
   /** One left by itself, rather than removed by another. */
   leaveSelf?: string;
   /** A script added, removed, turned on or off, changed, renamed: each with who did it in its words. */
@@ -128,6 +132,8 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string, byID?: string
             return who ? { by: who } : "";
           case "{reason}":
             return w.reasons?.[e.reason ?? ""] ?? e.reason ?? "";
+          case "{time}":
+            return e.resets && w.resetTime ? w.resetTime(e.resets) : "";
           case "{added}":
             return { people: e.added ?? [] };
           case "{removed}":
@@ -161,9 +167,17 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string, byID?: string
       out = fill(why ? w.undeliveredWhy.replace("{reason}", why) : w.undelivered);
       break;
     }
-    case "silent":
-      out = fill(e.reason === "stopped" ? w.silentStopped : e.reason ? w.silentWhy : w.silent);
+    case "silent": {
+      if (e.reason === "stopped") {
+        out = fill(w.silentStopped);
+      } else if (e.reason === "额度用完") {
+        const time = e.resets && w.resetTime ? w.resetTime(e.resets) : "";
+        out = fill(time && w.silentQuotaAt ? w.silentQuotaAt : (w.silentQuota ?? w.silentWhy));
+      } else {
+        out = fill(e.reason ? w.silentWhy : w.silent);
+      }
       break;
+    }
     case "people": {
       const bits = [e.everyone ? fill(w.everyone) : [], e.added?.length ? fill(w.added) : [], e.removed?.length ? fill(w.removed) : []].filter((b) => b.length);
       if (!bits.length) return undefined;

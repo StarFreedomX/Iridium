@@ -56,3 +56,60 @@ describe("events about an agent", () => {
     expect(eventParts({ type: "leave", member: "n1/agent:s1", nick: "奶猫" }, w, "kumo", "n1/k1")).toEqual([{ nick: "奶猫" }, " 已移出（", { by: "kumo" }, "）"]);
   });
 });
+
+describe("quota and silent events", () => {
+  const zh = {
+    silent: "#{seq} {nick} 无回复",
+    silentWhy: "#{seq} {nick} 出错：{reason}",
+    silentStopped: "#{seq} {nick} 已被 {by} 停止",
+    silentQuota: "#{seq} {nick} 额度用完",
+    silentQuotaAt: "#{seq} {nick} 额度用完，{time} 恢复",
+    reasons: { 请求太频繁: "请求太频繁" },
+    resetTime: (ms: number) => {
+      const d = new Date(ms);
+      const hh = String(d.getUTCHours()).padStart(2, "0");
+      const mm = String(d.getUTCMinutes()).padStart(2, "0");
+      return d.getUTCDate() === 25 ? `${hh}:${mm}` : `${d.getUTCMonth() + 1}月${d.getUTCDate()}日 ${hh}:${mm}`;
+    },
+  } as unknown as EventWords;
+
+  const en = {
+    silent: "#{seq}: {nick} no reply",
+    silentWhy: "#{seq}: {nick} failed: {reason}",
+    silentStopped: "#{seq}: {nick} stopped by {by}",
+    silentQuota: "#{seq}: {nick} out of quota",
+    silentQuotaAt: "#{seq}: {nick} out of quota, resets {time}",
+    reasons: { 请求太频繁: "too many requests" },
+    resetTime: (ms: number) => {
+      const d = new Date(ms);
+      const hh = String(d.getUTCHours()).padStart(2, "0");
+      const mm = String(d.getUTCMinutes()).padStart(2, "0");
+      return d.getUTCDate() === 25 ? `${hh}:${mm}` : `Dec ${d.getUTCDate()} ${hh}:${mm}`;
+    },
+  } as unknown as EventWords;
+
+  test("same day, cross day, and missing resets in zh/en without auto-resume wording", () => {
+    const sameDay = Date.UTC(2026, 11, 25, 10, 20);
+    const nextDay = Date.UTC(2026, 11, 26, 10, 20);
+    expect(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完", resets: sameDay }, zh)).toEqual([
+      "#12 ", { nick: "Helper" }, " 额度用完，10:20 恢复",
+    ]);
+    expect(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完", resets: nextDay }, zh)).toEqual([
+      "#12 ", { nick: "Helper" }, " 额度用完，12月26日 10:20 恢复",
+    ]);
+    expect(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完" }, zh)).toEqual([
+      "#12 ", { nick: "Helper" }, " 额度用完",
+    ]);
+    expect(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完", resets: sameDay }, en)).toEqual([
+      "#12: ", { nick: "Helper" }, " out of quota, resets 10:20",
+    ]);
+    expect(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完", resets: nextDay }, en)).toEqual([
+      "#12: ", { nick: "Helper" }, " out of quota, resets Dec 26 10:20",
+    ]);
+    expect(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完" }, en)).toEqual([
+      "#12: ", { nick: "Helper" }, " out of quota",
+    ]);
+    const rendered = JSON.stringify(eventParts({ type: "silent", nick: "Helper", seq: 12, reason: "额度用完", resets: sameDay }, zh));
+    expect(rendered).not.toContain("继续");
+  });
+});

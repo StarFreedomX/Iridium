@@ -1,14 +1,11 @@
 package cli
 
 import (
-	"cmp"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/api"
-	cu "github.com/kumoSleeping/iridium/icu"
 	"github.com/kumoSleeping/iridium/internal/passthrough"
 	"github.com/kumoSleeping/iridium/internal/place"
 )
@@ -37,35 +34,7 @@ func runICUWith(
 		}
 		return passthrough.Result{}, fmt.Errorf("icu on %s: %w", target, err)
 	}
-	if !rep.OK && rep.Text == "" && rep.MarkedBase64 == "" && rep.RawBase64 == "" {
-		msg := strings.TrimSpace(rep.Error)
-		if msg == "" {
-			msg = "cu command failed"
-		}
-		return passthrough.Result{}, errors.New(msg)
-	}
-
-	text := strings.TrimSpace(rep.Text)
-	if rep.Error != "" && !strings.Contains(text, rep.Error) {
-		if text != "" {
-			text += "\n"
-		}
-		text += "error: " + rep.Error
-	}
-	out := passthrough.Result{Text: text}
-	imgB64 := cmp.Or(rep.MarkedBase64, rep.RawBase64)
-	if imgB64 != "" && !req.NoImage {
-		mime := cmp.Or(rep.MIME, "image/webp")
-		if raw, err := base64.StdEncoding.DecodeString(imgB64); err == nil && len(raw) > 0 {
-			if compressed, cmime, _, _, cerr := cu.CompressForTurn(raw, cu.DefaultMaxWidth, cu.DefaultQuality); cerr == nil {
-				mime = cmime
-				imgB64 = base64.StdEncoding.EncodeToString(compressed)
-			}
-		}
-		out.MIME = mime
-		out.Image = "data:" + mime + ";base64," + imgB64
-	}
-	return out, nil
+	return formatScreenTurnResult("cu", rep, req.NoImage, "image/webp")
 }
 
 func normalizeICUComputer(raw string) string {

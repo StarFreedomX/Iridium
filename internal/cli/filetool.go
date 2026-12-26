@@ -83,7 +83,7 @@ func runTool(parent context.Context, req passthrough.Request) (passthrough.Resul
 		return passthrough.Result{}, errors.New("a hosted Iridium session is required")
 	}
 	timeout := time.Minute
-	if req.Op == passthrough.ToolICU {
+	if req.Op == passthrough.ToolICU || req.Op == passthrough.ToolIPO {
 		timeout = 2 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
@@ -92,6 +92,15 @@ func runTool(parent context.Context, req passthrough.Request) (passthrough.Resul
 	switch req.Op {
 	case passthrough.ToolICU:
 		res, err := runICUWith(req, e.exchangeCURun)
+		if err != nil {
+			return res, err
+		}
+		if os.Getenv("IRIDIUM_AGENT") == "agy" {
+			return steerImagesForAgy(req.Op, res, e.exchangeInjectImages), nil
+		}
+		return res, nil
+	case passthrough.ToolIPO:
+		res, err := runIPOWith(req, e.exchangeIPORun)
 		if err != nil {
 			return res, err
 		}

@@ -336,13 +336,14 @@ func (s *Server) enters(c caller, id string, guild func() (int64, bool)) bool {
 	return s.named(c, id)
 }
 
-// named: channel id's people name c's login, or (not this node's own) every login of its node.
+// named: channel id's people name c's login, or (not this node's own) every login of its node: a
+// Bot there by its own name alone.
 func (s *Server) named(c caller, id string) bool {
 	if c.App == "" || c.Host() || s.ch == nil {
 		return false
 	}
 	for _, m := range s.ch.People(id) {
-		if c.App != s.self && m == s.appMember(c.App) || c.Login != "" && m == s.loginID(c.App, c.Login) {
+		if c.App != s.self && m == s.appMember(c.App) && (c.Bot || !ident.IsBotLogin(c.Login)) || c.Login != "" && m == s.loginID(c.App, c.Login) {
 			return true
 		}
 	}
@@ -455,7 +456,9 @@ func (s *Server) sessionGuard(next http.Handler) http.Handler {
 		}
 		c := callerOf(r)
 		// A guest at an agent of a channel it is in: what a member does (guestcan.go).
-		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) {
+		// A Bot at an agent whose record it reads: the pictures and files in it.
+		read := (r.Method == http.MethodGet || r.Method == http.MethodHead) && (sub == "image" || strings.HasPrefix(sub, "files/"))
+		if c.Host() || !s.nonGuest(c) && s.guestOnSession(c, r.Method, id, sub) || read && s.botReads(c, id) {
 			next.ServeHTTP(w, r)
 			return
 		}

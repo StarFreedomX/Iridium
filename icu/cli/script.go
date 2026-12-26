@@ -3,10 +3,10 @@ package cli
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -72,6 +72,16 @@ func runScriptCmd(ctx context.Context, eng *cu.Engine, args []string, plain bool
 		return finish(nil, err, plain)
 	}
 	code := finish(res, nil, plain)
+	if eng.Recording() == nil {
+		_, _ = eng.RecordStop() // the script has left it to its end
+	}
+	if film := eng.Recording(); film != nil {
+		path, err := cu.SaveRecording(film.Video)
+		if err != nil {
+			return finish(nil, err, plain)
+		}
+		fmt.Fprintln(os.Stderr, "video:", path)
+	}
 	if res.StoppedReason != "" {
 		return 1
 	}
@@ -105,6 +115,29 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 		return RunResult{}, fmt.Errorf("read script: %w", err)
 	}
 
+	// A script with a line that is no command is not begun: half of it done helps nobody.
+	cmds := make([][]string, len(lines))
+	for i, line := range lines {
+		tokens, err := splitScriptLine(line)
+		// Accept a command copied from either CLI spelling.
+		if len(tokens) >= 2 && (tokens[0] == "ir" || tokens[0] == "iridium") && tokens[1] == "cu" {
+			tokens = tokens[2:]
+		} else if len(tokens) > 0 && tokens[0] == "ir-cu" {
+			tokens = tokens[1:]
+		}
+		if err == nil && len(tokens) == 0 {
+			err = errors.New("missing command")
+		}
+		if err == nil && !scriptCommands[tokens[0]] {
+			err = fmt.Errorf("no command %q; nothing of the script was run (every action waits by itself; the commands: help)", tokens[0])
+		}
+		if err != nil {
+			return RunResult{Total: len(lines), StoppedReason: "parse_error",
+				Steps: []ScriptStepResult{{Index: i + 1, Line: line, Error: err.Error()}}}, nil
+		}
+		cmds[i] = tokens
+	}
+
 	// A button left down by the script is let go when it ends, however it ends.
 	defer eng.Release()
 	eng.BeginScript()
@@ -118,56 +151,16 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 			return res, err
 		}
 		start := time.Now()
-		tokens, err := splitScriptLine(line)
-		if err != nil {
-			res.Steps = append(res.Steps, ScriptStepResult{
-				Index: i + 1, Line: line, Error: err.Error(), ElapsedMS: time.Since(start).Milliseconds(),
-			})
-			res.StoppedReason = "parse_error"
-			break
-		}
-		// Accept a command copied from either CLI spelling.
-		if len(tokens) >= 2 && (tokens[0] == "ir" || tokens[0] == "iridium") && tokens[1] == "cu" {
-			tokens = tokens[2:]
-		} else if len(tokens) > 0 && tokens[0] == "ir-cu" {
-			tokens = tokens[1:]
-		}
-		if len(tokens) == 0 {
-			res.Steps = append(res.Steps, ScriptStepResult{Index: i + 1, Line: line, Error: "missing command"})
-			res.StoppedReason = "parse_error"
-			break
-		}
+		tokens := cmds[i]
 		cmd, rest := tokens[0], tokens[1:]
 		step := ScriptStepResult{Index: i + 1, Line: line}
-
-		if cmd == "sleep" {
-			if len(rest) != 1 {
-				step.Error = "usage: sleep <seconds>"
-				res.Steps = append(res.Steps, step)
-				res.StoppedReason = "error"
-				break
-			}
-			sec, err := strconv.ParseFloat(rest[0], 64)
-			if err != nil || !(sec >= 0 && sec <= 30) {
-				step.Error = fmt.Sprintf("invalid sleep seconds %q (0..30)", rest[0])
-				res.Steps = append(res.Steps, step)
-				res.StoppedReason = "error"
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return res, ctx.Err()
-			case <-time.After(time.Duration(sec * float64(time.Second))):
-			}
-			step.ElapsedMS = time.Since(start).Milliseconds()
-			res.Steps = append(res.Steps, step)
-			res.Completed++
-			continue
-		}
 
 		// The final step or an interception needs an image. Earlier steps
 		// only need coordinates unless the CLI requested every frame.
 		eng.SetScriptFastMode(!saveAll && i+1 < len(lines), i > 0)
+		if filmed[cmd] {
+			eng.NoteStep(line)
+		}
 		out, err := dispatchAction(ctx, eng, cmd, rest)
 		eng.SetScriptFastMode(false, false)
 		step.ElapsedMS = time.Since(start).Milliseconds()
@@ -219,6 +212,12 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 		res.FinalMarked = path
 	}
 	return res, nil
+}
+
+// filmed are the commands a recording lists: those that do something to be seen in it.
+var filmed = map[string]bool{
+	"click": true, "hover": true, "move": true, "drag": true, "down": true, "up": true,
+	"scroll": true, "pinch": true, "type": true, "key": true,
 }
 
 // splitScriptLine parses a single command line with basic single/double quotes and backslash escapes.

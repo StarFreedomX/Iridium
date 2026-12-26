@@ -78,7 +78,8 @@ export async function restore() {
   }
   if (rawPacks !== undefined && !gone && getCarried(PACKS) === undefined)
     try {
-      setCarried(PACKS, JSON.parse(rawPacks));
+      const parsed = JSON.parse(rawPacks) as { packs?: unknown; worn?: unknown } | null;
+      if (parsed && typeof parsed === "object" && Array.isArray(parsed.packs) && parsed.worn && typeof parsed.worn === "object") setCarried(PACKS, parsed);
     } catch {
       // A broken entry: drawn from the stream.
     }

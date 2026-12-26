@@ -90,6 +90,10 @@ type Config struct {
 	// held: it must not call the gate.
 	NodeName func() string
 
+	// ComputerNameTaken reports whether a phone already uses name (computers and phones share a
+	// name space). Called with the gate's lock held: it must not call the gate.
+	ComputerNameTaken func(name string) bool
+
 	// Manager: the identity manages, so may change another's profile (the server's: a person not a
 	// guest, or the host). nil: the host alone.
 	Manager func(Identity) bool

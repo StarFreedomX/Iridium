@@ -62,6 +62,13 @@ func fileOf(path string) (id, ref string, ok bool) {
 	return id, ref, err1 == nil && err2 == nil
 }
 
+// FileSession is the session whose file an internal: URL names, as asked of /v1/proxy/; "" if none.
+func FileSession(u string) string {
+	_, _, path, _ := parseInternal(u)
+	id, _, _ := fileOf(path)
+	return id
+}
+
 // fileElements are files as elements for login: <img>, <video>, <audio> or <file> by its kind,
 // src its internal: URL, title its name; and the rest of the file's record (path, size, mime,
 // mtime, thumb, sha256; an image's width and height), so the web has all it shows.

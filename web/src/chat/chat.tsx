@@ -3,7 +3,7 @@
 // is its record, read-only (TranscriptView).
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
-import { Activity, ArrowLeft, BarChart3, Ellipsis, Gamepad2, House, Inbox, Monitor, Settings, VenetianMask } from "lucide-react";
+import { ArrowLeft, Ellipsis, Inbox, Monitor, VenetianMask } from "lucide-react";
 import { memo, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { AppKey, AppLead, WinKeys } from "../appkey";
 import { chatOf } from "../chats";
@@ -12,8 +12,7 @@ import { useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
 import { LinkDot, useLinkStatus } from "../link";
 import { setCUScreenMode } from "./channel/custream";
-import { openProcs, procsAhead } from "../procsopen";
-import { back as goBack, go, openChat, openUsage } from "../route";
+import { back as goBack, openChat } from "../route";
 import { openRoles } from "../rolesopen";
 import { rolesBoardAhead } from "../roles";
 import { allReadItem, MenuItems, Rename, sessionActions, SideKey, useInboxData } from "../sidebar";
@@ -26,7 +25,6 @@ import { useNodeRow } from "../noderows";
 import { jeb } from "../fun";
 import { agentName, cn, lampOf, LogoLamp, MenuPortal, PopSurface, sessionStatusText, Tip, titleOf, untitled } from "../ui";
 import { VoiceDock } from "../voice/dock";
-import { openGame } from "../game/open";
 import { ChannelCard } from "./channel/channelcard";
 import { profileQ } from "./channel/gate";
 import { useAhead } from "../prefetch";
@@ -44,7 +42,7 @@ import { usePx } from "./size";
 /** sheet: on a phone, the sidebar's sheet is out this tall (sheet.tsx): the bottom stack sinks out
  *  under it. record: true opens the read-only TranscriptView for this session (its address,
  *  ?record=1; its keys in the chat open the record's window, recordwindow.tsx). */
-export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, onInbox }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onInbox?: () => void }) {
+export function ChatPage({ id, record, sheet = 0, onSheet, onSide, onInbox }: { id: string; record?: boolean; sheet?: number; onSheet?: () => void; onSide?: () => void; onInbox?: () => void }) {
   const farRow = useNodeRow(id);
   const row = useListRow(id) ?? farRow;
   const real = useSession(id);
@@ -61,7 +59,7 @@ export function ChatPage({ id, record, sheet = 0, onSheet, onMe, onSide, onInbox
       ) : (
         <ChannelPage key={`channel:${id}`} id={id} sheet={sheet} record={showRecord} />
       )}
-      <Bar s={s} onSheet={onSheet} onMe={onMe} onSide={onSide} onBack={record ? goBack : undefined} recordOnly={recordOnly} onInbox={onInbox} />
+      <Bar s={s} onSheet={onSheet} onSide={onSide} onBack={record ? goBack : undefined} recordOnly={recordOnly} onInbox={onInbox} />
     </div>
   );
 }
@@ -116,7 +114,7 @@ function TranscriptView({ id, sheet = 0 }: { id: string; sheet?: number }) {
 
 /** The top bar: optional back button (TranscriptView), the channel/agent face, the name, members
  *  and more. */
-export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordOnly, onInbox }: { s?: Session; onSheet?: () => void; onMe?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; onInbox?: () => void }) {
+export const Bar = memo(function Bar({ s, onSheet, onSide, onBack, recordOnly, onInbox }: { s?: Session; onSheet?: () => void; onSide?: () => void; onBack?: () => void; recordOnly?: boolean; onInbox?: () => void }) {
   const far = !!s && isFar(s.id);
   // A node's channel: its agents' faces come from its row (ChannelAgent.avatar), never local list IDs.
   const row = useListRow(far ? undefined : s?.id);
@@ -142,21 +140,21 @@ export const Bar = memo(function Bar({ s, onSheet, onMe, onSide, onBack, recordO
   // A guest sees only the channels it is in, where it adds agents and renames as a member does
   // (docs/api.md "身份"); its row's menu is its own (sessionActions).
   const full = useHostAccess();
-  // A phone's 待办 is ⋯'s first item, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
-  // ... 加个那个右上角的角标就行"). 返回首页 next (kumo, 2026-12-08); no 新建会话 here (kumo, 2026-12-05).
+  // Desktop ⋯ holds only the session's own actions and colour tags; no 新建会话 here (kumo, 2026-12-05).
+  // A phone's ⋯ puts 待办 first, its count a mark on ⋯ (kumo #223: "把右上角的收件箱改成那个三个点
+  // ... 加个那个右上角的角标就行"), then 小电脑, 角色卡 and 全部已读 above them.
   const { n: needN, doneN } = useInboxData();
   const linkStatus = useLinkStatus();
   const mark = onInbox ? needN || doneN : 0;
   const lead = [
     ...(onInbox ? [{ icon: <Inbox size={15} />, label: needN ? `${t("nav.inbox")} ${badge(needN)}` : t("nav.inbox"), run: onInbox }] : []),
-    { icon: <House size={15} />, label: t("nav.home"), run: () => go({ name: "home" }) },
-    ...(onSheet && full ? [{ icon: <Activity size={15} />, label: t("procs.title"), ahead: procsAhead, run: openProcs }] : []),
-    ...(onSheet && full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => setCUScreenMode(s.id, "open") }] : []),
-    ...(onMe ? [{ icon: <Settings size={15} />, label: t("nav.me"), run: onMe }] : []),
-    { icon: <BarChart3 size={15} />, label: t("usage.title"), run: () => openUsage() },
-    ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
-    allReadItem(),
-    { icon: <Gamepad2 size={15} />, label: t("game.open"), run: openGame },
+    ...(onSheet
+      ? [
+          ...(full && s && !far ? [{ icon: <Monitor size={15} />, label: t("stage.cu"), run: () => setCUScreenMode(s.id, "open") }] : []),
+          ...(full ? [{ icon: <VenetianMask size={15} />, label: t("settings.roles"), ahead: rolesBoardAhead, run: () => openRoles() }] : []),
+          allReadItem(),
+        ]
+      : []),
   ];
   const acts = s ? [...sessionActions(s, () => setRenamingId(s.id), full)] : [];
   return (

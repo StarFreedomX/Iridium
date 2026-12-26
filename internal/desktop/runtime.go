@@ -100,6 +100,7 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 	defer j.Stop()
 	j.Record.Exe = self
 	j.Record.save(nil)
+	LoginPath(ctx, logf) // before the server and the joins, which start with it
 	linkChanges := make(chan struct{}, 1)
 	go watchPeerLinks(ctx, o.Config, linkChanges, logf)
 	var seen time.Time

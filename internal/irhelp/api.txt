@@ -49,7 +49,7 @@ POST internal/reads - -> ReadsDone  全部已读: every channel you see read to 
 DELETE internal/channels/{id}/members/{member} {archive?} -> ChannelMembers  take a member out; its session stays as it is, or archive=1: archived in the same step (those hung under it too). An agent of the channel takes an agent out too, itself as well (done with its work there); it archives only a session it started
 POST internal/channels/{id}/archived/{member} - -> ChannelMembers  bring back an agent the channel took out and archived (ChannelMembers.archived): out of the archive, in the channel again; a person, or an agent of the channel in their turn
 GET internal/sessions/{id}/injections - -> Injection[]  what the agent was given by the channel, newest first: where each part came from  view=id,seq,at
-POST internal/block.list {channel_id, next?, direction?, limit?, order?, _data.blocks?} -> BidiList<Message>  a session's own record, a message a block (thinking, tool calls too)  view=id,content
+POST internal/block.list {channel_id, next?, direction?, limit?, order?, _data.blocks?} -> BidiList<Message>  a session's own record, a message a block (thinking, tool calls too); a Bot: of an agent of a channel it is in, if its creator may read it  view=id,content
   _data.blocks:=true: the page's blocks as Iridium keeps them too, in _data.blocks (kind, text, from, tool calls).
 POST internal/block.get {channel_id, message_id} -> Message  one block, untruncated
 POST internal/block.outline {channel_id, from?, to?, limit?} -> Outline  a session's record by turn: who asked and their first words, what the agent did (counts, files), its last words; at, end: the turn's blocks, to read whole with block.list (next=<the number before the dot>); from, to: lines of the record  view=turns.at,turns.from,turns.asked,turns.said
@@ -124,7 +124,7 @@ GET internal/approvals - -> Approvals  what waits on you, a person: each session
 GET internal/sessions/{id}/commands - -> Command[]  the agent's slash commands  view=name,description
 
 # packs (appearance)
-GET internal/packs - -> PackList  the appearance packs here (Iridium's own and imported ones)  view=packs.id,packs.name,packs.slots
+GET internal/packs - -> PackList  the appearance packs here  view=packs.id,packs.name,packs.slots
 POST internal/packs/folder - -> {ok}  show the packs' folder on this machine's screen: a window at it
 GET internal/packs/{id}/{file} - -> image  an image of a pack
 GET internal/packs/{node}/{id}/{file} - -> image  an image of a pack one of a linked Iridium has on (the state packs, far)
@@ -137,7 +137,7 @@ PUT internal/packs/{id} - -> PackImport  body: zip archive; install or replace p
   Stacking: top pack wins per slot (slot file over scene/mini; images & color separate); frame/bubble/brow are seen by others, the rest only on the wearer's own screens.
   Use: ir pack <dir|zip> checks & imports (id = folder/zip name; --check only); ask the user to enable in Settings (agents: PATCH internal/self packs:=["id"]).
   Minimal: cat-ears/ (pack.json {"name":"Cat Ears"}, frame.svg). Full: sakura/ (pack.json {"name":"Sakura","color":"#e8718f"}, scene.svg, scene-dark.svg, side.svg, frame.svg, mini.svg, left.svg, right.svg).
-DELETE internal/packs/{id} - -> {ok}  remove an imported pack: its importer's or an admin's to do
+DELETE internal/packs/{id} - -> {ok}  remove a pack: its importer's or an admin's to do
 
 # profile (your card, members' cards, role cards)
 GET internal/self - -> Self  your own card (name, colour, persona, face, what you run as), the channels you are a member of with when you last spoke there, your earlier contexts (cleared since)  view=name,color,role,model,channels.name,channels.last,before.session,before.first
@@ -275,7 +275,7 @@ POST internal/nodes/{node}/offer-link {member?} -> LinkOfferAsk  offer an outbou
 DELETE internal/nodes/{node}/offer-link - -> {ok}  withdraw a pending outbound Link offer to {node}; admin only
 POST internal/binds {there} -> {}  ask <node>/<login> of a linked Iridium to be the caller there (its 请求 there, that login alone answers); person only
 DELETE internal/binds?there - -> 204  unbind the caller's pair with there on both Iridiums (or take its ask back); person only
-PUT internal/binds/looks {there, nameNode?, faceNode?, githubNode?} -> Bind  whose name and face the caller's pair shows, whose GitHub account it acts by, the same on both; person only
+PUT internal/binds/looks {there?, nameNode?, faceNode?, githubNode?} -> Bind  whose name and face the caller's bound accounts show, whose GitHub account the pair with there acts by, the same across the set; person only
 GET internal/binds/github?there - -> BindGitHub  the GitHub account of each login of the caller's pair with there; two that differ need one chosen (githubNode here, or in the answer to the link_bind); person only
 GET internal/channels/{id}/viewers - -> NDJSON  watch the viewers of a shared channel as a linked person, counted until the stream closes (Link login only)
 ! POST internal/link/continuation {session, input, id, kind, outcome, terminal?} -> {}  continuation receipt from the linked node running the session
@@ -285,10 +285,18 @@ PUT internal/me/device {device} -> {device}  own device: computer|laptop|phone|n
 PUT internal/apps/{id}/profile {name?, avatar?, removeAvatar?} -> EndpointInfo  a Bot's or computer's name, avatar; not a guest (its owner too)
 PUT internal/apps/{id}/color {color} -> App  a Bot's colour over its name: a preset, #rrggbb or "" none; who manages it or its creator
 PUT internal/apps/{id}/device {device} -> {device}  a browser's or the host's device (an app has none); not a guest
-GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID> or secret:<NAME> (members see their own grant)
+GET internal/machines/{m}/access - -> MachineAccess the grants for host, a Computer app ID, link:<ID>, secret:<NAME> or phone:<ID> (members see their own grant)
 PUT internal/machines/{m}/access/{who} {admin?, bash?, all?, guilds?} -> MachineMember replace a grant for <node>/<login> in person. A Computer's or credential's row is use, admin also manages its roster; <node>/* is use only. On link:<ID>, <node>/* is the default of its logins with no row of their own: harness and groups, no admin. A Bot has none on host: what it may do is within its creator's.
 DELETE internal/machines/{m}/access/{who} - -> {ok} remove a grant, in person
 PUT internal/machines/{m}/master {who} -> {ok} the host's Master, in the local terminal only; a Computer's or a credential's, by its Master (its roster cleared). Links have none
+GET internal/phones - -> Phones  phones the caller may use or manage, with live adb state (no adb runs when none are visible)
+GET internal/phones/attached - -> AttachedPhones  ?machine=<host|computer>&adb=<path?> list phones currently seen by adb there (in person, managers of that computer's phones)
+POST internal/phones {machine, serial, name, adb?} -> Phone  add a phone to the host or a computer (in person, managers of that computer's phones; names share computers' namespace)
+PATCH internal/phones/{id} {name?, serial?, adb?} -> Phone  rename a phone, pick another serial (keeps its roster), or change its adb path (in person, managers of its computer's phones)
+DELETE internal/phones/{id} - -> {ok}  remove a phone and its roster (in person, managers of its computer's phones)
+POST internal/phones/run {phone, script, image?, session?, noZones?, force?} -> CUResult  view and operate an Android phone (Bash access on that phone required)
+POST internal/phones/input {phone, kind, x?, y?, x2?, y2?, durationMs?} -> CUInputResult  direct human tap/hold/swipe/back/home/recents from live view (in person, preempts agent scripts)
+GET internal/phones/stream ?phone -> binary stream  1fps live stream of an Android phone (Bash access on that phone required)
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
 PUT internal/apps/{id}/owner {login} -> {ok}  give a computer to another login (its Master in person; its roster is cleared). As PUT machines/{id}/master
 GET internal/joined - -> Joined[]  this computer as a computer of other Iridiums: each one's address, whether connected, else what its join last said (配对码 ABC-DEF: a person there checks it and allows); not a guest  view=host,connected,status

@@ -34,12 +34,13 @@ export function wakesFor(from: readonly string[], me?: string): boolean {
 }
 
 /** The wildcard entry (`*` or `<node>/*`) in `from` that already wakes an agent for `me` (or its
- *  bound pair `other`), if any: while set, toggling `me` alone would not stop the agent waking. */
-export function broadWakeFor(from: readonly string[], me?: string, other?: string): string | undefined {
+ *  bound counterparts `other`), if any: while set, toggling `me` alone would not stop the agent waking. */
+export function broadWakeFor(from: readonly string[], me?: string, other?: string | readonly string[]): string | undefined {
   if (!from.length) return undefined;
   if (from.includes("*")) return "*";
-  if (!me && !other) return undefined;
-  return from.find((entry) => entry.endsWith("/*") && ((!!me && me.startsWith(entry.slice(0, -1))) || (!!other && other.startsWith(entry.slice(0, -1)))));
+  const others = typeof other === "string" ? [other] : (other ?? []);
+  if (!me && !others.length) return undefined;
+  return from.find((entry) => entry.endsWith("/*") && ((!!me && me.startsWith(entry.slice(0, -1))) || others.some((o) => o.startsWith(entry.slice(0, -1)))));
 }
 
 /** on with its plain message subscription's senders now from: put in where there was none, taken
@@ -54,10 +55,12 @@ export function withFrom(on: Trigger[], from: string[]): Trigger[] {
 /** A receive set with entry put in, or taken out. */
 export const toggle = (set: string[], entry: string): string[] => (set.includes(entry) ? set.filter((x) => x !== entry) : [...set, entry]);
 
-/** toggle where entry is one person with other (a bound pair's other login, who.ts otherOf): set
- *  has either, both go; else entry comes. */
-export const togglePair = (set: string[], entry: string, other?: string): string[] =>
-  set.includes(entry) || (!!other && set.includes(other)) ? set.filter((x) => x !== entry && x !== other) : [...set, entry];
+/** toggle where entry is one person with other (bound counterparts, who.ts othersOf): set has any
+ *  of them, all go; else entry comes. */
+export const togglePair = (set: string[], entry: string, other?: string | readonly string[]): string[] => {
+  const others = typeof other === "string" ? [other] : (other ?? []);
+  return set.includes(entry) || others.some((o) => set.includes(o)) ? set.filter((x) => x !== entry && !others.includes(x)) : [...set, entry];
+};
 
 /** The words a receive set is said in: at, only what names it ([]); all, "*"; sep between names;
  *  n, how many ("{n} 项") when the names do not fit. */

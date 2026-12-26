@@ -34,29 +34,45 @@ export const selfNode = () => self;
 /** The id x names: x itself, or a row's (a channel's member, a Satori user). */
 const idOf = (x: Placed) => (typeof x === "string" ? x : (x?.member ?? (typeof x?.id === "string" ? x.id : "")) || "");
 
-// The bound pairs (docs/link.md "账号绑定"; carried "binds"): a login of this Iridium and one of a
-// linked one, one person: everywhere by the login here (oneID), the name and face the pair chose,
-// no node's badge.
+// The bound sets (docs/link.md "账号绑定"; carried "binds"): a login of this Iridium and the logins
+// of linked ones bound to it (directly or through doubly-attested topology), one person: everywhere
+// by the login here (oneID), the name and face the set chose, no node's badge.
 let pairs = new Map<string, Bind>();
+let groupOthers = new Map<string, readonly string[]>();
+const NO_OTHERS: readonly string[] = [];
 const readPairs = () => {
   const m = new Map<string, Bind>();
+  const sets = new Map<string, string[]>();
   for (const b of getCarried<Binds>("binds")?.binds ?? []) {
     if (b.state !== "bound") continue;
-    m.set(b.here, b);
+    if (!m.has(b.here)) m.set(b.here, b);
     m.set(b.there, b);
+    const list = sets.get(b.here) ?? [b.here];
+    if (!list.includes(b.there)) list.push(b.there);
+    sets.set(b.here, list);
+  }
+  const others = new Map<string, readonly string[]>();
+  for (const list of sets.values()) {
+    for (const id of list) {
+      others.set(
+        id,
+        list.filter((x) => x !== id),
+      );
+    }
   }
   pairs = m;
+  groupOthers = others;
 };
 onCarried((key) => void (key === "binds" && readPairs()));
+readPairs();
 
 /** The bound pair x (an id, a row) is one of. */
 export const pairOf = (x: Placed): Bind | undefined => pairs.get(idOf(x));
-/** The other login of the bound pair id is one of; none, not one. */
-export const otherOf = (id: string): string | undefined => {
-  const b = pairs.get(id);
-  return b && (b.here === id ? b.there : b.here);
-};
-/** The ID the person id is one by here: a bound pair's login here, else id itself. */
+/** All other logins in the bound set id is one of; empty where unbound. */
+export const othersOf = (id: string): readonly string[] => groupOthers.get(id) ?? NO_OTHERS;
+/** The first other login of the bound set id is one of; none, not one. */
+export const otherOf = (id: string): string | undefined => othersOf(id)[0];
+/** The ID the person id is one by here: a bound set's login here, else id itself. */
 export const oneID = (id: string) => pairs.get(id)?.here ?? id;
 /** The carried pairs (bound ones, and one's own asked one), drawn again as they change. */
 export const useBinds = () => useCarried<Binds>("binds")?.binds ?? NO_BINDS;

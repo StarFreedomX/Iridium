@@ -20,10 +20,10 @@ const goProvider = "opencode-go"
 // RestoreQuotaCommand handles a daemon restart with ACP still running, where
 // Spawn did not run and the configured executable need not be on PATH.
 func (d *Driver) RestoreQuotaCommand(o agent.SpawnOptions) error {
-	if !d.openCode {
-		return nil
-	}
 	env := agent.ForeignEnv(o.Env)
+	if !d.openCode {
+		env = agent.SetEnv(env, "AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+	}
 	argv, err := o.Command(d.program(), env)
 	d.mu.Lock()
 	d.usage, d.usageEnv = argv, env

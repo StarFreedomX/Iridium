@@ -34,6 +34,7 @@ Tools & Automation:
   ir cp           Copy files or folders between computers (/@ir/...)
   ir run          Run a command with masked secrets
   ir icu          Control a desktop via ICU, or toggle local ICU (on | off)
+  ir ipo          View and control an added Android phone screen
   ir cu           Capture and control the local screen
   ir see          Inspect or compress images
   ir github       GitHub credential helper and gh wrapper

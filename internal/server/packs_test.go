@@ -66,7 +66,6 @@ func TestPacks(t *testing.T) {
 	}
 	want(409, rin, "PUT", ears, pack, nil)
 	want(409, rin, "DELETE", ears, nil, nil)
-	want(409, boss, "PUT", "/v1/internal/packs/sakura", pack, nil)
 	want(422, rin, "PUT", "/v1/internal/packs/junk", []byte("junk"), nil)
 	want(200, mio, "PUT", ears, pack, nil)
 
@@ -75,7 +74,7 @@ func TestPacks(t *testing.T) {
 		t.Errorf("an image: %v", h)
 	}
 
-	want(200, rin, "PATCH", "/v1/internal/self", []byte(`{"packs":["ears","sakura"]}`), nil)
+	want(200, rin, "PATCH", "/v1/internal/self", []byte(`{"packs":["ears"]}`), nil)
 	want(404, rin, "PATCH", "/v1/internal/self", []byte(`{"packs":["none"]}`), nil)
 	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
 	var ms api.ChannelMembers
@@ -89,7 +88,7 @@ func TestPacks(t *testing.T) {
 		return p
 	}
 	rinID, agentID := l.s.personID(rin), ident.AgentOf(l.s.self, agent)
-	if w := carried(rin).Worn; len(w) != 1 || !slices.Equal(w[rinID], []string{"ears", "sakura"}) {
+	if w := carried(rin).Worn; len(w) != 1 || !slices.Equal(w[rinID], []string{"ears"}) {
 		t.Errorf("rin, in no channel, is carried %v", w)
 	}
 	l.nameLogin(ch, mio)
@@ -98,34 +97,38 @@ func TestPacks(t *testing.T) {
 	}
 
 	want(200, boss, "DELETE", ears, nil, nil)
-	if slices.ContainsFunc(carried(rin).Packs, func(p api.Pack) bool { return p.ID == "ears" }) {
-		t.Error("a deleted pack is still carried")
+	if got := carried(rin); slices.ContainsFunc(got.Packs, func(p api.Pack) bool { return p.ID == "ears" }) || len(got.Worn) != 0 {
+		t.Errorf("a deleted pack or its worn entry is still carried: %+v", got)
 	}
 }
 
 // What A's own have on is drawn at B too, its pictures read through the link and kept: with A gone
-// they are there still, taken off or unlinked they are not. A pack built in at both is B's own; one
-// that would write into B's page is not taken.
+// they are there still, taken off or unlinked they are not. Rejected or deleted far packs never
+// leave null entries in B's worn map.
 func TestPacksOverLink(t *testing.T) {
 	t.Parallel()
 	open := func(s *Server, _ config.Config, _ string) { s.OpenPacks(t.TempDir()) }
 	b, a := startWith(t, open), startWith(t, open)
 	_, node := pairBoth(t, a, b)
 	const svg = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"/>`
-	var z bytes.Buffer
-	w := zip.NewWriter(&z)
-	for name, text := range map[string]string{"pack.json": `{"name":"Ears"}`, "frame.svg": svg} {
-		f, _ := w.Create(name)
-		_, _ = io.WriteString(f, text)
+	keep := func(id, name string) {
+		var z bytes.Buffer
+		w := zip.NewWriter(&z)
+		for fn, text := range map[string]string{"pack.json": `{"name":"` + name + `"}`, "frame.svg": svg} {
+			f, _ := w.Create(fn)
+			_, _ = io.WriteString(f, text)
+		}
+		_ = w.Close()
+		p, err := packs.From(id, must(zip.NewReader(bytes.NewReader(z.Bytes()), int64(z.Len()))))
+		if err == nil {
+			err = a.s.packs.Keep(p)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	_ = w.Close()
-	p, err := packs.From("ears", must(zip.NewReader(bytes.NewReader(z.Bytes()), int64(z.Len()))))
-	if err == nil {
-		err = a.s.packs.Keep(p)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	keep("ears", "Ears")
+	keep("hat", "Hat")
 	rin := a.s.personID(a.addGuest("rin"))
 	at := func(l *live, want ...string) (p api.Packs) {
 		t.Helper()
@@ -140,25 +143,28 @@ func TestPacksOverLink(t *testing.T) {
 			}
 		}
 	}
-	if err := a.s.wearPacks(rin, []string{"ears", "sakura"}); err != nil {
+	if err := a.s.wearPacks(rin, []string{"ears", "hat"}); err != nil {
 		t.Fatal(err)
 	}
-	got := at(b, node+"/ears", "sakura")
-	if len(got.Far) != 1 || slices.ContainsFunc(got.Packs, func(p api.Pack) bool { return p.ID == "ears" }) {
+	got := at(b, node+"/ears", node+"/hat")
+	if len(got.Far) != 2 || slices.ContainsFunc(got.Packs, func(p api.Pack) bool { return p.ID == "ears" }) {
 		t.Fatalf("A's packs at B: %+v", got.Far)
 	}
-	frame := "/v1/internal/packs/" + got.Far[0].ID + "/" + got.Far[0].Files["frame"]
+	earsFar := got.Far[slices.IndexFunc(got.Far, func(p api.Pack) bool { return p.ID == node+"/ears" })]
+	frame := "/v1/internal/packs/" + earsFar.ID + "/" + earsFar.Files["frame"]
 	if s := b.wantRaw(200, "web", "GET", frame, nil); s != svg {
 		t.Fatalf("A's frame at B: %q", s)
 	}
-	b.wantRaw(404, "web", "GET", "/v1/internal/packs/"+node+"/sakura/scene.svg", nil)
-	// Not A's to say: another's, a colour that is not one.
+	// Not A's to say: another's, a colour that is not one; rejected entries must not serialize as null.
 	b.s.receivePacks(node, api.Packs{
-		Packs: []api.Pack{got.Far[0], {ID: "bad", Colors: map[string]string{"brow": "red;}"}}},
+		Packs: []api.Pack{earsFar, {ID: "bad", Colors: map[string]string{"brow": "red;}"}}},
 		Worn:  map[string][]string{b.s.personID("web"): {"bad"}, rin: {"bad"}},
 	})
 	if p := at(b); len(p.Worn[b.s.personID("web")]) != 0 || len(p.Far) != 0 {
 		t.Fatalf("taken from A: %+v", p)
+	}
+	if raw := b.s.hub.Get(packsKey); bytes.Contains(raw, []byte(":null")) {
+		t.Fatalf("packs state contains null entry: %s", raw)
 	}
 
 	if err := a.s.wearPacks(rin, []string{"ears"}); err != nil {

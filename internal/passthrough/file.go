@@ -43,6 +43,7 @@ type Request struct {
 	Limit    int     `json:"limit,omitempty"`
 	Pages    string  `json:"pages,omitempty"`
 	Computer string  `json:"computer,omitempty"`
+	Phone    string  `json:"phone,omitempty"`
 	Script   string  `json:"script,omitempty"`
 	Session  string  `json:"session,omitempty"`
 	NoZones  bool    `json:"no_zones,omitempty"`

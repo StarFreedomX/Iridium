@@ -21,7 +21,7 @@
 
 - `message.create {channel_id, content}`：发进频道，按成员和唤醒叫起 agent，发送者显示为 `应用·登录`。`channel_id` 是会话 ID 时 422 `no_such_channel`。`<at id>`、`<at name>` 都叫人，照写的存（`<at>` 不再转成 `@称呼`）；agent 发的 `<at name>` 存成 `<at id name>`，点不到成员的 422 `no_such_member`，带现有名字（`docs/inputs.md`“@”）。`_data.text` 是纯文字，里面写的 `<at …/>` 仍算 @。给某个 agent 的命令：`<at id="<节点>/agent:<会话>"/> /compact`（或 `@<叫它的> /compact`），只交给它，不说进频道（`docs/channels.md`“叫起谁”）。`<img>`/`<file>` 的 `src` 是本登录在这个频道 `upload.create` 得到的 `internal:` 地址时，作为附件；`data:` 地址存成上传的文件再作附件；其余元素按意思转成文字。顶层的 `<message>` 各发一条；合并转发 `<message forward>` 不拆，和前后的话是一条，照原样记下（`docs/channels.md`“元素”）。回 `[Message]`，`id` 是这条在频道里的编号；命令是交给 agent 的输入的 ID（`internal/block.get` 在它的会话里取：进了记录取记录里那块，还在排队取排队里的）。
 - `message.get`、`message.list`：频道里说的话，一句一条，不含思考和工具调用；会话 ID 422 `no_such_channel`（`route.md`）。`message.list` 是 BidiList，翻页标记是消息的编号；`limit` 默认 50，至多 500；没有 `next` 时只能 `before`。多一个 `_data {start, end, more}`：这页第一条和最后一条的编号、前面还有没有。`_data.q` 给词时只回有这些词的消息，`_data.by` 只回这个成员说的（`docs/channels.md`“搜索”）。`message.get` 的 `message_id` 也认输入的 ID 和提问的卡片。
-- `POST /v1/internal/block.list`、`block.get`（参数同上）：一个会话自己的记录，一块一条消息，内容见下面“记录”；翻页标记是记录里行的偏移，`limit` 按块数、在行首截，可能略多。`_data {start, end, more}`：这页从哪行起、读时记录到哪、前面还有没有。网页读记录走它。agent 也能读别的会话的（只读，打码）。
+- `POST /v1/internal/block.list`、`block.get`（参数同上）：一个会话自己的记录，一块一条消息，内容见下面“记录”；翻页标记是记录里行的偏移，`limit` 按块数、在行首截，可能略多。`_data {start, end, more}`：这页从哪行起、读时记录到哪、前面还有没有。网页读记录走它。agent 也能读别的会话的（只读，打码）。Bot 能读所在频道里 agent 的，见“Bot 读工具记录”。
 - `channel.get`、`channel.list {guild_id?, next?, _data?: {all}}`（不给 `guild_id` 是全部；先列文件夹，再列频道；不列归档的，`_data.all` 也列归档的；`channel.get` 对会话 ID 422）、`guild.get`、`guild.list`（只列范围里的）、`guild.member.list {guild_id, next?}`、`guild.member.get {guild_id, user_id}`（组里各会话的 agent：`user` 是 `<节点>/agent:<会话>`，带 `joined_at`；带 `_data.channel_id` 时是那个频道的成员，`nick` 是它在那里的名字；再加本应用的登录，带 `_data.channel_id` 时只加其中是那个频道的人的，和 `GET …/members` 一致。`_data.channel_id` 只列那个频道的成员，`joined_at` 是加入频道的时间，2026-11-13）、`login.get`、`user.get`。`channel.get`、`channel.list` 的每个 channel 带 `_data`：频道的那一行（同 `GET /v1/internal/sessions` 的一项，`channel` 为真，名字、最后一句打码）；`guild.get`、`guild.list` 的 guild 带 `_data`：文件夹组（`path`、`only`，目录不在了 `gone`；别的电脑上的组另带 `computer`（应用 ID）、`computerName`、`folder`（那台电脑上的路径，不带前缀），2026-12-08），`loose` 没有。频道目录不在了照样 `channel.get` 得到，`_data` 带 `gone`、`archived`。网页拿不到携带状态 `guilds` 时用 `guild.list` 的 `_data`。
 - `channel.create {guild_id?, data?: {name, parent_id}, _data: {agent, cwd, text?, model?, mode?, effort?, preset?}}`（2026-11-11）：建一个频道。带 `_data.agent`：频道建好后把这个 agent 作为第一个成员起在里面（kumo，2026-12-05），回的 ID 是频道的，不是 agent 会话的；agent 起不来则不建频道。不带 `_data.agent` 是建一个无 agent 的频道（`_data.cwd` 是它列在哪个文件夹，2026-11-13）。`guild_id` 是文件夹组（不给或 `loose` 按目录归组），`data.parent_id` 是拉起者（不给是发话的会话自己，`ir` 开的就挂在自己下面），`data.name` 是名字；`_data` 是 agent 怎么起。回这个频道的 Channel（同 `channel.get`），随后照常有 `channel-added`。`ir api channel.create` 先印 ID，带 `text` 等频道里那个 agent 接了再返回，`--wait` 等到它这一回合结束。
 - `channel.update {channel_id, data?: {name}, _data?: {archived, pinned, color, order, workspace}}`（只收频道，会话 ID 422；改会话用 `PATCH /v1/internal/sessions/{id}`）改名，`_data.archived` 归档或恢复（挂在它下面的一起），`pinned` 置顶，`color` 颜色标签（`red`…`purple`，空串去掉），`order` 拖到的位置（毫秒，0 去掉），`workspace` 手动放进那个组（0 未归类）。文件夹（`folder:…`）只收 `_data.color`（本机的文件夹）、`pinned`、`order`，只有面板和本机能改。
@@ -75,6 +75,15 @@
 
 `message.create` 的 `_data.members`（kumo，2026-12-07，空频道的角色卡）：形状同 `channel.create` 的 `ChannelSetup`，只收 `agents`（带 `people`、`nick`、`on` 400，改人用 `PUT …/people`）。先把这些 agent 一个个加进频道，同 `POST …/members`：各发一次 `guild-member-added`、写一行“@X 加入了频道”，起不来的写“X 未加入：原因”；都加完了再说这句话，按各自的唤醒叫起。没给 `on` 的同添加面板：频道里原来没有 agent 时，第一个加进来的听请它的人说话（同建频道的第一个）；其余只听 @。这句话照原样说，不加 @（kumo，2026-12-08）：没被点到的这次不叫起。同一个 `_data.id` 再发不会再加。只邀请不说话照旧走 `POST …/members`。没有 `guild.member.add` 这类方法：Satori 标准里没有，扩展只放在 `_data`。
 
+### Bot 读工具记录
+
+Bot 能读所在频道里 agent 的完整记录（思考、工具的参数和结果，kumo，2026-12-25），前提是创建者自己能读。只读，凭据打码。记录包含这个 agent 在其他频道的工作。
+
+- 事件只带摘要。完整内容用 `block.list`、`block.get`、`block.outline` 读，例 `{"channel_id":"<session>","next":"<from>","direction":"after"}`。`session`、`from`、`to` 取自 agent 那条消息的 `_data`：谁的记录，从哪行到哪行；别的节点的频道里，`channel_id` 写 `<节点>/<session>`。
+- 结果里的图片用 `/v1/internal/sessions/{id}/image`，文件用 `/v1/proxy/{internal: 地址}`。
+- 不在频道里的 agent、没有创建者的 Bot、创建者不能读的：403 `not_yours`；跨 Link 时 422 `no_such_session`。
+- 跨 Link 由对端按创建者在那边的权限判断。
+
 ### Bot 的机器授权
 
 Bot 用原有 `/v1/events` 收获准频道的消息，用 `message.get` 读原文，`message.create` 在原频道引用回复。收到消息或被 @ 不会自动获得机器权限。机器操作走 Iridium 的 internal 扩展，同一应用凭据和 `Satori-Platform`、`Satori-User-ID`，不需要管理员的登录凭据。
@@ -121,7 +130,7 @@ Bot 用原有 `/v1/events` 收获准频道的消息，用 `message.get` 读原�
 - 写的过程：`message-updated`，同一个 `message.id`，内容是整份，至多 120ms 一次；写完再来一次，不带 `writing`。这些中间的更新不存，断线重连只补最后一次。
 - 它说完 1 秒后回合还没结束、又没有别的动静（多半在写一个长的调用）：这条消息先带上 `<iridium:work running>`，写它在想。
 - 它之后调工具：这条消息的内容后面跟 `<iridium:work steps running tool at ms from to/>`（`running` 只在干活时有，`tool` 是最近一次调用的名字，`from`、`to` 是它自己记录里的行号范围），每调一次来一次 `message-updated`；它再开口或回合结束时来最后一次，不带 `running`。
-- 它在想时（otae-c，2026-12-07；第一步之前、两步之间都是），元素多带 `thinking`（这段思考开始的毫秒）和 `thought`（它想的最后一段的开头，一行，至多 160 字；不给思考内容的 agent 没有），每秒至多一次 `message-updated`；调工具、开口、回合结束时去掉。访客（访客模式的人）推送和读到的都没有 `thought`，只有 `thinking`。
+- 它在想时（otae-c，2026-12-07；第一步之前、两步之间都是），元素多带 `thinking`（这段思考开始的毫秒）和 `thought`（它想的最后一段的开头，一行，至多 160 字；不给思考内容的 agent 没有），每秒至多一次 `message-updated`；调工具、开口、回合结束时去掉。访客（访客模式的人，和他们创建的 Bot）推送和读到的都没有 `thought`，只有 `thinking`。
 - 回合里还没说话就调工具：一条没有字的消息，`_data.kind` 是 `work`，只有这个元素。它再说话是下一条消息。
 - 消息在它记录里找到时再来一次 `message-updated`（多了 `_data.block`）。
 - 没带 `_live` 的连接照旧：每条话写完后一次 `message-created`（`progress`、`reply`），没有 `work` 的消息事件。`message.list` 对谁都带 `_data.writing` 和 `<iridium:work>`。

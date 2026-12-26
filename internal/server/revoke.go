@@ -18,18 +18,18 @@ type accessChange struct {
 	machine, who, channel string
 }
 
-func (s *Server) enforce(change accessChange) {
-	if s.st == nil || s.ch == nil || s.closed.Load() {
-		return
-	}
-	s.enforceBotWork(change)
-	s.enforcePeerActs(change)
+// link: a change of a Link; computer: of one computer's list; neither: of this Iridium's own.
+func (c accessChange) link() bool     { return strings.HasPrefix(c.machine, "link:") }
+func (c accessChange) computer() bool { return !c.link() && c.machine != store.Host }
+
+// affectedBy tells whether work goes on without the access it needs, now that change is made.
+func (s *Server) affectedBy(change accessChange) func(who, ch, machine string, requiresBash, limited bool, sessionID string) bool {
 	target := change.machine
 	node, link := strings.CutPrefix(target, "link:")
 	if !link {
 		node = s.self
 	}
-	computer := !link && target != store.Host
+	computer := change.computer()
 	turnMatchesWho := func(sessionID, targetWho string) bool {
 		hs, _ := s.holders(caller{agent: true, session: sessionID})
 		for _, h := range hs {
@@ -50,7 +50,7 @@ func (s *Server) enforce(change accessChange) {
 		}
 		return !s.usesWhole(c, store.Host)
 	}
-	affected := func(who, ch, machine string, requiresBash, limited bool, sessionID string) bool {
+	return func(who, ch, machine string, requiresBash, limited bool, sessionID string) bool {
 		if change.channel != "" && change.channel != ch {
 			return false
 		}
@@ -125,6 +125,16 @@ func (s *Server) enforce(change accessChange) {
 		}
 		return !s.hasAll(c)
 	}
+}
+
+func (s *Server) enforce(change accessChange) {
+	if s.st == nil || s.ch == nil || s.closed.Load() {
+		return
+	}
+	s.turns.changed(change)
+	s.enforceBotWork(change)
+	s.enforcePeerActs(change)
+	affected := s.affectedBy(change)
 	// The turn owns its input. Taking away a turn does not archive the agent.
 	live, err := s.st.KeptUnder("origin:")
 	if err != nil {
@@ -142,40 +152,7 @@ func (s *Server) enforce(change accessChange) {
 	}
 	s.turns.mu.Unlock()
 	for id, turn := range ids {
-		o, ok := s.originOf(id)
-		if !ok || o.Login == "" {
-			continue
-		}
-		ch := ""
-		remoteCall := false
-		if call, ok := s.route.WorkChannel(id); ok {
-			remoteCall = link && call.Ir != ""
-			ch = call.Channel
-		}
-		st, _ := s.ss.Where(id)
-		if ch == "" {
-			ch = st.WorkChannel
-		}
-		if computer && st.Computer != target && ch != "" {
-			if room, ok := s.ch.Channel(ch); ok && room.Machine == target {
-				st.Computer = target
-			}
-		}
-		if !affected(o.ID(), ch, st.Computer, remoteCall, o.Limited, id) {
-			continue
-		}
-		s.turns.mu.Lock()
-		same := s.turns.turn[id] == turn
-		s.turns.mu.Unlock()
-		if !same {
-			continue
-		}
-		ctx, cancel := context.WithTimeout(gate.NewContext(context.Background(), o), 5*time.Second)
-		err := s.ss.Interrupt(ctx, id)
-		cancel()
-		if err != nil {
-			s.logf("server: interrupting %s after access change: %v", id, err)
-		}
+		s.enforceTurn(change, id, turn)
 	}
 	s.recheckLeases()
 	for _, m := range s.ch.Subscribers() {
@@ -217,6 +194,56 @@ func (s *Server) enforce(change accessChange) {
 		s.scriptsChanged(x.Channel)
 	}
 	s.refreshTurnHoldersIn(change.channel)
+}
+
+// enforceTurn interrupts turn, going on in session id, where change took away the access it needs;
+// whether it did.
+func (s *Server) enforceTurn(change accessChange, id string, turn *turnOf) bool {
+	o, ok := s.originOf(id)
+	if !ok || o.Login == "" {
+		return false
+	}
+	ch := ""
+	remoteCall := false
+	if call, ok := s.route.WorkChannel(id); ok {
+		remoteCall = change.link() && call.Ir != ""
+		ch = call.Channel
+	}
+	st, _ := s.ss.Where(id)
+	if ch == "" {
+		ch = st.WorkChannel
+	}
+	if change.computer() && st.Computer != change.machine && ch != "" {
+		if room, ok := s.ch.Channel(ch); ok && room.Machine == change.machine {
+			st.Computer = change.machine
+		}
+	}
+	if !s.affectedBy(change)(o.ID(), ch, st.Computer, remoteCall, o.Limited, id) {
+		return false
+	}
+	s.turns.mu.Lock()
+	same := s.turns.turn[id] == turn
+	s.turns.mu.Unlock()
+	if !same {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(gate.NewContext(context.Background(), o), 5*time.Second)
+	err := s.ss.Interrupt(ctx, id)
+	cancel()
+	if err != nil {
+		s.logf("server: interrupting %s after access change: %v", id, err)
+	}
+	return true
+}
+
+// enforceBegun checks turn, just begun in session id, against changes made since its input was
+// accepted: enforce did not see it as a turn yet.
+func (s *Server) enforceBegun(changes []accessChange, id string, turn *turnOf) {
+	for _, change := range changes {
+		if s.closed.Load() || s.enforceTurn(change, id, turn) {
+			return
+		}
+	}
 }
 
 func (s *Server) ownCron(c caller, on, old []api.Trigger) {

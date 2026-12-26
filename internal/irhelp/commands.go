@@ -146,11 +146,20 @@ examples:
   ir computer ls
   ir computer leave ir.example.com
 `,
+	"ipo": `usage: ir ipo <phone>@<node> [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
+  View and operate an added Android phone (for computers use ir icu).
+  Runs the script the ipo tool takes and prints its text; --save writes the picture.
+  Script, one command a line (no wait/sleep; actions wait to settle):
+    shot, zoom <A..F|C4|U3|x,y,w,h> [--size N], ui,
+    tap <target> [--double], hold <target> [--ms N], swipe <from> <to> [--ms N],
+    scroll <target> <steps> (negative scrolls down to see more), type <ASCII text>,
+    back, home, recents, key <name>, wake, apps [filter], open <package>.
+`,
 	"icu": `usage: ir icu [host@<node>|<name>@<node>] [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
        ir icu on|off
   Iridium Computer Use: see and operate app windows on macOS, Windows or Linux, on this computer, a Link node's host or a computer connection with Computer Use on. on|off: this computer's own.
   Runs the script the icu tool takes and prints its text; --save writes the picture. An agent calls the icu tool, which gives it the picture.
-  Script, one command a line: windows [--all], shot [--window ID], zoom A..F, click, hover, drag, down, move, up, scroll, type, key, wait, sleep, display. All with their options: ir cu --help.
+  Script, one command a line: windows [--all], shot [--window ID], zoom A..F, click, hover, drag, down, move, up, scroll, type, key, display; no waiting is needed, each action returns with the window at rest. All with their options: ir cu --help.
   Input goes to the window alone, in the background. Click what is clear without a zoom, and judge each action by the picture.
 examples:
   ir icu host@mac "windows"

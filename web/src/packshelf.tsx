@@ -11,7 +11,6 @@ import { useApi } from "./api/useapi";
 import { Face } from "./chat/channel/face";
 import { useMe, useWhoList } from "./data";
 import { langNow, t } from "./i18n";
-import type { Key } from "./i18n/zh";
 import { AddItemRow, ItemRow } from "./itemrow";
 import { useMoves } from "./motion";
 import { lookOf, PackThumb, PLACES, setPlace, usePlacesOff, type Place } from "./packs";
@@ -21,14 +20,18 @@ import { Block, Field, KEY } from "./rows";
 import { useCarried, useList } from "./store";
 import { errText, toast } from "./toast";
 import { Avatar, cn, CopyKey, SureKey, Switch, Tip } from "./ui";
-import { personPattern, who } from "./who";
+import { personPattern, selfNode, who } from "./who";
 
 const packsQ = (qc: QueryClient) => ({ queryKey: ["packs"], queryFn: () => apiOf(qc).packs() });
 /** The folder, read as the page's row is pointed at. */
 export const packsAhead = (qc: QueryClient) => void qc.prefetchQuery({ ...packsQ(qc), staleTime: 5_000 });
 
 const placeName = (p: Place) => t(`pack.${p}`);
-const nameOf = (p: Pack) => (p.builtin ? t(`pack.own.${p.id}` as Key) : p.name);
+/** Whether id belongs to this Iridium (raw node check, before bound-account rewriting). */
+const isLocalID = (id: string) => {
+  const i = id.indexOf("/");
+  return i < 0 || id.slice(0, i) === selfNode();
+};
 /** The id a zip is imported under: its file's name, as far as an id may have it. */
 export const packID = (file: string) =>
   file
@@ -58,12 +61,14 @@ export function PackShelf() {
   const [busy, setBusy] = useState(false);
   // What was asked for, till the state says the same.
   const [asked, setAsked] = useState<string[]>();
-  const worn = (me && state?.worn[me.id]) ?? [];
+  const packs = Array.isArray(state?.packs) ? state.packs : [];
+  const wornMap = state?.worn && typeof state.worn === "object" ? state.worn : {};
+  const rawWorn = me ? wornMap[me.id] : undefined;
+  const worn = (Array.isArray(rawWorn) ? rawWorn : []).filter((id) => packs.some((p) => p.id === id));
   const same = worn.join() === asked?.join();
   useEffect(() => void (same && setAsked(undefined)), [same]);
 
-  const packs = state?.packs ?? [];
-  const on = (asked ?? worn).filter((id) => packs.some((p) => p.id === id));
+  const on = [...new Set((asked ?? worn).filter((id) => packs.some((p) => p.id === id)))];
   const rows = [...on.map((id) => packs.find((p) => p.id === id)!), ...packs.filter((p) => !on.includes(p.id))];
   const moves = useMoves(list, true);
   moves(rows.map((p) => p.id).join());
@@ -81,7 +86,7 @@ export function PackShelf() {
     setBusy(true);
     try {
       const got = await api.importPack(packID(f.name), f);
-      if (got.ignored.length) toast(got.name, { description: t("packs.ignored", { files: got.ignored.map((x) => x.file).join(", ") }) });
+      if (got.ignored?.length) toast(got.name, { description: t("packs.ignored", { files: got.ignored.map((x) => x.file).join(", ") }) });
       await wear([got.id, ...on.filter((id) => id !== got.id)]);
     } catch (e) {
       toast(t("packs.import"), { error: true, description: errText(e) });
@@ -113,10 +118,10 @@ export function PackShelf() {
               p={p}
               on={on.includes(p.id)}
               movable={on.length > 1 && on.includes(p.id)}
-              users={Object.keys(state!.worn).filter((w) => !who(w).node && state!.worn[w]!.includes(p.id))}
-              put={(v) => void wear(v ? [p.id, ...on] : on.filter((id) => id !== p.id))}
+              users={Object.keys(wornMap).filter((w) => isLocalID(w) && Array.isArray(wornMap[w]) && wornMap[w]!.includes(p.id))}
+              put={(v) => void wear(v ? [p.id, ...on.filter((id) => id !== p.id)] : on.filter((id) => id !== p.id))}
               land={(from, to, edge) => void wear(placed(on, from, to, edge))}
-              drop={!p.builtin && me && (me.admin || p.by === me.id) ? () => void api.deletePack(p.id).catch(fail(nameOf(p))) : undefined}
+              drop={me && (me.admin || p.by === me.id) ? () => void api.deletePack(p.id).catch(fail(p.name)) : undefined}
             />
           ))}
         </div>
@@ -149,7 +154,7 @@ const PACK_LANE = "settings-packs";
 
 function PackRow({ p, on, movable, users, put, land, drop }: { p: Pack; on: boolean; movable: boolean; users: string[]; put: (on: boolean) => void; land: (from: string, to: string, edge: Edge) => void; drop?: () => void }) {
   const { dragging, extra } = useRowDrag("pack", p.id, PACK_LANE, movable, land);
-  const name = nameOf(p);
+  const name = p.name;
   return (
     <ItemRow
       id={`pack:${p.id}`}

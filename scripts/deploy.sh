@@ -31,6 +31,7 @@ if [ ! -f internal/webui/dist/index.html ]; then
 fi
 
 mkdir -p "$PREFIX" "$BIN"
+GO="$GO" sh scripts/build-ipo-helper.sh
 CGO_ENABLED=0 "$GO" build -trimpath \
 	-ldflags "-s -w -X github.com/kumoSleeping/iridium/internal/version.Version=$version" \
 	-o "$PREFIX/iridium.new" ./cmd/iridium

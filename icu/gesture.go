@@ -69,13 +69,14 @@ func glideDuration(dist float64) time.Duration {
 	return time.Duration(math.Min(ms, 520)) * time.Millisecond
 }
 
-// glidePath is a slightly bowed ease-out curve from a to b, b excluded.
+// glidePath is a slightly bowed ease-out curve from a to b, b excluded. Every pointer
+// action waits for it, so it takes half the time a drag does.
 func glidePath(a, b FloatPoint) []FloatPoint {
 	dist := math.Hypot(b.X-a.X, b.Y-a.Y)
 	if dist < 2 {
 		return nil
 	}
-	n := max(int(glideDuration(dist)/glideFrame), 4)
+	n := max(int(glideDuration(dist)/2/glideFrame), 4)
 	bow := math.Min(dist*0.08, 40)
 	cx := (a.X+b.X)/2 - (b.Y-a.Y)/dist*bow
 	cy := (a.Y+b.Y)/2 + (b.X-a.X)/dist*bow
@@ -125,6 +126,7 @@ func (e *Engine) glide(ctx context.Context, in Input, from *FloatPoint, to Float
 	}
 	for _, p := range glidePath(*from, to) {
 		in.Point(p, false)
+		e.showPointer(p, false)
 		if err := sleepCtx(ctx, glideFrame); err != nil {
 			return err
 		}
@@ -133,7 +135,7 @@ func (e *Engine) glide(ctx context.Context, in Input, from *FloatPoint, to Float
 }
 
 // dragTo moves a pressed button along a line, each step a drag event.
-func dragTo(ctx context.Context, in Input, btn Button, from, to FloatPoint) error {
+func (e *Engine) dragTo(ctx context.Context, in Input, btn Button, from, to FloatPoint) error {
 	pts := dragPath(from, to)
 	for i, p := range pts {
 		pause := glideFrame
@@ -146,6 +148,7 @@ func dragTo(ctx context.Context, in Input, btn Button, from, to FloatPoint) erro
 		if err := in.DragMove(p, btn); err != nil {
 			return err
 		}
+		e.showPointer(p, true)
 	}
 	return nil
 }
@@ -168,13 +171,14 @@ func (e *Engine) approach(ctx context.Context, target string, checkGuard, trackD
 		in.Done()
 		return nil, res, disp, win, nil, nil, nil, nil, nil, err
 	}
+	e.showPointer(res.Screen, false)
 	return st, res, disp, win, in, baseThumb, ROIThumbnail(baseImg, &res.PixelPt), track, nil, nil
 }
 
 // Click presses a plain left click through the accessibility tree where the
 // window offers a control there, and otherwise sends the mouse events to the
 // window alone. Neither moves the person's pointer.
-func (e *Engine) Click(ctx context.Context, target string, p Press, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Click(ctx context.Context, target string, p Press) (StepResult, error) {
 	if err := p.normalize(); err != nil {
 		return StepResult{}, err
 	}
@@ -192,6 +196,7 @@ func (e *Engine) Click(ctx context.Context, target string, p Press, wait WaitSpe
 	act := buildTargetAction(p.op(), target, res, track)
 	method := "mouse"
 	handled := false
+	e.showPointer(res.Screen, true)
 	if p.Button == ButtonLeft && p.Count == 1 && p.Hold == 0 && len(p.Mods) == 0 {
 		if np, ok := in.(NamedPresser); ok {
 			var m string
@@ -237,7 +242,8 @@ func (e *Engine) Click(ctx context.Context, target string, p Press, wait WaitSpe
 		}
 	}
 	in.Done()
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, method, wait, false, "")
+	e.showPointer(res.Screen, false)
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb, roi: roi, at: &res.PixelPt}, act, method)
 }
 
 func pressAt(ctx context.Context, in Input, pt FloatPoint, p Press) error {
@@ -265,7 +271,7 @@ func pressAt(ctx context.Context, in Input, pt FloatPoint, p Press) error {
 	return nil
 }
 
-func (e *Engine) Hover(ctx context.Context, target string, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Hover(ctx context.Context, target string) (StepResult, error) {
 	st, res, disp, win, in, baseThumb, roi, track, intercepted, err := e.approach(ctx, target, false, true)
 	if err != nil {
 		return StepResult{}, err
@@ -281,13 +287,13 @@ func (e *Engine) Hover(ctx context.Context, target string, wait WaitSpec) (StepR
 		}
 	}
 	act := buildTargetAction("hover", target, res, track)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, method, wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb, roi: roi, at: &res.PixelPt}, act, method)
 }
 
 // Drag presses at the first target, passes every middle one in order and
 // releases at the last. The release goes to the same window even when the
 // gesture is cancelled.
-func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Drag(ctx context.Context, targets []string, p Press) (StepResult, error) {
 	if len(targets) < 2 {
 		return StepResult{}, fmt.Errorf("drag needs a start and an end")
 	}
@@ -324,6 +330,7 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 	if err := in.MouseButton(from.Screen, p.Button, true, 1); err != nil {
 		return StepResult{}, err
 	}
+	e.showPointer(from.Screen, true)
 	last := from.Screen
 	release := func() { _ = in.MouseButton(last, p.Button, false, 1) }
 	if err := sleepCtx(ctx, max(p.Hold, 50*time.Millisecond)); err != nil {
@@ -331,7 +338,7 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 		return StepResult{}, err
 	}
 	for i, r := range path {
-		if err := dragTo(ctx, in, p.Button, last, r.Screen); err != nil {
+		if err := e.dragTo(ctx, in, p.Button, last, r.Screen); err != nil {
 			release()
 			return StepResult{}, err
 		}
@@ -353,16 +360,17 @@ func (e *Engine) Drag(ctx context.Context, targets []string, p Press, wait WaitS
 	if err := in.MouseButton(last, p.Button, false, 1); err != nil {
 		return StepResult{}, err
 	}
+	e.showPointer(last, false)
 	end := path[len(path)-1]
 	method := inputMethodOf(in, "mouse")
 	act := buildTargetAction("drag", targets[0], end, track)
 	act.Target2 = targets[len(targets)-1]
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb}, act, method)
 }
 
 // Down presses a button at target and keeps it down for move and up in the
 // same script. Release lets it go if the script ends first.
-func (e *Engine) Down(ctx context.Context, target string, p Press, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Down(ctx context.Context, target string, p Press) (StepResult, error) {
 	if err := p.normalize(); err != nil {
 		return StepResult{}, err
 	}
@@ -387,30 +395,32 @@ func (e *Engine) Down(ctx context.Context, target string, p Press, wait WaitSpec
 		return StepResult{}, err
 	}
 	e.held = &held{in: in, btn: p.Button, at: res.Screen}
+	e.showPointer(res.Screen, true)
 	if err := sleepCtx(ctx, p.Hold); err != nil {
 		return StepResult{}, err
 	}
 	act := buildTargetAction("down", target, res, track)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, roi, &res.PixelPt, act, inputMethodOf(in, "mouse"), wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb, roi: roi, at: &res.PixelPt}, act, inputMethodOf(in, "mouse"))
 }
 
-// Move drags the button that is down to target, or hovers there when none is.
-func (e *Engine) Move(ctx context.Context, target string, wait WaitSpec) (StepResult, error) {
+// Move drags the button that is down to target and stays there for so long, as a folder
+// that opens under a drag asks; it hovers there when none is down.
+func (e *Engine) Move(ctx context.Context, target string, stay time.Duration) (StepResult, error) {
 	if e.held == nil {
-		return e.Hover(ctx, target, wait)
+		return e.Hover(ctx, target)
 	}
-	return e.dragHeld(ctx, "move", target, wait, false)
+	return e.dragHeld(ctx, "move", target, stay, false)
 }
 
 // Up releases the button that is down, at target when given.
-func (e *Engine) Up(ctx context.Context, target string, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Up(ctx context.Context, target string) (StepResult, error) {
 	if e.held == nil {
 		return StepResult{}, fmt.Errorf("no button is down")
 	}
-	return e.dragHeld(ctx, "up", target, wait, true)
+	return e.dragHeld(ctx, "up", target, 0, true)
 }
 
-func (e *Engine) dragHeld(ctx context.Context, op, target string, wait WaitSpec, release bool) (StepResult, error) {
+func (e *Engine) dragHeld(ctx context.Context, op, target string, stay time.Duration, release bool) (StepResult, error) {
 	h := e.held
 	st, res, disp, win, _, baseThumb, _, intercepted, err := e.prepareTargetAction(ctx, cmpTarget(target), false, false)
 	if err != nil {
@@ -420,10 +430,13 @@ func (e *Engine) dragHeld(ctx context.Context, op, target string, wait WaitSpec,
 		return *intercepted, nil
 	}
 	if target != "" {
-		if err := dragTo(ctx, h.in, h.btn, h.at, res.Screen); err != nil {
+		if err := e.dragTo(ctx, h.in, h.btn, h.at, res.Screen); err != nil {
 			return StepResult{}, err
 		}
 		h.at = res.Screen
+		if err := sleepCtx(ctx, stay); err != nil {
+			return StepResult{}, err
+		}
 	}
 	method := inputMethodOf(h.in, "mouse")
 	if release {
@@ -434,9 +447,10 @@ func (e *Engine) dragHeld(ctx context.Context, op, target string, wait WaitSpec,
 		if err != nil {
 			return StepResult{}, err
 		}
+		e.showPointer(h.at, false)
 	}
 	act := buildTargetAction(op, cmpTarget(target), res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb}, act, method)
 }
 
 // cmpTarget is target, or the pointer's own place when none is given.
@@ -447,8 +461,10 @@ func cmpTarget(target string) string {
 	return target
 }
 
-// Release lets go of a button still down when a script ends.
+// Release lets go, when a script ends, of a button still down and of the app it acted in.
 func (e *Engine) Release() {
+	defer e.endTurn()
+	defer e.liftPointer()
 	if h := e.held; h != nil {
 		e.held = nil
 		h.in.Hold(nil)
@@ -457,7 +473,7 @@ func (e *Engine) Release() {
 	}
 }
 
-func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int) (StepResult, error) {
 	if dx == 0 && dy == 0 {
 		return StepResult{}, fmt.Errorf("at least one of --dx or --dy must be non-zero")
 	}
@@ -492,10 +508,10 @@ func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int, wait Wai
 	}
 	in.Done()
 	act := buildTargetAction("scroll", target, res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb}, act, method)
 }
 
-func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Pinch(ctx context.Context, target string, delta int) (StepResult, error) {
 	if delta == 0 {
 		return StepResult{}, fmt.Errorf("--delta must be non-zero")
 	}
@@ -512,5 +528,5 @@ func (e *Engine) Pinch(ctx context.Context, target string, delta int, wait WaitS
 	}
 	in.Done()
 	act := buildTargetAction("pinch", target, res, nil)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, "pinch", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb}, act, "pinch")
 }

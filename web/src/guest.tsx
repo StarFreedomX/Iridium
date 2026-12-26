@@ -73,6 +73,7 @@ export function useAccessWrite(machine: string, onSaved?: () => void) {
         qc.invalidateQueries({ queryKey: ["card"] }),
         qc.invalidateQueries({ queryKey: ["machineAccess", machine] }),
         qc.invalidateQueries({ queryKey: ["actors"] }),
+        ...(machine.startsWith("phone:") ? [qc.invalidateQueries({ queryKey: ["phones"] })] : []),
       ]);
     },
     onError: (error) => toast(t("guest.failed"), { error: true, description: errText(error) }),
@@ -115,19 +116,22 @@ export function tierLabel(g?: { master?: boolean; admin?: boolean; bash?: boolea
 }
 
 /** A use roster: whose it is. */
-export type UseRoster = "computer" | "secret";
+export type UseRoster = "computer" | "secret" | "phone";
 
 /** A use roster's tiers (docs/access.md): each row uses it (a computer's: its files and terminals,
  *  or Computer Use with them); 管理 manages its roster too. Its wildcard row (<本机>/*) uses it alone. */
-export const useTiers = (use: UseRoster, wildcard?: boolean) => [
-  ...(use === "computer"
-    ? [
-        { label: t("access.shell"), cap: t("access.shellCap"), admin: false, icu: false },
-        { label: "Computer Use", cap: t("access.icuCap"), admin: false, icu: true },
-      ]
-    : [{ label: t("access.use"), cap: t("access.useCap"), admin: false, icu: false }]),
-  ...(wildcard ? [] : [{ label: t("access.manage"), cap: t("access.manageCap"), admin: true, icu: use === "computer" }]),
-];
+export const useTiers = (use: UseRoster, wildcard?: boolean) =>
+  use === "phone"
+    ? [{ label: t("access.use"), cap: t("access.useCap"), admin: false, icu: false }]
+    : [
+        ...(use === "computer"
+          ? [
+              { label: t("access.shell"), cap: t("access.shellCap"), admin: false, icu: false },
+              { label: "Computer Use", cap: t("access.icuCap"), admin: false, icu: true },
+            ]
+          : [{ label: t("access.use"), cap: t("access.useCap"), admin: false, icu: false }]),
+        ...(wildcard ? [] : [{ label: t("access.manage"), cap: t("access.manageCap"), admin: true, icu: use === "computer" }]),
+      ];
 
 /** A row of such a roster, in a word: Master, 管理 or 使用. */
 export const useLabel = (g?: { master?: boolean; admin?: boolean; bash?: boolean; icu?: boolean }, use?: UseRoster) =>

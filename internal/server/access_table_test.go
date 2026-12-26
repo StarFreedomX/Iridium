@@ -87,9 +87,9 @@ var accessTable = map[string]accessRow{
 	"POST login.get":              {who: "HMSGNAPLKR"},
 	"POST user.get":               {who: "HMSGAPLKR", body: `{"user_id":"$KUMO"}`},
 	"POST upload.create":          {who: "HMSGAPLKR", body: "multipart"},
-	"POST internal/block.list":    {who: "HMSAL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁")
-	"POST internal/block.get":     {who: "HMSAL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
-	"POST internal/block.outline": {who: "HMSAL", body: `{"channel_id":"$AGENT"}`},
+	"POST internal/block.list":    {who: "HMSAPL", body: `{"channel_id":"$AGENT"}`}, // another Iridium's login: an agent of a channel shared with it (its work line, docs/link.md "谁"); a Bot, one of a channel it is in (botReads)
+	"POST internal/block.get":     {who: "HMSAPL", body: `{"channel_id":"$AGENT","message_id":"1"}`},
+	"POST internal/block.outline": {who: "HMSAPL", body: `{"channel_id":"$AGENT"}`},
 	"POST internal/button":        {who: "HMSL", body: `{"id":"ask:$AGENT:nosuch","option":"allow"}`},
 
 	// Channels.
@@ -188,7 +188,7 @@ var accessTable = map[string]accessRow{
 	"GET internal/sessions":                           {who: "HMSGNAPLKR"},
 	"GET internal/sessions/{id}":                      {who: "HMSGAPLKR", agents: "GALK"}, // an agent of A: what a guest sees of it (guestView); another Iridium all of it (nonGuestAt)
 	"GET internal/sessions/{id}/first":                {who: "HMSGAPLKR", agents: "AL"},   // another Iridium's: an agent of a channel shared with it as one not a guest (nonGuestAt)
-	"GET internal/sessions/{id}/image":                {who: "HMSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/image":                {who: "HMSGAPLKR", agents: "APL"},
 	"GET internal/sessions/{id}/commands":             {who: "HMSGAPLKR", agents: "AL"},
 	"GET internal/sessions/{id}/injections":           {who: "HMSGALK", agents: "GALK"},
 	"POST internal/sessions/{id}/confirm":             {who: ""},
@@ -212,9 +212,9 @@ var accessTable = map[string]accessRow{
 	"POST internal/sessions/{id}/queue/{input}/steer": {who: "HMS", agents: "GALK"},
 	"POST internal/sessions/{id}/continue":            {who: "HMS", agents: "GALK"},
 	"POST internal/sessions/{id}/shell":               {who: "HMSL", body: `{"line":"true"}`, agents: "L"},
-	"GET internal/sessions/{id}/files/{ref}":          {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HMSGAPLKR", agents: "AL"},
-	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HMSGAPLKR", agents: "AL"},
+	"GET internal/sessions/{id}/files/{ref}":          {who: "HMSGAPLKR", agents: "APL"},
+	"GET internal/sessions/{id}/files/{ref}/thumb":    {who: "HMSGAPLKR", agents: "APL"},
+	"GET internal/sessions/{id}/files/{ref}/info":     {who: "HMSGAPLKR", agents: "APL"},
 	"POST internal/sessions/{id}/uploads":             {who: "HMSGAPLKR", agents: "L", body: `{"name":"a.txt","size":1}`},
 	"POST internal/sessions/{id}/attach":              {who: "H", body: `{"path":"$HOST:/nonexistent"}`},
 	"PUT internal/uploads/{upload}":                   {who: "HMSGNAPLKR"},
@@ -302,6 +302,14 @@ var accessTable = map[string]accessRow{
 	"PUT internal/machines/{m}/access/{who}":    {who: "HMS"},
 	"DELETE internal/machines/{m}/access/{who}": {who: "HMS"},
 	"PUT internal/machines/{m}/master":          {who: "H", body: `{"who":"$KUMO"}`},
+	"GET internal/phones":                       {who: "HMSGNA"},
+	"GET internal/phones/attached":              {who: "HMSGN"},
+	"POST internal/phones":                      {who: "HMSGN"},
+	"PATCH internal/phones/{id}":                {who: "HMSGN", nf: true},
+	"DELETE internal/phones/{id}":               {who: "HMSGN", nf: true},
+	"POST internal/phones/run":                  {who: "HMSGNALK"},
+	"POST internal/phones/input":                {who: "HMSGNLK"},
+	"GET internal/phones/stream":                {who: "HMSGNALK", skip: true},
 	"PUT internal/apps/{id}/owner":              {who: "HMS", body: `{"clear":true}`},
 	"PUT internal/apps/{id}/sync":               {who: "HMS", body: `{"on":false}`, id: "$PEER"}, // Sync updates follow POST internal/update (Member).
 
@@ -600,10 +608,15 @@ func (w *accessWorld) do(k byte, method, path string, body []byte, ctype string)
 		req.Header.Set(HeaderLogin, w.bot.App.ID)
 	case 'C':
 		req.Header.Set("Authorization", "Bearer "+w.pc.Token)
-	case 'L', 'K', 'R', 'E':
+	case 'L', 'K', 'R', 'E', 'F':
 		peer, login := w.peer, "mio"
 		if k == 'E' { // L, by its page of these settings (nodesettings.go)
 			req.Header.Set(headerSettings, "person")
+		}
+		if k == 'F' { // an agent there in a turn of E
+			req.Header.Set(headerSettings, "agent")
+			req.Header.Set(serverlink.ForHeader, w.l.s.loginID(peer.App.ID, login))
+			login = "agent:peer-session"
 		}
 		if k == 'K' {
 			login = "reader"
@@ -702,7 +715,7 @@ type target struct {
 // requested channel and a channel outside the grant, plus individual agents.
 func (w *accessWorld) targets(k byte, p string, r accessRow) []target {
 	session := strings.HasPrefix(p, "internal/sessions/{id}")
-	if strings.Contains("HMSE", string(k)) {
+	if strings.Contains("HMSEF", string(k)) {
 		t := target{id: w.c, ch: w.c, agent: w.helperC, name: "C"}
 		if session {
 			t.id = w.helperC
@@ -758,7 +771,7 @@ func (w *accessWorld) fill(k byte, method, p string, t target, r accessRow) stri
 			if strings.HasPrefix(p, "internal/github/") {
 				return w.l.s.personID(w.l.s.meID())
 			}
-			if strings.Contains("HMSE", string(k)) && method != "PATCH" || method == "DELETE" {
+			if strings.Contains("HMSEF", string(k)) && method != "PATCH" || method == "DELETE" {
 				return ident.AgentOf(w.l.s.self, "nobody") // not to take C's agent, or A's, out
 			}
 			return ident.AgentOf(w.l.s.self, t.agent)

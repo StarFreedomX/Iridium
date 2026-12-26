@@ -78,7 +78,7 @@ Command in {{.Terminal}} ended{{if .Gone}}, but its output can no longer be read
 Commands in {{join .Terminals ", "}} ended{{if .Gone}}, but their output can no longer be read{{end}}. If you have their results already, reply with the status tag alone; else {{if .Gone}}check what they did another way before running any of them again, then{{else}}run ir sh with each ID to read its output and{{end}} continue your task in channel {{.Channel}}.
 {{- end}}
 {{define "event-quota" -}}
-Your quota is back; go on with the work you were doing in channel {{.}}.
+Your quota is back. First check new messages in channel {{.}} since you stopped (ir read); if the work was already handed to someone else or finished, do not repeat it, otherwise continue where you stopped.
 {{- end}}
 {{define "event-resumed" -}}
 Iridium restarted while you were working for channel {{.}}; go on where you stopped.

@@ -1,5 +1,5 @@
 // The portrait layout's [Ir] in the top bar (a phone's, a narrow window's; docs/前端设计规范.md
-// "主页"; kumo, 2026-12-08): in a channel it goes home, as ⋯'s 返回首页 does; on the home page it
+// "主页"; kumo, 2026-12-08): in a channel it goes home; on the home page it
 // brings the sessions' sheet out, as a swipe up on the home's foot does, and puts it away pressed
 // again. A computer's top bar has its own [Ir] (sidebar.tsx SideKey).
 import type { ReactNode } from "react";

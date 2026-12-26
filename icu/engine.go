@@ -36,6 +36,9 @@ type Options struct {
 	NoZones    bool // Disable 6-zone (A-F) color partitioning; use plain numeric marks 1..N.
 	NoOverlay  bool // Skip drawing cursor/last-action markers (uimark boxes still drawn).
 	Force      bool // Skip visual drift checks, never change the input destination.
+	Cursor     Cursor
+	Turns      *Turns                  // Set where scripts of other sessions run beside this one.
+	Open       func() (Backend, error) // For what outlives a script, a recording; nil: NewNativeBackend.
 }
 
 // MemorySession holds only the current full-resolution capture and the coordinates
@@ -43,6 +46,7 @@ type Options struct {
 type MemorySession struct {
 	state *FrameState
 	full  image.Image
+	rec   *recorder // the film being made
 }
 
 // SessionSnapshot is a read-only summary of the latest captured target and action
@@ -115,6 +119,13 @@ type Engine struct {
 	skipEncode    bool
 	reuseFresh    bool
 	held          *held
+	restless      Rect        // what the window watched last never brought to rest
+	order         WindowOrder // puts back what the action under way moves in front
+	now           bool        // tests: a picture right after the action
+	free          func()      // gives up the turn the script has
+	turnOf        turnKey     // the app it is of
+	rec           *recorder   // the film being made, where Memory does not keep it
+	film          *Recording  // and the one made
 
 	// While a script runs, a mark in it means the one in the picture its author
 	// saw: the last before the script, or of a shot or zoom in it. Later steps
@@ -540,14 +551,28 @@ func (e *Engine) ShotWindow(ctx context.Context, query string) (StepResult, erro
 	if err != nil {
 		return StepResult{}, err
 	}
-	img, err := wb.CaptureWindow(ctx, win)
-	if err != nil {
+	prev, _ := e.loadState()
+	reason := ""
+	var img image.Image
+	if prev.shows(&win) && prev.Loading {
+		// The last picture was of a page still loading: this one is of the page there.
+		w, err := watch(ctx, func(c context.Context) (image.Image, error) { return wb.CaptureWindow(c, win) },
+			before{thumb: prev.PrevThumb, restless: prev.restlessFor(&win)}, reloadPace)
+		if err != nil {
+			return StepResult{}, err
+		}
+		img, e.restless = w.img, rectFromImage(w.restless)
+		if w.reason != "settled" {
+			reason = "still_loading"
+		}
+	} else if img, err = wb.CaptureWindow(ctx, win); err != nil {
 		return StepResult{}, err
+	} else if prev.shows(&win) {
+		e.restless = prev.Restless
 	}
 	win = refreshWindowMetrics(win, img)
 	disp := e.displayForWindow(win)
-	prev, _ := e.loadState()
-	return e.commitFrame(disp, &win, true, img, image.Rectangle{}, "", prev, nil, "", nil, "", false, "", time.Since(start).Milliseconds())
+	return e.commitFrame(disp, &win, true, img, image.Rectangle{}, "", prev, nil, "", nil, reason, false, "", time.Since(start).Milliseconds())
 }
 
 // Zoom crops a 1:1 hi-res region from the cached full-res raw capture, re-runs landmark detection
@@ -634,15 +659,21 @@ func (e *Engine) Resolve(target string) (ResolveResult, error) {
 // screenshot and the live window list. A bound window can be covered: its
 // screenshot and input are both addressed directly to its owner.
 func (e *Engine) inputFor(st *FrameState, win *Window, point *FloatPoint) (Input, error) {
+	in, err := e.openInput(st, win, point)
+	e.order, _ = in.(WindowOrder)
+	return in, err
+}
+
+func (e *Engine) openInput(st *FrameState, win *Window, point *FloatPoint) (Input, error) {
 	if win != nil {
 		if cdpIn, ok := openCDPInput(context.Background(), *win, nil); ok {
 			return cdpIn, nil
 		}
-		return e.backend.Input(*win, !e.opts.NoOverlay)
+		return e.backend.Input(*win, e.cursor())
 	}
 	wb, ok := e.backend.(WindowBackend)
 	if !ok {
-		return e.backend.Input(Window{}, false)
+		return e.backend.Input(Window{}, nil)
 	}
 	if st == nil {
 		return nil, fmt.Errorf("take a screenshot before sending input")
@@ -662,7 +693,45 @@ func (e *Engine) inputFor(st *FrameState, win *Window, point *FloatPoint) (Input
 	if old == nil || now == nil || !sameFrame(*old, *now) {
 		return nil, fmt.Errorf("no stable window at target; take a fresh shot --window ID")
 	}
-	return e.backend.Input(*now, !e.opts.NoOverlay)
+	return e.backend.Input(*now, e.cursor())
+}
+
+func (e *Engine) cursor() *Cursor {
+	if e.opts.NoOverlay {
+		return nil
+	}
+	return &e.opts.Cursor
+}
+
+// turnWait is how long an action waits for others' scripts in its app.
+const turnWait = 30 * time.Second
+
+// turn takes w's app for the script, till it acts in another or ends. waited: another script
+// had it meanwhile. With a button down the script keeps the app it is down in.
+func (e *Engine) turn(ctx context.Context, w Window) (waited bool, err error) {
+	k := keyOf(e.backend, w)
+	if e.opts.Turns == nil || e.held != nil || e.free != nil && e.turnOf == k {
+		return false, nil
+	}
+	e.endTurn()
+	ctx, cancel := context.WithTimeout(ctx, turnWait)
+	defer cancel()
+	free, waited, err := e.opts.Turns.Take(ctx, e.backend, w, e.opts.Cursor.Name)
+	if err != nil {
+		return waited, err
+	}
+	e.free, e.turnOf = free, k
+	if waited {
+		e.lastCaptureAt = time.Time{} // no picture from before counts as fresh
+	}
+	return waited, nil
+}
+
+func (e *Engine) endTurn() {
+	if e.free != nil {
+		e.free()
+		e.free = nil
+	}
 }
 
 func sameFrame(a, b Window) bool {
@@ -677,8 +746,8 @@ func (e *Engine) pointer(st *FrameState) *FloatPoint {
 	return st.CursorScr
 }
 
-func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpec) (StepResult, error) {
-	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, wait, func(in Input, pt *FloatPoint) (string, error) {
+func (e *Engine) Type(ctx context.Context, text string, paste bool) (StepResult, error) {
+	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, func(in Input, pt *FloatPoint) (string, error) {
 		if dt, ok := in.(DirectTyper); ok && pt != nil {
 			if method, handled, err := dt.TypeAt(*pt, text, paste); err != nil {
 				return "", err
@@ -688,6 +757,10 @@ func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpe
 				}
 				return method, nil
 			}
+		}
+		if paste {
+			pasting.Lock()
+			defer pasting.Unlock()
 		}
 		if err := in.TypeText(text, paste); err != nil {
 			return "", err
@@ -701,12 +774,12 @@ func (e *Engine) Type(ctx context.Context, text string, paste bool, wait WaitSpe
 	})
 }
 
-func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResult, error) {
+func (e *Engine) Key(ctx context.Context, combo string) (StepResult, error) {
 	mods, key, err := ParseKeyCombo(combo)
 	if err != nil {
 		return StepResult{}, err
 	}
-	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, wait, func(in Input, pt *FloatPoint) (string, error) {
+	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, func(in Input, pt *FloatPoint) (string, error) {
 		if dk, ok := in.(DirectKeyer); ok {
 			if method, handled, err := dk.KeyAt(pt, mods, key); err != nil {
 				return "", err
@@ -729,7 +802,7 @@ func (e *Engine) Key(ctx context.Context, combo string, wait WaitSpec) (StepResu
 	})
 }
 
-func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
+func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
 	st, disp, win, baseImg, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
 	if err != nil {
 		return StepResult{}, err
@@ -758,18 +831,7 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, wait WaitSpec,
 		method = act.Op
 	}
 	in.Done()
-	wait.typedOn = baseImg
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, baseThumb, nil, nil, act, method, wait, false, "")
-}
-
-// Wait observes the screen without injecting input until change+settle or fixed duration.
-func (e *Engine) Wait(ctx context.Context, wait WaitSpec) (StepResult, error) {
-	st, disp, win, _, baseThumb, _, err := e.prepareScreenAction(ctx, false)
-	if err != nil {
-		return StepResult{}, err
-	}
-	act := &ActionRecord{Op: "wait"}
-	return e.waitAndCommit(ctx, disp, win, st != nil && st.Background && win != nil, st, baseThumb, nil, nil, act, "", wait, false, "")
+	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{img: baseImg, thumb: baseThumb, typed: true}, act, method)
 }
 
 func buildTargetAction(op, target string, res ResolvedTarget, track *TrackResult) *ActionRecord {
@@ -802,7 +864,7 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
-	disp, win, err := e.resolveContextSpace(st)
+	disp, win, err := e.resolveContextSpace(ctx, st)
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
 	}
@@ -871,7 +933,7 @@ func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*Fra
 	if err != nil {
 		return nil, Display{}, nil, nil, nil, nil, err
 	}
-	disp, win, err := e.resolveContextSpace(st)
+	disp, win, err := e.resolveContextSpace(ctx, st)
 	if err != nil {
 		return nil, Display{}, nil, nil, nil, nil, err
 	}
@@ -885,6 +947,24 @@ func (e *Engine) prepareScreenAction(ctx context.Context, checkGuard bool) (*Fra
 // An unbound display capture can change owners before a click.
 func (e *Engine) runPreActionGuard(ctx context.Context, disp Display, win *Window, st *FrameState, targetScreen *FloatPoint, checkGuard bool) (image.Image, []byte, *StepResult, error) {
 	bg := st != nil && st.Background && win != nil
+
+	if win == nil {
+		to := targetScreen
+		if to == nil {
+			to = e.pointer(st)
+		}
+		var at Window
+		if wb, ok := e.backend.(WindowBackend); ok && to != nil {
+			if live, err := wb.Windows(); err == nil {
+				if top := topWindowAt(live, *to); top != nil {
+					at = *top
+				}
+			}
+		}
+		if _, err := e.turn(ctx, at); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 
 	hasWindowGuard := bg
 	if !bg && checkGuard && !e.opts.Force && targetScreen != nil && st != nil && len(st.WindowsSnap) > 0 {
@@ -951,7 +1031,8 @@ func topWindowAt(wins []Window, pt FloatPoint) *Window {
 	return nil
 }
 
-func (e *Engine) resolveContextSpace(st *FrameState) (Display, *Window, error) {
+// resolveContextSpace is the bound window as it is now, its app's turn taken, or the display.
+func (e *Engine) resolveContextSpace(ctx context.Context, st *FrameState) (Display, *Window, error) {
 	if st != nil && st.Background && st.Window != nil {
 		wins, err := e.AllWindows()
 		if err != nil {
@@ -963,6 +1044,11 @@ func (e *Engine) resolveContextSpace(st *FrameState) (Display, *Window, error) {
 			}
 			if w.LogicalW != st.Window.LogicalW || w.LogicalH != st.Window.LogicalH {
 				return Display{}, nil, fmt.Errorf("window %d resized; take a fresh shot --window %d", w.ID, w.ID)
+			}
+			if waited, err := e.turn(ctx, w); err != nil {
+				return Display{}, nil, err
+			} else if waited {
+				return e.resolveContextSpace(ctx, st) // the app may have changed under the others
 			}
 			w.PixelW, w.PixelH, w.Scale = st.Window.PixelW, st.Window.PixelH, st.Window.Scale
 			return e.displayForWindow(w), &w, nil
@@ -990,6 +1076,19 @@ func (st *FrameState) cursorFor(d Display, w *Window) *FloatPoint {
 	return &FloatPoint{X: st.CursorScr.X + w.OriginX - st.Window.OriginX, Y: st.CursorScr.Y + w.OriginY - st.Window.OriginY}
 }
 
+// shows reports whether the state is of that very window.
+func (st *FrameState) shows(w *Window) bool {
+	return st != nil && w != nil && st.Window != nil && st.Window.ID == w.ID && st.Window.PID == w.PID
+}
+
+// restlessFor is the part of w that moves all the time, as last seen.
+func (st *FrameState) restlessFor(w *Window) image.Rectangle {
+	if !st.shows(w) {
+		return image.Rectangle{}
+	}
+	return st.Restless.toImage()
+}
+
 func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, bg bool) (image.Image, error) {
 	if bg && win != nil {
 		if img, ok, err := cdpCaptureWindow(ctx, *win); err == nil && ok && img != nil {
@@ -1004,8 +1103,11 @@ func (e *Engine) captureActive(ctx context.Context, disp Display, win *Window, b
 	return e.backend.Capture(ctx, disp)
 }
 
-func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, bg bool, prev *FrameState, baseThumb, baseROI []byte, roiCenter *Point, act *ActionRecord, method string, wait WaitSpec, interrupted bool, interruptReason string) (StepResult, error) {
+func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, bg bool, prev *FrameState, b before, act *ActionRecord, method string) (StepResult, error) {
 	captureFn := func(c context.Context) (image.Image, error) {
+		if e.order != nil {
+			e.order.KeepOrder()
+		}
 		img, err := e.captureActive(c, disp, win, bg)
 		if err == nil || !bg || win == nil {
 			return img, err
@@ -1023,7 +1125,12 @@ func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, b
 		}
 		return nil, err
 	}
-	wres, err := WaitForScreenROI(ctx, captureFn, baseThumb, baseROI, roiCenter, wait)
+	b.restless = prev.restlessFor(win)
+	p := paceOf(act, method)
+	if e.now {
+		p = pace{}
+	}
+	wres, err := watch(ctx, captureFn, b, p)
 	if err != nil {
 		// If the action closed the bound window (e.g. Cmd+Q or close button), report cleanly instead of failing.
 		if bg && win != nil {
@@ -1062,8 +1169,8 @@ func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, b
 		}
 		return StepResult{}, err
 	}
-	changed := wres.Changed
-	return e.commitFrame(disp, win, bg, wres.Img, image.Rectangle{}, "", prev, act, method, &changed, wres.SettledReason, interrupted, interruptReason, wres.ElapsedMS)
+	e.restless = rectFromImage(wres.restless)
+	return e.commitFrame(disp, win, bg, wres.img, image.Rectangle{}, "", prev, act, method, &wres.changed, wres.reason, false, "", wres.ms)
 }
 
 func (e *Engine) displayForWindow(win Window) Display {
@@ -1220,7 +1327,10 @@ func (e *Engine) commitFrame(
 		Limit:      e.opts.Limit,
 		MaxWidth:   e.opts.MaxWidth,
 		LastAction: act,
+		Restless:   e.restless,
+		Loading:    settledReason == "still_loading",
 	}
+	e.restless = Rect{}
 	if act == nil || act.Op == "wait" || act.Op == "zoom" {
 		st.AllSelected = prev != nil && prev.AllSelected && prev.Window != nil && winCopy != nil && prev.Window.ID == winCopy.ID
 	} else {
@@ -1255,6 +1365,7 @@ func (e *Engine) commitFrame(
 		}
 	}
 	st.Cursor = curOut
+	e.filmFollows(disp, winCopy, st.CursorScr)
 	if render && !e.opts.NoOverlay && markedImg != nil {
 		DrawMarkers(markedImg, curOut, actOut)
 	}

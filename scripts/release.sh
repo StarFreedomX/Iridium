@@ -55,6 +55,7 @@ build() {
 	fi
 	# The database schema this release migrates to, told in its notes (finish): an Iridium installing
 	# a beta by itself reads it first and leaves one that migrates to a person (internal/update).
+	GO="$GO" sh scripts/build-ipo-helper.sh
 	"$GO" run ./internal/store/schemaver >"$out/schema"
 	pkg=github.com/kumoSleeping/iridium/internal/version
 	ldflags="-s -w -X $pkg.Version=$version -X $pkg.Commit=$(git rev-parse --short=7 HEAD) -X $pkg.Base=$base -X github.com/egoist/mygo.production=1"

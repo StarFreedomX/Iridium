@@ -1,7 +1,6 @@
 package packs
 
 import (
-	"embed"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,14 +14,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 )
 
-//go:embed builtin
-var builtin embed.FS
-
-// Shelf is the packs of an Iridium: its own, and those in its folder.
+// Shelf is the packs in an Iridium's folder.
 type Shelf struct {
 	dir string
 	mu  sync.Mutex
-	own map[string]*Read
 	// in: those in the folder, as last read; stamps: each folder's as it was then.
 	in     map[string]*Read
 	stamps map[string]string
@@ -30,36 +25,22 @@ type Shelf struct {
 
 // Open is the shelf whose folder is dir, which need not be there yet.
 func Open(dir string) *Shelf {
-	s := &Shelf{dir: dir, own: map[string]*Read{}, in: map[string]*Read{}, stamps: map[string]string{}}
-	entries, _ := builtin.ReadDir("builtin")
-	for _, e := range entries {
-		sub, err := fs.Sub(builtin, "builtin/"+e.Name())
-		if err != nil {
-			continue
-		}
-		if r, err := From(e.Name(), sub); err == nil {
-			r.Builtin = true
-			s.own[r.ID] = r
-		}
-	}
-	return s
+	return &Shelf{dir: dir, in: map[string]*Read{}, stamps: map[string]string{}}
 }
 
 // Dir is the shelf's folder.
 func (s *Shelf) Dir() string { return s.dir }
 
-// List is every pack, Iridium's own first, each part by its name. The folder is looked at anew;
-// only a pack whose files changed is read again.
+// List is every pack in the folder, by its name. The folder is looked at anew; only a pack whose
+// files changed is read again.
 func (s *Shelf) List() []api.Pack {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.scan()
-	out := make([]api.Pack, 0, len(s.own)+len(s.in))
-	for _, m := range []map[string]*Read{s.own, s.in} {
-		part := slices.SortedFunc(maps.Values(m), func(a, b *Read) int { return strings.Compare(a.Name+"\x00"+a.ID, b.Name+"\x00"+b.ID) })
-		for _, r := range part {
-			out = append(out, r.Pack)
-		}
+	part := slices.SortedFunc(maps.Values(s.in), func(a, b *Read) int { return strings.Compare(a.Name+"\x00"+a.ID, b.Name+"\x00"+b.ID) })
+	out := make([]api.Pack, 0, len(part))
+	for _, r := range part {
+		out = append(out, r.Pack)
 	}
 	return out
 }
@@ -70,7 +51,7 @@ func (s *Shelf) scan() {
 	for _, e := range entries {
 		id := e.Name()
 		at := filepath.Join(s.dir, id)
-		if !ID(id) || s.own[id] != nil {
+		if !ID(id) {
 			continue
 		}
 		if st, err := os.Stat(at); err != nil || !st.IsDir() {
@@ -118,20 +99,14 @@ func stampOf(dir string) string {
 func (s *Shelf) Has(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.own[id] != nil || s.in[id] != nil
+	return s.in[id] != nil
 }
-
-// Own reports whether pack id is one of Iridium's.
-func (s *Shelf) Own(id string) bool { return s.own[id] != nil }
 
 // Image is image name ("frame.svg") of pack id.
 func (s *Shelf) Image(id, name string) (File, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.own[id]
-	if r == nil {
-		r = s.in[id]
-	}
+	r := s.in[id]
 	if r == nil {
 		return File{}, false
 	}

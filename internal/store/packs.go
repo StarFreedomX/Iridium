@@ -38,6 +38,32 @@ func (s *Store) WearPacks(who string, ids []string) error {
 	return err
 }
 
+// DropWornPack takes pack id off everyone who has it on.
+func (s *Store) DropWornPack(id string) error {
+	worn, err := s.PacksWorn()
+	if err != nil {
+		return err
+	}
+	for who, ids := range worn {
+		var kept []string
+		changed := false
+		for _, x := range ids {
+			if x == id {
+				changed = true
+				continue
+			}
+			kept = append(kept, x)
+		}
+		if !changed {
+			continue
+		}
+		if err := s.WearPacks(who, kept); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) pairs(q string) (map[string]string, error) {
 	rows, err := s.db.Query(q)
 	if err != nil {

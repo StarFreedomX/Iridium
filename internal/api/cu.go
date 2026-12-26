@@ -45,6 +45,7 @@ type CUResult struct {
 	OutW         int      `json:"outW,omitempty"`
 	OutH         int      `json:"outH,omitempty"`
 	Marks        []CUMark `json:"marks,omitempty"`
+	VideoBase64  string   `json:"videoBase64,omitempty"` // the WebM of a recording that ended
 	Changed      *bool    `json:"changed,omitempty"`
 	Error        string   `json:"error,omitempty"`
 	HostOS       string   `json:"hostOs,omitempty"`
@@ -62,6 +63,7 @@ type CUHostInfo struct {
 	Host      string `json:"host"`
 	Name      string `json:"name"`
 	OS        string `json:"os,omitempty"`
+	Kind      string `json:"kind,omitempty"`
 	Supported bool   `json:"supported"`
 	Local     bool   `json:"local,omitempty"`
 }
@@ -90,6 +92,7 @@ type CULiveState struct {
 	Active    bool       `json:"active"`
 	Host      string     `json:"host,omitempty"`
 	OS        string     `json:"os,omitempty"`
+	Kind      string     `json:"kind,omitempty"`
 	LiveCap   bool       `json:"liveCap"`
 	WindowID  uint32     `json:"windowId,omitempty"`
 	DisplayID uint32     `json:"displayId,omitempty"`
@@ -113,7 +116,8 @@ type CUStreamPatch struct {
 // CUStreamHeader is the JSON header preceding raw image bytes in GET /v1/internal/cu/stream.
 type CUStreamHeader struct {
 	Seq       int64           `json:"seq"`
-	Kind      string          `json:"kind"` // "full", "patch", "keepalive", "error"
+	Kind      string          `json:"kind"` // "full", "patch", "video", "keepalive", "error"
+	Key       bool            `json:"key,omitempty"`
 	MIME      string          `json:"mime,omitempty"`
 	W         int             `json:"w,omitempty"`
 	H         int             `json:"h,omitempty"`
@@ -125,7 +129,9 @@ type CUStreamHeader struct {
 	FPS       float64         `json:"fps,omitempty"`
 	Bytes     int             `json:"bytes,omitempty"`
 	Patches   []CUStreamPatch `json:"patches,omitempty"`
+	ErrorCode string          `json:"errorCode,omitempty"`
 	Error     string          `json:"error,omitempty"`
+	Clear     bool            `json:"clear,omitempty"`
 }
 
 // CUMark coordinates are pixels of the returned image.

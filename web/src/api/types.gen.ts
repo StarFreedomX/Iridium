@@ -1189,6 +1189,10 @@ export interface MachineAccess {
    * Nodes: a computer's, for its owner: the Iridiums allowed there for other nodes' people.
    */
   nodes?: ComputerNode[];
+  /**
+   * Eligible: a phone's, for those managing its roster: logins holding bash on its computer.
+   */
+  eligible?: string[];
 }
 export interface SetMaster {
   who: string;
@@ -2254,9 +2258,11 @@ export interface Bind {
   peer: string;
   peerName: string;
   state: BindState;
+  via?: string;
   nameNode?: string;
   faceNode?: string;
   githubNode?: string;
+  looksAt?: number /* int64 */;
   name: string;
   avatar?: string;
   hereName: string;
@@ -2278,14 +2284,29 @@ export interface NewBind {
   there: string;
 }
 /**
- * BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's pair with There
- * shows, whose GitHub account it acts by (a node ID of the two; "" as it is). The same at both nodes.
+ * BindLooks is PUT /v1/internal/binds/looks: whose name and face the caller's bound set shows
+ * (a node ID of the set; "" as it is), and whose GitHub account the pair with There acts by.
  */
 export interface BindLooks {
-  there: string;
+  there?: string;
   nameNode?: string;
   faceNode?: string;
   githubNode?: string;
+}
+/**
+ * BindEdge is one direct bound pair of the reporting node's own login Here ("<node>/<login>")
+ * with There ("<other>/<login>"), told to linked peers (PeerBind Op "edges") so a node linked
+ * to both ends verifies the edge from both and closes the person's bound set.
+ */
+export interface BindEdge {
+  here: string;
+  there: string;
+  name?: string;
+  avatar?: string;
+  nameNode?: string;
+  faceNode?: string;
+  githubNode?: string;
+  looksAt?: number /* int64 */;
 }
 /**
  * BindGitHub is GET /v1/internal/binds/github?there=: the GitHub account of each login of the
@@ -2348,6 +2369,10 @@ export interface PeerBind {
    * GitHubNode is left out where none is chosen: an Iridium before it refuses the field.
    */
   githubNode?: string;
+  /**
+   * Edges: Op "edges" alone, the direct bound pairs of the sending node's own logins.
+   */
+  edges?: BindEdge[];
 }
 
 //////////
@@ -3036,6 +3061,7 @@ export interface CUResult {
   outW?: number /* int */;
   outH?: number /* int */;
   marks?: CUMark[];
+  videoBase64?: string; // the WebM of a recording that ended
   changed?: boolean;
   error?: string;
   hostOs?: string;
@@ -3054,6 +3080,7 @@ export interface CUHostInfo {
   host: string;
   name: string;
   os?: string;
+  kind?: string;
   supported: boolean;
   local?: boolean;
 }
@@ -3084,6 +3111,7 @@ export interface CULiveState {
   active: boolean;
   host?: string;
   os?: string;
+  kind?: string;
   liveCap: boolean;
   windowId?: number /* uint32 */;
   displayId?: number /* uint32 */;
@@ -3109,7 +3137,8 @@ export interface CUStreamPatch {
  */
 export interface CUStreamHeader {
   seq: number /* int64 */;
-  kind: string; // "full", "patch", "keepalive", "error"
+  kind: string; // "full", "patch", "video", "keepalive", "error"
+  key?: boolean;
   mime?: string;
   w?: number /* int */;
   h?: number /* int */;
@@ -3121,7 +3150,9 @@ export interface CUStreamHeader {
   fps?: number /* float64 */;
   bytes?: number /* int */;
   patches?: CUStreamPatch[];
+  errorCode?: string;
   error?: string;
+  clear?: boolean;
 }
 /**
  * CUMark coordinates are pixels of the returned image.
@@ -3964,7 +3995,6 @@ export interface NamePoolRemoveResult {
  * images by name ("frame", "scene-dark"), each as it is fetched (GET internal/packs/{id}/{file}),
  * its version in it. Colors: a colour by place, whose hue alone is taken. Drift: which way "fall"
  * goes. By: who imported it (a person's or an agent's ID), "" for one put in the folder by hand.
- * Builtin: one of Iridium's own, which is not deleted.
  */
 export interface Pack {
   id: string;
@@ -3974,7 +4004,6 @@ export interface Pack {
   colors?: { [key: string]: string};
   drift?: string;
   by?: string;
-  builtin?: boolean;
 }
 /**
  * Packs is the state "packs": this Iridium's packs, and the ones each person or agent has on (the
@@ -4007,6 +4036,86 @@ export interface PackImport extends Pack {
 export interface PackIgnored {
   file: string;
   reason: string;
+}
+
+//////////
+// source: phones.go
+
+export type PhoneState = string;
+export const PhoneReady: PhoneState = "ready";
+export const PhoneComputerOffline: PhoneState = "computer_offline";
+export const PhoneDisconnected: PhoneState = "disconnected";
+export const PhoneUnauthorized: PhoneState = "unauthorized";
+export const PhoneNoShell: PhoneState = "no_shell";
+export const PhoneNoADB: PhoneState = "no_adb";
+export const PhoneTooOld: PhoneState = "too_old";
+export const PhoneFallbackNotBuilt = "not_built";
+export const PhoneFallbackUnsupportedABI = "unsupported_abi";
+export const PhoneFallbackNoWriteRoot = "no_write_root";
+export const PhoneFallbackExecDenied = "exec_denied";
+export const PhoneFallbackDeployFailed = "deploy_failed";
+/**
+ * Language-neutral codes for Phone.HelperFallback (translated in web/src/i18n).
+ */
+export type PhoneFallback = typeof PhoneFallbackNotBuilt | typeof PhoneFallbackUnsupportedABI | typeof PhoneFallbackNoWriteRoot | typeof PhoneFallbackExecDenied | typeof PhoneFallbackDeployFailed;
+export interface Phone {
+  id: string;
+  name: string;
+  machine: string;
+  machineName: string;
+  serial: string;
+  model?: string;
+  adb?: string;
+  state?: PhoneState;
+  reason?: string;
+  master?: string;
+  use?: boolean;
+  manage?: boolean;
+  helperFallback?: string;
+  videoUnavailable?: boolean;
+}
+export interface Phones {
+  phones: Phone[];
+}
+export interface AttachedPhone {
+  serial: string;
+  model?: string;
+  state: PhoneState;
+  reason?: string;
+  phoneId?: string;
+}
+export interface AttachedPhones {
+  state: PhoneState;
+  devices: AttachedPhone[];
+}
+export interface NewPhone {
+  machine: string;
+  serial: string;
+  name: string;
+  adb?: string;
+}
+export interface PhonePatch {
+  name?: string;
+  serial?: string;
+  adb?: string;
+}
+export interface PhoneRun {
+  phone: string;
+  script: string;
+  image?: boolean;
+  session?: string;
+  noZones?: boolean;
+  force?: boolean;
+  by?: CUBy;
+}
+export interface PhoneInput {
+  phone: string;
+  kind: string; // "tap", "hold", "swipe", "back", "home", "recents", "wake"
+  x?: number /* float64 */;
+  y?: number /* float64 */;
+  x2?: number /* float64 */;
+  y2?: number /* float64 */;
+  durationMs?: number /* int */;
 }
 
 //////////

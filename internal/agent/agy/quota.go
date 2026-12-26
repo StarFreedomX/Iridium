@@ -109,8 +109,11 @@ func (u usageOut) summary() quotaSummary {
 // (2026-12-03). An error where agy says no usage (an agy before /usage's JSON, an API key's
 // session: no account quota).
 func Usage(ctx context.Context, argv, env []string) ([]api.QuotaWindow, error) {
-	if Endpoint == "" || len(argv) == 0 {
+	if Endpoint == "" {
 		return nil, nil
+	}
+	if len(argv) == 0 {
+		return nil, errors.New("agy: /usage: agy not found")
 	}
 	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:len(argv):len(argv)], "-p", "/usage", "--output-format", "json")...)
 	cmd.Env = env

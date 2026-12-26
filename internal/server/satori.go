@@ -86,9 +86,9 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 			if s.routeSatori(w, r) {
 				return
 			}
-			// Another Iridium's login: the methods it may call, whom it calls for (linkremote.go).
+			// Another Iridium's login: whom it calls for; the records it and a Bot read (linkremote.go).
 			var ok bool
-			if r, ok = s.linkEntry(w, r, strings.TrimPrefix(r.URL.Path, "/v1/")); !ok {
+			if r, ok = s.satoriEntry(w, r, strings.TrimPrefix(r.URL.Path, "/v1/")); !ok {
 				return
 			}
 			s.sat.ServeHTTP(w, r)
@@ -178,8 +178,9 @@ func (b satoriBackend) Who(r *http.Request) (satori.Caller, bool) {
 	if id.Node && id.Login != "" {
 		sc.Self = callerOf(r)
 	}
-	// Another Iridium's login reading the record of an agent of a channel it is shared (linkEntry).
-	if sid, ok := r.Context().Value(linkRecordKey{}).(string); ok {
+	// Another Iridium's login or a Bot reading the record of an agent of a channel it is in
+	// (satoriEntry).
+	if sid, ok := r.Context().Value(recordKey{}).(string); ok {
 		cl := callerOf(r)
 		cl.record = sid
 		sc.Self = cl
@@ -378,9 +379,12 @@ func (b satoriBackend) SeesListed(c satori.Caller, ss api.Session) bool {
 	return b.s.seenBy(b.s.callerAs(c), ss)
 }
 
-// Guest: c is a login of this node in 访客模式.
+// Guest: c is a login of this node in 访客模式, or a Bot one made.
 func (b satoriBackend) Guest(c satori.Caller) bool {
 	id := b.s.callerAs(c).Identity
+	if owner, ok := b.s.botOwnerIdentity(id.App); ok {
+		id = owner
+	}
 	return id.Web() && b.s.guestLogin(id.Login)
 }
 
