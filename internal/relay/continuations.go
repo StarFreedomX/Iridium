@@ -181,6 +181,8 @@ func (r *Relay) keepTerminalExit(id, input string) {
 		b.GrantOutcome = "exited"
 		if err := r.ledger.PutSessionLedger(id, l); err != nil {
 			r.logf("relay: recording terminal exit for %s: %v", id, err)
+		} else {
+			r.syncWaits(id, l)
 		}
 		return
 	}

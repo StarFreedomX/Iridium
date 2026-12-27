@@ -285,6 +285,7 @@ type SessionState struct {
 	Session   `tstype:",extends"`
 	Asks      []Ask  `json:"asks"`
 	Tasks     []Task `json:"tasks"`
+	Waits     []Wait `json:"waits,omitempty"`
 	Model     string `json:"model,omitempty"`
 	ModelWait string `json:"modelWait,omitempty"` // Pick takes effect after "turn_end" or while "restarting".
 	Mode      string `json:"mode,omitempty"`      // the approval (permission) mode
@@ -407,6 +408,18 @@ type Task struct {
 	Now   string `json:"now,omitempty"`
 	// Stop: POST …/tasks/{task}/stop stops it alone (Claude's stop_task).
 	Stop bool `json:"stop,omitempty"`
+}
+
+// Wait is an ir sh command the session is waiting on for a channel (relay.WaitTerminal), shown
+// alongside Tasks in that channel's running list without counting as an agent-owned Task for
+// process lifecycle or turn end.
+type Wait struct {
+	ID          string `json:"id"`
+	Type        string `json:"type,omitempty"`
+	Description string `json:"description,omitempty"`
+	Computer    string `json:"computer,omitempty"`
+	Since       int64  `json:"since,omitempty"`
+	Channel     string `json:"channel,omitempty"`
 }
 
 // Context is the carried state "context:<id>": how full the context window is.

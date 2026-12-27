@@ -198,7 +198,7 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.r.enqueueBack("a", g.r.continuationLedger("a"), c, time.Now().Add(2*time.Hour).UnixMilli(), false)
-	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.WaitTerminal(c, "t-1234", 123, "", "")
 	grant := api.Need{ID: "canceled", Session: "a", Computer: "box", Shell: true, GrantTurn: "t1", GrantInput: "first"}
 	g.r.GrantResolved(grant, "allowed")
 	grant.ID = "allowed"
@@ -227,7 +227,7 @@ func TestApprovalAndTerminalContinuations(t *testing.T) {
 	if got := g.ss.given("a"); len(got) != 2 || got[1].steer {
 		t.Fatal("terminal should start one turn and the revoked approval should be retired")
 	}
-	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.WaitTerminal(c, "t-1234", 123, "", "")
 	g.r.CancelContinuations("a", "unrelated")
 	if l, _ := g.st.SessionLedger("a"); l.Back == nil {
 		t.Fatal("canceling another task removed the terminal")
@@ -272,7 +272,7 @@ func TestTerminalsEndWhileAtWork(t *testing.T) {
 			}
 			at(api.StatusRunning)
 			for _, id := range []string{"t-0001", "t-0002"} {
-				g.r.WaitTerminal(c, id, 123)
+				g.r.WaitTerminal(c, id, 123, "", "")
 				state[id] = TerminalExited
 			}
 			g.r.quotaBack("agent")
@@ -431,7 +431,7 @@ func TestTerminalExitSurvivesUndeliveredReceipt(t *testing.T) {
 		attempts = append(attempts, result)
 		return len(attempts) > 1
 	}
-	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.WaitTerminal(c, "t-1234", 123, "", "")
 	g.r.quotaBack(c.Session)
 	if len(attempts) != 0 || len(g.st.Backs()) != 1 {
 		t.Fatal("the end was returned while its turn, which may read it yet, goes on")
@@ -477,7 +477,7 @@ func TestCommandsEndedTogether(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, id := range terms {
-			g.r.WaitTerminal(c, id, 1)
+			g.r.WaitTerminal(c, id, 1, "", "")
 		}
 		g.rt.Watch(session.Notice{Session: "a", Turn: c.Turn, Kind: session.NoticeTurnEnd})
 	}
@@ -530,9 +530,9 @@ func TestTerminalSeenIsNotTold(t *testing.T) {
 		return c
 	}
 	c := turn("t1", 1)
-	g.r.WaitTerminal(c, "t-0001", 1)
-	g.r.WaitTerminal(c, "peer/t-0002", 2)
-	g.r.WaitTerminal(c, "t-0003", 3)
+	g.r.WaitTerminal(c, "t-0001", 1, "", "")
+	g.r.WaitTerminal(c, "peer/t-0002", 2, "", "")
+	g.r.WaitTerminal(c, "t-0003", 3, "", "")
 	g.r.TerminalSeen("a", "peer/t-0002")
 	g.r.TerminalSeen("a", "t-0004")
 	if got := waiting(); !slices.Equal(got, []string{"t-0001", "t-0003"}) {
@@ -587,7 +587,7 @@ func TestCommandEndedTagAlone(t *testing.T) {
 				g.notice("a", id, session.Notice{Kind: session.NoticeTaken, Text: in})
 				if id == "t1" {
 					c, _ := g.st.InputCall("a", in)
-					g.r.WaitTerminal(c, "t-0001", 1)
+					g.r.WaitTerminal(c, "t-0001", 1, "", "")
 				}
 				if tool {
 					g.notice("a", id, session.Notice{Kind: session.NoticeTool, Tool: "Bash"})
@@ -718,7 +718,7 @@ func TestContinuationReturnTimesOut(t *testing.T) {
 		returns++
 		return false
 	}
-	g.r.WaitTerminal(c, "t-1234", 123)
+	g.r.WaitTerminal(c, "t-1234", 123, "", "")
 	g.r.quotaBack(c.Session)
 	l, _ := g.st.SessionLedger(c.Session)
 	if l.Back == nil || l.Back.OfflineSince == 0 {
@@ -865,5 +865,56 @@ func TestUnansweredPostReconcilesAndSameInputRetryKeepsPriorState(t *testing.T) 
 	_, hadInj = g.st.InjectionOf("a", retryID)
 	if !hadOrigin || !hadInj {
 		t.Fatalf("same-input retry deleted prior unanswered state: origin=%t injection=%t", hadOrigin, hadInj)
+	}
+}
+
+func TestWaitsSnapshotAndRestart(t *testing.T) {
+	g := newRig(t)
+	g.channel("room", 1, "agent")
+	g.withFacts("agent")
+	g.r.backs.close()
+	g.r.ledger = g.st
+	g.r.TermEvent = func(ts []string, ch string, _ bool) string { return "done " + ch }
+	g.r.CheckTerminal = func(string, ledger.Back) TerminalState { return TerminalRunning }
+	c := route.Call{Session: "agent", Channel: "room", Seq: 1, Input: "i1", Turn: "t1"}
+	g.rt.Watch(session.Notice{Session: "agent", Turn: "t1", Kind: session.NoticeTurnStart})
+	if _, err := g.rt.Add(c); err != nil {
+		t.Fatal(err)
+	}
+	g.r.WaitTerminal(c, "t-1001", 1000, "here", "go test")
+	g.r.WaitTerminal(c, "t-1002", 2000, "here", "npm test")
+	ws := g.r.Waits("agent")
+	if len(ws) != 2 || ws[0].ID != "t-1001" || ws[0].Type != "shell" || ws[0].Computer != "here" || ws[0].Description != "go test" || ws[0].Since != 1000 || ws[0].Channel != "room" || ws[1].ID != "t-1002" {
+		t.Fatalf("unexpected waits after WaitTerminal: %+v", ws)
+	}
+
+	// Marking a command exited while the agent is busy removes it from Waits immediately (#5).
+	l, _ := g.st.SessionLedger("agent")
+	var exitedInput string
+	for b := l.Back; b != nil; b = b.Next {
+		if b.Terminal == "t-1001" {
+			exitedInput = b.ResumeInput
+		}
+	}
+	g.r.keepTerminalExit("agent", exitedInput)
+	ws = g.r.Waits("agent")
+	if len(ws) != 1 || ws[0].ID != "t-1002" {
+		t.Fatalf("exited command still shown in waits: %+v", ws)
+	}
+
+	// Restart recovery via SeedWaits preserves Since and falls back to bare terminal ID when TermSummary is empty (#6).
+	g2 := newRig(t)
+	g2.channel("room", 1, "agent")
+	g2.r.backs.close()
+	g2.r.ledger = g2.st
+	if err := g2.st.PutSessionLedger("agent", ledger.Session{Back: &ledger.Back{
+		Channel: "room", Seq: 1, Terminal: "peer/t-2002", TermStarted: 4567, ResumeInput: session.NewInputID(),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	g2.r.SeedWaits()
+	got := g2.r.Waits("agent")
+	if len(got) != 1 || got[0].ID != "peer/t-2002" || got[0].Description != "t-2002" || got[0].Since != 4567 || got[0].Channel != "room" {
+		t.Fatalf("unexpected waits after restart: %+v", got)
 	}
 }

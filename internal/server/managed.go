@@ -491,6 +491,9 @@ func (s *Server) leaveAgent(c caller, ch, id string, archive, announce bool) err
 	if err := s.ch.Leave(ch, member); err != nil {
 		return err
 	}
+	if s.relay != nil {
+		s.relay.RefreshWaiting(id)
+	}
 	if app := s.far.Far(id); app != "" {
 		s.sat.AgentLeft(ch, id, app)
 	}

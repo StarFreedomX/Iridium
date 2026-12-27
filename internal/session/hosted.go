@@ -2030,6 +2030,9 @@ func (h *Hosted) state(o store.Overlay, archived bool) api.SessionState {
 	if holders := h.m.turnHolders.Load(); holders != nil && s.Status != api.StatusIdle {
 		s.TurnHolders, s.TurnRevoked = (*holders)(h.id)
 	}
+	if waits := h.m.waits.Load(); waits != nil {
+		s.Waits = (*waits)(h.id)
+	}
 	h.m.markGone(&s.Session, false)
 	if h.tokens != (api.InputTokens{}) {
 		t := h.tokens

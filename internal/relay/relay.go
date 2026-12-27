@@ -189,6 +189,8 @@ type Host interface {
 	// GoesOn notes that session's agent's own work goes on past its turn, as it said in channel
 	// ch (<iridium:working/>): its lamp stays lit; "" not, or no more (session.Manager.GoesOn).
 	GoesOn(session, ch string)
+	// WaitsChanged notifies that session's waiting ir sh commands changed (SessionState.Waits).
+	WaitsChanged(session string)
 	// Embed is text, said by session's agent, with the files it shows by path
 	// (![caption](/path)) as file links, copied now (docs/api.md "文件链接").
 	Embed(session, text string) string
@@ -219,6 +221,7 @@ type Relay struct {
 	goneOn        goOns
 	halts         halts
 	backs         backs
+	waits         sync.Map // session ID -> []api.Wait
 	// stoppedBy: who stopped each session's turn (a satori.User), till its calls are closed (closeCalls).
 	stoppedBy sync.Map
 
