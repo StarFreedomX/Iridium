@@ -185,7 +185,7 @@ func winCovered(target uintptr) bool {
 			continue
 		}
 		switch winClassName(windows.HWND(h)) {
-		case winPointerClsName, "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
+		case winPointerClsName, winWheelHelperClsName, "Shell_TrayWnd", "Shell_SecondaryTrayWnd":
 			continue
 		}
 		return true

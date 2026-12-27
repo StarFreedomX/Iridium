@@ -3,12 +3,13 @@ package icu
 import "strings"
 
 const (
-	winStylePopup     = 0x80000000
-	winExToolWindow   = 0x00000080
-	winExAppWindow    = 0x00040000
-	winExNoActivate   = 0x08000000
-	winPointerClsName = "IridiumICUPointer"
-	uiaMaxAscentDepth = 10
+	winStylePopup         = 0x80000000
+	winExToolWindow       = 0x00000080
+	winExAppWindow        = 0x00040000
+	winExNoActivate       = 0x08000000
+	winPointerClsName     = "IridiumICUPointer"
+	winWheelHelperClsName = "Syn Visual Class"
+	uiaMaxAscentDepth     = 10
 )
 
 // isModernWindowClass reports whether a Win32 class name belongs to Chromium,
@@ -30,11 +31,39 @@ func isModernWindowClass(cls string) bool {
 	return false
 }
 
+// isChromiumWindowClass reports whether a Win32 class name belongs to a Chromium
+// browser, Electron, or WebView2 window/render-host surface.
+func isChromiumWindowClass(cls string) bool {
+	return cls == "Chrome_RenderWidgetHostHWND" || strings.HasPrefix(cls, "Chrome_WidgetWin_")
+}
+
+// pickWheelHelperPoint chooses where to place the transient wheel helper window so
+// it avoids the user's real cursor pixel (with a 1px safety margin). If no nearby
+// offset is accepted by valid, it returns the original point with clean=false.
+func pickWheelHelperPoint(sx, sy, curX, curY, side int32, valid func(nx, ny int32) bool) (int32, int32, bool) {
+	if side < 1 {
+		side = 1
+	}
+	overlapsCursor := func(x, y int32) bool {
+		return curX >= x-1 && curX < x+side+1 && curY >= y-1 && curY < y+side+1
+	}
+	if !overlapsCursor(sx, sy) {
+		return sx, sy, true
+	}
+	for _, off := range [][2]int32{{2, 0}, {-2, 0}, {0, 2}, {0, -2}, {4, 0}, {-4, 0}, {0, 4}, {0, -4}} {
+		nx, ny := sx+off[0]*side, sy+off[1]*side
+		if !overlapsCursor(nx, ny) && (valid == nil || valid(nx, ny)) {
+			return nx, ny, true
+		}
+	}
+	return sx, sy, false
+}
+
 // isWinPopupCandidate reports whether a visible top-level HWND belongs to a bound
 // window as an owned popup, context menu (#32768), or dropdown rather than an
 // unrelated top-level application window.
 func isWinPopupCandidate(cls string, ownedByBound, samePID bool, style, exStyle uintptr) bool {
-	if cls == winPointerClsName {
+	if cls == winPointerClsName || cls == winWheelHelperClsName {
 		return false
 	}
 	if ownedByBound {

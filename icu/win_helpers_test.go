@@ -41,3 +41,35 @@ func TestWinHelpers(t *testing.T) {
 		t.Fatalf("pickUIAPressIndex = %d, want 2 (enclosing Button)", got)
 	}
 }
+
+func TestWheelHelpers(t *testing.T) {
+	for _, cls := range []string{"Chrome_WidgetWin_0", "Chrome_WidgetWin_1", "Chrome_RenderWidgetHostHWND"} {
+		if !isChromiumWindowClass(cls) {
+			t.Errorf("expected %q to be recognized as Chromium class", cls)
+		}
+	}
+	for _, cls := range []string{"WinUIDesktopWin32WindowClass", "MozillaWindowClass", "Notepad"} {
+		if isChromiumWindowClass(cls) {
+			t.Errorf("did not expect %q to be recognized as Chromium class", cls)
+		}
+	}
+	if isWinPopupCandidate(winWheelHelperClsName, true, true, winStylePopup, winExToolWindow|winExNoActivate) {
+		t.Error("wheel helper window must never be treated as target popup")
+	}
+
+	if nx, ny, clean := pickWheelHelperPoint(100, 200, 300, 400, 1, nil); !clean || nx != 100 || ny != 200 {
+		t.Fatalf("far cursor: got (%d,%d,%v), want (100,200,true)", nx, ny, clean)
+	}
+	if nx, ny, clean := pickWheelHelperPoint(100, 200, 100, 200, 1, func(x, y int32) bool { return true }); !clean || nx != 102 || ny != 200 {
+		t.Fatalf("cursor on target: got (%d,%d,%v), want (102,200,true)", nx, ny, clean)
+	}
+	if nx, ny, clean := pickWheelHelperPoint(100, 200, 101, 200, 1, func(x, y int32) bool { return true }); !clean || nx != 98 || ny != 200 {
+		t.Fatalf("cursor adjacent right: got (%d,%d,%v), want (98,200,true)", nx, ny, clean)
+	}
+	if nx, ny, clean := pickWheelHelperPoint(100, 200, 100, 200, 1, func(x, y int32) bool { return x != 102 || y != 200 }); !clean || nx != 98 || ny != 200 {
+		t.Fatalf("first neighbor rejected: got (%d,%d,%v), want (98,200,true)", nx, ny, clean)
+	}
+	if nx, ny, clean := pickWheelHelperPoint(100, 200, 100, 200, 1, func(x, y int32) bool { return false }); clean || nx != 100 || ny != 200 {
+		t.Fatalf("all neighbors rejected: got (%d,%d,%v), want (100,200,false)", nx, ny, clean)
+	}
+}

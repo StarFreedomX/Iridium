@@ -541,13 +541,42 @@ func (in *winInput) TypeAt(pt FloatPoint, text string, paste bool) (method strin
 	return method, ok, nil
 }
 
-// ScrollNamed uses UIA ScrollPattern on modern windows when a scrollable
-// container is found under pt, falling back to WM_MOUSEWHEEL otherwise.
+// isChromiumTarget reports whether child (or root when child is 0) sits inside a
+// Chromium / Electron / WebView2 window hierarchy. Call within physical.
+func isChromiumTarget(child, root windows.HWND) bool {
+	cur := child
+	if cur == 0 {
+		cur = root
+	}
+	for range 16 {
+		if cur == 0 {
+			return false
+		}
+		if isChromiumWindowClass(winClassName(cur)) {
+			return true
+		}
+		if cur == root {
+			return false
+		}
+		parent, _, _ := procGetAncestor.Call(uintptr(cur), gaParent)
+		if parent == 0 || windows.HWND(parent) == cur {
+			return false
+		}
+		cur = windows.HWND(parent)
+	}
+	return false
+}
+
+// ScrollNamed uses UIA ScrollPattern on modern non-Chromium windows when a
+// scrollable container is found under pt, falling back to WM_MOUSEWHEEL otherwise.
 func (in *winInput) ScrollNamed(pt FloatPoint, dx, dy int) (method string, ok bool, err error) {
-	if !isModernWindow(in.hwnd) {
+	if len(in.mods) > 0 || !isModernWindow(in.hwnd) {
 		return "", false, nil
 	}
 	physical(func() {
+		if ch, _, _, cerr := in.childAt(pt); cerr == nil && isChromiumTarget(ch, in.hwnd) {
+			return
+		}
 		if hr, _, _ := procCoInitializeEx.Call(0, 0); hr == 0 || hr == 1 {
 			defer procCoUninitialize.Call()
 		}
