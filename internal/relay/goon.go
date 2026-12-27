@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -184,6 +185,7 @@ func (r *Relay) saveBack(id string, l ledger.Session, b *ledger.Back) bool {
 		r.logf("relay: recording continuation of %s: %v", id, err)
 		return false
 	}
+	r.syncWaits(id, l)
 	r.scheduleBack(id, l.Back)
 	return true
 }
@@ -246,7 +248,7 @@ func (r *Relay) ownsBackCall(c route.Call) bool {
 
 // WaitTerminal keeps the source call and terminal ID when ir sh returns
 // a still-running command. A retry reads its status without executing it again.
-func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64) {
+func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64, computer, summary string) {
 	if r.TermEvent == nil || c.Turn == "" || !r.ownsBackCall(c) {
 		return
 	}
@@ -261,7 +263,8 @@ func (r *Relay) WaitTerminal(c route.Call, terminal string, started int64) {
 	}
 	l := r.continuationLedger(c.Session)
 	r.saveBack(c.Session, l, &ledger.Back{
-		Terminal: terminal, TermStarted: started, Input: input, Turn: c.Turn, Ir: c.Ir, Channel: c.Channel, Seq: c.Seq,
+		Terminal: terminal, TermStarted: started, TermComputer: strings.TrimSpace(computer), TermSummary: strings.TrimSpace(summary),
+		Input: input, Turn: c.Turn, Ir: c.Ir, Channel: c.Channel, Seq: c.Seq,
 		ResumeInput: session.NewInputID(),
 	})
 }
@@ -393,9 +396,88 @@ func (r *Relay) advanceBack(id string, l ledger.Session) bool {
 		r.retryBack(id)
 		return false
 	}
+	r.syncWaits(id, l)
 	r.scheduleBack(id, l.Back)
 	if terminal {
 		r.afterTerminal(id, l.Back)
+	}
+	return true
+}
+
+// Waits returns a snapshot copy of session id's waiting ir sh commands without locking lmu or reading SQLite.
+func (r *Relay) Waits(id string) []api.Wait {
+	v, ok := r.waits.Load(id)
+	if !ok {
+		return nil
+	}
+	return slices.Clone(v.([]api.Wait))
+}
+
+// SeedWaits prewarms the in-memory waiting command snapshots at startup without emitting pushes.
+func (r *Relay) SeedWaits() {
+	for _, id := range r.ledger.Backs() {
+		r.lmu.Lock()
+		if l, ok := r.ledger.SessionLedger(id); ok {
+			r.setWaits(id, l)
+		}
+		r.lmu.Unlock()
+	}
+}
+
+// RefreshWaiting recomputes session id's waiting command snapshot after membership changes.
+func (r *Relay) RefreshWaiting(id string) {
+	r.lmu.Lock()
+	defer r.lmu.Unlock()
+	l, _ := r.ledger.SessionLedger(id)
+	r.syncWaits(id, l)
+}
+
+// syncWaits updates r.waits from l.Back and notifies on change; caller holds r.lmu.
+func (r *Relay) syncWaits(id string, l ledger.Session) {
+	if r.setWaits(id, l) && r.host != nil {
+		r.host.WaitsChanged(id)
+	}
+}
+
+func (r *Relay) setWaits(id string, l ledger.Session) bool {
+	var next []api.Wait
+	for b := l.Back; b != nil; b = b.Next {
+		if b.Terminal == "" || b.GrantOutcome != "" || b.Received || r.stoppedBack(id, l, *b) {
+			continue
+		}
+		if b.Ir == "" && !r.log.In(b.Channel, id) {
+			continue
+		}
+		desc := b.TermSummary
+		if desc == "" {
+			desc = b.Terminal
+			if _, rest, ok := strings.Cut(desc, "/"); ok {
+				desc = rest
+			}
+		}
+		next = append(next, api.Wait{
+			ID:          b.Terminal,
+			Type:        "shell",
+			Description: desc,
+			Computer:    b.TermComputer,
+			Since:       cmp.Or(b.TermStarted, b.At),
+			Channel:     b.Channel,
+		})
+	}
+	slices.SortFunc(next, func(a, b api.Wait) int {
+		return cmp.Or(cmp.Compare(a.Since, b.Since), strings.Compare(a.ID, b.ID))
+	})
+	var prev []api.Wait
+	if v, ok := r.waits.Load(id); ok {
+		prev = v.([]api.Wait)
+	}
+	if slices.Equal(prev, next) {
+		return false
+	}
+	if len(next) == 0 {
+		r.waits.Delete(id)
+	} else {
+		r.waits.Store(id, next)
 	}
 	return true
 }
@@ -927,5 +1009,7 @@ func (r *Relay) callerOf(id string, c route.Call, after string, origin *gate.Ide
 func (r *Relay) putLedger(id string, l ledger.Session) {
 	if err := r.ledger.PutSessionLedger(id, l); err != nil {
 		r.logf("relay: keeping the ledger of %s: %v", id, err)
+		return
 	}
+	r.syncWaits(id, l)
 }

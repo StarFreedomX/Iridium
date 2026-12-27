@@ -436,6 +436,8 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 		go s.pushFarHoldersAll()
 	}
 	m.SetTurnHolders(s.turnHolderInfos)
+	m.SetWaits(s.relay.Waits)
+	s.relay.SeedWaits()
 	s.refreshAllTurnHolders()
 	s.loadTerms()
 	parts.End("turns")

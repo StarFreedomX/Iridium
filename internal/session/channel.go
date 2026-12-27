@@ -131,6 +131,12 @@ func (m *Manager) SetTurnHolders(f func(id string) ([]api.TurnHolder, bool)) {
 	m.turnHolders.Store(&f)
 }
 
+// SetWaits has f report waiting ir sh commands for a session (api.SessionState.Waits). f must
+// not call back into the Manager or any Hosted session.
+func (m *Manager) SetWaits(f func(id string) []api.Wait) {
+	m.waits.Store(&f)
+}
+
 // host is the manager as its channels' Host.
 type host struct{ m *Manager }
 

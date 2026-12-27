@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { bgLaunch } from "../src/chat/fold";
 import type { Session } from "../src/api/types.gen";
 import type { Msg } from "../src/chat/channel/lib";
-import { atWork, looseSubs, settle, workers, type Phase, type Shown } from "../src/chat/channel/workstate";
+import { atWork, looseSubs, settle, waitsIn, workers, type Phase, type Shown } from "../src/chat/channel/workstate";
 
 describe("settle", () => {
   test("a new one goes at the end; what a running one says now is taken", () => {
@@ -56,4 +56,14 @@ test("bgLaunch: a call sent to the background", () => {
   expect(bgLaunch({ name: "Bash", input: JSON.stringify({ command: "npm run build", run_in_background: true }) })).toBe("shell");
   expect(bgLaunch({ name: "Bash", input: JSON.stringify({ command: "ls" }) })).toBeUndefined();
   expect(bgLaunch({ name: "Monitor", input: "{}" })).toBe("shell");
+});
+
+describe("waitsIn: waiting ir sh commands for the open channel", () => {
+  test("keeps only the active channel and maps computer to now", () => {
+    const list = waitsIn([
+      { id: "t-1", type: "shell", description: "go test ./internal/relay", computer: "box-a", since: 100, channel: "c1" },
+      { id: "t-2", type: "shell", description: "sleep 9", computer: "other", since: 200, channel: "c2" },
+    ], "c1");
+    expect(list).toEqual([{ id: "t-1", type: "shell", description: "go test ./internal/relay", now: "box-a", since: 100 }]);
+  });
 });

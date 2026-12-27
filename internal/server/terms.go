@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"mvdan.cc/sh/v3/syntax"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -542,6 +543,8 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fault.BadRequest, "no command")
 		return
 	}
+	var at placeAt
+	computer := ""
 	if req.Line != "" && c.session != "" && s.relay != nil && s.route != nil && s.relay.TermEvent != nil {
 		if call, ok := s.route.WorkChannel(c.session); ok {
 			buf := &bufWriter{h: make(http.Header)}
@@ -551,18 +554,17 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 				var result api.TermScreen
 				if r.Context().Err() == nil && buf.code == http.StatusOK &&
 					json.Unmarshal(buf.b.Bytes(), &result) == nil && result.Running && term.IsID(result.Term) {
-					s.relay.WaitTerminal(call, result.Term, result.Started)
+					s.relay.WaitTerminal(call, result.Term, result.Started, s.termWaitComputer(at, computer), termCommandSummary(s.MaskText(req.Line)))
 				}
 				buf.to(out)
 			}()
 		}
 	}
 	// A folder with no place (ir sh C:\x): not whole.
-	computer, err := "", error(nil)
+	var err error
 	if req.Computer == "" && req.Cwd != "" {
 		err = s.bareWhole(c, req.Cwd)
 	} else {
-		var at placeAt
 		at, err = s.termComputer(c, req.Computer)
 		if computer = at.ID; err == nil && at.Kind == placeNode && at.Computer != "" {
 			req.Computer = at.Computer
@@ -631,6 +633,171 @@ func (s *Server) termRun(w http.ResponseWriter, r *http.Request) {
 		t.KeepAcrossRestart()
 	}
 	reply(w, http.StatusOK, sc)
+}
+
+// termWaitComputer returns the display name of the computer where a waiting ir sh command runs.
+func (s *Server) termWaitComputer(at placeAt, computer string) string {
+	switch {
+	case at.Kind == placeNode && at.Computer != "":
+		comp := at.Computer
+		if c, _, ok := place.Ref(comp); ok {
+			comp = c
+		}
+		node := s.nodeName(at.ID)
+		if comp == "" || comp == gate.HostID {
+			return node
+		}
+		return place.At(comp, node)
+	case at.Kind == placeNode:
+		return s.nodeName(at.ID)
+	case computer != "":
+		info, _ := s.gate().Endpoint(computer)
+		return cmp.Or(info.Name, computer)
+	default:
+		return s.ownName()
+	}
+}
+
+// termCommandSummary extracts the first meaningful command line from a masked shell snippet.
+func termCommandSummary(masked string) string {
+	if s := firstMeaningfulStmt(masked, 0); s != "" {
+		return head(s, 80)
+	}
+	for _, raw := range strings.Split(masked, "\n") {
+		if line := strings.TrimSpace(raw); line != "" && !strings.HasPrefix(line, "#") {
+			return head(line, 80)
+		}
+	}
+	return ""
+}
+
+func firstMeaningfulStmt(src string, depth int) string {
+	if depth > 2 {
+		return ""
+	}
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(src), "")
+	if err != nil {
+		return ""
+	}
+	for _, st := range f.Stmts {
+		if s := stmtSummary(src, st, depth); s != "" {
+			return s
+		}
+	}
+	return ""
+}
+
+func stmtSummary(src string, st *syntax.Stmt, depth int) string {
+	if st == nil || st.Cmd == nil {
+		return ""
+	}
+	switch c := st.Cmd.(type) {
+	case *syntax.Subshell:
+		for _, sub := range c.Stmts {
+			if s := stmtSummary(src, sub, depth); s != "" {
+				return s
+			}
+		}
+		return ""
+	case *syntax.Block:
+		for _, sub := range c.Stmts {
+			if s := stmtSummary(src, sub, depth); s != "" {
+				return s
+			}
+		}
+		return ""
+	case *syntax.BinaryCmd:
+		if c.Op == syntax.AndStmt || c.Op == syntax.OrStmt {
+			if s := stmtSummary(src, c.X, depth); s != "" {
+				return s
+			}
+			if c.Op == syntax.OrStmt {
+				return ""
+			}
+			return stmtSummary(src, c.Y, depth)
+		}
+		if c.Op == syntax.Pipe && runsShell(c.Y) {
+			if h := firstHereDoc(src, c.X.Redirs); h != "" {
+				if s := firstMeaningfulStmt(h, depth+1); s != "" {
+					return s
+				}
+			}
+		}
+	case *syntax.DeclClause:
+		if c.Variant != nil && c.Variant.Value == "export" {
+			return ""
+		}
+	case *syntax.CallExpr:
+		if len(c.Args) == 0 {
+			return ""
+		}
+		switch wordBase(c.Args[0]) {
+		case "cd", "set", "export":
+			return ""
+		}
+		if h := firstHereDoc(src, st.Redirs); h != "" && slices.ContainsFunc(c.Args, isShellWord) {
+			if s := firstMeaningfulStmt(h, depth+1); s != "" {
+				return s
+			}
+		}
+	}
+	return stmtLine(src, st)
+}
+
+func stmtLine(src string, st *syntax.Stmt) string {
+	start, end := int(st.Pos().Offset()), int(st.End().Offset())
+	if start < 0 || start >= len(src) {
+		return ""
+	}
+	if end > len(src) || end < start {
+		end = len(src)
+	}
+	for _, r := range st.Redirs {
+		if r.Hdoc != nil {
+			if o := int(r.Hdoc.Pos().Offset()); o > start && o < end {
+				end = o
+			}
+		}
+	}
+	seg := strings.ReplaceAll(src[start:end], "\\\n", " ")
+	line, _, _ := strings.Cut(seg, "\n")
+	return strings.Join(strings.Fields(line), " ")
+}
+
+func firstHereDoc(src string, redirs []*syntax.Redirect) string {
+	for _, r := range redirs {
+		if (r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc) && r.Hdoc != nil {
+			lo, hi := int(r.Hdoc.Pos().Offset()), int(r.Hdoc.End().Offset())
+			if lo >= 0 && hi <= len(src) && lo < hi {
+				return src[lo:hi]
+			}
+		}
+	}
+	return ""
+}
+
+func wordBase(w *syntax.Word) string {
+	lit := w.Lit()
+	if i := strings.LastIndexByte(lit, '/'); i >= 0 {
+		return lit[i+1:]
+	}
+	return lit
+}
+
+func isShellWord(w *syntax.Word) bool {
+	switch wordBase(w) {
+	case "sh", "bash", "dash", "ash", "zsh", "ksh":
+		return true
+	}
+	return false
+}
+
+func runsShell(st *syntax.Stmt) bool {
+	if st == nil {
+		return false
+	}
+	c, ok := st.Cmd.(*syntax.CallExpr)
+	return ok && len(c.Args) > 0 && isShellWord(c.Args[0])
 }
 
 // continuationTerminalState reads status through the same terminal entry point

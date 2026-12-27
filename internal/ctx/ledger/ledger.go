@@ -80,6 +80,8 @@ type Back struct {
 	GrantPath          string `json:"grantPath,omitempty"`
 	Terminal           string `json:"terminal,omitempty"`
 	TermStarted        int64  `json:"termStarted,omitempty"`
+	TermComputer       string `json:"termComputer,omitempty"`
+	TermSummary        string `json:"termSummary,omitempty"`
 	Restart            bool   `json:"restart,omitempty"`
 	Next               *Back  `json:"next,omitempty"` // another interrupted turn of this session
 	Channel            string `json:"channel"`

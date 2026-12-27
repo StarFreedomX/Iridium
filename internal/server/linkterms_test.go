@@ -951,3 +951,91 @@ func Test3HopLinkSh(t *testing.T) {
 		t.Fatalf("agent 3-node hop / 4th-hop refusal failed: %+v", sc)
 	}
 }
+
+// A waiting ir sh command run in a cross-Link session is exposed on the channel host's
+// SessionState.Waits with a masked summary, hidden from guests, cleared when the command
+// ends, and never counted as an agent-owned Task for turn close or idle checks.
+func TestWaitingCommandShownAcrossLink(t *testing.T) {
+	t.Parallel()
+	box := startBoxNamed(t, "runner-box")
+	a := box.l
+	a.s.linkOrigin = a.base
+	if err := a.s.st.Keep(serverNameKey, "Runner"); err != nil {
+		t.Fatal(err)
+	}
+	const secretVal = "wc-super-secret-value-12345"
+	a.want(200, "web", "PUT", "/v1/internal/secrets/WAIT_TEST_KEY", api.SetSecret{Value: secretVal}, nil)
+	r := newFarRigAt(t, a)
+	waitFarBack(t, r)
+
+	agent := "agent-in:" + r.far
+	r.call(r.kumo)
+	var screen api.TermScreen
+	line := "set -e\ncd /tmp\nprintf 'ready:%s' '" + secretVal + "'; read answer; echo \"$answer\""
+	a.want(200, agent, "POST", "/v1/internal/terms/run", api.TermRun{
+		Computer: "host@Runner", Line: line, Wait: 1,
+	}, &screen)
+	if !screen.Running {
+		t.Fatalf("expected running terminal, got %+v", screen)
+	}
+	termID := screen.Term
+	started := screen.Started
+	waitFor := func(desc string, fn func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if fn() {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", desc)
+			}
+		}
+	}
+	var got api.SessionState
+	checkWait := func() bool {
+		if r.b.do("web", "GET", "/v1/internal/sessions/"+r.far, nil, &got) != 200 {
+			return false
+		}
+		return len(got.Waits) == 1
+	}
+	waitFor("waits while in turn", checkWait)
+	w := got.Waits[0]
+	if w.ID != termID || w.Type != "shell" || w.Channel != r.ch || w.Since != started {
+		t.Fatalf("unexpected wait: %+v (started %d, ch %s)", w, started, r.ch)
+	}
+	if w.Computer != "Runner" || strings.Contains(w.Description, secretVal) || !strings.Contains(w.Description, "[secret:WAIT_TEST_KEY]") {
+		t.Fatalf("computer/summary not formatted or masked properly: computer=%q desc=%q", w.Computer, w.Description)
+	}
+	if len(got.Tasks) != 0 {
+		t.Fatalf("waiting command must not appear in Tasks: %+v", got.Tasks)
+	}
+
+	// End the turn while the command is still running: waits stays visible, turn call closes, no Task held.
+	r.done(r.kumo)
+	waitFor("idle after turn end with wait still shown", func() bool {
+		return r.b.do("web", "GET", "/v1/internal/sessions/"+r.far, nil, &got) == 200 &&
+			got.Status == api.StatusIdle && len(got.Waits) == 1 && len(got.Tasks) == 0
+	})
+	if gv := r.b.s.guestView(caller{Identity: r.b.s.webWho(r.guest, "visitor")}, &got); len(gv.Waits) != 0 {
+		t.Fatalf("guest must not see waits: %+v", gv.Waits)
+	}
+	if calls, err := r.b.s.st.TurnCalls(r.far, ""); err == nil {
+		for _, c := range calls {
+			if c.Open {
+				t.Fatalf("turn call stayed open while only waiting on ir sh: %+v", c)
+			}
+		}
+	}
+
+	path := "/v1/internal/terms/" + url.PathEscape(termID)
+	var doneScreen api.TermScreen
+	a.want(200, "socket", "GET", path+"/screen?now", nil, &doneScreen)
+	a.want(200, "socket", "POST", path+"/input", api.TermType{Text: "done", Wait: 1}, &doneScreen)
+	if doneScreen.Refused || doneScreen.Exit == nil || *doneScreen.Exit != 0 {
+		t.Fatalf("expected command to exit cleanly: %+v", doneScreen)
+	}
+	waitFor("waits cleared after terminal ended", func() bool {
+		var cur api.SessionState
+		return r.b.do("web", "GET", "/v1/internal/sessions/"+r.far, nil, &cur) == 200 && len(cur.Waits) == 0
+	})
+}

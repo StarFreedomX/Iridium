@@ -101,6 +101,8 @@ type Remote struct {
 	// OnGoesOn is told that whether session id's work goes on past its turn changed (GoesOn): what
 	// its last state says did, with none said by that Iridium.
 	OnGoesOn func(id string)
+	// Waits reports this node's own waiting ir sh commands for session id (merged with the peer's on copies).
+	Waits func(id string) []api.Wait
 
 	mu   sync.Mutex
 	conn Conn
@@ -374,6 +376,7 @@ func (r *Remote) state(c Conn, raw json.RawMessage) {
 			said := st
 			r.goesOnLocked(&said.Session, said.Proc)
 			r.mu.Unlock()
+			said.Waits = r.withWaits(id, said.Waits)
 			v, _ = json.Marshal(said)
 		}
 	}
@@ -400,6 +403,7 @@ func (r *Remote) Seed(st api.SessionState) {
 		if st.Background {
 			st.Background, st.WorkChannel = false, ""
 		}
+		st.Waits = nil
 		r.last[st.ID] = &st
 	}
 }
@@ -407,13 +411,42 @@ func (r *Remote) Seed(st api.SessionState) {
 // Last is session id's last state as said here, offline or not; nil none.
 func (r *Remote) Last(id string) *api.SessionState {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	if st := r.last[id]; st != nil {
-		cp := *st
-		r.goesOnLocked(&cp.Session, cp.Proc)
-		return &cp
+	st := r.last[id]
+	if st == nil {
+		r.mu.Unlock()
+		return nil
 	}
-	return nil
+	cp := *st
+	r.goesOnLocked(&cp.Session, cp.Proc)
+	r.mu.Unlock()
+	cp.Waits = r.withWaits(id, cp.Waits)
+	return &cp
+}
+
+// withWaits merges peer waits with this node's own waiting ir sh commands on a new slice.
+func (r *Remote) withWaits(id string, base []api.Wait) []api.Wait {
+	var local []api.Wait
+	if r.Waits != nil {
+		local = r.Waits(id)
+	}
+	if len(base) == 0 && len(local) == 0 {
+		return nil
+	}
+	out := make([]api.Wait, 0, len(base)+len(local))
+	seen := make(map[string]bool, len(base)+len(local))
+	for _, w := range base {
+		if w.ID != "" {
+			seen[w.ID] = true
+		}
+		out = append(out, w)
+	}
+	for _, w := range local {
+		if w.ID != "" && seen[w.ID] {
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 // dropCalls releases the waiters of the connection being replaced or detached, with mu held.
@@ -892,6 +925,7 @@ func (r *Remote) localState(last *api.SessionState, err error) (*api.SessionStat
 	r.mu.Lock()
 	r.goesOnLocked(&cp.Session, cp.Proc)
 	r.mu.Unlock()
+	cp.Waits = r.withWaits(cp.ID, cp.Waits)
 	if err != nil && !offline && !cp.Archived {
 		return nil, err
 	}

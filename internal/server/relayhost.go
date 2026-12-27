@@ -46,7 +46,8 @@ func (h relayHost) HandoffNeed(ch, session string, seq int64, previous, need str
 		h.s.publishNeedNow()
 	}
 }
-func (h relayHost) GoesOn(session, ch string) { h.s.goesOn(session, ch) }
+func (h relayHost) GoesOn(session, ch string)   { h.s.goesOn(session, ch) }
+func (h relayHost) WaitsChanged(session string) { h.s.waitsChanged(session) }
 
 func (h relayHost) Embed(session, text string) string { return h.s.embedSaid(session, "", text) }
 

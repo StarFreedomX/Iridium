@@ -523,6 +523,14 @@ func (s *Server) nodeSession(w http.ResponseWriter, r *http.Request, sub string)
 				st.TurnHolders[i].Avatar = nodeFaceURL(app, st.TurnHolders[i].Avatar)
 			}
 		}
+		if len(st.Waits) > 0 {
+			st.Waits = slices.Clone(st.Waits)
+			for i := range st.Waits {
+				if st.Waits[i].Channel != "" && !strings.Contains(st.Waits[i].Channel, "/") {
+					st.Waits[i].Channel = app + "/" + st.Waits[i].Channel
+				}
+			}
+		}
 		reply(w, http.StatusOK, st)
 		return true
 	}

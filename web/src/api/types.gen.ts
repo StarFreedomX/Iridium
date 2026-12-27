@@ -292,6 +292,7 @@ export interface LastSaid {
 export interface SessionState extends Session {
   asks: Ask[];
   tasks: Task[];
+  waits?: Wait[];
   model?: string;
   modelWait?: string; // Pick takes effect after "turn_end" or while "restarting".
   mode?: string; // the approval (permission) mode
@@ -470,6 +471,19 @@ export interface Task {
    * Stop: POST …/tasks/{task}/stop stops it alone (Claude's stop_task).
    */
   stop?: boolean;
+}
+/**
+ * Wait is an ir sh command the session is waiting on for a channel (relay.WaitTerminal), shown
+ * alongside Tasks in that channel's running list without counting as an agent-owned Task for
+ * process lifecycle or turn end.
+ */
+export interface Wait {
+  id: string;
+  type?: string;
+  description?: string;
+  computer?: string;
+  since?: number /* int64 */;
+  channel?: string;
 }
 /**
  * Context is the carried state "context:<id>": how full the context window is.

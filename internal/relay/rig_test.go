@@ -407,6 +407,7 @@ func (h *fakeHost) HandoffNeed(ch, sess string, seq int64, previous, need string
 	h.mu.Unlock()
 }
 func (h *fakeHost) Embed(_, text string) string { return text }
+func (h *fakeHost) WaitsChanged(string)         {}
 func (h *fakeHost) GoesOn(sess, ch string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

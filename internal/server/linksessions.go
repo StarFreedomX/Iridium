@@ -93,6 +93,12 @@ func (s *Server) wireSessions() {
 		}
 		rm.OnDraft = s.hub.PushDraft
 		rm.OnGoesOn = s.farGoesOn
+		rm.Waits = func(id string) []api.Wait {
+			if s.relay == nil {
+				return nil
+			}
+			return s.relay.Waits(id)
+		}
 	}
 	s.ss = s.far
 	s.feed = sessions.NewFeed(local)
@@ -148,8 +154,17 @@ func (s *Server) sayFar(st *api.SessionState) {
 // goesOnNow has st say whether its work goes on as is kept now; farPage held.
 func (s *Server) goesOnNow(st *api.SessionState) {
 	if last, _ := s.far.FarLast(st.ID); last != nil {
-		st.Background, st.WorkChannel = last.Background, last.WorkChannel
+		st.Background, st.WorkChannel, st.Waits = last.Background, last.WorkChannel, last.Waits
 	}
+}
+
+// waitsChanged republishes session id after its waiting ir sh commands change.
+func (s *Server) waitsChanged(id string) {
+	if s.far != nil && s.far.Far(id) != "" {
+		s.farGoesOn(id)
+		return
+	}
+	s.m.Refresh([]string{id})
 }
 
 // farState takes st, the state of a session another Iridium runs as that one said it: kept; the
