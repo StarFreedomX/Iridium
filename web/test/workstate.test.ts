@@ -61,9 +61,9 @@ test("bgLaunch: a call sent to the background", () => {
 describe("waitsIn: waiting ir sh commands for the open channel", () => {
   test("keeps only the active channel and maps computer to now", () => {
     const list = waitsIn([
-      { id: "t-1", type: "shell", description: "go test ./internal/relay", computer: "Winsov8-2", since: 100, channel: "c1" },
+      { id: "t-1", type: "shell", description: "go test ./internal/relay", computer: "box-a", since: 100, channel: "c1" },
       { id: "t-2", type: "shell", description: "sleep 9", computer: "other", since: 200, channel: "c2" },
     ], "c1");
-    expect(list).toEqual([{ id: "t-1", type: "shell", description: "go test ./internal/relay", now: "Winsov8-2", since: 100 }]);
+    expect(list).toEqual([{ id: "t-1", type: "shell", description: "go test ./internal/relay", now: "box-a", since: 100 }]);
   });
 });

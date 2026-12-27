@@ -424,13 +424,12 @@ func (r *Relay) SeedWaits() {
 	}
 }
 
-// RefreshWaiting recomputes session id's waiting command snapshot and lamp after membership changes.
+// RefreshWaiting recomputes session id's waiting command snapshot after membership changes.
 func (r *Relay) RefreshWaiting(id string) {
 	r.lmu.Lock()
 	defer r.lmu.Unlock()
 	l, _ := r.ledger.SessionLedger(id)
 	r.syncWaits(id, l)
-	r.afterTerminal(id, l.Back)
 }
 
 // syncWaits updates r.waits from l.Back and notifies on change; caller holds r.lmu.
