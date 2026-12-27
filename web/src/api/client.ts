@@ -982,6 +982,11 @@ function makeApi(node: string) {
   cuHosts: () => get<CUHostInfo[]>("/v1/internal/cu/hosts"),
   cuInput: (body: CUInput) => write<CUInputResult>("POST", "/v1/internal/cu/input", body),
   phoneInput: (body: PhoneInput) => write<CUInputResult>("POST", "/v1/internal/phones/input", body),
+  phoneStreamURL: (opts: { phone: string; video?: boolean }) => {
+    const p = new URLSearchParams({ phone: opts.phone });
+    if (opts.video) p.set("video", "1");
+    return `/v1/internal/phones/stream?${p.toString()}`;
+  },
   cuStreamURL: (opts: { computer?: string; channel?: string; window?: number; display?: number; tier?: "mini" | "large" | "high"; video?: boolean }) => {
     const p = new URLSearchParams();
     if (opts.computer) p.set("computer", opts.computer);

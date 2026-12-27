@@ -296,7 +296,7 @@ PATCH internal/phones/{id} {name?, serial?, adb?} -> Phone  rename a phone, pick
 DELETE internal/phones/{id} - -> {ok}  remove a phone and its roster (in person, managers of its computer's phones)
 POST internal/phones/run {phone, script, image?, session?, noZones?, force?} -> CUResult  view and operate an Android phone (Bash access on that phone required)
 POST internal/phones/input {phone, kind, x?, y?, x2?, y2?, durationMs?} -> CUInputResult  direct human tap/hold/swipe/back/home/recents from live view (in person, preempts agent scripts)
-GET internal/phones/stream ?phone -> binary stream  1fps live stream of an Android phone (Bash access on that phone required)
+GET internal/phones/stream ?phone&video? -> binary stream  live stream of an Android phone (1fps screenshots by default, or H.264 video when video=1; Bash access on that phone required)
 PUT internal/apps/{id}/sync {on} -> Settings  同步更新 with linked Iridium {id} on or off, on both sides (asked of it first; on: 409 not reached, neither changed; off: this side's half anyway); not a guest
 PUT internal/apps/{id}/owner {login} -> {ok}  give a computer to another login (its Master in person; its roster is cleared). As PUT machines/{id}/master
 GET internal/joined - -> Joined[]  this computer as a computer of other Iridiums: each one's address, whether connected, else what its join last said (配对码 ABC-DEF: a person there checks it and allows); not a guest  view=host,connected,status

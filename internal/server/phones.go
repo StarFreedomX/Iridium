@@ -13,7 +13,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,10 +68,106 @@ func (h hostADBExec) run(ctx context.Context, adbPath string, args ...string) (s
 	return stdout.String(), nil
 }
 
+type commonADB struct{ env, rel, abs string }
+
+func commonADBPaths(goos string) []commonADB {
+	if goos == "windows" {
+		return []commonADB{
+			{env: "LOCALAPPDATA", rel: `Android\Sdk\platform-tools\adb.exe`},
+			{env: "USERPROFILE", rel: `scoop\shims\adb.exe`},
+			{abs: `C:\Program Files\scrcpy\adb.exe`},
+			{abs: `C:\ProgramData\chocolatey\bin\adb.exe`},
+		}
+	}
+	return []commonADB{
+		{env: "HOME", rel: "Library/Android/sdk/platform-tools/adb"},
+		{env: "HOME", rel: "Android/Sdk/platform-tools/adb"},
+		{abs: "/opt/homebrew/bin/adb"},
+		{abs: "/usr/local/bin/adb"},
+		{abs: "/usr/lib/android-sdk/platform-tools/adb"},
+		{abs: "/snap/bin/adb"},
+	}
+}
+
+func resolveHostADB(adbPath string) (string, error) {
+	if adbPath != "" {
+		p, err := exec.LookPath(adbPath)
+		if err != nil {
+			return "", errNoADB
+		}
+		return p, nil
+	}
+	if p, err := exec.LookPath("adb"); err == nil {
+		return p, nil
+	}
+	for _, c := range commonADBPaths(runtime.GOOS) {
+		p := c.abs
+		if c.env != "" {
+			base := os.Getenv(c.env)
+			if base == "" {
+				continue
+			}
+			p = filepath.Join(base, c.rel)
+		}
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			if found, err := exec.LookPath(p); err == nil {
+				return found, nil
+			}
+		}
+	}
+	return "", errNoADB
+}
+
+func remoteADBLine(osName, adbPath string, args ...string) string {
+	if osName != "windows" {
+		qArgs := make([]string, len(args))
+		for i, a := range args {
+			qArgs[i] = shQuote(a)
+		}
+		if adbPath != "" {
+			q := shQuote(adbPath)
+			return "[ -f " + q + " ] && [ -x " + q + " ] || exit 127; " + q + " " + strings.Join(qArgs, " ")
+		}
+		var b strings.Builder
+		b.WriteString(`_adb=$(command -v adb 2>/dev/null || true); _try() { [ -z "$_adb" ] && [ -f "$1" ] && [ -x "$1" ] && _adb="$1"; }`)
+		for _, c := range commonADBPaths(osName) {
+			if c.env != "" {
+				b.WriteString(`; [ -n "$` + c.env + `" ] && _try "$` + c.env + `/"` + shQuote(c.rel))
+			} else {
+				b.WriteString(`; _try ` + shQuote(c.abs))
+			}
+		}
+		b.WriteString(`; [ -n "$_adb" ] || exit 127; "$_adb" ` + strings.Join(qArgs, " "))
+		return b.String()
+	}
+	qArgs := make([]string, len(args))
+	for i, a := range args {
+		qArgs[i] = psQuote(a)
+	}
+	if adbPath != "" {
+		q := psQuote(adbPath)
+		return "if (-not (Test-Path -LiteralPath " + q + " -PathType Leaf)) { exit 127 }; & " + q + " " + strings.Join(qArgs, " ")
+	}
+	var b strings.Builder
+	b.WriteString(`$adb = (Get-Command adb -ErrorAction SilentlyContinue | Select-Object -First 1).Source; if (-not $adb) { $c = @(`)
+	for i, c := range commonADBPaths(osName) {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if c.env != "" {
+			b.WriteString("$(if ($env:" + c.env + ") { Join-Path $env:" + c.env + " " + psQuote(c.rel) + " })")
+		} else {
+			b.WriteString(psQuote(c.abs))
+		}
+	}
+	b.WriteString(`); foreach ($x in $c) { if ($x -and (Test-Path -LiteralPath $x -PathType Leaf)) { $adb = $x; break } } }; if (-not $adb) { exit 127 }; & $adb ` + strings.Join(qArgs, " "))
+	return b.String()
+}
+
 func (hostADBExec) runStream(ctx context.Context, out, errOut io.Writer, adbPath string, args ...string) error {
-	prog, err := exec.LookPath(cmp.Or(adbPath, "adb"))
+	prog, err := resolveHostADB(adbPath)
 	if err != nil {
-		return errNoADB
+		return err
 	}
 	cmd := cmdline.Background(exec.CommandContext(ctx, prog, args...))
 	cmd.Stdout = out
@@ -131,32 +229,13 @@ func (r remoteADBExec) runStream(ctx context.Context, out, errOut io.Writer, adb
 	var shell, line string
 	if hi.OS != "windows" {
 		shell = cmdline.Sh
-		qArgs := make([]string, len(args))
-		for i, a := range args {
-			qArgs[i] = shQuote(a)
-		}
-		if adbPath == "" {
-			line = "command -v adb >/dev/null 2>&1 || exit 127; adb " + strings.Join(qArgs, " ")
-		} else {
-			q := shQuote(adbPath)
-			line = "[ -f " + q + " ] && [ -x " + q + " ] || exit 127; " + q + " " + strings.Join(qArgs, " ")
-		}
 	} else {
 		if !mc.Has(wire.CapRunPS) {
 			return adbStartError{session.ErrNoPS}
 		}
 		shell = cmdline.PS
-		qArgs := make([]string, len(args))
-		for i, a := range args {
-			qArgs[i] = psQuote(a)
-		}
-		if adbPath == "" {
-			line = "$p = Get-Command adb -ErrorAction SilentlyContinue; if (-not $p) { exit 127 }; & $p.Source " + strings.Join(qArgs, " ")
-		} else {
-			q := psQuote(adbPath)
-			line = "if (-not (Test-Path -LiteralPath " + q + " -PathType Leaf)) { exit 127 }; & " + q + " " + strings.Join(qArgs, " ")
-		}
 	}
+	line = remoteADBLine(hi.OS, adbPath, args...)
 	run, err := mc.Run(ctx, shell, line, "", nil)
 	if err != nil {
 		switch {
