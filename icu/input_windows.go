@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"sync"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -17,6 +18,7 @@ var (
 	procPostMessageW           = user32.NewProc("PostMessageW")
 	procScreenToClient         = user32.NewProc("ScreenToClient")
 	procChildWindowFromPointEx = user32.NewProc("ChildWindowFromPointEx")
+	procWindowFromPoint        = user32.NewProc("WindowFromPoint")
 	procGetGUIThreadInfo       = user32.NewProc("GetGUIThreadInfo")
 	procAttachThreadInput      = user32.NewProc("AttachThreadInput")
 	procGetKeyboardState       = user32.NewProc("GetKeyboardState")
@@ -56,9 +58,17 @@ const (
 	mkControl = 0x08
 	mkMButton = 0x10
 
+	gaParent = 1
+
 	cwpSkipInvisible   = 1
 	cwpSkipDisabled    = 2
 	cwpSkipTransparent = 4
+
+	wsExTopMost   = 0x8
+	lwaAlpha      = 2
+	swpNoActivate = 0x0010
+	swpShowWindow = 0x0040
+	wdaExclude    = 0x11
 )
 
 // winInput posts window messages to one top-level window and its children.
@@ -163,10 +173,14 @@ func (in *winInput) childAt(pt FloatPoint) (windows.HWND, int32, int32, error) {
 	return h, int32(math.Round(float64(p[0]) * s)), int32(math.Round(float64(p[1]) * s)), nil
 }
 
+func elevatedError() error {
+	return fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
+}
+
 func post(h windows.HWND, msg uint32, w, l uintptr) error {
 	if r, _, err := procPostMessageW.Call(uintptr(h), uintptr(msg), w, l); r == 0 {
 		if err == windows.ERROR_ACCESS_DENIED {
-			return fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
+			return elevatedError()
 		}
 		return fmt.Errorf("PostMessage %#x: %v", msg, err)
 	}
@@ -236,27 +250,197 @@ func (in *winInput) Scroll(pt FloatPoint, dx, dy int) (err error) {
 }
 
 func (in *winInput) wheel(pt FloatPoint, dx, dy int, keys uintptr) (err error) {
+	if dx == 0 && dy == 0 {
+		return nil
+	}
 	physical(func() {
 		var h windows.HWND
 		if h, _, _, err = in.childAt(pt); err != nil {
 			return
 		}
 		s := windowScale(h)
-		l := lparam(int32(math.Round(pt.X*s)), int32(math.Round(pt.Y*s)))
-		for _, axis := range []struct {
-			msg uint32
-			n   int
-		}{{wmMouseWheel, dy}, {wmMouseHWheel, dx}} {
-			if axis.n == 0 {
-				continue
+		sx, sy := int32(math.Round(pt.X)), int32(math.Round(pt.Y))
+		needHelper := false
+		if isChromiumTarget(h, in.hwnd) {
+			underR, _, _ := procWindowFromPoint.Call(packPoint(sx, sy))
+			under := windows.HWND(underR)
+			var hPID, underPID uint32
+			procGetWindowThreadProcessId.Call(uintptr(h), uintptr(unsafe.Pointer(&hPID)))
+			procGetWindowThreadProcessId.Call(uintptr(under), uintptr(unsafe.Pointer(&underPID)))
+			hRootR, _, _ := procGetAncestor.Call(uintptr(h), gaRoot)
+			underRootR, _, _ := procGetAncestor.Call(uintptr(under), gaRoot)
+			needHelper = under == 0 || underPID != hPID || windows.HWND(underRootR) != windows.HWND(hRootR)
+		}
+		sendAxes := func(send func(msg uint32, w uintptr) error) error {
+			// Keep vertical before horizontal to match Chromium's wheel routing order.
+			for _, axis := range []struct {
+				msg uint32
+				n   int
+			}{{wmMouseWheel, dy}, {wmMouseHWheel, dx}} {
+				if axis.n == 0 {
+					continue
+				}
+				delta := uintptr(uint16(int16(axis.n * 120)))
+				if e := send(axis.msg, keys|delta<<16); e != nil {
+					return e
+				}
 			}
-			delta := uintptr(uint16(int16(axis.n * 120)))
-			if err = post(h, axis.msg, keys|delta<<16, l); err != nil {
-				return
+			return nil
+		}
+		if !needHelper {
+			l := lparam(int32(math.Round(pt.X*s)), int32(math.Round(pt.Y*s)))
+			err = sendAxes(func(msg uint32, w uintptr) error { return post(h, msg, w, l) })
+			return
+		}
+		side := int32(1)
+		if s > 0 && s < 1 {
+			side = int32(math.Ceil(1.0 / s))
+		}
+		var cur [2]int32
+		if curOK, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&cur[0]))); curOK != 0 {
+			nx, ny, clean := pickWheelHelperPoint(sx, sy, cur[0], cur[1], side, func(cx, cy int32) bool {
+				ch, _, _, cerr := in.childAt(FloatPoint{X: float64(cx), Y: float64(cy)})
+				return cerr == nil && ch == h
+			})
+			sx, sy = nx, ny
+			if !clean {
+				for range 6 {
+					down := false
+					for _, vk := range []uintptr{0x01, 0x02, 0x04} {
+						if st, _, _ := procGetAsyncKeyState.Call(vk); st&0x8000 != 0 {
+							down = true
+							break
+						}
+					}
+					if !down {
+						break
+					}
+					time.Sleep(4 * time.Millisecond)
+				}
 			}
 		}
+		l := lparam(int32(math.Round(float64(sx)*s)), int32(math.Round(float64(sy)*s)))
+		withWheelHelper(sx, sy, side, func() {
+			err = sendAxes(func(msg uint32, w uintptr) error {
+				var out uintptr
+				if r, _, e := procSendMessageTimeout.Call(uintptr(h), uintptr(msg), w, l, smtoAbortIfHung, 250, uintptr(unsafe.Pointer(&out))); r == 0 {
+					if e == windows.ERROR_ACCESS_DENIED {
+						return elevatedError()
+					}
+					return fmt.Errorf("wheel %#x unconfirmed (%v); it may still be processed", msg, e)
+				}
+				return nil
+			})
+		})
 	})
 	return err
+}
+
+type wheelHelperCmd struct {
+	show       bool
+	x, y, side int32
+	done       chan struct{}
+}
+
+var (
+	wheelHelperMu   sync.Mutex
+	wheelHelperOnce sync.Once
+	wheelHelperCh   chan wheelHelperCmd
+	wheelHelperOK   bool
+)
+
+// withWheelHelper briefly reveals a 1x1 layered "Syn Visual Class" window at (x, y)
+// while wheel messages are sent synchronously and awaited by a covered Chromium target, matching
+// Chromium's legacy touchpad routing exception without WS_EX_TRANSPARENT.
+func withWheelHelper(x, y, side int32, fn func()) {
+	wheelHelperMu.Lock()
+	defer wheelHelperMu.Unlock()
+	wheelHelperOnce.Do(func() {
+		wheelHelperCh = make(chan wheelHelperCmd)
+		ready := make(chan bool, 1)
+		go runWheelHelper(wheelHelperCh, ready)
+		wheelHelperOK = <-ready
+	})
+	if !wheelHelperOK {
+		fn()
+		return
+	}
+	shown := make(chan struct{})
+	wheelHelperCh <- wheelHelperCmd{show: true, x: x, y: y, side: side, done: shown}
+	<-shown
+	defer func() {
+		hidden := make(chan struct{})
+		wheelHelperCh <- wheelHelperCmd{show: false, done: hidden}
+		<-hidden
+	}()
+	fn()
+}
+
+func runWheelHelper(ch <-chan wheelHelperCmd, ready chan<- bool) {
+	runtime.LockOSThread()
+	if procSetThreadDpiAwarenessContext.Find() == nil {
+		procSetThreadDpiAwarenessContext.Call(dpiPerMonitorAware)
+	}
+	class, _ := windows.UTF16PtrFromString(winWheelHelperClsName)
+	wc := struct {
+		Size, Style                uint32
+		WndProc                    uintptr
+		ClsExtra, WndExtra         int32
+		Instance, Icon, Cursor, Bg uintptr
+		MenuName, ClassName        *uint16
+		IconSm                     uintptr
+	}{
+		WndProc: windows.NewCallback(func(h, msg, w, l uintptr) uintptr {
+			if msg == wmMouseActivate {
+				return 3 // MA_NOACTIVATE
+			}
+			r, _, _ := procDefWindowProcW.Call(h, msg, w, l)
+			return r
+		}),
+		ClassName: class,
+	}
+	wc.Size = uint32(unsafe.Sizeof(wc))
+	procRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
+	exStyle := uintptr(wsExLayered | wsExTopMost | wsExToolWindow | wsExNoActivate)
+	hwnd, _, _ := procCreateWindowExW.Call(exStyle, uintptr(unsafe.Pointer(class)), 0, uintptr(winStylePopup), 0, 0, 1, 1, 0, 0, 0, 0)
+	if hwnd == 0 {
+		ready <- false
+		return
+	}
+	procSetLayeredWindowAttributes.Call(hwnd, 0, 1, lwaAlpha)
+	if procSetWindowDisplayAffinity.Find() == nil {
+		procSetWindowDisplayAffinity.Call(hwnd, wdaExclude)
+	}
+	ready <- true
+
+	var msg [48]byte
+	drain := func() {
+		for {
+			if r, _, _ := procPeekMessageW.Call(uintptr(unsafe.Pointer(&msg[0])), 0, 0, 0, 1); r == 0 {
+				break
+			}
+			procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg[0])))
+			procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg[0])))
+		}
+	}
+	tick := time.NewTicker(16 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var cmd wheelHelperCmd
+		select {
+		case cmd = <-ch:
+		case <-tick.C:
+			drain()
+			continue
+		}
+		if cmd.show {
+			procSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(cmd.x), uintptr(cmd.y), uintptr(cmd.side), uintptr(cmd.side), swpNoActivate|swpShowWindow)
+		} else {
+			procShowWindow.Call(hwnd, 0)
+		}
+		drain()
+		close(cmd.done)
+	}
 }
 
 // PinchZoom is Ctrl and the wheel, as browsers and editors zoom.
