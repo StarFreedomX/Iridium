@@ -24,6 +24,7 @@ const (
 type Phone struct {
 	ID               string     `json:"id"`
 	Name             string     `json:"name"`
+	Host             string     `json:"host,omitempty"`
 	Machine          string     `json:"machine"`
 	MachineName      string     `json:"machineName"`
 	Serial           string     `json:"serial"`
@@ -39,7 +40,8 @@ type Phone struct {
 }
 
 type Phones struct {
-	Phones []Phone `json:"phones"`
+	Phones   []Phone  `json:"phones"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type AttachedPhone struct {

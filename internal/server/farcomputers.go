@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -328,6 +329,9 @@ func (s *Server) farRoute(w http.ResponseWriter, r *http.Request) (*http.Request
 	case r.Method == http.MethodGet && p == "/v1/internal/apps":
 		s.farApps(w, r, c, ir)
 		return r, true
+	case r.Method == http.MethodGet && p == "/v1/internal/phones":
+		s.farPhones(w, r, c, ir)
+		return r, true
 	case r.Method == http.MethodGet && p == "/v1/internal/terms" && !r.URL.Query().Has("node"): // ?node: asked here (nodeTermList)
 		s.farTerms(w, r, c, ir)
 		return r, true
@@ -388,6 +392,90 @@ func (s *Server) farApps(w http.ResponseWriter, r *http.Request, c caller, ir st
 		}
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// callerPhones fetches the calling node's usable phones, normalizing Host and deduplicating.
+// Older peers without the phones API return fault.PeerOld.
+func (s *Server) callerPhones(ctx context.Context, c caller, ir string) ([]api.Phone, error) {
+	b, err := s.callerDo(ctx, c.session, ir, http.MethodGet, "/v1/internal/phones", nil)
+	var a *callerAnswer
+	if errors.As(err, &a) && isIPOPeerOldResponse(a.code, a.body) {
+		return nil, fault.New(fault.PeerOld, s.ipoPeerOldMsg(s.callerApp(ir)))
+	}
+	if err != nil {
+		return nil, err
+	}
+	var remote api.Phones
+	if err := json.Unmarshal(b, &remote); err != nil {
+		return nil, err
+	}
+	_, callerName := s.callerNode(ir)
+	fallbackNode := cmp.Or(s.ir.Name(ir), callerName)
+	out := make([]api.Phone, 0, len(remote.Phones))
+	seen := make(map[string]bool, len(remote.Phones))
+	for _, p := range remote.Phones {
+		if !p.Use {
+			continue
+		}
+		if p.Host == "" {
+			p.Host = place.At(p.Name, fallbackNode)
+		}
+		if !seen[p.Host] {
+			seen[p.Host] = true
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// farPhones is GET internal/phones in c's turn Iridium ir called: merges B's and this node's
+// usable phones. If B fails while this node has usable phones, returns 200 with warnings;
+// only returns the error when this node has no usable phones either.
+func (s *Server) farPhones(w http.ResponseWriter, r *http.Request, c caller, ir string) {
+	local, err := s.visiblePhones(r.Context(), c)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	localUsable := make([]api.Phone, 0, len(local))
+	for _, p := range local {
+		if p.Use {
+			localUsable = append(localUsable, p)
+		}
+	}
+	remote, remoteErr := s.callerPhones(r.Context(), c, ir)
+	if remoteErr != nil {
+		if len(localUsable) > 0 {
+			warn := remoteErr.Error()
+			if fault.Of(remoteErr) != fault.PeerOld {
+				_, callerName := s.callerNode(ir)
+				nodeName := cmp.Or(s.ir.Name(ir), callerName)
+				warn = "未能读取调用节点 " + nodeName + " 的手机：" + warn
+			}
+			reply(w, http.StatusOK, api.Phones{Phones: localUsable, Warnings: []string{warn}})
+			return
+		}
+		if fault.Of(remoteErr) == fault.PeerOld {
+			refuse(w, fault.PeerOld, remoteErr.Error())
+			return
+		}
+		if callerRefused(w, remoteErr) || placeError(w, remoteErr) {
+			return
+		}
+		s.error(w, r, remoteErr)
+		return
+	}
+	out := make([]api.Phone, 0, len(remote)+len(localUsable))
+	seen := make(map[string]bool, len(remote)+len(localUsable))
+	for _, list := range [][]api.Phone{remote, localUsable} {
+		for _, p := range list {
+			if !seen[p.Host] {
+				seen[p.Host] = true
+				out = append(out, p)
+			}
+		}
+	}
+	reply(w, http.StatusOK, api.Phones{Phones: out})
 }
 
 // farTerms is GET internal/terms in c's turn Iridium ir called: B's terminals as it lists them to

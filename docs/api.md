@@ -361,7 +361,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `PUT /v1/internal/machines/{m}/access/{who}` | `{admin?, bash?, icu?, guilds?}` → `MachineMember` | 整行替换。只给组时传组 ID 数组，给 `bash` 时清空组。Link 上 `{who}` 为 `<对面节点>/*` 是默认配置（`docs/access.md`）。 |
 | `DELETE /v1/internal/machines/{m}/access/{who}` | → `{ok}` | 撤销该机器上的授权。 |
 | `PUT /v1/internal/machines/{m}/master` | `{who}` → `{ok}` | 本机入口指定本机机主（Master），也可运行 `ir master <登录>`；或指定接入电脑归属。对 `link:*` 返回 400 拒绝。 |
-| `GET /v1/internal/phones` | → `Phones` | 返回调用者可用或可管理的手机与实时 `adb` 状态；无可见手机时不执行任何 `adb` 命令。`adb` 字段仅对管理者返回。 |
+| `GET /v1/internal/phones` | → `Phones` | 返回调用者可用或可管理的手机与实时 `adb` 状态（含完整目标名 `host` 即 `<手机>@<节点>`）；跨节点回合智能体调用时一并返回调用节点可用手机；调用节点旧版或失联时若本节点有可用手机则仍返回 `200` 并在 `warnings` 中写明原因，本节点也无可用手机时直接返回错误而非空列表。无可见手机时不执行任何 `adb` 命令。`adb` 字段仅对管理者返回。 |
 | `GET /v1/internal/phones/attached` | `?machine=<host\|电脑>&adb=<路径?>` → `AttachedPhones` | 仅对应电脑手机管理者本人：列出该电脑当前 `adb` 看到的设备与已添加标记；无权直接 403，不执行命令。 |
 | `POST /v1/internal/phones` | `NewPhone {machine, serial, name, adb?}` → `Phone` | 仅对应电脑手机管理者本人：添加手机（允许 `unauthorized` 先入库）；名称与电脑、手机共享命名空间，重名 409 `name_taken`，同机同序列号 409 `phone_taken`。 |
 | `PATCH /v1/internal/phones/{id}` | `PhonePatch {name?, serial?, adb?}` → `Phone` | 仅管理者本人：改名（不跑 `adb`，省略 `state`）、换序列号（保留名单）或改 `adb` 位置（空串按 `PATH` 与常见安装位置查找）；`state` 含 `ready`、`computer_offline`、`no_shell`、`disconnected`、`unauthorized`、`no_adb`、`too_old`。 |
