@@ -37,13 +37,13 @@
 
 ## 实时画面与直接操作
 
-手机与电脑一并出现在频道的实时画面选择器中（`GET /v1/internal/cu/hosts`，`kind: "phone"`，`os: "android"`），以约 1fps、720px 宽推流。同一台手机被多处同时观看时共用同一个 1fps 帧源；关闭或隐藏面板立即断开连接，最后一个观看者断开后服务端立即停止截图。收回手机名单或对应电脑的终端权限会立即断开实时流，清空画布与缓存帧并禁用操作。
+手机与电脑一并出现在频道的实时画面选择器中（`GET /v1/internal/cu/hosts`，`kind: "phone"`，`os: "android"`），以约 1fps、720px 宽推流。同一台手机被多处同时观看时共用同一个 1fps 帧源；关闭或隐藏面板立即断开连接，最后一个观看者断开后服务端立即停止截图。没有本机终端权限、仅有手机使用权的成员通过 `GET /v1/internal/phones` 获取可用手机列表。收回手机名单或对应电脑的终端权限会立即断开实时流，清空画布与缓存帧并禁用操作。
 
 画布上的点击、长按（480ms）、拖动（位移 ≥ 7px）会忽略黑边并复用输入队列按顺序发送到 `POST /v1/internal/phones/input`；底部固定「返回」「桌面」「最近任务」三键（禁截页仍可点）。操作失败时服务端返回 `internal/fault/kinds.go` 中登记的错误码（见 `docs/faults.md`「手机」），前端按当前语言显示中英文文案。
 
 ## 实时视频流（第 3b 步）
 
-「小电脑」打开手机且浏览器支持 WebCodecs `VideoDecoder`（安全上下文 / HTTPS 或 localhost）时，前端请求 `GET /v1/internal/cu/stream?...&video=1`（跨 Link 节点会原样透传 `video=1`，旧节点忽略后回截图）。
+「小电脑」打开手机且浏览器支持 WebCodecs `VideoDecoder`（安全上下文 / HTTPS 或 localhost）时，前端请求 `GET /v1/internal/cu/stream?...&video=1`（没有本机终端权限、仅有手机使用权的成员改走 `GET /v1/internal/phones/stream?phone=…&video=1`；跨 Link 节点均会原样透传 `video=1`，旧节点忽略后回截图）。
 
 服务端按「手机 + 是否视频」各开一路独立推流（只看截图沿用原有 4 格队列；视频使用 24 格队列）。视频路先执行一次现有截图（完成小程序投放、状态探测与错误提示），小程序截图成功后同连接转入 `ipo-helper -stream`（运行 `screenrecord --output-format=h264`，`4 Mbit/s` 及以上（本机直连初值）用手机默认编码器；低于 `4 Mbit/s`（轻量 Bash 初值或降档后）优先带 `--codec-name c2.android.avc.encoder`，0 帧退出时进程内立即去掉该参数重试一次并回传标记，本次观看结束前重开均不再使用它；短边上限 `720px`，最低一档降为 `480px`，本机初值 `4 Mbit/s`、轻量 Bash 初值 `1.5 Mbit/s`，不读标准输入，靠挂断信号与写失败清理子进程）。每次启动录屏的同一条命令内先核对小程序完整 SHA-256。静止 `40ms` 后冲刷末帧并补齐 `8192` 字节整数倍（兼容旧客户端 `pipe.read(8192)`）。每 `0.9s` 共用 `imgutil.ScreenCheckBody` 检查关屏/禁截与转屏，每 `170s` 自动换段。
 

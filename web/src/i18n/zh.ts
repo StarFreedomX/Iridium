@@ -2145,7 +2145,7 @@ export const zh = {
   "phones.reselect": "重新选择手机",
   "phones.reselectDone": "已切换手机序列号",
   "phones.viewScreen": "查看画面",
-  "phones.noUseTerm": "你没有{machine}的终端权限，不能查看画面",
+  "phones.noUseTerm": "你没有 {machine} 的终端权限，不能查看画面",
   "phones.noUseRoster": "你还不在「允许谁用」里，请这台电脑的 Master 或其他管理员添加你",
   "phones.refresh": "刷新状态",
   "phones.delete": "移除",

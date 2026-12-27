@@ -46,7 +46,7 @@ import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList,
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConnectCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, isMaster, manages as managesApps, NO_ME, phonesAhead, phonesQ, useAgents, useApps, useHostAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
+import { adminBash, isMaster, manages as managesApps, NO_ME, phonesAhead, phonesQ, useAgents, useApps, useCUAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -996,7 +996,7 @@ function LooksPage({ theme, setTheme }: { theme: ThemePref; setTheme: (v: ThemeP
   const quick = useQuickQuote();
   const phone = usePhone();
   const pull = useMenuKey();
-  const full = useHostAccess();
+  const full = useCUAccess();
   const cuAuto = useCUScreenAuto();
   return (
     <div className="flex flex-col">

@@ -444,7 +444,7 @@ describe("CUScreenOverlay", () => {
     mqc.setQueryData(["me"], { id: "node/member", admin: false, bash: false });
     mqc.setQueryData(["apps"], { ownName: "node", apps: [{ id: "pc-1", name: "PC", type: "computer", online: true, computer: { os: "linux", arch: "amd64", home: "/", sep: "/", agents: [], seenAt: 1 } }], logins: [] });
     mqc.setQueryData(["phones"], { phones: [{ id: "ph1", name: "A56", machine: "pc-1", machineName: "PC", serial: "S1", state: "ready", use: true }] });
-    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [] });
+    setCarried("cu:ch-1", { active: true, host: "host@otae", os: "linux", seq: 1, actions: [{ seq: 1, at: 1, agent: "AgentB", op: "click", summary: "other-host-action", ok: false, error: "other-host-err", host: "host@otae" }] });
     await act(async () => { mRoot.render(<QueryClientProvider client={mqc}><CUScreenKey id="ch-1" /><CUScreenOverlay id="ch-1" /></QueryClientProvider>); });
     expect(mEl.querySelector("[data-cu-trigger]")).not.toBeNull();
     expect(mEl.querySelector("[data-cu-trigger] .bg-run")).toBeNull();
@@ -453,6 +453,11 @@ describe("CUScreenOverlay", () => {
     const urls = fetchSpy.mock.calls.map(([u]) => String(u));
     expect(urls.some((u) => u.includes("/v1/internal/phones/stream?phone=A56%40node"))).toBe(true);
     expect(urls.some((u) => u.includes("/v1/internal/cu/"))).toBe(false);
+    await act(async () => { (mEl.querySelector(`button[aria-label="${t("cu.expand")}"]`) as HTMLElement).click(); });
+    expect(mEl.querySelector(`button[aria-label="${t("cu.collapse")}"]`)).not.toBeNull();
+    expect(mEl.textContent).not.toContain("other-host-action");
+    expect(mEl.textContent).not.toContain("AgentB");
+    expect(mEl.textContent).not.toContain("other-host-err");
     act(() => mRoot.unmount());
     gEl.remove();
     mEl.remove();

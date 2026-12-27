@@ -1185,7 +1185,17 @@ export function CUScreenOverlay({
   ];
 
 
-  const hasLiveLastAction = expanded && !controlling && (live?.actions?.length ?? 0) > 0;
+  const actions: CUAction[] = live?.actions ?? [];
+  let lastAction: CUAction | undefined;
+  if (effectiveHost) {
+    for (let i = actions.length - 1; i >= 0; i--) {
+      if (actions[i].host === effectiveHost) {
+        lastAction = actions[i];
+        break;
+      }
+    }
+  }
+  const hasLiveLastAction = expanded && !controlling && !!lastAction;
   // Measure the single CSS-positioned bounds anchor and fixed chrome height (single source of truth for phone height/width).
   useLayoutEffect(() => {
     if (!visible || !isPhone) return;
@@ -1690,9 +1700,6 @@ export function CUScreenOverlay({
   };
 
   if (!visible) return null;
-
-  const actions: CUAction[] = live?.actions ?? [];
-  const lastAction = actions.length > 0 ? actions[actions.length - 1] : undefined;
 
   const avatarSize = expanded ? 15 : 14;
   const hostOptions: ChooseOption[] = allHosts.map((h) => ({
@@ -2226,7 +2233,7 @@ export function CUScreenOverlay({
       )}
 
       {/* Single-line model action summary in expanded preview mode only (keeps mini footprint small). */}
-      {expanded && !controlling && lastAction && (
+      {hasLiveLastAction && lastAction && (
         <div ref={footRef} className="flex h-6 shrink-0 items-center gap-1.5 border-t border-edge px-2 text-[11px] text-ink-2">
           {lastAction.agent && <span className="shrink-0 font-medium text-ink">{lastAction.agent}</span>}
           <span className={cn("min-w-0 flex-1 truncate", !lastAction.ok && "text-err")}>
