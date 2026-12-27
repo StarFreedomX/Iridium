@@ -38,7 +38,7 @@ import { oneID, personPattern, recordOf, useBinds } from "../../who";
 import { ITEM, POPUP } from "./invite";
 import { agentRow, callOf, worksFor, type AgentRow, type Msg } from "./lib";
 import { actsOf } from "./menu";
-import { atWork, clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
+import { atWork, clockOf, DONE_FOR, folded, looseSubs, phaseOf, settle, settling, stageOf, subOf, taskKind, waitsIn, workers, writingOf, type Stage, type Shown, type Worker } from "./workstate";
 
 /** What the channel's page lends the key while its conversation is drawn: its agents (a node's
  *  channel's, its node's) and their states by where each one's record is (who.ts recordOf: its
@@ -98,10 +98,11 @@ function useWorkers(id: string, l: WorkLent | undefined, list: Session[] | undef
   const loose = includeLoose ? looseSubs(list, agents.map(recordOf), own, (s) => working(s, rowIn(list, s.parent), at), subName) : new Map();
   const tasksOf = (a: AgentRow) => {
     const rec = recordOf(a);
-    const now = [...own(rec), ...(loose.get(rec) ?? [])];
-    const ls = settle(kept.current.get(rec) ?? [], now, at);
-    kept.current.set(rec, ls);
-    return ls.map((x) => (x.since ? x : { ...x, since: first(`${rec} ${x.id}`) }));
+    const key = `${id}\0${rec}`;
+    const now = [...own(rec), ...waitsIn(stateAt(rec)?.waits, id), ...(loose.get(rec) ?? [])];
+    const ls = settle(kept.current.get(key) ?? [], now, at);
+    kept.current.set(key, ls);
+    return ls.map((x) => (x.since ? x : { ...x, since: first(`${id} ${rec} ${x.id}`) }));
   };
   // One at work for another channel shows here by its background tasks alone (worksFor).
   const here = (a: AgentRow) => {

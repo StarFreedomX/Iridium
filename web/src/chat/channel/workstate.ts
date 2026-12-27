@@ -2,7 +2,7 @@
 // An agent is 回复中 while its turn runs, 后台 once its turn is over and tasks of its still run
 // (Claude's background subagents and commands, Codex's subagents, dsh's jobs), else idle. A task
 // just ended stays a moment, marked done, then goes.
-import type { Session, Task } from "../../api/types.gen";
+import type { Session, Task, Wait } from "../../api/types.gen";
 import type { Msg } from "./lib";
 import { subagentsIn } from "../../store";
 import { recordID } from "../../who";
@@ -11,6 +11,23 @@ export type Phase = "reply" | "back" | "idle";
 
 /** Statuses of a turn going on: at work, compacting, or waiting on an answer in it. */
 const TURN = new Set(["running", "compacting", "waiting"]);
+
+/** The commands an agent waits on for channel (ir sh), as tasks for the bar. */
+export function waitsIn(waits: Wait[] | null | undefined, channel: string): Task[] {
+  if (!waits?.length || !channel) return [];
+  const out: Task[] = [];
+  for (const w of waits) {
+    if (w.channel !== channel) continue;
+    out.push({
+      id: w.id,
+      type: w.type || "shell",
+      ...(w.description ? { description: w.description } : {}),
+      ...(w.computer ? { now: w.computer } : {}),
+      ...(w.since ? { since: w.since } : {}),
+    });
+  }
+  return out;
+}
 
 /** An agent's phase by its session's status and tasks. */
 export function phaseOf(st?: { status: string; tasks?: Task[] | null }): Phase {
