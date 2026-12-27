@@ -336,7 +336,7 @@ export const phonesQ = {
   retry: (failureCount: number, err: unknown) => failureCount < 5 && isTransientPhoneListError(err),
   retryDelay: (attemptIndex: number) => [1000, 2000, 3000, 5000, 6000][attemptIndex] ?? 6000,
 };
-export const phonesEntryQ = { ...phonesQ, staleTime: 5 * 60_000, refetchOnWindowFocus: false, retry: false };
+export const phonesEntryQ = { ...phonesQ, staleTime: 5 * 60_000, refetchOnWindowFocus: false };
 export const phonesAhead = (qc: QueryClient) => void qc.prefetchQuery(phonesQ);
 const appsOff = { ...appsQ, enabled: false };
 /** A linked Iridium's folder groups and what waits on a person there, as its stream would carry

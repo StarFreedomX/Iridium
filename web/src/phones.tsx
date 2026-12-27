@@ -112,25 +112,23 @@ export function PhonesBlock({
   add,
 }: {
   phones: Phone[];
-  loaded?: boolean;
-  loading?: boolean;
-  error?: string;
-  onRetry?: () => void;
+  loaded: boolean;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
   canAdd: boolean;
   open: (id: string) => void;
   add: () => void;
 }) {
-  const hasData = loaded ?? phones.length > 0;
-  const showLoading = !hasData && (!error || !!loading);
+  const hasData = loaded;
+  const showLoading = !hasData && (!error || loading);
   const showFatal = !hasData && !!error && !loading;
   const errRow = error && (
     <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-1.5">
       <span className="min-w-0 text-xs leading-5 text-err">{error}</span>
-      {onRetry && (
-        <button type="button" disabled={hasData && !!loading} onClick={onRetry} className={KEY}>
+      <button type="button" disabled={hasData && loading} onClick={onRetry} className={KEY}>
           {t("msg.retry")}
-        </button>
-      )}
+      </button>
     </div>
   );
   return (

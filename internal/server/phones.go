@@ -572,7 +572,7 @@ func (s *Server) visiblePhones(ctx context.Context, c caller) ([]api.Phone, erro
 	var vis []visible
 	for _, p := range all {
 		use := s.may(c, store.PhoneMachine(p.ID), access.NeedBash) == nil
-		manage := !c.byAgent() && s.canManagePhone(c, p)
+		manage := s.canManagePhone(c, p)
 		if use || manage {
 			vis = append(vis, visible{p: p, use: use, manage: manage})
 		}

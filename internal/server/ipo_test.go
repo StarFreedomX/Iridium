@@ -661,7 +661,7 @@ func TestFarPhonesAndErrors(t *testing.T) {
 	r := newFarRig(t)
 	r.b.s.adbExecFor = func(string) adbExec { return &fakeADB{} }
 
-	pfvm, err := r.b.s.st.CreatePhone(store.Phone{Machine: r.g.id, Serial: "emu-pfvm", Name: "PFVM10", Model: "OPPO"})
+	pfvm, err := r.b.s.st.CreatePhone(store.Phone{Machine: r.g.id, Serial: "emu-pfvm", Name: "SamplePhone", Model: "OPPO"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -669,7 +669,7 @@ func TestFarPhonesAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Grant r.other admin on box (manage=true on both phones) and bash on PFVM10 ONLY (use=false on SecretPhone).
+	// Grant r.other admin on box (manage=true on both phones) and bash on SamplePhone ONLY (use=false on SecretPhone).
 	boxAdm := store.Access{Admin: true, Bash: true, All: true, Harness: []string{}}
 	if err := r.b.s.st.ChangeAccess(r.g.id, r.b.s.personID(r.other), r.b.s.personID(r.kumo), &boxAdm); err != nil {
 		t.Fatal(err)
@@ -682,7 +682,7 @@ func TestFarPhonesAndErrors(t *testing.T) {
 	// Turn called by r.other (non-owner admin with manage=true, use=false on SecretPhone).
 	r.call(r.other)
 
-	// 1. Cross-node GET /v1/internal/phones returns PFVM10@Bravo (and NEVER SecretPhone).
+	// 1. Cross-node GET /v1/internal/phones returns SamplePhone@Bravo (and NEVER SecretPhone).
 	code, raw := r.ir("GET", "/v1/internal/phones", nil)
 	if code != http.StatusOK {
 		t.Fatalf("far phones as other: %d %s", code, raw)
@@ -691,38 +691,38 @@ func TestFarPhonesAndErrors(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &list); err != nil {
 		t.Fatalf("decode phones: %v %s", err, raw)
 	}
-	if len(list.Phones) != 1 || list.Phones[0].Name != "PFVM10" || list.Phones[0].Host != "PFVM10@Bravo" {
-		t.Fatalf("want [PFVM10@Bravo] only, got %+v", list.Phones)
+	if len(list.Phones) != 1 || list.Phones[0].Name != "SamplePhone" || list.Phones[0].Host != "SamplePhone@Bravo" {
+		t.Fatalf("want [SamplePhone@Bravo] only, got %+v", list.Phones)
 	}
 	if strings.Contains(raw, "SecretPhone") {
 		t.Fatalf("leaked unauthorized phone in list: %s", raw)
 	}
 
 	// 2. Wrong phone name with @<caller> (both toCaller display name and canonical node ID via nodeResponse)
-	//    and bare name list PFVM10@Bravo and NEVER leak SecretPhone.
+	//    and bare name list SamplePhone@Bravo and NEVER leak SecretPhone.
 	code, raw = r.ir("POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56@Bravo", Script: "shot"})
-	if code != http.StatusNotFound || !strings.Contains(raw, `"no_such_phone"`) || !strings.Contains(raw, "PFVM10@Bravo") || strings.Contains(raw, "SecretPhone") {
-		t.Fatalf("wrong phone A56@Bravo: want 404 listing PFVM10@Bravo only, got %d %s", code, raw)
+	if code != http.StatusNotFound || !strings.Contains(raw, `"no_such_phone"`) || !strings.Contains(raw, "SamplePhone@Bravo") || strings.Contains(raw, "SecretPhone") {
+		t.Fatalf("wrong phone A56@Bravo: want 404 listing SamplePhone@Bravo only, got %d %s", code, raw)
 	}
 	code, raw = r.ir("POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56", Script: "shot"})
-	if code != http.StatusUnprocessableEntity || !strings.Contains(raw, `"bad_place"`) || !strings.Contains(raw, "PFVM10@Bravo") || strings.Contains(raw, "SecretPhone") {
-		t.Fatalf("bare phone A56: want 422 bad_place listing PFVM10@Bravo only, got %d %s", code, raw)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(raw, `"bad_place"`) || !strings.Contains(raw, "SamplePhone@Bravo") || strings.Contains(raw, "SecretPhone") {
+		t.Fatalf("bare phone A56: want 422 bad_place listing SamplePhone@Bravo only, got %d %s", code, raw)
 	}
 	// Canonical node ID path (simulating nodeResponse rewriting target to <name>@<self>).
 	var canonRaw string
 	canonCode := r.b.do("web", "POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56@" + r.b.s.self, Script: "shot"}, &canonRaw)
-	if canonCode != http.StatusNotFound || !strings.Contains(canonRaw, `"no_such_phone"`) || !strings.Contains(canonRaw, "A56@Bravo") || strings.Contains(canonRaw, "PFVM10") || strings.Contains(canonRaw, "SecretPhone") {
+	if canonCode != http.StatusNotFound || !strings.Contains(canonRaw, `"no_such_phone"`) || !strings.Contains(canonRaw, "A56@Bravo") || strings.Contains(canonRaw, "SamplePhone") || strings.Contains(canonRaw, "SecretPhone") {
 		t.Fatalf("canonical node ID wrong phone (unauthorized web): %d %s", canonCode, canonRaw)
 	}
 	// Owner-excluded member check via canonical node ID directly at B.
 	var otherErr api.Error
 	otherCode := r.b.asLogin(r.b.s.webToken, r.other, "POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56@" + r.b.s.self, Script: "shot"}, &otherErr)
-	if otherCode != http.StatusNotFound || otherErr.Code != "no_such_phone" || !strings.Contains(otherErr.Message, "A56@Bravo") || !strings.Contains(otherErr.Message, "PFVM10@Bravo") || strings.Contains(otherErr.Message, "SecretPhone") {
+	if otherCode != http.StatusNotFound || otherErr.Code != "no_such_phone" || !strings.Contains(otherErr.Message, "A56@Bravo") || !strings.Contains(otherErr.Message, "SamplePhone@Bravo") || strings.Contains(otherErr.Message, "SecretPhone") {
 		t.Fatalf("other canonical wrong phone: %d %+v", otherCode, otherErr)
 	}
 	// Also confirm direct link-member caller (non-host) at B does not get 403 on GET /v1/internal/phones.
 	code, raw = r.farAtB("GET", "/v1/internal/phones", nil)
-	if code != http.StatusOK || !strings.Contains(raw, `"PFVM10@Bravo"`) || strings.Contains(raw, "SecretPhone") {
+	if code != http.StatusOK || !strings.Contains(raw, `"SamplePhone@Bravo"`) || strings.Contains(raw, "SecretPhone") {
 		t.Fatalf("farAtB GET phones: %d %s", code, raw)
 	}
 
