@@ -46,7 +46,7 @@ import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList,
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConnectCard } from "./confirms";
 import { deleteSecret, SecretsPane, secretLine, useMasterOf } from "./credentials";
-import { adminBash, isMaster, manages as managesApps, NO_ME, phonesAhead, phonesQ, useAgents, useApps, useCUAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
+import { adminBash, isMaster, manages as managesApps, NO_ME, phonesAhead, useAgents, useApps, useCUAccess, useMe, useMeQuery, useSettings, useUpdate } from "./data";
 import { modeName } from "./modes";
 import { Pills } from "./pills";
 import { setTint, type Tint, useTint } from "./tint";
@@ -55,7 +55,7 @@ import { mayShell } from "./tty/open";
 import { TermRows } from "./tty/rows";
 import { DevicesCount, DevicesFold, devicesQ } from "./devices";
 import { AddItemRow, Disc, ItemRow, Seen } from "./itemrow";
-import { AddPhonePage, PhoneDetail, PhonesBlock, useManageablePhoneComputers } from "./phones";
+import { AddPhonePage, PhoneDetail, PhonesBlock, useManageablePhoneComputers, usePhonesList } from "./phones";
 import { BetaSwitch, SyncSwitch, SignOut, UpdateItem } from "./system";
 import { bindGitHubsQ, GitHubChoice, GitHubFold, githubsDiffer, GitHubWho, githubQ, useOwn } from "./github";
 import { GuidePage, GuideTopicPage } from "./guide";
@@ -403,8 +403,8 @@ export function SettingsView({
   const cur = at[at.length - 1] ?? "";
   const phoneTabActive = at.includes("computers") || cur === NEW_PHONE || cur.startsWith("o:");
   const phoneChoices = useManageablePhoneComputers(computers, me, data?.ownName || "Iridium", !!me && !lite && phoneTabActive);
-  const phonesQuery = useQuery({ ...phonesQ, enabled: !!me && !lite && phoneTabActive });
-  const phones = phonesQuery.data?.phones;
+  const phonesList = usePhonesList(!!me && !lite && phoneTabActive);
+  const phones = phonesList.phones;
   const lit = at[0] ?? "";
   const [k, id] = /^[a-z]:/.test(cur) ? [cur.slice(0, 1), cur.slice(2)] : [cur, ""];
   const login = k === "l" ? logins.find((l) => l.id === id) : undefined;
@@ -414,7 +414,7 @@ export function SettingsView({
   const link = k === "k" ? links.find((l) => l.id === id) : undefined;
   const computer = k === "c" ? computers.find((a) => a.id === id) : undefined;
   const secret = k === "s" ? secrets?.find((x) => x.name === id) : undefined;
-  const phone = k === "o" ? phones?.find((x) => x.id === id) : undefined;
+  const phone = k === "o" ? phones.find((x) => x.id === id) : undefined;
   const guideTopic = k === "g" ? id : "";
   // A credential's page stays while the credentials are still being read.
   if (
@@ -431,7 +431,7 @@ export function SettingsView({
     !phone &&
     !guideTopic &&
     !(k === "s" && !secrets) &&
-    !(k === "o" && !phones)
+    !(k === "o" && !phonesList.loaded)
   ) {
     if (path.length > 1) {
       setPath(path.slice(0, -1));
@@ -634,7 +634,7 @@ export function SettingsView({
     cur === "me" ? (
       <MeDetail own={own} boundPeers={boundPeers} />
     ) : cur === "computers" ? (
-      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} canAdd={!!own} phones={phones ?? []} phonesLoading={phonesQuery.isLoading} phonesError={phonesQuery.isError ? errText(phonesQuery.error) : ""} canAddPhone={phoneChoices.length > 0} />
+      <ComputersPage own={own ? ownedBy(own.id) : []} shared={computers.filter((a) => !a.host && a.owner?.id !== own?.id)} canAdd={!!own} phones={phonesList.phones} phonesLoaded={phonesList.loaded} phonesLoading={phonesList.loading} phonesError={phonesList.error} onPhonesRetry={phonesList.onRetry} canAddPhone={phoneChoices.length > 0} />
     ) : cur === "guide" ? (
       <GuidePage Head={Head} onOpen={open} onJump={pick} access={guideAccess} />
     ) : cur === "looks" ? (
@@ -1575,16 +1575,20 @@ function ComputersPage({
   shared,
   canAdd,
   phones,
+  phonesLoaded,
   phonesLoading,
   phonesError,
+  onPhonesRetry,
   canAddPhone,
 }: {
   own: App[];
   shared: App[];
   canAdd: boolean;
   phones: Phone[];
+  phonesLoaded: boolean;
   phonesLoading: boolean;
   phonesError: string;
+  onPhonesRetry: () => void;
   canAddPhone: boolean;
 }) {
   const nav = useContext(Nav);
@@ -1604,7 +1608,7 @@ function ComputersPage({
           <ComputerRows computers={shared} />
         </Block>
       )}
-      <PhonesBlock phones={phones} loading={phonesLoading} error={phonesError} canAdd={canAddPhone} open={(id) => nav.open(`o:${id}`)} add={() => nav.open(NEW_PHONE)} />
+      <PhonesBlock phones={phones} loaded={phonesLoaded} loading={phonesLoading} error={phonesError} onRetry={onPhonesRetry} canAdd={canAddPhone} open={(id) => nav.open(`o:${id}`)} add={() => nav.open(NEW_PHONE)} />
     </div>
   );
 }

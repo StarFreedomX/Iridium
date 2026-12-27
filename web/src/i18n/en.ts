@@ -2118,6 +2118,8 @@ export const en: Dict = {
   "computers.mine": "My connections",
   "phones.title": "Phones",
   "phones.empty": "No phones",
+  "phones.loading": "Loading phones…",
+  "phones.connLost": "Connection lost",
   "phones.add": "Add phone",
   "phones.noComputer": "No computer available to manage phones",
   "phones.adb": "adb path (optional)",
