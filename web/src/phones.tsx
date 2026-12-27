@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { isCancelledError, useQueryClient } from "@tanstack/react-query";
 import { CU_HOME, openCUScreenAt, usePhoneVideoFailed } from "./chat/channel/custream";
 import { Check, ChevronRight, Monitor, RefreshCw, Smartphone } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -8,7 +8,7 @@ import type { App, AttachedPhone, CUHostInfo, Phone, PhonePatch, Phones } from "
 import { useFar } from "./at";
 import { MainKey } from "./card";
 import { useMasterOf } from "./credentials";
-import { cuHostsQ, phonesEntryQ, phonesQ, useHostAccess, useMe } from "./data";
+import { cuHostsQ, isTransientPhoneListError, phonesEntryQ, phonesQ, useHostAccess, useMe } from "./data";
 import { faultOf } from "./faults";
 import { t } from "./i18n";
 import { AddItemRow, Disc, ItemRow } from "./itemrow";
@@ -93,35 +93,63 @@ function PhoneRow({ p, open }: { p: Phone; open: () => void }) {
   );
 }
 
+export function usePhonesList(enabled = true) {
+  const q = useQuery({ ...phonesQ, enabled });
+  const phones = q.data?.phones ?? [];
+  const loaded = q.data !== undefined;
+  const error = q.isError ? (isTransientPhoneListError(q.error) && loaded ? t("phones.connLost") : errText(q.error)) : "";
+  return { phones, loaded, loading: q.isFetching, error, onRetry: () => void q.refetch() };
+}
+
 export function PhonesBlock({
   phones,
+  loaded,
   loading,
   error,
+  onRetry,
   canAdd,
   open,
   add,
 }: {
   phones: Phone[];
-  loading?: boolean;
-  error?: string;
+  loaded: boolean;
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
   canAdd: boolean;
   open: (id: string) => void;
   add: () => void;
 }) {
+  const hasData = loaded;
+  const showLoading = !hasData && (!error || loading);
+  const showFatal = !hasData && !!error && !loading;
+  const errRow = error && (
+    <div role="alert" className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+      <span className="min-w-0 text-xs leading-5 text-err">{error}</span>
+      <button type="button" disabled={hasData && loading} onClick={onRetry} className={KEY}>
+          {t("msg.retry")}
+      </button>
+    </div>
+  );
   return (
     <Block title={t("phones.title")}>
-      {error ? (
-        <p role="alert" className="m-0 px-2.5 py-2 text-xs leading-5 text-err">
-          {error}
-        </p>
-      ) : phones.length > 0 ? (
-        <div className="flex flex-col">
-          {phones.map((p) => (
-            <PhoneRow key={p.id} p={p} open={() => open(p.id)} />
-          ))}
-        </div>
+      {showLoading ? (
+        <p className="m-0 px-2.5 py-2 text-xs leading-5 text-ink-3">{t("phones.loading")}</p>
+      ) : showFatal ? (
+        errRow
       ) : (
-        !loading && <p className="m-0 px-2.5 py-2 text-xs leading-5 text-ink-3">{t("phones.empty")}</p>
+        <>
+          {errRow}
+          {phones.length > 0 ? (
+            <div className="flex flex-col">
+              {phones.map((p) => (
+                <PhoneRow key={p.id} p={p} open={() => open(p.id)} />
+              ))}
+            </div>
+          ) : (
+            <p className="m-0 px-2.5 py-2 text-xs leading-5 text-ink-3">{t("phones.empty")}</p>
+          )}
+        </>
       )}
       {canAdd && <AddItemRow id="phone-add" label={t("phones.add")} onClick={add} />}
     </Block>
@@ -457,8 +485,13 @@ export function AddPhonePage({
         name: trimmedName,
         ...(adb ? { adb } : {}),
       });
-      await qc.invalidateQueries({ queryKey: phonesQ.queryKey });
-      await qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
+      await qc.cancelQueries({ queryKey: phonesQ.queryKey });
+      qc.setQueryData<Phones>(phonesQ.queryKey, (prev) => ({
+        ...prev,
+        phones: [...(prev?.phones ?? []).filter((x) => x.id !== created.id), created],
+      }));
+      void qc.invalidateQueries({ queryKey: phonesQ.queryKey });
+      void qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
       onCreated(created.id);
     } catch (err) {
       const code = faultOf(err);
@@ -704,9 +737,10 @@ export function PhoneDetail({
   const refresh = async () => {
     setRefreshing(true);
     try {
-      await qc.refetchQueries({ queryKey: phonesQ.queryKey }, { throwOnError: true });
+      await qc.cancelQueries({ queryKey: phonesQ.queryKey });
+      await qc.fetchQuery({ queryKey: phonesQ.queryKey, queryFn: phonesQ.queryFn, staleTime: 0, retry: false });
     } catch (err) {
-      toast(t("phones.refresh"), { error: true, description: errText(err) });
+      if (!isCancelledError(err)) toast(t("phones.refresh"), { error: true, description: errText(err) });
     } finally {
       setRefreshing(false);
     }
@@ -755,7 +789,9 @@ export function PhoneDetail({
   const remove = async () => {
     try {
       await api.deletePhone(p.id);
-      await qc.invalidateQueries({ queryKey: phonesQ.queryKey });
+      await qc.cancelQueries({ queryKey: phonesQ.queryKey });
+      qc.setQueryData<Phones>(phonesQ.queryKey, (prev) => (prev ? { ...prev, phones: prev.phones.filter((x) => x.id !== p.id) } : prev));
+      void qc.invalidateQueries({ queryKey: phonesQ.queryKey });
       void qc.invalidateQueries({ queryKey: cuHostsQ.queryKey });
       toast(t("phones.deleted", { name: p.name }));
       onDeleted();

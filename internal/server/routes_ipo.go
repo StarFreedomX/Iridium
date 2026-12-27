@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -60,6 +61,82 @@ func isIPOPeerOldResponse(status int, body []byte) bool {
 	return true
 }
 
+func (s *Server) localUsablePhones(c caller) []string {
+	all, err := s.st.Phones()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range all {
+		if s.may(c, store.PhoneMachine(p.ID), access.NeedBash) == nil {
+			out = append(out, place.At(p.Name, s.ownName()))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (s *Server) callerUsablePhones(ctx context.Context, c caller, ir string) []string {
+	if ir == "" {
+		return nil
+	}
+	remote, err := s.callerPhones(ctx, c, ir)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(remote))
+	for _, p := range remote {
+		out = append(out, p.Host)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (s *Server) displayPhoneRef(ref string) string {
+	if comp, node, ok := place.Ref(ref); ok && node == s.self {
+		return place.At(comp, s.ownName())
+	}
+	return ref
+}
+
+func (s *Server) refuseNoSuchPhone(w http.ResponseWriter, r *http.Request, c caller, ref string) {
+	shown := s.displayPhoneRef(ref)
+	avail := s.localUsablePhones(c)
+	if len(avail) > 0 {
+		refuse(w, fault.NoSuchPhone, "没有这台手机："+shown+"（可用手机："+strings.Join(avail, ", ")+"）")
+		return
+	}
+	if ir := s.calledAt(c); ir != "" {
+		if farAvail := s.callerUsablePhones(r.Context(), c, ir); len(farAvail) > 0 {
+			refuse(w, fault.NoSuchPhone, "没有这台手机："+shown+"（该节点上没有你可用的手机；调用节点可用手机："+strings.Join(farAvail, ", ")+"）")
+			return
+		}
+	}
+	refuse(w, fault.NoSuchPhone, "没有这台手机："+shown+"（该节点上没有你可用的手机）")
+}
+
+func (s *Server) refuseBadPhonePlace(w http.ResponseWriter, r *http.Request, c caller, ref string) {
+	avail := s.localUsablePhones(c)
+	if ir := s.calledAt(c); ir != "" {
+		seen := make(map[string]bool, len(avail))
+		for _, h := range avail {
+			seen[h] = true
+		}
+		for _, h := range s.callerUsablePhones(r.Context(), c, ir) {
+			if !seen[h] {
+				seen[h] = true
+				avail = append(avail, h)
+			}
+		}
+		slices.Sort(avail)
+	}
+	if len(avail) > 0 {
+		refuse(w, fault.BadPlace, ref+"：请写完整手机名 <手机>@<节点>（可用手机："+strings.Join(avail, ", ")+"）")
+		return
+	}
+	refuse(w, fault.BadPlace, ref+"：请写完整手机名 <手机>@<节点>（当前没有你可用的手机）")
+}
+
 func (s *Server) ipoRun(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !s.ipoCallerOK(c) {
@@ -77,6 +154,14 @@ func (s *Server) ipoRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at, err := s.placeID(c, ref)
+	if errors.Is(err, errNoComputer) {
+		s.refuseNoSuchPhone(w, r, c, ref)
+		return
+	}
+	if fault.Of(err) == fault.BadPlace {
+		s.refuseBadPhonePlace(w, r, c, ref)
+		return
+	}
 	if placeError(w, err) {
 		return
 	}
@@ -196,6 +281,10 @@ func (s *Server) ipoInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at, err := s.placeID(c, ref)
+	if errors.Is(err, errNoComputer) {
+		s.refuseNoSuchPhone(w, r, c, ref)
+		return
+	}
 	if placeError(w, err) {
 		return
 	}
@@ -301,6 +390,10 @@ func (s *Server) ipoStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	at, err := s.placeID(c, ref)
+	if errors.Is(err, errNoComputer) {
+		s.refuseNoSuchPhone(w, r, c, ref)
+		return
+	}
 	if placeError(w, err) {
 		return
 	}

@@ -324,7 +324,18 @@ export function useGuestFollow() {
 }
 
 export const appsQ = { queryKey: ["apps"], staleTime: 60_000, ...keptQuery("apps", orNone((api) => api.apps())) };
-export const phonesQ = { queryKey: ["phones"] as const, queryFn: asked((api) => api.phones()), staleTime: 10_000 };
+export const isTransientPhoneListError = (e: unknown): boolean => {
+  if (e instanceof ApiError) return e.status >= 502 && e.status <= 504;
+  if ((e as { name?: unknown } | null)?.name === "AbortError") return false;
+  return true;
+};
+export const phonesQ = {
+  queryKey: ["phones"] as const,
+  queryFn: asked((api) => api.phones()),
+  staleTime: 10_000,
+  retry: (failureCount: number, err: unknown) => failureCount < 5 && isTransientPhoneListError(err),
+  retryDelay: (attemptIndex: number) => [1000, 2000, 3000, 5000, 6000][attemptIndex] ?? 6000,
+};
 export const phonesEntryQ = { ...phonesQ, staleTime: 5 * 60_000, refetchOnWindowFocus: false };
 export const phonesAhead = (qc: QueryClient) => void qc.prefetchQuery(phonesQ);
 const appsOff = { ...appsQ, enabled: false };

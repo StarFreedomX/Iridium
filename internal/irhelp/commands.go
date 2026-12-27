@@ -149,7 +149,7 @@ examples:
   ir computer leave ir.example.com
 `,
 	"ipo": `usage: ir ipo <phone>@<node> [--no-image] [--session name] [--no-zones] [--force] [--save path] [<script> | <<'EOF']
-  View and operate an added Android phone (for computers use ir icu).
+  View and operate an added Android phone (for computers use ir icu). Run ir api GET internal/phones to list usable <name>@<node> targets.
   Runs the script the ipo tool takes and prints its text; CLI flags are --no-image / --no-zones / --force (--save writes the picture).
   Script, one command a line (no wait/sleep; actions wait to settle):
     shot, zoom <A..F|C4|U3|x,y,w,h> [--size N], ui,

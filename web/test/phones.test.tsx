@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { api } from "../src/api/client";
+import { api, ApiError } from "../src/api/client";
 import type { App, AttachedPhones, Phone } from "../src/api/types.gen";
 import { t } from "../src/i18n";
-import { AddPhonePage, type PhoneComputerChoice, PhoneDetail } from "../src/phones";
+import { phonesQ } from "../src/data";
+import { AddPhonePage, type PhoneComputerChoice, PhoneDetail, PhonesBlock, usePhonesList } from "../src/phones";
 import { ServerScope } from "../src/server";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -116,4 +117,87 @@ test("PhoneDetail hides view screen in remote scope and shows the right no-use r
   const noRoster = await mount({ ...base, use: false }, ["node/m", "node/u"]);
   expect(noRoster.text).toContain(t("phones.noUseRoster"));
   noRoster.unmount();
+});
+
+function PhonesHarness() {
+  const state = usePhonesList();
+  return <PhonesBlock {...state} canAdd={false} open={() => {}} add={() => {}} />;
+}
+
+const mkPhone = { id: "p1", name: "SamplePhone", machine: "pc1", machineName: "SamplePC", serial: "S1", state: "ready", use: true } as Phone;
+
+describe("PhonesBlock retry and stale preservation", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.innerHTML = "";
+    vi.restoreAllMocks();
+  });
+
+  test("recovers after transient failure, while 403 fails once with error and retry", async () => {
+    vi.useFakeTimers();
+    let n = 0;
+    const spy = vi.spyOn(api, "phones").mockImplementation(async () => {
+      n++;
+      if (n === 1) throw new ApiError(502, "bad gateway");
+      return { phones: [mkPhone] };
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => { root.render(<QueryClientProvider client={qc}><PhonesHarness /></QueryClientProvider>); });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(el.textContent).toContain("SamplePhone");
+    act(() => root.unmount());
+
+    spy.mockReset();
+    spy.mockRejectedValue(new ApiError(403, "denied"));
+    const el2 = document.createElement("div");
+    document.body.append(el2);
+    const root2 = createRoot(el2);
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => { root2.render(<QueryClientProvider client={qc2}><PhonesHarness /></QueryClientProvider>); });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(el2.querySelector('[role="alert"]')?.textContent).toContain("denied");
+    expect(el2.querySelector('[role="alert"] button')?.textContent).toBe(t("msg.retry"));
+    act(() => root2.unmount());
+  });
+
+  test("keeps loaded phones on disconnect and adding does not wait for list retries", async () => {
+    vi.useFakeTimers();
+    let fail = false;
+    vi.spyOn(api, "phones").mockImplementation(async () => {
+      if (fail) throw new TypeError("offline");
+      return { phones: [mkPhone] };
+    });
+    const el = document.createElement("div");
+    document.body.append(el);
+    const root = createRoot(el);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await act(async () => { root.render(<QueryClientProvider client={qc}><PhonesHarness /></QueryClientProvider>); });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(el.textContent).toContain("SamplePhone");
+    fail = true;
+    await act(async () => { void qc.refetchQueries({ queryKey: phonesQ.queryKey }); });
+    await act(async () => { await vi.runAllTimersAsync(); });
+    expect(el.textContent).toContain("SamplePhone");
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(t("phones.connLost"));
+    expect(el.querySelector('[role="alert"] button')?.textContent).toBe(t("msg.retry"));
+    act(() => root.unmount());
+
+    vi.useRealTimers();
+    vi.spyOn(api, "phones").mockRejectedValue(new ApiError(503, "unavailable"));
+    vi.spyOn(api, "phonesAttached").mockResolvedValue({ state: "ready", devices: [{ serial: "S1", state: "ready", model: "A56" }] });
+    vi.spyOn(api, "createPhone").mockImplementation(async (body) => ({ id: "p-new", ...body, state: "ready", use: true, manage: true }) as Phone);
+    const onCreated = vi.fn();
+    const qc2 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const addEl = document.createElement("div");
+    document.body.append(addEl);
+    const addRoot = createRoot(addEl);
+    await act(async () => { addRoot.render(<QueryClientProvider client={qc2}><AddPhonePage Head={({ name }) => <h1>{name}</h1>} choices={[mkChoice("pc-a", "PCA")]} onCreated={onCreated} /></QueryClientProvider>); });
+    await act(async () => { addEl.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(onCreated).toHaveBeenCalledWith("p-new");
+    act(() => addRoot.unmount());
+  });
 });

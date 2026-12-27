@@ -2118,6 +2118,8 @@ export const zh = {
   "computers.mine": "我的连接",
   "phones.title": "手机",
   "phones.empty": "暂无手机",
+  "phones.loading": "正在读取手机…",
+  "phones.connLost": "连接已断开",
   "phones.add": "添加手机",
   "phones.noComputer": "没有可添加手机的电脑",
   "phones.adb": "adb 位置（可选）",

@@ -528,6 +528,7 @@ func (s *Server) phoneAPI(p store.Phone, state api.PhoneState, reason, model str
 	return api.Phone{
 		ID:               p.ID,
 		Name:             p.Name,
+		Host:             place.At(p.Name, s.ownName()),
 		Machine:          p.Machine,
 		MachineName:      s.phoneMachineName(p.Machine),
 		Serial:           p.Serial,
@@ -558,16 +559,10 @@ func (s *Server) phoneRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/internal/phones/{id}", s.deletePhone)
 }
 
-func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
-	c := callerOf(r)
-	if !c.Host() && !c.Web() && !c.socket && !c.commandSocket {
-		s.forbid(w, r, access.ErrManage)
-		return
-	}
+func (s *Server) visiblePhones(ctx context.Context, c caller) ([]api.Phone, error) {
 	all, err := s.st.Phones()
 	if err != nil {
-		s.error(w, r, err)
-		return
+		return nil, err
 	}
 	type visible struct {
 		p      store.Phone
@@ -583,8 +578,7 @@ func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(vis) == 0 {
-		reply(w, http.StatusOK, api.Phones{Phones: []api.Phone{}})
-		return
+		return []api.Phone{}, nil
 	}
 	type grpKey struct{ machine, adb string }
 	uniqueKeys := make([]grpKey, 0, len(vis))
@@ -602,7 +596,7 @@ func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
 		wg.Add(1)
 		go func(idx int, key grpKey) {
 			defer wg.Done()
-			grpResults[idx] = s.listADBGroup(r.Context(), key.machine, key.adb)
+			grpResults[idx] = s.listADBGroup(ctx, key.machine, key.adb)
 		}(i, k)
 	}
 	wg.Wait()
@@ -617,7 +611,7 @@ func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
 			defer wg.Done()
 			p := item.p
 			grp := groups[grpKey{machine: p.Machine, adb: p.ADB}]
-			state, reason, probedModel := resolvePhoneFromGroup(r.Context(), s.adbOn(p.Machine), p.ADB, p.Serial, grp)
+			state, reason, probedModel := resolvePhoneFromGroup(ctx, s.adbOn(p.Machine), p.ADB, p.Serial, grp)
 			model := p.Model
 			if probedModel != "" {
 				if model == "" {
@@ -629,6 +623,20 @@ func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
 		}(i, v)
 	}
 	wg.Wait()
+	return out, nil
+}
+
+func (s *Server) listPhones(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	if !c.Host() && !c.Web() && !c.socket && !c.commandSocket && !c.byAgent() {
+		s.forbid(w, r, access.ErrManage)
+		return
+	}
+	out, err := s.visiblePhones(r.Context(), c)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
 	reply(w, http.StatusOK, api.Phones{Phones: out})
 }
 

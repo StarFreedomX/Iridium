@@ -656,3 +656,163 @@ func TestPhoneVideoRevokeStopsStream(t *testing.T) {
 		t.Fatal("RunStream context was not canceled within 2s after revoke")
 	}
 }
+
+func TestFarPhonesAndErrors(t *testing.T) {
+	r := newFarRig(t)
+	r.b.s.adbExecFor = func(string) adbExec { return &fakeADB{} }
+
+	pfvm, err := r.b.s.st.CreatePhone(store.Phone{Machine: r.g.id, Serial: "emu-pfvm", Name: "SamplePhone", Model: "OPPO"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = r.b.s.st.CreatePhone(store.Phone{Machine: r.g.id, Serial: "emu-secret", Name: "SecretPhone", Model: "Secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Grant r.other admin on box (manage=true on both phones) and bash on SamplePhone ONLY (use=false on SecretPhone).
+	boxAdm := store.Access{Admin: true, Bash: true, All: true, Harness: []string{}}
+	if err := r.b.s.st.ChangeAccess(r.g.id, r.b.s.personID(r.other), r.b.s.personID(r.kumo), &boxAdm); err != nil {
+		t.Fatal(err)
+	}
+	useOnly := store.Access{Bash: true, All: true, Harness: []string{}}
+	if err := r.b.s.st.ChangeAccess(store.PhoneMachine(pfvm.ID), r.b.s.personID(r.other), r.b.s.personID(r.kumo), &useOnly); err != nil {
+		t.Fatal(err)
+	}
+
+	// Turn called by r.other (non-owner admin with manage=true, use=false on SecretPhone).
+	r.call(r.other)
+
+	// 1. Cross-node GET /v1/internal/phones returns SamplePhone@Bravo (and NEVER SecretPhone).
+	code, raw := r.ir("GET", "/v1/internal/phones", nil)
+	if code != http.StatusOK {
+		t.Fatalf("far phones as other: %d %s", code, raw)
+	}
+	var list api.Phones
+	if err := json.Unmarshal([]byte(raw), &list); err != nil {
+		t.Fatalf("decode phones: %v %s", err, raw)
+	}
+	if len(list.Phones) != 1 || list.Phones[0].Name != "SamplePhone" || list.Phones[0].Host != "SamplePhone@Bravo" {
+		t.Fatalf("want [SamplePhone@Bravo] only, got %+v", list.Phones)
+	}
+	if strings.Contains(raw, "SecretPhone") {
+		t.Fatalf("leaked unauthorized phone in list: %s", raw)
+	}
+
+	// 2. Wrong phone name with @<caller> (both toCaller display name and canonical node ID via nodeResponse)
+	//    and bare name list SamplePhone@Bravo and NEVER leak SecretPhone.
+	code, raw = r.ir("POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56@Bravo", Script: "shot"})
+	if code != http.StatusNotFound || !strings.Contains(raw, `"no_such_phone"`) || !strings.Contains(raw, "SamplePhone@Bravo") || strings.Contains(raw, "SecretPhone") {
+		t.Fatalf("wrong phone A56@Bravo: want 404 listing SamplePhone@Bravo only, got %d %s", code, raw)
+	}
+	code, raw = r.ir("POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56", Script: "shot"})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(raw, `"bad_place"`) || !strings.Contains(raw, "SamplePhone@Bravo") || strings.Contains(raw, "SecretPhone") {
+		t.Fatalf("bare phone A56: want 422 bad_place listing SamplePhone@Bravo only, got %d %s", code, raw)
+	}
+	// Canonical node ID path (simulating nodeResponse rewriting target to <name>@<self>).
+	var canonRaw string
+	canonCode := r.b.do("web", "POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56@" + r.b.s.self, Script: "shot"}, &canonRaw)
+	if canonCode != http.StatusNotFound || !strings.Contains(canonRaw, `"no_such_phone"`) || !strings.Contains(canonRaw, "A56@Bravo") || strings.Contains(canonRaw, "SamplePhone") || strings.Contains(canonRaw, "SecretPhone") {
+		t.Fatalf("canonical node ID wrong phone (unauthorized web): %d %s", canonCode, canonRaw)
+	}
+	// Owner-excluded member check via canonical node ID directly at B.
+	var otherErr api.Error
+	otherCode := r.b.asLogin(r.b.s.webToken, r.other, "POST", "/v1/internal/phones/run", api.PhoneRun{Phone: "A56@" + r.b.s.self, Script: "shot"}, &otherErr)
+	if otherCode != http.StatusNotFound || otherErr.Code != "no_such_phone" || !strings.Contains(otherErr.Message, "A56@Bravo") || !strings.Contains(otherErr.Message, "SamplePhone@Bravo") || strings.Contains(otherErr.Message, "SecretPhone") {
+		t.Fatalf("other canonical wrong phone: %d %+v", otherCode, otherErr)
+	}
+	// Also confirm direct link-member caller (non-host) at B does not get 403 on GET /v1/internal/phones.
+	code, raw = r.farAtB("GET", "/v1/internal/phones", nil)
+	if code != http.StatusOK || !strings.Contains(raw, `"SamplePhone@Bravo"`) || strings.Contains(raw, "SecretPhone") {
+		t.Fatalf("farAtB GET phones: %d %s", code, raw)
+	}
+
+	// 3. Disconnecting A<->B causes GET /v1/internal/phones to return an offline error, NEVER 200 [].
+	r.b.stop()
+	for end := time.Now().Add(15 * time.Second); r.a.s.nodeOnline(r.b.s.self); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("A->B stayed online after stop")
+		}
+	}
+	code, raw = r.ir("GET", "/v1/internal/phones", nil)
+	if code == http.StatusOK || (!strings.Contains(raw, `"node_offline"`) && !strings.Contains(raw, `"node_sessions_down"`) && !strings.Contains(raw, `"unreachable"`)) {
+		t.Fatalf("disconnected caller phones: want offline error, got %d %s", code, raw)
+	}
+}
+
+type oldPhonesIr struct{ irAt }
+
+func (o oldPhonesIr) Serve(w http.ResponseWriter, req *http.Request, ir, session string) bool {
+	if req.URL.Path == "/v1/internal/phones" {
+		http.NotFound(w, req)
+		return true
+	}
+	return o.irAt.Serve(w, req, ir, session)
+}
+
+func TestFarPhonesLocalFallbackWithWarnings(t *testing.T) {
+	r := newFarRig(t)
+	r.a.s.adbExecFor = func(string) adbExec { return &fakeADB{} }
+	r.b.s.adbExecFor = func(string) adbExec { return &fakeADB{} }
+
+	myA56, err := r.a.s.st.CreatePhone(store.Phone{Machine: store.Host, Serial: "emu-a", Name: "MyA56", Model: "OPPO"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Set node A's host Master, bind r.other (from B) to a local login on A, and grant Bash on host and MyA56.
+	useOnly := store.Access{Bash: true, All: true, Harness: []string{}}
+	owner := r.a.s.personID(r.a.addPanel("ownera"))
+	aLocal := r.a.s.personID(r.a.addPanel("alocal"))
+	if err := r.a.s.st.SetHostMaster(owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.a.s.st.ChangeAccess(store.Host, aLocal, owner, &useOnly); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.a.s.st.ChangeAccess(store.PhoneMachine(myA56.ID), aLocal, owner, &useOnly); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.a.s.st.PutBind(store.Bind{Here: aLocal, Peer: r.b.s.self, There: r.b.s.personID(r.other), State: store.BindBound}); err != nil {
+		t.Fatal(err)
+	}
+	wantLocal := place.At("MyA56", r.a.s.ownName())
+
+	r.call(r.other)
+
+	// 1. Caller node B is an older build returning 404 without no_such_phone: still returns MyA56 + warning.
+	origIr := r.a.s.ir
+	r.a.s.ir = oldPhonesIr{origIr}
+	code, raw := r.ir("GET", "/v1/internal/phones", nil)
+	r.a.s.ir = origIr
+	var list api.Phones
+	if code != http.StatusOK || json.Unmarshal([]byte(raw), &list) != nil {
+		t.Fatalf("old peer with local phone: want 200, got %d %s", code, raw)
+	}
+	if len(list.Phones) != 1 || list.Phones[0].Host != wantLocal || len(list.Warnings) != 1 || !strings.Contains(list.Warnings[0], "较旧") {
+		t.Fatalf("old peer with local phone: got %+v", list)
+	}
+
+	// 2. Caller node B goes offline: still returns MyA56 + warning naming Bravo.
+	r.b.stop()
+	for end := time.Now().Add(15 * time.Second); r.a.s.nodeOnline(r.b.s.self); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("A->B stayed online after stop")
+		}
+	}
+	code, raw = r.ir("GET", "/v1/internal/phones", nil)
+	list = api.Phones{}
+	if code != http.StatusOK || json.Unmarshal([]byte(raw), &list) != nil {
+		t.Fatalf("offline peer with local phone: want 200, got %d %s", code, raw)
+	}
+	if len(list.Phones) != 1 || list.Phones[0].Host != wantLocal || len(list.Warnings) != 1 || !strings.Contains(list.Warnings[0], "Bravo") {
+		t.Fatalf("offline peer with local phone: got %+v", list)
+	}
+
+	// 3. Remove local phone access while B is offline: now returns non-200 error.
+	if err := r.a.s.st.ChangeAccess(store.PhoneMachine(myA56.ID), aLocal, owner, nil); err != nil {
+		t.Fatal(err)
+	}
+	code, raw = r.ir("GET", "/v1/internal/phones", nil)
+	if code == http.StatusOK || (!strings.Contains(raw, `"node_offline"`) && !strings.Contains(raw, `"node_sessions_down"`) && !strings.Contains(raw, `"unreachable"`)) {
+		t.Fatalf("offline peer without local phone: want error, got %d %s", code, raw)
+	}
+}

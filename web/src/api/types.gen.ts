@@ -4061,6 +4061,7 @@ export type PhoneFallback = typeof PhoneFallbackNotBuilt | typeof PhoneFallbackU
 export interface Phone {
   id: string;
   name: string;
+  host?: string;
   machine: string;
   machineName: string;
   serial: string;
@@ -4076,6 +4077,7 @@ export interface Phone {
 }
 export interface Phones {
   phones: Phone[];
+  warnings?: string[];
 }
 export interface AttachedPhone {
   serial: string;
