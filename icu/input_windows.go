@@ -317,13 +317,25 @@ func (in *winInput) wheel(pt FloatPoint, dx, dy int, keys uintptr) (err error) {
 		}
 		l := lparam(int32(math.Round(float64(sx)*s)), int32(math.Round(float64(sy)*s)))
 		withWheelHelper(sx, sy, side, func() {
-			if err = postAxes(l); err != nil {
-				return
+			// Keep vertical before horizontal to match Chromium's wheel routing order.
+			for _, axis := range []struct {
+				msg uint32
+				n   int
+			}{{wmMouseWheel, dy}, {wmMouseHWheel, dx}} {
+				if axis.n == 0 {
+					continue
+				}
+				var out uintptr
+				delta := uintptr(uint16(int16(axis.n * 120)))
+				if r, _, e := procSendMessageTimeout.Call(uintptr(h), uintptr(axis.msg), keys|delta<<16, l, smtoAbortIfHung, 250, uintptr(unsafe.Pointer(&out))); r == 0 {
+					if e == windows.ERROR_ACCESS_DENIED {
+						err = fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
+					} else {
+						err = fmt.Errorf("wheel %#x unconfirmed (%v); it may still be processed", axis.msg, e)
+					}
+					return
+				}
 			}
-			var out uintptr
-			procSendMessageTimeout.Call(uintptr(h), 0, 0, 0, smtoAbortIfHung, 250, uintptr(unsafe.Pointer(&out)))
-			time.Sleep(2 * time.Millisecond)
-			procSendMessageTimeout.Call(uintptr(h), 0, 0, 0, smtoAbortIfHung, 250, uintptr(unsafe.Pointer(&out)))
 		})
 	})
 	return err
@@ -416,7 +428,16 @@ func runWheelHelper(ch <-chan wheelHelperCmd, ready chan<- bool) {
 			procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg[0])))
 		}
 	}
-	for cmd := range ch {
+	tick := time.NewTicker(16 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		var cmd wheelHelperCmd
+		select {
+		case cmd = <-ch:
+		case <-tick.C:
+			drain()
+			continue
+		}
 		if cmd.show {
 			procSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(cmd.x), uintptr(cmd.y), uintptr(cmd.side), uintptr(cmd.side), swpNoActivate|swpShowWindow)
 		} else {

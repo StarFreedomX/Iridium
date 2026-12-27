@@ -570,7 +570,7 @@ func isChromiumTarget(child, root windows.HWND) bool {
 // ScrollNamed uses UIA ScrollPattern on modern non-Chromium windows when a
 // scrollable container is found under pt, falling back to WM_MOUSEWHEEL otherwise.
 func (in *winInput) ScrollNamed(pt FloatPoint, dx, dy int) (method string, ok bool, err error) {
-	if len(in.mods) > 0 || !isModernWindow(in.hwnd) {
+	if !isModernWindow(in.hwnd) {
 		return "", false, nil
 	}
 	physical(func() {
