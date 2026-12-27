@@ -173,10 +173,14 @@ func (in *winInput) childAt(pt FloatPoint) (windows.HWND, int32, int32, error) {
 	return h, int32(math.Round(float64(p[0]) * s)), int32(math.Round(float64(p[1]) * s)), nil
 }
 
+func elevatedError() error {
+	return fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
+}
+
 func post(h windows.HWND, msg uint32, w, l uintptr) error {
 	if r, _, err := procPostMessageW.Call(uintptr(h), uintptr(msg), w, l); r == 0 {
 		if err == windows.ERROR_ACCESS_DENIED {
-			return fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
+			return elevatedError()
 		}
 		return fmt.Errorf("PostMessage %#x: %v", msg, err)
 	}
@@ -267,7 +271,7 @@ func (in *winInput) wheel(pt FloatPoint, dx, dy int, keys uintptr) (err error) {
 			underRootR, _, _ := procGetAncestor.Call(uintptr(under), gaRoot)
 			needHelper = under == 0 || underPID != hPID || windows.HWND(underRootR) != windows.HWND(hRootR)
 		}
-		postAxes := func(l uintptr) error {
+		sendAxes := func(send func(msg uint32, w uintptr) error) error {
 			// Keep vertical before horizontal to match Chromium's wheel routing order.
 			for _, axis := range []struct {
 				msg uint32
@@ -277,7 +281,7 @@ func (in *winInput) wheel(pt FloatPoint, dx, dy int, keys uintptr) (err error) {
 					continue
 				}
 				delta := uintptr(uint16(int16(axis.n * 120)))
-				if e := post(h, axis.msg, keys|delta<<16, l); e != nil {
+				if e := send(axis.msg, keys|delta<<16); e != nil {
 					return e
 				}
 			}
@@ -285,7 +289,7 @@ func (in *winInput) wheel(pt FloatPoint, dx, dy int, keys uintptr) (err error) {
 		}
 		if !needHelper {
 			l := lparam(int32(math.Round(pt.X*s)), int32(math.Round(pt.Y*s)))
-			err = postAxes(l)
+			err = sendAxes(func(msg uint32, w uintptr) error { return post(h, msg, w, l) })
 			return
 		}
 		side := int32(1)
@@ -317,25 +321,16 @@ func (in *winInput) wheel(pt FloatPoint, dx, dy int, keys uintptr) (err error) {
 		}
 		l := lparam(int32(math.Round(float64(sx)*s)), int32(math.Round(float64(sy)*s)))
 		withWheelHelper(sx, sy, side, func() {
-			// Keep vertical before horizontal to match Chromium's wheel routing order.
-			for _, axis := range []struct {
-				msg uint32
-				n   int
-			}{{wmMouseWheel, dy}, {wmMouseHWheel, dx}} {
-				if axis.n == 0 {
-					continue
-				}
+			err = sendAxes(func(msg uint32, w uintptr) error {
 				var out uintptr
-				delta := uintptr(uint16(int16(axis.n * 120)))
-				if r, _, e := procSendMessageTimeout.Call(uintptr(h), uintptr(axis.msg), keys|delta<<16, l, smtoAbortIfHung, 250, uintptr(unsafe.Pointer(&out))); r == 0 {
+				if r, _, e := procSendMessageTimeout.Call(uintptr(h), uintptr(msg), w, l, smtoAbortIfHung, 250, uintptr(unsafe.Pointer(&out))); r == 0 {
 					if e == windows.ERROR_ACCESS_DENIED {
-						err = fmt.Errorf("target window is elevated (UAC/UIPI); run icu with matching privilege")
-					} else {
-						err = fmt.Errorf("wheel %#x unconfirmed (%v); it may still be processed", axis.msg, e)
+						return elevatedError()
 					}
-					return
+					return fmt.Errorf("wheel %#x unconfirmed (%v); it may still be processed", msg, e)
 				}
-			}
+				return nil
+			})
 		})
 	})
 	return err
@@ -355,7 +350,7 @@ var (
 )
 
 // withWheelHelper briefly reveals a 1x1 layered "Syn Visual Class" window at (x, y)
-// while wheel messages are posted and drained by a covered Chromium target, matching
+// while wheel messages are sent synchronously and awaited by a covered Chromium target, matching
 // Chromium's legacy touchpad routing exception without WS_EX_TRANSPARENT.
 func withWheelHelper(x, y, side int32, fn func()) {
 	wheelHelperMu.Lock()
