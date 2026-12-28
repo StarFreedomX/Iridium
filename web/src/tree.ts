@@ -293,7 +293,10 @@ export function buildTree(all: Session[], workspaces: Workspace[], unsorted: str
     const rows: Row[] = [];
     for (const s of sessions) {
       const p = groupPath(s);
-      const r = id && !root ? "" : under(p, root) ? rel(p, root) : p;
+      // Only directories under a group's bound root become subfolders; a channel whose cwd lies
+      // outside the root (rebound group, explicit cwd override, or pre-bind scratch) sits right
+      // under the group instead of spawning a raw absolute-path folder row.
+      const r = id ? (root && under(p, root) ? rel(p, root) : "") : under(p, root) ? rel(p, root) : p;
       if (r === "") {
         rows.push({ kind: "session", s });
         continue;

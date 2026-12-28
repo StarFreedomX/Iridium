@@ -227,6 +227,14 @@ describe("buildTree", () => {
     expect(t.workspaces[1]!.rows.map((r) => (r.kind === "session" ? r.s.id : `[${r.f.name}:${r.f.sessions.map((s) => s.id)}]`))).toEqual(["[one:e]", "[two:f]"]);
     expect(flat(t).map((s) => s.id)).toEqual(["a", "h", "b", "c", "d", "e", "f"]);
   });
+  test("a channel in a bound group with a cwd outside its root sits right under the group, not in a raw-path folder", () => {
+    const list = [
+      S("outside", "/w/other", { workspace: 1 }),
+      S("inside", "/w/ir/sub", { workspace: 1 }),
+    ];
+    const t = buildTree(list, ws, "未归类");
+    expect(t.workspaces[0]!.rows.map((r) => (r.kind === "session" ? r.s.id : `[${r.f.name}:${r.f.sessions.map((s) => s.id)}]`))).toEqual(["outside", "[sub:inside]"]);
+  });
   test("a folder in another under it, by its path there; the directories between in its name", () => {
     const list = [
       S("a", "/w/ir/web", { workspace: 1, updatedAt: 1 }),

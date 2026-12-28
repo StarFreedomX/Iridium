@@ -2477,20 +2477,17 @@ export const SessionRow = memo(function SessionRow({ s, groupOf, where, depth, f
         said ? (
           said.line
         ) : s.channel && s.needs ? (
-          <>
-            {at && <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")} </span>}
-            {myNeed ? (
-              <span className="inline-flex min-w-0 items-center gap-1 text-ink-2">
-                <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                <span className="truncate">{shownNeed.needs}</span>
-              </span>
-            ) : (
-              <span className="inline-flex min-w-0 items-center gap-1 text-ink-3">
-                <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
-                <span className="truncate">{shownNeed.needsNames?.length ? t("status.needsWho", { who: shownNeed.needsNames.join("、"), text: shownNeed.needs }) : shownNeed.needs}</span>
-              </span>
-            )}
-          </>
+          <span className={cn("flex min-w-0 items-center gap-1", myNeed ? "text-ink-2" : "text-ink-3")}>
+            {at && <span className="shrink-0 text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>}
+            <CornerDownRight size={11} className="shrink-0 text-ink-4" aria-hidden />
+            <span className="min-w-0 truncate">
+              {myNeed
+                ? shownNeed.needs
+                : shownNeed.needsNames?.length
+                  ? t("status.needsWho", { who: shownNeed.needsNames.join("、"), text: shownNeed.needs })
+                  : shownNeed.needs}
+            </span>
+          </span>
         ) : at ? (
           <>
             <span className="text-err">{t(at.everyone ? "row.atAll" : "row.atMe")}</span>
