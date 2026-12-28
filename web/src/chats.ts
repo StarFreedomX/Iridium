@@ -6,6 +6,7 @@
 import { api, queryClient, type First } from "./api/client";
 import type { AgentQuota, Block, Quota, DraftEvent, MessagePage, NewMember, Session, SessionState } from "./api/types.gen";
 import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
+import { webpagesQ } from "./chat/channel/webpages";
 import { overheard } from "./chat/channel/overhear";
 import { thumbSide } from "./chat/picdims";
 import { seedSpans } from "./chat/spans";
@@ -586,6 +587,7 @@ export function ahead(id: string, press = false, background = false): void {
     it.coming = firstScreen(id, it, { signal, ...prio } as RequestInit).finally(() => ((it.coming = undefined), (signal = undefined)));
   }
   if (!getCarried(`session:${id}`)) void stateAhead(id);
+  if (!background && !isFar(id) && mayPrefetch()) void queryClient.prefetchQuery(webpagesQ(id, { priority: "low" } as RequestInit));
   if (pressed) return;
   if (press && early?.id === id && early.it.coming) pressed = early.it.coming.then(() => void (pressed = undefined));
 }

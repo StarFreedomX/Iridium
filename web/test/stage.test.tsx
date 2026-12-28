@@ -234,6 +234,29 @@ describe("Unified StageKey & StageOverlay (ICU + interactive web pages)", () => 
     delete document.documentElement.dataset.theme;
   });
 
+  test("a shared page stays closed across its group and reopens in the same frame", async () => {
+    setViewport(false);
+    const qc = makeQC();
+    const shared: WebPage = {
+      id: "report", scope: "guild", target: "group", title: "Report", kind: "static",
+      access: "all", allowed: true, serve_url: "/w/report/", created_at: 1000, updated_at: 1000,
+    };
+    for (const id of ["a", "b"]) qc.setQueryData(["webpages", id], { pages: [shared] });
+    const draw = (id: string) =>
+      act(async () => root.render(<QueryClientProvider client={qc}><StageKey id={id} /><StageOverlay id={id} /></QueryClientProvider>));
+    const toggle = () => act(async () => box.querySelector<HTMLButtonElement>("[data-stage-trigger]")!.click());
+
+    await draw("a");
+    const first = box.querySelector("iframe");
+    expect(first).not.toBeNull();
+    await toggle();
+    await draw("b");
+    expect(box.querySelector("aside:not([inert])")).toBeNull();
+    await toggle();
+    expect(box.querySelectorAll("iframe")).toHaveLength(1);
+    expect(box.querySelector("aside:not([inert]) iframe")).toBe(first);
+  });
+
   test("a closed panel stays closed after a reload, and shows again only for a newer update", async () => {
     setViewport(false);
     const qc = makeQC();

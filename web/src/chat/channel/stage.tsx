@@ -14,7 +14,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { api } from "../../api/client";
 import type { WebPage } from "../../api/types.gen";
 import { Choose, type ChooseOption } from "../../choose";
@@ -26,22 +26,24 @@ import { errText, toast } from "../../toast";
 import { cn, MonitorCodeIcon, PHONE, PopoverPortal, PopSurface, Tip, useMedia } from "../../ui";
 import {
   closeInlineWebPage,
-  collapseStageOutside,
   dropFrames,
+  frameKey,
   hideStage,
+  openStage,
+  reconcileFrames,
+  reloadFrame,
   seeChannel,
   seeFrame,
   setStageExpanded,
   setStageSize,
   setStageTab,
-  toggleStage,
   useResolvedStage,
   useStageChannel,
   useStageFrames,
-  webpagesQ,
   type InlineStagePage,
   type StageSize,
 } from "./stagestate";
+import { webpagesQ } from "./webpages";
 
 const KEY_BAR = "g-press grid size-6 shrink-0 place-items-center rounded-md text-ink-2 hover:g-picked hover:text-ink disabled:opacity-40 pointer-coarse:size-7";
 
@@ -74,7 +76,8 @@ function appendStageParams(baseUrl: string, theme: "light" | "dark", layout: "de
     const u = new URL(baseUrl, window.location.origin);
     u.searchParams.set("theme", theme);
     u.searchParams.set("layout", layout);
-    if (rev > 0) u.searchParams.set("_r", String(rev));
+    // A static entry is already versioned and must revalidate. Keep its URL for a 304.
+    if (rev > 0 && !u.searchParams.has("_v")) u.searchParams.set("_r", String(rev));
     return u.pathname + u.search;
   } catch {
     return baseUrl;
@@ -98,7 +101,6 @@ export function StageKey({ id }: { id: string }) {
 
   if (!stage.hasWebPages) return null;
 
-  const defaultTab = stage.activeTab || stage.inlines[0]?.id || stage.channelPages[0]?.id || stage.guildPages[0]?.id || "";
   const label = stage.hasOnlyGuildPages ? `${t("stage.pages")} · ${t("stage.guildShared")}` : t("stage.pages");
 
   return (
@@ -109,7 +111,7 @@ export function StageKey({ id }: { id: string }) {
         aria-label={label}
         aria-pressed={stage.shown}
         {...ahead}
-        onClick={() => toggleStage(id, stage.shown, defaultTab, stage.latestAt)}
+        onClick={() => (stage.shown ? hideStage(id, stage.latestAt, stage.guildPages) : openStage(id, stage.activeTab))}
         className={cn(
           "g-press relative flex shrink-0 items-center justify-center gap-1 rounded-md hover:g-picked hover:text-ink",
           phone ? "h-9 min-w-8" : "h-8 min-w-8 pointer-coarse:h-10 pointer-coarse:min-w-10",
@@ -273,7 +275,7 @@ function AccessControl({ channelId, page }: { channelId: string; page: WebPage }
 /** Sandboxed iframe host that stays isolated on an opaque origin while syncing Iridium theme tokens.
  *  Its address is the one it was made with: a theme or a layout changed later is told to the page
  *  (injectWebPageRuntime, internal/server/routes_webpages.go), which loads nothing again. */
-function SandboxedWebFrame({
+const SandboxedWebFrame = memo(function SandboxedWebFrame({
   url,
   title,
   layout,
@@ -300,10 +302,16 @@ function SandboxedWebFrame({
     return () => obs.disconnect();
   }, [pushTheme]);
 
-  // Out of sight, it lets go of the keyboard.
+  const pushVisibility = useCallback(() => {
+    frameRef.current?.contentWindow?.postMessage({ type: "ir-stage-visibility", visible: shown && !document.hidden }, "*");
+  }, [shown]);
   useEffect(() => {
     if (!shown && document.activeElement === frameRef.current) frameRef.current?.blur();
-  }, [shown]);
+    pushVisibility();
+    if (!shown) return;
+    document.addEventListener("visibilitychange", pushVisibility);
+    return () => document.removeEventListener("visibilitychange", pushVisibility);
+  }, [shown, pushVisibility]);
 
   return (
     <iframe
@@ -312,11 +320,14 @@ function SandboxedWebFrame({
       src={src}
       sandbox="allow-scripts allow-forms allow-downloads allow-popups"
       referrerPolicy="no-referrer"
-      onLoad={pushTheme}
-      className={cn("absolute inset-0 block size-full border-0 bg-paper", !shown && "invisible")}
+      onLoad={() => {
+        pushTheme();
+        pushVisibility();
+      }}
+      className={cn("absolute inset-0 size-full border-0 bg-paper", shown ? "block" : "hidden invisible")}
     />
   );
-}
+});
 
 type PageSwitchItem = {
   id: string;
@@ -411,8 +422,7 @@ export function StageSeat({ id }: { id: string }) {
   return null;
 }
 
-/** The pages panels of the channel on screen and of those with frames kept, over the pane and not in
- *  it: a channel left unmounts, and a frame taken out of the document has to load again. */
+/** One panel outside the chat keeps the same frame across channels, even for a shared page. */
 export function StageLayer() {
   const at = useStageChannel();
   const frames = useStageFrames();
@@ -424,48 +434,42 @@ export function StageLayer() {
     const timer = setTimeout(() => dropFrames(Date.now() - idle), Math.min(wait, 2 ** 31 - 1));
     return () => clearTimeout(timer);
   }, [frames, idle]);
-  // Sorted, so that none is moved past another as one comes or goes: moved, its frames load again.
-  const ids = [...new Set([...frames.map((f) => f.channel), ...(at ? [at] : [])])].sort();
   return (
     <div className="pointer-events-none absolute inset-0 overflow-clip">
-      {ids.map((id) => (
-        <StageOverlay key={id} id={id} here={id === at} />
-      ))}
+      <StageOverlay id={at} />
     </div>
   );
 }
 
-/** Standalone interactive pages overlay of one channel (here: the one on screen):
- *  - Phone: full-pane direct open (zero mini-strip), single-line horizontal pill strip + full-width grouped drawer.
- *  - Desktop: right-anchored floating panel by default (matching ProcsWindow's crisp white floating aesthetic),
- *    sized by its edges, with a Maximize / Restore button; both remembered per channel. */
-export function StageOverlay({ id, here = true }: { id: string; here?: boolean }) {
+export function StageOverlay({ id }: { id: string }) {
   useLang();
   const qc = useQueryClient();
   const phone = useMedia(PHONE);
   const stage = useResolvedStage(id);
-  const [revs, setRevs] = useState<Record<string, number>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const asideRef = useRef<HTMLElement>(null);
   const [drag, setDrag] = useState<StageSize | null>(null);
   const size = drag ?? (stage.expanded ? null : stage.size);
 
-  const isOpen = here && stage.shown && !!stage.activeTab;
-  const latestAt = stage.latestAt;
-
+  const isOpen = stage.shown && !!stage.activeTab;
+  const { latestAt, guildPages, activeTab, pages, inlines, listed } = stage;
   const frames = useStageFrames();
-  const urlOf = (tab: string) => {
-    const page = stage.pages.find((p) => p.id === tab);
-    return (page ? page.allowed && page.serve_url : stage.inlines.find((x) => x.id === tab)?.url) || "";
-  };
-  const inSight = isOpen && urlOf(stage.activeTab) ? stage.activeTab : "";
-  useLayoutEffect(() => (inSight ? seeFrame(id, inSight) : undefined), [id, inSight]);
-  const tabs = frames.filter((f) => f.channel === id && urlOf(f.tab)).map((f) => f.tab);
-  if (inSight && !tabs.includes(inSight)) tabs.push(inSight);
+  const mounted: WebPage | undefined = pages.find((p) => p.id === activeTab);
+  const inline: InlineStagePage | undefined = mounted ? undefined : inlines.find((x) => x.id === activeTab);
+  const title = mounted?.title ?? inline?.title ?? "";
+  const serveURL = (mounted ? mounted.allowed && mounted.serve_url : inline?.url) || "";
+  const inSight = isOpen && serveURL ? frameKey(id, activeTab) : "";
+  useLayoutEffect(() => {
+    reconcileFrames(id, listed ? pages : undefined, inlines);
+  }, [id, listed, pages, inlines]);
+  useLayoutEffect(() => {
+    if (inSight) return seeFrame(id, activeTab, serveURL, title);
+  }, [id, inSight, activeTab, serveURL, title]);
 
   // Close drawer when switching channels, viewport, or closing overlay.
   useEffect(() => {
     setDrawerOpen(false);
+    setDrag(null);
   }, [id, phone, isOpen]);
 
   useEffect(() => {
@@ -476,13 +480,13 @@ export function StageOverlay({ id, here = true }: { id: string; here?: boolean }
       if (!target) return;
       if (asideRef.current?.contains(target)) return;
       if (target.closest("[data-stage-trigger], [data-overlay-keep], [role='listbox'], [role='dialog'], [role='alertdialog']")) return;
-      collapseStageOutside(id, latestAt);
+      hideStage(id, latestAt, guildPages);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.key !== "Escape") return;
       if (document.querySelector("[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']")) return;
       e.preventDefault();
-      hideStage(id, latestAt);
+      hideStage(id, latestAt, guildPages);
     };
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown);
@@ -490,7 +494,7 @@ export function StageOverlay({ id, here = true }: { id: string; here?: boolean }
       document.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [isOpen, id, latestAt]);
+  }, [isOpen, id, latestAt, guildPages]);
 
   // Build ordered page items: current channel (inline + mounted channel) first, then guild shared.
   const { channelItems, guildItems, allItems } = useMemo(() => {
@@ -520,15 +524,8 @@ export function StageOverlay({ id, here = true }: { id: string; here?: boolean }
     return { channelItems: ch, guildItems: gu, allItems: [...ch, ...gu] };
   }, [stage.inlines, stage.channelPages, stage.guildPages]);
 
-  // Put away with frames kept, it stays where it is, out of sight.
-  if (!isOpen && !tabs.length) return null;
+  if (!isOpen && !frames.length) return null;
 
-  const mounted: WebPage | undefined = stage.pages.find((p) => p.id === stage.activeTab);
-  const inline: InlineStagePage | undefined = !mounted ? stage.inlines.find((x) => x.id === stage.activeTab) : undefined;
-  if (!mounted && !inline) return null;
-
-  const title = mounted ? mounted.title : inline!.title;
-  const serveURL = urlOf(stage.activeTab);
   const isGuild = mounted?.scope === "guild";
   const isRunning = mounted?.kind === "service" && mounted.proc_state === "running";
   const kindTag = mounted
@@ -565,8 +562,8 @@ export function StageOverlay({ id, here = true }: { id: string; here?: boolean }
       aria-label={title}
       inert={!isOpen}
       className={cn(
-        isOpen ? "g-fade pointer-events-auto" : "invisible",
-        "absolute flex flex-col overflow-hidden bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] select-none",
+        isOpen ? "g-fade pointer-events-auto flex" : "hidden invisible",
+        "absolute flex-col overflow-hidden bg-paper shadow-[0_0_0_0.5px_var(--edge),var(--shadow-float)] select-none",
         phone
           ? "inset-x-2 top-11.5 bottom-[var(--phone-stage-foot)] z-45 rounded-xl"
           : cn(
@@ -671,13 +668,13 @@ export function StageOverlay({ id, here = true }: { id: string; here?: boolean }
         )}
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {mounted?.can_manage && !phone && <AccessControl channelId={id} page={mounted} />}
+          {isOpen && mounted?.can_manage && !phone && <AccessControl channelId={id} page={mounted} />}
           {serveURL && (
             <Tip label={t("stage.reload")} side="bottom">
               <button
                 type="button"
                 aria-label={t("stage.reload")}
-                onClick={() => setRevs((r) => ({ ...r, [stage.activeTab]: (r[stage.activeTab] ?? 0) + 1 }))}
+                onClick={() => reloadFrame(inSight)}
                 className={KEY_BAR}
               >
                 <RotateCw size={12} />
@@ -816,14 +813,14 @@ export function StageOverlay({ id, here = true }: { id: string; here?: boolean }
 
       {/* Live Page Body */}
       <div className="relative min-h-0 flex-1">
-        {tabs.map((tab) => (
+        {frames.map((frame) => (
           <SandboxedWebFrame
-            key={`${tab}|${urlOf(tab)}|${revs[tab] ?? 0}`}
-            url={urlOf(tab)}
-            title={allItems.find((it) => it.id === tab)?.title ?? ""}
+            key={`${frame.key}|${frame.url}|${frame.rev}`}
+            url={frame.url}
+            title={frame.title}
             layout={phone ? "phone" : "desktop"}
-            rev={revs[tab] ?? 0}
-            shown={tab === inSight}
+            rev={frame.rev}
+            shown={frame.key === inSight && frame.url === serveURL}
           />
         ))}
         {mounted && !mounted.allowed ? (

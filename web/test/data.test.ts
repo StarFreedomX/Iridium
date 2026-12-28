@@ -97,15 +97,15 @@ describe("the event stream", () => {
   test("names the open session's own, then its other agents', never more than the server takes", () => {
     // A channel's other agents after the open session's own, never past what a stream carries
     // (the server's api.MaxWatch, 512: 40 here once, a channel of many agents missed states).
-    expect(keysFor("a", ["session:b", "session:a"]).slice(-6)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a", "session:b"]);
+    expect(keysFor("a", ["session:b", "session:a"]).slice(-7)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a", "webpages:a", "session:b"]);
     const many = Array.from({ length: 300 }, (_, i) => [`session:m${i}`, `context:m${i}`]).flat();
     const keys = keysFor("a", many);
     expect(keys).toHaveLength(MaxWatch);
     expect(keys).toContain("session:m200");
     // The open chat's own are never cut for more.
     const base = keysFor(null).length;
-    expect(keys.slice(base, base + 5)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a"]);
-    expect(keysFor("a").slice(-5)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a"]);
+    expect(keys.slice(base, base + 6)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a", "webpages:a"]);
+    expect(keysFor("a").slice(-6)).toEqual(["session:a", "context:a", "viewers:a", "reads:a", "cu:a", "webpages:a"]);
     expect(streamURL()).toMatch(/^wss?:\/\/.*\/v1\/events$/);
   });
 });

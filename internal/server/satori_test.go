@@ -372,8 +372,9 @@ func TestWatchKeep(t *testing.T) {
 	watch := func(keys ...string) { w.send(satori.OpWatch, satori.Watch{Keys: keys}) }
 	next("list")
 	next("session:a")
-	watch("list", "session:b")
+	watch("list", "session:b", "webpages:b")
 	next("session:b")
+	next("webpages:b")
 	l.s.hub.Set("session:a", api.SessionState{Session: api.Session{ID: "a"}})
 	l.s.hub.Set("list", []api.Session{{ID: "changed"}})
 	next("list")

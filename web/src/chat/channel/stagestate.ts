@@ -1,14 +1,14 @@
 // Per-channel interactive web pages state (mounted static/service pages and ephemeral inline HTML
 // cards opened from chat messages). Independent from ICU desktop screen (custream.ts / cuscreen.tsx)
 // so Desktop and Pages never share one hijacked icon or mixed dropdown.
-import { createContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { createContext, useEffect, useMemo, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "../../api/client";
 import { useQuery } from "../../api/query";
 import type { CULiveState, WebPage, WebPageSignal } from "../../api/types.gen";
 import { rowIn, useCarried, useList } from "../../store";
 import { farNode, isFar } from "../../node";
 import { useStates } from "./gate";
+import { webpagesQ } from "./webpages";
 import { phaseOf } from "./workstate";
 
 /** Channel ID hosting a mounted <StageOverlay>; empty outside ChannelPage. */
@@ -191,38 +191,31 @@ export function setStageSize(id: string, size: StageSize | null) {
   patchState(id, { size, expanded: false });
 }
 
-/** Hide the channel's pages overlay while preserving the channel's remembered desktop size preference. */
-export function hideStage(id: string, latestWebPageAt = 0) {
-  const prev = getState(id);
-  patchState(id, {
-    open: false,
-    dismissedAt: Math.max(prev.dismissedAt, latestWebPageAt),
-  });
+/** A shared page closed in one channel stays closed throughout its group. */
+export function hideStage(id: string, latestAt = 0, shared: WebPage[] = []) {
+  if (shared.length) {
+    const group = "guild:" + shared[0]!.target;
+    patchState(group, { dismissedAt: Math.max(getState(group).dismissedAt, ...shared.map((p) => p.updated_at)) });
+  }
+  patchState(id, { open: false, dismissedAt: Math.max(getState(id).dismissedAt, latestAt) });
 }
 
-/** Dismiss the pages overlay on outside click while preserving the channel's remembered desktop size preference. */
-export function collapseStageOutside(id: string, latestWebPageAt = 0) {
-  const prev = getState(id);
-  patchState(id, {
-    open: false,
-    dismissedAt: Math.max(prev.dismissedAt, latestWebPageAt),
-  });
-}
-
-/** A page's frame, kept with all it holds (its place, what was typed, its connection) from its
- *  first opening until it has been out of sight as long as 空闲停止 says, as an idle agent is. */
-export interface StageFrame {
+interface StageFrame {
+  key: string;
   channel: string;
   tab: string;
-  /** When it went out of sight (its tab, its panel or its channel left); 0 while in sight. */
+  title: string;
+  url: string;
+  rev: number;
+  /** Time it left the screen; 0 for the one in sight. */
   leftAt: number;
 }
 
-/** In the order opened, and only ever added to or taken from: a frame moved in the document loads
- *  again. */
+// One fixed parent in the document. Moving an iframe, even to sort by recency, reloads it.
+const MAX_HIDDEN = 8;
 let frames: StageFrame[] = [];
-/** The channel whose page is on screen; "" for none (home, a record). */
 let channelAt = "";
+let settling = "";
 
 const watch = (cb: () => void) => {
   subs.add(cb);
@@ -231,30 +224,62 @@ const watch = (cb: () => void) => {
 export const useStageFrames = () => useSyncExternalStore(watch, () => frames);
 export const useStageChannel = () => useSyncExternalStore(watch, () => channelAt);
 
-/** The frame is in sight, till the function returned is called. */
-export function seeFrame(channel: string, tab: string): () => void {
-  const mark = (leftAt: number) => {
-    frames = frames.map((f) => (f.channel === channel && f.tab === tab ? { ...f, leftAt } : f));
+/** Mounted page IDs are unique across channels; inline refs belong to one chat. */
+export const frameKey = (id: string, tab: string) => tab.startsWith("inline:") ? id + "/" + tab : tab;
+
+export function seeFrame(channel: string, tab: string, url: string, title: string) {
+  const key = frameKey(channel, tab);
+  const old = frames.find((f) => f.key === key);
+  const frame = { key, channel, tab, title, url, rev: old?.url === url ? old.rev : 0, leftAt: 0 };
+  frames = old ? frames.map((f) => (f === old ? frame : f)) : [...frames, frame];
+  emit();
+  return () => {
+    frames = frames.map((f) => (f.key === key ? { ...f, leftAt: Date.now() } : f));
+    const hidden = frames.filter((f) => f.leftAt);
+    if (hidden.length > MAX_HIDDEN) {
+      const oldest = hidden.reduce((a, b) => a.leftAt <= b.leftAt ? a : b);
+      frames = frames.filter((f) => f !== oldest);
+    }
     emit();
   };
-  if (!frames.some((f) => f.channel === channel && f.tab === tab)) frames = [...frames, { channel, tab, leftAt: 0 }];
-  mark(0);
-  return () => mark(Date.now());
 }
 
-/** Lets go of the frames out of sight since before then. */
+export function reloadFrame(key: string) {
+  frames = frames.map((f) => (f.key === key ? { ...f, rev: f.rev + 1 } : f));
+  emit();
+}
+
+/** Remove closed inline cards and obsolete frames, without fetching a hidden replacement. */
+export function reconcileFrames(id: string, pages: WebPage[] | undefined, inlines: InlineStagePage[]) {
+  const kept = frames.filter((f) => {
+    if (f.tab.startsWith("inline:")) return f.channel !== id || inlines.some((x) => x.id === f.tab && x.url === f.url);
+    if (!pages) return true;
+    const page = pages.find((p) => p.id === f.tab);
+    return page ? page.allowed && page.serve_url === f.url : f.channel !== id;
+  });
+  if (kept.length !== frames.length) {
+    frames = kept;
+    emit();
+  }
+}
+
 export function dropFrames(before: number) {
   frames = frames.filter((f) => !f.leftAt || f.leftAt > before);
   emit();
 }
 
-/** The channel's page is on screen, till the function returned is called. */
+/** Delay only automatic opening. A press opens right away, even while the channel settles. */
 export function seeChannel(id: string): () => void {
-  channelAt = id;
+  channelAt = settling = id;
   emit();
+  const timer = setTimeout(() => {
+    settling = "";
+    emit();
+  }, 350);
   return () => {
+    clearTimeout(timer);
     if (channelAt !== id) return;
-    channelAt = "";
+    channelAt = settling = "";
     emit();
   };
 }
@@ -296,14 +321,6 @@ export function useCUAgentRunning(id: string, live?: CULiveState): boolean {
   return false;
 }
 
-export function toggleStage(id: string, currentlyShown: boolean, defaultTab: string, latestWebPageAt = 0) {
-  if (currentlyShown) {
-    hideStage(id, latestWebPageAt);
-  } else {
-    openStage(id, defaultTab);
-  }
-}
-
 /** As a page reload: what was in memory goes, what is stored stays. */
 export function reloadStageStateForTest() {
   states.clear();
@@ -313,6 +330,7 @@ export function reloadStageStateForTest() {
 export function resetStageStateForTest() {
   states.clear();
   frames = [];
+  channelAt = settling = "";
   try {
     const keys: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
@@ -326,47 +344,31 @@ export function resetStageStateForTest() {
   emit();
 }
 
-export const webpagesQ = (id: string) => ({
-  queryKey: ["webpages", id] as const,
-  queryFn: () => api.webpages({ channel: id }),
-  staleTime: 10_000,
-});
+const NO_PAGES: WebPage[] = [];
 
-/** Fetches and tracks interactive web pages mounted to channel `id` (including its guild's pages),
- *  automatically refreshing when the server carries a new `webpages:<id>` signal. */
-export function useChannelWebPages(id: string) {
+/** A watch starts with a snapshot, which can race the list prefetched for this channel.
+ *  Compare with that list, not a previous channel's revision or the browser's clock. */
+function useChannelWebPages(id: string) {
   const qc = useQueryClient();
-  const far = isFar(id);
-  const sig = useCarried<WebPageSignal>(`webpages:${id}`);
-  const lastRevRef = useRef<number>(sig?.rev ?? 0);
-
+  const local = !!id && !isFar(id);
+  const sig = useCarried<WebPageSignal>(local ? `webpages:${id}` : null);
+  const q = useQuery({ ...webpagesQ(id), enabled: local });
+  const data = local ? q.data : undefined;
+  const pages = data?.pages ?? NO_PAGES;
+  const latestAt = Math.max(0, ...pages.map((p) => p.updated_at));
   useEffect(() => {
-    if (far || !sig?.rev) return;
-    if (sig.rev !== lastRevRef.current) {
-      lastRevRef.current = sig.rev;
-      void qc.invalidateQueries({ queryKey: ["webpages", id] });
-    }
-  }, [far, id, qc, sig?.rev]);
+    if (!sig || !data || q.isFetching || q.isError || sig.rev === data.seenRev) return;
+    if (sig.count === pages.length && (sig.latest_at ?? 0) === latestAt) return;
+    void qc.invalidateQueries({ queryKey: ["webpages", id] }, { cancelRefetch: false });
+  }, [sig, data, q.isFetching, q.isError, pages, latestAt, qc, id]);
 
-  const q = useQuery({
-    ...webpagesQ(id),
-    enabled: !far && !!id,
-  });
-
-  const pages: WebPage[] = q.data?.pages ?? [];
-  const latestAt = Math.max(sig?.latest_at ?? 0, ...pages.map((p) => p.updated_at || 0));
-
-  return { pages, signal: sig, latestAt, query: q };
+  return { pages, latestAt, listed: !!data };
 }
 
 /** Resolves visibility, channel vs guild grouping, count, and active tab for channel web pages & inline HTML. */
 export function useResolvedStage(id: string) {
-  const far = isFar(id);
-  const { pages: rawPages, latestAt } = useChannelWebPages(id);
+  const { pages, latestAt, listed } = useChannelWebPages(id);
   const st = useStageState(id);
-
-  // A Link's mounted pages are not listed here; the HTML files opened from its messages are.
-  const pages = far ? [] : rawPages;
   const inlines = st.inlines;
   const channelPages = useMemo(() => pages.filter((p) => p.scope !== "guild"), [pages]);
   const guildPages = useMemo(() => pages.filter((p) => p.scope === "guild"), [pages]);
@@ -376,7 +378,10 @@ export function useResolvedStage(id: string) {
   const hasOnlyGuildPages = !hasChannelPages && guildPages.length > 0;
 
   // Shown by itself only for a page put up or updated since the user last closed it.
-  const shown = hasWebPages && (st.open || (pages.length > 0 && latestAt > st.dismissedAt));
+  const shared = useStageState(guildPages.length ? "guild:" + guildPages[0]!.target : "");
+  const waiting = useSyncExternalStore(watch, () => !!id && settling === id);
+  const newer = (p: WebPage) => p.updated_at > st.dismissedAt && (p.scope !== "guild" || p.updated_at > shared.dismissedAt);
+  const shown = hasWebPages && (st.open || (!waiting && pages.some(newer)));
 
   const validTab = (tab: string): boolean => {
     if (!tab) return false;
@@ -397,6 +402,7 @@ export function useResolvedStage(id: string) {
 
   return {
     pages,
+    listed,
     channelPages,
     guildPages,
     inlines,
