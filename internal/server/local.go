@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"net/http"
@@ -219,16 +220,31 @@ func (s *Server) localPerson(req api.LocalLogin) (gate.EndpointInfo, error) {
 }
 
 // localLogin is POST /v1/internal/local/login: this machine's own window or ir, in person, logs in
-// as a person (api.LocalLogin). ir is given the token; the page, its cookie.
+// as a person (api.LocalLogin). On a gated instance with existing logins, ir on the socket gets a
+// login only after a signed-in device picks its number (StartLocalCLI / PollLocalCLI).
 func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
 	if !c.Host() || c.byAgent() || c.script != "" {
 		s.forbid(w, r, &access.Denied{What: "logging in at this machine", Need: access.NeedHost, Rule: "in person"})
 		return
 	}
+	if c.ownTerm {
+		s.forbid(w, r, &access.Denied{What: "logging in at this machine", Need: access.NeedRule, Rule: ownTermRule})
+		return
+	}
 	var req api.LocalLogin
 	if !readJSON(w, r, &req) {
 		return
+	}
+	if c.socket && !req.Window {
+		if req.Login != "" {
+			s.forbid(w, r, &access.Denied{What: "logging in at this machine", Need: access.NeedLogin, Rule: "approve ir login on a signed-in device, or issue a link with ir login link"})
+			return
+		}
+		if web := s.web(); web != nil && web.Public() && len(s.people(false)) > 0 {
+			s.localSocketGatedLogin(w, r, web, req)
+			return
+		}
 	}
 	info, err := s.localPerson(req)
 	var several errSeveral
@@ -265,6 +281,60 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, webapp.LocalLoginCookieOf(tok, sess.ExpiresAt))
 	}
 	reply(w, http.StatusOK, out)
+}
+
+func (s *Server) localSocketGatedLogin(w http.ResponseWriter, r *http.Request, web *webapp.Web, req api.LocalLogin) {
+	if req.Name != "" || (req.ID == "" && req.Verifier == "") {
+		s.forbid(w, r, &access.Denied{What: "logging in at this machine", Need: access.NeedLogin, Rule: "approve ir login on a signed-in device, or issue a link with ir login link"})
+		return
+	}
+	if req.ID != "" {
+		status, loginID := web.PollLocalCLI(req.ID, req.Secret)
+		switch status {
+		case "expired":
+			refuse(w, fault.Expired, "login request expired")
+		case "pending":
+			reply(w, http.StatusAccepted, api.LocalLoginReply{Pending: true, ID: req.ID})
+		case "denied":
+			refuse(w, fault.Declined, "login denied")
+		case "allowed":
+			info, ok := s.gate().Endpoint(loginID)
+			if !ok || info.Kind != gate.KindPanel || info.ApprovedAt.IsZero() {
+				refuse(w, fault.Expired, "login request expired")
+				return
+			}
+			platform := hostName + " · ir"
+			tok, sess, err := web.LocalDevice(info.ID, platform)
+			if err != nil {
+				s.error(w, r, err)
+				return
+			}
+			s.logf("server: %s logged in at this machine (%s)", info.Name, platform)
+			s.terminalsChanged()
+			reply(w, http.StatusOK, api.LocalLoginReply{Login: info.ID, Name: info.Name, Device: sess.ID, Token: tok})
+		}
+		return
+	}
+	v, err := base64.RawURLEncoding.DecodeString(req.Verifier)
+	if err != nil || len(v) != sha256.Size {
+		refuse(w, fault.BadRequest, "invalid verifier")
+		return
+	}
+	id, code, number, appURL, err := web.StartLocalCLI(hostName, v)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	if appURL == "" {
+		appURL = s.localBase() + "/_ir/app?id=" + id
+	}
+	reply(w, http.StatusAccepted, api.LocalLoginReply{
+		Pending: true,
+		ID:      id,
+		Code:    code,
+		Number:  number,
+		URL:     appURL,
+	})
 }
 
 // localLoginNow is GET /v1/internal/local/login: the local login this machine's own way in came

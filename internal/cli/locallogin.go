@@ -1,17 +1,23 @@
 package cli
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	irjoin "github.com/kumoSleeping/iridium/internal/computer/join"
@@ -21,9 +27,10 @@ import (
 // ir login at this computer's own Iridium (docs/web.md "命令行", docs/node.md "本机"; kumo,
 // 2026-12-07: no owner). ir on the socket is the machine's own account: it runs the machine
 // (start, stop, settings, reading) and speaks as no one. ir login, with no address or this
-// Iridium's own, makes it a person here: a device's login of theirs (本机登录), asked for over
-// the socket (POST internal/local/login) with no code to check, as the socket is this account's
-// alone. Its token is kept in a file only this user reads, by the socket it is for, and sent with
+// Iridium's own, makes it a person here: a device's login of theirs (本机登录). When the daemon is
+// gated and already has logins, a signed-in device approves it by number matching (/_ir/app), as
+// ir login <address> does; in local-only mode or before any login exists, the socket logs in at
+// once. Its token is kept in a file only this user reads, by the socket it is for, and sent with
 // what ir asks on that socket (X-Iridium-Login); the person's devices list it and remove it.
 
 // headerLocalLogin is ir's local login on the socket (server.HeaderLocalLogin).
@@ -115,20 +122,52 @@ func ownAddress(arg string) bool {
 	return loop && port != "" && p.Port() == port
 }
 
-// localLoginCmd is ir login at this computer's own Iridium: as (--as) the person named, or, none
-// named, the one there is.
-func localLoginCmd(as string, stdout, stderr io.Writer) int {
+// localLoginCmd is ir login at this computer's own Iridium: approved on a signed-in device when
+// gated with existing logins, else the sole non-guest login (or a new first login).
+func localLoginCmd(stdout, stderr io.Writer) int {
 	e := newEnv(stdout, stderr)
 	e.person = true
 	old, had := keptLocal(e.sock)
+
+	secret := make([]byte, 32)
+	_, _ = rand.Read(secret)
+	sec := base64.RawURLEncoding.EncodeToString(secret)
+	sum := sha256.Sum256([]byte(sec))
+	verifier := base64.RawURLEncoding.EncodeToString(sum[:])
+
 	var got api.LocalLoginReply
-	if err := e.do("POST", "/v1/internal/local/login", api.LocalLogin{Login: as}, &got); err != nil {
-		var ae *apiError
-		if errors.As(err, &ae) && ae.status == 409 {
-			fmt.Fprintf(stderr, "ir login: %s (ir login --as <name>)\n", ae.msg)
-			return 1
-		}
+	if err := e.do("POST", "/v1/internal/local/login", api.LocalLogin{Verifier: verifier}, &got); err != nil {
 		return failed(stderr, "login", err)
+	}
+	if got.Pending {
+		pick := got.Code
+		if got.Number > 0 {
+			pick = strconv.Itoa(got.Number)
+		}
+		fmt.Fprintf(stdout, "在已登录的设备上打开 %s\n选择 %s\n", got.URL, pick)
+		ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
+		defer cancel()
+		id := got.ID
+		for got.Pending {
+			select {
+			case <-ctx.Done():
+				return failed(stderr, "login", errors.New("已过期"))
+			case <-time.After(loginPoll):
+			}
+			got = api.LocalLoginReply{}
+			if err := e.do("POST", "/v1/internal/local/login", api.LocalLogin{ID: id, Secret: sec}, &got); err != nil {
+				var ae *apiError
+				if errors.As(err, &ae) {
+					switch ae.status {
+					case http.StatusNotFound:
+						return failed(stderr, "login", errors.New("已过期"))
+					case http.StatusForbidden:
+						return failed(stderr, "login", errors.New("已拒绝"))
+					}
+				}
+				got.Pending = true
+			}
+		}
 	}
 	if had && old.Device != got.Device { // the login kept before goes, as its token is sent still
 		_ = e.do("DELETE", "/v1/internal/local/login", nil, nil)

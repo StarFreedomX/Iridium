@@ -472,15 +472,17 @@ func (s *Server) scriptsChanged(string) {
 // did (seq, its words text, said by member under name), the arguments of a command, the event
 // of a line, and where on the channel's run it goes (lk).
 type scriptJob struct {
-	trigger string
-	seq     int64
-	text    string
-	member  string
-	name    string
-	args    string
-	event   *channel.Event
-	lk      relay.Link
-	caller  *caller
+	trigger  string
+	seq      int64
+	text     string
+	member   string
+	name     string
+	args     string
+	event    *channel.Event
+	lk       relay.Link
+	caller   *caller
+	scriptID string
+	pid      int
 }
 
 // scriptRuns keeps one run of a script at a time, and at most one waiting behind it: the
@@ -587,6 +589,7 @@ func (s *Server) runScript(x store.Script, j scriptJob) store.ScriptRun {
 		s.scriptsChanged(x.Channel)
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), ScriptTimeout)
+	j.scriptID = x.Channel + "/" + x.Name
 	s.scripts.mu.Lock()
 	if s.scripts.active == nil {
 		s.scripts.active = map[string]map[*scriptJob]context.CancelFunc{}
@@ -647,7 +650,13 @@ func (s *Server) runScript(x store.Script, j scriptJob) store.ScriptRun {
 	cmd.Stdin = bytes.NewReader(stdin)
 	out, errs := &cmdline.Output{Max: scriptOutMax}, &cmdline.Output{Max: scriptErrMax}
 	cmd.Stdout, cmd.Stderr = out, errs
-	err = cmd.Run()
+	err = cmd.Start()
+	if err == nil {
+		s.scripts.mu.Lock()
+		j.pid = cmd.Process.Pid
+		s.scripts.mu.Unlock()
+		err = cmd.Wait()
+	}
 	run.Out, run.Err = out.Text(), errs.Text()
 	var exit *exec.ExitError
 	switch {

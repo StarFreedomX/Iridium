@@ -164,8 +164,13 @@ func (s *Server) appRoutes(mux *http.ServeMux) {
 	// local window itself: one that asks for this machine's cookie over the network is the hole it
 	// closes again.
 	mux.HandleFunc("POST /v1/internal/public/local", func(w http.ResponseWriter, r *http.Request) {
-		if !callerOf(r).machine() {
+		c := callerOf(r)
+		if !c.machine() {
 			s.forbid(w, r, &access.Denied{What: "reading this machine's way in", Need: access.NeedHost})
+			return
+		}
+		if c.ownTerm {
+			s.forbid(w, r, &access.Denied{What: "reading this machine's way in", Need: access.NeedRule, Rule: ownTermRule})
 			return
 		}
 		web := s.web()

@@ -1263,7 +1263,7 @@ func (s *Server) termScope(in term.Info, argv []string) []string {
 	if !ok {
 		return argv
 	}
-	return sc.Scope(platform.Unit{Name: "iridium-term-" + randHex(6), Argv: argv, Work: platform.WorkAgent, For: s.m.WorkFor(in.Session, in.Opener)})
+	return sc.Scope(platform.Unit{Name: "iridium-term-" + in.ID + "-" + randHex(4), Argv: argv, Work: platform.WorkAgent, For: s.m.WorkFor(in.Session, in.Opener)})
 }
 
 // commandCaller restores the route of the ir that opened t. A terminal

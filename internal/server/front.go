@@ -61,9 +61,13 @@ func newFront(tcp, unix net.Listener, tcpH, unixH http.Handler) *Front {
 		f.Use(tcpH, unixH)
 	}
 	for i := range 2 {
+		var connCtx func(context.Context, net.Conn) context.Context
+		if i == 1 {
+			connCtx = withSocketPeer
+		}
 		// Requests' contexts end with the run (Close), so event streams close at once rather than
 		// hold the shutdown.
-		f.servers[i] = &http.Server{Handler: f.handler(i), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return base }}
+		f.servers[i] = &http.Server{Handler: f.handler(i), ReadHeaderTimeout: 10 * time.Second, BaseContext: func(net.Listener) context.Context { return base }, ConnContext: connCtx}
 	}
 	if tcp != nil {
 		f.serveTCP(tcp, 0)

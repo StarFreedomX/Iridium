@@ -78,10 +78,10 @@ examples:
   ir github                    the bound logins, * this turn's
   ir github gh pr list         gh as this turn's person
 `,
-	"login": `usage: ir login [<address>] [--as <name>] | ir login link <login>
+	"login": `usage: ir login [<address>] | ir login link <login>
   No address: this terminal as a login of this Iridium (till then ir here speaks as no one);
-  --as picks one. An address: this terminal logged in at that Iridium: open the page it prints
-  on a device logged in there and pick the number it shows.
+  when public login is on, open the page it prints on a device logged in here and pick the
+  number it shows. An address: this terminal logged in at that Iridium the same way.
   link: a one-time link (10 minutes) that logs one more device in as <login>; it needs the
   public address, and a person at this machine's own terminal (not this Iridium's web terminal).
 examples:

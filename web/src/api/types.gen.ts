@@ -1213,29 +1213,36 @@ export interface SetMaster {
 }
 /**
  * LocalLogin is POST /v1/internal/local/login (docs/node.md "本机"): this machine's own window or
- * ir logs in as a person, a local login of theirs (本机登录). Login: an approved login of this node,
- * by its ID or name; else Name: the login of that name, or a new one so named (Avatar its face);
- * neither: the one login not a guest there is, or a new one named after the system account.
+ * ir logs in as a person, a local login of theirs (本机登录). On the page (not gated, or with the
+ * local window's cookie), Login names an approved login of this node, else Name names one or makes
+ * a new one (Avatar its face); neither picks the sole non-guest login or makes the first one. On a
+ * gated instance with existing logins, ir on the socket sends Verifier to start a device-approval
+ * request and polls with ID and Secret until a signed-in device picks its number.
  */
 export interface LocalLogin {
   login?: string;
   name?: string;
   avatar?: string;
-  /**
-   * Window: the desktop app asks for its window, over the socket (its device is this computer,
-   * not its ir).
-   */
   window?: boolean;
+  verifier?: string;
+  id?: string;
+  secret?: string;
 }
 /**
- * LocalLoginReply is the local login made, or the one asked about (GET): its login, the
- * device's login it is (Device), and to ir on the socket alone, its token (the page gets a cookie).
+ * LocalLoginReply is the local login made, the one asked about (GET), or a pending device-approval
+ * request on a gated instance (Pending): its login, the device's login it is (Device), and to ir
+ * on the socket alone, its token (the page gets a cookie).
  */
 export interface LocalLoginReply {
-  login: string;
-  name: string;
-  device: string;
+  login?: string;
+  name?: string;
+  device?: string;
   token?: string;
+  pending?: boolean;
+  id?: string;
+  code?: string;
+  number?: number /* int */;
+  url?: string;
 }
 /**
  * Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind

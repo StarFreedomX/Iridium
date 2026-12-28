@@ -59,6 +59,7 @@ type caller struct {
 	record string
 	// ownTerm: the local ir runs in a terminal of this Iridium's own (HeaderTerm names one).
 	ownTerm       bool
+	peerBound     bool // kernel socket peer belongs to a managed session or command terminal
 	commandTerm   string
 	commandSocket bool // a host command whose terminal and opener were checked on the unix socket
 	linkCommand   *term.LinkCommand
@@ -171,8 +172,29 @@ func (s *Server) withAgent(next http.Handler) http.Handler {
 func (s *Server) socketHandler(mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c := caller{Identity: gate.HostIdentity, socket: true, agent: r.Header.Get(HeaderAgent) != "", session: r.Header.Get(HeaderSession)}
+		peer := s.resolveSocketPeer(socketPeerPID(r.Context()))
+		if peer.other && !c.byAgent() && r.Header.Get(HeaderScript) == "" {
+			refuse(w, fault.NoPermission, "managed background processes cannot act in person on "+s.ownName())
+			return
+		}
 		// A script's ir: no agent's session, whatever the environment it was run in said.
-		if sc := r.Header.Get(HeaderScript); sc != "" {
+		if peer.script != "" {
+			if sc := r.Header.Get(HeaderScript); sc != "" && sc != peer.script {
+				refuse(w, fault.NoPermission, "script mismatch on "+s.ownName())
+				return
+			}
+			x, ok := s.scriptOfCaller(caller{script: peer.script})
+			if !ok {
+				refuse(w, fault.NoPermission, "the script is no longer running on "+s.ownName())
+				return
+			}
+			scCaller := s.activeScriptCaller(x)
+			c = caller{Identity: scCaller.Identity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
+		} else if sc := r.Header.Get(HeaderScript); sc != "" {
+			if peer.term != nil || peer.session != "" {
+				refuse(w, fault.NoPermission, "cannot claim a script from a session or terminal on "+s.ownName())
+				return
+			}
 			if x, ok := s.scriptOfCaller(caller{script: sc}); ok {
 				scCaller := s.activeScriptCaller(x)
 				c = caller{Identity: scCaller.Identity, socket: true, agent: true, script: x.Channel + "/" + x.Name}
@@ -180,9 +202,25 @@ func (s *Server) socketHandler(mux http.Handler) http.Handler {
 		}
 		turn := r.Header.Get(HeaderTurn)
 		var t *term.Terminal
-		if tid := r.Header.Get(HeaderTerm); tid != "" && s.terms != nil {
+		if peer.term != nil {
+			if tid := r.Header.Get(HeaderTerm); tid != "" && !strings.EqualFold(tid, peer.term.ID) {
+				refuse(w, fault.NoPermission, "terminal mismatch on "+s.ownName())
+				return
+			}
+			t, c.ownTerm = peer.term, true
+			if peer.term.Turn != "" || peer.term.Session != "" {
+				c.peerBound = true
+			}
+		} else if tid := r.Header.Get(HeaderTerm); tid != "" && s.terms != nil {
 			t = s.terms.Get(tid)
 			c.ownTerm = t != nil
+		}
+		if peer.session != "" && peer.term == nil && peer.script == "" {
+			if c.session != "" && c.session != peer.session {
+				refuse(w, fault.NoPermission, "session mismatch on "+s.ownName())
+				return
+			}
+			c.session, c.agent, c.peerBound = peer.session, true, true
 		}
 		if t != nil && t.LinkCommand != nil {
 			if c.script != "" || !s.linkedCommandCaller(&c, t, turn) {
@@ -212,7 +250,7 @@ func (s *Server) localCommandCaller(r *http.Request, c *caller, t *term.Terminal
 			return false
 		}
 	}
-	if turn == "" {
+	if turn == "" && !c.peerBound {
 		if _, hosted := s.inTurn(c.session); c.session == "" || !hosted {
 			if id, dev, ok := s.socketLogin(r); ok {
 				c.Identity, c.web = id, dev

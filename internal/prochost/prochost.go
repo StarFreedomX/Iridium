@@ -1058,6 +1058,37 @@ func (m *Manager) syncServiceTarget(ss *serviceState) {
 	})
 }
 
+// ManagedWork returns the systemd unit names (without .service) and live PIDs of
+// services supervised by this Manager.
+func (m *Manager) ManagedWork() (units []string, pids []int) {
+	if m == nil {
+		return nil, nil
+	}
+	type item struct {
+		unit string
+		dir  string
+	}
+	m.mu.Lock()
+	items := make([]item, 0, len(m.services))
+	for _, ss := range m.services {
+		items = append(items, item{unit: ss.unit, dir: ss.dir})
+	}
+	m.mu.Unlock()
+	for _, it := range items {
+		if it.unit != "" {
+			units = append(units, it.unit)
+		}
+		if it.dir != "" {
+			if ps := hold.LivePIDs(it.dir); len(ps) > 0 {
+				pids = append(pids, ps...)
+			} else if p := hold.ReadPID(it.dir); p > 0 {
+				pids = append(pids, p)
+			}
+		}
+	}
+	return units, pids
+}
+
 func serviceCIDCandidates(dir, cwd, id string, argv []string) []string {
 	out := []string{filepath.Join(dir, cidFile)}
 	add := func(p string) {

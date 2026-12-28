@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 )
 
@@ -241,6 +242,89 @@ func (w *Web) apiAppStart(rw http.ResponseWriter, r *http.Request, key string) {
 // but the desktop app's, which is allowed by one key from its own network (the browser it opened).
 func (l *appLogin) matched(client string) bool {
 	return !l.app || client != l.client
+}
+
+const localSocketClient = "local-socket"
+
+// StartLocalCLI asks for a local terminal's login over the unix socket on a gated instance:
+// a signed-in device opens /_ir/app and picks its number, as ir login <address> does.
+func (w *Web) StartLocalCLI(name string, verifier []byte) (id, code string, number int, appURL string, err error) {
+	if len(verifier) != sha256.Size {
+		return "", "", 0, "", fault.New(fault.BadRequest, "webapp: invalid verifier")
+	}
+	now := w.now()
+	w.apps.mu.Lock()
+	w.apps.pruneLocked(now)
+	mine, oldest := 0, ""
+	for k, x := range w.apps.m {
+		if x.client == localSocketClient && !x.answered {
+			mine++
+			if oldest == "" || x.expires.Before(w.apps.m[oldest].expires) {
+				oldest = k
+			}
+		}
+	}
+	if mine >= maxAppPerKey {
+		delete(w.apps.m, oldest)
+	}
+	if len(w.apps.m) >= maxAppLogins {
+		w.apps.mu.Unlock()
+		return "", "", 0, "", fault.New(fault.TooMany, "webapp: too many pending device logins")
+	}
+	id = gate.NewSecret()
+	code = newCode()
+	for taken := true; taken; {
+		taken = false
+		for _, x := range w.apps.m {
+			if x.code == code {
+				taken, code = true, newCode()
+				break
+			}
+		}
+	}
+	var choices [3]int
+	number, choices = newNumbers()
+	l := &appLogin{
+		name:     name,
+		cli:      true,
+		platform: name + " · ir",
+		device:   DeviceComputer,
+		client:   localSocketClient,
+		verifier: slices.Clone(verifier),
+		code:     code,
+		number:   number,
+		choices:  choices,
+		expires:  now.Add(AppLoginTTL),
+	}
+	w.apps.m[id] = l
+	w.apps.mu.Unlock()
+	w.log.Info("webapp: local terminal login asked", "name", name, "platform", l.platform)
+	if w.origin != "" {
+		appURL = w.origin + "/_ir/app?id=" + id
+	}
+	return id, code, number, appURL, nil
+}
+
+// PollLocalCLI checks a local terminal login request started by StartLocalCLI. Once answered and
+// allowed, the request is consumed and the approving login's ID is returned.
+func (w *Web) PollLocalCLI(id, secret string) (status, login string) {
+	sum := sha256.Sum256([]byte(secret))
+	now := w.now()
+	w.apps.mu.Lock()
+	defer w.apps.mu.Unlock()
+	w.apps.pruneLocked(now)
+	l, ok := w.apps.m[id]
+	if !ok || !l.cli || l.client != localSocketClient || subtle.ConstantTimeCompare(sum[:], l.verifier) != 1 {
+		return "expired", ""
+	}
+	if !l.answered {
+		return "pending", ""
+	}
+	delete(w.apps.m, id)
+	if !l.allowed {
+		return "denied", ""
+	}
+	return "allowed", l.login
 }
 
 // takeAppJoin is the desktop app's request j names, taken (it admits one device), if j's secret is

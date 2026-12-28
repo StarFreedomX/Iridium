@@ -57,7 +57,7 @@ func TestInviteCmd(t *testing.T) {
 	t.Setenv("IRIDIUM_SOCKET", person.cfg.SocketPath())
 	loginHome(t)
 	var out, errs bytes.Buffer
-	if code := localLoginCmd("", &out, &errs); code != 0 {
+	if code := localLoginCmd(&out, &errs); code != 0 {
 		t.Fatalf("ir login: %d %s", code, errs.String())
 	}
 	l, ok := keptLocal(person.cfg.SocketPath())

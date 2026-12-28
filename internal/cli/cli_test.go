@@ -200,7 +200,7 @@ func rig(t *testing.T) (config.Config, string) {
 func logInHere(t *testing.T) {
 	t.Helper()
 	var out, errs bytes.Buffer
-	if code := localLoginCmd("", &out, &errs); code != 0 {
+	if code := localLoginCmd(&out, &errs); code != 0 {
 		t.Fatalf("ir login: %d %s", code, errs.String())
 	}
 }
@@ -574,7 +574,13 @@ func TestLocalLogin(t *testing.T) {
 		t.Errorf("speaking as no one: %+v", r)
 	}
 	out.Reset()
-	if code := loginCmd([]string{"local", "--as", l.Name}, &out, &errs); code != 0 || !strings.Contains(out.String(), l.Name) {
+	errs.Reset()
+	if code := loginCmd([]string{"local", "--as", l.Name}, &out, &errs); code != 2 {
+		t.Fatalf("ir login --as still accepted: %d %q %q", code, out.String(), errs.String())
+	}
+	out.Reset()
+	errs.Reset()
+	if code := loginCmd([]string{"local"}, &out, &errs); code != 0 || !strings.Contains(out.String(), l.Name) {
 		t.Fatalf("ir login local: %d %q %q", code, out.String(), errs.String())
 	}
 	again, ok := keptLocal(cfg.SocketPath())

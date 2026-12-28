@@ -175,25 +175,34 @@ type SetMaster struct {
 }
 
 // LocalLogin is POST /v1/internal/local/login (docs/node.md "本机"): this machine's own window or
-// ir logs in as a person, a local login of theirs (本机登录). Login: an approved login of this node,
-// by its ID or name; else Name: the login of that name, or a new one so named (Avatar its face);
-// neither: the one login not a guest there is, or a new one named after the system account.
+// ir logs in as a person, a local login of theirs (本机登录). On the page (not gated, or with the
+// local window's cookie), Login names an approved login of this node, else Name names one or makes
+// a new one (Avatar its face); neither picks the sole non-guest login or makes the first one. On a
+// gated instance with existing logins, ir on the socket sends Verifier to start a device-approval
+// request and polls with ID and Secret until a signed-in device picks its number.
 type LocalLogin struct {
-	Login  string `json:"login,omitempty"`
-	Name   string `json:"name,omitempty"`
-	Avatar string `json:"avatar,omitempty"`
-	// Window: the desktop app asks for its window, over the socket (its device is this computer,
-	// not its ir).
-	Window bool `json:"window,omitempty"`
+	Login    string `json:"login,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Avatar   string `json:"avatar,omitempty"`
+	Window   bool   `json:"window,omitempty"`
+	Verifier string `json:"verifier,omitempty"`
+	ID       string `json:"id,omitempty"`
+	Secret   string `json:"secret,omitempty"`
 }
 
-// LocalLoginReply is the local login made, or the one asked about (GET): its login, the
-// device's login it is (Device), and to ir on the socket alone, its token (the page gets a cookie).
+// LocalLoginReply is the local login made, the one asked about (GET), or a pending device-approval
+// request on a gated instance (Pending): its login, the device's login it is (Device), and to ir
+// on the socket alone, its token (the page gets a cookie).
 type LocalLoginReply struct {
-	Login  string `json:"login"`
-	Name   string `json:"name"`
-	Device string `json:"device"`
-	Token  string `json:"token,omitempty"`
+	Login   string `json:"login,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Device  string `json:"device,omitempty"`
+	Token   string `json:"token,omitempty"`
+	Pending bool   `json:"pending,omitempty"`
+	ID      string `json:"id,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Number  int    `json:"number,omitempty"`
+	URL     string `json:"url,omitempty"`
 }
 
 // Node is an Iridium as GET /v1/internal/nodes lists it (docs/node.md "接口"): this one (Kind

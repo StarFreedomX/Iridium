@@ -290,7 +290,7 @@ var accessTable = map[string]accessRow{
 	// Apps, logins, needs.
 	"GET internal/me":                {who: "HMSGNAPLKR"},
 	"POST internal/me/welcome":       {who: "HMSGN"},
-	"POST internal/local/login":      {who: "H", body: `{"login":"nobody"}`}, // this machine's own way in, in person
+	"POST internal/local/login":      {who: "H", body: `{"verifier":"bad"}`}, // this machine's own way in, in person
 	"GET internal/local/login":       {who: "H"},
 	"DELETE internal/local/login":    {who: "H", skip: true}, // it would log the socket out
 	"PUT internal/me/profile":        {who: "HMSGNAPLKR", body: `{"name":""}`},

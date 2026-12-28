@@ -436,6 +436,10 @@ func (s *Server) setMaster(w http.ResponseWriter, r *http.Request, c caller, t r
 		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedHost, Rule: "run ir master in the local terminal"})
 		return
 	}
+	if c.ownTerm {
+		s.forbid(w, r, &access.Denied{What: "setting the Master", Need: access.NeedRule, Rule: ownTermRule})
+		return
+	}
 	who := req.Who
 	if t.machine == store.Host && !strings.Contains(who, "/") {
 		if e, ok := s.gate().Find(who); ok && e.Kind == gate.KindPanel {

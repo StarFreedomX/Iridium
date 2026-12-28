@@ -1,8 +1,16 @@
 package server
 
 import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
+	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +18,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/pty"
+	"github.com/kumoSleeping/iridium/internal/store"
+	"github.com/kumoSleeping/iridium/internal/term"
 	"github.com/kumoSleeping/iridium/internal/webapp"
 )
 
@@ -139,4 +150,214 @@ func TestLocalLoginPage(t *testing.T) {
 	if me.Login != l.s.meID() || !me.Local {
 		t.Errorf("the page by its cookie: %+v", me)
 	}
+}
+
+// On a gated instance with existing logins, POST /v1/internal/local/login over the socket
+// refuses unapproved logins (including naming a login or creating a new one) and issues a local
+// login token only after a signed-in device approves the request by picking its number.
+func TestLocalLoginGatedRequiresApproval(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+
+	var inv api.Invite
+	l.want(200, "socket", "POST", "/v1/internal/invites", api.NewInvite{Name: "kumo", Admin: true}, &inv)
+	kumoBrowser := enter(l, inv.URL)
+	var kumoMe api.Me
+	if code := kumoBrowser.do("GET", "/v1/internal/me", nil, &kumoMe); code != 200 || kumoMe.Login == "" {
+		t.Fatalf("kumo me: %d %+v", code, kumoMe)
+	}
+
+	// Unapproved socket calls are refused.
+	for _, body := range []api.LocalLogin{
+		{},
+		{Login: "kumo"},
+		{Login: kumoMe.Login},
+		{Name: "intruder"},
+	} {
+		if code := l.do("bare", "POST", "/v1/internal/local/login", body, nil); code != http.StatusForbidden {
+			t.Fatalf("unapproved local/login %+v: got %d, want 403", body, code)
+		}
+	}
+
+	// Start number-matching approval and complete it from kumo's signed-in browser.
+	const sec = "local-cli-secret-for-test-approval"
+	sum := sha256.Sum256([]byte(sec))
+	verifier := base64.RawURLEncoding.EncodeToString(sum[:])
+
+	var asked api.LocalLoginReply
+	if code := l.do("bare", "POST", "/v1/internal/local/login", api.LocalLogin{Verifier: verifier}, &asked); code != http.StatusAccepted {
+		t.Fatalf("start gated local login: %d %+v", code, asked)
+	}
+	if !asked.Pending || asked.ID == "" || asked.Number <= 0 || !strings.HasPrefix(asked.URL, "https://ir.example.com/_ir/app?id=") {
+		t.Fatalf("unexpected pending reply: %+v", asked)
+	}
+
+	var still api.LocalLoginReply
+	if code := l.do("bare", "POST", "/v1/internal/local/login", api.LocalLogin{ID: asked.ID, Secret: sec}, &still); code != http.StatusAccepted || !still.Pending {
+		t.Fatalf("poll before approval: %d %+v", code, still)
+	}
+
+	if code := kumoBrowser.do("POST", "/_ir/api/app/answer", map[string]any{"id": asked.ID, "allow": true, "pick": asked.Number}, nil); code != http.StatusOK {
+		t.Fatalf("approve local login: %d", code)
+	}
+
+	var got api.LocalLoginReply
+	if code := l.do("bare", "POST", "/v1/internal/local/login", api.LocalLogin{ID: asked.ID, Secret: sec}, &got); code != http.StatusOK {
+		t.Fatalf("poll after approval: %d %+v", code, got)
+	}
+	if got.Pending || got.Login != kumoMe.Login || got.Token == "" || got.Device == "" {
+		t.Fatalf("approved local login: %+v", got)
+	}
+
+	var who api.Me
+	as := http.Header{HeaderLocalLogin: {got.Token}, "X-Test-Bare": {"1"}}
+	if code := l.doWith("bare", "GET", "/v1/internal/me", nil, &who, as); code != http.StatusOK || who.Login != kumoMe.Login || !who.Local {
+		t.Fatalf("speaking with approved local login: %d %+v", code, who)
+	}
+}
+
+// Kernel socket peer-PID verification prevents processes spawned inside managed terminals or
+// hosted sessions from stripping X-Iridium-* headers (e.g. curl --unix-socket) to impersonate
+// the bare host in person.
+func TestSocketPeerBlocksHeaderStrippedEscape(t *testing.T) {
+	for i, arg := range os.Args {
+		if arg == "--" && i+4 < len(os.Args) && os.Args[i+1] == "socket-peer-probe" {
+			runSocketPeerProbe(os.Args[i+2], os.Args[i+3], os.Args[i+4])
+			return
+		}
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("kernel unix socket peer PID supported on linux and darwin")
+	}
+	t.Parallel()
+	l := start(t)
+	l.want(200, "socket", "PUT", "/v1/internal/public", api.SetPublic{Origin: "https://ir.example.com"}, nil)
+	me := l.s.meID()
+	l.want(200, "socket", "PUT", "/v1/internal/machines/host/master", api.SetMaster{Who: l.s.personID(me)}, nil)
+
+	probeCmd := func(mode string) string {
+		return fmt.Sprintf("unset IRIDIUM_SESSION IRIDIUM_TURN IRIDIUM_TERM IRIDIUM_SCRIPT; %q -test.run=^TestSocketPeerBlocksHeaderStrippedEscape$ -- socket-peer-probe %q %q %q",
+			os.Args[0], mode, l.cfg.SocketPath(), me)
+	}
+
+	// 1. A Link-bound command terminal (Michie's exact curl --unix-socket vector): headerless
+	// requests over ir.sock are bound to the Link terminal by kernel peer PID and refused.
+	linkLine := probeCmd("term")
+	linkTerm := l.s.terms.Add(term.Info{
+		ID:   l.s.terms.NewID(),
+		Line: linkLine,
+		Turn: "turn-1",
+		LinkCommand: &term.LinkCommand{
+			App:     "peer-node",
+			Agent:   "agent:remote-sess",
+			Session: "remote-sess",
+		},
+	}, 80, 24)
+	if err := term.Local(linkTerm, term.Argv(nil, linkLine), nil, l.work); err != nil {
+		if err == pty.ErrUnsupported {
+			t.Skip("no pty")
+		}
+		t.Fatal(err)
+	}
+	linkTerm.Settle(context.Background(), 0)
+	lines, _, _, _ := linkTerm.Screen("", 0)
+	scr := strings.Join(lines, "\n")
+	if !strings.Contains(scr, "PROBE_ALL_403") {
+		t.Fatalf("Link command terminal escaped bare host check:\n%s", scr)
+	}
+
+	// 2. An interactive web terminal of this Iridium (no Turn, env cleared): still recognized as
+	// ownTerm by kernel peer PID, so host-only in-person escalations and forged terminal IDs are refused.
+	webLine := probeCmd("term")
+	webTerm := l.s.terms.Add(term.Info{
+		ID:   l.s.terms.NewID(),
+		Line: webLine,
+	}, 80, 24)
+	if err := term.Local(webTerm, term.Argv(nil, webLine), nil, l.work); err != nil {
+		t.Fatal(err)
+	}
+	webTerm.Settle(context.Background(), 0)
+	lines, _, _, _ = webTerm.Screen("", 0)
+	scr = strings.Join(lines, "\n")
+	if !strings.Contains(scr, "PROBE_ALL_403") {
+		t.Fatalf("web terminal escaped ownTerm check:\n%s", scr)
+	}
+
+	// 3. A channel script stripping IRIDIUM_SCRIPT: recognized by kernel peer PID as that script
+	// (an agent), never the bare host.
+	other := l.addGuest("other")
+	if err := l.s.st.ChangeAccess(store.Host, l.s.personID(other), l.s.personID(me), &store.Access{Bash: true, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	ch := l.create(200, "socket", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)})
+	var sc api.Script
+	l.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/scripts", api.NewScript{
+		Name: "probe",
+		Run:  probeCmd("script"),
+		On:   []api.Trigger{{Command: "probe"}},
+	}, &sc)
+	var run api.ScriptRun
+	l.want(200, "socket", "POST", "/v1/internal/channels/"+ch+"/scripts/probe/run", api.ScriptTry{}, &run)
+	if !strings.Contains(run.Out, "PROBE_ALL_403") {
+		t.Fatalf("channel script escaped bare host check: out=%q err=%q", run.Out, run.Err)
+	}
+}
+
+func runSocketPeerProbe(mode, sockPath, targetLogin string) {
+	hc := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sockPath)
+		},
+	}}
+	send := func(method, path string, body any, extra map[string]string) int {
+		var r *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		} else {
+			r = bytes.NewReader(nil)
+		}
+		req, _ := http.NewRequest(method, "http://localhost"+path, r)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		for k, v := range extra {
+			req.Header.Set(k, v)
+		}
+		resp, err := hc.Do(req)
+		if err != nil {
+			fmt.Printf("ERR %s %s: %v\n", method, path, err)
+			return 0
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	checks := []struct {
+		name string
+		code int
+	}{
+		{"local/login", send("POST", "/v1/internal/local/login", map[string]any{"login": targetLogin}, nil)},
+		{"invites", send("POST", "/v1/internal/invites", map[string]any{"login": targetLogin}, nil)},
+		{"master", send("PUT", "/v1/internal/machines/host/master", map[string]any{"who": targetLogin}, nil)},
+		{"public/local", send("POST", "/v1/internal/public/local", nil, nil)},
+	}
+	if mode == "term" {
+		checks = append(checks, struct {
+			name string
+			code int
+		}{"forge-term", send("GET", "/v1/internal/me", nil, map[string]string{HeaderTerm: "t-dead"})})
+	} else if mode == "script" {
+		checks = append(checks, struct {
+			name string
+			code int
+		}{"forge-script", send("GET", "/v1/internal/me", nil, map[string]string{HeaderScript: "other/script"})})
+	}
+	for _, c := range checks {
+		if c.code != http.StatusForbidden {
+			fmt.Printf("FAIL %s: got %d\n", c.name, c.code)
+			return
+		}
+	}
+	fmt.Println("PROBE_ALL_403")
 }
