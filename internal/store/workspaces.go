@@ -38,6 +38,40 @@ func (s *Store) Assignments() (map[string]Assignment, error) {
 	return out, rows.Err()
 }
 
+// ChannelWorkspace returns the workspace ID assigned to session (0 if unassigned or unknown).
+func (s *Store) ChannelWorkspace(session string) (int64, error) {
+	if session == "" {
+		return 0, nil
+	}
+	var ws int64
+	err := s.db.QueryRow(`SELECT IFNULL(workspace, 0) FROM assignments WHERE session = ?`, session).Scan(&ws)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return ws, err
+}
+
+// WorkspaceChannels returns all session/channel IDs assigned to workspace.
+func (s *Store) WorkspaceChannels(workspace int64) ([]string, error) {
+	if workspace <= 0 {
+		return nil, nil
+	}
+	rows, err := s.db.Query(`SELECT session FROM assignments WHERE workspace = ?`, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // AssignIfNew puts a session seen for the first time in a workspace (0: none). A session with a
 // row already is left where it is; ok says whether this wrote one.
 func (s *Store) AssignIfNew(session string, workspace int64) (bool, error) {

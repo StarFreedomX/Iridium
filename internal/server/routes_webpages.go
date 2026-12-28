@@ -3,10 +3,15 @@ package server
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"html"
 	"io"
 	"mime"
 	"net"
@@ -44,81 +49,230 @@ type webPageHolder struct {
 }
 
 type webPageGrant struct {
-	holder  webPageHolder
-	version int64
-	exp     time.Time
+	holder   webPageHolder
+	gen      int64
+	exp      time.Time
+	lastUsed time.Time
 }
 
 type webPageTokens struct {
-	mu     sync.Mutex
-	tokens map[string]webPageGrant
+	mu       sync.Mutex
+	key      []byte
+	gens     map[string]int64
+	tokens   map[string]webPageGrant
+	byHolder map[webPageHolder]string
 }
 
 const (
-	webPageTokenTTL = 12 * time.Hour
-	webPageTokenCap = 2048
+	webPageTokenTTL     = 12 * time.Hour
+	webPageTokenCap     = 2048
+	webPageTokenKeyMeta = "webpage_token_key"
+	webPageGenMetaPref  = "wp_gen:"
+	webPageShimVersion  = "2"
+	webPageGzipMinBytes = 256
 )
 
-// issue gives h, just seen to be allowed the page, its address. It is the one h already has while the
-// page's version is the same, run out or not: a browser loads a frame again whenever its address
-// changes, so an address of its own to each read of the list threw away what the page held.
-func (t *webPageTokens) issue(h webPageHolder, version int64) string {
+var webPageGzips = sync.Pool{
+	New: func() any {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.DefaultCompression)
+		return w
+	},
+}
+
+func (t *webPageTokens) ensureKeyLocked(st *store.Store) []byte {
+	if len(t.key) > 0 {
+		return t.key
+	}
+	if st != nil {
+		if raw := st.Kept(webPageTokenKeyMeta); raw != "" {
+			if decoded, err := hex.DecodeString(raw); err == nil && len(decoded) == 32 {
+				t.key = decoded
+				return t.key
+			}
+		}
+		var b [32]byte
+		_, _ = rand.Read(b[:])
+		_, _ = st.KeepFirst(webPageTokenKeyMeta, hex.EncodeToString(b[:]))
+		if raw := st.Kept(webPageTokenKeyMeta); raw != "" {
+			if decoded, err := hex.DecodeString(raw); err == nil && len(decoded) == 32 {
+				t.key = decoded
+				return t.key
+			}
+		}
+		t.key = b[:]
+		return t.key
+	}
+	var b [32]byte
+	_, _ = rand.Read(b[:])
+	t.key = b[:]
+	return t.key
+}
+
+func (t *webPageTokens) genOfLocked(st *store.Store, pageID string) int64 {
+	if t.gens != nil {
+		if g, ok := t.gens[pageID]; ok {
+			return g
+		}
+	}
+	var g int64
+	if st != nil {
+		if raw := st.Kept(webPageGenMetaPref + pageID); raw != "" {
+			if n, err := strconv.ParseInt(raw, 10, 64); err == nil && n > 0 {
+				g = n
+			}
+		}
+	}
+	if t.gens == nil {
+		t.gens = make(map[string]int64)
+	}
+	t.gens[pageID] = g
+	return g
+}
+
+func deriveWebPageToken(key []byte, h webPageHolder, gen int64) string {
+	mac := hmac.New(sha256.New, key)
+	writeField := func(s string) {
+		_, _ = mac.Write([]byte(s))
+		_, _ = mac.Write([]byte{0})
+	}
+	writeField(strconv.FormatInt(gen, 10))
+	writeField(h.page)
+	writeField(h.app)
+	writeField(h.login)
+	writeField(h.session)
+	if h.agent {
+		writeField("1")
+	} else {
+		writeField("0")
+	}
+	if h.local {
+		writeField("1")
+	} else {
+		writeField("0")
+	}
+	sum := mac.Sum(nil)
+	return base64.RawURLEncoding.EncodeToString(sum[:18])
+}
+
+// issue gives h, just seen to be allowed the page, its address. The path token stays stable across
+// list reads, entry file edits (signaled via query version), and server restarts until the page is
+// revoked by re-mount, re-target, access change, or deletion.
+func (t *webPageTokens) issue(h webPageHolder, gen int64) string {
+	return t.issueWithStore(nil, h, &gen)
+}
+
+func (t *webPageTokens) issueForStore(st *store.Store, h webPageHolder) string {
+	return t.issueWithStore(st, h, nil)
+}
+
+func (t *webPageTokens) issueWithStore(st *store.Store, h webPageHolder, explicitGen *int64) string {
 	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for tok, g := range t.tokens {
-		if g.holder == h && g.version == version {
+	var gen int64
+	if explicitGen != nil {
+		gen = *explicitGen
+	} else {
+		gen = t.genOfLocked(st, h.page)
+	}
+	if tok, ok := t.byHolder[h]; ok {
+		if g, exists := t.tokens[tok]; exists && g.gen == gen {
 			g.exp = now.Add(webPageTokenTTL)
+			g.lastUsed = now
 			t.tokens[tok] = g
 			return tok
 		}
+		delete(t.tokens, tok)
+		delete(t.byHolder, h)
 	}
-	var raw [18]byte
-	_, _ = rand.Read(raw[:])
-	tok := base64.RawURLEncoding.EncodeToString(raw[:])
+	key := t.ensureKeyLocked(st)
+	tok := deriveWebPageToken(key, h, gen)
 	if t.tokens == nil {
 		t.tokens = make(map[string]webPageGrant)
+	}
+	if t.byHolder == nil {
+		t.byHolder = make(map[webPageHolder]string)
 	}
 	if len(t.tokens) >= webPageTokenCap {
 		for k, g := range t.tokens {
 			if now.After(g.exp) {
 				delete(t.tokens, k)
+				if t.byHolder[g.holder] == k {
+					delete(t.byHolder, g.holder)
+				}
 			}
 		}
 		if len(t.tokens) >= webPageTokenCap {
-			// Drop oldest quarter to bound memory.
-			dropped := 0
-			for k := range t.tokens {
-				delete(t.tokens, k)
-				dropped++
-				if dropped >= webPageTokenCap/4 {
-					break
+			type entry struct {
+				tok      string
+				holder   webPageHolder
+				lastUsed time.Time
+			}
+			all := make([]entry, 0, len(t.tokens))
+			for k, g := range t.tokens {
+				all = append(all, entry{tok: k, holder: g.holder, lastUsed: g.lastUsed})
+			}
+			slices.SortFunc(all, func(a, b entry) int {
+				if a.lastUsed.Before(b.lastUsed) {
+					return -1
+				}
+				if a.lastUsed.After(b.lastUsed) {
+					return 1
+				}
+				return cmp.Compare(a.tok, b.tok)
+			})
+			drop := min(webPageTokenCap/4, len(all))
+			for i := 0; i < drop; i++ {
+				delete(t.tokens, all[i].tok)
+				if t.byHolder[all[i].holder] == all[i].tok {
+					delete(t.byHolder, all[i].holder)
 				}
 			}
 		}
 	}
-	t.tokens[tok] = webPageGrant{holder: h, version: version, exp: now.Add(webPageTokenTTL)}
+	t.tokens[tok] = webPageGrant{holder: h, gen: gen, exp: now.Add(webPageTokenTTL), lastUsed: now}
+	t.byHolder[h] = tok
 	return tok
 }
 
 func (t *webPageTokens) resolve(tok string) (string, bool) {
+	now := time.Now()
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	g, ok := t.tokens[tok]
-	if !ok || time.Now().After(g.exp) {
+	if !ok || now.After(g.exp) {
 		return "", false
 	}
+	g.lastUsed = now
+	g.exp = now.Add(webPageTokenTTL)
+	t.tokens[tok] = g
 	return g.holder.page, true
 }
 
 func (t *webPageTokens) revokePage(pageID string) {
+	t.revokePageWithStore(nil, pageID)
+}
+
+func (t *webPageTokens) revokePageWithStore(st *store.Store, pageID string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	nextGen := t.genOfLocked(st, pageID) + 1
+	t.gens[pageID] = nextGen
+	if st != nil {
+		_ = st.Keep(webPageGenMetaPref+pageID, strconv.FormatInt(nextGen, 10))
+	}
 	for k, g := range t.tokens {
 		if g.holder.page == pageID {
 			delete(t.tokens, k)
+			if t.byHolder[g.holder] == k {
+				delete(t.byHolder, g.holder)
+			}
 		}
 	}
+}
+
+func (s *Server) revokeWebPage(pageID string) {
+	s.wpTokens.revokePageWithStore(s.st, pageID)
 }
 
 func (s *Server) webpageRoutes(mux *http.ServeMux) {
@@ -132,14 +286,11 @@ func (s *Server) guildOfChannel(ch string) string {
 	if ch == "" {
 		return ""
 	}
-	assigns, err := s.st.Assignments()
-	if err != nil {
+	ws, err := s.st.ChannelWorkspace(ch)
+	if err != nil || ws <= 0 {
 		return ""
 	}
-	if a, ok := assigns[ch]; ok && a.Workspace > 0 {
-		return strconv.FormatInt(a.Workspace, 10)
-	}
-	return ""
+	return strconv.FormatInt(ws, 10)
 }
 
 func (s *Server) channelsInGuild(guildID string) []string {
@@ -147,15 +298,9 @@ func (s *Server) channelsInGuild(guildID string) []string {
 	if err != nil || gid <= 0 {
 		return nil
 	}
-	assigns, err := s.st.Assignments()
+	out, err := s.st.WorkspaceChannels(gid)
 	if err != nil {
 		return nil
-	}
-	var out []string
-	for ch, a := range assigns {
-		if a.Workspace == gid {
-			out = append(out, ch)
-		}
 	}
 	return out
 }
@@ -337,10 +482,10 @@ func (s *Server) callerWebPageAllowed(c caller, p store.WebPage) bool {
 	}
 }
 
-func (s *Server) resolveWebPagePort(ctx context.Context, p store.WebPage) (port int, procState string) {
+func (s *Server) resolveWebPagePort(_ context.Context, p store.WebPage) (port int, procState string) {
 	port = p.Port
 	if p.ProcID != "" && s.Procs != nil {
-		if entry, err := s.Procs.Get(ctx, p.ProcID, false); err == nil {
+		if entry, ok := s.Procs.Lookup(p.ProcID); ok {
 			procState = entry.State
 			if entry.Port > 0 {
 				port = entry.Port
@@ -352,8 +497,9 @@ func (s *Server) resolveWebPagePort(ctx context.Context, p store.WebPage) (port 
 	return port, procState
 }
 
-// webPageVersion tells one state of a static page's entry file from the next (its time of change): a
-// page edited in place gets a new address, and so is loaded again. 0 for a service.
+// webPageVersion tells one state of a static page's entry file from the next (its time of change):
+// carried in serve_url's query string so an edited entry reloads without changing the /w/<tok>/
+// path prefix and busting unchanged subresource caches. 0 for a service.
 func webPageVersion(p store.WebPage) int64 {
 	if p.Kind != "static" {
 		return 0
@@ -394,8 +540,11 @@ func (s *Server) toAPIWebPage(ctx context.Context, c caller, p store.WebPage, is
 		out.Path = p.Path
 	}
 	if allowed && issueToken {
-		tok := s.wpTokens.issue(webPageHolder{page: p.ID, app: c.App, login: c.Login, session: c.session, agent: c.agent, local: c.Local}, webPageVersion(p))
+		tok := s.wpTokens.issueForStore(s.st, webPageHolder{page: p.ID, app: c.App, login: c.Login, session: c.session, agent: c.agent, local: c.Local})
 		out.ServeURL = "/w/" + tok + "/"
+		if ver := webPageVersion(p); ver != 0 {
+			out.ServeURL += "?_v=" + strconv.FormatInt(ver, 36)
+		}
 	}
 	return out
 }
@@ -660,8 +809,8 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 			if s.Procs == nil {
 				return store.WebPage{}, fault.New(fault.NoProcHost, "managed process host unavailable")
 			}
-			e, err := s.Procs.Get(ctx, procID, false)
-			if err != nil {
+			e, ok := s.Procs.Lookup(procID)
+			if !ok {
 				return store.WebPage{}, fault.New(fault.NoSuchProc, "prochost service not found: "+procID)
 			}
 			if e.Kind == prochost.KindService && !s.canManageProc(c, e) {
@@ -720,7 +869,7 @@ func (s *Server) upsertWebPage(ctx context.Context, c caller, req api.WebPageUps
 	if err := s.st.UpsertWebPage(rec); err != nil {
 		return store.WebPage{}, err
 	}
-	s.wpTokens.revokePage(id)
+	s.revokeWebPage(id)
 	if hadPrev && (prev.Scope != rec.Scope || prev.Target != rec.Target) {
 		s.notifyWebPages(prev.Scope, prev.Target)
 	}
@@ -806,8 +955,8 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 				refuse(w, fault.NoProcHost, "managed process host unavailable")
 				return
 			}
-			e, err := s.Procs.Get(r.Context(), pid, false)
-			if err != nil {
+			e, ok := s.Procs.Lookup(pid)
+			if !ok {
 				refuse(w, fault.NoSuchProc, "prochost service not found: "+pid)
 				return
 			}
@@ -861,7 +1010,7 @@ func (s *Server) webpagesPatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if served {
-		s.wpTokens.revokePage(id)
+		s.revokeWebPage(id)
 	}
 	s.notifyWebPages(rec.Scope, rec.Target)
 	reply(w, http.StatusOK, s.toAPIWebPage(r.Context(), c, rec, true))
@@ -886,7 +1035,7 @@ func (s *Server) webpagesDelete(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	s.wpTokens.revokePage(id)
+	s.revokeWebPage(id)
 	s.notifyWebPages(rec.Scope, rec.Target)
 	reply(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -1120,13 +1269,17 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 		return
 	}
 
-	var targetFile string
+	var (
+		targetFile string
+		targetInfo os.FileInfo
+	)
 	if !st.IsDir() {
 		if sub != "" && sub != filepath.Base(rootReal) {
 			http.NotFound(w, r)
 			return
 		}
 		targetFile = rootReal
+		targetInfo = st
 	} else {
 		cleaned := path.Clean("/" + sub)
 		if cleaned == "/" {
@@ -1171,8 +1324,10 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 				return
 			}
 			targetFile = idxReal
+			targetInfo = ist
 		} else {
 			targetFile = candReal
+			targetInfo = cst
 		}
 	}
 	if _, err := s.files.CheckPath(targetFile); err != nil {
@@ -1183,6 +1338,22 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 	ext := strings.ToLower(filepath.Ext(targetFile))
 	if ext == ".html" || ext == ".htm" {
 		const maxStaticHTML = 8 << 20
+		if targetInfo.Size() > maxStaticHTML {
+			http.Error(w, "HTML file too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		theme := r.URL.Query().Get("theme")
+		layout := r.URL.Query().Get("layout")
+		etag := webPageHTMLETag(targetInfo, tok, theme, layout)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("ETag", etag)
+		w.Header().Set("Last-Modified", targetInfo.ModTime().UTC().Format(http.TimeFormat))
+		w.Header().Add("Vary", "Accept-Encoding")
+		if webPageETagMatch(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 		b, err := os.ReadFile(targetFile)
 		if err != nil {
 			http.NotFound(w, r)
@@ -1192,13 +1363,25 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 			http.Error(w, "HTML file too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		injected := injectWebPageRuntime(b, tok, r.URL.Query().Get("theme"), r.URL.Query().Get("layout"))
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "private, no-cache")
-		w.WriteHeader(http.StatusOK)
-		if r.Method != http.MethodHead {
-			_, _ = w.Write(injected)
+		injected := injectWebPageRuntime(b, tok, theme, layout)
+		if r.Method == http.MethodHead {
+			w.Header().Set("Content-Length", strconv.Itoa(len(injected)))
+			w.WriteHeader(http.StatusOK)
+			return
 		}
+		if webPageAcceptsGzip(r) && len(injected) >= webPageGzipMinBytes {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.WriteHeader(http.StatusOK)
+			gz := webPageGzips.Get().(*gzip.Writer)
+			gz.Reset(w)
+			_, _ = gz.Write(injected)
+			_ = gz.Close()
+			webPageGzips.Put(gz)
+			return
+		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(injected)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(injected)
 		return
 	}
 
@@ -1208,7 +1391,115 @@ func (s *Server) serveWebPageStatic(w http.ResponseWriter, r *http.Request, rec 
 	}
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, targetInfo.ModTime().UnixNano(), targetInfo.Size()))
+	if webPageCompressibleExt(ext) && r.Method == http.MethodGet && r.Header.Get("Range") == "" {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if webPageAcceptsGzip(r) && targetInfo.Size() >= webPageGzipMinBytes {
+			gw := &webPageGzipResponseWriter{ResponseWriter: w}
+			defer gw.close()
+			http.ServeFile(gw, r, targetFile)
+			return
+		}
+	}
 	http.ServeFile(w, r, targetFile)
+}
+
+func webPageHTMLETag(info os.FileInfo, tok, theme, layout string) string {
+	if theme != "dark" && theme != "light" {
+		theme = "light"
+	}
+	if layout != "phone" && layout != "desktop" {
+		layout = "desktop"
+	}
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s\x00%d\x00%d\x00%s\x00%s\x00%s", webPageShimVersion, info.ModTime().UnixNano(), info.Size(), tok, theme, layout)
+	return fmt.Sprintf(`"%x"`, h.Sum(nil)[:8])
+}
+
+func webPageETagMatch(header, etag string) bool {
+	if header == "" || etag == "" {
+		return false
+	}
+	clean := func(s string) string {
+		s = strings.TrimSpace(s)
+		return strings.TrimPrefix(s, "W/")
+	}
+	want := clean(etag)
+	for part := range strings.SplitSeq(header, ",") {
+		p := clean(part)
+		if p == "*" || p == want {
+			return true
+		}
+	}
+	return false
+}
+
+func webPageAcceptsGzip(r *http.Request) bool {
+	for part := range strings.SplitSeq(r.Header.Get("Accept-Encoding"), ",") {
+		enc, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(enc), "gzip") {
+			continue
+		}
+		if q, ok := strings.CutPrefix(strings.TrimSpace(params), "q="); ok {
+			if f, err := strconv.ParseFloat(strings.TrimSpace(q), 64); err == nil && f == 0 {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func webPageCompressibleExt(ext string) bool {
+	switch ext {
+	case ".js", ".mjs", ".cjs", ".css", ".json", ".svg", ".xml", ".txt", ".csv", ".map", ".wasm":
+		return true
+	default:
+		return false
+	}
+}
+
+type webPageGzipResponseWriter struct {
+	http.ResponseWriter
+	decided bool
+	gz      *gzip.Writer
+}
+
+func (z *webPageGzipResponseWriter) decide(status int) {
+	if z.decided {
+		return
+	}
+	z.decided = true
+	h := z.Header()
+	if status == http.StatusOK && h.Get("Content-Encoding") == "" {
+		h.Del("Content-Length")
+		h.Set("Content-Encoding", "gzip")
+		z.gz = webPageGzips.Get().(*gzip.Writer)
+		z.gz.Reset(z.ResponseWriter)
+	}
+}
+
+func (z *webPageGzipResponseWriter) WriteHeader(status int) {
+	z.decide(status)
+	z.ResponseWriter.WriteHeader(status)
+}
+
+func (z *webPageGzipResponseWriter) Write(b []byte) (int, error) {
+	if !z.decided {
+		z.decide(http.StatusOK)
+	}
+	if z.gz != nil {
+		return z.gz.Write(b)
+	}
+	return z.ResponseWriter.Write(b)
+}
+
+func (z *webPageGzipResponseWriter) close() {
+	if z.gz != nil {
+		_ = z.gz.Close()
+		webPageGzips.Put(z.gz)
+		z.gz = nil
+	}
 }
 
 func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec store.WebPage, tok, sub, prefixURL, hostOrigin string) {
@@ -1224,6 +1515,7 @@ func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec
 	upstream, _ := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
 	reqTheme := r.URL.Query().Get("theme")
 	reqLayout := r.URL.Query().Get("layout")
+	clientGzip := webPageAcceptsGzip(r) && r.Method != http.MethodHead
 	proxy := &httputil.ReverseProxy{
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -1250,17 +1542,33 @@ func (s *Server) serveWebPageService(w http.ResponseWriter, r *http.Request, rec
 					return err
 				}
 				injected := injectWebPageRuntime(body, tok, reqTheme, reqLayout)
-				resp.Body = io.NopCloser(bytes.NewReader(injected))
-				resp.ContentLength = int64(len(injected))
-				resp.Header.Set("Content-Length", strconv.Itoa(len(injected)))
+				// Injected runtime modifies HTML bytes, so upstream validators no longer match.
+				resp.Header.Del("ETag")
+				resp.Header.Del("Content-MD5")
+				resp.Header.Add("Vary", "Accept-Encoding")
+				outBytes := injected
+				if clientGzip && len(injected) >= webPageGzipMinBytes {
+					var buf bytes.Buffer
+					gz := webPageGzips.Get().(*gzip.Writer)
+					gz.Reset(&buf)
+					_, _ = gz.Write(injected)
+					_ = gz.Close()
+					webPageGzips.Put(gz)
+					outBytes = buf.Bytes()
+					resp.Header.Set("Content-Encoding", "gzip")
+				}
+				resp.Body = io.NopCloser(bytes.NewReader(outBytes))
+				resp.ContentLength = int64(len(outBytes))
+				resp.Header.Set("Content-Length", strconv.Itoa(len(outBytes)))
 			}
 			return nil
 		},
 		ErrorHandler: func(rw http.ResponseWriter, _ *http.Request, err error) {
 			applyWebPageSandboxHeaders(rw.Header(), prefixURL, hostOrigin, true)
 			rw.Header().Set("Content-Type", "text/html; charset=utf-8")
+			rw.Header().Set("Cache-Control", "no-store")
 			rw.WriteHeader(http.StatusBadGateway)
-			_, _ = fmt.Fprintf(rw, `<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5"><body style="margin:0;height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#666;background:transparent"><div style="text-align:center;padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">服务未响应 (127.0.0.1:%d)</div><div style="font-size:12px;opacity:.8">%s</div></div></body>`, port, err.Error())
+			_, _ = fmt.Fprintf(rw, `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100dvh;display:grid;place-items:center;font-family:system-ui,sans-serif;color:#666;background:transparent"><div style="text-align:center;padding:16px"><div style="font-size:14px;font-weight:600;margin-bottom:6px">服务未响应 (127.0.0.1:%d)</div><div style="font-size:12px;opacity:.8">%s</div></div><script>(()=>{let vis=true,at=Date.now(),t=0;const arm=()=>{clearTimeout(t);t=0;if(!vis||document.visibilityState==="hidden")return;const left=Math.max(0,5000-(Date.now()-at));t=setTimeout(()=>location.reload(),left)};addEventListener("message",e=>{const d=e.data;if(d&&d.type==="ir-stage-visibility"&&typeof d.visible==="boolean"){vis=d.visible;arm()}});document.addEventListener("visibilitychange",arm);arm()})()</script></body>`, port, html.EscapeString(err.Error()))
 		},
 	}
 	proxy.ServeHTTP(w, r)

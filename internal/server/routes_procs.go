@@ -888,7 +888,7 @@ func (s *Server) unmountProcWebPages(procID string) {
 			continue
 		}
 		if _, err := s.st.DeleteWebPage(p.ID); err == nil {
-			s.wpTokens.revokePage(p.ID)
+			s.revokeWebPage(p.ID)
 			st := scopeTarget{p.Scope, p.Target}
 			if !slices.Contains(dirty, st) {
 				dirty = append(dirty, st)

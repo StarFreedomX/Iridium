@@ -304,8 +304,9 @@ func TestWebPagesSecurity(t *testing.T) {
 
 	webH := l.s.Handler(false)
 	// Subdirectory whose index.html symlinks outside pubDir -> 403!
+	pageBase, _, _ := strings.Cut(page.ServeURL, "?")
 	recSym := httptest.NewRecorder()
-	reqSym := httptest.NewRequest(http.MethodGet, page.ServeURL+"sub/", nil)
+	reqSym := httptest.NewRequest(http.MethodGet, pageBase+"sub/", nil)
 	reqSym.Host = "ir.test.local"
 	webH.ServeHTTP(recSym, reqSym)
 	if recSym.Code != http.StatusForbidden {

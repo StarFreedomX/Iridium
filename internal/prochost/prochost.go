@@ -919,6 +919,25 @@ func (m *Manager) Snapshot(ctx context.Context, withHistory bool) Snapshot {
 	return snap
 }
 
+// Lookup returns a single Entry by ID without taking a full procmon snapshot or sorting all procs.
+func (m *Manager) Lookup(id string) (Entry, bool) {
+	if id == "" {
+		return Entry{}, false
+	}
+	m.syncSourcesIfStale(sourceSyncTTL)
+	m.mu.Lock()
+	ss, okSvc := m.services[id]
+	ext, okExt := m.externals[id]
+	m.mu.Unlock()
+	if okSvc {
+		return m.entryOfService(ss), true
+	}
+	if okExt {
+		return m.entryOfExternal(ext), true
+	}
+	return Entry{}, false
+}
+
 // Get returns a single Entry by ID.
 func (m *Manager) Get(ctx context.Context, id string, withHistory bool) (Entry, error) {
 	snap := m.Snapshot(ctx, withHistory)
