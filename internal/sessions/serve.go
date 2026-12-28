@@ -23,7 +23,7 @@ import (
 var PeerMay = map[string]bool{
 	"State": true, "End": true, "Where": true, "Messages": true, "Raw": true, "Full": true, "Image": true,
 	"InTurn": true, "AskKind": true, "IsCommand": true, "RunsItself": true, "SessionPresets": true, "FileRead": true, "UploadPart": true, "Quota": true, "Usage": true,
-	"SendAs": true, "SendIfRunning": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true,
+	"SendAs": true, "SendIfRunning": true, "Prestart": true, "EditQueued": true, "DeleteQueued": true, "Requeue": true,
 	"Continue": true, "Steer": true, "Interrupt": true, "Stop": true, "StopTask": true,
 	"Answer": true, "AnswerCard": true, "Press": true,
 	"SetModel": true, "SetEffort": true, "SetPreset": true, "SetUltracode": true,

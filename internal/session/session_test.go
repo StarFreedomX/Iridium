@@ -235,6 +235,11 @@ func TestStopAndResume(t *testing.T) {
 	if !strings.Contains(string(spec), "--session-id="+id) {
 		t.Errorf("first spec: %s", spec)
 	}
+	// Started ahead of its message (Prestart): the process the message is then given to.
+	if err := r.m.Prestart(context.Background(), id); err != nil {
+		t.Fatal(err)
+	}
+	r.waitState(id, "the early start", func(s *api.SessionState) bool { return s.Live && s.Proc == 2 && s.Status == api.StatusIdle })
 	if _, err := r.m.Send(context.Background(), id, "two", "网页"); err != nil {
 		t.Fatal(err)
 	}

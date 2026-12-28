@@ -198,6 +198,36 @@ func TestProgressMentionAndHandoff(t *testing.T) {
 	}
 }
 
+// A message being written starts the agent it calls once its <at> is whole, once a turn, and gives
+// it nothing till it is said; an <at> in code calls no one.
+func TestPrestartWhileWriting(t *testing.T) {
+	g := newRig(t)
+	g.channel("c1", 1, "a", "b", "c")
+	g.withFacts("a", "b", "c")
+	g.called("a", "t1", "c1", 1)
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeTurnStart})
+	write := func(s string) {
+		g.notice("a", "t1", session.Notice{Kind: session.NoticeWriting, Text: s})
+		g.notice("a", "t1", session.Notice{Kind: noticeWritten})
+	}
+	write("Write `<at name=\"c\"/>")
+	write("` to call. Now <at name=\"b")
+	if got := g.ss.started(); len(got) != 0 {
+		t.Fatalf("started before an <at> was whole: %v", got)
+	}
+	write("\"/> look at")
+	g.wait("b started ahead", func() bool { return slices.Equal(g.ss.started(), []string{"b"}) })
+	write(" the log, <at name=\"b\"/>.")
+	if got := g.ss.given("b"); len(got) != 0 {
+		t.Fatalf("given a message still being written: %+v", got)
+	}
+	g.notice("a", "t1", session.Notice{Kind: session.NoticeMessage, Text: "Write `<at name=\"c\"/>` to call. Now <at name=\"b\"/> look at the log, <at name=\"b\"/>."})
+	g.wait("b given it", func() bool { return len(g.ss.given("b")) == 1 })
+	if got := g.ss.started(); !slices.Equal(got, []string{"b"}) {
+		t.Fatalf("started: %v", got)
+	}
+}
+
 // A call a person stopped is told as stopped, by whom, not as said nothing.
 func TestStoppedCall(t *testing.T) {
 	g := newRig(t)

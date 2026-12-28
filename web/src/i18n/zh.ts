@@ -390,6 +390,7 @@ export const zh = {
   "chat.bottom": "回到底部",
   "chat.latest": "回到最新",
   "chat.writingCall": "正在写…",
+  "chat.undelivered": "未送达",
   "chat.working": "正在工作",
   "chat.moreLines": "还有 {n} 行",
   "chat.gone": "没有这个会话",

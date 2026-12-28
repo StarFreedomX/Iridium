@@ -928,6 +928,22 @@ func (m *Manager) Interrupt(ctx context.Context, id string) error {
 // the tests.
 var interruptWait = 30 * time.Second
 
+// Prestart starts the session's agent where it is not running, giving it nothing: what is given to
+// it next waits for no start (start holds startMu). One archived is not brought back for it.
+func (m *Manager) Prestart(ctx context.Context, id string) error {
+	h, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	h.shownMu.Lock()
+	asked, shown := h.hidSeq.Load(), h.shown()
+	h.shownMu.Unlock()
+	if !shown {
+		return nil
+	}
+	return h.start(ctx, asked)
+}
+
 // Stop ends the session's agent: its stdin closes, and it exits once it has written its
 // transcript. The session stays; the next message starts the agent again.
 func (m *Manager) Stop(ctx context.Context, id string) error {

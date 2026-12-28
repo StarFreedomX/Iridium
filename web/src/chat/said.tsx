@@ -17,7 +17,7 @@ import { Children, createContext, forwardRef, memo, useContext, useEffect, useLa
 import { givenTurn, iridiumLines, linkNicks, nickMarkdown } from "./channel/lib";
 import { sizeRows, type GivenRec } from "./given";
 import { reactionLine } from "./react";
-import { nickBy, Nicks, NickWords, SeqRefs } from "./channel/nick";
+import { nickBy, Nicks, NickWords, SeqRefs, Unsent } from "./channel/nick";
 import { InQuote } from "./inquote";
 import { Face as ChannelFace } from "./channel/face";
 import { PackBubble } from "../packs";
@@ -672,7 +672,9 @@ export const Assistant = memo(function Assistant({ b, session, draft, plainNicks
   return (
     <div data-at={b.at} ref={draft?.rise} className="flex min-w-0 flex-col items-start gap-2 pr-6 phone:pr-0">
       {draft ? (
-        <Streamed text={text} live={draft.live} className="chat-body-text w-full" session={session} files={b.files ?? undefined} />
+        <Unsent value={draft.live}>
+          <Streamed text={text} live={draft.live} className="chat-body-text w-full" session={session} files={b.files ?? undefined} />
+        </Unsent>
       ) : (
         text && <Markdown text={text} className="chat-body-text w-full" session={session} files={b.files ?? undefined} />
       )}

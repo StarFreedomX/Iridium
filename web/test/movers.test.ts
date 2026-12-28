@@ -47,6 +47,7 @@ test("a conversation's scroll place written only by its follow, and where a thin
 
 test("a row's room opened or shut by CSS only where it is listed", () => {
   expect(using(/g-reveal|grid-rows-\[0fr\]/).filter((f) => f.startsWith("chat/"))).toEqual([
+    "chat/channel/nick.tsx", // 未送达: a few words' width in their line
     "chat/channel/profilecard.tsx",
     "chat/channel/script.tsx",
     "chat/channel/wakelist.tsx", // 唤醒: a Bot's logins open under its row

@@ -314,8 +314,17 @@ func (d *Driver) Attach(w agent.Writer, proc int) {
 func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	// How long each step took, told once: which one a slow start waited for (kumo, 2026-12-29).
+	begun := time.Now()
+	var took []string
+	timed := func(method string, params any) (json.RawMessage, error) {
+		at := time.Now()
+		r, err := d.call(ctx, method, params)
+		took = append(took, fmt.Sprintf("%s %.1fs", method, time.Since(at).Seconds()))
+		return r, err
+	}
 	err := func() error {
-		r, err := d.call(ctx, "initialize", map[string]any{
+		r, err := timed("initialize", map[string]any{
 			"clientInfo":   map[string]string{"name": "iridium", "title": "Iridium", "version": Version},
 			"capabilities": map[string]any{"experimentalApi": false, "optOutNotificationMethods": optOut},
 		})
@@ -335,7 +344,9 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 		d.mu.Unlock()
 		// The model wanted, if Codex still has it; else Codex's default, by its id, as a resumed
 		// thread keeps the model it had.
+		at := time.Now()
 		models, err := d.listModels(ctx)
+		took = append(took, fmt.Sprintf("model/list %.1fs", time.Since(at).Seconds()))
 		if err != nil {
 			d.Logf("codex: model/list: %v", err)
 		}
@@ -374,16 +385,19 @@ func (d *Driver) open(proc int, w *open, ready chan struct{}) {
 			for k, v := range params {
 				resume[k] = v
 			}
-			_, err = d.call(ctx, "thread/resume", resume)
+			_, err = timed("thread/resume", resume)
 			if err == nil || !strings.Contains(err.Error(), "no rollout found") {
 				return err
 			}
 			// A thread that never ran a turn has no rollout: a new one then.
 			d.Logf("codex: thread %s has no rollout; starting a new one", w.thread)
 		}
-		_, err = d.call(ctx, "thread/start", params)
+		_, err = timed("thread/start", params)
 		return err
 	}()
+	if !w.probe {
+		d.Logf("codex: opened in %.1fs (%s)", time.Since(begun).Seconds(), strings.Join(took, ", "))
+	}
 	d.mu.Lock()
 	// Another process, or this one gone meanwhile (Detach closed ready and made another).
 	if d.proc != proc || d.ready != ready {

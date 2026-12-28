@@ -41,6 +41,7 @@ type fakeSessions struct {
 	states            map[string]*api.SessionState
 	blocks            map[string][]api.Block
 	sent              []sent
+	early             []string         // the sessions started ahead (Prestart)
 	fail              map[string]error // a session SendAs refuses
 	sendHook          func(ctx context.Context, id string) error
 	// upload: what a file put where a far session runs does there, whole (UploadPart's pieces
@@ -138,6 +139,19 @@ func (f *fakeSessions) SendAs(ctx context.Context, id, want, text string, call s
 
 func (f *fakeSessions) SendIfRunning(context.Context, string, string, assemble.Injection, ...agent.Image) (bool, error) {
 	return false, nil
+}
+
+func (f *fakeSessions) Prestart(_ context.Context, id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.early = append(f.early, id)
+	return nil
+}
+
+func (f *fakeSessions) started() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.early)
 }
 
 func (f *fakeSessions) Requeue(context.Context, string, []string) error { return nil }

@@ -390,6 +390,7 @@ export const en: Dict = {
   "chat.bottom": "Scroll to bottom",
   "chat.latest": "Jump to latest",
   "chat.writingCall": "Writing…",
+  "chat.undelivered": "Not delivered",
   "chat.working": "Working",
   "chat.moreLines": "{n} more lines",
   "chat.gone": "No such session",

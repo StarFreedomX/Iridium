@@ -259,6 +259,7 @@ func (r *Router) SendAs(ctx context.Context, id, want, text string, call session
 func (r *Router) SendIfRunning(ctx context.Context, id, want string, line assemble.Injection, images ...agent.Image) (bool, error) {
 	return r.at(id).SendIfRunning(ctx, id, want, line, images...)
 }
+func (r *Router) Prestart(ctx context.Context, id string) error { return r.at(id).Prestart(ctx, id) }
 func (r *Router) EditQueued(id, input, text string) error {
 	return r.at(id).EditQueued(id, input, text)
 }

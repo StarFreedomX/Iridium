@@ -9,7 +9,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Bot, Users } from "lucide-react";
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { ahead } from "../../prefetch";
-import { PopSurface } from "../../ui";
+import { PopSurface, useEver } from "../../ui";
+import { t } from "../../i18n";
 import { cardAhead } from "./gate";
 import { NickFace } from "./face";
 import { useHostAccess } from "../../data";
@@ -32,6 +33,9 @@ import { Marked, useAgentColor } from "../../colors";
  *  its people (it may react to a message there and take one back: react.tsx). */
 export type Named = { agents: AgentRow[]; people: AgentRow[]; names: string[]; card: (m: AgentRow, done: () => void) => ReactNode; channel?: string; may?: boolean };
 export const Nicks = createContext<Named | null>(null);
+
+/** The words are of a message still being written: it is given to those it names once whole. */
+export const Unsent = createContext(false);
 
 /** The nick of the member an <at id/> names, by its whole ID (docs/node.md "身份"): among the
  *  channel's agents and its people alike (an agent of another Iridium's is among the people of
@@ -81,7 +85,27 @@ export function NickLink({ nick, member }: { nick: string; member?: string }) {
   }
   const m = ch && findMember(ch.agents, ch.people, nick, member);
   if (!ch || !m) return <>@{nick}</>;
-  return <MemberLink m={m} at />;
+  return (
+    <>
+      <MemberLink m={m} at />
+      {!!m.agent && <Undelivered />}
+    </>
+  );
+}
+
+/** Beside an agent named in a message still being written: not given to it yet (kumo, 2026-12-29:
+ *  one named long before the message was whole looked not woken). Its width shuts as it is given. */
+function Undelivered() {
+  const unsent = useContext(Unsent);
+  const ever = useEver(unsent);
+  if (!ever) return null;
+  return (
+    <span className="g-reveal-x select-none align-baseline text-xs text-ink-3" data-open={unsent || undefined} aria-hidden={!unsent}>
+      <span>
+        <span className="whitespace-nowrap pl-1">{t("chat.undelivered")}</span>
+      </span>
+    </span>
+  );
 }
 
 /** Who did what an event of the channel tells of (its message's author: docs/channels.md "事件"),

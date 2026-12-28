@@ -1,15 +1,20 @@
 package relay
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/sessions"
 )
 
 // Messages as they are written (docs/satori.md "边写边发与工作行"): what an agent says in a turn a channel's
@@ -74,6 +79,10 @@ type saying struct {
 	// began where it was not known yet where it was called: pre is made once that is known.
 	pre   int64
 	greet bool
+	// ats: how many <at>s of the message being written were looked at (prestart); early, the
+	// sessions its turn started ahead.
+	ats   int
+	early map[string]bool
 	// input: the input that began its turn (session.Notice.Input), "" none told.
 	input string
 	// from: how far its record went when the message that carries the work began (or its turn,
@@ -418,7 +427,8 @@ func (r *Relay) writing(id string, st *saying, piece, origin string) {
 		// for a moment and all of it drops and comes back up.
 		r.begun(st, pre, m, origin)
 		r.settle(id, st, st.carrier, origin)
-		st.seq, st.carrier, st.told = m.Seq, m.Seq, time.Now()
+		st.seq, st.carrier, st.told, st.ats = m.Seq, m.Seq, time.Now(), 0
+		r.prestart(id, st, shown)
 		return
 	}
 	if time.Since(st.told) >= writeEvery {
@@ -465,6 +475,48 @@ func (r *Relay) written(id, origin string) {
 	}
 	st.told = time.Now()
 	r.out.Live("message-updated", m, true, origin)
+	r.prestart(id, st, shown)
+}
+
+// prestart starts the agents that the message id's agent is writing calls (shown: what there is of
+// it), as soon as an <at> of one is whole: an agent stopped as idle takes many seconds to start,
+// and the message may take as long to write (kumo, 2026-12-29). They are given nothing till it is
+// whole (passOn): one whose words change, or are never said, was started for nothing.
+func (r *Relay) prestart(id string, st *saying, shown string) {
+	// An inline code span not closed yet may turn out to hold the <at>: not looked at before.
+	line := strings.LastIndexByte(shown, '\n') + 1
+	if strings.Count(shown[line:], "`")%2 == 1 {
+		shown = shown[:strings.LastIndexByte(shown, '`')]
+	}
+	n := len(satori.Ats(shown))
+	if n <= st.ats {
+		return
+	}
+	st.ats = n
+	if _, stopped := r.stoppedBy.Load(id); stopped {
+		return
+	}
+	ch := st.ch
+	list, _ := r.Agents(ch)
+	// As passOn will wake them: none past the limit of turns of words alone.
+	wake, _, _, _ := r.wakes(shown, deliver.From{Member: ident.AgentOf(r.st.Node(), id), Session: id}, r.Chain.Of(ch, id), list, nil)
+	for _, to := range wake {
+		if st.early[to] {
+			continue
+		}
+		if st.early == nil {
+			st.early = map[string]bool{}
+		}
+		st.early[to] = true
+		r.passes.start(func(ctx context.Context) {
+			ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			defer cancel()
+			// A Link's older Iridium has no such call: its agent starts as it is given the message.
+			if err := r.ss.Prestart(ctx, to); err != nil && !errors.Is(err, sessions.ErrOlder) {
+				r.logf("relay: channel %s: starting %s ahead: %v", ch, to, err)
+			}
+		})
+	}
 }
 
 // say: id's agent said text, whole: the message it was writing is that, or (an agent that says

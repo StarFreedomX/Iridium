@@ -1141,6 +1141,9 @@ func (r *Remote) change(ctx context.Context, id, method string, out []any, args 
 	return err
 }
 
+func (r *Remote) Prestart(ctx context.Context, id string) error {
+	return r.call(ctx, "Prestart", nil, id)
+}
 func (r *Remote) EditQueued(id, input, text string) error {
 	return r.change(bg, id, "EditQueued", nil, id, input, text)
 }

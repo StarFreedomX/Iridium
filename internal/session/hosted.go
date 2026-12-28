@@ -509,6 +509,7 @@ func (h *Hosted) startLocked(ctx context.Context, asked int64) error {
 
 func (h *Hosted) launch(ctx context.Context, proc int) error {
 	m := h.m
+	begun := time.Now()
 	if h.meta.Machine != "" {
 		return ErrOtherComputer
 	}
@@ -653,7 +654,7 @@ func (h *Hosted) launch(ctx context.Context, proc int) error {
 		return m.ctx.Err()
 	}
 	go h.loop(proc, pm.OutStart, pm.OutStart, nil, ready)
-	h.logf("started (%s, process %d)", map[bool]string{true: "resumed", false: "new"}[o.Resume], proc)
+	h.logf("started (%s, process %d) in %.1fs", map[bool]string{true: "resumed", false: "new"}[o.Resume], proc, time.Since(begun).Seconds())
 	// Its context begins again from the system prompt (docs/inputs.md "账"): the channels' ledgers
 	// of it are cleared; one that resumed keeping the system prompt it began with (Kept) is told
 	// what changed since in Iridium's words.

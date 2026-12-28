@@ -270,6 +270,18 @@ func TestFarMember(t *testing.T) {
 			t.Fatalf("%s from A: %d %v", name, resp.StatusCode, h)
 		}
 	}
+	// Stopped, then called in a message still being written here (relay prestart): started at A.
+	if err := b.s.ss.Stop(context.Background(), far); err != nil {
+		t.Fatal(err)
+	}
+	live := func(want bool) func() bool {
+		return func() bool { st, err := a.s.m.State(far); return err == nil && st.Live == want }
+	}
+	waitUntil(t, 10*time.Second, "stopped at A", live(false))
+	if err := b.s.ss.Prestart(context.Background(), far); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 10*time.Second, "started ahead at A", live(true))
 	// Out of the channel: A is told, and it is forgotten here.
 	b.want(200, "web", "DELETE", "/v1/internal/channels/"+ch+"/members/"+ident.AgentOf(b.s.self, far), nil, nil)
 	if b.s.far.Far(far) != "" {

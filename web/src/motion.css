@@ -225,6 +225,23 @@
 .g-reveal > * {
   min-height: 0;
 }
+/* The same along a line of words, its width: a few words after a name, going (nick.tsx). */
+.g-reveal-x {
+  display: inline-grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-columns var(--collapse) var(--ease-out),
+    opacity var(--collapse) var(--ease-out);
+}
+.g-reveal-x[data-open] {
+  grid-template-columns: 1fr;
+  opacity: 1;
+}
+.g-reveal-x > * {
+  min-width: 0;
+  overflow: clip;
+}
 /* A message on its way from the composer (chat/scroll/send.ts): what flies is not drawn in its row
    meanwhile, and what was not in the composer (its face, its name, its files) comes in late, on a
    clock of the row's own: the server's answer draws them anew midway. */

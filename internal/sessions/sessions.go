@@ -54,6 +54,9 @@ type Sessions interface {
 	// that woke it and where (session.Call; its From the words' source tag).
 	SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (input string, queued bool, err error)
 	SendIfRunning(ctx context.Context, id, want string, line assemble.Injection, images ...agent.Image) (bool, error)
+	// Prestart starts its agent where it is not running, giving it nothing: a message still being
+	// written names it (relay prestart). One archived stays as it is.
+	Prestart(ctx context.Context, id string) error
 	EditQueued(id, input, text string) error
 	DeleteQueued(id, input string) error
 	Requeue(ctx context.Context, id string, inputs []string) error
