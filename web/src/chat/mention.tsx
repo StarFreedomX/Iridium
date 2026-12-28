@@ -26,13 +26,15 @@ import { useNodeChannels } from "../noderows";
 import { selfNode } from "../who";
 import { FileBrowserTrigger } from "../filebrowser-trigger";
 import { t } from "../i18n";
-import { ChevronRight, Folder, MessageSquare, MessagesSquare } from "lucide-react";
+import { Bot, ChevronRight, Folder, MessageSquare, MessagesSquare, Users } from "lucide-react";
+import { Marked, useAgentColor } from "../colors";
+import { ALL_AGENTS, ALL_MEMBERS, findMember, type AgentRow } from "./channel/lib";
 import { MachineFace, OwnerBadge, pathAtMachine, type Machine } from "../machines";
 import type { Place } from "../places";
 import { AGENTS, agentName, cn, IrMark, Logo, MonitorCodeIcon, TerminalIcon, tilde, Tip, titleOf } from "../ui";
-import { channelFaces, Face, FaceStack } from "./channel/face";
+import { channelFaces, Face, FaceStack, NickFace } from "./channel/face";
 import { mentions, sessionIds, sessionLink, sessionOf, shortId, type Mention, type ProcRefItem } from "./refs";
-import { boxed, MARK, type Name } from "./boxed";
+import { boxed, MARK, type Name, type PlainRange } from "./boxed";
 import type { FwdRef } from "./fwdlink";
 import { usePx } from "./size";
 
@@ -101,13 +103,36 @@ export function PlaceLines({ name, at, remote, machine, machineName, path }: { n
 /** Whether the words name a session or a place. */
 export const hasMention = (text: string) => mentions(text).some((p) => typeof p !== "string");
 
+/** A member named in the composer's box: drawn as NickLink in sent messages (colour highlight
+ *  stroke over @name, underlined, and its face in the trailing MARK slot), with zero added width. */
+function NickMark({ nick, member, label, mark, agents, people }: { nick: string; member?: string; label: string; mark?: boolean; agents?: readonly AgentRow[]; people?: readonly AgentRow[] }) {
+  const w = nick.toLowerCase();
+  const All = !member ? (w === ALL_MEMBERS.toLowerCase() ? Users : w === ALL_AGENTS.toLowerCase() ? Bot : undefined) : undefined;
+  const m = !All ? findMember(agents, people, nick, member) : undefined;
+  const color = useAgentColor(m);
+  const face = All ? <All size={13} className="text-ink-2" /> : m ? <NickFace m={m} size={14} /> : null;
+  return (
+    <span>
+      <Marked color={color} tight className={All ? "text-ink-3" : "text-ink-3 underline decoration-ink-4 underline-offset-2"}>
+        @<span className="text-ink">{label}</span>
+      </Marked>
+      {mark && (
+        <span className="relative">
+          {MARK}
+          {face && <span className="absolute inset-0 grid place-items-center">{face}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Behind the composer's box, whose own letters are clear while it names something: the same words
- *  in the same place (refs.ts boxed), each named one as the words sent draw it (kumo, 2026-11-25:
+ *  in the same place (boxed.ts boxed), each named one as the words sent draw it (kumo, 2026-11-25:
  *  no ground): its mark in the slot before its name, underlined; a member named (names: those @
- *  may name), its @ faint, underlined with its name; no face after it, which would take room.
- *  Only colours and lines, never a width, so each letter lies under the caret's.
+ *  may name), its @ faint, its colour stroke and underline over @name, and its face in the slot
+ *  after it. Only colours and lines, never a width, so each letter lies under the caret's.
  *  Scrolls with the box. */
-export function MentionMarks({ text, box, className, names }: { text: string; box: RefObject<HTMLTextAreaElement | null>; className: string; names?: readonly Name[] }) {
+export function MentionMarks({ text, box, className, names, agents, people, plain }: { text: string; box: RefObject<HTMLTextAreaElement | null>; className: string; names?: readonly Name[]; agents?: readonly AgentRow[]; people?: readonly AgentRow[]; plain?: PlainRange }) {
   const back = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
@@ -126,17 +151,14 @@ export function MentionMarks({ text, box, className, names }: { text: string; bo
     ro.observe(el);
     return () => (el.removeEventListener("scroll", sync), ro.disconnect());
   }, [box, text]);
-  const b = boxed(text, names);
+  const b = boxed(text, names, plain);
   const parts: ReactNode[] = [];
   let at = 0;
   for (const r of b.refs) {
     if (r.from > at) parts.push(b.value.slice(at, r.from));
     if (r.m.kind === "nick") {
-      parts.push(
-        <span key={r.from} className="text-ink-3 underline decoration-ink-4 underline-offset-2">
-          @<span className="text-ink">{b.value.slice(r.from + 1, r.to)}</span>
-        </span>,
-      );
+      const label = b.value.slice(r.from + 1, r.m.mark ? r.to - MARK.length : r.to);
+      parts.push(<NickMark key={`${r.from}:${r.m.member ?? r.m.nick}`} nick={r.m.nick} member={r.m.member} label={label} mark={r.m.mark} agents={agents} people={people} />);
       at = r.to;
       continue;
     }

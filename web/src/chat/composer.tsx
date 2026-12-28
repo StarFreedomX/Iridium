@@ -42,7 +42,7 @@ import { MenuItems } from "../sidebar";
 import { Menu } from "@base-ui/react/menu";
 import { MentionMarks, mentionOf, PlaceIcon, ProcHandoverCard, SessionFace } from "./mention";
 import { atWord, procLink, type ProcRefItem } from "./refs";
-import { boxAt, boxed, edited, outOf, wordsAt, type Name } from "./boxed";
+import { boxAt, boxed, edited, outOf, wordsAt, wordsEnd, type Name, type PlainRange } from "./boxed";
 import { arrowInto, atPath, atSections, pathSection, placeMention, typedPath, type AtHead, type AtRow, type AtSection, type NamedPlace } from "./at";
 import { MachineFace, MachineLink } from "../machines";
 import { CODE, previews, size, Zoom } from "./files";
@@ -415,6 +415,12 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
   const [stepped, setStepped] = useState(0);
   const [shut, setShut] = useState<string | null>(null);
   const [composing, setComposing] = useState(false);
+  // Range in words currently composed by an input method: plain @nicks touching it keep their
+  // exact letters without a trailing face slot until composition commits and settles.
+  const [compRange, setCompRange] = useState<PlainRange | undefined>(undefined);
+  const compTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Caret to restore synchronously right after React commits a rewritten textarea value.
+  const pendingCaret = useRef<{ value: string; caret: number } | null>(null);
   // When an input method last ended its composing (an event's timeStamp), till that key is let
   // go: WebKit ends it before the input that commits its letters and the keydown of the key that
   // committed them (Enter), neither then said to be composing (imeEnd).
@@ -450,12 +456,50 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
     (): Name[] => [...nameKey.split("\n").map((n): Name => (n.includes("\t") ? { id: n.slice(0, n.indexOf("\t")), shown: n.slice(n.indexOf("\t") + 1) } : n)), ...(hasEveryone ? [ALL_MEMBERS, ALL_AGENTS] : [])].filter(Boolean),
     [nameKey, hasEveryone],
   );
-  const shownBox = boxed(text, names);
+  const shownBox = boxed(text, names, compRange);
   const marked = shownBox.refs.length > 0;
   // Where the box's caret was last: an arrow stepping into a name goes on past it (boxed.ts outOf).
   const selWas = useRef<number | undefined>(undefined);
   const textNow = useRef(text);
   textNow.current = text;
+  const namesNow = useRef(names);
+  namesNow.current = names;
+  const shownBoxNow = useRef(shownBox);
+  shownBoxNow.current = shownBox;
+  const clearCompTimer = () => {
+    if (compTimer.current !== null) {
+      clearTimeout(compTimer.current);
+      compTimer.current = null;
+    }
+  };
+  useEffect(() => clearCompTimer, []);
+  /** Leave IME plain-nick mode once composition has settled, keeping the caret aligned if a
+   *  committed @nick just gained its trailing face slot. */
+  const endComp = (keepCaret: boolean) => {
+    clearCompTimer();
+    setCompRange((prev) => {
+      if (!prev) return prev;
+      if (keepCaret && box.current && document.activeElement === box.current) {
+        const cur = shownBoxNow.current;
+        const wCaret = wordsAt(cur, box.current.selectionStart);
+        const nextBox = boxed(textNow.current, namesNow.current);
+        if (nextBox.value !== cur.value) {
+          const c = boxAt(nextBox, wCaret);
+          pendingCaret.current = { value: nextBox.value, caret: c };
+          selWas.current = c;
+        }
+      }
+      return undefined;
+    });
+  };
+  useLayoutEffect(() => {
+    const p = pendingCaret.current;
+    const b = box.current;
+    if (p && b && b.value === p.value) {
+      pendingCaret.current = null;
+      b.setSelectionRange(p.caret, p.caret);
+    }
+  }, [shownBox.value]);
   /** The box's caret at the words' position i of words v, once the box shows them. */
   const caretAt = (v: string, i: number) => requestAnimationFrame(() => {
     const at = boxAt(boxed(v, names), i);
@@ -472,6 +516,10 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
 
   const type = (v: string, debounce = false) => {
     setPicked(null);
+    if (!debounce) {
+      clearCompTimer();
+      setCompRange(undefined);
+    }
     setText(v);
     if (debounce) scheduleDraftSave(s.id, v || null);
     else {
@@ -1054,7 +1102,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             })}
           </div>
         )}
-        {marked && <MentionMarks text={text} box={box} className={BOX} names={names} />}
+        {marked && <MentionMarks text={text} box={box} className={BOX} names={names} agents={nicks} people={people} plain={compRange} />}
         <textarea
           ref={box}
           rows={1}
@@ -1073,18 +1121,16 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             // or a commit over @mio left mio, the Enter after it a new line (composing stuck).
             const ne = e.nativeEvent as InputEvent;
             const ime = composing || ne.isComposing || /Composition/.test(ne.inputType ?? "") || imeEnd(ne.timeStamp);
-            const r = edited(text, el.value, el.selectionStart, names, ime);
-            const want = boxed(r.words, names).value;
+            const r = edited(text, el.value, el.selectionStart, names, ime, compRange);
+            const nextPlain = ime ? r.plain : undefined;
+            if (!ime) clearCompTimer();
+            setCompRange(nextPlain);
+            const nextBox = boxed(r.words, names, nextPlain);
+            const want = nextBox.value;
+            if (want !== el.value && !ime) pendingCaret.current = { value: want, caret: r.caret };
             type(r.words, true);
             selWas.current = r.caret;
-            setCaret(wordsAt(boxed(r.words, names), r.caret));
-            // A link taken whole, or letters typed inside one: the box then differs from what it
-            // was given, its caret put where the words say. Never while an input method composes
-            // (its letters would be split), nor once the box has moved on (a later key's caret).
-            if (want !== el.value && !ime) requestAnimationFrame(() => {
-              const b = box.current;
-              if (b && b.value === want) b.setSelectionRange(r.caret, r.caret);
-            });
+            setCaret(wordsAt(nextBox, r.caret));
           }}
           onSelect={(e) => {
             const el = e.currentTarget;
@@ -1097,11 +1143,43 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ s,
             setCaret(wordsAt(shownBox, el.selectionStart));
           }}
           onFocus={(e) => setCaret(wordsAt(shownBox, e.currentTarget.selectionStart))}
-          onBlur={() => (setCaret(null), setPicked(null))}
+          onBlur={() => (endComp(false), setCaret(null), setPicked(null))}
           onPointerDown={() => setPicked(null)}
-          onCompositionStart={() => (setComposing(true), setPicked(null), (imeEnded.current = null))}
-          onCompositionEnd={(e) => (setComposing(false), (imeEnded.current = e.nativeEvent.timeStamp))}
-          onKeyUp={() => void (imeEnded.current = null)}
+          onCompositionStart={(e) => {
+            clearCompTimer();
+            const el = e.currentTarget;
+            setCompRange({ from: wordsAt(shownBox, el.selectionStart), to: wordsAt(shownBox, el.selectionEnd) });
+            setComposing(true);
+            setPicked(null);
+            imeEnded.current = null;
+          }}
+          onCompositionEnd={(e) => {
+            setComposing(false);
+            imeEnded.current = e.nativeEvent.timeStamp;
+            clearCompTimer();
+            compTimer.current = setTimeout(() => endComp(true), IME_END);
+          }}
+          onKeyUp={() => {
+            imeEnded.current = null;
+            if (!composing) endComp(true);
+          }}
+          onCopy={(e) => {
+            const el = e.currentTarget;
+            if (!marked || el.selectionStart === el.selectionEnd) return;
+            e.clipboardData.setData("text/plain", text.slice(wordsAt(shownBox, el.selectionStart), wordsEnd(shownBox, el.selectionEnd)));
+            e.preventDefault();
+          }}
+          onCut={(e) => {
+            const el = e.currentTarget;
+            if (!marked || el.selectionStart === el.selectionEnd) return;
+            const from = wordsAt(shownBox, el.selectionStart);
+            const to = wordsEnd(shownBox, el.selectionEnd);
+            e.clipboardData.setData("text/plain", text.slice(from, to));
+            e.preventDefault();
+            const next = text.slice(0, from) + text.slice(to);
+            type(next);
+            caretAt(next, from);
+          }}
           onPaste={(e) => {
             // A forward copied (fwdclip.ts): one piece in the words, 聊天记录 · N 条.
             const fwd = clipFrom({ custom: e.clipboardData.getData(FWD_TYPE), html: e.clipboardData.getData("text/html") });

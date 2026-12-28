@@ -11,7 +11,7 @@ import { createContext, useContext, useRef, useState, type ReactNode } from "rea
 import { ahead } from "../../prefetch";
 import { PopSurface } from "../../ui";
 import { cardAhead } from "./gate";
-import { Face, MemberPic } from "./face";
+import { NickFace } from "./face";
 import { useHostAccess } from "../../data";
 import { sessionQuotaQ } from "../../chats";
 import { getCarried } from "../../store";
@@ -22,7 +22,7 @@ import { isFar } from "../../node";
 import { InQuote } from "../inquote";
 import { Worded } from "../mention";
 import { fromSatori } from "../refs";
-import { ALL_AGENTS, ALL_MEMBERS, nickParts, plain, userOf, type AgentRow, type Author } from "./lib";
+import { ALL_AGENTS, ALL_MEMBERS, findMember, nickParts, plain, userOf, type AgentRow, type Author } from "./lib";
 import { CARD_POP } from "./profilecard";
 import { Marked, useAgentColor } from "../../colors";
 
@@ -79,17 +79,7 @@ export function NickLink({ nick, member }: { nick: string; member?: string }) {
       </span>
     );
   }
-  const byMember = (x: AgentRow) => {
-    if (!member) return false;
-    if (x.member === member) return true;
-    const parsed = who(member);
-    return parsed.kind === "agent" && !!parsed.session && x.session === parsed.session && (!parsed.node || !x.node || parsed.node === x.node);
-  };
-  const m =
-    ch &&
-    ((member && (ch.agents.find(byMember) ?? ch.people.find(byMember))) ||
-      ch.agents.find((x) => x.nick.toLowerCase() === w) ||
-      ch.people.find((x) => x.nick.toLowerCase() === w));
+  const m = ch && findMember(ch.agents, ch.people, nick, member);
   if (!ch || !m) return <>@{nick}</>;
   return <MemberLink m={m} at />;
 }
@@ -144,7 +134,7 @@ function MemberLink({ m, at }: { m: AgentRow; at?: boolean }) {
         {at && <span className="mr-0.5 text-ink-3">@</span>}
         {m.nick}
       </Marked>
-      <span className="self-center">{localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={14} /> : <Face id={m.session} agent={m.agent} src={m.avatar} size={14} />}</span>
+      <span className="self-center"><NickFace m={m} size={14} /></span>
     </>
   );
   if (inQuote) return <span className={LINK}>{body}</span>;

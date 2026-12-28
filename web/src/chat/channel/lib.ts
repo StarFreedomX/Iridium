@@ -754,6 +754,22 @@ export function givenTurn(text: string): GivenTurn | null {
   return { seq: Number(m[1]), words: m[2]!, ...(c ? { channel: { id: c[2] ?? "", name: c[1]! } } : {}) };
 }
 
+/** Resolve a member mentioned by nick (and optional <at id/> member ID) among a channel's agents and people. */
+export function findMember(agents: readonly AgentRow[] | undefined, people: readonly AgentRow[] | undefined, nick: string, member?: string): AgentRow | undefined {
+  const byMember = (x: AgentRow) => {
+    if (!member) return false;
+    if (x.member === member) return true;
+    const parsed = who(member);
+    return parsed.kind === "agent" && !!parsed.session && x.session === parsed.session && (!parsed.node || !x.node || parsed.node === x.node);
+  };
+  const w = nick.toLowerCase();
+  return (
+    (member && (agents?.find(byMember) ?? people?.find(byMember))) ||
+    agents?.find((x) => x.nick.toLowerCase() === w) ||
+    people?.find((x) => x.nick.toLowerCase() === w)
+  );
+}
+
 /** The numbers of channel ch's messages still waiting in its agents' queues (none of those it was
  *  given to has taken it yet: api.Queued's channel, seq), as one string, the same for the same: a
  *  command said there (seq none) is no message of it. */

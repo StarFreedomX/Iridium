@@ -3,7 +3,7 @@
 // chat/channel/folds.ts; chat/channel/jump.ts around).
 import { describe, expect, test } from "vitest";
 import type { ChannelMessage, ChannelPage } from "../src/api/client";
-import { boxed, edited, wordsAt } from "../src/chat/boxed";
+import { boxed, edited, MARK, wordsAt, wordsEnd } from "../src/chat/boxed";
 import { atNamesKey, insertNick, insertWords, msgOf, quoteAt, startsAt, type Msg } from "../src/chat/channel/lib";
 import { oldRead } from "../src/chat/channel/folds";
 import { around } from "../src/chat/channel/jump";
@@ -44,41 +44,47 @@ describe("a mention put in", () => {
 
 describe("members named in the composer's box", () => {
   const names = ["pi", "Ann Lee"];
-  test("one piece each, its letters the words' own", () => {
+  test("one piece each, with a trailing face slot unless in an IME plain range", () => {
     const b = boxed("hi @pi and @Ann Lee!", names);
-    expect(b.value).toBe("hi @pi and @Ann Lee!");
+    expect(b.value).toBe(`hi @pi${MARK} and @Ann Lee${MARK}!`);
     expect(b.refs).toMatchObject([
-      { from: 3, to: 6, at: 3, end: 6, m: { kind: "nick", nick: "pi" } },
-      { from: 11, to: 19, m: { kind: "nick", nick: "Ann Lee" } },
+      { from: 3, to: 7, at: 3, end: 6, m: { kind: "nick", nick: "pi", mark: true } },
+      { from: 12, to: 21, at: 11, end: 19, m: { kind: "nick", nick: "Ann Lee", mark: true } },
     ]);
-    expect(wordsAt(b, 6)).toBe(6);
+    expect(wordsAt(b, 7)).toBe(6);
+    expect(wordsEnd(b, 5)).toBe(6);
+    // A plain IME range keeps only the nick it touches without MARK; earlier nicks keep theirs.
+    const composing = boxed("hi @pi and @Ann Lee!", names, { from: 12, to: 19 });
+    expect(composing.value).toBe(`hi @pi${MARK} and @Ann Lee!`);
+    expect(composing.refs[0]!.m).toMatchObject({ kind: "nick", nick: "pi", mark: true });
+    expect(composing.refs[1]!.m).toEqual({ kind: "nick", nick: "Ann Lee" });
     // Not named without the list of names, nor as part of a longer word.
     expect(boxed("hi @pi", []).refs).toEqual([]);
     expect(boxed("hi @pix", names).refs).toEqual([]);
   });
-  test("an agent called by its id is shown by its name, the tag sent underneath", () => {
+  test("an agent called by its id is shown by its name and face slot, the tag sent underneath", () => {
     const ids = [...names, { id: "home/agent:s1", shown: "Opus 5.5" }];
     const words = '<at id="home/agent:s1"/> look';
     const b = boxed(words, ids);
-    expect(b.value).toBe("@Opus 5.5 look");
-    expect(b.refs).toMatchObject([{ from: 0, to: 9, at: 0, end: 24, m: { kind: "nick", nick: "Opus 5.5" } }]);
-    expect(wordsAt(b, 10)).toBe(25);
+    expect(b.value).toBe(`@Opus 5.5${MARK} look`);
+    expect(b.refs).toMatchObject([{ from: 0, to: 10, at: 0, end: 24, m: { kind: "nick", nick: "Opus 5.5", member: "home/agent:s1", mark: true } }]);
+    expect(wordsAt(b, 11)).toBe(25);
     // One Backspace takes it whole; letters typed after it stay after the tag.
-    expect(edited(words, "@Opus 5. look", 8, ids)).toEqual({ words: " look", caret: 0 });
-    expect(edited(words, "@Opus 5.5 lookx", 15, ids)).toEqual({ words: words + "x", caret: 15 });
+    expect(edited(words, "@Opus 5.5 look", 9, ids)).toEqual({ words: " look", caret: 0 });
+    expect(edited(words, `@Opus 5.5${MARK} lookx`, 16, ids)).toEqual({ words: words + "x", caret: 16 });
   });
   test("an agent called by its id before it had a name is shown by the name it chose since", () => {
     const words = '<at id="home/agent:s1"/> look';
     expect(atNamesKey([{ member: "home/agent:s1", nick: "Nagi", call: "Nagi", name: "Opus 5.5" }], [{ member: "home/ann", nick: "Ann", name: "" }])).toBe("home/agent:s1\tNagi\nNagi\nAnn");
-    expect(boxed(words, [{ id: "home/agent:s1", shown: "Nagi" }, "Nagi"]).value).toBe("@Nagi look");
+    expect(boxed(words, [{ id: "home/agent:s1", shown: "Nagi" }, "Nagi"]).value).toBe(`@Nagi${MARK} look`);
     // A node's channel's, among its people, with no name: by its ID, shown as its model.
     expect(atNamesKey([], [{ member: "otae/agent:g1", nick: "Gemini Neon", call: "otae/agent:g1", name: "" }])).toBe("otae/agent:g1\tGemini Neon");
   });
   test("an edit touching one takes it whole; a letter typed inside goes after it", () => {
-    expect(edited("hi @pi x", "hi @p x", 5, names)).toEqual({ words: "hi  x", caret: 3 });
-    expect(edited("hi @pi x", "hi @pzi x", 5, names)).toEqual({ words: "hi @piz x", caret: 7 });
-    expect(edited("hi @pi x", "hi @pi! x", 7, names)).toEqual({ words: "hi @pi! x", caret: 7 });
-    expect(edited("hi @pi x", "hi @pi x", 6, names)).toEqual({ words: "hi @pi x", caret: 6 });
+    expect(edited("hi @pi x", "hi @pi x", 6, names)).toEqual({ words: "hi  x", caret: 3 });
+    expect(edited("hi @pi x", `hi @pzi${MARK} x`, 5, names)).toEqual({ words: "hi @piz x", caret: 7 });
+    expect(edited("hi @pi x", `hi @pi${MARK}! x`, 8, names)).toEqual({ words: "hi @pi! x", caret: 8 });
+    expect(edited("hi @pi x", `hi @pi${MARK} x`, 7, names)).toEqual({ words: "hi @pi x", caret: 7 });
   });
 });
 

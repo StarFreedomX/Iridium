@@ -10,8 +10,9 @@ export { colorVar };
  *  in its colour as it is taken off (styles.css .tag-mark). Its room is the name's: it moves
  *  nothing. A flex item: truncated, or wrapping anywhere (wrap: an @name among words); inline:
  *  inside an ellipsis-truncated line (sidebar preview), no negative margin so the left edge is not
- *  clipped. className, the name's own. */
-export function Marked({ color, className, wrap, inline, children }: { color?: Color; className?: string; wrap?: boolean; inline?: boolean; children: ReactNode }) {
+ *  clipped; tight: inside the composer overlay (MentionMarks), zero net width and narrow bleed so
+ *  each letter stays aligned with the textarea's caret. className, the name's own. */
+export function Marked({ color, className, wrap, inline, tight, children }: { color?: Color; className?: string; wrap?: boolean; inline?: boolean; tight?: boolean; children: ReactNode }) {
   const last = useRef(color);
   if (color) last.current = color;
   const shown = color ?? last.current;
@@ -20,8 +21,8 @@ export function Marked({ color, className, wrap, inline, children }: { color?: C
       data-on={color ? "" : undefined}
       className={cn(
         "tag-mark",
-        inline ? shown && "px-0.5" : "-mx-1 min-w-0 px-1",
-        !inline && (wrap ? "[overflow-wrap:anywhere]" : "truncate"),
+        tight ? shown && "-mx-0.5 px-0.5" : inline ? shown && "px-0.5" : "-mx-1 min-w-0 px-1",
+        !inline && !tight && (wrap ? "[overflow-wrap:anywhere]" : "truncate"),
         className,
       )}
       style={shown ? ({ "--mark": `color-mix(in oklch,${colorVar(shown)} 32%,#0000)` } as CSSProperties) : undefined}

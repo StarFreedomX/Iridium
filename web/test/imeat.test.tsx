@@ -15,6 +15,7 @@ import { api, queryClient, knowMe } from "../src/api/client";
 import type { SessionState } from "../src/api/types.gen";
 import type { Sent } from "../src/chats";
 import type { AgentRow } from "../src/chat/channel/lib";
+import { MARK } from "../src/chat/boxed";
 import { Composer } from "../src/chat/composer";
 import { setCarried } from "../src/store";
 
@@ -118,11 +119,11 @@ describe("an input method's letters making @mio", () => {
           await c.comp("compositionend");
         }
         await c.key("keyup", "Enter", 13);
-        expect(c.box.value).toBe("@" + commit);
+        expect(c.box.value).toBe("@" + commit + MARK);
         expect(c.sent).toEqual([]);
         expect(c.options()).toEqual([expect.stringContaining("Mio")]);
         await c.enter();
-        expect(c.box.value).toBe("@Mio ");
+        expect(c.box.value).toBe(`@Mio${MARK} `);
         expect(c.sent).toEqual([]);
         await c.enter();
         expect(c.sent).toEqual(["@Mio"]);
@@ -141,10 +142,10 @@ describe("an input method's letters making @mio", () => {
     await c.input("@mio", { inputType: "insertText", data: "mio" });
     await c.fire(down);
     await c.key("keyup", "Enter", 13);
-    expect(c.box.value).toBe("@mio");
+    expect(c.box.value).toBe("@mio" + MARK);
     expect(c.sent).toEqual([]);
     await c.enter();
-    expect(c.box.value).toBe("@Mio ");
+    expect(c.box.value).toBe(`@Mio${MARK} `);
     await c.unmount();
   });
 
@@ -152,7 +153,28 @@ describe("an input method's letters making @mio", () => {
     const c = await composer();
     await c.composeMio(false);
     await c.enter();
-    expect(c.box.value).toBe("@Mio ");
+    expect(c.box.value).toBe(`@Mio${MARK} `);
+    await c.unmount();
+  });
+
+  test("a member mention in the composer draws its colour highlight, face, and copies clean text without MARK", async () => {
+    setCarried("list", [{ id: "s2", agent: "claude", cwd: "/w", status: "idle", updatedAt: 1, title: "Mio", color: "yellow" }]);
+    const c = await composer();
+    await c.input("@Mio ", { inputType: "insertText", data: "@Mio " });
+    expect(c.box.value).toBe(`@Mio${MARK} `);
+    const mark = document.querySelector<HTMLElement>(".tag-mark[data-on]");
+    expect(mark?.textContent).toBe("@Mio");
+    expect(mark?.style.getPropertyValue("--mark")).toContain("--tag-yellow");
+    // Face rendered inside the trailing MARK slot right after @Mio.
+    expect(mark?.nextElementSibling?.textContent).toBe(MARK);
+    expect(mark?.nextElementSibling?.querySelector("svg, img")).toBeTruthy();
+    // Copying the selection strips the MARK slot.
+    c.box.setSelectionRange(0, c.box.value.length);
+    const copied: Record<string, string> = {};
+    const ev = new Event("copy", { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(ev, "clipboardData", { value: { setData: (k: string, v: string) => void (copied[k] = v) } });
+    await c.fire(ev);
+    expect(copied["text/plain"]).toBe("@Mio ");
     await c.unmount();
   });
 

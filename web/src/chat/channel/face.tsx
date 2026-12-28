@@ -10,7 +10,8 @@ import { hasPicCame, keepPicBitmap, keptPicAny, KeptBitmap, notePicCame, picToke
 import { useCarried } from "../../store";
 import { AGAIN_AFTER, opened } from "../../stream";
 import { PackFrame } from "../../packs";
-import { agentOfRecord, appPrefix, loginID, personPattern, recordID, who } from "../../who";
+import { agentOfRecord, appPrefix, localSession, loginID, personPattern, recordID, who } from "../../who";
+import type { AgentRow } from "./lib";
 import { Avatar, cn, Logo } from "../../ui";
 
 const DRAWN = 400;
@@ -176,6 +177,11 @@ export function Face({ id, agent, size, logo, className, none: instead, low, cha
       {frame}
     </span>
   );
+}
+
+/** A member's inline face in an @mention (messages and composer alike). */
+export function NickFace({ m, size = 14 }: { m: AgentRow; size?: number }) {
+  return localSession(m) === undefined ? <MemberPic member={m.member} name={m.nick} avatar={m.avatar} agent={m.agent || undefined} node={m.node} size={size} /> : <Face id={m.session} agent={m.agent} src={m.avatar} size={size} />;
 }
 
 /** A member's own face, small (a read mark, one who is looking, the work key's, a member named in
