@@ -126,7 +126,7 @@ func (e *Engine) frameChanges(st *FrameState, out, dst *image.RGBA) string {
 	if but.Empty() {
 		but = restlessOut(e.shown, out.Rect.Dx())
 	}
-	areas := changedAreas(ResizeMaxWidth(e.shownImg, e.opts.MaxWidth), out, but)
+	areas := changedAreas(ResizeMaxWidth(e.shownImg, out.Rect.Dx()), out, but)
 	if len(areas) == 0 {
 		return ""
 	}

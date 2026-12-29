@@ -222,7 +222,7 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 
 // filmed are the commands a recording lists: those that do something to be seen in it.
 var filmed = map[string]bool{
-	"click": true, "hover": true, "move": true, "drag": true, "down": true, "up": true,
+	"click": true, "hover": true, "move": true, "drag": true, "draw": true, "down": true, "up": true,
 	"scroll": true, "pinch": true, "type": true, "key": true, "select": true,
 }
 

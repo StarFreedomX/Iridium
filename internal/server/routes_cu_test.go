@@ -135,14 +135,18 @@ func TestCULink(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &out); err != nil || !out.OK || len(body) <= 4<<20 || out.MIME != "image/png" {
 		t.Fatalf("linked capture: %d bytes, error %v, %q", len(body), err, out.Error)
 	}
-	for _, enc := range []string{out.MarkedBase64, out.RawBase64} {
+	for i, enc := range []string{out.MarkedBase64, out.RawBase64} {
 		buf, err := base64.StdEncoding.DecodeString(enc)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, _, err := image.Decode(bytes.NewReader(buf))
-		if err != nil || got.Bounds() != img.Bounds() {
-			t.Fatalf("incomplete linked screenshot: %v", err)
+		want := img.Bounds()
+		if i == 0 {
+			want = cu.FrameRuler(img).Bounds()
+		}
+		if err != nil || got.Bounds() != want {
+			t.Fatalf("incomplete linked screenshot %d: got %v want %v err %v", i, got.Bounds(), want, err)
 		}
 	}
 	lid, _ := provider.s.links.Of(client.s.self)

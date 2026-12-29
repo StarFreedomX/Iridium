@@ -54,10 +54,14 @@ func (e *Engine) keepPicture(after string, before image.Image) (n int) {
 	caption := "after " + after
 	st, full := e.lastState, e.lastFullImg
 	n = len(e.pictures) + 1
-	out := ResizeMaxWidth(full, e.opts.MaxWidth)
+	maxW := e.opts.MaxWidth
+	if st != nil && st.OutSize.W > 0 {
+		maxW = st.OutSize.W
+	}
+	out := ResizeMaxWidth(full, maxW)
 	area := out.Rect
 	if before != nil {
-		part, ok := changedPart(ResizeMaxWidth(before, e.opts.MaxWidth), out, restlessOut(st, out.Rect.Dx()))
+		part, ok := changedPart(ResizeMaxWidth(before, maxW), out, restlessOut(st, out.Rect.Dx()))
 		if part.Empty() {
 			return 0
 		}

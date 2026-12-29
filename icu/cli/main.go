@@ -41,13 +41,17 @@ Core Workflow (6 Color Zones):
 Commands:
   status                                  Check permissions, displays, session pointer and encoder
   windows [--all]                         Include offscreen windows with --all; select by ID
-  shot [--display 0|--vdisplay|--window <id|app>]
-                                          Capture screen, virtual display (macOS), or window & mark
-  zoom <A..F|target> [--size 640]         1:1 hi-res crop of a zone (8% overlap) or target
+  shot [--display 0|--vdisplay|--window <id|app>] [--clean]
+                                          Capture screen, virtual display (macOS), or window & mark (--clean: outer % ruler only, no boxes)
+  zoom <A..F|target> [--size 640] [--clean]
+                                          1:1 hi-res crop of a zone (8% overlap) or target
   click <target>... [--right|--middle|--double] [--mods cmd+shift] [--hold <s>]
   select <target> <option>                Pick an option of a dropdown by its text
   hover <target>
   drag <from> [<via>...] <to> [--right|--middle] [--mods ..] [--hold <s>]
+  draw <p1> <p2> [<p3>...] [--smooth] [--close] [--right|--middle] [--mods ..]
+  draw rect|oval <p1> <p2> | draw circle <center> <edge>
+                                          Continuous canvas stroke, curve, or closed shape (no waypoint dwell)
   down <target> [--right|--middle] [--mods ..] [--hold <s>]   Press and keep the button down (script)
   move <target> [--hold <s>]              Drag the button that is down there and stay (hover if none)
   up [target]                             Release it, at target when given
@@ -95,11 +99,15 @@ Clicking, Scrolling & Input Guide:
   - Hover:
       ir cu hover E12                     Tooltip or hover menu without clicking; on macOS an app
                                           in the background mostly shows neither
-  - Drags and multi-step gestures (one script runs in one go; a button still down at its end is released):
+  - Drags and drawing (one script runs in one go; a button still down at its end is released):
       ir cu drag E3 B7                    Press at E3, drag to B7, release
       ir cu drag A2 C4 F9 --hold 0.5      Press at A2, hold 0.5 s, pass C4, release at F9
       ir cu drag @200,300 @600,300 --mods alt
       down E3 / move C4 --hold 2 / move F9 / up             Step by step, as script lines
+      ir cu draw %200,200 %500,350 %800,200 --smooth        Smooth curve through points (read %x,y off border ruler)
+      ir cu draw %200,200 %600,200 %400,500 --close         Closed polygon or lasso loop
+      ir cu draw rect %200,200 %700,600                     Closed rectangle; also 'draw oval <p1> <p2>'
+      ir cu draw circle %500,500 %650,500                   Closed circle from center to edge point
   - Scrolling (negative = scroll down, positive = scroll up):
       ir cu scroll E -5                   Scroll down 5 ticks at center of zone E
       ir cu scroll E 8                    Scroll up 8 ticks at center of zone E
@@ -290,9 +298,12 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 		display := fs.Int("display", 0, "display index")
 		vdisp := fs.Bool("vdisplay", false, "capture the active virtual display")
 		window := fs.String("window", "", "background window id or app/title substring")
-		if err := fs.Parse(reorderFlags(rest, map[string]bool{"vdisplay": true})); err != nil {
+		clean := fs.Bool("clean", false, "ruler-only view without box marks")
+		if err := fs.Parse(reorderFlags(rest, map[string]bool{"vdisplay": true, "clean": true})); err != nil {
 			return nil, usageError{err.Error()}
 		}
+		eng.SetClean(*clean)
+		defer eng.ClearClean()
 		if *vdisp {
 			return eng.ShotVirtualDisplay(ctx)
 		}
@@ -304,12 +315,15 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 	case "zoom":
 		fs := newFS("zoom")
 		size := fs.Int("size", 640, "crop width in raw pixels")
-		if err := fs.Parse(reorderFlags(rest, nil)); err != nil {
+		clean := fs.Bool("clean", false, "ruler-only view without box marks")
+		if err := fs.Parse(reorderFlags(rest, map[string]bool{"clean": true})); err != nil {
 			return nil, usageError{err.Error()}
 		}
 		if fs.NArg() != 1 {
-			return nil, usageError{"usage: ir cu zoom <A..F|target> [--size 640]"}
+			return nil, usageError{"usage: ir cu zoom <A..F|target> [--size 640] [--clean]"}
 		}
+		eng.SetClean(*clean)
+		defer eng.ClearClean()
 		return eng.Zoom(fs.Arg(0), *size)
 
 	case "resolve":
@@ -378,6 +392,45 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 			return nil, usageError{"ir cu: " + err.Error()}
 		}
 		return eng.Move(ctx, fs.Arg(0), stay)
+
+	case "draw":
+		fs := newFS("draw")
+		pf := pressFlags(fs)
+		smooth := fs.Bool("smooth", false, "smooth Catmull-Rom curve through points")
+		closePath := fs.Bool("close", false, "close the path back to the first point")
+		if err := fs.Parse(reorderFlags(rest, pressBools("smooth", "close"))); err != nil {
+			return nil, usageError{err.Error()}
+		}
+		p, err := pf.press()
+		if err != nil {
+			return nil, usageError{"ir cu: " + err.Error()}
+		}
+		args := fs.Args()
+		if len(args) == 0 {
+			return nil, usageError{"usage: ir cu draw <p1> <p2> [<p3>...] [--smooth] [--close] | draw rect|oval <p1> <p2> | draw circle <center> <edge>"}
+		}
+		switch strings.ToLower(args[0]) {
+		case "rect":
+			if len(args) != 3 {
+				return nil, usageError{"usage: ir cu draw rect <p1> <p2>"}
+			}
+			return eng.DrawRect(ctx, args[1], args[2], p)
+		case "oval":
+			if len(args) != 3 {
+				return nil, usageError{"usage: ir cu draw oval <p1> <p2>"}
+			}
+			return eng.DrawOval(ctx, args[1], args[2], p)
+		case "circle":
+			if len(args) != 3 {
+				return nil, usageError{"usage: ir cu draw circle <center> <edge>"}
+			}
+			return eng.DrawCircle(ctx, args[1], args[2], p)
+		default:
+			if len(args) < 2 {
+				return nil, usageError{"usage: ir cu draw <p1> <p2> [<p3>...] [--smooth] [--close]"}
+			}
+			return eng.Draw(ctx, args, cu.DrawStyle{Press: p, Smooth: *smooth, Close: *closePath})
+		}
 
 	case "drag", "down":
 		fs := newFS(cmd)
@@ -497,7 +550,7 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 var scriptCommands = map[string]bool{
 	"help": true, "-h": true, "--help": true, "version": true, "status": true, "windows": true, "display": true,
 	"record": true, "shot": true, "zoom": true, "resolve": true, "click": true, "hover": true, "move": true, "drag": true,
-	"down": true, "up": true, "select": true, "scroll": true, "pinch": true, "type": true, "key": true,
+	"draw": true, "down": true, "up": true, "select": true, "scroll": true, "pinch": true, "type": true, "key": true,
 }
 
 type pressOpts struct {

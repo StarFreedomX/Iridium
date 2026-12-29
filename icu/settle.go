@@ -37,6 +37,7 @@ type pace struct {
 }
 
 var (
+	strokePace = pace{react: 150 * time.Millisecond, tail: 80 * time.Millisecond, moving: 400 * time.Millisecond}
 	quickPace  = pace{react: 500 * time.Millisecond, tail: 250 * time.Millisecond, moving: 1200 * time.Millisecond}
 	actPace    = pace{react: 1500 * time.Millisecond, tail: 400 * time.Millisecond, moving: 2500 * time.Millisecond, load: 6 * time.Second}
 	submitPace = pace{react: 1500 * time.Millisecond, tail: 800 * time.Millisecond, moving: 3 * time.Second, load: 6 * time.Second, submit: true}
@@ -50,7 +51,7 @@ const (
 
 func paceOf(act *ActionRecord, method string) pace {
 	switch act.Op {
-	case "type", "scroll", "hover", "move", "down":
+	case "type", "scroll", "hover", "move", "down", "draw":
 		return quickPace
 	case "key":
 		if onlyMoves(act.Key) {

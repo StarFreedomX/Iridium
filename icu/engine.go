@@ -125,6 +125,7 @@ type Engine struct {
 	lastState     *FrameState
 	skipEncode    bool
 	reuseFresh    bool
+	clean         *bool // per-command override for ruler-only (no box marks) mode
 	held          *held
 	restless      Rect        // what the window watched last never brought to rest
 	order         WindowOrder // puts back what the action under way moves in front
@@ -237,6 +238,35 @@ func (e *Engine) resolve(st *FrameState, target string, cursor *FloatPoint) (Res
 func (e *Engine) SetScriptFastMode(skipEncode, reuseFresh bool) {
 	e.skipEncode = skipEncode
 	e.reuseFresh = reuseFresh
+}
+
+// SetClean forces clean (ruler-only, no box marks) mode on or off for the next capture,
+// carried forward on the same target until another shot or zoom changes it.
+func (e *Engine) SetClean(clean bool) { e.clean = &clean }
+
+// ClearClean clears the per-command clean override so subsequent actions inherit FrameState.Clean.
+func (e *Engine) ClearClean() { e.clean = nil }
+
+func (e *Engine) contentMaxWidth(srcW int) int {
+	mw := e.opts.MaxWidth
+	if mw <= 0 || e.opts.NoOverlay {
+		return mw
+	}
+	pad := 2 * rulerSideX(1)
+	if srcW > mw && mw > pad+256 {
+		return mw - pad
+	}
+	return mw
+}
+
+func sameFrameTarget(prev *FrameState, disp Display, win *Window) bool {
+	if prev == nil {
+		return false
+	}
+	if win != nil {
+		return prev.Window != nil && prev.Window.ID == win.ID
+	}
+	return prev.Window == nil && prev.Display.ID == disp.ID
 }
 
 // Changes says where Frame differs from the picture the script's author saw; "": not told.
@@ -1237,6 +1267,9 @@ func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, b
 	}
 	b.restless = prev.restlessFor(win)
 	p := paceOf(act, method)
+	if e.skipEncode && act != nil && act.Op == "draw" {
+		p = strokePace
+	}
 	if e.now {
 		p = pace{}
 	}
@@ -1352,13 +1385,19 @@ func (e *Engine) commitFrame(
 		viewImg = CropImage(fullImg, cropRect)
 	}
 	render := !e.skipEncode || interrupted
+	maxW := e.contentMaxWidth(viewImg.Bounds().Dx())
 	var outImg *image.RGBA
 	if render {
-		outImg = ResizeMaxWidth(viewImg, e.opts.MaxWidth)
+		outImg = ResizeMaxWidth(viewImg, maxW)
 	} else {
-		outImg = ResizeMaxWidthFast(viewImg, e.opts.MaxWidth)
+		outImg = ResizeMaxWidthFast(viewImg, maxW)
 	}
 	ob := outImg.Bounds()
+
+	clean := prev != nil && prev.Clean && sameFrameTarget(prev, disp, winCopy)
+	if e.clean != nil {
+		clean = *e.clean
+	}
 
 	detStart := time.Now()
 	var markedImg *image.RGBA
@@ -1367,7 +1406,11 @@ func (e *Engine) commitFrame(
 	cropW := max(1, cropRect.Dx())
 	cropH := max(1, cropRect.Dy())
 
-	if e.opts.NoZones {
+	if clean {
+		if render {
+			markedImg = CropImage(outImg, ob)
+		}
+	} else if e.opts.NoZones {
 		lim := e.opts.Limit
 		if lim <= 0 {
 			lim = 100000
@@ -1439,6 +1482,7 @@ func (e *Engine) commitFrame(
 		LastAction: act,
 		Restless:   e.restless,
 		Loading:    settledReason == "still_loading",
+		Clean:      clean,
 	}
 	e.restless = Rect{}
 	if act == nil || act.Op == "zoom" {
@@ -1486,6 +1530,7 @@ func (e *Engine) commitFrame(
 			e.changes = e.frameChanges(st, outImg, markedImg)
 		}
 		DrawMarkers(markedImg, curOut, actOut)
+		markedImg = FrameRuler(markedImg)
 	}
 
 	th, tw, thH := Thumbnail(fullImg)

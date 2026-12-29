@@ -161,6 +161,7 @@ type FrameState struct {
 	AllSelected bool          `json:"all_selected,omitempty"` // ActionRecord.AllSelected, kept until the next input
 	Restless    Rect          `json:"restless,omitzero"`      // the part of the window that moves all the time
 	Loading     bool          `json:"loading,omitempty"`      // the picture is of a page still loading
+	Clean       bool          `json:"clean,omitempty"`        // ruler-only picture without detected box marks
 	PrevThumb   []byte        `json:"prev_thumb,omitempty"`
 	PrevThumbW  int           `json:"prev_thumb_w,omitempty"`
 	PrevThumbH  int           `json:"prev_thumb_h,omitempty"`
