@@ -27,11 +27,6 @@ import (
 // not cover leaves it invalid ("file added"), the access macOS gave it with it, so outside, in
 // ~/Library/Caches/Iridium/update (one volume with /Applications: renamed across; else copied).
 func side(exe string) string {
-	if runtime.GOOS == "windows" && managedAllUsers(exe) {
-		if d, err := updateCache(); err == nil {
-			return d
-		}
-	}
 	if !appsHere || macapp.Of(exe) == "" {
 		return filepath.Dir(exe)
 	}

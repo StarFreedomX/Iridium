@@ -322,6 +322,7 @@ func StartTrial(exe, current string, logf func(string, ...any)) bool {
 		writeJSON(trialPath(exe), t)
 		return false
 	}
+	_ = writeInstalledVersion(exe, t.From)
 	refuse(exe, t.Version)
 	os.Remove(trialPath(exe))
 	return true

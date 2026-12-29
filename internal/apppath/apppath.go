@@ -10,12 +10,17 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 )
 
 var ErrNotWindows = errors.New("Windows application paths are only defined on Windows") // internal: Root is only asked for on Windows
 
-// tempDir is a test seam for the legacy per-user TEMP location.
-var tempDir = os.TempDir
+// tempDir and ownExe are test seams for legacy locations.
+var (
+	tempDir = os.TempDir
+	ownExe  = os.Executable
+)
 
 // Root is the Windows per-user Iridium directory, %LOCALAPPDATA%\Iridium. It is data, never the
 // installed program.
@@ -60,8 +65,9 @@ func ShadowBase() (string, error) {
 	return filepath.Join(os.TempDir(), "ir-shadow"), nil
 }
 
-// AdoptLegacy moves caches written by earlier Windows builds to their canonical places. It is
-// best effort: a cache in use is recreated at the new location on the next start instead.
+// AdoptLegacy moves caches written by earlier Windows builds to their canonical places and removes
+// retired binaries parked in the data root once nothing runs from there. It is best effort: a file
+// still in use stays until a later start.
 func AdoptLegacy() {
 	if runtime.GOOS != "windows" {
 		return
@@ -70,6 +76,39 @@ func AdoptLegacy() {
 	if cache, err := Cache(); err == nil {
 		adopt(filepath.Join(local, "ir-cu"), filepath.Join(cache, "computer-use"))
 		adopt(filepath.Join(tempDir(), "ir-shadow"), filepath.Join(cache, "ir-shadow"))
+	}
+	if root, err := Root(); err == nil {
+		self, _ := ownExe()
+		cleanLegacyBinaries(root, self)
+	}
+}
+
+func cleanLegacyBinaries(root, self string) {
+	root = filepath.Clean(root)
+	if self != "" && strings.EqualFold(filepath.Clean(filepath.Dir(self)), root) {
+		return
+	}
+	if _, err := os.Lstat(filepath.Join(root, "iridium.exe")); !errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := strings.ToLower(e.Name())
+		if name == "iridium.exe.prev" {
+			_ = os.Remove(filepath.Join(root, e.Name()))
+			continue
+		}
+		if suffix, ok := strings.CutPrefix(name, "iridium.exe.old."); ok {
+			if _, err := strconv.ParseUint(suffix, 10, 64); err == nil {
+				_ = os.Remove(filepath.Join(root, e.Name()))
+			}
+		}
 	}
 }
 

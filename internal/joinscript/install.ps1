@@ -3,9 +3,10 @@
 #   irm <this script> | iex                                                   installs ir
 #   & ([scriptblock]::Create((irm <this script>))) start                      then: this computer's Iridium, run at login
 #   & ([scriptblock]::Create((irm <this script>))) computer <address> <code>   then: a computer of that one (the line its page gives)
-# Iridium {{RELEASE}}, from {{BASE}}, checked against that release's SHA256SUMS. In
-# %LOCALAPPDATA%\Programs\Iridium (iridium.exe, ir.cmd; that folder on the user's Path), with
-# Iridium in the Start menu. ASCII only (irm may read it in any code page).
+# Iridium {{RELEASE}}, from {{BASE}}, checked against that release's SHA256SUMS. Updates an
+# existing Windows Setup directory in place if present, else %LOCALAPPDATA%\Programs\Iridium
+# (iridium.exe, ir.cmd; that folder on the user's Path, with Iridium in the Start menu).
+# ASCII only (irm may read it in any code page).
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
@@ -16,11 +17,17 @@
     $argv = @($args)
     $a = if (@($env:PROCESSOR_ARCHITEW6432, $env:PROCESSOR_ARCHITECTURE) -contains 'ARM64') { 'arm64' } else { 'amd64' }
     $prefix = Join-Path $env:LOCALAPPDATA 'Programs\Iridium'
+    $innoKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6D3D6F87-4E62-4C34-A2A2-6CF0C7D87E31}_is1'
+    try {
+        $loc = (Get-ItemProperty -LiteralPath $innoKey -Name InstallLocation -ErrorAction Stop).InstallLocation
+        if ($loc) {
+            $loc = $loc.TrimEnd('\', '/')
+            if ($loc -and (Test-Path -LiteralPath (Join-Path $loc '.iridium-setup') -PathType Leaf)) {
+                $prefix = $loc
+            }
+        }
+    } catch { }
     $exe = Join-Path $prefix 'iridium.exe'
-    if (Test-Path (Join-Path $prefix '.iridium-setup')) {
-        if ($argv.Count) { & $exe ir @argv; return }
-        throw "Iridium is already installed by Windows Setup at $prefix. Update it in the app or download a newer Setup."
-    }
     $tmp = Join-Path ([IO.Path]::GetTempPath()) ('iridium-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $tmp, $prefix | Out-Null
     try {
@@ -102,7 +109,7 @@
         Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
     }
     # Refresh the current shell as well.
-    if (-not (($env:Path -split ';') -contains $prefix)) { $env:Path = "$env:Path;$prefix" }
+    if (-not (($env:Path -split ';') | Where-Object { $_.Trim('"').TrimEnd('\', '/') -ieq $prefix })) { $env:Path = "$env:Path;$prefix" }
     # Not exit: run through iex, that would close the person's window.
     if ($argv.Count) {
         & $exe ir @argv

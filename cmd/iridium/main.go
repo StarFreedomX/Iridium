@@ -54,7 +54,7 @@ const usage = `usage: ir <command>   (iridium is the same program: iridium ir <c
 ` + runtimeUsage + `
   iridium                          the window (from the app's icon), ir started under it
   iridium install [options] [-public <host>], iridium uninstall
-  Windows: iridium install --place [--all-users], iridium uninstall --app [--quiet] [--purge] [--all-users]
+  Windows: iridium install --place, iridium uninstall --app [--quiet] [--purge]
                                    the daemon alone as the user's service (a server), as before ir
                                    start; -public: on the internet through Cloudflare
   iridium push [-i <key>] [-listen <addr>] <user@host>
@@ -129,8 +129,6 @@ func main() {
 		os.Exit(startCmd(args)) // iridium [options]: ir start [options]
 	}
 	switch args[0] {
-	case "replace-install":
-		os.Exit(update.ReplaceMain(args[1:]))
 	case "run":
 		os.Exit(runtimeMain(args[1:]))
 	case "schema":

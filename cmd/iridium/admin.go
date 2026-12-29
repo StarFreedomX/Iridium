@@ -46,7 +46,6 @@ func installCmd(args []string) int {
 	unit := fs.String("unit", "iridium", "the unit's name (tests: iridium-test-*)")
 	prefix, bin := placeFlags(fs)
 	place := fs.Bool("place", false, "place this Windows program at --prefix and register ir (the setup wizard's step)")
-	allUsers := fs.Bool("all-users", false, "with --place: the installation is machine-wide, so PATH is the system PATH")
 	var env envFlag
 	fs.Var(&env, "env", "NAME=VALUE the service runs with too (repeatable)")
 	fs.Parse(args)
@@ -60,15 +59,11 @@ func installCmd(args []string) int {
 			return 2
 		}
 		if install.IsManagedDir(*prefix) {
-			if err := install.CompleteManagedSetup(*prefix, *allUsers); err != nil {
+			if err := install.CompleteManagedSetup(*prefix); err != nil {
 				log.Print(err)
 				return 1
 			}
 			return 0
-		}
-		if *allUsers {
-			fmt.Fprintln(os.Stderr, "iridium install: --all-users applies only to a managed installation")
-			return 2
 		}
 		if err := install.PlaceApp(false); err != nil {
 			log.Print(err)

@@ -616,26 +616,6 @@ func (u *Updater) install(ctx context.Context, m Manifest, before func(exe strin
 	if err != nil {
 		return u.State(), err
 	}
-	if managedAllUsers(exe) {
-		if err := keepPrev(exe); err != nil {
-			return fail(fmt.Errorf("keeping the binary before: %w", err))
-		}
-		u.set(func(s *api.UpdateState) { s.Phase, s.Error = "restarting", "" })
-		if err := replaceElevated(ctx, exe, bin, m.Version); err != nil {
-			return fail(err)
-		}
-		u.mu.Lock()
-		u.staged, u.stagedV = "", ""
-		u.mu.Unlock()
-		u.o.Logf("update: %s installed over %s at %s (elevated)", m.Version, u.o.Current, exe)
-		st := u.set(func(s *api.UpdateState) { s.Phase, s.Available = "restarting", false })
-		if u.o.Restart != nil {
-			if err := u.o.Restart(); err != nil {
-				return fail(fmt.Errorf("installed %s, but the restart failed: %w", m.Version, err))
-			}
-		}
-		return st, nil
-	}
 	if err := keepPrev(exe); err != nil {
 		return fail(fmt.Errorf("keeping the binary before: %w", err))
 	}

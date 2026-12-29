@@ -26,7 +26,7 @@
 - **标签**：`现行`（`docs/windows.md`、`6a5e744f`）
 - **解法**：
   - `v0.3.1` 及之前是双份 EXE（下载目录的窗口程序 + `%LOCALAPPDATA%\Iridium\iridium.exe` 后台服务），原地替换、`*.prev` / `*.old.<数字>` 留档。
-  - 新版安装器统一装到 `%LOCALAPPDATA%\Programs\Iridium`（“为所有用户安装”在 `%ProgramFiles%\Iridium`，以目录内 `.iridium-setup` 为准）；配置在 `%APPDATA%\Iridium`，状态在 `%LOCALAPPDATA%\Iridium\state`，缓存在 `%LOCALAPPDATA%\Iridium\cache` / `WebView2`。
+  - 新版安装器按当前用户安装（无需管理员权限），默认在 `%LOCALAPPDATA%\Programs\Iridium`（也可在向导自选目录，以目录内 `.iridium-setup` 与卸载注册表项为准）；配置在 `%APPDATA%\Iridium`，状态在 `%LOCALAPPDATA%\Iridium\state`，缓存在 `%LOCALAPPDATA%\Iridium\cache` / `WebView2`。
   - 卸载默认保留数据；加 `--purge` 才清除 Iridium 自有数据（不动 Agent 对话记录）。
 
 ### Q1.4 macOS 更新覆盖 `Iridium.app` 后，后台反复弹窗“未打开 Iridium.app”

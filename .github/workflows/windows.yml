@@ -30,9 +30,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Windows file locks, paths and update helper
+      - name: Windows file locks, paths and installed version
         run: |
           go test ./internal/apppath ./internal/install
-          go test ./internal/update -run TestReplaceInstalledBinaryOnlyAllUsersSetup
+          go test ./internal/update -run TestWriteInstalledVersion
       - name: ICU cursors and turns
         run: go test ./icu -run "WinP|Pointer|Turns" -v

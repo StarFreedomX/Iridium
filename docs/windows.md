@@ -10,19 +10,18 @@ Windows 优先用发布页的 `Iridium-Setup-<版本>-<架构>.exe`。安装器�
 
 ## 安装
 
-- 安装范围的选择在“选择目标位置”页，和路径输入放在一起。默认“仅为我安装”：程序放到 `%LOCALAPPDATA%\Programs\Iridium`，不需要管理员权限，自更新有写权限。目录可在向导里改。
-- 在目录页切到“为所有用户安装”时路径切到 `%ProgramFiles%\Iridium`；点“下一步”会请求 UAC，并在提权后的向导里保留已选目录继续。PATH 写系统环境变量；配置和数据库仍按用户分开。安装范围写入程序目录的 `.iridium-setup`，卸载和更新范围以它为准，不靠卸载器当前是否提权推断。
+- 安装器始终以当前用户权限运行（不请求管理员权限或 UAC），默认装到 `%LOCALAPPDATA%\Programs\Iridium`，目录可在向导里修改（如 `D:\Iridium`），用户环境变量 `Path` 写入该目录。程序目录带 `.iridium-setup` 标记。
 - 安装器支持 English、简体中文、繁體中文，启动时自动跟随 Windows 显示语言；安装向导和卸载提示都有三套文案。需要强制时仍可用 `/LANG=chinesesimplified` 等命令行参数。
 - 开始菜单快捷方式默认勾选，建在 `Iridium` 文件夹里（`Iridium` 和 `卸载 Iridium`）；桌面图标默认勾选，可在任务页取消。卸载入口也在 Windows 设置 › 应用 › Iridium。
-- 命令行安装：`Iridium-Setup-<版本>-amd64.exe /VERYSILENT /CURRENTUSER /MERGETASKS=startmenuicon,desktopicon`；ARM64 换对应文件；`/LANG=chinesesimplified` 可强制简体中文。
-- `install.ps1` 也装到 `%LOCALAPPDATA%\Programs\Iridium`；发布包里的原始 exe 和 `install.sh` 不受影响。
+- 命令行安装：`Iridium-Setup-<版本>-amd64.exe /VERYSILENT /MERGETASKS=startmenuicon,desktopicon`；ARM64 换对应文件；`/LANG=chinesesimplified` 可强制简体中文。
+- `install.ps1` 与单独下载打开的 `iridium-app-windows-<架构>.exe` 会自动复用已有的安装器目录（含自定义目录）原地更新并刷新应用版本号；未用过安装器的机器装到 `%LOCALAPPDATA%\Programs\Iridium`。
 - 双击较旧的下载 exe 且本机数据库已由更新版本升级时，不覆盖已安装程序、不改计划任务和注册表，直接拉起已安装程序并退出；若当前程序本身就是较旧版，则进入应用页面提示更新（不反复重启后台）。
-- 程序内更新在“仅为我安装”时可原地替换二进制；所有用户安装在 `%ProgramFiles%` 下会弹 UAC，允许后由新版的提权助手自动覆盖原安装目录并继续重启。两种方式都保留正在跑的 holder。程序仍在后台运行时重跑安装器，安装器会先把原 `iridium.exe` 改名为 `iridium.exe.old.<数字>` 再写入新版，不会用 Restart Manager 结束后台服务或 holder。
+- 程序内更新直接原地替换二进制（保留正在跑的 holder），并同步刷新 Windows“已安装的应用”中的版本号（试用失败回滚时也一并回写）。程序仍在后台运行时重跑安装器，安装器会先把原 `iridium.exe` 改名为 `iridium.exe.old.<数字>` 再写入新版，不会用 Restart Manager 结束后台服务或 holder。
 
 ## 退出与托盘
 
 - Windows 上点窗口关闭键仍只收起窗口；托盘菜单的“退出”结束窗口进程，但 runtime、本机服务器和已有 Link 继续运行（`docs/app.md`）。正在跑的 Agent holder 也不受影响。
-- 退出时删除托盘图标（`NIM_DELETE`）；同一用户的窗口进程由单实例锁保证只有一个，重复启动只唤起已有窗口。
+- 退出时删除托盘图标（`NIM_DELETE`）；同一用户的窗口进程由单实例锁保证只有一个，重复启动会唤起已有窗口并立即检查磁盘上的新版程序。
 
 ## 文件在哪
 
@@ -33,15 +32,15 @@ Windows 优先用发布页的 `Iridium-Setup-<版本>-<架构>.exe`。安装器�
 | 数据库、holder、上传、密钥 | `%LOCALAPPDATA%\Iridium\state` |
 | 接入别的 Iridium 的电脑身份 | `%LOCALAPPDATA%\Iridium\join` |
 | Iridium 的缓存 | `%LOCALAPPDATA%\Iridium\cache`（`ir-shadow`、`computer-use`）；桌面 WebView2 数据在同一 Iridium 目录的 `WebView2` |
-| 更新事务文件 | 程序旁边的 `iridium.exe.*`、`.iridium-update-*`；更新器清理，卸载时一并删 |
+| 更新事务文件 | 程序旁边的 `iridium.exe.*`、`.iridium-update-*`、`.iridium-restore-*`；更新器清理，卸载时一并删 |
 
-旧版的 `%LOCALAPPDATA%\ir-cu` 和 `%TEMP%\ir-shadow` 会在新程序启动时搬到 `%LOCALAPPDATA%\Iridium\cache`。旧版把程序放在 `%LOCALAPPDATA%\Iridium` 下的，安装器把旧程序改名为 `iridium.exe.old.<数字>`（不结束正在运行的 holder），保留数据；安装助手把已有登录任务改到新程序。
+旧版的 `%LOCALAPPDATA%\ir-cu` 和 `%TEMP%\ir-shadow` 会在新程序启动时搬到 `%LOCALAPPDATA%\Iridium\cache`。旧版把程序放在 `%LOCALAPPDATA%\Iridium` 下的，安装器把旧程序改名为 `iridium.exe.old.<数字>`（不结束正在运行的 holder），保留数据；安装助手把已有登录任务改到新程序，旧目录里不再被进程占用的 `.old.*` 和 `.prev` 会在后续启动时自动清理。
 
 ## 卸载
 
-- 图形卸载会询问是否删除 Iridium 自己的设置、数据库、凭据和缓存：选“否”保留数据以便重装；选“是”删除。静默卸载只移除程序，保留数据。
-- `iridium.exe uninstall --app [--quiet] [--purge]` 会启动安装器自带的卸载器（所有用户安装会请求 UAC）；`--purge` 明确删除 Iridium 自己的数据。`--from-setup` 是卸载器回调主程序的内部接口。`--all-users --purge` 会按本机登记的用户配置目录清理所有用户的 Iridium 数据。
-- 删除的只是 Iridium 自有的配置、数据库、凭据、缓存、PATH 项、计划任务和快捷方式。各 Agent（如 Claude Code、Codex）自己的对话记录和配置不动。
+- 图形卸载会询问是否删除 Iridium 自己的设置、数据库、凭据和缓存：默认选“否”保留数据以便重装；选“是”删除。静默卸载只移除程序，保留数据。
+- `iridium.exe uninstall --app [--quiet] [--purge]` 会静默启动安装器自带的卸载器；`--purge` 明确删除当前用户的 Iridium 数据。`--from-setup` 是卸载器回调主程序的内部接口。
+- 删除的只是当前用户下 Iridium 自有的配置、数据库、凭据、缓存、PATH 项、计划任务和快捷方式。各 Agent（如 Claude Code、Codex）自己的对话记录和配置不动。
 
 ## 构建安装器
 

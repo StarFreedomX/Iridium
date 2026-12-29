@@ -34,8 +34,13 @@ if (-not $Iscc -or -not (Test-Path -LiteralPath $Iscc -PathType Leaf)) {
     throw 'Inno Setup 6 was not found. Install it (winget install --id JRSoftware.InnoSetup -e) or pass -Iscc.'
 }
 
+$numVersion = '0.0.0.0'
+if ($Version -match '^v?(\d+)\.(\d+)\.(\d+)(?:[-+.]|$)') {
+    $numVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+}
+
 New-Item -ItemType Directory -Force -Path $outAbs | Out-Null
-& $Iscc "/DAppExe=$exeAbs" "/DAppVersion=$Version" "/DAppArch=$Arch" "/O$outAbs" $script
+& $Iscc "/DAppExe=$exeAbs" "/DAppVersion=$Version" "/DAppNumericVersion=$numVersion" "/DAppArch=$Arch" "/O$outAbs" $script
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compiler failed with exit code $LASTEXITCODE"
 }

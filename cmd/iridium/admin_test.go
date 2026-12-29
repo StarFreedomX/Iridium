@@ -102,7 +102,7 @@ func TestResolveServiceExeServerOffPlacesNormally(t *testing.T) {
 	}
 	var out bytes.Buffer
 	placed := false
-	got, err := resolveServiceExe(newerCfg, emptyPrefix, emptyPrefix, emptyPrefix, false, &out,
+	got, err := resolveServiceExe(newerCfg, emptyPrefix, emptyPrefix, filepath.Join(emptyPrefix, "default"), false, &out,
 		func() (string, error) { return self, nil },
 		func(exe, p, b string) (string, error) { placed = true; return filepath.Join(p, "iridium"), nil },
 	)
