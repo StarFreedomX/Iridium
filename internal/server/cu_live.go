@@ -54,6 +54,7 @@ type cuLive struct {
 	capCache     map[string]cuCapCacheEntry
 	relays       map[cuRelayKey]*cuRelay
 	remoteRelays map[cuRemoteRelayKey]*cuRemoteRelay
+	streams      map[string]*cuStreamFlow
 }
 
 func (l *cuLive) ensureInitLocked() {
@@ -68,6 +69,9 @@ func (l *cuLive) ensureInitLocked() {
 	}
 	if l.remoteRelays == nil {
 		l.remoteRelays = map[cuRemoteRelayKey]*cuRemoteRelay{}
+	}
+	if l.streams == nil {
+		l.streams = map[string]*cuStreamFlow{}
 	}
 }
 
@@ -553,7 +557,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			s.cuUnsupportedComputer(w, c)
 			return
 		}
-		s.serveRemoteCUStream(w, r, at.ID, mc, windowID, displayID, tier.Name, s.cuBy(c, nil))
+		s.serveRemoteCUStream(w, r, c, at.ID, mc, windowID, displayID, tier.Name, s.cuBy(c, nil))
 
 	case placeHere:
 		ctx, cancel := context.WithCancel(r.Context())
@@ -570,8 +574,7 @@ func (s *Server) cuStream(w http.ResponseWriter, r *http.Request) {
 			refuse(w, fault.CUNotSupported, msg)
 			return
 		}
-		s.beginCUStreamHeaders(w)
-		s.serveLocalCUStream(w, r, place.At(place.Host, s.ownName()), windowID, displayID, tier, s.cuBy(c, nil))
+		s.serveLocalCUStream(w, r, c, place.At(place.Host, s.ownName()), windowID, displayID, tier, s.cuBy(c, nil))
 
 	default:
 		s.cuUnsupportedComputer(w, c)
@@ -588,51 +591,107 @@ func (s *Server) beginCUStreamHeaders(w http.ResponseWriter) {
 	}
 }
 
-func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, hostName string, windowID, displayID uint32, spec cuhost.TierSpec, by *api.CUBy) {
+func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, c caller, hostName string, windowID, displayID uint32, spec cuhost.TierSpec, by *api.CUBy) {
 	setTCPNotSentLowat(connFromContext(r.Context()), cuStreamTCPNotSentLowat)
+	flow, unreg := s.beginCUStreamWithAck(w, c, spec.Name)
+	defer unreg()
+
 	sub, unsub := s.cu.host.Subscribe(hostName, windowID, displayID, spec, by)
 	defer unsub()
+	if flow != nil {
+		sub.SetAckExpected(flow.suppressUntil())
+	}
 
 	fl, _ := w.(http.Flusher)
 	keepalive := time.NewTicker(cuhost.StreamKeepalive)
 	defer keepalive.Stop()
-
+	holdTick := time.NewTicker(cuAckHoldPoll)
+	defer holdTick.Stop()
 	keepaliveWire, _ := cuhost.EncodePacket(api.CUStreamHeader{Kind: "keepalive"})
+
+	var flowWake <-chan struct{}
+	if flow != nil {
+		flowWake = flow.wake
+	}
+	writeFast := true
+	flushPending := func() bool {
+		if flow != nil {
+			active, hold, ackTier, recoverNow := flow.eval(time.Now(), writeFast, sub.ShownLowQ(), sub.HasPending(), sub.PendingBytes())
+			if recoverNow {
+				sub.RequestFull()
+				s.cu.host.NotifyProducers()
+				return true
+			}
+			sub.SetAckState(active, ackTier, hold)
+			if hold {
+				return true
+			}
+		}
+		for {
+			pkt := sub.Take()
+			if pkt == nil {
+				break
+			}
+			sub.BeginWrite()
+			t0 := time.Now()
+			if _, err := w.Write(pkt.Wire); err != nil {
+				sub.EndWrite(0)
+				return false
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+			writeFast = time.Since(t0) <= cuhost.FastWriteDur
+			sub.EndWrite(len(pkt.Wire))
+			if flow != nil {
+				flow.recordSent(len(pkt.Wire), !pkt.DeltaErr, t0)
+				if active, hold, ackTier, _ := flow.eval(time.Now(), writeFast, sub.ShownLowQ(), sub.HasPending(), sub.PendingBytes()); hold {
+					sub.SetAckState(active, ackTier, true)
+					break
+				} else {
+					sub.SetAckState(active, ackTier, false)
+				}
+			}
+		}
+		return true
+	}
 
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-sub.Notify():
-			for {
-				pkt := sub.Take()
-				if pkt == nil {
-					break
-				}
-				sub.BeginWrite()
-				if _, err := w.Write(pkt.Wire); err != nil {
-					sub.EndWrite(0)
+			if !flushPending() {
+				return
+			}
+		case <-flowWake:
+			if !flushPending() {
+				return
+			}
+		case <-holdTick.C:
+			if flow != nil {
+				if !flushPending() {
 					return
 				}
-				if fl != nil {
-					fl.Flush()
-				}
-				sub.EndWrite(len(pkt.Wire))
 			}
 		case <-keepalive.C:
 			if len(keepaliveWire) > 0 {
+				kaT0 := time.Now()
 				if _, err := w.Write(keepaliveWire); err != nil {
 					return
 				}
 				if fl != nil {
 					fl.Flush()
 				}
+				if flow != nil {
+					flow.recordSent(len(keepaliveWire), false, kaT0)
+				}
 			}
 		}
 	}
 }
 
-func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, compID string, mc *remote.Machine, windowID, displayID uint32, tier string, by *api.CUBy) {
+func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, c caller, compID string, mc *remote.Machine, windowID, displayID uint32, tier string, by *api.CUBy) {
 	key := cuRemoteRelayKey{
 		compID:    compID,
 		byKey:     cuByKey(by),
@@ -642,5 +701,5 @@ func (s *Server) serveRemoteCUStream(w http.ResponseWriter, r *http.Request, com
 	}
 	relay, sub := s.cu.live.subscribeRemoteRelay(key, mc, by)
 	defer relay.detach(sub)
-	s.serveCUHubStream(w, r, relay.hub, sub)
+	s.serveCUHubStream(w, r, c, tier, relay.hub, sub)
 }

@@ -162,6 +162,58 @@ func (sub *StreamSub) ReportWrite(dur time.Duration, wireBytes int) {
 	sub.mu.Unlock()
 }
 
+// SetAckExpected suppresses write-duration degradation until the browser's initial
+// byte-ack handshake window expires.
+func (sub *StreamSub) SetAckExpected(until time.Time) {
+	sub.mu.Lock()
+	sub.pace.SetAckExpectedLocked(until)
+	sub.mu.Unlock()
+}
+
+// SetAckState applies congestion feedback driven by browser cumulative-byte acks.
+// When active is true, write-duration heuristics stay suppressed; when hold is true,
+// producer recovery waits until the viewer drains in-flight frames.
+func (sub *StreamSub) SetAckState(active bool, tier int, hold bool) {
+	sub.mu.Lock()
+	sub.pace.SetAckStateLocked(time.Now(), active, tier, hold)
+	sub.mu.Unlock()
+}
+
+// RequestFull asks the producer for a fresh full frame at primary quality.
+func (sub *StreamSub) RequestFull() {
+	sub.mu.Lock()
+	sub.pace.ResetForRecoveryLocked()
+	sub.needFull = true
+	sub.mu.Unlock()
+}
+
+// HasPending reports whether a newer frame is waiting to be written.
+func (sub *StreamSub) HasPending() bool {
+	sub.mu.Lock()
+	v := sub.pending != nil
+	sub.mu.Unlock()
+	return v
+}
+
+// PendingBytes returns the encoded wire size of the waiting frame, or 0 if none.
+func (sub *StreamSub) PendingBytes() int {
+	sub.mu.Lock()
+	n := 0
+	if sub.pending != nil {
+		n = len(sub.pending.Wire)
+	}
+	sub.mu.Unlock()
+	return n
+}
+
+// ShownLowQ reports whether the viewer was last sent a degraded frame.
+func (sub *StreamSub) ShownLowQ() bool {
+	sub.mu.Lock()
+	v := sub.pace.ShownLowQ
+	sub.mu.Unlock()
+	return v
+}
+
 func (sub *StreamSub) effectiveState(now time.Time) (needFull bool, qTier int, hasPending bool, shownLowQ bool, lastCong time.Time, writing bool) {
 	sub.mu.Lock()
 	needFull = sub.needFull

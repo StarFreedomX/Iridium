@@ -39,6 +39,7 @@ func (s *Server) cuRoutes(mux *http.ServeMux) {
 		return s.agentHere(c, r) || s.isLinkCaller(c)
 	}
 	mux.HandleFunc("GET /v1/internal/cu/stream", s.nonGuestOr(target, s.cuStream))
+	mux.HandleFunc("POST /v1/internal/cu/stream/ack", s.nonGuestOnly(s.cuStreamAck))
 	mux.HandleFunc("POST /v1/internal/cu/run", s.nonGuestOr(target, s.cuRun))
 	mux.HandleFunc("POST /v1/internal/cu/input", s.nonGuestOr(target, s.cuInput))
 	mux.HandleFunc("POST /v1/internal/sessions/inject-image", s.nonGuestOr(s.agentHere, s.injectImage))

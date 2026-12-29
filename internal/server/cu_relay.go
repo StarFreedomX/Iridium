@@ -271,17 +271,43 @@ func (b *cuFrameBuffer) fullPacketAtLocked(qTier int, rawFull []byte) ([]byte, b
 }
 
 type cuRelaySub struct {
-	mu           sync.Mutex
-	queue        [][]byte
-	initialGrace bool
-	needFull     bool
-	pace         cuhost.ViewerPace
-	closed       bool
-	notify       chan struct{}
+	mu        sync.Mutex
+	queue     [][]byte
+	graceLeft int
+	needFull  bool
+	pace      cuhost.ViewerPace
+	closed    bool
+	notify    chan struct{}
 }
 
 func newCURelaySub() *cuRelaySub {
 	return &cuRelaySub{notify: make(chan struct{}, 1)}
+}
+
+func (sub *cuRelaySub) setAckExpected(until time.Time) {
+	sub.mu.Lock()
+	sub.pace.SetAckExpectedLocked(until)
+	sub.mu.Unlock()
+}
+
+func (sub *cuRelaySub) setAckState(active bool, tier int, hold bool) {
+	sub.mu.Lock()
+	sub.pace.SetAckStateLocked(time.Now(), active, tier, hold)
+	sub.mu.Unlock()
+}
+
+func (sub *cuRelaySub) hasPending() bool {
+	sub.mu.Lock()
+	v := len(sub.queue) > 0
+	sub.mu.Unlock()
+	return v
+}
+
+func (sub *cuRelaySub) hasShownLowQ() bool {
+	sub.mu.Lock()
+	v := sub.pace.ShownLowQ
+	sub.mu.Unlock()
+	return v
 }
 
 func (sub *cuRelaySub) signal() {
@@ -333,7 +359,7 @@ func (sub *cuRelaySub) seedInitial(replay []cuRelayPacket) {
 		sub.queue = append(sub.queue, pkt.wire)
 	}
 	// Do not treat the initial late-join replay batch as congestion.
-	sub.initialGrace = len(replay) > 1
+	sub.graceLeft = len(replay)
 	sub.needFull = false
 	sub.mu.Unlock()
 	sub.signal()
@@ -344,7 +370,7 @@ func (sub *cuRelaySub) state(now time.Time) (needFull bool, qTier int, qLen int,
 	needFull = sub.needFull
 	qTier = sub.pace.EffectiveTierLocked(now)
 	qLen = len(sub.queue)
-	grace = sub.initialGrace
+	grace = sub.graceLeft > 0
 	sub.mu.Unlock()
 	return needFull, qTier, qLen, grace
 }
@@ -372,9 +398,9 @@ func (sub *cuRelaySub) pushPrimary(pkt cuRelayPacket) (overflow bool) {
 		now := time.Now()
 		sub.pace.CheckActiveWriteLocked(now)
 		prevLen := len(sub.queue)
-		wasGrace := sub.initialGrace
+		wasGrace := sub.graceLeft > 0
 		sub.queue = append(sub.queue[:0], pkt.wire)
-		sub.initialGrace = false
+		sub.graceLeft = 0
 		sub.needFull = false
 		if prevLen > 0 && !wasGrace {
 			sub.pace.RecordOverwriteLocked(now, true, false)
@@ -392,13 +418,13 @@ func (sub *cuRelaySub) pushPrimary(pkt cuRelayPacket) (overflow bool) {
 		sub.mu.Unlock()
 		return false
 	}
-	limit := cuRelayFastQueueMax
-	if sub.initialGrace {
-		limit = cuRelayMaxDeltas + cuRelayFastQueueMax
-	}
+	limit := cuRelayFastQueueMax + sub.graceLeft
 	if pkt.kind == "patch" && len(sub.queue) >= limit {
-		sub.initialGrace = false
-		sub.pace.MarkCongestedLocked(time.Now(), true)
+		now := time.Now()
+		sub.graceLeft = 0
+		if !sub.pace.WriteTimingSuppressedLocked(now) {
+			sub.pace.MarkCongestedLocked(now, true)
+		}
 		sub.needFull = true
 		sub.queue = sub.queue[:0]
 		sub.mu.Unlock()
@@ -419,7 +445,7 @@ func (sub *cuRelaySub) replaceFull(wire []byte, qTier int) {
 	}
 	sub.pace.CheckActiveWriteLocked(now)
 	sub.queue = append(sub.queue[:0], wire)
-	sub.initialGrace = false
+	sub.graceLeft = 0
 	sub.needFull = false
 	sub.pace.MarkDeliveredFullLocked(qTier, false)
 	if qTier == 0 && sub.pace.QualityTier == 0 && sub.pace.AckTier == 0 && sub.pace.WriteStart.IsZero() && !sub.pace.AckHold {
@@ -447,18 +473,31 @@ func (sub *cuRelaySub) claimRecovery(now time.Time) bool {
 	return true
 }
 
-func (sub *cuRelaySub) take() [][]byte {
+func (sub *cuRelaySub) peekLen() int {
+	sub.mu.Lock()
+	n := 0
+	if len(sub.queue) > 0 {
+		n = len(sub.queue[0])
+	}
+	sub.mu.Unlock()
+	return n
+}
+
+func (sub *cuRelaySub) takeOne() ([]byte, bool) {
 	sub.mu.Lock()
 	if len(sub.queue) == 0 {
 		sub.mu.Unlock()
-		return nil
+		return nil, false
 	}
-	out := make([][]byte, len(sub.queue))
-	copy(out, sub.queue)
-	sub.queue = sub.queue[:0]
-	sub.initialGrace = false
+	raw := sub.queue[0]
+	copy(sub.queue, sub.queue[1:])
+	sub.queue[len(sub.queue)-1] = nil
+	sub.queue = sub.queue[:len(sub.queue)-1]
+	if sub.graceLeft > 0 {
+		sub.graceLeft--
+	}
 	sub.mu.Unlock()
-	return out
+	return raw, true
 }
 
 func (sub *cuRelaySub) close() {
@@ -597,9 +636,12 @@ func (h *cuFrameHub) broadcast(pkt cuRelayPacket) {
 		if qTier > 0 || needFull || (pkt.kind == "patch" && qLen >= limit) {
 			targetTier := qTier
 			if targetTier == 0 && pkt.kind == "patch" && qLen >= limit {
-				targetTier = 1
+				now := time.Now()
 				sub.mu.Lock()
-				sub.pace.MarkCongestedLocked(time.Now(), false)
+				if !sub.pace.WriteTimingSuppressedLocked(now) {
+					targetTier = 1
+					sub.pace.MarkCongestedLocked(now, false)
+				}
 				sub.mu.Unlock()
 			}
 			if wire, ok := getFull(targetTier); ok {
@@ -608,8 +650,9 @@ func (h *cuFrameHub) broadcast(pkt cuRelayPacket) {
 			continue
 		}
 		if sub.pushPrimary(pkt) {
-			if wire, ok := getFull(2); ok {
-				sub.replaceFull(wire, 2)
+			_, effTier, _, _ := sub.state(time.Now())
+			if wire, ok := getFull(effTier); ok {
+				sub.replaceFull(wire, effTier)
 			}
 		}
 	}
@@ -626,6 +669,36 @@ func (h *cuFrameHub) broadcastError(msg string) {
 	}); err == nil {
 		h.broadcast(cuRelayPacket{kind: "error", wire: wireBytes})
 	}
+}
+
+func (h *cuFrameHub) coalesceForAckTier(sub *cuRelaySub, active bool, tier int) {
+	sub.setAckState(active, tier, true)
+	if tier <= 0 {
+		return
+	}
+	sub.mu.Lock()
+	hasQ := len(sub.queue) > 0
+	sub.mu.Unlock()
+	if !hasQ {
+		return
+	}
+	h.mu.Lock()
+	wire, ok := h.buf.fullPacketAtLocked(tier, nil)
+	h.mu.Unlock()
+	if ok {
+		sub.replaceFull(wire, tier)
+	}
+}
+
+func (h *cuFrameHub) forceFullForAck(sub *cuRelaySub) ([]byte, bool) {
+	sub.mu.Lock()
+	sub.pace.ResetForRecoveryLocked()
+	sub.needFull = false
+	sub.mu.Unlock()
+	h.mu.Lock()
+	wire, ok := h.buf.fullPacketAtLocked(0, nil)
+	h.mu.Unlock()
+	return wire, ok
 }
 
 func (h *cuFrameHub) tryRecover(sub *cuRelaySub) ([]byte, bool) {
@@ -1056,10 +1129,18 @@ func (s *Server) serveLinkedCUStream(
 
 	relay, sub := s.cu.live.subscribeRelay(s, key, linkID, as, query)
 	defer relay.detach(sub)
-	s.serveCUHubStream(w, r, relay.hub, sub)
+	s.serveCUHubStream(w, r, c, key.tier, relay.hub, sub)
 }
 
-func (s *Server) serveCUHubStream(w http.ResponseWriter, r *http.Request, hub *cuFrameHub, sub *cuRelaySub) {
+func isCUFrameWire(raw []byte) bool {
+	hdr, _, err := parseCUPacket(raw)
+	if err != nil {
+		return false
+	}
+	return hdr.Kind == "full" || hdr.Kind == "patch" || hdr.Kind == "video"
+}
+
+func (s *Server) serveCUHubStream(w http.ResponseWriter, r *http.Request, c caller, tierName string, hub *cuFrameHub, sub *cuRelaySub) {
 	select {
 	case <-r.Context().Done():
 		return
@@ -1079,31 +1160,78 @@ func (s *Server) serveCUHubStream(w http.ResponseWriter, r *http.Request, hub *c
 	}
 
 	setTCPNotSentLowat(connFromContext(r.Context()), cuStreamTCPNotSentLowat)
-	s.beginCUStreamHeaders(w)
+	flow, unreg := s.beginCUStreamWithAck(w, c, tierName)
+	defer unreg()
+	if flow != nil {
+		sub.setAckExpected(flow.suppressUntil())
+	}
 
 	fl, _ := w.(http.Flusher)
 	keepalive := time.NewTicker(cuhost.StreamKeepalive)
 	defer keepalive.Stop()
 	recoverTick := time.NewTicker(cuhost.RecoverPoll)
 	defer recoverTick.Stop()
+	holdTick := time.NewTicker(cuAckHoldPoll)
+	defer holdTick.Stop()
 	keepaliveWire, _ := cuhost.EncodePacket(api.CUStreamHeader{Kind: "keepalive"})
+
+	var flowWake <-chan struct{}
+	if flow != nil {
+		flowWake = flow.wake
+	}
+	writeFast := true
+	writeOne := func(raw []byte, countFrame bool) bool {
+		sub.beginWrite()
+		t0 := time.Now()
+		if _, err := w.Write(raw); err != nil {
+			sub.endWrite(0)
+			return false
+		}
+		if fl != nil {
+			fl.Flush()
+		}
+		writeFast = time.Since(t0) <= cuhost.FastWriteDur
+		sub.endWrite(len(raw))
+		if flow != nil {
+			flow.recordSent(len(raw), countFrame, t0)
+		}
+		return true
+	}
+	flushPending := func() bool {
+		for {
+			if flow != nil {
+				active, hold, ackTier, recoverNow := flow.eval(time.Now(), writeFast, sub.hasShownLowQ(), sub.hasPending(), sub.peekLen())
+				if recoverNow {
+					if wire, ok := hub.forceFullForAck(sub); ok {
+						if !writeOne(wire, true) {
+							return false
+						}
+					}
+					return true
+				}
+				if hold {
+					hub.coalesceForAckTier(sub, active, ackTier)
+					return true
+				}
+				sub.setAckState(active, ackTier, false)
+			}
+			raw, ok := sub.takeOne()
+			if !ok {
+				return true
+			}
+			if !writeOne(raw, isCUFrameWire(raw)) {
+				return false
+			}
+		}
+	}
 
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-sub.notify:
-			pkts := sub.take()
-			for _, raw := range pkts {
-				sub.beginWrite()
-				if _, err := w.Write(raw); err != nil {
-					sub.endWrite(0)
-					return
-				}
-				if fl != nil {
-					fl.Flush()
-				}
-				sub.endWrite(len(raw))
+			if !flushPending() {
+				return
 			}
 			sub.mu.Lock()
 			closed := sub.closed
@@ -1111,25 +1239,33 @@ func (s *Server) serveCUHubStream(w http.ResponseWriter, r *http.Request, hub *c
 			if closed {
 				return
 			}
-		case <-recoverTick.C:
-			if wire, ok := hub.tryRecover(sub); ok {
-				sub.beginWrite()
-				if _, err := w.Write(wire); err != nil {
-					sub.endWrite(0)
+		case <-flowWake:
+			if !flushPending() {
+				return
+			}
+		case <-holdTick.C:
+			if flow != nil {
+				if !flushPending() {
 					return
 				}
-				if fl != nil {
-					fl.Flush()
+			}
+		case <-recoverTick.C:
+			if wire, ok := hub.tryRecover(sub); ok {
+				if !writeOne(wire, true) {
+					return
 				}
-				sub.endWrite(len(wire))
 			}
 		case <-keepalive.C:
 			if len(keepaliveWire) > 0 {
+				kaT0 := time.Now()
 				if _, err := w.Write(keepaliveWire); err != nil {
 					return
 				}
 				if fl != nil {
 					fl.Flush()
+				}
+				if flow != nil {
+					flow.recordSent(len(keepaliveWire), false, kaT0)
 				}
 			}
 		}

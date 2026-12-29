@@ -3400,6 +3400,13 @@ export interface InjectImagesResult {
   ok: boolean;
   injected: boolean;
 }
+/**
+ * CUStreamAck reports the cumulative bytes processed by a live preview viewer.
+ */
+export interface CUStreamAck {
+  stream: string;
+  bytes: number /* int64 */;
+}
 
 //////////
 // source: discover.go

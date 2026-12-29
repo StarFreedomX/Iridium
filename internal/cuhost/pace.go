@@ -120,9 +120,15 @@ func (p *ViewerPace) MarkDeliveredFullLocked(qTier int, hadPending bool) {
 	}
 }
 
+// WriteTimingSuppressedLocked reports whether write-duration and overwrite
+// congestion heuristics are suppressed by active byte-acks or the initial ack window.
+func (p *ViewerPace) WriteTimingSuppressedLocked(now time.Time) bool {
+	return p.writeTimingSuppressedLocked(now)
+}
+
 func (p *ViewerPace) RecordOverwriteLocked(now time.Time, isFull bool, suppress bool) {
 	p.ConsecutiveOverwrites++
-	if !suppress && (!isFull || p.ConsecutiveOverwrites >= 2) {
+	if !suppress && !p.writeTimingSuppressedLocked(now) && (!isFull || p.ConsecutiveOverwrites >= 2) {
 		p.MarkCongestedLocked(now, false)
 	}
 }

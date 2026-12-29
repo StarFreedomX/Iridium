@@ -15,6 +15,7 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -846,7 +847,7 @@ func TestCURelayZeroDecodeAndCompactionNoReconnect(t *testing.T) {
 		t.Fatal("attach sub2 failed")
 	}
 	defer relay.detach(sub2)
-	replay := sub2.take()
+	replay := drainRelaySub(sub2)
 	if len(replay) < 2 {
 		t.Fatalf("expected full + typing patches for sub2, got %d packets", len(replay))
 	}
@@ -898,7 +899,7 @@ func TestCURelayZeroDecodeAndCompactionNoReconnect(t *testing.T) {
 		t.Fatal("attach sub3 failed")
 	}
 	defer relay.detach(sub3)
-	replay3 := sub3.take()
+	replay3 := drainRelaySub(sub3)
 	if len(replay3) != 1 {
 		t.Fatalf("expected 1 compacted full frame for sub3, got %d", len(replay3))
 	}
@@ -946,8 +947,8 @@ func TestCURelaySlowViewerCoalescesRecoversAndIsolatesFast(t *testing.T) {
 	paintTestFrame(img, 0)
 	initPkt := encodeTestWire(t, 1, img, img.Bounds(), "full", 72)
 	hub.broadcast(initPkt)
-	_ = fast.take()
-	slowInit := slow.take()
+	_ = drainRelaySub(fast)
+	slowInit := drainRelaySub(slow)
 	if len(slowInit) != 1 {
 		t.Fatalf("expected 1 initial packet for slow, got %d", len(slowInit))
 	}
@@ -960,7 +961,7 @@ func TestCURelaySlowViewerCoalescesRecoversAndIsolatesFast(t *testing.T) {
 		paintTestFrame(img, i*5)
 		pkt := encodeTestWire(t, int64(i), img, img.Bounds(), "full", 72)
 		hub.broadcast(pkt)
-		fpkts := fast.take()
+		fpkts := drainRelaySub(fast)
 		if len(fpkts) != 1 || len(fpkts[0]) != len(pkt.wire) {
 			t.Fatalf("frame %d: fast viewer altered: got %d pkts", i, len(fpkts))
 		}
@@ -972,7 +973,7 @@ func TestCURelaySlowViewerCoalescesRecoversAndIsolatesFast(t *testing.T) {
 			t.Fatalf("frame %d: expected coalesced slow queue len 1, got %d", i, qlen)
 		}
 		if i == 11 {
-			spkts := slow.take()
+			spkts := drainRelaySub(slow)
 			if len(spkts) != 1 {
 				t.Fatalf("expected 1 latest coalesced packet for slow, got %d", len(spkts))
 			}
@@ -1080,7 +1081,7 @@ func TestCULiteBashSlowViewerPixelExactNoStaleTiles(t *testing.T) {
 			case <-writerDone:
 				return
 			case <-fastSub.notify:
-				for _, w := range fastSub.take() {
+				for _, w := range drainRelaySub(fastSub) {
 					fastMu.Lock()
 					fastPkts = append(fastPkts, w)
 					fastMu.Unlock()
@@ -1095,7 +1096,7 @@ func TestCULiteBashSlowViewerPixelExactNoStaleTiles(t *testing.T) {
 			case <-writerDone:
 				return
 			case <-slowSub.notify:
-				for _, w := range slowSub.take() {
+				for _, w := range drainRelaySub(slowSub) {
 					slowMu.Lock()
 					slowPkts = append(slowPkts, w)
 					slowMu.Unlock()
@@ -1308,7 +1309,7 @@ func TestCURelayActiveWriteAndLowat(t *testing.T) {
 	paintTestFrame(img, 0)
 	full := encodeTestWire(t, 1, img, img.Bounds(), "full", 72)
 	hub.broadcast(full)
-	_ = sub.take()
+	_ = drainRelaySub(sub)
 
 	sub.mu.Lock()
 	sub.pace.WriteStart = time.Now().Add(-360 * time.Millisecond)
@@ -1380,7 +1381,7 @@ func TestCURelayLateJoinNoLostPatchDeterministic(t *testing.T) {
 		t.Fatal("hub.mu was released before seedInitial finished")
 	}
 
-	pkts := sub.take()
+	pkts := drainRelaySub(sub)
 	if len(pkts) == 0 {
 		t.Fatal("late joiner received no packets")
 	}
@@ -1396,5 +1397,527 @@ func TestCURelayLateJoinNoLostPatchDeterministic(t *testing.T) {
 	cg := canvas.RGBAAt(232, 152)
 	if cg.G < 150 || cg.R > 100 || cg.B > 100 {
 		t.Fatalf("lost concurrent green patch at (232,152): %+v", cg)
+	}
+}
+
+func TestCUStreamAckEndpointAndHeaders(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{40, 90, 180, 255}}, image.Point{}, draw.Src)
+	scr := &liveTestScreen{img: img}
+	srv := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
+	})
+
+	openHdr := func(tier string) (string, func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, _ := http.NewRequestWithContext(ctx, "GET", srv.base+"/v1/internal/cu/stream?tier="+tier, nil)
+		resp, err := srv.web.Do(req)
+		if err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		id := resp.Header.Get(cuStreamIDHeader)
+		return id, func() { cancel(); _ = resp.Body.Close() }
+	}
+
+	highID, closeHigh := openHdr("high")
+	defer closeHigh()
+	if !strings.HasPrefix(highID, "cus_") || len(highID) < 36 {
+		t.Fatalf("expected 128-bit X-Iridium-Stream on high tier, got %q", highID)
+	}
+	largeID, closeLarge := openHdr("large")
+	defer closeLarge()
+	if !strings.HasPrefix(largeID, "cus_") || len(largeID) < 36 {
+		t.Fatalf("expected 128-bit X-Iridium-Stream on large tier, got %q", largeID)
+	}
+	miniID, closeMini := openHdr("mini")
+	defer closeMini()
+	if miniID != "" {
+		t.Fatalf("expected no X-Iridium-Stream on mini tier, got %q", miniID)
+	}
+
+	srv.want(http.StatusNoContent, "web", "POST", "/v1/internal/cu/stream/ack", api.CUStreamAck{Stream: highID, Bytes: 0}, nil)
+	srv.want(http.StatusNotFound, "web", "POST", "/v1/internal/cu/stream/ack", api.CUStreamAck{Stream: "cus_missing", Bytes: 0}, nil)
+	srv.want(http.StatusNotFound, "socket", "POST", "/v1/internal/cu/stream/ack", api.CUStreamAck{Stream: highID, Bytes: 0}, nil)
+	srv.want(http.StatusBadRequest, "web", "POST", "/v1/internal/cu/stream/ack", api.CUStreamAck{Stream: highID, Bytes: -5}, nil)
+
+	closeHigh()
+	dl := time.Now().Add(2 * time.Second)
+	for time.Now().Before(dl) {
+		if code := srv.do("web", "POST", "/v1/internal/cu/stream/ack", api.CUStreamAck{Stream: highID, Bytes: 0}, nil); code == http.StatusNotFound {
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("closed stream ID remained registered past 2s")
+}
+
+func TestCUStreamFlowRTTDeductionCongestionAndFallback(t *testing.T) {
+	t0 := time.Now()
+	f := newCUStreamFlow("owner")
+	f.markHeadersSent(t0)
+
+	// Zero acks received: always fall back to write timing.
+	if active, hold, tier, rec := f.eval(t0.Add(500*time.Millisecond), true, false, false, 0); active || hold || tier != 0 || rec {
+		t.Fatalf("no-ack mode should not activate/hold/degrade: active=%v hold=%v tier=%d rec=%v", active, hold, tier, rec)
+	}
+
+	// Immediate bytes:0 probe records clean 200ms propagation minRTT.
+	f.onAck(0, t0.Add(200*time.Millisecond))
+	if f.minRTT != 200*time.Millisecond {
+		t.Fatalf("minRTT = %v, want 200ms", f.minRTT)
+	}
+
+	// Small typing patches (4 KB) at 200ms RTT stay tier=0 with zero holds and low byte volume never degrades.
+	for i := range 20 {
+		sentAt := t0.Add(time.Duration(200+i*100) * time.Millisecond)
+		f.recordSent(4*1024, true, sentAt)
+		if active, hold, tier, _ := f.eval(sentAt, true, false, true, 4*1024); !active || hold || tier != 0 {
+			t.Fatalf("typing patch %d degraded/held: active=%v hold=%v tier=%d", i, active, hold, tier)
+		}
+		f.onAck(int64(i+1)*4*1024, sentAt.Add(380*time.Millisecond))
+	}
+
+	// Static idle of 4s or 10s with zero unacked frames must NEVER trigger dropout fallback or reset win/tier.
+	if active, hold, tier, _ := f.eval(t0.Add(15*time.Second), true, false, false, 0); !active || hold || tier != 0 {
+		t.Fatalf("static idle dropped ack mode: active=%v hold=%v tier=%d", active, hold, tier)
+	}
+
+	// Window holds when unackedFrameBytes + nextPendingBytes > win, and grows only after holding.
+	fWin := newCUStreamFlow("owner")
+	fWin.markHeadersSent(t0)
+	fWin.onAck(0, t0.Add(100*time.Millisecond))
+	fWin.recordSent(120*1024, true, t0.Add(100*time.Millisecond))
+	if active, hold, tier, _ := fWin.eval(t0.Add(150*time.Millisecond), true, false, true, 120*1024); !active || !hold || tier != 0 {
+		t.Fatalf("expected window hold at 120+120>160KB, got active=%v hold=%v tier=%d", active, hold, tier)
+	}
+	fWin.onAck(120*1024, t0.Add(220*time.Millisecond))
+	fWin.mu.Lock()
+	grownWin := fWin.win
+	fWin.mu.Unlock()
+	if grownWin <= cuAckInitWin {
+		t.Fatalf("window did not grow after on-time ack following hold: win=%d", grownWin)
+	}
+
+	// Single transient stall with 2 pre-stall frames in flight: overdue eval holds without dropping quality,
+	// both pre-stall late acks count as one stall, and an on-time post-stall frame clears lateMark.
+	fStall := newCUStreamFlow("owner")
+	fStall.markHeadersSent(t0)
+	fStall.onAck(0, t0.Add(5*time.Millisecond))
+	fStall.recordSent(40*1024, true, t0.Add(10*time.Millisecond))
+	fStall.recordSent(40*1024, true, t0.Add(115*time.Millisecond))
+	if active, hold, tier, _ := fStall.eval(t0.Add(400*time.Millisecond), true, false, true, 40*1024); !active || !hold || tier != 0 {
+		t.Fatalf("overdue hold should keep tier=0, got active=%v hold=%v tier=%d", active, hold, tier)
+	}
+	fStall.onAck(40*1024, t0.Add(650*time.Millisecond)) // pre-watermark frame 1 late
+	fStall.onAck(80*1024, t0.Add(750*time.Millisecond)) // pre-watermark frame 2 late
+	fStall.mu.Lock()
+	stallTier, stallWin, stallMark := fStall.tier, fStall.win, fStall.lateMark
+	fStall.mu.Unlock()
+	if stallTier != 0 || stallWin != cuAckInitWin || stallMark != 80*1024 {
+		t.Fatalf("single transient stall degraded: tier=%d win=%d mark=%d", stallTier, stallWin, stallMark)
+	}
+	fStall.recordSent(40*1024, true, t0.Add(760*time.Millisecond))
+	fStall.onAck(120*1024, t0.Add(820*time.Millisecond)) // post-watermark frame on time clears mark
+	fStall.mu.Lock()
+	clearedMark := fStall.lateMark
+	fStall.mu.Unlock()
+	if clearedMark != 0 {
+		t.Fatalf("on-time post-stall frame did not clear lateMark: got %d", clearedMark)
+	}
+
+	// Sustained slowness: first late ack sets lateMark without degrading; newly sent frames arriving late
+	// halve win and step quality down (severe lateness jumps straight to tier=2).
+	fSlow := newCUStreamFlow("owner")
+	fSlow.markHeadersSent(t0)
+	fSlow.onAck(0, t0.Add(200*time.Millisecond))
+	fSlow.recordSent(90*1024, true, t0.Add(200*time.Millisecond))
+	fSlow.onAck(90*1024, t0.Add(1050*time.Millisecond)) // took=850ms, over=450ms, limit=550ms -> on-time
+	fSlow.recordSent(90*1024, true, t0.Add(1100*time.Millisecond))
+	fSlow.onAck(180*1024, t0.Add(2100*time.Millisecond)) // first late: mark only
+	fSlow.mu.Lock()
+	t0s, w0s, m0s := fSlow.tier, fSlow.win, fSlow.lateMark
+	fSlow.mu.Unlock()
+	if t0s != 0 || w0s != cuAckInitWin || m0s != 180*1024 {
+		t.Fatalf("first late ack should only mark stall: tier=%d win=%d mark=%d", t0s, w0s, m0s)
+	}
+	fSlow.recordSent(90*1024, true, t0.Add(2150*time.Millisecond))
+	fSlow.onAck(270*1024, t0.Add(3150*time.Millisecond)) // second late (fresh frame) -> tier=1, win halved
+	fSlow.mu.Lock()
+	t1, w1 := fSlow.tier, fSlow.win
+	fSlow.mu.Unlock()
+	if t1 != 1 || w1 != cuAckInitWin/2 {
+		t.Fatalf("expected tier=1 and halved win on second late ack, got tier=%d win=%d", t1, w1)
+	}
+	fSlow.recordSent(90*1024, true, t0.Add(3200*time.Millisecond))
+	fSlow.onAck(360*1024, t0.Add(4750*time.Millisecond)) // severe late (fresh frame) -> tier=2, win=minWin
+	fSlow.mu.Lock()
+	t2 := fSlow.tier
+	fSlow.mu.Unlock()
+	if t2 != 2 {
+		t.Fatalf("expected tier=2 on severe fresh late ack, got %d", t2)
+	}
+
+	// Borderline on-time acks (over=480ms at 200ms RTT, limit=550ms) neither expand win
+	// (requires over <= rtt+150ms = 350ms) nor clear lateMark (requires over*3 <= limit*2 = 1100ms).
+	fEdge := newCUStreamFlow("owner")
+	fEdge.markHeadersSent(t0)
+	fEdge.onAck(0, t0.Add(200*time.Millisecond))
+	fEdge.recordSent(90*1024, true, t0.Add(200*time.Millisecond))
+	if _, hold, _, _ := fEdge.eval(t0.Add(220*time.Millisecond), true, false, true, 90*1024); !hold {
+		t.Fatal("expected hold at 90+90>160KB")
+	}
+	fEdge.onAck(90*1024, t0.Add(1080*time.Millisecond)) // took=880ms, over=480ms
+	fEdge.mu.Lock()
+	edgeWin1 := fEdge.win
+	fEdge.mu.Unlock()
+	if edgeWin1 != cuAckInitWin {
+		t.Fatalf("borderline over=480ms expanded win: got=%d want=%d", edgeWin1, cuAckInitWin)
+	}
+	fEdge.recordSent(90*1024, true, t0.Add(1100*time.Millisecond))
+	fEdge.onAck(180*1024, t0.Add(2100*time.Millisecond)) // took=1000ms, over=600ms > 550ms -> mark only
+	fEdge.recordSent(90*1024, true, t0.Add(2120*time.Millisecond))
+	fEdge.onAck(270*1024, t0.Add(3000*time.Millisecond)) // took=880ms, over=480ms (borderline) -> mark stays armed
+	fEdge.mu.Lock()
+	edgeMark := fEdge.lateMark
+	fEdge.mu.Unlock()
+	if edgeMark == 0 {
+		t.Fatal("borderline over=480ms cleared lateMark prematurely")
+	}
+	fEdge.recordSent(90*1024, true, t0.Add(3020*time.Millisecond))
+	fEdge.onAck(360*1024, t0.Add(4000*time.Millisecond)) // took=980ms, over=580ms > 550ms -> halve win, tier=1
+	fEdge.mu.Lock()
+	edgeTier, edgeWin2 := fEdge.tier, fEdge.win
+	fEdge.mu.Unlock()
+	if edgeTier != 1 || edgeWin2 != cuAckInitWin/2 {
+		t.Fatalf("expected tier=1 and halved win after borderline ack + late ack, got tier=%d win=%d", edgeTier, edgeWin2)
+	}
+
+	// Mid-stream ack dropout with an unacked frame: measured from waitingSince (oldestFrameAt/lastAckAt).
+	fDrop := newCUStreamFlow("owner")
+	fDrop.markHeadersSent(t0)
+	fDrop.onAck(0, t0.Add(200*time.Millisecond))
+	fDrop.recordSent(90*1024, true, t0.Add(5000*time.Millisecond)) // after 4.8s static idle: still active!
+	if active, hold, tier, _ := fDrop.eval(t0.Add(5100*time.Millisecond), true, false, true, 90*1024); !active || !hold || tier != 0 {
+		t.Fatalf("frame sent after 4.8s idle should stay active in ack mode: active=%v hold=%v tier=%d", active, hold, tier)
+	}
+	// In-flight overdue past 3*rtt+350ms (950ms) holds at current tier=0 and records lateMark.
+	if active, hold, tier, _ := fDrop.eval(t0.Add(6000*time.Millisecond), true, false, true, 90*1024); !active || !hold || tier != 0 {
+		t.Fatalf("expected overdue tier=0 hold at +1.0s, got active=%v hold=%v tier=%d", active, hold, tier)
+	}
+	// Past maxHold (1.1s) releases 1 Q26 frame so stream never freezes.
+	if active, hold, tier, _ := fDrop.eval(t0.Add(6200*time.Millisecond), true, true, true, 90*1024); !active || hold || tier != 2 {
+		t.Fatalf("expected maxHold Q26 release at +1.2s, got active=%v hold=%v tier=%d", active, hold, tier)
+	}
+	// Past dropoutDur (4s) falls back cleanly to write timing.
+	if active, hold, tier, _ := fDrop.eval(t0.Add(9100*time.Millisecond), true, true, true, 90*1024); active || hold || tier != 0 {
+		t.Fatalf("expected dropout fallback at +4.1s, got active=%v hold=%v tier=%d", active, hold, tier)
+	}
+
+	// Initial 1s ack-discovery window and active ack mode suppress ViewerPace write-timing & overwrites.
+	var pace cuhost.ViewerPace
+	pace.SetAckExpectedLocked(t0.Add(time.Second))
+	pace.ReportWriteLocked(t0.Add(400*time.Millisecond), 450*time.Millisecond, 100*1024)
+	pace.RecordOverwriteLocked(t0.Add(450*time.Millisecond), true, false)
+	pace.RecordOverwriteLocked(t0.Add(500*time.Millisecond), true, false)
+	if pace.QualityTier != 0 {
+		t.Fatalf("1s ack-discovery window failed to suppress write timing/overwrite: tier=%d", pace.QualityTier)
+	}
+	pace.SetAckStateLocked(t0.Add(1200*time.Millisecond), true, 0, false)
+	pace.ReportWriteLocked(t0.Add(1500*time.Millisecond), 500*time.Millisecond, 100*1024)
+	if pace.QualityTier != 0 {
+		t.Fatalf("active ack mode failed to suppress write timing: tier=%d", pace.QualityTier)
+	}
+
+	// Post-stop crisp Q72 recovery once unackedFrames==0, !hasPending, and idle >=350ms.
+	fRec := newCUStreamFlow("owner")
+	fRec.markHeadersSent(t0)
+	fRec.onAck(0, t0.Add(200*time.Millisecond))
+	fRec.recordSent(40*1024, true, t0.Add(200*time.Millisecond))
+	fRec.onAck(40*1024, t0.Add(250*time.Millisecond))
+	if _, _, _, rec := fRec.eval(t0.Add(700*time.Millisecond), true, true, true, 40*1024); rec {
+		t.Fatal("unexpected crisp recovery while pending frames remain")
+	}
+	if _, _, _, rec := fRec.eval(t0.Add(700*time.Millisecond), true, true, false, 0); !rec {
+		t.Fatal("expected crisp recovery once unackedFrames==0, !hasPending, and idle >=350ms")
+	}
+
+	// After >=1s static idle with no unacked frames, win resets down to cuAckInitWin (never raises a smaller win)
+	// while keeping hasAck, tier, and minRTT intact.
+	fWin.recordSent(120*1024, true, t0.Add(2200*time.Millisecond))
+	fWin.mu.Lock()
+	resetWin, resetActive, resetRTT := fWin.win, fWin.hasAck, fWin.minRTT
+	fWin.mu.Unlock()
+	if resetWin != cuAckInitWin || !resetActive || resetRTT != 100*time.Millisecond {
+		t.Fatalf("idle window reset failed: win=%d want=%d active=%v rtt=%v", resetWin, cuAckInitWin, resetActive, resetRTT)
+	}
+	fSlow.recordSent(40*1024, true, t0.Add(6000*time.Millisecond))
+	fSlow.mu.Lock()
+	smallWin := fSlow.win
+	fSlow.mu.Unlock()
+	if smallWin != cuAckMinWin {
+		t.Fatalf("idle reset raised smaller win: got=%d want=%d", smallWin, cuAckMinWin)
+	}
+
+	// Bogus future byte count (> totalSent) is ignored.
+	fRec.onAck(99999999, t0.Add(800*time.Millisecond))
+	fRec.mu.Lock()
+	acked := fRec.ackedBytes
+	fRec.mu.Unlock()
+	if acked != 40*1024 {
+		t.Fatalf("bogus future ack mutated ackedBytes to %d", acked)
+	}
+}
+
+func drainRelaySub(sub *cuRelaySub) [][]byte {
+	var out [][]byte
+	for {
+		raw, ok := sub.takeOne()
+		if !ok {
+			return out
+		}
+		out = append(out, raw)
+	}
+}
+
+type gatedCURelayWriter struct {
+	hdr     http.Header
+	code    atomic.Int64
+	chunks  chan []byte
+	stream  chan string
+	armNext atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+	done    <-chan struct{}
+}
+
+func newGatedCURelayWriter(done <-chan struct{}) *gatedCURelayWriter {
+	return &gatedCURelayWriter{
+		hdr:     make(http.Header),
+		chunks:  make(chan []byte, 64),
+		stream:  make(chan string, 1),
+		entered: make(chan struct{}, 1),
+		release: make(chan struct{}),
+		done:    done,
+	}
+}
+
+func (g *gatedCURelayWriter) Header() http.Header { return g.hdr }
+func (g *gatedCURelayWriter) WriteHeader(code int) {
+	g.code.Store(int64(code))
+	if id := g.hdr.Get(cuStreamIDHeader); id != "" {
+		select {
+		case g.stream <- id:
+		default:
+		}
+	}
+}
+func (g *gatedCURelayWriter) Flush() {}
+func (g *gatedCURelayWriter) Write(p []byte) (int, error) {
+	cp := make([]byte, len(p))
+	copy(cp, p)
+	select {
+	case g.chunks <- cp:
+	case <-g.done:
+		return 0, context.Canceled
+	}
+	if g.armNext.CompareAndSwap(true, false) {
+		select {
+		case g.entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-g.release:
+		case <-g.done:
+			return 0, context.Canceled
+		}
+	}
+	return len(p), nil
+}
+
+func TestCURelayAckHoldMidBatchPreservesTrailingPatches(t *testing.T) {
+	const w, h = 1600, 1000
+	srv := startWith(t, nil)
+	hub := newCUFrameHub(func() {})
+	hub.markReadyOK()
+	sub := newCURelaySub()
+	if !hub.attach(sub) {
+		t.Fatal("attach failed")
+	}
+	defer hub.detach(sub)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := caller{Identity: gate.Identity{App: "test-app", Login: "test-user"}}
+	req := httptest.NewRequest("GET", "/v1/internal/cu/stream?tier=high", nil).WithContext(context.WithValue(ctx, callerKey{}, c))
+	gw := newGatedCURelayWriter(ctx.Done())
+
+	streamDone := make(chan struct{})
+	go func() {
+		defer close(streamDone)
+		srv.s.serveCUHubStream(gw, req, c, "high", hub, sub)
+	}()
+	defer func() {
+		cancel()
+		<-streamDone
+	}()
+
+	var streamID string
+	select {
+	case streamID = <-gw.stream:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for X-Iridium-Stream header")
+	}
+
+	postAck := func(n int64) {
+		t.Helper()
+		body, _ := json.Marshal(api.CUStreamAck{Stream: streamID, Bytes: n})
+		ackReq := httptest.NewRequest("POST", "/v1/internal/cu/stream/ack", bytes.NewReader(body))
+		ackReq = ackReq.WithContext(context.WithValue(ackReq.Context(), callerKey{}, c))
+		rr := httptest.NewRecorder()
+		srv.s.cuStreamAck(rr, ackReq)
+		if rr.Code != http.StatusNoContent {
+			t.Fatalf("ack(%d) status = %d, want 204", n, rr.Code)
+		}
+	}
+
+	base := image.NewRGBA(image.Rect(0, 0, w, h))
+	draw.Draw(base, base.Bounds(), &image.Uniform{C: color.RGBA{20, 40, 80, 255}}, image.Point{}, draw.Src)
+	baseFull := encodeTestWire(t, 1, base, base.Bounds(), "full", 72)
+	hub.broadcast(baseFull)
+
+	var totalBytes int64
+	readChunk := func(timeout time.Duration) ([]byte, api.CUStreamHeader) {
+		t.Helper()
+		dl := time.NewTimer(timeout)
+		defer dl.Stop()
+		for {
+			select {
+			case raw := <-gw.chunks:
+				totalBytes += int64(len(raw))
+				hdr, _, err := parseCUPacket(raw)
+				if err != nil {
+					t.Fatalf("parse packet: %v", err)
+				}
+				if hdr.Kind == "keepalive" {
+					continue
+				}
+				return raw, hdr
+			case <-dl.C:
+				t.Fatalf("timed out waiting for stream packet after %v", timeout)
+			}
+		}
+	}
+
+	baseRaw, baseHdr := readChunk(3 * time.Second)
+	if baseHdr.Kind != "full" {
+		t.Fatalf("expected initial full frame, got %q", baseHdr.Kind)
+	}
+	// Activate byte-ack mode with clean 160 KB window and 0 unacked bytes.
+	postAck(totalBytes)
+
+	// Build 5 non-overlapping high-entropy patches staying within cuRelayFastQueueMax (1 in Write + 4 queued).
+	// patch[0] (~90 KB) + patch[1] (~45 KB) <= 160 KB < patch[0]+patch[1]+patch[2] (~180 KB),
+	// so the real serveCUHubStream flushPending loop holds mid-batch leaving patches 2..4 queued.
+	rng := rand.New(rand.NewSource(42))
+	makeNoisyPatch := func(r image.Rectangle, swatch color.RGBA) *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				img.SetRGBA(x, y, color.RGBA{uint8(rng.Intn(256)), uint8(rng.Intn(256)), uint8(rng.Intn(256)), 255})
+			}
+		}
+		cx, cy := (r.Min.X+r.Max.X)/2, (r.Min.Y+r.Max.Y)/2
+		draw.Draw(img, image.Rect(cx-16, cy-16, cx+16, cy+16), &image.Uniform{C: swatch}, image.Point{}, draw.Src)
+		return img
+	}
+	rects := [5]image.Rectangle{
+		image.Rect(0, 0, 448, 360),
+		image.Rect(480, 0, 768, 288),
+		image.Rect(800, 0, 1088, 288),
+		image.Rect(1120, 0, 1408, 288),
+		image.Rect(480, 320, 768, 608),
+	}
+	colors := [5]color.RGBA{
+		{235, 45, 45, 255},
+		{40, 215, 70, 255},
+		{45, 110, 245, 255},
+		{240, 200, 30, 255},
+		{215, 55, 220, 255},
+	}
+	var patches [5]cuRelayPacket
+	for i := range 5 {
+		img := makeNoisyPatch(rects[i], colors[i])
+		patches[i] = encodeTestWire(t, int64(2+i), img, rects[i], "patch", 72)
+	}
+	firstTwo := len(patches[0].wire) + len(patches[1].wire)
+	firstThree := firstTwo + len(patches[2].wire)
+	if firstTwo > cuAckInitWin || firstThree <= cuAckInitWin {
+		t.Fatalf("patch sizes did not split 160KB window mid-batch: p0=%d p1=%d p2=%d firstTwo=%d firstThree=%d",
+			len(patches[0].wire), len(patches[1].wire), len(patches[2].wire), firstTwo, firstThree)
+	}
+
+	// Gate patch[0] inside w.Write so patches 1..4 accumulate together in sub.queue.
+	gw.armNext.Store(true)
+	hub.broadcast(patches[0])
+	select {
+	case <-gw.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for patch[0] to enter Write")
+	}
+	for i := 1; i < 5; i++ {
+		hub.broadcast(patches[i])
+	}
+	sub.mu.Lock()
+	queued := len(sub.queue)
+	sub.mu.Unlock()
+	if queued != 4 {
+		t.Fatalf("expected 4 trailing patches queued during gated write, got %d (decode=%d)", queued, hub.buf.decodeCount.Load())
+	}
+	close(gw.release)
+
+	// Drain all 5 patches by acknowledging each received batch via the real cuStreamAck handler;
+	// zero further packets are broadcast upstream.
+	received := [][]byte{baseRaw}
+	gotPatches := 0
+	dl := time.NewTimer(2 * time.Second)
+	defer dl.Stop()
+	for gotPatches < 5 {
+		select {
+		case raw := <-gw.chunks:
+			totalBytes += int64(len(raw))
+			hdr, _, err := parseCUPacket(raw)
+			if err != nil {
+				t.Fatalf("parse packet: %v", err)
+			}
+			if hdr.Kind == "keepalive" {
+				continue
+			}
+			received = append(received, raw)
+			if hdr.Kind == "patch" {
+				gotPatches++
+			} else if hdr.Kind == "full" {
+				gotPatches = 5
+			}
+			postAck(totalBytes)
+		case <-dl.C:
+			t.Fatalf("only received %d/5 patches after mid-batch hold (trailing patches dropped)", gotPatches)
+		}
+	}
+
+	canvas := paintWirePackets(t, nil, received)
+	for i := range 5 {
+		cx, cy := (rects[i].Min.X+rects[i].Max.X)/2, (rects[i].Min.Y+rects[i].Max.Y)/2
+		got := canvas.RGBAAt(cx, cy)
+		want := colors[i]
+		abs := func(a, b uint8) int {
+			if a > b {
+				return int(a - b)
+			}
+			return int(b - a)
+		}
+		if abs(got.R, want.R) > 12 || abs(got.G, want.G) > 12 || abs(got.B, want.B) > 12 {
+			t.Fatalf("patch %d lost or mismatched: got %+v want %+v", i, got, want)
+		}
 	}
 }
