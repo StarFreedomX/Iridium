@@ -141,12 +141,15 @@ func (e *Executor) cuCall(ctx context.Context, method string, params json.RawMes
 						if pkt == nil {
 							break
 						}
+						sub.BeginWrite()
 						if err := conn.Notify(sctx, wire.EventCUFrame, wire.CUFrameEvent{
 							Stream: req.Stream,
 							Wire:   pkt.Wire,
 						}); err != nil {
+							sub.EndWrite(0)
 							return
 						}
+						sub.EndWrite(len(pkt.Wire))
 					}
 				}
 			}

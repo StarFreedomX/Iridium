@@ -178,23 +178,44 @@ func ResizeMaxWidth(src image.Image, maxWidth int) *image.RGBA {
 // ResizeMaxWidthFast scales src down using ApproxBiLinear (~7x faster than CatmullRom),
 // ideal for intermediate script steps where only landmark detection runs.
 func ResizeMaxWidthFast(src image.Image, maxWidth int) *image.RGBA {
-	return resizeMaxWidth(src, maxWidth, draw.ApproxBiLinear)
+	return resizeMaxWidthInto(nil, src, maxWidth, draw.ApproxBiLinear)
+}
+
+// ResizeMaxWidthFastInto scales src down using ApproxBiLinear, reusing dst's
+// backing buffer when its dimensions already match.
+func ResizeMaxWidthFastInto(dst *image.RGBA, src image.Image, maxWidth int) *image.RGBA {
+	return resizeMaxWidthInto(dst, src, maxWidth, draw.ApproxBiLinear)
 }
 
 func resizeMaxWidth(src image.Image, maxWidth int, scaler draw.Scaler) *image.RGBA {
+	return resizeMaxWidthInto(nil, src, maxWidth, scaler)
+}
+
+func resizeMaxWidthInto(dst *image.RGBA, src image.Image, maxWidth int, scaler draw.Scaler) *image.RGBA {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w <= 0 || h <= 0 {
-		return image.NewRGBA(image.Rect(0, 0, 1, 1))
+		rect := image.Rect(0, 0, 1, 1)
+		if dst != nil && dst.Rect == rect && dst.Stride == 4 && len(dst.Pix) >= 4 {
+			clear(dst.Pix[:4])
+			return dst
+		}
+		return image.NewRGBA(rect)
 	}
 	if maxWidth <= 0 || w <= maxWidth {
-		dst := image.NewRGBA(image.Rect(0, 0, w, h))
+		rect := image.Rect(0, 0, w, h)
+		if dst == nil || dst.Rect != rect || dst.Stride != 4*w || len(dst.Pix) < 4*w*h {
+			dst = image.NewRGBA(rect)
+		}
 		stdDraw.Draw(dst, dst.Bounds(), src, b.Min, stdDraw.Src)
 		return dst
 	}
 	nw := maxWidth
 	nh := max(1, (h*nw+w/2)/w)
-	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	rect := image.Rect(0, 0, nw, nh)
+	if dst == nil || dst.Rect != rect || dst.Stride != 4*nw || len(dst.Pix) < 4*nw*nh {
+		dst = image.NewRGBA(rect)
+	}
 	scaler.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
 	return dst
 }

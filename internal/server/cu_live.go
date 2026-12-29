@@ -605,12 +605,15 @@ func (s *Server) serveLocalCUStream(w http.ResponseWriter, r *http.Request, host
 				if pkt == nil {
 					break
 				}
+				sub.BeginWrite()
 				if _, err := w.Write(pkt.Wire); err != nil {
+					sub.EndWrite(0)
 					return
 				}
 				if fl != nil {
 					fl.Flush()
 				}
+				sub.EndWrite(len(pkt.Wire))
 			}
 		case <-keepalive.C:
 			if len(keepaliveWire) > 0 {

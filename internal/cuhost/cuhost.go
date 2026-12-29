@@ -5,6 +5,7 @@
 package cuhost
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -57,14 +58,14 @@ type TierSpec struct {
 func Tier(raw string) TierSpec {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "high", "control":
-		// Low-bandwidth RDP-grade interactive tier (~5.5 fps dirty-tile delta while changing,
-		// zero patch bytes while static, auto-backing off after 4 idle ticks).
+		// Start-to-start interactive tier (~9.5 fps cap, 8-10 fps in practice while changing,
+		// zero patch bytes while static, polling every 220ms after 4 idle ticks).
 		return TierSpec{
 			Name:           "high",
 			MaxWidth:       1280,
 			Quality:        72,
-			ActiveInterval: 180 * time.Millisecond,
-			IdleInterval:   1400 * time.Millisecond,
+			ActiveInterval: 105 * time.Millisecond,
+			IdleInterval:   220 * time.Millisecond,
 		}
 	case "large":
 		return TierSpec{
@@ -105,35 +106,123 @@ type EncodedPacket struct {
 	DeltaErr bool
 }
 
+const streamMinRest = 25 * time.Millisecond
+
 // StreamSub receives encoded preview frames for one live viewer.
 type StreamSub struct {
 	mu       sync.Mutex
 	pending  *EncodedPacket
 	needFull bool
 	lastSeq  int64
+	pace     ViewerPace
 	notify   chan struct{}
 }
 
 // Notify returns the channel signaled when a frame is ready to Take.
 func (sub *StreamSub) Notify() <-chan struct{} { return sub.notify }
 
-func (sub *StreamSub) deliver(pkt *EncodedPacket) {
+func (sub *StreamSub) signal() {
+	select {
+	case sub.notify <- struct{}{}:
+	default:
+	}
+}
+
+// BeginWrite marks the start of a frame write so producers can detect a
+// blocked slow viewer and coalesce its pending slot before the write returns.
+func (sub *StreamSub) BeginWrite() {
 	sub.mu.Lock()
-	if sub.pending != nil && !pkt.Full {
+	sub.pace.BeginWriteLocked(time.Now())
+	sub.mu.Unlock()
+}
+
+// EndWrite clears the active write marker and records its elapsed duration.
+func (sub *StreamSub) EndWrite(wireBytes int) {
+	now := time.Now()
+	sub.mu.Lock()
+	prevTier := sub.pace.QualityTier
+	sub.pace.EndWriteLocked(now, wireBytes)
+	if prevTier > 0 && sub.pace.QualityTier == 0 && sub.pace.ShownLowQ {
 		sub.needFull = true
+	}
+	sub.mu.Unlock()
+}
+
+// ReportWrite records how long it took to flush one non-keepalive frame to the
+// viewer so slow links step down JPEG quality independently without affecting
+// faster viewers on the same producer.
+func (sub *StreamSub) ReportWrite(dur time.Duration, wireBytes int) {
+	now := time.Now()
+	sub.mu.Lock()
+	prevTier := sub.pace.QualityTier
+	sub.pace.ReportWriteLocked(now, dur, wireBytes)
+	if prevTier > 0 && sub.pace.QualityTier == 0 && sub.pace.ShownLowQ {
+		sub.needFull = true
+	}
+	sub.mu.Unlock()
+}
+
+func (sub *StreamSub) effectiveState(now time.Time) (needFull bool, qTier int, hasPending bool, shownLowQ bool, lastCong time.Time, writing bool) {
+	sub.mu.Lock()
+	needFull = sub.needFull
+	qTier = sub.pace.EffectiveTierLocked(now)
+	hasPending = sub.pending != nil
+	shownLowQ = sub.pace.ShownLowQ
+	lastCong = sub.pace.LastCongested
+	writing = !sub.pace.WriteStart.IsZero() || sub.pace.AckHold
+	sub.mu.Unlock()
+	return needFull, qTier, hasPending, shownLowQ, lastCong, writing
+}
+
+func (sub *StreamSub) deliver(pkt *EncodedPacket) {
+	sub.deliverWithTier(pkt, 0)
+}
+
+func (sub *StreamSub) deliverWithTier(pkt *EncodedPacket, qTier int) {
+	now := time.Now()
+	sub.mu.Lock()
+	if pkt.DeltaErr {
+		sub.pending = pkt
+		sub.lastSeq = pkt.Seq
+		sub.needFull = false
 		sub.mu.Unlock()
+		sub.signal()
 		return
+	}
+	sub.pace.CheckActiveWriteLocked(now)
+	hadPending := sub.pending != nil
+	if hadPending {
+		suppress := sub.pace.writeTimingSuppressedLocked(now)
+		if !pkt.Full {
+			sub.pace.RecordOverwriteLocked(now, false, suppress)
+			sub.needFull = true
+			sub.mu.Unlock()
+			return
+		}
+		sub.pace.RecordOverwriteLocked(now, true, suppress)
+	} else {
+		sub.pace.ResetOverwriteLocked()
 	}
 	sub.pending = pkt
 	sub.lastSeq = pkt.Seq
 	if pkt.Full {
 		sub.needFull = false
+		sub.pace.MarkDeliveredFullLocked(qTier, hadPending)
+	} else if qTier > 0 {
+		sub.pace.ShownLowQ = true
 	}
 	sub.mu.Unlock()
-	select {
-	case sub.notify <- struct{}{}:
-	default:
-	}
+	sub.signal()
+}
+
+func (sub *StreamSub) deliverRecovered(sharpPkt *EncodedPacket) {
+	sub.mu.Lock()
+	sub.pending = sharpPkt
+	sub.lastSeq = sharpPkt.Seq
+	sub.needFull = false
+	sub.pace.ResetForRecoveryLocked()
+	sub.mu.Unlock()
+	sub.signal()
 }
 
 // Take dequeues the latest pending frame, or nil if none.
@@ -691,7 +780,11 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 	defer closeBackend()
 
 	var (
+		slots      [2]*image.RGBA
+		slotIdx    int
 		prevRGBA   *image.RGBA
+		prevRaw    *image.RGBA
+		hasPrevRaw bool
 		prevWinID  uint32
 		prevDispID uint32
 		seq        int64
@@ -701,6 +794,18 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 	)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+
+	resetTimer := func(tickStart time.Time, target time.Duration) {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		elapsed := time.Since(tickStart)
+		minRest := max(streamMinRest, elapsed/2)
+		timer.Reset(max(target-elapsed, minRest))
+	}
 
 	for {
 		select {
@@ -716,6 +821,7 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 			return
 		}
 
+		tickStart := time.Now()
 		if backend == nil {
 			b, err := open()
 			if err != nil {
@@ -752,32 +858,59 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 			h.stateMu.Unlock()
 		}
 
-		currRGBA := cu.EncodePreviewRGBA(rawImg, prod.spec.MaxWidth)
-		anyNeedFull := prod.anySubscriberNeedsFull()
 		forceFull := prevRGBA == nil || actualWinID != prevWinID || actualDispID != prevDispID
-		delta, err := cu.EncodeDeltaFrame(prevRGBA, currRGBA, prod.spec.Quality, forceFull)
-		if err != nil {
-			timer.Reset(interval)
-			continue
+		rawRGBA, rawOK := rawImg.(*image.RGBA)
+		var (
+			currRGBA *image.RGBA
+			delta    cu.DeltaFrame
+			err      error
+		)
+		if !forceFull && rawOK && hasPrevRaw && sameRGBA(rawRGBA, prevRaw) {
+			currRGBA = prevRGBA
+			delta = cu.DeltaFrame{Changed: false}
+		} else {
+			currRGBA = cu.EncodePreviewRGBAInto(slots[slotIdx], rawImg, prod.spec.MaxWidth)
+			slots[slotIdx] = currRGBA
+			delta, err = cu.EncodeDeltaFrame(prevRGBA, currRGBA, prod.spec.Quality, forceFull)
+			if err != nil {
+				resetTimer(tickStart, interval)
+				continue
+			}
 		}
 
 		now := time.Now()
 		if !delta.Changed {
-			if anyNeedFull {
-				full, ferr := cu.EncodeDeltaFrame(nil, currRGBA, prod.spec.Quality, true)
-				if ferr == nil && full.Changed {
-					seq++
-					pkt, perr := buildStreamPacket(seq, full, prod.host, targetName, actualWinID, actualDispID, 0)
-					if perr == nil {
-						prod.deliverToNeedFull(pkt)
+			anySharp, anyDeg, waitingRecover := prod.staticNeeds(now)
+			if anySharp || anyDeg {
+				var sharpPkt *EncodedPacket
+				var degPkts [3]*EncodedPacket
+				seq++
+				if anySharp {
+					if full, ferr := cu.EncodeDeltaFrame(nil, currRGBA, prod.spec.Quality, true); ferr == nil && full.Changed {
+						sharpPkt, _ = buildStreamPacket(seq, full, prod.host, targetName, actualWinID, actualDispID, 0)
 					}
 				}
+				buildDeg := func(qTier int) *EncodedPacket {
+					if degPkts[qTier] != nil {
+						return degPkts[qTier]
+					}
+					q := QualityFor(qTier, prod.spec.Quality)
+					if full, ferr := cu.EncodeDeltaFrame(nil, currRGBA, q, true); ferr == nil && full.Changed {
+						degPkts[qTier], _ = buildStreamPacket(seq, full, prod.host, targetName, actualWinID, actualDispID, 0)
+					}
+					return degPkts[qTier]
+				}
+				prod.deliverStatic(now, sharpPkt, buildDeg)
 			}
 			idleTicks++
 			if idleTicks >= idleBackoffTicks {
 				interval = prod.spec.IdleInterval
 			}
-			timer.Reset(interval)
+			nextTarget := interval
+			if waitingRecover {
+				nextTarget = min(nextTarget, RecoverPoll)
+			}
+			resetTimer(tickStart, nextTarget)
 			continue
 		}
 
@@ -794,10 +927,11 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 
 		deltaPkt, err := buildStreamPacket(seq, delta, prod.host, targetName, actualWinID, actualDispID, fps)
 		if err != nil {
-			timer.Reset(interval)
+			resetTimer(tickStart, interval)
 			continue
 		}
 
+		anyNeedFull := prod.anySubscriberNeedsFull()
 		var fullPkt *EncodedPacket
 		if delta.Full {
 			fullPkt = deltaPkt
@@ -807,14 +941,59 @@ func (h *Host) runStreamProducer(prod *streamProducer) {
 			}
 		}
 
-		prod.broadcast(deltaPkt, fullPkt)
+		var degFullPkts, degDeltaPkts [3]*EncodedPacket
+		buildDegFull := func(qTier int) *EncodedPacket {
+			if degFullPkts[qTier] != nil {
+				return degFullPkts[qTier]
+			}
+			q := QualityFor(qTier, prod.spec.Quality)
+			if q >= prod.spec.Quality {
+				if fullPkt == nil {
+					if full, ferr := cu.EncodeDeltaFrame(nil, currRGBA, prod.spec.Quality, true); ferr == nil && full.Changed {
+						fullPkt, _ = buildStreamPacket(seq, full, prod.host, targetName, actualWinID, actualDispID, fps)
+					}
+				}
+				degFullPkts[qTier] = fullPkt
+				return fullPkt
+			}
+			if full, ferr := cu.EncodeDeltaFrame(nil, currRGBA, q, true); ferr == nil && full.Changed {
+				degFullPkts[qTier], _ = buildStreamPacket(seq, full, prod.host, targetName, actualWinID, actualDispID, fps)
+			}
+			return degFullPkts[qTier]
+		}
+		buildDegDelta := func(qTier int) *EncodedPacket {
+			if delta.Full {
+				return buildDegFull(qTier)
+			}
+			if degDeltaPkts[qTier] != nil {
+				return degDeltaPkts[qTier]
+			}
+			q := QualityFor(qTier, prod.spec.Quality)
+			if q >= prod.spec.Quality {
+				degDeltaPkts[qTier] = deltaPkt
+				return deltaPkt
+			}
+			if d, derr := cu.EncodeDeltaFrame(prevRGBA, currRGBA, q, false); derr == nil && d.Changed {
+				degDeltaPkts[qTier], _ = buildStreamPacket(seq, d, prod.host, targetName, actualWinID, actualDispID, fps)
+			}
+			return degDeltaPkts[qTier]
+		}
+
+		prod.broadcastAdaptive(now, deltaPkt, fullPkt, buildDegFull, buildDegDelta)
 		prevRGBA = currRGBA
+		slotIdx = 1 - slotIdx
+		if rawOK {
+			prevRaw = copyRGBAInto(prevRaw, rawRGBA)
+			hasPrevRaw = true
+		} else {
+			hasPrevRaw = false
+		}
 		if currRGBA != nil {
 			prod.frameBytes.Store(uint64(len(currRGBA.Pix)))
 		}
 		prevWinID = actualWinID
 		prevDispID = actualDispID
-		timer.Reset(interval)
+		resetTimer(tickStart, interval)
 	}
 }
 
@@ -856,21 +1035,90 @@ func (p *streamProducer) anySubscriberNeedsFull() bool {
 	return false
 }
 
-func (p *streamProducer) deliverToNeedFull(fullPkt *EncodedPacket) {
+func sameRGBA(a, b *image.RGBA) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	ab, bb := a.Bounds(), b.Bounds()
+	w, h := ab.Dx(), ab.Dy()
+	if w <= 0 || h <= 0 || bb.Dx() != w || bb.Dy() != h {
+		return false
+	}
+	rowBytes := w * 4
+	for y := range h {
+		ao := a.PixOffset(ab.Min.X, ab.Min.Y+y)
+		bo := b.PixOffset(bb.Min.X, bb.Min.Y+y)
+		if !bytes.Equal(a.Pix[ao:ao+rowBytes], b.Pix[bo:bo+rowBytes]) {
+			return false
+		}
+	}
+	return true
+}
+
+func copyRGBAInto(dst, src *image.RGBA) *image.RGBA {
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	rect := image.Rect(0, 0, w, h)
+	if dst == nil || dst.Rect != rect || dst.Stride != 4*w || len(dst.Pix) < 4*w*h {
+		dst = image.NewRGBA(rect)
+	}
+	rowBytes := w * 4
+	for y := range h {
+		so := src.PixOffset(b.Min.X, b.Min.Y+y)
+		do := y * dst.Stride
+		copy(dst.Pix[do:do+rowBytes], src.Pix[so:so+rowBytes])
+	}
+	return dst
+}
+
+func (p *streamProducer) staticNeeds(now time.Time) (anySharp, anyDeg, waitingRecover bool) {
 	p.mu.Lock()
-	p.last = fullPkt
+	defer p.mu.Unlock()
 	for sub := range p.subs {
-		sub.mu.Lock()
-		need := sub.needFull
-		sub.mu.Unlock()
+		need, qTier, hasPending, shownLowQ, lastCong, writing := sub.effectiveState(now)
+		canRecover := !hasPending && !writing && (lastCong.IsZero() || now.Sub(lastCong) >= RecoverIdle)
 		if need {
-			sub.deliver(fullPkt)
+			if (qTier == 0 && !writing) || canRecover {
+				anySharp = true
+			} else {
+				anyDeg = true
+				waitingRecover = true
+			}
+		} else if shownLowQ {
+			if canRecover {
+				anySharp = true
+			} else if !hasPending {
+				waitingRecover = true
+			}
+		}
+	}
+	return anySharp, anyDeg, waitingRecover
+}
+
+func (p *streamProducer) deliverStatic(now time.Time, sharpPkt *EncodedPacket, buildDeg func(qTier int) *EncodedPacket) {
+	p.mu.Lock()
+	if sharpPkt != nil {
+		p.last = sharpPkt
+	}
+	for sub := range p.subs {
+		need, qTier, hasPending, shownLowQ, lastCong, writing := sub.effectiveState(now)
+		canRecover := !hasPending && !writing && (lastCong.IsZero() || now.Sub(lastCong) >= RecoverIdle)
+		if need {
+			if canRecover && sharpPkt != nil {
+				sub.deliverRecovered(sharpPkt)
+			} else if qTier == 0 && !writing && sharpPkt != nil {
+				sub.deliverWithTier(sharpPkt, 0)
+			} else if pkt := buildDeg(qTier); pkt != nil {
+				sub.deliverWithTier(pkt, qTier)
+			}
+		} else if shownLowQ && canRecover && sharpPkt != nil {
+			sub.deliverRecovered(sharpPkt)
 		}
 	}
 	p.mu.Unlock()
 }
 
-func (p *streamProducer) broadcast(deltaPkt, fullPkt *EncodedPacket) {
+func (p *streamProducer) broadcastAdaptive(now time.Time, deltaPkt, fullPkt *EncodedPacket, buildDegFull, buildDegDelta func(qTier int) *EncodedPacket) {
 	p.mu.Lock()
 	if fullPkt != nil {
 		p.last = fullPkt
@@ -881,13 +1129,21 @@ func (p *streamProducer) broadcast(deltaPkt, fullPkt *EncodedPacket) {
 		p.last = nil
 	}
 	for sub := range p.subs {
-		sub.mu.Lock()
-		need := sub.needFull
-		sub.mu.Unlock()
+		need, qTier, hasPending, _, _, _ := sub.effectiveState(now)
+		if qTier > 0 {
+			if need || hasPending {
+				if pkt := buildDegFull(qTier); pkt != nil {
+					sub.deliverWithTier(pkt, qTier)
+				}
+			} else if pkt := buildDegDelta(qTier); pkt != nil {
+				sub.deliverWithTier(pkt, qTier)
+			}
+			continue
+		}
 		if need && fullPkt != nil {
-			sub.deliver(fullPkt)
+			sub.deliverWithTier(fullPkt, 0)
 		} else if !need {
-			sub.deliver(deltaPkt)
+			sub.deliverWithTier(deltaPkt, 0)
 		}
 	}
 	p.mu.Unlock()
