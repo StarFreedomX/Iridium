@@ -404,7 +404,9 @@ export function quotaLimitNote(limit: QuotaLimitState | undefined, lang: string)
   if (!limit || limit.limitPercent === undefined) return "";
   const lim = Math.round(limit.limitPercent);
   const tier = tierLabel(limit.reasonTier || limit.tier);
-  if (limit.phase === "hardcut") return t("quota.hardCut");
+  if (limit.phase === "hardcut") {
+    return (limit.overdraftPercent ?? 0) > 0 ? t("quota.hardCut") : t("quota.hardCutLimit", { tier, limit: lim });
+  }
   if (limit.phase === "overdraft" && (limit.overdraftPercent ?? 0) > 0) {
     const over = Math.max(1, Math.round(limit.overPercent ?? 0));
     return t("quota.overdraft", { over, max: limit.overdraftPercent! });

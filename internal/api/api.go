@@ -503,6 +503,7 @@ type QuotaWindow struct {
 // QuotaShare is one source's estimated share of a window's used percent.
 type QuotaShare struct {
 	Terminal string  `json:"terminal"`
+	Via      string  `json:"via,omitempty"`
 	Percent  float64 `json:"percent"`
 }
 

@@ -3,25 +3,29 @@
 // used part split by who used it: the 来源 list's sources in their colours. Per-source shares are
 // computed once on the backend (QuotaWindow.shares) so display and quota-limit enforcement share
 // one exact calculation. What the list has no colour for is 其他.
-import type { Agent, AgentQuota, QuotaWindow, Usage } from "./api/types.gen";
+import type { Agent, AgentQuota, QuotaWindow } from "./api/types.gen";
 import { t, useLang } from "./i18n";
 import { creditsValue, money, quotaLimitNote, QuotaLimitVeil, windowNote } from "./chat/meters";
 import { providerName, quotaAccountKey, quotaKey, windowName } from "./quota";
 import { agentName, AGENTS, cn, Logo, PeerFace, ServerFace, Tip } from "./ui";
+import { VIA } from "./usagevia";
+import { isBotLogin } from "./who";
 
 /** The 其他 part's key: turns no source is known for. */
 export const OTHER = "\u0002other";
 
 /** Orders a window's server-computed per-source shares in the 来源 list's order, folding unknown
- *  sources into 其他 last. When the server reported no breakdown, all of w.percent is 其他. */
-export function shares(w: QuotaWindow, known: (id: string) => boolean, order: readonly string[]): [string, number][] {
+ *  sources into 其他 last. When byVia is true (the 来源-grouped view), Link callers match their
+ *  via+VIA+terminal key so they keep their own colour and name. */
+export function shares(w: QuotaWindow, known: (id: string) => boolean, order: readonly string[], byVia = true): [string, number][] {
   const pct = Math.max(0, Math.min(100, w.percent));
   if (pct <= 0) return [];
   if (!w.shares || w.shares.length === 0) return [[OTHER, pct]];
   const by = new Map<string, number>();
   for (const s of w.shares) {
     if (s.percent <= 0) continue;
-    const id = s.terminal && known(s.terminal) ? s.terminal : OTHER;
+    const candidate = byVia && s.via && !isBotLogin(s.via) ? s.via + VIA + s.terminal : s.terminal;
+    const id = candidate && known(candidate) ? candidate : OTHER;
     by.set(id, (by.get(id) ?? 0) + s.percent);
   }
   if (by.size === 0) return [[OTHER, pct]];
@@ -82,7 +86,7 @@ type QuotaNodes = { order: readonly string[]; name: (id: string) => string; avat
 const hasQuotaEntry = (q: AgentQuota) => q.windows.length > 0 || (q.balance?.length ?? 0) > 0 || (q.credits?.remaining ?? 0) > 0;
 
 /** Quota windows and balances for the visible harnesses. The used scope groups them by execution node. */
-export function UsageQuota({ qs, hidden, order, color, name, nodes }: { qs: AgentQuota[]; hour?: Usage; week?: Usage; month?: Usage; hidden: ReadonlySet<Agent>; order: readonly string[]; color: (id: string) => string | undefined; name: (id: string) => string; nodes?: QuotaNodes }) {
+export function UsageQuota({ qs, hidden, order, color, name, nodes }: { qs: AgentQuota[]; hidden: ReadonlySet<Agent>; order: readonly string[]; color: (id: string) => string | undefined; name: (id: string) => string; nodes?: QuotaNodes }) {
   useLang();
   const shown = AGENTS.flatMap((a) => (hidden.has(a) ? [] : qs.filter((q) => q.agent === a && hasQuotaEntry(q))));
   if (!shown.length) return null;
@@ -122,7 +126,7 @@ export function UsageQuota({ qs, hidden, order, color, name, nodes }: { qs: Agen
                 return [
                   ...q.windows.map((w) => (
                     <ShareRow key={`${id}\u0000${quotaKey(q, w)}`} agent={q.agent} w={w} label={windowName(q.agent, w, q.provider)}
-                      parts={shares(w, known, order)}
+                      parts={shares(w, known, order, !nodes)}
                       color={paint} name={named} />
                   )),
                   ...(q.balance ?? []).map((b) => (

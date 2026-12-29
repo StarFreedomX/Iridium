@@ -35,7 +35,7 @@ test("one account's windows, no account in their names", () => {
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(<UsageQuota qs={qs} hour={undefined} week={undefined} hidden={new Set()} order={[]} color={() => undefined} name={(id) => id} />));
+  act(() => root.render(<UsageQuota qs={qs} hidden={new Set()} order={[]} color={() => undefined} name={(id) => id} />));
   const rows = [...host.querySelectorAll("[role=meter]")].map((m) => m.getAttribute("aria-label"));
   expect(rows).toEqual([
     `Claude · GPT ${t("quota.session")}`,
@@ -68,7 +68,7 @@ test("renders balance-only dsh and credits accounts in UsageQuota", () => {
   document.body.append(host);
   const root = createRoot(host);
   roots.push(root);
-  act(() => root.render(<UsageQuota qs={qs} hour={undefined} week={undefined} hidden={new Set()} order={[]} color={() => undefined} name={(id) => id} />));
+  act(() => root.render(<UsageQuota qs={qs} hidden={new Set()} order={[]} color={() => undefined} name={(id) => id} />));
   const balances = host.querySelectorAll("[data-quota-balance]");
   expect(balances).toHaveLength(2);
   expect(host.textContent).toContain(t("quota.balance"));

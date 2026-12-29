@@ -139,26 +139,15 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	var cleanedLimits []config.QuotaLimit
-	if p.QuotaLimits != nil || p.QuotaLimit != nil {
+	if p.QuotaLimit != nil {
 		c := callerOf(r)
 		if !s.inPerson(c) || !s.isMasterCaller(c) {
 			s.forbid(w, r, errMasterOnly)
 			return
 		}
-		if p.QuotaLimits != nil {
-			var err error
-			cleanedLimits, err = cleanQuotaLimits(*p.QuotaLimits)
-			if err != nil {
-				refuse(w, fault.BadRequest, err.Error())
-				return
-			}
-		}
-		if p.QuotaLimit != nil {
-			if _, err := cleanQuotaLimits([]api.QuotaLimit{*p.QuotaLimit}); err != nil {
-				refuse(w, fault.BadRequest, err.Error())
-				return
-			}
+		if _, err := cleanQuotaLimits([]api.QuotaLimit{*p.QuotaLimit}); err != nil {
+			refuse(w, fault.BadRequest, err.Error())
+			return
 		}
 	}
 	if p.Reserve != nil {
@@ -232,9 +221,6 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 				c.LinkDirect.Nets = cleanDirectNets(*p.LinkDirect.Nets)
 			}
 		}
-		if p.QuotaLimits != nil {
-			c.QuotaLimits = cleanedLimits
-		}
 		if p.QuotaLimit != nil {
 			if merged, err := upsertQuotaLimit(c.QuotaLimits, *p.QuotaLimit); err == nil {
 				c.QuotaLimits = merged
@@ -257,7 +243,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if p.Apply != nil {
 		s.asks.poke()
 	}
-	if p.QuotaLimits != nil || p.QuotaLimit != nil {
+	if p.QuotaLimit != nil {
 		go s.onQuotaLimitsChanged()
 	}
 	if p.LinkDirect != nil {

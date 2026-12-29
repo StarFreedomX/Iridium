@@ -169,42 +169,37 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 	memInfo, _ := l.s.gate().Find("member-u")
 	memID := l.s.personID(memInfo.ID)
 
-	// Non-Master Admin and Member cannot write quotaLimits.
-	patch := api.SettingsPatch{QuotaLimits: &[]api.QuotaLimit{{
+	// Non-Master Admin and Member cannot write quotaLimit.
+	ruleWeekly := api.QuotaLimit{
 		Agent:            api.AgentClaude,
 		Group:            "weekly",
 		Mode:             "step",
 		OverdraftPercent: 5,
 		Caps:             api.QuotaCaps{Basic: intPtr(20), Admin: intPtr(50), All: intPtr(90)},
-	}}}
+	}
+	ruleFable := api.QuotaLimit{
+		Agent:            api.AgentClaude,
+		Group:            "weekly",
+		Model:            "Fable",
+		Mode:             "step",
+		OverdraftPercent: 0,
+		Caps:             api.QuotaCaps{All: intPtr(30)},
+	}
+	patch := api.SettingsPatch{QuotaLimit: &ruleWeekly}
 	if code := adm.do("PUT", "/v1/internal/settings", patch, nil); code != http.StatusForbidden {
-		t.Fatalf("admin PUT quotaLimits = %d, want 403", code)
+		t.Fatalf("admin PUT quotaLimit = %d, want 403", code)
 	}
 	if code := mem.do("PUT", "/v1/internal/settings", patch, nil); code != http.StatusForbidden {
-		t.Fatalf("member PUT quotaLimits = %d, want 403", code)
+		t.Fatalf("member PUT quotaLimit = %d, want 403", code)
 	}
 
-	// Master can write quotaLimits (including a model-scoped Fable window rule).
-	fullPatch := api.SettingsPatch{QuotaLimits: &[]api.QuotaLimit{
-		{
-			Agent:            api.AgentClaude,
-			Group:            "weekly",
-			Mode:             "step",
-			OverdraftPercent: 5,
-			Caps:             api.QuotaCaps{Basic: intPtr(20), Admin: intPtr(50), All: intPtr(90)},
-		},
-		{
-			Agent:            api.AgentClaude,
-			Group:            "weekly",
-			Model:            "Fable",
-			Mode:             "step",
-			OverdraftPercent: 0,
-			Caps:             api.QuotaCaps{All: intPtr(30)},
-		},
-	}}
+	// Master can write quotaLimit rules atomically (including a model-scoped Fable window rule).
 	var gotSettings api.Settings
-	if code := master.do("PUT", "/v1/internal/settings", fullPatch, &gotSettings); code != http.StatusOK {
-		t.Fatalf("master PUT quotaLimits = %d, want 200", code)
+	if code := master.do("PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &ruleWeekly}, &gotSettings); code != http.StatusOK {
+		t.Fatalf("master PUT weekly quotaLimit = %d, want 200", code)
+	}
+	if code := master.do("PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &ruleFable}, &gotSettings); code != http.StatusOK {
+		t.Fatalf("master PUT fable quotaLimit = %d, want 200", code)
 	}
 	if len(gotSettings.QuotaLimits) != 2 {
 		t.Fatalf("master settings quotaLimits len = %d, want 2", len(gotSettings.QuotaLimits))
@@ -219,15 +214,43 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 		t.Fatalf("admin should not receive quotaLimits config, got %+v", admSettings.QuotaLimits)
 	}
 
-	// Seed usage: Master $3.00 (75%), Member $1.00 (25%) -> on 80% weekly, Member share = 20%, Master share = 60%.
+	// Seed usage: Master $2.00 (50%), Member $1.00 (25%), Link caller via "link-east" $1.00 (25%)
+	// -> on 80% weekly: Master share = 40%, Member share = 20%, Link caller share = 20% (with Via="link-east").
 	// Admin used $0 -> Admin share = 0%.
-	costM, costMem := 3.0, 1.0
+	costM, costMem, costLink := 2.0, 1.0, 1.0
 	atMs := now.Add(-10 * time.Minute).UnixMilli()
 	if err := l.s.st.AddTurnUsage(store.Usage{At: atMs, Terminal: masterID, Session: "s1", Agent: "claude", Model: "claude-opus-4-6", Input: 1000, Output: 500, CostUSD: &costM}); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.AddTurnUsage(store.Usage{At: atMs, Terminal: memID, Session: "s1", Agent: "claude", Model: "claude-opus-4-6", Input: 1000, Output: 500, CostUSD: &costMem}); err != nil {
 		t.Fatal(err)
+	}
+	if err := l.s.st.AddTurnUsage(store.Usage{At: atMs, Terminal: "peer-user", Via: "link-east", Session: "s1", Agent: "claude", Model: "claude-opus-4-6", Input: 1000, Output: 500, CostUSD: &costLink}); err != nil {
+		t.Fatal(err)
+	}
+
+	// #150.4: Verify GET /v1/internal/quota (scope=agents) preserves Via on Link caller shares.
+	var qAgents api.Quota
+	if code := master.do("GET", "/v1/internal/quota", nil, &qAgents); code != http.StatusOK {
+		t.Fatalf("GET quota = %d", code)
+	}
+	var foundLinkShare bool
+	for _, ag := range qAgents.Agents {
+		if ag.Agent != api.AgentClaude {
+			continue
+		}
+		for _, w := range ag.Windows {
+			if w.Group == "weekly" && w.Model == "" {
+				for _, sh := range w.Shares {
+					if sh.Terminal == "peer-user" && sh.Via == "link-east" && math.Abs(sh.Percent-20) < 0.5 {
+						foundLinkShare = true
+					}
+				}
+			}
+		}
+	}
+	if !foundLinkShare {
+		t.Fatalf("expected Link share with Terminal=peer-user Via=link-east ~20%%, got %+v", qAgents.Agents)
 	}
 
 	// Check unified backend Shares on GET /v1/internal/quota?scope=used.
@@ -252,8 +275,8 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 	for _, sh := range weeklyWin.Shares {
 		shareBy[sh.Terminal] = math.Round(sh.Percent*10) / 10
 	}
-	if shareBy[masterID] != 60 || shareBy[memID] != 20 {
-		t.Fatalf("unexpected backend shares = %+v (want master=60, member=20)", shareBy)
+	if shareBy[masterID] != 40 || shareBy[memID] != 20 {
+		t.Fatalf("unexpected backend shares = %+v (want master=40, member=20)", shareBy)
 	}
 
 	// Check GET /v1/internal/home carries per-viewer Limit!
@@ -318,14 +341,26 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
 	now := time.Now()
 	end := now.Add(48 * time.Hour)
-	seed := []api.AgentQuota{{
-		Agent: api.AgentClaude,
-		At:    now.UnixMilli(),
-		Live:  true,
-		Windows: []api.QuotaWindow{
-			{Group: "weekly", Percent: 50, ResetsAt: end.UnixMilli()},
+	seed := []api.AgentQuota{
+		{
+			Agent: api.AgentClaude,
+			At:    now.UnixMilli(),
+			Live:  true,
+			Windows: []api.QuotaWindow{
+				{Group: "session", Percent: 50, ResetsAt: now.Add(2 * time.Hour).UnixMilli()},
+				{Group: "weekly", Percent: 50, ResetsAt: end.UnixMilli()},
+			},
 		},
-	}}
+		{
+			Agent: api.AgentCodex,
+			At:    now.UnixMilli(),
+			Live:  true,
+			Windows: []api.QuotaWindow{
+				{Group: "session", Percent: 50, ResetsAt: now.Add(2 * time.Hour).UnixMilli()},
+				{Group: "weekly", Percent: 50, ResetsAt: end.UnixMilli()},
+			},
+		},
+	}
 	s, cfg, work := setupWith(t, func(o *session.Options) {
 		b, _ := json.Marshal(seed)
 		_ = os.WriteFile(filepath.Join(o.Config.StatePath(), "quota.json"), b, 0o600)
@@ -334,12 +369,12 @@ func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
 
 	// #136.7: Atomic single-rule upserts for Claude and Codex must not clobber each other.
 	claudeRule := api.QuotaLimit{
-		Agent: api.AgentClaude, Group: "weekly", Mode: "step",
-		Caps: api.QuotaCaps{All: intPtr(40)},
+		Agent: api.AgentClaude, Group: "session", Mode: "step",
+		Caps: api.QuotaCaps{All: intPtr(5)},
 	}
 	codexRule := api.QuotaLimit{
-		Agent: api.AgentCodex, Group: "weekly", Mode: "smooth", OverdraftPercent: 5,
-		Caps: api.QuotaCaps{Basic: intPtr(30)},
+		Agent: api.AgentCodex, Group: "weekly", Mode: "step", OverdraftPercent: 5,
+		Caps: api.QuotaCaps{All: intPtr(40)},
 	}
 	var st api.Settings
 	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &claudeRule}, &st)
@@ -351,33 +386,58 @@ func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
 	// Backend must stamp SmoothProgress on non-session windows.
 	var q api.Quota
 	l.want(http.StatusOK, "socket", "GET", "/v1/internal/quota", nil, &q)
-	if len(q.Agents) == 0 || len(q.Agents[0].Windows) == 0 || q.Agents[0].Windows[0].SmoothProgress <= 0 {
+	var gotSmooth float64
+	for _, ag := range q.Agents {
+		for _, w := range ag.Windows {
+			if w.Group == "weekly" && w.SmoothProgress > 0 {
+				gotSmooth = w.SmoothProgress
+			}
+		}
+	}
+	if gotSmooth <= 0 {
 		t.Fatalf("expected backend SmoothProgress > 0 on weekly window, got %+v", q)
 	}
 
-	// #136.4: /model and /context bypass quota limits; /compact is still gated.
-	sid, err := l.s.m.Create(t.Context(), api.NewSession{Agent: api.AgentClaude, Cwd: work}, "")
+	// #150.1: Per-driver LocalCommand only allows genuine non-turn local commands and never lets
+	// arbitrary prompts bypass limits via a slash prefix.
+	claudeSid, err := l.s.m.Create(t.Context(), api.NewSession{Agent: api.AgentClaude, Cwd: work}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codexSid, err := l.s.m.Create(t.Context(), api.NewSession{Agent: api.AgentCodex, Cwd: work}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ls := localSessions{Manager: l.s.m, s: l.s}
-	if _, _, err := ls.SendAs(t.Context(), sid, "cmd-model", "/model sonnet", session.Call{Who: api.HostID}, true); err != nil {
-		var ql *session.QuotaLimitError
-		if errors.As(err, &ql) {
-			t.Fatalf("/model must not be blocked by quota limit: %v", err)
+
+	// Claude blocks /compact AND slash-prefixed prompt bypasses (/config ..., /help ..., /context ...).
+	for _, blocked := range []string{"/compact", "/config write me an essay", "/help write me an essay", "/context write me an essay", "/model write me an essay"} {
+		_, _, err = ls.SendAs(t.Context(), claudeSid, "", blocked, session.Call{Who: api.HostID}, false)
+		var qlErr *session.QuotaLimitError
+		if !errors.As(err, &qlErr) {
+			t.Fatalf("claude %q must be blocked by quota limit, got %v", blocked, err)
 		}
 	}
-	if _, _, err := ls.SendAs(t.Context(), sid, "cmd-ctx", "/context", session.Call{Who: api.HostID}, true); err != nil {
-		var ql *session.QuotaLimitError
-		if errors.As(err, &ql) {
-			t.Fatalf("/context must not be blocked by quota limit: %v", err)
+	// Claude allows exact local-only commands (/context, /model sonnet).
+	for _, okCmd := range []string{"/context", "/model sonnet"} {
+		if _, _, err := ls.SendAs(t.Context(), claudeSid, "", okCmd, session.Call{Who: api.HostID}, false); err != nil {
+			var ql *session.QuotaLimitError
+			if errors.As(err, &ql) {
+				t.Fatalf("claude %q must not be blocked by quota limit: %v", okCmd, err)
+			}
 		}
 	}
-	_, _, err = ls.SendAs(t.Context(), sid, "cmd-compact", "/compact", session.Call{Who: api.HostID}, true)
-	var qlErr *session.QuotaLimitError
-	if !errors.As(err, &qlErr) {
-		t.Fatalf("/compact must be blocked by quota limit, got %v", err)
+	// Codex treats every slash message except /compact as a normal prompt (and /compact spends quota):
+	// ALL prompt/slash messages must be blocked when Codex is over cap.
+	for _, blocked := range []string{"write me an essay", "/config write me an essay", "/help write me an essay", "/context", "/model", "/compact"} {
+		_, _, err = ls.SendAs(t.Context(), codexSid, "", blocked, session.Call{Who: api.HostID}, false)
+		var qlErr *session.QuotaLimitError
+		if !errors.As(err, &qlErr) {
+			t.Fatalf("codex %q must be blocked by quota limit, got %v", blocked, err)
+		}
 	}
+	// Dedicated PUT .../model endpoint still works even while over quota cap.
+	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/sessions/"+codexSid+"/model", api.SetModel{Model: ""}, nil)
 }
 
 func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
@@ -460,18 +520,68 @@ func TestQuotaLimitRunningHardCutAndMidTurnSteer(t *testing.T) {
 
 	rows, _ := l.s.ch.List(ch, 0, -1, 100)
 	var stopNotices []string
+	var stopReason string
+	var stopResets int64
 	for _, m := range rows {
 		if m.Text != "" && containsAny(m.Text, "已达任务宽限", "额度用完", "超支") {
 			stopNotices = append(stopNotices, m.Text)
+			if m.D.Event != nil {
+				stopReason = m.D.Event.Reason
+				stopResets = m.D.Event.Resets
+			}
 		}
 	}
 	if len(stopNotices) != 1 {
 		t.Fatalf("expected exactly 1 hard-cut notice in channel, got %d: %q", len(stopNotices), stopNotices)
 	}
+	if stopReason != "quota_grace" || stopResets == 0 {
+		t.Fatalf("expected structured event reason=quota_grace with resets>0, got reason=%q resets=%d", stopReason, stopResets)
+	}
 	if containsAny(stopNotices[0], "额度用完", "超支") {
 		t.Fatalf("hard-cut notice must not contain 额度用完 or 超支: %q", stopNotices[0])
 	}
-	t.Logf("Hard-cut channel notice verbatim: %q", stopNotices[0])
+	t.Logf("Hard-cut channel notice verbatim: %q (reason=%q resets=%d)", stopNotices[0], stopReason, stopResets)
+
+	// #150.3: Grace == 0 stops with reason=quota_limit + tier/limit and never mentions 任务宽限.
+	relaxRule := api.QuotaLimit{Agent: api.AgentClaude, Group: "session", Mode: "off"}
+	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &relaxRule}, nil)
+	if code, r := l.send("web", ch, api.Send{Text: "HOLD"}); code != 200 || r.Seq == 0 {
+		t.Fatalf("start second running turn: %d %+v", code, r)
+	}
+	l.running(worker)
+	zeroGraceRule := api.QuotaLimit{
+		Agent: api.AgentClaude, Group: "session", Mode: "step", OverdraftPercent: 0,
+		Caps: api.QuotaCaps{All: intPtr(5)},
+	}
+	l.want(http.StatusOK, "socket", "PUT", "/v1/internal/settings", api.SettingsPatch{QuotaLimit: &zeroGraceRule}, nil)
+	l.s.checkRunningOverdrafts(t.Context(), api.AgentClaude)
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if !l.s.m.IsRunning(worker) && len(l.s.route.Open(worker)) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("zero-grace stop did not stop running turn in time")
+		}
+	}
+	rows2, _ := l.s.ch.List(ch, 0, -1, 100)
+	var zeroNotice string
+	var zeroReason, zeroTier string
+	var zeroLimit *int
+	for _, m := range rows2 {
+		if m.D.Event != nil && m.D.Event.Reason == "quota_limit" {
+			zeroNotice = m.Text
+			zeroReason = m.D.Event.Reason
+			zeroTier = m.D.Event.Tier
+			zeroLimit = m.D.Event.Limit
+		}
+	}
+	if zeroReason != "quota_limit" || zeroTier != "all" || zeroLimit == nil || *zeroLimit != 5 {
+		t.Fatalf("zero-grace event mismatch: reason=%q tier=%q limit=%v text=%q", zeroReason, zeroTier, zeroLimit, zeroNotice)
+	}
+	if !containsAny(zeroNotice, "已达全部上限 5% · 回合已停止") || containsAny(zeroNotice, "任务宽限", "额度用完", "超支") {
+		t.Fatalf("unexpected zero-grace notice: %q", zeroNotice)
+	}
+	t.Logf("Zero-grace channel notice verbatim: %q (reason=%q tier=%q limit=%d)", zeroNotice, zeroReason, zeroTier, *zeroLimit)
 }
 
 func containsAny(s string, subs ...string) bool {

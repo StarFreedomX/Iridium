@@ -63,6 +63,7 @@ type Base struct{}
 
 func (Base) ReplayInput([]byte)                             {}
 func (Base) RunsItself(string) bool                         { return false }
+func (Base) LocalCommand(string) bool                       { return false }
 func (Base) SetEffort(context.Context, string) error        { return ErrUnsupported }
 func (Base) SetUltracode(context.Context, bool) error       { return ErrUnsupported }
 func (Base) Applied(context.Context) (Applied, error)       { return Applied{}, ErrUnsupported }

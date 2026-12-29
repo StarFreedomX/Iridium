@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { OTHER, shares } from "../src/usagequota";
+import { VIA } from "../src/usagevia";
 import { showCreditsInline } from "../src/chat/meters";
 
 const known = (id: string) => id === "kumo" || id === "phone";
@@ -30,6 +31,46 @@ describe("shares", () => {
   test("falls back to 其他 when server shares are absent and empty when percent is 0", () => {
     expect(shares({ group: "weekly", percent: 40 }, known, [])).toEqual([[OTHER, 40]]);
     expect(shares({ group: "weekly", percent: 0 }, known, [])).toEqual([]);
+  });
+
+  test("preserves Link callers via+VIA+terminal key in byVia view instead of folding them into 其他", () => {
+    const linkKey = `link-east${VIA}peer-u`;
+    const knownWithLink = (id: string) => id === "me" || id === linkKey;
+    const got = shares(
+      {
+        group: "weekly",
+        percent: 40,
+        shares: [
+          { terminal: "me", percent: 20 },
+          { terminal: "peer-u", via: "link-east", percent: 20 },
+        ],
+      },
+      knownWithLink,
+      ["me", linkKey],
+    );
+    expect(got).toEqual([
+      ["me", 20],
+      [linkKey, 20],
+    ]);
+
+    // In node-grouped view (byVia=false), raw terminal keys match directly.
+    const gotByNode = shares(
+      {
+        group: "weekly",
+        percent: 40,
+        shares: [
+          { terminal: "me", percent: 20 },
+          { terminal: "peer-u", via: "link-east", percent: 20 },
+        ],
+      },
+      (id) => id === "me" || id === "peer-u",
+      [],
+      false,
+    );
+    expect(gotByNode).toEqual([
+      ["me", 20],
+      ["peer-u", 20],
+    ]);
   });
 });
 

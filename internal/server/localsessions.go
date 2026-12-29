@@ -188,9 +188,9 @@ var _ sessions.Sessions = localSessions{}
 // The turn it begins or joins is that Iridium's person's (linkCallOrigin; origin.go): never this
 // one's host's, nor its opener's (kumo, 2026-12-08: an approval goes to whoever woke the turn).
 func (l localSessions) SendAs(ctx context.Context, id, want, text string, call session.Call, steer bool, images ...agent.Image) (string, bool, error) {
-	// Quota limits only gate starting a new turn; mid-turn steer messages and non-turn slash
-	// commands (/model, /context, etc.) pass through (/compact still spends quota and is gated).
-	if !(steer && l.Manager.IsRunning(id)) && !session.IsNonTurnCommand(text) {
+	// Quota limits only gate starting a new turn; mid-turn steer messages and commands the
+	// session's own driver executes locally without calling the model pass through.
+	if !(steer && l.Manager.IsRunning(id)) && !l.Manager.IsLocalCommand(id, text) {
 		payerWho := call.Who
 		payerVia := call.Ir
 		if payerWho == "" {

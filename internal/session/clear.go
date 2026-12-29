@@ -242,6 +242,16 @@ func (m *Manager) RunsItself(id, text string) bool {
 	return h.drv.RunsItself(text)
 }
 
+// IsLocalCommand says whether text is a command session id's own driver executes locally without
+// spending model quota (agent.Driver.LocalCommand).
+func (m *Manager) IsLocalCommand(id, text string) bool {
+	h, err := m.get(id)
+	if err != nil {
+		return false
+	}
+	return h.drv.LocalCommand(text)
+}
+
 // commandName is how a slash command begins: "/" and its name, with no other slash in it (a
 // path is words).
 var commandName = regexp.MustCompile(`^/([A-Za-z][A-Za-z0-9_:.-]*)$`)

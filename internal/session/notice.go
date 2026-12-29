@@ -79,6 +79,11 @@ type Notice struct {
 	Resets int64 `json:",omitempty"`
 	// QuotaLimit, on NoticeQuota: true when stopped by a local Master quota limit (not provider exhaustion).
 	QuotaLimit bool `json:",omitempty"`
+	// QuotaGrace, QuotaTier, QuotaCap, on NoticeQuota when QuotaLimit is true: whether task grace
+	// (>0%) was reached vs stopped directly on the tier cap, and which tier/cap % triggered it.
+	QuotaGrace bool   `json:",omitempty"`
+	QuotaTier  string `json:",omitempty"`
+	QuotaCap   *int   `json:",omitempty"`
 	// Kept, on NoticeStarted: the agent resumed keeping the system prompt it began with.
 	Kept bool `json:",omitempty"`
 	// Asked: a compaction you asked for (/compact), not the agent's own as its context ran full.

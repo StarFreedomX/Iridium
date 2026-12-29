@@ -1014,6 +1014,27 @@ func (d *Driver) RunsItself(text string) bool {
 	return false
 }
 
+// LocalCommand reports dsh state-toggle queries that do not start a model turn.
+func (d *Driver) LocalCommand(text string) bool {
+	f := strings.Fields(text)
+	if len(f) == 0 {
+		return false
+	}
+	switch strings.ToLower(f[0]) {
+	case "/plan", "/计划":
+		return len(f) == 1 || (len(f) == 2 && strings.EqualFold(f[1], "off"))
+	case "/goal", "/目标":
+		if len(f) != 2 {
+			return false
+		}
+		switch strings.ToLower(f[1]) {
+		case "clear", "pause", "resume":
+			return true
+		}
+	}
+	return false
+}
+
 // ---- requests ----
 
 func request(id, method string, params any) map[string]any {

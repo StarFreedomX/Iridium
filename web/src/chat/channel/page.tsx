@@ -1623,7 +1623,7 @@ function Chosen({ n, q, channel, jump }: { n: number; q?: QuotedPreview; channel
   );
 }
 
-const EVENT_KEYS = ["join", "joinBy", "leave", "leaveSelf", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredWhy", "stopped", "silent", "silentWhy", "silentStopped", "silentQuota", "silentQuotaAt", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
+const EVENT_KEYS = ["join", "joinBy", "leave", "leaveSelf", "rename", "recv", "on", "wake", "approvers", "everyone", "added", "removed", "undelivered", "undeliveredWhy", "stopped", "silent", "silentWhy", "silentStopped", "silentQuota", "silentQuotaAt", "silentQuotaGrace", "silentQuotaGraceAt", "silentQuotaLimit", "silentQuotaLimitAt", "silentQuotaLimitTier", "silentQuotaLimitTierAt", "by", "sep", "profile", "profileChannel", "profileNoBy", "profileChannelNoBy"] as const;
 const SCRIPT_KEYS = { add: "scriptAdd", remove: "scriptRemove", enabled: "scriptEnabled", disabled: "scriptDisabled", changed: "scriptChanged", renamed: "scriptRenamed" } as const;
 const WHAT_KEYS = ["name", "nick", "persona", "avatar"] as const;
 
@@ -1730,7 +1730,7 @@ function EventLine({ m, also = [], channel }: { m: Msg; also?: Msg[]; channel: s
   useLang();
   const d = useApps().data;
   const { whole, onWhole } = useRecvLabel(channel);
-  const words = { ...Object.fromEntries(EVENT_KEYS.map((k) => [k, t(`channel.event.${k}`)])), script: Object.fromEntries(Object.entries(SCRIPT_KEYS).map(([k, v]) => [k, t(`channel.event.${v}`)])), what: Object.fromEntries(WHAT_KEYS.map((k) => [k, t(`channel.what.${k}`)])), whatSep: t("channel.what.sep"), cause: faultText, resetTime: (ms: number) => { const d = dayOf(ms); return d ? `${d} ${clock(ms)}` : clock(ms); }, reasons: { 余额不足: t("channel.reason.balance"), 认证失败: t("channel.reason.auth"), 请求太频繁: t("channel.reason.rate") } } as unknown as EventWords;
+  const words = { ...Object.fromEntries(EVENT_KEYS.map((k) => [k, t(`channel.event.${k}`)])), script: Object.fromEntries(Object.entries(SCRIPT_KEYS).map(([k, v]) => [k, t(`channel.event.${v}`)])), what: Object.fromEntries(WHAT_KEYS.map((k) => [k, t(`channel.what.${k}`)])), whatSep: t("channel.what.sep"), cause: faultText, resetTime: (ms: number) => { const d = dayOf(ms); return d ? `${d} ${clock(ms)}` : clock(ms); }, tiers: { basic: t("quota.tierBasic"), admin: t("quota.tierAdmin"), all: t("quota.tierAll") }, reasons: { 余额不足: t("channel.reason.balance"), 认证失败: t("channel.reason.auth"), 请求太频繁: t("channel.reason.rate") } } as unknown as EventWords;
   // A message taken back: who did it (docs/channels.md "撤回").
   if (m.event?.type === "recall") return <Line>{byWords(m, "channel.event.recall")}</Line>;
   const parts = m.event && eventParts(m.event, words, actorName(m), actorID(m));

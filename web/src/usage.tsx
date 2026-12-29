@@ -785,7 +785,7 @@ export function UsagePage() {
   ];
   // Quota follows harness filters. Left-hand login and node selections apply to usage alone.
   const quotaShares = here && (
-    <UsageQuota qs={quota} hour={hourU} week={weekU} month={monthU} hidden={hidden} order={nodes ? [] : s.order}
+    <UsageQuota qs={quota} hidden={hidden} order={nodes ? [] : s.order}
       color={loginColor} name={(id) => who(u?.terminals[id] ? u : weekU?.terminals[id] ? weekU : hourU?.terminals[id] ? hourU : monthU, id).name}
       nodes={nodes ? { order: groups.map((g) => g.id), name: groupName, avatar: (id) => u?.terminals[id]?.avatar || nodeIn(id, apps?.apps).face } : undefined} />
   );

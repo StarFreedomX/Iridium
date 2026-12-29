@@ -589,6 +589,7 @@ export interface QuotaWindow {
  */
 export interface QuotaShare {
   terminal: string;
+  via?: string;
   percent: number /* float64 */;
 }
 /**
@@ -5088,7 +5089,6 @@ export interface SettingsPatch {
   linkOrder?: string[];
   linkDirect?: LinkDirectPatch;
   reserve?: ReservePatch;
-  quotaLimits?: QuotaLimit[];
   quotaLimit?: QuotaLimit;
 }
 

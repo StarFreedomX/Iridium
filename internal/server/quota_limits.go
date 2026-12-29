@@ -685,8 +685,9 @@ func (s *Server) annotateQuota(ctx context.Context, q *api.Quota, now time.Time,
 			}
 		}
 		priced := pricedCost > 0
+		type shareKey struct{ terminal, via string }
 		var totalWeight float64
-		byViewer := map[string]float64{}
+		byViewer := map[shareKey]float64{}
 		var wBasic, wAdmin float64
 		for _, r := range entry.matched {
 			var wt float64
@@ -710,9 +711,9 @@ func (s *Server) annotateQuota(ctx context.Context, q *api.Quota, now time.Time,
 				wAdmin += wt
 			}
 			if includeShares {
-				key := r.Terminal
+				key := shareKey{terminal: r.Terminal, via: r.Via}
 				if belongs != nil && !belongs(r.Terminal, r.Via) {
-					key = ""
+					key = shareKey{}
 				}
 				byViewer[key] += wt
 			}
@@ -728,7 +729,7 @@ func (s *Server) annotateQuota(ctx context.Context, q *api.Quota, now time.Time,
 			} else {
 				shares := make([]api.QuotaShare, 0, len(byViewer))
 				for k, v := range byViewer {
-					shares = append(shares, api.QuotaShare{Terminal: k, Percent: (v / totalWeight) * pct})
+					shares = append(shares, api.QuotaShare{Terminal: k.terminal, Via: k.via, Percent: (v / totalWeight) * pct})
 				}
 				slices.SortFunc(shares, func(a, b api.QuotaShare) int {
 					if a.Terminal == "" && b.Terminal != "" {
@@ -738,6 +739,9 @@ func (s *Server) annotateQuota(ctx context.Context, q *api.Quota, now time.Time,
 						return -1
 					}
 					if c := cmp.Compare(b.Percent, a.Percent); c != 0 {
+						return c
+					}
+					if c := strings.Compare(a.Via, b.Via); c != 0 {
 						return c
 					}
 					return strings.Compare(a.Terminal, b.Terminal)
@@ -963,7 +967,6 @@ func (s *Server) checkRunningOverdrafts(ctx context.Context, onlyAgent api.Agent
 		return
 	}
 	now := time.Now()
-	lang := s.lang()
 	for _, rt := range running {
 		if onlyAgent != "" && rt.Agent != onlyAgent {
 			continue
@@ -980,6 +983,9 @@ func (s *Server) checkRunningOverdrafts(ctx context.Context, onlyAgent api.Agent
 		}
 		ag := snap.Agents[0]
 		var anyBreach, anyHardCut bool
+		var hardCutGrace bool
+		var hardCutTier string
+		var hardCutCap *int
 		var maxUnlock int64
 		var bestOver float64
 		var bestWinKey string
@@ -1002,6 +1008,15 @@ func (s *Server) checkRunningOverdrafts(ctx context.Context, onlyAgent api.Agent
 			}
 			if over >= float64(rule.OverdraftPercent)-1e-9 {
 				anyHardCut = true
+				if rule.OverdraftPercent > 0 {
+					hardCutGrace = true
+				} else if !hardCutGrace && hardCutCap == nil {
+					hardCutTier = cmp.Or(w.Limit.ReasonTier, w.Limit.Tier)
+					if w.Limit.LimitPercent != nil {
+						c := int(math.Round(*w.Limit.LimitPercent))
+						hardCutCap = &c
+					}
+				}
 			}
 		}
 		if !anyBreach {
@@ -1041,7 +1056,7 @@ func (s *Server) checkRunningOverdrafts(ctx context.Context, onlyAgent api.Agent
 			continue
 		}
 		s.logf("server: quota hard-cut interrupting %s (turn %s, unlock %d)", rt.Session, rt.Turn, maxUnlock)
-		s.m.EmitQuotaLimitNotice(rt.Session, rt.Turn, maxUnlock, rt.Who, rt.Via, session.HardCutReason(lang))
+		s.m.EmitQuotaLimitNotice(rt.Session, rt.Turn, maxUnlock, rt.Who, rt.Via, hardCutGrace, hardCutTier, hardCutCap)
 		if err := s.m.Interrupt(ctx, rt.Session); err != nil {
 			s.logf("server: quota hard-cut interrupt %s: %v", rt.Session, err)
 		}

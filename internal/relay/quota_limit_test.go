@@ -101,9 +101,11 @@ func TestDeliverQuotaLimitPreservesPayerAndWakesSelectively(t *testing.T) {
 func TestHardCutSingleUnifiedNotice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := newRig(t)
-		g.channel("c1", 0, "a")
+		g.channel("c1", 0, "a", "b")
 		g.withFacts("a")
+		g.withFacts("b")
 
+		// Case 1: grace > 0% emits fixed reason "quota_grace" with reset timestamp.
 		unlockAt := time.Now().Add(2 * time.Hour).UnixMilli()
 		g.called("a", "t-cut", "c1", 1)
 		g.notice("a", "t-cut", session.Notice{Kind: session.NoticeTurnStart})
@@ -111,17 +113,17 @@ func TestHardCutSingleUnifiedNotice(t *testing.T) {
 			Kind:       session.NoticeQuota,
 			Resets:     unlockAt,
 			QuotaLimit: true,
+			QuotaGrace: true,
 			From:       "n1/member-1",
-			Text:       "已达任务宽限 · 回合已停止",
 		})
 		g.notice("a", "t-cut", session.Notice{Kind: session.NoticeTurnEnd})
 
 		var notices []string
 		for _, ev := range g.ev.since(0) {
-			if ev.m.D.Event != nil && ev.m.D.Event.Type == "silent" {
+			if ev.m.D.Event != nil && ev.m.D.Event.Type == "silent" && ev.m.D.Event.Member == "n1/agent:a" {
 				notices = append(notices, ev.m.Text)
-				if ev.m.D.Event.Resets != unlockAt {
-					t.Fatalf("event resets = %d, want %d", ev.m.D.Event.Resets, unlockAt)
+				if ev.m.D.Event.Reason != "quota_grace" || ev.m.D.Event.Resets != unlockAt {
+					t.Fatalf("grace event = %+v, want reason=quota_grace resets=%d", ev.m.D.Event, unlockAt)
 				}
 			}
 		}
@@ -137,6 +139,72 @@ func TestHardCutSingleUnifiedNotice(t *testing.T) {
 		l, ok := g.r.ledger.SessionLedger("a")
 		if !ok || l.Back == nil || !l.Back.QuotaLimit || l.Back.Payer != "n1/member-1" {
 			t.Fatalf("expected QuotaLimit continuation with original payer, got %+v", l.Back)
+		}
+
+		// Case 2 (#150.2 + #150.3): grace == 0% emits fixed reason "quota_limit" with tier/cap and never mentions 任务宽限.
+		cap5 := 5
+		g.called("b", "t-nograce", "c1", 2)
+		g.notice("b", "t-nograce", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("b", "t-nograce", session.Notice{
+			Kind:       session.NoticeQuota,
+			Resets:     unlockAt,
+			QuotaLimit: true,
+			QuotaGrace: false,
+			QuotaTier:  "all",
+			QuotaCap:   &cap5,
+			From:       "n1/master-1",
+		})
+		g.notice("b", "t-nograce", session.Notice{Kind: session.NoticeTurnEnd})
+
+		var noGrace []string
+		for _, ev := range g.ev.since(0) {
+			if ev.m.D.Event != nil && ev.m.D.Event.Type == "silent" && ev.m.D.Event.Member == "n1/agent:b" {
+				noGrace = append(noGrace, ev.m.Text)
+				if ev.m.D.Event.Reason != "quota_limit" || ev.m.D.Event.Tier != "all" || ev.m.D.Event.Limit == nil || *ev.m.D.Event.Limit != 5 || ev.m.D.Event.Resets != unlockAt {
+					t.Fatalf("no-grace event = %+v, want reason=quota_limit tier=all limit=5 resets=%d", ev.m.D.Event, unlockAt)
+				}
+			}
+		}
+		if len(noGrace) != 1 || !strings.Contains(noGrace[0], "已达全部上限 5% · 回合已停止") || strings.Contains(noGrace[0], "任务宽限") {
+			t.Fatalf("unexpected no-grace notice: %q", noGrace)
+		}
+	})
+}
+
+func TestQuotaAndLimitBackDeduplicatedInSameChannel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newRig(t)
+		g.channel("c1", 0, "a")
+		g.withFacts("a")
+
+		// First record a provider-exhausted wait in c1.
+		providerResets := time.Now().Add(2 * time.Hour).UnixMilli()
+		g.called("a", "t-prov", "c1", 1)
+		g.notice("a", "t-prov", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("a", "t-prov", session.Notice{Kind: session.NoticeQuota, Resets: providerResets})
+		g.notice("a", "t-prov", session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
+
+		// Then a Master quota-limit refusal arrives in the SAME channel c1.
+		limitResets := time.Now().Add(3 * time.Hour).UnixMilli()
+		g.ss.fail["a"] = &session.QuotaLimitError{
+			Window: "7 天", Tier: "basic", LimitPercent: 20, UsedPercent: 20,
+			UnlockAt: limitResets, Text: "7 天 · 已达成员上限 20%",
+		}
+		seq := g.say("c1", "n1/member-1", "member-1", "@a 继续")
+		if _, err := g.r.Deliver(t.Context(), Delivery{Channel: "c1", To: "a", Seq: seq, Said: "@a 继续", From: "n1/member-1"}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Must keep only ONE pure-quota back in c1 (not both provider and limit waits).
+		l, ok := g.r.ledger.SessionLedger("a")
+		if !ok || l.Back == nil {
+			t.Fatalf("expected 1 back in c1, got %+v", l.Back)
+		}
+		if l.Back.Next != nil {
+			t.Fatalf("expected deduplicated single back in c1, got second entry %+v", l.Back.Next)
+		}
+		if !l.Back.QuotaLimit || l.Back.At != limitResets {
+			t.Fatalf("expected latest quota-limit back, got %+v", l.Back)
 		}
 	})
 }

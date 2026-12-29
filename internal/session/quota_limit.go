@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/kumoSleeping/iridium/internal/agent"
@@ -64,14 +63,6 @@ func (e *QuotaLimitError) Notice(lang string, now time.Time) string {
 	return head
 }
 
-// HardCutReason returns the short written-register reason for a turn stopped at grace limit
-// (without the recovery clock suffix, which relay.silentWords appends via formatResetTime).
-func HardCutReason(lang string) string {
-	if lang == "en" {
-		return "Grace limit reached · turn stopped"
-	}
-	return "已达任务宽限 · 回合已停止"
-}
 
 func tierLabelZh(tier string) string {
 	switch tier {
@@ -123,22 +114,34 @@ func FormatQuotaClock(ms int64, now time.Time) string {
 	return fmt.Sprintf("%s %s", t.Format("01-02 15:04"), zone)
 }
 
-// IsNonTurnCommand reports whether text is a local/inspection slash command that does not spend
-// model quota (e.g. /model, /context, /status, /cost, /usage, /help, /clear). Quota-consuming
-// commands like /compact still go through the quota-limit gate.
-func IsNonTurnCommand(text string) bool {
-	f := strings.Fields(text)
-	if len(f) == 0 {
-		return false
+// QuotaStopReason returns the fixed machine-readable channel event reason code for a turn stopped
+// by a local Master quota limit: "quota_grace" when grace > 0%, or "quota_limit" when grace == 0%.
+func QuotaStopReason(grace bool) string {
+	if grace {
+		return "quota_grace"
 	}
-	if IsClear(text) {
-		return true
+	return "quota_limit"
+}
+
+// FormatQuotaStopText returns the fallback plain-text stop description (used in stored message text
+// for CLI/Satori/agents; the web UI localizes directly from the structured event fields).
+func FormatQuotaStopText(grace bool, tier string, capPct *int, lang string) string {
+	if grace {
+		if lang == "en" {
+			return "reached task grace · turn stopped"
+		}
+		return "已达任务宽限 · 回合已停止"
 	}
-	switch strings.ToLower(f[0]) {
-	case "/model", "/context", "/cost", "/status", "/usage", "/help", "/effort", "/mode", "/permissions", "/config", "/doctor", "/version", "/mcp":
-		return true
+	if tier != "" && capPct != nil {
+		if lang == "en" {
+			return fmt.Sprintf("reached %s limit %d%% · turn stopped", tierLabelEn(tier), *capPct)
+		}
+		return fmt.Sprintf("已达%s上限 %d%% · 回合已停止", tierLabelZh(tier), *capPct)
 	}
-	return false
+	if lang == "en" {
+		return "reached quota limit · turn stopped"
+	}
+	return "已达额度上限 · 回合已停止"
 }
 
 // RunningTurn describes a locally hosted session currently executing a turn.
@@ -159,18 +162,25 @@ func (m *Manager) SetOnQuota(fn func(api.AgentQuota)) {
 }
 
 // EmitQuotaLimitNotice broadcasts a NoticeQuota for a turn stopped by a local Master quota limit,
-// carrying the original payer and stop reason so Relay emits one unified notice and schedules
-// auto-resume tagged as QuotaLimit.
-func (m *Manager) EmitQuotaLimitNotice(id, turn string, resets int64, payer, via, reason string) {
+// carrying the original payer and structured stop metadata so Relay emits one unified notice with
+// a fixed reason code and schedules auto-resume tagged as QuotaLimit.
+func (m *Manager) EmitQuotaLimitNotice(id, turn string, resets int64, payer, via string, grace bool, tier string, capPct *int) {
+	var capCopy *int
+	if capPct != nil {
+		v := *capPct
+		capCopy = &v
+	}
 	m.notify(Notice{
 		Session:    id,
 		Kind:       NoticeQuota,
 		Turn:       turn,
 		Resets:     resets,
 		QuotaLimit: true,
+		QuotaGrace: grace,
+		QuotaTier:  tier,
+		QuotaCap:   capCopy,
 		From:       payer,
 		Via:        via,
-		Text:       reason,
 	})
 }
 

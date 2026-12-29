@@ -106,7 +106,7 @@ func (r *Relay) quotaNotice(n session.Notice) {
 	// re-entering saveBack preserves its fixed ResumeInput; leave other channels and non-quota waits.
 	for link := &l.Back; *link != nil; {
 		b := **link
-		if isQuotaBack(b) && b.Channel == c.Channel && b.Turn != c.Turn {
+		if isQuotaBack(b) && b.Channel == c.Channel && (b.Turn != c.Turn || b.QuotaLimit != n.QuotaLimit) {
 			*link = b.Next
 			continue
 		}
@@ -145,7 +145,7 @@ func (r *Relay) saveQuotaLimitBack(id, ch string, seq int64, at int64, payer, pa
 	}
 	for link := &l.Back; *link != nil; {
 		b := **link
-		if isQuotaBack(b) && b.QuotaLimit && b.Channel == ch {
+		if isQuotaBack(b) && b.Channel == ch {
 			*link = b.Next
 			continue
 		}

@@ -114,6 +114,5 @@ type SettingsPatch struct {
 	LinkOrder  *[]string         `json:"linkOrder,omitempty"`
 	LinkDirect  *LinkDirectPatch  `json:"linkDirect,omitempty"`
 	Reserve     *ReservePatch     `json:"reserve,omitempty"`
-	QuotaLimits *[]QuotaLimit     `json:"quotaLimits,omitempty"`
 	QuotaLimit  *QuotaLimit       `json:"quotaLimit,omitempty"`
 }
