@@ -9,7 +9,7 @@ import { anyUnsentChannel, channelLog, heldLog } from "./chat/channel/log";
 import { webpagesQ } from "./chat/channel/webpages";
 import { overheard } from "./chat/channel/overhear";
 import { thumbSide } from "./chat/picdims";
-import { seedSpans } from "./chat/spans";
+import { seedSpans, waitWork } from "./chat/spans";
 import { getCarried, setCarried } from "./store";
 import { isFar } from "./node";
 import type { Copy } from "./device/chats";
@@ -748,7 +748,22 @@ function refreshLinked(id: string, init?: RequestInit) {
   return Promise.all([
     (chLog.loaded && !chLog.restored
       ? chLog.newer(true)
-      : api.channelMessages(id, {}).then((pg) => void (!init?.signal?.aborted && chLog.takeLatest(pg, since)))
+      : (() => {
+          const msgsP = api.channelMessages(id, {});
+          const workP = api.channelWork(id, {}, init).catch(() => null);
+          return msgsP.then(async (pg) => {
+            if (init?.signal?.aborted) return;
+            const got = await waitWork(workP);
+            if (init?.signal?.aborted) return;
+            if (got.ok && got.value?.length) seedSpans(got.value);
+            chLog.takeLatest(pg, since);
+            if (!got.ok) {
+              void workP.then((w) => {
+                if (!init?.signal?.aborted && w?.length) seedSpans(w);
+              });
+            }
+          });
+        })()
     ).catch(() => {}),
     // Its agents' states and quotas with them: their faces' lamps, the bars after their names,
     // drawn with the rest.

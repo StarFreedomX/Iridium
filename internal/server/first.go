@@ -122,13 +122,12 @@ func workAt(blocks []api.Block, block string, from *int64, to int64) []int {
 	return out
 }
 
-func (s *Server) first(w http.ResponseWriter, r *http.Request) {
+func (s *Server) firstAsk(w http.ResponseWriter, r *http.Request) (func(method, path string, body any) (json.RawMessage, int), bool) {
 	h, _ := r.Context().Value(firstKey{}).(http.Handler)
 	if h == nil {
 		refuse(w, fault.NotFound, "no first screen here")
-		return
+		return nil, false
 	}
-	id := r.PathValue("id")
 	// As the page speaks in Satori: its app and login (what /v1/internal/me says).
 	hdr := r.Header.Clone()
 	hdr.Del("Accept-Encoding")
@@ -138,7 +137,7 @@ func (s *Server) first(w http.ResponseWriter, r *http.Request) {
 		hdr.Set(satori.HeaderPlatform, c.App)
 		hdr.Set(satori.HeaderUser, c.Login)
 	}
-	ask := func(method, path string, body any) (json.RawMessage, int) {
+	return func(method, path string, body any) (json.RawMessage, int) {
 		var raw []byte
 		if body != nil {
 			raw, _ = json.Marshal(body)
@@ -156,7 +155,78 @@ func (s *Server) first(w http.ResponseWriter, r *http.Request) {
 			m.code = http.StatusOK
 		}
 		return bytes.TrimSpace(m.buf.Bytes()), m.code
+	}, true
+}
+
+func (s *Server) channelWorkGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeChannel(w, r, "work") {
+		return
 	}
+	ask, has := s.firstAsk(w, r)
+	if !has {
+		return
+	}
+	q := r.URL.Query()
+	body := map[string]any{"channel_id": r.PathValue("id")}
+	var dir string
+	var next int64
+	seenDir := 0
+	for _, d := range []string{"before", "after"} {
+		v := q.Get(d)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			refuse(w, fault.BadRequest, "bad "+d)
+			return
+		}
+		seenDir++
+		dir = d
+		next = n
+	}
+	if seenDir > 1 {
+		refuse(w, fault.BadRequest, "only one of before, after")
+		return
+	}
+	if dir != "" {
+		body["next"] = strconv.FormatInt(next, 10)
+		body["direction"] = dir
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			refuse(w, fault.BadRequest, "bad limit")
+			return
+		}
+		body["limit"] = n
+	}
+	raw, code := ask("POST", "/v1/message.list", body)
+	if code != http.StatusOK {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(code)
+		_, _ = w.Write(raw)
+		return
+	}
+	var log firstPage
+	if err := json.Unmarshal(raw, &log); err != nil {
+		refuse(w, fault.BadRequest, err.Error())
+		return
+	}
+	work := firstWorks(s.self, ask, &log, "", 0)
+	if work == nil {
+		work = []firstWork{}
+	}
+	reply(w, http.StatusOK, map[string]any{"work": work})
+}
+
+func (s *Server) first(w http.ResponseWriter, r *http.Request) {
+	ask, has := s.firstAsk(w, r)
+	if !has {
+		return
+	}
+	id := r.PathValue("id")
 	ok := func(raw json.RawMessage, code int) json.RawMessage {
 		if code != http.StatusOK || !json.Valid(raw) {
 			return nil
@@ -483,6 +553,7 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 			for _, idx := range idxs {
 				w := want[idx]
 				var collected []api.Block
+				to := w.to
 				if w.from == nil {
 					p, ok := fetch("before", line(w.block)+1)
 					if !ok {
@@ -496,6 +567,7 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 					}
 					calls := 0
 					lastParent := ""
+					more := false
 					for hop := 0; hop < 4; hop++ {
 						var page api.MessagePage
 						if hop < len(pages) {
@@ -507,12 +579,14 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 								continue requests
 							}
 							if page.End <= cur {
+								more = false
 								break
 							}
 							pages = append(pages, page)
 						}
 						collected = append(collected, page.Blocks...)
 						cur = page.End
+						more = page.More
 						if w.to > 0 && cur >= w.to {
 							break
 						}
@@ -530,6 +604,9 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 							}
 						}
 					}
+					if w.to > 0 && cur < w.to && more {
+						to = cur
+					}
 				}
 				bs := briefSpan(collected, w.block, w.from, w.to, w.steps)
 				if bs == nil {
@@ -539,7 +616,7 @@ func firstWorks(self string, ask func(method, path string, body any) (json.RawMe
 					Session: w.session,
 					Block:   w.block,
 					From:    w.from,
-					To:      w.to,
+					To:      to,
 					Brief:   true,
 					Blocks:  bs,
 				}

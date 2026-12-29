@@ -8,7 +8,7 @@
 import { flushSync } from "react-dom";
 import { Popover } from "@base-ui/react/popover";
 import { ChevronRight, FoldVertical, Plug } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type RefObject } from "react";
 import type { Block, NodeRows, SessionState } from "../api/types.gen";
 import { useApps, useHostAccess } from "../data";
 import { farNode, nodeIn } from "../node";
@@ -218,6 +218,8 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     const id = setTimeout(() => setReached(true), Math.max(0, REACH - (Date.now() - began)));
     return () => clearTimeout(id);
   }, [reached, began, work?.running, work?.steps]);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const setRoot = useCallback((el: HTMLDivElement | null) => { rootRef.current = el; drawn(el); }, []);
   const reveal = useRef<HTMLDivElement>(null);
   // How many reads of its record failed in a row. It is read again by itself (below); from the
   // second on that is said, over the channel's own summary, still usable.
@@ -233,7 +235,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
     if (!opens || from === undefined) return;
     if (whole && !running) return;
     let active = true;
-    void readSteps(session, from, end, work && end === undefined ? steps : undefined)
+    void readSteps(session, from, end, work && end === undefined ? steps : undefined, { urgent: open, visible: () => inView(rootRef.current), active: () => active })
       .then(() => { if (active) (setMisses(0), setRefused(false)); }, (e: unknown) => {
         if (!active) return;
         setMisses((n) => n + 1);
@@ -431,7 +433,7 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
   // switching from "思考中" to the first line of streamed text causes zero downward sink (#107).
   const idle = !!work && running && !steps;
   return (
-    <div ref={drawn} className="min-w-0" onClickCapture={reverse}>
+    <div ref={setRoot} className="min-w-0" onClickCapture={reverse}>
       {/* The room right of its keys opens all of it too (kumo, 2026-11-25); each key keeps its own. */}
       {/* data-copy: its words copied with a selection across it (copytext.ts), chosen or not. */}
       <div data-copy onClick={(e) => opens && !one && !(e.target as Element).closest("button") && toggle()} className={cn("flex min-w-0 items-center gap-1.5 text-sm text-ink-3 select-none", idle ? "h-(--body-line)" : "h-7 pointer-coarse:h-9", opens && !one && "cursor-pointer")}>
@@ -544,6 +546,16 @@ export function WorkLine({ channel, n, part, session, work, did, span, may, esc,
 /** One of a line's three forms in place of another, as tall as it, so nobody is told: with all that is on
  *  its way there, else it was at its place before them and they over it. */
 const drawn = (el: HTMLElement | null) => engineOf(el)?.drawn();
+
+function inView(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  const r = el.getBoundingClientRect();
+  if (!r.width && !r.height) return false;
+  const log = el.closest('[role="log"]');
+  const top = log ? log.getBoundingClientRect().top : 0;
+  const bottom = log ? log.getBoundingClientRect().bottom : (typeof window !== "undefined" ? window.innerHeight : 0);
+  return r.bottom > top && r.top < bottom;
+}
 
 /** Channel messages announce tool names even when the session record is private.
  *  Older peers only announce the latest name. Keep its actual step number. */

@@ -76,6 +76,7 @@ func (s *Server) channelRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /v1/internal/channels/{id}/avatar", s.nonGuestOr(s.guestHere, s.avatarPut))
 	mux.HandleFunc("DELETE /v1/internal/channels/{id}/avatar", s.nonGuestOr(s.guestHere, s.avatarPut))
 	mux.HandleFunc("GET /v1/internal/channels/{id}/reads", s.readsGet)
+	mux.HandleFunc("GET /v1/internal/channels/{id}/work", s.channelWorkGet)
 	mux.HandleFunc("POST /v1/internal/channels/{id}/read", s.readPost)
 	mux.HandleFunc("POST /v1/internal/reads", s.readsPost)
 	mux.HandleFunc("GET /v1/internal/unread", s.unreadGet)

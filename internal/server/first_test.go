@@ -1,14 +1,20 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // A channel's first screen in one answer: its state, members, reads, newest log, its agents'
@@ -286,4 +292,155 @@ func TestFirstWorksLinkedAgentNodePrefix(t *testing.T) {
 	if work[1].Session != "a" || len(work[1].Blocks) != 1 {
 		t.Fatalf("local agent work = %+v, want session a with 1 block", work[1])
 	}
+}
+
+// When a work span runs past firstWorks' 4-page cap with more transcript pages remaining,
+// To is clamped to the last fetched End so the client resumes from there instead of sealing early.
+func TestFirstWorksTruncatedTo(t *testing.T) {
+	log := &firstPage{Data: []json.RawMessage{
+		json.RawMessage(`{"user":{"id":"home/agent:a"},"content":"<iridium:work steps=\"5\" from=\"0\" to=\"100\"/>"}`),
+	}}
+	calls := 0
+	ask := func(_, path string, body any) (json.RawMessage, int) {
+		if path != "/v1/internal/block.list" {
+			return nil, 400
+		}
+		calls++
+		start := int64((calls - 1) * 10)
+		end := start + 10
+		return json.RawMessage(fmt.Sprintf(`{"_data":{"brief":true,"start":%d,"end":%d,"more":true,"blocks":[{"kind":"tool","at":"%d.0","id":"t%d","name":"Read"}]}}`, start, end, start+1, calls)), 200
+	}
+	work := firstWorks("home", ask, log, "", 0)
+	if calls != 4 {
+		t.Fatalf("block.list calls = %d, want 4", calls)
+	}
+	if len(work) != 1 || work[0].To != 40 {
+		t.Fatalf("truncated work = %+v, want To=40", work)
+	}
+	// Multiple spans for the same session reuse already fetched pages instead of fetching per message.
+	log2 := &firstPage{Data: []json.RawMessage{
+		json.RawMessage(`{"user":{"id":"home/agent:a"},"content":"<iridium:work steps=\"1\" from=\"0\" to=\"5\"/>"}`),
+		json.RawMessage(`{"user":{"id":"home/agent:a"},"content":"<iridium:work steps=\"1\" from=\"5\" to=\"8\"/>"}`),
+		json.RawMessage(`{"user":{"id":"home/agent:a"},"content":"<iridium:work steps=\"1\" from=\"8\" to=\"10\"/>"}`),
+	}}
+	batched := 0
+	askBatch := func(_, path string, body any) (json.RawMessage, int) {
+		batched++
+		return json.RawMessage(`{"_data":{"brief":true,"start":0,"end":12,"more":false,"blocks":[{"kind":"tool","at":"1.0","id":"t1","name":"Read"},{"kind":"tool","at":"6.0","id":"t2","name":"Read"},{"kind":"tool","at":"9.0","id":"t3","name":"Read"}]}}`), 200
+	}
+	if got := firstWorks("home", askBatch, log2, "", 0); len(got) != 3 || batched != 1 {
+		t.Fatalf("batched spans = %d, block.list calls = %d (want 3 spans, 1 call)", len(got), batched)
+	}
+}
+
+// Cross-Link GET /v1/internal/channels/{id}/work rewrites session IDs to the viewer's node
+// perspective, masks registered secrets, and enforces the caller's record access rights.
+func TestChannelWorkCrossLink(t *testing.T) {
+	t.Parallel()
+	a, b := start(t), start(t)
+	pairBoth(t, a, b)
+
+	const secretVal = "super-secret-work-token-98765"
+	a.want(200, "web", "PUT", "/v1/internal/secrets/WORK_KEY", api.SetSecret{Value: secretVal}, nil)
+
+	ch := a.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(a.work), Text: "run " + secretVal})
+	a.waitReply("web", ch, "ok:")
+	sessA := a.agentOf(ch)
+	a.idle(sessA)
+	a.settled(sessA)
+
+	// Join B's own session into A's channel so A stores its author as <B>/agent:<sessB>.
+	chB := b.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(b.work), Text: "hi from B"})
+	b.waitReply("web", chB, "ok: hi from B")
+	sessB := b.agentOf(chB)
+	b.idle(sessB)
+	b.settled(sessB)
+	var ms api.ChannelMembers
+	a.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Session: b.s.self + "/" + sessB, Nick: "peerbot"}, &ms)
+
+	// Attach work tags for both A's agent and B's agent pointing to their recorded lines.
+	var endA, endB satori.BidiList[satori.Message]
+	a.wantSat(200, "web", "internal/block.list", map[string]any{"channel_id": sessA}, &endA)
+	b.wantSat(200, "web", "internal/block.list", map[string]any{"channel_id": sessB}, &endB)
+	if _, _, err := a.s.st.AddChannelMessage(store.ChannelMessage{
+		Channel: ch, Author: a.s.self + "/agent:" + sessA, Kind: channel.KindSaid,
+		Text: fmt.Sprintf(`<iridium:work steps="1" from="0" to="%d"/>done A`, len(endA.Data)+1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := a.s.st.AddChannelMessage(store.ChannelMessage{
+		Channel: ch, Author: b.s.self + "/agent:" + sessB, Kind: channel.KindSaid,
+		Text: fmt.Sprintf(`<iridium:work steps="1" from="0" to="%d"/>done B`, len(endB.Data)+1),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	type workReply struct {
+		Work []firstWork `json:"work"`
+	}
+	var farWork workReply
+	var rawBuf json.RawMessage
+	path := "/v1/internal/channels/" + url.PathEscape(a.s.self+"/"+ch) + "/work"
+	b.want(200, "web", "GET", path, nil, &rawBuf)
+	if strings.Contains(string(rawBuf), secretVal) {
+		t.Fatalf("cross-link /work leaked secret: %s", rawBuf)
+	}
+	if err := json.Unmarshal(rawBuf, &farWork); err != nil {
+		t.Fatalf("unmarshal /work: %v (%s)", err, rawBuf)
+	}
+	sessions := map[string]bool{}
+	for _, w := range farWork.Work {
+		sessions[w.Session] = true
+	}
+	if !sessions[a.s.self+"/"+sessA] {
+		t.Fatalf("cross-link /work session rewrite = %v, want %q", sessions, a.s.self+"/"+sessA)
+	}
+	// A's own caller gets both its local session and B's remote session (with B prefix).
+	var localWork workReply
+	a.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/work", nil, &localWork)
+	localSessions := map[string]bool{}
+	for _, w := range localWork.Work {
+		localSessions[w.Session] = true
+	}
+	// B's unshared session stays omitted unless block.list itself permits A to read it.
+	bRaw := a.do("web", "POST", "/v1/internal/block.list", map[string]any{"channel_id": b.s.self + "/" + sessB}, nil)
+	if !localSessions[sessA] {
+		t.Fatalf("local /work sessions = %v, want %q", localSessions, sessA)
+	}
+	if localSessions[b.s.self+"/"+sessB] != (bRaw == 200) {
+		t.Fatalf("local /work for B session = %v while block.list status = %d", localSessions[b.s.self+"/"+sessB], bRaw)
+	}
+	// Confirm rewriteWorkSessions covers peer-local, viewer-local, and third-node IDs.
+	rawRewrite := rewriteWorkSessions(
+		[]byte(`{"work":[{"session":"sa","blocks":[]},{"session":"nodeB/sb","blocks":[]},{"session":"nodeC/sc","blocks":[]}]}`),
+		"nodeA", "nodeB",
+	)
+	var rw workReply
+	if err := json.Unmarshal(rawRewrite, &rw); err != nil {
+		t.Fatal(err)
+	}
+	if got := []string{rw.Work[0].Session, rw.Work[1].Session, rw.Work[2].Session}; !slices.Equal(got, []string{"nodeA/sa", "sb", "nodeC/sc"}) {
+		t.Fatalf("rewriteWorkSessions = %v, want [nodeA/sa sb nodeC/sc]", got)
+	}
+
+	// A guest without record access gets no work blocks for private sessions.
+	guest := a.addGuest("viewer")
+	mb, _ := json.Marshal(map[string]any{"channel_id": ch})
+	mreq, _ := http.NewRequest("POST", a.base+"/v1/message.list", bytes.NewReader(mb))
+	mreq.Header.Set("Authorization", "Bearer "+a.s.webToken)
+	mreq.Header.Set(HeaderLogin, guest)
+	mreq.Header.Set(satori.HeaderPlatform, a.s.self)
+	mreq.Header.Set(satori.HeaderUser, guest)
+	mreq.Header.Set("Content-Type", "application/json")
+	mresp, err := http.DefaultClient.Do(mreq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mresp.Body.Close()
+	if code := a.asLogin(a.s.webToken, guest, "GET", "/v1/internal/channels/"+ch+"/work", nil, nil); code != mresp.StatusCode || (code != 403 && code != 404 && code != 422) {
+		t.Fatalf("unauthorized guest /work status = %d, message.list = %d (want match and 403/404/422)", code, mresp.StatusCode)
+	}
+	// Bad query parameters are rejected with 400.
+	a.want(400, "web", "GET", "/v1/internal/channels/"+ch+"/work?before=1&after=2", nil, nil)
+	a.want(400, "web", "GET", "/v1/internal/channels/"+ch+"/work?limit=0", nil, nil)
 }

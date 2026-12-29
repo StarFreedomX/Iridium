@@ -4,7 +4,7 @@
 // or two change at a time, by those rows (RowsChange). Opening another session says so on the same
 // stream; one dropped comes back, and its first states bring the page up to date. Drafts, the
 // agent's words as it writes them, go to the open chat alone.
-import { api, type ReplyButton, type SatoriUser, type WaitNote } from "./api/client";
+import { api, clearNoChannelWork, type ReplyButton, type SatoriUser, type WaitNote } from "./api/client";
 import { MaxWatch, type DraftEvent, type NodeRows, type RowsChange, type Session, type Side, type StateEvent } from "./api/types.gen";
 import { isFar } from "./node";
 import { fromServer, fromServerNodeRows, fromServerSide } from "./pending";
@@ -26,7 +26,7 @@ export const opened = new Set<(node?: string) => void>();
  *  stream opens again, and this long after each failure in turn. */
 export const AGAIN_AFTER = [2_000, 10_000, 60_000];
 /** Notifies opened listeners that linked node id transitioned back to online. */
-export const notifyNodeOpened = (node: string) => opened.forEach((f) => f(node));
+export const notifyNodeOpened = (node: string) => { clearNoChannelWork(node); opened.forEach((f) => f(node)); };
 
 let ws: WebSocket | null = null;
 let session: string | null = null;
@@ -251,6 +251,7 @@ function connect() {
       readyAt = performance.now();
       clearTimeout(dark);
       link({ live: true, starting: undefined });
+      clearNoChannelWork();
       opened.forEach((f) => f());
       ping();
     } else if (sig.op === OP.state && sig.body) {
