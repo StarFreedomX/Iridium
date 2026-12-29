@@ -192,7 +192,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 	if len(over) > 0 {
 		by, stopped = r.stoppedBy.LoadAndDelete(id)
 	}
-	qHit, qResets := r.halts.quotaOf(id, turn)
+	qMark := r.halts.quotaOf(id, turn)
 	okChs := map[string]int64{}
 	recordOK := func(ch string, seq int64) {
 		if prev, ok := okChs[ch]; !ok || seq > prev {
@@ -210,14 +210,16 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 			rawErr := r.halts.why(id)
 			spokenErr := rawErr != "" && r.halts.spokenErr(id)
 			why := ""
-			if rawErr != "" {
-				if qHit {
+			if qMark.hit && qMark.limit {
+				why = session.QuotaStopReason(qMark.grace)
+			} else if rawErr != "" {
+				if qMark.hit {
 					why = "额度用完"
 				} else {
 					why = errorWords(r.host.Mask(rawErr))
 				}
 			}
-			if !stopped && why == "" && !qHit {
+			if !stopped && why == "" && !qMark.hit {
 				recordOK(c.Channel, c.Seq)
 				if nudge == nil && !busyAfter && r.RequireTurnMark && usedTool && !c.React && c.Seq > 0 && !marked[c.Channel] && !passed[c.Channel] {
 					if m, ok := r.log.Get(c.Channel, c.Seq); ok && m.Kind == channel.KindUser {
@@ -234,7 +236,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 			done[c.Channel] = true
 			nick := r.log.ShownIn(c.Channel, id)
 			ev := channel.Event{Type: "silent", Member: ident.AgentOf(r.st.Node(), id), Nick: nick, Seq: c.Seq, Reason: why}
-			words := silentWords(why, qResets, c.Seq, &ev)
+			words := silentWords(why, qMark, c.Seq, &ev)
 			r.out.Happened(c.Channel, satori.User{}, "@"+nick+" "+words, "", &ev)
 			continue
 		}
@@ -247,12 +249,16 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 		// Its turn ended in an error (no balance left, a key refused): the channel is told why
 		// (kumo, 2026-11-15: not a bare 无回复), as its agent told it, or its record has it.
 		why, words := cmp.Or(errorWords(r.host.Mask(r.halts.why(id))), r.turnError(id)), ""
-		if qHit {
-			why = "额度用完"
+		if qMark.hit {
+			if qMark.limit {
+				why = session.QuotaStopReason(qMark.grace)
+			} else {
+				why = "额度用完"
+			}
 		}
 		// Asked for its status tag, or told a command ended, and answered with the tag alone.
 		if !stopped && why == "" && wasAwaiting && marked[c.Channel] {
-			if !qHit {
+			if !qMark.hit {
 				recordOK(c.Channel, c.Seq)
 			}
 			continue
@@ -270,7 +276,7 @@ func (r *Relay) closeCalls(id string, over []route.Call, busyAfter bool) {
 			ev.Reason = "stopped"
 			words = fmt.Sprintf("已被 %s 停止（#%d）", stopper.Name, c.Seq)
 		case why != "":
-			words = silentWords(why, qResets, c.Seq, &ev)
+			words = silentWords(why, qMark, c.Seq, &ev)
 		default:
 			words = fmt.Sprintf("无回复（#%d）", c.Seq)
 		}
@@ -326,10 +332,10 @@ func (r *Relay) tell(ctx context.Context, to string, c *route.Call, after string
 			turn, after = prev.Turn, r.firstInput(prev)
 		}
 	}
-	return r.tellLocked(ctx, to, c, after, turn, true, evs...)
+	return r.tellLocked(ctx, to, c, after, turn, "", true, false, evs...)
 }
 
-func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after, turn string, steer bool, evs ...string) error {
+func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after, turn, forcedPayer string, steer, continuation bool, evs ...string) error {
 	// Going on with c: a turn of its channel; else the turn it is at, if any.
 	work := workAt{Channel: r.workNow(to)}
 	if c != nil {
@@ -361,6 +367,9 @@ func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after,
 			undoCall = made
 		}
 		origin, hasOrigin := r.host.OriginOfInput(to, after, turn)
+		if !hasOrigin && forcedPayer != "" {
+			origin, hasOrigin = r.host.Person(forcedPayer)
+		}
 		if !hasOrigin && c.Seq > 0 && after == "" && turn == "" {
 			if m, ok := r.log.Get(c.Channel, c.Seq); ok {
 				origin, hasOrigin = r.host.Person(m.Author)
@@ -372,7 +381,11 @@ func (r *Relay) tellLocked(ctx context.Context, to string, c *route.Call, after,
 			createdOrigin = r.host.NoteInput(to, id, origin)
 		}
 		from = r.callerOf(to, *c, after, origPtr)
+		if forcedPayer != "" && (!hasOrigin || from.Who == "") {
+			from.Who = forcedPayer
+		}
 	}
+	from.Continuation = continuation
 	in, text := h.give(w, session.CallTell, &from)
 	addedInj := false
 	if rec, err := json.Marshal(in.Record()); err == nil {
@@ -456,13 +469,26 @@ func (r *Relay) matchesSpoken(failed, spoken string) bool {
 	return (f != "" && (f == s || f == sm)) || (fm != "" && (fm == s || fm == sm))
 }
 
-func silentWords(why string, resets, seq int64, ev *channel.Event) string {
-	if why == "额度用完" {
-		if resets > 0 {
-			ev.Resets = resets
-			return fmt.Sprintf("额度用完，%s 恢复（#%d）", formatResetTime(resets, time.Now()), seq)
+func silentWords(why string, q quotaMark, seq int64, ev *channel.Event) string {
+	if q.hit && q.limit && (why == "quota_grace" || why == "quota_limit") {
+		ev.Reason = why
+		if !q.grace {
+			ev.Tier = q.tier
+			ev.Limit = q.cap
 		}
-		return fmt.Sprintf("额度用完（#%d）", seq)
+		label := session.FormatQuotaStopText(q.grace, q.tier, q.cap)
+		if q.resets > 0 {
+			ev.Resets = q.resets
+			return fmt.Sprintf("%s，%s 恢复（#%d）", label, formatResetTime(q.resets, time.Now()), seq)
+		}
+		return fmt.Sprintf("%s（#%d）", label, seq)
+	}
+	if why == "额度用完" {
+		if q.resets > 0 {
+			ev.Resets = q.resets
+			return fmt.Sprintf("%s，%s 恢复（#%d）", why, formatResetTime(q.resets, time.Now()), seq)
+		}
+		return fmt.Sprintf("%s（#%d）", why, seq)
 	}
 	return fmt.Sprintf("出错：%s（#%d）", why, seq)
 }
@@ -643,6 +669,10 @@ func (a *answers) run(session string) {
 
 type quotaMark struct {
 	hit    bool
+	limit  bool
+	grace  bool
+	tier   string
+	cap    *int
 	turn   string
 	resets int64 // ms; 0 unknown
 }
@@ -660,7 +690,7 @@ type halts struct {
 	quota map[string]quotaMark
 }
 
-func (h *halts) quotaHit(id, turn string, resets int64) {
+func (h *halts) quotaHit(id, turn string, resets int64, limit, grace bool, tier string, capPct *int) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if resets < 0 {
@@ -670,20 +700,25 @@ func (h *halts) quotaHit(id, turn string, resets int64) {
 	if h.quota == nil {
 		h.quota = map[string]quotaMark{}
 	}
-	h.quota[id] = quotaMark{hit: true, turn: turn, resets: resets}
+	var capCopy *int
+	if capPct != nil {
+		v := *capPct
+		capCopy = &v
+	}
+	h.quota[id] = quotaMark{hit: true, limit: limit, grace: grace, tier: tier, cap: capCopy, turn: turn, resets: resets}
 }
 
-func (h *halts) quotaOf(id, turn string) (bool, int64) {
+func (h *halts) quotaOf(id, turn string) quotaMark {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	q, ok := h.quota[id]
 	if !ok || !q.hit {
-		return false, 0
+		return quotaMark{}
 	}
 	if q.turn != "" && turn != "" && q.turn != turn {
-		return false, 0
+		return quotaMark{}
 	}
-	return true, q.resets
+	return q
 }
 
 // fail: session id's turn just over failed, why ("" it did not); spoken: whether that failure was already sent as its reply.

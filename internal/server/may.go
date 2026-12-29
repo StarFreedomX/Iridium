@@ -840,3 +840,21 @@ func (s *Server) canManageComputerPhones(c caller, machine string) bool {
 func (s *Server) canManagePhone(c caller, p store.Phone) bool {
 	return s.canManageComputerPhones(c, p.Machine)
 }
+
+// isLinkAdmin reports whether remote identity (app, login) — optionally arriving via link app
+// via — holds Admin permission through the sanctioned Link access path (docs/may.md).
+func (s *Server) isLinkAdmin(app, login, via string) bool {
+	if s.links == nil || app == "" {
+		return false
+	}
+	id := gate.Identity{Self: s.self, Node: true, App: app, Login: login}
+	if l, ok := s.links.ByApp(app); ok {
+		return s.can(id, "link:"+l.ID).Admin
+	}
+	if via != "" {
+		if l, ok := s.links.ByApp(via); ok {
+			return s.can(id, "link:"+l.ID).Admin
+		}
+	}
+	return false
+}

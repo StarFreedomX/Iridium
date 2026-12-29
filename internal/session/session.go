@@ -173,6 +173,7 @@ type Manager struct {
 	named         atomic.Pointer[func(string) string]                    // SetNamed
 	faced         atomic.Pointer[func(string, *api.SessionState) string] // SetFaced
 	working       atomic.Pointer[func(string) string]                    // SetWorking
+	onQuota       atomic.Pointer[func(api.AgentQuota)]                   // SetOnQuota
 	turnHolders   atomic.Pointer[func(string) ([]api.TurnHolder, bool)]  // SetTurnHolders
 	waits         atomic.Pointer[func(string) []api.Wait]                // SetWaits
 	cleared       atomic.Pointer[func(old, next string)]

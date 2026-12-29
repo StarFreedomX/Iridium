@@ -38,6 +38,10 @@ func (s *Server) settingsFor(c caller) api.Settings {
 	apply := s.cfg.Public.Apply
 	ld := s.cfg.LinkDirect
 	ld.Nets = slices.Clone(ld.Nets)
+	var ql []api.QuotaLimit
+	if s.isMasterCaller(c) {
+		ql = quotaLimitsFromConfig(s.cfg.QuotaLimits)
+	}
 	s.cmu.Unlock()
 	if sync == nil {
 		sync = []string{}
@@ -57,7 +61,7 @@ func (s *Server) settingsFor(c caller) api.Settings {
 		}
 		direct = api.LinkDirectSettings{On: ld.On, Port: ld.Port, Nets: nets, AnyNet: ld.AnyNet, Current: s.links.CurrentNets()}
 	}
-	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Apply: apply, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct, Reserve: s.reserveNow(t.Reserve)}
+	return api.Settings{IdleReap: shortDuration(t.IdleReap), Modes: modes, Lang: t.Lang, Beta: beta, Apply: apply, Sync: sync, LinkOrder: linkOrder, LinkDirect: direct, Reserve: s.reserveNow(t.Reserve), QuotaLimits: ql}
 }
 
 // reserveNow is c on this machine; nil where work cannot be limited.
@@ -135,6 +139,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if p.QuotaLimit != nil {
+		c := callerOf(r)
+		if !s.inPerson(c) || !s.isMasterCaller(c) {
+			s.forbid(w, r, errMasterOnly)
+			return
+		}
+		if _, err := cleanQuotaLimits([]api.QuotaLimit{*p.QuotaLimit}); err != nil {
+			refuse(w, fault.BadRequest, err.Error())
+			return
+		}
+	}
 	if p.Reserve != nil {
 		most := reserve.Max(s.m.Machine())
 		if v := p.Reserve.MemoryMB; v != nil && (*v < -1 || *v > most.MemoryMB) {
@@ -206,6 +221,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 				c.LinkDirect.Nets = cleanDirectNets(*p.LinkDirect.Nets)
 			}
 		}
+		if p.QuotaLimit != nil {
+			if merged, err := upsertQuotaLimit(c.QuotaLimits, *p.QuotaLimit); err == nil {
+				c.QuotaLimits = merged
+			}
+		}
 	})
 	if err != nil {
 		s.error(w, r, err)
@@ -222,6 +242,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Apply != nil {
 		s.asks.poke()
+	}
+	if p.QuotaLimit != nil {
+		go s.onQuotaLimitsChanged()
 	}
 	if p.LinkDirect != nil {
 		s.cmu.Lock()

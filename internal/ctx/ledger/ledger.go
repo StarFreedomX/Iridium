@@ -81,6 +81,9 @@ type Back struct {
 	TermComputer       string `json:"termComputer,omitempty"`
 	TermSummary        string `json:"termSummary,omitempty"`
 	Restart            bool   `json:"restart,omitempty"`
+	QuotaLimit         bool   `json:"quotaLimit,omitempty"` // held by local Master quota limit, not provider exhaustion
+	Payer              string `json:"payer,omitempty"`      // original payer preserved across auto-resume
+	PayerVia           string `json:"payerVia,omitempty"`
 	Next               *Back  `json:"next,omitempty"` // another interrupted turn of this session
 	Channel            string `json:"channel"`
 	Seq                int64  `json:"seq,omitempty"`

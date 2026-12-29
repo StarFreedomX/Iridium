@@ -41,7 +41,8 @@ import { accessQ, HostRoster, isPersonLogin, linkAccessQ, MachineMembers, member
 import { ask, needsAppUpgrade, tellTint, useApp } from "./irapp";
 import { install, useInstall } from "./install";
 import { useApi } from "./api/useapi";
-import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type Phone, type SecretInfo, type ServerLink, type Color, type Appearance } from "./api/types.gen";
+import { TypeBot, type ActorInfo, type ActorList, type Agent, type AgentQuota, type App, type Apps, type Bind, type Binds, type Computer, type ExecAgent, type Joined, type LinkDirectPatch, type LinkDirectSettings, type Login, type Me, type Need, type PendingInvite, type Phone, type QuotaLimit, type SecretInfo, type Settings, type ServerLink, type Color, type Appearance } from "./api/types.gen";
+import { QuotaLimitSlider } from "./chat/effort";
 import { AddComputer, ComputerFolders, joinCodeAhead, clock, ofWeb, PasskeyList, passkeysQ, Rename, usePasskeys, revoke, systems, useFacePick, useGrant } from "./apps";
 import { MainKey, SecondKey } from "./card";
 import { ConfirmCard, ConnectCard, useHeldConfirms } from "./confirms";
@@ -67,7 +68,7 @@ import { Block, Field, KEY, PartLabel, SureFoot, Unfold } from "./rows";
 import { SEG_ON } from "./segmented";
 import { ProgramRow, programNewer, programSource, useAddonCheck, usePrograms } from "./programrow";
 import type { Program } from "./programs";
-import { planName, useQuota } from "./quota";
+import { planName, useQuota, windowName } from "./quota";
 import { StorageRows, storageAhead } from "./storage";
 import { ahead, useAhead } from "./prefetch";
 import { go, openHome, type SettingsTab } from "./route";
@@ -1214,7 +1215,7 @@ function HarnessOverviewPage({ kinds, computers, focusKey = "" }: { kinds: { age
                   </>
                 }
               >
-                <AgentKind program={program} a={kind.agent} missing={kind.missing} modes={kind.modes} at={at} read={read} hideTitle />
+                <AgentKind program={program} a={kind.agent} missing={kind.missing} modes={kind.modes} at={at} read={read} quotas={quota?.agents.filter((q) => q.agent === kind.agent && !q.node) ?? []} hideTitle />
                 {manages && nav.jump && (
                   <div className="mt-1">
                     <Field label={t("harness.usageAccess")} onClick={() => nav.jump?.("m:local")}>
@@ -1232,7 +1233,7 @@ function HarnessOverviewPage({ kinds, computers, focusKey = "" }: { kinds: { age
 }
 
 /** A kind of agent on its Harness page: source/path/account line, approval mode, host sync, package keys. */
-function AgentKind({ a, missing, modes, at, program, read, hideTitle }: { program?: Program; a: Agent; missing?: boolean; modes: string[]; at?: ExecAgent; read?: AgentQuota; hideTitle?: boolean }) {
+function AgentKind({ a, missing, modes, at, program, read, quotas = [], hideTitle }: { program?: Program; a: Agent; missing?: boolean; modes: string[]; at?: ExecAgent; read?: AgentQuota; quotas?: AgentQuota[]; hideTitle?: boolean }) {
   const api = useApi();
   const qc = useQueryClient();
   const me = useMe().data;
@@ -1282,9 +1283,225 @@ function AgentKind({ a, missing, modes, at, program, read, hideTitle }: { progra
           <Pills wrap label={t("manage.approval")} value={mode} onChange={setMode} options={[{ value: "", label: t("manage.default") }, ...modes.map((m) => ({ value: m, label: modeName({ id: m }) }))]} />
         </Field>
       )}
+      {installed && (me?.master || me?.local) && s && <AgentQuotaLimits agent={a} quotas={quotas} rules={s.quotaLimits ?? []} />}
       {installed && at && (at.sync !== undefined || !!at.pathNeeded) && <AgentComputerFold agent={a} info={at} />}
       {bash && program && <ProgramRow row={program} />}
     </Block>
+  );
+}
+
+const GRACE_STEPS = [0, 3, 5, 10, 15] as const;
+type LimitTier = "basic" | "admin" | "all";
+type LimitWindowOpt = { key: string; provider: string; account: string; group: string; model: string; label: string; linearProgress?: number };
+
+const limitRuleKey = (r: { agent: string; provider?: string; account?: string; group: string; model?: string }) =>
+  `${r.agent}\u0000${r.provider ?? ""}\u0000${r.account ?? ""}\u0000${r.group}\u0000${r.model ?? ""}`;
+
+/** Master-only inline quota limit controls inside Settings / Harness (kumo #77, #86, #104, #110, #114):
+ *  pure paper, zero outer boxes or dividers, reusing Field + bare Pills + shared QuotaLimitSlider.
+ *  Hidden when the agent has no quota windows (e.g. balance-only dsh). */
+function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: AgentQuota[]; rules: QuotaLimit[] }) {
+  const api = useApi();
+  const qc = useQueryClient();
+  useLang();
+
+  // Build available weekly/monthly windows from live quota + any saved rules (no synthetic fallback).
+  const winOpts: LimitWindowOpt[] = [];
+  const seen = new Set<string>();
+  for (const q of quotas) {
+    for (const w of q.windows ?? []) {
+      if (w.group === "session") continue;
+      const key = limitRuleKey({ agent, provider: q.provider, account: q.account, group: w.group, model: w.model });
+      if (seen.has(key)) continue;
+      seen.add(key);
+      winOpts.push({
+        key,
+        provider: q.provider ?? "",
+        account: q.account ?? "",
+        group: w.group,
+        model: w.model ?? "",
+        label: windowName(agent, w, q.provider),
+        linearProgress: w.linearProgress,
+      });
+    }
+  }
+  for (const r of rules) {
+    if (r.agent !== agent || r.group === "session") continue;
+    const key = limitRuleKey(r);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    winOpts.push({
+      key,
+      provider: r.provider ?? "",
+      account: r.account ?? "",
+      group: r.group,
+      model: r.model ?? "",
+      label: windowName(agent, { group: r.group, model: r.model, percent: 0 }, r.provider),
+    });
+  }
+
+  const [winKey, setWinKey] = useState(() => winOpts[0]?.key ?? "");
+  const [tier, setTier] = useState<LimitTier>("basic");
+  const [liveCap, setLiveCap] = useState<number | undefined | null>(null);
+  const reqSeq = useRef(0);
+
+  if (!winOpts.length) return null;
+  const activeWin = winOpts.find((o) => o.key === winKey) ?? winOpts[0]!;
+
+  // Match exact account rule first, then account-agnostic fallback for the same window.
+  const findRule = (list: QuotaLimit[]) =>
+    list.find((r) => limitRuleKey(r) === activeWin.key) ??
+    list.find(
+      (r) =>
+        r.agent === agent &&
+        (r.provider ?? "") === activeWin.provider &&
+        !r.account &&
+        r.group === activeWin.group &&
+        (r.model ?? "") === activeWin.model,
+    );
+  const existing = findRule(rules);
+
+  const mode = (existing?.mode === "step" || existing?.mode === "linear" ? existing.mode : "off") as "off" | "step" | "linear";
+  const caps = existing?.caps ?? {};
+  const overdraft = existing?.overdraftPercent ?? 0;
+  const storedCap = caps[tier];
+  const shownCap = liveCap === null ? storedCap : liveCap;
+
+  // Atomic single-rule upsert with synchronous optimistic cache + seq guard so rapid consecutive edits never clobber each other.
+  const saveRule = (nextRule: QuotaLimit, onDone?: () => void) => {
+    const key = limitRuleKey(nextRule);
+    const seq = ++reqSeq.current;
+    qc.setQueryData<Settings>(["settings"], (cur) => {
+      if (!cur) return cur;
+      const list = cur.quotaLimits ?? [];
+      const idx = list.findIndex((r) => limitRuleKey(r) === key);
+      const next = idx >= 0 ? list.map((r, i) => (i === idx ? nextRule : r)) : [...list, nextRule];
+      return { ...cur, quotaLimits: next };
+    });
+    void api
+      .putSettings({ quotaLimit: nextRule })
+      .then(
+        (got) => {
+          if (reqSeq.current === seq) qc.setQueryData(["settings"], got);
+          void qc.invalidateQueries({ queryKey: ["quota"] });
+          void qc.invalidateQueries({ queryKey: ["home"] });
+        },
+        (e) => {
+          void qc.invalidateQueries({ queryKey: ["settings"] });
+          toast(t("quota.limit"), { error: true, description: errText(e) });
+        },
+      )
+      .finally(() => {
+        if (reqSeq.current === seq) onDone?.();
+      });
+  };
+
+  const baseRule = (): QuotaLimit => {
+    const latest = findRule(qc.getQueryData<Settings>(["settings"])?.quotaLimits ?? rules);
+    const m = (latest?.mode === "step" || latest?.mode === "linear" ? latest.mode : "off") as "off" | "step" | "linear";
+    return {
+      agent,
+      provider: activeWin.provider || undefined,
+      account: activeWin.account || undefined,
+      group: activeWin.group,
+      model: activeWin.model || undefined,
+      mode: m,
+      overdraftPercent: latest?.overdraftPercent ?? 0,
+      caps: { ...(latest?.caps ?? {}) },
+    };
+  };
+
+  const setMode = (nextMode: "off" | "step" | "linear") => {
+    setLiveCap(null);
+    saveRule({ ...baseRule(), mode: nextMode });
+  };
+
+  const commitCap = (cap: number | undefined) => {
+    setLiveCap(cap);
+    const base = baseRule();
+    const nextCaps = { ...base.caps };
+    if (cap === undefined) delete nextCaps[tier];
+    else nextCaps[tier] = cap;
+    saveRule({ ...base, caps: nextCaps }, () => setLiveCap(null));
+  };
+
+  const setGrace = (v: string) => {
+    saveRule({ ...baseRule(), overdraftPercent: Number(v) });
+  };
+
+  const linearNow =
+    mode === "linear" && shownCap !== undefined && activeWin.linearProgress !== undefined
+      ? Math.round(shownCap * activeWin.linearProgress)
+      : undefined;
+
+  return (
+    <>
+      <Field label={t("quota.limit")}>
+        <Pills
+          label={t("quota.limit")}
+          value={mode}
+          onChange={setMode}
+          options={[
+            { value: "off", label: t("quota.limitOff") },
+            { value: "step", label: t("quota.limitStep") },
+            { value: "linear", label: t("quota.limitLinear") },
+          ]}
+        />
+      </Field>
+      {winOpts.length > 1 && (
+        <div className="px-2.5 pb-1">
+          <Pills
+            wrap
+            label={t("quota.title")}
+            value={activeWin.key}
+            onChange={(k) => (setLiveCap(null), setWinKey(k))}
+            options={winOpts.map((o) => ({ value: o.key, label: o.label }))}
+          />
+        </div>
+      )}
+      {mode !== "off" && (
+        <>
+          <div className="px-2.5 pt-1 pb-1.5">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <Pills
+                label={t("quota.limit")}
+                value={tier}
+                onChange={(v) => (setLiveCap(null), setTier(v))}
+                options={[
+                  { value: "basic", label: t("quota.tierBasic") },
+                  { value: "admin", label: t("quota.tierAdmin") },
+                  { value: "all", label: t("quota.tierAll") },
+                ]}
+              />
+              <span className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
+                {linearNow !== undefined && <span className="text-xs text-ink-3">{t("quota.limitNow", { n: linearNow })}</span>}
+                <span className={cn("text-sm font-medium", shownCap === undefined ? "text-ink-3" : "text-ink")}>
+                  {shownCap === undefined ? t("quota.unlimited") : `${shownCap}%`}
+                </span>
+              </span>
+            </div>
+            <QuotaLimitSlider
+              value={shownCap}
+              onChange={(v) => setLiveCap(v)}
+              onCommit={commitCap}
+              ariaLabel={`${activeWin.label} ${t("quota.limit")}`}
+            />
+          </div>
+          <Field label={t("quota.grace")}>
+            <Pills
+              wrap
+              label={t("quota.grace")}
+              value={String(overdraft)}
+              onChange={setGrace}
+              options={GRACE_STEPS.map((n) => ({
+                value: String(n),
+                label: n === 0 ? t("quota.graceNone") : `${n}%`,
+              }))}
+            />
+          </Field>
+        </>
+      )}
+    </>
   );
 }
 

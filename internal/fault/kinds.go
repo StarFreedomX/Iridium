@@ -203,6 +203,7 @@ var (
 	Starting       = register(Kind{Code: "starting", Status: http.StatusServiceUnavailable, Means: "this Iridium is starting"})
 	Ended          = register(Kind{Code: "ended", Status: http.StatusConflict, Means: "the task it was for ended"})
 	PreviewExpired = register(Kind{Code: "preview_expired", Status: http.StatusConflict, Means: "the scan is out of date"})
+	QuotaLimit     = register(Kind{Code: "quota_limit", Status: http.StatusTooManyRequests, Means: "subscription quota limit reached", Told: true})
 
 	// What was asked, and the rest.
 	BadRequest           = register(Kind{Code: "bad_request", Status: http.StatusBadRequest, Means: "what was asked is not right: the message says what", Told: true, Broad: true})

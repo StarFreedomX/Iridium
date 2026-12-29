@@ -269,6 +269,25 @@ func (d *Driver) Send(ctx context.Context, m agent.Message) error {
 	return nil
 }
 
+// LocalCommand reports whether text is one of Claude Code CLI's exact local-only slash commands
+// that never invoke the model (/context, /cost, /status, /usage, /doctor, /version with no args;
+// /model or /effort with at most one model/level token). /compact, skills, and extra prompt words
+// are excluded so members cannot bypass quota limits with a slash prefix.
+func (d *Driver) LocalCommand(text string) bool {
+	f := strings.Fields(text)
+	if len(f) == 0 {
+		return false
+	}
+	switch strings.ToLower(f[0]) {
+	case "/context", "/cost", "/status", "/usage", "/doctor", "/version":
+		return len(f) == 1
+	case "/model", "/effort":
+		return len(f) <= 2
+	default:
+		return false
+	}
+}
+
 // Interrupt stops the running turn; background tasks go on (perTaskStopAffordance). With an ask
 // open, the CLI withdraws it first.
 func (d *Driver) Interrupt(ctx context.Context) error {

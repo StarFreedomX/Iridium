@@ -61,6 +61,27 @@ type Config struct {
 	LinkOrder []string `json:"linkOrder,omitempty"`
 	// LinkDirect configures optional LAN/loopback direct connections between linked Iridiums.
 	LinkDirect LinkDirect `json:"linkDirect,omitzero"`
+	// QuotaLimits are Master-configured subscription quota caps for local harnesses.
+	QuotaLimits []QuotaLimit `json:"quotaLimits,omitempty"`
+}
+
+// QuotaLimit configures the cap and grace policy for one local subscription window.
+type QuotaLimit struct {
+	Agent            string    `json:"agent"`
+	Provider         string    `json:"provider,omitempty"`
+	Account          string    `json:"account,omitempty"`
+	Group            string    `json:"group"`
+	Model            string    `json:"model,omitempty"`
+	Mode             string    `json:"mode"` // "off" | "step" | "linear"
+	OverdraftPercent int       `json:"overdraftPercent,omitempty"`
+	Caps             QuotaCaps `json:"caps,omitzero"`
+}
+
+// QuotaCaps holds optional 0..99% caps per tier; nil means unlimited.
+type QuotaCaps struct {
+	Basic *int `json:"basic,omitempty"`
+	Admin *int `json:"admin,omitempty"`
+	All   *int `json:"all,omitempty"`
 }
 
 // LinkDirect configures optional LAN/loopback direct connections between linked Iridiums.

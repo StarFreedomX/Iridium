@@ -492,6 +492,33 @@ type QuotaWindow struct {
 	// only some of the windows) or had an older value: it is as of At, kept (agent.MergeQuota).
 	// Its reset time passed, Percent is 0.
 	Cached bool `json:"cached,omitempty"`
+	// Shares: per-terminal percentage breakdown of Percent computed by the server (Terminal "" = other).
+	Shares []QuotaShare `json:"shares,omitempty"`
+	// LinearProgress: backend-computed linear release ratio (0..1) for this window.
+	LinearProgress float64 `json:"linearProgress,omitempty"`
+	// Limit: live effective quota limit state for the requesting viewer, when a limit applies.
+	Limit *QuotaLimitState `json:"limit,omitempty"`
+}
+
+// QuotaShare is one source's estimated share of a window's used percent.
+type QuotaShare struct {
+	Terminal string  `json:"terminal"`
+	Via      string  `json:"via,omitempty"`
+	Percent  float64 `json:"percent"`
+}
+
+// QuotaLimitState is the server-computed effective limit state for one viewer on one window.
+type QuotaLimitState struct {
+	Mode             string   `json:"mode"`                       // "step" | "linear"
+	VeilPercent      float64  `json:"veilPercent"`                // 0..100 visual start of the outer blocker veil
+	Tier             string   `json:"tier"`                       // governing tier: "basic" | "admin" | "all"
+	LimitPercent     *float64 `json:"limitPercent,omitempty"`     // real effective cap for Tier (never VeilPercent)
+	UsedPercent      float64  `json:"usedPercent"`                // real used percent compared against LimitPercent
+	OverdraftPercent int      `json:"overdraftPercent,omitempty"` // grace percent for running turns
+	OverPercent      float64  `json:"overPercent,omitempty"`      // current overdraft amount when Phase == "overdraft"
+	Phase            string   `json:"phase"`                      // "ok" | "blocked" | "overdraft" | "hardcut"
+	ReasonTier       string   `json:"reasonTier,omitempty"`       // tier that triggered block/overdraft/hardcut
+	UnlockAt         int64    `json:"unlockAt,omitempty"`         // Unix ms: latest recovery time
 }
 
 // Block is a piece of a conversation as the page shows it (Rhodium §7.7): the server reads each

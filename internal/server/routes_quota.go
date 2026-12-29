@@ -12,9 +12,16 @@ import (
 )
 
 func (s *Server) quota(w http.ResponseWriter, r *http.Request) {
+	c := callerOf(r)
+	tier := s.tierOfCaller(c)
 	switch r.URL.Query().Get("scope") {
 	case "", "agents":
-		reply(w, http.StatusOK, s.m.Quota())
+		out := s.m.Quota()
+		if err := s.annotateQuota(r.Context(), &out, time.Now(), tier, nil, true, ""); err != nil {
+			s.error(w, r, err)
+			return
+		}
+		reply(w, http.StatusOK, out)
 		return
 	case "used":
 	default:
@@ -27,14 +34,13 @@ func (s *Server) quota(w http.ResponseWriter, r *http.Request) {
 		refuse(w, fault.BadRequest, err.Error())
 		return
 	}
-	c := callerOf(r)
 	belongs := func(terminal, _ string) bool { return s.ownUsage(terminal) }
 	if !s.nonGuest(c) {
 		self := s.oneID(c.ID())
 		belongs = func(terminal, _ string) bool { return s.oneID(terminal) == self }
 	}
 	out := s.m.Quota()
-	err = s.countOtherTokens(r.Context(), &out, time.Now().In(time.FixedZone("", offset)), belongs)
+	err = s.annotateQuota(r.Context(), &out, time.Now().In(time.FixedZone("", offset)), tier, belongs, true, "")
 	if err != nil {
 		s.error(w, r, err)
 		return
@@ -155,91 +161,4 @@ func quotaModelMatches(model, token string) bool {
 		off = pos + 1
 	}
 	return false
-}
-
-// countOtherTokens annotates a fresh quota snapshot. The source predicate is the same one that
-// selects this viewer's usage; only its complement contributes to the anonymous share.
-func (s *Server) countOtherTokens(ctx context.Context, q *api.Quota, now time.Time, belongs func(terminal, via string) bool) error {
-	type window struct {
-		w        *api.QuotaWindow
-		start    int64
-		provider string
-		models   []string
-		siblings []string
-	}
-	windows := make(map[string][]window)
-	first := now.UnixMilli()
-	for _, agent := range q.Agents {
-		var allTokens []string
-		for _, w := range agent.Windows {
-			for model := range strings.SplitSeq(w.Model, " · ") {
-				if m := quotaModel(model); m != "" {
-					allTokens = append(allTokens, m)
-				}
-			}
-		}
-		for i := range agent.Windows {
-			w := &agent.Windows[i]
-			start, ok := quotaStart(*w, now)
-			if !ok || start > now.UnixMilli() {
-				continue
-			}
-			entry := window{w: w, start: start, provider: agent.Provider, siblings: allTokens}
-			for model := range strings.SplitSeq(w.Model, " · ") {
-				if m := quotaModel(model); m != "" {
-					entry.models = append(entry.models, m)
-				}
-			}
-			windows[string(agent.Agent)] = append(windows[string(agent.Agent)], entry)
-			first = min(first, start)
-		}
-	}
-	if len(windows) == 0 {
-		return nil
-	}
-	rows, err := s.st.QuotaUsageBetween(ctx, first, now.UnixMilli())
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		ws := windows[r.Agent]
-		if len(ws) == 0 || r.Tokens <= 0 || belongs(r.Terminal, r.Via) {
-			continue
-		}
-		for _, entry := range ws {
-			if r.At < entry.start {
-				continue
-			}
-			model := r.Model
-			if entry.provider != "" {
-				var ok bool
-				model, ok = strings.CutPrefix(model, entry.provider+"/")
-				if !ok {
-					continue
-				}
-			}
-			model = quotaModel(model)
-			matches := entry.w.Model == ""
-			for _, name := range entry.models {
-				if !quotaModelMatches(model, name) {
-					continue
-				}
-				superseded := false
-				for _, sib := range entry.siblings {
-					if len(sib) > len(name) && strings.Contains(sib, name) && quotaModelMatches(model, sib) {
-						superseded = true
-						break
-					}
-				}
-				if !superseded {
-					matches = true
-					break
-				}
-			}
-			if matches {
-				entry.w.OtherTokens += r.Tokens
-			}
-		}
-	}
-	return nil
 }

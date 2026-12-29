@@ -57,7 +57,7 @@ export type Work = { steps: number; running: boolean; tool?: string; tools?: str
  *  "nick", "persona", "avatar"; older lines "intro", "background" too, not drawn). by: who did it, by
  *  name, in lines before 0.2.118 alone (the host's as Iridium, however it was kept: 主机 before
  *  2026-11-15); now the message's author. */
-export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; approvers?: string[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; resets?: number; by?: string; what?: string[] };
+export type ChEvent = { type: string; member?: string; nick?: string; name?: string; from?: string; recv?: string[] | string; on?: Trigger[]; approvers?: string[]; added?: string[]; removed?: string[]; everyone?: boolean; seq?: number; count?: number; reason?: string; resets?: number; tier?: string; limit?: number; by?: string; what?: string[] };
 
 /** A piece of an event's line: words, an agent by its nick, who did it (by name), people by their
  *  member strings, a receive set (named as the page names its entries). */
@@ -71,9 +71,16 @@ export type ScriptDone = "add" | "remove" | "enabled" | "disabled" | "changed" |
 export type EventWords = Record<"join" | "leave" | "rename" | "recv" | "on" | "wake" | "approvers" | "everyone" | "added" | "removed" | "undelivered" | "undeliveredWhy" | "stopped" | "silent" | "silentWhy" | "silentStopped" | "by" | "sep", string> & {
   /** One joined, said with who brought it in ({by}). */
   joinBy?: string;
-  /** Quota exhaustion with or without a reset timestamp ({time}). */
+  /** Quota exhaustion / Master quota limit stop with or without a reset timestamp ({time}). */
   silentQuota?: string;
   silentQuotaAt?: string;
+  silentQuotaGrace?: string;
+  silentQuotaGraceAt?: string;
+  silentQuotaLimit?: string;
+  silentQuotaLimitAt?: string;
+  silentQuotaLimitTier?: string;
+  silentQuotaLimitTierAt?: string;
+  tiers?: Record<string, string>;
   resetTime?: (ms: number) => string;
   /** One left by itself, rather than removed by another. */
   leaveSelf?: string;
@@ -134,6 +141,10 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string, byID?: string
             return w.reasons?.[e.reason ?? ""] ?? e.reason ?? "";
           case "{time}":
             return e.resets && w.resetTime ? w.resetTime(e.resets) : "";
+          case "{tier}":
+            return w.tiers?.[e.tier ?? ""] ?? e.tier ?? "";
+          case "{limit}":
+            return e.limit !== undefined ? String(e.limit) : "";
           case "{added}":
             return { people: e.added ?? [] };
           case "{removed}":
@@ -173,6 +184,16 @@ export function eventParts(e: ChEvent, w: EventWords, by?: string, byID?: string
       } else if (e.reason === "额度用完") {
         const time = e.resets && w.resetTime ? w.resetTime(e.resets) : "";
         out = fill(time && w.silentQuotaAt ? w.silentQuotaAt : (w.silentQuota ?? w.silentWhy));
+      } else if (e.reason === "quota_grace") {
+        const time = e.resets && w.resetTime ? w.resetTime(e.resets) : "";
+        out = fill(time && w.silentQuotaGraceAt ? w.silentQuotaGraceAt : (w.silentQuotaGrace ?? w.silentWhy));
+      } else if (e.reason === "quota_limit") {
+        const time = e.resets && w.resetTime ? w.resetTime(e.resets) : "";
+        const hasDetail = !!e.tier && e.limit !== undefined;
+        const tpl = hasDetail
+          ? (time && w.silentQuotaLimitTierAt ? w.silentQuotaLimitTierAt : (w.silentQuotaLimitTier ?? w.silentQuotaLimit))
+          : (time && w.silentQuotaLimitAt ? w.silentQuotaLimitAt : w.silentQuotaLimit);
+        out = fill(tpl ?? w.silentWhy);
       } else {
         out = fill(e.reason ? w.silentWhy : w.silent);
       }

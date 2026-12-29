@@ -1,6 +1,8 @@
 // The thinking effort as a slider of stops (Codex's), in the model key's panel: dragged, tapped on
 // the track or moved with the keys, it snaps to a level; only a level let go of is sent. The fill is
 // a jelly in 通用渐变's hues (chat/liquid.ts, drawn by chat/liquidpaint.ts; kumo, 2026-12-23).
+// LiquidTrack is shared by EffortSlider (discrete stops with notches) and QuotaLimitSlider
+// (continuous 0..99% + unlimited at right end, kumo #110, Mr_Yaeko #125).
 import { effortAt } from "../splash/figure";
 import { Slider } from "@base-ui/react/slider";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
@@ -34,44 +36,51 @@ export function restAt(levels: string[], level?: string): { i: number; known: bo
 /** The keys the slider moves by: kept from the menu around it, whose list would move on them too. */
 const SLIDER_KEY = /^(Arrow|Page|Home$|End$)/;
 
-/** The effort slider. value: the level in use (set, or the agent's own); set sends one, and says
- *  whether it was taken: till the session's state says so, the slider stays where it was let go.
- *  aside: what sits at the track's right (UltraCode's switch); tag: words before the level's name
- *  (UltraCode, when on). */
-/** bare: no line of words over the track (the phone's layout under a list of models: a rule over
- *  it says what it is, kumo 2026-11-25). page: a line of a page of rows (a role's, roleboard.tsx),
- *  its words as the rows' are, the splash behind not moved by it. loose: value is the level a
- *  start would run at, not one set: let go of there, it is set. compact: flush 20px track for
- *  AgentCard (kumo, 2026-12-21). */
-export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose, compact }: { levels: string[]; value?: string; set: (level: string) => Promise<boolean>; aside?: ReactNode; tag?: ReactNode; bare?: boolean; page?: boolean; loose?: boolean; compact?: boolean }) {
-  useLang();
-  const [want, setWant] = useState<string | null>(null);
-  const [drag, setDrag] = useState<number | null>(null);
-  if (want !== null && value === want) setWant(null);
-  const rest = restAt(levels, want ?? value);
-  const i = drag ?? rest.i;
-  const known = rest.known || drag !== null;
-  const n = levels.length;
-  const frac = n > 1 ? i / (n - 1) : 0;
-  // The splash behind, where there is one, goes with the level (splash/).
-  useEffect(() => void (known && !page && effortAt(levels[i] ?? "", frac)), [i, known]);
+/** Shared jelly-filled slider track and floating white knob used by both EffortSlider and QuotaLimitSlider. */
+export function LiquidTrack({
+  value,
+  min = 0,
+  max,
+  step = 1,
+  stops,
+  dots,
+  activeDot,
+  compact,
+  ariaLabel,
+  getAriaValueText,
+  onValueChange,
+  onValueCommitted,
+}: {
+  value: number;
+  min?: number;
+  max: number;
+  step?: number;
+  stops?: number;
+  dots?: readonly string[];
+  activeDot?: number;
+  compact?: boolean;
+  ariaLabel: string;
+  getAriaValueText: (formatted: string, value: number) => string;
+  onValueChange: (v: number) => void;
+  onValueCommitted: (v: number) => void;
+}) {
+  const span = Math.max(1, max - min);
+  const frac = Math.max(0, Math.min(1, (value - min) / span));
   const track = useRef<HTMLDivElement>(null);
   const tube = useRef<HTMLSpanElement>(null);
   const liquid = useRef<Flowing>(null);
-  // Where the finger is along the track as it drags the knob (0..1), else null: the knob is drawn
-  // there, not at the stop the slider has it at.
   const held = useRef<number | null>(null);
   const fracNow = useRef(frac);
   fracNow.current = frac;
+  const stopCount = stops ?? Math.min(span + 1, 10);
   useLayoutEffect(() => {
-    liquid.current = flowIn(tube.current!, fracNow.current, n, !!document.querySelector("[data-still]"));
+    liquid.current = flowIn(tube.current!, fracNow.current, stopCount, !!document.querySelector("[data-still]"));
     return () => {
       liquid.current?.stop();
-      liquid.current = null; // a drag may outlast it
+      liquid.current = null;
     };
   }, []);
   useLayoutEffect(() => liquid.current?.aim(frac, held.current), [frac]);
-  // A tap glides to the stop under it; only a drag has the knob under the pointer.
   const down = (e: ReactPointerEvent) => {
     if (e.button !== 0 || !e.isPrimary) return;
     const { left, width, height } = track.current!.getBoundingClientRect(), from = e.clientX, id = e.pointerId;
@@ -92,6 +101,62 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
     addEventListener("pointerup", up, { signal: over.signal });
     addEventListener("pointercancel", up, { signal: over.signal });
   };
+  const dotCount = dots?.length ?? 0;
+  return (
+    <Slider.Root
+      thumbAlignment="edge-client-only"
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      onValueChange={(v) => onValueChange(v as number)}
+      onValueCommitted={(v) => onValueCommitted(v as number)}
+      aria-label={ariaLabel}
+      {...focusRing}
+      className="group/effort min-w-0"
+    >
+      <Slider.Control onPointerDownCapture={down} className={cn("relative flex cursor-grab touch-none items-center data-dragging:cursor-grabbing", compact ? "h-6 pointer-coarse:h-9" : "h-7 pointer-coarse:h-10")}>
+        <Slider.Track ref={track} data-track className="relative h-(--eh) w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]">
+          <span aria-hidden data-tint-surface="" className="pointer-events-none absolute inset-0" style={{ "--frac": frac } as CSSProperties}>
+            {dots &&
+              dots.map((l, k) => (
+                <span
+                  key={l}
+                  className={cn("absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-(--dur-2)", k === activeDot ? "bg-transparent" : "bg-ink-4")}
+                  style={{ left: `calc(var(--eh) / 2 + (100% - var(--eh)) * ${dotCount > 1 ? k / (dotCount - 1) : 0})` }}
+                />
+              ))}
+            <span ref={tube} className="effort-tube absolute inset-0 rounded-full" />
+            <span className="effort-knob group-data-in/effort:outline-2 group-data-in/effort:outline-offset-1 group-data-in/effort:outline-ink-3" />
+          </span>
+          <Slider.Thumb getAriaValueText={getAriaValueText} aria-label={ariaLabel} className="size-(--eh) opacity-0 outline-none" />
+        </Slider.Track>
+      </Slider.Control>
+    </Slider.Root>
+  );
+}
+
+/** The effort slider. value: the level in use (set, or the agent's own); set sends one, and says
+ *  whether it was taken: till the session's state says so, the slider stays where it was let go.
+ *  aside: what sits at the track's right (UltraCode's switch); tag: words before the level's name
+ *  (UltraCode, when on).
+ *  bare: no line of words over the track (the phone's layout under a list of models: a rule over
+ *  it says what it is, kumo 2026-11-25). page: a line of a page of rows (a role's, roleboard.tsx),
+ *  its words as the rows' are, the splash behind not moved by it. loose: value is the level a
+ *  start would run at, not one set: let go of there, it is set. compact: flush 20px track for
+ *  AgentCard (kumo, 2026-12-21). */
+export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose, compact }: { levels: string[]; value?: string; set: (level: string) => Promise<boolean>; aside?: ReactNode; tag?: ReactNode; bare?: boolean; page?: boolean; loose?: boolean; compact?: boolean }) {
+  useLang();
+  const [want, setWant] = useState<string | null>(null);
+  const [drag, setDrag] = useState<number | null>(null);
+  if (want !== null && value === want) setWant(null);
+  const rest = restAt(levels, want ?? value);
+  const i = drag ?? rest.i;
+  const known = rest.known || drag !== null;
+  const n = levels.length;
+  const frac = n > 1 ? i / (n - 1) : 0;
+  // The splash behind, where there is one, goes with the level (splash/).
+  useEffect(() => void (known && !page && effortAt(levels[i] ?? "", frac)), [i, known]);
   const commit = (k: number) => {
     setDrag(null);
     const level = levels[k];
@@ -123,24 +188,67 @@ export function EffortSlider({ levels, value, set, aside, tag, bare, page, loose
           </span>
         </div>
         {aside && !bare && name}
-        <Slider.Root thumbAlignment="edge-client-only" value={i} min={0} max={n - 1} step={1} onValueChange={(v) => (v !== i && buzz(), setDrag(v as number))} onValueCommitted={(v) => commit(v as number)} aria-label={t("composer.effort")} {...focusRing} className="group/effort min-w-0">
-          <Slider.Control onPointerDownCapture={down} className={cn("relative flex cursor-grab touch-none items-center data-dragging:cursor-grabbing", compact ? "h-6 pointer-coarse:h-9" : "h-7 pointer-coarse:h-10")}>
-            <Slider.Track ref={track} data-track className="relative h-(--eh) w-full rounded-full bg-fill-2 shadow-[inset_0_1px_2px_oklch(0_0_0/0.12)]">
-              <span aria-hidden data-tint-surface="" className="pointer-events-none absolute inset-0" style={{ "--frac": frac } as CSSProperties}>
-                {/* The stops: notches on the line the knob's middle runs along. */}
-                {levels.map((l, k) => (
-                  <span key={l} className={cn("absolute top-1/2 size-1 -translate-1/2 rounded-full transition-colors duration-(--dur-2)", k === i ? "bg-transparent" : "bg-ink-4")} style={{ left: `calc(var(--eh) / 2 + (100% - var(--eh)) * ${n > 1 ? k / (n - 1) : 0})` }} />
-                ))}
-                <span ref={tube} className="effort-tube absolute inset-0 rounded-full" />
-                <span className="effort-knob group-data-in/effort:outline-2 group-data-in/effort:outline-offset-1 group-data-in/effort:outline-ink-3" />
-              </span>
-              {/* What the keys and a screen reader take; drawn by the knob above, which glides. */}
-              <Slider.Thumb getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")} aria-label={t("composer.effort")} className="size-(--eh) opacity-0 outline-none" />
-            </Slider.Track>
-          </Slider.Control>
-        </Slider.Root>
+        <LiquidTrack
+          value={i}
+          min={0}
+          max={Math.max(0, n - 1)}
+          step={1}
+          stops={n}
+          dots={levels}
+          activeDot={i}
+          compact={compact}
+          ariaLabel={t("composer.effort")}
+          getAriaValueText={(_, v) => (known ? levelName(levels[v] ?? "") : "")}
+          onValueChange={(v) => (v !== i && buzz(), setDrag(v))}
+          onValueCommitted={(v) => commit(v)}
+        />
         {aside && <span className="justify-self-center">{aside}</span>}
       </div>
+    </div>
+  );
+}
+
+/** Continuous 0..99% quota limit slider (100 = unlimited), reusing LiquidTrack's exact jelly tube & white knob. */
+export function QuotaLimitSlider({
+  value,
+  onChange,
+  onCommit,
+  ariaLabel,
+}: {
+  /** 0..99% cap, or undefined for unlimited (rests at 100). */
+  value: number | undefined;
+  onChange?: (cap: number | undefined) => void;
+  onCommit: (cap: number | undefined) => void;
+  ariaLabel: string;
+}) {
+  useLang();
+  const [drag, setDrag] = useState<number | null>(null);
+  const rest = value === undefined ? 100 : Math.max(0, Math.min(99, Math.round(value)));
+  const cur = drag ?? rest;
+  const toCap = (v: number) => (v >= 100 ? undefined : Math.max(0, Math.min(99, Math.round(v))));
+  return (
+    <div
+      className="effort-slider select-none [-webkit-touch-callout:none]"
+      onKeyDown={(e) => SLIDER_KEY.test(e.key) && e.stopPropagation()}
+      style={{ "--eh": "24px" } as CSSProperties}
+    >
+      <LiquidTrack
+        value={cur}
+        min={0}
+        max={100}
+        step={1}
+        stops={11}
+        ariaLabel={ariaLabel}
+        getAriaValueText={(_, v) => (v >= 100 ? t("quota.unlimited") : `${v}%`)}
+        onValueChange={(v) => {
+          setDrag(v);
+          onChange?.(toCap(v));
+        }}
+        onValueCommitted={(v) => {
+          setDrag(null);
+          onCommit(toCap(v));
+        }}
+      />
     </div>
   );
 }

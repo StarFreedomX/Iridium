@@ -281,12 +281,14 @@ agent 用 `ir sh /@ir/<电脑>@<节点>/[目录] -- 命令`（或 `<电脑>@<节
 - `PUT /v1/internal/settings` 带 `SettingsPatch`，只改给了的项；`modes` 里给 `""` 是去掉那个 agent 的。时长不对、agent 没有这个模式回 400。
 - 先读配置文件，只改这几项再写回（文件里别的照旧），同时改内存：空闲回收下次判断时就用新的，审批模式从下一次拉起起。
 - 会话自己的设置（库里的）照样盖过这里的。
+- `quotaLimits`（订阅额度上限，仅 Master 可读写，非 Master 改回 403）：按本机订阅周/月窗口（`agent`、`provider`、`account`、`group`、`model`，不含 5 小时 `session` 窗口）存模式（`off` / `step` 阶段 / `linear` 线性）、三档上限（`caps.{basic,admin,all}`，0–99 或省略不限）和 `overdraftPercent`（任务宽限 %）。`PUT` 仅传 `quotaLimit` 单条原子合并（并发改两项不互盖）。
 - `reserve`（为系统预留）：`memory`（MB）和 `cpu`（核）各有 `now` 生效的、`auto` 按机器算的、`max` 最多能设的（一半）、`total` 机器的、`set` 是否手动设过；不能限制的那项全是 0（macOS 的 `cpu`），两项都不能限制（没有 systemd 用户管理器的 Linux）时没有 `reserve`。`PUT` 带 `{"reserve": {"memoryMB": 4096, "cpuCores": 2}}`，给哪项改哪项，`0` 不预留，`-1` 恢复自动，超出范围 400；马上生效。见 `docs/deploy.md`“为系统预留”。
 
 ## 崩溃和额度用完
 
 - 崩溃：Iridium 没要求的退出（非 0、信号、托管进程没了），状态停在 `error`，挂着的提问作废，队列暂停；下一条消息再拉起。
 - 额度用完：之后的消息照常直接发给它，不进队列。本机会话在收到额度恢复时间后由 relay 登记定时续跑（Claude、Codex、pi、agy；跨节点和 dsh 不自动续跑，见 `docs/inputs.md`）。若同一频道后续已正常完成一轮，会撤掉该频道待触发的纯额度续跑。频道事件带 `reason: "额度用完"` 与可选 `resets`（毫秒时间戳），网页按浏览者时区显示恢复时间；已自行说出原因的（Claude、Codex、agy）不重复发提示。
+- 订阅额度上限：Master 为本机订阅设了上限时，成员/管理员按后端统一算出的各档估算自用占比判断，「全部」按窗口总水位判断，查不到来源的只计入「全部」。新回合被拦时不封频道发言、不拦运行中插话与 `/model`/`/context` 等本地命令（`/compact` 仍拦），回写含恢复钟点的提示并保留原归属人登记定时续跑；运行中回合在任务宽限内不停，触顶时停止并合发单条带 `resets` 的停止事件。Master 放宽或关闭上限时，只唤醒因本功能暂停且当前已放行的任务，不动官方额度耗尽的等待。
 
 ## 卡片（`Card`）
 
@@ -395,7 +397,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `GET /v1/internal/home` | → `Home` | 主页的数字，谁都能取（访客、应用、agent 也行；kumo，2026-12-07：这些东西没什么不能看的）：近 7 天每天全部的 token（`days[].tokens`，同 `scope=used` 含跨节点用量，输入、输出、缓存读写合计，今天在最后；可选 `?offset=<东偏秒数>` 按调用方时钟分日，不带按服务器）、额度窗口（`quota[]`：`agent`、`group`、`model`、`percent`，名字网页按 `windowName` 起；别的 Iridium 的，只向给了看的人 agent 的那些要）、电脑数和在线数（含 Iridium 这台）、在线的登录数、版本；还有在线的登录（`online[]`，最近见到的在前，最多 8 个：`id` 即 `app/login`、`name`、`avatar` 带版本，没有别的字段；kumo，2026-12-08：主页曲线上走的是在线的人）。不带路径、会话 |
 | `POST /v1/internal/quota/refresh` | `{agent}` → `Quota` | 现在读一次这个 agent 的额度，至多等 20 秒，答的是读完后的 `Quota`。管理权 |
 | `POST /v1/internal/usage/reassign` | `{from: [ID], to, opener?}` → `{moved}` | 把记在 `from`（记录里的 ID：`""` 来源不明、已删除的；0.2.115 前的 `local`、`Iridium` 升级时已改记给人）名下的用量改记到 `to`（ID、名字或 `me`）；`opener`：会话是某个登录开的，记给那个登录。只有管理的人，agent 的 `ir` 不行；不能撤回 |
-| `GET /v1/internal/quota` | → `Quota` | 每个 agent 一个账号：它现在登录的那个（kumo，2026-12-09；按 agent 自己的登录文件认，`agentlogin` 的账号标记，读到时记在 `quota.json` 里），这个账号还没读过、或认不出登录（dsh；登录在钥匙串里、没有登录文件的 agy）时给最近读到的那个；别的账号的照样存着，换回去就给它。账号（Claude：邮箱和套餐）的额度窗口或余额（dsh）、读到的时间 `at`、`live`（有进程在跑）。能读到的：Claude 5 小时、7 天和单个模型的窗口；Codex 各窗口；agy 按模型组；OpenCode Go 按 5 小时、周和账单月（按下次重置时间回推一个月估算来源，退出登录后不显示旧额度）；dsh 余额；pi 没有。每个窗口有它是什么时候的数 `at`（读到时；Claude 用上一次回答的响应头答时是那次回答的时间，用自己的快照答时不知道，没有 `at`）；Claude 或 OpenCode Go 只读到部分窗口时，缺的和比存着的旧的沿用上次的，标 `cached`，过了重置时间 `percent` 为 0；套餐（`planType`，即 `get_usage` 的 `subscription_type`，没有时比 `plan`）变了就不沿用；套餐不知道时只沿用到重置时间或读到后 6 小时。不推送：网页每分钟取一次，取不到就显示上次读到是多久前（kumo，2026-11-24）。管理权。加 `scope=used` 可取本机及在线 Link 共享的额度窗口；`node` 标识远端，`otherTokens` 是窗口内其他来源的 token 总数。可带与用量请求相同的 `offset`（UTC 以东秒数）。 |
+| `GET /v1/internal/quota` | → `Quota` | 每个 agent 一个账号：它现在登录的那个（kumo，2026-12-09；按 agent 自己的登录文件认，`agentlogin` 的账号标记，读到时记在 `quota.json` 里），这个账号还没读过、或认不出登录（dsh；登录在钥匙串里、没有登录文件的 agy）时给最近读到的那个；别的账号的照样存着，换回去就给它。账号（Claude：邮箱和套餐）的额度窗口或余额（dsh）、读到的时间 `at`、`live`（有进程在跑）。能读到的：Claude 5 小时、7 天和单个模型的窗口；Codex 各窗口；agy 按模型组；OpenCode Go 按 5 小时、周和账单月（按下次重置时间回推一个月估算来源，退出登录后不显示旧额度）；dsh 余额；pi 没有。每个窗口有它是什么时候的数 `at`（读到时；Claude 用上一次回答的响应头答时是那次回答的时间，用自己的快照答时不知道，没有 `at`）；Claude 或 OpenCode Go 只读到部分窗口时，缺的和比存着的旧的沿用上次的，标 `cached`，过了重置时间 `percent` 为 0；套餐（`planType`，即 `get_usage` 的 `subscription_type`，没有时比 `plan`）变了就不沿用；套餐不知道时只沿用到重置时间或读到后 6 小时。不推送：网页每分钟取一次，取不到就显示上次读到是多久前（kumo，2026-11-24）。管理权。窗口带后端统一算出的 `shares`（各来源占比，含 `via` 保留经 Link 来的人的归属，供用量页直接渲染）、`linearProgress`（线性模式进度）及按查看者身份算出的 `limit`（真实上限 `limitPercent`、阻挡起点 `veilPercent`、状态 `phase` 与恢复时间 `unlockAt`）。加 `scope=used` 可取本机及在线 Link 共享的额度窗口；`node` 标识远端，`otherTokens` 是窗口内其他来源的 token 总数。可带与用量请求相同的 `offset`（UTC 以东秒数）。 |
 
 ## 配对
 

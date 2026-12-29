@@ -187,6 +187,9 @@ type Driver interface {
 	// RunsItself says whether text is one the driver runs itself rather than writes as words
 	// (Codex's and pi's /compact): the agent's record keeps no line of it.
 	RunsItself(text string) bool
+	// LocalCommand says whether text is a command this driver executes locally without starting
+	// a quota-spending model turn (never /compact, skills, or arbitrary prompt text).
+	LocalCommand(text string) bool
 	// SetEffort sets the thinking effort of the running process (Caps.Effort).
 	SetEffort(ctx context.Context, level string) error
 	// SetUltracode turns Claude's ultracode on or off on the running process, the effort level

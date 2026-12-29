@@ -11,7 +11,7 @@ import { useQuery } from "../api/query";
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { SessionState as LiveSession } from "../api/types.gen";
 import { api } from "../api/client";
-import type { Agent, AgentQuota, Attached, Context, ContextCategory, InputTokens, Model, Preset, QuotaCredits, QuotaWindow } from "../api/types.gen";
+import type { Agent, AgentQuota, Attached, Context, ContextCategory, InputTokens, Model, Preset, QuotaCredits, QuotaLimitState, QuotaWindow } from "../api/types.gen";
 import { parse, type El } from "../satori";
 import { useAgent, useHostAccess } from "../data";
 import { t, useLang } from "../i18n";
@@ -339,6 +339,87 @@ export function barRows<W extends { group: string; model?: string; percent?: num
  *  the home page's capsule): up to two rows (barRows), omitting empty rows so single-window
  *  agents (e.g. weekly-only Codex) do not show a blank placeholder bar; a row of several windows
  *  draws shorter bars side by side; each fill gliding to its new percent; faded when stale. */
+/** Hazy outer blocker veil on the right side of a quota bar starting at limit.veilPercent,
+ *  plus a warm amber overdraft slice when a running turn is within grace (kumo #77, #114). */
+export function QuotaLimitVeil({ limit, percent, picked }: { limit?: QuotaLimitState; percent: number; picked?: boolean }) {
+  if (!limit) return null;
+  const veil = Math.max(0, Math.min(100, limit.veilPercent));
+  const pct = Math.max(0, Math.min(100, percent));
+  const over = limit.phase === "overdraft" && pct > veil;
+  return (
+    <>
+      {veil < 100 && (
+        <span
+          aria-hidden
+          data-quota-veil=""
+          className={cn(
+            "pointer-events-none absolute inset-y-0 right-0",
+            picked
+              ? "border-l border-[#fff]/55 bg-[#fff]/24"
+              : "border-l border-ink/25 bg-ink/[0.11] dark:border-ink/30 dark:bg-ink/[0.18]",
+          )}
+          style={{
+            left: `${veil}%`,
+            backgroundImage: picked
+              ? "repeating-linear-gradient(-45deg, transparent 0 2px, rgb(255 255 255 / 0.16) 2px 4px)"
+              : "repeating-linear-gradient(-45deg, transparent 0 2px, oklch(from var(--ink) l c h / 0.08) 2px 4px)",
+          }}
+        />
+      )}
+      {over && (
+        <span
+          aria-hidden
+          data-quota-overdraft=""
+          className="pointer-events-none absolute inset-y-0 bg-need"
+          style={{ left: `${veil}%`, width: `${Math.min(100 - veil, pct - veil)}%` }}
+        />
+      )}
+    </>
+  );
+}
+
+function tierLabel(tier: string | undefined): string {
+  if (tier === "basic") return t("quota.tierBasic");
+  if (tier === "admin") return t("quota.tierAdmin");
+  return t("quota.tierAll");
+}
+
+function formatWaitShort(unlockAt: number, lang: string): string {
+  const mins = Math.max(1, Math.ceil((unlockAt - Date.now()) / 60_000));
+  const days = Math.floor(mins / (24 * 60));
+  const hours = Math.floor((mins % (24 * 60)) / 60);
+  const rem = mins % 60;
+  if (lang === "en") {
+    if (days > 0) return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+    if (hours > 0) return rem > 0 ? `${hours}h ${rem}m` : `${hours}h`;
+    return `${rem}m`;
+  }
+  if (days > 0) return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`;
+  if (hours > 0) return rem > 0 ? `${hours} 小时 ${rem} 分钟` : `${hours} 小时`;
+  return `${rem} 分钟`;
+}
+
+/** Concise status note for a window's real effective limit (always reports real limitPercent, never veilPercent). */
+export function quotaLimitNote(limit: QuotaLimitState | undefined, lang: string): string {
+  if (!limit || limit.limitPercent === undefined) return "";
+  const lim = Math.round(limit.limitPercent);
+  const tier = tierLabel(limit.reasonTier || limit.tier);
+  if (limit.phase === "hardcut") {
+    return (limit.overdraftPercent ?? 0) > 0 ? t("quota.hardCut") : t("quota.hardCutLimit", { tier, limit: lim });
+  }
+  if (limit.phase === "overdraft" && (limit.overdraftPercent ?? 0) > 0) {
+    const over = Math.max(1, Math.round(limit.overPercent ?? 0));
+    return t("quota.overdraft", { over, max: limit.overdraftPercent! });
+  }
+  if (limit.phase === "blocked") {
+    if (limit.unlockAt && limit.unlockAt > Date.now()) {
+      return t("quota.limitBlocked", { tier, limit: lim, time: formatWaitShort(limit.unlockAt, lang) });
+    }
+    return t("quota.limitBlockedShort", { tier, limit: lim });
+  }
+  return t("quota.limitNote", { tier, limit: lim });
+}
+
 export function MiniBars({ q, windows, stale, className, width = 36, bar = 3 }: { q: Pick<AgentQuota, "agent" | "provider" | "account">; windows: QuotaWindow[]; stale: boolean; className?: string; width?: number; bar?: number }) {
   const rows = barRows(windows).filter((row) => row.length > 0);
   return (
@@ -350,6 +431,7 @@ export function MiniBars({ q, windows, stale, className, width = 36, bar = 3 }: 
             return (
               <span key={quotaKey(q, w)} className="relative block min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2" style={{ height: bar }}>
                 <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
+                <QuotaLimitVeil limit={w.limit} percent={w.percent} />
               </span>
             );
           })}
@@ -428,6 +510,9 @@ export function QuotaDetail({ q, windows, live, session, model, toUsage }: { q: 
           const [fill, text] = quotaTone(pct);
           const name = windowName(q.agent, w, q.provider);
           const note = windowNote(w, lang);
+          const limNote = quotaLimitNote(w.limit, lang);
+          const fullNote = [note, limNote].filter(Boolean).join(" · ");
+          const overTone = w.limit?.phase === "overdraft" || w.limit?.phase === "hardcut" ? "text-need" : w.limit?.phase === "blocked" ? "text-ink-2" : "text-ink-3";
           return (
             <li key={quotaKey(q, w)} className="grid gap-1.5">
               <div className="flex items-baseline justify-between gap-3 text-sm">
@@ -437,8 +522,9 @@ export function QuotaDetail({ q, windows, live, session, model, toUsage }: { q: 
               <span role="meter" aria-label={name} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} className="relative block h-1.5 overflow-hidden rounded-full bg-fill-2">
                 {/* Read again, the fill glides to the new percent. */}
                 <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-[transform,background-color] duration-(--dur-3) ease-(--ease-out)", pct >= 80 ? fill : "bg-ink-2")} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
+                <QuotaLimitVeil limit={w.limit} percent={w.percent} />
               </span>
-              {note && <span className="text-xs text-ink-3 tabular-nums">{note}</span>}
+              {fullNote && <span className={cn("text-xs tabular-nums", overTone)}>{fullNote}</span>}
             </li>
           );
         })}
@@ -538,6 +624,7 @@ export function QuotaBars({ agent, machine, session, usageAt, live, using, open,
                         {/* Shorter as the composer narrows (its @container): the row fits, not scrolled. */}
                         <span className="relative h-1 w-9 overflow-hidden rounded-full bg-fill-2 @max-lg:w-6 @max-md:w-4">
                           <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", fill)} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
+                          <QuotaLimitVeil limit={w.limit} percent={w.percent} />
                         </span>
                         <span className={cn("text-xs tabular-nums", text)}>{pct}%</span>
                       </span>
@@ -622,6 +709,7 @@ export function CardQuotaBars({ agent, using, local, node, picked, phone }: { ag
                   className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", fill)}
                   style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }}
                 />
+                <QuotaLimitVeil limit={w.limit} percent={w.percent} picked={picked} />
               </span>
             );
           })}
@@ -683,6 +771,7 @@ export function QuotaSummary({ q, windows, balance, credits, stale }: { q: Agent
             </span>
             <span className="relative h-[3px] w-full overflow-hidden rounded-full bg-fill-2">
               <span className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", fill)} style={{ transform: `scaleX(${Math.min(100, pct) / 100})` }} />
+              <QuotaLimitVeil limit={w.limit} percent={w.percent} />
             </span>
           </span>
         );
