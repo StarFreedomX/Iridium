@@ -901,40 +901,73 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 	allPersonMentions := buildPersonMentions(people)
 
 	var targets []channel.WaitWho
-	seenTarget := map[string]bool{}
+	targetIdx := map[string]int{}
+	appendSummary := func(prev, add string) string {
+		add = head(strings.TrimSpace(add), 200)
+		if add == "" {
+			return prev
+		}
+		if prev == "" || prev == add {
+			return cmp.Or(prev, add)
+		}
+		for _, part := range strings.Split(prev, "；") {
+			if part == add {
+				return prev
+			}
+		}
+		return head(prev+"；"+add, 200)
+	}
+	joinDistinct := func(items []string) string {
+		var joined string
+		for _, it := range items {
+			joined = appendSummary(joined, it)
+		}
+		return joined
+	}
 
-	addAgent := func(a deliver.Agent) {
-		if a.Session == "" || a.Session == session || seenTarget[a.Member] {
+	addAgent := func(a deliver.Agent, summary string) {
+		if a.Session == "" || a.Session == session {
 			return
 		}
-		seenTarget[a.Member] = true
+		if idx, ok := targetIdx[a.Member]; ok {
+			targets[idx].Text = appendSummary(targets[idx].Text, summary)
+			return
+		}
+		targetIdx[a.Member] = len(targets)
 		plan.Agents = append(plan.Agents, a.Session)
 		w := channel.WaitWho{
 			ID:     a.Member,
 			Name:   cmp.Or(a.Call, a.Session),
 			Kind:   "agent",
 			Avatar: s.AgentAvatar(a.Session),
+			Text:   head(strings.TrimSpace(summary), 200),
 		}
 		if ast, err := s.ss.State(a.Session); err == nil {
 			w.Color = string(ast.Color)
 		}
 		targets = append(targets, w)
 	}
-	addPerson := func(p person) {
-		if p.member == "" || seenTarget[p.member] {
+	addPerson := func(p person, summary string) {
+		if p.member == "" {
 			return
 		}
-		seenTarget[p.member] = true
+		if idx, ok := targetIdx[p.member]; ok {
+			targets[idx].Text = appendSummary(targets[idx].Text, summary)
+			return
+		}
+		targetIdx[p.member] = len(targets)
 		needFor = append(needFor, p.member)
-		targets = append(targets, s.waitPersonOf(ch, p.member))
+		w := s.waitPersonOf(ch, p.member)
+		w.Text = head(strings.TrimSpace(summary), 200)
+		targets = append(targets, w)
 	}
-	addMention := func(m deliver.Mention) {
+	addMention := func(m deliver.Mention, summary string) {
 		if a, ok := agentByMember[m.ID]; ok {
-			addAgent(a)
+			addAgent(a, summary)
 			return
 		}
 		if p, ok := personByMember[m.ID]; ok {
-			addPerson(p)
+			addPerson(p, summary)
 		}
 	}
 
@@ -987,22 +1020,29 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 	}
 
 	var unsure []string // those missing as people are told of them
+	var missingSummaries, namelessSummaries []string
 	for _, wt := range st.Waits {
 		if wt.ID != "" {
 			if a, p := resolveByID(wt.ID); a != nil {
-				addAgent(*a)
+				addAgent(*a, wt.Wait)
 			} else if p != nil {
-				addPerson(*p)
+				addPerson(*p, wt.Wait)
 			} else {
 				plan.Missing, unsure = append(plan.Missing, wt.ID), append(unsure, wt.ID)
+				if wt.Wait != "" {
+					missingSummaries = append(missingSummaries, wt.Wait)
+				}
 			}
 			continue
 		}
 		if wt.Name == "" {
+			if wt.Wait != "" {
+				namelessSummaries = append(namelessSummaries, wt.Wait)
+			}
 			continue
 		}
 		if m, ok, nFound := resolveByName(wt.Name, wt.Platform, wt.HasPlatform); ok {
-			addMention(m)
+			addMention(m, wt.Wait)
 		} else {
 			who := wt.Name
 			if wt.HasPlatform && nFound == 0 {
@@ -1018,13 +1058,17 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 				who += "）"
 			}
 			plan.Missing, unsure = append(plan.Missing, wt.Name), append(unsure, who)
+			if wt.Wait != "" {
+				missingSummaries = append(missingSummaries, wt.Wait)
+			}
 		}
 	}
-	// If a status tag omitted name/id, check whether the message body itself already addressed
-	// channel agent(s) alone with <at .../>; bind the handoff to them rather than notifying a person.
+	namelessText := cmp.Or(joinDistinct(namelessSummaries), head(st.Need, 200))
+	// If a status tag omitted name/id, bind the handoff to the member(s) addressed with <at .../>
+	// in the message body before falling back to historical speakers.
 	if len(targets) == 0 && len(plan.Missing) == 0 && body != "" {
 		var bodyAgents []deliver.Agent
-		bodyHasPerson := false
+		var bodyPeople []person
 		for _, el := range satori.Ats(body) {
 			if el.Attr("type") == "all" || el.Attr("role") != "" {
 				continue
@@ -1033,7 +1077,7 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 				if a, p := resolveByID(id); a != nil {
 					bodyAgents = append(bodyAgents, *a)
 				} else if p != nil {
-					bodyHasPerson = true
+					bodyPeople = append(bodyPeople, *p)
 				}
 				continue
 			}
@@ -1041,43 +1085,71 @@ func (s *Server) planStatus(ch, session, body string, st satori.TurnStatus) rela
 				if m, ok, _ := resolveByName(name, strings.TrimSpace(el.Attr("platform")), el.Has("platform")); ok {
 					if a, isAgent := agentByMember[m.ID]; isAgent {
 						bodyAgents = append(bodyAgents, a)
-					} else if _, isPerson := personByMember[m.ID]; isPerson {
-						bodyHasPerson = true
+					} else if p, isPerson := personByMember[m.ID]; isPerson {
+						bodyPeople = append(bodyPeople, p)
 					}
 				}
 			}
 		}
-		if len(bodyAgents) > 0 && !bodyHasPerson {
-			for _, a := range bodyAgents {
-				addAgent(a)
-			}
+		for _, p := range bodyPeople {
+			addPerson(p, namelessText)
 		}
+		for _, a := range bodyAgents {
+			addAgent(a, namelessText)
+		}
+	}
+	var personTexts, agentTexts []string
+	for _, t := range targets {
+		if t.Text == "" {
+			continue
+		}
+		if t.Kind == "agent" {
+			agentTexts = append(agentTexts, t.Text)
+		} else {
+			personTexts = append(personTexts, t.Text)
+		}
+	}
+	humanNeed := joinDistinct(personTexts)
+	if humanNeed == "" && len(targets) == 0 {
+		humanNeed = namelessText
 	}
 	// The final reply has no sender to retry a misspelled handoff. Tell
 	// the people following the turn and make the intended target explicit.
 	if len(plan.Missing) > 0 {
+		extra := cmp.Or(joinDistinct(missingSummaries), humanNeed, namelessText)
 		msg := "未能确定交接对象 " + strings.Join(unsure, "、")
-		if need != "" {
-			msg += "。" + need
+		if extra != "" {
+			msg += "。" + extra
 		}
 		need = head(msg, 200)
+	} else if len(needFor) > 0 {
+		need = head(cmp.Or(humanNeed, "等待回复"), 200)
+	} else if len(targets) == 0 {
+		need = head(cmp.Or(humanNeed, "等待回复"), 200)
+	} else {
+		need = ""
 	}
 	if len(targets) == 0 || len(plan.Missing) > 0 {
 		for _, m := range s.autoNeedRecipients(c, ch) {
-			if !seenTarget[m] {
-				seenTarget[m] = true
+			if _, exists := targetIdx[m]; !exists {
+				targetIdx[m] = len(targets)
 				needFor = append(needFor, m)
-				targets = append(targets, s.waitPersonOf(ch, m))
+				w := s.waitPersonOf(ch, m)
+				if len(plan.Missing) == 0 {
+					w.Text = need
+				}
+				targets = append(targets, w)
 			}
 		}
+		if len(needFor) > 0 && need == "" {
+			need = "等待回复"
+		}
 	}
-	if len(needFor) > 0 && need == "" {
-		need = "等待回复"
+	waitText := need
+	if waitText == "" && len(agentTexts) > 0 {
+		waitText = head(agentTexts[0], 200)
 	}
-	plan.Wait = &channel.WaitNote{Text: need, Targets: targets}
-	if len(plan.Agents) > 0 && len(needFor) == 0 && len(plan.Missing) == 0 {
-		need = ""
-	}
+	plan.Wait = &channel.WaitNote{Text: waitText, Targets: targets}
 	return plan
 }
 

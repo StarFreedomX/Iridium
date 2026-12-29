@@ -120,7 +120,7 @@ func ExtractStatus(text string) (string, TurnStatus) {
 			}
 			if end := markdown.SpanEnd(text, k, k-i); end >= 0 {
 				if inner := strings.TrimSpace(text[k : end-(k-i)]); onlySpacesSinceNewline(out.String()) &&
-					strings.TrimSpace(text[end:]) == "" && isStatusTag(inner) {
+					strings.TrimSpace(text[end:]) == "" && isStatusTags(inner) {
 					text = text[:i] + inner
 					n = len(text)
 					continue
@@ -212,17 +212,29 @@ func ExtractStatus(text string) (string, TurnStatus) {
 	return strings.TrimRight(out.String(), " \t\r\n"), st
 }
 
-// isStatusTag reports whether s is exactly one <iridium:done/>, <iridium:working/>,
-// <iridium:next ...>...</iridium:next>, or legacy <at ... wait="..."/> tag.
-func isStatusTag(s string) bool {
-	if m := reIridiumTag.FindStringIndex(s); m != nil {
-		return m[1] == len(s)
+// isStatusTags reports whether s consists of one or more <iridium:done/>, <iridium:working/>,
+// <iridium:next ...>...</iridium:next>, or legacy <at ... wait="..."/> tags separated by whitespace.
+func isStatusTags(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
 	}
-	if _, end, ok := scanIridiumNextTag(s); ok {
-		return end == len(s)
+	for len(s) > 0 {
+		if m := reIridiumTag.FindStringIndex(s); m != nil {
+			s = strings.TrimSpace(s[m[1]:])
+			continue
+		}
+		if _, end, ok := scanIridiumNextTag(s); ok {
+			s = strings.TrimSpace(s[end:])
+			continue
+		}
+		if _, _, end, ok := scanStatusAtTag(s); ok {
+			s = strings.TrimSpace(s[end:])
+			continue
+		}
+		return false
 	}
-	_, _, end, ok := scanStatusAtTag(s)
-	return ok && end == len(s)
+	return true
 }
 
 func hasBlankLine(s string) bool {

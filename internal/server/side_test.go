@@ -1155,7 +1155,8 @@ func TestNeedPerSetter(t *testing.T) {
 	l.s.planStatus(ch, a, "", satori.TurnStatus{Has: true}).Apply(0)
 	row(kumo, func(_ api.SideRow, found bool) bool { return !found })
 
-	// Both again; kumo's words clear both.
+	// Both again: a bystander's words clear neither; kumo's words clear only kumo's mark;
+	// seita's words clear seita's mark.
 	if err := l.s.setChannelNeedFor(ch, 0, "等 kumo 确认", a, []string{kumoID}); err != nil {
 		t.Fatal(err)
 	}
@@ -1163,16 +1164,50 @@ func TestNeedPerSetter(t *testing.T) {
 		t.Fatal(err)
 	}
 	row(kumo, waitsOnKumo)
-	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "好了"}, nil)
+	waitsOnSeita := func(r api.SideRow, found bool) bool { return found && r.NeedsMe && r.Needs == "等 Seita 改完" }
+	row(seita, waitsOnSeita)
+
+	// Host ("web") is neither kumo nor seita: both marks stand.
+	l.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": "路过插一句"}, nil)
+	row(kumo, waitsOnKumo)
+	row(seita, waitsOnSeita)
+
+	// kumo replies: kumo's mark clears, seita's mark stands.
+	if code := asWeb(l, kumo, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "我这边确认了"}, nil); code != 200 {
+		t.Fatalf("kumo message.create: %d", code)
+	}
+	row(kumo, func(r api.SideRow, found bool) bool { return !found || !r.NeedsMe })
+	row(seita, waitsOnSeita)
+
+	// seita replies: seita's mark clears too.
+	if code := asWeb(l, seita, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "改完了"}, nil); code != 200 {
+		t.Fatalf("seita message.create: %d", code)
+	}
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if c, _ := l.s.ch.Channel(ch); len(c.Needs) == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
 			c, _ := l.s.ch.Channel(ch)
-			t.Fatalf("a person's words left %+v", c.Needs)
+			t.Fatalf("target person's words left %+v", c.Needs)
 		}
 	}
+
+	// Single mark targeting two people: first speaker drops only itself from For.
+	if err := l.s.setChannelNeedFor(ch, 0, "两人各自确认", a, []string{kumoID, seitaID}); err != nil {
+		t.Fatal(err)
+	}
+	row(kumo, func(r api.SideRow, found bool) bool { return found && r.NeedsMe && r.Needs == "两人各自确认" })
+	row(seita, func(r api.SideRow, found bool) bool { return found && r.NeedsMe && r.Needs == "两人各自确认" })
+	if code := asWeb(l, kumo, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "我同意"}, nil); code != 200 {
+		t.Fatalf("kumo message.create: %d", code)
+	}
+	row(kumo, func(r api.SideRow, found bool) bool { return !found || !r.NeedsMe })
+	row(seita, func(r api.SideRow, found bool) bool { return found && r.NeedsMe && r.Needs == "两人各自确认" })
+	if code := asWeb(l, seita, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "我也同意"}, nil); code != 200 {
+		t.Fatalf("seita message.create: %d", code)
+	}
+	row(seita, func(_ api.SideRow, found bool) bool { return !found })
 }
 
 // A mark on a bound pair's login at the other node is on its login here (oneID, as the web's).
@@ -1311,5 +1346,72 @@ func TestIridiumNextHandoffAndFallback(t *testing.T) {
 	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
 	if prof.Need != "等待回复" || !slices.Contains(prof.NeedFor, aliceID) {
 		t.Fatalf("self-closing next to alice should set default need: need=%q for=%v", prof.Need, prof.NeedFor)
+	}
+
+	// 6) Multiple <iridium:next> tags: per-target summaries preserved, and mixed person + agent
+	//    handoff keeps the person's summary for human Need instead of overwriting with the agent's.
+	bob := l.addPanel("bob")
+	bobID := l.s.personID(bob)
+	l.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", map[string]any{
+		"agent": api.AgentClaude, "cwd": atHost(l.work), "nick": "Gamma",
+	}, &ms)
+	agGamma := ms.Members[len(ms.Members)-1].Session
+
+	clean, st = satori.ExtractStatus("各自推进：\n<iridium:next name=\"Beta\">查权限过滤</iridium:next>\n<iridium:next name=\"Gamma\">查审批卡片</iridium:next>")
+	plan = l.s.planStatus(ch, agAlpha, clean, st)
+	if !slices.Contains(plan.Agents, agBeta) || !slices.Contains(plan.Agents, agGamma) ||
+		plan.Wait == nil || len(plan.Wait.Targets) != 2 ||
+		plan.Wait.Targets[0].Text != "查权限过滤" || plan.Wait.Targets[1].Text != "查审批卡片" {
+		t.Fatalf("multi-agent next plan: agents=%v wait=%+v", plan.Agents, plan.Wait)
+	}
+	plan.Apply(0)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "" {
+		t.Fatalf("multi-agent next should not set human need, got %q", prof.Need)
+	}
+
+	clean, st = satori.ExtractStatus("同步推进：\n<iridium:next name=\"alice\">拍板接口方案</iridium:next>\n<iridium:next name=\"Beta\">先搭前端骨架</iridium:next>")
+	plan = l.s.planStatus(ch, agAlpha, clean, st)
+	if !slices.Contains(plan.Agents, agBeta) || plan.Wait == nil || len(plan.Wait.Targets) != 2 || plan.Wait.Text != "拍板接口方案" {
+		t.Fatalf("mixed person+agent next plan: agents=%v wait=%+v", plan.Agents, plan.Wait)
+	}
+	var created []struct{ ID string }
+	l.wantSat(200, "agent-in:"+agAlpha, "message.create", map[string]any{
+		"channel_id": ch,
+		"_data": map[string]any{
+			"text": "请确认。\n<button>按方案 A</button>\n<iridium:next name=\"alice\">拍板接口方案</iridium:next>",
+		},
+	}, &created)
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "拍板接口方案" || !slices.Equal(prof.NeedFor, []string{aliceID}) {
+		t.Fatalf("alice need not set: need=%q for=%v", prof.Need, prof.NeedFor)
+	}
+	// Bob (not alice) sends a normal message: Alice's need stays.
+	if code := asWeb(l, bob, "POST", "/v1/message.create", map[string]any{"channel_id": ch, "content": "我不急"}, nil); code != 200 {
+		t.Fatalf("bob message.create: %d (bobID=%s)", code, bobID)
+	}
+	prof = api.Profile{}
+	l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+	if prof.Need != "拍板接口方案" || !slices.Equal(prof.NeedFor, []string{aliceID}) {
+		t.Fatalf("bystander bob cleared alice's need: need=%q for=%v", prof.Need, prof.NeedFor)
+	}
+	// Collaborator Bob explicitly clicks the quick-reply <choice> button on that message: clears it.
+	if code := asWeb(l, bob, "POST", "/v1/message.create", map[string]any{
+		"channel_id": ch,
+		"content":    `<choice of="` + created[0].ID + `"/>按方案 A`,
+	}, nil); code != 200 {
+		t.Fatalf("bob choice message.create: %d", code)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		prof = api.Profile{}
+		l.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/profile", nil, &prof)
+		if prof.Need == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("collaborator choice click did not clear need: %+v", prof)
+		}
 	}
 }

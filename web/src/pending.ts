@@ -3,16 +3,19 @@
 // before the change (on its way as it was sent) does not draw the row back as it was, then
 // changed again. Undone, and said, only if the server refused it. A row being made (the "+")
 // stands in its place at once, under the id it will have once the server has made it.
-import { api } from "./api/client";
-import type { NodeRows, Session, SessionPatch, Side, SideRow } from "./api/types.gen";
+import { api, currentMemberID } from "./api/client";
+import type { ChannelNeed, NodeRows, Session, SessionPatch, Side, SideRow } from "./api/types.gen";
 import { sortList } from "./reorder";
 import { isFar } from "./node";
 import { getCarried, setCarried } from "./store";
+import { oneID } from "./who";
 
 type Change = {
   /** The rows changed, and how. */
   ids: Set<string>;
   patch: Partial<Session>;
+  /** Person member ID (canonical oneID) whose reply drops only itself from scoped channel needs. */
+  answerBy?: string;
   /** A row standing in for one being made, till the list has it; before: the rows listed as it
    *  began (a row of its folder not among them, listed before its id is known, is it). */
   add?: Session;
@@ -20,6 +23,69 @@ type Change = {
   /** Sent and taken by the server: dropped once a list has it (or after LATE). */
   done: boolean;
 };
+
+/** Drop member (and any unscoped need) from s's channel need marks; returns s unchanged when not targeted. */
+export function dropMemberNeed(s: Session, member: string): Session {
+  if (!s.needs) return s;
+  const who = member ? oneID(member) : "";
+  const all: ChannelNeed[] = [
+    {
+      needs: s.needs,
+      ...(s.needsFor ? { needsFor: s.needsFor } : {}),
+      ...(s.needsNames ? { needsNames: s.needsNames } : {}),
+    },
+    ...(s.needsMore ?? []),
+  ];
+  let changed = false;
+  const kept: ChannelNeed[] = [];
+  for (const n of all) {
+    if (!n.needsFor?.length) {
+      changed = true;
+      continue;
+    }
+    if (!who) {
+      kept.push(n);
+      continue;
+    }
+    const hasNames = n.needsNames?.length === n.needsFor.length;
+    const nextFor: string[] = [];
+    const nextNames: string[] = [];
+    let hit = false;
+    for (let i = 0; i < n.needsFor.length; i++) {
+      const f = n.needsFor[i]!;
+      if (oneID(f) === who) {
+        hit = true;
+      } else {
+        nextFor.push(f);
+        if (hasNames) nextNames.push(n.needsNames![i]!);
+      }
+    }
+    if (!hit) {
+      kept.push(n);
+      continue;
+    }
+    changed = true;
+    if (nextFor.length > 0) {
+      kept.push({
+        needs: n.needs,
+        needsFor: nextFor,
+        ...(hasNames ? { needsNames: nextNames } : n.needsNames ? { needsNames: n.needsNames } : {}),
+      });
+    }
+  }
+  if (!changed) return s;
+  if (!kept.length) {
+    return { ...s, needs: "", needsFor: undefined, needsNames: undefined, needsMore: undefined };
+  }
+  const [first, ...rest] = kept;
+  return {
+    ...s,
+    needs: first!.needs,
+    needsFor: first!.needsFor,
+    needsNames: first!.needsNames,
+    needsMore: rest.length ? rest : undefined,
+  };
+}
 
 /** How long a change taken by the server is drawn over lists that do not have it yet, at most. */
 export const LATE = 10_000;
@@ -52,7 +118,11 @@ function over(list: Session[]): Session[] {
   let moved = false;
   for (const c of changes) {
     if (c.add && !out.some((s) => s.id === c.add!.id || isIt(c, s))) (out = [c.add, ...out]), (moved = true);
-    if (c.ids.size) out = out.map((s) => (c.ids.has(s.id) ? { ...s, ...c.patch } : s));
+    if (c.ids.size) {
+      out = out.map((s) =>
+        !c.ids.has(s.id) ? s : c.answerBy !== undefined ? dropMemberNeed(s, c.answerBy) : { ...s, ...c.patch },
+      );
+    }
     if ("order" in c.patch || "pinned" in c.patch) moved = true;
   }
   // Sorted again as the server sorts it, where a row moved or came.
@@ -75,7 +145,9 @@ export function overNodeRows(nr: NodeRows): NodeRows {
     }
     if (!hit) continue;
     touched = true;
-    channels = channels.map((s) => (c.ids.has(s.id) ? { ...s, ...c.patch } : s));
+    channels = channels.map((s) =>
+      !c.ids.has(s.id) ? s : c.answerBy !== undefined ? dropMemberNeed(s, c.answerBy) : { ...s, ...c.patch },
+    );
   }
   return touched ? { ...nr, channels } : nr;
 }
@@ -83,24 +155,42 @@ export function overNodeRows(nr: NodeRows): NodeRows {
 /** Side inbox/favorites with pending channel need clears drawn over it. */
 export function overSide(side: Side): Side {
   if (!changes.size) return side;
-  const cleared = new Set<string>();
+  const clearedAll = new Set<string>();
+  const answeredMe = new Map<string, Session | undefined>();
+  const me = currentMemberID() ? oneID(currentMemberID()) : "";
+  const curRows = baseList();
   for (const c of changes) {
     if ("needs" in c.patch && none(c.patch.needs) === undefined) {
-      for (const id of c.ids) cleared.add(id);
+      for (const id of c.ids) clearedAll.add(id);
+    } else if (c.answerBy !== undefined && (!me || !c.answerBy || me === c.answerBy)) {
+      for (const id of c.ids) {
+        const cur = curRows?.find((s) => s.id === id) ?? baseNodes()?.channels.find((s) => s.id === id);
+        answeredMe.set(id, cur ? dropMemberNeed(cur, c.answerBy) : undefined);
+      }
     }
   }
-  if (!cleared.size) return side;
+  if (!clearedAll.size && !answeredMe.size) return side;
   const hasReq = new Set((side.requests ?? []).map((q) => q.channel).filter(Boolean));
   let touched = false;
   const strip = (rows: SideRow[]): SideRow[] => {
     if (!rows.length) return rows;
     let changed = false;
     const out = rows.map((r) => {
-      if (!cleared.has(r.id) || !r.needs) return r;
+      if (clearedAll.has(r.id)) {
+        if (!r.needs) return r;
+        changed = true;
+        const next: SideRow = { ...r, needs: undefined, needsNames: undefined, needsMe: undefined };
+        if (next.lamp === "waiting" && !hasReq.has(r.id)) next.lamp = "idle";
+        return next;
+      }
+      if (!answeredMe.has(r.id) || !r.needs) return r;
+      const after = answeredMe.get(r.id);
+      const stillNeeds = after?.needs || undefined;
+      const stillNames = stillNeeds ? after?.needsNames : undefined;
+      const nextLamp = r.lamp === "waiting" && r.needsMe !== false && !hasReq.has(r.id) ? "idle" : r.lamp;
+      if (r.needs === stillNeeds && r.lamp === nextLamp && !r.needsMe) return r;
       changed = true;
-      const next: SideRow = { ...r, needs: undefined, needsNames: undefined };
-      if (next.lamp === "waiting" && !hasReq.has(r.id)) next.lamp = "idle";
-      return next;
+      return { ...r, needs: stillNeeds, needsNames: stillNames, needsMe: undefined, lamp: nextLamp };
     });
     if (changed) touched = true;
     return changed ? out : rows;
@@ -110,14 +200,30 @@ export function overSide(side: Side): Side {
     let changed = false;
     const out: SideRow[] = [];
     for (const r of needs) {
-      if (!cleared.has(r.id) || !r.needs) {
-        out.push(r);
+      if (clearedAll.has(r.id) && r.needs) {
+        changed = true;
+        if (r.at === "me" || hasReq.has(r.id)) {
+          out.push({ ...r, needs: undefined, needsNames: undefined, needsMe: undefined, asked: hasReq.has(r.id) || undefined, lamp: hasReq.has(r.id) ? r.lamp : "idle" });
+        }
         continue;
       }
-      changed = true;
-      if (r.at === "me" || hasReq.has(r.id)) {
-        out.push({ ...r, needs: undefined, needsNames: undefined, asked: hasReq.has(r.id) || undefined, lamp: hasReq.has(r.id) ? r.lamp : "idle" });
+      if (answeredMe.has(r.id) && r.needs && r.needsMe !== false) {
+        changed = true;
+        const after = answeredMe.get(r.id);
+        const stillNeeds = after?.needs || undefined;
+        if (r.at === "me" || hasReq.has(r.id)) {
+          out.push({
+            ...r,
+            needs: stillNeeds,
+            needsNames: stillNeeds ? after?.needsNames : undefined,
+            needsMe: undefined,
+            asked: hasReq.has(r.id) || undefined,
+            lamp: hasReq.has(r.id) ? r.lamp : "idle",
+          });
+        }
+        continue;
       }
+      out.push(r);
     }
     if (changed) {
       touched = true;
@@ -136,16 +242,23 @@ export function overSide(side: Side): Side {
 const isIt = (c: Change, s: Session) => !!c.before && c.add!.id.startsWith(MAKING) && !c.before.has(s.id) && !!s.channel && (!c.add!.cwd && c.add!.workspace ? s.workspace === c.add!.workspace : s.cwd === c.add!.cwd) && (s.computer ?? "") === (c.add!.computer ?? "");
 
 /** Whether list has the patched state for every id in ids (or the row is gone, e.g. archived). */
-function hasIds(list: Session[], ids: string[], patch: Partial<Session>): boolean {
+function hasIds(list: Session[], ids: string[], c: Change): boolean {
   return ids.every((id) => {
     const s = list.find((x) => x.id === id);
-    return !s || Object.entries(patch).every(([k, v]) => none(s[k as keyof Session]) === none(v));
+    if (!s) return true;
+    if (c.answerBy !== undefined) return dropMemberNeed(s, c.answerBy) === s;
+    return Object.entries(c.patch).every(([k, v]) => none(s[k as keyof Session]) === none(v));
   });
 }
 
 /** Whether c has landed in the latest server snapshot(s) covering its target rows. */
-function sideSettled(side: Side, ids: string[], patch: Partial<Session>): boolean {
-  if (!("needs" in patch) || none(patch.needs) !== undefined) return true;
+function sideSettled(side: Side, ids: string[], c: Change): boolean {
+  if (c.answerBy !== undefined) {
+    const me = currentMemberID() ? oneID(currentMemberID()) : "";
+    if (me && c.answerBy && me !== c.answerBy) return true;
+    return !side.needs?.some((r) => ids.includes(r.id) && !!r.needs && r.needsMe !== false);
+  }
+  if (!("needs" in c.patch) || none(c.patch.needs) !== undefined) return true;
   const hasNeed = (rows?: SideRow[]) => !!rows?.some((r) => ids.includes(r.id) && !!r.needs);
   return !hasNeed(side.needs) && !hasNeed(side.favs) && !hasNeed(side.done) && !hasNeed(side.running) && !hasNeed(side.unread);
 }
@@ -155,9 +268,9 @@ function settledIn(c: Change): boolean {
   const localIds: string[] = [];
   const farIds: string[] = [];
   for (const id of c.ids) (isFar(id) ? farIds : localIds).push(id);
-  if (localIds.length && (!server || !hasIds(server, localIds, c.patch))) return false;
-  if (localIds.length && serverSide && !sideSettled(serverSide, localIds, c.patch)) return false;
-  if (farIds.length && (!serverNodes || !hasIds(serverNodes.channels, farIds, c.patch))) return false;
+  if (localIds.length && (!server || !hasIds(server, localIds, c))) return false;
+  if (localIds.length && serverSide && !sideSettled(serverSide, localIds, c)) return false;
+  if (farIds.length && (!serverNodes || !hasIds(serverNodes.channels, farIds, c))) return false;
   return localIds.length > 0 || farIds.length > 0;
 }
 
@@ -252,9 +365,19 @@ const CLEAR_NEED: Partial<Session> = { needs: "", needsFor: undefined, needsName
 /** Clear a channel's need-user mark optimistically across list, noderows, and side inbox. */
 export const clearChannelNeed = (id: string) => change(id, CLEAR_NEED, () => api.patchChannel(id, { need: "" }));
 
-/** Optimistically clear a channel's need-user mark while sending a reply; rolls back if keep(out) is false or send fails. */
-export async function optimisticClearNeed<T>(id: string, send: () => Promise<T>, keep?: (out: T) => boolean): Promise<T> {
-  const c: Change = { ids: new Set([id]), patch: CLEAR_NEED, done: false };
+/** Optimistically drop the speaking member from a channel's need-user marks while sending a reply;
+ *  touches nothing when the speaker is not among the wait targets; rolls back if keep(out) is false
+ *  or send fails. */
+export async function optimisticClearNeed<T>(
+  id: string,
+  send: () => Promise<T>,
+  keep?: (out: T) => boolean,
+  member = currentMemberID(),
+): Promise<T> {
+  const who = member ? oneID(member) : "";
+  const cur = baseList()?.find((s) => s.id === id) ?? baseNodes()?.channels.find((s) => s.id === id);
+  if (!cur || dropMemberNeed(cur, who) === cur) return send();
+  const c: Change = { ids: new Set([id]), patch: {}, answerBy: who, done: false };
   changes.add(c);
   redraw();
   try {

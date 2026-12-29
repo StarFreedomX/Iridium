@@ -422,6 +422,50 @@ func (s *Service) SetHandoffNeed(id, by string, seq int64, previous, need string
 	return s.setNeed(id, need, by, needFor, &seq, &previous)
 }
 
+func (s *Service) onePerson(id string) string {
+	if s.OnePerson != nil {
+		return s.OnePerson(id)
+	}
+	return id
+}
+
+// AnswerNeed resolves pending "needs you" marks in channel id answered by author's user message
+// (or by clearBy when the message clicked a quick-reply choice button of session clearBy).
+// Unscoped marks clear on any user message; scoped marks drop only the speaking target and clear
+// once no target remains.
+func (s *Service) AnswerNeed(id, author, clearBy string) (bool, error) {
+	defer s.lock(id)()
+	c, ok := s.Channel(id)
+	if !ok {
+		return false, ErrChannel
+	}
+	if len(c.Needs) == 0 {
+		return false, nil
+	}
+	who := s.onePerson(author)
+	var needs []store.ChannelNeed
+	for _, n := range c.Needs {
+		if clearBy != "" && n.By == clearBy {
+			continue
+		}
+		if len(n.For) == 0 {
+			continue
+		}
+		if who == "" {
+			needs = append(needs, n)
+			continue
+		}
+		left := slices.DeleteFunc(slices.Clone(n.For), func(t string) bool {
+			return s.onePerson(t) == who
+		})
+		if len(left) > 0 {
+			n.For = left
+			needs = append(needs, n)
+		}
+	}
+	return s.writeNeeds(c, needs, c.NeedSeq)
+}
+
 func (s *Service) setNeed(id, need, by string, needFor []string, replySeq *int64, previous *string) (bool, error) {
 	// Serialize the sequence check and write with the user message's auto-clear.
 	defer s.lock(id)()
@@ -433,10 +477,31 @@ func (s *Service) setNeed(id, need, by string, needFor []string, replySeq *int64
 	if replySeq != nil {
 		nextSeq = s.End(id)
 		if *replySeq > 0 && nextSeq > *replySeq && s.st.ChannelLastUser(id) > *replySeq {
-			return false, nil
+			if previous != nil || (need != "" && len(needFor) == 0) {
+				return false, nil
+			}
+			if need != "" {
+				if speakers, err := s.st.ChannelUserSpeakersAfter(id, *replySeq); err == nil && len(speakers) > 0 {
+					spoke := make(map[string]bool, len(speakers))
+					for _, a := range speakers {
+						if p := s.onePerson(a); p != "" {
+							spoke[p] = true
+						}
+					}
+					needFor = slices.DeleteFunc(slices.Clone(needFor), func(t string) bool {
+						return spoke[s.onePerson(t)]
+					})
+					if len(needFor) == 0 {
+						return false, nil
+					}
+				}
+			}
 		}
 	}
 	markSeq := nextSeq
+	if replySeq != nil && *replySeq > 0 {
+		markSeq = *replySeq
+	}
 	if previous != nil {
 		markSeq = *replySeq
 		match := slices.ContainsFunc(c.Needs, func(n store.ChannelNeed) bool {
@@ -445,12 +510,20 @@ func (s *Service) setNeed(id, need, by string, needFor []string, replySeq *int64
 		if !match && (need == "" || len(c.Needs) != 0) {
 			return false, nil
 		}
+	} else if need == "" && by != "" && replySeq != nil && *replySeq > 0 {
+		if slices.ContainsFunc(c.Needs, func(n store.ChannelNeed) bool { return n.By == by && n.Seq > *replySeq }) {
+			return false, nil
+		}
 	}
 	all := need == "" && by == ""
 	needs := slices.DeleteFunc(slices.Clone(c.Needs), func(n store.ChannelNeed) bool { return all || n.By == by })
 	if need != "" {
 		needs = append([]store.ChannelNeed{{By: by, Need: need, For: slices.Clone(needFor), Seq: markSeq}}, needs...)
 	}
+	return s.writeNeeds(c, needs, nextSeq)
+}
+
+func (s *Service) writeNeeds(c store.Channel, needs []store.ChannelNeed, nextSeq int64) (bool, error) {
 	shown := func(l []store.ChannelNeed) []string {
 		var out []string
 		for _, n := range l {

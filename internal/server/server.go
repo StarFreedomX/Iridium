@@ -327,6 +327,7 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	m.SetAnnotate(s.files.AnnotateBlocks) // a page of messages and a state's tail name files
 	s.ch = channel.New(s.st, s.ss, logf)
 	s.ch.ParseID = s.parseID
+	s.ch.OnePerson = func(id string) string { return s.oneID(s.needMemberNorm(id)) }
 	// One another Iridium runs: its name is that one's, as its last state said it (docs/link.md).
 	s.ch.Far = s.far.FarLast
 	m.SetNamed(s.ch.Name)

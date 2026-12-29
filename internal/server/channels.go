@@ -897,9 +897,15 @@ func (s *Server) channelAdded(m channel.Message) {
 	clearedNeed := false
 	if m.Kind == channel.KindUser {
 		s.relay.ClearChannelNudge(m.Channel)
-		// A reply may still be setting the need. Check it inside SetNeed's lock.
+		// A reply may still be setting the need. Check it inside AnswerNeed's lock.
 		if _, ok := s.ch.Channel(m.Channel); ok {
-			changed, err := s.ch.SetNeed(m.Channel, "", "", nil, nil)
+			clearBy := ""
+			if m.D.Choice > 0 {
+				if src, ok := s.ch.Get(m.Channel, m.D.Choice); ok {
+					clearBy = src.D.Session
+				}
+			}
+			changed, err := s.ch.AnswerNeed(m.Channel, m.Author, clearBy)
 			if err != nil {
 				s.logf("channel %s: clear need: %v", m.Channel, err)
 			} else if changed {
