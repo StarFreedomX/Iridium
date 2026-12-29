@@ -530,7 +530,7 @@ func (s *Server) sideRequest(c caller, n api.Need, t sideTree) api.SideRequest {
 	r := api.SideRequest{ID: n.ID, Kind: n.Kind, Session: n.Session, Channel: ch, Agent: s.askerShown(n),
 		Name: cmp.Or(name, n.Name), CreatedAt: n.CreatedAt}
 	if n.Card == nil {
-		r.Summary = n.Name
+		r.Summary = cmp.Or(n.Note, n.Path, n.Name)
 		if n.Kind == api.NeedComputerLeave {
 			r.Allow, r.Deny = "allow", "deny"
 		}

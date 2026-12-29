@@ -505,6 +505,44 @@
   }
 }
 
+/* --- link-dot: directional signal packets flowing from a computer to its target Iridium on a
+   computer_connect approval card (confirms.tsx). Compositor-only (transform + opacity). --- */
+.g-link-dot {
+  animation: g-link-flow 2.2s var(--ease-out) infinite;
+}
+[data-phase="connecting"] .g-link-dot {
+  animation: g-link-flow 1.05s linear infinite;
+}
+.g-link-dot-2,
+[data-phase="connecting"] .g-link-dot-2 {
+  animation-delay: 0.34s;
+}
+.g-link-dot-3,
+[data-phase="connecting"] .g-link-dot-3 {
+  animation-delay: 0.68s;
+}
+@keyframes g-link-flow {
+  0% {
+    opacity: 0;
+    transform: translateX(-18px) scale(0.72);
+  }
+  25% {
+    opacity: 0.92;
+    transform: translateX(-6px) scale(1);
+  }
+  75% {
+    opacity: 0.92;
+    transform: translateX(8px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(20px) scale(0.72);
+  }
+}
+:root:has([data-still]) .g-link-dot {
+  animation: none;
+}
+
 /* --- press: a key stays where it is when pressed (the user, 2026-11-06); its hover fill is the
    feedback. Kept as a hook for keys. --- */
 .g-press {

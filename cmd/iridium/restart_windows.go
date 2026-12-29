@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"os/exec"
+	"runtime/debug"
 	"strconv"
 	"syscall"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/desktop"
 	"github.com/kumoSleeping/iridium/internal/handoff"
 	"github.com/kumoSleeping/iridium/internal/platform"
+	"github.com/kumoSleeping/iridium/internal/version"
 )
 
 func init() {
@@ -114,6 +117,11 @@ func hideConsole() {
 		if f := desktop.RuntimeLog(); f != nil {
 			os.Stdout, os.Stderr = f, f
 			log.SetOutput(f)
+		}
+		if cf := desktop.RuntimeCrashLog(); cf != nil {
+			fmt.Fprintf(cf, "%s iridium %s pid %d\n", time.Now().Format("2006/01/02 15:04:05"), version.Version, os.Getpid())
+			_ = debug.SetCrashOutput(cf, debug.CrashOptions{})
+			_ = cf.Close()
 		}
 	}
 }

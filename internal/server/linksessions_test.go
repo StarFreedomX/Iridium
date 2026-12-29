@@ -1025,6 +1025,19 @@ func TestLinkJoinItself(t *testing.T) {
 	}
 	guest := b.addGuest("guest")
 	b.want(200, "socket", "PUT", grantPath(store.Host, b.s.personID(guest)), api.MachineGrant{Guilds: []int64{g}, Harness: []string{"codex"}}, nil)
+	lid, ok := a.s.links.Of(b.s.self)
+	if !ok {
+		t.Fatal("missing Link on A")
+	}
+	a.want(200, "socket", "PUT", grantPath("link:"+lid, b.s.personID(guest)), api.MachineGrant{Harness: []string{"codex"}}, nil)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if gr, known := b.s.receivedGrant(caller{Identity: b.s.webWho(guest, "")}, a.s.self); known && slices.Equal(gr.Harness, []string{"codex"}) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("guest Link Harness on A not synced to B")
+		}
+	}
 	var denyOut map[string]any
 	if code := b.satAs(guest, "message.create", map[string]any{"channel_id": made.ID, "content": `<at id="` + ident.AgentOf(b.s.self, sid) + `"/> forbidden`}, &denyOut); code != http.StatusForbidden {
 		t.Fatalf("codex-only member calling self-joined claude: got %d, want 403", code)

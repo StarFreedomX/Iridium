@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/install"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -28,8 +29,16 @@ import (
 // selfExe is this binary, which is the daemon too; startWait, how long a daemon just started has
 // to answer. Tests change them.
 var (
-	selfExe   = os.Executable
-	startWait = 30 * time.Second
+	selfExe          = os.Executable
+	startWait        = 30 * time.Second
+	runtimeRecordFn  = RuntimeRecord
+	localUpdateState = func(cfgPath string) (api.UpdateState, error) { return askUpdate(cfgPath, 3*time.Second)() }
+	hasServiceFn     = func() bool { return install.HasService("iridium") }
+	runStartCmd      = func(ctx context.Context, self string, args []string) ([]byte, error) {
+		cmd := exec.CommandContext(ctx, self, args...)
+		quiet(cmd)
+		return cmd.CombinedOutput()
+	}
 )
 
 // envRead: the login shell's environment, on its way while the window opens (gui). Waited for before
@@ -75,16 +84,57 @@ func localAddress() (string, error) {
 // localState is the local Iridium's, for the pages and the tray: "" not in the list, else
 // starting, running, or what stopped it.
 type localState struct {
-	mu    sync.Mutex
-	state string // "启动中", "运行中", or an error's short words
-	err   error
-	busy  bool
+	mu      sync.Mutex
+	startMu sync.Mutex // serializes `ir start` across window startup and runtime recovery
+	state   string     // "启动中", "运行中", or an error's short words
+	err     error
+	busy    bool
 	// tookOver: takeOver tried in this run of the app.
 	tookOver bool
 	// started: told once this computer's Iridium has started again on the app's binary (the
 	// window's cookies looked at again: gui.go recookie). nil: none.
 	started func(address string)
-	bg      sync.WaitGroup // takeOver under way (tests wait for it)
+	bg      sync.WaitGroup // takeOver/recoverOrphan under way (tests wait for it)
+}
+
+// startRuntime is the single serialized entry for `ir start --headless --as-is`, shared by window
+// startup and runtime recovery so two callers never run overlapping `ir start` commands. When
+// skipIfRunning is true, a caller that waited on startMu returns immediately if a runtime is now up.
+func (l *localState) startRuntime(ctx context.Context, self, cfgPath string, skipIfRunning bool, logf func(string, ...any)) (bool, []byte, error) {
+	l.startMu.Lock()
+	defer l.startMu.Unlock()
+	if skipIfRunning {
+		if r, ok := runtimeRecordFn(); ok && (cfgPath == "" || !r.JoinsOnly) {
+			return false, nil, nil
+		}
+	}
+	args := []string{"start", "--headless", "--as-is"}
+	if cfgPath != "" {
+		args = append(args, "-config", cfgPath)
+	}
+	out, err := runStartCmd(ctx, self, args)
+	if logf != nil {
+		logf("local: ir start --headless: %v\n%s", err, out)
+	}
+	return true, out, err
+}
+
+// recoverOrphan brings `ir run` back when a local server answers without a runtime supervising it,
+// only if that server reports itself runtime-managed (never a user's foreground `ir serve`).
+func (l *localState) recoverOrphan(ctx context.Context, address string, logf func(string, ...any)) {
+	envRead.Wait()
+	st, err := localUpdateState(localPath())
+	if err != nil || !st.Managed {
+		return
+	}
+	self, err := selfExe()
+	if err == nil {
+		self, err = filepath.EvalSymlinks(self)
+	}
+	if err != nil {
+		return
+	}
+	_, _, _ = l.startRuntime(ctx, self, localPath(), true, logf)
 }
 
 // errBusy: another ensure is at it; that one's end says how it went.
@@ -124,8 +174,12 @@ func (l *localState) ensure(ctx context.Context, address string, logf func(strin
 		l.mu.Unlock()
 	}()
 	if answers(ctx, address) {
-		l.bg.Go(func() { l.takeOver(context.WithoutCancel(ctx), address, logf) })
 		l.set(localRunning, nil)
+		if r, running := runtimeRecordFn(); !running || r.JoinsOnly {
+			l.bg.Go(func() { l.recoverOrphan(context.WithoutCancel(ctx), address, logf) })
+			return nil
+		}
+		l.bg.Go(func() { l.takeOver(context.WithoutCancel(ctx), address, logf) })
 		return nil
 	}
 	envRead.Wait()
@@ -151,7 +205,9 @@ func (l *localState) ensure(ctx context.Context, address string, logf func(strin
 	// join's connection with it (kumo, 2026-11-22: 此电脑 turned on, the others were cut off).
 	// One kept by a service of before runs joins only (RunJoins): ir start puts the runtime in
 	// its place at once.
-	if r, running := RuntimeRecord(); running && !r.JoinsOnly {
+	wasRunning := false
+	if r, running := runtimeRecordFn(); running && !r.JoinsOnly {
+		wasRunning = true
 		ok, newer := waitLocalAnswer(ctx, address, startWait)
 		if ok {
 			l.set(localRunning, nil)
@@ -162,10 +218,7 @@ func (l *localState) ensure(ctx context.Context, address string, logf func(strin
 			return ErrDatabaseNewer
 		}
 	}
-	cmd := exec.CommandContext(ctx, self, "start", "--headless", "--as-is", "-config", localPath())
-	quiet(cmd)
-	out, err := cmd.CombinedOutput()
-	logf("local: ir start --headless: %v\n%s", err, out)
+	_, _, err = l.startRuntime(ctx, self, localPath(), !wasRunning, logf)
 	if err == nil {
 		ok, newer := waitLocalAnswer(ctx, address, startWait)
 		if ok {
@@ -265,10 +318,7 @@ func (l *localState) takeOver(ctx context.Context, address string, logf func(str
 		// ir start points the service at the app (install.Place) and starts it again there.
 		logf("local: this computer's Iridium runs %s from %s, the app %s: ir start from %s", v, service, version.Version, self)
 		envRead.Wait()
-		cmd := exec.CommandContext(ctx, self, "start", "--headless", "--as-is", "-config", localPath())
-		quiet(cmd)
-		out, err := cmd.CombinedOutput()
-		logf("local: ir start --headless: %v\n%s", err, out)
+		_, _, _ = l.startRuntime(ctx, self, localPath(), false, logf)
 	} else {
 		logf("local: this computer's Iridium runs %s, the app %s: %s put in place of %s", v, version.Version, self, service)
 		if _, err := placeExe(self, filepath.Dir(service)); err != nil {
@@ -329,7 +379,7 @@ var placeExe = func(exe, prefix string) (string, error) { return install.Place(e
 // localVersion is the version this computer's Iridium says it runs ("" none answers on its
 // socket). Tests change it.
 var localVersion = func() string {
-	st, err := askUpdate(localPath())()
+	st, err := askUpdate(localPath(), 3*time.Minute)()
 	if err != nil {
 		return ""
 	}
@@ -356,6 +406,22 @@ func waitAnswer(ctx context.Context, address string, d time.Duration) bool {
 		}
 	}
 	return false
+}
+
+// isNoServerError reports whether querying the local socket failed because no server is listening
+// (as opposed to a timeout or another error from a running server).
+func isNoServerError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+		return false
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) && opErr.Op == "dial" {
+		return true
+	}
+	return errors.Is(err, os.ErrNotExist)
 }
 
 // socketClient asks this computer's Iridium on its socket (sock), the host's own way in.

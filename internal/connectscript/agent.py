@@ -1013,7 +1013,7 @@ def http_json(url, payload=None):
             return exc.code, {"message": body}
 
 
-def cmd_pair(origin, code, name=None, shell=True):
+def cmd_pair(origin, code, name=None, shell=True, roots=None):
     origin = origin.rstrip("/")
     base_name = re.sub(r"[^A-Za-z0-9_-]", "", (name or "").strip())[:12] or default_name()
     chosen = base_name
@@ -1049,9 +1049,15 @@ def cmd_pair(origin, code, name=None, shell=True):
         time.sleep(0.3)
     if not token:
         raise SystemExit("配对超时")
+    clean_roots = []
+    for raw in (roots or []):
+        if raw and raw.strip():
+            rp = os.path.abspath(os.path.expanduser(raw.strip()))
+            if rp not in clean_roots:
+                clean_roots.append(rp)
     key = hashlib.sha256(origin.encode("utf-8")).hexdigest()[:12]
     cfg_path = os.path.join(state_dir(), f"{key}.json")
-    cfg = {"url": origin, "token": token, "name": chosen, "shell": bool(shell), "roots": []}
+    cfg = {"url": origin, "token": token, "name": chosen, "shell": bool(shell), "roots": clean_roots}
     with open(cfg_path, "w", encoding="utf-8") as f:
         json.dump(cfg, f)
     os.chmod(cfg_path, 0o600)
@@ -1064,9 +1070,10 @@ def main():
     cmd = sys.argv[1]
     if cmd == "pair":
         if len(sys.argv) < 4:
-            raise SystemExit("usage: agent.py pair <origin> <code> [--no-shell] [--name <name>]")
+            raise SystemExit("usage: agent.py pair <origin> <code> [--no-shell] [--root <dir>] [--name <name>]")
         name = None
         shell = True
+        roots = []
         i = 4
         while i < len(sys.argv):
             arg = sys.argv[i]
@@ -1074,6 +1081,11 @@ def main():
                 shell = False
             elif arg == "--shell":
                 shell = True
+            elif arg == "--root" and i + 1 < len(sys.argv):
+                i += 1
+                roots.append(sys.argv[i])
+            elif arg.startswith("--root="):
+                roots.append(arg.split("=", 1)[1])
             elif arg == "--name" and i + 1 < len(sys.argv):
                 i += 1
                 name = sys.argv[i]
@@ -1082,7 +1094,7 @@ def main():
             elif name is None:
                 name = arg
             i += 1
-        cmd_pair(sys.argv[2], sys.argv[3], name=name, shell=shell)
+        cmd_pair(sys.argv[2], sys.argv[3], name=name, shell=shell, roots=roots)
         return
     if cmd == "run":
         if len(sys.argv) < 3:

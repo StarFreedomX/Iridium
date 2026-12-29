@@ -19,6 +19,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/session"
+	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 // Inside the channels and folder groups given to it, a guest acts as a member (kumo,
@@ -137,11 +138,10 @@ func (s *Server) steers(h http.HandlerFunc) http.HandlerFunc {
 
 // guestHere: c is a guest acting in the channel the request's {id} names (guestActs).
 func (s *Server) guestHere(c caller, r *http.Request) bool {
-	// A local login may manage a remote channel only under its own grant
-	// there. The provider checks the channel against the shared groups.
-	if app, _, remote := s.remoteID(r.PathValue("id")); remote && c.Web() {
-		grant, _ := s.receivedGrant(c, app)
-		return grant.All
+	// Forward remote channel management to the provider, which checks live
+	// rights against the channel's group (docs/may.md rule 3).
+	if app, _, remote := s.remoteID(r.PathValue("id")); remote {
+		return s.readsShared(c, app) == nil
 	}
 	ch, _, err := s.seeingChannel(c, r.PathValue("id"))
 	return err == nil && s.guestActs(c, ch)
@@ -187,7 +187,7 @@ func (s *Server) readsChoicesFor(c caller, r *http.Request, bareKind api.Agent) 
 	if s.hasAll(c) || s.webGuest(c, r) {
 		return true
 	}
-	if c.Web() && c.script == "" && q.Get("node") != "" && q.Get("channel") == "" {
+	if s.forwardsForTurnOrWeb(c) && q.Get("node") != "" && q.Get("channel") == "" {
 		if app, err := s.nodeRef(q.Get("node")); err == nil && app != "" {
 			return s.readsShared(c, app) == nil
 		}
@@ -225,20 +225,31 @@ func (s *Server) nonGuestAtGuild(c caller, id string, guild func() (int64, bool)
 		}
 	}
 	l, _, ok := s.turnLink(c)
-	la := s.linkRights(c)
-	if !ok || !la.Bash || s.ch == nil || id == "" {
+	if !ok || s.ch == nil || id == "" {
 		return false
 	}
-	if _, is := s.ch.Channel(id); is {
-		g, found := guild()
-		return found && l.Shares(g) && la.Allows(g)
-	}
-	return s.linkRecord(l, id) || linkPeer{s: s, l: l}.Drives(id)
+	return s.anyLinkHolder(c, func(la store.Access) bool {
+		if !la.Bash {
+			return false
+		}
+		if _, is := s.ch.Channel(id); is {
+			g, found := guild()
+			return found && l.Shares(g) && la.Allows(g)
+		}
+		return s.linkRecord(l, id) || linkPeer{s: s, l: l}.Drives(id)
+	})
+}
+
+func (s *Server) forwardsForTurnOrWeb(c caller) bool {
+	return (c.Web() || (c.session != "" && !s.isLinkCaller(c))) && c.script == ""
 }
 
 // linkNonGuest: c is another Iridium's, in channel {id} its link shares (nonGuestAt): one not a
 // guest there (rule one, kumo #760, #823).
 func (s *Server) linkNonGuest(c caller, r *http.Request) bool {
+	if app, _, remote := s.remoteID(r.PathValue("id")); remote && s.forwardsForTurnOrWeb(c) {
+		return s.readsShared(c, app) == nil
+	}
 	return s.isLinkCaller(c) && s.nonGuestAt(c, r.PathValue("id"))
 }
 
@@ -350,6 +361,17 @@ func (s *Server) guestMember(c caller, ch string, req api.NewMember) error {
 					slices.Contains(s.offeredLogins(node), string(kind)) && s.readsShared(c, node) == nil {
 					return nil
 				}
+			}
+		}
+	}
+	if req.Node != "" && req.Session == "" && !c.Web() && s.forwardsForTurnOrWeb(c) {
+		if node, err := s.nodeRef(req.Node); err == nil && node != "" {
+			kind := req.Agent
+			if kind == agents.Link && req.App == node {
+				kind = api.Agent(req.Login)
+			}
+			if kind.Known() && s.readsShared(c, node) == nil {
+				return nil
 			}
 		}
 	}

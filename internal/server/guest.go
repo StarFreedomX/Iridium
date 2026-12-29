@@ -365,6 +365,9 @@ func (s *Server) itselfOrLinked(param string) func(c caller, r *http.Request) bo
 		if itself(c, r) {
 			return true
 		}
+		if app, rest, remote := s.remoteID(r.PathValue(param)); remote && strings.HasPrefix(rest, ident.AgentPrefix) && s.forwardsForTurnOrWeb(c) {
+			return s.readsShared(c, app) == nil
+		}
 		id, ok := s.sessionOf(r.PathValue(param))
 		return ok && s.nonGuestAt(c, id)
 	}
@@ -398,7 +401,7 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 	// An offered agent need not have joined one of the caller's channels yet.
 	shared := make(map[string][]string)
 	for _, a := range l.Apps {
-		if a.LinkGrant != nil && a.Received != nil {
+		if a.LinkGrant != nil && (a.Received != nil || len(a.Shares) > 0) {
 			shared[a.ID] = a.Shares
 		}
 		// Whom a computer is shared with (logins of this node): those c sees; its owner in person
@@ -406,7 +409,7 @@ func (s *Server) sharedApps(c caller, l api.Apps) api.Apps {
 		if !(webPerson(c) && a.Owner != nil && a.Owner.ID == c.Login) {
 			a.Users = slices.DeleteFunc(slices.Clone(a.Users), func(id string) bool { return !sees(s.personID(id)) })
 		}
-		if a.Web || a.Host || a.Computer != nil || a.Type == api.TypeComputer || a.Received != nil || sees(a.ID) {
+		if a.Web || a.Host || a.Computer != nil || a.Type == api.TypeComputer || a.Received != nil || a.LinkGrant != nil && (a.LinkGrant.All || len(a.LinkGrant.Guilds) > 0 || len(a.Shares) > 0) || sees(a.ID) {
 			out.Apps = append(out.Apps, a)
 		}
 	}

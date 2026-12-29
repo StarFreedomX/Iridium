@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
@@ -118,5 +119,190 @@ func TestMemberHarness(t *testing.T) {
 	}
 	if code := l.satAs(admin, "channel.create", createBody(api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work)}), nil); code != 200 {
 		t.Fatalf("started in its Harness: %d", code)
+	}
+}
+
+func TestHarnessVisibilityAndFarWake(t *testing.T) {
+	t.Parallel()
+	provider, client := start(t), start(t)
+	_, nodeProvider := pairBoth(t, provider, client)
+	linkID, ok := provider.s.links.Of(client.s.self)
+	if !ok {
+		t.Fatal("missing Link on provider")
+	}
+
+	g, err := client.s.st.AddWorkspace("dev", client.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg, err := provider.s.st.AddWorkspace("shared", provider.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	guest := client.addGuest("ichiryu")
+	if err := client.s.setHostAccess(guest, store.Access{Guilds: []int64{g}, Harness: []string{}}); err != nil {
+		t.Fatal(err)
+	}
+	provider.want(200, "socket", "PUT", grantPath("link:"+linkID, client.s.personID(client.s.meID())), api.MachineGrant{Admin: true, All: true, Harness: []string{api.AllHarness}}, nil)
+	provider.want(200, "socket", "PUT", grantPath("link:"+linkID, client.s.personID(guest)), api.MachineGrant{Guilds: []int64{pg}, Harness: []string{"claude"}}, nil)
+
+	// 1. GET /v1/internal/agents marks denied kinds for a restricted caller without host Harness.
+	var guestAgents []api.AgentInfo
+	if code := client.asLogin(client.s.webToken, guest, "GET", "/v1/internal/agents", nil, &guestAgents); code != 200 {
+		t.Fatalf("guest GET agents: %d", code)
+	}
+	for _, a := range guestAgents {
+		if !a.Denied {
+			t.Fatalf("guest with empty host Harness should have %s denied: %+v", a.Agent, a)
+		}
+	}
+
+	// 2. Waking a linked peer's agent in a local channel follows what that peer's Link grants the caller
+	// (claude allowed, codex refused), while waking a local client agent still requires host Harness.
+	ch := client.create(200, "web", api.NewSession{Cwd: atHost(client.work), Workspace: g})
+	var localMs api.ChannelMembers
+	client.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Nick: "LocalBot"}, &localMs)
+	li := slices.IndexFunc(localMs.Members, func(m api.ChannelMember) bool { return m.Session != "" })
+	if li < 0 {
+		t.Fatalf("local agent missing in members: %+v", localMs.Members)
+	}
+	localBot := localMs.Members[li].Member
+	addRemote := func(kind api.Agent, nick string) api.ChannelMember {
+		known := map[string]bool{}
+		var before api.ChannelMembers
+		client.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &before)
+		for _, m := range before.Members {
+			known[m.Member] = true
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			var raw string
+			code := client.do("web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Node: nodeProvider, Agent: kind, Nick: nick}, &raw)
+			if code == 200 {
+				var after api.ChannelMembers
+				client.want(200, "web", "GET", "/v1/internal/channels/"+ch+"/members", nil, &after)
+				for _, m := range after.Members {
+					if m.Session != "" && !known[m.Member] {
+						return m
+					}
+				}
+				t.Fatalf("added provider %s (%s) not found in members: %+v", kind, nick, after.Members)
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("adding provider %s (%s): %d %s", kind, nick, code, raw)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	farClaude := addRemote(api.AgentClaude, "Shinichi")
+	farCodex := addRemote(api.AgentCodex, "UnsharedCodex")
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if gr, known := client.s.receivedGrant(caller{Identity: client.s.webWho(guest, "")}, provider.s.self); known && slices.Equal(gr.Harness, []string{"claude"}) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("guest Link grant from provider not synced")
+		}
+	}
+
+	if code := client.satAs(guest, "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + localBot + `"/> hi`}, nil); code != 403 {
+		t.Fatalf("guest calling local agent without host Harness: %d, want 403", code)
+	}
+	if code := client.satAs(guest, "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + farCodex.Member + `"/> hi`}, nil); code != 403 {
+		t.Fatalf("guest calling linked provider agent without peer Harness: %d, want 403", code)
+	}
+	if code := client.satAs(guest, "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + farClaude.Member + `"/> guest-woke-far`}, nil); code != 200 {
+		t.Fatalf("guest calling linked provider agent granted by peer: %d, want 200", code)
+	}
+	client.waitSaid("web", ch, "ok: #", "guest-woke-far")
+
+	// 3. When the peer's LinkAccess is unknown (e.g. right after restart or while offline),
+	// waking falls back to local mayStart instead of refusing an Admin with a false peer-Harness 403.
+	savedAccess, hadAccess := client.s.receivedAccess.Load(provider.s.self)
+	if !hadAccess {
+		t.Fatal("expected provider receivedAccess to be cached")
+	}
+	client.s.receivedAccess.Delete(provider.s.self)
+	client.wantSat(200, "web", "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + farClaude.Member + `"/> unknown-peer-admin`}, nil)
+	client.waitSaid("web", ch, "ok: #", "unknown-peer-admin")
+	if code := client.satAs(guest, "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + farClaude.Member + `"/> unknown-peer-guest`}, nil); code != 403 {
+		t.Fatalf("guest without local Harness calling far agent while peer access unknown: %d, want 403", code)
+	}
+	client.s.receivedAccess.Store(provider.s.self, savedAccess)
+
+	// 4. Full end-to-end channel script and local agent-turn waking a linked far agent,
+	// while mayWakeKind refuses a script or agent turn whose holder lacks peer Harness on provider.
+	farShown := client.s.ch.ShownIn(ch, farClaude.Session)
+	scriptPath := "/v1/internal/channels/" + ch + "/scripts"
+	client.want(200, "web", "POST", scriptPath, api.NewScript{
+		Name: "pingfar",
+		Run:  `echo "@` + farShown + ` from-script-stdout"`,
+		On:   []api.Trigger{{Command: "/pingfar"}},
+	}, nil)
+	var srun api.ScriptRun
+	client.want(200, "web", "POST", scriptPath+"/pingfar/run", api.ScriptTry{Text: "go"}, &srun)
+	client.waitSaid("web", ch, "ok: #", "from-script-stdout")
+	client.wantSat(200, "script-in:"+ch+"/pingfar", "message.create", map[string]any{"channel_id": ch, "content": `<at name="` + farShown + `"/> from-script-irsay`}, nil)
+	client.waitSaid("web", ch, "ok: #", "from-script-irsay")
+	pingScript, ok, err := client.s.st.Script(ch, "pingfar")
+	if err != nil || !ok {
+		t.Fatalf("load pingfar script: ok=%v err=%v", ok, err)
+	}
+	if err := client.s.mayWakeKind(client.s.activeScriptCaller(pingScript), farClaude.Session); err != nil {
+		t.Fatalf("mayWakeKind for authorized channel script: %v", err)
+	}
+
+	scripter := client.addGuest("scripter")
+	if err := client.s.setHostAccess(scripter, store.Access{Bash: true, Guilds: []int64{g}, Harness: []string{"claude"}}); err != nil {
+		t.Fatal(err)
+	}
+	provider.want(200, "socket", "PUT", grantPath("link:"+linkID, client.s.personID(scripter)), api.MachineGrant{Guilds: []int64{pg}, Harness: []string{"codex"}}, nil)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if gr, known := client.s.receivedGrant(caller{Identity: client.s.webWho(scripter, "")}, provider.s.self); known && slices.Equal(gr.Harness, []string{"codex"}) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("scripter Link grant from provider not synced")
+		}
+	}
+	if code := client.asLogin(client.s.webToken, scripter, "POST", scriptPath, api.NewScript{
+		Name: "deniedfar",
+		Run:  `echo noop`,
+		On:   []api.Trigger{{Command: "/deniedfar"}},
+	}, nil); code != 200 {
+		t.Fatalf("scripter create script: %d", code)
+	}
+	deniedScript, ok, err := client.s.st.Script(ch, "deniedfar")
+	if err != nil || !ok {
+		t.Fatalf("load deniedfar script: ok=%v err=%v", ok, err)
+	}
+	if err := client.s.mayWakeKind(client.s.activeScriptCaller(deniedScript), farClaude.Session); err == nil {
+		t.Fatal("mayWakeKind for channel script without peer Harness: got nil, want Denied")
+	}
+
+	localSid := localMs.Members[li].Session
+	client.s.noteOrigin(caller{Identity: client.s.webWho(scripter, "")}, localSid, "")
+	if err := client.s.mayWakeKind(caller{Identity: client.s.webWho(scripter, ""), agent: true, session: localSid}, farClaude.Session); err == nil {
+		t.Fatal("mayWakeKind for agent turn without peer Harness: got nil, want Denied")
+	}
+	client.s.noteOrigin(caller{Identity: client.s.webWho(client.s.meID(), "")}, localSid, "")
+	if err := client.s.mayWakeKind(caller{Identity: client.s.webWho(client.s.meID(), ""), agent: true, session: localSid}, farClaude.Session); err != nil {
+		t.Fatalf("mayWakeKind for authorized agent turn: %v", err)
+	}
+	client.wantSat(200, "agent-in:"+localSid, "message.list", map[string]any{"channel_id": ch}, nil)
+	client.wantSat(200, "agent-in:"+localSid, "message.create", map[string]any{"channel_id": ch, "content": `<at id="` + farClaude.Member + `"/> from-agent-turn`}, nil)
+	client.waitSaid("web", ch, "ok: #", "from-agent-turn")
+
+	// 5. GET /v1/internal/me carries the caller's host Harness so live Harness changes refresh client caches.
+	if err := client.s.setHostAccess(guest, store.Access{Guilds: []int64{g}, Harness: []string{"claude", "agy"}}); err != nil {
+		t.Fatal(err)
+	}
+	var me api.Me
+	if code := client.asLogin(client.s.webToken, guest, "GET", "/v1/internal/me", nil, &me); code != 200 {
+		t.Fatalf("guest GET me: %d", code)
+	}
+	if !slices.Equal(me.Harness, []string{"claude", "agy"}) {
+		t.Fatalf("me.Harness = %+v, want [claude agy]", me.Harness)
 	}
 }

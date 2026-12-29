@@ -155,12 +155,13 @@ function useSources(channel: string) {
   const me = useMe().data;
   const { data: info } = useQuery(agentsAt(channel));
   const { data: apps } = useAppsAt(channel);
-  const { kinds, farNodes } = availableAgents(info, apps);
-  const hosts = [{ id: "", name: apps?.ownName || t("term.local"), kinds }, ...farNodes.map(({ app, kinds }) => ({ id: app.id, name: app.name, kinds }))];
+  const full = canUseHost(me);
+  const { kinds, farNodes, noAgents } = availableAgents(info, apps, full, !!via);
+  const hosts = [{ id: "", name: apps?.ownName || t("term.local"), kinds }, ...farNodes.map(({ app, kinds }) => ({ id: app.id, name: app.name, kinds }))].filter((h) => h.kinds.length);
   const catalog = hosts.flatMap((h) => h.kinds.map((agent) => ({ h, agent, at: h.id ? farAt(h.id, agent, via) : { channel } })));
   const lists = useQueries({ queries: catalog.map(({ agent, at }) => choicesQ(agent, at)) });
   const revision = useCarried<number>("modeluses") ?? 0;
-  const { data: recent } = useQuery({ ...recentKindsQ(via, revision), enabled: via ? canUseHost(me) : manages(me) });
+  const { data: recent } = useQuery({ ...recentKindsQ(via, revision), enabled: via ? full : manages(me) });
   const sig = catalog.map(({ agent, h }) => h.id + ":" + agent).join("|");
   useEffect(() => {
     for (const { agent, at } of catalog) autoIntendChoices(qc, agent, at);
@@ -204,7 +205,7 @@ function useSources(channel: string) {
       });
     }
   }
-  return { hosts, apps, sources: sources.sort((a, b) => b.used - a.used) };
+  return { hosts, apps, noAgents, sources: sources.sort((a, b) => b.used - a.used) };
 }
 
 // Remember the touch layout across channels opened with the keyboard already up.
@@ -220,12 +221,12 @@ const typing = () => {
   );
 };
 
-function useBox() {
+function useBox(hidden: boolean) {
   const el = useRef<HTMLDivElement>(null);
   const [size, set] = useState({ w: 800, h: 540 });
   useLayoutEffect(() => {
     const node = el.current;
-    if (!node) return;
+    if (hidden || !node) return;
     let closing = 0;
     const read = () => {
       const { clientWidth: w, clientHeight: h } = node;
@@ -252,7 +253,7 @@ function useBox() {
       document.removeEventListener("focusout", blur);
       clearTimeout(closing);
     };
-  }, []);
+  }, [hidden]);
   return { el, ...size };
 }
 
@@ -329,7 +330,7 @@ export function Hand({ channel, show }: { channel: string; show: boolean }) {
 
 function Table({ channel }: { channel: string }) {
   const qc = useQueryClient();
-  const { hosts, apps, sources } = useSources(channel);
+  const { hosts, apps, noAgents, sources } = useSources(channel);
   const me = useMe().data;
   const lang = useLang();
   const [dirs, setDirs] = useState<Record<string, PickedDir>>({});
@@ -350,7 +351,8 @@ function Table({ channel }: { channel: string }) {
   const topIndex = current ? cards.indexOf(current) : cards.length - 1;
   const templates = useChannelTemplates(channel, true);
   const appearances = useChannelAppearances(channel, true);
-  const { el, w, h } = useBox();
+  const hidden = noAgents && !cards.length;
+  const { el, w, h } = useBox(hidden);
   const small = w < 640 || h < 480;
   const compact = h < 390;
   const width = compact ? 116 : small ? 132 : 158;
@@ -461,6 +463,8 @@ function Table({ channel }: { channel: string }) {
       else focus(selected === c.key ? "" : c.key);
     },
   });
+  if (hidden) return null;
+
   // Expand the scrollport upward only while dragging, leaving its track in place.
   const lift = drag?.mode === "place" ? -drag.dy : 0;
   const faceSize = compact ? "size-8" : small ? "size-[42px]" : "size-[54px]";

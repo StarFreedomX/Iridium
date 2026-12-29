@@ -35,6 +35,7 @@ type Msg struct {
 	part    *binaryPart     // a negotiated byte argument or result carried outside JSON
 	Limited bool            `json:"limited,omitempty"`
 	Who     string          `json:"who,omitempty"`
+	Holders *[]string       `json:"holders,omitempty"`
 	Access  json.RawMessage `json:"access,omitempty"`
 	// Packs (A to B): the appearance packs A's own people and agents have on (api.Packs).
 	Packs json.RawMessage `json:"packs,omitempty"`

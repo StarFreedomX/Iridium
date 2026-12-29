@@ -45,12 +45,18 @@ type Link struct {
 
 // RuntimeLog is the runtime's log where it has no terminal (Windows: the logon task's, or one
 // started apart): runtime.log beside the settings, emptied past 8 MB; nil if it cannot be opened.
-func RuntimeLog() *os.File {
+func RuntimeLog() *os.File { return openRuntimeLog("runtime.log") }
+
+// RuntimeCrashLog is the runtime's crash log where it has no terminal (Windows): runtime-crash.log
+// beside the settings, emptied past 8 MB; nil if it cannot be opened.
+func RuntimeCrashLog() *os.File { return openRuntimeLog("runtime-crash.log") }
+
+func openRuntimeLog(name string) *os.File {
 	p, err := configPath()
 	if err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return nil
 	}
-	p = filepath.Join(filepath.Dir(p), "runtime.log")
+	p = filepath.Join(filepath.Dir(p), name)
 	flag := os.O_CREATE | os.O_APPEND | os.O_WRONLY
 	if fi, err := os.Stat(p); err == nil && fi.Size() > 8<<20 {
 		flag |= os.O_TRUNC

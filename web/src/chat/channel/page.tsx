@@ -15,7 +15,7 @@ import { flushSync } from "react-dom";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
 import { api, sat } from "../../api/client";
-import type { Ask, Block, ChannelReads, ChannelUnreads, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
+import type { Ask, Block, ChannelReads, ChannelUnreads, Need, NodeRows, Reader, SessionState as LiveSession, Session } from "../../api/types.gen";
 import { commandDone, firstPending, firstScreen, fresh, freshState, isWhole, nodeStateSoon, QUEUE_LAG, stateAhead, type Sent } from "../../chats";
 import { NO_ME, useApps, useMe, useHostAccess, useWhoList, useWorkspaces } from "../../data";
 import { t, useLang } from "../../i18n";
@@ -32,6 +32,7 @@ import { errText, toast } from "../../toast";
 import { agentName, cn, PHONE, PopSurface, ServerFace, useEver, useMedia } from "../../ui";
 import { useAgentColor } from "../../agentcolor";
 import { Marked } from "../../marked";
+import { useHeldConfirms } from "../../confirms";
 import { useSecret } from "../../secrets";
 import { AskLine, Asks } from "../asks";
 import { placeDropped, procDropped } from "../at";
@@ -51,7 +52,7 @@ import { ShellRuns } from "../shell";
 import { chatLogoSize, useChatFace } from "../size";
 import { toEnd } from "../scroll/engine";
 import { Row, Scroll } from "../scroll/scroll";
-import { ReplyActions } from "./actions";
+import { agentMemberKey, ReplyActions, replyStatesOf } from "./actions";
 import { EntryJump, useEntryUnread } from "./entryjump";
 import { justMade } from "./adding";
 import { Hand } from "./hand";
@@ -732,28 +733,27 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
   // key to take it back (said.tsx WithdrawKey), gone as the last agent takes it.
   const waitSig = waitingSeqs(id, agents.map((a) => stateAt(a.session)?.queue));
   const waits = useMemo(() => new Set(waitSig.split(",").filter(Boolean).map(Number)), [waitSig]);
-  const hasPendingSend = sent.some((x) => !x.leaving && x.failed === undefined);
-  const activeActions = useMemo(() => {
-    const set = new Set<number>();
-    if (hasPendingSend) return set;
-    let lastUser = 0;
-    for (let i = log.msgs.length - 1; i >= 0; i--) {
-      if (log.msgs[i]!.author.kind === "person") {
-        lastUser = log.msgs[i]!.n;
-        break;
-      }
-    }
-    // Working stands till its agent says anything after it.
-    const spoke = new Set<string>();
-    for (let i = log.msgs.length - 1; i >= 0; i--) {
-      const m = log.msgs[i]!;
-      if (m.n <= lastUser) break;
-      const who = m.author.kind === "agent" ? `${m.author.node ?? ""}/${m.author.session}` : m.author.kind;
-      if ((m.wait && !(m.wait.working && spoke.has(who))) || m.buttons?.length) set.add(m.n);
-      spoke.add(who);
-    }
-    return set;
-  }, [log.msgs, hasPendingSend]);
+  const busyAgentSig = workers
+    .filter((a) => {
+      const st = stateAt(recordOf(a));
+      return (
+        turning(st ?? a) ||
+        !!st?.background ||
+        !!st?.asks?.length ||
+        !!st?.waits?.length ||
+        !!st?.queue?.length ||
+        !!st?.tasks?.length
+      );
+    })
+    .map((a) => agentMemberKey(a.member))
+    .sort()
+    .join(",");
+  const busyAgents = useMemo(() => new Set(busyAgentSig ? busyAgentSig.split(",") : []), [busyAgentSig]);
+  const replyStates = useMemo(
+    () => replyStatesOf(log.msgs, sent, listenerMe, self.name, busyAgents),
+    [log.msgs, sent, listenerMe, self.name, busyAgents],
+  );
+  const activeActions = replyStates.active;
   const withdraw = (n: number) => api.takeBack(id, String(n));
   const latest = useRef({ who, call, quoting, quoteChoice, editingMsg, quoted, fold, old, jump, pending, withdraw, onSent, sentDone, edited });
   latest.current = { who, call, quoting, quoteChoice, editingMsg, quoted, fold, old, jump, pending, withdraw, onSent, sentDone, edited };
@@ -838,7 +838,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
                 {(g) => (
                  <>
                   {g.mark !== undefined && <TimeMark at={g.mark} />}
-                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} onFill={fx.fill} onQuoteChoice={may ? fx.quoteChoice : undefined} onSent={may ? fx.onSent : undefined} onSentDone={may ? fx.sentDone : undefined} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} before={before} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} withdraw={fx.withdraw} />
+                  <GroupView g={g} channel={id} agents={rowAgents} who={fx.who} record={record} call={fx.call} onFill={fx.fill} onQuoteChoice={may ? fx.quoteChoice : undefined} onSent={may ? fx.onSent : undefined} onSentDone={may ? fx.sentDone : undefined} may={may} quote={may ? fx.quoting : undefined} edit={may ? fx.editing : undefined} quoted={fx.quoted} fold={fx.fold} old={fx.old} olds={olds} jump={fx.jump} wrote={log.wrote} born={log.born} hidden={hidden} before={before} pending={fx.pending} waits={may ? waits : undefined} activeActions={activeActions} answeredTargets={replyStates.answered} answeredSigs={replyStates.sigs} withdraw={fx.withdraw} />
                   {/* In the gap under it, over nothing: coming late, it moves nothing (docs/前端设计规范.md). */}
                   {marks && marks.has(g.key) && <ReadMarks readers={marks.get(g.key)!} agents={agents} />}
                  </>
@@ -879,11 +879,16 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
             <ShellRuns s={s} />
             {agents.map((a) => {
               const needs = confirms.filter((c) => c.session === a.session && c.kind !== "ask");
-              return needs.length ? (
-                <Of key={a.session} a={a} off={!may}>
-                  <Asks session={a.session} asks={[]} cwd={stateAt(a.session)?.cwd ?? s.cwd} confirms={needs} />
-                </Of>
-              ) : null;
+              return (
+                <AgentConfirms
+                  key={a.session}
+                  a={a}
+                  place={`${id}:${a.session}`}
+                  cwd={stateAt(a.session)?.cwd ?? s.cwd}
+                  confirms={needs}
+                  off={!may}
+                />
+              );
             })}
             <AskQueue agents={agents} states={agents.map((a) => stateAt(a.session))} asks={asks} cwd={s.cwd} off={!may} />
             {!may ? (
@@ -1072,9 +1077,21 @@ export function Of({ a, children, off }: { a: AgentRow; children: ReactNode; off
   );
 }
 
+function AgentConfirms({ a, place, cwd, confirms, off }: { a: AgentRow; place: string; cwd: string; confirms: Need[]; off: boolean }) {
+  const shown = useHeldConfirms(confirms, place);
+  const secretHere = useSecret()?.at === a.session;
+  if (!shown.length && !secretHere) return null;
+  return (
+    <Of a={a} off={off}>
+      <Asks session={a.session} place={place} asks={[]} cwd={cwd} confirms={confirms} />
+    </Of>
+  );
+}
+
 /** The channel's agents' asks as one queue (docs/channels.md "提问"): the oldest open, the rest one
  *  line, 还有 N 个, pressed open too. Each under its agent. */
 const SEEN = new Map<string, Map<string, number>>();
+
 export function AskQueue({ agents, states, asks, cwd, off }: { agents: AgentRow[]; states: (LiveSession | undefined)[]; asks: Map<string, Ask[]>; cwd: string; off: boolean }) {
   const [all, setAll] = useState(false);
   const key = agents.map((a) => a.session).join(",");
@@ -1133,7 +1150,7 @@ function blockFor(m: Msg): Block {
  *  themselves. hidden: those whose count of what was done before them is the line of the one
  *  before (rows.ts doneBefore). */
 export type QuotedPreview = { who: string; text: string; author?: Author; plainNicks?: boolean; n?: number };
-type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; onFill?: (words: string) => void; onQuoteChoice?: (m: Msg) => void; onSent?: (x: Sent) => void; onSentDone?: (x: Sent) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; before?: ReadonlyMap<number, Before>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; withdraw?: (n: number) => Promise<unknown> };
+type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Msg) => boolean; olds?: ReadonlySet<number>; jump?: (n: number) => void; g: Group<Sent>; channel: string; agents: AgentRow[]; who: Who; record: (session: string, name?: string) => void; call: (nick: string) => void; onFill?: (words: string) => void; onQuoteChoice?: (m: Msg) => void; onSent?: (x: Sent) => void; onSentDone?: (x: Sent) => void; may: boolean; quote?: (m: Msg) => void; edit?: (m: Msg) => void; quoted: (n: number) => QuotedPreview | undefined; bars?: (session: string) => ReactNode; wrote?: ReadonlySet<number>; hidden?: ReadonlySet<number>; before?: ReadonlyMap<number, Before>; pending?: (x: Sent, bare: boolean) => ReactNode; waits?: ReadonlySet<number>; activeActions?: ReadonlySet<number>; answeredTargets?: ReadonlyMap<number, ReadonlySet<string>>; answeredSigs?: ReadonlyMap<number, string>; withdraw?: (n: number) => Promise<unknown> };
 
 /** Whether a group draws the same: its rows the same messages (the log keeps a message not changed
  *  the same object), the sets it reads saying the same of its messages, the rest the same values.
@@ -1141,7 +1158,7 @@ type GroupProps = { born?: Set<number>; fold?: (m: Msg) => boolean; old?: (m: Ms
 function sameGroup(a: GroupProps, b: GroupProps): boolean {
   if (b.g.lines.some((l) => l.sent)) return false;
   for (const k of Object.keys(b) as (keyof GroupProps)[]) {
-    if (k === "g" || k === "hidden" || k === "before" || k === "olds" || k === "waits" || k === "activeActions" || a[k] === b[k]) continue;
+    if (k === "g" || k === "hidden" || k === "before" || k === "olds" || k === "waits" || k === "activeActions" || k === "answeredTargets" || k === "answeredSigs" || a[k] === b[k]) continue;
     return false;
   }
   if (a.g !== b.g) {
@@ -1152,7 +1169,7 @@ function sameGroup(a: GroupProps, b: GroupProps): boolean {
     }
   }
   if (!a.olds !== !b.olds) return false;
-  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || !sameBefore(a.before?.get(l.m.n), b.before?.get(l.m.n)) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n) || !!a.activeActions?.has(l.m.n) !== !!b.activeActions?.has(l.m.n))) return false;
+  for (const l of b.g.lines) if (l.m && (a.hidden?.has(l.m.n) !== b.hidden?.has(l.m.n) || !sameBefore(a.before?.get(l.m.n), b.before?.get(l.m.n)) || a.olds?.has(l.m.n) !== b.olds?.has(l.m.n) || !!a.waits?.has(l.m.n) !== !!b.waits?.has(l.m.n) || !!a.activeActions?.has(l.m.n) !== !!b.activeActions?.has(l.m.n) || (a.answeredSigs?.get(l.m.n) ?? "") !== (b.answeredSigs?.get(l.m.n) ?? ""))) return false;
   return true;
 }
 
@@ -1178,7 +1195,7 @@ function MessageBars({ a, remote, can }: { a: AgentRow; remote: string | null; c
 
 const arriving = new WeakSet<Sent>();
 
-export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, onFill, onQuoteChoice, onSent, onSentDone, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, withdraw }: GroupProps) {
+export const GroupView = memo(function GroupView({ g, channel, agents, who, record, call, onFill, onQuoteChoice, onSent, onSentDone, may, quote, edit, quoted, bars, fold, old, jump, wrote, born, hidden, before, pending, waits, activeActions, answeredTargets, answeredSigs, withdraw }: GroupProps) {
   const a = g.author;
   const size = useChatFace();
   // Its harness and folder alone, of its row of the list: not drawn again as it works. An agent of
@@ -1285,6 +1302,8 @@ export const GroupView = memo(function GroupView({ g, channel, agents, who, reco
               jump={jump}
               quote={quote}
               active={!!activeActions?.has(m.n)}
+              answered={answeredTargets?.get(m.n)}
+              answeredSig={answeredSigs?.get(m.n) ?? ""}
               onFill={onFill}
               onQuoteChoice={onQuoteChoice}
               onSent={onSent}
@@ -1307,18 +1326,18 @@ const WRITTEN: AsDraft = { live: false };
 type LineProps = {
   m: Msg; channel: string; session: string; own: string; author: string; name: string; cwd: string; agents: AgentRow[]; can: Can; may: boolean;
   first: boolean; bare: boolean; seen: boolean; born?: Set<number>; hidden: boolean; before?: Before; work?: Work; auto: boolean; q?: QuotedPreview;
-  jump?: (n: number) => void; quote?: (m: Msg) => void; active: boolean;
+  jump?: (n: number) => void; quote?: (m: Msg) => void; active: boolean; answered?: ReadonlySet<string>; answeredSig?: string;
   onFill?: (words: string) => void; onQuoteChoice?: (m: Msg) => void; onSent?: (x: Sent) => void; onSentDone?: (x: Sent) => void;
 };
 const sameWords = (a: unknown, b: unknown) => a === b || (!!a && !!b && JSON.stringify(a) === JSON.stringify(b));
 /** Whether a message draws the same: what it is given is, what GroupView works out anew (its quote,
  *  its span of work) by what it says. */
 const sameLine = (a: LineProps, b: LineProps) =>
-  (Object.keys(b) as (keyof LineProps)[]).every((k) => (k === "q" || k === "work" || k === "before" ? sameWords(a[k], b[k]) : a[k] === b[k]));
+  (Object.keys(b) as (keyof LineProps)[]).every((k) => (k === "answered" ? true : k === "q" || k === "work" || k === "before" ? sameWords(a[k], b[k]) : a[k] === b[k]));
 
 /** One message of an agent's in its group: its words, its work's line, its keys. Drawn again for its
  *  own change, not for the one being written under it: an agent at work says a dozen in a row. */
-const AgentLine = memo(function AgentLine({ m, channel, session, own, author, name, cwd, agents, can, may, first, bare, seen, born, hidden, before, work, auto, q, jump, quote, active, onFill, onQuoteChoice, onSent, onSentDone }: LineProps) {
+const AgentLine = memo(function AgentLine({ m, channel, session, own, author, name, cwd, agents, can, may, first, bare, seen, born, hidden, before, work, auto, q, jump, quote, active, answered, onFill, onQuoteChoice, onSent, onSentDone }: LineProps) {
   const w = msgWords(m);
   const said = !!w.words.trim() || m.files.length > 0 || w.forwards.length > 0;
   const line = (props: { work?: Work; did?: Did; span?: { from: number; to: number; after?: number }; part?: string }) => <WorkLine channel={channel} n={m.n} session={session} may={may} esc={agents.length === 1} can={can} writing={!!m.writing} {...props} />;
@@ -1376,6 +1395,7 @@ const AgentLine = memo(function AgentLine({ m, channel, session, own, author, na
           wait={m.wait}
           buttons={m.buttons}
           active={active}
+          answered={answered}
           may={may}
           agents={agents}
         />

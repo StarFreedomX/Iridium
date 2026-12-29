@@ -52,6 +52,7 @@ const EN: Record<string, string> = {
   设置权限: "Set permissions",
   "打开 {name}": "Open {name}",
   本机服务未运行: "This computer's service is not running",
+  "ir 未运行": "ir not running",
   "本机数据已由更新的版本升级，请更新应用": "Local data was upgraded by a newer version. Update the app.",
   "若数据来自测试版，请打开 Beta 更新": "If the data is from a beta, turn on Beta updates.",
   本机已共享给该服务器: "This computer is shared there already",

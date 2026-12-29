@@ -45,7 +45,7 @@ import { dropPicks } from "./picks";
 /** A row pointed at or come to by the keys: the splash draws what it would add (splash/). */
 const pointing = (f: Fig) => ({ onPointerEnter: () => point(f), onFocus: () => point(f) });
 
-/** Roles and harnesses open the same confirmation surface on click, hover or long press. */
+/** Open the model picker on click, hover or long press. */
 function InviteRow({ title, row, fig, i, off, children }: { title: string; row: ReactNode; fig: Fig; i: number; off: boolean; children: ReactNode }) {
   const pages = usePages();
   const [open, setOpen] = useState(false);
@@ -149,7 +149,7 @@ export function useAdd(id: string, wake?: Wake, done?: () => void) {
 
 export type AddTab = { id: string; face: ReactNode; name: string; body: ReactNode; intend?: () => void };
 
-/** One tab per node. Show its roles above the available harnesses. */
+/** One tab per node, listing its available harnesses. */
 export function AddAgents({
   id,
   wake,
@@ -179,10 +179,12 @@ export function AddAgents({
   const m = machines.find((x) => x.id === (tab ? "" : picked));
   const host = machines.find((x) => !x.id);
   const waking = { wake, setWake };
-  // A node's channel: what that node has, its kinds and its roles, added there as a guest of it
+  // A node's channel: the kinds that node offers, added there as a guest of it
   // adds them (docs/link.md "对方 agent 的操作").
   const info = useQuery(agentsAt(id)).data;
   const { kinds } = availableAgents(info);
+  const showLocal = !!host && (kinds.length > 0 || tabs.length === 0);
+  const activeTab = tab ?? (!showLocal ? tabs[0] : undefined);
   const { busy, put } = useAdd(id, wake, done);
   // The server holds the limit (agents an agent started don't count); its 409 says agent 已满.
   const off = busy !== null;
@@ -193,9 +195,9 @@ export function AddAgents({
   const localAt: At = to ? HERE : { channel: id };
   const intend = () => intendChoices(qc, kinds, localAt);
   useEffect(() => {
-    if (tab) tab.intend?.();
+    if (activeTab) activeTab.intend?.();
     else for (const k of kinds) autoIntendChoices(qc, k, localAt);
-  }, [qc, tab?.id, kinds.join(" "), localAt.channel]);
+  }, [qc, activeTab?.id, kinds.join(" "), localAt.channel]);
   useEffect(() => () => panelGone(), []);
   return (
     <>
@@ -204,9 +206,9 @@ export function AddAgents({
         // Room round the keys for a picked one's hairline and shadow, which a scroller clips (kumo,
         // 2026-11-30): padded, and as much taken back outside.
         <div className="flex items-start gap-1">
-          <PagedRow className="-ml-1 -mt-1 min-w-0 flex-1" row="gap-1 px-1 pt-1 pb-2" picked={picked} labels={{ back: t("row.back"), on: t("row.on") }}>
-            {host && (
-              <button type="button" aria-pressed={!tab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
+          <PagedRow className="-ml-1 -mt-1 min-w-0 flex-1" row="gap-1 px-1 pt-1 pb-2" picked={activeTab?.id ?? picked} labels={{ back: t("row.back"), on: t("row.on") }}>
+            {showLocal && (
+              <button type="button" aria-pressed={!activeTab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
                 <MachineFace m={host} size={14} />
                 <span className="max-w-32 truncate">{t("term.local")}</span>
               </button>
@@ -215,7 +217,7 @@ export function AddAgents({
               <button
                 key={x.id}
                 type="button"
-                aria-pressed={tab?.id === x.id}
+                aria-pressed={activeTab?.id === x.id}
                 onClick={() => setPicked(x.id)}
                 className={CHIP}
                 {...(x.intend ? ahead(x.intend) : {})}
@@ -227,14 +229,11 @@ export function AddAgents({
           </PagedRow>
         </div>
       ) : null}
-      {/* The tab picked: its own rows, or Iridium's roles with the kinds right under them. The panel as tall as what it shows,
-          gliding as another tab is picked (kumo, 2026-12-03: it may change; three faces, then a
-          gap, then the kinds). Its clip a little wider than its rows: a raised row's shadow at
-          its edges kept. */}
+      {/* Glide to the active tab's height (kumo, 2026-12-03), allowing room for raised rows' shadows. */}
       <Tall className="-mx-1.5 px-1.5">
-        {tab ? (
-          <div key={tab.id} className="g-stagger flex min-w-0 flex-col">
-            {tab.body}
+        {activeTab ? (
+          <div key={activeTab.id} className="g-stagger flex min-w-0 flex-col">
+            {activeTab.body}
           </div>
         ) : (
           <div className="flex min-w-0 flex-col">

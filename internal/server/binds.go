@@ -710,6 +710,12 @@ func (s *Server) bindsChanged(here, there string) {
 		s.publishAllLinkAccess()
 	}
 	s.accessUpdated(store.Host, here)
+	for _, app := range s.nodeApps() {
+		s.invalidateRemoteViews(app, nil)
+	}
+	s.refreshAllTurnHolders()
+	s.hub.Set("channels", s.channelsSeq.Add(1))
+	s.publishNodeRows()
 	s.membersChanged()
 	s.cardsChanged(true)
 	s.listSoon()

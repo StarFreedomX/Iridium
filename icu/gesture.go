@@ -243,7 +243,21 @@ func (e *Engine) Click(ctx context.Context, target string, p Press) (StepResult,
 	}
 	in.Done()
 	e.showPointer(res.Screen, false)
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb, roi: roi, at: &res.PixelPt}, act, method)
+	out, err := e.waitAndCommit(ctx, disp, win, win != nil, st, before{thumb: baseThumb, roi: roi, at: &res.PixelPt}, act, method)
+	if err == nil && out.Changed != nil && !*out.Changed {
+		if d, ok := in.(Doubter); ok {
+			out.Note = d.Unheard()
+		}
+	}
+	if err == nil && p.Button == ButtonLeft {
+		if rd, ok := in.(StateReader); ok && !out.Interrupted && out.SettledReason != "window_closed" {
+			// A field clicked says nothing new; a switch or a dropdown does.
+			if c, ok := rd.ReadControl(&res.Screen, false); ok && c.Kind != "field" {
+				out.State = c.String()
+			}
+		}
+	}
+	return out, err
 }
 
 func pressAt(ctx context.Context, in Input, pt FloatPoint, p Press) error {
@@ -476,6 +490,9 @@ func (e *Engine) Release() {
 func (e *Engine) Scroll(ctx context.Context, target string, dx, dy int) (StepResult, error) {
 	if dx == 0 && dy == 0 {
 		return StepResult{}, fmt.Errorf("at least one of --dx or --dy must be non-zero")
+	}
+	if dx == 0 && absInt(dy) >= longScroll {
+		return e.ScrollPages(ctx, target, dy, false)
 	}
 	st, res, disp, win, in, baseThumb, _, _, intercepted, err := e.approach(ctx, target, false, false)
 	if err != nil {

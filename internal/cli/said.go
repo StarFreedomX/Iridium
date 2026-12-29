@@ -13,6 +13,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/satori"
+	"github.com/kumoSleeping/iridium/internal/search"
 )
 
 // ir say, ir read and ir find: what an agent does most in the channels (kumo, 2026-12-23), over
@@ -37,7 +38,8 @@ const readUsage = `usage: ir read <channel> [<number> | --from <number> --to <nu
 
 const findUsage = `usage: ir find <words> [--by <name>] [--all]
   the latest 20 messages with all these words in the channels you are a member of: the channel and
-  its ID's start, the number, who, and the words around them.
+  its ID's start, the number, who, and the words around them. None with all of several words: how
+  many each word has alone.
   --by: only what that member said (their name or ID). --all: every channel you see.
 `
 
@@ -258,9 +260,33 @@ func cmdFind(e *env, args []string) int {
 	if err != nil {
 		return shArgsFailed(e, err, findUsage)
 	}
-	var hits []api.RecallHit
-	if err := e.do("POST", "/v1/internal/recall", api.Recall{Q: strings.Join(rest, " "), By: by, All: all, Limit: findMost}, &hits); err != nil {
+	find := func(q string, limit int) (hits []api.RecallHit, err error) {
+		err = e.do("POST", "/v1/internal/recall", api.Recall{Q: q, By: by, All: all, Limit: limit}, &hits)
+		return hits, err
+	}
+	q := strings.Join(rest, " ")
+	hits, err := find(q, findMost)
+	if err != nil {
 		return e.fail(err)
+	}
+	// None has all the words: what each finds alone says which of them to change.
+	var alone []string
+	if len(hits) == 0 {
+		words := slices.DeleteFunc(strings.Fields(q), func(w string) bool { return search.Query(w) == "" })
+		if len(words) < 2 {
+			words = nil
+		}
+		for _, w := range words {
+			found, err := find(w, api.RecallMax)
+			if err != nil {
+				return e.fail(err)
+			}
+			n := strconv.Itoa(len(found))
+			if len(found) == api.RecallMax {
+				n += "+"
+			}
+			alone = append(alone, w+" "+n)
+		}
 	}
 	for _, h := range hits {
 		fmt.Fprintf(e.out, "%s (%s) #%d %s: %s\n", h.Name, h.Channel[:min(8, len(h.Channel))], h.Seq, h.Who, h.Head)
@@ -274,6 +300,9 @@ func cmdFind(e *env, args []string) int {
 		fmt.Fprintln(e.out, "no messages")
 	default:
 		fmt.Fprintln(e.out, "no messages in the channels you are a member of; --all: every channel you see")
+	}
+	if len(alone) > 0 {
+		fmt.Fprintf(e.out, "each word alone: %s\n", strings.Join(alone, ", "))
 	}
 	return exitDone
 }

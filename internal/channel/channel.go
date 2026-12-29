@@ -290,6 +290,8 @@ type WaitWho struct {
 	// Woken: an agent target was woken; false, it was not (messages of 2026-12-15, when an agent's
 	// status tag woke only an agent that listed it). Nil for a person.
 	Woken *bool `json:"woken,omitempty"`
+	// Text: this target's own <iridium:next> summary, when given.
+	Text string `json:"text,omitempty"`
 }
 
 // WaitNote is the wait/handoff footer attached to an agent's reply (<at ... wait="..."/>).
@@ -484,6 +486,9 @@ type Service struct {
 	// whole, or a wildcard; one written short an error that is ident.ErrShort, naming the whole
 	// form (docs/node.md "身份").
 	ParseID func(id string) (string, error)
+	// OnePerson, if set, normalizes a person author or member ID to its canonical person ID here
+	// (bound accounts and bare app names mapped to one ID).
+	OnePerson func(id string) string
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex // a channel's message is changed by one at a time

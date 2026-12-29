@@ -44,6 +44,8 @@ type AgentInfo struct {
 	Presets bool `json:"presets,omitempty"`
 	// Missing: its program is not on the daemon's PATH (not installed): a new session is refused.
 	Missing bool `json:"missing,omitempty"`
+	// Denied: the caller's Harness does not include this kind: starting a new session here is refused.
+	Denied bool `json:"denied,omitempty"`
 	// CanLink: the caller may offer it over a Link (its roster's Link, agent:<kind>).
 	CanLink bool `json:"canLink,omitempty"`
 }

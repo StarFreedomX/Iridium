@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -119,13 +120,67 @@ func (u *ui) restartApp() {
 	mygo.App.Relaunch()
 }
 
+const runtimeRecoverAfter = time.Minute
+
+// runtimeRecovery tracks how long the Windows runtime has been absent so syncRuntime restarts it
+// once it stays down for runtimeRecoverAfter (fixed 1-minute interval, never giving up). Brief
+// gaps during updates, `ir stop` (which removes the service file), and newer-database errors reset
+// the timer and never trigger recovery.
+type runtimeRecovery struct {
+	downSince time.Time
+}
+
+func (r *runtimeRecovery) step(now time.Time, running, needed, hasService, dbNewer, updating bool) bool {
+	if running || !needed || !hasService || dbNewer || updating {
+		r.downSince = time.Time{}
+		return false
+	}
+	if r.downSince.IsZero() {
+		r.downSince = now
+		return false
+	}
+	if now.Sub(r.downSince) < runtimeRecoverAfter {
+		return false
+	}
+	r.downSince = now
+	return true
+}
+
+func (u *ui) maybeRecoverRuntime(now time.Time, rec *runtimeRecovery, c Config, self string, logf func(string, ...any)) bool {
+	_, running := runtimeRecordFn()
+	updating := u.upd != nil && u.upd.view().Phase == "applying"
+	dbNewer := u.here.currentServerError() == ServerErrorDatabaseNewer
+	if !rec.step(now, running, c.needed(), hasServiceFn(), dbNewer, updating) {
+		return false
+	}
+	cfgPath := ""
+	if c.serverOn() {
+		cfgPath = localPath()
+		st, err := localUpdateState(cfgPath)
+		if err == nil {
+			if st.Phase == "restarting" || !st.Managed {
+				rec.downSince = time.Time{}
+				return false
+			}
+		} else if !isNoServerError(err) {
+			return false
+		}
+	}
+	ran, _, _ := u.here.startRuntime(context.Background(), self, cfgPath, true, logf)
+	return ran
+}
+
 // syncRuntime keeps ir's service as the settings need it (kumo, 2026-11-22): started once
 // something needs it (an Iridium joined here; this computer's own is started by startLocal),
-// taken away once nothing does, the window then only showing others. Looked at as the settings
-// change.
+// taken away once nothing does, the window then only showing others. On Windows, where Task
+// Scheduler does not restart a task whose process exited non-zero, it also recovers a crashed
+// runtime after it has been absent for 1 minute while the service file is still present.
 func (u *ui) syncRuntime(logf func(string, ...any)) {
 	envRead.Wait()
 	var seen time.Time
+	var hadConfig bool
+	var rec runtimeRecovery
+	var lastCfg Config
 	for ; ; time.Sleep(2 * time.Second) {
 		if p, err := configPath(); err == nil {
 			if t := modTime(p); !t.Equal(seen) {
@@ -136,22 +191,26 @@ func (u *ui) syncRuntime(logf func(string, ...any)) {
 					continue
 				}
 				seen = t
-				_, running := RuntimeRecord()
+				lastCfg = c
+				_, running := runtimeRecordFn()
 				need := c.needed()
-				self, err := os.Executable()
+				self, err := selfExe()
 				switch {
 				case err != nil:
 				case need && !running && !c.serverOn():
-					cmd := exec.Command(self, "start", "--headless", "--as-is")
-					quiet(cmd)
-					out, err := cmd.CombinedOutput()
-					logf("runtime: ir start --headless --as-is: %v\n%s", err, out)
+					_, _, _ = u.here.startRuntime(context.Background(), self, "", true, logf)
 				case !need && running:
 					cmd := exec.Command(self, "stop")
 					quiet(cmd)
 					out, err := cmd.CombinedOutput()
 					logf("runtime: ir stop: %v\n%s", err, out)
 				}
+				hadConfig = true
+			}
+		}
+		if runtime.GOOS == "windows" && hadConfig {
+			if self, err := selfExe(); err == nil {
+				u.maybeRecoverRuntime(time.Now(), &rec, lastCfg, self, logf)
 			}
 		}
 	}

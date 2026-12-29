@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"os"
 	"path/filepath"
@@ -387,10 +388,15 @@ func TestScreenTargetChangeAndSessionPointer(t *testing.T) {
 		t.Fatalf("expected 0 injected events when intercepted, got %v", fb.events)
 	}
 
+	// The app's own page goes on changing around the target.
+	frameLive := makeUIImage(800, 500, color.RGBA{245, 245, 245, 255}, nil)
+	draw.Draw(frameLive, frameLive.Rect, frame1, image.Point{}, draw.Src)
+	draw.Draw(frameLive, image.Rect(0, 300, 800, 500), image.NewUniform(color.RGBA{20, 20, 30, 255}), image.Point{}, draw.Src)
+
 	// 1b. Cross-app guard via WindowBackend: same-app live updates pass; another app covering target intercepts.
 	fbWin := &fakeWindowBackend{
 		fakeBackend: fakeBackend{
-			frames:  []image.Image{frame1, frameChanged, frameChanged, frameChanged, frameChanged},
+			frames:  []image.Image{frame1, frameLive, frameLive, frameLive, frameLive},
 			display: Display{Index: 0, Main: true, LogicalW: 400, LogicalH: 250, PixelW: 800, PixelH: 500, Scale: 2},
 		},
 		wins: []Window{{ID: 10, PID: 100, App: "Iridium", OriginX: 0, OriginY: 0, LogicalW: 400, LogicalH: 250}},

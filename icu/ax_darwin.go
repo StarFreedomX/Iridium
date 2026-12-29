@@ -619,8 +619,8 @@ func (b *darwinInput) Press(pt FloatPoint) (bool, error) {
 // PressNamed performs AXPress on the control under pt in the bound window: the
 // nearest control there, else the nearest element that takes AXPress, none of
 // them bigger than a quarter of the window. On background windows where
-// synthetic CGEvent mouse clicks are ignored by toolkits such as Gecko (Zen),
-// clicking an editable text control focuses it via AXFocused ("ax_focus").
+// synthetic CGEvent mouse clicks may be ignored by the toolkit, clicking an
+// editable text control focuses it via AXFocused ("ax_focus").
 // AXPress moves no focus, as a mouse press does: in a background window what is
 // no control is focused before it is pressed.
 func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
@@ -706,6 +706,15 @@ func (b *darwinInput) PressNamed(pt FloatPoint) (string, bool, error) {
 		return "ax_press", true, nil
 	}
 
+	// Gecko takes the click itself (openGecko), and a page may listen for it: a date field opens
+	// its calendar.
+	if b.gecko && textEl != 0 {
+		if err := b.MouseButton(pt, ButtonLeft, true, 1); err != nil {
+			return "", false, err
+		}
+		time.Sleep(30 * time.Millisecond)
+		return "cg_focus", true, b.MouseButton(pt, ButtonLeft, false, 1)
+	}
 	if textEl != 0 && background {
 		if at, size, ok := s.bounds(textEl); ok {
 			if pt.X < at.X-2 || pt.Y < at.Y-2 || pt.X > at.X+size.W+2 || pt.Y > at.Y+size.H+2 {
@@ -765,8 +774,8 @@ func (b *darwinInput) ContextMenu(pt FloatPoint) (string, bool, error) {
 // window of a multi-window process. Prefers AXSelectedText to replace the
 // current selection / insert at the caret, falling back to AXValue with
 // AXSelectedTextRange splicing.
-func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, error) {
-	if text == "" || b.flutter || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
+func (b *darwinInput) TypeAt(pt FloatPoint, text string, paste bool) (string, bool, error) {
+	if text == "" || b.flutter || !paste && b.keysHeard(text) || (frontPID() == b.window.PID && b.checkKeyboard() == nil) {
 		return "", false, nil
 	}
 	s := b.openAXSession()
@@ -777,6 +786,13 @@ func (b *darwinInput) TypeAt(pt FloatPoint, text string, _ bool) (string, bool, 
 
 	method, ok := s.writeText(s.targetEditable(&pt), text)
 	return method, ok, nil
+}
+
+// keysHeard reports whether text goes to a Gecko window as keys. It hears them in the
+// background, where through accessibility it tells no caret or selection, and names a field as
+// focused that Tab has left (Zen 1.28b, 2026-12-29).
+func (b *darwinInput) keysHeard(text string) bool {
+	return b.gecko && !b.allSelected && typedAsKeys(text, true) && b.checkKeyboard() == nil
 }
 
 // axWriteFocused writes text into an already-focused editable AX element inside

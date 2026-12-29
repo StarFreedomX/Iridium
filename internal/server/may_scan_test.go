@@ -20,7 +20,7 @@ func TestMayScan(t *testing.T) {
 	t.Parallel()
 	wantCalls := map[string]int{
 		"s.can":           13,
-		"linkRights":      12,
+		"linkRights":      10,
 		"linkGrant":       4,
 		"liveTurnHolders": 6,
 		".linkHolders":    1,

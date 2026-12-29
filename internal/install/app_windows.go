@@ -24,6 +24,11 @@ const uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\Iridiu
 const innoUninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\{6D3D6F87-4E62-4C34-A2A2-6CF0C7D87E31}_is1`
 const managedMarker = ".iridium-setup"
 
+var (
+	ownExecutable  = os.Executable
+	innoInstallDir = readInnoInstallDir
+)
+
 // legacyAppDir is where pre-installer builds kept the program beside its data. New installs use
 // their chosen program directory and keep this directory for data only.
 func legacyAppDir() (string, error) {
@@ -40,12 +45,43 @@ func defaultProgramDir() (string, error) {
 	return filepath.Join(root, "Programs", "Iridium"), nil
 }
 
-// ProgramDir is the installed program's directory: the managed install the running executable
-// belongs to, else the per-user default. Runtime commands use it instead of copying a managed
-// installation back into the data root.
+func readInnoInstallDir() string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, innoUninstallKey, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	loc, _, _ := k.GetStringValue("InstallLocation")
+	k.Close()
+	if loc == "" {
+		return ""
+	}
+	return filepath.Clean(loc)
+}
+
+// managedProgramDir locates an existing Inno Setup installation: the running binary's own
+// directory, Inno's recorded InstallLocation (including custom paths such as D:\Iridium), or the
+// default per-user directory when marked as managed.
+func managedProgramDir() string {
+	if self, err := ownExecutable(); err == nil && isManaged(filepath.Dir(self)) {
+		return filepath.Clean(filepath.Dir(self))
+	}
+	if loc := innoInstallDir(); loc != "" && isManaged(loc) {
+		return filepath.Clean(loc)
+	}
+	if def, err := defaultProgramDir(); err == nil && isManaged(def) {
+		return def
+	}
+	return ""
+}
+
+// HasManagedInstall reports whether an Inno Setup installation is present for this user.
+func HasManagedInstall() bool { return managedProgramDir() != "" }
+
+// ProgramDir is the installed program's directory: the managed install if present, else the
+// per-user default. Runtime commands use it instead of copying a managed installation elsewhere.
 func ProgramDir() string {
-	if self, err := os.Executable(); err == nil && isManaged(filepath.Dir(self)) {
-		return filepath.Dir(self)
+	if dir := managedProgramDir(); dir != "" {
+		return dir
 	}
 	dir, _ := defaultProgramDir()
 	return dir
@@ -53,8 +89,13 @@ func ProgramDir() string {
 
 // ProgramPath is the installed executable used by the desktop runtime, if one exists.
 func ProgramPath() string {
-	if self, err := os.Executable(); err == nil && isManaged(filepath.Dir(self)) {
+	if self, err := ownExecutable(); err == nil && isManaged(filepath.Dir(self)) {
 		return self
+	}
+	if dir := managedProgramDir(); dir != "" {
+		if p := filepath.Join(dir, exeName); fileExists(p) {
+			return p
+		}
 	}
 	if dir, err := defaultProgramDir(); err == nil {
 		if p := filepath.Join(dir, exeName); fileExists(p) {
@@ -69,8 +110,7 @@ func ProgramPath() string {
 	return ""
 }
 
-// newerProgramPath is only used when the database is newer than this binary, so same-schema
-// callers of ProgramPath keep their existing behavior (never targeting a separate setup install).
+// newerProgramPath is only used when the database is newer than this binary.
 func newerProgramPath() string {
 	if p := ProgramPath(); p != "" {
 		return p
@@ -108,35 +148,15 @@ func fileExists(p string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
-// isManaged says this directory is an Inno Setup installation. Inno owns its files, shortcuts
-// and uninstall registration; Iridium only owns PATH and its user data.
+// isManaged says this directory is an Inno Setup installation. Inno owns its shortcuts and
+// uninstall registration; Iridium owns PATH and its user data.
 func isManaged(dir string) bool {
 	fi, err := os.Stat(filepath.Join(dir, managedMarker))
 	return err == nil && fi.Mode().IsRegular()
 }
 
-// managedScope is the install scope written by the setup: "all", "user", or "" for an older
-// marker that predates scopes (those were per-user).
-func managedScope(dir string) string {
-	b, err := os.ReadFile(filepath.Join(dir, managedMarker))
-	if err != nil {
-		return ""
-	}
-	s := strings.ToLower(string(b))
-	if strings.Contains(s, "scope=all") {
-		return "all"
-	}
-	if strings.Contains(s, "scope=user") {
-		return "user"
-	}
-	return "user"
-}
-
 // IsManagedDir reports whether dir was installed by the Windows setup wizard.
 func IsManagedDir(dir string) bool { return isManaged(dir) }
-
-// ManagedAllUsers reports whether the managed install's persisted scope is all users.
-func ManagedAllUsers(dir string) bool { return isManaged(dir) && managedScope(dir) == "all" }
 
 func startMenuLink() (string, error) {
 	dir, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
@@ -146,15 +166,29 @@ func startMenuLink() (string, error) {
 	return filepath.Join(dir, "Iridium.lnk"), nil
 }
 
-// PlaceApp is shared by the downloaded desktop program and install --place.
-func PlaceApp(launch bool) error {
-	self, err := os.Executable()
+func writeInnoDisplayVersion() error {
+	if version.Version == "" || version.Version == "dev" {
+		return nil
+	}
+	k, err := registry.OpenKey(registry.CURRENT_USER, innoUninstallKey, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
-	// An Inno Setup installation is already placed. Its wizard created the shortcuts and
-	// uninstall entry, and rewrites PATH only through the explicit setup helper.
+	defer k.Close()
+	return k.SetStringValue("DisplayVersion", version.Version)
+}
+
+// PlaceApp is shared by the downloaded desktop program and install --place.
+func PlaceApp(launch bool) error {
+	self, err := ownExecutable()
+	if err != nil {
+		return err
+	}
+	// Running directly from an Inno Setup installation: shortcuts and registry already belong to Inno,
+	// except user-created desktop or pinned taskbar shortcuts that still point at the legacy directory.
 	if isManaged(filepath.Dir(self)) {
+		_ = fixLegacyShortcuts(self)
+		_ = retireLegacyExe(self)
 		return nil
 	}
 	dbSchema, ownSchema, newer := CheckDatabase("")
@@ -177,12 +211,32 @@ func PlaceApp(launch bool) error {
 			return NewerDatabaseError(dbSchema, ownSchema, false)
 		}
 	}
+	// When an Inno Setup installation exists (default or custom directory), update its binary in
+	// place and refresh Inno's DisplayVersion instead of refusing or creating a second installation.
+	if managed := managedProgramDir(); managed != "" {
+		dst, err := Place(self, managed, managed)
+		if err != nil {
+			return err
+		}
+		if err := moveTask("iridium", dst); err != nil {
+			return err
+		}
+		_ = fixLegacyShortcuts(dst)
+		_ = retireLegacyExe(dst)
+		_ = writeInnoDisplayVersion()
+		if launch && !strings.EqualFold(filepath.Clean(self), dst) {
+			cmd := exec.Command(dst, os.Args[1:]...)
+			cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
+			if err := cmd.Start(); err != nil {
+				return err
+			}
+			os.Exit(0)
+		}
+		return nil
+	}
 	prefix, err := defaultProgramDir()
 	if err != nil {
 		return err
-	}
-	if isManaged(prefix) {
-		return fmt.Errorf("Iridium is already installed by Windows Setup at %s; update it in the app or run the setup again", prefix)
 	}
 	lnk, err := startMenuLink()
 	if err != nil {
@@ -202,6 +256,8 @@ func PlaceApp(launch bool) error {
 	if err := registerApp(dst, lnk); err != nil {
 		return err
 	}
+	_ = fixLegacyShortcuts(dst)
+	_ = retireLegacyExe(dst)
 	if launch && !installed {
 		cmd := exec.Command(dst, os.Args[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
@@ -273,10 +329,10 @@ func registerApp(dst, lnk string) error {
 }
 
 // CompleteManagedSetup is called by the Windows setup after it copied the program. It creates
-// the ir.cmd alias and adds the program directory to the PATH for the selected install scope.
-func CompleteManagedSetup(prefix string, allUsers bool) error {
+// the ir.cmd alias and adds the program directory to the current user's PATH.
+func CompleteManagedSetup(prefix string) error {
 	prefix = filepath.Clean(prefix)
-	self, err := os.Executable()
+	self, err := ownExecutable()
 	if err != nil {
 		return err
 	}
@@ -289,22 +345,52 @@ func CompleteManagedSetup(prefix string, allUsers bool) error {
 	if err := moveTask("iridium", dst); err != nil {
 		return err
 	}
-	if legacy, err := legacyAppDir(); err == nil && !strings.EqualFold(filepath.Clean(legacy), prefix) {
-		// The old built-in installer put ir.cmd and PATH at the data root. Remove only those
-		// command-line entries; the renamed old binary may still back a running holder.
-		_ = os.Remove(filepath.Join(legacy, "ir.cmd"))
-		_ = envPath(false, legacy, false)
+	_ = fixLegacyShortcuts(dst)
+	_ = retireLegacyExe(dst)
+	return link(dst, prefix)
+}
+
+func legacyShortcutDirs() []string {
+	var dirs []string
+	if desktop, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0); err == nil && desktop != "" {
+		dirs = append(dirs, desktop)
 	}
-	// The setup records the scope it actually used. This matters when setup itself was started
-	// elevated but the user chose a per-user install: Inno's IsAdminInstallMode can describe
-	// the uninstaller's token rather than the chosen scope in that case.
-	switch managedScope(prefix) {
-	case "all":
-		allUsers = true
-	case "user":
-		allUsers = false
+	if roaming := os.Getenv("APPDATA"); filepath.IsAbs(roaming) {
+		dirs = append(dirs, filepath.Join(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"))
 	}
-	return linkFor(dst, prefix, allUsers)
+	return dirs
+}
+
+func fixLegacyShortcuts(dst string) error {
+	legacy, err := legacyAppDir()
+	if err != nil {
+		return nil
+	}
+	legacyExe := filepath.Join(legacy, exeName)
+	return retargetLegacyLinks(legacyShortcutDirs(), legacyExe, dst, readShortcutTarget, func(file, to string) error {
+		return retargetShortcut(file, legacyExe, to)
+	})
+}
+
+func retireLegacyExe(dst string) error {
+	legacy, err := legacyAppDir()
+	if err != nil {
+		return nil
+	}
+	return retireLegacyBinary(
+		filepath.Join(legacy, exeName),
+		dst,
+		func() bool { return HasService("iridium") },
+		func(to string) error { return moveTask("iridium", to) },
+		func() (string, error) {
+			_, current, err := appTask("iridium")
+			return current, err
+		},
+		func(dir string) {
+			_ = os.Remove(filepath.Join(dir, "ir.cmd"))
+			_ = userPath(dir, false)
+		},
+	)
 }
 
 // runTask calls Task Scheduler without a console even after the GUI detached.

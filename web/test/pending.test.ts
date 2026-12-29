@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { api, knowMe } from "../src/api/client";
 import type { ChannelAgent, Session, Side } from "../src/api/types.gen";
-import { change, clearChannelNeed, fromServer, fromServerSide, MAKING, making, moveChannel, reset } from "../src/pending";
+import { change, clearChannelNeed, fromServer, fromServerSide, MAKING, making, moveChannel, optimisticClearNeed, pendingVersion, reset } from "../src/pending";
 import { lampOf, needForMe, sessionStatusText } from "../src/ui";
 import { channelLamp, memberLamps } from "../src/chat/channel/lib";
 import { t } from "../src/i18n";
@@ -136,6 +136,76 @@ describe("pending", () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  test("optimisticClearNeed leaves lamps untouched when speaker is not targeted, and drops only the speaker when targeted", async () => {
+    knowMe({ id: "n1/kumo", app: "n1", login: "kumo" });
+
+    // 1) Waiting on Seita alone (kumo also has an open in-channel ask lamp on side): kumo speaking touches nothing.
+    bring([row("c1", { channel: true, needs: "等 Seita", needsFor: ["n1/seita"], needsNames: ["Seita"] })]);
+    setCarried(
+      "side",
+      fromServerSide({
+        needs: [{ id: "c1", title: "c1", agent: "claude", lamp: "waiting", asked: true, mine: true, needs: "等 Seita", needsMe: false, needsNames: ["Seita"], updatedAt: 1 }],
+        done: [],
+        running: [],
+        favs: [{ id: "c1", title: "c1", agent: "claude", lamp: "waiting", needs: "等 Seita", needsMe: false, needsNames: ["Seita"], updatedAt: 1 }],
+      }),
+    );
+    const v0 = pendingVersion();
+    let resolveSend1!: (v: string) => void;
+    const p1 = optimisticClearNeed("c1", () => new Promise<string>((r) => (resolveSend1 = r)));
+    expect(pendingVersion()).toBe(v0);
+    expect(list()[0]!.needs).toBe("等 Seita");
+    expect(list()[0]!.needsFor).toEqual(["n1/seita"]);
+    expect(lampOf(list()[0]!, "n1/seita")).toBe("waiting");
+    expect(getCarried<Side>("side")!.needs[0]!.lamp).toBe("waiting");
+    expect(getCarried<Side>("side")!.favs[0]!.lamp).toBe("waiting");
+    resolveSend1("ok");
+    await p1;
+
+    // 2) Waiting on both kumo and Seita: kumo speaking drops only kumo at 0ms and settles as soon as server drops kumo.
+    bring([row("c1", { channel: true, needs: "两人确认", needsFor: ["n1/kumo", "n1/seita"], needsNames: ["kumo", "Seita"] })]);
+    const sideBoth: Side = {
+      needs: [{ id: "c1", title: "c1", agent: "claude", lamp: "waiting", asked: true, mine: true, needs: "两人确认", needsMe: true, needsNames: ["kumo", "Seita"], updatedAt: 2 }],
+      done: [],
+      running: [],
+      favs: [{ id: "c1", title: "c1", agent: "claude", lamp: "waiting", needs: "两人确认", needsMe: true, needsNames: ["kumo", "Seita"], updatedAt: 2 }],
+    };
+    setCarried("side", fromServerSide(sideBoth));
+
+    let resolveSend2!: (v: string) => void;
+    const p2 = optimisticClearNeed("c1", () => new Promise<string>((r) => (resolveSend2 = r)));
+    expect(list()[0]!.needs).toBe("两人确认");
+    expect(list()[0]!.needsFor).toEqual(["n1/seita"]);
+    expect(list()[0]!.needsNames).toEqual(["Seita"]);
+    expect(lampOf(list()[0]!, "n1/kumo")).toBe("idle");
+    expect(lampOf(list()[0]!, "n1/seita")).toBe("waiting");
+    expect(getCarried<Side>("side")!.needs).toHaveLength(0);
+    expect(getCarried<Side>("side")!.favs[0]!.lamp).toBe("idle");
+    expect(getCarried<Side>("side")!.favs[0]!.needs).toBe("两人确认");
+
+    // Stale server snapshot still listing kumo stays suppressed.
+    bring([row("c1", { channel: true, needs: "两人确认", needsFor: ["n1/kumo", "n1/seita"], needsNames: ["kumo", "Seita"] })]);
+    expect(lampOf(list()[0]!, "n1/kumo")).toBe("idle");
+
+    resolveSend2("ok");
+    await p2;
+
+    // Server snapshot with kumo removed and Seita remaining settles immediately (not held for 10s).
+    bring([row("c1", { channel: true, needs: "两人确认", needsFor: ["n1/seita"], needsNames: ["Seita"] })]);
+    setCarried(
+      "side",
+      fromServerSide({
+        needs: [],
+        done: [],
+        running: [],
+        favs: [{ id: "c1", title: "c1", agent: "claude", lamp: "idle", needs: "两人确认", needsMe: false, needsNames: ["Seita"], updatedAt: 3 }],
+      }),
+    );
+    // Verify settled: a new mark subsequently placed on kumo is no longer stripped by a lingering overlay.
+    bring([row("c1", { channel: true, needs: "新问题", needsFor: ["n1/kumo"], needsNames: ["kumo"] })]);
+    expect(lampOf(list()[0]!, "n1/kumo")).toBe("waiting");
   });
 
   test("lampOf and needForMe scope channel amber lamp to targeted viewers", () => {

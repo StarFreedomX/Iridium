@@ -376,7 +376,6 @@ describe("far channel + invite tabs", () => {
     qc.setQueryData(appsAt(FAR).queryKey, { apps: FAR_APPS, logins: FAR_LOGINS, invites: [] });
     qc.setQueryData<ChannelMembers>(["members", FAR], setFarPeople({ ...MEMBERS }, ["*"]));
     qc.setQueryData(agentsAt(FAR).queryKey, [{ agent: "claude", version: "2" }]);
-    qc.setQueryData(["roles", "at", "otae"], []);
     const setPeopleSpy = vi
       .spyOn(api, "setPeople")
       .mockResolvedValueOnce({ channel: FAR, joined: true, members: [{ member: "*" }, { member: "otae/bot:k1" }], apps: [], logins: [], bots: [{ app: "bot:k1", id: "bot:k1", name: "Scout", member: "otae/bot:k1", node: "otae", online: true, createdAt: 100 }] })

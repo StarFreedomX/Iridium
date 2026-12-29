@@ -149,6 +149,8 @@ func (u *ui) buildTrayPanel(c Config) trayPanelState {
 			status = say(st.localStatus)
 		case !loggedIn:
 			status = say("未登录")
+		case c.joinWanted(*s) && u.joins != nil:
+			status = say(brief(u.joins.Status(addr)))
 		case sideUp[addr]:
 			status = say("已连接")
 		default:

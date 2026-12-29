@@ -233,7 +233,16 @@ func (s *Server) manage(h http.HandlerFunc) http.HandlerFunc {
 // its agent runs under.
 func (s *Server) manageOrGuest(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if c := callerOf(r); !s.nonGuestAt(c, r.PathValue("id")) && !s.guestSteers(c, r.PathValue("id")) {
+		c := callerOf(r)
+		if app, _, remote := s.remoteID(r.PathValue("id")); remote {
+			if err := s.readsShared(c, app); err != nil {
+				s.forbid(w, r, err)
+				return
+			}
+			h(w, r)
+			return
+		}
+		if !s.nonGuestAt(c, r.PathValue("id")) && !s.guestSteers(c, r.PathValue("id")) {
 			s.forbid(w, r, errManageApps)
 			return
 		}
@@ -386,11 +395,15 @@ func (s *Server) apps(w http.ResponseWriter, r *http.Request) {
 		if !a.Host && (a.Computer != nil || a.Type == api.TypeComputer) && !s.offers(c, a.ID) {
 			continue
 		}
-		if a.Type == linkAppType && (c.Web() || c.Host()) {
-			s.receivedView(c, &a)
-			a.PendingAsk = s.pendingLinkAskOf(c, a.ID)
-			if manages {
-				a.PendingOffer = s.pendingLinkOfferOf(a.ID)
+		if a.Type == linkAppType {
+			if len(s.peerActors(c)) > 0 {
+				s.receivedView(c, &a)
+			}
+			if c.Web() || c.Host() {
+				a.PendingAsk = s.pendingLinkAskOf(c, a.ID)
+				if manages {
+					a.PendingOffer = s.pendingLinkOfferOf(a.ID)
+				}
 			}
 		}
 		if s.isBotApp(a.ID) && (manages || s.ownBot(c, a.ID)) {
@@ -1017,6 +1030,10 @@ func (s *Server) answerNeed(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(id, connectNeed) {
 		s.answerConnect(w, r, c, id, a) // connectask.go
+		return
+	}
+	if full, had := s.asks.lookup(id, false); had && full.Kind == api.NeedComputerConnect {
+		s.answerComputerConnect(w, r, c, id, a) // computer_connect.go
 		return
 	}
 	// Credential writes share the same lock as roster changes. Recheck

@@ -34,6 +34,22 @@ func (s *Server) linkRights(c caller) store.Access {
 	return s.linkGrant(l, id, hasDefault(id.Login, c.Limited))
 }
 
+func (s *Server) anyLinkHolder(c caller, match func(store.Access) bool) bool {
+	hs := []caller{c}
+	if c.linkCommand == nil && s.isLinkCaller(c) && strings.HasPrefix(c.Login, ident.AgentPrefix) {
+		var rev bool
+		if hs, rev = s.holders(c); rev {
+			return false
+		}
+	}
+	for _, h := range hs {
+		if match(s.linkRights(h)) {
+			return true
+		}
+	}
+	return false
+}
+
 // hasDefault reports whether a peer's login with no row of its own has the Link's 默认配置
 // (docs/access.md): every one, whatever it holds at home. Two names are no login's: "local" on a
 // limited call (a third Iridium's person the peer has no login for) and unknownOrigin.
@@ -98,6 +114,10 @@ func (s *Server) receivedExact(who, app string) bool {
 
 // The receiving node may hide entries but the provider still checks each request.
 func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
+	return s.receivedGrantForWho(c.ID(), (c.Web() || c.Host()) && hasDefault(c.Login, c.Limited), app)
+}
+
+func (s *Server) receivedGrantForWho(who string, allowDefault bool, app string) (store.Access, bool) {
 	v, ok := s.receivedAccess.Load(app)
 	if !ok {
 		return store.Access{}, false
@@ -116,14 +136,24 @@ func (s *Server) receivedGrant(c caller, app string) (store.Access, bool) {
 			harness = []string{api.AllHarness}
 		}
 		g := store.Access{Admin: u.Admin, Bash: u.Bash, All: all, Guilds: u.Guilds, Harness: harness}
-		if u.Who == c.ID() {
+		if u.Who == who {
 			return g, true
 		}
-		if u.Who == ident.People(s.self) && (c.Web() || c.Host()) && hasDefault(c.Login, c.Limited) {
+		if u.Who == ident.People(s.self) && allowDefault {
 			wildcard = g
 		}
 	}
 	return wildcard, true
+}
+
+func (s *Server) peerGrant(p caller, app string) (grant store.Access, known, hostRow bool) {
+	who, _, hostRow := s.outboundLinkPerson(p.Identity, app)
+	if hostRow {
+		g, ok := s.receivedGrantForWho(who, true, app)
+		return g, ok, true
+	}
+	g, ok := s.receivedGrantForWho(who, (p.Web() || p.Host()) && hasDefault(p.Login, p.Limited), app)
+	return g, ok, false
 }
 
 func (s *Server) receivedLinkOS(app string) string {
@@ -418,12 +448,39 @@ func (p linkPeer) WatchAccess(ctx context.Context, c sessions.Conn) {
 	}, func() error { return nil }, func() {})
 }
 
-func (s *Server) linkActor(ctx context.Context) (string, bool) {
+func (s *Server) linkHoldersFor(ctx context.Context, targetApp string) (string, bool, *[]string) {
+	if c, ok := ctx.Value(callerKey{}).(caller); ok && c.session != "" && !s.isLinkCaller(c) {
+		empty := []string{}
+		hs, revoked := s.holders(c)
+		if revoked || s.checkHop(c, targetApp) != nil {
+			return s.noOne().ID(), true, &empty
+		}
+		list := s.formatLinkHolders(hs, targetApp)
+		if len(list) == 0 {
+			who := s.noOne().ID()
+			if len(hs) > 0 {
+				who = hs[0].ID()
+			}
+			return who, true, &empty
+		}
+		holders := slices.Clone(list)
+		who := list[0]
+		limited := true
+		if node, login, ok := ident.Login(who); ok && node == s.self {
+			if login == gate.HostID {
+				limited = false
+			} else {
+				limited = !s.hasAllID(s.webWho(login, ""))
+			}
+		}
+		return who, limited, &holders
+	}
 	id, ok := gate.FromContext(ctx)
 	if !ok {
-		return "", false
+		return "", false, nil
 	}
-	return s.linkPerson(id)
+	who, limited := s.linkPerson(id)
+	return who, limited, nil
 }
 
 func (s *Server) linkPerson(id gate.Identity) (string, bool) {
@@ -442,11 +499,30 @@ func (s *Server) linkPerson(id gate.Identity) (string, bool) {
 		}
 		if !id.Limited && s.linkRights(caller{Identity: id}).Bash {
 			// A linked Admin without a bound local login still maps to this node's host ID for
-			// explicit routes (e.g. joining a teammate); the destination node decides live.
+			// channel-owned/host-delegated routes (docs/link.md:103, self-migration, Close).
+			// Visitor-turn forwarding preserves <origin>/<login> via outboundLinkPerson.
 			return s.personID(gate.HostID), false
 		}
 	}
 	return id.ID(), !s.hasAllID(id)
+}
+
+// outboundLinkPerson returns the identity presented to targetApp for id:
+// unbound visitors headed to a third node (id.App != targetApp) keep their
+// origin <node>/<login> with limited=true; everyone else uses linkPerson.
+// hostRow reports an unbound visitor mapped to <self>/host when returning
+// to its origin node (targetApp == id.App), so cached list views check only
+// the peer's row for <self>/host rather than treating id as Host().
+func (s *Server) outboundLinkPerson(id gate.Identity, targetApp string) (who string, limited, hostRow bool) {
+	who, limited = s.linkPerson(id)
+	if id.Node && !id.Web() && !id.Host() && id.Login != "" && ident.ValidNode(id.App) &&
+		who == s.personID(gate.HostID) {
+		if id.App != targetApp {
+			return ident.PersonOf(id.App, id.Login), true, false
+		}
+		return who, limited, true
+	}
+	return who, limited, false
 }
 
 func hasOfferedHarness(l serverlink.Link, grant store.Access) bool {
@@ -526,7 +602,23 @@ func allowsPeerCall(l serverlink.Link, method string, grant store.Access) bool {
 }
 
 func (p linkPeer) allowsKind(kind api.Agent) bool {
-	return offersHarness(p.now(), p.callerGrant, kind)
+	l := p.now()
+	return slices.ContainsFunc(p.candidates, func(c linkHolderGrant) bool {
+		return offersHarness(l, c.grant, kind)
+	})
+}
+
+func (p linkPeer) allowsKindAdmin(kind api.Agent) bool {
+	l := p.now()
+	return slices.ContainsFunc(p.candidates, func(c linkHolderGrant) bool {
+		return offersHarness(l, c.grant, kind) && c.admin
+	})
+}
+
+func (p linkPeer) allowsAdmin() bool {
+	return slices.ContainsFunc(p.candidates, func(c linkHolderGrant) bool {
+		return c.admin
+	})
 }
 
 func (p linkPeer) denyKind(kind api.Agent) error {
@@ -570,7 +662,33 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 	if sessions.PeerMay[m.M] || m.M == "EmbedSaid" {
 		return p, nil
 	}
-	if m.Who == "" {
+	if m.Holders != nil {
+		var firstErr error
+		var cands []linkHolderGrant
+		for _, who := range *m.Holders {
+			node, login, ok := parseHolderID(who, p.s.self)
+			if !ok {
+				continue
+			}
+			lim := m.Limited && login == gate.HostID
+			id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: lim}
+			grant := p.s.linkGrant(l, id, hasDefault(login, lim))
+			if allowsPeerCall(l, m.M, grant) {
+				cands = append(cands, linkHolderGrant{grant: grant, admin: grant.Admin || grant.Bash})
+				continue
+			}
+			if firstErr == nil {
+				firstErr = p.s.deny(caller{Identity: id}, p.peerCallDenied(l, m.M))
+			}
+		}
+		if len(cands) > 0 {
+			p.candidates = cands
+			return p, nil
+		}
+		if firstErr != nil {
+			return nil, firstErr
+		}
+	} else if m.Who == "" {
 		// A peer predating login-aware calls acts under the migrated wildcard.
 		a, err := p.s.st.AccessList("link:" + l.ID)
 		if err != nil {
@@ -579,20 +697,21 @@ func (p linkPeer) CheckCall(m sessions.Msg) (sessions.Peer, error) {
 		if !m.Limited {
 			grant := a.Users[l.App+"/*"]
 			if allowsPeerCall(l, m.M, grant) {
-				p.callerGrant = grant
-				p.callerAdmin = grant.Admin || grant.Bash
+				p.candidates = []linkHolderGrant{{grant: grant, admin: grant.Admin || grant.Bash}}
 				return p, nil
 			}
 		}
-	} else if node, login, ok := ident.Login(m.Who); ok && (node == l.App || (ident.ValidNode(node) && node != p.s.self)) {
+	} else if node, login, ok := parseHolderID(m.Who, p.s.self); ok {
 		id := gate.Identity{Node: true, App: node, Login: login, Self: p.s.self, Limited: m.Limited}
 		grant := p.s.linkGrant(l, id, hasDefault(login, m.Limited))
 		if allowsPeerCall(l, m.M, grant) {
-			p.callerGrant = grant
-			p.callerAdmin = grant.Admin || grant.Bash
+			p.candidates = []linkHolderGrant{{grant: grant, admin: grant.Admin || grant.Bash}}
 			return p, nil
 		}
 		return nil, p.s.deny(caller{Identity: id}, p.peerCallDenied(l, m.M))
+	}
+	if node, _, ok := ident.Login(m.Who); ok && node == p.s.self {
+		return nil, p.s.deny(caller{Identity: gate.Identity{App: l.App, Login: ident.AgentPrefix + "link", Self: p.s.self, Limited: m.Limited}, linkFor: m.Who}, p.peerCallDenied(l, m.M))
 	}
 	return nil, p.s.deny(caller{Identity: gate.Identity{App: l.App, Self: p.s.self, Limited: m.Limited}}, p.peerCallDenied(l, m.M))
 }
@@ -631,7 +750,7 @@ func (s *Server) sharedChannel(c caller, l serverlink.Link, g int64) bool {
 	if c.Login == "" {
 		return s.linkHasGroup(l, g)
 	}
-	return l.Shares(g) && s.linkRights(c).Allows(g)
+	return l.Shares(g) && s.anyLinkHolder(c, func(a store.Access) bool { return a.Allows(g) })
 }
 
 func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience {
@@ -658,24 +777,26 @@ func (b satoriBackend) PeerAudience(c satori.Caller, id string) *satori.Audience
 }
 
 func (s *Server) seesRemote(c caller, app string, a satori.Audience) bool {
-	if !c.Web() && !c.Host() {
-		if c.Bot {
-			owner, ok := s.botOwnerCaller(c)
-			return ok && s.seesRemote(owner, app, a)
+	offers := a.Return && s.offersTo(app)
+	for _, p := range s.peerActors(c) {
+		if offers && (p.Host() || (p.Web() && s.hasAll(p))) {
+			return true
 		}
-		return false
+		if a.Guild == 0 {
+			continue
+		}
+		grant, known, _ := s.peerGrant(p, app)
+		if !known {
+			if (p.Host() || p.Web()) && s.hasAll(p) {
+				return true
+			}
+			continue
+		}
+		if grant.Allows(a.Guild) {
+			return true
+		}
 	}
-	if a.Return && s.hasAll(c) && s.offersTo(app) {
-		return true
-	}
-	if a.Guild == 0 {
-		return false
-	}
-	grant, known := s.receivedGrant(c, app)
-	if !known {
-		return s.hasAll(c)
-	}
-	return grant.Allows(a.Guild)
+	return false
 }
 
 // Live events carry the provider's scope at emission. Cached rows must
@@ -692,27 +813,37 @@ func (s *Server) cachedGuild(app string, group int64) int64 {
 
 // Only roster managers receive other logins' grants. A connection manager
 // may still disconnect a peer without seeing or using its capabilities.
+// Merging multiple holders here is for UI and tool-list display only; actual
+// requests are still authorized per individual holder on the target node.
 func (s *Server) receivedView(c caller, a *api.App) {
 	v, ok := s.receivedAccess.Load(a.ID)
 	if !ok {
 		return
 	}
-	access := v.(api.LinkAccess)
-	grant, _ := s.receivedGrant(c, a.ID)
-	g := api.MachineGrant{Admin: grant.Admin, Bash: grant.Bash, All: grant.All && access.All, Harness: grant.Harness}
-	if access.All {
+	peers := s.peerActors(c)
+	if len(peers) == 0 {
+		return
+	}
+	la := v.(api.LinkAccess)
+	var grant api.MachineGrant
+	for _, p := range peers {
+		g, _, _ := s.peerGrant(p, a.ID)
+		grant = access.Higher(grant, api.MachineGrant(g))
+	}
+	g := api.MachineGrant{Admin: grant.Admin, Bash: grant.Bash, All: grant.All && la.All, Harness: grant.Harness}
+	if la.All {
 		g.Guilds = grant.Guilds
 	} else if grant.All {
-		g.Guilds = slices.Clone(access.Groups)
+		g.Guilds = slices.Clone(la.Groups)
 	} else {
 		for _, id := range grant.Guilds {
-			if access.Shares(id) {
+			if la.Shares(id) {
 				g.Guilds = append(g.Guilds, id)
 			}
 		}
 	}
 	a.LinkGrant = &g
-	shares := receivedShares(grant, access.Offered)
+	shares := receivedShares(store.Access(grant), la.Offered)
 	if len(shares) == 0 {
 		if a.Far {
 			a.Far, a.Why = false, fault.NotShared.Code
@@ -729,28 +860,29 @@ func (s *Server) receivedView(c caller, a *api.App) {
 		return
 	}
 	// The groups' faces are the sharing node's: fetched through it here (nodeFaceURL).
-	access.Folders = slices.Clone(access.Folders)
-	for i := range access.Folders {
-		access.Folders[i].Avatar = nodeFaceURL(a.ID, access.Folders[i].Avatar)
+	la.Folders = slices.Clone(la.Folders)
+	for i := range la.Folders {
+		la.Folders[i].Avatar = nodeFaceURL(a.ID, la.Folders[i].Avatar)
 	}
 	if !full {
-		prev := access
-		access.Users = []api.MachineMember{accessMember(c.ID(), grant)}
+		prev := la
+		sg := store.Access(grant)
+		la.Users = []api.MachineMember{accessMember(c.ID(), sg)}
 		if len(shares) == 0 {
-			access.Offered = nil
+			la.Offered = nil
 		} else {
-			access.Offered = shares
+			la.Offered = shares
 		}
 		if !grant.All {
-			access.All = false
-			access.Groups = nil
+			la.All = false
+			la.Groups = nil
 			for _, id := range grant.Guilds {
 				if prev.Shares(id) {
-					access.Groups = append(access.Groups, id)
+					la.Groups = append(la.Groups, id)
 				}
 			}
-			access.Folders = slices.DeleteFunc(slices.Clone(access.Folders), func(g api.LinkGroup) bool { return !grant.Allows(g.ID) })
+			la.Folders = slices.DeleteFunc(slices.Clone(la.Folders), func(g api.LinkGroup) bool { return !sg.Allows(g.ID) })
 		}
 	}
-	a.Received = &access
+	a.Received = &la
 }

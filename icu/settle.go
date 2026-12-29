@@ -5,6 +5,7 @@ import (
 	"context"
 	"image"
 	"math/bits"
+	"strings"
 	"time"
 )
 
@@ -36,6 +37,7 @@ type pace struct {
 }
 
 var (
+	strokePace = pace{react: 150 * time.Millisecond, tail: 80 * time.Millisecond, moving: 400 * time.Millisecond}
 	quickPace  = pace{react: 500 * time.Millisecond, tail: 250 * time.Millisecond, moving: 1200 * time.Millisecond}
 	actPace    = pace{react: 1500 * time.Millisecond, tail: 400 * time.Millisecond, moving: 2500 * time.Millisecond, load: 6 * time.Second}
 	submitPace = pace{react: 1500 * time.Millisecond, tail: 800 * time.Millisecond, moving: 3 * time.Second, load: 6 * time.Second, submit: true}
@@ -49,18 +51,28 @@ const (
 
 func paceOf(act *ActionRecord, method string) pace {
 	switch act.Op {
-	case "type", "scroll", "hover", "move", "down":
+	case "type", "scroll", "hover", "move", "down", "draw":
 		return quickPace
 	case "key":
-		mods, key, err := ParseKeyCombo(act.Key)
+		if onlyMoves(act.Key) {
+			return quickPace // the focus may move without a sign, in the background above all
+		}
+		last, _, _ := strings.Cut(act.Key, "*")
+		mods, key, err := ParseKeyCombo(last)
 		if err == nil && (key == "enter" || key == "f5" || key == "r" && len(mods) > 0) {
 			return submitPace
 		}
 	}
-	if method == "ax_focus" {
+	if method == "ax_focus" || method == "cg_focus" {
 		return quickPace // the field said it has the focus; a page shows that or not
 	}
 	return actPace
+}
+
+// onlyMoves reports a key that goes from one thing to the next: Tab*3, Down.
+func onlyMoves(key string) bool {
+	k, _, _ := strings.Cut(strings.TrimPrefix(strings.ToLower(key), "shift+"), "*")
+	return k == "tab" || k == "up" || k == "down" || k == "left" || k == "right"
 }
 
 // watched is the picture an action is answered with.

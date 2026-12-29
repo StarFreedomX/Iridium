@@ -117,7 +117,7 @@ Iridium 不是频道的成员，不在频道里说话（kumo，2026-12-07）。�
 - 三个常用命令（kumo，2026-12-23，`internal/cli/said.go`；接口和权限同 `ir api`，`<频道>` 是标题、ID 或 ID 开头、`<节点>/<ID>`，几个频道同名时列出它们的 ID，不猜）：
   - `ir say <频道> [--file <路径>]... <<'EOF'`：发话；不是成员时先加入（`on: []`，只有点到它才叫醒）。`--file` 的文件接在话后面。带引号的 heredoc、后面没有别的命令时不弹审批。
   - `ir read <频道> [<编号> | --from N --to N] [--by <名字>] [--has <词>]`：整条的消息，默认最近 20 条，范围每次至多 100 条，末行写怎么接着读。
-  - `ir find <词> [--by <名字>] [--all]`：搜它所在的频道，`--all` 搜看得见的全部。
+  - `ir find <词> [--by <名字>] [--all]`：搜它所在的频道，`--all` 搜看得见的全部。几个词一起搜不到时，多一行每个词单独搜到几条（满 50 条写 `50+`），看得出该换哪个词（kumo，2026-12-29）。
 - 用接口发话：`ir api message.create channel_id=<频道> content='正文'`：单引号里可以多行，shell 不解释其中任何字符，正文里的 `'` 写成 `'\''`（kumo，2026-11-15：不再有 `k=@-`，只留这一种写法）。在自己所在的频道里这样发话，手动审批下也不弹审批（`session.speaksOnly`：只认这一条命令：`channel_id`、`content`（或 `_data.text`）各一个，值不带引号，或在单引号里，或在不含 `$`、反引号、`\` 的双引号里；带别的参数、接别的命令照常问）。文件里的正文：`content@=<文件>`（`@=-` 读标准输入；`k:=@<文件>` 读文件里的 JSON），照常问；`k=值` 永不读文件，`content=@/路径` 这种 httpie 的写法直接报错，不会把路径当正文发出去（Kaede，2026-12-07）。
 - agent 只在它的会话所在的频道发话（kumo，2026-12-04，取代 11-21 的“别的会话的 agent 发进来的话和一封信一样”）：已加入的频道。不在的频道：`message.create` 回 403，写明怎么加入（`ir api POST internal/channels/<频道>/members session=<自己的会话>`）；先自己加入再说。它那一回合代表的人是访客时（访客、应用、另一台 Iridium 的 agent）只能等频道里的人加它，不在的频道也不能往里邀请、改名、归档；不是访客时看得见的频道都能（kumo，2026-12-06）。说完可以自己退出（`DELETE …/members/self`）。加入后它的话按它自己的身份算，叫起谁照常。
 - 发送检查：agent 用 `ir` 发话时，它没读过的消息随回答一起给它（`_data.unseen`，`ir` 直接印出来），已读位置前移。没读过的超过 10 条（只数人的话和 agent 每轮最后的回答、用 `ir` 发的话，不数干活时的进度行），或其中有点到它的：不发，回 409 `behind`，正文是这些消息（进度行也在里面）；读完再发。只算它加入以后说的：加入（或退出后再加入）之前就有的消息照样给它，但不拦它在这里的第一次发话（kumo，2026-12-07：重新加入后已读从头算，第一次一定被退回）。读过最新一页（`message.list` 不带 `next`、`_data.q`、`_data.by`；`ir read`）就算读到那里。别的节点的频道同样（`unseenShared`）。这只是兜底；主要靠系统提示 `<rules>` 里那句：发话前先用 `ir read` 看新消息（kumo，2026-12-07）。
@@ -183,9 +183,9 @@ Iridium 不是频道的成员，不在频道里说话（kumo，2026-12-07）。�
 - 存在 `profiles` 表：agent 和频道是 `c:<ID>`，人和应用是 `u:<ID>`，外观是 `a:<ID>`。
 - 谁能改：频道里的任何成员（人、agent）都能改这个频道和里面任何 agent 的资料；人和应用还要看得见那个会话。人的资料只有本人能改。
 - 接口：`GET`、`PATCH /v1/internal/self`（自己）；`GET`、`PATCH /v1/internal/members/{名字|会话|登录名|ID}`（名字对上几个 agent 时要写会话；ID 写不全回 422 `bad_id`，`docs/node.md`“身份”）；`GET /v1/internal/channels/{id}/profile`、`PATCH /v1/internal/channels/{id}`。`ir api help profile`。
-- 回合结束状态标签：agent 在工作频道回复末尾通过 `<iridium:next>` / `<iridium:working/>` / `<iridium:done/>` 标注交接或结束状态（详规与解析规则见 `docs/inputs.md`）；人发新消息或点“标为已完成”可清除等待标记。
-- 每个频道每个 agent 各有一条“需要你”标记（`channel_needs`，主键为频道与设置它的会话；kumo #254）：agent 的回合结束只增、改、删自己那条，不动别人的；人发消息或标为已完成清掉全部。指定了目标人（`to`）时仅亮琥珀灯给该人；未指定时亮给本轮触发者与上次标注后说过话的人（首次标注以最后一条用户消息前最近一条 agent 回复为起点，`autoNeedRecipients`），其余人不亮琥珀灯，侧栏该行显示“谁 + 要做什么”（`web/src/sidebar.tsx`），已读不清除。每人看到最新一条指向自己的，没有就看最新一条（`api.Session.needsMore`、`NeedOf`）。
-- 新建会话或邀请成员时可传 `nick`、`persona`、`avatar`、`template`、`appearance`。用 `channel.create` 时放在 `_data` 里。
+- 回合结束状态标签：agent 在工作频道回复末尾通过一个或多个 `<iridium:next>` / `<iridium:working/>` / `<iridium:done/>` 标注交接或结束状态（详规与解析规则见 `docs/inputs.md`）；对应目标人发新消息、点击快捷按钮或点“标为已完成”可清除相应等待标记。
+- 每个频道每个 agent 各有一条“需要你”标记（`channel_needs`，主键为频道与设置它的会话；kumo #254）：agent 的回合结束只增、改、删自己那条，不动别人的；目标人发消息仅从名单中划掉该人（全部目标人都回复或点快捷按钮/“标为已完成”才清掉该条，非 `to` 的人发言不清）。指定了目标人（`to`）时仅亮琥珀灯给尚未回复的目标人；未指定时亮给本轮触发者与上次标注后说过话的人（首次标注以最后一条用户消息前最近一条 agent 回复为起点，`autoNeedRecipients`），其余人不亮琥珀灯，侧栏该行显示“谁 + 要做什么”（`web/src/sidebar.tsx`），已读不清除。每人看到最新一条指向自己的，没有就看最新一条（`api.Session.needsMore`、`NeedOf`）。
+- 新建会话或邀请成员时可传 `nick`、`color`、`persona`、`avatar`、`template`、`appearance`。用 `channel.create` 时放在 `_data` 里。
 - 改了资料，频道里记一行灰字（`event.type` 是 `profile`，`what` 列出改了哪几项），不计未读；同一个人接连改同一张卡只留一行。改名字（它的、或频道里的）仍是 `rename`，按各频道里的名字写。第一次起名（之前没有名字，显示的是模型名）不记 `rename`：它加入时那条 `join` 原地改成新名字，网页跟着改（kumo，2026-12-07）。网页上自己改自己的名、自己加入或离开，不在后面再写做事的人。
 - 告诉 agent：不叫起谁。它自己的名字、模型、模式、设定被人改了，下次输入的 `<iridium><changed>` 说一次（设定写出新的全文）；谁改了名字、频道里的名字，那些频道的成员表重给；头像不告诉。它自己改的不再告诉它（`relay.Own`）。见 `inputs.md`“账”。
 

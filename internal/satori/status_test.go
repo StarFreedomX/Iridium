@@ -395,6 +395,19 @@ func TestExtractStatus(t *testing.T) {
 			},
 		},
 		{
+			name:      "multiple iridium next tags in backticks on last line",
+			in:        "请各自核对。\n`<iridium:next name=\"Mizuho\">核对权限</iridium:next> <iridium:next name=\"Ippei\">核对卡片</iridium:next>`",
+			wantClean: "请各自核对。",
+			want: TurnStatus{
+				Has:  true,
+				Need: "核对卡片",
+				Waits: []WaitTarget{
+					{Name: "Mizuho", Wait: "核对权限"},
+					{Name: "Ippei", Wait: "核对卡片"},
+				},
+			},
+		},
+		{
 			name:      "iridium next overrides done",
 			in:        "Part 1\n<iridium:next name=\"kumo\">确认权限</iridium:next>\nPart 2\n<iridium:done/>",
 			wantClean: "Part 1\nPart 2",

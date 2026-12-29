@@ -361,7 +361,7 @@ func (s *Server) guildSeen(c caller, w api.Workspace) bool {
 		if c.Login == "" {
 			return s.linkHasGroup(l, w.ID)
 		}
-		return l.Shares(w.ID) && s.linkRights(c).Allows(w.ID)
+		return l.Shares(w.ID) && s.anyLinkHolder(c, func(a store.Access) bool { return a.Allows(w.ID) })
 	}
 	if s.hasAll(c) {
 		return true

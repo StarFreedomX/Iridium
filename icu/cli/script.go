@@ -29,6 +29,8 @@ type ScriptStepResult struct {
 	Interrupted     bool   `json:"interrupted,omitempty"`
 	InterruptReason string `json:"interrupt_reason,omitempty"`
 	ElapsedMS       int64  `json:"elapsed_ms"`
+	State           string `json:"state,omitempty"` // what the control says it is now
+	Note            string `json:"note,omitempty"`
 	Error           string `json:"error,omitempty"`
 }
 
@@ -38,6 +40,8 @@ type RunResult struct {
 	Total         int                `json:"total"`
 	StoppedReason string             `json:"stopped_reason,omitempty"`
 	FinalMarked   string             `json:"final_marked,omitempty"`
+	Changes       string             `json:"changes,omitempty"`  // where the last picture differs from the one before the script
+	Pictures      []cu.Picture       `json:"pictures,omitempty"` // those before the last
 	Steps         []ScriptStepResult `json:"steps"`
 }
 
@@ -181,6 +185,7 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 			step.Covered = sr.Window != nil && sr.Window.Covered
 			step.Interrupted = sr.Interrupted
 			step.InterruptReason = sr.InterruptReason
+			step.State, step.Note = sr.State, sr.Note
 			if sr.Marked != "" {
 				res.FinalMarked = sr.Marked
 			}
@@ -211,13 +216,14 @@ func RunScript(ctx context.Context, eng *cu.Engine, r io.Reader, stopNoChange, s
 	} else if path != "" {
 		res.FinalMarked = path
 	}
+	res.Changes, res.Pictures = eng.Changes(), eng.Pictures()
 	return res, nil
 }
 
 // filmed are the commands a recording lists: those that do something to be seen in it.
 var filmed = map[string]bool{
-	"click": true, "hover": true, "move": true, "drag": true, "down": true, "up": true,
-	"scroll": true, "pinch": true, "type": true, "key": true,
+	"click": true, "hover": true, "move": true, "drag": true, "draw": true, "down": true, "up": true,
+	"scroll": true, "pinch": true, "type": true, "key": true, "select": true,
 }
 
 // splitScriptLine parses a single command line with basic single/double quotes and backslash escapes.

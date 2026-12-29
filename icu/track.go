@@ -10,6 +10,8 @@ const (
 	// widget plus a small slice of adjacent context so repeated icons stay distinguishable.
 	trackHalfW = 24
 	trackHalfH = 12
+	// And at most so many times that, where the target itself is flat.
+	trackMaxGrow = 6
 
 	// Search window around original position in downsampled pixels (generous vertical
 	// corridor for scrolling chat/lists, tighter horizontal corridor).
@@ -60,22 +62,26 @@ func TrackTarget(prevImg, curImg image.Image, origPx Point) TrackResult {
 	ox := (origPx.X - pb.Min.X) / step
 	oy := (origPx.Y - pb.Min.Y) / step
 
-	// Clamp template inside prevG.
-	x1 := max(0, ox-trackHalfW)
-	y1 := max(0, oy-trackHalfH)
-	x2 := min(prevG.w, ox+trackHalfW)
-	y2 := min(prevG.h, oy+trackHalfH)
-	tw, th := x2-x1, y2-y1
-	if tw < 12 || th < 8 || tw > curG.w || th > curG.h {
-		return TrackResult{Found: true, Skipped: true, NewPx: origPx}
-	}
-
-	tmpl := extractPatch(prevG, x1, y1, tw, th)
-	tMean, tVar := patchStats(tmpl)
-	tStd := math.Sqrt(tVar)
-	if tStd < trackMinStdDev {
-		// Target sits on a uniform/flat background (e.g. blank input or canvas); don't chase noise.
-		return TrackResult{Found: true, Skipped: true, NewPx: origPx}
+	// Clamp template inside prevG. A flat target (a blank field, a plain button) says nothing by
+	// itself: it is known by what is around it, so the template grows till something is in it.
+	var x1, y1, tw, th int
+	var tmpl []byte
+	var tMean, tStd float64
+	for grow := 1; ; grow++ {
+		x1, y1 = max(0, ox-trackHalfW*grow), max(0, oy-trackHalfH*grow)
+		tw, th = min(prevG.w, ox+trackHalfW*grow)-x1, min(prevG.h, oy+trackHalfH*grow)-y1
+		if tw < 12 || th < 8 || tw > curG.w || th > curG.h {
+			return TrackResult{Found: true, Skipped: true, NewPx: origPx}
+		}
+		var tVar float64
+		tmpl = extractPatch(prevG, x1, y1, tw, th)
+		tMean, tVar = patchStats(tmpl)
+		if tStd = math.Sqrt(tVar); tStd >= trackMinStdDev {
+			break
+		}
+		if grow == trackMaxGrow { // a canvas: nothing near to tell a move by
+			return TrackResult{Found: true, Skipped: true, NewPx: origPx}
+		}
 	}
 
 	// Fast path (<0.1ms): check exact original position first.

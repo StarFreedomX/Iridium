@@ -13,9 +13,9 @@ func TestRemoveInstalledImages(t *testing.T) {
 	dir := filepath.Join(root, "Iridium")
 	keep := []string{"join/tokens/host", "state/iridium.exe", "iridium.exe.old.notes", "other.exe"}
 	images := []string{
-		"iridium.exe", "iridium.exe.old.12345", "iridium.exe.prev",
+		"iridium.exe", "iridium.exe.old.12345", "iridium.exe.prev", "iridium.exe.back",
 		"iridium.exe.trial", "iridium.exe.refused", "iridium.exe.next",
-		".iridium-update-123.exe", ".iridium-install-123",
+		".iridium-update-123.exe", ".iridium-install-123", ".iridium-restore-123",
 	}
 	for _, name := range append(images, keep...) {
 		file := filepath.Join(dir, name)

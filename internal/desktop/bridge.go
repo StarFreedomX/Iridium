@@ -26,10 +26,11 @@ import (
 
 // bridge is the bound service the preload calls (IRApp.Invoke).
 type bridge struct {
-	u        *ui
-	logf     func(string, ...any)
-	keys     *deviceKeyStore
-	originFn func(context.Context) string // test seam; nil uses mygo.CallerPage(ctx).URL()
+	u         *ui
+	logf      func(string, ...any)
+	keys      *deviceKeyStore
+	originFn  func(context.Context) string       // test seam; nil uses mygo.CallerPage(ctx).URL()
+	confirmFn func(context.Context, string) bool // test seam; nil uses b.u.confirm
 }
 
 // Invoke is a page's message: the page and its window are mygo's, from the call; the origin is

@@ -44,6 +44,13 @@ func unitFile(unit string) string {
 	return filepath.Join(dir, unit+".service")
 }
 
+// HasService reports whether unit's service file is on disk without querying the service manager.
+// Uninstall removes it; a runtime crash leaves it intact.
+func HasService(unit string) bool {
+	_, err := os.Stat(unitFile(unit))
+	return err == nil
+}
+
 // Look is unit's service as Install made it, if it did.
 func Look(unit string) Service {
 	var s Service

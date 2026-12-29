@@ -189,7 +189,7 @@ func (s *Server) packsFor(c caller, v []byte) []byte {
 	maps.DeleteFunc(p.Worn, func(who string, ids []string) bool {
 		if node := ident.Node(who); !sees(who) {
 			if _, asked := reads[node]; !asked {
-				reads[node] = node != s.self && s.readsShared(c, node) == nil
+				reads[node] = node != s.self && s.readsCachedShared(c, node)
 			}
 			if !reads[node] {
 				return true

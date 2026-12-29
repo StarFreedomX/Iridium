@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -138,7 +137,6 @@ func uninstallCmd(args []string) int {
 	fs := flag.NewFlagSet("uninstall", flag.ExitOnError)
 	app := fs.Bool("app", false, "remove the Windows desktop app for this user")
 	purge := fs.Bool("purge", false, "also remove the app's data and settings")
-	allUsers := fs.Bool("all-users", false, "with --app: the installation is machine-wide and its Iridium data is removed for all profiles when purging")
 	fromSetup := fs.Bool("from-setup", false, "internal: the Windows setup is performing the uninstall cleanup")
 	quiet := fs.Bool("quiet", false, "suppress uninstall output")
 	unit := fs.String("unit", "iridium", "the service's name")
@@ -148,15 +146,12 @@ func uninstallCmd(args []string) int {
 			fs.Usage()
 			return 2
 		}
-		managed := false
-		if exe, err := os.Executable(); err == nil {
-			managed = install.IsManagedDir(filepath.Dir(exe))
-		}
+		managed := install.HasManagedInstall()
 		var err error
 		if *fromSetup {
-			err = install.CleanupManagedInstall(*purge, *allUsers)
+			err = install.CleanupManagedInstall(*purge)
 		} else {
-			err = install.UninstallAppAs(*purge, *allUsers)
+			err = install.UninstallApp(*purge)
 		}
 		if err != nil {
 			if !*quiet {
@@ -173,7 +168,7 @@ func uninstallCmd(args []string) int {
 		}
 		return 0
 	}
-	if *purge || *quiet || *allUsers || *fromSetup {
+	if *purge || *quiet || *fromSetup {
 		fs.Usage()
 		return 2
 	}

@@ -4,13 +4,16 @@
 # Automatically stops any running legacy `iridium computer` processes/services first.
 #
 # Usage:
-#   curl -fsSL '<origin>/connect.sh' | sh -s -- '<origin>' '<code>' [--no-service] [--no-shell] [--name '<name>']
+#   curl -fsSL '<origin>/connect.sh' | sh -s -- '<origin>' '<code>' [--no-service] [--no-shell] [--root '<dir>'] [--name '<name>']
 set -eu
 
 default_origin='{{ORIGIN}}'
 service=1
 shell_on=1
 name=""
+roots_nl=""
+nl='
+'
 origin=""
 code=""
 while [ $# -gt 0 ]; do
@@ -19,6 +22,14 @@ while [ $# -gt 0 ]; do
 	--service) service=1 ;;
 	--no-shell) shell_on=0 ;;
 	--shell) shell_on=1 ;;
+	--root)
+		shift
+		[ $# -gt 0 ] && [ -n "$1" ] && roots_nl="${roots_nl:+${roots_nl}${nl}}$1"
+		;;
+	--root=*)
+		r="${1#--root=}"
+		[ -n "$r" ] && roots_nl="${roots_nl:+${roots_nl}${nl}}$r"
+		;;
 	--name)
 		shift
 		[ $# -gt 0 ] && name="$1"
@@ -38,7 +49,7 @@ done
 origin=$(printf '%s' "$origin" | sed 's:/*$::')
 
 if [ -z "$origin" ] || [ -z "$code" ]; then
-	echo "用法: curl -fsSL '${default_origin}/connect.sh' | sh -s -- '<地址>' '<接入码>' [--no-service] [--no-shell] [--name '<名称>']" >&2
+	echo "用法: curl -fsSL '${default_origin}/connect.sh' | sh -s -- '<地址>' '<接入码>' [--no-service] [--no-shell] [--root '<目录>'] [--name '<名称>']" >&2
 	exit 2
 fi
 
@@ -90,6 +101,16 @@ mv -f "${agent}.tmp" "$agent"
 set -- pair "$origin" "$code"
 [ "$shell_on" -eq 0 ] && set -- "$@" --no-shell
 [ -n "$name" ] && set -- "$@" --name "$name"
+if [ -n "$roots_nl" ]; then
+	old_ifs=$IFS
+	IFS=$nl
+	set -f
+	for r in $roots_nl; do
+		[ -n "$r" ] && set -- "$@" --root "$r"
+	done
+	set +f
+	IFS=$old_ifs
+fi
 cfg=$(python3 "$agent" "$@")
 key=$(basename "$cfg" .json)
 py=$(command -v python3)

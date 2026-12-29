@@ -85,6 +85,17 @@ export type PreapproveGrantReq = {
   all?: boolean;
   always?: boolean;
 };
+export type AuthorizeComputerReq = {
+  code?: string;
+  shell: boolean;
+  path?: string;
+};
+export type AuthorizeComputerRes = {
+  ok: boolean;
+  name?: string;
+  canceled?: boolean;
+  error?: string;
+};
 
 let state: AppState | null = null;
 // Only pre-console clients request this tab. A WebView keeps the same client for its lifetime.
@@ -120,6 +131,23 @@ export async function preapproveGrant(req: PreapproveGrantReq): Promise<boolean>
     return !!r?.ok;
   } catch {
     return false;
+  }
+}
+
+/** Enables and scopes this computer's join for the calling page's configured server when the user
+ *  clicks the authorization button on a computer_connect approval card inside the desktop app. */
+export async function authorizeComputer(req: AuthorizeComputerReq): Promise<AuthorizeComputerRes> {
+  const fn = appCall();
+  if (!fn) return { ok: false };
+  try {
+    const r = (await fn("AuthorizeComputer", req)) as { ok?: boolean; name?: string; canceled?: boolean } | null | undefined;
+    return {
+      ok: !!r?.ok,
+      name: typeof r?.name === "string" ? r.name : undefined,
+      canceled: !!r?.canceled,
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
 

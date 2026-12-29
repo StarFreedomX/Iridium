@@ -39,12 +39,6 @@ func swap(tmp, dst string) error {
 // link writes bin\ir.cmd, which runs dst as ir (a link needs rights a user rarely has), and puts
 // bin on the current user's Path, for terminals opened from now on and the agents.
 func link(dst, bin string) error {
-	return linkFor(dst, bin, false)
-}
-
-// linkFor is link for a per-user install or, with allUsers, for a machine-wide install whose PATH
-// entry belongs to the system environment.
-func linkFor(dst, bin string, allUsers bool) error {
 	if bin == "" {
 		return nil
 	}
@@ -58,32 +52,18 @@ func linkFor(dst, bin string, allUsers bool) error {
 			return err
 		}
 	}
-	return envPath(allUsers, bin, true)
+	return userPath(bin, true)
 }
 
-// userPath preserves the type, quoting and order of all other Path entries of the current user.
+// userPath edits HKCU\Environment while preserving the type, quoting and order of all other Path
+// entries of the current user.
 func userPath(dir string, add bool) error {
-	return envPath(false, dir, add)
-}
-
-// envPath edits HKCU\Environment or, for allUsers, the machine environment. It preserves the
-// type, quoting and order of every other Path entry.
-func envPath(allUsers bool, dir string, add bool) error {
-	var root registry.Key
-	var subkey string
-	if allUsers {
-		root = registry.LOCAL_MACHINE
-		subkey = `SYSTEM\CurrentControlSet\Control\Session Manager\Environment`
-	} else {
-		root = registry.CURRENT_USER
-		subkey = "Environment"
-	}
 	var k registry.Key
 	var err error
 	if add {
-		k, _, err = registry.CreateKey(root, subkey, registry.QUERY_VALUE|registry.SET_VALUE)
+		k, _, err = registry.CreateKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
 	} else {
-		k, err = registry.OpenKey(root, subkey, registry.QUERY_VALUE|registry.SET_VALUE)
+		k, err = registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
 		if errors.Is(err, registry.ErrNotExist) {
 			return nil
 		}

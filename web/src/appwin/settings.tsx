@@ -74,11 +74,15 @@ const sendMod = (mod: ModKey, p: object) => ask("ir:console:mod:" + JSON.stringi
 
 function modState(m: ConsoleMods, k: ModKey, st: ConsoleState): [LampTone, string] {
   if (!m[k].on) return ["off", w("关")];
+  if (k === "web") {
+    if (m.web.running === false) return ["off", w("本机服务未运行")];
+    return ["on", m.web.publicUrl ? w("公网") : (m.web.addr?.split(":").at(-1) ?? "")];
+  }
+  if (st.runtimeUp === false) return ["off", w("ir 未运行")];
   if (k === "shell") return ["on", m.shell.allRoots ? w("全部文件夹") : w("{n} 个文件夹", { n: m.shell.roots.length })];
   const lacks = missing(m.icu);
   if (k === "icu") return lacks ? ["need", w("缺 {n} 项授权", { n: lacks })] : m.icu.activeWindow ? ["on", w("运行中")] : ["sleep", w("休眠")];
-  if (k === "agent") return ["on", w("{n} 台", { n: st.peers.filter((p) => p.given && p.online).length })];
-  return ["on", m.web.publicUrl ? w("公网") : (m.web.addr?.split(":").at(-1) ?? "")];
+  return ["on", w("{n} 台", { n: st.peers.filter((p) => p.given && p.online).length })];
 }
 
 /** What a page of the list is at now, at its row's end. */
@@ -97,7 +101,7 @@ function navEnd(a: App, k: Page): ReactNode {
   const mod = MODS.find((m) => k === `mod:${m.k}`)?.k;
   if (!mod) return null;
   const { icu } = a.st.mod;
-  if (mod !== "icu" || !icu.on) return modState(a.st.mod, mod, a.st)[1];
+  if (mod !== "icu" || !icu.on || a.st.runtimeUp === false) return modState(a.st.mod, mod, a.st)[1];
   const lacks = missing(icu);
   return (
     !!lacks && (

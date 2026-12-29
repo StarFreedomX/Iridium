@@ -44,7 +44,6 @@ beforeEach(() => {
   });
   client.setQueryData(["members", "otae/c1"], { channel: "otae/c1", joined: true, members: [{ member: "otae/agent:k1", name: "Kaede", node: "otae", agent: "claude", on: [] }] });
   client.setQueryData(["agents"], []);
-  client.setQueryData(["roles", 0], []);
   setCarried("list", fromServer([row("green")]));
 });
 afterEach(async () => {

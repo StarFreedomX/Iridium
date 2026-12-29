@@ -116,13 +116,25 @@ func (s *Server) satoriEntry(w http.ResponseWriter, r *http.Request, method stri
 	}
 	var req struct {
 		ChannelID string `json:"channel_id"`
+		GuildID   string `json:"guild_id"`
 		Data      struct {
-			For *linkFor `json:"for"`
+			ChannelID string   `json:"channel_id"`
+			For       *linkFor `json:"for"`
 		} `json:"_data"`
 	}
 	_ = json.Unmarshal(body, &req)
 	if linked && c.Login != "" && req.Data.For != nil {
 		s.keepLinkFor(s.loginID(c.App, c.Login), *req.Data.For)
+	}
+	targetCh := cmp.Or(req.ChannelID, req.Data.ChannelID)
+	bareList := (method == "channel.list" || method == "guild.list") && req.GuildID == "" && targetCh == ""
+	if linked && strings.HasPrefix(c.Login, ident.AgentPrefix) && !bareList &&
+		(strings.HasPrefix(method, "channel.") || strings.HasPrefix(method, "guild.") || strings.HasPrefix(method, "message.") || strings.HasPrefix(method, "reaction.")) &&
+		(targetCh == "" || !s.returnChannel(c, targetCh)) {
+		if s.allBackOrNoLoginHolders(c, l) {
+			s.forbid(w, r, &access.Denied{What: method, Need: access.NeedShared})
+			return r, false
+		}
 	}
 	if !record {
 		return r, true
@@ -399,47 +411,67 @@ func (s *Server) readsShared(c caller, app string) error {
 	}
 	if ir := s.calledAt(c); ir != "" {
 		if app != "" && app == s.callerApp(ir) {
-			return nil
-		}
-		for _, peer := range s.resolvePeerCallers(c) {
-			if peer.Web() {
-				if err := s.readsShared(peer, app); err == nil {
-					return nil
-				}
-				continue
-			}
-			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app)) {
+			if _, rev := s.holders(c); !rev {
 				return nil
 			}
+			return s.thirdHopErr(app, s.effectiveHops(c))
+		}
+		if len(s.resolvePeerCallers(c)) > 0 {
+			return nil
 		}
 		return s.thirdHopErr(app, s.effectiveHops(c))
 	}
 	if s.isLinkCaller(c) || s.viaLink(c) {
-		for _, peer := range s.resolvePeerCallers(c) {
-			if peer.Web() {
-				if err := s.readsShared(peer, app); err == nil {
-					return nil
-				}
-				continue
-			}
-			if a, known := s.receivedGrant(peer, app); known && (a.All || len(a.Guilds) > 0 || s.receivedHasShares(a, app)) {
-				return nil
-			}
+		if len(s.resolvePeerCallers(c)) > 0 {
+			return nil
 		}
 		if !c.Limited && s.linkRights(c).Bash {
 			return nil
 		}
 		if c.session != "" && app != "" && app == c.App {
-			return nil
+			if _, rev := s.holders(c); !rev {
+				return nil
+			}
 		}
 		return errSharedGuest.Doing("reading what " + s.nodeName(app) + " shares")
 	}
-	// A session on this host or its Computer may reply to the visiting
-	// login's own node. Forwarded Link requests were handled above.
-	if c.session != "" && app != "" && app == c.App {
-		return nil
+	// A local session turn acting for a visiting login forwards straight to the target node,
+	// which checks the live grant; returning to its own node requires an unrevoked turn.
+	if c.session != "" {
+		if len(s.resolvePeerCallers(c)) > 0 {
+			return nil
+		}
+		if app != "" && app == c.App {
+			if _, rev := s.holders(c); !rev {
+				return nil
+			}
+		}
 	}
 	return errSharedGuest.Doing("reading what " + s.nodeName(app) + " shares")
+}
+
+// readsCachedShared reports whether c may view or prewarm cached content shared by peer node app,
+// using receivedAccess to keep revoked content hidden locally (docs/may.md rule 3).
+func (s *Server) readsCachedShared(c caller, app string) bool {
+	if s.checkHop(c, app) != nil {
+		return false
+	}
+	for _, p := range s.peerActors(c) {
+		if p.Host() {
+			return true
+		}
+		grant, known, hostRow := s.peerGrant(p, app)
+		if !known {
+			if p.Web() && s.hasAll(p) {
+				return true
+			}
+			continue
+		}
+		if grant.All || len(grant.Guilds) > 0 || s.receivedHasShares(grant, app) || (!hostRow && p.Web() && s.hasAll(p) && s.offersTo(app)) {
+			return true
+		}
+	}
+	return false
 }
 
 // errSharedGuest: what other Iridiums share is not for this one's guests (docs/node.md "目标").
@@ -709,7 +741,13 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 		c.Identity.Session = c.session
 		c.linkFor = ""
 	}
-	full, limited := s.linkPerson(c.Identity)
+	var full string
+	var limited bool
+	if !allRev && !c.selfJoin && (c.session != "" || c.linkCommand != nil) {
+		full, limited, _ = s.outboundLinkPerson(c.Identity, app)
+	} else {
+		full, limited = s.linkPerson(c.Identity)
+	}
 	if full == "" {
 		full = gate.HostID
 	}
@@ -755,12 +793,12 @@ func (s *Server) linkLogin(c caller, app string) serverlink.Login {
 		as.ID = ident.AgentPrefix + c.session
 		// Carry every active holder verbatim (plus the original remote ID when
 		// bound on this relay) so the destination decides live in one pass.
-		if !allRev && len(hs) > 0 {
+		if !allRev && !c.selfJoin && len(hs) > 0 {
 			if list := s.formatLinkHolders(hs, app); len(list) > 0 {
 				as.Holders = list
 			}
 		}
-		if !linkedCommand {
+		if !linkedCommand && !c.selfJoin {
 			if as.Holders != nil {
 				s.noteFarSent(c.session, app)
 			}
@@ -1174,6 +1212,27 @@ type remoteView struct {
 }
 
 func (s *Server) listKey(cl caller, app, method string) remoteListKey {
+	if cl.session != "" {
+		peers := s.peerActors(cl)
+		whos := make([]string, 0, len(peers))
+		allLimited := true
+		canReturn := false
+		for _, p := range peers {
+			w, lim, _ := s.outboundLinkPerson(p.Identity, app)
+			if w != "" && !slices.Contains(whos, w) {
+				whos = append(whos, w)
+			}
+			if !lim {
+				allLimited = false
+			}
+			if p.Host() || (p.Web() && s.hasAll(p)) {
+				canReturn = true
+			}
+		}
+		slices.Sort(whos)
+		limited := len(peers) == 0 || allLimited
+		return remoteListKey{method: method, who: strings.Join(whos, ","), session: cl.session, limited: limited, returns: !limited && canReturn && s.offersTo(app)}
+	}
 	who, limited := s.linkPerson(cl.Identity)
 	return remoteListKey{method: method, who: who, session: cl.session, limited: limited, returns: !limited && s.offersTo(app)}
 }
@@ -1335,13 +1394,16 @@ func remoteRows[T any](s *Server, ctx context.Context, cl caller, app string, on
 			return nil, false
 		case <-ready:
 		}
-		if ctx.Err() != nil || s.readsShared(cl, app) != nil {
+		if ctx.Err() != nil || !s.readsCachedShared(cl, app) {
 			return nil, false
 		}
 		online = s.nodeOnline(app)
 	}
 	cached := func() ([]T, bool) {
 		defer r.mu.Unlock()
+		if !s.readsCachedShared(cl, app) {
+			return nil, false
+		}
 		rows := table(n)
 		if v := n.views[key]; !all && v != nil && !v.until.IsZero() {
 			out := make([]T, 0, len(v.order))
@@ -1418,7 +1480,7 @@ func remoteRows[T any](s *Server, ctx context.Context, cl caller, app string, on
 			if attempt > 0 || ctx.Err() != nil || r.closed || r.nodes[app] != n || n.views[key] != nil {
 				return cached()
 			}
-			if s.peerGone(app) != conn || s.readsShared(cl, app) != nil {
+			if s.peerGone(app) != conn || !s.readsCachedShared(cl, app) {
 				return cached()
 			}
 			continue
@@ -1465,7 +1527,7 @@ func (s *Server) refreshRemoteSoon(app string, cl caller, key remoteListKey, v *
 			n := r.nodes[app]
 			current := n != nil && n.views[key] == v && n.conn == s.peerGone(app)
 			r.mu.Unlock()
-			if !current || !s.nodeOnline(app) || s.readsShared(cl, app) != nil || key != s.listKey(cl, app, key.method) {
+			if !current || !s.nodeOnline(app) || !s.readsCachedShared(cl, app) || key != s.listKey(cl, app, key.method) {
 				return
 			}
 			if err := read(s.lctx, remoteRefreshWait); err != nil {
@@ -1484,7 +1546,7 @@ func (s *Server) refreshRemoteSoon(app string, cl caller, key remoteListKey, v *
 }
 
 func warmRemoteMethod[T any](s *Server, cl caller, app, method string, accept func(*remoteNode, []T) []int) {
-	if s.lctx == nil || s.linkc == nil || !s.nodeOnline(app) || s.readsShared(cl, app) != nil {
+	if s.lctx == nil || s.linkc == nil || !s.nodeOnline(app) || !s.readsCachedShared(cl, app) {
 		return
 	}
 	r := &s.remotes
@@ -1558,7 +1620,7 @@ func (s *Server) warmRemoteWatchers(app string) {
 	}
 	seen := make(map[remoteListKey]bool, len(watchers))
 	for _, cl := range watchers {
-		if s.readsShared(cl, app) != nil {
+		if !s.readsCachedShared(cl, app) {
 			continue
 		}
 		key := s.listKey(cl, app, "channel.list")
@@ -1608,7 +1670,7 @@ func (s *Server) nodeRowsFor(c caller) []byte {
 	}
 	now := time.Now()
 	for _, app := range s.nodeApps() {
-		if s.readsShared(c, app) != nil {
+		if !s.readsCachedShared(c, app) {
 			continue
 		}
 		updating := s.nodeUpdating(app)
@@ -1665,7 +1727,8 @@ func (b satoriBackend) RemoteChannels(ctx context.Context, c satori.Caller, all 
 		out, live := remoteRows(s, ctx, cl, app, online, all, "channel.list",
 			func(n *remoteNode) []satori.Channel { return n.Channels },
 			func(n *remoteNode, rows []satori.Channel) []int {
-				return n.acceptChannels(rows, !all, !all && s.nonGuest(cl) && s.offersTo(app))
+				canReturn := !all && s.offersTo(app) && slices.ContainsFunc(s.peerActors(cl), func(p caller) bool { return p.Host() || (p.Web() && s.hasAll(p)) })
+				return n.acceptChannels(rows, !all, canReturn)
 			})
 		out = slices.DeleteFunc(out, func(ch satori.Channel) bool { return ch.Data == nil || !s.remoteVisible(cl, app, ch.ID) })
 		for i := range out {
@@ -1704,16 +1767,14 @@ func remoteLists[T any](s *Server, cl caller, of func(app string, online bool) [
 	if s.linkc == nil {
 		return nil
 	}
-	if !cl.Web() && !cl.Host() {
-		if _, ok := s.botOwnerCaller(cl); !ok {
-			return nil
-		}
+	if len(s.peerActors(cl)) == 0 {
+		return nil
 	}
 	apps := s.nodeApps()
 	got := make([][]T, len(apps))
 	var wg sync.WaitGroup
 	for i, app := range apps {
-		if s.readsShared(cl, app) == nil {
+		if s.readsCachedShared(cl, app) {
 			wg.Go(func() { got[i] = of(app, s.nodeOnline(app)) })
 		}
 	}

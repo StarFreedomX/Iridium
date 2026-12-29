@@ -9,8 +9,13 @@ import (
 )
 
 func TestDefaultWindowsProgramDirectory(t *testing.T) {
-	local := t.TempDir()
+	local, otherExe := t.TempDir(), filepath.Join(t.TempDir(), "Downloads", "iridium.exe")
 	t.Setenv("LOCALAPPDATA", local)
+	wasOwn, wasInno := ownExecutable, innoInstallDir
+	ownExecutable = func() (string, error) { return otherExe, nil }
+	innoInstallDir = func() string { return "" }
+	t.Cleanup(func() { ownExecutable, innoInstallDir = wasOwn, wasInno })
+
 	got, err := defaultProgramDir()
 	if err != nil {
 		t.Fatal(err)
@@ -18,34 +23,42 @@ func TestDefaultWindowsProgramDirectory(t *testing.T) {
 	if want := filepath.Join(local, "Programs", "Iridium"); got != want {
 		t.Fatalf("program dir = %q, want %q", got, want)
 	}
+	if HasManagedInstall() {
+		t.Fatal("empty environment reported as managed")
+	}
 	if err := os.MkdirAll(got, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if isManaged(got) {
 		t.Fatal("empty directory reported as managed")
 	}
-	if err := os.WriteFile(filepath.Join(got, managedMarker), nil, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(got, managedMarker), []byte("scope=user\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !isManaged(got) {
+	if !isManaged(got) || !HasManagedInstall() {
 		t.Fatal("managed marker not recognized")
 	}
-	if ManagedAllUsers(got) {
-		t.Fatal("an empty marker must default to per-user")
+
+	// Custom Setup install directory (e.g. D:\Iridium) registered in HKCU wins over defaultProgramDir.
+	custom := filepath.Join(t.TempDir(), "CustomIridium")
+	if err := os.MkdirAll(custom, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range []struct {
-		body string
-		all  bool
-	}{
-		{"scope=user\n", false},
-		{"scope=all\n", true},
+	customExe := filepath.Join(custom, exeName)
+	for p, body := range map[string]string{
+		filepath.Join(custom, managedMarker): "scope=user\n",
+		customExe:                            "exe",
 	} {
-		if err := os.WriteFile(filepath.Join(got, managedMarker), []byte(tc.body), 0o600); err != nil {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if all := ManagedAllUsers(got); all != tc.all {
-			t.Errorf("marker %q: allUsers = %v, want %v", tc.body, all, tc.all)
-		}
+	}
+	innoInstallDir = func() string { return custom }
+	if dir := ProgramDir(); dir != custom {
+		t.Fatalf("ProgramDir() = %q, want custom %q", dir, custom)
+	}
+	if p := ProgramPath(); p != customExe {
+		t.Fatalf("ProgramPath() = %q, want %q", p, customExe)
 	}
 }
 
@@ -79,7 +92,7 @@ func TestPurgeUserDataKeepsOtherPrograms(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := purgeUserData(false); err != nil {
+	if err := purgeUserData(); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range remove {

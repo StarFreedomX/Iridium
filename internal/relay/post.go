@@ -174,7 +174,7 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 		}
 		texts = ts
 		if ident.IsAgent(who.Member) && waitNote != nil {
-			for t, x := range handTexts(list, who.Member, text+"\n"+waitNote.Text, wakeAgents) {
+			for t, x := range handTexts(list, who.Member, text, waitNote, wakeAgents) {
 				if texts == nil {
 					texts = map[string][]api.Trigger{}
 				}
@@ -259,7 +259,11 @@ func (r *Relay) Post(ctx context.Context, p Post) (api.SendReply, error) {
 	next := r.Chain.Reach(who, lk)
 	outcomes := deliverParallel(len(wake), func(i int) (bool, error) {
 		t := wake[i]
-		return r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: words + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: next, Origin: &origin})
+		said := words
+		if strings.TrimSpace(p.Given) == "" && waitNote != nil {
+			said = targetText(waitNote, ident.AgentOf(r.st.Node(), t))
+		}
+		return r.Deliver(ctx, Delivery{Channel: ch, To: t, Seq: seq, Said: said + r.host.OnText(texts[t]), Input: id, From: from, Images: p.Images, Link: next, Origin: &origin})
 	})
 	for i, t := range wake {
 		queued, err := outcomes[i].queued, outcomes[i].err
@@ -527,13 +531,30 @@ func (r *Relay) routeSaid(m channel.Message) {
 	}
 }
 
-// handTexts are, for each agent of wake (woken by sender's status tag, said with words said), the
-// entries of its wake list that did, with words for it (deliver.Lists), as OnText gives them.
-func handTexts(list []deliver.Agent, sender, said string, wake []string) map[string][]api.Trigger {
+func targetText(note *channel.WaitNote, member string) string {
+	if note == nil {
+		return ""
+	}
+	for _, t := range note.Targets {
+		if t.ID == member && t.Text != "" {
+			return t.Text
+		}
+	}
+	return note.Text
+}
+
+// handTexts are, for each agent of wake (woken by sender's status tag, said with body text and
+// that target's own summary in note), the entries of its wake list that did, with words for it
+// (deliver.Lists), as OnText gives them.
+func handTexts(list []deliver.Agent, sender, body string, note *channel.WaitNote, wake []string) map[string][]api.Trigger {
 	var out map[string][]api.Trigger
 	for _, a := range list {
 		if !slices.Contains(wake, a.Session) {
 			continue
+		}
+		said := body
+		if sum := targetText(note, a.Member); sum != "" {
+			said = body + "\n" + sum
 		}
 		if ts, _ := deliver.Lists(a, sender, said); len(ts) > 0 {
 			if out == nil {
@@ -686,7 +707,7 @@ func (r *Relay) passOnWith(m channel.Message, sender string, overrideOrigin *gat
 	}
 	var texts map[string][]api.Trigger
 	if m.D.Wait != nil {
-		texts = handTexts(list, m.Author, m.Text+"\n"+m.D.Wait.Text, waitAgents)
+		texts = handTexts(list, m.Author, m.Text, m.D.Wait, waitAgents)
 	}
 	next := r.Chain.Reach(who, lk)
 	r.passes.start(func(baseCtx context.Context) {
@@ -697,7 +718,11 @@ func (r *Relay) passOnWith(m channel.Message, sender string, overrideOrigin *gat
 			ctx, cancel := context.WithTimeout(baseCtx, 60*time.Second)
 			defer cancel()
 			t := wake[i]
-			return r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: saidText + r.host.OnText(texts[t]), From: from, Link: next, Origin: &o})
+			said := saidText
+			if strings.TrimSpace(m.Text) == "" && m.D.Wait != nil {
+				said = targetText(m.D.Wait, by[t].Member)
+			}
+			return r.Deliver(ctx, Delivery{Channel: m.Channel, To: t, Seq: m.Seq, Said: said + r.host.OnText(texts[t]), From: from, Link: next, Origin: &o})
 		})
 		if baseCtx.Err() != nil {
 			return

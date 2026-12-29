@@ -97,16 +97,16 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 		_ = os.Unsetenv(serverEnv) // not the next children's
 		if pid, err := strconv.Atoi(v); err == nil {
 			srv.adopt = pid
-			go srv.checkVersion(askUpdate(o.Config), handoverFor(pid), func() { prepareLocalRestart(ctx, o.Config, pid) }, 2*time.Second, time.Minute)
+			go srv.checkVersion(askUpdate(o.Config, 3*time.Minute), handoverFor(pid), func() { prepareLocalRestart(ctx, o.Config, pid) }, 2*time.Second, time.Minute)
 		}
-	} else if pid := leftServer(askUpdate(o.Config)); pid != 0 {
+	} else if pid := leftServer(askUpdate(o.Config, 3*time.Minute)); pid != 0 {
 		// The runtime before this one ended without a word (the service restarted: schtasks /End
 		// leaves its children running), its server going on with nothing to look after it, on its
 		// address: taken over as one handed on is (otae-c #498: a server of before ran on for
 		// hours, the app's version never came).
 		logf("runtime: server %d of a runtime that ended taken over", pid)
 		srv.adopt = pid
-		go srv.checkVersion(askUpdate(o.Config), handoverFor(pid), func() { prepareLocalRestart(ctx, o.Config, pid) }, 2*time.Second, time.Minute)
+		go srv.checkVersion(askUpdate(o.Config, 3*time.Minute), handoverFor(pid), func() { prepareLocalRestart(ctx, o.Config, pid) }, 2*time.Second, time.Minute)
 	}
 	defer srv.stop()
 	defer j.Stop()
@@ -141,8 +141,10 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 						srv.want(false)
 					}
 					icuState, icuTarget := cuh.State()
+					j.mu.Lock()
 					j.Record.Server, j.Record.ServerError, j.Record.ServerMode, j.Record.ServerPID = srv.state(), srv.serverError(), mode, srv.server()
 					j.Record.ICUState, j.Record.ICUTarget, j.Record.ICUMemBytes = icuState, icuTarget, cuh.MemoryBytes()
+					j.mu.Unlock()
 					j.Sync(joinsOf(c))
 					select {
 					case linkChanges <- struct{}{}:
@@ -681,10 +683,20 @@ func endRuntimes(logf func(string, ...any)) {
 	}
 }
 
-// leftServer is the server a runtime that ended left running here ("" none, 0): its record's
-// process, alive, and a server answering on this config's socket. The record is left for
-// Running to remove.
+// leftServer is the server a runtime that ended left running here (0: none): when the answering
+// daemon reports its PID over the local socket, adopt it only if it is runtime-managed (never a
+// user's foreground `ir serve`); older daemons that omit PID fall back to the ended runtime record.
 func leftServer(ask func() (api.UpdateState, error)) int {
+	st, err := ask()
+	if err != nil {
+		return 0
+	}
+	if st.PID > 0 {
+		if st.Managed && st.PID != os.Getpid() && alive(st.PID) {
+			return st.PID
+		}
+		return 0
+	}
 	d, err := runDir()
 	if err != nil {
 		return 0
@@ -697,16 +709,14 @@ func leftServer(ask func() (api.UpdateState, error)) int {
 			continue
 		}
 		if !alive(r.PID) && r.ServerPID != 0 && alive(r.ServerPID) {
-			if _, err := ask(); err == nil {
-				return r.ServerPID
-			}
+			return r.ServerPID
 		}
 	}
 	return 0
 }
 
 // askUpdate asks the server of the config at cfgPath its update state, on its socket.
-func askUpdate(cfgPath string) func() (api.UpdateState, error) {
+func askUpdate(cfgPath string, timeout time.Duration) func() (api.UpdateState, error) {
 	var hc *http.Client
 	return func() (api.UpdateState, error) {
 		var st api.UpdateState
@@ -715,7 +725,7 @@ func askUpdate(cfgPath string) func() (api.UpdateState, error) {
 			if err != nil {
 				return st, err
 			}
-			hc = socketClient(cfg.SocketPath(), 3*time.Minute)
+			hc = socketClient(cfg.SocketPath(), timeout)
 		}
 		resp, err := hc.Get("http://ir/v1/internal/update")
 		if err != nil {

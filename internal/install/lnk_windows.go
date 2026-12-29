@@ -29,8 +29,7 @@ func hr(result uintptr) error {
 	return nil
 }
 
-// shortcut saves a shortcut that opens Iridium normally, with its own icon and description.
-func shortcut(file, dst string) error {
+func withShellLink(fn func(l **shellLink, self uintptr, f **persistFile) error) error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err != nil && err != syscall.Errno(1) {
@@ -48,33 +47,113 @@ func shortcut(file, dst string) error {
 	}
 	self := uintptr(unsafe.Pointer(l))
 	defer syscall.SyscallN((*l).release, self)
-	for _, v := range []struct {
-		fn uintptr
-		s  string
-	}{{(*l).setPath, dst}, {(*l).setDir, filepath.Dir(dst)}, {(*l).setIcon, dst}, {(*l).setDescription, "Iridium"}} {
-		p, err := windows.UTF16PtrFromString(v.s)
-		if err != nil {
-			return err
-		}
-		r, _, _ = syscall.SyscallN(v.fn, self, uintptr(unsafe.Pointer(p)), 0)
-		if err := hr(r); err != nil {
-			return err
-		}
-	}
-	r, _, _ = syscall.SyscallN((*l).setShow, self, windows.SW_SHOWNORMAL)
-	if err := hr(r); err != nil {
-		return err
-	}
 	var f **persistFile
 	r, _, _ = syscall.SyscallN((*l).query, self, uintptr(unsafe.Pointer(&persist)), uintptr(unsafe.Pointer(&f)))
 	if err := hr(r); err != nil {
 		return err
 	}
 	defer syscall.SyscallN((*f).release, uintptr(unsafe.Pointer(f)))
+	return fn(l, self, f)
+}
+
+func loadShortcut(f **persistFile, file string) error {
 	path, err := windows.UTF16PtrFromString(file)
 	if err != nil {
 		return err
 	}
-	r, _, _ = syscall.SyscallN((*f).save, uintptr(unsafe.Pointer(f)), uintptr(unsafe.Pointer(path)), 1)
+	r, _, _ := syscall.SyscallN((*f).load, uintptr(unsafe.Pointer(f)), uintptr(unsafe.Pointer(path)), 0)
 	return hr(r)
+}
+
+func saveShortcut(f **persistFile, file string) error {
+	path, err := windows.UTF16PtrFromString(file)
+	if err != nil {
+		return err
+	}
+	r, _, _ := syscall.SyscallN((*f).save, uintptr(unsafe.Pointer(f)), uintptr(unsafe.Pointer(path)), 1)
+	return hr(r)
+}
+
+// shortcut saves a shortcut that opens Iridium normally, with its own icon and description.
+func shortcut(file, dst string) error {
+	return withShellLink(func(l **shellLink, self uintptr, f **persistFile) error {
+		for _, v := range []struct {
+			fn uintptr
+			s  string
+		}{{(*l).setPath, dst}, {(*l).setDir, filepath.Dir(dst)}, {(*l).setIcon, dst}, {(*l).setDescription, "Iridium"}} {
+			p, err := windows.UTF16PtrFromString(v.s)
+			if err != nil {
+				return err
+			}
+			r, _, _ := syscall.SyscallN(v.fn, self, uintptr(unsafe.Pointer(p)), 0)
+			if err := hr(r); err != nil {
+				return err
+			}
+		}
+		r, _, _ := syscall.SyscallN((*l).setShow, self, windows.SW_SHOWNORMAL)
+		if err := hr(r); err != nil {
+			return err
+		}
+		return saveShortcut(f, file)
+	})
+}
+
+// readShortcutTarget reads a .lnk file's target path without requiring the target file to exist.
+func readShortcutTarget(file string) (string, error) {
+	var target string
+	err := withShellLink(func(l **shellLink, self uintptr, f **persistFile) error {
+		if err := loadShortcut(f, file); err != nil {
+			return err
+		}
+		buf := make([]uint16, windows.MAX_PATH*4)
+		for _, flags := range []uintptr{0, 4} { // 0: stored path, 4: SLGP_RAWPATH
+			r, _, _ := syscall.SyscallN((*l).getPath, self, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0, flags)
+			if err := hr(r); err != nil {
+				return err
+			}
+			if s := windows.UTF16ToString(buf); s != "" {
+				target = s
+				return nil
+			}
+		}
+		return nil
+	})
+	return target, err
+}
+
+// retargetShortcut updates an existing .lnk in place to point at dst while preserving arguments,
+// taskbar metadata, and any custom icon that does not point at legacyExe.
+func retargetShortcut(file, legacyExe, dst string) error {
+	return withShellLink(func(l **shellLink, self uintptr, f **persistFile) error {
+		if err := loadShortcut(f, file); err != nil {
+			return err
+		}
+		iconBuf := make([]uint16, windows.MAX_PATH*4)
+		var iconIdx int32
+		iconPath := ""
+		if r, _, _ := syscall.SyscallN((*l).getIcon, self, uintptr(unsafe.Pointer(&iconBuf[0])), uintptr(len(iconBuf)), uintptr(unsafe.Pointer(&iconIdx))); hr(r) == nil {
+			iconPath = windows.UTF16ToString(iconBuf)
+		}
+		updates := []struct {
+			fn uintptr
+			s  string
+		}{{(*l).setPath, dst}, {(*l).setDir, filepath.Dir(dst)}}
+		if iconPath != "" && sameWinPath(iconPath, legacyExe) {
+			updates = append(updates, struct {
+				fn uintptr
+				s  string
+			}{(*l).setIcon, dst})
+		}
+		for _, v := range updates {
+			p, err := windows.UTF16PtrFromString(v.s)
+			if err != nil {
+				return err
+			}
+			r, _, _ := syscall.SyscallN(v.fn, self, uintptr(unsafe.Pointer(p)), 0)
+			if err := hr(r); err != nil {
+				return err
+			}
+		}
+		return saveShortcut(f, file)
+	})
 }

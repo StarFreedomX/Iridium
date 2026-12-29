@@ -60,17 +60,30 @@ func formatScreenTurnResult(kind string, rep api.CUResult, noImage bool, default
 	out := passthrough.Result{Text: text}
 	imgB64 := cmp.Or(rep.MarkedBase64, rep.RawBase64)
 	if imgB64 != "" && !noImage {
-		mime := cmp.Or(rep.MIME, defaultMIME)
-		if raw, err := base64.StdEncoding.DecodeString(imgB64); err == nil && len(raw) > 0 {
-			if compressed, cmime, _, _, cerr := cu.CompressForTurn(raw, cu.DefaultMaxWidth, cu.DefaultQuality); cerr == nil {
-				mime = cmime
-				imgB64 = base64.StdEncoding.EncodeToString(compressed)
-			}
-		}
+		mime, img := turnImage(imgB64, cmp.Or(rep.MIME, defaultMIME))
 		out.MIME = mime
-		out.Image = "data:" + mime + ";base64," + imgB64
+		out.Image = "data:" + mime + ";base64," + img
+		if len(rep.Pictures) > 0 {
+			// Several: each under a line saying what it is of, the one in force last.
+			out.Content = []passthrough.Block{passthrough.TextBlock(text)}
+			for i, p := range rep.Pictures {
+				m, data := turnImage(p.Base64, p.MIME)
+				out.Content = append(out.Content, passthrough.TextBlock(fmt.Sprintf("Picture %d: %s", i+1, p.Caption)), passthrough.Block{Type: "image", MIME: m, Data: data})
+			}
+			out.Content = append(out.Content, passthrough.TextBlock("The window now:"), passthrough.Block{Type: "image", MIME: mime, Data: img})
+		}
 	}
 	return out, nil
+}
+
+// turnImage brings a picture to the size a turn takes.
+func turnImage(b64, mime string) (string, string) {
+	if raw, err := base64.StdEncoding.DecodeString(b64); err == nil && len(raw) > 0 {
+		if compressed, cmime, _, _, err := cu.CompressForTurn(raw, cu.DefaultMaxWidth, cu.DefaultQuality); err == nil {
+			return cmime, base64.StdEncoding.EncodeToString(compressed)
+		}
+	}
+	return mime, b64
 }
 
 func writeScreenCLIResult(cmdName string, rep api.CUResult, noImage bool, savePath, defaultMIME string, failOnNotOK bool, out io.Writer) error {
@@ -112,6 +125,20 @@ func writeScreenCLIResult(cmdName string, rep api.CUResult, noImage bool, savePa
 	}
 	if note != "" {
 		fmt.Fprintln(out, note)
+	}
+	if savePath != "" && !noImage {
+		for i, p := range rep.Pictures {
+			raw, err := base64.StdEncoding.DecodeString(p.Base64)
+			if err != nil {
+				return fmt.Errorf("ir %s: decode picture %d: %w", cmdName, i+1, err)
+			}
+			ext := filepath.Ext(savePath)
+			path := fmt.Sprintf("%s.%d%s", strings.TrimSuffix(savePath, ext), i+1, ext)
+			if err := os.WriteFile(path, raw, 0o644); err != nil {
+				return fmt.Errorf("ir %s: save %s: %w", cmdName, path, err)
+			}
+			fmt.Fprintf(out, "[picture %d, %s, saved to %s]\n", i+1, p.Caption, path)
+		}
 	}
 	if failOnNotOK && !rep.OK {
 		return errors.New(cmp.Or(strings.TrimSpace(rep.Error), screenFailMsg(cmdName)))

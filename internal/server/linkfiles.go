@@ -160,7 +160,7 @@ func (s *Server) overWire(w http.ResponseWriter, r *http.Request) {
 // Shared folder groups do not govern machine access: callers with Admin on this Link may pick any
 // valid absolute directory on this host (guarded by pathsafe); non-admin callers must omit Cwd.
 func (p linkPeer) linkCwd(ctx context.Context, dir string) (string, error) {
-	if !p.callerAdmin {
+	if !p.allowsAdmin() {
 		return "", &access.Denied{What: "starting an agent in a folder here", Need: access.NeedBash}
 	}
 	rest := dir

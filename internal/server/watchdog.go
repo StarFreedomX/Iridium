@@ -246,7 +246,7 @@ func (s *Server) isBoundLinkCaller(c caller) bool {
 // Nested commands running inside a forwarded Link terminal (linkCommand) are permitted while
 // effectiveHops remains under maxLinkHops.
 func (s *Server) resolvePeerCallers(c caller) []caller {
-	if s == nil || c.Web() || c.Host() {
+	if s == nil || (c.session == "" && (c.Web() || c.Host())) {
 		return nil
 	}
 	eff := s.effectiveHops(c)
@@ -290,6 +290,67 @@ func (s *Server) resolvePeerCaller(c caller) (caller, bool) {
 		return caller{}, false
 	}
 	return peers[0], true
+}
+
+// hasBoundPeerActor reports whether c is a local non-Bot, non-script session turn whose active
+// resolved peer callers include at least one bound local login (Web()).
+func (s *Server) hasBoundPeerActor(c caller) bool {
+	if s == nil || c.session == "" || c.Bot || c.script != "" || s.isLinkCaller(c) {
+		return false
+	}
+	for _, peer := range s.resolvePeerCallers(c) {
+		if peer.Web() {
+			return true
+		}
+	}
+	return false
+}
+
+// peerActors returns the effective identities caller c acts as when reaching a linked peer:
+// itself for direct web/host logins, the bot owner for bots, and all live non-limited holders
+// (keeping local holders alongside resolved remote holders) for local non-Link session turns.
+// Direct Link callers return nil so remote lists never fan out into a mutual lookup cycle.
+func (s *Server) peerActors(c caller) []caller {
+	if s == nil {
+		return nil
+	}
+	if c.Bot {
+		if owner, ok := s.botOwnerCaller(c); ok {
+			return []caller{owner}
+		}
+		return nil
+	}
+	if c.session == "" {
+		if c.Web() || c.Host() {
+			return []caller{c}
+		}
+		return nil
+	}
+	if s.isLinkCaller(c) {
+		return nil
+	}
+	eff := s.effectiveHops(c)
+	if c.linkCommand != nil && len(eff) >= maxLinkHops {
+		return nil
+	}
+	hs, revoked := s.holders(c)
+	if revoked {
+		return nil
+	}
+	if len(hs) == 0 {
+		if c.Web() || c.Host() {
+			return []caller{c}
+		}
+		return nil
+	}
+	hops := joinHops(eff)
+	var out []caller
+	for _, h := range hs {
+		if !h.Limited && (h.Host() || h.Web()) {
+			out = append(out, caller{Identity: h.Identity, hops: hops})
+		}
+	}
+	return append(out, s.resolvePeerCallers(c)...)
 }
 
 // routeDirectPeer reports whether the executor should send a request for node
@@ -346,8 +407,8 @@ func (s *Server) mayDirectPeer(c caller, node, comp string) bool {
 // receivedNodeAdmin reports whether c has cached Member (full machine) access at peer node app,
 // for prompt and UI display. Actual requests are always authorized live by the peer.
 func (s *Server) receivedNodeAdmin(c caller, app string) error {
-	if err := s.readsShared(c, app); err != nil {
-		return err
+	if !s.readsCachedShared(c, app) {
+		return errSharedGuest.Doing("reading what " + s.nodeName(app) + " shares")
 	}
 	peers := s.resolvePeerCallers(c)
 	v, ok := s.receivedAccess.Load(app)

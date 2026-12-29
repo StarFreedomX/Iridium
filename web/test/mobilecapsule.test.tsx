@@ -94,10 +94,8 @@ afterEach(() => {
 describe("the phone's dock", () => {
   test("the template editor goes back to the library", () => {
     stubMedia({ phone: true });
-    queryClient.setQueryData(["templates",0,"",""], [{ id: "r1", name: "设计角色", agent: "claude", persona: "UI" }]);
+    queryClient.setQueryData(["templates", 0, "", ""], [{ id: "r1", name: "设计角色", persona: "UI" }]);
     queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude", modes: [] }]);
-    queryClient.setQueryData(["choices", "claude", "roles"], { models: [], efforts: [] });
-    queryClient.setQueryData(["choices", "claude", ""], { models: [], efforts: [] });
     queryClient.setQueryData(["personas"], []);
     showRole("templates:r1");
 

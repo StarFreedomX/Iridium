@@ -6,6 +6,7 @@ import (
 	"math"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -61,6 +62,7 @@ const (
 	uiaElGetCurrentPatternAs = 14
 	uiaElCurrentProcessID    = 20
 	uiaElCurrentControlType  = 21
+	uiaElCurrentIsPassword   = 35
 	uiaElCurrentNativeHWND   = 36
 	uiaElCurrentBoundingRect = 43
 
@@ -76,6 +78,7 @@ const (
 	// Pattern vtable slots (IUnknown occupies 0..2).
 	uiaInvokeCall           = 3
 	uiaToggleCall           = 3
+	uiaToggleState          = 4
 	uiaSelectionItemSelect  = 3
 	uiaExpandCall           = 3
 	uiaCollapseCall         = 4
@@ -477,13 +480,8 @@ func fireUIAPressPatterns(el uiaObj, isKnownControl bool) (string, bool) {
 	return "", false
 }
 
-// TypeAt writes text via UIA ValuePattern when the bound window is a modern
-// toolkit (Chromium/Electron/UWP/WinUI3/WPF/Gecko/Qt) where PostMessage(WM_CHAR)
-// is ignored. Classic Win32 apps continue using WM_CHAR/WM_PASTE.
-func (in *winInput) TypeAt(pt FloatPoint, text string, paste bool) (method string, ok bool, err error) {
-	if text == "" || paste || !isModernWindow(in.hwnd) {
-		return "", false, nil
-	}
+// eachUIA hands visit the element under pt and those above it, till it says it is done.
+func (in *winInput) eachUIA(pt FloatPoint, most int, visit func(el uiaObj) (done bool)) {
 	physical(func() {
 		if hr, _, _ := procCoInitializeEx.Call(0, 0); hr == 0 || hr == 1 {
 			defer procCoUninitialize.Call()
@@ -493,52 +491,136 @@ func (in *winInput) TypeAt(pt FloatPoint, text string, paste bool) (method strin
 			return
 		}
 		defer cleanup()
-
 		var parents []uiaObj
 		defer func() {
 			for _, p := range parents {
 				releaseUIA(p)
 			}
 		}()
-
-		cur := el
-		for depth := 0; cur != nil && depth < uiaMaxAscentDepth; depth++ {
-			var pat uiaObj
-			if callUIA(cur, uiaElGetCurrentPatternAs, uiaPatternValue, uintptr(unsafe.Pointer(&iidUIAValue)), uintptr(unsafe.Pointer(&pat))) == 0 && pat != nil {
-				var ro int32
-				callUIA(pat, uiaValueGetIsReadOnly, uintptr(unsafe.Pointer(&ro)))
-				if ro == 0 {
-					// Preserve existing text by appending unless empty, matching typing semantics.
-					var curBSTR unsafe.Pointer
-					existing := ""
-					if callUIA(pat, uiaValueGetCurrentValue, uintptr(unsafe.Pointer(&curBSTR))) == 0 && curBSTR != nil {
-						existing = bstrString(curBSTR)
-						procSysFreeString.Call(uintptr(curBSTR))
-					}
-					u := utf16.Encode([]rune(existing + text + "\x00"))
-					bstr, _, _ := procSysAllocString.Call(uintptr(unsafe.Pointer(&u[0])))
-					if bstr != 0 {
-						hr := callUIA(pat, uiaValueSetValue, bstr)
-						procSysFreeString.Call(bstr)
-						if hr == 0 {
-							method, ok = "uia_value", true
-						}
-					}
-				}
-				releaseUIA(pat)
-				if ok {
-					return
-				}
-			}
+		for cur, depth := el, 0; cur != nil && depth < most && !visit(cur); depth++ {
 			var parent uiaObj
 			if callUIA(walker, walkerGetParent, uintptr(unsafe.Pointer(cur)), uintptr(unsafe.Pointer(&parent))) != 0 || parent == nil {
-				break
+				return
 			}
 			parents = append(parents, parent)
 			cur = parent
 		}
 	})
+}
+
+func uiaPattern(el uiaObj, id uintptr, iid *windows.GUID) (pat uiaObj) {
+	if callUIA(el, uiaElGetCurrentPatternAs, id, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&pat))) != 0 {
+		return nil
+	}
+	return pat
+}
+
+func uiaValueOf(pat uiaObj) (string, bool) {
+	var b unsafe.Pointer
+	if callUIA(pat, uiaValueGetCurrentValue, uintptr(unsafe.Pointer(&b))) != 0 {
+		return "", false
+	}
+	if b == nil {
+		return "", true
+	}
+	defer procSysFreeString.Call(uintptr(b))
+	return bstrString(b), true
+}
+
+// TypeAt writes text via UIA ValuePattern when the bound window is a modern
+// toolkit (Chromium/Electron/UWP/WinUI3/WPF/Gecko/Qt) where PostMessage(WM_CHAR)
+// is ignored. Classic Win32 apps continue using WM_CHAR/WM_PASTE.
+func (in *winInput) TypeAt(pt FloatPoint, text string, paste bool) (method string, ok bool, err error) {
+	if text == "" || paste || !isModernWindow(in.hwnd) {
+		return "", false, nil
+	}
+	in.eachUIA(pt, uiaMaxAscentDepth, func(el uiaObj) bool {
+		pat := uiaPattern(el, uiaPatternValue, &iidUIAValue)
+		if pat == nil {
+			return false
+		}
+		defer releaseUIA(pat)
+		var ro int32
+		callUIA(pat, uiaValueGetIsReadOnly, uintptr(unsafe.Pointer(&ro)))
+		if ro != 0 {
+			return false
+		}
+		// The whole value is written, so what is there stays before the text, as typing at its
+		// end would leave it; after a select-all it goes.
+		before, readable := uiaValueOf(pat)
+		next := before + text
+		if in.allSelected {
+			next = text
+		}
+		u := utf16.Encode([]rune(next + "\x00"))
+		bstr, _, _ := procSysAllocString.Call(uintptr(unsafe.Pointer(&u[0])))
+		if bstr == 0 {
+			return false
+		}
+		hr := callUIA(pat, uiaValueSetValue, bstr)
+		procSysFreeString.Call(bstr)
+		if hr != 0 {
+			return false
+		}
+		method, ok = "uia_value", true
+		// S_OK says no more than that it was asked.
+		for deadline := time.Now().Add(300 * time.Millisecond); readable && next != before; time.Sleep(25 * time.Millisecond) {
+			if now, has := uiaValueOf(pat); !has || now != before {
+				break
+			}
+			if time.Now().After(deadline) {
+				method = "uia_unverified"
+				break
+			}
+		}
+		return true
+	})
 	return method, ok, nil
+}
+
+// SetAllSelected and AllSelected keep a select-all in mind for TypeAt, which sees no selection.
+func (in *winInput) SetAllSelected(all bool) { in.allSelected = all }
+func (in *winInput) AllSelected() bool       { return in.leftSelected }
+
+// ReadControl reads the control at pt: a field, a checkbox or a dropdown.
+func (in *winInput) ReadControl(pt *FloatPoint, _ bool) (c Control, ok bool) {
+	if pt == nil {
+		return c, false
+	}
+	in.eachUIA(*pt, 4, func(el uiaObj) bool {
+		var ct int32
+		_ = callUIA(el, uiaElCurrentControlType, uintptr(unsafe.Pointer(&ct)))
+		switch ct {
+		case uiaCtrlCheckBox:
+			pat := uiaPattern(el, uiaPatternToggle, &iidUIAToggle)
+			if pat == nil {
+				return true
+			}
+			defer releaseUIA(pat)
+			var on int32
+			if callUIA(pat, uiaToggleState, uintptr(unsafe.Pointer(&on))) == 0 && on >= 0 && on <= 2 {
+				c, ok = Control{Kind: "check", Value: [...]string{"off", "on", "mixed"}[on]}, true
+			}
+			return true
+		case uiaCtrlEdit, uiaCtrlComboBox:
+			pat := uiaPattern(el, uiaPatternValue, &iidUIAValue)
+			if pat == nil {
+				return true
+			}
+			defer releaseUIA(pat)
+			c.Kind = "field"
+			if ct == uiaCtrlComboBox {
+				c.Kind = "choice"
+			}
+			var secret int32
+			callUIA(el, uiaElCurrentIsPassword, uintptr(unsafe.Pointer(&secret)))
+			c.Secret = secret != 0
+			c.Value, ok = uiaValueOf(pat)
+			return true
+		}
+		return uiaWholeControls[ct]
+	})
+	return c, ok
 }
 
 // isChromiumTarget reports whether child (or root when child is 0) sits inside a

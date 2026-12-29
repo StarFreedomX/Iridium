@@ -540,8 +540,11 @@ export function App() {
       }}
     </Dialog.Root>
   ) : undefined;
-  // A confirmation pressed (in 待办): at its session, else the settings' page it is of.
-  const onConfirm = (c: Need) => (c.session && list?.some((s) => s.id === c.session) ? openChat(c.session) : openSettings(needTab(c.kind)));
+  // A confirmation pressed (in 待办): at its session or channel, else the settings' page it is of.
+  const onConfirm = (c: Need) => {
+    const ch = (c.session && list?.some((s) => s.id === c.session) && c.session) || c.channels?.find((id) => list?.some((s) => s.id === id));
+    return ch ? openChat(ch) : openSettings(needTab(c.kind));
+  };
   // A phone's 待办, from ⋯ in the chat's top bar or the dock, is the bottom Sheet's inbox view.
   const inboxActive = sheetIsOut && sheetView === "inbox";
   const onDockSearch = useCallback(() => {

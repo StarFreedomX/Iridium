@@ -77,6 +77,7 @@ type ConsoleAgentMod struct {
 
 type ConsoleWebMod struct {
 	On        bool   `json:"on"`
+	Running   bool   `json:"running"`
 	Addr      string `json:"addr,omitempty"`
 	PublicURL string `json:"publicUrl,omitempty"`
 }
@@ -150,15 +151,16 @@ type ConsolePeer struct {
 
 // ConsoleState is the payload pushed to mygo://localhost (#console).
 type ConsoleState struct {
-	Host    string               `json:"host"`
-	Version string               `json:"version"`
-	OS      string               `json:"os,omitempty"`
-	Theme   string               `json:"theme,omitempty"`
-	Lang    string               `json:"lang,omitempty"`
-	Mod     ConsoleMods          `json:"mod"`
-	Peers   []ConsolePeer        `json:"peers"`
-	Proc    *ConsoleProcSnapshot `json:"proc,omitempty"`
-	Prefs   *ConsolePrefs        `json:"prefs,omitempty"`
+	Host      string               `json:"host"`
+	Version   string               `json:"version"`
+	OS        string               `json:"os,omitempty"`
+	RuntimeUp bool                 `json:"runtimeUp"`
+	Theme     string               `json:"theme,omitempty"`
+	Lang      string               `json:"lang,omitempty"`
+	Mod       ConsoleMods          `json:"mod"`
+	Peers     []ConsolePeer        `json:"peers"`
+	Proc      *ConsoleProcSnapshot `json:"proc,omitempty"`
+	Prefs     *ConsolePrefs        `json:"prefs,omitempty"`
 	// Notices: may the app show notifications ("on", "off")? "": the system does not say.
 	Notices string `json:"notices,omitempty"`
 }
@@ -256,6 +258,7 @@ func (u *ui) consoleState(c Config) ConsoleState {
 		},
 		Web: ConsoleWebMod{
 			On:        c.serverOn(),
+			Running:   c.serverOn() && u.localStatus() == localRunning,
 			Addr:      localAddrHost(c),
 			PublicURL: publicURL,
 		},
@@ -370,16 +373,17 @@ func (u *ui) consoleState(c Config) ConsoleState {
 	}
 
 	return ConsoleState{
-		Host:    join.MachineName(),
-		Version: version.Short(version.Version),
-		OS:      runtime.GOOS,
-		Theme:   theme,
-		Lang:    c.Lang,
-		Mod:     mod,
-		Peers:   peers,
-		Proc:    proc,
-		Prefs:   prefs,
-		Notices: notices,
+		Host:      join.MachineName(),
+		Version:   version.Short(version.Version),
+		OS:        runtime.GOOS,
+		RuntimeUp: running,
+		Theme:     theme,
+		Lang:      c.Lang,
+		Mod:       mod,
+		Peers:     peers,
+		Proc:      proc,
+		Prefs:     prefs,
+		Notices:   notices,
 	}
 }
 

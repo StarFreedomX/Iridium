@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { ChannelMembers } from "../src/api/types.gen";
-import { ReplyActions } from "../src/chat/channel/actions";
+import { ReplyActions, replyStatesOf } from "../src/chat/channel/actions";
 import { msgOf } from "../src/chat/channel/lib";
 import { upsert } from "../src/chat/channel/rows";
 import type { Sent } from "../src/chats";
@@ -261,5 +261,207 @@ describe("ReplyActions", () => {
     expect(onSentDone).toHaveBeenCalledTimes(1);
     expect(optimistic.seq).toBe(92);
     unmount();
+  });
+
+  test("per-target dimming: bystander messages keep pending buttons, working, and → Agent active until each target replies", () => {
+    const askKumo = msgOf({
+      id: "10",
+      content: "请确认架构",
+      user: { id: "home/agent:s1", name: "Mamimi", is_bot: true },
+      _data: {
+        kind: "reply",
+        wait: {
+          text: "拍板架构；确认环境",
+          targets: [
+            { id: "home/kumo", name: "kumo", kind: "person", text: "拍板架构" },
+            { id: "home/seita", name: "seita", kind: "person", text: "确认环境" },
+            { id: "home/otae", name: "otae", kind: "person", text: "核对文档" },
+            { id: "home/fx", name: "fx", kind: "person", text: "核对节点" },
+          ],
+        },
+        buttons: [{ type: "send", label: "同意执行", text: "同意执行" }],
+      },
+    })!;
+    const bgAgent = msgOf({
+      id: "11",
+      content: "后台跑测试",
+      user: { id: "home/agent:s9", name: "Runner", is_bot: true },
+      _data: { kind: "reply", wait: { text: "", working: true } },
+    })!;
+    const handoffTwo = msgOf({
+      id: "12",
+      content: "两边核对",
+      user: { id: "home/agent:s0", name: "Mr_Miyuki", is_bot: true },
+      _data: {
+        kind: "reply",
+        wait: {
+          text: "核对权限",
+          targets: [
+            { id: "home/agent:s2", name: "Mizuho", kind: "agent", color: "blue", woken: true, text: "核对权限" },
+            { id: "home/agent:s3", name: "Ippei", kind: "agent", color: "red", woken: true, text: "核对卡片" },
+          ],
+        },
+      },
+    })!;
+    const bystander = msgOf({
+      id: "13",
+      content: "我不急，慢慢修",
+      user: { id: "home/ichiryu", name: "ICHIRYU" },
+      _data: { kind: "user" },
+    })!;
+    const ippeiWork = msgOf({
+      id: "14",
+      content: '<iridium:work steps="4" running="true" tool="read"/>',
+      user: { id: "home/agent:s3", name: "Ippei", is_bot: true },
+      _data: { kind: "work", session: "s3" },
+    })!;
+    const mizuhoProgress = msgOf({
+      id: "15",
+      content: "我先跑测试",
+      user: { id: "home/agent:s2", name: "Mizuho", is_bot: true },
+      _data: { kind: "progress", session: "s2" },
+    })!;
+    // Author Mamimi (s1) woken by bystander and replies to them meanwhile: #10 for kumo must stay active!
+    const mamimiSideReply = msgOf({
+      id: "155",
+      content: "好的 ICHIRYU，收到",
+      user: { id: "home/agent:s1", name: "Mamimi", is_bot: true },
+      _data: { kind: "reply", session: "s1" },
+    })!;
+
+    // 1) Bystander speaks + author s1 replies to bystander + target agents only have work/progress while busy: nothing dims yet.
+    const st1 = replyStatesOf(
+      [askKumo, bgAgent, handoffTwo, bystander, ippeiWork, mizuhoProgress, mamimiSideReply],
+      [],
+      undefined,
+      undefined,
+      new Set(["home/agent:s2", "home/agent:s3"]),
+    );
+    expect(st1.active.has(10)).toBe(true);
+    expect(st1.active.has(11)).toBe(true);
+    expect(st1.active.has(12)).toBe(true);
+    expect(st1.answered.get(10)).toBeUndefined();
+    expect(st1.answered.get(12)).toBeUndefined();
+
+    // All 4 human targets render with distinct per-person summary rows (no 3-person slice); 完成 clears channel need without local button-disable divergence.
+    const patchSpy = vi.spyOn(api, "patchChannel").mockResolvedValue({} as never);
+    setCarried("list", [{ id: "ch-multi", channel: true, status: "idle", needs: "拍板架构；确认环境", needsFor: ["home/kumo", "home/seita"] }]);
+    const rPeople = mount(
+      <ReplyActions
+        channel="ch-multi"
+        author="home/agent:s1"
+        seq={10}
+        active={st1.active.has(10)}
+        answered={st1.answered.get(10)}
+        may
+        agents={[]}
+        wait={askKumo.wait}
+        buttons={askKumo.buttons}
+      />,
+    );
+    const waitRows1 = [...rPeople.host.querySelectorAll<HTMLElement>("[data-wait-footer]")];
+    expect(waitRows1).toHaveLength(4);
+    expect(waitRows1.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("拍板架构"),
+      expect.stringContaining("确认环境"),
+      expect.stringContaining("核对文档"),
+      expect.stringContaining("核对节点"),
+    ]);
+    const actionBtn = Array.from(rPeople.host.querySelectorAll("button")).find((b) => b.textContent?.includes("同意执行"))!;
+    expect(actionBtn.disabled).toBe(false);
+    expect(rPeople.host.querySelectorAll("[data-need-done]")).toHaveLength(1);
+    act(() => {
+      rPeople.host.querySelector<HTMLButtonElement>("[data-need-done]")!.click();
+    });
+    expect(patchSpy).toHaveBeenCalledWith("ch-multi", { need: "" });
+    expect(actionBtn.disabled).toBe(false);
+    rPeople.unmount();
+
+    // 2) Mizuho Stopped mid-turn after progress (busyAgents drops s2) & Ippei hits silent/error: each dims as its turn ends.
+    const stMidStop = replyStatesOf(
+      [handoffTwo, mizuhoProgress],
+      [],
+      undefined,
+      undefined,
+      new Set(["home/agent:s3"]),
+    );
+    expect(stMidStop.answered.get(12)?.has("a:home/agent:s2")).toBe(true);
+    expect(stMidStop.answered.get(12)?.has("a:home/agent:s3")).toBe(false);
+
+    const ippeiStoppedEvent = msgOf({
+      id: "156",
+      content: "@Ippei 已被 kumo 停止（#12）",
+      _data: { kind: "event", event: { type: "silent", member: "home/agent:s3", nick: "Ippei", seq: 12, reason: "stopped" } },
+    })!;
+    const stSilentStop = replyStatesOf([handoffTwo, ippeiStoppedEvent]);
+    expect(stSilentStop.answered.get(12)?.has("a:home/agent:s3")).toBe(true);
+
+    const ippeiCrash = msgOf({
+      id: "157",
+      content: "process exited 1",
+      user: { id: "home/agent:s3", name: "Ippei", is_bot: true },
+      _data: { kind: "error", session: "s3" },
+    })!;
+    const stCrash = replyStatesOf([handoffTwo, ippeiCrash]);
+    expect(stCrash.answered.get(12)?.has("a:home/agent:s3")).toBe(true);
+
+    // 2) Mizuho posts final reply & kumo speaks: Mizuho and kumo dim individually; Ippei and remaining people stay active.
+    const mizuhoReply = msgOf({
+      id: "16",
+      content: "权限改动已列完",
+      user: { id: "home/agent:s2", name: "Mizuho", is_bot: true },
+      _data: { kind: "reply", session: "s2" },
+    })!;
+    const miyukiFollowup = msgOf({
+      id: "17",
+      content: "我去核对 Mizuho 的分支",
+      user: { id: "home/agent:s0", name: "Mr_Miyuki", is_bot: true },
+      _data: { kind: "reply", session: "s0" },
+    })!;
+    const kumoReply = msgOf({
+      id: "18",
+      content: "架构没问题",
+      user: { id: "home/kumo", name: "kumo" },
+      _data: { kind: "user" },
+    })!;
+
+    const st2 = replyStatesOf([askKumo, bgAgent, handoffTwo, bystander, ippeiWork, mizuhoProgress, mizuhoReply, miyukiFollowup, kumoReply]);
+    expect(st2.active.has(10)).toBe(true);
+    expect(st2.active.has(12)).toBe(true);
+
+    const rAgents = mount(
+      <ReplyActions
+        channel="ch-multi"
+        author="home/agent:s0"
+        seq={12}
+        active={st2.active.has(12)}
+        answered={st2.answered.get(12)}
+        may
+        agents={[]}
+        wait={handoffTwo.wait}
+      />,
+    );
+    const agentRows = [...rAgents.host.querySelectorAll<HTMLElement>("[data-to-agent]")];
+    expect(agentRows).toHaveLength(2);
+    expect(agentRows[0]!.hasAttribute("data-done")).toBe(true);
+    expect(agentRows[1]!.hasAttribute("data-done")).toBe(false);
+    rAgents.unmount();
+
+    // 3) Someone clicks the quick-reply <choice> button on #10, and Ippei finishes its reply: both #10 and #12 settle.
+    const choiceClick = msgOf({
+      id: "19",
+      content: '<choice of="10"/>同意执行',
+      user: { id: "home/seita", name: "seita" },
+      _data: { kind: "user", choice: 10 },
+    })!;
+    const ippeiReply = msgOf({
+      id: "20",
+      content: "卡片方案已列完",
+      user: { id: "home/agent:s3", name: "Ippei", is_bot: true },
+      _data: { kind: "reply", session: "s3" },
+    })!;
+    const st3 = replyStatesOf([askKumo, bgAgent, handoffTwo, bystander, mizuhoReply, kumoReply, choiceClick, ippeiReply]);
+    expect(st3.active.has(10)).toBe(false);
+    expect(st3.active.has(12)).toBe(false);
   });
 });

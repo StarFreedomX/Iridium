@@ -208,6 +208,10 @@ var nextPath = func() string {
 	return p
 }()
 
+// Managed reports whether this daemon was started under a runtime (NextEnv was set at launch,
+// directly or carried across handover), rather than run directly in a foreground terminal.
+func Managed() bool { return nextPath != "" }
+
 // WithNext is env with NextEnv as this process was started with, if it was: for the process it
 // hands over to.
 func WithNext(env []string) []string {

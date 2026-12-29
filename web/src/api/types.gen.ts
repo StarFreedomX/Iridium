@@ -51,6 +51,10 @@ export interface AgentInfo {
    */
   missing?: boolean;
   /**
+   * Denied: the caller's Harness does not include this kind: starting a new session here is refused.
+   */
+  denied?: boolean;
+  /**
    * CanLink: the caller may offer it over a Link (its roster's Link, agent:<kind>).
    */
   canLink?: boolean;
@@ -1540,6 +1544,7 @@ export interface Me {
   bash: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  harness?: string[];
   /**
    * Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
    * computer), as the server decides it: the page's terminal keys there are drawn by this alone.
@@ -1667,6 +1672,11 @@ export const NeedComputerNode: NeedKind = "computer_node";
  */
 export const NeedConnect: NeedKind = "connect";
 /**
+ * NeedComputerConnect: an agent asks a person in its channel to authorize connecting their
+ * personal computer to this Iridium (Need.ComputerConnect; POST /v1/internal/computers/connect).
+ */
+export const NeedComputerConnect: NeedKind = "computer_connect";
+/**
  * Need is what waits for a person (docs/api.md "需要"): an app's or a login's request,
  * or what an agent's ir asked for that only a person may give. It waits in the carried state
  * "needs" till the host or a login of this node not a guest answers it. No secrets.
@@ -1749,6 +1759,43 @@ export interface Need {
    * Connect: connect, what is applied for (Name: who applies; Code: both sides show).
    */
   connect?: ConnectAsk;
+  /**
+   * ComputerConnect: computer_connect, the target member, server and requested permissions.
+   */
+  computerConnect?: ComputerConnectAsk;
+}
+/**
+ * ComputerConnectAsk is the payload of a computer_connect Need: an agent asks Target to authorize
+ * connecting a personal computer to Server.
+ */
+export interface ComputerConnectAsk {
+  target: string;
+  targetName: string;
+  server: string;
+  origin?: string;
+  originName?: string;
+  shell: boolean;
+  path?: string;
+  note?: string;
+}
+/**
+ * NewComputerConnect is POST /v1/internal/computers/connect.
+ */
+export interface NewComputerConnect {
+  who?: string;
+  shell?: boolean;
+  path?: string;
+  note?: string;
+  channel?: string;
+}
+/**
+ * JoinCodeAsk is the optional body of POST /v1/internal/computers/code when minting a code for an
+ * open computer_connect Need.
+ */
+export interface JoinCodeAsk {
+  need?: string;
+  computer?: string;
+  shareOrigin?: boolean;
 }
 /**
  * ConnectAsk is an application: Way "use" (a login here), "share" (the applicant's computer linked
@@ -1924,6 +1971,12 @@ export interface NeedAnswer {
   guilds?: number /* int64 */[];
   harness?: string[];
   channels?: string[];
+  /**
+   * Computer, ShareOrigin: computer_connect answered with an already-online computer owned by the
+   * caller, optionally granting the turn's initiator (ComputerConnect.Origin) use of it.
+   */
+  computer?: string;
+  shareOrigin?: boolean;
 }
 /**
  * PairRequest is what an app says of itself asking to pair (POST /v1/internal/pair; no login): its name,
@@ -3140,6 +3193,7 @@ export interface CUResult {
   outW?: number /* int */;
   outH?: number /* int */;
   marks?: CUMark[];
+  pictures?: CUPicture[]; // those before the last, in order
   videoBase64?: string; // the WebM of a recording that ended
   changed?: boolean;
   error?: string;
@@ -3151,6 +3205,14 @@ export interface CUResult {
   actionX?: number /* float64 */;
   actionY?: number /* float64 */;
   actionHasPt?: boolean;
+}
+/**
+ * CUPicture is one of several pictures a script answers with, before its last.
+ */
+export interface CUPicture {
+  caption: string;
+  base64: string;
+  mime: string;
 }
 /**
  * CUHostInfo describes one host reachable for ICU live preview.
@@ -5259,6 +5321,12 @@ export interface UpdateState {
    */
   phase: string;
   error?: string;
+  /**
+   * PID and Managed are populated only on bare local-socket requests so a runtime can adopt an
+   * orphaned managed daemon without touching a user's foreground `ir serve`.
+   */
+  pid?: number /* int */;
+  managed?: boolean;
 }
 /**
  * ApplyUpdate is POST /v1/internal/update. Force installs the latest even when it is not newer (a dev

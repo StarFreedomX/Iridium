@@ -500,21 +500,60 @@ func (r *Relay) takeMarkAwaiting(session, ch string) bool {
 	return ok
 }
 
-// waitSaid is the wait session id's last message in ch says, no person having written there since;
-// nil none.
+func (r *Relay) onePerson(id string) string {
+	if r.host != nil {
+		if one, _, ok := r.host.Same(id); ok && one != "" {
+			return one
+		}
+	}
+	return id
+}
+
+// waitSaid is the wait session id's last message in ch says, while at least one of its person
+// targets has yet to speak there since; nil none.
 func (r *Relay) waitSaid(ch, id string) *channel.WaitNote {
 	rows, err := r.log.List(ch, 0, -1, 50)
 	if err != nil {
 		return nil
 	}
 	me := ident.AgentOf(r.st.Node(), id)
+	var spoke []string
+	var choices []int64
 	for _, m := range slices.Backward(rows) {
 		switch {
 		case m.Gone:
 		case m.Kind == channel.KindUser:
-			return nil
+			if p := r.onePerson(m.Author); p != "" {
+				spoke = append(spoke, p)
+			}
+			if m.D.Choice > 0 {
+				choices = append(choices, m.D.Choice)
+			}
 		case m.Kind == channel.KindSaid && m.Author == me:
-			return m.D.Wait
+			if m.D.Wait == nil {
+				return nil
+			}
+			if slices.Contains(choices, m.Seq) {
+				return nil
+			}
+			var people []string
+			for _, t := range m.D.Wait.Targets {
+				if t.Kind != "agent" && t.ID != "" {
+					people = append(people, r.onePerson(t.ID))
+				}
+			}
+			if len(people) == 0 {
+				if len(spoke) > 0 {
+					return nil
+				}
+				return m.D.Wait
+			}
+			for _, p := range people {
+				if !slices.Contains(spoke, p) {
+					return m.D.Wait
+				}
+			}
+			return nil
 		}
 	}
 	return nil

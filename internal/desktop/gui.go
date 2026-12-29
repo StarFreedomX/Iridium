@@ -144,7 +144,14 @@ func gui(o Options) int {
 		})
 	}
 	mygo.App.OnNotificationClick(func(id string) { go u.noticePressed(id, "") })
-	mygo.App.OnSecondInstance(func([]string, string) { go u.show() })
+	mygo.App.OnSecondInstance(func([]string, string) {
+		go func() {
+			u.show()
+			if u.upd != nil {
+				u.upd.check(false)
+			}
+		}()
+	})
 	// The last window closed: the app stays, in the tray (a listener keeps it from quitting).
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {

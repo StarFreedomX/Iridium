@@ -406,10 +406,10 @@ func (h *fakeHost) PlanStatus(ch, sess, _ string, st satori.TurnStatus) StatusPl
 	for _, w := range st.Waits {
 		if h.agents[w.Name] {
 			woken := true
-			targets = append(targets, channel.WaitWho{ID: testNode + "/agent:" + w.Name, Name: w.Name, Kind: "agent", Woken: &woken})
+			targets = append(targets, channel.WaitWho{ID: testNode + "/agent:" + w.Name, Name: w.Name, Kind: "agent", Woken: &woken, Text: w.Wait})
 			wake = append(wake, w.Name)
 		} else if w.Name != "" {
-			targets = append(targets, channel.WaitWho{Name: w.Name, Kind: "person"})
+			targets = append(targets, channel.WaitWho{Name: w.Name, Kind: "person", Text: w.Wait})
 		}
 	}
 	plan.Wait, plan.Agents = &channel.WaitNote{Text: st.Need, Targets: targets}, wake

@@ -3,6 +3,7 @@ package icu
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -47,6 +48,8 @@ type MemorySession struct {
 	state *FrameState
 	full  image.Image
 	rec   *recorder // the film being made
+	pages *pages    // the scrolled content pictured last
+	past  []pastPic // the last reply's pictures but its last
 }
 
 // SessionSnapshot is a read-only summary of the latest captured target and action
@@ -96,7 +99,11 @@ func (m *MemorySession) ImageBytes() int {
 		return 0
 	}
 	b := m.full.Bounds()
-	return 4 * b.Dx() * b.Dy()
+	n := 4 * b.Dx() * b.Dy()
+	for _, p := range m.past {
+		n += len(p.img.Pix)
+	}
+	return n
 }
 
 // Frame is the last image encoded by this invocation, separate from the
@@ -118,6 +125,7 @@ type Engine struct {
 	lastState     *FrameState
 	skipEncode    bool
 	reuseFresh    bool
+	clean         *bool // per-command override for ruler-only (no box marks) mode
 	held          *held
 	restless      Rect        // what the window watched last never brought to rest
 	order         WindowOrder // puts back what the action under way moves in front
@@ -126,6 +134,10 @@ type Engine struct {
 	turnOf        turnKey     // the app it is of
 	rec           *recorder   // the film being made, where Memory does not keep it
 	film          *Recording  // and the one made
+	changes       string      // where the frame differs from the picture last seen
+	pictures      []Picture   // what this invocation answers with, before frame
+	pages         *pages
+	past          []pastPic // pictures of this invocation, for the next one's targets
 
 	// While a script runs, a mark in it means the one in the picture its author
 	// saw: the last before the script, or of a shot or zoom in it. Later steps
@@ -139,6 +151,7 @@ type Engine struct {
 // BeginScript binds the marks named in a script to the picture last returned.
 func (e *Engine) BeginScript() {
 	e.script, e.shown, e.shownImg, e.touched = true, nil, nil, nil
+	e.pictures, e.past = nil, nil
 	st, err := e.loadState()
 	if err != nil || st == nil || e.lastFullImg == nil && st.FullRawPath == "" {
 		return
@@ -148,26 +161,42 @@ func (e *Engine) BeginScript() {
 	}
 }
 
-func (e *Engine) EndScript() { e.script, e.shown, e.shownImg, e.touched = false, nil, nil, nil }
+func (e *Engine) EndScript() {
+	e.script, e.shown, e.shownImg, e.touched = false, nil, nil, nil
+	if e.opts.Memory != nil {
+		e.opts.Memory.past = e.past
+	}
+}
 
 // markShown is where target, a mark, was in the picture the script's author
 // saw. ok is false when target is no mark, or that picture is of another window.
-func (e *Engine) markShown(st *FrameState, target string) (px Point, ok bool, err error) {
-	if e.shown == nil || st == nil || !isMarkTarget(target) {
-		return Point{}, false, nil
+func (e *Engine) markShown(st *FrameState, target string) (px Point, img image.Image, ok bool, err error) {
+	target, past, err := e.ofPast(target)
+	if err != nil {
+		return Point{}, nil, false, err
 	}
-	a, b := e.shown.Window, st.Window
-	if (a == nil) != (b == nil) || a != nil && (a.ID != b.ID || a.PID != b.PID) || a == nil && e.shown.Display.ID != st.Display.ID {
-		return Point{}, false, nil
+	shown, img := e.shown, e.shownImg
+	if past != nil {
+		shown, img = past.st, past.img
 	}
-	r, err := ResolveTarget(e.shown, target, nil)
-	return r.PixelPt, true, err
+	if shown == nil || st == nil || !isMarkTarget(target) {
+		return Point{}, nil, false, nil
+	}
+	a, b := shown.Window, st.Window
+	if (a == nil) != (b == nil) || a != nil && (a.ID != b.ID || a.PID != b.PID) || a == nil && shown.Display.ID != st.Display.ID {
+		if past != nil {
+			return Point{}, nil, false, errors.New("that picture is of another window")
+		}
+		return Point{}, nil, false, nil
+	}
+	r, err := ResolveTarget(shown, target, nil)
+	return r.PixelPt, img, true, err
 }
 
 // follow finds in cur what was at px in the picture the script's author saw.
-func (e *Engine) follow(st *FrameState, px Point, cur image.Image) TrackResult {
-	tr := TrackTarget(e.shownImg, cur, px)
-	if tr.Found {
+func (e *Engine) follow(st *FrameState, seen image.Image, px Point, cur image.Image) TrackResult {
+	tr := TrackTarget(seen, cur, px)
+	if tr.Found || seen != e.shownImg {
 		return tr
 	}
 	// What the script itself changed (a field typed in, a box ticked) looks
@@ -189,14 +218,14 @@ func (e *Engine) follow(st *FrameState, px Point, cur image.Image) TrackResult {
 // resolve is ResolveTarget for the current frame, with a script's marks taken
 // from the picture its author saw.
 func (e *Engine) resolve(st *FrameState, target string, cursor *FloatPoint) (ResolvedTarget, error) {
-	px, ok, err := e.markShown(st, target)
+	px, seen, ok, err := e.markShown(st, target)
 	if err != nil || !ok {
 		if err != nil {
 			return ResolvedTarget{}, err
 		}
 		return ResolveTarget(st, target, cursor)
 	}
-	tr := e.follow(st, px, e.lastFullImg)
+	tr := e.follow(st, seen, px, e.lastFullImg)
 	if !tr.Found && !e.opts.Force {
 		return ResolvedTarget{}, fmt.Errorf("%s is no longer where the last picture shows it; take a fresh shot", target)
 	}
@@ -210,6 +239,38 @@ func (e *Engine) SetScriptFastMode(skipEncode, reuseFresh bool) {
 	e.skipEncode = skipEncode
 	e.reuseFresh = reuseFresh
 }
+
+// SetClean forces clean (ruler-only, no box marks) mode on or off for the next capture,
+// carried forward on the same target until another shot or zoom changes it.
+func (e *Engine) SetClean(clean bool) { e.clean = &clean }
+
+// ClearClean clears the per-command clean override so subsequent actions inherit FrameState.Clean.
+func (e *Engine) ClearClean() { e.clean = nil }
+
+func (e *Engine) contentMaxWidth(srcW int) int {
+	mw := e.opts.MaxWidth
+	if mw <= 0 || e.opts.NoOverlay {
+		return mw
+	}
+	pad := 2 * rulerSideX(1)
+	if srcW > mw && mw > pad+256 {
+		return mw - pad
+	}
+	return mw
+}
+
+func sameFrameTarget(prev *FrameState, disp Display, win *Window) bool {
+	if prev == nil {
+		return false
+	}
+	if win != nil {
+		return prev.Window != nil && prev.Window.ID == win.ID
+	}
+	return prev.Window == nil && prev.Display.ID == disp.ID
+}
+
+// Changes says where Frame differs from the picture the script's author saw; "": not told.
+func (e *Engine) Changes() string { return e.changes }
 
 // Frame returns only the image produced by this invocation. An info command
 // must never return a previous screenshot from the session.
@@ -583,6 +644,13 @@ func (e *Engine) Zoom(target string, size int) (StepResult, error) {
 	if size <= 0 {
 		size = 640
 	}
+	if pageMark.MatchString(strings.TrimSpace(target)) {
+		at, err := e.reach(context.Background(), strings.TrimSpace(target))
+		if err != nil {
+			return StepResult{}, err
+		}
+		target = fmt.Sprintf("@%d,%d", at.X, at.Y)
+	}
 	st, err := e.loadState()
 	if err != nil {
 		return StepResult{}, err
@@ -747,7 +815,7 @@ func (e *Engine) pointer(st *FrameState) *FloatPoint {
 }
 
 func (e *Engine) Type(ctx context.Context, text string, paste bool) (StepResult, error) {
-	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, func(in Input, pt *FloatPoint) (string, error) {
+	return e.keyboard(ctx, &ActionRecord{Op: "type", Text: text}, nil, func(in Input, pt *FloatPoint) (string, error) {
 		if dt, ok := in.(DirectTyper); ok && pt != nil {
 			if method, handled, err := dt.TypeAt(*pt, text, paste); err != nil {
 				return "", err
@@ -775,34 +843,82 @@ func (e *Engine) Type(ctx context.Context, text string, paste bool) (StepResult,
 }
 
 func (e *Engine) Key(ctx context.Context, combo string) (StepResult, error) {
-	mods, key, err := ParseKeyCombo(combo)
+	return e.Keys(ctx, []string{combo})
+}
+
+const maxKeys = 100
+
+// betweenKeys lets an app act on one key before the next: a page moves its focus at Tab.
+const betweenKeys = 35 * time.Millisecond
+
+type keyPress struct {
+	mods []Modifier
+	key  KeyCode
+}
+
+// parseKeys reads key combos, each repeated by *N after it.
+func parseKeys(combos []string) (out []keyPress, err error) {
+	for _, c := range combos {
+		n := 1
+		if head, tail, ok := strings.Cut(c, "*"); ok && head != "" && tail != "" && !strings.HasSuffix(head, "+") {
+			if n, err = strconv.Atoi(tail); err != nil || n < 1 {
+				return nil, fmt.Errorf("invalid repeat in %q (e.g. Tab*3)", c)
+			}
+			c = head
+		}
+		mods, key, err := ParseKeyCombo(c)
+		if err != nil {
+			return nil, err
+		}
+		for range n {
+			out = append(out, keyPress{mods, key})
+		}
+	}
+	if len(out) == 0 || len(out) > maxKeys {
+		return nil, fmt.Errorf("1 to %d keys in one line", maxKeys)
+	}
+	return out, nil
+}
+
+// Keys presses combos one after another and watches the window only after the last.
+func (e *Engine) Keys(ctx context.Context, combos []string) (StepResult, error) {
+	keys, err := parseKeys(combos)
 	if err != nil {
 		return StepResult{}, err
 	}
-	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combo}, func(in Input, pt *FloatPoint) (string, error) {
-		if dk, ok := in.(DirectKeyer); ok {
-			if method, handled, err := dk.KeyAt(pt, mods, key); err != nil {
-				return "", err
-			} else if handled {
-				if method == "" {
-					method = "key"
+	return e.keyboard(ctx, &ActionRecord{Op: "key", Key: combos[len(combos)-1]}, keys, func(in Input, pt *FloatPoint) (string, error) {
+		method := "key"
+		for i, k := range keys {
+			if i > 0 {
+				if err := sleepCtx(ctx, betweenKeys); err != nil {
+					return "", err
 				}
-				return method, nil
+				if keeper, ok := in.(SelectAllKeeper); ok {
+					keeper.SetAllSelected(keeper.AllSelected())
+				}
 			}
-		}
-		if err := in.PressKey(mods, key); err != nil {
-			return "", err
-		}
-		if r, ok := in.(InputMethodReporter); ok {
-			if m := r.LastInputMethod(); m != "" {
-				return m, nil
+			if dk, ok := in.(DirectKeyer); ok {
+				m, handled, err := dk.KeyAt(pt, k.mods, k.key)
+				if err != nil {
+					return "", err
+				}
+				if handled {
+					if m != "" {
+						method = m
+					}
+					continue
+				}
 			}
+			if err := in.PressKey(k.mods, k.key); err != nil {
+				return "", err
+			}
+			method = inputMethodOf(in, "key")
 		}
-		return "key", nil
+		return method, nil
 	})
 }
 
-func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
+func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, keys []keyPress, send func(Input, *FloatPoint) (string, error)) (StepResult, error) {
 	st, disp, win, baseImg, baseThumb, intercepted, err := e.prepareScreenAction(ctx, true)
 	if err != nil {
 		return StepResult{}, err
@@ -816,6 +932,10 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, send func(Inpu
 	}
 	defer in.Done()
 	pt := st.cursorFor(disp, win)
+	moves := act.Op == "key" && slices.ContainsFunc(keys, func(k keyPress) bool { return k.key == "tab" }) || st != nil && st.FocusMoved
+	if st != nil && st.FocusMoved {
+		pt = nil // where was clicked is no longer where one types
+	}
 	keeper, keeps := in.(SelectAllKeeper)
 	if keeps {
 		keeper.SetAllSelected(st.AllSelected)
@@ -831,7 +951,17 @@ func (e *Engine) keyboard(ctx context.Context, act *ActionRecord, send func(Inpu
 		method = act.Op
 	}
 	in.Done()
-	return e.waitAndCommit(ctx, disp, win, win != nil, st, before{img: baseImg, thumb: baseThumb, typed: true}, act, method)
+	typed := act.Text // saving the frame drops it
+	out, err := e.waitAndCommit(ctx, disp, win, win != nil, st, before{img: baseImg, thumb: baseThumb, typed: true}, act, method)
+	if err == nil {
+		if typed != "" {
+			readState(in, &out, pt, typed)
+		}
+		if e.lastState != nil {
+			e.lastState.FocusMoved = moves
+		}
+	}
+	return out, err
 }
 
 func buildTargetAction(op, target string, res ResolvedTarget, track *TrackResult) *ActionRecord {
@@ -860,6 +990,13 @@ func isMarkTarget(raw string) bool {
 }
 
 func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGuard, trackDrift bool) (*FrameState, ResolvedTarget, Display, *Window, image.Image, []byte, *TrackResult, *StepResult, error) {
+	if pageMark.MatchString(strings.TrimSpace(target)) {
+		at, err := e.reach(ctx, strings.TrimSpace(target))
+		if err != nil {
+			return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
+		}
+		target = fmt.Sprintf("@%d,%d", at.X, at.Y)
+	}
 	st, err := e.loadState()
 	if err != nil {
 		return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
@@ -875,7 +1012,7 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 		st = &copyState
 	}
 	var res ResolvedTarget
-	px, shown, err := e.markShown(st, target)
+	px, seen, shown, err := e.markShown(st, target)
 	if err == nil && shown {
 		res = fromPixelPoint(st, px)
 	} else if err == nil {
@@ -899,7 +1036,7 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 		if prevImg, err := e.loadFullImage(st.FullRawPath); err == nil {
 			var tr TrackResult
 			if shown {
-				tr = e.follow(st, px, baseImg)
+				tr = e.follow(st, seen, px, baseImg)
 			} else {
 				tr = TrackTarget(prevImg, baseImg, res.PixelPt)
 			}
@@ -910,6 +1047,9 @@ func (e *Engine) prepareTargetAction(ctx context.Context, target string, checkGu
 				ic, err := e.commitFrame(disp, win, bg, baseImg, image.Rectangle{}, "", st, nil, "", &changed, "intercepted", true, "target_scrolled_away", 0)
 				if err != nil {
 					return nil, ResolvedTarget{}, Display{}, nil, nil, nil, nil, nil, err
+				}
+				if _, past, _ := e.ofPast(target); past != nil {
+					ic.Note = fmt.Sprintf("%s is of the picture after %s, and what that opened is gone: click that again and then %s, in one script", target, past.after, target)
 				}
 				return st, res, disp, win, nil, nil, track, &ic, nil
 			}
@@ -1127,6 +1267,9 @@ func (e *Engine) waitAndCommit(ctx context.Context, disp Display, win *Window, b
 	}
 	b.restless = prev.restlessFor(win)
 	p := paceOf(act, method)
+	if e.skipEncode && act != nil && act.Op == "draw" {
+		p = strokePace
+	}
 	if e.now {
 		p = pace{}
 	}
@@ -1242,13 +1385,19 @@ func (e *Engine) commitFrame(
 		viewImg = CropImage(fullImg, cropRect)
 	}
 	render := !e.skipEncode || interrupted
+	maxW := e.contentMaxWidth(viewImg.Bounds().Dx())
 	var outImg *image.RGBA
 	if render {
-		outImg = ResizeMaxWidth(viewImg, e.opts.MaxWidth)
+		outImg = ResizeMaxWidth(viewImg, maxW)
 	} else {
-		outImg = ResizeMaxWidthFast(viewImg, e.opts.MaxWidth)
+		outImg = ResizeMaxWidthFast(viewImg, maxW)
 	}
 	ob := outImg.Bounds()
+
+	clean := prev != nil && prev.Clean && sameFrameTarget(prev, disp, winCopy)
+	if e.clean != nil {
+		clean = *e.clean
+	}
 
 	detStart := time.Now()
 	var markedImg *image.RGBA
@@ -1257,7 +1406,11 @@ func (e *Engine) commitFrame(
 	cropW := max(1, cropRect.Dx())
 	cropH := max(1, cropRect.Dy())
 
-	if e.opts.NoZones {
+	if clean {
+		if render {
+			markedImg = CropImage(outImg, ob)
+		}
+	} else if e.opts.NoZones {
 		lim := e.opts.Limit
 		if lim <= 0 {
 			lim = 100000
@@ -1329,8 +1482,12 @@ func (e *Engine) commitFrame(
 		LastAction: act,
 		Restless:   e.restless,
 		Loading:    settledReason == "still_loading",
+		Clean:      clean,
 	}
 	e.restless = Rect{}
+	if act == nil || act.Op == "zoom" {
+		st.FocusMoved = prev != nil && prev.FocusMoved
+	}
 	if act == nil || act.Op == "wait" || act.Op == "zoom" {
 		st.AllSelected = prev != nil && prev.AllSelected && prev.Window != nil && winCopy != nil && prev.Window.ID == winCopy.ID
 	} else {
@@ -1366,11 +1523,15 @@ func (e *Engine) commitFrame(
 	}
 	st.Cursor = curOut
 	e.filmFollows(disp, winCopy, st.CursorScr)
-	if render && !e.opts.NoOverlay && markedImg != nil {
-		DrawMarkers(markedImg, curOut, actOut)
-	}
-
 	st.Marks = marks
+	e.changes = ""
+	if render && !e.opts.NoOverlay && markedImg != nil {
+		if act != nil && cropRect == fb {
+			e.changes = e.frameChanges(st, outImg, markedImg)
+		}
+		DrawMarkers(markedImg, curOut, actOut)
+		markedImg = FrameRuler(markedImg)
+	}
 
 	th, tw, thH := Thumbnail(fullImg)
 	st.PrevThumb, st.PrevThumbW, st.PrevThumbH = th, tw, thH
@@ -1476,15 +1637,25 @@ func resolveWindowQuery(wins []Window, query string) (Window, error) {
 		}
 		return Window{}, fmt.Errorf("window id %d not found", num)
 	}
+	// An app may have a small card or panel in front of its window: the one meant by a name is
+	// the front one of those of a window's size.
 	ql := strings.ToLower(q)
-	for _, w := range wins {
-		if strings.ToLower(w.App) == ql {
-			return w, nil
+	for _, like := range []func(w Window) bool{
+		func(w Window) bool { return strings.ToLower(w.App) == ql },
+		func(w Window) bool {
+			return strings.Contains(strings.ToLower(w.App), ql) || strings.Contains(strings.ToLower(w.Title), ql)
+		},
+	} {
+		most := 0.0
+		for _, w := range wins {
+			if like(w) {
+				most = max(most, w.LogicalW*w.LogicalH)
+			}
 		}
-	}
-	for _, w := range wins {
-		if strings.Contains(strings.ToLower(w.App), ql) || strings.Contains(strings.ToLower(w.Title), ql) {
-			return w, nil
+		for _, w := range wins {
+			if like(w) && w.LogicalW*w.LogicalH >= most/4 {
+				return w, nil
+			}
 		}
 	}
 	return Window{}, fmt.Errorf("no visible window matching %q (use windows --all and select by ID)", query)

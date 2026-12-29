@@ -23,5 +23,11 @@ describe("connectLine", () => {
     expect(connectLine("win", at, "ABCD-1234", { service: true, shell: false, name: "MyBox" })).toBe(
       `powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234 --no-shell --name MyBox"`,
     );
+    expect(connectLine("win", at, "ABCD-1234", { shell: true, roots: ["Z:\\project\\radio"] })).toBe(
+      `powershell -c "& ([scriptblock]::Create((irm ${at}/connect.ps1))) ${at} ABCD-1234 --root 'Z:\\project\\radio'"`,
+    );
+    expect(connectLine("unix", at, "ABCD-1234", { shell: false, roots: ["/Users/alice/my proj"] })).toBe(
+      `curl -fsSL ${at}/connect.sh | sh -s -- ${at} ABCD-1234 --no-shell --root '/Users/alice/my proj'`,
+    );
   });
 });

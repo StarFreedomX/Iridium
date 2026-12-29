@@ -124,6 +124,10 @@ func (s *Server) nodeDecline(w http.ResponseWriter, r *http.Request) {
 	// passing by (a settingsMember is one of this one's to it).
 	c := callerOf(r)
 	if !s.hasAll(c) || !c.member && (s.isLinkCaller(c) || s.viaLink(c) || s.calledAt(c) != "") {
+		if !c.Web() && !c.Host() && !c.member {
+			s.forbid(w, r, &access.Denied{What: "declining a shared group", Need: access.NeedRule, Rule: "a login of this Iridium, or an Admin in Settings › 成员"})
+			return
+		}
 		s.forbid(w, r, errSharedGuest)
 		return
 	}
@@ -972,8 +976,9 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 		s.error(w, r, err)
 		return true
 	}
+	leaveSID := ""
 	if sid == "" {
-		_, allowHop = s.leavesThere(r, c, app, sub)
+		leaveSID, allowHop = s.leavesThere(r, c, app, sub)
 	}
 	if !allowHop {
 		if ir := s.calledAt(c); ir != "" && app != s.callerApp(ir) {
@@ -1007,6 +1012,10 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 		}
 	}
 	in := false
+	if allowHop || leaveSID != "" {
+		c.selfJoin = true
+		r = r.WithContext(context.WithValue(r.Context(), callerKey{}, c))
+	}
 	send := s.nodeSend
 	if allowHop {
 		send = s.nodeSent
