@@ -104,6 +104,26 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	}
 }
 
+// With all built-ins taken, the only suggestion is the custom name. Asking
+// for a different name must leave it free until the agent chooses it.
+func TestNameConflictSuggestions(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	onlyNames(t, l)
+	id := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Keeper"}))
+	l.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"OnlyCustom"}}, nil)
+	var refusal api.Error
+	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/self", api.ProfilePatch{Name: strp("Hina")}, &refusal)
+	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") {
+		t.Fatalf("name conflict: %+v", refusal)
+	}
+	var pool api.NamePool
+	l.want(200, "web", "GET", "/v1/internal/utils/names", nil, &pool)
+	if pool.Free != 1 || l.s.ch.Name(id) != "Keeper" {
+		t.Fatalf("after suggestions: %d free, name %q", pool.Free, l.s.ch.Name(id))
+	}
+}
+
 // Reusing a picture or a template never claims its name.
 func TestIndependentAgentIdentity(t *testing.T) {
 	l := start(t)

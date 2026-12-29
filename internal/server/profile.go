@@ -631,8 +631,13 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	if patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
 			if c.byAgent() && errors.Is(err, channel.ErrNickTaken) {
-				free := channel.PickNames(s.ch.TakenNames(), 6)
-				return fmt.Errorf("%w. Choose another with ir api PATCH internal/self name=<name>. Suggestions: %s", err, strings.Join(free, ", "))
+				hint := "Choose another with ir api PATCH internal/self name=<name>."
+				if free, lookupErr := s.namePool.Suggestions(6); lookupErr != nil {
+					s.logf("server: suggesting agent names: %v", lookupErr)
+				} else if len(free) > 0 {
+					hint += " Suggestions: " + strings.Join(free, ", ")
+				}
+				return fmt.Errorf("%w. %s", err, hint)
 			}
 			return err
 		}

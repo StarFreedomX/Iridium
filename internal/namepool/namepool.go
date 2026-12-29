@@ -77,6 +77,21 @@ func (p Snapshot) names() []string {
 	return names
 }
 
+func (p Snapshot) freeNames() []string {
+	return slices.DeleteFunc(p.names(), func(name string) bool { return p.Active[gate.NameKey(name)] })
+}
+
+// Suggestions samples free names without reserving them.
+func (s *Service) Suggestions(limit int) ([]string, error) {
+	pool, err := s.store.ReadNamePool()
+	if err != nil {
+		return nil, err
+	}
+	free := pool.freeNames()
+	rand.Shuffle(len(free), func(i, j int) { free[i], free[j] = free[j], free[i] })
+	return free[:min(limit, len(free))], nil
+}
+
 type Draw struct {
 	Name             string
 	Remaining        int
@@ -98,7 +113,7 @@ func (s *Service) AssignNew(id, nick string) (Draw, error) {
 		if err != nil {
 			return err
 		}
-		free := slices.DeleteFunc(pool.names(), func(n string) bool { return pool.Active[gate.NameKey(n)] })
+		free := pool.freeNames()
 		draw.Empty = len(free) == 0
 		draw.Remaining = max(0, len(free)-1)
 		draw.Low = draw.Remaining <= LowWater
