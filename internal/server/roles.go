@@ -1015,13 +1015,21 @@ func (s *Server) carded(c caller, id string, req api.NewSession, role, decor *st
 		}
 		decorColor = api.Color(decor.Color)
 	}
-	req.Color = cmp.Or(req.Color, decorColor, roleColor)
-	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "" || req.Color != "") {
-		if err := s.assignPoolNameAndColor(id, req, preferred, decor != nil); err != nil {
+	color := cmp.Or(req.Color, decorColor, roleColor)
+	if !color.Normalize() {
+		return errColor
+	}
+	if req.ForChannel && (s.ch.GiveName == nil || req.Nick != "" || preferred != "") {
+		if err := s.assignPoolName(id, req.Nick, preferred, decor != nil); err != nil {
 			return err
 		}
 	} else if req.Nick != "" {
 		if err := s.ch.SetName(id, req.Nick); err != nil {
+			return err
+		}
+	}
+	if req.ForChannel {
+		if err := s.assignSessionColor(id, color, cmp.Or(req.ColorScope, req.JoinTo), req.UsedColors); err != nil {
 			return err
 		}
 	}

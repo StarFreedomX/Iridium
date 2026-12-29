@@ -247,7 +247,7 @@ test("applyDecor overlays appearance without touching role, agent, model or effo
   expect(dressed.decor?.id).toBe("d1");
   expect(dressed.body).toEqual({ role: "r1", decor: "d1", model: "sonnet", effort: "medium", nick: "Haruka", color: "#e22b30" });
 
-  const undressed = applyDecor(src, dressed, undefined, { nick: "Yuki", color: "blue" });
+  const undressed = applyDecor(src, dressed, undefined, () => "Yuki");
   expect(undressed.decor).toBeUndefined();
   expect(undressed.body).toEqual({ role: "r1", model: "sonnet", effort: "medium", nick: "Yuki", color: "#014b13" });
 });

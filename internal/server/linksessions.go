@@ -913,6 +913,11 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// computer; nothing of B's place (its session, workspace, channel). Its name and card are
 		// here, where it runs (docs/link.md).
 		start.UsedColors = o.UsedColors
+		if chKey := cmp.Or(o.ChannelID, o.Channel); chKey != "" {
+			start.ColorScope = app + "/" + chKey
+		} else {
+			start.ColorScope = app
+		}
 		start.Agent, start.Computer, start.Cwd, start.ForChannel = api.Agent(off.Agent), gate.HostID, cwd, true
 		start.Caller, start.Workspace, start.Members, start.Node, start.Text = "", 0, nil, "", ""
 		host := caller{Identity: gate.HostIdentity}

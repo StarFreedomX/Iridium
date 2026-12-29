@@ -24,6 +24,14 @@ export function setFocusPick(ch: string, key: string) {
   tell();
 }
 
+/** Recompute the outgoing tag from the current cards. A chip choice stays in force
+ *  across changes of card, even if it matches the old card's colour. */
+export function withPickColor(card: Card): Card {
+  const color = card.manualColor || card.decor?.color || card.generic?.color || card.role?.color;
+  const { color: _, ...body } = card.body;
+  return { ...card, body: color ? { ...body, color } : body };
+}
+
 /** Card c, if it is picked in ch, as it is now (its effort changed on the card). */
 export function repick(ch: string, c: Card) {
   const now = picks.get(ch);

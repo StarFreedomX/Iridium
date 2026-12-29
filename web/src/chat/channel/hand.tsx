@@ -50,18 +50,18 @@ import { type At, autoIntendChoices, choicesQ, draftDefault, draftEffort, HERE, 
 import { CardEffortLine, CardQuotaBars, CardRunsLine, featKeys, nextPick, pickedKey, presetName, startKeys } from "../meters";
 import { addingAt, justMade, pressAdd } from "./adding";
 import { DRILL_BACK, DRILL_CHIP, DRILL_ON, genericHeld } from "./generics";
-import { anyOf, drawDecorCards, drawHandIdentity, handNameCandidates, hasIdentity, moreNames, nameHeld, seeded } from "./handname";
+import { anyOf, drawDecorCards, drawHandNick, handNameCandidates, hasIdentity, moreNames, nameHeld, seeded } from "./handname";
 import { availableAgents } from "../../agentkinds";
 import { farAt, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
 import { joining } from "./joining";
-import { repick, setFocusPick, toggle, undeal, useDealt, useFocusPick, usePicks } from "./picks";
+import { repick, setFocusPick, toggle, undeal, useDealt, useFocusPick, usePicks, withPickColor } from "./picks";
 
 /** A card: what it shows, and who it brings in (a role, or a kind with its default model or, model
  *  set, with that one: its name). decor: a decoration card applied onto a picked card (appearance
  *  only: agentName, color, avatar; body.decor its id; never touches role/model/effort). generic:
  *  a generic role card put on a card from the naming panel. */
-export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; decor?: Role; generic?: Role; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
+export type Card = { key: string; name: string; agent: Agent; avatar?: string; role?: Role; decor?: Role; generic?: Role; manualColor?: Color; model?: string; sub?: string; node?: { id: string; name: string }; body: NewMember };
 
 /** An online linked node's roles and shared kinds offered to the empty channel's hand (by the IDs the channel's node gives it). */
 export type FarNodeHand = { id: string; name: string; roles: readonly Role[]; kinds: readonly Agent[] };
@@ -970,6 +970,12 @@ type NamingState = {
 /** A card the naming panel shows in hand: a generic role card, or a name of the pool. */
 type NameItem = { key: string; generic?: Role; entry?: NamePoolEntry };
 
+/** Keep a custom or drawn name, never the name of a card that was taken off. */
+function keptNick(c: Card, p: Card) {
+  const nick = p.body.nick;
+  if (nick && ![p.decor, p.generic, c.role].some((r) => r?.agentName?.trim().toLowerCase() === nick.toLowerCase())) return nick;
+}
+
 /** Overlay a decor card's appearance (agentName, color, avatar) onto picked card p without ever
  *  touching its role, agent, model, effort, preset or start key (kumo #1, #5, #11). Passing
  *  d = undefined removes the decor and restores the role's default appearance or a fresh draw. */
@@ -977,50 +983,27 @@ export function applyDecor(
   c: Card,
   p: Card,
   d: Role | undefined,
-  fallback: { nick?: string; color?: Color } = {},
   fresh?: () => string | undefined,
 ): Card {
-  const { decor: _oldDecor, avatar: _oldAvatar, ...rest } = p.body;
-  const prevReserved = [p.decor?.agentName, p.generic?.agentName, c.role?.agentName]
-    .map((n) => n?.trim().toLowerCase())
-    .filter(Boolean);
-  const keptNick = rest.nick && !prevReserved.includes(rest.nick.toLowerCase()) ? rest.nick : undefined;
-  if (d) {
-    const nick = d.agentName?.trim() || keptNick || fresh?.() || fallback.nick;
-    const color = d.color || c.role?.color || rest.color || fallback.color;
-    return {
-      ...p,
-      decor: d,
-      name: d.agentName?.trim() || c.name,
-      body: {
-        ...rest,
-        decor: d.id,
-        ...(nick ? { nick } : {}),
-        ...(color ? { color } : {}),
-      },
-    };
-  }
-  const nick = c.role?.agentName?.trim() || fallback.nick || fresh?.() || keptNick;
-  const color = c.role?.color || fallback.color || rest.color;
-  return {
+  const { decor: _oldDecor, avatar: _oldAvatar, nick: _oldNick, ...rest } = p.body;
+  const nick = d
+    ? d.agentName?.trim() || keptNick(c, p) || fresh?.()
+    : c.role?.agentName?.trim() || fresh?.() || keptNick(c, p);
+  return withPickColor({
     ...p,
-    decor: undefined,
-    name: c.name,
-    body: {
-      ...rest,
-      ...(nick ? { nick } : {}),
-      ...(color ? { color } : {}),
-    },
-  };
+    decor: d,
+    name: d?.agentName?.trim() || c.name,
+    body: { ...rest, ...(d ? { decor: d.id } : {}), ...(nick ? { nick } : {}) },
+  });
 }
 
 /** p, picked of the hand's card c, with generic card g put on (or decor card when g.kind === "decor"),
  *  preserving any model override chosen on p (kumo #11 / 58d69d60). */
-export function wear(c: Card, p: Card, g: Role | undefined, id: { nick?: string; color?: Color }, fresh?: () => string | undefined): Card {
+function wear(c: Card, p: Card, g: Role | undefined, fresh: () => string | undefined): Card {
   if (g && isDecor(g)) {
-    return applyDecor(c, p, g, id, fresh);
+    return applyDecor(c, p, g, fresh);
   }
-  const { role: _, decor: _d, ...rest } = p.body;
+  const { role: _, decor: _d, nick: _oldNick, ...rest } = p.body;
   let body: NewMember = rest;
   if (c.role) {
     const { agent: _a, preset: _p, attach: _k, ...own } = rest;
@@ -1030,17 +1013,14 @@ export function wear(c: Card, p: Card, g: Role | undefined, id: { nick?: string;
       : { ...own, ...(c.node ? { agent: r.agent } : {}), role: r.id };
   }
   if (g) body.role = g.id;
-  const reserved = [p.decor?.agentName, p.generic?.agentName, c.role?.agentName].map((n) => n?.trim().toLowerCase()).filter(Boolean);
-  const kept = body.nick && !reserved.includes(body.nick.toLowerCase()) ? body.nick : fresh?.();
-  const nick = g ? g.agentName?.trim() || kept : (id.nick ?? body.nick);
-  const color = (g ? g.color : id.color) || body.color;
-  return {
+  const nick = g ? g.agentName?.trim() || keptNick(c, p) || fresh() : fresh() || keptNick(c, p) || c.role?.agentName?.trim();
+  return withPickColor({
     ...p,
     decor: undefined,
     generic: g,
     name: g?.agentName?.trim() || c.name,
-    body: { ...body, ...(nick ? { nick } : {}), ...(color ? { color } : {}) },
-  };
+    body: { ...body, ...(nick ? { nick } : {}) },
+  });
 }
 
 type ExitingCard = {
@@ -1946,40 +1926,28 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     });
   };
 
-  const lockCard = (as: Card): Card => {
-    const nodePool = poolFor(as.node?.id ?? basePoolNode);
-    const other = picked.map((p) => ({ nick: p.body.nick, color: p.body.color }));
-    const drawn = drawHandIdentity(nodePool, as.role, other);
-    return {
-      ...as,
-      body: {
-        ...as.body,
-        ...(drawn.nick && !as.body.nick ? { nick: drawn.nick } : {}),
-        ...(drawn.color && !as.body.color ? { color: drawn.color } : {}),
-      },
-    };
-  };
+  /** Names already taken in the hand, excluding the card being changed. */
+  const takenBy = (c: Card) => new Set(picked.filter((p) => p.key !== c.key).map((p) => p.body.nick?.trim().toLowerCase()).filter((n): n is string => !!n));
 
-  /** The names the cards picked other than c have (lower case), and those and their colours. */
-  const othersOf = (c: Card) => picked.filter((p) => p.key !== c.key).map((p) => ({ nick: p.body.nick, color: p.body.color }));
-  const takenBy = (c: Card) => new Set(othersOf(c).map((o) => o.nick?.trim().toLowerCase()).filter((n): n is string => !!n));
+  const lockCard = (as: Card): Card => {
+    const pool = poolFor(as.node?.id ?? basePoolNode);
+    const nick = as.body.nick || drawHandNick(pool, takenBy(as), as.role?.agentName);
+    return withPickColor(nick ? { ...as, body: { ...as.body, nick } } : as);
+  };
 
   /** Apply or toggle off decor card d on the currently focused picked card (left-side target). */
   const pickDecorCandidate = (d: Role) => {
     if (!stageTarget || !stageTargetSrc) return;
     const pool = poolFor(stageTarget.node?.id ?? basePoolNode);
-    const draw = () => drawHandIdentity(pool, stageTargetSrc.role, othersOf(stageTarget));
-    if (stageTarget.decor?.id === d.id) {
-      repick(channel, applyDecor(stageTargetSrc, stageTarget, undefined, draw(), () => draw().nick));
-    } else {
-      repick(channel, applyDecor(stageTargetSrc, stageTarget, d, {}, () => draw().nick));
-    }
+    const freshNick = () => drawHandNick(pool, takenBy(stageTarget), stageTargetSrc.role?.agentName);
+    const next = stageTarget.decor?.id === d.id ? undefined : d;
+    repick(channel, applyDecor(stageTargetSrc, stageTarget, next, freshNick));
   };
 
   /** A name from the pool put on the card being named (a generic/decor card on it taken off). */
   const pickNameCandidate = (e: NamePoolEntry) => {
     if (!naming || !namingPicked || !namingTarget) return;
-    repick(channel, wear(namingTarget, namingPicked, undefined, { nick: e.name }));
+    repick(channel, wear(namingTarget, namingPicked, undefined, () => e.name));
     setNaming(null);
   };
 
@@ -1987,7 +1955,7 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
   const putGeneric = (g: Role) => {
     if (!naming || !namingPicked || !namingTarget) return;
     const curId = namingPicked.decor?.id ?? namingPicked.generic?.id;
-    if (curId !== g.id) repick(channel, wear(namingTarget, namingPicked, g, {}, () => drawHandIdentity(namingPool, undefined, othersOf(namingTarget)).nick));
+    if (curId !== g.id) repick(channel, wear(namingTarget, namingPicked, g, () => drawHandNick(namingPool, takenBy(namingTarget))));
     setNaming(null);
   };
 
@@ -1998,16 +1966,16 @@ export function Hand({ channel, show: blank }: { channel: string; show: boolean 
     if (!p) return;
     const pool = poolFor(c.node?.id ?? basePoolNode);
     const taken = takenBy(c);
+    const fresh = () => drawHandNick(pool, new Set([...taken, p.body.nick?.trim().toLowerCase() ?? ""]));
     const decorFits = decorCards.filter((d) => hasIdentity(d) && !genericHeld(d, pool, taken));
-    const draw = () => drawHandIdentity(pool, undefined, [...othersOf(c), { nick: p.body.nick, color: p.body.color }]);
     if (decorFits.length > 0) {
       const next = anyOf(decorFits.filter((x) => x.id !== p.decor?.id)) ?? anyOf(decorFits);
-      repick(channel, applyDecor(c, p, next, {}, () => draw().nick));
+      repick(channel, applyDecor(c, p, next, fresh));
       return;
     }
     const fits = genericsOf(c).filter((g) => hasIdentity(g) && !genericHeld(g, pool, taken));
     const g = anyOf(fits.filter((x) => x.id !== p.generic?.id)) ?? anyOf(fits);
-    repick(channel, g ? wear(c, p, g, {}, () => draw().nick) : wear(c, p, undefined, draw()));
+    repick(channel, wear(c, p, g, fresh));
   };
 
   /** The tab of the naming panel shown (another draw under 随机 when it is pressed again). */
@@ -2575,7 +2543,7 @@ export function CardKey({
       ...(level ? { effort: level } : {}),
       ...(cwdPlace ? { cwd: cwdPlace } : {}),
     };
-    return { ...c, decor, generic, name: title, avatar: nextAvatar ?? avatar, body };
+    return { ...c, decor, generic, manualColor: pickedCard?.manualColor, name: title, avatar: nextAvatar ?? avatar, body };
   };
   const setEffort = (level: string) => {
     setMine(level);

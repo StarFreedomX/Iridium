@@ -438,7 +438,7 @@ func (s *Server) farMember(ctx context.Context, c caller, ch string, req api.New
 		if attempt > 1 {
 			start.Nick = store.NumberedNick(baseNick, attempt)
 		}
-		id, err = rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), UsedColors: start.UsedColors, New: &start})
+		id, err = rm.Open(ctx, sessions.Open{Login: req.Login, Channel: s.channelName(ch), ChannelID: ch, UsedColors: start.UsedColors, New: &start})
 		if err == nil || !autoSuffix || baseNick == "" || !errors.Is(err, store.ErrNickTaken) {
 			break
 		}

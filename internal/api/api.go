@@ -709,6 +709,8 @@ type NewSession struct {
 	JoinTo string `json:"-"`
 	// UsedColors: channel colours to avoid when drawing on the hosting node.
 	UsedColors map[Color]bool `json:"-"`
+	// ColorScope: channel key for per-channel auto-colour stepping (JoinTo locally, "<peer>/<channel>" over Link).
+	ColorScope string `json:"-"`
 	// Input: the id Text is given under (not of the JSON; set by the server, which notes whose
 	// it is first); "": one is made.
 	Input string `json:"-"`

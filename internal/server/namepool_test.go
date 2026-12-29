@@ -67,14 +67,11 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-auto"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-auto", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
+	if err := l.s.assignPoolName("sess-auto", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.s.ch.Name("sess-auto"); got != "FallbackStar" && got != "Sakura" {
 		t.Fatalf("drawn %q", got)
-	}
-	if got := l.s.st.Overlay("sess-auto").Color; got == "" {
-		t.Fatalf("expected auto-assigned color")
 	}
 	led, ok := l.s.st.SessionLedger("sess-auto")
 	if !ok || !slices.ContainsFunc(led.Notes, func(s string) bool {
@@ -93,13 +90,13 @@ func TestNamePoolRoutesAndLowWaterAlert(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-x"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-x", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
+	if err := l.s.assignPoolName("sess-x", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := l.s.st.Show(string(api.AgentClaude), "sess-empty"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.assignPoolNameAndColor("sess-empty", api.NewSession{Agent: api.AgentClaude, ForChannel: true}, "", false); err != nil {
+	if err := l.s.assignPoolName("sess-empty", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.s.ch.Name("sess-empty"); got != "" {

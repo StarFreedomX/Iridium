@@ -1,7 +1,6 @@
 package server
 
 import (
-	"math/rand/v2"
 	"net/http"
 	"strings"
 
@@ -133,42 +132,18 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, api.NamePoolRemoveResult{Node: view.Node, Removed: removed, Builtin: builtin, Total: view.Total, Free: view.Free})
 }
 
-// assignPoolNameAndColor gives session id req's nick, else its role's agentName (preferred), else a
-// name drawn from the pool; and req's colour, else one of those not used. Only a draw can bring a
-// low-pool reminder.
-func (s *Server) assignPoolNameAndColor(id string, req api.NewSession, preferred string, suffixOnTaken bool) error {
-	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
+// assignPoolName gives the session its requested nick, the card's preferred name,
+// or a free name. Only a draw can trigger the low-pool reminder.
+func (s *Server) assignPoolName(id, nick, preferred string, suffixOnTaken bool) error {
+	if nick != "" && !deliver.NickSyntax(nick) {
 		return channel.ErrNick
 	}
-	if !req.Color.Normalize() {
-		return errColor
-	}
-	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: req.Nick, Preferred: preferred, SuffixOnTaken: suffixOnTaken})
+	draw, err := s.st.AssignPoolName(store.NameRequest{Session: id, Nick: nick, Preferred: preferred, SuffixOnTaken: suffixOnTaken})
 	if err != nil {
-		return err
-	}
-	color := req.Color
-	if color == "" {
-		color = pickFreeColor(req.UsedColors)
-	}
-	if err := s.st.SetColor(id, string(color)); err != nil {
 		return err
 	}
 	if draw.Auto && draw.Remaining <= namePoolLowWater && s.relay != nil {
 		s.relay.Note(id, assemble.NamePoolLow(s.ownName(), draw.Remaining, draw.Name == ""))
 	}
 	return nil
-}
-
-func pickFreeColor(used map[api.Color]bool) api.Color {
-	var free []api.Color
-	for _, c := range api.Colors {
-		if !used[c] {
-			free = append(free, c)
-		}
-	}
-	if len(free) == 0 {
-		free = api.Colors
-	}
-	return free[rand.IntN(len(free))]
 }

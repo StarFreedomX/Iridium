@@ -9,7 +9,7 @@ import { toast } from "../../toast";
 import { cn, PHONE, PopSurface, useMedia } from "../../ui";
 import type { Card } from "./hand";
 import { validNick } from "./lib";
-import { repick, setFocusPick, useFocusPick } from "./picks";
+import { repick, setFocusPick, useFocusPick, withPickColor } from "./picks";
 
 function PickChip({ channel, card, hue, focused }: { channel: string; card: Card; hue: number; focused: boolean }) {
   const [editing, setEditing] = useState(false);
@@ -39,10 +39,7 @@ function PickChip({ channel, card, hue, focused }: { channel: string; card: Card
   };
 
   const setColor = (c: Color) => {
-    const nextBody = { ...card.body };
-    if (c) nextBody.color = c;
-    else delete nextBody.color;
-    repick(channel, { ...card, body: nextBody });
+    repick(channel, withPickColor({ ...card, manualColor: c || undefined }));
   };
 
   const active = editing || colorOpen || focused;

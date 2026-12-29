@@ -317,6 +317,16 @@ func TestDecorCardsAndOverlay(t *testing.T) {
 	// Decor card cannot be passed as PATCH member role=.
 	l.want(400, "web", "PATCH", "/v1/internal/members/"+sid, map[string]any{"role": decor.ID}, nil)
 
+	// An explicit tag overrides both cards, including when the same decor is reused.
+	custom := l.agentOf(l.create(200, "web", api.NewSession{
+		Cwd: atHost(l.work), Role: role.ID, Decor: decor.ID, Nick: "Mina", Color: "#47A",
+	}))
+	var override api.MemberCard
+	l.want(200, "web", "GET", "/v1/internal/members/"+custom, nil, &override)
+	if override.Color != "#4477aa" {
+		t.Fatalf("explicit colour lost to role or decor: %q", override.Color)
+	}
+
 	// Start a bare agent with a second decor card: appearance applied AND recent kind use still recorded.
 	var decor2 api.Role
 	l.want(200, "web", "POST", path, api.NewRole{Role: api.Role{

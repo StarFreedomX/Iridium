@@ -1,8 +1,7 @@
 // Pure helpers for the empty channel's names (hand.tsx): the name a card is given as it is picked,
 // and the names it may take in hand, from the pool (ir utils names: the built-in names and the
 // ones added). A name held by an agent now, or reserved by another role card, is none of them.
-import type { Color, NamePool, NamePoolEntry, Role } from "../../api/types.gen";
-import { COLORS } from "../../tagcolor";
+import type { NamePool, NamePoolEntry, Role } from "../../api/types.gen";
 
 const norm = (s?: string) => (s ?? "").trim().toLowerCase();
 
@@ -15,24 +14,12 @@ function freeNames(pool: NamePool | undefined, own: string | undefined, taken: R
   return (pool?.entries ?? []).filter((e) => !e.active && (!e.reserved || norm(e.name) === norm(own)) && !taken.has(norm(e.name)));
 }
 
-function pickFreePreset(takenColors: ReadonlySet<string>): Color {
-  const free = COLORS.filter((c) => !takenColors.has(c.toLowerCase()));
-  const list = free.length ? free : COLORS;
-  return list[Math.floor(Math.random() * list.length)]!;
-}
-
-/** A card's name and colour as it is picked: its role's reserved name (a card whose reserved name
- *  is held is not picked: hand.tsx), else a free name drawn at random; its colour the role's, else
- *  a preset none of the others picked has. */
-export function drawHandIdentity(pool: NamePool | undefined, role: Role | undefined, otherPicked: readonly { nick?: string; color?: Color }[]): { nick?: string; color?: Color } {
-  const taken = new Set(otherPicked.map((p) => norm(p.nick)).filter(Boolean));
-  const takenColors = new Set(otherPicked.map((p) => norm(p.color)).filter(Boolean));
-  const color = role?.color || pickFreePreset(takenColors);
-  const own = role?.agentName?.trim();
-  if (own) return { nick: own, color };
+/** A role keeps its reserved name. Otherwise draw from names no card reserves or holds. */
+export function drawHandNick(pool: NamePool | undefined, taken: ReadonlySet<string>, reserved?: string): string | undefined {
+  const own = reserved?.trim();
+  if (own) return own;
   const free = freeNames(pool, undefined, taken);
-  if (!free.length) return { color };
-  return { nick: free[Math.floor(Math.random() * free.length)]!.name, color };
+  return free.length ? free[Math.floor(Math.random() * free.length)]!.name : undefined;
 }
 
 /** A string's hash, seeded: the order a draw of names is shown in. */

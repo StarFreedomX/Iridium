@@ -5,8 +5,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { NamePool, Role } from "../src/api/types.gen";
 import { choicesQ, HERE } from "../src/chat/choices";
-import { Hand, type Card } from "../src/chat/channel/hand";
-import { drawHandIdentity, handNameCandidates, moreNames } from "../src/chat/channel/handname";
+import { Hand, applyDecor, type Card } from "../src/chat/channel/hand";
+import { drawHandNick, handNameCandidates, moreNames } from "../src/chat/channel/handname";
 import { HandPickChips } from "../src/chat/channel/handpicks";
 import { dropPicks, takePicks, toggle, undeal, usePicks } from "../src/chat/channel/picks";
 import { t } from "../src/i18n";
@@ -65,24 +65,17 @@ function stubRO(width = 960) {
 const poolOf = (entries: { name: string; builtin?: boolean; reserved?: string; active?: boolean }[]) =>
   ({ entries, total: entries.length, active: entries.filter((e) => e.active).length, free: entries.filter((e) => !e.active).length }) as unknown as NamePool;
 
-test("drawHandIdentity: a role's reserved name, else a free name none reserves", () => {
+test("drawHandNick: a role's reserved name, else a free name none reserves", () => {
   const pool = poolOf([
     { name: "Aki", builtin: true, reserved: "前端" },
     { name: "Sora", builtin: true, active: true },
     { name: "Mina", builtin: true },
     { name: "Kuro" },
   ]);
-  const role = { id: "r1", name: "前端", agent: "claude", agentName: "Aki", color: "#c8393e" } as Role;
-  expect(drawHandIdentity(pool, role, [])).toEqual({ nick: "Aki", color: "#c8393e" });
-  // Its reserved name, never another drawn in its place (one held is not picked: the hand).
-  expect(drawHandIdentity(pool, { ...role, agentName: "Sora" }, []).nick).toBe("Sora");
-  // No role: a free name and a preset colour none of the others has.
-  const drawn = drawHandIdentity(pool, undefined, [{ nick: "Mina", color: "red" }]);
-  expect(drawn.nick).toBe("Kuro");
-  expect(drawn.color).toBeTruthy();
-  expect(drawn.color).not.toBe("red");
-  // None free: the role's colour alone.
-  expect(drawHandIdentity(poolOf([{ name: "Sora", active: true }]), { ...role, agentName: undefined }, [{ nick: "Aki" }])).toEqual({ color: "#c8393e" });
+  const taken = new Set(["mina"]);
+  expect(drawHandNick(pool, taken, "Aki")).toBe("Aki");
+  expect(drawHandNick(pool, taken)).toBe("Kuro");
+  expect(drawHandNick(poolOf([{ name: "Sora", active: true }]), taken)).toBeUndefined();
 });
 
 test("handNameCandidates: none held, none another card reserves; its own name first, then a draw, built-in and added alike", () => {
@@ -329,6 +322,10 @@ test("HandPickChips supports inline rename and shared ColorDots recoloring", asy
     expect(finalPicks).toHaveLength(1);
     expect(finalPicks[0]!.body.nick).toBe("Kuro");
     expect(finalPicks[0]!.body.color).toBe("blue");
+    const decor = { id: "d", name: "", agent: GENERIC, kind: "decor", color: "red" } as Role;
+    const dressed = applyDecor(card, finalPicks[0]!, decor);
+    expect(dressed.body.color).toBe("blue");
+    expect(applyDecor(card, dressed, undefined).body.color).toBe("blue");
   } finally {
     dropPicks(ch);
   }
@@ -425,6 +422,7 @@ test("↻ puts a random generic card with an identity on at once, nothing opened
     [card] = takePicksKeep("ch-reroll");
     expect(card!.body.role).toBeUndefined();
     expect(card!.body.nick).toBe("Mina");
+    expect(card!.body.color).toBeUndefined();
   } finally {
     dropPicks("ch-reroll");
     restoreRO();
@@ -441,7 +439,7 @@ function takePicksKeep(ch: string) {
 /** The card picked (its pick key pressed). */
 const cardOfPicked = () => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-pressed="true"]')!;
 
-test("↻ with no generic card: a free name and a free colour from the pool, also on a bound card with its own reserved name", async () => {
+test("↻ with no generic card: a free name, keeping the explicit role colour", async () => {
   const restoreRO = stubRO(960);
   try {
     await drawHand(
@@ -452,13 +450,13 @@ test("↻ with no generic card: a free name and a free colour from the pool, als
     const front = cardOf("Front");
     act(() => front.click());
     expect(pillOf(front).textContent?.trim()).toBe("Aki");
+    expect(takePicksKeep("ch-reroll-pool")[0]!.body.color).toBe("#c8393e");
     act(() => rerollOf(front).click());
     expect(host.querySelector("[data-hand-name-bar]")).toBeNull();
     const [card] = takePicksKeep("ch-reroll-pool");
     expect(["Mina", "Yuki"]).toContain(card!.body.nick);
     expect(card!.body.role).toBe("r1");
-    expect(card!.body.color).toBeTruthy();
-    expect(card!.body.color).not.toBe("#c8393e");
+    expect(card!.body.color).toBe("#c8393e");
     // Titled the name drawn, its kind under it.
     expect(cardOfPicked().getAttribute("aria-label")).toBe(`${card!.body.nick} · Front`);
     expect(cardOfPicked().parentElement!.querySelector("[data-card-kind]")!.textContent).toContain("Claude");
@@ -565,10 +563,11 @@ test("a card picked can be dressed and undressed beside the hand, its role kept;
       color: "#e22b30",
       folder: "765PRO",
     }));
-    const roleCard: Role = { id: "r1", name: "Supervisor", agent: "claude", model: "opus", color: "#014b13", persona: "review" };
+    const roleCard: Role = { id: "r1", name: "Supervisor", agent: "claude", agentName: "Taro", model: "opus", color: "#014b13", persona: "review" };
+    const namelessDecor: Role = { id: "d0", kind: "decor", name: "", agent: "" as Role["agent"], color: "#3366cc", folder: "765PRO" };
     await drawHand(
       "ch-stage",
-      [roleCard, ...decors],
+      [roleCard, namelessDecor, ...decors],
       poolOf([
         { name: "Mina", builtin: true },
         { name: "Yuki", builtin: true },
@@ -578,19 +577,26 @@ test("a card picked can be dressed and undressed beside the hand, its role kept;
     const decorCards = () => [...host.querySelectorAll<HTMLButtonElement>("[data-decor-card]")];
     // None to dress: no decor cards yet.
     expect(decorCards()).toEqual([]);
-    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Claude · Supervisor"]')!.click());
+    act(() => host.querySelector<HTMLButtonElement>('[data-card-pick][aria-label="Taro · Supervisor"]')!.click());
     const target = () => host.querySelector("[data-stage-target]")!.getAttribute("data-stage-left");
     expect(target()).toBe("role:r1");
 
+    // A nameless decor card keeps the role's reserved agentName while overlaying its colour.
+    act(() => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "765PRO")!.click());
+    act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d0"]')!.click());
+    expect(takePicksKeep("ch-stage")[0]!.body).toEqual(expect.objectContaining({ role: "r1", decor: "d0", nick: "Taro", color: "#3366cc" }));
+    act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d0"]')!.click());
+    expect(takePicksKeep("ch-stage")[0]!.body).toEqual(expect.objectContaining({ role: "r1", nick: "Taro", color: "#014b13" }));
+
     // A decor card pressed: its look over the role; pressed again, the role's own.
-    const chosenId = decorCards()[0]!.getAttribute("data-decor-card")!;
+    const chosenId = "d1";
     const chosen = () => host.querySelector<HTMLButtonElement>(`[data-decor-card="${chosenId}"]`)!;
     act(() => chosen().click());
     const [dressed] = takePicksKeep("ch-stage");
-    expect(dressed!.body).toEqual(expect.objectContaining({ role: "r1", decor: chosenId, color: "#e22b30" }));
+    expect(dressed!.body).toEqual(expect.objectContaining({ role: "r1", decor: chosenId, nick: "Idol1", color: "#e22b30" }));
     act(() => chosen().click());
     const [undressed] = takePicksKeep("ch-stage");
-    expect(undressed!.body).toEqual(expect.objectContaining({ role: "r1", color: "#014b13" }));
+    expect(undressed!.body).toEqual(expect.objectContaining({ role: "r1", nick: "Taro", color: "#014b13" }));
     expect(undressed!.body.decor).toBeUndefined();
 
     // Another picked goes behind the first and is the one dressed now.
@@ -639,6 +645,10 @@ test("a kind's card picked runs its default model, said on it, and keeps it unde
     act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d1"]')!.click());
     const [picked] = takePicksKeep("ch-unnamed-model");
     expect(picked!.body).toEqual(expect.objectContaining({ agent: "claude", model: "opus", decor: "d1", nick: "Haruka", color: "#e22b30" }));
+    act(() => host.querySelector<HTMLButtonElement>('[data-decor-card="d1"]')!.click());
+    const [plain] = takePicksKeep("ch-unnamed-model");
+    expect(plain!.body.color).toBeUndefined();
+    expect(plain!.body.nick).toBeUndefined();
   } finally {
     dropPicks("ch-unnamed-model");
     restoreRO();
@@ -762,14 +772,14 @@ test("the divider between the hand and its decor cards: dragged or moved by the 
   }
 });
 
-test("picked with no name free: a colour all the same, called by its kind on the card and in its chip", async () => {
+test("picked with no name free: no colour override, called by its kind on the card and in its chip", async () => {
   const restoreRO = stubRO(960);
   const ch = "ch-empty-pool-copy";
   try {
     await drawHand(ch, [], poolOf([]), [{ agent: "codex", name: "Codex" }]);
     act(() => host.querySelector<HTMLButtonElement>("[data-card-pick]")!.click());
     const [picked] = takePicksKeep(ch);
-    expect(picked!.body.color).toBeTruthy();
+    expect(picked!.body.color).toBeUndefined();
     expect(host.querySelector("[data-card-name]")?.textContent?.trim()).toBe("Codex");
 
     const chipHost = document.createElement("div");
@@ -827,7 +837,7 @@ test("one-way far node whose namePool fails falls back to local pool when drawin
     act(() => host.querySelector<HTMLButtonElement>("[data-card-pick]")!.click());
     const [picked] = takePicksKeep(ch);
     expect(picked!.body.nick).toBe("Airi");
-    expect(picked!.body.color).toBeTruthy();
+    expect(picked!.body.color).toBeUndefined();
     expect(host.querySelector("[data-card-name]")?.textContent?.trim()).toBe("Airi");
   } finally {
     dropPicks(ch);

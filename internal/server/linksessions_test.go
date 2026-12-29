@@ -981,6 +981,13 @@ func TestFarAgentCard(t *testing.T) {
 	if code := b.do("web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Name: &bad}, nil); code != 400 {
 		t.Fatalf("a name that is none: %d", code)
 	}
+	// The two hosting nodes supply distinct automatic colours to the same channel.
+	var initial api.Profile
+	b.want(200, "web", "GET", "/v1/internal/members/"+member, nil, &initial)
+	local := b.s.st.SessionColor(own)
+	if len(local) != 7 || len(initial.Color) != 7 || string(initial.Color) == local {
+		t.Fatalf("initial colours: local %q, linked %q", local, initial.Color)
+	}
 	// Its colour: its card's and its row's tag, kept at A alone, said here as A says it.
 	red, blue := api.ColorRed, api.ColorBlue
 	b.want(200, "web", "PATCH", "/v1/internal/members/"+member, api.ProfilePatch{Color: &red}, nil)

@@ -24,6 +24,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/agents"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
+	"github.com/kumoSleeping/iridium/internal/colorseq"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/deliver"
@@ -146,6 +147,7 @@ type Server struct {
 	packs    *packs.Shelf
 	packsMu  sync.Mutex
 	packPuts sync.Mutex
+	colors   colorseq.Palette
 	// ConfigPath is where PUT /v1/internal/public saves public.origin; "" saves it nowhere.
 	ConfigPath string
 	// Updater, if set, serves /v1/internal/update and carries the state "update".
