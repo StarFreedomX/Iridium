@@ -683,10 +683,20 @@ func endRuntimes(logf func(string, ...any)) {
 	}
 }
 
-// leftServer is the server a runtime that ended left running here ("" none, 0): its record's
-// process, alive, and a server answering on this config's socket. The record is left for
-// Running to remove.
+// leftServer is the server a runtime that ended left running here (0: none): when the answering
+// daemon reports its PID over the local socket, adopt it only if it is runtime-managed (never a
+// user's foreground `ir serve`); older daemons that omit PID fall back to the ended runtime record.
 func leftServer(ask func() (api.UpdateState, error)) int {
+	st, err := ask()
+	if err != nil {
+		return 0
+	}
+	if st.PID > 0 {
+		if st.Managed && st.PID != os.Getpid() && alive(st.PID) {
+			return st.PID
+		}
+		return 0
+	}
 	d, err := runDir()
 	if err != nil {
 		return 0
@@ -699,9 +709,7 @@ func leftServer(ask func() (api.UpdateState, error)) int {
 			continue
 		}
 		if !alive(r.PID) && r.ServerPID != 0 && alive(r.ServerPID) {
-			if _, err := ask(); err == nil {
-				return r.ServerPID
-			}
+			return r.ServerPID
 		}
 	}
 	return 0

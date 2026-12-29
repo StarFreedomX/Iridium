@@ -17,6 +17,10 @@ type UpdateState struct {
 	// Phase: idle, checking, downloading, restarting or failed (Error says why).
 	Phase string `json:"phase"`
 	Error string `json:"error,omitempty"`
+	// PID and Managed are populated only on bare local-socket requests so a runtime can adopt an
+	// orphaned managed daemon without touching a user's foreground `ir serve`.
+	PID     int  `json:"pid,omitempty"`
+	Managed bool `json:"managed,omitempty"`
 }
 
 // ApplyUpdate is POST /v1/internal/update. Force installs the latest even when it is not newer (a dev

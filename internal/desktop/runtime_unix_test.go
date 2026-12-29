@@ -134,6 +134,23 @@ func TestLeftServer(t *testing.T) {
 	if got := leftServer(answers); got != 0 {
 		t.Fatalf("runtime alive: %d", got)
 	}
+	(&Record{Kind: "runtime", PID: server.Process.Pid}).remove()
+
+	// Socket pid + managed adopts an orphaned runtime server even with no run/ record (or after
+	// self-update changed its PID), and leaves a foreground `ir serve` (managed=false) alone.
+	managed := func() (api.UpdateState, error) {
+		return api.UpdateState{Current: "v1", PID: server.Process.Pid, Managed: true}, nil
+	}
+	if got := leftServer(managed); got != server.Process.Pid {
+		t.Fatalf("managed socket orphan without record: %d, want %d", got, server.Process.Pid)
+	}
+	(&Record{Kind: "runtime", PID: gone.Process.Pid, ServerPID: server.Process.Pid}).save(nil)
+	foreground := func() (api.UpdateState, error) {
+		return api.UpdateState{Current: "v1", PID: server.Process.Pid, Managed: false}, nil
+	}
+	if got := leftServer(foreground); got != 0 {
+		t.Fatalf("foreground serve adopted: %d, want 0", got)
+	}
 }
 
 // TestEndRuntimes: a runtime that starts ends the others running here (otae-c #1148), not one a

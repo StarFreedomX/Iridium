@@ -5268,6 +5268,12 @@ export interface UpdateState {
    */
   phase: string;
   error?: string;
+  /**
+   * PID and Managed are populated only on bare local-socket requests so a runtime can adopt an
+   * orphaned managed daemon without touching a user's foreground `ir serve`.
+   */
+  pid?: number /* int */;
+  managed?: boolean;
 }
 /**
  * ApplyUpdate is POST /v1/internal/update. Force installs the latest even when it is not newer (a dev

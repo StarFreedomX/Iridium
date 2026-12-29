@@ -65,6 +65,47 @@ func TestRuntimeUpdate(t *testing.T) {
 	}
 }
 
+func TestUpdateStateSocketPIDAndManaged(t *testing.T) {
+	s, _, _ := setup(t)
+	was := runtimeManaged
+	t.Cleanup(func() { runtimeManaged = was })
+
+	local, web := s.Handler(true), s.Handler(false)
+	get := func(h http.Handler, agent bool) api.UpdateState {
+		t.Helper()
+		r := httptest.NewRequest("GET", "http://127.0.0.1/v1/internal/update", nil)
+		if agent {
+			r.Header.Set(HeaderAgent, "1")
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET /v1/internal/update = %d", w.Code)
+		}
+		var st api.UpdateState
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	runtimeManaged = func() bool { return true }
+	if st := get(local, false); st.PID != os.Getpid() || !st.Managed {
+		t.Fatalf("local bare managed: %+v", st)
+	}
+	if st := get(web, false); st.PID != 0 || st.Managed {
+		t.Fatalf("web request leaked pid/managed: %+v", st)
+	}
+	if st := get(local, true); st.PID != 0 || st.Managed {
+		t.Fatalf("agent request leaked pid/managed: %+v", st)
+	}
+
+	runtimeManaged = func() bool { return false }
+	if st := get(local, false); st.PID != os.Getpid() || st.Managed {
+		t.Fatalf("local bare foreground serve: %+v", st)
+	}
+}
+
 // daemon is one run of the daemon on a state that outlives it.
 type daemon struct {
 	base string

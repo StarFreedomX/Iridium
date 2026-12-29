@@ -509,7 +509,7 @@ agent 调 `ir invite` 或发起凭据请求时秘密不进它的对话：变成�
 
 | 请求 | 正文 → 回答 | 说明 |
 |---|---|---|
-| `GET /v1/internal/update` | → `UpdateState` | 现在的版本、最新版本和说明、`size`（下载多大）、`available`、`phase`（`idle`、`checking`、`downloading`（`got` 是下了多少）、`restarting`、`failed`）。携带状态 `update` 是同一份 |
+| `GET /v1/internal/update` | → `UpdateState` | 现在的版本、最新版本和说明、`size`（下载多大）、`available`、`phase`（`idle`、`checking`、`downloading`（`got` 是下了多少）、`restarting`、`failed`）；经本机 Unix socket 的裸连接还带 `pid`（当前进程号）与 `managed`（是否由 `ir run` 拉起）。携带状态 `update` 是同一份 |
 | `POST /v1/internal/update/check` | → `UpdateState` | 马上查一次，不下载。设置 › Iridium 每次打开都调一次（有管理权、有更新源时） |
 | `POST /v1/internal/update` | `ApplyUpdate` → `UpdateState` | 设置里的“更新”（仅 `Admin` 本人或本机入口）：现在下（核对 sha256、跑一次 `iridium version` 看版本对不对），原子替换二进制（换下的留在旁边，叫 `iridium.prev`）、重启服务。新版要升库时，先把库复制成 `iridium.db.v<旧版本号>.bak`。回滚：放回这两个文件。没有更新的（`force` 除外）回 409。安装已发布的新版本时，同时通知启用了同步更新的在线节点 |
 | `POST /v1/internal/update/runtime?pid=123&version=b.1a2b3c4` | → 204 | 仅本机 socket 的主机身份，限非 agent。运行时接管服务器后请求原地重启。`pid`（整数）须为该服务器进程号，`version`（字符串）须为磁盘上已安装的新版本。更新器忙回 503，不匹配回 409 |
