@@ -19,14 +19,14 @@ import (
 
 func intPtr(v int) *int { return &v }
 
-func TestQuotaLimitSmoothPreReleaseAndUnlock(t *testing.T) {
+func TestQuotaLimitLinearPreReleaseAndUnlock(t *testing.T) {
 	now := time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC)
 	end := now.Add(7 * 24 * time.Hour)
 	w := api.QuotaWindow{Group: "weekly", Percent: 0, ResetsAt: end.UnixMilli()}
 	rule := config.QuotaLimit{
 		Agent: "claude",
 		Group: "weekly",
-		Mode:  "smooth",
+		Mode:  "linear",
 		Caps:  config.QuotaCaps{All: intPtr(40)},
 	}
 
@@ -47,21 +47,21 @@ func TestQuotaLimitSmoothPreReleaseAndUnlock(t *testing.T) {
 		t.Fatalf("at day 6 limit = %+v, want 40", res6.state)
 	}
 
-	// At reset with 6% used (above 5.71%): blocked briefly until smooth curve crosses 6%.
+	// At reset with 6% used (above 5.71%): blocked briefly until linear curve crosses 6%.
 	w6 := w
 	w6.Percent = 6
 	resB := evalWindowLimit(rule, w6, now, "master", 0, 0, nil)
 	if !resB.breached || resB.unlockAt <= now.UnixMilli() || resB.unlockAt >= end.UnixMilli() {
-		t.Fatalf("expected early smooth unlock before reset, got breached=%v unlockAt=%d now=%d end=%d",
+		t.Fatalf("expected early linear unlock before reset, got breached=%v unlockAt=%d now=%d end=%d",
 			resB.breached, resB.unlockAt, now.UnixMilli(), end.UnixMilli())
 	}
 
-	// Dual breach: basic unlocks earlier (smooth 10% used / 40% cap), all unlocks at reset (exceeded full cap).
+	// Dual breach: basic unlocks earlier (linear 10% used / 40% cap), all unlocks at reset (exceeded full cap).
 	// Latest unlockAt must win.
 	ruleDual := config.QuotaLimit{
 		Agent: "claude",
 		Group: "weekly",
-		Mode:  "smooth",
+		Mode:  "linear",
 		Caps:  config.QuotaCaps{Basic: intPtr(40), All: intPtr(50)},
 	}
 	wDual := api.QuotaWindow{Group: "weekly", Percent: 55, ResetsAt: end.UnixMilli()}
@@ -253,6 +253,26 @@ func TestQuotaLimitsPermissionsSharesAndGating(t *testing.T) {
 		t.Fatalf("expected Link share with Terminal=peer-user Via=link-east ~20%%, got %+v", qAgents.Agents)
 	}
 
+	// POST /v1/internal/quota/refresh must also preserve Shares (not wipe colored bars to gray).
+	var qRef api.Quota
+	if code := master.do("POST", "/v1/internal/quota/refresh", api.QuotaRefresh{Agent: api.AgentOpenCode}, &qRef); code != http.StatusOK {
+		t.Fatalf("POST quota/refresh = %d", code)
+	}
+	var foundRefShare bool
+	for _, ag := range qRef.Agents {
+		if ag.Agent != api.AgentClaude {
+			continue
+		}
+		for _, w := range ag.Windows {
+			if w.Group == "weekly" && w.Model == "" && len(w.Shares) > 0 {
+				foundRefShare = true
+			}
+		}
+	}
+	if !foundRefShare {
+		t.Fatalf("POST quota/refresh dropped Shares on cached windows: %+v", qRef.Agents)
+	}
+
 	// Check unified backend Shares on GET /v1/internal/quota?scope=used.
 	var qUsed api.Quota
 	if code := master.do("GET", "/v1/internal/quota?scope=used", nil, &qUsed); code != http.StatusOK {
@@ -383,19 +403,19 @@ func TestQuotaLimitSlashCommandsAndAtomicUpsert(t *testing.T) {
 		t.Fatalf("single-rule upserts clobbered each other: got %+v", st.QuotaLimits)
 	}
 
-	// Backend must stamp SmoothProgress on non-session windows.
+	// Backend must stamp LinearProgress on non-session windows.
 	var q api.Quota
 	l.want(http.StatusOK, "socket", "GET", "/v1/internal/quota", nil, &q)
-	var gotSmooth float64
+	var gotLinear float64
 	for _, ag := range q.Agents {
 		for _, w := range ag.Windows {
-			if w.Group == "weekly" && w.SmoothProgress > 0 {
-				gotSmooth = w.SmoothProgress
+			if w.Group == "weekly" && w.LinearProgress > 0 {
+				gotLinear = w.LinearProgress
 			}
 		}
 	}
-	if gotSmooth <= 0 {
-		t.Fatalf("expected backend SmoothProgress > 0 on weekly window, got %+v", q)
+	if gotLinear <= 0 {
+		t.Fatalf("expected backend LinearProgress > 0 on weekly window, got %+v", q)
 	}
 
 	// #150.1: Per-driver LocalCommand only allows genuine non-turn local commands and never lets

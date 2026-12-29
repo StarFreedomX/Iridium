@@ -576,9 +576,9 @@ export interface QuotaWindow {
    */
   shares?: QuotaShare[];
   /**
-   * SmoothProgress: backend-computed smooth release ratio (0..1) for this window.
+   * LinearProgress: backend-computed linear release ratio (0..1) for this window.
    */
-  smoothProgress?: number /* float64 */;
+  linearProgress?: number /* float64 */;
   /**
    * Limit: live effective quota limit state for the requesting viewer, when a limit applies.
    */
@@ -596,7 +596,7 @@ export interface QuotaShare {
  * QuotaLimitState is the server-computed effective limit state for one viewer on one window.
  */
 export interface QuotaLimitState {
-  mode: string; // "step" | "smooth"
+  mode: string; // "step" | "linear"
   veilPercent: number /* float64 */; // 0..100 visual start of the outer blocker veil
   tier: string; // governing tier: "basic" | "admin" | "all"
   limitPercent?: number /* float64 */; // real effective cap for Tier (never VeilPercent)
@@ -5002,7 +5002,7 @@ export interface QuotaLimit {
   account?: string;
   group: string;
   model?: string;
-  mode: string; // "off" | "step" | "smooth"
+  mode: string; // "off" | "step" | "linear"
   overdraftPercent?: number /* int */;
   caps?: QuotaCaps;
 }

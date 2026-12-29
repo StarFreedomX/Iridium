@@ -1293,7 +1293,7 @@ function AgentKind({ a, missing, modes, at, program, read, quotas = [], hideTitl
 
 const GRACE_STEPS = [0, 3, 5, 10, 15] as const;
 type LimitTier = "basic" | "admin" | "all";
-type LimitWindowOpt = { key: string; provider: string; account: string; group: string; model: string; label: string; smoothProgress?: number };
+type LimitWindowOpt = { key: string; provider: string; account: string; group: string; model: string; label: string; linearProgress?: number };
 
 const limitRuleKey = (r: { agent: string; provider?: string; account?: string; group: string; model?: string }) =>
   `${r.agent}\u0000${r.provider ?? ""}\u0000${r.account ?? ""}\u0000${r.group}\u0000${r.model ?? ""}`;
@@ -1322,7 +1322,7 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
         group: w.group,
         model: w.model ?? "",
         label: windowName(agent, w, q.provider),
-        smoothProgress: w.smoothProgress,
+        linearProgress: w.linearProgress,
       });
     }
   }
@@ -1362,7 +1362,7 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
     );
   const existing = findRule(rules);
 
-  const mode = (existing?.mode === "step" || existing?.mode === "smooth" ? existing.mode : "off") as "off" | "step" | "smooth";
+  const mode = (existing?.mode === "step" || existing?.mode === "linear" ? existing.mode : "off") as "off" | "step" | "linear";
   const caps = existing?.caps ?? {};
   const overdraft = existing?.overdraftPercent ?? 0;
   const storedCap = caps[tier];
@@ -1399,7 +1399,7 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
 
   const baseRule = (): QuotaLimit => {
     const latest = findRule(qc.getQueryData<Settings>(["settings"])?.quotaLimits ?? rules);
-    const m = (latest?.mode === "step" || latest?.mode === "smooth" ? latest.mode : "off") as "off" | "step" | "smooth";
+    const m = (latest?.mode === "step" || latest?.mode === "linear" ? latest.mode : "off") as "off" | "step" | "linear";
     return {
       agent,
       provider: activeWin.provider || undefined,
@@ -1412,7 +1412,7 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
     };
   };
 
-  const setMode = (nextMode: "off" | "step" | "smooth") => {
+  const setMode = (nextMode: "off" | "step" | "linear") => {
     setLiveCap(null);
     saveRule({ ...baseRule(), mode: nextMode });
   };
@@ -1430,9 +1430,9 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
     saveRule({ ...baseRule(), overdraftPercent: Number(v) });
   };
 
-  const smoothNow =
-    mode === "smooth" && shownCap !== undefined && activeWin.smoothProgress !== undefined
-      ? Math.round(shownCap * activeWin.smoothProgress)
+  const linearNow =
+    mode === "linear" && shownCap !== undefined && activeWin.linearProgress !== undefined
+      ? Math.round(shownCap * activeWin.linearProgress)
       : undefined;
 
   return (
@@ -1445,7 +1445,7 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
           options={[
             { value: "off", label: t("quota.limitOff") },
             { value: "step", label: t("quota.limitStep") },
-            { value: "smooth", label: t("quota.limitSmooth") },
+            { value: "linear", label: t("quota.limitLinear") },
           ]}
         />
       </Field>
@@ -1475,7 +1475,7 @@ function AgentQuotaLimits({ agent, quotas, rules }: { agent: Agent; quotas: Agen
                 ]}
               />
               <span className="flex shrink-0 items-baseline gap-1.5 tabular-nums">
-                {smoothNow !== undefined && <span className="text-xs text-ink-3">{t("quota.limitNow", { n: smoothNow })}</span>}
+                {linearNow !== undefined && <span className="text-xs text-ink-3">{t("quota.limitNow", { n: linearNow })}</span>}
                 <span className={cn("text-sm font-medium", shownCap === undefined ? "text-ink-3" : "text-ink")}>
                   {shownCap === undefined ? t("quota.unlimited") : `${shownCap}%`}
                 </span>

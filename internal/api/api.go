@@ -494,8 +494,8 @@ type QuotaWindow struct {
 	Cached bool `json:"cached,omitempty"`
 	// Shares: per-terminal percentage breakdown of Percent computed by the server (Terminal "" = other).
 	Shares []QuotaShare `json:"shares,omitempty"`
-	// SmoothProgress: backend-computed smooth release ratio (0..1) for this window.
-	SmoothProgress float64 `json:"smoothProgress,omitempty"`
+	// LinearProgress: backend-computed linear release ratio (0..1) for this window.
+	LinearProgress float64 `json:"linearProgress,omitempty"`
 	// Limit: live effective quota limit state for the requesting viewer, when a limit applies.
 	Limit *QuotaLimitState `json:"limit,omitempty"`
 }
@@ -509,7 +509,7 @@ type QuotaShare struct {
 
 // QuotaLimitState is the server-computed effective limit state for one viewer on one window.
 type QuotaLimitState struct {
-	Mode             string   `json:"mode"`                       // "step" | "smooth"
+	Mode             string   `json:"mode"`                       // "step" | "linear"
 	VeilPercent      float64  `json:"veilPercent"`                // 0..100 visual start of the outer blocker veil
 	Tier             string   `json:"tier"`                       // governing tier: "basic" | "admin" | "all"
 	LimitPercent     *float64 `json:"limitPercent,omitempty"`     // real effective cap for Tier (never VeilPercent)

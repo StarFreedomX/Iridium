@@ -1055,7 +1055,7 @@ export const zh = {
   "quota.limit": "额度上限",
   "quota.limitOff": "关",
   "quota.limitStep": "阶段",
-  "quota.limitSmooth": "线性",
+  "quota.limitLinear": "线性",
   "quota.tierBasic": "成员",
   "quota.tierAdmin": "管理员",
   "quota.tierAll": "全部",

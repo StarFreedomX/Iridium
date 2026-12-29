@@ -18,9 +18,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
-// smoothPreRelease releases one day's worth of a smooth quota cap right at window reset so a
+// linearPreRelease releases one day's worth of a linear quota cap right at window reset so a
 // freshly reset window never blocks everyone (including Master) at 0% elapsed.
-const smoothPreRelease = 24 * time.Hour
+const linearPreRelease = 24 * time.Hour
 
 var errMasterOnly = fault.New(fault.Forbidden, "only Master may change quota limits")
 
@@ -82,7 +82,7 @@ func cleanQuotaLimits(in []api.QuotaLimit) ([]config.QuotaLimit, error) {
 		switch mode {
 		case "", "off":
 			mode = "off"
-		case "step", "smooth":
+		case "step", "linear":
 		default:
 			return nil, fmt.Errorf("quotaLimits: invalid mode %q", r.Mode)
 		}
@@ -177,7 +177,7 @@ func upsertQuotaLimit(existing []config.QuotaLimit, single api.QuotaLimit) ([]co
 }
 
 func isRuleActive(r config.QuotaLimit) bool {
-	return (r.Mode == "step" || r.Mode == "smooth") && (r.Caps.Basic != nil || r.Caps.Admin != nil || r.Caps.All != nil)
+	return (r.Mode == "step" || r.Mode == "linear") && (r.Caps.Basic != nil || r.Caps.Admin != nil || r.Caps.All != nil)
 }
 
 func matchQuotaRule(rules []config.QuotaLimit, agent api.Agent, provider, account string, w api.QuotaWindow) (config.QuotaLimit, bool) {
@@ -294,18 +294,18 @@ func windowSpanBounds(w api.QuotaWindow, now time.Time) (start, end int64, ok bo
 	return start, end, true
 }
 
-func smoothProgress(nowMs, startMs, endMs int64) float64 {
+func linearProgress(nowMs, startMs, endMs int64) float64 {
 	span := float64(endMs - startMs)
 	if span <= 0 {
 		return 1
 	}
-	pre := math.Min(float64(smoothPreRelease.Milliseconds()), span)
+	pre := math.Min(float64(linearPreRelease.Milliseconds()), span)
 	elapsed := math.Max(0, float64(nowMs-startMs))
 	p := (elapsed + pre) / span
 	return clampFloat(p, 0, 1)
 }
 
-func smoothUnlockAt(nowMs, startMs, endMs int64, capPct, used float64) int64 {
+func linearUnlockAt(nowMs, startMs, endMs int64, capPct, used float64) int64 {
 	if capPct <= 0 || used >= capPct {
 		return endMs
 	}
@@ -313,7 +313,7 @@ func smoothUnlockAt(nowMs, startMs, endMs int64, capPct, used float64) int64 {
 	if span <= 0 {
 		return endMs
 	}
-	pre := math.Min(float64(smoothPreRelease.Milliseconds()), span)
+	pre := math.Min(float64(linearPreRelease.Milliseconds()), span)
 	t := startMs + int64(math.Ceil((used/capPct)*span-pre))
 	if t <= nowMs {
 		t = nowMs + time.Minute.Milliseconds()
@@ -357,8 +357,8 @@ func evalWindowLimit(r config.QuotaLimit, w api.QuotaWindow, now time.Time, view
 	startMs, endMs, ok := windowSpanBounds(w, now)
 	nowMs := now.UnixMilli()
 	progress := 1.0
-	if r.Mode == "smooth" && ok {
-		progress = smoothProgress(nowMs, startMs, endMs)
+	if r.Mode == "linear" && ok {
+		progress = linearProgress(nowMs, startMs, endMs)
 	}
 	effCap := func(p *int) *float64 {
 		if p == nil {
@@ -391,8 +391,8 @@ func evalWindowLimit(r config.QuotaLimit, w api.QuotaWindow, now time.Time, view
 		if !ok {
 			return w.ResetsAt
 		}
-		if r.Mode == "smooth" && capRaw != nil {
-			return smoothUnlockAt(nowMs, startMs, endMs, float64(*capRaw), used)
+		if r.Mode == "linear" && capRaw != nil {
+			return linearUnlockAt(nowMs, startMs, endMs, float64(*capRaw), used)
 		}
 		return endMs
 	}
@@ -522,14 +522,14 @@ func evalWindowLimit(r config.QuotaLimit, w api.QuotaWindow, now time.Time, view
 // annotateQuota is the single backend path that computes per-window OtherTokens, per-source Shares,
 // and viewer-scoped QuotaLimitState from one QuotaUsageBetween query.
 func (s *Server) annotateQuota(ctx context.Context, q *api.Quota, now time.Time, viewerTier string, belongs func(terminal, via string) bool, includeShares bool, sessionID string) error {
-	// Stamp backend smooth progress on every non-session window so Settings never duplicates the formula.
+	// Stamp backend linear progress on every non-session window so Settings never duplicates the formula.
 	nowMs := now.UnixMilli()
 	for ai := range q.Agents {
 		for wi := range q.Agents[ai].Windows {
 			w := &q.Agents[ai].Windows[wi]
 			if w.Group != "session" {
 				if startMs, endMs, ok := windowSpanBounds(*w, now); ok {
-					w.SmoothProgress = math.Round(smoothProgress(nowMs, startMs, endMs)*10000) / 10000
+					w.LinearProgress = math.Round(linearProgress(nowMs, startMs, endMs)*10000) / 10000
 				}
 			}
 		}

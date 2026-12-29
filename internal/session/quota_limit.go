@@ -63,7 +63,6 @@ func (e *QuotaLimitError) Notice(lang string, now time.Time) string {
 	return head
 }
 
-
 func tierLabelZh(tier string) string {
 	switch tier {
 	case "basic":
@@ -123,23 +122,14 @@ func QuotaStopReason(grace bool) string {
 	return "quota_limit"
 }
 
-// FormatQuotaStopText returns the fallback plain-text stop description (used in stored message text
-// for CLI/Satori/agents; the web UI localizes directly from the structured event fields).
-func FormatQuotaStopText(grace bool, tier string, capPct *int, lang string) string {
+// FormatQuotaStopText returns the fallback Chinese plain-text stop description (stored in channel
+// message text for CLI/Satori/agents; the web UI localizes EN/ZH from the structured event fields).
+func FormatQuotaStopText(grace bool, tier string, capPct *int) string {
 	if grace {
-		if lang == "en" {
-			return "reached task grace · turn stopped"
-		}
 		return "已达任务宽限 · 回合已停止"
 	}
 	if tier != "" && capPct != nil {
-		if lang == "en" {
-			return fmt.Sprintf("reached %s limit %d%% · turn stopped", tierLabelEn(tier), *capPct)
-		}
 		return fmt.Sprintf("已达%s上限 %d%% · 回合已停止", tierLabelZh(tier), *capPct)
-	}
-	if lang == "en" {
-		return "reached quota limit · turn stopped"
 	}
 	return "已达额度上限 · 回合已停止"
 }

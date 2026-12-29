@@ -174,18 +174,20 @@ func TestHardCutSingleUnifiedNotice(t *testing.T) {
 func TestQuotaAndLimitBackDeduplicatedInSameChannel(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := newRig(t)
-		g.channel("c1", 0, "a")
+		g.channel("c1", 0, "a", "b")
 		g.withFacts("a")
+		g.withFacts("b")
 
-		// First record a provider-exhausted wait in c1.
-		providerResets := time.Now().Add(2 * time.Hour).UnixMilli()
+		// #178 3-step repro:
+		// 1. Agent "a" hits real provider quota exhaustion (3 days away).
+		providerResets := time.Now().Add(72 * time.Hour).UnixMilli()
 		g.called("a", "t-prov", "c1", 1)
 		g.notice("a", "t-prov", session.Notice{Kind: session.NoticeTurnStart})
 		g.notice("a", "t-prov", session.Notice{Kind: session.NoticeQuota, Resets: providerResets})
 		g.notice("a", "t-prov", session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
 
-		// Then a Master quota-limit refusal arrives in the SAME channel c1.
-		limitResets := time.Now().Add(3 * time.Hour).UnixMilli()
+		// 2. Another message arrives in c1 and is refused by a Master quota limit.
+		limitResets := time.Now().Add(2 * time.Hour).UnixMilli()
 		g.ss.fail["a"] = &session.QuotaLimitError{
 			Window: "7 天", Tier: "basic", LimitPercent: 20, UsedPercent: 20,
 			UnlockAt: limitResets, Text: "7 天 · 已达成员上限 20%",
@@ -195,16 +197,40 @@ func TestQuotaAndLimitBackDeduplicatedInSameChannel(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// Must keep only ONE pure-quota back in c1 (not both provider and limit waits).
+		// Must keep ONLY ONE back in c1, and it must remain the provider-exhausted wait (QuotaLimit=false).
 		l, ok := g.r.ledger.SessionLedger("a")
-		if !ok || l.Back == nil {
-			t.Fatalf("expected 1 back in c1, got %+v", l.Back)
+		if !ok || l.Back == nil || l.Back.Next != nil {
+			t.Fatalf("expected exactly 1 back in c1, got %+v", l.Back)
 		}
-		if l.Back.Next != nil {
-			t.Fatalf("expected deduplicated single back in c1, got second entry %+v", l.Back.Next)
+		if l.Back.QuotaLimit || l.Back.At != providerResets {
+			t.Fatalf("provider-exhausted wait must not be overwritten by quota-limit wait: got %+v", l.Back)
 		}
-		if !l.Back.QuotaLimit || l.Back.At != limitResets {
-			t.Fatalf("expected latest quota-limit back, got %+v", l.Back)
+
+		// 3. Master turns off / relaxes limits: "a" must NOT wake 3 days early.
+		delete(g.ss.fail, "a")
+		g.r.WakeQuotaBacks(func(id, payer, via string) bool { return true })
+		synctest.Wait()
+		if got := g.ss.given("a"); len(got) != 0 {
+			t.Fatalf("provider-exhausted agent must NOT be woken by limit change, got %+v", got)
+		}
+
+		// Reverse direction: a quota-limit wait IS replaced cleanly by a real provider-exhausted wait (still only 1 entry).
+		g.ss.fail["b"] = &session.QuotaLimitError{
+			Window: "7 天", Tier: "basic", LimitPercent: 20, UsedPercent: 20,
+			UnlockAt: limitResets, Text: "7 天 · 已达成员上限 20%",
+		}
+		seq2 := g.say("c1", "n1/member-1", "member-1", "@b 继续")
+		if _, err := g.r.Deliver(t.Context(), Delivery{Channel: "c1", To: "b", Seq: seq2, Said: "@b 继续", From: "n1/member-1"}); err != nil {
+			t.Fatal(err)
+		}
+		delete(g.ss.fail, "b")
+		g.called("b", "t-prov2", "c1", 2)
+		g.notice("b", "t-prov2", session.Notice{Kind: session.NoticeTurnStart})
+		g.notice("b", "t-prov2", session.Notice{Kind: session.NoticeQuota, Resets: providerResets})
+		g.notice("b", "t-prov2", session.Notice{Kind: session.NoticeTurnEnd, Failed: "You've hit your limit"})
+		lb, ok := g.r.ledger.SessionLedger("b")
+		if !ok || lb.Back == nil || lb.Back.Next != nil || lb.Back.QuotaLimit || lb.Back.At != providerResets {
+			t.Fatalf("expected single provider-exhausted back for b, got %+v", lb.Back)
 		}
 	})
 }

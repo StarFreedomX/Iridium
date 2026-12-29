@@ -475,7 +475,7 @@ func silentWords(why string, q quotaMark, seq int64, ev *channel.Event) string {
 			ev.Tier = q.tier
 			ev.Limit = q.cap
 		}
-		label := session.FormatQuotaStopText(q.grace, q.tier, q.cap, "zh")
+		label := session.FormatQuotaStopText(q.grace, q.tier, q.cap)
 		if q.resets > 0 {
 			ev.Resets = q.resets
 			return fmt.Sprintf("%s，%s 恢复（#%d）", label, formatResetTime(q.resets, time.Now()), seq)

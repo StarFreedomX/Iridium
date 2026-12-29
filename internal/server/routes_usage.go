@@ -516,6 +516,6 @@ func (s *Server) quotaRefresh(w http.ResponseWriter, r *http.Request) {
 		s.logf("server: quota of %s: %v", req.Agent, err)
 	}
 	out := s.m.Quota()
-	_ = s.annotateQuota(r.Context(), &out, time.Now(), s.tierOfCaller(callerOf(r)), nil, false, "")
+	_ = s.annotateQuota(r.Context(), &out, time.Now(), s.tierOfCaller(callerOf(r)), nil, true, "")
 	reply(w, http.StatusOK, out)
 }

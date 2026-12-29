@@ -72,7 +72,7 @@ type QuotaLimit struct {
 	Account          string    `json:"account,omitempty"`
 	Group            string    `json:"group"`
 	Model            string    `json:"model,omitempty"`
-	Mode             string    `json:"mode"` // "off" | "step" | "smooth"
+	Mode             string    `json:"mode"` // "off" | "step" | "linear"
 	OverdraftPercent int       `json:"overdraftPercent,omitempty"`
 	Caps             QuotaCaps `json:"caps,omitzero"`
 }

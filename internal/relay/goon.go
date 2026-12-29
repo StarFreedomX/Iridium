@@ -102,6 +102,16 @@ func (r *Relay) quotaNotice(n session.Notice) {
 	if !had {
 		l = r.continuationLedger(id)
 	}
+	now := time.Now().UnixMilli()
+	if n.QuotaLimit {
+		// Never replace an active provider-exhausted wait in the same channel with a Master quota-limit
+		// wait: raising or disabling limits later must not wake an agent whose provider quota is still gone.
+		for b := l.Back; b != nil; b = b.Next {
+			if isQuotaBack(*b) && !b.QuotaLimit && b.Channel == c.Channel && backDue(*b) > now {
+				return
+			}
+		}
+	}
 	// Replace earlier pure-quota waits in the same channel, keeping this turn's own entry so
 	// re-entering saveBack preserves its fixed ResumeInput; leave other channels and non-quota waits.
 	for link := &l.Back; *link != nil; {
@@ -142,6 +152,12 @@ func (r *Relay) saveQuotaLimitBack(id, ch string, seq int64, at int64, payer, pa
 	l, had := r.ledger.SessionLedger(id)
 	if !had {
 		l = r.continuationLedger(id)
+	}
+	now := time.Now().UnixMilli()
+	for b := l.Back; b != nil; b = b.Next {
+		if isQuotaBack(*b) && !b.QuotaLimit && b.Channel == ch && backDue(*b) > now {
+			return
+		}
 	}
 	for link := &l.Back; *link != nil; {
 		b := **link

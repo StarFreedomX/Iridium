@@ -57,11 +57,11 @@ func (s *Store) AddQuotaReadings(q api.AgentQuota, login string) error {
 
 // QuotaUsage holds the tokens and cost consumed on this executor in one minute bucket by one source and model.
 type QuotaUsage struct {
-	At                                      int64
-	Terminal, Via, Agent, Model             string
-	Input, Output, CacheRead, CacheWrite    int64
-	Tokens                                  int64
-	CostUSD                                 float64
+	At                                   int64
+	Terminal, Via, Agent, Model          string
+	Input, Output, CacheRead, CacheWrite int64
+	Tokens                               int64
+	CostUSD                              float64
 }
 
 // QuotaUsageBetween groups one bounded read into 1-minute buckets aligned to start so exact
