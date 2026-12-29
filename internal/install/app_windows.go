@@ -188,6 +188,7 @@ func PlaceApp(launch bool) error {
 	// except user-created desktop or pinned taskbar shortcuts that still point at the legacy directory.
 	if isManaged(filepath.Dir(self)) {
 		_ = fixLegacyShortcuts(self)
+		_ = retireLegacyExe(self)
 		return nil
 	}
 	dbSchema, ownSchema, newer := CheckDatabase("")
@@ -221,6 +222,7 @@ func PlaceApp(launch bool) error {
 			return err
 		}
 		_ = fixLegacyShortcuts(dst)
+		_ = retireLegacyExe(dst)
 		_ = writeInnoDisplayVersion()
 		if launch && !strings.EqualFold(filepath.Clean(self), dst) {
 			cmd := exec.Command(dst, os.Args[1:]...)
@@ -255,6 +257,7 @@ func PlaceApp(launch bool) error {
 		return err
 	}
 	_ = fixLegacyShortcuts(dst)
+	_ = retireLegacyExe(dst)
 	if launch && !installed {
 		cmd := exec.Command(dst, os.Args[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
@@ -342,13 +345,8 @@ func CompleteManagedSetup(prefix string) error {
 	if err := moveTask("iridium", dst); err != nil {
 		return err
 	}
-	if legacy, err := legacyAppDir(); err == nil && !strings.EqualFold(filepath.Clean(legacy), prefix) {
-		// The old built-in installer put ir.cmd and PATH at the data root. Remove only those
-		// command-line entries; the renamed old binary may still back a running holder.
-		_ = os.Remove(filepath.Join(legacy, "ir.cmd"))
-		_ = userPath(legacy, false)
-	}
 	_ = fixLegacyShortcuts(dst)
+	_ = retireLegacyExe(dst)
 	return link(dst, prefix)
 }
 
@@ -372,6 +370,27 @@ func fixLegacyShortcuts(dst string) error {
 	return retargetLegacyLinks(legacyShortcutDirs(), legacyExe, dst, readShortcutTarget, func(file, to string) error {
 		return retargetShortcut(file, legacyExe, to)
 	})
+}
+
+func retireLegacyExe(dst string) error {
+	legacy, err := legacyAppDir()
+	if err != nil {
+		return nil
+	}
+	return retireLegacyBinary(
+		filepath.Join(legacy, exeName),
+		dst,
+		func() bool { return HasService("iridium") },
+		func(to string) error { return moveTask("iridium", to) },
+		func() (string, error) {
+			_, current, err := appTask("iridium")
+			return current, err
+		},
+		func(dir string) {
+			_ = os.Remove(filepath.Join(dir, "ir.cmd"))
+			_ = userPath(dir, false)
+		},
+	)
 }
 
 // runTask calls Task Scheduler without a console even after the GUI detached.
