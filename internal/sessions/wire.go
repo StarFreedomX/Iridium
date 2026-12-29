@@ -17,9 +17,9 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/files"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/pathsafe"
 	"github.com/kumoSleeping/iridium/internal/session"
-	"github.com/kumoSleeping/iridium/internal/store"
 	"github.com/kumoSleeping/iridium/internal/transcript"
 )
 
@@ -177,7 +177,7 @@ func errOf(err error) *Err {
 	switch {
 	case errors.Is(err, agent.ErrNoDefaultModel):
 		code = codeNoDefault
-	case errors.Is(err, store.ErrNickTaken):
+	case errors.Is(err, namepool.ErrNickTaken):
 		code = codeNickTaken
 	case errors.Is(err, session.ErrNotFound):
 		code = codeNotFound
@@ -227,7 +227,10 @@ func (e *Err) base() error {
 	case codeNoDefault:
 		return agent.ErrNoDefaultModel
 	case codeNickTaken:
-		return store.ErrNickTaken
+		if e.Text != "" {
+			return fault.Under(namepool.ErrNickTaken, fault.NickTaken, e.Text)
+		}
+		return namepool.ErrNickTaken
 	case codeNotFound:
 		return fmt.Errorf("%w (%s)", session.ErrNotFound, e.Text)
 	case codeNoBlock:

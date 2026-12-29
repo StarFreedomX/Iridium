@@ -12,10 +12,70 @@ import (
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 )
 
 // ErrNickTaken rejects an explicit choice of a name already in use.
-var ErrNickTaken = fault.New(fault.NickTaken, "name already in use")
+var ErrNickTaken = namepool.ErrNickTaken
+
+// AgentNames includes archived agents and excludes sessions without a name.
+func (s *Store) AgentNames() (map[string]string, error) {
+	return s.sessionTexts(`SELECT session, name FROM agent_names`)
+}
+
+// SetAgentCalled writes the agent's own name. SetAgentName writes a session title.
+func (s *Store) SetAgentCalled(id, name string) error {
+	return s.WithNameTx(id, func(tx namepool.Tx) error { return tx.Claim(name) })
+}
+
+// Claim is shared by automatic assignment, explicit names and clearing a name.
+func (p *poolTx) Claim(name string) error {
+	var far bool
+	if err := p.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM meta WHERE key=? AND value<>'')`, "far:"+p.id).Scan(&far); err != nil {
+		return err
+	}
+	if far {
+		return namepool.ErrFarNick
+	}
+	if err := p.st.checkName(p.tx, p.member, name); err != nil {
+		return err
+	}
+	var err error
+	if name == "" {
+		_, err = p.tx.Exec(`DELETE FROM agent_names WHERE session=?`, p.id)
+	} else {
+		_, err = p.tx.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET name = excluded.name`, p.id, name)
+	}
+	if err == nil {
+		p.claimed = true
+	}
+	return err
+}
+
+// SetChannelNick never creates a new member. The channel node owns this
+// nickname even when a different node hosts the agent.
+func (s *Store) SetChannelNick(channel, id, nick string) error {
+	member := ident.AgentOf(s.Node(), id)
+	err := s.Tx(func(tx *sql.Tx) error {
+		if err := s.checkName(tx, member, nick); err != nil {
+			return err
+		}
+		res, err := tx.Exec(`UPDATE channel_members SET nick = ? WHERE channel = ? AND member = ?`, nick, channel, member)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return fault.New(fault.NoSuchMember, "no such member")
+		}
+		return nil
+	})
+	if err == nil {
+		s.nameRevision.Add(1)
+	}
+	return err
+}
 
 // ActiveName is a local login (a person, a Bot), an active agent's name or its explicit channel nickname.
 type ActiveName struct {
@@ -91,7 +151,7 @@ func (s *Store) clearingNames(f func(*nameTx) error) error {
 	return err
 }
 
-// NameRevision changes when a pool assignment, restore or upgrade changes a cached name.
+// NameRevision invalidates cached names after assignments, renames, restores and upgrades.
 func (s *Store) NameRevision() uint64 { return s.nameRevision.Load() }
 
 // clearName releases only this agent's occurrences of a conflicting name.

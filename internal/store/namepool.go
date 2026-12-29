@@ -59,17 +59,6 @@ func (p *poolTx) Snapshot() (namepool.Snapshot, error) {
 	return p.st.poolSnapshot(p.tx, p.member)
 }
 
-func (p *poolTx) Claim(name string) error {
-	if err := p.st.checkName(p.tx, p.member, name); err != nil {
-		return err
-	}
-	if err := putAgentName(p.tx, p.id, name); err != nil {
-		return err
-	}
-	p.claimed = true
-	return nil
-}
-
 func (s *Store) WithNameTx(id string, f func(namepool.Tx) error) error {
 	p := poolTx{st: s, id: id, member: ident.AgentOf(s.Node(), id)}
 	err := s.Tx(func(tx *sql.Tx) error {

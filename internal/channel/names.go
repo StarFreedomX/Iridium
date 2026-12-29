@@ -4,8 +4,6 @@ import (
 	"cmp"
 
 	"github.com/kumoSleeping/iridium/internal/agents"
-	"github.com/kumoSleeping/iridium/internal/deliver"
-	"github.com/kumoSleeping/iridium/internal/ident"
 )
 
 // Name is the name session's agent chose ("" none yet). One another Iridium runs: the one it
@@ -76,31 +74,4 @@ func (s *Service) Named(channel string) ([]Member, error) {
 		}
 	}
 	return ms, nil
-}
-
-// SetName changes the name where the agent runs. Empty removes it.
-func (s *Service) SetName(session, name string) error {
-	if name != "" && !deliver.NickSyntax(name) {
-		return ErrNick
-	}
-	if _, far := s.far(session); far {
-		return ErrFarNick
-	}
-	defer s.changed()
-	return s.st.SetAgentCalled(session, name)
-}
-
-// SetMemberNick changes only the name used in this channel. Empty uses the agent's own name.
-func (s *Service) SetMemberNick(channel, session, nick string) error {
-	if nick != "" && !deliver.NickSyntax(nick) {
-		return ErrNick
-	}
-	if !s.In(channel, session) {
-		return ErrNoMember
-	}
-	if nick == s.Name(session) {
-		nick = ""
-	}
-	defer s.changed()
-	return s.st.SetMemberNick(channel, ident.AgentOf(s.st.Node(), session), nick)
 }

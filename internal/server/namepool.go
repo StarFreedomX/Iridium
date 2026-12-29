@@ -1,15 +1,12 @@
 package server
 
 import (
-	"errors"
 	"net/http"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
 	"github.com/kumoSleeping/iridium/internal/gate"
-	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -97,19 +94,10 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) assignNewAgentName(id string, req api.NewSession) error {
-	if !req.ForChannel {
-		if req.Nick != "" {
-			return s.ch.SetName(id, req.Nick)
-		}
+	if req.ForChannel && req.Nick == "" && s.ch.GiveName != nil {
 		return nil
 	}
-	if req.Nick == "" && s.ch.GiveName != nil {
-		return nil
-	}
-	draw, err := s.namePool.AssignNew(id, req.Nick)
-	if errors.Is(err, namepool.ErrInvalidNick) {
-		return channel.ErrNick
-	}
+	draw, err := s.namePool.AssignNew(id, req.Nick, req.ForChannel)
 	if err != nil {
 		return err
 	}

@@ -110,17 +110,55 @@ func TestNameConflictSuggestions(t *testing.T) {
 	t.Parallel()
 	l := start(t)
 	onlyNames(t, l)
-	id := l.agentOf(l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Keeper"}))
+	ch := l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: "Keeper"})
+	id := l.agentOf(ch)
 	l.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"OnlyCustom"}}, nil)
 	var refusal api.Error
 	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/self", api.ProfilePatch{Name: strp("Hina")}, &refusal)
 	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") {
 		t.Fatalf("name conflict: %+v", refusal)
 	}
+	// A rejected nickname must not turn off the agent's existing wake rule.
+	member := ident.AgentOf(l.s.self, id)
+	before, _ := l.s.memberRow(ch, member)
+	refusal = api.Error{}
+	l.want(409, "agent-in:"+id, "PATCH", "/v1/internal/channels/"+ch+"/members/self", api.MemberPatch{Nick: strp("Hina"), On: &[]api.Trigger{}}, &refusal)
+	after, _ := l.s.memberRow(ch, member)
+	if refusal.Code != "nick_taken" || !strings.Contains(refusal.Message, "OnlyCustom") || before.Triggers != after.Triggers {
+		t.Fatalf("nickname conflict: %+v; triggers %q -> %q", refusal, before.Triggers, after.Triggers)
+	}
 	var pool api.NamePool
 	l.want(200, "web", "GET", "/v1/internal/utils/names", nil, &pool)
 	if pool.Free != 1 || l.s.ch.Name(id) != "Keeper" {
 		t.Fatalf("after suggestions: %d free, name %q", pool.Free, l.s.ch.Name(id))
+	}
+}
+
+// The node hosting the agent checks its name and supplies the choices,
+// even when the caller and the channel are elsewhere.
+func TestLinkedNameConflictSuggestions(t *testing.T) {
+	t.Parallel()
+	host, room := start(t), start(t)
+	_, node := pairBoth(t, host, room)
+	onlyNames(t, host)
+	host.want(200, "web", "POST", "/v1/internal/utils/names", api.NamePoolAdd{Names: []string{"HostOnly"}}, nil)
+	ch := room.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(room.work), Nick: "Caller"})
+	own := room.agentOf(ch)
+	var ms api.ChannelMembers
+	room.want(200, "web", "POST", "/v1/internal/channels/"+ch+"/members", api.NewMember{Agent: api.AgentClaude, Node: node, Nick: "Guest"}, &ms)
+	i := slices.IndexFunc(ms.Members, func(m api.ChannelMember) bool { return m.Session != "" && m.Session != own })
+	if i < 0 {
+		t.Fatal("missing linked agent")
+	}
+	path := "/v1/internal/members/" + url.PathEscape(ms.Members[i].Member)
+	var refusal api.Error
+	room.want(409, "agent-in:"+own, "PATCH", path, api.ProfilePatch{Name: strp("Hina")}, &refusal)
+	if refusal.Code != "nick_taken" || !strings.HasSuffix(refusal.Message, "Suggestions: HostOnly") {
+		t.Fatalf("remote conflict: %+v", refusal)
+	}
+	room.want(409, "web", "PATCH", path, api.ProfilePatch{Name: strp("Hina")}, &refusal)
+	if refusal.Code != "nick_taken" || strings.Contains(refusal.Message, "Suggestions:") {
+		t.Fatalf("person's conflict: %+v", refusal)
 	}
 }
 
@@ -374,7 +412,7 @@ func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-leaked"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetName("peer-leaked", "LeakedPoolName"); err != nil {
+	if err := l.s.namePool.Rename("peer-leaked", "LeakedPoolName", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.Keep(droveKey("peer-leaked", "peerB"), "1"); err != nil {
@@ -385,7 +423,7 @@ func TestUpgradeArchiveReleasedPeerSessions(t *testing.T) {
 	if _, err := l.s.st.Show(string(api.AgentClaude), "peer-held"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.s.ch.SetName("peer-held", "HeldPoolName"); err != nil {
+	if err := l.s.namePool.Rename("peer-held", "HeldPoolName", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := l.s.st.Keep(droveKey("peer-held", "peerB"), "1"); err != nil {

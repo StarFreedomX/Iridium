@@ -14,9 +14,9 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/agent"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/route"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
@@ -361,8 +361,8 @@ func (l localSessions) PatchAgent(_ context.Context, id string, p sessions.Agent
 		}
 	}
 	if p.Name != nil && *p.Name != s.ch.Name(id) {
-		if err := s.ch.SetName(id, *p.Name); err != nil {
-			if errors.Is(err, channel.ErrNick) {
+		if err := s.namePool.Rename(id, *p.Name, p.ByAgent); err != nil {
+			if errors.Is(err, namepool.ErrInvalidNick) {
 				return fmt.Errorf("%w: %w", session.ErrBadRequest, err)
 			}
 			return err

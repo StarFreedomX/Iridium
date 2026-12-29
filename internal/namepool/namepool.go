@@ -1,9 +1,11 @@
-// Package namepool manages reusable agent names and assigns them at creation.
+// Package namepool assigns and changes agent names and manages the node's pool.
 package namepool
 
 import (
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -17,7 +19,9 @@ import (
 const LowWater = 5
 
 var (
-	ErrInvalidNick   = fault.New(fault.BadNick, "invalid nickname")
+	ErrInvalidNick   = fault.New(fault.BadNick, "a name is letters, digits, _ and -, at most 32")
+	ErrNickTaken     = fault.New(fault.NickTaken, "name already in use")
+	ErrFarNick       = fault.New(fault.FarNick, "another Iridium runs this agent: its name is set there")
 	errNamesRequired = fault.New(fault.BadRequest, "names required")
 )
 
@@ -55,6 +59,8 @@ type Tx interface {
 type Store interface {
 	ReadNamePool() (Snapshot, error)
 	WithNameTx(id string, f func(Tx) error) error
+	SetAgentCalled(id, name string) error
+	SetChannelNick(channel, id, nick string) error
 	AddCustomNames(names []string) (int, error)
 	RemoveCustomNames(names []string) (int, error)
 }
@@ -98,17 +104,36 @@ type Draw struct {
 	Auto, Low, Empty bool
 }
 
-// AssignNew claims a hand-written name exactly or draws from the free names.
-// With none left the agent can still start and name itself.
-func (s *Service) AssignNew(id, nick string) (Draw, error) {
-	if nick != "" && !deliver.NickSyntax(nick) {
-		return Draw{}, ErrInvalidNick
+// Validate checks the spelling only. An empty name clears an override.
+// The store checks reservations and ownership under the write lock.
+func Validate(name string) error {
+	if name != "" && !deliver.NickSyntax(name) {
+		return ErrInvalidNick
 	}
-	draw := Draw{Name: nick, Auto: nick == ""}
-	err := s.store.WithNameTx(id, func(tx Tx) error {
-		if !draw.Auto {
-			return tx.Claim(nick)
+	return nil
+}
+
+// ChannelNick keeps an agent following its own name when the two match.
+func ChannelNick(own, nick string) string {
+	if nick == own {
+		return ""
+	}
+	return nick
+}
+
+// AssignNew draws only for a channel agent without a chosen name.
+func (s *Service) AssignNew(id, nick string, forChannel bool) (Draw, error) {
+	if nick != "" {
+		if err := s.Rename(id, nick, false); err != nil {
+			return Draw{}, err
 		}
+		return Draw{Name: nick}, nil
+	}
+	if !forChannel {
+		return Draw{}, nil
+	}
+	draw := Draw{Auto: true}
+	err := s.store.WithNameTx(id, func(tx Tx) error {
 		pool, err := tx.Snapshot()
 		if err != nil {
 			return err
@@ -127,6 +152,34 @@ func (s *Service) AssignNew(id, nick string) (Draw, error) {
 		return Draw{}, err
 	}
 	return draw, nil
+}
+
+// Rename changes the agent's own name at the node hosting it.
+func (s *Service) Rename(id, name string, byAgent bool) error {
+	if err := Validate(name); err != nil {
+		return err
+	}
+	err := s.store.SetAgentCalled(id, name)
+	return s.conflict(err, byAgent, "Choose another with ir api PATCH internal/self name=<name>.")
+}
+
+// RenameInChannel changes only this channel's nickname.
+func (s *Service) RenameInChannel(channel, id, own, nick string, byAgent bool) error {
+	if err := Validate(nick); err != nil {
+		return err
+	}
+	err := s.store.SetChannelNick(channel, id, ChannelNick(own, nick))
+	return s.conflict(err, byAgent, "Choose another nickname.")
+}
+
+func (s *Service) conflict(err error, byAgent bool, hint string) error {
+	if !byAgent || !errors.Is(err, ErrNickTaken) {
+		return err
+	}
+	if names, _ := s.Suggestions(6); len(names) > 0 {
+		hint += " Suggestions: " + strings.Join(names, ", ")
+	}
+	return fmt.Errorf("%w. %s", err, hint)
 }
 
 func (s *Service) List() (api.NamePool, error) {

@@ -21,10 +21,10 @@ import (
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/place"
 	"github.com/kumoSleeping/iridium/internal/relay"
 	"github.com/kumoSleeping/iridium/internal/satori"
@@ -622,8 +622,8 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 
 // addPreparedAgent is also called after message.create validated the whole hand.
 func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (string, error) {
-	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
-		return "", channel.ErrNick
+	if err := namepool.Validate(req.Nick); err != nil {
+		return "", err
 	}
 	// A session is no channel: no agent joins one.
 	if _, is := s.ch.Channel(ch); !is {
@@ -1128,8 +1128,8 @@ func (s *Server) createChannelAs(ctx context.Context, c caller, req api.NewSessi
 		setup = *req.Members
 	}
 	for _, a := range setup.Agents {
-		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
-			return false, &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
+		if err := namepool.Validate(a.Nick); err != nil {
+			return false, &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, err)}
 		}
 	}
 	if err := s.ch.Create(store.Channel{ID: id, Name: req.Name, Cwd: req.Cwd, Machine: req.Computer, Creator: c.ID()}); err != nil {
@@ -2037,7 +2037,7 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	was, _ := s.memberRow(ch, member)
+	was, found := s.memberRow(ch, member)
 	// A guest: an agent's nick and wake-up alone; the people stay as they are.
 	if !s.nonGuest(c) && !was.Agent() {
 		s.error(w, r, errGuest)
@@ -2063,10 +2063,30 @@ func (s *Server) memberPatch(w http.ResponseWriter, r *http.Request) {
 		}
 		s.ownCron(c, *p.On, was.On())
 	}
-	now, err := s.ch.Change(ch, member, p.Nick, p.On, p.Approvers)
-	if err != nil {
-		s.error(w, r, err)
+	if !found {
+		s.error(w, r, channel.ErrNoMember)
 		return
+	}
+	// A name conflict must not apply the rest of a combined patch.
+	if p.Nick != nil {
+		if !was.Agent() {
+			s.error(w, r, namepool.ErrInvalidNick)
+			return
+		}
+		if err := s.namePool.RenameInChannel(ch, was.Session, was.Name, *p.Nick, c.byAgent()); err != nil {
+			s.error(w, r, err)
+			return
+		}
+	}
+	now := was
+	if p.On != nil || p.Approvers != nil {
+		now, err = s.ch.Change(ch, member, p.On, p.Approvers)
+		if err != nil {
+			s.error(w, r, err)
+			return
+		}
+	} else if p.Nick != nil {
+		now, _ = s.memberRow(ch, member)
 	}
 	if now.Agent() {
 		if from, to := was.Shown(), s.ch.ShownIn(ch, now.Session); from != to {

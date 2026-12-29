@@ -5,22 +5,20 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/ident"
-
-	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/deliver"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
 var (
-	ErrNick      = fault.New(fault.BadNick, "a name is letters, digits, _ and -, at most 32")
-	ErrNickTaken = store.ErrNickTaken
-	// ErrFarNick: another Iridium runs the agent: its name is chosen there.
-	ErrFarNick  = fault.New(fault.FarNick, "another Iridium runs this agent: its name is set there")
-	ErrNoMember = fault.New(fault.NoSuchMember, "no such member")
-	ErrMember   = fault.New(fault.Member, "already in the channel")
-	ErrChannel  = fault.New(fault.NoSuchChannel, "no such channel")
+	ErrNick      = namepool.ErrInvalidNick
+	ErrNickTaken = namepool.ErrNickTaken
+	ErrFarNick   = namepool.ErrFarNick
+	ErrNoMember  = fault.New(fault.NoSuchMember, "no such member")
+	ErrMember    = fault.New(fault.Member, "already in the channel")
+	ErrChannel   = fault.New(fault.NoSuchChannel, "no such channel")
 	// ErrApprovers: invalid approvers list for an agent (self, wildcard agent, bad id, cycle).
 	ErrApprovers = fault.New(fault.BadApprovers, "bad approvers")
 )
@@ -59,7 +57,7 @@ func (s *Service) given(session string) error {
 	if name == "" {
 		return nil
 	}
-	return s.SetName(session, name)
+	return s.st.SetAgentCalled(session, name)
 }
 
 // Join puts session's agent in channel, its subscriptions on (none: only what names it): a
@@ -77,8 +75,8 @@ func (s *Service) Join(channel, session string, on []api.Trigger, nick string, f
 	if err != nil {
 		return Member{}, err
 	}
-	if nick != "" && !deliver.NickSyntax(nick) {
-		return Member{}, ErrNick
+	if err := namepool.Validate(nick); err != nil {
+		return Member{}, err
 	}
 	if err := s.written(channel); err != nil {
 		return Member{}, err
@@ -86,9 +84,7 @@ func (s *Service) Join(channel, session string, on []api.Trigger, nick string, f
 	if err := s.given(session); err != nil {
 		return Member{}, err
 	}
-	if nick == s.Name(session) {
-		nick = ""
-	}
+	nick = namepool.ChannelNick(s.Name(session), nick)
 	row := store.ChannelMember{Channel: channel, Member: ident.AgentOf(s.st.Node(), session), Triggers: EncodeTriggers(on), Nick: nick}
 	err = s.st.JoinChannelMember(&row, fromArchive)
 	s.changed()
@@ -324,9 +320,8 @@ func (s *Service) UnsubscribeGone() (int, error) {
 	return n, nil
 }
 
-// Change sets an agent member's name in channel (SetMemberNick), its subscriptions (on; nil: as
-// they are), and its permission approvers (approvers; nil: as they are).
-func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger, approvers *[]string) (Member, error) {
+// Change updates subscriptions and approvers for an existing member.
+func (s *Service) Change(channel, member string, on *[]api.Trigger, approvers *[]string) (Member, error) {
 	if err := s.written(channel); err != nil {
 		return Member{}, err
 	}
@@ -337,21 +332,6 @@ func (s *Service) Change(channel, member string, nick *string, on *[]api.Trigger
 	for _, m := range ms {
 		if m.Member != member {
 			continue
-		}
-		if nick != nil {
-			if !m.Agent() {
-				return Member{}, ErrNick
-			}
-			if err := s.SetMemberNick(channel, m.Session, *nick); err != nil {
-				return Member{}, err
-			}
-			if ms, err := s.Members(channel); err == nil {
-				for _, n := range ms {
-					if n.Member == m.Member {
-						m.ChannelMember.Nick, m.Name = n.Nick, n.Name
-					}
-				}
-			}
 		}
 		if on != nil {
 			if !m.Agent() {

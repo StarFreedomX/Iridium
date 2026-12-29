@@ -568,7 +568,7 @@ func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool) error {
 	if m.Joined == 0 {
 		m.Joined = now()
 	}
-	return s.Tx(func(tx *sql.Tx) error {
+	err := s.Tx(func(tx *sql.Tx) error {
 		if err := s.checkName(tx, m.Member, m.Nick); err != nil {
 			if !fromArchive || !errors.Is(err, ErrNickTaken) {
 				return err
@@ -580,17 +580,10 @@ func (s *Store) JoinChannelMember(m *ChannelMember, fromArchive bool) error {
 			m.Channel, m.Member, m.Triggers, m.Seen, m.Joined, m.Nick, m.Approvers)
 		return err
 	})
-}
-
-// SetMemberNick sets a member's channel nickname, empty for the agent's own name.
-func (s *Store) SetMemberNick(channel, member, nick string) error {
-	return s.Tx(func(tx *sql.Tx) error {
-		if err := s.checkName(tx, member, nick); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`UPDATE channel_members SET nick = ? WHERE channel = ? AND member = ?`, nick, channel, member)
-		return err
-	})
+	if err == nil && m.Nick != "" {
+		s.nameRevision.Add(1)
+	}
+	return err
 }
 
 // RemoveChannelMember takes member out of channel; false if it was not in it.
@@ -944,32 +937,6 @@ func (s *Store) AvatarPair(key string) (small, large []byte, version string, ok 
 		return nil, nil, "", false, nil
 	}
 	return small, large, version, err == nil, err
-}
-
-// ---- the agents' names ----
-
-// AgentNames includes archived agents and excludes sessions without a name.
-func (s *Store) AgentNames() (map[string]string, error) {
-	return s.sessionTexts(`SELECT session, name FROM agent_names`)
-}
-
-// SetAgentCalled makes name session's agent's own name ("": it has none).
-func (s *Store) SetAgentCalled(session, name string) error {
-	if name == "" {
-		_, err := s.db.Exec(`DELETE FROM agent_names WHERE session = ?`, session)
-		return err
-	}
-	return s.Tx(func(tx *sql.Tx) error {
-		if err := s.checkName(tx, ident.AgentOf(s.Node(), session), name); err != nil {
-			return err
-		}
-		return putAgentName(tx, session, name)
-	})
-}
-
-func putAgentName(tx *sql.Tx, session, name string) error {
-	_, err := tx.Exec(`INSERT INTO agent_names (session, name) VALUES (?, ?) ON CONFLICT (session) DO UPDATE SET name = excluded.name`, session, name)
-	return err
 }
 
 func (s *Store) sessionTexts(q string) (map[string]string, error) {

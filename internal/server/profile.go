@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -593,7 +592,7 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	}
 	// What its card is, where it runs (sessions.Sessions.PatchAgent): its name (its state carries
 	// it), its persona and its face, as the one who asks has given them.
-	var patch sessions.AgentPatch
+	patch := sessions.AgentPatch{ByAgent: c.byAgent()}
 	if name != nil && *name != was {
 		patch.Name = name
 		what = append(what, "nick")
@@ -630,15 +629,6 @@ func (s *Server) patchAgent(ctx context.Context, c caller, id, in string, p api.
 	}
 	if patch.Name != nil || patch.Template != nil || patch.Appearance != nil || patch.Persona != nil || patch.Avatar != nil {
 		if err := s.ss.PatchAgent(ctx, id, patch); err != nil {
-			if c.byAgent() && errors.Is(err, channel.ErrNickTaken) {
-				hint := "Choose another with ir api PATCH internal/self name=<name>."
-				if free, lookupErr := s.namePool.Suggestions(6); lookupErr != nil {
-					s.logf("server: suggesting agent names: %v", lookupErr)
-				} else if len(free) > 0 {
-					hint += " Suggestions: " + strings.Join(free, ", ")
-				}
-				return fmt.Errorf("%w. %s", err, hint)
-			}
 			return err
 		}
 	}

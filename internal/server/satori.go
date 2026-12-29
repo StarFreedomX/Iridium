@@ -18,11 +18,10 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
-	"github.com/kumoSleeping/iridium/internal/channel"
-	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	"github.com/kumoSleeping/iridium/internal/namepool"
 	"github.com/kumoSleeping/iridium/internal/satori"
 	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
@@ -727,8 +726,8 @@ func (s *Server) validateBringIn(ctx context.Context, c caller, ch string, setup
 		}
 	}
 	for _, a := range setup.Agents {
-		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
-			return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)
+		if err := namepool.Validate(a.Nick); err != nil {
+			return nil, fmt.Errorf("%w: %w", session.ErrBadRequest, err)
 		}
 	}
 	for i := range setup.Agents {

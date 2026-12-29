@@ -27,7 +27,6 @@ import (
 	"github.com/kumoSleeping/iridium/internal/channel"
 	"github.com/kumoSleeping/iridium/internal/config"
 	"github.com/kumoSleeping/iridium/internal/ctx/assemble"
-	"github.com/kumoSleeping/iridium/internal/deliver"
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/folder"
@@ -787,8 +786,8 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
 		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
-		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
-			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}
+		if err := namepool.Validate(a.Nick); err != nil {
+			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, err)}
 		}
 	}
 	id := session.NewChannelID()

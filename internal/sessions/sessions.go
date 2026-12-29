@@ -108,6 +108,8 @@ type Sessions interface {
 
 // AgentPatch updates an agent's name, role, persona or avatar where it runs.
 type AgentPatch struct {
+	// ByAgent requests name suggestions from the node resolving a conflict.
+	ByAgent    bool    `json:"byAgent,omitempty"`
 	Template   *string `json:"template,omitempty"`
 	Appearance *string `json:"appearance,omitempty"`
 	Name       *string `json:"name,omitempty"`
