@@ -75,7 +75,7 @@ Link 送来的请求只带一个名字。说话的节点由 `speaker(h)` 给出�
 
 1. 用机器的判断只调 `may`，不自己拼名单。
 2. 开着不关的东西（终端、socket、远端桌面、Bot 的活）用 `admit` 进门。
-3. 对面告诉本机的名单缓存（`receivedGrant`、`mayDirectPeer`、`receivedNodeAdmin`）只用来显示和写提示词，不拦操作；真正的判断在对面。
+3. 对面告诉本机的名单缓存（`receivedGrant`、`mayDirectPeer`、`receivedNodeAdmin`）只用来显示（含本机缓存的群组/频道列表、实时事件与提示词），不拦操作；来访回合的单次转发请求不查本机名单缓存，真正的判断在对面。
 4. Link 回调（`registerLinkCallback`）是一张"会话加身份"的票，登记时不判权；回来的每次请求按当前持有人现判。
 
 `TestMayScan` 守这几条：

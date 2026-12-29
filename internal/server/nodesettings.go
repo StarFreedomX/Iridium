@@ -9,6 +9,7 @@ import (
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/fault"
+	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
@@ -38,8 +39,8 @@ const headerSettings = "X-Iridium-Settings"
 // the same method. JSON alone, its faces read through here (nodeFaceURL).
 func (s *Server) nodeSettings(w http.ResponseWriter, r *http.Request) {
 	c := callerOf(r)
-	if !s.actsInPerson(c) {
-		s.forbid(w, r, &access.Denied{What: "a linked Iridium's settings", Need: access.NeedRule, Rule: "a login of this Iridium, or an agent in a turn of one"})
+	if !s.actsInPerson(c) && !s.hasBoundPeerActor(c) {
+		s.forbid(w, r, &access.Denied{What: "a linked Iridium's settings", Need: access.NeedRule, Rule: "a login of this Iridium, or an agent in a turn of one or of a visitor bound to one (not a Bot, script, or revoked turn)"})
 		return
 	}
 	path := r.PathValue("path")
@@ -52,6 +53,10 @@ func (s *Server) nodeSettings(w http.ResponseWriter, r *http.Request) {
 		err = errNoNode
 	}
 	if placeError(w, err) {
+		return
+	}
+	if err := s.checkHop(c, app); err != nil {
+		s.forbid(w, r, err)
 		return
 	}
 	by := "person"
@@ -93,7 +98,7 @@ func (s *Server) settingsMember(r *http.Request) (caller, bool) {
 	hs, _ := s.holders(c)
 	for _, h := range hs {
 		who, ok := s.turnIdentity(h)
-		if !ok || who.App != c.App {
+		if !ok || who.App != c.App || who.Login == "" || who.Login == gate.HostID || who.Login == unknownOrigin {
 			continue
 		}
 		who.Name = s.peerLoginName(who.App, who.Login, h)

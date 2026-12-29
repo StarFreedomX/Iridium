@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/files"
 	"github.com/kumoSleeping/iridium/internal/gate"
@@ -35,7 +36,7 @@ func (s *Server) wireSessions() {
 	s.far = sessions.NewRouter(local)
 	s.far.OnRemote = func(rm *sessions.Remote) {
 		rm.Here = s.farHere
-		rm.Actor = s.linkActor
+		rm.Holders = func(ctx context.Context) (string, bool, *[]string) { return s.linkHoldersFor(ctx, rm.App) }
 		rm.OnAccess = func(a api.LinkAccess) {
 			if len(a.Offered) > 0 {
 				var logins []api.PairLogin
@@ -515,12 +516,16 @@ func (s *Server) standOf(app string) linkStand {
 	return st
 }
 
+type linkHolderGrant struct {
+	grant store.Access
+	admin bool
+}
+
 // linkPeer is B as this Iridium serves it (sessions.Peer).
 type linkPeer struct {
-	s           *Server
-	l           serverlink.Link
-	callerAdmin bool
-	callerGrant store.Access
+	s          *Server
+	l          serverlink.Link
+	candidates []linkHolderGrant
 }
 
 // whose is how the sessions B holds here are kept (heldKey: "held:<whose>/<session>"), and the
@@ -902,6 +907,9 @@ func (p linkPeer) Open(ctx context.Context, o sessions.Open) (string, error) {
 		// In the folder B asks, if it is in one shared with B; else the offer's.
 		cwd := off.Cwd
 		if start.Cwd != "" {
+			if !p.allowsKindAdmin(off.Agent) {
+				return "", &access.Denied{What: "starting an agent in a folder here", Need: access.NeedBash}
+			}
 			dir, err := p.linkCwd(ctx, start.Cwd)
 			if err != nil {
 				return "", err

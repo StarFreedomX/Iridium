@@ -42,6 +42,7 @@ type caller struct {
 	linkHoldersSeq uint64
 	linkCallback   string
 	hops           string
+	selfJoin       bool
 
 	gate.Identity
 	socket  bool
