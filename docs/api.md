@@ -327,6 +327,7 @@ agent 在频道里（`docs/channels.md`）。`{id}` 是频道的 ID；给会话�
 | `GET`、`DELETE /v1/internal/model-uses` | 查看或隐藏本人最近使用的模型 |
 | `GET /v1/internal/personas` | `HostPersona[]`：各台电脑上 agent 的宿主给的人格（报了 `agent.personas` 的执行端，本机的在前，每台按 30 秒缓存），`{machine, machineName, agent, id, name, description?, text, from?}`，整段 `text` 拿来当设定；没有就是空表（otae，2026-11-22；`docs/exec.md`） |
 | `GET /v1/internal/channels/{id}/reads` | `ChannelReads {channel, end, readers[]}`：每个成员读到第几条（`docs/channels.md`“已读”） |
+| `GET /v1/internal/channels/{id}/work[?before=&after=&limit=]` | `{work}`：频道这一页消息下的工作步骤摘要，复用 `firstWorks`，按调用方自身身份走 `message.list` 与 `block.list`（权限与密钥打码同现状）；跨节点调用时重写 `work[].session` 为查看者视角 |
 | `POST /v1/internal/channels/{id}/read` | `Read {seq}`：我读到这条了；只给人。读到的位置之前点到我的标记一并清掉 |
 | `GET /v1/internal/ats` | `ChannelAts`：`{频道ID: ChannelAt {seq, everyone}}`，各频道里第一条点到我、我还没读的消息（`docs/channels.md`“有人 @ 我”）；`everyone`：只是 `@全体成员`。agent 的 `ir` 得到空的 |
 | `GET /v1/internal/side` | `Side`：我的收件箱（`needs` 需要你（含 @ 我未读的；`asked` 表示有待处理的请求，`mine` 表示本行有我发起的工作或未读的直接 @我，折叠时应保留）、`done` 已完成、`running` 运行中：正在干的这一轮是我发起的，各自新的在上；`asks` 不在任何一行上的待确认数）和收藏（`favs`，我的顺序），每行是侧栏画它要的：标题、状态灯、未读、@我、最后一句、颜色、头像地址（带版本）、所在工作区。桌面应用拿它显示别台的（`docs/app.md`“跨服”）；agent 的 `ir` 得到空的 |

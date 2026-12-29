@@ -322,6 +322,18 @@ export const noAnswer = (e: unknown) => e instanceof DOMException && e.name === 
 export const lostSendReply = (e: unknown) => e instanceof TypeError || noAnswer(e) || (e instanceof ApiError && (e.status === 502 || e.status === 503));
 
 const enc = encodeURIComponent;
+const noChannelWork = new Set<string>();
+
+/** Clears cached /work 404 markers after a node reconnects so upgraded peers resume batching. */
+export function clearNoChannelWork(node?: string) {
+  if (!node) {
+    noChannelWork.clear();
+    return;
+  }
+  for (const k of noChannelWork) {
+    if (k.endsWith(`:${node}`)) noChannelWork.delete(k);
+  }
+}
 
 /** Text as a Satori message's content: its markup characters escaped (protocol/elements.md). */
 export const escapeSatori = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -514,6 +526,28 @@ function makeApi(node: string) {
     for (const fn of seenLog) fn(id, p.data);
     const later = (q.after !== undefined || q.around !== undefined) && !!p.next;
     return { data: p.data, start: p._data?.start ?? 0, end: p._data?.end ?? 0, more: p._data?.more ?? false, ...(later ? { later } : {}) };
+  },
+  /** Brief work step spans for a page of channel id's messages; null if the peer lacks /work (404). */
+  channelWork: async (id: string, q: { before?: number; after?: number; limit?: number } = {}, init?: RequestInit): Promise<NonNullable<First["work"]> | null> => {
+    const wk = `${node}:${farNode(id) ?? ""}`;
+    if (noChannelWork.has(wk)) return null;
+    const qs = new URLSearchParams();
+    if (q.before !== undefined) qs.set("before", String(q.before));
+    if (q.after !== undefined) qs.set("after", String(q.after));
+    if (q.limit !== undefined && q.limit > 0) qs.set("limit", String(q.limit));
+    const tail = qs.toString();
+    const timeout = AbortSignal.timeout(10_000);
+    const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+    try {
+      const r = await get<{ work?: { session: string; block?: string; from?: number; to?: number; brief?: boolean; blocks?: Block[]; data?: SatoriMessage[] }[] }>(`/v1/internal/channels/${enc(id)}/work${tail ? `?${tail}` : ""}`, { ...init, signal });
+      return (r.work ?? []).map(({ data, blocks, ...w }) => ({ ...w, blocks: blocks ?? (data ?? []).map(blockOf) }));
+    } catch (e) {
+      if (missing(e)) {
+        noChannelWork.add(wk);
+        return null;
+      }
+      throw e;
+    }
   },
 
   // --- a channel's members (docs/channels.md) ---

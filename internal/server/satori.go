@@ -35,7 +35,7 @@ func (s *Server) withSatori(next http.Handler) http.Handler {
 	var self http.Handler
 	self = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A first screen asks its parts of this handler, as its caller (first.go).
-		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/first") {
+		if r.Method == http.MethodGet && (strings.HasSuffix(r.URL.Path, "/first") || (strings.HasPrefix(r.URL.Path, "/v1/internal/channels/") && strings.HasSuffix(r.URL.Path, "/work"))) {
 			r = r.WithContext(context.WithValue(r.Context(), firstKey{}, self))
 		}
 		// An agent's ir about itself in a turn another Iridium called (its card, its nick, its

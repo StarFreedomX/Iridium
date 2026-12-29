@@ -48,9 +48,99 @@ export const spanWhole = (session: string, from: number, to?: number) => {
 export const spanBrief = (session: string, from: number) => !!spans.get(spanKey(session, from))?.brief;
 export const spansVersion = () => spanVer;
 
+/** Max wait for batched /work before rendering messages and applying late steps afterward. */
+export const WORK_WAIT = 400;
+
+export function waitWork<T>(p: Promise<T | null>, ms = WORK_WAIT): Promise<{ ok: true; value: T | null } | { ok: false }> {
+  return new Promise((resolve) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      resolve({ ok: false });
+    }, ms);
+    p.then(
+      (value) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve({ ok: true, value });
+      },
+      () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve({ ok: true, value: null });
+      },
+    );
+  });
+}
+
+/** Scheduling hints for per-row fallback reads when batched /work is unavailable. */
+export type ReadStepsOpts = { urgent?: boolean; visible?: () => boolean; low?: boolean; active?: () => boolean };
+
+const MAX_STEP_READS = 4;
+type QueuedStep = {
+  it: Span;
+  seq: number;
+  low: boolean;
+  visibles: (() => boolean)[];
+  actives: (() => boolean)[];
+  start: () => void;
+  drop: (sp?: Span) => void;
+};
+let stepInFlight = 0;
+let stepSeq = 0;
+let stepQueued: QueuedStep[] = [];
+const queuedBySpan = new WeakMap<Span, QueuedStep>();
+let stepDrainScheduled = false;
+
+function stepPriority(q: QueuedStep): number {
+  if (q.visibles.some((f) => f())) return 2;
+  return q.low ? 0 : 1;
+}
+
+function drainStepQueue() {
+  stepDrainScheduled = false;
+  while (stepInFlight < MAX_STEP_READS && stepQueued.length > 0) {
+    const alive: QueuedStep[] = [];
+    for (const q of stepQueued) {
+      if (q.actives.length > 0 && !q.actives.some((f) => f())) {
+        queuedBySpan.delete(q.it);
+        q.drop();
+      } else {
+        alive.push(q);
+      }
+    }
+    stepQueued = alive;
+    if (!stepQueued.length) break;
+    let bestIdx = 0;
+    let bestPri = stepPriority(stepQueued[0]!);
+    let bestSeq = stepQueued[0]!.seq;
+    for (let i = 1; i < stepQueued.length; i++) {
+      const q = stepQueued[i]!;
+      const pri = stepPriority(q);
+      if (pri > bestPri || (pri === bestPri && q.seq > bestSeq)) {
+        bestIdx = i;
+        bestPri = pri;
+        bestSeq = q.seq;
+      }
+    }
+    const [picked] = stepQueued.splice(bestIdx, 1);
+    queuedBySpan.delete(picked!.it);
+    picked!.start();
+  }
+}
+
+function scheduleStepDrain() {
+  if (stepDrainScheduled) return;
+  stepDrainScheduled = true;
+  queueMicrotask(drainStepQueue);
+}
+
 // Read only summaries as the work grows. A concurrent update may raise
 // the tool count or supply the final end while a page is in flight.
-export function readSteps(session: string, from: number, to?: number, want?: number): Promise<Span> {
+export function readSteps(session: string, from: number, to?: number, want?: number, opts?: ReadStepsOpts): Promise<Span> {
   const k = spanKey(session, from);
   let sp = spans.get(k);
   if (!sp) sp = put(k, { blocks: [], next: from, whole: false });
@@ -70,11 +160,27 @@ export function readSteps(session: string, from: number, to?: number, want?: num
     }
   }
   if (want !== undefined) it.want = Math.max(want, it.want ?? 0);
-  if (it.coming) return it.coming;
+  if (it.coming) {
+    const q = queuedBySpan.get(it);
+    if (q) {
+      if (opts?.urgent) {
+        const idx = stepQueued.indexOf(q);
+        if (idx >= 0) stepQueued.splice(idx, 1);
+        queuedBySpan.delete(it);
+        q.start();
+      } else {
+        if (opts?.visible) q.visibles.push(opts.visible);
+        q.actives.push(opts?.active ?? (() => true));
+        q.low = q.low && !!opts?.low;
+        q.seq = ++stepSeq;
+      }
+    }
+    return it.coming;
+  }
   const done = () => it.whole || (it.to === undefined && it.want !== undefined && stepsOf(it.blocks, false).length >= it.want);
   if (done()) return Promise.resolve(it);
   let grew = false;
-  it.coming = (async () => {
+  const runFetch = async () => {
     do {
       const at = it.next;
       const toAtStart = it.to;
@@ -93,8 +199,9 @@ export function readSteps(session: string, from: number, to?: number, want?: num
         }
         break;
       }
-      const got = p.blocks.filter((b) => lineOf(b) >= at && (it.to === undefined || lineOf(b) < it.to));
-      it.next = p.end;
+      const floor = Math.max(at, it.next);
+      const got = p.blocks.filter((b) => lineOf(b) >= floor && (it.to === undefined || lineOf(b) < it.to));
+      it.next = Math.max(it.next, p.end);
       it.whole = it.to !== undefined && it.next >= it.to;
       if (got.length || (!wasWhole && it.whole)) {
         if (got.length) {
@@ -107,11 +214,47 @@ export function readSteps(session: string, from: number, to?: number, want?: num
       }
     } while (!done());
     return it;
-  })().finally(() => {
-    it.coming = undefined;
+  };
+  let coming!: Promise<Span>;
+  const finish = () => {
+    if (it.coming === coming) it.coming = undefined;
     if (grew) notifySaved();
-  });
-  return it.coming;
+  };
+  if (opts?.urgent) {
+    stepInFlight++;
+    coming = runFetch().finally(() => {
+      stepInFlight--;
+      finish();
+      drainStepQueue();
+    });
+    it.coming = coming;
+    return coming;
+  }
+  coming = new Promise<Span>((resolve, reject) => {
+    const q: QueuedStep = {
+      it,
+      seq: ++stepSeq,
+      low: !!opts?.low,
+      visibles: opts?.visible ? [opts.visible] : [],
+      actives: [opts?.active ?? (() => true)],
+      start: () => {
+        stepInFlight++;
+        runFetch().then(resolve, reject).finally(() => {
+          stepInFlight--;
+          drainStepQueue();
+        });
+      },
+      drop: (sp?: Span) => {
+        if (it.coming === coming) it.coming = undefined;
+        resolve(sp ?? it);
+      },
+    };
+    stepQueued.push(q);
+    queuedBySpan.set(it, q);
+    scheduleStepDrain();
+  }).finally(finish);
+  it.coming = coming;
+  return coming;
 }
 
 const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n));
@@ -204,18 +347,36 @@ export function seedSpans(items: readonly { session: string; from?: number; to?:
     const isBrief = item.brief ?? false;
     // The first screen can fill in a result (including its pictures) without
     // adding a step. Keep the longest completed range even when step counts tie.
-    if (cur && (!cur.brief || cur.blocks.length > item.blocks.length)) continue;
+    if (cur && ((!cur.brief && cur.blocks.length > 0) || cur.blocks.length > item.blocks.length)) continue;
     if (cur?.whole && (end === undefined || (cur.to !== undefined && cur.to > end))) continue;
     if (cur?.whole && cur.to === end && !cur.blocks.length && !item.blocks.length) continue;
     const last = item.blocks.at(-1);
     const next = Math.max(end ?? 0, last ? lineOf(last) + 1 : item.from);
-    put(k, {
-      blocks: item.blocks,
-      next,
-      ...(end !== undefined ? { to: end } : {}),
-      whole: end !== undefined,
-      brief: isBrief,
-    });
+    if (cur) {
+      const q = cur.coming ? queuedBySpan.get(cur) : undefined;
+      cur.blocks = item.blocks;
+      cur.next = Math.max(cur.next, next);
+      if (end !== undefined) {
+        cur.to = end;
+        cur.whole = true;
+      }
+      cur.brief = isBrief;
+      if (q && cur.whole) {
+        const idx = stepQueued.indexOf(q);
+        if (idx >= 0) stepQueued.splice(idx, 1);
+        queuedBySpan.delete(cur);
+        q.drop(cur);
+      }
+      changed(cur);
+    } else {
+      put(k, {
+        blocks: item.blocks,
+        next,
+        ...(end !== undefined ? { to: end } : {}),
+        whole: end !== undefined,
+        brief: isBrief,
+      });
+    }
     any = true;
   }
   if (any) {
@@ -319,6 +480,12 @@ export function restoreSpans(kept: readonly KeptSpan[] | undefined): boolean {
 
 /** Clears the in-memory span cache (tests). */
 export function resetSpans() {
+  const dropped = stepQueued;
+  stepQueued = [];
+  for (const q of dropped) {
+    queuedBySpan.delete(q.it);
+    q.drop();
+  }
   spans.clear();
   told();
 }

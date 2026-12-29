@@ -127,6 +127,7 @@ var accessTable = map[string]accessRow{
 	"PUT internal/channels/{id}/avatar":              {who: "HMSGALKU"},
 	"DELETE internal/channels/{id}/avatar":           {who: "HMSGALKU"},
 	"GET internal/channels/{id}/reads":               {who: "HMSGAPLKRVU"},
+	"GET internal/channels/{id}/work":                {who: "HMSGAPLKRVU"},
 	"POST internal/channels/{id}/read":               {who: "HMSGPLKR", body: `{"seq":1}`},
 	"POST internal/channels/{id}/continue":           {who: "HMSGPLK", body: `{"seq":1}`},
 	"GET internal/ats":                               {who: "HMSGNAPLKRVU"},

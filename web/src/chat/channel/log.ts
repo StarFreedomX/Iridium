@@ -4,13 +4,16 @@
 // back), what the events missed fetched after the last number held; this device's copy before the
 // server's; and what was sent from this page, a bubble till it is a message. Each number once.
 // Order and heads are rows.ts's.
-import { api, type ChannelMessage, type ChannelPage } from "../../api/client";
+import { api, type ChannelMessage, type ChannelPage, type First } from "../../api/client";
 import type { Sent } from "../../chats";
 import { keepOver, takeOver } from "../../keepover";
+import { seedSpans, waitWork } from "../spans";
 import { msgOf, type Msg } from "./lib";
 import { bubbleKey, bubbleMsg, grouped, ordered, regrown, upsert, type Group, type Person, type Placed } from "./rows";
 
 type Get = (id: string, q: { before?: number; after?: number; limit?: number }) => Promise<ChannelPage>;
+type GetWork = (id: string, q: { before?: number; after?: number; limit?: number }) => Promise<NonNullable<First["work"]> | null>;
+const defaultGet: Get = (id, q) => api.channelMessages(id, q);
 
 const read = (ms: ChannelMessage[]) => ms.map(msgOf).filter((m): m is Msg => !!m);
 
@@ -63,7 +66,8 @@ export class ChannelLog {
 
   constructor(
     readonly id: string,
-    private readonly get: Get = (id, q) => api.channelMessages(id, q),
+    private readonly get: Get = defaultGet,
+    private readonly work: GetWork | undefined = get === defaultGet ? (id, q) => api.channelWork(id, q) : undefined,
   ) {}
 
   /** The last number held; 0 with none. */
@@ -302,12 +306,22 @@ export class ChannelLog {
     const first = this.msgs[0]?.n;
     if (!this.more || first === undefined) return false;
     const since = this.told;
-    const p = await this.get(this.id, { before: first });
+    const msgsP = this.get(this.id, { before: first });
+    const workP = this.work ? this.work(this.id, { before: first }).catch(() => null) : null;
+    const p = await msgsP;
+    if (this.msgs[0]?.n !== first) return true;
+    const got = workP ? await waitWork(workP) : { ok: true as const, value: null };
     if (this.msgs[0]?.n !== first) return true;
     const added = read(p.data).filter((m) => m.n < first);
+    if (got.ok && got.value?.length) seedSpans(got.value);
     this.more = p.more && added.length > 0;
     this.version++;
     this.put(added, since);
+    if (workP && !got.ok) {
+      void workP.then((w) => {
+        if (w?.length) seedSpans(w);
+      });
+    }
     return added.length > 0;
   }
 
