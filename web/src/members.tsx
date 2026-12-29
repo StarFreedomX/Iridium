@@ -60,13 +60,18 @@ export function BindTag({ who }: { who: string }) {
   const i = sets.findIndex((s) => s.includes(who));
   if (i < 0) return null;
   const set = sets[i]!;
-  const next = set[(set.indexOf(who) + 1) % set.length]!;
+  const at = set.indexOf(who);
   return (
     <BoundTag
       n={set.length}
       hue={i}
       onClick={() => {
-        const el = document.querySelector<HTMLElement>(`[data-member="${CSS.escape(next)}"]`);
+        let el: HTMLElement | null = null;
+        for (let step = 1; step < set.length; step++) {
+          const next = set[(at + step) % set.length]!;
+          el = document.querySelector<HTMLElement>(`[data-member="${CSS.escape(next)}"]`);
+          if (el) break;
+        }
         if (!el) return;
         el.scrollIntoView({ block: "nearest", behavior: "smooth" });
         el.style.setProperty("--flash", HUES[i % HUES.length]!);
@@ -425,7 +430,7 @@ export function LinkMembers({
       )}
       {manage && peerNode && (
         <>
-          <AddItemRow id={`link-member-add:${l.id}`} label={t("machines.addUser")} onClick={() => setAdding((v) => !v)} />
+          <AddItemRow id={`link-member-add:${l.id}`} label={t("machines.addUser")} compact onClick={() => setAdding((v) => !v)} />
           <Unfold open={adding}>
             <div className="flex items-center gap-2 px-2 py-1">
               <input

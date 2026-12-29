@@ -2062,7 +2062,7 @@ function MembersOverviewPage({
             {pending.map((p) => (
               <Fragment key={p.key}>{p.node}</Fragment>
             ))}
-            {invite && <AddItemRow id="invite-add" label={t("manage.newInvite")} onClick={() => nav.open(NEW_INVITE)} />}
+            {invite && <AddItemRow id="invite-add" label={t("manage.newInvite")} compact onClick={() => nav.open(NEW_INVITE)} />}
           </FoldCard>
           <ApplyCard />
           {pairedLinks.map((l) => (
@@ -3432,7 +3432,7 @@ function LinkFoldCard({
       <Field label={t("link.route")}>
         {routeText && viaTip ? (
           <Tip label={viaTip}>
-            <span className="g-tag inline-flex items-center rounded-full bg-fill/55 px-2 py-0.5 text-xs text-ink-2 tabular-nums">{routeText}</span>
+            <span className="g-tag inline-flex items-center rounded-full px-2 py-0.5 text-xs text-ink-2 tabular-nums">{routeText}</span>
           </Tip>
         ) : routeText ? (
           <span className="text-sm text-ink-2 tabular-nums">{routeText}</span>

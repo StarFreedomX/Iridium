@@ -60,8 +60,9 @@ export function GroupChip({
       className={cn(
         "group g-press enabled:cursor-pointer",
         look,
-        on ? "enabled:hover:brightness-[0.97]" : "enabled:hover:bg-(--fill) enabled:hover:text-ink-2",
-        "disabled:opacity-45",
+        on
+          ? "enabled:hover:brightness-[0.97] disabled:opacity-75"
+          : "enabled:hover:g-picked-in enabled:hover:text-ink-2 disabled:opacity-65",
       )}
     >
       {icon}

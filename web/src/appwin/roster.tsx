@@ -119,7 +119,7 @@ function Member({ p, name, m, mods, groups, grant }: { p: RosterPlace; name: str
     </span>
   );
   const summary = node ? (
-    <Summary row={m.master ? { ...HOST_DEFAULT, all: true } : (row ?? deflt)} kinds={AGENTS} groups={groups.length} deflt={!here && !row} lead={lead || undefined} />
+    <Summary row={m.master ? { ...HOST_DEFAULT, all: true } : (row ?? deflt)} kinds={AGENTS} groups={groups} deflt={!here && !row} lead={lead || undefined} />
   ) : (
     <span className="flex h-[18px] items-center text-[11.5px] text-ink-3">{lead || (p.hasPc && !p.waiting && w("无权限"))}</span>
   );

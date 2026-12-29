@@ -183,7 +183,7 @@ export function Summary({
 }: {
   row: Row;
   kinds: string[];
-  groups: number;
+  groups: number | readonly (number | { id: number })[];
   deflt?: boolean;
   lead?: ReactNode;
   showAdmin?: boolean;
@@ -203,8 +203,16 @@ export function Summary({
       t("members.noHarness")
     ),
   );
-  const gCount = groups > 0 ? Math.min(row.guilds.length, groups) : row.guilds.length;
-  parts.push(row.all ? t("members.allGroups") : gCount > 0 ? t("members.groupCount", { n: gCount }) : t("members.noGroups"));
+  let gCount: number;
+  let everyG = row.all;
+  if (typeof groups === "number") {
+    gCount = groups > 0 ? Math.min(row.guilds.length, groups) : row.guilds.length;
+  } else {
+    const ids = groups.map((g) => (typeof g === "number" ? g : g.id));
+    gCount = ids.length > 0 ? ids.filter((id) => row.guilds.includes(id)).length : row.guilds.length;
+    everyG = everyG || (ids.length > 0 && gCount === ids.length);
+  }
+  parts.push(everyG ? t("members.allGroups") : gCount > 0 ? t("members.groupCount", { n: gCount }) : t("members.noGroups"));
   if (deflt) parts.push(t("members.default"));
   return (
     <span className="no-bar flex h-[18px] items-center gap-2 overflow-x-auto text-[11.5px] whitespace-nowrap text-ink-3">
@@ -409,7 +417,7 @@ export function MemberCard({
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-sm leading-5">{name}</span>
             </span>
-            {summary ?? <Summary row={shown} kinds={kinds} groups={groups.length} deflt={!master && !row && kind === "peer"} lead={lead} showAdmin={!master} />}
+            {summary ?? <Summary row={shown} kinds={kinds} groups={groupIds} deflt={!master && !row && kind === "peer"} lead={lead} showAdmin={!master} />}
           </span>
         </>
       }
