@@ -313,7 +313,7 @@ export function useGuestFollow() {
   }, [bindStamp, binds, me?.avatar, me?.id, me?.login, me?.name, me?.node, qc]);
   // Who it is and whether a guest: either changed, everything asked as the other is asked again
   // (one kept from before and refused as another: otae-c #551).
-  const full = me ? `${me.admin}:${me.bash}:${me.all}:${me.master}:${me.guilds}:${me.app}/${me.login ?? ""}` : undefined;
+  const full = me ? `${me.admin}:${me.bash}:${me.all}:${me.master}:${me.guilds}:${me.harness}:${me.app}/${me.login ?? ""}` : undefined;
   const was = useRef(full);
   useEffect(() => {
     if (full === undefined) return;
@@ -356,6 +356,8 @@ const tellFar = <T,>(client: QueryClient, key: string, v: T): T => (setCarried(c
 let terminalsSeen: number | undefined;
 /** Last known online state of each linked node (iridium app), to fire opened(node) on offline->online. */
 const lastNodeOnline = new Map<string, boolean>();
+/** Last seen peer Link Harness grants on each ["apps"] cache entry, so peer Harness changes refresh ["agents"] and ["roles"]. */
+const lastPeerHarness = new WeakMap<object, string>();
 
 /** The apps (the host and this node's own among them) with their computers, the logins and the unused invites
  *  (GET /v1/internal/apps): what a message's source shows (avatar), the computers new sessions may start at
@@ -386,7 +388,8 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
     void qc.invalidateQueries({ queryKey: ["machineAccess"] });
     void qc.invalidateQueries({ queryKey: ["phones"] });
   }, [changed, qc]);
-  // Notify opened(node) once when a linked node transitions from offline to online.
+  // Notify opened(node) once when a linked node transitions from offline to online, and refresh
+  // ["agents"] / ["roles"] when a peer's Link Harness grant for this caller changes.
   useEffect(() => {
     if (far || !q.data?.apps) return;
     for (const a of q.data.apps) {
@@ -395,7 +398,17 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
       lastNodeOnline.set(a.id, a.online);
       if (was === false && a.online) notifyNodeOpened(a.id);
     }
-  }, [q.data, far]);
+    const entry = qc.getQueryCache().find({ queryKey: ["apps"], exact: true });
+    if (entry) {
+      const next = q.data.apps.filter((a) => a.linkGrant).map((a) => `${a.id}:${a.linkGrant?.harness}`).join("|");
+      const was = lastPeerHarness.get(entry);
+      lastPeerHarness.set(entry, next);
+      if (was !== undefined && was !== next) {
+        void qc.invalidateQueries({ queryKey: ["agents"] });
+        void qc.invalidateQueries({ queryKey: ["roles"] });
+      }
+    }
+  }, [q.data, far, qc]);
   // This Iridium's own name and the others linked here, as kept too: places are written by them
   // (places.ts).
   if (!far) knowApps(q.data);

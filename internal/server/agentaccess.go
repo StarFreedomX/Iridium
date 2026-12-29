@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/kumoSleeping/iridium/internal/access"
@@ -128,7 +129,45 @@ func (s *Server) mayStart(c caller, kind api.Agent) error {
 	return nil
 }
 
-// mayWakeKind is nil when c may wake session t's agent, one of this node's (its kind's Use).
+// peerAllowsKind reports whether peer node's cached LinkAccess (when known) grants c use of kind.
+// known is false when no LinkAccess snapshot from node has arrived yet (e.g. after restart or while offline).
+func (s *Server) peerAllowsKind(c caller, node string, kind api.Agent) (allowed, known bool) {
+	v, ok := s.receivedAccess.Load(node)
+	if !ok {
+		return false, false
+	}
+	if !kind.Known() || !v.(api.LinkAccess).On || s.checkHop(c, node) != nil {
+		return false, true
+	}
+	actors := s.peerActors(c)
+	if len(actors) == 0 && s.isLinkCaller(c) {
+		actors = s.resolvePeerCallers(c)
+		if len(actors) == 0 {
+			if _, rev := s.holders(c); !rev {
+				if id, valid := s.turnIdentity(c); !valid || !ident.IsPerson(id.ID()) {
+					use, _ := s.agentRights(c, kind)
+					return use, true
+				}
+			}
+		}
+	}
+	for _, p := range actors {
+		if p.Host() {
+			return true, true
+		}
+		if p.Node && !p.Web() && p.App == node && p.Login != "" && !p.Limited {
+			return true, true
+		}
+		if grant, ok, _ := s.peerGrant(p, node); ok && api.MachineGrant(grant).Uses(kind) {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// mayWakeKind is nil when c may wake session t's agent: one of this node's by its kind's Use
+// here, or one running on a linked node by what that node grants c (falling back to mayStart
+// while the peer's LinkAccess is not yet known).
 func (s *Server) mayWakeKind(c caller, t string) error {
 	if _, _, remote := s.remoteID(t); remote {
 		return nil
@@ -136,6 +175,27 @@ func (s *Server) mayWakeKind(c caller, t string) error {
 	st, err := s.usingState(t)
 	if err != nil || st.Channel {
 		return nil
+	}
+	if s.far != nil {
+		if app := s.far.Far(t); app != "" {
+			if st.Session.Agent == "" {
+				return nil
+			}
+			allow, known := s.peerAllowsKind(c, app, st.Session.Agent)
+			if !known {
+				return s.mayStart(c, st.Session.Agent)
+			}
+			if allow {
+				return nil
+			}
+			peer := cmp.Or(s.nodeName(app), app)
+			need := string(st.Session.Agent)
+			return &access.Denied{
+				What: "starting " + need + " on " + peer,
+				Need: access.NeedRule,
+				Rule: "it needs " + need + " in Harness on " + peer + " (its Settings › 成员 › 来自 " + s.ownName() + " 的成员)",
+			}
+		}
 	}
 	return s.mayStart(c, st.Session.Agent)
 }

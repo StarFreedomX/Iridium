@@ -113,7 +113,7 @@ export function RoleBoard({
   const roleCards = roles.filter(isRoleCard);
   const decorCards = roles.filter(isDecor);
   const kinds = AGENTS.filter((k) =>
-    node ? offeredAgents?.includes(k) || roleCards.some((r) => r.agent === k) : infos.some((a) => a.agent === k && !a.missing) || roleCards.some((r) => r.agent === k),
+    node ? offeredAgents?.includes(k) || roleCards.some((r) => r.agent === k) : infos.some((a) => a.agent === k && !a.missing && (!readOnly || !a.denied)) || roleCards.some((r) => r.agent === k),
   );
   const creatable = node ? (offeredAgents ?? kinds) : kinds.filter((k) => infos.some((a) => a.agent === k && !a.missing));
   // Each its face's colour, a mark's its agent's, only nudged apart from one alike (the hand's).

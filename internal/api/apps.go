@@ -454,13 +454,14 @@ type Me struct {
 	OwnAvatar string `json:"ownAvatar,omitempty"`
 	// Local: by this machine's own way in (its window, ir, the page with no public origin): the
 	// host's rights; a person by its local login (Login set), else no one, who speaks nowhere.
-	Local  bool    `json:"local,omitempty"`
-	Web    bool    `json:"web,omitempty"` // a login of this node
-	Master bool    `json:"master,omitempty"`
-	Admin  bool    `json:"admin"`
-	Bash   bool    `json:"bash"`
-	All    bool    `json:"all,omitempty"`
-	Guilds []int64 `json:"guilds,omitempty"`
+	Local   bool     `json:"local,omitempty"`
+	Web     bool     `json:"web,omitempty"` // a login of this node
+	Master  bool     `json:"master,omitempty"`
+	Admin   bool     `json:"admin"`
+	Bash    bool     `json:"bash"`
+	All     bool     `json:"all,omitempty"`
+	Guilds  []int64  `json:"guilds,omitempty"`
+	Harness []string `json:"harness,omitempty"`
 	// Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
 	// computer), as the server decides it: the page's terminal keys there are drawn by this alone.
 	Shell     bool   `json:"shell,omitempty"`

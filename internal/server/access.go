@@ -298,21 +298,21 @@ func (s *Server) gateLog() *slog.Logger {
 // openGate opens the core's gate over the store, and the web layer's TOKEN with it.
 func (s *Server) openGate() error {
 	g, err := gate.New(gate.Config{
-		Store:          s.st.Gate(),
-		Self:           s.self,
-		SessionToken:   s.sessionToken,
-		LocalExecToken: s.matchLocalExec,
-		OnRevoke:       s.revoked,
-		OnTerminals:    s.terminalsChanged,
-		OnUsers:        func(id string) { s.enforce(accessChange{machine: id}) },
-		OnProfile:      s.appChanged,
-		Open:           openPath,
-		LoginNameTaken: func(name string) bool { w := s.web(); return w != nil && w.NameTaken(name) },
+		Store:             s.st.Gate(),
+		Self:              s.self,
+		SessionToken:      s.sessionToken,
+		LocalExecToken:    s.matchLocalExec,
+		OnRevoke:          s.revoked,
+		OnTerminals:       s.terminalsChanged,
+		OnUsers:           func(id string) { s.enforce(accessChange{machine: id}) },
+		OnProfile:         s.appChanged,
+		Open:              openPath,
+		LoginNameTaken:    func(name string) bool { w := s.web(); return w != nil && w.NameTaken(name) },
 		ComputerNameTaken: func(name string) bool { return s.st != nil && s.st.PhoneNameTaken(name, "") },
-		NodeName:       s.ownName,
-		Host:           hostStore{s},
-		Manager:        func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },
-		Logger:         s.gateLog(),
+		NodeName:          s.ownName,
+		Host:              hostStore{s},
+		Manager:           func(id gate.Identity) bool { return s.manager(caller{Identity: id}) },
+		Logger:            s.gateLog(),
 	})
 	if err != nil {
 		return err
@@ -625,7 +625,7 @@ func (s *Server) meOf(c caller, info gate.EndpointInfo) api.Me {
 		m.Name, m.Avatar = s.bindShown(b)
 	}
 	a := s.canHost(c)
-	m.Master, m.Admin, m.Bash, m.All, m.Guilds = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, a.Guilds
+	m.Master, m.Admin, m.Bash, m.All, m.Guilds, m.Harness = s.hostMaster(c.ID()), a.Admin, a.Bash, a.All, a.Guilds, a.Harness
 	m.Shell = !c.byAgent() && s.termsAt(c, "") == nil
 	return m
 }

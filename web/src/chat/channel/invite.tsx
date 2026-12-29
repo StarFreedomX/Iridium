@@ -23,7 +23,7 @@ import { addingAt, pressAdd, setInviteDir, setReopenTab, takeReopenTab, useInvit
 import { nodeArg } from "../../places";
 import { farNode, isFar, nodeIn } from "../../node";
 import { isAgent } from "../../who";
-import { availableAgents, farKind, sharedKinds } from "../../agentkinds";
+import { availableAgents, deniedAgents, farKind, sharedKinds } from "../../agentkinds";
 import { useMembers } from "./gate";
 import { Deeper, POPUP, usePages } from "./pages";
 import { autoIntendChoices, choicesQ, draftDefault, draftEffort, HERE, notePickedModel, pickedEffort, intendChoices, useRememberedModel, type At } from "../choices";
@@ -186,10 +186,14 @@ export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: 
   // adds them (docs/link.md "对方 agent 的操作").
   const info = useQuery(agentsAt(id)).data;
   const { kinds } = availableAgents(info);
+  const denied = deniedAgents(info);
   // The bound role cards a row each; the generic ones (no agent) put on a kind in its model menu (Kind).
   const all = useRoles(farNode(id));
-  const roles = all.filter((r) => !isDecor(r) && r.agent);
+  const roles = all.filter((r) => !isDecor(r) && r.agent && !denied.has(r.agent));
   const shown = roles;
+  const hasLocal = shown.length > 0 || kinds.length > 0;
+  const showLocal = !!host && (hasLocal || tabs.length === 0);
+  const activeTab = tab ?? (!showLocal ? tabs[0] : undefined);
   const decors = all.filter(isDecor);
   const generics = all.filter((r) => isDecor(r) || !r.agent);
   const pool = usePoolFor(farNode(id), isFar(id), generics);
@@ -205,9 +209,9 @@ export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: 
   const localAt: At = to ? HERE : { channel: id };
   const intend = () => intendChoices(qc, kinds, localAt);
   useEffect(() => {
-    if (tab) tab.intend?.();
+    if (activeTab) activeTab.intend?.();
     else for (const k of kinds) autoIntendChoices(qc, k, localAt);
-  }, [qc, tab?.id, kinds.join(" "), localAt.channel]);
+  }, [qc, activeTab?.id, kinds.join(" "), localAt.channel]);
   // The panel gone: the splash is the channel's own again. The templates' faces asked for as it
   // is drawn: one pointed at is there to be drawn.
   useEffect(() => () => panelGone(), []);
@@ -219,15 +223,15 @@ export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: 
         // Room round the keys for a picked one's hairline and shadow, which a scroller clips (kumo,
         // 2026-11-30): padded, and as much taken back outside.
         <div className="flex items-start gap-1">
-          <PagedRow className="-ml-1 -mt-1 min-w-0 flex-1" row="gap-1 px-1 pt-1 pb-2" picked={picked} labels={{ back: t("row.back"), on: t("row.on") }}>
-            {host && (
-              <button type="button" aria-pressed={!tab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
+          <PagedRow className="-ml-1 -mt-1 min-w-0 flex-1" row="gap-1 px-1 pt-1 pb-2" picked={activeTab?.id ?? picked} labels={{ back: t("row.back"), on: t("row.on") }}>
+            {showLocal && (
+              <button type="button" aria-pressed={!activeTab} onClick={() => setPicked("")} className={CHIP} {...ahead(intend)}>
                 <MachineFace m={host} size={14} />
                 <span className="max-w-32 truncate">{t("term.local")}</span>
               </button>
             )}
             {tabs.map((x) => (
-              <button key={x.id} type="button" aria-pressed={tab?.id === x.id} onClick={() => setPicked(x.id)} className={CHIP} {...(x.intend ? ahead(x.intend) : {})}>
+              <button key={x.id} type="button" aria-pressed={activeTab?.id === x.id} onClick={() => setPicked(x.id)} className={CHIP} {...(x.intend ? ahead(x.intend) : {})}>
                 {x.face}
                 <span className="max-w-32 truncate">{x.name}</span>
               </button>
@@ -240,9 +244,9 @@ export function AddAgents({ id, wake, setWake, done, tabs = [], footer }: { id: 
           gap, then the kinds). Its clip a little wider than its rows: a raised row's shadow at
           its edges kept. */}
       <Tall className="-mx-1.5 px-1.5">
-        {tab ? (
-          <div key={tab.id} className="g-stagger flex min-w-0 flex-col">
-            {tab.body}
+        {activeTab ? (
+          <div key={activeTab.id} className="g-stagger flex min-w-0 flex-col">
+            {activeTab.body}
           </div>
         ) : (
           <div className="flex min-w-0 flex-col">

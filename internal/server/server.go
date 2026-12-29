@@ -582,9 +582,11 @@ func (s *Server) Handler(local bool) http.Handler {
 			return
 		}
 		l := agents.Describe()
+		c := callerOf(r)
 		for i := range l {
 			l[i].Missing = s.m.Missing(l[i].Agent)
-			_, l[i].CanLink = s.agentRights(callerOf(r), l[i].Agent)
+			use, link := s.agentRights(c, l[i].Agent)
+			l[i].Denied, l[i].CanLink = !use, link
 		}
 		reply(w, http.StatusOK, l)
 	})

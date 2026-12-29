@@ -9,7 +9,7 @@ import { useQuery } from "../../api/query";
 import { Archive, Bot, Check, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, farPeopleOf, rawPeople, setFarPeople } from "../../api/client";
-import { TypeBot, type Agent, type AgentChoices, type App, type ChannelBot, type ChannelMember, type ChannelMembers, type Script, type Viewer } from "../../api/types.gen";
+import { TypeBot, type Agent, type AgentChoices, type App, type Apps, type ChannelBot, type ChannelMember, type ChannelMembers, type Script, type Viewer } from "../../api/types.gen";
 import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
@@ -120,13 +120,18 @@ function oneViewers(vs: Viewer[]): Viewer[] {
 /** The linked logins' faces fetched ahead already (TopRight). */
 const facesAsked = new Set<string>();
 
+/** Linked Iridiums whose shared agents the caller can invite into a channel (own or far). */
+export const invitePeers = (d: Apps | null | undefined, full: boolean, far: boolean) =>
+  (d?.apps ?? []).filter((a) => (full || (!far && a.linkGrant)) && !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
+
 /** The bar's right (the user, 2026-11-13): who is looking now, their faces, pressed their names;
  *  the members, a key with the faces and the count of who is looking, opening the list of them. */
 export function TopRight({ id }: { id: string }) {
   useLang();
   const qc = useQueryClient();
   // A node's channel: the kinds that node has (docs/link.md "对方 agent 的操作").
-  const kinds = (useQuery(agentsAt(id)).data ?? []).filter((a) => !a.missing).map((a) => a.agent);
+  const info = useQuery(agentsAt(id)).data;
+  const kinds = (info ?? []).filter((a) => !a.missing && !a.denied).map((a) => a.agent);
   const members = useMembers(id);
   // Its agents' own model menus too (members.tsx MemberItems). A guest of the channel adds
   // agents of this Iridium and sets theirs as a member does (docs/access.md "成员"); no Bot, no
@@ -138,6 +143,7 @@ export function TopRight({ id }: { id: string }) {
   const far = isFar(id);
   const me = useMe().data;
   const pool = readsNames(me), farPool = canUseAll(me);
+  const peers = invitePeers(apps, full, far);
   // open: the page merely open (prefetch.ts lately); else its keys pointed at or pressed.
   const ahead = (open = false) => {
     const ask = (q: { queryKey: readonly unknown[] }) => {
@@ -155,16 +161,18 @@ export function TopRight({ id }: { id: string }) {
     if (far) ask(agentsAt(id));
     for (const k of kinds) choices(k, { channel: id });
     for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) choices(m.agent as Agent, far ? { channel: id } : HERE);
-    if (!full || members?.limited) return;
-    for (const m of members?.members ?? []) {
-      const sid = m.session ?? "";
-      if (isAgent(m.member) && sid) ask(sessionQuotaQ(sid, getCarried<LiveSession>(`session:${sid}`)?.model));
+    if (members?.limited) return;
+    if (full) {
+      for (const m of members?.members ?? []) {
+        const sid = m.session ?? "";
+        if (isAgent(m.member) && sid) ask(sessionQuotaQ(sid, getCarried<LiveSession>(`session:${sid}`)?.model));
+      }
+      if (far) ask(appsAt(id));
     }
-    if (far) ask(appsAt(id));
     const ch = far ? id : undefined;
     // What each Iridium linked shares here, its roles and models asked of it (InviteBody's tabs).
-    for (const a of apps?.apps ?? [])
-      if (a.type === "iridium" && a.far) {
+    for (const a of peers)
+      if (a.far) {
         ask(rolesNowQ(a.id, ch));
         if (farPool) ask(namePoolQ(a.id));
         for (const l of farShared(a, apps?.logins ?? [])) {
@@ -206,7 +214,9 @@ export function TopRight({ id }: { id: string }) {
   const [script, setScript] = useState<ScriptPage | null>(null);
   // The + open by itself on a channel just made with no agent (create.tsx), once it may be
   // pressed (its members known). A guest too, of a channel it is in; a node's channel's too.
+  const noAgents = !full && info !== undefined && apps !== undefined && kinds.length === 0 && peers.length === 0;
   const may = mayAct(members) && !members?.limited;
+  const canInvite = may && !noAgents;
   const [adding, setAdding] = useState(false);
   // In the phone's layout no + of its own (kumo + Neon, 2026-11-26): the members' list has it at
   // its first row's end, pushing 邀请 as its next page; opened by itself, the list opens on it.
@@ -225,12 +235,12 @@ export function TopRight({ id }: { id: string }) {
     if (inviteFirst) setInviteFirst(false);
   }
   useEffect(() => {
-    const take = () => may && takeAdd(id) && (ahead(), intend(), phone ? (setInviteFirst(true), setListOpen(true)) : setAdding(true));
+    const take = () => canInvite && takeAdd(id) && (ahead(), intend(), phone ? (setInviteFirst(true), setListOpen(true)) : setAdding(true));
     take();
     return onAskAdd(take);
-  }, [id, may, phone]);
+  }, [id, canInvite, phone]);
   // ⋯'s 添加 Agent on a phone: the computer's + panel, under the members' key.
-  useEffect(() => onPressAdd((at) => at === id && may && (ahead(), intend(), setAdding(true))));
+  useEffect(() => onPressAdd((at) => at === id && canInvite && (ahead(), intend(), setAdding(true))));
   // Asked for as the bar is drawn: the list and each card open whole (a non-guest's).
   useScripts(id);
   // Phone 3A merge: single right-side Activity/Members capsule shows live working agents when active
@@ -298,14 +308,14 @@ export function TopRight({ id }: { id: string }) {
                       <div className="my-1.5 border-t border-edge" />
                     </>
                   )}
-                  <MemberList id={id} intend={intend} viewers={viewers} joinedBots={joinedBots} ask={setAsked} script={(p) => requestAnimationFrame(() => setScript(p))} inviteFirst={inviteFirst} done={() => setListOpen(false)} />
+                  <MemberList id={id} intend={intend} canInvite={!noAgents} viewers={viewers} joinedBots={joinedBots} ask={setAsked} script={(p) => requestAnimationFrame(() => setScript(p))} inviteFirst={inviteFirst} done={() => setListOpen(false)} />
                 </div>
               </Paged>
             </Menu.Popup>
           </Menu.Positioner>
         </MenuPortal>
       </Menu.Root>
-      {may && (
+      {canInvite && (
         <Menu.Root open={adding} onOpenChange={(open) => (setAdding(open), open && ahead())}>
           {!phone && (
             <Tip label={t("channel.invite")} side="bottom">
@@ -342,7 +352,7 @@ export function TopRight({ id }: { id: string }) {
  *  asks with, ask, drawn by the bar); no people, nor a Bot's logins (kumo, 2026-12-15: one is
  *  called by typing @); who is looking under the agents; the commands of its IR, each pressed its
  *  card (script); then 邀请. */
-function MemberList({ id, intend, viewers, joinedBots, ask, script, inviteFirst, done }: { id: string; intend: () => void; viewers: Viewer[]; joinedBots: ChannelBot[]; ask: (a: Ask) => void; script: (p: ScriptPage) => void; inviteFirst?: boolean; done: () => void }) {
+function MemberList({ id, intend, canInvite = true, viewers, joinedBots, ask, script, inviteFirst, done }: { id: string; intend: () => void; canInvite?: boolean; viewers: Viewer[]; joinedBots: ChannelBot[]; ask: (a: Ask) => void; script: (p: ScriptPage) => void; inviteFirst?: boolean; done: () => void }) {
   const list = useList();
   // A guest: its agents as a member has them; no record, no scripts (docs/access.md "成员").
   const full = useHostAccess();
@@ -368,7 +378,7 @@ function MemberList({ id, intend, viewers, joinedBots, ask, script, inviteFirst,
   // 返回 at its head: as the computer's + opens it, its row of tabs at the top (kumo, 2026-11-26).
   const pages = usePages();
   const inviteId = `invite:${id}`;
-  const plus = !!pages && may;
+  const plus = !!pages && may && canInvite;
   const openPage = (id: string, title: string) => {
     if (pages && !pages.stack.some((p) => p.id === id)) pages.push({ id, title });
   };
@@ -678,7 +688,7 @@ export function InviteBody({ id, done }: { id: string; done: () => void }) {
   // it; one added after, only its @. As the panel opens; a press changes it.
   const [picked, setWake] = useState<Wake | null>(null);
   const wake: Wake = picked ?? ((members?.members ?? []).some((m) => m.session || isAgent(m.member)) ? "at" : "self");
-  const peers = (d?.apps ?? []).filter((a) => (full || (!isFar(id) && a.linkGrant)) && !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
+  const peers = invitePeers(d, full, isFar(id));
   return (
     <AddAgents
       id={id}

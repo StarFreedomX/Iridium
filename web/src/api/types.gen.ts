@@ -51,6 +51,10 @@ export interface AgentInfo {
    */
   missing?: boolean;
   /**
+   * Denied: the caller's Harness does not include this kind: starting a new session here is refused.
+   */
+  denied?: boolean;
+  /**
    * CanLink: the caller may offer it over a Link (its roster's Link, agent:<kind>).
    */
   canLink?: boolean;
@@ -1542,6 +1546,7 @@ export interface Me {
   bash: boolean;
   all?: boolean;
   guilds?: number /* int64 */[];
+  harness?: string[];
   /**
    * Shell: it may open a shell at this Iridium's own computer (POST internal/terms with no
    * computer), as the server decides it: the page's terminal keys there are drawn by this alone.

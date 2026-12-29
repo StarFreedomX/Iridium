@@ -265,11 +265,19 @@ func (s *Server) rolesGet(w http.ResponseWriter, r *http.Request) {
 	}
 	faces := s.knownFaces()
 	l, _, linked := s.turnLink(c)
-	filterOffered := linked && q.Get("channel") == ""
+	canManage := !linked && s.canAdmin(c)
 	out := make([]api.Role, 0, len(rs))
 	for _, x := range rs {
-		if filterOffered && x.Agent != "" && !s.linkUsesAgent(c, l, x.Agent) {
-			continue
+		if x.Agent != "" {
+			if linked {
+				if !s.linkUsesAgent(c, l, x.Agent) {
+					continue
+				}
+			} else if !canManage {
+				if use, _ := s.agentRights(c, api.Agent(x.Agent)); !use {
+					continue
+				}
+			}
 		}
 		o := s.roleOutWith(x, faces, profs)
 		o.Used = uses[x.ID]

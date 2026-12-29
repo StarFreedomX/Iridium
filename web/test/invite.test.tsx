@@ -13,6 +13,8 @@ import type { BrowseAt } from "../src/places";
 import { clearInviteDirs } from "../src/chat/channel/adding";
 import { genericHeld } from "../src/chat/channel/generics";
 import { AddAgents, AgentLocationRow, Kind, RoleConfirm, useAdd } from "../src/chat/channel/invite";
+import { TopRight } from "../src/chat/channel/top";
+import { useGuestFollow } from "../src/data";
 import { DraftModels } from "../src/chat/channel/pick";
 import { choicesQ, notePickedModel, rememberedModel } from "../src/chat/choices";
 import { setCarried } from "../src/store";
@@ -398,5 +400,120 @@ describe("RoleConfirm model, effort and in-box card picker (#157, #170)", () => 
       ),
     );
     await until(() => expect(calls).toContain("agy:true"));
+  });
+
+  test("AddAgents hides denied local harnesses and roles and opens directly on a usable linked node tab", async () => {
+    const peerIntend = vi.fn();
+    queryClient.setQueryData(
+      ["agents"],
+      [
+        { agent: "claude", name: "Claude", denied: true },
+        { agent: "agy", name: "Antigravity", denied: true },
+      ],
+    );
+    queryClient.setQueryData(["roles", 0], [{ id: "r-local", name: "LocalClaude", agent: "claude", persona: "p" }]);
+    queryClient.setQueryData(["apps"], { apps: [{ id: "", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Menu.Root open>
+            <Menu.Portal>
+              <Menu.Positioner>
+                <Menu.Popup>
+                  <AddAgents
+                    id="c-guest"
+                    wake="self"
+                    setWake={() => {}}
+                    tabs={[{ id: "starfx", face: <span>*</span>, name: "starfx", intend: peerIntend, body: <div data-peer-body="">StarFX Agents</div> }]}
+                  />
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
+        </QueryClientProvider>,
+      ),
+    );
+    const chips = [...document.body.querySelectorAll<HTMLElement>('button[aria-pressed]')].map((b) => b.textContent);
+    expect(chips).toEqual(["*starfx"]);
+    expect(document.body.querySelector("[data-peer-body]")?.textContent).toBe("StarFX Agents");
+    expect(document.body.textContent).not.toContain("LocalClaude");
+    expect(peerIntend).toHaveBeenCalled();
+  });
+
+  test("TopRight hides + only after apps load when no agents are usable while keeping existing agent menus, and useGuestFollow refreshes agents on Harness change", async () => {
+    vi.spyOn(api, "scripts").mockResolvedValue([]);
+    vi.spyOn(api, "cuHosts").mockResolvedValue([]);
+    queryClient.setQueryData(["webpages", "c-no-add"], []);
+    queryClient.setQueryData(["me"], { id: "n1/u1", login: "u1", name: "Guest", app: "n1", node: "n1", public: true, usedToday: 0, admin: false, bash: false, guilds: [1], harness: [] });
+    queryClient.setQueryData(["agents"], [{ agent: "claude", name: "Claude", denied: true, modes: ["manual", "auto"], defaultMode: "manual", modeSwitch: "now", contextBreakdown: false, quota: false, ultracode: false }]);
+    queryClient.setQueryData(["members", "c-no-add"], {
+      channel: "c-no-add",
+      me: "n1/u1",
+      joined: true,
+      members: [{ member: "n1/agent:s1", session: "s1", agent: "claude", nick: "Helper", shown: "Helper", status: "idle" }],
+      archived: [{ member: "n1/agent:s2", session: "s2", agent: "claude", nick: "OldHelper", status: "idle" }],
+    });
+
+    function Mount() {
+      useGuestFollow();
+      return <TopRight id="c-no-add" />;
+    }
+
+    // 1. Before apps finishes loading (apps === undefined), + is not hidden prematurely.
+    vi.spyOn(api, "apps").mockImplementation(() => new Promise(() => {}));
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Mount />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(document.body.querySelector(`button[aria-label="${t("channel.invite")}"]`)).not.toBeNull();
+
+    // 2. Once apps resolves with no shared peers, + disappears, while MemberList still keeps existing agent submenu and archive restore.
+    await queryClient.cancelQueries({ queryKey: ["apps"] });
+    await act(async () => {
+      queryClient.setQueryData(["apps"], { apps: [{ id: "", name: "Kumo-2", host: true, online: true, usedToday: 0 }], logins: [], invites: [] });
+    });
+    await until(() => expect(document.body.querySelector(`button[aria-label="${t("channel.invite")}"]`)).toBeNull());
+    const membersBtn = document.body.querySelector<HTMLButtonElement>(`button[aria-label="${t("channel.ready")}"]`)!;
+    await act(async () => membersBtn.click());
+    await until(() => expect(document.body.textContent).toContain("Helper"));
+    expect(document.body.textContent).toContain(t("channel.archived"));
+    const helperItem = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) => el.textContent?.includes("Helper"));
+    expect(helperItem?.getAttribute("aria-haspopup")).toBe("menu");
+
+    // 3. Widening me.harness alone (["claude"] -> ["claude", "agy"], bash unchanged) invalidates ["agents"].
+    const agentsSpy = vi.spyOn(api, "agents").mockResolvedValue([
+      { agent: "claude", name: "Claude", denied: false, modes: ["auto"], defaultMode: "auto", modeSwitch: "now", contextBreakdown: false, quota: false, ultracode: false },
+      { agent: "agy", name: "Antigravity", denied: false, modes: ["auto"], defaultMode: "auto", modeSwitch: "now", contextBreakdown: false, quota: false, ultracode: false },
+    ]);
+    await act(async () => {
+      queryClient.setQueryData(["me"], { id: "n1/u1", login: "u1", name: "Guest", app: "n1", node: "n1", public: true, usedToday: 0, admin: false, bash: true, guilds: [1], harness: ["claude"] });
+    });
+    await until(() => expect(agentsSpy).toHaveBeenCalledTimes(1));
+    agentsSpy.mockClear();
+    await act(async () => {
+      queryClient.setQueryData(["me"], { id: "n1/u1", login: "u1", name: "Guest", app: "n1", node: "n1", public: true, usedToday: 0, admin: false, bash: true, guilds: [1], harness: ["claude", "agy"] });
+    });
+    await until(() => expect(agentsSpy).toHaveBeenCalledTimes(1));
+
+    // 4. Changing a linked peer's linkGrant.harness in ["apps"] also invalidates ["agents"] and ["roles"].
+    agentsSpy.mockClear();
+    queryClient.setQueryData(["roles", "", ""], []);
+    await act(async () => {
+      queryClient.setQueryData(["apps"], {
+        apps: [
+          { id: "", name: "Kumo-2", host: true, online: true, usedToday: 0 },
+          { id: "n2", name: "starfx", type: "iridium", far: true, online: true, usedToday: 0, linkGrant: { bash: false, harness: ["codex"] } },
+        ],
+        logins: [],
+        invites: [],
+      });
+    });
+    await until(() => {
+      expect(agentsSpy).toHaveBeenCalledTimes(1);
+      expect(queryClient.getQueryState(["roles", "", ""])?.isInvalidated).toBe(true);
+    });
   });
 });

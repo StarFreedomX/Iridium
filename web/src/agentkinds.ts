@@ -14,9 +14,13 @@ export const farShared = (app: App, logins: Login[]) => logins.filter((l) => l.a
 export const sharedKinds = (app: App, logins: Login[]) =>
   farShared(app, logins).filter((l): l is Login & { id: Agent } => !!farKind(l));
 
+/** The agent kinds on this node whose Harness does not include the caller. */
+export const deniedAgents = (info: AgentInfo[] | null | undefined): ReadonlySet<Agent> =>
+  new Set((info ?? []).filter((a) => a.denied).map((a) => a.agent));
+
 /** Pass the channel's apps only when the caller can use linked agents. */
 export function availableAgents(info: AgentInfo[] | null | undefined, apps?: Apps | null) {
-  const kinds = AGENTS.filter((k) => info?.some((a) => a.agent === k && !a.missing));
+  const kinds = AGENTS.filter((k) => info?.some((a) => a.agent === k && !a.missing && !a.denied));
   const farNodes = (apps?.apps ?? [])
     .filter((a) => a.type === "iridium" && a.online && a.far)
     .map((app) => ({ app, kinds: sharedKinds(app, apps?.logins ?? []).map((l) => l.id) }));

@@ -51,7 +51,7 @@ import { CardEffortLine, CardQuotaBars, CardRunsLine, featKeys, nextPick, picked
 import { addingAt, justMade, pressAdd } from "./adding";
 import { DRILL_BACK, DRILL_CHIP, DRILL_ON, genericHeld } from "./generics";
 import { anyOf, drawDecorCards, drawHandIdentity, handNameCandidates, hasIdentity, moreNames, nameHeld, seeded } from "./handname";
-import { availableAgents } from "../../agentkinds";
+import { availableAgents, deniedAgents } from "../../agentkinds";
 import { farAt, wakeOn } from "./invite";
 import { defaultFirst } from "./pick";
 import { joining } from "./joining";
@@ -604,8 +604,10 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   const full = via ? canUseHost(me) : manages(me);
   const rolesVer = useCarried<number>("roles") ?? 0;
   const { roles, loading: rolesLoading } = useRoleCatalog(farNode(channel));
-  const bound = roles.filter((r) => r.agent);
   const { data: info, isLoading: agentsLoading } = useQuery(agentsAt(channel));
+  const denied = deniedAgents(info);
+  const usableRoles = roles.filter((r) => !r.agent || !denied.has(r.agent));
+  const bound = usableRoles.filter((r) => r.agent);
   // The kinds detected, the one this person started last first: of this Iridium's own sessions;
   // a node's channel's come with its recent uses.
   const list = useList();
@@ -633,7 +635,7 @@ function useHandData(phone: boolean, channel: string, at: At, drill: HandDrill, 
   }));
   const servers: ServerChip[] = [];
   if (bound.length > 0 || kinds.length > 0) {
-    servers.push({ id: "", name: ownName, kinds, roles });
+    servers.push({ id: "", name: ownName, kinds, roles: usableRoles });
   }
   for (let i = 0; i < farNodes.length; i++) {
     const { app: a } = farNodes[i]!;
