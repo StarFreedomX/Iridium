@@ -201,3 +201,69 @@ func TestLinkOrderSettingsAndApps(t *testing.T) {
 		t.Fatalf("flipped apps iridium order: got %v, want %v", peerIDs, flipped)
 	}
 }
+
+// terminalsChanged delivers the final state after rapid bursts without dropping the last change.
+func TestTerminalsChangedCoalesced(t *testing.T) {
+	t.Parallel()
+	b, a1, a2 := start(t), start(t), start(t)
+	pairNamed(t, a1, b, "Hub", "Peer1")
+	pairNamed(t, a2, b, "Hub", "Peer2")
+	n1, n2 := a1.s.self, a2.s.self
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := config.Default().Save(path); err != nil {
+		t.Fatal(err)
+	}
+	b.s.ConfigPath = path
+	b.s.termMu.Lock()
+	b.s.terminalsDelay = 20 * time.Millisecond
+	b.s.termMu.Unlock()
+
+	told := watchStates(t, b.base, nil, "terminals")
+	firstState(t, told)
+
+	setOrder := func(order []string) {
+		b.s.cmu.Lock()
+		b.s.cfg.LinkOrder = slices.Clone(order)
+		b.s.cmu.Unlock()
+		b.s.terminalsChanged()
+	}
+	orderOf := func() []string {
+		var apps api.Apps
+		b.want(200, "web", "GET", "/v1/internal/apps", nil, &apps)
+		var ids []string
+		for _, a := range apps.Apps {
+			if a.Type == linkAppType {
+				ids = append(ids, a.ID)
+			}
+		}
+		return ids
+	}
+
+	initial := orderOf()
+	first := []string{n1, n2}
+	second := []string{n2, n1}
+	var want []string
+	for i := range 6 {
+		if i%2 == 0 {
+			want = first
+		} else {
+			want = second
+		}
+		if slices.Equal(want, initial) && i == 5 {
+			want = first
+		}
+		setOrder(want)
+	}
+
+	deadline := time.After(5 * time.Second)
+	for {
+		select {
+		case <-told:
+			if slices.Equal(orderOf(), want) {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("final apps order never arrived: got %v, want %v", orderOf(), want)
+		}
+	}
+}
