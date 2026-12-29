@@ -12,8 +12,10 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"io"
+	"math"
 	"math/rand"
 	"net/http"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -30,6 +32,10 @@ import (
 	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/macright"
 	"github.com/kumoSleeping/iridium/internal/place"
+	"github.com/kumoSleeping/iridium/internal/remote"
+	"github.com/kumoSleeping/iridium/internal/remote/executor"
+	"github.com/kumoSleeping/iridium/internal/remote/wire"
+	"github.com/kumoSleeping/iridium/internal/session"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -727,5 +733,668 @@ func TestCUMissingRight(t *testing.T) {
 	}
 	if by[1].Name == "" || by[1].Name == by[0].Name || by[1].Agent != "" {
 		t.Errorf("a person: %+v", by[1])
+	}
+}
+
+func paintTestFrame(img *image.RGBA, offset int) {
+	b := img.Bounds()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		row := y * img.Stride
+		for x := b.Min.X; x < b.Max.X; x++ {
+			stripe := ((x + y + offset) / 16) % 3
+			v := uint8(((x*7 + y*13 + offset*29) ^ (stripe * 85)) & 0xff)
+			img.Pix[row+x*4+0] = v
+			img.Pix[row+x*4+1] = uint8((int(v) + stripe*70) & 0xff)
+			img.Pix[row+x*4+2] = uint8((255 - int(v) + offset*17) & 0xff)
+			img.Pix[row+x*4+3] = 255
+		}
+	}
+}
+
+func paintWirePackets(t *testing.T, canvas *image.RGBA, wires [][]byte) *image.RGBA {
+	t.Helper()
+	for _, w := range wires {
+		hdr, patches, err := parseCUPacket(w)
+		if err != nil {
+			t.Fatalf("parseCUPacket: %v", err)
+		}
+		if hdr.Kind != "full" && hdr.Kind != "patch" {
+			continue
+		}
+		if hdr.Kind == "full" || canvas == nil || canvas.Bounds().Dx() != hdr.W || canvas.Bounds().Dy() != hdr.H {
+			canvas = image.NewRGBA(image.Rect(0, 0, hdr.W, hdr.H))
+		}
+		for i, patch := range hdr.Patches {
+			img, derr := jpeg.Decode(bytes.NewReader(patches[i]))
+			if derr != nil {
+				t.Fatalf("decode jpeg: %v", derr)
+			}
+			draw.Draw(canvas, image.Rect(patch.X, patch.Y, patch.X+patch.W, patch.Y+patch.H), img, img.Bounds().Min, draw.Src)
+		}
+	}
+	return canvas
+}
+
+func encodeTestWire(t *testing.T, seq int64, img *image.RGBA, rect image.Rectangle, kind string, quality int) cuRelayPacket {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img.SubImage(rect), &jpeg.Options{Quality: quality}); err != nil {
+		t.Fatal(err)
+	}
+	wireBytes, err := cuhost.EncodePacket(api.CUStreamHeader{
+		Seq:  seq,
+		Kind: kind,
+		MIME: "image/jpeg",
+		W:    img.Bounds().Dx(),
+		H:    img.Bounds().Dy(),
+	}, cu.DeltaPatch{X: rect.Min.X, Y: rect.Min.Y, W: rect.Dx(), H: rect.Dy(), Data: buf.Bytes()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cuRelayPacket{kind: kind, wire: wireBytes}
+}
+
+func TestCURelayZeroDecodeAndCompactionNoReconnect(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	draw.Draw(img, img.Bounds(), &image.Uniform{C: color.RGBA{20, 40, 60, 255}}, image.Point{}, draw.Src)
+	scr := &liveTestScreen{img: img}
+	provider := startWith(t, func(s *Server, _ config.Config, _ string) {
+		s.cu.host = cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
+	})
+	client := start(t)
+	_, node := pairBoth(t, provider, client)
+	query := "tier=high&computer=" + place.At(place.Host, client.s.nodeName(node))
+
+	first, leaveFirst := openCUStream(t, client, query)
+	defer leaveFirst()
+	wantFullFrame(t, first)
+
+	// Capture the active relay instance to inspect decode/encode/dial counters directly.
+	client.s.cu.live.mu.Lock()
+	var relay *cuRelay
+	for _, r := range client.s.cu.live.relays {
+		relay = r
+	}
+	client.s.cu.live.mu.Unlock()
+	if relay == nil {
+		t.Fatal("expected active cuRelay")
+	}
+
+	// Send 10 small typing patches across distinct regions: zero decodes, zero encodes, 1 dial.
+	tileColors := make([]color.RGBA, 40)
+	tileRect := func(i int) image.Rectangle {
+		col := i % 8
+		row := i / 8
+		x0 := col * 48
+		y0 := row * 40
+		return image.Rect(x0, y0, x0+32, y0+24)
+	}
+	for i := range 10 {
+		c := color.RGBA{uint8(20 + i*20), uint8(220 - i*15), uint8(40 + i*10), 255}
+		tileColors[i] = c
+		scr.setPatch(tileRect(i), c)
+		provider.s.cu.host.NotifyProducers()
+		waitPatch(t, first)
+	}
+	if d, e, dials := relay.hub.buf.decodeCount.Load(), relay.hub.buf.encodeCount.Load(), relay.dials.Load(); d != 0 || e != 0 || dials != 1 {
+		t.Fatalf("fast path decoded or reconnected: decode=%d encode=%d dials=%d", d, e, dials)
+	}
+
+	// Mid-typing late joiner (#1973): initial batch must stay crisp, un-degraded, and zero-decode!
+	sub2 := newCURelaySub()
+	if !relay.hub.attach(sub2) {
+		t.Fatal("attach sub2 failed")
+	}
+	defer relay.detach(sub2)
+	replay := sub2.take()
+	if len(replay) < 2 {
+		t.Fatalf("expected full + typing patches for sub2, got %d packets", len(replay))
+	}
+	sub2.mu.Lock()
+	s2Tier, s2Low := sub2.pace.QualityTier, sub2.pace.ShownLowQ
+	sub2.mu.Unlock()
+	if s2Tier != 0 || s2Low {
+		t.Fatalf("mid-typing late joiner falsely degraded: tier=%d shownLow=%v", s2Tier, s2Low)
+	}
+	if d, e := relay.hub.buf.decodeCount.Load(), relay.hub.buf.encodeCount.Load(); d != 0 || e != 0 {
+		t.Fatalf("mid-typing late join triggered decode/encode: decode=%d encode=%d", d, e)
+	}
+	canvas2 := paintWirePackets(t, nil, replay)
+	for i := range 10 {
+		r := tileRect(i)
+		got := canvas2.RGBAAt(r.Min.X+r.Dx()/2, r.Min.Y+r.Dy()/2)
+		want := tileColors[i]
+		if absDiff(got.R, want.R) > 16 || absDiff(got.G, want.G) > 16 || absDiff(got.B, want.B) > 16 {
+			t.Fatalf("sub2 tile %d mismatch: got=%+v want=%+v", i, got, want)
+		}
+	}
+
+	relay.detach(sub2)
+
+	// Push 30 more distinct patches (40 total > cuRelayMaxDeltas=32): folds in memory, 0 reconnects, 0 encodes!
+	for i := 10; i < 40; i++ {
+		c := color.RGBA{uint8((i * 37) % 250), uint8((250 - i*19) % 250), uint8((i*53 + 20) % 250), 255}
+		tileColors[i] = c
+		scr.setPatch(tileRect(i), c)
+		provider.s.cu.host.NotifyProducers()
+		waitPatch(t, first)
+	}
+	if dials := relay.dials.Load(); dials != 1 {
+		t.Fatalf("expected 0 upstream reconnects after 40 patches, got dials=%d", dials)
+	}
+	relay.hub.mu.Lock()
+	auth := relay.hub.buf.canvasAuthoritative
+	relay.hub.mu.Unlock()
+	if !auth {
+		t.Fatal("expected folded patches to mark canvasAuthoritative")
+	}
+	if e := relay.hub.buf.encodeCount.Load(); e != 0 {
+		t.Fatalf("expected lazy fold without encode until needed, got encode=%d", e)
+	}
+
+	// Sub 3 joins after 40 patches: receives 1 compacted full frame with all 40 patches intact.
+	sub3 := newCURelaySub()
+	if !relay.hub.attach(sub3) {
+		t.Fatal("attach sub3 failed")
+	}
+	defer relay.detach(sub3)
+	replay3 := sub3.take()
+	if len(replay3) != 1 {
+		t.Fatalf("expected 1 compacted full frame for sub3, got %d", len(replay3))
+	}
+	if e := relay.hub.buf.encodeCount.Load(); e != 1 {
+		t.Fatalf("expected exactly 1 encode for compacted late join, got %d", e)
+	}
+	canvas3 := paintWirePackets(t, nil, replay3)
+	for i := range 40 {
+		r := tileRect(i)
+		got := canvas3.RGBAAt(r.Min.X+r.Dx()/2, r.Min.Y+r.Dy()/2)
+		want := tileColors[i]
+		if absDiff(got.R, want.R) > 20 || absDiff(got.G, want.G) > 20 || absDiff(got.B, want.B) > 20 {
+			t.Fatalf("sub3 tile %d mismatch: got=%+v want=%+v", i, got, want)
+		}
+	}
+
+	relay.detach(sub3)
+	relay.detach(sub2)
+	leaveFirst()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && client.s.cu.live.relayCount() > 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := client.s.cu.live.relayCount(); n != 0 {
+		t.Fatalf("relayCount = %d after all viewers left, want 0", n)
+	}
+}
+
+func absDiff(a, b uint8) int {
+	if a > b {
+		return int(a - b)
+	}
+	return int(b - a)
+}
+
+func TestCURelaySlowViewerCoalescesRecoversAndIsolatesFast(t *testing.T) {
+	hub := newCUFrameHub(func() {})
+	fast := newCURelaySub()
+	slow := newCURelaySub()
+	if !hub.attach(fast) || !hub.attach(slow) {
+		t.Fatal("attach failed")
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 1280, 800))
+	paintTestFrame(img, 0)
+	initPkt := encodeTestWire(t, 1, img, img.Bounds(), "full", 72)
+	hub.broadcast(initPkt)
+	_ = fast.take()
+	slowInit := slow.take()
+	if len(slowInit) != 1 {
+		t.Fatalf("expected 1 initial packet for slow, got %d", len(slowInit))
+	}
+
+	// Mark slow subscriber severely congested without touching fast subscriber.
+	slow.reportWrite(360*time.Millisecond, len(slowInit[0]))
+
+	var lastFast, lastSlow []byte
+	for i := 2; i <= 11; i++ {
+		paintTestFrame(img, i*5)
+		pkt := encodeTestWire(t, int64(i), img, img.Bounds(), "full", 72)
+		hub.broadcast(pkt)
+		fpkts := fast.take()
+		if len(fpkts) != 1 || len(fpkts[0]) != len(pkt.wire) {
+			t.Fatalf("frame %d: fast viewer altered: got %d pkts", i, len(fpkts))
+		}
+		lastFast = fpkts[0]
+		slow.mu.Lock()
+		qlen := len(slow.queue)
+		slow.mu.Unlock()
+		if qlen != 1 {
+			t.Fatalf("frame %d: expected coalesced slow queue len 1, got %d", i, qlen)
+		}
+		if i == 11 {
+			spkts := slow.take()
+			if len(spkts) != 1 {
+				t.Fatalf("expected 1 latest coalesced packet for slow, got %d", len(spkts))
+			}
+			lastSlow = spkts[0]
+			slow.reportWrite(360*time.Millisecond, len(lastSlow))
+		} else {
+			slow.reportWrite(260*time.Millisecond, len(lastFast))
+		}
+	}
+
+	if len(lastSlow) >= len(lastFast) {
+		t.Fatalf("expected degraded slow frame smaller than fast frame: slow=%d fast=%d", len(lastSlow), len(lastFast))
+	}
+	fast.mu.Lock()
+	fTier, fLow := fast.pace.QualityTier, fast.pace.ShownLowQ
+	fast.mu.Unlock()
+	if fTier != 0 || fLow {
+		t.Fatalf("fast viewer affected by slow viewer: tier=%d shownLow=%v", fTier, fLow)
+	}
+
+	// After stopping for >=450ms, tryRecover returns a crisp Q72 full frame.
+	if _, ok := hub.tryRecover(slow); ok {
+		t.Fatal("recovered too early before idle window elapsed")
+	}
+	time.Sleep(500 * time.Millisecond)
+	rec, ok := hub.tryRecover(slow)
+	if !ok || len(rec) <= len(lastSlow) {
+		t.Fatalf("expected crisp recovery frame: ok=%v rec=%d slow=%d", ok, len(rec), len(lastSlow))
+	}
+	slow.mu.Lock()
+	sTier, sLow := slow.pace.QualityTier, slow.pace.ShownLowQ
+	slow.mu.Unlock()
+	if sTier != 0 || sLow {
+		t.Fatalf("slow viewer did not clear degraded state after recovery: tier=%d shownLow=%v", sTier, sLow)
+	}
+}
+
+func TestCULiteBashSlowViewerPixelExactNoStaleTiles(t *testing.T) {
+	hub := &remote.Hub{}
+	s, cfg, work := setupWith(t, func(o *session.Options) { o.Remote = hub })
+	provider := serveLive(t, s, cfg, work, func(s *Server, _ config.Config, _ string) {
+		s.Remote = hub
+		s.WatchMachines()
+	})
+	tok := provider.newComputer("winsov")
+	provider.mine(tok.App.ID)
+
+	base := image.NewRGBA(image.Rect(0, 0, 1280, 800))
+	paintTestFrame(base, 0)
+	scr := &liveTestScreen{img: base}
+	cuh := cuhost.NewWith(func() (cu.Backend, error) { return scr, nil }, nil)
+
+	exe, err := executor.New(executor.Options{
+		URL:    "ws" + strings.TrimPrefix(provider.base, "http") + "/v1/internal/exec",
+		Token:  tok.Token,
+		State:  filepath.Join(t.TempDir(), "state"),
+		Roots:  []string{t.TempDir()},
+		Shell:  false,
+		CU:     true,
+		CUHost: cuh,
+		Logf:   t.Logf,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { _ = exe.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done; exe.Close() })
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if mc := hub.Machine(tok.App.ID); mc != nil && mc.Has(wire.CapCU) {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	mc := hub.Machine(tok.App.ID)
+	if mc == nil || !mc.Has(wire.CapCU) {
+		t.Fatal("CapCU executor did not connect")
+	}
+
+	key := cuRemoteRelayKey{compID: tok.App.ID, byKey: "u1", tier: "high"}
+	relay, fastSub := provider.s.cu.live.subscribeRemoteRelay(key, mc, &api.CUBy{Name: "u1"})
+	defer relay.detach(fastSub)
+	_, slowSub := provider.s.cu.live.subscribeRemoteRelay(key, mc, &api.CUBy{Name: "u1"})
+	defer relay.detach(slowSub)
+
+	select {
+	case <-relay.hub.ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("remote relay did not open")
+	}
+	if relay.hub.errStatus != 0 {
+		t.Fatalf("remote relay open failed: status=%d msg=%s", relay.hub.errStatus, relay.hub.errMsg)
+	}
+
+	var fastMu, slowMu sync.Mutex
+	var fastPkts, slowPkts [][]byte
+	writerDone := make(chan struct{})
+	defer close(writerDone)
+	go func() {
+		for {
+			select {
+			case <-writerDone:
+				return
+			case <-fastSub.notify:
+				for _, w := range fastSub.take() {
+					fastMu.Lock()
+					fastPkts = append(fastPkts, w)
+					fastMu.Unlock()
+					fastSub.reportWrite(2*time.Millisecond, len(w))
+				}
+			}
+		}
+	}()
+	go func() {
+		for {
+			select {
+			case <-writerDone:
+				return
+			case <-slowSub.notify:
+				for _, w := range slowSub.take() {
+					slowMu.Lock()
+					slowPkts = append(slowPkts, w)
+					slowMu.Unlock()
+					// Simulate ~1 Mbit/s link write delay.
+					if len(w) >= 12*1024 {
+						delay := max(180*time.Millisecond, time.Duration(len(w))*time.Second/(125*1024))
+						time.Sleep(min(delay, 320*time.Millisecond))
+						slowSub.reportWrite(delay, len(w))
+					}
+				}
+			}
+		}
+	}()
+
+	// Wait for initial full frame.
+	waitFrames := func(mu *sync.Mutex, pkts *[][]byte, want int) {
+		t.Helper()
+		dl := time.Now().Add(5 * time.Second)
+		for time.Now().Before(dl) {
+			mu.Lock()
+			n := len(*pkts)
+			mu.Unlock()
+			if n >= want {
+				return
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %d packets", want)
+	}
+	waitFrames(&fastMu, &fastPkts, 1)
+	waitFrames(&slowMu, &slowPkts, 1)
+
+	// Rapidly paint 30 distinct non-overlapping tiles across the 1280x800 canvas.
+	tileRect := func(i int) image.Rectangle {
+		col := i % 6
+		row := i / 6
+		x0 := 64 + col*192
+		y0 := 64 + row*140
+		return image.Rect(x0, y0, x0+96, y0+64)
+	}
+	colors := make([]color.RGBA, 30)
+	for i := range 30 {
+		c := color.RGBA{uint8(240 - i*7), uint8((30 + i*41) % 245), uint8((50 + i*67) % 245), 255}
+		colors[i] = c
+		scr.setPatch(tileRect(i), c)
+		cuh.NotifyProducers()
+		time.Sleep(35 * time.Millisecond)
+	}
+
+	// Snapshot ground truth and wait until fast viewer receives all 30 mutated tiles.
+	scr.mu.Lock()
+	truth := image.NewRGBA(scr.img.Bounds())
+	copy(truth.Pix, scr.img.Pix)
+	scr.mu.Unlock()
+
+	wantLast := colors[29]
+	lastR := tileRect(29)
+	dl := time.Now().Add(6 * time.Second)
+	for time.Now().Before(dl) {
+		fastMu.Lock()
+		fCopy := append([][]byte(nil), fastPkts...)
+		fastMu.Unlock()
+		fc := paintWirePackets(t, nil, fCopy)
+		got := fc.RGBAAt(lastR.Min.X+lastR.Dx()/2, lastR.Min.Y+lastR.Dy()/2)
+		if absDiff(got.R, wantLast.R) <= 24 && absDiff(got.G, wantLast.G) <= 24 && absDiff(got.B, wantLast.B) <= 24 {
+			break
+		}
+		cuh.NotifyProducers()
+		time.Sleep(40 * time.Millisecond)
+	}
+
+	// Wait for the slow writer to drain queued frames and finish any simulated write delay,
+	// then run idle recovery if it ended in low-Q mode.
+	var recovered []byte
+	dl = time.Now().Add(6 * time.Second)
+	for time.Now().Before(dl) {
+		if wireBytes, ok := relay.hub.tryRecover(slowSub); ok {
+			recovered = wireBytes
+			break
+		}
+		slowSub.mu.Lock()
+		qlen := len(slowSub.queue)
+		shownLow := slowSub.pace.ShownLowQ
+		slowSub.mu.Unlock()
+		if !shownLow && qlen == 0 {
+			time.Sleep(350 * time.Millisecond)
+			if wireBytes, ok := relay.hub.tryRecover(slowSub); ok {
+				recovered = wireBytes
+			}
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	slowMu.Lock()
+	allSlow := append([][]byte(nil), slowPkts...)
+	slowMu.Unlock()
+	if len(recovered) > 0 {
+		allSlow = append(allSlow, recovered)
+	}
+	if len(allSlow) == 0 {
+		t.Fatal("slow viewer received 0 packets")
+	}
+	gotCanvas := paintWirePackets(t, nil, allSlow)
+
+	// Verify zero stale tiles: every single one of the 30 mutated tiles matches ground truth.
+	for i := range 30 {
+		r := tileRect(i)
+		var sr, sg, sb, cnt int
+		for y := r.Min.Y + 8; y < r.Max.Y-8; y += 4 {
+			for x := r.Min.X + 8; x < r.Max.X-8; x += 4 {
+				c := gotCanvas.RGBAAt(x, y)
+				sr += int(c.R)
+				sg += int(c.G)
+				sb += int(c.B)
+				cnt++
+			}
+		}
+		avgR, avgG, avgB := uint8(sr/cnt), uint8(sg/cnt), uint8(sb/cnt)
+		want := colors[i]
+		if absDiff(avgR, want.R) > 18 || absDiff(avgG, want.G) > 18 || absDiff(avgB, want.B) > 18 {
+			t.Fatalf("stale or wrong tile %d on Lite Bash slow viewer: got=(%d,%d,%d) want=(%d,%d,%d)", i, avgR, avgG, avgB, want.R, want.G, want.B)
+		}
+	}
+
+	// Verify overall pixel-level PSNR against a direct single JPEG Q72 encode of ground truth,
+	// and check every 32x32 tile across the full canvas for stale un-updated blocks.
+	var refBuf bytes.Buffer
+	if err := jpeg.Encode(&refBuf, truth, &jpeg.Options{Quality: 72}); err != nil {
+		t.Fatal(err)
+	}
+	refImg, err := jpeg.Decode(bytes.NewReader(refBuf.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	calcPSNR := func(a, c image.Image) float64 {
+		b := a.Bounds()
+		var se float64
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				ar, ag, ab, _ := a.At(x, y).RGBA()
+				cr, cg, cb, _ := c.At(x, y).RGBA()
+				dr := float64(ar>>8) - float64(cr>>8)
+				dg := float64(ag>>8) - float64(cg>>8)
+				db := float64(ab>>8) - float64(cb>>8)
+				se += dr*dr + dg*dg + db*db
+			}
+		}
+		mse := se / float64(b.Dx()*b.Dy()*3)
+		if mse == 0 {
+			return 99.0
+		}
+		return 10 * math.Log10(255*255/mse)
+	}
+	gotPSNR := calcPSNR(truth, gotCanvas)
+	refPSNR := calcPSNR(truth, refImg)
+	refCmpPSNR := calcPSNR(refImg, gotCanvas)
+	t.Logf("Lite Bash slow viewer packets=%d recovered=%dB gotPSNR=%.2fdB refQ72PSNR=%.2fdB gotVsRefQ72=%.2fdB", len(slowPkts), len(recovered), gotPSNR, refPSNR, refCmpPSNR)
+	if gotPSNR < refPSNR-1.5 {
+		t.Fatalf("Lite Bash slow viewer PSNR %.2f dB worse than ref Q72 %.2f dB (vs ref=%.2f dB)", gotPSNR, refPSNR, refCmpPSNR)
+	}
+	b := truth.Bounds()
+	for ty := b.Min.Y; ty < b.Max.Y; ty += 32 {
+		for tx := b.Min.X; tx < b.Max.X; tx += 32 {
+			var sr, sg, sb, tr, tg, tb, cnt int
+			for y := ty; y < min(ty+32, b.Max.Y); y += 2 {
+				for x := tx; x < min(tx+32, b.Max.X); x += 2 {
+					a := gotCanvas.RGBAAt(x, y)
+					rr, rg, rb, _ := refImg.At(x, y).RGBA()
+					sr += int(a.R)
+					sg += int(a.G)
+					sb += int(a.B)
+					tr += int(rr >> 8)
+					tg += int(rg >> 8)
+					tb += int(rb >> 8)
+					cnt++
+				}
+			}
+			if absDiff(uint8(sr/cnt), uint8(tr/cnt)) > 16 || absDiff(uint8(sg/cnt), uint8(tg/cnt)) > 16 || absDiff(uint8(sb/cnt), uint8(tb/cnt)) > 16 {
+				t.Fatalf("stale 32x32 block at (%d,%d): gotAvg=(%d,%d,%d) refAvg=(%d,%d,%d)", tx, ty, sr/cnt, sg/cnt, sb/cnt, tr/cnt, tg/cnt, tb/cnt)
+			}
+		}
+	}
+
+	fastSub.mu.Lock()
+	fTier, fLow := fastSub.pace.QualityTier, fastSub.pace.ShownLowQ
+	fastSub.mu.Unlock()
+	if fTier != 0 || fLow {
+		t.Fatalf("fast viewer affected by slow viewer on Lite Bash: tier=%d shownLow=%v", fTier, fLow)
+	}
+
+	relay.detach(slowSub)
+	relay.detach(fastSub)
+	dl = time.Now().Add(2 * time.Second)
+	for time.Now().Before(dl) && (provider.s.cu.live.remoteRelayCount() > 0 || cuh.ProducerCount() > 0) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if rc, pc := provider.s.cu.live.remoteRelayCount(), cuh.ProducerCount(); rc != 0 || pc != 0 {
+		t.Fatalf("teardown leaked streams: remoteRelays=%d producers=%d", rc, pc)
+	}
+}
+
+func TestCURelayActiveWriteAndLowat(t *testing.T) {
+	hub := newCUFrameHub(func() {})
+	sub := newCURelaySub()
+	if !hub.attach(sub) {
+		t.Fatal("attach failed")
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 640, 400))
+	paintTestFrame(img, 0)
+	full := encodeTestWire(t, 1, img, img.Bounds(), "full", 72)
+	hub.broadcast(full)
+	_ = sub.take()
+
+	sub.mu.Lock()
+	sub.pace.WriteStart = time.Now().Add(-360 * time.Millisecond)
+	sub.pace.ShownLowQ = true
+	sub.pace.LastCongested = time.Now().Add(-600 * time.Millisecond)
+	sub.mu.Unlock()
+
+	if _, ok := hub.tryRecover(sub); ok {
+		t.Fatal("tryRecover fired while write was still active")
+	}
+	_, qTier, _, _ := sub.state(time.Now())
+	if qTier != 2 {
+		t.Fatalf("expected active slow write to escalate qualityTier to 2, got %d", qTier)
+	}
+	sub.replaceFull(full.wire, 0)
+	sub.mu.Lock()
+	keptTier := sub.pace.QualityTier
+	sub.mu.Unlock()
+	if keptTier != 2 {
+		t.Fatalf("replaceFull(0) wiped active qualityTier: got %d, want 2", keptTier)
+	}
+	sub.endWrite(0)
+}
+
+func TestCURelayLateJoinNoLostPatchDeterministic(t *testing.T) {
+	hub := newCUFrameHub(func() {})
+	const w, h = 640, 400
+	base := image.NewRGBA(image.Rect(0, 0, w, h))
+	blue := color.RGBA{R: 16, G: 64, B: 200, A: 255}
+	green := color.RGBA{R: 20, G: 220, B: 40, A: 255}
+	draw.Draw(base, base.Bounds(), &image.Uniform{C: blue}, image.Point{}, draw.Src)
+	hub.broadcast(encodeTestWire(t, 1, base, base.Bounds(), "full", 72))
+
+	// Trigger compaction (>32 deltas) so late join replays from the canvas snapshot.
+	seq := int64(2)
+	red := color.RGBA{R: 220, G: 40, B: 30, A: 255}
+	for i := 0; i < 35; i++ {
+		x0 := (i * 16) % (w - 16)
+		y0 := ((i * 16) / (w - 16)) * 16
+		rect := image.Rect(x0, y0, x0+16, y0+16)
+		draw.Draw(base, rect, &image.Uniform{C: red}, image.Point{}, draw.Src)
+		hub.broadcast(encodeTestWire(t, seq, base, rect, "patch", 72))
+		seq++
+	}
+
+	greenRect := image.Rect(200, 120, 264, 184)
+	draw.Draw(base, greenRect, &image.Uniform{C: green}, image.Point{}, draw.Src)
+	greenPatch := encodeTestWire(t, seq, base, greenRect, "patch", 72)
+
+	patchDone := make(chan struct{})
+	var unlockedBeforeSeed atomic.Bool
+	hub.onReplayBuilt = func() {
+		if hub.mu.TryLock() {
+			hub.mu.Unlock()
+			unlockedBeforeSeed.Store(true)
+		}
+		go func() {
+			hub.broadcast(greenPatch)
+			close(patchDone)
+		}()
+	}
+
+	sub := newCURelaySub()
+	if !hub.attach(sub) {
+		t.Fatal("attach failed")
+	}
+	<-patchDone
+	if unlockedBeforeSeed.Load() {
+		t.Fatal("hub.mu was released before seedInitial finished")
+	}
+
+	pkts := sub.take()
+	if len(pkts) == 0 {
+		t.Fatal("late joiner received no packets")
+	}
+	canvas := paintWirePackets(t, nil, pkts)
+	cb := canvas.RGBAAt(500, 320)
+	if cb.B < 150 || cb.G > 100 || cb.R > 100 {
+		t.Fatalf("missing blue base frame at (500,320): %+v", cb)
+	}
+	cr := canvas.RGBAAt(8, 8)
+	if cr.R < 150 || cr.G > 100 || cr.B > 100 {
+		t.Fatalf("missing compacted red patch at (8,8): %+v", cr)
+	}
+	cg := canvas.RGBAAt(232, 152)
+	if cg.G < 150 || cg.R > 100 || cg.B > 100 {
+		t.Fatalf("lost concurrent green patch at (232,152): %+v", cg)
 	}
 }
