@@ -199,13 +199,12 @@ export function readSteps(session: string, from: number, to?: number, want?: num
         }
         break;
       }
-      const floor = Math.max(at, it.next);
-      const got = p.blocks.filter((b) => lineOf(b) >= floor && (it.to === undefined || lineOf(b) < it.to));
+      const got = p.blocks.filter((b) => lineOf(b) >= at && (it.to === undefined || lineOf(b) < it.to));
       it.next = Math.max(it.next, p.end);
       it.whole = it.to !== undefined && it.next >= it.to;
       if (got.length || (!wasWhole && it.whole)) {
         if (got.length) {
-          it.blocks = [...it.blocks, ...got];
+          it.blocks = joined(it.blocks, got);
           it.brief ||= !!p.brief;
         }
         grew = true;
@@ -255,6 +254,22 @@ export function readSteps(session: string, from: number, to?: number, want?: num
   }).finally(finish);
   it.coming = coming;
   return coming;
+}
+
+const order = (a: string, b: string) => {
+  const x = a.split("."), y = b.split(".");
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = Number(x[i] ?? -1) - Number(y[i] ?? -1);
+    if (d) return d;
+  }
+  return 0;
+};
+/** Two readings of one span as one: each block once, in order. A later reading replaces a block
+ *  unless that would take away the result it already has. */
+function joined(held: Block[], came: Block[]): Block[] {
+  const by = new Map(held.map((b) => [b.at, b]));
+  for (const b of came) if (b.result || !by.get(b.at)?.result) by.set(b.at, b);
+  return [...by.values()].sort((a, b) => order(a.at, b.at));
 }
 
 const clip = (s: string, n: number) => (s.length <= n ? s : s.slice(0, n));
@@ -347,19 +362,18 @@ export function seedSpans(items: readonly { session: string; from?: number; to?:
     const isBrief = item.brief ?? false;
     // The first screen can fill in a result (including its pictures) without
     // adding a step. Keep the longest completed range even when step counts tie.
-    if (cur && ((!cur.brief && cur.blocks.length > 0) || cur.blocks.length > item.blocks.length)) continue;
+    if (cur && !cur.brief && cur.blocks.length > 0) continue;
     if (cur?.whole && (end === undefined || (cur.to !== undefined && cur.to > end))) continue;
     if (cur?.whole && cur.to === end && !cur.blocks.length && !item.blocks.length) continue;
     const last = item.blocks.at(-1);
     const next = Math.max(end ?? 0, last ? lineOf(last) + 1 : item.from);
     if (cur) {
       const q = cur.coming ? queuedBySpan.get(cur) : undefined;
-      cur.blocks = item.blocks;
+      if (end !== undefined && (cur.to === undefined || end > cur.to)) cur.to = end;
+      const to = cur.to;
+      cur.blocks = joined(cur.blocks, to === undefined ? item.blocks : item.blocks.filter((b) => lineOf(b) < to));
       cur.next = Math.max(cur.next, next);
-      if (end !== undefined) {
-        cur.to = end;
-        cur.whole = true;
-      }
+      cur.whole ||= to !== undefined && cur.next >= to;
       cur.brief = isBrief;
       if (q && cur.whole) {
         const idx = stepQueued.indexOf(q);

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, test, vi } from "vitest";
 import { api } from "../src/api/client";
 import type { Block, MessagePage } from "../src/api/types.gen";
-import { readSteps, resetSpans, restoreSpans, seedSpans, spanWhole, spansMark, stepsOf } from "../src/chat/spans";
+import { readSteps, resetSpans, restoreSpans, seedSpans, spanBlocks, spanWhole, spansMark, stepsOf } from "../src/chat/spans";
 
 const tool = (line: number, result = false): Block => ({ at: `${line}.0`, kind: "tool", id: `t${line}`, name: "Bash", input: '{"command":"ls"}', ...(result ? { result: { at: `${line}.1`, text: "ok" } } : {}) }) as Block;
 const said = (session: string, from: number) => ({ author: { kind: "agent", session }, work: { from, steps: 1 } });
@@ -141,4 +141,32 @@ test("seedSpans updating a running in-flight span in place lets readSteps clear 
   expect(stepsOf(sp2.blocks, false).map((b) => b.id)).toEqual(["t11", "t12", "t15"]);
   expect(sp2.blocks).toHaveLength(3);
   expect(spanWhole("s-live", 10, 20)).toBe(true);
+});
+
+test("merging batch and row step reads keeps the result in either arrival order", async () => {
+  const finished = { ...tool(11), result: { at: "11.1", text: "", error: true, images: ["shot.png"] } } as Block;
+
+  // Stale batch arrives first while the single-row read is in flight; row read finishes with result.
+  const first = deferred<MessagePage>();
+  vi.spyOn(api, "messages")
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValue({ blocks: [], start: 10, end: 13, more: false, brief: true });
+  const runA = readSteps("ord-a", 10, undefined, 1, { urgent: true });
+  await Promise.resolve();
+  expect(seedSpans([{ session: "ord-a", from: 10, brief: true, blocks: [tool(11)] }])).toBe(true);
+  first.resolve({ blocks: [finished], start: 10, end: 13, more: false, brief: true });
+  await runA;
+  expect(stepsOf(spanBlocks("ord-a", 10) ?? [], false).map((b) => ({ id: b.id, error: b.result?.error, images: b.result?.images }))).toEqual([
+    { id: "t11", error: true, images: ["shot.png"] },
+  ]);
+
+  // Finished single-row read arrives first; stale batch with the same step count arrives afterward.
+  vi.spyOn(api, "messages")
+    .mockResolvedValueOnce({ blocks: [finished], start: 10, end: 13, more: false, brief: true })
+    .mockResolvedValue({ blocks: [], start: 10, end: 13, more: false, brief: true });
+  await readSteps("ord-b", 10, undefined, 1, { urgent: true });
+  seedSpans([{ session: "ord-b", from: 10, brief: true, blocks: [tool(11)] }]);
+  expect(stepsOf(spanBlocks("ord-b", 10) ?? [], false).map((b) => ({ id: b.id, error: b.result?.error, images: b.result?.images }))).toEqual([
+    { id: "t11", error: true, images: ["shot.png"] },
+  ]);
 });
