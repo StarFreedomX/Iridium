@@ -980,6 +980,25 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 			return s.serveTarget(w, r, idViaCaller)
 		}
 	}
+	var used api.NewSession
+	if r.Method == http.MethodPost && sub == "members" && r.PathValue("member") == "" && sid == "" {
+		var fields map[string]json.RawMessage
+		if !readJSON(w, r, &fields) {
+			return true
+		}
+		if fields["template"] != nil || fields["appearance"] != nil {
+			if err := s.readsShared(c, app); err != nil {
+				s.forbid(w, r, err)
+				return true
+			}
+			used, err = s.forwardCard(r.Context(), c, app, ch, fields)
+			if err != nil {
+				s.error(w, r, err)
+				return true
+			}
+		}
+		setJSON(r, fields)
+	}
 	had := sid == "" || s.heldBy(app, sid)
 	if !had {
 		if err := s.st.Keep(heldKey(sid, app), s.joinHeldValue(sid)); err != nil {
@@ -994,6 +1013,11 @@ func (s *Server) nodeMembersAt(w http.ResponseWriter, r *http.Request, sub strin
 	}
 	send(w, r, app, path, func(n nodeIDs, raw []byte) []byte {
 		in = true
+		if used.Template != "" || used.Appearance != "" {
+			if who, ok := s.userOf(c, ""); ok {
+				s.noteCards(who, used)
+			}
+		}
 		var ms api.ChannelMembers
 		if json.Unmarshal(raw, &ms) != nil {
 			return raw

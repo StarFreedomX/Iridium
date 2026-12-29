@@ -23,13 +23,13 @@ func (s *Server) cardRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /v1/internal/model-uses", s.nonGuestOnly(s.modelUseDelete))
 	templateRoot := func(*http.Request) string { return "/v1/internal/templates" }
 	templatePath := func(r *http.Request) string { return "/v1/internal/templates/" + url.PathEscape(r.PathValue("id")) }
-	mux.HandleFunc("GET /v1/internal/templates", s.nonGuestOr(s.readsChoices, s.templatesGet))
+	mux.HandleFunc("GET /v1/internal/templates", s.nonGuestOr(s.readsCardLibrary, s.templatesGet))
 	mux.HandleFunc("POST /v1/internal/templates", s.nodeGuard(templateRoot, nodeJSON, s.canAdmin, s.templatePost))
 	mux.HandleFunc("PATCH /v1/internal/templates/{id}", s.nodeGuard(templatePath, nodeJSON, s.canAdmin, s.templatePatch))
 	mux.HandleFunc("DELETE /v1/internal/templates/{id}", s.nodeGuard(templatePath, nil, s.canAdmin, s.templateDelete))
 	appearanceRoot := func(*http.Request) string { return "/v1/internal/appearances" }
 	appearancePath := func(r *http.Request) string { return "/v1/internal/appearances/" + url.PathEscape(r.PathValue("id")) }
-	mux.HandleFunc("GET /v1/internal/appearances", s.nonGuestOr(s.readsChoices, s.appearancesGet))
+	mux.HandleFunc("GET /v1/internal/appearances", s.nonGuestOr(s.readsCardLibrary, s.appearancesGet))
 	mux.HandleFunc("POST /v1/internal/appearances", s.nodeGuard(appearanceRoot, nodeJSON, s.canAdmin, s.appearancePost))
 	mux.HandleFunc("PATCH /v1/internal/appearances/{id}", s.nodeGuard(appearancePath, nodeJSON, s.canAdmin, s.appearancePatch))
 	mux.HandleFunc("DELETE /v1/internal/appearances/{id}", s.nodeGuard(appearancePath, nil, s.canAdmin, s.appearanceDelete))

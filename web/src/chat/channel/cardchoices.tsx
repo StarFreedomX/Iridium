@@ -1,34 +1,41 @@
-// Both invitation surfaces use the channel host's libraries.
+// A template and an appearance each carry their own library address.
 import { Choose } from "../../choose";
 import { useState } from "react";
-import { Check, FileText, Palette, Shuffle } from "lucide-react";
+import { Check, FileText, Folder, Palette, Server, Shuffle } from "lucide-react";
 import type { Template, Appearance, NewMember } from "../../api/types.gen";
-import { useTemplates, useAppearances } from "../../libraries";
-import { farNode } from "../../node";
+import { useChannelTemplates, useChannelAppearances, type ScopedCard } from "../../libraries";
+import { NodeBadge, NodeChip } from "../../nodebadge";
 import { allFolders, within } from "../../rolefolders";
 import { t } from "../../i18n";
 import { cn } from "../../ui";
 
-export type Selection = Pick<NewMember, "template" | "appearance" | "nick">;
-type Item = Template | Appearance;
+export type Selection = Pick<NewMember, "template" | "templateNode" | "appearance" | "appearanceNode" | "nick">;
+type Item = ScopedCard<Template | Appearance>;
 
 function SelectionList({
   kind,
   items,
   hand,
   selected,
+  source = "",
   pick,
 }: {
   kind: "template" | "appearance";
   items: Item[];
   hand: boolean;
   selected?: string;
-  pick: (id?: string) => void;
+  source?: string;
+  pick: (id?: string, node?: string) => void;
 }) {
   const [folder, setFolder] = useState("");
   const [offset, setOffset] = useState(0);
-  const choices = items.filter((x) => within(x.folder ?? "", folder));
-  const folders = allFolders(items);
+  const [filter, setFilter] = useState("*");
+  const nodes = new Map(items.map((x) => [x.origin.source, x.origin.name]));
+  const node = nodes.has(filter) ? filter : "*";
+  const filtered = node === "*" ? items : items.filter((x) => x.origin.source === node);
+  const folders = allFolders(filtered);
+  const activeFolder = folders.includes(folder) ? folder : "";
+  const choices = filtered.filter((x) => within(x.folder ?? "", activeFolder));
   const template = kind === "template";
   const Icon = template ? FileText : Palette;
   const tint = template ? "var(--wave-a, #608ad4)" : "var(--wave-b, #b676a0)";
@@ -36,7 +43,7 @@ function SelectionList({
   const empty = t(template ? "invite.pickCard" : "invite.pickDecor");
   const first = offset % Math.max(choices.length, 1);
   const option = (item?: Item) => {
-    const on = selected === item?.id;
+    const on = selected === item?.id && (!item || source === item.origin.source);
     const avatar = item && "avatar" in item && item.avatar;
     const title = item?.name ?? empty;
     const details = item && "persona" in item ? item.persona : item?.folder;
@@ -48,11 +55,12 @@ function SelectionList({
     return (
       <button
         type="button"
-        key={item?.id ?? ""}
+        key={item ? item.origin.source + ":" + item.id : ""}
         aria-pressed={on}
-        onClick={() => pick(on ? undefined : item?.id)}
+        onClick={() => (on || !item ? pick() : pick(item.id, item.origin.source || undefined))}
         title={details || title}
         data-card-option={item?.id ?? ""}
+        data-source={item?.origin.source}
         className={cn(
           "g-press relative flex shrink-0 items-center gap-2 rounded-lg text-sm outline-none transition-[transform,background] focus-visible:ring-2 focus-visible:ring-ink/40",
           hand
@@ -63,9 +71,17 @@ function SelectionList({
         )}
       >
         {hand && <span className="absolute inset-x-0 top-0 h-[30%]" style={{ background: tint, opacity: on ? 1 : 0.2 }} />}
-        {item && <span className={cn("relative grid place-items-center", hand ? "size-12 rounded-full bg-paper" : "size-6")}>{face}</span>}
+        {item && (
+          <span className={cn("relative grid place-items-center", hand ? "size-12 rounded-full bg-paper" : "size-6")}>
+            {face}
+            {hand && item.origin.info && <NodeBadge node={item.origin.info} size={14} />}
+          </span>
+        )}
         <span className="relative min-w-0 max-w-full">
-          <span className="block truncate font-medium">{title}</span>
+          <span className="flex min-w-0 items-center gap-1 font-medium">
+            <span className="truncate">{title}</span>
+            {!hand && item?.origin.info && <NodeChip node={item.origin.info} compact className="max-w-20" />}
+          </span>
           {details && <span className={cn("block truncate text-xs text-ink-3", hand && "mt-1")}>{details}</span>}
         </span>
         {on && <Check size={15} strokeWidth={2.6} className={hand ? "absolute right-1 top-1 text-white" : "ml-auto shrink-0"} />}
@@ -75,11 +91,27 @@ function SelectionList({
   return (
     <section data-library={kind} className={cn("flex min-h-0 min-w-0 flex-col", !template && "border-t border-edge")}>
       <div className="flex shrink-0 items-center gap-2 px-2 py-1 text-xs text-ink-3">
-        <b className="mr-auto font-medium">{label}</b>
+        <b className="mr-auto shrink-0 font-medium">{label}</b>
+        {nodes.size > 1 && (
+          <Choose
+            compact
+            prefix={<Server size={12} className="shrink-0" />}
+            label={label + " " + t("bot.node")}
+            value={node}
+            className="max-w-28"
+            options={[{ value: "*", label: t("role.filterAll") }, ...Array.from(nodes, ([value, label]) => ({ value, label }))]}
+            onChange={(v) => {
+              setFilter(v);
+              setOffset(0);
+              if (!items.some((x) => (v === "*" || x.origin.source === v) && within(x.folder ?? "", folder))) setFolder("");
+            }}
+          />
+        )}
         {folders.length > 0 && (
           <Choose
             compact
-            value={folder}
+            prefix={<Folder size={12} className="shrink-0" />}
+            value={activeFolder}
             label={label + " " + t("role.folder")}
             className="max-w-36"
             options={[{ value: "", label: t("role.filterAll") }, ...folders.map((f) => ({ value: f, label: f }))]}
@@ -110,13 +142,26 @@ function SelectionList({
 }
 
 export function CardChoices({ channel, value, change, hand = false }: { channel: string; value: Selection; change: (s: Selection) => void; hand?: boolean }) {
-  const node = farNode(channel);
-  const templates = useTemplates(node);
-  const appearances = useAppearances(node);
+  const templates = useChannelTemplates(channel);
+  const appearances = useChannelAppearances(channel);
   return (
     <div className="grid min-h-0 flex-1 grid-rows-2" data-card-choices="">
-      <SelectionList kind="template" hand={hand} items={templates} selected={value.template} pick={(template) => change({ ...value, template })} />
-      <SelectionList kind="appearance" hand={hand} items={appearances} selected={value.appearance} pick={(appearance) => change({ ...value, appearance })} />
+      <SelectionList
+        kind="template"
+        hand={hand}
+        items={templates}
+        selected={value.template}
+        source={value.templateNode}
+        pick={(template, templateNode) => change({ ...value, template, templateNode })}
+      />
+      <SelectionList
+        kind="appearance"
+        hand={hand}
+        items={appearances}
+        selected={value.appearance}
+        source={value.appearanceNode}
+        pick={(appearance, appearanceNode) => change({ ...value, appearance, appearanceNode })}
+      />
     </div>
   );
 }

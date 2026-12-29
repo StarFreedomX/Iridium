@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, queryClient } from "../src/api/client";
 import type { AgentChoices } from "../src/api/types.gen";
 import { Dialog } from "@base-ui/react/dialog";
+import { Tooltip } from "@base-ui/react/tooltip";
+import { appsAt } from "../src/data";
 import { Menu } from "@base-ui/react/menu";
 import { FileBrowserHandle } from "../src/filebrowser-trigger";
 import type { BrowseAt } from "../src/places";
@@ -60,27 +62,30 @@ describe("a kind's row", () => {
   async function renderKind(
     agent: "claude" | "opencode" = "claude",
     choices: AgentChoices = { ...models, models: [...models.models, { value: "sonnet", name: "Sonnet", efforts: ["low", "high"] }] },
+    channel = "c1",
   ) {
-    queryClient.setQueryData(choicesQ(agent, { channel: "c1" }).queryKey, choices);
+    queryClient.setQueryData(choicesQ(agent, { channel }).queryKey, choices);
     vi.spyOn(api, "agentChoices").mockResolvedValue(choices);
-    vi.spyOn(api, "members").mockResolvedValue({ channel: "c1", members: [] } as never);
-    const sent = vi.spyOn(api, "addMember").mockResolvedValue({ channel: "c1", members: [] } as never);
+    vi.spyOn(api, "members").mockResolvedValue({ channel, members: [] } as never);
+    const sent = vi.spyOn(api, "addMember").mockResolvedValue({ channel, members: [] } as never);
     function Row() {
-      const { put } = useAdd("c1");
-      return <Kind id="c1" k={agent} i={0} off={false} busy={false} put={put} wake="self" setWake={() => {}} />;
+      const { put } = useAdd(channel);
+      return <Kind id={channel} k={agent} i={0} off={false} busy={false} put={put} wake="self" setWake={() => {}} />;
     }
     await act(async () =>
       root.render(
         <QueryClientProvider client={queryClient}>
-          <Menu.Root open>
-            <Menu.Portal>
-              <Menu.Positioner>
-                <Menu.Popup>
-                  <Row />
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
+          <Tooltip.Provider>
+            <Menu.Root open>
+              <Menu.Portal>
+                <Menu.Positioner>
+                  <Menu.Popup>
+                    <Row />
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </Tooltip.Provider>
         </QueryClientProvider>,
       ),
     );
@@ -88,6 +93,29 @@ describe("a kind's row", () => {
     await act(async () => row.click());
     return { sent, row };
   }
+
+  test("a shared channel can combine a local template with a picture reached through its host", async () => {
+    const channel = "remote/c1";
+    queryClient.setQueryData(["me"], { node: "home", guilds: [1], bash: false });
+    queryClient.setQueryData(["apps"], { ownName: "Home", apps: [{ id: "remote", name: "Room", type: "iridium", online: true }], logins: [] });
+    queryClient.setQueryData(appsAt(channel).queryKey, { apps: [{ id: "peer", name: "Library", online: true, type: "iridium", far: true }], logins: [] });
+    queryClient.setQueryData(["templates", 0, "", channel], [{ id: "review", name: "Remote review", persona: "Remote" }]);
+    queryClient.setQueryData(["appearances", 0, "", channel], []);
+    queryClient.setQueryData(["templates", 0, "peer", channel], []);
+    queryClient.setQueryData(["appearances", 0, "peer", channel], [{ id: "face", name: "Remote cake" }]);
+    const { sent } = await renderKind("claude", models, channel);
+    const press = (label: string) =>
+      act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === label)!.click());
+    await press(t("cards.next"));
+    const pick = (id: string, node: string) =>
+      act(async () => document.querySelector<HTMLButtonElement>(`[data-card-option="${id}"][data-source="${node}"]`)!.click());
+    await pick("review", "remote");
+    await pick("review", "");
+    await pick("face", "remote/peer");
+    await press(t("channel.invite"));
+    expect(sent).toHaveBeenCalledWith(channel, expect.objectContaining({ template: "review", appearance: "face", appearanceNode: "remote/peer" }));
+    expect(sent.mock.calls[0]![1].templateNode).toBeUndefined();
+  });
 
   test("opening the harness by name never invites the default model, even on a second click", async () => {
     const { sent, row } = await renderKind();

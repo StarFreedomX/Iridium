@@ -549,6 +549,10 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.prepareAgent(ctx, c, ch, &req); err != nil {
+		s.error(w, r, err)
+		return
+	}
 	id, seq, err := s.inviteAgent(ctx, c, ch, st, req)
 	if err != nil {
 		if itself {
@@ -592,7 +596,7 @@ func (s *Server) memberAdd(w http.ResponseWriter, r *http.Request) {
 // who brought it in (the join event; the page draws "kumo 邀请 X 加入"). seq: that line's
 // number; -1, it is not to be found among the members.
 func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (id string, seq int64, err error) {
-	id, err = s.addAgent(ctx, c, ch, st, req)
+	id, err = s.addPreparedAgent(ctx, c, ch, st, req)
 	if err != nil {
 		return "", 0, err
 	}
@@ -610,6 +614,14 @@ func (s *Server) inviteAgent(ctx context.Context, c caller, ch string, st *api.S
 // is: listed in its folder; at another node (req.Node, memberNode), its session made there.
 // Where it was started and by whom is kept (Spawned). The session it is.
 func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (string, error) {
+	if err := s.prepareAgent(ctx, c, ch, &req); err != nil {
+		return "", err
+	}
+	return s.addPreparedAgent(ctx, c, ch, st, req)
+}
+
+// addPreparedAgent is also called after message.create validated the whole hand.
+func (s *Server) addPreparedAgent(ctx context.Context, c caller, ch string, st *api.SessionState, req api.NewMember) (string, error) {
 	if req.Nick != "" && !deliver.NickSyntax(req.Nick) {
 		return "", channel.ErrNick
 	}
@@ -621,9 +633,6 @@ func (s *Server) addAgent(ctx context.Context, c caller, ch string, st *api.Sess
 		if err := s.validateWake(ch, req.On, nil); err != nil {
 			return "", err
 		}
-	}
-	if err := s.memberNode(&req); err != nil {
-		return "", err
 	}
 	id := req.Session
 	var started, restored, attachedFar bool

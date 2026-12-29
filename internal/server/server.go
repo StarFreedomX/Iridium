@@ -776,7 +776,7 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Template: req.Template, Appearance: req.Appearance, RoleLabel: req.RoleLabel, AutoNick: req.AutoNick, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, AutoNick: req.AutoNick, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if a.Nick != "" && !deliver.NickSyntax(a.Nick) {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, channel.ErrNick)}

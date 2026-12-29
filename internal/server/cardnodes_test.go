@@ -1,0 +1,126 @@
+package server
+
+import (
+	"image/color"
+	"net/url"
+	"testing"
+
+	"github.com/kumoSleeping/iridium/internal/api"
+	"github.com/kumoSleeping/iridium/internal/store"
+)
+
+func TestCrossNodeCards(t *testing.T) {
+	t.Parallel()
+	entry, runtime, library := start(t), start(t), start(t)
+	model := pairBothNamed(t, runtime, entry, "Entry", "Runtime")
+	source := pairBothNamed(t, library, entry, "Entry", "Library")
+	var tpl api.Template
+	var picture, follow api.Appearance
+	library.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Reviewer", Persona: "Check the draft"}, &tpl)
+	library.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cake", Avatar: makeTestPNG(t, 600, 600, color.RGBA{G: 155, A: 255})}, &picture)
+	runtime.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cake", Avatar: "🧁"}, &follow)
+	ch := entry.create(200, "web", api.NewSession{Cwd: atHost(entry.work)})
+	path := "/v1/internal/channels/" + ch + "/members"
+	var ms api.ChannelMembers
+	add := func(nick, face, node string) string {
+		t.Helper()
+		entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Nick: nick, Node: model, Template: tpl.ID, TemplateNode: source, Appearance: face, AppearanceNode: node}, &ms)
+		for _, m := range ms.Members {
+			if m.Name == nick || m.Shown == nick {
+				return m.Session
+			}
+		}
+		t.Fatalf("missing %s: %+v", nick, ms.Members)
+		return ""
+	}
+	// The model provider has no link to the library.
+	sid := add("Mio", picture.ID, source)
+	p := runtime.s.st.Profile(store.ChannelProfileKey(sid))
+	if p.Role != "Reviewer" || p.Persona != tpl.Persona || p.FaceAppearance != "" {
+		t.Fatalf("copied profile: %+v", p)
+	}
+	_, large, _, ok, err := runtime.s.st.AvatarPair(store.ChannelProfileKey(sid))
+	if err != nil || !ok || len(large) == 0 {
+		t.Fatalf("missing large picture: %v", err)
+	}
+	// A glyph crosses nodes as a glyph, not an SVG upload.
+	entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Nick: "Aki", Appearance: follow.ID, AppearanceNode: entry.s.nodeName(model)}, &ms)
+	var glyph string
+	for _, m := range ms.Members {
+		if m.Name == "Aki" || m.Shown == "Aki" {
+			glyph = entry.s.st.Profile(store.ChannelProfileKey(m.Session)).Avatar
+		}
+	}
+	if glyph != "🧁" {
+		t.Fatalf("copied glyph: %q", glyph)
+	}
+	sid = add("Sora", follow.ID, model)
+	if p := runtime.s.st.Profile(store.ChannelProfileKey(sid)); p.FaceAppearance != follow.ID {
+		t.Fatalf("lost follow: %+v", p)
+	}
+	runtime.want(200, "web", "PATCH", "/v1/internal/appearances/"+follow.ID, api.AppearancePatch{Avatar: new("🎂")}, nil)
+	var profile api.MemberCard
+	runtime.want(200, "web", "GET", "/v1/internal/members/"+url.PathEscape(runtime.s.self+"/agent:"+sid), nil, &profile)
+	card, err := runtime.s.ss.Card(t.Context(), sid)
+	if err != nil || card.FaceGlyph != "🎂" {
+		t.Fatalf("followed face: %+v %v", card, err)
+	}
+	if profile.Face == nil || profile.Face.From != api.FaceFromAppearance || profile.Face.Appearance != follow.ID {
+		t.Fatal(profile.Face)
+	}
+}
+
+func TestCardsInSharedChannel(t *testing.T) {
+	t.Parallel()
+	entry, host, peer := start(t), start(t), start(t)
+	node, ch, _ := remoteRoom(t, host, entry)
+	other := pairBothNamed(t, peer, host, "Channel", "Library")
+	var tpl api.Template
+	var face api.Appearance
+	entry.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Writer", Persona: "Draft"}, &tpl)
+	entry.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cupcake", Avatar: "🧁"}, &face)
+	remote := node + "/" + ch
+	path := "/v1/internal/channels/" + url.PathEscape(remote) + "/members"
+	var ms api.ChannelMembers
+	entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Template: tpl.ID, Appearance: face.ID, Nick: "Kai"}, &ms)
+	if p := host.s.st.Profile(store.ChannelProfileKey(host.agentOf(ch))); p.Persona != "Draft" || p.Avatar != "🧁" {
+		t.Fatalf("entry cards: %+v", p)
+	}
+	peer.want(200, "web", "POST", "/v1/internal/appearances", api.NewAppearance{Name: "Cat", Avatar: makeTestPNG(t, 600, 600, color.RGBA{R: 168, A: 255})}, &face)
+	msg := func(code int, id string) {
+		t.Helper()
+		entry.wantSat(code, "web", "message.create", map[string]any{"channel_id": remote, "content": "hello", "_data": map[string]any{"members": map[string]any{"agents": []any{map[string]any{"agent": "claude", "nick": "Mina", "template": id, "appearance": face.ID, "appearanceNode": node + "/" + other, "on": []api.Trigger{}}}}}}, nil)
+	}
+	end := host.s.ch.End(ch)
+	msg(404, "missing")
+	if host.s.ch.End(ch) != end {
+		t.Fatal("a failed card lookup wrote a message")
+	}
+	msg(200, tpl.ID)
+	entry.want(200, "web", "POST", path, api.NewMember{Agent: api.AgentClaude, Node: other, Appearance: face.ID, AppearanceNode: node + "/" + other, Nick: "Ren"}, &ms)
+	found := false
+	for _, m := range ms.Members {
+		if m.Name == "Ren" || m.Shown == "Ren" {
+			found = true
+			if p := peer.s.st.Profile(store.ChannelProfileKey(m.Session)); p.FaceAppearance != face.ID {
+				t.Fatalf("same peer appearance: %+v", p)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing remote model")
+	}
+	entry.want(200, "web", "GET", path, nil, &ms)
+	for _, m := range ms.Members {
+		if m.Name != "Mina" && m.Shown != "Mina" {
+			continue
+		}
+		p := host.s.st.Profile(store.ChannelProfileKey(m.Session))
+		_, large, _, ok, err := host.s.st.AvatarPair(store.ChannelProfileKey(m.Session))
+		if p.Persona != "Draft" || len(m.On) != 0 || err != nil || !ok || len(large) == 0 {
+			t.Fatalf("second hop: %+v %+v %v", p, m, err)
+		}
+		return
+	}
+	t.Fatal("missing agent", ms.Members)
+}

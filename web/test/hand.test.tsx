@@ -19,12 +19,23 @@ test("copies of a model keep independent names, effort and libraries as the lead
   const root = createRoot(host);
   const choices = { models: [{ value: "opus", name: "Opus", default: true, efforts: ["low", "high"] }], efforts: ["low", "high"] };
   qc.setQueryData(["me"], { id: "home/o1", node: "home", admin: true, bash: true, all: true });
-  qc.setQueryData(["apps"], { apps: [], logins: [] });
+  qc.setQueryData(["apps"], {
+    apps: [
+      { id: "prompt", name: "Writing", type: "iridium", online: true, linkGrant: { guilds: [1] } },
+      { id: "looks", name: "Art", type: "iridium", online: true, linkGrant: { all: true } },
+    ],
+    logins: [],
+  });
   qc.setQueryData(["agents"], [{ agent: "claude", name: "Claude" }]);
   qc.setQueryData(choicesQ("claude", { channel: "c1" }).queryKey, choices);
   qc.setQueryData(["members", "c1"], { channel: "c1", me: "home/o1", members: [] });
   qc.setQueryData(["templates", 0, "", ""], [{ id: "t", name: "Review", persona: "Check" }]);
   qc.setQueryData(["appearances", 0, "", ""], [{ id: "a", name: "Cake" }]);
+  // The same IDs can exist in several libraries, even across different types.
+  qc.setQueryData(["templates", 0, "prompt", ""], [{ id: "t", name: "Remote review", persona: "Check the work" }]);
+  qc.setQueryData(["appearances", 0, "prompt", ""], []);
+  qc.setQueryData(["templates", 0, "looks", ""], []);
+  qc.setQueryData(["appearances", 0, "looks", ""], [{ id: "a", name: "Remote cake", avatar: "/remote.png" }]);
   qc.setQueryData(["modeluses", 0, ""], []);
   qc.setQueryData(namePoolQ().queryKey, { entries: [{ name: "Mina" }, { name: "Taro" }] });
   vi.spyOn(api, "agentChoices").mockResolvedValue(choices);
@@ -61,8 +72,11 @@ test("copies of a model keep independent names, effort and libraries as the lead
     act(() => el("[data-card-pick]").click());
     slide("[data-placed-card]", "Home");
     act(() => el("[data-agent-pick]").click());
-    act(() => el('[data-card-option="t"]').click());
-    act(() => el('[data-card-option="a"]').click());
+    act(() => el('[data-card-option="t"][data-source="prompt"]').click());
+    act(() => el('[data-card-option="a"][data-source="looks"]').click());
+    expect(el("[data-placed-card]").textContent).toContain("Remote review");
+    expect(el("[data-placed-card] img").getAttribute("src")).toBe("/remote.png");
+    expect(el('[data-card-option="a"][data-source=""]').getAttribute("aria-pressed")).toBe("false");
     swipe(el("[data-card-pick]"), 0, -80);
     swipe(el("[data-agent-pick]"), 200, 0);
     act(() => el("[data-card-pick]").click());
@@ -79,7 +93,7 @@ test("copies of a model keep independent names, effort and libraries as the lead
     expect(first).toMatchObject({ model: "opus", effort: "high", on: [{ message: { from: ["home/o1"] } }] });
     expect(first?.template).toBeUndefined();
     expect(first?.appearance).toBeUndefined();
-    expect(second).toMatchObject({ model: "opus", effort: "low", template: "t", appearance: "a", on: [] });
+    expect(second).toMatchObject({ model: "opus", effort: "low", template: "t", templateNode: "prompt", appearance: "a", appearanceNode: "looks", on: [] });
     expect([first?.nick, second?.nick].sort()).toEqual(["Mina", "Taro"]);
   } finally {
     await act(async () => root.unmount());

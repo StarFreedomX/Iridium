@@ -36,7 +36,15 @@ func (s *Server) appearancesGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	faces := s.knownFaces()
+	// A card copied to another node needs the glyph itself, not its rendered SVG.
+	glyph := r.URL.Query().Has("glyph")
 	for i := range out {
+		if glyph {
+			if g := faces.profile(store.AppearanceProfileKey(out[i].ID)).Avatar; g != "" {
+				out[i].Avatar = g
+				continue
+			}
+		}
 		appearanceURL(&out[i], faces)
 	}
 	reply(w, 200, out)

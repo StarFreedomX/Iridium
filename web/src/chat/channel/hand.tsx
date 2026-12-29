@@ -14,7 +14,7 @@ import { farNode, isFar } from "../../node";
 import { namePoolQ } from "../../namepoolopen";
 import { BRAND, cardTint } from "../../hues";
 import { t, useLang } from "../../i18n";
-import { useTemplates, useAppearances, recentKindsQ } from "../../libraries";
+import { useChannelTemplates, useChannelAppearances, findCard, recentKindsQ } from "../../libraries";
 import { openRoles } from "../../rolesopen";
 import { errText, toast } from "../../toast";
 import { useCarried } from "../../store";
@@ -147,7 +147,7 @@ function useSources(channel: string) {
   const me = useMe().data;
   const { data: info } = useQuery(agentsAt(channel));
   const { data: apps } = useAppsAt(channel);
-  const { kinds, farNodes } = availableAgents(info, via && !canUseHost(me) ? undefined : apps);
+  const { kinds, farNodes } = availableAgents(info, apps);
   const hosts = [{ id: "", name: apps?.ownName || t("term.local"), kinds }, ...farNodes.map(({ app, kinds }) => ({ id: app.id, name: app.name, kinds }))];
   const catalog = hosts.flatMap((h) => h.kinds.map((agent) => ({ h, agent, at: h.id ? farAt(h.id, agent, via) : { channel } })));
   const lists = useQueries({ queries: catalog.map(({ agent, at }) => choicesQ(agent, at)) });
@@ -275,7 +275,7 @@ const paper = "flex shrink-0 flex-col items-center rounded-2xl bg-paper text-cen
 const tiny = "g-press grid size-6 shrink-0 place-items-center rounded-full hover:bg-fill text-ink-3";
 let serial = 0;
 export function LeadCard({ channel, card }: { channel: string; card: Card }) {
-  const avatar = useAppearances(farNode(channel)).find((a) => a.id === card.body.appearance)?.avatar || card.avatar;
+  const avatar = findCard(useChannelAppearances(channel), card.body.appearance, card.body.appearanceNode)?.avatar || card.avatar;
   return (
     <div className="mx-3 mb-1 flex items-center gap-1.5 text-xs text-ink-3">
       <span aria-hidden>→</span>
@@ -312,8 +312,8 @@ function Table({ channel }: { channel: string }) {
   const selected = useFocusPick(channel);
   const current = cards.find((c) => c.key === selected);
   const topIndex = current ? cards.indexOf(current) : cards.length - 1;
-  const templates = useTemplates(farNode(channel));
-  const appearances = useAppearances(farNode(channel));
+  const templates = useChannelTemplates(channel);
+  const appearances = useChannelAppearances(channel);
   const { el, w, h } = useBox();
   const small = w < 640 || h < 480;
   const compact = h < 390;
@@ -451,8 +451,8 @@ function Table({ channel }: { channel: string }) {
                   if (i > drag.origin && i <= drag.target) slot--;
                   if (i < drag.origin && i >= drag.target) slot++;
                 }
-                const template = templates.find((x) => x.id === c.body.template);
-                const avatar = appearances.find((x) => x.id === c.body.appearance)?.avatar;
+                const template = findCard(templates, c.body.template, c.body.templateNode);
+                const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar;
                 const nick = c.body.nick || agentName(c.agent);
                 const folded = step < width - 8 && i !== topIndex && !d;
                 const edge = i < topIndex ? "left" : "right";
@@ -732,7 +732,12 @@ function Table({ channel }: { channel: string }) {
             <CardChoices
               hand
               channel={channel}
-              value={{ template: current.body.template, appearance: current.body.appearance }}
+              value={{
+                template: current.body.template,
+                templateNode: current.body.templateNode,
+                appearance: current.body.appearance,
+                appearanceNode: current.body.appearanceNode,
+              }}
               change={(sel) => update(current, sel)}
             />
           </aside>

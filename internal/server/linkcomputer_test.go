@@ -999,11 +999,11 @@ func TestFarChannelAddsLikeHere(t *testing.T) {
 	// B's templates read through its shared channel carry this person's last use of them at B.
 	var role api.Template
 	b.want(200, "web", "POST", "/v1/internal/templates", api.NewTemplate{Name: "Kaede", Persona: "steady"}, &role)
-	a.want(200, "web", "POST", "/v1/internal/channels/"+at(shared)+"/members", api.NewMember{Node: c.s.self, Agent: "claude", Template: role.ID}, nil)
+	a.want(200, "web", "POST", "/v1/internal/channels/"+at(shared)+"/members", api.NewMember{Node: c.s.self, Agent: "claude", Template: role.ID, TemplateNode: b.s.self}, nil)
 	var cRoles []api.Template
 	a.want(200, "web", "GET", "/v1/internal/templates?channel="+at(shared), nil, &cRoles)
 	if i := slices.IndexFunc(cRoles, func(r api.Template) bool { return r.ID == role.ID }); i < 0 || cRoles[i].Used == 0 {
-		t.Fatalf("C's roles through B's channel: %+v", cRoles)
+		t.Fatalf("B's templates through its shared channel: %+v", cRoles)
 	}
 
 	// One of B's Bots among its people, as B names it.

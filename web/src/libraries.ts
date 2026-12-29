@@ -1,9 +1,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { api, queryClient } from "./api/client";
-import type { App } from "./api/types.gen";
-import { useQuery } from "./api/query";
+import type { App, Apps, Me, Template, Appearance } from "./api/types.gen";
+import { useQueries, useQuery } from "./api/query";
 import { getCarried, useCarried } from "./store";
-import { keptQuery, agentsAt, canUseAll, useMe } from "./data";
+import { keptQuery, agentsAt, appsAt, canUseAll, useMe, useApps } from "./data";
+import { farNode, nodeIn, type NodeInfo } from "./node";
 import { hostPersonasQ } from "./persona";
 import { t } from "./i18n";
 import { toast, errText } from "./toast";
@@ -41,7 +42,72 @@ export function useAppearances(node?: string, channel?: string) {
 }
 
 export const rolePeers = (apps: readonly App[]) =>
-  apps.filter((a) => a.type === "iridium" && a.far && (!!a.shares?.length || !!a.linkGrant?.admin || !!a.linkGrant?.all || !!a.linkGrant?.bash));
+  apps.filter(
+    (a) =>
+      a.type === "iridium" &&
+      !a.inOnly &&
+      !a.old &&
+      (!!a.far || !!a.shares?.length || !!a.linkGrant?.admin || !!a.linkGrant?.all || !!a.linkGrant?.bash || !!a.linkGrant?.guilds?.length),
+  );
+
+// A peer's ID is stable across links, even when the display names differ.
+// Prefer direct links and use the channel host for the remaining peers.
+type Source = { source: string; name: string; info?: NodeInfo; node?: string; channel?: string };
+export type ScopedCard<T> = T & { origin: Source };
+function cardSources(channel: string, me?: Me | null, local?: Apps | null, remote?: Apps | null) {
+  const host = farNode(channel);
+  const out: Source[] = [];
+  const seen = new Set([me?.node, host]);
+  if (host) {
+    const info = nodeIn(host, local?.apps);
+    out.push({ source: host, name: info.name, info, channel });
+  }
+  if (canUseAll(me) || me?.guilds?.length) out.push({ source: "", name: local?.ownName || t("term.local") });
+  const add = (apps?: Apps | null, via?: string) => {
+    for (const app of rolePeers(apps?.apps ?? [])) {
+      if (!app.online || seen.has(app.id)) continue;
+      seen.add(app.id);
+      const source = via ? via + "/" + app.id : app.id;
+      out.push({ source, name: app.name, info: { ...nodeIn(app.id, apps?.apps), id: source }, node: app.id, channel: via ? channel : undefined });
+    }
+  };
+  add(local);
+  if (host) add(remote, host);
+  return out;
+}
+
+function useCardSources(channel: string) {
+  const me = useMe().data;
+  const local = useApps().data;
+  const remote = useQuery({ ...appsAt(channel), enabled: !!farNode(channel), retry: false });
+  return cardSources(channel, me, local, remote.data);
+}
+
+function scoped<T>(sources: Source[], results: readonly { data?: T[]; isError: boolean }[]): ScopedCard<T>[] {
+  return results.flatMap((result, i) => (result.isError ? [] : (result.data ?? []).map((item) => ({ ...item, origin: sources[i]! }))));
+}
+export function useChannelTemplates(channel: string) {
+  const sources = useCardSources(channel);
+  const rev = useCarried<number>("templates") ?? 0;
+  return scoped<Template>(sources, useQueries({ queries: sources.map((s) => ({ ...templatesQ(s.node, s.channel, rev), retry: false })) }));
+}
+export function useChannelAppearances(channel: string) {
+  const sources = useCardSources(channel);
+  const rev = useCarried<number>("appearances") ?? 0;
+  return scoped<Appearance>(sources, useQueries({ queries: sources.map((s) => ({ ...appearancesQ(s.node, s.channel, rev), retry: false })) }));
+}
+export function findCard<T extends { id: string }>(items: ScopedCard<T>[], id?: string, source = "") {
+  return items.find((item) => item.id === id && item.origin.source === source);
+}
+
+export function prefetchChannelCards(channel: string, qc = queryClient) {
+  const local = qc.getQueryData<Apps>(["apps"]);
+  const remote = farNode(channel) ? qc.getQueryData<Apps>(appsAt(channel).queryKey) : undefined;
+  for (const src of cardSources(channel, qc.getQueryData<Me>(["me"]), local, remote)) {
+    void qc.prefetchQuery({ ...templatesQ(src.node, src.channel), retry: false });
+    void qc.prefetchQuery({ ...appearancesQ(src.node, src.channel), retry: false });
+  }
+}
 
 export function prefetchRoles(node?: string, channel?: string, qc = queryClient) {
   void qc.prefetchQuery(templatesQ(node, channel));
@@ -56,8 +122,9 @@ export function rolesBoardAhead() {
   void import("./manage").catch(() => {});
   rolesAheadAt(queryClient);
 }
-export function prefetchLinkedHand(node: string, channel: string) {
-  prefetchRoles(node);
+export function prefetchLinkedHand(channel: string) {
+  prefetchChannelCards(channel);
+  void queryClient.prefetchQuery(appsAt(channel)).then(() => prefetchChannelCards(channel));
   void queryClient.prefetchQuery(agentsAt(channel));
   void queryClient.prefetchQuery(recentKindsQ(channel));
 }

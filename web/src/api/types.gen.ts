@@ -764,10 +764,12 @@ export interface NewSession {
    */
   members?: ChannelSetup;
   /**
-   * Template supplies only the label and persona. Appearance supplies only the face.
+   * Card sources are relative to the accepting node. Empty means its own library.
    */
   template?: string;
+  templateNode?: string;
   appearance?: string;
+  appearanceNode?: string;
   roleLabel?: string;
   /**
    * AutoNick lets the host redraw a suggested name if it was taken before submission.
@@ -2597,10 +2599,12 @@ export interface NewMember {
   nick?: string;
   on?: Trigger[];
   /**
-   * Template supplies only the label and persona. Appearance supplies only the face.
+   * Card sources are relative to the accepting node. Empty means its own library.
    */
   template?: string;
+  templateNode?: string;
   appearance?: string;
+  appearanceNode?: string;
   roleLabel?: string;
   /**
    * AutoNick lets the host redraw a suggested name if it was taken before submission.

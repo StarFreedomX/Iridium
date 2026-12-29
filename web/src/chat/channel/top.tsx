@@ -13,7 +13,7 @@ import { TypeBot, type Agent, type AgentChoices, type App, type ChannelBot, type
 import { agentsAt, appsAt, canUseAll, isComputer, readsNames, useApps, useAppsAt, useMe, useHostAccess } from "../../data";
 import { namePoolQ } from "../../namepoolopen";
 import { t, useLang } from "../../i18n";
-import { prefetchRoles } from "../../libraries";
+import { prefetchChannelCards } from "../../libraries";
 import { getCarried, rowIn, useCarried, useList, useSession } from "../../store";
 import type { SessionState as LiveSession } from "../../api/types.gen";
 import { choicesQ, HERE, type At } from "../choices";
@@ -130,9 +130,7 @@ export function TopRight({ id }: { id: string }) {
   // A node's channel: the kinds that node has (docs/link.md "对方 agent 的操作").
   const kinds = (useQuery(agentsAt(id)).data ?? []).filter((a) => !a.missing).map((a) => a.agent);
   const members = useMembers(id);
-  // Its agents' own model menus too (members.tsx MemberItems). A guest of the channel adds
-  // agents of this Iridium and sets theirs as a member does (docs/access.md "成员"); no Bot, no
-  // Iridium linked: those not asked ahead for it.
+  // The channel host's offers and this login's local quota access are independent.
   const full = useHostAccess();
   const apps = useAppsAt(id).data;
   // A node's channel: what is added is that node's — its libraries, kinds, Bots and linked Iridiums
@@ -151,18 +149,20 @@ export function TopRight({ id }: { id: string }) {
       if (qc.getQueryData<AgentChoices>(q.queryKey)?.models.length === 0) void qc.prefetchQuery(q);
       else ask(q);
     };
-    prefetchRoles(farNode(id));
+    prefetchChannelCards(id, qc);
     // The free names for the hand's previews.
     if (far || pool) ask(namePoolQ(farNode(id)));
     if (far) ask(agentsAt(id));
     for (const k of kinds) choices(k, { channel: id });
     for (const m of members?.members ?? []) if (isAgent(m.member) && m.agent) choices(m.agent as Agent, far ? { channel: id } : HERE);
-    if (!full || members?.limited) return;
-    for (const m of members?.members ?? []) {
-      const sid = m.session ?? "";
-      if (isAgent(m.member) && sid) ask(sessionQuotaQ(sid, getCarried<LiveSession>(`session:${sid}`)?.model));
+    if (members?.limited) return;
+    if (full) {
+      for (const m of members?.members ?? []) {
+        const sid = m.session ?? "";
+        if (isAgent(m.member) && sid) ask(sessionQuotaQ(sid, getCarried<LiveSession>(`session:${sid}`)?.model));
+      }
+      if (far) ask(appsAt(id));
     }
-    if (far) ask(appsAt(id));
     const ch = far ? id : undefined;
     // What each Iridium linked shares here, its models asked of it (InviteBody's tabs).
     for (const a of apps?.apps ?? [])
@@ -680,7 +680,7 @@ export function InviteBody({ id, done }: { id: string; done: () => void }) {
   // it; one added after, only its @. As the panel opens; a press changes it.
   const [picked, setWake] = useState<Wake | null>(null);
   const wake: Wake = picked ?? ((members?.members ?? []).some((m) => m.session || isAgent(m.member)) ? "at" : "self");
-  const peers = (d?.apps ?? []).filter((a) => (full || (!isFar(id) && a.linkGrant)) && !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
+  const peers = (d?.apps ?? []).filter((a) => (isFar(id) || full || a.linkGrant) && !isComputer(a) && a.type === "iridium" && farShared(a, d?.logins ?? []).length > 0);
   return (
     <AddAgents
       id={id}

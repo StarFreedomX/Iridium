@@ -682,10 +682,12 @@ type NewSession struct {
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):
 	// more agents, started in the same folder; its people chosen.
 	Members *ChannelSetup `json:"members,omitempty"`
-	// Template supplies only the label and persona. Appearance supplies only the face.
-	Template   string `json:"template,omitempty"`
-	Appearance string `json:"appearance,omitempty"`
-	RoleLabel  string `json:"roleLabel,omitempty"`
+	// Card sources are relative to the accepting node. Empty means its own library.
+	Template       string `json:"template,omitempty"`
+	TemplateNode   string `json:"templateNode,omitempty"`
+	Appearance     string `json:"appearance,omitempty"`
+	AppearanceNode string `json:"appearanceNode,omitempty"`
+	RoleLabel      string `json:"roleLabel,omitempty"`
 	// AutoNick lets the host redraw a suggested name if it was taken before submission.
 	AutoNick bool   `json:"autoNick,omitempty"`
 	Nick     string `json:"nick,omitempty"`

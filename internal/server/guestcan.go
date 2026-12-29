@@ -165,6 +165,17 @@ func (s *Server) readsChoices(c caller, r *http.Request) bool {
 	return s.readsChoicesFor(c, r, "")
 }
 
+// The channel host checks its own guest and hop rules for the second node.
+func (s *Server) readsCardLibrary(c caller, r *http.Request) bool {
+	q := r.URL.Query()
+	if c.Web() && c.script == "" && q.Get("node") != "" {
+		if app, _, ok := s.remoteID(q.Get("channel")); ok {
+			return s.readsShared(c, app) == nil
+		}
+	}
+	return s.readsChoices(c, r)
+}
+
 // readsAgentChoices guards GET /v1/internal/agents/{agent}/choices: bare local model lookups
 // follow the caller's Harness intersected with the Link's Offered kinds (no group requirement).
 func (s *Server) readsAgentChoices(c caller, r *http.Request) bool {

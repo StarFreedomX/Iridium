@@ -105,7 +105,7 @@
 - 这边转发（`nodeSend`，以 `linkLogin`，查询和正文里的 ID 经 `nodeIDs` 改写，头像经 `nodeFaceURL`）：
   - `internal/sessions/{<节点>/<会话>}` 的 PATCH 和 `/…` 的一切（`nodeSessionAct`；状态、额度、文件、上传另走）；`internal/members/{<节点>/agent:<会话>}` 的 GET、PATCH（agent 资料，`nodeMember`）；
   - `internal/channels/{<节点>/<频道>}`：`members`（读、加 agent、`on` 叫醒、移出、`?archive=1` 移出并归档）、`archived/{成员}`（找回）、`profile` 和 PATCH（频道资料）、`avatar`（PUT、DELETE）、`scripts`（读；改、跑照转，对方不给访客）；
-  - 在远端频道里用 `?channel=<节点>/<频道>` 读 `agents`、`agents/{种类}/choices` 和 `model-uses`。模板和外观从频道所在节点读取，管理指定节点的库时用 `templates?node=<节点>`、`appearances?node=<节点>`。
+  - 在远端频道里用 `?channel=<节点>/<频道>` 读 `agents`、`agents/{种类}/choices` 和 `model-uses`。读取模板和外观时，`templates`、`appearances` 单带 `node` 指定直连节点，单带 `channel` 指定频道所在节点，同时带两者则经频道所在节点访问对端库。邀请参数见 `channels.md`“模板与外观”。
 - Satori：`channel.update`（改名、置顶、颜色、归档、列表里的位置 `order`）本来就按 `channel_id` 转发，对方让 Link 上的人调，按非访客判（2026-12-09 起：能归档、能挪组）。`channel.create` 带 `guild_id: <节点>/<组>` 同样转发，对方建在这条 Link 共享的组里，目录是组的目录或其下（`guestChannel`），可写 `people`，agent 可用不问人的模式；回来的 ID 是 `<节点>/<ID>`。`message.create` 带 `_data.members`（空频道的卡片）对方拉人（`bringIn`）。
 - 命令（`/compact` 等）：远端频道里人的 `message.create` 在对方照本地命令给 agent（`relay.Command`），不写成消息。
 - 提问、按钮（`internal/button`，含 UltraCode 这类附加键 `att:`）：正文带 `channel_id: <节点>/<频道>` 时经节点在对方按，ID 是对方的。
@@ -235,7 +235,7 @@ Link 共享的除了 agent 种类，还有文件夹组（kumo，2026-12-06，`do
 - 审批模式、规则、命令行、名字（见“Link 互信”）：同改模型，都在 `PeerMay` 里，B 按自己的规则判（访客的模式、命令行只给非访客），A 照办。命令行的 run 在 B 叫 `<会话>~<A 的 run>`，`Router` 按它把读、停（`ShellRead`、`ShellStop`）交回 A。审批请求（`AskApproval`）不转：它是 agent 自己在 A 上问的（`ir` 的 confirm 不经 B）。
 - 资料（人设、头像）在跑它的那台，同名字：读 `Sessions.Card`（人设、头像、`faceInfo` 层级及 `faceGlyph`）、`Face(ctx, id, size...)`（可变长参数传 `[]string{"large"}` 取 512px 大图，旧节点忽略多传参数并回 128px），改 `PatchAgent`（人设、头像；头像由改的一方做好 128px 小图与 512px `large` 大图，不再带 `model` 连带写模型默认）。B 不存它的资料：成员卡、头像（地址的 `v` 是状态的 `face`）、存为模板或外观都读 A 的；头像取回后和对方的其他头像一样存在 `nodeface:` 下，版本变了再取，A 断开时给存着的。0.2.123 之前 B 存过的（`c:<ID>` 下的资料、头像、记忆，`far:<ID>` 的会话）由升级步骤 `0.2.123-far-cards` 全部删掉。`<节点>/<会话>` 那种（对方频道里对方自己的 agent）不经这里，经节点转给对方（见“对方 agent 的操作”）。
 - 归档（远端和本地一样，kumo，2026-12-08，#3681）：移出并归档时 `Sessions.Archive`，本机是 `ArchiveTree`；远端的在 B 照本机会话的记法标成归档（`shown` 标记，按种类；`farHere` 读它），不在任何频道后照常 `Close`，但 `far:`、`far-state:` 留着：A 那边已不是它的，状态用最后一次的。找回时 B 先照本地查权限，再 `Open{resume, only}` 让 A 接着跑（A 在 `Close` 时记下 `drove:<ID>`，只认原来那个 B）。
-- B 调 `Open{login, channel, new}` 在 A 上新建共享的 Agent。模板和外观由频道所在的 B 解析，传职位、设定和头像副本给 A。A 按本机规则检查模型与共享目录、分配名字和颜色。移出频道调 `Close`。
+- B 调 `Open{login, channel, new}` 在 A 上新建共享的 Agent。入口节点按调用者权限读取跨节点卡片。模板和头像来源无需与 A 直连。A 按本机规则检查模型与共享目录、分配名字和颜色。移出频道调 `Close`。
 - B 上的状态：A 推来的状态叠上 B 自己的名字、分组、所在频道（颜色是 A 的）；`Machine` 是那个应用。A 不在线时用最后一次存下的状态（`far-state:<ID>`，10 秒最多存一次；启动时读回的也是），标 `Offline`，调用直接报“不在线”。
 - 列表里频道的行（2026-12-10，#159）：每个 agent 带它在这个频道的灯（`ChannelAgent.status`：为这个频道干活、等人时亮；不在线、为别的频道干活不亮），侧边栏、组卡和 `GET internal/side` 照它点亮频道；A 跑的那些在 B 没有自己的行，头像也带在这里（状态的 `face`）。A 的状态里带 `workChannel`；回合以 `<iridium:working/>` 结束的（后台进行中）A 不知道是在 B 的哪个频道说的，由 B 记（`sessions.Remote.GoesOn`），加在 A 的状态上：只在 B 亮，A 自己的界面不亮；断线时不亮，重连后 A 的进程没换、记录没往前走才接着亮；显示的东西变了 B 才重排列表。别的节点的频道的行照样画它的 agent 的头像和灯：头像经那个节点取（`nodeFaceURL`），那边没给的按会话经那个节点取。
 - 文件：B 的页面打开这个会话里的文件时经 `FileRead` 从 A 分块取（每块至多 4 MB，同共享文件夹的 `FolderRead`），大小同本机。A 是旧版（没有 `FileRead`）：对方版本过旧，取不到。
