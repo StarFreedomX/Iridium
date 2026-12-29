@@ -1,8 +1,8 @@
 // A channel's members as the page asks for them (docs/channels.md), apart from what draws them:
 // a chat needs them to know whether the one looking is of its people.
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useQuery } from "../../api/query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { refreshQuery, useQuery } from "../../api/query";
+import { useEffect, useMemo, useState } from "react";
 import { api, farPeopleOf, setFarPeople } from "../../api/client";
 import type { ChannelMembers, MemberPatch, Profile, SessionState, Trigger } from "../../api/types.gen";
 import { firstPending } from "../../chats";
@@ -74,14 +74,16 @@ export function patchChannelMember(qc: QueryClient, channel: string, member: str
     approvers: patch.approvers !== undefined ? patch.approvers : prevEntry?.approvers,
   };
   map.set(member, entry);
-  void qc.cancelQueries({ queryKey: key }, { revert: false, silent: true });
+  void qc.cancelQueries({ queryKey: key }, { revert: true });
   if (was) qc.setQueryData<ChannelMembers>(key, (old) => applyPendingMembers(channel, old ?? was));
   void api.patchMember(channel, member, patch).then(
     (ms) => {
       if (map!.get(member)?.seq !== seq) return;
-      entry.until = Date.now() + 2500;
-      if (isFar(channel)) void qc.invalidateQueries({ queryKey: key });
-      else qc.setQueryData<ChannelMembers>(key, applyPendingMembers(channel, ms));
+      entry.until = Date.now() + 10_000;
+      if (!isFar(channel)) qc.setQueryData<ChannelMembers>(key, applyPendingMembers(channel, ms));
+      void refreshQuery(qc, key).finally(() => {
+        if (map?.get(member)?.seq === seq) entry.until = Date.now() + 2500;
+      });
       if (ms.warn?.length) toast(t("on.loop"), { description: ms.warn.join("\n") });
     },
     (e) => {
@@ -132,6 +134,17 @@ export function useFarAgents(id: string, members?: ChannelMembers): { rows: Agen
   return { rows, recs, states };
 }
 
+type MemberSeen = { seq?: number; terminals?: number; sig?: string; subs: number };
+const memberSeen = /* @__PURE__ */ new WeakMap<QueryClient, Map<string, MemberSeen>>();
+
+function seenOf(qc: QueryClient, id: string): MemberSeen {
+  let byId = memberSeen.get(qc);
+  if (!byId) memberSeen.set(qc, (byId = new Map()));
+  let seen = byId.get(id);
+  if (!seen) byId.set(id, (seen = { subs: 0 }));
+  return seen;
+}
+
 /** A channel's members (GET …/members), asked again whenever any channel's members change (the
  *  carried "channels") or sig does (what its agents run as). */
 export function useMembers(id: string, sig = "", enabled = true) {
@@ -159,11 +172,37 @@ export function useMembers(id: string, sig = "", enabled = true) {
     structuralSharing: !isFar(id),
     enabled: enabled && !!id,
   });
-  const first = useRef(true);
   useEffect(() => {
-    if (first.current) return void (first.current = false);
     if (!enabled || !id) return;
-    void qc.invalidateQueries({ queryKey: ["members", id] });
+    const seen = seenOf(qc, id);
+    const waking = seen.subs === 0;
+    seen.subs++;
+    if (waking && qc.isFetching({ queryKey: ["members", id] }) > 0) {
+      if (seq !== undefined) seen.seq = seq;
+      if (terminals !== undefined) seen.terminals = terminals;
+      if (sig !== "") seen.sig = sig;
+    }
+    return () => {
+      seen.subs = Math.max(0, seen.subs - 1);
+    };
+  }, [id, enabled, qc]);
+  useEffect(() => {
+    if (!enabled || !id) return;
+    const seen = seenOf(qc, id);
+    let changed = false;
+    if (seq !== undefined) {
+      if (seen.seq !== undefined && seen.seq !== seq) changed = true;
+      seen.seq = seq;
+    }
+    if (terminals !== undefined) {
+      if (seen.terminals !== undefined && seen.terminals !== terminals) changed = true;
+      seen.terminals = terminals;
+    }
+    if (sig !== "") {
+      if (seen.sig !== undefined && seen.sig !== sig) changed = true;
+      seen.sig = sig;
+    }
+    if (changed) void refreshQuery(qc, ["members", id]);
   }, [seq, terminals, sig, id, enabled, qc]);
   // Its members' cards asked ahead, its agents' and its people's (and the one looking's, the
   // face of what is said from here): a card pressed open at a face is drawn whole, its intro,

@@ -204,7 +204,7 @@ function useRows(machine: string) {
     }
     const seq = ++editSeq;
     map.set(who, { seq, member });
-    void qc.cancelQueries({ queryKey: key }, { revert: false, silent: true });
+    void qc.cancelQueries({ queryKey: key }, { revert: true });
     qc.setQueryData<MachineAccess>(key, (old) => applyPending(old, map!));
     bump((n) => n + 1);
     save.mutate(op, {

@@ -87,3 +87,84 @@ export function useShared<T>(options: { queryKey: QueryKey; queryFn?: unknown; s
   }, [at]);
   return { data: useSyncExternalStore(listen, data, data) as T | undefined };
 }
+
+/** Max time refreshQuery waits for an active fetch before abandoning it and refetching. */
+export const REFRESH_WAIT = 5_000;
+
+type RefreshState = { running?: Promise<void>; again: boolean; timedOut?: boolean; lastInv?: Promise<void> };
+const refreshes = /* @__PURE__ */ new WeakMap<QueryClient, Map<string, RefreshState>>();
+
+function waitWithCap(p: Promise<void>, maxWait: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      resolve(false);
+    }, maxWait);
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(true);
+    };
+    p.then(finish, finish);
+  });
+}
+
+/** Coalesces concurrent invalidations for the same query key: waits for any active fetch to
+ *  finish up to maxWait (never stalling indefinitely on a hung request), and queues at most one
+ *  trailing refetch when additional calls arrive while a refresh is already running. */
+export function refreshQuery(client: QueryClient, queryKey: QueryKey, maxWait = REFRESH_WAIT): Promise<void> {
+  const hash = hashKey(queryKey);
+  let all = refreshes.get(client);
+  if (!all) refreshes.set(client, (all = new Map()));
+  let st = all.get(hash);
+  if (!st) all.set(hash, (st = { again: false }));
+  if (st.running) {
+    st.again = true;
+    return st.running;
+  }
+  const run = (async () => {
+    if (client.isFetching({ queryKey }) > 0) {
+      if (st.timedOut) {
+        st.timedOut = false;
+      } else {
+        await new Promise<void>((resolve) => {
+          let done = false;
+          let unsub = () => {};
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            unsub();
+            resolve();
+          };
+          const timer = setTimeout(finish, maxWait);
+          unsub = client.getQueryCache().subscribe(() => {
+            if (client.isFetching({ queryKey }) === 0) finish();
+          });
+          if (client.isFetching({ queryKey }) === 0) finish();
+        });
+      }
+    }
+    do {
+      st.again = false;
+      st.timedOut = false;
+      const inv = client.invalidateQueries({ queryKey });
+      st.lastInv = inv;
+      void inv.finally(() => {
+        if (st.lastInv === inv) st.timedOut = false;
+      });
+      const finished = await waitWithCap(inv, maxWait);
+      if (!finished && !st.again) {
+        st.timedOut = true;
+        break;
+      }
+    } while (st.again);
+  })().finally(() => {
+    st.running = undefined;
+  });
+  st.running = run;
+  return run;
+}

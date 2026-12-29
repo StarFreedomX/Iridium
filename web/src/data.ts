@@ -3,7 +3,7 @@
 // empty rather than failing the page. The workspaces and the update are carried on the stream,
 // asked for once at first.
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useQuery, useShared } from "./api/query";
+import { refreshQuery, useQuery, useShared } from "./api/query";
 import { useEffect, useMemo, useRef } from "react";
 import { api, type Api, ApiError, apiOf, catalogScope, knowMe, missing, serverOf } from "./api/client";
 import { carriedAt, useFar, useServer } from "./at";
@@ -265,13 +265,13 @@ export function useGuestFollow() {
   const counted = useRef(changed);
   useEffect(() => {
     if (changed === undefined) return;
-    if (counted.current !== undefined && counted.current !== changed) void qc.invalidateQueries({ queryKey: ["me"] });
+    if (counted.current !== undefined && counted.current !== changed) void refreshQuery(qc, ["me"]);
     counted.current = changed;
   }, [changed, qc]);
   useEffect(() => {
     const again = (node?: string) => {
       if (node) return;
-      void qc.invalidateQueries({ queryKey: ["me"] });
+      void refreshQuery(qc, ["me"]);
     };
     opened.add(again);
     return () => void opened.delete(again);
@@ -381,10 +381,10 @@ function useAppsFollowed<Q extends { data: Apps | null | undefined }>(q: Q): Q {
     const first = terminalsSeen === undefined;
     terminalsSeen = changed; // once for all the hook's users
     if (first) return;
-    void qc.invalidateQueries({ queryKey: ["apps"] });
+    void refreshQuery(qc, ["apps"]);
     // The rosters with them: a login that joined has its row there, else its card shows no rights.
-    void qc.invalidateQueries({ queryKey: ["machineAccess"] });
-    void qc.invalidateQueries({ queryKey: ["phones"] });
+    void refreshQuery(qc, ["machineAccess"]);
+    void refreshQuery(qc, ["phones"]);
   }, [changed, qc]);
   // Notify opened(node) once when a linked node transitions from offline to online, and refresh
   // ["agents"] when a peer's Link Harness grant for this caller changes.
