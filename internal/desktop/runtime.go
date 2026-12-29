@@ -141,8 +141,10 @@ func Runtime(ctx context.Context, o RuntimeOptions) int {
 						srv.want(false)
 					}
 					icuState, icuTarget := cuh.State()
+					j.mu.Lock()
 					j.Record.Server, j.Record.ServerError, j.Record.ServerMode, j.Record.ServerPID = srv.state(), srv.serverError(), mode, srv.server()
 					j.Record.ICUState, j.Record.ICUTarget, j.Record.ICUMemBytes = icuState, icuTarget, cuh.MemoryBytes()
+					j.mu.Unlock()
 					j.Sync(joinsOf(c))
 					select {
 					case linkChanges <- struct{}{}:
