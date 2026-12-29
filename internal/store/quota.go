@@ -55,11 +55,13 @@ func (s *Store) AddQuotaReadings(q api.AgentQuota, login string) error {
 	return nil
 }
 
-// QuotaUsage holds the tokens consumed on this executor in one minute bucket by one source and model.
+// QuotaUsage holds the tokens and cost consumed on this executor in one minute bucket by one source and model.
 type QuotaUsage struct {
-	At                          int64
-	Terminal, Via, Agent, Model string
-	Tokens                      int64
+	At                                      int64
+	Terminal, Via, Agent, Model             string
+	Input, Output, CacheRead, CacheWrite    int64
+	Tokens                                  int64
+	CostUSD                                 float64
 }
 
 // QuotaUsageBetween groups one bounded read into 1-minute buckets aligned to start so exact
@@ -67,7 +69,7 @@ type QuotaUsage struct {
 func (s *Store) QuotaUsageBetween(ctx context.Context, start, end int64) ([]QuotaUsage, error) {
 	step := time.Minute.Milliseconds()
 	rows, err := s.db.QueryContext(ctx, `SELECT (at - ?) / ? AS bucket, terminal, via, agent, model,
-		SUM(input + output + cache_read + cache_write) FROM usage
+		SUM(input), SUM(output), SUM(cache_read), SUM(cache_write), SUM(IFNULL(cost_usd, 0)) FROM usage
 		WHERE at >= ? AND at <= ? AND IFNULL(machine, '') = ''
 		GROUP BY bucket, terminal, via, agent, model`, start, step, start, end)
 	if err != nil {
@@ -78,9 +80,10 @@ func (s *Store) QuotaUsageBetween(ctx context.Context, start, end int64) ([]Quot
 	for rows.Next() {
 		var bucket int64
 		var r QuotaUsage
-		if err := rows.Scan(&bucket, &r.Terminal, &r.Via, &r.Agent, &r.Model, &r.Tokens); err != nil {
+		if err := rows.Scan(&bucket, &r.Terminal, &r.Via, &r.Agent, &r.Model, &r.Input, &r.Output, &r.CacheRead, &r.CacheWrite, &r.CostUSD); err != nil {
 			return nil, err
 		}
+		r.Tokens = r.Input + r.Output + r.CacheRead + r.CacheWrite
 		r.At = start + bucket*step
 		out = append(out, r)
 	}

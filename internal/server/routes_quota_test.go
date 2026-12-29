@@ -47,7 +47,7 @@ func TestQuotaOtherTokensInWindow(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.countOtherTokens(t.Context(), &q, now, func(_, via string) bool { return via == "requester" }); err != nil {
+	if err := s.annotateQuota(t.Context(), &q, now, "", func(_, via string) bool { return via == "requester" }, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	ws := q.Agents[0].Windows
@@ -77,7 +77,7 @@ func TestQuotaMonthlyBillingDay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.countOtherTokens(t.Context(), &q, now, func(_, _ string) bool { return false }); err != nil {
+	if err := s.annotateQuota(t.Context(), &q, now, "", func(_, _ string) bool { return false }, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := q.Agents[0].Windows[0].OtherTokens; got != 7 {
@@ -104,7 +104,7 @@ func TestQuotaOtherTokensByProvider(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.countOtherTokens(t.Context(), &q, now, func(_, _ string) bool { return false }); err != nil {
+	if err := s.annotateQuota(t.Context(), &q, now, "", func(_, _ string) bool { return false }, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if q.Agents[0].Windows[0].OtherTokens != 10 || q.Agents[1].Windows[0].OtherTokens != 20 {
@@ -266,7 +266,7 @@ func TestQuotaOrchestratorAndPrefixCollision(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.countOtherTokens(t.Context(), &q, now, func(_, _ string) bool { return false }); err != nil {
+	if err := s.annotateQuota(t.Context(), &q, now, "", func(_, _ string) bool { return false }, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if q.Agents[0].Windows[0].OtherTokens != 40 || q.Agents[0].Windows[1].OtherTokens != 7 {

@@ -77,6 +77,8 @@ type Notice struct {
 	// Resets, on NoticeQuota: when the quota that refused it comes back (ms; 0 not said; -1 it was
 	// not refused).
 	Resets int64 `json:",omitempty"`
+	// QuotaLimit, on NoticeQuota: true when stopped by a local Master quota limit (not provider exhaustion).
+	QuotaLimit bool `json:",omitempty"`
 	// Kept, on NoticeStarted: the agent resumed keeping the system prompt it began with.
 	Kept bool `json:",omitempty"`
 	// Asked: a compaction you asked for (/compact), not the agent's own as its context ran full.

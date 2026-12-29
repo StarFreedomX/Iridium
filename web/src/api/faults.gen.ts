@@ -357,6 +357,8 @@ export const FAULTS = {
   public_failed: { told: true },
   /** this Iridium has no public address set up here */
   public_off: { told: false },
+  /** subscription quota limit reached */
+  quota_limit: { told: true },
   /** the process is not managed here */
   read_only_proc: { told: false },
   /** several role cards have the name */

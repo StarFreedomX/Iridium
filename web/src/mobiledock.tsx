@@ -13,7 +13,7 @@ import { openChat, openSettings } from "./route";
 import { NewChannelPop, type PickableGroups } from "./newchannel";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Agent, HomeWindow } from "./api/types.gen";
-import { barRows, quotaTone } from "./chat/meters";
+import { barRows, QuotaLimitVeil, quotaTone } from "./chat/meters";
 import { providerName, quotaAccountKey } from "./quota";
 import { adminBash, useApps, useHostAccess, useMachines, useMe, useUpdate, versionShown } from "./data";
 import { openGame } from "./game/open";
@@ -73,10 +73,11 @@ export function compactQuotaBars(wins: readonly HomeWindow[] | undefined): [numb
   return [peak(rows[0]), peak(rows[1])];
 }
 
-/** Extracts two summary bar percentages (short-term row 0, long-term row 1) for a single agent's windows. */
-function agentQuotaBars(ws: HomeWindow[]): [number | null, number | null] {
+/** Picks the peak window per row (short-term row 0, long-term row 1) using main barRows selection. */
+function agentQuotaWindows(ws: HomeWindow[]): [HomeWindow | null, HomeWindow | null] {
   const [r0, r1] = barRows(ws);
-  const peak = (xs: readonly HomeWindow[] | undefined) => (xs?.length ? Math.round(Math.max(...xs.map((w) => w.percent))) : null);
+  const peak = (xs: readonly HomeWindow[] | undefined) =>
+    xs?.length ? xs.reduce((a, b) => (b.percent > a.percent ? b : a)) : null;
   return [peak(r0), peak(r1)];
 }
 
@@ -117,8 +118,11 @@ export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow
     prevKey.current = agentKey;
     fade.current = true;
   }
-  const bars = current ? agentQuotaBars(current.wins) : compactQuotaBars(wins);
-  const shown = current ? bars.filter((pct): pct is number => pct !== null) : bars;
+  const items: Array<{ pct: number | null; limit?: HomeWindow["limit"] }> = current
+    ? agentQuotaWindows(current.wins)
+        .filter((w): w is HomeWindow => w !== null)
+        .map((w) => ({ pct: Math.round(w.percent), limit: w.limit }))
+    : compactQuotaBars(wins).map((pct) => ({ pct }));
 
   return (
     <span className="flex items-center gap-1.5">
@@ -136,13 +140,16 @@ export function CompactQuota({ wins, small = true }: { wins: readonly HomeWindow
         )}
       </span>
       <span className="flex flex-col justify-center" style={{ width: small ? 20 : 26, gap: 3 }}>
-        {shown.map((pct, i) => (
+        {items.map(({ pct, limit }, i) => (
           <span key={i} className="relative block h-[3px] w-full overflow-hidden rounded-full bg-fill-2">
             {pct !== null && (
-              <span
-                className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])}
-                style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }}
-              />
+              <>
+                <span
+                  className={cn("absolute inset-y-0 left-0 w-full origin-left rounded-full transition-transform duration-(--dur-3)", quotaTone(pct)[0])}
+                  style={{ transform: `scaleX(${Math.min(100, Math.max(0, pct)) / 100})` }}
+                />
+                <QuotaLimitVeil limit={limit} percent={pct} />
+              </>
             )}
           </span>
         ))}

@@ -366,6 +366,16 @@ func (r *Relay) Deliver(ctx context.Context, d Delivery) (bool, error) {
 			r.folderGone(ch, to, gone.Path, d.Link.Origin)
 			return false, nil
 		}
+		if ql := (*session.QuotaLimitError)(nil); errors.As(err, &ql) {
+			r.quotaLimited(ch, to, seq, sc.Who, sc.Ir, ql, d.Link.Origin)
+			return false, nil
+		}
+		if fault.Of(err).Is(fault.QuotaLimit) {
+			msg := strings.TrimSpace(err.Error())
+			r.logf("relay: channel %s: %s held by remote quota limit: %s", ch, to, msg)
+			r.out.Failed([]string{ch}, to, msg, d.Link.Origin)
+			return false, nil
+		}
 		return false, err
 	}
 	keep()
@@ -567,6 +577,18 @@ func ScriptTriggers(x store.Script) []api.Trigger {
 func (r *Relay) folderGone(ch, to, path, origin string) {
 	r.logf("relay: channel %s: %s not woken: its folder %s is gone", ch, to, path)
 	r.out.Failed([]string{ch}, to, (&session.FolderGoneError{Path: path}).Error(), origin)
+}
+
+// quotaLimited reports a Master quota-limit refusal in channel ch and schedules automatic
+// continuation on recovery using the same ledger.Back mechanism as provider quota limits.
+func (r *Relay) quotaLimited(ch, to string, seq int64, payerWho, payerVia string, ql *session.QuotaLimitError, origin string) {
+	r.logf("relay: channel %s: %s held by quota limit: %s", ch, to, ql.Error())
+	r.out.Failed([]string{ch}, to, ql.Error(), origin)
+	if ql.UnlockAt > 0 {
+		if _, far := r.host.Far(to); !far && r.log.In(ch, to) {
+			r.saveQuotaLimitBack(to, ch, seq, ql.UnlockAt, payerWho, payerVia)
+		}
+	}
 }
 
 // Sent names the delivery state recorded before SendAs that rolls back only when delivery

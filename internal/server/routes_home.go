@@ -172,8 +172,10 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			peerActive[agentProv{pq.Agent, pq.Provider}] = true
 		}
 	}
+	localQ := s.m.Quota()
+	_ = s.annotateQuota(r.Context(), &localQ, time.Now().In(time.FixedZone("", offset)), s.tierOfCaller(callerOf(r)), nil, false, "")
 	var q []api.AgentQuota
-	for _, a := range s.m.Quota().Agents {
+	for _, a := range localQ.Agents {
 		if !a.Live && peerActive[agentProv{a.Agent, a.Provider}] {
 			allZero := true
 			for _, w := range a.Windows {
@@ -192,7 +194,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	slices.SortStableFunc(q, func(a, b api.AgentQuota) int { return cmp.Compare(b.At, a.At) })
 	for _, a := range q {
 		for _, x := range a.Windows {
-			out.Quota = append(out.Quota, api.HomeWindow{Agent: a.Agent, Provider: a.Provider, Node: a.Node, Group: x.Group, Model: x.Model, Percent: x.Percent})
+			out.Quota = append(out.Quota, api.HomeWindow{Agent: a.Agent, Provider: a.Provider, Node: a.Node, Group: x.Group, Model: x.Model, Percent: x.Percent, Limit: x.Limit})
 		}
 	}
 	all, err := s.allApps()

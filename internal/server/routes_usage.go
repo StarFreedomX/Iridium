@@ -489,10 +489,18 @@ func (s *Server) sessionQuota(w http.ResponseWriter, r *http.Request) {
 	if s.nodeSession(w, r, "quota") {
 		return
 	}
-	q, err := s.ss.Quota(r.Context(), r.PathValue("id"), r.URL.Query().Get("refresh") == "1")
+	id := r.PathValue("id")
+	q, err := s.ss.Quota(r.Context(), id, r.URL.Query().Get("refresh") == "1")
 	if err != nil {
 		s.error(w, r, err)
 		return
+	}
+	if q != nil {
+		snap := api.Quota{Agents: []api.AgentQuota{*q}}
+		snap.Agents[0].Windows = slices.Clone(q.Windows)
+		if err := s.annotateQuota(r.Context(), &snap, time.Now(), s.tierOfCaller(callerOf(r)), nil, false, id); err == nil {
+			q = &snap.Agents[0]
+		}
 	}
 	reply(w, http.StatusOK, q)
 }
@@ -507,5 +515,7 @@ func (s *Server) quotaRefresh(w http.ResponseWriter, r *http.Request) {
 	if err := s.m.RefreshQuota(ctx, req.Agent); err != nil && ctx.Err() == nil {
 		s.logf("server: quota of %s: %v", req.Agent, err)
 	}
-	reply(w, http.StatusOK, s.m.Quota())
+	out := s.m.Quota()
+	_ = s.annotateQuota(r.Context(), &out, time.Now(), s.tierOfCaller(callerOf(r)), nil, false, "")
+	reply(w, http.StatusOK, out)
 }

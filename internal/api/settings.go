@@ -27,6 +27,27 @@ type Settings struct {
 	// Reserve: what of this machine all agents and services together leave free; none where they
 	// cannot be limited (no systemd user manager, macOS, Windows).
 	Reserve *ReserveSettings `json:"reserve,omitempty"`
+	// QuotaLimits: Master-configured subscription quota caps for local harnesses (empty for non-Master).
+	QuotaLimits []QuotaLimit `json:"quotaLimits,omitempty"`
+}
+
+// QuotaLimit configures the cap and grace policy for one local subscription window.
+type QuotaLimit struct {
+	Agent            Agent     `json:"agent"`
+	Provider         string    `json:"provider,omitempty"`
+	Account          string    `json:"account,omitempty"`
+	Group            string    `json:"group"`
+	Model            string    `json:"model,omitempty"`
+	Mode             string    `json:"mode"` // "off" | "step" | "smooth"
+	OverdraftPercent int       `json:"overdraftPercent,omitempty"`
+	Caps             QuotaCaps `json:"caps,omitzero"`
+}
+
+// QuotaCaps holds optional 0..99% caps per tier; nil means unlimited.
+type QuotaCaps struct {
+	Basic *int `json:"basic,omitempty"`
+	Admin *int `json:"admin,omitempty"`
+	All   *int `json:"all,omitempty"`
 }
 
 // ReserveSettings is the reserve in force, what it is of itself, and what may be set.
@@ -91,6 +112,8 @@ type SettingsPatch struct {
 	Beta       *bool             `json:"beta,omitempty"`
 	Apply      *bool             `json:"apply,omitempty"`
 	LinkOrder  *[]string         `json:"linkOrder,omitempty"`
-	LinkDirect *LinkDirectPatch  `json:"linkDirect,omitempty"`
-	Reserve    *ReservePatch     `json:"reserve,omitempty"`
+	LinkDirect  *LinkDirectPatch  `json:"linkDirect,omitempty"`
+	Reserve     *ReservePatch     `json:"reserve,omitempty"`
+	QuotaLimits *[]QuotaLimit     `json:"quotaLimits,omitempty"`
+	QuotaLimit  *QuotaLimit       `json:"quotaLimit,omitempty"`
 }

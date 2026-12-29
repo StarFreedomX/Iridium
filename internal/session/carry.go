@@ -328,6 +328,11 @@ func (m *Manager) setQuotaFor(q api.AgentQuota, u *agent.Usage, login string) {
 			m.o.Logf("session: quota readings: %v", err)
 		}
 	}
+	if fn := m.onQuota.Load(); fn != nil {
+		snap := q
+		snap.Windows = slices.Clone(q.Windows)
+		m.goTrack(func() { (*fn)(snap) })
+	}
 }
 
 // mergeQuota keeps q, just read under login, merged with what was kept of its account, and gives it so.

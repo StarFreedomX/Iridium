@@ -121,6 +121,8 @@ type Server struct {
 
 	turns origins // whose turn each session runs (origin.go)
 
+	overdraftMu sync.Mutex
+	overdrafts  map[string]sessionOverdraft
 	// watching: the open streams' WATCH by whose trust filters them, begun again as it changes.
 	watching     watching
 	handed       handed       // the input each agent was last handed, its turn going on (guest.go)
@@ -438,6 +440,7 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 	}
 	m.SetTurnHolders(s.turnHolderInfos)
 	m.SetWaits(s.relay.Waits)
+	m.SetOnQuota(s.onQuotaUpdated)
 	s.relay.SeedWaits()
 	s.refreshAllTurnHolders()
 	s.loadTerms()

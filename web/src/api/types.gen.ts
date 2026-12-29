@@ -571,6 +571,40 @@ export interface QuotaWindow {
    * Its reset time passed, Percent is 0.
    */
   cached?: boolean;
+  /**
+   * Shares: per-terminal percentage breakdown of Percent computed by the server (Terminal "" = other).
+   */
+  shares?: QuotaShare[];
+  /**
+   * SmoothProgress: backend-computed smooth release ratio (0..1) for this window.
+   */
+  smoothProgress?: number /* float64 */;
+  /**
+   * Limit: live effective quota limit state for the requesting viewer, when a limit applies.
+   */
+  limit?: QuotaLimitState;
+}
+/**
+ * QuotaShare is one source's estimated share of a window's used percent.
+ */
+export interface QuotaShare {
+  terminal: string;
+  percent: number /* float64 */;
+}
+/**
+ * QuotaLimitState is the server-computed effective limit state for one viewer on one window.
+ */
+export interface QuotaLimitState {
+  mode: string; // "step" | "smooth"
+  veilPercent: number /* float64 */; // 0..100 visual start of the outer blocker veil
+  tier: string; // governing tier: "basic" | "admin" | "all"
+  limitPercent?: number /* float64 */; // real effective cap for Tier (never VeilPercent)
+  usedPercent: number /* float64 */; // real used percent compared against LimitPercent
+  overdraftPercent?: number /* int */; // grace percent for running turns
+  overPercent?: number /* float64 */; // current overdraft amount when Phase == "overdraft"
+  phase: string; // "ok" | "blocked" | "overdraft" | "hardcut"
+  reasonTier?: string; // tier that triggered block/overdraft/hardcut
+  unlockAt?: number /* int64 */; // Unix ms: latest recovery time
 }
 /**
  * Block is a piece of a conversation as the page shows it (Rhodium §7.7): the server reads each
@@ -4953,6 +4987,31 @@ export interface Settings {
    * cannot be limited (no systemd user manager, macOS, Windows).
    */
   reserve?: ReserveSettings;
+  /**
+   * QuotaLimits: Master-configured subscription quota caps for local harnesses (empty for non-Master).
+   */
+  quotaLimits?: QuotaLimit[];
+}
+/**
+ * QuotaLimit configures the cap and grace policy for one local subscription window.
+ */
+export interface QuotaLimit {
+  agent: Agent;
+  provider?: string;
+  account?: string;
+  group: string;
+  model?: string;
+  mode: string; // "off" | "step" | "smooth"
+  overdraftPercent?: number /* int */;
+  caps?: QuotaCaps;
+}
+/**
+ * QuotaCaps holds optional 0..99% caps per tier; nil means unlimited.
+ */
+export interface QuotaCaps {
+  basic?: number /* int */;
+  admin?: number /* int */;
+  all?: number /* int */;
 }
 /**
  * ReserveSettings is the reserve in force, what it is of itself, and what may be set.
@@ -5029,6 +5088,8 @@ export interface SettingsPatch {
   linkOrder?: string[];
   linkDirect?: LinkDirectPatch;
   reserve?: ReservePatch;
+  quotaLimits?: QuotaLimit[];
+  quotaLimit?: QuotaLimit;
 }
 
 //////////
@@ -5495,6 +5556,7 @@ export interface HomeWindow {
   group: string;
   model?: string;
   percent: number /* float64 */;
+  limit?: QuotaLimitState;
 }
 
 //////////

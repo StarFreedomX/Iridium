@@ -1119,9 +1119,13 @@ func (p linkPeer) PeerQuota(ctx context.Context, offset int) (api.Quota, error) 
 		}
 	}
 	app := p.whose()
-	err := p.s.countOtherTokens(ctx, &out, time.Now().In(time.FixedZone("", offset)), func(terminal, via string) bool {
+	linkTier := "basic"
+	if p.s.isLinkAdmin(app, "*", "") {
+		linkTier = "admin"
+	}
+	err := p.s.annotateQuota(ctx, &out, time.Now().In(time.FixedZone("", offset)), linkTier, func(terminal, via string) bool {
 		return terminal == app || via == app // the two paths counted by PeerUsage
-	})
+	}, true, "")
 	return out, err
 }
 
