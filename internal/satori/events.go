@@ -387,6 +387,7 @@ type conn struct {
 	wmu  sync.Mutex
 	app  string
 	only string // a login's own connection: its events only
+	self any    // Caller.Self for a login's own connection (e.g. an agent turn's session)
 	live bool   // Identify.Live
 	// own: one of Iridium's own (Service.own): told events as messages, not member events.
 	own bool
@@ -515,6 +516,7 @@ func (s *Service) serveEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	if c.Only {
 		cn.only = c.Login
+		cn.self = c.Self
 	}
 	defer s.b.Track(r, c.App, cancel)()
 	cursor := fullSN(s.out.last(), snSlots-1)
@@ -666,7 +668,7 @@ func (s *Service) deliver(ctx context.Context, cancel func(), cn *conn, done int
 							if e.app != cn.app || e.login != l.ID {
 								continue
 							}
-						} else if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name}); !s.sees(c, e) || !s.hears(c, e) {
+						} else if c := (Caller{App: cn.app, Login: l.ID, LoginName: l.Name, Self: cn.self}); !s.sees(c, e) || !s.hears(c, e) {
 							continue
 						}
 						ev := s.render(e, cn.app, l.ID)

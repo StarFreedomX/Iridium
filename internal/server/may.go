@@ -15,6 +15,7 @@ import (
 	"github.com/kumoSleeping/iridium/internal/fault"
 	"github.com/kumoSleeping/iridium/internal/gate"
 	"github.com/kumoSleeping/iridium/internal/ident"
+	serverlink "github.com/kumoSleeping/iridium/internal/link"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
 
@@ -196,6 +197,14 @@ func (s *Server) forgetFarSession(sessionID string) {
 	}
 }
 
+func parseHolderID(who, self string) (node, login string, ok bool) {
+	node, login, ok = ident.Login(who)
+	if !ok || node == self || !ident.ValidNode(node) || !validLogin(login) {
+		return "", "", false
+	}
+	return node, login, true
+}
+
 // formatLinkHolders builds the outbound Holders list for app (excluding app's
 // own logins and relay local IDs, while keeping both bound and original IDs).
 func (s *Server) formatLinkHolders(hs []caller, app string) []string {
@@ -210,8 +219,8 @@ func (s *Server) formatLinkHolders(hs []caller, app string) []string {
 		list = append(list, who)
 	}
 	for _, h := range hs {
-		hFull, _ := s.linkPerson(h.Identity)
-		if h.Node && !h.Web() && h.App != app {
+		hFull, _, _ := s.outboundLinkPerson(h.Identity, app)
+		if h.Node && !h.Web() && !h.Host() && h.App != app {
 			if hFull != "" && hFull != s.personID(gate.HostID) {
 				add(hFull)
 			}
@@ -395,8 +404,7 @@ func (s *Server) holders(c caller) (hs []caller, revoked bool) {
 			}
 			out := make([]caller, 0, 2)
 			for who := range strings.FieldsSeq(holdersRaw) {
-				node, login, ok := ident.Login(who)
-				if !ok || node == s.self || !ident.ValidNode(node) || !validLogin(login) {
+				if _, _, ok := parseHolderID(who, s.self); !ok {
 					continue
 				}
 				h := c
@@ -433,6 +441,50 @@ func (s *Server) holders(c caller) (hs []caller, revoked bool) {
 	}
 	// Everything else: person, Bot, script, computer TOKEN, host entry, or ungoverned session.
 	return []caller{c}, false
+}
+
+// allBackOrNoLoginHolders reports whether a linked agent's active holders are all either
+// accounts of this node itself or placeholder logins without a concrete account (with no shared
+// group grant on l), so Satori returns 403 with bind guidance instead of 422 no_such_guild.
+func (s *Server) allBackOrNoLoginHolders(c caller, l serverlink.Link) bool {
+	if !l.On {
+		return false
+	}
+	hs, revoked := s.holders(c)
+	if revoked {
+		return false
+	}
+	if len(hs) == 0 {
+		holdersRaw := c.linkHolders
+		if e, ok := s.farTurnOf(c.App, c.Login); ok && e.holdersSet {
+			holdersRaw = e.holders
+		}
+		if strings.TrimSpace(holdersRaw) == "" {
+			return false
+		}
+		for who := range strings.FieldsSeq(holdersRaw) {
+			if node, _, ok := ident.Login(who); !ok || node != s.self {
+				return false
+			}
+		}
+		return true
+	}
+	for _, h := range hs {
+		node, login, ok := ident.Login(h.linkFor)
+		if ok && node == s.self {
+			continue
+		}
+		noLogin := (!ok && (h.linkFor == "" || h.linkFor == gate.HostID || h.linkFor == unknownOrigin)) ||
+			(ok && node == l.App && (login == "" || login == gate.HostID || login == unknownOrigin))
+		if !noLogin {
+			return false
+		}
+		r, _ := s.rights(h, store.Host)
+		if r.All || slices.ContainsFunc(r.Guilds, l.Shares) {
+			return false
+		}
+	}
+	return true
 }
 
 // rights returns what a single holder h holds on machine at (""/"host" or a

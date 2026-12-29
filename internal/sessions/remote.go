@@ -60,7 +60,7 @@ type Remote struct {
 	OnAccess func(api.LinkAccess)
 	OnPacks  func(api.Packs)
 	Linked   func() bool // the link with that Iridium is up (offErr)
-	Actor    func(context.Context) (string, bool)
+	Holders  func(context.Context) (string, bool, *[]string)
 	App      string // that Iridium, as an app here
 	// Notify is told each notice of its sessions; OnState, each state of one ({key, value}, the
 	// value's Iridium made App); OnDraft, each piece of what one's agent writes. Set before Attach.
@@ -552,8 +552,8 @@ func (r *Remote) call(ctx context.Context, method string, out []any, args ...any
 		defer cancel()
 	}
 	m := Msg{M: method}
-	if r.Actor != nil {
-		m.Who, m.Limited = r.Actor(ctx)
+	if r.Holders != nil {
+		m.Who, m.Limited, m.Holders = r.Holders(ctx)
 	}
 	var reconnectBy time.Time
 	for {

@@ -32,6 +32,7 @@ type rightsOf struct {
 	noLogin bool   // peer sent no concrete account login (empty, local, or unknown)
 	noCard  string // full ID (<node>/<login>) when a 3-node account has no card in the Link roster yet
 	bound   string // of a Link's person, its pair here (docs/link.md "账号绑定"): the higher grant counts
+	all     bool   // whether the grant covers all groups (so NeedUser is met on a linked roster)
 	tier    string // what that person is here: Master, Admin, Member, Restricted, no access; "" none of a person's
 }
 
@@ -87,6 +88,7 @@ func (s *Server) rightsAt(c caller) rightsOf {
 		rights := s.linkRights(c)
 		whole := s.usesWhole(c, store.Host)
 		rights.Admin, rights.Bash = whole && rights.Admin, whole
+		at.all = rights.All
 		at.tier = tierName(rights, false)
 		return at
 	}
@@ -275,7 +277,7 @@ func (at rightsOf) where() string {
 
 func (at rightsOf) give(right, hostRight string) string {
 	if at.back {
-		return at.node + " takes no other Iridium's call for its own people: " + at.person + " acts on " + at.node + " directly"
+		return at.node + " takes no other Iridium's call for its own people: " + at.person + " acts on " + at.node + " directly, or bind accounts first"
 	}
 	if at.tier == "" && !at.linked {
 		return ""
@@ -336,6 +338,10 @@ func granting(c caller, need access.Need, at rightsOf) string {
 // deny is err told for caller c: a refusal (access.Denied) as checked, its lack, whom c acts as
 // here and who can grant it filled; another error as it is.
 func (s *Server) deny(c caller, err error) error {
+	return s.denyAt(c, err, false)
+}
+
+func (s *Server) denyAt(c caller, err error, inSettings bool) error {
 	var d *access.Denied
 	if !errors.As(err, &d) || d.Told() {
 		return err
@@ -345,16 +351,27 @@ func (s *Server) deny(c caller, err error) error {
 	}
 	at := s.rightsAt(c)
 	need := d.Need
-	if has(at.tier, need) {
+	ownSetting := false
+	if has(at.tier, need) && (!at.linked || at.all || need != access.NeedUser) {
 		// The role is there: an agent's ir, or not in person, keeps it from this.
 		need = access.NeedRule
-		if c.byAgent() {
+		if at.linked && !c.member && inSettings {
+			ownSetting = true
+		} else if c.byAgent() {
 			need = access.NeedPerson
 		}
 	}
 	lacks, grant := lacking(need, at), granting(c, need, at)
 	if need == access.NeedRule && d.Need != access.NeedRule {
 		lacks = lacking(d.Need, at) // what it is, said; none to grant
+	}
+	if ownSetting && d.Grant == "" && d.Rule == "" {
+		origin := cmp.Or(at.origin, at.peer)
+		if origin != "" {
+			d = d.Because("this is " + at.node + "'s own setting: switch to " + at.node + " in Settings on " + origin + ", or act from a login of " + at.node)
+		} else {
+			d = d.Because("this is " + at.node + "'s own setting: switch to " + at.node + " in Settings on your own node, or act from a login of " + at.node)
+		}
 	}
 	told := d.For(lacks, s.actingAs(c, at), cmp.Or(grant, d.Grant))
 	s.logWatchdogDeny(c, cmp.Or(d.What, "access"), told)
@@ -370,7 +387,8 @@ func (s *Server) told(r *http.Request, err error) error {
 	if d.What == "" {
 		d = d.Doing(r.Method + " " + strings.TrimPrefix(r.URL.Path, "/v1/"))
 	}
-	return s.deny(callerOf(r), d)
+	p, ok := strings.CutPrefix(r.URL.Path, "/v1/internal/")
+	return s.denyAt(callerOf(r), d, ok && settingsPath(p))
 }
 
 // forbid refuses what r's caller may not do: 403 no_permission, err told for it (told).

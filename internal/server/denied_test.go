@@ -31,7 +31,7 @@ func TestDeniedWords(t *testing.T) {
 		{access.NeedBash, link, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › 成员 › 来自 Kumo-2 的成员"},
 		{access.NeedAdmin, pair, caller{}, "Admin on otae's Link for Kumo-2", "an Admin of otae can give kumo Admin in Settings › 成员 › 来自 Kumo-2 的成员, or give natsu (the same person here) Admin in Settings › 成员"},
 		{access.NeedShared, link, caller{}, "the channel's folder group given on otae's Link for Kumo-2", "an Admin of otae can give kumo that folder group in Settings › 成员 › 来自 Kumo-2 的成员"},
-		{access.NeedBash, back, caller{}, "Admin on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly"},
+		{access.NeedBash, back, caller{}, "Admin on otae's Link for Kumo-2", "otae takes no other Iridium's call for its own people: kumo acts on otae directly, or bind accounts first"},
 		{access.NeedPerson, here, agent, "a person, in person, not an agent's ir", "ask natsu to do it in person"},
 		{access.NeedAdmin, app, caller{}, "Admin on otae", ""},
 		{access.NeedBash, noLogin, caller{}, "Admin on otae's Link for Kumo-2", "Kumo-2 sent no account for who this is: act in person from an account login, or bind accounts first"},
