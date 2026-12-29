@@ -82,6 +82,9 @@ type winInput struct {
 	buttons  uintptr      // MK_*BUTTON held by this gesture
 	captured windows.HWND // the child that took the press, as a mouse capture would
 	done     func()       // pointerActing's
+
+	allSelected  bool // the session's last action selected all (SelectAllKeeper)
+	leftSelected bool // this one did
 }
 
 func (b *winBackend) Input(w Window, cursor *Cursor) (Input, error) {
@@ -562,6 +565,7 @@ func vkOf(key KeyCode) (uint16, bool) {
 // thread's key state, not from the messages: with one, that state is held down
 // until the app has taken the keys (holdModifiers).
 func (in *winInput) PressKey(mods []Modifier, key KeyCode) error {
+	in.leftSelected = key == "a" && len(mods) == 1 && mods[0] == ModCtrl
 	vk, ok := vkOf(key)
 	if !ok {
 		return fmt.Errorf("key %q unavailable on Windows", key)

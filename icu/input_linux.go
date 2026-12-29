@@ -3,11 +3,13 @@
 package icu
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"github.com/jezek/xgb"
 	x "github.com/jezek/xgb/xproto"
 	"math"
+	"sync"
 	"time"
 )
 
@@ -21,6 +23,8 @@ type xInput struct {
 	pressed    x.Window
 	pressedMPX bool
 	lastMethod string
+	owes       bool   // the window has the front from an earlier press
+	gave       int    // how often KeepOrder gave the front back
 	done       func() // act's
 }
 
@@ -33,7 +37,15 @@ func (b *xDesktop) Input(w Window, cursor *Cursor) (Input, error) {
 	if !b.shape {
 		cursor = nil
 	}
-	return &xInput{xDesktop: b, window: x.Window(w.ID), meta: live, cursor: cursor, done: b.act()}, nil
+	owes := false
+	if b.activeWindow() == x.Window(w.ID) {
+		owes = frontOwedFor(x.Window(w.ID)) != 0
+	} else {
+		fronted.Lock()
+		delete(fronted.of, w.ID)
+		fronted.Unlock()
+	}
+	return &xInput{owes: owes, xDesktop: b, window: x.Window(w.ID), meta: live, cursor: cursor, done: b.act()}, nil
 }
 
 func (in *xInput) LastInputMethod() string { return in.lastMethod }
@@ -116,6 +128,181 @@ func (in *xInput) TypeAt(pt FloatPoint, text string, paste bool) (string, bool, 
 	return "atspi_text", true, nil
 }
 
+// ReadControl reads the control at pt. The focus of a window in the background is told by no
+// toolkit here, so without a place nothing is read.
+func (in *xInput) ReadControl(pt *FloatPoint, _ bool) (Control, bool) {
+	if pt == nil {
+		return Control{}, false
+	}
+	a, err := openATSPI()
+	if err != nil {
+		return Control{}, false
+	}
+	defer a.Close()
+	return a.ReadAt(in.meta, *pt)
+}
+
+func (in *xInput) FindText(text string, near FloatPoint) (FloatPoint, bool) {
+	a, err := openATSPI()
+	if err != nil {
+		return FloatPoint{}, false
+	}
+	defer a.Close()
+	a.allow(4 * time.Second)
+	return a.FindText(in.meta, text, near)
+}
+
+// Choose moves a native dropdown to an option with the arrow keys, by what accessibility says
+// of the options, and reads back which is chosen.
+func (in *xInput) Choose(ctx context.Context, pt FloatPoint, option string) (string, bool, error) {
+	a, err := openATSPI()
+	if err != nil {
+		return "", false, errors.New(noATSPI + ": options cannot be picked by name; click the dropdown, then the keys move in it")
+	}
+	defer a.Close()
+	a.allow(5 * time.Second)
+	el, ok := a.at(in.meta, pt)
+	if !ok {
+		return "", false, nil
+	}
+	box, ok := a.up(el, 4, func(_ atspiRef, role string) bool { return role == "combo box" })
+	if !ok {
+		return "", false, nil
+	}
+	opts, at := a.options(box)
+	if len(opts) == 0 || at < 0 {
+		return "", false, nil
+	}
+	names := make([]string, len(opts))
+	for i, o := range opts {
+		names[i] = o.name
+	}
+	want, err := pickOption(names, option)
+	if err != nil {
+		return "", true, err
+	}
+	var took bool
+	_ = a.call(box, atspiIfaceComponent+".GrabFocus").Store(&took)
+	if err := sleepCtx(ctx, 60*time.Millisecond); err != nil {
+		return "", true, err
+	}
+	for try := 0; at != want && try < 3; try++ {
+		key, n := KeyCode("down"), want-at
+		if n < 0 {
+			key, n = "up", -n
+		}
+		for range n {
+			if err := in.PressKey(nil, key); err != nil {
+				return "", true, err
+			}
+			if err := sleepCtx(ctx, 25*time.Millisecond); err != nil {
+				return "", true, err
+			}
+		}
+		was := at
+		for range 10 { // the page's own process tells it a moment later
+			if err := sleepCtx(ctx, 40*time.Millisecond); err != nil {
+				return "", true, err
+			}
+			if _, at = a.options(box); at == want {
+				break
+			}
+		}
+		if at < 0 || at == was {
+			break
+		}
+	}
+	if at != want {
+		now := "unknown"
+		if at >= 0 {
+			now = names[at]
+		}
+		return "", true, fmt.Errorf("the dropdown did not go to %q (it is at %q); click it and choose in the picture", names[want], now)
+	}
+	in.lastMethod = "x11_sendevent"
+	return "x11_sendevent", true, nil
+}
+
+// fronted is, for a window the pointer made the active one, the window active before: kept
+// past the script where a menu it opened still holds the pointer.
+var fronted struct {
+	sync.Mutex
+	of map[uint32]frontOwed
+}
+
+type frontOwed struct {
+	win  x.Window
+	when time.Time
+}
+
+// frontOwedFor is the window whose front w has. The person may have gone to w by themselves
+// since: what is long past is not undone.
+func frontOwedFor(w x.Window) x.Window {
+	fronted.Lock()
+	defer fronted.Unlock()
+	if f := fronted.of[uint32(w)]; time.Since(f.when) < time.Minute {
+		return f.win
+	}
+	delete(fronted.of, uint32(w))
+	return 0
+}
+
+// KeepOrder gives the front back. A real button press in a window makes the window manager
+// raise and activate it; the keys sent to it afterwards need neither.
+func (in *xInput) KeepOrder() {
+	if in.lastMethod != "mpx_xtest" && !in.owes {
+		return
+	}
+	// Between the two no window may have the front at all.
+	if now := in.activeWindow(); now != in.window && now != 0 {
+		return
+	}
+	was := frontOwedFor(in.window)
+	if was == 0 || was == in.window {
+		return
+	}
+	if len(in.clientPopups(in.meta)) > 0 {
+		return // a menu closes as its window loses the front
+	}
+	if g, err := x.GetWindowAttributes(in.c, was).Reply(); err != nil || g.MapState != x.MapStateViewable {
+		return
+	}
+	// The window manager may still have the press to deal with, and then the front is asked for
+	// again; one that will not give it back is left at that.
+	if in.gave++; in.gave > 6 {
+		return
+	}
+	in.activate(was)
+}
+
+func (b *xDesktop) activeWindow() x.Window {
+	if d := b.prop(b.root, b.active); len(d) >= 4 {
+		return x.Window(xgb.Get32(d))
+	}
+	return 0
+}
+
+// activate asks the window manager for w to be in front, as a pager would.
+func (b *xDesktop) activate(w x.Window) {
+	ev := x.ClientMessageEvent{Format: 32, Window: w, Type: b.active, Data: x.ClientMessageDataUnionData32New([]uint32{2, 0, 0, 0, 0})}
+	_ = x.SendEventChecked(b.c, false, b.root, x.EventMaskSubstructureNotify|x.EventMaskSubstructureRedirect, string(ev.Bytes())).Check()
+}
+
+// noteFront remembers whose front a press is about to take.
+func (in *xInput) noteFront() {
+	was := in.activeWindow()
+	in.gave = 0
+	fronted.Lock()
+	defer fronted.Unlock()
+	if was == in.window || was == 0 {
+		return
+	}
+	if fronted.of == nil {
+		fronted.of = map[uint32]frontOwed{}
+	}
+	fronted.of[uint32(in.window)] = frontOwed{was, time.Now()}
+}
+
 func (in *xInput) Point(pt FloatPoint, pressed bool) {
 	if in.cursor != nil {
 		in.showPointer(*in.cursor, int16(math.Floor(pt.X)), int16(math.Floor(pt.Y)), pressed, in.window)
@@ -123,6 +310,20 @@ func (in *xInput) Point(pt FloatPoint, pressed bool) {
 }
 
 func (in *xInput) Done() { in.done() }
+
+// Unheard says why a click may have come to nothing: events sent to a covered window are
+// marked as sent, and most toolkits of today take none of those.
+func (in *xInput) Unheard() string {
+	if in.lastMethod != "x11_sendevent" {
+		return ""
+	}
+	a, err := openATSPI()
+	if err == nil {
+		a.Close()
+		return "the place is covered by another window, and the app may take no click there"
+	}
+	return "the place is covered by another window and " + noATSPI + ": most apps (Firefox, GTK, Chromium) take no click there"
+}
 
 func (in *xInput) Hold(mods []Modifier) {
 	in.mods = 0
@@ -193,6 +394,7 @@ func (in *xInput) pointer(pt FloatPoint, kind, button byte) error {
 			case x.MotionNotify:
 				err = mpx.move(rx, ry)
 			case x.ButtonPress:
+				in.noteFront()
 				err = mpx.button(rx, ry, button, true)
 			case x.ButtonRelease:
 				err = mpx.button(rx, ry, button, false)

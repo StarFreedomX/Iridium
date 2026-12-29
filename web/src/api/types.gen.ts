@@ -3082,6 +3082,7 @@ export interface CUResult {
   outW?: number /* int */;
   outH?: number /* int */;
   marks?: CUMark[];
+  pictures?: CUPicture[]; // those before the last, in order
   videoBase64?: string; // the WebM of a recording that ended
   changed?: boolean;
   error?: string;
@@ -3093,6 +3094,14 @@ export interface CUResult {
   actionX?: number /* float64 */;
   actionY?: number /* float64 */;
   actionHasPt?: boolean;
+}
+/**
+ * CUPicture is one of several pictures a script answers with, before its last.
+ */
+export interface CUPicture {
+  caption: string;
+  base64: string;
+  mime: string;
 }
 /**
  * CUHostInfo describes one host reachable for ICU live preview.

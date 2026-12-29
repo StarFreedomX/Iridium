@@ -193,21 +193,8 @@ func OverlayZoned(src image.Image, marks []ZonedMark, zoomZone string) *image.RG
 	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
 	ob := dst.Bounds()
 
-	scale := 1
-	if max(ob.Dx(), ob.Dy()) > 1920 {
-		scale = 2
-	}
-	ink := color.RGBA{14, 22, 38, 255}
-	inkUniform := image.NewUniform(ink)
-
-	fill := func(r image.Rectangle, c image.Image) { draw.Draw(dst, r.Intersect(ob), c, image.Point{}, draw.Src) }
-	outline := func(r image.Rectangle, c image.Image) {
-		x, y, u, v := r.Min.X, r.Min.Y, r.Max.X, r.Max.Y
-		fill(image.Rect(x, y, u, y+scale), c)
-		fill(image.Rect(x, v-scale, u, v), c)
-		fill(image.Rect(x, y, x+scale, v), c)
-		fill(image.Rect(u-scale, y, u, v), c)
-	}
+	scale := markScale(ob)
+	ink := markInk
 
 	// 1. Draw 3x2 zone dividers and corner badges on overview frames.
 	if z, zoomed := ParseZoneName(zoomZone); zoomed {
@@ -224,10 +211,38 @@ func OverlayZoned(src image.Image, marks []ZonedMark, zoomZone string) *image.RG
 		}
 	}
 
-	// 2. Collect boxes and place non-overlapping label badges in each zone's color.
+	// 2. The boxes, with a label each in their zone's color.
+	overlayMarks(dst, marks)
+	return dst
+}
+
+var markInk = color.RGBA{14, 22, 38, 255}
+
+func markScale(r image.Rectangle) int {
+	if max(r.Dx(), r.Dy()) > 1920 {
+		return 2
+	}
+	return 1
+}
+
+// overlayMarks draws the marks' boxes into dst, and their labels where they hide least.
+func overlayMarks(dst *image.RGBA, marks []ZonedMark) {
+	ob := dst.Bounds()
+	scale := markScale(ob)
+	inkUniform := image.NewUniform(markInk)
+
+	fill := func(r image.Rectangle, c image.Image) { draw.Draw(dst, r.Intersect(ob), c, image.Point{}, draw.Src) }
+	outline := func(r image.Rectangle, c image.Image) {
+		x, y, u, v := r.Min.X, r.Min.Y, r.Max.X, r.Max.Y
+		fill(image.Rect(x, y, u, y+scale), c)
+		fill(image.Rect(x, v-scale, u, v), c)
+		fill(image.Rect(x, y, x+scale, v), c)
+		fill(image.Rect(u-scale, y, u, v), c)
+	}
+
 	allBoxes := make([]image.Rectangle, len(marks))
 	for i, m := range marks {
-		allBoxes[i] = m.Rect.Sub(b.Min)
+		allBoxes[i] = m.Rect
 	}
 	labels := make([]image.Rectangle, 0, len(marks))
 	for i, m := range marks {
@@ -254,7 +269,6 @@ func OverlayZoned(src image.Image, marks []ZonedMark, zoomZone string) *image.RG
 			}
 		}
 	}
-	return dst
 }
 
 func drawZoneBadge(dst *image.RGBA, origin image.Point, text string, bg, fg color.RGBA, scale int) {
@@ -359,4 +373,12 @@ func rectArea(r image.Rectangle) int {
 		return 0
 	}
 	return r.Dx() * r.Dy()
+}
+
+// drawTag writes a short word on a tile of its color, at at.
+func drawTag(dst *image.RGBA, at image.Point, text string, bg color.RGBA) {
+	r := image.Rect(at.X, at.Y, at.X+len(text)*7+8, at.Y+15).Intersect(dst.Rect)
+	draw.Draw(dst, r, image.NewUniform(bg), image.Point{}, draw.Src)
+	d := font.Drawer{Dst: dst, Src: image.NewUniform(markInk), Face: basicfont.Face7x13, Dot: fixed.P(at.X+4, at.Y+12)}
+	d.DrawString(text)
 }

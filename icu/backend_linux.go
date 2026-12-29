@@ -31,6 +31,7 @@ type xDesktop struct {
 	screen                     *x.ScreenInfo
 	root                       x.Window
 	stack, clients, title, pid x.Atom
+	active                     x.Atom
 	composite, shape           bool
 	hasRandr                   bool
 	env                        map[string]string
@@ -72,7 +73,7 @@ func NewNativeBackend() (Backend, error) {
 	}
 	b := &xDesktop{c: c, setup: s, screen: s.DefaultScreen(c), env: env}
 	b.root = b.screen.Root
-	for name, a := range map[string]*x.Atom{"_NET_CLIENT_LIST_STACKING": &b.stack, "_NET_CLIENT_LIST": &b.clients, "_NET_WM_NAME": &b.title, "_NET_WM_PID": &b.pid} {
+	for name, a := range map[string]*x.Atom{"_NET_CLIENT_LIST_STACKING": &b.stack, "_NET_CLIENT_LIST": &b.clients, "_NET_WM_NAME": &b.title, "_NET_WM_PID": &b.pid, "_NET_ACTIVE_WINDOW": &b.active} {
 		atom, err := x.InternAtom(c, false, uint16(len(name)), name).Reply()
 		if err != nil {
 			c.Close()
@@ -116,7 +117,13 @@ func (b *xDesktop) Close() error {
 }
 
 func (b *xDesktop) Permissions() Permissions {
-	return Permissions{ScreenRecording: true, Accessibility: true}
+	p := Permissions{ScreenRecording: true, Accessibility: true}
+	if a, err := openATSPI(); err != nil {
+		p.Hint = noATSPI + ": covered windows of most apps take no input, and nothing is read back from controls; install at-spi2-core and log in again"
+	} else {
+		a.Close()
+	}
+	return p
 }
 
 func (b *xDesktop) Displays() ([]Display, error) {

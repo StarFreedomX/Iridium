@@ -157,6 +157,7 @@ type FrameState struct {
 	Cursor      *Point        `json:"cursor,omitempty"`
 	CursorScr   *FloatPoint   `json:"virtual_cursor,omitempty"`
 	LastAction  *ActionRecord `json:"last_action,omitempty"`
+	FocusMoved  bool          `json:"focus_moved,omitempty"`  // Tab took the focus from where was clicked last
 	AllSelected bool          `json:"all_selected,omitempty"` // ActionRecord.AllSelected, kept until the next input
 	Restless    Rect          `json:"restless,omitzero"`      // the part of the window that moves all the time
 	Loading     bool          `json:"loading,omitempty"`      // the picture is of a page still loading
@@ -197,6 +198,8 @@ type StepResult struct {
 	SettledReason   string         `json:"settled_reason,omitempty"`
 	Interrupted     bool           `json:"interrupted,omitempty"`
 	InterruptReason string         `json:"interrupt_reason,omitempty"`
+	State           string         `json:"state,omitempty"` // what the control acted on says of itself now
+	Note            string         `json:"note,omitempty"`
 	ElapsedMS       int64          `json:"elapsed_ms"`
 	DetectMS        int64          `json:"detect_ms"`
 }
@@ -299,6 +302,37 @@ type DirectScroller interface {
 type InputMethodReporter interface {
 	LastInputMethod() string
 }
+
+// Control is what a control says of itself through accessibility.
+type Control struct {
+	Kind   string // "field", "check", "choice"
+	Value  string // of a field its text, of a choice the option chosen, of a check "on" or "off"
+	Secret bool   // a password field: its text is told by nobody
+	Other  bool   // the field in focus is not the one at the place asked for
+}
+
+// StateReader is optionally implemented by inputs that can read the control at pt; with focus
+// set, the field in keyboard focus where the app tells it. ok is false where accessibility
+// tells nothing.
+type StateReader interface {
+	ReadControl(pt *FloatPoint, focus bool) (c Control, ok bool)
+}
+
+// Chooser is optionally implemented by inputs that can pick an option of a native dropdown by
+// its name. handled is false when there is no such dropdown at pt.
+type Chooser interface {
+	Choose(ctx context.Context, pt FloatPoint, option string) (method string, handled bool, err error)
+}
+
+// TextFinder is optionally implemented by inputs that can find a text in the bound window
+// through accessibility and scroll it into view. at is its middle on the screen.
+type TextFinder interface {
+	FindText(text string, near FloatPoint) (at FloatPoint, ok bool)
+}
+
+// Doubter is optionally implemented by inputs that know when a click that changed nothing may
+// never have been heard.
+type Doubter interface{ Unheard() string }
 
 // WindowOrder is optionally implemented by inputs to a window in the background whose app
 // may bring it in front by itself. KeepOrder puts the windows it covered back in front of

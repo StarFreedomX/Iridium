@@ -12,30 +12,35 @@
 
 ### 查看方式
 - **只做**：
-  - 窗口级优先（`windows` → `shot --window <id|app>`），辅以整屏/虚拟屏 `shot`；每次调用只回 1 张最新压缩图（WebP/JPEG，默认宽 ≤1600，支持 `image: false`）。
+  - 窗口级优先（`windows` → `shot --window <id|app>`），辅以整屏/虚拟屏 `shot`；每次调用最后一张是窗口的最新画面（WebP/JPEG，默认宽 ≤1600，支持 `image: false`）；只有长图和连点才在它前面多回几张，每张都有标题。
   - 纯 Go 轻量视觉色标 `icu/uimark`（6 分区 `A–F` 或 `--no-zones` 平铺编号）+ 缓存原图 1:1 局部放大 `zoom`。
   - 何时回图由 ICU 自己判断（`icu/settle.go`），没有等待指令（kumo，2026-12-25）；多行 `script` 连续执行完只回终态一帧。结果写在 `changed=…(原因)` 里：
     - `settled`：画面已静止（点击 0.4 秒，回车 0.8 秒，键入与滚动 0.25 秒）。`no_change`：1.5 秒内没有反应（键入、滚动、聚焦输入框 0.5 秒）。
     - 加载中的页面继续等，最多 6 秒：变化处空白或只有灰条、出现转圈、回车后窗口仍近乎空白。到时仍未完成回 `still_loading`，下一次 `shot` 接着等。
     - `still_moving`：2.5 秒仍在动（视频、动画）。一直在动的区域记在会话里，之后的操作不再为它等待。
+  - **长图**（`icu/pages.go`，2026-12-29）：`scroll E --all`，或一次滚 8 格以上且经过的内容超过两屏时，另回一张图，把滚过的内容拼起来分栏排好，标记为 `S1`、`S2`……；`--all` 看完后回到原来的位置。点 `S40` 时 ICU 自己分几步滚过去，按画面找到并核对那一行的内容再点；内容换了就不点，报错。最多看 16 屏或 25 秒、出 3 张图，没看完会写明。固定的表头和侧栏不进长图。
+  - **变化框**（`icu/changed.go`）：和模型上次看到的图相比，变了的部分用红色粗角框出，画在区域外侧，不盖内容；最多 3 处，变化超过画面四成时不框。
+  - 键入、勾选、下拉之后附一句控件自己的状态（`field=`、`check=`、`choice=`），只在无障碍支持时有。键入后读回与所打不符，或字进了别的框，会写明。
   - 返回 `changed`、`settled_reason`、`input_method` 和明确失败原因。窗口不在屏幕上（别的 Space、最小化、隐藏）时返回 `onscreen=false`，被别的窗口完全盖住时返回 `covered=true`：画面都可能是旧的，此时 `changed=false` 不等于操作没有生效。
 - **不做**：
   - 不向模型倾倒全量 AX / UIA / AT-SPI / DOM 节点树（无障碍树仅在后端按坐标反查使用）。
   - 不依赖外部视觉检测/OCR 模型（YOLO / OmniParser / PaddleOCR）。
-  - 不向模型回传视频流或连续多帧（录屏只交文件）；不为了看清而把后台窗口拉到前台。
+  - 不向模型回传视频流或同一画面的连续多帧（录屏只交文件；没有变化的一步不出图）；不为了看清而把后台窗口拉到前台。
 
 ### 点击与操作方式
 - **只做**：
   - 统一目标语法：色标 `E12` / 锚点 `E12:top-right` / 插值 `E12-E13[:0.3]` / 偏移 `E12+20,-5`（带漂移重定位）、分区中心 `A..F`、输出像素 `@x,y` 或 `x,y`、归一化 `%x,y`（0..1000）、续接 `here`。
   - 多步脚本里的标记指上一次返回的那张图（或脚本内 `shot`/`zoom` 那张）上的标记，按画面追踪到当前位置；目标消失时脚本中断（`target_scrolled_away`）并返回新图。
-  - 动作原语：`click`（左/右/中/双击/`--mods`/`--hold`）、`hover`、`drag`（多点）、`down`/`move`/`up`、`scroll`、`pinch`、`type [--paste]`、`key`、`display`。
+  - 一行点多个（`icu/several.go`）：`click E3 E5 B2` 按顺序点，每点一次有变化就出一张图，只变了一小块时只回那一块，最多 8 个。后一个被前一个打开的东西盖住时，按一次 Esc 再找；找不到就跳过，其余照点。第 1 张图上的标记写作 `1E12`；那张图里的菜单已关上时不点，提示先点开它的目标。
+  - 下拉框按名字选：`select E4 "Deny"`。先找名字完全相同的，再找开头相同、包含的，不止一个时报错。原生下拉不打开菜单，用按键切换并读回；网页自制的先点开，只在新出现的区域里找。
+  - 动作原语：`click`（左/右/中/双击/`--mods`/`--hold`）、`select`、`hover`、`drag`（多点）、`down`/`move`/`up`、`scroll`（`--all`、`--to 文字`）、`pinch`、`type [--paste]`、`key`（可连按：`Tab*3 down enter`）、`display`。
   - 录屏（`icu/record.go`）：`shot` 之后 `record start`，`record stop` 交回 WebM 视频和各步命令的时间表。只录会话当前操作的窗口（会话操作整屏时录整屏），会话转到别的窗口时跟过去；画面里有该会话的虚拟光标，按下时有一圈波纹。跨脚本持续，最长 10 分钟，关闭 Computer Use 时一并结束。画面不变时不占体积；一段最多约 5 MB，一直在动的窗口逐渐降低帧率。视频写在 Agent 所在电脑的临时目录，回复里给出路径。
   - 多个会话同时操作：不同应用并行，同一应用（按进程；同一应用的窗口共用一个键盘焦点）按先后轮流，脚本从首个动作占用到结束或转到别的应用。等满 30 秒报错并写明占用者。截图不占用。同一会话一次一个脚本（`cu_busy`）。用户在实时画面里的操作只被同一应用里正在执行的脚本挡住。粘贴经过系统剪贴板，逐个进行。Wayland 只有一支指针，所有脚本轮流。
   - 全程置顶、不抢焦点、不进截图的虚拟光标可视化反馈，鼠标穿透。每个会话一支，用 Agent 的颜色，旁边标名字（`icu/pointer_art.go`、`icu/pointer_label.go`）。所在窗口被遮挡时，鼠标悬停在虚拟光标上，以光标尖端为中心显示该窗口的一块实时画面（大小固定，边缘淡化，移开淡出）；按住虚拟光标，整屏显示从该窗口往下的实时画面（Dock/菜单栏、任务栏、面板不变），松开立即还原；只显示画面，不抬窗、不切焦点。Windows 与 Linux 上，Agent 操作期间虚拟光标始终穿透。
 - **不做**：
-  - 不做按控件文本/角色/CSS/XPath 选择器点击。
+  - 不做按角色/CSS/XPath 选择器点击。按文字只用于下拉选项和滚动定位（`select`、`scroll --to`），不用于点击。
   - 不向模型暴露底层输入开关（如 `--input system`）。
-  - 不让被操作的窗口留在用户窗口前面：应用自己抬窗时（前台应用不变，只是窗口次序变了），macOS 上每次取图前比对次序并把被盖住的窗口放回前面，最多 3 次；目标应用成为前台时视为用户自己切换，不干预。
+  - 不让被操作的窗口留在用户窗口前面：应用自己抬窗时（前台应用不变，只是窗口次序变了），macOS 上每次取图前比对次序并把被盖住的窗口放回前面，最多 3 次；X11 上真实按键会让窗口管理器激活目标窗口，每次取图前把前台还给原来的窗口（目标应用开着菜单时等它关上）；目标应用成为前台时视为用户自己切换，不干预。
   - 不做「后台失败就自动激活窗口/抢真鼠标」的降级；不做后端盲目重试。
 
 ---
@@ -49,8 +54,8 @@
 | 单窗后台截图 | CoreGraphics `CGWindowListCreateImage` 纯内存 RGBA 直出（无符号时降级 `screencapture`）；开启调试端口透明走 `cdp` | **WGC（`Windows.Graphics.Capture`）优先**，`PrintWindow(PW_RENDERFULLCONTENT)` 兜底（叠加从属弹出窗口/`#32768` 右键菜单）；开启调试端口可走 `cdp` | X11：`XComposite`（叠加同客户端 `override-redirect` 弹出菜单，补 XRandR 多屏）；Wayland：`grim`（wlroots/Hyprland）；开启调试端口可走 `cdp` |
 | 语义无障碍点击 | `AXPress`（先 `AXScrollToVisible`，同时唤醒 `AXManualAccessibility` + `AXEnhancedUserInterface`） | **原生 UIA3（`IUIAutomation`）优先**（`Invoke`/`Toggle`/`SelectionItem`/`ExpandCollapse` + `ScrollIntoView`，遮挡时自动回退 `ElementFromHandle` 子树几何命中，`WM_GETOBJECT` 唤醒树），MSAA 兜底 | **AT-SPI2 over D-Bus**（`Action.DoAction`，X11 与 Wayland 共用，自动唤醒树） |
 | 右键菜单 | 前台应用支持 `AXShowMenu` 时走 `ax_menu`；后台窗口跳过 `AXShowMenu`（防原生模态 `NSMenu` 抢夺 `keyThief` 焦点并触发 `SETFRONT` 抬窗），改走定向窗口 `CGEvent` | 后台右键 `PostMessage` | X11 未遮挡走免 root MPX，遮挡走 `XSendEvent`；Wayland wlroots 走独立 Seat |
-| 后台输入文本 | 后台窗口点击可编辑控件走 `AXFocused`（`ax_focus`），占位文字盖在输入框上时聚焦其下的输入框，非控件元素先聚焦再 `AXPress`；系统 WebKit 网页中 200 字以内的单行文本以按键事件送达（`cg_event`，完全被盖住也有效），其余写 `AXValue`；其他应用应用报告选区时写 `AXSelectedText`，不报告时（后台 Gecko）把新文本接在末尾、整段写 `AXValue`，写后读回（`ax_value`；读回未变为 `ax_unverified`，如只读控件）；回退 `CGEvent` 时携带真实 ANSI `CGKeyCode` + Unicode（修复 Gecko 忽略 `keycode=0` 全打成 `a`） | 现代框架（Chromium/Electron/UWP/WinUI3/WPF）走 **UIA3 `ValuePattern`**（`uia_value`）；经典 Win32 走 `WM_CHAR` / `WM_PASTE` | 优先 **AT-SPI2 `EditableText`**（`atspi_text`，解决 GTK/Wayland 打字）；否则 X11 键盘事件 |
-| 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗、不加 `(-1,-1)` 预点击），`CGEventSetWindowLocation` 一律写窗口内坐标（写屏幕坐标时，macOS 26.5 与 27.2 都偏移一个窗口原点，实测 2026-12-23）；悬停与按住 `_pointer` 浮标的画面取自 `CGWindowListCreateImage`（`OnScreenBelowWindow` + `IncludingWindow`） | 所有 Chromium 窗口（含 Edge、VS Code 等 Electron 程序与 WebView2）的滚轮和捏合缩放都走窗口消息（保留 JS `wheel` 与 `Ctrl+wheel`），仅目标点被挡住时才用 1×1 瞬时小窗；UWP / WinUI3 / WPF 仍可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；悬停浮标的局部画面取自 `PrintWindow`，按住的整屏画面为 DWM 缩略图（`DwmRegisterThumbnail`） | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`；悬停与按住浮标的画面由 `XCompositeNameWindowPixmap` + XRender 合成（需合成器，无合成器时只有 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
+| 后台输入文本 | 后台窗口点击可编辑控件走 `AXFocused`（`ax_focus`），占位文字盖在输入框上时聚焦其下的输入框（Gecko 例外，见第三节），非控件元素先聚焦再 `AXPress`；系统 WebKit 网页中 200 字以内的单行文本以按键事件送达（`cg_event`，完全被盖住也有效），其余写 `AXValue`；其他应用应用报告选区时写 `AXSelectedText`，不报告时把新文本接在末尾、整段写 `AXValue`，写后读回（`ax_value`；读回未变为 `ax_unverified`，如只读控件）；回退 `CGEvent` 时携带真实 ANSI `CGKeyCode` + Unicode（修复 Gecko 忽略 `keycode=0` 全打成 `a`） | 现代框架（Chromium/Electron/UWP/WinUI3/WPF）走 **UIA3 `ValuePattern`**（`uia_value`，写后读回，未变为 `uia_unverified`；`ctrl+a` 之后整段替换）；经典 Win32 走 `WM_CHAR` / `WM_PASTE` | 优先 **AT-SPI2 `EditableText`**（`atspi_text`，解决 GTK/Wayland 打字；写后读回，没写进去就改用按键）；否则 X11 键盘事件 |
+| 后台鼠标/拖动/滚轮 | `CGEventPostToPid` + AppKit `subtype 1/2` 激活（不抬窗；只对 Gecko 加窗口外的预点击，见第三节），`CGEventSetWindowLocation` 一律写窗口内坐标（写屏幕坐标时，macOS 26.5 与 27.2 都偏移一个窗口原点，实测 2026-12-23）；悬停与按住 `_pointer` 浮标的画面取自 `CGWindowListCreateImage`（`OnScreenBelowWindow` + `IncludingWindow`） | 所有 Chromium 窗口（含 Edge、VS Code 等 Electron 程序与 WebView2）的滚轮和捏合缩放都走窗口消息（保留 JS `wheel` 与 `Ctrl+wheel`），仅目标点被挡住时才用 1×1 瞬时小窗；UWP / WinUI3 / WPF 仍可走 UIA3 `ScrollPattern`；其余走 `PostMessage`（遇 UAC/UIPI 直接报错）；悬停浮标的局部画面取自 `PrintWindow`，按住的整屏画面为 DWM 缩略图（`DwmRegisterThumbnail`） | X11 未遮挡走 **免 root MPX + `XTestFakeDevice*`**（`mpx_xtest`，不碰主光标），遮挡走 `XSendEvent`；悬停与按住浮标的画面由 `XCompositeNameWindowPixmap` + XRender 合成（需合成器，无合成器时只有 24-bit 浮标）；Wayland wlroots 走 **`ext-transient-seat-v1` + `zwlr_virtual_pointer_v1`**（`wayland_seat`） |
 | 快捷键 | 后台可编辑控件 `cmd+v` / `cmd+a` 优先直走无障碍 `AXSelectedText` / `AXValue` / `AXSelectedTextRange`（`ax_value`；读不回选区的全选由会话记住，下一次输入、粘贴或退格按全选处理）；其余走 `subtype 1/2` + 定向窗口 `CGEventPostToPid` | `PostMessage`；带修饰键时临时接入目标线程的输入队列（`AttachThreadInput` + `SetKeyboardState`），等它取走按键再放开（读实时 `GetAsyncKeyState` 的程序受限） | X11 键盘事件；Wayland Hyprland 走 `hyprctl dispatch sendshortcut`（`hyprland_shortcut`） |
 | 虚拟屏（`display up`） | `CGVirtualDisplay`（右下对角 1px 顶点拼接防真鼠标误滑入；未传宽高默认匹配主屏模式与 HiDPI）+ 无边框圆角可缩放非抢焦 PiP 浮窗（`IRCuNonKeyPanel` 零 `keyThief` 抢焦点、拖拽边缘/滚轮捏合/双击三档缩放、内存直出渲染） | 无 | 无 |
 | 跨平台浏览器特化（可选） | 目标进程自带 `--remote-debugging-port` 或显式设置 `ICU_CDP_PORT`/`ICU_CDP_URL`（仅限回环）时，透明走 **CDP**（支持后台 CSS `:hover`、自定义 DOM 菜单、遮挡截屏与快捷键） | 同左 | 同左 |
@@ -71,6 +76,10 @@
   - Linux：唤醒 AT-SPI2（兼容 `at-spi2-core 2.62+` 属性变更）；未遮挡时 X11 走免 root MPX。
   - 若目标进程开启了本地调试端口，三端均可透明升级到 **CDP**，完整解决后台 `:hover` 与遮挡节流。
 - **Firefox / Gecko**：macOS 保持窗口作用域 hit-test + `AXEnhancedUserInterface`；Windows/Linux 走 UIA3 / AT-SPI2 + MPX。
+  - macOS（按可执行文件旁有无 `XUL` 识别，Zen 1.28b 实测 2026-12-29）：后台窗口把真实点击当作「第一下」吞掉，每次都吞；先往窗口外送一次空点击就收得到，窗口次序不变。这个空点击在“地图”里会抬窗，所以只给 Gecko。
+  - macOS 输入框用真实点击（日期框之类由网页自己响应），200 字以内的单行文本以按键送达：后台 Gecko 不报告光标和选区，Tab 之后报告的焦点也是旧的。
+  - Linux：对原生下拉框做 AT-SPI 动作会让页面进程崩溃（Firefox 153.6 ESR），所以下拉框只用指针和按键；`InsertText` 会答成功而不写入，靠读回发现。
+  - Linux 没有安装 `at-spi2-core` 时，被完全盖住的 Firefox 收不到点击，结果里会写明。
 - **WPF / UWP / WinUI3（Windows）**：原生 UIA3 + WGC 双栈完整覆盖，不再受 MSAA 限制。
 - **GTK3/4、Qt5/6（Linux）**：点击与填字走 AT-SPI2；未遮挡的拖动/右键/组合键走 X11 免 root MPX 或 Wayland `ext-transient-seat-v1`。
 - **经典 Win32 / 传统 X11 / 终端**：保持 `PostMessage` + MSAA / `XSendEvent`（遮挡下仍可用）。

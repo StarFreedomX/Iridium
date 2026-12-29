@@ -31,16 +31,31 @@ var procPidPath = sync.OnceValue(func() func(pid int32, buf *byte, size uint32) 
 //     stand-in that takes a written value, reads it back and tells the app
 //     nothing (FlutterTextInputSemanticsObject.mm). So text goes in as keys.
 func flutterApp(pid int32) bool {
+	exe := exeOf(pid)
+	return exe != "" && hasFlutter(exe)
+}
+
+// geckoApp reports whether pid is Firefox or built on it (Zen, Tor Browser).
+func geckoApp(pid int32) bool {
+	exe := exeOf(pid)
+	if exe == "" {
+		return false
+	}
+	_, err := os.Stat(filepath.Join(filepath.Dir(exe), "XUL"))
+	return err == nil
+}
+
+func exeOf(pid int32) string {
 	path := procPidPath()
 	if path == nil {
-		return false
+		return ""
 	}
 	buf := make([]byte, 4096) // PROC_PIDPATHINFO_MAXSIZE
 	if path(pid, &buf[0], uint32(len(buf))) <= 0 {
-		return false
+		return ""
 	}
 	exe, _, _ := bytes.Cut(buf, []byte{0})
-	return hasFlutter(string(exe))
+	return string(exe)
 }
 
 func hasFlutter(exe string) bool {

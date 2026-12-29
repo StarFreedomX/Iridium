@@ -534,6 +534,9 @@ func (h *Host) Run(ctx context.Context, key [sha256.Size]byte, dir string, req a
 	if film := eng.Recording(); film != nil {
 		out.VideoBase64 = base64.StdEncoding.EncodeToString(film.Video)
 	}
+	for _, p := range eng.Pictures() {
+		out.Pictures = append(out.Pictures, api.CUPicture{Caption: p.Caption, MIME: http.DetectContentType(p.Marked), Base64: base64.StdEncoding.EncodeToString(p.Marked)})
+	}
 	frame := eng.Frame()
 	if len(frame.Marked) != 0 {
 		out.MIME = http.DetectContentType(frame.Marked)

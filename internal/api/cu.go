@@ -37,25 +37,33 @@ type CUBy struct {
 // CUResult includes the last frame even if an action was intercepted.
 // Changed is absent if no action compared two frames.
 type CUResult struct {
-	OK           bool     `json:"ok"`
-	Text         string   `json:"text"`
-	RawBase64    string   `json:"rawBase64,omitempty"`
-	MarkedBase64 string   `json:"markedBase64,omitempty"`
-	MIME         string   `json:"mime,omitempty"`
-	OutW         int      `json:"outW,omitempty"`
-	OutH         int      `json:"outH,omitempty"`
-	Marks        []CUMark `json:"marks,omitempty"`
-	VideoBase64  string   `json:"videoBase64,omitempty"` // the WebM of a recording that ended
-	Changed      *bool    `json:"changed,omitempty"`
-	Error        string   `json:"error,omitempty"`
-	HostOS       string   `json:"hostOs,omitempty"`
-	Target       string   `json:"target,omitempty"`
-	WindowID     uint32   `json:"windowId,omitempty"`
-	DisplayID    uint32   `json:"displayId,omitempty"`
-	ActionOp     string   `json:"actionOp,omitempty"`
-	ActionX      float64  `json:"actionX,omitempty"`
-	ActionY      float64  `json:"actionY,omitempty"`
-	ActionHasPt  bool     `json:"actionHasPt,omitempty"`
+	OK           bool        `json:"ok"`
+	Text         string      `json:"text"`
+	RawBase64    string      `json:"rawBase64,omitempty"`
+	MarkedBase64 string      `json:"markedBase64,omitempty"`
+	MIME         string      `json:"mime,omitempty"`
+	OutW         int         `json:"outW,omitempty"`
+	OutH         int         `json:"outH,omitempty"`
+	Marks        []CUMark    `json:"marks,omitempty"`
+	Pictures     []CUPicture `json:"pictures,omitempty"`    // those before the last, in order
+	VideoBase64  string      `json:"videoBase64,omitempty"` // the WebM of a recording that ended
+	Changed      *bool       `json:"changed,omitempty"`
+	Error        string      `json:"error,omitempty"`
+	HostOS       string      `json:"hostOs,omitempty"`
+	Target       string      `json:"target,omitempty"`
+	WindowID     uint32      `json:"windowId,omitempty"`
+	DisplayID    uint32      `json:"displayId,omitempty"`
+	ActionOp     string      `json:"actionOp,omitempty"`
+	ActionX      float64     `json:"actionX,omitempty"`
+	ActionY      float64     `json:"actionY,omitempty"`
+	ActionHasPt  bool        `json:"actionHasPt,omitempty"`
+}
+
+// CUPicture is one of several pictures a script answers with, before its last.
+type CUPicture struct {
+	Caption string `json:"caption"`
+	Base64  string `json:"base64"`
+	MIME    string `json:"mime"`
 }
 
 // CUHostInfo describes one host reachable for ICU live preview.

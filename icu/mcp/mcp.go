@@ -200,20 +200,27 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	}
 	wantImage := args.Image == nil || *args.Image
 	if wantImage {
+		add := func(img []byte) {
+			comp, mime, _, _, err := icu.CompressForTurn(img, icu.DefaultMaxWidth, icu.DefaultQuality)
+			if err == nil {
+				content = append(content, object{"type": "image", "mimeType": mime, "data": base64.StdEncoding.EncodeToString(comp)})
+			}
+		}
+		several := eng.Pictures()
+		for i, p := range several {
+			content = append(content, object{"type": "text", "text": fmt.Sprintf("Picture %d: %s", i+1, p.Caption)})
+			add(p.Marked)
+		}
 		frame := eng.Frame()
 		img := frame.Marked
 		if len(img) == 0 {
 			img = frame.Raw
 		}
 		if len(img) > 0 {
-			comp, mime, _, _, cerr := icu.CompressForTurn(img, icu.DefaultMaxWidth, icu.DefaultQuality)
-			if cerr == nil {
-				content = append(content, object{
-					"type":     "image",
-					"mimeType": mime,
-					"data":     base64.StdEncoding.EncodeToString(comp),
-				})
+			if len(several) > 0 {
+				content = append(content, object{"type": "text", "text": "The window now:"})
 			}
+			add(img)
 		}
 	}
 	if len(content) == 0 {

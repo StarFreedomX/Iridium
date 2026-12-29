@@ -44,16 +44,17 @@ Commands:
   shot [--display 0|--vdisplay|--window <id|app>]
                                           Capture screen, virtual display (macOS), or window & mark
   zoom <A..F|target> [--size 640]         1:1 hi-res crop of a zone (8% overlap) or target
-  click <target> [--right|--middle|--double] [--mods cmd+shift] [--hold <s>]
+  click <target>... [--right|--middle|--double] [--mods cmd+shift] [--hold <s>]
+  select <target> <option>                Pick an option of a dropdown by its text
   hover <target>
   drag <from> [<via>...] <to> [--right|--middle] [--mods ..] [--hold <s>]
   down <target> [--right|--middle] [--mods ..] [--hold <s>]   Press and keep the button down (script)
   move <target> [--hold <s>]              Drag the button that is down there and stay (hover if none)
   up [target]                             Release it, at target when given
-  scroll [target] <dy> | [target] --dy <ticks> [--dx <ticks>]
+  scroll [target] <dy> | [target] --dy <ticks> [--dx <ticks>] | [target] --all | [target] --to <text>
   pinch [target] --delta <steps>
   type <text> [--paste]
-  key <combo>
+  key <combo>...                          E.g. mod+a, or several in a row: Tab*3 down enter
   resolve <target>                        Show resolved coordinates without acting
   run <script.txt|-> [--stop-on-no-change] [--save-all]
                                           Execute a multi-step script in one session (stops on intercept/error)
@@ -68,6 +69,10 @@ Clicking, Scrolling & Input Guide:
     front app stay as they are. A virtual pointer glides to each target. A plain left click
     presses the control there through the accessibility tree when the window has one, else it
     sends mouse events to the window; method in the reply names the way taken.
+  - A script is safe to make long: each target is found again by its looks before it is pressed, and
+    the script stops with a new picture where one is gone (target_scrolled_away). Red corners mark
+    what changed since the picture you saw last. field=, check=, choice= is what the control says it
+    holds now.
   - Judge an action by the picture. changed=false: no difference was measured, which a small
     change (one digit away from the click) also gives. covered=true: other windows hide the
     window whole, and some apps stop drawing then. onscreen=false: it is on another Space,
@@ -81,6 +86,12 @@ Clicking, Scrolling & Input Guide:
       ir cu click E12-E13                 Click midpoint between E12 and E13 (or E12-E13:0.3)
       ir cu click E12:top-right           Click corner/edge anchor inside E12
       ir cu click E12+24,-6               Click pixel offset (dx,dy) from E12 center
+      ir cu click E3 E5 B2                Click them one after another, a picture of what each brought:
+                                          for things beside each other (tabs, menus, cards). One that
+                                          another now covers is tried again after Esc, one gone is passed
+                                          over. Marks of picture 1 are 1E12; what is gone again is opened
+                                          first: click E3 / click 1E12, as script lines
+      ir cu select E4 "Deny"              Dropdown: the option by its text, no list to open and read
   - Hover:
       ir cu hover E12                     Tooltip or hover menu without clicking; on macOS an app
                                           in the background mostly shows neither
@@ -92,6 +103,11 @@ Clicking, Scrolling & Input Guide:
   - Scrolling (negative = scroll down, positive = scroll up):
       ir cu scroll E -5                   Scroll down 5 ticks at center of zone E
       ir cu scroll E 8                    Scroll up 8 ticks at center of zone E
+      ir cu scroll E --all                All that scrolls there in a picture of its own, in columns, with
+                                          marks S1, S2, ...; it is left where it was. click S40 (hover,
+                                          select, zoom too) scrolls there in steps and finds it by its looks.
+                                          8 ticks and more show what passed the same way
+      ir cu scroll E --to "Billing"       Bring that text into view
       ir cu scroll %650,500 --dy -6       Scroll specific pane (use zone letter or %x,y, not drifting marks)
       ir cu scroll E --dx -4              Horizontal scroll
       ir cu key pgdn / ir cu key pgup     Fast full-page jump after focusing a pane
@@ -313,8 +329,8 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 		if err := fs.Parse(reorderFlags(rest, pressBools("double"))); err != nil {
 			return nil, usageError{err.Error()}
 		}
-		if fs.NArg() != 1 {
-			return nil, usageError{"usage: ir cu click <target> [--right|--middle|--double] [--mods cmd+shift] [--hold <s>]"}
+		if fs.NArg() < 1 {
+			return nil, usageError{"usage: ir cu click <target>... [--right|--middle|--double] [--mods cmd+shift] [--hold <s>]"}
 		}
 		p, err := pf.press()
 		if err != nil {
@@ -323,7 +339,20 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 		if *double {
 			p.Count = 2
 		}
+		if fs.NArg() > 1 {
+			return eng.ClickEach(ctx, fs.Args(), p)
+		}
 		return eng.Click(ctx, fs.Arg(0), p)
+
+	case "select":
+		fs := newFS("select")
+		if err := fs.Parse(reorderFlags(rest, nil)); err != nil {
+			return nil, usageError{err.Error()}
+		}
+		if fs.NArg() < 2 {
+			return nil, usageError{"usage: ir cu select <target> <option text>"}
+		}
+		return eng.Select(ctx, fs.Arg(0), strings.Join(fs.Args()[1:], " "))
 
 	case "hover":
 		fs := newFS(cmd)
@@ -385,7 +414,9 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 		fs := newFS("scroll")
 		dx := fs.Int("dx", 0, "horizontal ticks")
 		dy := fs.Int("dy", 0, "vertical ticks (negative = down, positive = up)")
-		if err := fs.Parse(reorderFlags(rest, nil)); err != nil {
+		all := fs.Bool("all", false, "picture the whole content")
+		to := fs.String("to", "", "a text to bring into view")
+		if err := fs.Parse(reorderFlags(rest, map[string]bool{"all": true})); err != nil {
 			return nil, usageError{err.Error()}
 		}
 		target := "here"
@@ -412,6 +443,12 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 			}
 		default:
 			return nil, usageError{"usage: ir cu scroll [target] <dy> | [target] --dy <ticks> [--dx <ticks>]"}
+		}
+		if *to != "" {
+			return eng.ScrollTo(ctx, target, *to)
+		}
+		if *all {
+			return eng.ScrollPages(ctx, target, 0, true)
 		}
 		return eng.Scroll(ctx, target, *dx, *dy)
 
@@ -446,10 +483,10 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 		if err := fs.Parse(reorderFlags(rest, nil)); err != nil {
 			return nil, usageError{err.Error()}
 		}
-		if fs.NArg() != 1 {
-			return nil, usageError{"usage: ir cu key <combo>"}
+		if fs.NArg() < 1 {
+			return nil, usageError{"usage: ir cu key <combo>[*N]..."}
 		}
-		return eng.Key(ctx, fs.Arg(0))
+		return eng.Keys(ctx, fs.Args())
 
 	default:
 		return nil, usageError{fmt.Sprintf("ir cu: unknown command %q\n\n%s", cmd, usage)}
@@ -460,7 +497,7 @@ func dispatchAction(ctx context.Context, eng *cu.Engine, cmd string, rest []stri
 var scriptCommands = map[string]bool{
 	"help": true, "-h": true, "--help": true, "version": true, "status": true, "windows": true, "display": true,
 	"record": true, "shot": true, "zoom": true, "resolve": true, "click": true, "hover": true, "move": true, "drag": true,
-	"down": true, "up": true, "scroll": true, "pinch": true, "type": true, "key": true,
+	"down": true, "up": true, "select": true, "scroll": true, "pinch": true, "type": true, "key": true,
 }
 
 type pressOpts struct {
@@ -727,6 +764,12 @@ func printPlain(w io.Writer, res any) {
 		if v.InputMethod == "ax_unverified" {
 			fmt.Fprintln(w, unverifiedNote)
 		}
+		if v.State != "" {
+			fmt.Fprintln(w, v.State)
+		}
+		if v.Note != "" {
+			fmt.Fprintln(w, v.Note)
+		}
 		if v.Raw != "" {
 			fmt.Fprintf(w, "raw=%s\n", v.Raw)
 		}
@@ -757,6 +800,9 @@ func printPlain(w io.Writer, res any) {
 			if s.Covered {
 				st += " covered=true"
 			}
+			if s.State != "" {
+				st += " " + s.State
+			}
 			if s.Interrupted {
 				st += fmt.Sprintf(" interrupted=%s", s.InterruptReason)
 			}
@@ -765,6 +811,17 @@ func printPlain(w io.Writer, res any) {
 			}
 			fmt.Fprintf(w, "  [%d/%d] %s -> seq=%d marks=%d %dms%s\n",
 				s.Index, v.Total, s.Line, s.Seq, s.MarksCount, s.ElapsedMS, st)
+			if s.Note != "" {
+				fmt.Fprintln(w, "    "+strings.ReplaceAll(s.Note, "\n", "\n    "))
+			}
+		}
+		if v.Changes != "" {
+			fmt.Fprintln(w, v.Changes)
+		}
+		for i, p := range v.Pictures {
+			if p.Path != "" {
+				fmt.Fprintf(w, "picture %d (%s)=%s\n", i+1, p.Caption, p.Path)
+			}
 		}
 		if slices.ContainsFunc(v.Steps, func(s ScriptStepResult) bool { return s.Offscreen }) {
 			fmt.Fprintln(w, offscreenNote)

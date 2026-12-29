@@ -361,6 +361,8 @@ type darwinInput struct {
 	keyed      bool // keyWithoutRaise made the window key; Done undoes it
 	dragging   bool
 	flutter    bool     // see flutterApp
+	gecko      bool     // see geckoApp
+	opened     bool     // openGecko's click is out
 	raises     int      // how often KeepOrder had to
 	above      []Window // in front of the window as the action began, front first
 
@@ -387,7 +389,7 @@ func (b *darwinBackend) Input(w Window, cursor *Cursor) (Input, error) {
 			if live.Offscreen || b.isVirtualDisplayWindow(live) {
 				cursor = nil
 			}
-			return &darwinInput{darwinBackend: b, window: live, cursor: cursor, group: time.Now().UnixNano(), origFront: frontBefore(live.PID), flutter: flutterApp(live.PID), above: b.windowsAbove(live.ID)}, nil
+			return &darwinInput{darwinBackend: b, window: live, cursor: cursor, group: time.Now().UnixNano(), origFront: frontBefore(live.PID), flutter: flutterApp(live.PID), gecko: geckoApp(live.PID), above: b.windowsAbove(live.ID)}, nil
 		}
 	}
 	return nil, fmt.Errorf("window %d moved or closed; take a fresh screenshot", w.ID)
@@ -446,14 +448,42 @@ func (b *darwinInput) Done() {
 }
 
 // prime readies a background window for its first press: it becomes key
-// inside its own app, unraised. No activation primer click: one at (-1,-1)
-// raised the window over the person's (Maps, measured on the Mac).
+// inside its own app, unraised. No activation primer click but openGecko's: one
+// at (-1,-1) raised the window over the person's (Maps, measured on the Mac).
 func (b *darwinInput) prime() {
 	if b.primed {
 		return
 	}
 	b.primed = true
 	b.keyed = b.keyWithoutRaise()
+}
+
+// openGecko makes a Gecko window in the background take the press that follows. Gecko keeps
+// the first press in a window that is not the front one to itself (click-through), and to it
+// every press of ours is that first one: of 14 none came through. One outside the window uses
+// it up; it moved no window (Zen 1.28b on macOS 26.5: 8 of 8 came through, 2026-12-29).
+func (b *darwinInput) openGecko() {
+	if !b.gecko || !b.keyed || b.opened {
+		return
+	}
+	b.opened = true
+	for _, kind := range []uint32{cgEventLeftMouseDown, cgEventLeftMouseUp} {
+		ev := b.cg.eventCreateMouseEvent(0, kind, cgPoint{X: -1, Y: -1}, cgMouseButtonLeft)
+		if ev == 0 {
+			return
+		}
+		b.cg.eventSetIntField(ev, cgMouseEventClickState, 1)
+		b.cg.eventSetIntField(ev, 0, 3)
+		b.cg.eventSetIntField(ev, 7, 3)
+		b.cg.setWindowLocation(ev, -1-b.window.OriginX, -1-b.window.OriginY)
+		for _, field := range []uint32{51, 91, 92} {
+			b.cg.eventSetIntField(ev, field, int64(b.window.ID))
+		}
+		b.cg.eventSetIntField(ev, 58, b.group)
+		b.post(ev)
+		b.cg.cfRelease(ev)
+	}
+	time.Sleep(100 * time.Millisecond)
 }
 
 // Keyboard events are delivered by PID. Do not send a shortcut to a different
@@ -468,10 +498,14 @@ func (b *darwinInput) checkKeyboard() error {
 			if sameFrame(w, b.window) {
 				return nil
 			}
-			break
+			title := w.Title
+			if title == "" {
+				title = "no title"
+			}
+			return fmt.Errorf("keys go to the app's first window, which is %d (%s, %.0fx%.0f) and not %d; shot --window %d shows it: a dialog or popup there has to be answered or closed (key esc) first", w.ID, title, w.LogicalW, w.LogicalH, b.window.ID, w.ID)
 		}
 	}
-	return fmt.Errorf("window %d is not the application's first visible window; keyboard input withheld", b.window.ID)
+	return fmt.Errorf("window %d shows on no screen now: keyboard input withheld; take a fresh shot --window %d", b.window.ID, b.window.ID)
 }
 
 // WindowServer needs both the global event location and a separate location
@@ -581,6 +615,7 @@ func (b *darwinInput) MouseButton(pt FloatPoint, btn Button, down bool, clickSta
 	}
 	if down {
 		b.prime()
+		b.openGecko()
 	} else {
 		kind++ // Each CG mouse-up code follows its down code.
 	}
@@ -618,9 +653,11 @@ func (b *darwinInput) TypeText(text string, paste bool) error {
 	if text == "" {
 		return nil
 	}
-	if method, ok := b.axWriteFocused(text); ok {
-		b.lastMethod = method
-		return nil
+	if paste || !b.keysHeard(text) {
+		if method, ok := b.axWriteFocused(text); ok {
+			b.lastMethod = method
+			return nil
+		}
 	}
 	if err := b.checkKeyboard(); err != nil {
 		return err
