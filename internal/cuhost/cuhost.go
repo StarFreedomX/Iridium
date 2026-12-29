@@ -342,6 +342,7 @@ func (h *Host) dropLocked() {
 		h.recent[i].mem.Close()
 	}
 	h.recent = nil
+	cu.ReleaseIdle()
 }
 
 // recordingLocked reports whether a session between two scripts is being recorded.
