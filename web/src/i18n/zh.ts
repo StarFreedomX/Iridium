@@ -806,6 +806,8 @@ export const zh = {
   "channel.viewing": "正在看",
   "channel.members": "成员",
   "channel.ready": "就绪",
+  "channel.inviteFailed": "{names} 未加入频道",
+  "channel.reinvite": "{names} 未加入频道，可用「+」重新邀请",
   "channel.invite": "邀请",
   "channel.addAgent": "添加 Agent",
   "channel.clear": "清空",

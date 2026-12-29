@@ -303,11 +303,11 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
     sentNow.current = true;
     changed();
   };
-  const sentDone = (x: Sent) => {
+  const sentDone = (x: Sent, restored = false) => {
     x.at = Date.now();
     // A rejected card send is editable in the composer again. A second retry
     // from a failed bubble would invite the same agents twice.
-    if (x.failed !== undefined && x.members?.length) log.unsend(x);
+    if (restored) log.unsend(x);
     else log.answered(x);
     changed();
   };
@@ -776,7 +776,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
       pending: (x: Sent, bare: boolean) => l().pending(x, bare),
       withdraw: (n: number) => l().withdraw(n),
       onSent: (x: Sent) => l().onSent(x),
-      sentDone: (x: Sent) => l().sentDone(x),
+      sentDone: (x: Sent, restored?: boolean) => l().sentDone(x, restored),
       edited: (n: number, words: string) => l().edited(n, words),
       unquote: () => (setQuote(null), setEditing(false)),
     };
@@ -927,7 +927,7 @@ export function ChannelPage({ id, sheet = 0, record }: { id: string; sheet?: num
 /** The channel's composer, wired to the sole agent's /mode, /model, /usage, Shift+Tab and Esc when
  *  the channel has exactly one agent. Drawn as what it is given changes, not with each piece of a
  *  message: what the page gives it stays the same objects till then. */
-const ChannelComposer = memo(function ChannelComposer({ composer, s, solo: sole, agents, listeners, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; listeners?: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: ReactNode; text: ReactNode; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
+const ChannelComposer = memo(function ChannelComposer({ composer, s, solo: sole, agents, listeners, people, quote, unquote, onEdit, onSent, onSentDone, modelOpen, setModelOpen, modeOpen, setModeOpen }: { composer: React.RefObject<ComposerHandle | null>; s: LiveSession; solo?: LiveSession; agents: AgentRow[]; listeners?: AgentRow[]; people: AgentRow[]; quote?: { n: number; who: ReactNode; text: ReactNode; edit?: boolean }; unquote: () => void; onEdit: (n: number, words: string) => Promise<void>; onSent: (x: Sent) => void; onSentDone: (x: Sent, restored?: boolean) => void; modelOpen: boolean; setModelOpen: (o: boolean) => void; modeOpen: boolean; setModeOpen: (o: boolean) => void }) {
   // The sole agent's own commands, keys and model, mode and effort: one of the channel's people's,
   // a guest's too, from what it is shown of the agent (docs/access.md "成员"; its modes no bypass).
   const solo = sole;

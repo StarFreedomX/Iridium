@@ -323,6 +323,9 @@ const SEND_WAIT = 65_000;
 /** A request that ran out of time (AbortSignal.timeout). */
 export const noAnswer = (e: unknown) => e instanceof DOMException && e.name === "TimeoutError";
 
+/** A send may have reached the server. A retry must keep its input ID. */
+export const lostSendReply = (e: unknown) => e instanceof TypeError || noAnswer(e) || (e instanceof ApiError && (e.status === 502 || e.status === 503));
+
 const enc = encodeURIComponent;
 const namesPath = (node?: string, suffix = "") => `/v1/internal/utils/names${suffix}${node ? `?node=${enc(node)}` : ""}`;
 
@@ -654,8 +657,7 @@ function makeApi(node: string) {
         const sent = await write<{ _data?: SendReply }[]>("POST", "/v1/message.create", body, { signal: AbortSignal.timeout(SEND_WAIT) });
         return sent[0]?._data ?? { input: input ?? "" };
       } catch (e) {
-        const lost = e instanceof TypeError || noAnswer(e) || (e instanceof ApiError && (e.status === 502 || e.status === 503));
-        if (!input || !lost || tries === 3) throw e;
+        if (!input || !lostSendReply(e) || tries === 3) throw e;
         await new Promise((r) => setTimeout(r, 1000));
       }
     }

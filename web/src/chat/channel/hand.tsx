@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 
 import { api, queryClient } from "../../api/client";
 import type { Agent, AgentChoices, ChannelMembers, Model, NamePool, NewMember } from "../../api/types.gen";
 import { agentsAt, canUseHost, manages, useAppsAt, useMe, readsNames } from "../../data";
+import { isAgent } from "../../who";
 import { farNode, isFar } from "../../node";
 import { namePoolQ } from "../../namepoolopen";
 import { BRAND, cardTint } from "../../hues";
@@ -33,37 +34,56 @@ import { nodeArg } from "../../places";
 export type Card = { key: string; name: string; agent: Agent; avatar?: string; nodeName?: string; model?: Model; levels: string[]; body: NewMember };
 type Source = Card & { choices?: AgentChoices; used: number };
 
-export function membersOf(channel: string, cards: Card[]): NewMember[] {
-  const ms = queryClient.getQueryData<ChannelMembers>(["members", channel]);
-  const first = !(ms?.members ?? []).some((m) => m.session);
-  return cards.map((c, i) => ({ ...c.body, on: first && i === 0 ? (ms?.me ? wakeOn("self", ms.me) : undefined) : [] }));
+const membersIn = (channel: string) => queryClient.getQueryData<ChannelMembers>(["members", channel]);
+const hasAgent = (ms?: ChannelMembers) => ms?.members.some((m) => m.session || isAgent(m.member));
+
+function firstWake(ms?: ChannelMembers) {
+  if (hasAgent(ms)) return [];
+  return ms?.me ? wakeOn("self", ms.me) : undefined;
 }
-/** Cards picked, sent with no words: each invited as the + panel adds one (greeted, its
- *  正在邀请 line till it is in, joining.tsx), one after another. */
-export function inviteOnly(ch: string, cards: Card[]) {
-  const members = membersOf(ch, cards);
+
+export function membersOf(channel: string, cards: Card[]): NewMember[] {
+  const on = firstWake(membersIn(channel));
+  return cards.map((c, i) => ({ ...c.body, on: i === 0 ? on : [] }));
+}
+
+/** Queue every joining line immediately. Decide who wakes on plain speech only
+ *  when each invitation starts, after the preceding one succeeded or failed. */
+export async function inviteOnly(ch: string, cards: Card[]) {
+  let joined = false;
+  const refused: { name: string; reason: string }[] = [];
   let chain: Promise<unknown> = Promise.resolve();
-  const all: Promise<string | null>[] = [];
-  cards.forEach((c, i) => {
-    const p = chain.then(() =>
-      api.addMember(ch, { ...members[i], greet: true }).then(
-        (ms) => (queryClient.setQueryData<ChannelMembers>(["members", ch], ms), void queryClient.invalidateQueries({ queryKey: ["modeluses"] }), ""),
-        (e) => (toast(errText(e), { error: true }), null),
-      ),
-    );
+  for (const c of cards) {
+    const name = c.body.nick || c.name;
+    const p = chain.then(async () => {
+      const on = joined ? [] : firstWake(membersIn(ch));
+      try {
+        const ms = await api.addMember(ch, { ...c.body, on, greet: true });
+        joined = true;
+        queryClient.setQueryData(["members", ch], ms);
+        void queryClient.invalidateQueries({ queryKey: ["modeluses"] });
+        return "";
+      } catch (e) {
+        refused.push({ name, reason: errText(e) });
+        return null;
+      }
+    });
     chain = p;
-    all.push(p);
-    joining(ch, c.name, p);
-  });
-  void Promise.all(all).then((results) => {
-    const refused = cards.filter((_, i) => results[i] === null);
-    if (refused.length) undeal(ch, refused);
+    joining(ch, name, p);
+  }
+  await chain;
+  if (!refused.length) return;
+  const empty = !joined && !hasAgent(membersIn(ch));
+  if (empty) undeal(ch, cards);
+  const names = refused.map((x) => x.name).join(t("channel.event.sep"));
+  toast(t(empty ? "channel.inviteFailed" : "channel.reinvite", { names }), {
+    error: true,
+    description: [...new Set(refused.map((x) => x.reason))].join("\n"),
   });
 }
 
-/** Cards brought in by words being sent (sent: that send): each said as being invited till it is
- *  in (joining.tsx); the send refused, they return to the hand. */
-export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
+/** Keep the joining lines until the send settles. The composer owns recovery. */
+export async function sentWith<T>(ch: string, cards: Card[], sent: Promise<T>) {
   for (const c of cards)
     joining(
       ch,
@@ -73,10 +93,10 @@ export function sentWith(ch: string, cards: Card[], sent: Promise<unknown>) {
         () => null,
       ),
     );
-  void sent.then(
-    () => (void queryClient.invalidateQueries({ queryKey: ["members", ch] }), void queryClient.invalidateQueries({ queryKey: ["modeluses"] })),
-    () => undeal(ch, cards),
-  );
+  const result = await sent;
+  void queryClient.invalidateQueries({ queryKey: ["members", ch] });
+  void queryClient.invalidateQueries({ queryKey: ["modeluses"] });
+  return result;
 }
 
 /** Wheel geometry for a card centered at cx when the viewport center is at vx along a large
@@ -267,8 +287,7 @@ export function LeadCard({ channel, card }: { channel: string; card: Card }) {
 
 export function Hand({ channel, show }: { channel: string; show: boolean }) {
   const dealt = useDealt(channel);
-  const picks = usePicks(channel);
-  if (dealt || (!show && !picks.length)) return null;
+  if (!show || dealt) return null;
   return <Table key={channel} channel={channel} />;
 }
 

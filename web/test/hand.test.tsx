@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { api, queryClient as qc } from "../src/api/client";
 import { choicesQ } from "../src/chat/choices";
-import { Hand, membersOf } from "../src/chat/channel/hand";
+import { Hand, inviteOnly, membersOf, type Card } from "../src/chat/channel/hand";
 import { dropPicks, takePicks, undeal } from "../src/chat/channel/picks";
 import { namePoolQ } from "../src/namepoolopen";
 
@@ -89,5 +89,27 @@ test("copies of a model keep independent names, effort and libraries as the lead
     qc.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  }
+});
+
+test("the first successful invitation wakes on the creator's words after a refusal", async () => {
+  const ch = "first-join";
+  const empty = { channel: ch, me: "home/o1", joined: true, members: [], apps: [], logins: [] };
+  qc.setQueryData(["members", ch], empty);
+  const cards: Card[] = ["A", "B", "C"].map((nick) => ({ key: nick, name: "Opus", agent: "claude", levels: [], body: { agent: "claude", nick } }));
+  const invite = vi
+    .spyOn(api, "addMember")
+    .mockRejectedValueOnce(new Error("A refused"))
+    .mockResolvedValue({ ...empty, members: [{ member: "home/agent:b", session: "b" }] });
+  try {
+    await inviteOnly(ch, cards);
+    expect(invite.mock.calls.map(([, m]) => [m.nick, m.on])).toEqual([
+      ["A", [{ message: { from: ["home/o1"] } }]],
+      ["B", [{ message: { from: ["home/o1"] } }]],
+      ["C", []],
+    ]);
+  } finally {
+    invite.mockRestore();
+    qc.clear();
   }
 });

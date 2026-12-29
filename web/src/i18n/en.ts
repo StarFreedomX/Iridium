@@ -806,6 +806,8 @@ export const en: Dict = {
   "channel.viewing": "Viewing",
   "channel.members": "Members",
   "channel.ready": "Ready",
+  "channel.inviteFailed": "{names} could not join",
+  "channel.reinvite": "{names} could not join. Use + to invite again.",
   "channel.invite": "Invite",
   "channel.addAgent": "Add agent",
   "channel.clear": "Clear",
