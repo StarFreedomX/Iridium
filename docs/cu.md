@@ -109,7 +109,7 @@ ICU 只操作给它的屏幕，不负责造隔离环境（2026-12-22）。
 ## 五、模块结构与独立复用
 
 - `icu/`：核心纯 Go 引擎与三端原生后端，单测 `TestModuleIsolation` 强制保证零依赖 `internal/*`。
-- `internal/cuhost/`：按需加载与自动休眠宿主（`Server` 与轻量执行器 `CapCU` 共用；10 分钟无调用自动释放 128 MB 帧缓存，支持仅开启 `Computer Use` 的零 SQLite 轻量连接 `<name>@<node>`；提供 `mini`/`large`/`high` 脏块增量预览流与绕过视觉打标的低延迟真人直控/剪贴板快车道 `Host.Input`）。
+- `internal/cuhost/`：按需加载与自动休眠宿主（`Server` 与轻量执行器 `CapCU` 共用；10 分钟无调用自动释放 128 MB 帧缓存，支持仅开启 `Computer Use` 的零 SQLite 轻量连接 `<name>@<node>`；提供 `mini`/`large`/`high` 脏块增量预览流与绕过视觉打标的低延迟真人直控/剪贴板快车道 `Host.Input`；在 Windows 上复用 WGC 的 D3D11 设备直至空闲休眠，并在存在 `high` 档预览观看者期间临时关闭进程后台降速 `ProcessPowerThrottling`，最后一个 `high` 观看者离开即恢复系统默认）。
 - `icu/prompt.go`：工具说明的唯一文本，独立 MCP 与 Iridium 的 `icu` 工具共用；完整命令表在 `icu/cli` 的 `usage`（脚本里写 `help` 或 `ir cu --help`）。
 - `icu/uimark/`：纯 Go 视觉色标检测库，可单独引用。标记以可点的东西为单位：框内的标签页、菜单行、按钮、文字中的链接各有标记；无边框的表格每行标首格及行内的图标、链接。
 - `icu/webm/`：纯 Go 的 VP8/WebM 编码器，为屏幕画面而写：没变的 16×16 块直接沿用上一帧。

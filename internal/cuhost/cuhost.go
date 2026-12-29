@@ -146,17 +146,18 @@ func (sub *StreamSub) Take() *EncodedPacket {
 }
 
 type streamProducer struct {
-	key        streamKey
-	spec       TierSpec
-	host       string
-	by         *api.CUBy // who opened it
-	mu         sync.Mutex
-	subs       map[*StreamSub]struct{}
-	wake       chan struct{}
-	stop       chan struct{}
-	stopped    bool
-	last       *EncodedPacket
-	frameBytes atomic.Uint64
+	key          streamKey
+	spec         TierSpec
+	host         string
+	by           *api.CUBy // who opened it
+	mu           sync.Mutex
+	subs         map[*StreamSub]struct{}
+	wake         chan struct{}
+	stop         chan struct{}
+	stopped      bool
+	last         *EncodedPacket
+	frameBytes   atomic.Uint64
+	releasePower func()
 }
 
 // Host manages on-demand ICU execution and live preview streaming on one machine.
@@ -186,6 +187,14 @@ type Host struct {
 
 	direct     *directHeld
 	lastDirect directFocus
+	power      *powerGuard
+}
+
+func (h *Host) powerGuard() *powerGuard {
+	if h.power != nil {
+		return h.power
+	}
+	return defaultPowerGuard
 }
 
 // New creates a Host backed by the current OS's native ICU backend (enabled by default).
@@ -249,6 +258,7 @@ func (h *Host) Sleep() {
 	if len(h.running) == 0 {
 		h.lastTarget = ""
 	}
+	var releases []func()
 	if !h.enabled.Load() {
 		for k, p := range h.producers {
 			p.mu.Lock()
@@ -256,11 +266,17 @@ func (h *Host) Sleep() {
 				p.stopped = true
 				close(p.stop)
 			}
+			if p.releasePower != nil {
+				releases = append(releases, p.releasePower)
+			}
 			p.mu.Unlock()
 			delete(h.producers, k)
 		}
 	}
 	h.stateMu.Unlock()
+	for _, rel := range releases {
+		rel()
+	}
 }
 
 // State reports ("off"|"sleeping"|"running", activeTarget) for the Console telemetry view.
@@ -601,14 +617,19 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 	}
 	prod := h.producers[key]
 	if prod == nil {
+		var relPower func()
+		if spec.Name == "high" {
+			relPower = h.powerGuard().acquire()
+		}
 		prod = &streamProducer{
-			key:  key,
-			spec: spec,
-			host: hostName,
-			by:   by,
-			subs: map[*StreamSub]struct{}{},
-			wake: make(chan struct{}, 1),
-			stop: make(chan struct{}),
+			key:          key,
+			spec:         spec,
+			host:         hostName,
+			by:           by,
+			subs:         map[*StreamSub]struct{}{},
+			wake:         make(chan struct{}, 1),
+			stop:         make(chan struct{}),
+			releasePower: relPower,
 		}
 		h.producers[key] = prod
 		go h.runStreamProducer(prod)
@@ -628,6 +649,7 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 	}
 
 	unsub := func() {
+		var relPower func()
 		h.stateMu.Lock()
 		prod.mu.Lock()
 		delete(prod.subs, sub)
@@ -635,6 +657,7 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 		if empty {
 			prod.stopped = true
 			close(prod.stop)
+			relPower = prod.releasePower
 			if h.producers[key] == prod {
 				delete(h.producers, key)
 			}
@@ -642,11 +665,17 @@ func (h *Host) Subscribe(hostName string, windowID, displayID uint32, spec TierS
 		prod.mu.Unlock()
 		h.armIdleLocked()
 		h.stateMu.Unlock()
+		if relPower != nil {
+			relPower()
+		}
 	}
 	return sub, unsub
 }
 
 func (h *Host) runStreamProducer(prod *streamProducer) {
+	if prod.releasePower != nil {
+		defer prod.releasePower()
+	}
 	open := h.open
 	if open == nil {
 		return
