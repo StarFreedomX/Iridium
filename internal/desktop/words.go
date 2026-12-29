@@ -65,6 +65,7 @@ var enWords = map[string]string{
 	"启动中":              "Starting",
 	"运行中":              "Running",
 	"未运行":              "Not running",
+	"ir 未运行":           "ir not running",
 	"未登录":              "Not logged in",
 	"更新失败":             "Update failed",
 	"更新中":              "Updating",

@@ -92,13 +92,14 @@ export type ConsoleMods = {
   icu: { on: boolean; activeWindow?: string; rights?: Right[] };
   /** Link. */
   agent: { on: boolean };
-  web: { on: boolean; addr?: string; publicUrl?: string };
+  web: { on: boolean; running?: boolean; addr?: string; publicUrl?: string };
 };
 
 export type ConsoleState = {
   host: string;
   version: string;
   os?: string;
+  runtimeUp?: boolean;
   theme?: string;
   lang?: string;
   mod: ConsoleMods;
