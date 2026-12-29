@@ -184,8 +184,10 @@ func PlaceApp(launch bool) error {
 	if err != nil {
 		return err
 	}
-	// Running directly from an Inno Setup installation: shortcuts and registry already belong to Inno.
+	// Running directly from an Inno Setup installation: shortcuts and registry already belong to Inno,
+	// except user-created desktop or pinned taskbar shortcuts that still point at the legacy directory.
 	if isManaged(filepath.Dir(self)) {
+		_ = fixLegacyShortcuts(self)
 		return nil
 	}
 	dbSchema, ownSchema, newer := CheckDatabase("")
@@ -218,6 +220,7 @@ func PlaceApp(launch bool) error {
 		if err := moveTask("iridium", dst); err != nil {
 			return err
 		}
+		_ = fixLegacyShortcuts(dst)
 		_ = writeInnoDisplayVersion()
 		if launch && !strings.EqualFold(filepath.Clean(self), dst) {
 			cmd := exec.Command(dst, os.Args[1:]...)
@@ -251,6 +254,7 @@ func PlaceApp(launch bool) error {
 	if err := registerApp(dst, lnk); err != nil {
 		return err
 	}
+	_ = fixLegacyShortcuts(dst)
 	if launch && !installed {
 		cmd := exec.Command(dst, os.Args[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
@@ -344,7 +348,30 @@ func CompleteManagedSetup(prefix string) error {
 		_ = os.Remove(filepath.Join(legacy, "ir.cmd"))
 		_ = userPath(legacy, false)
 	}
+	_ = fixLegacyShortcuts(dst)
 	return link(dst, prefix)
+}
+
+func legacyShortcutDirs() []string {
+	var dirs []string
+	if desktop, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0); err == nil && desktop != "" {
+		dirs = append(dirs, desktop)
+	}
+	if roaming := os.Getenv("APPDATA"); filepath.IsAbs(roaming) {
+		dirs = append(dirs, filepath.Join(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"))
+	}
+	return dirs
+}
+
+func fixLegacyShortcuts(dst string) error {
+	legacy, err := legacyAppDir()
+	if err != nil {
+		return nil
+	}
+	legacyExe := filepath.Join(legacy, exeName)
+	return retargetLegacyLinks(legacyShortcutDirs(), legacyExe, dst, readShortcutTarget, func(file, to string) error {
+		return retargetShortcut(file, legacyExe, to)
+	})
 }
 
 // runTask calls Task Scheduler without a console even after the GUI detached.
