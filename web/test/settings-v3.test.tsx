@@ -174,7 +174,7 @@ describe("Settings v3 (S2)", () => {
     expect(el.textContent).toContain(t("link.askAccess"));
 
     await click(el.querySelector<HTMLElement>('[data-flip="settings:members"]')!);
-    await click(el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!);
+    await click(el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] [role="button"]')!);
     const aliceCard = el.querySelector<HTMLElement>('[data-member="ir_starfx/alice"]')!;
     await click(aliceCard.querySelector<HTMLElement>('[role="button"]'));
     const everyGroup = [...aliceCard.querySelectorAll<HTMLButtonElement>(`[role="group"][aria-label="${t("members.groups")}"] button[role="checkbox"]`)][0]!;
@@ -354,7 +354,7 @@ describe("Settings v3 (S2)", () => {
 
     // Harness shows default-collapsed cards -> expands Claude inline.
     await click(el.querySelector<HTMLElement>('[data-flip="settings:harness"]')!);
-    await click(el.querySelector<HTMLElement>('[data-flip="item:h:claude"] > [role="button"]')!);
+    await click(el.querySelector<HTMLElement>('[data-flip="item:h:claude"] [role="button"]')!);
     expect(el.textContent).toContain("Claude");
     expect(el.textContent).toContain(t("harness.inMembers"));
 
@@ -508,7 +508,7 @@ describe("Settings v3 (S2)", () => {
   test("成员 opens with 本机 unfolded, whole as it opens; pressed, it folds; a Link's stay folded", async () => {
     await draw(<SettingsWindow tab="looks" theme="auto" setTheme={() => {}} fullPage />);
     act(() => document.querySelector<HTMLElement>('[data-flip="settings:members"]')!.click());
-    const head = (key: string) => document.querySelector<HTMLElement>(`[data-flip="item:${key}"] > [role="button"]`)!;
+    const head = (key: string) => document.querySelector<HTMLElement>(`[data-flip="item:${key}"] [role="button"]`)!;
     expect(head("m:local").getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector('[data-flip="item:m:local"] [data-member="home/k1"]')).toBeTruthy();
     expect(document.querySelector("header h1")!.textContent).toBe(t("settings.members"));

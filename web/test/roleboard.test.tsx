@@ -206,7 +206,7 @@ test("SettingsWindow opens Roles node overview in the roles tab, drills into Rol
     </Dialog.Root>,
   );
   // Roles sidebar item shows default-collapsed node cards; clicking Local expands the full RoleBoard inline.
-  press(host.querySelector('[data-flip="item:r:local"] > [role="button"]')!);
+  press(host.querySelector('[data-flip="item:r:local"] [role="button"]')!);
   expect(host.querySelector('button[aria-label="Claude · Tester"]')).not.toBeNull();
   expect(host.textContent).toContain(t("role.new"));
 
@@ -218,7 +218,7 @@ test("SettingsWindow opens Roles node overview in the roles tab, drills into Rol
   // Clicking the single-line Roles row in the Settings sidebar collapses cards and resets roleShown.
   press(host.querySelector('[data-flip="settings:roles"]')!);
   expect(roleShown()).toBe("");
-  expect(host.querySelector('[data-flip="item:r:local"] > [role="button"]')?.getAttribute("aria-expanded")).toBe("false");
+  expect(host.querySelector('[data-flip="item:r:local"] [role="button"]')?.getAttribute("aria-expanded")).toBe("false");
 
   // Switching away to Looks and calling openRoles(id) jumps straight back to Local RoleBoard at that role.
   press(host.querySelector('[data-flip="settings:looks"]')!);
@@ -317,7 +317,7 @@ test("back from a card: the settings' page as it was scrolled", () => {
       <SettingsWindow fullPage tab="roles" theme="auto" setTheme={() => {}} onClose={() => {}} />
     </Dialog.Root>,
   );
-  press(host.querySelector('[data-flip="item:r:local"] > [role="button"]')!);
+  press(host.querySelector('[data-flip="item:r:local"] [role="button"]')!);
   const page = host.querySelector(".role-grid")!.closest<HTMLElement>(".overflow-y-auto")!;
   page.scrollTop = 120;
   press(host.querySelector('button[aria-label="Claude · Tester"]')!);
@@ -328,7 +328,7 @@ test("back from a card: the settings' page as it was scrolled", () => {
   // Opening another machine from a card's page must not restore the first machine's scroll.
   press(host.querySelector('button[aria-label="Claude · Tester"]')!);
   page.scrollTop = 40;
-  press(host.querySelector('[data-flip="item:r:peer"] > [role="button"]')!);
+  press(host.querySelector('[data-flip="item:r:peer"] [role="button"]')!);
   expect(page.scrollTop).toBe(40);
 });
 

@@ -125,7 +125,7 @@ test("Settings members' cards apply at once", async () => {
   const el = await draw(<SettingsWindow fullPage tab="members" theme="auto" setTheme={() => {}} />);
 
   // Expand 本机 inline under 成员: Master crowned and fixed; sora, with no row, starts at every Harness (perms.go hostDefault), 设为管理员 applies at once.
-  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:local"] > [role="button"]')!.click());
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:local"] [role="button"]')!.click());
   const card = (who: string) => el.querySelector<HTMLElement>(`[data-member="${who}"]`)!;
   await act(async () => card("home/k1").querySelector<HTMLElement>('[role="button"]')!.click());
   expect(card("home/k1").querySelectorAll('[role="switch"]:not([disabled])').length).toBe(0);
@@ -134,7 +134,7 @@ test("Settings members' cards apply at once", async () => {
   expect(setAccess).toHaveBeenCalledWith("host", "home/u1", { admin: true, all: false, guilds: [], harness: ["*"], shareLink: true });
 
   // Collapse/expand Otae Link inline on the same page: one changed has a row of its own, from what 默认配置 (peer/*) gave it, which stays.
-  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] > [role="button"]')!.click());
+  await act(async () => el.querySelector<HTMLElement>('[data-flip="item:m:lk1"] [role="button"]')!.click());
   expect(el.textContent).toContain("otae");
   await act(async () => card("peer/rin").querySelector<HTMLElement>('[role="button"]')!.click());
   await act(async () => card("peer/rin").querySelector<HTMLButtonElement>(`[role="switch"][aria-label="${t("members.manage")}"]`)!.click());

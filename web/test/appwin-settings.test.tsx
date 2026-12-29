@@ -155,7 +155,7 @@ describe("应用设置", () => {
     const main = p.host.querySelector("main")!;
     expect(main.textContent).toContain("来自 Gamma 的成员");
     expect(main.textContent).not.toContain("Empty");
-    expect(p.host.querySelector('main [aria-label="Beta"] > [role=button]')!.textContent).toContain("2 个");
+    expect(p.host.querySelector('main [aria-label="Beta"] [role=button]')!.textContent).toContain("2 个");
     const card = p.host.querySelector<HTMLElement>('[data-member="of:c"]')!;
     await act(async () => card.querySelector<HTMLElement>("[role=button]")!.click());
     const at = async (who: string) => {
@@ -192,7 +192,7 @@ describe("应用设置", () => {
   test("a card opens whole: pressed before its members are read it shows a ring, and opens as they come", async () => {
     const whole = roster();
     const p = await open({ console: sample(), roster: { ...whole, places: null } });
-    const head = () => p.host.querySelector<HTMLElement>('main [aria-label="Beta"] > [role=button]')!;
+    const head = () => p.host.querySelector<HTMLElement>('main [aria-label="Beta"] [role=button]')!;
     expect(head().getAttribute("aria-busy")).toBe("true");
     expect(head().textContent).toContain("读取中");
     await act(async () => head().click());
@@ -205,7 +205,8 @@ describe("应用设置", () => {
     await act(async () => tell({ roster: none({ waiting: true }) }));
     expect([head().getAttribute("aria-busy"), head().getAttribute("aria-expanded")]).toEqual(["true", "false"]);
     await act(async () => tell({ roster: none({ error: "未登录" }) }));
-    expect([head().getAttribute("aria-busy"), head().getAttribute("aria-expanded")]).toEqual([null, "false"]);
+    expect(p.host.querySelector('main [aria-label="Beta"] [role=button]')).toBeNull();
+    expect(p.host.querySelector('main [aria-label="Beta"] [aria-busy]')).toBeNull();
     await p.close();
   });
 
