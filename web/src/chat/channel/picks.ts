@@ -1,6 +1,7 @@
 // The empty channel's cards picked (hand.tsx), a channel's each: what the composer's send takes,
 // let go as an agent is brought in by the + (invite.tsx useAdd).
 import { useSyncExternalStore } from "react";
+import type { NewMember } from "../../api/types.gen";
 import type { Card } from "./hand";
 
 // The cards picked, a channel's each; what the composer's send takes.
@@ -12,7 +13,8 @@ const NONE: Card[] = [];
 const sub = (f: () => void) => (subs.add(f), () => void subs.delete(f));
 
 /** The cards picked in channel ch. */
-export const usePicks = (ch: string) => useSyncExternalStore(sub, () => picks.get(ch) ?? NONE);
+export const usePicks = (ch: string) => useSyncExternalStore(sub, () => currentPicks(ch));
+export const currentPicks = (ch: string): readonly Card[] => picks.get(ch) ?? NONE;
 
 /** The currently focused picked card key in channel ch (target of the drawer). */
 export const useFocusPick = (ch: string) => useSyncExternalStore(sub, () => focused.get(ch) ?? "");
@@ -24,13 +26,13 @@ export function setFocusPick(ch: string, key: string) {
   tell();
 }
 
-/** Card c, if it is picked in ch, as it is now (its effort changed on the card). */
-export function repick(ch: string, c: Card) {
-  const now = picks.get(ch);
-  if (!now?.some((x) => x.key === c.key)) return;
+/** Apply an edit to the latest draft. A late response cannot restore a removed card. */
+export function patchPick(ch: string, key: string, patch: Partial<NewMember>) {
+  const cards = picks.get(ch);
+  if (!cards?.some((c) => c.key === key)) return;
   picks.set(
     ch,
-    now.map((x) => (x.key === c.key ? c : x)),
+    cards.map((c) => (c.key === key ? { ...c, body: { ...c.body, ...patch } } : c)),
   );
   tell();
 }

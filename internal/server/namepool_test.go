@@ -191,6 +191,90 @@ func TestIndependentAgentIdentity(t *testing.T) {
 	}
 }
 
+// A partial local grant can preview a linked model without naming the
+// local channel. A shared channel can reach both its host and that host's peers.
+func TestHandPreviewsAtRuntime(t *testing.T) {
+	t.Parallel()
+	entry, host, peer := start(t), start(t), start(t)
+	node, ch, _ := remoteRoom(t, host, entry)
+	target := pairBothNamed(t, peer, host, "Channel", "Peer")
+	onlyNames(t, host, "Hina")
+	onlyNames(t, peer, "Sakura")
+	login := entry.addGuest("picker")
+	group, err := entry.s.st.AddWorkspace("local", entry.work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := entry.s.setHostAccess(login, store.Access{Guilds: []int64{group}}); err != nil {
+		t.Fatal(err)
+	}
+	preview := func(user, query, want string) api.Color {
+		t.Helper()
+		var name api.NamePreview
+		var color api.ColorPreview
+		if status := entry.asLogin(entry.s.webToken, user, "GET", "/v1/internal/name-preview?"+query, nil, &name); status != 200 || name.Name != want {
+			t.Fatalf("name at %s: %d %+v", query, status, name)
+		}
+		if status := entry.asLogin(entry.s.webToken, user, "GET", "/v1/internal/color-preview?"+query, nil, &color); status != 200 || color.Color == "" {
+			t.Fatalf("colour at %s: %d %+v", query, status, color)
+		}
+		return color.Color
+	}
+	preview(login, "node="+node, "Hina")
+	via := node + "/" + ch
+	preview(entry.s.meID(), "channel="+url.QueryEscape(via), "Hina")
+	color := preview(entry.s.meID(), "channel="+url.QueryEscape(via)+"&node="+target, "Sakura")
+	var ms api.ChannelMembers
+	entry.want(200, "web", "POST", "/v1/internal/channels/"+url.PathEscape(via)+"/members", api.NewMember{Agent: api.AgentClaude, Node: target, PreviewNick: "sakura", PreviewColor: color}, &ms)
+	id := host.agentOf(ch)
+	if peer.s.ch.Name(id) != "Sakura" || peer.s.agentColors.Get(id) != color {
+		t.Fatalf("preview changed: %s %s", peer.s.ch.Name(id), peer.s.agentColors.Get(id))
+	}
+}
+
+// A preview is a preference. An explicit name is a claim.
+func TestHandPreviewTaken(t *testing.T) {
+	t.Parallel()
+	l := start(t)
+	l.s.ch.GiveName = nil
+	onlyNames(t, l, "Hina", "Sakura")
+	var name api.NamePreview
+	var color api.ColorPreview
+	l.want(200, "web", "GET", "/v1/internal/name-preview?exclude=sakura", nil, &name)
+	l.want(200, "web", "GET", "/v1/internal/color-preview", nil, &color)
+	if name.Name != "Hina" || color.Color == "" {
+		t.Fatalf("preview: %+v %+v", name, color)
+	}
+	l.create(200, "web", api.NewSession{Agent: api.AgentClaude, Cwd: atHost(l.work), Nick: name.Name})
+	ch := l.create(200, "web", api.NewSession{Cwd: atHost(l.work)})
+	path := "/v1/internal/channels/" + ch + "/members"
+	card := api.NewMember{Agent: api.AgentClaude, Nick: name.Name, PreviewNick: name.Name, PreviewColor: color.Color}
+	var refusal api.Error
+	l.want(409, "web", "POST", path, card, &refusal)
+	if refusal.Code != "nick_taken" {
+		t.Fatal(refusal)
+	}
+	card.Nick = ""
+	var ms api.ChannelMembers
+	l.want(200, "web", "POST", path, card, &ms)
+	id := l.agentOf(ch)
+	m, ok := l.s.memberRow(ch, ident.AgentOf(l.s.self, id))
+	if !ok || l.s.ch.Name(id) != "Sakura" || l.s.agentColors.Get(id) != color.Color || !slices.ContainsFunc(m.On(), func(on api.Trigger) bool { return on.Message != nil && slices.Contains(on.Message.From, ms.Me) }) {
+		t.Fatalf("redrawn lead: %+v", m)
+	}
+	card.Nick = "HandNick"
+	l.want(200, "web", "POST", path, card, &ms)
+	for _, m := range ms.Members {
+		if m.Session != "" && m.Session != id {
+			if assigned := l.s.agentColors.Get(m.Session); m.Shown != "HandNick" || assigned == color.Color || assigned == "" {
+				t.Fatalf("second agent: %+v", m)
+			}
+			return
+		}
+	}
+	t.Fatal("missing second agent")
+}
+
 // A linked login that can start an offered agent needs to avoid names in
 // use, including those held by sessions it cannot see.
 func TestNamePoolForLinkedAgent(t *testing.T) {

@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+// ColorPreview is a suggested tag for a hand card.
+type ColorPreview struct {
+	Color Color `json:"color,omitempty"`
+}
+
 // ParseColor normalizes a tag, including shorthand hex and integer RGB input.
 func ParseColor(raw string) (Color, bool) {
 	s := strings.ToLower(strings.TrimSpace(raw))

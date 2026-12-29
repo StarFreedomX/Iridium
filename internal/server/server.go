@@ -420,7 +420,7 @@ func NewAfter(cfg config.Config, m *session.Manager, h *hub.Hub, logf func(strin
 			return nil, err
 		}
 		if req.ForChannel {
-			if err := s.agentColors.AssignNew(id, cmp.Or(req.ColorScope, req.JoinTo), req.UsedColors); err != nil {
+			if err := s.agentColors.AssignNew(id, cmp.Or(req.ColorScope, req.JoinTo), req.PreviewColor, req.UsedColors); err != nil {
 				return nil, err
 			}
 		}
@@ -635,6 +635,7 @@ func (s *Server) Handler(local bool) http.Handler {
 	s.procRoutes(mux)
 	s.webpageRoutes(mux)
 	s.namePoolRoutes(mux)
+	mux.HandleFunc("GET /v1/internal/color-preview", s.nonGuestOr(s.readsCardLibrary, s.colorPreviewGet))
 	s.peerRoutes(mux)
 	s.bindRoutes(mux)
 	s.syncRoutes(mux)
@@ -784,7 +785,8 @@ func (s *Server) createWith(ctx context.Context, c caller, req api.NewSession) (
 		by = st.Session.ID
 	}
 	first := api.NewMember{Agent: req.Agent, Model: req.Model, Mode: req.Mode, Effort: req.Effort, Preset: req.Preset, Attach: req.Attach,
-		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick), On: setup.On}
+		Template: req.Template, TemplateNode: req.TemplateNode, Appearance: req.Appearance, AppearanceNode: req.AppearanceNode, RoleLabel: req.RoleLabel, Persona: req.Persona, Avatar: req.Avatar, Nick: cmp.Or(setup.Nick, req.Nick),
+		PreviewNick: req.PreviewNick, PreviewColor: req.PreviewColor, On: setup.On}
 	for _, a := range append([]api.NewMember{first}, setup.Agents...) {
 		if err := namepool.Validate(a.Nick); err != nil {
 			return "", &createError{fmt.Errorf("%w: %w", session.ErrBadRequest, err)}

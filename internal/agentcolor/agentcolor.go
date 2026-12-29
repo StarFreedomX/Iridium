@@ -29,9 +29,18 @@ func LinkScope(peer, id, name string) string {
 	return peer
 }
 
-// AssignNew draws once for a new agent, avoiding the colours already in its channel.
-func (s *Service) AssignNew(id, scope string, used map[api.Color]bool) error {
-	return s.store.SetColor(id, string(s.palette.Next(scope, used)))
+// Preview advances the palette without writing a session tag.
+func (s *Service) Preview(scope string, used map[api.Color]bool) api.Color {
+	return s.palette.Next(scope, used)
+}
+
+// AssignNew keeps an available preview, otherwise drawing against the current channel.
+func (s *Service) AssignNew(id, scope string, preview api.Color, used map[api.Color]bool) error {
+	color, ok := api.ParseColor(string(preview))
+	if !ok || color == "" || used[color] {
+		color = s.palette.Next(scope, used)
+	}
+	return s.store.SetColor(id, string(color))
 }
 
 // Get reads the saved tag, including tags of agents created before automatic assignment.

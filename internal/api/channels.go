@@ -124,6 +124,9 @@ type NewMember struct {
 	Login string `json:"-"`
 	// FromArchive marks an old nickname, never a choice by the caller.
 	FromArchive bool `json:"-"`
+	// Unreserved hand previews. The host checks availability at creation.
+	PreviewNick  string `json:"previewNick,omitempty"`
+	PreviewColor Color  `json:"previewColor,omitempty"`
 	// Card sources are relative to the accepting node. Empty means its own library.
 	Template       string `json:"template,omitempty"`
 	TemplateNode   string `json:"templateNode,omitempty"`

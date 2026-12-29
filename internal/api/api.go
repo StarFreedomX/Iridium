@@ -682,6 +682,9 @@ type NewSession struct {
 	// Members: the channel it begins as has more than itself and everyone (docs/channels.md):
 	// more agents, started in the same folder; its people chosen.
 	Members *ChannelSetup `json:"members,omitempty"`
+	// Unreserved hand previews. The host checks availability at creation.
+	PreviewNick  string `json:"previewNick,omitempty"`
+	PreviewColor Color  `json:"previewColor,omitempty"`
 	// Card sources are relative to the accepting node. Empty means its own library.
 	Template       string `json:"template,omitempty"`
 	TemplateNode   string `json:"templateNode,omitempty"`

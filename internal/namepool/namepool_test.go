@@ -73,7 +73,7 @@ func TestPoolDraw(t *testing.T) {
 			t.Fatal(err)
 		}
 		go func() {
-			d, err := pool.AssignNew(id, "", true)
+			d, err := pool.AssignNew(id, "", "", true)
 			if err != nil {
 				t.Error(err)
 			}
@@ -93,10 +93,10 @@ func TestPoolDraw(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("drawn %v, want %v", got, want)
 	}
-	if d, err := pool.AssignNew("empty", "", true); err != nil || !d.Empty || !d.Low || d.Name != "" {
+	if d, err := pool.AssignNew("empty", "", "", true); err != nil || !d.Empty || !d.Low || d.Name != "" {
 		t.Fatalf("empty: %+v %v", d, err)
 	}
-	if _, err := pool.AssignNew("taken", "hina", true); !errors.Is(err, store.ErrNickTaken) {
+	if _, err := pool.AssignNew("taken", "hina", "", true); !errors.Is(err, store.ErrNickTaken) {
 		t.Fatalf("taken: %v", err)
 	}
 	view, err := pool.List()

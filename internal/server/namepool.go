@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/kumoSleeping/iridium/internal/access"
 	"github.com/kumoSleeping/iridium/internal/api"
@@ -11,6 +12,7 @@ import (
 )
 
 func (s *Server) namePoolRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /v1/internal/name-preview", s.nonGuestOr(s.readsCardLibrary, s.namePreviewGet))
 	poolPath := func(*http.Request) string { return "/v1/internal/utils/names" }
 	canRead := func(c caller) bool {
 		return s.may(c, store.Host, access.NeedUser) == nil || s.hasOfferedLinkAgent(c)
@@ -18,6 +20,22 @@ func (s *Server) namePoolRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/internal/utils/names", s.nodeGuard(poolPath, nil, canRead, s.getNamePool))
 	mux.HandleFunc("POST /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.addNamePool))
 	mux.HandleFunc("DELETE /v1/internal/utils/names", s.nodeGuard(poolPath, nil, s.canAdmin, s.removeNamePool))
+}
+
+func (s *Server) namePreviewGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeAsk(w, r, "/v1/internal/name-preview") {
+		return
+	}
+	var exclude []string
+	if raw := r.URL.Query().Get("exclude"); raw != "" {
+		exclude = strings.Split(raw, ",")
+	}
+	name, err := s.namePool.Preview(exclude)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	reply(w, http.StatusOK, api.NamePreview{Name: name})
 }
 
 func (s *Server) getNamePool(w http.ResponseWriter, r *http.Request) {
@@ -94,10 +112,10 @@ func (s *Server) removeNamePool(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) assignNewAgentName(id string, req api.NewSession) error {
-	if req.ForChannel && req.Nick == "" && s.ch.GiveName != nil {
+	if req.ForChannel && req.Nick == "" && req.PreviewNick == "" && s.ch.GiveName != nil {
 		return nil
 	}
-	draw, err := s.namePool.AssignNew(id, req.Nick, req.ForChannel)
+	draw, err := s.namePool.AssignNew(id, req.Nick, req.PreviewNick, req.ForChannel)
 	if err != nil {
 		return err
 	}

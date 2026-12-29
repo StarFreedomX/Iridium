@@ -1,9 +1,31 @@
 package server
 
 import (
+	"net/http"
+	"strings"
+
+	"github.com/kumoSleeping/iridium/internal/agentcolor"
 	"github.com/kumoSleeping/iridium/internal/api"
 	"github.com/kumoSleeping/iridium/internal/store"
 )
+
+func (s *Server) colorPreviewGet(w http.ResponseWriter, r *http.Request) {
+	if s.nodeAsk(w, r, "/v1/internal/color-preview") {
+		return
+	}
+	q := r.URL.Query()
+	used := map[api.Color]bool{}
+	for part := range strings.SplitSeq(q.Get("used"), ",") {
+		if color, ok := api.ParseColor(part); ok && color != "" {
+			used[color] = true
+		}
+	}
+	scope := q.Get("channel")
+	if link, _, ok := s.turnLink(callerOf(r)); ok {
+		scope = agentcolor.LinkScope(link.App, scope, "")
+	}
+	reply(w, http.StatusOK, api.ColorPreview{Color: s.agentColors.Preview(scope, used)})
+}
 
 // Only the tags, not the members' identities, travel to a linked node.
 func (s *Server) usedChannelAgentColors(ch string) map[api.Color]bool {

@@ -764,6 +764,11 @@ export interface NewSession {
    */
   members?: ChannelSetup;
   /**
+   * Unreserved hand previews. The host checks availability at creation.
+   */
+  previewNick?: string;
+  previewColor?: Color;
+  /**
    * Card sources are relative to the accepting node. Empty means its own library.
    */
   template?: string;
@@ -2595,6 +2600,11 @@ export interface NewMember {
   nick?: string;
   on?: Trigger[];
   /**
+   * Unreserved hand previews. The host checks availability at creation.
+   */
+  previewNick?: string;
+  previewColor?: Color;
+  /**
    * Card sources are relative to the accepting node. Empty means its own library.
    */
   template?: string;
@@ -2863,6 +2873,16 @@ export interface ArchiveAgents {
 export interface ArchiveChannels {
   channels: string[];
   archived?: boolean;
+}
+
+//////////
+// source: color.go
+
+/**
+ * ColorPreview is a suggested tag for a hand card.
+ */
+export interface ColorPreview {
+  color?: Color;
 }
 
 //////////
@@ -3978,6 +3998,12 @@ export interface DirectVia {
 //////////
 // source: namepool.go
 
+/**
+ * NamePreview is a free name at draw time, empty if none are available.
+ */
+export interface NamePreview {
+  name?: string;
+}
 /**
  * NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
  * Active means a login, active agent or explicit channel nickname holds the name.

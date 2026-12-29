@@ -1,5 +1,10 @@
 package api
 
+// NamePreview is a free name at draw time, empty if none are available.
+type NamePreview struct {
+	Name string `json:"name,omitempty"`
+}
+
 // NamePoolEntry is one name of the pool: built in (Builtin) or added. UsedEver: an agent has used it.
 // Active means a login, active agent or explicit channel nickname holds the name.
 type NamePoolEntry struct {

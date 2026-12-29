@@ -11,6 +11,9 @@ import type { Agent, AgentChoices, ChannelMembers, Model, NewMember } from "../.
 import { agentsAt, canUseHost, manages, useAppsAt, useMe } from "../../data";
 import { isAgent } from "../../who";
 import { isFar } from "../../node";
+import { enqueueColorPreview } from "../../agentcolor";
+import { cardsForSend, enqueueNamePreview, handName, setHandNick } from "../../namepreview";
+import { Marked, colorVar } from "../../marked";
 import { BRAND, cardTint } from "../../hues";
 import { t, useLang } from "../../i18n";
 import { useChannelTemplates, useChannelAppearances, findCard, recentKindsQ } from "../../libraries";
@@ -25,7 +28,7 @@ import { type PickedDir, addingAt, pressAdd } from "./adding";
 import { availableAgents } from "../../agentkinds";
 import { AgentLocationRow, farAt, wakeOn } from "./invite";
 import { joining } from "./joining";
-import { repick, setFocusPick, placeCard, removeCard, moveCard, undeal, useDealt, useFocusPick, usePicks } from "./picks";
+import { patchPick, setFocusPick, placeCard, removeCard, moveCard, undeal, useDealt, useFocusPick, usePicks } from "./picks";
 import { CardChoices } from "./cardchoices";
 import { validNick } from "./lib";
 import { nodeArg } from "../../places";
@@ -43,7 +46,7 @@ function firstWake(ms?: ChannelMembers) {
 
 export function membersOf(channel: string, cards: Card[]): NewMember[] {
   const on = firstWake(membersIn(channel));
-  return cards.map((c, i) => ({ ...c.body, on: i === 0 ? on : [] }));
+  return cardsForSend(cards).map((c, i) => ({ ...c.body, on: i === 0 ? on : [] }));
 }
 
 /** Queue every joining line immediately. Decide who wakes on plain speech only
@@ -52,8 +55,8 @@ export async function inviteOnly(ch: string, cards: Card[]) {
   let joined = false;
   const refused: { name: string; reason: string }[] = [];
   let chain: Promise<unknown> = Promise.resolve();
-  for (const c of cards) {
-    const name = c.body.nick || c.name;
+  for (const c of cardsForSend(cards)) {
+    const name = handName(c);
     const p = chain.then(async () => {
       const on = joined ? [] : firstWake(membersIn(ch));
       try {
@@ -86,7 +89,7 @@ export async function sentWith<T>(ch: string, cards: Card[], sent: Promise<T>) {
   for (const c of cards)
     joining(
       ch,
-      c.name,
+      handName(c),
       sent.then(
         () => "",
         () => null,
@@ -271,7 +274,9 @@ export function LeadCard({ channel, card }: { channel: string; card: Card }) {
     <div className="mx-3 mb-1 flex items-center gap-1.5 text-xs text-ink-3">
       <span aria-hidden>→</span>
       {avatar ? <img alt="" src={avatar} className="size-4 rounded-face object-cover" /> : <Logo size={14} agent={card.agent} />}
-      <span className="truncate">{card.body.nick || card.name}</span>
+      <Marked key={card.key} color={card.body.previewColor}>
+        {handName(card)}
+      </Marked>
     </div>
   );
 }
@@ -342,12 +347,15 @@ function Table({ channel }: { channel: string }) {
     scrollTo(0);
   }, [node, kind]);
   const focus = (key: string) => setFocusPick(channel, key);
-  const update = (card: Card, body: Partial<NewMember>) => repick(channel, { ...card, body: { ...card.body, ...body } });
+  const update = (card: Card, body: Partial<NewMember>) => patchPick(channel, card.key, body);
   const place = (source: Source) => {
     const at = addingAt(channel);
     const cwd = dirs[source.key]?.place ?? (source.body.node && at?.node === source.body.node ? nodeArg(source.body.node, at.cwd) : undefined);
     const { choices: _, used: __, ...c } = source;
-    placeCard(channel, { ...c, key: "placed-" + ++serial, body: { ...source.body, ...(cwd ? { cwd } : {}) } });
+    const key = "placed-" + ++serial;
+    placeCard(channel, { ...c, key, body: { ...source.body, ...(cwd ? { cwd } : {}) } });
+    enqueueNamePreview(channel, key);
+    enqueueColorPreview(channel, key);
     focus("");
     keysToComposer(channel);
   };
@@ -443,7 +451,8 @@ function Table({ channel }: { channel: string }) {
                 }
                 const template = findCard(templates, c.body.template, c.body.templateNode);
                 const avatar = findCard(appearances, c.body.appearance, c.body.appearanceNode)?.avatar;
-                const nick = c.body.nick || c.name;
+                const nick = c.body.nick || c.body.previewNick;
+                const color = c.body.previewColor;
                 const folded = step < width - 8 && i !== topIndex && !d;
                 const edge = i < topIndex ? "left" : "right";
                 return (
@@ -467,19 +476,24 @@ function Table({ channel }: { channel: string }) {
                     <button
                       type="button"
                       data-agent-pick=""
-                      aria-label={nick}
+                      aria-label={handName(c)}
                       aria-pressed={active}
                       {...gesture(c, i)}
                       className="relative flex min-h-0 w-full flex-1 touch-none flex-col items-center justify-center gap-1 px-2 select-none"
                     >
                       <span
-                        className="absolute inset-x-0 top-0 h-[48%]"
-                        style={{ background: cardTint(BRAND[c.agent] ?? 240), opacity: active ? 0.42 : 0.17 }}
+                        className={cn("absolute inset-x-0 top-0", folded ? "h-[35%]" : "h-[48%]")}
+                        style={{ background: color ? colorVar(color) : cardTint(BRAND[c.agent] ?? 240), opacity: active ? 0.42 : color ? 0.22 : 0.17 }}
                       />
                       {folded ? (
-                        <span className="absolute inset-y-2 flex flex-col items-center justify-center gap-3" style={{ [edge]: 0, width: step }}>
-                          {cardFace(c, "size-8", avatar)}
-                          <b className="relative max-h-[58%] truncate text-xs font-semibold [writing-mode:vertical-rl]">{nick}</b>
+                        <span className="absolute inset-y-0 flex flex-col items-center" style={{ [edge]: 0, width: step }}>
+                          <span className="grid h-[35%] shrink-0 place-items-end pb-1">{cardFace(c, "size-8", avatar)}</span>
+                          <span className="flex min-h-0 gap-0.5 pt-1.5 pb-2 text-start">
+                            {nick && <b className="truncate text-xs leading-4 font-semibold [writing-mode:vertical-rl]">{nick}</b>}
+                            <span className={cn("truncate [writing-mode:vertical-rl]", nick ? "text-[10px] leading-3 text-ink-3" : "text-xs font-semibold")}>
+                              {c.name.replace(/^Claude\s+/i, "")}
+                            </span>
+                          </span>
                         </span>
                       ) : (
                         <>
@@ -509,12 +523,12 @@ function Table({ channel }: { channel: string }) {
                             <input
                               autoFocus
                               aria-label={t("local.name")}
-                              placeholder={t("cards.autoName")}
+                              placeholder={c.body.previewNick || t("cards.autoName")}
                               defaultValue={c.body.nick ?? ""}
                               className="min-w-0 flex-1 border-b border-ink text-center text-sm outline-none"
                               onBlur={(e) => {
                                 const v = e.target.value.trim();
-                                if (!v || validNick(v)) update(c, { nick: v || undefined });
+                                if (!v || validNick(v)) setHandNick(channel, c.key, v);
                                 else toast(t("channel.nickBad"), { error: true });
                                 edit("");
                               }}
@@ -530,11 +544,17 @@ function Table({ channel }: { channel: string }) {
                           ) : (
                             <button
                               type="button"
-                              className={cn("h-6 min-w-0 truncate", c.body.nick ? "text-sm font-semibold" : "text-xs text-ink-3")}
+                              className={cn("h-6 min-w-0 truncate", nick ? "text-sm font-semibold" : "text-xs text-ink-3")}
                               title={t("hand.rename")}
                               onClick={() => edit(c.key)}
                             >
-                              {c.body.nick || t("cards.autoName")}
+                              {nick ? (
+                                <Marked color={color} inline>
+                                  {nick}
+                                </Marked>
+                              ) : (
+                                t("cards.autoName")
+                              )}
                             </button>
                           )}
                         </div>
@@ -709,7 +729,11 @@ function Table({ channel }: { channel: string }) {
             style={{ width: panel ? drawerW : Math.min(w * 0.86, 350) }}
           >
             <header className="flex shrink-0 items-center gap-2 px-3 text-sm">
-              <b className="min-w-0 flex-1 truncate">{current.body.nick || current.name}</b>
+              <b className="min-w-0 flex-1 truncate">
+                <Marked key={current.key} color={current.body.previewColor} inline>
+                  {handName(current)}
+                </Marked>
+              </b>
               <button aria-label={t("cards.close")} type="button" className={tiny} onClick={() => focus("")}>
                 <PanelRightClose size={16} />
               </button>

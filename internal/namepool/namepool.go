@@ -121,8 +121,26 @@ func ChannelNick(own, nick string) string {
 	return nick
 }
 
+// Preview samples a name without claiming it. Other cards may have names
+// from different hosts, so exclude their suggestions and explicit choices.
+func (s *Service) Preview(exclude []string) (string, error) {
+	pool, err := s.store.ReadNamePool()
+	if err != nil {
+		return "", err
+	}
+	skip := make(map[string]bool, len(exclude))
+	for _, name := range exclude {
+		skip[gate.NameKey(name)] = true
+	}
+	free := slices.DeleteFunc(pool.freeNames(), func(name string) bool { return skip[gate.NameKey(name)] })
+	if len(free) == 0 {
+		return "", nil
+	}
+	return free[rand.IntN(len(free))], nil
+}
+
 // AssignNew draws only for a channel agent without a chosen name.
-func (s *Service) AssignNew(id, nick string, forChannel bool) (Draw, error) {
+func (s *Service) AssignNew(id, nick, preview string, forChannel bool) (Draw, error) {
 	if nick != "" {
 		if err := s.Rename(id, nick, false); err != nil {
 			return Draw{}, err
@@ -145,7 +163,16 @@ func (s *Service) AssignNew(id, nick string, forChannel bool) (Draw, error) {
 		if draw.Empty {
 			return nil
 		}
-		draw.Name = free[rand.IntN(len(free))]
+		// Claim only a name still in the free pool, with its stored spelling.
+		if preview != "" {
+			key := gate.NameKey(preview)
+			if i := slices.IndexFunc(free, func(n string) bool { return gate.NameKey(n) == key }); i >= 0 {
+				draw.Name = free[i]
+			}
+		}
+		if draw.Name == "" {
+			draw.Name = free[rand.IntN(len(free))]
+		}
 		return tx.Claim(draw.Name)
 	})
 	if err != nil {
